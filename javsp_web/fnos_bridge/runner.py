@@ -1,6 +1,7 @@
 """同步执行：扫描 NFO → 写入飞牛影视数据库。"""
 from __future__ import annotations
 
+import hashlib
 import os
 import time
 from typing import Callable
@@ -10,6 +11,85 @@ from .config import BridgeSettings
 from .trimdb import TrimDB
 
 LogFn = Callable[[str], None]
+IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
+
+
+def _find_local_image(directory: str, stems: list[str]) -> str:
+    for stem in stems:
+        for ext in IMAGE_EXTS:
+            candidate = os.path.join(directory, stem + ext)
+            if os.path.isfile(candidate):
+                return candidate
+    return ""
+
+
+def _find_local_fanart(directory: str) -> str:
+    direct = _find_local_image(directory, ["fanart", "background", "backdrop"])
+    if direct:
+        return direct
+    for sub in ("extrafanart", "extrathumbs"):
+        subdir = os.path.join(directory, sub)
+        if os.path.isdir(subdir):
+            for name in sorted(os.listdir(subdir)):
+                if name.lower().endswith(IMAGE_EXTS):
+                    return os.path.join(subdir, name)
+    return ""
+
+
+def _artwork_relative(guid: str, kind: str) -> str:
+    digest = hashlib.md5(guid.encode("utf-8")).hexdigest()
+    return "/%s/%s/%s-%s.webp" % (digest[0:2], digest[2:4], kind, guid)
+
+
+def _write_webp(source: str, img_root: str, relative: str, quality: int = 90) -> tuple[int, int] | None:
+    try:
+        from PIL import Image
+    except ImportError:
+        return None
+    target = os.path.join(img_root, relative.lstrip("/"))
+    try:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with Image.open(source) as image:
+            image = image.convert("RGB")
+            image.save(target, "WEBP", quality=quality, method=4)
+            return image.size
+    except Exception:  # noqa: BLE001 - 单张图片失败不能影响整体同步
+        return None
+
+
+def sync_artwork(db: TrimDB, item_guid: str, directory: str, settings: BridgeSettings, log: LogFn) -> int:
+    """把目录里的 poster/fanart 写进飞牛影视图片目录并更新数据库（返回写入数量）。"""
+    if not settings.sync_artwork:
+        return 0
+    poster = _find_local_image(directory, ["poster", "cover"])
+    fanart = _find_local_fanart(directory)
+    if not poster and not fanart:
+        return 0
+    if db.dry_run:
+        _log_lines(log, "[dry-run] %s 将写入封面/背景" % os.path.basename(directory))
+        return 1 if (poster or fanart) else 0
+    written = 0
+    poster_info = fanart_info = None
+    if poster:
+        relative = _artwork_relative(item_guid, "poster")
+        size = _write_webp(poster, settings.trim_img_dir, relative, quality=90)
+        if size:
+            poster_info = (relative, size[0], size[1])
+            written += 1
+    if fanart:
+        relative = _artwork_relative(item_guid, "fanart")
+        size = _write_webp(fanart, settings.trim_img_dir, relative, quality=88)
+        if size:
+            fanart_info = (relative, size[0], size[1])
+            written += 1
+    if not poster_info and not fanart_info:
+        return 0
+    db.update_artwork(item_guid, poster=poster_info, fanart=fanart_info)
+    host_directory = db.to_host_path(directory)
+    directory_item = db.find_directory_item(host_directory)
+    if directory_item and directory_item["guid"] != item_guid:
+        db.update_artwork(directory_item["guid"], poster=poster_info, fanart=fanart_info)
+    return written
 
 
 def _log_lines(log: LogFn, message: str, level: str = "INFO") -> None:
@@ -68,7 +148,7 @@ def collect_nfo_files(media_dirs: list[str], media_exts: list[str]) -> list[str]
     return list(by_dir.values())
 
 
-def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str]) -> tuple[str, str]:
+def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: BridgeSettings | None = None, log: LogFn | None = None) -> tuple[str, str]:
     meta = nfo_parser.parse(nfo_path)
     if not meta:
         return "解析失败", "NFO 解析失败"
@@ -98,7 +178,13 @@ def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str]) -> tuple[str, s
             people += 1
 
     tags = db.set_tags(item["guid"], meta["genres"])
-    return "完成", "字段 %d，演员 %d，标签 %d" % (changed, people, tags)
+    artwork = 0
+    if settings is not None and log is not None:
+        try:
+            artwork = sync_artwork(db, item["guid"], directory, settings, log)
+        except Exception as exc:  # noqa: BLE001
+            _log_lines(log, "封面同步失败（%s）：%s" % (os.path.basename(directory), exc), "WARN")
+    return "完成", "字段 %d，演员 %d，标签 %d，图片 %d" % (changed, people, tags, artwork)
 
 
 def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False) -> dict:
@@ -160,7 +246,7 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False) -> dic
         for nfo_path in nfo_files:
             name = os.path.basename(os.path.dirname(nfo_path)) or os.path.basename(nfo_path)
             try:
-                status, detail = handle_nfo(db, nfo_path, [item.lower() for item in settings.media_exts])
+                status, detail = handle_nfo(db, nfo_path, [item.lower() for item in settings.media_exts], settings, log)
             except Exception as exc:  # noqa: BLE001
                 summary["failed"] += 1
                 summary["results"].append({"name": name, "status": "失败", "detail": str(exc)})

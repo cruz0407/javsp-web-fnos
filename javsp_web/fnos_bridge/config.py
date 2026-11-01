@@ -54,6 +54,7 @@ class BridgeSettings:
     overwrite: bool = True
     backup_db: bool = True
     download_actor_images: bool = True
+    sync_artwork: bool = True
     proxy: str = ""
     http_timeout: int = 25
     max_img_bytes: int = 8 * 1024 * 1024
@@ -71,6 +72,7 @@ class BridgeSettings:
             overwrite=_env_bool("JAVSP_FNOS_OVERWRITE", True),
             backup_db=_env_bool("JAVSP_FNOS_BACKUP_DB", True),
             download_actor_images=_env_bool("JAVSP_FNOS_DOWNLOAD_ACTOR_IMAGES", True),
+            sync_artwork=_env_bool("JAVSP_FNOS_SYNC_ARTWORK", True),
             proxy=os.environ.get("JAVSP_FNOS_PROXY", ""),
             http_timeout=int(os.environ.get("JAVSP_FNOS_HTTP_TIMEOUT", "25") or 25),
             max_img_bytes=int(os.environ.get("JAVSP_FNOS_MAX_IMG_BYTES", str(8 * 1024 * 1024)) or 8 * 1024 * 1024),
@@ -98,7 +100,7 @@ class BridgeSettings:
                     data[key] = _parse_path_map(value)
                 elif isinstance(value, dict):
                     data[key] = {str(k).strip().rstrip("/"): str(v).strip().rstrip("/") for k, v in value.items() if str(k).strip() and str(v).strip()}
-            elif key in ("overwrite", "backup_db", "download_actor_images", "enabled"):
+            elif key in ("overwrite", "backup_db", "download_actor_images", "sync_artwork", "enabled"):
                 data[key] = value if isinstance(value, bool) else str(value).strip().lower() in ("1", "true", "yes", "on", "y")
             elif key == "http_timeout":
                 data[key] = int(value)

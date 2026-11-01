@@ -13,7 +13,9 @@ from javsp_web.fnos_bridge.runner import run_once
 ITEM_COLUMNS = [
     "guid", "type", "path", "title", "original_title", "sort_title", "overview",
     "runtime", "release_date", "adult", "status", "fetch_status", "nfo_path",
-    "content_ratings", "update_time",
+    "content_ratings", "update_time", "posters", "backdrops", "poster_width",
+    "poster_height", "poster_type", "poster_height_width_try", "backdrop_width",
+    "backdrop_height", "backdrop_height_width_try",
 ]
 
 
@@ -102,6 +104,37 @@ class BridgeRunnerTests(unittest.TestCase):
         row = self.fetch("SELECT title FROM item WHERE guid = 'guid-1'")[0]
         self.assertEqual(row["title"], "ABC-123")
         self.assertEqual(self.fetch("SELECT COUNT(*) AS c FROM person")[0]["c"], 0)
+
+    def test_artwork_copied_and_linked_in_db(self):
+        from PIL import Image
+
+        Image.new("RGB", (60, 90), (200, 30, 30)).save(self.movie / "poster.jpg", "JPEG")
+        Image.new("RGB", (120, 60), (30, 30, 200)).save(self.movie / "fanart.jpg", "JPEG")
+        con = sqlite3.connect(self.db)
+        host_dir = str(self.movie).replace(str(self.media), "/host/media")
+        con.execute("INSERT INTO item (guid,type,path,title) VALUES (?,?,?,?)", ("dir-1", "Directory", host_dir, "ABC-123"))
+        con.commit()
+        con.close()
+        summary = run_once(self.settings, lambda line: None)
+        self.assertEqual(summary["updated"], 1)
+        poster_files = list((self.img).rglob("poster-*.webp"))
+        fanart_files = list((self.img).rglob("fanart-*.webp"))
+        self.assertEqual(len(poster_files), 1)
+        self.assertEqual(len(fanart_files), 1)
+        row = self.fetch("SELECT posters, backdrops, poster_width, poster_height FROM item WHERE guid = 'guid-1'")[0]
+        self.assertTrue(row["posters"].endswith("poster-guid-1.webp"))
+        self.assertTrue(row["backdrops"].endswith("fanart-guid-1.webp"))
+        self.assertEqual((int(row["poster_width"]), int(row["poster_height"])), (60, 90))
+        directory = self.fetch("SELECT posters FROM item WHERE guid = 'dir-1'")[0]
+        self.assertEqual(directory["posters"], row["posters"])
+
+    def test_artwork_skipped_when_disabled(self):
+        from PIL import Image
+
+        Image.new("RGB", (40, 60), (10, 200, 10)).save(self.movie / "poster.jpg", "JPEG")
+        self.settings.sync_artwork = False
+        run_once(self.settings, lambda line: None)
+        self.assertEqual(list(self.img.rglob("*.webp")), [])
 
     def test_skip_when_item_missing(self):
         con = sqlite3.connect(self.db)

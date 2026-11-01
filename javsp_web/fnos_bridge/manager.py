@@ -124,6 +124,9 @@ class BridgeManager:
             self._thread = threading.Thread(target=self._loop, name="fnos-bridge-scheduler", daemon=True)
             self._thread.start()
         self.log("[INFO] 飞牛同步调度器已启动")
+        if os.environ.get("JAVSP_FNOS_RUN_ON_START", "").strip().lower() in ("1", "true", "yes", "on"):
+            self.log("[INFO] 容器启动后先执行一次同步")
+            self.run_now()
 
     def stop(self) -> None:
         self._stop.set()

@@ -229,6 +229,54 @@ class TrimDB:
         self.conn.commit()
         return True
 
+    def update_artwork(self, guid, poster=None, fanart=None):
+        """写入封面/背景（poster/fanart 为 (relative_path, width, height) 或 None）。"""
+        sets = []
+        args = []
+        if poster:
+            if self.has_column("item", "posters"):
+                sets.append("posters = ?")
+                args.append(poster[0])
+            if self.has_column("item", "poster_width"):
+                sets.append("poster_width = ?")
+                args.append(poster[1])
+            if self.has_column("item", "poster_height"):
+                sets.append("poster_height = ?")
+                args.append(poster[2])
+            if self.has_column("item", "poster_type"):
+                sets.append("poster_type = 0")
+            if self.has_column("item", "poster_height_width_try"):
+                sets.append("poster_height_width_try = 0")
+        if fanart:
+            if self.has_column("item", "backdrops"):
+                sets.append("backdrops = ?")
+                args.append(fanart[0])
+            if self.has_column("item", "backdrop_width"):
+                sets.append("backdrop_width = ?")
+                args.append(fanart[1])
+            if self.has_column("item", "backdrop_height"):
+                sets.append("backdrop_height = ?")
+                args.append(fanart[2])
+            if self.has_column("item", "backdrop_height_width_try"):
+                sets.append("backdrop_height_width_try = 0")
+        if not sets:
+            return 0
+        if self.dry_run:
+            return len(sets)
+        sets.append("update_time = ?")
+        args.append(int(time.time() * 1000))
+        args.append(guid)
+        cursor = self.conn.execute("UPDATE item SET %s WHERE guid = ?" % ", ".join(sets), args)
+        self.conn.commit()
+        return cursor.rowcount
+
+    def find_directory_item(self, host_directory):
+        if not self.has_column("item", "path"):
+            return None
+        return self.conn.execute(
+            "SELECT guid, type, path FROM item WHERE path = ? LIMIT 1", (host_directory,)
+        ).fetchone()
+
     def link_person(self, item_guid, person_guid, order=0):
         exists = self.conn.execute(
             "SELECT 1 FROM item_person WHERE item_guid = ? AND person_guid = ? LIMIT 1",
