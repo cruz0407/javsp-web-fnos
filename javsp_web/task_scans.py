@@ -13,7 +13,8 @@ class ScanCancelled(Exception):
     pass
 
 
-def submit_scan(input_directory: str, preset_id: str = "default", input_files: list[str] | None = None) -> dict:
+def submit_scan(input_directory: str, preset_id: str = "default", input_files: list[str] | None = None,
+                skip_scraped: bool = False) -> dict:
     from . import tasks
 
     # abspath is lexical; exists/is_file/resolve may block on network mounts.
@@ -27,6 +28,7 @@ def submit_scan(input_directory: str, preset_id: str = "default", input_files: l
         "id": task_id, "task_type": "scan", "name": name, "file_name": name,
         "input_directory": paths[0], "input_files": paths if input_files is not None else None,
         "preset_id": preset_id, "preset_name": preset_id, "source": "manual",
+        "skip_scraped": bool(skip_scraped),
         "status": "queued", "created_at": now_iso(), "started_at": None, "finished_at": None,
         "batch_id": task_id, "task_concurrency": 1, "size_bytes": 0, "error": None,
         "scan": {"discovered_files": 0, "created_tasks": 0, "message": "等待后台扫描；挂载盘响应较慢时请勿重复提交"},
@@ -87,7 +89,7 @@ def run_scan(task: dict) -> None:
             tasks._persist(task)
         prepared = tasks._prepare_tasks(
             task["input_directory"], task["preset_id"], input_files=task.get("input_files"),
-            batch_id=task_id, on_progress=progress,
+            batch_id=task_id, on_progress=progress, skip_scraped=bool(task.get("skip_scraped")),
         )
         # No mount I/O inside this lock. Cancellation and committing children
         # are mutually exclusive; restart sees either the scan or its children.

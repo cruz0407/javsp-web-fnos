@@ -1351,8 +1351,11 @@ function renderPathBreadcrumb(path) {
 function pathBrowserVisibleEntries() {
   const entries = state.pathBrowser.entries || [];
   const query = (state.pathBrowser.filter || '').trim().toLowerCase();
-  if (!query) return entries;
-  return entries.filter((item) => String(item.name || '').toLowerCase().includes(query));
+  const onlyUnscraped = !!state.pathBrowser.onlyUnscraped;
+  let result = entries;
+  if (onlyUnscraped) result = result.filter((item) => !item.scraped);
+  if (!query) return result;
+  return result.filter((item) => String(item.name || '').toLowerCase().includes(query));
 }
 
 function renderPathBrowserRows() {
@@ -1376,7 +1379,7 @@ function renderPathBrowserRows() {
     const action = item.kind === 'directory'
       ? '<button class="path-browser-entry-action" type="button" data-path-browser-action="enter">进入</button>'
       : (canSelect ? '<button class="path-browser-entry-action" type="button" data-path-browser-action="select">选择</button>' : '');
-    return `<div class="path-browser-row${index === selected ? ' selected' : ''}${canSelect || item.kind === 'directory' ? '' : ' disabled'}" role="option" aria-selected="${index === selected}" tabindex="-1" data-path-browser-row="${index}" data-path-browser-enter="${escapeHtml(item.path)}" data-path-browser-kind="${item.kind}"><span class="path-browser-entry-icon">${item.kind === 'directory' ? PATH_BROWSER_FOLDER_ICON : PATH_BROWSER_FILE_ICON}</span><span class="path-browser-entry-name">${escapeHtml(item.name)}</span><span class="path-browser-entry-meta">${escapeHtml(meta)}</span>${action}</div>`;
+    return `<div class="path-browser-row${index === selected ? ' selected' : ''}${canSelect || item.kind === 'directory' ? '' : ' disabled'}" role="option" aria-selected="${index === selected}" tabindex="-1" data-path-browser-row="${index}" data-path-browser-enter="${escapeHtml(item.path)}" data-path-browser-kind="${item.kind}"><span class="path-browser-entry-icon">${item.kind === 'directory' ? PATH_BROWSER_FOLDER_ICON : PATH_BROWSER_FILE_ICON}</span><span class="path-browser-entry-name">${escapeHtml(item.name)}</span><span class="path-browser-entry-meta">${meta}${scrapedBadge}</span>${action}</div>`;
   }).join('');
   const selectedRow = list.querySelector('.path-browser-row.selected');
   if (selectedRow) selectedRow.scrollIntoView({ block: 'nearest' });
@@ -1436,6 +1439,9 @@ async function openDockerPathBrowser(kind, target) {
   state.pathBrowser.entries = [];
   state.pathBrowser.selectedIndex = -1;
   state.pathBrowser.filter = '';
+  state.pathBrowser.onlyUnscraped = false;
+  const unscrapedToggle = $('#path-browser-only-unscraped');
+  if (unscrapedToggle) unscrapedToggle.checked = false;
   const targetInput = target === 'schedule'
     ? $('#auto-scrape-schedule-directory')
     : (target === 'preset-output-directory'
@@ -1719,7 +1725,12 @@ async function submitManualTask(event) {
   state.manualTaskSubmitting = true;
   const button = $('#task-form button[type="submit"]');
   const message = $('#task-message');
-  const payload = { input_directory: $('#input-directory').value, preset_id: $('#task-preset').value };
+  const scopeInput = document.querySelector('input[name="scrape-scope"]:checked');
+  const payload = {
+    input_directory: $('#input-directory').value,
+    preset_id: $('#task-preset').value,
+    skip_scraped: !scopeInput || scopeInput.value !== 'all',
+  };
   const selection = state.manualInputFiles;
   if (selection?.length && payload.input_directory === selection[0]) payload.input_files = [...selection];
   if (button) button.disabled = true;
@@ -1738,6 +1749,26 @@ async function submitManualTask(event) {
   finally { state.manualTaskSubmitting = false; if (button) button.disabled = false; }
 }
 $('#task-form').addEventListener('submit', submitManualTask);
+
+async function checkScrapeStatus() {
+  const path = $('#input-directory').value.trim();
+  const result = $('#scrape-status-result');
+  if (!path) { result.hidden = false; result.innerHTML = '<span class="muted">请先填写或选择要刮削的路径。</span>'; return; }
+  result.hidden = false;
+  result.innerHTML = '<span class="muted">正在检查刮削状态…</span>';
+  try {
+    const data = await api('/api/scrape-status', { method: 'POST', body: JSON.stringify({ path }) });
+    if (data.error) { result.innerHTML = '<span class="form-error">' + escapeHtml(data.error) + '</span>'; return; }
+    const pending = (data.items || []).filter((item) => !item.scraped);
+    const list = pending.slice(0, 30).map((item) => '<li><span class="scrape-badge unscraped">未刮削</span> ' + escapeHtml(item.name) + '</li>').join('');
+    result.innerHTML = '<div class="scrape-status-summary">共 <strong>' + data.total + '</strong> 部影片：已刮削 <strong>' + data.scraped + '</strong>，未刮削 <strong>' + data.unscraped + '</strong></div>'
+      + (pending.length ? '<details><summary>查看未刮削影片（' + pending.length + '）</summary><ul class="scrape-status-list">' + list + (pending.length > 30 ? '<li class="muted">…还有 ' + (pending.length - 30) + ' 部</li>' : '') + '</ul></details>' : '<div class="muted">全部影片都已刮削。</div>');
+  } catch (error) {
+    result.innerHTML = '<span class="form-error">检查失败：' + escapeHtml(error.message) + '</span>';
+  }
+}
+
+$('#check-scrape-status')?.addEventListener('click', checkScrapeStatus);
 $('#input-directory').addEventListener('input', clearManualFileSelection);
 
 $('#refresh-tasks').addEventListener('click', loadTasks);
@@ -2002,6 +2033,11 @@ $('#path-browser-up')?.addEventListener('click', () => {
 $('#path-browser-refresh')?.addEventListener('click', () => loadDockerPathBrowser(state.pathBrowser.currentPath));
 $('#path-browser-search')?.addEventListener('input', (event) => {
   state.pathBrowser.filter = event.target.value || '';
+  state.pathBrowser.selectedIndex = -1;
+  renderPathBrowserRows();
+});
+$('#path-browser-only-unscraped')?.addEventListener('change', (event) => {
+  state.pathBrowser.onlyUnscraped = !!event.target.checked;
   state.pathBrowser.selectedIndex = -1;
   renderPathBrowserRows();
 });

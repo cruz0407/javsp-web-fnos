@@ -841,3 +841,16 @@ html[data-privacy-mode="1"] .overview-cover:hover .library-artwork img,html[data
   background: var(--surface); color: var(--text-secondary); font-size: 12px; cursor: pointer;
 }
 .path-browser-row .path-browser-entry-action:hover { border-color: var(--accent-border-soft); color: var(--accent-ink); background: var(--surface-hover); }
+
+/* ---------- 手动刮削：刮削范围 / 状态标记 ---------- */
+.scrape-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 10px; background: var(--surface-subtle); }
+.scrape-scope-label { font-size: 12px; color: var(--text-muted); }
+.scrape-scope .check-label { font-size: 13px; }
+.scrape-status-result { border: 1px solid var(--border-soft); border-radius: 10px; padding: 10px 12px; background: var(--surface); font-size: 13px; }
+.scrape-status-summary strong { color: var(--text); }
+.scrape-status-list { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; }
+.scrape-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; border: 1px solid currentColor; white-space: nowrap; }
+.scrape-badge.scraped { color: var(--success); background: var(--success-soft); }
+.scrape-badge.unscraped { color: var(--warning); background: var(--warning-soft); }
+.path-browser-only { margin-left: auto; font-size: 12px; white-space: nowrap; }
+.path-browser-entry-meta .scrape-badge { margin-left: 6px; }

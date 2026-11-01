@@ -22,6 +22,19 @@ class ScrapePanelMarkupTests(unittest.TestCase):
     def test_recent_path_chips_container_exists(self):
         self.assertIn('id="path-recent-chips"', HTML)
 
+    def test_scrape_scope_and_status_ui(self):
+        for marker in ('id="check-scrape-status"', 'name="scrape-scope"', 'value="skip"', 'value="all"', 'id="scrape-status-result"'):
+            self.assertIn(marker, HTML)
+        self.assertIn("skip_scraped", APP_JS)
+        self.assertIn("/api/scrape-status", APP_JS)
+        self.assertIn("checkScrapeStatus", APP_JS)
+
+    def test_browser_marks_scraped_and_filters(self):
+        self.assertIn('id="path-browser-only-unscraped"', HTML)
+        self.assertIn("scrape-badge", APP_JS)
+        self.assertIn("onlyUnscraped", APP_JS)
+        self.assertIn(".scrape-badge.scraped", CSS)
+
     def test_dialog_has_breadcrumb_search_recent_and_footer(self):
         for marker in (
             'id="path-browser-breadcrumb"',

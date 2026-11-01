@@ -7,6 +7,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from .scrape_status import directory_scraped, is_scraped
+
 
 class PathBrowseError(RuntimeError):
     """浏览失败（消息可直接展示给用户）。"""
@@ -57,13 +59,15 @@ def browse_directory(root: Path | str, requested: str, video_extensions: set[str
         except OSError:
             continue
         if is_dir:
-            entries.append({"name": item.name, "path": display(resolved), "kind": "directory", "size": 0, "mtime": _mtime(resolved)})
+            entries.append({"name": item.name, "path": display(resolved), "kind": "directory", "size": 0,
+                            "mtime": _mtime(resolved), "scraped": directory_scraped(resolved)})
         elif resolved.is_file() and resolved.suffix.lower() in video_extensions:
             try:
                 size = resolved.stat().st_size
             except OSError:
                 size = 0
-            entries.append({"name": item.name, "path": display(resolved), "kind": "file", "size": size, "mtime": _mtime(resolved)})
+            entries.append({"name": item.name, "path": display(resolved), "kind": "file", "size": size,
+                            "mtime": _mtime(resolved), "scraped": is_scraped(resolved)})
 
     parent = None
     if current != root:

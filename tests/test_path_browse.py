@@ -54,6 +54,16 @@ class PathBrowseTests(unittest.TestCase):
         with self.assertRaises(PathBrowseError):
             browse_directory(self.root, "/movies/ABC-123.mp4", VIDEO_EXTS)
 
+    def test_entries_expose_scraped_flag(self):
+        (self.root / "movies" / "movie.nfo").write_text("<movie/>", encoding="utf-8")
+        data = browse_directory(self.root, "/movies", VIDEO_EXTS)
+        entries = {entry["name"]: entry for entry in data["entries"]}
+        self.assertTrue(entries["ABC-123.mp4"]["scraped"])
+        root_data = browse_directory(self.root, "/", VIDEO_EXTS)
+        dirs = {entry["name"]: entry for entry in root_data["entries"]}
+        self.assertTrue(dirs["movies"]["scraped"])
+        self.assertFalse(dirs["photos"]["scraped"])
+
     def test_mtime_is_recent(self):
         data = browse_directory(self.root, "/movies", VIDEO_EXTS)
         entry = next(item for item in data["entries"] if item["name"] == "ABC-123.mp4")

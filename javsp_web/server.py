@@ -29,6 +29,7 @@ from . import __version__
 from .auth import SESSION_COOKIE, create_session, current_user, remove_session, require_admin
 from .path_browse import PathBrowseError, browse_directory
 from .path_history_api import router as path_history_router
+from .scrape_status_api import router as scrape_status_router
 from .login_security import login_context, login_limiter
 from .config_validation import load_base_config, validate_config_data, yaml_error_message
 from .cookiecloud import CookieCloudError, cookiecloud_summary, fetch_cookiecloud, get_synced_cookies, sync_status, start_scheduler as start_cookiecloud_scheduler
@@ -99,6 +100,7 @@ app.include_router(ai_router)
 from .fnos_bridge_api import router as fnos_bridge_router
 app.include_router(fnos_bridge_router)
 app.include_router(path_history_router)
+app.include_router(scrape_status_router)
 try:
     from .fnos_bridge import manager as fnos_bridge_manager
 
@@ -213,6 +215,7 @@ class TaskBody(BaseModel):
     input_directory: str = Field(min_length=1)
     preset_id: str = "default"
     input_files: list[str] | None = Field(default=None, min_length=1, max_length=10000)
+    skip_scraped: bool = False
 
 
 class TaskMetadataBody(BaseModel):
@@ -1300,7 +1303,7 @@ def task_overview_groups(request: Request, by: Literal['all', 'library', 'actres
 def start_task(body: TaskBody, _: dict = Depends(current_user)) -> dict:
     try:
         from .task_scans import submit_scan
-        task = submit_scan(body.input_directory, body.preset_id, body.input_files)
+        task = submit_scan(body.input_directory, body.preset_id, body.input_files, skip_scraped=body.skip_scraped)
         return {"tasks": [task], "count": 1, "scan": True}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

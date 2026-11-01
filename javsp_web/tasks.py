@@ -26,6 +26,7 @@ from PIL import Image, ImageOps
 
 from .storage import CUSTOM_CRAWLERS_DIR, DATA_DIR, IS_FROZEN, VENDOR_DIR, delete_task_record, get_cookiecloud_settings, get_disabled_built_in_crawlers, get_preset, get_task_record, load_task_page, load_tasks, read_config, save_tasks, upsert_task
 from .config_validation import load_base_config, validate_config_data
+from .scrape_status import is_scraped
 from .cookiecloud import CookieCloudError, cookiecloud_summary, get_synced_cookies
 from .timeutils import now_iso
 from .task_logs import build_log_entries, log_text, readable_error
@@ -1081,8 +1082,9 @@ def create_tasks(
     source: str = "manual",
     schedule_id: str | None = None,
     input_files: list[str] | None = None,
+    skip_scraped: bool = False,
 ) -> list[dict]:
-    prepared = _prepare_tasks(input_directory, preset_id, source=source, schedule_id=schedule_id, input_files=input_files)
+    prepared = _prepare_tasks(input_directory, preset_id, source=source, schedule_id=schedule_id, input_files=input_files, skip_scraped=skip_scraped)
     from .task_store import upsert_many
     upsert_many(prepared)
     for task in prepared:
@@ -1099,6 +1101,7 @@ def _prepare_tasks(
     input_files: list[str] | None = None,
     batch_id: str | None = None,
     on_progress=None,
+    skip_scraped: bool = False,
 ) -> list[dict]:
     """Discover and prepare a complete batch before making any child runnable."""
     def progress(count, message):
@@ -1167,7 +1170,24 @@ def _prepare_tasks(
         video_files.sort(key=lambda item: str(item).lower())
     except OSError as exc:
         raise ValueError(f"无法读取输入目录: {exc}") from exc
+    skipped_scraped = 0
+    if skip_scraped:
+        kept: list[Path] = []
+        for video in video_files:
+            try:
+                already = is_scraped(video)
+            except OSError:
+                already = False
+            if already:
+                skipped_scraped += 1
+                continue
+            kept.append(video)
+        if skipped_scraped:
+            progress(len(kept), f"已跳过 {skipped_scraped} 个已刮削影片（目录里已有 NFO）")
+        video_files = kept
     if not video_files:
+        if skipped_scraped:
+            raise NoScrapeTasksError("所选范围内没有未刮削的影片（都有 NFO 了）；如需重新刮削，请切换到「全部刮削」")
         raise NoScrapeTasksError("输入目录中未找到符合预设最小匹配文件大小的影片文件")
     # Some mounted filesystems can expose the same file through more than one
     # directory entry. A duplicate task races against its own output directory.
