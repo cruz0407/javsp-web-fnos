@@ -27,6 +27,8 @@ from starlette.middleware.gzip import GZipMiddleware
 
 from . import __version__
 from .auth import SESSION_COOKIE, create_session, current_user, remove_session, require_admin
+from .path_browse import PathBrowseError, browse_directory
+from .path_history_api import router as path_history_router
 from .login_security import login_context, login_limiter
 from .config_validation import load_base_config, validate_config_data, yaml_error_message
 from .cookiecloud import CookieCloudError, cookiecloud_summary, fetch_cookiecloud, get_synced_cookies, sync_status, start_scheduler as start_cookiecloud_scheduler
@@ -96,6 +98,7 @@ from .ai_router import router as ai_router
 app.include_router(ai_router)
 from .fnos_bridge_api import router as fnos_bridge_router
 app.include_router(fnos_bridge_router)
+app.include_router(path_history_router)
 try:
     from .fnos_bridge import manager as fnos_bridge_manager
 
@@ -449,27 +452,10 @@ def _container_browse_path(path: str | None) -> Path:
 def browse_path(path: str = Query(default="/", max_length=2048), _: dict = Depends(current_user)) -> dict:
     if not IS_DOCKER:
         raise HTTPException(status_code=400, detail="当前部署方式不需要浏览容器路径")
-    current = _container_browse_path(path)
-    if not current.exists() or not current.is_dir():
-        raise HTTPException(status_code=400, detail="目录不存在或不可访问")
-    root = CONTAINER_BROWSE_ROOT.resolve()
-    entries: list[dict] = []
     try:
-        children = sorted(current.iterdir(), key=lambda item: (not item.is_dir(), item.name.casefold()))
-        for item in children:
-            resolved = item.resolve()
-            try:
-                resolved.relative_to(root)
-            except ValueError:
-                continue
-            if item.is_dir():
-                entries.append({"name": item.name, "path": resolved.as_posix(), "kind": "directory"})
-            elif item.is_file() and item.suffix.lower() in VIDEO_EXTENSIONS:
-                entries.append({"name": item.name, "path": resolved.as_posix(), "kind": "file"})
-    except OSError as exc:
-        raise HTTPException(status_code=400, detail=f"无法读取目录: {exc}") from exc
-    parent = current.parent if current != root else None
-    return {"path": current.as_posix(), "parent": parent.as_posix() if parent else None, "entries": entries}
+        return browse_directory(CONTAINER_BROWSE_ROOT, path, VIDEO_EXTENSIONS)
+    except PathBrowseError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/health")

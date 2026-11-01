@@ -1,4 +1,4 @@
-const state = { user: null, tasks: [], taskTotal: 0, taskPage: 0, taskPageSize: 50, tasksLoading: false, presets: [], downloaders: [], mediaServers: [], pathMappings: [], autoScrapeRules: [], autoScrapeSchedules: [], downloadAutoScrapeRuns: [], crawlerSources: [], disabledBuiltInCrawlers: [], activeCrawlerCodeName: '', runtime: null, activeAutoScrapeRun: null, activeAutoScrapeHistory: null, activeDownloadAutoScrapeRun: null, activeTaskDetail: null, taskDetailLogSelecting: false, taskMetadataEditing: false, pendingMetadataRefresh: null, overviewQuery: '', overviewSort: { key: 'created_at', direction: 'desc' }, overviewSelectionMode: false, overviewSelectionFeedback: new Set(), actressScope: localStorage.getItem('javsp-web.actress-scope') || 'existing', activeDownloaderId: null, activeDownloads: [], activeDownloader: null, downloadSort: { key: 'added_on', direction: 'desc' }, editingPreset: null, editingUser: null, pendingDeleteTask: null, pendingConfirm: null, selectedOverviewTasks: new Set(), pathBrowser: { kind: 'directory', target: 'manual', currentPath: '/' }, formValues: {}, presetMode: null, logScroll: {}, logOpen: {}, taskOpen: {}, taskStatus: {}, googleCoverDialogTaskId: null, googleCoverDialogDismissed: false, privacyMode: document.documentElement.dataset.privacyMode === '1' };
+const state = { user: null, tasks: [], taskTotal: 0, taskPage: 0, taskPageSize: 50, tasksLoading: false, presets: [], downloaders: [], mediaServers: [], pathMappings: [], autoScrapeRules: [], autoScrapeSchedules: [], downloadAutoScrapeRuns: [], crawlerSources: [], disabledBuiltInCrawlers: [], activeCrawlerCodeName: '', runtime: null, activeAutoScrapeRun: null, activeAutoScrapeHistory: null, activeDownloadAutoScrapeRun: null, activeTaskDetail: null, taskDetailLogSelecting: false, taskMetadataEditing: false, pendingMetadataRefresh: null, overviewQuery: '', overviewSort: { key: 'created_at', direction: 'desc' }, overviewSelectionMode: false, overviewSelectionFeedback: new Set(), actressScope: localStorage.getItem('javsp-web.actress-scope') || 'existing', activeDownloaderId: null, activeDownloads: [], activeDownloader: null, downloadSort: { key: 'added_on', direction: 'desc' }, editingPreset: null, editingUser: null, pendingDeleteTask: null, pendingConfirm: null, selectedOverviewTasks: new Set(), pathBrowser: { kind: 'directory', target: 'manual', currentPath: '/', parent: null, entries: [], selectedIndex: -1, filter: '', history: {} }, formValues: {}, presetMode: null, logScroll: {}, logOpen: {}, taskOpen: {}, taskStatus: {}, googleCoverDialogTaskId: null, googleCoverDialogDismissed: false, privacyMode: document.documentElement.dataset.privacyMode === '1' };
 const OVERVIEW_PAGE_SIZES = [12, 24, 48, 96];
 const savedOverviewPageSize = Number(localStorage.getItem('javsp-web.overview-page-size'));
 state.overviewPage = 1;
@@ -1202,6 +1202,8 @@ async function loadPathTools() {
   try {
     const runtime = await api('/api/runtime');
     state.runtime = runtime; window.JavspCommunity.configure(runtime.comments_url);
+    state.pathBrowser.target = 'manual';
+    loadPathHistory(true).then(() => renderRecentPathChips());
 
     const tools = $('#path-tools');
     tools.classList.remove('hidden');
@@ -1256,43 +1258,207 @@ function setPathTarget(path) {
   }
 }
 
-function renderDockerPathBrowser(data) {
-  const current = $('#path-browser-current');
-  const list = $('#path-browser-list');
-  const up = $('#path-browser-up');
-  const choose = $('#path-browser-choose');
-  if (!current || !list || !up || !choose) return;
-  state.pathBrowser.currentPath = data.path;
-  current.textContent = data.path;
-  up.disabled = !data.parent;
-  up.dataset.parentPath = data.parent || '';
-  choose.classList.toggle('hidden', !['directory', 'any'].includes(state.pathBrowser.kind));
-  const entries = data.entries || [];
-  list.innerHTML = entries.length ? entries.map((item) => {
-    const canSelect = state.pathBrowser.kind === 'any' || state.pathBrowser.kind === item.kind;
-    const selectLabel = item.kind === 'directory' ? '选此文件夹' : '选此文件';
-    const enter = item.kind === 'directory' ? `<button class="button secondary path-browser-enter" type="button" data-path-browser-enter="${escapeHtml(item.path)}" data-path-browser-kind="directory">进入</button>` : '';
-    return `<div class="path-browser-row"><span class="path-browser-entry-icon">${item.kind === 'directory' ? '文件夹' : '视频'}</span><span class="path-browser-entry-name">${escapeHtml(item.name)}</span><div class="path-browser-row-actions">${enter}${canSelect ? `<button class="button secondary path-browser-select" type="button" data-path-browser-select="${escapeHtml(item.path)}">${selectLabel}</button>` : ''}</div></div>`;
-  }).join('') : '<p class="muted path-browser-empty">此文件夹中没有可用的子目录或视频文件。</p>';
+const PATH_HISTORY_KEYS = { manual: 'scrape', schedule: 'schedule', 'preset-output-directory': 'preset-output' };
+const PATH_BROWSER_FOLDER_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>';
+const PATH_BROWSER_FILE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>';
+
+function pathHistoryKey(target) {
+  return PATH_HISTORY_KEYS[target] || 'scrape';
 }
 
-async function loadDockerPathBrowser(path = state.pathBrowser.currentPath) {
-  const message = $('#path-browser-message');
-  if (message) message.textContent = '';
+function formatBytes(size) {
+  const value = Number(size) || 0;
+  if (value < 1024) return value + ' B';
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let index = -1;
+  let current = value;
+  do { current /= 1024; index += 1; } while (current >= 1024 && index < units.length - 1);
+  return current.toFixed(current >= 100 ? 0 : 1) + ' ' + units[index];
+}
+
+function formatMtime(seconds) {
+  const value = Number(seconds) || 0;
+  if (!value) return '';
+  const date = new Date(value * 1000);
+  return date.toLocaleDateString();
+}
+
+async function loadPathHistory(force = false) {
+  const key = pathHistoryKey(state.pathBrowser.target);
+  if (!force && state.pathBrowser.historyKey === key && state.pathBrowser.history) return state.pathBrowser.history;
   try {
-    const data = await api(`/api/path/browse?path=${encodeURIComponent(path)}`);
-    renderDockerPathBrowser(data);
+    const data = await api('/api/path-history');
+    state.pathBrowser.history = (data.histories || {})[key] || {};
   } catch (error) {
-    if (message) message.textContent = error.message;
+    state.pathBrowser.history = {};
+  }
+  state.pathBrowser.historyKey = key;
+  return state.pathBrowser.history;
+}
+
+async function savePathHistory(path) {
+  if (!path) return;
+  const key = pathHistoryKey(state.pathBrowser.target);
+  try {
+    const record = await api('/api/path-history', { method: 'PUT', body: JSON.stringify({ key, path }) });
+    if (record && record.last) {
+      state.pathBrowser.history = { last: record.last, recent: record.recent || [] };
+      state.pathBrowser.historyKey = key;
+      renderRecentPathChips();
+    }
+  } catch (error) {
+    /* 记录失败不影响浏览 */
   }
 }
 
+function setManualPathValue(path) {
+  const input = $('#input-directory');
+  if (!input) return;
+  clearManualFileSelection();
+  input.value = path;
+}
+
+function renderRecentPathChips() {
+  const history = state.pathBrowser.history || {};
+  const recent = Array.isArray(history.recent) ? history.recent : [];
+  const panelChips = $('#path-recent-chips');
+  if (panelChips) {
+    const visible = recent.slice(0, 5);
+    panelChips.hidden = !visible.length;
+    panelChips.innerHTML = visible.length
+      ? `<span class="path-recent-label">最近：</span>${visible.map((path) => `<button class="path-chip" type="button" data-path-chip="${escapeHtml(path)}" title="${escapeHtml(path)}">${escapeHtml(path.split('/').filter(Boolean).pop() || '/')}</button>`).join('')}`
+      : '';
+  }
+  const dialogChips = $('#path-browser-recent');
+  if (dialogChips) {
+    const visible = recent.slice(0, 5);
+    dialogChips.hidden = !visible.length;
+    dialogChips.innerHTML = visible.length
+      ? `<span class="path-recent-label">最近访问：</span>${visible.map((path) => `<button class="path-chip" type="button" data-path-browser-goto="${escapeHtml(path)}" title="${escapeHtml(path)}">${escapeHtml(path.split('/').filter(Boolean).pop() || '/')}</button>`).join('')}`
+      : '';
+  }
+}
+
+function renderPathBreadcrumb(path) {
+  const box = $('#path-browser-breadcrumb');
+  if (!box) return;
+  const parts = String(path || '/').split('/').filter(Boolean);
+  const crumbs = [{ label: '根目录', path: '/' }];
+  parts.forEach((part, index) => crumbs.push({ label: part, path: '/' + parts.slice(0, index + 1).join('/') }));
+  box.innerHTML = crumbs.map((crumb, index) => `${index ? '<span class="path-browser-crumb-sep">/</span>' : ''}<button class="path-browser-crumb${crumb.path === path ? ' current' : ''}" type="button" data-path-browser-goto="${escapeHtml(crumb.path)}">${escapeHtml(crumb.label)}</button>`).join('');
+}
+
+function pathBrowserVisibleEntries() {
+  const entries = state.pathBrowser.entries || [];
+  const query = (state.pathBrowser.filter || '').trim().toLowerCase();
+  if (!query) return entries;
+  return entries.filter((item) => String(item.name || '').toLowerCase().includes(query));
+}
+
+function renderPathBrowserRows() {
+  const list = $('#path-browser-list');
+  const count = $('#path-browser-count');
+  if (!list) return;
+  const kind = state.pathBrowser.kind;
+  const entries = pathBrowserVisibleEntries();
+  if (count) count.textContent = `${entries.length} 项`;
+  if (!entries.length) {
+    const hasAny = (state.pathBrowser.entries || []).length > 0;
+    list.innerHTML = `<div class="path-browser-empty">${hasAny ? '没有匹配的内容，换个关键词试试。' : '此文件夹中没有可用的子目录或视频文件。'}</div>`;
+    return;
+  }
+  const selected = state.pathBrowser.selectedIndex;
+  list.innerHTML = entries.map((item, index) => {
+    const canSelect = kind === 'any' || kind === item.kind;
+    const meta = item.kind === 'directory'
+      ? '文件夹'
+      : [formatBytes(item.size), formatMtime(item.mtime)].filter(Boolean).join(' · ');
+    const action = item.kind === 'directory' ? '<span class="path-browser-entry-action">进入 ›</span>' : (canSelect ? '<span class="path-browser-entry-action">选择</span>' : '');
+    return `<div class="path-browser-row${index === selected ? ' selected' : ''}${canSelect || item.kind === 'directory' ? '' : ' disabled'}" role="option" aria-selected="${index === selected}" tabindex="-1" data-path-browser-row="${index}" data-path-browser-enter="${escapeHtml(item.path)}" data-path-browser-kind="${item.kind}"><span class="path-browser-entry-icon">${item.kind === 'directory' ? PATH_BROWSER_FOLDER_ICON : PATH_BROWSER_FILE_ICON}</span><span class="path-browser-entry-name">${escapeHtml(item.name)}</span><span class="path-browser-entry-meta">${escapeHtml(meta)}</span>${action}</div>`;
+  }).join('');
+  const selectedRow = list.querySelector('.path-browser-row.selected');
+  if (selectedRow) selectedRow.scrollIntoView({ block: 'nearest' });
+}
+
+function renderDockerPathBrowser(data) {
+  const current = $('#path-browser-current');
+  const up = $('#path-browser-up');
+  const choose = $('#path-browser-choose');
+  state.pathBrowser.currentPath = data.path;
+  state.pathBrowser.parent = data.parent || null;
+  state.pathBrowser.entries = data.entries || [];
+  state.pathBrowser.selectedIndex = -1;
+  if (current) current.textContent = data.path;
+  if (up) up.disabled = !data.parent;
+  if (choose) choose.classList.toggle('hidden', !['directory', 'any'].includes(state.pathBrowser.kind));
+  renderPathBreadcrumb(data.path);
+  renderRecentPathChips();
+  renderPathBrowserRows();
+}
+
+async function loadDockerPathBrowser(path = state.pathBrowser.currentPath, options = {}) {
+  const message = $('#path-browser-message');
+  const list = $('#path-browser-list');
+  if (message) message.textContent = '';
+  if (list) list.innerHTML = '<div class="path-browser-loading">正在读取目录…</div>';
+  try {
+    const data = await api(`/api/path/browse?path=${encodeURIComponent(path)}`);
+    renderDockerPathBrowser(data);
+    savePathHistory(data.path);
+  } catch (error) {
+    if (options.fallback && path !== '/') {
+      return loadDockerPathBrowser('/', options);
+    }
+    if (message) message.textContent = error.message;
+    if (list) list.innerHTML = '<div class="path-browser-empty">无法读取该目录，请返回上一级重试。</div>';
+  }
+}
+
+function pathBrowserActivateRow(row) {
+  if (!row) return;
+  const kind = row.dataset.pathBrowserKind;
+  const path = row.dataset.pathBrowserEnter;
+  if (kind === 'directory') {
+    loadDockerPathBrowser(path);
+    return;
+  }
+  if (state.pathBrowser.kind === 'directory') return;
+  setPathTarget(path);
+  savePathHistory(path);
+  $('#path-browser-dialog').close();
+}
+
 async function openDockerPathBrowser(kind, target) {
-  state.pathBrowser = { kind, target, currentPath: '/' };
+  state.pathBrowser.kind = kind;
+  state.pathBrowser.target = target;
+  state.pathBrowser.entries = [];
+  state.pathBrowser.selectedIndex = -1;
+  state.pathBrowser.filter = '';
+  const targetInput = target === 'schedule'
+    ? $('#auto-scrape-schedule-directory')
+    : (target === 'preset-output-directory'
+      ? document.querySelector('[data-config-path="summarizer.path.output_folder_pattern"]')
+      : $('#input-directory'));
+  const currentValue = targetInput && typeof targetInput.value === 'string' ? targetInput.value.trim() : '';
   $('#path-browser-title').textContent = kind === 'directory' ? '选择容器文件夹' : (kind === 'file' ? '选择容器视频文件' : '选择容器路径');
-  $('#path-browser-subtitle').textContent = kind === 'directory' ? '进入文件夹后可选择当前目录，或继续浏览下一级。' : (kind === 'file' ? '进入文件夹后选择一个视频文件。' : '可选择文件夹，也可进入文件夹选择视频文件。');
+  $('#path-browser-subtitle').textContent = kind === 'directory' ? '进入文件夹后选择当前目录，或继续浏览下一级。' : (kind === 'file' ? '进入文件夹后选择一个视频文件。' : '可选择文件夹，也可进入文件夹选择视频文件。');
+  const search = $('#path-browser-search');
+  if (search) search.value = '';
+  const history = await loadPathHistory(true);
+  const startPath = currentValue.startsWith('/') ? currentValue : (history.last || '/');
   $('#path-browser-dialog').showModal();
-  await loadDockerPathBrowser('/');
+  renderRecentPathChips();
+  await loadDockerPathBrowser(startPath, { fallback: true });
+  $('#path-browser-list')?.focus();
+}
+
+function pathBrowserMoveSelection(delta) {
+  const entries = pathBrowserVisibleEntries();
+  if (!entries.length) return;
+  const current = state.pathBrowser.selectedIndex;
+  const next = current < 0 ? (delta > 0 ? 0 : entries.length - 1) : (current + delta + entries.length) % entries.length;
+  state.pathBrowser.selectedIndex = next;
+  renderPathBrowserRows();
 }
 
 function confirmAction({ title, text, confirmLabel = '确认', danger = false, run }) {
@@ -1828,27 +1994,60 @@ document.querySelectorAll('.native-path-button').forEach((button) => button.addE
 $('#docker-path-browser')?.addEventListener('click', () => openDockerPathBrowser('any', 'manual'));
 $('#docker-schedule-path-browser')?.addEventListener('click', () => openDockerPathBrowser('directory', 'schedule'));
 $('#path-browser-up')?.addEventListener('click', () => {
-  const parent = $('#path-browser-up').dataset.parentPath;
+  const parent = state.pathBrowser.parent;
   if (parent) loadDockerPathBrowser(parent);
 });
+$('#path-browser-refresh')?.addEventListener('click', () => loadDockerPathBrowser(state.pathBrowser.currentPath));
+$('#path-browser-search')?.addEventListener('input', (event) => {
+  state.pathBrowser.filter = event.target.value || '';
+  state.pathBrowser.selectedIndex = -1;
+  renderPathBrowserRows();
+});
+$('#path-browser-breadcrumb')?.addEventListener('click', (event) => {
+  const crumb = event.target.closest('[data-path-browser-goto]');
+  if (crumb) loadDockerPathBrowser(crumb.dataset.pathBrowserGoto);
+});
+$('#path-browser-recent')?.addEventListener('click', (event) => {
+  const chip = event.target.closest('[data-path-browser-goto]');
+  if (chip) loadDockerPathBrowser(chip.dataset.pathBrowserGoto);
+});
+$('#path-recent-chips')?.addEventListener('click', (event) => {
+  const chip = event.target.closest('[data-path-chip]');
+  if (!chip) return;
+  setManualPathValue(chip.dataset.pathChip);
+  savePathHistory(chip.dataset.pathChip);
+});
 $('#path-browser-list')?.addEventListener('click', (event) => {
-  const select = event.target.closest('[data-path-browser-select]');
-  if (select) {
-    setPathTarget(select.dataset.pathBrowserSelect);
-    $('#path-browser-dialog').close();
-    return;
-  }
-  const entry = event.target.closest('[data-path-browser-enter]');
-  if (!entry) return;
-  if (entry.dataset.pathBrowserKind === 'directory') loadDockerPathBrowser(entry.dataset.pathBrowserEnter);
-  else if (state.pathBrowser.kind !== 'directory') {
-    setPathTarget(entry.dataset.pathBrowserEnter);
-    $('#path-browser-dialog').close();
+  const row = event.target.closest('[data-path-browser-row]');
+  if (!row) return;
+  state.pathBrowser.selectedIndex = Number(row.dataset.pathBrowserRow);
+  renderPathBrowserRows();
+});
+$('#path-browser-list')?.addEventListener('dblclick', (event) => {
+  const row = event.target.closest('[data-path-browser-row]');
+  if (row) pathBrowserActivateRow(row);
+});
+$('#path-browser-list')?.addEventListener('keydown', (event) => {
+  if (event.key === 'ArrowDown') { event.preventDefault(); pathBrowserMoveSelection(1); }
+  else if (event.key === 'ArrowUp') { event.preventDefault(); pathBrowserMoveSelection(-1); }
+  else if (event.key === 'Enter') {
+    const entries = pathBrowserVisibleEntries();
+    if (state.pathBrowser.selectedIndex >= 0 && entries[state.pathBrowser.selectedIndex]) {
+      event.preventDefault();
+      const item = entries[state.pathBrowser.selectedIndex];
+      pathBrowserActivateRow({ dataset: { pathBrowserKind: item.kind, pathBrowserEnter: item.path } });
+    }
+  } else if (event.key === 'Backspace') {
+    event.preventDefault();
+    if (state.pathBrowser.parent) loadDockerPathBrowser(state.pathBrowser.parent);
   }
 });
 $('#path-browser-choose')?.addEventListener('click', (event) => {
   event.preventDefault();
-  if (['directory', 'any'].includes(state.pathBrowser.kind)) setPathTarget(state.pathBrowser.currentPath);
+  if (['directory', 'any'].includes(state.pathBrowser.kind)) {
+    setPathTarget(state.pathBrowser.currentPath);
+    savePathHistory(state.pathBrowser.currentPath);
+  }
   $('#path-browser-dialog').close();
 });
 $('#preset-mode').addEventListener('change', setPresetMode);

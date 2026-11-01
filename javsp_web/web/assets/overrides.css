@@ -781,3 +781,57 @@ html[data-privacy-mode="1"] .overview-cover:hover .library-artwork img,html[data
 
 /* Comment identity actions: keep [hidden] working. */
 .identity-actions:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---------- 手动刮削：路径输入区与浏览对话框（2026-11 优化） ---------- */
+.path-field { display: flex; gap: 8px; align-items: stretch; }
+.path-field input { flex: 1; min-width: 0; }
+.path-field .button { white-space: nowrap; }
+.path-recent-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: -2px; }
+.path-recent-label { font-size: 12px; color: var(--text-muted); }
+.path-chip {
+  max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border-soft);
+  background: var(--surface-subtle); color: var(--text-secondary); font-size: 12px; cursor: pointer;
+}
+.path-chip:hover { border-color: var(--accent-border-soft); color: var(--text); background: var(--surface-hover); }
+
+.path-browser-dialog { width: min(760px, calc(100% - 32px)); }
+.path-browser-body { display: flex; flex-direction: column; gap: 10px; padding: 0 20px 12px; }
+.path-browser-breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 13px; }
+.path-browser-crumb {
+  padding: 3px 8px; border-radius: 6px; border: 1px solid transparent; background: transparent;
+  color: var(--text-secondary); font-size: 13px; cursor: pointer; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.path-browser-crumb:hover { background: var(--surface-hover); color: var(--text); }
+.path-browser-crumb.current { color: var(--text); border-color: var(--border-soft); background: var(--surface-subtle); }
+.path-browser-crumb-sep { color: var(--text-faint); }
+.path-browser-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.path-browser-toolbar input[type="search"] { flex: 1; min-width: 160px; }
+.path-browser-count { margin-left: auto; font-size: 12px; }
+.path-browser-recent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.path-browser-list {
+  min-height: 220px; max-height: 46vh; overflow: auto; display: flex; flex-direction: column; gap: 2px;
+  border: 1px solid var(--border-soft); border-radius: 10px; padding: 6px; background: var(--surface-subtle);
+}
+.path-browser-list:focus-visible { outline: 2px solid var(--accent-border-soft); outline-offset: 1px; }
+.path-browser-row {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer;
+  border: 1px solid transparent; color: var(--text-body); font-size: 13px;
+}
+.path-browser-row:hover { background: var(--surface-hover); }
+.path-browser-row.selected { background: var(--accent-soft); border-color: var(--accent-border-soft); }
+.path-browser-row.disabled { opacity: .55; cursor: default; }
+.path-browser-entry-icon { display: inline-flex; width: 20px; height: 20px; color: var(--accent-ink); flex: none; }
+.path-browser-entry-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.path-browser-entry-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.path-browser-entry-meta { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+.path-browser-entry-action { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+.path-browser-row:hover .path-browser-entry-action { color: var(--accent-ink); }
+.path-browser-loading, .path-browser-empty { padding: 28px 12px; text-align: center; color: var(--text-muted); font-size: 13px; }
+.path-browser-current-wrap { margin-right: auto; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.path-browser-current-wrap code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 360px; color: var(--text-secondary); background: var(--surface-muted); padding: 2px 8px; border-radius: 6px; }
+@media (max-width: 640px) {
+  .path-field { flex-direction: column; }
+  .path-browser-entry-meta { display: none; }
+  .path-browser-current-wrap code { max-width: 160px; }
+}
