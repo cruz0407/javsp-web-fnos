@@ -61,8 +61,16 @@ class ScrapePanelScriptTests(unittest.TestCase):
         self.assertIn("history.last || '/'", APP_JS)
 
     def test_choose_and_select_persist_history(self):
-        self.assertIn("savePathHistory(state.pathBrowser.currentPath)", APP_JS)
+        self.assertIn("savePathHistory(chosen)", APP_JS)
         self.assertIn("savePathHistory(path)", APP_JS)
+
+    def test_row_action_button_enters_directory(self):
+        self.assertIn('data-path-browser-action="enter"', APP_JS)
+        self.assertIn("pathBrowserActivateRow(row)", APP_JS)
+
+    def test_choose_prefers_selected_folder(self):
+        self.assertIn("selected.kind === 'directory'", APP_JS)
+        self.assertIn("let chosen = state.pathBrowser.currentPath", APP_JS)
 
 
 if __name__ == "__main__":

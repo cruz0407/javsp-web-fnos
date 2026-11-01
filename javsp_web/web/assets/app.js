@@ -1373,7 +1373,9 @@ function renderPathBrowserRows() {
     const meta = item.kind === 'directory'
       ? '文件夹'
       : [formatBytes(item.size), formatMtime(item.mtime)].filter(Boolean).join(' · ');
-    const action = item.kind === 'directory' ? '<span class="path-browser-entry-action">进入 ›</span>' : (canSelect ? '<span class="path-browser-entry-action">选择</span>' : '');
+    const action = item.kind === 'directory'
+      ? '<button class="path-browser-entry-action" type="button" data-path-browser-action="enter">进入</button>'
+      : (canSelect ? '<button class="path-browser-entry-action" type="button" data-path-browser-action="select">选择</button>' : '');
     return `<div class="path-browser-row${index === selected ? ' selected' : ''}${canSelect || item.kind === 'directory' ? '' : ' disabled'}" role="option" aria-selected="${index === selected}" tabindex="-1" data-path-browser-row="${index}" data-path-browser-enter="${escapeHtml(item.path)}" data-path-browser-kind="${item.kind}"><span class="path-browser-entry-icon">${item.kind === 'directory' ? PATH_BROWSER_FOLDER_ICON : PATH_BROWSER_FILE_ICON}</span><span class="path-browser-entry-name">${escapeHtml(item.name)}</span><span class="path-browser-entry-meta">${escapeHtml(meta)}</span>${action}</div>`;
   }).join('');
   const selectedRow = list.querySelector('.path-browser-row.selected');
@@ -2021,6 +2023,12 @@ $('#path-browser-list')?.addEventListener('click', (event) => {
   const row = event.target.closest('[data-path-browser-row]');
   if (!row) return;
   state.pathBrowser.selectedIndex = Number(row.dataset.pathBrowserRow);
+  const action = event.target.closest('[data-path-browser-action]');
+  if (action) {
+    event.preventDefault();
+    pathBrowserActivateRow(row);
+    return;
+  }
   renderPathBrowserRows();
 });
 $('#path-browser-list')?.addEventListener('dblclick', (event) => {
@@ -2044,10 +2052,13 @@ $('#path-browser-list')?.addEventListener('keydown', (event) => {
 });
 $('#path-browser-choose')?.addEventListener('click', (event) => {
   event.preventDefault();
-  if (['directory', 'any'].includes(state.pathBrowser.kind)) {
-    setPathTarget(state.pathBrowser.currentPath);
-    savePathHistory(state.pathBrowser.currentPath);
-  }
+  const entries = pathBrowserVisibleEntries();
+  const selected = state.pathBrowser.selectedIndex >= 0 ? entries[state.pathBrowser.selectedIndex] : null;
+  let chosen = state.pathBrowser.currentPath;
+  if (selected && selected.kind === 'directory') chosen = selected.path;
+  else if (selected && selected.kind === 'file' && state.pathBrowser.kind !== 'directory') chosen = selected.path;
+  setPathTarget(chosen);
+  savePathHistory(chosen);
   $('#path-browser-dialog').close();
 });
 $('#preset-mode').addEventListener('change', setPresetMode);

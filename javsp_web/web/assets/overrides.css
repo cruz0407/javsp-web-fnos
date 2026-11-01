@@ -835,3 +835,9 @@ html[data-privacy-mode="1"] .overview-cover:hover .library-artwork img,html[data
   .path-browser-entry-meta { display: none; }
   .path-browser-current-wrap code { max-width: 160px; }
 }
+
+.path-browser-row .path-browser-entry-action {
+  padding: 3px 10px; border-radius: 6px; border: 1px solid var(--border-soft);
+  background: var(--surface); color: var(--text-secondary); font-size: 12px; cursor: pointer;
+}
+.path-browser-row .path-browser-entry-action:hover { border-color: var(--accent-border-soft); color: var(--accent-ink); background: var(--surface-hover); }
