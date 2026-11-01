@@ -1128,6 +1128,8 @@ def _prepare_tasks(
         concurrency = 1
     batch_id = batch_id or uuid.uuid4().hex[:12]
     if input_files is None and input_path.is_file():
+        if skip_scraped and is_scraped(input_path):
+            raise NoScrapeTasksError("该影片已刮削过（目录里已有 NFO）；如需重新刮削请切换到「全部刮削」")
         if only_match_media_types and configured_media_type(str(input_path), scanner) is None:
             raise ValueError("文件名未匹配任何影片分类规则，已跳过扫描")
         from javsp.multipart import media_identity, part_number
