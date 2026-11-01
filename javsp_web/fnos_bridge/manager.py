@@ -5,7 +5,9 @@ import os
 import threading
 import time
 from collections import deque
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from croniter import croniter
 
@@ -13,6 +15,14 @@ from .config import BridgeSettings, load_settings, save_settings
 from .runner import run_once
 
 MAX_LOG_LINES = 800
+# 调度与时区：cron 一律按这个时区计算，避免容器 TZ 不是东八区时跑偏
+BRIDGE_TZ = ZoneInfo(os.environ.get("JAVSP_FNOS_TZ", "Asia/Shanghai"))
+
+
+def next_run_timestamp(cron: str, now: float | None = None) -> float:
+    """按 BRIDGE_TZ 计算下一次执行时间（epoch 秒）。"""
+    base = datetime.fromtimestamp(now if now is not None else time.time(), BRIDGE_TZ)
+    return croniter(cron, base).get_next(datetime).timestamp()
 
 
 class BridgeManager:
@@ -86,7 +96,8 @@ class BridgeManager:
             "enabled": settings.enabled,
             "settings": settings.to_dict(),
             "last_run": last_run,
-            "next_run": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(next_run)) if next_run else None,
+            "next_run": datetime.fromtimestamp(next_run, BRIDGE_TZ).strftime("%Y-%m-%d %H:%M:%S") if next_run else None,
+            "next_run_tz": str(BRIDGE_TZ),
             "next_run_ts": next_run,
             "logs_tail": logs_tail,
             "preflight": self.preflight(settings),
@@ -134,7 +145,7 @@ class BridgeManager:
                 now = time.time()
                 with self._lock:
                     if self._next_run is None or self._next_run <= now:
-                        self._next_run = croniter(settings.cron, now).get_next(float)
+                        self._next_run = next_run_timestamp(settings.cron, now)
                 remaining = max(1.0, self._next_run - now)
                 if self._wake.wait(min(remaining, 30)):
                     self._wake.clear()

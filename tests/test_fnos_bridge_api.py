@@ -46,6 +46,13 @@ class BridgeApiTests(unittest.TestCase):
         self.assertNotIn("__ASSET_VERSION__", response.text)  # 占位符应已被替换为资源版本
         self.assertIn("?v=", response.text)
 
+    def test_page_has_instant_sync_feedback(self):
+        response = self.client.get("/fnos-bridge")
+        self.assertIn("同步完成：成功", response.text)
+        self.assertIn("setButtonBusy", response.text)
+        self.assertIn("next_run_ts", response.text)
+        self.assertIn("pendingRun", response.text)
+
     def test_status_returns_settings_and_preflight(self):
         response = self.client.get("/api/fnos-bridge/status")
         self.assertEqual(response.status_code, 200)

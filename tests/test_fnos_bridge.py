@@ -119,6 +119,30 @@ class BridgeRunnerTests(unittest.TestCase):
         self.assertEqual(summary["found"], 0)
 
 
+class BridgeTimezoneTests(unittest.TestCase):
+    def test_next_run_uses_shanghai_timezone(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        from javsp_web.fnos_bridge.manager import next_run_timestamp
+
+        zone = ZoneInfo("Asia/Shanghai")
+        now = datetime(2026, 11, 1, 3, 0, tzinfo=zone).timestamp()
+        result = datetime.fromtimestamp(next_run_timestamp("5 2 * * *", now), zone)
+        self.assertEqual(result, datetime(2026, 11, 2, 2, 5, tzinfo=zone))
+
+    def test_next_run_for_interval_cron(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        from javsp_web.fnos_bridge.manager import next_run_timestamp
+
+        zone = ZoneInfo("Asia/Shanghai")
+        now = datetime(2026, 11, 1, 13, 7, tzinfo=zone).timestamp()
+        result = datetime.fromtimestamp(next_run_timestamp("*/30 * * * *", now), zone)
+        self.assertEqual(result, datetime(2026, 11, 1, 13, 30, tzinfo=zone))
+
+
 class BridgeSettingsTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

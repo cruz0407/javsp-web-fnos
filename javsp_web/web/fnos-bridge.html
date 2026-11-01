@@ -139,7 +139,7 @@
   <script>
   (function () {
     "use strict";
-    var state = { pollTimer: null, syncing: false };
+    var state = { pollTimer: null, syncing: false, pendingRun: null, lastFinished: null };
 
     function $(id) { return document.getElementById(id); }
 
@@ -195,7 +195,7 @@
       state.syncing = !!(payload && payload.syncing);
       $("m-state").textContent = stateText(payload);
       $("m-last").textContent = payload && payload.last_run ? fmtTime(payload.last_run.finished_at || payload.last_run.started_at) : "-";
-      $("m-next").textContent = payload && payload.next_run ? payload.next_run : (payload && payload.enabled ? "-" : "已停用");
+      $("m-next").textContent = payload && payload.next_run_ts ? fmtTime(payload.next_run_ts) : (payload && payload.enabled ? "-" : "已停用");
       $("m-result").textContent = payload ? resultText(payload.last_run) : "-";
       var results = $("last-results");
       var run = payload && payload.last_run;
@@ -208,9 +208,29 @@
       }
       renderPreflight(payload && payload.preflight);
       renderSettings(payload && payload.settings);
+      var runFinished = run && run.finished_at;
       if (state.syncing) {
-        setMessage("action-message", "正在同步，请稍候…", "ok");
+        setButtonBusy(true);
+        setMessage("action-message", state.pendingRun === "dry" ? "试运行中，请稍候…" : "正在同步，请稍候…", "ok");
+      } else {
+        setButtonBusy(false);
+        if (state.pendingRun && runFinished && runFinished !== state.lastFinished) {
+          var summary = state.pendingRun === "dry"
+            ? "试运行完成（未写库）：匹配 " + (run.found || 0) + "，成功 " + (run.updated || 0) + "，跳过 " + (run.skipped || 0) + "，失败 " + (run.failed || 0)
+            : "同步完成：成功 " + (run.updated || 0) + " / 跳过 " + (run.skipped || 0) + " / 失败 " + (run.failed || 0) + "，用时 " + (run.duration || 0) + " 秒";
+          setMessage("action-message", summary, (run.failed || 0) > 0 ? "error" : "ok");
+          state.pendingRun = null;
+        }
+        if (runFinished) state.lastFinished = runFinished;
+        if (run && run.error) setMessage("action-message", "同步失败：" + run.error, "error");
       }
+    }
+
+    function setButtonBusy(busy) {
+      var runButton = $("btn-run");
+      var dryButton = $("btn-dry");
+      if (runButton) { runButton.disabled = busy; runButton.textContent = busy ? "同步中…" : "立即同步"; }
+      if (dryButton) { dryButton.disabled = busy; }
     }
 
     var settingsLoaded = false;
@@ -235,7 +255,9 @@
         var payload = await api("/api/fnos-bridge/status");
         renderStatus(payload);
         var logs = await api("/api/fnos-bridge/logs?limit=200");
-        $("logs").textContent = (logs.logs || []).join("\n") || "（暂无日志）";
+        var logBox = $("logs");
+        logBox.textContent = (logs.logs || []).join("\n") || "（暂无日志）";
+        logBox.scrollTop = logBox.scrollHeight;
         scheduleNext();
       } catch (error) {
         setMessage("action-message", "读取状态失败：" + error.message, "error");
@@ -244,16 +266,20 @@
 
     function scheduleNext() {
       clearTimeout(state.pollTimer);
-      state.pollTimer = setTimeout(refresh, state.syncing ? 3000 : 10000);
+      state.pollTimer = setTimeout(refresh, state.syncing ? 1000 : 10000);
     }
 
     async function runNow(dryRun) {
-      setMessage("action-message", dryRun ? "已提交试运行…" : "已提交同步…", "ok");
+      state.pendingRun = dryRun ? "dry" : "run";
+      setMessage("action-message", dryRun ? "试运行中，请稍候…" : "正在同步，请稍候…", "ok");
+      setButtonBusy(true);
       try {
         await api("/api/fnos-bridge/run", { method: "POST", body: JSON.stringify({ dry_run: !!dryRun }) });
         state.syncing = true;
         scheduleNext();
       } catch (error) {
+        state.pendingRun = null;
+        setButtonBusy(false);
         setMessage("action-message", "启动失败：" + error.message, "error");
       }
     }
