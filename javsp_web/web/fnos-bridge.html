@@ -285,6 +285,23 @@
       }
     }
 
+    function applyTheme(theme) {
+      var root = document.documentElement;
+      root.dataset.theme = theme;
+      root.style.colorScheme = theme;
+      try { localStorage.setItem('javsp-web.theme', theme); } catch (error) { /* ignore */ }
+      var toggle = document.querySelector('[data-theme-toggle]');
+      if (toggle) toggle.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false');
+    }
+
+    var themeToggle = document.querySelector('[data-theme-toggle]');
+    if (themeToggle) {
+      themeToggle.addEventListener('click', function () {
+        applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+      });
+    }
+    applyTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+
     $("btn-run").addEventListener("click", function () { runNow(false); });
     $("btn-dry").addEventListener("click", function () { runNow(true); });
     $("btn-refresh").addEventListener("click", refresh);
