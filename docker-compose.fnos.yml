@@ -2,7 +2,7 @@
 # 镜像由 .github/workflows/docker-fnos.yml 构建并推送到 ghcr.io/<你的用户名>/javsp-web-fnos:latest
 services:
   javsp-web-fnos:
-    image: ghcr.io/OWNER/javsp-web-fnos:latest
+    image: ghcr.io/cruz0407/javsp-web-fnos:latest
     container_name: javsp-web-fnos
     restart: unless-stopped
     ports:
