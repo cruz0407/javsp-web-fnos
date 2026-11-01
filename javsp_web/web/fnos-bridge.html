@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light dark">
+  <script>(function(){var t;try{t=localStorage.getItem('javsp-web.theme')}catch(e){}if(t!=='light'&&t!=='dark')t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';var d=document.documentElement;d.dataset.theme=t;d.style.colorScheme=t;})();</script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/javsp-logo.png?v=2">
+  <title>飞牛同步 · JavSP WEB</title>
+  <link rel="stylesheet" href="/assets/theme.css?v=__ASSET_VERSION__">
+  <link rel="stylesheet" href="/assets/app.css?v=__ASSET_VERSION__">
+  <style>
+    .bridge-wrap { max-width: 1080px; margin: 0 auto; padding: 28px 20px 64px; }
+    .bridge-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+    .bridge-head h1 { margin: 0; font-size: 26px; }
+    .bridge-head p { margin: 4px 0 0; color: var(--muted, #6b7280); font-size: 13px; }
+    .bridge-card { border: 1px solid var(--border, #e5e7eb); border-radius: 14px; padding: 18px 20px; margin-bottom: 16px; background: var(--panel, #fff); }
+    .bridge-card h2 { margin: 0 0 12px; font-size: 16px; }
+    .bridge-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+    .bridge-metric { border: 1px solid var(--border, #e5e7eb); border-radius: 10px; padding: 12px; }
+    .bridge-metric strong { display: block; font-size: 20px; }
+    .bridge-metric span { color: var(--muted, #6b7280); font-size: 12px; }
+    .bridge-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+    .bridge-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+    .bridge-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+    .bridge-form input[type=text], .bridge-form input[type=number] { padding: 8px 10px; border: 1px solid var(--border, #d1d5db); border-radius: 8px; background: transparent; color: inherit; }
+    .bridge-form .hint { color: var(--muted, #6b7280); font-size: 12px; }
+    .bridge-checks { display: flex; gap: 18px; flex-wrap: wrap; margin: 8px 0 2px; }
+    .bridge-checks label { flex-direction: row; align-items: center; gap: 8px; }
+    .bridge-message { margin-top: 10px; font-size: 13px; min-height: 18px; }
+    .bridge-message.error { color: #b91c1c; }
+    .bridge-message.ok { color: #047857; }
+    .bridge-logs { background: #0b1020; color: #d1e3ff; border-radius: 10px; padding: 12px 14px; font-size: 12px; line-height: 1.65; max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+    .bridge-preflight { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+    .bridge-preflight code { background: rgba(127,127,127,.12); padding: 1px 6px; border-radius: 6px; }
+    .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; border: 1px solid currentColor; }
+    .pill.ok { color: #047857; } .pill.bad { color: #b91c1c; } .pill.warn { color: #b45309; }
+    .bridge-results { margin-top: 12px; font-size: 13px; max-height: 220px; overflow: auto; }
+    .bridge-results div { padding: 3px 0; border-bottom: 1px dashed rgba(127,127,127,.2); }
+  </style>
+</head>
+<body data-theme-page="fnos-bridge">
+  <div class="bridge-wrap">
+    <div class="bridge-head">
+      <div>
+        <h1>飞牛同步</h1>
+        <p>把刮削生成的 NFO 写入飞牛影视（trim.media）数据库，补齐标题、简介、演员与头像。</p>
+      </div>
+      <div>
+        <a class="button secondary" href="/">← 返回 JavSP WEB</a>
+      </div>
+    </div>
+
+    <section class="bridge-card">
+      <h2>运行状态</h2>
+      <div class="bridge-grid">
+        <div class="bridge-metric"><strong id="m-state">-</strong><span>调度状态</span></div>
+        <div class="bridge-metric"><strong id="m-last">-</strong><span>上次同步</span></div>
+        <div class="bridge-metric"><strong id="m-next">-</strong><span>下次执行</span></div>
+        <div class="bridge-metric"><strong id="m-result">-</strong><span>上次结果</span></div>
+      </div>
+      <div class="bridge-actions">
+        <button class="button primary" id="btn-run" type="button">立即同步</button>
+        <button class="button secondary" id="btn-dry" type="button">试运行（不写库）</button>
+        <button class="button secondary" id="btn-refresh" type="button">刷新状态</button>
+      </div>
+      <div class="bridge-message" id="action-message"></div>
+      <div class="bridge-results" id="last-results"></div>
+    </section>
+
+    <section class="bridge-card">
+      <h2>预检</h2>
+      <div class="bridge-preflight" id="preflight"><span class="hint">加载中…</span></div>
+    </section>
+
+    <section class="bridge-card">
+      <h2>同步设置</h2>
+      <form id="settings-form" class="bridge-form">
+        <label>媒体目录（多个用 <code>:</code> 分隔）
+          <input type="text" id="f-media" placeholder="/video">
+          <span class="hint">容器内看到的媒体库路径，通常就是挂载的 /video。</span>
+        </label>
+        <label>媒体库根目录映射（容器路径=宿主路径）
+          <input type="text" id="f-pathmap" placeholder="/video=/vol1/1000/飞牛影视">
+          <span class="hint">飞牛影视数据库里存的是宿主路径，多个用 <code>,</code> 分隔。</span>
+        </label>
+        <label>飞牛影视数据库
+          <input type="text" id="f-db" placeholder="/trim/db/trimmedia.db">
+        </label>
+        <label>飞牛影视图片目录
+          <input type="text" id="f-img" placeholder="/trim/img">
+          <span class="hint">必须挂载飞牛影视真正读取的图片目录（/vol2/trim.media/img）。</span>
+        </label>
+        <label>定时（cron，5 段）
+          <input type="text" id="f-cron" placeholder="5 2 * * *">
+          <span class="hint">例如 <code>5 2 * * *</code> 表示每天 02:05 同步一次。</span>
+        </label>
+        <label>下载超时（秒）
+          <input type="number" id="f-timeout" min="1" max="600">
+        </label>
+        <label>图片下载代理（可空）
+          <input type="text" id="f-proxy" placeholder="http://192.168.1.2:7890">
+        </label>
+        <div class="bridge-checks">
+          <label><input type="checkbox" id="f-enabled"> 启用自动同步</label>
+          <label><input type="checkbox" id="f-overwrite"> 覆盖数据库已有字段</label>
+          <label><input type="checkbox" id="f-backup"> 写库前备份数据库</label>
+          <label><input type="checkbox" id="f-avatars"> 下载演员头像</label>
+        </div>
+      </form>
+      <div class="bridge-actions">
+        <button class="button primary" id="btn-save" type="button">保存设置</button>
+      </div>
+      <div class="bridge-message" id="save-message"></div>
+    </section>
+
+    <section class="bridge-card">
+      <h2>同步日志</h2>
+      <pre class="bridge-logs" id="logs">加载中…</pre>
+    </section>
+  </div>
+
+  <script>
+  (function () {
+    "use strict";
+    var state = { pollTimer: null, syncing: false };
+
+    function $(id) { return document.getElementById(id); }
+
+    function setMessage(target, text, tone) {
+      var node = $(target);
+      node.textContent = text || "";
+      node.className = "bridge-message" + (tone ? " " + tone : "");
+    }
+
+    async function api(path, options) {
+      var response = await fetch(path, Object.assign({ credentials: "same-origin", headers: { "Content-Type": "application/json" } }, options || {}));
+      if (response.status === 401) { location.href = "/login"; throw new Error("未登录"); }
+      var payload = null;
+      try { payload = await response.json(); } catch (error) { payload = null; }
+      if (!response.ok) {
+        var detail = payload && (payload.detail || payload.message);
+        throw new Error(typeof detail === "string" ? detail : ("HTTP " + response.status));
+      }
+      return payload;
+    }
+
+    function fmtTime(ts) {
+      if (!ts) return "-";
+      var date = new Date(ts * 1000);
+      return date.toLocaleString();
+    }
+
+    function stateText(status) {
+      if (!status) return "-";
+      if (status.syncing) return "同步中…";
+      if (!status.running) return "未启动";
+      return status.enabled ? "已启用（定时）" : "已停用（手动）";
+    }
+
+    function resultText(run) {
+      if (!run) return "-";
+      return "成功 " + (run.updated || 0) + " / 跳过 " + (run.skipped || 0) + " / 失败 " + (run.failed || 0) + (run.dry_run ? "（试运行）" : "");
+    }
+
+    function renderPreflight(pre) {
+      var target = $("preflight");
+      if (!pre) { target.innerHTML = '<span class="pill bad">不可用</span>'; return; }
+      var rows = [];
+      (pre.media_dirs || []).forEach(function (item) {
+        rows.push('<div>' + (item.exists ? '<span class="pill ok">存在</span>' : '<span class="pill bad">缺失</span>') + ' 媒体目录 <code>' + item.path + "</code></div>");
+      });
+      if (pre.trim_db) rows.push('<div>' + (pre.trim_db.exists ? '<span class="pill ok">存在</span>' : '<span class="pill bad">缺失</span>') + ' 数据库 <code>' + pre.trim_db.path + "</code></div>");
+      if (pre.trim_img_dir) rows.push('<div>' + (pre.trim_img_dir.exists ? '<span class="pill ok">存在</span>' : '<span class="pill bad">缺失</span>') + ' 图片目录 <code>' + pre.trim_img_dir.path + "</code></div>");
+      target.innerHTML = rows.join("") || '<span class="hint">未配置</span>';
+    }
+
+    function renderStatus(payload) {
+      state.syncing = !!(payload && payload.syncing);
+      $("m-state").textContent = stateText(payload);
+      $("m-last").textContent = payload && payload.last_run ? fmtTime(payload.last_run.finished_at || payload.last_run.started_at) : "-";
+      $("m-next").textContent = payload && payload.next_run ? payload.next_run : (payload && payload.enabled ? "-" : "已停用");
+      $("m-result").textContent = payload ? resultText(payload.last_run) : "-";
+      var results = $("last-results");
+      var run = payload && payload.last_run;
+      if (run && run.results && run.results.length) {
+        results.innerHTML = run.results.map(function (item) {
+          return "<div><strong>" + item.name + "</strong> · " + item.status + " · " + item.detail + "</div>";
+        }).join("");
+      } else {
+        results.innerHTML = run && run.error ? "<div>错误：" + run.error + "</div>" : "";
+      }
+      renderPreflight(payload && payload.preflight);
+      renderSettings(payload && payload.settings);
+      if (state.syncing) {
+        setMessage("action-message", "正在同步，请稍候…", "ok");
+      }
+    }
+
+    var settingsLoaded = false;
+    function renderSettings(settings) {
+      if (!settings || settingsLoaded) return;
+      settingsLoaded = true;
+      $("f-media").value = (settings.media_dirs || []).join(":");
+      $("f-pathmap").value = Object.keys(settings.path_map || {}).map(function (key) { return key + "=" + settings.path_map[key]; }).join(",");
+      $("f-db").value = settings.trim_db || "";
+      $("f-img").value = settings.trim_img_dir || "";
+      $("f-cron").value = settings.cron || "";
+      $("f-timeout").value = settings.http_timeout || 25;
+      $("f-proxy").value = settings.proxy || "";
+      $("f-enabled").checked = !!settings.enabled;
+      $("f-overwrite").checked = !!settings.overwrite;
+      $("f-backup").checked = !!settings.backup_db;
+      $("f-avatars").checked = !!settings.download_actor_images;
+    }
+
+    async function refresh() {
+      try {
+        var payload = await api("/api/fnos-bridge/status");
+        renderStatus(payload);
+        var logs = await api("/api/fnos-bridge/logs?limit=200");
+        $("logs").textContent = (logs.logs || []).join("\n") || "（暂无日志）";
+        scheduleNext();
+      } catch (error) {
+        setMessage("action-message", "读取状态失败：" + error.message, "error");
+      }
+    }
+
+    function scheduleNext() {
+      clearTimeout(state.pollTimer);
+      state.pollTimer = setTimeout(refresh, state.syncing ? 3000 : 10000);
+    }
+
+    async function runNow(dryRun) {
+      setMessage("action-message", dryRun ? "已提交试运行…" : "已提交同步…", "ok");
+      try {
+        await api("/api/fnos-bridge/run", { method: "POST", body: JSON.stringify({ dry_run: !!dryRun }) });
+        state.syncing = true;
+        scheduleNext();
+      } catch (error) {
+        setMessage("action-message", "启动失败：" + error.message, "error");
+      }
+    }
+
+    async function saveSettings() {
+      var payload = {
+        enabled: $("f-enabled").checked,
+        media_dirs: $("f-media").value,
+        path_map: $("f-pathmap").value,
+        trim_db: $("f-db").value,
+        trim_img_dir: $("f-img").value,
+        cron: $("f-cron").value,
+        http_timeout: Number($("f-timeout").value) || 25,
+        proxy: $("f-proxy").value,
+        overwrite: $("f-overwrite").checked,
+        backup_db: $("f-backup").checked,
+        download_actor_images: $("f-avatars").checked,
+      };
+      setMessage("save-message", "保存中…");
+      try {
+        var result = await api("/api/fnos-bridge/config", { method: "PUT", body: JSON.stringify(payload) });
+        setMessage("save-message", "已保存", "ok");
+        settingsLoaded = false;
+        renderSettings(result.settings);
+        renderPreflight(result.preflight);
+        refresh();
+      } catch (error) {
+        setMessage("save-message", "保存失败：" + error.message, "error");
+      }
+    }
+
+    $("btn-run").addEventListener("click", function () { runNow(false); });
+    $("btn-dry").addEventListener("click", function () { runNow(true); });
+    $("btn-refresh").addEventListener("click", refresh);
+    $("btn-save").addEventListener("click", saveSettings);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) refresh(); });
+    refresh();
+  })();
+  </script>
+</body>
+</html>

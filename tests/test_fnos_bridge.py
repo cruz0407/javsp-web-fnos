@@ -1,0 +1,154 @@
+"""飞牛同步（内嵌 fnos-nfo-bridge）的单元测试。"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from javsp_web.fnos_bridge import config as bridge_config
+from javsp_web.fnos_bridge.runner import run_once
+
+ITEM_COLUMNS = [
+    "guid", "type", "path", "title", "original_title", "sort_title", "overview",
+    "runtime", "release_date", "adult", "status", "fetch_status", "nfo_path",
+    "content_ratings", "update_time",
+]
+
+
+def create_db(path: Path) -> None:
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE item (%s)" % ", ".join("%s TEXT" % name for name in ITEM_COLUMNS))
+    con.execute("CREATE TABLE person (guid TEXT, lan TEXT, name TEXT, original_name TEXT, know_for_department TEXT, gender TEXT, profile_path TEXT, create_time TEXT, update_time TEXT)")
+    con.execute('CREATE TABLE item_person (item_guid TEXT, person_guid TEXT, role TEXT, job TEXT, "order" TEXT, department TEXT)')
+    con.execute("CREATE TABLE item_tag (item_guid TEXT, tag TEXT, type TEXT, PRIMARY KEY (item_guid, tag, type))")
+    con.commit()
+    con.close()
+
+
+NFO = """<?xml version="1.0" encoding="UTF-8"?>
+<movie>
+  <title>测试标题</title>
+  <originaltitle>TEST TITLE</originaltitle>
+  <plot>测试简介</plot>
+  <runtime>120</runtime>
+  <premiered>2026-01-02</premiered>
+  <genre>剧情</genre>
+  <actor><name>测试演员</name></actor>
+</movie>
+"""
+
+
+class BridgeRunnerTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.media = self.root / "media"
+        self.movie = self.media / "ABC-123"
+        self.movie.mkdir(parents=True)
+        (self.movie / "ABC-123.mp4").write_bytes(b"v" * 16)
+        (self.movie / "movie.nfo").write_text(NFO, encoding="utf-8")
+        self.img = self.root / "img"
+        self.img.mkdir()
+        self.db = self.root / "trimmedia.db"
+        create_db(self.db)
+        con = sqlite3.connect(self.db)
+        con.execute("INSERT INTO item (guid,type,path,title) VALUES (?,?,?,?)", ("guid-1", "Video", "/host/media/ABC-123/ABC-123.mp4", "ABC-123"))
+        con.commit()
+        con.close()
+        self.settings = bridge_config.BridgeSettings(
+            enabled=True,
+            media_dirs=[str(self.media)],
+            path_map={str(self.media): "/host/media"},
+            trim_db=str(self.db),
+            trim_img_dir=str(self.img),
+            cron="5 2 * * *",
+            download_actor_images=False,
+            backup_db=False,
+        )
+
+    def fetch(self, query, params=()):
+        con = sqlite3.connect(self.db)
+        con.row_factory = sqlite3.Row
+        try:
+            return con.execute(query, params).fetchall()
+        finally:
+            con.close()
+
+    def test_run_updates_item_and_links_actor(self):
+        logs: list[str] = []
+        summary = run_once(self.settings, logs.append)
+        self.assertEqual(summary["found"], 1)
+        self.assertEqual(summary["updated"], 1)
+        self.assertEqual(summary["failed"], 0)
+        row = self.fetch("SELECT title, original_title, overview, runtime, nfo_path FROM item WHERE guid = 'guid-1'")[0]
+        self.assertEqual(row["title"], "测试标题")
+        self.assertEqual(row["overview"], "测试简介")
+        self.assertEqual(row["nfo_path"], str(self.movie / "movie.nfo"))
+        actors = self.fetch("SELECT name FROM person")
+        self.assertEqual([item["name"] for item in actors], ["测试演员"])
+        links = self.fetch("SELECT COUNT(*) AS c FROM item_person")[0]["c"]
+        self.assertEqual(links, 1)
+        tags = [item["tag"] for item in self.fetch("SELECT tag FROM item_tag")]
+        self.assertIn("剧情", tags)
+        self.assertTrue(any("同步结束" in line for line in logs))
+
+    def test_dry_run_does_not_write(self):
+        summary = run_once(self.settings, lambda line: None, dry_run=True)
+        self.assertTrue(summary["dry_run"])
+        self.assertEqual(summary["updated"], 1)
+        row = self.fetch("SELECT title FROM item WHERE guid = 'guid-1'")[0]
+        self.assertEqual(row["title"], "ABC-123")
+        self.assertEqual(self.fetch("SELECT COUNT(*) AS c FROM person")[0]["c"], 0)
+
+    def test_skip_when_item_missing(self):
+        con = sqlite3.connect(self.db)
+        con.execute("DELETE FROM item")
+        con.commit()
+        con.close()
+        summary = run_once(self.settings, lambda line: None)
+        self.assertEqual(summary["found"], 1)
+        self.assertEqual(summary["updated"], 0)
+        self.assertEqual(summary["skipped"], 1)
+
+    def test_missing_media_dir_reports_zero(self):
+        self.settings.media_dirs = [str(self.root / "nope")]
+        summary = run_once(self.settings, lambda line: None)
+        self.assertEqual(summary["found"], 0)
+
+
+class BridgeSettingsTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.data = Path(temporary.name)
+        from javsp_web import storage
+
+        self._original = storage.DATA_DIR
+        storage.DATA_DIR = self.data
+        self.addCleanup(setattr, storage, "DATA_DIR", self._original)
+
+    def test_roundtrip_and_validation(self):
+        settings = bridge_config.BridgeSettings.defaults()
+        settings.cron = "*/30 * * * *"
+        bridge_config.save_settings(settings)
+        loaded = bridge_config.load_settings()
+        self.assertEqual(loaded.cron, "*/30 * * * *")
+        self.assertEqual(loaded.validate(), [])
+
+    def test_invalid_cron_detected(self):
+        settings = bridge_config.BridgeSettings.defaults()
+        settings.cron = "not-a-cron"
+        self.assertTrue(settings.validate())
+
+    def test_merged_parses_string_fields(self):
+        settings = bridge_config.BridgeSettings.defaults()
+        merged = settings.merged({"media_dirs": "/video:/downloads", "path_map": "/video=/host/media"})
+        self.assertEqual(merged.media_dirs, ["/video", "/downloads"])
+        self.assertEqual(merged.path_map, {"/video": "/host/media"})
+
+
+if __name__ == "__main__":
+    unittest.main()

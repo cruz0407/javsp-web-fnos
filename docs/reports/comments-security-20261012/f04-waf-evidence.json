@@ -1,0 +1,26 @@
+{
+  "credential_type": "api_token",
+  "scopes": [],
+  "host": "comments.rtioo.com",
+  "applied": true,
+  "desired_rule": {
+    "action": "block",
+    "expression": "(http.host eq \"comments.rtioo.com\")",
+    "description": "JavSP comments: 60 requests per IP per 10 seconds",
+    "enabled": true,
+    "ratelimit": {
+      "characteristics": [
+        "cf.colo.id",
+        "ip.src"
+      ],
+      "period": 10,
+      "requests_per_period": 60,
+      "mitigation_timeout": 10
+    }
+  },
+  "zone_id": "968cb0de5fe26e75e8337e7649c51d92",
+  "existing_rate_rules": 0,
+  "verified": true,
+  "rule_id": "d0a5fccfbe4d46d2b27dd82e88ea43d3",
+  "ruleset_id": "c14243b5bb864fa3b43cab6de20f4d8a"
+}

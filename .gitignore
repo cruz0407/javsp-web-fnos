@@ -1,0 +1,33 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+build/
+dist/
+dist-staged/
+build-*.log
+data/users.json
+data/tasks.json
+data/presets.json
+data/config.yml
+data/task-config/
+data/task-covers/
+data/task-logs/
+data/ai-settings.json
+data/ai-skills.json
+data/ai-conversations/
+data/crawlers/
+data/RELEASE_NOTES_*.md
+data/*.tmp
+video/
+logo-preview.png
+exe-icon-preview.png
+!JavSPWeb.spec
+
+# Local audit work, database backups, and the independent comments repository
+/tmp/
+/debug.log
+/comments-service/
+
+# 飞牛同步：本地虚拟环境与运行时配置
+.venv/
+data/fnos_bridge.json
