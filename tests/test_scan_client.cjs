@@ -14,6 +14,7 @@ function client() {
   const requests = [];
   const context = vm.createContext({
     state: {}, $: node,
+    document: { querySelector: () => ({value:'skip'}) },
     api: async (url, options) => { requests.push({ url, body: JSON.parse(options.body) }); return { scan: true, tasks: [{ id: 'scan-id' }] }; },
     loadTasks: async () => {},
     escapeHtml: value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;'),

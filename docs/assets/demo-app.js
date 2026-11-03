@@ -1,4 +1,4 @@
-const state = { user: null, tasks: [], taskTotal: 0, taskPage: 0, taskPageSize: 50, tasksLoading: false, presets: [], downloaders: [], mediaServers: [], pathMappings: [], autoScrapeRules: [], autoScrapeSchedules: [], downloadAutoScrapeRuns: [], crawlerSources: [], disabledBuiltInCrawlers: [], activeCrawlerCodeName: '', runtime: null, activeAutoScrapeRun: null, activeAutoScrapeHistory: null, activeDownloadAutoScrapeRun: null, activeTaskDetail: null, taskDetailLogSelecting: false, taskMetadataEditing: false, pendingMetadataRefresh: null, overviewQuery: '', overviewSort: { key: 'created_at', direction: 'desc' }, overviewSelectionMode: false, overviewSelectionFeedback: new Set(), actressScope: localStorage.getItem('javsp-web.actress-scope') || 'existing', activeDownloaderId: null, activeDownloads: [], activeDownloader: null, downloadSort: { key: 'added_on', direction: 'desc' }, editingPreset: null, editingUser: null, pendingDeleteTask: null, pendingConfirm: null, selectedOverviewTasks: new Set(), pathBrowser: { kind: 'directory', target: 'manual', currentPath: '/' }, formValues: {}, presetMode: null, logScroll: {}, logOpen: {}, taskOpen: {}, taskStatus: {}, googleCoverDialogTaskId: null, googleCoverDialogDismissed: false, privacyMode: document.documentElement.dataset.privacyMode === '1' };
+const state = { user: null, tasks: [], taskTotal: 0, taskPage: 0, taskPageSize: 50, tasksLoading: false, presets: [], downloaders: [], mediaServers: [], pathMappings: [], autoScrapeRules: [], autoScrapeSchedules: [], downloadAutoScrapeRuns: [], crawlerSources: [], disabledBuiltInCrawlers: [], activeCrawlerCodeName: '', runtime: null, activeAutoScrapeRun: null, activeAutoScrapeHistory: null, activeDownloadAutoScrapeRun: null, activeTaskDetail: null, taskDetailLogSelecting: false, taskMetadataEditing: false, pendingMetadataRefresh: null, overviewQuery: '', overviewSort: { key: 'created_at', direction: 'desc' }, overviewSelectionMode: false, overviewSelectionFeedback: new Set(), actressScope: localStorage.getItem('javsp-web.actress-scope') || 'existing', activeDownloaderId: null, activeDownloads: [], activeDownloader: null, downloadSort: { key: 'added_on', direction: 'desc' }, editingPreset: null, editingUser: null, pendingDeleteTask: null, pendingConfirm: null, selectedOverviewTasks: new Set(), pathBrowser: { kind: 'directory', target: 'manual', currentPath: '/', parent: null, entries: [], selectedIndex: -1, filter: '', history: {} }, formValues: {}, presetMode: null, logScroll: {}, logOpen: {}, taskOpen: {}, taskStatus: {}, googleCoverDialogTaskId: null, googleCoverDialogDismissed: false, privacyMode: document.documentElement.dataset.privacyMode === '1' };
 const OVERVIEW_PAGE_SIZES = [12, 24, 48, 96];
 const savedOverviewPageSize = Number(localStorage.getItem('javsp-web.overview-page-size'));
 state.overviewPage = 1;
@@ -918,9 +918,9 @@ function overviewTaskCard(task) {
 
 function taskPageRequest() {
   const view = document.querySelector('.view.active')?.dataset.panel;
-  if (!['overview', 'scrape'].includes(view)) return null;
+  if (!['overview', 'tasks'].includes(view)) return null;
   const params = new URLSearchParams();
-  params.set('view', view === 'overview' ? 'overview' : 'manual');
+  params.set('view', view === 'overview' ? 'overview' : 'all');
   const size = view === 'overview' ? state.overviewPageSize : state.taskPageSize;
   const page = view === 'overview' ? state.overviewPage - 1 : state.taskPage;
   params.set('limit', size); params.set('offset', page * size);
@@ -980,7 +980,7 @@ async function loadTasks() {
         state.tasksSignature = signature; state.tasksView = view;
         syncTaskExpansion(state.tasks);
         if (view === 'overview') renderOverview();
-        if (view === 'scrape') renderTasks();
+        if (view === 'tasks') renderTasks();
       }
       $('#task-load-error')?.remove();
     } catch (error) {
@@ -1202,6 +1202,8 @@ async function loadPathTools() {
   try {
     const runtime = await api('/api/runtime');
     state.runtime = runtime; window.JavspCommunity.configure(runtime.comments_url);
+    state.pathBrowser.target = 'manual';
+    loadPathHistory(true).then(() => renderRecentPathChips());
 
     const tools = $('#path-tools');
     tools.classList.remove('hidden');
@@ -1256,43 +1258,215 @@ function setPathTarget(path) {
   }
 }
 
-function renderDockerPathBrowser(data) {
-  const current = $('#path-browser-current');
-  const list = $('#path-browser-list');
-  const up = $('#path-browser-up');
-  const choose = $('#path-browser-choose');
-  if (!current || !list || !up || !choose) return;
-  state.pathBrowser.currentPath = data.path;
-  current.textContent = data.path;
-  up.disabled = !data.parent;
-  up.dataset.parentPath = data.parent || '';
-  choose.classList.toggle('hidden', !['directory', 'any'].includes(state.pathBrowser.kind));
-  const entries = data.entries || [];
-  list.innerHTML = entries.length ? entries.map((item) => {
-    const canSelect = state.pathBrowser.kind === 'any' || state.pathBrowser.kind === item.kind;
-    const selectLabel = item.kind === 'directory' ? '选此文件夹' : '选此文件';
-    const enter = item.kind === 'directory' ? `<button class="button secondary path-browser-enter" type="button" data-path-browser-enter="${escapeHtml(item.path)}" data-path-browser-kind="directory">进入</button>` : '';
-    return `<div class="path-browser-row"><span class="path-browser-entry-icon">${item.kind === 'directory' ? '文件夹' : '视频'}</span><span class="path-browser-entry-name">${escapeHtml(item.name)}</span><div class="path-browser-row-actions">${enter}${canSelect ? `<button class="button secondary path-browser-select" type="button" data-path-browser-select="${escapeHtml(item.path)}">${selectLabel}</button>` : ''}</div></div>`;
-  }).join('') : '<p class="muted path-browser-empty">此文件夹中没有可用的子目录或视频文件。</p>';
+const PATH_HISTORY_KEYS = { manual: 'scrape', schedule: 'schedule', 'preset-output-directory': 'preset-output' };
+const PATH_BROWSER_FOLDER_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>';
+const PATH_BROWSER_FILE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>';
+
+function pathHistoryKey(target) {
+  return PATH_HISTORY_KEYS[target] || 'scrape';
 }
 
-async function loadDockerPathBrowser(path = state.pathBrowser.currentPath) {
-  const message = $('#path-browser-message');
-  if (message) message.textContent = '';
+function formatBytes(size) {
+  const value = Number(size) || 0;
+  if (value < 1024) return value + ' B';
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let index = -1;
+  let current = value;
+  do { current /= 1024; index += 1; } while (current >= 1024 && index < units.length - 1);
+  return current.toFixed(current >= 100 ? 0 : 1) + ' ' + units[index];
+}
+
+function formatMtime(seconds) {
+  const value = Number(seconds) || 0;
+  if (!value) return '';
+  const date = new Date(value * 1000);
+  return date.toLocaleDateString();
+}
+
+async function loadPathHistory(force = false) {
+  const key = pathHistoryKey(state.pathBrowser.target);
+  if (!force && state.pathBrowser.historyKey === key && state.pathBrowser.history) return state.pathBrowser.history;
   try {
-    const data = await api(`/api/path/browse?path=${encodeURIComponent(path)}`);
-    renderDockerPathBrowser(data);
+    const data = await api('/api/path-history');
+    state.pathBrowser.history = (data.histories || {})[key] || {};
   } catch (error) {
-    if (message) message.textContent = error.message;
+    state.pathBrowser.history = {};
+  }
+  state.pathBrowser.historyKey = key;
+  return state.pathBrowser.history;
+}
+
+async function savePathHistory(path) {
+  if (!path) return;
+  const key = pathHistoryKey(state.pathBrowser.target);
+  try {
+    const record = await api('/api/path-history', { method: 'PUT', body: JSON.stringify({ key, path }) });
+    if (record && record.last) {
+      state.pathBrowser.history = { last: record.last, recent: record.recent || [] };
+      state.pathBrowser.historyKey = key;
+      renderRecentPathChips();
+    }
+  } catch (error) {
+    /* 记录失败不影响浏览 */
   }
 }
 
+function setManualPathValue(path) {
+  const input = $('#input-directory');
+  if (!input) return;
+  clearManualFileSelection();
+  input.value = path;
+}
+
+function renderRecentPathChips() {
+  const history = state.pathBrowser.history || {};
+  const recent = Array.isArray(history.recent) ? history.recent : [];
+  const panelChips = $('#path-recent-chips');
+  if (panelChips) {
+    const visible = recent.slice(0, 5);
+    panelChips.hidden = !visible.length;
+    panelChips.innerHTML = visible.length
+      ? `<span class="path-recent-label">最近：</span>${visible.map((path) => `<button class="path-chip" type="button" data-path-chip="${escapeHtml(path)}" title="${escapeHtml(path)}">${escapeHtml(path.split('/').filter(Boolean).pop() || '/')}</button>`).join('')}`
+      : '';
+  }
+  const dialogChips = $('#path-browser-recent');
+  if (dialogChips) {
+    const visible = recent.slice(0, 5);
+    dialogChips.hidden = !visible.length;
+    dialogChips.innerHTML = visible.length
+      ? `<span class="path-recent-label">最近访问：</span>${visible.map((path) => `<button class="path-chip" type="button" data-path-browser-goto="${escapeHtml(path)}" title="${escapeHtml(path)}">${escapeHtml(path.split('/').filter(Boolean).pop() || '/')}</button>`).join('')}`
+      : '';
+  }
+}
+
+function renderPathBreadcrumb(path) {
+  const box = $('#path-browser-breadcrumb');
+  if (!box) return;
+  const parts = String(path || '/').split('/').filter(Boolean);
+  const crumbs = [{ label: '根目录', path: '/' }];
+  parts.forEach((part, index) => crumbs.push({ label: part, path: '/' + parts.slice(0, index + 1).join('/') }));
+  box.innerHTML = crumbs.map((crumb, index) => `${index ? '<span class="path-browser-crumb-sep">/</span>' : ''}<button class="path-browser-crumb${crumb.path === path ? ' current' : ''}" type="button" data-path-browser-goto="${escapeHtml(crumb.path)}">${escapeHtml(crumb.label)}</button>`).join('');
+}
+
+function pathBrowserVisibleEntries() {
+  const entries = state.pathBrowser.entries || [];
+  const query = (state.pathBrowser.filter || '').trim().toLowerCase();
+  const onlyUnscraped = !!state.pathBrowser.onlyUnscraped;
+  let result = entries;
+  if (onlyUnscraped) result = result.filter((item) => !item.scraped);
+  if (!query) return result;
+  return result.filter((item) => String(item.name || '').toLowerCase().includes(query));
+}
+
+function renderPathBrowserRows() {
+  const list = $('#path-browser-list');
+  const count = $('#path-browser-count');
+  if (!list) return;
+  const kind = state.pathBrowser.kind;
+  const entries = pathBrowserVisibleEntries();
+  if (count) count.textContent = `${entries.length} 项`;
+  if (!entries.length) {
+    const hasAny = (state.pathBrowser.entries || []).length > 0;
+    list.innerHTML = `<div class="path-browser-empty">${hasAny ? '没有匹配的内容，换个关键词试试。' : '此文件夹中没有可用的子目录或视频文件。'}</div>`;
+    return;
+  }
+  const selected = state.pathBrowser.selectedIndex;
+  list.innerHTML = entries.map((item, index) => {
+    const canSelect = kind === 'any' || kind === item.kind;
+    const meta = item.kind === 'directory'
+      ? '文件夹'
+      : [formatBytes(item.size), formatMtime(item.mtime)].filter(Boolean).join(' · ');
+    const action = item.kind === 'directory'
+      ? '<button class="path-browser-entry-action" type="button" data-path-browser-action="enter">进入</button>'
+      : (canSelect ? '<button class="path-browser-entry-action" type="button" data-path-browser-action="select">选择</button>' : '');
+    return `<div class="path-browser-row${index === selected ? ' selected' : ''}${canSelect || item.kind === 'directory' ? '' : ' disabled'}" role="option" aria-selected="${index === selected}" tabindex="-1" data-path-browser-row="${index}" data-path-browser-enter="${escapeHtml(item.path)}" data-path-browser-kind="${item.kind}"><span class="path-browser-entry-icon">${item.kind === 'directory' ? PATH_BROWSER_FOLDER_ICON : PATH_BROWSER_FILE_ICON}</span><span class="path-browser-entry-name">${escapeHtml(item.name)}</span><span class="path-browser-entry-meta">${meta}${scrapedBadge}</span>${action}</div>`;
+  }).join('');
+  const selectedRow = list.querySelector('.path-browser-row.selected');
+  if (selectedRow) selectedRow.scrollIntoView({ block: 'nearest' });
+}
+
+function renderDockerPathBrowser(data) {
+  const current = $('#path-browser-current');
+  const up = $('#path-browser-up');
+  const choose = $('#path-browser-choose');
+  state.pathBrowser.currentPath = data.path;
+  state.pathBrowser.parent = data.parent || null;
+  state.pathBrowser.entries = data.entries || [];
+  state.pathBrowser.selectedIndex = -1;
+  if (current) current.textContent = data.path;
+  if (up) up.disabled = !data.parent;
+  if (choose) choose.classList.toggle('hidden', !['directory', 'any'].includes(state.pathBrowser.kind));
+  renderPathBreadcrumb(data.path);
+  renderRecentPathChips();
+  renderPathBrowserRows();
+}
+
+async function loadDockerPathBrowser(path = state.pathBrowser.currentPath, options = {}) {
+  const message = $('#path-browser-message');
+  const list = $('#path-browser-list');
+  if (message) message.textContent = '';
+  if (list) list.innerHTML = '<div class="path-browser-loading">正在读取目录…</div>';
+  try {
+    const data = await api(`/api/path/browse?path=${encodeURIComponent(path)}`);
+    renderDockerPathBrowser(data);
+    savePathHistory(data.path);
+  } catch (error) {
+    if (options.fallback && path !== '/') {
+      return loadDockerPathBrowser('/', options);
+    }
+    if (message) message.textContent = error.message;
+    if (list) list.innerHTML = '<div class="path-browser-empty">无法读取该目录，请返回上一级重试。</div>';
+  }
+}
+
+function pathBrowserActivateRow(row) {
+  if (!row) return;
+  const kind = row.dataset.pathBrowserKind;
+  const path = row.dataset.pathBrowserEnter;
+  if (kind === 'directory') {
+    loadDockerPathBrowser(path);
+    return;
+  }
+  if (state.pathBrowser.kind === 'directory') return;
+  setPathTarget(path);
+  savePathHistory(path);
+  $('#path-browser-dialog').close();
+}
+
 async function openDockerPathBrowser(kind, target) {
-  state.pathBrowser = { kind, target, currentPath: '/' };
+  state.pathBrowser.kind = kind;
+  state.pathBrowser.target = target;
+  state.pathBrowser.entries = [];
+  state.pathBrowser.selectedIndex = -1;
+  state.pathBrowser.filter = '';
+  state.pathBrowser.onlyUnscraped = false;
+  const unscrapedToggle = $('#path-browser-only-unscraped');
+  if (unscrapedToggle) unscrapedToggle.checked = false;
+  const targetInput = target === 'schedule'
+    ? $('#auto-scrape-schedule-directory')
+    : (target === 'preset-output-directory'
+      ? document.querySelector('[data-config-path="summarizer.path.output_folder_pattern"]')
+      : $('#input-directory'));
+  const currentValue = targetInput && typeof targetInput.value === 'string' ? targetInput.value.trim() : '';
   $('#path-browser-title').textContent = kind === 'directory' ? '选择容器文件夹' : (kind === 'file' ? '选择容器视频文件' : '选择容器路径');
-  $('#path-browser-subtitle').textContent = kind === 'directory' ? '进入文件夹后可选择当前目录，或继续浏览下一级。' : (kind === 'file' ? '进入文件夹后选择一个视频文件。' : '可选择文件夹，也可进入文件夹选择视频文件。');
+  $('#path-browser-subtitle').textContent = kind === 'directory' ? '进入文件夹后选择当前目录，或继续浏览下一级。' : (kind === 'file' ? '进入文件夹后选择一个视频文件。' : '可选择文件夹，也可进入文件夹选择视频文件。');
+  const search = $('#path-browser-search');
+  if (search) search.value = '';
+  const history = await loadPathHistory(true);
+  const startPath = currentValue.startsWith('/') ? currentValue : (history.last || '/');
   $('#path-browser-dialog').showModal();
-  await loadDockerPathBrowser('/');
+  renderRecentPathChips();
+  await loadDockerPathBrowser(startPath, { fallback: true });
+  $('#path-browser-list')?.focus();
+}
+
+function pathBrowserMoveSelection(delta) {
+  const entries = pathBrowserVisibleEntries();
+  if (!entries.length) return;
+  const current = state.pathBrowser.selectedIndex;
+  const next = current < 0 ? (delta > 0 ? 0 : entries.length - 1) : (current + delta + entries.length) % entries.length;
+  state.pathBrowser.selectedIndex = next;
+  renderPathBrowserRows();
 }
 
 function confirmAction({ title, text, confirmLabel = '确认', danger = false, run }) {
@@ -1551,7 +1725,12 @@ async function submitManualTask(event) {
   state.manualTaskSubmitting = true;
   const button = $('#task-form button[type="submit"]');
   const message = $('#task-message');
-  const payload = { input_directory: $('#input-directory').value, preset_id: $('#task-preset').value };
+  const scopeInput = document.querySelector('input[name="scrape-scope"]:checked');
+  const payload = {
+    input_directory: $('#input-directory').value,
+    preset_id: $('#task-preset').value,
+    skip_scraped: !scopeInput || scopeInput.value !== 'all',
+  };
   const selection = state.manualInputFiles;
   if (selection?.length && payload.input_directory === selection[0]) payload.input_files = [...selection];
   if (button) button.disabled = true;
@@ -1559,8 +1738,8 @@ async function submitManualTask(event) {
   try {
     const result = await api('/api/tasks', { method: 'POST', body: JSON.stringify(payload) });
     message.textContent = result.scan
-      ? '扫描任务已创建，请在任务队列查看进度。'
-      : (result.count > 1 ? result.count + ' 个影片任务已加入队列' : '任务已加入队列，请在任务列表查看进度。');
+      ? '扫描任务已创建，请在「任务记录」查看进度。'
+      : (result.count > 1 ? result.count + ' 个影片任务已加入队列' : '任务已加入队列，请在「任务记录」查看进度。');
     if ($('#input-directory').value === payload.input_directory && state.manualInputFiles === selection) {
       $('#input-directory').value = '';
       clearManualFileSelection();
@@ -1570,6 +1749,37 @@ async function submitManualTask(event) {
   finally { state.manualTaskSubmitting = false; if (button) button.disabled = false; }
 }
 $('#task-form').addEventListener('submit', submitManualTask);
+
+async function prepareTaskRetry(id) {
+  const task = await api(`/api/tasks/${encodeURIComponent(id)}`);
+  showView('scrape');
+  await loadPresets();
+  if (task.input_files?.length) setManualFileSelection(task.input_files);
+  else { clearManualFileSelection(); $('#input-directory').value = task.input_directory || ''; }
+  if (Array.from($('#task-preset').options).some(option => option.value === task.preset_id)) $('#task-preset').value = task.preset_id;
+  document.querySelector('input[name="scrape-scope"][value="all"]').checked = true;
+  $('#task-message').textContent = '已填入原任务。请核对路径是否已移动；确认后开始重新刮削所选文件。';
+}
+
+async function checkScrapeStatus() {
+  const path = $('#input-directory').value.trim();
+  const result = $('#scrape-status-result');
+  if (!path) { result.hidden = false; result.innerHTML = '<span class="muted">请先填写或选择要刮削的路径。</span>'; return; }
+  result.hidden = false;
+  result.innerHTML = '<span class="muted">正在检查刮削状态…</span>';
+  try {
+    const data = await api('/api/scrape-status', { method: 'POST', body: JSON.stringify({ path }) });
+    if (data.error) { result.innerHTML = '<span class="form-error">' + escapeHtml(data.error) + '</span>'; return; }
+    const pending = (data.items || []).filter((item) => !item.scraped);
+    const list = pending.slice(0, 30).map((item) => '<li><span class="scrape-badge unscraped">未刮削</span> ' + escapeHtml(item.name) + '</li>').join('');
+    result.innerHTML = '<div class="scrape-status-summary">共 <strong>' + data.total + '</strong> 部影片：已刮削 <strong>' + data.scraped + '</strong>，未刮削 <strong>' + data.unscraped + '</strong></div>'
+      + (pending.length ? '<details><summary>查看未刮削影片（' + pending.length + '）</summary><ul class="scrape-status-list">' + list + (pending.length > 30 ? '<li class="muted">…还有 ' + (pending.length - 30) + ' 部</li>' : '') + '</ul></details>' : '<div class="muted">全部影片都已刮削。</div>');
+  } catch (error) {
+    result.innerHTML = '<span class="form-error">检查失败：' + escapeHtml(error.message) + '</span>';
+  }
+}
+
+$('#check-scrape-status')?.addEventListener('click', checkScrapeStatus);
 $('#input-directory').addEventListener('input', clearManualFileSelection);
 
 $('#refresh-tasks').addEventListener('click', loadTasks);
@@ -1828,27 +2038,74 @@ document.querySelectorAll('.native-path-button').forEach((button) => button.addE
 $('#docker-path-browser')?.addEventListener('click', () => openDockerPathBrowser('any', 'manual'));
 $('#docker-schedule-path-browser')?.addEventListener('click', () => openDockerPathBrowser('directory', 'schedule'));
 $('#path-browser-up')?.addEventListener('click', () => {
-  const parent = $('#path-browser-up').dataset.parentPath;
+  const parent = state.pathBrowser.parent;
   if (parent) loadDockerPathBrowser(parent);
 });
+$('#path-browser-refresh')?.addEventListener('click', () => loadDockerPathBrowser(state.pathBrowser.currentPath));
+$('#path-browser-search')?.addEventListener('input', (event) => {
+  state.pathBrowser.filter = event.target.value || '';
+  state.pathBrowser.selectedIndex = -1;
+  renderPathBrowserRows();
+});
+$('#path-browser-only-unscraped')?.addEventListener('change', (event) => {
+  state.pathBrowser.onlyUnscraped = !!event.target.checked;
+  state.pathBrowser.selectedIndex = -1;
+  renderPathBrowserRows();
+});
+$('#path-browser-breadcrumb')?.addEventListener('click', (event) => {
+  const crumb = event.target.closest('[data-path-browser-goto]');
+  if (crumb) loadDockerPathBrowser(crumb.dataset.pathBrowserGoto);
+});
+$('#path-browser-recent')?.addEventListener('click', (event) => {
+  const chip = event.target.closest('[data-path-browser-goto]');
+  if (chip) loadDockerPathBrowser(chip.dataset.pathBrowserGoto);
+});
+$('#path-recent-chips')?.addEventListener('click', (event) => {
+  const chip = event.target.closest('[data-path-chip]');
+  if (!chip) return;
+  setManualPathValue(chip.dataset.pathChip);
+  savePathHistory(chip.dataset.pathChip);
+});
 $('#path-browser-list')?.addEventListener('click', (event) => {
-  const select = event.target.closest('[data-path-browser-select]');
-  if (select) {
-    setPathTarget(select.dataset.pathBrowserSelect);
-    $('#path-browser-dialog').close();
+  const row = event.target.closest('[data-path-browser-row]');
+  if (!row) return;
+  state.pathBrowser.selectedIndex = Number(row.dataset.pathBrowserRow);
+  const action = event.target.closest('[data-path-browser-action]');
+  if (action) {
+    event.preventDefault();
+    pathBrowserActivateRow(row);
     return;
   }
-  const entry = event.target.closest('[data-path-browser-enter]');
-  if (!entry) return;
-  if (entry.dataset.pathBrowserKind === 'directory') loadDockerPathBrowser(entry.dataset.pathBrowserEnter);
-  else if (state.pathBrowser.kind !== 'directory') {
-    setPathTarget(entry.dataset.pathBrowserEnter);
-    $('#path-browser-dialog').close();
+  renderPathBrowserRows();
+});
+$('#path-browser-list')?.addEventListener('dblclick', (event) => {
+  const row = event.target.closest('[data-path-browser-row]');
+  if (row) pathBrowserActivateRow(row);
+});
+$('#path-browser-list')?.addEventListener('keydown', (event) => {
+  if (event.key === 'ArrowDown') { event.preventDefault(); pathBrowserMoveSelection(1); }
+  else if (event.key === 'ArrowUp') { event.preventDefault(); pathBrowserMoveSelection(-1); }
+  else if (event.key === 'Enter') {
+    const entries = pathBrowserVisibleEntries();
+    if (state.pathBrowser.selectedIndex >= 0 && entries[state.pathBrowser.selectedIndex]) {
+      event.preventDefault();
+      const item = entries[state.pathBrowser.selectedIndex];
+      pathBrowserActivateRow({ dataset: { pathBrowserKind: item.kind, pathBrowserEnter: item.path } });
+    }
+  } else if (event.key === 'Backspace') {
+    event.preventDefault();
+    if (state.pathBrowser.parent) loadDockerPathBrowser(state.pathBrowser.parent);
   }
 });
 $('#path-browser-choose')?.addEventListener('click', (event) => {
   event.preventDefault();
-  if (['directory', 'any'].includes(state.pathBrowser.kind)) setPathTarget(state.pathBrowser.currentPath);
+  const entries = pathBrowserVisibleEntries();
+  const selected = state.pathBrowser.selectedIndex >= 0 ? entries[state.pathBrowser.selectedIndex] : null;
+  let chosen = state.pathBrowser.currentPath;
+  if (selected && selected.kind === 'directory') chosen = selected.path;
+  else if (selected && selected.kind === 'file' && state.pathBrowser.kind !== 'directory') chosen = selected.path;
+  setPathTarget(chosen);
+  savePathHistory(chosen);
   $('#path-browser-dialog').close();
 });
 $('#preset-mode').addEventListener('change', setPresetMode);
@@ -1876,7 +2133,21 @@ document.querySelectorAll('.nav-item').forEach((button) => {
   button.title = button.textContent.trim();
   button.addEventListener('click', () => showView(button.dataset.view));
 });
-document.querySelectorAll('[data-go]').forEach((button) => button.addEventListener('click', () => showView(button.dataset.go)));
+document.querySelectorAll('[data-go]').forEach(button => button.addEventListener('click', () => showView(button.dataset.go)));
+window.addEventListener('hashchange', () => { if (state.user && location.hash !== '#main-content') showView(window.JavspConsole.initialView(location.hash, '', state.user.role), 'replace'); });
+$('#mobile-nav-toggle')?.addEventListener('click', () => {
+  const open = document.querySelector('.app-shell').classList.toggle('mobile-nav-open');
+  $('#mobile-nav-toggle').setAttribute('aria-expanded', String(open));
+});
+$('#dashboard-refresh')?.addEventListener('click', () => window.JavspConsole.loadDashboard(api));
+document.addEventListener('click', async event => {
+  const button = event.target.closest('[data-retry-scrape]');
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  try { await prepareTaskRetry(button.dataset.retryScrape); }
+  catch (error) { showToast('读取原任务失败：' + error.message); }
+  finally { button.disabled = false; }
+});
 
 function taskDisplayName(task) {
   return task.title || task.file_name || task.name || task.id;
@@ -1928,11 +2199,11 @@ function taskCard(task) {
   const active = ['queued', 'running'].includes(task.status);
   const fileName = task.file_name || task.name || task.id;
   const titleMeta = task.title ? `<span>文件：${escapeHtml(fileName)}</span>` : '';
-  const actions = '';
+  const actions = ['failed', 'cancelled'].includes(task.status) ? `<button class="button secondary" type="button" data-retry-scrape="${escapeHtml(task.id)}">重新刮削…</button>` : '';
   const detailButton = `<button class="icon-button" type="button" data-task-detail="${escapeHtml(task.id)}" title="查看任务详情">详情</button>`;
   const stopButton = active ? `<button class="button secondary task-stop" type="button" onclick="cancelTask('${escapeHtml(task.id)}')">停止任务</button>` : '';
   const deleteButton = `<button class="task-delete" type="button" data-delete-task="${escapeHtml(task.id)}"${active ? ' disabled title="请先停止任务"' : ' title="删除任务"'}>删除</button>`;
-  return `<article class="task-card task-card-collapsible" data-task-card="${escapeHtml(task.id)}"><div class="task-card-head"><div class="task-card-title"><strong>${escapeHtml(taskDisplayName(task))}</strong><div class="task-meta">${titleMeta}<span>预设：${escapeHtml(task.preset_name || task.preset_id || '默认配置')}</span><span>时间：${new Date(task.created_at).toLocaleString()}</span></div><div class="task-path">路径：${escapeHtml(task.input_directory)}</div><div class="task-image-summary">${escapeHtml(imageProgressSummary(task))}</div></div><div class="task-card-tools"><span class="badge ${task.status}">${labels[task.status] || task.status}</span>${detailButton}${stopButton}${deleteButton}<button class="task-toggle" type="button" data-task-toggle="${escapeHtml(task.id)}" aria-expanded="${expanded}" title="${expanded ? '收起任务' : '展开任务'}">${expandControlIcon(expanded)}</button></div></div><div class="task-card-body${expanded ? '' : ' hidden'}" data-task-body="${escapeHtml(task.id)}">${progressMarkup(task)}${task.error ? `<div class="form-error">${escapeHtml(task.error)}</div>` : ''}${actions}</div></article>`;
+  return `<article class="task-card task-card-collapsible" data-task-card="${escapeHtml(task.id)}"><div class="task-card-head"><div class="task-card-title"><strong>${escapeHtml(taskDisplayName(task))}</strong><div class="task-meta">${titleMeta}<span>预设：${escapeHtml(task.preset_name || task.preset_id || '默认配置')}</span><span>时间：${new Date(task.created_at).toLocaleString()}</span></div><div class="task-path">路径：${escapeHtml(task.input_directory)}</div><div class="task-image-summary">${escapeHtml(imageProgressSummary(task))}</div></div><div class="task-card-tools"><span class="badge ${task.status}">${labels[task.status] || task.status}</span>${detailButton}${actions}${stopButton}${deleteButton}<button class="task-toggle" type="button" data-task-toggle="${escapeHtml(task.id)}" aria-expanded="${expanded}" title="${expanded ? '收起任务' : '展开任务'}">${expandControlIcon(expanded)}</button></div></div><div class="task-card-body${expanded ? '' : ' hidden'}" data-task-body="${escapeHtml(task.id)}">${progressMarkup(task)}${task.error ? `<div class="form-error">${escapeHtml(task.error)}</div>` : ''}</div></article>`;
 }
 
 function rememberTaskCards() {
@@ -1967,7 +2238,7 @@ function renderTasks() {
   const tasks = filteredTasks();
   patchChildren($('#task-table'), tasks.length ? tasks.map(taskCard).join('') : '<div class="task-list empty">没有符合当前筛选条件的任务</div>');
   const manualTaskCount = state.tasks.filter((task) => !task.source || task.source === 'manual' || task.image_retry_started_at).length;
-  $('#task-filter-summary').textContent = `显示 ${tasks.length} / ${state.taskTotal || manualTaskCount} 个手动任务`;
+  $('#task-filter-summary').textContent = `显示 ${tasks.length} / ${state.taskTotal || manualTaskCount} 个任务`;
   const pagination = $('#task-pagination');
   if (pagination) { const pages = Math.max(1, Math.ceil((state.taskTotal || tasks.length) / state.taskPageSize)); pagination.innerHTML = `<span>第 ${state.taskPage + 1} / ${pages} 页</span><button class="button secondary" type="button" data-task-page="${state.taskPage - 1}"${state.taskPage <= 0 ? ' disabled' : ''}>上一页</button><button class="button secondary" type="button" data-task-page="${state.taskPage + 1}"${state.taskPage + 1 >= pages ? ' disabled' : ''}>下一页</button>`; }
   restoreLogScroll();
@@ -2853,23 +3124,26 @@ function autoScrapeSchedulePayload() {
   };
 }
 
-function showView(view) {
+let bridgeController = null;
+function showView(view, historyMode = 'push') {
+  view = window.JavspConsole.navigate(view, state.user?.role, historyMode);
   document.documentElement.removeAttribute('data-initial-view');
-  document.querySelectorAll('.nav-item').forEach((button) => button.classList.toggle('active', button.dataset.view === view));
-  document.querySelectorAll('.view').forEach((panel) => panel.classList.toggle('active', panel.dataset.panel === view));
-  const title = { overview: '概览', scrape: '手动刮削', 'ai-scrape': 'AI 刮削', 'auto-scrape': '自动刮削', downloads: '下载管理', 'crawler-config': '爬虫配置', presets: '刮削预设', settings: '系统设置' }[view] || '概览';
-  $('#section-title').textContent = title;
-  $('#section-eyebrow').textContent = view === 'settings' || view === 'presets' || view === 'crawler-config' ? '配置' : '工作区';
-  if (view === 'overview' || view === 'scrape') { state.tasks = []; state.tasksSignature = ''; if (view === 'scrape') ensureTaskFilters(); loadTasks(); }
+  document.querySelectorAll('.nav-item').forEach(button => button.classList.toggle('active', button.dataset.view === view));
+  document.querySelectorAll('.view').forEach(panel => panel.classList.toggle('active', panel.dataset.panel === view));
+  if (view === 'overview' || view === 'tasks') { state.tasks = []; state.tasksSignature = ''; if (view === 'tasks') ensureTaskFilters(); loadTasks(); }
   if (view === 'scrape') { loadPresets(); loadCrawlerNames(); loadPathTools(); }
   if (view === 'auto-scrape') { loadPresets(); loadCrawlerNames(); loadAutoScrapeSchedules(); }
   if (view === 'downloads') { loadDownloadManagement(); loadDownloads(); }
   if (view === 'crawler-config') loadCrawlerConfig();
   if (view === 'ai-scrape') window.JavspAI?.load();
-  if (view === 'settings') window.JavspAI?.loadSettings();
   if (view === 'presets') { loadPresets(); loadCrawlerNames(); }
-  if (view === 'settings') { ensureMediaSettingsUi(); ensurePathMappingsUi(); loadUsers(); loadDownloaders(); loadMediaServers(); loadPathMappings(); loadCookieCloud(); loadUpdateSettings(); }
-  localStorage.setItem('javsp-web.active-view', view);
+  if (view === 'settings') {
+    ensureMediaSettingsUi(); ensurePathMappingsUi(); loadUsers(); loadDownloaders(); loadMediaServers(); loadPathMappings(); loadCookieCloud(); loadUpdateSettings();
+    window.JavspAI?.loadSettings(); window.JavspConsole.setupSettings();
+  }
+  if (view === 'dashboard') window.JavspConsole.loadDashboard(api);
+  if (view === 'fnos-bridge') { bridgeController ||= window.JavspBridge.createController(api); bridgeController.activate(); }
+  else bridgeController?.deactivate();
 }
 
 function ensurePathMappingsUi() {
@@ -3300,7 +3574,7 @@ document.addEventListener('click', async (event) => {
       state.taskOpen[retryImages.dataset.retryTaskImages] = true;
       await loadTasks();
       $('#task-detail-dialog')?.close();
-      showView('scrape');
+      showView('tasks');
       showToast('已开始重新下载封面与剧照，正在显示任务日志');
     }).catch((error) => {
       retryImages.disabled = false;
@@ -3710,8 +3984,8 @@ if (downloadPolicyToggle && downloadPolicyContent) {
     $('#current-user').textContent = state.user.username;
     try { await window.JavspCommunity.init(); } catch (_) { /* Profile failure must not block scraping. */ }
     if (state.user.role !== 'admin') { $('#settings-nav').remove(); $('#auto-scrape-nav').remove(); $('#crawler-config-nav').remove(); $('#ai-scrape-nav').remove(); }
-    if (savedView && document.querySelector(`[data-panel="${savedView}"]`) && (state.user.role === 'admin' || !['settings', 'auto-scrape', 'crawler-config', 'ai-scrape'].includes(savedView))) showView(savedView);
-    else showView('overview');
+    $('#console-session-status').textContent = '已登录 · ' + (state.user.role === 'admin' ? '管理员' : '操作员');
+    showView(window.JavspConsole.initialView(location.hash, savedView, state.user.role), 'replace');
     api('/api/runtime').then((runtime) => { state.runtime = runtime; window.JavspCommunity.configure(runtime.comments_url); checkForAppUpdate(runtime); }).catch(console.error);
     scheduleGitHubStarInvite();
   } catch (error) { return; }
@@ -3724,7 +3998,8 @@ if (downloadPolicyToggle && downloadPolicyContent) {
     try {
       const view = document.querySelector('.view.active')?.dataset.panel;
       const work = [];
-      if (['overview', 'scrape'].includes(view)) work.push(loadTasks());
+      if (['overview', 'tasks'].includes(view)) work.push(loadTasks());
+      if (view === 'dashboard') work.push(window.JavspConsole.loadDashboard(api));
       else if ($('#task-detail-dialog')?.open && !state.taskMetadataEditing) work.push(openTaskDetail(state.activeTaskDetail, true));
       if (view === 'downloads') work.push(loadDownloads());
       if (view === 'auto-scrape') work.push(loadAutoScrapeSchedules());

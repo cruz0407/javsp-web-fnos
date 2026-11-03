@@ -24,7 +24,7 @@ function demo() {
 }
 
 test('demo uses the current application assets and all documentation links resolve', () => {
-  for (const name of ['theme.css', 'theme.js', 'community.js', 'app.js', 'app.css', 'overrides.css', 'cinema.css', 'ai.js', 'ai-markdown.js']) {
+  for (const name of ['theme.css', 'theme.js', 'community.js', 'app.js', 'app.css', 'overrides.css', 'cinema.css', 'console.css', 'console.js', 'fnos-bridge.js', 'ai.js', 'ai-markdown.js']) {
     assert.equal(read(`docs/assets/${name === 'app.js' ? 'demo-app.js' : name}`), read(`javsp_web/web/assets/${name}`));
   }
   const pages = ['docs.html', ...fs.readdirSync(path.join(root, 'docs')).filter(file => /^guide-.*\.html$/.test(file))];
@@ -39,6 +39,18 @@ test('demo uses the current application assets and all documentation links resol
     }
   }
   assert.match(read('docs/demo.html'), /demo-seed.js.*\n<script src="demo-mock.js/);
+  assert.equal(read('docs/demo.html').includes('__FNOS_BRIDGE_PANEL__'),false);
+});
+
+test('fnOS demo supports settings and dry-run semantics without writes', async () => {
+  const {json} = demo();
+  assert.equal((await json('/api/fnos-bridge/status')).settings.auto_sync_after_scrape,true);
+  await json('/api/fnos-bridge/config','PUT',{settings:{media_dirs:'/video:/new',auto_sync_after_scrape:false}});
+  const configured = await json('/api/fnos-bridge/status');
+  assert.deepEqual(configured.settings.media_dirs,['/video','/new']);
+  assert.equal(configured.settings.auto_sync_after_scrape,false);
+  await json('/api/fnos-bridge/run','POST',{dry_run:true});
+  assert.equal((await json('/api/fnos-bridge/status')).last_run.dry_run,true);
 });
 
 test('task pagination, filtering and cancellation survive pending timers', async () => {

@@ -36,6 +36,8 @@ class BridgeManager:
         self._syncing = False
         self._last_run: dict[str, Any] | None = None
         self._next_run: float | None = None
+        self._auto_sync_due: float | None = None
+        self._auto_sync_revision = 0
 
     # ---------- 配置 ----------
 
@@ -57,6 +59,9 @@ class BridgeManager:
         with self._lock:
             self._settings = merged
             save_settings(merged)
+            self._next_run = None
+            if not merged.auto_sync_after_scrape:
+                self._auto_sync_due = None
             self._wake.set()
         self.log("[INFO] 设置已保存" + ("（定时已更新）" if merged.cron != current.cron else ""))
         return merged, []
@@ -90,6 +95,7 @@ class BridgeManager:
             syncing = self._syncing
             running = bool(self._thread and self._thread.is_alive())
             logs_tail = list(self._logs)[-5:]
+            auto_due = self._auto_sync_due
         return {
             "running": running,
             "syncing": syncing,
@@ -100,6 +106,8 @@ class BridgeManager:
             "next_run_tz": str(BRIDGE_TZ),
             "next_run_ts": next_run,
             "logs_tail": logs_tail,
+            "auto_sync_pending": auto_due is not None,
+            "auto_sync_due_ts": auto_due,
             "preflight": self.preflight(settings),
         }
 
@@ -134,32 +142,55 @@ class BridgeManager:
         thread = self._thread
         if thread and thread.is_alive():
             thread.join(timeout=2)
+        with self._lock:
+            self._auto_sync_due = None
+
+    def notify_scrape_completed(self) -> bool:
+        """Coalesce successful scrapes without blocking the scrape worker."""
+        with self._lock:
+            if not self.settings().auto_sync_after_scrape:
+                return False
+            first = self._auto_sync_due is None
+            self._auto_sync_due = time.time() + 30
+            self._auto_sync_revision += 1
+            self._wake.set()
+        if first:
+            self.log("[INFO] 刮削成功，等待 30 秒合并后自动同步飞牛影视")
+        return True
+
+    def _tick(self, now: float) -> float:
+        """Only run when a deadline is due; a 30s heartbeat is not a trigger."""
+        settings = self.settings()
+        with self._lock:
+            if not settings.enabled:
+                self._next_run = None
+            elif self._next_run is None:
+                self._next_run = next_run_timestamp(settings.cron, now)
+            if not settings.auto_sync_after_scrape:
+                self._auto_sync_due = None
+            cron_due = self._next_run is not None and self._next_run <= now
+            auto_due = self._auto_sync_due is not None and self._auto_sync_due <= now
+            revision = self._auto_sync_revision
+        if cron_due or auto_due:
+            started = self.run_now().get("started")
+            if started:
+                with self._lock:
+                    if cron_due:
+                        self._next_run = next_run_timestamp(settings.cron, now)
+                    if auto_due and self._auto_sync_revision == revision:
+                        self._auto_sync_due = None
+        with self._lock:
+            deadlines = [value for value in (self._next_run, self._auto_sync_due) if value is not None]
+        return max(1.0, min([30.0] + [value - now for value in deadlines]))
 
     def _loop(self) -> None:
         while not self._stop.is_set():
             try:
-                settings = self.settings()
-                if not settings.enabled:
-                    with self._lock:
-                        self._next_run = None
-                    self._wake.wait(30)
-                    self._wake.clear()
-                    continue
-                now = time.time()
-                with self._lock:
-                    if self._next_run is None or self._next_run <= now:
-                        self._next_run = next_run_timestamp(settings.cron, now)
-                remaining = max(1.0, self._next_run - now)
-                if self._wake.wait(min(remaining, 30)):
-                    self._wake.clear()
-                    # 设置变化：重新计算下一次时间
-                    with self._lock:
-                        self._next_run = None
-                    continue
-                self.run_now()
+                self._wake.clear()
+                self._wake.wait(self._tick(time.time()))
             except Exception as exc:  # noqa: BLE001
                 self.log("[ERROR] 调度异常：%s" % exc)
-                time.sleep(30)
+                self._wake.wait(30)
 
     # ---------- 执行 ----------
 

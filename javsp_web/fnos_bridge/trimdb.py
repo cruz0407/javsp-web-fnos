@@ -6,10 +6,10 @@
 
 import logging
 import os
-import shutil
 import sqlite3
 import time
 import uuid
+from contextlib import closing
 
 from . import images
 
@@ -36,11 +36,13 @@ class TrimDB:
 
     def to_host_path(self, path):
         """把容器内路径还原成数据库里的宿主路径。"""
-        for container_prefix, host_prefix in self.path_map.items():
-            if path == container_prefix:
+        normalized = path.replace('\\', '/')
+        mappings = sorted(((key.replace('\\', '/').rstrip('/'), value.rstrip('/')) for key, value in self.path_map.items()), key=lambda pair: len(pair[0]), reverse=True)
+        for container_prefix, host_prefix in mappings:
+            if normalized == container_prefix:
                 return host_prefix
-            if path.startswith(container_prefix + os.sep):
-                return host_prefix + path[len(container_prefix):]
+            if normalized.startswith(container_prefix + '/'):
+                return host_prefix + normalized[len(container_prefix):]
         return path
 
     # ---------- 连接 ----------
@@ -77,23 +79,25 @@ class TrimDB:
         if self._backed_up or not self.backup:
             return
         stamp = time.strftime("%Y%m%d-%H%M%S")
-        target = "%s.nfo-bridge-%s.bak" % (self.path, stamp)
+        target = "%s.nfo-bridge-%s-%s.bak" % (self.path, stamp, uuid.uuid4().hex[:8])
         try:
-            shutil.copy2(self.path, target)
+            # SQLite's backup API includes committed WAL pages in a consistent snapshot.
+            with closing(sqlite3.connect(target)) as backup:
+                self.conn.backup(backup)
             log.info("已备份数据库：%s", os.path.basename(target))
-        except OSError as exc:
-            log.warning("数据库备份失败（继续执行）：%s", exc)
+        except (OSError, sqlite3.Error) as exc:
+            raise RuntimeError("数据库备份失败，已停止写入：%s" % exc) from exc
         self._backed_up = True
 
     # ---------- 查询 ----------
 
-    def find_item_for_video(self, video_path):
+    def find_item_for_video(self, video_path, *, allow_directory=True):
         """按视频路径找条目，优先 Video，其次同目录的 Directory。"""
         host_path = self.to_host_path(video_path)
         row = self.conn.execute(
             "SELECT guid, type, path FROM item WHERE path = ? LIMIT 1", (host_path,)
         ).fetchone()
-        if row:
+        if row or not allow_directory:
             return row
 
         directory = self.to_host_path(os.path.dirname(video_path))

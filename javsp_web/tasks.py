@@ -44,6 +44,10 @@ class NoScrapeTasksError(ValueError):
     """The scan completed normally but found no eligible video files."""
 
 
+class AllScrapedError(NoScrapeTasksError):
+    """All selected videos already have NFO sidecars; this is a normal no-op."""
+
+
 def _take_pending_task():
     for task in _pending_tasks:
         batch = str(task.get('batch_id') or task['id'])
@@ -1129,7 +1133,7 @@ def _prepare_tasks(
     batch_id = batch_id or uuid.uuid4().hex[:12]
     if input_files is None and input_path.is_file():
         if skip_scraped and is_scraped(input_path):
-            raise NoScrapeTasksError("该影片已刮削过（目录里已有 NFO）；如需重新刮削请切换到「全部刮削」")
+            raise AllScrapedError("该影片已刮削过（目录里已有 NFO）；如需重新刮削请切换到「全部刮削」")
         if only_match_media_types and configured_media_type(str(input_path), scanner) is None:
             raise ValueError("文件名未匹配任何影片分类规则，已跳过扫描")
         from javsp.multipart import media_identity, part_number
@@ -1189,7 +1193,7 @@ def _prepare_tasks(
         video_files = kept
     if not video_files:
         if skipped_scraped:
-            raise NoScrapeTasksError("所选范围内没有未刮削的影片（都有 NFO 了）；如需重新刮削，请切换到「全部刮削」")
+            raise AllScrapedError("所选范围内没有未刮削的影片（都有 NFO 了）；如需重新刮削，请切换到「全部刮削」")
         raise NoScrapeTasksError("输入目录中未找到符合预设最小匹配文件大小的影片文件")
     # Some mounted filesystems can expose the same file through more than one
     # directory entry. A duplicate task races against its own output directory.
@@ -1349,6 +1353,7 @@ def _run_task(task: dict) -> None:
         _cancelled_tasks.discard(task["id"])
         _persist(task)
         _logs.pop(task["id"], None)
+        _notify_fnos_after_scrape(task)
         if task.get("status") == "succeeded":
             try:
                 from .media import auto_sync_media_servers
@@ -1356,6 +1361,17 @@ def _run_task(task: dict) -> None:
                 threading.Thread(target=auto_sync_media_servers, name=f"media-sync-{task['id']}", daemon=True).start()
             except ImportError:
                 pass
+
+
+def _notify_fnos_after_scrape(task: dict) -> None:
+    if task.get("status") != "succeeded" or task.get("task_type", "scrape") != "scrape":
+        return
+    try:
+        from .fnos_bridge.manager import manager
+
+        manager.notify_scrape_completed()
+    except Exception:  # The scrape has already succeeded and been persisted.
+        logging.exception("无法安排刮削后飞牛同步")
 
 
 def _append_task_event(task: dict, stage: str, **payload: object) -> None:

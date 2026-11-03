@@ -9,6 +9,7 @@ from typing import Callable
 from . import nfo as nfo_parser
 from .config import BridgeSettings
 from .trimdb import TrimDB
+from ..scrape_status import movie_file_key
 
 LogFn = Callable[[str], None]
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
@@ -116,36 +117,34 @@ def find_videos(directory: str, base_name: str, media_exts: list[str]) -> list[s
         full = os.path.join(directory, entry)
         if ext.lower() in media_exts and os.path.isfile(full):
             candidates.append(full)
-    return candidates if len(candidates) == 1 else []
+    return candidates if len({movie_file_key(path) for path in candidates}) == 1 else []
 
 
 def collect_nfo_files(media_dirs: list[str], media_exts: list[str]) -> list[str]:
-    """按目录收集 NFO，同一目录只保留一个（优先与正片同名的，其次非 movie.nfo）。"""
-    by_dir: dict[str, str] = {}
+    """Collect matched sidecars, including multiple movies in a flat folder."""
+    from ..scrape_status import nfo_for_video
+
+    selected: set[str] = set()
     for root_dir in media_dirs:
         if not os.path.isdir(root_dir):
             continue
-        for current, _dirs, files in os.walk(root_dir):
-            if not files or os.path.basename(current).startswith("."):
+        for current, dirs, files in os.walk(root_dir):
+            dirs[:] = [name for name in dirs if not name.startswith('.')]
+            if os.path.basename(current).startswith('.'):
                 continue
-            nfos = [name for name in files if name.lower().endswith(".nfo")]
+            nfos = [name for name in files if name.lower().endswith('.nfo')]
             if not nfos:
                 continue
-            videos = [os.path.splitext(name)[0] for name in files if os.path.splitext(name)[1].lower() in media_exts]
-            chosen = None
-            for name in nfos:
-                if os.path.splitext(name)[0] in videos:
-                    chosen = name
-                    break
-            if chosen is None:
-                for name in nfos:
-                    if name.lower() != "movie.nfo":
-                        chosen = name
-                        break
-            if chosen is None:
-                chosen = nfos[0]
-            by_dir[current] = os.path.join(current, chosen)
-    return list(by_dir.values())
+            matches = set()
+            for name in files:
+                if os.path.splitext(name)[1].lower() not in media_exts:
+                    continue
+                nfo = nfo_for_video(os.path.join(current, name))
+                if nfo:
+                    matches.add(str(nfo))
+            # Keep ambiguous/unmatched NFOs visible as skipped results.
+            selected.update(matches or {os.path.join(current, name) for name in nfos})
+    return sorted(selected)
 
 
 def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: BridgeSettings | None = None, log: LogFn | None = None) -> tuple[str, str]:
@@ -156,13 +155,16 @@ def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: Bridg
     directory = os.path.dirname(nfo_path)
     base_name = os.path.splitext(os.path.basename(nfo_path))[0]
     videos = find_videos(directory, base_name, media_exts)
-
+    candidates = [name for name in os.listdir(directory) if os.path.splitext(name)[1].lower() in media_exts]
+    mixed = len({movie_file_key(name) for name in candidates}) > 1
+    if not videos and mixed:
+        return "跳过", "目录内有多部影片，无法确定此 NFO 的对应视频；请使用同名 NFO 或每部影片独立目录"
     item = None
     for video in videos:
-        item = db.find_item_for_video(video)
+        item = db.find_item_for_video(video, allow_directory=not mixed)
         if item:
             break
-    if not item:
+    if not item and not mixed:
         item = db.find_item_any_by_dir(directory)
     if not item:
         return "跳过", "飞牛影视里还没有这个条目"
@@ -179,12 +181,15 @@ def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: Bridg
 
     tags = db.set_tags(item["guid"], meta["genres"])
     artwork = 0
-    if settings is not None and log is not None:
+    if settings is not None and log is not None and not mixed:
         try:
             artwork = sync_artwork(db, item["guid"], directory, settings, log)
         except Exception as exc:  # noqa: BLE001
             _log_lines(log, "封面同步失败（%s）：%s" % (os.path.basename(directory), exc), "WARN")
-    return "完成", "字段 %d，演员 %d，标签 %d，图片 %d" % (changed, people, tags, artwork)
+    detail = "字段 %d，演员 %d，标签 %d，图片 %d" % (changed, people, tags, artwork)
+    if mixed:
+        detail += "（多影片目录，跳过无法对应的通用封面/背景图）"
+    return "完成", detail
 
 
 def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False) -> dict:

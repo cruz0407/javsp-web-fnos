@@ -70,6 +70,56 @@ class ScanTests(unittest.TestCase):
     def children(self, scan):
         return [item for item in storage.load_tasks() if item['id'] != scan['id']]
 
+    def test_all_scraped_is_a_successful_no_op(self):
+        path=self.files('ABC-123.mp4')[0]
+        path.with_suffix('.nfo').write_text('<movie/>')
+        response=self.client.post('/api/tasks',json={'input_directory':str(path.parent),'skip_scraped':True})
+        scan=response.json()['tasks'][0]
+        task_scans.run_scan(scan)
+        saved=storage.get_task_record(scan['id'])
+        self.assertEqual(saved['status'],'succeeded')
+        self.assertIsNone(saved['error'])
+        self.assertEqual(saved['scan']['created_tasks'],0)
+        self.assertIn('没有未刮削',saved['scan']['message'])
+
+    def test_single_scraped_video_is_a_successful_no_op(self):
+        path=self.files('ABC-123.mp4')[0]
+        path.with_suffix('.nfo').write_text('<movie/>')
+        response=self.client.post('/api/tasks',json={'input_directory':str(path),'skip_scraped':True})
+        scan=response.json()['tasks'][0]
+        task_scans.run_scan(scan)
+        saved=storage.get_task_record(scan['id'])
+        self.assertEqual(saved['status'],'succeeded')
+        self.assertIsNone(saved['error'])
+
+    def test_scheduled_runs_only_scrape_new_files(self):
+        folder=self.files('ABC-123.mp4')[0].parent
+        rule={'id':'new-only','name':'new','input_directory':str(folder),'preset_id':'default','enabled':True,'cron':'* * * * *'}
+        with patch.object(self.server,'active_schedule_task_ids',return_value=[]), \
+             patch.object(self.server,'claim_auto_scrape_schedule_run',return_value=rule), \
+             patch.object(self.server,'record_auto_scrape_schedule_empty'), \
+             patch.object(self.server,'create_tasks',side_effect=tasks.NoScrapeTasksError('empty')) as create:
+            self.server._run_auto_scrape_schedule('new-only','test-new')
+        self.assertTrue(create.call_args.kwargs.get('skip_scraped'))
+
+    def test_download_completed_with_existing_nfo_is_recorded_once(self):
+        path=self.files('ABC-123.mp4')[0]
+        history={}
+        with patch.object(self.server,'_auto_scrape_rules',return_value=[{'id':'rule','enabled':True,'preset_id':'default'}]), \
+             patch.object(self.server,'_auto_scrape_match',return_value=True), \
+             patch.object(self.server,'list_path_mappings',return_value=[]), \
+             patch.object(self.server,'load_auto_scrape_history',return_value=history), \
+             patch.object(self.server,'save_auto_scrape_history') as save, \
+             patch.object(self.server,'get_preset',return_value={'id':'default'}), \
+             patch.object(self.server,'create_tasks',side_effect=tasks.AllScrapedError('already scraped')) as create:
+            download={'hash':'abc','content_path':str(path),'progress':100}
+            self.server._auto_scrape_downloads({'id':'test-downloader'},[download],{})
+            self.server._auto_scrape_downloads({'id':'test-downloader'},[download],{})
+        self.assertTrue(create.call_args.kwargs.get('skip_scraped'))
+        create.assert_called_once()
+        save.assert_called_once()
+        self.assertEqual(history['test-downloader:abc']['task_ids'],[])
+
     def test_submission_polling_and_cancel_never_stat_mount(self):
         mount = self.root / 'unresponsive-mount'
         original_stat = Path.stat

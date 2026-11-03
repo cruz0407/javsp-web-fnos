@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,8 +25,11 @@ class PathHistoryTests(unittest.TestCase):
         self.assertEqual(record["recent"], ["/video/A"])
         histories = path_history.load_history("alice")
         self.assertEqual(histories["scrape"]["last"], "/video/A")
-        file_mode = oct(path_history.history_path().stat().st_mode & 0o777)
-        self.assertEqual(file_mode, "0o600")
+
+    @unittest.skipUnless(os.name == 'posix', 'POSIX mode bits are not supported by Windows')
+    def test_history_file_permissions(self):
+        path_history.record_path('alice', 'scrape', '/video/A')
+        self.assertEqual(path_history.history_path().stat().st_mode & 0o777, 0o600)
 
     def test_recent_is_deduped_and_ordered(self):
         for path in ("/a", "/b", "/c", "/a"):

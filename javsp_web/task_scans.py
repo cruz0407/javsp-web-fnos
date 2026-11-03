@@ -104,6 +104,14 @@ def run_scan(task: dict) -> None:
             committed = True
             for child in prepared:
                 tasks._enqueue_task(child)
+    except tasks.AllScrapedError as exc:
+        with tasks._queue_condition:
+            if task_id not in tasks._cancelled_tasks and task_id not in tasks._deleted_tasks:
+                message = str(exc)
+                task.update(status="succeeded", finished_at=now_iso(), error=None)
+                task["scan"].update(created_tasks=0, message=message)
+                task["log_tail"].append(message)
+                tasks._persist(task)
     except ScanCancelled:
         # cancel_task has already persisted the cancellation. Never recreate
         # a cancelled scan that the user deleted while mount I/O was blocked.

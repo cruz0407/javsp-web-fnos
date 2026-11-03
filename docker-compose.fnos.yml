@@ -12,6 +12,7 @@ services:
       JAVSP_WEB_TIMEZONE: Asia/Shanghai
       # ---- 飞牛同步默认值（也可以在网页「飞牛同步」里改）----
       JAVSP_FNOS_BRIDGE_ENABLED: "true"
+      JAVSP_FNOS_AUTO_SYNC_AFTER_SCRAPE: "true"
       JAVSP_FNOS_MEDIA_DIRS: /video
       JAVSP_FNOS_PATH_MAP: /video=/vol1/1000/飞牛影视/11
       JAVSP_FNOS_TRIM_DB: /trim/db/trimmedia.db

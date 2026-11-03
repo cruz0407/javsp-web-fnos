@@ -481,6 +481,8 @@ def login_page() -> HTMLResponse:
 def index_page() -> HTMLResponse:
     asset_version = ASSET_VERSION
     document = (WEB_DIR / "index.html").read_text(encoding="utf-8").replace("__ASSET_VERSION__", asset_version)
+    bridge_panel = (WEB_DIR / "partials" / "fnos-bridge.html").read_text(encoding="utf-8")
+    document = document.replace("__FNOS_BRIDGE_PANEL__", bridge_panel)
     return HTMLResponse(document, headers={"Cache-Control": "no-store"})
 
 
@@ -1859,7 +1861,9 @@ def _auto_scrape_downloads(downloader: dict, downloads: list[dict], management: 
         if not mapped_path or not os.path.exists(mapped_path):
             continue
         try:
-            created = create_tasks(mapped_path, preset_id, source="download")
+            created = create_tasks(mapped_path, preset_id, source="download", skip_scraped=True)
+        except NoScrapeTasksError:
+            created = []
         except ValueError:
             continue
         history[key] = {
@@ -2040,6 +2044,7 @@ def _run_auto_scrape_schedule(schedule_id: str, run_key: str) -> tuple[dict, lis
                 str(claimed["preset_id"]),
                 source="schedule",
                 schedule_id=str(claimed["id"]),
+                skip_scraped=True,
             )
         except ValueError as exc:
             if isinstance(exc, NoScrapeTasksError):

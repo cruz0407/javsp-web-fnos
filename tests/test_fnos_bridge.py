@@ -5,6 +5,8 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
+from unittest.mock import patch
 from pathlib import Path
 
 from javsp_web.fnos_bridge import config as bridge_config
@@ -111,7 +113,7 @@ class BridgeRunnerTests(unittest.TestCase):
         Image.new("RGB", (60, 90), (200, 30, 30)).save(self.movie / "poster.jpg", "JPEG")
         Image.new("RGB", (120, 60), (30, 30, 200)).save(self.movie / "fanart.jpg", "JPEG")
         con = sqlite3.connect(self.db)
-        host_dir = str(self.movie).replace(str(self.media), "/host/media")
+        host_dir = '/host/media/' + self.movie.relative_to(self.media).as_posix()
         con.execute("INSERT INTO item (guid,type,path,title) VALUES (?,?,?,?)", ("dir-1", "Directory", host_dir, "ABC-123"))
         con.commit()
         con.close()
@@ -146,10 +148,88 @@ class BridgeRunnerTests(unittest.TestCase):
         self.assertEqual(summary["updated"], 0)
         self.assertEqual(summary["skipped"], 1)
 
+    def test_flat_folder_syncs_both_movies_by_matching_sidecars(self):
+        (self.movie / 'movie.nfo').unlink()
+        (self.movie / 'ABC-123.nfo').write_text(NFO, encoding='utf-8')
+        (self.movie / 'XYZ-789.mp4').write_bytes(b'video')
+        (self.movie / 'XYZ-789.nfo').write_text(NFO.replace('测试标题', '另一部影片'), encoding='utf-8')
+        con = sqlite3.connect(self.db)
+        con.execute('INSERT INTO item (guid,type,path,title) VALUES (?,?,?,?)', ('guid-2','Video','/host/media/ABC-123/XYZ-789.mp4','XYZ-789'))
+        con.commit(); con.close()
+        summary = run_once(self.settings, lambda line: None)
+        self.assertEqual(summary['updated'], 2)
+        titles = [row['title'] for row in self.fetch('SELECT title FROM item ORDER BY guid')]
+        self.assertEqual(titles, ['测试标题', '另一部影片'])
+
+    def test_generic_nfo_does_not_update_an_arbitrary_movie_in_mixed_folder(self):
+        (self.movie / 'XYZ-789.mp4').write_bytes(b'video')
+        summary = run_once(self.settings, lambda line: None)
+        self.assertEqual(summary['updated'], 0)
+        self.assertEqual(self.fetch("SELECT title FROM item WHERE guid='guid-1'")[0]['title'], 'ABC-123')
+
+    def test_multipart_movie_with_generic_nfo_still_syncs(self):
+        (self.movie / 'ABC-123.mp4').unlink()
+        (self.movie / 'ABC-123-CD1.mp4').write_bytes(b'video')
+        (self.movie / 'ABC-123-CD2.mp4').write_bytes(b'video')
+        con = sqlite3.connect(self.db)
+        con.execute('INSERT INTO item (guid,type,path,title) VALUES (?,?,?,?)', ('multipart','Directory','/host/media/ABC-123','old'))
+        con.commit(); con.close()
+        summary = run_once(self.settings, lambda line: None)
+        self.assertEqual(summary['updated'], 1)
+        self.assertEqual(self.fetch("SELECT title FROM item WHERE guid='multipart'")[0]['title'], '测试标题')
+
+    def test_flat_folder_never_overwrites_a_shared_directory_item(self):
+        (self.movie / 'movie.nfo').unlink()
+        (self.movie / 'ABC-123.nfo').write_text(NFO, encoding='utf-8')
+        (self.movie / 'XYZ-789.mp4').write_bytes(b'video')
+        (self.movie / 'XYZ-789.nfo').write_text(NFO, encoding='utf-8')
+        con=sqlite3.connect(self.db)
+        con.execute('DELETE FROM item')
+        con.execute('INSERT INTO item (guid,type,path,title) VALUES (?,?,?,?)',('shared','Directory','/host/media/ABC-123','folder'))
+        con.commit();con.close()
+        summary=run_once(self.settings,lambda line:None)
+        self.assertEqual(summary['updated'],0)
+        self.assertEqual(summary['skipped'],2)
+        row=self.fetch("SELECT title,type FROM item WHERE guid='shared'")[0]
+        self.assertEqual((row['title'],row['type']),('folder','Directory'))
+
+    def test_flat_folder_does_not_share_an_ambiguous_poster(self):
+        from PIL import Image
+        (self.movie / 'movie.nfo').unlink()
+        (self.movie / 'ABC-123.nfo').write_text(NFO,encoding='utf-8')
+        (self.movie / 'XYZ-789.mp4').write_bytes(b'video')
+        Image.new('RGB',(40,60),(40,80,100)).save(self.movie / 'poster.jpg')
+        run_once(self.settings,lambda line:None)
+        self.assertEqual(list(self.img.rglob('*.webp')),[])
+
     def test_missing_media_dir_reports_zero(self):
         self.settings.media_dirs = [str(self.root / "nope")]
         summary = run_once(self.settings, lambda line: None)
         self.assertEqual(summary["found"], 0)
+
+    def test_backup_preserves_live_wal_contents(self):
+        from javsp_web.fnos_bridge.trimdb import TrimDB
+        writer = sqlite3.connect(self.db)
+        self.addCleanup(writer.close)
+        writer.execute('PRAGMA journal_mode=WAL')
+        writer.execute('INSERT INTO item (guid,type,path,title) VALUES (?,?,?,?)', ('wal-row','Video','/other','WAL title'))
+        writer.commit()
+        with TrimDB(str(self.db), str(self.img), backup=True) as db:
+            db.update_item('guid-1', {'title':'new'})
+        backups = list(self.root.glob('trimmedia.db.nfo-bridge-*.bak'))
+        self.assertEqual(len(backups),1)
+        with closing(sqlite3.connect(backups[0])) as backup:
+            row = backup.execute("SELECT title FROM item WHERE guid='wal-row'").fetchone()
+            self.assertIsNotNone(row, 'backup must include committed WAL pages')
+            self.assertEqual(row[0],'WAL title')
+
+    def test_backup_failure_stops_metadata_write(self):
+        from javsp_web.fnos_bridge.trimdb import TrimDB
+        with TrimDB(str(self.db),str(self.img),backup=True) as db:
+            with patch('javsp_web.fnos_bridge.trimdb.sqlite3.connect',side_effect=sqlite3.OperationalError('disk full')):
+                with self.assertRaisesRegex(RuntimeError,'备份失败'):
+                    db.update_item('guid-1',{'title':'must not be saved'})
+        self.assertEqual(self.fetch("SELECT title FROM item WHERE guid='guid-1'")[0]['title'],'ABC-123')
 
 
 class BridgeTimezoneTests(unittest.TestCase):

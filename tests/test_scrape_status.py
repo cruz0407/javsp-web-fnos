@@ -32,6 +32,26 @@ class ScrapeStatusTests(unittest.TestCase):
         (self.new_dir / "DEF-456.nfo").write_text("<movie/>", encoding="utf-8")
         self.assertTrue(scrape_status.is_scraped(self.new_video))
 
+    def test_flat_folder_does_not_skip_other_movies(self):
+        second = self.new_dir / 'XYZ-789.mp4'
+        second.write_bytes(b'video')
+        (self.new_dir / 'DEF-456.nfo').write_text('<movie/>')
+        self.assertTrue(scrape_status.is_scraped(self.new_video))
+        self.assertFalse(scrape_status.is_scraped(second))
+
+    def test_generic_nfo_is_ambiguous_in_a_mixed_folder(self):
+        (self.new_dir / 'XYZ-789.mp4').write_bytes(b'video')
+        (self.new_dir / 'movie.nfo').write_text('<movie/>')
+        self.assertFalse(scrape_status.is_scraped(self.new_video))
+
+    def test_multipart_movie_can_share_nfo(self):
+        self.new_video.unlink()
+        first = self.new_dir / 'DEF-456-CD1.mp4'
+        second = self.new_dir / 'DEF-456-CD2.mp4'
+        first.write_bytes(b'video'); second.write_bytes(b'video')
+        (self.new_dir / 'DEF-456-CD1.nfo').write_text('<movie/>')
+        self.assertTrue(scrape_status.is_scraped(second))
+
     def test_custom_nfo_name_marks_scraped(self):
         (self.new_dir / "custom-info.nfo").write_text("<movie/>", encoding="utf-8")
         self.assertTrue(scrape_status.is_scraped(self.new_video))

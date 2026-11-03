@@ -46,6 +46,7 @@ def _parse_path_map(value: str) -> dict[str, str]:
 @dataclass
 class BridgeSettings:
     enabled: bool = True
+    auto_sync_after_scrape: bool = True
     media_dirs: list[str] = field(default_factory=list)
     path_map: dict[str, str] = field(default_factory=dict)
     trim_db: str = ""
@@ -64,6 +65,7 @@ class BridgeSettings:
     def defaults(cls) -> "BridgeSettings":
         return cls(
             enabled=_env_bool("JAVSP_FNOS_BRIDGE_ENABLED", True),
+            auto_sync_after_scrape=_env_bool("JAVSP_FNOS_AUTO_SYNC_AFTER_SCRAPE", True),
             media_dirs=_env_list("JAVSP_FNOS_MEDIA_DIRS", ["/video"]),
             path_map=_parse_path_map(os.environ.get("JAVSP_FNOS_PATH_MAP", "/video=/vol1/1000/飞牛影视")),
             trim_db=os.environ.get("JAVSP_FNOS_TRIM_DB", "/trim/db/trimmedia.db"),
@@ -100,7 +102,7 @@ class BridgeSettings:
                     data[key] = _parse_path_map(value)
                 elif isinstance(value, dict):
                     data[key] = {str(k).strip().rstrip("/"): str(v).strip().rstrip("/") for k, v in value.items() if str(k).strip() and str(v).strip()}
-            elif key in ("overwrite", "backup_db", "download_actor_images", "sync_artwork", "enabled"):
+            elif key in ("overwrite", "backup_db", "download_actor_images", "sync_artwork", "enabled", "auto_sync_after_scrape"):
                 data[key] = value if isinstance(value, bool) else str(value).strip().lower() in ("1", "true", "yes", "on", "y")
             elif key == "http_timeout":
                 data[key] = int(value)
@@ -116,7 +118,7 @@ class BridgeSettings:
             problems.append("媒体目录不能为空")
         from croniter import croniter  # 延迟导入，避免无依赖时导入失败
 
-        if not croniter.is_valid(self.cron):
+        if len(self.cron.split()) != 5 or not croniter.is_valid(self.cron):
             problems.append("cron 表达式无效（需要 5 段，例如 5 2 * * *）")
         if not self.trim_db:
             problems.append("飞牛影视数据库路径不能为空")

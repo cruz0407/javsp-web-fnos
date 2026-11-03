@@ -1,0 +1,52 @@
+<section class="view" data-panel="fnos-bridge">
+  <div class="console-action-bar">
+    <div><span class="console-kicker">NFO → 飞牛影视</span><p class="muted">首次使用先在飞牛影视扫描视频。本工具更新已有条目，不会创建新影片。</p></div>
+    <div class="console-actions"><button class="button secondary" id="bridge-dry" type="button" disabled>试运行</button><button class="button primary" id="bridge-run" type="button" disabled>立即同步</button></div>
+  </div>
+  <p id="bridge-action-message" class="console-message" role="status" aria-live="polite">正在读取同步状态…</p>
+  <nav class="console-tabs" aria-label="飞牛同步页面">
+    <button type="button" data-bridge-tab="status" aria-current="true">状态与结果</button>
+    <button type="button" data-bridge-tab="settings" aria-current="false">同步设置<span id="bridge-dirty-marker" hidden> · 未保存</span></button>
+    <button type="button" data-bridge-tab="logs" aria-current="false">运行日志</button>
+  </nav>
+  <div data-bridge-panel="status">
+    <div class="console-metrics bridge-metrics">
+      <article><span>当前状态</span><strong id="bridge-state">—</strong></article>
+      <article><span>上次执行</span><strong id="bridge-last">—</strong></article>
+      <article><span>下次定时同步</span><strong id="bridge-next">—</strong><small id="bridge-timezone">Asia/Shanghai</small></article>
+    </div>
+    <div class="console-columns">
+      <article class="panel"><div class="panel-heading"><div><h2>路径检查</h2><p class="muted">核对容器内挂载和飞牛影视路径映射。</p></div><button class="icon-button" type="button" data-bridge-tab="settings">修改设置</button></div><div id="bridge-preflight" class="bridge-preflight"></div><div id="bridge-pathmap" class="bridge-pathmap"></div></article>
+      <article class="panel"><div class="panel-heading"><h2>自动同步</h2></div><p id="bridge-automation-summary">正在读取…</p><p class="muted">刮削成功后等待 30 秒合并同步；定时同步可作为补齐。两项可分别启停。</p><p class="muted">刮削完成不代表飞牛已入库。查看下方同步结果确认。</p></article>
+    </div>
+    <article class="panel"><div class="panel-heading"><div><h2>最近一次结果</h2><p id="bridge-result-summary" class="muted">尚未执行</p></div><label class="console-filter-label">显示<select id="bridge-result-filter"><option value="">全部结果</option><option value="失败">仅失败</option><option value="跳过">仅跳过</option></select></label></div><div id="bridge-results" class="bridge-results"></div><p class="muted">若提示「未在飞牛影视找到」，请先在飞牛影视扫描对应目录，再回来同步。</p></article>
+  </div>
+  <div data-bridge-panel="settings" hidden>
+    <form id="bridge-settings-form">
+      <fieldset id="bridge-settings-fields" class="bridge-settings-fields">
+        <article class="panel"><div class="panel-heading"><div><h2>目录与映射</h2><p class="muted">媒体路径填写容器内路径；映射右侧填写飞牛影视数据库记录的 NAS 路径。</p></div></div>
+          <div class="console-form-grid">
+            <label>媒体目录<input id="bridge-media" required placeholder="/video"><small>多个目录用英文冒号 : 分隔。</small></label>
+            <label>容器路径 → NAS 路径<input id="bridge-map" required placeholder="/video=/vol1/1000/飞牛影视/11"><small>格式：容器路径=NAS 路径，多个映射用英文逗号分隔。不同于下载器路径映射。</small></label>
+            <label>飞牛影视数据库<input id="bridge-db" required placeholder="/trim/db/trimmedia.db"></label>
+            <label>飞牛影视图片目录<input id="bridge-img" required placeholder="/trim/img"><small>填写挂载到容器内的图片目录。</small></label>
+          </div>
+        </article>
+        <article class="panel"><div class="panel-heading"><h2>何时同步</h2></div>
+          <label class="check-label"><input id="bridge-after-scrape" type="checkbox">刮削成功后自动同步到飞牛影视</label><p class="muted">推荐开启。连续完成的任务合并处理；同步失败不会改变刮削结果。</p>
+          <label class="check-label bridge-spaced"><input id="bridge-enabled" type="checkbox">启用定时同步</label>
+          <div class="console-form-grid bridge-spaced"><label>定时规则（cron，5 段）<input id="bridge-cron" required placeholder="5 2 * * *"><small>按 Asia/Shanghai 执行。例如每天 02:05：5 2 * * *。</small></label><label>常用时间<select id="bridge-cron-preset"><option value="">自定义</option><option value="5 2 * * *">每天 02:05</option><option value="0 */6 * * *">每 6 小时</option><option value="*/30 * * * *">每 30 分钟</option></select></label></div>
+        </article>
+        <article class="panel"><div class="panel-heading"><h2>写入与图片</h2></div><div class="console-check-grid">
+          <label class="check-label"><input id="bridge-backup" type="checkbox">写库前备份数据库</label>
+          <label class="check-label"><input id="bridge-overwrite" type="checkbox">覆盖飞牛已有资料</label>
+          <label class="check-label"><input id="bridge-artwork" type="checkbox">同步本地封面与背景图</label>
+          <label class="check-label"><input id="bridge-avatars" type="checkbox">下载演员头像</label>
+        </div><p class="muted">试运行仅检查匹配关系；不会写入数据库或图片。正式同步使用已保存的设置。</p>
+        <details class="bridge-spaced"><summary>图片下载选项</summary><div class="console-form-grid bridge-spaced"><label>下载超时（秒）<input id="bridge-timeout" type="number" min="1" max="600" required></label><label>图片代理（可留空）<input id="bridge-proxy" placeholder="http://192.168.1.2:7890"></label></div></details></article>
+      </fieldset>
+      <div class="console-save-bar"><span id="bridge-save-message" role="status" aria-live="polite">设置使用已有配置。</span><button class="button primary" id="bridge-save" type="submit" disabled>保存同步设置</button></div>
+    </form>
+  </div>
+  <div data-bridge-panel="logs" hidden><article class="panel"><div class="panel-heading"><div><h2>运行日志</h2><p class="muted">显示最近 200 行；向上阅读时保留滚动位置。</p></div><button class="button secondary" id="bridge-refresh" type="button">刷新状态与日志</button></div><p id="bridge-log-message" class="muted" role="status"></p><pre class="bridge-logs" id="bridge-logs" aria-label="飞牛同步日志">暂无日志</pre></article></div>
+</section>

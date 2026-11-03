@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 VIDEO_EXTENSIONS = {
@@ -10,29 +11,34 @@ VIDEO_EXTENSIONS = {
 }
 
 
+def movie_file_key(path: Path | str) -> str:
+    """Conservatively group explicit CD/part suffixes, never strip movie IDs."""
+    return re.sub(r'(?i)[ ._-]+(?:cd|part|pt|p)[ ._-]*\d+$', '', Path(path).stem).casefold()
+
+
 def nfo_for_video(video: Path | str) -> Path | None:
     """返回该视频对应的已存在 NFO；没有则返回 None。
 
-    优先同目录 `movie.nfo`、与视频同名的 `.nfo`，最后尝试目录内任意 `.nfo`
-    （JavSP 的 nfo.basename_pattern 可配置，所以兜底扫一次）。
+    优先同名 NFO。movie.nfo / 自定义命名仅在目录属于同一部影片时兜底，
+    防止混合目录里一份 NFO 导致所有新影片被跳过。
     """
     path = Path(video)
     folder = path.parent
-    candidates = [folder / "movie.nfo", path.with_suffix(".nfo")]
-    for candidate in candidates:
-        try:
-            if candidate.is_file():
-                return candidate
-        except OSError:
-            continue
     try:
-        others = sorted(
-            (item for item in folder.glob("*.nfo") if item.is_file()),
-            key=lambda item: item.name.lower(),
-        )
+        exact = path.with_suffix('.nfo')
+        if exact.is_file():
+            return exact
+        files = [item for item in folder.iterdir() if item.is_file()]
     except OSError:
-        others = []
-    return others[0] if others else None
+        return None
+    nfos = sorted((item for item in files if item.suffix.lower() == '.nfo'), key=lambda item: item.name.casefold())
+    for item in nfos:
+        if item.stem.casefold() == path.stem.casefold():
+            return item
+    videos = [item for item in files if item.suffix.lower() in VIDEO_EXTENSIONS or item.suffix.lower() == path.suffix.lower()]
+    if not videos or {movie_file_key(item) for item in videos} != {movie_file_key(path)}:
+        return None
+    return next((item for item in nfos if item.name.casefold() == 'movie.nfo'), nfos[0] if nfos else None)
 
 
 def is_scraped(video: Path | str) -> bool:

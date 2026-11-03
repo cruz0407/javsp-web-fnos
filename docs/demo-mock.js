@@ -21,6 +21,9 @@
     progress: { stages: { concurrent: { percent: 100 }, summary: { percent: 100 }, images: { percent: status === 'failed' ? 0 : 100 } }, crawlers: { javdb: '完成' }, crawler_details: {}, metadata: { ...metadata, dvdid: name }, images: { cover_done: 0, cover_status: 'pending', fanart_done: 0, fanart_total: 0, fanart_status: 'pending' } },
   });
   const tasks = [makeTask('DEMO-001'), makeTask('DEMO-002', 'failed')];
+  const bridge = {running:true,syncing:false,enabled:true,auto_sync_pending:false,next_run_tz:'Asia/Shanghai',next_run_ts:Date.now()/1000+3600,last_run:null,
+    settings:{media_dirs:['/video'],path_map:{'/video':'/vol1/1000/飞牛影视/11'},trim_db:'/trim/db/trimmedia.db',trim_img_dir:'/trim/img',cron:'5 2 * * *',http_timeout:25,proxy:'',enabled:true,auto_sync_after_scrape:true,overwrite:true,backup_db:true,sync_artwork:true,download_actor_images:true},
+    preflight:{media_dirs:[{path:'/video',exists:true}],trim_db:{path:'/trim/db/trimmedia.db',exists:true},trim_img_dir:{path:'/trim/img',exists:true}}};
   const presets = [{ id: 'default', name: '默认预设', mode: 'form', form_values: copy(seed.config), content: seed.config_yaml, task_concurrency: 1 }];
   let settings = copy(seed.ai);
   let skills = copy(seed.skills);
@@ -73,6 +76,21 @@
     if (url.origin !== location.origin || !path.startsWith('/api/')) return denied();
     if (path === '/api/profile') { if (method === 'PUT') demoProfile = { ...demoProfile, display_name: body.display_name, avatar_id: body.avatar_id }; return json(demoProfile); }
     if (path === '/api/auth/me') return json({ username: 'demo', role: 'admin' });
+    if (path === '/api/fnos-bridge/status') return json(bridge);
+    if (path === '/api/fnos-bridge/logs') return json({logs:['[INFO] 飞牛同步演示：不会访问 NAS 或写入数据库。']});
+    if (path === '/api/fnos-bridge/config') {
+      if (method === 'PUT') {
+        Object.assign(bridge.settings,body.settings || body);
+        if (typeof bridge.settings.media_dirs === 'string') bridge.settings.media_dirs=bridge.settings.media_dirs.split(':').filter(Boolean);
+        if (typeof bridge.settings.path_map === 'string') bridge.settings.path_map=Object.fromEntries(bridge.settings.path_map.split(',').filter(pair=>pair.includes('=')).map(pair=>pair.split('=')));
+        bridge.enabled=bridge.settings.enabled;
+      }
+      return json({settings:bridge.settings,preflight:bridge.preflight});
+    }
+    if (path === '/api/fnos-bridge/run') {
+      bridge.last_run={dry_run:!!body.dry_run,updated:1,skipped:1,failed:0,finished_at:Date.now()/1000,results:[{name:'DEMO-001',status:'完成',detail:'模拟匹配结果'},{name:'DEMO-002',status:'跳过',detail:'请先在飞牛影视扫描视频（演示）'}]};
+      return json({started:true,dry_run:!!body.dry_run});
+    }
     if (path.startsWith('/api/auth/')) return denied();
     if (path === '/api/runtime') return json({ version: seed.version, app_version: seed.version, docker: true, deployment: 'docker', timezone: 'Asia/Shanghai', ai_enabled: settings.enabled });
     if (path === '/api/update') return json(update);

@@ -1,29 +1,21 @@
 """「飞牛同步」控制页与 API（把 fnos-nfo-bridge 内嵌进 JavSP WEB）。"""
 from __future__ import annotations
 
-import hashlib
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from fastapi.responses import HTMLResponse
+from fastapi.responses import RedirectResponse
 
 from .auth import current_user
 from .fnos_bridge import manager
 
-WEB_DIR = Path(__file__).resolve().parent / "web"
-ASSET_VERSION = hashlib.sha256(
-    b"".join(path.read_bytes() for path in sorted((WEB_DIR / "assets").iterdir()) if path.is_file())
-).hexdigest()[:16]
-
 router = APIRouter()
 
 
-@router.get("/fnos-bridge", response_class=HTMLResponse)
-def fnos_bridge_page() -> HTMLResponse:
-    """控制页（未登录时会由页面脚本跳转到登录页）。"""
-    document = (WEB_DIR / "fnos-bridge.html").read_text(encoding="utf-8").replace("__ASSET_VERSION__", ASSET_VERSION)
-    return HTMLResponse(document, headers={"Cache-Control": "no-store"})
+@router.get("/fnos-bridge")
+def fnos_bridge_page() -> RedirectResponse:
+    """Keep existing bookmarks working inside the unified application."""
+    return RedirectResponse('/#fnos-bridge', headers={"Cache-Control": "no-store"})
 
 
 @router.get("/api/fnos-bridge/status")

@@ -39,19 +39,19 @@ class BridgeApiTests(unittest.TestCase):
         storage.DATA_DIR = self._original_data
 
     def test_page_renders(self):
-        response = self.client.get("/fnos-bridge")
-        self.assertEqual(response.status_code, 200)
-        self.assertIn("飞牛同步", response.text)
-        self.assertIn("/api/fnos-bridge/status", response.text)
-        self.assertNotIn("__ASSET_VERSION__", response.text)  # 占位符应已被替换为资源版本
-        self.assertIn("?v=", response.text)
+        response = self.client.get("/fnos-bridge", follow_redirects=False)
+        self.assertEqual(response.status_code, 307)
+        self.assertEqual(response.headers['location'], '/#fnos-bridge')
 
     def test_page_has_instant_sync_feedback(self):
-        response = self.client.get("/fnos-bridge")
-        self.assertIn("同步完成：成功", response.text)
-        self.assertIn("setButtonBusy", response.text)
-        self.assertIn("next_run_ts", response.text)
-        self.assertIn("pendingRun", response.text)
+        from javsp_web.server import index_page
+        html = index_page().body.decode()
+        self.assertIn('data-panel="fnos-bridge"', html)
+        self.assertIn('id="bridge-action-message"', html)
+        self.assertIn('id="bridge-after-scrape"', html)
+        self.assertNotIn('__FNOS_BRIDGE_PANEL__', html)
+        self.assertNotIn('__ASSET_VERSION__', html)
+        self.assertIn('/assets/fnos-bridge.js?v=', html)
 
     def test_status_returns_settings_and_preflight(self):
         response = self.client.get("/api/fnos-bridge/status")
