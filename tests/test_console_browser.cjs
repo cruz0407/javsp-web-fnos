@@ -37,21 +37,50 @@ async function main() {
       }
       return json({});
     });
-    const task={id:'test-failed',task_type:'scrape',status:'failed',name:'测试任务',file_name:'ABC-123.mp4',input_directory:'/video',input_files:['/video/ABC-123.mp4'],preset_id:'default',created_at:'2026-11-04T01:00:00Z',error:'资料源不可用',progress:{metadata:{},stages:{},images:{}}};
-    await page.route('**/api/tasks?*',route=>route.fulfill({json:{items:[task],total:1,limit:50,offset:0,metrics:{total:1,running:0}}}));
+    const task={id:'test-failed',task_type:'scrape',status:'failed',name:'测试任务',file_name:'ABC-123.mp4',input_directory:'/video',input_files:['/video/ABC-123.mp4'],preset_id:'default',created_at:'2026-11-04T01:00:00Z',error:'资料源不可用',log_tail:['资料源暂时不可用，请检查连接'],progress:{metadata:{},stages:{},images:{}}};
+    let items=[task];
+    const metrics=()=>({total:items.length,running:items.filter(t=>['running','queued'].includes(t.status)).length,executing:items.filter(t=>t.status==='running').length,queued:items.filter(t=>t.status==='queued').length,failed:items.filter(t=>t.status==='failed').length,succeeded:items.filter(t=>t.status==='succeeded').length});
+    await page.route('**/api/tasks?*',route=>{
+      const status=new URL(route.request().url()).searchParams.get('status');
+      const filtered=status?items.filter(item=>item.status===status):items;
+      return route.fulfill({json:{items:filtered,total:filtered.length,limit:50,offset:0,metrics:metrics()}});
+    });
     await page.route('**/api/tasks/test-failed',route=>route.fulfill({json:task}));
-    const view=async name=>{ await page.locator(`.nav-item[data-view="${name}"]`).click(); await page.waitForSelector(`[data-panel="${name}"].active`); };
+    const scan={id:'test-scan',task_type:'scan',status:'running',name:'扫描 /video',input_directory:'/video',preset_id:'default',scan:{discovered_files:2,created_tasks:0,message:'正在扫描目录'},log_tail:['正在扫描目录：发现 2 个文件'],progress:{}};
+    await page.route('**/api/tasks/test-scan',route=>route.fulfill({json:scan}));
+    await page.route('**/api/tasks',route=>{items.unshift(scan);return route.fulfill({status:202,json:{scan:true,tasks:[scan]}});});
+    const view=async name=>{
+      const nav=page.locator(`.nav-item[data-view="${name}"]`);
+      if(await nav.count())await nav.click();
+      else{await page.locator('.nav-item[data-view="scrape"]').click();await page.locator(`[data-panel="scrape"] .workspace-nav [data-workspace-go="${name}"]`).click();}
+      await page.waitForSelector(`[data-panel="${name}"].active`);
+    };
     await page.goto(base+'/#dashboard');
-    await page.waitForFunction(()=>document.querySelector('#dashboard-task-count').textContent==='1');
+    await page.waitForFunction(()=>document.querySelector('#workspace-total').textContent==='1');
+    assert.equal(new URL(page.url()).hash,'#scrape');
+    assert.equal(await page.locator('[data-panel="scrape"] #task-form').isVisible(),true);
+    assert.equal(await page.locator('[data-panel="scrape"] #task-table').isVisible(),true);
+    await page.waitForFunction(()=>document.querySelector('#workspace-task-log').textContent.includes('资料源'));
     if(out) await page.screenshot({path:path.join(out,'workbench-desktop.png'),fullPage:true});
-    await view('scrape');
     assert.equal(await page.locator('input[name="scrape-scope"][value="skip"]').isChecked(),true);
-    assert.equal(await page.locator('[data-panel="scrape"] #task-table').count(),0);
-    await view('tasks');
-    await page.locator('[data-retry-scrape]').click();
+    await page.goto(base+'/#tasks');
+    await page.waitForFunction(()=>location.hash==='#scrape');
+    await page.locator('#task-table [data-retry-scrape]').click();
     await page.waitForFunction(()=>document.querySelector('#task-message').textContent.includes('核对'));
     assert.equal(await page.locator('#input-directory').inputValue(),'/video/ABC-123.mp4');
     assert.equal(await page.locator('input[name="scrape-scope"][value="all"]').isChecked(),true);
+    await page.locator('#input-directory').fill('/video');
+    await page.locator('#task-form button[type="submit"]').click();
+    await page.waitForFunction(()=>document.querySelector('#workspace-task-log').textContent.includes('发现 2 个文件'));
+    assert.equal(new URL(page.url()).hash,'#scrape');
+    assert.equal(await page.locator('#input-directory').inputValue(),'/video');
+    assert.equal(await page.locator('#workspace-count-executing').textContent(),'1');
+    if(out)await page.screenshot({path:path.join(out,'unified-workspace-desktop.png'),fullPage:true});
+    await page.locator('.workspace-status-tabs [data-workspace-status="failed"]').click();
+    await page.waitForFunction(()=>document.querySelectorAll('#task-table [data-task-card]').length===1);
+    await page.locator('#task-table [data-inspect-task]').click();
+    await page.waitForFunction(()=>document.querySelector('#workspace-task-log').textContent.includes('资料源'));
+    await page.locator('.workspace-status-tabs [data-workspace-status=""]').click();
     await view('fnos-bridge');
     await page.waitForFunction(()=>!document.querySelector('#bridge-dry').disabled);
     await page.locator('#bridge-dry').click();
@@ -96,12 +125,12 @@ async function main() {
     await page.locator('#sidebar-toggle').click();
     await page.goto(base+'/fnos-bridge');
     await page.waitForFunction(()=>location.hash==='#fnos-bridge' && document.querySelector('[data-panel="fnos-bridge"].active'));
-    await view('dashboard'); await page.goBack();
+    await view('scrape'); await page.goBack();
     await page.waitForSelector('[data-panel="fnos-bridge"].active');
     await page.setViewportSize({width:390,height:844});
     assert.equal(await page.locator('#mobile-nav-toggle').isVisible(),true);
     await page.locator('#mobile-nav-toggle').click();
-    await view('dashboard');
+    await view('scrape');
     if(out) await page.screenshot({path:path.join(out,'workbench-mobile.png'),fullPage:true});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),'mobile page must not overflow');
     await page.locator('#mobile-nav-toggle').click();await view('fnos-bridge');
@@ -120,7 +149,7 @@ async function main() {
     const beforeLeave=statusRequests;
     await page.locator('#mobile-nav-toggle').click();await view('scrape');
     await page.clock.fastForward(31000);
-    assert.equal(statusRequests,beforeLeave,'leaving bridge must stop its polling');
+    assert.ok(statusRequests-beforeLeave<=9,'workspace uses bounded shared status refresh without accumulating bridge timers');
     assert.deepEqual(errors,[],'no browser runtime errors');
     console.log('Browser checks passed: routing, retry, dirty settings, exclusive save/run, XSS, filters, themes, responsive layout, legacy URL, back navigation, polling recovery and disposal.');
   } finally {await browser.close();}

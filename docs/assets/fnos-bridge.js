@@ -135,6 +135,11 @@
     }
     function activate() { state.active = true; state.generation += 1; refresh(); }
     function deactivate() { state.active = false; state.generation += 1; clearTimeout(state.timer); }
+    function openTab(name) {
+      if (!['status','settings','logs'].includes(name)) return;
+      document.querySelectorAll('[data-bridge-panel]').forEach(panel=>{ panel.hidden = panel.dataset.bridgePanel !== name; });
+      document.querySelectorAll('.console-tabs [data-bridge-tab]').forEach(button=>button.setAttribute('aria-current', String(button.dataset.bridgeTab === name)));
+    }
     $('settings-form').addEventListener('submit', save);
     $('settings-form').addEventListener('input', markDirty);
     $('settings-form').addEventListener('change', markDirty);
@@ -143,12 +148,11 @@
     $('refresh').addEventListener('click', refresh); $('result-filter').addEventListener('change', renderResults);
     document.querySelector('[data-panel="fnos-bridge"]').addEventListener('click', event => {
       const tab = event.target.closest('[data-bridge-tab]'); if (!tab) return;
-      document.querySelectorAll('[data-bridge-panel]').forEach(panel=>{ panel.hidden = panel.dataset.bridgePanel !== tab.dataset.bridgeTab; });
-      document.querySelectorAll('.console-tabs [data-bridge-tab]').forEach(button=>button.setAttribute('aria-current', String(button.dataset.bridgeTab === tab.dataset.bridgeTab)));
+      openTab(tab.dataset.bridgeTab);
     });
     document.addEventListener('visibilitychange', () => { clearTimeout(state.timer); if (state.active && !document.hidden) refresh(); });
     window.addEventListener('beforeunload', event => { if (state.dirty) { event.preventDefault(); event.returnValue = ''; } });
-    return { activate, deactivate, refresh };
+    return { activate, deactivate, refresh, openTab };
   }
   return { escapeHtml, resultSummary, canRun, createController };
 });

@@ -42,7 +42,7 @@ async function main(){
     await page.waitForFunction(()=>document.querySelector('#input-directory').value==='/video/待整理/DEMO-001.mkv');
     if(process.env.JAVSP_TEST_APP!=='1') {
       await page.locator('#task-form button[type="submit"]').click();
-      await page.waitForFunction(()=>document.querySelector('#task-message').textContent.includes('已加入队列'));
+      await page.waitForFunction(()=>document.querySelector('#task-message').textContent.includes('已加入'));
       assert.equal(await page.locator('#input-directory').inputValue(),'/video/待整理/DEMO-001.mkv');
     }
     await page.locator('#input-directory').fill('/video/手动输入');

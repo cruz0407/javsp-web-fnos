@@ -35,6 +35,15 @@ class TaskStoreTests(unittest.TestCase):
                     input_directory=str(self.folder / (task_id + '.mp4')), file_name=task_id,
                     size_bytes=1024**3, log_tail=['JAVSP_PROGRESS ' + json.dumps({'stage': 'metadata', 'title': task_id, 'dvdid': 'ABC-123'})], **kw)
 
+    def test_workspace_status_counts_are_global_despite_pagination_and_filter(self):
+        task_store.upsert_many([self.item('queue','queued'),self.item('work','running'),self.item('bad','failed'),self.item('done','succeeded')])
+        result=task_store.page(limit=1,status='failed')
+        self.assertEqual(result['metrics']['executing'],1)
+        self.assertEqual(result['metrics']['queued'],1)
+        self.assertEqual(result['metrics']['failed'],1)
+        self.assertEqual(result['metrics']['succeeded'],1)
+        self.assertEqual(result['metrics']['running'],2)
+
     def client(self):
         from fastapi.testclient import TestClient
         with patch('threading.Thread.start'):

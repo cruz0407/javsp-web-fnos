@@ -778,16 +778,6 @@ function taskLogMarkup(task, key = task.id, className = 'task-raw-log') {
   return `<details class="${className}" data-task-details="${escapeHtml(key)}"><summary>任务日志${sourceSummary}</summary><div class="task-log-wrap task-log-readable"><div class="log-toolbar"><span>进度自动更新 · 相同事件合并显示</span><button class="copy-log" type="button" data-copy-task="${escapeHtml(key)}">复制摘要</button></div><div class="task-log log-sections" data-task-log="${escapeHtml(key)}" data-copy-text="${escapeHtml(text)}">${content}</div></div></details>`;
 }
 
-function taskCard(task) {
-  const labels = { queued: '排队中', running: '运行中', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
-  const lines = (task.log_tail || []).join('\n');
-  const taskName = task.name || String(task.input_directory || '').split(/[\\/]/).pop();
-  const log = lines ? `<div class="task-log-wrap"><pre class="task-log" data-task-log="${escapeHtml(task.id)}">${escapeHtml(lines)}</pre><button class="copy-log" type="button" data-copy-task="${escapeHtml(task.id)}">复制日志</button></div>` : '';
-  const active = ['queued', 'running'].includes(task.status);
-  const actions = `<div class="form-actions task-actions">${task.status === 'running' ? `<button class="button secondary" onclick="cancelTask('${escapeHtml(task.id)}')">停止任务</button>` : ''}<button class="button secondary task-delete" data-delete-task="${escapeHtml(task.id)}"${active ? ' disabled title="请先停止任务"' : ''}>删除</button></div>`;
-  return `<article class="task-card"><div class="task-card-head"><div class="task-card-title"><strong>${escapeHtml(taskName)}</strong><div class="task-meta"><span>预设：${escapeHtml(task.preset_name || task.preset_id || '默认配置')}</span><span>时间：${new Date(task.created_at).toLocaleString()}</span></div></div><span class="badge ${task.status}">${labels[task.status] || task.status}</span></div><div class="task-path">路径：${escapeHtml(task.input_directory)}</div>${task.error ? `<div class="form-error">${escapeHtml(task.error)}</div>` : ''}${log}${actions}</article>`;
-}
-
 function crawlerStatusClass(status) {
   const value = String(status || '');
   if (value.startsWith('重试')) return 'retrying';
@@ -811,40 +801,6 @@ function crawlerTooltip(status, detail) {
   if (status === '未找到') return '该数据源未找到匹配的影片。';
   if (status === '重复') return '该数据源返回了多个无法自动判定的结果。';
   return '正在等待该爬虫返回结果。';
-}
-
-function progressMarkup(task) {
-  const progress = task.progress || { stages: {}, crawlers: {} };
-  const stage = (key, label) => {
-    const item = progress.stages?.[key] || { percent: 0, done: 0, total: 0 };
-    const count = item.total ? `${item.done}/${item.total}` : `${item.percent}%`;
-    return `<div class="progress-stage"><div class="progress-stage-head"><strong>${label}</strong><span>${count}</span></div><div class="progress-track"><i style="width:${Math.max(0, Math.min(100, item.percent || 0))}%"></i></div></div>`;
-  };
-  const crawlerUnits = Object.entries(progress.crawlers || {}).map(([name, status]) => `<span class="crawler-unit"><b>${escapeHtml(name)}</b><em>${escapeHtml(status)}</em></span>`).join('');
-  return `<div class="scrape-progress">${stage('concurrent', '并发任务')}${crawlerUnits ? `<div class="crawler-units">${crawlerUnits}</div>` : ''}${stage('summary', '汇总数据')}${stage('images', '下载图片')}</div>`;
-}
-
-function taskCard(task) {
-  const labels = { queued: '排队中', running: '运行中', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
-  const lines = (task.log_tail || []).join('\n');
-  const taskName = task.name || String(task.input_directory || '').split(/[\\/]/).pop();
-  const rawLog = taskLogMarkup(task);
-  const active = task.status === 'running';
-  const actions = `<div class="form-actions task-actions">${active ? `<button class="button secondary" onclick="cancelTask('${escapeHtml(task.id)}')">停止任务</button>` : ''}<button class="button secondary task-delete" data-delete-task="${escapeHtml(task.id)}"${active ? ' disabled title="请先停止任务"' : ''}>删除</button></div>`;
-  return `<article class="task-card"><div class="task-card-head"><div class="task-card-title"><strong>${escapeHtml(taskName)}</strong><div class="task-meta"><span>预设：${escapeHtml(task.preset_name || task.preset_id || '默认配置')}</span><span>时间：${new Date(task.created_at).toLocaleString()}</span></div></div><span class="badge ${task.status}">${labels[task.status] || task.status}</span></div><div class="task-path">路径：${escapeHtml(task.input_directory)}</div>${progressMarkup(task)}${task.error ? `<div class="form-error">${escapeHtml(task.error)}</div>` : ''}${rawLog}${actions}</article>`;
-}
-
-function progressMarkup(task) {
-  const progress = task.progress || { stages: {}, crawlers: {} };
-  const circle = (key, label) => {
-    const item = progress.stages?.[key] || { percent: 0, done: 0, total: 0 };
-    const percent = Math.max(0, Math.min(100, item.percent || 0));
-    const count = item.total ? `${item.done}/${item.total}` : `${percent}%`;
-    return `<div class="wave-progress" style="--progress:${percent}%"><div class="wave-progress-content"><b>${percent}%</b><span>${label}</span><em>${count}</em></div></div>`;
-  };
-  const crawlerDetails = progress.crawler_details || {};
-  const crawlerUnits = Object.entries(progress.crawlers || {}).map(([name, status]) => `<span class="crawler-unit crawler-${crawlerStatusClass(status)}" tabindex="0"><b>${escapeHtml(name.replace('javsp.web.', ''))}</b><em>${escapeHtml(status)}</em><span class="crawler-tooltip" role="tooltip">${escapeHtml(crawlerTooltip(status, crawlerDetails[name]))}</span></span>`).join('');
-  return `<div class="scrape-progress scrape-progress-circles">${circle('concurrent', '并发任务')}${circle('summary', '汇总数据')}${circle('images', '下载图片')}<div class="crawler-units">${crawlerUnits || '<span class="muted">等待爬虫状态</span>'}</div></div>`;
 }
 
 function progressMarkup(task) {
@@ -900,13 +856,6 @@ function hasTaskDetailLogSelection() {
   return content.contains(selection.anchorNode) && content.contains(selection.focusNode);
 }
 
-function renderTasks() {
-  rememberLogScroll();
-  $('#task-table').innerHTML = state.tasks.length ? state.tasks.map(taskCard).join('') : '<div class="task-list empty">还没有任务记录</div>';
-  window.requestAnimationFrame(restoreLogScroll);
-}
-
-
 function overviewTaskCard(task) {
   const failed = task.status === 'failed' || task.status === 'cancelled';
   const count = failed ? 6 : Math.min(task.cover_count || 0, 12);
@@ -918,7 +867,7 @@ function overviewTaskCard(task) {
 
 function taskPageRequest() {
   const view = document.querySelector('.view.active')?.dataset.panel;
-  if (!['overview', 'tasks'].includes(view)) return null;
+  if (!['overview', 'scrape'].includes(view)) return null;
   const params = new URLSearchParams();
   params.set('view', view === 'overview' ? 'overview' : 'all');
   const size = view === 'overview' ? state.overviewPageSize : state.taskPageSize;
@@ -980,8 +929,9 @@ async function loadTasks() {
         state.tasksSignature = signature; state.tasksView = view;
         syncTaskExpansion(state.tasks);
         if (view === 'overview') renderOverview();
-        if (view === 'tasks') renderTasks();
+        if (view === 'scrape') renderTasks();
       }
+      if (view === 'scrape') workspaceController?.updateTasks(result);
       $('#task-load-error')?.remove();
     } catch (error) {
       if (!$('#task-load-error')) $('.view.active')?.insertAdjacentHTML('afterbegin', '<p id="task-load-error" class="form-error" role="status"></p>');
@@ -1554,7 +1504,7 @@ function cancelTask(id) {
     text: `确定停止任务“${task?.name || id}”吗？`,
     confirmLabel: '停止任务',
     danger: true,
-    run: async () => { await api(`/api/tasks/${id}/cancel`, { method: 'POST' }); await loadTasks(); },
+    run: async () => { await api(`/api/tasks/${id}/cancel`, { method: 'POST' }); await loadTasks(); await workspaceController?.refresh(); },
   });
 }
 
@@ -1582,7 +1532,7 @@ function deleteTaskRecords(ids) {
     confirmLabel: '删除记录',
     danger: true,
     run: async () => {
-      for (const id of records) await api(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      for (const id of records) { await api(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' }); workspaceController?.removed(id); }
       await loadTasks();
     },
   });
@@ -1607,12 +1557,6 @@ async function copyTaskLog(button) {
   window.setTimeout(() => { button.textContent = original; }, 1200);
 }
 
-function renderPresetList() {
-  $('#preset-list').innerHTML = state.presets.map((preset) => `<button class="preset-item ${state.editingPreset === preset.id ? 'active' : ''}" data-preset="${preset.id}"><strong>${escapeHtml(preset.name)}</strong><span>${preset.id === 'default' || preset.mode === 'form' ? '可视化表单' : 'config.yml'}${preset.id === 'default' ? ' · 内置' : ''}</span></button>`).join('');
-  document.querySelectorAll('[data-preset]').forEach((button) => button.addEventListener('click', () => editPreset(button.dataset.preset)));
-  $('#task-preset').innerHTML = state.presets.map((preset) => `<option value="${preset.id}">${escapeHtml(preset.name)}</option>`).join('');
-}
-
 async function deletePresetFromList(id) {
   try {
     await api(`/api/presets/${id}`, { method: 'DELETE' });
@@ -1622,10 +1566,12 @@ async function deletePresetFromList(id) {
 }
 
 function renderPresetList() {
+  const selectedTaskPreset = $('#task-preset').value;
   $('#preset-list').innerHTML = state.presets.map((preset) => `<div class="preset-list-row"><button class="preset-item ${state.editingPreset === preset.id ? 'active' : ''}" data-preset="${preset.id}"><strong>${escapeHtml(preset.name)}</strong><span>${preset.id === 'default' || preset.mode === 'form' ? '可视化表单' : 'config.yml'}${preset.id === 'default' ? ' · 内置' : ''}</span></button>${preset.id === 'default' ? '' : `<button class="icon-button preset-delete" type="button" data-delete-preset="${preset.id}">删除</button>`}</div>`).join('');
   document.querySelectorAll('[data-preset]').forEach((button) => button.addEventListener('click', () => editPreset(button.dataset.preset)));
   document.querySelectorAll('[data-delete-preset]').forEach((button) => button.addEventListener('click', (event) => { event.stopPropagation(); deletePresetFromList(button.dataset.deletePreset); }));
   $('#task-preset').innerHTML = state.presets.map((preset) => `<option value="${preset.id}">${escapeHtml(preset.name)}</option>`).join('');
+  if (state.presets.some(preset => preset.id === selectedTaskPreset)) $('#task-preset').value = selectedTaskPreset;
 }
 
 function renderPresetMode() {
@@ -1806,10 +1752,15 @@ async function submitManualTask(event) {
   try {
     const result = await api('/api/tasks', { method: 'POST', body: JSON.stringify(payload) });
     message.textContent = result.scan
-      ? '扫描任务已创建，请在「任务记录」查看进度。'
-      : (result.count > 1 ? result.count + ' 个影片任务已加入队列' : '任务已加入队列，请在「任务记录」查看进度。');
+      ? '扫描任务已创建，右侧任务区显示实时进度。'
+      : (result.count > 1 ? result.count + ' 个影片任务已加入队列' : '任务已加入本页队列，日志会持续更新。');
     if ($('#input-directory').value === payload.input_directory && state.manualInputFiles === selection) {
       clearManualFileSelection();
+    }
+    if (typeof workspaceController !== 'undefined' && workspaceController) {
+      document.querySelectorAll('#task-filter-bar input, #task-filter-query').forEach(control => { control.value = ''; });
+      $('#task-filter-status').value = ''; state.taskPage = 0;
+      workspaceController.submitted(result);
     }
     await loadTasks();
   } catch (error) { message.textContent = error.message; }
@@ -1850,7 +1801,7 @@ async function checkScrapeStatus() {
 $('#check-scrape-status')?.addEventListener('click', checkScrapeStatus);
 $('#input-directory').addEventListener('input', () => { clearManualFileSelection(); rememberManualPath(); });
 
-$('#refresh-tasks').addEventListener('click', loadTasks);
+$('#refresh-tasks')?.addEventListener('click', loadTasks);
 document.addEventListener('click', (event) => { const button = event.target.closest('[data-task-page]'); if (button && !button.disabled) { state.taskPage = Math.max(0, Number(button.dataset.taskPage) || 0); loadTasks(); } });
 document.addEventListener('click', (event) => { const button = event.target.closest('.copy-log'); if (button) copyTaskLog(button); });
 document.addEventListener('click', (event) => { const button = event.target.closest('[data-delete-task]'); if (button && !button.disabled) { event.stopPropagation(); deleteTaskInDialog(button.dataset.deleteTask); } });
@@ -1985,7 +1936,7 @@ document.addEventListener('click', async (event) => {
     confirmLabel: '删除记录',
     danger: true,
     run: async () => {
-      for (const id of ids) await api(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      for (const id of ids) { await api(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' }); workspaceController?.removed(id); }
       ids.forEach((id) => state.selectedOverviewTasks.delete(id));
       await loadTasks();
       showToast(`已删除 ${ids.length} 条刮削记录`);
@@ -2037,6 +1988,7 @@ $('#task-delete-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   try {
     await api(`/api/tasks/${state.pendingDeleteTask}`, { method: 'DELETE' });
+    workspaceController?.removed(state.pendingDeleteTask);
     $('#task-delete-dialog').close();
     state.pendingDeleteTask = null;
     await loadTasks();
@@ -2226,12 +2178,34 @@ document.querySelectorAll('.nav-item').forEach((button) => {
   button.addEventListener('click', () => showView(button.dataset.view));
 });
 document.querySelectorAll('[data-go]').forEach(button => button.addEventListener('click', () => showView(button.dataset.go)));
+document.addEventListener('click', async event => {
+  const navigation = event.target.closest('[data-workspace-go]');
+  if (navigation) { showView(navigation.dataset.workspaceGo); return; }
+  const filter = event.target.closest('[data-workspace-status]');
+  if (filter) {
+    ensureTaskFilters(); $('#task-filter-status').value = filter.dataset.workspaceStatus;
+    state.taskPage = 0; state.tasksSignature = ''; loadTasks(); return;
+  }
+  const inspect = event.target.closest('[data-inspect-task]');
+  if (inspect) { workspaceController?.inspect(inspect.dataset.inspectTask); return; }
+  const stop = event.target.closest('[data-workspace-cancel]');
+  if (stop && !stop.disabled) {
+    stop.disabled = true;
+    try { await cancelTask(stop.dataset.workspaceCancel); await workspaceController?.refresh(); }
+    finally { stop.disabled = false; }
+    return;
+  }
+  const settings = event.target.closest('[data-open-settings]');
+  if (settings && state.user?.role === 'admin') { showView('settings'); window.JavspConsole.setupSettings(settings.dataset.openSettings); return; }
+  const sync = event.target.closest('[data-open-sync]');
+  if (sync) { showView('fnos-bridge'); bridgeController?.openTab(sync.dataset.openSync); }
+});
 window.addEventListener('hashchange', () => { if (state.user && location.hash !== '#main-content') showView(window.JavspConsole.initialView(location.hash, '', state.user.role), 'replace'); });
 $('#mobile-nav-toggle')?.addEventListener('click', () => {
   const open = document.querySelector('.app-shell').classList.toggle('mobile-nav-open');
   $('#mobile-nav-toggle').setAttribute('aria-expanded', String(open));
 });
-$('#dashboard-refresh')?.addEventListener('click', () => window.JavspConsole.loadDashboard(api));
+
 document.addEventListener('click', async event => {
   const button = event.target.closest('[data-retry-scrape]');
   if (!button || button.disabled) return;
@@ -2281,21 +2255,19 @@ function scanTaskCard(task) {
   const active = ['queued', 'running'].includes(task.status);
   const labels = { queued: '等待扫描', running: '扫描中', succeeded: '扫描完成', failed: '扫描失败', cancelled: '扫描已取消' };
   const stop = active ? "<button class=\"button secondary task-stop\" type=\"button\" onclick=\"cancelTask('" + id + "')\">停止扫描</button>" : '';
-  return '<article class="task-card" data-task-card="' + id + '"><div class="task-card-head"><div class="task-card-title"><strong>' + escapeHtml(taskDisplayName(task)) + '</strong><div class="task-path">路径：' + escapeHtml(task.input_directory) + '</div><p role="status">' + escapeHtml(task.scan?.message || '等待扫描') + '</p><p class="muted">发现 ' + Number(task.scan?.discovered_files || 0) + ' 个文件 · 创建 ' + Number(task.scan?.created_tasks || 0) + ' 个影片任务</p></div><div class="task-card-tools"><span class="badge ' + escapeHtml(task.status) + '">' + (labels[task.status] || '') + '</span><button class="icon-button" type="button" data-task-detail="' + id + '">详情</button>' + stop + '<button class="task-delete" type="button" data-delete-task="' + id + '"' + (active ? ' disabled' : '') + '>删除</button></div></div></article>';
+  return '<article class="task-card" data-task-card="' + id + '"><div class="task-card-head"><div class="task-card-title"><strong>' + escapeHtml(taskDisplayName(task)) + '</strong><div class="task-path">路径：' + escapeHtml(task.input_directory) + '</div><p role="status">' + escapeHtml(task.scan?.message || '等待扫描') + '</p><p class="muted">发现 ' + Number(task.scan?.discovered_files || 0) + ' 个文件 · 创建 ' + Number(task.scan?.created_tasks || 0) + ' 个影片任务</p></div><div class="task-card-tools"><span class="badge ' + escapeHtml(task.status) + '">' + (labels[task.status] || '') + '</span><button class="icon-button" type="button" data-inspect-task="' + id + '">日志</button>' + stop + '<button class="task-delete" type="button" data-delete-task="' + id + '"' + (active ? ' disabled' : '') + '>删除</button></div></div></article>';
 }
 
 function taskCard(task) {
   if (task.task_type === 'scan') return scanTaskCard(task);
-  const labels = { queued: '排队中', running: '运行中', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
-  const expanded = state.taskOpen?.[task.id] ?? task.status === 'running';
-  const active = ['queued', 'running'].includes(task.status);
-  const fileName = task.file_name || task.name || task.id;
-  const titleMeta = task.title ? `<span>文件：${escapeHtml(fileName)}</span>` : '';
-  const actions = ['failed', 'cancelled'].includes(task.status) ? `<button class="button secondary" type="button" data-retry-scrape="${escapeHtml(task.id)}">重新刮削…</button>` : '';
-  const detailButton = `<button class="icon-button" type="button" data-task-detail="${escapeHtml(task.id)}" title="查看任务详情">详情</button>`;
-  const stopButton = active ? `<button class="button secondary task-stop" type="button" onclick="cancelTask('${escapeHtml(task.id)}')">停止任务</button>` : '';
-  const deleteButton = `<button class="task-delete" type="button" data-delete-task="${escapeHtml(task.id)}"${active ? ' disabled title="请先停止任务"' : ' title="删除任务"'}>删除</button>`;
-  return `<article class="task-card task-card-collapsible" data-task-card="${escapeHtml(task.id)}"><div class="task-card-head"><div class="task-card-title"><strong>${escapeHtml(taskDisplayName(task))}</strong><div class="task-meta">${titleMeta}<span>预设：${escapeHtml(task.preset_name || task.preset_id || '默认配置')}</span><span>时间：${new Date(task.created_at).toLocaleString()}</span></div><div class="task-path">路径：${escapeHtml(task.input_directory)}</div><div class="task-image-summary">${escapeHtml(imageProgressSummary(task))}</div></div><div class="task-card-tools"><span class="badge ${task.status}">${labels[task.status] || task.status}</span>${detailButton}${actions}${stopButton}${deleteButton}<button class="task-toggle" type="button" data-task-toggle="${escapeHtml(task.id)}" aria-expanded="${expanded}" title="${expanded ? '收起任务' : '展开任务'}">${expandControlIcon(expanded)}</button></div></div><div class="task-card-body${expanded ? '' : ' hidden'}" data-task-body="${escapeHtml(task.id)}">${progressMarkup(task)}${task.error ? `<div class="form-error">${escapeHtml(task.error)}</div>` : ''}</div></article>`;
+  const labels = { queued:'排队中', running:'刮削中', succeeded:'已完成', failed:'失败', cancelled:'已停止' };
+  const id = escapeHtml(task.id);
+  const active = ['queued','running'].includes(task.status);
+  const expanded = state.taskOpen?.[task.id] ?? false;
+  const source = {manual:'手动',schedule:'定时',download:'下载联动'}[task.source] || '手动';
+  const retry = ['failed','cancelled'].includes(task.status) ? `<button class="button secondary" type="button" data-retry-scrape="${id}">重新刮削…</button>` : '';
+  const stop = active ? `<button class="icon-button" type="button" data-workspace-cancel="${id}">停止</button>` : '';
+  return `<article class="task-card workspace-task" data-task-card="${id}"><div class="task-card-head"><div class="task-card-title"><strong>${escapeHtml(task.file_name || task.name || task.id)}</strong><div class="task-meta"><span>${source} · ${escapeHtml(task.preset_name || task.preset_id || '默认预设')}</span><span>${escapeHtml(formatLocalDateTime(task.created_at) || '')}</span></div><div class="task-path" title="${escapeHtml(task.input_directory)}">${escapeHtml(task.input_directory)}</div>${task.error ? `<p class="workspace-task-error">${escapeHtml(task.error)}</p>` : ''}</div><div class="task-card-tools"><span class="badge ${escapeHtml(task.status)}">${labels[task.status] || '未知状态'}</span><button class="icon-button workspace-log-button" type="button" data-inspect-task="${id}">日志</button>${retry}${stop}<details class="workspace-task-more"><summary aria-label="更多任务操作">•••</summary><div><button type="button" data-task-detail="${id}">影片资料</button><button type="button" data-task-toggle="${id}" aria-expanded="${expanded}">详细进度</button><button type="button" data-delete-task="${id}"${active?' disabled':''}>删除记录</button></div></details></div></div><div class="task-card-body${expanded?'':' hidden'}" data-task-body="${id}">${progressMarkup(task)}</div></article>`;
 }
 
 function rememberTaskCards() {
@@ -2310,14 +2282,16 @@ function ensureTaskFilters() {
   if ($('#task-filter-bar')) return;
   const taskTable = $('#task-table');
   if (!taskTable) return;
-  taskTable.insertAdjacentHTML('beforebegin', `<div id="task-filter-bar" class="task-filter-bar" aria-label="任务筛选"><select id="task-filter-field"><option value="all">全部信息</option><option value="path">路径</option><option value="title">标题</option><option value="dvdid">番号</option><option value="actress">女优</option></select><input id="task-filter-query" type="search" placeholder="搜索路径、标题、番号或女优"><select id="task-filter-status"><option value="">全部状态</option><option value="queued">排队中</option><option value="running">运行中</option><option value="succeeded">已完成</option><option value="failed">失败</option><option value="cancelled">已取消</option></select><label>大小 MB<input id="task-filter-size-min" type="number" min="0" placeholder="最小"></label><span>至</span><label><input id="task-filter-size-max" type="number" min="0" placeholder="最大"></label><label>时间<input id="task-filter-date-from" type="date"></label><span>至</span><label><input id="task-filter-date-to" type="date"></label><button id="task-filter-reset" class="button secondary" type="button">重置</button></div><p id="task-filter-summary" class="muted"></p><div id="task-pagination" class="overview-pagination"></div>`);
-  $('#task-filter-field')?.remove();
+  taskTable.insertAdjacentHTML('beforebegin', `<div class="workspace-filter-row"><input id="task-filter-query" type="search" placeholder="搜索文件、路径、番号或演员" aria-label="搜索任务"><details class="workspace-advanced"><summary>高级筛选</summary><div id="task-filter-bar" class="task-filter-bar" aria-label="任务筛选"><label>任务状态<select id="task-filter-status"><option value="">全部状态</option><option value="queued">排队中</option><option value="running">执行中</option><option value="succeeded">已完成</option><option value="failed">失败</option><option value="cancelled">已停止</option></select></label><label>最小大小 MB<input id="task-filter-size-min" type="number" min="0"></label><label>最大大小 MB<input id="task-filter-size-max" type="number" min="0"></label><label>开始日期<input id="task-filter-date-from" type="date"></label><label>结束日期<input id="task-filter-date-to" type="date"></label><button id="task-filter-reset" class="button secondary" type="button">重置筛选</button></div></details></div>`);
+  taskTable.insertAdjacentHTML('afterend', '<div class="workspace-pagebar"><p id="task-filter-summary" class="muted"></p><div id="task-pagination" class="overview-pagination"></div></div>');
   let filterTimer;
-  document.querySelectorAll('#task-filter-bar input, #task-filter-bar select').forEach((control) => control.addEventListener('input', () => { clearTimeout(filterTimer); filterTimer = setTimeout(() => { state.taskPage = 0; loadTasks(); }, 200); }));
+  document.querySelectorAll('#task-filter-query, #task-filter-bar input, #task-filter-bar select').forEach(control => control.addEventListener('input', () => {
+    clearTimeout(filterTimer); filterTimer = setTimeout(() => { state.taskPage = 0; state.tasksSignature = ''; loadTasks(); }, 200);
+  }));
   $('#task-filter-reset').addEventListener('click', () => {
-    document.querySelectorAll('#task-filter-bar input').forEach((control) => { control.value = ''; });
+    document.querySelectorAll('#task-filter-bar input, #task-filter-query').forEach(control => { control.value = ''; });
     $('#task-filter-status').value = '';
-    state.taskPage = 0; loadTasks();
+    state.taskPage = 0; state.tasksSignature = ''; loadTasks();
   });
 }
 
@@ -2329,8 +2303,7 @@ function renderTasks() {
   rememberTaskCards();
   const tasks = filteredTasks();
   patchChildren($('#task-table'), tasks.length ? tasks.map(taskCard).join('') : '<div class="task-list empty">没有符合当前筛选条件的任务</div>');
-  const manualTaskCount = state.tasks.filter((task) => !task.source || task.source === 'manual' || task.image_retry_started_at).length;
-  $('#task-filter-summary').textContent = `显示 ${tasks.length} / ${state.taskTotal || manualTaskCount} 个任务`;
+  $('#task-filter-summary').textContent = `显示 ${tasks.length} / ${state.taskTotal} 条匹配记录`;
   const pagination = $('#task-pagination');
   if (pagination) { const pages = Math.max(1, Math.ceil((state.taskTotal || tasks.length) / state.taskPageSize)); pagination.innerHTML = `<span>第 ${state.taskPage + 1} / ${pages} 页</span><button class="button secondary" type="button" data-task-page="${state.taskPage - 1}"${state.taskPage <= 0 ? ' disabled' : ''}>上一页</button><button class="button secondary" type="button" data-task-page="${state.taskPage + 1}"${state.taskPage + 1 >= pages ? ' disabled' : ''}>下一页</button>`; }
   restoreLogScroll();
@@ -2568,10 +2541,6 @@ function overviewGroupType(type = state.overviewGroupBy) {
 }
 
 function renderOverviewChrome() {
-  const metrics = state.taskMetrics || {};
-  $('#metric-total').textContent = metrics.total || 0;
-  $('#metric-running').textContent = metrics.running || 0;
-  $('#metric-result').textContent = ({ succeeded: '成功', failed: '失败', running: '运行中', queued: '排队中', cancelled: '已取消' }[metrics.latest_status] || '-');
   if ($('#metric-films')) $('#metric-films').textContent = state.overviewFilmCount ?? '-';
   const tabs = $('#overview-group-tabs');
   if (tabs) patchChildren(tabs, OVERVIEW_GROUP_TYPES
@@ -3217,13 +3186,24 @@ function autoScrapeSchedulePayload() {
 }
 
 let bridgeController = null;
+let workspaceController = null;
 function showView(view, historyMode = 'push') {
   view = window.JavspConsole.navigate(view, state.user?.role, historyMode);
   document.documentElement.removeAttribute('data-initial-view');
-  document.querySelectorAll('.nav-item').forEach(button => button.classList.toggle('active', button.dataset.view === view));
+  document.querySelectorAll('.nav-item').forEach(button => button.classList.toggle('active', button.dataset.view === (window.JavspConsole.views[view].parent || view)));
+  document.querySelectorAll('[data-workspace-go]').forEach(button => button.setAttribute('aria-current', button.dataset.workspaceGo === view ? 'page' : 'false'));
   document.querySelectorAll('.view').forEach(panel => panel.classList.toggle('active', panel.dataset.panel === view));
-  if (view === 'overview' || view === 'tasks') { state.tasks = []; state.tasksSignature = ''; if (view === 'tasks') ensureTaskFilters(); loadTasks(); }
-  if (view === 'scrape') { loadPresets(); loadCrawlerNames(); loadPathTools(); }
+  if (view === 'overview' || view === 'scrape') {
+    state.tasks = []; state.tasksSignature = '';
+    if (view === 'scrape') {
+      ensureTaskFilters();
+      workspaceController ||= window.JavspWorkspace.createController({api, reloadTasks:loadTasks});
+      workspaceController.activate();
+      loadPresets(); loadCrawlerNames(); loadPathTools();
+    }
+    loadTasks();
+  }
+  if (view !== 'scrape') workspaceController?.deactivate();
   if (view === 'auto-scrape') { loadPresets(); loadCrawlerNames(); loadAutoScrapeSchedules(); }
   if (view === 'downloads') { loadDownloadManagement(); loadDownloads(); }
   if (view === 'crawler-config') loadCrawlerConfig();
@@ -3233,7 +3213,6 @@ function showView(view, historyMode = 'push') {
     ensureMediaSettingsUi(); ensurePathMappingsUi(); loadUsers(); loadDownloaders(); loadMediaServers(); loadPathMappings(); loadCookieCloud(); loadUpdateSettings();
     window.JavspAI?.loadSettings(); window.JavspConsole.setupSettings();
   }
-  if (view === 'dashboard') window.JavspConsole.loadDashboard(api);
   if (view === 'fnos-bridge') { bridgeController ||= window.JavspBridge.createController(api); bridgeController.activate(); }
   else bridgeController?.deactivate();
 }
@@ -3666,7 +3645,8 @@ document.addEventListener('click', async (event) => {
       state.taskOpen[retryImages.dataset.retryTaskImages] = true;
       await loadTasks();
       $('#task-detail-dialog')?.close();
-      showView('tasks');
+      showView('scrape');
+      workspaceController?.inspect(retryImages.dataset.retryTaskImages);
       showToast('已开始重新下载封面与剧照，正在显示任务日志');
     }).catch((error) => {
       retryImages.disabled = false;
@@ -4075,7 +4055,7 @@ if (downloadPolicyToggle && downloadPolicyContent) {
     restoreUpdateOverlay();
     $('#current-user').textContent = state.user.username;
     try { await window.JavspCommunity.init(); } catch (_) { /* Profile failure must not block scraping. */ }
-    if (state.user.role !== 'admin') { $('#settings-nav').remove(); $('#auto-scrape-nav').remove(); $('#crawler-config-nav').remove(); $('#ai-scrape-nav').remove(); }
+    if (state.user.role !== 'admin') { $('#settings-nav')?.remove(); $('#ai-scrape-nav')?.remove(); document.querySelectorAll('[data-admin-only]').forEach(node => node.hidden = true); }
     $('#console-session-status').textContent = '已登录 · ' + (state.user.role === 'admin' ? '管理员' : '操作员');
     showView(window.JavspConsole.initialView(location.hash, savedView, state.user.role), 'replace');
     api('/api/runtime').then((runtime) => { state.runtime = runtime; window.JavspCommunity.configure(runtime.comments_url); checkForAppUpdate(runtime); }).catch(console.error);
@@ -4090,9 +4070,9 @@ if (downloadPolicyToggle && downloadPolicyContent) {
     try {
       const view = document.querySelector('.view.active')?.dataset.panel;
       const work = [];
-      if (['overview', 'tasks'].includes(view)) work.push(loadTasks());
-      if (view === 'dashboard') work.push(window.JavspConsole.loadDashboard(api));
-      else if ($('#task-detail-dialog')?.open && !state.taskMetadataEditing) work.push(openTaskDetail(state.activeTaskDetail, true));
+      if (['overview', 'scrape'].includes(view)) work.push(loadTasks());
+      if (view === 'scrape') work.push(workspaceController?.refresh());
+      if ($('#task-detail-dialog')?.open && !state.taskMetadataEditing) work.push(openTaskDetail(state.activeTaskDetail, true));
       if (view === 'downloads') work.push(loadDownloads());
       if (view === 'auto-scrape') work.push(loadAutoScrapeSchedules());
       if (view === 'settings') work.push(loadUpdateSettings(false));

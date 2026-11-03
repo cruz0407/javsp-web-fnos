@@ -141,9 +141,17 @@
     if (path === '/api/tasks' && method === 'POST') {
       const task = makeTask((body.input_directory || 'DEMO-003').split(/[\\/]/).pop().replace(/\.[^.]+$/, '') || 'DEMO-003', 'queued');
       task.input_directory = body.input_directory;
+      task.log_entries=[{group:'process',level:'info',message:'已加入队列，等待整理（演示）'}];
+      task.log_tail=['已加入队列，等待整理（演示）'];
       tasks.unshift(task);
-      setTimeout(() => { if (task.status === 'queued') task.status = 'running'; }, 800);
-      setTimeout(() => { if (task.status === 'running') task.status = 'succeeded'; }, 2500);
+      setTimeout(() => { if (task.status === 'queued') { task.status = 'running';task.log_tail.push('正在获取影片资料（演示）');task.log_entries.push({group:'process',level:'running',message:'正在获取影片资料（演示）'}); } }, 800);
+      setTimeout(() => { if (task.status === 'running') {
+        task.status = 'succeeded';task.log_tail.push('资料与 NFO 已生成（演示）');task.log_entries.push({group:'result',level:'success',message:'资料与 NFO 已生成（演示）'});
+        if(bridge.settings.auto_sync_after_scrape){
+          bridge.auto_sync_pending=true;
+          setTimeout(()=>{bridge.auto_sync_pending=false;bridge.last_run={dry_run:false,updated:1,skipped:0,failed:0,finished_at:Date.now()/1000,results:[{name:task.file_name,status:'完成',detail:'刮削后自动同步（模拟结果）'}]};},1500);
+        }
+      } }, 2500);
       return json({ scan: false, count: 1, task_id: task.id }, 202);
     }
     if (path === '/api/tasks/overview-groups') {
@@ -165,7 +173,7 @@
       const groupBy = url.searchParams.get('group_by'), group = url.searchParams.get('group') || '';
       if (groupBy) items = items.filter(task => { const meta = task.progress?.metadata || {}; if (groupBy === 'actress') return group ? [].concat(meta.actress || []).includes(group) : ![].concat(meta.actress || []).length; if (groupBy === 'year') return (/^\d{4}/.test(meta.publish_date || '') ? meta.publish_date.slice(0, 4) : '') === group; return groupBy === 'library' ? false : ((meta.dvdid || '').match(/[A-Za-z]+/)?.[0].toUpperCase() || '') === group; });
       const offset = Number(url.searchParams.get('offset') || 0), limit = Number(url.searchParams.get('limit') || 20);
-      return json({ items: items.slice(offset, offset + limit), total: items.length, offset, limit, metrics: { total: tasks.length, latest_status: tasks[0]?.status, running: tasks.filter(task => task.status === 'running').length, succeeded: tasks.filter(task => task.status === 'succeeded').length, failed: tasks.filter(task => task.status === 'failed').length } });
+      return json({ items: items.slice(offset, offset + limit), total: items.length, offset, limit, metrics: { total: tasks.length, latest_status: tasks[0]?.status, running: tasks.filter(task => ['running','queued'].includes(task.status)).length, executing:tasks.filter(task=>task.status==='running').length,queued:tasks.filter(task=>task.status==='queued').length, succeeded: tasks.filter(task => task.status === 'succeeded').length, failed: tasks.filter(task => task.status === 'failed').length } });
     }
     if (path.startsWith('/api/tasks/')) {
       const task = tasks.find(item => item.id === path.split('/')[3]);
