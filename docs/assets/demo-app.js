@@ -1353,9 +1353,25 @@ function pathBrowserVisibleEntries() {
   const query = (state.pathBrowser.filter || '').trim().toLowerCase();
   const onlyUnscraped = !!state.pathBrowser.onlyUnscraped;
   let result = entries;
-  if (onlyUnscraped) result = result.filter((item) => !item.scraped);
+  // A folder may contain both scraped and new movies; keep it navigable.
+  if (onlyUnscraped) result = result.filter((item) => item.kind === 'directory' || !item.scraped);
   if (!query) return result;
   return result.filter((item) => String(item.name || '').toLowerCase().includes(query));
+}
+
+function renderPathBrowserSelection() {
+  const browser = state.pathBrowser;
+  const selected = pathBrowserVisibleEntries()[browser.selectedIndex];
+  const allowed = selected && (browser.kind === 'any' || selected.kind === browser.kind);
+  const path = allowed ? selected.path : (browser.kind === 'file' ? '' : browser.currentPath);
+  const ready = browser.valid !== false && !browser.loading;
+  const summary = $('#path-browser-selection');
+  if (summary) summary.textContent = ready ? (path || '请选择一个视频文件') : (browser.loading ? '正在读取目录…' : '请打开可访问的目录');
+  const choose = $('#path-browser-choose');
+  if (choose) {
+    choose.disabled = !ready || !path;
+    choose.textContent = allowed && selected.kind === 'file' ? '选择此文件' : allowed ? '选择此文件夹' : '选择当前文件夹';
+  }
 }
 
 function renderPathBrowserRows() {
@@ -1364,10 +1380,11 @@ function renderPathBrowserRows() {
   if (!list) return;
   const kind = state.pathBrowser.kind;
   const entries = pathBrowserVisibleEntries();
+  renderPathBrowserSelection();
   if (count) count.textContent = `${entries.length} 项`;
   if (!entries.length) {
     const hasAny = (state.pathBrowser.entries || []).length > 0;
-    list.innerHTML = `<div class="path-browser-empty">${hasAny ? '没有匹配的内容，换个关键词试试。' : '此文件夹中没有可用的子目录或视频文件。'}</div>`;
+    list.innerHTML = `<div class="path-browser-empty"><strong>${hasAny ? '没有匹配的内容' : '此文件夹为空'}</strong><span>${hasAny ? '清除搜索或关闭「只看未刮削」后重试。' : '可以选择当前文件夹，或返回上一级。'}</span></div>`;
     return;
   }
   const selected = state.pathBrowser.selectedIndex;
@@ -1376,10 +1393,13 @@ function renderPathBrowserRows() {
     const meta = item.kind === 'directory'
       ? '文件夹'
       : [formatBytes(item.size), formatMtime(item.mtime)].filter(Boolean).join(' · ');
+    const scrapedBadge = item.kind === 'directory'
+      ? (item.scraped === true ? '<span class="scrape-badge scraped" title="本目录内存在 NFO，不代表所有影片均已刮削">含 NFO</span>' : '<span class="path-browser-status-muted">—</span>')
+      : (typeof item.scraped === 'boolean' ? `<span class="scrape-badge ${item.scraped ? 'scraped' : 'unscraped'}">${item.scraped ? '已刮削' : '未刮削'}</span>` : '<span class="path-browser-status-muted">—</span>');
     const action = item.kind === 'directory'
       ? '<button class="path-browser-entry-action" type="button" data-path-browser-action="enter">进入</button>'
       : (canSelect ? '<button class="path-browser-entry-action" type="button" data-path-browser-action="select">选择</button>' : '');
-    return `<div class="path-browser-row${index === selected ? ' selected' : ''}${canSelect || item.kind === 'directory' ? '' : ' disabled'}" role="option" aria-selected="${index === selected}" tabindex="-1" data-path-browser-row="${index}" data-path-browser-enter="${escapeHtml(item.path)}" data-path-browser-kind="${item.kind}"><span class="path-browser-entry-icon">${item.kind === 'directory' ? PATH_BROWSER_FOLDER_ICON : PATH_BROWSER_FILE_ICON}</span><span class="path-browser-entry-name">${escapeHtml(item.name)}</span><span class="path-browser-entry-meta">${meta}${scrapedBadge}</span>${action}</div>`;
+    return `<div class="path-browser-row${index === selected ? ' selected' : ''}${canSelect || item.kind === 'directory' ? '' : ' disabled'}" role="option" aria-selected="${index === selected}" tabindex="-1" data-path-browser-row="${index}" data-path-browser-enter="${escapeHtml(item.path)}" data-path-browser-kind="${item.kind}"><span class="path-browser-entry-icon">${item.kind === 'directory' ? PATH_BROWSER_FOLDER_ICON : PATH_BROWSER_FILE_ICON}</span><span class="path-browser-entry-name" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</span><span class="path-browser-entry-status">${scrapedBadge}</span><span class="path-browser-entry-meta">${meta}</span>${action}</div>`;
   }).join('');
   const selectedRow = list.querySelector('.path-browser-row.selected');
   if (selectedRow) selectedRow.scrollIntoView({ block: 'nearest' });
@@ -1393,29 +1413,46 @@ function renderDockerPathBrowser(data) {
   state.pathBrowser.parent = data.parent || null;
   state.pathBrowser.entries = data.entries || [];
   state.pathBrowser.selectedIndex = -1;
+  state.pathBrowser.loading = false;
+  state.pathBrowser.valid = true;
+  const address = $('#path-browser-address');
+  if (address) address.value = data.path;
   if (current) current.textContent = data.path;
   if (up) up.disabled = !data.parent;
-  if (choose) choose.classList.toggle('hidden', !['directory', 'any'].includes(state.pathBrowser.kind));
+  if (choose) choose.classList.toggle('hidden', false);
   renderPathBreadcrumb(data.path);
   renderRecentPathChips();
   renderPathBrowserRows();
 }
 
 async function loadDockerPathBrowser(path = state.pathBrowser.currentPath, options = {}) {
+  const revision = (state.pathBrowser.requestRevision || 0) + 1;
+  state.pathBrowser.requestRevision = revision;
+  state.pathBrowser.loading = true;
+  state.pathBrowser.valid = false;
+  state.pathBrowser.selectedIndex = -1;
+  state.pathBrowser.entries = [];
+  renderPathBrowserSelection();
   const message = $('#path-browser-message');
   const list = $('#path-browser-list');
   if (message) message.textContent = '';
   if (list) list.innerHTML = '<div class="path-browser-loading">正在读取目录…</div>';
   try {
     const data = await api(`/api/path/browse?path=${encodeURIComponent(path)}`);
+    if (revision !== state.pathBrowser.requestRevision) return;
     renderDockerPathBrowser(data);
     savePathHistory(data.path);
   } catch (error) {
+    if (revision !== state.pathBrowser.requestRevision) return;
     if (options.fallback && path !== '/') {
       return loadDockerPathBrowser('/', options);
     }
     if (message) message.textContent = error.message;
-    if (list) list.innerHTML = '<div class="path-browser-empty">无法读取该目录，请返回上一级重试。</div>';
+    state.pathBrowser.loading = false;
+    state.pathBrowser.valid = false;
+    if ($('#path-browser-count')) $('#path-browser-count').textContent = '读取失败';
+    renderPathBrowserSelection();
+    if (list) list.innerHTML = '<div class="path-browser-empty"><strong>无法打开此目录</strong><span>检查容器挂载与目录权限，或更换路径后重试。</span></div>';
   }
 }
 
@@ -1440,6 +1477,9 @@ async function openDockerPathBrowser(kind, target) {
   state.pathBrowser.selectedIndex = -1;
   state.pathBrowser.filter = '';
   state.pathBrowser.onlyUnscraped = false;
+  state.pathBrowser.valid = false;
+  state.pathBrowser.loading = true;
+  renderPathBrowserSelection();
   const unscrapedToggle = $('#path-browser-only-unscraped');
   if (unscrapedToggle) unscrapedToggle.checked = false;
   const targetInput = target === 'schedule'
@@ -2042,6 +2082,23 @@ $('#path-browser-up')?.addEventListener('click', () => {
   if (parent) loadDockerPathBrowser(parent);
 });
 $('#path-browser-refresh')?.addEventListener('click', () => loadDockerPathBrowser(state.pathBrowser.currentPath));
+$('#path-browser-dialog')?.addEventListener('close', () => {
+  state.pathBrowser.requestRevision = (state.pathBrowser.requestRevision || 0) + 1;
+  state.pathBrowser.valid = false;
+});
+function navigatePathBrowserAddress() {
+  const path = $('#path-browser-address')?.value.trim();
+  if (path && path.startsWith('/')) loadDockerPathBrowser(path);
+  else if ($('#path-browser-message')) $('#path-browser-message').textContent = '请输入容器内的绝对路径，例如 /video。';
+}
+$('#path-browser-go')?.addEventListener('click', navigatePathBrowserAddress);
+$('#path-browser-address')?.addEventListener('keydown', event => {
+  if (event.key === 'Enter') { event.preventDefault(); navigatePathBrowserAddress(); }
+});
+$('#path-browser-locations')?.addEventListener('click', event => {
+  const location = event.target.closest('[data-path-browser-goto]');
+  if (location) loadDockerPathBrowser(location.dataset.pathBrowserGoto);
+});
 $('#path-browser-search')?.addEventListener('input', (event) => {
   state.pathBrowser.filter = event.target.value || '';
   state.pathBrowser.selectedIndex = -1;
@@ -2076,7 +2133,13 @@ $('#path-browser-list')?.addEventListener('click', (event) => {
     pathBrowserActivateRow(row);
     return;
   }
-  renderPathBrowserRows();
+  // Keep row elements alive between the two clicks of a double-click.
+  $('#path-browser-list').querySelectorAll('[data-path-browser-row]').forEach(item => {
+    const selected = Number(item.dataset.pathBrowserRow) === state.pathBrowser.selectedIndex;
+    item.classList.toggle('selected', selected);
+    item.setAttribute('aria-selected', String(selected));
+  });
+  renderPathBrowserSelection();
 });
 $('#path-browser-list')?.addEventListener('dblclick', (event) => {
   const row = event.target.closest('[data-path-browser-row]');
@@ -2099,6 +2162,7 @@ $('#path-browser-list')?.addEventListener('keydown', (event) => {
 });
 $('#path-browser-choose')?.addEventListener('click', (event) => {
   event.preventDefault();
+  if (state.pathBrowser.loading || state.pathBrowser.valid === false || $('#path-browser-choose').disabled) return;
   const entries = pathBrowserVisibleEntries();
   const selected = state.pathBrowser.selectedIndex >= 0 ? entries[state.pathBrowser.selectedIndex] : null;
   let chosen = state.pathBrowser.currentPath;

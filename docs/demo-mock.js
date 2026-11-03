@@ -21,6 +21,7 @@
     progress: { stages: { concurrent: { percent: 100 }, summary: { percent: 100 }, images: { percent: status === 'failed' ? 0 : 100 } }, crawlers: { javdb: '完成' }, crawler_details: {}, metadata: { ...metadata, dvdid: name }, images: { cover_done: 0, cover_status: 'pending', fanart_done: 0, fanart_total: 0, fanart_status: 'pending' } },
   });
   const tasks = [makeTask('DEMO-001'), makeTask('DEMO-002', 'failed')];
+  const pathHistories={};
   const bridge = {running:true,syncing:false,enabled:true,auto_sync_pending:false,next_run_tz:'Asia/Shanghai',next_run_ts:Date.now()/1000+3600,last_run:null,
     settings:{media_dirs:['/video'],path_map:{'/video':'/vol1/1000/飞牛影视/11'},trim_db:'/trim/db/trimmedia.db',trim_img_dir:'/trim/img',cron:'5 2 * * *',http_timeout:25,proxy:'',enabled:true,auto_sync_after_scrape:true,overwrite:true,backup_db:true,sync_artwork:true,download_actor_images:true},
     preflight:{media_dirs:[{path:'/video',exists:true}],trim_db:{path:'/trim/db/trimmedia.db',exists:true},trim_img_dir:{path:'/trim/img',exists:true}}};
@@ -184,9 +185,24 @@
     }
     if (path === '/api/config') return json({ content: seed.config_yaml });
     if (path === '/api/path/select') return json({ path: '/video/待整理' });
+    if (path === '/api/path-history') {
+      if (method === 'PUT') {
+        const previous=pathHistories[body.key] || {recent:[]};
+        const record={last:body.path,recent:[body.path,...previous.recent.filter(item=>item!==body.path)].slice(0,5)};
+        pathHistories[body.key]=record;
+        return json({key:body.key,...record});
+      }
+      return json({histories:pathHistories});
+    }
     if (path === '/api/path/browse') {
       const current = url.searchParams.get('path') || '/';
-      const entries = current === '/' ? [{ name: 'video', path: '/video', kind: 'directory' }] : current === '/video' ? [{ name: '待整理', path: '/video/待整理', kind: 'directory' }] : [{ name: 'DEMO-001.mkv', path: '/video/待整理/DEMO-001.mkv', kind: 'file' }];
+      const folders = {
+        '/': [{name:'video',path:'/video',kind:'directory',scraped:false}],
+        '/video': [{name:'待整理',path:'/video/待整理',kind:'directory',scraped:true}],
+        '/video/待整理': [{name:'DEMO-001.mkv',path:'/video/待整理/DEMO-001.mkv',kind:'file',scraped:false,size:1610612736,mtime:1793653200},{name:'DEMO-002.mkv',path:'/video/待整理/DEMO-002.mkv',kind:'file',scraped:true,size:2147483648,mtime:1793566800}],
+      };
+      if (!Object.hasOwn(folders,current)) return json({detail:'目录不存在或不可访问（演示）'},400);
+      const entries = folders[current];
       return json({ path: current, parent: current === '/' ? null : current.slice(0, current.lastIndexOf('/')) || '/', entries });
     }
     if (path === '/api/crawler-config/names') return json({ crawlers: crawlerNames.map(crawlerInfo), disabled_built_ins: [] });

@@ -53,6 +53,19 @@ test('fnOS demo supports settings and dry-run semantics without writes', async (
   assert.equal((await json('/api/fnos-bridge/status')).last_run.dry_run,true);
 });
 
+test('path picker demo keeps recent visits and exposes real-shaped file status',async()=>{
+  const {json,request}=demo();
+  await json('/api/path-history','PUT',{key:'scrape',path:'/video'});
+  await json('/api/path-history','PUT',{key:'scrape',path:'/video/待整理'});
+  const history=await json('/api/path-history');
+  assert.deepEqual(history.histories.scrape.recent,['/video/待整理','/video']);
+  const folder=await json('/api/path/browse?path='+encodeURIComponent('/video/待整理'));
+  assert.equal(folder.entries.length,2);
+  assert.equal(folder.entries[0].scraped,false);
+  assert.equal(folder.entries[1].scraped,true);
+  assert.equal((await request('/api/path/browse?path=/missing')).status,400);
+});
+
 test('task pagination, filtering and cancellation survive pending timers', async () => {
   const { json, timers } = demo();
   const page = await json('/api/tasks?limit=1');
