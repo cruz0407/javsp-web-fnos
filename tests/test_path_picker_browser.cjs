@@ -38,6 +38,20 @@ async function main(){
     await page.locator('#path-browser-choose').click();
     assert.equal(await page.locator('#input-directory').inputValue(),'/video/待整理/DEMO-001.mkv');
     assert.equal(await page.locator('#path-browser-dialog').isVisible(),false);
+    await page.reload();
+    await page.waitForFunction(()=>document.querySelector('#input-directory').value==='/video/待整理/DEMO-001.mkv');
+    if(process.env.JAVSP_TEST_APP!=='1') {
+      await page.locator('#task-form button[type="submit"]').click();
+      await page.waitForFunction(()=>document.querySelector('#task-message').textContent.includes('已加入队列'));
+      assert.equal(await page.locator('#input-directory').inputValue(),'/video/待整理/DEMO-001.mkv');
+    }
+    await page.locator('#input-directory').fill('/video/手动输入');
+    await page.reload();
+    await page.waitForFunction(()=>document.querySelector('#input-directory').value==='/video/手动输入');
+    await page.locator('#input-directory').fill('');
+    await page.reload();
+    await page.locator('#docker-path-browser').waitFor({state:'visible'});
+    assert.equal(await page.locator('#input-directory').inputValue(),'');
     await page.locator('#input-directory').fill('/video');
     await page.locator('#docker-path-browser').click();
     await row('/video/待整理').waitFor();

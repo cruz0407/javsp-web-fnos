@@ -20,6 +20,7 @@ function client() {
     escapeHtml: value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;'),
     taskDisplayName: task => task.name,
   });
+  vm.runInContext(section('function manualPathMemoryKey()', 'function clearManualFileSelection()'), context);
   vm.runInContext(section('function clearManualFileSelection()', 'function setPathTarget('), context);
   vm.runInContext(section('async function submitManualTask(', "$('#task-form').addEventListener('submit', submitManualTask);"), context);
   vm.runInContext(section('function scanTaskCard(', 'function taskCard('), context);
@@ -38,7 +39,7 @@ async function main() {
     assert.equal(requests.length, 1);
     assert.equal(requests[0].body.input_directory, 'X:/mounted-folder');
     assert.equal(requests[0].body.input_files, undefined);
-    assert.equal(node('#input-directory').value, '');
+    assert.equal(node('#input-directory').value, 'X:/mounted-folder', 'successful submission keeps the last input path');
     assert.match(node('#task-message').textContent, /扫描任务已创建/);
     assert.equal(node('#task-form button[type="submit"]').disabled, false);
   }

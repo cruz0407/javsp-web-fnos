@@ -1199,6 +1199,7 @@ function scheduleGitHubStarInvite() {
 }
 
 async function loadPathTools() {
+  restoreManualPath();
   try {
     const runtime = await api('/api/runtime');
     state.runtime = runtime; window.JavspCommunity.configure(runtime.comments_url);
@@ -1217,6 +1218,29 @@ async function loadPathTools() {
   }
 }
 
+function manualPathMemoryKey() {
+  return state.user?.username ? `javsp-web.manual-path.${encodeURIComponent(state.user.username)}` : null;
+}
+
+function rememberManualPath() {
+  const key = manualPathMemoryKey();
+  const input = $('#input-directory');
+  if (!key || !input) return;
+  try { localStorage.setItem(key, input.value); } catch { /* Storage restrictions must not block scraping. */ }
+}
+
+function restoreManualPath() {
+  const key = manualPathMemoryKey();
+  const input = $('#input-directory');
+  if (!key || !input || state.manualPathRestoredFor === key) return;
+  state.manualPathRestoredFor = key;
+  if (input.value) return;
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved !== null) input.value = saved;
+  } catch { /* The input remains usable when browser storage is unavailable. */ }
+}
+
 function clearManualFileSelection() {
   state.manualInputFiles = [];
   const message = $('#task-selection-message');
@@ -1228,6 +1252,7 @@ function setManualFileSelection(paths) {
   state.manualInputFiles = [...new Set(paths.filter(path => typeof path === 'string' && path))];
   if (!state.manualInputFiles.length) return;
   $('#input-directory').value = state.manualInputFiles[0];
+  rememberManualPath();
   const message = $('#task-selection-message');
   if (message) {
     message.textContent = '已选择 ' + state.manualInputFiles.length + ' 个文件，将作为同一批次扫描（自动合并分 P）；修改路径可取消多选。';
@@ -1240,7 +1265,7 @@ async function selectNativePath(kind) {
     const multiple = kind === 'files';
     const selected = await api(multiple ? '/api/path/select-multi' : '/api/path/select', { method: 'POST', body: JSON.stringify({ kind: multiple ? 'file' : kind }) });
     if (multiple && selected.paths?.length) setManualFileSelection(selected.paths);
-    else if (!multiple && selected.path) { clearManualFileSelection(); $('#input-directory').value = selected.path; }
+    else if (!multiple && selected.path) { clearManualFileSelection(); $('#input-directory').value = selected.path; rememberManualPath(); }
   } catch (error) {
     $('#task-message').textContent = error.message;
   }
@@ -1255,6 +1280,7 @@ function setPathTarget(path) {
   if (target) {
     if (target === $('#input-directory')) clearManualFileSelection();
     target.value = path;
+    if (target === $('#input-directory')) rememberManualPath();
   }
 }
 
@@ -1316,6 +1342,7 @@ function setManualPathValue(path) {
   if (!input) return;
   clearManualFileSelection();
   input.value = path;
+  rememberManualPath();
 }
 
 function renderRecentPathChips() {
@@ -1762,6 +1789,7 @@ function removeUser(username) {
 async function submitManualTask(event) {
   event.preventDefault();
   if (state.manualTaskSubmitting) return;
+  rememberManualPath();
   state.manualTaskSubmitting = true;
   const button = $('#task-form button[type="submit"]');
   const message = $('#task-message');
@@ -1781,7 +1809,6 @@ async function submitManualTask(event) {
       ? '扫描任务已创建，请在「任务记录」查看进度。'
       : (result.count > 1 ? result.count + ' 个影片任务已加入队列' : '任务已加入队列，请在「任务记录」查看进度。');
     if ($('#input-directory').value === payload.input_directory && state.manualInputFiles === selection) {
-      $('#input-directory').value = '';
       clearManualFileSelection();
     }
     await loadTasks();
@@ -1796,6 +1823,7 @@ async function prepareTaskRetry(id) {
   await loadPresets();
   if (task.input_files?.length) setManualFileSelection(task.input_files);
   else { clearManualFileSelection(); $('#input-directory').value = task.input_directory || ''; }
+  rememberManualPath();
   if (Array.from($('#task-preset').options).some(option => option.value === task.preset_id)) $('#task-preset').value = task.preset_id;
   document.querySelector('input[name="scrape-scope"][value="all"]').checked = true;
   $('#task-message').textContent = '已填入原任务。请核对路径是否已移动；确认后开始重新刮削所选文件。';
@@ -1820,7 +1848,7 @@ async function checkScrapeStatus() {
 }
 
 $('#check-scrape-status')?.addEventListener('click', checkScrapeStatus);
-$('#input-directory').addEventListener('input', clearManualFileSelection);
+$('#input-directory').addEventListener('input', () => { clearManualFileSelection(); rememberManualPath(); });
 
 $('#refresh-tasks').addEventListener('click', loadTasks);
 document.addEventListener('click', (event) => { const button = event.target.closest('[data-task-page]'); if (button && !button.disabled) { state.taskPage = Math.max(0, Number(button.dataset.taskPage) || 0); loadTasks(); } });

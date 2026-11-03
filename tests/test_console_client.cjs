@@ -21,7 +21,7 @@ async function verifyRetryPreparation() {
   const node = id => { if (!nodes.has(id)) nodes.set(id, {value:'',textContent:'',checked:false,options:[{value:'original'}]}); return nodes.get(id); };
   const task = {input_directory:'/video/original',input_files:['/video/a.mp4','/video/b.mp4'],preset_id:'original'};
   let view, selected;
-  const retry = vm.createContext({api:async()=>task,$:node,document:{querySelector:node},showView:value=>view=value,loadPresets:async()=>{},setManualFileSelection:files=>selected=files,clearManualFileSelection(){}});
+  const retry = vm.createContext({api:async()=>task,$:node,document:{querySelector:node},showView:value=>view=value,loadPresets:async()=>{},setManualFileSelection:files=>selected=files,clearManualFileSelection(){},rememberManualPath(){}});
   vm.runInContext(source.slice(source.indexOf('async function prepareTaskRetry('),source.indexOf('async function checkScrapeStatus()')),retry);
   await retry.prepareTaskRetry('failed');
   assert.equal(view, 'scrape');
