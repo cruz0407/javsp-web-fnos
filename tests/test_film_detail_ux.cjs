@@ -192,13 +192,13 @@ test('switching tasks and closing the film detail tear the viewer down', () => {
   }
 });
 
-test('the film detail keeps exactly one close control, inside the sticky navigation', () => {
+test('the film detail keeps exactly one close control, inside the header', () => {
   const document = html();
   const detail = slice(document, '<dialog id="task-detail-dialog"', '<dialog id="metadata-refresh-dialog"');
   assert.equal((detail.match(/data-dialog-close/g) || []).length, 1, 'only one close affordance');
   const navigation = slice(detail, '<nav class="film-navigation"', '</nav>');
-  assert.match(navigation, /class="film-nav-close" data-dialog-close aria-label="关闭影片详情"/);
-  assert.doesNotMatch(slice(detail, '<div class="panel-heading">', '</div>'), /data-dialog-close/, 'the title bar has no second close control');
+  assert.match(slice(detail, '<div class="panel-heading">', '<nav class="film-navigation"'), /class="icon-button" data-dialog-close aria-label="关闭影片详情"/, 'the close control is in the header');
+  assert.doesNotMatch(navigation, /data-dialog-close/, 'section navigation contains no duplicate close control');
   const openDetail = slice(app(), 'async function openTaskDetail(', 'function artworkEditor(');
   assert.doesNotMatch(openDetail, /\.film-navigation'\)\.hidden/, 'scan tasks keep the single close entry');
   assert.match(openDetail, /\.film-navigation \[data-detail-section\]'\)\.forEach\(/, 'only the section buttons hide for scans');

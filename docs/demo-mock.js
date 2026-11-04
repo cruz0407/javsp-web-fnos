@@ -175,6 +175,12 @@
       const offset = Number(url.searchParams.get('offset') || 0), limit = Number(url.searchParams.get('limit') || 20);
       return json({ items: items.slice(offset, offset + limit), total: items.length, offset, limit, metrics: { total: tasks.length, latest_status: tasks[0]?.status, running: tasks.filter(task => ['running','queued'].includes(task.status)).length, executing:tasks.filter(task=>task.status==='running').length,queued:tasks.filter(task=>task.status==='queued').length, succeeded: tasks.filter(task => task.status === 'succeeded').length, failed: tasks.filter(task => task.status === 'failed').length } });
     }
+    if (path === '/api/tasks/completed/clear' && method === 'POST') {
+      const completed=tasks.filter(item=>item.status==='succeeded');
+      const removed=completed.filter(item=>!item.image_retry_running && !item.google_cover_search_running);
+      for(const item of removed)tasks.splice(tasks.indexOf(item),1);
+      return json({deleted:removed.length,deleted_ids:removed.map(item=>item.id),skipped:completed.length-removed.length});
+    }
     if (path.startsWith('/api/tasks/')) {
       const task = tasks.find(item => item.id === path.split('/')[3]);
       if (!task) return json({ detail: '任务不存在' }, 404);

@@ -1311,6 +1311,13 @@ def start_task(body: TaskBody, _: dict = Depends(current_user)) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.post("/api/tasks/completed/clear")
+def clear_completed_task_records(_: dict = Depends(current_user)) -> dict:
+    from .tasks import clear_completed_tasks
+
+    return clear_completed_tasks()
+
+
 @app.get("/api/tasks/{task_id}")
 def task(task_id: str, _: dict = Depends(current_user)) -> dict:
     item = catalog_task(task_id) if task_id.startswith('media-') else get_task(task_id)

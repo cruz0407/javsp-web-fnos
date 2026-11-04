@@ -88,6 +88,8 @@
       const metrics=payload.metrics || {};
       for(const key of ['executing','queued','failed','succeeded'])$('workspace-count-'+key).textContent=metrics[key] ?? '—';
       $('workspace-total').textContent=metrics.total ?? '—';
+      const clear=document.getElementById('clear-completed-tasks');
+      if(clear){clear.textContent=`清除已完成（${Number(metrics.succeeded)||0}）`;clear.disabled=!Number(metrics.succeeded);}
       document.querySelectorAll('[data-workspace-status]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.workspaceStatus===($('task-filter-status')?.value || ''))));
       highlight();
       if(!state.selected){const task=(payload.items || []).find(item=>['running','queued'].includes(item.status)) || (payload.items || []).find(item=>item.status==='failed') || payload.items?.[0];if(task)inspect(task.id);}

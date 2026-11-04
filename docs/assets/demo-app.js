@@ -1776,6 +1776,7 @@ $('#task-form').addEventListener('submit', submitManualTask);
 
 async function prepareTaskRetry(id) {
   const task = await api(`/api/tasks/${encodeURIComponent(id)}`);
+  $('#task-detail-dialog')?.close?.();
   showView('scrape');
   await loadPresets();
   if (task.input_files?.length) setManualFileSelection(task.input_files);
@@ -2184,6 +2185,22 @@ document.querySelectorAll('.nav-item').forEach((button) => {
   button.addEventListener('click', () => showView(button.dataset.view));
 });
 document.querySelectorAll('[data-go]').forEach(button => button.addEventListener('click', () => showView(button.dataset.go)));
+$('#clear-completed-tasks')?.addEventListener('click', () => {
+  const count = Number(state.taskMetrics?.succeeded || 0);
+  if (!count || state.clearingCompleted) return;
+  confirmAction({title:'清除已完成任务', text:`清除全部 ${count} 条已完成记录及其任务日志？视频、NFO、封面和剧照文件会保留。失败、运行中及正在补图的任务不会清除。`, confirmLabel:'清除完成记录', run:async()=>{
+    if (state.clearingCompleted) return;
+    state.clearingCompleted=true; $('#clear-completed-tasks').disabled=true;
+    try {
+      const result=await api('/api/tasks/completed/clear',{method:'POST'});
+      for (const id of result.deleted_ids || []) workspaceController?.removed(id);
+      if ((result.deleted_ids || []).includes(state.activeTaskDetail)) $('#task-detail-dialog')?.close();
+      state.taskPage=0; state.tasksSignature='';
+      $('#workspace-cleanup-message').textContent=`已清除 ${result.deleted} 条完成记录`+(result.skipped?`，${result.skipped} 条正在处理或状态已变化，已保留。`:'。');
+      await loadTasks();
+    } finally {state.clearingCompleted=false;$('#clear-completed-tasks').disabled=!Number(state.taskMetrics?.succeeded || 0);}
+  }});
+});
 document.addEventListener('click', async event => {
   const navigation = event.target.closest('[data-workspace-go]');
   if (navigation) { showView(navigation.dataset.workspaceGo); return; }
@@ -2273,7 +2290,7 @@ function taskCard(task) {
   const source = {manual:'手动',schedule:'定时',download:'下载联动'}[task.source] || '手动';
   const retry = ['failed','cancelled'].includes(task.status) ? `<button class="button secondary" type="button" data-retry-scrape="${id}">重新刮削…</button>` : '';
   const stop = active ? `<button class="icon-button" type="button" data-workspace-cancel="${id}">停止</button>` : '';
-  return `<article class="task-card workspace-task" data-task-card="${id}"><div class="task-card-head"><div class="task-card-title"><strong>${escapeHtml(task.file_name || task.name || task.id)}</strong><div class="task-meta"><span>${source} · ${escapeHtml(task.preset_name || task.preset_id || '默认预设')}</span><span>${escapeHtml(formatLocalDateTime(task.created_at) || '')}</span></div><div class="task-path" title="${escapeHtml(task.input_directory)}">${escapeHtml(task.input_directory)}</div>${task.error ? `<p class="workspace-task-error">${escapeHtml(task.error)}</p>` : ''}</div><div class="task-card-tools"><span class="badge ${escapeHtml(task.status)}">${labels[task.status] || '未知状态'}</span><button class="icon-button workspace-log-button" type="button" data-inspect-task="${id}">日志</button>${retry}${stop}<details class="workspace-task-more"><summary aria-label="更多任务操作">•••</summary><div><button type="button" data-task-detail="${id}">影片资料</button><button type="button" data-task-toggle="${id}" aria-expanded="${expanded}">详细进度</button><button type="button" data-delete-task="${id}"${active?' disabled':''}>删除记录</button></div></details></div></div><div class="task-card-body${expanded?'':' hidden'}" data-task-body="${id}">${progressMarkup(task)}</div></article>`;
+  return `<article class="task-card workspace-task" data-task-card="${id}"><div class="task-card-head"><div class="task-card-title"><strong>${escapeHtml(task.file_name || task.name || task.id)}</strong><div class="task-meta"><span>${source} · ${escapeHtml(task.preset_name || task.preset_id || '默认预设')}</span><span>${escapeHtml(formatLocalDateTime(task.created_at) || '')}</span></div><div class="task-path" title="${escapeHtml(task.input_directory)}">${escapeHtml(task.input_directory)}</div>${task.error ? `<p class="workspace-task-error">${escapeHtml(task.error)}</p>` : ''}</div><div class="task-card-tools"><span class="badge ${escapeHtml(task.status)}">${labels[task.status] || '未知状态'}</span><button class="icon-button workspace-log-button" type="button" data-inspect-task="${id}">日志</button>${retry}${stop}<button class="icon-button" type="button" data-task-detail="${id}">影片详情</button><button class="icon-button" type="button" data-task-toggle="${id}" aria-expanded="${expanded}">${expanded?'收起进度':'详细进度'}</button><button class="workspace-delete-record" type="button" data-delete-task="${id}" aria-label="删除此任务记录"${active?' disabled':''}>删除</button></div></div><div class="task-card-body${expanded?'':' hidden'}" data-task-body="${id}">${progressMarkup(task)}</div></article>`;
 }
 
 function rememberTaskCards() {
@@ -2388,7 +2405,7 @@ async function openTaskDetail(taskId, background = false) {
   $('#task-detail-title').textContent = heading.title;
   $('#task-detail-subtitle').textContent = heading.subtitle;
   const identifier = String(metadata.dvdid || '').trim();
-  patchChildren($('#task-detail-content'), `${metadataEditor}<section id="film-stills" class="detail-fanarts"><div class="film-section-heading"><h3>影片剧照 <span>${task.fanart_count || 0}</span></h3></div><div class="detail-fanart-grid">${fanarts}</div></section><details class="film-files"><summary>文件与刮削记录</summary><dl class="film-file-data">${fileInfo}</dl><section class="detail-images"><div><h3>封面与剧照</h3>${imageCounts}</div><div class="detail-image-actions">${googleCover}${retry}${restore}</div></section>${taskLog}</details>`);
+  patchChildren($('#task-detail-content'), window.JavspFilm.render(task, {metadata:metadataEditor, fanarts, files:fileInfo, images:imageCounts, actions:googleCover+retry+restore, logs:taskLog}));
   window.JavspComments?.open(identifier, state.runtime?.comments_url || '', task.id);
 }
 
@@ -3577,7 +3594,8 @@ document.addEventListener('click', async (event) => {
     const expanded = body.classList.toggle('hidden');
     state.taskOpen ||= {};
     state.taskOpen[toggle.dataset.taskToggle] = !expanded;
-    toggle.innerHTML = expandControlIcon(!expanded);
+    if (toggle.closest('.workspace-task')) toggle.textContent = expanded ? '详细进度' : '收起进度';
+    else toggle.innerHTML = expandControlIcon(!expanded);
     toggle.setAttribute('aria-expanded', String(!expanded));
     toggle.title = expanded ? '展开任务' : '收起任务';
   }

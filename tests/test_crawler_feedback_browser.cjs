@@ -12,9 +12,7 @@ async function main(){
     await page.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
     await page.goto(base+'/demo.html#scrape');
     const task=page.locator('#task-table .workspace-task').first();
-    await task.locator('.workspace-task-more>summary').click();
     await task.locator('[data-task-toggle]').click();
-    await task.locator('.workspace-task-more>summary').click();
     const failed=task.locator('.crawler-result').filter({has:page.locator('.crawler-failed')});
     const tooltip=failed.locator('.crawler-tooltip');
     await failed.locator('summary').hover();

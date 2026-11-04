@@ -67,7 +67,6 @@ async function main(){
     await failedRow.locator('[data-inspect-task]').click();
     await page.waitForFunction(()=>document.querySelector('#workspace-inspector-name').textContent==='DEMO-002.mkv');
     const totalBeforeDeletion=Number(await page.locator('#workspace-total').textContent());
-    await failedRow.locator('.workspace-task-more>summary').click();
     await failedRow.locator('[data-delete-task]').click();
     await page.locator('#task-delete-confirm').click();
     await page.waitForFunction(expected=>Number(document.querySelector('#workspace-total').textContent)===expected && document.querySelector('#workspace-inspector-name').textContent!=='DEMO-002.mkv',totalBeforeDeletion-1);

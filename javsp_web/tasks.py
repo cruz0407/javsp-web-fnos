@@ -2154,6 +2154,22 @@ def recover_interrupted_tasks() -> int:
     return changed
 
 
+def clear_completed_tasks() -> dict:
+    """Clear a snapshot of idle successful records, never media or active work."""
+    from .task_store import completed_ids
+
+    candidates = completed_ids()
+    deleted = []
+    for task_id in candidates:
+        with _lock:
+            task = get_task_record(task_id)
+            if not task or task.get('status') != 'succeeded' or task.get('image_retry_running') or task.get('google_cover_search_running'):
+                continue
+            if delete_task(task_id):
+                deleted.append(task_id)
+    return {'deleted': len(deleted), 'deleted_ids': deleted, 'skipped': len(candidates) - len(deleted)}
+
+
 def delete_task(task_id: str) -> bool:
     with _lock:
         if task_id in _processes:
