@@ -67,6 +67,7 @@
 .workspace-advanced #task-filter-bar :is(input,select){width:100%;min-width:0;font-size:11px;padding:7px}
 .workspace-advanced #task-filter-reset{font-size:11px;padding:7px}
 .workspace-queue #task-table{display:grid;gap:8px;max-height:460px;overflow:auto;padding-right:3px;scrollbar-width:thin}
+.workspace-queue #task-table:has(.task-card-body:not(.hidden)){max-height:none;overflow:visible}
 .workspace-queue .task-card{border:1px solid var(--border);border-radius:8px;padding:13px;min-width:0;background:var(--surface)}
 .workspace-queue .task-card.workspace-task-selected{border-color:var(--console-accent);box-shadow:inset 3px 0 var(--console-accent)}
 .workspace-queue .task-card-head{display:flex;gap:14px;align-items:flex-start}

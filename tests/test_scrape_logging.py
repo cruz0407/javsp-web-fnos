@@ -52,6 +52,16 @@ def success_log():
 
 
 class LogTests(unittest.TestCase):
+    def test_source_results_preserve_failure_reason_and_success_fields_for_ui(self):
+        from javsp_web.tasks import _progress_from_logs
+        progress = _progress_from_logs([
+            event('crawler', name='javsp.web.mgstage', status='failed', reason='HTTP 403: access denied'),
+            event('crawler', name='javsp.web.javdb', status='success', dvdid='ABC-123', title='source title', url='https://example.test/movie'),
+        ])
+        self.assertEqual(progress['crawlers']['mgstage'],'失败')
+        self.assertEqual(progress['crawler_details']['mgstage']['reason'],'HTTP 403: access denied')
+        self.assertEqual(progress['crawler_details']['javdb']['title'],'source title')
+
     def test_process_failure_reason_uses_structured_movie_error(self):
         from javsp_web.tasks import _process_failure_reason
 

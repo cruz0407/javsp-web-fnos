@@ -18,7 +18,7 @@
     status, created_at: now(), finished_at: now(), cover_count: 0, fanart_count: 0, output_directory: `/video/媒体库/${name}`, error: status === 'failed' ? '资料汇总失败：所有数据源均未取得必需字段：封面' : '',
     log_tail: ['演示扫描完成', status === 'failed' ? '示例失败：封面资料缺失' : '演示整理完成'],
     log_entries: [{ group: 'result', level: status === 'failed' ? 'error' : 'success', message: status === 'failed' ? '封面资料缺失（演示）' : '整理完成（演示）' }, { group: 'notes', level: 'info', message: '此处为模拟结果，未读取文件或访问爬虫站点' }],
-    progress: { stages: { concurrent: { percent: 100 }, summary: { percent: 100 }, images: { percent: status === 'failed' ? 0 : 100 } }, crawlers: { javdb: '完成' }, crawler_details: {}, metadata: { ...metadata, dvdid: name }, images: { cover_done: 0, cover_status: 'pending', fanart_done: 0, fanart_total: 0, fanart_status: 'pending' } },
+    progress: { stages: { concurrent: { percent: 100 }, summary: { percent: 100 }, images: { percent: status === 'failed' ? 0 : 100 } }, crawlers: { javdb: '完成', mgstage:'失败', fanza:'未找到' }, crawler_details: {javdb:{dvdid:name,title:'演示影片资料',url:'https://example.com/movie'},mgstage:{reason:'连接超时：15 秒内未收到数据源响应（演示）'},fanza:{reason:'该番号没有匹配记录（演示）'}}, metadata: { ...metadata, dvdid: name }, images: { cover_done: 0, cover_status: 'pending', fanart_done: 0, fanart_total: 0, fanart_status: 'pending' } },
   });
   const tasks = [makeTask('DEMO-001'), makeTask('DEMO-002', 'failed')];
   const pathHistories={};

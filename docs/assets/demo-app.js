@@ -794,12 +794,14 @@ function crawlerTooltip(status, detail) {
       info.dvdid && `番号：${info.dvdid}`,
       info.title && `标题：${info.title}`,
       info.url && `来源：${info.url}`,
-    ].filter(Boolean).join('\n') || '查询结束，未取得影片资料。';
+    ].filter(Boolean).join('\n') || '此数据源已完成；旧记录未记录返回字段。可查看任务日志与汇总资料。';
   }
-  if (info.reason) return `原因：${info.reason}`;
-  if (status.startsWith('重试')) return `正在重试${info.attempt ? `（${info.attempt}/${info.total || '?'}）` : ''}`;
-  if (status === '未找到') return '该数据源未找到匹配的影片。';
-  if (status === '重复') return '该数据源返回了多个无法自动判定的结果。';
+  const reason = info.reason ? `\n原因：${info.reason}` : '';
+  if (status.startsWith('重试')) return `正在重试${info.attempt ? `（${info.attempt}/${info.total || '?'}）` : ''}${reason}`;
+  if (status === '失败') return reason ? `此数据源抓取失败。${reason}` : '此数据源抓取失败，但旧记录未记录具体原因。请查看任务日志，或重试后查看新记录。';
+  if (status === '未找到') return `该数据源未找到匹配的影片。${reason}`;
+  if (status === '重复') return `该数据源返回了多个无法自动判定的结果。${reason}`;
+  if (reason) return `此数据源正在处理。${reason}`;
   return '正在等待该爬虫返回结果。';
 }
 
@@ -813,7 +815,11 @@ function progressMarkup(task) {
     return `<div class="wave-progress" style="--progress:${percent}%"><div class="wave-progress-content"><b>${percent}%</b><span>${label}</span><em>${count}</em></div></div>`;
   };
   const crawlerDetails = progress.crawler_details || {};
-  const crawlerUnits = Object.entries(progress.crawlers || {}).map(([name, status]) => `<span class="crawler-unit crawler-${crawlerStatusClass(status)}" tabindex="0"><b>${escapeHtml(name.replace('javsp.web.', ''))}</b><em>${escapeHtml(status)}</em><span class="crawler-tooltip" role="tooltip">${escapeHtml(crawlerTooltip(status, crawlerDetails[name]))}</span></span>`).join('');
+  const crawlerUnits = Object.entries(progress.crawlers || {}).map(([name, status]) => {
+    const result = escapeHtml(crawlerTooltip(status, crawlerDetails[name] || crawlerDetails[name.replace('javsp.web.', '')]));
+    const key = escapeHtml(`crawler-${task.id || 'task'}-${name}`);
+    return `<details class="crawler-result" data-task-details="${key}"><summary class="crawler-unit crawler-${crawlerStatusClass(status)}" aria-label="${escapeHtml(name)}：${escapeHtml(status)}，点击查看结果"><b>${escapeHtml(name.replace('javsp.web.', ''))}</b><em>${escapeHtml(status)}</em><span class="crawler-tooltip" role="tooltip">${result}</span></summary><div class="crawler-result-body">${result}</div></details>`;
+  }).join('');
   const metadata = progress.metadata || {};
   const metadataRows = [['番号', metadata.dvdid], ['标题', metadata.title], ['女优', Array.isArray(metadata.actress) ? metadata.actress.join('、') : metadata.actress], ['导演', metadata.director], ['制作商', metadata.producer], ['发行商', metadata.publisher], ['发行时间', metadata.publish_date]].map(([label, value]) => `<div class="metadata-row"><dt>${label}</dt><dd>${escapeHtml(value || '-')}</dd></div>`).join('');
   const imageInfo = progress.images || {};
