@@ -54,7 +54,7 @@
 .film-source>summary span{font-size:10px;color:var(--text-muted)}
 .film-source>p{margin:0;padding:3px 10px 11px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;line-height:1.8;color:var(--text-secondary)}
 #task-detail-dialog .film-detail-section,.film-plot{width:100%;min-width:0;padding:20px;border:1px solid var(--border);border-radius:10px;background:var(--surface);margin:0}
-.film-plot{margin-top:16px}
+.film-detail-overview>.film-plot{grid-column:1 / -1;margin-top:0}
 .film-plot h3{font-size:14px;margin:0 0 10px}.film-plot p{font-size:12px;line-height:2;color:var(--text-secondary);margin:0}
 #task-detail-dialog .film-section-heading h3{font-size:14px;color:var(--text);margin:0 0 15px}
 #task-detail-dialog .detail-fanart-grid{display:flex;gap:10px;overflow-x:auto;padding:0;min-height:0}
