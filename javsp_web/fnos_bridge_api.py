@@ -6,10 +6,46 @@ from typing import Any
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse
 
-from .auth import current_user
+from .auth import current_user, require_admin
 from .fnos_bridge import manager
+from .fnos_bridge import database
 
 router = APIRouter()
+
+
+def database_action(operation):
+    try:
+        return operation()
+    except database.DatabaseError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+
+
+@router.get('/api/fnos-bridge/database/tables')
+def database_tables(_: dict = Depends(require_admin)) -> dict:
+    return database_action(lambda: database.list_tables(manager.settings().trim_db))
+
+
+@router.get('/api/fnos-bridge/database/rows')
+def database_rows(table: str = Query(max_length=200), q: str = Query(default='', max_length=500),
+                  limit: int = Query(default=25, ge=1, le=100), offset: int = Query(default=0, ge=0, le=10000000),
+                  sort: str = Query(default='', max_length=200), direction: str = Query(default='asc'),
+                  _: dict = Depends(require_admin)) -> dict:
+    return database_action(lambda: database.browse(manager.settings().trim_db,table,q,limit,offset,sort,direction))
+
+
+@router.get('/api/fnos-bridge/database/record')
+def database_record(table: str = Query(max_length=200), key: str = Query(max_length=500), _: dict = Depends(require_admin)) -> dict:
+    return database_action(lambda: database.record(manager.settings().trim_db,table,key))
+
+
+@router.patch('/api/fnos-bridge/database/record')
+def database_save(payload: dict[str, Any] = Body(...), _: dict = Depends(require_admin)) -> dict:
+    if set(payload) != {'table','key','revision','changes'} or not all(isinstance(payload.get(k),str) and len(payload[k])<=500 for k in ('table','key','revision')):
+        raise HTTPException(status_code=400, detail='编辑请求格式不正确。')
+    result = database_action(lambda: manager.edit_database(lambda path: database.update(path,**payload)))
+    if result['changed']:
+        manager.log('[INFO] 编辑 %s · 记录 %s · 操作者 %s · %s · 备份 %s' % (payload['table'], payload['key'], _.get('username',''), ', '.join(result['changed']), result['backup']))
+    return result
 
 
 @router.get("/fnos-bridge")

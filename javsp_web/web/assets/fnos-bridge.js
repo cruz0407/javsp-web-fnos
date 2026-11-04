@@ -13,6 +13,12 @@
   const canRun = state => !!state.loaded && !state.dirty && !state.busy && !state.saving;
   function createController(request) {
     const $ = id => document.getElementById('bridge-' + id);
+    let databaseController = null;
+    let activeTab = 'status';
+    function activateDatabase() {
+      databaseController ||= window.JavspDatabase.createController(request);
+      databaseController.activate();
+    }
     const state = { active:false, loaded:false, dirty:false, busy:false, saving:false, pendingRun:null, payload:null, timer:null, inflight:null, generation:0 };
     const fields = {media:'media_dirs',map:'path_map',db:'trim_db',img:'trim_img_dir',cron:'cron',timeout:'http_timeout',proxy:'proxy'};
     const checks = {'after-scrape':'auto_sync_after_scrape',enabled:'enabled',backup:'backup_db',overwrite:'overwrite',artwork:'sync_artwork',avatars:'download_actor_images'};
@@ -133,12 +139,15 @@
       finally { state.saving = false; $('settings-fields').disabled = false; updateButtons(); }
       await refresh();
     }
-    function activate() { state.active = true; state.generation += 1; refresh(); }
-    function deactivate() { state.active = false; state.generation += 1; clearTimeout(state.timer); }
+    function activate() { state.active = true; state.generation += 1; refresh(); if (activeTab === 'database') activateDatabase(); }
+    function deactivate() { state.active = false; state.generation += 1; clearTimeout(state.timer); databaseController?.deactivate(); }
     function openTab(name) {
-      if (!['status','settings','logs'].includes(name)) return;
+      if (!['status','settings','logs','database'].includes(name)) return;
+      activeTab = name;
       document.querySelectorAll('[data-bridge-panel]').forEach(panel=>{ panel.hidden = panel.dataset.bridgePanel !== name; });
       document.querySelectorAll('.console-tabs [data-bridge-tab]').forEach(button=>button.setAttribute('aria-current', String(button.dataset.bridgeTab === name)));
+      if (name === 'database' && state.active) activateDatabase();
+      else databaseController?.deactivate();
     }
     $('settings-form').addEventListener('submit', save);
     $('settings-form').addEventListener('input', markDirty);

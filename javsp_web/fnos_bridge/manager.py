@@ -194,6 +194,17 @@ class BridgeManager:
 
     # ---------- 执行 ----------
 
+    def edit_database(self, operation):
+        """Serialize manual DB edits with sync starts and settings changes."""
+        from .database import DatabaseError
+        with self._lock:
+            if self._syncing:
+                raise DatabaseError('正在同步中，请等待同步完成后保存。', 409)
+            result = operation(self.settings().trim_db)
+            if result.get('changed'):
+                self.log('[INFO] 数据库手动编辑已保存：%s' % ', '.join(result['changed']))
+            return result
+
     def run_now(self, dry_run: bool = False, block: bool = False) -> dict[str, Any]:
         with self._lock:
             if self._syncing:

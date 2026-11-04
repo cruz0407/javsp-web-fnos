@@ -6,6 +6,7 @@
   <p id="bridge-action-message" class="console-message" role="status" aria-live="polite">正在读取同步状态…</p>
   <nav class="console-tabs" aria-label="飞牛同步页面">
     <button type="button" data-bridge-tab="status" aria-current="true">状态与结果</button>
+    <button type="button" data-bridge-tab="database" aria-current="false" data-admin-only>影视数据库</button>
     <button type="button" data-bridge-tab="settings" aria-current="false">同步设置<span id="bridge-dirty-marker" hidden> · 未保存</span></button>
     <button type="button" data-bridge-tab="logs" aria-current="false">运行日志</button>
   </nav>
@@ -47,6 +48,33 @@
       </fieldset>
       <div class="console-save-bar"><span id="bridge-save-message" role="status" aria-live="polite">设置使用已有配置。</span><button class="button primary" id="bridge-save" type="submit" disabled>保存同步设置</button></div>
     </form>
+  </div>
+  <div data-bridge-panel="database" hidden>
+    <article class="panel fnos-db-panel">
+      <div class="panel-heading"><div><span class="console-kicker">DATABASE EXPLORER</span><h2>影视数据库</h2><p class="muted" id="fdb-source">读取同步设置中已保存的数据库。</p></div><button type="button" class="button secondary" id="fdb-refresh">刷新数据</button></div>
+      <form id="fdb-filter" class="fdb-toolbar">
+        <label>数据表<select id="fdb-table" aria-label="数据表"><option value="">正在读取…</option></select></label>
+        <label class="fdb-search">搜索记录<input type="search" id="fdb-search" maxlength="500" placeholder="片名、演员、路径或标识"></label>
+        <button type="submit" class="button secondary">搜索</button><button type="button" class="workspace-text-button" id="fdb-reset">重置</button>
+        <details id="fdb-columns" class="fdb-columns"><summary>显示列</summary><div id="fdb-column-options"></div></details>
+      </form>
+      <p class="fdb-hint" id="fdb-table-hint">影片与演员支持编辑资料字段，其他表可浏览。</p>
+      <p id="fdb-message" class="fdb-message" role="status" aria-live="polite">打开此页签时读取数据。</p>
+      <div id="fdb-table-area" class="fdb-table-area" tabindex="0" aria-label="数据库表格，可横向滚动"></div>
+      <div class="fdb-pagination"><span id="fdb-count">—</span><div><label>每页<select id="fdb-size"><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label><button type="button" class="icon-button" id="fdb-prev" disabled>上一页</button><span id="fdb-page">—</span><button type="button" class="icon-button" id="fdb-next" disabled>下一页</button></div></div>
+      <p class="muted fdb-footer-note">仅修改飞牛影视中的资料，不回写 NFO。开启“覆盖飞牛已有资料”后，后续同步可能覆盖手动修改。每次保存前自动备份数据库。</p>
+    </article>
+    <dialog id="fdb-editor" class="app-dialog fdb-editor" aria-labelledby="fdb-editor-title">
+      <form id="fdb-editor-form">
+        <div class="fdb-editor-heading"><div><span class="console-kicker">编辑影视资料</span><h2 id="fdb-editor-title">编辑记录</h2><p id="fdb-record-key" class="muted"></p></div><button class="icon-button" type="button" id="fdb-close" aria-label="关闭数据库编辑">关闭 ×</button></div>
+        <div class="fdb-editor-body"><p class="fdb-hint">只保存改动的资料字段。标识、路径和关联信息保持只读。</p><div id="fdb-fields" class="fdb-fields"></div><details class="fdb-readonly"><summary>查看只读字段</summary><dl id="fdb-readonly"></dl></details>
+          <section id="fdb-review" class="fdb-review" hidden><h3>确认这些修改</h3><div id="fdb-diff"></div><p class="muted">确认后先备份，再写入当前飞牛数据库。</p></section>
+          <div id="fdb-discard" class="fdb-discard" hidden><p>有未保存的修改，是否丢弃？</p><button type="button" class="button secondary" id="fdb-keep">继续编辑</button><button type="button" class="button secondary" id="fdb-abandon">丢弃修改</button></div>
+          <p id="fdb-editor-message" class="fdb-message" role="status" aria-live="polite"></p>
+        </div>
+        <div class="fdb-editor-footer"><button type="button" class="workspace-text-button" id="fdb-reload">重新读取此记录</button><button type="button" class="button secondary" id="fdb-back" hidden>返回编辑</button><button type="submit" class="button primary" id="fdb-submit">预览修改</button></div>
+      </form>
+    </dialog>
   </div>
   <div data-bridge-panel="logs" hidden><article class="panel"><div class="panel-heading"><div><h2>运行日志</h2><p class="muted">显示最近 200 行；向上阅读时保留滚动位置。</p></div><button class="button secondary" id="bridge-refresh" type="button">刷新状态与日志</button></div><p id="bridge-log-message" class="muted" role="status"></p><pre class="bridge-logs" id="bridge-logs" aria-label="飞牛同步日志">暂无日志</pre></article></div>
 </section>

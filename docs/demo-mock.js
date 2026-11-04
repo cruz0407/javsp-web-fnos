@@ -25,6 +25,15 @@
   const bridge = {running:true,syncing:false,enabled:true,auto_sync_pending:false,next_run_tz:'Asia/Shanghai',next_run_ts:Date.now()/1000+3600,last_run:null,
     settings:{media_dirs:['/video'],path_map:{'/video':'/vol1/1000/飞牛影视/11'},trim_db:'/trim/db/trimmedia.db',trim_img_dir:'/trim/img',cron:'5 2 * * *',http_timeout:25,proxy:'',enabled:true,auto_sync_after_scrape:true,overwrite:true,backup_db:true,sync_artwork:true,download_actor_images:true},
     preflight:{media_dirs:[{path:'/video',exists:true}],trim_db:{path:'/trim/db/trimmedia.db',exists:true},trim_img_dir:{path:'/trim/img',exists:true}}};
+  const databaseTables={
+    item:{label:'影片',fields:{guid:false,title:true,original_title:true,sort_title:true,overview:true,type:false,path:false,runtime:true,release_date:true,adult:true,content_ratings:true,update_time:false},rows:Array.from({length:32},(_,i)=>({guid:`demo-film-${String(i+1).padStart(3,'0')}`,title:`媒体整理示例 ${String(i+1).padStart(2,'0')}`,original_title:`DEMO-${String(i+1).padStart(3,'0')}`,sort_title:`DEMO-${i+1}`,overview:i===0?null:'此处为演示影片简介，可编辑体验。',type:'Movie',path:`/vol1/1000/飞牛影视/11/DEMO-${i+1}.mkv`,runtime:90+i,release_date:'2026-10-10',adult:0,content_ratings:null,update_time:1}))},
+    person:{label:'演员',fields:{guid:false,name:true,original_name:true,biography:true,gender:true,profile_path:false},rows:[{guid:'demo-person-1',name:'示例演员',original_name:null,biography:'人物简介示例。',gender:0,profile_path:null}]},
+    item_person:{label:'影片与演员关联',fields:{item_guid:false,person_guid:false,role:false},rows:[{item_guid:'demo-film-001',person_guid:'demo-person-1',role:'Actor'}]},
+    item_tag:{label:'影片标签',fields:{item_guid:false,tag:false,type:false},rows:[{item_guid:'demo-film-001',tag:'演示资料',type:'Genre'}]}
+  };
+  const databaseVersions=new Map();
+  const dbColumns=table=>Object.entries(table.fields).map(([name,editable])=>({name,editable,nullable:name!=='guid',type:['runtime','adult','gender','update_time'].includes(name)?'INTEGER':'TEXT'}));
+  const dbRecord=(name,row)=>({table:name,key:row.guid,revision:String(databaseVersions.get(row.guid)||1),columns:dbColumns(databaseTables[name]),values:row});
   const presets = [{ id: 'default', name: '默认预设', mode: 'form', form_values: copy(seed.config), content: seed.config_yaml, task_concurrency: 1 }];
   let settings = copy(seed.ai);
   let skills = copy(seed.skills);
@@ -77,6 +86,26 @@
     if (url.origin !== location.origin || !path.startsWith('/api/')) return denied();
     if (path === '/api/profile') { if (method === 'PUT') demoProfile = { ...demoProfile, display_name: body.display_name, avatar_id: body.avatar_id }; return json(demoProfile); }
     if (path === '/api/auth/me') return json({ username: 'demo', role: 'admin' });
+    if (path === '/api/fnos-bridge/database/tables') return json({database:'trimmedia.db（模拟）',backup_directory:'/data/fnos_database_backups（模拟）',tables:Object.entries(databaseTables).map(([name,t])=>({name,label:t.label,editable:Object.values(t.fields).some(Boolean)}))});
+    if (path === '/api/fnos-bridge/database/rows') {
+      const name=url.searchParams.get('table');const table=databaseTables[name];
+      if(!table)return json({detail:'数据表不存在。'},400);
+      const q=(url.searchParams.get('q')||'').toLowerCase();const offset=Number(url.searchParams.get('offset')||0);const limit=Number(url.searchParams.get('limit')||25);const sort=url.searchParams.get('sort')||'guid';
+      const rows=table.rows.filter(row=>Object.values(row).some(value=>String(value??'').toLowerCase().includes(q))).sort((a,b)=>String(a[sort]??'').localeCompare(String(b[sort]??''),'zh-CN',{numeric:true})*(url.searchParams.get('direction')==='desc'?-1:1));
+      const editable=Object.values(table.fields).some(Boolean);
+      return json({table:name,columns:dbColumns(table),rows:rows.slice(offset,offset+limit).map(row=>({values:row,key:row.guid||null})),total:rows.length,offset,limit,editable,readonly_reason:'此表只读；仅影片与演员的资料字段支持编辑。'});
+    }
+    if (path === '/api/fnos-bridge/database/record') {
+      const name=method==='PATCH'?body.table:url.searchParams.get('table');const key=method==='PATCH'?body.key:url.searchParams.get('key');const table=databaseTables[name];const row=table?.rows.find(r=>r.guid===key);
+      if(!row)return json({detail:'记录不存在。'},404);
+      if(method==='PATCH'){
+        if(body.revision!==String(databaseVersions.get(key)||1))return json({detail:'记录已发生变化，请重新读取后再修改。'},409);
+        if(Object.keys(body.changes||{}).some(k=>!table.fields[k]))return json({detail:'字段不允许修改。'},400);
+        Object.assign(row,body.changes);databaseVersions.set(key,(databaseVersions.get(key)||1)+1);
+        return json({record:dbRecord(name,row),changed:Object.keys(body.changes),backup:'/data/fnos_database_backups/demo.bak（模拟）'});
+      }
+      return json(dbRecord(name,row));
+    }
     if (path === '/api/fnos-bridge/status') return json(bridge);
     if (path === '/api/fnos-bridge/logs') return json({logs:['[INFO] 飞牛同步演示：不会访问 NAS 或写入数据库。']});
     if (path === '/api/fnos-bridge/config') {
