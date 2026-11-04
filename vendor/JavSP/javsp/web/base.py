@@ -2,7 +2,8 @@
 import os
 import sys
 import time
-import shutil
+import tempfile
+from PIL import Image
 import logging
 import requests
 import contextlib
@@ -17,6 +18,7 @@ from requests.models import Response
 from javsp.config import Cfg
 from javsp.cookiecloud import cookies_for_url
 from javsp.progress import enabled as progress_enabled
+from javsp.network_budget import bounded_request, network_deadline, check_deadline, request_timeout, response_chunks
 from javsp.web.exceptions import *
 
 
@@ -64,9 +66,11 @@ class Request():
         def wrapper(*args, **kw):
             try:
                 return func(*args, **kw)
-            except requests.exceptions.SSLError:
+            except (requests.exceptions.SSLError, requests.exceptions.Timeout):
                 raise
             except Exception as e:
+                check_deadline()
+                kw['timeout'] = request_timeout(kw.get('timeout', self.timeout))
                 logger.debug(f"无法通过CloudFlare检测: '{e}', 尝试退回常规的requests请求")
                 if func == self.scraper.get:
                     return requests.get(*args, **kw)
@@ -76,7 +80,7 @@ class Request():
 
     def get(self, url, delay_raise=False):
         cookies = {**cookies_for_url(url), **self.cookies}
-        r = self.__get(url,
+        r = bounded_request(self.__get, url,
                       headers=self.headers,
                       proxies=self.proxies,
                       cookies=cookies,
@@ -87,7 +91,7 @@ class Request():
 
     def post(self, url, data, delay_raise=False):
         cookies = {**cookies_for_url(url), **self.cookies}
-        r = self.__post(url,
+        r = bounded_request(self.__post, url,
                       data=data,
                       headers=self.headers,
                       proxies=self.proxies,
@@ -99,7 +103,7 @@ class Request():
 
     def head(self, url, delay_raise=True):
         cookies = {**cookies_for_url(url), **self.cookies}
-        r = self.__head(url,
+        r = bounded_request(self.__head, url,
                       headers=self.headers,
                       proxies=self.proxies,
                       cookies=cookies,
@@ -124,9 +128,9 @@ class DownloadProgressBar(tqdm):
 def request_get(url, cookies={}, timeout=None, delay_raise=False):
     """获取指定url的原始请求"""
     if timeout is None:
-        timeout = Cfg().network.timeout.seconds
+        timeout = Cfg().network.timeout.total_seconds()
     
-    r = requests.get(url, headers=headers, proxies=read_proxy(), cookies={**cookies_for_url(url), **cookies}, timeout=timeout)
+    r = bounded_request(requests.get, url, headers=headers, proxies=read_proxy(), cookies={**cookies_for_url(url), **cookies}, timeout=timeout)
     if not delay_raise:
         if r.status_code == 403 and b'>Just a moment...<' in r.content:
             raise SiteBlocked(f"403 Forbidden: 无法通过CloudFlare检测: {url}")
@@ -138,8 +142,8 @@ def request_get(url, cookies={}, timeout=None, delay_raise=False):
 def request_post(url, data, cookies={}, timeout=None, delay_raise=False):
     """向指定url发送post请求"""
     if timeout is None:
-        timeout = Cfg().network.timeout.seconds
-    r = requests.post(url, data=data, headers=headers, proxies=read_proxy(), cookies={**cookies_for_url(url), **cookies}, timeout=timeout)
+        timeout = Cfg().network.timeout.total_seconds()
+    r = bounded_request(requests.post, url, data=data, headers=headers, proxies=read_proxy(), cookies={**cookies_for_url(url), **cookies}, timeout=timeout)
     if not delay_raise:
         r.raise_for_status()
     return r
@@ -208,57 +212,102 @@ def dump_xpath_node(node, filename=None):
 def is_connectable(url, timeout=3):
     """测试与指定url的连接"""
     try:
-        r = requests.get(url, headers=headers, timeout=timeout)
+        r = bounded_request(requests.get, url, headers=headers, timeout=timeout)
         return True
     except requests.exceptions.RequestException as e:
         logger.debug(f"Not connectable: {url}\n" + repr(e))
         return False
 
 
+# Covers and preview images are small; updater archives also use this interface.
+MAX_IMAGE_BYTES = 32 * 1024 * 1024
+MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
+DOWNLOAD_DEADLINE = 120
+_IMAGE_SUFFIXES = {'.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.avif', '.tif', '.tiff'}
+
+
+def _validate_download(path, destination):
+    if os.path.splitext(os.fspath(destination))[1].lower() in _IMAGE_SUFFIXES:
+        with Image.open(path) as image:
+            image.verify()
+        # verify() checks structure; load() also catches truncated pixel data.
+        with Image.open(path) as image:
+            image.load()
+
+
+def _download_limit(destination):
+    return MAX_IMAGE_BYTES if os.path.splitext(os.fspath(destination))[1].lower() in _IMAGE_SUFFIXES else MAX_DOWNLOAD_BYTES
+
+
+@contextlib.contextmanager
+def _download_target(destination):
+    directory = os.path.dirname(os.path.abspath(destination))
+    descriptor, temporary = tempfile.mkstemp(prefix='.javsp-download-', suffix='.part', dir=directory)
+    try:
+        with os.fdopen(descriptor, 'wb') as stream:
+            yield stream, temporary
+        _validate_download(temporary, destination)
+        check_deadline()
+        os.replace(temporary, destination)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
 def urlretrieve(url, filename=None, reporthook=None, headers=None):
-    if "arzon" in url:
-        headers["Referer"] = "https://www.arzon.jp/"
-    """使用requests实现urlretrieve"""
-    # https://blog.csdn.net/qq_38282706/article/details/80253447
-    with contextlib.closing(requests.get(url, headers=headers,
-                                         proxies=read_proxy(), stream=True)) as r:
-        header = r.headers
-        with open(filename, 'wb+') as fp:
-            bs = 1024
-            size = -1
-            blocknum = 0
-            if "content-length" in header:
-                size = int(header["Content-Length"])    # 文件总大小（理论值）
-            if reporthook:                              # 写入前运行一次回调函数
-                reporthook(blocknum, bs, size)
-            for chunk in r.iter_content(chunk_size=1024):
-                if chunk:
-                    fp.write(chunk)
-                    fp.flush()
-                    blocknum += 1
+    """Download completely and validate before replacing a destination."""
+    request_headers = dict(headers or {})
+    if 'arzon' in url:
+        request_headers['Referer'] = 'https://www.arzon.jp/'
+    limit = _download_limit(filename)
+    with network_deadline(DOWNLOAD_DEADLINE):
+        timeout = request_timeout(Cfg().network.timeout.total_seconds())
+        with contextlib.closing(requests.get(url, headers=request_headers, proxies=read_proxy(),
+                                            timeout=timeout, stream=True)) as response:
+            response.raise_for_status()
+            size = int(response.headers.get('Content-Length', -1))
+            if size > limit:
+                raise ValueError('Download exceeds maximum allowed size')
+            with _download_target(filename) as (stream, temporary):
+                total = 0
+                if reporthook:
+                    reporthook(0, 1, size)
+                for chunk in response_chunks(response, limit):
+                    stream.write(chunk)
+                    total += len(chunk)
                     if reporthook:
-                        reporthook(blocknum, bs, size)  # 每写入一次运行一次回调函数
+                        reporthook(total, 1, size)
+                if size >= 0 and not response.headers.get('Content-Encoding') and total != size:
+                    raise ValueError('Incomplete download')
 
 
 def download(url, output_path, desc=None):
-    """下载指定url的资源"""
-    # 支持“下载”本地资源，以供fc2fan的本地镜像所使用
-    if not url.startswith('http'):
-        start_time = time.time()
-        shutil.copyfile(url, output_path)
-        filesize = os.path.getsize(url)
-        elapsed = time.time() - start_time
-        info = {'total': filesize, 'elapsed': elapsed, 'rate': filesize/elapsed}
-        return info
+    """Download remote resources or copy fc2fan mirror files atomically."""
+    if not url.startswith(('http://', 'https://')):
+        start_time = time.monotonic()
+        with network_deadline(DOWNLOAD_DEADLINE):
+            limit = _download_limit(output_path)
+            with open(url, 'rb') as source, _download_target(output_path) as (target, temporary):
+                filesize = 0
+                while True:
+                    check_deadline()
+                    chunk = source.read(64 * 1024)
+                    if not chunk:
+                        break
+                    filesize += len(chunk)
+                    if filesize > limit:
+                        raise ValueError('Download exceeds maximum allowed size')
+                    target.write(chunk)
+        elapsed = max(time.monotonic() - start_time, 1e-9)
+        return {'total': filesize, 'elapsed': elapsed, 'rate': filesize / elapsed}
     if not desc:
         desc = url.split('/')[-1]
     referrer = headers.copy()
-    referrer['referer'] = url[:url.find('/', 8)+1]  # 提取base_url部分
+    referrer['referer'] = url[:url.find('/', 8)+1]
     with DownloadProgressBar(unit='B', unit_scale=True,
-                             disable=progress_enabled(), miniters=1, desc=desc, leave=False) as t:
-        urlretrieve(url, filename=output_path, reporthook=t.update_to, headers=referrer)
-        info = {k: t.format_dict[k] for k in ('total', 'elapsed', 'rate')}
-        return info
+                             disable=progress_enabled(), miniters=1, desc=desc, leave=False) as progress:
+        urlretrieve(url, filename=output_path, reporthook=progress.update_to, headers=referrer)
+        return {key: progress.format_dict[key] for key in ('total', 'elapsed', 'rate')}
 
 
 def open_in_chrome(url, new=0, autoraise=True):

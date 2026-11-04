@@ -9,7 +9,7 @@ from typing import Callable
 from . import nfo as nfo_parser
 from .config import BridgeSettings
 from .trimdb import TrimDB
-from ..scrape_status import movie_file_key
+from ..scrape_status import movie_file_key, internal_media_path
 
 LogFn = Callable[[str], None]
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
@@ -129,6 +129,8 @@ def collect_nfo_files(media_dirs: list[str], media_exts: list[str]) -> list[str]
         if not os.path.isdir(root_dir):
             continue
         for current, dirs, files in os.walk(root_dir):
+            dirs[:]=[name for name in dirs if not internal_media_path(os.path.join(current,name))]
+            if internal_media_path(current):continue
             dirs[:] = [name for name in dirs if not name.startswith('.')]
             if os.path.basename(current).startswith('.'):
                 continue

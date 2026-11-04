@@ -52,6 +52,14 @@ def success_log():
 
 
 class LogTests(unittest.TestCase):
+    def test_crawler_deadline_is_terminal_in_progress_and_logs(self):
+        from javsp_web.tasks import _progress_from_logs
+        lines=[event('crawler',name='javsp.web.slow',status='timeout',reason='本轮时间限制')]
+        self.assertEqual(_progress_from_logs(lines)['crawlers']['slow'],'失败')
+        rows=build_log_entries(lines)
+        self.assertIn('抓取超时',rows[0]['message'])
+        self.assertEqual(rows[0]['level'],'warning')
+
     def test_source_results_preserve_failure_reason_and_success_fields_for_ui(self):
         from javsp_web.tasks import _progress_from_logs
         progress = _progress_from_logs([
@@ -280,12 +288,13 @@ class RetryTests(unittest.TestCase):
         module = ast.fix_missing_locations(ast.Module(body=[wrapper], type_ignores=[]))
         events, calls, complete = [], [], []
         namespace = dict(globals(), logger=logging.getLogger('test'), tqdm=type('DummyTqdm', (), {}), tqdm_bar=None, progress_enabled=lambda: True,
-                         progress_event=lambda stage, **kw: events.append(kw), mark_crawler_complete=lambda: complete.append(True))
+                         progress_event=lambda stage, **kw: events.append(kw), mark_crawler_complete=lambda key: complete.append(True),
+                         event_scope=SimpleNamespace(accepting=lambda:True))
         exec(compile(module, 'crawler-wrapper', 'exec'), namespace)
         def parser(info):
             calls.append(True)
             raise error
-        namespace['wrapper'](parser, MovieInfo('TEST-001'), 3)
+        namespace['wrapper'](parser, MovieInfo('TEST-001'), 3, 'test')
         self.assertEqual(complete, [True])
         return calls, events
 

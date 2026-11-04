@@ -246,13 +246,13 @@ class MultipartTests(unittest.TestCase):
         for target in targets:
             target.write_bytes(b'original')
         movie.save_dir, movie.basename = str(output), movie.dvdid
-        import shutil
-        real_move = shutil.move
-        def move(src, dst):
-            if str(src) == str(paths[1]):
+        from javsp.organization import OrganizationTransaction
+        real_prepare = OrganizationTransaction._prepare
+        def prepare(transaction, operation, index):
+            if operation['source'] == str(paths[1]):
                 raise OSError('simulated failure')
-            return real_move(src, dst)
-        with patch('javsp.datatype.shutil.move', side_effect=move), self.assertRaises(OSError):
+            return real_prepare(transaction, operation, index)
+        with patch('javsp.organization.OrganizationTransaction._prepare', new=prepare), self.assertRaises(OSError):
             movie.rename_files(policy='always')
         self.assertTrue(all(path.read_bytes() == b'x' * 20 for path in paths))
         self.assertTrue(all(path.read_bytes() == b'original' for path in targets))

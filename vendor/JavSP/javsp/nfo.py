@@ -109,9 +109,10 @@ def write_nfo(info: MovieInfo, nfo_file):
             else:
                 nfo.append(E.actor(E.name(i)))
 
-    with open(nfo_file, 'wt', encoding='utf-8') as f:
-        f.write(tostring(nfo, encoding='unicode', pretty_print=True,
-                         doctype='<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>'))
+    from javsp.organization import atomic_text
+    atomic_text(nfo_file, tostring(nfo, encoding='unicode', pretty_print=True,
+                                 doctype='<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>'))
+
 
 
 if __name__ == "__main__":

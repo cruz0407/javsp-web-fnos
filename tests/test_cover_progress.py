@@ -19,6 +19,8 @@ from javsp_web import tasks
 
 class CoverProgressTests(unittest.TestCase):
     def run_scraper(self, folder, extension, poster_error=False, move_files=False):
+        from javsp.datatype import Movie
+        (folder / 'TEST-001.mp4').write_bytes(b'video')
         info = SimpleNamespace(dvdid='TEST-001', cid=None, title='Test', actress=[], director=None,
                                producer=None, publisher=None, publish_date=None, big_covers=[],
                                covers=['https://example.test/cover'], preview_pics=[], cover=None)
@@ -28,6 +30,9 @@ class CoverProgressTests(unittest.TestCase):
                                 nfo_file=str(folder / 'movie.nfo'), new_paths=[], rename_files=Mock(),
                                 prepare_organization=Mock(return_value=True), organization_preexisting=False,
                                 organization_replaced=False)
+        movie.basename='TEST-001';movie.part_numbers=[]
+        movie.organization_paths=lambda:Movie.organization_paths(movie)
+        movie.organization_conflicts=lambda dst:Movie.organization_conflicts(movie,dst)
         config = SimpleNamespace(translator=SimpleNamespace(engine=None),
                                  summarizer=SimpleNamespace(cover=SimpleNamespace(highres=False),
                                      extra_fanarts=SimpleNamespace(enabled=False), move_files=move_files, existing_file_policy='never',
@@ -35,7 +40,7 @@ class CoverProgressTests(unittest.TestCase):
                                  crawler=SimpleNamespace(selection={'normal': []}))
         events = []
         def download_cover(*args, **kwargs):
-            path = folder / ('fanart' + extension)
+            path = Path(args[1]).with_suffix(extension)
             Image.new('RGB', (24, 36), 'blue').save(path)
             return info.covers[0], str(path)
         def process_poster(movie):

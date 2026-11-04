@@ -127,7 +127,10 @@ class PolicyPipelineTests(unittest.TestCase):
                             self.assertEqual(rows[0]['message'], '已覆盖已有影片（' + LABELS[policy] + '）')
                             self.assertEqual(rows[0]['level'], 'success')
                             download.assert_called_once()
-                            write.assert_called_once_with(movie.info, movie.nfo_file)
+                            write.assert_called_once()
+                            self.assertIs(write.call_args.args[0],movie.info)
+                            self.assertEqual(Path(write.call_args.args[1]).name,Path(movie.nfo_file).name)
+                            self.assertIn('.javsp-txn-',str(write.call_args.args[1]))
                         else:
                             skips = [values for stage, values in events if stage == 'organization']
                             self.assertEqual(skips, [dict(status='skipped', policy=policy, reason='existing_video')])

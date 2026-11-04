@@ -12,6 +12,11 @@ VIDEO_EXTENSIONS = {
 }
 
 
+def internal_media_path(path) -> bool:
+    """Uncommitted/recovery evidence must never be scanned or synchronized as media."""
+    return any(part.startswith(('.javsp-txn-','.javsp-backup-')) for part in Path(path).parts)
+
+
 def movie_file_key(path: Path | str) -> str:
     """Conservatively group explicit CD/part suffixes, never strip movie IDs."""
     return re.sub(r'(?i)[ ._-]+(?:cd|part|pt|p)[ ._-]*\d+$', '', Path(path).stem).casefold()
@@ -71,7 +76,7 @@ def _video_files(target: Path) -> tuple[list[Path], str | None]:
     files: list[Path] = []
     try:
         for item in target.rglob("*"):
-            if item.suffix.lower() in VIDEO_EXTENSIONS and item.is_file():
+            if not internal_media_path(item) and item.suffix.lower() in VIDEO_EXTENSIONS and item.is_file():
                 files.append(item)
     except OSError as exc:
         return [], "无法读取目录：%s" % exc
@@ -86,7 +91,7 @@ def inspect(path: str | Path, input_files: list[str] | None = None, config: dict
         files, error = _video_files(target)
     else:
         files=list(dict.fromkeys(Path(os.path.abspath(os.path.expanduser(p))) for p in input_files))
-        if any(p.suffix.lower() not in VIDEO_EXTENSIONS or not p.is_file() for p in files):
+        if any(internal_media_path(p) or p.suffix.lower() not in VIDEO_EXTENSIONS or not p.is_file() for p in files):
             raise ValueError('所选文件不存在或不是支持的视频文件，请重新选择。')
         error=None
     from .incremental import Inspector

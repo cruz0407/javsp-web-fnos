@@ -111,6 +111,26 @@ docker run -d --name javsp-web --restart unless-stopped -p 8090:8090 -v "./data:
 
 ## 反馈与贡献
 
+### 本体维护与中断恢复
+
+本仓库 Docker 与 Web 的运行依赖以根目录 `requirements.txt` 为准；`vendor/JavSP/pyproject.toml` 和 `poetry.lock` 保留上游本体独立开发信息。修改镜像运行依赖时请更新根依赖文件并验证，不要只改 vendor 中的声明。本轮修复没有升级依赖版本。
+
+JavSP 整理时将新图片、NFO 和跨盘视频副本先放到输出目录的 `.javsp-txn-*`，发布完成后才清理源视频；失败会尽力恢复已有文件。目标文件系统需要支持硬链接才能独占发布，不支持时会安全失败并保留源文件。不要手动把事务目录当作媒体扫描或同步。
+
+若断电或强制停止后提示遗留锁/恢复日志，先停止所有可能写入这个输出目录的任务和程序。使用安装相同版本代码的 Python 环境，在 `vendor/JavSP` 下查看：
+
+```sh
+python -m javsp.transaction_recovery inspect "/video/具体影片目录"
+```
+
+核对目录与日志、确认工作进程已停止后，可以执行：
+
+```sh
+python -m javsp.transaction_recovery recover "/video/具体影片目录" --confirm-stopped
+```
+
+未提交的事务恢复旧文件；已提交事务验证输出后完成源文件清理。检测到外部改动或备份缺失会保留证据并报告失败，恢复可在问题解决后重试。不要只删除锁文件或 `.javsp-txn-*`；其中可能包含唯一的旧版本备份。Docker 部署应先停止应用容器，再用同版本镜像、相同媒体挂载启动独立维护容器执行该命令，避免与运行中的应用同时写目录。
+
 欢迎通过 [Issues](https://github.com/APecme/JavSP-Web/issues) 反馈问题或建议，也欢迎提交 Pull Request。反馈时请附上版本、部署方式、复现步骤和脱敏日志。
 
 ## 致谢与许可

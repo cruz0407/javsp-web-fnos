@@ -99,31 +99,54 @@ def import_crawlers():
 # 爬虫是IO密集型任务，可以通过多线程提升效率
 def parallel_crawler(movie: Movie, tqdm_bar=None):
     """使用多线程抓取不同网站的数据"""
-    progress_lock = threading.Lock()
+    from copy import deepcopy
+    from javsp.network_budget import network_deadline
+    from javsp.progress import EventScope
+
+    timeout = Cfg().network.retry * Cfg().network.timeout.total_seconds()
+    deadline = time.monotonic() + timeout
+    event_scope = EventScope(deadline)
+    progress_lock = event_scope.lock
     completed_crawlers = 0
     crawler_total = 0
+    completed_info = {}
+    finished_crawlers = set()
 
-    def mark_crawler_complete():
+    def mark_crawler_complete(key):
         nonlocal completed_crawlers
         with progress_lock:
+            if not event_scope.accepting() or key in finished_crawlers:
+                return
+            finished_crawlers.add(key)
             completed_crawlers += 1
             progress_event('concurrent', done=completed_crawlers, total=crawler_total)
 
-    def wrapper(parser, info: MovieInfo, retry):
+    def wrapper(parser, info: MovieInfo, retry, key):
         """对抓取器函数进行包装，便于更新提示信息和自动重试"""
         crawler_name = threading.current_thread().name
         task_info = f'Crawler: {crawler_name}: {info.dvdid}'
         progress_event('crawler', name=crawler_name, status='running', attempt=0, total=retry)
         for cnt in range(retry):
+            if not event_scope.accepting():
+                break
             try:
                 parser(info)
-                movie_id = info.dvdid or info.cid
-                logger.debug(f"{crawler_name}: 抓取成功: '{movie_id}': '{info.url}'")
-                setattr(info, 'success', True)
-                progress_event('crawler', name=crawler_name, status='success', dvdid=info.dvdid or info.cid, title=info.title, url=info.url)
-                if isinstance(tqdm_bar, tqdm):
-                    tqdm_bar.set_description(f'{crawler_name}: 抓取完成')
-                break
+                # Copy privately first: a parser-specific deepcopy implementation
+                # must not hold the publication lock beyond the round deadline.
+                snapshot = deepcopy(info)
+                with progress_lock:
+                    if not event_scope.accepting():
+                        return
+                    # Parsers own their input; publish a detached, completed result.
+                    # Never expose a live timed-out parser's partially filled object.
+                    completed_info[key] = snapshot
+                    movie_id = info.dvdid or info.cid
+                    logger.debug(f"{crawler_name}: 抓取成功: '{movie_id}': '{info.url}'")
+                    progress_event('crawler', name=crawler_name, status='success', dvdid=info.dvdid or info.cid, title=info.title, url=info.url)
+                    mark_crawler_complete(key)
+                    if isinstance(tqdm_bar, tqdm):
+                        tqdm_bar.set_description(f'{crawler_name}: 抓取完成')
+                return
             except MovieNotFoundError as e:
                 logger.debug(e)
                 progress_event('crawler', name=crawler_name, status='not_found', reason=str(e))
@@ -152,13 +175,22 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
                     progress_event('crawler', name=crawler_name, status='failed', reason=str(e))
                 else:
                     progress_event('crawler', name=crawler_name, status='retrying', attempt=cnt + 1, total=retry - 1, reason=str(e))
-                if isinstance(tqdm_bar, tqdm):
+                if event_scope.accepting() and isinstance(tqdm_bar, tqdm):
                     tqdm_bar.set_description(f'{crawler_name}: 网络错误，正在重试')
             except Exception as e:
                 logger.log(logging.DEBUG if progress_enabled() else logging.ERROR, str(e), exc_info=True)
                 progress_event('crawler', name=crawler_name, status='failed', reason=str(e))
                 break
-        mark_crawler_complete()
+        mark_crawler_complete(key)
+
+    def run_worker(parser, info, retry, key):
+        with event_scope.bind():
+            try:
+                with network_deadline(max(0.0, deadline - time.monotonic())):
+                    wrapper(parser, info, retry, key)
+            except requests.exceptions.Timeout:
+                # The round owner reports timeouts after closing publication.
+                pass
 
     # 根据影片的数据源获取对应的抓取器
     fallback_source = fallback_media_type_id()
@@ -184,19 +216,27 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
         if mod not in sys.modules:
             mod = mod_partial
         parser = getattr(sys.modules[mod], 'parse_data')
-        # 将all_info中的info实例传递给parser，parser抓取完成后，info实例的值已经完成更新
+        # Workers receive private objects and publish snapshots only on completion.
         # TODO: 抓取器如果带有parse_data_raw，说明它已经自行进行了重试处理，此时将重试次数设置为1
         if hasattr(sys.modules[mod], 'parse_data_raw'):
-            th = threading.Thread(target=wrapper, name=mod, args=(parser, info, 1))
+            th = threading.Thread(target=run_worker, name=mod, args=(parser, info, 1, mod_partial), daemon=True)
         else:
-            th = threading.Thread(target=wrapper, name=mod, args=(parser, info, Cfg().network.retry))
+            th = threading.Thread(target=run_worker, name=mod, args=(parser, info, Cfg().network.retry, mod_partial), daemon=True)
         th.start()
-        thread_pool.append(th)
-    # 等待所有线程结束
-    timeout = Cfg().network.retry * Cfg().network.timeout.total_seconds()
-    for th in thread_pool:
-        th: threading.Thread
-        th.join(timeout=timeout)
+        thread_pool.append((mod_partial, th))
+    # All joins share one absolute round deadline. Uncooperative parsers cannot
+    # be killed as threads; daemon workers remain isolated until process exit.
+    for _, th in thread_pool:
+        th.join(timeout=max(0.0, deadline - time.monotonic()))
+    with progress_lock:
+        event_scope.close()
+        # Preserve configured priority, independent of worker completion order.
+        all_info = {key: completed_info[key] for key in all_info if key in completed_info}
+        unfinished = [(key, th) for key, th in thread_pool if key not in finished_crawlers]
+    for _, th in unfinished:
+        progress_event('crawler', name=th.name, status='timeout', reason='抓取超过本轮时间限制')
+        completed_crawlers += 1
+        progress_event('concurrent', done=completed_crawlers, total=crawler_total)
     # 根据抓取结果更新影片类型判定
     if cid_with_dvdid:
         titles = [all_info[key].title for key in source_crawler_keys if key in all_info]
@@ -208,10 +248,6 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
             movie.data_src = fallback_source
             movie.cid = None
             all_info = {k: v for k, v in all_info.items() if k not in source_crawler_keys}
-    # 删除抓取失败的站点对应的数据
-    all_info = {k:v for k,v in all_info.items() if hasattr(v, 'success')}
-    for info in all_info.values():
-        del info.success
     # 删除all_info中键名中的'web.'
     all_info = {k.removeprefix('web.'):v for k,v in all_info.items()}
     return all_info
@@ -220,10 +256,12 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
 def info_summary(movie: Movie, all_info: Dict[str, MovieInfo]):
     """汇总多个来源的在线数据生成最终数据"""
     final_info = MovieInfo(movie)
+    field_sources = {}
     ########## 部分字段配置了专门的选取逻辑，先处理这些字段 ##########
     # genre
     if 'javdb' in all_info and all_info['javdb'].genre:
         final_info.genre = all_info['javdb'].genre
+        field_sources['genre']=['javdb']
 
     ########## 移除所有抓取器数据中，标题尾部的女优名 ##########
     if Cfg().summarizer.title.remove_trailing_actor_name:
@@ -271,6 +309,8 @@ def info_summary(movie: Movie, all_info: Dict[str, MovieInfo]):
                     setattr(final_info, attr, incoming)
                     absorbed.append(attr)
         if absorbed:
+            for field in absorbed:
+                field_sources.setdefault(field,[]).append(name)
             logger.debug(f"从'{name}'中获取了字段: " + ' '.join(absorbed))
     # 使用网站的番号作为番号
     if Cfg().crawler.respect_site_avid:
@@ -285,6 +325,7 @@ def info_summary(movie: Movie, all_info: Dict[str, MovieInfo]):
         if id_weight:
             id_weight = {k:v for k, v in sorted(id_weight.items(), key=lambda x:len(x[1]), reverse=True)}
             final_id = list(id_weight.keys())[0]
+            field_sources['dvdid' if movie.dvdid else 'cid']=list(id_weight[final_id])
             if movie.dvdid:
                 final_info.dvdid = final_id
             else:
@@ -339,6 +380,7 @@ def info_summary(movie: Movie, all_info: Dict[str, MovieInfo]):
         raise ValueError(f'资料汇总失败：所有数据源均未取得必需字段：{fields}。请检查数据源及预设中的“抓取成功必需字段”')
     # 必需字段均已获得了值：将最终的数据附加到movie
     movie.info = final_info
+    final_info.field_sources=field_sources
     return True
 
 def generate_names(movie: Movie):
@@ -371,7 +413,7 @@ def generate_names(movie: Movie):
     # 生成nfo文件中的影片标题
     nfo_title = Cfg().summarizer.nfo.title_pattern.format(**d)
     setattr(info, 'nfo_title', nfo_title)
-    
+
     # 使用字典填充模板，生成相关文件的路径（多分片影片要考虑CD-x部分）
     cdx = '' if len(movie.files) <= 1 else '-CD1'
     if hasattr(info, 'title_break'):
@@ -577,103 +619,108 @@ def RunNormalMode(all_movies):
                 producer=movie.info.producer,
                 publisher=movie.info.publisher,
                 publish_date=movie.info.publish_date,
+                field_sources=getattr(movie.info,'field_sources',{}),
             )
             progress_event('image_sources', cover_urls=list(movie.info.big_covers or []) + list(movie.info.covers or []), preview_pics=list(movie.info.preview_pics or []))
 
             generate_names(movie)
             check_step(movie.save_dir, '无法按命名规则生成目标文件夹')
+            from javsp.organization import MovieTransaction
             policy = Cfg().summarizer.existing_file_policy
-            if Cfg().summarizer.move_files and not movie.prepare_organization(policy):
-                progress_event('output', save_dir=os.path.abspath(movie.save_dir), fanart_file=os.path.abspath(movie.fanart_file), poster_file=os.path.abspath(movie.poster_file))
-                return_movies.append(movie)
-                progress_event('movie', status='completed', index=movie_index, total=len(all_movies), title=movie.info.title, retained_existing=True)
-                continue
-            if not os.path.exists(movie.save_dir):
-                os.makedirs(movie.save_dir)
-            progress_event('output', save_dir=os.path.abspath(movie.save_dir), fanart_file=os.path.abspath(movie.fanart_file), poster_file=os.path.abspath(movie.poster_file))
+            with MovieTransaction(movie, policy if Cfg().summarizer.move_files else 'always') as transaction:
+                if Cfg().summarizer.move_files and not movie.prepare_organization(policy):
+                    progress_event('output', save_dir=transaction.final_path(movie.save_dir), fanart_file=transaction.final_path(movie.fanart_file), poster_file=transaction.final_path(movie.poster_file))
+                    return_movies.append(movie)
+                    progress_event('movie', status='completed', index=movie_index, total=len(all_movies), title=movie.info.title, retained_existing=True)
+                    continue
+                transaction.stage_assets()
+                if not os.path.exists(movie.save_dir):
+                    os.makedirs(movie.save_dir)
+                progress_event('output', save_dir=transaction.final_path(movie.save_dir), fanart_file=transaction.final_path(movie.fanart_file), poster_file=transaction.final_path(movie.poster_file))
 
-            inner_bar.set_description('下载封面图片')
-            progress_event('images', done=0, total=1, kind='cover', status='downloading')
-            try:
-                if Cfg().summarizer.cover.highres:
-                    cover_dl = download_cover(movie.info.covers, movie.fanart_file, movie.info.big_covers, movie.info.dvdid or movie.info.cid)
-                else:
-                    cover_dl = download_cover(movie.info.covers, movie.fanart_file, dvdid=movie.info.dvdid or movie.info.cid)
-            except Exception as e:
-                progress_event('images', done=0, total=1, kind='cover', status='failed', error=str(e))
-                raise
-            if not cover_dl:
-                progress_event('images', done=0, total=1, kind='cover', status='failed', error='未能下载有效封面')
-                # 图片源可能暂时不可访问，但元数据和文件整理仍可完成。
-                # 保留结构化失败事件，由 JavSP WEB 提供后续图片重试。
-                logger.warning('下载封面图片失败，已跳过封面处理并继续整理影片')
-                inner_bar.update()
-            else:
-                cover, pic_path = cover_dl
-                # 确保实际下载的封面的url与即将写入到movie.info中的一致
-                if cover != movie.info.cover:
-                    movie.info.cover = cover
-                # 根据实际下载的封面的格式更新fanart/poster等图片的文件名
-                if pic_path != movie.fanart_file:
-                    movie.fanart_file = pic_path
-                    actual_ext = os.path.splitext(pic_path)[1]
-                    movie.poster_file = os.path.splitext(movie.poster_file)[0] + actual_ext
-
-                # download_cover may choose a different extension from the source URL.
-                # Persist the actual paths before reporting success (also when move_files is off).
-                progress_event('output', save_dir=os.path.abspath(movie.save_dir), fanart_file=os.path.abspath(movie.fanart_file), poster_file=os.path.abspath(movie.poster_file))
+                inner_bar.set_description('下载封面图片')
+                progress_event('images', done=0, total=1, kind='cover', status='downloading')
                 try:
-                    process_poster(movie)
+                    if Cfg().summarizer.cover.highres:
+                        cover_dl = download_cover(movie.info.covers, movie.fanart_file, movie.info.big_covers, movie.info.dvdid or movie.info.cid)
+                    else:
+                        cover_dl = download_cover(movie.info.covers, movie.fanart_file, dvdid=movie.info.dvdid or movie.info.cid)
                 except Exception as e:
                     progress_event('images', done=0, total=1, kind='cover', status='failed', error=str(e))
                     raise
-                progress_event('images', done=1, total=1, kind='cover', status='completed')
-                check_step(True)
+                if not cover_dl:
+                    progress_event('images', done=0, total=1, kind='cover', status='failed', error='未能下载有效封面')
+                    # 图片源可能暂时不可访问，但元数据和文件整理仍可完成。
+                    # 保留结构化失败事件，由 JavSP WEB 提供后续图片重试。
+                    logger.warning('下载封面图片失败，已跳过封面处理并继续整理影片')
+                    inner_bar.update()
+                else:
+                    cover, pic_path = cover_dl
+                    # 确保实际下载的封面的url与即将写入到movie.info中的一致
+                    if cover != movie.info.cover:
+                        movie.info.cover = cover
+                    # 根据实际下载的封面的格式更新fanart/poster等图片的文件名
+                    if pic_path != movie.fanart_file:
+                        movie.fanart_file = pic_path
+                        actual_ext = os.path.splitext(pic_path)[1]
+                        movie.poster_file = os.path.splitext(movie.poster_file)[0] + actual_ext
 
-            if Cfg().summarizer.extra_fanarts.enabled:
-                scrape_interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
-                inner_bar.set_description('下载剧照')
-                if movie.info.preview_pics:
-                    progress_event('images', done=0, total=len(movie.info.preview_pics), kind='fanart')
-                    extrafanartdir = movie.save_dir + '/extrafanart'
-                    os.makedirs(extrafanartdir, exist_ok=True)
-                    for (id, pic_url) in enumerate(movie.info.preview_pics):
-                        inner_bar.set_description(f"Downloading extrafanart {id} from url: {pic_url}")
-                        progress_event('images', done=id, total=len(movie.info.preview_pics), kind='fanart', status='downloading', current=id + 1)
-                                                                                                                                
-                        fanart_destination = f"{extrafanartdir}/{id}.png"
-                        try:
-                            info = download(pic_url, fanart_destination)
-                            if valid_pic(fanart_destination):
-                                filesize = get_fmt_size(fanart_destination)
-                                width, height = get_pic_size(fanart_destination)
-                                elapsed = time.strftime("%M:%S", time.gmtime((info or {}).get('elapsed') or 0))
-                                speed = get_fmt_size((info or {}).get('rate')) + '/s'
-                                logger.info(f"已下载剧照 {id + 1}/{len(movie.info.preview_pics)}: {width}x{height}, {filesize} [{elapsed}, {speed}]")
-                                progress_event('images', done=id + 1, total=len(movie.info.preview_pics), kind='fanart', status='completed', current=id + 1)
-                            else:
-                                progress_event('images', done=id, total=len(movie.info.preview_pics), kind='fanart', status='failed', current=id + 1, error='下载的剧照文件无效')
-                                logger.warning(f"下载剧照 {id + 1}/{len(movie.info.preview_pics)} 失败，已跳过: {pic_url}")
-                        except Exception as e:
-                            progress_event('images', done=id, total=len(movie.info.preview_pics), kind='fanart', status='failed', current=id + 1, error=str(e))
-                            logger.warning(f"下载剧照 {id + 1}/{len(movie.info.preview_pics)} 失败，已跳过: {pic_url} ({e})")
-                        progress_event('images', done=id + 1, total=len(movie.info.preview_pics), kind='fanart')
-                        time.sleep(scrape_interval)
-                check_step(True)
+                    # download_cover may choose a different extension from the source URL.
+                    # Persist the actual paths before reporting success (also when move_files is off).
+                    progress_event('output', save_dir=transaction.final_path(movie.save_dir), fanart_file=transaction.final_path(movie.fanart_file), poster_file=transaction.final_path(movie.poster_file))
+                    try:
+                        process_poster(movie)
+                    except Exception as e:
+                        progress_event('images', done=0, total=1, kind='cover', status='failed', error=str(e))
+                        raise
+                    progress_event('images', done=1, total=1, kind='cover', status='completed')
+                    check_step(True)
 
-            inner_bar.set_description('写入NFO')
-            if Cfg().summarizer.extra_fanarts.enabled and movie.info.preview_pics:
-                progress_event('images', done=len(movie.info.preview_pics), total=len(movie.info.preview_pics), kind='fanart')
-            write_nfo(movie.info, movie.nfo_file)
-            check_step(True)
-            if Cfg().summarizer.move_files:
-                inner_bar.set_description('移动影片文件')
-                movie.rename_files(Cfg().summarizer.path.hard_link, policy)
+                if Cfg().summarizer.extra_fanarts.enabled:
+                    scrape_interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
+                    inner_bar.set_description('下载剧照')
+                    if movie.info.preview_pics:
+                        progress_event('images', done=0, total=len(movie.info.preview_pics), kind='fanart')
+                        extrafanartdir = movie.save_dir + '/extrafanart'
+                        os.makedirs(extrafanartdir, exist_ok=True)
+                        for (id, pic_url) in enumerate(movie.info.preview_pics):
+                            inner_bar.set_description(f"Downloading extrafanart {id} from url: {pic_url}")
+                            progress_event('images', done=id, total=len(movie.info.preview_pics), kind='fanart', status='downloading', current=id + 1)
+
+                            fanart_destination = f"{extrafanartdir}/{id}.png"
+                            try:
+                                info = download(pic_url, fanart_destination)
+                                if valid_pic(fanart_destination):
+                                    filesize = get_fmt_size(fanart_destination)
+                                    width, height = get_pic_size(fanart_destination)
+                                    elapsed = time.strftime("%M:%S", time.gmtime((info or {}).get('elapsed') or 0))
+                                    speed = get_fmt_size((info or {}).get('rate')) + '/s'
+                                    logger.info(f"已下载剧照 {id + 1}/{len(movie.info.preview_pics)}: {width}x{height}, {filesize} [{elapsed}, {speed}]")
+                                    progress_event('images', done=id + 1, total=len(movie.info.preview_pics), kind='fanart', status='completed', current=id + 1)
+                                else:
+                                    progress_event('images', done=id, total=len(movie.info.preview_pics), kind='fanart', status='failed', current=id + 1, error='下载的剧照文件无效')
+                                    logger.warning(f"下载剧照 {id + 1}/{len(movie.info.preview_pics)} 失败，已跳过: {pic_url}")
+                            except Exception as e:
+                                progress_event('images', done=id, total=len(movie.info.preview_pics), kind='fanart', status='failed', current=id + 1, error=str(e))
+                                logger.warning(f"下载剧照 {id + 1}/{len(movie.info.preview_pics)} 失败，已跳过: {pic_url} ({e})")
+                            progress_event('images', done=id + 1, total=len(movie.info.preview_pics), kind='fanart')
+                            time.sleep(scrape_interval)
+                    check_step(True)
+
+                inner_bar.set_description('写入NFO')
+                if Cfg().summarizer.extra_fanarts.enabled and movie.info.preview_pics:
+                    progress_event('images', done=len(movie.info.preview_pics), total=len(movie.info.preview_pics), kind='fanart')
+                write_nfo(movie.info, movie.nfo_file)
                 check_step(True)
-                progress_event('file_organizer', original_files=list(movie.files), organized_files=list(getattr(movie, 'new_paths', []) or []), generated_files=[movie.nfo_file, movie.fanart_file, movie.poster_file], preexisting_output=movie.organization_preexisting, replaced_existing=movie.organization_replaced, policy=policy)
-                logger.info(f'整理完成，相关文件已保存到: {movie.save_dir}\n')
-            else:
-                logger.info(f'刮削完成，相关文件已保存到: {movie.nfo_file}\n')
+                if Cfg().summarizer.move_files:
+                    inner_bar.set_description('移动影片文件')
+                    transaction.organize(Cfg().summarizer.path.hard_link, policy)
+                    check_step(True)
+                    progress_event('file_organizer', original_files=list(movie.files), organized_files=list(getattr(movie, 'new_paths', []) or []), generated_files=[movie.nfo_file, movie.fanart_file, movie.poster_file], preexisting_output=movie.organization_preexisting, replaced_existing=movie.organization_replaced, policy=policy)
+                    logger.info(f'整理完成，相关文件已保存到: {movie.save_dir}\n')
+                else:
+                    transaction.organize(move=False)
+                    logger.info(f'刮削完成，相关文件已保存到: {movie.nfo_file}\n')
 
             if movie != all_movies[-1] and Cfg().crawler.sleep_after_scraping > Duration(0):
                 time.sleep(Cfg().crawler.sleep_after_scraping.total_seconds())
@@ -829,7 +876,7 @@ def get_pic_path(fanart_path, url):
     # 判断 url 是否带？后面的参数
     if '?' in pic_extend:
         pic_extend = pic_extend.split('?')[0]
-        
+
     pic_path = fanart_base + "." + pic_extend
     return pic_path
 

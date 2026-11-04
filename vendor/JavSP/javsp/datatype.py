@@ -193,7 +193,7 @@ class Movie:
         destinations = self.organization_paths()
         self.organization_replaced = False
         if include_assets or not hasattr(self, 'organization_preexisting'):
-            self.organization_preexisting = os.path.isdir(self.save_dir) and bool(os.listdir(self.save_dir))
+            self.organization_preexisting = os.path.isdir(self.save_dir) and any(not name.startswith(('.javsp-txn-', '.javsp-organize.lock')) for name in os.listdir(self.save_dir))
         for src, dst in zip(self.files, destinations):
             for existing_path in self.organization_conflicts(dst):
                 if not os.path.isfile(existing_path) or os.path.islink(existing_path):
@@ -229,63 +229,23 @@ class Movie:
         return True
 
     def rename_files(self, use_hardlink: bool = False, policy: str = 'never') -> None:
-        """根据命名规则移动（重命名）影片文件"""
-        def move_file(src:str, dst:str):
-            """移动（重命名）文件并记录信息到日志"""
-            abs_dst = os.path.abspath(dst)
-            if os.path.exists(abs_dst) and os.path.samefile(src, abs_dst):
-                return
-            if os.path.lexists(abs_dst):
-                raise FileExistsError(f'File exists: {abs_dst}')
-            if (use_hardlink):
-                os.link(src, abs_dst)
-            else:
-                shutil.move(src, abs_dst)
+        """Publish an entire movie through a recoverable, exclusive transaction."""
+        from javsp.organization import MovieTransaction
+        transaction = getattr(self, '_organization_transaction', None)
+        if transaction is not None:
+            transaction.organize(use_hardlink, policy)
+        else:
+            with MovieTransaction(self, policy) as transaction:
+                if not self.prepare_organization(policy, include_assets=False):
+                    return
+                transaction.organize(use_hardlink, policy)
+        for source, destination in zip(self.files, self.new_paths):
             try:
-                src_rel = os.path.relpath(src)
+                relative = os.path.relpath(source)
             except ValueError:
-                # Windows paths on another drive have no relative form.
-                src_rel = os.path.abspath(src)
-            dst_name = os.path.basename(dst)
-            logger.info(f"重命名文件: '{src_rel}' -> '...{os.sep}{dst_name}'")
-            # 目前StreamHandler并未设置filter，为了避免显示中出现重复的日志，这里暂时只能用debug级别
-            filemove_logger.debug(f'移动（重命名）文件: \n  原路径: "{src}"\n  新路径: "{abs_dst}"')
-
-        new_paths = self.organization_paths()
-        dir = os.path.dirname(self.files[0])
-        if not self.prepare_organization(policy, include_assets=False):
-            return
-        # Keep replaced videos until every part is successfully organized.
-        import tempfile
-        backups, moved = [], []
-        try:
-            for fullpath, newpath in zip(self.files, new_paths):
-                if os.path.exists(newpath) and os.path.samefile(fullpath, newpath):
-                    continue
-                for existing_path in self.organization_conflicts(newpath):
-                    if os.path.samefile(fullpath, existing_path):
-                        continue
-                    fd, backup = tempfile.mkstemp(prefix='.javsp-backup-', dir=self.save_dir)
-                    os.close(fd)
-                    os.replace(existing_path, backup)
-                    backups.append((backup, existing_path))
-                move_file(fullpath, newpath)
-                moved.append((fullpath, newpath))
-        except Exception:
-            for original, organized in reversed(moved):
-                if use_hardlink:
-                    os.unlink(organized)
-                else:
-                    shutil.move(organized, original)
-            for backup, destination in reversed(backups):
-                os.replace(backup, destination)
-            raise
-        for backup, _ in backups:
-            os.unlink(backup)
-        self.new_paths = new_paths
-        if os.path.isdir(dir) and len(os.listdir(dir)) == 0:
-            #如果移动文件后目录为空则删除该目录
-            os.rmdir(dir)
+                relative = os.path.abspath(source)
+            logger.info(f"重命名文件: '{relative}' -> '{os.path.basename(destination)}'")
+            filemove_logger.debug(f'移动（重命名）文件: {source} -> {destination}')
 
 
 class GenreMap(dict):

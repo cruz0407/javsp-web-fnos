@@ -16,6 +16,7 @@ __all__ = ['translate', 'translate_movie_info']
 from javsp.config import BaiduTranslateEngine, BingTranslateEngine, Cfg, ClaudeTranslateEngine, GoogleTranslateEngine, OpenAITranslateEngine, TranslateEngine
 from javsp.datatype import MovieInfo
 from javsp.web.base import read_proxy
+from javsp.network_budget import bounded_request, network_deadline, deadline_sleep
 
 
 logger = logging.getLogger(__name__)
@@ -160,8 +161,8 @@ def baidu_translate(texts, app_id, api_key, to='zh'):
     last_access = getattr(baidu_translate, '_last_access', -1)
     wait = 1.0 - (now - last_access)
     if wait > 0:
-        time.sleep(wait)
-    r = requests.post(api_url, params=payload, headers=headers)
+        deadline_sleep(wait)
+    r = bounded_request(requests.post, api_url, params=payload, headers=headers)
     result = r.json()
     baidu_translate._last_access = time.perf_counter()
     return result
@@ -178,32 +179,28 @@ def bing_translate(texts, api_key, to='zh-Hans'):
         'X-ClientTraceId': str(uuid.uuid4())
     }
     body = [{'text': texts}]
-    r = requests.post(api_url, params=params, headers=headers, json=body)
+    r = bounded_request(requests.post, api_url, params=params, headers=headers, json=body)
     result = r.json()
     return result
 
 
-_google_trans_wait = 60
 def google_trans(texts, to='zh_CN'):
-    """使用Google翻译文本（默认翻译为简体中文）"""
-    # API: https://www.jianshu.com/p/ce35d89c25c3
-    # client参数的选择: https://github.com/lmk123/crx-selection-translate/issues/223#issue-184432017
-    global _google_trans_wait
-    url = f"https://translate.google.com.hk/translate_a/single?client=gtx&dt=t&dj=1&ie=UTF-8&sl=auto&tl={to}&q={texts}"
-    proxies = read_proxy()
-    r = requests.get(url, proxies=proxies)
-    while r.status_code == 429:
-        logger.warning(f"HTTP {r.status_code}: {r.reason}: Google翻译请求超限，将等待{_google_trans_wait}秒后重试")
-        time.sleep(_google_trans_wait)
-        r = requests.get(url, proxies=proxies)
-        if r.status_code == 429:
-            _google_trans_wait += random.randint(60, 90)
-    if r.status_code == 200:
-        result = r.json()
-    else:
-        result = {'error_code': r.status_code, 'error_msg': r.reason}
-    time.sleep(4) # Google翻译的API有QPS限制，因此需要等待一段时间
-    return result
+    """Translate with at most three attempts inside one finite deadline."""
+    url = 'https://translate.google.com.hk/translate_a/single'
+    params = {'client': 'gtx', 'dt': 't', 'dj': '1', 'ie': 'UTF-8', 'sl': 'auto', 'tl': to, 'q': texts}
+    with network_deadline(60):
+        for attempt in range(3):
+            response = bounded_request(requests.get, url, proxies=read_proxy(), params=params)
+            if response.status_code != 429 or attempt == 2:
+                if response.status_code == 200:
+                    result = response.json()
+                    deadline_sleep(4)
+                    return result
+                return {'error_code': response.status_code, 'error_msg': response.reason}
+            wait = 2 ** attempt
+            logger.warning('Google translation rate limited; retrying in %s seconds', wait)
+            deadline_sleep(wait)
+
 
 def claude_translate(texts, api_key, to="zh_CN"):
     """使用Claude翻译文本（默认翻译为简体中文）"""
@@ -219,7 +216,7 @@ def claude_translate(texts, api_key, to="zh_CN"):
         "max_tokens": 1024,
         "messages": [{"role": "user", "content": texts}],
     }
-    r = requests.post(api_url, headers=headers, json=data)
+    r = bounded_request(requests.post, api_url, headers=headers, json=data)
     if r.status_code == 200:
         result = r.json().get("content", [{}])[0].get("text", "").strip()
     else:
@@ -251,7 +248,7 @@ def openai_translate(texts, url: Url, api_key: str, model: str, to="zh_CN"):
          "temperature": 0,
          "max_tokens": 1024,
     }
-    r = requests.post(api_url, headers=headers, json=data)
+    r = bounded_request(requests.post, api_url, headers=headers, json=data)
     if r.status_code == 200:
         if 'error' in r.json():
             result = {

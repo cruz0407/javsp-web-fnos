@@ -355,14 +355,14 @@ def _progress_from_logs(lines: list[str]) -> dict:
                 images["fanart_failures"] = []
             elif stage == "crawler" and event.get("name"):
                 crawler_name = str(event["name"]).removeprefix("javsp.web.")
-                status_labels = {"success": "完成", "failed": "失败", "not_found": "未找到", "duplicate": "重复"}
+                status_labels = {"success": "完成", "failed": "失败", "timeout": "失败", "not_found": "未找到", "duplicate": "重复"}
                 if event.get("status") == "retrying":
                     crawlers[crawler_name] = f"重试 {event.get('attempt', 0)}/{event.get('total', '?')}"
                 else:
                     crawlers[crawler_name] = status_labels.get(event.get("status"), "抓取中")
                 crawler_details[crawler_name] = {key: value for key, value in event.items() if key in {"status", "dvdid", "title", "url", "reason", "attempt", "total"} and value not in (None, "")}
             elif stage == "metadata":
-                metadata = {key: value for key, value in event.items() if key in {"dvdid", "title", "actress", "director", "producer", "publisher", "publish_date"}}
+                metadata = {key: value for key, value in event.items() if key in {"dvdid", "title", "actress", "director", "producer", "publisher", "publish_date", "field_sources"}}
             elif stage == "image_sources":
                 image_sources = {"cover_urls": list(event.get("cover_urls") or []), "preview_pics": list(event.get("preview_pics") or [])}
             elif stage == "output":
@@ -497,7 +497,7 @@ def _progress_event_message(event: dict) -> str | None:
         return f"全部任务完成，共处理 {event.get('total', 0)} 部影片"
     if stage == "crawler":
         name = str(event.get("name") or "").removeprefix("javsp.web.")
-        labels = {"running": "开始抓取", "success": "抓取完成", "failed": "抓取失败", "not_found": "未找到影片", "duplicate": "发现重复结果"}
+        labels = {"running": "开始抓取", "success": "抓取完成", "failed": "抓取失败", "timeout": "抓取超时", "not_found": "未找到影片", "duplicate": "发现重复结果"}
         if status == "retrying":
             return f"{name}: 网络异常，正在重试（{event.get('attempt', 0)}/{event.get('total', '?')}）"
         if not name:
@@ -1121,7 +1121,10 @@ def _prepare_tasks(
             on_progress(count, message)
 
     progress(0, "正在检查输入路径")
+    from .scrape_status import internal_media_path
     input_path = Path(os.path.abspath(os.path.expanduser(input_directory.strip())))
+    if internal_media_path(input_path) or any(internal_media_path(p) for p in input_files or []):
+        raise ValueError('整理事务/恢复目录不能作为影片输入，请先恢复对应任务')
     if input_files is None and not input_path.exists():
         raise ValueError("输入路径不存在")
     snapshot = _preset_config_data(preset_id)
@@ -1171,6 +1174,7 @@ def _prepare_tasks(
     try:
         candidates = (Path(os.path.abspath(os.path.expanduser(p.strip()))) for p in input_files) if input_files is not None else input_path.rglob("*")
         for item in candidates:
+            if internal_media_path(item):continue
             progress(len(video_files), f"正在扫描，已发现 {len(video_files)} 个视频文件")
             # Check suffix first to avoid a remote stat for every non-video.
             if item.suffix.lower() in _VIDEO_EXTENSIONS and item.is_file():

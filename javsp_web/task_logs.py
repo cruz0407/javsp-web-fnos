@@ -116,8 +116,8 @@ def build_log_entries(lines: list[str], status: str = "", error: str = "", image
                 put("metadata", "process", f"{event.get('dvdid') or '影片'}" + (f" · {title}" if title else " · 已识别番号"), "success" if title else "info")
             elif stage == "crawler":
                 name = str(event.get("name") or "").removeprefix("javsp.web.")
-                labels = {"running": "抓取中", "success": "已取得资料", "failed": "失败", "not_found": "未找到", "duplicate": "存在多个匹配结果", "retrying": "正在重试"}
-                level = {"running": "running", "retrying": "running", "success": "success", "failed": "warning", "not_found": "muted", "duplicate": "warning"}.get(state, "info")
+                labels = {"running": "抓取中", "success": "已取得资料", "failed": "失败", "timeout": "抓取超时", "not_found": "未找到", "duplicate": "存在多个匹配结果", "retrying": "正在重试"}
+                level = {"running": "running", "retrying": "running", "success": "success", "failed": "warning", "timeout": "warning", "not_found": "muted", "duplicate": "warning"}.get(state, "info")
                 detail = readable_error(event["reason"]) if event.get("reason") and state != "not_found" else ""
                 if state == "retrying":
                     detail = f"第 {event.get('attempt', 1)} 次重试 · {detail}"
