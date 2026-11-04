@@ -75,6 +75,11 @@
         <div class="fdb-editor-footer"><button type="button" class="workspace-text-button" id="fdb-reload">重新读取此记录</button><button type="button" class="button secondary" id="fdb-back" hidden>返回编辑</button><button type="submit" class="button primary" id="fdb-submit">预览修改</button></div>
       </form>
     </dialog>
+    <dialog id="fdb-delete-dialog" class="app-dialog fdb-delete-dialog" aria-labelledby="fdb-delete-title">
+      <div class="fdb-editor-heading"><div><span class="console-kicker">数据库记录</span><h2 id="fdb-delete-title">删除整条记录</h2></div><button type="button" class="icon-button" id="fdb-delete-close" aria-label="关闭删除确认">关闭 ×</button></div>
+      <div class="fdb-editor-body"><p class="fdb-hint">将删除以下数据库记录，并清理下列关联。视频、NFO、封面和剧照文件均保留。</p><dl id="fdb-delete-target" class="fdb-delete-target"></dl><div id="fdb-delete-related" class="fdb-delete-related"></div><p class="muted">删除前自动备份。后续在飞牛影视重新扫描时，条目可能再次入库。</p><p id="fdb-delete-message" class="fdb-message" role="status" aria-live="polite"></p></div>
+      <div class="fdb-editor-footer"><button class="button secondary" type="button" id="fdb-delete-cancel">取消</button><button class="button fdb-danger" type="button" id="fdb-delete-confirm">删除数据库记录</button></div>
+    </dialog>
   </div>
   <div data-bridge-panel="logs" hidden><article class="panel"><div class="panel-heading"><div><h2>运行日志</h2><p class="muted">显示最近 200 行；向上阅读时保留滚动位置。</p></div><button class="button secondary" id="bridge-refresh" type="button">刷新状态与日志</button></div><p id="bridge-log-message" class="muted" role="status"></p><pre class="bridge-logs" id="bridge-logs" aria-label="飞牛同步日志">暂无日志</pre></article></div>
 </section>

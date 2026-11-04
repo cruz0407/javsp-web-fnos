@@ -9,6 +9,7 @@ from fastapi.responses import RedirectResponse
 from .auth import current_user, require_admin
 from .fnos_bridge import manager
 from .fnos_bridge import database
+from .fnos_bridge import database_delete
 
 router = APIRouter()
 
@@ -45,6 +46,20 @@ def database_save(payload: dict[str, Any] = Body(...), _: dict = Depends(require
     result = database_action(lambda: manager.edit_database(lambda path: database.update(path,**payload)))
     if result['changed']:
         manager.log('[INFO] 编辑 %s · 记录 %s · 操作者 %s · %s · 备份 %s' % (payload['table'], payload['key'], _.get('username',''), ', '.join(result['changed']), result['backup']))
+    return result
+
+
+@router.get('/api/fnos-bridge/database/delete-preview')
+def database_delete_preview(table: str = Query(max_length=200), key: str = Query(max_length=500), _: dict = Depends(require_admin)) -> dict:
+    return database_action(lambda: database_delete.preview(manager.settings().trim_db,table,key))
+
+
+@router.delete('/api/fnos-bridge/database/record')
+def database_delete_record(payload: dict[str, Any] = Body(...), _: dict = Depends(require_admin)) -> dict:
+    if set(payload)!={'table','key','revision'} or not all(isinstance(v,str) and 0<len(v)<=500 for v in payload.values()):
+        raise HTTPException(status_code=400, detail='删除请求格式不正确。')
+    result=database_action(lambda:manager.edit_database(lambda path:database_delete.delete(path,**payload)))
+    manager.log('[INFO] 删除数据库记录 %s · %s · 操作者 %s · 清理关联 %s 条 · 备份 %s' % (payload['table'],payload['key'],_.get('username',''),result['related_deleted'],result['backup']))
     return result
 
 

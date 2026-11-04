@@ -115,16 +115,19 @@ def browse(path, table, q='', limit=25, offset=0, sort='', direction='asc'):
         ordering = ','.join(quote(name) + (' DESC' if direction=='desc' else ' ASC') for name in order)
         rows = conn.execute('SELECT * FROM ' + quote(table) + where + (' ORDER BY ' + ordering if ordering else '') + ' LIMIT ? OFFSET ?', [*params,limit,offset]).fetchall()
         editable = any(c['editable'] for c in columns)
-        result = [{'values':{k:visible(row[k]) for k in row.keys()}, 'key':row['guid'] if editable and row['guid'] is not None else None} for row in rows]
-        return {'table':table, 'columns':columns, 'rows':result, 'total':total, 'offset':offset, 'limit':limit, 'editable':editable,
+        deletable = table in EDITABLE and 'guid' in names
+        result = [{'values':{k:visible(row[k]) for k in row.keys()}, 'key':row['guid'] if (editable or deletable) and row['guid'] is not None else None} for row in rows]
+        return {'table':table, 'columns':columns, 'rows':result, 'total':total, 'offset':offset, 'limit':limit, 'editable':editable, 'deletable':deletable,
                 'readonly_reason':'' if editable else '此表只读；仅影片与演员的资料字段支持编辑。'}
 
 
-def get_row(conn, table, key):
+def get_row(conn, table, key, require_editable=True):
     if table not in EDITABLE:
         raise DatabaseError('此表只读。')
     columns = columns_for(conn, table)
-    if not any(c['editable'] for c in columns):
+    if 'guid' not in {c['name'] for c in columns}:
+        raise DatabaseError('此表没有可定位的 guid，禁止操作。')
+    if require_editable and not any(c['editable'] for c in columns):
         raise DatabaseError('此表没有可编辑的资料字段。')
     rows = conn.execute('SELECT * FROM ' + quote(table) + ' WHERE "guid" = ? LIMIT 2', (key,)).fetchall()
     if not rows:

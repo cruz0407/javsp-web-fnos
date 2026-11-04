@@ -34,6 +34,14 @@
   const databaseVersions=new Map();
   const dbColumns=table=>Object.entries(table.fields).map(([name,editable])=>({name,editable,nullable:name!=='guid',type:['runtime','adult','gender','update_time'].includes(name)?'INTEGER':'TEXT'}));
   const dbRecord=(name,row)=>({table:name,key:row.guid,revision:String(databaseVersions.get(row.guid)||1),columns:dbColumns(databaseTables[name]),values:row});
+  function dbDeletePlan(name,key){
+    const row=databaseTables[name]?.rows.find(r=>r.guid===key);
+    if(!row||!['item','person'].includes(name))return null;
+    const links=name==='item'?[['item_person','item_guid'],['item_tag','item_guid']]:[['item_person','person_guid']];
+    const related=links.map(([table,column])=>({table,column,count:databaseTables[table].rows.filter(r=>r[column]===key).length}));
+    const revision=JSON.stringify([databaseVersions.get(key)||1,...links.map(([table,column])=>databaseTables[table].rows.filter(r=>r[column]===key))]);
+    return {table:name,key,revision,title:row.title||row.name,path:row.path||null,related,allowed:true,blocked:[]};
+  }
   const presets = [{ id: 'default', name: '默认预设', mode: 'form', form_values: copy(seed.config), content: seed.config_yaml, task_concurrency: 1 }];
   let settings = copy(seed.ai);
   let skills = copy(seed.skills);
@@ -93,11 +101,20 @@
       const q=(url.searchParams.get('q')||'').toLowerCase();const offset=Number(url.searchParams.get('offset')||0);const limit=Number(url.searchParams.get('limit')||25);const sort=url.searchParams.get('sort')||'guid';
       const rows=table.rows.filter(row=>Object.values(row).some(value=>String(value??'').toLowerCase().includes(q))).sort((a,b)=>String(a[sort]??'').localeCompare(String(b[sort]??''),'zh-CN',{numeric:true})*(url.searchParams.get('direction')==='desc'?-1:1));
       const editable=Object.values(table.fields).some(Boolean);
-      return json({table:name,columns:dbColumns(table),rows:rows.slice(offset,offset+limit).map(row=>({values:row,key:row.guid||null})),total:rows.length,offset,limit,editable,readonly_reason:'此表只读；仅影片与演员的资料字段支持编辑。'});
+      return json({table:name,columns:dbColumns(table),rows:rows.slice(offset,offset+limit).map(row=>({values:row,key:row.guid||null})),total:rows.length,offset,limit,editable,deletable:['item','person'].includes(name),readonly_reason:'此表只读；仅影片与演员的资料字段支持编辑。'});
     }
+    if(path === '/api/fnos-bridge/database/delete-preview')return json(dbDeletePlan(url.searchParams.get('table'),url.searchParams.get('key'))||{detail:'此记录不可删除。'},dbDeletePlan(url.searchParams.get('table'),url.searchParams.get('key'))?200:400);
     if (path === '/api/fnos-bridge/database/record') {
-      const name=method==='PATCH'?body.table:url.searchParams.get('table');const key=method==='PATCH'?body.key:url.searchParams.get('key');const table=databaseTables[name];const row=table?.rows.find(r=>r.guid===key);
+      const mutation=['PATCH','DELETE'].includes(method);
+      const name=mutation?body.table:url.searchParams.get('table');const key=mutation?body.key:url.searchParams.get('key');const table=databaseTables[name];const row=table?.rows.find(r=>r.guid===key);
       if(!row)return json({detail:'记录不存在。'},404);
+      if(method==='DELETE'){
+        const plan=dbDeletePlan(name,key);if(!plan)return json({detail:'此表只读。'},400);
+        if(plan.revision!==body.revision)return json({detail:'记录或关联已变化，请关闭并重新预览。'},409);
+        table.rows.splice(table.rows.indexOf(row),1);
+        for(const r of plan.related)databaseTables[r.table].rows=databaseTables[r.table].rows.filter(row=>row[r.column]!==key);
+        return json({deleted:1,table:name,key,related_deleted:plan.related.reduce((n,r)=>n+r.count,0),backup:'/data/fnos_database_backups/delete-demo.bak（模拟）'});
+      }
       if(method==='PATCH'){
         if(body.revision!==String(databaseVersions.get(key)||1))return json({detail:'记录已发生变化，请重新读取后再修改。'},409);
         if(Object.keys(body.changes||{}).some(k=>!table.fields[k]))return json({detail:'字段不允许修改。'},400);

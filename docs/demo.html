@@ -9,19 +9,19 @@
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=2">
   <title>交互示例 | JavSP WEB</title>
 
-    <link rel="stylesheet" href="assets/theme.css?v=a28da1e378e0">
-  <link rel="stylesheet" href="assets/app.css?v=a28da1e378e0">
-  <link rel="stylesheet" href="assets/overrides.css?v=a28da1e378e0">
-  <link rel="stylesheet" href="assets/cinema.css?v=a28da1e378e0">
-  <link rel="stylesheet" href="assets/console.css?v=a28da1e378e0">
-  <link rel="stylesheet" href="assets/scrape-workspace.css?v=a28da1e378e0">
-  <link rel="stylesheet" href="assets/film-detail.css?v=a28da1e378e0">
-  <link rel="stylesheet" href="assets/fnos-database.css?v=a28da1e378e0">
-<link rel="stylesheet" href="demo.css?v=a28da1e378e0">
+    <link rel="stylesheet" href="assets/theme.css?v=425693b8b0db">
+  <link rel="stylesheet" href="assets/app.css?v=425693b8b0db">
+  <link rel="stylesheet" href="assets/overrides.css?v=425693b8b0db">
+  <link rel="stylesheet" href="assets/cinema.css?v=425693b8b0db">
+  <link rel="stylesheet" href="assets/console.css?v=425693b8b0db">
+  <link rel="stylesheet" href="assets/scrape-workspace.css?v=425693b8b0db">
+  <link rel="stylesheet" href="assets/film-detail.css?v=425693b8b0db">
+  <link rel="stylesheet" href="assets/fnos-database.css?v=425693b8b0db">
+<link rel="stylesheet" href="demo.css?v=425693b8b0db">
 </head>
 <body class="demo-mode">
-<script src="demo-seed.js?v=a28da1e378e0"></script>
-<script src="demo-mock.js?v=a28da1e378e0"></script>
+<script src="demo-seed.js?v=425693b8b0db"></script>
+<script src="demo-mock.js?v=425693b8b0db"></script>
   <script>try{if(localStorage.getItem('javsp-web.privacy-mode')==='1')document.documentElement.dataset.privacyMode='1';}catch(e){}</script>
   <div class="app-shell">
     <a class="console-skip-link" href="#main-content">跳到主要内容</a>
@@ -118,6 +118,11 @@
         </div>
         <div class="fdb-editor-footer"><button type="button" class="workspace-text-button" id="fdb-reload">重新读取此记录</button><button type="button" class="button secondary" id="fdb-back" hidden>返回编辑</button><button type="submit" class="button primary" id="fdb-submit">预览修改</button></div>
       </form>
+    </dialog>
+    <dialog id="fdb-delete-dialog" class="app-dialog fdb-delete-dialog" aria-labelledby="fdb-delete-title">
+      <div class="fdb-editor-heading"><div><span class="console-kicker">数据库记录</span><h2 id="fdb-delete-title">删除整条记录</h2></div><button type="button" class="icon-button" id="fdb-delete-close" aria-label="关闭删除确认">关闭 ×</button></div>
+      <div class="fdb-editor-body"><p class="fdb-hint">将删除以下数据库记录，并清理下列关联。视频、NFO、封面和剧照文件均保留。</p><dl id="fdb-delete-target" class="fdb-delete-target"></dl><div id="fdb-delete-related" class="fdb-delete-related"></div><p class="muted">删除前自动备份。后续在飞牛影视重新扫描时，条目可能再次入库。</p><p id="fdb-delete-message" class="fdb-message" role="status" aria-live="polite"></p></div>
+      <div class="fdb-editor-footer"><button class="button secondary" type="button" id="fdb-delete-cancel">取消</button><button class="button fdb-danger" type="button" id="fdb-delete-confirm">删除数据库记录</button></div>
     </dialog>
   </div>
   <div data-bridge-panel="logs" hidden><article class="panel"><div class="panel-heading"><div><h2>运行日志</h2><p class="muted">显示最近 200 行；向上阅读时保留滚动位置。</p></div><button class="button secondary" id="bridge-refresh" type="button">刷新状态与日志</button></div><p id="bridge-log-message" class="muted" role="status"></p><pre class="bridge-logs" id="bridge-logs" aria-label="飞牛同步日志">暂无日志</pre></article></div>
@@ -272,17 +277,17 @@
       <button id="update-overlay-close" class="button secondary" type="button" hidden>关闭提示</button>
     </div>
   </div>
-  <script src="assets/theme.js?v=a28da1e378e0"></script>
-  <script src="assets/markdown-it.min.js?v=a28da1e378e0"></script>
-  <script src="assets/comment-markdown.js?v=a28da1e378e0"></script>
-  <script src="assets/community.js?v=a28da1e378e0"></script>
-  <script src="assets/console.js?v=a28da1e378e0"></script>
-  <script src="assets/fnos-bridge.js?v=a28da1e378e0"></script>
-  <script src="assets/fnos-database.js?v=a28da1e378e0"></script>
-  <script src="assets/scrape-workspace.js?v=a28da1e378e0"></script>
-  <script src="assets/film-detail.js?v=a28da1e378e0"></script>
-  <script src="assets/demo-app.js?v=a28da1e378e0"></script>
-  <script src="assets/ai-markdown.js?v=a28da1e378e0"></script>
-  <script src="assets/ai.js?v=a28da1e378e0"></script>
+  <script src="assets/theme.js?v=425693b8b0db"></script>
+  <script src="assets/markdown-it.min.js?v=425693b8b0db"></script>
+  <script src="assets/comment-markdown.js?v=425693b8b0db"></script>
+  <script src="assets/community.js?v=425693b8b0db"></script>
+  <script src="assets/console.js?v=425693b8b0db"></script>
+  <script src="assets/fnos-bridge.js?v=425693b8b0db"></script>
+  <script src="assets/fnos-database.js?v=425693b8b0db"></script>
+  <script src="assets/scrape-workspace.js?v=425693b8b0db"></script>
+  <script src="assets/film-detail.js?v=425693b8b0db"></script>
+  <script src="assets/demo-app.js?v=425693b8b0db"></script>
+  <script src="assets/ai-markdown.js?v=425693b8b0db"></script>
+  <script src="assets/ai.js?v=425693b8b0db"></script>
 </body>
 </html>
