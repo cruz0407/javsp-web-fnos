@@ -87,7 +87,21 @@ class BridgeManager:
 
     # ---------- 状态 ----------
 
+    def history(self) -> list[dict]:
+        from .history import load_runs
+        try:
+            records=load_runs()
+            with self._lock:
+                if self._last_run is None and records:
+                    self._last_run=records[0]
+            return records
+        except (OSError,ValueError) as exc:
+            self.log('[ERROR] 同步历史读取失败：%s' % exc)
+            return []
+
     def status(self) -> dict[str, Any]:
+        if self._last_run is None:
+            self.history()
         settings = self.settings()
         with self._lock:
             last_run = dict(self._last_run) if self._last_run else None
@@ -238,6 +252,11 @@ class BridgeManager:
                 result.update(self._last_run or {})
             finally:
                 with self._lock:
+                    from .history import append_run
+                    try:
+                        self._last_run=append_run(self._last_run or {})
+                    except (OSError,ValueError) as exc:
+                        self.log('[ERROR] 同步已结束，但历史保存失败：%s' % exc)
                     self._syncing = False
 
         thread = threading.Thread(target=worker, name="fnos-bridge-run", daemon=True)

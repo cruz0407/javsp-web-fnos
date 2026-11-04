@@ -14,7 +14,7 @@ class ScanCancelled(Exception):
 
 
 def submit_scan(input_directory: str, preset_id: str = "default", input_files: list[str] | None = None,
-                skip_scraped: bool = False) -> dict:
+                skip_scraped: bool = False, retry_of: str | None = None) -> dict:
     from . import tasks
 
     # abspath is lexical; exists/is_file/resolve may block on network mounts.
@@ -29,13 +29,19 @@ def submit_scan(input_directory: str, preset_id: str = "default", input_files: l
         "input_directory": paths[0], "input_files": paths if input_files is not None else None,
         "preset_id": preset_id, "preset_name": preset_id, "source": "manual",
         "skip_scraped": bool(skip_scraped),
+        "retry_of": retry_of,
         "status": "queued", "created_at": now_iso(), "started_at": None, "finished_at": None,
         "batch_id": task_id, "task_concurrency": 1, "size_bytes": 0, "error": None,
         "scan": {"discovered_files": 0, "created_tasks": 0, "message": "等待后台扫描；挂载盘响应较慢时请勿重复提交"},
         "log_tail": ["已接收扫描请求，等待后台读取目录或所选文件"],
     }
-    tasks._persist(task)
-    tasks._enqueue_task(task)
+    from .task_actions import active_records, scope_key
+    with tasks._queue_condition:
+        for active in active_records():
+            if active.get('task_type')=='scan' and scope_key(active)==scope_key(task):
+                return {**active,'reused':True,'stopping':active.get('status')=='cancelled'}
+        tasks._persist(task)
+        tasks._enqueue_task(task)
     return task
 
 
@@ -95,10 +101,14 @@ def run_scan(task: dict) -> None:
         # are mutually exclusive; restart sees either the scan or its children.
         with tasks._queue_condition:
             check_cancelled()
+            from .task_actions import filter_active_children
+            kept, skipped = filter_active_children(prepared)
+            discard_prepared(skipped)
+            prepared=kept
             count = len(prepared)
-            message = f"扫描完成，已创建 {count} 个影片任务（分 P 文件已合并）"
+            message = f"扫描完成，已创建 {count} 个影片任务（分 P 文件已合并），跳过 {len(skipped)} 个已在队列中的影片"
             task.update(status="succeeded", finished_at=now_iso())
-            task["scan"].update(created_tasks=count, discovered_files=sum(len(t.get("input_files") or [t["input_directory"]]) for t in prepared), message=message)
+            task["scan"].update(created_tasks=count, skipped_active=len(skipped), discovered_files=sum(len(t.get("input_files") or [t["input_directory"]]) for t in prepared), message=message)
             task["log_tail"].append(message)
             upsert_many([*prepared, task])
             committed = True

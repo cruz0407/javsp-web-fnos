@@ -22,6 +22,8 @@
   });
   const tasks = [makeTask('DEMO-001'), makeTask('DEMO-002', 'failed')];
   const pathHistories={};
+  const bridgeRuns=[{id:'demo-history-old',dry_run:true,updated:1,skipped:1,failed:0,finished_at:Date.now()/1000-86400,results_total:2,results:[{name:'DEMO-001',status:'完成',detail:'历史试运行（模拟，不写数据库）'},{name:'DEMO-002',status:'跳过',detail:'未在飞牛影视找到（模拟）'}]}];
+  function rememberBridgeRun(run){run.id=id();run.results_total=run.results?.length||0;bridgeRuns.unshift(copy(run));bridgeRuns.splice(20);return run;}
   const bridge = {running:true,syncing:false,enabled:true,auto_sync_pending:false,next_run_tz:'Asia/Shanghai',next_run_ts:Date.now()/1000+3600,last_run:null,
     settings:{media_dirs:['/video'],path_map:{'/video':'/vol1/1000/飞牛影视/11'},trim_db:'/trim/db/trimmedia.db',trim_img_dir:'/trim/img',cron:'5 2 * * *',http_timeout:25,proxy:'',enabled:true,auto_sync_after_scrape:true,overwrite:true,backup_db:true,sync_artwork:true,download_actor_images:true},
     preflight:{media_dirs:[{path:'/video',exists:true}],trim_db:{path:'/trim/db/trimmedia.db',exists:true},trim_img_dir:{path:'/trim/img',exists:true}}};
@@ -124,6 +126,7 @@
       return json(dbRecord(name,row));
     }
     if (path === '/api/fnos-bridge/status') return json(bridge);
+    if (path === '/api/fnos-bridge/history') return json({runs:bridgeRuns});
     if (path === '/api/fnos-bridge/logs') return json({logs:['[INFO] 飞牛同步演示：不会访问 NAS 或写入数据库。']});
     if (path === '/api/fnos-bridge/config') {
       if (method === 'PUT') {
@@ -135,7 +138,7 @@
       return json({settings:bridge.settings,preflight:bridge.preflight});
     }
     if (path === '/api/fnos-bridge/run') {
-      bridge.last_run={dry_run:!!body.dry_run,updated:1,skipped:1,failed:0,finished_at:Date.now()/1000,results:[{name:'DEMO-001',status:'完成',detail:'模拟匹配结果'},{name:'DEMO-002',status:'跳过',detail:'请先在飞牛影视扫描视频（演示）'}]};
+      bridge.last_run=rememberBridgeRun({dry_run:!!body.dry_run,updated:1,skipped:1,failed:0,finished_at:Date.now()/1000,results:[{name:'DEMO-001',status:'完成',detail:'模拟匹配结果'},{name:'DEMO-002',status:'跳过',detail:'请先在飞牛影视扫描视频（演示）'}]});
       return json({started:true,dry_run:!!body.dry_run});
     }
     if (path.startsWith('/api/auth/')) return denied();
@@ -185,8 +188,11 @@
       return json(publicConversation(conversation));
     }
     if (path === '/api/tasks' && method === 'POST') {
+      const duplicate=tasks.find(t=>['queued','running'].includes(t.status)&&t.input_directory===body.input_directory);
+      if(duplicate)return json({tasks:[duplicate],scan:false,count:1,reused:true},202);
       const task = makeTask((body.input_directory || 'DEMO-003').split(/[\\/]/).pop().replace(/\.[^.]+$/, '') || 'DEMO-003', 'queued');
       task.input_directory = body.input_directory;
+      task.input_files=body.input_files||null;task.preset_id=body.preset_id||'default';task.skip_scraped=body.skip_scraped!==false;
       task.log_entries=[{group:'process',level:'info',message:'已加入队列，等待整理（演示）'}];
       task.log_tail=['已加入队列，等待整理（演示）'];
       tasks.unshift(task);
@@ -195,7 +201,7 @@
         task.status = 'succeeded';task.log_tail.push('资料与 NFO 已生成（演示）');task.log_entries.push({group:'result',level:'success',message:'资料与 NFO 已生成（演示）'});
         if(bridge.settings.auto_sync_after_scrape){
           bridge.auto_sync_pending=true;
-          setTimeout(()=>{bridge.auto_sync_pending=false;bridge.last_run={dry_run:false,updated:1,skipped:0,failed:0,finished_at:Date.now()/1000,results:[{name:task.file_name,status:'完成',detail:'刮削后自动同步（模拟结果）'}]};},1500);
+          setTimeout(()=>{bridge.auto_sync_pending=false;bridge.last_run=rememberBridgeRun({dry_run:false,updated:1,skipped:0,failed:0,finished_at:Date.now()/1000,results:[{name:task.file_name,status:'完成',detail:'刮削后自动同步（模拟结果）'}]});},1500);
         }
       } }, 2500);
       return json({ scan: false, count: 1, task_id: task.id }, 202);
@@ -227,6 +233,15 @@
       for(const item of removed)tasks.splice(tasks.indexOf(item),1);
       return json({deleted:removed.length,deleted_ids:removed.map(item=>item.id),skipped:completed.length-removed.length});
     }
+    if(path==='/api/tasks/retry-batch'&&method==='POST'){
+      const created=[],skipped=[];
+      for(const key of [...new Set(body.ids||[])]){
+        const original=tasks.find(t=>t.id===key);
+        if(!original||!['failed','cancelled'].includes(original.status)||original.retry_task_id){skipped.push({id:key,name:original?.file_name,reason:'状态已变化或已提交重试'});continue;}
+        const task=makeTask(original.name,'queued');task.input_directory=original.input_directory;task.input_files=original.input_files;task.preset_id=original.preset_id;task.skip_scraped=false;task.retry_of=key;original.retry_task_id=task.id;tasks.unshift(task);created.push(task);
+      }
+      return json({tasks:created,count:created.length,skipped,scan:true},202);
+    }
     if (path.startsWith('/api/tasks/')) {
       const task = tasks.find(item => item.id === path.split('/')[3]);
       if (!task) return json({ detail: '任务不存在' }, 404);
@@ -244,6 +259,11 @@
       return saveCollection(presets, path, body, method);
     }
     if (path === '/api/config') return json({ content: seed.config_yaml });
+    if(path==='/api/scrape-status'){
+      const paths=body.input_files||(/\.(mkv|mp4)$/i.test(body.path||'')?[body.path]:['/video/待整理/DEMO-001.mkv','/video/待整理/DEMO-002.mkv']);
+      const items=paths.map(p=>({path:p,name:p.split('/').pop(),scraped:p.includes('DEMO-002'),nfo:p.includes('DEMO-002')?p.replace(/\.[^.]+$/,'.nfo'):''}));const scraped=items.filter(t=>t.scraped).length;
+      return json({path:body.path,total:items.length,scraped,unscraped:items.length-scraped,items,error:''});
+    }
     if (path === '/api/path/select') return json({ path: '/video/待整理' });
     if (path === '/api/path-history') {
       if (method === 'PUT') {

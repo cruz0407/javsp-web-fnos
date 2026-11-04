@@ -69,10 +69,16 @@ def _video_files(target: Path) -> tuple[list[Path], str | None]:
     return files, None
 
 
-def inspect(path: str | Path) -> dict:
+def inspect(path: str | Path, input_files: list[str] | None = None) -> dict:
     """扫描一个文件或目录，返回每个视频的刮削状态与汇总。"""
     target = Path(os.path.abspath(os.path.expanduser(str(path))))
-    files, error = _video_files(target)
+    if input_files is None:
+        files, error = _video_files(target)
+    else:
+        files=list(dict.fromkeys(Path(os.path.abspath(os.path.expanduser(p))) for p in input_files))
+        if any(p.suffix.lower() not in VIDEO_EXTENSIONS or not p.is_file() for p in files):
+            raise ValueError('所选文件不存在或不是支持的视频文件，请重新选择。')
+        error=None
     items = []
     for video in files:
         nfo = nfo_for_video(video)

@@ -85,6 +85,7 @@
       }catch(error){if(state.active && revision===state.syncRevision)$('workspace-sync-state').textContent='同步状态暂不可用，可进入飞牛同步检查。';}
     }
     function updateTasks(payload){
+      window.JavspWorkflowController?.updateTasks(payload);
       const metrics=payload.metrics || {};
       for(const key of ['executing','queued','failed','succeeded'])$('workspace-count-'+key).textContent=metrics[key] ?? '—';
       $('workspace-total').textContent=metrics.total ?? '—';

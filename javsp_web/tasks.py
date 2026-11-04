@@ -1090,9 +1090,14 @@ def create_tasks(
 ) -> list[dict]:
     prepared = _prepare_tasks(input_directory, preset_id, source=source, schedule_id=schedule_id, input_files=input_files, skip_scraped=skip_scraped)
     from .task_store import upsert_many
-    upsert_many(prepared)
-    for task in prepared:
-        _enqueue_task(task)
+    from .task_actions import filter_active_children
+    from .task_scans import discard_prepared
+    with _queue_condition:
+        prepared,skipped=filter_active_children(prepared)
+        discard_prepared(skipped)
+        upsert_many(prepared)
+        for task in prepared:
+            _enqueue_task(task)
     return prepared
 
 
@@ -2019,6 +2024,7 @@ def _rebuild_retry_poster(fanart_file: Path, poster_file: Path) -> None:
 
 def _retry_task_images(task: dict, progress: dict) -> None:
     errors: list[str] = []
+    completed = False
     sources = progress["image_sources"]
     output = progress["output"]
     cover_urls = [str(url) for url in sources.get("cover_urls", []) if url]
@@ -2061,12 +2067,15 @@ def _retry_task_images(task: dict, progress: dict) -> None:
             _append_task_event(task, "image_retry", status="failed", error="；".join(errors[-3:]))
         else:
             _append_task_event(task, "image_retry", status="completed")
+            completed = True
     except Exception as exc:  # noqa: BLE001
         _append_task_event(task, "image_retry", status="failed", error=str(exc))
     finally:
         task["image_retry_running"] = False
         task["image_retry_finished_at"] = now_iso()
         _persist(task)
+        if completed:
+            _notify_fnos_after_scrape(task)
 
 
 def retry_task_images(task_id: str) -> bool:

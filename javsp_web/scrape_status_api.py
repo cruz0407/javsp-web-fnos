@@ -16,7 +16,10 @@ def scrape_status_check(body: dict[str, Any] = Body(...), _: dict = Depends(curr
     path = str((body or {}).get("path") or "").strip()
     if not path:
         raise HTTPException(status_code=400, detail="请先选择要检查的路径")
+    selected=body.get('input_files')
+    if selected is not None and (not isinstance(selected,list) or not 1<=len(selected)<=10000 or any(not isinstance(p,str) or not p.strip() or '\0' in p for p in selected)):
+        raise HTTPException(status_code=400,detail='所选文件清单无效。')
     try:
-        return inspect_scrape_status(path)
+        return inspect_scrape_status(path, selected) if selected is not None else inspect_scrape_status(path)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=f"检查失败：{exc}") from exc

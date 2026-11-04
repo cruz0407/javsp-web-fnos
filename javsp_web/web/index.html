@@ -104,6 +104,7 @@
           <div class="workspace-activity">
             <article class="panel workspace-queue" id="workspace-queue"><div class="panel-heading"><div><h2>任务与进度</h2><p class="muted">手动、定时、下载联动统一记录。选择任务直接查看日志。</p></div><div class="workspace-queue-actions"><span class="workspace-live-label">自动刷新</span><button class="button secondary" type="button" id="clear-completed-tasks" disabled>清除已完成</button></div></div><p id="workspace-cleanup-message" class="muted" role="status" aria-live="polite"></p>
               <div class="workspace-status-tabs" aria-label="任务状态"><button type="button" data-workspace-status="" aria-pressed="true">全部</button><button type="button" data-workspace-status="running">执行中</button><button type="button" data-workspace-status="queued">排队中</button><button type="button" data-workspace-status="failed">失败</button><button type="button" data-workspace-status="succeeded">完成</button></div>
+              <div class="workflow-selection"><button type="button" class="workspace-text-button" id="workflow-select-page" disabled>选择本页失败/停止</button><span>已选 <b id="workflow-selected-count">0</b> / 50</span><button type="button" class="workspace-text-button" id="workflow-clear-selection" disabled>取消选择</button><button type="button" class="button secondary" id="workflow-retry-selected" disabled>重试所选任务</button></div><div id="workflow-result" class="workflow-result" role="status" aria-live="polite"></div>
               <div id="task-table" class="task-list">正在读取任务…</div>
             </article>
             <article class="panel workspace-inspector" id="workspace-inspector" hidden><div class="panel-heading"><div><p class="workspace-kicker">任务检查</p><h2 id="workspace-inspector-name">选择一个任务</h2></div><div class="workspace-inspector-actions"><span id="workspace-inspector-status" class="badge"></span><button type="button" class="icon-button" id="workspace-inspector-refresh">刷新日志</button></div></div><code id="workspace-inspector-path" class="workspace-inspector-path"></code><p id="workspace-inspector-message" class="console-message" role="status"></p><pre id="workspace-task-log" class="workspace-task-log" aria-label="当前任务日志">暂无日志</pre><div class="workspace-inspector-footer"><span>向上阅读时保留位置，底部自动跟随新日志</span><button type="button" class="button secondary" id="workspace-inspector-stop" hidden>停止任务</button><button type="button" class="button secondary" id="workspace-inspector-retry" hidden>重新刮削此任务</button></div></article>
@@ -197,6 +198,7 @@
   <script src="/assets/fnos-bridge.js?v=__ASSET_VERSION__"></script>
   <script src="/assets/fnos-database.js?v=__ASSET_VERSION__"></script>
   <script src="/assets/scrape-workspace.js?v=__ASSET_VERSION__"></script>
+  <script src="/assets/workflow-tools.js?v=__ASSET_VERSION__"></script>
   <script src="/assets/film-detail.js?v=__ASSET_VERSION__"></script>
   <script src="/assets/app.js?v=__ASSET_VERSION__"></script>
   <script src="/assets/ai-markdown.js?v=__ASSET_VERSION__"></script>

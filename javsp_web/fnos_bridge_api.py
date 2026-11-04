@@ -90,6 +90,11 @@ def fnos_bridge_logs(limit: int = Query(default=200, ge=1, le=800), _: dict = De
     return {"logs": manager.logs(limit)}
 
 
+@router.get('/api/fnos-bridge/history')
+def fnos_bridge_history(_: dict = Depends(current_user)) -> dict:
+    return {'runs':manager.history()}
+
+
 @router.get("/api/fnos-bridge/config")
 def fnos_bridge_config(_: dict = Depends(current_user)) -> dict:
     settings = manager.settings()

@@ -215,7 +215,7 @@ class TaskBody(BaseModel):
     input_directory: str = Field(min_length=1)
     preset_id: str = "default"
     input_files: list[str] | None = Field(default=None, min_length=1, max_length=10000)
-    skip_scraped: bool = False
+    skip_scraped: bool = True
 
 
 class TaskMetadataBody(BaseModel):
@@ -1306,7 +1306,7 @@ def start_task(body: TaskBody, _: dict = Depends(current_user)) -> dict:
     try:
         from .task_scans import submit_scan
         task = submit_scan(body.input_directory, body.preset_id, body.input_files, skip_scraped=body.skip_scraped)
-        return {"tasks": [task], "count": 1, "scan": True}
+        return {"tasks": [task], "count": 1, "scan": True, "reused": bool(task.get('reused')), "stopping":bool(task.get('stopping'))}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1316,6 +1316,16 @@ def clear_completed_task_records(_: dict = Depends(current_user)) -> dict:
     from .tasks import clear_completed_tasks
 
     return clear_completed_tasks()
+
+
+class BatchRetryBody(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=50)
+
+
+@app.post('/api/tasks/retry-batch',status_code=202)
+def retry_failed_tasks(body: BatchRetryBody, _: dict = Depends(current_user)) -> dict:
+    from .task_actions import retry_batch
+    return retry_batch(body.ids)
 
 
 @app.get("/api/tasks/{task_id}")

@@ -1,0 +1,106 @@
+"""Queue-aware, lexical-path task actions; never inspect media mounts here."""
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+from collections import deque
+
+
+def path_key(path):
+    return os.path.normcase(os.path.abspath(os.path.expanduser(str(path).strip())))
+
+
+def scope_key(task):
+    files=task.get('input_files')
+    paths=tuple(sorted({path_key(p) for p in files})) if files else ()
+    # Typed part paths may expand to sibling parts; an explicit manifest must stay exact.
+    # Conservative lexical detection needs no mount access or preset file loading.
+    if len(paths)==1:
+        stem=Path(paths[0]).stem
+        match=re.search(r'(?:[-_ .]+(?:cd|part|pt|p)?\s*|(?:cd|part|pt|p)\s*)(\d{1,3})(?:(?:[-_ .]+)(?:\d{3,4}p|\d{1,2}k))?$',stem,re.I)
+        if match and (re.search(r'\d',stem[:match.start()]) or re.search(r'(?:cd|part|pt|p)',match.group(),re.I)):
+            return ('files',paths)
+    return ('files',paths) if len(paths)>1 else ('path',paths[0] if paths else path_key(task.get('input_directory') or ''))
+
+
+def active_records():
+    from .task_store import connection
+    from . import tasks
+    with tasks._lock:
+        reserved=list(set(tasks._processes)|tasks._cancelled_tasks)
+        extra=(' OR id IN ('+','.join('?' for _ in reserved)+')') if reserved else ''
+        with connection() as conn:
+            rows=conn.execute("SELECT payload FROM tasks WHERE status IN ('queued','running')"+extra,reserved).fetchall()
+            return [json.loads(row['payload']) for row in rows]
+
+
+def filter_active_children(prepared):
+    active=active_records()
+    paths={path_key(p) for task in active if task.get('task_type')!='scan' for p in (task.get('input_files') or [task.get('input_directory')]) if p}
+    kept,skipped=[],[]
+    for child in prepared:
+        child_paths={path_key(p) for p in (child.get('input_files') or [child['input_directory']])}
+        if child_paths & paths:
+            skipped.append(child)
+        else:
+            kept.append(child);paths.update(child_paths)
+    return kept,skipped
+
+
+def retry_batch(ids):
+    from . import tasks, task_scans
+    from .storage import get_task_record, get_preset
+    from .task_store import connection
+    accepted,skipped=[],[]
+    pending=deque(dict.fromkeys(ids))
+    visited=set()
+    # Serialize checking originals, duplicate scan creation and marking retry links.
+    with tasks._queue_condition:
+        while pending:
+            task_id=pending.popleft()
+            if task_id in visited:
+                continue
+            if len(visited)>=200 or len(accepted)>=50:
+                skipped.append({'id':task_id,'reason':'单次最多提交 50 条，请在失败列表分批重试'})
+                continue
+            visited.add(task_id)
+            original=get_task_record(task_id,logs=False)
+            reason=''
+            if not original: reason='记录不存在'
+            elif original.get('task_type')=='media': reason='媒体库记录不可重试'
+            elif original.get('status') not in ('failed','cancelled'): reason='任务不再处于失败或停止状态'
+            elif original.get('image_retry_running') or original.get('google_cover_search_running'): reason='正在补图或搜索封面'
+            elif not original.get('input_directory'): reason='历史记录缺少输入路径'
+            elif not get_preset(original.get('preset_id') or 'default'): reason='原预设已删除，请单条重试并选择可用预设'
+            previous=get_task_record(original['retry_task_id'],logs=False) if original and original.get('retry_task_id') else None
+            if not reason and (task_id in tasks._processes or task_id in tasks._cancelled_tasks):
+                reason='任务正在停止，请等待进程退出'
+            if not reason and previous and previous.get('status') in ('queued','running'):
+                reason='已提交重试，请等待扫描完成'
+            if not reason and previous and previous.get('status')=='succeeded':
+                with connection() as conn:
+                    children=conn.execute("SELECT id,status FROM tasks WHERE json_extract(payload,'$.batch_id')=? AND id!=? LIMIT 51",(previous['id'],previous['id'])).fetchall()
+                if len(children)>50:
+                    reason='该批次较大，请直接在失败列表勾选影片任务，分批重试'
+                else:
+                    failed=[r['id'] for r in children if r['status'] in ('failed','cancelled')]
+                    if failed:
+                        pending.extend(failed)
+                        skipped.append({'id':task_id,'name':original.get('file_name') or original.get('name'),'reason':f'上次扫描已完成，改为处理其中 {len(failed)} 条失败/停止影片任务'})
+                        continue
+                    if children:
+                        reason='重试影片仍在处理或已完成，没有需要再次重试的失败影片'
+            if reason:
+                skipped.append({'id':task_id,'name':original.get('file_name') or original.get('name') if original else None,'reason':reason});continue
+            try:
+                scan=task_scans.submit_scan(original['input_directory'],original.get('preset_id') or 'default',original.get('input_files'),skip_scraped=False,retry_of=task_id)
+                if scan.get('reused'):
+                    skipped.append({'id':task_id,'reason':'相同范围已有活动扫描，未重复提交：'+scan['id']})
+                    continue
+                original['retry_task_id']=scan['id'];tasks._persist(original)
+                accepted.append(scan)
+            except (ValueError,OSError) as exc:
+                skipped.append({'id':task_id,'reason':str(exc)})
+    return {'tasks':accepted,'count':len(accepted),'scan':True,'skipped':skipped}

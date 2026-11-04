@@ -121,3 +121,5 @@
   .workspace-advanced #task-filter-bar{width:285px}.workspace-pagebar{align-items:flex-start;flex-direction:column}
   [data-panel="presets"] .preset-layout{grid-template-columns:1fr}
 }
+
+.workflow-selection{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 0 16px;font-size:11px;color:var(--text-muted)}.workflow-selection .button{font-size:11px;padding:7px 10px;margin-left:auto}.workflow-selection .workspace-text-button{font-size:10px}.workflow-task-select{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--text-muted);font-weight:400;margin-bottom:7px}.workflow-task-select input{width:14px;height:14px;margin:0}.workflow-result{font-size:11px;color:var(--console-accent);line-height:1.8;overflow-wrap:anywhere}.workflow-result:empty{display:none}.workflow-result ul{padding-left:20px;max-height:140px;overflow:auto}.bridge-history-toolbar{display:flex;align-items:end;gap:16px;flex-wrap:wrap;margin-bottom:12px}.bridge-history-toolbar>label:first-child{flex:1;min-width:180px}.bridge-history-toolbar label{font-size:11px}.bridge-history-toolbar select{max-width:100%;font-size:12px}#bridge-export-result{font-size:11px}

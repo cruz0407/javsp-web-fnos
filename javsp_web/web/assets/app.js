@@ -1198,6 +1198,8 @@ function restoreManualPath() {
 }
 
 function clearManualFileSelection() {
+  state.scrapeStatusRevision=(state.scrapeStatusRevision||0)+1;
+  const status=$('#scrape-status-result');if(status)status.hidden=true;
   state.manualInputFiles = [];
   const message = $('#task-selection-message');
   if (message) { message.textContent = ''; message.hidden = true; }
@@ -1573,11 +1575,13 @@ async function deletePresetFromList(id) {
 
 function renderPresetList() {
   const selectedTaskPreset = $('#task-preset').value;
+  let savedTaskPreset='';
+  try { savedTaskPreset=localStorage.getItem(window.JavspWorkflow.presetKey(state.user?.username))||''; } catch {}
   $('#preset-list').innerHTML = state.presets.map((preset) => `<div class="preset-list-row"><button class="preset-item ${state.editingPreset === preset.id ? 'active' : ''}" data-preset="${preset.id}"><strong>${escapeHtml(preset.name)}</strong><span>${preset.id === 'default' || preset.mode === 'form' ? '可视化表单' : 'config.yml'}${preset.id === 'default' ? ' · 内置' : ''}</span></button>${preset.id === 'default' ? '' : `<button class="icon-button preset-delete" type="button" data-delete-preset="${preset.id}">删除</button>`}</div>`).join('');
   document.querySelectorAll('[data-preset]').forEach((button) => button.addEventListener('click', () => editPreset(button.dataset.preset)));
   document.querySelectorAll('[data-delete-preset]').forEach((button) => button.addEventListener('click', (event) => { event.stopPropagation(); deletePresetFromList(button.dataset.deletePreset); }));
   $('#task-preset').innerHTML = state.presets.map((preset) => `<option value="${preset.id}">${escapeHtml(preset.name)}</option>`).join('');
-  if (state.presets.some(preset => preset.id === selectedTaskPreset)) $('#task-preset').value = selectedTaskPreset;
+  $('#task-preset').value=window.JavspWorkflow.presetChoice(state.presets,selectedTaskPreset,savedTaskPreset);
 }
 
 function renderPresetMode() {
@@ -1757,7 +1761,7 @@ async function submitManualTask(event) {
   message.textContent = '正在提交扫描…';
   try {
     const result = await api('/api/tasks', { method: 'POST', body: JSON.stringify(payload) });
-    message.textContent = result.scan
+    message.textContent = result.stopping ? '原扫描正在退出，请稍后重新提交，避免同时操作同一文件。' : result.reused ? '该范围已有活动扫描，已定位到原任务，未重复创建。' : result.scan
       ? '扫描任务已创建，右侧任务区显示实时进度。'
       : (result.count > 1 ? result.count + ' 个影片任务已加入队列' : '任务已加入本页队列，日志会持续更新。');
     if ($('#input-directory').value === payload.input_directory && state.manualInputFiles === selection) {
@@ -1773,6 +1777,7 @@ async function submitManualTask(event) {
   finally { state.manualTaskSubmitting = false; if (button) button.disabled = false; }
 }
 $('#task-form').addEventListener('submit', submitManualTask);
+$('#task-preset').addEventListener('change',()=>{try{localStorage.setItem(window.JavspWorkflow.presetKey(state.user?.username),$('#task-preset').value);}catch{}});
 
 async function prepareTaskRetry(id) {
   const task = await api(`/api/tasks/${encodeURIComponent(id)}`);
@@ -1790,17 +1795,21 @@ async function prepareTaskRetry(id) {
 async function checkScrapeStatus() {
   const path = $('#input-directory').value.trim();
   const result = $('#scrape-status-result');
+  const revision=state.scrapeStatusRevision=(state.scrapeStatusRevision||0)+1;
+  const selected=state.manualInputFiles?.length&&path===state.manualInputFiles[0]?[...state.manualInputFiles]:null;
   if (!path) { result.hidden = false; result.innerHTML = '<span class="muted">请先填写或选择要刮削的路径。</span>'; return; }
   result.hidden = false;
   result.innerHTML = '<span class="muted">正在检查刮削状态…</span>';
   try {
-    const data = await api('/api/scrape-status', { method: 'POST', body: JSON.stringify({ path }) });
+    const data = await api('/api/scrape-status', { method: 'POST', body: JSON.stringify({ path,...(selected?{input_files:selected}:{}) }) });
+    if(revision!==state.scrapeStatusRevision||path!==$('#input-directory').value.trim())return;
     if (data.error) { result.innerHTML = '<span class="form-error">' + escapeHtml(data.error) + '</span>'; return; }
     const pending = (data.items || []).filter((item) => !item.scraped);
     const list = pending.slice(0, 30).map((item) => '<li><span class="scrape-badge unscraped">未刮削</span> ' + escapeHtml(item.name) + '</li>').join('');
-    result.innerHTML = '<div class="scrape-status-summary">共 <strong>' + data.total + '</strong> 部影片：已刮削 <strong>' + data.scraped + '</strong>，未刮削 <strong>' + data.unscraped + '</strong></div>'
+    result.innerHTML = '<div class="scrape-status-summary">'+(selected?'所选文件':'当前路径')+'：共 <strong>' + data.total + '</strong> 个视频文件，已有 NFO <strong>' + data.scraped + '</strong>，尚无 NFO <strong>' + data.unscraped + '</strong></div><p class="workspace-hint">按文件检查 NFO；实际任务还会按预设过滤大小、合并分 P，并跳过活动队列中的影片。</p>'
       + (pending.length ? '<details><summary>查看未刮削影片（' + pending.length + '）</summary><ul class="scrape-status-list">' + list + (pending.length > 30 ? '<li class="muted">…还有 ' + (pending.length - 30) + ' 部</li>' : '') + '</ul></details>' : '<div class="muted">全部影片都已刮削。</div>');
   } catch (error) {
+    if(revision!==state.scrapeStatusRevision)return;
     result.innerHTML = '<span class="form-error">检查失败：' + escapeHtml(error.message) + '</span>';
   }
 }
@@ -2290,7 +2299,7 @@ function taskCard(task) {
   const source = {manual:'手动',schedule:'定时',download:'下载联动'}[task.source] || '手动';
   const retry = ['failed','cancelled'].includes(task.status) ? `<button class="button secondary" type="button" data-retry-scrape="${id}">重新刮削…</button>` : '';
   const stop = active ? `<button class="icon-button" type="button" data-workspace-cancel="${id}">停止</button>` : '';
-  return `<article class="task-card workspace-task" data-task-card="${id}"><div class="task-card-head"><div class="task-card-title"><strong>${escapeHtml(task.file_name || task.name || task.id)}</strong><div class="task-meta"><span>${source} · ${escapeHtml(task.preset_name || task.preset_id || '默认预设')}</span><span>${escapeHtml(formatLocalDateTime(task.created_at) || '')}</span></div><div class="task-path" title="${escapeHtml(task.input_directory)}">${escapeHtml(task.input_directory)}</div>${task.error ? `<p class="workspace-task-error">${escapeHtml(task.error)}</p>` : ''}</div><div class="task-card-tools"><span class="badge ${escapeHtml(task.status)}">${labels[task.status] || '未知状态'}</span><button class="icon-button workspace-log-button" type="button" data-inspect-task="${id}">日志</button>${retry}${stop}<button class="icon-button" type="button" data-task-detail="${id}">影片详情</button><button class="icon-button" type="button" data-task-toggle="${id}" aria-expanded="${expanded}">${expanded?'收起进度':'详细进度'}</button><button class="workspace-delete-record" type="button" data-delete-task="${id}" aria-label="删除此任务记录"${active?' disabled':''}>删除</button></div></div><div class="task-card-body${expanded?'':' hidden'}" data-task-body="${id}">${progressMarkup(task)}</div></article>`;
+  return `<article class="task-card workspace-task" data-task-card="${id}"><div class="task-card-head"><div class="task-card-title">${workflowController?.checkbox(task)||''}<strong>${escapeHtml(task.file_name || task.name || task.id)}</strong><div class="task-meta"><span>${source} · ${escapeHtml(task.preset_name || task.preset_id || '默认预设')}</span><span>${escapeHtml(formatLocalDateTime(task.created_at) || '')}</span></div><div class="task-path" title="${escapeHtml(task.input_directory)}">${escapeHtml(task.input_directory)}</div>${task.error ? `<p class="workspace-task-error">${escapeHtml(task.error)}</p>` : ''}</div><div class="task-card-tools"><span class="badge ${escapeHtml(task.status)}">${labels[task.status] || '未知状态'}</span><button class="icon-button workspace-log-button" type="button" data-inspect-task="${id}">日志</button>${retry}${stop}<button class="icon-button" type="button" data-task-detail="${id}">影片详情</button><button class="icon-button" type="button" data-task-toggle="${id}" aria-expanded="${expanded}">${expanded?'收起进度':'详细进度'}</button><button class="workspace-delete-record" type="button" data-delete-task="${id}" aria-label="删除此任务记录"${active?' disabled':''}>删除</button></div></div><div class="task-card-body${expanded?'':' hidden'}" data-task-body="${id}">${progressMarkup(task)}</div></article>`;
 }
 
 function rememberTaskCards() {
@@ -3210,6 +3219,7 @@ function autoScrapeSchedulePayload() {
 
 let bridgeController = null;
 let workspaceController = null;
+let workflowController = null;
 function showView(view, historyMode = 'push') {
   view = window.JavspConsole.navigate(view, state.user?.role, historyMode);
   document.documentElement.removeAttribute('data-initial-view');
@@ -3221,6 +3231,8 @@ function showView(view, historyMode = 'push') {
     if (view === 'scrape') {
       ensureTaskFilters();
       workspaceController ||= window.JavspWorkspace.createController({api, reloadTasks:loadTasks});
+      workflowController ||= window.JavspWorkflow.createController({api,reloadTasks:loadTasks,confirmAction,submitted:result=>workspaceController.submitted(result)});
+      window.JavspWorkflowController=workflowController;
       workspaceController.activate();
       loadPresets(); loadCrawlerNames(); loadPathTools();
     }
