@@ -55,7 +55,7 @@ class PathBrowseTests(unittest.TestCase):
             browse_directory(self.root, "/movies/ABC-123.mp4", VIDEO_EXTS)
 
     def test_entries_expose_scraped_flag(self):
-        (self.root / "movies" / "movie.nfo").write_text("<movie/>", encoding="utf-8")
+        (self.root / "movies" / "movie.nfo").write_text("<movie><title>Test title</title></movie>", encoding="utf-8")
         data = browse_directory(self.root, "/movies", VIDEO_EXTS)
         entries = {entry["name"]: entry for entry in data["entries"]}
         self.assertTrue(entries["ABC-123.mp4"]["scraped"])

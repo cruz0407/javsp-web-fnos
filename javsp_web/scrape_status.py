@@ -1,8 +1,9 @@
-"""判定影片是否已经刮削过（以磁盘上的 NFO 为准）。"""
+"""NFO 对应关系和智能增量检查接口；保留资料有效标记供路径浏览使用。"""
 from __future__ import annotations
 
 import os
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 VIDEO_EXTENSIONS = {
@@ -42,13 +43,22 @@ def nfo_for_video(video: Path | str) -> Path | None:
 
 
 def is_scraped(video: Path | str) -> bool:
-    return nfo_for_video(video) is not None
+    from .incremental import Inspector,identity
+    try:
+        nfo=nfo_for_video(video)
+        if not nfo:return False
+        meta=Inspector().metadata(nfo)
+        expected=identity(Path(video).stem)
+        return not(expected and meta['identity'] and expected!=meta['identity'])
+    except (OSError,ValueError,ET.ParseError):
+        # XML/permission errors are never proof of completed metadata.
+        return False
 
 
 def directory_scraped(directory: Path | str) -> bool:
     """目录里是否至少有一个 NFO（用于在路径浏览器里标记影片文件夹）。"""
     try:
-        return any(item.is_file() for item in Path(directory).glob("*.nfo"))
+        return any(is_scraped(item) for item in Path(directory).iterdir() if item.suffix.casefold() in VIDEO_EXTENSIONS and item.is_file())
     except OSError:
         return False
 
@@ -69,7 +79,7 @@ def _video_files(target: Path) -> tuple[list[Path], str | None]:
     return files, None
 
 
-def inspect(path: str | Path, input_files: list[str] | None = None) -> dict:
+def inspect(path: str | Path, input_files: list[str] | None = None, config: dict | None = None) -> dict:
     """扫描一个文件或目录，返回每个视频的刮削状态与汇总。"""
     target = Path(os.path.abspath(os.path.expanduser(str(path))))
     if input_files is None:
@@ -79,10 +89,10 @@ def inspect(path: str | Path, input_files: list[str] | None = None) -> dict:
         if any(p.suffix.lower() not in VIDEO_EXTENSIONS or not p.is_file() for p in files):
             raise ValueError('所选文件不存在或不是支持的视频文件，请重新选择。')
         error=None
-    items = []
-    for video in files:
-        nfo = nfo_for_video(video)
-        items.append({"name": video.name, "path": str(video), "scraped": nfo is not None, "nfo": str(nfo) if nfo else ""})
+    from .incremental import Inspector
+    from collections import Counter
+    inspector=Inspector(config)
+    items=[inspector.classify(video) for video in files]
     scraped = sum(1 for item in items if item["scraped"])
     return {
         "path": str(target),
@@ -92,4 +102,6 @@ def inspect(path: str | Path, input_files: list[str] | None = None) -> dict:
         "scraped": scraped,
         "unscraped": len(items) - scraped,
         "items": items,
+        "counts":dict(Counter(item['state'] for item in items)),
+        "algorithm":"smart-incremental-v1",
     }

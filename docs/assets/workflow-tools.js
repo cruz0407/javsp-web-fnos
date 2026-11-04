@@ -8,6 +8,13 @@
  function selectionMarkup(task,selected=new Set()){
   return retryable(task)?`<label class="workflow-task-select"><input type="checkbox" data-workflow-select="${esc(task.id)}" aria-label="选择重试 ${esc(task.file_name||task.name||task.id)}"${selected.has(task.id)?' checked':''}><span>选择重试</span></label>`:'';
  }
+ function inspectionMarkup(data){
+  const labels={new:'新影片',complete:'已完成',repair:'待补图',review:'待检查',deferred:'暂缓处理'};
+  const counts=data.counts||{};
+  const summary=Object.entries(labels).map(([k,v])=>`<span class="incremental-count ${k}">${v} <b>${Number(counts[k])||0}</b></span>`).join('');
+  const items=data.items||[];
+  return `<div class="scrape-status-summary">检查 ${Number(data.total)||0} 个视频文件</div><div class="incremental-counts">${summary}</div><p class="workspace-hint">校验 NFO、影片身份和图片；待检查项保留原文件，不自动覆盖。实际任务按预设过滤大小、合并分 P，飞牛入库状态单独显示。</p>`+(items.length?`<details open><summary>逐项判断与原因（${items.length}）</summary><ul class="scrape-status-list incremental-decisions">${items.slice(0,100).map(item=>`<li><div><span class="incremental-label ${esc(item.state)}">${esc(item.label||labels[item.state]||'待检查')}</span><strong>${esc(item.name)}</strong></div><p>${esc(item.reason||'未记录原因')}</p></li>`).join('')}${items.length>100?'<li>仅展示前 100 条，后台仍检查全部文件。</li>':''}</ul></details>`:'<p class="muted">此范围没有支持的视频文件。</p>');
+ }
  function createController({api,reloadTasks,confirmAction,submitted}){
   const selected=new Set();let items=[];let submitting=false;
   const $=id=>document.getElementById(id);
@@ -36,5 +43,5 @@
   });
   return {checkbox:task=>selectionMarkup(task,selected),updateTasks(payload){items=payload.items||[];const allowed=new Set(items.filter(retryable).map(t=>t.id));for(const id of selected)if(!allowed.has(id))selected.delete(id);render();}};
  }
- return {retryable,selectionMarkup,presetKey,presetChoice,createController};
+ return {retryable,selectionMarkup,presetKey,presetChoice,inspectionMarkup,createController};
 });

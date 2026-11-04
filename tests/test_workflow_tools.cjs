@@ -15,3 +15,8 @@ test('preset fallback and storage scope are explicit',()=>{
  assert.equal(tools.presetChoice([{id:'default'}],'deleted','deleted'),'default');
  assert.notEqual(tools.presetKey('one'),tools.presetKey('two'));
 });
+test('incremental check explains states and safely escapes names and reasons',()=>{
+ const html=tools.inspectionMarkup({total:2,counts:{new:1,review:1},items:[{name:'<img>',state:'review',reason:'<script>'}]});
+ assert.match(html,/待检查/);assert.match(html,/&lt;img&gt;/);assert.match(html,/&lt;script&gt;/);
+ assert.doesNotMatch(html,/<script>/);assert.match(html,/不自动覆盖/);
+});

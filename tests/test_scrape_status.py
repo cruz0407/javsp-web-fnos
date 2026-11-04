@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 import tempfile
+import os
+import time
+from unittest.mock import patch
+from javsp_web import storage
 import unittest
 from pathlib import Path
 
@@ -13,6 +17,8 @@ class ScrapeStatusTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+        self.addCleanup(patch.stopall)
+        patch.object(storage,'DATA_DIR',self.root/'state').start()
         self.scraped_dir = self.root / "ABC-123"
         self.new_dir = self.root / "DEF-456"
         self.scraped_dir.mkdir()
@@ -21,7 +27,8 @@ class ScrapeStatusTests(unittest.TestCase):
         self.new_video = self.new_dir / "DEF-456.mp4"
         self.scraped_video.write_bytes(b"v" * 32)
         self.new_video.write_bytes(b"v" * 32)
-        (self.scraped_dir / "movie.nfo").write_text("<movie/>", encoding="utf-8")
+        for video in (self.scraped_video,self.new_video):os.utime(video,(time.time()-60,time.time()-60))
+        (self.scraped_dir / "movie.nfo").write_text("<movie><title>Test title</title></movie>", encoding="utf-8")
         (self.scraped_dir / "poster.jpg").write_bytes(b"p")
 
     def test_movie_nfo_marks_scraped(self):
@@ -29,19 +36,19 @@ class ScrapeStatusTests(unittest.TestCase):
         self.assertFalse(scrape_status.is_scraped(self.new_video))
 
     def test_same_name_nfo_marks_scraped(self):
-        (self.new_dir / "DEF-456.nfo").write_text("<movie/>", encoding="utf-8")
+        (self.new_dir / "DEF-456.nfo").write_text("<movie><title>Test title</title></movie>", encoding="utf-8")
         self.assertTrue(scrape_status.is_scraped(self.new_video))
 
     def test_flat_folder_does_not_skip_other_movies(self):
         second = self.new_dir / 'XYZ-789.mp4'
         second.write_bytes(b'video')
-        (self.new_dir / 'DEF-456.nfo').write_text('<movie/>')
+        (self.new_dir / 'DEF-456.nfo').write_text('<movie><title>Test title</title></movie>')
         self.assertTrue(scrape_status.is_scraped(self.new_video))
         self.assertFalse(scrape_status.is_scraped(second))
 
     def test_generic_nfo_is_ambiguous_in_a_mixed_folder(self):
         (self.new_dir / 'XYZ-789.mp4').write_bytes(b'video')
-        (self.new_dir / 'movie.nfo').write_text('<movie/>')
+        (self.new_dir / 'movie.nfo').write_text('<movie><title>Test title</title></movie>')
         self.assertFalse(scrape_status.is_scraped(self.new_video))
 
     def test_multipart_movie_can_share_nfo(self):
@@ -49,11 +56,11 @@ class ScrapeStatusTests(unittest.TestCase):
         first = self.new_dir / 'DEF-456-CD1.mp4'
         second = self.new_dir / 'DEF-456-CD2.mp4'
         first.write_bytes(b'video'); second.write_bytes(b'video')
-        (self.new_dir / 'DEF-456-CD1.nfo').write_text('<movie/>')
+        (self.new_dir / 'DEF-456-CD1.nfo').write_text('<movie><title>Test title</title></movie>')
         self.assertTrue(scrape_status.is_scraped(second))
 
     def test_custom_nfo_name_marks_scraped(self):
-        (self.new_dir / "custom-info.nfo").write_text("<movie/>", encoding="utf-8")
+        (self.new_dir / "custom-info.nfo").write_text("<movie><title>Test title</title></movie>", encoding="utf-8")
         self.assertTrue(scrape_status.is_scraped(self.new_video))
 
     def test_inspect_directory_counts(self):

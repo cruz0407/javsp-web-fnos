@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 import tempfile
+import os
+import time
+from unittest.mock import patch
+from javsp_web import storage
 import unittest
 from pathlib import Path
 
@@ -25,13 +29,16 @@ class ScrapeStatusApiTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+        self.addCleanup(patch.stopall)
+        patch.object(storage,'DATA_DIR',self.root/'state').start()
         done = self.root / "ABC-123"
         new = self.root / "DEF-456"
         done.mkdir()
         new.mkdir()
         (done / "ABC-123.mp4").write_bytes(b"v" * 16)
         (new / "DEF-456.mp4").write_bytes(b"v" * 16)
-        (done / "movie.nfo").write_text("<movie/>", encoding="utf-8")
+        (done / "movie.nfo").write_text("<movie><title>Test title</title></movie>", encoding="utf-8")
+        for video in self.root.rglob('*.mp4'):os.utime(video,(time.time()-60,time.time()-60))
         self.client = build_client({"username": "alice", "role": "admin"})
 
     def test_requires_login(self):

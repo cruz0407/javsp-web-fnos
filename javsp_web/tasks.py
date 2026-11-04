@@ -678,7 +678,7 @@ def _task_list_summary(item: dict) -> dict:
             "return_code", "error", "batch_id", "task_concurrency", "source", "schedule_id",
             "preset_id", "preset_name", "file_name", "size_bytes", "title", "cover_count",
             "fanart_count", "image_retry_available", "image_retry_running", "restore_available", "image_retry_started_at", "updated_at",
-            "task_type", "scan",
+            "task_type", "scan", "incremental_outcome", "incremental_reason",
         )
     } | {
         "has_artwork_sources": bool(image_sources.get("cover_urls") or image_sources.get("preview_pics") or item.get('artwork_override')),
@@ -1017,6 +1017,8 @@ def _build_task_config(task_id: str, input_directory: str, preset_id: str, input
     scanner["input_directory"] = input_directory
     scanner["input_files"] = input_files
     scanner["manual"] = False
+    # Incremental decisions are made per movie in the web worker, not by directory NFO presence.
+    scanner["skip_nfo_dir"] = False
     path = DATA_DIR / "task-config" / f"{task_id}.yml"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
@@ -1111,6 +1113,7 @@ def _prepare_tasks(
     batch_id: str | None = None,
     on_progress=None,
     skip_scraped: bool = False,
+    on_decision=None,
 ) -> list[dict]:
     """Discover and prepare a complete batch before making any child runnable."""
     def progress(count, message):
@@ -1137,8 +1140,6 @@ def _prepare_tasks(
         concurrency = 1
     batch_id = batch_id or uuid.uuid4().hex[:12]
     if input_files is None and input_path.is_file():
-        if skip_scraped and is_scraped(input_path):
-            raise AllScrapedError("该影片已刮削过（目录里已有 NFO）；如需重新刮削请切换到「全部刮削」")
         if only_match_media_types and configured_media_type(str(input_path), scanner) is None:
             raise ValueError("文件名未匹配任何影片分类规则，已跳过扫描")
         from javsp.multipart import media_identity, part_number
@@ -1147,23 +1148,23 @@ def _prepare_tasks(
                 or part_number(input_path, scanner) is None):
             if not _passes_minimum_size(input_path, minimum_size, config_data):
                 raise ValueError(f"影片文件小于预设的最小匹配文件大小，未创建任务（至少 {minimum_size} 字节）")
-            progress(1, "正在创建单文件任务")
-            return [create_task(str(input_path), preset_id, batch_id=batch_id, task_concurrency=concurrency, source=source, schedule_id=schedule_id, _snapshot=snapshot, _defer=True)]
+            input_files = [str(input_path)]
         # A direct part path represents the movie. The shared grouping validator
         # rejects ambiguous same-ID copies. Explicit manifests stay exact and a
         # completed download must never collect a different unfinished download.
-        identity = media_identity(input_path, scanner)
-        input_files = []
-        try:
-            for sibling in input_path.parent.iterdir():
-                progress(len(input_files), "正在收集同目录的分 P 文件")
-                if (sibling.suffix.lower() in _VIDEO_EXTENSIONS
-                        and media_identity(sibling, scanner) == identity and sibling.is_file()):
-                    input_files.append(str(sibling))
-        except OSError as exc:
-            raise ValueError(f"无法读取输入目录: {exc}") from exc
-        if os.path.normcase(str(input_path)) not in {os.path.normcase(path) for path in input_files}:
-            raise ValueError("分 P 文件不存在，请重新扫描目录")
+        else:
+            identity = media_identity(input_path, scanner)
+            input_files = []
+            try:
+                for sibling in input_path.parent.iterdir():
+                    progress(len(input_files), "正在收集同目录的分 P 文件")
+                    if (sibling.suffix.lower() in _VIDEO_EXTENSIONS
+                            and media_identity(sibling, scanner) == identity and sibling.is_file()):
+                        input_files.append(str(sibling))
+            except OSError as exc:
+                raise ValueError(f"无法读取输入目录: {exc}") from exc
+            if os.path.normcase(str(input_path)) not in {os.path.normcase(path) for path in input_files}:
+                raise ValueError("分 P 文件不存在，请重新扫描目录")
     if input_files is None and not input_path.is_dir():
         raise ValueError("输入路径不是目录或文件")
     video_files = []
@@ -1181,24 +1182,7 @@ def _prepare_tasks(
         video_files.sort(key=lambda item: str(item).lower())
     except OSError as exc:
         raise ValueError(f"无法读取输入目录: {exc}") from exc
-    skipped_scraped = 0
-    if skip_scraped:
-        kept: list[Path] = []
-        for video in video_files:
-            try:
-                already = is_scraped(video)
-            except OSError:
-                already = False
-            if already:
-                skipped_scraped += 1
-                continue
-            kept.append(video)
-        if skipped_scraped:
-            progress(len(kept), f"已跳过 {skipped_scraped} 个已刮削影片（目录里已有 NFO）")
-        video_files = kept
     if not video_files:
-        if skipped_scraped:
-            raise AllScrapedError("所选范围内没有未刮削的影片（都有 NFO 了）；如需重新刮削，请切换到「全部刮削」")
         raise NoScrapeTasksError("输入目录中未找到符合预设最小匹配文件大小的影片文件")
     # Some mounted filesystems can expose the same file through more than one
     # directory entry. A duplicate task races against its own output directory.
@@ -1218,7 +1202,26 @@ def _prepare_tasks(
         unique_videos.append(video)
     from javsp.multipart import group_files
 
-    groups = group_files(unique_videos, scanner)
+    if skip_scraped:
+        from .incremental import LABELS
+        from javsp.multipart import media_identity
+        buckets={}
+        for video in unique_videos:
+            kind,avid=media_identity(video,scanner)
+            key=(str(video.parent),kind,avid) if avid else (str(video),)
+            buckets.setdefault(key,[]).append(video)
+        groups=[];ambiguous=0
+        for paths in buckets.values():
+            try:groups.extend(group_files(paths,scanner))
+            except ValueError as exc:
+                ambiguous+=1
+                decision={'state':'review','label':LABELS['review'],'reason':str(exc),'path':str(paths[0]),'name':paths[0].name,'files':list(map(str,paths))}
+                if on_decision:on_decision(decision)
+                progress(len(video_files),'待检查：'+str(exc))
+        if not groups and ambiguous:
+            raise AllScrapedError(f'智能检查完成，{ambiguous} 组影片的分 P / 同番号副本有歧义，未自动处理，请查看原因。')
+    else:
+        groups = group_files(unique_videos, scanner)
     # A short final part belongs to the movie when another part meets the limit.
     eligible = []
     for paths in groups:
@@ -1231,12 +1234,29 @@ def _prepare_tasks(
     if not groups:
         raise NoScrapeTasksError("输入目录中未找到符合预设最小匹配文件大小的影片文件")
     prepared = []
+    from .incremental import Inspector
+    inspector=Inspector(config_data,include_active=False)
+    decisions=[]
     try:
         for paths in groups:
+            if skip_scraped:
+                decision=inspector.classify_group(paths)
+                decisions.append(decision)
+                if on_decision:on_decision(decision)
+                progress(len(video_files),decision['label']+'：'+paths[0].name+' · '+decision['reason'])
+                if decision['state']=='repair':
+                    from .artwork_repair import make_task
+                    prepared.append(make_task(paths,preset_id,batch_id,source,decision,config_data));continue
+                if decision['state']!='new':continue
             progress(len(video_files), f"正在准备影片任务 {len(prepared) + 1}/{len(groups)}")
             prepared.append(create_task(str(paths[0]), preset_id, batch_id=batch_id, task_concurrency=concurrency,
                                        source=source, schedule_id=schedule_id, input_files=[str(path) for path in paths], _snapshot=snapshot, _defer=True))
+            if skip_scraped:prepared[-1]['incremental_check']=True
         progress(len(video_files), f"扫描完成，正在提交 {len(prepared)} 个影片任务")
+        if not prepared and decisions:
+            from collections import Counter
+            counts=Counter(d['label'] for d in decisions)
+            raise AllScrapedError('智能检查完成，没有需要自动处理的影片：'+ '，'.join(f'{k} {v}' for k,v in counts.items())+'。待检查项请查看原因；不会自动覆盖。')
     except BaseException:
         from .task_scans import discard_prepared
         discard_prepared(prepared)
@@ -1245,10 +1265,24 @@ def _prepare_tasks(
 
 
 def _run_task(task: dict) -> None:
+    if task.get('task_type')=='artwork_repair':
+        from .artwork_repair import run
+        run(task);return
     if task.get("task_type") == "scan":
         from .task_scans import run_scan
         run_scan(task)
         return
+    if task.get('incremental_check'):
+        from .incremental import Inspector
+        decision=Inspector(include_active=False).classify_group(task.get('input_files') or [task['input_directory']])
+        if decision['state']!='new':
+            with _queue_condition:
+                if task['id'] in _deleted_tasks:return
+                task.update(status='cancelled' if task['id'] in _cancelled_tasks else 'succeeded',finished_at=now_iso(),error=None)
+                task['log_tail'].append('执行前重新检查，未启动刮削：'+decision['reason'])
+                task['incremental_outcome']=decision['state'];task['incremental_reason']=decision['reason'];_persist(task)
+                _cancelled_tasks.discard(task['id'])
+            return
     # The fixed worker pool owns both global and batch reservations, releasing
     # them even when setup or persistence fails.
     with _queue_condition:
@@ -1358,6 +1392,7 @@ def _run_task(task: dict) -> None:
         _cancelled_tasks.discard(task["id"])
         _persist(task)
         _logs.pop(task["id"], None)
+        _remember_media_after_success(task)
         _notify_fnos_after_scrape(task)
         if task.get("status") == "succeeded":
             try:
@@ -1368,8 +1403,17 @@ def _run_task(task: dict) -> None:
                 pass
 
 
+def _remember_media_after_success(task: dict) -> None:
+    if task.get('status')!='succeeded':return
+    try:
+        from .media_index import remember_task
+        remember_task(task)
+    except Exception:
+        logging.exception('智能处理索引更新失败，未改变刮削结果')
+
+
 def _notify_fnos_after_scrape(task: dict) -> None:
-    if task.get("status") != "succeeded" or task.get("task_type", "scrape") != "scrape":
+    if task.get("status") != "succeeded" or task.get("task_type", "scrape") not in ('scrape','artwork_repair'):
         return
     try:
         from .fnos_bridge.manager import manager
@@ -2075,6 +2119,7 @@ def _retry_task_images(task: dict, progress: dict) -> None:
         task["image_retry_finished_at"] = now_iso()
         _persist(task)
         if completed:
+            _remember_media_after_success(task)
             _notify_fnos_after_scrape(task)
 
 
@@ -2181,7 +2226,8 @@ def clear_completed_tasks() -> dict:
 
 def delete_task(task_id: str) -> bool:
     with _lock:
-        if task_id in _processes:
+        from .artwork_repair import running_jobs
+        if task_id in _processes or task_id in running_jobs:
             return False
         task = get_task_record(task_id)
         if not task or task.get("status") == "running":

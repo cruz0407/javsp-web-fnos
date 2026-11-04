@@ -39,7 +39,7 @@ async function main(){
   await page.waitForFunction(()=>document.querySelector('#task-preset').value==='default');
   await page.locator('#input-directory').fill('/video/待整理');
   await page.locator('#check-scrape-status').click();
-  await page.waitForFunction(()=>document.querySelector('#scrape-status-result').textContent.includes('2 个视频文件'));
+  await page.waitForFunction(()=>document.querySelector('#scrape-status-result').textContent.includes('检查 2 个视频文件'));
   await page.evaluate(()=>{
    const original=window.fetch.bind(window);window.delayCheck=true;
    window.fetch=async(url,options)=>{if(String(url)==='/api/scrape-status'&&window.delayCheck){await new Promise(resolve=>window.releaseCheck=resolve);}return original(url,options);};

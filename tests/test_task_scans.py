@@ -55,11 +55,12 @@ class ScanTests(unittest.TestCase):
         for name in names:
             path = folder / name
             path.write_bytes(b'x' * 20)
+            os.utime(path,(time.time()-60,time.time()-60))
             paths.append(path)
         return paths
 
     def submit(self, path, selected=None):
-        body = dict(input_directory=str(path), preset_id='default')
+        body = dict(input_directory=str(path), preset_id='default',skip_scraped=False)
         if selected is not None:
             body['input_files'] = list(map(str, selected))
         response = self.client.post('/api/tasks', json=body)
@@ -72,7 +73,9 @@ class ScanTests(unittest.TestCase):
 
     def test_all_scraped_is_a_successful_no_op(self):
         path=self.files('ABC-123.mp4')[0]
-        path.with_suffix('.nfo').write_text('<movie/>')
+        path.with_suffix('.nfo').write_text('<movie><title>Test</title></movie>')
+        from PIL import Image
+        for name in ('poster.jpg','fanart.jpg'):Image.new('RGB',(10,10)).save(path.parent/name)
         response=self.client.post('/api/tasks',json={'input_directory':str(path.parent),'skip_scraped':True})
         scan=response.json()['tasks'][0]
         task_scans.run_scan(scan)
@@ -80,11 +83,13 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(saved['status'],'succeeded')
         self.assertIsNone(saved['error'])
         self.assertEqual(saved['scan']['created_tasks'],0)
-        self.assertIn('没有未刮削',saved['scan']['message'])
+        self.assertIn('已完成 1',saved['scan']['message'])
 
     def test_single_scraped_video_is_a_successful_no_op(self):
         path=self.files('ABC-123.mp4')[0]
-        path.with_suffix('.nfo').write_text('<movie/>')
+        path.with_suffix('.nfo').write_text('<movie><title>Test</title></movie>')
+        from PIL import Image
+        for name in ('poster.jpg','fanart.jpg'):Image.new('RGB',(10,10)).save(path.parent/name)
         response=self.client.post('/api/tasks',json={'input_directory':str(path),'skip_scraped':True})
         scan=response.json()['tasks'][0]
         task_scans.run_scan(scan)
@@ -267,7 +272,7 @@ class ScanTests(unittest.TestCase):
         with patch.object(Path, 'iterdir', side_effect=AssertionError('must not inspect another download')):
             prepared = tasks._prepare_tasks(str(paths[0]), source='download')
         self.assertEqual(len(prepared), 1)
-        self.assertIsNone(prepared[0]['input_files'])
+        self.assertEqual(prepared[0]['input_files'],[str(paths[0])])
 
     def test_single_part_enumeration_error_is_a_readable_scan_error(self):
         video = self.files('FC2-4953812-CD1.mp4')[0]

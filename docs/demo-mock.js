@@ -22,6 +22,13 @@
   });
   const tasks = [makeTask('DEMO-001'), makeTask('DEMO-002', 'failed')];
   const pathHistories={};
+  const incrementalDemo=()=>[
+    {name:'NEW-001.mkv',state:'new',label:'新影片',reason:'没有对应 NFO，准备获取影片资料'},
+    {name:'DONE-002.mkv',state:'complete',label:'已完成',reason:'NFO 有效且对应影片，所需图片完整，跳过'},
+    {name:'FIX-003.mkv',state:'repair',label:'待补全',reason:'资料有效，缺少封面，使用已保存来源只补图'},
+    {name:'CHECK-004.mkv',state:'review',label:'待检查',reason:'NFO 影片标识与视频文件名冲突，不自动覆盖'},
+    {name:'WAIT-005.mkv',state:'deferred',label:'暂缓处理',reason:'视频在最近 15 秒内有写入，等待稳定后再处理'}
+  ].map(r=>({...r,path:'/video/智能演示/'+r.name,scraped:['complete','repair'].includes(r.state)}));
   const bridgeRuns=[{id:'demo-history-old',dry_run:true,updated:1,skipped:1,failed:0,finished_at:Date.now()/1000-86400,results_total:2,results:[{name:'DEMO-001',status:'完成',detail:'历史试运行（模拟，不写数据库）'},{name:'DEMO-002',status:'跳过',detail:'未在飞牛影视找到（模拟）'}]}];
   function rememberBridgeRun(run){run.id=id();run.results_total=run.results?.length||0;bridgeRuns.unshift(copy(run));bridgeRuns.splice(20);return run;}
   const bridge = {running:true,syncing:false,enabled:true,auto_sync_pending:false,next_run_tz:'Asia/Shanghai',next_run_ts:Date.now()/1000+3600,last_run:null,
@@ -188,6 +195,11 @@
       return json(publicConversation(conversation));
     }
     if (path === '/api/tasks' && method === 'POST') {
+      if(body.input_directory==='/video/智能演示'&&body.skip_scraped!==false){
+        const scan=makeTask('智能检查（演示）');scan.task_type='scan';scan.input_directory=body.input_directory;scan.scan={message:'智能检查完成：新影片 1，已完成 1，待补图 1，待检查 1，暂缓 1',created_tasks:2,discovered_files:5,decisions:incrementalDemo(),decisions_total:5,incremental_counts:{new:1,complete:1,repair:1,review:1,deferred:1}};
+        const scrape=makeTask('NEW-001','queued');const repair=makeTask('FIX-003','queued');scrape.batch_id=repair.batch_id=scan.id;repair.task_type='artwork_repair';repair.name='只补缺失图片（演示）';
+        tasks.unshift(scrape,repair,scan);return json({tasks:[scan],count:1,scan:true},202);
+      }
       const duplicate=tasks.find(t=>['queued','running'].includes(t.status)&&t.input_directory===body.input_directory);
       if(duplicate)return json({tasks:[duplicate],scan:false,count:1,reused:true},202);
       const task = makeTask((body.input_directory || 'DEMO-003').split(/[\\/]/).pop().replace(/\.[^.]+$/, '') || 'DEMO-003', 'queued');
@@ -260,9 +272,10 @@
     }
     if (path === '/api/config') return json({ content: seed.config_yaml });
     if(path==='/api/scrape-status'){
+      if(body.path==='/video/智能演示'&&!body.input_files)return json({path:body.path,total:5,scraped:2,unscraped:3,items:incrementalDemo(),counts:{new:1,complete:1,repair:1,review:1,deferred:1},algorithm:'smart-incremental-v1',error:''});
       const paths=body.input_files||(/\.(mkv|mp4)$/i.test(body.path||'')?[body.path]:['/video/待整理/DEMO-001.mkv','/video/待整理/DEMO-002.mkv']);
-      const items=paths.map(p=>({path:p,name:p.split('/').pop(),scraped:p.includes('DEMO-002'),nfo:p.includes('DEMO-002')?p.replace(/\.[^.]+$/,'.nfo'):''}));const scraped=items.filter(t=>t.scraped).length;
-      return json({path:body.path,total:items.length,scraped,unscraped:items.length-scraped,items,error:''});
+      const items=paths.map(p=>({path:p,name:p.split('/').pop(),scraped:p.includes('DEMO-002'),state:p.includes('DEMO-002')?'complete':'new',label:p.includes('DEMO-002')?'已完成':'新影片',reason:p.includes('DEMO-002')?'资料与图片完整（演示）':'没有有效资料（演示）',nfo:p.includes('DEMO-002')?p.replace(/\.[^.]+$/,'.nfo'):''}));const scraped=items.filter(t=>t.scraped).length;
+      return json({path:body.path,total:items.length,scraped,unscraped:items.length-scraped,items,counts:{new:items.length-scraped,complete:scraped},error:''});
     }
     if (path === '/api/path/select') return json({ path: '/video/待整理' });
     if (path === '/api/path-history') {

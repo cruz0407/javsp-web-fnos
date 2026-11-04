@@ -17,7 +17,7 @@ test('directory rows render without the undefined scrapedBadge crash',async()=>{
   await c.context.loadDockerPathBrowser('/video');
   assert.equal(c.node('#path-browser-message').textContent,'');
   assert.match(c.node('#path-browser-list').innerHTML,/新影片/);
-  assert.match(c.node('#path-browser-list').innerHTML,/已刮削/);
+  assert.match(c.node('#path-browser-list').innerHTML,/资料有效/);
   assert.equal(c.node('#path-browser-choose').disabled,false);
 });
 test('file names and paths render as text and unknown flags are not claimed scraped',()=>{

@@ -4,7 +4,7 @@
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function resultMarkup(task){
     const media=task.task_type==='media';
-    const state=media?'媒体库影片':({succeeded:'刮削完成',failed:'刮削失败',running:'正在刮削',queued:'等待刮削',cancelled:'刮削已停止'}[task.status]||'未记录状态');
+    const state=media?'媒体库影片':task.incremental_outcome?'检查后未启动刮削':task.task_type==='artwork_repair'?({succeeded:'补图完成',failed:'补图失败',running:'正在补图',queued:'等待补图',cancelled:'补图已停止'}[task.status]||'未记录状态'):({succeeded:'刮削完成',failed:'刮削失败',running:'正在刮削',queued:'等待刮削',cancelled:'刮削已停止'}[task.status]||'未记录状态');
     const sources=task.progress?.crawlers || {};
     const details=task.progress?.crawler_details || {};
     const retry=['failed','cancelled'].includes(task.status)&&!media?`<button type="button" class="button secondary" data-retry-scrape="${esc(task.id)}">重新刮削此影片</button>`:'';

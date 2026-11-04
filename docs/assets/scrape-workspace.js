@@ -7,11 +7,17 @@
   'use strict';
   const labels={queued:'排队中',running:'刮削中',succeeded:'已完成',failed:'失败',cancelled:'已停止'};
   function statusLabel(task){
+    if(task.incremental_outcome)return {review:'待检查 · 未执行',deferred:'暂缓 · 未执行',complete:'已完整 · 跳过',repair:'待补图 · 未刮削'}[task.incremental_outcome]||'检查完成';
+    if(task.task_type==='artwork_repair')return {running:'正在补图',queued:'等待补图',succeeded:'补图完成',failed:'补图失败',cancelled:'补图已停止'}[task.status]||'待检查';
     if(task.task_type==='scan' && task.status==='running')return '扫描中';
     if(task.task_type==='scan' && task.status==='succeeded')return '扫描完成';
     return labels[task.status] || '未知状态';
   }
   function logText(task){
+    if(task.task_type==='scan'&&task.scan?.decisions?.length){
+      const lines=(task.log_tail||[]).join('\n');
+      return lines+'\n\n智能判断明细：\n'+task.scan.decisions.map(d=>`[${d.label}] ${d.name}\n  ${d.reason}`).join('\n')+(task.scan.decisions_total>task.scan.decisions.length?'\n明细已截断，完整分类计数见扫描结果。':'');
+    }
     if(task.log_entries?.length)return task.log_entries.map(entry=>String(entry.message || '')+(entry.detail?'\n  '+entry.detail:'')).join('\n');
     return task.log_tail?.length?task.log_tail.join('\n'):'暂无日志，任务开始后会持续更新。';
   }

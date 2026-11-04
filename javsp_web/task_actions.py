@@ -28,11 +28,12 @@ def scope_key(task):
 def active_records():
     from .task_store import connection
     from . import tasks
+    from .artwork_repair import running_jobs
     with tasks._lock:
-        reserved=list(set(tasks._processes)|tasks._cancelled_tasks)
+        reserved=list(set(tasks._processes)|tasks._cancelled_tasks|running_jobs)
         extra=(' OR id IN ('+','.join('?' for _ in reserved)+')') if reserved else ''
         with connection() as conn:
-            rows=conn.execute("SELECT payload FROM tasks WHERE status IN ('queued','running')"+extra,reserved).fetchall()
+            rows=conn.execute("SELECT payload FROM tasks WHERE (status IN ('queued','running') OR json_extract(payload,'$.image_retry_running')=1 OR json_extract(payload,'$.google_cover_search_running')=1)"+extra,reserved).fetchall()
             return [json.loads(row['payload']) for row in rows]
 
 
@@ -75,7 +76,8 @@ def retry_batch(ids):
             elif not original.get('input_directory'): reason='历史记录缺少输入路径'
             elif not get_preset(original.get('preset_id') or 'default'): reason='原预设已删除，请单条重试并选择可用预设'
             previous=get_task_record(original['retry_task_id'],logs=False) if original and original.get('retry_task_id') else None
-            if not reason and (task_id in tasks._processes or task_id in tasks._cancelled_tasks):
+            from .artwork_repair import running_jobs
+            if not reason and (task_id in tasks._processes or task_id in tasks._cancelled_tasks or task_id in running_jobs):
                 reason='任务正在停止，请等待进程退出'
             if not reason and previous and previous.get('status') in ('queued','running'):
                 reason='已提交重试，请等待扫描完成'
@@ -95,7 +97,7 @@ def retry_batch(ids):
             if reason:
                 skipped.append({'id':task_id,'name':original.get('file_name') or original.get('name') if original else None,'reason':reason});continue
             try:
-                scan=task_scans.submit_scan(original['input_directory'],original.get('preset_id') or 'default',original.get('input_files'),skip_scraped=False,retry_of=task_id)
+                scan=task_scans.submit_scan(original['input_directory'],original.get('preset_id') or 'default',original.get('input_files'),skip_scraped=original.get('task_type')=='artwork_repair',retry_of=task_id)
                 if scan.get('reused'):
                     skipped.append({'id':task_id,'reason':'相同范围已有活动扫描，未重复提交：'+scan['id']})
                     continue

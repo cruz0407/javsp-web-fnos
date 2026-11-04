@@ -45,7 +45,7 @@ const TRANSLATOR_ENGINES = {
   google: [], bing: ['api_key'], baidu: ['app_id', 'api_key'], claude: ['api_key'], openai: ['url', 'api_key', 'model'],
 };
 const FIELD_LABELS = {
-  'scanner.ignored_id_pattern': '番号识别忽略规则', 'scanner.input_directory': '扫描目录', 'scanner.filename_extensions': '影片文件扩展名', 'scanner.ignored_folder_name_pattern': '忽略目录规则', 'scanner.minimum_size': '最小匹配文件大小', 'scanner.only_match_media_types': '仅扫描匹配影片分类', 'scanner.skip_nfo_dir': '跳过已有 NFO 的目录', 'scanner.manual': '手动确认扫描结果',
+  'scanner.ignored_id_pattern': '番号识别忽略规则', 'scanner.input_directory': '扫描目录', 'scanner.filename_extensions': '影片文件扩展名', 'scanner.ignored_folder_name_pattern': '忽略目录规则', 'scanner.minimum_size': '最小匹配文件大小', 'scanner.only_match_media_types': '仅扫描匹配影片分类', 'scanner.skip_nfo_dir': '命令行：跳过 NFO 目录', 'scanner.manual': '手动确认扫描结果',
   'network.proxy_server': '代理服务器地址', 'network.proxy_free': '网站备用地址', 'network.proxy_free.avsox': 'Avsox 免代理地址', 'network.proxy_free.javbus': 'JavBus 免代理地址', 'network.proxy_free.javdb': 'JavDB 免代理地址', 'network.proxy_free.javlib': 'JavLib 免代理地址', 'network.retry': '网络重试次数', 'network.timeout': '网络请求超时',
   'crawler.selection.normal': '普通影片爬虫列表', 'crawler.selection.fc2': 'FC2 影片爬虫列表', 'crawler.selection.cid': 'CID 影片爬虫列表', 'crawler.selection.getchu': 'Getchu 影片爬虫列表', 'crawler.selection.gyutto': 'Gyutto 影片爬虫列表', 'crawler.required_keys': '必须取得的资料', 'crawler.hardworking': '深度抓取', 'crawler.respect_site_avid': '使用网站返回的番号', 'crawler.fc2fan_local_path': 'FC2Fan 本地镜像目录', 'crawler.sleep_after_scraping': '每部影片刮削后等待时间', 'crawler.use_javdb_cover': 'JavDB 封面优先级', 'crawler.normalize_actress_name': '统一女优艺名',
   'summarizer.move_files': '移动文件到整理目录', 'summarizer.path.output_folder_pattern': '整理输出目录模板', 'summarizer.path.basename_pattern': '影片文件名', 'summarizer.path.length_maximum': '最大文件路径长度', 'summarizer.path.length_by_byte': '按字节计算路径长度', 'summarizer.path.max_actress_count': '路径中最多包含的女优数', 'summarizer.path.hard_link': '使用硬链接整理文件', 'summarizer.title.remove_trailing_actor_name': '移除标题末尾女优名', 'summarizer.default.title': '标题为空时显示', 'summarizer.default.actress': '演员为空时显示', 'summarizer.default.series': '系列为空时显示', 'summarizer.default.director': '导演为空时显示', 'summarizer.default.producer': '制作商为空时显示', 'summarizer.default.publisher': '发行商为空时显示', 'summarizer.nfo.basename_pattern': 'NFO 文件名', 'summarizer.nfo.title_pattern': 'NFO 影片标题模板', 'summarizer.nfo.custom_genres_fields': '自定义分类字段', 'summarizer.nfo.custom_tags_fields': '自定义标签字段', 'summarizer.censor_options_representation': '有码 / 无码显示文字', 'summarizer.cover.basename_pattern': '封面文件名', 'summarizer.cover.highres': '优先下载高清封面', 'summarizer.cover.add_label': '在封面添加水印标签', 'summarizer.cover.crop.on_id_pattern': '启用封面裁剪的番号规则', 'summarizer.cover.crop.engine': '封面裁剪识别引擎', 'summarizer.fanart.basename_pattern': '横版封面文件名', 'summarizer.extra_fanarts.enabled': '下载剧照', 'summarizer.extra_fanarts.scrap_interval': '剧照请求间隔',
@@ -130,7 +130,7 @@ const FIELD_DESCRIPTIONS = {
   'other.auto_update': '允许检查到新版本后自动下载。',
   manual: '命令行扫描后，先确认文件列表。',
   minimum_size: '小于此大小的文件不会参与匹配。',
-  skip_nfo_dir: '文件夹中已有 NFO 时跳过。',
+  skip_nfo_dir: '仅影响直接运行 JavSP 命令行。Web 任务按新建刮削中的智能增量或强制重刮模式处理。',
   retry: '网络请求失败时的重试次数。',
   timeout: '单次请求最多等待多久，例如 PT10S 表示 10 秒。',
   hardworking: '启用更完整的抓取流程，可能增加耗时。',
@@ -1369,7 +1369,7 @@ function renderPathBrowserRows() {
   if (count) count.textContent = `${entries.length} 项`;
   if (!entries.length) {
     const hasAny = (state.pathBrowser.entries || []).length > 0;
-    list.innerHTML = `<div class="path-browser-empty"><strong>${hasAny ? '没有匹配的内容' : '此文件夹为空'}</strong><span>${hasAny ? '清除搜索或关闭「只看未刮削」后重试。' : '可以选择当前文件夹，或返回上一级。'}</span></div>`;
+    list.innerHTML = `<div class="path-browser-empty"><strong>${hasAny ? '没有匹配的内容' : '此文件夹为空'}</strong><span>${hasAny ? '清除搜索或关闭「只看无有效 NFO」后重试。' : '可以选择当前文件夹，或返回上一级。'}</span></div>`;
     return;
   }
   const selected = state.pathBrowser.selectedIndex;
@@ -1379,8 +1379,8 @@ function renderPathBrowserRows() {
       ? '文件夹'
       : [formatBytes(item.size), formatMtime(item.mtime)].filter(Boolean).join(' · ');
     const scrapedBadge = item.kind === 'directory'
-      ? (item.scraped === true ? '<span class="scrape-badge scraped" title="本目录内存在 NFO，不代表所有影片均已刮削">含 NFO</span>' : '<span class="path-browser-status-muted">—</span>')
-      : (typeof item.scraped === 'boolean' ? `<span class="scrape-badge ${item.scraped ? 'scraped' : 'unscraped'}">${item.scraped ? '已刮削' : '未刮削'}</span>` : '<span class="path-browser-status-muted">—</span>');
+      ? (item.scraped === true ? '<span class="scrape-badge scraped" title="本目录内存在有效影片 NFO，不代表图片完整或所有影片均已完成">含 NFO</span>' : '<span class="path-browser-status-muted">—</span>')
+      : (typeof item.scraped === 'boolean' ? `<span class="scrape-badge ${item.scraped ? 'scraped' : 'unscraped'}">${item.scraped ? '资料有效' : '无有效 NFO'}</span>` : '<span class="path-browser-status-muted">—</span>');
     const action = item.kind === 'directory'
       ? '<button class="path-browser-entry-action" type="button" data-path-browser-action="enter">进入</button>'
       : (canSelect ? '<button class="path-browser-entry-action" type="button" data-path-browser-action="select">选择</button>' : '');
@@ -1801,13 +1801,10 @@ async function checkScrapeStatus() {
   result.hidden = false;
   result.innerHTML = '<span class="muted">正在检查刮削状态…</span>';
   try {
-    const data = await api('/api/scrape-status', { method: 'POST', body: JSON.stringify({ path,...(selected?{input_files:selected}:{}) }) });
+    const data = await api('/api/scrape-status', { method: 'POST', body: JSON.stringify({ path,preset_id:$('#task-preset').value,...(selected?{input_files:selected}:{}) }) });
     if(revision!==state.scrapeStatusRevision||path!==$('#input-directory').value.trim())return;
     if (data.error) { result.innerHTML = '<span class="form-error">' + escapeHtml(data.error) + '</span>'; return; }
-    const pending = (data.items || []).filter((item) => !item.scraped);
-    const list = pending.slice(0, 30).map((item) => '<li><span class="scrape-badge unscraped">未刮削</span> ' + escapeHtml(item.name) + '</li>').join('');
-    result.innerHTML = '<div class="scrape-status-summary">'+(selected?'所选文件':'当前路径')+'：共 <strong>' + data.total + '</strong> 个视频文件，已有 NFO <strong>' + data.scraped + '</strong>，尚无 NFO <strong>' + data.unscraped + '</strong></div><p class="workspace-hint">按文件检查 NFO；实际任务还会按预设过滤大小、合并分 P，并跳过活动队列中的影片。</p>'
-      + (pending.length ? '<details><summary>查看未刮削影片（' + pending.length + '）</summary><ul class="scrape-status-list">' + list + (pending.length > 30 ? '<li class="muted">…还有 ' + (pending.length - 30) + ' 部</li>' : '') + '</ul></details>' : '<div class="muted">全部影片都已刮削。</div>');
+    result.innerHTML = window.JavspWorkflow.inspectionMarkup(data);
   } catch (error) {
     if(revision!==state.scrapeStatusRevision)return;
     result.innerHTML = '<span class="form-error">检查失败：' + escapeHtml(error.message) + '</span>';
@@ -1815,6 +1812,7 @@ async function checkScrapeStatus() {
 }
 
 $('#check-scrape-status')?.addEventListener('click', checkScrapeStatus);
+$('#task-preset').addEventListener('change',()=>{state.scrapeStatusRevision=(state.scrapeStatusRevision||0)+1;$('#scrape-status-result').hidden=true;});
 $('#input-directory').addEventListener('input', () => { clearManualFileSelection(); rememberManualPath(); });
 
 $('#refresh-tasks')?.addEventListener('click', loadTasks);
@@ -2299,7 +2297,7 @@ function taskCard(task) {
   const source = {manual:'手动',schedule:'定时',download:'下载联动'}[task.source] || '手动';
   const retry = ['failed','cancelled'].includes(task.status) ? `<button class="button secondary" type="button" data-retry-scrape="${id}">重新刮削…</button>` : '';
   const stop = active ? `<button class="icon-button" type="button" data-workspace-cancel="${id}">停止</button>` : '';
-  return `<article class="task-card workspace-task" data-task-card="${id}"><div class="task-card-head"><div class="task-card-title">${workflowController?.checkbox(task)||''}<strong>${escapeHtml(task.file_name || task.name || task.id)}</strong><div class="task-meta"><span>${source} · ${escapeHtml(task.preset_name || task.preset_id || '默认预设')}</span><span>${escapeHtml(formatLocalDateTime(task.created_at) || '')}</span></div><div class="task-path" title="${escapeHtml(task.input_directory)}">${escapeHtml(task.input_directory)}</div>${task.error ? `<p class="workspace-task-error">${escapeHtml(task.error)}</p>` : ''}</div><div class="task-card-tools"><span class="badge ${escapeHtml(task.status)}">${labels[task.status] || '未知状态'}</span><button class="icon-button workspace-log-button" type="button" data-inspect-task="${id}">日志</button>${retry}${stop}<button class="icon-button" type="button" data-task-detail="${id}">影片详情</button><button class="icon-button" type="button" data-task-toggle="${id}" aria-expanded="${expanded}">${expanded?'收起进度':'详细进度'}</button><button class="workspace-delete-record" type="button" data-delete-task="${id}" aria-label="删除此任务记录"${active?' disabled':''}>删除</button></div></div><div class="task-card-body${expanded?'':' hidden'}" data-task-body="${id}">${progressMarkup(task)}</div></article>`;
+  return `<article class="task-card workspace-task" data-task-card="${id}"><div class="task-card-head"><div class="task-card-title">${workflowController?.checkbox(task)||''}<strong>${escapeHtml(task.file_name || task.name || task.id)}</strong><div class="task-meta"><span>${source} · ${escapeHtml(task.preset_name || task.preset_id || '默认预设')}</span><span>${escapeHtml(formatLocalDateTime(task.created_at) || '')}</span></div><div class="task-path" title="${escapeHtml(task.input_directory)}">${escapeHtml(task.input_directory)}</div>${task.error ? `<p class="workspace-task-error">${escapeHtml(task.error)}</p>` : ''}</div><div class="task-card-tools"><span class="badge ${escapeHtml(task.status)}">${(task.task_type==='artwork_repair'||task.incremental_outcome)?window.JavspWorkspace.statusLabel(task):labels[task.status] || '未知状态'}</span><button class="icon-button workspace-log-button" type="button" data-inspect-task="${id}">日志</button>${retry}${stop}<button class="icon-button" type="button" data-task-detail="${id}">影片详情</button><button class="icon-button" type="button" data-task-toggle="${id}" aria-expanded="${expanded}">${expanded?'收起进度':'详细进度'}</button><button class="workspace-delete-record" type="button" data-delete-task="${id}" aria-label="删除此任务记录"${active?' disabled':''}>删除</button></div></div><div class="task-card-body${expanded?'':' hidden'}" data-task-body="${id}">${progressMarkup(task)}</div></article>`;
 }
 
 function rememberTaskCards() {

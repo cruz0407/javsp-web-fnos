@@ -57,7 +57,7 @@ def discard_prepared(prepared: list[dict]) -> None:
     for task in prepared:
         tasks._logs.pop(task["id"], None)
         try:
-            Path(task["config_path"]).unlink(missing_ok=True)
+            if task.get('config_path'):Path(task['config_path']).unlink(missing_ok=True)
         except OSError:
             pass
 
@@ -70,6 +70,14 @@ def run_scan(task: dict) -> None:
     prepared = []
     committed = False
     last_progress = 0.0
+    from collections import Counter
+    decisions=[];counts=Counter()
+
+    def decision(item):
+        counts[item['state']]+=1
+        if len(decisions)<200:
+            decisions.append({k:item.get(k) for k in ('path','name','state','label','reason','files')})
+        task['scan'].update(incremental_counts=dict(counts),decisions=decisions,decisions_total=sum(counts.values()))
 
     def check_cancelled():
         if task_id in tasks._cancelled_tasks or task_id in tasks._deleted_tasks:
@@ -96,6 +104,7 @@ def run_scan(task: dict) -> None:
         prepared = tasks._prepare_tasks(
             task["input_directory"], task["preset_id"], input_files=task.get("input_files"),
             batch_id=task_id, on_progress=progress, skip_scraped=bool(task.get("skip_scraped")),
+            on_decision=decision,
         )
         # No mount I/O inside this lock. Cancellation and committing children
         # are mutually exclusive; restart sees either the scan or its children.
@@ -106,7 +115,10 @@ def run_scan(task: dict) -> None:
             discard_prepared(skipped)
             prepared=kept
             count = len(prepared)
-            message = f"扫描完成，已创建 {count} 个影片任务（分 P 文件已合并），跳过 {len(skipped)} 个已在队列中的影片"
+            message = f"扫描完成，已创建 {count} 个处理任务（分 P 已合并），跳过 {len(skipped)} 个已在队列中的影片"
+            if counts:
+                from .incremental import LABELS
+                message+='；'+ '，'.join(f'{LABELS[k]} {v}' for k,v in counts.items())
             task.update(status="succeeded", finished_at=now_iso())
             task["scan"].update(created_tasks=count, skipped_active=len(skipped), discovered_files=sum(len(t.get("input_files") or [t["input_directory"]]) for t in prepared), message=message)
             task["log_tail"].append(message)

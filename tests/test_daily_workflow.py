@@ -111,7 +111,7 @@ class DailyWorkflowTests(unittest.TestCase):
 
     def test_selected_status_checks_only_exact_files(self):
         a,b=self.files('ABC-123.mp4','XYZ-789.mp4')
-        b.with_suffix('.nfo').write_text('<movie/>')
+        b.with_suffix('.nfo').write_text('<movie><title>Test title</title></movie>')
         response=self.client.post('/api/scrape-status',json={'path':str(a),'input_files':[str(a),str(b)]})
         self.assertEqual(response.status_code,200,response.text)
         self.assertEqual(response.json()['total'],2)

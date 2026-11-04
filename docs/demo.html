@@ -9,19 +9,19 @@
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=2">
   <title>交互示例 | JavSP WEB</title>
 
-    <link rel="stylesheet" href="assets/theme.css?v=84921f07a932">
-  <link rel="stylesheet" href="assets/app.css?v=84921f07a932">
-  <link rel="stylesheet" href="assets/overrides.css?v=84921f07a932">
-  <link rel="stylesheet" href="assets/cinema.css?v=84921f07a932">
-  <link rel="stylesheet" href="assets/console.css?v=84921f07a932">
-  <link rel="stylesheet" href="assets/scrape-workspace.css?v=84921f07a932">
-  <link rel="stylesheet" href="assets/film-detail.css?v=84921f07a932">
-  <link rel="stylesheet" href="assets/fnos-database.css?v=84921f07a932">
-<link rel="stylesheet" href="demo.css?v=84921f07a932">
+    <link rel="stylesheet" href="assets/theme.css?v=21e9adbcd966">
+  <link rel="stylesheet" href="assets/app.css?v=21e9adbcd966">
+  <link rel="stylesheet" href="assets/overrides.css?v=21e9adbcd966">
+  <link rel="stylesheet" href="assets/cinema.css?v=21e9adbcd966">
+  <link rel="stylesheet" href="assets/console.css?v=21e9adbcd966">
+  <link rel="stylesheet" href="assets/scrape-workspace.css?v=21e9adbcd966">
+  <link rel="stylesheet" href="assets/film-detail.css?v=21e9adbcd966">
+  <link rel="stylesheet" href="assets/fnos-database.css?v=21e9adbcd966">
+<link rel="stylesheet" href="demo.css?v=21e9adbcd966">
 </head>
 <body class="demo-mode">
-<script src="demo-seed.js?v=84921f07a932"></script>
-<script src="demo-mock.js?v=84921f07a932"></script>
+<script src="demo-seed.js?v=21e9adbcd966"></script>
+<script src="demo-mock.js?v=21e9adbcd966"></script>
   <script>try{if(localStorage.getItem('javsp-web.privacy-mode')==='1')document.documentElement.dataset.privacyMode='1';}catch(e){}</script>
   <div class="app-shell">
     <a class="console-skip-link" href="#main-content">跳到主要内容</a>
@@ -179,8 +179,8 @@
                 <div id="path-recent-chips" class="path-recent-chips" hidden></div>
                 <div id="path-tools" class="path-tools hidden"><button class="button secondary native-path-button" type="button" data-path-kind="directory">选择文件夹</button><button class="button secondary native-path-button" type="button" data-path-kind="file">选择视频</button><button class="button secondary native-path-button" type="button" data-path-kind="files">批量选择</button></div>
                 <span id="task-selection-message" class="muted" hidden></span>
-                <div id="scrape-scope" class="scrape-scope"><span class="scrape-scope-label">处理范围</span><label class="check-label"><input type="radio" name="scrape-scope" value="skip" checked><span>只刮削新影片<small>跳过已有 NFO，推荐日常使用</small></span></label><label class="check-label"><input type="radio" name="scrape-scope" value="all"><span>重新刮削全部<small>已有 NFO 也重新获取资料</small></span></label></div>
-                <button class="workspace-check-path" id="check-scrape-status" type="button">检查哪些影片尚未刮削 →</button>
+                <div id="scrape-scope" class="scrape-scope"><span class="scrape-scope-label">处理范围</span><label class="check-label"><input type="radio" name="scrape-scope" value="skip" checked><span>智能增量处理<small>新片刮削、缺图补齐，完整影片跳过</small></span></label><label class="check-label"><input type="radio" name="scrape-scope" value="all"><span>强制重新刮削<small>忽略完成状态，重新获取资料</small></span></label></div>
+                <button class="workspace-check-path" id="check-scrape-status" type="button">检查处理范围与原因 →</button>
                 <div id="scrape-status-result" class="scrape-status-result" hidden></div>
                 <label for="task-preset">使用预设<select id="task-preset" required></select></label>
                 <button type="button" class="workspace-text-button" data-workspace-go="presets">管理预设与命名规则</button>
@@ -260,7 +260,7 @@
       <nav id="path-browser-breadcrumb" class="path-browser-breadcrumb" aria-label="当前位置"></nav>
       <div class="path-browser-layout">
         <aside class="path-browser-sidebar" aria-label="常用位置"><p class="path-browser-sidebar-title">位置</p><div id="path-browser-locations"><button type="button" data-path-browser-goto="/video"><span aria-hidden="true">▣</span>媒体目录<code>/video</code></button><button type="button" data-path-browser-goto="/"><span aria-hidden="true">⌂</span>容器根目录<code>/</code></button></div><p class="path-browser-sidebar-title">最近访问</p><div id="path-browser-recent" class="path-browser-recent" hidden></div><p class="path-browser-mount-note">这里显示容器内的路径。NAS 目录需先挂载到容器，通常为 /video。</p></aside>
-        <div class="path-browser-content"><div class="path-browser-toolbar"><input id="path-browser-search" type="search" placeholder="搜索此目录的文件或文件夹" aria-label="搜索当前目录"><label class="check-label path-browser-only"><input type="checkbox" id="path-browser-only-unscraped">只看未刮削</label><span id="path-browser-count" class="path-browser-count muted" aria-live="polite">0 项</span></div><div class="path-browser-list-heading" aria-hidden="true"><span>名称</span><span>刮削状态</span><span>大小 / 修改时间</span><span></span></div><div id="path-browser-list" class="path-browser-list" role="listbox" aria-label="目录内容" tabindex="0"></div><p class="path-browser-keyboard-hint">单击选择 · 双击进入 · ↑ ↓ 切换 · Enter 打开</p></div>
+        <div class="path-browser-content"><div class="path-browser-toolbar"><input id="path-browser-search" type="search" placeholder="搜索此目录的文件或文件夹" aria-label="搜索当前目录"><label class="check-label path-browser-only"><input type="checkbox" id="path-browser-only-unscraped">只看无有效 NFO</label><span id="path-browser-count" class="path-browser-count muted" aria-live="polite">0 项</span></div><div class="path-browser-list-heading" aria-hidden="true"><span>名称</span><span>NFO 资料</span><span>大小 / 修改时间</span><span></span></div><div id="path-browser-list" class="path-browser-list" role="listbox" aria-label="目录内容" tabindex="0"></div><p class="path-browser-keyboard-hint">单击选择 · 双击进入 · ↑ ↓ 切换 · Enter 打开</p></div>
       </div>
       <p id="path-browser-message" class="form-error dialog-message" role="status" aria-live="polite"></p>
       <div class="dialog-actions"><div class="path-browser-current-wrap"><span class="muted">将使用的路径</span><code id="path-browser-selection">请先选择路径</code><code id="path-browser-current" hidden>/</code></div><button class="button secondary" type="button" data-dialog-close>取消</button><button class="button primary" id="path-browser-choose" type="button" disabled>选择当前文件夹</button></div>
@@ -278,18 +278,18 @@
       <button id="update-overlay-close" class="button secondary" type="button" hidden>关闭提示</button>
     </div>
   </div>
-  <script src="assets/theme.js?v=84921f07a932"></script>
-  <script src="assets/markdown-it.min.js?v=84921f07a932"></script>
-  <script src="assets/comment-markdown.js?v=84921f07a932"></script>
-  <script src="assets/community.js?v=84921f07a932"></script>
-  <script src="assets/console.js?v=84921f07a932"></script>
-  <script src="assets/fnos-bridge.js?v=84921f07a932"></script>
-  <script src="assets/fnos-database.js?v=84921f07a932"></script>
-  <script src="assets/scrape-workspace.js?v=84921f07a932"></script>
-  <script src="assets/workflow-tools.js?v=84921f07a932"></script>
-  <script src="assets/film-detail.js?v=84921f07a932"></script>
-  <script src="assets/demo-app.js?v=84921f07a932"></script>
-  <script src="assets/ai-markdown.js?v=84921f07a932"></script>
-  <script src="assets/ai.js?v=84921f07a932"></script>
+  <script src="assets/theme.js?v=21e9adbcd966"></script>
+  <script src="assets/markdown-it.min.js?v=21e9adbcd966"></script>
+  <script src="assets/comment-markdown.js?v=21e9adbcd966"></script>
+  <script src="assets/community.js?v=21e9adbcd966"></script>
+  <script src="assets/console.js?v=21e9adbcd966"></script>
+  <script src="assets/fnos-bridge.js?v=21e9adbcd966"></script>
+  <script src="assets/fnos-database.js?v=21e9adbcd966"></script>
+  <script src="assets/scrape-workspace.js?v=21e9adbcd966"></script>
+  <script src="assets/workflow-tools.js?v=21e9adbcd966"></script>
+  <script src="assets/film-detail.js?v=21e9adbcd966"></script>
+  <script src="assets/demo-app.js?v=21e9adbcd966"></script>
+  <script src="assets/ai-markdown.js?v=21e9adbcd966"></script>
+  <script src="assets/ai.js?v=21e9adbcd966"></script>
 </body>
 </html>

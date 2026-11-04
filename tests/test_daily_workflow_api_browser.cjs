@@ -34,7 +34,7 @@ async function main(){
   assert.equal(selected.total,2);assert.equal(selected.scraped,1);
   await page.evaluate(paths=>setManualFileSelection(paths),[actual.input_directory,actual.input_directory.replace('ABC-123.mp4','XYZ-789.mp4')]);
   await page.locator('#check-scrape-status').click();
-  await page.waitForFunction(()=>document.querySelector('#scrape-status-result').textContent.includes('所选文件：共 2 个视频文件'));
+  await page.waitForFunction(()=>document.querySelector('#scrape-status-result').textContent.includes('检查 2 个视频文件'));
 
   await page.locator('.nav-item[data-view="fnos-bridge"]').click();
   await page.waitForFunction(()=>document.querySelector('#bridge-history').options.length>1);

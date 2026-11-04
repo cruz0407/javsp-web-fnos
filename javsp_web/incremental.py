@@ -1,0 +1,165 @@
+"""Explainable incremental decisions; no video writes or network requests."""
+import os
+import re
+import sqlite3
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from PIL import Image
+
+from . import media_index
+from .scrape_status import VIDEO_EXTENSIONS, movie_file_key
+
+LABELS={'new':'新影片','complete':'已完成','repair':'待补全','review':'待检查','deferred':'暂缓处理'}
+
+
+def identity(value):
+    value=str(value)
+    # Use an explicit identifier, not arbitrary trailing digits or an entire title.
+    match=re.search(r'(?i)(?:FC2[-_ ]*(?:PPV[-_ ]*)?\d{5,}|[a-z]{2,12}[-_]\d{2,8}|\d{6}[-_]\d{2,4})',value)
+    if match:
+        return re.sub(r'[^a-z0-9]','',match.group().casefold()).replace('fc2ppv','fc2')
+    compact=re.fullmatch(r'(?i)[a-z]{2,12}\d{2,8}',value.strip())
+    if compact:return compact.group().casefold()
+    return ''
+
+
+def valid_image(path):
+    try:
+        if not Path(path).is_file() or Path(path).stat().st_size==0:return False
+        with Image.open(path) as image:image.verify()
+        with Image.open(path) as image:
+            if image.width*image.height>64_000_000:return False
+            image.load()
+        return True
+    except (OSError,ValueError,SyntaxError,Image.DecompressionBombError):
+        return False
+
+
+class Inspector:
+    def __init__(self,config=None,include_active=True,stability_seconds=15):
+        self.config=config or {};self.directories={};self.nfos={};self.image_cache={};self.include_active=include_active;self.active_paths=None;self.stability_seconds=stability_seconds
+
+    def entries(self,folder):
+        folder=Path(folder)
+        if folder not in self.directories:
+            self.directories[folder]=[p for p in folder.iterdir() if p.is_file()]
+        return self.directories[folder]
+
+    def nfo_for(self,video):
+        entries=self.entries(video.parent)
+        nfos=[p for p in entries if p.suffix.casefold()=='.nfo']
+        exact=next((p for p in nfos if p.stem.casefold()==video.stem.casefold()),None)
+        if exact:return exact
+        videos=[p for p in entries if p.suffix.casefold() in VIDEO_EXTENSIONS]
+        same={movie_file_key(p) for p in videos}=={movie_file_key(video)}
+        if not same:return None
+        return next((p for p in nfos if p.name.casefold()=='movie.nfo'),nfos[0] if len(nfos)==1 else None)
+
+    def metadata(self,path):
+        if path in self.nfos:return self.nfos[path]
+        if path.stat().st_size>2*1024*1024:raise ValueError('NFO 超过 2MiB，未自动处理')
+        raw=path.read_bytes()
+        text=raw.decode('utf-16' if raw.startswith((b'\xff\xfe',b'\xfe\xff')) else 'utf-8-sig')
+        if '<!DOCTYPE' in text.upper() or '<!ENTITY' in text.upper():raise ValueError('NFO 含 DTD/实体声明，未自动处理')
+        root=ET.fromstring(text)
+        if root.tag!='movie':raise ValueError('NFO 不是 movie 资料')
+        title=(root.findtext('title') or '').strip()
+        number=next(((n.text or '').strip() for n in root.findall('uniqueid') if (n.get('type') or '').casefold() in ('num','cid')), '') or (root.findtext('num') or '').strip()
+        if not title and not number:raise ValueError('NFO 缺少标题和影片标识')
+        self.nfos[path]={'title':title,'number':number,'identity':identity(number) or identity(title),'root':root}
+        return self.nfos[path]
+
+    def image_ok(self,path):
+        path=Path(path)
+        if path not in self.image_cache:self.image_cache[path]=valid_image(path)
+        return self.image_cache[path]
+
+    def classify(self,path,learn=True):
+        video=Path(path)
+        result={'path':str(video),'name':video.name,'state':'new','reason':'没有对应 NFO 或可靠的完整资料','metadata_valid':False,'nfo':'','missing':[]}
+        def finish(state,reason):
+            result.update(state=state,label=LABELS[state],reason=reason,scraped=bool(result['metadata_valid']))
+            return result
+        try:
+            stat=video.stat()
+            if self.include_active:
+                if self.active_paths is None:
+                    from .task_actions import active_records
+                    self.active_paths={media_index.key(p) for t in active_records() if t.get('task_type')!='scan'
+                                       for p in ((t.get('file_organizer') or {}).get('organized_files') or t.get('input_files') or [t.get('input_directory')]) if p}
+                if media_index.key(video) in self.active_paths:return finish('deferred','影片正在排队、处理或补图，暂不重复操作')
+            if stat.st_size==0:return finish('deferred','视频为空，可能仍在下载')
+            if time.time_ns()-stat.st_mtime_ns<self.stability_seconds*1_000_000_000:return finish('deferred','视频在最近 15 秒内有写入，等待稳定后再处理')
+            nfo=self.nfo_for(video)
+            if not nfo:
+                entries=self.entries(video.parent)
+                other_stems={p.stem.casefold() for p in entries if p.suffix.casefold() in VIDEO_EXTENSIONS and p!=video}
+                if any(p.suffix.casefold()=='.nfo' and p.stem.casefold() not in other_stems for p in entries):
+                    return finish('review','目录内 NFO 无法唯一对应此视频，请检查影片与资料匹配')
+                if media_index.lookup(video):return finish('review','曾处理的影片缺少 NFO，请检查资料是否被删除')
+                return finish('new','没有对应 NFO，准备获取影片资料')
+            result['nfo']=str(nfo)
+            meta=self.metadata(nfo)
+            expected=identity(video.stem)
+            if expected and meta['identity'] and expected!=meta['identity']:
+                return finish('review','NFO 影片标识与视频文件名冲突')
+            result.update(metadata_valid=True,identity=meta['identity'] or expected)
+            record=media_index.lookup(video)
+            sample=None
+            if record and (record['size'],record['mtime_ns'])!=(stat.st_size,stat.st_mtime_ns):
+                sample=media_index.fingerprint(video)
+                if record['size']!=stat.st_size or record.get('fingerprint')!=sample:
+                    return finish('review','视频与处理索引不同，可能已替换版本；不自动套用旧资料')
+            if not record and result['identity']:
+                candidates=media_index.candidates(stat.st_size,result['identity'])
+                if candidates:
+                    sample=media_index.fingerprint(video)
+                    matching=[r for r in candidates if r.get('fingerprint')==sample]
+                    if matching:
+                        # Only reuse same-folder artwork targets; moved folders require fresh local discovery.
+                        record=matching[0] if Path(matching[0]['path']).parent==video.parent else {**matching[0],'artwork':{}}
+                        result['fingerprint_hint']='抽样指纹匹配，已另外校验当前 NFO；不代表精确查重'
+            if not record:
+                record=media_index.legacy_evidence(video)
+            artwork=(record or {}).get('artwork') or {}
+            required=[]
+            if artwork.get('fanart_file') and artwork.get('poster_file'):
+                for name in ('fanart_file','poster_file'):
+                    target=Path(artwork[name])
+                    if target.resolve().parent!=video.parent.resolve():return finish('review','历史图片目标不在影片目录内，需人工确认')
+                    required.append(target)
+                if self.config.get('summarizer',{}).get('extra_fanarts',{}).get('enabled',True):
+                    required.extend(video.parent/'extrafanart'/f'{i}.png' for i,_ in enumerate(artwork.get('preview_pics') or []))
+            else:
+                movie_keys={movie_file_key(p) for p in self.entries(video.parent) if p.suffix.casefold() in VIDEO_EXTENSIONS}
+                isolated=len(movie_keys)==1
+                for basename in ('poster','fanart'):
+                    allowed={(video.stem+'-'+basename).casefold()}
+                    if isolated:allowed.add(basename)
+                    candidates=[p for p in self.entries(video.parent) if p.stem.casefold() in allowed and p.suffix.casefold() in ('.jpg','.jpeg','.png','.webp')]
+                    fallback=video.parent/((basename if isolated else video.stem+'-'+basename)+'.jpg')
+                    required.append(next((p for p in candidates if self.image_ok(p)),fallback))
+            missing=[str(p) for p in required if not self.image_ok(p)]
+            result['missing']=missing
+            result['artwork']=artwork
+            if missing:
+                cover_missing=any(Path(p).parent==video.parent for p in missing)
+                can_cover=not cover_missing or bool(artwork.get('cover_urls')) or (artwork.get('fanart_file') and self.image_ok(artwork['fanart_file']) and missing==[artwork.get('poster_file')])
+                if artwork and can_cover:return finish('repair',f'资料有效，缺少或损坏 {len(missing)} 张图片，仅补图')
+                return finish('review',f'资料有效，但缺少或损坏 {len(missing)} 张图片；没有可信图片来源，请检查或强制重刮')
+            if learn:
+                sample=sample or (record or {}).get('fingerprint') or media_index.fingerprint(video)
+                after=video.stat()
+                if (stat.st_size,stat.st_mtime_ns)!=(after.st_size,after.st_mtime_ns):return finish('deferred','文件在检查时发生变化，稍后重新检查')
+                media_index.save({**(record or {}),'path':media_index.key(video),'size':stat.st_size,'mtime_ns':stat.st_mtime_ns,'identity':result['identity'],'fingerprint':sample,'nfo':str(nfo),'artwork':artwork})
+            return finish('complete','NFO 有效且对应影片，所需图片完整，跳过')
+        except (OSError,ValueError,ET.ParseError,sqlite3.Error) as exc:
+            return finish('review','检查失败，未自动覆盖：'+str(exc))
+
+    def classify_group(self,paths):
+        results=[self.classify(p) for p in paths]
+        priority={'review':5,'deferred':4,'new':3,'repair':2,'complete':1}
+        decision=max(results,key=lambda r:priority[r['state']])
+        return {**decision,'files':[str(p) for p in paths],'members':results}

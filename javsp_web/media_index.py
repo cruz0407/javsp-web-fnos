@@ -1,0 +1,94 @@
+"""Durable media evidence, deliberately independent of task history cleanup."""
+import hashlib
+import json
+import os
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+
+from . import storage
+
+
+def key(path):
+    return os.path.normcase(os.path.abspath(str(path)))
+
+
+@contextmanager
+def connection():
+    folder=storage.DATA_DIR;folder.mkdir(parents=True,exist_ok=True)
+    conn=sqlite3.connect(folder/'media_index.db',timeout=10)
+    try:
+        conn.execute('CREATE TABLE IF NOT EXISTS media (path TEXT PRIMARY KEY,size INTEGER,identity TEXT,payload TEXT)')
+        conn.execute('CREATE INDEX IF NOT EXISTS media_candidates ON media(size,identity)')
+        yield conn;conn.commit()
+    finally:
+        conn.close()
+
+
+def lookup(path):
+    with connection() as conn:
+        row=conn.execute('SELECT payload FROM media WHERE path=?',(key(path),)).fetchone()
+        return json.loads(row[0]) if row else None
+
+
+def candidates(size,identity):
+    # Identity is only a narrowing hint, never proof of file equality.
+    with connection() as conn:
+        rows=conn.execute('SELECT payload FROM media WHERE size=? AND identity=? LIMIT 8',(size,identity)).fetchall()
+        return [json.loads(r[0]) for r in rows]
+
+
+def save(record):
+    with connection() as conn:
+        conn.execute('INSERT INTO media VALUES(?,?,?,?) ON CONFLICT(path) DO UPDATE SET size=excluded.size,identity=excluded.identity,payload=excluded.payload',
+                     (key(record['path']),record['size'],record.get('identity',''),json.dumps(record,ensure_ascii=False)))
+
+
+def fingerprint(path):
+    path=Path(path);before=path.stat()
+    digest=hashlib.sha256(str(before.st_size).encode())
+    with path.open('rb') as stream:
+        for offset in sorted({0,max(0,before.st_size//2-32768),max(0,before.st_size-65536)}):
+            stream.seek(offset);block=stream.read(65536);digest.update(str(offset).encode());digest.update(block)
+    after=path.stat()
+    if (before.st_size,before.st_mtime_ns)!=(after.st_size,after.st_mtime_ns):
+        raise OSError('文件在检查时变化，可能尚未下载完成')
+    return digest.hexdigest()
+
+
+def remember_task(task):
+    """Called after a successful scrape/repair; retain trusted crawler artwork sources."""
+    if task.get('status')!='succeeded' or task.get('task_type')=='scan':
+        return
+    from .incremental import Inspector
+    organizer=task.get('file_organizer') or {}
+    paths=organizer.get('organized_files') or task.get('input_files') or [task.get('input_directory')]
+    sources=task.get('image_sources') or (task.get('progress') or {}).get('image_sources') or {}
+    output=task.get('image_output') or (task.get('progress') or {}).get('output') or {}
+    inspector=Inspector(include_active=False,stability_seconds=0)
+    for p in paths:
+        if not p or not Path(p).is_file():continue
+        decision=inspector.classify(p,learn=False)
+        if not decision.get('metadata_valid'):continue
+        video=Path(p);stat=video.stat()
+        previous=lookup(video) or {}
+        artwork={**output,**sources} if output.get('fanart_file') else previous.get('artwork',{})
+        record={'path':key(video),'size':stat.st_size,'mtime_ns':stat.st_mtime_ns,'identity':decision.get('identity',''),
+                'fingerprint':fingerprint(video),'nfo':decision.get('nfo'),'artwork':artwork,
+                'original_paths':organizer.get('original_files') or task.get('input_files') or [task.get('input_directory')]}
+        save(record)
+
+
+def legacy_evidence(video):
+    """Migrate a matching historic successful output lazily, before history is cleared."""
+    from .task_store import connection as task_connection
+    folder=str(Path(video).parent)
+    with task_connection() as conn:
+        rows=conn.execute("""SELECT payload FROM tasks WHERE status='succeeded' AND
+            (json_extract(payload,'$.image_output.save_dir')=? OR json_extract(payload,'$.progress.output.save_dir')=?)
+            ORDER BY created_at DESC LIMIT 8""",(folder,folder)).fetchall()
+    for row in rows:
+        task=json.loads(row[0]);paths=(task.get('file_organizer') or {}).get('organized_files') or task.get('input_files') or [task.get('input_directory')]
+        if key(video) in {key(p) for p in paths if p}:
+            return {'artwork':{**(task.get('image_output') or (task.get('progress') or {}).get('output') or {}),**(task.get('image_sources') or (task.get('progress') or {}).get('image_sources') or {})}}
+    return None
