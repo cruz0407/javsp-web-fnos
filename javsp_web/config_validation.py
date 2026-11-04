@@ -9,6 +9,8 @@ from .storage import VENDOR_DIR, read_config
 
 
 _FIELD_LABELS = {
+    'flaresolverr_enabled': '启用浏览器备用请求', 'flaresolverr_url': 'FlareSolverr 服务地址',
+    'flaresolverr_timeout': '浏览器等待秒数', 'flaresolverr_proxy': '浏览器出口代理',
     "scanner": "扫描器", "network": "网络", "crawler": "爬虫", "summarizer": "整理", "translator": "翻译器", "other": "其他设置",
     "ignored_id_pattern": "番号识别忽略规则", "input_directory": "扫描目录", "input_files": "输入文件", "filename_extensions": "视频文件扩展名",
     "ignored_folder_name_pattern": "忽略目录规则", "minimum_size": "最小文件大小", "strm_ignore_minimum_size": "STRM 忽略最小文件大小",

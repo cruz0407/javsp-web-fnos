@@ -34,6 +34,8 @@ JavSP WEB 基于 [JavSP](https://github.com/Yuukiy/JavSP) 构建，将影片刮�
 
 ## 飞牛同步（fnos-nfo-bridge 集成）
 
+可选浏览器备用请求：部署 FlareSolverr 配套容器后，在刮削预设的“网络”中启用、配置服务地址并测试连接。详见 [FlareSolverr 部署与使用](docs/flaresolverr.md)。
+
 镜像内嵌了 [fnos-nfo-bridge](https://github.com/xiaotian89/fnos-nfo-bridge)（MIT）：刮削完成后把 NFO 元数据直接写进
 飞牛影视（fnOS trim.media）数据库，补齐标题、简介、时长、演员、标签和演员头像。登录后从左侧栏
 「**飞牛同步**」进入统一操作面板，可查看状态/结果、试运行、立即同步，并修改路径与自动化设置。

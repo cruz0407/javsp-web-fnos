@@ -75,6 +75,13 @@ network:
   retry: 3
   # https://en.wikipedia.org/wiki/ISO_8601#Durations
   timeout: PT10S
+  # 可选浏览器服务；需要额外启动 docker-compose.flaresolverr.yml 中的容器
+  flaresolverr_enabled: false
+  # 留空使用 FLARESOLVERR_URL 环境变量或 http://flaresolverr:8191/v1
+  flaresolverr_url: ''
+  flaresolverr_timeout: 20
+  # 从 FlareSolverr 容器可达的代理；留空直连，不继承 proxy_server；不支持账号密码
+  flaresolverr_proxy: ''
 
 ################################
 crawler:

@@ -368,7 +368,41 @@ function renderPresetNavigation() {
   }).join('');
 }
 
+// --- FlareSolverr settings ---
+Object.assign(FIELD_LABELS, {
+  'network.flaresolverr_enabled': '启用 FlareSolverr 浏览器备用请求',
+  'network.flaresolverr_url': 'FlareSolverr 服务地址',
+  'network.flaresolverr_timeout': '浏览器等待秒数',
+  'network.flaresolverr_proxy': '浏览器出口代理',
+});
+Object.assign(FIELD_DESCRIPTIONS, {
+  'network.flaresolverr_enabled': '仅遇到明确的 Cloudflare 挑战时使用。需先部署配套 FlareSolverr 容器；不能保证通过所有挑战。',
+  'network.flaresolverr_url': '同一 Docker 网络通常填写 http://flaresolverr:8191/v1。留空使用环境变量或该默认地址。',
+  'network.flaresolverr_timeout': '单次浏览器请求等待 5–25 秒，默认 20 秒。服务离线或仍被拦截会明确报错。',
+  'network.flaresolverr_proxy': '留空直连，不继承上方代理。填写从 FlareSolverr 容器可达的 http/socks4/socks5 地址与端口，不支持账号密码；127.0.0.1 指该浏览器容器自身。',
+});
+
+async function testBrowserService(button) {
+  const message = $('#preset-browser-test-message');
+  const original = button.textContent;
+  button.disabled = true; button.textContent = '正在测试'; message.textContent = '';
+  try {
+    const values = readConfigFields();
+    const result = await api('/api/presets/network/flaresolverr-test', {
+      method: 'POST', body: JSON.stringify({url: values.network?.flaresolverr_url || ''}),
+    });
+    message.textContent = `FlareSolverr ${result.version} 服务可用；不代表目标网站的验证一定能通过。`;
+  } catch (error) { message.textContent = error.message; }
+  finally { button.disabled = false; button.textContent = original; }
+}
+// --- end FlareSolverr settings ---
+
 function renderConfigFields() {
+  if (state.formValues?.network) {
+    const network = state.formValues.network;
+    network.flaresolverr_enabled ??= false; network.flaresolverr_url ??= '';
+    network.flaresolverr_timeout ??= 20; network.flaresolverr_proxy ??= '';
+  }
   if (state.formValues?.summarizer) state.formValues.summarizer.existing_file_policy ??= 'never';
   FORM_TABS.forEach((tab) => {
     const container = $(`#preset-fields-${tab.id}`);
@@ -414,6 +448,9 @@ function renderConfigFields() {
       const help = `${description ? `<small class="config-description">${escapeHtml(description)}</small>` : ''}${note ? `<em>${escapeHtml(note)}</em>` : ''}`;
       if (sourcePath === 'network.proxy_server') {
         return `<div class="config-field proxy-test-field">${heading}${ruleControl}${help}<div class="form-actions"><button class="button secondary" type="button" id="test-preset-proxy">测试连通性</button><span id="preset-proxy-test-message" class="form-message"></span></div><div id="preset-proxy-test-result" class="proxy-test-result hidden"></div></div>`;
+      }
+      if (sourcePath === 'network.flaresolverr_url') {
+        return `<div class="config-field">${heading}${ruleControl}${help}<div class="form-actions"><button class="button secondary" type="button" id="test-preset-browser">测试浏览器服务</button></div><p id="preset-browser-test-message" role="status" class="form-message"></p></div>`;
       }
       // Complex controls include their own focusable children. Wrapping them in a
       // label makes browsers forward empty-area clicks to the first child button.
@@ -551,7 +588,7 @@ function crawlerCodeMarkup(crawlers) {
 function crawlerCodeDetail(crawler, source = null) {
   const editable = crawler.kind === 'custom';
   if (source === null) return `<div class="crawler-code-detail-head"><strong>${escapeHtml(crawler.name)}</strong><span>${editable ? '自定义爬虫' : '内置爬虫（只读）'}</span></div><p class="muted">正在读取爬虫代码...</p>`;
-  return `<div class="crawler-code-detail-head"><strong>${escapeHtml(crawler.name)}</strong><span>${editable ? '自定义爬虫' : '内置爬虫（只读）'}</span></div><label class="config-field"><span class="config-field-name">爬虫名称</span><input id="crawler-code-name" value="${escapeHtml(crawler.name)}"${editable ? '' : ' disabled'}></label><label class="config-field"><span class="config-field-name">Python 代码</span><textarea id="crawler-code-source" class="code-editor" spellcheck="false"${editable ? '' : ' readonly'}>${escapeHtml(source)}</textarea></label>${editable ? '<div class="form-actions"><button class="button primary" type="button" id="save-custom-crawler">保存爬虫代码</button><span id="crawler-code-message" class="form-message"></span></div>' : ''}<section class="crawler-test-panel"><div><h4>爬虫测试</h4><p class="muted">使用当前网络与代理配置，单独抓取一次。</p></div><label class="config-field"><span class="config-field-name">测试输入</span><input id="crawler-test-input" maxlength="256" placeholder="例如 DANDYA-044"></label><div class="form-actions"><button class="button secondary" type="button" data-test-crawler="${escapeHtml(crawler.name)}">测试爬虫</button><span id="crawler-test-message" class="form-message"></span></div><div id="crawler-test-result" class="crawler-test-result hidden"><details open><summary>抓取结果</summary><pre id="crawler-test-data" class="crawler-test-output"></pre></details><details id="crawler-test-output-wrap"><summary>运行输出</summary><pre id="crawler-test-output" class="crawler-test-output"></pre></details></div></section>`;
+  return `<div class="crawler-code-detail-head"><strong>${escapeHtml(crawler.name)}</strong><span>${editable ? '自定义爬虫' : '内置爬虫（只读）'}</span></div><label class="config-field"><span class="config-field-name">爬虫名称</span><input id="crawler-code-name" value="${escapeHtml(crawler.name)}"${editable ? '' : ' disabled'}></label><label class="config-field"><span class="config-field-name">Python 代码</span><textarea id="crawler-code-source" class="code-editor" spellcheck="false"${editable ? '' : ' readonly'}>${escapeHtml(source)}</textarea></label>${editable ? '<div class="form-actions"><button class="button primary" type="button" id="save-custom-crawler">保存爬虫代码</button><span id="crawler-code-message" class="form-message"></span></div>' : ''}<section class="crawler-test-panel"><div><h4>爬虫测试</h4><p class="muted">使用所选预设已保存的网络、代理与浏览器备用配置，单独抓取一次。</p></div><label class="config-field"><span class="config-field-name">测试预设</span><select id="crawler-test-preset">${(state.presets?.length ? state.presets : [{id:"default",name:"默认配置"}]).map(preset => `<option value="${escapeHtml(preset.id)}"${preset.id === (state.editingPreset || "default") ? " selected" : ""}>${escapeHtml(preset.name)}</option>`).join("")}</select></label><label class="config-field"><span class="config-field-name">测试输入</span><input id="crawler-test-input" maxlength="256" placeholder="例如 DANDYA-044"></label><div class="form-actions"><button class="button secondary" type="button" data-test-crawler="${escapeHtml(crawler.name)}">测试爬虫</button><span id="crawler-test-message" class="form-message"></span></div><div id="crawler-test-result" class="crawler-test-result hidden"><details open><summary>抓取结果</summary><pre id="crawler-test-data" class="crawler-test-output"></pre></details><details id="crawler-test-output-wrap"><summary>运行输出</summary><pre id="crawler-test-output" class="crawler-test-output"></pre></details></div></section>`;
 }
 
 async function loadCrawlerSource(name) {
@@ -3362,6 +3399,8 @@ async function probeMediaLibraries(showMessage = true) {
 
 document.addEventListener('click', async (event) => {
   const testPresetProxy = event.target.closest('#test-preset-proxy');
+  const testPresetBrowser = event.target.closest('#test-preset-browser');
+  if (testPresetBrowser) { await testBrowserService(testPresetBrowser); return; }
   if (testPresetProxy) {
     const message = $('#preset-proxy-test-message');
     const result = $('#preset-proxy-test-result');
@@ -3447,7 +3486,7 @@ document.addEventListener('click', async (event) => {
     if (message) { message.textContent = ''; message.classList.remove('form-error'); }
     if (result) result.classList.add('hidden');
     try {
-      const response = await api('/api/crawler-config/test', { method: 'POST', body: JSON.stringify({ name: testCrawler.dataset.testCrawler, input_value: inputValue }) });
+      const response = await api('/api/crawler-config/test', { method: 'POST', body: JSON.stringify({ name: testCrawler.dataset.testCrawler, input_value: inputValue, preset_id: $("#crawler-test-preset")?.value || "default" }) });
       if (message) { message.textContent = response.error ? `测试失败：${response.error}` : '测试完成'; message.classList.toggle('form-error', Boolean(response.error)); }
       if (data) data.textContent = JSON.stringify(response.data || {}, null, 2);
       if (output) output.textContent = response.output || '无额外输出';

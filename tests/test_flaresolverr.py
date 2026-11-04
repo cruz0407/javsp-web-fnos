@@ -1,0 +1,154 @@
+"""Offline browser-service integration: synthetic HTML, no real site credentials."""
+import io
+import json
+import sys
+import unittest
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace as NS
+from unittest.mock import Mock, patch
+from datetime import timedelta
+
+import requests
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'vendor/JavSP'))
+from javsp.web import base
+
+
+def response(body='<html><title>Movie</title></html>', status=200, headers=None):
+    item = requests.Response()
+    item.url = 'https://site.test/search?q=TEST-001'
+    item.status_code = status
+    item.headers.update(headers or {})
+    item._content = body.encode('utf-8')
+    item._content_consumed = True
+    item.raw = io.BytesIO(item._content)
+    return item
+
+
+def network(**values):
+    return NS(timeout=timedelta(seconds=10), proxy_server=None, flaresolverr_enabled=True,
+              flaresolverr_url='http://flaresolverr:8191/v1', flaresolverr_timeout=20,
+              flaresolverr_proxy='', **values)
+
+
+class SolverTests(unittest.TestCase):
+    def setUp(self):
+        from javsp import flaresolverr
+        self.solver = flaresolverr
+        self.challenge = response('<html><title>Just a moment...</title></html>', 403,
+                                  {'cf-mitigated': 'challenge'})
+
+    def test_both_get_entrypoints_replace_challenge_with_solver_html(self):
+        config = NS(network=network())
+        solved = response('<html><title>actual movie</title></html>')
+        with patch.object(base, 'Cfg', return_value=config), patch.object(base, 'bounded_request', return_value=self.challenge), patch.object(self.solver, 'solve', return_value=solved) as solve:
+            self.assertIs(base.Request().get(self.challenge.url), solved)
+            self.assertIs(base.request_get(self.challenge.url), solved)
+        self.assertEqual(solve.call_count, 2)
+
+    def test_normal_login_forbidden_and_429_do_not_call_browser(self):
+        with patch.object(self.solver, 'solve') as solve:
+            for item in [response(), response('login', 403), response('rate limit', 429)]:
+                self.assertIs(self.solver.fallback(item, item.url, network(), {}), item)
+            disabled = network(); disabled.flaresolverr_enabled = False
+            self.assertIs(self.solver.fallback(self.challenge, self.challenge.url, disabled, {}), self.challenge)
+        solve.assert_not_called()
+
+    def test_payload_filters_cf_cookie_and_keeps_matching_login_cookie(self):
+        payload = {'status': 'ok', 'solution': {'status': 200, 'url': self.challenge.url,
+                   'response': '<html><title>Film</title></html>'}}
+        with patch.object(self.solver, 'bounded_request', return_value=response(json.dumps(payload))) as post:
+            result = self.solver.solve(self.challenge.url, 'http://flaresolverr:8191', 20, '',
+                                       {'session': 'fake-login', 'cf_clearance': 'old-clearance', '__cf_bm': 'old-bm'})
+        self.assertEqual(result.status_code, 200)
+        self.assertIn('Film', result.text)
+        self.assertEqual(post.call_args.kwargs['json']['cookies'], [{'name': 'session', 'value': 'fake-login', 'domain':'site.test', 'path':'/'}])
+        self.assertEqual(post.call_args.args[1], 'http://flaresolverr:8191/v1')
+        self.assertFalse(post.call_args.args[0].__self__.trust_env)
+        self.assertFalse(post.call_args.kwargs['allow_redirects'])
+
+    def test_unsolved_challenge_and_invalid_service_results_are_rejected(self):
+        for payload in [{'status': 'error', 'message': 'SECRET'}, {'status': 'ok'},
+                        {'status': 'ok', 'solution': {'status': 200, 'url': self.challenge.url, 'response': ''}},
+                        {'status': 'ok', 'solution': {'status': 403, 'url': self.challenge.url, 'response': 'SECRET'}}]:
+            with self.subTest(payload=payload), patch.object(self.solver, 'bounded_request', return_value=response(json.dumps(payload))):
+                with self.assertRaises(Exception) as caught:
+                    self.solver.solve(self.challenge.url, 'http://flaresolverr:8191/v1', 20, '', {})
+                self.assertNotIn('SECRET', str(caught.exception))
+
+    def test_service_timeout_has_actionable_redacted_error(self):
+        with patch.object(self.solver, 'bounded_request', side_effect=requests.Timeout('secret-cookie')):
+            with self.assertRaisesRegex(Exception, 'FlareSolverr') as caught:
+                self.solver.solve(self.challenge.url, 'http://flaresolverr:8191/v1', 20, '', {})
+        self.assertNotIn('secret-cookie', str(caught.exception))
+
+    def test_budget_is_not_restarted_for_browser(self):
+        from javsp.network_budget import network_deadline
+        payload = {'status': 'ok', 'solution': {'status': 200, 'url': self.challenge.url, 'response': '<html>ok</html>'}}
+        with network_deadline(6), patch.object(self.solver, 'bounded_request', return_value=response(json.dumps(payload))) as post:
+            self.solver.solve(self.challenge.url, 'http://flaresolverr:8191/v1', 20, '', {})
+        self.assertLess(post.call_args.kwargs['json']['maxTimeout'], 6000)
+
+    def test_endpoint_and_browser_proxy_reject_credentials(self):
+        for endpoint in ['ftp://server', 'http://user:secret@server/v1', 'http://server/v1?secret=x']:
+            with self.assertRaises(ValueError): self.solver.service_url(endpoint)
+        with self.assertRaises(ValueError): self.solver.browser_proxy_url('http://user:secret@proxy:8080')
+
+    def test_health_check_only_reports_service_readiness(self):
+        with patch.object(self.solver, 'bounded_request', return_value=response(json.dumps({'msg':'FlareSolverr is ready!','version':'3.test'}))):
+            self.assertEqual(self.solver.health('http://flaresolverr:8191/v1'), {'ok': True, 'version':'3.test'})
+
+    def test_real_http_challenge_to_browser_service_roundtrip(self):
+        payloads = []
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args): pass
+            def do_GET(self):
+                self.send_response(403); self.send_header('cf-mitigated','challenge'); self.end_headers()
+                self.wfile.write(b'<html><title>Just a moment...</title></html>')
+            def do_POST(self):
+                payloads.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
+                result={'status':'ok','solution':{'status':200,'url':payloads[-1]['url'],
+                        'response':'<html><title>Actual film metadata</title></html>'}}
+                self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers()
+                self.wfile.write(json.dumps(result).encode())
+        httpd=ThreadingHTTPServer(('127.0.0.1',0), Handler)
+        worker=threading.Thread(target=httpd.serve_forever,daemon=True);worker.start()
+        endpoint=f'http://127.0.0.1:{httpd.server_port}'
+        settings=network();settings.flaresolverr_url=endpoint+'/v1'
+        try:
+            with patch.object(base,'Cfg',return_value=NS(network=settings)):
+                html=base.resp2html(base.request_get(endpoint+'/film'))
+            self.assertEqual(html.xpath('//title/text()'),['Actual film metadata'])
+            self.assertEqual(len(payloads),1)
+            self.assertEqual(payloads[0]['cmd'],'request.get')
+        finally:
+            httpd.shutdown();httpd.server_close();worker.join(timeout=2)
+
+    def test_old_network_configuration_keeps_fallback_disabled(self):
+        from javsp.config import Network
+        values={'proxy_server':None,'timeout':'PT10S','proxy_free':{}}
+        parsed=Network.model_validate(values)
+        self.assertFalse(parsed.flaresolverr_enabled)
+        with self.assertRaises(ValueError): Network.model_validate(values|{'flaresolverr_timeout':90})
+        with self.assertRaises(ValueError): Network.model_validate(values|{'flaresolverr_proxy':'http://u:secret@proxy:8080'})
+
+    def test_explicit_crawler_cookies_are_preserved_in_browser_fallback(self):
+        with patch.object(base,'Cfg',return_value=NS(network=network())), patch.object(base,'bounded_request',return_value=self.challenge), patch.object(base,'cookies_for_url',return_value={'login':'cookiecloud'}), patch.object(self.solver,'solve',return_value=response()) as solve:
+            request=base.Request();request.cookies={'age_check_done':'1'}
+            request.get(self.challenge.url)
+            self.assertEqual(solve.call_args.args[4],{'login':'cookiecloud','age_check_done':'1'})
+            base.request_get(self.challenge.url,cookies={'adc':'1'})
+            self.assertEqual(solve.call_args.args[4],{'login':'cookiecloud','adc':'1'})
+
+    def test_login_and_subscription_redirects_have_explicit_errors(self):
+        from javsp.web.exceptions import CredentialError, SitePermissionError
+        for path, error in [('/login',CredentialError),('/pay',SitePermissionError)]:
+            payload={'status':'ok','solution':{'status':200,'url':'https://site.test'+path,'response':'<html>gate</html>'}}
+            with patch.object(self.solver,'bounded_request',return_value=response(json.dumps(payload))):
+                with self.assertRaises(error):
+                    self.solver.solve(self.challenge.url,'http://flaresolverr:8191/v1',20,'',{})
+
+
+if __name__ == '__main__': unittest.main()

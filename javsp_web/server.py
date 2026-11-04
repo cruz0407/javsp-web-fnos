@@ -101,6 +101,8 @@ from .fnos_bridge_api import router as fnos_bridge_router
 app.include_router(fnos_bridge_router)
 app.include_router(path_history_router)
 app.include_router(scrape_status_router)
+from .flaresolverr_api import router as flaresolverr_router
+app.include_router(flaresolverr_router)
 try:
     from .fnos_bridge import manager as fnos_bridge_manager
 
@@ -165,7 +167,9 @@ try:
     if not callable(parse_data):
         raise ValueError("crawler does not define parse_data(movie)")
     movie = MovieInfo(input_value)
-    parse_data(movie)
+    from javsp.network_budget import network_deadline
+    with network_deadline(80):
+        parse_data(movie)
     result["data"] = vars(movie)
 except Exception as exc:
     result["error"] = str(exc) or exc.__class__.__name__
@@ -209,6 +213,7 @@ class CustomCrawlerBody(BaseModel):
 class CrawlerTestBody(BaseModel):
     name: str = Field(min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
     input_value: str = Field(min_length=1, max_length=256)
+    preset_id: str = Field(default='default', min_length=1, max_length=80)
 
 
 class TaskBody(BaseModel):
@@ -1194,12 +1199,16 @@ def test_crawler(body: CrawlerTestBody, _: dict = Depends(require_admin)) -> dic
     value = body.input_value.strip()
     if not value:
         raise HTTPException(status_code=400, detail="请输入要测试的番号")
+    preset = get_preset(body.preset_id)
+    if not preset:
+        raise HTTPException(status_code=404, detail='测试预设不存在')
+    test_config = _public_preset(preset)['form_values']
     config_path = None
     cookiecloud_path = None
     cookiecloud_warning = ""
     try:
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".yml", delete=False) as config_file:
-            config_file.write(read_config())
+            config_file.write(yaml.safe_dump(test_config, allow_unicode=True, sort_keys=False))
             config_path = config_file.name
         env = os.environ.copy()
         env["PYTHONPATH"] = str(CUSTOM_CRAWLERS_DIR) + os.pathsep + str(VENDOR_DIR) + os.pathsep + env.get("PYTHONPATH", "")

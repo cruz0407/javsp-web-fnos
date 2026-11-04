@@ -113,6 +113,18 @@ class Network(BaseConfig):
     retry: NonNegativeInt = 3
     timeout: Duration
     proxy_free: Dict[CrawlerID, Url]
+    flaresolverr_enabled: bool = False
+    flaresolverr_url: str = ''
+    flaresolverr_timeout: int = Field(default=20, ge=5, le=25)
+    flaresolverr_proxy: str = ''
+
+    @field_validator('flaresolverr_url', 'flaresolverr_proxy')
+    @classmethod
+    def validate_browser_service(cls, value, info):
+        from javsp.flaresolverr import service_url, browser_proxy_url
+        if info.field_name == 'flaresolverr_url':
+            return service_url(value) if value.strip() else ''
+        return browser_proxy_url(value)
 
 class CrawlerSelect(BaseConfig):
     def items(self) -> List[tuple[str, list[str]]]:

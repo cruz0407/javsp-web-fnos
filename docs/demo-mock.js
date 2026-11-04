@@ -264,7 +264,7 @@
       if (method !== 'GET' || path.split('/').length > 4) return denied();
       return json(task);
     }
-    if (path === '/api/presets/convert' || path === '/api/presets/network/proxy-test') return denied();
+    if (path === '/api/presets/convert' || path === '/api/presets/network/proxy-test' || path === '/api/presets/network/flaresolverr-test') return denied();
     if (path === '/api/presets' || /^\/api\/presets\/[^/]+$/.test(path)) {
       if (body.mode === 'yaml') return denied();
       if (method === 'POST' || method === 'PUT') body.form_values = body.form || copy(seed.config);

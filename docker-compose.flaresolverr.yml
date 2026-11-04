@@ -1,0 +1,17 @@
+# Optional overlay, for either docker-compose.fnos.yml or docker-compose.yml.
+# docker compose -f docker-compose.fnos.yml -f docker-compose.flaresolverr.yml up -d
+# Enable browser fallback separately in the Web preset's Network tab.
+services:
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      # INFO in upstream includes request bodies, which may contain login cookies.
+      LOG_LEVEL: warning
+      LOG_HTML: "false"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # The API is reachable only in this Compose network; no host port is needed.
+    expose:
+      - "8191"
