@@ -3,7 +3,6 @@ import os
 import sys
 import time
 import tempfile
-from PIL import Image
 import logging
 import requests
 import contextlib
@@ -16,6 +15,7 @@ from requests.models import Response
 
 
 from javsp.config import Cfg
+from javsp.artwork_validation import validate_image, check_response_artwork
 from javsp.cookiecloud import cookies_for_url
 from javsp.progress import enabled as progress_enabled
 from javsp.network_budget import bounded_request, network_deadline, check_deadline, request_timeout, response_chunks
@@ -228,11 +228,7 @@ _IMAGE_SUFFIXES = {'.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.avif', '.
 
 def _validate_download(path, destination):
     if os.path.splitext(os.fspath(destination))[1].lower() in _IMAGE_SUFFIXES:
-        with Image.open(path) as image:
-            image.verify()
-        # verify() checks structure; load() also catches truncated pixel data.
-        with Image.open(path) as image:
-            image.load()
+        validate_image(path)
 
 
 def _download_limit(destination):
@@ -265,6 +261,8 @@ def urlretrieve(url, filename=None, reporthook=None, headers=None):
         with contextlib.closing(requests.get(url, headers=request_headers, proxies=read_proxy(),
                                             timeout=timeout, stream=True)) as response:
             response.raise_for_status()
+            if os.path.splitext(os.fspath(filename))[1].lower() in _IMAGE_SUFFIXES:
+                check_response_artwork(response, url)
             size = int(response.headers.get('Content-Length', -1))
             if size > limit:
                 raise ValueError('Download exceeds maximum allowed size')

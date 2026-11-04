@@ -18,12 +18,13 @@ from javsp_web import tasks
 
 
 class CoverProgressTests(unittest.TestCase):
-    def run_scraper(self, folder, extension, poster_error=False, move_files=False):
+    def run_scraper(self, folder, extension, poster_error=False, move_files=False, preview_pics=None):
         from javsp.datatype import Movie
         (folder / 'TEST-001.mp4').write_bytes(b'video')
         info = SimpleNamespace(dvdid='TEST-001', cid=None, title='Test', actress=[], director=None,
                                producer=None, publisher=None, publish_date=None, big_covers=[],
                                covers=['https://example.test/cover'], preview_pics=[], cover=None)
+        info.preview_pics = preview_pics or []
         movie = SimpleNamespace(files=[str(folder / 'TEST-001.mp4')], dvdid='TEST-001', cid=None,
                                 data_src='normal', info=info, save_dir=str(folder),
                                 fanart_file=str(folder / 'fanart.jpg'), poster_file=str(folder / 'poster.jpg'),
@@ -35,7 +36,7 @@ class CoverProgressTests(unittest.TestCase):
         movie.organization_conflicts=lambda dst:Movie.organization_conflicts(movie,dst)
         config = SimpleNamespace(translator=SimpleNamespace(engine=None),
                                  summarizer=SimpleNamespace(cover=SimpleNamespace(highres=False),
-                                     extra_fanarts=SimpleNamespace(enabled=False), move_files=move_files, existing_file_policy='never',
+                                     extra_fanarts=SimpleNamespace(enabled=bool(preview_pics), scrap_interval=SimpleNamespace(total_seconds=lambda: 0)), move_files=move_files, existing_file_policy='never',
                                      path=SimpleNamespace(hard_link=False)),
                                  crawler=SimpleNamespace(selection={'normal': []}))
         events = []
@@ -57,6 +58,11 @@ class CoverProgressTests(unittest.TestCase):
                          fallback_media_type_id=lambda: 'normal', parallel_crawler=lambda *args: [info],
                          info_summary=lambda *args: True, generate_names=lambda *args: None,
                          download_cover=download_cover, process_poster=process_poster, write_nfo=Mock())
+        from javsp.web.base import download
+        from javsp.image import valid_pic, get_pic_size
+        namespace.update(download=download, valid_pic=valid_pic, get_pic_size=get_pic_size,
+                         get_fmt_size=lambda *args: 'test', time=SimpleNamespace(sleep=lambda _: None,
+                         strftime=lambda *args: '', gmtime=lambda *args: None))
         tree = ast.parse((ROOT / 'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
         function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'RunNormalMode')
         exec(compile(ast.Module(body=[function], type_ignores=[]), 'RunNormalMode', 'exec'), namespace)
@@ -90,6 +96,15 @@ class CoverProgressTests(unittest.TestCase):
             events = self.run_scraper(Path(temporary), '.png', poster_error=True)
         statuses = [event['status'] for stage, event in events if stage == 'images' and event.get('kind') == 'cover']
         self.assertEqual(statuses, ['downloading', 'failed'])
+
+    def test_placeholder_samples_emit_failures_without_success_count(self):
+        fixture = ROOT / 'tests/fixtures/dmm-now-printing.jpg'
+        with tempfile.TemporaryDirectory() as temporary:
+            events = self.run_scraper(Path(temporary), '.png', preview_pics=[str(fixture), str(fixture)])
+            self.assertEqual(list(Path(temporary).glob('extrafanart/*')), [])
+        images = [event for stage, event in events if stage == 'images' and event.get('kind') == 'fanart']
+        self.assertEqual([event['current'] for event in images if event.get('status') == 'failed'], [1, 2])
+        self.assertTrue(all(event.get('done') == 0 for event in images))
 
 
 if __name__ == '__main__':

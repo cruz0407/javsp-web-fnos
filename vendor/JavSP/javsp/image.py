@@ -3,6 +3,7 @@ from enum import Enum
 import os
 import logging
 from PIL import Image, ImageOps
+from javsp.artwork_validation import validate_image
 
 
 __all__ = ['valid_pic', 'get_pic_size', 'add_label_to_poster', 'LabelPostion']
@@ -13,8 +14,7 @@ logger = logging.getLogger(__name__)
 def valid_pic(pic_path):
     """检查图片文件是否完整"""
     try:
-        img = ImageOps.exif_transpose(Image.open(pic_path))
-        img.load()
+        validate_image(pic_path)
         return True
     except Exception as e:
         logger.debug(e, exc_info=True)

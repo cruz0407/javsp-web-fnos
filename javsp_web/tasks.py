@@ -30,6 +30,7 @@ from .scrape_status import is_scraped
 from .cookiecloud import CookieCloudError, cookiecloud_summary, get_synced_cookies
 from .timeutils import now_iso
 from .task_logs import build_log_entries, log_text, readable_error
+from .artwork_validation import validate_image, check_response_artwork, is_placeholder
 
 
 _lock = threading.RLock()
@@ -384,6 +385,10 @@ def _progress_from_logs(lines: list[str]) -> dict:
             stages["summary"] = {"percent": percent, "done": done, "total": total}
         elif "下载" in key or "Downloading" in key or key.lower().endswith((".jpg", ".png", ".webp")):
             stages["images"] = {"percent": percent, "done": done, "total": total}
+    if images['fanart_failures']:
+        images['fanart_done'] = min(images['fanart_done'], max(0, images['fanart_total'] - len(images['fanart_failures'])))
+        done, total = images['cover_done'] + images['fanart_done'], 1 + images['fanart_total']
+        stages['images'] = {'done': done, 'total': total, 'percent': round(done / total * 100)}
     return {"stages": stages, "crawlers": crawlers, "crawler_details": crawler_details, "metadata": metadata, "images": images, "image_sources": image_sources, "output": output}
 
 
@@ -567,7 +572,7 @@ def _cover_paths(input_path: str, output: dict | None = None) -> list[Path]:
     return sorted(found, key=lambda item: item.stat().st_mtime if item.exists() else 0, reverse=True)[:12]
 
 
-def _fanart_paths(input_path: str, output: dict | None = None) -> list[Path]:
+def _fanart_paths(input_path: str, output: dict | None = None, *, include_placeholders: bool = False) -> list[Path]:
     target = Path(input_path)
     root_value = str((output or {}).get("save_dir") or "").strip()
     configured_root = Path(root_value) if root_value else None
@@ -590,7 +595,7 @@ def _fanart_paths(input_path: str, output: dict | None = None) -> list[Path]:
                 break
     except OSError:
         return []
-    return sorted(found, key=lambda item: item.name.lower())
+    return sorted((item for item in found if include_placeholders or not is_placeholder(item)), key=lambda item: item.name.lower())
 
 
 def _persist(task: dict) -> None:
@@ -748,7 +753,25 @@ def list_task_summaries(limit: int | None = None, offset: int = 0, **filters):
 
 
 def get_task(task_id: str) -> dict | None:
-    return next(iter(list_tasks({task_id})), None)
+    task = next(iter(list_tasks({task_id})), None)
+    if not task or task.get('status') in ('queued', 'running') or task.get('image_retry_running') or task.get('task_type') == 'scan':
+        return task
+    # Inspect only the opened detail, not every row on each polling request.
+    output = task['progress'].get('output') or {}
+    overrides = task.get('artwork_override') or {}
+    paths = ([Path(p) for p in overrides['fanart'] if Path(p).is_file()] if 'fanart' in overrides
+             else _fanart_paths(task.get('input_directory', ''), output, include_placeholders=True))
+    bad = [path for path in paths if is_placeholder(path)]
+    if bad:
+        images = task['progress']['images']
+        task['fanart_count'] = len(paths) - len(bad)
+        images.update(fanart_done=task['fanart_count'], failed=True, fanart_status='failed')
+        message = f'检测到 {len(bad)} 张已有占位图，已从有效剧照中排除；原文件保留，可重试补图'
+        images.setdefault('errors', []).append({'kind': 'fanart', 'current': None, 'error': message})
+        done, total = int(images.get('cover_done') or 0) + task['fanart_count'], 1 + max(int(images.get('fanart_total') or 0), len(paths))
+        task['progress']['stages']['images'] = {'done': done, 'total': total, 'percent': round(done / total * 100)}
+        task.update(_artwork_availability(task, output))
+    return task
 
 
 _EDITABLE_METADATA_KEYS = {"dvdid", "title", "actress", "director", "producer", "publisher", "publish_date"}
@@ -941,7 +964,7 @@ def get_fanart_path(task_id: str, index: int) -> Path | None:
     if not task or index < 0:
         return None
     if 'fanart' in (task.get('artwork_override') or {}):
-        paths = [Path(p) for p in task['artwork_override']['fanart'] if Path(p).is_file()]
+        paths = [Path(p) for p in task['artwork_override']['fanart'] if Path(p).is_file() and not is_placeholder(p)]
         return paths[index] if index < len(paths) else None
     output = task.get("image_output") or {}
     if not output:
@@ -1443,17 +1466,18 @@ def _download_retry_image(url: str, destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     headers = {"User-Agent": "JavSP-WEB/0.1", "Referer": url[:url.find("/", 8) + 1]}
     response = requests.get(url, headers=headers, timeout=45, stream=True)
-    response.raise_for_status()
     temporary = destination.with_suffix(destination.suffix + ".part")
     try:
+        response.raise_for_status()
+        check_response_artwork(response, url)
         with temporary.open("wb") as file:
             for chunk in response.iter_content(chunk_size=64 * 1024):
                 if chunk:
                     file.write(chunk)
-        with Image.open(temporary) as image:
-            image.verify()
+        validate_image(temporary)
         temporary.replace(destination)
     finally:
+        response.close()
         if temporary.exists():
             temporary.unlink(missing_ok=True)
 

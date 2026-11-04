@@ -274,12 +274,14 @@ def info_summary(movie: Movie, all_info: Dict[str, MovieInfo]):
     covers, big_covers, preview_pics = [], [], []
 
     def append_unique_urls(target, incoming):
+        from javsp.artwork_validation import candidate_url
         if isinstance(incoming, str):
             incoming = [incoming]
         if not isinstance(incoming, (list, tuple)):
             return
         for url in incoming:
-            if isinstance(url, str) and url and url not in target:
+            url = candidate_url(url)
+            if url and url not in target:
                 target.append(url)
     for name, data in all_info.items():
         absorbed = []
@@ -677,6 +679,7 @@ def RunNormalMode(all_movies):
                     check_step(True)
 
                 if Cfg().summarizer.extra_fanarts.enabled:
+                    fanart_done = 0
                     scrape_interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
                     inner_bar.set_description('下载剧照')
                     if movie.info.preview_pics:
@@ -685,7 +688,7 @@ def RunNormalMode(all_movies):
                         os.makedirs(extrafanartdir, exist_ok=True)
                         for (id, pic_url) in enumerate(movie.info.preview_pics):
                             inner_bar.set_description(f"Downloading extrafanart {id} from url: {pic_url}")
-                            progress_event('images', done=id, total=len(movie.info.preview_pics), kind='fanart', status='downloading', current=id + 1)
+                            progress_event('images', done=fanart_done, total=len(movie.info.preview_pics), kind='fanart', status='downloading', current=id + 1)
 
                             fanart_destination = f"{extrafanartdir}/{id}.png"
                             try:
@@ -696,20 +699,21 @@ def RunNormalMode(all_movies):
                                     elapsed = time.strftime("%M:%S", time.gmtime((info or {}).get('elapsed') or 0))
                                     speed = get_fmt_size((info or {}).get('rate')) + '/s'
                                     logger.info(f"已下载剧照 {id + 1}/{len(movie.info.preview_pics)}: {width}x{height}, {filesize} [{elapsed}, {speed}]")
-                                    progress_event('images', done=id + 1, total=len(movie.info.preview_pics), kind='fanart', status='completed', current=id + 1)
+                                    fanart_done += 1
+                                    progress_event('images', done=fanart_done, total=len(movie.info.preview_pics), kind='fanart', status='completed', current=id + 1)
                                 else:
-                                    progress_event('images', done=id, total=len(movie.info.preview_pics), kind='fanart', status='failed', current=id + 1, error='下载的剧照文件无效')
+                                    progress_event('images', done=fanart_done, total=len(movie.info.preview_pics), kind='fanart', status='failed', current=id + 1, error='下载的剧照文件无效')
                                     logger.warning(f"下载剧照 {id + 1}/{len(movie.info.preview_pics)} 失败，已跳过: {pic_url}")
                             except Exception as e:
-                                progress_event('images', done=id, total=len(movie.info.preview_pics), kind='fanart', status='failed', current=id + 1, error=str(e))
+                                progress_event('images', done=fanart_done, total=len(movie.info.preview_pics), kind='fanart', status='failed', current=id + 1, error=str(e))
                                 logger.warning(f"下载剧照 {id + 1}/{len(movie.info.preview_pics)} 失败，已跳过: {pic_url} ({e})")
-                            progress_event('images', done=id + 1, total=len(movie.info.preview_pics), kind='fanart')
+                            progress_event('images', done=fanart_done, total=len(movie.info.preview_pics), kind='fanart')
                             time.sleep(scrape_interval)
                     check_step(True)
 
                 inner_bar.set_description('写入NFO')
                 if Cfg().summarizer.extra_fanarts.enabled and movie.info.preview_pics:
-                    progress_event('images', done=len(movie.info.preview_pics), total=len(movie.info.preview_pics), kind='fanart')
+                    progress_event('images', done=fanart_done, total=len(movie.info.preview_pics), kind='fanart')
                 write_nfo(movie.info, movie.nfo_file)
                 check_step(True)
                 if Cfg().summarizer.move_files:

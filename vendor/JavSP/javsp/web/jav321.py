@@ -6,10 +6,36 @@ import logging
 from javsp.web.base import post_html
 from javsp.web.exceptions import *
 from javsp.datatype import MovieInfo
+from javsp.artwork_validation import candidate_url
 
 
 logger = logging.getLogger(__name__)
 base_url = 'https://www.jav321.com'
+
+
+def artwork_candidates(html, cid):
+    """Keep gallery order (first slot is cover), excluding unrelated sidebars."""
+    nodes = html.xpath("//div[@class='col-xs-12 col-md-12']/p/a/img[@class='img-responsive']")
+    if not nodes:
+        nodes = html.xpath("//div/div/div[@class='col-md-3']/img[@onerror and @class='img-responsive']")
+    cover, stills = None, []
+    seen = set()
+    for index, node in enumerate(nodes):
+        url = next((value for key in ('data-original', 'data-src', 'src')
+                    if (value := candidate_url(node.get(key), base_url))), None)
+        if not url:
+            continue
+        content_id = re.search(r'/video/([^/]+)/', url)
+        if content_id and content_id.group(1).casefold() != cid.casefold():
+            continue
+        if url in seen:
+            continue
+        seen.add(url)
+        if index == 0:
+            cover = url
+        else:
+            stills.append(url)
+    return cover, stills
 
 
 def parse_data(movie: MovieInfo):
@@ -65,12 +91,7 @@ def parse_data(movie: MovieInfo):
     plot_tag = info.xpath("//div[@class='panel-body']/div[@class='row']/div[@class='col-md-12']/text()")
     if plot_tag:
         movie.plot = plot_tag[0]
-    preview_pics = html.xpath("//div[@class='col-xs-12 col-md-12']/p/a/img[@class='img-responsive']/@src")
-    if len(preview_pics) == 0:
-        # 尝试搜索另一种布局下的封面，需要使用onerror过滤掉明明没有封面时网站往里面塞的默认URL
-        preview_pics = html.xpath("//div/div/div[@class='col-md-3']/img[@onerror and @class='img-responsive']/@src")
-    # 有的图片链接里有多个//，网站质量堪忧……
-    preview_pics = [i[:8] + i[8:].replace('//', '/') for i in preview_pics]
+    cover, preview_pics = artwork_candidates(html, cid)
     # 磁力和ed2k链接是依赖js脚本加载的，无法通过静态网页来解析
 
     movie.url = page_url
@@ -83,9 +104,9 @@ def parse_data(movie: MovieInfo):
     movie.genre_id = genre_id
     movie.publish_date = publish_date
     # preview_pics的第一张图始终是封面，剩下的才是预览图
-    if len(preview_pics) > 0:
-        movie.cover = preview_pics[0]
-        movie.preview_pics = preview_pics[1:]
+    if cover:
+        movie.cover = cover
+    movie.preview_pics = preview_pics
 
 
 if __name__ == "__main__":

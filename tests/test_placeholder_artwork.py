@@ -1,0 +1,111 @@
+import io
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from datetime import timedelta
+from types import SimpleNamespace as NS
+from unittest.mock import patch
+from PIL import Image
+import requests
+
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'vendor/JavSP'))
+from javsp.web import base
+
+FIXTURE=ROOT/'tests/fixtures/dmm-now-printing.jpg'
+
+
+def response(data,url):
+    r=requests.Response();r.status_code=200;r.url=url;r.raw=io.BytesIO(data);return r
+
+
+class PlaceholderTests(unittest.TestCase):
+    def setUp(self):
+        self.folder=Path(self.enterContext(tempfile.TemporaryDirectory()));self.target=self.folder/'0.png'
+        self.enterContext(patch.object(base,'Cfg',return_value=NS(network=NS(timeout=timedelta(seconds=5)))))
+        self.enterContext(patch.object(base,'read_proxy',return_value={}))
+
+    def test_200_redirect_placeholder_is_rejected_before_replacing_destination(self):
+        self.target.write_bytes(b'previous')
+        r=response(FIXTURE.read_bytes(),'https://pics.dmm.com/mono/movie/n/now_printing/now_printing.jpg')
+        with patch.object(base.requests,'get',return_value=r),self.assertRaisesRegex(ValueError,'占位'):
+            base.download('https://pics.dmm.co.jp/digital/video/mide00307/mide00307jp-1.jpg',str(self.target))
+        self.assertEqual(self.target.read_bytes(),b'previous')
+
+    def test_placeholder_body_at_ordinary_url_is_rejected(self):
+        r=response(FIXTURE.read_bytes(),'https://cdn.example.test/image123.jpg')
+        with patch.object(base.requests,'get',return_value=r),self.assertRaisesRegex(ValueError,'占位'):
+            base.download('https://cdn.example.test/image123.jpg',str(self.target))
+        self.assertFalse(self.target.exists())
+
+    def test_renamed_and_resized_placeholder_is_not_a_valid_incremental_image(self):
+        from javsp_web.incremental import valid_image
+        for size in ((90,122),(180,244)):
+            with Image.open(FIXTURE) as image:image.resize(size).save(self.target,format='PNG')
+            self.assertFalse(valid_image(self.target))
+        with Image.open(FIXTURE) as image:image.resize((180,244)).save(self.target,format='JPEG',quality=60)
+        self.assertFalse(valid_image(self.target))
+
+    def test_small_legitimate_image_is_not_rejected_for_its_size_or_color(self):
+        from javsp_web.incremental import valid_image
+        Image.new('RGB',(90,122),'white').save(self.target)
+        self.assertTrue(valid_image(self.target))
+
+    def test_web_retry_rejects_placeholder_and_preserves_old_image(self):
+        from javsp_web import tasks
+        self.target.write_bytes(b'old')
+        r=response(FIXTURE.read_bytes(),'https://cdn.example.test/image.jpg')
+        with patch.object(tasks.requests,'get',return_value=r),self.assertRaisesRegex(ValueError,'占位'):
+            tasks._download_retry_image('https://cdn.example.test/image.jpg',self.target)
+        self.assertEqual(self.target.read_bytes(),b'old')
+
+    def test_known_url_is_removed_before_network_download(self):
+        from javsp.artwork_validation import candidate_url
+        self.assertIsNone(candidate_url('https://pics.dmm.com/mono/movie/n/now_printing/now_printing.jpg'))
+        self.assertEqual(candidate_url('http://pics.dmm.co.jp//digital/video/mide00307/mide00307jp-1.jpg'),'https://pics.dmm.co.jp/digital/video/mide00307/mide00307jp-1.jpg')
+
+    def test_gallery_keeps_cover_position_and_filters_foreign_and_duplicate_stills(self):
+        from lxml.html import fromstring
+        from javsp.web.jav321 import artwork_candidates
+        html=fromstring('''<div><div class="col-xs-12 col-md-12"><p>
+          <a><img class="img-responsive" src="/now_printing.jpg" /></a>
+          <a><img class="img-responsive" src="/noimage.jpg" data-original="http://pics.dmm.co.jp//digital/video/mide00307/mide00307jp-1.jpg" /></a>
+          <a><img class="img-responsive" src="https://pics.dmm.co.jp/digital/video/mide00307/mide00307jp-1.jpg" /></a>
+          <a><img class="img-responsive" src="https://pics.dmm.co.jp/digital/video/other001/other001jp-1.jpg" /></a>
+        </p></div><div class="sidebar"><img src="/unrelated.jpg" /></div></div>''')
+        cover,stills=artwork_candidates(html,'mide00307')
+        self.assertIsNone(cover)
+        self.assertEqual(stills,['https://pics.dmm.co.jp/digital/video/mide00307/mide00307jp-1.jpg'])
+
+    def test_existing_placeholder_is_hidden_without_deleting_it(self):
+        from javsp_web import tasks
+        folder=self.folder/'extrafanart';folder.mkdir()
+        bad=folder/'0.jpg';bad.write_bytes(FIXTURE.read_bytes())
+        good=folder/'1.jpg';Image.new('RGB',(32,48),'blue').save(good)
+        self.assertEqual(tasks._fanart_paths(str(self.folder)),[good])
+        self.assertTrue(bad.exists())
+
+    def test_failed_images_are_not_counted_by_legacy_final_progress(self):
+        import json
+        from javsp_web import tasks
+        events=[{'stage':'images','kind':'fanart','done':0,'total':2,'status':'failed','current':1,'error':'占位图'},
+                {'stage':'images','kind':'fanart','done':1,'total':2,'status':'failed','current':2,'error':'占位图'},
+                {'stage':'images','kind':'fanart','done':2,'total':2}]
+        progress=tasks._progress_from_logs(['JAVSP_PROGRESS '+json.dumps(e) for e in events])
+        self.assertEqual(progress['images']['fanart_done'],0)
+
+    def test_detail_corrects_old_placeholder_count_and_keeps_disk_untouched(self):
+        from javsp_web import tasks
+        folder=self.folder/'extrafanart';folder.mkdir()
+        bad=folder/'0.jpg';bad.write_bytes(FIXTURE.read_bytes())
+        task={'id':'old','status':'succeeded','input_directory':str(self.folder),
+              'fanart_count':1,'progress':{'output':{'save_dir':str(self.folder),'fanart_file':str(self.target)},
+              'images':{'fanart_done':1,'fanart_total':1,'fanart_failures':[],'errors':[]},'stages':{'images':{}}}}
+        with patch.object(tasks,'list_tasks',return_value=[task]):
+            result=tasks.get_task('old')
+        self.assertEqual(result['fanart_count'],0)
+        self.assertTrue(result['progress']['images']['failed'])
+        self.assertIn('占位',result['progress']['images']['errors'][0]['error'])
+        self.assertTrue(bad.exists())
+
+if __name__=='__main__':unittest.main()

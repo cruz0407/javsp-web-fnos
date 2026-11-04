@@ -7,6 +7,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from PIL import Image
+from .artwork_validation import validate_image
 
 from . import media_index
 from .scrape_status import VIDEO_EXTENSIONS, movie_file_key
@@ -28,10 +29,7 @@ def identity(value):
 def valid_image(path):
     try:
         if not Path(path).is_file() or Path(path).stat().st_size==0:return False
-        with Image.open(path) as image:image.verify()
-        with Image.open(path) as image:
-            if image.width*image.height>64_000_000:return False
-            image.load()
+        validate_image(path)
         return True
     except (OSError,ValueError,SyntaxError,Image.DecompressionBombError):
         return False
