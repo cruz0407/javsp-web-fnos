@@ -106,6 +106,8 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
     timeout = Cfg().network.retry * Cfg().network.timeout.total_seconds()
     if getattr(Cfg().network, 'flaresolverr_enabled', False) is True:
         timeout += 2 * (Cfg().network.flaresolverr_timeout + 2)
+    from javsp.flaresolverr import manual_budget
+    timeout = manual_budget(Cfg().network, timeout)
     deadline = time.monotonic() + timeout
     event_scope = EventScope(deadline)
     progress_lock = event_scope.lock

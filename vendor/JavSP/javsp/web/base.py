@@ -17,7 +17,7 @@ from requests.models import Response
 from javsp.config import Cfg
 from javsp.artwork_validation import validate_image, check_response_artwork
 from javsp.cookiecloud import cookies_for_url
-from javsp.flaresolverr import fallback as browser_fallback
+from javsp.flaresolverr import fallback as browser_fallback, manual_page
 from javsp.progress import enabled as progress_enabled
 from javsp.network_budget import bounded_request, network_deadline, check_deadline, request_timeout, response_chunks
 from javsp.web.exceptions import *
@@ -81,6 +81,8 @@ class Request():
 
     def get(self, url, delay_raise=False):
         cookies = {**cookies_for_url(url), **self.cookies}
+        manual = manual_page(url, Cfg().network, cookies)
+        if manual is not None: return manual
         r = bounded_request(self.__get, url,
                       headers=self.headers,
                       proxies=self.proxies,
@@ -131,6 +133,8 @@ def request_get(url, cookies={}, timeout=None, delay_raise=False):
     """获取指定url的原始请求"""
     if timeout is None:
         timeout = Cfg().network.timeout.total_seconds()
+    manual = manual_page(url, Cfg().network, {**cookies_for_url(url), **cookies})
+    if manual is not None: return manual
     
     r = bounded_request(requests.get, url, headers=headers, proxies=read_proxy(), cookies={**cookies_for_url(url), **cookies}, timeout=timeout)
     r = browser_fallback(r, url, Cfg().network, {**cookies_for_url(url), **cookies})

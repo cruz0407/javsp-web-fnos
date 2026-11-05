@@ -59,5 +59,20 @@ class BrowserApiTests(unittest.TestCase):
         result = self.client.post('/api/crawler-config/test', json={'name':'javdb','input_value':'TEST-001','preset_id':'missing'})
         self.assertEqual(result.status_code, 404)
 
+    def test_manual_test_receives_capability_and_extended_bounded_timeout_then_revokes(self):
+        from javsp_web.browser_manager import manager
+        storage.save_preset({'id':'manual','name':'manual','mode':'form','form':{'network':{
+            'manual_browser_enabled':True,'manual_browser_timeout':60}}})
+        captured={}
+        def run(args,**kwargs):
+            captured.update(kwargs)
+            return SimpleNamespace(stdout=(server._CRAWLER_TEST_MARKER+json.dumps({'data':{},'error':''})).encode())
+        with patch.object(server.subprocess,'run',side_effect=run):
+            result=self.client.post('/api/crawler-config/test',json={'name':'javdb','input_value':'TEST-001','preset_id':'manual'})
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(captured['timeout'],220)
+        token=captured['env']['JAVSP_MANUAL_BROWSER_TOKEN']
+        with self.assertRaises(ValueError):manager._scope(token)
+
 
 if __name__ == '__main__': unittest.main()

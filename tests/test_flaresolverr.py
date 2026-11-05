@@ -150,5 +150,31 @@ class SolverTests(unittest.TestCase):
                 with self.assertRaises(error):
                     self.solver.solve(self.challenge.url,'http://flaresolverr:8191/v1',20,'',{})
 
+    def test_manual_fallback_runs_after_automatic_failure_or_without_solver(self):
+        settings=network();settings.manual_browser_enabled=True;settings.manual_browser_timeout=180
+        solved=response('<html>manually verified</html>')
+        with patch.object(self.solver,'solve',side_effect=ValueError('auto failed')), patch.object(self.solver,'manual_solve',return_value=solved) as manual:
+            self.assertIs(self.solver.fallback(self.challenge,self.challenge.url,settings,{}),solved)
+            self.assertEqual(manual.call_count,1)
+            settings.flaresolverr_enabled=False
+            self.assertIs(self.solver.fallback(self.challenge,self.challenge.url,settings,{}),solved)
+
+    def test_manual_request_polls_job_without_exporting_browser_cookies(self):
+        import os
+        payloads=[{'job_id':'job'}, {'state':'pending'}, {'state':'done','result':{
+            'status':200,'url':'https://site.test/detail','response':'<html>verified</html>'}}]
+        with patch.dict(os.environ,{'JAVSP_MANUAL_BROWSER_URL':'http://127.0.0.1:8090/api/manual-browser/internal/fetch','JAVSP_MANUAL_BROWSER_TOKEN':'fake-capability'}), patch.object(self.solver,'_service_call',side_effect=payloads) as call, patch.object(self.solver,'deadline_sleep'):
+            solved=self.solver.manual_solve(self.challenge.url,network(),{'session':'fake'})
+        self.assertIn('verified',solved.text)
+        self.assertEqual(call.call_args.kwargs['headers']['X-Javsp-Browser-Token'],'fake-capability')
+        self.assertEqual(dict(solved.cookies),{})
+
+    def test_manual_redirect_to_other_hostname_is_rejected(self):
+        import os
+        payloads=[{'job_id':'job'},{'state':'done','result':{'status':200,'url':'https://other.test/', 'response':'<html>foreign</html>'}}]
+        with patch.dict(os.environ,{'JAVSP_MANUAL_BROWSER_URL':'http://127.0.0.1:8090/api/manual-browser/internal/fetch','JAVSP_MANUAL_BROWSER_TOKEN':'fake'}),patch.object(self.solver,'_service_call',side_effect=payloads):
+            with self.assertRaisesRegex(Exception,'其他网站'):
+                self.solver.manual_solve(self.challenge.url,network(manual_browser_enabled=True),{})
+
 
 if __name__ == '__main__': unittest.main()

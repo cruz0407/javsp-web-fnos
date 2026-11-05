@@ -374,9 +374,13 @@ Object.assign(FIELD_LABELS, {
   'network.flaresolverr_url': 'FlareSolverr 服务地址',
   'network.flaresolverr_timeout': '浏览器等待秒数',
   'network.flaresolverr_proxy': '浏览器出口代理',
+  'network.manual_browser_enabled': '允许人工接管站点验证',
+  'network.manual_browser_timeout': '人工验证等待秒数',
 });
 Object.assign(FIELD_DESCRIPTIONS, {
   'network.flaresolverr_enabled': '仅遇到明确的 Cloudflare 挑战时使用。需先部署配套 FlareSolverr 容器；不能保证通过所有挑战。',
+  'network.manual_browser_enabled': '自动方式失败后，在面板提示中打开 NAS 远程浏览器手动验证。可独立开启；仅管理员可操作。配套 JavDB v5 脚本与此开关共用公共接口。',
+  'network.manual_browser_timeout': '允许等待 30–300 秒，默认 180 秒。验证后沿用同一浏览器读取页面；关闭窗口继续等待，取消验证会结束此次请求。',
   'network.flaresolverr_url': '同一 Docker 网络通常填写 http://flaresolverr:8191/v1。留空使用环境变量或该默认地址。',
   'network.flaresolverr_timeout': '单次浏览器请求等待 5–25 秒，默认 20 秒。服务离线或仍被拦截会明确报错。',
   'network.flaresolverr_proxy': '留空直连，不继承上方代理。填写从 FlareSolverr 容器可达的 http/socks4/socks5 地址与端口，不支持账号密码；127.0.0.1 指该浏览器容器自身。',
@@ -402,6 +406,7 @@ function renderConfigFields() {
     const network = state.formValues.network;
     network.flaresolverr_enabled ??= false; network.flaresolverr_url ??= '';
     network.flaresolverr_timeout ??= 20; network.flaresolverr_proxy ??= '';
+    network.manual_browser_enabled ??= false; network.manual_browser_timeout ??= 180;
   }
   if (state.formValues?.summarizer) state.formValues.summarizer.existing_file_policy ??= 'never';
   FORM_TABS.forEach((tab) => {
@@ -3486,7 +3491,7 @@ document.addEventListener('click', async (event) => {
     if (message) { message.textContent = ''; message.classList.remove('form-error'); }
     if (result) result.classList.add('hidden');
     try {
-      const response = await api('/api/crawler-config/test', { method: 'POST', body: JSON.stringify({ name: testCrawler.dataset.testCrawler, input_value: inputValue, preset_id: $("#crawler-test-preset")?.value || "default" }) });
+      const response = await api('/api/crawler-config/test', { method: 'POST', timeoutMs: 720000, body: JSON.stringify({ name: testCrawler.dataset.testCrawler, input_value: inputValue, preset_id: $("#crawler-test-preset")?.value || "default" }) });
       if (message) { message.textContent = response.error ? `测试失败：${response.error}` : '测试完成'; message.classList.toggle('form-error', Boolean(response.error)); }
       if (data) data.textContent = JSON.stringify(response.data || {}, null, 2);
       if (output) output.textContent = response.output || '无额外输出';

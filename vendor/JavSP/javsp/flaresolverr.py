@@ -2,15 +2,17 @@
 import logging
 import os
 import re
+import threading
 from urllib.parse import urlsplit, urlunsplit
 
 import requests
 
-from javsp.network_budget import bounded_request, remaining_seconds
+from javsp.network_budget import bounded_request, remaining_seconds, network_deadline, deadline_sleep
 from javsp.web.exceptions import SiteBlocked, WebsiteError, CredentialError, SitePermissionError
 
 logger = logging.getLogger(__name__)
 DEFAULT_URL = 'http://flaresolverr:8191/v1'
+_manual_state = threading.local()
 
 
 def service_url(value):
@@ -123,12 +125,74 @@ def solve(url, endpoint, timeout_seconds=20, browser_proxy='', cookies=None):
 
 
 def fallback(response, url, network, cookies):
-    if getattr(network, 'flaresolverr_enabled', False) is not True or not is_challenge(response):
+    if not is_challenge(response):
         return response
-    logger.info('检测到 Cloudflare 挑战，尝试 FlareSolverr 浏览器备用请求')
-    return solve(url, getattr(network, 'flaresolverr_url', ''),
-                 getattr(network, 'flaresolverr_timeout', 20),
-                 getattr(network, 'flaresolverr_proxy', ''), cookies)
+    if getattr(network, 'flaresolverr_enabled', False) is True:
+        logger.info('检测到 Cloudflare 挑战，尝试 FlareSolverr 浏览器备用请求')
+        try:
+            return solve(url, getattr(network, 'flaresolverr_url', ''),
+                         getattr(network, 'flaresolverr_timeout', 20),
+                         getattr(network, 'flaresolverr_proxy', ''), cookies)
+        except (SiteBlocked, WebsiteError, ValueError, requests.RequestException):
+            if getattr(network, 'manual_browser_enabled', False) is not True: raise
+    if getattr(network, 'manual_browser_enabled', False) is True:
+        return manual_solve(url, network, cookies)
+    return response
+
+
+def manual_solve(url, network, cookies):
+    endpoint = os.environ.get('JAVSP_MANUAL_BROWSER_URL', '')
+    token = os.environ.get('JAVSP_MANUAL_BROWSER_TOKEN', '')
+    parsed = urlsplit(endpoint)
+    if not token or parsed.scheme != 'http' or parsed.hostname != '127.0.0.1' or parsed.path != '/api/manual-browser/internal/fetch':
+        raise WebsiteError('人工验证需要在更新后的 Web 面板任务或爬虫测试中运行')
+    seconds = min(int(getattr(network, 'manual_browser_timeout', 180)), remaining_seconds(310) - 5)
+    if seconds < 1: raise WebsiteError('剩余任务时间不足，无法等待人工验证')
+    headers = {'X-Javsp-Browser-Token': token}
+    logger.info('自动验证未取得页面，等待人工验证；请在 Web 面板打开验证窗口')
+    with network_deadline(seconds + 5):
+        data = _service_call('post', endpoint, timeout=5, headers=headers, json={
+            'url': url, 'timeout': seconds, 'cookies': cookies,
+            'proxy': getattr(network, 'flaresolverr_proxy', '')})
+        job_id = data.get('job_id')
+        if not isinstance(job_id, str) or not re.fullmatch(r'[\w-]+', job_id):
+            raise WebsiteError('人工验证服务未返回请求编号')
+        while True:
+            data = _service_call('get', endpoint.removesuffix('/fetch') + '/result/' + job_id, timeout=5, headers=headers)
+            if data.get('state') == 'error':
+                raise SiteBlocked(str(data.get('error') or '人工验证失败'))
+            if data.get('state') == 'done':
+                result = data.get('result') or {}
+                body, final_url = result.get('response'), result.get('url')
+                if not isinstance(body, str) or not body.strip() or not isinstance(final_url, str):
+                    raise WebsiteError('人工验证未返回有效页面')
+                final = urlsplit(final_url)
+                if final.scheme not in ('http', 'https') or not final.hostname: raise WebsiteError('人工验证返回无效网址')
+                if final.hostname.casefold() != urlsplit(url).hostname.casefold():
+                    raise SiteBlocked('人工验证跳转到其他网站，已停止解析以隔离登录 Cookie')
+                response = requests.Response()
+                response.status_code = 200; response.url = final_url; response.encoding = 'utf-8'
+                response._content = body.encode('utf-8'); response._content_consumed = True
+                if is_challenge(response): raise SiteBlocked('人工验证仍未完成')
+                _manual_state.verified = (token, urlsplit(url).hostname)
+                logger.info('人工验证完成，使用原浏览器页面继续解析')
+                return response
+            if data.get('state') != 'pending': raise WebsiteError('人工验证服务状态无效')
+            deadline_sleep(.5)
+
+
+def manual_budget(network, base):
+    if getattr(network, 'manual_browser_enabled', False) is True:
+        return base + 2 * (int(getattr(network, 'manual_browser_timeout', 180)) + 5)
+    return base
+
+
+def manual_page(url, network, cookies):
+    """After handoff, read subsequent pages in this crawler's same browser."""
+    key = (os.environ.get('JAVSP_MANUAL_BROWSER_TOKEN'), urlsplit(url).hostname)
+    if getattr(network, 'manual_browser_enabled', False) is True and getattr(_manual_state, 'verified', None) == key:
+        return manual_solve(url, network, cookies)
+    return None
 
 
 def health(endpoint):

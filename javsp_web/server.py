@@ -103,6 +103,8 @@ app.include_router(path_history_router)
 app.include_router(scrape_status_router)
 from .flaresolverr_api import router as flaresolverr_router
 app.include_router(flaresolverr_router)
+from .manual_browser_api import router as manual_browser_router
+app.include_router(manual_browser_router)
 try:
     from .fnos_bridge import manager as fnos_bridge_manager
 
@@ -168,7 +170,9 @@ try:
         raise ValueError("crawler does not define parse_data(movie)")
     movie = MovieInfo(input_value)
     from javsp.network_budget import network_deadline
-    with network_deadline(80):
+    from javsp.flaresolverr import manual_budget
+    from javsp.config import Cfg
+    with network_deadline(manual_budget(Cfg().network, 80)):
         parse_data(movie)
     result["data"] = vars(movie)
 except Exception as exc:
@@ -1206,11 +1210,18 @@ def test_crawler(body: CrawlerTestBody, _: dict = Depends(require_admin)) -> dic
     config_path = None
     cookiecloud_path = None
     cookiecloud_warning = ""
+    browser_scope = 'crawler-test-' + uuid.uuid4().hex
+    manual_network = test_config.get('network') or {}
+    manual_enabled = manual_network.get('manual_browser_enabled') is True
+    test_timeout = 90 + (2 * (int(manual_network.get('manual_browser_timeout', 180)) + 5) if manual_enabled else 0)
     try:
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".yml", delete=False) as config_file:
             config_file.write(yaml.safe_dump(test_config, allow_unicode=True, sort_keys=False))
             config_path = config_file.name
         env = os.environ.copy()
+        if manual_enabled:
+            from .browser_manager import manager as browser_manager
+            env.update(browser_manager.register_scope(browser_scope,int(manual_network.get('manual_browser_timeout',180))))
         env["PYTHONPATH"] = str(CUSTOM_CRAWLERS_DIR) + os.pathsep + str(VENDOR_DIR) + os.pathsep + env.get("PYTHONPATH", "")
         env["JAVSP_WEB_CUSTOM_CRAWLERS_DIR"] = str(CUSTOM_CRAWLERS_DIR)
         settings = get_cookiecloud_settings(include_password=True)
@@ -1229,7 +1240,7 @@ def test_crawler(body: CrawlerTestBody, _: dict = Depends(require_admin)) -> dic
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            timeout=90,
+            timeout=test_timeout,
         )
         output = completed.stdout.decode("utf-8", errors="replace")
         result_line = next((line for line in reversed(output.splitlines()) if line.startswith(_CRAWLER_TEST_MARKER)), "")
@@ -1241,10 +1252,13 @@ def test_crawler(body: CrawlerTestBody, _: dict = Depends(require_admin)) -> dic
             result["output"] = (cookiecloud_warning + "\n" + result["output"]).strip()
         return result
     except subprocess.TimeoutExpired:
-        return {"crawler": body.name, "input_value": value, "data": {}, "error": "爬虫测试超时（90 秒）", "output": ""}
+        return {"crawler": body.name, "input_value": value, "data": {}, "error": f"爬虫测试超时（{test_timeout} 秒）", "output": ""}
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         return {"crawler": body.name, "input_value": value, "data": {}, "error": str(exc) or exc.__class__.__name__, "output": ""}
     finally:
+        if manual_enabled:
+            from .browser_manager import manager as browser_manager
+            browser_manager.close_scope(browser_scope)
         if config_path:
             try:
                 Path(config_path).unlink(missing_ok=True)
@@ -2274,59 +2288,16 @@ def google_cover_candidate_thumbnail(task_id: str, candidate_id: str, _: dict = 
 
 @app.websocket("/api/tasks/{task_id}/cover/browser")
 async def google_cover_browser(task_id: str, websocket: WebSocket) -> None:
-    try:
-        current_user(websocket.cookies.get(SESSION_COOKIE))
-    except HTTPException:
-        await websocket.close(code=1008)
-        return
-    if not google_captcha_browser_active(task_id):
-        await websocket.close(code=1008)
-        return
-    try:
-        reader, writer = await asyncio.open_connection(GOOGLE_VNC_HOST, GOOGLE_VNC_PORT)
-    except OSError:
-        await websocket.close(code=1011)
-        return
-    await websocket.accept()
-
-    async def client_to_vnc() -> None:
-        while True:
-            message = await websocket.receive()
-            if message["type"] == "websocket.disconnect":
-                return
-            payload = message.get("bytes")
-            if payload is None and message.get("text") is not None:
-                payload = message["text"].encode()
-            if payload:
-                writer.write(payload)
-                await writer.drain()
-
-    async def vnc_to_client() -> None:
-        while payload := await reader.read(65536):
-            await websocket.send_bytes(payload)
-
-    async def check_session() -> None:
-        # Existing browser connections must also lose access after revocation.
-        while True:
-            await asyncio.sleep(1)
-            try:
-                current_user(websocket.cookies.get(SESSION_COOKIE))
-            except HTTPException:
-                await websocket.close(code=1008)
-                return
-
-    client_task = asyncio.create_task(client_to_vnc())
-    vnc_task = asyncio.create_task(vnc_to_client())
-    session_task = asyncio.create_task(check_session())
-    tasks = {client_task, vnc_task, session_task}
-    try:
-        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-    finally:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        writer.close()
-        await writer.wait_closed()
+    from .vnc_proxy import forward_vnc
+    def allowed():
+        origin = websocket.headers.get('origin')
+        if origin and urlsplit(origin).netloc != websocket.headers.get('host'): return False
+        try:
+            current_user(websocket.cookies.get(SESSION_COOKIE))
+            return google_captcha_browser_active(task_id)
+        except HTTPException:
+            return False
+    await forward_vnc(websocket, allowed)
 
 
 @app.post("/api/tasks/{task_id}/cover/select")

@@ -117,6 +117,8 @@ class Network(BaseConfig):
     flaresolverr_url: str = ''
     flaresolverr_timeout: int = Field(default=20, ge=5, le=25)
     flaresolverr_proxy: str = ''
+    manual_browser_enabled: bool = False
+    manual_browser_timeout: int = Field(default=180, ge=30, le=300)
 
     @field_validator('flaresolverr_url', 'flaresolverr_proxy')
     @classmethod

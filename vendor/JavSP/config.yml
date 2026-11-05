@@ -82,6 +82,9 @@ network:
   flaresolverr_timeout: 20
   # 从 FlareSolverr 容器可达的代理；留空直连，不继承 proxy_server；不支持账号密码
   flaresolverr_proxy: ''
+  # 自动方式失败后，在 Web 远程浏览器中由管理员手动验证（可独立开启）
+  manual_browser_enabled: false
+  manual_browser_timeout: 180
 
 ################################
 crawler:

@@ -9,6 +9,7 @@ from .storage import VENDOR_DIR, read_config
 
 
 _FIELD_LABELS = {
+    'manual_browser_enabled': '允许人工验证', 'manual_browser_timeout': '人工验证等待秒数',
     'flaresolverr_enabled': '启用浏览器备用请求', 'flaresolverr_url': 'FlareSolverr 服务地址',
     'flaresolverr_timeout': '浏览器等待秒数', 'flaresolverr_proxy': '浏览器出口代理',
     "scanner": "扫描器", "network": "网络", "crawler": "爬虫", "summarizer": "整理", "translator": "翻译器", "other": "其他设置",

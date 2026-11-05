@@ -15,7 +15,7 @@ DOCS = ROOT / 'docs'
 
 
 def build():
-    assets = ['theme.css', 'theme.js', 'community.js', 'app.js', 'app.css', 'overrides.css', 'cinema.css', 'console.css', 'console.js', 'scrape-workspace.css', 'scrape-workspace.js', 'workflow-tools.js', 'film-detail.css', 'film-detail.js', 'fnos-bridge.js', 'fnos-database.js', 'fnos-database.css', 'play.svg', 'ai.js', 'ai-markdown.js', 'markdown-it.min.js', 'markdown-it.LICENSE', 'comment-markdown.js']
+    assets = ['manual-browser.js', 'manual-browser.css', 'theme.css', 'theme.js', 'community.js', 'app.js', 'app.css', 'overrides.css', 'cinema.css', 'console.css', 'console.js', 'scrape-workspace.css', 'scrape-workspace.js', 'workflow-tools.js', 'film-detail.css', 'film-detail.js', 'fnos-bridge.js', 'fnos-database.js', 'fnos-database.css', 'play.svg', 'ai.js', 'ai-markdown.js', 'markdown-it.min.js', 'markdown-it.LICENSE', 'comment-markdown.js']
     inputs = [ROOT / 'VERSION', WEB / 'index.html', WEB / 'partials' / 'fnos-bridge.html', WEB / 'assets' / 'avatar-catalog.json', *(WEB / 'assets' / name for name in assets), ROOT / 'javsp_web' / 'ai.py',
               ROOT / 'vendor' / 'JavSP' / 'config.yml', DOCS / 'demo-mock.js', DOCS / 'demo.css',
               Path(__file__), *sorted((ROOT / 'javsp_web' / 'skills').glob('*/SKILL.md'))]

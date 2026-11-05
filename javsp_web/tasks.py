@@ -1328,6 +1328,16 @@ def _run_task(task: dict) -> None:
     env["JAVSP_WEB_DATA_DIR"] = str(DATA_DIR.resolve())
     # The embedded worker reports structured events; terminal tqdm redraws are disabled.
     env["JAVSP_PROGRESS"] = "1"
+    # Per-process capability: workers can request only their own manual session.
+    from .browser_manager import manager as browser_manager
+    manual_timeout = 180
+    try:
+        task_network = yaml.safe_load(Path(task['config_path']).read_text(encoding='utf-8')).get('network') or {}
+        if task_network.get('manual_browser_enabled') is True:
+            manual_timeout = int(task_network.get('manual_browser_timeout') or 180)
+    except (OSError, yaml.YAMLError, AttributeError, TypeError, ValueError):
+        pass
+    env.update(browser_manager.register_scope(str(task['id']), manual_timeout))
     cookiecloud_file: Path | None = None
     settings = get_cookiecloud_settings(include_password=True)
     if settings.get("enabled"):
@@ -1412,6 +1422,7 @@ def _run_task(task: dict) -> None:
                 cookiecloud_file.unlink(missing_ok=True)
             except OSError:
                 pass
+        browser_manager.close_scope(str(task['id']))
         task["finished_at"] = now_iso()
         task["log_tail"] = _clean_log_lines(_logs.get(task["id"], []))[-_MAX_LOG_LINES:]
         task["progress"] = _task_progress(task, task["log_tail"])
@@ -2177,6 +2188,8 @@ def cancel_task(task_id: str) -> bool:
         if not task or task.get("status") not in {"queued", "running"}:
             return False
         _cancelled_tasks.add(task_id)
+        from .browser_manager import manager as browser_manager
+        browser_manager.close_scope(task_id)
         process = _processes.get(task_id)
         if process and process.poll() is None:
             process.terminate()

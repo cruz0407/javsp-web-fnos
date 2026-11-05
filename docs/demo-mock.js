@@ -264,6 +264,8 @@
       if (method !== 'GET' || path.split('/').length > 4) return denied();
       return json(task);
     }
+    if (path === '/api/manual-browser') return json({sessions:window.manualDemoActive?[{id:'test-session',scope:'demo',host:'site.test',status:'waiting'}]:[]});
+    if (path === '/api/manual-browser/test-session' && method === 'DELETE') { window.manualDemoActive=false; return json({ok:true}); }
     if (path === '/api/presets/convert' || path === '/api/presets/network/proxy-test' || path === '/api/presets/network/flaresolverr-test') return denied();
     if (path === '/api/presets' || /^\/api\/presets\/[^/]+$/.test(path)) {
       if (body.mode === 'yaml') return denied();
