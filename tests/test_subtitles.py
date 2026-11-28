@@ -1,0 +1,43 @@
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+class SubtitleTests(unittest.TestCase):
+    def test_writes_verified_srt_beside_final_video_before_refresh(self):
+        from javsp_web import subtitles
+
+        with tempfile.TemporaryDirectory() as root:
+            video = Path(root) / 'Renamed film.mp4'
+            video.touch()
+            destination = video.with_suffix('.srt')
+            url = 'https://subtitle.v.geilijiasu.com/sample.srt'
+            text = '1\n00:00:01,000 --> 00:00:02,000\n中文字幕\n'
+            candidates = [{'url': url, 'ext': 'srt', 'name': name, 'languages': ['简体']}
+                          for name in ('ABC-1234.srt', 'ABC-123 CD1.srt', 'ABC-123.srt')]
+
+            def refresh():
+                self.assertEqual(destination.read_text(encoding='utf-8'), text)
+
+            with patch.object(subtitles, '_search', return_value=candidates), \
+                 patch.object(subtitles, '_download', return_value=text) as download, \
+                 patch.object(subtitles, '_refresh', side_effect=refresh) as scan:
+                messages = subtitles.sync_subtitles([('ABC-123', [str(video)])])
+                download.assert_called_once_with(url)
+                scan.assert_called_once()
+                self.assertTrue(any('刷新' in message for message in messages))
+
+    def test_existing_subtitle_and_split_movie_do_not_trigger_download(self):
+        from javsp_web import subtitles
+
+        with tempfile.TemporaryDirectory() as root:
+            video = Path(root) / 'ABC-123.mp4'
+            video.touch()
+            video.with_suffix('.zh.ass').write_text('existing', encoding='utf-8')
+            parts = [Path(root) / f'DEF-123-CD{i}.mp4' for i in (1, 2)]
+            for part in parts:
+                part.touch()
+            with patch.object(subtitles, '_search') as search:
+                subtitles.sync_subtitles([('ABC-123', [str(video)]), ('DEF-123', list(map(str, parts)))])
+                search.assert_not_called()

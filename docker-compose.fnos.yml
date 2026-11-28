@@ -18,6 +18,10 @@ services:
       JAVSP_FNOS_TRIM_DB: /trim/db/trimmedia.db
       JAVSP_FNOS_TRIM_IMG_DIR: /trim/img
       JAVSP_FNOS_CRON: "5 2 * * *"
+      JAVSP_FNOS_SUBTITLES: ${JAVSP_FNOS_SUBTITLES:-false}
+      JAVSP_FNOS_SUBTITLE_URL: ${JAVSP_FNOS_SUBTITLE_URL:-}
+      JAVSP_FNOS_SUBTITLE_TOKEN: ${JAVSP_FNOS_SUBTITLE_TOKEN:-}
+      JAVSP_FNOS_SUBTITLE_LIBRARY: ${JAVSP_FNOS_SUBTITLE_LIBRARY:-}
     volumes:
       - ./data:/app/data
       # 媒体库：刮削器要写 NFO/图片，同步器只读，所以用读写挂载

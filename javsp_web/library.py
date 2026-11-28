@@ -1,4 +1,4 @@
-"""Overview combines scrape history with the actual bound media libraries."""
+"""Overview combines the durable local catalog with bound media libraries."""
 import re
 import copy
 from . import media, task_store
@@ -48,12 +48,16 @@ def _merge_keys(item, movie):
 
 
 def _collection(libraries):
-    local = task_store.page(limit=1000000000, view='overview')
+    local = task_store.catalog()
     remote, errors = media.catalog_movies()
     items, aliases, histories = [], {}, {}
+    recorded = {(_folder(item), _identifier(item)) for item in local['items']
+                if not item['id'].startswith('indexed-') and _identifier(item)}
     # Repeated scrapes of the same input and preset can rename the output folder
     # after translation. Keep one representative and every task ID/folder alias.
     for item in sorted(copy.deepcopy(local['items']), key=lambda x: (x.get('status') == 'succeeded', str(x.get('created_at') or ''), str(x.get('id') or '')), reverse=True):
+        if item['id'].startswith('indexed-') and (_folder(item), _identifier(item)) in recorded:
+            continue
         folder, identifier = _folder(item), _identifier(item)
         source = task_store.normalize_path(item.get('input_directory'))
         key = (source, item.get('preset_id') or item.get('preset_name'), identifier, folder.rsplit('/', 1)[0])

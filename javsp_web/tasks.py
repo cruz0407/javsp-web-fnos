@@ -942,6 +942,9 @@ def active_schedule_task_ids(schedule_id: str) -> list[str]:
 
 def get_cover_path(task_id: str, index: int) -> Path | None:
     task = get_task_record(task_id, logs=False)
+    if task is None:
+        from .task_store import catalog_artwork_record
+        task = catalog_artwork_record(task_id)
     if not task or index < 0:
         return None
     if 'cover' in (task.get('artwork_override') or {}):
@@ -961,6 +964,9 @@ def get_cover_path(task_id: str, index: int) -> Path | None:
 
 def get_fanart_path(task_id: str, index: int) -> Path | None:
     task = get_task_record(task_id, logs=False)
+    if task is None:
+        from .task_store import catalog_artwork_record
+        task = catalog_artwork_record(task_id)
     if not task or index < 0:
         return None
     if 'fanart' in (task.get('artwork_override') or {}):
@@ -1267,7 +1273,7 @@ def _prepare_tasks(
     try:
         for paths in groups:
             if skip_scraped:
-                decision=inspector.classify_group(paths)
+                decision=inspector.classify_group(paths, cached=True)
                 decisions.append(decision)
                 if on_decision:on_decision(decision)
                 progress(len(video_files),decision['label']+'：'+paths[0].name+' · '+decision['reason'])
@@ -1352,6 +1358,8 @@ def _run_task(task: dict) -> None:
         except (CookieCloudError, OSError, ValueError) as exc:
             _logs.setdefault(task["id"], []).append(f"CookieCloud 同步失败，继续使用其他凭据：{exc}")
     process = None
+    subtitle_media = []
+    subtitles_enabled = os.getenv('JAVSP_FNOS_SUBTITLES', '').lower() in {'1', 'true', 'yes', 'on'}
     try:
         # Keep process creation and cancellation registration atomic so a queued
         # task cannot start after it has been cancelled.
@@ -1385,6 +1393,14 @@ def _run_task(task: dict) -> None:
             logs.append(line)
             if len(logs) > _MAX_LOG_LINES:
                 del logs[:-_MAX_LOG_LINES]
+            marker = 'JAVSP_PROGRESS '
+            if subtitles_enabled and marker in line and 'subtitle_media' in line:
+                try:
+                    event = json.loads(line.split(marker, 1)[1])
+                except ValueError:
+                    event = {}
+                if event.get('stage') == 'subtitle_media':
+                    subtitle_media.append((event['identifier'], event['files']))
             artwork_changed = _capture_task_artwork_event(task, line)
             if artwork_changed or time.monotonic() - last_persist >= 0.5:
                 task["log_tail"] = list(logs)
@@ -1405,6 +1421,14 @@ def _run_task(task: dict) -> None:
             reason = _process_failure_reason(_logs.get(task["id"], []))
             task["error"] = "抓取器均未获取到影片信息" if no_result else (reason or f"JavSP 执行失败（退出码: {code}）")
             _logs.setdefault(task["id"], []).append(task["error"])
+        if subtitle_media and not cancelled:
+            try:
+                from .subtitles import sync_subtitles
+
+                _logs.setdefault(task['id'], []).extend(sync_subtitles(subtitle_media))
+            except Exception:
+                logging.exception('刮削后字幕处理失败')
+                _logs.setdefault(task['id'], []).append('刮削后字幕处理失败，请查看服务日志')
     except Exception as exc:  # noqa: BLE001
         if process is not None and process.poll() is None:
             process.terminate()

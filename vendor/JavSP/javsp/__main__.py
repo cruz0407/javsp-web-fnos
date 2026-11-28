@@ -729,6 +729,11 @@ def RunNormalMode(all_movies):
                 else:
                     transaction.organize(move=False)
                     logger.info(f'刮削完成，相关文件已保存到: {movie.nfo_file}\n')
+                progress_event(
+                    'subtitle_media',
+                    identifier=movie.info.dvdid or movie.info.cid,
+                    files=list(movie.new_paths if Cfg().summarizer.move_files else movie.files),
+                )
 
             if movie != all_movies[-1] and Cfg().crawler.sleep_after_scraping > Duration(0):
                 time.sleep(Cfg().crawler.sleep_after_scraping.total_seconds())

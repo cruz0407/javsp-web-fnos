@@ -12,6 +12,8 @@ class IncrementalTests(unittest.TestCase):
     def setUp(self):
         self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(storage,'DATA_DIR',self.root/'state'))
+        self.enterContext(patch.object(storage,'TASKS_DB_FILE',self.root/'state'/'tasks.db'))
+        self.enterContext(patch.object(storage,'TASKS_FILE',self.root/'state'/'tasks.json'))
         self.folder=self.root/'movies';self.folder.mkdir()
         self.video=self.folder/'ABC-123.mp4';self.video.write_bytes(b'x'*300000);os.utime(self.video,(time.time()-60,time.time()-60))
 
@@ -40,6 +42,15 @@ class IncrementalTests(unittest.TestCase):
         self.assertIsNotNone(media_index.lookup(self.video))
         with patch.object(media_index,'fingerprint',side_effect=AssertionError('unnecessary video reads')):
             self.assertEqual(self.decide()['state'],'complete')
+
+    def test_scan_cache_skips_unchanged_nfo_and_rechecks_an_edit(self):
+        from javsp_web.incremental import Inspector
+        self.nfo(); self.images()
+        self.assertEqual(Inspector().classify_group([self.video], cached=True)['state'], 'complete')
+        with patch.object(Inspector, 'metadata', side_effect=AssertionError('NFO reopened')):
+            self.assertEqual(Inspector().classify_group([self.video], cached=True)['state'], 'complete')
+        self.nfo('<movie><title>Changed</title><uniqueid type="num">XYZ-789</uniqueid></movie>')
+        self.assertEqual(Inspector().classify_group([self.video], cached=True)['state'], 'review')
 
     def test_file_replacement_is_review_even_with_valid_nfo(self):
         self.nfo();self.images();self.decide()

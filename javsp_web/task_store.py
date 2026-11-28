@@ -28,6 +28,10 @@ def _write(db, item):
         (task_id, str(item.get('created_at') or ''), _dump(payload), _dump(summary), str(item.get('status') or ''), group))
     db.execute('INSERT INTO task_logs(id, lines) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET lines=excluded.lines',
                (task_id, _dump(item.get('log_tail') or [])))
+    if item.get('status') == 'succeeded' and item.get('task_type', 'scrape') != 'scan' and (
+        output or summary.get('title') or summary.get('cover_count') or summary.get('fanart_count')
+    ):
+        db.execute('INSERT OR REPLACE INTO library_films VALUES (?, ?, ?)', (task_id, _dump(summary), _dump(payload)))
 
 
 @contextmanager
@@ -53,6 +57,7 @@ def connection():
                 db.execute('CREATE TABLE IF NOT EXISTS task_logs (id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE, lines TEXT NOT NULL)')
                 db.execute('CREATE INDEX IF NOT EXISTS tasks_created ON tasks(created_at DESC, id)')
                 db.execute('CREATE INDEX IF NOT EXISTS tasks_status ON tasks(status, created_at, id)')
+                db.execute('CREATE TABLE IF NOT EXISTS library_films (id TEXT PRIMARY KEY, summary TEXT NOT NULL, payload TEXT NOT NULL)')
                 if not db.execute("SELECT 1 FROM task_store_meta WHERE key='json_imported'").fetchone():
                     if not db.execute('SELECT 1 FROM tasks LIMIT 1').fetchone() and TASKS_FILE.exists():
                         # Fail closed: corrupt or duplicate-ID history must not become an empty store.
@@ -72,6 +77,12 @@ def connection():
                     db.execute("INSERT INTO task_store_meta VALUES('json_imported','1')")
                 for row in db.execute("SELECT payload FROM tasks WHERE summary='' ").fetchall():
                     _write(db, json.loads(row['payload']))
+                if not db.execute("SELECT 1 FROM task_store_meta WHERE key='library_films_imported'").fetchone():
+                    db.execute("""INSERT OR IGNORE INTO library_films SELECT id,summary,payload FROM tasks
+                        WHERE status='succeeded' AND coalesce(json_extract(payload,'$.task_type'),'scrape')!='scan'
+                        AND (json_extract(summary,'$.progress.output.save_dir')!='' OR json_extract(summary,'$.title')!=''
+                             OR json_extract(summary,'$.cover_count')>0 OR json_extract(summary,'$.fanart_count')>0)""")
+                    db.execute("INSERT INTO task_store_meta VALUES('library_films_imported','1')")
                 if not db.execute("SELECT 1 FROM task_store_meta WHERE key='sources_migrated'").fetchone():
                     from .storage import list_auto_scrape_schedules, load_auto_scrape_history
                     sources = {str(task_id): 'schedule' for schedule in list_auto_scrape_schedules()
@@ -145,6 +156,24 @@ def record(task_id, logs=True):
         return next(iter(load([task_id])), None)
     with connection() as db:
         row = db.execute('SELECT payload FROM tasks WHERE id=?', (task_id,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+
+def catalog():
+    with connection() as db:
+        rows = db.execute('SELECT summary FROM library_films')
+        return {'items': [json.loads(row[0]) for row in rows], 'metrics': _metrics(db)}
+
+
+def catalog_discovery(item):
+    with connection() as db:
+        db.execute('INSERT OR REPLACE INTO library_films VALUES (?, ?, ?)',
+                   (item['id'], _dump(item), _dump(item)))
+
+
+def catalog_artwork_record(film_id):
+    with connection() as db:
+        row = db.execute('SELECT payload FROM library_films WHERE id=?', (film_id,)).fetchone()
         return json.loads(row[0]) if row else None
 
 

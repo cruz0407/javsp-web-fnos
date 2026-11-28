@@ -63,6 +63,14 @@ class CatalogTests(unittest.TestCase):
 class LibraryIntegrationTests(unittest.TestCase):
     setUp = test_task_store.TaskStoreTests.setUp
     item = test_task_store.TaskStoreTests.item
+    def test_local_film_survives_clearing_task_history(self):
+        storage.save_tasks([self.item()])
+        with patch.object(media, 'catalog_movies', return_value=([], [])):
+            before = library.overview_page(24, 0, [])['items']
+            self.assertEqual(len(before), 1)
+            storage.save_tasks([])
+            self.assertEqual(library.overview_page(24, 0, [])['items'], before)
+
     def test_catalog_counts_and_prefix_filters_with_no_scrape_history(self):
         libraries = [{'key': 's:l', 'name': 'Movies', 'roots': []}]
         film = {'id': 'media-42', 'title': 'A film', 'cover_count': 0, 'library_keys': ['s:l'],
@@ -109,7 +117,7 @@ class OverviewDeduplicationTests(unittest.TestCase):
     def collect(self, local, remote, mappings=None):
         self.local_before = copy.deepcopy(local)
         self.remote_before = copy.deepcopy(remote)
-        with patch.object(library.task_store, 'page', return_value={'items': local, 'metrics': {'total': 7}}), \
+        with patch.object(library.task_store, 'catalog', return_value={'items': local, 'metrics': {'total': 7}}), \
              patch.object(library.media, 'catalog_movies', return_value=(remote, [])), \
              patch.object(library.media, 'list_path_mappings', return_value=mappings or []):
             result = library._collection([])
@@ -176,7 +184,7 @@ class OverviewDeduplicationTests(unittest.TestCase):
     def test_merge_happens_before_paging_and_updates_library_counts(self):
         local = self.film('scrape', '/video/movies/category/ABC-123', '/download/ABC-123.strm')
         remote = self.film('media', '/media/movies/category/ABC-123')
-        with patch.object(library.task_store, 'page', return_value={'items':[local], 'metrics':{}}), \
+        with patch.object(library.task_store, 'catalog', return_value={'items':[local], 'metrics':{}}), \
              patch.object(library.media, 'catalog_movies', return_value=([remote], [])), \
              patch.object(library.media, 'list_path_mappings', return_value=[]):
             page = library.overview_page(1, 0, [], group_by='library', group='server:movies')

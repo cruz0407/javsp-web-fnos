@@ -1,5 +1,7 @@
 """Explainable incremental decisions; no video writes or network requests."""
 import os
+import hashlib
+import json
 import re
 import sqlite3
 import time
@@ -38,6 +40,23 @@ def valid_image(path):
 class Inspector:
     def __init__(self,config=None,include_active=True,stability_seconds=15):
         self.config=config or {};self.directories={};self.nfos={};self.image_cache={};self.include_active=include_active;self.active_paths=None;self.stability_seconds=stability_seconds
+
+
+    @staticmethod
+    def directory_signature(folder):
+        extensions = VIDEO_EXTENSIONS | {'.nfo', '.jpg', '.jpeg', '.png', '.webp'}
+        entries = []
+        for directory in (folder, folder / 'extrafanart'):
+            try:
+                with os.scandir(directory) as children:
+                    for child in children:
+                        if Path(child.name).suffix.casefold() in extensions and child.is_file():
+                            stat = child.stat()
+                            entries.append((str(directory), child.name, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
+            except FileNotFoundError:
+                if directory == folder:
+                    raise
+        return sorted(entries)
 
     def entries(self,folder):
         folder=Path(folder)
@@ -147,6 +166,7 @@ class Inspector:
                 can_cover=not cover_missing or bool(artwork.get('cover_urls')) or (artwork.get('fanart_file') and self.image_ok(artwork['fanart_file']) and missing==[artwork.get('poster_file')])
                 if artwork and can_cover:return finish('repair',f'资料有效，缺少或损坏 {len(missing)} 张图片，仅补图')
                 return finish('review',f'资料有效，但缺少或损坏 {len(missing)} 张图片；没有可信图片来源，请检查或强制重刮')
+            result['catalog_cover'] = str(required[0])
             if learn:
                 sample=sample or (record or {}).get('fingerprint') or media_index.fingerprint(video)
                 after=video.stat()
@@ -156,8 +176,51 @@ class Inspector:
         except (OSError,ValueError,ET.ParseError,sqlite3.Error) as exc:
             return finish('review','检查失败，未自动覆盖：'+str(exc))
 
-    def classify_group(self,paths):
+    def index_discovery(self, decision):
+        from .task_store import catalog_discovery
+
+        video = Path(decision['files'][0])
+        meta = self.metadata(Path(decision['nfo']))
+        root = meta['root']
+        cover = decision.get('catalog_cover', '')
+        film_id = 'indexed-' + hashlib.sha256(media_index.key(video).encode()).hexdigest()[:24]
+        catalog_discovery({
+            'id': film_id, 'status': 'succeeded', 'input_directory': str(video),
+            'input_files': decision['files'], 'title': meta['title'], 'cover_count': int(bool(cover)),
+            'artwork_override': {'cover': [cover] if cover else []},
+            'progress': {'metadata': {'dvdid': meta['number'], 'title': meta['title'],
+                         'actress': [name.text for name in root.findall('actor/name') if name.text],
+                         'producer': root.findtext('studio', ''), 'publish_date': root.findtext('premiered', '')},
+                         'output': {'save_dir': str(video.parent)}},
+        })
+
+    def classify_group(self, paths, *, cached=False):
+        paths = list(paths)
+        signature = None
+        if cached:
+            folder = Path(paths[0]).parent
+            scope = json.dumps(sorted(media_index.key(p) for p in paths))
+            extra = self.config.get('summarizer', {}).get('extra_fanarts', {}).get('enabled', True)
+            try:
+                signature = json.dumps([extra, self.directory_signature(folder)])
+                existing = media_index.scan_cache(scope, signature)
+                if existing is not None:
+                    return existing
+            except (OSError, sqlite3.Error):
+                signature = None
         results=[self.classify(p) for p in paths]
         priority={'review':5,'deferred':4,'new':3,'repair':2,'complete':1}
         decision=max(results,key=lambda r:priority[r['state']])
-        return {**decision,'files':[str(p) for p in paths],'members':results}
+        decision = {**decision, 'files': [str(p) for p in paths], 'members': results}
+        if cached and decision.get('metadata_valid'):
+            try:
+                self.index_discovery(decision)
+            except (OSError, sqlite3.Error):
+                signature = None
+        if signature is not None and decision['state'] == 'complete':
+            try:
+                if signature == json.dumps([extra, self.directory_signature(folder)]):
+                    media_index.scan_cache(scope, signature, decision)
+            except (OSError, sqlite3.Error):
+                pass
+        return decision

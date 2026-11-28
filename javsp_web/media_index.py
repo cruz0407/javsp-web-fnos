@@ -20,9 +20,21 @@ def connection():
     try:
         conn.execute('CREATE TABLE IF NOT EXISTS media (path TEXT PRIMARY KEY,size INTEGER,identity TEXT,payload TEXT)')
         conn.execute('CREATE INDEX IF NOT EXISTS media_candidates ON media(size,identity)')
+        conn.execute('CREATE TABLE IF NOT EXISTS scan_cache (scope TEXT PRIMARY KEY, signature TEXT, decision TEXT)')
         yield conn;conn.commit()
     finally:
         conn.close()
+
+
+def scan_cache(scope, signature, decision=None):
+    with connection() as conn:
+        if decision is not None:
+            conn.execute('INSERT OR REPLACE INTO scan_cache VALUES (?, ?, ?)',
+                         (scope, signature, json.dumps(decision, ensure_ascii=False)))
+            return None
+        row = conn.execute('SELECT decision FROM scan_cache WHERE scope=? AND signature=?',
+                           (scope, signature)).fetchone()
+        return json.loads(row[0]) if row else None
 
 
 def lookup(path):
