@@ -679,10 +679,6 @@ def RunNormalMode(all_movies):
             subtitle_enabled = web_job and Cfg().summarizer.download_subtitles
             if translation_enabled or web_job:
                 prefetched = TemporaryDirectory(prefix='javsp-artwork-')
-                if web_job:
-                    original = copy(movie.info)
-                    original.nfo_title = original.title
-                    write_nfo(original, os.path.join(prefetched.name, 'original.nfo'))
                 with ThreadPoolExecutor(max_workers=2 if translation_enabled and subtitle_enabled else 1) as executor:
                     if translation_enabled:
                         translated = copy(movie.info)

@@ -49,7 +49,9 @@ class CorePipelineTests(unittest.TestCase):
             return urls[0],target
         def poster(movie):
             with Image.open(movie.fanart_file) as image:image.save(movie.poster_file)
+        nfo_writes = []
         def writer(info,path):
+            nfo_writes.append(info.nfo_title)
             if nfo_fail:raise OSError('NFO failure')
             return write_nfo(info,path)
         namespace=dict(os=os,Cfg=lambda:config,logger=logging.getLogger('core-pipeline'),tqdm=lambda *a,**kw:a[0] if a else Mock(),
@@ -57,18 +59,10 @@ class CorePipelineTests(unittest.TestCase):
             parallel_crawler=lambda *a:{'stub':info},info_summary=lambda *a:True,generate_names=lambda *a:None,download_cover=cover,process_poster=poster,write_nfo=writer)
         namespace['translate_movie_info'] = translate
         def subtitle_search(identifier):
-            self.assertTrue(original_nfo_written.is_set())
             subtitle_started.set()
             return [{'name': identifier + '.srt', 'languages': ['简体'],
                      'url': 'https://subtitle.v.geilijiasu.com/test.srt'}]
 
-        original_nfo_written = Event()
-        def staged_writer(info, path):
-            result = writer(info, path)
-            if Path(path).name == 'original.nfo':
-                original_nfo_written.set()
-            return result
-        namespace['write_nfo'] = staged_writer
         if parallel:
             self.enterContext(patch.dict(os.environ, {'JAVSP_WEB_DATA_DIR': str(self.root)}))
             self.enterContext(patch('javsp_web.subtitles._search', side_effect=subtitle_search))
@@ -83,6 +77,8 @@ class CorePipelineTests(unittest.TestCase):
             if publish_fail or nfo_fail:
                 with self.assertRaises(RuntimeError):namespace['RunNormalMode']([movie])
             else:namespace['RunNormalMode']([movie])
+        if parallel:
+            self.assertEqual(nfo_writes, ['Translated title'])
         return source,output,before,events
 
     def test_download_overlaps_translation_before_publishing(self):
