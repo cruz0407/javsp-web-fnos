@@ -180,9 +180,8 @@ test('switching tasks and closing the film detail tear the viewer down', () => {
   const openDetail = slice(source, 'async function openTaskDetail(', 'function artworkEditor(');
   const switchLine = openDetail.slice(0, openDetail.indexOf('state.detailTask = task'));
   assert.match(switchLine, /window\.JavspStills\?\.close\(\{ restoreFocus: false \}\)/, 'a new task must not keep the previous stills');
-  assert.match(switchLine, /if \(state\.activeTaskDetail !== taskId\)[\s\S]*JavspComments\?\.close\(\)[\s\S]*JavspStills\?\.close\(/, 'viewer cleanup rides the existing task switch branch');
   const detailClose = source.slice(source.indexOf("$('#task-detail-dialog')?.addEventListener('close'"));
-  assert.match(detailClose, /window\.JavspComments\?\.close\(\);\s*window\.JavspStills\?\.close\(\{ restoreFocus: false \}\);/);
+  assert.match(detailClose, /window\.JavspStills\?\.close\(\{ restoreFocus: false \}\);/);
   const document = html();
   const viewer = slice(document, '<dialog id="stills-dialog"', '<dialog id="metadata-refresh-dialog"');
   for (const hook of ['aria-labelledby="stills-title"', 'class="stills-image"', 'data-stills-counter',
@@ -202,23 +201,6 @@ test('the film detail keeps exactly one close control, inside the header', () =>
   const openDetail = slice(app(), 'async function openTaskDetail(', 'function artworkEditor(');
   assert.doesNotMatch(openDetail, /\.film-navigation'\)\.hidden/, 'scan tasks keep the single close entry');
   assert.match(openDetail, /\.film-navigation \[data-detail-section\]'\)\.forEach\(/, 'only the section buttons hide for scans');
-});
-
-test('comment help uses an icon button, groups the rules and stays in the document flow', () => {
-  const source = app();
-  const help = slice(source, "const commentHelp = '", "const replyQuote");
-  assert.match(help, /<summary[^>]*><svg [^>]*aria-hidden="true"/, 'the help trigger is a line icon, not a bare question mark');
-  assert.match(help, /<span>格式说明<\/span>/);
-  assert.doesNotMatch(help, />\?<\/summary>/, 'the bare question mark is gone');
-  assert.equal((help.match(/class="comment-help-group"/g) || []).length, 4, 'rules are grouped');
-  for (const rule of ['300 字符', '举报原因最多 300 字符', '**粗体**', '*斜体*', '~~删除线~~', '30:15', '1:02:03',
-    '代码和链接中的时间保持原样', '不执行 HTML', '不加载远程图片', '播放时需绑定媒体库并登录播放器']) {
-    assert.ok(help.includes(rule), `kept the original restriction: ${rule}`);
-  }
-  const css = read('javsp_web/web/assets/overrides.css');
-  const block = css.slice(css.lastIndexOf('.comment-help-content'));
-  assert.doesNotMatch(block.slice(0, block.indexOf('}')), /position:\s*absolute/, 'the help card must not float out of its container');
-  assert.match(css, /\.comment-help summary::after\s*\{[^}]*display:\s*none/);
 });
 
 test('privacy mode keeps the enlarged stills masked', () => {

@@ -1214,7 +1214,7 @@ async function loadPathTools() {
   restoreManualPath();
   try {
     const runtime = await api('/api/runtime');
-    state.runtime = runtime; window.JavspCommunity.configure(runtime.comments_url);
+    state.runtime = runtime;
     state.pathBrowser.target = 'manual';
     loadPathHistory(true).then(() => renderRecentPathChips());
 
@@ -2453,7 +2453,7 @@ async function openTaskDetail(taskId, background = false) {
   if (!taskId || (background && state.detailLoading)) return;
   const summary = state.tasks.find((item) => item.id === taskId) || state.detailTask;
   if (!summary) return;
-  if (state.activeTaskDetail !== taskId) { window.JavspComments?.close(); window.JavspStills?.close({ restoreFocus: false }); }
+  if (state.activeTaskDetail !== taskId) { window.JavspStills?.close({ restoreFocus: false }); }
   state.activeTaskDetail = taskId;
   const dialog = $('#task-detail-dialog');
   if (!background) {
@@ -2477,7 +2477,6 @@ async function openTaskDetail(taskId, background = false) {
   document.querySelectorAll('.film-navigation [data-detail-section]').forEach((button) => { button.hidden = task.task_type === 'scan'; });
   const editButton = document.querySelector('#task-detail-dialog > .film-detail-shell > .panel-heading [data-edit-task-metadata]');
   if (editButton) editButton.hidden = task.task_type === 'scan' || state.taskMetadataEditing;
-  document.querySelector('[data-detail-section="task-comments"]').hidden = !task.progress?.metadata?.dvdid || !state.runtime?.comments_url;
   if (task.task_type === 'scan') {
     $('#task-detail-content').innerHTML = '<p role="status">' + escapeHtml(task.scan?.message || '') + '</p><p class="muted">扫描完成后，影片任务会出现在任务队列中。停止扫描仅停止继续创建任务。</p><pre class="task-log">' + escapeHtml((task.log_tail || []).join('\n')) + '</pre>';
     return;
@@ -2505,9 +2504,7 @@ async function openTaskDetail(taskId, background = false) {
   const heading = taskDetailHeading(task);
   $('#task-detail-title').textContent = heading.title;
   $('#task-detail-subtitle').textContent = heading.subtitle;
-  const identifier = String(metadata.dvdid || '').trim();
   patchChildren($('#task-detail-content'), window.JavspFilm.render(task, {metadata:metadataEditor, fanarts, files:fileInfo, images:imageCounts, actions:googleCover+retry+restore, logs:taskLog}));
-  window.JavspComments?.open(identifier, state.runtime?.comments_url || '', task.id);
 }
 
 function artworkEditor(task) {
@@ -4184,11 +4181,10 @@ if (downloadPolicyToggle && downloadPolicyContent) {
     state.user = await api('/api/auth/me');
     restoreUpdateOverlay();
     $('#current-user').textContent = state.user.username;
-    try { await window.JavspCommunity.init(); } catch (_) { /* Profile failure must not block scraping. */ }
     if (state.user.role !== 'admin') { $('#settings-nav')?.remove(); $('#ai-scrape-nav')?.remove(); document.querySelectorAll('[data-admin-only]').forEach(node => node.hidden = true); }
     $('#console-session-status').textContent = '已登录 · ' + (state.user.role === 'admin' ? '管理员' : '操作员');
     showView(window.JavspConsole.initialView(location.hash, savedView, state.user.role), 'replace');
-    api('/api/runtime').then((runtime) => { state.runtime = runtime; window.JavspCommunity.configure(runtime.comments_url); checkForAppUpdate(runtime); }).catch(console.error);
+    api('/api/runtime').then((runtime) => { state.runtime = runtime; checkForAppUpdate(runtime); }).catch(console.error);
     scheduleGitHubStarInvite();
   } catch (error) { return; }
   let refreshTimer = null;
@@ -4218,226 +4214,6 @@ if (downloadPolicyToggle && downloadPolicyContent) {
 
 })();
 
-window.JavspComments = (() => {
-  let current = null;
-  const target = () => $('#task-comments');
-  const esc = (value) => escapeHtml(value ?? '');
-  const date = (value) => new Date(Number(value) * 1000).toLocaleString();
-  const commentHelp = '<div class="comment-label-row"><label for="film-comment-body">评论内容</label><details class="comment-help"><summary aria-label="评论格式与时间标签说明"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6h.01"/></svg><span>格式说明</span></summary><div class="comment-help-content">' + '<section class="comment-help-group"><h4>字数</h4><ul><li>评论和回复最多 300 字符。</li><li>举报原因最多 300 字符。</li></ul></section>'
-    + '<section class="comment-help-group"><h4>Markdown</h4><ul><li><code>**粗体**</code>、<code>*斜体*</code>、<code>~~删除线~~</code></li><li>还支持列表、引用、代码和链接。</li></ul></section>'
-    + '<section class="comment-help-group"><h4>时间标签</h4><ul><li><code>30:15</code> 或 <code>1:02:03</code> 会变成时间标签。</li><li>点击标签从对应位置播放当前影片。</li></ul></section>'
-    + '<section class="comment-help-group"><h4>限制</h4><ul><li>代码和链接中的时间保持原样。</li><li>不执行 HTML，也不加载远程图片。</li><li>播放时需绑定媒体库并登录播放器。</li></ul></section>'
-    + '</div></details></div>';
-  const replyQuote = (item) => !item.reply_to_id ? '' : `<blockquote class="comment-reply-quote">${item.reply_to ? `<strong>回复 ${esc(item.reply_to.nickname)}</strong><span>${esc(item.reply_to.body)}</span>` : '<span class="muted">原评论已不可见</span>'}</blockquote>`;
-  const selectReply = (active, item) => {
-    active.replyTo = item ? { id: item.id, nickname: item.nickname } : null;
-    const section = target();
-    section.querySelector('.comment-reply-context').hidden = !item;
-    section.querySelector('.comment-reply-label').textContent = item ? `正在回复 ${item.nickname || '匿名用户'}` : '';
-    section.querySelector('.comment-form button[type="submit"]').textContent = item ? '发表回复' : '发表评论';
-  };
-  const request = async (active, path, options = {}) => {
-    const controller = new AbortController();
-    active.requests.add(controller);
-    const timeout = setTimeout(() => controller.abort(), 15000);
-    try {
-      const response = await fetch(active.base + path, {
-        ...options, credentials: 'omit', referrerPolicy: 'no-referrer', signal: controller.signal,
-        headers: { Accept: 'application/json', ...window.JavspCommunity.headers(), ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) { const error = new Error(data.detail || '评论服务暂时不可用，请稍后重试。'); error.status = response.status; throw error; }
-      return data;
-    } catch (error) {
-      if (error.name === 'AbortError') throw new Error('连接超时，请重试。');
-      if (error instanceof TypeError) throw new Error('无法连接评论服务，请检查网络后重试。');
-      throw error;
-    } finally { clearTimeout(timeout); active.requests.delete(controller); }
-  };
-  const render = (active) => {
-    const section = target();
-    section.querySelector('.comments-list').innerHTML = active.items.length
-      ? active.items.map((item) => `<article class="comment-item"><div class="comment-item-head">${window.JavspCommunity.avatar(item.avatar_id, item.nickname)}<strong>${esc(item.nickname || '匿名用户')}</strong><time>${esc(date(item.created_at))}</time></div>${replyQuote(item)}<div class="comment-markdown">${window.JavspCommentMarkdown?.render(item.body) ?? esc(item.body)}</div><div class="comment-actions"><button class="comment-like" type="button" data-comment-like="${esc(item.id)}" aria-pressed="${Boolean(item.liked)}">${item.liked ? '已赞' : '点赞'} · ${Number(item.likes) || 0}</button><button class="comment-reply" type="button" data-comment-reply="${esc(item.id)}">回复</button><button class="comment-report" type="button" data-comment-report="${esc(item.id)}">举报</button></div></article>`).join('')
-      : '<p class="muted">还没有评论，欢迎留下第一条。</p>';
-    section.querySelector('.comments-status').textContent = `第 ${active.page + 1} 页 · 本页 ${active.items.length} 条`;
-    section.querySelector('[data-comment-more]').disabled = !active.cursor && active.page >= active.pages.length - 1;
-    section.querySelector('[data-comment-prev]').disabled = active.page === 0;
-    section.querySelector('.comments-list').scrollTop = 0;
-  };
-  const load = async (more = false) => {
-    const active = current;
-    if (!active?.base || active.loading) return;
-    if (more && active.pages[active.page + 1]) {
-      active.page++;
-      Object.assign(active, active.pages[active.page]);
-      render(active);
-      return;
-    }
-    if (more && !active.cursor) return;
-    active.loading = true;
-    const section = target();
-    const message = section.querySelector('.comments-load-message');
-    const moreButton = section.querySelector('[data-comment-more]');
-    const refreshButton = section.querySelector('[data-comment-refresh]');
-    message.textContent = '';
-    moreButton.disabled = refreshButton.disabled = true;
-    try {
-      const query = more && active.cursor ? `?limit=20&before=${encodeURIComponent(active.cursor)}` : '?limit=20';
-      const data = await request(active, `/api/threads/${encodeURIComponent(active.identifier)}/comments${query}`);
-      if (active !== current) return;
-      const items = data.items || [];
-      active.items = [...new Map(items.map(item => [item.id, item])).values()];
-      active.cursor = data.next_cursor || null;
-      active.page = more ? active.page + 1 : 0;
-      if (!more) active.pages = [];
-      active.pages[active.page] = {items: active.items, cursor: active.cursor};
-      render(active);
-    } catch (error) {
-      if (active !== current) return;
-      message.textContent = error.message;
-      if (!active.items.length) section.querySelector('.comments-list').innerHTML = '';
-      section.querySelector('.comments-status').textContent = '读取失败';
-      refreshButton.textContent = '重试';
-    } finally {
-      active.loading = false;
-      refreshButton.disabled = false;
-      moreButton.disabled = !active.cursor && active.page >= active.pages.length - 1;
-    }
-  };
-  const close = () => {
-    current?.requests.forEach(controller => controller.abort());
-    current = null;
-    const section = target();
-    if (section) { section.hidden = true; section.innerHTML = ''; }
-  };
-  const open = (identifier, baseUrl, taskId = '') => {
-    const section = target();
-    if (!section) return;
-    const name = String(identifier || '').trim();
-    const base = String(baseUrl || '').replace(/\/+$/, '');
-    window.JavspCommunity.configure(base);
-    if (current?.identifier === name && current?.base === base) { current.taskId = taskId; return; }
-    close();
-    if (!name || !base) return;
-    current = { identifier: name, base, taskId, items: [], pages: [], page: 0, cursor: null, loading: false, posting: false, replyTo: null, requests: new Set() };
-    section.hidden = false;
-    section.innerHTML = `<div class="comments-heading"><div><h3>影片评论</h3><p class="muted">分享你的观影感受。请勿发布广告或联系方式。</p></div><button type="button" class="button secondary" data-comment-refresh>刷新评论</button></div><span class="comments-status muted" role="status">正在读取…</span><div class="comments-list"></div><p class="comments-load-message form-error" role="status"></p><nav class="comment-pagination" aria-label="评论分页"><button type="button" class="button secondary" data-comment-prev disabled>上一页</button><span>每页 20 条</span><button type="button" class="button secondary" data-comment-more disabled>下一页</button></nav><form class="comment-form"><div class="comment-author"><span data-comment-avatar>${window.JavspCommunity.avatar(window.JavspCommunity.identity().avatar_id)}</span><span data-comment-author>${esc(window.JavspCommunity.identity().nickname || '匿名用户')}</span><button type="button" class="comment-profile-link" data-open-profile>个人中心</button></div><div class="comment-reply-context" hidden><span class="comment-reply-label" role="status"></span><button type="button" class="comment-profile-link" data-comment-reply-cancel>取消回复</button></div>${commentHelp}<textarea id="film-comment-body" name="body" maxlength="600" rows="3" required placeholder="写下你对这部影片的看法"></textarea><div class="comment-form-actions"><button class="button primary" type="submit">发表评论</button><span class="comment-form-message muted" role="status"></span></div></form>`;
-    load();
-  };
-  document.addEventListener('submit', async (event) => {
-    const form = event.target.closest('#task-comments form');
-    if (!form) return;
-    event.preventDefault();
-    const active = current;
-    if (!active) return;
-    const button = form.querySelector('button[type="submit"]');
-    if (button.disabled) return;
-    const message = form.querySelector('.comment-form-message');
-    const body = form.elements.body.value.trim();
-    if (!body) { message.textContent = '请先填写评论内容。'; return; }
-    if ([...body].length > 300) { message.textContent = '评论和回复不能超过 300 字符。'; return; }
-    const replyToId = active.replyTo?.id;
-    active.posting = true;
-    button.disabled = true;
-    message.textContent = '正在提交…';
-    try {
-      await window.JavspCommunity.requireIdentity();
-      message.textContent = '正在提交…';
-      const data = await window.JavspCommunity.withChallenge('comment', (turnstile_token) => {
-        if (active !== current) return Promise.reject(new Error('评论窗口已关闭'));
-        const payload = { ...window.JavspCommunity.identity(), body, website: '' };
-        if (replyToId) payload.reply_to_id = replyToId;
-        if (turnstile_token) payload.turnstile_token = turnstile_token;
-        return request(active, `/api/threads/${encodeURIComponent(active.identifier)}/comments`, { method: 'POST', body: JSON.stringify(payload) });
-      });
-      if (active !== current) return;
-      form.elements.body.value = '';
-      selectReply(active, null);
-      message.textContent = data.comment?.status === 'pending' ? '评论已提交，审核后会显示在这里。' : '评论已发布。';
-      if (data.comment?.status !== 'pending') await load();
-    } catch (error) { if (active === current) message.textContent = error.message; }
-    finally { active.posting = false; button.disabled = false; }
-  });
-  document.addEventListener('click', async (event) => {
-    if (event.target.closest('#task-comments [data-comment-more]')) { await load(true); return; }
-    if (event.target.closest('#task-comments [data-comment-prev]')) {
-      if (current && !current.loading && current.page > 0) {
-        current.page--;
-        Object.assign(current, current.pages[current.page]);
-        render(current);
-      }
-      return;
-    }
-    if (event.target.closest('#task-comments [data-comment-refresh]')) { await load(); return; }
-    if (event.target.closest('#task-comments [data-comment-reply-cancel]')) {
-      if (current && !current.posting) selectReply(current, null);
-      return;
-    }
-    const reply = event.target.closest('#task-comments [data-comment-reply]');
-    if (reply && current && !current.posting) {
-      const item = current.items.find(item => String(item.id) === reply.dataset.commentReply);
-      if (item) { selectReply(current, item); target().querySelector('textarea[name="body"]').focus(); }
-      return;
-    }
-    const timestamp = event.target.closest('#task-comments [data-comment-time]');
-    if (timestamp && current) {
-      const seconds = Number(timestamp.dataset.commentTime);
-      try {
-        const data = await api(`/api/tasks/${encodeURIComponent(current.taskId)}/playback/sessions`, { timeoutMs: 30000 });
-        const sessions = (data.sessions || []).filter(item => item.session_id);
-        if (sessions.length === 1) {
-          await api(`/api/tasks/${encodeURIComponent(current.taskId)}/playback/seek`, { method: 'POST', timeoutMs: 30000, body: JSON.stringify({ server_id: sessions[0].server_id, session_id: sessions[0].session_id, seconds }) });
-          showToast(`已在 ${sessions[0].client || sessions[0].device_name || '媒体播放器'} 跳转到 ${timestamp.textContent}`);
-        } else if (!sessions.length) {
-          showToast('请先登录并打开 Jellyfin/Emby 播放器页面，再刷新后重试。');
-        } else {
-          const labels = sessions.map((item, index) => `${index + 1}. ${item.client || item.device_name || '媒体播放器'}${item.user_name ? `（${item.user_name}）` : ''}`).join('\n');
-          const choice = window.prompt(`选择要跳转的播放器：\n${labels}`);
-          const index = Number(choice) - 1;
-          if (!Number.isInteger(index) || !sessions[index]) { showToast('播放器序号无效。', 'error'); return; }
-          await api(`/api/tasks/${encodeURIComponent(current.taskId)}/playback/seek`, { method: 'POST', timeoutMs: 30000, body: JSON.stringify({ server_id: sessions[index].server_id, session_id: sessions[index].session_id, seconds }) });
-          showToast(`已在 ${sessions[index].client || sessions[index].device_name || '媒体播放器'} 跳转到 ${timestamp.textContent}`);
-        }
-      } catch (error) { showToast(error.message, 'error'); }
-      return;
-    }
-    const like = event.target.closest('#task-comments [data-comment-like]');
-    if (like && current && !like.disabled) {
-      const active = current;
-      const liked = like.getAttribute('aria-pressed') !== 'true';
-      like.disabled = true;
-      try {
-        await window.JavspCommunity.requireIdentity();
-        const data = await window.JavspCommunity.withChallenge('like', (turnstile_token) => {
-          if (active !== current) return Promise.reject(new Error('评论窗口已关闭'));
-          const payload = { liked }; if (turnstile_token) payload.turnstile_token = turnstile_token;
-          return request(active, `/api/comments/${encodeURIComponent(like.dataset.commentLike)}/like`, { method: 'POST', body: JSON.stringify(payload) });
-        });
-        if (active !== current) return;
-        like.setAttribute('aria-pressed', String(data.liked));
-        like.textContent = `${data.liked ? '已赞' : '点赞'} · ${data.likes}`;
-      } catch (error) { if (active === current) window.alert(error.message); }
-      finally { like.disabled = false; }
-      return;
-    }
-    const button = event.target.closest('#task-comments [data-comment-report]');
-    const active = current;
-    if (!button || !active || button.disabled) return;
-    const reason = window.prompt('请简要说明举报原因（最多 300 字）');
-    if (!reason?.trim()) return;
-    if ([...reason.trim()].length > 300) { window.alert('举报原因不能超过 300 字。'); return; }
-    button.disabled = true;
-    try {
-      await window.JavspCommunity.withChallenge('report', (turnstile_token) => {
-        if (active !== current) return Promise.reject(new Error('评论窗口已关闭'));
-        const payload = { reason: reason.trim() }; if (turnstile_token) payload.turnstile_token = turnstile_token;
-        return request(active, `/api/comments/${encodeURIComponent(button.dataset.commentReport)}/reports`, { method: 'POST', body: JSON.stringify(payload) });
-      });
-      if (active === current) button.textContent = '已举报';
-    } catch (error) { button.disabled = false; if (active === current) window.alert(error.message); }
-  });
-  return { open, close };
-})();
 
 function formatLocalDateTime(value) {
   const date = value ? new Date(value) : null;
@@ -4544,7 +4320,7 @@ window.JavspStills = (() => {
 })();
 // --- end stills viewer ---
 
-$('#task-detail-dialog')?.addEventListener('close', () => { state.activeTaskDetail = null; state.taskMetadataEditing = false; window.JavspComments?.close(); window.JavspStills?.close({ restoreFocus: false }); });
+$('#task-detail-dialog')?.addEventListener('close', () => { state.activeTaskDetail = null; state.taskMetadataEditing = false; window.JavspStills?.close({ restoreFocus: false }); });
 
 document.addEventListener('pointerdown', (event) => {
   state.taskDetailLogSelecting = Boolean(event.target.closest('#task-detail-content .task-log'));

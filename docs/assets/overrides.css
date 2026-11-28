@@ -439,6 +439,7 @@ details[open] > summary::after { transform: rotate(180deg); }
 .overview-cover { display: grid; gap: 3px; }
 .overview-cover .library-artwork { position: relative; display: block; overflow: hidden; margin-top: 0; border-radius: 8px; background: var(--surface-divider); box-shadow: 0 5px 16px var(--shadow-soft); }
 .overview-cover .library-artwork img, .overview-cover .library-artwork .overview-cover-placeholder { border-radius: 8px; transition: filter .2s ease, transform .2s ease, box-shadow .2s ease; }
+.overview-cover .library-artwork img { object-position: center; }
 .overview-cover:hover .library-artwork img { transform: scale(1.025); }
 .library-record-count { position: absolute; right: 8px; bottom: 8px; padding: 3px 6px; border-radius: 4px; background: var(--backdrop-media); color: var(--on-accent); font-size: 10px; }
 .library-id { margin-top: 7px; color: var(--profile-link); font: 600 11px ui-monospace, SFMono-Regular, Consolas, monospace; }

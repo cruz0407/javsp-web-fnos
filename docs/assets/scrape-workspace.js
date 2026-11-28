@@ -97,6 +97,12 @@
       $('workspace-total').textContent=metrics.total ?? '—';
       const clear=document.getElementById('clear-completed-tasks');
       if(clear){clear.textContent=`清除已完成（${Number(metrics.succeeded)||0}）`;clear.disabled=!Number(metrics.succeeded);}
+      const clearFailed = $('clear-failed-tasks');
+      if (clearFailed) {
+        const count = Number(metrics.failed) || 0;
+        clearFailed.textContent = `清除失败记录（${count}）`;
+        clearFailed.disabled = !count || clearFailed.dataset.busy === 'true';
+      }
       document.querySelectorAll('[data-workspace-status]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.workspaceStatus===($('task-filter-status')?.value || ''))));
       highlight();
       if(!state.selected){const task=(payload.items || []).find(item=>['running','queued'].includes(item.status)) || (payload.items || []).find(item=>item.status==='failed') || payload.items?.[0];if(task)inspect(task.id);}
