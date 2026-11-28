@@ -1344,8 +1344,11 @@ def _run_task(task: dict) -> None:
     # Per-process capability: workers can request only their own manual session.
     from .browser_manager import manager as browser_manager
     manual_timeout = 180
+    subtitles_enabled = True
     try:
-        task_network = yaml.safe_load(Path(task['config_path']).read_text(encoding='utf-8')).get('network') or {}
+        task_config = yaml.safe_load(Path(task['config_path']).read_text(encoding='utf-8')) or {}
+        subtitles_enabled = (task_config.get('summarizer') or {}).get('download_subtitles', True)
+        task_network = task_config.get('network') or {}
         if task_network.get('manual_browser_enabled') is True:
             manual_timeout = int(task_network.get('manual_browser_timeout') or 180)
     except (OSError, yaml.YAMLError, AttributeError, TypeError, ValueError):
@@ -1366,7 +1369,6 @@ def _run_task(task: dict) -> None:
             _logs.setdefault(task["id"], []).append(f"CookieCloud 同步失败，继续使用其他凭据：{exc}")
     process = None
     subtitle_media = []
-    subtitles_enabled = os.getenv('JAVSP_FNOS_SUBTITLES', '').lower() in {'1', 'true', 'yes', 'on'}
     try:
         # Keep process creation and cancellation registration atomic so a queued
         # task cannot start after it has been cancelled.

@@ -258,6 +258,7 @@ class Summarizer(BaseConfig):
     cover: CoverSummarize
     fanart: FanartSummarize
     extra_fanarts: ExtraFanartSummarize
+    download_subtitles: bool = True
 
 class BaiduTranslateEngine(BaseConfig):
     name: Literal['baidu']

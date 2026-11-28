@@ -31,7 +31,7 @@ const FORM_TABS = [
   { id: 'crawler', section: 'crawler', label: '爬虫', description: '选择资料来源，调整查询顺序。' },
   { id: 'folder', section: 'summarizer', prefixes: ['move_files', 'existing_file_policy', 'path', 'title'], label: '文件夹整理', description: '设置输出目录、文件名、路径长度和文件移动规则。' },
   { id: 'defaults', section: 'summarizer', prefixes: ['default'], label: '替代文本', description: '没有查到的资料，用什么文字代替。' },
-  { id: 'images', section: 'summarizer', prefixes: ['cover', 'fanart', 'extra_fanarts'], label: '图片', description: '设置封面、横版封面、裁剪和剧照下载规则。' },
+  { id: 'images', section: 'summarizer', prefixes: ['cover', 'fanart', 'extra_fanarts', 'download_subtitles'], label: '图片与字幕', description: '设置封面、裁剪、剧照和字幕下载。' },
   { id: 'custom', section: 'summarizer', prefixes: ['nfo', 'censor_options_representation'], label: '自定义', description: '设置媒体库中的影片名称、分类和标签。' },
   { id: 'translator', section: 'translator', label: '翻译器', description: '选择翻译方式和内容。' },
   { id: 'other', section: 'other', label: '其他', description: 'JavSP 命令行选项。' },
@@ -64,6 +64,7 @@ FIELD_LABELS['scanner.media_types'] = '影片分类';
 
 FIELD_LABELS['scanner.strm_ignore_minimum_size'] = 'STRM 忽略最小文件大小';
 FIELD_LABELS['scanner.only_match_media_types'] = '仅扫描匹配影片分类';
+FIELD_LABELS['summarizer.download_subtitles'] = '自动下载字幕';
 
 const FIELD_NOTES = {
   input_directory: '手动刮削使用创建任务时选择的路径。',
@@ -123,6 +124,7 @@ const FIELD_DESCRIPTIONS = {
   'summarizer.cover.crop.engine': '填写识别服务配置；留空不使用图像识别。',
   'summarizer.fanart.basename_pattern': '横版封面文件名，不包含扩展名，可使用标题等变量。',
   'summarizer.extra_fanarts.enabled': '',
+  'summarizer.download_subtitles': '按番号查找中文字幕，并以同名 SRT 保存到视频旁边。',
   'summarizer.extra_fanarts.scrap_interval': '两次剧照抓取请求之间的等待时长。',
   'translator.engine': '',
   'other.interactive': '在命令行运行 JavSP 时，是否等待键盘输入确认。网页任务无需开启。',
