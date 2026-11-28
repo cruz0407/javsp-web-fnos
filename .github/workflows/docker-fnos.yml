@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 jobs:
   build:
@@ -18,35 +19,18 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Verify private Docker Hub repository
-        env:
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          if [[ -z "$DOCKERHUB_TOKEN" ]]; then
-            echo 'Set the DOCKERHUB_TOKEN repository secret before publishing.' >&2
-            exit 1
-          fi
-          hub_token=$(printf '%s' "$DOCKERHUB_TOKEN" |
-            jq -Rs '{identifier:"cruz0407",secret:.}' |
-            curl -fsS --max-time 30 https://hub.docker.com/v2/auth/token \
-              -H 'Content-Type: application/json' --data-binary @- |
-            jq -er '.access_token | select(type == "string" and length > 0)')
-          curl -fsS --max-time 30 \
-            -H "Authorization: Bearer $hub_token" \
-            https://hub.docker.com/v2/namespaces/cruz0407/repositories/javsp-web-fnos |
-            jq -e '.is_private == true' >/dev/null
-
-      - name: Log in to Docker Hub
+      - name: Log in to GHCR
         uses: docker/login-action@v3
         with:
-          username: cruz0407
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Extract metadata
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: docker.io/cruz0407/javsp-web-fnos
+          images: ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=tag
