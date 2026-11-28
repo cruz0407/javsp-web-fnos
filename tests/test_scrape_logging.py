@@ -107,11 +107,21 @@ class LogTests(unittest.TestCase):
     def test_task_response_does_not_overwrite_stored_events(self):
         from javsp_web import tasks
         original = success_log()
-        record = dict(id='log-test', input_directory='/not-a-real-video/TEST-001.strm', status='succeeded', log_tail=original)
-        with patch.object(tasks, 'load_tasks', return_value=[copy.deepcopy(record)]):
+        from PIL import Image
+
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        gallery = folder / 'extrafanart'
+        gallery.mkdir()
+        for index in range(49):
+            Image.new('RGB', (32, 48), 'blue').save(gallery / f'{index}.jpg')
+        record = dict(id='log-test', input_directory=str(folder / 'TEST-001.strm'),
+                      status='succeeded', log_tail=original,
+                      image_output={'save_dir': str(folder), 'fanart_file': str(folder / 'fanart.jpg')})
+        with patch.object(tasks, 'load_tasks', return_value=[copy.deepcopy(record)]), \
+             patch('javsp_web.task_store.update_fanart_count'):
             response = tasks.get_task('log-test')
         self.assertTrue(response['log_entries'])
-        self.assertEqual(response['progress']['images']['fanart_done'], 12)
+        self.assertEqual(response['progress']['images']['fanart_done'], 49)
         self.assertNotIn('JAVSP_PROGRESS', '\n'.join(response['log_tail']))
         self.assertEqual(original, success_log())
 

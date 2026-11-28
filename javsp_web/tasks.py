@@ -597,8 +597,6 @@ def _fanart_paths(input_path: str, output: dict | None = None, *, include_placeh
         for item in candidates:
             if item.is_file() and item.suffix.lower() in _IMAGE_EXTENSIONS and item.parent.name.lower() == "extrafanart" and len(item.relative_to(root).parts) <= 6:
                 found.append(item)
-            if len(found) >= 48:
-                break
     except OSError:
         return []
     return sorted((item for item in found if include_placeholders or not is_placeholder(item)), key=lambda item: item.name.lower())
