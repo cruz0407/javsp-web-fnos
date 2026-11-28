@@ -74,6 +74,19 @@ class LibraryIntegrationTests(unittest.TestCase):
             detail = task(before[0]['id'], {})
             self.assertEqual(detail['progress']['metadata'], before[0]['progress']['metadata'])
 
+    def test_completed_scrape_persists_stills_without_progress_events(self):
+        from javsp_web import task_store
+
+        gallery = self.folder / 'extrafanart'
+        gallery.mkdir()
+        Image.new('RGB', (32, 48), 'blue').save(gallery / '0.jpg')
+        task_store.upsert(self.item(status='succeeded', image_output={
+            'save_dir': str(self.folder), 'fanart_file': str(self.folder / 'fanart.jpg'),
+        }))
+        self.assertEqual(task_store.summaries()[0]['fanart_count'], 1)
+        self.assertEqual(task_store.record('one', logs=False)['fanart_count'], 1)
+        self.assertEqual(task_store.catalog_detail('one')['fanart_count'], 1)
+
     def test_indexed_film_serves_existing_stills_without_task_history(self):
         from javsp_web import task_store
 

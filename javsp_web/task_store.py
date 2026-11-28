@@ -20,6 +20,8 @@ def _write(db, item):
     summary = summary_for_storage(item)
     payload = {key: value for key, value in item.items() if key not in {'log_tail', 'list_summary'}}
     output = str((summary.get('progress') or {}).get('output', {}).get('save_dir') or '')
+    if output and item.get('status') == 'succeeded' and item.get('task_type', 'scrape') != 'scan':
+        payload['fanart_count'] = summary['fanart_count']
     group = ('output:' + output.lower()) if output else 'input:' + str(item.get('input_directory') or task_id).lower()
     db.execute('''INSERT INTO tasks(id, created_at, payload, summary, status, group_key)
         VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET

@@ -662,7 +662,7 @@ def _decorate_task(item: dict) -> dict:
             if images["fanart_total"]:
                 images["fanart_done"] = images["fanart_total"]
     images = image_progress['images']
-    if item.get('status') == 'succeeded' and (images['fanart_total'] or images['fanart_failures']) and image_progress.get('output', {}).get('save_dir'):
+    if item.get('status') == 'succeeded' and image_progress.get('output', {}).get('save_dir'):
         images['fanart_done'] = len(_fanart_paths(item.get('input_directory', ''), image_progress['output']))
         if images['fanart_done']:
             _accept_available_fanart(images)
