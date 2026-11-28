@@ -33,11 +33,14 @@ class CorePipelineTests(unittest.TestCase):
             nfo=NS(custom_genres_fields=[],custom_tags_fields=[])))
         events=[]
         cover_started = Event()
+        subtitle_started = Event()
+        config.summarizer.download_subtitles = parallel
         if parallel:
             config.translator.engine = 'google'
 
         def translate(info):
             self.assertTrue(cover_started.wait(1), 'cover must start before translation returns')
+            self.assertTrue(subtitle_started.wait(1))
             info.nfo_title = 'Translated title'
             return True
         def cover(urls,target,**kw):
@@ -53,6 +56,23 @@ class CorePipelineTests(unittest.TestCase):
             progress_enabled=lambda:True,progress_event=lambda stage,**values:events.append((stage,values)),fallback_media_type_id=lambda:'normal',
             parallel_crawler=lambda *a:{'stub':info},info_summary=lambda *a:True,generate_names=lambda *a:None,download_cover=cover,process_poster=poster,write_nfo=writer)
         namespace['translate_movie_info'] = translate
+        def subtitle_search(identifier):
+            self.assertTrue(original_nfo_written.is_set())
+            subtitle_started.set()
+            return [{'name': identifier + '.srt', 'languages': ['简体'],
+                     'url': 'https://subtitle.v.geilijiasu.com/test.srt'}]
+
+        original_nfo_written = Event()
+        def staged_writer(info, path):
+            result = writer(info, path)
+            if Path(path).name == 'original.nfo':
+                original_nfo_written.set()
+            return result
+        namespace['write_nfo'] = staged_writer
+        if parallel:
+            self.enterContext(patch.dict(os.environ, {'JAVSP_WEB_DATA_DIR': str(self.root)}))
+            self.enterContext(patch('javsp_web.subtitles._search', side_effect=subtitle_search))
+            self.enterContext(patch('javsp_web.subtitles._download', return_value='test subtitle'))
         tree=ast.parse((ROOT/'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'));node=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='RunNormalMode')
         exec(compile(ast.Module(body=[node],type_ignores=[]),'RunNormalMode','exec'),namespace)
         real_link=os.link
@@ -68,6 +88,7 @@ class CorePipelineTests(unittest.TestCase):
     def test_download_overlaps_translation_before_publishing(self):
         _, output, _, _ = self.run_pipeline(False, parallel=True)
         self.assertIn('Translated title', (output / 'movie.nfo').read_text())
+        self.assertEqual((output / 'TEST-001.srt').read_text(), 'test subtitle')
         self.assertEqual(Image.open(output / 'poster.jpg').getpixel((0, 0)), (0, 0, 254))
 
     def test_no_move_refresh_keeps_existing_behavior_and_commits_atomically(self):

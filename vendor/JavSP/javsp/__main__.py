@@ -634,6 +634,7 @@ def RunNormalMode(all_movies):
     for movie_index, movie in enumerate(outer_bar, start=1):
         inner_bar = None
         prefetched = None
+        subtitle_messages = []
         try:
             # 初始化本次循环要整理影片任务
             filenames = [os.path.split(i)[1] for i in movie.files]
@@ -674,20 +675,35 @@ def RunNormalMode(all_movies):
             progress_event('summary', done=1, total=1)
 
             progress_event('image_sources', cover_urls=list(movie.info.big_covers or []) + list(movie.info.covers or []), preview_pics=list(movie.info.preview_pics or []))
-            if translation_enabled:
-                translated = copy(movie.info)
-                prefetched = TemporaryDirectory(prefix="javsp-artwork-")
-                with ThreadPoolExecutor(max_workers=1) as executor:
-                    translation = executor.submit(translate_info, translated)
-                    cover_dl = fetch_cover(movie.info, os.path.join(prefetched.name, "fanart.jpg"))
+            web_job = bool(os.environ.get('JAVSP_WEB_DATA_DIR'))
+            subtitle_enabled = web_job and Cfg().summarizer.download_subtitles
+            if translation_enabled or web_job:
+                prefetched = TemporaryDirectory(prefix='javsp-artwork-')
+                if web_job:
+                    original = copy(movie.info)
+                    original.nfo_title = original.title
+                    write_nfo(original, os.path.join(prefetched.name, 'original.nfo'))
+                with ThreadPoolExecutor(max_workers=2 if translation_enabled and subtitle_enabled else 1) as executor:
+                    if translation_enabled:
+                        translated = copy(movie.info)
+                        translation = executor.submit(translate_info, translated)
+                    if subtitle_enabled:
+                        from javsp_web.subtitles import sync_subtitles
+
+                        progress_event('subtitle_running')
+                        subtitles = executor.submit(sync_subtitles, [(movie.info.dvdid or movie.info.cid, list(movie.files))], staging=prefetched.name)
+                    cover_dl = fetch_cover(movie.info, os.path.join(prefetched.name, 'fanart.jpg'))
                     fanart_done = fetch_stills(movie.info, prefetched.name)
-                    if translation.result():
-                        movie.info = translated
-                    else:
-                        message = '影片信息翻译失败，保留原文并继续刮削'
-                        logger.warning(message)
-                        progress_event('notice', message=message)
-                check_step(True)
+                    if translation_enabled:
+                        if translation.result():
+                            movie.info = translated
+                        else:
+                            message = '影片信息翻译失败，保留原文并继续刮削'
+                            logger.warning(message)
+                            progress_event('notice', message=message)
+                        check_step(True)
+                    if subtitle_enabled:
+                        subtitle_messages = subtitles.result()
 
             progress_event(
                 'metadata',
@@ -772,11 +788,15 @@ def RunNormalMode(all_movies):
                 else:
                     transaction.organize(move=False)
                     logger.info(f'刮削完成，相关文件已保存到: {movie.nfo_file}\n')
-                progress_event(
-                    'subtitle_media',
-                    identifier=movie.info.dvdid or movie.info.cid,
-                    files=list(movie.new_paths if Cfg().summarizer.move_files else movie.files),
-                )
+                if subtitle_enabled:
+                    from javsp_web.subtitles import publish_subtitles
+
+                    files = list(movie.new_paths if Cfg().summarizer.move_files else movie.files)
+                    try:
+                        publish_subtitles(prefetched.name, files)
+                    except OSError as exc:
+                        subtitle_messages.append(f'字幕保存失败：{exc}')
+                    progress_event('subtitle_media', files=files, messages=subtitle_messages)
 
             if movie != all_movies[-1] and Cfg().crawler.sleep_after_scraping > Duration(0):
                 time.sleep(Cfg().crawler.sleep_after_scraping.total_seconds())

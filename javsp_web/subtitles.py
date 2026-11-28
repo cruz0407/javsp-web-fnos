@@ -103,7 +103,7 @@ def _refresh(videos=None):
         return db.register_subtitles(pairs)
 
 
-def sync_subtitles(movies):
+def sync_subtitles(movies, *, staging=None):
     messages = []
     videos = []
     for identifier, files in movies:
@@ -129,6 +129,8 @@ def sync_subtitles(movies):
                 continue
             url, extension = candidate
             destination = video.with_suffix(extension)
+            if staging is not None:
+                destination = Path(staging) / destination.name
             text = _download(url, extension)
             with destination.open('x', encoding='utf-8', newline='\n') as output:
                 output.write(text)
@@ -136,9 +138,24 @@ def sync_subtitles(movies):
             messages.append(f'字幕已下载：{destination.name}')
         except (OSError, ValueError, TypeError, KeyError, requests.RequestException) as exc:
             messages.append(f'字幕下载失败：{video.name}（{type(exc).__name__}）')
-    if videos:
+    if videos and staging is None:
         messages.append(refresh_fnos_subtitles(videos))
     return messages
+
+
+def publish_subtitles(staging, files):
+    if len(files) != 1:
+        return
+    video = Path(files[0])
+    for source in Path(staging).iterdir():
+        if source.suffix not in _SYNC_EXTENSIONS:
+            continue
+        content = source.read_bytes()
+        try:
+            with video.with_suffix(source.suffix).open('xb') as output:
+                output.write(content)
+        except FileExistsError:
+            continue
 
 
 def refresh_fnos_subtitles(videos=None):

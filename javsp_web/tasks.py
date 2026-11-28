@@ -1446,13 +1446,17 @@ def _run_task(task: dict) -> None:
             if len(logs) > _MAX_LOG_LINES:
                 del logs[:-_MAX_LOG_LINES]
             marker = 'JAVSP_PROGRESS '
-            if subtitles_enabled and marker in line and 'subtitle_media' in line:
+            if subtitles_enabled and marker in line and 'subtitle_' in line:
                 try:
                     event = json.loads(line.split(marker, 1)[1])
                 except ValueError:
                     event = {}
-                if event.get('stage') == 'subtitle_media':
-                    subtitle_media.append((event['identifier'], event['files']))
+                if event.get('stage') == 'subtitle_running':
+                    task['subtitle_progress'] = {'status': 'running', 'messages': []}
+                elif event.get('stage') == 'subtitle_media':
+                    subtitle_media.extend(Path(path) for path in event['files'])
+                    _logs[task['id']].extend(event['messages'])
+                    task['subtitle_progress'] = {'status': 'finished', 'messages': event['messages']}
             artwork_changed = _capture_task_artwork_event(task, line)
             if artwork_changed or time.monotonic() - last_persist >= 0.5:
                 task["log_tail"] = list(logs)
@@ -1463,21 +1467,22 @@ def _run_task(task: dict) -> None:
         task["return_code"] = code
         cancelled = task["id"] in _cancelled_tasks or task.get("status") == "cancelled"
         if subtitle_media and not cancelled:
-            task['subtitle_progress'] = {'status': 'running', 'messages': []}
-            task['progress'] = _task_progress(task, _logs.get(task['id'], []))
-            _persist(task)
+            messages = list(task['subtitle_progress']['messages'])
             try:
-                from .subtitles import sync_subtitles
+                from .subtitles import refresh_fnos_subtitles
 
-                messages = sync_subtitles(subtitle_media)
+                result = refresh_fnos_subtitles(subtitle_media)
             except Exception:
-                logging.exception('刮削后字幕处理失败')
-                messages = ['刮削后字幕处理失败，请查看服务日志']
+                logging.exception('刮削后字幕登记失败')
+                result = '刮削后字幕登记失败，请查看服务日志'
+            messages.append(result)
             task['subtitle_progress'] = {'status': 'finished', 'messages': messages}
-            _logs.setdefault(task['id'], []).extend(messages)
+            _logs.setdefault(task['id'], []).append(result)
             cancelled = task['id'] in _cancelled_tasks or task.get('status') == 'cancelled'
         elif not cancelled and not subtitles_enabled:
             task['subtitle_progress'] = {'status': 'disabled', 'messages': []}
+        elif task.get('subtitle_progress', {}).get('status') == 'running':
+            task['subtitle_progress'] = {'status': 'finished', 'messages': ['影片未发布，字幕未登记']}
         task["status"] = "cancelled" if cancelled else ("succeeded" if code == 0 else "failed")
         if cancelled:
             task["error"] = None
