@@ -165,6 +165,38 @@ def catalog():
         return {'items': [json.loads(row[0]) for row in rows], 'metrics': _metrics(db)}
 
 
+def delete_catalog_entries(ids):
+    with connection() as db:
+        return sum(db.execute('DELETE FROM library_films WHERE id=?', (film_id,)).rowcount for film_id in ids)
+
+
+def repair_catalog():
+    """Collapse records only when they identify the same concrete video or source."""
+    with connection() as db:
+        db.execute('BEGIN IMMEDIATE')
+        rows = db.execute('SELECT id, summary, payload FROM library_films ORDER BY id').fetchall()
+        records = [(row['id'], json.loads(row['summary']), json.loads(row['payload'])) for row in rows]
+        records.sort(key=lambda row: (not row[0].startswith('indexed-'), row[1].get('updated_at') or row[1].get('created_at') or ''), reverse=True)
+        seen = set()
+        duplicates = []
+        for film_id, summary, payload in records:
+            progress = summary.get('progress') or {}
+            folder = normalize_path((progress.get('output') or {}).get('save_dir'))
+            source = normalize_path(payload.get('input_directory'))
+            files = (payload.get('file_organizer') or {}).get('organized_files') or payload.get('input_files') or []
+            if not files and source and folder and source.rpartition('/')[0] == folder:
+                files = [source]
+            identifier = str((progress.get('metadata') or {}).get('dvdid') or '').casefold()
+            keys = {('file', normalize_path(path)) for path in files if path} if folder else set()
+            if folder and source and identifier:
+                keys.add(('source', folder, source, identifier))
+            if seen.intersection(keys):
+                duplicates.append(film_id)
+            seen.update(keys)
+        db.executemany('DELETE FROM library_films WHERE id=?', ((film_id,) for film_id in duplicates))
+        return len(duplicates)
+
+
 def catalog_discovery(item):
     with connection() as db:
         db.execute('INSERT OR REPLACE INTO library_films VALUES (?, ?, ?)',

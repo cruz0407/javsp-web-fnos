@@ -19,7 +19,7 @@ from urllib.parse import urlsplit, urlunsplit
 import requests
 import yaml
 from croniter import croniter
-from fastapi import Cookie, Depends, FastAPI, File, UploadFile, HTTPException, Query, Request, Response, WebSocket, status
+from fastapi import Body, Cookie, Depends, FastAPI, File, UploadFile, HTTPException, Query, Request, Response, WebSocket, status
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -2314,6 +2314,20 @@ def restore_files(task_id: str, _: dict = Depends(current_user)) -> dict:
     if not restore_task_files(task_id):
         raise HTTPException(status_code=400, detail="无法还原：原文件已存在、整理后文件不存在，或任务没有完整的整理记录")
     return {"ok": True}
+
+
+@app.post('/api/library/delete')
+def remove_library_entries(ids: list[str] = Body(...), _: dict = Depends(current_user)) -> dict:
+    from .task_store import delete_catalog_entries
+
+    return {'removed': delete_catalog_entries(ids)}
+
+
+@app.post('/api/library/repair')
+def repair_library_entries(_: dict = Depends(current_user)) -> dict:
+    from .task_store import repair_catalog
+
+    return {'removed': repair_catalog()}
 
 
 @app.delete("/api/tasks/{task_id}")

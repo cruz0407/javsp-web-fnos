@@ -661,6 +661,11 @@ def _decorate_task(item: dict) -> dict:
                 image_stage["done"], image_stage["total"] = 1, 1
             if images["fanart_total"]:
                 images["fanart_done"] = images["fanart_total"]
+    images = image_progress['images']
+    if item.get('status') == 'succeeded' and images['fanart_failures'] and image_progress.get('output', {}).get('save_dir'):
+        images['fanart_done'] = len(_fanart_paths(item.get('input_directory', ''), image_progress['output']))
+        if images['fanart_done']:
+            _accept_available_fanart(images)
     output = image_progress.get("output") or {}
     item["fanart_count"] = int(image_progress.get("images", {}).get("fanart_done") or 0)
     item.update(_artwork_availability(item, output))
@@ -759,6 +764,12 @@ def list_task_summaries(limit: int | None = None, offset: int = 0, **filters):
     return task_store.summaries()
 
 
+def _accept_available_fanart(images):
+    images.update(fanart_status='completed', fanart_failures=[])
+    images['errors'] = [error for error in images['errors'] if error.get('kind') != 'fanart']
+    images['failed'] = images.get('cover_status') == 'failed' or bool(images['errors'])
+
+
 def get_task(task_id: str) -> dict | None:
     task = next(iter(list_tasks({task_id})), None)
     if not task or task.get('status') in ('queued', 'running') or task.get('image_retry_running') or task.get('task_type') == 'scan':
@@ -773,8 +784,11 @@ def get_task(task_id: str) -> dict | None:
         images = task['progress']['images']
         task['fanart_count'] = len(paths) - len(bad)
         images.update(fanart_done=task['fanart_count'], failed=True, fanart_status='failed')
+        if task['fanart_count']:
+            _accept_available_fanart(images)
         message = f'检测到 {len(bad)} 张已有占位图，已从有效剧照中排除；原文件保留，可重试补图'
-        images.setdefault('errors', []).append({'kind': 'fanart', 'current': None, 'error': message})
+        if not task['fanart_count']:
+            images.setdefault('errors', []).append({'kind': 'fanart', 'current': None, 'error': message})
         done, total = int(images.get('cover_done') or 0) + task['fanart_count'], 1 + max(int(images.get('fanart_total') or 0), len(paths))
         task['progress']['stages']['images'] = {'done': done, 'total': total, 'percent': round(done / total * 100)}
         task.update(_artwork_availability(task, output))
@@ -2184,9 +2198,12 @@ def _retry_task_images(task: dict, progress: dict) -> None:
                 fanart_done += 1
                 _append_task_event(task, "images", kind="fanart", done=fanart_done, total=len(preview_pics), status="completed", current=index + 1)
             except Exception as exc:  # noqa: BLE001
-                errors.append(f"剧照 {index + 1}：{exc}")
+                if index + 1 == len(preview_pics) and not fanart_done:
+                    errors.append(f'剧照：{exc}')
                 _append_task_event(task, "images", kind="fanart", done=fanart_done, total=len(preview_pics), status="failed", current=index + 1, error=str(exc))
 
+        if preview_pics and not fanart_done and _fanart_paths(task.get('input_directory', ''), output):
+            errors = [error for error in errors if not error.startswith('剧照：')]
         if errors:
             _append_task_event(task, "image_retry", status="failed", error="；".join(errors[-3:]))
         else:

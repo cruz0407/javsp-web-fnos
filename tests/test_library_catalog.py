@@ -71,6 +71,18 @@ class LibraryIntegrationTests(unittest.TestCase):
             storage.save_tasks([])
             self.assertEqual(library.overview_page(24, 0, [])['items'], before)
 
+    def test_catalog_repair_and_deletion_work_after_task_history_is_cleared(self):
+        from javsp_web import task_store
+
+        film = str(self.folder / 'ABC-123.mp4')
+        for film_id in ('indexed-duplicate', 'scrape'):
+            task_store.catalog_discovery({'id': film_id, 'input_directory': film, 'input_files': [film],
+                'progress': {'output': {'save_dir': str(self.folder)}, 'metadata': {'dvdid': 'ABC-123'}}})
+        self.assertEqual(task_store.repair_catalog(), 1)
+        self.assertEqual(task_store.repair_catalog(), 0)
+        self.assertEqual(task_store.delete_catalog_entries(['scrape']), 1)
+        self.assertEqual(task_store.catalog()['items'], [])
+
     def test_catalog_counts_and_prefix_filters_with_no_scrape_history(self):
         libraries = [{'key': 's:l', 'name': 'Movies', 'roots': []}]
         film = {'id': 'media-42', 'title': 'A film', 'cover_count': 0, 'library_keys': ['s:l'],

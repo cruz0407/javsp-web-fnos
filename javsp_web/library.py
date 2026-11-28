@@ -51,13 +51,20 @@ def _collection(libraries):
     local = task_store.catalog()
     remote, errors = media.catalog_movies()
     items, aliases, histories = [], {}, {}
-    recorded = {(_folder(item), _identifier(item)) for item in local['items']
-                if not item['id'].startswith('indexed-') and _identifier(item)}
+    recorded = {}
+    for item in local['items']:
+        if item['id'].startswith('indexed-'):
+            recorded.setdefault((_folder(item), _identifier(item)), []).append(item['id'])
+    stored = {(_folder(item), _identifier(item)) for item in local['items'] if not item['id'].startswith('indexed-')}
     # Repeated scrapes of the same input and preset can rename the output folder
     # after translation. Keep one representative and every task ID/folder alias.
     for item in sorted(copy.deepcopy(local['items']), key=lambda x: (x.get('status') == 'succeeded', str(x.get('created_at') or ''), str(x.get('id') or '')), reverse=True):
-        if item['id'].startswith('indexed-') and (_folder(item), _identifier(item)) in recorded:
+        if item['id'].startswith('indexed-') and _identifier(item) and (_folder(item), _identifier(item)) in stored:
             continue
+        if not item.get('task_ids'):
+            item['task_ids'] = [item['id']]
+        if not item['id'].startswith('indexed-') and _identifier(item):
+            item['task_ids'] += recorded.get((_folder(item), _identifier(item)), [])
         folder, identifier = _folder(item), _identifier(item)
         source = task_store.normalize_path(item.get('input_directory'))
         key = (source, item.get('preset_id') or item.get('preset_name'), identifier, folder.rsplit('/', 1)[0])

@@ -1022,7 +1022,12 @@ async function checkForAppUpdate(runtime) {
   const currentVersion = normalizeVersion(runtime.app_version || displayVersion);
   tag.textContent = `v${normalizeVersion(displayVersion)}`;
   const sidebarVersion = $('#sidebar-version');
-  if (sidebarVersion) sidebarVersion.textContent = tag.textContent;
+  if (sidebarVersion) {
+    sidebarVersion.textContent = `v${displayVersion}`;
+    const appVersion = $('#sidebar-app-version');
+    appVersion.hidden = displayVersion === currentVersion;
+    appVersion.textContent = `v${currentVersion}`;
+  }
   tag.dataset.updateStatus = 'checking';
   tag.title = '正在检查新版本';
   try {
@@ -1992,19 +1997,29 @@ document.addEventListener('change', (event) => {
   }
 });
 document.addEventListener('click', async (event) => {
+  const repair = event.target.closest('#overview-repair');
+  if (repair) {
+    confirmAction({ title: '修正媒体库', text: '合并 SQLite 中可确认属于同一视频的重复条目。', confirmLabel: '修正', run: async () => {
+      const result = await api('/api/library/repair', { method: 'POST' });
+      state.selectedOverviewTasks.clear();
+      await loadTasks();
+      showToast(`已合并 ${result.removed} 条重复记录`);
+    } });
+    return;
+  }
   const button = event.target.closest('#overview-delete-selected');
   if (!button || button.disabled || !state.selectedOverviewTasks.size) return;
   const ids = [...state.selectedOverviewTasks];
   confirmAction({
-    title: '删除刮削记录',
-    text: `确定删除选中的 ${ids.length} 条刮削记录吗？只删除 JavSP WEB 中的任务记录和封面墙展示，不删除视频、NFO、封面或剧照文件。`,
-    confirmLabel: '删除记录',
+    title: '删除媒体库条目',
+    text: `确定从 JavSP WEB 媒体库移除选中的 ${ids.length} 条记录吗？`,
+    confirmLabel: '移除条目',
     danger: true,
     run: async () => {
-      for (const id of ids) { await api(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' }); workspaceController?.removed(id); }
+      const result = await api('/api/library/delete', { method: 'POST', body: JSON.stringify(ids) });
       ids.forEach((id) => state.selectedOverviewTasks.delete(id));
       await loadTasks();
-      showToast(`已删除 ${ids.length} 条刮削记录`);
+      showToast(`已移除 ${result.removed} 条媒体库记录`);
     },
   });
 });

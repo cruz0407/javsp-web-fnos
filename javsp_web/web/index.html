@@ -24,7 +24,7 @@
   <div class="app-shell">
     <a class="console-skip-link" href="#main-content">跳到主要内容</a>
     <aside class="sidebar" id="main-navigation">
-      <div class="sidebar-brand-row"><div class="brand"><img class="brand-logo" src="/assets/javsp-logo.png" alt="JavSP"><div><strong>JavSP WEB</strong><small id="sidebar-version">读取版本…</small></div></div><button class="sidebar-toggle" id="sidebar-toggle" type="button" title="收起侧边栏" aria-label="收起侧边栏"><span aria-hidden="true">&lt;</span></button></div>
+      <div class="sidebar-brand-row"><div class="brand"><img class="brand-logo" src="/assets/javsp-logo.png" alt="JavSP"><div><strong>JavSP WEB</strong><small id="sidebar-version">读取版本…</small><small id="sidebar-app-version" hidden></small></div></div><button class="sidebar-toggle" id="sidebar-toggle" type="button" title="收起侧边栏" aria-label="收起侧边栏"><span aria-hidden="true">&lt;</span></button></div>
       <nav class="nav" aria-label="主要导航">
         <p class="nav-label">媒体工作区</p>
         <button class="nav-item active" data-view="scrape" aria-label="刮削工作区"><span class="nav-symbol" aria-hidden="true">＋</span><span class="nav-label-text">刮削工作区</span></button>
@@ -43,7 +43,7 @@
       __FNOS_BRIDGE_PANEL__
       <section class="view" data-panel="overview">
         <div class="lc-overview">
-          <div class="workspace-library-caption"><span>影片收藏</span><strong id="metric-films">—</strong><span>部</span><button type="button" class="button secondary" data-go="scrape">整理新影片 →</button></div>
+          <div class="workspace-library-caption"><span>影片收藏</span><strong id="metric-films">—</strong><span>部</span><button type="button" class="button secondary" id="overview-repair">修正媒体库</button><button type="button" class="button secondary" data-go="scrape">整理新影片 →</button></div>
           <div class="lc-toolbar"><div id="overview-group-tabs" class="lc-tabs" role="tablist" aria-label="分类方式"></div><form id="library-search-form" class="library-search-bar lc-search"><label><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="library-search" type="search" placeholder="搜索分类名称" aria-label="搜索媒体库" maxlength="200" autocomplete="off"></label><button class="button secondary" type="submit">搜索</button><button class="icon-button" type="reset">清除</button></form><div class="lc-toolbar-actions"><label class="switch-label" title="模糊封面与剧照"><input id="privacy-mode" type="checkbox" role="switch"><span class="switch-track" aria-hidden="true"></span><span>隐私模式</span></label><button class="button primary" data-go="scrape"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加影片</button></div></div>
           <div class="overview-panel"><div id="overview-tasks" class="task-list"><p class="lc-loading">正在读取媒体库…</p></div></div>
         </div>
