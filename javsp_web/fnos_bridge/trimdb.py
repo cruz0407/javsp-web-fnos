@@ -125,7 +125,8 @@ class TrimDB:
             media_guid = rows[0]['guid']
             path = self.to_host_path(str(subtitle))
             if not self.conn.execute('SELECT 1 FROM media_stream WHERE media_guid=? AND filepath=?', (media_guid, path)).fetchone():
-                pending.append((media_guid, subtitle.stem, path))
+                codec = {'.srt': 'subrip', '.ass': 'ass'}[subtitle.suffix.lower()]
+                pending.append((media_guid, subtitle.stem, path, codec))
         if not pending:
             return 0
         self._ensure_backup()
@@ -133,13 +134,13 @@ class TrimDB:
         with self.conn:
             before = self.conn.total_changes
             now = int(time.time())
-            for media_guid, title, path in pending:
+            for media_guid, title, path, codec in pending:
                 self.conn.execute('''INSERT INTO media_stream
                     (guid, media_guid, title, origin_filename, filepath, codec_name, codec_type,
                      "index", language, is_external, status, ext1, create_time, update_time)
-                    SELECT ?,?,?,?,?, 'subrip','subtitle',0,'zh',1,1,1,?,?
+                    SELECT ?,?,?,?,?,?,'subtitle',0,'zh',1,1,1,?,?
                     WHERE NOT EXISTS (SELECT 1 FROM media_stream WHERE media_guid=? AND filepath=?)''',
-                    (uuid.uuid4().hex, media_guid, title, title, path, now, now, media_guid, path))
+                    (uuid.uuid4().hex, media_guid, title, title, path, codec, now, now, media_guid, path))
             return self.conn.total_changes - before
 
     # ---------- 写入 ----------

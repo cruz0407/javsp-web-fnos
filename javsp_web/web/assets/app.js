@@ -124,7 +124,7 @@ const FIELD_DESCRIPTIONS = {
   'summarizer.cover.crop.engine': '填写识别服务配置；留空不使用图像识别。',
   'summarizer.fanart.basename_pattern': '横版封面文件名，不包含扩展名，可使用标题等变量。',
   'summarizer.extra_fanarts.enabled': '',
-  'summarizer.download_subtitles': '按番号查找中文字幕，并以同名 SRT 保存到视频旁边。',
+  'summarizer.download_subtitles': '按番号查找中文字幕，并以同名 SRT 或 ASS 保存到视频旁边。',
   'summarizer.extra_fanarts.scrap_interval': '两次剧照抓取请求之间的等待时长。',
   'translator.engine': '',
   'other.interactive': '在命令行运行 JavSP 时，是否等待键盘输入确认。网页任务无需开启。',

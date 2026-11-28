@@ -7,8 +7,10 @@ import requests
 
 _SEARCH_URL = 'https://api-shoulei-ssl.xunlei.com/oracle/subtitle'
 _SUBTITLE_EXTENSIONS = {'.srt', '.ass', '.ssa', '.vtt', '.sub', '.idx'}
+_SYNC_EXTENSIONS = ('.srt', '.ass')
 _PART = re.compile(r'(?:[\W_]|^)(?:cd|disc|disk|part|pt)[\W_]*\d|[（(][上下][）)]', re.I)
 _SRT_TIMING = re.compile(r'^\d{2}:\d{2}:\d{2},\d{3}\s+-->\s+\d{2}:\d{2}:\d{2},\d{3}', re.M)
+_ASS_DIALOGUE = re.compile(r'^Dialogue:\s*\d+,\d+:\d{2}:\d{2}\.\d{2},\d+:\d{2}:\d{2}\.\d{2},', re.M | re.I)
 
 
 def _search(identifier):
@@ -18,7 +20,7 @@ def _search(identifier):
     return result.get('list', []) if isinstance(result, dict) else result or []
 
 
-def _download(url):
+def _download(url, extension):
     limit = 2 * 1024 * 1024
     content = bytearray()
     with requests.get(url, timeout=8, stream=True, allow_redirects=False) as response:
@@ -34,12 +36,14 @@ def _download(url):
         except UnicodeDecodeError:
             continue
         text = text.replace('\r\n', '\n').replace('\r', '\n')
-        if _SRT_TIMING.search(text):
+        if extension == '.srt' and _SRT_TIMING.search(text):
             return text
-    raise ValueError('字幕文件不是有效的 SRT')
+        if extension == '.ass' and '[events]' in text.lower() and _ASS_DIALOGUE.search(text):
+            return text
+    raise ValueError(f'字幕文件不是有效的 {extension[1:].upper()}')
 
 
-def _candidate_url(identifier, candidates):
+def _candidate(identifier, candidates):
     parts = re.split(r'[-_ ]+', identifier)
     pattern = re.compile(r'(?<![a-z0-9])' + r'[-_ ]*'.join(map(re.escape, parts)) + r'(?![a-z0-9])', re.I)
     matches = {}
@@ -52,9 +56,14 @@ def _candidate_url(identifier, candidates):
         url = str(item.get('url') or item.get('link') or item.get('download_url') or '').strip()
         parsed = urlsplit(url)
         extension = str(item.get('ext') or Path(name).suffix or Path(parsed.path).suffix)
-        if extension.lower().lstrip('.') == 'srt' and parsed.scheme == 'https' and parsed.netloc == 'subtitle.v.geilijiasu.com':
-            matches[url] = None
-    return next(iter(matches)) if len(matches) == 1 else None
+        extension = '.' + extension.lower().lstrip('.')
+        if extension in _SYNC_EXTENSIONS and parsed.scheme == 'https' and parsed.netloc == 'subtitle.v.geilijiasu.com':
+            matches[url] = extension
+    for extension in _SYNC_EXTENSIONS:
+        urls = [url for url, ext in matches.items() if ext == extension]
+        if len(urls) == 1:
+            return urls[0], extension
+    return None
 
 
 def local_subtitles(task):
@@ -86,8 +95,8 @@ def _refresh(videos=None):
     if videos is None:
         videos = (video for root in settings.media_dirs for video in Path(root).rglob('*')
                   if video.suffix.lower() in VIDEO_EXTENSIONS and not internal_media_path(video))
-    pairs = [(video, video.with_suffix('.srt')) for video in videos
-             if video.suffix.lower() != '.strm' and video.with_suffix('.srt').is_file() and video.is_file()]
+    pairs = [(video, subtitle) for video in videos if video.suffix.lower() != '.strm' and video.is_file()
+             for extension in _SYNC_EXTENSIONS if (subtitle := video.with_suffix(extension)).is_file()]
     if not pairs:
         return 0
     with TrimDB(settings.trim_db, settings.trim_img_dir, backup=settings.backup_db, path_map=settings.path_map) as db:
@@ -105,21 +114,22 @@ def sync_subtitles(movies):
         if video.suffix.lower() == '.strm' or _PART.search(video.stem) or not video.is_file():
             messages.append(f'字幕跳过：{video.name} 不是可匹配的本地单文件视频')
             continue
-        destination = video.with_suffix('.srt')
         try:
             stem = video.stem.casefold()
             if any(p.is_file() and p.suffix.lower() in _SUBTITLE_EXTENSIONS and
                    (p.stem.casefold() == stem or p.stem.casefold().startswith(stem + '.'))
                    for p in video.parent.iterdir()):
                 messages.append(f'字幕跳过：{video.name} 已有外挂字幕')
-                if destination.is_file():
+                if any(video.with_suffix(ext).is_file() for ext in _SYNC_EXTENSIONS):
                     videos.append(video)
                 continue
-            url = _candidate_url(identifier, _search(identifier))
-            if url is None:
-                messages.append(f'字幕跳过：{identifier} 没有唯一匹配的中文 SRT')
+            candidate = _candidate(identifier, _search(identifier))
+            if candidate is None:
+                messages.append(f'字幕跳过：{identifier} 没有唯一匹配的中文 SRT 或 ASS')
                 continue
-            text = _download(url)
+            url, extension = candidate
+            destination = video.with_suffix(extension)
+            text = _download(url, extension)
             with destination.open('x', encoding='utf-8', newline='\n') as output:
                 output.write(text)
             videos.append(video)
@@ -138,4 +148,4 @@ def refresh_fnos_subtitles(videos=None):
         return f'飞牛字幕刷新失败：{exc}'
     if count is None:
         return '飞牛字幕同步已关闭'
-    return f'飞牛字幕已登记 {count} 条' if count else '飞牛字幕没有新增登记（已登记、无同名 SRT 或影片未入库）'
+    return f'飞牛字幕已登记 {count} 条' if count else '飞牛字幕没有新增登记（已登记、无同名 SRT/ASS 或影片未入库）'

@@ -34,9 +34,17 @@ class SubtitleTests(unittest.TestCase):
                  patch.object(subtitles, '_download', return_value=text) as download, \
                  patch.object(subtitles, '_refresh', side_effect=refresh) as scan:
                 messages = subtitles.sync_subtitles([('ABC-123', [str(video)])])
-                download.assert_called_once_with(url)
+                download.assert_called_once_with(url, '.srt')
                 scan.assert_called_once_with([video])
                 self.assertIn('飞牛字幕已登记 1 条', messages)
+
+    def test_selects_unique_ass_when_srt_versions_are_ambiguous(self):
+        from javsp_web import subtitles
+
+        base = 'https://subtitle.v.geilijiasu.com/'
+        candidates = [{'name': 'IPX-216.' + ext, 'url': base + filename, 'languages': ['简体']}
+                      for ext, filename in [('srt', 'first.srt'), ('srt', 'second.srt'), ('ass', 'track.ass')]]
+        self.assertEqual(subtitles._candidate('IPX-216', candidates), (base + 'track.ass', '.ass'))
 
     def test_existing_subtitle_and_split_movie_do_not_trigger_download(self):
         from javsp_web import subtitles
@@ -67,10 +75,10 @@ class SubtitleTests(unittest.TestCase):
                     origin_filename TEXT, filepath TEXT, codec_name TEXT, codec_type TEXT,
                     "index" INTEGER, language TEXT, is_external INTEGER, status INTEGER, ext1 INTEGER,
                     create_time INTEGER, update_time INTEGER);''')
-            pairs = [(folder / 'Film.mp4', folder / 'Film.srt')]
+            pairs = [(folder / 'Film.mp4', folder / 'Film.ass')]
             with TrimDB(str(database), folder, path_map={folder.as_posix(): '/nas'}) as db:
                 self.assertEqual(db.register_subtitles(pairs), 1)
                 self.assertEqual(db.register_subtitles(pairs), 0)
-                self.assertEqual(tuple(db.conn.execute('SELECT media_guid, filepath, codec_type FROM media_stream').fetchone()),
-                                 ('movie', '/nas/Film.srt', 'subtitle'))
+                self.assertEqual(tuple(db.conn.execute('SELECT media_guid, filepath, codec_name FROM media_stream').fetchone()),
+                                 ('movie', '/nas/Film.ass', 'ass'))
             self.assertEqual(len(list(folder.glob('*.bak'))), 1)
