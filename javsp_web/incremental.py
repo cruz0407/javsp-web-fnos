@@ -166,7 +166,7 @@ class Inspector:
                 can_cover=not cover_missing or bool(artwork.get('cover_urls')) or (artwork.get('fanart_file') and self.image_ok(artwork['fanart_file']) and missing==[artwork.get('poster_file')])
                 if artwork and can_cover:return finish('repair',f'资料有效，缺少或损坏 {len(missing)} 张图片，仅补图')
                 return finish('review',f'资料有效，但缺少或损坏 {len(missing)} 张图片；没有可信图片来源，请检查或强制重刮')
-            result['catalog_cover'] = str(required[0])
+            result['catalog_cover'] = str(required[1] if artwork.get('fanart_file') and artwork.get('poster_file') else required[0])
             if learn:
                 sample=sample or (record or {}).get('fingerprint') or media_index.fingerprint(video)
                 after=video.stat()

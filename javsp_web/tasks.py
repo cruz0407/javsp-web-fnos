@@ -970,6 +970,14 @@ def get_cover_path(task_id: str, index: int) -> Path | None:
         return None
     if 'cover' in (task.get('artwork_override') or {}):
         paths = [Path(p) for p in task['artwork_override']['cover'] if Path(p).is_file()]
+        if task_id.startswith('indexed-') and task['artwork_override']['cover']:
+            video = Path(task['input_directory'])
+            if not any(path.stem.casefold() in {'poster', video.stem.casefold() + '-poster'} for path in paths):
+                from .media_index import lookup
+
+                artwork = (lookup(video) or {}).get('artwork') or {}
+                if artwork.get('poster_file'):
+                    paths = _cover_paths(str(video), _resolved_image_output(task, artwork))
         return paths[index] if index < len(paths) else None
     output = task.get("image_output") or {}
     if not output:
