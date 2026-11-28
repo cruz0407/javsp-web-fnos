@@ -126,6 +126,8 @@ def translate(texts, engine: Union[
                 err_msg = "{}: {}: {}".format(engine, result['error_code'], result['error_msg'])
         except Exception as e:
             err_msg = "{}: {}: Exception: {}".format(engine, -2, repr(e))
+    elif engine.name == 'mymemory':
+        return mymemory_translate(texts)
     elif engine.name == 'google':
         try:
             result = google_trans(texts)
@@ -140,6 +142,9 @@ def translate(texts, engine: Union[
                 err_msg = "{}: {}: {}".format(engine, result['error_code'], result['error_msg'])
         except Exception as e:
             err_msg = "{}: {}: Exception: {}".format(engine, -2, repr(e))
+        if not rtn.get('trans', '').strip():
+            logger.warning('Google 翻译失败，改用 MyMemory')
+            return mymemory_translate(texts)
     else:
         return {'trans': texts}
 
@@ -182,6 +187,37 @@ def bing_translate(texts, api_key, to='zh-Hans'):
     r = bounded_request(requests.post, api_url, params=params, headers=headers, json=body)
     result = r.json()
     return result
+
+
+def mymemory_translate(text):
+    chunks = []
+    start = size = 0
+    for index, character in enumerate(text):
+        width = len(character.encode('utf-8'))
+        if size + width > 500:
+            chunks.append(text[start:index])
+            start, size = index, 0
+        size += width
+    if start < len(text):
+        chunks.append(text[start:])
+
+    translations = []
+    try:
+        with network_deadline(30):
+            for chunk in chunks:
+                response = bounded_request(requests.get, 'https://api.mymemory.translated.net/get',
+                                           params={'q': chunk, 'langpair': 'ja|zh-CN'})
+                response.raise_for_status()
+                data = response.json()
+                if str(data.get('responseStatus')) != '200':
+                    return {'error': f"MyMemory 返回错误状态 {data.get('responseStatus')}"}
+                translated = (data.get('responseData') or {}).get('translatedText')
+                if not isinstance(translated, str) or not translated.strip():
+                    return {'error': 'MyMemory 未返回有效译文'}
+                translations.append(translated)
+    except (requests.RequestException, ValueError, TimeoutError, AttributeError) as exc:
+        return {'error': f'MyMemory 请求或响应处理失败（{type(exc).__name__}）'}
+    return {'trans': ''.join(translations)}
 
 
 def google_trans(texts, to='zh_CN'):

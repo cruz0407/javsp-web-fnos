@@ -42,7 +42,7 @@ const NAMING_RULE_VARIABLES = [
   ['date', '发行日期'], ['year', '发行年份'], ['label', '番号前缀'], ['genre', '类型'],
 ];
 const TRANSLATOR_ENGINES = {
-  google: [], bing: ['api_key'], baidu: ['app_id', 'api_key'], claude: ['api_key'], openai: ['url', 'api_key', 'model'],
+  google: [], mymemory: [], bing: ['api_key'], baidu: ['app_id', 'api_key'], claude: ['api_key'], openai: ['url', 'api_key', 'model'],
 };
 const FIELD_LABELS = {
   'scanner.ignored_id_pattern': '番号识别忽略规则', 'scanner.input_directory': '扫描目录', 'scanner.filename_extensions': '影片文件扩展名', 'scanner.ignored_folder_name_pattern': '忽略目录规则', 'scanner.minimum_size': '最小匹配文件大小', 'scanner.only_match_media_types': '仅扫描匹配影片分类', 'scanner.skip_nfo_dir': '命令行：跳过 NFO 目录', 'scanner.manual': '手动确认扫描结果',
@@ -338,7 +338,7 @@ function translatorEngineControl(value) {
   const engine = value && typeof value === 'object' ? value : {};
   const name = engine.name || '';
   const disabled = state.formValues?.translator?.ai_enabled === true ? ' disabled' : '';
-  const options = [['', '不翻译'], ['google', 'Google 翻译'], ['bing', '必应翻译'], ['baidu', '百度翻译'], ['claude', 'Claude'], ['openai', 'OpenAI 兼容接口']]
+  const options = [['', '不翻译'], ['google', 'Google 翻译（失败时使用 MyMemory）'], ['mymemory', 'MyMemory（日译中，无需密钥）'], ['bing', '必应翻译'], ['baidu', '百度翻译'], ['claude', 'Claude'], ['openai', 'OpenAI 兼容接口']]
     .map(([key, label]) => `<option value="${key}"${name === key ? ' selected' : ''}>${label}</option>`).join('');
   const labels = { app_id: '应用 ID', api_key: 'API 密钥', url: '接口地址', model: '模型名称' };
   const placeholders = { url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini' };

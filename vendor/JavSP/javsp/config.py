@@ -282,12 +282,17 @@ class OpenAITranslateEngine(BaseConfig):
 class GoogleTranslateEngine(BaseConfig):
     name: Literal['google']
 
+class MyMemoryTranslateEngine(BaseConfig):
+    name: Literal['mymemory']
+
+
 TranslateEngine: TypeAlias = Union[
         BaiduTranslateEngine,
         BingTranslateEngine,
         ClaudeTranslateEngine,
         OpenAITranslateEngine,
         GoogleTranslateEngine,
+        MyMemoryTranslateEngine,
         None]
 
 class TranslateField(BaseConfig):

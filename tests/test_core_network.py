@@ -144,6 +144,25 @@ class TranslationTests(unittest.TestCase):
         self.assertLessEqual(len(attempts), 3)
         self.assertTrue(all('timeout' in call for call in attempts))
 
+    def test_google_failure_uses_anonymous_mymemory_with_utf8_chunks(self):
+        source = '日' * 200
+        calls = []
+
+        def get(url, **kwargs):
+            params = kwargs['params']
+            self.assertEqual(url, 'https://api.mymemory.translated.net/get')
+            self.assertEqual(params['langpair'], 'ja|zh-CN')
+            self.assertNotIn('key', params)
+            self.assertLessEqual(len(params['q'].encode()), 500)
+            calls.append(params['q'])
+            return response(b'{"responseStatus":200,"responseData":{"translatedText":"ok"}}')
+
+        with patch.object(translation, 'google_trans', return_value={'error_code': 429, 'error_msg': 'limited'}), \
+             patch.object(translation.requests, 'get', side_effect=get):
+            result = translation.translate(source, translation.GoogleTranslateEngine(name='google'))
+        self.assertEqual(result, {'trans': 'okok'})
+        self.assertEqual(''.join(calls), source)
+
     def test_every_translation_backend_sets_timeout(self):
         functions = [(translation.baidu_translate, ('text', 'id', 'key')),
                      (translation.bing_translate, ('text', 'key')),
