@@ -436,6 +436,12 @@ def _artwork_availability(task: dict, output: dict) -> dict:
 def _task_progress(task: dict, lines: list[str]) -> dict:
     """Combine recent log progress with artwork data retained on the task itself."""
     progress = _progress_from_logs(lines)
+    if task.get('subtitle_progress'):
+        progress['subtitles'] = task['subtitle_progress']
+    else:
+        messages = [line for line in lines if line.startswith(('字幕已下载', '字幕跳过', '字幕下载失败', '飞牛已接受媒体库刷新', '飞牛字幕刷新失败', '刮削后字幕处理失败'))]
+        if messages:
+            progress['subtitles'] = {'status': 'finished', 'messages': messages}
     sources = task.get("image_sources")
     if isinstance(sources, dict) and (sources.get("cover_urls") or sources.get("preview_pics")):
         progress["image_sources"] = {
@@ -693,6 +699,7 @@ def _task_list_summary(item: dict) -> dict:
             "crawler_details": progress.get("crawler_details") or {},
             "metadata": progress.get("metadata") or {},
             "images": progress.get("images") or {},
+            "subtitles": progress.get("subtitles") or {},
             "output": {"save_dir": str(output.get("save_dir") or "")},
         }
     }
@@ -1410,6 +1417,22 @@ def _run_task(task: dict) -> None:
         code = process.wait()
         task["return_code"] = code
         cancelled = task["id"] in _cancelled_tasks or task.get("status") == "cancelled"
+        if subtitle_media and not cancelled:
+            task['subtitle_progress'] = {'status': 'running', 'messages': []}
+            task['progress'] = _task_progress(task, _logs.get(task['id'], []))
+            _persist(task)
+            try:
+                from .subtitles import sync_subtitles
+
+                messages = sync_subtitles(subtitle_media)
+            except Exception:
+                logging.exception('刮削后字幕处理失败')
+                messages = ['刮削后字幕处理失败，请查看服务日志']
+            task['subtitle_progress'] = {'status': 'finished', 'messages': messages}
+            _logs.setdefault(task['id'], []).extend(messages)
+            cancelled = task['id'] in _cancelled_tasks or task.get('status') == 'cancelled'
+        elif not cancelled and not subtitles_enabled:
+            task['subtitle_progress'] = {'status': 'disabled', 'messages': []}
         task["status"] = "cancelled" if cancelled else ("succeeded" if code == 0 else "failed")
         if cancelled:
             task["error"] = None
@@ -1421,14 +1444,6 @@ def _run_task(task: dict) -> None:
             reason = _process_failure_reason(_logs.get(task["id"], []))
             task["error"] = "抓取器均未获取到影片信息" if no_result else (reason or f"JavSP 执行失败（退出码: {code}）")
             _logs.setdefault(task["id"], []).append(task["error"])
-        if subtitle_media and not cancelled:
-            try:
-                from .subtitles import sync_subtitles
-
-                _logs.setdefault(task['id'], []).extend(sync_subtitles(subtitle_media))
-            except Exception:
-                logging.exception('刮削后字幕处理失败')
-                _logs.setdefault(task['id'], []).append('刮削后字幕处理失败，请查看服务日志')
     except Exception as exc:  # noqa: BLE001
         if process is not None and process.poll() is None:
             process.terminate()

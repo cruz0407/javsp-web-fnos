@@ -5,6 +5,14 @@ from unittest.mock import patch
 
 
 class SubtitleTests(unittest.TestCase):
+    def test_saved_subtitle_result_reaches_task_progress(self):
+        from javsp_web.tasks import _task_list_summary, _task_progress
+
+        result = {'status': 'finished', 'messages': ['字幕已下载：影片.srt', '飞牛已接受媒体库刷新请求']}
+        task = {'subtitle_progress': result}
+        task['progress'] = _task_progress(task, [])
+        self.assertEqual(_task_list_summary(task)['progress']['subtitles'], result)
+
     def test_writes_verified_srt_beside_final_video_before_refresh(self):
         from javsp_web import subtitles
 

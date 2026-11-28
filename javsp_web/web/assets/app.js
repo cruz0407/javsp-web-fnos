@@ -866,7 +866,12 @@ function progressMarkup(task) {
   const metadataRows = [['番号', metadata.dvdid], ['标题', metadata.title], ['女优', Array.isArray(metadata.actress) ? metadata.actress.join('、') : metadata.actress], ['导演', metadata.director], ['制作商', metadata.producer], ['发行商', metadata.publisher], ['发行时间', metadata.publish_date]].map(([label, value]) => `<div class="metadata-row"><dt>${label}</dt><dd>${escapeHtml(value || '-')}</dd></div>`).join('');
   const imageInfo = progress.images || {};
   const imageBlocks = imageCountsMarkup({ coverDone: imageInfo.cover_done, coverStatus: imageInfo.cover_status, fanartDone: imageInfo.fanart_done, fanartTotal: imageInfo.fanart_total, fanartStatus: imageInfo.fanart_status, fanartFailures: imageInfo.fanart_failures });
-  return `<div class="scrape-progress stage-panels"><section class="progress-panel progress-concurrent"><div class="progress-panel-heading"><strong>并发任务</strong></div>${circle('concurrent', '并发任务')}<div class="crawler-units">${crawlerUnits || '<span class="muted">等待爬虫状态</span>'}</div></section><section class="progress-panel progress-summary"><div class="progress-panel-heading"><strong>汇总数据</strong></div>${circle('summary', '汇总数据')}<dl class="metadata-grid">${metadataRows}</dl></section><section class="progress-panel progress-images"><div class="progress-panel-heading"><strong>下载图片</strong></div>${circle('images', '下载图片')}${imageBlocks}</section></div>`;
+  const subtitles = progress.subtitles || {};
+  const subtitleMessages = subtitles.messages?.length ? subtitles.messages : [
+    { running: '正在查找并下载字幕…', disabled: '未启用自动下载' }[subtitles.status] || '暂无字幕处理结果',
+  ];
+  const subtitleStatus = `<div class="image-counts subtitle-status"><strong class="image-kind">字幕</strong><div>${subtitleMessages.map((message) => `<div>${escapeHtml(message)}</div>`).join('')}</div></div>`;
+  return `<div class="scrape-progress stage-panels"><section class="progress-panel progress-concurrent"><div class="progress-panel-heading"><strong>并发任务</strong></div>${circle('concurrent', '并发任务')}<div class="crawler-units">${crawlerUnits || '<span class="muted">等待爬虫状态</span>'}</div></section><section class="progress-panel progress-summary"><div class="progress-panel-heading"><strong>汇总数据</strong></div>${circle('summary', '汇总数据')}<dl class="metadata-grid">${metadataRows}</dl></section><section class="progress-panel progress-images"><div class="progress-panel-heading"><strong>下载图片</strong></div>${circle('images', '下载图片')}${imageBlocks}${subtitleStatus}</section></div>`;
 }
 
 function imageCountsMarkup({ coverDone = 0, coverStatus = 'pending', fanartDone = 0, fanartTotal = 0, fanartStatus = 'pending', fanartFailures = [] }) {
@@ -1014,6 +1019,8 @@ async function checkForAppUpdate(runtime) {
   const displayVersion = normalizeVersion(runtime.version || runtime.app_version || tag.textContent);
   const currentVersion = normalizeVersion(runtime.app_version || displayVersion);
   tag.textContent = `v${normalizeVersion(displayVersion)}`;
+  const sidebarVersion = $('#sidebar-version');
+  if (sidebarVersion) sidebarVersion.textContent = tag.textContent;
   tag.dataset.updateStatus = 'checking';
   tag.title = '正在检查新版本';
   try {
