@@ -224,6 +224,17 @@ def catalog_detail(film_id):
         return json.loads(row['payload']) | json.loads(row['summary']) if row else None
 
 
+def update_fanart_count(film_id, count):
+    with connection() as db:
+        for table in ('tasks', 'library_films'):
+            db.execute(f'''UPDATE {table} SET
+                summary=json_set(summary,'$.fanart_count',?,'$.progress.images.fanart_done',?),
+                payload=json_set(payload,'$.fanart_count',?)
+                WHERE id=? AND (json_extract(summary,'$.fanart_count') IS NOT ?
+                    OR json_extract(payload,'$.fanart_count') IS NOT ?)''',
+                (count, count, count, film_id, count, count))
+
+
 def catalog_artwork_record(film_id):
     with connection() as db:
         row = db.execute('SELECT payload FROM library_films WHERE id=?', (film_id,)).fetchone()

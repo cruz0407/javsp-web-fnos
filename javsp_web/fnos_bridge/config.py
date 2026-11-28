@@ -56,6 +56,7 @@ class BridgeSettings:
     backup_db: bool = True
     download_actor_images: bool = True
     sync_artwork: bool = True
+    sync_subtitles: bool = True
     proxy: str = ""
     http_timeout: int = 25
     max_img_bytes: int = 8 * 1024 * 1024
@@ -102,7 +103,7 @@ class BridgeSettings:
                     data[key] = _parse_path_map(value)
                 elif isinstance(value, dict):
                     data[key] = {str(k).strip().rstrip("/"): str(v).strip().rstrip("/") for k, v in value.items() if str(k).strip() and str(v).strip()}
-            elif key in ("overwrite", "backup_db", "download_actor_images", "sync_artwork", "enabled", "auto_sync_after_scrape"):
+            elif key in ("overwrite", "backup_db", "download_actor_images", "sync_artwork", "sync_subtitles", "enabled", "auto_sync_after_scrape"):
                 data[key] = value if isinstance(value, bool) else str(value).strip().lower() in ("1", "true", "yes", "on", "y")
             elif key == "http_timeout":
                 data[key] = int(value)

@@ -82,12 +82,15 @@ class LibraryIntegrationTests(unittest.TestCase):
         gallery.mkdir()
         still = gallery / '0.jpg'
         Image.new('RGB', (32, 48), 'blue').save(still)
+        (self.folder / 'ABC-123.zh.srt').write_text('subtitle', encoding='utf-8')
         task_store.catalog_discovery({'id': 'indexed-gallery', 'status': 'succeeded',
             'input_directory': str(film), 'fanart_count': 0,
             'progress': {'output': {'save_dir': str(self.folder)}}})
         detail = tasks.get_task('indexed-gallery')
         self.assertEqual(detail['fanart_count'], 1)
         self.assertEqual(tasks.get_fanart_path('indexed-gallery', 0), still)
+        self.assertEqual(detail['subtitle_files'], ['ABC-123.zh.srt'])
+        self.assertEqual(task_store.catalog_detail('indexed-gallery')['fanart_count'], 1)
 
 
     def test_catalog_repair_and_deletion_work_after_task_history_is_cleared(self):

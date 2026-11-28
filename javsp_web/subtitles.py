@@ -57,12 +57,32 @@ def _candidate_url(identifier, candidates):
     return next(iter(matches)) if len(matches) == 1 else None
 
 
+def local_subtitles(task):
+    organizer = task.get('file_organizer') or {}
+    files = organizer.get('organized_files') or task.get('input_files') or [task.get('input_directory')]
+    names = set()
+    for file in filter(None, files):
+        video = Path(file)
+        stem = video.stem.casefold()
+        try:
+            for entry in video.parent.iterdir():
+                if entry.suffix.lower() in _SUBTITLE_EXTENSIONS and (
+                    entry.stem.casefold() == stem or entry.stem.casefold().startswith(stem + '.')
+                ) and entry.is_file():
+                    names.add(entry.name)
+        except OSError:
+            continue
+    return sorted(names, key=str.casefold)
+
+
 def _refresh(videos=None):
     from .fnos_bridge.manager import manager
     from .fnos_bridge.trimdb import TrimDB
     from .scrape_status import VIDEO_EXTENSIONS, internal_media_path
 
     settings = manager.settings()
+    if not settings.sync_subtitles:
+        return None
     if videos is None:
         videos = (video for root in settings.media_dirs for video in Path(root).rglob('*')
                   if video.suffix.lower() in VIDEO_EXTENSIONS and not internal_media_path(video))
@@ -116,4 +136,6 @@ def refresh_fnos_subtitles(videos=None):
         count = _refresh(videos) if videos is not None else _refresh()
     except (OSError, RuntimeError, sqlite3.Error) as exc:
         return f'飞牛字幕刷新失败：{exc}'
+    if count is None:
+        return '飞牛字幕同步已关闭'
     return f'飞牛字幕已登记 {count} 条' if count else '飞牛字幕没有新增登记（已登记、无同名 SRT 或影片未入库）'

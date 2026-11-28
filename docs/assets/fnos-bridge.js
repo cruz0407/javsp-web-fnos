@@ -21,7 +21,7 @@
     }
     const state = { active:false, loaded:false, dirty:false, busy:false, saving:false, pendingRun:null, payload:null, timer:null, inflight:null, generation:0, runs:[], selectedRun:'' };
     const fields = {media:'media_dirs',map:'path_map',db:'trim_db',img:'trim_img_dir',cron:'cron',timeout:'http_timeout',proxy:'proxy'};
-    const checks = {'after-scrape':'auto_sync_after_scrape',enabled:'enabled',backup:'backup_db',overwrite:'overwrite',artwork:'sync_artwork',avatars:'download_actor_images'};
+    const checks = {'after-scrape':'auto_sync_after_scrape',enabled:'enabled',backup:'backup_db',overwrite:'overwrite',artwork:'sync_artwork',subtitles:'sync_subtitles',avatars:'download_actor_images'};
     function message(id, text, error = false) { $(id).textContent = text; $(id).classList.toggle('is-error', error); }
     function updateButtons() {
       $('run').disabled = $('dry').disabled = !canRun(state);
