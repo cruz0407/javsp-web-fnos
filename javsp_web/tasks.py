@@ -2320,14 +2320,19 @@ def clear_failed_tasks() -> dict:
 
 
 def _clear_idle_tasks(candidates, status):
-    deleted = []
-    for task_id in candidates:
-        with _lock:
-            task = get_task_record(task_id)
-            if not task or task.get('status') != status or task.get('image_retry_running') or task.get('google_cover_search_running'):
-                continue
-            if delete_task(task_id):
-                deleted.append(task_id)
+    from .artwork_repair import running_jobs
+    from .task_store import delete_idle
+
+    with _lock:
+        eligible = [task_id for task_id in candidates if task_id not in _processes and task_id not in running_jobs]
+        removed = delete_idle(eligible, status) if eligible else {}
+        deleted = [task_id for task_id in eligible if task_id in removed]
+        for task_id in deleted:
+            _logs.pop(task_id, None)
+    if any(removed.values()):
+        folder = (DATA_DIR / 'task-config').resolve()
+        for config_path in removed.values():
+            _unlink_task_config(config_path, folder)
     return {'deleted': len(deleted), 'deleted_ids': deleted, 'skipped': len(candidates) - len(deleted)}
 
 
@@ -2343,16 +2348,21 @@ def delete_task(task_id: str) -> bool:
             _deleted_tasks.add(task_id)
         delete_task_record(task_id)
         _logs.pop(task_id, None)
-        config_path = task.get("config_path")
+        config_path = task.get('config_path')
         if config_path:
-            try:
-                path = Path(config_path).resolve()
-                folder = (DATA_DIR / "task-config").resolve()
-                if path.parent == folder:
-                    path.unlink(missing_ok=True)
-            except OSError:
-                pass
+            _unlink_task_config(config_path, (DATA_DIR / 'task-config').resolve())
         return True
+
+
+def _unlink_task_config(config_path, folder):
+    if not config_path:
+        return
+    try:
+        path = Path(config_path).resolve()
+        if path.parent == folder:
+            path.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def clean_task_configs() -> None:

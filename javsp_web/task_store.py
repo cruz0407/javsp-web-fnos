@@ -151,6 +151,16 @@ def failed_ids():
         return [row['id'] for row in db.execute("SELECT id FROM tasks WHERE status='failed' ORDER BY created_at,id")]
 
 
+def delete_idle(ids, status):
+    with connection() as db:
+        rows = db.execute('''DELETE FROM tasks WHERE status=?
+            AND id IN (SELECT value FROM json_each(?))
+            AND NOT coalesce(json_extract(payload,'$.image_retry_running'),0)
+            AND NOT coalesce(json_extract(payload,'$.google_cover_search_running'),0)
+            RETURNING id, json_extract(payload,'$.config_path')''', (status, _dump(ids))).fetchall()
+        return dict(rows)
+
+
 def delete(task_id):
     with connection() as db:
         return db.execute('DELETE FROM tasks WHERE id=?', (task_id,)).rowcount > 0
