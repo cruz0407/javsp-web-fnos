@@ -45,6 +45,7 @@ class SubtitleTests(unittest.TestCase):
         candidates = [{'name': 'IPX-216.' + ext, 'url': base + filename, 'languages': ['简体']}
                       for ext, filename in [('srt', 'first.srt'), ('srt', 'second.srt'), ('ass', 'track.ass')]]
         self.assertEqual(subtitles._candidate('IPX-216', candidates), (base + 'track.ass', '.ass'))
+        self.assertEqual(subtitles._candidate('IPX-216', candidates[:2]), (base + 'first.srt', '.srt'))
 
     def test_existing_subtitle_and_split_movie_do_not_trigger_download(self):
         from javsp_web import subtitles

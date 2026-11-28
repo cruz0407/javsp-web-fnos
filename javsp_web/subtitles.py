@@ -63,7 +63,7 @@ def _candidate(identifier, candidates):
         urls = [url for url, ext in matches.items() if ext == extension]
         if len(urls) == 1:
             return urls[0], extension
-    return None
+    return next(iter(matches.items()), None)
 
 
 def local_subtitles(task):
@@ -125,7 +125,7 @@ def sync_subtitles(movies):
                 continue
             candidate = _candidate(identifier, _search(identifier))
             if candidate is None:
-                messages.append(f'字幕跳过：{identifier} 没有唯一匹配的中文 SRT 或 ASS')
+                messages.append(f'字幕跳过：{identifier} 没有匹配的中文 SRT 或 ASS')
                 continue
             url, extension = candidate
             destination = video.with_suffix(extension)
