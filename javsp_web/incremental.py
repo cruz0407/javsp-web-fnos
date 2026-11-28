@@ -177,6 +177,10 @@ class Inspector:
         except (OSError,ValueError,ET.ParseError,sqlite3.Error) as exc:
             return finish('review','检查失败，未自动覆盖：'+str(exc))
 
+    @staticmethod
+    def discovery_id(video):
+        return 'indexed-' + hashlib.sha256(media_index.key(video).encode()).hexdigest()[:24]
+
     def index_discovery(self, decision):
         from .tasks import _fanart_paths
         from .task_store import catalog_discovery
@@ -185,7 +189,7 @@ class Inspector:
         meta = self.metadata(Path(decision['nfo']))
         root = meta['root']
         cover = decision.get('catalog_cover', '')
-        film_id = 'indexed-' + hashlib.sha256(media_index.key(video).encode()).hexdigest()[:24]
+        film_id = self.discovery_id(video)
         catalog_discovery({
             'id': film_id, 'status': 'succeeded', 'input_directory': str(video),
             'input_files': decision['files'], 'title': meta['title'], 'cover_count': int(bool(cover)),
@@ -208,6 +212,10 @@ class Inspector:
                 signature = json.dumps([extra, self.directory_signature(folder)])
                 existing = media_index.scan_cache(scope, signature)
                 if existing is not None:
+                    from .task_store import catalog_artwork_record
+
+                    if catalog_artwork_record(self.discovery_id(paths[0])) is None:
+                        self.index_discovery(existing)
                     return existing
             except (OSError, sqlite3.Error):
                 signature = None

@@ -52,6 +52,18 @@ class IncrementalTests(unittest.TestCase):
         self.nfo('<movie><title>Changed</title><uniqueid type="num">XYZ-789</uniqueid></movie>')
         self.assertEqual(Inspector().classify_group([self.video], cached=True)['state'], 'review')
 
+    def test_cache_hit_restores_missing_catalog_entry(self):
+        from javsp_web import task_store
+        from javsp_web.incremental import Inspector
+
+        self.nfo(); self.images()
+        Inspector().classify_group([self.video], cached=True)
+        film_id = task_store.catalog()['items'][0]['id']
+        task_store.delete_catalog_entries([film_id])
+        with patch.object(Inspector, 'classify', side_effect=AssertionError('full scan on cache hit')):
+            Inspector().classify_group([self.video], cached=True)
+        self.assertIsNotNone(task_store.catalog_detail(film_id))
+
     def test_file_replacement_is_review_even_with_valid_nfo(self):
         self.nfo();self.images();self.decide()
         self.video.write_bytes(b'z'*300000);os.utime(self.video,(time.time()-30,time.time()-30))
