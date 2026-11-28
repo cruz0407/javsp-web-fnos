@@ -83,7 +83,7 @@ class PlaceholderTests(unittest.TestCase):
         bad=folder/'0.jpg';bad.write_bytes(FIXTURE.read_bytes())
         good=folder/'1.jpg';Image.new('RGB',(32,48),'blue').save(good)
         duplicate = folder / '2.jpg'
-        duplicate.write_bytes(good.read_bytes())
+        Image.new('RGB', (64, 96), 'blue').save(duplicate, quality=35)
         self.assertEqual(tasks._fanart_paths(str(self.folder)),[good])
         self.assertTrue(bad.exists())
         self.assertTrue(duplicate.exists())
@@ -96,9 +96,11 @@ class PlaceholderTests(unittest.TestCase):
         destination = self.folder / 'new.jpg'
         response = Mock(headers={'Content-Type': 'image/jpeg'}, history=[], url='https://example.test/still.jpg')
         response.iter_content.return_value = [existing.read_bytes()]
+        seen_stills = tasks.StillDuplicates()
+        seen_stills.add(existing)
         with patch.object(tasks.requests, 'get', return_value=response):
             self.assertFalse(tasks._download_retry_image('https://example.test/still.jpg', destination,
-                                                        seen_stills={tasks._still_digest(existing)}))
+                                                        seen_stills=seen_stills))
         self.assertTrue(existing.is_file())
         self.assertFalse(destination.exists())
 

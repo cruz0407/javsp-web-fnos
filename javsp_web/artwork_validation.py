@@ -9,3 +9,4 @@ validate_image = _module.validate_image
 check_response_artwork = _module.check_response_artwork
 is_placeholder = _module.is_placeholder
 candidate_url = _module.candidate_url
+StillDuplicates = _module.StillDuplicates

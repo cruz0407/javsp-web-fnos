@@ -17,7 +17,6 @@ import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from collections import deque
-from hashlib import file_digest
 from html import unescape
 from urllib.parse import parse_qs, quote_plus, urljoin, urlparse
 
@@ -31,7 +30,7 @@ from .scrape_status import is_scraped
 from .cookiecloud import CookieCloudError, cookiecloud_summary, get_synced_cookies
 from .timeutils import now_iso
 from .task_logs import build_log_entries, log_text, readable_error
-from .artwork_validation import validate_image, check_response_artwork, is_placeholder
+from .artwork_validation import StillDuplicates, validate_image, check_response_artwork, is_placeholder
 
 
 _lock = threading.RLock()
@@ -579,21 +578,14 @@ def _cover_paths(input_path: str, output: dict | None = None) -> list[Path]:
     return sorted(found, key=lambda item: item.stat().st_mtime if item.exists() else 0, reverse=True)[:12]
 
 
-def _still_digest(path):
-    with path.open('rb') as stream:
-        return file_digest(stream, 'sha256').digest()
-
-
 def _unique_stills(paths):
-    seen = set()
+    seen = StillDuplicates()
     for path in paths:
         try:
-            digest = _still_digest(path)
+            if seen.add(path):
+                yield path
         except OSError:
             continue
-        if digest not in seen:
-            seen.add(digest)
-            yield path
 
 
 def _fanart_paths(input_path: str, output: dict | None = None, *, include_placeholders: bool = False) -> list[Path]:
@@ -1595,13 +1587,9 @@ def _download_retry_image(url: str, destination: Path, *, seen_stills=None) -> b
                 if chunk:
                     file.write(chunk)
         validate_image(temporary)
-        if seen_stills is not None:
-            digest = _still_digest(temporary)
-            if digest in seen_stills:
-                return False
+        if seen_stills is not None and not seen_stills.add(temporary):
+            return False
         temporary.replace(destination)
-        if seen_stills is not None:
-            seen_stills.add(digest)
         return True
     finally:
         response.close()
@@ -2258,10 +2246,10 @@ def _retry_task_images(task: dict, progress: dict) -> None:
 
         fanart_dir = save_dir / "extrafanart"
         fanart_done = 0
-        seen_stills = set()
+        seen_stills = StillDuplicates()
         for still in _fanart_paths(task.get('input_directory', ''), output):
             try:
-                seen_stills.add(_still_digest(still))
+                seen_stills.add(still)
             except OSError:
                 continue
         for index, url in enumerate(preview_pics):

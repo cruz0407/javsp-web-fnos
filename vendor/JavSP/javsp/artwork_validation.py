@@ -1,10 +1,11 @@
 """Shared artwork checks, independent of crawler configuration and the web app."""
 import re
 from functools import lru_cache
+from hashlib import file_digest
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit, urlunsplit
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageOps, ImageStat
 
 
 class PlaceholderImageError(ValueError):
@@ -80,3 +81,44 @@ def is_placeholder(path):
         return _cached_placeholder(str(path.resolve()), stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
     except OSError:
         return False
+
+
+@lru_cache(maxsize=512)
+def _still_signature(path, size, mtime_ns, ctime_ns):
+    with path.open('rb') as stream:
+        digest = file_digest(stream, 'sha256').digest()
+        stream.seek(0)
+        try:
+            with Image.open(stream) as image:
+                if image.width * image.height <= 64_000_000:
+                    image = ImageOps.exif_transpose(image)
+                    aspect = image.width / image.height
+                    thumbnail = image.convert('RGB').resize((32, 32), Image.Resampling.LANCZOS)
+                    return digest, aspect, thumbnail
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+            pass
+    return digest, 0, None
+
+
+class StillDuplicates:
+    def __init__(self):
+        self.digests = set()
+        self.samples = []
+
+    def add(self, path):
+        """Return true when the file is distinct within this gallery."""
+        path = Path(path)
+        stat = path.stat()
+        digest, aspect, thumbnail = _still_signature(path, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+        if digest in self.digests:
+            return False
+        self.digests.add(digest)
+        if thumbnail is not None:
+            for ratio, previous in self.samples:
+                if abs(ratio - aspect) > 0.01 * max(ratio, aspect):
+                    continue
+                difference = ImageChops.difference(previous, thumbnail)
+                if max(ImageStat.Stat(difference).rms) <= 3 and max(hi for _, hi in difference.getextrema()) <= 24:
+                    return False
+            self.samples.append((aspect, thumbnail))
+        return True

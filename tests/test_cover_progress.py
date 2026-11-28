@@ -112,9 +112,13 @@ class CoverProgressTests(unittest.TestCase):
             first, second = Path(sources) / 'first.jpg', Path(sources) / 'second.jpg'
             Image.new('RGB', (32, 48), 'blue').save(first)
             second.write_bytes(first.read_bytes())
+            recompressed = Path(sources) / 'small.webp'
+            distinct = Path(sources) / 'other.jpg'
+            Image.new('RGB', (64, 96), 'blue').save(recompressed, quality=45)
+            Image.new('RGB', (32, 48), 'red').save(distinct)
             folder = Path(temporary)
-            self.run_scraper(folder, '.png', preview_pics=[str(first), str(second)])
-            self.assertEqual(len(list(folder.glob('extrafanart/*'))), 1)
+            self.run_scraper(folder, '.png', preview_pics=list(map(str, (first, second, recompressed, distinct))))
+            self.assertEqual(len(list(folder.glob('extrafanart/*'))), 2)
 
 
 if __name__ == '__main__':

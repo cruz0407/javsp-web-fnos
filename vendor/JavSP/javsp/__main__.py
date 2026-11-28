@@ -587,9 +587,9 @@ def RunNormalMode(all_movies):
         return cover_dl
 
     def fetch_stills(info, directory):
-        from hashlib import file_digest
+        from javsp.artwork_validation import StillDuplicates
 
-        seen = set()
+        seen = StillDuplicates()
         fanart_done = 0
         if Cfg().summarizer.extra_fanarts.enabled:
             scrape_interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
@@ -606,14 +606,11 @@ def RunNormalMode(all_movies):
                     try:
                         download_info = download(pic_url, fanart_destination)
                         if valid_pic(fanart_destination):
-                            with open(fanart_destination, 'rb') as still:
-                                digest = file_digest(still, 'sha256').digest()
-                            if digest in seen:
+                            if not seen.add(fanart_destination):
                                 os.unlink(fanart_destination)
                                 logger.info('跳过重复剧照 %s: %s', id + 1, pic_url)
                                 time.sleep(scrape_interval)
                                 continue
-                            seen.add(digest)
                             filesize = get_fmt_size(fanart_destination)
                             width, height = get_pic_size(fanart_destination)
                             elapsed = time.strftime("%M:%S", time.gmtime((download_info or {}).get('elapsed') or 0))
