@@ -121,9 +121,13 @@ def sync_subtitles(movies):
         except (OSError, ValueError, TypeError, KeyError, requests.RequestException) as exc:
             messages.append(f'字幕下载失败：{video.name}（{type(exc).__name__}）')
     if refresh:
-        try:
-            _refresh()
-            messages.append('飞牛已接受媒体库刷新请求')
-        except (ValueError, requests.RequestException) as exc:
-            messages.append('飞牛字幕刷新失败：' + (str(exc) if type(exc) is ValueError else type(exc).__name__))
+        messages.append(refresh_fnos_subtitles())
     return messages
+
+
+def refresh_fnos_subtitles():
+    try:
+        _refresh()
+    except (ValueError, requests.RequestException) as exc:
+        return '飞牛字幕刷新失败：' + (str(exc) if type(exc) is ValueError else type(exc).__name__)
+    return '飞牛已接受媒体库刷新请求'

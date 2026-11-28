@@ -219,7 +219,7 @@ class BridgeManager:
                 self.log('[INFO] 数据库手动编辑已保存：%s' % ', '.join(result['changed']))
             return result
 
-    def run_now(self, dry_run: bool = False, block: bool = False) -> dict[str, Any]:
+    def run_now(self, dry_run: bool = False, block: bool = False, *, refresh_subtitles: bool = False) -> dict[str, Any]:
         with self._lock:
             if self._syncing:
                 return {"started": False, "reason": "正在同步中，请稍候"}
@@ -230,6 +230,11 @@ class BridgeManager:
             nonlocal result
             try:
                 summary = run_once(self.settings(), self.log, dry_run=dry_run)
+                if refresh_subtitles and not dry_run:
+                    from ..subtitles import refresh_fnos_subtitles
+
+                    message = refresh_fnos_subtitles()
+                    self.log(('[WARN] ' if message.startswith('飞牛字幕刷新失败') else '[INFO] ') + message)
                 summary["dry_run"] = bool(dry_run)
                 with self._lock:
                     self._last_run = summary
