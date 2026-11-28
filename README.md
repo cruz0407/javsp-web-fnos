@@ -80,6 +80,7 @@ docker compose -f docker-compose.fnos.yml -f docker-compose.build.yml up -d --bu
 ### ✨ AI 助手与翻译
 
 - 接入自己的模型服务，辅助查找影片资料、刮削信息，翻译标题与简介。
+- 翻译失败时保留原标题和简介，继续刮削，并在任务日志中记录提示。
 - 通过对话查询任务、分析失败原因，处理媒体库整理中的问题。
 
 ### ⚙️ 自动化与任务管理

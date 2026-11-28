@@ -195,7 +195,8 @@ class SummaryFailureTests(unittest.TestCase):
                          progress_enabled=lambda: True,
                          progress_event=lambda stage, **values: events.append((stage, values)),
                          fallback_media_type_id=lambda: 'normal',
-                         parallel_crawler=lambda *args: {'t66y': info}, translate_movie_info=translate)
+                         parallel_crawler=lambda *args: {'t66y': info}, translate_movie_info=translate,
+                         generate_names=Mock(side_effect=OSError('stop at output boundary')))
         tree = ast.parse((ROOT / 'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
         functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)
                      and node.name in ('info_summary', 'RunNormalMode')]
@@ -222,7 +223,7 @@ class SummaryFailureTests(unittest.TestCase):
     def test_translation_failure_is_distinct_from_missing_fields(self):
         text, translate = self.run_failed_movie('演示标题', 'https://example.test/cover.jpg')
         self.assertIn('资料汇总完成', text)
-        self.assertIn('影片信息翻译失败', text)
+        self.assertIn('保留原文', text)
         self.assertNotIn('步骤错误', text)
         translate.assert_called_once()
 

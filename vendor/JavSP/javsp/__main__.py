@@ -613,8 +613,22 @@ def RunNormalMode(all_movies):
 
             if translation_enabled:
                 inner_bar.set_description('翻译影片信息')
-                success = translate_movie_info(movie.info)
-                check_step(success, '影片信息翻译失败，请检查预设中的翻译服务配置及网络连接')
+                from copy import copy
+                from requests import RequestException
+
+                translated = copy(movie.info)
+                try:
+                    success = translate_movie_info(translated)
+                except (ValueError, RequestException, KeyError, IndexError, TypeError, TimeoutError) as exc:
+                    logger.warning('翻译请求或响应处理失败（%s）', type(exc).__name__)
+                    success = False
+                if success:
+                    movie.info = translated
+                else:
+                    message = '影片信息翻译失败，保留原文并继续刮削'
+                    logger.warning(message)
+                    progress_event('notice', message=message)
+                check_step(True)
 
             progress_event(
                 'metadata',

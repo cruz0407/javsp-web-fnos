@@ -338,13 +338,18 @@ class TranslationSettingsTests(unittest.TestCase):
 
 
 class TranslationPipelineTests(unittest.TestCase):
-    def test_ai_translation_without_legacy_engine_runs_and_failure_prevents_output(self):
+    def test_ai_translation_failure_continues_with_original_metadata(self):
         config = SimpleNamespace(translator=SimpleNamespace(ai_enabled=True, engine=None),
                                  crawler=SimpleNamespace(selection={'normal': ['test']}),
                                  summarizer=SimpleNamespace(extra_fanarts=SimpleNamespace(enabled=False)))
-        movie = SimpleNamespace(files=[], dvdid='TEST-001', cid=None, data_src='normal', info=SimpleNamespace())
-        translate = Mock(side_effect=ValueError('AI 翻译失败：译文缺少字段，未应用结果'))
-        output = Mock()
+        info = SimpleNamespace(dvdid='TEST-001', cid=None, title='Original', actress=[], director=None,
+                               producer=None, publisher=None, publish_date=None, big_covers=[], covers=[], preview_pics=[])
+        movie = SimpleNamespace(files=[], dvdid='TEST-001', cid=None, data_src='normal', info=info)
+        def fail_translation(candidate):
+            candidate.title = 'Partial translation'
+            raise ValueError('AI 翻译失败：译文缺少字段，未应用结果')
+        translate = Mock(side_effect=fail_translation)
+        output = Mock(side_effect=OSError('stop at output boundary'))
         events = []
         namespace = dict(os=os, Cfg=lambda: config, logger=logging.getLogger('translation-test'),
                          tqdm=lambda *args, **kwargs: args[0] if args else Mock(),
@@ -354,13 +359,13 @@ class TranslationPipelineTests(unittest.TestCase):
         tree = ast.parse((ROOT / 'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
         function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'RunNormalMode')
         exec(compile(ast.Module(body=[function], type_ignores=[]), 'translation-worker-test', 'exec'), namespace)
-        # Even with system AI disabled, the selected translation stage must run
-        # and report failure rather than silently skipping it and writing files.
+        # Stop at output generation so the test needs no media files.
         with patch.object(ai_translate, 'enabled', return_value=False), self.assertRaises(RuntimeError):
             namespace['RunNormalMode']([movie])
-        translate.assert_called_once_with(movie.info)
-        output.assert_not_called()
-        self.assertTrue(any('AI 翻译失败' in values.get('error', '') for _, values in events))
+        translate.assert_called_once()
+        output.assert_called_once_with(movie)
+        self.assertEqual(movie.info.title, 'Original')
+        self.assertTrue(any(stage == 'notice' and '保留原文' in values['message'] for stage, values in events))
 
 
 if __name__ == '__main__':
