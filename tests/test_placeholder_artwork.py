@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from datetime import timedelta
 from types import SimpleNamespace as NS
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from PIL import Image
 import requests
 
@@ -82,8 +82,25 @@ class PlaceholderTests(unittest.TestCase):
         folder=self.folder/'extrafanart';folder.mkdir()
         bad=folder/'0.jpg';bad.write_bytes(FIXTURE.read_bytes())
         good=folder/'1.jpg';Image.new('RGB',(32,48),'blue').save(good)
+        duplicate = folder / '2.jpg'
+        duplicate.write_bytes(good.read_bytes())
         self.assertEqual(tasks._fanart_paths(str(self.folder)),[good])
         self.assertTrue(bad.exists())
+        self.assertTrue(duplicate.exists())
+
+    def test_retry_discards_duplicate_without_overwriting_existing_still(self):
+        from javsp_web import tasks
+
+        existing = self.folder / 'existing.jpg'
+        Image.new('RGB', (32, 48), 'blue').save(existing)
+        destination = self.folder / 'new.jpg'
+        response = Mock(headers={'Content-Type': 'image/jpeg'}, history=[], url='https://example.test/still.jpg')
+        response.iter_content.return_value = [existing.read_bytes()]
+        with patch.object(tasks.requests, 'get', return_value=response):
+            self.assertFalse(tasks._download_retry_image('https://example.test/still.jpg', destination,
+                                                        seen_stills={tasks._still_digest(existing)}))
+        self.assertTrue(existing.is_file())
+        self.assertFalse(destination.exists())
 
     def test_failed_images_are_not_counted_by_legacy_final_progress(self):
         import json

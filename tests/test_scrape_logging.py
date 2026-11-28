@@ -113,7 +113,7 @@ class LogTests(unittest.TestCase):
         gallery = folder / 'extrafanart'
         gallery.mkdir()
         for index in range(49):
-            Image.new('RGB', (32, 48), 'blue').save(gallery / f'{index}.jpg')
+            Image.new('RGB', (32, 48), (index * 5, 0, 255)).save(gallery / f'{index}.jpg')
         record = dict(id='log-test', input_directory=str(folder / 'TEST-001.strm'),
                       status='succeeded', log_tail=original,
                       image_output={'save_dir': str(folder), 'fanart_file': str(folder / 'fanart.jpg')})

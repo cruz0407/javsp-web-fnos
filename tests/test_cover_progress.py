@@ -107,5 +107,15 @@ class CoverProgressTests(unittest.TestCase):
         self.assertTrue(all(event.get('done') == 0 for event in images))
 
 
+    def test_identical_stills_from_distinct_sources_publish_once(self):
+        with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryDirectory() as sources:
+            first, second = Path(sources) / 'first.jpg', Path(sources) / 'second.jpg'
+            Image.new('RGB', (32, 48), 'blue').save(first)
+            second.write_bytes(first.read_bytes())
+            folder = Path(temporary)
+            self.run_scraper(folder, '.png', preview_pics=[str(first), str(second)])
+            self.assertEqual(len(list(folder.glob('extrafanart/*'))), 1)
+
+
 if __name__ == '__main__':
     unittest.main()

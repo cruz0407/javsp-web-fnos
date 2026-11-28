@@ -17,6 +17,7 @@ import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from collections import deque
+from hashlib import file_digest
 from html import unescape
 from urllib.parse import parse_qs, quote_plus, urljoin, urlparse
 
@@ -578,6 +579,23 @@ def _cover_paths(input_path: str, output: dict | None = None) -> list[Path]:
     return sorted(found, key=lambda item: item.stat().st_mtime if item.exists() else 0, reverse=True)[:12]
 
 
+def _still_digest(path):
+    with path.open('rb') as stream:
+        return file_digest(stream, 'sha256').digest()
+
+
+def _unique_stills(paths):
+    seen = set()
+    for path in paths:
+        try:
+            digest = _still_digest(path)
+        except OSError:
+            continue
+        if digest not in seen:
+            seen.add(digest)
+            yield path
+
+
 def _fanart_paths(input_path: str, output: dict | None = None, *, include_placeholders: bool = False) -> list[Path]:
     target = Path(input_path)
     root_value = str((output or {}).get("save_dir") or "").strip()
@@ -599,7 +617,8 @@ def _fanart_paths(input_path: str, output: dict | None = None, *, include_placeh
                 found.append(item)
     except OSError:
         return []
-    return sorted((item for item in found if include_placeholders or not is_placeholder(item)), key=lambda item: item.name.lower())
+    ordered = sorted(found, key=lambda item: (item.name.casefold(), str(item)))
+    return ordered if include_placeholders else list(_unique_stills(item for item in ordered if not is_placeholder(item)))
 
 
 def _persist(task: dict) -> None:
@@ -670,7 +689,8 @@ def _decorate_task(item: dict) -> dict:
     overrides = item.get('artwork_override') or {}
     for kind, field in [('cover', 'cover_count'), ('fanart', 'fanart_count')]:
         if kind in overrides:
-            item[field] = sum(Path(path).is_file() for path in overrides[kind])
+            paths = (Path(path) for path in overrides[kind] if Path(path).is_file())
+            item[field] = sum(1 for _ in (_unique_stills(p for p in paths if not is_placeholder(p)) if kind == 'fanart' else paths))
     if 'fanart' in overrides:
         image_progress['images'].update(fanart_total=item['fanart_count'], fanart_done=item['fanart_count'], fanart_failures=[])
     if item.get('status') == 'succeeded' and images['cover_status'] == 'failed':
@@ -795,7 +815,7 @@ def get_task(task_id: str) -> dict | None:
     paths = ([Path(p) for p in overrides['fanart'] if Path(p).is_file()] if 'fanart' in overrides
              else _fanart_paths(task.get('input_directory', ''), output, include_placeholders=True))
     bad = [path for path in paths if is_placeholder(path)]
-    task['fanart_count'] = len(paths) - len(bad)
+    task['fanart_count'] = sum(1 for _ in _unique_stills(path for path in paths if path not in bad))
     from .task_store import update_fanart_count
     from .subtitles import local_subtitles
 
@@ -951,7 +971,7 @@ def restore_task_files(task_id: str) -> bool:
             output_root = Path((task.get("image_output") or {}).get("save_dir") or "")
             removable = [path for path in plan["generated_files"] if path.is_file()]
             if output_root.is_dir():
-                removable.extend(path for path in _fanart_paths("", {"save_dir": str(output_root)}) if path.is_file())
+                removable.extend(path for path in _fanart_paths('', {'save_dir': str(output_root)}, include_placeholders=True) if not is_placeholder(path))
             for path in dict.fromkeys(removable):
                 path.unlink(missing_ok=True)
             fanart_dir = output_root / "extrafanart"
@@ -1020,7 +1040,7 @@ def get_fanart_path(task_id: str, index: int) -> Path | None:
     if not task or index < 0:
         return None
     if 'fanart' in (task.get('artwork_override') or {}):
-        paths = [Path(p) for p in task['artwork_override']['fanart'] if Path(p).is_file() and not is_placeholder(p)]
+        paths = list(_unique_stills(Path(p) for p in task['artwork_override']['fanart'] if Path(p).is_file() and not is_placeholder(p)))
         return paths[index] if index < len(paths) else None
     output = task.get('image_output') or (task.get('progress') or {}).get('output') or {}
     if not output:
@@ -1560,7 +1580,7 @@ def _append_task_event(task: dict, stage: str, **payload: object) -> None:
     task["progress"] = _task_progress(task, task["log_tail"])
 
 
-def _download_retry_image(url: str, destination: Path) -> None:
+def _download_retry_image(url: str, destination: Path, *, seen_stills=None) -> bool:
     if not url.startswith(("http://", "https://")):
         raise ValueError("图片地址无效")
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -1575,7 +1595,14 @@ def _download_retry_image(url: str, destination: Path) -> None:
                 if chunk:
                     file.write(chunk)
         validate_image(temporary)
+        if seen_stills is not None:
+            digest = _still_digest(temporary)
+            if digest in seen_stills:
+                return False
         temporary.replace(destination)
+        if seen_stills is not None:
+            seen_stills.add(digest)
+        return True
     finally:
         response.close()
         if temporary.exists():
@@ -2231,10 +2258,20 @@ def _retry_task_images(task: dict, progress: dict) -> None:
 
         fanart_dir = save_dir / "extrafanart"
         fanart_done = 0
+        seen_stills = set()
+        for still in _fanart_paths(task.get('input_directory', ''), output):
+            try:
+                seen_stills.add(_still_digest(still))
+            except OSError:
+                continue
         for index, url in enumerate(preview_pics):
             _append_task_event(task, "images", kind="fanart", done=fanart_done, total=len(preview_pics), status="downloading", current=index + 1)
             try:
-                _download_retry_image(url, fanart_dir / f"{index}.png")
+                destination = fanart_dir / f'{index}.png'
+                while destination.exists():
+                    destination = fanart_dir / f'{index}-{uuid.uuid4().hex[:8]}.png'
+                if not _download_retry_image(url, destination, seen_stills=seen_stills):
+                    continue
                 fanart_done += 1
                 _append_task_event(task, "images", kind="fanart", done=fanart_done, total=len(preview_pics), status="completed", current=index + 1)
             except Exception as exc:  # noqa: BLE001
