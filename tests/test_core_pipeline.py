@@ -10,6 +10,7 @@ from types import SimpleNamespace as NS
 from unittest.mock import Mock,patch
 from PIL import Image
 
+from threading import Event
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'vendor/JavSP'))
 from javsp.datatype import Movie,MovieInfo
@@ -17,7 +18,7 @@ from javsp.nfo import write_nfo
 
 
 class CorePipelineTests(unittest.TestCase):
-    def run_pipeline(self,move,policy='never',publish_fail=False,nfo_fail=False):
+    def run_pipeline(self,move,policy='never',publish_fail=False,nfo_fail=False,parallel=False):
         self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
         incoming=self.root/'incoming';incoming.mkdir();source=incoming/'TEST-001.mp4';source.write_bytes(b'video')
         output=self.root/'output' if move else incoming;output.mkdir(exist_ok=True)
@@ -31,7 +32,18 @@ class CorePipelineTests(unittest.TestCase):
             existing_file_policy=policy,move_files=move,cover=NS(highres=False),extra_fanarts=NS(enabled=False),path=NS(hard_link=False),
             nfo=NS(custom_genres_fields=[],custom_tags_fields=[])))
         events=[]
-        def cover(urls,target,**kw):Image.new('RGB',(10,10),'blue').save(target);return urls[0],target
+        cover_started = Event()
+        if parallel:
+            config.translator.engine = 'google'
+
+        def translate(info):
+            self.assertTrue(cover_started.wait(1), 'cover must start before translation returns')
+            info.nfo_title = 'Translated title'
+            return True
+        def cover(urls,target,**kw):
+            cover_started.set()
+            Image.new('RGB',(10,10),'blue').save(target)
+            return urls[0],target
         def poster(movie):
             with Image.open(movie.fanart_file) as image:image.save(movie.poster_file)
         def writer(info,path):
@@ -40,6 +52,7 @@ class CorePipelineTests(unittest.TestCase):
         namespace=dict(os=os,Cfg=lambda:config,logger=logging.getLogger('core-pipeline'),tqdm=lambda *a,**kw:a[0] if a else Mock(),
             progress_enabled=lambda:True,progress_event=lambda stage,**values:events.append((stage,values)),fallback_media_type_id=lambda:'normal',
             parallel_crawler=lambda *a:{'stub':info},info_summary=lambda *a:True,generate_names=lambda *a:None,download_cover=cover,process_poster=poster,write_nfo=writer)
+        namespace['translate_movie_info'] = translate
         tree=ast.parse((ROOT/'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'));node=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='RunNormalMode')
         exec(compile(ast.Module(body=[node],type_ignores=[]),'RunNormalMode','exec'),namespace)
         real_link=os.link
@@ -51,6 +64,11 @@ class CorePipelineTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):namespace['RunNormalMode']([movie])
             else:namespace['RunNormalMode']([movie])
         return source,output,before,events
+
+    def test_download_overlaps_translation_before_publishing(self):
+        _, output, _, _ = self.run_pipeline(False, parallel=True)
+        self.assertIn('Translated title', (output / 'movie.nfo').read_text())
+        self.assertEqual(Image.open(output / 'poster.jpg').getpixel((0, 0)), (0, 0, 254))
 
     def test_no_move_refresh_keeps_existing_behavior_and_commits_atomically(self):
         source,output,before,events=self.run_pipeline(False)

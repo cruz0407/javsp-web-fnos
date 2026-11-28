@@ -350,12 +350,14 @@ class TranslationPipelineTests(unittest.TestCase):
             raise ValueError('AI 翻译失败：译文缺少字段，未应用结果')
         translate = Mock(side_effect=fail_translation)
         output = Mock(side_effect=OSError('stop at output boundary'))
+        config.summarizer.cover = SimpleNamespace(highres=False)
         events = []
         namespace = dict(os=os, Cfg=lambda: config, logger=logging.getLogger('translation-test'),
                          tqdm=lambda *args, **kwargs: args[0] if args else Mock(),
                          progress_enabled=lambda: True, progress_event=lambda stage, **values: events.append((stage, values)),
                          parallel_crawler=Mock(return_value={'test': object()}), info_summary=Mock(return_value=True),
                          fallback_media_type_id=lambda: 'normal', translate_movie_info=translate, generate_names=output)
+        namespace['download_cover'] = Mock(return_value=None)
         tree = ast.parse((ROOT / 'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
         function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'RunNormalMode')
         exec(compile(ast.Module(body=[function], type_ignores=[]), 'translation-worker-test', 'exec'), namespace)

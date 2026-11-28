@@ -194,6 +194,7 @@ class SummaryFailureTests(unittest.TestCase):
             crawler=SimpleNamespace(required_keys=['cover', 'title'], selection={'normal': ['t66y']},
                                     respect_site_avid=False, normalize_actress_name=False),
             summarizer=SimpleNamespace(title=SimpleNamespace(remove_trailing_actor_name=False),
+                                       cover=SimpleNamespace(highres=False),
                                        extra_fanarts=SimpleNamespace(enabled=False)),
             translator=SimpleNamespace(engine='google'),
         )
@@ -207,6 +208,7 @@ class SummaryFailureTests(unittest.TestCase):
                          fallback_media_type_id=lambda: 'normal',
                          parallel_crawler=lambda *args: {'t66y': info}, translate_movie_info=translate,
                          generate_names=Mock(side_effect=OSError('stop at output boundary')))
+        namespace['download_cover'] = Mock(return_value=None)
         tree = ast.parse((ROOT / 'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
         functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)
                      and node.name in ('info_summary', 'RunNormalMode')]

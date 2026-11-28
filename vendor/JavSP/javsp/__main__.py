@@ -560,6 +560,67 @@ def RunNormalMode(all_movies):
         else:
             raise Exception(msg + '\n')
 
+    from concurrent.futures import ThreadPoolExecutor
+    from copy import copy
+    from shutil import move
+    from tempfile import TemporaryDirectory
+    from requests import RequestException
+
+    def translate_info(translated):
+        try:
+            return translate_movie_info(translated)
+        except (ValueError, RequestException, KeyError, IndexError, TypeError, TimeoutError) as exc:
+            logger.warning('翻译请求或响应处理失败（%s）', type(exc).__name__)
+            return False
+
+    def fetch_cover(info, target):
+        inner_bar.set_description('下载封面图片')
+        progress_event('images', done=0, total=1, kind='cover', status='downloading')
+        try:
+            if Cfg().summarizer.cover.highres:
+                cover_dl = download_cover(info.covers, target, info.big_covers, info.dvdid or info.cid)
+            else:
+                cover_dl = download_cover(info.covers, target, dvdid=info.dvdid or info.cid)
+        except Exception as e:
+            progress_event('images', done=0, total=1, kind='cover', status='failed', error=str(e))
+            raise
+        return cover_dl
+
+    def fetch_stills(info, directory):
+        fanart_done = 0
+        if Cfg().summarizer.extra_fanarts.enabled:
+            scrape_interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
+            inner_bar.set_description('下载剧照')
+            if info.preview_pics:
+                progress_event('images', done=0, total=len(info.preview_pics), kind='fanart')
+                extrafanartdir = directory + '/extrafanart'
+                os.makedirs(extrafanartdir, exist_ok=True)
+                for (id, pic_url) in enumerate(info.preview_pics):
+                    inner_bar.set_description(f"Downloading extrafanart {id} from url: {pic_url}")
+                    progress_event('images', done=fanart_done, total=len(info.preview_pics), kind='fanart', status='downloading', current=id + 1)
+
+                    fanart_destination = f"{extrafanartdir}/{id}.png"
+                    try:
+                        download_info = download(pic_url, fanart_destination)
+                        if valid_pic(fanart_destination):
+                            filesize = get_fmt_size(fanart_destination)
+                            width, height = get_pic_size(fanart_destination)
+                            elapsed = time.strftime("%M:%S", time.gmtime((download_info or {}).get('elapsed') or 0))
+                            speed = get_fmt_size((download_info or {}).get('rate')) + '/s'
+                            logger.info(f"已下载剧照 {id + 1}/{len(info.preview_pics)}: {width}x{height}, {filesize} [{elapsed}, {speed}]")
+                            fanart_done += 1
+                            progress_event('images', done=fanart_done, total=len(info.preview_pics), kind='fanart', status='completed', current=id + 1)
+                        else:
+                            progress_event('images', done=fanart_done, total=len(info.preview_pics), kind='fanart', status='failed', current=id + 1, error='下载的剧照文件无效')
+                            logger.warning(f"下载剧照 {id + 1}/{len(info.preview_pics)} 失败，已跳过: {pic_url}")
+                    except Exception as e:
+                        progress_event('images', done=fanart_done, total=len(info.preview_pics), kind='fanart', status='failed', current=id + 1, error=str(e))
+                        logger.warning(f"下载剧照 {id + 1}/{len(info.preview_pics)} 失败，已跳过: {pic_url} ({e})")
+                    progress_event('images', done=fanart_done, total=len(info.preview_pics), kind='fanart')
+                    time.sleep(scrape_interval)
+            check_step(True)
+        return fanart_done
+
     outer_bar = tqdm(all_movies, desc='整理影片', ascii=True, leave=False, disable=progress_enabled())
     translation_enabled = bool(getattr(Cfg().translator, 'ai_enabled', False) or Cfg().translator.engine)
     total_step = 6
@@ -572,6 +633,7 @@ def RunNormalMode(all_movies):
     failed_movies = []
     for movie_index, movie in enumerate(outer_bar, start=1):
         inner_bar = None
+        prefetched = None
         try:
             # 初始化本次循环要整理影片任务
             filenames = [os.path.split(i)[1] for i in movie.files]
@@ -611,23 +673,20 @@ def RunNormalMode(all_movies):
             check_step(has_required_keys, '资料汇总失败：缺少抓取成功必需字段')
             progress_event('summary', done=1, total=1)
 
+            progress_event('image_sources', cover_urls=list(movie.info.big_covers or []) + list(movie.info.covers or []), preview_pics=list(movie.info.preview_pics or []))
             if translation_enabled:
-                inner_bar.set_description('翻译影片信息')
-                from copy import copy
-                from requests import RequestException
-
                 translated = copy(movie.info)
-                try:
-                    success = translate_movie_info(translated)
-                except (ValueError, RequestException, KeyError, IndexError, TypeError, TimeoutError) as exc:
-                    logger.warning('翻译请求或响应处理失败（%s）', type(exc).__name__)
-                    success = False
-                if success:
-                    movie.info = translated
-                else:
-                    message = '影片信息翻译失败，保留原文并继续刮削'
-                    logger.warning(message)
-                    progress_event('notice', message=message)
+                prefetched = TemporaryDirectory(prefix="javsp-artwork-")
+                with ThreadPoolExecutor(max_workers=1) as executor:
+                    translation = executor.submit(translate_info, translated)
+                    cover_dl = fetch_cover(movie.info, os.path.join(prefetched.name, "fanart.jpg"))
+                    fanart_done = fetch_stills(movie.info, prefetched.name)
+                    if translation.result():
+                        movie.info = translated
+                    else:
+                        message = '影片信息翻译失败，保留原文并继续刮削'
+                        logger.warning(message)
+                        progress_event('notice', message=message)
                 check_step(True)
 
             progress_event(
@@ -641,7 +700,6 @@ def RunNormalMode(all_movies):
                 publish_date=movie.info.publish_date,
                 field_sources=getattr(movie.info,'field_sources',{}),
             )
-            progress_event('image_sources', cover_urls=list(movie.info.big_covers or []) + list(movie.info.covers or []), preview_pics=list(movie.info.preview_pics or []))
 
             generate_names(movie)
             check_step(movie.save_dir, '无法按命名规则生成目标文件夹')
@@ -658,16 +716,13 @@ def RunNormalMode(all_movies):
                     os.makedirs(movie.save_dir)
                 progress_event('output', save_dir=transaction.final_path(movie.save_dir), fanart_file=transaction.final_path(movie.fanart_file), poster_file=transaction.final_path(movie.poster_file))
 
-                inner_bar.set_description('下载封面图片')
-                progress_event('images', done=0, total=1, kind='cover', status='downloading')
-                try:
-                    if Cfg().summarizer.cover.highres:
-                        cover_dl = download_cover(movie.info.covers, movie.fanart_file, movie.info.big_covers, movie.info.dvdid or movie.info.cid)
-                    else:
-                        cover_dl = download_cover(movie.info.covers, movie.fanart_file, dvdid=movie.info.dvdid or movie.info.cid)
-                except Exception as e:
-                    progress_event('images', done=0, total=1, kind='cover', status='failed', error=str(e))
-                    raise
+                if prefetched is None:
+                    cover_dl = fetch_cover(movie.info, movie.fanart_file)
+                elif cover_dl:
+                    cover, path = cover_dl
+                    target = os.path.splitext(movie.fanart_file)[0] + os.path.splitext(path)[1]
+                    move(path, target)
+                    cover_dl = cover, target
                 if not cover_dl:
                     progress_event('images', done=0, total=1, kind='cover', status='failed', error='未能下载有效封面')
                     # 图片源可能暂时不可访问，但元数据和文件整理仍可完成。
@@ -696,38 +751,12 @@ def RunNormalMode(all_movies):
                     progress_event('images', done=1, total=1, kind='cover', status='completed')
                     check_step(True)
 
-                if Cfg().summarizer.extra_fanarts.enabled:
-                    fanart_done = 0
-                    scrape_interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
-                    inner_bar.set_description('下载剧照')
-                    if movie.info.preview_pics:
-                        progress_event('images', done=0, total=len(movie.info.preview_pics), kind='fanart')
-                        extrafanartdir = movie.save_dir + '/extrafanart'
-                        os.makedirs(extrafanartdir, exist_ok=True)
-                        for (id, pic_url) in enumerate(movie.info.preview_pics):
-                            inner_bar.set_description(f"Downloading extrafanart {id} from url: {pic_url}")
-                            progress_event('images', done=fanart_done, total=len(movie.info.preview_pics), kind='fanart', status='downloading', current=id + 1)
-
-                            fanart_destination = f"{extrafanartdir}/{id}.png"
-                            try:
-                                info = download(pic_url, fanart_destination)
-                                if valid_pic(fanart_destination):
-                                    filesize = get_fmt_size(fanart_destination)
-                                    width, height = get_pic_size(fanart_destination)
-                                    elapsed = time.strftime("%M:%S", time.gmtime((info or {}).get('elapsed') or 0))
-                                    speed = get_fmt_size((info or {}).get('rate')) + '/s'
-                                    logger.info(f"已下载剧照 {id + 1}/{len(movie.info.preview_pics)}: {width}x{height}, {filesize} [{elapsed}, {speed}]")
-                                    fanart_done += 1
-                                    progress_event('images', done=fanart_done, total=len(movie.info.preview_pics), kind='fanart', status='completed', current=id + 1)
-                                else:
-                                    progress_event('images', done=fanart_done, total=len(movie.info.preview_pics), kind='fanart', status='failed', current=id + 1, error='下载的剧照文件无效')
-                                    logger.warning(f"下载剧照 {id + 1}/{len(movie.info.preview_pics)} 失败，已跳过: {pic_url}")
-                            except Exception as e:
-                                progress_event('images', done=fanart_done, total=len(movie.info.preview_pics), kind='fanart', status='failed', current=id + 1, error=str(e))
-                                logger.warning(f"下载剧照 {id + 1}/{len(movie.info.preview_pics)} 失败，已跳过: {pic_url} ({e})")
-                            progress_event('images', done=fanart_done, total=len(movie.info.preview_pics), kind='fanart')
-                            time.sleep(scrape_interval)
-                    check_step(True)
+                if prefetched is None:
+                    fanart_done = fetch_stills(movie.info, movie.save_dir)
+                else:
+                    stills = os.path.join(prefetched.name, "extrafanart")
+                    if os.path.isdir(stills):
+                        move(stills, movie.save_dir)
 
                 inner_bar.set_description('写入NFO')
                 if Cfg().summarizer.extra_fanarts.enabled and movie.info.preview_pics:
@@ -758,6 +787,8 @@ def RunNormalMode(all_movies):
             logger.error(f'影片刮削失败: {e}')
             failed_movies.append(movie)
         finally:
+            if prefetched is not None:
+                prefetched.cleanup()
             if inner_bar is not None:
                 inner_bar.close()
     if failed_movies:
