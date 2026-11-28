@@ -182,10 +182,10 @@ class SyncHistoryTests(unittest.TestCase):
 
         bridge = BridgeManager()
         with patch('javsp_web.fnos_bridge.manager.run_once', side_effect=lambda *a, **kw: {'found': 0}), \
-             patch('javsp_web.subtitles._refresh') as refresh:
+             patch('javsp_web.subtitles._refresh', return_value=1) as refresh:
             bridge.run_now(block=True, dry_run=True, refresh_subtitles=True)
             bridge.run_now(block=True)
             refresh.assert_not_called()
             bridge.run_now(block=True, refresh_subtitles=True)
             refresh.assert_called_once_with()
-        self.assertTrue(any('飞牛已接受媒体库刷新请求' in line for line in bridge.logs()))
+        self.assertTrue(any('飞牛字幕已登记 1 条' in line for line in bridge.logs()))

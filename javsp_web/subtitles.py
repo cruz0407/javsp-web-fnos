@@ -1,10 +1,7 @@
-import hashlib
-import os
 from pathlib import Path
 import re
-import secrets
-import time
-from urllib.parse import quote, urlsplit
+import sqlite3
+from urllib.parse import urlsplit
 
 import requests
 
@@ -60,38 +57,26 @@ def _candidate_url(identifier, candidates):
     return next(iter(matches)) if len(matches) == 1 else None
 
 
-def _refresh():
-    base = os.getenv('JAVSP_FNOS_SUBTITLE_URL', '').rstrip('/')
-    token = os.getenv('JAVSP_FNOS_SUBTITLE_TOKEN', '')
-    library = os.getenv('JAVSP_FNOS_SUBTITLE_LIBRARY', '')
-    if not all((base, token, library)):
-        raise ValueError('请配置飞牛字幕刷新地址、管理员 Token 和媒体库 GUID')
-    # Native Feiniu media API request signing, as used by nas-tools' Feiniu client.
-    def request(method, route):
-        path = '/api/v1' + route
-        nonce = str(secrets.randbelow(900000) + 100000)
-        timestamp = str(time.time_ns() // 1_000_000)
-        signature = hashlib.md5('_'.join((
-            'NDzZTVxnRKP8Z0jXg1VAMonaG8akvh', '/v' + path, nonce, timestamp,
-            hashlib.md5(b'').hexdigest(), '16CCEB3D-AB42-077D-36A1-F355324E4237',
-        )).encode()).hexdigest()
-        headers = {'Authorization': token, 'authx': f'nonce={nonce}&timestamp={timestamp}&sign={signature}'}
-        if method == 'POST':
-            headers['Content-Type'] = 'application/json'
-        response = requests.request(method, base + path, headers=headers, timeout=8, allow_redirects=False)
-        if response.status_code != 200:
-            raise ValueError(f'飞牛接口 HTTP {response.status_code}')
-        code = response.json().get('code')
-        if code != 0:
-            raise ValueError(f'飞牛接口返回错误码 {code}')
+def _refresh(videos=None):
+    from .fnos_bridge.manager import manager
+    from .fnos_bridge.trimdb import TrimDB
+    from .scrape_status import VIDEO_EXTENSIONS, internal_media_path
 
-    request('GET', '/task/running')
-    request('POST', '/mdb/scan/' + quote(library, safe=''))
+    settings = manager.settings()
+    if videos is None:
+        videos = (video for root in settings.media_dirs for video in Path(root).rglob('*')
+                  if video.suffix.lower() in VIDEO_EXTENSIONS and not internal_media_path(video))
+    pairs = [(video, video.with_suffix('.srt')) for video in videos
+             if video.suffix.lower() != '.strm' and video.with_suffix('.srt').is_file() and video.is_file()]
+    if not pairs:
+        return 0
+    with TrimDB(settings.trim_db, settings.trim_img_dir, backup=settings.backup_db, path_map=settings.path_map) as db:
+        return db.register_subtitles(pairs)
 
 
 def sync_subtitles(movies):
     messages = []
-    refresh = False
+    videos = []
     for identifier, files in movies:
         if not identifier or len(files) != 1:
             messages.append(f'字幕跳过：{identifier} 缺少番号或为分 P 视频')
@@ -106,8 +91,9 @@ def sync_subtitles(movies):
             if any(p.is_file() and p.suffix.lower() in _SUBTITLE_EXTENSIONS and
                    (p.stem.casefold() == stem or p.stem.casefold().startswith(stem + '.'))
                    for p in video.parent.iterdir()):
-                refresh |= destination.is_file()
                 messages.append(f'字幕跳过：{video.name} 已有外挂字幕')
+                if destination.is_file():
+                    videos.append(video)
                 continue
             url = _candidate_url(identifier, _search(identifier))
             if url is None:
@@ -116,18 +102,18 @@ def sync_subtitles(movies):
             text = _download(url)
             with destination.open('x', encoding='utf-8', newline='\n') as output:
                 output.write(text)
-            refresh = True
+            videos.append(video)
             messages.append(f'字幕已下载：{destination.name}')
         except (OSError, ValueError, TypeError, KeyError, requests.RequestException) as exc:
             messages.append(f'字幕下载失败：{video.name}（{type(exc).__name__}）')
-    if refresh:
-        messages.append(refresh_fnos_subtitles())
+    if videos:
+        messages.append(refresh_fnos_subtitles(videos))
     return messages
 
 
-def refresh_fnos_subtitles():
+def refresh_fnos_subtitles(videos=None):
     try:
-        _refresh()
-    except (ValueError, requests.RequestException) as exc:
-        return '飞牛字幕刷新失败：' + (str(exc) if type(exc) is ValueError else type(exc).__name__)
-    return '飞牛已接受媒体库刷新请求'
+        count = _refresh(videos) if videos is not None else _refresh()
+    except (OSError, RuntimeError, sqlite3.Error) as exc:
+        return f'飞牛字幕刷新失败：{exc}'
+    return f'飞牛字幕已登记 {count} 条' if count else '飞牛字幕没有新增登记（已登记、无同名 SRT 或影片未入库）'

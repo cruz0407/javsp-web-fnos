@@ -25,16 +25,18 @@ class SubtitleTests(unittest.TestCase):
             candidates = [{'url': url, 'ext': 'srt', 'name': name, 'languages': ['简体']}
                           for name in ('ABC-1234.srt', 'ABC-123 CD1.srt', 'ABC-123.srt')]
 
-            def refresh():
+            def refresh(videos):
+                self.assertEqual(videos, [video])
                 self.assertEqual(destination.read_text(encoding='utf-8'), text)
+                return 1
 
             with patch.object(subtitles, '_search', return_value=candidates), \
                  patch.object(subtitles, '_download', return_value=text) as download, \
                  patch.object(subtitles, '_refresh', side_effect=refresh) as scan:
                 messages = subtitles.sync_subtitles([('ABC-123', [str(video)])])
                 download.assert_called_once_with(url)
-                scan.assert_called_once()
-                self.assertTrue(any('刷新' in message for message in messages))
+                scan.assert_called_once_with([video])
+                self.assertIn('飞牛字幕已登记 1 条', messages)
 
     def test_existing_subtitle_and_split_movie_do_not_trigger_download(self):
         from javsp_web import subtitles
@@ -49,3 +51,26 @@ class SubtitleTests(unittest.TestCase):
             with patch.object(subtitles, '_search') as search:
                 subtitles.sync_subtitles([('ABC-123', [str(video)]), ('DEF-123', list(map(str, parts)))])
                 search.assert_not_called()
+
+    def test_database_registration_is_idempotent(self):
+        import sqlite3
+        from contextlib import closing
+        from javsp_web.fnos_bridge.trimdb import TrimDB
+
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            database = folder / 'trimmedia.db'
+            with closing(sqlite3.connect(database)) as conn:
+                conn.executescript('''CREATE TABLE item_media (guid TEXT, path TEXT);
+                    INSERT INTO item_media VALUES ('movie', '/nas/Film.mp4');
+                    CREATE TABLE media_stream (guid TEXT PRIMARY KEY, media_guid TEXT, title TEXT,
+                    origin_filename TEXT, filepath TEXT, codec_name TEXT, codec_type TEXT,
+                    "index" INTEGER, language TEXT, is_external INTEGER, status INTEGER, ext1 INTEGER,
+                    create_time INTEGER, update_time INTEGER);''')
+            pairs = [(folder / 'Film.mp4', folder / 'Film.srt')]
+            with TrimDB(str(database), folder, path_map={folder.as_posix(): '/nas'}) as db:
+                self.assertEqual(db.register_subtitles(pairs), 1)
+                self.assertEqual(db.register_subtitles(pairs), 0)
+                self.assertEqual(tuple(db.conn.execute('SELECT media_guid, filepath, codec_type FROM media_stream').fetchone()),
+                                 ('movie', '/nas/Film.srt', 'subtitle'))
+            self.assertEqual(len(list(folder.glob('*.bak'))), 1)

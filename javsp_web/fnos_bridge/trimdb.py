@@ -113,6 +113,35 @@ class TrimDB:
             "SELECT guid, type, path FROM item WHERE path = ? LIMIT 1", (host_dir,)
         ).fetchone()
 
+    def register_subtitles(self, pairs):
+        if self.dry_run:
+            return 0
+        pending = []
+        for video, subtitle in pairs:
+            rows = self.conn.execute('SELECT guid FROM item_media WHERE path=? LIMIT 2',
+                                     (self.to_host_path(str(video)),)).fetchall()
+            if len(rows) != 1:
+                continue
+            media_guid = rows[0]['guid']
+            path = self.to_host_path(str(subtitle))
+            if not self.conn.execute('SELECT 1 FROM media_stream WHERE media_guid=? AND filepath=?', (media_guid, path)).fetchone():
+                pending.append((media_guid, subtitle.stem, path))
+        if not pending:
+            return 0
+        self._ensure_backup()
+        self.conn.execute('BEGIN IMMEDIATE')
+        with self.conn:
+            before = self.conn.total_changes
+            now = int(time.time())
+            for media_guid, title, path in pending:
+                self.conn.execute('''INSERT INTO media_stream
+                    (guid, media_guid, title, origin_filename, filepath, codec_name, codec_type,
+                     "index", language, is_external, status, ext1, create_time, update_time)
+                    SELECT ?,?,?,?,?, 'subrip','subtitle',0,'zh',1,1,1,?,?
+                    WHERE NOT EXISTS (SELECT 1 FROM media_stream WHERE media_guid=? AND filepath=?)''',
+                    (uuid.uuid4().hex, media_guid, title, title, path, now, now, media_guid, path))
+            return self.conn.total_changes - before
+
     # ---------- 写入 ----------
 
     def update_item(self, guid, meta):

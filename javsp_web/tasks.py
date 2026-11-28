@@ -439,7 +439,7 @@ def _task_progress(task: dict, lines: list[str]) -> dict:
     if task.get('subtitle_progress'):
         progress['subtitles'] = task['subtitle_progress']
     else:
-        messages = [line for line in lines if line.startswith(('字幕已下载', '字幕跳过', '字幕下载失败', '飞牛已接受媒体库刷新', '飞牛字幕刷新失败', '刮削后字幕处理失败'))]
+        messages = [line for line in lines if line.startswith(('字幕已下载', '字幕跳过', '字幕下载失败', '飞牛已接受媒体库刷新', '飞牛字幕', '刮削后字幕处理失败'))]
         if messages:
             progress['subtitles'] = {'status': 'finished', 'messages': messages}
     sources = task.get("image_sources")
