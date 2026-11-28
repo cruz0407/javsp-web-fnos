@@ -1341,6 +1341,13 @@ def clear_completed_task_records(_: dict = Depends(current_user)) -> dict:
     return clear_completed_tasks()
 
 
+@app.post('/api/tasks/failed/clear')
+def clear_failed_task_records(_: dict = Depends(current_user)) -> dict:
+    from .tasks import clear_failed_tasks
+
+    return clear_failed_tasks()
+
+
 class BatchRetryBody(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=50)
 

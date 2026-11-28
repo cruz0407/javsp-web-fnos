@@ -49,3 +49,17 @@ class CompletedCleanupTests(unittest.TestCase):
         self.assertEqual(response.status_code,200)
         self.assertEqual(response.json()['deleted'],2)
         self.assertIsNotNone(storage.get_task_record('bad'))
+
+    def test_failed_cleanup_keeps_active_and_catalog_records(self):
+        from fastapi.testclient import TestClient
+        with patch('threading.Thread.start'):
+            from javsp_web import server
+        self.enterContext(patch.dict(server.app.dependency_overrides, {server.current_user: lambda: {'username': 'test'}}))
+        task_store.upsert_many([self.record('bad', 'failed'), self.record('done'),
+                                self.record('repair', 'failed', image_retry_running=True), self.record('queued', 'queued')])
+        task_store.catalog_discovery({'id': 'bad'})
+        with TestClient(server.app) as client:
+            response = client.post('/api/tasks/failed/clear')
+        self.assertEqual(response.json(), {'deleted': 1, 'deleted_ids': ['bad'], 'skipped': 1})
+        self.assertEqual({row['id'] for row in storage.load_tasks()}, {'done', 'repair', 'queued'})
+        self.assertIsNotNone(task_store.catalog_artwork_record('bad'))

@@ -146,6 +146,11 @@ def completed_ids():
         return [row['id'] for row in db.execute("SELECT id FROM tasks WHERE status='succeeded' ORDER BY created_at,id")]
 
 
+def failed_ids():
+    with connection() as db:
+        return [row['id'] for row in db.execute("SELECT id FROM tasks WHERE status='failed' ORDER BY created_at,id")]
+
+
 def delete(task_id):
     with connection() as db:
         return db.execute('DELETE FROM tasks WHERE id=?', (task_id,)).rowcount > 0

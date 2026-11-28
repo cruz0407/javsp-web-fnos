@@ -2274,6 +2274,34 @@ $('#clear-completed-tasks')?.addEventListener('click', () => {
     } finally {state.clearingCompleted=false;$('#clear-completed-tasks').disabled=!Number(state.taskMetrics?.succeeded || 0);}
   }});
 });
+$('#clear-failed-tasks')?.addEventListener('click', (event) => {
+  const button = event.currentTarget;
+  const count = Number(state.taskMetrics?.failed) || 0;
+  if (!count || button.disabled) return;
+  confirmAction({
+    title: '清除失败记录',
+    text: `清除全部 ${count} 条失败记录及其任务日志？媒体库和媒体文件会保留，正在处理的任务会跳过。`,
+    confirmLabel: '清除失败记录',
+    danger: true,
+    run: async () => {
+      button.dataset.busy = 'true';
+      button.disabled = true;
+      try {
+        const result = await api('/api/tasks/failed/clear', { method: 'POST' });
+        for (const id of result.deleted_ids) workspaceController?.removed(id);
+        if (result.deleted_ids.includes(state.activeTaskDetail)) $('#task-detail-dialog')?.close();
+        state.taskPage = 0;
+        state.tasksSignature = '';
+        $('#workspace-cleanup-message').textContent = `已清除 ${result.deleted} 条失败记录` +
+          (result.skipped ? `，保留 ${result.skipped} 条正在处理或状态已变化的记录。` : '。');
+        await loadTasks();
+      } finally {
+        delete button.dataset.busy;
+        button.disabled = !Number(state.taskMetrics?.failed);
+      }
+    },
+  });
+});
 document.addEventListener('click', async event => {
   const navigation = event.target.closest('[data-workspace-go]');
   if (navigation) { showView(navigation.dataset.workspaceGo); return; }
