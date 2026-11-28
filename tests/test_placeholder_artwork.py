@@ -108,4 +108,20 @@ class PlaceholderTests(unittest.TestCase):
         self.assertIn('占位',result['progress']['images']['errors'][0]['error'])
         self.assertTrue(bad.exists())
 
+    def test_existing_poster_survives_failed_cover_download_in_summary(self):
+        import json
+        from javsp_web import tasks
+
+        poster = self.folder / 'poster.jpg'
+        Image.new('RGB', (32, 48), 'blue').save(poster)
+        event = {'stage': 'images', 'kind': 'cover', 'status': 'failed', 'error': '占位图'}
+        record = {'id': 'retained-poster', 'status': 'succeeded', 'input_directory': str(self.folder),
+                  'image_output': {'save_dir': str(self.folder), 'poster_file': str(poster)},
+                  'log_tail': ['JAVSP_PROGRESS ' + json.dumps(event)]}
+        summary = tasks.summary_for_storage(record)
+        self.assertEqual(summary['cover_count'], 1)
+        self.assertFalse(summary['progress']['images']['failed'])
+        self.assertEqual(summary['progress']['stages']['images']['percent'], 100)
+
+
 if __name__=='__main__':unittest.main()

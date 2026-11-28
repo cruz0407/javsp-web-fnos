@@ -675,6 +675,19 @@ def _decorate_task(item: dict) -> dict:
             item[field] = sum(Path(path).is_file() for path in overrides[kind])
     if 'fanart' in overrides:
         image_progress['images'].update(fanart_total=item['fanart_count'], fanart_done=item['fanart_count'], fanart_failures=[])
+    if item.get('status') == 'succeeded' and images['cover_status'] == 'failed':
+        from .incremental import valid_image
+
+        poster_paths = ([Path(path) for path in overrides['cover']] if 'cover' in overrides
+                        else _cover_paths(item.get('input_directory', ''), output))
+        valid_covers = sum(valid_image(path) for path in poster_paths)
+        if valid_covers:
+            item['cover_count'] = valid_covers
+            images.update(cover_done=1, cover_status='completed')
+            images['errors'] = [error for error in images['errors'] if error.get('kind') != 'cover']
+            images['failed'] = bool(images['errors'])
+    if item.get('status') == 'succeeded' and not images['failed']:
+        image_progress['stages']['images']['percent'] = 100
     organizer = item.get("file_organizer") if isinstance(item.get("file_organizer"), dict) else {}
     item["restore_available"] = bool(organizer.get("original_files") and organizer.get("organized_files")
                                      and not organizer.get("preexisting_output") and not organizer.get("replaced_existing")
@@ -2193,6 +2206,12 @@ def _retry_task_images(task: dict, progress: dict) -> None:
                     break
                 except Exception as exc:  # noqa: BLE001
                     cover_errors.append(f"封面：{exc}")
+            if not cover_downloaded:
+                from .incremental import valid_image
+
+                if valid_image(poster_file):
+                    cover_downloaded = True
+                    _append_task_event(task, 'images', kind='cover', done=1, total=1, status='completed')
             if not cover_downloaded:
                 errors.extend(cover_errors or ["封面：未能下载有效封面"])
                 _append_task_event(task, "images", kind="cover", done=0, total=1, status="failed", error=cover_errors[-1] if cover_errors else "未能下载有效封面")
