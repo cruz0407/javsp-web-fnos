@@ -124,6 +124,28 @@ class IncrementalTests(unittest.TestCase):
         self.assertEqual(self.video.read_bytes(),video);self.assertEqual((self.folder/'movie.nfo').read_bytes(),nfo)
         self.assertEqual(self.decide()['state'],'complete')
 
+    def test_placeholder_cover_and_still_do_not_stop_other_stills(self):
+        from javsp_web import media_index
+        from javsp_web.artwork_repair import repair
+
+        self.nfo(); self.images(); self.decide()
+        row = media_index.lookup(self.video)
+        row['artwork'] = {'cover_urls': ['cover'], 'preview_pics': ['bad', 'good'],
+                          'fanart_file': str(self.folder / 'fanart.jpg'),
+                          'poster_file': str(self.folder / 'poster.jpg')}
+        media_index.save(row)
+        (self.folder / 'fanart.jpg').unlink()
+
+        def download(url, target):
+            if url != 'good':
+                raise ValueError('图片源返回占位图（NOW PRINTING / 无图片），未保存')
+            Image.new('RGB', (32, 48), 'blue').save(target)
+
+        with patch('javsp_web.tasks._download_retry_image', side_effect=download):
+            repair([str(self.video)], lambda: None)
+        self.assertTrue((self.folder / 'extrafanart' / '1.png').is_file())
+
+
     def test_recent_write_and_active_job_defer(self):
         os.utime(self.video,None)
         self.assertEqual(self.decide()['state'],'deferred')

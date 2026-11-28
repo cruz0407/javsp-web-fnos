@@ -1329,24 +1329,46 @@ def _prepare_tasks(
     if not groups:
         raise NoScrapeTasksError("输入目录中未找到符合预设最小匹配文件大小的影片文件")
     prepared = []
-    from .incremental import Inspector
-    inspector=Inspector(config_data,include_active=False)
+    def checked_groups():
+        if not skip_scraped:
+            yield from ((paths, None) for paths in groups)
+            return
+
+        from concurrent.futures import ThreadPoolExecutor
+        from .incremental import Inspector
+
+        def check(paths):
+            return Inspector(config_data, include_active=False).classify_group(paths, cached=True)
+
+        workers = min(4, len(groups))
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix='incremental-scan') as executor:
+            for start in range(0, len(groups), workers):
+                progress(len(video_files), f'正在检查影片 {start + 1}/{len(groups)}')
+                batch = groups[start:start + workers]
+                yield from zip(batch, executor.map(check, batch))
+
     decisions=[]
+    from contextlib import closing
+
     try:
-        for paths in groups:
-            if skip_scraped:
-                decision=inspector.classify_group(paths, cached=True)
-                decisions.append(decision)
-                if on_decision:on_decision(decision)
-                progress(len(video_files),decision['label']+'：'+paths[0].name+' · '+decision['reason'])
-                if decision['state']=='repair':
-                    from .artwork_repair import make_task
-                    prepared.append(make_task(paths,preset_id,batch_id,source,decision,config_data));continue
-                if decision['state']!='new':continue
-            progress(len(video_files), f"正在准备影片任务 {len(prepared) + 1}/{len(groups)}")
-            prepared.append(create_task(str(paths[0]), preset_id, batch_id=batch_id, task_concurrency=concurrency,
-                                       source=source, schedule_id=schedule_id, input_files=[str(path) for path in paths], _snapshot=snapshot, _defer=True))
-            if skip_scraped:prepared[-1]['incremental_check']=True
+        with closing(checked_groups()) as checks:
+            for paths, decision in checks:
+                if decision is not None:
+                    decisions.append(decision)
+                    if on_decision:
+                        on_decision(decision)
+                    progress(len(video_files), decision['label'] + '：' + paths[0].name + ' · ' + decision['reason'])
+                    if decision['state'] == 'repair':
+                        from .artwork_repair import make_task
+                        prepared.append(make_task(paths, preset_id, batch_id, source, decision, config_data))
+                        continue
+                    if decision['state'] != 'new':
+                        continue
+                progress(len(video_files), f"正在准备影片任务 {len(prepared) + 1}/{len(groups)}")
+                prepared.append(create_task(str(paths[0]), preset_id, batch_id=batch_id, task_concurrency=concurrency,
+                                           source=source, schedule_id=schedule_id, input_files=[str(path) for path in paths], _snapshot=snapshot, _defer=True))
+                if skip_scraped:
+                    prepared[-1]['incremental_check'] = True
         progress(len(video_files), f"扫描完成，正在提交 {len(prepared)} 个影片任务")
         if not prepared and decisions:
             from collections import Counter
