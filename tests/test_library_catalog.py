@@ -70,6 +70,9 @@ class LibraryIntegrationTests(unittest.TestCase):
             self.assertEqual(len(before), 1)
             storage.save_tasks([])
             self.assertEqual(library.overview_page(24, 0, [])['items'], before)
+            from javsp_web.server import task
+            detail = task(before[0]['id'], {})
+            self.assertEqual(detail['progress']['metadata'], before[0]['progress']['metadata'])
 
     def test_catalog_repair_and_deletion_work_after_task_history_is_cleared(self):
         from javsp_web import task_store

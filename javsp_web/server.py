@@ -1358,9 +1358,17 @@ def retry_failed_tasks(body: BatchRetryBody, _: dict = Depends(current_user)) ->
     return retry_batch(body.ids)
 
 
+def _film_detail(task_id: str) -> dict | None:
+    if task_id.startswith('media-'):
+        return catalog_task(task_id)
+    from .task_store import catalog_detail
+
+    return get_task(task_id) or catalog_detail(task_id)
+
+
 @app.get("/api/tasks/{task_id}")
 def task(task_id: str, _: dict = Depends(current_user)) -> dict:
-    item = catalog_task(task_id) if task_id.startswith('media-') else get_task(task_id)
+    item = _film_detail(task_id)
     if not item:
         raise HTTPException(status_code=404, detail="任务不存在")
     return item
@@ -1368,7 +1376,7 @@ def task(task_id: str, _: dict = Depends(current_user)) -> dict:
 
 @app.get("/api/tasks/{task_id}/playback")
 def task_playback(task_id: str, _: dict = Depends(current_user)) -> dict:
-    item = catalog_task(task_id) if task_id.startswith('media-') else get_task(task_id)
+    item = _film_detail(task_id)
     if not item:
         raise HTTPException(404, "任务不存在")
     try:
@@ -1382,7 +1390,7 @@ def task_playback(task_id: str, _: dict = Depends(current_user)) -> dict:
 
 @app.get("/api/tasks/{task_id}/playback/sessions")
 def task_playback_sessions(task_id: str, _: dict = Depends(current_user)) -> dict:
-    item = catalog_task(task_id) if task_id.startswith('media-') else get_task(task_id)
+    item = _film_detail(task_id)
     if not item: raise HTTPException(404, "任务不存在")
     try: return {"sessions": media_sessions(item)}
     except Exception as exc: raise HTTPException(400, "媒体库会话读取失败：" + connection_error(exc)) from exc
@@ -1396,7 +1404,7 @@ class PlaybackSeekBody(BaseModel):
 
 @app.post("/api/tasks/{task_id}/playback/seek")
 def task_playback_seek(task_id: str, body: PlaybackSeekBody, _: dict = Depends(current_user)) -> dict:
-    item = catalog_task(task_id) if task_id.startswith('media-') else get_task(task_id)
+    item = _film_detail(task_id)
     if not item: raise HTTPException(404, "任务不存在")
     try:
         seek_media(item, body.server_id, body.session_id, body.seconds)

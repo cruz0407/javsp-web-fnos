@@ -218,6 +218,12 @@ def catalog_discovery(item):
                    (item['id'], _dump(item), _dump(item)))
 
 
+def catalog_detail(film_id):
+    with connection() as db:
+        row = db.execute('SELECT summary,payload FROM library_films WHERE id=?', (film_id,)).fetchone()
+        return json.loads(row['payload']) | json.loads(row['summary']) if row else None
+
+
 def catalog_artwork_record(film_id):
     with connection() as db:
         row = db.execute('SELECT payload FROM library_films WHERE id=?', (film_id,)).fetchone()
