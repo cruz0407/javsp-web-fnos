@@ -1,8 +1,8 @@
 # 飞牛同步（内嵌 fnos-nfo-bridge）版 docker-compose
-# 镜像由 .github/workflows/docker-fnos.yml 构建并推送到 ghcr.io/<你的用户名>/javsp-web-fnos:latest
+# 镜像由 .github/workflows/docker-fnos.yml 发布到 Docker Hub 私有仓库。
 services:
   javsp-web-fnos:
-    image: ghcr.io/cruz0407/javsp-web-fnos:latest
+    image: docker.io/cruz0407/javsp-web-fnos:latest
     container_name: javsp-web-fnos
     restart: unless-stopped
     ports:
