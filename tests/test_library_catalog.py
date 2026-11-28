@@ -74,6 +74,22 @@ class LibraryIntegrationTests(unittest.TestCase):
             detail = task(before[0]['id'], {})
             self.assertEqual(detail['progress']['metadata'], before[0]['progress']['metadata'])
 
+    def test_indexed_film_serves_existing_stills_without_task_history(self):
+        from javsp_web import task_store
+
+        film = self.folder / 'ABC-123.mp4'
+        gallery = self.folder / 'extrafanart'
+        gallery.mkdir()
+        still = gallery / '0.jpg'
+        Image.new('RGB', (32, 48), 'blue').save(still)
+        task_store.catalog_discovery({'id': 'indexed-gallery', 'status': 'succeeded',
+            'input_directory': str(film), 'fanart_count': 0,
+            'progress': {'output': {'save_dir': str(self.folder)}}})
+        detail = tasks.get_task('indexed-gallery')
+        self.assertEqual(detail['fanart_count'], 1)
+        self.assertEqual(tasks.get_fanart_path('indexed-gallery', 0), still)
+
+
     def test_catalog_repair_and_deletion_work_after_task_history_is_cleared(self):
         from javsp_web import task_store
 

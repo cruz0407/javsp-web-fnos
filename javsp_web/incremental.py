@@ -178,6 +178,7 @@ class Inspector:
             return finish('review','检查失败，未自动覆盖：'+str(exc))
 
     def index_discovery(self, decision):
+        from .tasks import _fanart_paths
         from .task_store import catalog_discovery
 
         video = Path(decision['files'][0])
@@ -188,6 +189,7 @@ class Inspector:
         catalog_discovery({
             'id': film_id, 'status': 'succeeded', 'input_directory': str(video),
             'input_files': decision['files'], 'title': meta['title'], 'cover_count': int(bool(cover)),
+            'fanart_count': len(_fanart_paths(str(video), {'save_dir': str(video.parent)})),
             'artwork_override': {'cover': [cover] if cover else []},
             'progress': {'metadata': {'dvdid': meta['number'], 'title': meta['title'],
                          'actress': [name.text for name in root.findall('actor/name') if name.text],

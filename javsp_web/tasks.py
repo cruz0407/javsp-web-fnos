@@ -785,6 +785,10 @@ def _accept_available_fanart(images):
 
 def get_task(task_id: str) -> dict | None:
     task = next(iter(list_tasks({task_id})), None)
+    if task is None:
+        from .task_store import catalog_detail
+
+        task = catalog_detail(task_id)
     if not task or task.get('status') in ('queued', 'running') or task.get('image_retry_running') or task.get('task_type') == 'scan':
         return task
     # Inspect only the opened detail, not every row on each polling request.
@@ -793,15 +797,16 @@ def get_task(task_id: str) -> dict | None:
     paths = ([Path(p) for p in overrides['fanart'] if Path(p).is_file()] if 'fanart' in overrides
              else _fanart_paths(task.get('input_directory', ''), output, include_placeholders=True))
     bad = [path for path in paths if is_placeholder(path)]
-    if bad:
-        images = task['progress']['images']
-        task['fanart_count'] = len(paths) - len(bad)
-        images.update(fanart_done=task['fanart_count'], failed=True, fanart_status='failed')
-        if task['fanart_count']:
-            _accept_available_fanart(images)
+    task['fanart_count'] = len(paths) - len(bad)
+    images = task['progress'].setdefault('images', {'errors': []})
+    images['fanart_done'] = task['fanart_count']
+    if task['fanart_count']:
+        _accept_available_fanart(images)
+    if bad and not task['fanart_count']:
+        task['progress'].setdefault('stages', {})
+        images.update(failed=True, fanart_status='failed')
         message = f'检测到 {len(bad)} 张已有占位图，已从有效剧照中排除；原文件保留，可重试补图'
-        if not task['fanart_count']:
-            images.setdefault('errors', []).append({'kind': 'fanart', 'current': None, 'error': message})
+        images.setdefault('errors', []).append({'kind': 'fanart', 'current': None, 'error': message})
         done, total = int(images.get('cover_done') or 0) + task['fanart_count'], 1 + max(int(images.get('fanart_total') or 0), len(paths))
         task['progress']['stages']['images'] = {'done': done, 'total': total, 'percent': round(done / total * 100)}
         task.update(_artwork_availability(task, output))
@@ -1014,7 +1019,7 @@ def get_fanart_path(task_id: str, index: int) -> Path | None:
     if 'fanart' in (task.get('artwork_override') or {}):
         paths = [Path(p) for p in task['artwork_override']['fanart'] if Path(p).is_file() and not is_placeholder(p)]
         return paths[index] if index < len(paths) else None
-    output = task.get("image_output") or {}
+    output = task.get('image_output') or (task.get('progress') or {}).get('output') or {}
     if not output:
         legacy = get_task_record(task_id) or task
         output = _task_progress(legacy, legacy.get("log_tail") or []).get("output") or {}
