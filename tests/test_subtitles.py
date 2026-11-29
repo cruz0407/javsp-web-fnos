@@ -5,6 +5,27 @@ from unittest.mock import patch
 
 
 class SubtitleTests(unittest.TestCase):
+    def test_subtitle_cat_fallback_saves_matching_chinese_track(self):
+        from javsp_web import subtitles
+        from unittest.mock import Mock
+
+        with tempfile.TemporaryDirectory() as root:
+            video = Path(root) / 'ABC-123.mp4'
+            video.touch()
+            pages = [Mock(status_code=200, content=body) for body in (
+                b'<a href="subs/1/ABC-123.html">Film</a>',
+                b'<a href="/subs/1/ABC-123-en.srt">English</a><a href="/subs/1/ABC-123-zh-CN.srt">Chinese</a>',
+            )]
+            text = '1\n00:00:01,000 --> 00:00:02,000\n中文字幕\n'
+            with patch.object(subtitles, '_search', return_value=[]), \
+                 patch.object(subtitles.requests, 'get', side_effect=pages), \
+                 patch.object(subtitles, '_download', return_value=text) as download, \
+                 patch.object(subtitles, '_refresh', return_value=1):
+                messages = subtitles.sync_subtitles([('ABC-123', [str(video)])])
+            download.assert_called_once_with('https://www.subtitlecat.com/subs/1/ABC-123-zh-CN.srt', '.srt')
+            self.assertEqual(video.with_suffix('.srt').read_text(encoding='utf-8'), text)
+            self.assertIn('字幕已下载：ABC-123.srt（Subtitle Cat）', messages)
+
     def test_saved_subtitle_result_reaches_task_progress(self):
         from javsp_web.tasks import _task_list_summary, _task_progress
 
@@ -61,7 +82,7 @@ class SubtitleTests(unittest.TestCase):
         base = 'https://subtitle.v.geilijiasu.com/'
         candidates = [{'name': 'MKMP-770.srt', 'url': base + name} for name in ('first.srt', 'second.srt')]
         timing = '1\n00:00:01,000 --> 00:00:02,000\n'
-        chinese = '今天我們一起去看電影然後回家。'
+        chinese = '今天我們一起去看電影然後回家。' * 8 + '\n山田さん'
         with tempfile.TemporaryDirectory() as root:
             video = Path(root) / 'MKMP-770.mp4'
             video.touch()

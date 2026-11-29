@@ -1,11 +1,13 @@
 from pathlib import Path
 import re
 import sqlite3
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 import requests
+from lxml.html import fromstring
 
 _SEARCH_URL = 'https://api-shoulei-ssl.xunlei.com/oracle/subtitle'
+_CAT_ROOT = 'https://www.subtitlecat.com/'
 _SUBTITLE_EXTENSIONS = {'.srt', '.ass', '.ssa', '.vtt', '.sub', '.idx'}
 _SYNC_EXTENSIONS = ('.srt', '.ass')
 _PART = re.compile(r'(?:[\W_]|^)(?:cd|disc|disk|part|pt)[\W_]*\d|[（(][上下][）)]', re.I)
@@ -50,6 +52,45 @@ def _download(url, extension):
     raise ValueError(f'字幕文件不是有效的 {extension[1:].upper()}')
 
 
+def _cat_links(url, params=None):
+    response = requests.get(url, params=params, timeout=8, allow_redirects=False)
+    if response.status_code != 200:
+        raise ValueError(f'Subtitle Cat HTTP {response.status_code}')
+    return fromstring(response.content).xpath('//a/@href') if response.content.strip() else []
+
+
+def _cat_candidates(identifier):
+    pattern = re.compile(r'(?<![a-z0-9])' + re.escape(identifier) + r'(?![a-z0-9])', re.I)
+
+    def matching_links(links, suffix):
+        for href in links:
+            url = urljoin(_CAT_ROOT, href)
+            parsed = urlsplit(url)
+            path = unquote(parsed.path)
+            if ((parsed.scheme, parsed.netloc) == ('https', 'www.subtitlecat.com')
+                    and re.fullmatch(r'/subs/\d+/[^/]+\.' + suffix, path, re.I)
+                    and pattern.search(Path(path).name) and not _PART.search(Path(path).name)):
+                yield url
+
+    pages = dict.fromkeys(matching_links(_cat_links(_CAT_ROOT, {'search': identifier}), 'html'))
+    seen = set()
+    for page in list(pages)[:5]:
+        for url in matching_links(_cat_links(page), 'srt'):
+            if re.search(r'-zh-(?:cn|tw)\.srt$', urlsplit(url).path, re.I) and url not in seen:
+                seen.add(url)
+                yield url, '.srt', False
+
+
+def _source_candidates(identifier, messages):
+    for name, search in (('迅雷', lambda: _candidates(identifier, _search(identifier))),
+                         ('Subtitle Cat', lambda: _cat_candidates(identifier))):
+        try:
+            for candidate in search():
+                yield name, candidate
+        except (ValueError, KeyError, requests.RequestException) as exc:
+            messages.append(f'字幕源查询失败：{identifier} {name}（{type(exc).__name__}）')
+
+
 def _looks_chinese(text, extension):
     if extension == '.ass':
         lines = (line.split(',', 9)[-1] for line in text.splitlines()
@@ -58,8 +99,10 @@ def _looks_chinese(text, extension):
     else:
         dialogue = '\n'.join(line for line in text.splitlines() if not _SRT_TIMING.match(line))
     dialogue = re.sub(r'<[^>]*>|\{[^}]*\}', '', dialogue)
-    return (len(re.findall(r'[\u3400-\u9fff]', dialogue)) >= 12
-            and not re.search(r'[\u3041-\u309f\u30a1-\u30fa\uff66-\uff9f\uac00-\ud7af]', dialogue))
+    han_count = len(re.findall(r'[\u3400-\u9fff]', dialogue))
+    foreign_count = len(re.findall(r'[\u3041-\u309f\u30a1-\u30fa\uff66-\uff9f\uac00-\ud7af]', dialogue))
+    # Chinese tracks can retain Japanese names or signs in otherwise Chinese dialogue.
+    return han_count >= 12 and foreign_count * 20 <= han_count
 
 
 def _candidates(identifier, candidates):
@@ -149,11 +192,9 @@ def sync_subtitles(movies, *, staging=None):
                     videos.append(video)
                 continue
             identifier = _search_identifier(identifier)
-            candidates = _candidates(identifier, _search(identifier))
-            if not candidates:
-                messages.append(f'字幕跳过：{identifier} 没有匹配的中文 SRT 或 ASS')
-                continue
-            for url, extension, inspect_language in candidates:
+            found = False
+            for provider, (url, extension, inspect_language) in _source_candidates(identifier, messages):
+                found = True
                 try:
                     text = _download(url, extension)
                 except (ValueError, requests.RequestException) as exc:
@@ -164,7 +205,8 @@ def sync_subtitles(movies, *, staging=None):
                     continue
                 break
             else:
-                messages.append(f'字幕下载失败：{identifier} 所有候选均无法下载或校验')
+                messages.append(f'字幕下载失败：{identifier} 所有候选均无法下载或校验' if found else
+                                f'字幕跳过：{identifier} 没有匹配的中文 SRT 或 ASS')
                 continue
             destination = video.with_suffix(extension)
             if staging is not None:
@@ -172,7 +214,7 @@ def sync_subtitles(movies, *, staging=None):
             with destination.open('x', encoding='utf-8', newline='\n') as output:
                 output.write(text)
             videos.append(video)
-            messages.append(f'字幕已下载：{destination.name}')
+            messages.append(f'字幕已下载：{destination.name}（{provider}）')
         except (OSError, ValueError, TypeError, KeyError, requests.RequestException) as exc:
             messages.append(f'字幕下载失败：{video.name}（{type(exc).__name__}）')
     if videos and staging is None:
