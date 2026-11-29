@@ -124,8 +124,10 @@ class TrimDB:
                 continue
             media_guid = rows[0]['guid']
             path = self.to_host_path(str(subtitle))
-            if not self.conn.execute('SELECT 1 FROM media_stream WHERE media_guid=? AND filepath=?', (media_guid, path)).fetchone():
-                codec = {'.srt': 'subrip', '.ass': 'ass'}[subtitle.suffix.lower()]
+            codec = {'.srt': 'subrip', '.ass': 'ass'}[subtitle.suffix.lower()]
+            existing = self.conn.execute('SELECT * FROM media_stream WHERE media_guid=? AND filepath=?', (media_guid, path)).fetchone()
+            columns = {row['name']: row for row in self.conn.execute('PRAGMA table_info(media_stream)')}
+            if existing is None or any(existing[name] is None for name in columns if name not in ('source_id',)):
                 pending.append((media_guid, subtitle.stem, path, codec))
         if not pending:
             return 0
@@ -133,14 +135,28 @@ class TrimDB:
         self.conn.execute('BEGIN IMMEDIATE')
         with self.conn:
             before = self.conn.total_changes
-            now = int(time.time())
+            now = int(time.time() * 1000)
             for media_guid, title, path, codec in pending:
-                self.conn.execute('''INSERT INTO media_stream
-                    (guid, media_guid, title, origin_filename, filepath, codec_name, codec_type,
-                     "index", language, is_external, status, ext1, create_time, update_time)
-                    SELECT ?,?,?,?,?,?,'subtitle',0,'zh',1,1,1,?,?
-                    WHERE NOT EXISTS (SELECT 1 FROM media_stream WHERE media_guid=? AND filepath=?)''',
-                    (uuid.uuid4().hex, media_guid, title, title, path, codec, now, now, media_guid, path))
+                values = {}
+                for name, column in columns.items():
+                    if name in ('guid', 'media_guid'):
+                        continue
+                    if column['dflt_value'] is not None:
+                        values[name] = self.conn.execute('SELECT ' + column['dflt_value']).fetchone()[0]
+                        continue
+                    values[name] = '' if 'TEXT' in column['type'].upper() else 0
+                values.update(media_guid=media_guid, title=title, origin_filename=title, filepath=path,
+                              codec_name=codec, codec_type='subtitle', language='zh', is_external=1,
+                              status=1, ext1=1, create_time=now, update_time=now)
+                if 'pix_fmt' in columns:
+                    values['pix_fmt'] = 'srt' if codec == 'subrip' else 'ass'
+                existing = self.conn.execute('SELECT guid FROM media_stream WHERE media_guid=? AND filepath=?', (media_guid, path)).fetchone()
+                if existing:
+                    fixes = {name: value for name, value in values.items() if name != 'create_time'}
+                    self.conn.execute('UPDATE media_stream SET ' + ','.join('"'+name+'"=coalesce("'+name+'",?)' for name in fixes) + ' WHERE guid=?', (*fixes.values(), existing['guid']))
+                else:
+                    values = {'guid': uuid.uuid4().hex, **values}
+                    self.conn.execute('INSERT INTO media_stream (' + ','.join('"'+name+'"' for name in values) + ') VALUES (' + ','.join('?' for _ in values) + ')', tuple(values.values()))
             return self.conn.total_changes - before
 
     # ---------- 写入 ----------

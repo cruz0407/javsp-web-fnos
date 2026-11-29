@@ -1357,6 +1357,17 @@ def _prepare_tasks(
                     decisions.append(decision)
                     if on_decision:
                         on_decision(decision)
+                    if decision['state'] in ('complete', 'repair') and config_data.get('summarizer', {}).get('download_subtitles', True):
+                        from .subtitles import sync_subtitles
+
+                        from .subtitles import _PART
+                        identifier = decision.get('identity') or paths[0].stem
+                        if not _PART.search(paths[0].stem):
+                            messages = sync_subtitles([(identifier, list(map(str, paths)))])
+                        else:
+                            messages = []
+                        for message in messages:
+                            progress(len(video_files), message)
                     progress(len(video_files), decision['label'] + '：' + paths[0].name + ' · ' + decision['reason'])
                     if decision['state'] == 'repair':
                         from .artwork_repair import make_task
