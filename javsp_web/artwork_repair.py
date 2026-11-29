@@ -12,8 +12,12 @@ running_jobs=set()
 
 
 def make_task(paths,preset_id,batch_id,source,decision,config=None):
+    artwork = decision.get('artwork') or {}
+    output = {key: artwork.get(key, '') for key in ('fanart_file', 'poster_file')}
+    output['save_dir'] = str(Path(paths[0]).parent)
     return {'id':uuid.uuid4().hex[:12],'task_type':'artwork_repair','name':'补图：'+Path(paths[0]).name,'file_name':Path(paths[0]).name,
             'input_directory':str(paths[0]),'input_files':list(map(str,paths)),'preset_id':preset_id,'preset_name':preset_id,
+            'image_output': output,
             'batch_id':batch_id,'task_concurrency':1,'source':source,'status':'queued','created_at':now_iso(),
             'log_tail':[decision['reason']],'incremental_reason':decision['reason'],'size_bytes':0,
             'incremental_config':{'summarizer':{'extra_fanarts':{'enabled':(config or {}).get('summarizer',{}).get('extra_fanarts',{}).get('enabled',True)}}}}

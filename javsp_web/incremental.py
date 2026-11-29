@@ -148,8 +148,12 @@ class Inspector:
                     target=Path(artwork[name])
                     if target.resolve().parent!=video.parent.resolve():return finish('review','历史图片目标不在影片目录内，需人工确认')
                     required.append(target)
-                if self.config.get('summarizer',{}).get('extra_fanarts',{}).get('enabled',True):
-                    required.extend(video.parent/'extrafanart'/f'{i}.png' for i,_ in enumerate(artwork.get('preview_pics') or []))
+                if self.config.get('summarizer', {}).get('extra_fanarts', {}).get('enabled', True):
+                    gallery = video.parent / 'extrafanart'
+                    has_stills = any(self.image_ok(path) for path in gallery.glob('*')
+                                     if path.suffix.lower() in {'.jpg', '.jpeg', '.png', '.webp'})
+                    if not has_stills:
+                        required.extend(gallery / f'{i}.png' for i, _ in enumerate(artwork.get('preview_pics') or []))
             else:
                 movie_keys={movie_file_key(p) for p in self.entries(video.parent) if p.suffix.casefold() in VIDEO_EXTENSIONS}
                 isolated=len(movie_keys)==1

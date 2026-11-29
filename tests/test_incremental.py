@@ -102,6 +102,22 @@ class IncrementalTests(unittest.TestCase):
         (self.folder/'XYZ-789.nfo').write_text('<movie><title>Other</title></movie>')
         self.assertEqual(self.decide()['state'],'new')
 
+    def test_valid_gallery_needs_no_numbered_still_repair(self):
+        from javsp_web import media_index
+
+        self.nfo(); self.images(); self.decide()
+        record = media_index.lookup(self.video)
+        record['artwork'] = {'fanart_file': str(self.folder / 'fanart.jpg'),
+                             'poster_file': str(self.folder / 'poster.jpg'),
+                             'preview_pics': ['https://example.test/still']}
+        media_index.save(record)
+        gallery = self.folder / 'extrafanart'
+        gallery.mkdir()
+        (gallery / 'existing.jpg').write_bytes(b'broken image')
+        self.assertEqual(self.decide()['state'], 'repair')
+        Image.new('RGB', (32, 48), 'blue').save(gallery / 'existing.jpg')
+        self.assertEqual(self.decide()['state'], 'complete')
+
     def test_repair_obeys_disabled_extra_fanart_preset(self):
         from javsp_web import media_index
         from javsp_web.artwork_repair import repair
