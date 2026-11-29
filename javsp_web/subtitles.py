@@ -74,6 +74,10 @@ def _cat_candidates(identifier):
 
     pages = dict.fromkeys(matching_links(_cat_links(_CAT_ROOT, {'search': identifier}), 'html'))
     if not pages:
+        pages = dict.fromkeys(matching_links(_cat_links(_CAT_ROOT, {'search': identifier.lower()}), 'html'))
+    if not pages:
+        pages = dict.fromkeys(matching_links(_cat_links(_CAT_ROOT, {'search': identifier, 'show': 1000}), 'html'))
+    if not pages:
         pages = dict.fromkeys(matching_links(_cat_links(_CAT_ROOT + 'index.php', {'search': identifier}), 'html'))
     seen = set()
     for page in list(pages)[:5]:

@@ -13,15 +13,18 @@ class SubtitleTests(unittest.TestCase):
             video = Path(root) / 'ABC-123.mp4'
             video.touch()
             pages = [Mock(status_code=200, content=body) for body in (
+                b'<a href="subs/1/OTHER-123.html">Recommendations</a>',
                 b'<a href="subs/1/ABC-123.html">Film</a>',
                 b'<a href="/subs/1/ABC-123-en.srt">English</a><a href="/subs/1/ABC-123-zh-CN.srt">Chinese</a>',
             )]
             text = '1\n00:00:01,000 --> 00:00:02,000\n中文字幕\n'
             with patch.object(subtitles, '_search', return_value=[]), \
-                 patch.object(subtitles.requests, 'get', side_effect=pages), \
+                 patch.object(subtitles.requests, 'get', side_effect=pages) as get, \
                  patch.object(subtitles, '_download', return_value=text) as download, \
                  patch.object(subtitles, '_refresh', return_value=1):
                 messages = subtitles.sync_subtitles([('ABC-123', [str(video)])])
+            self.assertEqual([call.kwargs['params'] for call in get.call_args_list[:2]],
+                             [{'search': 'ABC-123'}, {'search': 'abc-123'}])
             download.assert_called_once_with('https://www.subtitlecat.com/subs/1/ABC-123-zh-CN.srt', '.srt')
             self.assertEqual(video.with_suffix('.srt').read_text(encoding='utf-8'), text)
             self.assertIn('字幕已下载：ABC-123.srt（Subtitle Cat）', messages)
