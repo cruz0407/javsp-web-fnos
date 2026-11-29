@@ -168,6 +168,14 @@ class Inspector:
             result['artwork']=artwork
             poster = required[1] if artwork.get('fanart_file') and artwork.get('poster_file') else required[0]
             result['catalog_cover'] = str(poster) if self.image_ok(poster) else ''
+            from .tasks import _fanart_paths
+
+            result['availability'] = {
+                'nfo': True,
+                'poster': bool(result['catalog_cover']),
+                'fanart': self.image_ok(required[0] if artwork.get('fanart_file') and artwork.get('poster_file') else required[1]),
+                'stills': len(_fanart_paths(str(video), {'save_dir': str(video.parent)})),
+            }
             if missing:
                 cover_missing=any(Path(p).parent==video.parent for p in missing)
                 can_cover=not cover_missing or bool(artwork.get('cover_urls')) or (artwork.get('fanart_file') and self.image_ok(artwork['fanart_file']) and missing==[artwork.get('poster_file')])
@@ -187,7 +195,6 @@ class Inspector:
         return 'indexed-' + hashlib.sha256(media_index.key(video).encode()).hexdigest()[:24]
 
     def index_discovery(self, decision):
-        from .tasks import _fanart_paths
         from .task_store import catalog_discovery
 
         video = Path(decision['files'][0])
@@ -198,7 +205,7 @@ class Inspector:
         catalog_discovery({
             'id': film_id, 'status': 'succeeded', 'input_directory': str(video),
             'input_files': decision['files'], 'title': meta['title'], 'cover_count': int(bool(cover)),
-            'fanart_count': len(_fanart_paths(str(video), {'save_dir': str(video.parent)})),
+            'fanart_count': decision['availability']['stills'],
             'artwork_override': {'cover': [cover] if cover else []},
             'progress': {'metadata': {'dvdid': meta['number'], 'title': meta['title'],
                          'actress': [name.text for name in root.findall('actor/name') if name.text],
@@ -214,7 +221,7 @@ class Inspector:
             scope = json.dumps(sorted(media_index.key(p) for p in paths))
             extra = self.config.get('summarizer', {}).get('extra_fanarts', {}).get('enabled', True)
             try:
-                signature = json.dumps([extra, self.directory_signature(folder)])
+                signature = json.dumps([2, extra, self.directory_signature(folder)])
                 existing = media_index.scan_cache(scope, signature)
                 if existing is not None:
                     from .task_store import catalog_artwork_record
@@ -235,7 +242,7 @@ class Inspector:
                 signature = None
         if signature is not None and decision['state'] == 'complete':
             try:
-                if signature == json.dumps([extra, self.directory_signature(folder)]):
+                if signature == json.dumps([2, extra, self.directory_signature(folder)]):
                     media_index.scan_cache(scope, signature, decision)
             except (OSError, sqlite3.Error):
                 pass

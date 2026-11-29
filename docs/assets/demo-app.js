@@ -2374,12 +2374,33 @@ function syncTaskExpansion(tasks) {
   });
 }
 
+function scanDetailsMarkup(scan = {}) {
+  const fields = [['nfo', 'NFO'], ['poster', '海报'], ['fanart', '背景图'], ['stills', '剧照'], ['subtitles', '外挂字幕']];
+  const totals = fields.map(([key, label]) => {
+    const counts = scan.availability_counts?.[key];
+    if (!counts) return '';
+    return `<li>${label} · 有 ${Number(counts.present)} · 缺 ${Number(counts.missing)} · 待确认 ${Number(counts.unknown)}</li>`;
+  }).join('');
+  const rows = [...(scan.decisions || [])].sort((a, b) =>
+    Number(fields.some(([key]) => b.availability?.[key] === false || b.availability?.[key] === 0)) -
+    Number(fields.some(([key]) => a.availability?.[key] === false || a.availability?.[key] === 0)));
+  const details = rows.map(row => {
+    const cells = fields.map(([key]) => {
+      const value = row.availability?.[key];
+      return `<td>${value === undefined ? '待确认' : !value ? '<strong>缺失</strong>' : value === true ? '有' : Number(value)}</td>`;
+    }).join('');
+    return `<tr><th scope="row" title="${escapeHtml(row.path || '')}">${escapeHtml(row.name || '')}</th>${cells}<td>${escapeHtml(row.label || '')}<br>${escapeHtml(row.reason || '')}</td></tr>`;
+  }).join('');
+  const header = fields.map(([, label]) => `<th scope="col">${label}</th>`).join('');
+  return `${totals ? `<ul>${totals}</ul>` : ''}${details ? `<div style="overflow-x:auto"><table><thead><tr><th scope="col">影片</th>${header}<th scope="col">处理结果</th></tr></thead><tbody>${details}</tbody></table></div>` : '<p class="muted">暂无智能增量明细</p>'}${scan.decisions_total > rows.length ? `<p class="muted">显示 ${rows.length} / ${Number(scan.decisions_total)} 部影片</p>` : ''}`;
+}
+
 function scanTaskCard(task) {
   const id = escapeHtml(task.id);
   const active = ['queued', 'running'].includes(task.status);
   const labels = { queued: '等待扫描', running: '扫描中', succeeded: '扫描完成', failed: '扫描失败', cancelled: '扫描已取消' };
   const stop = active ? "<button class=\"button secondary task-stop\" type=\"button\" onclick=\"cancelTask('" + id + "')\">停止扫描</button>" : '';
-  return '<article class="task-card" data-task-card="' + id + '"><div class="task-card-head"><div class="task-card-title"><strong>' + escapeHtml(taskDisplayName(task)) + '</strong><div class="task-path">路径：' + escapeHtml(task.input_directory) + '</div><p role="status">' + escapeHtml(task.scan?.message || '等待扫描') + '</p><p class="muted">发现 ' + Number(task.scan?.discovered_files || 0) + ' 个文件 · 创建 ' + Number(task.scan?.created_tasks || 0) + ' 个影片任务</p></div><div class="task-card-tools"><span class="badge ' + escapeHtml(task.status) + '">' + (labels[task.status] || '') + '</span><button class="icon-button" type="button" data-inspect-task="' + id + '">日志</button>' + stop + '<button class="task-delete" type="button" data-delete-task="' + id + '"' + (active ? ' disabled' : '') + '>删除</button></div></div></article>';
+  return '<article class="task-card" data-task-card="' + id + '"><div class="task-card-head"><div class="task-card-title"><strong>' + escapeHtml(taskDisplayName(task)) + '</strong><div class="task-path">路径：' + escapeHtml(task.input_directory) + '</div><p role="status">' + escapeHtml(task.scan?.message || '等待扫描') + '</p><p class="muted">发现 ' + Number(task.scan?.discovered_files || 0) + ' 个文件 · 创建 ' + Number(task.scan?.created_tasks || 0) + ' 个影片任务</p></div><div class="task-card-tools"><span class="badge ' + escapeHtml(task.status) + '">' + (labels[task.status] || '') + '</span><button class="icon-button" type="button" data-inspect-task="' + id + '">日志</button>' + '<button class="icon-button" type="button" data-task-detail="' + id + '">详细结果</button>' + stop + '<button class="task-delete" type="button" data-delete-task="' + id + '"' + (active ? ' disabled' : '') + '>删除</button></div></div></article>';
 }
 
 function taskCard(task) {
@@ -2478,7 +2499,7 @@ async function openTaskDetail(taskId, background = false) {
   const editButton = document.querySelector('#task-detail-dialog > .film-detail-shell > .panel-heading [data-edit-task-metadata]');
   if (editButton) editButton.hidden = task.task_type === 'scan' || state.taskMetadataEditing;
   if (task.task_type === 'scan') {
-    $('#task-detail-content').innerHTML = '<p role="status">' + escapeHtml(task.scan?.message || '') + '</p><p class="muted">扫描完成后，影片任务会出现在任务队列中。停止扫描仅停止继续创建任务。</p><pre class="task-log">' + escapeHtml((task.log_tail || []).join('\n')) + '</pre>';
+    $('#task-detail-content').innerHTML = `<p role="status">${escapeHtml(task.scan?.message || '')}</p>${scanDetailsMarkup(task.scan)}<details><summary>扫描日志</summary><pre class="task-log">${escapeHtml((task.log_tail || []).join('\n'))}</pre></details>`;
     return;
   }
   const metadata = task.progress?.metadata || {};

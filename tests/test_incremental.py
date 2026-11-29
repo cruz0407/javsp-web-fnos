@@ -102,6 +102,17 @@ class IncrementalTests(unittest.TestCase):
         (self.folder/'XYZ-789.nfo').write_text('<movie><title>Other</title></movie>')
         self.assertEqual(self.decide()['state'],'new')
 
+    def test_scan_availability_records_missing_poster_and_existing_stills(self):
+        from javsp_web.incremental import Inspector
+
+        self.nfo(); self.images()
+        (self.folder / 'poster.jpg').unlink()
+        gallery = self.folder / 'extrafanart'
+        gallery.mkdir()
+        Image.new('RGB', (32, 48), 'blue').save(gallery / 'still.jpg')
+        result = Inspector().classify_group([self.video], cached=True)
+        self.assertEqual(result['availability'], {'nfo': True, 'poster': False, 'fanart': True, 'stills': 1})
+
     def test_valid_gallery_needs_no_numbered_still_repair(self):
         from javsp_web import media_index
 

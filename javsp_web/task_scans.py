@@ -72,12 +72,25 @@ def run_scan(task: dict) -> None:
     last_progress = 0.0
     from collections import Counter
     decisions=[];counts=Counter()
+    availability_counts = Counter()
+    fields = ('nfo', 'poster', 'fanart', 'stills', 'subtitles')
 
     def decision(item):
         counts[item['state']]+=1
-        if len(decisions)<200:
-            decisions.append({k:item.get(k) for k in ('path','name','state','label','reason','files')})
-        task['scan'].update(incremental_counts=dict(counts),decisions=decisions,decisions_total=sum(counts.values()))
+        availability = {**(item.get('availability') or {})}
+        if item['state'] == 'new':
+            availability.setdefault('nfo', False)
+        if 'subtitles' in item:
+            availability['subtitles'] = len(item['subtitles'])
+        for field in fields:
+            status = 'unknown' if field not in availability else 'present' if availability[field] else 'missing'
+            availability_counts[field, status] += 1
+        if len(decisions) < 200:
+            decisions.append({k: item.get(k) for k in ('path', 'name', 'state', 'label', 'reason', 'files')}
+                             | {'availability': availability, 'subtitles': item.get('subtitles', [])})
+        task['scan'].update(incremental_counts=dict(counts), decisions=decisions, decisions_total=sum(counts.values()),
+                            availability_counts={field: {status: availability_counts[field, status]
+                                for status in ('present', 'missing', 'unknown')} for field in fields})
 
     def check_cancelled():
         if task_id in tasks._cancelled_tasks or task_id in tasks._deleted_tasks:

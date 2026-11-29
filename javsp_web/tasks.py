@@ -1356,8 +1356,6 @@ def _prepare_tasks(
             for paths, decision in checks:
                 if decision is not None:
                     decisions.append(decision)
-                    if on_decision:
-                        on_decision(decision)
                     if decision['state'] in ('complete', 'repair') and config_data.get('summarizer', {}).get('download_subtitles', True):
                         from .subtitles import sync_subtitles
 
@@ -1373,6 +1371,10 @@ def _prepare_tasks(
                         else:
                             for message in messages:
                                 progress(len(video_files), message)
+                    if on_decision:
+                        from .subtitles import local_subtitles
+
+                        on_decision({**decision, 'subtitles': local_subtitles({'input_files': paths})})
                     progress(len(video_files), decision['label'] + '：' + paths[0].name + ' · ' + decision['reason'])
                     if decision['state'] == 'repair':
                         from .artwork_repair import make_task
