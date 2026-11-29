@@ -18,6 +18,31 @@ from javsp_web import tasks
 
 
 class CoverProgressTests(unittest.TestCase):
+    def test_landscape_crop_is_rotated_clockwise(self):
+        tree = ast.parse((ROOT / 'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
+        function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'process_poster')
+        config = SimpleNamespace(summarizer=SimpleNamespace(cover=SimpleNamespace(
+            crop=SimpleNamespace(on_id_pattern=[]), add_label=False)))
+        namespace = dict(Movie=object, Image=Image, Cfg=lambda: config,
+                         get_cropper=lambda _: SimpleNamespace(crop=lambda image: image.crop((0, 0, 2, 2))))
+        exec(compile(ast.Module(body=[function], type_ignores=[]), 'poster-test', 'exec'), namespace)
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / 'fanart.png'
+            target = Path(temporary) / 'poster.png'
+            image = Image.new('RGB', (17, 10), 'black')
+            image.putpixel((0, 0), (255, 0, 0))
+            image.save(source)
+            movie = SimpleNamespace(info=SimpleNamespace(uncensored=False, label='TEST-001'),
+                                    data_src='normal', fanart_file=source, poster_file=target)
+            namespace['process_poster'](movie)
+            with Image.open(target) as poster:
+                self.assertEqual(poster.size, (10, 17))
+                self.assertEqual(poster.getpixel((9, 0)), (255, 0, 0))
+            Image.new('RGB', (16, 10), 'black').save(source)
+            namespace['process_poster'](movie)
+            with Image.open(target) as poster:
+                self.assertEqual(poster.size, (2, 2))
+
     def run_scraper(self, folder, extension, poster_error=False, move_files=False, preview_pics=None):
         from javsp.datatype import Movie
         (folder / 'TEST-001.mp4').write_bytes(b'video')

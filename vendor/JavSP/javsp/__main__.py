@@ -530,6 +530,8 @@ SUBTITLE_MARK_FILE = Image.open(os.path.abspath(resource_path('image/sub_mark.pn
 UNCENSORED_MARK_FILE = Image.open(os.path.abspath(resource_path('image/unc_mark.png')))
 
 def process_poster(movie: Movie):
+    from PIL import ImageOps
+
     def should_use_ai_crop_match(label):
         for r in Cfg().summarizer.cover.crop.on_id_pattern:
             if re.match(r, label):
@@ -541,8 +543,12 @@ def process_poster(movie: Movie):
        should_use_ai_crop_match(movie.info.label.upper())):
         crop_engine = Cfg().summarizer.cover.crop.engine
     cropper = get_cropper(crop_engine)
-    fanart_image = Image.open(movie.fanart_file)
-    fanart_cropped = cropper.crop(fanart_image)
+    with Image.open(movie.fanart_file) as fanart_image:
+        oriented = ImageOps.exif_transpose(fanart_image)
+        if oriented.width * 10 >= oriented.height * 17:
+            fanart_cropped = oriented.transpose(Image.Transpose.ROTATE_270)
+        else:
+            fanart_cropped = cropper.crop(oriented)
 
     if Cfg().summarizer.cover.add_label:
         if movie.hard_sub:
