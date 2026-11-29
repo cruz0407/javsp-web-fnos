@@ -13,6 +13,10 @@ _SRT_TIMING = re.compile(r'^\d{2}:\d{2}:\d{2},\d{3}\s+-->\s+\d{2}:\d{2}:\d{2},\d
 _ASS_DIALOGUE = re.compile(r'^Dialogue:\s*\d+,\d+:\d{2}:\d{2}\.\d{2},\d+:\d{2}:\d{2}\.\d{2},', re.M | re.I)
 
 
+def _search_identifier(identifier):
+    return re.sub(r'^([A-Z]{2,12})(\d{2,8})$', r'\1-\2', identifier.strip().upper())
+
+
 def _search(identifier):
     response = requests.get(_SEARCH_URL, params={'gcid': '', 'cid': '', 'name': identifier}, timeout=8)
     response.raise_for_status()
@@ -30,12 +34,15 @@ def _download(url, extension):
             content.extend(chunk)
             if len(content) > limit:
                 raise ValueError('字幕文件过大')
-    for encoding in ('utf-8-sig', 'gb18030', 'big5'):
+    encodings = ('utf-16',) if content.startswith((b'\xff\xfe', b'\xfe\xff')) else ('utf-8-sig', 'gb18030', 'big5')
+    for encoding in encodings:
         try:
             text = content.decode(encoding)
         except UnicodeDecodeError:
             continue
         text = text.replace('\r\n', '\n').replace('\r', '\n')
+        if re.search(r'[\uFFFD\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]|[ÃÂ][\u0080-\u00bf]|\?{3,}', text):
+            raise ValueError('字幕内容含疑似乱码')
         if extension == '.srt' and _SRT_TIMING.search(text):
             return text
         if extension == '.ass' and '[events]' in text.lower() and _ASS_DIALOGUE.search(text):
@@ -43,7 +50,7 @@ def _download(url, extension):
     raise ValueError(f'字幕文件不是有效的 {extension[1:].upper()}')
 
 
-def _candidate(identifier, candidates):
+def _candidates(identifier, candidates):
     parts = re.split(r'[-_ ]+', identifier)
     pattern = re.compile(r'(?<![a-z0-9])' + r'[-_ ]*'.join(map(re.escape, parts)) + r'(?![a-z0-9])', re.I)
     matches = {}
@@ -59,11 +66,7 @@ def _candidate(identifier, candidates):
         extension = '.' + extension.lower().lstrip('.')
         if extension in _SYNC_EXTENSIONS and parsed.scheme == 'https' and parsed.netloc == 'subtitle.v.geilijiasu.com':
             matches[url] = extension
-    for extension in _SYNC_EXTENSIONS:
-        urls = [url for url, ext in matches.items() if ext == extension]
-        if len(urls) == 1:
-            return urls[0], extension
-    return next(iter(matches.items()), None)
+    return sorted(matches.items(), key=lambda item: item[1] != '.ass')
 
 
 def local_subtitles(task):
@@ -123,15 +126,24 @@ def sync_subtitles(movies, *, staging=None):
                 if any(video.with_suffix(ext).is_file() for ext in _SYNC_EXTENSIONS):
                     videos.append(video)
                 continue
-            candidate = _candidate(identifier, _search(identifier))
-            if candidate is None:
+            identifier = _search_identifier(identifier)
+            candidates = _candidates(identifier, _search(identifier))
+            if not candidates:
                 messages.append(f'字幕跳过：{identifier} 没有匹配的中文 SRT 或 ASS')
                 continue
-            url, extension = candidate
+            for url, extension in candidates:
+                try:
+                    text = _download(url, extension)
+                except (ValueError, requests.RequestException) as exc:
+                    messages.append(f'字幕候选已跳过：{identifier} {extension}（{exc}）')
+                    continue
+                break
+            else:
+                messages.append(f'字幕下载失败：{identifier} 所有候选均无法下载或校验')
+                continue
             destination = video.with_suffix(extension)
             if staging is not None:
                 destination = Path(staging) / destination.name
-            text = _download(url, extension)
             with destination.open('x', encoding='utf-8', newline='\n') as output:
                 output.write(text)
             videos.append(video)

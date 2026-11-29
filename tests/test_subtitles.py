@@ -38,14 +38,40 @@ class SubtitleTests(unittest.TestCase):
                 scan.assert_called_once_with([video])
                 self.assertIn('飞牛字幕已登记 1 条', messages)
 
-    def test_selects_unique_ass_when_srt_versions_are_ambiguous(self):
+    def test_ass_candidates_rank_before_srt(self):
         from javsp_web import subtitles
 
         base = 'https://subtitle.v.geilijiasu.com/'
         candidates = [{'name': 'IPX-216.' + ext, 'url': base + filename, 'languages': ['简体']}
                       for ext, filename in [('srt', 'first.srt'), ('srt', 'second.srt'), ('ass', 'track.ass')]]
-        self.assertEqual(subtitles._candidate('IPX-216', candidates), (base + 'track.ass', '.ass'))
-        self.assertEqual(subtitles._candidate('IPX-216', candidates[:2]), (base + 'first.srt', '.srt'))
+        self.assertEqual(subtitles._candidates('IPX-216', candidates),
+                         [(base + 'track.ass', '.ass'), (base + 'first.srt', '.srt'), (base + 'second.srt', '.srt')])
+
+    def test_incremental_id_tries_next_ass_after_garbled_candidate(self):
+        from javsp_web import subtitles
+
+        base = 'https://subtitle.v.geilijiasu.com/'
+        candidates = [{'name': 'IPX-216.' + ext, 'url': base + name, 'languages': ['简体']}
+                      for ext, name in [('srt', 'ok.srt'), ('ass', 'bad.ass'), ('ass', 'ok.ass')]]
+        with tempfile.TemporaryDirectory() as root:
+            video = Path(root) / 'IPX-216.mp4'
+            video.touch()
+
+            def get(url, **kwargs):
+                from unittest.mock import MagicMock
+                response = MagicMock(status_code=200)
+                response.__enter__.return_value = response
+                dialogue = '坏\ufffd' if url.endswith('bad.ass') else '中文字幕'
+                response.iter_content.return_value = [f'[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{dialogue}'.encode()]
+                return response
+
+            with patch.object(subtitles, '_search', return_value=candidates) as search, \
+                 patch.object(subtitles.requests, 'get', side_effect=get) as download, \
+                 patch.object(subtitles, '_refresh', return_value=1):
+                subtitles.sync_subtitles([('ipx216', [str(video)])])
+            search.assert_called_once_with('IPX-216')
+            self.assertEqual([call.args[0] for call in download.call_args_list], [base + 'bad.ass', base + 'ok.ass'])
+            self.assertIn('中文字幕', video.with_suffix('.ass').read_text(encoding='utf-8'))
 
     def test_existing_subtitle_and_split_movie_do_not_trigger_download(self):
         from javsp_web import subtitles
