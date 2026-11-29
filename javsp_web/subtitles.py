@@ -73,9 +73,15 @@ def _cat_candidates(identifier):
                 yield url
 
     pages = dict.fromkeys(matching_links(_cat_links(_CAT_ROOT, {'search': identifier}), 'html'))
+    if not pages:
+        pages = dict.fromkeys(matching_links(_cat_links(_CAT_ROOT + 'index.php', {'search': identifier}), 'html'))
     seen = set()
     for page in list(pages)[:5]:
-        for url in matching_links(_cat_links(page), 'srt'):
+        try:
+            links = _cat_links(page)
+        except (ValueError, requests.RequestException):
+            continue
+        for url in matching_links(links, 'srt'):
             if re.search(r'-zh-(?:cn|tw)\.srt$', urlsplit(url).path, re.I) and url not in seen:
                 seen.add(url)
                 yield url, '.srt', False
