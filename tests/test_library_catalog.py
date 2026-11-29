@@ -94,6 +94,8 @@ class LibraryIntegrationTests(unittest.TestCase):
             self.assertEqual(page['total'], 1)
             self.assertEqual(page['items'][0]['id'], 'ABC-123')
             self.assertEqual(library.overview_groups('all', 0, 12, '', [])['all']['count'], 1)
+            self.assertIsNone(task_store.catalog_detail('IPZ-921'))
+            self.assertIsNotNone(task_store.catalog_detail('ABC-123'))
 
     def test_completed_scrape_persists_stills_without_progress_events(self):
         from javsp_web import task_store

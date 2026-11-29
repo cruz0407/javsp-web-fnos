@@ -1,7 +1,6 @@
 """Overview combines the durable local catalog with bound media libraries."""
 import re
 import copy
-import stat
 from pathlib import Path
 from . import media, task_store
 from .avatars import avatar_directory
@@ -49,7 +48,7 @@ def _merge_keys(item, movie):
             refs.append(reference)
 
 
-def _available_local_items(items):
+def _available_local_items(items, deleted_ids):
     from .fnos_bridge.manager import manager
     from .scrape_status import VIDEO_EXTENSIONS
 
@@ -64,18 +63,24 @@ def _available_local_items(items):
         for path in paths:
             if path not in missing:
                 try:
-                    missing[path] = not stat.S_ISREG(path.stat().st_mode)
+                    path.stat()
+                    missing[path] = False
                 except FileNotFoundError:
                     missing[path] = True
                 except OSError:
                     missing[path] = False
         if not all(missing[path] for path in paths):
             yield item
+        else:
+            deleted_ids.append(item['id'])
 
 
 def _collection(libraries):
     local = task_store.catalog()
-    local['items'] = list(_available_local_items(copy.deepcopy(local['items'])))
+    deleted_ids = []
+    local['items'] = list(_available_local_items(copy.deepcopy(local['items']), deleted_ids))
+    if deleted_ids:
+        task_store.delete_catalog_entries(deleted_ids)
     remote, errors = media.catalog_movies()
     items, aliases, histories = [], {}, {}
     recorded = {}
