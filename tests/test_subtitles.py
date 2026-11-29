@@ -45,7 +45,31 @@ class SubtitleTests(unittest.TestCase):
         candidates = [{'name': 'IPX-216.' + ext, 'url': base + filename, 'languages': ['简体']}
                       for ext, filename in [('srt', 'first.srt'), ('srt', 'second.srt'), ('ass', 'track.ass')]]
         self.assertEqual(subtitles._candidates('IPX-216', candidates),
-                         [(base + 'track.ass', '.ass'), (base + 'first.srt', '.srt'), (base + 'second.srt', '.srt')])
+                         [(base + 'track.ass', '.ass', False), (base + 'first.srt', '.srt', False), (base + 'second.srt', '.srt', False)])
+
+    def test_chinese_filename_used_when_language_metadata_is_empty(self):
+        from javsp_web import subtitles
+
+        base = 'https://subtitle.v.geilijiasu.com/'
+        names = ['MKMP-770-subtitlenexus-sakura-2606-ja-demo.srt', 'MKMP-770-zh-CN.srt']
+        candidates = [{'name': name, 'url': base + name, 'languages': ['']} for name in names]
+        self.assertEqual(subtitles._candidates('MKMP-770', candidates), [(base + names[1], '.srt', False)])
+
+    def test_untagged_srt_requires_chinese_dialogue(self):
+        from javsp_web import subtitles
+
+        base = 'https://subtitle.v.geilijiasu.com/'
+        candidates = [{'name': 'MKMP-770.srt', 'url': base + name} for name in ('first.srt', 'second.srt')]
+        timing = '1\n00:00:01,000 --> 00:00:02,000\n'
+        chinese = '今天我們一起去看電影然後回家。'
+        with tempfile.TemporaryDirectory() as root:
+            video = Path(root) / 'MKMP-770.mp4'
+            video.touch()
+            with patch.object(subtitles, '_search', return_value=candidates), \
+                 patch.object(subtitles, '_download', side_effect=[timing + '今日は映画を見に行きます。', timing + chinese]), \
+                 patch.object(subtitles, '_refresh', return_value=1):
+                subtitles.sync_subtitles([('MKMP-770', [str(video)])])
+            self.assertEqual(video.with_suffix('.srt').read_text(encoding='utf-8'), timing + chinese)
 
     def test_incremental_id_tries_next_ass_after_garbled_candidate(self):
         from javsp_web import subtitles

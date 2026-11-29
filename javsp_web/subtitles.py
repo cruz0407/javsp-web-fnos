@@ -50,6 +50,18 @@ def _download(url, extension):
     raise ValueError(f'字幕文件不是有效的 {extension[1:].upper()}')
 
 
+def _looks_chinese(text, extension):
+    if extension == '.ass':
+        lines = (line.split(',', 9)[-1] for line in text.splitlines()
+                 if _ASS_DIALOGUE.match(line) and line.count(',') >= 9)
+        dialogue = '\n'.join(lines)
+    else:
+        dialogue = '\n'.join(line for line in text.splitlines() if not _SRT_TIMING.match(line))
+    dialogue = re.sub(r'<[^>]*>|\{[^}]*\}', '', dialogue)
+    return (len(re.findall(r'[\u3400-\u9fff]', dialogue)) >= 12
+            and not re.search(r'[\u3041-\u309f\u30a1-\u30fa\uff66-\uff9f\uac00-\ud7af]', dialogue))
+
+
 def _candidates(identifier, candidates):
     parts = re.split(r'[-_ ]+', identifier)
     pattern = re.compile(r'(?<![a-z0-9])' + r'[-_ ]*'.join(map(re.escape, parts)) + r'(?![a-z0-9])', re.I)
@@ -58,15 +70,25 @@ def _candidates(identifier, candidates):
         name = str(item.get('name') or item.get('filename') or '')
         if not pattern.search(name) or _PART.search(name):
             continue
-        if not any(language in {'简体', '繁体', '中文', '简体中文', '繁体中文'} for language in item.get('languages') or []):
+        languages = {str(language).strip().casefold() for language in item.get('languages') or []} - {''}
+        chinese = {'简体', '繁体', '中文', '简体中文', '繁体中文', 'zh', 'zh-cn', 'zh-tw', 'zh-hans', 'zh-hant'}
+        tagged = bool(re.search(
+            r'(?:^|[._ -])(?:zh(?:[-_](?:cn|tw|hk|hans|hant))?|chs|cht)$', Path(name).stem, re.I
+        ))
+        known_chinese = bool(languages.intersection(chinese)) or (not languages and tagged)
+        if not known_chinese and (languages or re.search(
+            r'(?:^|[._ -])(?:ja|jpn|jp|en|eng|ko|kor|demo)(?:[._ -]|$)', Path(name).stem, re.I
+        )):
             continue
         url = str(item.get('url') or item.get('link') or item.get('download_url') or '').strip()
         parsed = urlsplit(url)
         extension = str(item.get('ext') or Path(name).suffix or Path(parsed.path).suffix)
         extension = '.' + extension.lower().lstrip('.')
         if extension in _SYNC_EXTENSIONS and parsed.scheme == 'https' and parsed.netloc == 'subtitle.v.geilijiasu.com':
-            matches[url] = extension
-    return sorted(matches.items(), key=lambda item: item[1] != '.ass')
+            key = (url, extension)
+            matches[key] = matches.get(key, False) or known_chinese
+    ordered = sorted(matches, key=lambda item: (item[1] != '.ass', not matches[item]))
+    return [(url, extension, not matches[url, extension]) for url, extension in ordered]
 
 
 def local_subtitles(task):
@@ -131,11 +153,14 @@ def sync_subtitles(movies, *, staging=None):
             if not candidates:
                 messages.append(f'字幕跳过：{identifier} 没有匹配的中文 SRT 或 ASS')
                 continue
-            for url, extension in candidates:
+            for url, extension, inspect_language in candidates:
                 try:
                     text = _download(url, extension)
                 except (ValueError, requests.RequestException) as exc:
                     messages.append(f'字幕候选已跳过：{identifier} {extension}（{exc}）')
+                    continue
+                if inspect_language and not _looks_chinese(text, extension):
+                    messages.append(f'字幕候选已跳过：{identifier} {extension}（对白无法确认为中文）')
                     continue
                 break
             else:
