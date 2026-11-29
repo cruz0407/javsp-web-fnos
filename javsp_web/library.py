@@ -1,6 +1,8 @@
 """Overview combines the durable local catalog with bound media libraries."""
 import re
 import copy
+import stat
+from pathlib import Path
 from . import media, task_store
 from .avatars import avatar_directory
 
@@ -47,8 +49,33 @@ def _merge_keys(item, movie):
             refs.append(reference)
 
 
+def _available_local_items(items):
+    from .fnos_bridge.manager import manager
+    from .scrape_status import VIDEO_EXTENSIONS
+
+    roots = [root for path in manager.settings().media_dirs if (root := Path(path)).is_absolute() and root.is_dir()]
+    missing = {}
+    for item in items:
+        paths = [Path(path) for path in item.pop('_video_paths', []) if path]
+        if not paths or any(path.suffix.lower() not in VIDEO_EXTENSIONS or
+                            not any(path.is_relative_to(root) for root in roots) for path in paths):
+            yield item
+            continue
+        for path in paths:
+            if path not in missing:
+                try:
+                    missing[path] = not stat.S_ISREG(path.stat().st_mode)
+                except FileNotFoundError:
+                    missing[path] = True
+                except OSError:
+                    missing[path] = False
+        if not all(missing[path] for path in paths):
+            yield item
+
+
 def _collection(libraries):
     local = task_store.catalog()
+    local['items'] = list(_available_local_items(copy.deepcopy(local['items'])))
     remote, errors = media.catalog_movies()
     items, aliases, histories = [], {}, {}
     recorded = {}
@@ -58,7 +85,7 @@ def _collection(libraries):
     stored = {(_folder(item), _identifier(item)) for item in local['items'] if not item['id'].startswith('indexed-')}
     # Repeated scrapes of the same input and preset can rename the output folder
     # after translation. Keep one representative and every task ID/folder alias.
-    for item in sorted(copy.deepcopy(local['items']), key=lambda x: (x.get('status') == 'succeeded', str(x.get('created_at') or ''), str(x.get('id') or '')), reverse=True):
+    for item in sorted(local['items'], key=lambda x: (x.get('status') == 'succeeded', str(x.get('created_at') or ''), str(x.get('id') or '')), reverse=True):
         if item['id'].startswith('indexed-') and _identifier(item) and (_folder(item), _identifier(item)) in stored:
             continue
         if not item.get('task_ids'):

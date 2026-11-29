@@ -178,8 +178,14 @@ def record(task_id, logs=True):
 
 def catalog():
     with connection() as db:
-        rows = db.execute('SELECT summary FROM library_films')
-        return {'items': [json.loads(row[0]) for row in rows], 'metrics': _metrics(db)}
+        rows = db.execute('''SELECT summary, coalesce(json_extract(payload,'$.file_organizer.organized_files'), '[]'),
+            coalesce(json_extract(payload,'$.input_files'), '[]') FROM library_films''')
+        items = []
+        for summary, organized, inputs in rows:
+            item = json.loads(summary)
+            item['_video_paths'] = json.loads(organized) or json.loads(inputs) or [item.get('input_directory')]
+            items.append(item)
+        return {'items': items, 'metrics': _metrics(db)}
 
 
 def delete_catalog_entries(ids):

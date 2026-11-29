@@ -74,6 +74,27 @@ class LibraryIntegrationTests(unittest.TestCase):
             detail = task(before[0]['id'], {})
             self.assertEqual(detail['progress']['metadata'], before[0]['progress']['metadata'])
 
+    def test_deleted_video_disappears_from_local_library_totals(self):
+        from types import SimpleNamespace
+        from javsp_web import task_store
+
+        for name in ('IPZ-921', 'ABC-123'):
+            folder = self.folder / name
+            folder.mkdir()
+            video = folder / f'{name}.mp4'
+            video.touch()
+            task_store.catalog_discovery({'id': name, 'input_directory': str(video),
+                'progress': {'output': {'save_dir': str(folder)}, 'metadata': {'dvdid': name}}})
+        settings = SimpleNamespace(media_dirs=[str(self.folder)])
+        with patch('javsp_web.fnos_bridge.manager.manager.settings', return_value=settings), \
+             patch.object(media, 'catalog_movies', return_value=([], [])):
+            self.assertEqual(library.overview_page(24, 0, [])['total'], 2)
+            (self.folder / 'IPZ-921' / 'IPZ-921.mp4').unlink()
+            page = library.overview_page(24, 0, [])
+            self.assertEqual(page['total'], 1)
+            self.assertEqual(page['items'][0]['id'], 'ABC-123')
+            self.assertEqual(library.overview_groups('all', 0, 12, '', [])['all']['count'], 1)
+
     def test_completed_scrape_persists_stills_without_progress_events(self):
         from javsp_web import task_store
 
