@@ -2379,21 +2379,41 @@ function scanDetailsMarkup(scan = {}) {
   const totals = fields.map(([key, label]) => {
     const counts = scan.availability_counts?.[key];
     if (!counts) return '';
-    return `<li>${label} · 有 ${Number(counts.present)} · 缺 ${Number(counts.missing)} · 待确认 ${Number(counts.unknown)}</li>`;
+    return `<div class="scan-metric"><span>${label}</span><b>${Number(counts.present)} 部有</b><small>${Number(counts.missing)} 缺失 · ${Number(counts.unknown)} 待确认</small></div>`;
   }).join('');
   const rows = [...(scan.decisions || [])].sort((a, b) =>
     Number(fields.some(([key]) => b.availability?.[key] === false || b.availability?.[key] === 0)) -
     Number(fields.some(([key]) => a.availability?.[key] === false || a.availability?.[key] === 0)));
   const details = rows.map(row => {
+    const missing = fields.filter(([key]) => row.availability?.[key] === false || row.availability?.[key] === 0).map(([key]) => key);
+    const issue = missing.length > 0 || row.state !== 'complete' || fields.some(([key]) => row.availability?.[key] == null);
     const cells = fields.map(([key]) => {
       const value = row.availability?.[key];
-      return `<td>${value === undefined ? '待确认' : !value ? '<strong>缺失</strong>' : value === true ? '有' : Number(value)}</td>`;
+      const status = value == null ? 'unknown' : value ? 'present' : 'missing';
+      return `<td><span class="scan-status ${status}">${value == null ? '待确认' : !value ? '缺失' : value === true ? '有' : Number(value)}</span></td>`;
     }).join('');
-    return `<tr><th scope="row" title="${escapeHtml(row.path || '')}">${escapeHtml(row.name || '')}</th>${cells}<td>${escapeHtml(row.label || '')}<br>${escapeHtml(row.reason || '')}</td></tr>`;
+    return `<tr data-scan-missing="${missing.join(' ')}" data-scan-issue="${issue}"${issue ? '' : ' hidden'}><th scope="row" title="${escapeHtml(row.path || '')}">${escapeHtml(row.name || '')}</th>${cells}<td><b>${escapeHtml(row.label || '')}</b><small>${escapeHtml(row.reason || '')}</small></td></tr>`;
   }).join('');
   const header = fields.map(([, label]) => `<th scope="col">${label}</th>`).join('');
-  return `${totals ? `<ul>${totals}</ul>` : ''}${details ? `<div style="overflow-x:auto"><table><thead><tr><th scope="col">影片</th>${header}<th scope="col">处理结果</th></tr></thead><tbody>${details}</tbody></table></div>` : '<p class="muted">暂无智能增量明细</p>'}${scan.decisions_total > rows.length ? `<p class="muted">显示 ${rows.length} / ${Number(scan.decisions_total)} 部影片</p>` : ''}`;
+  const options = fields.map(([key, label]) => `<option value="${key}">缺少${label}</option>`).join('');
+  const issueCount = rows.filter(row => row.state !== 'complete' || fields.some(([key]) => !row.availability?.[key])).length;
+  return `<section class="scan-report">${totals ? `<div class="scan-metrics">${totals}</div>` : ''}${details ? `<div class="scan-toolbar"><label>筛选影片 <select data-scan-filter><option value="issues" selected>有问题</option><option value="all">全部影片</option>${options}</select></label><span data-scan-count role="status">${issueCount} / ${rows.length} 部</span></div><div class="scan-table"><table><thead><tr><th scope="col">影片</th>${header}<th scope="col">处理结果</th></tr></thead><tbody>${details}</tbody></table></div><p data-scan-empty${issueCount ? ' hidden' : ''}>没有符合条件的影片</p>` : '<p class="muted">暂无智能增量明细</p>'}${scan.decisions_total > rows.length ? `<p class="muted">仅保留 ${rows.length} / ${Number(scan.decisions_total)} 部影片的明细，筛选范围为已保留明细。</p>` : ''}</section>`;
 }
+
+document.addEventListener('change', event => {
+  const select = event.target.closest('[data-scan-filter]');
+  if (!select) return;
+  const report = select.closest('.scan-report');
+  const rows = report.querySelectorAll('[data-scan-issue]');
+  let visible = 0;
+  for (const row of rows) {
+    const filter = select.value;
+    row.hidden = !(filter === 'all' || (filter === 'issues' ? row.dataset.scanIssue === 'true' : row.dataset.scanMissing.split(' ').includes(filter)));
+    if (!row.hidden) visible++;
+  }
+  report.querySelector('[data-scan-count]').textContent = `${visible} / ${rows.length} 部`;
+  report.querySelector('[data-scan-empty]').hidden = visible > 0;
+});
 
 function scanTaskCard(task) {
   const id = escapeHtml(task.id);
