@@ -115,7 +115,8 @@ class Inspector:
                 other_stems={p.stem.casefold() for p in entries if p.suffix.casefold() in VIDEO_EXTENSIONS and p!=video}
                 if any(p.suffix.casefold()=='.nfo' and p.stem.casefold() not in other_stems for p in entries):
                     return finish('review','目录内 NFO 无法唯一对应此视频，请检查影片与资料匹配')
-                if media_index.lookup(video):return finish('review','曾处理的影片缺少 NFO，请检查资料是否被删除')
+                if media_index.lookup(video):
+                    return finish('new', '已刮削影片缺少 NFO，准备重新刮削')
                 return finish('new','没有对应 NFO，准备获取影片资料')
             result['nfo']=str(nfo)
             meta=self.metadata(nfo)

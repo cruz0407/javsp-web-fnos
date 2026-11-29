@@ -237,6 +237,16 @@ class IncrementalScanTests(unittest.TestCase):
         import yaml
         self.assertFalse(yaml.safe_load(Path(scrape['config_path']).read_text(encoding='utf-8'))['scanner']['skip_nfo_dir'])
 
+    def test_scan_queues_indexed_video_after_nfo_is_removed(self):
+        from javsp_web import tasks
+        from javsp_web.incremental import Inspector
+
+        video = self.movie('ABC-123', '<movie><title>Original</title></movie>', True)
+        self.assertEqual(Inspector().classify(video)['state'], 'complete')
+        (video.parent / 'movie.nfo').unlink()
+        prepared = tasks._prepare_tasks(str(video), skip_scraped=True)
+        self.assertEqual([task['input_files'] for task in prepared], [[str(video)]])
+
     def test_force_mode_processes_invalid_existing_nfo(self):
         from javsp_web import tasks
         video=self.movie('ABC-123','<movie/>')
