@@ -95,6 +95,11 @@ def run_scan(task: dict) -> None:
             task["log_tail"] = (task.get("log_tail", []) + [message])[-200:]
             tasks._persist(task)
 
+    def subtitle_messages(messages):
+        with tasks._queue_condition:
+            check_cancelled()
+            task['log_tail'] = (task.get('log_tail', []) + messages)[-200:]
+
     try:
         with tasks._queue_condition:
             check_cancelled()
@@ -105,6 +110,7 @@ def run_scan(task: dict) -> None:
             task["input_directory"], task["preset_id"], input_files=task.get("input_files"),
             batch_id=task_id, on_progress=progress, skip_scraped=bool(task.get("skip_scraped")),
             on_decision=decision,
+            on_subtitle_messages=subtitle_messages,
         )
         # No mount I/O inside this lock. Cancellation and committing children
         # are mutually exclusive; restart sees either the scan or its children.

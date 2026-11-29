@@ -59,7 +59,7 @@ def _cat_links(url, params=None):
     return fromstring(response.content).xpath('//a/@href') if response.content.strip() else []
 
 
-def _cat_candidates(identifier):
+def _cat_candidates(identifier, trace=None):
     pattern = re.compile(r'(?<![a-z0-9])' + re.escape(identifier) + r'(?![a-z0-9])', re.I)
 
     def matching_links(links, suffix):
@@ -72,28 +72,52 @@ def _cat_candidates(identifier):
                     and pattern.search(Path(path).name) and not _PART.search(Path(path).name)):
                 yield url
 
-    pages = dict.fromkeys(matching_links(_cat_links(_CAT_ROOT, {'search': identifier}), 'html'))
-    if not pages:
-        pages = dict.fromkeys(matching_links(_cat_links(_CAT_ROOT, {'search': identifier.lower()}), 'html'))
-    if not pages:
-        pages = dict.fromkeys(matching_links(_cat_links(_CAT_ROOT, {'search': identifier, 'show': 1000}), 'html'))
-    if not pages:
-        pages = dict.fromkeys(matching_links(_cat_links(_CAT_ROOT + 'index.php', {'search': identifier}), 'html'))
+    pages = {}
+    for endpoint, params in (
+        ('', {'search': identifier}),
+        ('', {'search': identifier.lower()}),
+        ('', {'search': identifier, 'show': 1000}),
+        ('index.php', {'search': identifier}),
+    ):
+        label = f'{endpoint or "/"} {params}'
+        try:
+            pages = dict.fromkeys(matching_links(_cat_links(_CAT_ROOT + endpoint, params), 'html'))
+        except (ValueError, requests.RequestException) as exc:
+            if trace is not None:
+                trace.append(f'字幕查询 {identifier} Subtitle Cat {label} 失败（{type(exc).__name__}）')
+            raise
+        if trace is not None:
+            trace.append(f'字幕查询 {identifier} Subtitle Cat {label} 命中 {len(pages)} 个详情页')
+        if pages:
+            break
     seen = set()
     for page in list(pages)[:5]:
         try:
             links = _cat_links(page)
-        except (ValueError, requests.RequestException):
+        except (ValueError, requests.RequestException) as exc:
+            if trace is not None:
+                detail = str(exc) if type(exc) is ValueError else type(exc).__name__
+                trace.append(f'字幕查询 {identifier} Subtitle Cat {urlsplit(page).path} 失败（{detail}）')
             continue
-        for url in matching_links(links, 'srt'):
-            if re.search(r'-zh-(?:cn|tw)\.srt$', urlsplit(url).path, re.I) and url not in seen:
-                seen.add(url)
-                yield url, '.srt', False
+        candidates = [url for url in matching_links(links, 'srt')
+                      if re.search(r'-zh-(?:cn|tw)\.srt$', urlsplit(url).path, re.I) and url not in seen]
+        if trace is not None:
+            trace.append(f'字幕查询 {identifier} Subtitle Cat {urlsplit(page).path} 找到 {len(set(candidates))} 个中文链接')
+        for url in dict.fromkeys(candidates):
+            seen.add(url)
+            yield url, '.srt', False
 
 
-def _source_candidates(identifier, messages):
-    for name, search in (('迅雷', lambda: _candidates(identifier, _search(identifier))),
-                         ('Subtitle Cat', lambda: _cat_candidates(identifier))):
+def _source_candidates(identifier, messages, trace=None):
+    def xunlei_candidates():
+        results = _search(identifier)
+        candidates = _candidates(identifier, results)
+        if trace is not None:
+            trace.append(f'字幕查询 {identifier} 迅雷返回 {len(results)} 条，筛选后 {len(candidates)} 条')
+        return candidates
+
+    for name, search in (('迅雷', xunlei_candidates),
+                         ('Subtitle Cat', lambda: _cat_candidates(identifier, trace))):
         try:
             for candidate in search():
                 yield name, candidate
@@ -181,7 +205,7 @@ def _refresh(videos=None):
         return db.register_subtitles(pairs)
 
 
-def sync_subtitles(movies, *, staging=None):
+def sync_subtitles(movies, *, staging=None, diagnostics=False):
     messages = []
     videos = []
     for identifier, files in movies:
@@ -203,7 +227,7 @@ def sync_subtitles(movies, *, staging=None):
                 continue
             identifier = _search_identifier(identifier)
             found = False
-            for provider, (url, extension, inspect_language) in _source_candidates(identifier, messages):
+            for provider, (url, extension, inspect_language) in _source_candidates(identifier, messages, messages if diagnostics else None):
                 found = True
                 try:
                     text = _download(url, extension)

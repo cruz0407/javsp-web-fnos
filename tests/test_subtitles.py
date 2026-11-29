@@ -22,10 +22,13 @@ class SubtitleTests(unittest.TestCase):
                  patch.object(subtitles.requests, 'get', side_effect=pages) as get, \
                  patch.object(subtitles, '_download', return_value=text) as download, \
                  patch.object(subtitles, '_refresh', return_value=1):
-                messages = subtitles.sync_subtitles([('ABC-123', [str(video)])])
+                messages = subtitles.sync_subtitles([('ABC-123', [str(video)])], diagnostics=True)
             self.assertEqual([call.kwargs['params'] for call in get.call_args_list[:2]],
                              [{'search': 'ABC-123'}, {'search': 'abc-123'}])
             download.assert_called_once_with('https://www.subtitlecat.com/subs/1/ABC-123-zh-CN.srt', '.srt')
+            self.assertIn('字幕查询 ABC-123 迅雷返回 0 条，筛选后 0 条', messages)
+            self.assertTrue(any('命中 0 个详情页' in message for message in messages))
+            self.assertTrue(any('找到 1 个中文链接' in message for message in messages))
             self.assertEqual(video.with_suffix('.srt').read_text(encoding='utf-8'), text)
             self.assertIn('字幕已下载：ABC-123.srt（Subtitle Cat）', messages)
 

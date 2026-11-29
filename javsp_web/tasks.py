@@ -1205,6 +1205,7 @@ def _prepare_tasks(
     on_progress=None,
     skip_scraped: bool = False,
     on_decision=None,
+    on_subtitle_messages=None,
 ) -> list[dict]:
     """Discover and prepare a complete batch before making any child runnable."""
     def progress(count, message):
@@ -1363,11 +1364,15 @@ def _prepare_tasks(
                         from .subtitles import _PART
                         identifier = decision.get('identity') or paths[0].stem
                         if not _PART.search(paths[0].stem):
-                            messages = sync_subtitles([(identifier, list(map(str, paths)))])
+                            messages = sync_subtitles([(identifier, list(map(str, paths)))],
+                                                      diagnostics=on_subtitle_messages is not None)
                         else:
                             messages = []
-                        for message in messages:
-                            progress(len(video_files), message)
+                        if on_subtitle_messages is not None:
+                            on_subtitle_messages(messages)
+                        else:
+                            for message in messages:
+                                progress(len(video_files), message)
                     progress(len(video_files), decision['label'] + '：' + paths[0].name + ' · ' + decision['reason'])
                     if decision['state'] == 'repair':
                         from .artwork_repair import make_task
