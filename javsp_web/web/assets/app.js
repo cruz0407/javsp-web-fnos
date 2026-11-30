@@ -2508,7 +2508,7 @@ async function openTaskDetail(taskId, background = false) {
   if (!dialog.open) dialog.showModal();
   let task;
   try {
-    task = await api(`/api/tasks/${encodeURIComponent(taskId)}`);
+    task = await api(`/api/tasks/${encodeURIComponent(taskId)}`, { cache: 'no-store' });
   } catch (error) {
     if (!background && state.activeTaskDetail === taskId) $('#task-detail-content').innerHTML = `<p class="form-error">${escapeHtml(error.message)}</p>`;
     return;
@@ -4228,6 +4228,16 @@ if (downloadPolicyToggle && downloadPolicyContent) {
     api('/api/runtime').then((runtime) => { state.runtime = runtime; checkForAppUpdate(runtime); }).catch(console.error);
     scheduleGitHubStarInvite();
   } catch (error) { return; }
+  // Keep open detail snapshots independent of task-list polling and its backoff.
+  const pollDetail = async () => {
+    const task = state.detailTask;
+    if (!document.hidden && $('#task-detail-dialog')?.open && !state.taskMetadataEditing) {
+      await openTaskDetail(state.activeTaskDetail, true);
+    }
+    const active = task?.status === 'queued' || task?.status === 'running' || task?.image_retry_running;
+    setTimeout(pollDetail, active ? 1000 : 5000);
+  };
+  setTimeout(pollDetail, 1000);
   let refreshTimer = null;
   let polling = false;
   let failures = 0;
@@ -4239,7 +4249,6 @@ if (downloadPolicyToggle && downloadPolicyContent) {
       const work = [];
       if (['overview', 'scrape'].includes(view)) work.push(loadTasks());
       if (view === 'scrape') work.push(workspaceController?.refresh());
-      if ($('#task-detail-dialog')?.open && !state.taskMetadataEditing) work.push(openTaskDetail(state.activeTaskDetail, true));
       if (view === 'downloads') work.push(loadDownloads());
       if (view === 'auto-scrape') work.push(loadAutoScrapeSchedules());
       if (view === 'settings') work.push(loadUpdateSettings(false));

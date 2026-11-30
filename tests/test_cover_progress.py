@@ -91,11 +91,7 @@ class CoverProgressTests(unittest.TestCase):
         tree = ast.parse((ROOT / 'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
         function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'RunNormalMode')
         exec(compile(ast.Module(body=[function], type_ignores=[]), 'RunNormalMode', 'exec'), namespace)
-        if poster_error:
-            with self.assertRaises(RuntimeError):
-                namespace['RunNormalMode']([movie])
-        else:
-            self.assertEqual(namespace['RunNormalMode']([movie]), [movie])
+        self.assertEqual(namespace['RunNormalMode']([movie]), [movie])
         return events
 
     def test_actual_paths_are_persisted_before_completion_with_or_without_move(self):

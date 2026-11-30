@@ -1366,10 +1366,11 @@ def _film_detail(task_id: str) -> dict | None:
 
 
 @app.get("/api/tasks/{task_id}")
-def task(task_id: str, _: dict = Depends(current_user)) -> dict:
+def task(task_id: str, response: Response, _: dict = Depends(current_user)) -> dict:
     item = _film_detail(task_id)
     if not item:
         raise HTTPException(status_code=404, detail="任务不存在")
+    response.headers['Cache-Control'] = 'no-store'
     return item
 
 
