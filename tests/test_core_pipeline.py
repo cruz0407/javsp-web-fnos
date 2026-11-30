@@ -18,7 +18,7 @@ from javsp.nfo import write_nfo
 
 
 class CorePipelineTests(unittest.TestCase):
-    def run_pipeline(self,move,policy='never',publish_fail=False,nfo_fail=False,parallel=False):
+    def run_pipeline(self,move,policy='never',publish_fail=False,nfo_fail=False,parallel=False,live=False,cover_fail=False):
         self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
         incoming=self.root/'incoming';incoming.mkdir();source=incoming/'TEST-001.mp4';source.write_bytes(b'video')
         output=self.root/'output' if move else incoming;output.mkdir(exist_ok=True)
@@ -35,6 +35,9 @@ class CorePipelineTests(unittest.TestCase):
         cover_started = Event()
         subtitle_started = Event()
         config.summarizer.download_subtitles = parallel
+        if live:
+            config.summarizer.extra_fanarts = NS(enabled=True, scrap_interval=NS(total_seconds=lambda: 0))
+            info.preview_pics = ['first', 'broken', 'last']
         if parallel:
             config.translator.engine = 'google'
 
@@ -45,6 +48,8 @@ class CorePipelineTests(unittest.TestCase):
             return True
         def cover(urls,target,**kw):
             cover_started.set()
+            if cover_fail:
+                raise OSError('cover unavailable')
             Image.new('RGB',(10,10),'blue').save(target)
             return urls[0],target
         def poster(movie):
@@ -58,6 +63,21 @@ class CorePipelineTests(unittest.TestCase):
             progress_enabled=lambda:True,progress_event=lambda stage,**values:events.append((stage,values)),fallback_media_type_id=lambda:'normal',
             parallel_crawler=lambda *a:{'stub':info},info_summary=lambda *a:True,generate_names=lambda *a:None,download_cover=cover,process_poster=poster,write_nfo=writer)
         namespace['translate_movie_info'] = translate
+        if live:
+            self.enterContext(patch.dict(os.environ, {'JAVSP_WEB_DATA_DIR': str(self.root)}))
+            def download(url, destination):
+                ready = [values for stage, values in events if stage == 'images' and values.get('path')]
+                expected = ([] if cover_fail else ['cover']) + ([] if url == 'first' else ['fanart'])
+                self.assertEqual([event['kind'] for event in ready], expected)
+                for event in ready:
+                    with Image.open(event['path']) as image:
+                        image.load()
+                if url == 'broken':
+                    raise OSError('still unavailable')
+                Image.new('RGB', (20, 20), 'green' if url == 'first' else 'purple').save(destination)
+                return {'elapsed': 1, 'rate': 10}
+            namespace.update(download=download, valid_pic=lambda path: True, get_fmt_size=str,
+                             get_pic_size=lambda path: (20, 20), time=NS(sleep=lambda _: None, strftime=lambda *_: '', gmtime=lambda _: None))
         def subtitle_search(identifier):
             subtitle_started.set()
             return [{'name': identifier + '.srt', 'languages': ['简体'],
@@ -80,6 +100,14 @@ class CorePipelineTests(unittest.TestCase):
         if parallel:
             self.assertEqual(nfo_writes, ['Translated title'])
         return source,output,before,events
+
+    def test_publishes_each_readable_image_before_starting_the_next(self):
+        for cover_fail in (False, True):
+            with self.subTest(cover_fail=cover_fail):
+                _, output, _, events = self.run_pipeline(False, live=True, cover_fail=cover_fail)
+                self.assertEqual([values['kind'] for stage, values in events if stage == 'images' and values.get('path')],
+                                 (['cover'] if not cover_fail else []) + ['fanart', 'fanart'])
+                self.assertEqual(sorted(path.name for path in (output / 'extrafanart').iterdir()), ['0.png', '2.png'])
 
     def test_download_overlaps_translation_before_publishing(self):
         _, output, _, _ = self.run_pipeline(False, parallel=True)

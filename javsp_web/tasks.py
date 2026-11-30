@@ -467,6 +467,17 @@ def _capture_task_artwork_event(task: dict, line: str) -> bool:
         event = json.loads(line[marker + len("JAVSP_PROGRESS "):])
     except json.JSONDecodeError:
         return False
+    if event.get('stage') == 'images' and event.get('status') == 'completed' and event.get('path'):
+        kind = event.get('kind')
+        if kind in ('cover', 'fanart'):
+            artwork = task.setdefault('live_artwork', {})
+            if kind == 'cover':
+                artwork['cover'] = [event['path']]
+            else:
+                artwork.setdefault('fanart', []).append(event['path'])
+            return True
+    if event.get('stage') == 'movie' and event.get('status') in ('running', 'completed', 'failed'):
+        return task.pop('live_artwork', None) is not None
     if event.get("stage") == "image_sources":
         task["image_sources"] = {
             "cover_urls": [str(url) for url in event.get("cover_urls") or [] if url],
@@ -588,6 +599,14 @@ def _unique_stills(paths):
             continue
 
 
+def _live_artwork_paths(task: dict, kind: str) -> list[Path]:
+    if task.get('status') != 'running':
+        return []
+    paths = (task.get('live_artwork') or {}).get(kind, ())
+    return sorted((Path(path) for path in paths if _existing_artwork(Path(path))),
+                  key=lambda path: (path.name.casefold(), str(path)))
+
+
 def _fanart_paths(input_path: str, output: dict | None = None, *, include_placeholders: bool = False) -> list[Path]:
     target = Path(input_path)
     root_value = str((output or {}).get("save_dir") or "").strip()
@@ -678,6 +697,12 @@ def _decorate_task(item: dict) -> dict:
     output = image_progress.get("output") or {}
     item["fanart_count"] = int(image_progress.get("images", {}).get("fanart_done") or 0)
     item.update(_artwork_availability(item, output))
+    if item.get('live_artwork'):
+        live_cover = _live_artwork_paths(item, 'cover')
+        live_stills = _live_artwork_paths(item, 'fanart')
+        item['cover_count'] = len(live_cover) or item['cover_count']
+        item['fanart_count'] = len(live_stills) or len(_fanart_paths(item.get('input_directory', ''), output))
+    item.pop('live_artwork', None)
     overrides = item.get('artwork_override') or {}
     for kind, field in [('cover', 'cover_count'), ('fanart', 'fanart_count')]:
         if kind in overrides:
@@ -1001,6 +1026,9 @@ def get_cover_path(task_id: str, index: int) -> Path | None:
         task = catalog_artwork_record(task_id)
     if not task or index < 0:
         return None
+    live_cover = _live_artwork_paths(task, 'cover')
+    if live_cover:
+        return live_cover[index] if index < len(live_cover) else None
     if 'cover' in (task.get('artwork_override') or {}):
         paths = [Path(p) for p in task['artwork_override']['cover'] if Path(p).is_file()]
         if task_id.startswith('indexed-') and task['artwork_override']['cover']:
@@ -1031,6 +1059,9 @@ def get_fanart_path(task_id: str, index: int) -> Path | None:
         task = catalog_artwork_record(task_id)
     if not task or index < 0:
         return None
+    live_stills = _live_artwork_paths(task, 'fanart')
+    if live_stills:
+        return live_stills[index] if index < len(live_stills) else None
     if 'fanart' in (task.get('artwork_override') or {}):
         paths = list(_unique_stills(Path(p) for p in task['artwork_override']['fanart'] if Path(p).is_file() and not is_placeholder(p)))
         return paths[index] if index < len(paths) else None
@@ -1566,6 +1597,7 @@ def _run_task(task: dict) -> None:
         browser_manager.close_scope(str(task['id']))
         task["finished_at"] = now_iso()
         task["log_tail"] = _clean_log_lines(_logs.get(task["id"], []))[-_MAX_LOG_LINES:]
+        task.pop('live_artwork', None)
         task["progress"] = _task_progress(task, task["log_tail"])
         _processes.pop(task["id"], None)
         _cancelled_tasks.discard(task["id"])

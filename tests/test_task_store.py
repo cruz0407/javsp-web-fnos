@@ -54,6 +54,39 @@ class TaskStoreTests(unittest.TestCase):
         self.addCleanup(client.close)
         return client
 
+    def test_detail_reads_durable_artwork_snapshots_before_scan_finishes(self):
+        from PIL import Image
+
+        record = self.item(status='running')
+        tasks._persist(record)
+        client = self.client()
+        url = '/api/tasks/one'
+
+        def publish(kind, name, color):
+            path = self.folder / name
+            Image.new('RGB', (20, 20), color).save(path)
+            line = 'JAVSP_PROGRESS ' + json.dumps(dict(stage='images', status='completed', kind=kind, path=str(path)))
+            self.assertTrue(tasks._capture_task_artwork_event(record, line))
+            tasks._persist(record)
+            return path.read_bytes()
+
+        cover = publish('cover', 'cover.png', 'blue')
+        early = client.get(url)
+        self.assertEqual(early.headers['Cache-Control'], 'no-store')
+        self.assertEqual((early.json()['cover_count'], early.json()['fanart_count']), (1, 0))
+        self.assertEqual(client.get(url + '/cover/0').content, cover)
+
+        first = publish('fanart', '0.png', 'green')
+        between = client.get(url).json()
+        self.assertEqual((between['cover_count'], between['fanart_count']), (1, 1))
+        self.assertNotEqual(between['updated_at'], early.json()['updated_at'])
+        self.assertEqual(client.get(url + '/fanart/0').content, first)
+        self.assertEqual(client.get(url + '/fanart/1').status_code, 404)
+
+        last = publish('fanart', '2.png', 'purple')
+        self.assertEqual(client.get(url).json()['fanart_count'], 2)
+        self.assertEqual(client.get(url + '/fanart/1').content, last)
+
     def test_json_import_backup_and_deleted_history_does_not_reappear(self):
         record = self.item()
         content = json.dumps([record], ensure_ascii=False)
