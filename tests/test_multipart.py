@@ -334,7 +334,12 @@ class MultipartTests(unittest.TestCase):
         movie.info.title = 'Test'
         movie.info.big_covers = []
         movie.info.covers = []
-        movie.info.preview_pics = ['https://example.test/image.png']
+        from PIL import Image
+        from javsp.web.base import download
+
+        image_source = self.root / 'still.png'
+        Image.new('RGB', (20, 20), 'blue').save(image_source)
+        movie.info.preview_pics = [str(image_source)]
         self.data['translator']['engine'] = None
         self.data['summarizer']['extra_fanarts']['enabled'] = True
         self.data['summarizer']['move_files'] = True
@@ -348,12 +353,12 @@ class MultipartTests(unittest.TestCase):
                          progress_event=lambda stage, **kwargs: events.append((stage, kwargs)),
                          fallback_media_type_id=lambda: 'normal', parallel_crawler=lambda *args: [movie.info],
                          info_summary=lambda *args: True, generate_names=lambda *args: None,
-                         download_cover=lambda *args, **kwargs: None, download=lambda *args: {},
-                         valid_pic=lambda *args: True, get_fmt_size=lambda *args: '1 B',
+                         download_cover=lambda *args, **kwargs: None, download=download, get_fmt_size=lambda *args: '1 B',
                          get_pic_size=lambda *args: (1, 1), write_nfo=Mock())
         exec(compile(ast.Module(body=[function], type_ignores=[]), 'RunNormalMode', 'exec'), namespace)
         self.assertEqual(namespace['RunNormalMode']([movie]), [movie])
         self.assertEqual(sentinel.read_text(encoding='utf-8'), 'keep')
+        self.assertEqual((output / 'extrafanart/0.png').read_bytes(), image_source.read_bytes())
         self.assertTrue((output / 'FC2-4953812-CD1.mp4').exists())
         self.assertTrue((output / 'FC2-4953812-CD2.mp4').exists())
         self.assertTrue(any(stage == 'movie' and event.get('status') == 'completed' for stage, event in events))

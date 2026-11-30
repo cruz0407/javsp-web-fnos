@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -86,5 +87,30 @@ class RecoveryTests(unittest.TestCase):
         real_link(tx.backups[0]['backup'],target)
         result=recover(self.out,confirmed_stopped=True)
         self.assertEqual(result['recovered'],1);self.assertEqual(target.read_bytes(),b'old');self.assertTrue(src.exists())
+
+    def test_stopped_worker_rolls_back_direct_images_and_only_its_one_active_partial(self):
+        from javsp.organization import OrganizationTransaction, RecoveryRequired
+        from javsp.transaction_recovery import recover
+
+        target = self.out / 'cover.png'
+        target.write_bytes(b'old')
+        unrelated = self.out / '.javsp-image-0123456789abcdef0123456789abcdef.part'
+        unrelated.write_bytes(b'other task')
+        tx = OrganizationTransaction(self.out, 'always').__enter__()
+        with tx.image_partial(target) as partial:
+            partial.write_bytes(b'new')
+            tx.publish_image(partial, target)
+        with tx.image_partial(self.out / 'still.png') as active:
+            active.write_bytes(b'incomplete')
+            with self.assertRaises(RecoveryRequired):
+                with OrganizationTransaction(self.out, 'always'):
+                    self.fail('second task acquired the active output lock')
+            self.assertEqual(recover(self.out, confirmed_stopped=True, expected_pid=os.getpid() + 1)['recovered'], 0)
+            self.assertEqual(active.read_bytes(), b'incomplete')
+            self.assertEqual(recover(self.out, confirmed_stopped=True, expected_pid=os.getpid())['recovered'], 1)
+            self.assertFalse(active.exists())
+        self.assertEqual(target.read_bytes(), b'old')
+        self.assertEqual(unrelated.read_bytes(), b'other task')
+        self.assertFalse((self.out / 'still.png').exists())
 
 if __name__=='__main__':unittest.main()

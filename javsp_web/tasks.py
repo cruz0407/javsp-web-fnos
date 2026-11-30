@@ -316,6 +316,7 @@ def _progress_from_logs(lines: list[str]) -> dict:
     }
     image_sources: dict[str, object] = {}
     output: dict[str, str] = {}
+    live_images = False
     for line in lines:
         event_marker = line.find("JAVSP_PROGRESS ")
         if event_marker >= 0:
@@ -368,6 +369,12 @@ def _progress_from_logs(lines: list[str]) -> dict:
                 image_sources = {"cover_urls": list(event.get("cover_urls") or []), "preview_pics": list(event.get("preview_pics") or [])}
             elif stage == "output":
                 output = {key: str(event.get(key) or "") for key in {"save_dir", "fanart_file", "poster_file"}}
+                live_images = live_images or event.get('live_images', False)
+            elif stage in {'movie', 'images_rollback'}:
+                if stage == 'images_rollback' or (live_images and event.get('status') == 'failed'):
+                    images.update(cover_done=0, cover_status='failed', fanart_done=0, fanart_status='failed', failed=True)
+                    stages['images'].update(done=0, percent=0)
+                live_images = False
             continue
         match = _PROGRESS_RE.match(line)
         if not match:
@@ -486,6 +493,8 @@ def _capture_task_artwork_event(task: dict, line: str) -> bool:
         return True
     if event.get("stage") == "output":
         task["image_output"] = {key: str(event.get(key) or "") for key in {"save_dir", "fanart_file", "poster_file"}}
+        if event.get('live_images'):
+            task['live_artwork'] = {'cover': [], 'fanart': []}
         return True
     if event.get("stage") == "file_organizer":
         task["file_organizer"] = {
@@ -700,8 +709,8 @@ def _decorate_task(item: dict) -> dict:
     if item.get('live_artwork'):
         live_cover = _live_artwork_paths(item, 'cover')
         live_stills = _live_artwork_paths(item, 'fanart')
-        item['cover_count'] = len(live_cover) or item['cover_count']
-        item['fanart_count'] = len(live_stills) or len(_fanart_paths(item.get('input_directory', ''), output))
+        item['cover_count'] = len(live_cover) if 'cover' in item['live_artwork'] else item['cover_count']
+        item['fanart_count'] = len(live_stills) if 'fanart' in item['live_artwork'] else len(_fanart_paths(item.get('input_directory', ''), output))
     item.pop('live_artwork', None)
     overrides = item.get('artwork_override') or {}
     for kind, field in [('cover', 'cover_count'), ('fanart', 'fanart_count')]:
@@ -1027,7 +1036,7 @@ def get_cover_path(task_id: str, index: int) -> Path | None:
     if not task or index < 0:
         return None
     live_cover = _live_artwork_paths(task, 'cover')
-    if live_cover:
+    if live_cover or (task.get('status') == 'running' and 'cover' in (task.get('live_artwork') or {})):
         return live_cover[index] if index < len(live_cover) else None
     if 'cover' in (task.get('artwork_override') or {}):
         paths = [Path(p) for p in task['artwork_override']['cover'] if Path(p).is_file()]
@@ -1060,7 +1069,7 @@ def get_fanart_path(task_id: str, index: int) -> Path | None:
     if not task or index < 0:
         return None
     live_stills = _live_artwork_paths(task, 'fanart')
-    if live_stills:
+    if live_stills or (task.get('status') == 'running' and 'fanart' in (task.get('live_artwork') or {})):
         return live_stills[index] if index < len(live_stills) else None
     if 'fanart' in (task.get('artwork_override') or {}):
         paths = list(_unique_stills(Path(p) for p in task['artwork_override']['fanart'] if Path(p).is_file() and not is_placeholder(p)))
@@ -1589,6 +1598,17 @@ def _run_task(task: dict) -> None:
         task["error"] = str(exc)
         _logs.setdefault(task["id"], []).append(f"启动失败: {exc}")
     finally:
+        if process is not None and process.returncode:
+            output = (task.get('image_output') or {}).get('save_dir')
+            if output:
+                from javsp.transaction_recovery import recover
+
+                try:
+                    recover(output, confirmed_stopped=True, expected_pid=process.pid)
+                except (OSError, ValueError) as exc:
+                    _logs.setdefault(task['id'], []).append(f'清理中断的整理事务失败：{exc}')
+            if (task.get('live_artwork') or {}).keys() == {'cover', 'fanart'}:
+                _logs.setdefault(task['id'], []).append('JAVSP_PROGRESS {"stage":"images_rollback"}')
         if cookiecloud_file:
             try:
                 cookiecloud_file.unlink(missing_ok=True)

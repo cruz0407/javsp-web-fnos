@@ -52,6 +52,26 @@ class DownloadTests(unittest.TestCase):
                 base.urlretrieve('https://example.test/asset.zip', str(self.target))
         self.assertEqual(self.target.read_bytes(), b'previous image')
 
+    def test_direct_http_download_keeps_previous_file_and_cleans_its_partial_on_short_body(self):
+        from javsp.organization import OrganizationTransaction
+
+        incomplete = response(b'ignored', headers={'Content-Length': '100'})
+        target_dir = self.target.parent
+
+        def chunks(*_):
+            part, = target_dir.glob('.javsp-image-*.part')
+            self.assertEqual(part.parent, target_dir)
+            yield b'partial image bytes'
+            self.assertEqual(self.target.read_bytes(), b'previous image')
+
+        with OrganizationTransaction(target_dir, 'always') as transaction:
+            with patch.object(base.requests, 'get', return_value=incomplete), patch.object(base, 'response_chunks', side_effect=chunks):
+                with self.assertRaisesRegex(ValueError, 'Incomplete download'):
+                    base.download('https://example.test/cover.jpg', str(self.target), transaction=transaction)
+            self.assertEqual(self.target.read_bytes(), b'previous image')
+            self.assertFalse(list(target_dir.glob('*.part')))
+            transaction.commit()
+
     def test_oversized_remote_and_local_downloads_preserve_destination(self):
         source = Path(self.temp) / 'local.jpg'
         source.write_bytes(b'12345')

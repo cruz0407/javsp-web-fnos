@@ -243,8 +243,17 @@ def _download_limit(destination):
 
 
 @contextlib.contextmanager
-def _download_target(destination):
+def _download_target(destination, *, transaction=None, accept=None):
     directory = os.path.dirname(os.path.abspath(destination))
+    if transaction is not None:
+        with transaction.image_partial(destination) as temporary:
+            with temporary.open('wb') as stream:
+                yield stream, temporary
+            _validate_download(temporary, destination)
+            check_deadline()
+            if accept is None or accept(temporary):
+                transaction.publish_image(temporary, destination)
+        return
     descriptor, temporary = tempfile.mkstemp(prefix='.javsp-download-', suffix='.part', dir=directory)
     try:
         with os.fdopen(descriptor, 'wb') as stream:
@@ -257,7 +266,7 @@ def _download_target(destination):
             os.unlink(temporary)
 
 
-def urlretrieve(url, filename=None, reporthook=None, headers=None):
+def urlretrieve(url, filename=None, reporthook=None, headers=None, *, transaction=None, accept=None):
     """Download completely and validate before replacing a destination."""
     request_headers = dict(headers or {})
     if 'arzon' in url:
@@ -273,7 +282,7 @@ def urlretrieve(url, filename=None, reporthook=None, headers=None):
             size = int(response.headers.get('Content-Length', -1))
             if size > limit:
                 raise ValueError('Download exceeds maximum allowed size')
-            with _download_target(filename) as (stream, temporary):
+            with _download_target(filename, transaction=transaction, accept=accept) as (stream, temporary):
                 total = 0
                 if reporthook:
                     reporthook(0, 1, size)
@@ -286,13 +295,13 @@ def urlretrieve(url, filename=None, reporthook=None, headers=None):
                     raise ValueError('Incomplete download')
 
 
-def download(url, output_path, desc=None):
+def download(url, output_path, desc=None, *, transaction=None, accept=None):
     """Download remote resources or copy fc2fan mirror files atomically."""
     if not url.startswith(('http://', 'https://')):
         start_time = time.monotonic()
         with network_deadline(DOWNLOAD_DEADLINE):
             limit = _download_limit(output_path)
-            with open(url, 'rb') as source, _download_target(output_path) as (target, temporary):
+            with open(url, 'rb') as source, _download_target(output_path, transaction=transaction, accept=accept) as (target, temporary):
                 filesize = 0
                 while True:
                     check_deadline()
@@ -311,7 +320,8 @@ def download(url, output_path, desc=None):
     referrer['referer'] = url[:url.find('/', 8)+1]
     with DownloadProgressBar(unit='B', unit_scale=True,
                              disable=progress_enabled(), miniters=1, desc=desc, leave=False) as progress:
-        urlretrieve(url, filename=output_path, reporthook=progress.update_to, headers=referrer)
+        urlretrieve(url, filename=output_path, reporthook=progress.update_to, headers=referrer,
+                    transaction=transaction, accept=accept)
         return {key: progress.format_dict[key] for key in ('total', 'elapsed', 'rate')}
 
 

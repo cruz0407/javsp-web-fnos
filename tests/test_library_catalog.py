@@ -70,8 +70,9 @@ class LibraryIntegrationTests(unittest.TestCase):
             self.assertEqual(len(before), 1)
             storage.save_tasks([])
             self.assertEqual(library.overview_page(24, 0, [])['items'], before)
+            from fastapi import Response
             from javsp_web.server import task
-            detail = task(before[0]['id'], {})
+            detail = task(before[0]['id'], Response(), {})
             self.assertEqual(detail['progress']['metadata'], before[0]['progress']['metadata'])
 
     def test_deleted_video_disappears_from_local_library_totals(self):

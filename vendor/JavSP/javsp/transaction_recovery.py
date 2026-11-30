@@ -38,18 +38,35 @@ def _validated(output,folder):
         if not Path(entry['source']).is_absolute() or Path(entry['source']).is_symlink():raise ValueError('无效源路径')
         if len(entry['signature'])!=4:raise ValueError('缺少源文件校验信息')
         if entry.get('staged'):internal(entry['staged'],'publish-')
+    for value in data.get('partials', []):
+        target(value)
+        name = Path(value).name
+        token = name.removeprefix('.javsp-image-').removesuffix('.part')
+        if name != f'.javsp-image-{token}.part' or len(token) != 32 or any(c not in '0123456789abcdef' for c in token):
+            raise ValueError('无效图片下载暂存路径：'+value)
     return data
 
 
-def recover(output,confirmed_stopped=False):
+def recover(output,confirmed_stopped=False,*,expected_pid=None):
     if not confirmed_stopped:raise ValueError('先停止对应 JavSP 工作进程，再明确确认恢复')
     output=Path(output).resolve()
+    lock=output/'.javsp-organize.lock'
+    if expected_pid is not None and not lock.is_file():
+        return {'recovered':0,'output':str(output)}
     guard=output/'.javsp-recovery.lock'
     try:fd=os.open(guard,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
     except FileExistsError as exc:raise RecoveryRequired('已有恢复操作或遗留恢复锁：'+str(guard)) from exc
     os.close(fd)
-    lock=output/'.javsp-organize.lock'
     try:
+        if expected_pid is not None:
+            try:
+                if lock.is_symlink():
+                    return {'recovered':0,'output':str(output)}
+                owner = json.loads(lock.read_text(encoding='utf-8'))
+                if not isinstance(owner, dict) or owner.get('pid') != expected_pid:
+                    return {'recovered':0,'output':str(output)}
+            except (FileNotFoundError, ValueError):
+                return {'recovered':0,'output':str(output)}
         # Preserve any abandoned organizer lock. Otherwise reserve the directory now.
         if not os.path.lexists(lock):
             fd=os.open(lock,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600);os.close(fd)
@@ -98,6 +115,9 @@ def recover(output,confirmed_stopped=False):
                             if not os.path.samefile(path,backup):raise ValueError('旧文件恢复目标被占用')
                         else:os.link(backup,path)
                     except (OSError,ValueError) as exc:current.append(f'{path} <- {backup}: {exc}')
+            for value in data.get('partials', []):
+                try:Path(value).unlink(missing_ok=True)
+                except OSError as exc:current.append(value+': '+str(exc))
             if current:errors.extend(current)
             else:
                 shutil.rmtree(folder);recovered+=1

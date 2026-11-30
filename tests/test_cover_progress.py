@@ -43,6 +43,47 @@ class CoverProgressTests(unittest.TestCase):
             with Image.open(target) as poster:
                 self.assertEqual(poster.size, (2, 2))
 
+    def test_translated_template_names_are_sanitized_and_colliding_images_cannot_overwrite(self):
+        from javsp.file import get_remaining_path_len, replace_illegal_chars
+        from javsp.func import split_by_punc
+        from javsp.organization import OrganizationTransaction
+
+        tree = ast.parse((ROOT / 'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
+        functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                     and node.name in {'generate_names', 'get_pic_path'}]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config = SimpleNamespace(summarizer=SimpleNamespace(
+                move_files=True, path=SimpleNamespace(max_actress_count=4, output_folder_pattern=str(root / '{title}'),
+                                                     basename_pattern='{num}'),
+                default=SimpleNamespace(actress=''), nfo=SimpleNamespace(title_pattern='{title}', basename_pattern='{num}'),
+                fanart=SimpleNamespace(basename_pattern='{title}'), cover=SimpleNamespace(basename_pattern='{title}')))
+            translated = '译名/另一个'
+            info = SimpleNamespace(actress=[], title_break=[translated], ori_title_break=['Original'],
+                                   get_info_dic=lambda: dict(num='TEST-001', label='TEST', title=translated, rawtitle='Original'))
+            movie = SimpleNamespace(info=info, files=[str(root / 'video.mp4')], attr_str='')
+            namespace = dict(Movie=object, os=os, Cfg=lambda: config, replace_illegal_chars=replace_illegal_chars,
+                             get_remaining_path_len=get_remaining_path_len, split_by_punc=split_by_punc,
+                             logger=logging.getLogger('cover-test'))
+            exec(compile(ast.Module(body=functions, type_ignores=[]), 'artwork-names', 'exec'), namespace)
+            namespace['generate_names'](movie)
+            safe = root / replace_illegal_chars(translated)
+            self.assertEqual(Path(movie.fanart_file), safe / f'{safe.name}.jpg')
+            self.assertEqual(movie.poster_file, movie.fanart_file)
+            suffix_path = namespace['get_pic_path']
+            self.assertEqual(suffix_path(movie.fanart_file, 'https://test/a.PNG?x=.gif'), str(safe / f'{safe.name}.PNG'))
+            self.assertEqual(suffix_path(movie.fanart_file, 'https://test/a.evil/next?q=.png'), movie.fanart_file)
+            with OrganizationTransaction(safe, 'always') as tx:
+                with tx.image_partial(movie.fanart_file) as partial:
+                    Image.new('RGB', (20, 20), 'blue').save(partial, format='JPEG')
+                    tx.publish_image(partial, movie.fanart_file)
+                with self.assertRaises(FileExistsError), tx.image_partial(movie.poster_file):
+                    self.fail('second image acquired the same final filename')
+                with self.assertRaises(ValueError), tx.image_partial(safe / '..' / 'escape.jpg'):
+                    self.fail('image escaped the output directory')
+                tx.commit()
+            self.assertTrue(Path(movie.fanart_file).is_file())
+
     def run_scraper(self, folder, extension, poster_error=False, move_files=False, preview_pics=None):
         from javsp.datatype import Movie
         (folder / 'TEST-001.mp4').write_bytes(b'video')
@@ -65,17 +106,20 @@ class CoverProgressTests(unittest.TestCase):
                                      path=SimpleNamespace(hard_link=False)),
                                  crawler=SimpleNamespace(selection={'normal': []}))
         events = []
-        def download_cover(*args, **kwargs):
-            path = Path(args[1]).with_suffix(extension)
-            Image.new('RGB', (24, 36), 'blue').save(path)
+        def download_cover(urls, target, *, transaction, **kwargs):
+            path = Path(target).with_suffix(extension)
+            source = folder / ('source' + extension)
+            Image.new('RGB', (24, 36), 'blue').save(source)
+            download(str(source), path, transaction=transaction)
             return info.covers[0], str(path)
-        def process_poster(movie):
+
+        def process_poster(movie, output):
             self.assertFalse(any(stage == 'images' and event.get('status') == 'completed'
                                  for stage, event in events))
             if poster_error:
                 raise OSError('poster write failed')
             with Image.open(movie.fanart_file) as image:
-                image.save(movie.poster_file)
+                image.save(output, format=Image.registered_extensions()[extension])
         namespace = dict(os=os, Cfg=lambda: config, logger=logging.getLogger('cover-test'),
                          tqdm=lambda *args, **kwargs: args[0] if args else Mock(),
                          progress_enabled=lambda: True,
@@ -115,6 +159,7 @@ class CoverProgressTests(unittest.TestCase):
     def test_poster_failure_never_reports_completed_cover(self):
         with tempfile.TemporaryDirectory() as temporary:
             events = self.run_scraper(Path(temporary), '.png', poster_error=True)
+            self.assertEqual(list(Path(temporary).rglob('*.part')), [])
         statuses = [event['status'] for stage, event in events if stage == 'images' and event.get('kind') == 'cover']
         self.assertEqual(statuses, ['downloading', 'failed'])
 

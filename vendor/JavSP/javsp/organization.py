@@ -5,6 +5,7 @@ import errno
 import json
 import os
 import shutil
+from contextlib import contextmanager
 import tempfile
 import uuid
 from pathlib import Path
@@ -43,6 +44,7 @@ class OrganizationTransaction:
         self.output=Path(output).absolute();self.policy=policy;self.operations=[];self.backups=[];self.published=[]
         self.committed=False;self.failed_recovery=False;self.rolled_back=False;self.stage=None;self.lock=None
         self.state='staging'
+        self.partials = []
 
     def __enter__(self):
         self.output.mkdir(parents=True,exist_ok=True)
@@ -67,7 +69,8 @@ class OrganizationTransaction:
 
     def _journal(self):
         atomic_text(self.stage/'journal.json',json.dumps({'version':1,'state':self.state,'output':str(self.output),
-                   'operations':self.operations,'backups':self.backups,'published':self.published},ensure_ascii=False,indent=2))
+                   'operations':self.operations,'backups':self.backups,'published':self.published,
+                   'partials':self.partials},ensure_ascii=False,indent=2))
 
     def _target(self,path):
         path=Path(path).absolute()
@@ -78,7 +81,9 @@ class OrganizationTransaction:
 
     def _add(self,source,target,kind,hardlink=False,conflicts=()):
         source=Path(source).absolute();target=self._target(target)
-        if any(op['target']==str(target) for op in self.operations):raise ValueError('多个文件使用相同整理目标：'+str(target))
+        if (any(op['target']==str(target) for op in self.operations)
+                or any(entry['path']==str(target) for entry in self.published)):
+            raise ValueError('多个文件使用相同整理目标：'+str(target))
         if source.is_symlink() or not source.is_file():raise ValueError('源文件不存在或为符号链接：'+str(source))
         same=target.is_file() and os.path.samefile(source,target)
         conflict_paths=list(dict.fromkeys([str(self._target(p)) for p in conflicts]+([str(target)] if target.exists() and not same else [])))
@@ -96,6 +101,58 @@ class OrganizationTransaction:
     def add_video(self,source,target,hardlink=False,conflicts=()):self._add(source,target,'video',hardlink,conflicts)
     def add_asset(self,source,target):self._add(source,target,'asset')
 
+    @contextmanager
+    def image_partial(self, destination):
+        target = self._target(destination)
+        if any(entry['path'] == str(target) for entry in self.published):
+            raise FileExistsError('多个图片使用相同整理目标：'+str(target))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.parent / f'.javsp-image-{uuid.uuid4().hex}.part'
+        self.partials.append(str(partial))
+        self._journal()
+        try:
+            os.close(os.open(partial, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+        except FileExistsError:
+            self.partials.remove(str(partial))
+            self._journal()
+            raise
+        try:
+            yield partial
+        finally:
+            partial.unlink(missing_ok=True)
+            self.partials.remove(str(partial))
+
+    def publish_image(self, partial, destination):
+        target = self._target(destination)
+        old = None
+        if os.path.lexists(target):
+            if self.policy == 'never':
+                raise FileExistsError('保留已有文件：'+str(target))
+            old = {'path': str(target), 'signature': signature(target)}
+        # Retain inode references for rollback and recovery without copying image bytes.
+        staged = self.stage / f'publish-image-{len(self.published)}'
+        old_backup_count = len(self.backups)
+        os.link(partial, staged)
+        try:
+            if old:
+                self._backup(old, keep_target=True)
+            entry = {'path': str(target), 'staged': str(staged), 'signature': signature(staged)}
+            self.published.append(entry)
+            self._journal()
+            if (signature(target) != old['signature'] if old else os.path.lexists(target)):
+                raise FileExistsError('目标文件在检查后发生变化，未覆盖：'+str(target))
+            os.replace(partial, target)
+        except Exception:
+            if self.published and self.published[-1]['staged'] == str(staged):
+                self.published.pop()
+            backups = self.backups[old_backup_count:]
+            del self.backups[old_backup_count:]
+            self._journal()
+            for backup in backups:
+                Path(backup['backup']).unlink(missing_ok=True)
+            staged.unlink()
+            raise
+
     def _prepare(self,op,index):
         source=Path(op['source']);staged=self.stage/f'publish-{index}{source.suffix}'
         if signature(source)!=op['signature']:raise OSError('源文件在整理期间已变化：'+str(source))
@@ -108,7 +165,7 @@ class OrganizationTransaction:
             raise OSError('整理暂存文件验证失败：'+str(source))
         op['staged']=str(staged);self._journal()
 
-    def _backup(self,conflict):
+    def _backup(self,conflict,keep_target=False):
         path=Path(conflict['path'])
         if any(b['path']==str(path) for b in self.backups):return
         if signature(path)!=conflict['signature']:raise FileExistsError('目标文件在检查后发生变化，未覆盖：'+str(path))
@@ -117,7 +174,8 @@ class OrganizationTransaction:
         self.backups.append(entry);self._journal()
         os.link(path,backup)
         if signature(path)!=conflict['signature']:raise FileExistsError('备份时目标变化：'+str(path))
-        path.unlink();entry['removed']=True;self._journal()
+        if not keep_target:path.unlink()
+        entry['removed']=True;self._journal()
 
     def _rollback(self,original):
         self.rolled_back=True;errors=[]
@@ -125,7 +183,11 @@ class OrganizationTransaction:
             target=Path(entry['path'])
             try:
                 if target.exists():
-                    if not os.path.samefile(target,entry['staged']):raise OSError('目标已被其他写入者更改')
+                    if not os.path.samefile(target,entry['staged']):
+                        if any(b['path']==str(target) and Path(b['backup']).exists()
+                               and os.path.samefile(target,b['backup']) for b in self.backups):
+                            continue
+                        raise OSError('目标已被其他写入者更改')
                     target.unlink()
             except OSError as exc:errors.append(f'{target}: {exc}')
         for entry in reversed(self.backups):
@@ -164,6 +226,8 @@ class OrganizationTransaction:
                 if signature(op['source'])!=op['signature']:raise OSError('提交前源文件已变化：'+op['source'])
             for entry in self.published:
                 if signature(entry['path'])!=entry['signature']:raise OSError('提交前输出文件已变化：'+entry['path'])
+                if Path(entry['staged']).name.startswith('publish-image-'):
+                    sync_directory(Path(entry['path']).parent)
             self.state='committed';self._journal();self.committed=True
         except Exception as exc:
             self._rollback(exc);raise
@@ -189,7 +253,7 @@ class OrganizationTransaction:
 
 
 class MovieTransaction:
-    """Keep the legacy Movie API; route metadata/image generation into staging."""
+    """Keep the legacy Movie API while staging metadata and tracking live artwork."""
     fields=('nfo_file','fanart_file','poster_file')
 
     def __init__(self,movie,policy='never'):
@@ -202,14 +266,18 @@ class MovieTransaction:
         for field in self.fields:
             path=Path(getattr(self.movie,field)).absolute()
             relative=path.relative_to(Path(self.movie.save_dir).absolute())
-            staged=self.tx.stage/'assets'/relative;staged.parent.mkdir(parents=True,exist_ok=True)
-            setattr(self.movie,field,str(staged))
+            if field != 'nfo_file':
+                setattr(self.movie,field,str(self.tx.output/relative))
+            else:
+                staged=self.tx.stage/'assets'/relative;staged.parent.mkdir(parents=True,exist_ok=True)
+                setattr(self.movie,field,str(staged))
         self.movie.save_dir=str(self.tx.stage/'assets');self.staged=True
         self.movie._organization_transaction=self
 
     def final_path(self,path):
-        if not self.staged:return os.path.abspath(path)
-        return str(self.tx.output/Path(path).absolute().relative_to(self.tx.stage/'assets'))
+        path=Path(path).absolute()
+        assets=self.tx.stage/'assets'
+        return str(self.tx.output/path.relative_to(assets) if self.staged and path.is_relative_to(assets) else path)
 
     def organize(self,hardlink=False,policy='never',move=True):
         final_fields={field:self.final_path(getattr(self.movie,field)) for field in self.fields} if self.staged else {}

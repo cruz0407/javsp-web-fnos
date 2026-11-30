@@ -529,7 +529,7 @@ def reviewMovieID(all_movies, root):
 SUBTITLE_MARK_FILE = Image.open(os.path.abspath(resource_path('image/sub_mark.png')))
 UNCENSORED_MARK_FILE = Image.open(os.path.abspath(resource_path('image/unc_mark.png')))
 
-def process_poster(movie: Movie):
+def process_poster(movie: Movie, output=None):
     from PIL import ImageOps
 
     def should_use_ai_crop_match(label):
@@ -555,7 +555,11 @@ def process_poster(movie: Movie):
             fanart_cropped = add_label_to_poster(fanart_cropped, SUBTITLE_MARK_FILE, LabelPostion.BOTTOM_RIGHT)
         if movie.uncensored:
             fanart_cropped = add_label_to_poster(fanart_cropped, UNCENSORED_MARK_FILE, LabelPostion.BOTTOM_LEFT)
-    fanart_cropped.save(movie.poster_file)
+    if output is None:
+        fanart_cropped.save(movie.poster_file)
+    else:
+        image_format = Image.registered_extensions()[os.path.splitext(movie.poster_file)[1].lower()]
+        fanart_cropped.save(output, format=image_format)
 
 def RunNormalMode(all_movies):
     """普通整理模式"""
@@ -568,8 +572,8 @@ def RunNormalMode(all_movies):
 
     from concurrent.futures import ThreadPoolExecutor
     from pathlib import Path
-    from shutil import copy2, copytree, move
     from copy import copy
+    from contextlib import ExitStack
     from tempfile import TemporaryDirectory
     from requests import RequestException
 
@@ -580,21 +584,23 @@ def RunNormalMode(all_movies):
             logger.warning('翻译请求或响应处理失败（%s）', type(exc).__name__)
             return False
 
-    def fetch_cover(info, target):
+    def fetch_cover(info, target, transaction):
         inner_bar.set_description('下载封面图片')
         progress_event('images', done=0, total=1, kind='cover', status='downloading')
         try:
             if Cfg().summarizer.cover.highres:
-                cover_dl = download_cover(info.covers, target, info.big_covers, info.dvdid or info.cid)
+                cover_dl = download_cover(info.covers, target, info.big_covers, info.dvdid or info.cid,
+                                          transaction=transaction)
             else:
-                cover_dl = download_cover(info.covers, target, dvdid=info.dvdid or info.cid)
+                cover_dl = download_cover(info.covers, target, dvdid=info.dvdid or info.cid,
+                                          transaction=transaction)
         except Exception as e:
             progress_event('images', done=0, total=1, kind='cover', status='failed', error=str(e))
             logger.warning('下载封面图片失败，继续整理影片: %s', e)
             return None
         return cover_dl
 
-    def fetch_stills(info, directory, publish=False):
+    def fetch_stills(info, directory, transaction):
         from javsp.artwork_validation import StillDuplicates
 
         seen = StillDuplicates()
@@ -605,32 +611,31 @@ def RunNormalMode(all_movies):
             if info.preview_pics:
                 progress_event('images', done=0, total=len(info.preview_pics), kind='fanart')
                 extrafanartdir = directory + '/extrafanart'
-                os.makedirs(extrafanartdir, exist_ok=True)
                 for (id, pic_url) in enumerate(info.preview_pics):
                     inner_bar.set_description(f"Downloading extrafanart {id} from url: {pic_url}")
                     progress_event('images', done=fanart_done, total=len(info.preview_pics), kind='fanart', status='downloading', current=id + 1)
 
                     fanart_destination = f"{extrafanartdir}/{id}.png"
                     try:
-                        download_info = download(pic_url, fanart_destination)
-                        if valid_pic(fanart_destination):
-                            if not seen.add(fanart_destination):
-                                os.unlink(fanart_destination)
+                        accepted = False
+
+                        def accept(path):
+                            nonlocal accepted
+                            accepted = seen.add(path)
+                            if not accepted:
                                 logger.info('跳过重复剧照 %s: %s', id + 1, pic_url)
-                                time.sleep(scrape_interval)
-                                continue
+                            return accepted
+
+                        download_info = download(pic_url, fanart_destination, transaction=transaction, accept=accept)
+                        if accepted:
                             filesize = get_fmt_size(fanart_destination)
                             width, height = get_pic_size(fanart_destination)
                             elapsed = time.strftime("%M:%S", time.gmtime((download_info or {}).get('elapsed') or 0))
                             speed = get_fmt_size((download_info or {}).get('rate')) + '/s'
                             logger.info(f"已下载剧照 {id + 1}/{len(info.preview_pics)}: {width}x{height}, {filesize} [{elapsed}, {speed}]")
                             fanart_done += 1
-                            progress_event('images', done=fanart_done, total=len(info.preview_pics), kind='fanart', status='completed', current=id + 1,
-                                           **({'path': fanart_destination} if publish else {}))
-                        else:
-                            Path(fanart_destination).unlink(missing_ok=True)
-                            progress_event('images', done=fanart_done, total=len(info.preview_pics), kind='fanart', status='failed', current=id + 1, error='下载的剧照文件无效')
-                            logger.warning(f"下载剧照 {id + 1}/{len(info.preview_pics)} 失败，已跳过: {pic_url}")
+                            progress_event('images', done=fanart_done, total=len(info.preview_pics), kind='fanart',
+                                           status='completed', current=id + 1, path=fanart_destination)
                     except Exception as e:
                         progress_event('images', done=fanart_done, total=len(info.preview_pics), kind='fanart', status='failed', current=id + 1, error=str(e))
                         logger.warning(f"下载剧照 {id + 1}/{len(info.preview_pics)} 失败，已跳过: {pic_url} ({e})")
@@ -651,7 +656,7 @@ def RunNormalMode(all_movies):
     failed_movies = []
     for movie_index, movie in enumerate(outer_bar, start=1):
         inner_bar = None
-        prefetched = None
+        resources = ExitStack()
         subtitle_messages = []
         try:
             # 初始化本次循环要整理影片任务
@@ -695,31 +700,22 @@ def RunNormalMode(all_movies):
             progress_event('image_sources', cover_urls=list(movie.info.big_covers or []) + list(movie.info.covers or []), preview_pics=list(movie.info.preview_pics or []))
             web_job = bool(os.environ.get('JAVSP_WEB_DATA_DIR'))
             subtitle_enabled = web_job and Cfg().summarizer.download_subtitles
-            if translation_enabled or web_job:
-                prefetched = TemporaryDirectory(prefix='javsp-artwork-')
-                with ThreadPoolExecutor(max_workers=2 if translation_enabled and subtitle_enabled else 1) as executor:
-                    if translation_enabled:
-                        translated = copy(movie.info)
-                        translation = executor.submit(translate_info, translated)
-                    if subtitle_enabled:
-                        from javsp_web.subtitles import sync_subtitles
+            if subtitle_enabled:
+                from javsp_web.subtitles import sync_subtitles
 
-                        progress_event('subtitle_running')
-                        subtitles = executor.submit(sync_subtitles, [(movie.info.dvdid or movie.info.cid, list(movie.files))], staging=prefetched.name)
-                    cover_dl = fetch_cover(movie.info, os.path.join(prefetched.name, 'fanart.jpg'))
-                    if web_job and cover_dl:
-                        progress_event('images', done=1, total=1, kind='cover', status='completed', path=cover_dl[1])
-                    fanart_done = fetch_stills(movie.info, prefetched.name, publish=web_job)
-                    if translation_enabled:
-                        if translation.result():
-                            movie.info = translated
-                        else:
-                            message = '影片信息翻译失败，保留原文并继续刮削'
-                            logger.warning(message)
-                            progress_event('notice', message=message)
-                        check_step(True)
-                    if subtitle_enabled:
-                        subtitle_messages = subtitles.result()
+                subtitle_stage = resources.enter_context(TemporaryDirectory(prefix='javsp-artwork-'))
+                executor = resources.enter_context(ThreadPoolExecutor(max_workers=1))
+                progress_event('subtitle_running')
+                subtitles = executor.submit(sync_subtitles, [(movie.info.dvdid or movie.info.cid, list(movie.files))], staging=subtitle_stage)
+            if translation_enabled:
+                translated = copy(movie.info)
+                if translate_info(translated):
+                    movie.info = translated
+                else:
+                    message = '影片信息翻译失败，保留原文并继续刮削'
+                    logger.warning(message)
+                    progress_event('notice', message=message)
+                check_step(True)
 
             progress_event(
                 'metadata',
@@ -744,24 +740,10 @@ def RunNormalMode(all_movies):
                     progress_event('movie', status='completed', index=movie_index, total=len(all_movies), title=movie.info.title, retained_existing=True)
                     continue
                 transaction.stage_assets()
-                if not os.path.exists(movie.save_dir):
-                    os.makedirs(movie.save_dir)
-                progress_event('output', save_dir=transaction.final_path(movie.save_dir), fanart_file=transaction.final_path(movie.fanart_file), poster_file=transaction.final_path(movie.poster_file))
+                progress_event('output', save_dir=transaction.final_path(movie.save_dir), fanart_file=movie.fanart_file,
+                               poster_file=movie.poster_file, live_images=True)
 
-                if prefetched is None:
-                    cover_dl = fetch_cover(movie.info, movie.fanart_file)
-                elif cover_dl:
-                    cover, path = cover_dl
-                    target = os.path.splitext(movie.fanart_file)[0] + os.path.splitext(path)[1]
-                    try:
-                        # Keep the live preview readable until the transaction publishes its final paths.
-                        (copy2 if web_job else move)(path, target)
-                    except OSError as e:
-                        Path(target).unlink(missing_ok=True)
-                        logger.warning('保存封面失败，继续整理影片: %s', e)
-                        cover_dl = None
-                    else:
-                        cover_dl = cover, target
+                cover_dl = fetch_cover(movie.info, movie.fanart_file, transaction.tx)
                 if not cover_dl:
                     progress_event('images', done=0, total=1, kind='cover', status='failed', error='未能下载有效封面')
                     # 图片源可能暂时不可访问，但元数据和文件整理仍可完成。
@@ -781,26 +763,27 @@ def RunNormalMode(all_movies):
 
                     # download_cover may choose a different extension from the source URL.
                     # Persist the actual paths before reporting success (also when move_files is off).
-                    progress_event('output', save_dir=transaction.final_path(movie.save_dir), fanart_file=transaction.final_path(movie.fanart_file), poster_file=transaction.final_path(movie.poster_file))
+                    progress_event('output', save_dir=transaction.final_path(movie.save_dir), fanart_file=movie.fanart_file, poster_file=movie.poster_file)
+                    if web_job:
+                        progress_event('images', done=1, total=1, kind='cover', status='completed', path=movie.fanart_file)
+
                     try:
-                        process_poster(movie)
+                        from javsp.artwork_validation import validate_image
+                        with transaction.tx.image_partial(movie.poster_file) as partial:
+                            process_poster(movie, output=partial)
+                            validate_image(partial)
+                            transaction.tx.publish_image(partial, movie.poster_file)
                     except Exception as e:
                         progress_event('images', done=0, total=1, kind='cover', status='failed', error=str(e))
-                        Path(movie.poster_file).unlink(missing_ok=True)
                         logger.warning('生成海报失败，保留已下载的封面: %s', e)
                     else:
-                        progress_event('images', done=1, total=1, kind='cover', status='completed')
+                        if not web_job:
+                            progress_event('images', done=1, total=1, kind='cover', status='completed', path=movie.fanart_file)
                     check_step(True)
 
-                if prefetched is None:
-                    fanart_done = fetch_stills(movie.info, movie.save_dir)
-                else:
-                    stills = os.path.join(prefetched.name, "extrafanart")
-                    if os.path.isdir(stills):
-                        if web_job:
-                            copytree(stills, os.path.join(movie.save_dir, 'extrafanart'))
-                        else:
-                            move(stills, movie.save_dir)
+                fanart_done = fetch_stills(movie.info, transaction.final_path(movie.save_dir), transaction.tx)
+                if subtitle_enabled:
+                    subtitle_messages = subtitles.result()
 
                 inner_bar.set_description('写入NFO')
                 if Cfg().summarizer.extra_fanarts.enabled and movie.info.preview_pics:
@@ -821,7 +804,7 @@ def RunNormalMode(all_movies):
 
                     files = list(movie.new_paths if Cfg().summarizer.move_files else movie.files)
                     try:
-                        publish_subtitles(prefetched.name, files)
+                        publish_subtitles(subtitle_stage, files)
                     except OSError as exc:
                         subtitle_messages.append(f'字幕保存失败：{exc}')
                     progress_event('subtitle_media', files=files, messages=subtitle_messages)
@@ -835,8 +818,7 @@ def RunNormalMode(all_movies):
             logger.error(f'影片刮削失败: {e}')
             failed_movies.append(movie)
         finally:
-            if prefetched is not None:
-                prefetched.cleanup()
+            resources.close()
             if inner_bar is not None:
                 inner_bar.close()
     if failed_movies:
@@ -921,34 +903,32 @@ def _search_engine_image_candidates(dvdid):
     return candidates
 
 
-def _download_search_engine_cover(dvdid, fanart_path):
+def _download_search_engine_cover(dvdid, fanart_path, transaction):
     for url in _search_engine_image_candidates(dvdid):
         try:
             pic_path = get_pic_path(fanart_path, url)
-            download(url, pic_path)
-            if valid_pic(pic_path):
-                logger.info(f"Search engine fallback cover succeeded: {dvdid}")
-                return (url, pic_path)
+            download(url, pic_path, transaction=transaction)
+            logger.info(f"Search engine fallback cover succeeded: {dvdid}")
+            return (url, pic_path)
         except Exception as exc:
             logger.debug(exc, exc_info=True)
     return None
 
 
-def download_cover(covers, fanart_path, big_covers=[], dvdid=None):
+def download_cover(covers, fanart_path, big_covers=(), dvdid=None, *, transaction):
     """下载封面图片"""
     # 优先下载高清封面
     for url in big_covers:
         pic_path = get_pic_path(fanart_path, url)
         for _ in range(Cfg().network.retry):
             try:
-                info = download(url, pic_path)
-                if valid_pic(pic_path):
-                    filesize = get_fmt_size(pic_path)
-                    width, height = get_pic_size(pic_path)
-                    elapsed = time.strftime("%M:%S", time.gmtime(info['elapsed']))
-                    speed = get_fmt_size(info['rate']) + '/s'
-                    logger.info(f"已下载高清封面: {width}x{height}, {filesize} [{elapsed}, {speed}]")
-                    return (url, pic_path)
+                info = download(url, pic_path, transaction=transaction)
+                filesize = get_fmt_size(pic_path)
+                width, height = get_pic_size(pic_path)
+                elapsed = time.strftime("%M:%S", time.gmtime(info['elapsed']))
+                speed = get_fmt_size(info['rate']) + '/s'
+                logger.info(f"已下载高清封面: {width}x{height}, {filesize} [{elapsed}, {speed}]")
+                return (url, pic_path)
             except requests.exceptions.HTTPError:
                 # HTTPError通常说明猜测的高清封面地址实际不可用，因此不再重试
                 break
@@ -960,31 +940,26 @@ def download_cover(covers, fanart_path, big_covers=[], dvdid=None):
         pic_path = get_pic_path(fanart_path, url)
         for _ in range(Cfg().network.retry):
             try:
-                download(url, pic_path)
-                if valid_pic(pic_path):
-                    logger.debug(f"已下载封面: '{url}'")
-                    return (url, pic_path)
-                else:
-                    logger.debug(f"图片无效或已损坏: '{url}'，尝试更换下载地址")
-                    break
+                download(url, pic_path, transaction=transaction)
+                logger.debug(f"已下载封面: '{url}'")
+                return (url, pic_path)
             except Exception as e:
                 logger.debug(e, exc_info=True)
     logger.error(f"下载封面图片失败")
     logger.debug('big_covers:'+str(big_covers) + ', covers'+str(covers))
     if Cfg().summarizer.cover.google_search_fallback:
         logger.info(f"Original covers failed; trying search engine fallback: {dvdid or 'unknown'}")
-        return _download_search_engine_cover(dvdid, fanart_path)
+        return _download_search_engine_cover(dvdid, fanart_path, transaction)
     return None
 
 def get_pic_path(fanart_path, url):
-    fanart_base = os.path.splitext(fanart_path)[0]
-    pic_extend = url.split('.')[-1]
-    # 判断 url 是否带？后面的参数
-    if '?' in pic_extend:
-        pic_extend = pic_extend.split('?')[0]
+    from urllib.parse import urlsplit
+    from javsp.web.base import _IMAGE_SUFFIXES
 
-    pic_path = fanart_base + "." + pic_extend
-    return pic_path
+    suffix = os.path.splitext(urlsplit(url).path)[1]
+    if suffix.lower() not in _IMAGE_SUFFIXES:
+        suffix = '.jpg'
+    return os.path.splitext(fanart_path)[0] + suffix
 
 def error_exit(success, err_info):
     """检查业务逻辑是否成功完成，如果失败则报错退出程序"""

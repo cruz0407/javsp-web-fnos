@@ -61,9 +61,22 @@ class TaskStoreTests(unittest.TestCase):
         tasks._persist(record)
         client = self.client()
         url = '/api/tasks/one'
+        final_cover = self.folder / 'cover.png'
+        final_poster = self.folder / 'poster.png'
+        Image.new('RGB', (20, 20), 'red').save(final_poster)
+        output = dict(stage='output', save_dir=str(self.folder), fanart_file=str(final_cover),
+                      poster_file=str(final_poster), live_images=True)
+        tasks._capture_task_artwork_event(record, 'JAVSP_PROGRESS ' + json.dumps(output))
+        tasks._persist(record)
+        self.assertEqual(client.get(url).json()['cover_count'], 0)
+        self.assertEqual(client.get(url + '/cover/0').status_code, 404)
+        stills = self.folder / 'extrafanart'
+        stills.mkdir()
+        Image.new('RGB', (20, 20), 'green').save(stills / '0.png')
+        self.assertEqual(client.get(url + '/fanart/0').status_code, 404)
 
         def publish(kind, name, color):
-            path = self.folder / name
+            path = (self.folder if kind == 'cover' else stills) / name
             Image.new('RGB', (20, 20), color).save(path)
             line = 'JAVSP_PROGRESS ' + json.dumps(dict(stage='images', status='completed', kind=kind, path=str(path)))
             self.assertTrue(tasks._capture_task_artwork_event(record, line))
@@ -85,6 +98,13 @@ class TaskStoreTests(unittest.TestCase):
 
         last = publish('fanart', '2.png', 'purple')
         self.assertEqual(client.get(url).json()['fanart_count'], 2)
+        self.assertEqual(client.get(url + '/fanart/1').content, last)
+
+        tasks._capture_task_artwork_event(record, 'JAVSP_PROGRESS {"stage":"movie","status":"completed"}')
+        record['status'] = 'succeeded'
+        tasks._persist(record)
+        self.assertEqual(client.get(url + '/cover/0').content, final_poster.read_bytes())
+        self.assertEqual(client.get(url + '/fanart/0').content, first)
         self.assertEqual(client.get(url + '/fanart/1').content, last)
 
     def test_json_import_backup_and_deleted_history_does_not_reappear(self):

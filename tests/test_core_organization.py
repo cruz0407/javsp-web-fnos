@@ -144,7 +144,12 @@ class CoreOrganizationTests(unittest.TestCase):
         with self.assertRaises(OSError):
             with MovieTransaction(movie,'always') as transaction:
                 transaction.stage_assets()
-                for field in transaction.fields:Path(getattr(movie,field)).write_bytes(b'new')
+                Path(movie.nfo_file).write_bytes(b'new')
+                for target in (movie.fanart_file, movie.poster_file):
+                    with transaction.tx.image_partial(target) as partial:
+                        partial.write_bytes(b'new')
+                        transaction.tx.publish_image(partial, target)
+                    self.assertEqual(Path(target).read_bytes(), b'new')
                 with patch('javsp.organization.os.link',side_effect=link):movie.rename_files(policy='always')
         for name,data in original.items():self.assertEqual((self.output/name).read_bytes(),data)
         self.assertTrue(self.source.exists());self.assertEqual(movie.save_dir,str(self.output))
