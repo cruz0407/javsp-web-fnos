@@ -1,0 +1,5 @@
+<!doctype html><main class="movie-list">
+<div class="item"><a href="/v/owned"><div class="video-title"><strong>ABC-123</strong> Owned</div></a></div>
+<div class="item"><a href="/v/other"><div class="video-title"><strong>ABC-124</strong> Other</div></a></div>
+</main><button id="more">More</button><a href="/?page=2">Next</a>
+<script>document.querySelector('#more').onclick = () => document.querySelector('main').insertAdjacentHTML('beforeend', '<div class="item"><div class="video-title"><strong>ABC-125</strong></div></div>');</script>

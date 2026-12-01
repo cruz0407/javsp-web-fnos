@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 failed_items = []
 
 
-def scan_movies(root: str) -> List[Movie]:
+def scan_movies(root: str, *, confirmed_dvdid: str = '') -> List[Movie]:
     """获取文件夹内的所有影片的列表（自动探测同一文件夹内的分片）"""
     # Explicit numeric suffixes preserve their part numbers, even with gaps.
     # Other legacy naming styles use the common-prefix fallback below.
@@ -71,6 +71,8 @@ def scan_movies(root: str) -> List[Movie]:
                 cid = configured[2] if configured and configured[1] == 'cid' else ('' if configured else get_cid(fullpath))
                 # 如果文件名能匹配到cid，那么将cid视为有效id，因为此时dvdid多半是错的
                 avid = cid if cid else dvdid
+                if confirmed_dvdid:
+                    avid = confirmed_dvdid
                 if avid:
                     if avid in dic:
                         dic[avid].append(fullpath)
@@ -162,7 +164,7 @@ def scan_movies(root: str) -> List[Movie]:
     # 转换数据的组织格式
     movies: List[Movie] = []
     for avid, files in dic.items():
-        src = guess_av_type(avid, files[0])
+        src = guess_av_type(avid) if confirmed_dvdid else guess_av_type(avid, files[0])
         if not is_cid_media_type(src):
             mov = Movie(avid)
         else:

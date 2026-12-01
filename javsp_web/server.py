@@ -105,6 +105,8 @@ from .flaresolverr_api import router as flaresolverr_router
 app.include_router(flaresolverr_router)
 from .manual_browser_api import router as manual_browser_router
 app.include_router(manual_browser_router)
+from .extension_api import BackfillMetadata, router as extension_router
+app.include_router(extension_router)
 try:
     from .fnos_bridge import manager as fnos_bridge_manager
 
@@ -224,6 +226,7 @@ class TaskBody(BaseModel):
     preset_id: str = "default"
     input_files: list[str] | None = Field(default=None, min_length=1, max_length=10000)
     skip_scraped: bool = True
+    backfill: BackfillMetadata | None = None
 
 
 class TaskMetadataBody(BaseModel):
@@ -1327,7 +1330,12 @@ def task_overview_groups(request: Request, by: Literal['all', 'library', 'actres
 def start_task(body: TaskBody, _: dict = Depends(current_user)) -> dict:
     try:
         from .task_scans import submit_scan
-        task = submit_scan(body.input_directory, body.preset_id, body.input_files, skip_scraped=body.skip_scraped)
+        if body.backfill and (not body.backfill.title or body.input_files is not None
+                              or Path(body.input_directory.strip()).suffix.lower() not in VIDEO_EXTENSIONS):
+            raise ValueError('请补全标题并选择一个 NAS 上的视频文件')
+        task = submit_scan(body.input_directory, body.preset_id, body.input_files,
+                           skip_scraped=body.skip_scraped and not body.backfill,
+                           **({'backfill': body.backfill.model_dump()} if body.backfill else {}))
         return {"tasks": [task], "count": 1, "scan": True, "reused": bool(task.get('reused')), "stopping":bool(task.get('stopping'))}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

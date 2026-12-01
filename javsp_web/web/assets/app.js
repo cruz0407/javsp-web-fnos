@@ -625,7 +625,12 @@ async function api(path, options = {}) {
       const cached = method === 'GET' && path.startsWith('/api/tasks?') ? taskResponses.get(path) : null;
       const conditional = cached ? { 'If-None-Match': cached.etag } : {};
       const response = await fetch(path, { credentials: 'include', ...requestOptions, signal: controller.signal, headers: { 'Content-Type': 'application/json', ...conditional, ...(options.headers || {}) } });
-      if (response.status === 401) { location.href = '/login'; throw new Error('登录已过期'); }
+      if (response.status === 401) {
+        if ($('#backfill-preview') && !$('#backfill-preview').hidden) throw new Error('登录已过期。请在新标签页登录 JavSP，再回到这里重试。');
+        const draftHash = /^#scrape\?draft=[\w-]{43}$/.test(location.hash) ? location.hash : '';
+        location.href = '/login' + draftHash;
+        throw new Error('登录已过期');
+      }
       if (response.status === 304 && cached) return cached.data;
       const data = await response.json();
       if (!response.ok) throw new Error(formatApiError(data.detail, response.status));
@@ -1803,6 +1808,36 @@ function removeUser(username) {
   });
 }
 
+const backfillPreview = $('#backfill-preview');
+const backfillFields = ['dvdid', 'title', 'actress', 'genre', 'cover'];
+const manualSubmitButton = $('#task-form button[type="submit"]');
+
+function closeBackfill() {
+  backfillPreview.hidden = true;
+  for (const field of backfillFields) $(`#backfill-${field}`).value = '';
+  manualSubmitButton.textContent = '开始刮削';
+}
+
+async function loadBackfill(draft) {
+  try {
+    const data = await api(`/api/extension/drafts/${draft}`, {method: 'POST', timeoutMs: 8000});
+    for (const field of backfillFields) {
+      $(`#backfill-${field}`).value = Array.isArray(data[field]) ? data[field].join('\n') : data[field] || '';
+    }
+    backfillPreview.hidden = false;
+    manualSubmitButton.textContent = '确认回填并刮削';
+    $('#task-message').textContent = data.title ? '' : 'JavDB 缺少标题，请补全后再确认。';
+  } catch (error) {
+    $('#task-message').textContent = error.message;
+  } finally { history.replaceState(history.state, '', '#scrape'); }
+}
+
+$('#backfill-cancel').addEventListener('click', () => {
+  if (state.manualTaskSubmitting) return;
+  closeBackfill();
+  $('#task-message').textContent = '已取消回填';
+});
+
 async function submitManualTask(event) {
   event.preventDefault();
   if (state.manualTaskSubmitting) return;
@@ -1818,10 +1853,20 @@ async function submitManualTask(event) {
   };
   const selection = state.manualInputFiles;
   if (selection?.length && payload.input_directory === selection[0]) payload.input_files = [...selection];
+  if (!backfillPreview.hidden) {
+    payload.backfill = Object.fromEntries(backfillFields.map(field => {
+      const value = $(`#backfill-${field}`).value.trim();
+      return [field, field === 'actress' || field === 'genre' ? value.split(/\n/).map(line => line.trim()).filter(Boolean) : value];
+    }));
+    payload.skip_scraped = false;
+    if (selection?.length === 1) delete payload.input_files;
+  }
   if (button) button.disabled = true;
   message.textContent = '正在提交扫描…';
   try {
     const result = await api('/api/tasks', { method: 'POST', body: JSON.stringify(payload) });
+    if (payload.backfill && result.reused) throw new Error('此路径已有活动任务，请等待完成后再确认回填。');
+    if (payload.backfill && !result.reused) closeBackfill();
     message.textContent = result.stopping ? '原扫描正在退出，请稍后重新提交，避免同时操作同一文件。' : result.reused ? '该范围已有活动扫描，已定位到原任务，未重复创建。' : result.scan
       ? '扫描任务已创建，右侧任务区显示实时进度。'
       : (result.count > 1 ? result.count + ' 个影片任务已加入队列' : '任务已加入本页队列，日志会持续更新。');
@@ -4237,7 +4282,13 @@ if (downloadPolicyToggle && downloadPolicyContent) {
     $('#current-user').textContent = state.user.username;
     if (state.user.role !== 'admin') { $('#settings-nav')?.remove(); $('#ai-scrape-nav')?.remove(); document.querySelectorAll('[data-admin-only]').forEach(node => node.hidden = true); }
     $('#console-session-status').textContent = '已登录 · ' + (state.user.role === 'admin' ? '管理员' : '操作员');
-    showView(window.JavspConsole.initialView(location.hash, savedView, state.user.role), 'replace');
+    const draft = /^#scrape\?draft=([\w-]{43})$/.exec(location.hash)?.[1];
+    if (draft) {
+      showView('scrape', 'none');
+      await loadBackfill(draft);
+    } else {
+      showView(window.JavspConsole.initialView(location.hash, savedView, state.user.role), 'replace');
+    }
     api('/api/runtime').then((runtime) => { state.runtime = runtime; checkForAppUpdate(runtime); }).catch(console.error);
     scheduleGitHubStarInvite();
   } catch (error) { return; }

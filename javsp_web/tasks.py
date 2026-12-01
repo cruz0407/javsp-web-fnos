@@ -1284,6 +1284,7 @@ def _prepare_tasks(
     skip_scraped: bool = False,
     on_decision=None,
     on_subtitle_messages=None,
+    backfill: dict | None = None,
 ) -> list[dict]:
     """Discover and prepare a complete batch before making any child runnable."""
     def progress(count, message):
@@ -1312,6 +1313,8 @@ def _prepare_tasks(
     except (TypeError, ValueError):
         concurrency = 1
     batch_id = batch_id or uuid.uuid4().hex[:12]
+    if backfill:
+        input_files = [str(input_path)]
     if input_files is None and input_path.is_file():
         if only_match_media_types and configured_media_type(str(input_path), scanner) is None:
             raise ValueError("文件名未匹配任何影片分类规则，已跳过扫描")
@@ -1463,6 +1466,8 @@ def _prepare_tasks(
                 progress(len(video_files), f"正在准备影片任务 {len(prepared) + 1}/{len(groups)}")
                 prepared.append(create_task(str(paths[0]), preset_id, batch_id=batch_id, task_concurrency=concurrency,
                                            source=source, schedule_id=schedule_id, input_files=[str(path) for path in paths], _snapshot=snapshot, _defer=True))
+                if backfill:
+                    prepared[-1]['backfill'] = backfill
                 if skip_scraped:
                     prepared[-1]['incremental_check'] = True
         progress(len(video_files), f"扫描完成，正在提交 {len(prepared)} 个影片任务")
@@ -1512,6 +1517,8 @@ def _run_task(task: dict) -> None:
     env = os.environ.copy()
     env["PYTHONPATH"] = os.pathsep.join((str(CUSTOM_CRAWLERS_DIR), str(VENDOR_DIR), str(Path(__file__).resolve().parent.parent), env.get("PYTHONPATH", "")))
     env["JAVSP_WEB_DATA_DIR"] = str(DATA_DIR.resolve())
+    if task.get('backfill'):
+        env['JAVSP_BACKFILL'] = json.dumps(task['backfill'])
     # The embedded worker reports structured events; terminal tqdm redraws are disabled.
     env["JAVSP_PROGRESS"] = "1"
     # Per-process capability: workers can request only their own manual session.

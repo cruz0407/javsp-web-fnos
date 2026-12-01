@@ -86,6 +86,16 @@
           <aside class="workspace-composer">
             <article class="panel workspace-new-task"><div class="panel-heading"><div><p class="workspace-kicker">JAVSP</p><h2>新建刮削</h2><p class="muted">选择文件，生成资料与 NFO。</p></div></div>
               <form id="task-form" class="stack">
+                <fieldset id="backfill-preview" class="stack" hidden>
+                  <legend>JavDB 回填预览</legend>
+                  <p class="workspace-hint">核对资料，选择一个 NAS 上的视频文件，然后确认回填并刮削。</p>
+                  <label>番号<input id="backfill-dvdid" maxlength="80"></label>
+                  <label>标题<input id="backfill-title" maxlength="1000"></label>
+                  <label>演员（每行一个）<textarea id="backfill-actress" rows="2"></textarea></label>
+                  <label>标签（每行一个）<textarea id="backfill-genre" rows="2"></textarea></label>
+                  <label>封面地址<input id="backfill-cover" maxlength="512"></label>
+                  <button type="button" class="button secondary" id="backfill-cancel">取消回填</button>
+                </fieldset>
                 <label for="input-directory">待处理路径</label>
                 <div class="path-field"><input id="input-directory" placeholder="例如：/video/待整理" aria-describedby="workspace-path-hint" required><button class="button secondary docker-path-button hidden" id="docker-path-browser" type="button">浏览</button></div>
                 <small id="workspace-path-hint" class="workspace-hint">使用容器内路径。输入会被记住，提交后保留。</small>

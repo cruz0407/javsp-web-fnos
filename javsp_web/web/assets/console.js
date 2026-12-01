@@ -36,7 +36,7 @@
       if (button.dataset.view === (info.parent || view)) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
     });
-    if (location.hash !== '#' + view) history[historyMode === 'replace' ? 'replaceState' : 'pushState'](null, '', '#' + view);
+    if (historyMode !== 'none' && location.hash !== '#' + view) history[historyMode === 'replace' ? 'replaceState' : 'pushState'](null, '', '#' + view);
     doc.querySelector('.app-shell').classList.remove('mobile-nav-open');
     doc.querySelector('#mobile-nav-toggle').setAttribute('aria-expanded', 'false');
     try { localStorage.setItem('javsp-web.active-view', view); } catch { /* Navigation also works without storage. */ }

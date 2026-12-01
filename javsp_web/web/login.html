@@ -42,7 +42,7 @@
       try {
         const response = await fetch('/api/auth/login', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username:document.querySelector('#username').value.trim(), password:document.querySelector('#password').value})});
         if (!response.ok) throw new Error((await response.json()).detail || '登录失败');
-        location.href = '/';
+        location.href = '/' + (/^#scrape\?draft=[\w-]{43}$/.test(location.hash) ? location.hash : '');
       } catch (error) {
         document.querySelector('#login-error').textContent = error.message;
       } finally { button.disabled = false; }

@@ -564,7 +564,7 @@ def process_poster(movie: Movie, output=None):
         image_format = Image.registered_extensions()[os.path.splitext(movie.poster_file)[1].lower()]
         fanart_cropped.save(output, format=image_format)
 
-def RunNormalMode(all_movies):
+def RunNormalMode(all_movies, backfill=None):
     """普通整理模式"""
     def check_step(result, msg='步骤错误'):
         """检查一个整理步骤的结果，并负责更新tqdm的进度"""
@@ -703,7 +703,6 @@ def RunNormalMode(all_movies):
             check_step(has_required_keys, '资料汇总失败：缺少抓取成功必需字段')
             progress_event('summary', done=1, total=1)
 
-            progress_event('image_sources', cover_urls=list(movie.info.big_covers or []) + list(movie.info.covers or []), preview_pics=list(movie.info.preview_pics or []))
             web_job = bool(os.environ.get('JAVSP_WEB_DATA_DIR'))
             subtitle_enabled = web_job and Cfg().summarizer.download_subtitles
             if subtitle_enabled:
@@ -722,6 +721,18 @@ def RunNormalMode(all_movies):
                     logger.warning(message)
                     progress_event('notice', message=message)
                 check_step(True)
+            if backfill:
+                movie.info.dvdid = backfill['dvdid']
+                movie.info.title = backfill['title']
+                for field in ('actress', 'genre'):
+                    if backfill[field]:
+                        setattr(movie.info, field, list(dict.fromkeys(backfill[field])))
+                if cover := backfill['cover']:
+                    movie.info.cover = cover
+                    movie.info.big_cover = None
+                    movie.info.covers = [cover]
+                    movie.info.big_covers = []
+            progress_event('image_sources', cover_urls=list(movie.info.big_covers or []) + list(movie.info.covers or []), preview_pics=list(movie.info.preview_pics or []))
 
             progress_event(
                 'metadata',
@@ -1002,16 +1013,17 @@ def entry():
 
     progress_event('scan', status='running')
     print(f'扫描影片文件...')
-    recognized = scan_movies(scan_target)
+    backfill = json.loads(os.environ.get('JAVSP_BACKFILL', 'null'))
+    recognized = scan_movies(scan_target, confirmed_dvdid=backfill['dvdid']) if backfill else scan_movies(scan_target)
     movie_count = len(recognized)
     recognize_fail = []
     error_exit(movie_count, '未找到影片文件')
     progress_event('scan', status='completed', total=movie_count)
     logger.info(f'扫描影片文件：共找到 {movie_count} 部影片')
-    if Cfg().scanner.manual:
+    if Cfg().scanner.manual and not backfill:
         reviewMovieID(recognized, root)
     try:
-        RunNormalMode(recognized + recognize_fail)
+        RunNormalMode(recognized + recognize_fail, backfill)
     except RuntimeError as exc:
         logger.error(str(exc))
         sys.exit(1)

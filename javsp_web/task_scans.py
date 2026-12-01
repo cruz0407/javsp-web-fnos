@@ -14,7 +14,7 @@ class ScanCancelled(Exception):
 
 
 def submit_scan(input_directory: str, preset_id: str = "default", input_files: list[str] | None = None,
-                skip_scraped: bool = False, retry_of: str | None = None) -> dict:
+                skip_scraped: bool = False, retry_of: str | None = None, *, backfill: dict | None = None) -> dict:
     from . import tasks
 
     # abspath is lexical; exists/is_file/resolve may block on network mounts.
@@ -35,6 +35,8 @@ def submit_scan(input_directory: str, preset_id: str = "default", input_files: l
         "scan": {"discovered_files": 0, "created_tasks": 0, "message": "等待后台扫描；挂载盘响应较慢时请勿重复提交"},
         "log_tail": ["已接收扫描请求，等待后台读取目录或所选文件"],
     }
+    if backfill:
+        task['backfill'] = backfill
     from .task_actions import active_records, scope_key
     with tasks._queue_condition:
         for active in active_records():
@@ -119,11 +121,15 @@ def run_scan(task: dict) -> None:
             task.update(status="running", started_at=now_iso())
             task["scan"].update(discovered_files=0, created_tasks=0, message="正在读取输入路径；网络挂载盘可能需要较长时间")
             tasks._persist(task)
+        backfill = task.get('backfill')
+        if backfill and not Path(task['input_directory']).is_file():
+            raise ValueError('回填需要一个可访问的视频文件，请检查 NAS 文件路径')
         prepared = tasks._prepare_tasks(
             task["input_directory"], task["preset_id"], input_files=task.get("input_files"),
             batch_id=task_id, on_progress=progress, skip_scraped=bool(task.get("skip_scraped")),
             on_decision=decision,
             on_subtitle_messages=subtitle_messages,
+            **({'backfill': backfill} if backfill else {}),
         )
         # No mount I/O inside this lock. Cancellation and committing children
         # are mutually exclusive; restart sees either the scan or its children.

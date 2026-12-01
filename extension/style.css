@@ -1,0 +1,6 @@
+.javsp-status { display: inline-block; margin: .25rem; padding: .15rem .45rem; border-radius: .45rem; background: #eef2ff; color: #263a76; font: 500 .8rem system-ui; }
+.javsp-detail { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; padding: .5rem; }
+.javsp-detail button, .javsp-options button { border: 0; border-radius: .5rem; padding: .5rem .75rem; background: #3454a9; color: white; font: inherit; cursor: pointer; }
+.javsp-detail button:disabled, .javsp-options button:disabled { opacity: .65; cursor: wait; }
+.javsp-options { min-width: 19rem; color: CanvasText; background: Canvas; color-scheme: light dark; padding: .75rem; font: .9rem system-ui; }
+.javsp-options input { display: block; box-sizing: border-box; width: 100%; margin: .4rem 0; padding: .4rem; }

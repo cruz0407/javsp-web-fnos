@@ -42,6 +42,13 @@ class MultipartTests(unittest.TestCase):
             result.append(path)
         return result
 
+    def test_confirmed_number_identifies_an_unnamed_selected_video(self):
+        source, _ = self.files('unlabelled.mp4', 'ABC-124.mp4')
+        self.data['scanner']['input_files'] = [str(source)]
+        self.config = Cfg.model_validate(self.data)
+        movies = scan_movies(str(source), confirmed_dvdid='ABC-123')
+        self.assertEqual([(movie.dvdid, movie.files) for movie in movies], [('ABC-123', [str(source)])])
+
     def test_numeric_parts_and_aliases(self):
         paths = self.files('FC2PPV-4953812-10.mp4', 'FC2-PPV-4953812-02.mkv', 'FC2-4953812-1.mp4')
         self.assertEqual(group_files(paths, self.config.scanner), [[paths[2], paths[1], paths[0]]])
@@ -356,7 +363,10 @@ class MultipartTests(unittest.TestCase):
                          download_cover=lambda *args, **kwargs: None, download=download, get_fmt_size=lambda *args: '1 B',
                          get_pic_size=lambda *args: (1, 1), write_nfo=Mock())
         exec(compile(ast.Module(body=[function], type_ignores=[]), 'RunNormalMode', 'exec'), namespace)
-        self.assertEqual(namespace['RunNormalMode']([movie]), [movie])
+        backfill = dict(dvdid=movie.dvdid, title='Edited title', actress=['Actor', 'Actor'], genre=['Tag'], cover='')
+        self.assertEqual(namespace['RunNormalMode']([movie], backfill), [movie])
+        written_info = namespace['write_nfo'].call_args.args[0]
+        self.assertEqual((written_info.title, written_info.actress, written_info.genre), ('Edited title', ['Actor'], ['Tag']))
         self.assertEqual(sentinel.read_text(encoding='utf-8'), 'keep')
         self.assertEqual((output / 'extrafanart/0.png').read_bytes(), image_source.read_bytes())
         self.assertTrue((output / 'FC2-4953812-CD1.mp4').exists())
