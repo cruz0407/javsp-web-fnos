@@ -878,12 +878,25 @@ function progressMarkup(task) {
 
 function imageCountsMarkup(task, images, coverDone = task.cover_count, fanartDone = task.fanart_count) {
   const coverStatus = images.cover_status;
-  const total = Number(images.fanart_total) || 0;
-  const done = Number(fanartDone) || 0;
+  const progress = fanartProgress(images, fanartDone);
   const coverLabel = coverDone ? '封面已下载' : (coverStatus === 'failed' ? '封面下载失败' : (coverStatus === 'downloading' ? '正在下载封面' : '封面未下载'));
   const coverClass = coverDone ? 'done' : (coverStatus === 'failed' ? 'failed' : (coverStatus === 'downloading' ? 'downloading' : ''));
-  const counts = total ? `剧照 ${done}/${total}（可查看 / 候选）` : (done ? `剧照 ${done} 张` : '暂无剧照');
+  const counts = progress ? `剧照 ${progress}（可查看 / 应下载）` : (Number(fanartDone) ? `剧照 ${Number(fanartDone)} 张` : '暂无剧照');
   return `<div class="image-counts"><span class="image-kind">封面</span><i class="image-block ${coverClass}" title="${coverLabel}"></i><em class="image-state ${coverClass}">${coverLabel}</em><em class="image-state">${counts}</em></div>`;
+}
+
+function fanartProgress(images, fanartDone) {
+  const candidates = Number(images.fanart_total) || 0;
+  if (!candidates) return '';
+  let total = candidates;
+  const results = images.fanart_results;
+  if (results) {
+    for (let current = 1; current <= candidates; current++) {
+      if (results[current]?.status === 'duplicate') total--;
+    }
+  }
+  const done = Math.min(Number(fanartDone) || 0, total);
+  return `${done}/${total}`;
 }
 
 function rememberLogScroll() {
@@ -2344,9 +2357,9 @@ function taskDetailHeading(task) {
 function imageProgressSummary(task) {
   const images = task.progress?.images || {};
   const cover = Number(task.cover_count) > 0 ? '封面已下载' : (images.failed ? '封面失败' : '封面等待中');
-  const total = Number(images.fanart_total) || Number(task.fanart_count) || 0;
-  const done = Math.min(Number(task.fanart_count) || 0, total || Number(task.fanart_count) || 0);
-  return total ? `${cover} · 剧照 ${done}/${total}` : cover;
+  const done = Number(task.fanart_count) || 0;
+  const progress = fanartProgress(images, done) || (done ? `${done}/${done}` : '');
+  return progress ? `${cover} · 剧照 ${progress}` : cover;
 }
 
 function syncTaskExpansion(tasks) {
@@ -2545,7 +2558,7 @@ async function openTaskDetail(taskId, background = false) {
   const heading = taskDetailHeading(task);
   $('#task-detail-title').textContent = heading.title;
   $('#task-detail-subtitle').textContent = heading.subtitle;
-  patchChildren($('#task-detail-content'), window.JavspFilm.render(task, {metadata:metadataEditor, fanarts, files:fileInfo, images:imageCounts, actions:googleCover+retry+restore, logs:taskLog}));
+  patchChildren($('#task-detail-content'), window.JavspFilm.render(task, {metadata:metadataEditor, fanarts, fanartProgress:fanartProgress(imageInfo, task.fanart_count), files:fileInfo, images:imageCounts, actions:googleCover+retry+restore, logs:taskLog}));
 }
 
 function artworkEditor(task) {

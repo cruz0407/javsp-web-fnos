@@ -104,6 +104,39 @@ test('still thumbnails are labelled buttons that carry their own viewer coordina
   assert.equal(context.fanartGridMarkup({ id: 'x', fanart_count: 0 }, { fanart_total: 0 }), '<p class="muted">暂无剧照</p>');
 });
 
+test('still progress excludes explicit duplicates across scrape and retry states', () => {
+  const source = app();
+  const context = vm.createContext({});
+  vm.runInContext(slice(source, 'function imageCountsMarkup(', 'function rememberLogScroll('), context);
+  vm.runInContext(slice(source, 'function imageProgressSummary(', 'function syncTaskExpansion('), context);
+  const film = require('../javsp_web/web/assets/film-detail.js');
+  const duplicates = Object.fromEntries(Array.from({ length: 26 }, (_, index) => [index + 15, { status: 'duplicate' }]));
+  const withFailures = { ...duplicates, 39: { status: 'failed' }, 40: { status: 'failed' } };
+  const mixed = {
+    fanart_total: 7,
+    fanart_results: {
+      1: { status: 'duplicate' }, 2: { status: 'completed' },
+      3: { status: 'failed', error: '图片校验失败' }, 4: { status: 'downloading' },
+      5: { status: 'duplicate' }, 6: { status: 'rolled_back' },
+    },
+  };
+  const allExcluded = { fanart_total: 2, fanart_results: { 1: { status: 'duplicate' }, 2: { status: 'duplicate' } } };
+  for (const state of [{ status: 'running' }, { status: 'succeeded', image_retry_running: true }, { status: 'succeeded' }]) {
+    for (const [images, done, ratio] of [
+      [mixed, 1, '1/5'], [allExcluded, 0, '0/0'], [{ fanart_total: 3 }, 1, '1/3'],
+      [{ fanart_total: 40, fanart_results: duplicates }, 14, '14/14'],
+      [{ fanart_total: 40, fanart_results: withFailures }, 14, '14/16'],
+    ]) {
+      const task = { ...state, fanart_count: done, progress: { images } };
+      const counts = context.imageCountsMarkup(task, images);
+      const markup = film.render(task, { images: counts, fanartProgress: context.fanartProgress(images, done) });
+      assert.ok(markup.includes(`影片剧照 <span>${ratio}</span>`));
+      assert.ok(markup.includes(`剧照 ${ratio}（`));
+      assert.ok(context.imageProgressSummary(task).endsWith(`剧照 ${ratio}`));
+    }
+  }
+});
+
 test('a still opens the viewer with its own count, then steps without leaving the range', () => {
   const v = viewer({ total: 3 }); v.load();
   assert.equal(v.module().isOpen(), false);
