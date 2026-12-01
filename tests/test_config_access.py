@@ -8,7 +8,7 @@ from unittest.mock import patch
 import yaml
 from fastapi.testclient import TestClient
 
-from javsp_web import server, storage
+from javsp_web import server, storage, tasks
 
 SECRETS = ['proxy-pass-7731', 'sk-translate-9911', 'cookie-value-4410', 'baidu-app-5521', 'query-key-6612', 'global-pass-8842']
 
@@ -80,6 +80,42 @@ class ConfigAccessTests(unittest.TestCase):
             response = self.client.get('/api/crawler-config/javdbfix')
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json()['source'], source)
+
+    def test_disabled_sources_are_filtered_in_legacy_preset_and_conversion(self):
+        self.as_role('admin')
+        disabled = {'airav', 'jav321', 'javbus', 'javdb'}
+        storage.save_disabled_built_in_crawlers(disabled)
+        config = {'crawler': {'selection': {'normal': [*sorted(disabled), 'javlibfix']}}}
+        content = yaml.safe_dump(config)
+        storage.save_preset({'id': 'old', 'name': 'Old', 'mode': 'yaml', 'content': content})
+        runtime, _ = tasks._preset_config_data('old')
+        self.assertEqual(runtime['crawler']['selection']['normal'], ['javlibfix'])
+        for path in ('/api/crawlers', '/api/crawler-config', '/api/crawler-config/names'):
+            result = self.client.get(path).json()
+            self.assertEqual(set(result['disabled_built_ins']), disabled)
+            self.assertFalse(disabled & {item['name'] for item in result['crawlers']})
+        for name in disabled:
+            self.assertEqual(self.client.get(f'/api/crawler-config/{name}').status_code, 404)
+            request = {'name': name, 'preset_id': 'old', 'input_value': 'TEST-001'}
+            self.assertEqual(self.client.post('/api/crawler-config/test', json=request).status_code, 404)
+        legacy = next(item for item in self.client.get('/api/presets').json() if item['id'] == 'old')
+        self.assertEqual(legacy['form_values']['crawler']['selection']['normal'], ['javlibfix'])
+        self.assertEqual(yaml.safe_load(legacy['content'])['crawler']['selection']['normal'], ['javlibfix'])
+        self.assertEqual(storage.get_preset('old')['content'], content)
+        for mode, payload in [('yaml', {'content': content}), ('form', {'form': config})]:
+            converted = self.client.post('/api/presets/convert', json={'mode': mode, **payload})
+            self.assertEqual(converted.status_code, 200)
+            data = converted.json()
+            result = data['form'] if mode == 'yaml' else yaml.safe_load(data['content'])
+            self.assertEqual(result['crawler']['selection']['normal'], ['javlibfix'])
+            saved = self.client.post('/api/presets', json={'name': mode, 'mode': mode, **payload})
+            self.assertEqual(saved.status_code, 200)
+            record = storage.get_preset(saved.json()['id'])
+            result = record['form'] if mode == 'form' else yaml.safe_load(record['content'])
+            self.assertEqual(result['crawler']['selection']['normal'], ['javlibfix'])
+            updated = self.client.put(f"/api/presets/{record['id']}", json={'name': mode, 'mode': mode, **payload})
+            self.assertEqual(updated.status_code, 200)
+            self.assertEqual(updated.json()['form_values']['crawler']['selection']['normal'], ['javlibfix'])
 
     def test_operator_cannot_read_raw_config_or_crawler_source(self):
         self.as_role('operator')

@@ -71,6 +71,11 @@ def resolve_alias(name):
 
 def import_crawlers():
     """按配置文件的抓取器顺序将该字段转换为抓取器的函数列表"""
+    disabled = set(json.loads(os.environ.get('JAVSP_WEB_DISABLED_BUILT_INS', '[]')))
+    if disabled:
+        selection = Cfg().crawler.selection
+        for group, names in selection.items():
+            selection[group] = [name for name in names if name.strip() not in disabled]
     unknown_mods = []
     for _, mods in Cfg().crawler.selection.items():
         valid_mods = []

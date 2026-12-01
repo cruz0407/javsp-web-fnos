@@ -40,6 +40,7 @@ from .storage import (
     claim_auto_scrape_schedule_run,
     delete_user,
     ensure_seed_data,
+    filter_disabled_crawler_selection,
     find_user,
     get_preset,
     get_disabled_built_in_crawlers,
@@ -652,17 +653,17 @@ def _convert_preset(body: PresetConvertBody) -> dict:
             raise HTTPException(status_code=400, detail=yaml_error_message(exc)) from exc
         if not isinstance(parsed, dict):
             raise HTTPException(status_code=400, detail="配置文件最外层应按“配置项: 内容”填写，不能是列表或一段普通文字")
-        try:
-            validate_config_data(_deep_merge(base, parsed))
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return {"form": _deep_merge(base, parsed)}
-    form = _normalize_form(body.form, base)
+        overrides = parsed
+    else:
+        overrides = _normalize_form(body.form, base)
+    config = filter_disabled_crawler_selection(_deep_merge(base, overrides))
     try:
-        validate_config_data(_deep_merge(base, form))
+        validate_config_data(config)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"content": yaml.safe_dump(_deep_merge(base, form), allow_unicode=True, sort_keys=False)}
+    if body.mode == "yaml":
+        return {"form": config}
+    return {"content": yaml.safe_dump(config, allow_unicode=True, sort_keys=False)}
 
 
 def _prepare_preset(body: PresetBody) -> dict:
@@ -676,15 +677,17 @@ def _prepare_preset(body: PresetBody) -> dict:
             raise HTTPException(status_code=400, detail=yaml_error_message(exc)) from exc
         if not isinstance(parsed, dict):
             raise HTTPException(status_code=400, detail="配置文件最外层应按“配置项: 内容”填写，不能是列表或一段普通文字")
-        form = {}
     else:
-        form = _normalize_form(body.form, base)
-        parsed = form
+        parsed = _normalize_form(body.form, base)
+    filtered = filter_disabled_crawler_selection(parsed)
     try:
-        validate_config_data(_deep_merge(base, parsed))
+        validate_config_data(filter_disabled_crawler_selection(_deep_merge(base, filtered)))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"form": form, "parsed": parsed}
+    content = body.content or ""
+    if body.mode == "yaml" and filtered is not parsed:
+        content = yaml.safe_dump(filtered, allow_unicode=True, sort_keys=False)
+    return {"form": filtered if body.mode == "form" else {}, "content": content}
 
 
 def _deep_merge(base: dict, override: dict) -> dict:
@@ -731,11 +734,6 @@ def _coerce_like(value, template):
 def _base_config() -> dict:
     return load_base_config()
 
-
-_CRAWLER_IDS = {
-    "airav", "avsox", "avwiki", "dl_getchu", "fanza", "fc2", "fc2fan", "fc2ppvdb", "gyutto",
-    "jav321", "javbus", "javdb", "javlib", "javmenu", "mgstage", "njav", "prestige", "arzon", "arzon_iv",
-}
 
 
 def _built_in_crawler_paths() -> dict[str, Path]:
@@ -819,6 +817,7 @@ def _public_preset(preset: dict) -> dict:
         result["task_concurrency"] = 1
     base = _base_config()
     if result.get("mode") == "form":
+        result["form"] = filter_disabled_crawler_selection(result.get("form") or {})
         result["form_text"] = {
             section: yaml.safe_dump(value or {}, allow_unicode=True, sort_keys=False)
             for section, value in (result.get("form") or {}).items()
@@ -830,6 +829,10 @@ def _public_preset(preset: dict) -> dict:
         except yaml.YAMLError:
             parsed = {}
         if isinstance(parsed, dict):
+            filtered = filter_disabled_crawler_selection(parsed)
+            if filtered is not parsed:
+                result["content"] = yaml.safe_dump(filtered, allow_unicode=True, sort_keys=False)
+                parsed = filtered
             result["form_text"] = {
                 section: yaml.safe_dump(value or {}, allow_unicode=True, sort_keys=False)
                 for section, value in parsed.items()
@@ -838,6 +841,7 @@ def _public_preset(preset: dict) -> dict:
             result["form_values"] = _deep_merge(base, parsed)
     if "form_values" not in result:
         result["form_values"] = base
+    result["form_values"] = filter_disabled_crawler_selection(result["form_values"])
     return result
 
 
@@ -1032,7 +1036,7 @@ def create_preset(body: PresetBody, _: dict = Depends(require_admin)) -> dict:
         "id": uuid.uuid4().hex[:10],
         "name": body.name,
         "mode": body.mode,
-        "content": body.content or "",
+        "content": prepared["content"],
         "form": form,
         "task_concurrency": body.task_concurrency,
         "created_at": now_iso(),
@@ -1049,7 +1053,7 @@ def update_preset(preset_id: str, body: PresetBody, _: dict = Depends(require_ad
         raise HTTPException(status_code=404, detail="预设不存在")
     prepared = _prepare_preset(body)
     form = prepared["form"]
-    current.update({"name": body.name, "mode": body.mode, "content": body.content or "", "form": form, "task_concurrency": body.task_concurrency, "updated_at": now_iso()})
+    current.update({"name": body.name, "mode": body.mode, "content": prepared["content"], "form": form, "task_concurrency": body.task_concurrency, "updated_at": now_iso()})
     save_preset(current)
     return _public_preset(current)
 
@@ -1114,6 +1118,7 @@ def sync_cookiecloud(_: dict = Depends(require_admin)) -> dict:
 
 
 @app.get("/api/crawler-config")
+@app.get("/api/crawlers", include_in_schema=False)
 def get_crawler_config(_: dict = Depends(current_user)) -> dict:
     return {
         "crawlers": _crawler_catalog(),

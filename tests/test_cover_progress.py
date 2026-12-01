@@ -7,7 +7,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -18,6 +18,75 @@ from javsp_web import tasks
 
 
 class CoverProgressTests(unittest.TestCase):
+    def test_cover_search_skips_disabled_modules_and_keeps_custom_sources(self):
+        import contextlib
+        import io
+
+        disabled = {'airav', 'jav321', 'javbus', 'javdb'}
+        custom = {'airavfix', 'jav321fix', 'jabusfix', 'javdbfix', 'javlibfix'}
+        imports = set()
+
+        def fake_import(name):
+            imports.add(name.rsplit('.', 1)[-1])
+
+            def parse_data(movie):
+                movie.cover = f'https://example.com/{name}.jpg'
+
+            return SimpleNamespace(parse_data=parse_data)
+
+        def run_offline(command, *, env, **kwargs):
+            output = io.StringIO()
+            with patch.dict(os.environ, env, clear=True), patch.object(sys, 'argv', command[2:]), \
+                    patch('importlib.import_module', side_effect=fake_import), contextlib.redirect_stdout(output):
+                exec(command[2], {})
+            return SimpleNamespace(stdout=output.getvalue().encode())
+
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            for name in custom:
+                (folder / f'{name}.py').write_text('# offline fixture', encoding='utf-8')
+            task = {'id': 'disabled-cover-test', 'config_path': 'historical.yml'}
+            with patch.object(tasks, 'CUSTOM_CRAWLERS_DIR', folder), \
+                    patch.object(tasks, 'get_disabled_built_in_crawlers', return_value=disabled), \
+                    patch.object(tasks, 'get_cookiecloud_settings', return_value={'enabled': False}), \
+                    patch.object(tasks, '_task_cover_query', return_value='TEST-001'), \
+                    patch.object(tasks, '_persist'), patch.dict(tasks._logs), \
+                    patch.object(tasks.subprocess, 'run', side_effect=run_offline):
+                tasks._search_google_cover(task)
+            self.assertEqual(task['google_cover_search_status'], 'succeeded')
+            self.assertTrue(custom <= imports)
+            self.assertFalse(disabled & imports)
+            self.assertFalse(disabled & {item['source'] for item in task['google_cover_candidates']})
+            self.assertEqual({path.stem for path in folder.glob('*.py')}, custom)
+
+    def test_cached_disabled_cover_is_hidden_and_cannot_be_selected(self):
+        candidates = [{'id': 'old', 'source': 'airav', 'image_url': 'https://example.com/old.jpg'},
+                      {'id': 'new', 'source': 'airavfix', 'image_url': 'https://example.com/new.jpg'}]
+        task = {'id': 'old-cover', 'status': 'queued', 'google_cover_candidates': candidates}
+        with patch.object(tasks, 'list_tasks', return_value=[dict(task)]), \
+                patch.object(tasks, 'get_task_record', return_value=task), \
+                patch.object(tasks, 'get_cover_path', return_value=None), \
+                patch.object(tasks, 'get_disabled_built_in_crawlers', return_value={'airav'}):
+            self.assertEqual(tasks.get_task('old-cover')['google_cover_candidates'], candidates[1:])
+            self.assertIsNone(tasks.google_cover_thumbnail('old-cover', 'old'))
+            self.assertFalse(tasks.select_google_cover('old-cover', 'old'))
+
+    def test_queued_worker_filters_stale_crawler_snapshot_before_import(self):
+        import builtins
+        import json
+
+        tree = ast.parse((ROOT / 'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
+        function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'import_crawlers')
+        config = SimpleNamespace(crawler=SimpleNamespace(selection={'normal': ['airav', 'javdb', 'airavfix']}))
+        imports = []
+        namespace = dict(os=os, json=json, Cfg=lambda: config,
+                         __builtins__={**vars(builtins), '__import__': imports.append})
+        exec(compile(ast.Module(body=[function], type_ignores=[]), 'crawler-import-test', 'exec'), namespace)
+        with patch.dict(os.environ, {'JAVSP_WEB_DISABLED_BUILT_INS': '["airav", "javdb"]'}):
+            namespace['import_crawlers']()
+        self.assertEqual(imports, ['javsp.web.airavfix'])
+        self.assertEqual(config.crawler.selection, {'normal': ['airavfix']})
+
     def test_landscape_crop_is_rotated_clockwise(self):
         tree = ast.parse((ROOT / 'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
         function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'process_poster')

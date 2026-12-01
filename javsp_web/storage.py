@@ -247,6 +247,21 @@ def get_disabled_built_in_crawlers() -> set[str]:
         return {str(name).strip() for name in names if str(name).strip()}
 
 
+def filter_disabled_crawler_selection(config: dict) -> dict:
+    disabled = get_disabled_built_in_crawlers()
+    crawler = config.get("crawler")
+    selection = crawler.get("selection") if isinstance(crawler, dict) else None
+    if not disabled or not isinstance(selection, dict):
+        return config
+    filtered = {
+        group: [name for name in names if str(name).strip() not in disabled] if isinstance(names, list) else names
+        for group, names in selection.items()
+    }
+    if filtered == selection:
+        return config
+    return {**config, "crawler": {**crawler, "selection": filtered}}
+
+
 def save_disabled_built_in_crawlers(names: set[str]) -> None:
     with _lock:
         _write_json(CRAWLER_SETTINGS_FILE, {"disabled_built_ins": sorted(names)})

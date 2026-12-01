@@ -24,7 +24,7 @@ import yaml
 import requests
 from PIL import Image, ImageOps
 
-from .storage import CUSTOM_CRAWLERS_DIR, DATA_DIR, IS_FROZEN, VENDOR_DIR, delete_task_record, get_cookiecloud_settings, get_disabled_built_in_crawlers, get_preset, get_task_record, load_task_page, load_tasks, read_config, save_tasks, upsert_task
+from .storage import CUSTOM_CRAWLERS_DIR, DATA_DIR, IS_FROZEN, VENDOR_DIR, delete_task_record, filter_disabled_crawler_selection, get_cookiecloud_settings, get_disabled_built_in_crawlers, get_preset, get_task_record, load_task_page, load_tasks, read_config, save_tasks, upsert_task
 from .config_validation import load_base_config, validate_config_data
 from .scrape_status import is_scraped
 from .cookiecloud import CookieCloudError, cookiecloud_summary, get_synced_cookies
@@ -128,14 +128,15 @@ from javsp.datatype import MovieInfo
 
 MARKER = "JAVSP_WEB_COVER_CRAWL "
 known = ("airav", "avsox", "avwiki", "dl_getchu", "fanza", "fc2", "fc2fan", "fc2ppvdb", "gyutto", "jav321", "javbus", "javdb", "javlib", "javmenu", "mgstage", "njav", "prestige", "arzon", "arzon_iv")
+disabled = set(json.loads(os.environ.get("JAVSP_WEB_DISABLED_BUILT_INS", "[]")))
 dvdid = sys.argv[-1]
-names = list(known)
+names = [name for name in known if name not in disabled]
 custom_dir_value = os.environ.get("JAVSP_WEB_CUSTOM_CRAWLERS_DIR", "")
 custom_dir = Path(custom_dir_value) if custom_dir_value else None
 if custom_dir and custom_dir.is_dir():
     for path in sorted(custom_dir.glob("*.py")):
         name = path.stem
-        if name != "__init__" and re.fullmatch(r"[a-z][a-z0-9_]*", name) and name not in names:
+        if name not in disabled and name not in names and re.fullmatch(r"[a-z][a-z0-9_]*", name):
             names.append(name)
 results = []
 for name in names:
@@ -232,12 +233,7 @@ def _preset_config_data(preset_id: str) -> tuple[dict, dict]:
             data = _deep_merge(data, preset.get("form") or {})
     except yaml.YAMLError as exc:
         raise ValueError(f"预设 YAML 格式错误: {exc}") from exc
-    selection = ((data.get("crawler") or {}).get("selection") or {})
-    disabled = get_disabled_built_in_crawlers()
-    if isinstance(selection, dict) and disabled:
-        for group, names in selection.items():
-            if isinstance(names, list):
-                selection[group] = [name for name in names if str(name) not in disabled]
+    data = filter_disabled_crawler_selection(data)
     try:
         validate_config_data(data)
     except ValueError as exc:
@@ -867,12 +863,22 @@ def list_task_summaries(limit: int | None = None, offset: int = 0, **filters):
 
 
 
+def _available_cover_candidates(task: dict) -> list[dict]:
+    candidates = task.get("google_cover_candidates") or []
+    if not candidates:
+        return candidates
+    disabled = get_disabled_built_in_crawlers()
+    return [item for item in candidates if item.get("source") not in disabled]
+
+
 def get_task(task_id: str) -> dict | None:
     task = next(iter(list_tasks({task_id})), None)
     if task is None:
         from .task_store import catalog_detail
 
         task = catalog_detail(task_id)
+    if task and task.get("google_cover_candidates"):
+        task["google_cover_candidates"] = _available_cover_candidates(task)
     if not task or task.get('status') in ('queued', 'running') or task.get('image_retry_running') or task.get('task_type') == 'scan':
         return task
     # Inspect only the opened detail, not every row on each polling request.
@@ -1517,6 +1523,7 @@ def _run_task(task: dict) -> None:
     env = os.environ.copy()
     env["PYTHONPATH"] = os.pathsep.join((str(CUSTOM_CRAWLERS_DIR), str(VENDOR_DIR), str(Path(__file__).resolve().parent.parent), env.get("PYTHONPATH", "")))
     env["JAVSP_WEB_DATA_DIR"] = str(DATA_DIR.resolve())
+    env["JAVSP_WEB_DISABLED_BUILT_INS"] = json.dumps(sorted(get_disabled_built_in_crawlers()))
     if task.get('backfill'):
         env['JAVSP_BACKFILL'] = json.dumps(task['backfill'])
     # The embedded worker reports structured events; terminal tqdm redraws are disabled.
@@ -2201,12 +2208,13 @@ def _search_google_cover(task: dict) -> None:
             raise ValueError("未能从任务中识别影片番号")
         task["google_cover_search_status"] = "running"
         task["google_cover_search_error"] = ""
-        _logs.setdefault(task_id, list(task.get("log_tail") or [])).append(f"正在使用全部内置爬虫及预设自定义爬虫搜索封面：{query}")
+        _logs.setdefault(task_id, list(task.get("log_tail") or [])).append(f"正在使用可用爬虫搜索封面：{query}")
         task["log_tail"] = _clean_log_lines(_logs[task_id])[-_MAX_LOG_LINES:]
         _persist(task)
         env = os.environ.copy()
         env["PYTHONPATH"] = str(CUSTOM_CRAWLERS_DIR) + os.pathsep + str(VENDOR_DIR) + os.pathsep + env.get("PYTHONPATH", "")
         env["JAVSP_WEB_CUSTOM_CRAWLERS_DIR"] = str(CUSTOM_CRAWLERS_DIR)
+        env["JAVSP_WEB_DISABLED_BUILT_INS"] = json.dumps(sorted(get_disabled_built_in_crawlers()))
         settings = get_cookiecloud_settings(include_password=True)
         if settings.get("enabled"):
             try:
@@ -2277,7 +2285,7 @@ def select_google_cover(task_id: str, candidate_id: str) -> bool:
         task = get_task_record(task_id)
         if not task or task.get("google_cover_search_running") or get_cover_path(task_id, 0):
             return False
-        candidate = next((item for item in task.get("google_cover_candidates") or [] if item.get("id") == candidate_id), None)
+        candidate = next((item for item in _available_cover_candidates(task) if item.get("id") == candidate_id), None)
         url = str(candidate.get("image_url") or "") if isinstance(candidate, dict) else ""
         referer_url = str(candidate.get("referer_url") or "") if isinstance(candidate, dict) else ""
         if not url.startswith(("http://", "https://")) or len(url) > 4096:

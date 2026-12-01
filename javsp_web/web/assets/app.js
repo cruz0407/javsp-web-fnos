@@ -16,7 +16,6 @@ state.overviewLibrariesAvailable = true;
 const $ = (selector) => document.querySelector(selector);
 const FORM_SECTIONS = ['scanner', 'network', 'crawler', 'summarizer', 'translator', 'other'];
 const BUILT_IN_MEDIA_TYPE_IDS = new Set(['fc2', 'getchu', 'gyutto', 'cid', 'normal']);
-const CRAWLER_IDS = ['airav','avsox','avwiki','dl_getchu','fanza','fc2','fc2fan','fc2ppvdb','gyutto','jav321','javbus','javdb','javlib','javmenu','mgstage','njav','prestige','arzon','arzon_iv'];
 const REQUIRED_MOVIE_FIELDS = [
   ['dvdid', '\u756a\u53f7'], ['cid', 'CID'], ['url', 'URL'], ['plot', '\u5267\u60c5'],
   ['cover', '\u5c01\u9762'], ['big_cover', '\u9ad8\u6e05\u5c01\u9762'], ['genre', '\u7c7b\u578b'], ['score', '\u8bc4\u5206'],
@@ -535,17 +534,11 @@ function proxyConnectivityResultMarkup(result) {
 
 function crawlerConfigMarkup(selection = {}) {
   return `<div data-crawler-selection-control>${crawlerConfigTagsMarkup(selection)}</div>`;
-  return Object.entries(CRAWLER_GROUPS).map(([group, label]) => {
-    const selected = Array.isArray(selection[group]) ? selection[group] : [];
-    const options = CRAWLER_IDS.filter((id) => !selected.includes(id)).map((id) => `<option value="${id}">${id}</option>`).join('');
-    return `<div class="crawler-config-group" data-crawler-group="${group}"><h3>${label}爬虫</h3><div class="crawler-config-list">${selected.map((id, index) => `<div class="crawler-config-row"><select class="crawler-selection">${CRAWLER_IDS.map((option) => `<option value="${option}"${option === id ? ' selected' : ''}>${option}</option>`).join('')}</select><button class="button secondary crawler-move" type="button" data-direction="up"${index ? '' : ' disabled'}>上移</button><button class="button secondary crawler-move" type="button" data-direction="down"${index === selected.length - 1 ? ' disabled' : ''}>下移</button><button class="button danger crawler-remove" type="button">删除</button></div>`).join('')}</div><div class="crawler-add"><select class="crawler-add-select"><option value="">添加爬虫</option>${options}</select><button class="button secondary crawler-add-button" type="button">添加</button></div></div>`;
-  }).join('');
 }
 
 function crawlerConfigTagsMarkup(selection = {}) {
   const disabled = new Set(state.disabledBuiltInCrawlers || []);
   const knownNames = [...new Set([
-    ...CRAWLER_IDS,
     ...(state.crawlerSources || []).map((crawler) => String(crawler?.name || '')),
     ...Object.values(selection || {}).flatMap((names) => Array.isArray(names) ? names : []),
   ].filter((name) => /^[a-z][a-z0-9_]*$/.test(name) && !disabled.has(name)))].sort();
@@ -3964,6 +3957,7 @@ document.addEventListener('click', async (event) => {
     if (input && group) {
       const name = input.value.trim().toLowerCase();
       if (!/^[a-z][a-z0-9_]*$/.test(name)) { input.setCustomValidity('\u722c\u866b\u540d\u79f0\u53ea\u80fd\u4f7f\u7528\u5c0f\u5199\u5b57\u6bcd\u3001\u6570\u5b57\u548c\u4e0b\u5212\u7ebf\uff0c\u5e76\u4e14\u5fc5\u987b\u4ee5\u5b57\u6bcd\u5f00\u5934'); input.reportValidity(); return; }
+      if (state.disabledBuiltInCrawlers.includes(name)) { input.setCustomValidity('该内置爬虫已停用'); input.reportValidity(); return; }
       const duplicate = [...group.querySelectorAll('[data-crawler-value]')].some((tag) => tag.dataset.crawlerValue === name);
       if (duplicate) { input.setCustomValidity('\u8be5\u722c\u866b\u5df2\u6dfb\u52a0'); input.reportValidity(); return; }
       input.setCustomValidity('');
@@ -3975,8 +3969,6 @@ document.addEventListener('click', async (event) => {
       input.value = '';
       return;
     }
-    const select = group?.querySelector('.crawler-add-select');
-    if (select?.value) { const row = document.createElement('div'); row.className = 'crawler-config-row'; row.innerHTML = `<select class="crawler-selection" data-group="${group.dataset.crawlerGroup}">${CRAWLER_IDS.map((id) => `<option value="${id}"${id === select.value ? ' selected' : ''}>${id}</option>`).join('')}</select><button class="button secondary crawler-move" type="button" data-direction="up">上移</button><button class="button secondary crawler-move" type="button" data-direction="down">下移</button><button class="button danger crawler-remove" type="button">删除</button>`; group.querySelector('.crawler-config-list').append(row); select.value = ''; }
   }
   const crawlerRemove = event.target.closest('.crawler-remove');
   if (crawlerRemove) { crawlerRemove.closest('.crawler-config-row')?.remove(); }
