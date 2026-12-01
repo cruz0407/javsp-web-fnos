@@ -299,6 +299,23 @@ def _clean_log_lines(lines: list[str]) -> list[str]:
     return cleaned
 
 
+def _record_fanart_result(images: dict, event: dict) -> None:
+    status = event.get('status')
+    current = event.get('current')
+    if not current or status not in {'downloading', 'completed', 'duplicate', 'failed'}:
+        return
+    result = {'status': status}
+    if status == 'failed':
+        result['error'] = readable_error(str(event.get('error') or '图片下载失败'))
+    images.setdefault('fanart_results', {})[str(current)] = result
+
+
+def _rollback_fanart_results(images: dict) -> None:
+    for result in images.get('fanart_results', {}).values():
+        if result['status'] == 'completed':
+            result['status'] = 'rolled_back'
+
+
 def _progress_from_logs(lines: list[str]) -> dict:
     crawlers: dict[str, str] = {}
     crawler_details: dict[str, dict] = {}
@@ -337,6 +354,7 @@ def _progress_from_logs(lines: list[str]) -> dict:
                 elif event.get("kind") == "fanart":
                     images["fanart_done"] = max(images["fanart_done"], done)
                     images["fanart_total"] = max(images["fanart_total"], total)
+                    _record_fanart_result(images, event)
                     if event.get("status"):
                         images["fanart_status"] = str(event["status"])
                     if event.get("status") == "failed" and event.get("current"):
@@ -354,6 +372,7 @@ def _progress_from_logs(lines: list[str]) -> dict:
                 images["errors"] = []
                 images["cover_status"] = "pending"
                 images["fanart_status"] = "pending"
+                images.update(fanart_done=0, fanart_results={})
                 images["fanart_failures"] = []
             elif stage == "crawler" and event.get("name"):
                 crawler_name = str(event["name"]).removeprefix("javsp.web.")
@@ -373,6 +392,7 @@ def _progress_from_logs(lines: list[str]) -> dict:
             elif stage in {'movie', 'images_rollback'}:
                 if stage == 'images_rollback' or (live_images and event.get('status') == 'failed'):
                     images.update(cover_done=0, cover_status='failed', fanart_done=0, fanart_status='failed', failed=True)
+                    _rollback_fanart_results(images)
                     stages['images'].update(done=0, percent=0)
                 live_images = False
             continue
@@ -443,6 +463,19 @@ def _artwork_availability(task: dict, output: dict) -> dict:
 def _task_progress(task: dict, lines: list[str]) -> dict:
     """Combine recent log progress with artwork data retained on the task itself."""
     progress = _progress_from_logs(lines)
+    images = progress['images']
+    if 'fanart_attempt' in task:
+        attempt = task['fanart_attempt']
+        images['fanart_total'] = attempt['total']
+        images['fanart_done'] = attempt['done']
+        images['fanart_results'] = attempt.get('fanart_results', {})
+        failures = [
+            {'kind': 'fanart', 'current': int(current), 'error': result['error']}
+            for current, result in images['fanart_results'].items() if result['status'] == 'failed'
+        ]
+        images['fanart_failures'] = [failure['current'] for failure in failures]
+        images['errors'] = [error for error in images['errors'] if error['kind'] != 'fanart'] + failures
+        images['failed'] = images['failed'] or bool(failures)
     if task.get('subtitle_progress'):
         progress['subtitles'] = task['subtitle_progress']
     else:
@@ -474,6 +507,22 @@ def _capture_task_artwork_event(task: dict, line: str) -> bool:
         event = json.loads(line[marker + len("JAVSP_PROGRESS "):])
     except json.JSONDecodeError:
         return False
+    stage, status = event.get('stage'), event.get('status')
+    if stage == 'image_retry' and status == 'running':
+        task['fanart_attempt'] = {'total': event.get('total', 0), 'done': 0}
+        return True
+    if stage == 'images' and event.get('kind') == 'fanart':
+        attempt = task.setdefault('fanart_attempt', {})
+        attempt.update(total=event.get('total', 0), done=event.get('done', 0))
+        _record_fanart_result(attempt, event)
+        if status != 'completed' or not event.get('path'):
+            return status in {'completed', 'duplicate', 'failed'}
+    if stage == 'images_rollback' or (stage == 'movie' and status == 'failed' and task.get('live_artwork') is not None):
+        if 'fanart_attempt' in task:
+            task['fanart_attempt']['done'] = 0
+            _rollback_fanart_results(task['fanart_attempt'])
+            task.pop('live_artwork', None)
+            return True
     if event.get('stage') == 'images' and event.get('status') == 'completed' and event.get('path'):
         kind = event.get('kind')
         if kind in ('cover', 'fanart'):
@@ -692,17 +741,13 @@ def _decorate_task(item: dict) -> dict:
                 stage["done"], stage["total"] = 1, 1
         images = item["progress"]["images"]
         image_stage = item["progress"]["stages"]["images"]
-        if not images["failed"]:
+        if not images['failed'] and not item.get('image_retry_running'):
             image_stage["percent"] = 100
             if not image_stage["total"]:
                 image_stage["done"], image_stage["total"] = 1, 1
-            if images["fanart_total"]:
-                images["fanart_done"] = images["fanart_total"]
     images = image_progress['images']
-    if item.get('status') == 'succeeded' and image_progress.get('output', {}).get('save_dir'):
+    if (item.get('status') == 'succeeded' or item.get('image_retry_running')) and image_progress.get('output', {}).get('save_dir'):
         images['fanart_done'] = len(_fanart_paths(item.get('input_directory', ''), image_progress['output']))
-        if images['fanart_done']:
-            _accept_available_fanart(images)
     output = image_progress.get("output") or {}
     item["fanart_count"] = int(image_progress.get("images", {}).get("fanart_done") or 0)
     item.update(_artwork_availability(item, output))
@@ -718,7 +763,7 @@ def _decorate_task(item: dict) -> dict:
             paths = (Path(path) for path in overrides[kind] if Path(path).is_file())
             item[field] = sum(1 for _ in (_unique_stills(p for p in paths if not is_placeholder(p)) if kind == 'fanart' else paths))
     if 'fanart' in overrides:
-        image_progress['images'].update(fanart_total=item['fanart_count'], fanart_done=item['fanart_count'], fanart_failures=[])
+        image_progress['images']['fanart_done'] = item['fanart_count']
     if item.get('status') == 'succeeded' and images['cover_status'] == 'failed':
         from .incremental import valid_image
 
@@ -730,7 +775,7 @@ def _decorate_task(item: dict) -> dict:
             images.update(cover_done=1, cover_status='completed')
             images['errors'] = [error for error in images['errors'] if error.get('kind') != 'cover']
             images['failed'] = bool(images['errors'])
-    if item.get('status') == 'succeeded' and not images['failed']:
+    if item.get('status') == 'succeeded' and not images['failed'] and not item.get('image_retry_running'):
         image_progress['stages']['images']['percent'] = 100
     organizer = item.get("file_organizer") if isinstance(item.get("file_organizer"), dict) else {}
     item["restore_available"] = bool(organizer.get("original_files") and organizer.get("organized_files")
@@ -821,11 +866,6 @@ def list_task_summaries(limit: int | None = None, offset: int = 0, **filters):
     return task_store.summaries()
 
 
-def _accept_available_fanart(images):
-    images.update(fanart_status='completed', fanart_failures=[])
-    images['errors'] = [error for error in images['errors'] if error.get('kind') != 'fanart']
-    images['failed'] = images.get('cover_status') == 'failed' or bool(images['errors'])
-
 
 def get_task(task_id: str) -> dict | None:
     task = next(iter(list_tasks({task_id})), None)
@@ -849,8 +889,6 @@ def get_task(task_id: str) -> dict | None:
     task['subtitle_files'] = local_subtitles(task)
     images = task['progress'].setdefault('images', {'errors': []})
     images['fanart_done'] = task['fanart_count']
-    if task['fanart_count']:
-        _accept_available_fanart(images)
     if bad and not task['fanart_count']:
         task['progress'].setdefault('stages', {})
         images.update(failed=True, fanart_status='failed')
@@ -2312,7 +2350,7 @@ def _retry_task_images(task: dict, progress: dict) -> None:
     poster_file = Path(output.get("poster_file") or fanart_file.with_name("poster" + fanart_file.suffix))
     save_dir = Path(output.get("save_dir") or fanart_file.parent)
     try:
-        _append_task_event(task, "image_retry", status="running")
+        _append_task_event(task, 'image_retry', status='running', total=len(preview_pics))
         cover_downloaded = not cover_urls
         cover_errors: list[str] = []
         if cover_urls:
@@ -2351,6 +2389,8 @@ def _retry_task_images(task: dict, progress: dict) -> None:
                 while destination.exists():
                     destination = fanart_dir / f'{index}-{uuid.uuid4().hex[:8]}.png'
                 if not _download_retry_image(url, destination, seen_stills=seen_stills):
+                    _append_task_event(task, 'images', kind='fanart', done=fanart_done,
+                                       total=len(preview_pics), status='duplicate', current=index + 1)
                     continue
                 fanart_done += 1
                 _append_task_event(task, "images", kind="fanart", done=fanart_done, total=len(preview_pics), status="completed", current=index + 1)

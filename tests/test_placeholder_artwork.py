@@ -104,6 +104,32 @@ class PlaceholderTests(unittest.TestCase):
         self.assertTrue(existing.is_file())
         self.assertFalse(destination.exists())
 
+    def test_retry_keeps_candidate_results_after_log_rotation(self):
+        from javsp_web import tasks
+
+        folder = self.folder / 'extrafanart'
+        folder.mkdir()
+        existing = folder / '0.png'
+        Image.new('RGB', (32, 48), 'blue').save(existing)
+        urls = ['https://example.test/duplicate.png', 'https://example.test/broken.png']
+        responses = [Mock(headers={'Content-Type': 'image/png'}, history=[], url=url) for url in urls]
+        responses[0].iter_content.return_value = [existing.read_bytes()]
+        responses[1].iter_content.return_value = [b'invalid image']
+        output = {'save_dir': str(self.folder), 'fanart_file': str(self.target)}
+        task = {'id': 'retry-outcomes', 'input_directory': str(self.folder), 'image_retry_running': True}
+        try:
+            with patch.object(tasks.requests, 'get', side_effect=responses), patch.object(tasks, '_persist'), \
+                    patch.object(tasks, '_remember_media_after_success'), patch.object(tasks, '_notify_fnos_after_scrape'):
+                tasks._retry_task_images(task, {'image_sources': {'preview_pics': urls}, 'output': output})
+            images = tasks._task_progress(task, [])['images']
+            self.assertEqual(images.get('fanart_total'), 2)
+            self.assertEqual({key: result['status'] for key, result in images['fanart_results'].items()},
+                             {'1': 'duplicate', '2': 'failed'})
+            self.assertTrue(images['fanart_results']['2']['error'])
+            self.assertEqual(list(folder.iterdir()), [existing])
+        finally:
+            tasks._logs.pop(task['id'], None)
+
     def test_failed_images_are_not_counted_by_legacy_final_progress(self):
         import json
         from javsp_web import tasks

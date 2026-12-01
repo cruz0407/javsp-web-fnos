@@ -80,18 +80,25 @@ test('still thumbnails are labelled buttons that carry their own viewer coordina
   const context = vm.createContext({
     escapeHtml: value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character])),
     encodeURIComponent,
-    artworkPlaceholder: (className, label) => `<span class="${className}"><b>${label}</b></span>`,
   });
   window_context(context);
   vm.runInContext(slice(source, 'function fanartGridMarkup(', 'async function openTaskDetail('), context);
   const markup = context.fanartGridMarkup(
     { id: 'a/b', fanart_count: 2, updated_at: '2026-10-22T10:00:00' },
-    { fanart_total: 4, fanart_failures: [4] },
+    { fanart_total: 5, fanart_results: { 1: { status: 'duplicate' }, 2: { status: 'completed' }, 3: { status: 'downloading' } }, fanart_failures: [4] },
   );
   assert.match(markup, /<button type="button" class="detail-fanart" data-fanart-open="0" data-fanart-task="a\/b" data-fanart-total="2"/);
   assert.match(markup, /aria-label="放大查看剧照 1，共 2 张"/);
   assert.match(markup, /src="\/api\/tasks\/a%2Fb\/fanart\/1\?v=2026-10-22T10%3A00%3A00" loading="lazy" alt=""/);
-  assert.match(markup, /剧照 3 未下载/);
+  assert.match(markup, /剧照 1 重复跳过/);
+  assert.match(markup, /剧照 2 已保存/);
+  assert.match(markup, /剧照 3 原因未知/);
+  assert.match(markup, /剧照 5 原因未知/);
+  const running = context.fanartGridMarkup({ id: 'x', image_retry_running: true }, {
+    fanart_total: 2, fanart_results: { 1: { status: 'downloading' } },
+  });
+  assert.match(running, /剧照 1 正在下载/);
+  assert.match(running, /剧照 2 待处理/);
   assert.match(markup, /剧照 4 下载失败/);
   assert.equal((markup.match(/data-fanart-open=/g) || []).length, 2, 'only downloaded stills open the viewer');
   assert.equal(context.fanartGridMarkup({ id: 'x', fanart_count: 0 }, { fanart_total: 0 }), '<p class="muted">暂无剧照</p>');

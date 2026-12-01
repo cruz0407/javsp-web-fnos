@@ -867,7 +867,7 @@ function progressMarkup(task) {
   const metadata = progress.metadata || {};
   const metadataRows = [['番号', metadata.dvdid], ['标题', metadata.title], ['女优', Array.isArray(metadata.actress) ? metadata.actress.join('、') : metadata.actress], ['导演', metadata.director], ['制作商', metadata.producer], ['发行商', metadata.publisher], ['发行时间', metadata.publish_date]].map(([label, value]) => `<div class="metadata-row"><dt>${label}</dt><dd>${escapeHtml(value || '-')}</dd></div>`).join('');
   const imageInfo = progress.images || {};
-  const imageBlocks = imageCountsMarkup({ coverDone: imageInfo.cover_done, coverStatus: imageInfo.cover_status, fanartDone: imageInfo.fanart_done, fanartTotal: imageInfo.fanart_total, fanartStatus: imageInfo.fanart_status, fanartFailures: imageInfo.fanart_failures });
+  const imageBlocks = imageCountsMarkup(task, imageInfo, imageInfo.cover_done, imageInfo.fanart_done);
   const subtitles = progress.subtitles || {};
   const subtitleMessages = subtitles.messages?.length ? subtitles.messages : [
     { running: '正在查找并下载字幕…', disabled: '未启用自动下载' }[subtitles.status] || '暂无字幕处理结果',
@@ -876,22 +876,14 @@ function progressMarkup(task) {
   return `<div class="scrape-progress stage-panels"><section class="progress-panel progress-concurrent"><div class="progress-panel-heading"><strong>并发任务</strong></div>${circle('concurrent', '并发任务')}<div class="crawler-units">${crawlerUnits || '<span class="muted">等待爬虫状态</span>'}</div></section><section class="progress-panel progress-summary"><div class="progress-panel-heading"><strong>汇总数据</strong></div>${circle('summary', '汇总数据')}<dl class="metadata-grid">${metadataRows}</dl></section><section class="progress-panel progress-images"><div class="progress-panel-heading"><strong>下载图片</strong></div>${circle('images', '下载图片')}${imageBlocks}${subtitleStatus}</section></div>`;
 }
 
-function imageCountsMarkup({ coverDone = 0, coverStatus = 'pending', fanartDone = 0, fanartTotal = 0, fanartStatus = 'pending', fanartFailures = [] }) {
-  const total = Math.max(0, Number(fanartTotal) || 0);
-  const done = Math.min(Math.max(0, Number(fanartDone) || 0), total);
-  const failures = new Set((fanartFailures || []).map((value) => Number(value)));
+function imageCountsMarkup(task, images, coverDone = task.cover_count, fanartDone = task.fanart_count) {
+  const coverStatus = images.cover_status;
+  const total = Number(images.fanart_total) || 0;
+  const done = Number(fanartDone) || 0;
   const coverLabel = coverDone ? '封面已下载' : (coverStatus === 'failed' ? '封面下载失败' : (coverStatus === 'downloading' ? '正在下载封面' : '封面未下载'));
   const coverClass = coverDone ? 'done' : (coverStatus === 'failed' ? 'failed' : (coverStatus === 'downloading' ? 'downloading' : ''));
-  const fanartBlocks = Array.from({ length: total }, (_, index) => {
-    const current = index + 1;
-    const failed = failures.has(current);
-    const completed = current <= done && !failed;
-    const downloading = !completed && !failed && fanartStatus === 'downloading' && current === done + 1;
-    const label = completed ? `剧照 ${current} 已下载` : (failed ? `剧照 ${current} 下载失败` : (downloading ? `正在下载剧照 ${current}` : `剧照 ${current} 未下载`));
-    return `<i class="image-block ${completed ? 'done' : ''}${failed ? ' failed' : ''}${downloading ? ' downloading' : ''}" title="${label}"></i>`;
-  }).join('');
-  const fanartLabel = total ? (fanartStatus === 'failed' ? `剧照下载失败（${done}/${total}）` : `剧照 ${done}/${total}`) : '暂无剧照';
-  return `<div class="image-counts"><span class="image-kind">封面</span><i class="image-block ${coverClass}" title="${coverLabel}"></i><em class="image-state ${coverClass}">${coverLabel}</em><span class="image-kind">剧照</span>${fanartBlocks || '<em class="muted">暂无剧照</em>'}<em class="image-state ${fanartStatus === 'failed' ? 'failed' : ''}">${fanartLabel}</em></div>`;
+  const counts = total ? `剧照 ${done}/${total}（可查看 / 候选）` : (done ? `剧照 ${done} 张` : '暂无剧照');
+  return `<div class="image-counts"><span class="image-kind">封面</span><i class="image-block ${coverClass}" title="${coverLabel}"></i><em class="image-state ${coverClass}">${coverLabel}</em><em class="image-state">${counts}</em></div>`;
 }
 
 function rememberLogScroll() {
@@ -2474,20 +2466,30 @@ function renderTasks() {
   restoreLogScroll();
 }
 
-// Downloaded stills become labelled buttons; missing and failed slots keep their placeholder.
-function fanartGridMarkup(task, imageInfo = {}, limit = 24) {
-  const expected = Math.max(Number(imageInfo.fanart_total) || 0, Number(task.fanart_count) || 0);
-  if (!expected) return '<p class="muted">暂无剧照</p>';
+function fanartGridMarkup(task, imageInfo = {}, limit = 48) {
+  const total = Number(imageInfo.fanart_total) || 0;
   const downloaded = Math.min(Number(task.fanart_count) || 0, limit);
-  const failures = imageInfo.fanart_failures || [];
+  if (!total && !downloaded) return '<p class="muted">暂无剧照</p>';
   const version = task.updated_at || task.finished_at || '';
-  return Array.from({ length: Math.min(expected, limit) }, (_, index) => {
-    if (index >= downloaded) {
-      const failed = failures.includes(index + 1);
-      return artworkPlaceholder('detail-fanart-empty', failed ? `剧照 ${index + 1} 下载失败` : `剧照 ${index + 1} 未下载`);
-    }
-    return `<button type="button" class="detail-fanart" data-fanart-open="${index}" data-fanart-task="${escapeHtml(task.id)}" data-fanart-total="${downloaded}" data-fanart-version="${escapeHtml(version)}" aria-label="放大查看剧照 ${index + 1}，共 ${downloaded} 张"><img src="/api/tasks/${encodeURIComponent(task.id)}/fanart/${index}?v=${encodeURIComponent(version)}" loading="lazy" alt=""></button>`;
+  const gallery = Array.from({ length: downloaded }, (_, index) =>
+    `<button type="button" class="detail-fanart" data-fanart-open="${index}" data-fanart-task="${escapeHtml(task.id)}" data-fanart-total="${downloaded}" data-fanart-version="${escapeHtml(version)}" aria-label="放大查看剧照 ${index + 1}，共 ${downloaded} 张"><img src="/api/tasks/${encodeURIComponent(task.id)}/fanart/${index}?v=${encodeURIComponent(version)}" loading="lazy" alt=""></button>`
+  ).join('');
+  const thumbnails = gallery ? `<div class="detail-fanart-grid">${gallery}</div>` : '';
+  if (!total) return thumbnails;
+  const active = task.image_retry_running || ['queued', 'running'].includes(task.status);
+  const failures = new Set(imageInfo.fanart_failures || []);
+  const labels = { completed: '已保存', duplicate: '重复跳过', failed: '下载失败', rolled_back: '已回滚' };
+  const counts = new Map();
+  const outcomes = Array.from({ length: total }, (_, index) => {
+    const current = index + 1;
+    const result = imageInfo.fanart_results?.[current];
+    const status = result?.status || (failures.has(current) ? 'failed' : '');
+    const label = labels[status] || (active ? (status === 'downloading' ? '正在下载' : '待处理') : '原因未知');
+    counts.set(label, (counts.get(label) || 0) + 1);
+    return `<li>剧照 ${current} ${label}${result?.error ? `：${escapeHtml(result.error)}` : ''}</li>`;
   }).join('');
+  const summary = [...counts].map(([label, count]) => `${label} ${count}`).join(' · ');
+  return `${thumbnails}<details class="detail-fanart-outcomes" data-task-details="fanart-outcomes-${escapeHtml(task.id)}"><summary>候选处理结果（${total} 张） · ${summary}</summary><ul>${outcomes}</ul></details>`;
 }
 
 async function openTaskDetail(taskId, background = false) {
@@ -2533,10 +2535,8 @@ async function openTaskDetail(taskId, background = false) {
   const actressInput = Array.isArray(metadata.actress) ? metadata.actress.join('\n') : (metadata.actress || '');
   const metadataEditor = state.taskMetadataEditing ? `<section id="task-metadata-editor" class="task-metadata-editor" data-task-id="${escapeHtml(task.id)}"><div class="task-metadata-editor-heading"><h3>修改影片资料</h3><button class="icon-button" type="button" data-cancel-task-metadata>取消</button></div><div class="task-metadata-fields"><label>番号<input name="dvdid" maxlength="160" value="${escapeHtml(metadata.dvdid || '')}"></label><label>标题<input name="title" maxlength="1000" value="${escapeHtml(metadata.title || '')}"></label><label>女优<textarea name="actress" rows="3" maxlength="3000">${escapeHtml(actressInput)}</textarea></label><label>导演<input name="director" maxlength="300" value="${escapeHtml(metadata.director || '')}"></label><label>制作商<input name="producer" maxlength="300" value="${escapeHtml(metadata.producer || '')}"></label><label>发行商<input name="publisher" maxlength="300" value="${escapeHtml(metadata.publisher || '')}"></label><label>发行时间<input name="publish_date" maxlength="32" placeholder="YYYY-MM-DD" value="${escapeHtml(metadata.publish_date || '')}"></label></div>${artworkEditor(task)}${task.task_type === 'media' ? '<p class="muted">资料和图片将保存到绑定媒体服务器。</p>' : '<label class="check-label task-metadata-folder"><input name="apply_to_folder" type="checkbox" checked>同步写入整理文件夹中的 NFO</label>'}<div class="detail-image-actions"><button class="button primary" type="button" data-save-task-metadata>保存资料</button></div></section>` : `<section class="lc-film-hero">${backdrop}${poster}<div class="lc-film-copy"><div class="lc-film-badges"><span class="lc-chip lc-chip-accent">${escapeHtml(metadata.dvdid || '未识别番号')}</span>${metadata.publish_date ? `<span class="lc-chip">${escapeHtml(metadata.publish_date)}</span>` : ''}${task.fanart_count ? `<span class="lc-chip">${Number(task.fanart_count)} 张剧照</span>` : ''}</div><h3 class="film-title">${escapeHtml(metadata.title || taskDisplayName(task))}</h3>${actressChips}<dl class="lc-facts">${facts}</dl><div class="lc-film-actions"><button class="button primary" type="button" data-play-task="${escapeHtml(task.id)}"><img src="/assets/play.svg" alt="">播放影片</button></div></div></section>`;
   const imageInfo = task.progress?.images || {};
-  const expectedFanart = Math.max(Number(imageInfo.fanart_total) || 0, Number(task.fanart_count) || 0);
-  const fanartFailures = imageInfo.fanart_failures || [];
+  const imageCounts = imageCountsMarkup(task, imageInfo);
   const fanarts = fanartGridMarkup(task, imageInfo);
-  const imageCounts = imageCountsMarkup({ coverDone: task.cover_count, coverStatus: imageInfo.cover_status, fanartDone: task.fanart_count, fanartTotal: expectedFanart, fanartStatus: imageInfo.fanart_status, fanartFailures });
   const retry = task.image_retry_available ? `<button class="button secondary" type="button" data-retry-task-images="${escapeHtml(task.id)}">重新下载封面与剧照</button>` : (task.image_retry_running ? '<button class="button secondary" type="button" disabled>正在重新下载封面与剧照</button>' : '');
   const fileInfo = [['文件名', task.file_name || task.name], ['原始路径', task.input_directory], ['整理路径', task.progress?.output?.save_dir]].map(([name,value]) => `<div class="detail-data-row"><dt>${name}</dt><dd>${escapeHtml(value || '—')}</dd></div>`).join('');
   const taskLog = taskLogMarkup(task, `detail-${task.id}`, 'task-detail-log');

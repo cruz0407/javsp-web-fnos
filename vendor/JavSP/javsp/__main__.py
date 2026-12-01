@@ -636,6 +636,9 @@ def RunNormalMode(all_movies):
                             fanart_done += 1
                             progress_event('images', done=fanart_done, total=len(info.preview_pics), kind='fanart',
                                            status='completed', current=id + 1, path=fanart_destination)
+                        else:
+                            progress_event('images', done=fanart_done, total=len(info.preview_pics), kind='fanart',
+                                           status='duplicate', current=id + 1)
                     except Exception as e:
                         progress_event('images', done=fanart_done, total=len(info.preview_pics), kind='fanart', status='failed', current=id + 1, error=str(e))
                         logger.warning(f"下载剧照 {id + 1}/{len(info.preview_pics)} 失败，已跳过: {pic_url} ({e})")
