@@ -212,6 +212,8 @@ def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: Bridg
         person_guid = db.ensure_person(name, thumb, aliases=aliases, item_guid=item["guid"])
         if person_guid and person_guid not in linked:
             db.link_person(item["guid"], person_guid, len(linked))
+            if aliases:
+                db.prune_actor_alias_links(item["guid"], person_guid, (name, *aliases))
             linked.add(person_guid)
 
     tags = db.set_tags(item["guid"], meta["genres"])

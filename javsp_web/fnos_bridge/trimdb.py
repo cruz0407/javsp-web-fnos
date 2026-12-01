@@ -222,7 +222,7 @@ class TrimDB:
         row = self.conn.execute(
             f"SELECT p.guid, p.profile_path FROM person p WHERE p.name IN ({slots}) "
             "ORDER BY EXISTS (SELECT 1 FROM item_person ip "
-            "WHERE ip.item_guid = ? AND ip.person_guid = p.guid) DESC, "
+            "WHERE ip.item_guid = ? AND ip.person_guid = p.guid AND ip.job = 'Actor') DESC, "
             "(p.name = ?) DESC, p.guid LIMIT 1",
             (*names, item_guid, name),
         ).fetchone()
@@ -335,13 +335,14 @@ class TrimDB:
 
     def link_person(self, item_guid, person_guid, order=0):
         exists = self.conn.execute(
-            "SELECT 1 FROM item_person WHERE item_guid = ? AND person_guid = ? LIMIT 1",
+            "SELECT 1 FROM item_person WHERE item_guid = ? AND person_guid = ? AND job = 'Actor' LIMIT 1",
             (item_guid, person_guid),
         ).fetchone()
         if exists:
             return 0
         if self.dry_run:
             return 1
+        self._ensure_backup()
         self.conn.execute(
             'INSERT INTO item_person (item_guid, person_guid, role, job, "order", department) '
             "VALUES (?, ?, ?, ?, ?, ?)",
@@ -349,6 +350,34 @@ class TrimDB:
         )
         self.conn.commit()
         return 1
+
+    def prune_actor_alias_links(self, item_guid, person_guid, names):
+        """Remove only plain actor links resolved to this movie's retained actor."""
+        if self.dry_run:
+            return
+        slots = ", ".join("?" for _ in names)
+        candidates = f"""
+            WITH cast AS (
+                SELECT p.guid, p.name, ip.role, ip.department
+                FROM item_person ip JOIN person p ON p.guid = ip.person_guid
+                WHERE ip.item_guid = ? AND ip.job = 'Actor' AND p.name IN ({slots})
+            )
+            SELECT c.guid FROM cast c JOIN cast kept ON kept.guid = ?
+            WHERE c.name <> kept.name
+              AND coalesce(c.role, '') = '' AND coalesce(c.department, '') = ''
+              AND NOT EXISTS (SELECT 1 FROM cast GROUP BY name HAVING count(DISTINCT guid) > 1)
+        """
+        params = (item_guid, *names, person_guid)
+        if not self.conn.execute(candidates, params).fetchone():
+            return
+        self._ensure_backup()
+        with self.conn:
+            self.conn.execute(
+                f"DELETE FROM item_person WHERE item_guid = ? AND job = 'Actor' "
+                "AND coalesce(role, '') = '' AND coalesce(department, '') = '' "
+                f"AND person_guid IN ({candidates})",
+                (item_guid, *params),
+            )
 
     def set_tags(self, item_guid, tags, tag_type="Genre"):
         added = 0

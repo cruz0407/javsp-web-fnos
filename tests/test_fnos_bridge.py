@@ -126,6 +126,76 @@ class BridgeRunnerTests(unittest.TestCase):
             self.assertEqual([row[0] for row in self.fetch("SELECT person_guid FROM item_person")], ["existing"])
             self.assertEqual(len(self.fetch("SELECT guid FROM person")), 1 + add_canonical)
 
+    def test_resync_converges_old_actor_links_without_removing_other_credits(self):
+        nfo = self.movie / "movie.nfo"
+        old_nfo = NFO.replace("<actor><name>测试演员</name></actor>",
+                              "<actor><name>桃乃木香奈</name></actor>"
+                              "<actor><name>桃乃木かな</name></actor>"
+                              "<actor><name>同名演员</name></actor>"
+                              "<director>ZAMPA</director>")
+        nfo.write_text(old_nfo, encoding="utf-8")
+        with closing(sqlite3.connect(self.db)) as con, con:
+            con.executemany("INSERT INTO person (guid,name) VALUES (?,?)", [
+                ("alias", "桃乃木香奈"), ("canonical", "桃乃木かな"),
+                ("director", "ZAMPA"), ("namesake-1", "同名演员"),
+                ("namesake-2", "同名演员"),
+            ])
+            con.executemany('INSERT INTO item_person VALUES (?,?,?,?,?,?)', [
+                ("guid-1", "alias", "", "Actor", 0, ""),
+                ("guid-1", "canonical", "", "Actor", 1, ""),
+                ("guid-1", "director", "", "Director", 2, ""),
+                ("guid-1", "alias", "", "Writer", 3, ""),
+                ("guid-1", "namesake-1", "", "Actor", 4, ""),
+                ("guid-1", "namesake-2", "", "Actor", 5, ""),
+                ("guid-2", "alias", "", "Actor", 0, ""),
+                ("guid-2", "canonical", "", "Actor", 1, ""),
+            ])
+        self.settings.backup_db = True
+        self.assertEqual(run_once(self.settings, lambda _: None, dry_run=True)["updated"], 1)
+        self.assertEqual(len(self.fetch("SELECT * FROM item_person")), 8)
+        self.assertEqual(list(self.root.glob("*.bak")), [])
+        for attempt in range(2):
+            if attempt:
+                with closing(sqlite3.connect(self.db)) as con, con:
+                    for operation in ("INSERT", "UPDATE", "DELETE"):
+                        con.execute(f"CREATE TRIGGER no_repeat_{operation} BEFORE {operation} ON item_person "
+                                    "BEGIN SELECT RAISE(ABORT, 'repeated cast write'); END")
+            self.assertEqual(run_once(self.settings, lambda _: None)["updated"], 1)
+            if not attempt:
+                backup, = self.root.glob("*.bak")
+            self.assertEqual([tuple(row) for row in self.fetch(
+                'SELECT item_guid, person_guid, job, name, "order" FROM item_person '
+                'JOIN person ON person.guid = person_guid ORDER BY item_guid, "order"'
+            )], [
+                ("guid-1", "canonical", "Actor", "桃乃木かな", "1"),
+                ("guid-1", "director", "Director", "ZAMPA", "2"),
+                ("guid-1", "alias", "Writer", "桃乃木香奈", "3"),
+                ("guid-1", "namesake-1", "Actor", "同名演员", "4"),
+                ("guid-1", "namesake-2", "Actor", "同名演员", "5"),
+                ("guid-2", "alias", "Actor", "桃乃木香奈", "0"),
+                ("guid-2", "canonical", "Actor", "桃乃木かな", "1"),
+            ])
+            self.assertEqual(len(self.fetch("SELECT guid FROM person")), 5)
+            self.assertEqual(nfo.read_text(encoding="utf-8"), old_nfo)
+        with closing(sqlite3.connect(backup)) as con:
+            self.assertEqual(con.execute(
+                "SELECT person_guid, job FROM item_person WHERE item_guid = 'guid-1' "
+                "AND person_guid = 'alias' ORDER BY job"
+            ).fetchall(), [("alias", "Actor"), ("alias", "Writer")])
+
+    def test_resync_preserves_alias_group_with_same_name_different_guids(self):
+        (self.movie / "movie.nfo").write_text(NFO.replace("测试演员", "桃乃木かな"), encoding="utf-8")
+        with closing(sqlite3.connect(self.db)) as con, con:
+            for order, (guid, name) in enumerate([
+                ("alias", "桃乃木香奈"), ("canonical-1", "桃乃木かな"), ("canonical-2", "桃乃木かな"),
+            ]):
+                con.execute("INSERT INTO person (guid, name) VALUES (?, ?)", (guid, name))
+                con.execute('INSERT INTO item_person VALUES (?, ?, ?, ?, ?, ?)',
+                            ("guid-1", guid, "", "Actor", order, ""))
+        self.assertEqual(run_once(self.settings, lambda _: None)["updated"], 1)
+        self.assertEqual([row[0] for row in self.fetch('SELECT person_guid FROM item_person ORDER BY "order"')],
+                         ["alias", "canonical-1", "canonical-2"])
+
     def test_dry_run_does_not_write(self):
         summary = run_once(self.settings, lambda line: None, dry_run=True)
         self.assertTrue(summary["dry_run"])
