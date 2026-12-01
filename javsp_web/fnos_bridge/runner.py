@@ -2,17 +2,43 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import time
+from functools import cache
 from typing import Callable
 
 from . import nfo as nfo_parser
 from .config import BridgeSettings
 from .trimdb import TrimDB
 from ..scrape_status import movie_file_key, internal_media_path
+from ..storage import VENDOR_DIR
 
 LogFn = Callable[[str], None]
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
+
+
+@cache
+def _actor_aliases():
+    path = VENDOR_DIR / "data" / "actress_alias.json"
+    try:
+        groups = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    owners = {}
+    for canonical, aliases in groups.items():
+        for name in (canonical, *aliases):
+            if name:
+                owners.setdefault(name, set()).add(canonical)
+    result = {}
+    for canonical, aliases in groups.items():
+        if owners[canonical] != {canonical}:
+            continue
+        names = tuple(name for name in dict.fromkeys(aliases)
+                      if name != canonical and owners.get(name) == {canonical})
+        for name in (canonical, *names):
+            result[name] = (canonical, names)
+    return result
 
 
 def _find_local_image(directory: str, stems: list[str]) -> str:
@@ -174,12 +200,19 @@ def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: Bridg
     meta["nfo_path"] = nfo_path
     changed = db.update_item(item["guid"], meta)
 
-    people = 0
-    for order, actor in enumerate(meta["actors"]):
-        person_guid = db.ensure_person(actor["name"], actor.get("thumb", ""))
-        if person_guid:
-            db.link_person(item["guid"], person_guid, order)
-            people += 1
+    cast = {}
+    for actor in meta["actors"]:
+        name = actor["name"]
+        identity = _actor_aliases().get(name, (name, ()))
+        if identity not in cast or not cast[identity]:
+            cast[identity] = actor["thumb"]
+
+    linked = set()
+    for (name, aliases), thumb in cast.items():
+        person_guid = db.ensure_person(name, thumb, aliases=aliases, item_guid=item["guid"])
+        if person_guid and person_guid not in linked:
+            db.link_person(item["guid"], person_guid, len(linked))
+            linked.add(person_guid)
 
     tags = db.set_tags(item["guid"], meta["genres"])
     artwork = 0
@@ -188,7 +221,7 @@ def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: Bridg
             artwork = sync_artwork(db, item["guid"], directory, settings, log)
         except Exception as exc:  # noqa: BLE001
             _log_lines(log, "封面同步失败（%s）：%s" % (os.path.basename(directory), exc), "WARN")
-    detail = "字段 %d，演员 %d，标签 %d，图片 %d" % (changed, people, tags, artwork)
+    detail = "字段 %d，演员 %d，标签 %d，图片 %d" % (changed, len(linked), tags, artwork)
     if mixed:
         detail += "（多影片目录，跳过无法对应的通用封面/背景图）"
     return "完成", detail

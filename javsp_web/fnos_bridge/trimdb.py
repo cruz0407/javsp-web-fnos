@@ -215,10 +215,16 @@ class TrimDB:
         ).fetchone()
         return bool(row and row[0])
 
-    def ensure_person(self, name, thumb_url=""):
+    def ensure_person(self, name, thumb_url="", *, aliases=(), item_guid=None):
         """返回演员 guid；不存在则创建，并按需下载头像。"""
+        names = (name, *aliases)
+        slots = ", ".join("?" for _ in names)
         row = self.conn.execute(
-            "SELECT guid, profile_path FROM person WHERE name = ? LIMIT 1", (name,)
+            f"SELECT p.guid, p.profile_path FROM person p WHERE p.name IN ({slots}) "
+            "ORDER BY EXISTS (SELECT 1 FROM item_person ip "
+            "WHERE ip.item_guid = ? AND ip.person_guid = p.guid) DESC, "
+            "(p.name = ?) DESC, p.guid LIMIT 1",
+            (*names, item_guid, name),
         ).fetchone()
         if row:
             guid = row["guid"]

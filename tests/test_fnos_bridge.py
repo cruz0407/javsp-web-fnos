@@ -99,6 +99,33 @@ class BridgeRunnerTests(unittest.TestCase):
         self.assertIn("剧情", tags)
         self.assertTrue(any("同步结束" in line for line in logs))
 
+    def test_actor_aliases_share_one_link_on_repeated_sync(self):
+        (self.movie / "movie.nfo").write_text(NFO.replace(
+            "<actor><name>测试演员</name></actor>",
+            "<actor><name>桃乃木香奈</name></actor>"
+            "<actor><name>桃乃木かな</name></actor>"
+            "<actor><name>测试演员</name></actor>",
+        ), encoding="utf-8")
+        for _ in range(2):
+            self.assertEqual(run_once(self.settings, lambda _: None)["updated"], 1)
+            self.assertEqual([row[0] for row in self.fetch(
+                'SELECT name FROM item_person JOIN person ON person.guid = person_guid ORDER BY "order"'
+            )], ["桃乃木かな", "测试演员"])
+            self.assertEqual(len(self.fetch("SELECT guid FROM person")), 2)
+
+    def test_reuses_existing_alias_and_prefers_existing_movie_link(self):
+        nfo = self.movie / "movie.nfo"
+        nfo.write_text(NFO.replace("测试演员", "桃乃木かな"), encoding="utf-8")
+        with closing(sqlite3.connect(self.db)) as con, con:
+            con.execute("INSERT INTO person (guid,name) VALUES ('existing','桃乃木香奈')")
+        for add_canonical in (False, True):
+            if add_canonical:
+                with closing(sqlite3.connect(self.db)) as con, con:
+                    con.execute("INSERT INTO person (guid,name) VALUES ('other','桃乃木かな')")
+            self.assertEqual(run_once(self.settings, lambda _: None)["updated"], 1)
+            self.assertEqual([row[0] for row in self.fetch("SELECT person_guid FROM item_person")], ["existing"])
+            self.assertEqual(len(self.fetch("SELECT guid FROM person")), 1 + add_canonical)
+
     def test_dry_run_does_not_write(self):
         summary = run_once(self.settings, lambda line: None, dry_run=True)
         self.assertTrue(summary["dry_run"])

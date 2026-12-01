@@ -1,5 +1,6 @@
 import ast
 import logging
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -25,6 +26,24 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(movie.info.field_sources['title'],['source_a'])
         self.assertEqual(movie.info.field_sources['duration'],['source_b'])
         self.assertEqual(movie.info.field_sources['cover'],['source_a','source_b'])
+
+    def test_actor_aliases_are_normalized_without_portraits(self):
+        tree = ast.parse((ROOT / 'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
+        nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                 and node.name in ('info_summary', 'resolve_alias')]
+        config = NS(summarizer=NS(title=NS(remove_trailing_actor_name=False)),
+                    crawler=NS(respect_site_avid=False, normalize_actress_name=True, required_keys=['title', 'cover']))
+        aliases = json.loads((ROOT / 'vendor/JavSP/data/actress_alias.json').read_text(encoding='utf-8'))
+        namespace = dict(Movie=Movie, MovieInfo=MovieInfo, Dict=dict, Cfg=lambda: config,
+                         logger=logging.getLogger('provenance'), actressAliasMap=aliases)
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), 'info_summary', 'exec'), namespace)
+        movie = Movie('TEST-001')
+        movie.__dict__.update(hard_sub=False, uncensored=False)
+        data = MovieInfo('TEST-001')
+        data.title, data.cover = 'Example', 'https://example.test/cover'
+        data.actress = ['桃乃木香奈', '桃乃木かな', '测试演员']
+        namespace['info_summary'](movie, {'source': data})
+        self.assertEqual(movie.info.actress, ['桃乃木かな', '测试演员'])
 
 
 if __name__=='__main__':unittest.main()

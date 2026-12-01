@@ -64,10 +64,9 @@ actressAliasMap = {}
 
 def resolve_alias(name):
     """将别名解析为固定的名字"""
-    for fixedName, aliases in actressAliasMap.items():
-        if name in aliases:
-            return fixedName
-    return name  # 如果找不到别名对应的固定名字，则返回原名
+    matches = [fixed_name for fixed_name, aliases in actressAliasMap.items()
+               if name == fixed_name or name in aliases]
+    return matches[0] if len(matches) == 1 else name
 
 
 def import_crawlers():
@@ -364,12 +363,16 @@ def info_summary(movie: Movie, all_info: Dict[str, MovieInfo]):
         final_info.genre.append('无码流出/破解')
 
     # 女优别名固定
-    if Cfg().crawler.normalize_actress_name and bool(final_info.actress_pics):
-        final_info.actress = [resolve_alias(i) for i in final_info.actress]
+    if Cfg().crawler.normalize_actress_name:
+        if final_info.actress:
+            final_info.actress = list(dict.fromkeys(resolve_alias(name) for name in final_info.actress))
         if final_info.actress_pics:
-            final_info.actress_pics = {
-                resolve_alias(key): value for key, value in final_info.actress_pics.items()
-            }
+            pictures = {}
+            for name, url in final_info.actress_pics.items():
+                canonical = resolve_alias(name)
+                if url and not pictures.get(canonical):
+                    pictures[canonical] = url
+            final_info.actress_pics = pictures
 
     # 检查是否所有必需的字段都已经获得了值
     missing = [attr for attr in Cfg().crawler.required_keys if not getattr(final_info, attr, None)]
