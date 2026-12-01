@@ -67,6 +67,20 @@ class ConfigAccessTests(unittest.TestCase):
         # Inherited global config secrets are masked as well.
         self.assertEqual(presets['yaml-secret']['form_values']['network']['proxy_server'], 'socks5://********@127.0.0.1:1080')
 
+    def test_custom_fix_survives_data_initialization_and_is_discoverable(self):
+        self.as_role('admin')
+        source = 'def parse_data(movie):\n    movie.title = "Custom title"\n'
+        with patch.object(server, 'CUSTOM_CRAWLERS_DIR', storage.CUSTOM_CRAWLERS_DIR):
+            names = self.client.get('/api/crawler-config/names').json()['crawlers']
+            self.assertFalse({'javdbfix', 'javlibfix', 'javdbfix_v5', 'javlibfix_v4'} & {item['name'] for item in names})
+            (storage.CUSTOM_CRAWLERS_DIR / 'javdbfix.py').write_text(source, encoding='utf-8')
+            storage.ensure_seed_data()
+            names = self.client.get('/api/crawler-config/names').json()['crawlers']
+            self.assertIn({'name': 'javdbfix', 'kind': 'custom'}, names)
+            response = self.client.get('/api/crawler-config/javdbfix')
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()['source'], source)
+
     def test_operator_cannot_read_raw_config_or_crawler_source(self):
         self.as_role('operator')
         self.assertEqual(self.client.get('/api/config').status_code, 403)
