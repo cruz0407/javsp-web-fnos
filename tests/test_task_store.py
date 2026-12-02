@@ -339,6 +339,20 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(detail['progress']['images']['cover_done'], 0)
         self.assertEqual(detail['cover_count'], 0)
 
+    def test_finished_task_with_no_original_urls_offers_enabled_artwork_fallback(self):
+        output = {name: str(self.folder / f'{name}.jpg') for name in ('fanart_file', 'poster_file')}
+        output['save_dir'] = str(self.folder)
+        config = self.folder / 'task.yml'
+        record = self.item(config_path=str(config), image_output=output, image_sources={})
+        record['log_tail'].append('JAVSP_PROGRESS ' + json.dumps({'stage': 'metadata', 'dvdid': 'ABC-001'}))
+        storage.upsert_task(record)
+        client = self.client()
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                config.write_text(f'summarizer:\n  cover:\n    sakura_fallback: {str(enabled).lower()}\n', encoding='utf-8')
+                detail = client.get('/api/tasks/one').json()
+                self.assertIs(detail['image_retry_available'], enabled)
+
     def test_history_repair_does_not_block_polling_on_a_slow_mount(self):
         import threading
         self.legacy_artwork_record()

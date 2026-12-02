@@ -901,7 +901,12 @@ def get_task(task_id: str) -> dict | None:
         images.setdefault('errors', []).append({'kind': 'fanart', 'current': None, 'error': message})
         done, total = int(images.get('cover_done') or 0) + task['fanart_count'], 1 + max(int(images.get('fanart_total') or 0), len(paths))
         task['progress']['stages']['images'] = {'done': done, 'total': total, 'percent': round(done / total * 100)}
-        task.update(_artwork_availability(task, output))
+    task.update(_artwork_availability(task, output))
+    if (not task['image_retry_available'] and output.get('fanart_file')
+            and (not task['cover_count'] or not task['fanart_count'])):
+        artwork, _, stills_enabled = _task_artwork_fallback(task, task['progress'])
+        task['image_retry_available'] = artwork is not None and (
+            not task['cover_count'] or (stills_enabled and not task['fanart_count']))
     return task
 
 
