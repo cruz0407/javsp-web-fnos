@@ -447,10 +447,14 @@ def _resolved_image_output(task: dict, output: dict | None = None) -> dict:
 
 
 def _artwork_availability(task: dict, output: dict) -> dict:
-    poster_value = str(output.get("poster_file") or "").strip()
-    poster = Path(poster_value) if poster_value else None
-    fallback = _TASK_COVERS_DIR / f"{task['id']}.jpg"
-    cover_count = int(bool(poster and _existing_artwork(poster))) + int(fallback != poster and _existing_artwork(fallback))
+    overrides = task.get('artwork_override') or {}
+    if 'cover' in overrides:
+        cover_count = sum(_existing_artwork(Path(path)) for path in overrides['cover'])
+    else:
+        poster_value = str(output.get('poster_file') or '').strip()
+        poster = Path(poster_value) if poster_value else None
+        fallback = _TASK_COVERS_DIR / f"{task['id']}.jpg"
+        cover_count = int(bool(poster and _existing_artwork(poster))) + int(fallback != poster and _existing_artwork(fallback))
     sources = task.get("image_sources") or (task.get("progress") or {}).get("image_sources") or {}
     expected_fanart = len(sources.get("preview_pics") or [])
     incomplete = (bool(sources.get("cover_urls")) and not cover_count) or (expected_fanart > int(task.get("fanart_count") or 0))
@@ -756,12 +760,11 @@ def _decorate_task(item: dict) -> dict:
         item['fanart_count'] = len(live_stills) if 'fanart' in item['live_artwork'] else len(_fanart_paths(item.get('input_directory', ''), output))
     item.pop('live_artwork', None)
     overrides = item.get('artwork_override') or {}
-    for kind, field in [('cover', 'cover_count'), ('fanart', 'fanart_count')]:
-        if kind in overrides:
-            paths = (Path(path) for path in overrides[kind] if Path(path).is_file())
-            item[field] = sum(1 for _ in (_unique_stills(p for p in paths if not is_placeholder(p)) if kind == 'fanart' else paths))
     if 'fanart' in overrides:
-        image_progress['images']['fanart_done'] = item['fanart_count']
+        stills = (Path(path) for path in overrides['fanart'])
+        item['fanart_count'] = sum(1 for _ in _unique_stills(
+            path for path in stills if path.is_file() and not is_placeholder(path)))
+        images['fanart_done'] = item['fanart_count']
     if item.get('status') == 'succeeded' and images['cover_status'] == 'failed':
         from .incremental import valid_image
 

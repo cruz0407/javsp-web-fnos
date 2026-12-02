@@ -47,9 +47,11 @@ NEXT_TEST_IMAGE="$NEW" npm --prefix frontend run test:browser
 | 历史库、手改资料、多版本、演员、旧预设与配置、扩展草稿、迁移/重启/回滚 | `Rehearse isolated upgrade and rollback` 和 `Validate compatibility APIs and durable history in the built container` | 候选运行的 `phase` JSON 给出每个实例证据，包括回滚后新任务 404、历史数据完整、媒体哈希不变，以及飞牛写入目标不存在。 |
 | 封面优先、剧照逐张发布、事务失败保留旧资产、飞牛写入逻辑 | `python -m pytest -q tests/test_core_pipeline.py tests/test_fnos_bridge.py tests/test_fnos_database.py tests/test_daily_workflow.py` | 本地 57 项、2 子测试通过。写入测试使用合成 SQLite。 |
 
-本地历史、认证、图搜、扩展、整理、订阅和插件端点检查为 145 通过、2 跳过、26 子测试通过，另有 1 项仓库已记录的 Windows 失败。`test_artwork_add_replace_remove_updates_counts_and_keeps_backups` 替换图片后计数为 0，预期为 1。Linux 包含该用例，以上线所用镜像的独立结果为准。参见 [旧验收记录](reports/javsp-next-react.md)。
+本地基线 API 检查通过 145 项，跳过 2 项，通过 26 个子测试。封面数量回归测试在 Windows 和 Linux 复现。读取详情时会漏计手工替换，并可能在删除后仍计入备份中的旧封面。候选统一按人工维护的封面列表计算数量，回归覆盖新增、替换和删除。Linux 复现及同次隔离演练见 [9b0212d 构建](https://github.com/cruz0407/javsp-web-fnos/actions/runs/46952056601)。
 
 本地同提交演练使用 4 张图片。首次索引在启动后 1.547 秒可查询，备份恢复后为 1.203 秒；回环查询 p50 分别为 30.404 和 32.244 毫秒。停机备份 120,108 B，新增重试任务后为 124,204 B。源数据和 52,830 B 媒体文件的哈希没有变化。CPU 与内存在 Docker 产生记录。
+
+Docker 隔离演练在 `9b0212d` 使用旧镜像 `acf8adb` 验证了两个版本各自启动、同镜像独立端口并行、迁移幂等、强制停止后重启及恢复。12 部影片、48 张图片的冷索引耗时分别为旧版 0.695 秒、新版 0.688 秒，查询 p95 为 6.67/6.63 毫秒，峰值内存约 39.1 MB，索引均为 53,248 B。4 张图的服务演练在旧/新容器分别采得 0.41%/0.38% CPU、123.2/115.6 MiB 内存，升级数据目录增量为 0 B。该构建整体受封面数量测试阻塞，最终镜像发布记录以候选 SHA 的 Actions 为准。
 
 | 基线镜像 | linux/amd64 大小 | CI 运行证据 |
 | --- | ---: | --- |

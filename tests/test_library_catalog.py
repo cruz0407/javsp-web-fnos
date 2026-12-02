@@ -173,6 +173,25 @@ class LibraryIntegrationTests(unittest.TestCase):
             self.assertTrue(list(first.parent.joinpath('.javsp-artwork-backup').glob('*')))
         self.assertEqual(library.overview_page(24, 0, [])['total'], 1)
 
+    def test_removing_replacement_cover_does_not_count_preserved_original(self):
+        folder = self.folder / 'movie'
+        folder.mkdir()
+        original = folder / 'poster.png'
+        Image.new('RGB', (30, 40), 'red').save(original)
+        storage.save_tasks([self.item(image_output={
+            'save_dir': str(folder), 'poster_file': str(original), 'fanart_file': str(folder / 'fanart.jpg'),
+        })])
+        with io.BytesIO() as replacement:
+            Image.new('RGB', (42, 60), 'blue').save(replacement, 'PNG')
+            tasks.edit_task_artwork('one', 'cover', 0, replacement.getvalue())
+        with Image.open(tasks.get_cover_path('one', 0)) as image:
+            self.assertEqual(image.size, (42, 60))
+        tasks.edit_task_artwork('one', 'cover', 0, delete=True)
+        self.assertTrue(original.is_file())
+        self.assertIsNone(tasks.get_cover_path('one', 0))
+        self.assertEqual(tasks.get_task('one')['cover_count'], 0)
+        self.assertEqual(tasks.list_task_summaries(24)['items'][0]['cover_count'], 0)
+
 
 class OverviewDeduplicationTests(unittest.TestCase):
     def film(self, id, folder, source=None, identifier='ABC-123', created='2026-10-19'):
