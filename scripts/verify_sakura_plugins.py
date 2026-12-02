@@ -12,8 +12,10 @@ from javsp_web.sakura_host import PluginError, SakuraHost
 
 SDK = 'f823b8586cb80ade451606bbcda057ea3600c83f4ee6628f4ed93d0e8755193d'
 MARKET = '25a2789b3fdc07c54976638e579ee7dc982ccdd5972f17b06f0647f0c8a1dd68'
+AVMOO = 'ea12e118ef51d1d2d7754062f016d71e965c6b47f07387fff955cf8be07f5373'
 EXAMPLES = ('example_hello_metadata', 'example_ranking_source', 'example_reviews_stats')
 MARKET_PLUGIN = 'sakuramedia_javranking'
+AVMOO_PLUGIN = 'sakuramedia_avmoo_metadata'
 
 
 def verify_hash(path, expected):
@@ -52,6 +54,7 @@ def main():
     parser.add_argument('sdk', type=Path)
     parser.add_argument('market', type=Path)
     parser.add_argument('--live', action='store_true', help='Fetch the public JavRanking DMM weekly chart')
+    parser.add_argument('--avmoo', type=Path, help='Report compatibility of the pinned AVMOO native package')
     args = parser.parse_args()
     verify_hash(args.sdk, SDK)
     verify_hash(args.market, MARKET)
@@ -69,6 +72,13 @@ def main():
             EXAMPLES[0]: {'metadata': True, 'actor_movies': True}, EXAMPLES[1]: {'ranking': True},
             EXAMPLES[2]: {'metadata': True}, MARKET_PLUGIN: {'ranking': True, 'network': args.live},
         }
+        if args.avmoo is not None:
+            verify_hash(args.avmoo, AVMOO)
+            target = root / AVMOO_PLUGIN
+            target.mkdir()
+            with ZipFile(args.avmoo) as archive:
+                archive.extractall(target)
+            config[AVMOO_PLUGIN] = {'metadata': True, 'network': args.live, 'actor_movies': True}
         (data / 'sakura-plugins.json').write_text(json.dumps(config), encoding='utf-8')
         host = SakuraHost(data, root=root, timeout=35.0 if args.live else 12.0)
         metadata = host.describe(EXAMPLES[0])
@@ -96,6 +106,15 @@ def main():
         release = host.describe(MARKET_PLUGIN)
         assert release['version'] == '1.3.2' and len(release['boards']) == 4
         print(f'{MARKET_PLUGIN} {release["version"]}: registered four boards', flush=True)
+        if args.avmoo is not None:
+            try:
+                avmoo = host.describe(AVMOO_PLUGIN)
+                print(f'{AVMOO_PLUGIN} 0.2.1: registered, actor_movies={avmoo["actor_movies"]}', flush=True)
+                if args.live and avmoo['test_movie_number']:
+                    with host.movie(AVMOO_PLUGIN, avmoo['test_movie_number']):
+                        print(f'{AVMOO_PLUGIN} 0.2.1: live fetch_movie verified', flush=True)
+            except PluginError as exc:
+                print(f'{AVMOO_PLUGIN} 0.2.1: {exc.code} ({exc})', flush=True)
         if args.live:
             ranks = host.ranking(MARKET_PLUGIN, 'javranking_cc', 'dmm_weekly', 'all')
             assert len(ranks['numbers']) >= 70

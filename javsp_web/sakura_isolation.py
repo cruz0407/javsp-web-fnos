@@ -92,12 +92,16 @@ def _seccomp(sec, network):
             process_madvise process_mrelease pidfd_open pidfd_getfd pidfd_send_signal
             kill tkill tgkill rt_sigqueueinfo rt_tgsigqueueinfo kcmp prlimit64
             io_uring_setup io_uring_enter io_uring_register bpf perf_event_open userfaultfd
-            keyctl add_key request_key seccomp ioctl mknod mknodat msgget msgctl msgsnd
+            keyctl add_key request_key seccomp mknod mknodat msgget msgctl msgsnd
             msgrcv shmget shmat shmdt shmctl semget semop semctl semtimedop
             socketpair bind listen accept accept4 syslog reboot kexec_load kexec_file_load'''
         for syscall in forbidden.split():
             deny(syscall)
         if network:
+            import termios
+
+            # CPython uses FIONBIO to set socket timeouts on Linux.
+            deny('ioctl', _Comparison(1, 1, termios.FIONBIO, 0))  # NE
             # Two comparisons on the same argument are rejected by libseccomp.
             # AF_INET=2, AF_INET6=10; ban all other families using disjoint ranges.
             deny('socket', _Comparison(0, 2, socket.AF_INET, 0))  # LT
@@ -108,6 +112,7 @@ def _seccomp(sec, network):
                 if kind not in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
                     deny('socket', _Comparison(1, 7, 15, kind))  # MASKED_EQ
         else:
+            deny('ioctl')
             deny('socket')
         if sec.seccomp_load(ctx) != 0:
             raise IsolationUnavailable('seccomp filter installation failed')

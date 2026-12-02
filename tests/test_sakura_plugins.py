@@ -136,6 +136,38 @@ def test_linux_limits_and_filesystem_isolation(host):
     assert exc.value.code == 'permission_denied'
 
 
+@pytest.mark.skipif(sys.platform != 'linux', reason='Linux seccomp socket restrictions')
+def test_network_opt_in_allows_http_socket_timeouts(host):
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+
+    class Board(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'TEST-412')
+
+    with HTTPServer(('127.0.0.1', 0), Board) as server:
+        server.timeout = 3
+        url = f'http://127.0.0.1:{server.server_port}/chart'
+        source = PLUGIN.replace("return ['TEST-003', 'test_003', 'TEST-001']", f'''
+        from urllib.request import urlopen
+        with urlopen({url!r}, timeout=1) as page:
+            return [page.read().decode('ascii')]
+        ''')
+        (host.root / 'example' / '__init__.py').write_text(source, encoding='utf8')
+        with pytest.raises(PluginError):
+            host.ranking('example', 'example', 'board', 'all')
+        host.config.write_text('{"example":{"ranking":true,"network":true}}', encoding='utf8')
+        listener = Thread(target=server.handle_request)
+        listener.start()
+        try:
+            result = host.ranking('example', 'example', 'board', 'all')
+            assert result['numbers'] == ['TEST-412']
+        finally:
+            listener.join()
+
+
 def test_manifest_rejects_api_and_missing_dependency_before_registration(host):
     manifest = host.root / 'example' / 'manifest.json'
     values = json.loads(manifest.read_text(encoding='utf8'))
