@@ -733,6 +733,13 @@ def RunNormalMode(all_movies, backfill=None):
                 from javsp_web.ai_scrape import enabled as ai_available, scrape_movie as ai_scrape_movie
                 ai_enabled = ai_available()
             all_info = {} if ai_enabled and not ai_fallback else parallel_crawler(movie, inner_bar)
+            plugin_stage = None
+            if os.environ.get('JAVSP_WEB_DATA_DIR') and (not ai_enabled or ai_fallback):
+                from javsp_web.sakura_scrape import collect
+
+                plugin_info, plugin_stage = collect(movie, resources, progress_event)
+                if plugin_info:
+                    all_info = {**plugin_info, **all_info}
             if ai_enabled and (not ai_fallback or not all_info or any(
                 not any(getattr(info, field, None) for info in all_info.values())
                 for field in Cfg().crawler.required_keys
@@ -788,7 +795,17 @@ def RunNormalMode(all_movies, backfill=None):
                     movie.info.big_cover = None
                     movie.info.covers = [cover]
                     movie.info.big_covers = []
-            progress_event('image_sources', cover_urls=list(movie.info.big_covers or []) + list(movie.info.covers or []), preview_pics=list(movie.info.preview_pics or []))
+            def publish_image_sources():
+                cover_urls = list(movie.info.big_covers or []) + list(movie.info.covers or [])
+                stills = list(movie.info.preview_pics or [])
+                if plugin_stage is not None:
+                    from javsp_web.sakura_scrape import public_images
+
+                    cover_urls = public_images(cover_urls, plugin_stage)
+                    stills = public_images(stills, plugin_stage)
+                progress_event('image_sources', cover_urls=cover_urls, preview_pics=stills)
+
+            publish_image_sources()
 
             progress_event(
                 'metadata',
@@ -858,8 +875,7 @@ def RunNormalMode(all_movies, backfill=None):
                     check_step(True)
 
                 fanart_done = fetch_stills(movie.info, transaction.final_path(movie.save_dir), transaction.tx, artwork)
-                progress_event('image_sources', cover_urls=list(movie.info.big_covers or []) + list(movie.info.covers or []),
-                               preview_pics=list(movie.info.preview_pics or []))
+                publish_image_sources()
                 if subtitle_enabled:
                     subtitle_messages = subtitles.result()
 

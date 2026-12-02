@@ -114,6 +114,8 @@ docker run -d --name javsp-web --restart unless-stopped -p 8090:8090 -v "./data:
 
 同一服务可访问 `/next`，使用现有账号浏览影片库、发现、排行榜、订阅和整理记录。`/` 仍为经典版。源码运行或用 PyInstaller 打包前，使用 Node 22.12+ 执行 `npm --prefix frontend ci` 和 `npm --prefix frontend run build`。Docker 会在构建阶段生成前端资源。[预览方法和截图](docs/reports/javsp-next-react.md)。
 
+Linux 版可按需接入 SakuraMedia Host API 18 插件，为刮削、排行榜和演员订阅补充来源。安装步骤、权限与逐插件支持清单见 [SakuraMedia 插件兼容层](docs/sakuramedia-plugins.md)。
+
 ## 反馈与贡献
 
 ### 本体维护与中断恢复

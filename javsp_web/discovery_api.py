@@ -6,14 +6,17 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from . import library, storage
-from .auth import current_user
-from .discovery import ACTOR_ID, JAVDB, SOURCES, Inventory, RankingCache, SourceError, WebCatalog, normalize_code, ranking_url
+from .auth import current_user, require_admin
+from .discovery import (ACTOR_ID, JAVDB, Inventory, RankingCache, RankingSelectionError,
+                        SourceError, WebCatalog, normalize_code, ranking_url)
+from .sakura_host import PluginError, configured_host
 from .subscriptions import Subscriptions, public_row
 
 router = APIRouter(dependencies=[Depends(current_user)])
 catalog = WebCatalog()
-rankings = RankingCache(storage.DATA_DIR / 'rankings-cache.json')
-subscriptions = Subscriptions(storage.DATA_DIR / 'subscriptions.json', catalog)
+plugin_host = configured_host()
+rankings = RankingCache(storage.DATA_DIR / 'rankings-cache.json', plugin_host=plugin_host)
+subscriptions = Subscriptions(storage.DATA_DIR / 'subscriptions.json', catalog, plugin_host=plugin_host)
 
 
 class CreateSubscription(BaseModel):
@@ -36,14 +39,34 @@ def schedule_tick():
 
 @router.get('/api/discovery/sources')
 def list_sources():
-    return {'sources': SOURCES}
+    return {'sources': rankings.sources()}
+
+
+@router.get('/api/discovery/plugins', dependencies=[Depends(require_admin)])
+def plugin_diagnostics():
+    try:
+        entries = plugin_host.entries()
+    except PluginError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    plugins = []
+    for plugin_id, config in entries.items():
+        try:
+            capabilities = plugin_host.describe(plugin_id)
+        except PluginError as exc:
+            plugins.append({'id': plugin_id, 'error_code': exc.code, 'error': str(exc)})
+        else:
+            plugins.append({'id': plugin_id, **capabilities,
+                            'actor_movies_enabled': config.get('actor_movies', False) and capabilities['actor_movies']})
+    return {'plugins': plugins}
 
 
 @router.get('/api/discovery/rankings')
-def ranking(source: Literal['javdb', 'fc2'] = 'javdb',
-            period: Literal['daily', 'weekly', 'monthly'] = 'daily', refresh: bool = False):
+def ranking(source: str = Query(default='javdb', max_length=200),
+            period: str | None = Query(default=None, max_length=32), refresh: bool = False):
     try:
         chart = rankings.get(source, period, refresh=refresh)
+    except RankingSelectionError as exc:
+        raise HTTPException(422, str(exc)) from exc
     except SourceError as exc:
         raise HTTPException(502, str(exc)) from exc
     owned = inventory()
@@ -51,8 +74,8 @@ def ranking(source: Literal['javdb', 'fc2'] = 'javdb',
 
 
 @router.get('/api/discovery')
-def discover(source: Literal['javdb', 'fc2'] = 'javdb',
-             period: Literal['daily', 'weekly', 'monthly'] = 'daily', refresh: bool = False):
+def discover(source: str = Query(default='javdb', max_length=200),
+             period: str | None = Query(default=None, max_length=32), refresh: bool = False):
     owned = inventory()
     records, _ = subscriptions.snapshot()
     seen = set()
@@ -73,7 +96,10 @@ def discover(source: Literal['javdb', 'fc2'] = 'javdb',
                               key=lambda item: (item['released_at'], item['code']), reverse=True))
     try:
         chart = rankings.get(source, period, refresh=refresh)
+    except RankingSelectionError as exc:
+        raise HTTPException(422, str(exc)) from exc
     except SourceError as exc:
+        period = ('daily' if source in ('javdb', 'fc2') else '') if period is None else period
         chart = {'source': source, 'period': period, 'source_url': ranking_url(source, period),
                  'error': str(exc), 'stale': False, 'fetched_at': None, 'items': []}
     board = {**chart, 'items': section(chart['items'])}

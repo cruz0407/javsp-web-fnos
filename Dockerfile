@@ -5,7 +5,10 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM python:3.12-slim
+FROM python:3.10-slim-bookworm AS sakura-python310
+RUN python -m pip install --no-cache-dir 'pydantic>=2.11,<3' 'packaging>=26,<27'
+
+FROM python:3.12-slim AS javsp
 
 ARG JAVSP_WEB_RELEASE_LABEL=""
 ARG JAVSP_WEB_RELEASE_COMMIT=""
@@ -16,7 +19,7 @@ COPY requirements.txt ./
 COPY vendor/JavSP ./vendor/JavSP
 # FastAPI serves the noVNC client and forwards its WebSocket to x11vnc.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates chromium chromium-driver x11vnc xvfb \
+    && apt-get install -y --no-install-recommends ca-certificates chromium chromium-driver libseccomp2 x11vnc xvfb \
     && novnc_tmp="$(mktemp -d)" \
     && (cd "$novnc_tmp" && apt-get download novnc && dpkg-deb -x novnc_*.deb .) \
     && cp -a "$novnc_tmp/usr/share/novnc" /usr/share/novnc \
@@ -39,3 +42,11 @@ RUN mkdir -p /app/data
 EXPOSE 8090
 VOLUME ["/app/data", "/video"]
 CMD ["/app/docker-entrypoint.sh"]
+
+FROM javsp AS sakura-compat
+COPY --from=sakura-python310 /usr/local/bin/python3.10 /opt/sakura/bin/python3.10
+COPY --from=sakura-python310 /usr/local/lib/libpython3.10.so.1.0 /opt/sakura/lib/libpython3.10.so.1.0
+COPY --from=sakura-python310 /usr/local/lib/python3.10 /opt/sakura/lib/python3.10
+ENV JAVSP_SAKURA_PYTHON=/opt/sakura/bin/python3.10
+
+FROM javsp AS release

@@ -6,7 +6,7 @@ import { useApi } from '../query';
 import type { CatalogFilm, Discovery, Period, Ranking, RankSource, Source } from '../types';
 import { Button, CatalogCard, Failure, Header, State } from '../ui';
 
-const periods: Record<Period, string> = { daily: '日榜', weekly: '周榜', monthly: '月榜' };
+const periods: Record<string, string> = { daily: '日榜', weekly: '周榜', monthly: '月榜', all: '总榜', '': '单期' };
 const dateTime = (value: string | null) => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '尚未更新';
 
 function Section({ name, items, children, row = true }: { name: string; items: CatalogFilm[]; children?: React.ReactNode; row?: boolean }) {
@@ -38,7 +38,7 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
     {refresh.isError && <p className="error-text" role="alert">{errorMessage(refresh.error)}</p>}
     {!query.data ? query.isError ? <Failure title="榜单加载失败" error={query.error} retry={() => refresh.mutate()} /> : <State title="正在读取榜单" mode="loading" />
       : <><RankInfo ranking={query.data} refresh={() => refresh.mutate()} refreshing={refresh.isPending} />
-        <Section name={`${sourceName} · ${periods[period]}`} items={query.data.items} row={false} />
+        <Section name={`${sourceName} · ${Object.hasOwn(periods, period) ? periods[period] : period}`} items={query.data.items} row={false} />
       </>}
   </>;
 }
@@ -68,16 +68,16 @@ export default function Explore({ ranked = false }: { ranked?: boolean }) {
   const available = sources.data?.sources;
   const source = available?.find(item => item.id === url.get('source')) ?? available?.[0];
   const value = url.get('period');
-  const period = source?.periods.find(item => item === value) ?? source?.periods[0];
+  const period = source?.periods.find(item => item === value) ?? source?.default_period ?? source?.periods[0];
   return <>
     <Header title={ranked ? '排行榜' : '发现'} />
     {sources.isError ? <Failure title="来源加载失败" error={sources.error} retry={sources.refetch} /> : !available ? <State title="正在读取来源" mode="loading" />
-      : !source || !period ? <State title="暂无榜单来源" /> : <>
+      : !source || period === undefined ? <State title="暂无榜单来源" /> : <>
         <div className="rank-controls" aria-label="榜单筛选">
           <label>来源<select value={source.id} onChange={event => setUrl({ source: event.target.value, period })}>
             {available.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></label>
-          <div className="segments" role="group" aria-label="周期">{source.periods.map(item => <Button key={item} aria-pressed={period === item} onClick={() => setUrl({ source: source.id, period: item })}>{periods[item]}</Button>)}</div>
+          <div className="segments" role="group" aria-label="周期">{source.periods.map(item => <Button key={item} aria-pressed={period === item} onClick={() => setUrl({ source: source.id, period: item })}>{Object.hasOwn(periods, item) ? periods[item] : item}</Button>)}</div>
         </div>
         {ranked ? <Rankings key={`${source.id}-${period}`} source={source.id} period={period} sourceName={source.name} />
           : <DiscoverySections key={`${source.id}-${period}`} source={source.id} period={period} />}

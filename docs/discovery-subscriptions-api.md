@@ -6,9 +6,10 @@
 
 | 接口 | 请求参数与返回值 |
 | --- | --- |
-| `GET /api/discovery/sources` | `{sources: [{id, name, periods}]}`。来源 ID 为 `javdb`、`fc2`，周期为 `daily`、`weekly`、`monthly`。 |
+| `GET /api/discovery/sources` | `{sources: [{id, name, periods, default_period?}]}`。内置来源为 `javdb`、`fc2`，支持 `daily`、`weekly`、`monthly`。已启用的 SakuraMedia 榜单来源按插件声明提供周期。 |
 | `GET /api/discovery/rankings` | 参数 `source`、`period` 默认 `javdb`、`daily`。用户主动重试可传 `refresh=true`。返回 `{source, period, source_url, fetched_at, ttl_seconds, stale, error, items}`。 |
 | `GET /api/discovery` | 参数同榜单。返回 `{local, subscriptions, ranking, subscription_errors}`。前三部分按番号跨区去重，优先放入本地近期入库、订阅发现、榜单。每区最多 12 项。`subscription_errors` 为 `{name, error}` 数组。 |
+| `GET /api/discovery/plugins` | 管理员访问。返回登记结果、兼容能力和脱敏诊断。配置方法见 [SakuraMedia 插件兼容层](sakuramedia-plugins.md)。 |
 
 卡片字段为 `{code, title, cover, source, owned, film_id}`。来源可能为 `local`、`javdb`、`fc2` 或 `javdatabase`。外部卡片还提供 `source_url` 和 `released_at`，榜单卡片提供原始 `rank`，本地卡片提供 `added_at`。缺封面或日期时返回空字符串。`film_id` 为本地馆藏 ID 或 `null`，可用来进入影片详情。库存取自本机 JavSP 馆藏。番号做全角、大小写、分隔符和 FC2 前缀规范化，保留数字前导零，只用明确的影片番号字段进行匹配。
 

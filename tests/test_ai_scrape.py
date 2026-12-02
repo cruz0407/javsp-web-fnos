@@ -1,5 +1,6 @@
 import ast
 import json
+import os
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -102,11 +103,11 @@ class WorkerSelectionTests(unittest.TestCase):
     def run_selection(self, enabled, fallback, source_info, globally_enabled=True, ai_error=None):
         movie = SimpleNamespace(files=[], dvdid='TEST-001', cid=None, data_src='normal')
         config = SimpleNamespace(crawler=SimpleNamespace(ai_enabled=enabled, ai_fallback_only=fallback, required_keys=['title', 'cover'], selection={'normal': ['site']}),
-                                 translator=SimpleNamespace(engine=None), summarizer=SimpleNamespace(extra_fanarts=SimpleNamespace(enabled=False)))
+                                 translator=SimpleNamespace(engine=None), summarizer=SimpleNamespace(cover=SimpleNamespace(), extra_fanarts=SimpleNamespace(enabled=False)))
         summary = Mock(return_value=False)
         crawler = Mock(return_value=source_info)
         events = []
-        namespace = dict(Cfg=lambda: config, logger=Mock(), tqdm=lambda *args, **kwargs: args[0] if args else Mock(),
+        namespace = dict(os=os, Cfg=lambda: config, logger=Mock(), tqdm=lambda *args, **kwargs: args[0] if args else Mock(),
                          progress_enabled=lambda: True, progress_event=lambda stage, **values: events.append((stage, values)),
                          parallel_crawler=crawler, info_summary=summary, fallback_media_type_id=lambda: 'normal', read_proxy=lambda: {})
         tree = ast.parse((ROOT / 'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))

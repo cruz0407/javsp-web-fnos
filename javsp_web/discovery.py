@@ -11,6 +11,7 @@ from lxml import etree, html
 import requests
 
 from . import storage
+from .sakura_host import PluginError
 
 JAVDB = 'https://javdb.com'
 FC2 = 'https://adult.contents.fc2.com'
@@ -28,6 +29,10 @@ class SourceError(ValueError):
     def __init__(self, message, status=None):
         super().__init__(message)
         self.status = status
+
+
+class RankingSelectionError(SourceError):
+    pass
 
 
 def normalize_code(value):
@@ -174,29 +179,67 @@ def parse_fc2(content):
 def ranking_url(source, period):
     if source == 'javdb':
         return f'{JAVDB}/rankings/movies?p={period}&t=censored&locale=en'
-    return f'{FC2}/ranking/article/{period}'
+    if source == 'fc2':
+        return f'{FC2}/ranking/article/{period}'
+    return ''
 
 
 class RankingCache:
-    def __init__(self, path, fetch=fetch_html, *, clock=time.time, ttl=TTL):
+    def __init__(self, path, fetch=fetch_html, *, clock=time.time, ttl=TTL, plugin_host=None):
         self.path = path
         self.fetch = fetch
         self.clock = clock
         self.ttl = ttl
-        self.locks = {(source['id'], period): threading.Lock() for source in SOURCES for period in PERIODS}
+        self.plugin_host = plugin_host
+        self.locks = tuple(threading.Lock() for _ in range(16))
         self.file_lock = threading.Lock()
         self.failures = {}
 
+    def sources(self):
+        sources = list(SOURCES)
+        if self.plugin_host is not None:
+            for plugin in self.plugin_host.enabled('ranking'):
+                try:
+                    boards = self.plugin_host.describe(plugin)['boards']
+                except PluginError:
+                    continue
+                for board in boards:
+                    source = f"sakura.{plugin}.{board['source']}.{board['board']}"
+                    sources.append({'id': source, 'name': board['name'], 'periods': board['periods'],
+                                    'default_period': board['default_period']})
+        return sources
+
     def get(self, source, period, *, refresh=False):
+        plugin = None
+        if source in ('javdb', 'fc2'):
+            period = 'daily' if period is None else period
+            if period not in PERIODS:
+                raise RankingSelectionError('不支持的榜单周期')
+        else:
+            parts = source.split('.')
+            if (len(parts) != 4 or parts[0] != 'sakura' or self.plugin_host is None
+                    or parts[1] not in self.plugin_host.enabled('ranking')
+                    or any(not re.fullmatch(r'[a-z][a-z0-9_]{0,63}', part) for part in parts[1:])):
+                raise RankingSelectionError('未知或未启用的榜单来源')
+            plugin = parts[1:]
+            if period is None:
+                try:
+                    boards = self.plugin_host.describe(plugin[0])['boards']
+                except PluginError as exc:
+                    raise SourceError(str(exc)) from exc
+                board = next((item for item in boards if [item['source'], item['board']] == plugin[1:]), None)
+                if board is None:
+                    raise RankingSelectionError('未知的插件榜单')
+                period = board['default_period']
         key = (source, period)
-        cache_key = ':'.join(key)
+        cache_key = ':'.join(key)  # source IDs cannot contain ':'.
         url = ranking_url(source, period)
-        with self.locks[key]:
+        with self.locks[hash(key) % len(self.locks)]:
             with self.file_lock:
                 entry = storage._read_json(self.path, {}).get(cache_key)
             now = self.clock()
             failure = self.failures.get(key)
-            error = ''
+            error = entry.get('error', '') if entry else ''
             if not refresh and failure and now < failure[0] + 60:
                 error = failure[1]
                 if not entry:
@@ -205,23 +248,53 @@ class RankingCache:
                 pass
             else:
                 try:
-                    content = self.fetch(url)
-                    items = parse_javdb(content, ranked=True) if source == 'javdb' else parse_fc2(content)
-                except SourceError as exc:
+                    if plugin:
+                        result = self.plugin_host.ranking(*plugin, period, cached=bool(entry), force=refresh)
+                        numbers = result['numbers']
+                        if numbers is None and entry:
+                            return self._view(source, period, url, entry, error)
+                        items = []
+                        seen = set()
+                        for rank, value in enumerate(numbers or (), 1):
+                            code = normalize_code(value)
+                            if code and code not in seen:
+                                seen.add(code)
+                                items.append({'code': code, 'rank': rank, 'title': code, 'source': source,
+                                              'source_url': '', 'cover': '', 'released_at': ''})
+                        if not items:
+                            raise PluginError('empty', plugin[0])
+                    else:
+                        content = self.fetch(url)
+                        items = parse_javdb(content, ranked=True) if source == 'javdb' else parse_fc2(content)
+                except (SourceError, PluginError) as exc:
+                    if isinstance(exc, PluginError) and exc.code == 'invalid_period':
+                        raise RankingSelectionError(str(exc)) from exc
                     error = str(exc)
                     self.failures[key] = (self.clock(), error)
                     if not entry:
-                        raise
+                        if isinstance(exc, SourceError):
+                            raise
+                        raise SourceError(error) from exc
+                    if plugin:
+                        entry = {**entry, 'error': error}
+                        self._put(cache_key, entry)
                 else:
+                    error = ''
                     entry = {'timestamp': self.clock(), 'items': items}
-                    with self.file_lock:
-                        all_entries = storage._read_json(self.path, {})
-                        all_entries[cache_key] = entry
-                        storage._write_json(self.path, all_entries)
+                    self._put(cache_key, entry)
                     self.failures.pop(key, None)
-            return {'source': source, 'period': period, 'source_url': url, 'stale': bool(error),
-                    'fetched_at': utc_time(entry['timestamp']), 'ttl_seconds': self.ttl,
-                    'error': error, 'items': entry['items']}
+            return self._view(source, period, url, entry, error)
+
+    def _put(self, key, entry):
+        with self.file_lock:
+            all_entries = storage._read_json(self.path, {})
+            all_entries[key] = entry
+            storage._write_json(self.path, all_entries)
+
+    def _view(self, source, period, url, entry, error):
+        return {'source': source, 'period': period, 'source_url': url, 'stale': bool(error),
+                'fetched_at': utc_time(entry['timestamp']), 'ttl_seconds': self.ttl,
+                'error': error, 'items': entry['items']}
 
 
 class Inventory:

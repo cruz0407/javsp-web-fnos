@@ -28,9 +28,9 @@ export type Inspection = { path: string; counts?: Record<string, number>; items:
 export type ScanInput = { input_directory: string; preset_id: string; skip_scraped: boolean; input_files?: string[] };
 export type ScanResult = { tasks: Task[]; reused?: boolean; stopping?: boolean };
 export type Browse = { path: string; parent: string | null; entries: { kind: 'file' | 'directory'; path: string; name: string; scraped?: boolean }[] };
-export type Period = 'daily' | 'weekly' | 'monthly';
-export type RankSource = 'javdb' | 'fc2';
-export type Source = { id: RankSource; name: string; periods: Period[] };
+export type Period = string;
+export type RankSource = string;
+export type Source = { id: RankSource; name: string; periods: Period[]; default_period?: Period };
 export type CatalogFilm = {
   code: string; title: string; cover: string; source: string; owned: boolean; film_id: string | null;
   source_url?: string; released_at?: string; rank?: number;
