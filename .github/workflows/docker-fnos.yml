@@ -89,12 +89,37 @@ jobs:
           NEXT_TEST_IMAGE="$IMAGE" npm --prefix frontend run test:browser
 
       - name: Log in to GHCR
-        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Rehearse isolated upgrade and rollback
+        env:
+          OLD_IMAGE: ghcr.io/cruz0407/javsp-web-fnos@sha256:a2f7e0b0782f9c49c9162c01a3f03b66c5263183c4690acfbef5ad2893be866c
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/rehearsal-venv"
+          "$RUNNER_TEMP/rehearsal-venv/bin/python" -m pip install 'Pillow>=12.3,<13'
+          docker pull "$OLD_IMAGE"
+          PYTHONUNBUFFERED=1 "$RUNNER_TEMP/rehearsal-venv/bin/python" scripts/rehearse_upgrade.py \
+            --old-image "$OLD_IMAGE" --new-image "$IMAGE" | tee -a "$GITHUB_STEP_SUMMARY"
+          for image in "$OLD_IMAGE" "$IMAGE"; do
+            printf '\nImage search benchmark: `%s`\n' "$image" | tee -a "$GITHUB_STEP_SUMMARY"
+            docker run --rm --entrypoint python "$image" /app/scripts/benchmark_image_search.py --films 12 \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Validate compatibility APIs and durable history in the built container
+        run: |
+          docker run --rm -v "$PWD/tests:/app/tests:ro" --entrypoint sh "$IMAGE" -ec '
+            python -m pip install --quiet pytest -r /app/tests/requirements.txt
+            PYTHONPATH=/app:/app/vendor/JavSP python -m pytest -q \
+              tests/test_auth_sessions.py tests/test_task_store.py tests/test_library_catalog.py \
+              tests/test_task_scans.py tests/test_cover_progress.py tests/test_image_search.py \
+              tests/test_extension_api.py tests/test_daily_workflow.py tests/test_fnos_bridge_api.py
+          '
 
       - name: Compare last published image size
         if: github.ref == 'refs/heads/main'

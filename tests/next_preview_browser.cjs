@@ -301,6 +301,13 @@ async function verify(browser, live, empty, size, viewport) {
       assert.equal(session?.httpOnly, true);
       await deep.reload();
       await deep.getByRole('heading', { name: '午夜信号', exact: true }).waitFor();
+      await deep.goto(`${live.url}/#overview`);
+      const classicLibrary = deep.locator('[data-view="overview"][aria-current="page"]');
+      await classicLibrary.waitFor();
+      await deep.reload();
+      await classicLibrary.waitFor();
+      await deep.goto(`${live.url}/next#/film/preview-001`);
+      await deep.getByRole('heading', { name: '午夜信号', exact: true }).waitFor();
       await deep.getByRole('button', { name: '退出', exact: true }).click();
       await deep.getByLabel('用户名').waitFor();
       assert.equal((await deep.request.get(`${live.url}/api/auth/me`)).status(), 401);
