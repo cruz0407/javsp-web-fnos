@@ -247,19 +247,18 @@ def get_disabled_built_in_crawlers() -> set[str]:
         return {str(name).strip() for name in names if str(name).strip()}
 
 
-def filter_disabled_crawler_selection(config: dict) -> dict:
-    disabled = get_disabled_built_in_crawlers()
-    crawler = config.get("crawler")
-    selection = crawler.get("selection") if isinstance(crawler, dict) else None
-    if not disabled or not isinstance(selection, dict):
-        return config
-    filtered = {
-        group: [name for name in names if str(name).strip() not in disabled] if isinstance(names, list) else names
-        for group, names in selection.items()
-    }
+def effective_crawler_selection(config: dict) -> tuple[dict, list[str]]:
+    from .crawler_sources import built_in_paths, custom_paths, migrate_selection
+
+    crawler = config.get('crawler')
+    selection = crawler.get('selection') if isinstance(crawler, dict) else None
+    if not isinstance(selection, dict):
+        return config, []
+    filtered, warnings = migrate_selection(selection, built_in_paths(VENDOR_DIR / 'javsp' / 'web'),
+                                           custom_paths(CUSTOM_CRAWLERS_DIR), get_disabled_built_in_crawlers())
     if filtered == selection:
-        return config
-    return {**config, "crawler": {**crawler, "selection": filtered}}
+        return config, warnings
+    return {**config, 'crawler': {**crawler, 'selection': filtered}}, warnings
 
 
 def save_disabled_built_in_crawlers(names: set[str]) -> None:

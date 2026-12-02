@@ -24,10 +24,11 @@ class CoverProgressTests(unittest.TestCase):
 
         disabled = {'airav', 'jav321', 'javbus', 'javdb'}
         custom = {'airavfix', 'jav321fix', 'jabusfix', 'javdbfix', 'javlibfix'}
+        enabled = custom - {'airavfix', 'javlibfix'}
         imports = set()
 
-        def fake_import(name):
-            imports.add(name.rsplit('.', 1)[-1])
+        def fake_load(name, custom_path=None):
+            imports.add(name)
 
             def parse_data(movie):
                 movie.cover = f'https://example.com/{name}.jpg'
@@ -37,7 +38,7 @@ class CoverProgressTests(unittest.TestCase):
         def run_offline(command, *, env, **kwargs):
             output = io.StringIO()
             with patch.dict(os.environ, env, clear=True), patch.object(sys, 'argv', command[2:]), \
-                    patch('importlib.import_module', side_effect=fake_import), contextlib.redirect_stdout(output):
+                    patch('javsp.crawler_sources.load_crawler', side_effect=fake_load), contextlib.redirect_stdout(output):
                 exec(command[2], {})
             return SimpleNamespace(stdout=output.getvalue().encode())
 
@@ -54,7 +55,8 @@ class CoverProgressTests(unittest.TestCase):
                     patch.object(tasks.subprocess, 'run', side_effect=run_offline):
                 tasks._search_google_cover(task)
             self.assertEqual(task['google_cover_search_status'], 'succeeded')
-            self.assertTrue(custom <= imports)
+            self.assertTrue(enabled <= imports)
+            self.assertFalse((custom - enabled) & imports)
             self.assertFalse(disabled & imports)
             self.assertFalse(disabled & {item['source'] for item in task['google_cover_candidates']})
             self.assertEqual({path.stem for path in folder.glob('*.py')}, custom)
@@ -71,21 +73,43 @@ class CoverProgressTests(unittest.TestCase):
             self.assertIsNone(tasks.google_cover_thumbnail('old-cover', 'old'))
             self.assertFalse(tasks.select_google_cover('old-cover', 'old'))
 
-    def test_queued_worker_filters_stale_crawler_snapshot_before_import(self):
-        import builtins
-        import json
+    def test_queued_worker_migrates_stale_snapshot_before_loading_custom_once(self):
+        from datetime import timedelta
+        from javsp.datatype import Movie
 
         tree = ast.parse((ROOT / 'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
-        function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'import_crawlers')
-        config = SimpleNamespace(crawler=SimpleNamespace(selection={'normal': ['airav', 'javdb', 'airavfix']}))
-        imports = []
-        namespace = dict(os=os, json=json, Cfg=lambda: config,
-                         __builtins__={**vars(builtins), '__import__': imports.append})
-        exec(compile(ast.Module(body=[function], type_ignores=[]), 'crawler-import-test', 'exec'), namespace)
-        with patch.dict(os.environ, {'JAVSP_WEB_DISABLED_BUILT_INS': '["airav", "javdb"]'}):
-            namespace['import_crawlers']()
-        self.assertEqual(imports, ['javsp.web.airavfix'])
-        self.assertEqual(config.crawler.selection, {'normal': ['airavfix']})
+        functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                     and node.name in {'import_crawlers', 'parallel_crawler'}]
+        events = []
+        config = SimpleNamespace(crawler=SimpleNamespace(selection={'normal': ['airav', 'airavfix', 'javdb'], 'fc2': ['airav']}),
+                                 network=SimpleNamespace(retry=1, timeout=timedelta(seconds=1)))
+        from javsp.web import exceptions
+        import json
+        import threading
+        import time
+        import requests
+        from javsp.datatype import MovieInfo
+
+        namespace = dict(os=os, json=json, Cfg=lambda: config, Movie=Movie, MovieInfo=MovieInfo, List=list,
+                         logger=logging.getLogger('crawl-test'), progress_event=lambda *a, **k: events.append((a, k)),
+                         progress_enabled=lambda: False, fallback_media_type_id=lambda: 'normal',
+                         is_cid_media_type=lambda _: False, sys=sys, time=time, threading=threading,
+                         requests=requests, tqdm=type('Unused', (), {}),
+                         **{name: getattr(exceptions, name) for name in exceptions.__all__})
+        exec(compile(ast.Module(body=functions, type_ignores=[]), 'crawler-import-test', 'exec'), namespace)
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(sys.modules), patch.object(sys, 'path', sys.path[:]):
+            folder = Path(temporary)
+            (folder / 'airavfix.py').write_text('def parse_data(movie): movie.title = "Custom result"\n', encoding='utf-8')
+            with patch.dict(os.environ, {'JAVSP_WEB_CUSTOM_CRAWLERS_DIR': temporary, 'JAVSP_WEB_DISABLED_BUILT_INS': '["javdbfix"]'}):
+                namespace['import_crawlers']()
+                movie = Movie('TEST-001')
+                movie.data_src = 'normal'
+                result = namespace['parallel_crawler'](movie)
+        self.assertEqual(config.crawler.selection, {'normal': ['airavfix'], 'fc2': ['airavfix']})
+        self.assertEqual(list(result), ['airavfix'])
+        self.assertEqual(result['airavfix'].title, 'Custom result')
+        self.assertEqual([entry['name'] for _, entry in events if entry.get('status') == 'running'], ['airavfix'])
+        self.assertTrue(any('javdbfix' in entry.get('message', '') for _, entry in events))
 
     def test_landscape_crop_is_rotated_clockwise(self):
         tree = ast.parse((ROOT / 'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))

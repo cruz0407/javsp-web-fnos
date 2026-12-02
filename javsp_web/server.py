@@ -32,6 +32,7 @@ from .path_history_api import router as path_history_router
 from .scrape_status_api import router as scrape_status_router
 from .login_security import login_context, login_limiter
 from .config_validation import load_base_config, validate_config_data, yaml_error_message
+from .crawler_sources import RETIRED_CRAWLERS, built_in_paths, custom_paths
 from .cookiecloud import CookieCloudError, cookiecloud_summary, fetch_cookiecloud, get_synced_cookies, sync_status, start_scheduler as start_cookiecloud_scheduler
 from .storage import (
     CUSTOM_CRAWLERS_DIR,
@@ -40,7 +41,7 @@ from .storage import (
     claim_auto_scrape_schedule_run,
     delete_user,
     ensure_seed_data,
-    filter_disabled_crawler_selection,
+    effective_crawler_selection,
     find_user,
     get_preset,
     get_disabled_built_in_crawlers,
@@ -148,11 +149,8 @@ VIDEO_EXTENSIONS = {".3gp", ".avi", ".f4v", ".flv", ".iso", ".m2ts", ".m4v", ".m
 _auto_scrape_run_lock = threading.RLock()
 _CRAWLER_TEST_MARKER = "JAVSP_WEB_CRAWLER_TEST "
 _CRAWLER_TEST_SCRIPT = r'''
-import importlib
 import json
 import logging
-import os
-from pathlib import Path
 import sys
 
 MARKER = "JAVSP_WEB_CRAWLER_TEST "
@@ -161,15 +159,8 @@ name, input_value = sys.argv[-2:]
 result = {"crawler": name, "input_value": input_value, "data": {}, "error": ""}
 try:
     from javsp.datatype import MovieInfo
-    custom_dir_value = os.environ.get("JAVSP_WEB_CUSTOM_CRAWLERS_DIR", "")
-    custom_path = Path(custom_dir_value) / f"{name}.py" if custom_dir_value else None
-    module_name = name if custom_path and custom_path.is_file() else "javsp.web." + name if name in {
-        "airav", "avsox", "avwiki", "dl_getchu", "fanza", "fc2", "fc2fan", "fc2ppvdb", "gyutto",
-        "jav321", "javbus", "javdb", "javlib", "javmenu", "mgstage", "njav", "prestige", "arzon", "arzon_iv",
-    } else name
-    parse_data = getattr(importlib.import_module(module_name), "parse_data", None)
-    if not callable(parse_data):
-        raise ValueError("crawler does not define parse_data(movie)")
+    from javsp.crawler_sources import custom_directory, custom_paths, load_crawler
+    parse_data = load_crawler(name, custom_paths(custom_directory()).get(name)).parse_data
     movie = MovieInfo(input_value)
     from javsp.network_budget import network_deadline
     from javsp.flaresolverr import manual_budget
@@ -638,8 +629,8 @@ def convert_preset(body: PresetConvertBody, user: dict = Depends(current_user)) 
     if user.get("role") == "admin":
         return result
     if "form" in result:
-        return {"form": _redact_config(result["form"])}
-    return {"content": _redacted_yaml(result.get("content") or "")}
+        return {**result, "form": _redact_config(result["form"])}
+    return {**result, "content": _redacted_yaml(result.get("content") or "")}
 
 
 def _convert_preset(body: PresetConvertBody) -> dict:
@@ -656,14 +647,14 @@ def _convert_preset(body: PresetConvertBody) -> dict:
         overrides = parsed
     else:
         overrides = _normalize_form(body.form, base)
-    config = filter_disabled_crawler_selection(_deep_merge(base, overrides))
+    config, warnings = effective_crawler_selection(_deep_merge(base, overrides))
     try:
         validate_config_data(config)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if body.mode == "yaml":
-        return {"form": config}
-    return {"content": yaml.safe_dump(config, allow_unicode=True, sort_keys=False)}
+        return {"form": config, "crawler_warnings": warnings}
+    return {"content": yaml.safe_dump(config, allow_unicode=True, sort_keys=False), "crawler_warnings": warnings}
 
 
 def _prepare_preset(body: PresetBody) -> dict:
@@ -679,15 +670,16 @@ def _prepare_preset(body: PresetBody) -> dict:
             raise HTTPException(status_code=400, detail="配置文件最外层应按“配置项: 内容”填写，不能是列表或一段普通文字")
     else:
         parsed = _normalize_form(body.form, base)
-    filtered = filter_disabled_crawler_selection(parsed)
+    filtered, _ = effective_crawler_selection(parsed)
+    effective, warnings = effective_crawler_selection(_deep_merge(base, parsed))
     try:
-        validate_config_data(filter_disabled_crawler_selection(_deep_merge(base, filtered)))
+        validate_config_data(effective)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     content = body.content or ""
     if body.mode == "yaml" and filtered is not parsed:
         content = yaml.safe_dump(filtered, allow_unicode=True, sort_keys=False)
-    return {"form": filtered if body.mode == "form" else {}, "content": content}
+    return {"form": filtered if body.mode == "form" else {}, "content": content, "crawler_warnings": warnings}
 
 
 def _deep_merge(base: dict, override: dict) -> dict:
@@ -737,28 +729,18 @@ def _base_config() -> dict:
 
 
 def _built_in_crawler_paths() -> dict[str, Path]:
-    crawlers: dict[str, Path] = {}
-    web_dir = VENDOR_DIR / "javsp" / "web"
-    for path in sorted(web_dir.glob("*.py")):
-        if path.stem.startswith("_") or path.stem in {"base", "exceptions", "proxyfree", "translate"}:
-            continue
-        crawlers[path.stem] = path
-    return crawlers
+    return built_in_paths(VENDOR_DIR / 'javsp' / 'web')
 
 
 def _crawler_catalog() -> list[dict]:
     disabled = get_disabled_built_in_crawlers()
-    custom_paths = {
-        path.stem: path
-        for path in CUSTOM_CRAWLERS_DIR.glob("*.py")
-        if not path.stem.startswith("_")
-    }
+    custom = custom_paths(CUSTOM_CRAWLERS_DIR)
     sources = [
         {"name": name, "kind": "built_in"}
         for name in _built_in_crawler_paths()
-        if name not in disabled and name not in custom_paths
+        if name not in disabled and name not in custom
     ]
-    sources.extend({"name": name, "kind": "custom"} for name in sorted(custom_paths))
+    sources.extend({"name": name, "kind": "custom"} for name in custom)
     return sources
 
 
@@ -767,7 +749,7 @@ def _available_crawler_names() -> set[str]:
 
 
 def _crawler_source(name: str) -> dict | None:
-    if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+    if name in RETIRED_CRAWLERS or not re.fullmatch(r"[a-z][a-z0-9_]*", name):
         return None
     path = (CUSTOM_CRAWLERS_DIR / f"{name}.py").resolve()
     if path.parent == CUSTOM_CRAWLERS_DIR.resolve() and path.is_file():
@@ -816,32 +798,31 @@ def _public_preset(preset: dict) -> dict:
     except (TypeError, ValueError):
         result["task_concurrency"] = 1
     base = _base_config()
+    parsed = {}
     if result.get("mode") == "form":
-        result["form"] = filter_disabled_crawler_selection(result.get("form") or {})
+        parsed = result.get("form") or {}
+        result["form"], _ = effective_crawler_selection(parsed)
         result["form_text"] = {
             section: yaml.safe_dump(value or {}, allow_unicode=True, sort_keys=False)
-            for section, value in (result.get("form") or {}).items()
+            for section, value in result["form"].items()
         }
-        result["form_values"] = _deep_merge(base, result.get("form") or {})
     elif result.get("content"):
         try:
             parsed = yaml.safe_load(result["content"]) or {}
         except yaml.YAMLError:
             parsed = {}
         if isinstance(parsed, dict):
-            filtered = filter_disabled_crawler_selection(parsed)
+            filtered, _ = effective_crawler_selection(parsed)
             if filtered is not parsed:
                 result["content"] = yaml.safe_dump(filtered, allow_unicode=True, sort_keys=False)
-                parsed = filtered
             result["form_text"] = {
                 section: yaml.safe_dump(value or {}, allow_unicode=True, sort_keys=False)
-                for section, value in parsed.items()
+                for section, value in filtered.items()
                 if isinstance(value, dict)
             }
-            result["form_values"] = _deep_merge(base, parsed)
-    if "form_values" not in result:
-        result["form_values"] = base
-    result["form_values"] = filter_disabled_crawler_selection(result["form_values"])
+        else:
+            parsed = {}
+    result["form_values"], result["crawler_warnings"] = effective_crawler_selection(_deep_merge(base, parsed))
     return result
 
 
@@ -910,6 +891,7 @@ def _operator_preset(preset: dict) -> dict:
         if isinstance(value, dict)
     }
     result["redacted"] = True
+    result["crawler_warnings"] = preset.get("crawler_warnings", [])
     return result
 
 
@@ -1043,7 +1025,7 @@ def create_preset(body: PresetBody, _: dict = Depends(require_admin)) -> dict:
         "updated_at": now_iso(),
     }
     save_preset(preset)
-    return _public_preset(preset)
+    return {**_public_preset(preset), "crawler_warnings": prepared["crawler_warnings"]}
 
 
 @app.put("/api/presets/{preset_id}")
@@ -1055,7 +1037,7 @@ def update_preset(preset_id: str, body: PresetBody, _: dict = Depends(require_ad
     form = prepared["form"]
     current.update({"name": body.name, "mode": body.mode, "content": prepared["content"], "form": form, "task_concurrency": body.task_concurrency, "updated_at": now_iso()})
     save_preset(current)
-    return _public_preset(current)
+    return {**_public_preset(current), "crawler_warnings": prepared["crawler_warnings"]}
 
 
 @app.delete("/api/presets/{preset_id}")
@@ -1073,6 +1055,11 @@ def get_config(_: dict = Depends(require_admin)) -> dict:
         parsed = yaml.safe_load(content) or {}
     except yaml.YAMLError as exc:
         parsed = {"_error": yaml_error_message(exc)}
+    if isinstance(parsed, dict):
+        effective, warnings = effective_crawler_selection(parsed)
+        if effective is not parsed:
+            content = yaml.safe_dump(effective, allow_unicode=True, sort_keys=False)
+        return {"content": content, "parsed": effective, "crawler_warnings": warnings}
     return {"content": content, "parsed": parsed}
 
 
@@ -1122,7 +1109,8 @@ def sync_cookiecloud(_: dict = Depends(require_admin)) -> dict:
 def get_crawler_config(_: dict = Depends(current_user)) -> dict:
     return {
         "crawlers": _crawler_catalog(),
-        "disabled_built_ins": sorted(get_disabled_built_in_crawlers()),
+        "disabled_built_ins": sorted(get_disabled_built_in_crawlers() - RETIRED_CRAWLERS.keys()),
+        "retired_crawlers": list(RETIRED_CRAWLERS),
     }
 
 
@@ -1130,7 +1118,8 @@ def get_crawler_config(_: dict = Depends(current_user)) -> dict:
 def get_crawler_config_names(_: dict = Depends(current_user)) -> dict:
     return {
         "crawlers": _crawler_catalog(),
-        "disabled_built_ins": sorted(get_disabled_built_in_crawlers()),
+        "disabled_built_ins": sorted(get_disabled_built_in_crawlers() - RETIRED_CRAWLERS.keys()),
+        "retired_crawlers": list(RETIRED_CRAWLERS),
     }
 
 
@@ -1155,6 +1144,8 @@ def save_custom_crawler(body: CustomCrawlerBody, _: dict = Depends(require_admin
     if path.parent != CUSTOM_CRAWLERS_DIR.resolve():
         raise HTTPException(status_code=400, detail="爬虫名称无效")
     original_name = body.original_name or ""
+    if body.name in RETIRED_CRAWLERS:
+        raise HTTPException(status_code=409, detail="该名称已退役，请使用其他名称")
     if body.name in _built_in_crawler_paths() and original_name != body.name:
         raise HTTPException(status_code=409, detail="爬虫名称已被内置爬虫使用，请使用其他名称")
     if path.exists() and original_name != body.name:

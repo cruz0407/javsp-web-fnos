@@ -72,7 +72,7 @@ class ConfigAccessTests(unittest.TestCase):
         source = 'def parse_data(movie):\n    movie.title = "Custom title"\n'
         with patch.object(server, 'CUSTOM_CRAWLERS_DIR', storage.CUSTOM_CRAWLERS_DIR):
             names = self.client.get('/api/crawler-config/names').json()['crawlers']
-            self.assertFalse({'javdbfix', 'javlibfix', 'javdbfix_v5', 'javlibfix_v4'} & {item['name'] for item in names})
+            self.assertFalse({'javdbfix_v5', 'javlibfix_v4'} & {item['name'] for item in names})
             (storage.CUSTOM_CRAWLERS_DIR / 'javdbfix.py').write_text(source, encoding='utf-8')
             storage.ensure_seed_data()
             names = self.client.get('/api/crawler-config/names').json()['crawlers']
@@ -80,11 +80,40 @@ class ConfigAccessTests(unittest.TestCase):
             response = self.client.get('/api/crawler-config/javdbfix')
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json()['source'], source)
+            self.assertEqual(sum(item['name'] == 'javdbfix' for item in names), 1)
+
+    def test_legacy_preset_migrates_in_order_without_changing_saved_yaml(self):
+        self.as_role('admin')
+        names = ['jav321', 'javlib', 'javbus', 'jabusfix', 'airav', 'javdb', 'javlib']
+        expected = ['jav321fix', 'javlib', 'jabusfix', 'airavfix', 'javdbfix']
+        content = yaml.safe_dump({'crawler': {'selection': {'normal': names}}})
+        storage.save_preset({'id': 'old', 'name': 'Old', 'mode': 'yaml', 'content': content})
+        for name in expected:
+            (storage.CUSTOM_CRAWLERS_DIR / f'{name}.py').write_text('def parse_data(movie): pass\n', encoding='utf-8')
+        preview = next(item for item in self.client.get('/api/presets').json() if item['id'] == 'old')
+        runtime, _ = tasks._preset_config_data('old')
+        self.assertEqual(runtime['crawler']['selection']['normal'], expected)
+        self.assertEqual(preview['form_values']['crawler']['selection']['normal'], expected)
+        with patch.object(tasks, 'DATA_DIR', storage.DATA_DIR):
+            snapshot, _ = tasks._build_task_config('test-migration', '.', 'old')
+        self.assertEqual(yaml.safe_load(snapshot.read_text(encoding='utf-8'))['crawler']['selection']['normal'], expected)
+        converted = self.client.post('/api/presets/convert', json={'mode': 'yaml', 'content': preview['content']}).json()
+        self.assertEqual(converted['form']['crawler']['selection']['normal'], expected)
+        self.assertEqual(storage.get_preset('old')['content'], content)
+
+    def test_new_catalog_retires_original_names_without_site_settings(self):
+        self.as_role('admin')
+        retired = {'airav', 'jav321', 'javbus', 'javdb'}
+        available = {entry['name'] for entry in self.client.get('/api/crawlers').json()['crawlers']}
+        self.assertTrue({'javlib', 'avsox', 'fanza'} <= available)
+        self.assertFalse(retired & available)
+        defaults = yaml.safe_load((storage.VENDOR_DIR / 'config.yml').read_text(encoding='utf-8'))
+        self.assertFalse(retired & set().union(*defaults['crawler']['selection'].values()))
 
     def test_disabled_sources_are_filtered_in_legacy_preset_and_conversion(self):
         self.as_role('admin')
         disabled = {'airav', 'jav321', 'javbus', 'javdb'}
-        storage.save_disabled_built_in_crawlers(disabled)
+        storage.save_disabled_built_in_crawlers(disabled | {'jabusfix', 'javdbfix', 'airavfix', 'jav321fix'})
         config = {'crawler': {'selection': {'normal': [*sorted(disabled), 'javlibfix']}}}
         content = yaml.safe_dump(config)
         storage.save_preset({'id': 'old', 'name': 'Old', 'mode': 'yaml', 'content': content})
@@ -92,7 +121,8 @@ class ConfigAccessTests(unittest.TestCase):
         self.assertEqual(runtime['crawler']['selection']['normal'], ['javlibfix'])
         for path in ('/api/crawlers', '/api/crawler-config', '/api/crawler-config/names'):
             result = self.client.get(path).json()
-            self.assertEqual(set(result['disabled_built_ins']), disabled)
+            self.assertEqual(set(result['retired_crawlers']), disabled)
+            self.assertFalse(disabled & set(result['disabled_built_ins']))
             self.assertFalse(disabled & {item['name'] for item in result['crawlers']})
         for name in disabled:
             self.assertEqual(self.client.get(f'/api/crawler-config/{name}').status_code, 404)
@@ -101,6 +131,7 @@ class ConfigAccessTests(unittest.TestCase):
         legacy = next(item for item in self.client.get('/api/presets').json() if item['id'] == 'old')
         self.assertEqual(legacy['form_values']['crawler']['selection']['normal'], ['javlibfix'])
         self.assertEqual(yaml.safe_load(legacy['content'])['crawler']['selection']['normal'], ['javlibfix'])
+        self.assertTrue(any('javbus' in warning and 'jabusfix' in warning for warning in legacy['crawler_warnings']))
         self.assertEqual(storage.get_preset('old')['content'], content)
         for mode, payload in [('yaml', {'content': content}), ('form', {'form': config})]:
             converted = self.client.post('/api/presets/convert', json={'mode': mode, **payload})
@@ -149,7 +180,7 @@ class ConfigAccessTests(unittest.TestCase):
         config = self.client.get('/api/config')
         self.assertEqual(config.status_code, 200)
         self.assertIn('global-pass-8842', config.text)
-        self.assertEqual(self.client.get('/api/crawler-config/javbus').status_code, 200)
+        self.assertEqual(self.client.get('/api/crawler-config/javlib').status_code, 200)
 
     def test_redaction_helpers(self):
         value = {'cookies': {'a': ['x', {'b': 'y'}]}, 'enabled': True, 'token': None, 'password': '', 'retry': 3}

@@ -91,10 +91,10 @@ crawler:
   ai_enabled: false
   ai_fallback_only: true
   # 要使用的爬虫列表（汇总数据时从前到后进行）
-  # airav avsox avwiki fanza fc2 fc2fan javbus javdb javlib javmenu jav321 mgstage prestige arzon arzon_iv
+  # airavfix、javlibfix 可单独选用；其余可用来源见 Web 的爬虫目录。
   selection:
-    normal: [airav, avsox, javbus, javdb, javlib, jav321, mgstage, prestige]
-    fc2: [fc2, avsox, javdb, javmenu, fc2ppvdb]
+    normal: [avsox, javlib, mgstage, prestige]
+    fc2: [fc2, avsox, javmenu, fc2ppvdb]
     cid: [fanza]
     getchu: [dl_getchu]
     gyutto: [gyutto]
@@ -172,6 +172,8 @@ summarizer:
     # 尽可能下载高清封面？（高清封面大小约 8-10 MiB，远大于普通封面，如果你的网络条件不佳，会降低整理速度）
     highres: true
     google_search_fallback: false
+    # 通过 AVMOO 按番号补齐缺失或下载失败的封面和剧照。
+    sakura_fallback: true
     # 在封面图上添加水印（标签），例如“字幕”
     add_label: false
     crop:

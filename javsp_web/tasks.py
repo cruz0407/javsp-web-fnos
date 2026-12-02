@@ -18,19 +18,21 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from collections import deque
 from html import unescape
+from itertools import chain
 from urllib.parse import parse_qs, quote_plus, urljoin, urlparse
 
 import yaml
 import requests
 from PIL import Image, ImageOps
 
-from .storage import CUSTOM_CRAWLERS_DIR, DATA_DIR, IS_FROZEN, VENDOR_DIR, delete_task_record, filter_disabled_crawler_selection, get_cookiecloud_settings, get_disabled_built_in_crawlers, get_preset, get_task_record, load_task_page, load_tasks, read_config, save_tasks, upsert_task
+from .storage import CUSTOM_CRAWLERS_DIR, DATA_DIR, IS_FROZEN, VENDOR_DIR, delete_task_record, effective_crawler_selection, get_cookiecloud_settings, get_disabled_built_in_crawlers, get_preset, get_task_record, load_task_page, load_tasks, read_config, save_tasks, upsert_task
 from .config_validation import load_base_config, validate_config_data
+from .crawler_sources import RETIRED_CRAWLERS
 from .scrape_status import is_scraped
 from .cookiecloud import CookieCloudError, cookiecloud_summary, get_synced_cookies
 from .timeutils import now_iso
 from .task_logs import build_log_entries, log_text, readable_error
-from .artwork_validation import StillDuplicates, validate_image, check_response_artwork, is_placeholder
+from .artwork_validation import SakuraArtwork, StillDuplicates, check_response_artwork, is_placeholder, valid_artwork, validate_image
 
 
 _lock = threading.RLock()
@@ -117,35 +119,32 @@ _GOOGLE_CAPTCHA_TIMEOUT = 300
 _BYTE_SIZE_RE = re.compile(r"^\s*(?P<value>\d+(?:\.\d+)?)\s*(?P<unit>[kmgtpe]?i?b)?\s*$", re.IGNORECASE)
 _COVER_CRAWLER_MARKER = "JAVSP_WEB_COVER_CRAWL "
 _COVER_CRAWLER_SCRIPT = r'''
-import importlib
+import yaml
 import json
 import os
 from pathlib import Path
-import re
 import sys
 
 from javsp.datatype import MovieInfo
+from javsp.crawler_sources import OPTIONAL_FIX_CRAWLERS, built_in_paths, custom_directory, custom_paths, load_crawler, migrate_selection
 
 MARKER = "JAVSP_WEB_COVER_CRAWL "
-known = ("airav", "avsox", "avwiki", "dl_getchu", "fanza", "fc2", "fc2fan", "fc2ppvdb", "gyutto", "jav321", "javbus", "javdb", "javlib", "javmenu", "mgstage", "njav", "prestige", "arzon", "arzon_iv")
+built_ins, custom = built_in_paths(), custom_paths(custom_directory())
 disabled = set(json.loads(os.environ.get("JAVSP_WEB_DISABLED_BUILT_INS", "[]")))
 dvdid = sys.argv[-1]
-names = [name for name in known if name not in disabled]
-custom_dir_value = os.environ.get("JAVSP_WEB_CUSTOM_CRAWLERS_DIR", "")
-custom_dir = Path(custom_dir_value) if custom_dir_value else None
-if custom_dir and custom_dir.is_dir():
-    for path in sorted(custom_dir.glob("*.py")):
-        name = path.stem
-        if name not in disabled and name not in names and re.fullmatch(r"[a-z][a-z0-9_]*", name):
-            names.append(name)
+names = (built_ins.keys() - disabled) | custom.keys()
+try:
+    config = yaml.safe_load(Path(sys.argv[-2]).read_text(encoding='utf-8')) or {}
+    selection, _ = migrate_selection(config.get('crawler', {}).get('selection', {}), built_ins, custom, disabled)
+    selected = {name for group in selection.values() for name in group}
+except (OSError, AttributeError, TypeError, yaml.YAMLError):
+    selected = set()
 results = []
-for name in names:
+for name in sorted(names):
+    if name in OPTIONAL_FIX_CRAWLERS and name not in selected:
+        continue
     try:
-        custom_path = custom_dir / f"{name}.py" if custom_dir else None
-        module_name = name if custom_path and custom_path.is_file() else "javsp.web." + name if name in known else name
-        parse_data = getattr(importlib.import_module(module_name), "parse_data", None)
-        if not callable(parse_data):
-            continue
+        parse_data = load_crawler(name, custom.get(name)).parse_data
         movie = MovieInfo(dvdid)
         parse_data(movie)
         for cover in (getattr(movie, "big_cover", None), getattr(movie, "cover", None)):
@@ -233,12 +232,12 @@ def _preset_config_data(preset_id: str) -> tuple[dict, dict]:
             data = _deep_merge(data, preset.get("form") or {})
     except yaml.YAMLError as exc:
         raise ValueError(f"预设 YAML 格式错误: {exc}") from exc
-    data = filter_disabled_crawler_selection(data)
+    data, warnings = effective_crawler_selection(data)
     try:
         validate_config_data(data)
     except ValueError as exc:
         raise ValueError(str(exc)) from exc
-    return data, preset
+    return data, {**preset, 'crawler_warnings': warnings} if warnings else preset
 
 
 def _minimum_size_bytes(config_data: dict) -> int:
@@ -867,7 +866,7 @@ def _available_cover_candidates(task: dict) -> list[dict]:
     candidates = task.get("google_cover_candidates") or []
     if not candidates:
         return candidates
-    disabled = get_disabled_built_in_crawlers()
+    disabled = get_disabled_built_in_crawlers() | RETIRED_CRAWLERS.keys()
     return [item for item in candidates if item.get("source") not in disabled]
 
 
@@ -1218,7 +1217,7 @@ def create_task(
     if not os.path.isdir(input_directory) and not os.path.isfile(input_directory):
         raise ValueError("输入路径不是目录或文件")
     snapshot = _snapshot or _preset_config_data(preset_id)
-    config_data, _ = snapshot
+    config_data, preset = snapshot
     minimum_size = _minimum_size_bytes(config_data)
     selected = [os.path.abspath(path) for path in input_files] if input_files else None
     if selected and any(not Path(path).is_file() for path in selected):
@@ -1248,7 +1247,7 @@ def create_task(
     task["config_path"] = str(config_path)
     task["preset_id"] = preset_id
     task["preset_name"] = preset_name
-    _logs[task_id] = [f"任务已排队: {input_directory}"]
+    _logs[task_id] = [f"任务已排队: {input_directory}", *preset.get('crawler_warnings', ())]
     task["log_tail"] = list(_logs[task_id])
     if not _defer:
         _persist(task)
@@ -1524,6 +1523,7 @@ def _run_task(task: dict) -> None:
     env["PYTHONPATH"] = os.pathsep.join((str(CUSTOM_CRAWLERS_DIR), str(VENDOR_DIR), str(Path(__file__).resolve().parent.parent), env.get("PYTHONPATH", "")))
     env["JAVSP_WEB_DATA_DIR"] = str(DATA_DIR.resolve())
     env["JAVSP_WEB_DISABLED_BUILT_INS"] = json.dumps(sorted(get_disabled_built_in_crawlers()))
+    env["JAVSP_WEB_CUSTOM_CRAWLERS_DIR"] = str(CUSTOM_CRAWLERS_DIR.resolve())
     if task.get('backfill'):
         env['JAVSP_BACKFILL'] = json.dumps(task['backfill'])
     # The embedded worker reports structured events; terminal tqdm redraws are disabled.
@@ -1716,21 +1716,26 @@ def _append_task_event(task: dict, stage: str, **payload: object) -> None:
     task["progress"] = _task_progress(task, task["log_tail"])
 
 
-def _download_retry_image(url: str, destination: Path, *, seen_stills=None) -> bool:
+def _download_retry_image(url: str, destination: Path, *, seen_stills=None, proxies=None) -> bool:
     if not url.startswith(("http://", "https://")):
         raise ValueError("图片地址无效")
     destination.parent.mkdir(parents=True, exist_ok=True)
     headers = {"User-Agent": "JavSP-WEB/0.1", "Referer": url[:url.find("/", 8) + 1]}
-    response = requests.get(url, headers=headers, timeout=45, stream=True)
+    response = requests.get(url, headers=headers, timeout=45, stream=True, proxies=proxies)
     temporary = destination.with_suffix(destination.suffix + ".part")
     try:
         response.raise_for_status()
         check_response_artwork(response, url)
+        total = 0
         with temporary.open("wb") as file:
             for chunk in response.iter_content(chunk_size=64 * 1024):
-                if chunk:
-                    file.write(chunk)
-        validate_image(temporary)
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > 32 * 1024 * 1024:
+                    raise ValueError('图片文件超过 32 MiB')
+                file.write(chunk)
+        validate_image(temporary, min_side=8)
         if seen_stills is not None and not seen_stills.add(temporary):
             return False
         temporary.replace(destination)
@@ -2354,6 +2359,23 @@ def _rebuild_retry_poster(fanart_file: Path, poster_file: Path) -> None:
         poster.save(poster_file)
 
 
+def _task_artwork_fallback(task, progress):
+    number = (progress.get('metadata') or {}).get('dvdid')
+    if not task.get('config_path'):
+        return None, {}, True
+    try:
+        config = yaml.safe_load(Path(task['config_path']).read_text(encoding='utf-8')) or {}
+        settings = config.get('summarizer') or {}
+        proxy = (config.get('network') or {}).get('proxy_server')
+        proxies = {'http': proxy, 'https': proxy} if proxy else {}
+        stills_enabled = (settings.get('extra_fanarts') or {}).get('enabled', True)
+        if number and (settings.get('cover') or {}).get('sakura_fallback', True):
+            return SakuraArtwork(number, proxies=proxies), proxies, stills_enabled
+        return None, proxies, stills_enabled
+    except (OSError, yaml.YAMLError, AttributeError):
+        return None, {}, True
+
+
 def _retry_task_images(task: dict, progress: dict) -> None:
     errors: list[str] = []
     completed = False
@@ -2365,57 +2387,102 @@ def _retry_task_images(task: dict, progress: dict) -> None:
     poster_file = Path(output.get("poster_file") or fanart_file.with_name("poster" + fanart_file.suffix))
     save_dir = Path(output.get("save_dir") or fanart_file.parent)
     try:
+        artwork, proxies, stills_enabled = _task_artwork_fallback(task, progress)
         _append_task_event(task, 'image_retry', status='running', total=len(preview_pics))
-        cover_downloaded = not cover_urls
-        cover_errors: list[str] = []
-        if cover_urls:
-            _append_task_event(task, "images", kind="cover", done=0, total=1, status="downloading")
-            for url in cover_urls:
-                try:
-                    _download_retry_image(url, fanart_file)
+        if cover_urls or artwork is not None:
+            cover_downloaded = valid_artwork(poster_file)
+            cover_errors = []
+            if not cover_downloaded:
+                _append_task_event(task, 'images', kind='cover', done=0, total=1, status='downloading')
+                if valid_artwork(fanart_file):
                     _rebuild_retry_poster(fanart_file, poster_file)
                     cover_downloaded = True
-                    _append_task_event(task, "images", kind="cover", done=1, total=1, status="completed")
-                    break
-                except Exception as exc:  # noqa: BLE001
-                    cover_errors.append(f"封面：{exc}")
-            if not cover_downloaded:
-                from .incremental import valid_image
+                else:
+                    fallback_cover = artwork.urls('cover') if artwork is not None else ()
+                    tried = set()
+                    for url in chain(cover_urls, fallback_cover):
+                        if url in tried:
+                            continue
+                        tried.add(url)
+                        try:
+                            _download_retry_image(url, fanart_file, proxies=proxies)
+                            _rebuild_retry_poster(fanart_file, poster_file)
+                        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+                            cover_errors.append(f'封面：{exc}')
+                            continue
+                        if url not in cover_urls:
+                            cover_urls.append(url)
+                        cover_downloaded = True
+                        break
+            if cover_downloaded:
+                _append_task_event(task, 'images', kind='cover', done=1, total=1, status='completed', path=str(poster_file))
+                _persist(task)
+            else:
+                error = cover_errors[-1] if cover_errors else '封面：未能下载有效封面'
+                errors.append(error)
+                _append_task_event(task, 'images', kind='cover', done=0, total=1, status='failed', error=error)
 
-                if valid_image(poster_file):
-                    cover_downloaded = True
-                    _append_task_event(task, 'images', kind='cover', done=1, total=1, status='completed')
-            if not cover_downloaded:
-                errors.extend(cover_errors or ["封面：未能下载有效封面"])
-                _append_task_event(task, "images", kind="cover", done=0, total=1, status="failed", error=cover_errors[-1] if cover_errors else "未能下载有效封面")
+        fanart_dir = save_dir / 'extrafanart'
+        existing = _fanart_paths(task.get('input_directory', ''), output)
+        seen = StillDuplicates()
+        for still in existing:
+            if valid_artwork(still):
+                seen.add(still)
+        if stills_enabled and artwork is not None and not preview_pics and not seen.digests:
+            preview_pics = list(artwork.urls('stills'))
+        if not stills_enabled:
+            preview_pics = []
+        done = 0
+        total = len(preview_pics)
+        missing = []
+        tried = set(preview_pics)
 
-        fanart_dir = save_dir / "extrafanart"
-        fanart_done = 0
-        seen_stills = StillDuplicates()
-        for still in _fanart_paths(task.get('input_directory', ''), output):
+        def event(index, status, **details):
+            _append_task_event(task, 'images', kind='fanart', done=done, total=total, status=status,
+                               current=index + 1, **details)
+
+        def publish(index, url):
+            nonlocal done
+            target = fanart_dir / f'{index}.png'
+            event(index, 'downloading')
             try:
-                seen_stills.add(still)
-            except OSError:
-                continue
+                if not _download_retry_image(url, target, seen_stills=seen, proxies=proxies):
+                    return ''
+            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+                return str(exc) or type(exc).__name__
+            preview_pics[index] = url
+            done += 1
+            event(index, 'completed', path=str(target))
+            _persist(task)
+            return None
+
         for index, url in enumerate(preview_pics):
-            _append_task_event(task, "images", kind="fanart", done=fanart_done, total=len(preview_pics), status="downloading", current=index + 1)
-            try:
-                destination = fanart_dir / f'{index}.png'
-                while destination.exists():
-                    destination = fanart_dir / f'{index}-{uuid.uuid4().hex[:8]}.png'
-                if not _download_retry_image(url, destination, seen_stills=seen_stills):
-                    _append_task_event(task, 'images', kind='fanart', done=fanart_done,
-                                       total=len(preview_pics), status='duplicate', current=index + 1)
+            target = fanart_dir / f'{index}.png'
+            if valid_artwork(target):
+                done += 1
+                event(index, 'completed', path=str(target))
+                continue
+            failure = publish(index, url)
+            if failure:
+                missing.append((index, failure))
+            elif failure == '':
+                event(index, 'duplicate')
+        fallback_stills = iter(artwork.urls('stills') if missing and artwork is not None else ())
+        for index, failure in missing:
+            for url in fallback_stills:
+                if url in tried:
                     continue
-                fanart_done += 1
-                _append_task_event(task, "images", kind="fanart", done=fanart_done, total=len(preview_pics), status="completed", current=index + 1)
-            except Exception as exc:  # noqa: BLE001
-                if index + 1 == len(preview_pics) and not fanart_done:
-                    errors.append(f'剧照：{exc}')
-                _append_task_event(task, "images", kind="fanart", done=fanart_done, total=len(preview_pics), status="failed", current=index + 1, error=str(exc))
-
-        if preview_pics and not fanart_done and _fanart_paths(task.get('input_directory', ''), output):
-            errors = [error for error in errors if not error.startswith('剧照：')]
+                tried.add(url)
+                result = publish(index, url)
+                if result is None:
+                    break
+                failure = result or failure
+            else:
+                event(index, 'failed', error=failure)
+                if not done and not seen.digests:
+                    errors.append(f'剧照：{failure}')
+        _append_task_event(task, 'image_sources', cover_urls=cover_urls,
+                           preview_pics=preview_pics if stills_enabled else sources.get('preview_pics', []))
         if errors:
             _append_task_event(task, "image_retry", status="failed", error="；".join(errors[-3:]))
         else:
@@ -2426,6 +2493,7 @@ def _retry_task_images(task: dict, progress: dict) -> None:
     finally:
         task["image_retry_running"] = False
         task["image_retry_finished_at"] = now_iso()
+        task.pop('live_artwork', None)
         _persist(task)
         if completed:
             _remember_media_after_success(task)
@@ -2441,7 +2509,8 @@ def retry_task_images(task_id: str) -> bool:
         progress = _task_progress(task, raw_logs)
         sources = progress["image_sources"]
         output = progress["output"]
-        has_image_source = bool(sources.get("cover_urls") or sources.get("preview_pics"))
+        has_image_source = bool(sources.get('cover_urls') or sources.get('preview_pics') or
+                                _task_artwork_fallback(task, progress)[0] is not None)
         if not (has_image_source and output.get("fanart_file")):
             return False
         task["image_retry_running"] = True

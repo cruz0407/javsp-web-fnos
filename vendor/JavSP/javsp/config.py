@@ -241,6 +241,7 @@ class CoverSummarize(BaseConfig):
     basename_pattern: str
     highres: bool
     google_search_fallback: bool = False
+    sakura_fallback: bool = True
     add_label: bool
     crop: CoverCrop
 

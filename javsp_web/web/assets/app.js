@@ -59,6 +59,7 @@ const FIELD_LABELS = {
   interactive: '交互模式', check_update: '检查更新', auto_update: '自动更新',
 };
 FIELD_LABELS['summarizer.cover.google_search_fallback'] = '封面缺失时使用 Google 搜索';
+FIELD_LABELS['summarizer.cover.sakura_fallback'] = 'AVMOO 封面与剧照回退';
 FIELD_LABELS['scanner.media_types'] = '影片分类';
 
 FIELD_LABELS['scanner.strm_ignore_minimum_size'] = 'STRM 忽略最小文件大小';
@@ -118,6 +119,7 @@ const FIELD_DESCRIPTIONS = {
   'summarizer.censor_options_representation': '依次填写“无码”“有码”“未知”对应的文字。',
   'summarizer.cover.basename_pattern': '封面文件名，不包含扩展名，可使用标题等变量。',
   'summarizer.cover.highres': '高清图片通常更大，下载时间也更长。',
+  'summarizer.cover.sakura_fallback': '通过 AVMOO 按番号补齐缺失或下载失败的封面和剧照。',
   'summarizer.cover.add_label': '在封面图上添加水印标签，例如字幕。',
   'summarizer.cover.crop.on_id_pattern': '只有番号匹配这些规则时才使用图像识别裁剪封面。',
   'summarizer.cover.crop.engine': '填写识别服务配置；留空不使用图像识别。',
@@ -537,7 +539,7 @@ function crawlerConfigMarkup(selection = {}) {
 }
 
 function crawlerConfigTagsMarkup(selection = {}) {
-  const disabled = new Set(state.disabledBuiltInCrawlers || []);
+  const disabled = new Set([...(state.disabledBuiltInCrawlers || []), ...(state.retiredCrawlers || [])]);
   const knownNames = [...new Set([
     ...(state.crawlerSources || []).map((crawler) => String(crawler?.name || '')),
     ...Object.values(selection || {}).flatMap((names) => Array.isArray(names) ? names : []),
@@ -560,6 +562,7 @@ async function loadCrawlerNames() {
     const result = await api('/api/crawler-config/names');
     state.crawlerSources = result.crawlers || [];
     state.disabledBuiltInCrawlers = result.disabled_built_ins || [];
+    state.retiredCrawlers = result.retired_crawlers || [];
     if (state.presetMode === 'form') renderConfigFields();
   } catch (_) { /* Manual input remains available when the name list cannot load. */ }
 }
@@ -572,6 +575,7 @@ async function loadCrawlerConfig() {
     const result = await api('/api/crawler-config');
     state.crawlerSources = result.crawlers || [];
     state.disabledBuiltInCrawlers = result.disabled_built_ins || [];
+    state.retiredCrawlers = result.retired_crawlers || [];
     host.innerHTML = crawlerCodeMarkup(state.crawlerSources);
     if (state.crawlerSources[0]) loadCrawlerSource(state.crawlerSources[0].name);
   } catch (error) { host.innerHTML = `<p class="form-error">${escapeHtml(error.message)}</p>`; }
@@ -1655,16 +1659,18 @@ async function setPresetMode() {
   if (state.presetMode === nextMode) { renderPresetMode(); return; }
   const previousMode = state.presetMode;
   try {
+    let converted;
     if (previousMode === 'form') {
       state.formValues = readConfigFields();
-      const converted = await api('/api/presets/convert', { method: 'POST', body: JSON.stringify({ mode: 'form', form: state.formValues }) });
+      converted = await api('/api/presets/convert', { method: 'POST', body: JSON.stringify({ mode: 'form', form: state.formValues }) });
       $('#preset-content').value = converted.content;
     } else if (previousMode === 'yaml') {
-      const converted = await api('/api/presets/convert', { method: 'POST', body: JSON.stringify({ mode: 'yaml', content: $('#preset-content').value }) });
+      converted = await api('/api/presets/convert', { method: 'POST', body: JSON.stringify({ mode: 'yaml', content: $('#preset-content').value }) });
       state.formValues = converted.form;
     }
     state.presetMode = nextMode;
     renderPresetMode();
+    $('#preset-message').textContent = (converted?.crawler_warnings || []).join(' ');
   } catch (error) {
     $('#preset-mode').value = previousMode || 'form';
     $('#preset-message').textContent = error.message;
@@ -1694,7 +1700,10 @@ function editPreset(id) {
   renderPresetMode();
   $('#delete-preset').disabled = id === 'default' || !!preset.redacted;
   $('#save-preset').disabled = !!preset.redacted;
-  $('#preset-message').textContent = preset.redacted ? '密码、密钥和 Cookie 等敏感字段已隐藏；仅管理员可查看完整配置和保存预设。' : '';
+  $('#preset-message').textContent = [
+    preset.redacted ? '密码、密钥和 Cookie 等敏感字段已隐藏；仅管理员可查看完整配置和保存预设。' : '',
+    ...(preset.crawler_warnings || []),
+  ].filter(Boolean).join(' ');
   renderPresetList();
 }
 
@@ -1748,7 +1757,7 @@ async function savePreset() {
     state.formValues = cloneValue(saved.form_values || state.formValues);
     state.taskConcurrency = saved.task_concurrency || state.taskConcurrency;
     renderConfigFields();
-    message.textContent = '预设已保存';
+    message.textContent = ['预设已保存', ...(saved.crawler_warnings || [])].join(' ');
     showToast(`预设“${saved.name}”已保存`, 'success');
     await loadPresets();
   } catch (error) { message.textContent = error.message; showToast(error.message, 'error'); }
@@ -3598,6 +3607,7 @@ document.addEventListener('click', async (event) => {
     const existingNames = new Set([
       ...(state.crawlerSources || []).map((crawler) => crawler.name),
       ...(state.disabledBuiltInCrawlers || []),
+      ...(state.retiredCrawlers || []),
     ]);
     if (name !== originalName && existingNames.has(name)) {
       nameInput.setCustomValidity('爬虫名称已存在，请使用其他名称');

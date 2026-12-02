@@ -42,6 +42,11 @@ def check_response_artwork(response, original_url):
     urls.extend(getattr(item, 'url', '') for item in (getattr(response, 'history', None) or []))
     if any(_placeholder_url(url) for url in urls):
         raise PlaceholderImageError('图片源返回占位图（NOW PRINTING / 无图片），未保存')
+    content_type = response.headers.get('Content-Type', '')
+    if isinstance(content_type, str):
+        kind = content_type.partition(';')[0].strip().lower()
+        if kind and kind != 'application/octet-stream' and not kind.startswith('image/'):
+            raise ValueError('图片地址返回了非图片内容')
 
 
 def _known_placeholder(image):
@@ -51,15 +56,25 @@ def _known_placeholder(image):
     return sum(abs(a - b) for a, b in zip(sample, _DMM_REFERENCE)) / 256 <= 2.5
 
 
-def validate_image(path):
+def validate_image(path, *, min_side=1):
     with Image.open(path) as image:
         image.verify()
     with Image.open(path) as image:
         if image.width * image.height > 64_000_000:
             raise ValueError('图片超过 6400 万像素')
+        if min(image.size) < min_side:
+            raise ValueError('图片尺寸过小')
         image.load()
         if _known_placeholder(image):
             raise PlaceholderImageError('图片内容为占位图（NOW PRINTING），未作为有效图片使用')
+
+
+def valid_artwork(path):
+    try:
+        validate_image(path)
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return False
+    return True
 
 
 @lru_cache(maxsize=2048)

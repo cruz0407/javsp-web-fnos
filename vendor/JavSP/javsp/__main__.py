@@ -70,34 +70,33 @@ def resolve_alias(name):
 
 
 def import_crawlers():
-    """按配置文件的抓取器顺序将该字段转换为抓取器的函数列表"""
+    """Migrate a task snapshot before importing any crawler modules."""
+    from javsp.crawler_sources import built_in_paths, custom_directory, custom_paths, load_crawler, migrate_selection
+
     disabled = set(json.loads(os.environ.get('JAVSP_WEB_DISABLED_BUILT_INS', '[]')))
-    if disabled:
-        selection = Cfg().crawler.selection
-        for group, names in selection.items():
-            selection[group] = [name for name in names if name.strip() not in disabled]
-    unknown_mods = []
-    for _, mods in Cfg().crawler.selection.items():
-        valid_mods = []
-        for name in mods:
-            try:
-                # 导入fc2fan抓取器的前提: 配置了fc2fan的本地路径
-                # if name == 'fc2fan' and (not os.path.isdir(Cfg().Crawler.fc2fan_local_path)):
-                #     logger.debug('由于未配置有效的fc2fan路径，已跳过该抓取器')
-                #     continue
-                import_name = 'javsp.web.' + name
+    config = Cfg().crawler
+    built_ins, custom = built_in_paths(), custom_paths(custom_directory())
+    selection, warnings = migrate_selection(config.selection, built_ins, custom, disabled)
+    loaded = {}
+    for group, names in selection.items():
+        valid = []
+        for name in names:
+            if name not in loaded:
                 try:
-                    __import__(import_name)
-                except ModuleNotFoundError as exc:
-                    if exc.name != import_name:
-                        raise
-                    import_name = name
-                    __import__(import_name)
-                valid_mods.append(import_name)  # 抓取器有效: 使用完整模块路径，便于程序实际使用
-            except ModuleNotFoundError:
-                unknown_mods.append(name)       # 抓取器无效: 仅使用模块名，便于显示
-    if unknown_mods:
-        logger.warning('配置的抓取器无效: ' + ', '.join(unknown_mods))
+                    if name not in custom and name not in built_ins:
+                        raise ModuleNotFoundError(name)
+                    load_crawler(name, custom.get(name))
+                    loaded[name] = True
+                except Exception as exc:
+                    loaded[name] = False
+                    warnings.append(f'爬虫 {name} 无法加载（{type(exc).__name__}），已跳过。')
+                    logger.debug('Unable to load crawler %s', name, exc_info=True)
+            if loaded[name]:
+                valid.append(name)
+        config.selection[group] = valid
+    for warning in warnings:
+        logger.warning(warning)
+        progress_event('notice', message=warning)
 
 
 # 爬虫是IO密集型任务，可以通过多线程提升效率
@@ -105,6 +104,7 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
     """使用多线程抓取不同网站的数据"""
     from copy import deepcopy
     from javsp.network_budget import network_deadline
+    from javsp.crawler_sources import custom_directory, custom_paths
     from javsp.progress import EventScope
 
     timeout = Cfg().network.retry * Cfg().network.timeout.total_seconds()
@@ -219,10 +219,11 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
             all_info[str(i).removeprefix('javsp.web.')] = MovieInfo(movie.dvdid)
     crawler_total = len(all_info)
     thread_pool = []
+    custom = custom_paths(custom_directory())
     for mod_partial, info in all_info.items():
-        mod = f"javsp.web.{mod_partial}"
+        mod = mod_partial if mod_partial in custom else f'javsp.web.{mod_partial}'
         if mod not in sys.modules:
-            mod = mod_partial
+            continue
         parser = getattr(sys.modules[mod], 'parse_data')
         # Workers receive private objects and publish snapshots only on completion.
         # TODO: 抓取器如果带有parse_data_raw，说明它已经自行进行了重试处理，此时将重试次数设置为1
@@ -261,7 +262,7 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
     return all_info
 
 
-def info_summary(movie: Movie, all_info: Dict[str, MovieInfo]):
+def info_summary(movie: Movie, all_info: Dict[str, MovieInfo], artwork=None):
     """汇总多个来源的在线数据生成最终数据"""
     final_info = MovieInfo(movie)
     field_sources = {}
@@ -378,6 +379,20 @@ def info_summary(movie: Movie, all_info: Dict[str, MovieInfo]):
                 if url and not pictures.get(canonical):
                     pictures[canonical] = url
             final_info.actress_pics = pictures
+
+    if artwork is not None:
+        required = Cfg().crawler.required_keys
+        if ('cover' in required and not final_info.cover) or ('big_cover' in required and not final_info.big_cover):
+            candidate = next(artwork.urls('cover'), None)
+            if candidate:
+                for key in ('cover', 'big_cover'):
+                    if not getattr(final_info, key):
+                        setattr(final_info, key, candidate)
+                        field_sources[key] = ['AVMOO']
+        if 'preview_pics' in required and not final_info.preview_pics:
+            final_info.preview_pics = list(artwork.urls('stills'))
+            if final_info.preview_pics:
+                field_sources['preview_pics'] = ['AVMOO']
 
     # 检查是否所有必需的字段都已经获得了值
     missing = [attr for attr in Cfg().crawler.required_keys if not getattr(final_info, attr, None)]
@@ -592,68 +607,96 @@ def RunNormalMode(all_movies, backfill=None):
             logger.warning('翻译请求或响应处理失败（%s）', type(exc).__name__)
             return False
 
-    def fetch_cover(info, target, transaction):
+    def fetch_cover(info, target, transaction, artwork):
         inner_bar.set_description('下载封面图片')
         progress_event('images', done=0, total=1, kind='cover', status='downloading')
         try:
+            options = {'fallback': artwork.urls('cover')} if artwork is not None else {}
             if Cfg().summarizer.cover.highres:
-                cover_dl = download_cover(info.covers, target, info.big_covers, info.dvdid or info.cid,
-                                          transaction=transaction)
-            else:
-                cover_dl = download_cover(info.covers, target, dvdid=info.dvdid or info.cid,
-                                          transaction=transaction)
+                options['big_covers'] = info.big_covers or ()
+            cover_dl = download_cover(info.covers, target, dvdid=info.dvdid or info.cid,
+                                      transaction=transaction, **options)
         except Exception as e:
             progress_event('images', done=0, total=1, kind='cover', status='failed', error=str(e))
             logger.warning('下载封面图片失败，继续整理影片: %s', e)
             return None
         return cover_dl
 
-    def fetch_stills(info, directory, transaction):
-        from javsp.artwork_validation import StillDuplicates
+    def fetch_stills(info, directory, transaction, artwork):
+        from javsp.artwork_validation import StillDuplicates, valid_artwork
 
+        if not Cfg().summarizer.extra_fanarts.enabled:
+            return 0
+        inner_bar.set_description('下载剧照')
         seen = StillDuplicates()
-        fanart_done = 0
-        if Cfg().summarizer.extra_fanarts.enabled:
-            scrape_interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
-            inner_bar.set_description('下载剧照')
-            if info.preview_pics:
-                progress_event('images', done=0, total=len(info.preview_pics), kind='fanart')
-                extrafanartdir = directory + '/extrafanart'
-                for (id, pic_url) in enumerate(info.preview_pics):
-                    inner_bar.set_description(f"Downloading extrafanart {id} from url: {pic_url}")
-                    progress_event('images', done=fanart_done, total=len(info.preview_pics), kind='fanart', status='downloading', current=id + 1)
+        originals = info.preview_pics or []
+        gallery = Path(directory) / 'extrafanart'
+        existing = {index for index in range(len(originals)) if valid_artwork(gallery / f'{index}.png')}
+        for index in sorted(existing):
+            seen.add(gallery / f'{index}.png')
+        if not originals and artwork is not None and not any(
+                valid_artwork(path) for path in gallery.glob('*') if path.is_file()):
+            originals = list(artwork.urls('stills'))
+        history = list(originals)
+        total = len(originals)
+        done = 0
+        tried = set(originals)
+        missing = []
+        interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
 
-                    fanart_destination = f"{extrafanartdir}/{id}.png"
-                    try:
-                        accepted = False
+        def event(index, status, **extra):
+            progress_event('images', done=done, total=total, kind='fanart', status=status, current=index + 1, **extra)
 
-                        def accept(path):
-                            nonlocal accepted
-                            accepted = seen.add(path)
-                            if not accepted:
-                                logger.info('跳过重复剧照 %s: %s', id + 1, pic_url)
-                            return accepted
+        def publish(index, url):
+            nonlocal done
+            target = gallery / f'{index}.png'
+            event(index, 'downloading')
+            accepted = False
 
-                        download_info = download(pic_url, fanart_destination, transaction=transaction, accept=accept)
-                        if accepted:
-                            filesize = get_fmt_size(fanart_destination)
-                            width, height = get_pic_size(fanart_destination)
-                            elapsed = time.strftime("%M:%S", time.gmtime((download_info or {}).get('elapsed') or 0))
-                            speed = get_fmt_size((download_info or {}).get('rate')) + '/s'
-                            logger.info(f"已下载剧照 {id + 1}/{len(info.preview_pics)}: {width}x{height}, {filesize} [{elapsed}, {speed}]")
-                            fanart_done += 1
-                            progress_event('images', done=fanart_done, total=len(info.preview_pics), kind='fanart',
-                                           status='completed', current=id + 1, path=fanart_destination)
-                        else:
-                            progress_event('images', done=fanart_done, total=len(info.preview_pics), kind='fanart',
-                                           status='duplicate', current=id + 1)
-                    except Exception as e:
-                        progress_event('images', done=fanart_done, total=len(info.preview_pics), kind='fanart', status='failed', current=id + 1, error=str(e))
-                        logger.warning(f"下载剧照 {id + 1}/{len(info.preview_pics)} 失败，已跳过: {pic_url} ({e})")
-                    progress_event('images', done=fanart_done, total=len(info.preview_pics), kind='fanart')
-                    time.sleep(scrape_interval)
-            check_step(True)
-        return fanart_done
+            def accept(path):
+                nonlocal accepted
+                accepted = seen.add(path)
+                return accepted
+
+            error = None
+            try:
+                download(url, target, transaction=transaction, accept=accept)
+            except Exception as exc:
+                logger.warning('下载剧照 %d/%d 失败：%s', index + 1, total, exc)
+                error = str(exc) or type(exc).__name__
+            if accepted and error is None:
+                history[index] = url
+                done += 1
+                event(index, 'completed', path=str(target))
+            if interval:
+                time.sleep(interval)
+            return error if error is not None else (None if accepted else '')
+
+        for index, url in enumerate(originals):
+            if index in existing:
+                done += 1
+                event(index, 'completed', path=str(gallery / f'{index}.png'))
+                continue
+            error = publish(index, url)
+            if error:
+                missing.append((index, error))
+            elif error == '':
+                event(index, 'duplicate')
+        fallback = iter(artwork.urls('stills') if missing and artwork is not None else ())
+        for index, error in missing:
+            for url in fallback:
+                if url in tried:
+                    continue
+                tried.add(url)
+                result = publish(index, url)
+                if result is None:
+                    break
+                error = result or error
+            else:
+                event(index, 'failed', error=error)
+        info.preview_pics = history
+        check_step(True)
+        return done
 
     outer_bar = tqdm(all_movies, desc='整理影片', ascii=True, leave=False, disable=progress_enabled())
     translation_enabled = bool(getattr(Cfg().translator, 'ai_enabled', False) or Cfg().translator.engine)
@@ -704,7 +747,11 @@ def RunNormalMode(all_movies, backfill=None):
 
             inner_bar.set_description('汇总数据')
             progress_event('summary', done=0, total=1)
-            has_required_keys = info_summary(movie, all_info)
+            artwork = None
+            if getattr(Cfg().summarizer.cover, 'sakura_fallback', False):
+                from javsp.sakura_artwork import SakuraArtwork
+                artwork = SakuraArtwork(movie.dvdid or movie.cid, proxies=read_proxy())
+            has_required_keys = info_summary(movie, all_info, artwork) if artwork is not None else info_summary(movie, all_info)
             check_step(has_required_keys, '资料汇总失败：缺少抓取成功必需字段')
             progress_event('summary', done=1, total=1)
 
@@ -765,7 +812,7 @@ def RunNormalMode(all_movies, backfill=None):
                 progress_event('output', save_dir=transaction.final_path(movie.save_dir), fanart_file=movie.fanart_file,
                                poster_file=movie.poster_file, live_images=True)
 
-                cover_dl = fetch_cover(movie.info, movie.fanart_file, transaction.tx)
+                cover_dl = fetch_cover(movie.info, movie.fanart_file, transaction.tx, artwork)
                 if not cover_dl:
                     progress_event('images', done=0, total=1, kind='cover', status='failed', error='未能下载有效封面')
                     # 图片源可能暂时不可访问，但元数据和文件整理仍可完成。
@@ -774,8 +821,10 @@ def RunNormalMode(all_movies, backfill=None):
                     inner_bar.update()
                 else:
                     cover, pic_path = cover_dl
+                    if cover and cover not in movie.info.covers and cover not in movie.info.big_covers:
+                        movie.info.covers.append(cover)
                     # 确保实际下载的封面的url与即将写入到movie.info中的一致
-                    if cover != movie.info.cover:
+                    if cover and cover != movie.info.cover:
                         movie.info.cover = cover
                     # 根据实际下载的封面的格式更新fanart/poster等图片的文件名
                     if pic_path != movie.fanart_file:
@@ -790,11 +839,12 @@ def RunNormalMode(all_movies, backfill=None):
                         progress_event('images', done=1, total=1, kind='cover', status='completed', path=movie.fanart_file)
 
                     try:
-                        from javsp.artwork_validation import validate_image
-                        with transaction.tx.image_partial(movie.poster_file) as partial:
-                            process_poster(movie, output=partial)
-                            validate_image(partial)
-                            transaction.tx.publish_image(partial, movie.poster_file)
+                        from javsp.artwork_validation import valid_artwork, validate_image
+                        if cover is not None or not valid_artwork(movie.poster_file):
+                            with transaction.tx.image_partial(movie.poster_file) as partial:
+                                process_poster(movie, output=partial)
+                                validate_image(partial)
+                                transaction.tx.publish_image(partial, movie.poster_file)
                     except Exception as e:
                         progress_event('images', done=0, total=1, kind='cover', status='failed', error=str(e))
                         logger.warning('生成海报失败，保留已下载的封面: %s', e)
@@ -803,7 +853,9 @@ def RunNormalMode(all_movies, backfill=None):
                             progress_event('images', done=1, total=1, kind='cover', status='completed', path=movie.fanart_file)
                     check_step(True)
 
-                fanart_done = fetch_stills(movie.info, transaction.final_path(movie.save_dir), transaction.tx)
+                fanart_done = fetch_stills(movie.info, transaction.final_path(movie.save_dir), transaction.tx, artwork)
+                progress_event('image_sources', cover_urls=list(movie.info.big_covers or []) + list(movie.info.covers or []),
+                               preview_pics=list(movie.info.preview_pics or []))
                 if subtitle_enabled:
                     subtitle_messages = subtitles.result()
 
@@ -937,40 +989,36 @@ def _download_search_engine_cover(dvdid, fanart_path, transaction):
     return None
 
 
-def download_cover(covers, fanart_path, big_covers=(), dvdid=None, *, transaction):
-    """下载封面图片"""
-    # 优先下载高清封面
-    for url in big_covers:
-        pic_path = get_pic_path(fanart_path, url)
-        for _ in range(Cfg().network.retry):
-            try:
-                info = download(url, pic_path, transaction=transaction)
-                filesize = get_fmt_size(pic_path)
-                width, height = get_pic_size(pic_path)
-                elapsed = time.strftime("%M:%S", time.gmtime(info['elapsed']))
-                speed = get_fmt_size(info['rate']) + '/s'
-                logger.info(f"已下载高清封面: {width}x{height}, {filesize} [{elapsed}, {speed}]")
-                return (url, pic_path)
-            except requests.exceptions.HTTPError:
-                # HTTPError通常说明猜测的高清封面地址实际不可用，因此不再重试
-                break
-            except Exception as exc:
-                # 单个来源异常不应中断其余高清封面候选。
-                logger.debug(f"高清封面候选下载失败: {url}: {exc}", exc_info=True)
-    # 如果没有高清封面或高清封面下载失败
-    for url in covers:
-        pic_path = get_pic_path(fanart_path, url)
-        for _ in range(Cfg().network.retry):
-            try:
-                download(url, pic_path, transaction=transaction)
-                logger.debug(f"已下载封面: '{url}'")
-                return (url, pic_path)
-            except Exception as e:
-                logger.debug(e, exc_info=True)
-    logger.error(f"下载封面图片失败")
-    logger.debug('big_covers:'+str(big_covers) + ', covers'+str(covers))
+def download_cover(covers, fanart_path, big_covers=(), dvdid=None, *, transaction, fallback=()):
+    """Try primary artwork first, then exact-match AVMOO and the optional search engine."""
+    from itertools import chain
+    from javsp.artwork_validation import valid_artwork
+
+    for url in chain((None,), big_covers, covers):
+        path = get_pic_path(fanart_path, url) if url else fanart_path
+        if valid_artwork(path):
+            return None, path
+    tried = set()
+    retry = max(1, Cfg().network.retry)
+    for candidates, attempts in ((chain(big_covers, covers), retry), (fallback, 1)):
+        for url in candidates:
+            if not url or url in tried:
+                continue
+            tried.add(url)
+            path = get_pic_path(fanart_path, url)
+            for _ in range(attempts):
+                try:
+                    download(url, path, transaction=transaction)
+                    return url, path
+                except requests.exceptions.HTTPError as exc:
+                    logger.debug('封面候选失败: %s: %s', url, exc)
+                    break
+                except requests.RequestException as exc:
+                    logger.debug('封面网络错误: %s: %s', url, exc)
+                except (ValueError, OSError, SyntaxError, Image.DecompressionBombError) as exc:
+                    logger.debug('封面候选失败: %s: %s', url, exc)
+                    break
     if Cfg().summarizer.cover.google_search_fallback:
-        logger.info(f"Original covers failed; trying search engine fallback: {dvdid or 'unknown'}")
         return _download_search_engine_cover(dvdid, fanart_path, transaction)
     return None
 

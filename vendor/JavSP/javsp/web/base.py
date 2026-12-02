@@ -235,7 +235,7 @@ _IMAGE_SUFFIXES = {'.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.avif', '.
 
 def _validate_download(path, destination):
     if os.path.splitext(os.fspath(destination))[1].lower() in _IMAGE_SUFFIXES:
-        validate_image(path)
+        validate_image(path, min_side=8)
 
 
 def _download_limit(destination):
