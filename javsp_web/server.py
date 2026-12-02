@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import os
 import re
 import json
@@ -109,6 +110,8 @@ from .manual_browser_api import router as manual_browser_router
 app.include_router(manual_browser_router)
 from .extension_api import BackfillMetadata, router as extension_router
 app.include_router(extension_router)
+from .discovery_api import router as discovery_router, schedule_tick as subscription_schedule_tick
+app.include_router(discovery_router)
 try:
     from .fnos_bridge import manager as fnos_bridge_manager
 
@@ -2222,6 +2225,10 @@ def _auto_scrape_schedule_worker() -> None:
             except Exception:
                 # The execution helper has already saved the failure detail.
                 continue
+        try:
+            subscription_schedule_tick()
+        except (OSError, ValueError):
+            logging.getLogger(__name__).exception('无法读取订阅调度记录')
         # Wake frequently enough after start-up, while the minute claim prevents repeats.
         time.sleep(10)
 

@@ -75,22 +75,28 @@ def _available_local_items(items, deleted_ids):
             deleted_ids.append(item['id'])
 
 
-def _collection(libraries):
+def local_catalog(*, copy_items=False):
     local = task_store.catalog()
     deleted_ids = []
-    local['items'] = list(_available_local_items(copy.deepcopy(local['items']), deleted_ids))
+    items = copy.deepcopy(local['items']) if copy_items else local['items']
+    items = list(_available_local_items(items, deleted_ids))
     if deleted_ids:
         task_store.delete_catalog_entries(deleted_ids)
+    return items, local['metrics']
+
+
+def _collection(libraries):
+    local, metrics = local_catalog(copy_items=True)
     remote, errors = media.catalog_movies()
     items, aliases, histories = [], {}, {}
     recorded = {}
-    for item in local['items']:
+    for item in local:
         if item['id'].startswith('indexed-'):
             recorded.setdefault((_folder(item), _identifier(item)), []).append(item['id'])
-    stored = {(_folder(item), _identifier(item)) for item in local['items'] if not item['id'].startswith('indexed-')}
+    stored = {(_folder(item), _identifier(item)) for item in local if not item['id'].startswith('indexed-')}
     # Repeated scrapes of the same input and preset can rename the output folder
     # after translation. Keep one representative and every task ID/folder alias.
-    for item in sorted(local['items'], key=lambda x: (x.get('status') == 'succeeded', str(x.get('created_at') or ''), str(x.get('id') or '')), reverse=True):
+    for item in sorted(local, key=lambda x: (x.get('status') == 'succeeded', str(x.get('created_at') or ''), str(x.get('id') or '')), reverse=True):
         if item['id'].startswith('indexed-') and _identifier(item) and (_folder(item), _identifier(item)) in stored:
             continue
         if not item.get('task_ids'):
@@ -146,7 +152,7 @@ def _collection(libraries):
         _merge_keys(target, movie)
         if all(remote_key):
             seen_remote[remote_key] = target
-    return items, local['metrics'], errors
+    return items, metrics, errors
 
 
 def overview_groups(by, offset, limit, query, libraries, actress_scope='existing'):
