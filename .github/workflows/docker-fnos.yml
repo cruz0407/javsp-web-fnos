@@ -36,13 +36,36 @@ jobs:
             type=ref,event=tag
             type=sha
 
-      - name: Build and push
+      - name: Build container
         uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64
-          push: true
+          load: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             JAVSP_WEB_RELEASE_LABEL=fnos-bridge
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Verify `/next` and classic UI in the container
+        env:
+          IMAGE: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
+        run: |
+          docker run --rm --entrypoint sh "$IMAGE" -c '! command -v node && test ! -d /app/frontend && test -s /app/javsp_web/web/assets/next/app.js'
+          npm --prefix frontend ci
+          npm --prefix frontend exec -- playwright install --with-deps chromium
+          NEXT_TEST_IMAGE="$IMAGE" npm --prefix frontend run test:browser
+
+      - name: Push verified container
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          while IFS= read -r tag; do
+            docker push "$tag"
+          done <<< "$TAGS"

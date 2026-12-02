@@ -1,0 +1,112 @@
+import { useEffect, useRef, useState } from 'react';
+import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { AlertTriangle, Film, ImageOff, Layers, LoaderCircle } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { errorMessage, httpLink, taskUrl } from './api';
+import type { CatalogFilm, Sync, Task } from './types';
+import { useApi } from './query';
+
+export const metadata = (task: Task) => task.progress?.metadata ?? {};
+export const title = (task: Task) => metadata(task).title || task.title || task.name || task.file_name || '未命名影片';
+export const list = (value?: string | string[]) => Array.isArray(value) ? value : value ? [value] : [];
+export const leaf = (value?: string) => value?.split(/[\\/]/).filter(Boolean).at(-1) ?? '';
+export const filmRoute = (id: string) => `/film/${encodeURIComponent(id)}`;
+export const taskRoute = (id: string) => `/task/${encodeURIComponent(id)}`;
+const taskStates: Record<string, string> = { queued: '排队中', running: '处理中', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
+export const stateLabel = (status: string) => taskStates[status] || '未记录';
+export const artwork = (task: Task, kind: 'cover' | 'fanart', index = 0, thumbnail = false) => {
+  const params = new URLSearchParams({ v: task.updated_at || task.finished_at || '' });
+  if (thumbnail) params.set('thumbnail', 'true');
+  return `${taskUrl(task.id)}/${kind}/${index}?${params}`;
+};
+
+export function Header({ title, description, children }: { title: string; description?: string; children?: ReactNode }) {
+  return <header className="page-heading"><div><h1>{title}</h1>{description && <p>{description}</p>}</div>{children}</header>;
+}
+
+export function Button({ className, type = 'button', ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type={type} className={className ? `button ${className}` : 'button'} {...props} />;
+}
+
+export function State({ title, detail, mode = 'empty', children }: {
+  title: string; detail?: string; mode?: 'empty' | 'loading' | 'error' | 'offline'; children?: ReactNode;
+}) {
+  const Icon = mode === 'loading' ? LoaderCircle : mode === 'error' ? AlertTriangle : mode === 'offline' ? ImageOff : Layers;
+  return <section className={`state state-${mode}`} role={mode === 'error' ? 'alert' : 'status'}>
+    <div className="state-icon"><Icon size={22} aria-hidden /></div><h2>{title}</h2>
+    {detail && <p>{detail}</p>}{children}
+  </section>;
+}
+
+export function Failure({ title, error, retry }: { title: string; error: unknown; retry?: () => unknown }) {
+  return <State mode="error" title={title} detail={errorMessage(error)}>{retry && <Button onClick={retry}>重试</Button>}</State>;
+}
+
+export function Facts({ values }: { values: [string, ReactNode][] }) {
+  return <dl className="facts">{values.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '未记录'}</dd></div>)}</dl>;
+}
+
+export function Artwork({ src, alt = '', lazy = true }: { src?: string; alt?: string; lazy?: boolean }) {
+  const [failed, setFailed] = useState<string>();
+  if (!src || failed === src) return <div className="artwork-missing"><Film size={22} aria-hidden />{alt || '暂无封面'}</div>;
+  return <img data-artwork src={src} alt={alt} loading={lazy ? 'lazy' : 'eager'} decoding="async" onError={() => setFailed(src)} />;
+}
+
+function PosterContent({ src, code, name, summary, rank, label }: {
+  src?: string; code?: string; name: string; summary?: string; rank?: number; label?: string;
+}) {
+  return <><Artwork src={src} /><div className="poster-indicators">
+    {rank != null && <span className="media-badge">#{rank}</span>}{label && <span className="media-badge">{label}</span>}
+  </div><div className="poster-caption">{code && <span>{code}</span>}<h2 title={name}>{name}</h2>{summary && <small>{summary}</small>}</div></>;
+}
+
+export function PosterCard({ task }: { task: Task }) {
+  const meta = metadata(task);
+  const name = title(task);
+  const summary = [...list(meta.actress), ...list(meta.tags || meta.genre)].slice(0, 3).join(' · ') || meta.publish_date?.slice(0, 4);
+  return <article className="poster-card"><Link to={filmRoute(task.id)} aria-label={`${name}${meta.dvdid ? ` · ${meta.dvdid}` : ''}`}>
+    <PosterContent src={task.cover_count ? artwork(task, 'cover', 0, true) : undefined} code={meta.dvdid} name={name} summary={summary} />
+  </Link></article>;
+}
+
+export function CatalogCard({ item, organize = false }: { item: CatalogFilm; organize?: boolean }) {
+  const content = <PosterContent src={item.film_id && item.cover.startsWith(`/api/tasks/${encodeURIComponent(item.film_id)}/`) ? item.cover : httpLink(item.cover)}
+    code={item.code} name={item.title || item.code} summary={item.released_at} rank={item.rank} label={item.owned ? '已入库' : undefined} />;
+  const source = httpLink(item.source_url);
+  return <article className="poster-card">{item.film_id ? <Link to={filmRoute(item.film_id)}>{content}</Link>
+    : organize ? <Link to={`/organize?${new URLSearchParams({ code: item.code })}`} title="手动整理">{content}</Link>
+    : source ? <a href={source} rel="noreferrer" target="_blank">{content}</a> : <div className="poster-static">{content}</div>}</article>;
+}
+
+export function Modal({ title, children, onClose, sheet = false }: { title: string; children: ReactNode; onClose: () => void; sheet?: boolean }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const headingId = `${sheet ? 'sheet' : 'modal'}-title`;
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => { element.close(); };
+  }, []);
+  return <dialog ref={dialog} className={sheet ? 'sheet' : ''} aria-labelledby={headingId}
+    onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="dialog-content"><h2 id={headingId}>{title}</h2>{children}</div>
+  </dialog>;
+}
+
+export function SyncPanel() {
+  const query = useApi<Sync>('/api/fnos-bridge/status');
+  const value = query.data;
+  const run = value?.last_run;
+  let text = '正在读取全库状态…';
+  if (value) {
+    if (value.syncing) text = '全库同步正在执行。';
+    else if (value.auto_sync_pending) text = '新刮削结果等待合并同步。';
+    else if (!run) text = '暂无全库同步记录。';
+    else if (run.error) text = `上次全库同步失败：${run.error}`;
+    else text = `${run.dry_run ? '上次试运行' : '上次全库同步'} · 更新 ${run.updated ?? 0} · 跳过 ${run.skipped ?? 0} · 失败 ${run.failed ?? 0}`;
+  }
+  return <section className="panel sync-panel"><h2>飞牛同步</h2>
+    <p role="status">{query.isError ? errorMessage(query.error) : text}</p>
+    {query.isError && <Button onClick={() => void query.refetch()}>重试同步状态</Button>}
+    <a className="button" href="/#fnos-bridge">打开同步工作台 ↗</a>
+  </section>;
+}

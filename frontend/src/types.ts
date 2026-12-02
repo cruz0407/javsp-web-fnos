@@ -1,0 +1,49 @@
+export type User = { username: string; display_name?: string; role: 'admin' | 'operator' };
+export type Metadata = {
+  dvdid?: string; title?: string; actress?: string[] | string; tags?: string[] | string; genre?: string[] | string;
+  publish_date?: string; producer?: string; publisher?: string; director?: string; plot?: string;
+};
+export type Decision = { path: string; name?: string; state: string; reason?: string; label?: string; nfo?: string };
+export type ArtworkProgress = {
+  cover_status?: string; fanart_done?: number; fanart_total?: number;
+  fanart_results?: Record<string, { status: string; error?: string }>;
+  errors?: { kind: string; current?: number; error: string }[];
+};
+export type Task = {
+  id: string; status: string; task_type?: string; name?: string; title?: string; file_name?: string;
+  updated_at?: string; finished_at?: string; cover_count?: number; fanart_count?: number;
+  input_directory?: string; input_files?: string[]; preset_id?: string; preset_name?: string;
+  metadata_override?: boolean; backfill?: boolean; image_retry_running?: boolean; image_retry_available?: boolean;
+  progress?: { metadata?: Metadata; output?: { save_dir?: string }; images?: ArtworkProgress };
+  availability?: { nfo?: boolean };
+  file_organizer?: { generated_files?: string[]; organized_files?: string[] };
+  scan?: { message?: string; created_tasks?: number; decisions?: Decision[] };
+  error?: string; incremental_reason?: string; log_entries?: { message: string; detail?: string }[]; log_tail?: string[];
+};
+export type TaskList = { items: Task[]; offset: number; limit: number; total: number; warnings?: (string | { error?: string; message?: string; name?: string })[] };
+export type GroupList = { groups: { key: string; name: string; count: number }[]; offset: number; total: number };
+export type Sync = { syncing: boolean; auto_sync_pending: boolean; last_run?: { error?: string; dry_run?: boolean; updated?: number; skipped?: number; failed?: number } };
+export type Preset = { id: string; name: string; form_values?: { summarizer?: { move_files?: boolean; existing_file_policy?: string; path?: { output_folder_pattern?: string } } } };
+export type Inspection = { path: string; counts?: Record<string, number>; items: Decision[]; total: number; error?: string };
+export type ScanInput = { input_directory: string; preset_id: string; skip_scraped: boolean; input_files?: string[] };
+export type ScanResult = { tasks: Task[]; reused?: boolean; stopping?: boolean };
+export type Browse = { path: string; parent: string | null; entries: { kind: 'file' | 'directory'; path: string; name: string; scraped?: boolean }[] };
+export type Period = 'daily' | 'weekly' | 'monthly';
+export type RankSource = 'javdb' | 'fc2';
+export type Source = { id: RankSource; name: string; periods: Period[] };
+export type CatalogFilm = {
+  code: string; title: string; cover: string; source: string; owned: boolean; film_id: string | null;
+  source_url?: string; released_at?: string; rank?: number;
+};
+export type Ranking = {
+  source: RankSource; period: Period; source_url: string; fetched_at: string | null; ttl_seconds?: number;
+  stale: boolean; error: string | null; items: CatalogFilm[];
+};
+export type Discovery = { local: CatalogFilm[]; subscriptions: CatalogFilm[]; ranking: Ranking; subscription_errors: { name: string; error: string }[] };
+export type Subscription = {
+  id: string; kind: 'film' | 'actor'; value: string; name: string; source_url: string; paused: boolean;
+  last_checked_at: string | null; last_result: 'unchecked' | 'ok' | 'empty' | 'error'; last_error: string;
+  refreshing: boolean; items: CatalogFilm[];
+};
+export type Subscriptions = { refreshing: boolean; items: Subscription[] };
+export type Actor = { id: string; name: string; url: string };

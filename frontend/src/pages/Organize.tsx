@@ -1,0 +1,39 @@
+import { useState } from 'react';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { activeTask, useApi } from '../query';
+import type { TaskList } from '../types';
+import { Button, Failure, Header, State, SyncPanel, stateLabel, taskRoute } from '../ui';
+import { OrganizeForm } from '../organize/OrganizeForm';
+import { TaskInspector } from '../organize/TaskInspector';
+
+function Records({ selected }: { selected?: string }) {
+  const [offset, setOffset] = useState(0);
+  const query = useApi<TaskList>(`/api/tasks?view=manual&limit=12&offset=${offset}`,
+    value => value?.items.some(activeTask) ? 4000 : false);
+  const data = query.data;
+  return <section className="panel records"><div className="section-heading"><h2>整理记录</h2><Button onClick={() => void query.refetch()}>刷新</Button></div>
+    {query.isError ? <Failure title="整理记录加载失败" error={query.error} retry={query.refetch} /> : !data ? <State title="正在读取记录" mode="loading" /> : !data.items.length ? <p>暂无整理记录。</p> : <>
+      <ul>{data.items.map(task => <li key={task.id}><Link to={taskRoute(task.id)} aria-current={task.id === selected ? 'true' : undefined}>
+        <strong>{task.name || task.file_name || task.id}</strong><span className={`chip ${task.status === 'failed' ? 'warning' : ''}`}>{stateLabel(task.status)}</span>
+      </Link></li>)}</ul>
+      {data.total > data.limit && <div className="actions"><Button disabled={data.offset === 0} onClick={() => setOffset(data.offset - data.limit)}>上一页</Button>
+        <Button disabled={data.offset + data.limit >= data.total} onClick={() => setOffset(data.offset + data.limit)}>下一页</Button></div>}
+    </>}
+  </section>;
+}
+
+export default function Organize({ taskView = false }: { taskView?: boolean }) {
+  const { id } = useParams();
+  const { state } = useLocation();
+  const [params] = useSearchParams();
+  const code = params.get('code');
+  return <>
+    <Header title={taskView ? '整理任务' : '整理'} description={taskView ? '查看扫描判断、封面、剧照与实际输出。' : '检查 NFO 和目标路径，核对预设后提交扫描。'}>
+      {taskView ? <Link className="button primary" to="/organize">新建整理</Link> : <a className="button" href="/#presets">管理预设 ↗</a>}
+    </Header>
+    {state?.submission && <p className="notice" role="status">{state.submission}</p>}
+    {code && !taskView && <p className="notice">待整理影片：<strong>{code}</strong>。请填写对应的源文件路径。</p>}
+    <div className="organize-layout"><div>{taskView && id ? <TaskInspector key={id} id={id} /> : <OrganizeForm id={id} />}</div>
+      <aside><Records selected={taskView ? id : undefined} /><SyncPanel /></aside></div>
+  </>;
+}

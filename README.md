@@ -111,7 +111,7 @@ docker run -d --name javsp-web --restart unless-stopped -p 8090:8090 -v "./data:
 
 首次登录账号与密码均为 `admin`，登录后请在“系统设置 → 用户管理”中修改密码。更多配置请查看 **[完整使用文档](https://apecme.github.io/JavSP-Web/docs.html)**。
 
-同一服务可访问 `/next` 体验新版影片库与整理工作台。新版沿用现有账号，直接访问 `/` 仍会进入经典版。[本地预览、接口对照和截图](docs/reports/javsp-next-phase1.md)。
+同一服务可访问 `/next`，使用现有账号浏览影片库、发现、排行榜、订阅和整理记录。`/` 仍为经典版。源码运行或用 PyInstaller 打包前，使用 Node 22.12+ 执行 `npm --prefix frontend ci` 和 `npm --prefix frontend run build`。Docker 会在构建阶段生成前端资源。[预览方法和截图](docs/reports/javsp-next-react.md)。
 
 ## 反馈与贡献
 

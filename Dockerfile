@@ -1,3 +1,10 @@
+FROM node:22-bookworm-slim AS next-build
+WORKDIR /build/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
 FROM python:3.12-slim
 
 ARG JAVSP_WEB_RELEASE_LABEL=""
@@ -17,6 +24,7 @@ RUN apt-get update \
 ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 
 COPY javsp_web ./javsp_web
+COPY --from=next-build /build/javsp_web/web/assets/next ./javsp_web/web/assets/next
 COPY scripts ./scripts
 COPY launcher.py README.md Dockerfile docker-entrypoint.sh ./
 RUN chmod 755 /app/docker-entrypoint.sh

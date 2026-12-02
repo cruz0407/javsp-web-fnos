@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 from xml.etree.ElementTree import Element, SubElement, ElementTree
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -104,9 +105,51 @@ def seed(root):
     save_tasks(records)
 
 
+def preview_sources(root):
+    """Exercise real discovery endpoints without third-party requests or real media."""
+    import time
+    from javsp_web import discovery, discovery_api
+
+    def preview_item(index, source='javdb', rank=None):
+        code = f'DEMO-{index:03}'
+        title = FILMS[index - 1][0] if index <= len(FILMS) else f'待入库影片 {index - len(FILMS)}'
+        cover = f'/api/tasks/preview-{index:03}/cover/0?thumbnail=true' if index <= len(FILMS) else ''
+        item = dict(code=code, title=title, cover=cover, source=source, source_url='', released_at='2026-08-17')
+        return {**item, 'rank': rank} if rank is not None else item
+
+    now = time.time()
+    fresh = [preview_item(index, rank=index) for index in (1, 2, 3, 14, 15, 16, 17, 18)]
+    expired = [preview_item(index, rank=index + 2) for index in (1, 2, 3)]
+    market = [dict(code='FC2-1234567', title='测试市场条目', cover='', source='fc2', source_url='', released_at='', rank=4)]
+    cache = {'javdb:daily': dict(timestamp=now, items=fresh), 'javdb:weekly': dict(timestamp=now - 7200, items=expired),
+             'fc2:monthly': dict(timestamp=now, items=market)}
+    (root / 'rankings-cache.json').write_text(json.dumps(cache, ensure_ascii=False), encoding='utf-8')
+    records = {'preview-actor': dict(id='preview-actor', kind='actor', name='林遥', value='DemoActor1', source_url='', paused=False,
+                                     created_at=discovery.utc_time(now), last_checked=now, last_result='ok', last_error='',
+                                     items=[preview_item(2), preview_item(19)])}
+    (root / 'subscriptions.json').write_text(json.dumps(records, ensure_ascii=False), encoding='utf-8')
+
+    def upstream(url):
+        parts = urlsplit(url)
+        query = parse_qs(parts.query)
+        if parts.path == '/search' and query.get('f') == ['actor']:
+            return '<h2 class="section-title">演员</h2>' + ''.join(
+                f'<a class="actor-box" href="/actors/DemoActor{index}">林遥</a>' for index in (1, 2))
+        if parts.path in ('/actors/DemoActor1', '/actors/DemoActor2') or parts.path == '/search':
+            code = 'DEMO-002' if parts.path.startswith('/actors/') else 'DEMO-099'
+            return ('<h2 class="section-title"><span class="actor-section-name">林遥</span></h2>'
+                    f'<div class="movie-list"><div class="item"><a href="/v/Demo" title="样本影片">'
+                    f'<div class="video-title"><strong>{code}</strong></div></a></div></div>')
+        raise discovery.SourceError('预览数据源暂不可用')
+
+    discovery_api.catalog.fetch = upstream
+    discovery_api.rankings.fetch = upstream
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8098)
+    parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--empty', action='store_true')
     parser.add_argument('--fixture-parent', type=Path)
     args = parser.parse_args()
@@ -124,9 +167,10 @@ def main():
         storage.upsert_user('preview', 'javsp-local-preview', 'operator')
         if not args.empty:
             seed(Path(temp))
+        preview_sources(Path(temp))
         print(f'Preview: http://127.0.0.1:{args.port}/next', flush=True)
         print(f'Fixture root: {Path(temp).as_posix()}', flush=True)
-        uvicorn.run(server.app, host='127.0.0.1', port=args.port, proxy_headers=False)
+        uvicorn.run(server.app, host=args.host, port=args.port, proxy_headers=False)
 
 
 if __name__ == '__main__':

@@ -31,3 +31,6 @@ exe-icon-preview.png
 # 飞牛同步：本地虚拟环境与运行时配置
 .venv/
 data/fnos_bridge.json
+
+/frontend/node_modules/
+/javsp_web/web/assets/next/

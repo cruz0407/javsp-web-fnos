@@ -1,0 +1,149 @@
+import { StrictMode, Suspense, lazy, useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { createRoot } from 'react-dom/client';
+import { HashRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useMatch } from 'react-router-dom';
+import { QueryClientProvider, useMutation, useQuery } from '@tanstack/react-query';
+import { Clapperboard, Compass, FolderInput, Heart, Image, LogOut, Menu, Trophy, X } from 'lucide-react';
+import { ApiError, errorMessage, request, sessionExpired } from './api';
+import { client } from './query';
+import { Button, Failure, State } from './ui';
+import type { User } from './types';
+import './style.css';
+
+const Library = lazy(() => import('./pages/Library'));
+const Film = lazy(() => import('./pages/Film'));
+const Organize = lazy(() => import('./pages/Organize'));
+const Explore = lazy(() => import('./pages/Explore'));
+const Subscriptions = lazy(() => import('./pages/Subscriptions'));
+const ImageSearch = lazy(() => import('./pages/ImageSearch'));
+const sessionKey = ['session'];
+const links = [
+  { to: '/library', name: '影片库', Icon: Clapperboard },
+  { to: '/discover', name: '发现', Icon: Compass },
+  { to: '/rankings', name: '排行榜', Icon: Trophy },
+  { to: '/subscriptions', name: '订阅', Icon: Heart },
+  { to: '/image-search', name: '图搜', Icon: Image },
+  { to: '/organize', name: '整理', Icon: FolderInput },
+];
+
+function Brand() {
+  return <Link to="/library" className="brand"><img src="/assets/javsp-logo.png" alt="" width={30} height={30} />JavSP WEB</Link>;
+}
+
+function Login({ expired }: { expired: boolean }) {
+  const login = useMutation({
+    mutationFn: (data: { username: string; password: string }) => request<User>('/api/auth/login', { method: 'POST', data, session: false }),
+    onSuccess: user => client.setQueryData(sessionKey, user),
+  });
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    login.mutate({ username: String(data.get('username')).trim(), password: String(data.get('password')) });
+  }
+  return <main className="login-layout"><section className="panel login-card"><Brand /><h1>登录 JavSP WEB</h1>
+    {expired && <p role="status">会话已过期，请重新登录。</p>}
+    <form onSubmit={submit}><label>用户名<input name="username" autoComplete="username" required /></label>
+      <label>密码<input name="password" type="password" autoComplete="current-password" required /></label>
+      {login.isError && <p role="alert" className="error-text">{errorMessage(login.error)}</p>}
+      <Button className="primary" type="submit" disabled={login.isPending}>{login.isPending ? '正在登录…' : '登录'}</Button>
+    </form><a href="/">经典版 ↗</a>
+  </section></main>;
+}
+
+function Layout({ user, signOut }: { user: User; signOut: () => void }) {
+  const [menu, setMenu] = useState(false);
+  const location = useLocation();
+  const content = useRef<HTMLElement>(null);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const isFilm = Boolean(useMatch('/film/:id'));
+  const isTask = Boolean(useMatch('/task/:id'));
+  const active = isFilm ? '/library' : isTask ? '/organize' : location.pathname.split('/').slice(0, 2).join('/');
+  const page = links.find(link => link.to === active)?.name;
+  const lastPath = useRef(location.pathname);
+  const logout = useMutation({
+    mutationFn: () => request('/api/auth/logout', { method: 'POST', session: false }),
+    onSuccess: signOut,
+  });
+
+  useEffect(() => {
+    document.title = `${isFilm ? '影片详情' : isTask ? '整理任务' : page ?? '影片库'} · JavSP WEB`;
+    if (lastPath.current !== location.pathname) {
+      lastPath.current = location.pathname;
+      window.scrollTo(0, 0);
+      content.current?.focus({ preventScroll: true });
+    }
+  }, [isFilm, isTask, location.pathname, page]);
+
+  useEffect(() => {
+    if (!menu || !drawer.current) return;
+    const element = drawer.current;
+    element.showModal();
+    return () => { element.close(); };
+  }, [menu]);
+
+  function navigation(className?: string, onlyPrimary = false) {
+    return <nav className={className} aria-label="主导航">{(onlyPrimary ? links.filter((_, index) => index !== 3 && index !== 4) : links).map(({ to, name, Icon }) =>
+      <Link key={to} to={to} aria-current={active === to ? 'page' : undefined} className={active === to ? 'current' : ''}
+        onClick={() => setMenu(false)}><Icon size={18} aria-hidden /><span>{name}</span></Link>)}</nav>;
+  }
+
+  const account = <div className="account">
+    {logout.isError && <p className="error-text" role="alert">{errorMessage(logout.error)}</p>}
+    <div className="account-name"><span aria-hidden="true">{(user.display_name || user.username).slice(0, 1).toUpperCase()}</span>{user.display_name || user.username}</div>
+    <a href="/#fnos-bridge">飞牛同步 ↗</a><a href="/#downloads">下载管理 ↗</a><a href="/">经典版 ↗</a>
+    <Button onClick={() => logout.mutate()} disabled={logout.isPending}><LogOut size={16} aria-hidden />退出</Button>
+  </div>;
+  return <>
+    <a className="skip" href="#main-content" onClick={event => { event.preventDefault(); content.current?.focus(); }}>跳到内容</a>
+    <aside className="sidebar"><Brand />{navigation()}{account}</aside>
+    <header className="mobile-header"><Button aria-label="菜单" aria-expanded={menu} onClick={() => setMenu(true)}><Menu size={20} aria-hidden /></Button><Brand /><a href="/" className="quiet-link">经典版 ↗</a></header>
+    {menu && <dialog ref={drawer} className="nav-drawer" aria-label="全部导航"
+      onCancel={event => { event.preventDefault(); setMenu(false); }} onClick={event => { if (event.target === event.currentTarget) setMenu(false); }}>
+      <div className="drawer-content"><div className="section-heading"><Brand /><Button aria-label="关闭菜单" onClick={() => setMenu(false)}><X size={18} /></Button></div>
+        {navigation()}{account}</div>
+    </dialog>}
+    <main id="main-content" ref={content} tabIndex={-1}>
+      <Suspense fallback={<State title="正在加载页面" mode="loading" />}><Outlet /></Suspense>
+    </main>
+    <footer className="bottom-nav" inert={menu}>{navigation(undefined, true)}</footer>
+  </>;
+}
+
+function App() {
+  const [expired, setExpired] = useState(false);
+  const session = useQuery({ queryKey: sessionKey, queryFn: async ({ signal }) => {
+    try { return await request<User>('/api/auth/me', { signal, session: false }); }
+    catch (error) { if (error instanceof ApiError && error.status === 401) return null; throw error; }
+  }, staleTime: Infinity });
+  useEffect(() => {
+    function expire() { setExpired(true); signOut(); }
+    sessionExpired.addEventListener('expired', expire);
+    return () => sessionExpired.removeEventListener('expired', expire);
+  }, []);
+  function signOut() {
+    void client.cancelQueries();
+    client.removeQueries({ predicate: query => query.queryKey[0] !== sessionKey[0] });
+    client.setQueryData(sessionKey, null);
+  }
+  if (session.isPending) return <State mode="loading" title="正在连接 JavSP WEB" />;
+  if (session.isError) return <Failure title="连接失败" error={session.error} retry={session.refetch} />;
+  if (!session.data) return <Login expired={expired} />;
+  return <Routes>
+    <Route element={<Layout user={session.data} signOut={() => { setExpired(false); signOut(); }} />}>
+      <Route index element={<Navigate to="/library" replace />} />
+      <Route path="library" element={<Library />} />
+      <Route path="film/:id" element={<Film />} />
+      <Route path="organize/:id?" element={<Organize />} />
+      <Route path="task/:id" element={<Organize taskView />} />
+      <Route path="discover" element={<Explore />} />
+      <Route path="rankings" element={<Explore ranked />} />
+      <Route path="subscriptions" element={<Subscriptions />} />
+      <Route path="image-search" element={<ImageSearch />} />
+      <Route path="*" element={<Navigate to="/library" replace />} />
+    </Route>
+  </Routes>;
+}
+
+createRoot(document.getElementById('app')!).render(<StrictMode><QueryClientProvider client={client}>
+  <HashRouter><App /></HashRouter>
+</QueryClientProvider></StrictMode>);

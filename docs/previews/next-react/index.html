@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JavSP WEB /next · SakuraMedia 同屏对照</title>
+<style>
+  :root { color-scheme: dark; font: 15px/1.55 system-ui, sans-serif; background: #211e20; color: #fff5f3; }
+  body { max-width: 1540px; padding: 16px; margin: auto; }
+  a { color: #f6b7ad; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+  section { margin-block: 36px; }
+  h2 { margin-bottom: 4px; }
+  p { margin-top: 4px; color: #d1c6c4; }
+  .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .mobile { max-width: 790px; }
+  figure { margin: 0; min-width: 0; }
+  figcaption { margin-bottom: 4px; }
+  img, .missing { display: block; width: 100%; aspect-ratio: 1440 / 900; object-fit: contain; background: #2c272b; border-radius: 7px; }
+  .mobile img, .mobile .missing { aspect-ratio: 390 / 844; }
+  .missing { display: grid; place-content: center; box-sizing: border-box; padding: 8px; text-align: center; }
+</style>
+</head>
+<body>
+<h1>JavSP WEB /next · SakuraMedia 同屏对照</h1>
+<p>左侧为公开参考，右侧为 Playwright 实拍。桌面 1440×900，窄屏 390×844。两侧按相同比例缩放。点击图可查看原尺寸。</p>
+<p>上游截图固定到客户端 v0.16.4 · <code>f0de97e6aaac8e0eec712845084b6fcd4ab1308b</code>，截图桌面界面显示 0.11.1。上游画面通过外链加载。<a href="https://github.com/tinypinglite/sakuramedia/blob/v0.16.4/README.zh-CN.md">官方截图索引</a> · <a href="../../reports/javsp-next-react.md">交付报告</a></p>
+<nav aria-label="对照页面"></nav>
+<main></main>
+<script type="module">
+const source = 'https://raw.githubusercontent.com/tinypinglite/sakuramedia/f0de97e6aaac8e0eec712845084b6fcd4ab1308b/wiki/public/images/readme/';
+const wiki = 'https://tinypinglite.github.io/sakuramedia/zh-CN/';
+const pages = [
+  ['library', '影片库', 'desktop-discover', 'mobile-home', '上游发现海报行作为画幅、图面文字和密度参考。独立影片墙画面未公开。'],
+  ['filter', '筛选', null, null, '上游说明桌面筛选为弹层，移动为抽屉。本页使用桌面内联分组和移动筛选抽屉。', 'https://github.com/tinypinglite/sakuramedia/blob/v0.16.4/docs/widgets/navigation.md'],
+  ['detail', '影片详情', 'desktop-detail', null, '参考画面使用全幅背景与底部操作区。JavSP 增加可读封面和 NFO、整理路径及飞牛同步等字段。'],
+  ['gallery', '窄屏剧照', null, null, '公开的详情画面只有桌面版。', wiki + 'manual/first-movie'],
+  ['organize', '整理路径与 NFO', null, null, '上游导入流程使用存储插件及目标库。JavSP 展示预设、增量策略和 NFO 冲突。', wiki + 'manual/import'],
+  ['scan', '扫描确认后的进度', null, null, '上游任务指南说明任务状态、进度和错误。', wiki + 'guide/tasks'],
+  ['task', '逐张图片进度', null, null, '逐张结果来自 JavSP 的整理任务与实际输出。', wiki + 'guide/tasks'],
+  ['task-failure', '整理失败', null, null, '实现展示任务具体失败原因及带入原路径的重试入口。', wiki + 'manual/import'],
+  ['discover', '发现', 'desktop-discover', 'mobile-home', '横向海报行、入口结构和手机底栏采用同视口画面对照。分区按 JavSP 的最近入库、订阅上新和榜单组织。'],
+  ['rankings', '排行榜', 'desktop-discover', 'mobile-home', '参考画面仅展示发现页的热门区。JavSP 榜单展示源站、周期、原名次和更新时间。'],
+  ['rankings-stale', '榜单旧缓存', null, null, '实拍来自隔离后端保存的过期样本与上游读取失败。', wiki + 'manual/discover'],
+  ['subscriptions', '订阅', null, null, '上游公开订阅流程说明。JavSP 支持单片或演员订阅、刷新、暂停和手动整理。', wiki + 'manual/subscriptions'],
+  ['image-search', '图搜', 'desktop-image-search', null, '上游有向量索引。JavSP 目前保留浏览器文件选择及未接通状态。'],
+  ['empty', '空影片库', null, null, '空 SQLite 中运行原馆藏接口。'],
+  ['error', '影片库失败和重试', null, null, 'Playwright 只中断第一次馆藏请求。点击重试后从隔离 FastAPI 读取馆藏。'],
+];
+const node = (tag, text) => Object.assign(document.createElement(tag), { textContent: text ?? '' });
+function picture(title, url, width, height, referenceDoc) {
+  const figure = node('figure');
+  figure.append(node('figcaption', title));
+  if (url) {
+    const link = node('a');
+    link.href = url;
+    const image = new Image(width, height);
+    image.alt = title;
+    image.loading = 'lazy';
+    image.src = url;
+    link.append(image);
+    figure.append(link);
+  } else {
+    const missing = node('div', '缺少同视口公开截图');
+    missing.className = 'missing';
+    if (referenceDoc) {
+      const link = node('a', '上游文档 ↗');
+      link.href = referenceDoc;
+      missing.append(link);
+    }
+    figure.append(missing);
+  }
+  return figure;
+}
+for (const [id, title, desktop, mobile, description, referenceDoc] of pages) {
+  const jump = node('a', title);
+  jump.href = `#${id}`;
+  document.querySelector('nav').append(jump);
+  const section = node('section');
+  section.id = id;
+  section.append(node('h2', title), node('p', description));
+  for (const [size, reference, width, height] of [['desktop', desktop, 1440, 900], ['mobile', mobile, 390, 844]]) {
+    if (size === 'desktop' && id === 'gallery' || size === 'mobile' && id === 'scan') continue;
+    const pair = node('div');
+    pair.className = `pair ${size}`;
+    pair.append(picture(`SakuraMedia · ${width}×${height}`, reference && `${source}${reference}.png`, width, height, referenceDoc),
+      picture(`JavSP WEB · ${width}×${height}`, `${size}-${id}.png`, width, height));
+    section.append(pair);
+  }
+  document.querySelector('main').append(section);
+}
+</script>
+</body>
+</html>

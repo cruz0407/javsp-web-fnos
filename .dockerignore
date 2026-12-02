@@ -9,3 +9,5 @@ tmp
 comments-service
 debug.log
 *.spec
+frontend/node_modules
+javsp_web/web/assets/next

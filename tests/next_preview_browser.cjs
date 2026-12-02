@@ -2,18 +2,21 @@ const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { mkdir } = require('node:fs/promises');
 const path = require('node:path');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '../frontend/node_modules/playwright');
 
 const root = path.resolve(__dirname, '..');
-const output = process.env.NEXT_SCREENSHOTS;
+const output = process.env.NEXT_SCREENSHOTS && path.resolve(root, process.env.NEXT_SCREENSHOTS);
+const image = process.env.NEXT_TEST_IMAGE;
 const sizing = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } };
 
 async function start(port, empty = false) {
   const url = `http://127.0.0.1:${port}`;
-  const processHandle = spawn(process.env.PYTHON?.trim() || 'python', [
-    'scripts/next_preview.py', '--port', port, ...(empty ? ['--empty'] : []),
-    ...(process.env.NEXT_FIXTURE_PARENT ? ['--fixture-parent', process.env.NEXT_FIXTURE_PARENT] : []),
-  ], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+  const args = ['scripts/next_preview.py', '--port', image ? '8098' : String(port), ...(empty ? ['--empty'] : [])];
+  if (image) args.unshift('run', '--rm', '--publish', `127.0.0.1:${port}:8098`, '--entrypoint', 'python', image);
+  if (image) args.push('--host', '0.0.0.0');
+  else if (process.env.NEXT_FIXTURE_PARENT) args.push('--fixture-parent', process.env.NEXT_FIXTURE_PARENT);
+  const processHandle = spawn(image ? 'docker' : process.env.PYTHON?.trim() || 'python', args,
+    { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '';
   let spawnError;
   processHandle.once('error', error => { spawnError = error; });
@@ -45,7 +48,7 @@ async function verify(browser, live, empty, size, viewport) {
   async function shot(name) {
     await page.waitForFunction(() => [...document.querySelectorAll('img[data-artwork]:not([hidden])')].every(image => {
       const bounds = image.getBoundingClientRect();
-      const visible = bounds.width && bounds.height && bounds.bottom > 0 && bounds.top < innerHeight;
+      const visible = bounds.width && bounds.height && bounds.bottom > 0 && bounds.top < innerHeight && bounds.right > 0 && bounds.left < innerWidth;
       return !visible || (image.complete && image.naturalWidth > 0);
     }));
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width, `${name} overflows ${size}`);
@@ -59,12 +62,16 @@ async function verify(browser, live, empty, size, viewport) {
     await page.getByRole('button', { name: '登录', exact: true }).click();
   }
   async function navigate(name) {
-    if (size === 'mobile') await page.getByRole('button', { name: '菜单' }).click();
-    const link = page.getByRole('navigation').getByRole('link', { name, exact: true });
+    const mobile = size === 'mobile';
+    if (mobile) await page.getByRole('button', { name: '菜单' }).click();
+    const nav = mobile ? page.getByRole('dialog').getByRole('navigation') : page.getByRole('navigation', { name: '主导航' });
+    const link = nav.getByRole('link', { name, exact: true });
     const target = await link.getAttribute('href');
     await link.click();
     await heading(name).waitFor();
-    assert.equal(await page.locator(`nav a[href="${target}"]`).getAttribute('aria-current'), 'page');
+    assert.equal(new URL(page.url()).hash, target);
+    const current = page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name, exact: true });
+    if (await current.count()) assert.equal(await current.getAttribute('aria-current'), 'page');
   }
   try {
     await login(live.url);
@@ -78,11 +85,13 @@ async function verify(browser, live, empty, size, viewport) {
     await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 12);
     await page.getByRole('combobox', { name: '排序', exact: true }).selectOption('publish_date:asc');
     await page.waitForFunction(() => document.querySelector('.poster-card')?.textContent.includes('DEMO-008'));
+    if (size === 'mobile') await page.getByRole('button', { name: '筛选', exact: true }).click();
     await page.getByRole('combobox', { name: '分组', exact: true }).selectOption('year');
     await page.getByRole('combobox', { name: '分组值', exact: true }).selectOption({ label: '2026（3）' });
     await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 3);
-    await page.getByRole('link', { name: /午夜信号/ }).waitFor();
     await shot('filter');
+    if (size === 'mobile') await page.getByRole('button', { name: '查看影片' }).click();
+    await page.getByRole('link', { name: /午夜信号/ }).waitFor();
     await page.getByLabel('搜索影片').fill('DEMO-001');
     await page.getByLabel('搜索影片').press('Enter');
     await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 1);
@@ -141,17 +150,85 @@ async function verify(browser, live, empty, size, viewport) {
     if (size === 'mobile') await page.getByText('图片进度', { exact: true }).scrollIntoViewIfNeeded();
     await shot('task');
 
-    for (const [name, file] of [['发现', 'discover'], ['排行榜', 'rankings'], ['订阅', 'subscriptions'], ['图搜', 'image-search']]) {
-      await navigate(name);
-      await page.getByText('未接通', { exact: true }).first().waitFor();
-      await shot(file);
+    await page.goto(`${live.url}/next#/task/preview-conflict`);
+    await page.getByRole('alert').getByText('目标文件已存在，保留已有文件').waitFor();
+    await shot('task-failure');
+
+    await navigate('发现');
+    await page.getByRole('heading', { name: /最近入库/ }).waitFor();
+    await page.getByRole('heading', { name: /订阅上新/ }).waitFor();
+    await page.getByRole('heading', { name: /热门榜单/ }).waitFor();
+    await shot('discover');
+
+    await navigate('排行榜');
+    await page.getByText('#1', { exact: true }).waitFor();
+    await page.getByText('更新时间', { exact: false }).waitFor();
+    await shot('rankings');
+    await page.getByRole('button', { name: '周榜' }).click();
+    await page.getByText('旧缓存', { exact: true }).waitFor();
+    await page.getByText('#3', { exact: true }).waitFor();
+    const retryRank = page.waitForResponse(response => response.url().includes('refresh=true'));
+    await page.getByRole('button', { name: '重试榜单' }).click();
+    assert.equal((await retryRank).status(), 200);
+    await shot('rankings-stale');
+    await page.getByRole('combobox', { name: '来源' }).selectOption('fc2');
+    await page.getByText('榜单加载失败', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '月榜' }).click();
+    await page.getByText('FC2-1234567', { exact: true }).waitFor();
+
+    await navigate('订阅');
+    await page.getByRole('heading', { name: '林遥', exact: true }).waitFor();
+    await shot('subscriptions');
+    if (size === 'desktop') {
+      const film = page.getByLabel('影片番号');
+      await film.fill('invalid');
+      await page.getByRole('button', { name: '订阅影片' }).click();
+      await page.getByText(/请输入完整的影片番号/).waitFor();
+      await film.fill('DEMO-099');
+      await page.getByRole('button', { name: '订阅影片' }).click();
+      const added = page.locator('.subscription-item').filter({ has: page.getByRole('heading', { name: 'DEMO-099', exact: true }) });
+      await added.waitFor();
+      await added.getByRole('button', { name: '暂停', exact: true }).click();
+      await added.getByRole('button', { name: '恢复', exact: true }).click();
+      await added.getByRole('button', { name: '暂停', exact: true }).waitFor();
+      await added.getByRole('link', { name: '手动整理 DEMO-099' }).click();
+      await page.getByText('待整理影片：DEMO-099', { exact: false }).waitFor();
+      await page.goBack();
+      await added.getByRole('button', { name: '取消订阅', exact: true }).click();
+      await page.getByRole('button', { name: '确认取消订阅' }).click();
+      await added.waitFor({ state: 'detached' });
+
+      await page.getByRole('button', { name: '演员', exact: true }).click();
+      await page.getByLabel('演员名称').fill('林遥');
+      await page.getByRole('button', { name: '搜索演员' }).click();
+      const candidates = page.getByRole('radio');
+      await candidates.nth(1).waitFor();
+      assert.equal(await candidates.count(), 2);
+      assert.equal(await page.getByRole('button', { name: '订阅选中演员' }).isEnabled(), false);
+      await page.getByRole('radio', { name: /DemoActor2/ }).check();
+      const subscribed = page.waitForResponse(response => response.url().endsWith('/api/subscriptions') && response.request().method() === 'POST');
+      await page.getByRole('button', { name: '订阅选中演员' }).click();
+      const response = await subscribed;
+      assert.equal(response.status(), 201);
+      assert.equal((await response.json()).value, 'DemoActor2');
+      const update = page.waitForResponse(response => response.url().endsWith('/api/subscriptions/refresh'));
+      await page.getByRole('button', { name: '刷新订阅' }).click();
+      assert.equal((await update).status(), 202);
+      const addedActor = page.locator('.subscription-item').filter({ has: page.getByRole('link', { name: '来源资料', exact: false }) });
+      await addedActor.getByRole('button', { name: '取消订阅', exact: true }).click();
+      await page.getByRole('button', { name: '确认取消订阅' }).click();
+      await addedActor.waitFor({ state: 'detached' });
     }
+
+    await navigate('图搜');
+    await page.getByText('未接通', { exact: true }).waitFor();
+    await shot('image-search');
     await page.getByLabel('选择图片').setInputFiles({ name: 'fixture.png', mimeType: 'image/png', buffer: Buffer.from('fixture') });
     await page.getByText(/fixture\.png/).waitFor();
     assert.equal(await page.getByRole('button', { name: '开始图搜' }).isEnabled(), false);
 
     await page.route('**/api/tasks?view=overview&*', route => route.abort('failed'), { times: 1 });
-    await navigate('影片库');
+    await page.goto(`${live.url}/next#/library?q=${encodeURIComponent('午夜信号')}`);
     await page.getByText('影片库加载失败').waitFor();
     await shot('error');
     await page.getByRole('button', { name: '重试', exact: true }).click();
@@ -160,7 +237,7 @@ async function verify(browser, live, empty, size, viewport) {
     await page.getByText('影片库为空').waitFor();
     await shot('empty');
     assert.deepEqual(errors, []);
-    console.log(`${size}: navigation, query, sorting, detail, inspection, unavailable modules, error/retry and empty passed`);
+    console.log(`${size}: search, sort, filter, detail, scan, task errors, discovery, rankings, subscriptions, image search, retry and empty passed`);
   } finally {
     await page.close();
   }
@@ -174,6 +251,30 @@ async function verify(browser, live, empty, size, viewport) {
   try {
     empty = await start(port + 1, true);
     browser = await chromium.launch();
+    const deep = await browser.newPage();
+    try {
+      await deep.goto(`${live.url}/next#/film/preview-001`);
+      await deep.getByLabel('用户名').fill('preview');
+      await deep.getByLabel('密码').fill('javsp-local-preview');
+      await deep.getByRole('button', { name: '登录', exact: true }).click();
+      await deep.getByRole('heading', { name: '午夜信号', exact: true }).waitFor();
+      const session = (await deep.context().cookies()).find(cookie => cookie.name === 'javsp_web_session');
+      assert.equal(session?.httpOnly, true);
+      await deep.reload();
+      await deep.getByRole('heading', { name: '午夜信号', exact: true }).waitFor();
+      await deep.getByRole('button', { name: '退出', exact: true }).click();
+      await deep.getByLabel('用户名').waitFor();
+      assert.equal((await deep.request.get(`${live.url}/api/auth/me`)).status(), 401);
+      await deep.getByLabel('用户名').fill('preview');
+      await deep.getByLabel('密码').fill('javsp-local-preview');
+      await deep.getByRole('button', { name: '登录', exact: true }).click();
+      await deep.getByRole('heading', { name: '午夜信号', exact: true }).waitFor();
+      await deep.context().clearCookies();
+      await deep.getByRole('button', { name: '查找播放入口' }).click();
+      await deep.getByText('会话已过期，请重新登录。').waitFor();
+    } finally {
+      await deep.close();
+    }
     const old = await fetch(live.url + '/');
     assert.equal(old.status, 200);
     assert.match(await old.text(), /data-view="scrape"/);
