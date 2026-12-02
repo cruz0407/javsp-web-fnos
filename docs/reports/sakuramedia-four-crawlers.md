@@ -16,6 +16,17 @@
 
 四个 ZIP 的实测哈希与市场一致。主仓库、后端、市场及 JavBus、DMM、FC2 包内的 `LICENSE` 哈希均为 `1823af72809e35e7a7d2b7c2321ccd68a411724a095adbbf51566bcb59bed750`（PolyForm Noncommercial 1.0.0）。JavLibrary ZIP 无 `LICENSE`，发布包许可不可核实。仅查阅公开文档、包内元数据和独立核对所需的静态字段，未加载或运行插件。实现以本仓库的约定独立编写，提交中没有上游代码、样式、二进制或站点图片。Host API 提供按番号查询和临时图片路径交付。宿主验号后按启用顺序取第一个成功来源。本仓库继续合并来源并按已有发布链路处理图片。[SDK](https://github.com/tinypinglite/sakuramediabe/blob/fa09aebd293add6e75f014c9935fd8d8970894dc/plugin-sdk/README.md) · [插件目录与开发规范](https://github.com/tinypinglite/sakuramedia/tree/f0de97e6aaac8e0eec712845084b6fcd4ab1308b/wiki/guide) · [市场版本与下载](https://github.com/tinypinglite/sakuramedia-plugin-market/blob/01e1ea92b41be3d28596179fbde04bca06a3d0f5/index.json)
 
+## 内置脚本来源与版本
+
+在基线 `32f94d4`，`vendor/JavSP/javsp/web/` 下的 `jabusfix.py`、`javdbfix.py`、`jav321fix.py`、`airavfix.py` 和 `javlibfix.py` 五份内置文件与飞牛现网原始脚本逐字节一致。[五份文件的基线 SHA-256](sakuramedia-artwork-fallback.md#现网脚本与集成文件的-sha-256)仅适用于该提交中的内置文件。`c8f4964` 更新了其中两份内置实现，版本差异如下。
+
+| 内置文件 | `32f94d4` SHA-256（与现网原件一致） | `c8f4964` SHA-256 | 改动目的 |
+| --- | --- | --- | --- |
+| `jabusfix.py` | `c7845c5e43c81c2c300c52c83783075f2f5c59516bfda2c9b330ce2502f0c86e` | `fa12d5dca712b47b53395f8018f64c0619642912566267d3bddcf15fe0768bc3` | 识别中英文详情番号，拒绝错配，缺少可选字段时保留有效资料，按页面顺序去重剧照。 |
+| `javlibfix.py` | `05926c88303b6c9402c4173ea6e917ba18025f8cefc43bb94707d81c0c4b63f1` | `0536143b9509a90081e2de6ac874f8143e7d7e4b4aa0f558d6c1902bdeedf4fe` | 与 `javlib.py` 共用详情番号校验和剧照提取，保留唯一非蓝光结果优先的规则。 |
+
+飞牛容器优先加载 `/app/data/crawlers/` 中的同名用户脚本。这些用户文件保持原样，现网已有同名脚本时继续运行用户原件。只有缺少对应用户脚本时，才会加载改进后的同名内置版。
+
 ## 逐站证据
 
 | 源 | 入口与匹配 | 封面、剧照及优先级 | 失败行为与差异 |

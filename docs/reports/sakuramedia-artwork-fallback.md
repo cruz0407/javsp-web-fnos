@@ -31,6 +31,8 @@ SakuraMedia Host API 18 使用进程内 Python 插件。插件以 `register(cont
 
 `309c302` 的交接文件与原始哈希均一致。该提交的集成文件中，`jabusfix` 删除了浏览器 Cookie 池和换 Cookie 重试，并调整了镜像取值与错误处理。`javdbfix` 将两处镜像键读取改成了 `.get()`。本次更正恢复这两份脚本的原始字节。表中的集成 SHA-256 指更正后的 `vendor/JavSP/javsp/web/` 文件。
 
+下表记录的是 `32f94d4` 中的内置文件快照。`c8f4964` 更新后的 `jabusfix.py` 与 `javlibfix.py` 使用新的 SHA-256，见[内置脚本来源与版本](sakuramedia-four-crawlers.md#内置脚本来源与版本)。
+
 | 来源 | 现网原始 SHA-256 | 更正后集成 SHA-256 | 逐字节一致 | 必要差异与现网证据 |
 | --- | --- | --- | --- | --- |
 | `jabusfix` | `c7845c5e43c81c2c300c52c83783075f2f5c59516bfda2c9b330ce2502f0c86e` | `c7845c5e43c81c2c300c52c83783075f2f5c59516bfda2c9b330ce2502f0c86e` | 是 | 脚本无差异。恢复现网 Cookie 池、换 Cookie 重试和镜像逻辑。现网成功 4 次。 |
