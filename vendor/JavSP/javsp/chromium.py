@@ -42,6 +42,8 @@ def get_browsers_cookies():
         'Vivaldi':       '/Vivaldi/User Data'
     }
     LocalAppDataDir = os.getenv('LOCALAPPDATA')
+    if not LocalAppDataDir:
+        return []
     all_browser_cookies = []
     exceptions = []
     for brw, path in user_data_dirs.items():

@@ -22,7 +22,7 @@ permanent_url = 'https://javdb575.com'
 def select_base_url():
     if Cfg().network.proxy_server is not None:
         return permanent_url
-    configured = str(Cfg().network.proxy_free.get(CrawlerID.javdb) or '').strip()
+    configured = str(Cfg().network.proxy_free[CrawlerID.javdb] or '').strip()
     parsed = urlsplit(configured)
     if (
         parsed.scheme not in ('http', 'https')
@@ -81,7 +81,7 @@ def create_request(previous=None):
 
 def candidate_urls(url):
     parsed = urlsplit(url)
-    configured = str(Cfg().network.proxy_free.get(CrawlerID.javdb) or '').strip()
+    configured = str(Cfg().network.proxy_free[CrawlerID.javdb] or '').strip()
     roots = [base_url, configured, permanent_url, 'https://javdb.com']
     result = [url]
     for root in roots:

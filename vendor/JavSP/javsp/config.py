@@ -120,6 +120,14 @@ class Network(BaseConfig):
     manual_browser_enabled: bool = False
     manual_browser_timeout: int = Field(default=180, ge=30, le=300)
 
+    @field_validator('proxy_free', mode='before')
+    @classmethod
+    def supply_legacy_mirror_keys(cls, value):
+        # The imported JavBus and JavDB scripts index these keys directly.
+        if isinstance(value, dict):
+            return {'javbus': 'https://www.javbus.com', 'javdb': 'https://javdb575.com', **value}
+        return value
+
     @field_validator('flaresolverr_url', 'flaresolverr_proxy')
     @classmethod
     def validate_browser_service(cls, value, info):

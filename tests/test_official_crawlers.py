@@ -1,6 +1,8 @@
 """Run the five production parsers against offline response fixtures."""
 import json
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace as NS
@@ -41,7 +43,7 @@ class OfficialCrawlerTests(unittest.TestCase):
         self.assertEqual(migrate_selection(selected, built_ins, {}, set()), (selected, []))
         self.assertTrue(any('javlib' in warning and 'javlibfix' in warning for warning in warnings))
 
-    def test_jabusfix_parses_poster_and_gallery_and_reports_confirmation(self):
+    def test_jabusfix_parses_poster_and_gallery(self):
         mod = load_crawler('jabusfix')
         markup = '''<html><div class="container"><h3>ABC-001 Test title</h3>
           <a class="bigImage"><img src="/cover.jpg"></a>
@@ -56,11 +58,64 @@ class OfficialCrawlerTests(unittest.TestCase):
         self.assertEqual(movie.title, 'Test title')
         self.assertTrue(movie.cover.endswith('/cover.jpg'))
         self.assertTrue(movie.preview_pics[0].endswith('/still.jpg'))
-        confirmation = response(url, '<html><head><title>Age Verification</title></head></html>')
-        with patch.object(mod.request, 'get', return_value=confirmation) as fetch:
-            with self.assertRaises(CredentialError):
-                mod.parse_data(MovieInfo('ABC-001'))
-            self.assertEqual(fetch.call_count, 1)
+
+    def test_jabusfix_reports_age_confirmation_and_login_without_browser_profiles(self):
+        mod = load_crawler('jabusfix')
+        url = mod.base_url.rstrip('/') + '/ABC-001'
+        for final_url, page in ((url, '<html><head><title>Age Verification</title></head></html>'),
+                                (mod.permanent_url + '/login', '<html><head><title>Login</title></head></html>')):
+            with self.subTest(final_url=final_url), patch.dict(os.environ), \
+                    patch.object(mod.request, 'get', return_value=response(final_url, page)) as fetch:
+                os.environ.pop('LOCALAPPDATA', None)
+                with self.assertRaisesRegex(CredentialError, '未找到可用'):
+                    mod.parse_data(MovieInfo('ABC-001'))
+                fetch.assert_called_once_with(url, delay_raise=True)
+
+    def test_jabusfix_retries_with_filtered_browser_cookie_pool(self):
+        mod = load_crawler('jabusfix')
+        url = mod.base_url.rstrip('/') + '/ABC-001'
+        signed_in = {'age': 'confirmed'}
+        rejected = {'age': 'rejected'}
+        entries = [{'site': 'www.javbus.com', 'cookies': signed_in},
+                   {'site': 'javbus.com', 'cookies': rejected},
+                   {'site': 'unrelated.test', 'cookies': {'session': 'foreign'}}]
+        responses = [response(mod.permanent_url + '/doc/driver-verify', '<html>verify</html>'),
+                     response(mod.permanent_url + '/login', '<html>login</html>'),
+                     response(url, '<html><head><title>Movie</title></head></html>')]
+        with patch.object(mod, 'request', mod.create_request()), \
+                patch.object(mod, 'get_browsers_cookies', return_value=entries), \
+                patch('javsp.web.base.bounded_request', side_effect=responses) as fetch:
+            _, final_url = mod.get_html_wrapper(url, 'ABC-001')
+        self.assertEqual(final_url, url)
+        self.assertEqual([call.args[1] for call in fetch.call_args_list], [url, url, url])
+        self.assertEqual([call.kwargs['cookies'] for call in fetch.call_args_list], [{}, rejected, signed_in])
+
+    def test_jabusfix_selects_cookiecloud_cookies_for_each_mirror_host(self):
+        mod = load_crawler('jabusfix')
+        mirror, official = 'https://mirror.example.test', mod.permanent_url
+        with tempfile.TemporaryDirectory() as directory:
+            cookies = Path(directory) / 'cookies.json'
+            cookies.write_text(json.dumps({'mirror.example.test': {'scope': 'mirror'},
+                                           'javbus.com': {'scope': 'official'}}), encoding='utf-8')
+            with patch.dict(os.environ, JAVSP_COOKIECLOUD_FILE=str(cookies)), \
+                    patch.object(mod, 'base_url', mirror), patch.object(mod, 'request', mod.create_request()), \
+                    patch('javsp.web.base.bounded_request', side_effect=[requests.exceptions.SSLError('TLS fixture'),
+                        response(official + '/ABC-001', '<html><head><title>Movie</title></head></html>')]) as fetch:
+                _, final_url = mod.get_html_wrapper(mirror + '/ABC-001', 'ABC-001')
+        self.assertEqual(final_url, official + '/ABC-001')
+        self.assertEqual([(call.args[1], call.kwargs['cookies']) for call in fetch.call_args_list],
+                         [(mirror + '/ABC-001', {'scope': 'mirror'}), (official + '/ABC-001', {'scope': 'official'})])
+
+    def test_legacy_snapshot_mirror_defaults_preserve_configured_mirrors(self):
+        from javsp.config import Cfg, CrawlerID
+
+        payload = yaml.safe_load((ROOT / 'vendor/JavSP/config.yml').read_text(encoding='utf-8'))
+        payload['network']['proxy_free'] = {'javlib': 'https://library.example.test'}
+        parsed = Cfg.model_validate(payload).network.proxy_free
+        self.assertEqual(str(parsed[CrawlerID.javbus]), 'https://www.javbus.com/')
+        self.assertEqual(str(parsed[CrawlerID.javdb]), 'https://javdb575.com/')
+        payload['network']['proxy_free']['javbus'] = 'https://custom.example.test'
+        self.assertEqual(str(Cfg.model_validate(payload).network.proxy_free[CrawlerID.javbus]), 'https://custom.example.test/')
 
     def test_javdbfix_uses_matching_card_and_publishes_detail_images(self):
         mod = load_crawler('javdbfix')

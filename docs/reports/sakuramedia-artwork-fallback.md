@@ -27,10 +27,16 @@ SakuraMedia Host API 18 使用进程内 Python 插件。插件以 `register(cont
 
 三份默认启用的现网来源为 `jabusfix`、`javdbfix`、`jav321fix`。`airavfix` 与 `javlibfix` 可在预设中选用。同时选择 `javlib` 和 `javlibfix` 时，同一影片只运行配置中排在前面的一个，并提示已跳过另一个。
 
-| 来源 | 现网原始 SHA-256 | 最近样本与复核 |
-| --- | --- | --- |
-| `jabusfix` | `c7845c5e43c81c2c300c52c83783075f2f5c59516bfda2c9b330ce2502f0c86e` | 成功 4 次。访问 `www.javbus.com` 或预设备用地址，读取封面与 `sample-waterfall`。内置版使用共享 `Request` 的按域 CookieCloud，遇到未通过的年龄确认或登录页给出凭据错误。 |
-| `javdbfix` | `2499bce54e11ace916433bdc56b742c20e4dd4c1c02ac9c5022749311bf681c0` | 成功 4 次。按番号搜索 `javdb575.com`、`javdb.com` 或配置镜像，从匹配卡片或详情取封面，从详情取剧照。遇到 429 停止。 |
-| `jav321fix` | `1ea488daec1ed32fbb6465947d28f3a1c0e8ec5ddcf21bae0c1ccd854e76f278` | 成功 4 次。先向 `www.jav321.com/search` 提交番号，再尝试对应详情 URL。详情品番需要匹配，封面和剧照按影片 CID 过滤。 |
-| `airavfix` | `b47e05d7d3ac50b028b5b43d160d8c9c710decb23e22e39ba30708933251348d` | 3 次 HTTP 403、1 次未找到。读取 `airav.io` 的番号 API，封面和剧照分别来自 `img_url`、`images`。 |
-| `javlibfix` | `05926c88303b6c9402c4173ea6e917ba18025f8cefc43bb94707d81c0c4b63f1` | 4 次失败，原因待现网核对。从 `www.javlibrary.com` 或配置镜像读取匹配详情。交付封面，剧照可由 AVMOO 回退补充。 |
+### 现网脚本与集成文件的 SHA-256
+
+`309c302` 的交接文件与原始哈希均一致。该提交的集成文件中，`jabusfix` 删除了浏览器 Cookie 池和换 Cookie 重试，并调整了镜像取值与错误处理。`javdbfix` 将两处镜像键读取改成了 `.get()`。本次更正恢复这两份脚本的原始字节。表中的集成 SHA-256 指更正后的 `vendor/JavSP/javsp/web/` 文件。
+
+| 来源 | 现网原始 SHA-256 | 更正后集成 SHA-256 | 逐字节一致 | 必要差异与现网证据 |
+| --- | --- | --- | --- | --- |
+| `jabusfix` | `c7845c5e43c81c2c300c52c83783075f2f5c59516bfda2c9b330ce2502f0c86e` | `c7845c5e43c81c2c300c52c83783075f2f5c59516bfda2c9b330ce2502f0c86e` | 是 | 脚本无差异。恢复现网 Cookie 池、换 Cookie 重试和镜像逻辑。现网成功 4 次。 |
+| `javdbfix` | `2499bce54e11ace916433bdc56b742c20e4dd4c1c02ac9c5022749311bf681c0` | `2499bce54e11ace916433bdc56b742c20e4dd4c1c02ac9c5022749311bf681c0` | 是 | 脚本无差异。恢复原始镜像键读取。现网成功 4 次。 |
+| `jav321fix` | `1ea488daec1ed32fbb6465947d28f3a1c0e8ec5ddcf21bae0c1ccd854e76f278` | `1ea488daec1ed32fbb6465947d28f3a1c0e8ec5ddcf21bae0c1ccd854e76f278` | 是 | 脚本无差异。匹配详情品番并按 CID 过滤图片。现网成功 4 次。 |
+| `airavfix` | `b47e05d7d3ac50b028b5b43d160d8c9c710decb23e22e39ba30708933251348d` | `b47e05d7d3ac50b028b5b43d160d8c9c710decb23e22e39ba30708933251348d` | 是 | 脚本无差异。从番号 API 读取封面和剧照。现网 3 次 HTTP 403、1 次未找到。 |
+| `javlibfix` | `05926c88303b6c9402c4173ea6e917ba18025f8cefc43bb94707d81c0c4b63f1` | `05926c88303b6c9402c4173ea6e917ba18025f8cefc43bb94707d81c0c4b63f1` | 是 | 脚本无差异。匹配详情并提供封面。现网 4 次失败，原因待核对。 |
+
+兼容处理位于宿主。旧快照缺少 `javbus` 或 `javdb` 镜像键时，配置模型分别补入 `www.javbus.com` 和 `javdb575.com`，并保留已有值。Chromium 辅助函数在没有本地资料目录的容器中返回空列表，确认页和登录页由现网脚本报告凭据错误。JavBus 和镜像各自的 CookieCloud 注入由共享请求按域完成。离线测试覆盖无浏览器目录、候选 Cookie 筛选和切换，以及镜像证书失败时回退官网并重新选择该域 Cookie。
