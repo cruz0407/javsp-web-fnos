@@ -14,8 +14,14 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 JAVSP_WEB_HOST=0.0.0.0 JAVSP_WE
 
 COPY requirements.txt ./
 COPY vendor/JavSP ./vendor/JavSP
+# FastAPI serves the noVNC client and forwards its WebSocket to x11vnc.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates chromium chromium-driver novnc x11vnc xvfb \
+    && apt-get install -y --no-install-recommends ca-certificates chromium chromium-driver x11vnc xvfb \
+    && novnc_tmp="$(mktemp -d)" \
+    && (cd "$novnc_tmp" && apt-get download novnc && dpkg-deb -x novnc_*.deb .) \
+    && cp -a "$novnc_tmp/usr/share/novnc" /usr/share/novnc \
+    && cp -a "$novnc_tmp/usr/share/doc/novnc" /usr/share/doc/novnc \
+    && rm -rf "$novnc_tmp" \
     && update-ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir -r requirements.txt

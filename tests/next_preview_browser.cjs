@@ -278,6 +278,13 @@ async function verify(browser, live, empty, size, viewport) {
     const old = await fetch(live.url + '/');
     assert.equal(old.status, 200);
     assert.match(await old.text(), /data-view="scrape"/);
+    if (image) {
+      const noVncPage = await fetch(live.url + '/google-browser/vnc.html');
+      assert.equal(noVncPage.status, 200);
+      assert.match(await noVncPage.text(), /noVNC/);
+      const noVncModule = await fetch(live.url + '/google-browser/app/ui.js');
+      assert.equal(noVncModule.status, 200);
+    }
     const forbidden = await fetch(live.url + '/api/tasks?view=overview');
     assert.equal(forbidden.status, 401);
     await verify(browser, live, empty, 'desktop', sizing.desktop);

@@ -55,3 +55,5 @@ Windows 如果 `%TEMP%` 的文件系统不支持硬链接，可设 `NEXT_FIXTURE
 | `node --test tests/test_web_client.cjs tests/test_workflow_tools.cjs tests/test_theme_client.cjs tests/test_library_playback.cjs` | 15 项通过。 |
 | `python -m pytest -q tests/test_auth_sessions.py tests/test_scrape_status_api.py tests/test_task_scans.py tests/test_cover_progress.py tests/test_daily_workflow.py tests/test_media.py tests/test_library_catalog.py tests/test_discovery_subscriptions.py` | 108 项通过，12 项子测试通过。`test_artwork_add_replace_remove_updates_counts_and_keeps_backups` 仍复现第一阶段所记录的 Windows 失败，替换图片后的计数为 0，预期为 1。 |
 | `docker build -t javsp-next-check .` | 本机无 Docker CLI。GitHub Actions 使用 Docker 构建并运行容器浏览器验收。 |
+
+首次 [Docker 运行](https://github.com/cruz0407/javsp-web-fnos/actions/runs/46935121022) 完成构建，运行镜像检查发现 Debian noVNC 包会安装 Node。镜像现从该包提取浏览器客户端静态文件及许可，由原 FastAPI WebSocket 和 x11vnc 提供连接。容器冒烟检查同时覆盖 noVNC 页面及脚本。
