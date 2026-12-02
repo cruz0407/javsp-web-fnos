@@ -151,7 +151,9 @@ def instance(label, data, media, image, *, crash=False):
     log = data.with_suffix('.log')
     try:
         if image:
-            name = docker('run', '-d', '-p', '127.0.0.1::8090',
+            # Match the bind mount owner so the runner can read and remove the resulting snapshot.
+            user = ('--user', f'{os.getuid()}:{os.getgid()}') if hasattr(os, 'getuid') else ()
+            name = docker('run', '-d', '-p', '127.0.0.1::8090', *user,
                           '--mount', f'type=bind,source={data},target=/app/data',
                           '--mount', f'type=bind,source={media},target=/rehearsal/media,readonly',
                           *(flag for key, val in settings.items() for flag in ('-e', f'{key}={val}')), image)
