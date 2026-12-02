@@ -46,6 +46,22 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             JAVSP_WEB_RELEASE_LABEL=fnos-bridge
+            JAVSP_WEB_RELEASE_COMMIT=${{ github.sha }}
+
+      - name: Record image size
+        env:
+          IMAGE: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
+          BASE_COMMIT: ${{ github.event.before }}
+        run: |
+          size=$(docker image inspect "$IMAGE" --format '{{.Size}}')
+          printf 'linux/amd64 image `%s`: %s bytes\n' "$GITHUB_SHA" "$size" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ "$BASE_COMMIT" =~ ^[0-9a-f]{40}$ ]] && [[ "$BASE_COMMIT" != "$GITHUB_SHA" ]]; then
+            base="ghcr.io/${GITHUB_REPOSITORY,,}:sha-${BASE_COMMIT:0:7}"
+            if docker pull "$base"; then
+              before=$(docker image inspect "$base" --format '{{.Size}}')
+              printf 'Previous `%s`: %s bytes, delta %+d bytes\n' "$BASE_COMMIT" "$before" "$((size - before))" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
 
       - uses: actions/setup-node@v4
         with:

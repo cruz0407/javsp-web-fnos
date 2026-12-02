@@ -77,6 +77,7 @@ docker compose -f docker-compose.fnos.yml -f docker-compose.build.yml up -d --bu
 - 以封面墙展示收藏，按女优、片商、媒体库或年份浏览，支持搜索、排序与批量管理。
 - 整合 Gfriends 女优资料，方便查看已有收藏、浏览更多女优。
 - 在详情页查看和编辑影片资料、封面与剧照。支持明亮／黑暗主题，隐私模式可模糊封面与剧照。
+- 在 `/next#/image-search` 上传、拖入或粘贴 JPEG、PNG、WebP，查找相同或近似的本地封面、剧照并打开影片详情。[索引范围、API 与 NAS 预算](docs/image-search.md)
 
 ### ✨ AI 助手与翻译
 

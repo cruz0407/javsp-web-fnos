@@ -17,7 +17,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   try {
     response = await fetch(path, {
       method, signal, credentials: 'same-origin',
-      ...(data === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }),
+      ...(data instanceof Blob ? { body: data } : data === undefined ? {}
+        : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }),
     });
   } catch (error) {
     if (signal?.aborted) throw error;

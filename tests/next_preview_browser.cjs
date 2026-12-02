@@ -220,12 +220,48 @@ async function verify(browser, live, empty, size, viewport) {
       await addedActor.waitFor({ state: 'detached' });
     }
 
+    await page.route('**/api/image-search/status', async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), state: 'building', ready: false } });
+    }, { times: 1 });
     await navigate('图搜');
-    await page.getByText('未接通', { exact: true }).waitFor();
-    await shot('image-search');
-    await page.getByLabel('选择图片').setInputFiles({ name: 'fixture.png', mimeType: 'image/png', buffer: Buffer.from('fixture') });
-    await page.getByText(/fixture\.png/).waitFor();
+    await page.getByText('正在建立索引', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: '开始图搜' }).isEnabled(), false);
+    await page.getByText('索引就绪', { exact: true }).waitFor();
+    await shot('image-search');
+    const input = page.getByLabel('选择图片');
+    const search = page.getByRole('button', { name: '开始图搜' });
+    const poster = await page.request.get(`${live.url}/api/tasks/preview-001/cover/0`);
+    assert.equal(poster.status(), 200);
+    await input.setInputFiles({ name: 'poster.jpg', mimeType: 'image/jpeg', buffer: await poster.body() });
+    await page.getByRole('img', { name: '待查询图片' }).evaluate(image => image.decode());
+    await page.route('**/api/image-search/query', route => route.abort('failed'), { times: 1 });
+    await search.click();
+    await heading('图搜失败').waitFor();
+    await page.getByRole('button', { name: '重试', exact: true }).click();
+    const match = page.getByRole('link', { name: /午夜信号/ });
+    await match.waitFor();
+    await shot('image-results');
+    await match.click();
+    await heading('午夜信号').waitFor();
+    await navigate('图搜');
+    const changed = await page.evaluate(async kind => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 64;
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#00ff00'; context.fillRect(0, 0, 64, 64);
+      const image = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+      const data = new DataTransfer();
+      data.items.add(new File([image], 'unrelated.png', { type: 'image/png' }));
+      const target = document.querySelector('.image-drop');
+      target.dispatchEvent(kind === 'paste' ? new ClipboardEvent('paste', { clipboardData: data, bubbles: true })
+        : new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+      return image.size;
+    }, size === 'desktop' ? 'drop' : 'paste');
+    assert.ok(changed > 0);
+    await page.getByText('unrelated.png', { exact: true }).waitFor();
+    await search.click();
+    await heading('没有找到匹配图片').waitFor();
 
     await page.route('**/api/tasks?view=overview&*', route => route.abort('failed'), { times: 1 });
     await page.goto(`${live.url}/next#/library?q=${encodeURIComponent('午夜信号')}`);
@@ -236,6 +272,9 @@ async function verify(browser, live, empty, size, viewport) {
     await login(empty.url);
     await page.getByText('影片库为空').waitFor();
     await shot('empty');
+    await navigate('图搜');
+    await page.getByText('索引中没有图片', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: '开始图搜' }).isEnabled(), false);
     assert.deepEqual(errors, []);
     console.log(`${size}: search, sort, filter, detail, scan, task errors, discovery, rankings, subscriptions, image search, retry and empty passed`);
   } finally {

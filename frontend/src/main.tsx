@@ -138,7 +138,7 @@ function App() {
       <Route path="discover" element={<Explore />} />
       <Route path="rankings" element={<Explore ranked />} />
       <Route path="subscriptions" element={<Subscriptions />} />
-      <Route path="image-search" element={<ImageSearch />} />
+      <Route path="image-search" element={<ImageSearch canManage={session.data.role === 'admin'} />} />
       <Route path="*" element={<Navigate to="/library" replace />} />
     </Route>
   </Routes>;

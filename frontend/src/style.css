@@ -212,6 +212,14 @@ dialog::backdrop { background: #100c10b5; backdrop-filter: blur(3px); }
 .subscription-results h4 { margin-bottom: 8px; }
 .file-input { display: grid; justify-items: start; gap: 9px; padding: 15px; border: 1px dashed var(--line); border-radius: 10px; }
 .file-input input { width: 100%; }
+.image-search-panel { display: grid; justify-items: start; gap: 10px; margin-bottom: 14px; }
+.image-search-panel .section-heading, .image-drop { width: 100%; }
+.image-drop > p { margin-top: 8px; color: var(--muted); }
+.image-preview { display: flex; align-items: center; gap: 12px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.image-preview img { width: 84px; height: 84px; object-fit: contain; background: var(--rail); border-radius: 8px; }
+.image-search-results > h2 { margin: 12px 0; }
+.image-search-results .poster-caption h3 { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.image-search-results .poster-card img { object-fit: contain; }
 .login-layout { display: grid; place-items: center; min-height: 100dvh; padding: 16px; }
 .login-card { width: min(420px, 100%); padding: 25px; }
 .login-card form { display: grid; gap: 11px; }

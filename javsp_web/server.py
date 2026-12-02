@@ -34,6 +34,7 @@ from .scrape_status_api import router as scrape_status_router
 from .login_security import login_context, login_limiter
 from .config_validation import load_base_config, validate_config_data, yaml_error_message
 from .crawler_sources import RETIRED_CRAWLERS, built_in_paths, custom_paths
+from .image_search_api import lifespan as image_search_lifespan, router as image_search_router
 from .cookiecloud import CookieCloudError, cookiecloud_summary, fetch_cookiecloud, get_synced_cookies, sync_status, start_scheduler as start_cookiecloud_scheduler
 from .storage import (
     CUSTOM_CRAWLERS_DIR,
@@ -96,7 +97,7 @@ recover_interrupted_tasks()
 start_artwork_path_repair()
 updater.start_scheduler()
 start_cookiecloud_scheduler()
-app = FastAPI(title="JavSP WEB", version=__version__)
+app = FastAPI(title="JavSP WEB", version=__version__, lifespan=image_search_lifespan)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 from .ai_router import router as ai_router
 app.include_router(ai_router)
@@ -112,6 +113,7 @@ from .extension_api import BackfillMetadata, router as extension_router
 app.include_router(extension_router)
 from .discovery_api import router as discovery_router, schedule_tick as subscription_schedule_tick
 app.include_router(discovery_router)
+app.include_router(image_search_router)
 try:
     from .fnos_bridge import manager as fnos_bridge_manager
 
