@@ -1,16 +1,17 @@
 """从fanza抓取数据"""
-import os
 import re
-import sys
 import json
 import logging
-from typing import Dict, List, Tuple
+from datetime import datetime, timedelta, timezone
+from typing import Dict, List
+from urllib.parse import urlencode, urlsplit, urlunsplit
 
 
 from javsp.web.base import Request, resp2html
 from javsp.web.exceptions import *
 from javsp.config import Cfg
 from javsp.datatype import MovieInfo
+from javsp.web.parsing import artwork_url
 
 
 logger = logging.getLogger(__name__)
@@ -19,6 +20,28 @@ base_url = 'https://www.dmm.co.jp'
 request = Request()
 request.cookies = {'age_check_done': '1'}
 request.headers['Accept-Language'] = 'ja,en-US;q=0.9'
+
+_CATALOG_URL = 'https://api.video.dmm.co.jp/graphql'
+_VIDEO_HOST = 'video.dmm.co.jp'
+_JST = timezone(timedelta(hours=9))
+api_request = Request()
+api_request.headers.update({'Content-Type': 'application/json', 'Accept': 'application/json',
+                            'Origin': f'https://{_VIDEO_HOST}', 'Referer': f'https://{_VIDEO_HOST}/'})
+_CATALOG_QUERY = '''query JavSPProduct($id: ID!) {
+  ppvContent(id: $id) {
+    id title description makerReleasedAt duration
+    maker { name }
+    label { name }
+    series { name }
+    actresses { name }
+    directors { name }
+    genres { id name }
+    packageImage { largeUrl mediumUrl }
+    sampleImages { imageUrl }
+  }
+}'''
+_LEGACY_DETAIL = re.compile(r'^/([^/]+)/([^/]+)/-/detail/=/cid=([^/]+)/?$')
+_LIMITED_STATUS = (401, 403, 429)
 
 
 _PRODUCT_PRIORITY = {'digital': 10, 'mono': 5, 'monthly': 2, 'rental': 1}
@@ -30,71 +53,142 @@ def sort_search_result(result: List[Dict]):
     return sorted_result
 
 
-def get_urls_of_cid(cid: str) -> Tuple[str, str]:
-    """搜索cid可能的影片URL"""
-    r = request.get(f"https://www.dmm.co.jp/search/?redirect=1&enc=UTF-8&category=&searchstr={cid}&commit.x=0&commit.y=0")
+def get_urls_of_cid(cid: str) -> List[Dict]:
+    """Sort legacy pages containing the requested CID only."""
+    query = urlencode({'redirect': 1, 'enc': 'UTF-8', 'category': '', 'searchstr': cid, 'commit.x': 0, 'commit.y': 0})
+    r = request.get(f'{base_url}/search/?{query}', delay_raise=True)
     if r.status_code == 404:
         raise MovieNotFoundError(__name__, cid)
-    r.raise_for_status()
     html = resp2html_wrapper(r)
-    result = html.xpath("//ul[@id='list']/li/div/p/a/@href")
-    parsed_result = {}
-    for url in result:
-        items = url.split('/')
-        type_, cid = None, None
-        for i, part in enumerate(items):
-            if part == '-':
-                product, type_ = items[i-2], items[i-1]
-            elif part.startswith('cid='):
-                cid = part[4:]
-                new_url = '/'.join(i for i in items if not i.startswith('?')) + '/'
-                parsed_result.setdefault(cid, []).append({'product': product, 'type': type_, 'url': new_url})
-                break
-    if cid not in parsed_result:
-        if len(result) > 0:
-            logger.debug(f"Unknown URL in search result: " + ', '.join(result))
+    matches = {}
+    host = urlsplit(base_url).hostname
+    for url in html.xpath("//ul[@id='list']/li/div/p/a/@href"):
+        parsed = urlsplit(url)
+        match = _LEGACY_DETAIL.fullmatch(parsed.path)
+        if not match or parsed.hostname != host or match[3].casefold() != cid.casefold():
+            continue
+        detail = urlunsplit((parsed.scheme, parsed.netloc, parsed.path.rstrip('/') + '/', '', ''))
+        matches[detail] = {'product': match[1], 'type': match[2], 'url': detail}
+    if not matches:
         raise MovieNotFoundError(__name__, cid)
-    sorted_result = sort_search_result(parsed_result[cid])
-    return sorted_result
+    return sort_search_result(list(matches.values()))
 
 
 def resp2html_wrapper(resp):
+    if resp.status_code in _LIMITED_STATUS or urlsplit(resp.url).path.startswith(('/age_check/', '/login/')):
+        raise SiteBlocked('FANZA 请求受限，请检查访问地区和年龄验证状态')
+    resp.raise_for_status()
     html = resp2html(resp)
     if 'not available in your region' in html.text_content():
         raise SiteBlocked('FANZA不允许从当前IP所在地区访问，请检查你的网络和代理服务器设置')
-    elif '/login/' in resp.url:
-        raise SiteBlocked('FANZA要求当前IP登录账号才可访问，请尝试更换为日本IP')
     return html
 
 
+def _sample_image(value, cid):
+    url = artwork_url(value)
+    if not url:
+        return None
+    parts = urlsplit(url)
+    # The catalog's numbered Digital Video thumbnails have corresponding full-size jp-N assets.
+    prefix = f'/pics_dig/digital/video/{cid}/{cid}'
+    match = re.fullmatch(re.escape(prefix) + r'(-[0-9]+\.jpg)', parts.path)
+    if parts.hostname == 'awsimgsrc.dmm.co.jp' and match:
+        return parts._replace(path=f'{prefix}jp{match[1]}').geturl()
+    return url
+
+
+def _parse_catalog(movie, cid):
+    payload = json.dumps({'query': _CATALOG_QUERY, 'variables': {'id': cid}})
+    response = api_request.post(_CATALOG_URL, payload, delay_raise=True)
+    if response.status_code in _LIMITED_STATUS:
+        raise SiteBlocked(f'FANZA 目录请求受限（HTTP {response.status_code}）')
+    response.raise_for_status()
+    try:
+        result = response.json()
+    except ValueError as exc:
+        raise WebsiteError('FANZA 目录没有返回 JSON') from exc
+    data = result.get('data') if isinstance(result, dict) else None
+    if not isinstance(data, dict) or 'ppvContent' not in data or result.get('errors'):
+        raise WebsiteError('FANZA 目录返回错误或缺少详情字段')
+    item = data['ppvContent']
+    if item is None:
+        raise MovieNotFoundError(__name__, cid)
+    if not isinstance(item, dict) or item.get('id') != cid:
+        raise WebsiteError('FANZA 详情 CID 与查询不匹配')
+    title = item.get('title')
+    if not isinstance(title, str) or not title.strip():
+        raise WebsiteError('FANZA 详情缺少标题')
+
+    released_at = item.get('makerReleasedAt')
+    if released_at:
+        released = datetime.fromisoformat(released_at.replace('Z', '+00:00'))
+        movie.publish_date = (released.astimezone(_JST) if released.tzinfo else released).date().isoformat()
+    duration = item.get('duration')
+    if isinstance(duration, int) and duration > 0:
+        movie.duration = str(duration // 60)
+    package = item.get('packageImage') or {}
+    movie.big_cover = artwork_url(package.get('largeUrl'))
+    movie.cover = artwork_url(package.get('mediumUrl')) or movie.big_cover
+    samples = (_sample_image(sample.get('imageUrl'), cid) for sample in item.get('sampleImages') or () if sample)
+    movie.preview_pics = list(dict.fromkeys(url for url in samples if url))
+    movie.plot = item.get('description')
+    movie.producer = (item.get('maker') or {}).get('name')
+    movie.publisher = (item.get('label') or {}).get('name')
+    movie.serial = (item.get('series') or {}).get('name')
+    movie.actress = [actor['name'] for actor in item.get('actresses') or () if actor and actor.get('name')]
+    movie.director = next((actor['name'] for actor in item.get('directors') or () if actor and actor.get('name')), None)
+    genres = [genre for genre in item.get('genres') or () if genre and genre.get('name') and genre.get('id')]
+    movie.genre = [genre['name'] for genre in genres]
+    movie.genre_id = [genre['id'] for genre in genres]
+    movie.cid = cid
+    movie.title = title.strip()
+    movie.uncensored = False
+    movie.url = f'https://{_VIDEO_HOST}/av/content/?' + urlencode({'id': cid})
+
+
+def _parse_detail(movie, response, cid, parse_legacy):
+    final = urlsplit(response.url)
+    if final.hostname == _VIDEO_HOST and final.path.rstrip('/') == '/av/content':
+        if response.status_code in _LIMITED_STATUS:
+            raise SiteBlocked(f'FANZA 详情请求受限（HTTP {response.status_code}）')
+        response.raise_for_status()
+        _parse_catalog(movie, cid)
+        return
+    html = resp2html_wrapper(response)
+    number = html.xpath("normalize-space(//td[text()='品番：']/following-sibling::td[1])")
+    if not number or number.casefold() != cid:
+        raise WebsiteError('FANZA 旧版详情缺少 CID 或与查询不匹配')
+    parse_legacy(movie, html)
+    movie.url = response.url
+
+
 def parse_data(movie: MovieInfo):
-    """解析指定番号的影片数据"""
-    default_url = f'{base_url}/digital/videoa/-/detail/=/cid={movie.cid}/'
-    r0 = request.get(default_url, delay_raise=True)
-    if r0.status_code == 404:
-        urls = get_urls_of_cid(movie.cid)
-        for d in urls:
-            func_name = f"parse_{d['type']}_page"
-            if func_name in globals():
-                parse_func = globals()[func_name]
-            else:
-                logger.debug(f"不知道怎么解析 fanza {d['type']} 的页面: {d['url']}")
-                continue
-            r = request.get(d['url'])
-            html = resp2html_wrapper(r)
-            try:
-                parse_func(movie, html)
-                movie.url = d['url']
-                break
-            except:
-                logger.debug(f"Fail to parse {d['url']}", exc_info=True)
-                if d is urls[-1]:
-                    logger.warning(f"在fanza查找到的cid={movie.cid}的影片页面均解析失败")
-                    raise
-    else:
-        html = resp2html_wrapper(r0)
-        parse_videoa_page(movie, html)
-        movie.url = default_url
+    """Use the official catalog when the legacy detail URL redirects to the new player site."""
+    cid = movie.cid.strip().lower()
+    default_url = f'{base_url}/digital/videoa/-/detail/=/cid={cid}/'
+    response = request.get(default_url, delay_raise=True)
+    if response.status_code != 404:
+        _parse_detail(movie, response, cid, parse_videoa_page)
+        return
+    last_error = None
+    for candidate in get_urls_of_cid(cid):
+        parse_legacy = globals().get(f"parse_{candidate['type']}_page")
+        if parse_legacy is None:
+            continue
+        response = request.get(candidate['url'], delay_raise=True)
+        if response.status_code == 404:
+            continue
+        try:
+            _parse_detail(movie, response, cid, parse_legacy)
+            return
+        except MovieNotFoundError:
+            continue
+        except (WebsiteError, IndexError) as exc:
+            last_error = exc
+            logger.debug('无法解析 FANZA 候选 %s', candidate['url'], exc_info=True)
+    if last_error is not None:
+        raise WebsiteError(f'FANZA: 无法解析 CID {cid} 的候选详情') from last_error
+    raise MovieNotFoundError(__name__, cid)
 
 
 def parse_videoa_page(movie: MovieInfo, html):

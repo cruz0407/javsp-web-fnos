@@ -2,6 +2,7 @@
 import logging
 import re
 import requests
+from urllib.parse import urlsplit
 
 
 from javsp.web.base import get_html, request_get, resp2html
@@ -9,7 +10,7 @@ from javsp.web.exceptions import *
 from javsp.config import Cfg
 from javsp.lib import strftime_to_minutes
 from javsp.datatype import MovieInfo
-from javsp.web.parsing import first, class_xpath, detail_container
+from javsp.web.parsing import artwork_url, artwork_urls, first, class_xpath, detail_container
 
 
 logger = logging.getLogger(__name__)
@@ -38,25 +39,38 @@ def get_movie_score(fc2_id):
 
 def parse_data(movie: MovieInfo):
     """解析指定番号的影片数据"""
-    # 去除番号中的'FC2'字样
-    id_uc = movie.dvdid.upper()
-    if not id_uc.startswith('FC2-'):
+    match = re.fullmatch(r'FC2[-_ ]*(?:PPV[-_ ]*)?([0-9]{5,7})', movie.dvdid.strip(), re.I)
+    if not match:
         raise ValueError('Invalid FC2 number: ' + movie.dvdid)
-    fc2_id = id_uc.replace('FC2-', '')
-    # 抓取网页
+    fc2_id = match[1]
     url = f'{base_url}/article/{fc2_id}/'
-    resp = request_get(url)
-    if '/id.fc2.com/' in resp.url:
-        raise SiteBlocked('FC2要求当前IP登录账号才可访问，请尝试更换为日本IP')
+    resp = request_get(url, delay_raise=True)
+    final_url = urlsplit(resp.url)
+    if resp.status_code == 404:
+        raise MovieNotFoundError(__name__, movie.dvdid)
+    if resp.status_code in (401, 403, 429) or final_url.hostname == 'id.fc2.com':
+        raise SiteBlocked('FC2 拒绝请求，请检查访问地区及登录状态')
+    resp.raise_for_status()
     html = resp2html(resp)
+    if '找不到您要找的商品' in html.xpath('string(/html/head/title)'):
+        raise MovieNotFoundError(__name__, movie.dvdid)
     container = detail_container(html, f"//div[{class_xpath('items_article_left')}]", 'fc2', movie.dvdid)
+    product = first(html, "//meta[@property='og:url']/@content")
+    if not product:
+        raise WebsiteError('FC2: 详情页缺少商品地址，无法确认商品号')
+    actual = urlsplit(product)
+    site_host = urlsplit(base_url).hostname
+    if (actual.hostname != site_host or final_url.hostname != site_host
+            or actual.path.rstrip('/') != f'/article/{fc2_id}' or final_url.path.rstrip('/') != f'/article/{fc2_id}'):
+        raise MovieNotFoundError(__name__, movie.dvdid)
     # FC2 标题增加反爬乱码，使用数组合并标题
     title_arr = container.xpath(f".//div[{class_xpath('items_article_headerInfo')}]/h3/text()")
     title = ''.join(title_arr).strip()
     if not title:
         raise WebsiteError('fc2: 页面缺少影片标题，无法确认有效资料')
     thumb_tag = first(container, f".//div[{class_xpath('items_article_MainitemThumb')}]", container)
-    thumb_pic = first(thumb_tag, "span/img/@src")
+    thumb_pic = artwork_url(first(thumb_tag, 'span/img/@src'), resp.url)
+    original_cover = artwork_url(first(html, "//meta[@property='og:image']/@content"), resp.url)
     duration_str = first(thumb_tag, f"span/p[{class_xpath('items_article_info')}]/text()", "")
     # FC2没有制作商和发行商的区分，作为个人市场，影片页面的'by'更接近于制作商
     producer = first(container, ".//li[normalize-space(text())='by']/a/text()")
@@ -64,7 +78,7 @@ def parse_data(movie: MovieInfo):
     date_str = ' '.join(container.xpath(f".//*[{class_xpath('items_article_Releasedate')}]//text()"))
     date_match = re.search(r'\d{4}[/-]\d{2}[/-]\d{2}', date_str)
     publish_date = date_match.group().replace('/', '-') if date_match else None
-    preview_pics = container.xpath("//ul[@data-feed='sample-images']/li/a/@href")
+    preview_pics = artwork_urls(container.xpath(".//ul[@data-feed='sample-images']/li/a/@href"), resp.url)
 
     if Cfg().crawler.hardworking:
         # 通过评论数据来计算准确的评分
@@ -92,7 +106,7 @@ def parse_data(movie: MovieInfo):
         if score_match:
             movie.score = f'{int(score_match.group(1)) * 2:.2f}'
 
-    movie.dvdid = id_uc
+    movie.dvdid = f'FC2-{fc2_id}'
     movie.url = url
     movie.title = title
     movie.genre = genre
@@ -104,11 +118,8 @@ def parse_data(movie: MovieInfo):
             logger.debug('FC2 时长格式无法解析: %s', duration_str)
     movie.publish_date = publish_date
     movie.preview_pics = preview_pics
-    # FC2的封面是220x220的，和正常封面尺寸、比例都差太多。如果有预览图片，则使用第一张预览图作为封面
-    if movie.preview_pics:
-        movie.cover = preview_pics[0]
-    else:
-        movie.cover = thumb_pic
+    movie.big_cover = original_cover
+    movie.cover = thumb_pic or original_cover or next(iter(preview_pics), None)
 
 
 if __name__ == "__main__":

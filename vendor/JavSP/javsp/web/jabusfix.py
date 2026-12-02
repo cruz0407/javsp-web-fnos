@@ -1,6 +1,7 @@
 """从 JavBus 抓取数据"""
 
 import logging
+import re
 from urllib.parse import urlsplit, urljoin
 
 from javsp.web.base import Request, resp2html
@@ -9,6 +10,7 @@ from javsp.config import Cfg, CrawlerID
 from javsp.datatype import MovieInfo, GenreMap
 from javsp.chromium import get_browsers_cookies
 from javsp.web.mirrors import get_with_mirror_fallback
+from javsp.web.parsing import artwork_url, artwork_urls, class_xpath, first
 
 
 logger = logging.getLogger(__name__)
@@ -195,77 +197,42 @@ def parse_data(movie: MovieInfo):
     url = f'{base_url.rstrip("/")}/{movie.dvdid}'
     html, page_url = get_html_wrapper(url, movie.dvdid)
 
-    containers = html.xpath(
-        "//div[contains(concat(' ', normalize-space(@class), ' '),"
-        " ' container ')]"
-    )
-
-    # 查找实际包含影片标题、封面和信息区域的容器。
-    container = None
-    for candidate in containers:
-        if (
-            candidate.xpath('./h3')
-            and candidate.xpath(".//a[@class='bigImage']/img")
-            and candidate.xpath(
-                ".//div[contains(concat(' ', "
-                "normalize-space(@class), ' '), ' info ')]"
-            )
-        ):
-            container = candidate
-            break
-
+    container = first(html, f"//div[{class_xpath('container')}][h3 and .//div[{class_xpath('info')}]]")
     if container is None:
-        page_title = html.xpath('/html/head/title/text()')
-        raise WebsiteError(
-            f'JavBus: 页面缺少影片标题、封面或信息区域：'
-            f'{page_url}，标题={page_title!r}'
-        )
+        raise WebsiteError(f'JavBus: 页面缺少影片标题或信息区域：{page_url}')
+    info = first(container, f".//div[{class_xpath('info')}]")
 
-    title = ''.join(
-        container.xpath('./h3[1]//text()')
-    ).strip()
+    def field(chinese, english):
+        labels = info.xpath('p/span[normalize-space()=$zh or normalize-space()=$en]', zh=chinese, en=english)
+        if not labels:
+            return ''
+        label = labels[0]
+        value = label.getnext()
+        return ((label.tail or '') + (''.join(value.itertext()) if value is not None else '')).strip()
 
-    cover = container.xpath(
-        ".//a[@class='bigImage']/img/@src"
-    )[0]
+    dvdid = field('識別碼:', 'ID:')
+    if not dvdid:
+        raise WebsiteError(f'JavBus: 详情页缺少番号：{page_url}')
+    if dvdid.casefold() != movie.dvdid.strip().casefold():
+        raise MovieNotFoundError(__name__, movie.dvdid)
+    title = re.sub(r'^' + re.escape(dvdid) + r'(?=\s|$)', '',
+                   container.xpath('normalize-space(h3[1])'), count=1, flags=re.I).strip()
+    if not title:
+        raise WebsiteError(f'JavBus: 详情页缺少影片标题：{page_url}')
 
-    preview_pics = container.xpath(
-        ".//div[@id='sample-waterfall']/a/@href"
-    )
+    cover_tag = first(container, f".//a[{class_xpath('bigImage')}]")
+    cover = None
+    if cover_tag is not None:
+        cover = artwork_url(first(cover_tag, 'img/@src'), page_url) or artwork_url(cover_tag.get('href'), page_url)
+    preview_pics = artwork_urls(container.xpath(".//div[@id='sample-waterfall']/a/@href"), page_url)
+    publish_date = field('發行日期:', 'Release Date:')
+    duration = re.fullmatch(r'([0-9]+)\s*(?:分鐘|min)?', field('長度:', 'Length:'))
 
-    info = container.xpath(
-        ".//div[contains(concat(' ', normalize-space(@class), ' '),"
-        " ' info ')]"
-    )[0]
-
-    dvdid = info.xpath(
-        "p/span[text()='識別碼:']"
-    )[0].getnext().text.strip()
-
-    publish_date = (
-        info.xpath("p/span[text()='發行日期:']")[0].tail or ''
-    ).strip()
-
-    duration = (
-        info.xpath("p/span[text()='長度:']")[0].tail or ''
-    ).replace('分鐘', '').strip()
-
-    # 导演、制作商、发行商、系列。
-    optional_fields = (
-        ('導演:', 'director'),
-        ('製作商:', 'producer'),
-        ('發行商:', 'publisher'),
-        ('系列:', 'serial'),
-    )
-
-    for label, attr in optional_fields:
-        tags = info.xpath('p/span[text()=$label]', label=label)
-        if tags:
-            node = tags[0].getnext()
-            if node is not None:
-                text = ''.join(node.itertext()).strip()
-                if text:
-                    setattr(movie, attr, text)
+    for zh, en, attr in (('導演:', 'Director:', 'director'), ('製作商:', 'Studio:', 'producer'),
+                         ('發行商:', 'Label:', 'publisher'), ('系列:', 'Series:', 'serial')):
+        value = field(zh, en)
+        if value:
+            setattr(movie, attr, value)
 
     # 类别及类别 ID。
     genre_tags = info.xpath(
@@ -306,18 +273,15 @@ def parse_data(movie: MovieInfo):
     # 更新影片信息。
     movie.dvdid = dvdid
     movie.url = f'{permanent_url}/{dvdid}'
-    movie.title = title.replace(dvdid, '', 1).strip()
-    movie.cover = urljoin(page_url, cover)
-    movie.preview_pics = [
-        urljoin(page_url, pic) for pic in preview_pics
-    ]
+    movie.title = title
+    movie.cover = cover
+    movie.preview_pics = preview_pics
 
     if publish_date and publish_date != '0000-00-00':
         movie.publish_date = publish_date
 
-    movie.duration = (
-        duration if duration.isdigit() and int(duration) else None
-    )
+    if duration and int(duration[1]):
+        movie.duration = duration[1]
     movie.genre = genre
     movie.genre_id = genre_id
     movie.actress = actress
