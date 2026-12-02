@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>JavSP WEB · 影片库</title>
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/assets/theme.css">
+  <link rel="stylesheet" href="/assets/next/next.css">
+  <script type="module" src="/assets/next/app.mjs"></script>
+</head>
+<body>
+  <a class="skip button" href="#main-content">跳到内容</a>
+  <header class="topbar">
+    <button id="menu-toggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="菜单">☰</button>
+    <a class="brand" href="#library"><img src="/assets/javsp-logo.png" alt=""><span>JavSP WEB</span></a>
+    <div class="top-actions"><a class="button quiet" href="/">经典版 ↗</a><button id="logout" type="button" hidden>退出</button></div>
+  </header>
+  <div class="layout">
+    <aside id="sidebar" class="sidebar" hidden>
+      <nav aria-label="主导航">
+        <p class="nav-label">资料管理</p>
+        <a href="#library" data-route="library"><span aria-hidden="true">▦</span>影片库</a>
+        <a href="#organize" data-route="organize"><span aria-hidden="true">⊞</span>整理</a>
+        <p class="nav-label">探索</p>
+        <a href="#discover" data-route="discover"><span aria-hidden="true">◇</span>发现</a>
+        <a href="#rankings" data-route="rankings"><span aria-hidden="true">≡</span>排行榜</a>
+        <a href="#subscriptions" data-route="subscriptions"><span aria-hidden="true">◎</span>订阅</a>
+        <a href="#image-search" data-route="image-search"><span aria-hidden="true">▧</span>图搜</a>
+      </nav>
+      <div class="sidebar-footer"><a href="/#fnos-bridge">飞牛同步 ↗</a><a href="/#downloads">下载管理 ↗</a><span id="account"></span></div>
+    </aside>
+    <main id="main-content" tabindex="-1" aria-busy="true"><p role="status">正在连接 JavSP WEB…</p></main>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <noscript>新版需要启用 JavaScript。<a href="/">打开经典版</a></noscript>
+</body>
+</html>

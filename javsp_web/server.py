@@ -489,6 +489,11 @@ def index_page() -> HTMLResponse:
     return HTMLResponse(document, headers={"Cache-Control": "no-store"})
 
 
+@app.get("/next")
+def next_page() -> FileResponse:
+    return FileResponse(WEB_DIR / "next.html", headers={"Cache-Control": "no-store"})
+
+
 @app.get("/favicon.ico")
 def favicon() -> FileResponse:
     return FileResponse(WEB_DIR / "assets" / "javsp-logo.ico", headers={"Cache-Control": "no-cache"})

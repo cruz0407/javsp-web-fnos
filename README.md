@@ -111,6 +111,8 @@ docker run -d --name javsp-web --restart unless-stopped -p 8090:8090 -v "./data:
 
 首次登录账号与密码均为 `admin`，登录后请在“系统设置 → 用户管理”中修改密码。更多配置请查看 **[完整使用文档](https://apecme.github.io/JavSP-Web/docs.html)**。
 
+同一服务可访问 `/next` 体验新版影片库与整理工作台。新版沿用现有账号，直接访问 `/` 仍会进入经典版。[本地预览、接口对照和截图](docs/reports/javsp-next-phase1.md)。
+
 ## 反馈与贡献
 
 ### 本体维护与中断恢复

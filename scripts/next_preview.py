@@ -1,0 +1,133 @@
+"""Run an isolated Uvicorn preview with original geometric artwork and synthetic tasks."""
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+from xml.etree.ElementTree import Element, SubElement, ElementTree
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+FILMS = (
+    ('午夜信号', '林遥', 2026, '#191b3f', '#ad81d9'),
+    ('海岸放映室', '纪舟', 2025, '#0b3a40', '#6bc2a5'),
+    ('纸上月球', '林遥', 2024, '#422e4f', '#ecac83'),
+    ('漫游北方', '沈霁', 2026, '#243159', '#77aadd'),
+    ('风穿过车站', '纪舟', 2025, '#382449', '#d783b6'),
+    ('落日观测站', '沈霁', 2023, '#413139', '#f3a65b'),
+    ('第七片海', '林遥', 2024, '#143e4d', '#7bcfdf'),
+    ('无人电台', '纪舟', 2023, '#3c2747', '#d8a5db'),
+    ('群山来信', '沈霁', 2025, '#233849', '#a7caa2'),
+    ('蓝色航线', '林遥', 2026, '#252747', '#92acff'),
+    ('归途坐标', '余晖', 2025, '#163f3a', '#81cf9a'),
+    ('碎片日记', '余晖', 2024, '#483150', '#eb91aa'),
+    ('候鸟图谱', '沈霁', 2025, '#2c3154', '#8cbee3'),
+    ('远山回声', '纪舟', 2024, '#57423a', '#cab886'),
+)
+
+
+def artwork(path, size, number, colors):
+    from PIL import Image, ImageDraw, ImageFont
+
+    width, height = size
+    bg, accent = colors
+    image = Image.new('RGB', size, bg)
+    draw = ImageDraw.Draw(image)
+    x = width * (.28 + .11 * (number % 4))
+    y = height * .37
+    radius = min(width, height) * .27
+    draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill=accent)
+    for band in range(8):
+        peak = height * (.24 + .06 * band)
+        offset = ((number + band * 3) % 7) / 14
+        draw.polygon([(0, peak + height*.22), (width*offset, peak),
+                      (width*.69, peak + height*.18), (width, peak + height*.06),
+                      (width, height), (0, height)], fill=bg if band % 2 == 0 else accent)
+    draw.rectangle((0, height*.82, width, height), fill=bg)
+    font = ImageFont.load_default(size=int(min(width, height)*.08))
+    draw.text((width*.08, height*.86), f'STUDY {number:03}', font=font, fill='#ffffff')
+    image.save(path, quality=88)
+
+
+def event(stage, **fields):
+    return 'JAVSP_PROGRESS ' + json.dumps({'stage': stage, **fields}, ensure_ascii=False)
+
+
+def seed(root):
+    from javsp_web.storage import save_tasks
+
+    records = []
+    for number, (title, actor, year, bg, accent) in enumerate(FILMS, 1):
+        dvdid = f'DEMO-{number:03}'
+        folder = root / 'media' / dvdid
+        gallery = folder / 'extrafanart'
+        gallery.mkdir(parents=True)
+        video = folder / f'{dvdid}.mp4'
+        video.write_bytes(b'Local non-playable fixture\n')
+        nfo = video.with_suffix('.nfo')
+        movie = Element('movie')
+        SubElement(movie, 'title').text = title
+        SubElement(movie, 'num').text = dvdid
+        SubElement(movie, 'premiered').text = f'{year}-08-17'
+        SubElement(SubElement(movie, 'actor'), 'name').text = actor
+        ElementTree(movie).write(nfo, encoding='utf-8')
+        poster = folder / 'poster.jpg'
+        fanart = folder / 'fanart.jpg'
+        artwork(poster, (420, 600), number, (bg, accent))
+        artwork(fanart, (640, 360), number, (bg, accent))
+        for index in range(3):
+            artwork(gallery / f'{index}.jpg', (640, 360), number+index+1, (bg, accent))
+        os.utime(video, (1_750_000_000, 1_750_000_000))
+        logs = [event('metadata', dvdid=dvdid, title=title, actress=[actor], producer='放映室',
+                      publish_date=f'{year}-08-17'), event('output', save_dir=str(folder),
+                      poster_file=str(poster), fanart_file=str(fanart)),
+                event('images', kind='cover', status='completed', done=1, total=1)]
+        logs.extend(event('images', kind='fanart', status='completed', current=i, done=i, total=4)
+                    for i in range(1, 4))
+        logs.append(event('images', kind='fanart', status='duplicate', current=4, done=3, total=4))
+        records.append(dict(id=f'preview-{number:03}', input_directory=str(video), status='succeeded',
+                            source='manual', preset_id='default', preset_name='默认配置',
+                            created_at=f'2026-10-{number:02}T09:00:00+08:00', log_tail=logs,
+                            file_organizer=dict(organized_files=[str(video)], generated_files=[str(nfo)])))
+    pending = root / 'incoming'
+    pending.mkdir()
+    conflict = pending / 'DEMO-099.mp4'
+    conflict.write_bytes(b'Local non-playable fixture\n')
+    os.utime(conflict, (1_750_000_000, 1_750_000_000))
+    conflict.with_suffix('.nfo').write_text('<movie><title>保留的人工资料</title><num>DEMO-098</num></movie>', encoding='utf-8')
+    records.append(dict(id='preview-conflict', input_directory=str(conflict), status='failed',
+                        source='manual', preset_id='default', preset_name='默认配置',
+                        created_at='2026-10-11T09:00:00+08:00', error='目标文件已存在，保留已有文件'))
+    (root / 'empty').mkdir()
+    save_tasks(records)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--port', type=int, default=8098)
+    parser.add_argument('--empty', action='store_true')
+    parser.add_argument('--fixture-parent', type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix='javsp-next-', dir=args.fixture_parent) as temp:
+        os.environ['JAVSP_WEB_DATA_DIR'] = temp
+        os.environ['JAVSP_VENDOR_DIR'] = str(ROOT / 'vendor' / 'JavSP')
+        os.environ.update(JAVSP_FNOS_BRIDGE_ENABLED='0', JAVSP_FNOS_AUTO_SYNC_AFTER_SCRAPE='0',
+                          JAVSP_FNOS_MEDIA_DIRS=':', JAVSP_FNOS_PATH_MAP='',
+                          JAVSP_FNOS_TRIM_DB=str(Path(temp) / 'trimmedia.db'),
+                          JAVSP_FNOS_TRIM_IMG_DIR=str(Path(temp) / 'trim-images'))
+        from javsp_web import server, storage
+        import uvicorn
+
+        storage.save_update_settings({'check_enabled': False, 'auto_update': False})
+        storage.upsert_user('preview', 'javsp-local-preview', 'operator')
+        if not args.empty:
+            seed(Path(temp))
+        print(f'Preview: http://127.0.0.1:{args.port}/next', flush=True)
+        print(f'Fixture root: {Path(temp).as_posix()}', flush=True)
+        uvicorn.run(server.app, host='127.0.0.1', port=args.port, proxy_headers=False)
+
+
+if __name__ == '__main__':
+    main()
