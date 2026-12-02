@@ -93,8 +93,8 @@ crawler:
   # 要使用的爬虫列表（汇总数据时从前到后进行）
   # airavfix、javlibfix 可单独选用；其余可用来源见 Web 的爬虫目录。
   selection:
-    normal: [avsox, javlib, mgstage, prestige]
-    fc2: [fc2, avsox, javmenu, fc2ppvdb]
+    normal: [avsox, jabusfix, javdbfix, javlib, jav321fix, mgstage, prestige]
+    fc2: [fc2, avsox, javdbfix, javmenu, fc2ppvdb]
     cid: [fanza]
     getchu: [dl_getchu]
     gyutto: [gyutto]
@@ -109,7 +109,7 @@ crawler:
   # 刮削一部电影后的等待时间（设置为0禁用此功能）
   # https://en.wikipedia.org/wiki/ISO_8601#Durations
   sleep_after_scraping: PT1S
-  # 是否使用javdb的封面（fallback/yes/no, 默认fallback: 如果能从别的站点获得封面则不用javdb的以避免水印）
+  # 是否使用 javdbfix 的封面（fallback/yes/no；默认 fallback，优先其他站点，避免水印）
   use_javdb_cover: fallback
   # 是否统一女优艺名。启用时会尝试将女优的多个艺名统一成一个
   normalize_actress_name: true

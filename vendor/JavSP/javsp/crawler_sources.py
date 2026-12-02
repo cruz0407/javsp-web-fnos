@@ -41,6 +41,10 @@ def custom_directory():
     return Path(value) if value else None
 
 
+def crawler_site(name):
+    return 'javlib' if name == 'javlibfix' else name
+
+
 def migrate_selection(selection, built_ins, custom, disabled):
     """Replace retired names in place in the order, leaving the input untouched."""
     valid = (built_ins.keys() - disabled) | custom.keys()
@@ -52,6 +56,7 @@ def migrate_selection(selection, built_ins, custom, disabled):
             continue
         selected = []
         seen = set()
+        sites = {}
         for name in names:
             if not isinstance(name, str):
                 selected.append(name)  # Leave malformed entries to config validation.
@@ -65,6 +70,12 @@ def migrate_selection(selection, built_ins, custom, disabled):
                 name = replacement
             if name in seen or (name in disabled and name not in custom):
                 continue
+            site = crawler_site(name)
+            if name in valid and site in sites:
+                warnings.add(f'爬虫 {name} 与 {sites[site]} 使用同一站点，已保留排序靠前的 {sites[site]}。')
+                continue
+            if name in valid:
+                sites[site] = name
             selected.append(name)
             seen.add(name)
         result[group] = selected

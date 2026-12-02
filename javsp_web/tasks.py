@@ -126,7 +126,7 @@ from pathlib import Path
 import sys
 
 from javsp.datatype import MovieInfo
-from javsp.crawler_sources import OPTIONAL_FIX_CRAWLERS, built_in_paths, custom_directory, custom_paths, load_crawler, migrate_selection
+from javsp.crawler_sources import OPTIONAL_FIX_CRAWLERS, built_in_paths, crawler_site, custom_directory, custom_paths, load_crawler, migrate_selection
 
 MARKER = "JAVSP_WEB_COVER_CRAWL "
 built_ins, custom = built_in_paths(), custom_paths(custom_directory())
@@ -136,13 +136,16 @@ names = (built_ins.keys() - disabled) | custom.keys()
 try:
     config = yaml.safe_load(Path(sys.argv[-2]).read_text(encoding='utf-8')) or {}
     selection, _ = migrate_selection(config.get('crawler', {}).get('selection', {}), built_ins, custom, disabled)
-    selected = {name for group in selection.values() for name in group}
+    selected = dict.fromkeys(name for group in selection.values() for name in group if name in names)
 except (OSError, AttributeError, TypeError, yaml.YAMLError):
-    selected = set()
+    selected = {}
 results = []
-for name in sorted(names):
-    if name in OPTIONAL_FIX_CRAWLERS and name not in selected:
+seen_sites = set()
+for name in dict.fromkeys([*selected, *sorted(names)]):
+    site = crawler_site(name)
+    if (name in OPTIONAL_FIX_CRAWLERS and name not in selected) or site in seen_sites:
         continue
+    seen_sites.add(site)
     try:
         parse_data = load_crawler(name, custom.get(name)).parse_data
         movie = MovieInfo(dvdid)

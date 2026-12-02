@@ -25,8 +25,12 @@ SakuraMedia Host API 18 使用进程内 Python 插件。插件以 `register(cont
 
 ## 现网来源证据
 
-| 来源 | 最近样本 |
-| --- | --- |
-| `jabusfix` / `jav321fix` / `javdbfix` | 各成功 4 次。 |
-| `airavfix` | 3 次 HTTP 403，1 次未找到。建议在有适用网络和来源条件的预设中单独使用。 |
-| `javlibfix` | 4 次失败，原因未确认。`javlib` 仍可选用。 |
+三份默认启用的现网来源为 `jabusfix`、`javdbfix`、`jav321fix`。`airavfix` 与 `javlibfix` 可在预设中选用。同时选择 `javlib` 和 `javlibfix` 时，同一影片只运行配置中排在前面的一个，并提示已跳过另一个。
+
+| 来源 | 现网原始 SHA-256 | 最近样本与复核 |
+| --- | --- | --- |
+| `jabusfix` | `c7845c5e43c81c2c300c52c83783075f2f5c59516bfda2c9b330ce2502f0c86e` | 成功 4 次。访问 `www.javbus.com` 或预设备用地址，读取封面与 `sample-waterfall`。内置版使用共享 `Request` 的按域 CookieCloud，遇到未通过的年龄确认或登录页给出凭据错误。 |
+| `javdbfix` | `2499bce54e11ace916433bdc56b742c20e4dd4c1c02ac9c5022749311bf681c0` | 成功 4 次。按番号搜索 `javdb575.com`、`javdb.com` 或配置镜像，从匹配卡片或详情取封面，从详情取剧照。遇到 429 停止。 |
+| `jav321fix` | `1ea488daec1ed32fbb6465947d28f3a1c0e8ec5ddcf21bae0c1ccd854e76f278` | 成功 4 次。先向 `www.jav321.com/search` 提交番号，再尝试对应详情 URL。详情品番需要匹配，封面和剧照按影片 CID 过滤。 |
+| `airavfix` | `b47e05d7d3ac50b028b5b43d160d8c9c710decb23e22e39ba30708933251348d` | 3 次 HTTP 403、1 次未找到。读取 `airav.io` 的番号 API，封面和剧照分别来自 `img_url`、`images`。 |
+| `javlibfix` | `05926c88303b6c9402c4173ea6e917ba18025f8cefc43bb94707d81c0c4b63f1` | 4 次失败，原因待现网核对。从 `www.javlibrary.com` 或配置镜像读取匹配详情。交付封面，剧照可由 AVMOO 回退补充。 |

@@ -104,7 +104,7 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
     """使用多线程抓取不同网站的数据"""
     from copy import deepcopy
     from javsp.network_budget import network_deadline
-    from javsp.crawler_sources import custom_directory, custom_paths
+    from javsp.crawler_sources import crawler_site, custom_directory, custom_paths
     from javsp.progress import EventScope
 
     timeout = Cfg().network.retry * Cfg().network.timeout.total_seconds()
@@ -212,11 +212,15 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
     all_info = {str(i).removeprefix('javsp.web.'): MovieInfo(movie) for i in crawler_mods}
     # CID 影片同时带有有效 DVDID 时，也尝试兜底分类的爬虫。
     if cid_with_dvdid:
-        crawler_mods = crawler_mods + fallback_crawlers
-        for i in all_info.values():
-            i.dvdid = None
-        for i in fallback_crawlers:
-            all_info[str(i).removeprefix('javsp.web.')] = MovieInfo(movie.dvdid)
+        for info in all_info.values():
+            info.dvdid = None
+        sites = {crawler_site(name) for name in source_crawler_keys}
+        for name in fallback_crawlers:
+            name = str(name).removeprefix('javsp.web.')
+            site = crawler_site(name)
+            if site not in sites:
+                all_info[name] = MovieInfo(movie.dvdid)
+                sites.add(site)
     crawler_total = len(all_info)
     thread_pool = []
     custom = custom_paths(custom_directory())
@@ -268,9 +272,10 @@ def info_summary(movie: Movie, all_info: Dict[str, MovieInfo], artwork=None):
     field_sources = {}
     ########## 部分字段配置了专门的选取逻辑，先处理这些字段 ##########
     # genre
-    if 'javdb' in all_info and all_info['javdb'].genre:
-        final_info.genre = all_info['javdb'].genre
-        field_sources['genre']=['javdb']
+    javdb = all_info.get('javdbfix')
+    if javdb and javdb.genre:
+        final_info.genre = javdb.genre
+        field_sources['genre'] = ['javdbfix']
 
     ########## 移除所有抓取器数据中，标题尾部的女优名 ##########
     if Cfg().summarizer.title.remove_trailing_actor_name:
@@ -342,14 +347,13 @@ def info_summary(movie: Movie, all_info: Dict[str, MovieInfo], artwork=None):
             else:
                 final_info.cid = final_id
     # javdb封面有水印，优先采用其他站点的封面
-    javdb_cover = getattr(all_info.get('javdb'), 'cover', None)
-    if javdb_cover is not None:
-        match Cfg().crawler.use_javdb_cover:
-            case UseJavDBCover.fallback:
-                covers.remove(javdb_cover)
+    javdb_cover = getattr(javdb, 'cover', None)
+    if javdb_cover and javdb_cover in covers:
+        policy = Cfg().crawler.use_javdb_cover
+        if policy in ('fallback', 'no'):
+            covers.remove(javdb_cover)
+            if policy == 'fallback':
                 covers.append(javdb_cover)
-            case UseJavDBCover.no:
-                covers.remove(javdb_cover)
 
     setattr(final_info, 'covers', covers)
     setattr(final_info, 'big_covers', big_covers)
