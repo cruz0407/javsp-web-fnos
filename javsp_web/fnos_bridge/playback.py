@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import posixpath
 import re
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from ..scrape_status import VIDEO_EXTENSIONS
@@ -112,6 +113,11 @@ def playback_link(task: dict, request_host: str) -> dict[str, str]:
     paths, folders = _playable_paths(task, settings.path_map)
     if not (paths or folders):
         raise PlaybackUnavailable('缺少可用于查找飞牛影视的影片路径。')
+    if not Path(settings.trim_db).is_file():
+        raise PlaybackUnavailable(
+            f'飞牛影视数据库不存在：{settings.trim_db}。'
+            '请确认容器已将 /usr/local/apps/@appdata/trim.media/database 挂载到 /trim/db。'
+        )
     metadata = (task.get('progress') or {}).get('metadata') or {}
     try:
         with connect(settings.trim_db) as db:

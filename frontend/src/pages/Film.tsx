@@ -84,7 +84,7 @@ function Detail({ task, refresh }: { task: Task; refresh: () => unknown }) {
             : <p role="alert" className="error-text">播放入口不可用：{errorMessage(playback.error)}</p>)}
           {links && (links.length
             ? <div className="actions">{links.map(link => <a key={link.url} href={link.url} target="_blank" rel="noreferrer" className="button primary">
-              <Play size={15} aria-hidden />{playbackLabel(link)} ↗</a>)}</div>
+              <Play size={15} aria-hidden /><span title={playbackLabel(link)}>{playbackLabel(link)} ↗</span></a>)}</div>
             : <p role="status">未找到可用的外部播放入口。</p>)}
         </div>
       </div>
