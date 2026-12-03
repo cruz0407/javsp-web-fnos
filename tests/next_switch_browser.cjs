@@ -78,12 +78,16 @@ async function verify(browser, live, size, viewport) {
     await login('preview-admin');
     await page.goto(`${live.url}/#/scrape?tab=presets`);
     await heading('刮削预设').waitFor();
+    await page.getByLabel('预设名称').waitFor();
+    await page.getByLabel('配置来源').selectOption('yaml');
     await page.getByLabel('配置 YAML').waitFor();
     const defaultContent = await page.getByLabel('配置 YAML').inputValue();
     assert.ok(defaultContent.length > 0);
     const presetName = `预览校验 ${Date.now()}`;
     await page.getByRole('button', { name: '新建预设', exact: true }).click();
     await page.getByLabel('预设名称').fill(presetName);
+    await page.getByLabel('配置来源').selectOption('yaml');
+    await page.getByLabel('配置 YAML').waitFor();
     await page.getByLabel('配置 YAML').fill(defaultContent);
     await page.getByRole('button', { name: '保存预设', exact: true }).click();
     await page.getByRole('button', { name: new RegExp(presetName) }).waitFor();
