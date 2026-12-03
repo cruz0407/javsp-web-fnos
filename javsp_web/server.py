@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import logging
 import os
 import re
 import json
+import signal
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -32,7 +35,7 @@ from .path_browse import PathBrowseError, browse_directory
 from .path_history_api import router as path_history_router
 from .scrape_status_api import router as scrape_status_router
 from .login_security import login_context, login_limiter, origin_allowed
-from .entry_tls import tls_options
+from .entry_tls import ListenerPlan, plan_listeners
 from .config_validation import load_base_config, validate_config_data, yaml_error_message
 from .crawler_sources import RETIRED_CRAWLERS, built_in_paths, custom_paths
 from .image_search_api import lifespan as image_search_lifespan, router as image_search_router
@@ -2465,20 +2468,203 @@ def remove_task(task_id: str, _: dict = Depends(current_user)) -> dict:
     return {"ok": True}
 
 
+def _bind_listener(host: str, port: int, label: str):
+    """Bind before serving so a conflict is reported once, with the port named."""
+    import socket
+
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    sock = socket.socket(family=family, type=socket.SOCK_STREAM)
+    if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+        # Windows SO_REUSEADDR lets a second process steal the same port.
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    else:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind((host, port))
+    except OSError as exc:
+        sock.close()
+        raise SystemExit(f"{label} 无法监听 {host}:{port}：{exc}") from None
+    sock.set_inheritable(True)
+    return sock
+
+
+def _stop_servers(servers) -> None:
+    for server in servers:
+        server.should_exit = True
+
+
+def _install_shutdown_signals(loop, servers):
+    previous = {}
+
+    def stop(*_args) -> None:
+        try:
+            loop.call_soon_threadsafe(_stop_servers, servers)
+        except RuntimeError:
+            pass
+
+    for name in ("SIGINT", "SIGTERM", "SIGBREAK"):
+        signum = getattr(signal, name, None)
+        if signum is None:
+            continue
+        try:
+            previous[signum] = signal.getsignal(signum)
+            signal.signal(signum, stop)
+        except (OSError, ValueError):
+            previous.pop(signum, None)
+    return previous
+
+
+def _restore_shutdown_signals(previous) -> None:
+    for signum, handler in previous.items():
+        try:
+            signal.signal(signum, handler)
+        except (OSError, ValueError):
+            pass
+
+
+async def _serve_dual(plan: ListenerPlan) -> None:
+    """Serve the same app on HTTP and HTTPS with one lifespan and one process.
+
+    The HTTP listener owns FastAPI's lifespan. The HTTPS listener runs with
+    ``lifespan="off"`` so schedulers, the image index and shutdown hooks execute
+    exactly once. Both use the same app instance and in-memory session store.
+    """
+    import uvicorn
+
+    assert plan.tls_port is not None
+    https_config = uvicorn.Config(
+        app,
+        host=plan.host,
+        port=plan.tls_port,
+        reload=False,
+        proxy_headers=False,  # Preserve the socket peer for our explicit proxy allowlist.
+        lifespan="off",
+        timeout_graceful_shutdown=30,
+        **plan.tls_options,
+    )
+    try:
+        https_config.load()
+    except (OSError, ssl.SSLError, ValueError) as exc:
+        raise SystemExit(f"HTTPS 证书或私钥无效：{exc}") from None
+    http_config = uvicorn.Config(
+        app,
+        host=plan.host,
+        port=plan.http_port,
+        reload=False,
+        proxy_headers=False,
+        lifespan="on",
+        timeout_graceful_shutdown=30,
+    )
+    http_config.load()
+
+    class _DualServer(uvicorn.Server):
+        @contextlib.contextmanager
+        def capture_signals(self):
+            # One signal handler stops both listeners; uvicorn must not nest two.
+            yield
+
+    http_server = _DualServer(http_config)
+    tls_server = _DualServer(https_config)
+    servers = [http_server, tls_server]
+    http_socket = _bind_listener(plan.host, plan.http_port, "HTTP")
+    try:
+        tls_socket = _bind_listener(plan.host, plan.tls_port, "HTTPS")
+    except BaseException:
+        http_socket.close()
+        raise
+
+    loop = asyncio.get_running_loop()
+    previous_signals = _install_shutdown_signals(loop, servers)
+    tasks = []
+    logger = logging.getLogger("uvicorn.error")
+    try:
+        http_task = asyncio.create_task(http_server.serve(sockets=[http_socket]))
+        tasks.append(http_task)
+        deadline = loop.time() + 120
+        while not http_server.started and not http_task.done():
+            if loop.time() > deadline:
+                raise SystemExit(f"主 HTTP 监听启动超时：{plan.host}:{plan.http_port}")
+            await asyncio.sleep(0.05)
+        if not http_server.started:
+            try:
+                http_task.result()
+            except SystemExit:
+                raise SystemExit(
+                    f"主 HTTP 监听启动失败：{plan.host}:{plan.http_port}，详见上方日志"
+                ) from None
+            raise SystemExit(f"主 HTTP 监听未能启动：{plan.host}:{plan.http_port}")
+        tls_task = asyncio.create_task(tls_server.serve(sockets=[tls_socket]))
+        tasks.append(tls_task)
+        deadline = loop.time() + 120
+        while not tls_server.started and not tls_task.done():
+            if loop.time() > deadline:
+                raise SystemExit(f"HTTPS 监听启动超时：{plan.host}:{plan.tls_port}")
+            await asyncio.sleep(0.05)
+        if not tls_server.started:
+            try:
+                tls_task.result()
+            except SystemExit:
+                raise SystemExit(
+                    f"HTTPS 监听启动失败：{plan.host}:{plan.tls_port}，详见上方日志"
+                ) from None
+            raise SystemExit(f"HTTPS 监听未能启动：{plan.host}:{plan.tls_port}")
+        logger.info("HTTP 监听 %s:%s，HTTPS 监听 %s:%s（同一进程、共用 lifespan）",
+                    plan.host, plan.http_port, plan.host, plan.tls_port)
+        _, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        _stop_servers(servers)
+        if pending:
+            await asyncio.wait(pending)
+    finally:
+        _stop_servers(servers)
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        _restore_shutdown_signals(previous_signals)
+        for sock in (http_socket, tls_socket):
+            try:
+                sock.close()
+            except OSError:
+                pass
+
+    for task in tasks:
+        if task.cancelled():
+            continue
+        failure = task.exception()
+        if failure is None:
+            continue
+        if isinstance(failure, SystemExit):
+            raise SystemExit(
+                f"双监听启动失败：HTTP {plan.host}:{plan.http_port} 或 HTTPS {plan.host}:{plan.tls_port}"
+                " 未能启动，请检查端口占用与证书；详见上方日志"
+            ) from None
+        raise failure
+
+
+def _run_dual(plan: ListenerPlan) -> None:
+    try:
+        asyncio.run(_serve_dual(plan))
+    except KeyboardInterrupt:
+        pass
+
+
 def run() -> None:
     import uvicorn
 
     try:
-        tls = tls_options()
+        plan = plan_listeners()
     except ValueError as exc:
-        raise SystemExit(f"HTTPS 配置无效：{exc}") from None
+        raise SystemExit(f"监听配置无效：{exc}") from None
+    if plan.dual_tls:
+        _run_dual(plan)
+        return
     uvicorn.run(
         "javsp_web.server:app",
-        host=os.environ.get("JAVSP_WEB_HOST", "127.0.0.1"),
-        port=int(os.environ.get("JAVSP_WEB_PORT", "8090")),
+        host=plan.host,
+        port=plan.http_port,
         reload=False,
         proxy_headers=False,  # Preserve the socket peer for our explicit proxy allowlist.
-        **tls,
+        **plan.tls_options,
     )
 
 

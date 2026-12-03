@@ -31,6 +31,46 @@ class EntryTlsTests(unittest.TestCase):
         self.assertTrue(entry_tls.tls_enabled({entry_tls.CERT_ENV: str(self.cert), entry_tls.KEY_ENV: str(self.key)}))
         self.assertEqual(entry_tls.internal_scheme({entry_tls.CERT_ENV: str(self.cert), entry_tls.KEY_ENV: str(self.key)}), 'https')
 
+    def test_dual_listener_keeps_main_http_and_opens_second_tls_port(self):
+        environ = {entry_tls.CERT_ENV: str(self.cert), entry_tls.KEY_ENV: str(self.key),
+                   entry_tls.PORT_ENV: '8090', entry_tls.TLS_PORT_ENV: '8091'}
+        plan = entry_tls.plan_listeners(environ)
+        self.assertTrue(plan.dual_tls)
+        self.assertEqual((plan.host, plan.http_port, plan.tls_port), ('127.0.0.1', 8090, 8091))
+        self.assertEqual(plan.tls_options, {'ssl_certfile': str(self.cert), 'ssl_keyfile': str(self.key)})
+        self.assertTrue(entry_tls.dual_tls_enabled(environ))
+        self.assertEqual(entry_tls.internal_scheme(environ), 'http')
+
+    def test_certificate_without_tls_port_keeps_single_tls_mode(self):
+        environ = {entry_tls.CERT_ENV: str(self.cert), entry_tls.KEY_ENV: str(self.key),
+                   entry_tls.PORT_ENV: '8443'}
+        plan = entry_tls.plan_listeners(environ)
+        self.assertFalse(plan.dual_tls)
+        self.assertEqual(plan.http_port, 8443)
+        self.assertIsNone(plan.tls_port)
+        self.assertFalse(entry_tls.dual_tls_enabled(environ))
+        self.assertEqual(entry_tls.internal_scheme(environ), 'https')
+
+    def test_dual_listener_settings_fail_closed(self):
+        cases = (
+            ({entry_tls.TLS_PORT_ENV: '8091'}, '必须同时设置'),
+            ({entry_tls.CERT_ENV: str(self.cert), entry_tls.KEY_ENV: str(self.key),
+              entry_tls.PORT_ENV: '8090', entry_tls.TLS_PORT_ENV: '8090'}, '不能与'),
+            ({entry_tls.CERT_ENV: str(self.cert), entry_tls.KEY_ENV: str(self.key),
+              entry_tls.TLS_PORT_ENV: 'https'}, '1-65535'),
+            ({entry_tls.CERT_ENV: str(self.cert), entry_tls.KEY_ENV: str(self.key),
+              entry_tls.TLS_PORT_ENV: '70000'}, '1-65535'),
+        )
+        for environ, message in cases:
+            with self.assertRaisesRegex(ValueError, message):
+                entry_tls.plan_listeners(environ)
+
+    def test_plain_http_plan_defaults_to_8090(self):
+        plan = entry_tls.plan_listeners({})
+        self.assertEqual((plan.host, plan.http_port, plan.tls_port), ('127.0.0.1', 8090, None))
+        self.assertEqual(plan.tls_options, {})
+        self.assertEqual(entry_tls.internal_scheme({}), 'http')
+
     def test_partial_settings_fail_closed(self):
         for cert, key in ((str(self.cert), ''), ('', str(self.key))):
             with self.assertRaisesRegex(ValueError, '必须同时设置'):
@@ -56,6 +96,10 @@ class EntryTlsTests(unittest.TestCase):
                 self.assertTrue(app_supervisor.health_ready(child, '1.0', '8443'))
             self.assertTrue(opener.open.call_args.args[0].startswith('https://127.0.0.1:8443/'))
             with patch.dict(os.environ, {entry_tls.CERT_ENV: '', entry_tls.KEY_ENV: ''}):
+                self.assertTrue(app_supervisor.health_ready(child, '1.0', '8090'))
+            self.assertTrue(opener.open.call_args.args[0].startswith('http://127.0.0.1:8090/'))
+            with patch.dict(os.environ, {entry_tls.CERT_ENV: str(self.cert), entry_tls.KEY_ENV: str(self.key),
+                                         entry_tls.TLS_PORT_ENV: '8091'}):
                 self.assertTrue(app_supervisor.health_ready(child, '1.0', '8090'))
             self.assertTrue(opener.open.call_args.args[0].startswith('http://127.0.0.1:8090/'))
 

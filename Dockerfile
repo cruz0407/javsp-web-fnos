@@ -39,7 +39,7 @@ COPY launcher.py README.md Dockerfile docker-entrypoint.sh ./
 RUN chmod 755 /app/docker-entrypoint.sh
 RUN mkdir -p /app/data
 
-EXPOSE 8090
+EXPOSE 8090 8091
 VOLUME ["/app/data", "/video"]
 CMD ["/app/docker-entrypoint.sh"]
 

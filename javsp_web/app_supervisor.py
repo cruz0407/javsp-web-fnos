@@ -14,7 +14,7 @@ import time
 import urllib.request
 
 from . import __version__, storage
-from .entry_tls import tls_enabled
+from .entry_tls import internal_scheme
 
 
 BASE_ROOT = Path('/app')
@@ -123,7 +123,7 @@ def set_job(status, message):
 
 def health_ready(child, expected, port):
     handlers = [urllib.request.ProxyHandler({})]
-    if tls_enabled():
+    if internal_scheme() == 'https':
         # Loopback probe of our own process: the certificate may be issued for
         # the public hostname, so skip hostname/chain validation here only.
         context = ssl.create_default_context()
@@ -132,6 +132,7 @@ def health_ready(child, expected, port):
         handlers.append(urllib.request.HTTPSHandler(context=context))
         url = f'https://127.0.0.1:{port}/api/public-info'
     else:
+        # Dual mode keeps the main port HTTP; probing it avoids a false negative.
         url = f'http://127.0.0.1:{port}/api/public-info'
     opener = urllib.request.build_opener(*handlers)
     for _ in range(45):

@@ -106,7 +106,7 @@ docker run -d --name javsp-web --restart unless-stopped -p 8090:8090 -v "./data:
 
 打开 `http://服务器地址:8090`。配置与任务保存在 `./data`，程序内的影片路径使用 `/video`。
 
-需要 HTTPS 时，推荐由 Nginx/Caddy 等反向代理终止 TLS，并只信任指定代理来源；也可挂载证书让容器直连 TLS。登录 Cookie、`X-Forwarded-Proto`/`For`、WebSocket 与端口配置见 [HTTPS 入口配置](docs/https.md)。
+需要 HTTPS 时，推荐由 Nginx/Caddy 等反向代理终止 TLS，并只信任指定代理来源；也可设置 `JAVSP_WEB_TLS_PORT` 让同一进程同时监听 HTTP 与 HTTPS，或只挂载证书走单端口直连 TLS。登录 Cookie、`X-Forwarded-Proto`/`For`、WebSocket 与端口配置见 [HTTPS 入口配置](docs/https.md)。
 
 ### Windows
 

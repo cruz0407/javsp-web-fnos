@@ -221,11 +221,13 @@ class LoginSecurityTests(unittest.TestCase):
         self.assertEqual(self.login('admin', 'admin', client=client).status_code, 401)
         self.assertEqual(self.login('admin', 'new-initial-password', client=client).status_code, 200)
 
-    def run_entrypoint(self):
+    def run_entrypoint(self, **overrides):
         source = Path(storage.__file__).with_name('server.py')
         node = next(n for n in ast.parse(source.read_text(encoding='utf8')).body
                     if isinstance(n, ast.FunctionDef) and n.name == 'run')
-        namespace = {'os': __import__('os'), 'tls_options': entry_tls.tls_options}
+        namespace = {'os': __import__('os'), 'plan_listeners': entry_tls.plan_listeners,
+                     '_run_dual': unittest.mock.Mock()}
+        namespace.update(overrides)
         exec(compile(ast.Module(body=[node], type_ignores=[]), str(source), 'exec'), namespace)
         return namespace['run']
 
@@ -248,6 +250,29 @@ class LoginSecurityTests(unittest.TestCase):
     def test_server_entrypoint_rejects_partial_tls_settings(self):
         with patch.dict(os.environ, {entry_tls.CERT_ENV: 'server.crt', entry_tls.KEY_ENV: ''}):
             with self.assertRaisesRegex(SystemExit, '必须同时设置'):
+                self.run_entrypoint()()
+
+    def test_server_entrypoint_uses_dual_listeners_when_tls_port_is_set(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory(prefix='https-dual-')))
+        cert, key = directory / 'server.crt', directory / 'server.key'
+        cert.write_text('certificate', encoding='utf8'); key.write_text('private key', encoding='utf8')
+        dual = unittest.mock.Mock()
+        with patch.dict(os.environ, {entry_tls.CERT_ENV: str(cert), entry_tls.KEY_ENV: str(key),
+                                     entry_tls.PORT_ENV: '8090', entry_tls.TLS_PORT_ENV: '8091'}), \
+                patch('uvicorn.run') as legacy:
+            self.run_entrypoint(_run_dual=dual)()
+        dual.assert_called_once()
+        plan = dual.call_args.args[0]
+        self.assertEqual((plan.http_port, plan.tls_port), (8090, 8091))
+        legacy.assert_not_called()
+
+    def test_server_entrypoint_rejects_duplicate_dual_ports(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory(prefix='https-dual-')))
+        cert, key = directory / 'server.crt', directory / 'server.key'
+        cert.write_text('certificate', encoding='utf8'); key.write_text('private key', encoding='utf8')
+        with patch.dict(os.environ, {entry_tls.CERT_ENV: str(cert), entry_tls.KEY_ENV: str(key),
+                                     entry_tls.PORT_ENV: '8091', entry_tls.TLS_PORT_ENV: '8091'}):
+            with self.assertRaisesRegex(SystemExit, '不能与'):
                 self.run_entrypoint()()
 
 
