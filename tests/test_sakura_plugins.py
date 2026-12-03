@@ -168,6 +168,29 @@ def test_network_opt_in_allows_http_socket_timeouts(host):
             listener.join()
 
 
+@pytest.mark.skipif(sys.platform != 'linux', reason='Linux seccomp file descriptor restrictions')
+@pytest.mark.parametrize('network', [False, True], ids=['offline', 'online'])
+def test_plugin_can_load_system_cas_and_write_temporary_files(host, network):
+    package = host.root / 'example'
+    source = PLUGIN.replace("return ['TEST-003', 'test_003', 'TEST-001']", '''
+        import ssl
+        import tempfile
+
+        assert ssl.create_default_context().cert_store_stats()['x509_ca'] > 0
+        with tempfile.NamedTemporaryFile() as scratch:
+            path = Path(scratch.name)
+            assert path.parent == context.data_dir
+            scratch.write(b'TEST-412')
+            scratch.flush()
+            result = path.read_text(encoding='ascii')
+        assert not path.exists()
+        return [result]
+        ''')
+    (package / '__init__.py').write_text(source, encoding='utf8')
+    host.config.write_text(json.dumps({'example': {'ranking': True, 'network': network}}), encoding='utf8')
+    assert host.ranking('example', 'example', 'board', 'all')['numbers'] == ['TEST-412']
+
+
 def test_manifest_rejects_api_and_missing_dependency_before_registration(host):
     manifest = host.root / 'example' / 'manifest.json'
     values = json.loads(manifest.read_text(encoding='utf8'))

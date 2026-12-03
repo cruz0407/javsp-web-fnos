@@ -97,11 +97,13 @@ def _seccomp(sec, network):
             socketpair bind listen accept accept4 syslog reboot kexec_load kexec_file_load'''
         for syscall in forbidden.split():
             deny(syscall)
+        # CPython falls back to fcntl when FIOCLEX is rejected with EACCES.
+        # Returning EPERM here breaks tempfile.NamedTemporaryFile after open().
         if network:
             import termios
 
             # CPython uses FIONBIO to set socket timeouts on Linux.
-            deny('ioctl', _Comparison(1, 1, termios.FIONBIO, 0))  # NE
+            deny('ioctl', _Comparison(1, 1, termios.FIONBIO, 0), error=errno.EACCES)  # NE
             # Two comparisons on the same argument are rejected by libseccomp.
             # AF_INET=2, AF_INET6=10; ban all other families using disjoint ranges.
             deny('socket', _Comparison(0, 2, socket.AF_INET, 0))  # LT
@@ -112,7 +114,7 @@ def _seccomp(sec, network):
                 if kind not in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
                     deny('socket', _Comparison(1, 7, 15, kind))  # MASKED_EQ
         else:
-            deny('ioctl')
+            deny('ioctl', error=errno.EACCES)
             deny('socket')
         if sec.seccomp_load(ctx) != 0:
             raise IsolationUnavailable('seccomp filter installation failed')
