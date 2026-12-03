@@ -42,7 +42,10 @@ class TrimDB:
 
     def open(self):
         if not os.path.exists(self.path):
-            raise FileNotFoundError("数据库不存在：%s" % self.path)
+            raise FileNotFoundError(
+                "数据库不存在：%s（请确认容器已将 /usr/local/apps/@appdata/trim.media/database 挂载到 /trim/db）"
+                % self.path
+            )
         self.conn = sqlite3.connect(self.path, timeout=30)
         self.conn.execute("PRAGMA busy_timeout=15000")
         self.conn.row_factory = sqlite3.Row

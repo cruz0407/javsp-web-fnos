@@ -196,6 +196,41 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(updated['url'], response.json()['links'][0]['url'])
         self.assertEqual(updated['item'], 'One')
 
+    def test_fnos_playback_from_indexed_catalog_detail(self):
+        db_path = self.folder / 'trim snapshot.db'
+        with closing(sqlite3.connect(db_path)) as db, db:
+            db.execute('CREATE TABLE item (guid TEXT PRIMARY KEY, type TEXT, path TEXT, title TEXT)')
+            db.execute('INSERT INTO item VALUES (?, ?, ?, ?)', (
+                'a' * 32, 'Movie', '/host/ABC-123/ABC-123.mp4', '影片',
+            ))
+        self.enterContext(patch.dict(os.environ, JAVSP_FNOS_TRIM_DB=str(db_path),
+                                     JAVSP_FNOS_PATH_MAP='/video=/host', JAVSP_FNOS_WEB_URL='',
+                                     JAVSP_FNOS_BRIDGE_ENABLED='0'))
+        task_store.catalog_discovery({
+            'id': 'indexed-test', 'status': 'succeeded',
+            'input_directory': '/video/ABC-123/ABC-123.mp4',
+            'input_files': ['/video/ABC-123/ABC-123.mp4'],
+            'progress': {'metadata': {'dvdid': 'ABC-123'}, 'output': {'save_dir': '/video/ABC-123'}},
+        })
+        response = self.client().get('/api/tasks/indexed-test/playback', headers={'host': 'nas.test:8091'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {'links': [
+            {'name': '飞牛影视', 'item': '影片', 'url': 'http://nas.test:5666/v/video/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'},
+        ]})
+
+    def test_fnos_playback_reports_missing_database_and_mount_path(self):
+        missing = self.folder / 'missing-trimmedia.db'
+        self.enterContext(patch.dict(os.environ, JAVSP_FNOS_TRIM_DB=str(missing),
+                                     JAVSP_FNOS_PATH_MAP='/video=/host', JAVSP_FNOS_WEB_URL='',
+                                     JAVSP_FNOS_BRIDGE_ENABLED='0'))
+        storage.save_tasks([self.item()])
+        response = self.client().get('/api/tasks/one/playback')
+        self.assertEqual(response.status_code, 404)
+        detail = response.json()['detail']
+        self.assertIn(str(missing), detail)
+        self.assertIn('/trim/db', detail)
+        self.assertIn('trim.media/database', detail)
+
     def test_fnos_returns_404_for_ambiguous_folder_and_exact_paths(self):
         client = self._fnos_playback([
             ('a' * 32, 'Movie', '/host/ABC-123/renamed.mp4', 'ABC-123'),

@@ -99,6 +99,13 @@ class BridgeRunnerTests(unittest.TestCase):
         self.assertIn("剧情", tags)
         self.assertTrue(any("同步结束" in line for line in logs))
 
+    def test_missing_database_error_names_mount(self):
+        self.settings.trim_db = str(self.root / "missing.db")
+        summary = run_once(self.settings, lambda _: None)
+        self.assertIn("数据库不存在", summary["error"])
+        self.assertIn("/trim/db", summary["error"])
+        self.assertIn("trim.media/database", summary["error"])
+
     def test_actor_aliases_share_one_link_on_repeated_sync(self):
         (self.movie / "movie.nfo").write_text(NFO.replace(
             "<actor><name>测试演员</name></actor>",
