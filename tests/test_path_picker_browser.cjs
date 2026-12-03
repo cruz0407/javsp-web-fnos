@@ -14,7 +14,7 @@ async function main(){
       const auth=await page.request.post(base+'/api/auth/login',{data:{username:'admin',password:'admin'}});
       assert.equal(auth.status(),200);
     }
-    await page.goto(base+(process.env.JAVSP_TEST_APP==='1' ? '/#scrape' : '/demo.html#scrape'));
+    await page.goto(base+(process.env.JAVSP_TEST_APP==='1' ? '/classic#scrape' : '/demo.html#scrape'));
     await page.locator('#docker-path-browser').click();
     const row=location=>page.locator(`[data-path-browser-enter="${location}"]`);
     await row('/video').waitFor();

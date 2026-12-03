@@ -55,7 +55,7 @@ async function main() {
       else{await page.locator('.nav-item[data-view="scrape"]').click();await page.locator(`[data-panel="scrape"] .workspace-nav [data-workspace-go="${name}"]`).click();}
       await page.waitForSelector(`[data-panel="${name}"].active`);
     };
-    await page.goto(base+'/#dashboard');
+    await page.goto(base+'/classic#dashboard');
     await page.waitForFunction(()=>document.querySelector('#workspace-total').textContent==='1');
     assert.equal(new URL(page.url()).hash,'#scrape');
     assert.equal(await page.locator('[data-panel="scrape"] #task-form').isVisible(),true);
@@ -63,7 +63,7 @@ async function main() {
     await page.waitForFunction(()=>document.querySelector('#workspace-task-log').textContent.includes('资料源'));
     if(out) await page.screenshot({path:path.join(out,'workbench-desktop.png'),fullPage:true});
     assert.equal(await page.locator('input[name="scrape-scope"][value="skip"]').isChecked(),true);
-    await page.goto(base+'/#tasks');
+    await page.goto(base+'/classic#tasks');
     await page.waitForFunction(()=>location.hash==='#scrape');
     await page.locator('#task-table [data-retry-scrape]').click();
     await page.waitForFunction(()=>document.querySelector('#task-message').textContent.includes('核对'));
@@ -123,7 +123,7 @@ async function main() {
     await page.locator('#sidebar-toggle').click();
     for (const button of await page.locator('.nav-item').all()) assert.ok(await button.getAttribute('aria-label'),'collapsed navigation keeps accessible labels');
     await page.locator('#sidebar-toggle').click();
-    await page.goto(base+'/fnos-bridge');
+    await page.goto(base+'/classic#fnos-bridge');
     await page.waitForFunction(()=>location.hash==='#fnos-bridge' && document.querySelector('[data-panel="fnos-bridge"].active'));
     await view('scrape'); await page.goBack();
     await page.waitForSelector('[data-panel="fnos-bridge"].active');

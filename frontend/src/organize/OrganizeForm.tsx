@@ -62,7 +62,7 @@ function Form({ presets, docker, previous }: { presets: Preset[]; docker: boolea
     <label>预设<select value={preset?.id ?? ''} required onChange={event => { setPreset(presets.find(value => value.id === event.target.value)); resetCheck(); }}>
       {presets.map(value => <option value={value.id} key={value.id}>{value.name}</option>)}
     </select></label>
-    {!preset && <p>没有可用预设，请先在经典版创建预设。</p>}
+    {!preset && <p>没有可用预设，请先在工作台的“刮削预设”中创建。</p>}
     <details open={files.length > 0 || undefined}><summary>指定文件清单（可选）</summary><label>一个绝对路径一行<textarea rows={3} value={files} placeholder="留空时检查整个源路径" onChange={event => { setFiles(event.target.value); resetCheck(); }} /></label></details>
     <label className="check"><input type="checkbox" checked={skip} onChange={event => { setSkip(event.target.checked); resetCheck(); }} />智能增量 · 保留已完成资料，优先补全</label>
     {config && <section className="destination"><h3>目标路径预览</h3><code>{config.move_files === false ? '源文件所在目录' : config.path?.output_folder_pattern || '预设未报告目录模板'}</code>

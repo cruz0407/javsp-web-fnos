@@ -1,4 +1,4 @@
-type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 type RequestOptions = { signal?: AbortSignal; method?: Method; data?: unknown; session?: boolean };
 export class ApiError extends Error {

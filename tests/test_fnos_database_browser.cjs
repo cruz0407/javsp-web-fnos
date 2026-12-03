@@ -13,7 +13,7 @@ async function main(){
    const login=await page.request.post(base+'/api/auth/login',{data:{username:'admin',password:'admin'}});
    assert.equal(login.status(),200);
   }
-  await page.goto(base+(process.env.JAVSP_TEST_APP==='1'?'/#fnos-bridge':'/demo.html#fnos-bridge'));
+  await page.goto(base+(process.env.JAVSP_TEST_APP==='1'?'/classic#fnos-bridge':'/demo.html#fnos-bridge'));
   await page.locator('[data-bridge-tab="database"]').click();
   await page.waitForFunction(()=>document.querySelector('#fdb-count').textContent.includes('共 32'));
   assert.equal(await page.locator('.fdb-table tbody tr').count(),25);

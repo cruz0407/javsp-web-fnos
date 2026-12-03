@@ -11,7 +11,7 @@ async function main(){
   assert.equal((await page.request.post(base+'/api/auth/login',{data:{username:'admin',password:'admin'}})).status(),200);
   const created=await page.request.post(base+'/api/presets',{data:{name:'日常增量测试',mode:'form',form:{}}});
   assert.equal(created.status(),200);const preset=await created.json();
-  await page.goto(base+'/#scrape');
+  await page.goto(base+'/classic#scrape');
   await page.waitForFunction(()=>document.querySelector('#task-preset').options.length>=2);
   await page.locator('#task-preset').selectOption(preset.id);
   await page.locator('input[name="scrape-scope"][value="all"]').check();

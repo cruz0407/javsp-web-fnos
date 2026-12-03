@@ -486,13 +486,24 @@ def login_page() -> HTMLResponse:
     return HTMLResponse(document, headers={'Cache-Control': 'no-cache'})
 
 
-@app.get("/")
-def index_page() -> HTMLResponse:
+def _classic_document() -> HTMLResponse:
     asset_version = ASSET_VERSION
     document = (WEB_DIR / "index.html").read_text(encoding="utf-8").replace("__ASSET_VERSION__", asset_version)
     bridge_panel = (WEB_DIR / "partials" / "fnos-bridge.html").read_text(encoding="utf-8")
     document = document.replace("__FNOS_BRIDGE_PANEL__", bridge_panel)
     return HTMLResponse(document, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/")
+def index_page() -> FileResponse:
+    """The React workbench is the default application."""
+    return FileResponse(WEB_DIR / "next.html", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/classic")
+def classic_page() -> HTMLResponse:
+    """Keep the original console available for compatibility and troubleshooting."""
+    return _classic_document()
 
 
 @app.get("/next")

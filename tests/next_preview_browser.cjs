@@ -293,7 +293,8 @@ async function verify(browser, live, empty, size, viewport) {
     await player.waitForURL(fnosUrl);
     await player.close();
 
-    await navigate('整理');
+    await navigate('整理与刮削');
+    await page.getByRole('button', { name: '新建与检查', exact: true }).click();
     const source = page.getByLabel('源路径');
     await source.fill(`${live.fixture}/incoming`);
     await page.getByRole('button', { name: '检查路径' }).click();
@@ -546,7 +547,7 @@ async function verifyWorkbench(browser, live, size, viewport) {
     if (size === 'mobile') await page.getByRole('button', { name: '菜单' }).click();
     const nav = size === 'mobile' ? page.getByRole('dialog').getByRole('navigation') : page.getByRole('navigation', { name: '主导航' });
     for (const hidden of ['AI 助手', '系统设置']) assert.equal(await nav.getByRole('link', { name: hidden, exact: true }).count(), 0, `${hidden} hidden from operator`);
-    for (const shown of ['下载管理', '刮削', '飞牛同步']) assert.equal(await nav.getByRole('link', { name: shown, exact: true }).count(), 1, `${shown} shown to operator`);
+    for (const shown of ['下载管理', '整理与刮削', '飞牛同步']) assert.equal(await nav.getByRole('link', { name: shown, exact: true }).count(), 1, `${shown} shown to operator`);
     if (size === 'mobile') await page.getByRole('button', { name: '关闭菜单' }).click();
     await page.goto(`${live.url}/next#/settings`);
     await heading('权限不足').waitFor();
@@ -558,7 +559,7 @@ async function verifyWorkbench(browser, live, size, viewport) {
     await open('下载管理');
     await page.getByText('尚未添加下载器', { exact: true }).waitFor();
     await shot('downloads');
-    await open('刮削');
+    await open('整理与刮削');
     await page.getByRole('heading', { name: '任务与进度', exact: true }).waitFor();
     await shot('scrape');
     await open('飞牛同步');
@@ -569,7 +570,7 @@ async function verifyWorkbench(browser, live, size, viewport) {
     await signIn('preview-admin');
     if (size === 'mobile') await page.getByRole('button', { name: '菜单' }).click();
     const adminNav = size === 'mobile' ? page.getByRole('dialog').getByRole('navigation') : page.getByRole('navigation', { name: '主导航' });
-    for (const shown of ['AI 助手', '系统设置', '下载管理', '刮削', '飞牛同步']) assert.equal(await adminNav.getByRole('link', { name: shown, exact: true }).count(), 1, `${shown} shown to admin`);
+    for (const shown of ['AI 助手', '系统设置', '下载管理', '整理与刮削', '飞牛同步']) assert.equal(await adminNav.getByRole('link', { name: shown, exact: true }).count(), 1, `${shown} shown to admin`);
     if (size === 'mobile') await page.getByRole('button', { name: '关闭菜单' }).click();
     await page.goto(`${live.url}/next#/settings`);
     await heading('系统设置').waitFor();
@@ -607,7 +608,7 @@ async function verifyWorkbench(browser, live, size, viewport) {
       assert.equal(session?.httpOnly, true);
       await deep.reload();
       await deep.getByRole('heading', { name: '午夜信号', exact: true }).waitFor();
-      await deep.goto(`${live.url}/#overview`);
+      await deep.goto(`${live.url}/classic#overview`);
       const classicLibrary = deep.locator('[data-view="overview"][aria-current="page"]');
       await classicLibrary.waitFor();
       await deep.reload();
@@ -627,7 +628,10 @@ async function verifyWorkbench(browser, live, size, viewport) {
     } finally {
       await deep.close();
     }
-    const old = await fetch(live.url + '/');
+    const root = await fetch(live.url + '/');
+    assert.equal(root.status, 200);
+    assert.match(await root.text(), /assets\/next\/app\.js/);
+    const old = await fetch(live.url + '/classic');
     assert.equal(old.status, 200);
     assert.match(await old.text(), /data-view="scrape"/);
     if (image) {

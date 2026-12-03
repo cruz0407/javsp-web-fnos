@@ -10,7 +10,7 @@ async function main(){
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
   if(process.env.JAVSP_TEST_APP==='1')assert.equal((await page.request.post(base+'/api/auth/login',{data:{username:'admin',password:'admin'}})).status(),200);
-  await page.goto(base+(process.env.JAVSP_TEST_APP==='1'?'/#fnos-bridge':'/demo.html#fnos-bridge'));
+  await page.goto(base+(process.env.JAVSP_TEST_APP==='1'?'/classic#fnos-bridge':'/demo.html#fnos-bridge'));
   await page.locator('[data-bridge-tab="database"]').click();
   await page.waitForFunction(()=>document.querySelector('#fdb-count').textContent.includes('共 32 条'));
   const open=async()=>{await page.locator('[data-fdb-delete]').first().click();await page.locator('#fdb-delete-dialog').waitFor({state:'visible'});};

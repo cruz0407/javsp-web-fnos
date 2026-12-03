@@ -9,6 +9,11 @@
 .scrape-metrics .button[aria-pressed=true] { background: var(--selected); color: var(--accent); }
 .scrape-tasks { display: grid; gap: 6px; padding: 0; list-style: none; }
 .scrape-tasks a { display: block; padding: 9px 11px; border: 1px solid var(--line); background: var(--rail); text-decoration: none; border-radius: 8px; }
+.scrape-tasks a { border-radius: 8px 8px 0 0; }
+.scrape-task-main { border: 1px solid var(--line); border-radius: 8px; background: var(--rail); }
+.scrape-task-main > a { border: 0; background: none; }
+.scrape-task-main > .actions { padding: 0 9px 8px; }
+.scrape-task-main > .actions .button { min-height: 31px; font-size: 12px; }
 .scrape-tasks a:hover { border-color: var(--accent); }
 .scrape-tasks p { margin-top: 4px; }
 .scrape-pagination { align-items: center; }

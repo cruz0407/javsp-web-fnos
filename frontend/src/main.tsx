@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useMatch } from 'react-router-dom';
 import { QueryClientProvider, useMutation, useQuery } from '@tanstack/react-query';
-import { Clapperboard, Compass, Download, FolderInput, Heart, Image, LogOut, Menu, RefreshCw, ScanSearch, Settings as SettingsIcon, Sparkles, Trophy, X } from 'lucide-react';
+import { Clapperboard, Compass, Download, FolderInput, Heart, Image, LogOut, Menu, RefreshCw, Settings as SettingsIcon, Sparkles, Trophy, X } from 'lucide-react';
 import { ApiError, errorMessage, request, sessionExpired } from './api';
 import { client } from './query';
 import { Button, Failure, State } from './ui';
@@ -13,6 +13,7 @@ import './style.css';
 const Library = lazy(() => import('./pages/Library'));
 const Film = lazy(() => import('./pages/Film'));
 const Organize = lazy(() => import('./pages/Organize'));
+const Workbench = lazy(() => import('./pages/Workbench'));
 const Explore = lazy(() => import('./pages/Explore'));
 const Subscriptions = lazy(() => import('./pages/Subscriptions'));
 const ImageSearch = lazy(() => import('./pages/ImageSearch'));
@@ -20,7 +21,6 @@ const Downloads = lazy(() => import('./pages/Downloads'));
 const Assistant = lazy(() => import('./pages/Assistant'));
 const Settings = lazy(() => import('./pages/Settings'));
 const FnosBridge = lazy(() => import('./pages/FnosBridge'));
-const Scrape = lazy(() => import('./pages/Scrape'));
 const sessionKey = ['session'];
 const links = [
   { to: '/library', name: '影片库', Icon: Clapperboard, primary: true },
@@ -28,8 +28,7 @@ const links = [
   { to: '/rankings', name: '排行榜', Icon: Trophy, primary: true },
   { to: '/subscriptions', name: '订阅', Icon: Heart },
   { to: '/image-search', name: '图搜', Icon: Image },
-  { to: '/organize', name: '整理', Icon: FolderInput, primary: true },
-  { to: '/scrape', name: '刮削', Icon: ScanSearch },
+  { to: '/scrape', name: '整理与刮削', Icon: FolderInput, primary: true },
   { to: '/fnos-bridge', name: '飞牛同步', Icon: RefreshCw },
   { to: '/downloads', name: '下载管理', Icon: Download, primary: true },
   { to: '/ai-scrape', name: 'AI 助手', Icon: Sparkles, admin: true },
@@ -56,7 +55,7 @@ function Login({ expired }: { expired: boolean }) {
       <label>密码<input name="password" type="password" autoComplete="current-password" required /></label>
       {login.isError && <p role="alert" className="error-text">{errorMessage(login.error)}</p>}
       <Button className="primary" type="submit" disabled={login.isPending}>{login.isPending ? '正在登录…' : '登录'}</Button>
-    </form><a href="/">经典版 ↗</a>
+    </form><a href="/classic">经典版 ↗</a>
   </section></main>;
 }
 
@@ -67,7 +66,7 @@ function Layout({ user, signOut }: { user: User; signOut: () => void }) {
   const drawer = useRef<HTMLDialogElement>(null);
   const isFilm = Boolean(useMatch('/film/:id'));
   const isTask = Boolean(useMatch('/task/:id'));
-  const active = isFilm ? '/library' : isTask ? '/organize' : location.pathname.split('/').slice(0, 2).join('/');
+  const active = isFilm ? '/library' : isTask || location.pathname.startsWith('/organize') ? '/scrape' : location.pathname.split('/').slice(0, 2).join('/');
   const page = links.find(link => link.to === active)?.name;
   const accessible = links.filter(link => !link.admin || user.role === 'admin');
   const lastPath = useRef(location.pathname);
@@ -101,13 +100,13 @@ function Layout({ user, signOut }: { user: User; signOut: () => void }) {
   const account = <div className="account">
     {logout.isError && <p className="error-text" role="alert">{errorMessage(logout.error)}</p>}
     <div className="account-name"><span aria-hidden="true">{(user.display_name || user.username).slice(0, 1).toUpperCase()}</span>{user.display_name || user.username}</div>
-    <a href="/">经典版 ↗</a>
+    <a href="/classic">经典版 ↗</a>
     <Button onClick={() => logout.mutate()} disabled={logout.isPending}><LogOut size={16} aria-hidden />退出</Button>
   </div>;
   return <>
     <a className="skip" href="#main-content" onClick={event => { event.preventDefault(); content.current?.focus(); }}>跳到内容</a>
     <aside className="sidebar"><Brand />{navigation()}{account}</aside>
-    <header className="mobile-header"><Button aria-label="菜单" aria-expanded={menu} onClick={() => setMenu(true)}><Menu size={20} aria-hidden /></Button><Brand /><a href="/" className="quiet-link">经典版 ↗</a></header>
+    <header className="mobile-header"><Button aria-label="菜单" aria-expanded={menu} onClick={() => setMenu(true)}><Menu size={20} aria-hidden /></Button><Brand /><a href="/classic" className="quiet-link">经典版 ↗</a></header>
     {menu && <dialog ref={drawer} className="nav-drawer" aria-label="全部导航"
       onCancel={event => { event.preventDefault(); setMenu(false); }} onClick={event => { if (event.target === event.currentTarget) setMenu(false); }}>
       <div className="drawer-content"><div className="section-heading"><Brand /><Button aria-label="关闭菜单" onClick={() => setMenu(false)}><X size={18} /></Button></div>
@@ -144,7 +143,7 @@ function App() {
       <Route index element={<Navigate to="/library" replace />} />
       <Route path="library" element={<Library />} />
       <Route path="film/:id" element={<Film />} />
-      <Route path="organize/:id?" element={<Organize />} />
+      <Route path="organize/:id?" element={<Workbench defaultTab="new" canManage={session.data.role === 'admin'} />} />
       <Route path="task/:id" element={<Organize taskView />} />
       <Route path="discover" element={<Explore />} />
       <Route path="rankings" element={<Explore ranked />} />
@@ -154,7 +153,15 @@ function App() {
       <Route path="ai-scrape" element={<Assistant canManage={session.data.role === 'admin'} />} />
       <Route path="settings" element={<Settings user={session.data} />} />
       <Route path="fnos-bridge" element={<FnosBridge canManage={session.data.role === 'admin'} />} />
-      <Route path="scrape" element={<Scrape canManage={session.data.role === 'admin'} />} />
+      <Route path="scrape" element={<Workbench defaultTab="tasks" canManage={session.data.role === 'admin'} />} />
+      <Route path="presets" element={<Navigate to="/scrape?tab=presets" replace />} />
+      <Route path="automation" element={<Navigate to="/scrape?tab=automation" replace />} />
+      <Route path="crawlers" element={<Navigate to="/scrape?tab=crawlers" replace />} />
+      <Route path="crawler-config" element={<Navigate to="/scrape?tab=crawlers" replace />} />
+      <Route path="auto-scrape" element={<Navigate to="/scrape?tab=automation" replace />} />
+      <Route path="overview" element={<Navigate to="/library" replace />} />
+      <Route path="dashboard" element={<Navigate to="/scrape?tab=tasks" replace />} />
+      <Route path="tasks" element={<Navigate to="/scrape?tab=tasks" replace />} />
       <Route path="*" element={<Navigate to="/library" replace />} />
     </Route>
   </Routes>;

@@ -1,0 +1,161 @@
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { mkdir } = require('node:fs/promises');
+const path = require('node:path');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '../frontend/node_modules/playwright');
+
+const root = path.resolve(__dirname, '..');
+const output = process.env.NEXT_SWITCH_SCREENSHOTS && path.resolve(root, process.env.NEXT_SWITCH_SCREENSHOTS);
+const sizing = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } };
+
+async function start(port) {
+  const url = `http://127.0.0.1:${port}`;
+  const child = spawn(process.env.PYTHON?.trim() || 'python', ['scripts/next_preview.py', '--port', String(port)],
+    { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+  let stdout = '';
+  let spawnError;
+  child.once('error', error => { spawnError = error; });
+  child.stdout.setEncoding('utf8').on('data', data => { stdout += data; });
+  child.stderr.on('data', data => process.stderr.write(data));
+  try {
+    for (let attempt = 0; attempt < 150; attempt++) {
+      if (spawnError) throw spawnError;
+      const fixture = stdout.match(/Fixture root: (.+)\r?\n/)?.[1].trim();
+      if (fixture && (await fetch(`${url}/health`).catch(() => null))?.ok) return { url, fixture, stop: () => child.kill() };
+      if (child.exitCode !== null) break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw Error(`Preview did not start on ${port}: ${stdout}`);
+  } catch (error) { child.kill(); throw error; }
+}
+
+async function verify(browser, live, size, viewport) {
+  const page = await browser.newPage({ viewport });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const heading = name => page.getByRole('heading', { name, exact: true }).first();
+  async function shot(name) {
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width, `${name} overflows ${size}`);
+    if (output) await page.screenshot({ path: path.join(output, `${size}-${name}.png`), animations: 'disabled' });
+  }
+  async function login(username) {
+    await page.goto(`${live.url}/`);
+    await page.getByLabel('用户名').fill(username);
+    await page.getByLabel('密码').fill('javsp-local-preview');
+    await page.getByRole('button', { name: '登录', exact: true }).click();
+    await heading('影片库').waitFor();
+  }
+  try {
+    await login('preview');
+    const nav = page.getByRole('navigation', { name: '主导航' }).first();
+    assert.equal(await nav.getByRole('link', { name: '整理与刮削', exact: true }).count(), 1);
+    for (const hidden of ['整理', '刮削', '自动化规则', '资料来源']) assert.equal(await nav.getByRole('link', { name: hidden, exact: true }).count(), 0);
+    await page.goto(`${live.url}/#/scrape?tab=automation`);
+    await heading('权限不足').waitFor();
+    await page.goto(`${live.url}/#/presets`);
+    await heading('刮削预设').waitFor();
+    assert.equal(new URL(page.url()).hash, '#/scrape?tab=presets');
+    assert.equal(await page.getByRole('button', { name: '保存预设', exact: true }).count(), 0);
+    await page.goto(`${live.url}/#/overview`);
+    await heading('影片库').waitFor();
+    assert.equal(new URL(page.url()).hash, '#/library');
+    await page.goto(`${live.url}/classic#overview`);
+    await page.locator('[data-view="overview"][aria-current="page"]').waitFor({ state: 'attached' });
+    assert.equal(await page.title(), 'JavSP WEB');
+    await shot('classic');
+    await page.goto(`${live.url}/#/organize`);
+    await heading('整理与刮削').waitFor();
+    await page.getByRole('button', { name: '新建与检查', exact: true }).click();
+    await page.getByLabel('源路径').waitFor();
+    await shot('workbench-new');
+    await page.getByRole('button', { name: '任务与进度', exact: true }).click();
+    await page.getByRole('heading', { name: '任务与进度', exact: true }).waitFor();
+    await shot('workbench');
+    assert.deepEqual(errors, []);
+
+    await page.context().clearCookies();
+    await login('preview-admin');
+    await page.goto(`${live.url}/#/scrape?tab=presets`);
+    await heading('刮削预设').waitFor();
+    await page.getByLabel('配置 YAML').waitFor();
+    const defaultContent = await page.getByLabel('配置 YAML').inputValue();
+    assert.ok(defaultContent.length > 0);
+    const presetName = `预览校验 ${Date.now()}`;
+    await page.getByRole('button', { name: '新建预设', exact: true }).click();
+    await page.getByLabel('预设名称').fill(presetName);
+    await page.getByLabel('配置 YAML').fill(defaultContent);
+    await page.getByRole('button', { name: '保存预设', exact: true }).click();
+    await page.getByRole('button', { name: new RegExp(presetName) }).waitFor();
+    await page.getByRole('button', { name: '删除', exact: true }).click();
+    await page.getByRole('button', { name: '确认删除', exact: true }).click();
+    await page.getByRole('button', { name: new RegExp(presetName) }).waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.querySelector('.preset-editor textarea')?.value.length > 0);
+    await shot('presets');
+
+    await page.goto(`${live.url}/#/scrape?tab=crawlers`);
+    await heading('资料来源').waitFor();
+    const crawlerName = `preview_probe_${Date.now()}`;
+    await page.getByRole('button', { name: '新建自定义爬虫', exact: true }).click();
+    await page.getByLabel('爬虫名称').fill(crawlerName);
+    await page.getByLabel('Python 源码').fill('def parse_data(movie):\n    return movie\n');
+    await page.getByRole('button', { name: '保存爬虫', exact: true }).click();
+    await page.getByRole('button', { name: new RegExp(crawlerName) }).waitFor();
+    await page.getByRole('button', { name: '删除', exact: true }).click();
+    await page.getByRole('button', { name: '确认删除', exact: true }).click();
+    await page.getByRole('button', { name: new RegExp(crawlerName) }).waitFor({ state: 'detached' });
+    await shot('crawlers');
+
+    await page.goto(`${live.url}/#/scrape?tab=automation`);
+    await heading('自动化规则').waitFor();
+    const ruleName = `预览定时 ${Date.now()}`;
+    await page.getByRole('button', { name: '新建规则', exact: true }).click();
+    await page.getByLabel('规则名称').fill(ruleName);
+    await page.getByLabel('扫描目录').fill(path.join(live.fixture, 'media'));
+    await page.getByRole('button', { name: '保存规则', exact: true }).click();
+    await page.getByRole('button', { name: new RegExp(ruleName) }).waitFor();
+    await page.getByRole('button', { name: new RegExp(ruleName) }).click();
+    await page.getByRole('button', { name: '删除规则', exact: true }).click();
+    await page.getByRole('button', { name: '确认删除', exact: true }).click();
+    await page.getByRole('button', { name: new RegExp(ruleName) }).waitFor({ state: 'detached' });
+    await shot('automation');
+
+    await page.goto(`${live.url}/#/fnos-bridge?tab=database`);
+    await heading('影视数据库').waitFor();
+    assert.ok(await page.locator('.fnos-database-table tbody tr').count() > 0);
+    await page.locator('.fnos-database-table tbody tr').first().getByRole('button', { name: '编辑' }).click();
+    const databaseTitle = `预览数据库标题 ${size}`;
+    await page.getByRole('dialog').getByLabel('title').fill(databaseTitle);
+    await page.getByRole('dialog').getByRole('button', { name: '保存记录', exact: true }).click();
+    await page.getByText('记录已保存并备份。').waitFor();
+    await shot('database');
+
+    await page.goto(`${live.url}/#/task/preview-001`);
+    await heading('整理任务').waitFor();
+    await page.getByRole('button', { name: '编辑资料', exact: true }).click();
+    await page.getByRole('dialog').getByLabel('标题').fill('预览人工标题');
+    await page.getByRole('dialog').getByRole('button', { name: '保存资料', exact: true }).click();
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await page.getByText('预览人工标题').first().waitFor();
+    await shot('metadata');
+    assert.deepEqual(errors, []);
+    console.log(`${size}: default root, classic, legacy hashes, workbench, presets, crawlers, automation, database and metadata passed`);
+  } finally {
+    await page.close();
+  }
+}
+
+(async () => {
+  if (output) await mkdir(output, { recursive: true });
+  const port = Number(process.env.NEXT_SWITCH_PORT || 18998);
+  const live = await start(port);
+  let browser;
+  try {
+    browser = await chromium.launch();
+    await verify(browser, live, 'desktop', sizing.desktop);
+    await verify(browser, live, 'mobile', sizing.mobile);
+  } finally {
+    await browser?.close();
+    live.stop();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

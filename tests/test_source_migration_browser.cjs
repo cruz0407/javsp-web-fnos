@@ -13,7 +13,7 @@ async function main() {
     assert.equal(auth.status(), 200);
     const page = await context.newPage();
     await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
-    await page.goto(base + '/#crawler-config');
+    await page.goto(base + '/classic#crawler-config');
     await page.locator('[data-crawler-code-name="jabusfix"]').waitFor();
     for (const name of retired) assert.equal(await page.locator(`[data-crawler-code-name="${name}"]`).count(), 0);
     const sources = await (await context.request.get(base + '/api/crawler-config/names')).json();

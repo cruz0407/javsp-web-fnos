@@ -209,6 +209,30 @@ textarea { resize: vertical; }
 .still:focus-visible { outline-offset: -3px; }
 .lightbox { background: var(--rail); }
 .lightbox img { max-height: 65vh; object-fit: contain; margin: auto; }
+.fnos-database-table { overflow: auto; max-height: 55vh; border: 1px solid var(--line); border-radius: 9px; }
+.fnos-database-table table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.fnos-database-table th, .fnos-database-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fnos-database-table th { position: sticky; top: 0; background: var(--raised); z-index: 1; }
+.fnos-database-table tr:hover td { background: var(--rail); }
+.fnos-database-table .actions { display: flex; gap: 5px; }
+.fnos-database-table .button { min-height: 30px; padding: 4px 7px; font-size: 12px; }
+.workspace-tabs { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 15px; }
+.workspace-tabs [aria-current="page"] { border-color: var(--accent); color: var(--accent); background: var(--selected); }
+.preset-layout { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); gap: 15px; align-items: start; margin-top: 14px; }
+.preset-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.preset-list li { display: grid; gap: 4px; }
+.preset-list .button { justify-content: flex-start; text-align: left; white-space: normal; height: auto; }
+.preset-list .button small { display: block; color: var(--muted); font-weight: 400; margin-top: 3px; }
+.preset-list .button.preset-current { border-color: var(--accent); background: var(--selected); color: var(--accent); }
+.preset-editor { display: grid; gap: 11px; min-width: 0; }
+.preset-editor textarea { width: 100%; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; line-height: 1.5; }
+.preset-editor pre { max-height: 30vh; overflow: auto; background: var(--rail); padding: 9px; border-radius: 8px; }
+.stack { display: grid; gap: 11px; }
+.checkbox { display: flex; align-items: center; gap: 8px; }
+.crawler-test { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 11px; }
+.crawler-result { max-height: 35vh; overflow: auto; background: var(--rail); padding: 10px; border-radius: 8px; }
+.automation-manager .preset-list > li { padding-bottom: 7px; border-bottom: 1px solid var(--line); }
+.automation-manager .preset-list p { font-size: 12px; margin: 2px 0; overflow-wrap: anywhere; }
 .organize-layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(250px, 1fr); align-items: start; gap: 15px; }
 .organize-layout > * { min-width: 0; }
 .notice + .organize-layout { margin-top: 14px; }
@@ -304,6 +328,8 @@ dialog::backdrop { background: #100c10b5; backdrop-filter: blur(3px); }
   .search-box { flex: 1 1 100%; }
   .library-category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .library-categories .button { min-height: 42px; }
+  .preset-layout { grid-template-columns: minmax(0, 1fr); }
+  .workspace-tabs .button { flex: 1 1 auto; }
   .sheet { margin: auto 0 0; width: 100%; max-width: 100%; max-height: 85dvh; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); }
   .poster-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .poster-row { grid-template-columns: none; grid-auto-columns: 40%; }

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Database, Play, RefreshCw } from 'lucide-react';
+import { Play, RefreshCw } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { errorMessage, post } from '../api';
 import { bridgeHistoryPath, bridgeLogsPath, bridgeStatusPath, saveBridgeSettings } from '../features/fnos/api';
 import { BridgeHistory, BridgeLogs } from '../features/fnos/History';
+import { DatabasePanel } from '../features/fnos/Database';
 import { bridgeTime, settingsDraft, settingsPayload } from '../features/fnos/model';
 import type { BridgeSettings, BridgeStatus, SettingsDraft } from '../features/fnos/model';
 import { BridgeSettingsForm } from '../features/fnos/SettingsForm';
@@ -13,7 +14,7 @@ import { useApi } from '../query';
 import { Button, Facts, Failure, Header, Modal, State } from '../ui';
 import '../features/fnos/fnos.css';
 
-const tabs = [['status', '状态与结果'], ['settings', '同步设置'], ['logs', '运行日志']] as const;
+const tabs = [['status', '状态与结果'], ['settings', '同步设置'], ['logs', '运行日志'], ['database', '影视数据库']] as const;
 
 function BridgeOverview({ data, edit }: { data: BridgeStatus; edit: () => void }) {
   const { preflight, settings, next_run_tz: zone } = data;
@@ -53,7 +54,8 @@ function BridgeOverview({ data, edit }: { data: BridgeStatus; edit: () => void }
 export default function FnosBridge({ canManage = false }: { canManage?: boolean }) {
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab');
-  const currentTab = tabs.find(([name]) => name === tab)?.[0] ?? 'status';
+  const availableTabs = canManage ? tabs : tabs.filter(([name]) => name !== 'database');
+  const currentTab = availableTabs.find(([name]) => name === tab)?.[0] ?? 'status';
   const client = useQueryClient();
   const [draft, setDraft] = useState<SettingsDraft>();
   const [confirm, setConfirm] = useState<'run' | BridgeSettings>();
@@ -130,13 +132,14 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
       </div>
     </Header>
     <div className="segments fnos-tabs" role="group" aria-label="飞牛同步页面">
-      {tabs.map(([value, name]) => <Button key={value} aria-pressed={value === currentTab} onClick={() => switchTab(value)}>{name}{value === 'settings' && draft ? ' · 未保存' : ''}</Button>)}
+      {availableTabs.map(([value, name]) => <Button key={value} aria-pressed={value === currentTab} onClick={() => switchTab(value)}>{name}{value === 'settings' && draft ? ' · 未保存' : ''}</Button>)}
     </div>
     {syncing ? <p className="notice fnos-banner" role="status">{run.isPending && run.variables ? '正在试运行…' : '正在同步…'}</p> : notice && <p className="notice fnos-banner" role="status">{notice}</p>}
     {draft && currentTab !== 'settings' && <p className="notice fnos-banner">同步设置有未保存的修改。请保存或放弃修改后再运行。</p>}
     {run.isError && <p className="error-text fnos-banner" role="alert">启动失败 · {errorMessage(run.error)}</p>}
     {status.isError ? <Failure title="读取同步状态失败" error={status.error} retry={refreshStatus} /> : !data ? <State mode="loading" title="正在读取同步状态" /> : null}
     {currentTab === 'logs' && <BridgeLogs busy={syncing} />}
+    {currentTab === 'database' && canManage && <DatabasePanel />}
     {data && currentTab === 'status' && <BridgeOverview data={data} edit={() => switchTab('settings')} />}
     {data && currentTab === 'settings' && <>
       <BridgeSettingsForm draft={draft ?? settingsDraft(data.settings)} dirty={Boolean(draft)} pending={save.isPending} syncing={syncing || status.isError}
@@ -145,7 +148,6 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
     </>}
     <div className="actions fnos-actions">
       <Link className="button" to="/scrape">查看刮削任务</Link>
-      {canManage && <a className="button" href="/#fnos-bridge"><Database size={16} aria-hidden />影视数据库（经典版） ↗</a>}
       {currentTab === 'status' && data && !status.isError && <Button disabled={status.isFetching} onClick={() => { void refreshStatus(); void client.invalidateQueries({ queryKey: [bridgeHistoryPath] }); }}>刷新状态</Button>}
     </div>
     {confirm && data && <Modal title={confirm === 'run' ? '确认正式同步' : '确认保存同步设置'} onClose={() => setConfirm(undefined)}>

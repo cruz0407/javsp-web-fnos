@@ -29,7 +29,7 @@ export default function Organize({ taskView = false }: { taskView?: boolean }) {
   const code = params.get('code');
   return <>
     <Header title={taskView ? '整理任务' : '整理'} description={taskView ? '查看扫描判断、封面、剧照与实际输出。' : '检查 NFO 和目标路径，核对预设后提交扫描。'}>
-      {taskView ? <Link className="button primary" to="/organize">新建整理</Link> : <a className="button" href="/#presets">管理预设 ↗</a>}
+      {taskView ? <Link className="button primary" to="/organize">新建整理</Link> : <Link className="button" to="/scrape?tab=presets">管理预设</Link>}
     </Header>
     {state?.submission && <p className="notice" role="status">{state.submission}</p>}
     {code && !taskView && <p className="notice">待整理影片：<strong>{code}</strong>。请填写对应的源文件路径。</p>}

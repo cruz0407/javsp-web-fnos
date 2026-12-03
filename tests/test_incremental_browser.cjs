@@ -12,7 +12,7 @@ async function main(){
   await page.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
   let fixture={path:'/video/智能演示'};
   if(real){assert.equal((await page.request.post(base+'/api/auth/login',{data:{username:'admin',password:'admin'}})).status(),200);fixture=await(await page.request.get(base+'/fixture/info')).json();}
-  await page.goto(base+(real?'/#scrape':'/demo.html#scrape'));
+  await page.goto(base+(real?'/classic#scrape':'/demo.html#scrape'));
   await page.locator('#task-preset option').first().waitFor({state:'attached'});
   if(real)await page.locator('#task-preset').selectOption('smart-test');
   assert.match(await page.locator('#scrape-scope').textContent(),/智能增量处理/);
