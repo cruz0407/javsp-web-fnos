@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 from contextlib import closing
+from datetime import datetime, timedelta
 from xml.etree.ElementTree import Element, SubElement, ElementTree
 from urllib.parse import parse_qs, urlsplit
 
@@ -30,24 +31,47 @@ FILMS = (
     ('远山回声', '纪舟', 2024, '#57423a', '#cab886'),
 )
 
+PREVIEW_FILMS = 60
+_SHORT_TITLES = ('长街', '云图', '候潮', '渡口', '深蓝', '南窗', '飞鸟')
+_LONG_TITLES = ('在无人知晓的海边读完一封寄往远方的旧信', '沿着山路走到天亮之前最后一盏亮着的灯下')
 
-def artwork(path, size, number, colors):
+
+def preview_films():
+    yield from FILMS
+    for index in range(PREVIEW_FILMS - len(FILMS)):
+        _, actor, _, bg, accent = FILMS[index % len(FILMS)]
+        title = _SHORT_TITLES[index % len(_SHORT_TITLES)]
+        if index % 3 == 0:
+            title += '：' + _LONG_TITLES[index % len(_LONG_TITLES)]
+        yield f'{title} · {index + 1:02}', actor, 2024 + index % 2, bg, accent
+
+
+def artwork(path, size, number, colors, *, archive=False):
     from PIL import Image, ImageDraw, ImageFont
 
     width, height = size
     bg, accent = colors
     image = Image.new('RGB', size, bg)
     draw = ImageDraw.Draw(image)
-    x = width * (.28 + .11 * (number % 4))
-    y = height * .37
-    radius = min(width, height) * .27
-    draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill=accent)
-    for band in range(8):
-        peak = height * (.24 + .06 * band)
-        offset = ((number + band * 3) % 7) / 14
-        draw.polygon([(0, peak + height*.22), (width*offset, peak),
-                      (width*.69, peak + height*.18), (width, peak + height*.06),
-                      (width, height), (0, height)], fill=bg if band % 2 == 0 else accent)
+    if archive:
+        # Keep the original mountain series distinct for the image-search fixture.
+        for column in range(4):
+            for row in range(5):
+                if (column + row + number) % 2 == 0:
+                    x = width * (.07 + .22 * column)
+                    y = height * (.05 + .15 * row)
+                    draw.rounded_rectangle((x, y, x + width*.18, y + height*.12), radius=width*.035, fill=accent)
+    else:
+        x = width * (.28 + .11 * (number % 4))
+        y = height * .37
+        radius = min(width, height) * .27
+        draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill=accent)
+        for band in range(8):
+            peak = height * (.24 + .06 * band)
+            offset = ((number + band * 3) % 7) / 14
+            draw.polygon([(0, peak + height*.22), (width*offset, peak),
+                          (width*.69, peak + height*.18), (width, peak + height*.06),
+                          (width, height), (0, height)], fill=bg if band % 2 == 0 else accent)
     draw.rectangle((0, height*.82, width, height), fill=bg)
     font = ImageFont.load_default(size=int(min(width, height)*.08))
     draw.text((width*.08, height*.86), f'STUDY {number:03}', font=font, fill='#ffffff')
@@ -62,8 +86,9 @@ def seed(root):
     from javsp_web.task_store import catalog_discovery
     from javsp_web.storage import save_tasks
 
+    newest_base = datetime.fromisoformat('2026-10-01T09:00:00+08:00')
     records = []
-    for number, (title, actor, year, bg, accent) in enumerate(FILMS, 1):
+    for number, (title, actor, year, bg, accent) in enumerate(preview_films(), 1):
         dvdid = f'DEMO-{number:03}'
         folder = root / 'media' / dvdid
         gallery = folder / 'extrafanart'
@@ -79,10 +104,11 @@ def seed(root):
         ElementTree(movie).write(nfo, encoding='utf-8')
         poster = folder / 'poster.jpg'
         fanart = folder / 'fanart.jpg'
-        artwork(poster, (420, 600), number, (bg, accent))
-        artwork(fanart, (640, 360), number, (bg, accent))
+        archive = number > len(FILMS)
+        artwork(poster, (420, 600), number, (bg, accent), archive=archive)
+        artwork(fanart, (640, 360), number, (bg, accent), archive=archive)
         for index in range(3):
-            artwork(gallery / f'{index}.jpg', (640, 360), number+index+1, (bg, accent))
+            artwork(gallery / f'{index}.jpg', (640, 360), number+index+1, (bg, accent), archive=archive)
         os.utime(video, (1_750_000_000, 1_750_000_000))
         logs = [event('metadata', dvdid=dvdid, title=title, actress=[actor], producer='放映室',
                       publish_date=f'{year}-08-17'), event('output', save_dir=str(folder),
@@ -91,9 +117,10 @@ def seed(root):
         logs.extend(event('images', kind='fanart', status='completed', current=i, done=i, total=4)
                     for i in range(1, 4))
         logs.append(event('images', kind='fanart', status='duplicate', current=4, done=3, total=4))
+        days = number - 1 if number <= len(FILMS) else len(FILMS) - number
         records.append(dict(id=f'preview-{number:03}', input_directory=str(video), status='succeeded',
                             source='manual', preset_id='default', preset_name='默认配置',
-                            created_at=f'2026-10-{number:02}T09:00:00+08:00', log_tail=logs,
+                            created_at=(newest_base + timedelta(days=days)).isoformat(), log_tail=logs,
                             file_organizer=dict(organized_files=[str(video)], generated_files=[str(nfo)])))
     pending = root / 'incoming'
     pending.mkdir()
@@ -130,23 +157,27 @@ def preview_sources(root):
     import time
     from javsp_web import discovery, discovery_api
 
+    films = tuple(preview_films())
+
     def preview_item(index, source='javdb', rank=None):
         code = f'DEMO-{index:03}'
-        title = FILMS[index - 1][0] if index <= len(FILMS) else f'待入库影片 {index - len(FILMS)}'
-        cover = f'/api/tasks/preview-{index:03}/cover/0?thumbnail=true' if index <= len(FILMS) else ''
+        title = films[index - 1][0] if index <= len(films) else '待入库影片：下一站的放映时间'
+        cover = f'/api/tasks/preview-{index:03}/cover/0?thumbnail=true' if index <= len(films) else ''
         item = dict(code=code, title=title, cover=cover, source=source, source_url='', released_at='2026-08-17')
         return {**item, 'rank': rank} if rank is not None else item
 
     now = time.time()
-    fresh = [preview_item(index, rank=index) for index in (1, 2, 3, 14, 15, 16, 17, 18)]
+    # Discovery deduplicates across sections. The newest 12, subscriptions and daily ranking use disjoint IDs.
+    fresh = [preview_item(index, rank=rank) for rank, index in enumerate((1, *range(26, 37)), 1)]
     expired = [preview_item(index, rank=index + 2) for index in (1, 2, 3)]
     market = [dict(code='FC2-1234567', title='测试市场条目', cover='', source='fc2', source_url='', released_at='', rank=4)]
     cache = {'javdb:daily': dict(timestamp=now, items=fresh), 'javdb:weekly': dict(timestamp=now - 7200, items=expired),
              'fc2:monthly': dict(timestamp=now, items=market)}
     (root / 'rankings-cache.json').write_text(json.dumps(cache, ensure_ascii=False), encoding='utf-8')
+    subscribed = (2, *range(15, 25), PREVIEW_FILMS + 1)
     records = {'preview-actor': dict(id='preview-actor', kind='actor', name='林遥', value='DemoActor1', source_url='', paused=False,
                                      created_at=discovery.utc_time(now), last_checked=now, last_result='ok', last_error='',
-                                     items=[preview_item(2), preview_item(19)])}
+                                     items=[preview_item(index) for index in subscribed])}
     (root / 'subscriptions.json').write_text(json.dumps(records, ensure_ascii=False), encoding='utf-8')
 
     def upstream(url):

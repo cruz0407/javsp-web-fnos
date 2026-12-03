@@ -9,6 +9,8 @@ const output = process.env.NEXT_SCREENSHOTS && path.resolve(root, process.env.NE
 const screenshotPages = process.env.NEXT_SCREENSHOT_PAGES?.split(',');
 const image = process.env.NEXT_TEST_IMAGE;
 const sizing = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } };
+const firstBatch = 12;
+const previewCount = 60;
 
 async function start(port, empty = false) {
   const url = `http://127.0.0.1:${port}`;
@@ -149,15 +151,20 @@ async function verify(browser, live, empty, size, viewport) {
     assert.equal(await cards.count(), 12);
     assert.deepEqual(offsets.map(([offset]) => offset), [0, 12]);
     await library.getByRole('button', { name: '重试' }).click();
+    await page.waitForFunction(count => document.querySelectorAll('[aria-label="影片结果"] .poster-card').length === count, firstBatch * 2);
+    for (let loaded = firstBatch * 2; loaded < previewCount; loaded += firstBatch) {
+      await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
+      await page.waitForFunction(count => document.querySelectorAll('[aria-label="影片结果"] .poster-card').length === count, loaded + firstBatch);
+    }
     await page.getByText('没有更多影片', { exact: true }).waitFor();
     await page.getByRole('link', { name: /午夜信号/ }).waitFor();
     const allLinks = await cards.getByRole('link').evaluateAll(links => links.map(link => link.href));
-    assert.equal(allLinks.length, 14);
-    assert.equal(new Set(allLinks).size, 14);
+    assert.equal(allLinks.length, previewCount);
+    assert.equal(new Set(allLinks).size, previewCount);
     assert.deepEqual(allLinks.slice(0, 12), initialLinks);
     await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
     await shot('library-end');
-    assert.deepEqual(offsets.map(([offset]) => offset), [0, 12, 12]);
+    assert.deepEqual(offsets.map(([offset]) => offset), [0, 12, 12, 24, 36, 48]);
 
     await page.getByRole('combobox', { name: '排序', exact: true }).selectOption('publish_date:asc');
     await page.waitForFunction(() => document.querySelector('.poster-card')?.textContent.includes('DEMO-008'));
@@ -183,17 +190,18 @@ async function verify(browser, live, empty, size, viewport) {
     await page.getByLabel('搜索影片').press('Enter');
     await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 12);
     assert.deepEqual(offsets.at(-1), [0, 'publish_date', 'asc', null, null]);
-    await page.unroute(overview);
     if (size === 'mobile') await page.getByRole('button', { name: '筛选', exact: true }).click();
     await page.getByRole('combobox', { name: '分组', exact: true }).selectOption('year');
     await page.getByRole('combobox', { name: '分组值', exact: true }).selectOption({ label: '2026（3）' });
     await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 3);
+    assert.deepEqual(offsets.at(-1), [0, 'publish_date', 'asc', null, '2026']);
     await shot('filter');
     if (size === 'mobile') await page.getByRole('button', { name: '查看影片' }).click();
     await page.getByRole('link', { name: /午夜信号/ }).waitFor();
     await page.getByLabel('搜索影片').fill('DEMO-001');
     await page.getByLabel('搜索影片').press('Enter');
     await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 1);
+    await page.unroute(overview);
     await page.getByRole('link', { name: /午夜信号/ }).click();
     await heading('午夜信号').waitFor();
     await page.getByRole('button', { name: '查看剧照 1' }).click();
@@ -269,13 +277,20 @@ async function verify(browser, live, empty, size, viewport) {
     await page.getByRole('heading', { name: /热门榜单/ }).waitFor();
     await shot('discover');
     const discovery = await (await discoverResponse).json();
+    const seenCodes = new Set();
     const sections = page.locator('.catalog-section');
     for (const [index, items] of [discovery.local, discovery.subscriptions, discovery.ranking.items].entries()) {
+      assert.equal(items.length, 12);
+      for (const item of items) {
+        assert.ok(!seenCodes.has(item.code), `${item.code} appears in multiple discovery sections`);
+        seenCodes.add(item.code);
+      }
       const grid = sections.nth(index).locator('.masonry');
       assert.equal(await grid.locator('.poster-card').count(), items.length);
       await checkMasonry(grid, columns, index === 0);
     }
-    assert.equal(discovery.local.length, 12);
+    await sections.nth(1).getByRole('heading', { name: /订阅上新/ }).scrollIntoViewIfNeeded();
+    await shot('discover-subscriptions');
     await sections.last().getByRole('heading', { name: /热门榜单/ }).scrollIntoViewIfNeeded();
     assert.ok(await page.evaluate(() => window.scrollY > 0));
     await shot('discover-bottom');
