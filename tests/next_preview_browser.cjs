@@ -767,7 +767,7 @@ async function verifyWorkbench(browser, live, size, viewport) {
       await deep.getByLabel('密码').fill('javsp-local-preview');
       await deep.getByRole('button', { name: '登录', exact: true }).click();
       await deep.getByRole('heading', { name: '午夜信号', exact: true }).waitFor();
-      const session = (await deep.context().cookies()).find(cookie => cookie.name === 'javsp_web_session');
+      const session = (await deep.context().cookies()).find(cookie => cookie.name.startsWith('javsp_web_session'));
       assert.equal(session?.httpOnly, true);
       await deep.reload();
       await deep.getByRole('heading', { name: '午夜信号', exact: true }).waitFor();

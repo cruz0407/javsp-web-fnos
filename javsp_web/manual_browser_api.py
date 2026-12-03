@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, WebSocket
 from pydantic import BaseModel, Field
 
-from .auth import SESSION_COOKIE, current_user, require_admin
+from .auth import current_user_for, require_admin
 from .browser_manager import manager
 from .login_security import origin_allowed
 from .storage import VENDOR_DIR
@@ -61,6 +61,6 @@ def cancel(session_id: str, _: dict = Depends(require_admin)):
 async def desktop(session_id: str, websocket: WebSocket):
     def allowed():
         if not origin_allowed(websocket.headers.get('origin'), websocket.headers.get('host')): return False
-        try: return current_user(websocket.cookies.get(SESSION_COOKIE)).get('role') == 'admin' and manager.browser_active(session_id)
+        try: return current_user_for(websocket).get('role') == 'admin' and manager.browser_active(session_id)
         except HTTPException: return False
     await forward_vnc(websocket, allowed)

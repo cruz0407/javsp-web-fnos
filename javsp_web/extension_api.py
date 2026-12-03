@@ -5,11 +5,11 @@ import threading
 import time
 from typing import Annotated
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from . import library
-from .auth import SESSION_COOKIE, current_user
+from .auth import current_user, session_token_for
 from .media import overview_libraries
 
 router = APIRouter(prefix='/api/extension', dependencies=[Depends(current_user)])
@@ -75,8 +75,8 @@ def _session_digest(cookie: str) -> bytes:
 
 
 @router.post('/drafts', status_code=201)
-def create_draft(body: BackfillMetadata, response: Response,
-                 cookie: Annotated[str, Cookie(alias=SESSION_COOKIE)]) -> dict:
+def create_draft(body: BackfillMetadata, request: Request, response: Response) -> dict:
+    cookie = _session_cookie(request)
     now = time.monotonic()
     key = secrets.token_urlsafe(32)
     with _draft_lock:
@@ -89,8 +89,16 @@ def create_draft(body: BackfillMetadata, response: Response,
     return {'draft': key}
 
 
+def _session_cookie(request: Request) -> str:
+    token = session_token_for(request)
+    if not token:
+        raise HTTPException(401, '未登录')
+    return token
+
+
 @router.post('/drafts/{key}')
-def consume_draft(key: str, response: Response, cookie: Annotated[str, Cookie(alias=SESSION_COOKIE)]) -> dict:
+def consume_draft(key: str, request: Request, response: Response) -> dict:
+    cookie = _session_cookie(request)
     with _draft_lock:
         record = _drafts.get(key)
         if not record or record[0] <= time.monotonic() or not secrets.compare_digest(record[1], _session_digest(cookie)):
