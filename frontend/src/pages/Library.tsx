@@ -1,13 +1,10 @@
-import { useState } from 'react';
+import { useLayoutEffect } from 'react';
 import type { FormEvent } from 'react';
-import { useInfiniteQuery } from '@tanstack/react-query';
-import { FolderInput, Search, SlidersHorizontal } from 'lucide-react';
+import { FolderInput, Search } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { errorMessage, request } from '../api';
 import { groups, libraryRequest, parseLibrary, sorts } from '../library-url';
-import type { LibraryState } from '../library-url';
-import type { GroupList } from '../types';
-import { Button, Header, Modal } from '../ui';
+import { Button, Header } from '../ui';
+import { LibraryCategories } from './LibraryCategories';
 import { LibraryResults } from './LibraryResults';
 
 function SearchBox({ query, submit }: { query: string; submit: (query: string) => void }) {
@@ -22,62 +19,50 @@ function SearchBox({ query, submit }: { query: string; submit: (query: string) =
   </form>;
 }
 
-function GroupSelect({ by, group, onChange }: { by: LibraryState['by']; group: string | null; onChange: (value: string | null) => void }) {
-  const query = useInfiniteQuery({
-    queryKey: ['overview-groups', by], initialPageParam: 0,
-    queryFn: ({ signal, pageParam }) => request<GroupList>(`/api/tasks/overview-groups?${new URLSearchParams({ by, limit: '120', offset: String(pageParam) })}`, { signal }),
-    getNextPageParam: last => last.offset + last.groups.length < last.total && last.groups.length ? last.offset + last.groups.length : undefined,
-  });
-  const entries = query.data?.pages.flatMap(page => page.groups) || [];
-  return <><label>分组值<select value={group === null ? '' : `g:${group}`} disabled={query.isPending} onChange={event => onChange(event.target.value ? event.target.value.slice(2) : null)}>
-    <option value="">{query.isPending ? '正在读取分组…' : '全部'}</option>
-    {entries.map(item => <option value={`g:${item.key}`} key={item.key}>{item.name}（{item.count}）</option>)}
-    {group !== null && !entries.some(item => item.key === group) && <option value={`g:${group}`}>{group || '未分类'}</option>}
-  </select></label>
-    {query.isError && <p className="error-text" role="alert">{errorMessage(query.error)} <Button onClick={() => void query.refetch()}>重试分组</Button></p>}
-    {query.hasNextPage && <Button onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>加载更多分组</Button>}
-  </>;
+function libraryParams(params: URLSearchParams, values: Record<string, string | null>) {
+  const next = new URLSearchParams(params);
+  next.delete('page');
+  for (const [key, value] of Object.entries(values)) {
+    if (value === null) next.delete(key);
+    else next.set(key, value);
+  }
+  return next;
 }
 
 export default function Library() {
   const [params, setParams] = useSearchParams();
   const filters = parseLibrary(params);
-  const [sheet, setSheet] = useState(false);
+  const category = filters.by;
+  const selected = category && filters.group !== null;
+  const all = { search: libraryParams(params, { by: null, group: null, label: null }).toString() };
   const resultKey = libraryRequest(filters);
 
+  useLayoutEffect(() => { window.scrollTo(0, 0); }, [resultKey, category]);
+
   function update(values: Record<string, string | null>, replace = false) {
-    window.scrollTo(0, 0);
-    setParams(previous => {
-      const next = new URLSearchParams(previous);
-      next.delete('page');
-      for (const [key, value] of Object.entries(values)) {
-        if (value === null) next.delete(key);
-        else next.set(key, value);
-      }
-      return next;
-    }, { replace });
+    setParams(libraryParams(params, values), { replace });
   }
 
-  function clear() { update({ q: null, by: null, group: null }); }
-  const filterFields = <>
-    <label>分组<select value={filters.by} onChange={event => update({ by: event.target.value || null, group: null }, true)}>
-      <option value="">全部影片</option>{Object.entries(groups).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-    </select></label>
-    {filters.by && <GroupSelect by={filters.by} group={filters.group} onChange={value => update({ group: value }, true)} />}
-  </>;
+  function clear() { update({ q: null, by: null, group: null, label: null }); }
+  const categoryName = params.get('label') || filters.group || '未分类';
   return <>
     <Header title="影片库"><Link className="button primary organize-link" to="/organize"><FolderInput size={16} aria-hidden />整理影片</Link></Header>
-    <div className="filter-bar">
-      <SearchBox key={filters.query} query={filters.query} submit={value => update({ q: value || null })} />
-      <div className="filter-fields">{filterFields}</div>
-      <Button className="filter-toggle" aria-label="筛选" onClick={() => setSheet(true)}><SlidersHorizontal size={17} aria-hidden />筛选</Button>
-      <label className="sort-control"><span className="sr-only">排序</span><select value={filters.sort} onChange={event => update({ sort: event.target.value }, true)}>
-        {Object.entries(sorts).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
-      </select></label>
-    </div>
-    {sheet && <Modal title="筛选影片" sheet onClose={() => setSheet(false)}>{filterFields}
-      <div className="actions"><Button onClick={clear}>清除筛选</Button><Button className="primary" onClick={() => setSheet(false)}>查看影片</Button></div>
-    </Modal>}
-    <LibraryResults key={resultKey} filters={filters} clear={clear} />
+    <nav className="library-categories" aria-label="影片分类">
+      <Link className="button" to={all} aria-current={!category ? 'page' : undefined}>全部影片</Link>
+      {Object.entries(groups).map(([by, label]) => <Link className="button" key={by} to={{ search: libraryParams(params, { by, group: null, label: null }).toString() }}
+        aria-current={category === by ? 'page' : undefined}>{label}</Link>)}
+    </nav>
+    {category && !selected ? <LibraryCategories key={category} by={category} groupLink={(group, label) => `?${libraryParams(params, {
+      group, label: group === label ? null : label,
+    })}`} /> : <>
+      {category && selected && <div className="library-selection"><span>{groups[category]} · <strong>{categoryName}</strong></span><Link to={all}>清除分类</Link></div>}
+      <div className="filter-bar">
+        <SearchBox key={filters.query} query={filters.query} submit={value => update({ q: value || null })} />
+        <label className="sort-control"><span className="sr-only">排序</span><select value={filters.sort} onChange={event => update({ sort: event.target.value }, true)}>
+          {Object.entries(sorts).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
+        </select></label>
+      </div>
+      <LibraryResults key={resultKey} filters={filters} clear={clear} />
+    </>}
   </>;
 }

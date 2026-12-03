@@ -53,10 +53,9 @@ function DiscoverySections({ source, period }: { source: RankSource; period: Per
   const refresh = useMutation({ mutationFn: () => request<Discovery>(`${path}&refresh=true`), onSuccess: value => cache.setQueryData([path], value) });
   if (query.isError && !query.data) return <Failure title="发现加载失败" error={query.error} retry={query.refetch} />;
   if (!query.data) return <State title="正在读取发现" mode="loading" />;
-  const { local, subscriptions, ranking, subscription_errors } = query.data;
+  const { subscriptions, ranking, subscription_errors } = query.data;
   return <>
     {refresh.isError && <p className="error-text" role="alert">{errorMessage(refresh.error)}</p>}
-    <Section name="最近入库" items={local}><Link to="/library">查看影片 ›</Link></Section>
     <Section name="订阅上新" items={subscriptions}><Link to="/subscriptions">管理订阅 ›</Link></Section>
     {subscription_errors.length > 0 && <p className="notice">{subscription_errors.map(item => `${item.name} · ${item.error}`).join('；')}</p>}
     <RankInfo ranking={ranking} refresh={() => refresh.mutate()} refreshing={refresh.isPending} />

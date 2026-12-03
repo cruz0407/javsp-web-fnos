@@ -5,7 +5,7 @@ export const sorts = {
   'created_at:desc': '最近入库', 'created_at:asc': '最早入库',
   'publish_date:desc': '发行日期 · 最新', 'publish_date:asc': '发行日期 · 最早',
 };
-export const groups = { actress: '演员', year: '发行年份', producer: '厂商', library: '媒体库' };
+export const groups = { actress: '女优', producer: '片商', year: '年份', library: '媒体库' };
 type Sort = keyof typeof sorts;
 type GroupBy = keyof typeof groups | '';
 

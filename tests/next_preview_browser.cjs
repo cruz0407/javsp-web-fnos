@@ -112,10 +112,22 @@ async function verify(browser, live, empty, size, viewport) {
     let firstItem;
     const tailRelease = Promise.withResolvers();
     const tailFinished = Promise.withResolvers();
+    const categoryTailRelease = Promise.withResolvers();
+    const categoryTailFinished = Promise.withResolvers();
     await page.route(overview, async route => {
       const params = new URL(route.request().url()).searchParams;
       const offset = Number(params.get('offset'));
-      offsets.push([offset, params.get('sort'), params.get('direction'), params.get('query'), params.get('group')]);
+      const group = params.get('group');
+      offsets.push([offset, params.get('sort'), params.get('direction'), params.get('query'), group]);
+      if (group === 'DEMO') assert.equal(params.get('group_by'), 'producer');
+      if (group === '2026') assert.equal(params.get('group_by'), 'year');
+      if (offset === 24 && group === 'DEMO') {
+        const response = await route.fetch();
+        await categoryTailRelease.promise;
+        await route.fulfill({ response }).catch(() => {});
+        categoryTailFinished.resolve();
+        return;
+      }
       if (offset === 12 && params.get('sort') === 'publish_date') {
         const response = await route.fetch();
         await tailRelease.promise;
@@ -190,17 +202,63 @@ async function verify(browser, live, empty, size, viewport) {
     await page.getByLabel('搜索影片').press('Enter');
     await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 12);
     assert.deepEqual(offsets.at(-1), [0, 'publish_date', 'asc', null, null]);
-    if (size === 'mobile') await page.getByRole('button', { name: '筛选', exact: true }).click();
-    await page.getByRole('combobox', { name: '分组', exact: true }).selectOption('year');
-    await page.getByRole('combobox', { name: '分组值', exact: true }).selectOption({ label: '2026（3）' });
+    await page.getByLabel('搜索影片').fill('mp4');
+    await page.getByLabel('搜索影片').press('Enter');
+    await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 12);
+    await page.route('**/api/tasks/overview-groups?by=producer&*', route => route.abort('failed'), { times: 1 });
+    await page.getByRole('link', { name: '片商', exact: true }).click();
+    await heading('片商分类加载失败').waitFor();
+    assert.equal(await cards.count(), 0);
+    await shot('category-error');
+    await page.getByRole('button', { name: '重试', exact: true }).click();
+    const studio = page.getByRole('link', { name: 'DEMO，60 部影片' });
+    await studio.waitFor();
+    await shot('producer');
+    await studio.click();
+    await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 12);
+    assert.deepEqual(offsets.at(-1), [0, 'publish_date', 'asc', 'mp4', 'DEMO']);
+    const groupLinks = await cards.getByRole('link').evaluateAll(links => links.map(link => link.href));
+    await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
+    await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 24);
+    assert.deepEqual(offsets.at(-1), [12, 'publish_date', 'asc', 'mp4', 'DEMO']);
+    const loadedLinks = await cards.getByRole('link').evaluateAll(links => links.map(link => link.href));
+    assert.deepEqual(loadedLinks.slice(0, 12), groupLinks);
+    assert.equal(new Set(loadedLinks).size, 24);
+
+    const categoryTail = page.waitForRequest(request => {
+      const params = new URL(request.url()).searchParams;
+      return params.get('offset') === '24' && params.get('group_by') === 'producer';
+    });
+    await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
+    await categoryTail;
+    await page.getByRole('link', { name: '女优', exact: true }).click();
+    await page.getByRole('link', { name: /林遥，\d+ 部影片/ }).waitFor();
+    categoryTailRelease.resolve();
+    await categoryTailFinished.promise;
+    assert.equal(await cards.count(), 0);
+    await shot('actress');
+    await page.getByRole('searchbox', { name: '搜索女优名称' }).fill('无此预览女优');
+    await page.getByRole('searchbox', { name: '搜索女优名称' }).press('Enter');
+    await heading('没有匹配的女优分类').waitFor();
+    await shot('category-empty');
+
+    await page.getByRole('link', { name: '年份', exact: true }).click();
+    await page.getByRole('link', { name: '2026，3 部影片' }).click();
     await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 3);
-    assert.deepEqual(offsets.at(-1), [0, 'publish_date', 'asc', null, '2026']);
+    assert.deepEqual(offsets.at(-1), [0, 'publish_date', 'asc', 'mp4', '2026']);
+    assert.equal(await page.getByLabel('搜索影片').inputValue(), 'mp4');
+    assert.equal(await page.getByLabel('排序').inputValue(), 'publish_date:asc');
     await shot('filter');
-    if (size === 'mobile') await page.getByRole('button', { name: '查看影片' }).click();
+    await page.getByRole('link', { name: '清除分类', exact: true }).click();
+    await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 12);
+    assert.deepEqual(offsets.at(-1), [0, 'publish_date', 'asc', 'mp4', null]);
+    await page.getByRole('link', { name: '年份', exact: true }).click();
+    await page.getByRole('link', { name: '2026，3 部影片' }).click();
     await page.getByRole('link', { name: /午夜信号/ }).waitFor();
     await page.getByLabel('搜索影片').fill('DEMO-001');
     await page.getByLabel('搜索影片').press('Enter');
     await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 1);
+    assert.deepEqual(offsets.at(-1), [0, 'publish_date', 'asc', 'DEMO-001', '2026']);
     await page.unroute(overview);
     await page.getByRole('link', { name: /午夜信号/ }).click();
     await heading('午夜信号').waitFor();
@@ -270,16 +328,21 @@ async function verify(browser, live, empty, size, viewport) {
     await page.getByRole('alert').getByText('目标文件已存在，保留已有文件').waitFor();
     await shot('task-failure');
 
-    const discoverResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/discovery' && response.ok());
+    await page.route('**/api/discovery?*', route => route.abort('failed'), { times: 1 });
     await navigate('发现');
-    await page.getByRole('heading', { name: /最近入库/ }).waitFor();
+    await heading('发现加载失败').waitFor();
+    const discoverResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/discovery' && response.ok());
+    await page.getByRole('button', { name: '重试', exact: true }).click();
     await page.getByRole('heading', { name: /订阅上新/ }).waitFor();
     await page.getByRole('heading', { name: /热门榜单/ }).waitFor();
     await shot('discover');
     const discovery = await (await discoverResponse).json();
+    assert.equal(discovery.local.length, 12, 'backend still provides the local section');
+    assert.equal(await page.getByRole('heading', { name: /最近入库/ }).count(), 0);
     const seenCodes = new Set();
     const sections = page.locator('.catalog-section');
-    for (const [index, items] of [discovery.local, discovery.subscriptions, discovery.ranking.items].entries()) {
+    assert.equal(await sections.count(), 2);
+    for (const [index, items] of [discovery.subscriptions, discovery.ranking.items].entries()) {
       assert.equal(items.length, 12);
       for (const item of items) {
         assert.ok(!seenCodes.has(item.code), `${item.code} appears in multiple discovery sections`);
@@ -289,8 +352,13 @@ async function verify(browser, live, empty, size, viewport) {
       assert.equal(await grid.locator('.poster-card').count(), items.length);
       await checkMasonry(grid, columns, index === 0);
     }
-    await sections.nth(1).getByRole('heading', { name: /订阅上新/ }).scrollIntoViewIfNeeded();
-    await shot('discover-subscriptions');
+    await page.getByRole('button', { name: '周榜' }).click();
+    await page.getByText('旧缓存', { exact: true }).waitFor();
+    const retryDiscovery = page.waitForResponse(response => new URL(response.url()).pathname === '/api/discovery' && response.url().includes('refresh=true'));
+    await page.getByRole('button', { name: '重试榜单' }).click();
+    assert.equal((await retryDiscovery).status(), 200);
+    await page.getByRole('button', { name: '日榜' }).click();
+    await sections.last().getByRole('heading', { name: /热门榜单 12 部/ }).waitFor();
     await sections.last().getByRole('heading', { name: /热门榜单/ }).scrollIntoViewIfNeeded();
     assert.ok(await page.evaluate(() => window.scrollY > 0));
     await shot('discover-bottom');
@@ -420,6 +488,9 @@ async function verify(browser, live, empty, size, viewport) {
     await login(empty.url);
     await page.getByText('影片库为空').waitFor();
     await shot('empty');
+    await page.getByRole('link', { name: '年份', exact: true }).click();
+    await heading('暂无年份分类').waitFor();
+    await shot('category-no-values');
     await navigate('图搜');
     await page.getByText('索引中没有图片', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: '开始图搜' }).isEnabled(), false);

@@ -22,7 +22,12 @@ export type Task = {
 };
 export type ImageSearchVersion = { film_id: string; title: string; file_label: string };
 export type TaskList = { items: Task[]; offset: number; limit: number; total: number; warnings?: (string | { error?: string; message?: string; name?: string })[] };
-export type GroupList = { groups: { key: string; name: string; count: number }[]; offset: number; total: number };
+export type GroupList = {
+  groups: { key: string; name: string; count: number; covers: { id: string; v?: string }[]; avatar_id?: string }[];
+  offset: number;
+  total: number;
+  warnings?: string[];
+};
 export type Sync = { syncing: boolean; auto_sync_pending: boolean; last_run?: { error?: string; dry_run?: boolean; updated?: number; skipped?: number; failed?: number } };
 export type Preset = { id: string; name: string; form_values?: { summarizer?: { move_files?: boolean; existing_file_policy?: string; path?: { output_folder_pattern?: string } } } };
 export type Inspection = { path: string; counts?: Record<string, number>; items: Decision[]; total: number; error?: string };
