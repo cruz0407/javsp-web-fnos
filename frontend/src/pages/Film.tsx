@@ -1,11 +1,40 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { ArrowLeft, Copy, Play } from 'lucide-react';
+import { ArrowLeft, Copy, ImageOff, Play } from 'lucide-react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { errorMessage, httpLink, post, request, taskUrl } from '../api';
-import { useTask } from '../query';
+import { ApiError, errorMessage, httpLink, post, sessionExpired, taskUrl } from '../api';
+import { useApi, useTask } from '../query';
 import type { ImageSearchVersion, Task } from '../types';
 import { Artwork, Button, Facts, Failure, Modal, State, SyncPanel, artwork, filmRoute, list, metadata, stateLabel, title } from '../ui';
+
+const playbackLabel = (link: { name: string; item?: string }) => link.item ? `${link.name} · ${link.item}` : link.name;
+
+function FilmCover({ task, backdrop = false }: { task: Task; backdrop?: boolean }) {
+  const [attempt, setAttempt] = useState(0);
+  const [status, setStatus] = useState('');
+  const src = attempt < 2 ? artwork(task, 'cover', 0, attempt === 0) : undefined;
+  async function diagnose(value: string) {
+    try {
+      const response = await fetch(value, { credentials: 'same-origin', headers: { Range: 'bytes=0-0' } });
+      if (response.status === 401) {
+        setStatus('登录已过期，请重新登录。');
+        sessionExpired.dispatchEvent(new Event('expired'));
+      } else if (response.status === 403) setStatus('没有读取封面的权限。');
+      else if (response.status === 404) setStatus('封面文件不存在。');
+      else if (response.ok) setStatus('封面无法解码。');
+      else setStatus(`封面加载失败（HTTP ${response.status}）。`);
+    } catch { setStatus('封面加载失败，请检查网络。'); }
+  }
+  if (!src) {
+    if (backdrop) return null;
+    return <div className="artwork-missing" role="status"><ImageOff size={22} aria-hidden />暂无封面{status && <small>{status}</small>}</div>;
+  }
+  return <img key={src} data-artwork src={src} alt={backdrop ? '' : `${title(task)} 封面`}
+    loading={backdrop ? 'lazy' : 'eager'} decoding="async" onError={() => {
+      if (attempt === 1) void diagnose(src);
+      setAttempt(value => value + 1);
+    }} />;
+}
 
 function reportedNfo(task: Task) {
   if (task.availability?.nfo === false) return '索引报告缺少 NFO';
@@ -21,11 +50,11 @@ function Detail({ task, refresh }: { task: Task; refresh: () => unknown }) {
   const folder = task.progress?.output?.save_dir;
   const count = task.fanart_count || 0;
   const tags = [...new Set([...list(meta.actress), ...list(meta.tags || meta.genre)])];
-  const playback = useMutation({ mutationFn: () => request<{ links: { name: string; url: string }[] }>(`${taskUrl(task.id)}/playback`) });
+  const playback = useApi<{ links: { name: string; url: string; item?: string }[] }>(`${taskUrl(task.id)}/playback`);
   const retry = useMutation({ mutationFn: () => post(`${taskUrl(task.id)}/images/retry`), onSuccess: refresh });
   const links = playback.data?.links.flatMap(link => {
     const url = httpLink(link.url);
-    return url ? [{ url, name: link.name }] : [];
+    return url ? [{ ...link, url }] : [];
   });
   async function copyPath(value: string) {
     try { await navigator.clipboard.writeText(value); setCopy('已复制文件夹路径。'); }
@@ -33,8 +62,8 @@ function Detail({ task, refresh }: { task: Task; refresh: () => unknown }) {
   }
   return <>
     <article className="film-hero">
-      {task.cover_count ? <div className="film-backdrop"><Artwork src={artwork(task, 'cover')} lazy={false} /></div> : null}
-      <div className="film-artwork"><Artwork src={task.cover_count ? artwork(task, 'cover') : undefined} lazy={false} /></div>
+      <div className="film-backdrop"><FilmCover task={task} backdrop /></div>
+      <div className="film-artwork"><FilmCover task={task} /></div>
       <div className="film-info">
         <Link className="back-link" to="/library"><ArrowLeft size={16} aria-hidden />影片库</Link>
         {meta.dvdid && <p className="film-code">{meta.dvdid}</p>}<h1>{title(task)}</h1>
@@ -42,14 +71,22 @@ function Detail({ task, refresh }: { task: Task; refresh: () => unknown }) {
           {tags.map(tag => <span className="chip" key={tag}>{tag}</span>)}
         </div>
         <p className="film-line">{[meta.publish_date, meta.producer, meta.publisher, meta.director].filter(Boolean).join(' · ')}</p>
-        <div className="actions"><Button className="primary" onClick={() => playback.mutate()} disabled={playback.isPending}><Play size={16} aria-hidden />查找播放入口</Button>
+        <div className="actions">
           {task.task_type !== 'media' && task.input_directory && <Link className="button" to={`/organize/${encodeURIComponent(task.id)}`}>准备重新刮削</Link>}
           {folder && <Button onClick={() => void copyPath(folder)}><Copy size={15} aria-hidden />复制文件夹路径</Button>}
         </div>
-        <p>优先查找已绑定的媒体服务，其次查找飞牛影视。</p>
+        <p>播放入口优先使用已绑定的媒体服务，其次为飞牛影视。</p>
         {copy && <p role="status">{copy}</p>}
-        {playback.isError && <p role="alert" className="error-text">{errorMessage(playback.error)}</p>}
-        {links && (links.length ? <div className="actions">{links.map(link => <a key={link.url} href={link.url} target="_blank" rel="noreferrer" className="button">{link.name} ↗</a>)}</div> : <p role="status">未找到可用的外部播放入口。</p>)}
+        <div className="playback-entry">
+          {playback.isPending && <p role="status">正在查找播放入口…</p>}
+          {playback.isError && (playback.error instanceof ApiError && playback.error.status === 404
+            ? <p role="status">未匹配到播放入口：{playback.error.message}</p>
+            : <p role="alert" className="error-text">播放入口不可用：{errorMessage(playback.error)}</p>)}
+          {links && (links.length
+            ? <div className="actions">{links.map(link => <a key={link.url} href={link.url} target="_blank" rel="noreferrer" className="button primary">
+              <Play size={15} aria-hidden />{playbackLabel(link)} ↗</a>)}</div>
+            : <p role="status">未找到可用的外部播放入口。</p>)}
+        </div>
       </div>
     </article>
     <section className="panel gallery"><div className="section-heading"><h2>剧照</h2><span>{count} 张</span></div>

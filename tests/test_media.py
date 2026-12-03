@@ -89,6 +89,15 @@ class MediaTests(unittest.TestCase):
         self.assertNotIn('secret', media.connection_error(error))
         self.assertNotIn('secret', media.connection_error(requests.ConnectionError('secret URL')))
 
+    def test_catalog_cover_thumbnail_requests_a_decodable_small_image(self):
+        image = Mock(status_code=200, content=b'image', headers={'Content-Type': 'image/jpeg'})
+        with patch.object(media, '_catalog_target', return_value=({}, self.server, 'https://media.test/Items/movie')), \
+             patch.object(media.requests, 'get', return_value=image) as get:
+            media.catalog_image('media-example', 'cover', 0, thumbnail=True)
+            self.assertEqual(get.call_args.kwargs['params'], {'MaxWidth': 360, 'MaxHeight': 540})
+            media.catalog_image('media-example', 'cover', 0)
+            self.assertEqual(get.call_args.kwargs['params'], {'MaxWidth': 1200})
+
     def test_media_sessions_filters_non_controllable_clients(self):
         libraries = [{'id': 'movies', 'name': 'Movies', 'locations': ['/media/movies']}]
         items = {'Items': [{'Id': 'movie-123', 'Path': '/media/movies/ABC-123/video.mkv'}]}

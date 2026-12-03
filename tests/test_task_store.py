@@ -9,7 +9,9 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+
+import requests
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -162,7 +164,7 @@ class TaskStoreTests(unittest.TestCase):
         response = client.get('/api/tasks/one/playback', headers={'host': 'nas.test:8091'})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {'links': [
-            {'name': '飞牛影视', 'url': 'http://nas.test:5666/v/video/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'},
+            {'name': '飞牛影视', 'item': '影片', 'url': 'http://nas.test:5666/v/video/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'},
         ]})
         self.assertEqual(db_path.read_bytes(), before)
 
@@ -190,7 +192,9 @@ class TaskStoreTests(unittest.TestCase):
 
         with closing(sqlite3.connect(self.folder / 'trim snapshot.db')) as db, db:
             db.execute("UPDATE item SET path='/host/ABC-123/renamed.mp4', title='  One ' WHERE guid=?", ('c' * 32,))
-        self.assertEqual(client.get('/api/tasks/one/playback', headers=headers).json(), response.json())
+        updated = client.get('/api/tasks/one/playback', headers=headers).json()['links'][0]
+        self.assertEqual(updated['url'], response.json()['links'][0]['url'])
+        self.assertEqual(updated['item'], 'One')
 
     def test_fnos_returns_404_for_ambiguous_folder_and_exact_paths(self):
         client = self._fnos_playback([
@@ -393,6 +397,44 @@ class TaskStoreTests(unittest.TestCase):
                 self.assertEqual(client.get('/api/tasks?limit=10&view=overview').json()['items'][0]['cover_count'], 1)
                 for path in actual:
                     path.unlink()
+
+    def test_media_cover_falls_back_to_matching_local_artwork(self):
+        from PIL import Image
+
+        cover = self.folder / 'poster.jpg'
+        Image.new('RGB', (20, 20), 'red').save(cover)
+        storage.upsert_task(self.item('one', image_output={
+            'poster_file': str(cover), 'fanart_file': str(cover), 'save_dir': str(self.folder)}))
+        client = self.client()
+        media = {'id': 'media-example', 'progress': {'output': {'save_dir': str(self.folder)}}}
+        with patch.object(self.server, 'catalog_task', return_value=media), \
+             patch.object(self.server, 'catalog_image', side_effect=requests.RequestException('offline')):
+            response = client.get('/api/tasks/media-example/cover/0')
+            thumbnail = client.get('/api/tasks/media-example/cover/0?thumbnail=true')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, cover.read_bytes())
+        self.assertEqual(thumbnail.status_code, 200)
+        self.assertIn('no-cache', response.headers['cache-control'])
+
+    def test_local_cover_falls_back_to_bound_media_image_and_revalidates(self):
+        record = self.item('one')
+        record['log_tail'].append('JAVSP_PROGRESS ' + json.dumps({'stage': 'output', 'save_dir': str(self.folder)}))
+        storage.upsert_task(record)
+        client = self.client()
+        media = {'id': 'media-example', 'progress': {'output': {'save_dir': '/remote/movies'}}}
+        image = Mock(content=b'media-cover', headers={'Content-Type': 'image/jpeg'})
+        with patch.object(self.server, 'get_cover_path', return_value=None), \
+             patch.object(self.server, 'list_path_mappings', return_value=[
+                 {'source_path': '/remote/movies', 'target_path': str(self.folder).replace('\\', '/')}]), \
+             patch.object(self.server, 'catalog_movies', return_value=([media], [])), \
+             patch.object(self.server, 'catalog_image', return_value=image) as fetch:
+            response = client.get('/api/tasks/one/cover/0')
+            cached = client.get('/api/tasks/one/cover/0', headers={'If-None-Match': response.headers['etag']})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b'media-cover')
+        self.assertEqual(response.headers['cache-control'], 'private, no-cache')
+        self.assertEqual(cached.status_code, 304)
+        self.assertEqual(fetch.call_args.args[:2], ('media-example', 'cover'))
 
     def legacy_artwork_record(self):
         record, actual = self.artwork_record()
