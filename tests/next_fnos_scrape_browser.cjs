@@ -183,7 +183,7 @@ async function verify(browser, fixture, size) {
     }
 
     await page.getByRole('link', { name: '查看刮削任务' }).click();
-    await page.getByRole('heading', { name: '刮削', exact: true }).waitFor();
+    await page.getByRole('heading', { name: '整理与刮削', exact: true }).waitFor();
     await page.getByText('目标文件已存在，保留已有文件').waitFor();
     await page.getByRole('heading', { name: '源文件与预设' }).waitFor();
     await shot(page, size, 'scrape');
@@ -195,8 +195,8 @@ async function verify(browser, fixture, size) {
     await queue.getByText('目标文件已存在，保留已有文件').click();
     await page.getByRole('alert').getByText('目标文件已存在，保留已有文件').waitFor();
     await page.goto(`${fixture.url}#/task/preview-001`);
-    await page.getByText('第 4 张 · 已剔除 · 重复图片').waitFor();
-    await page.getByRole('heading', { name: '图片进度' }).scrollIntoViewIfNeeded();
+    await page.locator('.task-detail').getByText('第 4 张 · 已剔除 · 重复图片').waitFor();
+    await page.locator('.task-detail').getByRole('heading', { name: '图片进度' }).scrollIntoViewIfNeeded();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), dimensions[size].width);
 
     if (size === 'desktop') {

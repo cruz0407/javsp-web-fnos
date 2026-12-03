@@ -15,7 +15,11 @@ type Schedule = {
 type Draft = { name: string; enabled: boolean; cron: string; input_directory: string; preset_id: string };
 const empty: Draft = { name: '', enabled: true, cron: '0 2 * * *', input_directory: '', preset_id: 'default' };
 
-export function Automation() {
+function scheduleBody(item: Schedule, enabled = item.enabled) {
+  return { name: item.name, enabled, cron: item.cron, input_directory: item.input_directory, preset_id: item.preset_id };
+}
+
+export function ScheduleSync() {
   const query = useApi<Schedule[]>('/api/auto-scrape-schedules');
   const presets = useApi<{ id: string; name: string }[]>('/api/presets');
   const runtime = useApi<{ docker: boolean }>('/api/runtime');
@@ -41,7 +45,19 @@ export function Automation() {
         data: { ...draft, name: draft.name.trim(), cron: draft.cron.trim(), input_directory: draft.input_directory.trim() },
       });
       await query.refetch();
-      setEditing(undefined); setDraft(empty); setMessage('自动化规则已保存。');
+      setEditing(undefined); setDraft(empty); setMessage('定时同步规则已保存。');
+    } catch (error) { setMessage(errorMessage(error)); }
+    finally { setBusy(false); }
+  }
+
+  async function toggle(item: Schedule) {
+    setBusy(true); setMessage('');
+    try {
+      await request(`/api/auto-scrape-schedules/${encodeURIComponent(item.id)}`, {
+        method: 'PUT', data: scheduleBody(item, !item.enabled),
+      });
+      await query.refetch();
+      setMessage(item.enabled ? '定时同步规则已停用。' : '定时同步规则已启用。');
     } catch (error) { setMessage(errorMessage(error)); }
     finally { setBusy(false); }
   }
@@ -62,21 +78,24 @@ export function Automation() {
     setRemove(undefined); await query.refetch();
   }
 
-  if (query.isError) return <Failure title="自动化规则加载失败" error={query.error} retry={query.refetch} />;
-  if (!query.data) return <State title="正在读取自动化规则" mode="loading" />;
-  return <section className="panel automation-manager" aria-label="自动化规则">
-    <div className="section-heading"><div><h2>自动化规则</h2><p>按 Cron 定时扫描目录并提交刮削。与手动整理共用同一套任务流程。</p></div>
-      <Button onClick={() => edit()}><Plus size={16} aria-hidden />新建规则</Button></div>
+  if (query.isError) return <Failure title="定时同步加载失败" error={query.error} retry={query.refetch} />;
+  if (!query.data) return <State title="正在读取定时同步" mode="loading" />;
+  return <section className="panel automation-manager" aria-label="定时同步">
+    <div className="section-heading"><div><h2>同步规则</h2><p>按 Cron 定时扫描目录并提交刮削。启用的规则与手动整理共用同一套任务流程。</p></div>
+      <Button onClick={() => edit()}><Plus size={16} aria-hidden />新建定时规则</Button></div>
     <div className="preset-layout">
-      <ul className="preset-list" aria-label="自动化规则列表">{query.data.map(item => <li key={item.id}>
-        <Button aria-pressed={editing === item.id} className={editing === item.id ? 'preset-current' : undefined} onClick={() => edit(item)}>
-          {item.name}<small>{item.enabled ? '已启用' : '已停用'} · {item.cron} · {item.preset_id}</small>
-        </Button>
+      <ul className="preset-list" aria-label="定时同步规则列表">{query.data.map(item => <li key={item.id}>
+        <div className="schedule-row">
+          <Button aria-pressed={editing === item.id} className={editing === item.id ? 'preset-current' : undefined} onClick={() => edit(item)}>
+            {item.name}<small>{item.enabled ? '已启用' : '已停用'} · {item.cron} · {item.preset_id}</small>
+          </Button>
+          <Button disabled={busy} onClick={() => void toggle(item)}>{item.enabled ? '停用' : '启用'}</Button>
+        </div>
         <p>{item.input_directory}</p>
         {item.last_result && <small>{item.last_run_at ? `${item.last_run_at} · ` : ''}{item.last_result}</small>}
       </li>)}</ul>
       <div className="preset-editor">
-        <h3>{editing ? '编辑规则' : '新建规则'}</h3>
+        <h3>{editing ? '编辑定时规则' : '新建定时规则'}</h3>
         <form className="stack" onSubmit={submit}>
           <label>规则名称<input value={draft.name} maxLength={80} onChange={event => setDraft({ ...draft, name: event.target.value })} placeholder="留空时使用目录名" /></label>
           <label>扫描目录<div className="input-actions"><input value={draft.input_directory} maxLength={2048} required
@@ -94,7 +113,7 @@ export function Automation() {
           <Button disabled={busy} onClick={() => setRemove(query.data!.find(item => item.id === editing))}><Trash2 size={15} aria-hidden />删除规则</Button></div>}
         {message && <p role={message.includes('已') ? 'status' : 'alert'} className={message.includes('已') ? '' : 'error-text'}>{message}</p>}
         {editing && <details><summary>最近运行记录</summary>
-          <ul className="fnos-list">{(query.data.find(item => item.id === editing)?.runs ?? []).map((item, index) => <li key={item.id || index}>
+          <ul className="schedule-runs">{(query.data.find(item => item.id === editing)?.runs ?? []).map((item, index) => <li key={item.id || index}>
             <div className="section-heading"><strong>{item.finished_at || item.started_at || '执行记录'}</strong><span className="chip">{item.result || '无结果'}</span></div>
             {item.counts && <p>共 {item.counts.total ?? 0} · 成功 {item.counts.succeeded ?? 0} · 失败 {item.counts.failed ?? 0}</p>}
           </li>)}</ul>
@@ -104,7 +123,7 @@ export function Automation() {
     </div>
     {browse && <PathBrowser docker={runtime.data?.docker ?? false} close={() => setBrowse(false)}
       choose={value => { setDraft(current => ({ ...current, input_directory: value })); setBrowse(false); }} />}
-    {remove && <Confirm title="删除自动化规则" detail={`确定删除“${remove.name}”吗？已创建的任务和运行记录不受影响。`} label="确认删除"
+    {remove && <Confirm title="删除定时同步规则" detail={`确定删除“${remove.name}”吗？已创建的任务和运行记录不受影响。`} label="确认删除"
       onClose={() => setRemove(undefined)} action={removeSchedule} />}
   </section>;
 }
