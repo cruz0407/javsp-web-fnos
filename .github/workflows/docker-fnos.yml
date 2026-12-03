@@ -5,6 +5,15 @@ on:
     branches: [main]
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      browser_deps_primary:
+        description: "临时覆盖 apt 主源（调试回退用；留空使用仓库变量/默认值）"
+        required: false
+        type: string
+      browser_deps_fallbacks:
+        description: "临时覆盖 apt 备用源，空格分隔（留空使用仓库变量/默认值）"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -81,11 +90,27 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      - name: Install frontend browser test dependencies
+        run: npm --prefix frontend ci
+
+      - name: Install Playwright Chromium system dependencies (bounded, fallback sources)
+        env:
+          BROWSER_DEPS_PRIMARY: ${{ github.event.inputs.browser_deps_primary || vars.BROWSER_DEPS_PRIMARY }}
+          BROWSER_DEPS_PRIMARY_SECURITY: ${{ vars.BROWSER_DEPS_PRIMARY_SECURITY }}
+          BROWSER_DEPS_FALLBACKS: ${{ github.event.inputs.browser_deps_fallbacks || vars.BROWSER_DEPS_FALLBACKS }}
+          BROWSER_DEPS_APT_RETRIES: ${{ vars.BROWSER_DEPS_APT_RETRIES }}
+          BROWSER_DEPS_HTTP_TIMEOUT: ${{ vars.BROWSER_DEPS_HTTP_TIMEOUT }}
+          BROWSER_DEPS_UPDATE_TIMEOUT: ${{ vars.BROWSER_DEPS_UPDATE_TIMEOUT }}
+          BROWSER_DEPS_INSTALL_TIMEOUT: ${{ vars.BROWSER_DEPS_INSTALL_TIMEOUT }}
+          BROWSER_DEPS_TOTAL_TIMEOUT: ${{ vars.BROWSER_DEPS_TOTAL_TIMEOUT }}
+        run: bash scripts/install_browser_deps.sh
+
+      - name: Install Playwright Chromium browser
+        run: npm --prefix frontend exec -- playwright install chromium
+
       - name: Verify `/next` and classic UI in the container
         run: |
           docker run --rm --entrypoint sh "$IMAGE" -c '! command -v node && test ! -d /app/frontend && test -s /app/javsp_web/web/assets/next/app.js'
-          npm --prefix frontend ci
-          npm --prefix frontend exec -- playwright install --with-deps chromium
           NEXT_TEST_IMAGE="$IMAGE" npm --prefix frontend run test:browser
 
       - name: Log in to GHCR
