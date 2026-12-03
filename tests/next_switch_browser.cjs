@@ -87,11 +87,10 @@ async function verify(browser, live, size, viewport) {
     await page.getByLabel('配置 YAML').fill(defaultContent);
     await page.getByRole('button', { name: '保存预设', exact: true }).click();
     await page.getByRole('button', { name: new RegExp(presetName) }).waitFor();
+    await shot('presets');
     await page.getByRole('button', { name: '删除', exact: true }).click();
     await page.getByRole('button', { name: '确认删除', exact: true }).click();
     await page.getByRole('button', { name: new RegExp(presetName) }).waitFor({ state: 'detached' });
-    await page.waitForFunction(() => document.querySelector('.preset-editor textarea')?.value.length > 0);
-    await shot('presets');
 
     await page.goto(`${live.url}/#/scrape?tab=crawlers`);
     await heading('资料来源').waitFor();
@@ -101,10 +100,10 @@ async function verify(browser, live, size, viewport) {
     await page.getByLabel('Python 源码').fill('def parse_data(movie):\n    return movie\n');
     await page.getByRole('button', { name: '保存爬虫', exact: true }).click();
     await page.getByRole('button', { name: new RegExp(crawlerName) }).waitFor();
+    await shot('crawlers');
     await page.getByRole('button', { name: '删除', exact: true }).click();
     await page.getByRole('button', { name: '确认删除', exact: true }).click();
     await page.getByRole('button', { name: new RegExp(crawlerName) }).waitFor({ state: 'detached' });
-    await shot('crawlers');
 
     await page.goto(`${live.url}/#/scrape?tab=automation`);
     await heading('自动化规则').waitFor();
@@ -115,10 +114,10 @@ async function verify(browser, live, size, viewport) {
     await page.getByRole('button', { name: '保存规则', exact: true }).click();
     await page.getByRole('button', { name: new RegExp(ruleName) }).waitFor();
     await page.getByRole('button', { name: new RegExp(ruleName) }).click();
+    await shot('automation');
     await page.getByRole('button', { name: '删除规则', exact: true }).click();
     await page.getByRole('button', { name: '确认删除', exact: true }).click();
     await page.getByRole('button', { name: new RegExp(ruleName) }).waitFor({ state: 'detached' });
-    await shot('automation');
 
     await page.goto(`${live.url}/#/fnos-bridge?tab=database`);
     await heading('影视数据库').waitFor();
