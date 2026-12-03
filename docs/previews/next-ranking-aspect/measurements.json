@@ -1,0 +1,218 @@
+[
+  {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "cards": [
+      {
+        "rank": "#1",
+        "card": {
+          "width": 225.59375,
+          "height": 150.390625,
+          "ratio": 1.500051948051948
+        },
+        "image": {
+          "natural": [
+            800,
+            538
+          ],
+          "box": {
+            "width": 223.59375,
+            "height": 148.390625
+          },
+          "fit": "contain"
+        },
+        "missing": false
+      },
+      {
+        "rank": "#2",
+        "card": {
+          "width": 225.59375,
+          "height": 150.390625,
+          "ratio": 1.500051948051948
+        },
+        "image": {
+          "natural": [
+            420,
+            600
+          ],
+          "box": {
+            "width": 223.59375,
+            "height": 148.390625
+          },
+          "fit": "contain"
+        },
+        "missing": false
+      },
+      {
+        "rank": "#3",
+        "card": {
+          "width": 225.609375,
+          "height": 150.40625,
+          "ratio": 1.5
+        },
+        "image": null,
+        "missing": true
+      },
+      {
+        "rank": "#4",
+        "card": {
+          "width": 225.59375,
+          "height": 150.390625,
+          "ratio": 1.500051948051948
+        },
+        "image": {
+          "natural": [
+            800,
+            538
+          ],
+          "box": {
+            "width": 223.59375,
+            "height": 148.390625
+          },
+          "fit": "contain"
+        },
+        "missing": false
+      },
+      {
+        "rank": "#5",
+        "card": {
+          "width": 225.609375,
+          "height": 150.40625,
+          "ratio": 1.5
+        },
+        "image": {
+          "natural": [
+            420,
+            600
+          ],
+          "box": {
+            "width": 223.609375,
+            "height": 148.40625
+          },
+          "fit": "contain"
+        },
+        "missing": false
+      },
+      {
+        "rank": "#6",
+        "card": {
+          "width": 225.59375,
+          "height": 150.390625,
+          "ratio": 1.500051948051948
+        },
+        "image": null,
+        "missing": true
+      }
+    ]
+  },
+  {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "cards": [
+      {
+        "rank": "#1",
+        "card": {
+          "width": 366,
+          "height": 244,
+          "ratio": 1.5
+        },
+        "image": {
+          "natural": [
+            800,
+            538
+          ],
+          "box": {
+            "width": 364,
+            "height": 242
+          },
+          "fit": "contain"
+        },
+        "missing": false
+      },
+      {
+        "rank": "#2",
+        "card": {
+          "width": 366,
+          "height": 244,
+          "ratio": 1.5
+        },
+        "image": {
+          "natural": [
+            420,
+            600
+          ],
+          "box": {
+            "width": 364,
+            "height": 242
+          },
+          "fit": "contain"
+        },
+        "missing": false
+      },
+      {
+        "rank": "#3",
+        "card": {
+          "width": 366,
+          "height": 244,
+          "ratio": 1.5
+        },
+        "image": null,
+        "missing": true
+      },
+      {
+        "rank": "#4",
+        "card": {
+          "width": 366,
+          "height": 244,
+          "ratio": 1.5
+        },
+        "image": {
+          "natural": [
+            800,
+            538
+          ],
+          "box": {
+            "width": 364,
+            "height": 242
+          },
+          "fit": "contain"
+        },
+        "missing": false
+      },
+      {
+        "rank": "#5",
+        "card": {
+          "width": 366,
+          "height": 244,
+          "ratio": 1.5
+        },
+        "image": {
+          "natural": [
+            420,
+            600
+          ],
+          "box": {
+            "width": 364,
+            "height": 242
+          },
+          "fit": "contain"
+        },
+        "missing": false
+      },
+      {
+        "rank": "#6",
+        "card": {
+          "width": 366,
+          "height": 244,
+          "ratio": 1.5
+        },
+        "image": null,
+        "missing": true
+      }
+    ]
+  }
+]
