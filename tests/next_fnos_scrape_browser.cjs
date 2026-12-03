@@ -101,7 +101,7 @@ async function checkEmpty(browser, fixture) {
     await page.getByRole('button', { name: '重试', exact: true }).click();
     await page.getByText('还没有同步记录。可以先试运行查看匹配关系。').waitFor();
     await page.getByText('未找到', { exact: true }).first().waitFor();
-    assert.equal(await page.getByRole('link', { name: /影视数据库/ }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: '影视数据库', exact: true }).count(), 0);
     const tasksRequest = url => url.pathname === '/api/tasks' && url.searchParams.get('view') === 'all';
     await page.route(tasksRequest, route => route.fulfill({ status: 503, json: { detail: '任务暂不可用' } }));
     await page.getByRole('link', { name: '查看刮削任务' }).click();
@@ -128,7 +128,10 @@ async function verify(browser, fixture, size) {
     await authenticate(page, fixture, 'preview-admin');
     await page.goto(`${fixture.url}#/fnos-bridge`);
     await page.getByRole('heading', { name: '路径检查' }).waitFor();
-    await page.getByRole('link', { name: /影视数据库/ }).waitFor();
+    await page.getByRole('button', { name: '影视数据库', exact: true }).click();
+    await page.getByRole('heading', { name: '影视数据库', exact: true }).waitFor();
+    await page.locator('.fnos-database-table tbody tr').first().waitFor();
+    await page.getByRole('button', { name: '状态与结果', exact: true }).click();
     await page.getByText('已找到', { exact: true }).first().waitFor();
     await shot(page, size, 'fnos-bridge');
     if (size === 'desktop') {
