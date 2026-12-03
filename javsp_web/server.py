@@ -30,7 +30,17 @@ from pydantic import BaseModel, Field
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import __version__
-from .auth import SESSION_COOKIE, create_session, current_user, remove_session, require_admin
+from .auth import (
+    HTTP_SESSION_COOKIE,
+    SESSION_COOKIES,
+    SESSION_COOKIE,
+    create_session,
+    current_user,
+    current_user_for,
+    remove_session,
+    require_admin,
+    session_cookie_name,
+)
 from .path_browse import PathBrowseError, browse_directory
 from .path_history_api import router as path_history_router
 from .scrape_status_api import router as scrape_status_router
@@ -528,14 +538,18 @@ def login(body: LoginBody, response: Response, request: Request) -> dict:
         if not user or not verify_password(body.password, user["password"]):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="用户名或密码错误")
         attempt.success = True
-    response.set_cookie(SESSION_COOKIE, create_session(user), httponly=True, secure=secure, samesite="lax", max_age=43200)
+    response.set_cookie(session_cookie_name(secure), create_session(user), httponly=True, secure=secure, samesite="lax", max_age=43200)
     return {"username": user["username"], "role": user.get("role", "operator")}
 
 
 @app.post("/api/auth/logout")
-def logout(response: Response, request: Request, cookie_token: str | None = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
-    remove_session(cookie_token)
-    response.delete_cookie(SESSION_COOKIE, httponly=True, secure=login_context(request)[1], samesite="lax")
+def logout(response: Response, request: Request) -> dict:
+    for name in SESSION_COOKIES:
+        remove_session(request.cookies.get(name))
+    # Deleting the Secure name over HTTP is ignored by browsers, so an HTTP logout
+    # cannot disturb the HTTPS session; the HTTP cookie is cleared either way.
+    response.delete_cookie(SESSION_COOKIE, httponly=True, secure=True, samesite="lax")
+    response.delete_cookie(HTTP_SESSION_COOKIE, httponly=True, secure=False, samesite="lax")
     return {"ok": True}
 
 
@@ -2424,7 +2438,7 @@ async def google_cover_browser(task_id: str, websocket: WebSocket) -> None:
     def allowed():
         if not origin_allowed(websocket.headers.get('origin'), websocket.headers.get('host')): return False
         try:
-            current_user(websocket.cookies.get(SESSION_COOKIE))
+            current_user_for(websocket)
             return google_captcha_browser_active(task_id)
         except HTTPException:
             return False

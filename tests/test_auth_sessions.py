@@ -46,11 +46,12 @@ class SessionTests(unittest.TestCase):
         storage.upsert_user('bob','bob-password','operator')
         self.ns = handlers()
         app = FastAPI()
-        for method, path, function in [('post','/login','login'),('get','/me','me'),
+        for method, path, function in [('post','/login','login'),('post','/logout','logout'),('get','/me','me'),
                                        ('put','/users/{username}','update_user'),('delete','/users/{username}','remove_user')]:
             getattr(app,method)(path)(self.ns[function])
         app.websocket('/browser/{task_id}')(self.ns['google_cover_browser'])
         self.client = self.enterContext(TestClient(app))
+        self.https = self.enterContext(TestClient(app, base_url='https://testserver'))
 
     def token(self, username='alice'):
         return auth.create_session(storage.find_user(username))
@@ -69,7 +70,7 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(response.status_code,200)
         for token in tokens:
             self.assert_rejected(token)
-        self.assertEqual(auth.current_user(bob)['username'],'bob')
+        self.assertEqual(auth.authenticate(bob)['username'],'bob')
         self.assertEqual(self.client.post('/login',json={'username':'alice','password':'old-password'}).status_code,401)
         self.assertEqual(self.client.post('/login',json={'username':'alice','password':'new-password'}).status_code,200)
         self.assertEqual(self.client.get('/me').status_code,200)
@@ -106,7 +107,7 @@ class SessionTests(unittest.TestCase):
                 next(u for u in users if u['username']=='alice')['display_name']='A'
                 storage._write_json(storage.USERS_FILE,users)
         storage.upsert_user('alice',None,'operator')
-        self.assertEqual(auth.current_user(token)['username'],'alice')
+        self.assertEqual(auth.authenticate(token)['username'],'alice')
         for item in storage.list_users():
             self.assertNotIn('user_id',item)
             self.assertNotIn('auth_version',item)
@@ -132,6 +133,87 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(first['comment_token'],'private-comment-proof')
         self.assertTrue(first['user_id'])
         self.assertTrue(first['auth_version'])
+
+    def cookie(self, response, name):
+        for header in response.headers.get_list('set-cookie'):
+            if header.startswith(name + '='):
+                return header
+        self.fail(f'{name} missing from {response.headers.get_list("set-cookie")}')
+
+    def test_login_writes_only_the_cookie_name_for_its_scheme(self):
+        http = self.client.post('/login', json={'username':'alice','password':'old-password'})
+        self.assertEqual(http.status_code, 200)
+        headers = http.headers.get_list('set-cookie')
+        self.assertTrue(any(h.startswith(auth.HTTP_SESSION_COOKIE + '=') for h in headers))
+        self.assertFalse(any(h.startswith(auth.SESSION_COOKIE + '=') for h in headers))
+        self.assertTrue(all('Secure' not in h for h in headers))
+        https = self.https.post('/login', json={'username':'alice','password':'old-password'})
+        self.assertEqual(https.status_code, 200)
+        headers = https.headers.get_list('set-cookie')
+        self.assertTrue(any(h.startswith(auth.SESSION_COOKIE + '=') for h in headers))
+        self.assertFalse(any(h.startswith(auth.HTTP_SESSION_COOKIE + '=') for h in headers))
+        self.assertIn('Secure', self.cookie(https, auth.SESSION_COOKIE))
+
+    def test_each_scheme_reads_its_cookie_and_secure_wins_when_both_arrive(self):
+        alice, bob = self.token('alice'), self.token('bob')
+        response = self.client.get('/me', headers={'Cookie': auth.HTTP_SESSION_COOKIE + '=' + bob})
+        self.assertEqual(response.json()['username'], 'bob')
+        response = self.client.get('/me', headers={'Cookie': auth.SESSION_COOKIE + '=' + alice})
+        self.assertEqual(response.json()['username'], 'alice')
+        both = '; '.join((auth.SESSION_COOKIE + '=' + alice, auth.HTTP_SESSION_COOKIE + '=' + bob))
+        response = self.https.get('/me', headers={'Cookie': both})
+        self.assertEqual(response.json()['username'], 'alice')
+        response = self.client.get('/me', headers={'Cookie': both})
+        self.assertEqual(response.json()['username'], 'bob')
+        response = self.https.get('/me', headers={'Cookie': auth.HTTP_SESSION_COOKIE + '=' + bob})
+        self.assertEqual(response.json()['username'], 'bob')
+
+    def test_http_login_keeps_the_https_session_alive(self):
+        https = self.https.post('/login', json={'username':'alice','password':'old-password'})
+        secure_token = self.cookie(https, auth.SESSION_COOKIE).split(';', 1)[0].split('=', 1)[1]
+        http = self.client.post('/login', json={'username':'alice','password':'old-password'})
+        http_token = self.cookie(http, auth.HTTP_SESSION_COOKIE).split(';', 1)[0].split('=', 1)[1]
+        self.assertNotEqual(secure_token, http_token)
+        self.assertIn(secure_token, auth._sessions)
+        self.assertIn(http_token, auth._sessions)
+        secure_me = self.https.get('/me', headers={'Cookie': auth.SESSION_COOKIE + '=' + secure_token})
+        self.assertEqual(secure_me.status_code, 200)
+        http_me = self.client.get('/me', headers={'Cookie': auth.HTTP_SESSION_COOKIE + '=' + http_token})
+        self.assertEqual(http_me.status_code, 200)
+
+    def test_logout_deletes_both_names_and_revokes_every_presented_session(self):
+        secure_token, http_token = self.token(), self.token()
+        both = '; '.join((auth.SESSION_COOKIE + '=' + secure_token, auth.HTTP_SESSION_COOKIE + '=' + http_token))
+        response = self.https.post('/logout', headers={'Cookie': both})
+        self.assertEqual(response.status_code, 200)
+        headers = response.headers.get_list('set-cookie')
+        secure_delete = self.cookie(response, auth.SESSION_COOKIE)
+        http_delete = self.cookie(response, auth.HTTP_SESSION_COOKIE)
+        self.assertIn('Max-Age=0', secure_delete)
+        self.assertIn('Secure', secure_delete)
+        self.assertIn('Max-Age=0', http_delete)
+        self.assertNotIn('Secure', http_delete)
+        self.assertEqual(len(headers), 2)
+        self.assertNotIn(secure_token, auth._sessions)
+        self.assertNotIn(http_token, auth._sessions)
+
+    def test_http_logout_cannot_revoke_a_secure_session_it_cannot_see(self):
+        secure_token, http_token = self.token(), self.token()
+        response = self.client.post('/logout', headers={'Cookie': auth.HTTP_SESSION_COOKIE + '=' + http_token})
+        self.assertIn('Max-Age=0', self.cookie(response, auth.SESSION_COOKIE))
+        self.assertNotIn(http_token, auth._sessions)
+        self.assertIn(secure_token, auth._sessions)
+
+    def test_websocket_authenticates_with_the_http_named_cookie(self):
+        seen = []
+        async def fake_forward(websocket, allowed):
+            seen.append(allowed())
+            await websocket.accept()
+        token = self.token()
+        with patch('javsp_web.vnc_proxy.forward_vnc', fake_forward):
+            with self.client.websocket_connect('/browser/test', headers={'Cookie': auth.HTTP_SESSION_COOKIE + '=' + token}):
+                pass
+        self.assertEqual(seen, [True])
 
     def test_expired_logged_out_and_legacy_sessions_are_rejected(self):
         token = self.token()
