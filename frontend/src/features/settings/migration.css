@@ -1,0 +1,52 @@
+.migration-page { min-width: 0; overflow-wrap: anywhere; }
+.migration-page .page-heading { flex-wrap: wrap; }
+.migration-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
+.migration-stack { display: grid; gap: 12px; min-width: 0; }
+.migration-page .migration-stack:disabled { opacity: .75; }
+.migration-page fieldset, .migration-form fieldset { min-inline-size: 0; padding: 12px; border: 1px solid var(--line); border-radius: 9px; margin: 0; }
+.migration-page form > fieldset.migration-stack { padding: 0; border: 0; }
+.migration-section { scroll-margin-top: 75px; }
+.migration-section > summary { font-size: 16px; font-weight: 650; }
+.migration-page [aria-current='page'], .migration-page button[aria-pressed='true'] { background: var(--selected); border-color: var(--accent); color: var(--accent); }
+.migration-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.migration-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.migration-item > * { min-width: 0; }
+.migration-item:last-child { border-bottom: 0; }
+.migration-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.migration-metrics > div { display: grid; gap: 6px; padding: 12px; background: var(--rail); border-radius: 9px; }
+.migration-metrics dt { color: var(--muted); font-size: 12px; }
+.migration-metrics dd { margin: 0; font-size: clamp(13px, 2vw, 18px); font-weight: 650; }
+.migration-table { overflow: auto; max-width: 100%; }
+.migration-table table { width: 100%; border-collapse: collapse; }
+.migration-table :is(th, td) { padding: 10px 8px; border-bottom: 1px solid var(--line); text-align: start; white-space: nowrap; }
+.migration-table tbody th { white-space: normal; min-width: 180px; }
+.migration-table progress { display: block; width: 90px; height: 6px; accent-color: var(--accent); }
+.migration-mobile-list { display: none; }
+.migration-chat { display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); align-items: start; gap: 14px; }
+.migration-chat > .panel { margin: 0; }
+.migration-history { max-height: 380px; overflow: auto; }
+.migration-chat .migration-history-toggle { display: none; }
+.migration-history .button { justify-content: flex-start; white-space: normal; text-align: left; }
+.migration-turn { display: grid; gap: 8px; padding: 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); min-width: 0; }
+.migration-turn .ai-markdown > * + * { margin-top: 8px; }
+.migration-turn .ai-code-block { background: var(--rail); border-radius: 8px; padding: 10px; }
+.migration-turn .ai-code-heading { display: flex; justify-content: space-between; gap: 8px; }
+.migration-turn .ai-code-heading button { background: var(--surface); color: inherit; border: 1px solid var(--line); border-radius: 6px; }
+.migration-turn-user { justify-self: end; max-width: 90%; background: var(--selected); }
+.migration-turn-body { white-space: pre-wrap; }
+.migration-turn details { padding: 8px; background: var(--rail); border-radius: 8px; }
+.migration-turn .button { justify-self: start; }
+.migration-log { max-height: min(58vh, 620px); overflow: auto; padding: 2px; min-height: 130px; }
+.migration-form { display: grid; gap: 12px; overflow-wrap: anywhere; }
+.migration-config { font-family: ui-monospace, monospace; }
+@media (max-width: 760px) {
+  .migration-chat { grid-template-columns: minmax(0, 1fr); }
+  .migration-history { max-height: 180px; }
+  .migration-chat .migration-history-toggle { display: inline-flex; }
+  .migration-chat .migration-history-controls:not(.migration-history-open) { display: none; }
+  .migration-table { display: none; }
+  .migration-mobile-list { display: grid; gap: 10px; }
+  .migration-mobile-list article { border: 1px solid var(--line); border-radius: 9px; padding: 12px; }
+  .migration-mobile-list article > * + * { margin-top: 8px; }
+  .migration-mobile-list progress { width: 100%; height: 7px; accent-color: var(--accent); }
+}
