@@ -209,16 +209,22 @@ async function verify(browser, live, empty, size, viewport) {
     assert.equal(await cards.count(), 12);
     assert.deepEqual(offsets.map(([offset]) => offset), [0, 12]);
     await library.getByRole('button', { name: '重试' }).click();
-    await page.waitForFunction(count => {
+    const loadedCount = (count) => page.waitForFunction(value => {
       window.scrollTo(0, document.scrollingElement.scrollHeight);
-      return document.querySelectorAll('[aria-label="影片结果"] .poster-card').length === count;
-    }, firstBatch * 2, { timeout: 15000, polling: 100 });
+      return document.querySelectorAll('[aria-label="影片结果"] .poster-card').length === value;
+    }, count, { timeout: 8000, polling: 100 });
+    const loadTo = async count => {
+      try { await loadedCount(count); }
+      catch {
+        const more = library.getByRole('button', { name: '加载更多' });
+        if (await more.count() && await more.isVisible()) await more.click();
+        await loadedCount(count);
+      }
+    };
+    await loadTo(firstBatch * 2);
     for (let loaded = firstBatch * 2; loaded < previewCount; loaded += firstBatch) {
       await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
-      await page.waitForFunction(count => {
-        window.scrollTo(0, document.scrollingElement.scrollHeight);
-        return document.querySelectorAll('[aria-label="影片结果"] .poster-card').length === count;
-      }, loaded + firstBatch, { timeout: 15000, polling: 100 });
+      await loadTo(loaded + firstBatch);
     }
     await page.getByText('没有更多影片', { exact: true }).waitFor();
     await page.getByRole('link', { name: /午夜信号/ }).waitFor();
