@@ -24,7 +24,7 @@ import requests
 import yaml
 from croniter import croniter
 from fastapi import Body, Cookie, Depends, FastAPI, File, UploadFile, HTTPException, Query, Request, Response, WebSocket, status
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.gzip import GZipMiddleware
@@ -2480,6 +2480,26 @@ def remove_task(task_id: str, _: dict = Depends(current_user)) -> dict:
     if not delete_task(task_id):
         raise HTTPException(status_code=400, detail="任务不存在或仍在运行，请先停止任务")
     return {"ok": True}
+
+
+NEXT_SPA_PATHS = frozenset({
+    'library', 'film', 'discover', 'rankings', 'subscriptions', 'image-search',
+    'organize', 'task', 'downloads', 'ai-scrape', 'settings', 'fnos-bridge',
+    'scrape', 'presets', 'crawlers', 'automation', 'crawler-config',
+    'auto-scrape', 'overview', 'dashboard', 'tasks',
+})
+NEXT_SPA_PREFIXES = ('film/', 'organize/', 'task/')
+
+
+# Registered last: only known client routes become the React shell; unknown paths and
+# /api, /assets, /classic, /login, /health keep their existing 404 or handler.
+@app.get('/{path:path}', include_in_schema=False)
+def next_spa_fallback(path: str, request: Request) -> RedirectResponse:
+    normalized = path.strip('/')
+    if normalized not in NEXT_SPA_PATHS and not normalized.startswith(NEXT_SPA_PREFIXES):
+        raise HTTPException(status_code=404, detail='页面不存在')
+    query = f'?{request.url.query}' if request.url.query else ''
+    return RedirectResponse(f'/#/{normalized}{query}', status_code=307, headers={'Cache-Control': 'no-store'})
 
 
 def _bind_listener(host: str, port: int, label: str):

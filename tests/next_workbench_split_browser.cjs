@@ -51,6 +51,19 @@ async function verify(browser, live, size, viewport) {
 
   try {
     await login('preview-admin');
+    for (const [route, title, expected] of [
+      ['/presets', '刮削预设', '#/presets'],
+      ['/crawlers', '资料来源', '#/crawlers'],
+      ['/scrape?tab=tasks', '任务与进度', '#/scrape?tab=tasks'],
+    ]) {
+      await page.goto(live.url + route);
+      await heading(title).waitFor();
+      assert.equal(hash(), expected, `${route} boots the React page at ${expected}`);
+    }
+    const classic = await page.request.get(`${live.url}/classic`);
+    assert.match(await classic.text(), /data-view="scrape"/);
+    assert.equal((await page.request.get(`${live.url}/api/not-a-route`)).status(), 404);
+    assert.equal((await page.request.get(`${live.url}/assets/next/app.js`)).status(), 200);
     await page.goto(`${live.url}/#/scrape`);
     await heading('整理与刮削').waitFor();
     await page.getByRole('heading', { name: '新建与检查', exact: true }).waitFor();
