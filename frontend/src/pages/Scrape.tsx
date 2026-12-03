@@ -3,11 +3,10 @@ import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { errorMessage, post } from '../api';
-import { scrapeTaskPage } from '../features/scrape/model';
-import { OrganizeForm } from '../organize/OrganizeForm';
+import { imageLabel, scrapeTaskPage } from '../features/scrape/model';
 import { useApi } from '../query';
 import type { TaskList } from '../types';
-import { Button, Failure, Header, State, stateLabel, taskRoute } from '../ui';
+import { Button, Failure, State, stateLabel, taskRoute } from '../ui';
 import { Confirm } from '../features/settings/controls';
 import '../features/scrape/scrape.css';
 
@@ -54,6 +53,15 @@ export function ScrapeQueue() {
     } catch (error) { setActionMessage(errorMessage(error)); }
     finally { setActionBusy(''); }
   }
+  async function retryImages(id: string) {
+    setActionBusy(`images-${id}`); setActionMessage('');
+    try {
+      await post(`/api/tasks/${encodeURIComponent(id)}/images/retry`);
+      setActionMessage('已提交图片重试，进度会随任务刷新。');
+      await query.refetch();
+    } catch (error) { setActionMessage(errorMessage(error)); }
+    finally { setActionBusy(''); }
+  }
   async function clearTasks() {
     if (!clear) return;
     setActionBusy(clear); setActionMessage('');
@@ -64,8 +72,8 @@ export function ScrapeQueue() {
     finally { setActionBusy(''); }
   }
 
-  return <section className="panel scrape-queue" aria-labelledby="scrape-queue-title">
-    <div className="scrape-heading"><div><h2 id="scrape-queue-title">任务与进度</h2><p>手动、定时和下载联动任务。</p></div>
+  return <section className="panel scrape-queue" aria-label="任务与进度">
+    <div className="scrape-heading"><div><h2>任务列表</h2><p>手动、定时和下载联动任务。</p></div>
       <div className="actions"><Button disabled={actionBusy !== ''} onClick={() => setClear('completed')}>清理已完成</Button>
         <Button disabled={actionBusy !== ''} onClick={() => setClear('failed')}>清理失败</Button>
         <Button disabled={query.isFetching} onClick={() => void query.refetch()}><RefreshCw size={16} aria-hidden />刷新任务</Button></div></div>
@@ -87,18 +95,35 @@ export function ScrapeQueue() {
       {page.warnings?.map((warning, index) => <p key={index} className="notice">{typeof warning === 'string' ? warning : warning.error || warning.message || warning.name}</p>)}
       {!page.items.length ? <State title={status || search ? '没有符合条件的任务' : '暂无刮削任务'}
         detail={status || search ? '更改筛选条件后再查看。' : '检查路径并提交扫描后，任务会显示在这里。'} /> : <>
-        <ul className="scrape-tasks">{page.items.map(task => <li key={task.id}>
-          <div className="scrape-task-main"><Link to={taskRoute(task.id)}>
-            <div className="scrape-heading"><strong>{task.name || task.file_name || task.id}</strong>
-              <span className={`chip${task.status === 'failed' ? ' warning' : ''}`}>{stateLabel(task.status)}</span></div>
-            <small>{sources[task.source || 'manual'] ?? task.source}{task.task_type === 'scan' ? ' · 扫描' : task.task_type === 'artwork_repair' ? ' · 补图' : ''}{task.preset_name ? ` · ${task.preset_name}` : ''}</small>
-            {task.error && <p className="error-text">{task.error}</p>}
-          </Link>
-          <div className="actions">
-            {['failed', 'cancelled'].includes(task.status) && <Button disabled={actionBusy !== ''} onClick={() => void taskAction(task.id, 'retry')}>重试</Button>}
-            {['queued', 'running'].includes(task.status) && <Button disabled={actionBusy !== ''} onClick={() => void taskAction(task.id, 'cancel')}>取消</Button>}
-          </div></div>
-        </li>)}</ul>
+        <ul className="scrape-tasks">{page.items.map(task => {
+          const images = task.progress?.images;
+          const stills = Object.entries(images?.fanart_results ?? {}).sort(([left], [right]) => Number(left) - Number(right));
+          const imageErrors = images?.errors ?? [];
+          const hasImageProgress = task.task_type !== 'scan' && Boolean(images?.cover_status || images?.fanart_total || stills.length || imageErrors.length);
+          return <li key={task.id}>
+            <div className="scrape-task-main"><Link to={taskRoute(task.id)}>
+              <div className="scrape-heading"><strong>{task.name || task.file_name || task.id}</strong>
+                <span className={`chip${task.status === 'failed' ? ' warning' : ''}`}>{stateLabel(task.status)}</span></div>
+              <small>{sources[task.source || 'manual'] ?? task.source}{task.task_type === 'scan' ? ' · 扫描' : task.task_type === 'artwork_repair' ? ' · 补图' : ''}{task.preset_name ? ` · ${task.preset_name}` : ''}</small>
+              {task.error && <p className="error-text">{task.error}</p>}
+            </Link>
+            {hasImageProgress && <div className="scrape-progress">
+              {images?.cover_status && <span>封面 {imageLabel(images.cover_status)} · 剧照 {images.fanart_done ?? 0}/{images.fanart_total ?? 0}</span>}
+              {!!stills.length && <details><summary>逐张进度</summary><ol className="scrape-image-list">
+                {stills.map(([index, item]) => <li key={index}>第 {index} 张 · {imageLabel(item.status)}{item.error ? `（${item.error}）` : ''}</li>)}
+              </ol></details>}
+              {!!imageErrors.length && <ul className="error-text scrape-image-list">
+                {imageErrors.map(({ error, kind, current }, index) => <li key={`${kind}-${current}-${index}`}>{error}</li>)}
+              </ul>}
+            </div>}
+            <div className="actions">
+              {['failed', 'cancelled'].includes(task.status) && <Button disabled={actionBusy !== ''} onClick={() => void taskAction(task.id, 'retry')}>重试</Button>}
+              {['queued', 'running'].includes(task.status) && <Button disabled={actionBusy !== ''} onClick={() => void taskAction(task.id, 'cancel')}>取消</Button>}
+              {(task.image_retry_available || task.image_retry_running) && <Button disabled={actionBusy !== '' || task.image_retry_running} onClick={() => void retryImages(task.id)}>
+                {task.image_retry_running ? '正在重试图片…' : '重试失败图片'}</Button>}
+            </div></div>
+          </li>;
+        })}</ul>
         {paging && <div className="scrape-heading scrape-pagination">
           <small>第 {paging.first}–{paging.last} 条，共 {page.total} 条</small>
           <div className="actions"><Button disabled={paging.previous === undefined} onClick={() => setOffset(paging.previous!)}>上一页</Button>
@@ -109,23 +134,4 @@ export function ScrapeQueue() {
     {clear && <Confirm title={clear === 'completed' ? '清理已完成任务' : '清理失败任务'} label="确认清理" onClose={() => setClear(undefined)} action={clearTasks}
       detail={clear === 'completed' ? '将删除已完成的扫描与图片修复记录，不会删除已整理文件。' : '将删除失败任务记录，不会删除源文件或已生成资料。'} />}
   </section>;
-}
-
-export default function Scrape({ canManage = false }: { canManage?: boolean }) {
-  return <div className="scrape-page">
-    <Header title="刮削" description="检查视频和 NFO，提交现有刮削流程，跟踪每项任务。" />
-    <div className="actions scrape-links">
-      <Link className="button" to="/organize">整理记录</Link>
-      <Link className="button" to="/fnos-bridge">飞牛同步</Link>
-      <Link className="button" to="/scrape?tab=presets">管理预设</Link>
-      {canManage && <><Link className="button" to="/scrape?tab=automation">自动化规则</Link><Link className="button" to="/scrape?tab=crawlers">资料来源</Link></>}
-    </div>
-    <div className="organize-layout scrape-layout">
-      <div className="scrape-form">
-        <OrganizeForm />
-        <p className="notice">有人工编辑的有效 NFO 时，请保持智能增量开启。关闭增量后，重新刮削可能替换人工资料。</p>
-      </div>
-      <ScrapeQueue />
-    </div>
-  </div>;
 }

@@ -5,12 +5,7 @@ import { errorMessage, post, request, taskUrl } from '../api';
 import { activeTask, client, useTask } from '../query';
 import type { Decision, Task } from '../types';
 import { Button, Facts, Failure, Modal, State, filmRoute, leaf, list, metadata, stateLabel } from '../ui';
-
-const imageLabels: Record<string, string> = {
-  pending: '等待处理', downloading: '下载中', running: '处理中', completed: '已保存', done: '已保存',
-  failed: '失败', duplicate: '已剔除 · 重复图片', rolled_back: '已回滚', skipped: '已跳过',
-};
-const imageLabel = (status?: string) => status ? imageLabels[status] || status : '无进度记录';
+import { imageLabel } from '../features/scrape/model';
 export function refreshRecords() {
   return client.invalidateQueries({ predicate: query => typeof query.queryKey[0] === 'string' && /^\/api\/tasks\?view=(manual|overview)&/.test(query.queryKey[0]) });
 }

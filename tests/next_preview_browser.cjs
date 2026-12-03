@@ -338,7 +338,7 @@ async function verify(browser, live, empty, size, viewport) {
     await player.close();
 
     await navigate('整理与刮削');
-    await page.getByRole('button', { name: '新建与检查', exact: true }).click();
+    await page.getByRole('heading', { name: '新建与检查', exact: true }).waitFor();
     const source = page.getByLabel('源路径');
     await source.fill(`${live.fixture}/incoming`);
     await page.getByRole('button', { name: '检查路径' }).click();
@@ -373,8 +373,8 @@ async function verify(browser, live, empty, size, viewport) {
       await shot('scan');
     }
     await page.goto(`${live.url}/next#task/preview-001`);
-    await page.getByText('第 4 张 · 已剔除 · 重复图片').waitFor();
-    if (size === 'mobile') await page.getByText('图片进度', { exact: true }).scrollIntoViewIfNeeded();
+    await page.locator('.task-detail').getByText('第 4 张 · 已剔除 · 重复图片').waitFor();
+    if (size === 'mobile') await page.locator('.task-detail').getByText('图片进度', { exact: true }).scrollIntoViewIfNeeded();
     await shot('task');
 
     await page.goto(`${live.url}/next#/task/preview-conflict`);

@@ -66,10 +66,10 @@ async function verify(browser, live, size, viewport) {
     await shot('classic');
     await page.goto(`${live.url}/#/organize`);
     await heading('整理与刮削').waitFor();
-    await page.getByRole('button', { name: '新建与检查', exact: true }).click();
+    await page.getByRole('heading', { name: '新建与检查', exact: true }).waitFor();
     await page.getByLabel('源路径').waitFor();
     await shot('workbench-new');
-    await page.getByRole('button', { name: '任务与进度', exact: true }).click();
+    await page.goto(`${live.url}/#/scrape?tab=tasks`);
     await page.getByRole('heading', { name: '任务与进度', exact: true }).waitFor();
     await shot('workbench');
     assert.deepEqual(errors, []);
@@ -106,9 +106,9 @@ async function verify(browser, live, size, viewport) {
     await page.getByRole('button', { name: new RegExp(crawlerName) }).waitFor({ state: 'detached' });
 
     await page.goto(`${live.url}/#/scrape?tab=automation`);
-    await heading('自动化规则').waitFor();
+    await heading('定时同步').waitFor();
     const ruleName = `预览定时 ${Date.now()}`;
-    await page.getByRole('button', { name: '新建规则', exact: true }).click();
+    await page.getByRole('button', { name: '新建定时规则', exact: true }).click();
     await page.getByLabel('规则名称').fill(ruleName);
     await page.getByLabel('扫描目录').fill(path.join(live.fixture, 'media'));
     await page.getByRole('button', { name: '保存规则', exact: true }).click();

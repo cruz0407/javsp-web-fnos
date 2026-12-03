@@ -1,7 +1,3 @@
-.scrape-page { overflow-wrap: anywhere; min-width: 0; }
-.scrape-links { margin-bottom: 14px; }
-.scrape-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
-.scrape-form > .notice { margin-top: 12px; }
 .scrape-heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; }
 .scrape-queue .filter-bar label:first-child { flex: 1 1 170px; }
 .scrape-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
@@ -17,9 +13,6 @@
 .scrape-tasks a:hover { border-color: var(--accent); }
 .scrape-tasks p { margin-top: 4px; }
 .scrape-pagination { align-items: center; }
-@media (max-width: 960px) {
-  .scrape-layout { grid-template-columns: minmax(0, 1fr); }
-}
 @media (max-width: 400px) {
   .scrape-queue .filter-bar label:first-child { flex-basis: 100%; }
 }
