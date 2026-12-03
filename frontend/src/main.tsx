@@ -14,6 +14,8 @@ const Library = lazy(() => import('./pages/Library'));
 const Film = lazy(() => import('./pages/Film'));
 const Organize = lazy(() => import('./pages/Organize'));
 const Workbench = lazy(() => import('./pages/Workbench'));
+const Presets = lazy(() => import('./pages/Presets'));
+const Sources = lazy(() => import('./pages/Sources'));
 const Explore = lazy(() => import('./pages/Explore'));
 const Subscriptions = lazy(() => import('./pages/Subscriptions'));
 const ImageSearch = lazy(() => import('./pages/ImageSearch'));
@@ -66,7 +68,9 @@ function Layout({ user, signOut }: { user: User; signOut: () => void }) {
   const drawer = useRef<HTMLDialogElement>(null);
   const isFilm = Boolean(useMatch('/film/:id'));
   const isTask = Boolean(useMatch('/task/:id'));
-  const active = isFilm ? '/library' : isTask || location.pathname.startsWith('/organize') ? '/scrape' : location.pathname.split('/').slice(0, 2).join('/');
+  const active = isFilm ? '/library'
+    : isTask || location.pathname.startsWith('/organize') || location.pathname === '/presets' || location.pathname === '/crawlers' ? '/scrape'
+      : location.pathname.split('/').slice(0, 2).join('/');
   const page = links.find(link => link.to === active)?.name;
   const accessible = links.filter(link => !link.admin || user.role === 'admin');
   const lastPath = useRef(location.pathname);
@@ -154,10 +158,10 @@ function App() {
       <Route path="settings" element={<Settings user={session.data} />} />
       <Route path="fnos-bridge" element={<FnosBridge canManage={session.data.role === 'admin'} />} />
       <Route path="scrape" element={<Workbench defaultTab="tasks" canManage={session.data.role === 'admin'} />} />
-      <Route path="presets" element={<Navigate to="/scrape?tab=presets" replace />} />
+      <Route path="presets" element={<Presets canManage={session.data.role === 'admin'} />} />
+      <Route path="crawlers" element={<Sources canManage={session.data.role === 'admin'} />} />
       <Route path="automation" element={<Navigate to="/scrape?tab=automation" replace />} />
-      <Route path="crawlers" element={<Navigate to="/scrape?tab=crawlers" replace />} />
-      <Route path="crawler-config" element={<Navigate to="/scrape?tab=crawlers" replace />} />
+      <Route path="crawler-config" element={<Navigate to="/crawlers" replace />} />
       <Route path="auto-scrape" element={<Navigate to="/scrape?tab=automation" replace />} />
       <Route path="overview" element={<Navigate to="/library" replace />} />
       <Route path="dashboard" element={<Navigate to="/scrape?tab=tasks" replace />} />

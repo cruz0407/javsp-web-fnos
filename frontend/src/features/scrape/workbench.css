@@ -9,11 +9,7 @@
   background: var(--selected); border: 1px solid #6b4139; color: var(--accent); font-weight: 700;
 }
 .workbench-form { max-width: 980px; }
-.workbench-settings { display: grid; gap: 14px; margin-top: 2px; }
-.workbench-settings-title { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; font-weight: 600; }
-.workbench-settings-title::after { content: ''; flex: 1; height: 1px; background: var(--line); }
-.workbench-anchor { scroll-margin-top: 18px; }
-.workbench-anchor > .panel { margin-top: 0; }
+.workbench-links { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .schedule-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: start; }
 .schedule-row > .button:last-child { min-height: 34px; padding-inline: 10px; }
 .schedule-runs { display: grid; gap: 7px; padding: 0; list-style: none; }
@@ -27,5 +23,6 @@
   .workbench-section-head { gap: 9px; padding-bottom: 8px; }
   .workbench-section-head h2 { font-size: 18px; }
   .workbench-step { width: 28px; height: 28px; }
-  .workbench-section, .workbench-anchor { scroll-margin-top: 74px; }
+  .workbench-section { scroll-margin-top: 74px; }
+  .workbench-links { justify-content: flex-start; }
 }

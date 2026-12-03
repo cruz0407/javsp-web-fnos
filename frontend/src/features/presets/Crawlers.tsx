@@ -90,7 +90,7 @@ export function Crawlers({ canManage }: { canManage: boolean }) {
   if (catalog.isError) return <Failure title="爬虫配置加载失败" error={catalog.error} retry={catalog.refetch} />;
   if (!catalog.data) return <State title="正在读取爬虫配置" mode="loading" />;
   return <section className="panel crawler-manager" aria-label="资料来源">
-    <div className="section-heading"><div><h2>资料来源</h2><p>维护内置与自定义爬虫。实际启用哪些来源由刮削预设决定。</p></div>
+    <div className="section-heading"><div><h2>爬虫与来源</h2><p>维护内置与自定义爬虫。实际启用哪些来源由刮削预设决定。</p></div>
       {canManage && <Button onClick={startNew}><Plus size={16} aria-hidden />新建自定义爬虫</Button>}</div>
     <div className="preset-layout">
       <div>

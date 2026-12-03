@@ -55,8 +55,11 @@ async function verify(browser, live, size, viewport) {
     await heading('权限不足').waitFor();
     await page.goto(`${live.url}/#/presets`);
     await heading('刮削预设').waitFor();
-    assert.equal(new URL(page.url()).hash, '#/scrape?tab=presets');
+    assert.equal(new URL(page.url()).hash, '#/presets');
     assert.equal(await page.getByRole('button', { name: '保存预设', exact: true }).count(), 0);
+    await page.goto(`${live.url}/#/crawler-config`);
+    await heading('权限不足').waitFor();
+    assert.equal(new URL(page.url()).hash, '#/crawlers');
     await page.goto(`${live.url}/#/overview`);
     await heading('影片库').waitFor();
     assert.equal(new URL(page.url()).hash, '#/library');
@@ -76,8 +79,21 @@ async function verify(browser, live, size, viewport) {
 
     await page.context().clearCookies();
     await login('preview-admin');
+    await page.goto(`${live.url}/#/scrape`);
+    await heading('整理与刮削').waitFor();
+    await page.getByRole('link', { name: '刮削预设', exact: true }).click();
+    await heading('刮削预设').waitFor();
+    assert.equal(new URL(page.url()).hash, '#/presets');
+    await page.getByRole('link', { name: '返回工作台', exact: true }).click();
+    await heading('整理与刮削').waitFor();
+    assert.equal(new URL(page.url()).hash, '#/scrape');
+    await page.getByRole('link', { name: '刮削预设', exact: true }).click();
+    await heading('刮削预设').waitFor();
+    await page.goBack();
+    await heading('整理与刮削').waitFor();
     await page.goto(`${live.url}/#/scrape?tab=presets`);
     await heading('刮削预设').waitFor();
+    assert.equal(new URL(page.url()).hash, '#/presets');
     await page.getByLabel('预设名称').waitFor();
     await page.getByLabel('配置来源').selectOption('yaml');
     await page.getByLabel('配置 YAML').waitFor();
@@ -97,6 +113,11 @@ async function verify(browser, live, size, viewport) {
     await page.getByRole('button', { name: new RegExp(presetName) }).waitFor({ state: 'detached' });
 
     await page.goto(`${live.url}/#/scrape?tab=crawlers`);
+    await heading('资料来源').waitFor();
+    assert.equal(new URL(page.url()).hash, '#/crawlers');
+    await page.getByRole('link', { name: '返回工作台', exact: true }).click();
+    await heading('整理与刮削').waitFor();
+    await page.goto(`${live.url}/#/crawlers`);
     await heading('资料来源').waitFor();
     const crawlerName = `preview_probe_${Date.now()}`;
     await page.getByRole('button', { name: '新建自定义爬虫', exact: true }).click();

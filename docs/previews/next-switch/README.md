@@ -9,8 +9,8 @@
 | `/` | `/` | 默认 React 影片库；未登录时显示 React 登录 |
 | `/#overview` | `/library` | 旧书签跳转到影片库 |
 | `/#scrape`、`/#tasks`、`/#dashboard` | `/scrape?tab=tasks` | 统一工作台的任务与进度 |
-| `/#presets` | `/scrape?tab=presets` | 刮削预设 |
-| `/#crawler-config` | `/scrape?tab=crawlers` | 资料来源 |
+| `/#presets` | `/presets` | 刮削预设独立页 |
+| `/#crawler-config` | `/crawlers` | 资料来源独立页 |
 | `/#auto-scrape` | `/scrape?tab=automation` | 自动化规则 |
 | `/#downloads` | `/downloads` | 下载管理 |
 | `/#settings` | `/settings` | 系统设置 |
@@ -22,15 +22,15 @@
 
 ## 整理 + 刮削工作台
 
-`/scrape` 是唯一入口，`/organize` 仍可作为新建任务的深链：
+`/scrape` 是工作台入口，`/organize` 仍可作为新建任务的深链。工作台只保留三段顺序区块；刮削预设与资料来源使用页头按钮进入独立页 `/presets`、`/crawlers`，旧 `?tab=presets|crawlers` 深链会跳转到对应独立页。
 
 | 模块 | 内容 | 旧入口对应 |
 | --- | --- | --- |
 | 新建与检查 | 源路径、文件清单、预设、智能增量、路径检查、确认提交 | 经典刮削工作区、整理页 |
+| 定时同步 | Cron、目录、预设、启停、立即运行、运行记录、删除 | 经典自动化规则 |
 | 任务与进度 | 全部/手动/定时/下载联动任务、搜索、状态筛选、分页、取消、单条重试、清理完成/失败记录、逐张图片进度与失败原因 | 经典任务列表与批量操作 |
-| 刮削预设 | 预设列表、完整 YAML 编辑、并发、创建、保存、删除、服务端校验与爬虫警告 | 经典预设可视化表单与 YAML 模式 |
-| 自动化规则 | Cron、目录、预设、启停、立即运行、运行记录、删除 | 经典自动化规则 |
-| 资料来源 | 内置/自定义爬虫、源码编辑、测试爬虫、停用与恢复、删除 | 经典爬虫配置 |
+| 刮削预设（独立页） | 预设列表、完整 YAML 编辑、并发、创建、保存、删除、服务端校验与爬虫警告 | 经典预设可视化表单与 YAML 模式 |
+| 资料来源（独立页） | 内置/自定义爬虫、源码编辑、测试爬虫、停用与恢复、删除 | 经典爬虫配置 |
 
 任务详情 `/task/:id` 保留扫描判断、封面/剧照进度、失败原因、图片重试、任务日志，并新增“编辑资料”写回 `PATCH /api/tasks/{id}/metadata`（人工资料或目录内 NFO）。飞牛同步的影视数据库页提供只读/可编辑表格、搜索、分页、记录编辑和带备份的删除。
 
@@ -44,6 +44,7 @@ npm --prefix frontend test
 npm --prefix frontend run build
 node tests/next_preview_browser.cjs
 node tests/next_switch_browser.cjs
+node tests/next_workbench_split_browser.cjs
 ```
 
 两套预览浏览器用例均覆盖桌面与窄屏。`next_switch` 实际创建并删除预设、自定义爬虫和自动规则，编辑影视数据库记录和任务人工资料，并检查旧 hash 跳转与 `/classic` 兼容。
@@ -60,9 +61,9 @@ python scripts/next_preview.py --port 18098
 | --- | --- | --- |
 | 工作台 · 新建与检查 | [桌面](desktop-workbench-new.png) | [窄屏](mobile-workbench-new.png) |
 | 工作台 · 任务与进度 | [桌面](desktop-workbench.png) | [窄屏](mobile-workbench.png) |
-| 刮削预设 | [桌面](desktop-presets.png) | [窄屏](mobile-presets.png) |
-| 自动化规则 | [桌面](desktop-automation.png) | [窄屏](mobile-automation.png) |
-| 资料来源 | [桌面](desktop-crawlers.png) | [窄屏](mobile-crawlers.png) |
+| 刮削预设（独立页） | [桌面](desktop-presets.png) | [窄屏](mobile-presets.png) |
+| 定时同步 | [桌面](desktop-automation.png) | [窄屏](mobile-automation.png) |
+| 资料来源（独立页） | [桌面](desktop-crawlers.png) | [窄屏](mobile-crawlers.png) |
 | 影视数据库 | [桌面](desktop-database.png) | [窄屏](mobile-database.png) |
 | 任务资料编辑 | [桌面](desktop-metadata.png) | [窄屏](mobile-metadata.png) |
 | 经典控制台兼容入口 | [桌面](desktop-classic.png) | [窄屏](mobile-classic.png) |
