@@ -1,0 +1,71 @@
+import type { FormEvent } from 'react';
+import { Button } from '../../ui';
+import type { SettingsDraft } from './model';
+
+const schedules = [
+  ['5 2 * * *', '每天 02:05'],
+  ['0 */6 * * *', '每 6 小时'],
+  ['*/30 * * * *', '每 30 分钟'],
+];
+
+const writeOptions = [
+  ['backup_db', '写库前备份数据库'], ['overwrite', '覆盖飞牛已有资料'],
+  ['sync_artwork', '同步本地封面与背景图'], ['sync_subtitles', '同步外挂字幕'],
+  ['download_actor_images', '下载演员头像'],
+] as const;
+
+type Props = {
+  draft: SettingsDraft;
+  dirty: boolean;
+  pending: boolean;
+  syncing: boolean;
+  change: <K extends keyof SettingsDraft>(key: K, value: SettingsDraft[K]) => void;
+  submit: (event: FormEvent<HTMLFormElement>) => void;
+  discard: () => void;
+};
+
+export function BridgeSettingsForm({ draft, dirty, pending, syncing, change, submit, discard }: Props) {
+  return <form className="fnos-settings" aria-label="同步设置" onSubmit={submit}>
+    <fieldset disabled={pending}>
+      <section className="panel">
+        <h2>目录与映射</h2>
+        <div className="fnos-fields">
+          <label>媒体目录<textarea rows={3} required value={draft.media_dirs} onChange={event => change('media_dirs', event.target.value)} placeholder="/video" />
+            <small>填写服务端路径，每行一个目录。</small></label>
+          <label>容器路径 → NAS 路径<textarea rows={3} value={draft.path_map} onChange={event => change('path_map', event.target.value)} placeholder="/video=/vol1/1000/飞牛影视" />
+            <small>每行一组路径，使用「容器路径=NAS 路径」格式。</small></label>
+          <label>飞牛影视数据库<input required value={draft.trim_db} onChange={event => change('trim_db', event.target.value)} /></label>
+          <label>飞牛影视图片目录<input required value={draft.trim_img_dir} onChange={event => change('trim_img_dir', event.target.value)} /></label>
+        </div>
+      </section>
+      <section className="panel">
+        <h2>自动同步</h2>
+        <label className="check"><input type="checkbox" checked={draft.auto_sync_after_scrape} onChange={event => change('auto_sync_after_scrape', event.target.checked)} />刮削成功后自动同步</label>
+        <label className="check"><input type="checkbox" checked={draft.enabled} onChange={event => change('enabled', event.target.checked)} />启用定时同步</label>
+        <div className="fnos-fields">
+          <label>定时规则（cron，5 段）<input required value={draft.cron} onChange={event => change('cron', event.target.value)} />
+            <small>按 Asia/Shanghai 执行。</small></label>
+          <label>常用时间<select value={schedules.some(([cron]) => draft.cron === cron) ? draft.cron : ''} onChange={event => change('cron', event.target.value)}>
+            <option value="" disabled>自定义</option>
+            {schedules.map(([cron, label]) => <option key={cron} value={cron}>{label}</option>)}
+          </select></label>
+        </div>
+      </section>
+      <section className="panel">
+        <h2>写入与图片</h2>
+        <div className="fnos-fields">{writeOptions.map(([key, label]) => <label className="check" key={key}>
+          <input type="checkbox" checked={draft[key]} onChange={event => change(key, event.target.checked)} />{label}
+        </label>)}</div>
+        <p>外挂字幕使用视频同目录下的同名 SRT 和 ASS。覆盖已开启时，手动编辑的飞牛资料可能被改写。</p>
+        <details><summary>图片下载选项</summary><div className="fnos-fields">
+          <label>下载超时（秒）<input required type="number" min={1} max={600} value={draft.http_timeout} onChange={event => change('http_timeout', event.target.value)} /></label>
+          <label>图片代理（可留空）<input value={draft.proxy} onChange={event => change('proxy', event.target.value)} placeholder="http://192.168.1.2:7890" /></label>
+        </div></details>
+      </section>
+    </fieldset>
+    <div className="actions fnos-actions">
+      <Button type="submit" className="primary" disabled={!dirty || pending || syncing}>{pending ? '正在保存…' : '保存同步设置'}</Button>
+      {dirty && <Button disabled={pending} onClick={discard}>放弃修改</Button>}
+    </div>
+  </form>;
+}
