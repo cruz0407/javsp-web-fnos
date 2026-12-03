@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  cloneValues, collectUnknownPaths, formForApi, getPath, labelForPath, mediaTypeIds, renameCategoryInValues,
+  selectionValues, setPath, validatePreset,
+} from '../src/features/presets/model.ts';
+
+function presetValues(): Record<string, any> {
+  return {
+    scanner: {
+      ignored_id_pattern: ['(1080)[Pp]'], input_directory: null, filename_extensions: ['.mp4', '.mkv'],
+      ignored_folder_name_pattern: ['^#'], minimum_size: '232MiB', strm_ignore_minimum_size: false,
+      only_match_media_types: false, skip_nfo_dir: true, manual: true,
+      media_types: [{
+        id: 'normal', name: '普通影片', priority: 0, detector: 'fallback', identifier_kind: 'dvdid',
+        pattern: '', avid_format: '{avid}', fallback: true,
+      }],
+    },
+    network: {
+      proxy_server: null, proxy_free: { javdb: 'https://javdb368.com' }, retry: 3, timeout: 'PT10S',
+      flaresolverr_enabled: false, flaresolverr_url: '', flaresolverr_timeout: 20, flaresolverr_proxy: '',
+      manual_browser_enabled: false, manual_browser_timeout: 180,
+    },
+    crawler: {
+      ai_enabled: false, ai_fallback_only: true, selection: { normal: ['avsox', 'javlib'] },
+      required_keys: ['cover', 'title'], hardworking: true, respect_site_avid: true, fc2fan_local_path: null,
+      sleep_after_scraping: 'PT1S', use_javdb_cover: 'fallback', normalize_actress_name: true,
+    },
+    summarizer: {
+      existing_file_policy: 'never', move_files: true,
+      path: { output_folder_pattern: '#整理完成/{actress}/{num}', basename_pattern: '{num}', length_maximum: 250, length_by_byte: true, max_actress_count: 10, hard_link: false },
+      title: { remove_trailing_actor_name: true },
+      default: { title: '#未知标题', actress: '#未知女优', series: '#未知系列', director: '#未知导演', producer: '#未知制作商', publisher: '#未知发行商' },
+      nfo: { basename_pattern: 'movie', title_pattern: '{num} {title}', custom_genres_fields: ['{genre}'], custom_tags_fields: ['{genre}'] },
+      censor_options_representation: ['无码', '有码', '打码情况未知'],
+      cover: {
+        basename_pattern: 'poster', highres: true, google_search_fallback: false, sakura_fallback: true, add_label: false,
+        crop: { on_id_pattern: ['^ARA'], engine: null },
+      },
+      fanart: { basename_pattern: 'fanart' }, download_subtitles: true,
+      extra_fanarts: { enabled: true, scrap_interval: 'PT1.5S' },
+    },
+    translator: { ai_enabled: false, engine: null, fields: { title: true, plot: true } },
+    other: { interactive: true, check_update: true, auto_update: false },
+  };
+}
+
+void test('unknown-key detection accepts dynamic crawler, proxy, engine, and media-type keys', () => {
+  const values = presetValues();
+  assert.deepEqual(collectUnknownPaths(values), []);
+  const withKnownDynamic = cloneValues(values);
+  setPath(withKnownDynamic, 'network.proxy_free.javlib', 'https://www.y78k.com');
+  setPath(withKnownDynamic, 'translator.engine', { name: 'openai', url: 'https://api.example.com/v1', api_key: 'key', model: 'gpt' });
+  setPath(withKnownDynamic, 'summarizer.cover.crop.engine', { name: 'slimeface' });
+  setPath(withKnownDynamic, 'scanner.media_types.0.pattern', '(?P<avid>NORMAL)');
+  assert.deepEqual(collectUnknownPaths(withKnownDynamic), []);
+});
+
+void test('unknown-key detection reports unknown fields at their owning path without exposing values', () => {
+  const values = presetValues();
+  values.crawler.future_flag = true;
+  values.crawler.cookies = { javdb: 'session-token' };
+  values.future_section = { keep: 'me' };
+  values.translator.engine = { name: 'slimeface', future_engine_key: 'x' };
+  setPath(values, 'scanner.media_types.0.future_rule', 'x');
+  assert.deepEqual(collectUnknownPaths(values), [
+    'crawler.cookies', 'crawler.future_flag', 'future_section',
+    'scanner.media_types.0.future_rule', 'translator.engine.future_engine_key',
+  ]);
+});
+
+void test('preset validation catches ranges, durations, media rules, and engine credentials', () => {
+  const values = presetValues();
+  values.network.retry = -1;
+  values.network.timeout = '10';
+  values.translator.engine = { name: 'baidu', app_id: '', api_key: '' };
+  values.scanner.media_types = [{
+    id: 'Bad ID', name: '', priority: 'x', detector: 'regex', identifier_kind: 'dvdid',
+    pattern: 'NO-GROUP', avid_format: 'bad', fallback: false,
+  }];
+  const issues = validatePreset(values, { name: '', taskConcurrency: 99 });
+  const paths = issues.map(issue => issue.path);
+  assert.ok(paths.includes('name'));
+  assert.ok(paths.includes('task_concurrency'));
+  assert.ok(paths.includes('network.retry'));
+  assert.ok(paths.includes('network.timeout'));
+  assert.ok(paths.includes('scanner.media_types'));
+  assert.ok(paths.includes('scanner.media_types.0.id'));
+  assert.ok(paths.includes('scanner.media_types.0.pattern'));
+  assert.ok(paths.includes('scanner.media_types.0.avid_format'));
+  assert.ok(paths.includes('scanner.media_types.0.priority'));
+  assert.ok(paths.includes('translator.engine.app_id'));
+  assert.ok(paths.includes('translator.engine.api_key'));
+});
+
+void test('valid presets and disabled AI translation pass client validation', () => {
+  const values = presetValues();
+  assert.deepEqual(validatePreset(values, { name: '默认配置', taskConcurrency: 2 }), []);
+  values.translator.ai_enabled = true;
+  values.translator.engine = { name: 'baidu', app_id: '', api_key: '' };
+  assert.deepEqual(validatePreset(values, { name: '默认配置', taskConcurrency: 2 }), []);
+  values.translator.engine = { name: 'openai', url: 'https://api.example.com/v1', api_key: 'key', model: 'gpt-4o-mini' };
+  assert.deepEqual(validatePreset(values, { name: '默认配置', taskConcurrency: 2 }), []);
+});
+
+void test('editing a field preserves unknown fields in the submitted form', () => {
+  const values = presetValues();
+  values.crawler.future_flag = true;
+  values.crawler.cookies = { javdb: 'session-token' };
+  const edited = cloneValues(values);
+  setPath(edited, 'network.retry', 5);
+  const payload = formForApi(edited);
+  assert.equal(getPath(payload, 'network.retry'), 5);
+  assert.equal(getPath(payload, 'crawler.future_flag'), true);
+  assert.deepEqual(getPath(payload, 'crawler.cookies'), { javdb: 'session-token' });
+});
+
+void test('renaming a media category moves its crawler list without dropping the selection', () => {
+  const values = presetValues();
+  const renamed = renameCategoryInValues(values, 'normal', 'standard');
+  assert.deepEqual(mediaTypeIds(renamed), ['normal']);
+  assert.deepEqual(selectionValues(renamed), { standard: ['avsox', 'javlib'] });
+  assert.deepEqual(selectionValues(values), { normal: ['avsox', 'javlib'] });
+  assert.equal(labelForPath('scanner.media_types.0.pattern'), '影片分类第 1 项 / 文件名识别规则');
+  assert.equal(labelForPath('network.retry'), '网络重试次数');
+});

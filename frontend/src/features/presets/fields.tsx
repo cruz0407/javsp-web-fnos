@@ -1,0 +1,393 @@
+import { useEffect, useState } from 'react';
+import { AlertTriangle, Plus, Trash2, X } from 'lucide-react';
+import { Button } from '../../ui';
+import type { FieldDef } from './model';
+import { NAMING_VARIABLES, PROXY_SITES, asRecord, asStringList } from './model';
+
+function FieldMessage({ id, error, description }: { id: string; error?: string; description?: string }) {
+  return <>
+    {description && <small className="preset-help">{description}</small>}
+    {error && <span className="preset-field-error" id={`${id}-error`} role="alert">{error}</span>}
+  </>;
+}
+
+function inputId(path: string) {
+  return `preset-${path.replace(/[^a-z0-9_-]+/gi, '-')}`;
+}
+
+export function FieldControl({ field, value, disabled, error, onChange }: {
+  field: FieldDef; value: unknown; disabled: boolean; error?: string; onChange: (value: unknown) => void;
+}) {
+  const id = inputId(field.path);
+  const describedBy = error ? `${id}-error` : undefined;
+  const onChangeEvent = (next: unknown) => onChange(next);
+  if (field.kind === 'boolean') {
+    return <div className="preset-field preset-field-check">
+      <label className="preset-check" htmlFor={id}>
+        <input id={id} type="checkbox" checked={value === true} disabled={disabled} onChange={event => onChangeEvent(event.target.checked)} />
+        <span>{field.label}</span>
+      </label>
+      <FieldMessage id={id} error={error} description={field.description} />
+    </div>;
+  }
+  if (field.kind === 'tags') {
+    return <div className={`preset-field${field.wide ? ' preset-wide' : ''}`}>
+      <label htmlFor={id}>{field.label}</label>
+      <TagEditor id={id} label={field.label} value={asStringList(value)} disabled={disabled} onChange={onChangeEvent} placeholder="输入值后按回车或添加" />
+      <FieldMessage id={id} error={error} description={field.description} />
+    </div>;
+  }
+  if (field.kind === 'enum-checkboxes') {
+    const selected = new Set(asStringList(value));
+    return <fieldset className={`preset-field preset-wide preset-choice-group${error ? ' preset-invalid' : ''}`}>
+      <legend>{field.label}</legend>
+      <div className="preset-choice-list">{field.items?.map(item => <label className="preset-check" key={item}>
+        <input type="checkbox" disabled={disabled} checked={selected.has(item)} onChange={event => {
+          const next = new Set(selected);
+          if (event.target.checked) next.add(item); else next.delete(item);
+          onChangeEvent([...next]);
+        }} /><span>{field.itemLabels?.[item] ?? item}</span><code>{item}</code>
+      </label>)}</div>
+      <FieldMessage id={id} error={error} description={field.description} />
+    </fieldset>;
+  }
+  if (field.kind === 'fixed-values') {
+    const defaults = field.defaults ?? [];
+    const current = Array.isArray(value) ? value.map(item => String(item ?? '')) : [];
+    const values = defaults.map((fallback, index) => current[index] !== undefined ? current[index] : fallback);
+    return <fieldset className={`preset-field preset-wide preset-choice-group${error ? ' preset-invalid' : ''}`}>
+      <legend>{field.label}</legend>
+      <div className="preset-fixed-values">{values.map((item, index) => <label key={index}>{field.itemLabels?.[String(index)] ?? `第 ${index + 1} 项`}
+        <input value={item} disabled={disabled} onChange={event => {
+          const next = [...values];
+          next[index] = event.target.value;
+          onChangeEvent(next);
+        }} />
+      </label>)}</div>
+      <FieldMessage id={id} error={error} description={field.description} />
+    </fieldset>;
+  }
+  if (field.kind === 'select') {
+    const options = field.options ?? [];
+    const known = options.some(option => option.value === value);
+    return <label className={`preset-field${field.wide ? ' preset-wide' : ''}${error ? ' preset-invalid' : ''}`} htmlFor={id}>
+      <span>{field.label}</span>
+      <select id={id} value={value == null ? '' : String(value)} disabled={disabled} aria-invalid={Boolean(error)} aria-describedby={describedBy}
+        onChange={event => onChangeEvent(event.target.value)}>
+        {!known && value != null && value !== '' && <option value={String(value)}>{String(value)}（当前值）</option>}
+        {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+      <FieldMessage id={id} error={error} description={field.description} />
+    </label>;
+  }
+  if (field.kind === 'integer') {
+    return <label className={`preset-field${field.wide ? ' preset-wide' : ''}${error ? ' preset-invalid' : ''}`} htmlFor={id}>
+      <span>{field.label}</span>
+      <input id={id} type="number" step={1} min={field.min} max={field.max} value={value == null ? '' : String(value)} disabled={disabled}
+        aria-invalid={Boolean(error)} aria-describedby={describedBy}
+        onChange={event => onChangeEvent(event.target.value === '' ? '' : Number(event.target.value))} />
+      <FieldMessage id={id} error={error} description={field.description} />
+    </label>;
+  }
+  const placeholder = field.placeholder ?? (field.kind === 'duration' ? 'PT10S' : field.kind === 'bytesize' ? '232MiB' : undefined);
+  return <label className={`preset-field${field.wide ? ' preset-wide' : ''}${error ? ' preset-invalid' : ''}`} htmlFor={id}>
+    <span>{field.label}</span>
+    <input id={id} type="text" value={value == null ? '' : String(value)} disabled={disabled} placeholder={placeholder}
+      aria-invalid={Boolean(error)} aria-describedby={describedBy}
+      onChange={event => onChangeEvent(event.target.value)} />
+    {field.kind === 'naming' && <span className="preset-variable-hint">{NAMING_VARIABLES.slice(0, 6).map(name => <code key={name}>{`{${name}}`}</code>)}</span>}
+    <FieldMessage id={id} error={error} description={field.description} />
+  </label>;
+}
+
+function TagEditor({ id, label, value, disabled, onChange, placeholder }: {
+  id: string; label: string; value: string[]; disabled: boolean; onChange: (value: string[]) => void; placeholder?: string;
+}) {
+  const [entry, setEntry] = useState('');
+  function add() {
+    const next = entry.trim();
+    if (!next) return;
+    if (!value.includes(next)) onChange([...value, next]);
+    setEntry('');
+  }
+  return <div className="preset-tags">
+    <div className="preset-tag-list">{value.length ? value.map((item, index) => <span className="preset-tag" key={`${item}-${index}`}>
+      <code>{item}</code>
+      {!disabled && <button type="button" aria-label={`删除 ${item}`} onClick={() => onChange(value.filter((_, position) => position !== index))}><X size={12} aria-hidden /></button>}
+    </span>) : <small>暂无</small>}</div>
+    {!disabled && <div className="preset-tag-add">
+      <input id={id} value={entry} placeholder={placeholder} aria-label={`添加${label}`}
+        onChange={event => setEntry(event.target.value)}
+        onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); add(); } }} />
+      <Button onClick={add} disabled={!entry.trim()} aria-label={`添加${label}`}><Plus size={15} aria-hidden />添加</Button>
+    </div>}
+  </div>;
+}
+
+function errorFor(errors: Record<string, string>, path: string) {
+  return errors[path];
+}
+
+function fieldErrorPrefix(errors: Record<string, string>, prefix: string) {
+  return Object.entries(errors).filter(([path]) => path === prefix || path.startsWith(`${prefix}.`)).map(([, message]) => message);
+}
+
+export function MediaTypesEditor({ types, disabled, errors, onPatch, onAdd, onRemove }: {
+  types: Record<string, unknown>[];
+  disabled: boolean;
+  errors: Record<string, string>;
+  onPatch: (index: number, patch: Record<string, unknown>) => void;
+  onAdd: () => void;
+  onRemove: (index: number) => void;
+}) {
+  return <div className="preset-media-types">
+    <div className="preset-custom-head"><div><h4>分类规则</h4><p>扫描器按优先级从文件名识别编号，并将命中分类交给同名爬虫列表。</p></div>
+      {!disabled && <Button onClick={onAdd}><Plus size={15} aria-hidden />添加自定义分类</Button>}</div>
+    {!types.length && <p className="notice">至少需要一个兜底影片分类。</p>}
+    {types.map((type, index) => {
+      const prefix = `scanner.media_types.${index}`;
+      const id = String(type.id ?? '');
+      const detector = String(type.detector ?? 'regex');
+      const name = String(type.name ?? '');
+      const identifierKind = String(type.identifier_kind ?? 'dvdid');
+      const itemErrors = fieldErrorPrefix(errors, prefix);
+      return <article className="preset-media-rule" key={`${id || 'new'}-${index}`}>
+        <header className="preset-media-head"><div><strong>{name || id || '未命名分类'}</strong><code>{id || '未填写 ID'}</code></div>
+          {!disabled && <Button className="preset-icon-button" aria-label={`删除分类 ${name || id || index + 1}`} onClick={() => onRemove(index)}><Trash2 size={15} aria-hidden /></Button>}
+        </header>
+        <div className="preset-fields">
+          <label className={errorFor(errors, `${prefix}.id`) ? 'preset-field preset-invalid' : 'preset-field'}>
+            <span>分类 ID</span>
+            <input value={id} disabled={disabled} maxLength={40} placeholder="my_source" aria-invalid={Boolean(errorFor(errors, `${prefix}.id`))}
+              onChange={event => onPatch(index, { id: event.target.value.trim().toLowerCase() })} />
+            {errorFor(errors, `${prefix}.id`) && <span className="preset-field-error" role="alert">{errorFor(errors, `${prefix}.id`)}</span>}
+          </label>
+          <label className={errorFor(errors, `${prefix}.name`) ? 'preset-field preset-invalid' : 'preset-field'}>
+            <span>分类名称</span>
+            <input value={name} disabled={disabled} maxLength={80} placeholder="例如 My Source"
+              onChange={event => onPatch(index, { name: event.target.value })} />
+            {errorFor(errors, `${prefix}.name`) && <span className="preset-field-error" role="alert">{errorFor(errors, `${prefix}.name`)}</span>}
+          </label>
+          <label className={errorFor(errors, `${prefix}.priority`) ? 'preset-field preset-invalid' : 'preset-field'}>
+            <span>优先级</span>
+            <input type="number" step={1} value={type.priority == null ? '' : String(type.priority)} disabled={disabled}
+              onChange={event => onPatch(index, { priority: event.target.value === '' ? '' : Number(event.target.value) })} />
+            {errorFor(errors, `${prefix}.priority`) && <span className="preset-field-error" role="alert">{errorFor(errors, `${prefix}.priority`)}</span>}
+          </label>
+          <label className="preset-field"><span>识别方式</span>
+            <select value={detector} disabled={disabled} onChange={event => {
+              const next = event.target.value;
+              onPatch(index, next === 'cid'
+                ? { detector: 'cid', fallback: false, identifier_kind: 'cid' }
+                : next === 'fallback' ? { detector: 'fallback', fallback: true } : { detector: next, fallback: false });
+            }}>
+              <option value="regex">正则识别</option><option value="cid">CID 编号</option><option value="fallback">默认兜底</option>
+            </select>
+          </label>
+          <label className="preset-field"><span>编号类型</span>
+            <select value={identifierKind} disabled={disabled || detector === 'cid'} onChange={event => onPatch(index, { identifier_kind: event.target.value })}>
+              <option value="dvdid">DVDID</option><option value="cid">CID</option>
+            </select>
+          </label>
+        </div>
+        {detector === 'regex' && <div className="preset-fields">
+          <label className={`preset-field preset-wide${errorFor(errors, `${prefix}.pattern`) ? ' preset-invalid' : ''}`}>
+            <span>文件名识别规则</span>
+            <input value={String(type.pattern ?? '')} disabled={disabled} placeholder={'(?P<avid>[A-Z]+-\\d+)'}
+              onChange={event => onPatch(index, { pattern: event.target.value })} />
+            {errorFor(errors, `${prefix}.pattern`) && <span className="preset-field-error" role="alert">{errorFor(errors, `${prefix}.pattern`)}</span>}
+          </label>
+          <label className={`preset-field${errorFor(errors, `${prefix}.avid_format`) ? ' preset-invalid' : ''}`}>
+            <span>番号格式</span>
+            <input value={String(type.avid_format ?? '')} disabled={disabled} placeholder="{avid}"
+              onChange={event => onPatch(index, { avid_format: event.target.value })} />
+            {errorFor(errors, `${prefix}.avid_format`) && <span className="preset-field-error" role="alert">{errorFor(errors, `${prefix}.avid_format`)}</span>}
+          </label>
+        </div>}
+        {!!itemErrors.length && <p className="preset-card-error" role="alert">{itemErrors.join('；')}</p>}
+      </article>;
+    })}
+    {errors['scanner.media_types'] && <p className="preset-field-error" role="alert">{errors['scanner.media_types']}</p>}
+  </div>;
+}
+
+function ProxyRow({ name, url, disabled, error, onRename, onUrl, onRemove }: {
+  name: string; url: string; disabled: boolean; error?: string;
+  onRename: (next: string) => void; onUrl: (next: string) => void; onRemove: () => void;
+}) {
+  const [key, setKey] = useState(name);
+  useEffect(() => setKey(name), [name]);
+  return <div className="preset-map-row">
+    <label className={error ? 'preset-field preset-invalid' : 'preset-field'}><span>站点</span>
+      <input value={key} disabled={disabled} list="preset-proxy-sites" placeholder="javdb"
+        onChange={event => setKey(event.target.value)} onBlur={() => { if (key.trim() !== name) onRename(key.trim()); }} />
+    </label>
+    <label className="preset-field"><span>地址</span>
+      <input value={url} disabled={disabled} placeholder="https://example.com"
+        onChange={event => onUrl(event.target.value)} />
+    </label>
+    {!disabled && <Button className="preset-icon-button" aria-label={`删除免代理站点 ${name || key}`} onClick={onRemove}><Trash2 size={15} aria-hidden /></Button>}
+    {error && <p className="preset-field-error preset-wide" role="alert">{error}</p>}
+  </div>;
+}
+
+export function ProxyFreeEditor({ value, disabled, errors, onChange }: {
+  value: unknown; disabled: boolean; errors: Record<string, string>; onChange: (value: Record<string, string>) => void;
+}) {
+  const entries = Object.entries(asRecord(value)).map(([site, address]) => [site, String(address ?? '')] as const);
+  const [newSite, setNewSite] = useState('');
+  function add() {
+    const site = newSite.trim();
+    if (!site || entries.some(([name]) => name === site)) return;
+    onChange({ ...Object.fromEntries(entries), [site]: '' });
+    setNewSite('');
+  }
+  return <div className="preset-custom-block">
+    <div className="preset-custom-head"><div><h4>免代理站点</h4><p>网站打不开时可在这里更换地址；留空或删除会回退到全局配置。</p></div></div>
+    <datalist id="preset-proxy-sites">{PROXY_SITES.map(site => <option key={site} value={site} />)}</datalist>
+    <div className="preset-map-list">{entries.map(([site, address]) => <ProxyRow key={site} name={site} url={address} disabled={disabled}
+      error={errors[`network.proxy_free.${site}`]} onRename={next => {
+        if (!next || next === site || entries.some(([name]) => name === next)) return;
+        const nextValue = Object.fromEntries(entries.map(([name, item]) => [name === site ? next : name, item]));
+        onChange(nextValue);
+      }} onUrl={next => onChange(Object.fromEntries(entries.map(([name, item]) => [name, name === site ? next : item])))}
+      onRemove={() => onChange(Object.fromEntries(entries.filter(([name]) => name !== site)))} />)}
+      {!entries.length && <small>暂无免代理站点。</small>}
+    </div>
+    {!disabled && <div className="preset-tag-add"><input value={newSite} placeholder="输入站点名，例如 javdb" aria-label="新免代理站点名称"
+      onChange={event => setNewSite(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); add(); } }} />
+      <Button onClick={add} disabled={!newSite.trim()}><Plus size={15} aria-hidden />添加站点</Button></div>}
+    {errors['network.proxy_free'] && <p className="preset-field-error" role="alert">{errors['network.proxy_free']}</p>}
+  </div>;
+}
+
+function CrawlerGroup({ category, label, detail, names, disabled, error, onChange }: {
+  category: string; label: string; detail?: string; names: string[]; disabled: boolean; error?: string;
+  onChange: (names: string[]) => void;
+}) {
+  const [entry, setEntry] = useState('');
+  function add() {
+    const name = entry.trim();
+    if (!name || names.includes(name)) { setEntry(''); return; }
+    onChange([...names, name]);
+    setEntry('');
+  }
+  return <section className="preset-crawler-group">
+    <header><div><strong>{label}</strong><code>{category}</code></div>{detail && <small>{detail}</small>}</header>
+    <div className="preset-tag-list">{names.length ? names.map((name, index) => <span className="preset-tag" key={`${name}-${index}`}>
+      <code>{name}</code>{!disabled && <button type="button" aria-label={`删除 ${label} 的爬虫 ${name}`} onClick={() => onChange(names.filter((_, position) => position !== index))}><X size={12} aria-hidden /></button>}
+    </span>) : <small>未选择任何爬虫</small>}</div>
+    {!disabled && <div className="preset-tag-add">
+      <input value={entry} list="preset-crawler-names" placeholder="输入爬虫名称" aria-label={`为 ${label} 添加爬虫`}
+        onChange={event => setEntry(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); add(); } }} />
+      <Button onClick={add} disabled={!entry.trim()}>添加</Button>
+    </div>}
+    {error && <p className="preset-field-error" role="alert">{error}</p>}
+  </section>;
+}
+
+export function CrawlerSelectionEditor({ categories, selection, crawlerNames, disabled, errors, onChange }: {
+  categories: { id: string; name: string; detail: string }[];
+  selection: Record<string, string[]>;
+  crawlerNames: string[];
+  disabled: boolean;
+  errors: Record<string, string>;
+  onChange: (selection: Record<string, string[]>) => void;
+}) {
+  const known = new Set(categories.map(category => category.id));
+  const orphan = Object.keys(selection).filter(key => !known.has(key));
+  return <div className="preset-custom-block">
+    <div className="preset-custom-head"><div><h4>爬虫选择</h4><p>同一项资料有多个来源时，优先使用排在前面的来源。</p></div></div>
+    <datalist id="preset-crawler-names">{crawlerNames.map(name => <option key={name} value={name} />)}</datalist>
+    {categories.map(category => <CrawlerGroup key={category.id} category={category.id} label={category.name || category.id} detail={category.detail}
+      names={selection[category.id] ?? []} disabled={disabled}
+      error={errors[`crawler.selection.${category.id}`]}
+      onChange={names => onChange({ ...selection, [category.id]: names })} />)}
+    {orphan.map(category => <CrawlerGroup key={category} category={category} label={`未匹配分类：${category}`} detail="保存时会被忽略；请先在影片分类中创建该 ID。"
+      names={selection[category] ?? []} disabled={disabled}
+      error={errors[`crawler.selection.${category}`]}
+      onChange={names => onChange({ ...selection, [category]: names })} />)}
+    {!categories.length && <p className="notice">请先在“影片分类”中创建分类，再选择爬虫。</p>}
+    {errors['crawler.selection'] && <p className="preset-field-error" role="alert">{errors['crawler.selection']}</p>}
+  </div>;
+}
+
+const ENGINE_OPTIONS = [
+  { value: '', label: '不翻译（禁用引擎）' },
+  { value: 'google', label: 'Google 翻译' },
+  { value: 'mymemory', label: 'MyMemory（日译中）' },
+  { value: 'bing', label: '必应翻译' },
+  { value: 'baidu', label: '百度翻译' },
+  { value: 'claude', label: 'Claude' },
+  { value: 'openai', label: 'OpenAI 兼容接口' },
+];
+
+const ENGINE_FIELDS: Record<string, { key: string; label: string; type?: string; placeholder?: string }[]> = {
+  google: [], mymemory: [],
+  bing: [{ key: 'api_key', label: 'API 密钥', type: 'password' }],
+  baidu: [{ key: 'app_id', label: '应用 ID' }, { key: 'api_key', label: 'API 密钥', type: 'password' }],
+  claude: [{ key: 'api_key', label: 'API 密钥', type: 'password' }],
+  openai: [
+    { key: 'url', label: '接口地址', placeholder: 'https://api.openai.com/v1/chat/completions' },
+    { key: 'api_key', label: 'API 密钥', type: 'password' },
+    { key: 'model', label: '模型名称', placeholder: 'gpt-4o-mini' },
+  ],
+};
+
+export function TranslatorEngineEditor({ engine, aiEnabled, disabled, errors, onChange }: {
+  engine: unknown; aiEnabled: boolean; disabled: boolean; errors: Record<string, string>; onChange: (value: Record<string, unknown> | null) => void;
+}) {
+  const current = asRecord(engine);
+  const name = String(current.name ?? '');
+  const fields = ENGINE_FIELDS[name] ?? [];
+  const locked = disabled || aiEnabled;
+  return <div className="preset-custom-block">
+    <div className="preset-custom-head"><div><h4>翻译引擎</h4><p>选择翻译服务并填写凭据；启用 AI 翻译时不会使用这里。</p></div></div>
+    <div className="preset-fields">
+      <label className="preset-field">
+        <span>翻译引擎</span>
+        <select value={name} disabled={locked} onChange={event => onChange(event.target.value ? { name: event.target.value } : null)}>
+          {ENGINE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+          {name && !ENGINE_OPTIONS.some(option => option.value === name) && <option value={name}>{name}（当前值）</option>}
+        </select>
+        {errors['translator.engine.name'] && <span className="preset-field-error" role="alert">{errors['translator.engine.name']}</span>}
+      </label>
+      {fields.map(field => <label className={`preset-field${errors[`translator.engine.${field.key}`] ? ' preset-invalid' : ''}`} key={field.key}>
+        <span>{field.label}</span>
+        <input type={field.type ?? 'text'} value={String(current[field.key] ?? '')} disabled={locked} placeholder={field.placeholder}
+          autoComplete="off" onChange={event => onChange({ ...current, [field.key]: event.target.value })} />
+        {errors[`translator.engine.${field.key}`] && <span className="preset-field-error" role="alert">{errors[`translator.engine.${field.key}`]}</span>}
+      </label>)}
+    </div>
+    {aiEnabled && <p className="preset-help">AI 翻译已启用，下方引擎设置暂不生效。</p>}
+    {errors['translator.engine'] && <p className="preset-field-error" role="alert">{errors['translator.engine']}</p>}
+  </div>;
+}
+
+export function CropEngineEditor({ engine, disabled, error, onChange }: {
+  engine: unknown; disabled: boolean; error?: string; onChange: (value: Record<string, unknown> | null) => void;
+}) {
+  const current = asRecord(engine);
+  const name = String(current.name ?? '');
+  return <div className="preset-custom-block">
+    <div className="preset-custom-head"><div><h4>封面裁剪引擎</h4><p>留空禁用图像识别裁剪；目前支持 Slimeface。</p></div></div>
+    <label className={`preset-field${error ? ' preset-invalid' : ''}`}>
+      <span>裁剪引擎</span>
+      <select value={name} disabled={disabled} onChange={event => onChange(event.target.value ? { ...current, name: event.target.value } : null)}>
+        <option value="">禁用裁剪</option><option value="slimeface">Slimeface</option>
+        {name && name !== 'slimeface' && <option value={name}>{name}（当前值）</option>}
+      </select>
+      {error && <span className="preset-field-error" role="alert">{error}</span>}
+    </label>
+  </div>;
+}
+
+export function UnknownFieldsPanel({ paths, compact = false }: { paths: string[]; compact?: boolean }) {
+  if (!paths.length) return null;
+  return <details className="preset-unknown" open={false}>
+    <summary><AlertTriangle size={15} aria-hidden />检测到 {paths.length} 个未知配置项，保存时会原样保留</summary>
+    <p>当前编辑器不识别以下键，值不会显示。可切换 config.yml 模式查看或编辑原始 YAML。</p>
+    <ul>{paths.map(path => <li key={path}><code>{path}</code></li>)}</ul>
+    {compact && <p>使用可视化表单保存会重新生成 YAML，原有注释无法保留。</p>}
+  </details>;
+}
