@@ -107,6 +107,6 @@ export function SyncPanel() {
   return <section className="panel sync-panel"><h2>飞牛同步</h2>
     <p role="status">{query.isError ? errorMessage(query.error) : text}</p>
     {query.isError && <Button onClick={() => void query.refetch()}>重试同步状态</Button>}
-    <a className="button" href="/#fnos-bridge">打开同步工作台 ↗</a>
+    <Link className="button" to="/fnos-bridge">打开同步工作台</Link>
   </section>;
 }

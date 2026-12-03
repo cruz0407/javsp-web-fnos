@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useMatch } from 'react-router-dom';
 import { QueryClientProvider, useMutation, useQuery } from '@tanstack/react-query';
-import { Clapperboard, Compass, FolderInput, Heart, Image, LogOut, Menu, Trophy, X } from 'lucide-react';
+import { Clapperboard, Compass, Download, FolderInput, Heart, Image, LogOut, Menu, RefreshCw, ScanSearch, Settings as SettingsIcon, Sparkles, Trophy, X } from 'lucide-react';
 import { ApiError, errorMessage, request, sessionExpired } from './api';
 import { client } from './query';
 import { Button, Failure, State } from './ui';
@@ -16,14 +16,24 @@ const Organize = lazy(() => import('./pages/Organize'));
 const Explore = lazy(() => import('./pages/Explore'));
 const Subscriptions = lazy(() => import('./pages/Subscriptions'));
 const ImageSearch = lazy(() => import('./pages/ImageSearch'));
+const Downloads = lazy(() => import('./pages/Downloads'));
+const Assistant = lazy(() => import('./pages/Assistant'));
+const Settings = lazy(() => import('./pages/Settings'));
+const FnosBridge = lazy(() => import('./pages/FnosBridge'));
+const Scrape = lazy(() => import('./pages/Scrape'));
 const sessionKey = ['session'];
 const links = [
-  { to: '/library', name: '影片库', Icon: Clapperboard },
-  { to: '/discover', name: '发现', Icon: Compass },
-  { to: '/rankings', name: '排行榜', Icon: Trophy },
+  { to: '/library', name: '影片库', Icon: Clapperboard, primary: true },
+  { to: '/discover', name: '发现', Icon: Compass, primary: true },
+  { to: '/rankings', name: '排行榜', Icon: Trophy, primary: true },
   { to: '/subscriptions', name: '订阅', Icon: Heart },
   { to: '/image-search', name: '图搜', Icon: Image },
-  { to: '/organize', name: '整理', Icon: FolderInput },
+  { to: '/organize', name: '整理', Icon: FolderInput, primary: true },
+  { to: '/scrape', name: '刮削', Icon: ScanSearch },
+  { to: '/fnos-bridge', name: '飞牛同步', Icon: RefreshCw },
+  { to: '/downloads', name: '下载管理', Icon: Download, primary: true },
+  { to: '/ai-scrape', name: 'AI 助手', Icon: Sparkles, admin: true },
+  { to: '/settings', name: '系统设置', Icon: SettingsIcon, admin: true },
 ];
 
 function Brand() {
@@ -59,6 +69,7 @@ function Layout({ user, signOut }: { user: User; signOut: () => void }) {
   const isTask = Boolean(useMatch('/task/:id'));
   const active = isFilm ? '/library' : isTask ? '/organize' : location.pathname.split('/').slice(0, 2).join('/');
   const page = links.find(link => link.to === active)?.name;
+  const accessible = links.filter(link => !link.admin || user.role === 'admin');
   const lastPath = useRef(location.pathname);
   const logout = useMutation({
     mutationFn: () => request('/api/auth/logout', { method: 'POST', session: false }),
@@ -82,7 +93,7 @@ function Layout({ user, signOut }: { user: User; signOut: () => void }) {
   }, [menu]);
 
   function navigation(className?: string, onlyPrimary = false) {
-    return <nav className={className} aria-label="主导航">{(onlyPrimary ? links.filter((_, index) => index !== 3 && index !== 4) : links).map(({ to, name, Icon }) =>
+    return <nav className={className} aria-label="主导航">{(onlyPrimary ? accessible.filter(link => link.primary) : accessible).map(({ to, name, Icon }) =>
       <Link key={to} to={to} aria-current={active === to ? 'page' : undefined} className={active === to ? 'current' : ''}
         onClick={() => setMenu(false)}><Icon size={18} aria-hidden /><span>{name}</span></Link>)}</nav>;
   }
@@ -90,7 +101,7 @@ function Layout({ user, signOut }: { user: User; signOut: () => void }) {
   const account = <div className="account">
     {logout.isError && <p className="error-text" role="alert">{errorMessage(logout.error)}</p>}
     <div className="account-name"><span aria-hidden="true">{(user.display_name || user.username).slice(0, 1).toUpperCase()}</span>{user.display_name || user.username}</div>
-    <a href="/#fnos-bridge">飞牛同步 ↗</a><a href="/#downloads">下载管理 ↗</a><a href="/">经典版 ↗</a>
+    <a href="/">经典版 ↗</a>
     <Button onClick={() => logout.mutate()} disabled={logout.isPending}><LogOut size={16} aria-hidden />退出</Button>
   </div>;
   return <>
@@ -139,6 +150,11 @@ function App() {
       <Route path="rankings" element={<Explore ranked />} />
       <Route path="subscriptions" element={<Subscriptions />} />
       <Route path="image-search" element={<ImageSearch canManage={session.data.role === 'admin'} />} />
+      <Route path="downloads" element={<Downloads canManage={session.data.role === 'admin'} />} />
+      <Route path="ai-scrape" element={<Assistant canManage={session.data.role === 'admin'} />} />
+      <Route path="settings" element={<Settings user={session.data} />} />
+      <Route path="fnos-bridge" element={<FnosBridge canManage={session.data.role === 'admin'} />} />
+      <Route path="scrape" element={<Scrape canManage={session.data.role === 'admin'} />} />
       <Route path="*" element={<Navigate to="/library" replace />} />
     </Route>
   </Routes>;

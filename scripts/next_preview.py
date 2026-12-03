@@ -216,6 +216,7 @@ def main():
 
         storage.save_update_settings({'check_enabled': False, 'auto_update': False})
         storage.upsert_user('preview', 'javsp-local-preview', 'operator')
+        storage.upsert_user('preview-admin', 'javsp-local-preview', 'admin')
         if not args.empty:
             seed(Path(temp))
         preview_sources(Path(temp))

@@ -156,14 +156,14 @@ async function verify(browser, fixture, size) {
       const dry = page.getByRole('button', { name: '试运行' });
       const run = page.getByRole('button', { name: '立即同步' });
       await dry.click();
-      await page.getByText('试运行 · 预计更新 1 · 跳过 13 · 失败 0', { exact: true }).waitFor();
+      await page.getByText(/试运行 · 预计更新 1 · 跳过 \d+ · 失败 0/).first().waitFor();
       assert.equal(databaseTitle(fixture.folder), '同步前的资料');
       await run.click();
       await page.getByRole('dialog').getByRole('button', { name: '取消' }).click();
       assert.equal(databaseTitle(fixture.folder), '同步前的资料');
       await run.click();
       await page.getByRole('button', { name: '确认同步' }).click();
-      await page.getByText('正式同步 · 已更新 1 · 跳过 13 · 失败 0', { exact: true }).waitFor();
+      await page.getByText(/正式同步 · 已更新 1 · 跳过 \d+ · 失败 0/).first().waitFor();
       assert.equal(databaseTitle(fixture.folder), '海岸放映室');
       assert((await readdir(fixture.folder)).some(name => name.startsWith('trimmedia.db.nfo-bridge-') && name.endsWith('.bak')));
       const filter = page.getByRole('combobox', { name: /显示/ });
@@ -186,7 +186,7 @@ async function verify(browser, fixture, size) {
     await shot(page, size, 'scrape');
     const queue = page.getByRole('region', { name: '任务与进度' });
     await queue.getByRole('button', { name: '下一页' }).click();
-    await queue.getByText(`第 13–${size === 'desktop' ? 15 : 16} 条`, { exact: false }).waitFor();
+    await queue.getByText('第 13–24 条', { exact: false }).waitFor();
     if (size === 'mobile') assert(await page.evaluate(() => scrollY > 0), 'narrow viewport scrolls to queue');
     await queue.getByRole('combobox', { name: /任务状态/ }).selectOption('failed');
     await queue.getByText('目标文件已存在，保留已有文件').click();

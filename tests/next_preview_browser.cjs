@@ -501,6 +501,85 @@ async function verify(browser, live, empty, size, viewport) {
   }
 }
 
+async function verifyWorkbench(browser, live, size, viewport) {
+  const page = await browser.newPage({ viewport });
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error));
+  const heading = name => page.getByRole('heading', { name, exact: true }).first();
+  async function shot(name) {
+    await page.waitForFunction(() => [...document.querySelectorAll('img[data-artwork]:not([hidden])')].every(image => {
+      const bounds = image.getBoundingClientRect();
+      const visible = bounds.width && bounds.height && bounds.bottom > 0 && bounds.top < innerHeight && bounds.right > 0 && bounds.left < innerWidth;
+      return !visible || (image.complete && image.naturalWidth > 0);
+    }));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width, `${name} overflows ${size}`);
+    if (output && (!screenshotPages || screenshotPages.includes(name))) await page.screenshot({ path: path.join(output, `${size}-${name}.png`), animations: 'disabled' });
+  }
+  async function signIn(username) {
+    await page.context().clearCookies();
+    await page.goto(`${live.url}/next#/library`);
+    await page.getByLabel('用户名').fill(username);
+    await page.getByLabel('密码').fill('javsp-local-preview');
+    await page.getByRole('button', { name: '登录', exact: true }).click();
+    await heading('影片库').waitFor();
+  }
+  async function open(name) {
+    if (size === 'mobile') await page.getByRole('button', { name: '菜单' }).click();
+    const nav = size === 'mobile' ? page.getByRole('dialog').getByRole('navigation') : page.getByRole('navigation', { name: '主导航' });
+    const link = nav.getByRole('link', { name, exact: true });
+    await link.scrollIntoViewIfNeeded();
+    await link.click();
+    await heading(name).waitFor();
+    assert.equal(new URL(page.url()).hash.startsWith('#/'), true);
+  }
+  try {
+    await signIn('preview');
+    if (size === 'mobile') await page.getByRole('button', { name: '菜单' }).click();
+    const nav = size === 'mobile' ? page.getByRole('dialog').getByRole('navigation') : page.getByRole('navigation', { name: '主导航' });
+    for (const hidden of ['AI 助手', '系统设置']) assert.equal(await nav.getByRole('link', { name: hidden, exact: true }).count(), 0, `${hidden} hidden from operator`);
+    for (const shown of ['下载管理', '刮削', '飞牛同步']) assert.equal(await nav.getByRole('link', { name: shown, exact: true }).count(), 1, `${shown} shown to operator`);
+    if (size === 'mobile') await page.getByRole('button', { name: '关闭菜单' }).click();
+    await page.goto(`${live.url}/next#/settings`);
+    await heading('权限不足').waitFor();
+    await page.goto(`${live.url}/next#/ai-scrape`);
+    await heading('权限不足').waitFor();
+
+    await page.goto(`${live.url}/next#/library`);
+    await heading('影片库').waitFor();
+    await open('下载管理');
+    await page.getByText('尚未添加下载器', { exact: true }).waitFor();
+    await shot('downloads');
+    await open('刮削');
+    await page.getByRole('heading', { name: '任务与进度', exact: true }).waitFor();
+    await shot('scrape');
+    await open('飞牛同步');
+    await page.getByRole('heading', { name: '路径检查', exact: true }).waitFor();
+    await shot('fnos-bridge');
+    assert.deepEqual(errors, []);
+
+    await signIn('preview-admin');
+    if (size === 'mobile') await page.getByRole('button', { name: '菜单' }).click();
+    const adminNav = size === 'mobile' ? page.getByRole('dialog').getByRole('navigation') : page.getByRole('navigation', { name: '主导航' });
+    for (const shown of ['AI 助手', '系统设置', '下载管理', '刮削', '飞牛同步']) assert.equal(await adminNav.getByRole('link', { name: shown, exact: true }).count(), 1, `${shown} shown to admin`);
+    if (size === 'mobile') await page.getByRole('button', { name: '关闭菜单' }).click();
+    await page.goto(`${live.url}/next#/settings`);
+    await heading('系统设置').waitFor();
+    await page.getByRole('navigation', { name: '设置分类' }).waitFor();
+    await shot('settings');
+    await page.goto(`${live.url}/next#/ai-scrape`);
+    await heading('AI 助手').waitFor();
+    await shot('assistant');
+    await page.goto(`${live.url}/next#/downloads`);
+    await heading('下载管理').waitFor();
+    await page.getByRole('link', { name: '配置下载器', exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+    console.log(`${size}: workbench routes, permissions and navigation passed`);
+  } finally {
+    await page.close();
+  }
+}
+
 (async () => {
   if (output) await mkdir(output, { recursive: true });
   const port = Number(process.env.NEXT_TEST_PORT || 18898);
@@ -554,6 +633,8 @@ async function verify(browser, live, empty, size, viewport) {
     assert.equal(forbidden.status, 401);
     await verify(browser, live, empty, 'desktop', sizing.desktop);
     await verify(browser, live, empty, 'mobile', sizing.mobile);
+    await verifyWorkbench(browser, live, 'desktop', sizing.desktop);
+    await verifyWorkbench(browser, live, 'mobile', sizing.mobile);
   } finally {
     await browser?.close();
     live.stop();
