@@ -339,7 +339,7 @@ def _catalog_target(task_id):
     return task, server, f"{_service_url(server)}/Items/{quote(ref['item_id'], safe='')}"
 
 
-def catalog_image(task_id, kind, index=0, content=None, delete=False):
+def catalog_image(task_id, kind, index=0, content=None, delete=False, thumbnail=False):
     task, server, base = _catalog_target(task_id)
     role = 'Primary' if kind == 'cover' else 'Backdrop'
     url = base + '/Images/' + role
@@ -353,7 +353,8 @@ def catalog_image(task_id, kind, index=0, content=None, delete=False):
         response = requests.post(url + ('/' + str(index) if index >= 0 else ''), headers=headers,
                                  data=content, timeout=30)
     else:
-        response = requests.get(url, headers=headers, params={'MaxWidth': 1200}, timeout=20)
+        size = {'MaxWidth': 360, 'MaxHeight': 540} if thumbnail and kind == 'cover' else {'MaxWidth': 1200}
+        response = requests.get(url, headers=headers, params=size, timeout=20)
     response.raise_for_status()
     if delete or content is not None:
         clear_catalog_cache()

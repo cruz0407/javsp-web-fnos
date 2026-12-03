@@ -275,16 +275,14 @@ async function verify(browser, live, empty, size, viewport) {
     if (size === 'mobile') await shot('gallery');
     await page.keyboard.press('Escape');
     await page.getByRole('dialog').waitFor({ state: 'hidden' });
-    await page.getByRole('button', { name: '查找播放入口' }).click();
-    await page.getByRole('alert').filter({ hasText: '未在绑定媒体库中找到影片' }).waitFor();
+    await page.getByRole('status').filter({ hasText: '未在绑定媒体库中找到影片' }).waitFor();
     await page.evaluate(() => window.scrollTo(0, 0));
     await shot('detail');
     await page.goBack();
     await page.getByRole('link', { name: /午夜信号/ }).waitFor();
 
     await page.goto(`${live.url}/next#/film/preview-002`);
-    await page.getByRole('button', { name: '查找播放入口' }).click();
-    const fnosLink = page.getByRole('link', { name: '飞牛影视 ↗' });
+    const fnosLink = page.getByRole('link', { name: /飞牛影视/ });
     const fnosUrl = 'http://127.0.0.1:5666/v/video/11111111111111111111111111111111';
     await fnosLink.waitFor();
     await shot('fnos-playback');
@@ -509,6 +507,119 @@ async function verify(browser, live, empty, size, viewport) {
   }
 }
 
+async function verifyFilm(browser, live, size, viewport) {
+  const page = await browser.newPage({ viewport });
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error));
+  const heading = name => page.getByRole('heading', { name, exact: true, level: 1 }).first();
+  async function shot(name) {
+    await page.waitForFunction(() => [...document.querySelectorAll('img[data-artwork]:not([hidden])')].every(image => {
+      const bounds = image.getBoundingClientRect();
+      const visible = bounds.width && bounds.height && bounds.bottom > 0 && bounds.top < innerHeight && bounds.right > 0 && bounds.left < innerWidth;
+      return !visible || (image.complete && image.naturalWidth > 0);
+    }));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width, `${name} overflows ${size}`);
+    if (output && (!screenshotPages || screenshotPages.includes(name))) await page.screenshot({ path: path.join(output, `${size}-${name}.png`), animations: 'disabled' });
+  }
+  async function login() {
+    await page.goto(`${live.url}/next`);
+    await page.getByLabel('用户名').fill('preview');
+    await page.getByLabel('密码').fill('javsp-local-preview');
+    await page.getByRole('button', { name: '登录', exact: true }).click();
+    await heading('影片库').waitFor();
+  }
+  const film = id => page.goto(`${live.url}/next#/film/${id}`);
+  try {
+    await login();
+    const unmatchedResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks/preview-001/playback');
+    await film('preview-001');
+    await heading('午夜信号').waitFor();
+    assert.equal((await unmatchedResponse).status(), 404, 'playback lookup runs on open');
+    const cover = page.locator('.film-artwork img');
+    await cover.waitFor();
+    assert.ok(await cover.evaluate(async image => {
+      await image.decode();
+      return image.naturalWidth > 0 && image.naturalHeight > 0;
+    }), 'detail cover decodes');
+    assert.match(await cover.getAttribute('src'), /thumbnail=true/, 'detail requests the decodable thumbnail');
+    await shot('detail-cover');
+
+    await page.getByRole('status').filter({ hasText: '未在绑定媒体库中找到影片' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: /查找播放入口/ }).count(), 0, 'manual playback search removed');
+    await shot('playback-unmatched');
+
+    await film('preview-003');
+    await heading('纸上月球').waitFor();
+    const before = await page.request.get(`${live.url}/api/tasks/preview-003/cover/0?thumbnail=true`);
+    const beforeEtag = before.headers()['etag'];
+    const source = await page.request.get(`${live.url}/api/tasks/preview-00${size === 'desktop' ? 4 : 5}/fanart/0`);
+    const buffer = await source.body();
+    const upload = await page.request.put(`${live.url}/api/tasks/preview-003/artwork/cover/0`, {
+      multipart: { file: { name: 'cover.jpg', mimeType: 'image/jpeg', buffer } },
+    });
+    assert.equal(upload.status(), 200, 'cover replacement accepted');
+    await page.reload();
+    await heading('纸上月球').waitFor();
+    assert.ok(await page.locator('.film-artwork img').evaluate(async image => {
+      await image.decode();
+      return image.naturalWidth > 0;
+    }), 'replaced cover decodes');
+    const after = await page.request.get(`${live.url}/api/tasks/preview-003/cover/0?thumbnail=true`);
+    assert.notEqual(after.headers()['etag'], beforeEtag, 'replaced cover bypasses stale cache');
+    await shot('detail-replaced');
+
+    const brokenThumbnail = '**/api/tasks/preview-008/cover/0*thumbnail=true';
+    await page.route(brokenThumbnail, route => route.fulfill({ status: 500, body: '' }));
+    await film('preview-008');
+    await heading('无人电台').waitFor();
+    const fallbackCover = page.locator('.film-artwork img');
+    await fallbackCover.waitFor();
+    assert.ok(await fallbackCover.evaluate(async image => {
+      await image.decode();
+      return image.naturalWidth > 0;
+    }), 'original cover decodes when the thumbnail fails');
+    assert.doesNotMatch(await fallbackCover.getAttribute('src'), /thumbnail=true/);
+    await shot('detail-cover-fallback');
+    await page.unroute(brokenThumbnail);
+
+    const missing = '**/api/tasks/preview-006/cover/0*';
+    await page.route(missing, route => route.fulfill({ status: 404, body: '' }));
+    await film('preview-006');
+    await page.getByText('暂无封面').waitFor();
+    await shot('detail-no-cover');
+    await page.unroute(missing);
+
+    const fnosUrl = 'http://127.0.0.1:5666/v/video/11111111111111111111111111111111';
+    await page.context().route(fnosUrl, route => route.fulfill({ body: 'fnOS playback fixture' }));
+    const matchedResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks/preview-002/playback');
+    await film('preview-002');
+    await heading('海岸放映室').waitFor();
+    assert.equal((await matchedResponse).status(), 200, 'playback lookup runs on open');
+    const fnosLink = page.getByRole('link', { name: /飞牛影视 · 海岸放映室/ });
+    await fnosLink.waitFor();
+    assert.equal(await fnosLink.getAttribute('href'), fnosUrl);
+    const [player] = await Promise.all([page.waitForEvent('popup'), fnosLink.click()]);
+    await player.waitForURL(fnosUrl);
+    await player.close();
+    await shot('fnos-playback');
+    await page.context().unroute(fnosUrl);
+
+    const failed = '**/api/tasks/preview-007/playback';
+    await page.route(failed, route => route.fulfill({
+      status: 503, contentType: 'application/json', body: JSON.stringify({ detail: '媒体服务暂时不可用' }),
+    }));
+    await film('preview-007');
+    await page.getByRole('alert').filter({ hasText: '播放入口不可用：媒体服务暂时不可用' }).waitFor();
+    await shot('playback-error');
+    await page.unroute(failed);
+    assert.deepEqual(errors, []);
+    console.log(`${size}: detail cover decode, replacement, missing cover and automatic playback passed`);
+  } finally {
+    await page.close();
+  }
+}
+
 async function verifyWorkbench(browser, live, size, viewport) {
   const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(6000);
@@ -622,7 +733,7 @@ async function verifyWorkbench(browser, live, size, viewport) {
       await deep.getByRole('button', { name: '登录', exact: true }).click();
       await deep.getByRole('heading', { name: '午夜信号', exact: true }).waitFor();
       await deep.context().clearCookies();
-      await deep.getByRole('button', { name: '查找播放入口' }).click();
+      await deep.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '影片库', exact: true }).click();
       await deep.getByText('会话已过期，请重新登录。').waitFor();
     } finally {
       await deep.close();
@@ -641,6 +752,8 @@ async function verifyWorkbench(browser, live, size, viewport) {
     assert.equal(forbidden.status, 401);
     await verify(browser, live, empty, 'desktop', sizing.desktop);
     await verify(browser, live, empty, 'mobile', sizing.mobile);
+    await verifyFilm(browser, live, 'desktop', sizing.desktop);
+    await verifyFilm(browser, live, 'mobile', sizing.mobile);
     await verifyWorkbench(browser, live, 'desktop', sizing.desktop);
     await verifyWorkbench(browser, live, 'mobile', sizing.mobile);
   } finally {

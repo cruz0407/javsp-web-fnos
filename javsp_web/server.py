@@ -87,7 +87,7 @@ from .timeutils import local_now, timezone_name
 from .artwork import image_response
 from .avatars import avatar_directory, avatar_url
 from . import library as film_library
-from .media import catalog_task, catalog_image, update_catalog_metadata, clear_catalog_cache
+from .media import catalog_task, catalog_image, catalog_movies, update_catalog_metadata, clear_catalog_cache
 from .tasks import edit_task_artwork
 from .task_store import overview_groups as load_overview_groups, run_counts, start_artwork_path_repair
 from . import updater
@@ -1447,9 +1447,12 @@ def update_task_details(task_id: str, body: TaskMetadataBody, _: dict = Depends(
 @app.get("/api/tasks/{task_id}/cover/{index:int}")
 def task_cover(task_id: str, index: int, request: Request, thumbnail: bool = False, _: dict = Depends(current_user)) -> Response:
     if task_id.startswith('media-'):
-        return _media_image_response(task_id, 'cover', index)
+        return _media_image_response(task_id, 'cover', index, request, thumbnail)
     path = get_cover_path(task_id, index)
     if not path or not path.is_file():
+        fallback = _media_cover_for_task(task_id, index, request, thumbnail)
+        if fallback is not None:
+            return fallback
         raise HTTPException(status_code=404, detail="封面不存在")
     return image_response(path, request, thumbnail)
 
@@ -1457,19 +1460,96 @@ def task_cover(task_id: str, index: int, request: Request, thumbnail: bool = Fal
 @app.get("/api/tasks/{task_id}/fanart/{index:int}")
 def task_fanart(task_id: str, index: int, request: Request, _: dict = Depends(current_user)) -> Response:
     if task_id.startswith('media-'):
-        return _media_image_response(task_id, 'fanart', index)
+        return _media_image_response(task_id, 'fanart', index, request)
     path = get_fanart_path(task_id, index)
     if not path or not path.is_file():
         raise HTTPException(status_code=404, detail="剧照不存在")
     return image_response(path, request)
 
 
-def _media_image_response(task_id, kind, index):
+def _folder_key(value) -> str:
+    return str(value or '').replace('\\', '/').rstrip('/').casefold()
+
+
+def _task_folder(task: dict) -> str:
+    output = ((task or {}).get('progress') or {}).get('output') or {}
+    folder = _folder_key(output.get('save_dir'))
+    if folder:
+        return folder
+    source = _folder_key((task or {}).get('input_directory'))
+    return source.rsplit('/', 1)[0] if '/' in source else ''
+
+
+def _folder_aliases(folder: str) -> set[str]:
+    """Translate one container path into the media server's mounted path."""
+    aliases = {folder}
+    for mapping in list_path_mappings():
+        remote, local = _folder_key(mapping.get('source_path')), _folder_key(mapping.get('target_path'))
+        if not (remote and local):
+            continue
+        for source, target in ((remote, local), (local, remote)):
+            if folder == source or folder.startswith(source + '/'):
+                aliases.add(target + folder[len(source):])
+    return aliases
+
+
+def _local_cover_for_media(task_id, index, request, thumbnail):
+    """Use a locally scraped cover when the media server has no Primary image."""
+    if index != 0:
+        return None
+    folder = _task_folder(catalog_task(task_id))
+    if not folder:
+        return None
+    aliases = _folder_aliases(folder)
+    from . import task_store
+    for local in task_store.summaries():
+        if str(local.get('id') or '').startswith('media-') or _task_folder(local) not in aliases:
+            continue
+        path = get_cover_path(str(local['id']), index)
+        if path and path.is_file():
+            return image_response(path, request, thumbnail)
+    return None
+
+
+def _media_cover_for_task(task_id, index, request, thumbnail):
+    """Use the bound media server's cover when the local task artwork is missing."""
+    if index != 0:
+        return None
+    folder = _task_folder(get_task(task_id))
+    if not folder:
+        return None
     try:
-        response = catalog_image(task_id, kind, index)
-        return Response(response.content, media_type=response.headers.get('Content-Type', 'image/jpeg'),
-                        headers={'Cache-Control': 'private, max-age=300'})
+        movies, _ = catalog_movies()
+    except Exception:
+        return None
+    aliases = _folder_aliases(folder)
+    for movie in movies:
+        if _task_folder(movie) not in aliases:
+            continue
+        try:
+            return _media_image_response(movie['id'], 'cover', index, request, thumbnail, local_fallback=False)
+        except Exception:
+            continue
+    return None
+
+
+def _media_image_response(task_id, kind, index, request: Request | None = None, thumbnail: bool = False, local_fallback: bool = True):
+    try:
+        response = catalog_image(task_id, kind, index, thumbnail=thumbnail)
+        payload = response.content
+        etag = '"' + hashlib.sha256(payload).hexdigest() + '"'
+        headers = {'Cache-Control': 'private, no-cache', 'ETag': etag}
+        if request is not None and request.headers.get('if-none-match') in (etag, '*'):
+            return Response(status_code=304, headers=headers)
+        return Response(payload, media_type=response.headers.get('Content-Type', 'image/jpeg'), headers=headers)
     except Exception as exc:
+        if local_fallback and kind == 'cover' and request is not None:
+            try:
+                fallback = _local_cover_for_media(task_id, index, request, thumbnail)
+            except Exception:
+                fallback = None
+            if fallback is not None:
+                return fallback
         raise HTTPException(404, '媒体库图片读取失败') from exc
 
 

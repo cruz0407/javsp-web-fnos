@@ -43,7 +43,7 @@ def _playable_paths(task, path_map):
     return paths, {folder} if not is_video and (folder := host_path(source)) else set()
 
 
-def _unique_guid(candidates):
+def _unique_match(candidates):
     items = iter(candidates)
     first = next(items, None)
     if first is None:
@@ -53,7 +53,7 @@ def _unique_guid(candidates):
     guid = first['guid']
     if not isinstance(guid, str) or not re.fullmatch(r'[0-9a-fA-F]{32}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', guid):
         raise PlaybackUnavailable('飞牛影视匹配条目缺少有效的播放标识。')
-    return guid
+    return first
 
 
 def _find_guid(db, paths, folders, metadata):
@@ -61,8 +61,8 @@ def _find_guid(db, paths, folders, metadata):
     if paths:
         placeholders = ','.join('?' for _ in paths)
         rows = db.execute(f'{playable} AND path IN ({placeholders}) LIMIT 2', tuple(paths))
-        if guid := _unique_guid(rows):
-            return guid
+        if match := _unique_match(rows):
+            return match
 
     identifier = str(metadata.get('dvdid') or '').strip()
     parts = re.split(r'[-_ ]+', identifier) if identifier else []
@@ -86,7 +86,7 @@ def _find_guid(db, paths, folders, metadata):
                 ):
                     yield row
 
-    return _unique_guid(matches())
+    return _unique_match(matches())
 
 
 def _web_origin(request_host):
@@ -116,9 +116,12 @@ def playback_link(task: dict, request_host: str) -> dict[str, str]:
     try:
         with connect(settings.trim_db) as db:
             db.execute('BEGIN')
-            guid = _find_guid(db, paths, folders, metadata)
+            match = _find_guid(db, paths, folders, metadata)
     except DatabaseError:
         raise PlaybackUnavailable('无法读取飞牛影视数据库，请检查飞牛同步设置和数据库挂载。') from None
-    if not guid:
+    if not match:
         raise PlaybackUnavailable('未在飞牛影视中找到对应影片，请检查路径映射及扫描状态。')
-    return {'name': '飞牛影视', 'url': f'{_web_origin(request_host)}/v/video/{guid}'}
+    link = {'name': '飞牛影视', 'url': f'{_web_origin(request_host)}/v/video/{match["guid"]}'}
+    if item := ' '.join(str(match['title'] or '').split()):
+        link['item'] = item
+    return link
