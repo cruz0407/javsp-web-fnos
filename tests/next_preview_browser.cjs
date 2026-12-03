@@ -224,6 +224,10 @@ async function verify(browser, live, empty, size, viewport) {
     await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 12);
     assert.deepEqual(offsets.at(-1), [0, 'publish_date', 'asc', 'mp4', 'DEMO']);
     const groupLinks = await cards.getByRole('link').evaluateAll(links => links.map(link => link.href));
+    const categoryTail = page.waitForRequest(request => {
+      const params = new URL(request.url()).searchParams;
+      return params.get('offset') === '24' && params.get('group_by') === 'producer';
+    }, { timeout: 15000 });
     await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
     await page.waitForFunction(count => {
       window.scrollTo(0, document.scrollingElement.scrollHeight);
@@ -233,11 +237,6 @@ async function verify(browser, live, empty, size, viewport) {
     const loadedLinks = await cards.getByRole('link').evaluateAll(links => links.map(link => link.href));
     assert.deepEqual(loadedLinks.slice(0, 12), groupLinks);
     assert.equal(new Set(loadedLinks).size, 24);
-
-    const categoryTail = page.waitForRequest(request => {
-      const params = new URL(request.url()).searchParams;
-      return params.get('offset') === '24' && params.get('group_by') === 'producer';
-    });
     await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
     await categoryTail;
     await page.getByRole('link', { name: '女优', exact: true }).click();
