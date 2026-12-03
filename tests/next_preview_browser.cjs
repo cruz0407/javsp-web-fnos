@@ -156,6 +156,12 @@ async function verify(browser, live, empty, size, viewport) {
     assert.equal(await cards.count(), 12);
     assert.deepEqual(offsets.map(([offset]) => offset), [0]);
     const initialLinks = await cards.getByRole('link').evaluateAll(links => links.map(link => link.href));
+    // Decode every poster before measuring a row, otherwise late artwork changes the packed height in slow containers.
+    await page.evaluate(async () => {
+      const images = [...document.querySelectorAll('.poster-card img[data-artwork]')];
+      images.forEach(image => { image.loading = 'eager'; });
+      await Promise.all(images.map(image => image.decode().catch(() => undefined)));
+    });
     const geometry = await page.evaluate(() => {
       const grid = document.querySelector('[aria-label="影片结果"] .masonry');
       const tail = document.querySelector('[aria-label="影片结果"] .library-tail');
