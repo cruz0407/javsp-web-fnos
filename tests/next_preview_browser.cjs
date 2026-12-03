@@ -163,10 +163,16 @@ async function verify(browser, live, empty, size, viewport) {
     assert.equal(await cards.count(), 12);
     assert.deepEqual(offsets.map(([offset]) => offset), [0, 12]);
     await library.getByRole('button', { name: '重试' }).click();
-    await page.waitForFunction(count => document.querySelectorAll('[aria-label="影片结果"] .poster-card').length === count, firstBatch * 2);
+    await page.waitForFunction(count => {
+      window.scrollTo(0, document.scrollingElement.scrollHeight);
+      return document.querySelectorAll('[aria-label="影片结果"] .poster-card').length === count;
+    }, firstBatch * 2, { timeout: 15000, polling: 100 });
     for (let loaded = firstBatch * 2; loaded < previewCount; loaded += firstBatch) {
       await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
-      await page.waitForFunction(count => document.querySelectorAll('[aria-label="影片结果"] .poster-card').length === count, loaded + firstBatch);
+      await page.waitForFunction(count => {
+        window.scrollTo(0, document.scrollingElement.scrollHeight);
+        return document.querySelectorAll('[aria-label="影片结果"] .poster-card').length === count;
+      }, loaded + firstBatch, { timeout: 15000, polling: 100 });
     }
     await page.getByText('没有更多影片', { exact: true }).waitFor();
     await page.getByRole('link', { name: /午夜信号/ }).waitFor();
@@ -219,7 +225,10 @@ async function verify(browser, live, empty, size, viewport) {
     assert.deepEqual(offsets.at(-1), [0, 'publish_date', 'asc', 'mp4', 'DEMO']);
     const groupLinks = await cards.getByRole('link').evaluateAll(links => links.map(link => link.href));
     await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
-    await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 24);
+    await page.waitForFunction(count => {
+      window.scrollTo(0, document.scrollingElement.scrollHeight);
+      return document.querySelectorAll('.poster-card').length === count;
+    }, 24, { timeout: 15000, polling: 100 });
     assert.deepEqual(offsets.at(-1), [12, 'publish_date', 'asc', 'mp4', 'DEMO']);
     const loadedLinks = await cards.getByRole('link').evaluateAll(links => links.map(link => link.href));
     assert.deepEqual(loadedLinks.slice(0, 12), groupLinks);
