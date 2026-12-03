@@ -7,6 +7,8 @@ import threading
 import time
 from urllib.parse import urlsplit
 
+from .entry_tls import internal_scheme
+
 
 def page_problem(url, html):
     path = urlsplit(url).path.lower().rstrip('/')
@@ -68,7 +70,7 @@ class BrowserManager:
                                   'manual_timeout':duration,'attempts':0,'max_attempts':2}
         port = int(os.environ.get('JAVSP_WEB_PORT', '8090'))
         return {'JAVSP_MANUAL_BROWSER_TOKEN': token,
-                'JAVSP_MANUAL_BROWSER_URL': f'http://127.0.0.1:{port}/api/manual-browser/internal/fetch'}
+                'JAVSP_MANUAL_BROWSER_URL': f'{internal_scheme()}://127.0.0.1:{port}/api/manual-browser/internal/fetch'}
 
     def _scope(self, token):
         with self.lock: value = self.scopes.get(token)

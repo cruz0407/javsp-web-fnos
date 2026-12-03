@@ -1,6 +1,7 @@
 """F10: exercise real handlers, admission races, and proxy trust boundaries."""
 import ast
 import concurrent.futures
+import os
 import tempfile
 import threading
 import unittest
@@ -10,7 +11,7 @@ from unittest.mock import patch
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
-from javsp_web import auth, login_security, storage
+from javsp_web import auth, entry_tls, login_security, storage
 from tests.test_auth_sessions import handlers
 
 
@@ -123,6 +124,42 @@ class LoginSecurityTests(unittest.TestCase):
         with patch.object(login_security, 'TRUSTED_PROXIES', frozenset()):
             self.assertEqual(context('192.168.0.1', [(b'x-forwarded-proto', b'https')]), ('192.168.0.1', False))
 
+    def test_trusted_proxy_uses_forwarded_for_when_real_ip_is_absent(self):
+        def context(peer, headers):
+            return login_security.login_context(Request({'type': 'http', 'scheme': 'http', 'path': '/',
+                'server': ('test', 80), 'client': (peer, 12), 'headers': headers}))
+        # The proxy appends the peer it saw, so only the rightmost hop is trusted.
+        self.assertEqual(context('192.168.0.1', [(b'x-forwarded-for', b'1.2.3.4, 198.51.100.7')]),
+                         ('198.51.100.7', False))
+        self.assertEqual(context('192.168.0.1', [(b'x-forwarded-for', b'1.2.3.4'),
+                                                  (b'x-forwarded-for', b'198.51.100.7')]),
+                         ('198.51.100.7', False))
+        # X-Real-IP wins for proxies that set both.
+        self.assertEqual(context('192.168.0.1', [(b'x-real-ip', b'198.51.100.8'),
+                                                  (b'x-forwarded-for', b'1.2.3.4, 198.51.100.7')]),
+                         ('198.51.100.8', False))
+        # A malformed nearest hop must not fall back to an attacker-supplied left value.
+        self.assertEqual(context('192.168.0.1', [(b'x-forwarded-for', b'198.51.100.7, not-an-ip')]),
+                         ('192.168.0.1', False))
+        self.assertEqual(context('192.168.0.1', [(b'x-real-ip', b'not-an-ip'),
+                                                  (b'x-forwarded-for', b'198.51.100.7')]),
+                         ('192.168.0.1', False))
+        self.assertEqual(context('127.0.0.1', [(b'x-forwarded-for', b'198.51.100.7')]),
+                         ('127.0.0.1', False))
+
+    def test_websocket_origin_matches_host_across_default_ports(self):
+        self.assertTrue(login_security.origin_allowed(None, 'example.com'))
+        self.assertTrue(login_security.origin_allowed('https://example.com', 'example.com'))
+        self.assertTrue(login_security.origin_allowed('https://example.com', 'example.com:443'))
+        self.assertTrue(login_security.origin_allowed('https://example.com:443', 'example.com'))
+        self.assertTrue(login_security.origin_allowed('http://example.com', 'example.com'))
+        self.assertFalse(login_security.origin_allowed('http://example.com', 'example.com:443'))
+        self.assertFalse(login_security.origin_allowed('https://example.com', 'example.com:8443'))
+        self.assertFalse(login_security.origin_allowed('https://example.com:8443', 'example.com'))
+        self.assertFalse(login_security.origin_allowed('https://evil.example', 'example.com'))
+        self.assertFalse(login_security.origin_allowed('https://user@example.com', 'example.com'))
+        self.assertFalse(login_security.origin_allowed('not-a-url', 'example.com'))
+
     def test_parallel_admission_reserves_before_password_verification(self):
         entered = threading.Event()
         release = threading.Event()
@@ -184,15 +221,34 @@ class LoginSecurityTests(unittest.TestCase):
         self.assertEqual(self.login('admin', 'admin', client=client).status_code, 401)
         self.assertEqual(self.login('admin', 'new-initial-password', client=client).status_code, 200)
 
-    def test_server_entrypoint_preserves_socket_peer(self):
+    def run_entrypoint(self):
         source = Path(storage.__file__).with_name('server.py')
         node = next(n for n in ast.parse(source.read_text(encoding='utf8')).body
                     if isinstance(n, ast.FunctionDef) and n.name == 'run')
-        namespace = {'os': __import__('os')}
+        namespace = {'os': __import__('os'), 'tls_options': entry_tls.tls_options}
         exec(compile(ast.Module(body=[node], type_ignores=[]), str(source), 'exec'), namespace)
-        with patch('uvicorn.run') as run:
-            namespace['run']()
+        return namespace['run']
+
+    def test_server_entrypoint_preserves_socket_peer(self):
+        with patch.dict(os.environ, {entry_tls.CERT_ENV: '', entry_tls.KEY_ENV: ''}), patch('uvicorn.run') as run:
+            self.run_entrypoint()()
             self.assertIs(run.call_args.kwargs['proxy_headers'], False)
+            self.assertNotIn('ssl_certfile', run.call_args.kwargs)
+
+    def test_server_entrypoint_starts_direct_tls_with_configured_files(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory(prefix='https-entry-')))
+        cert, key = directory / 'server.crt', directory / 'server.key'
+        cert.write_text('certificate', encoding='utf8'); key.write_text('private key', encoding='utf8')
+        with patch.dict(os.environ, {entry_tls.CERT_ENV: str(cert), entry_tls.KEY_ENV: str(key)}), patch('uvicorn.run') as run:
+            self.run_entrypoint()()
+        self.assertEqual(run.call_args.kwargs['ssl_certfile'], str(cert))
+        self.assertEqual(run.call_args.kwargs['ssl_keyfile'], str(key))
+        self.assertIs(run.call_args.kwargs['proxy_headers'], False)
+
+    def test_server_entrypoint_rejects_partial_tls_settings(self):
+        with patch.dict(os.environ, {entry_tls.CERT_ENV: 'server.crt', entry_tls.KEY_ENV: ''}):
+            with self.assertRaisesRegex(SystemExit, '必须同时设置'):
+                self.run_entrypoint()()
 
 
 if __name__ == '__main__':

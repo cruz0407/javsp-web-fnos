@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from starlette.websockets import WebSocketDisconnect
 
 from javsp_web import auth, storage
-from javsp_web.login_security import LoginLimiter, login_context
+from javsp_web.login_security import LoginLimiter, login_context, origin_allowed
 
 
 def handlers():
@@ -26,7 +26,7 @@ def handlers():
         node.decorator_list = []
     namespace = {**vars(storage), **vars(auth), 'BaseModel':BaseModel, 'Field':Field,
                  'Request':Request, 'Response':Response, 'HTTPException':HTTPException, 'status':status,
-                 'login_limiter':LoginLimiter(), 'login_context':login_context,
+                 'login_limiter':LoginLimiter(), 'login_context':login_context, 'origin_allowed':origin_allowed,
                  'Depends':Depends, 'Cookie':Cookie, 'WebSocket':WebSocket, 'asyncio':asyncio,
                  'google_captcha_browser_active':lambda task_id:True,
                  'GOOGLE_VNC_HOST':'127.0.0.1', 'GOOGLE_VNC_PORT':5900}
