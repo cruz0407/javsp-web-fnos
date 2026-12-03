@@ -156,6 +156,46 @@ async function verify(browser, live, empty, size, viewport) {
     assert.equal(await cards.count(), 12);
     assert.deepEqual(offsets.map(([offset]) => offset), [0]);
     const initialLinks = await cards.getByRole('link').evaluateAll(links => links.map(link => link.href));
+    const geometry = await page.evaluate(() => {
+      const grid = document.querySelector('[aria-label="影片结果"] .masonry');
+      const tail = document.querySelector('[aria-label="影片结果"] .library-tail');
+      const style = getComputedStyle(grid);
+      const cards = grid.children.length;
+      const columns = Number(style.getPropertyValue('--masonry-columns'));
+      const gap = parseFloat(style.getPropertyValue('--masonry-gap'));
+      const rows = Math.ceil(cards / columns);
+      return {
+        columns, rowPitch: (grid.getBoundingClientRect().height + gap) / rows,
+        tailTop: tail.getBoundingClientRect().top + scrollY,
+        viewportBottom: scrollY + innerHeight,
+        maxScroll: document.scrollingElement.scrollHeight - innerHeight,
+      };
+    });
+    assert.equal(geometry.columns, columns);
+    assert.ok(geometry.rowPitch > 240, `${size} preloads a whole ${geometry.rowPitch}px card row, not 240px`);
+    assert.ok(geometry.tailTop - geometry.viewportBottom > geometry.rowPitch, `${size} stays idle more than a row from the tail`);
+    await page.waitForTimeout(300);
+    assert.deepEqual(offsets.map(([offset]) => offset), [0], `${size} does not prefetch from the top of the list`);
+    const tailDistance = rows => Math.round(geometry.tailTop - viewport.height - geometry.rowPitch * rows);
+    const tooEarly = tailDistance(1.25);
+    if (tooEarly > 0) {
+      await page.evaluate(target => window.scrollTo(0, target), tooEarly);
+      await page.waitForTimeout(300);
+      assert.deepEqual(offsets.map(([offset]) => offset), [0], `${size} waits while the tail is more than one row away`);
+    }
+    const earlyScroll = tailDistance(0.8);
+    assert.ok(earlyScroll > 0 && earlyScroll < geometry.maxScroll, `${size} row trigger position is inside the scroll range`);
+    const pendingEarly = page.waitForRequest(request => {
+      const params = new URL(request.url()).searchParams;
+      return params.get('offset') === '12';
+    });
+    await page.evaluate(target => window.scrollTo(0, target), earlyScroll);
+    await pendingEarly;
+    const scrolled = await page.evaluate(() => window.scrollY);
+    assert.ok(scrolled < geometry.maxScroll, `${size} starts the next page before the exact bottom`);
+    const lead = Math.round(geometry.tailTop - (scrolled + viewport.height));
+    console.log(`${size}: ${geometry.columns} columns, ${Math.round(geometry.rowPitch)}px row threshold; request starts ${lead}px before the loaded tail`);
+    await shot('row-preload');
     await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
     await page.getByRole('heading', { name: '更多影片加载失败' }).waitFor();
     await shot('more-error');
@@ -734,7 +774,7 @@ async function verifyWorkbench(browser, live, size, viewport) {
       await deep.getByRole('button', { name: '登录', exact: true }).click();
       await deep.getByRole('heading', { name: '午夜信号', exact: true }).waitFor();
       await deep.context().clearCookies();
-      await deep.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '影片库', exact: true }).click();
+      await deep.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '发现', exact: true }).click();
       await deep.getByText('会话已过期，请重新登录。').waitFor();
     } finally {
       await deep.close();

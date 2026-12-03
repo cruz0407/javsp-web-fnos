@@ -5,6 +5,7 @@ import { request } from '../api';
 import { libraryRequest, nextLibraryOffset, uniqueLibraryFilms } from '../library-url';
 import type { LibraryState } from '../library-url';
 import { Masonry } from '../Masonry';
+import { masonryRowMargin } from '../masonry-layout';
 import type { TaskList } from '../types';
 import { Button, Failure, PosterCard, State } from '../ui';
 
@@ -24,12 +25,26 @@ export function LibraryResults({ filters, clear }: { filters: LibraryState; clea
   const filtered = Boolean(filters.query) || filters.group !== null;
 
   useEffect(() => {
-    if (!tail.current || !hasNextPage || isFetching || isError || !window.IntersectionObserver) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) void fetchNextPage({ cancelRefetch: false });
-    }, { rootMargin: '0px 0px 240px' });
-    observer.observe(tail.current);
-    return () => observer.disconnect();
+    const node = tail.current;
+    if (!node || !hasNextPage || isFetching || isError || !window.IntersectionObserver) return;
+    const grid = node.previousElementSibling;
+    let observer: IntersectionObserver | undefined;
+    let margin = -1;
+    // Start the next page once the last loaded row is one full row below the viewport.
+    const observe = () => {
+      const next = masonryRowMargin(grid) || 240;
+      if (next === margin) return;
+      margin = next;
+      observer?.disconnect();
+      observer = new IntersectionObserver(([entry]) => {
+        if (entry.isIntersecting) void fetchNextPage({ cancelRefetch: false });
+      }, { rootMargin: `0px 0px ${next}px` });
+      observer.observe(node);
+    };
+    observe();
+    const resize = grid && window.ResizeObserver ? new ResizeObserver(observe) : undefined;
+    if (grid) resize?.observe(grid);
+    return () => { observer?.disconnect(); resize?.disconnect(); };
   }, [data, fetchNextPage, hasNextPage, isError, isFetching]);
 
   return <>

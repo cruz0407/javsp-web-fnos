@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import { ApiError, request } from '../src/api.ts';
 import { libraryRequest, nextLibraryOffset, parseLibrary, uniqueLibraryFilms } from '../src/library-url.ts';
+import { masonryRowStride } from '../src/masonry-layout.ts';
 
 void test('library deep links preserve the uncategorized filter and encode paths literally', () => {
   const state = parseLibrary(new URLSearchParams('q=path%2F01%2B02&by=year&group=&sort=publish_date%3Aasc&page=2'));
@@ -30,6 +31,16 @@ void test('library deduplicates moving offset pages by id while keeping the firs
   const second = { id: 'film-b', status: 'succeeded' };
   const third = { id: 'film-c', status: 'succeeded' };
   assert.deepEqual(uniqueLibraryFilms([{ items: [first, second] }, { items: [third, { ...first, name: 'Later version' }] }]), [first, second, third]);
+});
+
+void test('masonry preloads by the measured card row without overfetching short or empty grids', () => {
+  // 12 cards in 5 columns occupy 3 rows: (1194 px packed height + 12 px gap) / 3.
+  assert.equal(masonryRowStride(12, 5, 12, 1194), 402);
+  assert.equal(masonryRowStride(12, 2, 8, 2032), 340);
+  assert.equal(masonryRowStride(7, 5, 12, 800), 406);
+  assert.equal(masonryRowStride(0, 5, 12, 0), 0);
+  assert.equal(masonryRowStride(12, 0, 12, 1194), 0);
+  assert.equal(masonryRowStride(12, 5, Number.NaN, 1194), 398);
 });
 
 void test('API boundary distinguishes forbidden, expired, and validation errors', async () => {
