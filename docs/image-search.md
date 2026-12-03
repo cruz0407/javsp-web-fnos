@@ -1,6 +1,6 @@
 # 以图搜图
 
-登录后打开 `/next#/image-search`，选择、拖入或粘贴一张 JPEG、PNG 或 WebP 图片。结果按相似度排序，每部影片展示一个匹配图，点击进入影片详情。首版定位是同图、缩放和重压缩后的近似匹配。大幅裁剪、完全不同的剧照、相似人物和语义检索超出当前能力。
+登录后打开 `/next#/image-search`，选择、拖入或粘贴一张 JPEG、PNG 或 WebP 图片。结果按最高相似度排序，每个规范化番号展示一个匹配图，优先打开任务影片详情。对应不同视频文件的匹配可通过影片详情的「匹配到的版本」切换。首版定位是同图、缩放和重压缩后的近似匹配。大幅裁剪、完全不同的剧照、相似人物和语义检索超出当前能力。
 
 ## 离线算法与候选
 
@@ -26,7 +26,7 @@ SQLite 文件为 `JAVSP_WEB_DATA_DIR/image-search.sqlite3`，记录影片 ID、�
 | 方法及路径 | 说明 |
 | --- | --- |
 | `GET /api/image-search/status` | 会话鉴权。返回状态、可查询标志、影片和图片数、本轮进度、诊断和算法能力。 |
-| `POST /api/image-search/query` | 会话鉴权。请求体为原始图片字节，`Content-Type` 声明图片类型。返回 `results`，每条含 `film_id`、`score`、`kind`、`image_url`、`detail_url`、标题和番号。无匹配时 `results: []`。 |
+| `POST /api/image-search/query` | 会话鉴权。请求体为原始图片字节，`Content-Type` 声明图片类型。返回 `results`，每条含 `film_id`、`score`、`kind`、`image_url`、`detail_url`、标题、番号、文件标签 `file_label` 和其他匹配版本 `versions`。无匹配时 `results: []`。 |
 | `GET /api/image-search/images/{image_id}` | 会话鉴权。根据不透明 ID 返回校验后的缩略图。 |
 | `POST /api/image-search/pause` | 管理员鉴权。JSON `{ "paused": true }` 暂停，使用 `false` 继续。 |
 | `POST /api/image-search/rebuild` | 管理员鉴权。HTTP 202，安排完整提取，保留影片绑定。 |

@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { ArrowLeft, Copy, Play } from 'lucide-react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { errorMessage, httpLink, post, request, taskUrl } from '../api';
 import { useTask } from '../query';
-import type { Task } from '../types';
-import { Artwork, Button, Facts, Failure, Modal, State, SyncPanel, artwork, list, metadata, stateLabel, title } from '../ui';
+import type { ImageSearchVersion, Task } from '../types';
+import { Artwork, Button, Facts, Failure, Modal, State, SyncPanel, artwork, filmRoute, list, metadata, stateLabel, title } from '../ui';
 
 function reportedNfo(task: Task) {
   if (task.availability?.nfo === false) return '索引报告缺少 NFO';
@@ -73,8 +73,20 @@ function Detail({ task, refresh }: { task: Task; refresh: () => unknown }) {
 
 export default function Film() {
   const { id } = useParams();
+  const { state } = useLocation();
   const query = useTask(id);
   if (query.isError) return <Failure title="影片详情加载失败" error={query.error} retry={query.refetch} />;
   if (!query.data) return <State title="正在加载影片" mode="loading" />;
-  return <Detail key={query.data.id} task={query.data} refresh={query.refetch} />;
+  const versions: ImageSearchVersion[] | undefined = state?.imageSearchVersions;
+  return <>
+    {versions?.some(version => version.film_id === id) && <section className="panel film-versions" aria-label="匹配到的版本">
+      <h2>匹配到的版本</h2>
+      <div className="actions">{versions.filter(version => version.film_id !== id).map(version =>
+        <Link key={version.film_id} to={filmRoute(version.film_id)} state={state} className="button">
+          {version.title} · {version.file_label}
+        </Link>)}
+      </div>
+    </section>}
+    <Detail key={query.data.id} task={query.data} refresh={query.refetch} />
+  </>;
 }

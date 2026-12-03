@@ -57,6 +57,7 @@ def event(stage, **fields):
 
 
 def seed(root):
+    from javsp_web.task_store import catalog_discovery
     from javsp_web.storage import save_tasks
 
     records = []
@@ -103,6 +104,17 @@ def seed(root):
                         created_at='2026-10-11T09:00:00+08:00', error='目标文件已存在，保留已有文件'))
     (root / 'empty').mkdir()
     save_tasks(records)
+    folder = root / 'media' / 'DEMO-001'
+    alternate = folder / 'DEMO-001-part2.mp4'
+    alternate.write_bytes(b'Alternate non-playable fixture\n')
+    for film_id, name, video in (
+        ('indexed-preview-alias', '午夜信号（扫描记录）', folder / 'DEMO-001.mp4'),
+        ('indexed-preview-alternate', '午夜信号（另一版本）', alternate),
+    ):
+        catalog_discovery({'id': film_id, 'status': 'succeeded', 'input_directory': str(video),
+                           'cover_count': 1, 'artwork_override': {'cover': [str(folder / 'poster.jpg')]},
+                           'progress': {'metadata': {'dvdid': 'DEMO-001', 'title': name},
+                                        'output': {'save_dir': str(folder)}}})
 
 
 def preview_sources(root):

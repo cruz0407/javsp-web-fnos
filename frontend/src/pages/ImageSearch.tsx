@@ -4,6 +4,7 @@ import { ImagePlus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { post } from '../api';
 import { client, useApi } from '../query';
+import type { ImageSearchVersion } from '../types';
 import { Artwork, Button, Failure, Header, State, filmRoute } from '../ui';
 
 const base = '/api/image-search';
@@ -13,7 +14,9 @@ type IndexStatus = {
   state: 'waiting' | 'building' | 'paused' | 'ready' | 'error';
   ready: boolean; images: number; films: number; skipped: number; scanned_films: number; detail?: string;
 };
-type Match = { film_id: string; title: string; code: string; kind: 'cover' | 'fanart'; score: number; image_url: string };
+type Match = ImageSearchVersion & {
+  code: string; kind: 'cover' | 'fanart'; score: number; image_url: string; versions: ImageSearchVersion[];
+};
 const labels = { waiting: '索引尚未就绪', building: '正在建立索引', paused: '索引已暂停', ready: '索引就绪', error: '索引建立失败' };
 
 export default function ImageSearch({ canManage }: { canManage: boolean }) {
@@ -91,7 +94,8 @@ export default function ImageSearch({ canManage }: { canManage: boolean }) {
     {matches.data && (matches.data.results.length > 0
       ? <section aria-label="匹配影片" className="image-search-results"><h2>匹配影片</h2><div className="poster-grid">
         {matches.data.results.map(item => <article key={item.film_id} className="poster-card">
-          <Link to={filmRoute(item.film_id)} aria-label={item.title}>
+          <Link to={filmRoute(item.film_id)} aria-label={item.title}
+            state={item.versions.length ? { imageSearchVersions: [item, ...item.versions] } : undefined}>
             <Artwork src={item.image_url} alt={item.kind === 'cover' ? '匹配封面' : '匹配剧照'} />
             <div className="poster-caption"><h3 title={item.title}>{item.title}</h3>
               {item.code && <span>{item.code}</span>}<small>{item.kind === 'cover' ? '封面' : '剧照'} · 相似度 {Math.round(item.score * 100)}%</small>

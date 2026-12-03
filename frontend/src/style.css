@@ -151,6 +151,8 @@ textarea { resize: vertical; }
 .film-artwork > img { width: 100%; height: 100%; object-fit: cover; }
 .film-info { min-width: 0; }
 .film-info > * + * { margin-top: 10px; }
+.film-versions { margin-bottom: 14px; }
+.film-versions .button { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 .film-info h1 { font-size: clamp(27px, 3vw, 42px); }
 .film-info .film-code { color: var(--accent); font-weight: 650; }
 .back-link { position: absolute; top: 20px; left: clamp(20px, 4vw, 46px); display: inline-flex; align-items: center; gap: 5px; color: inherit; text-decoration: none; }

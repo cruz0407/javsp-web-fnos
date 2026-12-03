@@ -238,12 +238,25 @@ async function verify(browser, live, empty, size, viewport) {
     await page.route('**/api/image-search/query', route => route.abort('failed'), { times: 1 });
     await search.click();
     await heading('图搜失败').waitFor();
+    const queried = page.waitForResponse(response => response.url().endsWith('/api/image-search/query') && response.ok());
     await page.getByRole('button', { name: '重试', exact: true }).click();
+    const { results } = await (await queried).json();
+    assert.deepEqual(results.map(row => row.film_id), ['preview-001']);
+    assert.deepEqual(results[0].versions.map(row => row.film_id), ['indexed-preview-alternate']);
     const match = page.getByRole('link', { name: /午夜信号/ });
     await match.waitFor();
+    assert.equal(await page.getByRole('region', { name: '匹配影片' }).locator('.poster-card').count(), 1);
     await shot('image-results');
     await match.click();
-    await heading('午夜信号').waitFor();
+    const filmHeading = name => page.getByRole('heading', { name, exact: true, level: 1 });
+    await filmHeading('午夜信号').waitFor();
+    const versions = page.getByRole('region', { name: '匹配到的版本' });
+    assert.equal(await versions.getByRole('link').count(), 1);
+    await versions.getByRole('link', { name: /DEMO-001-part2\.mp4/ }).click();
+    await filmHeading('午夜信号（另一版本）').waitFor();
+    await shot('image-version');
+    await versions.getByRole('link', { name: /DEMO-001\/DEMO-001\.mp4/ }).click();
+    await filmHeading('午夜信号').waitFor();
     await navigate('图搜');
     const changed = await page.evaluate(async kind => {
       const canvas = document.createElement('canvas');

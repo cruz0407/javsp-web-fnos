@@ -43,9 +43,10 @@ def index(tmp_path, monkeypatch):
     return ImageIndex(storage.DATA_DIR / 'image-search.sqlite3', scan_delay=0)
 
 
-def catalog(video, film='film-1'):
-    task_store.catalog_discovery({'id': film, 'status': 'succeeded', 'title': '午夜信号',
-                                 'input_directory': str(video), 'input_files': [str(video)]})
+def catalog(video, film='film-1', *, code='', title='午夜信号', artwork=None):
+    task_store.catalog_discovery({'id': film, 'status': 'succeeded', 'title': title,
+                                 'input_directory': str(video), 'input_files': [str(video)],
+                                 'progress': {'metadata': {'dvdid': code}}, 'artwork_override': artwork or {}})
 
 
 @pytest.fixture
@@ -68,6 +69,65 @@ def test_exact_resized_recompressed_and_unrelated(index, media):
     match, = index.search(encoded(picture().resize((128, 192)), 'JPEG', quality=38), 'image/jpeg')
     assert match['film_id'] == 'film-1' and 0.8 < match['score'] < 1
     assert index.search(encoded(picture(1)), 'image/png') == []
+
+
+def test_same_file_task_alias_keeps_strongest_match_and_task_detail(index, media):
+    video, poster = media
+    original = encoded(picture(), 'JPEG', quality=90)
+    still = poster.with_name('fanart.jpg')
+    still.write_bytes(original)
+    # Only the scan record can match the exact still. The task has a near match.
+    catalog(video, 'task-film', code=' ATID_710 ', title='任务标题', artwork={'fanart': []})
+    catalog(video, 'indexed-film', code='atid710')
+    index.scan()
+
+    row, = index.search(original, 'image/jpeg')
+    assert (row['film_id'], row['title'], row['detail_url']) == ('task-film', '任务标题', '/next#/film/task-film')
+    assert (row['score'], row['kind'], row['versions']) == (1, 'fanart', [])
+    still.unlink()
+    row, = index.search(original, 'image/jpeg')
+    assert row['film_id'] == 'task-film' and row['kind'] == 'cover' and row['score'] < 1
+
+
+def test_different_codes_remain_separate_even_with_shared_artwork(index, media):
+    video, poster = media
+    catalog(video, 'task-film', code='ATID-710-A')
+    catalog(video, 'indexed-film', code='ATID-710-B')
+    index.scan()
+
+    rows = index.search(poster.read_bytes(), 'image/png')
+    assert {(row['code'], row['film_id']) for row in rows} == {('ATID-710-A', 'task-film'), ('ATID-710-B', 'indexed-film')}
+
+
+def test_same_code_different_files_remain_navigable_as_versions(index, media, tmp_path):
+    video, poster = media
+    folder = tmp_path / 'alternate'
+    folder.mkdir()
+    alternate = folder / video.name
+    alternate.write_bytes(video.read_bytes())
+    upload = poster.read_bytes()
+    (folder / poster.name).write_bytes(upload)
+    catalog(video, 'task-film', code='ATID-710', title='影片')
+    catalog(alternate, 'indexed-alternate', code='atid–710', title='影片')
+    index.scan()
+
+    row, = index.search(upload, 'image/png')
+    assert row['film_id'] == 'task-film'
+    version, = row['versions']
+    assert (version['film_id'], version['detail_url'], version['file_label']) == (
+        'indexed-alternate', '/next#/film/indexed-alternate', 'alternate/A.mp4')
+
+
+def test_indexed_result_without_task_binding_keeps_its_detail(index, media):
+    video, poster = media
+    catalog(video, 'indexed-film', code='FC2-PPV-1234567')
+    catalog(video, 'indexed-film-alias', code='FC2_1234567')
+    index.scan()
+
+    row, = index.search(poster.read_bytes(), 'image/png')
+    assert row['film_id'] in {'indexed-film', 'indexed-film-alias'}
+    assert row['detail_url'] == '/next#/film/' + row['film_id']
+    assert row['score'] == 1 and row['versions'] == []
 
 
 def test_incremental_validates_changed_artwork_by_content_and_indexes_new_stills(index, media):

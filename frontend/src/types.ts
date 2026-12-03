@@ -20,6 +20,7 @@ export type Task = {
   scan?: { message?: string; created_tasks?: number; decisions?: Decision[] };
   error?: string; incremental_reason?: string; log_entries?: { message: string; detail?: string }[]; log_tail?: string[];
 };
+export type ImageSearchVersion = { film_id: string; title: string; file_label: string };
 export type TaskList = { items: Task[]; offset: number; limit: number; total: number; warnings?: (string | { error?: string; message?: string; name?: string })[] };
 export type GroupList = { groups: { key: string; name: string; count: number }[]; offset: number; total: number };
 export type Sync = { syncing: boolean; auto_sync_pending: boolean; last_run?: { error?: string; dry_run?: boolean; updated?: number; skipped?: number; failed?: number } };

@@ -4,10 +4,12 @@ import hashlib
 from io import BytesIO
 import logging
 from pathlib import Path
+import re
 import sqlite3
 import stat
 import threading
 import time
+import unicodedata
 from urllib.parse import quote
 
 from . import media_index
@@ -47,6 +49,21 @@ def read_picture(path, stamp):
     if not content or len(content) > MAX_UPLOAD or file_stamp(path) != stamp:
         raise OSError('图片超出大小限制或在读取期间变化')
     return content
+
+
+def _normalized_code(value):
+    code = unicodedata.normalize('NFKC', value).strip().upper()
+    code = re.sub(r'[\s_‐‑‒–—−]+', '-', code)
+    code = re.sub(r'^FC-?2-?(?:PPV-?)?(?=\d)', 'FC2-', code)
+    return re.sub(r'^([A-Z]+)-(?=\d)', r'\1', code)
+
+
+def _match_result(matches):
+    versions = list(matches.values())
+    best = versions[0]
+    primary = next((version for version in versions if not version['film_id'].startswith('indexed-')), best)
+    return {**primary, 'score': best['score'], 'kind': best['kind'], 'image_url': best['image_url'],
+            'versions': [match for match in versions if match is not primary]}
 
 
 class ImageIndex:
@@ -246,7 +263,7 @@ class ImageIndex:
                     FROM scores WHERE score>=.82 ORDER BY rank,score DESC,id LIMIT ?
                 ) ranked JOIN images USING(id) ORDER BY score DESC,id''',
                               (features.ratio - .14, features.ratio + .14, features.digest, _CANDIDATES)).fetchall()
-        results = []
+        groups = {}
         checked = {}
         matched = set()
         for row in rows:
@@ -256,15 +273,30 @@ class ImageIndex:
             if film_id not in checked:
                 checked[film_id] = film_by_id(film_id)
             film = checked[film_id]
+            if not film:
+                continue
+            code = _normalized_code(film.code)
+            group_key = (code, '') if code else ('', film_id)
+            if len(groups) == _LIMIT and group_key not in groups:
+                continue
             if self._validated(row, film) is None:
                 continue
             matched.add(film_id)
-            results.append({'film_id': film_id, 'title': film.title, 'code': film.code, 'kind': row['kind'],
-                            'score': row['score'], 'image_url': '/api/image-search/images/' + row['id'],
-                            'detail_url': '/next#/film/' + quote(film_id, safe='')})
-            if len(results) == _LIMIT:
-                break
-        return results
+            versions = groups.setdefault(group_key, {})
+            # A shared number or matching artwork does not prove file identity.
+            version_key = (media_index.key(row['video']), row['video_hash'])
+            version = versions.get(version_key)
+            identity = {'film_id': film_id, 'title': film.title, 'code': film.code,
+                        'detail_url': '/next#/film/' + quote(film_id, safe='')}
+            if version is None:
+                video = Path(row['video'])
+                versions[version_key] = {
+                    **identity, 'file_label': '/'.join(filter(None, (video.parent.name, video.name))),
+                    'score': row['score'], 'kind': row['kind'], 'image_url': '/api/image-search/images/' + row['id'],
+                }
+            elif version['film_id'].startswith('indexed-') and not film_id.startswith('indexed-'):
+                version.update(identity)
+        return [_match_result(versions) for versions in groups.values()]
 
     def thumbnail(self, image_id):
         with closing(self._connect()) as db:
