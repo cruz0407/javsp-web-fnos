@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { errorMessage, httpLink, request } from '../api';
+import { Masonry } from '../Masonry';
 import { useApi } from '../query';
 import type { CatalogFilm, Discovery, Period, Ranking, RankSource, Source } from '../types';
 import { Button, CatalogCard, Failure, Header, State } from '../ui';
@@ -9,10 +10,11 @@ import { Button, CatalogCard, Failure, Header, State } from '../ui';
 const periods: Record<string, string> = { daily: '日榜', weekly: '周榜', monthly: '月榜', all: '总榜', '': '单期' };
 const dateTime = (value: string | null) => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '尚未更新';
 
-function Section({ name, items, children, row = true }: { name: string; items: CatalogFilm[]; children?: React.ReactNode; row?: boolean }) {
+function Section({ name, items, children, masonry = true }: { name: string; items: CatalogFilm[]; children?: React.ReactNode; masonry?: boolean }) {
+  const cards = items.map(item => <CatalogCard key={item.code} item={item} />);
   return <section className="catalog-section">
     <div className="section-heading"><h2>{name} <small>{items.length} 部</small></h2>{children}</div>
-    {items.length ? <div className={row ? 'poster-grid poster-row' : 'poster-grid'}>{items.map(item => <CatalogCard key={item.code} item={item} />)}</div> : <p className="empty-row">暂无影片。</p>}
+    {cards.length ? masonry ? <Masonry>{cards}</Masonry> : <div className="poster-grid">{cards}</div> : <p className="empty-row">暂无影片。</p>}
   </section>;
 }
 
@@ -38,7 +40,7 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
     {refresh.isError && <p className="error-text" role="alert">{errorMessage(refresh.error)}</p>}
     {!query.data ? query.isError ? <Failure title="榜单加载失败" error={query.error} retry={() => refresh.mutate()} /> : <State title="正在读取榜单" mode="loading" />
       : <><RankInfo ranking={query.data} refresh={() => refresh.mutate()} refreshing={refresh.isPending} />
-        <Section name={`${sourceName} · ${Object.hasOwn(periods, period) ? periods[period] : period}`} items={query.data.items} row={false} />
+        <Section name={`${sourceName} · ${Object.hasOwn(periods, period) ? periods[period] : period}`} items={query.data.items} masonry={false} />
       </>}
   </>;
 }

@@ -55,7 +55,7 @@ export function Artwork({ src, alt = '', lazy = true }: { src?: string; alt?: st
 function PosterContent({ src, code, name, summary, rank, label }: {
   src?: string; code?: string; name: string; summary?: string; rank?: number; label?: string;
 }) {
-  return <><Artwork src={src} /><div className="poster-indicators">
+  return <><div className="poster-artwork"><Artwork src={src} /></div><div className="poster-indicators">
     {rank != null && <span className="media-badge">#{rank}</span>}{label && <span className="media-badge">{label}</span>}
   </div><div className="poster-caption">{code && <span>{code}</span>}<h2 title={name}>{name}</h2>{summary && <small>{summary}</small>}</div></>;
 }

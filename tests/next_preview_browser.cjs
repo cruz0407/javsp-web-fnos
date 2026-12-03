@@ -6,6 +6,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '../frontend/node_
 
 const root = path.resolve(__dirname, '..');
 const output = process.env.NEXT_SCREENSHOTS && path.resolve(root, process.env.NEXT_SCREENSHOTS);
+const screenshotPages = process.env.NEXT_SCREENSHOT_PAGES?.split(',');
 const image = process.env.NEXT_TEST_IMAGE;
 const sizing = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } };
 
@@ -39,6 +40,33 @@ async function start(port, empty = false) {
   }
 }
 
+async function checkMasonry(grid, columns, requireUneven = false) {
+  const layout = await grid.evaluate(element => {
+    const { top, left, width, height } = element.getBoundingClientRect();
+    const styles = getComputedStyle(element);
+    return {
+      width, height, gap: parseFloat(styles.getPropertyValue('--masonry-gap')),
+      scrollWidth: element.scrollWidth, clientWidth: element.clientWidth,
+      cards: Array.from(element.children, card => {
+        const rect = card.getBoundingClientRect();
+        return { x: rect.left - left, y: rect.top - top, width: rect.width, height: rect.height };
+      }),
+    };
+  });
+  assert.equal(layout.scrollWidth, layout.clientWidth, 'cards fit without horizontal scrolling');
+  assert.ok(layout.height > 0);
+  const stride = (layout.width + layout.gap) / columns;
+  const heights = Array(columns).fill(0);
+  for (const card of layout.cards) {
+    assert.ok(Math.abs(card.width - stride + layout.gap) < 1);
+    const column = Math.round(card.x / stride);
+    assert.ok(Math.abs(card.y - Math.min(...heights)) < 2, 'card flows into the shortest column');
+    assert.ok(Math.abs(card.y - heights[column]) < 2, 'cards do not overlap');
+    heights[column] = card.y + card.height + layout.gap;
+  }
+  if (requireUneven) assert.ok(new Set(layout.cards.map(card => Math.round(card.height))).size > 1);
+}
+
 async function verify(browser, live, empty, size, viewport) {
   const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(4500);
@@ -52,7 +80,7 @@ async function verify(browser, live, empty, size, viewport) {
       return !visible || (image.complete && image.naturalWidth > 0);
     }));
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width, `${name} overflows ${size}`);
-    if (output) await page.screenshot({ path: path.join(output, `${size}-${name}.png`), animations: 'disabled' });
+    if (output && (!screenshotPages || screenshotPages.includes(name))) await page.screenshot({ path: path.join(output, `${size}-${name}.png`), animations: 'disabled' });
   }
   async function login(url) {
     const response = await page.goto(`${url}/next`);
@@ -74,17 +102,88 @@ async function verify(browser, live, empty, size, viewport) {
     if (await current.count()) assert.equal(await current.getAttribute('aria-current'), 'page');
   }
   try {
+    const library = page.getByRole('region', { name: '影片结果' });
+    const cards = library.locator('.poster-card');
+    const columns = size === 'desktop' ? 5 : 2;
+    const overview = '**/api/tasks?view=overview&*';
+    const offsets = [];
+    let firstItem;
+    const tailRelease = Promise.withResolvers();
+    const tailFinished = Promise.withResolvers();
+    await page.route(overview, async route => {
+      const params = new URL(route.request().url()).searchParams;
+      const offset = Number(params.get('offset'));
+      offsets.push([offset, params.get('sort'), params.get('direction'), params.get('query'), params.get('group')]);
+      if (offset === 12 && params.get('sort') === 'publish_date') {
+        const response = await route.fetch();
+        await tailRelease.promise;
+        await route.fulfill({ response }).catch(() => {});
+        tailFinished.resolve();
+      } else if (offset === 12 && offsets.filter(([value]) => value === 12).length === 1) {
+        await route.abort('failed');
+      } else if (params.get('sort') === 'created_at' && !params.has('query') && !params.has('group')) {
+        const response = await route.fetch();
+        const json = await response.json();
+        if (offset === 0) firstItem = json.items[0];
+        else json.items.push(firstItem);
+        await route.fulfill({ response, json });
+      } else await route.continue();
+    });
     await login(live.url);
     await page.getByRole('link', { name: /远山回声/ }).waitFor();
-    await page.locator('.poster-card img').first().evaluate(image => image.decode());
+    await checkMasonry(library.locator('.masonry'), columns, true);
+    if (size === 'desktop') {
+      await page.setViewportSize({ width: 820, height: 900 });
+      await page.waitForFunction(() => document.querySelectorAll('.masonry .poster-card')[3]?.getBoundingClientRect().top > 270);
+      await checkMasonry(library.locator('.masonry'), 3, true);
+      await page.setViewportSize(viewport);
+    }
     await shot('library');
-    await page.getByRole('button', { name: '下一页' }).click();
-    await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 2);
+    assert.equal(await cards.count(), 12);
+    assert.deepEqual(offsets.map(([offset]) => offset), [0]);
+    const initialLinks = await cards.getByRole('link').evaluateAll(links => links.map(link => link.href));
+    await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
+    await page.getByRole('heading', { name: '更多影片加载失败' }).waitFor();
+    await shot('more-error');
+    assert.ok(await page.evaluate(() => window.scrollY > 0));
+    assert.equal(await cards.count(), 12);
+    assert.deepEqual(offsets.map(([offset]) => offset), [0, 12]);
+    await library.getByRole('button', { name: '重试' }).click();
+    await page.getByText('没有更多影片', { exact: true }).waitFor();
     await page.getByRole('link', { name: /午夜信号/ }).waitFor();
-    await page.getByRole('button', { name: '上一页' }).click();
-    await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 12);
+    const allLinks = await cards.getByRole('link').evaluateAll(links => links.map(link => link.href));
+    assert.equal(allLinks.length, 14);
+    assert.equal(new Set(allLinks).size, 14);
+    assert.deepEqual(allLinks.slice(0, 12), initialLinks);
+    await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
+    await shot('library-end');
+    assert.deepEqual(offsets.map(([offset]) => offset), [0, 12, 12]);
+
     await page.getByRole('combobox', { name: '排序', exact: true }).selectOption('publish_date:asc');
     await page.waitForFunction(() => document.querySelector('.poster-card')?.textContent.includes('DEMO-008'));
+    assert.deepEqual(offsets.at(-1), [0, 'publish_date', 'asc', null, null]);
+    assert.equal(await cards.count(), 12);
+    const pendingTail = page.waitForRequest(request => {
+      const params = new URL(request.url()).searchParams;
+      return params.get('offset') === '12' && params.get('sort') === 'publish_date';
+    });
+    await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
+    await pendingTail;
+    await page.getByText('正在加载更多影片…', { exact: true }).waitFor();
+    await shot('more-loading');
+    await page.getByLabel('搜索影片').fill('DEMO-001');
+    await page.getByLabel('搜索影片').press('Enter');
+    await page.getByRole('link', { name: /午夜信号/ }).waitFor();
+    tailRelease.resolve();
+    await tailFinished.promise;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await cards.count(), 1);
+    assert.deepEqual(offsets.at(-1), [0, 'publish_date', 'asc', 'DEMO-001', null]);
+    await page.getByLabel('搜索影片').fill('');
+    await page.getByLabel('搜索影片').press('Enter');
+    await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 12);
+    assert.deepEqual(offsets.at(-1), [0, 'publish_date', 'asc', null, null]);
+    await page.unroute(overview);
     if (size === 'mobile') await page.getByRole('button', { name: '筛选', exact: true }).click();
     await page.getByRole('combobox', { name: '分组', exact: true }).selectOption('year');
     await page.getByRole('combobox', { name: '分组值', exact: true }).selectOption({ label: '2026（3）' });
@@ -163,11 +262,23 @@ async function verify(browser, live, empty, size, viewport) {
     await page.getByRole('alert').getByText('目标文件已存在，保留已有文件').waitFor();
     await shot('task-failure');
 
+    const discoverResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/discovery' && response.ok());
     await navigate('发现');
     await page.getByRole('heading', { name: /最近入库/ }).waitFor();
     await page.getByRole('heading', { name: /订阅上新/ }).waitFor();
     await page.getByRole('heading', { name: /热门榜单/ }).waitFor();
     await shot('discover');
+    const discovery = await (await discoverResponse).json();
+    const sections = page.locator('.catalog-section');
+    for (const [index, items] of [discovery.local, discovery.subscriptions, discovery.ranking.items].entries()) {
+      const grid = sections.nth(index).locator('.masonry');
+      assert.equal(await grid.locator('.poster-card').count(), items.length);
+      await checkMasonry(grid, columns, index === 0);
+    }
+    assert.equal(discovery.local.length, 12);
+    await sections.last().getByRole('heading', { name: /热门榜单/ }).scrollIntoViewIfNeeded();
+    assert.ok(await page.evaluate(() => window.scrollY > 0));
+    await shot('discover-bottom');
 
     await navigate('排行榜');
     await page.getByText('#1', { exact: true }).waitFor();
