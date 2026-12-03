@@ -29,7 +29,9 @@ node frontend/tests/download-ai-settings/browser.mjs
 
 三个浏览器用例均通过桌面 1440×900 与窄屏 390×844：瀑布流续载、分类切换、发现页、任务与详情、图搜，下载筛选与失败恢复，AI 增量回复与中断，设置写入，飞牛同步与刮削，以及整合后的路由、权限和导航。
 
-Docker 同 SHA 构建未在本机执行：当前工作站没有 `docker` 命令和 WSL。用于复现的构建命令：
+本机没有 `docker` 命令和 WSL，同 SHA Docker 验证由 GitHub Actions 的 `Docker (fnos bridge)` 工作流完成。main 推送后在 linux/amd64 上构建镜像，在容器内运行 `/next` 与经典 UI Playwright、兼容 API 测试及升级/回滚演练，记录镜像大小并推送 GHCR。工作流同时构建 `sakura-compat` 目标。
+
+本地复现构建与运行命令：
 
 ```sh
 REV=$(git rev-parse HEAD)
@@ -40,7 +42,7 @@ docker run --rm --publish 18097:8090 \
   javsp-web-fnos:"$REV"
 ```
 
-容器内生产路由、真实 NAS、下载器、飞牛影视和外部 AI 服务未在本机验证。
+真实 NAS、下载器、飞牛影视和外部 AI 服务仍未在隔离预览中接入。
 
 ## 隔离预览
 
