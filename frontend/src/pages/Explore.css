@@ -1,0 +1,17 @@
+/* Ranking covers are landscape on JavDB (about 800x538) and square-ish on FC2.
+   Give the grid a landscape frame and contain the artwork so landscape covers
+   keep both sides and portrait covers stay undistorted. */
+.ranking-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: 12px;
+}
+
+.ranking-grid .poster-card > :is(a, .poster-static) {
+  aspect-ratio: 3 / 2;
+  background: var(--rail);
+}
+
+.ranking-grid .poster-card img {
+  object-fit: contain;
+}
