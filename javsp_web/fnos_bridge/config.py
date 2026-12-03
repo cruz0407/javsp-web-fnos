@@ -43,6 +43,19 @@ def _parse_path_map(value: str) -> dict[str, str]:
     return mapping
 
 
+def to_host_path(path: str, path_map: dict[str, str]) -> str:
+    """Translate by longest whole path prefix, preserving the case of fnOS paths."""
+    normalized = path.replace('\\', '/')
+    mappings = sorted(
+        ((key.replace('\\', '/').rstrip('/'), value.rstrip('/')) for key, value in path_map.items()),
+        key=lambda pair: len(pair[0]), reverse=True,
+    )
+    for container_prefix, host_prefix in mappings:
+        if normalized == container_prefix or normalized.startswith(container_prefix + '/'):
+            return host_prefix + normalized[len(container_prefix):]
+    return path
+
+
 @dataclass
 class BridgeSettings:
     enabled: bool = True

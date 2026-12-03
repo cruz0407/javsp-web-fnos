@@ -12,6 +12,7 @@ import uuid
 from contextlib import closing
 
 from . import images
+from .config import to_host_path
 
 log = logging.getLogger("trimdb")
 
@@ -35,15 +36,7 @@ class TrimDB:
         self.conn = None
 
     def to_host_path(self, path):
-        """把容器内路径还原成数据库里的宿主路径。"""
-        normalized = path.replace('\\', '/')
-        mappings = sorted(((key.replace('\\', '/').rstrip('/'), value.rstrip('/')) for key, value in self.path_map.items()), key=lambda pair: len(pair[0]), reverse=True)
-        for container_prefix, host_prefix in mappings:
-            if normalized == container_prefix:
-                return host_prefix
-            if normalized.startswith(container_prefix + '/'):
-                return host_prefix + normalized[len(container_prefix):]
-        return path
+        return to_host_path(path, self.path_map)
 
     # ---------- 连接 ----------
 

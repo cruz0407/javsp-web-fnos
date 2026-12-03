@@ -81,6 +81,7 @@ from .storage import (
 )
 from .qbittorrent import QbittorrentError, delete_torrent, list_downloads, set_share_limits, set_torrent_transfer_limits, test_connection
 from .media import connection_error, list_media_libraries, overview_libraries, playback_links, sync_media_server, media_sessions, seek_media
+from .fnos_bridge.playback import PlaybackUnavailable, playback_link as fnos_playback_link
 from .tasks import NoScrapeTasksError, active_schedule_task_ids, cancel_task, create_tasks, delete_task, get_cover_path, get_fanart_path, get_task, google_captcha_browser_active, google_cover_thumbnail, list_task_summaries, recover_interrupted_tasks, retry_task_images, restore_task_files, save_uploaded_cover, search_google_cover, select_google_cover, update_task_metadata
 from .timeutils import local_now, timezone_name
 from .artwork import image_response
@@ -1389,7 +1390,7 @@ def task(task_id: str, response: Response, _: dict = Depends(current_user)) -> d
 
 
 @app.get("/api/tasks/{task_id}/playback")
-def task_playback(task_id: str, _: dict = Depends(current_user)) -> dict:
+def task_playback(task_id: str, request: Request, _: dict = Depends(current_user)) -> dict:
     item = _film_detail(task_id)
     if not item:
         raise HTTPException(404, "任务不存在")
@@ -1398,7 +1399,10 @@ def task_playback(task_id: str, _: dict = Depends(current_user)) -> dict:
     except Exception as exc:
         raise HTTPException(400, "媒体库读取失败：" + connection_error(exc)) from exc
     if not links:
-        raise HTTPException(404, "未在绑定媒体库中找到影片，请确认外部播放地址、媒体库路径及扫描状态")
+        try:
+            links = [fnos_playback_link(item, request.headers.get('host', ''))]
+        except PlaybackUnavailable as exc:
+            raise HTTPException(404, f"未在绑定媒体库中找到影片。{exc}") from exc
     return {"links": links}
 
 

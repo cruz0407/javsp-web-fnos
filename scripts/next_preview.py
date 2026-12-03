@@ -2,9 +2,11 @@
 import argparse
 import json
 import os
+import sqlite3
 from pathlib import Path
 import sys
 import tempfile
+from contextlib import closing
 from xml.etree.ElementTree import Element, SubElement, ElementTree
 from urllib.parse import parse_qs, urlsplit
 
@@ -104,6 +106,12 @@ def seed(root):
                         created_at='2026-10-11T09:00:00+08:00', error='目标文件已存在，保留已有文件'))
     (root / 'empty').mkdir()
     save_tasks(records)
+    with closing(sqlite3.connect(root / 'trimmedia.db')) as db, db:
+        db.execute('CREATE TABLE item (guid TEXT PRIMARY KEY, type TEXT, path TEXT, title TEXT)')
+        db.execute('INSERT INTO item VALUES (?, ?, ?, ?)', (
+            '11111111111111111111111111111111', 'Movie',
+            (root / 'media' / 'DEMO-002' / 'DEMO-002.mp4').as_posix(), FILMS[1][0],
+        ))
     folder = root / 'media' / 'DEMO-001'
     alternate = folder / 'DEMO-001-part2.mp4'
     alternate.write_bytes(b'Alternate non-playable fixture\n')

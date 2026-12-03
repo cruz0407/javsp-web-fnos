@@ -102,14 +102,23 @@ async function verify(browser, live, empty, size, viewport) {
     if (size === 'mobile') await shot('gallery');
     await page.keyboard.press('Escape');
     await page.getByRole('dialog').waitFor({ state: 'hidden' });
-    if (size === 'desktop') {
-      await page.getByRole('button', { name: '查找播放入口' }).click();
-      await page.getByText(/未在绑定媒体库中找到影片/).waitFor();
-    }
+    await page.getByRole('button', { name: '查找播放入口' }).click();
+    await page.getByRole('alert').filter({ hasText: '未在绑定媒体库中找到影片' }).waitFor();
     await page.evaluate(() => window.scrollTo(0, 0));
     await shot('detail');
     await page.goBack();
     await page.getByRole('link', { name: /午夜信号/ }).waitFor();
+
+    await page.goto(`${live.url}/next#/film/preview-002`);
+    await page.getByRole('button', { name: '查找播放入口' }).click();
+    const fnosLink = page.getByRole('link', { name: '飞牛影视 ↗' });
+    const fnosUrl = 'http://127.0.0.1:5666/v/video/11111111111111111111111111111111';
+    await fnosLink.waitFor();
+    await shot('fnos-playback');
+    await page.context().route(fnosUrl, route => route.fulfill({ body: 'fnOS playback fixture' }));
+    const [player] = await Promise.all([page.waitForEvent('popup'), fnosLink.click()]);
+    await player.waitForURL(fnosUrl);
+    await player.close();
 
     await navigate('整理');
     const source = page.getByLabel('源路径');

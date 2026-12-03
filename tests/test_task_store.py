@@ -1,8 +1,10 @@
 import copy
 from collections import deque
+from contextlib import closing
 import concurrent.futures
 import json
 import os
+import sqlite3
 from pathlib import Path
 import sys
 import tempfile
@@ -135,6 +137,101 @@ class TaskStoreTests(unittest.TestCase):
         with patch.object(self.server, 'playback_links', return_value=[]):
             self.assertEqual(client.get('/api/tasks/one/playback').status_code, 404)
         self.assertEqual(client.get('/api/tasks/missing/playback').status_code, 404)
+
+    def _fnos_playback(self, rows, *, files=(), folder='/video/ABC-123', base_url=''):
+        db_path = self.folder / 'trim snapshot.db'
+        with closing(sqlite3.connect(db_path)) as db, db:
+            db.execute('CREATE TABLE item (guid TEXT PRIMARY KEY, type TEXT, path TEXT, title TEXT)')
+            db.executemany('INSERT INTO item VALUES (?, ?, ?, ?)', rows)
+        self.enterContext(patch.dict(os.environ, JAVSP_FNOS_TRIM_DB=str(db_path),
+                                     JAVSP_FNOS_PATH_MAP='/video=/host,/video/special=/special',
+                                     JAVSP_FNOS_WEB_URL=base_url, JAVSP_FNOS_BRIDGE_ENABLED='0'))
+        task = self.item(file_organizer={'organized_files': list(files)})
+        if folder:
+            task['log_tail'].append('JAVSP_PROGRESS ' + json.dumps({'stage': 'output', 'save_dir': folder}))
+        storage.save_tasks([task])
+        return self.client()
+
+    def test_fnos_movie_exact_path_precedes_other_versions_and_trim_query_is_read_only(self):
+        client = self._fnos_playback([
+            ('a' * 32, 'Movie', '/special/ABC-123/organized.mp4', '影片'),
+            ('b' * 32, 'Movie', '/special/ABC-123/ABC-123-alt.mp4', '同番号版本'),
+        ], files=['/video/special/ABC-123/organized.mp4'], folder='/video/special/ABC-123')
+        db_path = self.folder / 'trim snapshot.db'
+        before = db_path.read_bytes()
+        response = client.get('/api/tasks/one/playback', headers={'host': 'nas.test:8091'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {'links': [
+            {'name': '飞牛影视', 'url': 'http://nas.test:5666/v/video/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'},
+        ]})
+        self.assertEqual(db_path.read_bytes(), before)
+
+    def test_fnos_episode_exact_path_uses_configured_https_port(self):
+        client = self._fnos_playback([
+            ('b' * 32, 'Episode', '/host/ABC-123/episode.mkv', '第 1 集'),
+        ], files=[r'\video\ABC-123\episode.mkv'], base_url='https://tv.example.test:8443/')
+        response = client.get('/api/tasks/one/playback')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['links'][0]['url'],
+                         'https://tv.example.test:8443/v/video/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')
+
+    def test_fnos_folder_match_uses_full_code_or_equal_title_and_ignores_other_directories(self):
+        client = self._fnos_playback([
+            ('c' * 32, 'Movie', '/host/ABC-123/site@ABC_123.mp4', 'another title'),
+            ('d' * 32, 'Movie', '/host/ABC-123/ABC-1234.mp4', 'one more'),
+            ('e' * 32, 'Movie', '/host/ABC-123/nested/ABC-123.mp4', 'one'),
+            ('f' * 32, 'Movie', '/host/ABC-123-alt/ABC-123.mp4', 'one'),
+            ('1' * 32, 'Directory', '/host/ABC-123', 'one'),
+        ])
+        headers = {'host': '[::1]:8091'}
+        response = client.get('/api/tasks/one/playback', headers=headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['links'][0]['url'], 'http://[::1]:5666/v/video/cccccccccccccccccccccccccccccccc')
+
+        with closing(sqlite3.connect(self.folder / 'trim snapshot.db')) as db, db:
+            db.execute("UPDATE item SET path='/host/ABC-123/renamed.mp4', title='  One ' WHERE guid=?", ('c' * 32,))
+        self.assertEqual(client.get('/api/tasks/one/playback', headers=headers).json(), response.json())
+
+    def test_fnos_returns_404_for_ambiguous_folder_and_exact_paths(self):
+        client = self._fnos_playback([
+            ('a' * 32, 'Movie', '/host/ABC-123/renamed.mp4', 'ABC-123'),
+            ('b' * 32, 'Episode', '/host/ABC-123/second.mp4', 'one'),
+        ], files=['/video/ABC-123/old.mp4'])
+        for duplicate_exact in (False, True):
+            if duplicate_exact:
+                with closing(sqlite3.connect(self.folder / 'trim snapshot.db')) as db, db:
+                    db.execute("UPDATE item SET path='/host/ABC-123/old.mp4'")
+            response = client.get('/api/tasks/one/playback')
+            self.assertEqual(response.status_code, 404)
+            self.assertIn('多', response.json()['detail'])
+
+    def test_fnos_does_not_match_directory_or_unrelated_movie(self):
+        client = self._fnos_playback([
+            ('a' * 32, 'Directory', '/host/ABC-123/old.mp4', 'ABC-123'),
+            ('b' * 32, 'Video', '/host/ABC-123/old.mp4', 'ABC-123'),
+            ('c' * 32, 'Movie', '/host/ABC-123/unrelated.mp4', '另一个影片'),
+            ('d' * 32, 'Movie', '/elsewhere/ABC-123.mp4', 'one'),
+        ], files=['/video/ABC-123/old.mp4'])
+        response = client.get('/api/tasks/one/playback')
+        self.assertEqual(response.status_code, 404)
+        self.assertIn('飞牛影视', response.json()['detail'])
+
+    def test_fnos_rejects_url_with_secrets_without_echoing_them(self):
+        client = self._fnos_playback([
+            ('a' * 32, 'Movie', '/host/ABC-123/actual.mp4', 'one'),
+        ], files=['/video/ABC-123/actual.mp4'], base_url='https://user:secret@tv.test/?token=secret')
+        response = client.get('/api/tasks/one/playback')
+        self.assertEqual(response.status_code, 404)
+        self.assertIn('JAVSP_FNOS_WEB_URL', response.json()['detail'])
+        self.assertNotIn('secret', response.text)
+
+    def test_bound_media_link_takes_precedence_over_a_matching_fnos_item(self):
+        client = self._fnos_playback([
+            ('a' * 32, 'Movie', '/host/ABC-123/actual.mp4', 'one'),
+        ], files=['/video/ABC-123/actual.mp4'])
+        links = [{'name': 'Jellyfin', 'url': 'https://play.test/web/#/details?id=film'}]
+        with patch.object(self.server, 'playback_links', return_value=links):
+            self.assertEqual(client.get('/api/tasks/one/playback').json(), {'links': links})
 
     def test_replaced_outputs_do_not_offer_destructive_restore(self):
         original, organized = self.folder / 'original.mp4', self.folder / 'organized.mp4'

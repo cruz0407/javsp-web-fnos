@@ -46,7 +46,7 @@ function Detail({ task, refresh }: { task: Task; refresh: () => unknown }) {
           {task.task_type !== 'media' && task.input_directory && <Link className="button" to={`/organize/${encodeURIComponent(task.id)}`}>准备重新刮削</Link>}
           {folder && <Button onClick={() => void copyPath(folder)}><Copy size={15} aria-hidden />复制文件夹路径</Button>}
         </div>
-        <p>播放入口来自已绑定的媒体服务。</p>
+        <p>优先查找已绑定的媒体服务，其次查找飞牛影视。</p>
         {copy && <p role="status">{copy}</p>}
         {playback.isError && <p role="alert" className="error-text">{errorMessage(playback.error)}</p>}
         {links && (links.length ? <div className="actions">{links.map(link => <a key={link.url} href={link.url} target="_blank" rel="noreferrer" className="button">{link.name} ↗</a>)}</div> : <p role="status">未找到可用的外部播放入口。</p>)}
