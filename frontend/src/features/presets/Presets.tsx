@@ -291,7 +291,7 @@ export function Presets({ canManage }: { canManage: boolean }) {
   if (!query.data) return <State title="正在读取预设" mode="loading" />;
 
   return <section className="panel preset-manager" aria-label="刮削预设">
-    <div className="section-heading"><div><h2>刮削预设</h2><p>逐项编辑扫描、网络、爬虫、整理和翻译设置；完整 YAML 保留在 config.yml 模式。</p></div>
+    <div className="section-heading"><div><h2>预设管理</h2><p>逐项编辑扫描、网络、爬虫、整理和翻译设置；完整 YAML 保留在 config.yml 模式。</p></div>
       {canManage && <Button onClick={startNew}><Plus size={16} aria-hidden />新建预设</Button>}</div>
     <div className="preset-layout">
       <ul className="preset-list" aria-label="预设列表">{presets.map(item => <li key={item.id}>
