@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from .auth import SESSION_COOKIE, current_user, require_admin
 from .browser_manager import manager
+from .login_security import origin_allowed
 from .storage import VENDOR_DIR
 from .vnc_proxy import forward_vnc
 
@@ -59,8 +60,7 @@ def cancel(session_id: str, _: dict = Depends(require_admin)):
 @router.websocket('/{session_id}/desktop')
 async def desktop(session_id: str, websocket: WebSocket):
     def allowed():
-        origin = websocket.headers.get('origin')
-        if origin and urlsplit(origin).netloc != websocket.headers.get('host'): return False
+        if not origin_allowed(websocket.headers.get('origin'), websocket.headers.get('host')): return False
         try: return current_user(websocket.cookies.get(SESSION_COOKIE)).get('role') == 'admin' and manager.browser_active(session_id)
         except HTTPException: return False
     await forward_vnc(websocket, allowed)

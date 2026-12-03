@@ -31,7 +31,8 @@ from .auth import SESSION_COOKIE, create_session, current_user, remove_session, 
 from .path_browse import PathBrowseError, browse_directory
 from .path_history_api import router as path_history_router
 from .scrape_status_api import router as scrape_status_router
-from .login_security import login_context, login_limiter
+from .login_security import login_context, login_limiter, origin_allowed
+from .entry_tls import tls_options
 from .config_validation import load_base_config, validate_config_data, yaml_error_message
 from .crawler_sources import RETIRED_CRAWLERS, built_in_paths, custom_paths
 from .image_search_api import lifespan as image_search_lifespan, router as image_search_router
@@ -2418,8 +2419,7 @@ def google_cover_candidate_thumbnail(task_id: str, candidate_id: str, _: dict = 
 async def google_cover_browser(task_id: str, websocket: WebSocket) -> None:
     from .vnc_proxy import forward_vnc
     def allowed():
-        origin = websocket.headers.get('origin')
-        if origin and urlsplit(origin).netloc != websocket.headers.get('host'): return False
+        if not origin_allowed(websocket.headers.get('origin'), websocket.headers.get('host')): return False
         try:
             current_user(websocket.cookies.get(SESSION_COOKIE))
             return google_captcha_browser_active(task_id)
@@ -2468,12 +2468,17 @@ def remove_task(task_id: str, _: dict = Depends(current_user)) -> dict:
 def run() -> None:
     import uvicorn
 
+    try:
+        tls = tls_options()
+    except ValueError as exc:
+        raise SystemExit(f"HTTPS 配置无效：{exc}") from None
     uvicorn.run(
         "javsp_web.server:app",
         host=os.environ.get("JAVSP_WEB_HOST", "127.0.0.1"),
         port=int(os.environ.get("JAVSP_WEB_PORT", "8090")),
         reload=False,
         proxy_headers=False,  # Preserve the socket peer for our explicit proxy allowlist.
+        **tls,
     )
 
 

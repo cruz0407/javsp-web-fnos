@@ -144,21 +144,25 @@ def manual_solve(url, network, cookies):
     endpoint = os.environ.get('JAVSP_MANUAL_BROWSER_URL', '')
     token = os.environ.get('JAVSP_MANUAL_BROWSER_TOKEN', '')
     parsed = urlsplit(endpoint)
-    if not token or parsed.scheme != 'http' or parsed.hostname != '127.0.0.1' or parsed.path != '/api/manual-browser/internal/fetch':
+    if (not token or parsed.scheme not in ('http', 'https') or parsed.hostname != '127.0.0.1'
+            or parsed.path != '/api/manual-browser/internal/fetch'):
         raise WebsiteError('人工验证需要在更新后的 Web 面板任务或爬虫测试中运行')
+    # Direct-TLS deployments call the same process over loopback. The callback
+    # certificate may target the public hostname, so local verification is off.
+    local = {'verify': False} if parsed.scheme == 'https' else {}
     seconds = min(int(getattr(network, 'manual_browser_timeout', 180)), remaining_seconds(310) - 5)
     if seconds < 1: raise WebsiteError('剩余任务时间不足，无法等待人工验证')
     headers = {'X-Javsp-Browser-Token': token}
     logger.info('自动验证未取得页面，等待人工验证；请在 Web 面板打开验证窗口')
     with network_deadline(seconds + 5):
-        data = _service_call('post', endpoint, timeout=5, headers=headers, json={
+        data = _service_call('post', endpoint, timeout=5, headers=headers, **local, json={
             'url': url, 'timeout': seconds, 'cookies': cookies,
             'proxy': getattr(network, 'flaresolverr_proxy', '')})
         job_id = data.get('job_id')
         if not isinstance(job_id, str) or not re.fullmatch(r'[\w-]+', job_id):
             raise WebsiteError('人工验证服务未返回请求编号')
         while True:
-            data = _service_call('get', endpoint.removesuffix('/fetch') + '/result/' + job_id, timeout=5, headers=headers)
+            data = _service_call('get', endpoint.removesuffix('/fetch') + '/result/' + job_id, timeout=5, headers=headers, **local)
             if data.get('state') == 'error':
                 raise SiteBlocked(str(data.get('error') or '人工验证失败'))
             if data.get('state') == 'done':
