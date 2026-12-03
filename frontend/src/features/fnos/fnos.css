@@ -1,0 +1,30 @@
+.fnos-page { min-width: 0; overflow-wrap: anywhere; }
+.fnos-page .page-heading { align-items: flex-start; }
+.fnos-page .page-heading .actions { justify-content: flex-end; }
+.fnos-tabs { margin-bottom: 14px; }
+.fnos-banner { margin-bottom: 14px; }
+.fnos-overview { display: grid; gap: 14px; }
+.fnos-settings fieldset > .panel { margin-top: 0; }
+.fnos-metrics, .fnos-fields, .fnos-columns { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fnos-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fnos-page .fnos-metrics > .panel { margin-top: 0; }
+.fnos-metrics .panel { display: grid; align-content: start; gap: 5px; }
+.fnos-metrics strong { font-size: clamp(17px, 2.1vw, 24px); }
+.fnos-overview .fnos-columns > .panel { margin: 0; }
+.fnos-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.fnos-heading .chip { flex: none; }
+.fnos-list { padding: 0; list-style: none; display: grid; gap: 7px; }
+.fnos-list li { padding: 9px 11px; border-radius: 8px; background: var(--rail); }
+.fnos-list code { display: block; margin-top: 4px; }
+.fnos-settings fieldset { display: grid; gap: 14px; border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+.fnos-settings summary + div { margin-top: 12px; }
+.fnos-actions { margin-top: 14px; }
+.fnos-logs { max-height: 55dvh; overflow-y: auto; background: var(--rail); padding: 12px; border-radius: 8px; }
+@media (max-width: 700px) {
+  .fnos-page .page-heading { flex-direction: column; }
+  .fnos-page .page-heading .actions { justify-content: flex-start; }
+  .fnos-metrics, .fnos-fields, .fnos-columns { grid-template-columns: minmax(0, 1fr); }
+  .fnos-metrics { gap: 8px; }
+  .fnos-metrics .panel { padding: 9px 12px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .fnos-metrics .panel small:nth-child(3) { grid-column: 2; }
+}
