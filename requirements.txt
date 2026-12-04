@@ -1,4 +1,6 @@
 fastapi>=0.143,<1
+# FastAPI 0.165 telemetry uses the pre-1.46 OpenTelemetry logging API.
+opentelemetry-api>=1.44,<1.46
 uvicorn[standard]>=0.54,<1
 PyYAML>=6.0.3,<7
 pystray>=0.19.5,<1
