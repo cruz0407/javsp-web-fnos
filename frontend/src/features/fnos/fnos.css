@@ -1,8 +1,9 @@
 .fnos-page { display: grid; gap: 14px; min-width: 0; overflow-wrap: anywhere; }
 .fnos-page > .panel { margin-top: 0; }
 .fnos-page .page-heading { align-items: flex-start; }
-.fnos-status, .fnos-command, .fnos-progress, .fnos-results, .fnos-tools { display: grid; gap: 12px; min-width: 0; }
-.fnos-status > *, .fnos-command > *, .fnos-progress > *, .fnos-results > *, .fnos-tools > *, .fnos-log-view > * { margin-top: 0; }
+.fnos-status, .fnos-progress, .fnos-results, .fnos-tab-panel, .fnos-settings-section { display: grid; gap: 12px; min-width: 0; }
+.fnos-status > *, .fnos-progress > *, .fnos-results > *, .fnos-tab-panel > *, .fnos-settings-section > *, .fnos-log-view > * { margin-top: 0; }
+.fnos-tab-panel > .panel + .panel { margin-top: 0; }
 .fnos-status-head, .fnos-results-heading, .fnos-progress-head, .fnos-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px 12px; flex-wrap: wrap; }
 .fnos-status-head h2 { font-size: 19px; }
 .fnos-state-chip { flex: none; }
@@ -22,13 +23,13 @@
 .fnos-blocker p { margin-top: 3px; color: #f4c7b6; font-size: 12px; }
 .fnos-blocker-text { padding: 9px 11px; border-radius: 8px; border: 1px solid #6b4139; background: var(--selected); color: #f4c7b6; }
 .fnos-blocker-text + .notice { margin-top: 0; }
-.fnos-command { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
-.fnos-command-copy { flex: 1 1 320px; min-width: 0; display: grid; gap: 7px; }
-.fnos-command-copy h2 { font-size: 17px; }
-.fnos-command-buttons { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.fnos-command-buttons .button { min-height: 42px; }
+.fnos-title-actions { flex: 0 1 auto; justify-content: flex-end; }
+.fnos-title-actions .button { min-height: 42px; }
+.fnos-tabs { margin-bottom: 0; }
+.fnos-tabs .button { min-width: 92px; }
+.fnos-tabs .button[aria-selected="true"] { border-color: var(--accent); color: var(--accent); background: var(--selected); }
 .fnos-button-note { font-size: 10px; font-weight: 400; opacity: .72; }
-.fnos-progress-head h2, .fnos-results h2, .fnos-tools h2 { font-size: 17px; }
+.fnos-progress-head h2, .fnos-results h2 { font-size: 17px; }
 .fnos-progress-state { color: #fff; }
 .fnos-progress-log-wrap { display: grid; gap: 5px; min-width: 0; }
 .fnos-progress-log { max-height: 170px; overflow: auto; margin: 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--rail); white-space: pre-wrap; font-size: 12px; line-height: 1.45; }
@@ -50,14 +51,8 @@
 .fnos-record-logs > .fnos-note { margin-top: 8px; }
 .fnos-record-logs .fnos-log-view { margin-top: 12px; }
 .fnos-log-view h3 { font-size: 15px; }
-.fnos-tool-list { display: grid; gap: 8px; }
-.fnos-tool-toggle { width: 100%; justify-content: space-between; text-align: left; }
-.fnos-tool-toggle > span { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.fnos-tool-toggle > svg:last-child { flex: none; transition: transform var(--motion); }
-.fnos-tool-toggle[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); background: var(--selected); }
-.fnos-tool-toggle[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
-.fnos-tool-panel { margin-top: 2px; padding-top: 14px; border-top: 1px solid var(--line); min-width: 0; }
 .fnos-log-view { display: grid; gap: 10px; min-width: 0; }
+.fnos-settings-section { gap: 14px; }
 .fnos-settings { min-width: 0; }
 .fnos-settings fieldset { display: grid; gap: 14px; border: 0; padding: 0; margin: 0; min-inline-size: 0; }
 .fnos-settings fieldset > .panel { margin-top: 0; }
@@ -89,9 +84,8 @@
 }
 @media (max-width: 700px) {
   .fnos-page .page-heading { flex-direction: column; }
-  .fnos-command { align-items: stretch; }
-  .fnos-command-buttons { display: grid; grid-template-columns: minmax(0, 1fr); }
-  .fnos-command-buttons .button { width: 100%; }
+  .fnos-title-actions { width: 100%; justify-content: flex-start; }
+  .fnos-title-actions .button { flex: 1 1 140px; }
   .fnos-result-toolbar, .fnos-fields, .fnos-checks { grid-template-columns: minmax(0, 1fr); }
   .fnos-result-stats { gap: 7px; }
   .fnos-result-stat { padding: 8px 9px; }

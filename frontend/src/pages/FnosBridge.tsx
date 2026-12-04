@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, KeyboardEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ChevronDown, Database, LoaderCircle, Play, RefreshCw, Settings2 } from 'lucide-react';
+import { AlertTriangle, LoaderCircle, Play, RefreshCw, Settings2 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { errorMessage, post } from '../api';
 import { bridgeHistoryPath, bridgeLogsPath, bridgeStatusPath, saveBridgeSettings } from '../features/fnos/api';
@@ -14,7 +14,8 @@ import { useApi } from '../query';
 import { Button, Facts, Failure, Header, Modal, State } from '../ui';
 import '../features/fnos/fnos.css';
 
-type Tool = 'settings' | 'database';
+type Tab = 'settings' | 'tools';
+const tabs = [['settings', '同步设置'], ['tools', '工具']] as const;
 
 function statusText(data: BridgeStatus) {
   if (data.syncing) return '正在扫描已保存的媒体目录，并将匹配结果写入飞牛影视。';
@@ -74,7 +75,9 @@ function CurrentProgress({ data, activeKind }: { data: BridgeStatus; activeKind?
 export default function FnosBridge({ canManage = false }: { canManage?: boolean }) {
   const [params, setParams] = useSearchParams();
   const requested = params.get('tab');
-  const tool: Tool | undefined = requested === 'settings' || (requested === 'database' && canManage) ? requested : undefined;
+  const tab: Tab = canManage && (requested === 'tools' || requested === 'database') ? 'tools' : 'settings';
+  const availableTabs = tabs.filter(([value]) => value !== 'tools' || canManage);
+  const diagnosticsRequested = requested === 'logs';
   const client = useQueryClient();
   const [draft, setDraft] = useState<SettingsDraft>();
   const [confirm, setConfirm] = useState<'run' | BridgeSettings>();
@@ -82,7 +85,7 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
   const [notice, setNotice] = useState('');
   const [activeKind, setActiveKind] = useState<'dry' | 'run'>();
   const [launching, setLaunching] = useState(false);
-  const toolsRef = useRef<HTMLElement>(null);
+  const settingsRef = useRef<HTMLDivElement>(null);
   const launchLock = useRef(false);
   const runBefore = useRef<string | undefined>(undefined);
   const status = useApi<BridgeStatus>(bridgeStatusPath, data => data?.syncing || data?.auto_sync_pending || launching ? 1000 : 10000);
@@ -149,14 +152,32 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
     && bridgeCanRun(data, false, false);
   const blocks = data ? blockingIssues(data) : [];
 
-  function openTool(next: Tool) {
-    if (next === 'database' && !canManage) return;
-    if (tool !== next) setParams({ tab: next });
-    requestAnimationFrame(() => toolsRef.current?.scrollIntoView({ block: 'nearest' }));
+  function selectTab(next: Tab) {
+    if (next === 'tools' && !canManage) return;
+    if (next === tab) return;
+    setParams(current => {
+      const changes = new URLSearchParams(current);
+      changes.set('tab', next);
+      return changes;
+    });
   }
-  function toggleTool(next: Tool) {
-    if (tool === next) { setParams({}); return; }
-    openTool(next);
+  function showSettings() {
+    selectTab('settings');
+    requestAnimationFrame(() => settingsRef.current?.scrollIntoView({ block: 'start' }));
+  }
+  function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    const values = availableTabs.map(([value]) => value);
+    const index = values.indexOf(tab);
+    let nextIndex: number | undefined;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % values.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + values.length) % values.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = values.length - 1;
+    else return;
+    event.preventDefault();
+    const next = values[nextIndex];
+    selectTab(next);
+    requestAnimationFrame(() => document.getElementById(`fnos-tab-${next}`)?.focus());
   }
   function change<K extends keyof SettingsDraft>(key: K, value: SettingsDraft[K]) {
     if (!data) return;
@@ -182,26 +203,8 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
   }
 
   return <div className="fnos-page">
-    <Header title="飞牛同步" description="全库扫描已整理影片的 NFO 与图片，更新飞牛影视已扫描的条目；不会创建新影片。" />
-    {!data && status.isError ? <Failure title="读取同步状态失败" error={status.error} retry={refreshStatus} />
-      : !data ? <State mode="loading" title="正在读取同步状态" detail="读取同步设置、路径检查与最近结果。" /> : null}
-    {data && status.isError && <p className="error-text fnos-banner" role="alert">状态刷新失败 · {errorMessage(status.error)}
-      <Button onClick={() => void refreshStatus()}>重试</Button></p>}
-    {data && <StatusSummary data={data} fetching={status.isFetching} refresh={() => void refreshStatus()} onSettings={() => openTool('settings')} />}
-
-    <section className="panel fnos-command" aria-labelledby="fnos-command-title">
-      <div className="fnos-command-copy">
-        <h2 id="fnos-command-title">同步操作</h2>
-        <p>全库同步扫描设置中的全部媒体目录；只更新飞牛影视已扫描的条目，不创建新影片。试运行只检查匹配关系，不写数据库或图片。</p>
-        {!data && <p className="fnos-note">{status.isError ? '同步状态读取失败，修复后重试。' : '读取同步状态后才能启动。'}</p>}
-        {data && blocks.length > 0 && <p className="fnos-blocker-text" role="status">暂不能启动 · {blocks[0].label}。请先在同步设置或容器挂载中修复。</p>}
-        {data && !blocks.length && draft && <p className="notice">同步设置有未保存的修改。请保存或放弃修改后再运行。</p>}
-        {data && !blocks.length && !draft && synchronizing && <p className="fnos-note">同步正在进行，完成前不能重复提交。</p>}
-        {notice && <p className="notice" role="status">{notice}</p>}
-        {run.isError && <p className="error-text" role="alert">启动失败 · {errorMessage(run.error)}
-          <Button onClick={() => void refreshStatus()}>刷新状态</Button></p>}
-      </div>
-      <div className="fnos-command-buttons" role="group" aria-label="同步操作">
+    <Header title="飞牛同步" description="全库扫描已整理影片的 NFO 与图片，更新飞牛影视已扫描的条目；试运行只检查匹配关系，不会创建新影片。">
+      <div className="actions fnos-title-actions" role="group" aria-label="同步操作">
         <Button className="primary" disabled={!ready} onClick={() => setConfirm('run')}
         title={!data ? '同步状态尚未读取' : blocks[0] ? `${blocks[0].label}，请先修复` : draft ? '请先保存或放弃未保存的设置' : synchronizing ? '同步正在进行' : '启动全库同步'}>
           <RefreshCw size={16} aria-hidden />{synchronizing ? '同步中…' : '立即同步'}<span className="fnos-button-note">全库</span>
@@ -210,35 +213,41 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
           <Play size={16} aria-hidden />试运行
         </Button>
       </div>
-    </section>
-
-    {data && <CurrentProgress data={data} activeKind={activeKind} />}
-    {data && <BridgeResults latest={data.last_run} zone={data.next_run_tz} busy={synchronizing} canRetry={ready}
-      diagnosticsRequested={requested === 'logs'} onRetry={() => setConfirm('run')} onSettings={() => openTool('settings')} />}
-
-    <section className="panel fnos-tools" aria-labelledby="fnos-tools-title" ref={toolsRef}>
-      <div className="section-heading"><div><h2 id="fnos-tools-title">同步设置与工具</h2>
-        <p>设置按需展开。路径配置与检查、自动同步开关都在这里；本页的定时规则只触发飞牛同步。</p></div></div>
-      <div className="fnos-tool-list">
-        <Button className="fnos-tool-toggle" aria-expanded={tool === 'settings'} aria-controls="fnos-tool-settings"
-          disabled={!data} onClick={() => toggleTool('settings')}>
-          <span><Settings2 size={16} aria-hidden />同步设置{draft ? ' · 未保存' : ''}</span><ChevronDown size={16} aria-hidden />
-        </Button>
-        {canManage && <Button className="fnos-tool-toggle" aria-expanded={tool === 'database'} aria-controls="fnos-tool-database"
-          onClick={() => toggleTool('database')}>
-          <span><Database size={16} aria-hidden />影视数据库</span><ChevronDown size={16} aria-hidden />
-        </Button>}
-      </div>
-      {tool === 'settings' && (data ? <div id="fnos-tool-settings" className="fnos-tool-panel">
+    </Header>
+    {run.isError ? <p className="error-text" role="alert">启动失败 · {errorMessage(run.error)}
+      <Button onClick={() => void refreshStatus()}>刷新状态</Button></p>
+      : blocks.length > 0 ? <p className="fnos-blocker-text" role="status">暂不能启动 · {blocks[0].label}。请先在同步设置或容器挂载中修复。</p>
+        : draft ? <p className="notice">同步设置有未保存的修改。请保存或放弃修改后再运行。</p>
+          : synchronizing ? <p className="fnos-note">同步正在进行，完成前不能重复提交。</p>
+            : notice ? <p className="notice" role="status">{notice}</p> : null}
+    <nav className="workspace-tabs fnos-tabs" role="tablist" aria-label="飞牛同步模块" aria-orientation="horizontal">
+      {availableTabs.map(([value, label]) => <Button key={value} role="tab" id={`fnos-tab-${value}`}
+        aria-selected={tab === value} aria-controls={`fnos-panel-${value}`} tabIndex={tab === value ? 0 : -1}
+        onKeyDown={onTabKeyDown} onClick={() => selectTab(value)}>
+        {label}{value === 'settings' && draft ? ' · 未保存' : ''}
+      </Button>)}
+    </nav>
+    {tab === 'settings' && <div className="fnos-tab-panel" id="fnos-panel-settings" role="tabpanel" aria-labelledby="fnos-tab-settings" tabIndex={0}>
+      {!data && status.isError ? <Failure title="读取同步状态失败" error={status.error} retry={refreshStatus} />
+        : !data ? <State mode="loading" title="正在读取同步状态" detail="读取同步设置、路径检查与最近结果。" /> : null}
+      {data && status.isError && <p className="error-text fnos-banner" role="alert">状态刷新失败 · {errorMessage(status.error)}
+        <Button onClick={() => void refreshStatus()}>重试</Button></p>}
+      {data && <StatusSummary data={data} fetching={status.isFetching} refresh={() => void refreshStatus()} onSettings={showSettings} />}
+      {data && <CurrentProgress data={data} activeKind={activeKind} />}
+      {data && <BridgeResults latest={data.last_run} zone={data.next_run_tz} busy={synchronizing} canRetry={ready}
+        diagnosticsRequested={diagnosticsRequested} onRetry={() => setConfirm('run')} onSettings={showSettings} />}
+      {data && <div className="fnos-settings-section" ref={settingsRef}>
         <BridgeSettingsForm draft={draft ?? settingsDraft(data.settings)} dirty={Boolean(draft)} pending={save.isPending}
           syncing={synchronizing || status.isError} saved={data.settings} preflight={data.preflight}
           checking={status.isFetching} check={() => void refreshStatus()}
           change={change} submit={submit}
           discard={() => { setDraft(undefined); setValidation(''); save.reset(); }} />
         {(validation || save.isError) && <p className="error-text" role="alert">{validation || `保存失败 · ${errorMessage(save.error)}`}</p>}
-      </div> : <p className="fnos-tool-panel fnos-note">读取同步状态后才能修改设置。</p>)}
-      {tool === 'database' && canManage && <div id="fnos-tool-database" className="fnos-tool-panel"><DatabasePanel /></div>}
-    </section>
+      </div>}
+    </div>}
+    {tab === 'tools' && canManage && <div className="fnos-tab-panel" id="fnos-panel-tools" role="tabpanel" aria-labelledby="fnos-tab-tools" tabIndex={0}>
+      <DatabasePanel />
+    </div>}
 
     <div className="fnos-footer">
       <div className="actions">
