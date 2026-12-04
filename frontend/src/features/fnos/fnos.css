@@ -1,30 +1,103 @@
-.fnos-page { min-width: 0; overflow-wrap: anywhere; }
+.fnos-page { display: grid; gap: 14px; min-width: 0; overflow-wrap: anywhere; }
+.fnos-page > .panel { margin-top: 0; }
 .fnos-page .page-heading { align-items: flex-start; }
-.fnos-page .page-heading .actions { justify-content: flex-end; }
-.fnos-tabs { margin-bottom: 14px; }
-.fnos-banner { margin-bottom: 14px; }
-.fnos-overview { display: grid; gap: 14px; }
-.fnos-settings fieldset > .panel { margin-top: 0; }
-.fnos-metrics, .fnos-fields, .fnos-columns { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.fnos-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.fnos-page .fnos-metrics > .panel { margin-top: 0; }
-.fnos-metrics .panel { display: grid; align-content: start; gap: 5px; }
-.fnos-metrics strong { font-size: clamp(17px, 2.1vw, 24px); }
-.fnos-overview .fnos-columns > .panel { margin: 0; }
-.fnos-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
-.fnos-heading .chip { flex: none; }
-.fnos-list { padding: 0; list-style: none; display: grid; gap: 7px; }
-.fnos-list li { padding: 9px 11px; border-radius: 8px; background: var(--rail); }
-.fnos-list code { display: block; margin-top: 4px; }
+.fnos-status, .fnos-command, .fnos-progress, .fnos-results, .fnos-tools { display: grid; gap: 12px; min-width: 0; }
+.fnos-status > *, .fnos-command > *, .fnos-progress > *, .fnos-results > *, .fnos-tools > *, .fnos-log-view > * { margin-top: 0; }
+.fnos-status-head, .fnos-results-heading, .fnos-progress-head, .fnos-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px 12px; flex-wrap: wrap; }
+.fnos-status-head h2 { font-size: 19px; }
+.fnos-state-chip { flex: none; }
+.fnos-state-chip.active { color: var(--accent); background: var(--selected); border-color: #6b4139; }
+.fnos-state-chip.warning { color: #f4c7b6; background: #3e302b; border-color: #695147; }
+.fnos-state-chip.error { color: var(--danger); background: #3e2b2b; border-color: #6b4139; }
+.fnos-stat-grid, .fnos-result-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0; }
+.fnos-stat-grid > div, .fnos-result-stat { min-width: 0; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--rail); }
+.fnos-stat-grid dt, .fnos-result-stat span { color: var(--muted); font-size: 12px; }
+.fnos-stat-grid dd { margin: 4px 0 0; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.fnos-stat-grid small { display: block; margin-top: 3px; font-size: 11px; }
+.fnos-result-stat strong { display: block; margin-top: 2px; font-size: 21px; line-height: 1.1; }
+.fnos-blocker { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid #6b4139; border-radius: 9px; background: var(--selected); color: var(--accent); }
+.fnos-blocker > svg, .fnos-warning > svg { flex: none; margin-top: 2px; }
+.fnos-blocker strong { display: block; color: #fff; }
+.fnos-blocker code { display: block; margin-top: 4px; font-size: 12px; color: #f4c7b6; }
+.fnos-blocker p { margin-top: 3px; color: #f4c7b6; font-size: 12px; }
+.fnos-blocker-text { padding: 9px 11px; border-radius: 8px; border: 1px solid #6b4139; background: var(--selected); color: #f4c7b6; }
+.fnos-blocker-text + .notice { margin-top: 0; }
+.fnos-command { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.fnos-command-copy { flex: 1 1 320px; min-width: 0; display: grid; gap: 7px; }
+.fnos-command-copy h2 { font-size: 17px; }
+.fnos-command-buttons { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fnos-command-buttons .button { min-height: 42px; }
+.fnos-button-note { font-size: 10px; font-weight: 400; opacity: .72; }
+.fnos-progress-head h2, .fnos-results h2, .fnos-tools h2 { font-size: 17px; }
+.fnos-progress-state { color: #fff; }
+.fnos-progress-log-wrap { display: grid; gap: 5px; min-width: 0; }
+.fnos-progress-log { max-height: 170px; overflow: auto; margin: 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--rail); white-space: pre-wrap; font-size: 12px; line-height: 1.45; }
+.fnos-spin { animation: spin 1s linear infinite; color: var(--accent); flex: none; }
+.fnos-failure { display: grid; gap: 8px; padding: 12px; border: 1px solid #6b4139; border-radius: 9px; background: var(--selected); }
+.fnos-failure strong { color: #fff; }
+.fnos-failure p { color: #f4c7b6; }
+.fnos-result-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.fnos-result-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; max-height: min(42vh, 340px); overflow: auto; }
+.fnos-result-list li { min-width: 0; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--rail); }
+.fnos-result-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.fnos-result-head strong { min-width: 0; overflow-wrap: anywhere; }
+.fnos-result-head .chip { flex: none; }
+.fnos-result-list p { margin-top: 4px; font-size: 12px; }
+.fnos-empty, .fnos-note { font-size: 12px; color: var(--muted); }
+.fnos-record-logs { min-width: 0; padding-top: 10px; border-top: 1px solid var(--line); }
+.fnos-record-logs > summary { color: var(--muted); font-size: 13px; }
+.fnos-record-logs[open] > summary { color: var(--accent); }
+.fnos-record-logs > .fnos-note { margin-top: 8px; }
+.fnos-record-logs .fnos-log-view { margin-top: 12px; }
+.fnos-log-view h3 { font-size: 15px; }
+.fnos-tool-list { display: grid; gap: 8px; }
+.fnos-tool-toggle { width: 100%; justify-content: space-between; text-align: left; }
+.fnos-tool-toggle > span { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fnos-tool-toggle > svg:last-child { flex: none; transition: transform var(--motion); }
+.fnos-tool-toggle[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); background: var(--selected); }
+.fnos-tool-toggle[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
+.fnos-tool-panel { margin-top: 2px; padding-top: 14px; border-top: 1px solid var(--line); min-width: 0; }
+.fnos-log-view { display: grid; gap: 10px; min-width: 0; }
+.fnos-settings { min-width: 0; }
 .fnos-settings fieldset { display: grid; gap: 14px; border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+.fnos-settings fieldset > .panel { margin-top: 0; }
 .fnos-settings summary + div { margin-top: 12px; }
+.fnos-fields { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fnos-field-block, .fnos-saved-check { display: grid; gap: 8px; min-width: 0; }
+.fnos-saved-check { padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--rail); }
+.fnos-saved-check > ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.fnos-saved-check li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.fnos-saved-check li code { overflow-wrap: anywhere; }
+.fnos-saved-check .chip { flex: none; }
+.fnos-saved-check p { font-size: 12px; }
+.fnos-saved-check summary { color: var(--muted); font-size: 12px; }
+.fnos-inline-result { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.fnos-inline-result code { overflow-wrap: anywhere; }
+.fnos-checks { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .fnos-actions { margin-top: 14px; }
 .fnos-logs { max-height: 55dvh; overflow-y: auto; background: var(--rail); padding: 12px; border-radius: 8px; }
+.fnos-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.fnos-heading .chip { flex: none; }
+.fnos-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap; padding: 0 2px; }
+.fnos-footer p { flex: 1 1 280px; }
+.fnos-banner { margin-bottom: 0; }
+@media (max-width: 900px) {
+  .fnos-stat-grid { grid-template-columns: minmax(0, 1fr); }
+  .fnos-stat-grid > div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .fnos-stat-grid dd { margin: 0; text-align: right; }
+  .fnos-stat-grid small { display: none; }
+}
 @media (max-width: 700px) {
   .fnos-page .page-heading { flex-direction: column; }
-  .fnos-page .page-heading .actions { justify-content: flex-start; }
-  .fnos-metrics, .fnos-fields, .fnos-columns { grid-template-columns: minmax(0, 1fr); }
-  .fnos-metrics { gap: 8px; }
-  .fnos-metrics .panel { padding: 9px 12px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-  .fnos-metrics .panel small:nth-child(3) { grid-column: 2; }
+  .fnos-command { align-items: stretch; }
+  .fnos-command-buttons { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .fnos-command-buttons .button { width: 100%; }
+  .fnos-result-toolbar, .fnos-fields, .fnos-checks { grid-template-columns: minmax(0, 1fr); }
+  .fnos-result-stats { gap: 7px; }
+  .fnos-result-stat { padding: 8px 9px; }
+  .fnos-result-stat strong { font-size: 18px; }
+  .fnos-result-list { max-height: none; }
+  .fnos-footer { align-items: stretch; }
+  .fnos-footer .actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .fnos-footer .button { width: 100%; }
 }
