@@ -70,6 +70,16 @@ class LogTests(unittest.TestCase):
         self.assertEqual(progress['crawler_details']['mgstage']['reason'],'HTTP 403: access denied')
         self.assertEqual(progress['crawler_details']['javdb']['title'],'source title')
 
+    def test_metadata_progress_keeps_series_and_raw_actor_values(self):
+        from javsp_web.tasks import _progress_from_logs
+        progress = _progress_from_logs([
+            event('metadata', dvdid='ABC-123', title='标题', actress=['Alice', 'Bea & 花子'],
+                  series='系列 / 第一弹'),
+        ])
+        self.assertEqual(progress['metadata']['series'], '系列 / 第一弹')
+        self.assertEqual(progress['metadata']['actress'], ['Alice', 'Bea & 花子'])
+        self.assertNotIn('series', _progress_from_logs([event('metadata', dvdid='ABC-123')])['metadata'])
+
     def test_process_failure_reason_uses_structured_movie_error(self):
         from javsp_web.tasks import _process_failure_reason
 

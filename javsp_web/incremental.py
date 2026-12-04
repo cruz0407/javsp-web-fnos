@@ -85,7 +85,8 @@ class Inspector:
         title=(root.findtext('title') or '').strip()
         number=next(((n.text or '').strip() for n in root.findall('uniqueid') if (n.get('type') or '').casefold() in ('num','cid')), '') or (root.findtext('num') or '').strip()
         if not title and not number:raise ValueError('NFO 缺少标题和影片标识')
-        self.nfos[path]={'title':title,'number':number,'identity':identity(number) or identity(title),'root':root}
+        series=next(((node.text or '').strip() for node in root.findall('set/name') if node.text),'') or (root.findtext('set') or '').strip()
+        self.nfos[path]={'title':title,'number':number,'identity':identity(number) or identity(title),'root':root,'series':series}
         return self.nfos[path]
 
     def image_ok(self,path):
@@ -209,7 +210,8 @@ class Inspector:
             'artwork_override': {'cover': [cover] if cover else []},
             'progress': {'metadata': {'dvdid': meta['number'], 'title': meta['title'],
                          'actress': [name.text for name in root.findall('actor/name') if name.text],
-                         'producer': root.findtext('studio', ''), 'publish_date': root.findtext('premiered', '')},
+                         'producer': root.findtext('studio', ''), 'publish_date': root.findtext('premiered', ''),
+                         'series': meta.get('series', '')},
                          'output': {'save_dir': str(video.parent)}},
         })
 

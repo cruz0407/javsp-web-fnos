@@ -816,6 +816,7 @@ def RunNormalMode(all_movies, backfill=None):
                 producer=movie.info.producer,
                 publisher=movie.info.publisher,
                 publish_date=movie.info.publish_date,
+                series=getattr(movie.info, 'serial', None),
                 field_sources=getattr(movie.info,'field_sources',{}),
             )
 

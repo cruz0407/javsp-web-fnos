@@ -273,7 +273,9 @@ def _movie_summary(server, library, item):
                 'actress': [p['Name'] for p in item.get('People') or [] if p.get('Type') == 'Actor' and p.get('Name')],
                 'director': ' / '.join(p['Name'] for p in item.get('People') or [] if p.get('Type') == 'Director' and p.get('Name')),
                 'producer': ' / '.join(s['Name'] for s in item.get('Studios') or [] if s.get('Name')),
-                'publisher': str((item.get('ProviderIds') or {}).get('JavSPPublisher') or ''), 'publish_date': str(item.get('PremiereDate') or item.get('ProductionYear') or '')[:10]}
+                'publisher': str((item.get('ProviderIds') or {}).get('JavSPPublisher') or ''),
+                'series': str(item.get('SeriesName') or '').strip(),
+                'publish_date': str(item.get('PremiereDate') or item.get('ProductionYear') or '')[:10]}
     key = hashlib.sha256((str(server['id']) + ':' + str(item['Id'])).encode()).hexdigest()[:24]
     return {'id': 'media-' + key, 'name': title, 'title': title, 'file_name': path.rsplit('/', 1)[-1] or title,
             'input_directory': path, 'status': 'succeeded', 'source': 'media', 'task_type': 'media',

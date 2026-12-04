@@ -381,7 +381,7 @@ def _progress_from_logs(lines: list[str]) -> dict:
                     crawlers[crawler_name] = status_labels.get(event.get("status"), "抓取中")
                 crawler_details[crawler_name] = {key: value for key, value in event.items() if key in {"status", "dvdid", "title", "url", "reason", "attempt", "total"} and value not in (None, "")}
             elif stage == "metadata":
-                metadata = {key: value for key, value in event.items() if key in {"dvdid", "title", "actress", "director", "producer", "publisher", "publish_date", "field_sources"}}
+                metadata = {key: value for key, value in event.items() if key in {"dvdid", "title", "actress", "director", "producer", "publisher", "publish_date", "series", "field_sources"}}
             elif stage == "image_sources":
                 image_sources = {"cover_urls": list(event.get("cover_urls") or []), "preview_pics": list(event.get("preview_pics") or [])}
             elif stage == "output":
@@ -886,6 +886,7 @@ def get_task(task_id: str) -> dict | None:
         task["google_cover_candidates"] = _available_cover_candidates(task)
     if not task or task.get('status') in ('queued', 'running') or task.get('image_retry_running') or task.get('task_type') == 'scan':
         return task
+    _attach_nfo_series(task)
     # Inspect only the opened detail, not every row on each polling request.
     output = task['progress'].get('output') or {}
     overrides = task.get('artwork_override') or {}
@@ -922,6 +923,9 @@ _EDITABLE_METADATA_KEYS = {"dvdid", "title", "actress", "director", "producer", 
 def _metadata_folder(task: dict) -> Path:
     output = task.get("image_output") if isinstance(task.get("image_output"), dict) else {}
     save_dir = str(output.get("save_dir") or "").strip()
+    if not save_dir:
+        progress_output = (task.get("progress") or {}).get("output") if isinstance(task.get("progress"), dict) else {}
+        save_dir = str((progress_output or {}).get("save_dir") or "").strip()
     if save_dir:
         return Path(save_dir)
     target = Path(str(task.get("input_directory") or ""))
@@ -940,6 +944,56 @@ def _metadata_nfo_path(task: dict) -> Path:
     except OSError:
         existing = []
     return existing[0] if existing else folder / "movie.nfo"
+
+
+def _nfo_series(task: dict) -> str:
+    organizer = task.get("file_organizer") if isinstance(task.get("file_organizer"), dict) else {}
+    path = next((Path(str(value)) for value in organizer.get("generated_files") or []
+                 if Path(str(value)).suffix.lower() == ".nfo"), None)
+    if path is None:
+        folder = _metadata_folder(task)
+        try:
+            nfos = [item for item in folder.glob("*.nfo") if item.is_file()]
+        except OSError:
+            return ""
+        if len(nfos) != 1:
+            return ""
+        path = nfos[0]
+    try:
+        if path.stat().st_size > 2 * 1024 * 1024:
+            return ""
+        root = ET.parse(path).getroot()
+    except (OSError, ET.ParseError):
+        return ""
+    if root.tag != "movie":
+        root = root.find("movie")
+        if root is None:
+            return ""
+    metadata = (task.get("progress") or {}).get("metadata") or {}
+    dvdid = str(metadata.get("dvdid") or "").strip().casefold()
+    identifiers = {str(node.text or "").strip().casefold() for node in root.findall("uniqueid")
+                   if (node.get("type") or "").casefold() in ("num", "cid")}
+    if dvdid and identifiers and dvdid not in identifiers:
+        return ""
+    node = root.find("set/name")
+    value = node.text if node is not None else root.findtext("set")
+    return str(value or "").strip()
+
+
+def _attach_nfo_series(task: dict) -> None:
+    """Fill a legacy detail record's series from its NFO without guessing."""
+    if task.get("task_type") == "media" or str(task.get("id") or "").startswith("media-"):
+        return
+    if not isinstance(task.get("progress"), dict):
+        task["progress"] = {}
+    metadata = task["progress"].get("metadata")
+    if not isinstance(metadata, dict):
+        metadata = task["progress"]["metadata"] = {}
+    if metadata.get("series"):
+        return
+    series = _nfo_series(task)
+    if series:
+        metadata["series"] = series
 
 
 def _replace_nfo_text(root: ET.Element, tag: str, value: str) -> None:
