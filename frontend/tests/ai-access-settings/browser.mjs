@@ -150,7 +150,7 @@ try {
     await shot('assistant-ai-access-empty');
 
     await page.goto(url + '#/settings?tab=ai');
-    await page.getByRole('heading', { name: 'AI 接入', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'AI 接入设置', exact: true }).waitFor();
     await page.getByText('尚未保存 API 密钥，需要密钥的模型服务请先填写。', { exact: true }).waitFor();
     assert.deepEqual(errors, []);
     await page.close();

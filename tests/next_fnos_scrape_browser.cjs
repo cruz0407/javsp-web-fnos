@@ -212,8 +212,11 @@ async function verify(browser, fixture, size) {
     if (size === 'desktop') {
       await page.goto(`${fixture.url}#/scrape`);
       await page.getByRole('button', { name: '选择路径' }).click();
-      await page.getByRole('button', { name: 'incoming' }).click();
-      await page.getByRole('button', { name: /DEMO-099\.mp4/ }).click();
+      const picker = page.getByRole('dialog');
+      await picker.getByRole('listbox', { name: '目录内容' }).waitFor();
+      await picker.getByRole('option').filter({ hasText: 'incoming' }).dblclick();
+      await picker.getByRole('option').filter({ hasText: 'DEMO-099.mp4' }).click();
+      await picker.getByRole('button', { name: '选择此文件' }).click();
       const source = page.getByLabel('源路径');
       assert.equal(await source.inputValue(), '/incoming/DEMO-099.mp4');
       const media = path.join(fixture.folder, 'media', 'DEMO-001');

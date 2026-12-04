@@ -194,11 +194,13 @@ try {
     await page.getByText('已保留的回复', { exact: true }).waitFor();
 
     await page.goto(url + '#/settings?tab=ai');
-    await heading('系统设置').waitFor();
-    await heading('AI 接入').waitFor();
+    await page.waitForFunction(() => location.hash === '#/ai-scrape?section=ai-access');
+    await heading('AI 助手').waitFor();
+    await heading('AI 接入设置').waitFor();
     let failUsers = true;
     await page.route('**/api/users', route => failUsers ? route.fulfill({ status: 503, json: { detail: '用户列表暂不可用' } }) : route.continue());
-    await page.getByRole('link', { name: '账号管理', exact: true }).click();
+    await page.goto(url + '#/settings?tab=account');
+    await heading('系统设置').waitFor();
     await page.getByText('用户列表暂不可用').waitFor();
     failUsers = false;
     await button('重试').click();
@@ -219,6 +221,13 @@ try {
     await button(`删除 ${username}`).click();
     await button('确认删除用户').click();
     await page.getByText(username, { exact: true }).waitFor({ state: 'hidden' });
+    await page.goto(url + '#/settings?tab=downloads&section=policy');
+    await page.waitForFunction(() => location.hash === '#/downloads?tab=settings&section=policy');
+    await heading('下载器').waitFor();
+    await page.goto(url + '#/settings?tab=maintenance');
+    await heading('系统设置').waitFor();
+    await page.getByRole('heading', { name: '维护页已移除' }).waitFor();
+    assert.equal(await page.getByRole('link', { name: '打开经典版系统设置' }).getAttribute('href'), '/classic#settings');
     assert.deepEqual(errors, []);
     await page.close();
     console.log(`${size}: 下载筛选和失败恢复、下载联动设置保存与重试、AI 增量回复和中断、账号管理通过`);
@@ -236,6 +245,8 @@ try {
   await operator.getByRole('heading', { name: '下载管理' }).waitFor();
   assert.equal(await operator.getByRole('link', { name: '下载联动设置' }).count(), 0);
   await operator.goto(url + '#/downloads?tab=settings');
+  await operator.getByRole('heading', { name: '权限不足' }).waitFor();
+  await operator.goto(url + '#/settings?tab=downloads');
   await operator.getByRole('heading', { name: '权限不足' }).waitFor();
   assert.equal(await operator.getByText('只有管理员可以访问下载联动设置。').count(), 1);
   for (const restricted of ['/api/users', '/api/ai/conversations', '/api/downloads/settings', '/api/downloaders', '/api/path-mappings']) {
