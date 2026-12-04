@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom';
 import { errorMessage, httpLink, post, request } from '../api';
 import { useApi } from '../query';
 import type { Actor, Subscription, Subscriptions as SubscriptionList } from '../types';
-import { Button, CatalogCard, Failure, Header, Modal, State } from '../ui';
+import { Button, CatalogCard, Failure, Modal, State } from '../ui';
 
 const endpoint = '/api/subscriptions';
 const resultLabels = { unchecked: '尚未检查', ok: '检查成功', empty: '暂无作品', error: '检查失败' };
@@ -92,13 +92,15 @@ function SubscriptionItem({ item, refresh }: { item: Subscription; refresh: () =
 export default function Subscriptions() {
   const cache = useQueryClient();
   const query = useApi<SubscriptionList>(endpoint, value => value?.refreshing ? 2500 : false);
-  const refresh = () => cache.invalidateQueries({ predicate: query => query.queryKey[0] === endpoint ||
-    (typeof query.queryKey[0] === 'string' && query.queryKey[0].startsWith('/api/discovery?')) });
+  const refresh = () => cache.invalidateQueries({ predicate: query => query.queryKey[0] === endpoint });
   const trigger = useMutation({ mutationFn: () => post<{ refreshing: boolean }>(`${endpoint}/refresh`), onSuccess: refresh });
   const updating = trigger.isPending || query.data?.refreshing;
   return <>
-    <Header title="订阅"><Button onClick={() => trigger.mutate()} disabled={updating || !query.data?.items.some(item => !item.paused)}>
-      <RefreshCw size={16} aria-hidden />{updating ? '正在刷新…' : '刷新订阅'}</Button></Header>
+    <div className="section-heading subscription-heading">
+      <div><h2>订阅管理</h2><p>单片或演员订阅会定期检查待入库影片；刷新会立即提交全部启用订阅。</p></div>
+      <Button onClick={() => trigger.mutate()} disabled={updating || !query.data?.items.some(item => !item.paused)}>
+        <RefreshCw size={16} aria-hidden />{updating ? '正在刷新…' : '刷新订阅'}</Button>
+    </div>
     {trigger.isError && <p role="alert" className="error-text">{errorMessage(trigger.error)}</p>}
     {query.isError ? <Failure title="订阅加载失败" error={query.error} retry={query.refetch} /> : !query.data ? <State title="正在读取订阅" mode="loading" /> : <>
       <SubscribeForm refresh={refresh} />

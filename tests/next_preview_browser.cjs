@@ -387,60 +387,43 @@ async function verify(browser, live, empty, size, viewport) {
     await page.getByRole('alert').getByText('目标文件已存在，保留已有文件').waitFor();
     await shot('task-failure');
 
-    await page.route('**/api/discovery?*', route => route.abort('failed'), { times: 1 });
+    await page.route('**/api/discovery/rankings?*', route => route.abort('failed'), { times: 1 });
     await navigate('发现');
-    await heading('发现加载失败').waitFor();
-    const discoverResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/discovery' && response.ok());
+    const rankingTab = page.getByRole('button', { name: '排行榜', exact: true });
+    const subscriptionTab = page.getByRole('button', { name: '订阅', exact: true });
+    assert.equal(await rankingTab.getAttribute('aria-pressed'), 'true');
+    await heading('榜单加载失败').waitFor();
     await page.getByRole('button', { name: '重试', exact: true }).click();
-    await page.getByRole('heading', { name: /订阅上新/ }).waitFor();
-    await page.getByRole('heading', { name: /热门榜单/ }).waitFor();
-    await shot('discover');
-    const discovery = await (await discoverResponse).json();
-    assert.equal(discovery.local.length, 12, 'backend still provides the local section');
-    assert.equal(await page.getByRole('heading', { name: /最近入库/ }).count(), 0);
-    const seenCodes = new Set();
-    const sections = page.locator('.catalog-section');
-    assert.equal(await sections.count(), 2);
-    for (const [index, items] of [discovery.subscriptions, discovery.ranking.items].entries()) {
-      assert.equal(items.length, 12);
-      for (const item of items) {
-        assert.ok(!seenCodes.has(item.code), `${item.code} appears in multiple discovery sections`);
-        seenCodes.add(item.code);
-      }
-      const grid = sections.nth(index).locator('.masonry');
-      assert.equal(await grid.locator('.poster-card').count(), items.length);
-      await checkMasonry(grid, columns, index === 0);
-    }
-    await page.getByRole('button', { name: '周榜' }).click();
-    await page.getByText('旧缓存', { exact: true }).waitFor();
-    const retryDiscovery = page.waitForResponse(response => new URL(response.url()).pathname === '/api/discovery' && response.url().includes('refresh=true'));
-    await page.getByRole('button', { name: '重试榜单' }).click();
-    assert.equal((await retryDiscovery).status(), 200);
-    await page.getByRole('button', { name: '日榜' }).click();
-    await sections.last().getByRole('heading', { name: /热门榜单 12 部/ }).waitFor();
-    await sections.last().getByRole('heading', { name: /热门榜单/ }).scrollIntoViewIfNeeded();
-    assert.ok(await page.evaluate(() => window.scrollY > 0));
-    await shot('discover-bottom');
-
-    await navigate('排行榜');
     await page.getByText('#1', { exact: true }).waitFor();
     await page.getByText('更新时间', { exact: false }).waitFor();
-    await shot('rankings');
+    assert.equal(await page.locator('.catalog-section').count(), 1);
+    assert.equal(await page.locator('.catalog-section .ranking-grid .poster-card').count(), 12);
+    await shot('discover');
+
+    await subscriptionTab.click();
+    await page.getByRole('heading', { name: '订阅管理', exact: true }).waitFor();
+    await page.getByRole('heading', { name: '林遥', exact: true }).waitFor();
+    assert.equal(await subscriptionTab.getAttribute('aria-pressed'), 'true');
+    assert.equal(await rankingTab.getAttribute('aria-pressed'), 'false');
+    assert.match(new URL(page.url()).hash, /[?&]tab=subscriptions/);
+    await shot('subscriptions');
+
+    await rankingTab.click();
+    await page.getByText('#1', { exact: true }).waitFor();
     await page.getByRole('button', { name: '周榜' }).click();
     await page.getByText('旧缓存', { exact: true }).waitFor();
     await page.getByText('#3', { exact: true }).waitFor();
     const retryRank = page.waitForResponse(response => response.url().includes('refresh=true'));
     await page.getByRole('button', { name: '重试榜单' }).click();
     assert.equal((await retryRank).status(), 200);
-    await shot('rankings-stale');
+    await shot('rankings');
     await page.getByRole('combobox', { name: '来源' }).selectOption('fc2');
     await page.getByText('榜单加载失败', { exact: true }).waitFor();
     await page.getByRole('button', { name: '月榜' }).click();
     await page.getByText('FC2-1234567', { exact: true }).waitFor();
 
-    await navigate('订阅');
+    await subscriptionTab.click();
     await page.getByRole('heading', { name: '林遥', exact: true }).waitFor();
-    await shot('subscriptions');
     if (size === 'desktop') {
       const film = page.getByLabel('影片番号');
       await film.fill('invalid');
@@ -554,7 +537,7 @@ async function verify(browser, live, empty, size, viewport) {
     await page.getByText('索引中没有图片', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: '开始图搜' }).isEnabled(), false);
     assert.deepEqual(errors, []);
-    console.log(`${size}: search, sort, filter, detail, scan, task errors, discovery, rankings, subscriptions, image search, retry and empty passed`);
+    console.log(`${size}: search, sort, filter, detail, scan, task errors, discovery tabs, rankings, subscriptions, image search, retry and empty passed`);
   } finally {
     await page.close();
   }

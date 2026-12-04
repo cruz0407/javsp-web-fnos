@@ -1,24 +1,20 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { errorMessage, httpLink, request } from '../api';
-import { Masonry } from '../Masonry';
 import { useApi } from '../query';
-import type { CatalogFilm, Discovery, Period, Ranking, RankSource, Source } from '../types';
-import { Button, CatalogCard, Failure, Header, State } from '../ui';
+import type { CatalogFilm, Period, Ranking, RankSource, Source } from '../types';
+import { Button, CatalogCard, Failure, State } from '../ui';
 import './Explore.css';
 
 const periods: Record<string, string> = { daily: '日榜', weekly: '周榜', monthly: '月榜', all: '总榜', '': '单期' };
 const dateTime = (value: string | null) => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '尚未更新';
 
-function Section({ name, items, children, layout = 'masonry' }: {
-  name: string; items: CatalogFilm[]; children?: React.ReactNode; layout?: 'masonry' | 'ranking';
-}) {
+function Section({ name, items }: { name: string; items: CatalogFilm[] }) {
   const cards = items.map(item => <CatalogCard key={item.code} item={item} />);
   return <section className="catalog-section">
-    <div className="section-heading"><h2>{name} <small>{items.length} 部</small></h2>{children}</div>
-    {cards.length ? layout === 'ranking' ? <div className="ranking-grid">{cards}</div>
-      : <Masonry>{cards}</Masonry> : <p className="empty-row">暂无影片。</p>}
+    <div className="section-heading"><h2>{name} <small>{items.length} 部</small></h2></div>
+    {cards.length ? <div className="ranking-grid">{cards}</div> : <p className="empty-row">暂无影片。</p>}
   </section>;
 }
 
@@ -44,48 +40,36 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
     {refresh.isError && <p className="error-text" role="alert">{errorMessage(refresh.error)}</p>}
     {!query.data ? query.isError ? <Failure title="榜单加载失败" error={query.error} retry={() => refresh.mutate()} /> : <State title="正在读取榜单" mode="loading" />
       : <><RankInfo ranking={query.data} refresh={() => refresh.mutate()} refreshing={refresh.isPending} />
-        <Section name={`${sourceName} · ${Object.hasOwn(periods, period) ? periods[period] : period}`} items={query.data.items} layout="ranking" />
+        <Section name={`${sourceName} · ${Object.hasOwn(periods, period) ? periods[period] : period}`} items={query.data.items} />
       </>}
   </>;
 }
 
-function DiscoverySections({ source, period }: { source: RankSource; period: Period }) {
-  const params = new URLSearchParams({ source, period });
-  const path = `/api/discovery?${params}`;
-  const query = useApi<Discovery>(path);
-  const cache = useQueryClient();
-  const refresh = useMutation({ mutationFn: () => request<Discovery>(`${path}&refresh=true`), onSuccess: value => cache.setQueryData([path], value) });
-  if (query.isError && !query.data) return <Failure title="发现加载失败" error={query.error} retry={query.refetch} />;
-  if (!query.data) return <State title="正在读取发现" mode="loading" />;
-  const { subscriptions, ranking, subscription_errors } = query.data;
-  return <>
-    {refresh.isError && <p className="error-text" role="alert">{errorMessage(refresh.error)}</p>}
-    <Section name="订阅上新" items={subscriptions}><Link to="/subscriptions">管理订阅 ›</Link></Section>
-    {subscription_errors.length > 0 && <p className="notice">{subscription_errors.map(item => `${item.name} · ${item.error}`).join('；')}</p>}
-    <RankInfo ranking={ranking} refresh={() => refresh.mutate()} refreshing={refresh.isPending} />
-    <Section name="热门榜单" items={ranking.items}><Link to={`/rankings?${params}`}>查看排行榜 ›</Link></Section>
-  </>;
-}
-
-export default function Explore({ ranked = false }: { ranked?: boolean }) {
+export default function Explore() {
   const [url, setUrl] = useSearchParams();
   const sources = useApi<{ sources: Source[] }>('/api/discovery/sources');
   const available = sources.data?.sources;
   const source = available?.find(item => item.id === url.get('source')) ?? available?.[0];
   const value = url.get('period');
   const period = source?.periods.find(item => item === value) ?? source?.default_period ?? source?.periods[0];
+  function select(next: { source: RankSource; period: Period }) {
+    setUrl(current => {
+      const params = new URLSearchParams(current);
+      params.set('source', next.source);
+      params.set('period', next.period);
+      return params;
+    });
+  }
   return <>
-    <Header title={ranked ? '排行榜' : '发现'} />
     {sources.isError ? <Failure title="来源加载失败" error={sources.error} retry={sources.refetch} /> : !available ? <State title="正在读取来源" mode="loading" />
       : !source || period === undefined ? <State title="暂无榜单来源" /> : <>
         <div className="rank-controls" aria-label="榜单筛选">
-          <label>来源<select value={source.id} onChange={event => setUrl({ source: event.target.value, period })}>
+          <label>来源<select value={source.id} onChange={event => select({ source: event.target.value, period })}>
             {available.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></label>
-          <div className="segments" role="group" aria-label="周期">{source.periods.map(item => <Button key={item} aria-pressed={period === item} onClick={() => setUrl({ source: source.id, period: item })}>{Object.hasOwn(periods, item) ? periods[item] : item}</Button>)}</div>
+          <div className="segments" role="group" aria-label="周期">{source.periods.map(item => <Button key={item} aria-pressed={period === item} onClick={() => select({ source: source.id, period: item })}>{Object.hasOwn(periods, item) ? periods[item] : item}</Button>)}</div>
         </div>
-        {ranked ? <Rankings key={`${source.id}-${period}`} source={source.id} period={period} sourceName={source.name} />
-          : <DiscoverySections key={`${source.id}-${period}`} source={source.id} period={period} />}
+        <Rankings key={`${source.id}-${period}`} source={source.id} period={period} sourceName={source.name} />
       </>}
   </>;
 }

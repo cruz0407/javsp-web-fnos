@@ -45,7 +45,6 @@ export type Ranking = {
   source: RankSource; period: Period; source_url: string; fetched_at: string | null; ttl_seconds?: number;
   stale: boolean; error: string | null; items: CatalogFilm[];
 };
-export type Discovery = { local: CatalogFilm[]; subscriptions: CatalogFilm[]; ranking: Ranking; subscription_errors: { name: string; error: string }[] };
 export type Subscription = {
   id: string; kind: 'film' | 'actor'; value: string; name: string; source_url: string; paused: boolean;
   last_checked_at: string | null; last_result: 'unchecked' | 'ok' | 'empty' | 'error'; last_error: string;
