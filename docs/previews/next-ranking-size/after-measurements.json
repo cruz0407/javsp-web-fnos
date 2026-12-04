@@ -1,0 +1,336 @@
+{
+  "desktop": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "overflow": 0,
+    "page": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "grid": {
+      "width": 1176,
+      "columns": 3,
+      "columnSizes": "382.656px 382.672px 382.656px",
+      "gap": 14
+    },
+    "cards": [
+      {
+        "rank": "#1",
+        "card": {
+          "width": 382.65625,
+          "height": 255.09375,
+          "ratio": 1.5000612519906897
+        },
+        "image": {
+          "natural": [
+            800,
+            538
+          ],
+          "box": {
+            "width": 380.65625,
+            "height": 253.09375
+          },
+          "fit": "contain"
+        },
+        "missing": false,
+        "title": {
+          "width": 360.65625,
+          "height": 18.1875,
+          "inside": true,
+          "clipped": false
+        },
+        "badgeInside": true,
+        "captionFont": 14
+      },
+      {
+        "rank": "#2",
+        "card": {
+          "width": 382.671875,
+          "height": 255.109375,
+          "ratio": 1.5000306241195565
+        },
+        "image": {
+          "natural": [
+            420,
+            600
+          ],
+          "box": {
+            "width": 380.671875,
+            "height": 253.109375
+          },
+          "fit": "contain"
+        },
+        "missing": false,
+        "title": {
+          "width": 360.671875,
+          "height": 18.1875,
+          "inside": true,
+          "clipped": false
+        },
+        "badgeInside": true,
+        "captionFont": 14
+      },
+      {
+        "rank": "#3",
+        "card": {
+          "width": 382.65625,
+          "height": 255.09375,
+          "ratio": 1.5000612519906897
+        },
+        "image": null,
+        "missing": true,
+        "title": {
+          "width": 360.65625,
+          "height": 18.1875,
+          "inside": true,
+          "clipped": false
+        },
+        "badgeInside": true,
+        "captionFont": 14
+      },
+      {
+        "rank": "#4",
+        "card": {
+          "width": 382.65625,
+          "height": 255.09375,
+          "ratio": 1.5000612519906897
+        },
+        "image": {
+          "natural": [
+            800,
+            538
+          ],
+          "box": {
+            "width": 380.65625,
+            "height": 253.09375
+          },
+          "fit": "contain"
+        },
+        "missing": false,
+        "title": {
+          "width": 360.65625,
+          "height": 18.1875,
+          "inside": true,
+          "clipped": false
+        },
+        "badgeInside": true,
+        "captionFont": 14
+      },
+      {
+        "rank": "#5",
+        "card": {
+          "width": 382.671875,
+          "height": 255.109375,
+          "ratio": 1.5000306241195565
+        },
+        "image": {
+          "natural": [
+            420,
+            600
+          ],
+          "box": {
+            "width": 380.671875,
+            "height": 253.109375
+          },
+          "fit": "contain"
+        },
+        "missing": false,
+        "title": {
+          "width": 360.671875,
+          "height": 18.1875,
+          "inside": true,
+          "clipped": false
+        },
+        "badgeInside": true,
+        "captionFont": 14
+      },
+      {
+        "rank": "#6",
+        "card": {
+          "width": 382.65625,
+          "height": 255.09375,
+          "ratio": 1.5000612519906897
+        },
+        "image": null,
+        "missing": true,
+        "title": {
+          "width": 360.65625,
+          "height": 18.1875,
+          "inside": true,
+          "clipped": false
+        },
+        "badgeInside": true,
+        "captionFont": 14
+      }
+    ]
+  },
+  "mobile": {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "overflow": 0,
+    "page": {
+      "scrollWidth": 390,
+      "innerWidth": 390
+    },
+    "grid": {
+      "width": 366,
+      "columns": 1,
+      "columnSizes": "366px",
+      "gap": 12
+    },
+    "cards": [
+      {
+        "rank": "#1",
+        "card": {
+          "width": 366,
+          "height": 244,
+          "ratio": 1.5
+        },
+        "image": {
+          "natural": [
+            800,
+            538
+          ],
+          "box": {
+            "width": 364,
+            "height": 242
+          },
+          "fit": "contain"
+        },
+        "missing": false,
+        "title": {
+          "width": 344,
+          "height": 18.1875,
+          "inside": true,
+          "clipped": false
+        },
+        "badgeInside": true,
+        "captionFont": 14
+      },
+      {
+        "rank": "#2",
+        "card": {
+          "width": 366,
+          "height": 244,
+          "ratio": 1.5
+        },
+        "image": {
+          "natural": [
+            420,
+            600
+          ],
+          "box": {
+            "width": 364,
+            "height": 242
+          },
+          "fit": "contain"
+        },
+        "missing": false,
+        "title": {
+          "width": 344,
+          "height": 18.1875,
+          "inside": true,
+          "clipped": false
+        },
+        "badgeInside": true,
+        "captionFont": 14
+      },
+      {
+        "rank": "#3",
+        "card": {
+          "width": 366,
+          "height": 244,
+          "ratio": 1.5
+        },
+        "image": null,
+        "missing": true,
+        "title": {
+          "width": 344,
+          "height": 18.1875,
+          "inside": true,
+          "clipped": false
+        },
+        "badgeInside": true,
+        "captionFont": 14
+      },
+      {
+        "rank": "#4",
+        "card": {
+          "width": 366,
+          "height": 244,
+          "ratio": 1.5
+        },
+        "image": {
+          "natural": [
+            800,
+            538
+          ],
+          "box": {
+            "width": 364,
+            "height": 242
+          },
+          "fit": "contain"
+        },
+        "missing": false,
+        "title": {
+          "width": 344,
+          "height": 18.1875,
+          "inside": true,
+          "clipped": false
+        },
+        "badgeInside": true,
+        "captionFont": 14
+      },
+      {
+        "rank": "#5",
+        "card": {
+          "width": 366,
+          "height": 244,
+          "ratio": 1.5
+        },
+        "image": {
+          "natural": [
+            420,
+            600
+          ],
+          "box": {
+            "width": 364,
+            "height": 242
+          },
+          "fit": "contain"
+        },
+        "missing": false,
+        "title": {
+          "width": 344,
+          "height": 18.1875,
+          "inside": true,
+          "clipped": false
+        },
+        "badgeInside": true,
+        "captionFont": 14
+      },
+      {
+        "rank": "#6",
+        "card": {
+          "width": 366,
+          "height": 244,
+          "ratio": 1.5
+        },
+        "image": null,
+        "missing": true,
+        "title": {
+          "width": 344,
+          "height": 18.1875,
+          "inside": true,
+          "clipped": false
+        },
+        "badgeInside": true,
+        "captionFont": 14
+      }
+    ]
+  }
+}
