@@ -1,0 +1,140 @@
+[
+  {
+    "size": "desktop",
+    "collapsed": {
+      "viewport": [
+        1440,
+        900
+      ],
+      "documentScrollWidth": 1440,
+      "gridClientWidth": 1140,
+      "gridScrollWidth": 1140,
+      "cardCount": 6,
+      "columns": 5,
+      "cardWidths": [
+        220,
+        220,
+        220,
+        220,
+        220,
+        220
+      ],
+      "cardHeights": [
+        123.8,
+        123.8,
+        123.8,
+        123.8,
+        123.8,
+        123.8
+      ],
+      "gap": 10,
+      "objectFit": "contain"
+    },
+    "expanded": {
+      "viewport": [
+        1440,
+        900
+      ],
+      "documentScrollWidth": 1440,
+      "gridClientWidth": 1140,
+      "gridScrollWidth": 1140,
+      "cardCount": 9,
+      "columns": 5,
+      "cardWidths": [
+        220,
+        220,
+        220,
+        220,
+        220,
+        220,
+        220,
+        220,
+        220
+      ],
+      "cardHeights": [
+        123.8,
+        123.8,
+        123.8,
+        123.8,
+        123.8,
+        123.8,
+        123.8,
+        123.8,
+        123.8
+      ],
+      "gap": 10,
+      "objectFit": "contain"
+    }
+  },
+  {
+    "size": "mobile",
+    "collapsed": {
+      "viewport": [
+        390,
+        844
+      ],
+      "documentScrollWidth": 390,
+      "gridClientWidth": 340,
+      "gridScrollWidth": 340,
+      "cardCount": 6,
+      "columns": 2,
+      "cardWidths": [
+        166,
+        166,
+        166,
+        166,
+        166,
+        166
+      ],
+      "cardHeights": [
+        93.4,
+        93.4,
+        93.4,
+        93.4,
+        93.4,
+        93.4
+      ],
+      "gap": 8,
+      "objectFit": "contain"
+    },
+    "expanded": {
+      "viewport": [
+        390,
+        844
+      ],
+      "documentScrollWidth": 390,
+      "gridClientWidth": 340,
+      "gridScrollWidth": 340,
+      "cardCount": 9,
+      "columns": 2,
+      "cardWidths": [
+        166,
+        166,
+        166,
+        166,
+        166,
+        166,
+        166,
+        166,
+        166
+      ],
+      "cardHeights": [
+        93.4,
+        93.4,
+        93.4,
+        93.4,
+        93.4,
+        93.4,
+        93.4,
+        93.4,
+        93.4
+      ],
+      "gap": 8,
+      "objectFit": "contain"
+    }
+  },
+  {
+    "size": "mobile-error",
+    "message": "index 1 renders the artwork fallback in grid and lightbox"
+  }
+]

@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { stillCount, stillPreviewLimit, stillTitle, stepStill, visibleStillCount } from '../src/features/film/stills.ts';
+
+void test('still count ignores missing and invalid values', () => {
+  assert.equal(stillCount({ fanart_count: 3 }), 3);
+  assert.equal(stillCount({}), 0);
+  assert.equal(stillCount({ fanart_count: Number.NaN }), 0);
+  assert.equal(stillCount({ fanart_count: -2 }), 0);
+  assert.equal(stillCount({ fanart_count: 7.9 }), 7);
+});
+
+void test('the gallery previews six stills and expands to the full count', () => {
+  assert.equal(stillPreviewLimit, 6);
+  assert.equal(visibleStillCount(0, false), 0);
+  assert.equal(visibleStillCount(3, false), 3);
+  assert.equal(visibleStillCount(6, false), 6);
+  assert.equal(visibleStillCount(7, false), 6);
+  assert.equal(visibleStillCount(9, true), 9);
+});
+
+void test('lightbox labels keep one-based positions with the total', () => {
+  assert.equal(stillTitle(0, 3), '剧照 1 / 3');
+  assert.equal(stillTitle(2, 9), '剧照 3 / 9');
+});
+
+void test('keyboard navigation clamps at both ends', () => {
+  assert.equal(stepStill(0, 3, -1), 0);
+  assert.equal(stepStill(0, 3, 1), 1);
+  assert.equal(stepStill(1, 3, 1), 2);
+  assert.equal(stepStill(2, 3, 1), 2);
+  assert.equal(stepStill(2, 0, 1), 0);
+});
