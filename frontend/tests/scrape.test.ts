@@ -1,9 +1,44 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { scrapeTaskPage } from '../src/features/scrape/model.ts';
+import { pruneRetrySelection, retryableTask, scrapeTaskPage, selectRetryable } from '../src/features/scrape/model.ts';
 
 void test('deleting a last page while it is open keeps navigation on the server-clamped page', () => {
   assert.deepEqual(scrapeTaskPage({ offset: 12, limit: 12, total: 19 }), { previous: 0, next: undefined, first: 13, last: 19 });
   assert.deepEqual(scrapeTaskPage({ offset: 0, limit: 12, total: 0 }), { previous: undefined, next: undefined, first: 0, last: 0 });
   assert.deepEqual(scrapeTaskPage({ offset: 0, limit: 12, total: 19 }), { previous: undefined, next: 12, first: 1, last: 12 });
+});
+
+void test('batch retry candidate matches failed-or-stopped, non-media, idle tasks', () => {
+  assert.equal(retryableTask({ id: 'a', status: 'failed' }), true);
+  assert.equal(retryableTask({ id: 'b', status: 'cancelled', task_type: 'scan' }), true);
+  assert.equal(retryableTask({ id: 'c', status: 'succeeded' }), false);
+  assert.equal(retryableTask({ id: 'd', status: 'running' }), false);
+  assert.equal(retryableTask({ id: 'e', status: 'failed', task_type: 'media' }), false);
+  assert.equal(retryableTask({ id: 'f', status: 'failed', image_retry_running: true }), false);
+  assert.equal(retryableTask({ id: 'g', status: 'failed', google_cover_search_running: true }), false);
+});
+
+void test('selecting the page only adds eligible tasks and respects the batch limit', () => {
+  const items = [
+    { id: 'failed', status: 'failed' },
+    { id: 'done', status: 'succeeded' },
+    { id: 'cancelled', status: 'cancelled' },
+    { id: 'busy', status: 'failed', image_retry_running: true },
+  ];
+  assert.deepEqual([...selectRetryable(new Set(['kept']), items)], ['kept', 'failed', 'cancelled']);
+  assert.deepEqual([...selectRetryable(new Set(['kept']), items, 2)], ['kept', 'failed']);
+  const selected = new Set(['kept']);
+  assert.equal(selectRetryable(selected, [{ id: 'done', status: 'succeeded' }]), selected);
+});
+
+void test('refreshing a page drops only selected tasks that became ineligible on that page', () => {
+  const selected = new Set(['failed', 'now-done', 'other-page']);
+  const next = pruneRetrySelection(selected, [
+    { id: 'failed', status: 'failed' },
+    { id: 'now-done', status: 'succeeded' },
+    { id: 'busy', status: 'failed', image_retry_running: true },
+  ]);
+  assert.deepEqual([...next], ['failed', 'other-page']);
+  const unchanged = new Set(['failed']);
+  assert.equal(pruneRetrySelection(unchanged, [{ id: 'failed', status: 'cancelled' }]), unchanged);
 });
