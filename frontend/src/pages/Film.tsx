@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ArrowLeft, Copy, ImageOff, Play } from 'lucide-react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { ApiError, errorMessage, httpLink, sessionExpired, taskUrl } from '../api';
-import { actressRoutes } from '../library-url';
+import { actressRoutes, seriesRoute } from '../library-url';
 import { useApi, useTask } from '../query';
 import { FilmStills } from '../features/film/FilmStills';
 import type { ImageSearchVersion, Task } from '../types';
@@ -50,6 +50,7 @@ function Detail({ task, refresh }: { task: Task; refresh: () => unknown }) {
   const [managementOpen, setManagementOpen] = useState(false);
   const folder = task.progress?.output?.save_dir;
   const series = typeof meta.series === 'string' ? meta.series.trim() : '';
+  const seriesLink = series ? seriesRoute(series, meta.producer) : undefined;
   const actresses = actressRoutes(meta.actress);
   const genres = [...new Set(list(meta.tags || meta.genre).map(value => value.trim()).filter(Boolean))];
   const playback = useApi<{ links: { name: string; url: string; item?: string }[] }>(`${taskUrl(task.id)}/playback`);
@@ -69,7 +70,7 @@ function Detail({ task, refresh }: { task: Task; refresh: () => unknown }) {
       <div className="film-info">
         <Link className="back-link" to="/library"><ArrowLeft size={16} aria-hidden />影片库</Link>
         {meta.dvdid && <p className="film-code">{meta.dvdid}</p>}<h1>{title(task)}</h1>
-        {series && <p className="film-series"><span className="film-label">系列</span><span>{series}</span></p>}
+        {seriesLink && <p className="film-series"><span className="film-label">系列</span><Link to={seriesLink}>{series}</Link></p>}
         {actresses.length > 0 && <div className="film-actresses" aria-label="演员"><span className="film-label">演员</span>
           <div className="film-links">{actresses.map(actor => <Link key={actor.key} to={actor.route}>{actor.name}</Link>)}</div>
         </div>}

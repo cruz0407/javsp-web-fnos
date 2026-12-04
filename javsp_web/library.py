@@ -155,8 +155,9 @@ def _collection(libraries):
     return items, metrics, errors
 
 
-def overview_groups(by, offset, limit, query, libraries, actress_scope='existing'):
+def overview_groups(by, offset, limit, query, libraries, actress_scope='existing', group=''):
     items, metrics, errors = _collection(libraries)
+    names = {lib['key']: lib['name'] for lib in libraries}
     groups = {lib['key']: {'key': lib['key'], 'name': lib['name'], 'count': 0, 'covers': []} for lib in libraries} if by == 'library' else {}
     everything = {'count': len(items), 'covers': []}
     for item in items:
@@ -164,10 +165,10 @@ def overview_groups(by, offset, limit, query, libraries, actress_scope='existing
         if cover and len(everything['covers']) < 9:
             everything['covers'].append(cover)
         for key in _keys(item, by, libraries):
-            group = groups.setdefault(key, {'key': key, 'name': key or task_store._UNKNOWN_GROUP.get(by, '未分类'), 'count': 0, 'covers': []})
-            group['count'] += 1
-            if cover and len(group['covers']) < 9:
-                group['covers'].append(cover)
+            entry = groups.setdefault(key, task_store.group_entry(by, key, names))
+            entry['count'] += 1
+            if cover and len(entry['covers']) < 9:
+                entry['covers'].append(cover)
     if by == 'actress':
         for portrait in avatar_directory().values():
             if portrait.get('source') != 'gfriends':
@@ -183,7 +184,10 @@ def overview_groups(by, offset, limit, query, libraries, actress_scope='existing
     if by == 'year':
         values.sort(key=lambda group: group['key'], reverse=True)
     elif by != 'library':
-        values.sort(key=lambda group: (not group['key'], -group['count'], group['name'].casefold()))
+        values.sort(key=lambda group: (not group['key'], -group['count'], group['name'].casefold(),
+                                       str(group.get('producer') or '').casefold()))
+    if group:
+        values = [value for value in values if value['key'] == group]
     if query:
         values = [group for group in values if query.casefold() in group['name'].casefold()]
     total = len(values)

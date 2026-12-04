@@ -32,6 +32,9 @@ FILMS = (
 )
 
 PREVIEW_FILMS = 60
+# One series spans more than a page; film 3 shares its display name under a
+# different producer so the fixture can assert that namesakes never merge.
+SERIES_FILMS = frozenset((2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 32, 35, 38, 41, 44))
 _SHORT_TITLES = ('长街', '云图', '候潮', '渡口', '深蓝', '南窗', '飞鸟')
 _LONG_TITLES = ('在无人知晓的海边读完一封寄往远方的旧信', '沿着山路走到天亮之前最后一盏亮着的灯下')
 
@@ -100,10 +103,11 @@ def seed(root):
         SubElement(movie, 'title').text = title
         SubElement(movie, 'num').text = dvdid
         SubElement(movie, 'premiered').text = f'{year}-08-17'
-        actors = [actor, '苏晚'] if number == 1 else [actor]
+        actors = [actor, '苏晚'] if number == 1 else [actor, 'Abe Kanna'] if number == 13 else [actor]
         for name in actors:
             SubElement(SubElement(movie, 'actor'), 'name').text = name
-        series = '海岸系列' if number == 2 else ''
+        series = '海岸系列' if number in SERIES_FILMS or number == 3 else ''
+        producer = '北岸制作' if number == 3 else '放映室'
         if series:
             SubElement(SubElement(movie, 'set'), 'name').text = series
         ElementTree(movie).write(nfo, encoding='utf-8')
@@ -115,7 +119,7 @@ def seed(root):
         for index in range(3):
             artwork(gallery / f'{index}.jpg', (640, 360), number+index+1, (bg, accent), archive=archive)
         os.utime(video, (1_750_000_000, 1_750_000_000))
-        logs = [event('metadata', dvdid=dvdid, title=title, actress=actors, producer='放映室',
+        logs = [event('metadata', dvdid=dvdid, title=title, actress=actors, producer=producer,
                       publish_date=f'{year}-08-17', series=series), event('output', save_dir=str(folder),
                       poster_file=str(poster), fanart_file=str(fanart)),
                 event('images', kind='cover', status='completed', done=1, total=1)]

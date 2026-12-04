@@ -3,8 +3,9 @@ import type { FormEvent } from 'react';
 import { FolderInput, Search } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { readLibraryPosition, writeLibraryPosition } from '../library-position';
-import { groups, libraryRequest, parseLibrary, sorts } from '../library-url';
-import { Button, Header } from '../ui';
+import { groupLabels, groups, libraryRequest, parseLibrary, sorts } from '../library-url';
+import { CollectionHeader } from '../features/library/CollectionHeader';
+import { Button, Header, State } from '../ui';
 import { LibraryCategories } from './LibraryCategories';
 import { LibraryResults } from './LibraryResults';
 
@@ -36,6 +37,8 @@ export default function Library() {
   const filters = parseLibrary(params);
   const category = filters.by;
   const selected = category && filters.group !== null;
+  const collection = selected && filters.group?.trim() && (category === 'actress' || category === 'series') ? category : null;
+  const directory = category && category !== 'series' ? category : null;
   const all = { search: libraryParams(params, { by: null, group: null, label: null }).toString() };
   const resultKey = libraryRequest(filters);
   // The history entry owns its browsing position, so a shared or freshly opened link starts at the top.
@@ -92,23 +95,28 @@ export default function Library() {
   function clear() { update({ q: null, by: null, group: null, label: null }); }
   const categoryName = params.get('label') || filters.group || '未分类';
   return <>
-    <Header title="影片库"><Link className="button primary organize-link" to="/organize"><FolderInput size={16} aria-hidden />整理影片</Link></Header>
+    {collection
+      ? <CollectionHeader by={collection} group={filters.group ?? ''} />
+      : <Header title="影片库"><Link className="button primary organize-link" to="/organize"><FolderInput size={16} aria-hidden />整理影片</Link></Header>}
     <nav className="library-categories" aria-label="影片分类">
       <Link className="button" to={all} aria-current={!category ? 'page' : undefined}>全部影片</Link>
       {Object.entries(groups).map(([by, label]) => <Link className="button" key={by} to={{ search: libraryParams(params, { by, group: null, label: null }).toString() }}
         aria-current={category === by ? 'page' : undefined}>{label}</Link>)}
     </nav>
-    {category && !selected ? <LibraryCategories key={category} by={category} groupLink={(group, label) => `?${libraryParams(params, {
-      group, label: group === label ? null : label,
-    })}`} /> : <>
-      {category && selected && <div className="library-selection"><span>{groups[category]} · <strong>{categoryName}</strong></span><Link to={all}>清除分类</Link></div>}
-      <div className="filter-bar">
-        <SearchBox key={filters.query} query={filters.query} submit={value => update({ q: value || null })} />
-        <label className="sort-control"><span className="sr-only">排序</span><select value={filters.sort} onChange={event => update({ sort: event.target.value }, true)}>
-          {Object.entries(sorts).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
-        </select></label>
-      </div>
-      <LibraryResults key={`${location.key}:${resultKey}`} filters={filters} clear={clear} restore={position} onLoaded={reportLoaded} />
-    </>}
+    {category === 'series' && !selected ? <State title="请从影片详情进入系列" detail="打开一部影片，点击系列名称即可查看同系列影片。">
+      <Link className="button primary" to="/library">返回影片库</Link>
+    </State>
+      : directory && !selected ? <LibraryCategories key={directory} by={directory} groupLink={(group, label) => `?${libraryParams(params, {
+        group, label: group === label ? null : label,
+      })}`} /> : <>
+        {category && selected && !collection && <div className="library-selection"><span>{groupLabels[category]} · <strong>{categoryName}</strong></span><Link to={all}>清除分类</Link></div>}
+        <div className="filter-bar">
+          <SearchBox key={filters.query} query={filters.query} submit={value => update({ q: value || null })} />
+          <label className="sort-control"><span className="sr-only">排序</span><select value={filters.sort} onChange={event => update({ sort: event.target.value }, true)}>
+            {Object.entries(sorts).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
+          </select></label>
+        </div>
+        <LibraryResults key={`${location.key}:${resultKey}`} filters={filters} clear={clear} restore={position} onLoaded={reportLoaded} />
+      </>}
   </>;
 }
