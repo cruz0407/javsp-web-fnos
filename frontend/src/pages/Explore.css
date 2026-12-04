@@ -3,8 +3,16 @@
    keep both sides and portrait covers stay undistorted. */
 .ranking-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
   gap: 12px;
+}
+
+/* Wide screens can afford larger covers: 3 columns at 1440 (about 383px). */
+@media (min-width: 1280px) {
+  .ranking-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+    gap: 14px;
+  }
 }
 
 .ranking-grid .poster-card > :is(a, .poster-static) {
