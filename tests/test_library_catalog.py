@@ -75,6 +75,27 @@ class LibraryIntegrationTests(unittest.TestCase):
             detail = task(before[0]['id'], Response(), {})
             self.assertEqual(detail['progress']['metadata'], before[0]['progress']['metadata'])
 
+    def test_media_series_groups_use_catalog_metadata_and_never_merge_namesakes(self):
+        from javsp_web import task_store
+
+        def film(film_id, producer):
+            return {'id': f'media-{film_id}', 'task_type': 'media', 'title': film_id, 'cover_count': 0,
+                    'library_keys': ['s:l'], 'progress': {'metadata': {
+                        'dvdid': f'ABC-{film_id}', 'series': '海岸系列', 'producer': producer}}}
+        films = [film('1', '放映室'), film('2', '北岸制作'), film('3', '放映室'),
+                 {'id': 'media-4', 'task_type': 'media', 'title': 'missing', 'cover_count': 0,
+                  'library_keys': ['s:l'], 'progress': {'metadata': {'dvdid': 'ABC-4', 'producer': '放映室'}}}]
+        with patch.object(media, 'catalog_movies', return_value=(films, [])):
+            groups = library.overview_groups('series', 0, 12, '', [])
+            exact = library.overview_groups('series', 0, 12, '', [],
+                                            group=task_store.series_key('海岸系列', '放映室'))
+            page = library.overview_page(24, 0, [], group_by='series',
+                                         group=task_store.series_key('海岸系列', '放映室'))
+        self.assertEqual({(group['name'], group['producer']): group['count'] for group in groups['groups']},
+                         {('海岸系列', '放映室'): 2, ('海岸系列', '北岸制作'): 1})
+        self.assertEqual((exact['total'], exact['groups'][0]['count']), (1, 2))
+        self.assertEqual({item['id'] for item in page['items']}, {'media-1', 'media-3'})
+
     def test_deleted_video_disappears_from_local_library_totals(self):
         from types import SimpleNamespace
         from javsp_web import task_store

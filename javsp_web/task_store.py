@@ -326,8 +326,37 @@ _ELIGIBLE = """WITH eligible AS (SELECT id,created_at,summary,status,group_key, 
 _YEAR_SQL = ("CASE WHEN substr(trim(coalesce(json_extract(summary,'$.progress.metadata.publish_date'),'')),1,4) GLOB '[0-9][0-9][0-9][0-9]' "
              "THEN substr(trim(coalesce(json_extract(summary,'$.progress.metadata.publish_date'),'')),1,4) ELSE '' END")
 _SAVE_DIR_SQL = "rtrim(casefold(replace(coalesce(json_extract(summary,'$.progress.output.save_dir'),''),'\\','/')),'/') || '/'"
-GROUP_FIELDS = ('library', 'actress', 'producer', 'year')
+GROUP_FIELDS = ('library', 'actress', 'producer', 'year', 'series')
 _UNKNOWN_GROUP = {'actress': '未知女优', 'producer': '未知片商', 'year': '未知年份'}
+_SERIES_SEPARATOR = '\x1f'
+
+
+def series_key(name, producer=''):
+    """Key one series by its exact raw name and, when known, its producer.
+
+    Existing metadata has no series identifier: NFO stores ``<set><name>`` and
+    Emby stores ``SeriesName``. The producer is therefore the only available
+    discriminator; a missing producer stays separate from the same name with a
+    known producer instead of merging two different series.
+    """
+    value = str(name or '').strip()
+    if not value:
+        return ''
+    studio = str(producer or '').strip()
+    return f'{value}{_SERIES_SEPARATOR}{studio}' if studio else value
+
+
+def series_parts(key):
+    name, _, producer = str(key or '').partition(_SERIES_SEPARATOR)
+    return name.strip(), producer.strip()
+
+
+def group_entry(group_by, key, names=None):
+    names = names or {}
+    if group_by == 'series':
+        name, producer = series_parts(key)
+        return {'key': key, 'name': name, 'producer': producer, 'count': 0, 'covers': []}
+    return {'key': key, 'name': names.get(key) or key or _UNKNOWN_GROUP.get(group_by, '未分类'), 'count': 0, 'covers': []}
 
 
 def normalize_path(value) -> str:
@@ -363,6 +392,14 @@ def _group_condition(group_by, group, roots):
         if not prefixes:
             return '0', []
         return '(' + ' OR '.join(f'instr({_SAVE_DIR_SQL},?)=1' for _ in prefixes) + ')', prefixes
+    if group_by == 'series':
+        name, producer = series_parts(group)
+        if not name:
+            return '0', []
+        condition = "trim(coalesce(json_extract(summary,'$.progress.metadata.series'),''))=?"
+        if producer:
+            return condition + " AND trim(coalesce(json_extract(summary,'$.progress.metadata.producer'),''))=?", [name, producer]
+        return condition + " AND trim(coalesce(json_extract(summary,'$.progress.metadata.producer'),''))=''", [name]
     return '', []
 
 
@@ -377,6 +414,9 @@ def _group_values(summary, group_by, libraries):
     if group_by == 'year':
         year = str(metadata.get('publish_date') or '').strip()[:4]
         return [year if len(year) == 4 and year.isdigit() else '']
+    if group_by == 'series':
+        key = series_key(metadata.get('series'), metadata.get('producer'))
+        return [key] if key else []
     if group_by == 'library':
         folder = normalize_path(((summary.get('progress') or {}).get('output') or {}).get('save_dir')) + '/'
         return [library['key'] for library in libraries or []
@@ -403,7 +443,7 @@ def overview_groups(group_by='actress', offset=0, limit=24, query='', libraries=
         if has_cover and len(everything['covers']) < 9:
             everything['covers'].append(_cover_ref(summary))
         for key in _group_values(summary, group_by, libraries):
-            entry = groups.setdefault(key, {'key': key, 'name': names.get(key) or key or _UNKNOWN_GROUP.get(group_by, '未分类'), 'count': 0, 'covers': []})
+            entry = groups.setdefault(key, group_entry(group_by, key, names))
             entry['count'] += 1
             if has_cover and len(entry['covers']) < 9:
                 entry['covers'].append(_cover_ref(summary))
@@ -416,7 +456,8 @@ def overview_groups(group_by='actress', offset=0, limit=24, query='', libraries=
     elif group_by == 'year':
         items.sort(key=lambda item: item['key'] or '0000', reverse=True)
     else:
-        items.sort(key=lambda item: (not item['key'], -item['count'], item['name'].casefold()))
+        items.sort(key=lambda item: (not item['key'], -item['count'], item['name'].casefold(),
+                                     str(item.get('producer') or '').casefold()))
     if query:
         needle = str(query).casefold()
         items = [item for item in items if needle in item['name'].casefold()]

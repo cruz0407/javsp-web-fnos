@@ -326,7 +326,9 @@ async function verify(browser, live, empty, size, viewport) {
     await actors.getByRole('link', { name: '苏晚', exact: true }).waitFor();
     assert.equal(await page.locator('.film-series').count(), 0, 'empty series is omitted');
     await actors.getByRole('link', { name: '林遥', exact: true }).click();
-    await page.locator('.library-selection').getByText('林遥', { exact: true }).waitFor();
+    const collection = page.locator('.collection-header');
+    await collection.getByRole('heading', { name: '林遥', exact: true }).waitFor();
+    assert.equal(await collection.locator('.collection-kind').textContent(), '女优');
     await page.goBack();
     await heading('午夜信号').waitFor();
     const management = page.locator('details.film-management');

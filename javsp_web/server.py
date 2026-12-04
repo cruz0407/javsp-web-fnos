@@ -1356,7 +1356,7 @@ def tasks(request: Request, limit: int | None = Query(default=None, ge=1, le=500
           field: Literal['all', 'path', 'title', 'dvdid', 'actress'] = 'all', status: str = '',
           size_min: float | None = Query(default=None, ge=0), size_max: float | None = Query(default=None, ge=0),
           date_from: str = '', date_to: str = '', sort: Literal['created_at', 'publish_date'] = 'created_at',
-          direction: Literal['asc', 'desc'] = 'desc', group_by: Literal['', 'library', 'actress', 'producer', 'year'] = '',
+          direction: Literal['asc', 'desc'] = 'desc', group_by: Literal['', 'library', 'actress', 'producer', 'year', 'series'] = '',
           group: str = Query(default='', max_length=500), _: dict = Depends(current_user)) -> Response:
     if view == 'overview':
         return _etag_json(request, film_library.overview_page(limit or 24, offset, overview_libraries(),
@@ -1377,12 +1377,14 @@ def _etag_json(request: Request, result: dict) -> Response:
 
 
 @app.get("/api/tasks/overview-groups")
-def task_overview_groups(request: Request, by: Literal['all', 'library', 'actress', 'producer', 'year'] = 'all',
+def task_overview_groups(request: Request, by: Literal['all', 'library', 'actress', 'producer', 'year', 'series'] = 'all',
                          offset: int = Query(default=0, ge=0), limit: int = Query(default=24, ge=1, le=120),
                          query: str = Query(default='', max_length=200), actress_scope: Literal['existing','all'] = 'existing',
+                         group: str = Query(default='', max_length=500),
                          _: dict = Depends(current_user)) -> Response:
     libraries = overview_libraries()
-    result = film_library.overview_groups(by, offset, limit, query.strip(), libraries, actress_scope=actress_scope)
+    result = film_library.overview_groups(by, offset, limit, query.strip(), libraries, actress_scope=actress_scope,
+                                          group=group.strip())
     result['libraries_available'] = bool(libraries)
     return _etag_json(request, result)
 

@@ -26,7 +26,7 @@ export type TaskList = { items: Task[]; offset: number; limit: number; total: nu
 export type BatchRetrySkipped = { id: string; name?: string; reason: string };
 export type BatchRetryResult = { tasks: Task[]; count: number; skipped: BatchRetrySkipped[]; scan?: boolean };
 export type GroupList = {
-  groups: { key: string; name: string; count: number; covers: { id: string; v?: string }[]; avatar_id?: string }[];
+  groups: { key: string; name: string; count: number; covers: { id: string; v?: string }[]; avatar_id?: string; producer?: string }[];
   offset: number;
   total: number;
   warnings?: string[];
