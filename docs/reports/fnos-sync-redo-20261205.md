@@ -56,8 +56,8 @@
 
 ## 提交与 CI
 
-- 代码提交：本轮分支提交（见 `git log -1 --oneline`）。
-- 同 SHA Docker：通过 `docker-fnos.yml` 的 `workflow_dispatch` 在分支上构建验证；本机无 Docker CLI，未本地构建。
+- 代码提交：`8f69cc9f816d3807e38f9744f9f0a2637a45b1e0`（重做 /next 飞牛同步前端）；本报告随后续提交更新。
+- 同 SHA Docker：通过 `docker-fnos.yml` 的 `workflow_dispatch` 在分支上构建验证（运行记录见本次交付消息）；本机无 Docker CLI，未本地构建。
 - 未推送 `main` 或标签，生产部署由协调者执行；工作流在非 main/tag 分支不推送镜像，因此不产生 GHCR digest。
 
 ## 未验证 / 风险
