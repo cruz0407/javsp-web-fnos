@@ -181,8 +181,8 @@ class CoverProgressTests(unittest.TestCase):
         from javsp.datatype import Movie
         (folder / 'TEST-001.mp4').write_bytes(b'video')
         info = SimpleNamespace(dvdid='TEST-001', cid=None, title='Test', actress=[], director=None,
-                               producer=None, publisher=None, publish_date=None, big_covers=[],
-                               covers=['https://example.test/cover'], preview_pics=[], cover=None)
+                               producer=None, publisher=None, publish_date=None, serial='示例系列',
+                               big_covers=[], covers=['https://example.test/cover'], preview_pics=[], cover=None)
         info.preview_pics = preview_pics or []
         movie = SimpleNamespace(files=[str(folder / 'TEST-001.mp4')], dvdid='TEST-001', cid=None,
                                 data_src='normal', info=info, save_dir=str(folder),
@@ -248,6 +248,12 @@ class CoverProgressTests(unittest.TestCase):
                         tasks._capture_task_artwork_event(record, 'JAVSP_PROGRESS ' + json.dumps(event | {'stage': stage}))
                     self.assertEqual(record['image_output'], output)
                     self.assertTrue(Path(output['poster_file']).is_file())
+
+    def test_metadata_event_publishes_series_for_film_detail(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            events = self.run_scraper(Path(temporary), '.png')
+        metadata = [event for stage, event in events if stage == 'metadata' and event.get('title')]
+        self.assertEqual(metadata[-1]['series'], '示例系列')
 
     def test_poster_failure_never_reports_completed_cover(self):
         with tempfile.TemporaryDirectory() as temporary:

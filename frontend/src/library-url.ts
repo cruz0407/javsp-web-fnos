@@ -29,6 +29,20 @@ export function libraryRequest({ query, sort, by, group }: LibraryState, offset 
   return `/api/tasks?${params}`;
 }
 
+const groupUrl = (by: keyof typeof groups, group: string) => `/library?${new URLSearchParams({ by, group })}`;
+
+// Group keys are the raw trimmed names used by /api/tasks/overview-groups and
+// the overview group filter; do not resolve aliases or guess identities here.
+export function libraryGroupRoute(by: keyof typeof groups, key: string) {
+  const group = key.trim();
+  return group ? groupUrl(by, group) : undefined;
+}
+
+export function actressRoutes(value?: string | string[]) {
+  const names = (Array.isArray(value) ? value : value ? [value] : []).map(name => name.trim()).filter(Boolean);
+  return [...new Set(names)].map(name => ({ key: name, name, route: groupUrl('actress', name) }));
+}
+
 export function nextLibraryOffset(page: TaskList, requestedOffset: number) {
   const next = page.offset + page.limit;
   if (page.offset === requestedOffset && page.items.length && next > requestedOffset && next < page.total) return next;

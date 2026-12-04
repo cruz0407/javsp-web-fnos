@@ -11,6 +11,8 @@ class MediaTests(unittest.TestCase):
         self.server = {'id': 'local-config-id', 'name': 'Cinema', 'type': 'jellyfin',
                        'url': 'http://media.test:8096', 'external_url': 'https://play.test/jellyfin',
                        'api_key': 'test-secret', 'libraries': ['movies']}
+        media.clear_catalog_cache()
+        self.addCleanup(media.clear_catalog_cache)
 
     def response(self, data, status=200):
         response = Mock(status_code=status)
@@ -33,6 +35,29 @@ class MediaTests(unittest.TestCase):
             libraries = media.list_media_libraries(self.server)
         self.assertTrue(get.call_args.args[0].endswith('/Library/MediaFolders'))
         self.assertEqual(libraries[0]['id'], 'movies')
+
+    def test_movie_summary_maps_series_and_preserves_raw_actor_values(self):
+        libraries = [{'id': 'movies', 'name': 'Movies', 'locations': ['/media/movies']}]
+        item = {'Id': 'movie-1', 'Name': '标题', 'Path': '/media/movies/ABC-123/video.mkv',
+                'SeriesName': '系列 / 第一弹', 'People': [
+                    {'Type': 'Actor', 'Name': ' Alice '}, {'Type': 'Actor', 'Name': 'Bea & 花子'}]}
+        with patch.object(media, 'list_media_servers', return_value=[self.server]), \
+             patch.object(media, 'list_media_libraries', return_value=libraries), \
+             patch.object(media.requests, 'get', return_value=self.response({'Items': [item], 'TotalRecordCount': 1})):
+            movies, errors = media.catalog_movies()
+        self.assertEqual(errors, [])
+        metadata = movies[0]['progress']['metadata']
+        self.assertEqual(metadata['series'], '系列 / 第一弹')
+        self.assertEqual(metadata['actress'], [' Alice ', 'Bea & 花子'])
+
+    def test_media_summary_without_series_keeps_it_empty(self):
+        libraries = [{'id': 'movies', 'name': 'Movies', 'locations': ['/media/movies']}]
+        item = {'Id': 'movie-2', 'Name': '标题', 'Path': '/media/movies/ABC-124/video.mkv', 'People': []}
+        with patch.object(media, 'list_media_servers', return_value=[self.server]), \
+             patch.object(media, 'list_media_libraries', return_value=libraries), \
+             patch.object(media.requests, 'get', return_value=self.response({'Items': [item], 'TotalRecordCount': 1})):
+            movies, _ = media.catalog_movies()
+        self.assertEqual(movies[0]['progress']['metadata']['series'], '')
 
     def test_playback_uses_bound_library_external_url_and_real_server_id(self):
         task = {'progress': {'output': {'save_dir': 'F:/organized/ABC-123'}, 'metadata': {'dvdid': 'ABC-123'}}}

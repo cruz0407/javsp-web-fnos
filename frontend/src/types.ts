@@ -1,7 +1,7 @@
 export type User = { username: string; display_name?: string; role: 'admin' | 'operator' };
 export type Metadata = {
   dvdid?: string; title?: string; actress?: string[] | string; tags?: string[] | string; genre?: string[] | string;
-  publish_date?: string; producer?: string; publisher?: string; director?: string; plot?: string;
+  publish_date?: string; producer?: string; publisher?: string; director?: string; plot?: string; series?: string;
 };
 export type Decision = { path: string; name?: string; state: string; reason?: string; label?: string; nfo?: string };
 export type ArtworkProgress = {

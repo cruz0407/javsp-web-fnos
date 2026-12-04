@@ -731,6 +731,63 @@ class TaskStoreTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             export(storage.TASKS_DB_FILE, destination)
 
+    def test_detail_series_and_raw_actress_values_come_from_the_task_event(self):
+        record = self.item('series-event')
+        record['log_tail'].append('JAVSP_PROGRESS ' + json.dumps({
+            'stage': 'metadata', 'dvdid': 'ABC-123', 'title': '系列标题',
+            'actress': ['Alice', 'Bea & 花子', ' 铃村 爱 '], 'series': '示例系列 / 第一弹',
+        }, ensure_ascii=False))
+        storage.save_tasks([record])
+        metadata = self.client().get('/api/tasks/series-event').json()['progress']['metadata']
+        self.assertEqual(metadata['series'], '示例系列 / 第一弹')
+        self.assertEqual(metadata['actress'], ['Alice', 'Bea & 花子', ' 铃村 爱 '])
+
+    def test_detail_without_series_stays_nullable_and_never_guesses_from_title(self):
+        record = self.item('no-series')
+        record['log_tail'] = ['JAVSP_PROGRESS ' + json.dumps({
+            'stage': 'metadata', 'dvdid': 'ABC-123', 'title': '标题里提到系列但不提供系列字段', 'actress': ['Alice'],
+        }, ensure_ascii=False)]
+        storage.save_tasks([record])
+        metadata = self.client().get('/api/tasks/no-series').json()['progress']['metadata']
+        self.assertNotIn('series', metadata)
+        self.assertEqual(metadata['actress'], ['Alice'])
+
+    def test_media_detail_exposes_series_and_raw_actress_without_rewriting_them(self):
+        item = {'id': 'media-demo', 'progress': {'metadata': {
+            'series': '系列 / 第一弹', 'actress': [' Alice ', 'Bea & 花子']}}}
+        client = self.client()
+        with patch.object(self.server, 'catalog_task', return_value=item):
+            metadata = client.get('/api/tasks/media-demo').json()['progress']['metadata']
+        self.assertEqual(metadata['series'], '系列 / 第一弹')
+        self.assertEqual(metadata['actress'], [' Alice ', 'Bea & 花子'])
+
+    def test_legacy_detail_reads_series_from_its_existing_nfo(self):
+        folder = self.folder / 'legacy-series'
+        folder.mkdir()
+        (folder / 'movie.nfo').write_text(
+            '<movie><title>旧影片</title><set><name>旧系列</name></set></movie>', encoding='utf-8')
+        record = self.item('legacy-series', image_output={'save_dir': str(folder)})
+        storage.save_tasks([record])
+        metadata = self.client().get('/api/tasks/legacy-series').json()['progress']['metadata']
+        self.assertEqual(metadata['series'], '旧系列')
+
+    def test_actress_group_keys_use_the_exact_trimmed_name_without_alias_merging(self):
+        names = {'a': ['Alice', 'Bea & 花子'], 'b': ['Alice / 爱丽丝'], 'c': ['  Alice  '], 'd': []}
+        records = []
+        for record_id, actress in names.items():
+            record = self.item(record_id, image_sources={'cover_urls': ['https://example.test/cover']})
+            record['metadata_override'] = {'title': record_id, 'actress': actress}
+            records.append(record)
+        storage.save_tasks(records)
+        groups = task_store.overview_groups('actress')
+        self.assertEqual({group['key']: group['count'] for group in groups['groups']},
+                         {'Alice': 2, 'Bea & 花子': 1, 'Alice / 爱丽丝': 1, '': 1})
+        wall = tasks.list_task_summaries(20, 0, view='overview', group_by='actress', group='Bea & 花子')
+        self.assertEqual([item['id'] for item in wall['items']], ['a'])
+        response = self.client().get('/api/tasks/overview-groups', params={'by': 'actress'}).json()
+        by_key = {group['key']: group['count'] for group in response['groups']}
+        self.assertEqual(by_key, {'Alice': 2, 'Bea & 花子': 1, 'Alice / 爱丽丝': 1, '': 1})
+
     def test_recovery_only_changes_interrupted_records(self):
         task_store.upsert_many([self.item('done'), self.item('interrupted', status='running')])
         with patch.object(tasks, '_enqueue_task') as enqueue:

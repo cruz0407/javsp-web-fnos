@@ -77,6 +77,18 @@ class IncrementalTests(unittest.TestCase):
         self.nfo('<movie><title>T</title><uniqueid type="num">XYZ-789</uniqueid></movie>')
         self.assertEqual(Inspector().classify(renamed)['state'],'review')
 
+    def test_nfo_series_is_kept_in_the_indexed_catalog_metadata(self):
+        from javsp_web import task_store
+        self.nfo('<movie><title>Title</title><uniqueid type="num">ABC-123</uniqueid>'
+                 '<set><name>旧系列</name></set><actor><name>Alice</name></actor></movie>')
+        self.images()
+        from javsp_web.incremental import Inspector
+        self.assertEqual(Inspector().classify_group([self.video], cached=True)['state'], 'complete')
+        film_id = task_store.catalog()['items'][0]['id']
+        metadata = task_store.catalog_detail(film_id)['progress']['metadata']
+        self.assertEqual(metadata['series'], '旧系列')
+        self.assertEqual(metadata['actress'], ['Alice'])
+
     def test_trusted_sources_allow_missing_only_repair(self):
         from javsp_web import media_index
         self.nfo();self.images();self.decide()

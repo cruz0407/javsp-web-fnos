@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { ApiError, request } from '../src/api.ts';
-import { libraryRequest, nextLibraryOffset, parseLibrary, uniqueLibraryFilms } from '../src/library-url.ts';
+import { actressRoutes, libraryGroupRoute, libraryRequest, nextLibraryOffset, parseLibrary, uniqueLibraryFilms } from '../src/library-url.ts';
 import { masonryRowStride } from '../src/masonry-layout.ts';
 
 void test('library deep links preserve the uncategorized filter and encode paths literally', () => {
@@ -24,6 +24,30 @@ void test('library stops paginating when the catalog ends or a deleted tail clam
   assert.equal(nextLibraryOffset({ ...page, offset: 12 }, 12), undefined);
   assert.equal(nextLibraryOffset(page, 12), undefined);
   assert.equal(nextLibraryOffset({ ...page, items: [] }, 0), undefined);
+});
+
+void test('actress links keep multi-actor raw values distinct and resolve to the exact overview group', () => {
+  const links = actressRoutes([' Alice ', 'Bea & 花子', 'Alice', '', '   ']);
+  assert.deepEqual(links.map(link => link.name), ['Alice', 'Bea & 花子']);
+  assert.equal(links[0].route, '/library?by=actress&group=Alice');
+  for (const link of links) {
+    const state = parseLibrary(new URLSearchParams(link.route.split('?')[1]));
+    assert.equal(state.by, 'actress');
+    assert.equal(state.group, link.name);
+    const request = new URLSearchParams(libraryRequest(state).split('?')[1]);
+    assert.equal(request.get('group_by'), 'actress');
+    assert.equal(request.get('group'), link.name);
+  }
+});
+
+void test('missing or whitespace actress values never produce a group link', () => {
+  assert.deepEqual(actressRoutes(undefined), []);
+  assert.deepEqual(actressRoutes(''), []);
+  assert.deepEqual(actressRoutes('   '), []);
+  assert.deepEqual(actressRoutes([]), []);
+  assert.equal(libraryGroupRoute('actress', '   '), undefined);
+  const route = libraryGroupRoute('actress', ' 爱丽丝 / Alice  ');
+  assert.equal(route && new URLSearchParams(route.split('?')[1]).get('group'), '爱丽丝 / Alice');
 });
 
 void test('library deduplicates moving offset pages by id while keeping the first occurrence order', () => {
