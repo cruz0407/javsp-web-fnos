@@ -80,7 +80,7 @@ function Form({ presets, docker, previous }: { presets: Preset[]; docker: boolea
       <p>{skip ? '增量模式会保留已有有效资料，并跳过待检查的文件。' : '重新获取资料，并应用预设的冲突策略。'}</p>
       <div className="actions"><Button onClick={() => setConfirm(false)}>取消</Button><Button className="primary" onClick={() => { setConfirm(false); scan.mutate(data.payload); }}>提交扫描</Button></div>
     </Modal>}
-    {browse && <PathBrowser docker={docker} close={() => setBrowse(false)} choose={choose} />}
+    {browse && <PathBrowser docker={docker} kind="any" historyKey="scrape" initialPath={path} close={() => setBrowse(false)} choose={choose} />}
   </form>;
 }
 

@@ -203,6 +203,7 @@ def main():
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--empty', action='store_true')
     parser.add_argument('--fixture-parent', type=Path)
+    parser.add_argument('--browse-root', type=Path, help='测试用：以 Docker 模式把容器浏览根限制在该目录。')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='javsp-next-', dir=args.fixture_parent) as temp:
         os.environ['JAVSP_WEB_DATA_DIR'] = temp
@@ -213,6 +214,10 @@ def main():
                           JAVSP_FNOS_TRIM_IMG_DIR=str(Path(temp) / 'trim-images'))
         from javsp_web import server, storage
         import uvicorn
+
+        if args.browse_root:
+            server.IS_DOCKER = True
+            server.CONTAINER_BROWSE_ROOT = args.browse_root.resolve()
 
         storage.save_update_settings({'check_enabled': False, 'auto_update': False})
         storage.upsert_user('preview', 'javsp-local-preview', 'operator')
