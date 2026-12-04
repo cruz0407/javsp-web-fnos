@@ -122,7 +122,7 @@ try {
     await page.getByText('模型连接已中断', { exact: true }).waitFor();
     await page.getByText('已保留的回复', { exact: true }).waitFor();
 
-    await page.getByRole('link', { name: 'AI 设置', exact: true }).click();
+    await page.goto(url + '#/settings?tab=ai');
     await heading('系统设置').waitFor();
     await heading('AI 接入').waitFor();
     let failUsers = true;

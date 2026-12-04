@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { post, request } from '../api';
 import { useApi } from '../query';
 import { Button, Failure, Header, Modal, State } from '../ui';
 import { Confirm, formAction, QueryContent, segment, text, useCommand } from '../features/settings/controls';
+import { AiAccessPanel } from '../features/assistant/AiAccess';
 import { AssistantMarkdown } from '../features/assistant/Markdown';
 import '../features/settings/migration.css';
 
@@ -99,7 +100,8 @@ function Workspace() {
   const historyItems = history.data?.filter(item => item.title.toLowerCase().includes(search.trim().toLowerCase()));
   const canSend = connection.data?.enabled && !connection.isError && !running && !command.busy && (!id || (conversation && !current.isError));
   return <>
-    <Header title="AI 助手" description="查询影片资料、分析整理失败，并预览可执行操作。"><Link className="button" to="/settings?tab=ai">AI 设置</Link></Header>
+    <Header title="AI 助手" description="查询影片资料、分析整理失败，并预览可执行操作。" />
+    <AiAccessPanel />
     <div className="migration-chat">
       <section className="panel" aria-label="会话管理"><div className="section-heading"><h2>会话</h2><div className="actions">
         <Button className="migration-history-toggle" aria-expanded={historyOpen} aria-controls="migration-conversations" onClick={() => setHistoryOpen(previous => !previous)}>{historyOpen ? '收起会话' : '查看会话'}</Button>
@@ -114,7 +116,7 @@ function Workspace() {
       </section>
       <section className="panel migration-section" aria-label="AI 对话">
         {connection.isError ? <Failure title="无法读取 AI 配置" error={connection.error} retry={connection.refetch} /> : connection.data ?
-          <p className={connection.data.enabled ? undefined : 'notice'}>{connection.data.enabled ? `${connection.data.provider} · ${connection.data.model}` : '请在 AI 设置中配置模型并启用助手。'}</p> : <p role="status">正在读取 AI 配置</p>}
+          <p className={connection.data.enabled ? undefined : 'notice'}>{connection.data.enabled ? `${connection.data.provider} · ${connection.data.model}` : '请在“AI 接入设置”中配置模型并启用助手。'}</p> : <p role="status">正在读取 AI 配置</p>}
         {id && !conversation && <QueryContent query={current} title="对话">{() => null}</QueryContent>}
         {conversation && <div className="section-heading"><h2>{conversation.title}</h2><div className="actions">
           <Button disabled={running || command.busy} onClick={() => showDialog('rename')}>重命名</Button>
