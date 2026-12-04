@@ -172,10 +172,14 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
     && bridgeCanRun(data, false, false);
   const blocks = data ? blockingIssues(data) : [];
 
-  function switchTool(next: Tool) {
+  function openTool(next: Tool) {
     if (next === 'database' && !canManage) return;
-    setParams(tool === next ? {} : { tab: next });
-    if (tool !== next) requestAnimationFrame(() => toolsRef.current?.scrollIntoView({ block: 'nearest' }));
+    if (tool !== next) setParams({ tab: next });
+    requestAnimationFrame(() => toolsRef.current?.scrollIntoView({ block: 'nearest' }));
+  }
+  function toggleTool(next: Tool) {
+    if (tool === next) { setParams({}); return; }
+    openTool(next);
   }
   function change<K extends keyof SettingsDraft>(key: K, value: SettingsDraft[K]) {
     if (!data) return;
@@ -208,7 +212,7 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
       <Button onClick={() => void refreshStatus()}>重试</Button></p>}
     {data && <div className="fnos-status-layout">
       <StatusSummary data={data} fetching={status.isFetching} refresh={() => void refreshStatus()} />
-      <PathChecks data={data} edit={() => switchTool('settings')} />
+      <PathChecks data={data} edit={() => openTool('settings')} />
     </div>}
 
     <section className="panel fnos-command" aria-labelledby="fnos-command-title">
@@ -234,24 +238,24 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
       </div>
     </section>
 
-    {data && <CurrentProgress data={data} activeKind={activeKind} onLogs={() => switchTool('logs')} />}
+    {data && <CurrentProgress data={data} activeKind={activeKind} onLogs={() => openTool('logs')} />}
     {data && <BridgeResults latest={data.last_run} zone={data.next_run_tz} canRetry={ready}
-      onRetry={() => setConfirm('run')} onSettings={() => switchTool('settings')} onLogs={() => switchTool('logs')} />}
+      onRetry={() => setConfirm('run')} onSettings={() => openTool('settings')} onLogs={() => openTool('logs')} />}
 
     <section className="panel fnos-tools" aria-labelledby="fnos-tools-title" ref={toolsRef}>
       <div className="section-heading"><div><h2 id="fnos-tools-title">设置与工具</h2>
         <p>设置按需展开。本页的定时规则只触发飞牛同步；按目录自动刮削请在「整理与刮削 → 定时同步」设置。</p></div></div>
       <div className="fnos-tool-list">
         <Button className="fnos-tool-toggle" aria-expanded={tool === 'settings'} aria-controls="fnos-tool-settings"
-          disabled={!data} onClick={() => switchTool('settings')}>
+          disabled={!data} onClick={() => toggleTool('settings')}>
           <span><Settings2 size={16} aria-hidden />同步设置{draft ? ' · 未保存' : ''}</span><ChevronDown size={16} aria-hidden />
         </Button>
         <Button className="fnos-tool-toggle" aria-expanded={tool === 'logs'} aria-controls="fnos-tool-logs"
-          onClick={() => switchTool('logs')}>
+          onClick={() => toggleTool('logs')}>
           <span><FileText size={16} aria-hidden />运行日志</span><ChevronDown size={16} aria-hidden />
         </Button>
         {canManage && <Button className="fnos-tool-toggle" aria-expanded={tool === 'database'} aria-controls="fnos-tool-database"
-          onClick={() => switchTool('database')}>
+          onClick={() => toggleTool('database')}>
           <span><Database size={16} aria-hidden />影视数据库</span><ChevronDown size={16} aria-hidden />
         </Button>}
       </div>
