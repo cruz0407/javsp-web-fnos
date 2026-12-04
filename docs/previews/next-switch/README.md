@@ -2,7 +2,7 @@
 
 ## 入口切换
 
-生产代码的根入口 `/` 现在返回 React 应用，`/next` 继续可用；经典控制台保留在 `/classic`。登录、退出、HttpOnly 会话、权限判断和 `/login` 继续使用原有后端接口。
+生产代码的根入口 `/` 现在返回 React 应用，`/next` 继续可用；经典前端已退役，`/classic` 只保留旧书签跳转。登录、退出、HttpOnly 会话、权限判断和 `/login` 继续使用原有后端接口。
 
 | 经典入口 | 新入口 | 行为 |
 | --- | --- | --- |
@@ -16,9 +16,9 @@
 | `/#settings` | `/settings` | 系统设置 |
 | `/#ai-scrape` | `/ai-scrape` | AI 助手 |
 | `/#fnos-bridge`、`/fnos-bridge` | `/fnos-bridge` | 飞牛同步，管理员多一个影视数据库页 |
-| 经典控制台 | `/classic` | 原页面与 hash 路由完整保留，作为兼容路径 |
+| 经典书签 | `/classic#...` | 跳转到新版对应页面，不加载旧 DOM/脚本 |
 
-`tests/next_switch_browser.cjs` 在桌面 1440×900 与窄屏 390×844 验证根入口、经典路径、旧 hash 映射、登录和权限。
+`tests/next_switch_browser.cjs` 在桌面 1440×900 与窄屏 390×844 验证根入口、旧 hash 映射、登录和权限。
 
 ## 整理 + 刮削工作台
 
@@ -47,7 +47,7 @@ node tests/next_switch_browser.cjs
 node tests/next_workbench_split_browser.cjs
 ```
 
-两套预览浏览器用例均覆盖桌面与窄屏。`next_switch` 实际创建并删除预设、自定义爬虫和自动规则，编辑影视数据库记录和任务人工资料，并检查旧 hash 跳转与 `/classic` 兼容。
+两套预览浏览器用例均覆盖桌面与窄屏。`next_switch` 实际创建并删除预设、自定义爬虫和自动规则，编辑影视数据库记录和任务人工资料，并检查旧 hash 跳转与 `/classic` 兼容重定向。
 
 ## 预览与截图
 
@@ -66,7 +66,6 @@ python scripts/next_preview.py --port 18098
 | 资料来源（独立页） | [桌面](desktop-crawlers.png) | [窄屏](mobile-crawlers.png) |
 | 影视数据库 | [桌面](desktop-database.png) | [窄屏](mobile-database.png) |
 | 任务资料编辑 | [桌面](desktop-metadata.png) | [窄屏](mobile-metadata.png) |
-| 经典控制台兼容入口 | [桌面](desktop-classic.png) | [窄屏](mobile-classic.png) |
 
 ```sh
 PYTHON="$(python -c 'import sys;sys.stdout.write(sys.executable)')" PYTHONUTF8=1 \

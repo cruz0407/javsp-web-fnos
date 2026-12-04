@@ -108,7 +108,7 @@ jobs:
       - name: Install Playwright Chromium browser
         run: npm --prefix frontend exec -- playwright install chromium
 
-      - name: Verify `/next` and classic UI in the container
+      - name: Verify `/next`, legacy redirects and UI in the container
         run: |
           docker run --rm --entrypoint sh "$IMAGE" -c '! command -v node && test ! -d /app/frontend && test -s /app/javsp_web/web/assets/next/app.js'
           NEXT_TEST_IMAGE="$IMAGE" npm --prefix frontend run test:browser

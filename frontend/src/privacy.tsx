@@ -1,7 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 
-// Shared with the classic UI so both surfaces keep one preference.
 export const privacyStorageKey = 'javsp-web.privacy-mode';
 let enabled = read();
 const listeners = new Set<() => void>();
@@ -36,7 +35,7 @@ if (typeof document !== 'undefined') paint();
 export function usePrivacyMode() {
   const value = useSyncExternalStore(subscribe, () => enabled, () => enabled);
   useEffect(() => {
-    // Keep tabs and the classic UI in sync when the preference changes elsewhere.
+    // Keep tabs in sync when the preference changes elsewhere.
     function sync(event: StorageEvent) {
       if (event.key !== privacyStorageKey) return;
       const next = event.newValue === '1';

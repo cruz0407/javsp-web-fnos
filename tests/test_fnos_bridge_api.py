@@ -43,16 +43,14 @@ class BridgeApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 307)
         self.assertEqual(response.headers['location'], '/#fnos-bridge')
 
-    def test_default_page_is_react_and_classic_keeps_sync_feedback(self):
+    def test_default_page_is_react_and_legacy_classic_redirects(self):
         from javsp_web.server import classic_page, index_page
         self.assertTrue(str(index_page().path).endswith('next.html'))
         html = classic_page().body.decode()
-        self.assertIn('data-panel="fnos-bridge"', html)
-        self.assertIn('id="bridge-action-message"', html)
-        self.assertIn('id="bridge-after-scrape"', html)
+        self.assertIn("location.replace('/#'", html)
+        self.assertIn("'fnos-bridge': '/fnos-bridge'", html)
+        self.assertNotIn('data-panel="fnos-bridge"', html)
         self.assertNotIn('__FNOS_BRIDGE_PANEL__', html)
-        self.assertNotIn('__ASSET_VERSION__', html)
-        self.assertIn('/assets/fnos-bridge.js?v=', html)
 
     def test_status_returns_settings_and_preflight(self):
         response = self.client.get("/api/fnos-bridge/status")

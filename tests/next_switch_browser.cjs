@@ -47,7 +47,12 @@ async function verify(browser, live, size, viewport) {
     await heading('影片库').waitFor();
   }
   try {
-    await login('preview');
+    await page.goto(`${live.url}/login`);
+    await heading('登录 JavSP WEB').waitFor();
+    await page.getByLabel('用户名').fill('preview');
+    await page.getByLabel('密码').fill('javsp-local-preview');
+    await page.getByRole('button', { name: '进入控制台', exact: true }).click();
+    await heading('影片库').waitFor();
     const nav = page.getByRole('navigation', { name: '主导航' }).first();
     assert.equal(await nav.getByRole('link', { name: '整理与刮削', exact: true }).count(), 1);
     for (const hidden of ['整理', '刮削', '自动化规则', '资料来源']) assert.equal(await nav.getByRole('link', { name: hidden, exact: true }).count(), 0);
@@ -64,9 +69,15 @@ async function verify(browser, live, size, viewport) {
     await heading('影片库').waitFor();
     assert.equal(new URL(page.url()).hash, '#/library');
     await page.goto(`${live.url}/classic#overview`);
-    await page.locator('[data-view="overview"][aria-current="page"]').waitFor({ state: 'attached' });
-    assert.equal(await page.title(), 'JavSP WEB');
-    await shot('classic');
+    await heading('影片库').waitFor();
+    assert.equal(new URL(page.url()).hash, '#/library');
+    await shot('legacy-redirect');
+    await page.goto(`${live.url}/classic#scrape?tab=tasks`);
+    await heading('任务与进度').waitFor();
+    assert.equal(new URL(page.url()).hash, '#/scrape?tab=tasks');
+    const index = await page.request.get(`${live.url}/index.html`, { maxRedirects: 0 });
+    assert.equal(index.status(), 307);
+    assert.equal(index.headers().location, '/');
     await page.goto(`${live.url}/#/organize`);
     await heading('整理与刮削').waitFor();
     await page.getByRole('heading', { name: '新建与检查', exact: true }).waitFor();
@@ -172,7 +183,7 @@ async function verify(browser, live, size, viewport) {
     await page.getByText('预览人工标题').first().waitFor();
     await shot('metadata');
     assert.deepEqual(errors, []);
-    console.log(`${size}: default root, classic, legacy hashes, workbench, presets, crawlers, automation, database and metadata passed`);
+    console.log(`${size}: default root, legacy hashes and redirects, workbench, presets, crawlers, automation, database and metadata passed`);
   } finally {
     await page.close();
   }

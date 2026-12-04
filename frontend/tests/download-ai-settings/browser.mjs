@@ -227,7 +227,7 @@ try {
     await page.goto(url + '#/settings?tab=maintenance');
     await heading('系统设置').waitFor();
     await page.getByRole('heading', { name: '维护页已移除' }).waitFor();
-    assert.equal(await page.getByRole('link', { name: '打开经典版系统设置' }).getAttribute('href'), '/classic#settings');
+    assert.equal(await page.getByRole('link', { name: '打开经典版系统设置' }).count(), 0);
     assert.deepEqual(errors, []);
     await page.close();
     console.log(`${size}: 下载筛选和失败恢复、下载联动设置保存与重试、AI 增量回复和中断、账号管理通过`);

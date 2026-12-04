@@ -1,6 +1,6 @@
 # CI 浏览器依赖安装：apt 有限重试与备用源
 
-`Docker (fnos bridge)` 工作流在 “Verify `/next` and classic UI” 前需要为 Playwright 安装
+`Docker (fnos bridge)` 工作流在 “Verify `/next`, legacy redirects and UI” 前需要为 Playwright 安装
 Chromium 的 Ubuntu 系统库。历史 run
 [47169352305](https://github.com/cruz0407/javsp-web-fnos/actions/runs/47169352305) 在
 `playwright install --with-deps chromium` 的 apt 阶段长时间停留在
@@ -17,7 +17,7 @@ npm --prefix frontend exec -- playwright install chromium   # 只下载浏览器
   `dpkg --print-architecture` 校验，非 Ubuntu 直接失败；suite 按 `VERSION_CODENAME`
   自动生成，不写死版本。实测 runner 为 Ubuntu 25.10（`resolute`）/ amd64。
 - 覆盖 Playwright `chromium` 依赖组（`playwright install-deps --dry-run chromium` 输出的包）。
-  不会安装 `tools` 组之外的浏览器依赖，也不改变 `/next`、`/classic`、Playwright 测试用例。
+  不会安装 `tools` 组之外的浏览器依赖，也不改变 `/next`、`/classic` 兼容跳转、Playwright 测试用例。
 - **不包括** `Dockerfile` 中容器的 Debian apt 安装：那一步使用 `python:3.12-slim-bookworm`
   的 Debian 源，构建逻辑未改动。
 

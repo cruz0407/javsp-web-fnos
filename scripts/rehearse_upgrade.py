@@ -195,10 +195,10 @@ def instance(label, data, media, image, *, crash=False):
 
 def check_history(client, media, media_path):
     root = client.request('/')
-    if b'/assets/next/app.js' in root:
-        assert b'data-view="scrape"' in client.request('/classic')
-    else:
-        assert b'data-view="scrape"' in root
+    assert b'/assets/next/app.js' in root
+    classic = client.request('/classic')
+    # New images redirect retired bookmarks; rollback images may still serve the old UI.
+    assert b"location.replace('/#'" in classic or b'data-view="scrape"' in classic
     assert b'/assets/next/app.js' in client.request('/next')
     assert client.request('/api/auth/me')['username'] == LOGIN['username']
     assert client.request('/api/config')['parsed']['scanner']['minimum_size'] == '1B'

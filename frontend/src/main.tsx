@@ -63,7 +63,7 @@ function Login({ expired }: { expired: boolean }) {
       <label>密码<input name="password" type="password" autoComplete="current-password" required /></label>
       {login.isError && <p role="alert" className="error-text">{errorMessage(login.error)}</p>}
       <Button className="primary" type="submit" disabled={login.isPending}>{login.isPending ? '正在登录…' : '登录'}</Button>
-    </form><a href="/classic">经典版 ↗</a>
+    </form>
   </section></main>;
 }
 
@@ -112,13 +112,12 @@ function Layout({ user, signOut }: { user: User; signOut: () => void }) {
     {logout.isError && <p className="error-text" role="alert">{errorMessage(logout.error)}</p>}
     <div className="account-name"><span aria-hidden="true">{(user.display_name || user.username).slice(0, 1).toUpperCase()}</span>{user.display_name || user.username}</div>
     <PrivacyToggle />
-    <a href="/classic">经典版 ↗</a>
     <Button onClick={() => logout.mutate()} disabled={logout.isPending}><LogOut size={16} aria-hidden />退出</Button>
   </div>;
   return <>
     <a className="skip" href="#main-content" onClick={event => { event.preventDefault(); content.current?.focus(); }}>跳到内容</a>
     <aside className="sidebar"><Brand />{navigation()}{account}</aside>
-    <header className="mobile-header"><Button aria-label="菜单" aria-expanded={menu} onClick={() => setMenu(true)}><Menu size={20} aria-hidden /></Button><Brand /><PrivacyToggle compact /><a href="/classic" className="quiet-link">经典版 ↗</a></header>
+    <header className="mobile-header"><Button aria-label="菜单" aria-expanded={menu} onClick={() => setMenu(true)}><Menu size={20} aria-hidden /></Button><Brand /><PrivacyToggle compact /></header>
     {menu && <dialog ref={drawer} className="nav-drawer" aria-label="全部导航"
       onCancel={event => { event.preventDefault(); setMenu(false); }} onClick={event => { if (event.target === event.currentTarget) setMenu(false); }}>
       <div className="drawer-content"><div className="section-heading"><Brand /><Button aria-label="关闭菜单" onClick={() => setMenu(false)}><X size={18} /></Button></div>
@@ -172,6 +171,7 @@ function App() {
       <Route path="fnos-bridge" element={<FnosBridge canManage={session.data.role === 'admin'} />} />
       <Route path="automation" element={<Navigate to="/scrape?tab=automation" replace />} />
       <Route path="crawler-config" element={<Navigate to="/crawlers" replace />} />
+      <Route path="maintenance" element={<Navigate to="/settings?tab=maintenance" replace />} />
       <Route path="auto-scrape" element={<Navigate to="/scrape?tab=automation" replace />} />
       <Route path="overview" element={<Navigate to="/library" replace />} />
       <Route path="dashboard" element={<Navigate to="/scrape?tab=tasks" replace />} />

@@ -14,7 +14,8 @@ description: 在 JavSP WEB 源码中创建功能、增加 API 与标签页、修
 - `javsp_web/server.py`：FastAPI 路由、请求模型、鉴权及已有业务接口。
 - `javsp_web/tasks.py`、`task_scans.py`、`task_store.py`：任务执行、异步扫描和任务存储。
 - `javsp_web/storage.py`：配置持久化和数据目录。
-- `javsp_web/web/index.html`、`web/assets/app.js`、`web/assets/overrides.css`：标签页、交互和样式。
+- `frontend/src/main.tsx`、`frontend/src/style.css`、`frontend/src/pages/`：React 新版路由、交互和样式。
+- `javsp_web/web/next.html`、`javsp_web/web/login.html`：新版外壳与登录页。
 - `javsp_web/ai.py`、`ai_router.py`、`ai_tools.py`：LLM 协议、对话与操作审批、工具白名单。
 - `javsp_web/ai_translate.py`：已有标题、简介的 AI 翻译和结果校验。
 - `javsp_web/skills/`：内置 Skills，可在系统设置中管理。

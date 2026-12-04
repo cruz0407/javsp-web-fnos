@@ -500,12 +500,32 @@ def login_page() -> HTMLResponse:
     return HTMLResponse(document, headers={'Cache-Control': 'no-cache'})
 
 
-def _classic_document() -> HTMLResponse:
-    asset_version = ASSET_VERSION
-    document = (WEB_DIR / "index.html").read_text(encoding="utf-8").replace("__ASSET_VERSION__", asset_version)
-    bridge_panel = (WEB_DIR / "partials" / "fnos-bridge.html").read_text(encoding="utf-8")
-    document = document.replace("__FNOS_BRIDGE_PANEL__", bridge_panel)
-    return HTMLResponse(document, headers={"Cache-Control": "no-store"})
+_CLASSIC_REDIRECT = r"""<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JavSP WEB</title><link rel="icon" href="/favicon.ico"></head>
+<body><p>正在打开新版 JavSP WEB…</p><noscript><a href="/">打开新版</a></noscript>
+<script>
+(function () {
+  const fixed = {
+    overview: '/library', library: '/library', scrape: '/scrape', organize: '/scrape',
+    dashboard: '/scrape?tab=tasks', tasks: '/scrape?tab=tasks', discover: '/discover',
+    rankings: '/discover?tab=rankings', subscriptions: '/discover?tab=subscriptions',
+    'image-search': '/image-search', downloads: '/downloads', 'ai-scrape': '/ai-scrape',
+    settings: '/settings', maintenance: '/settings?tab=maintenance', 'fnos-bridge': '/fnos-bridge',
+    presets: '/presets', crawlers: '/crawlers', 'crawler-config': '/crawlers',
+    automation: '/scrape?tab=automation', 'auto-scrape': '/scrape?tab=automation'
+  };
+  const raw = location.hash.replace(/^#/, '');
+  const split = raw.indexOf('?');
+  const path = (split < 0 ? raw : raw.slice(0, split)).replace(/^\/+|\/+$/g, '');
+  const query = split < 0 ? '' : raw.slice(split + 1);
+  let target = fixed[path] || (path.startsWith('film/') ? '/film/' + path.slice(5)
+    : path.startsWith('task/') ? '/task/' + path.slice(6) : '/library');
+  if (query) target += (target.includes('?') ? '&' : '?') + query;
+  location.replace('/#' + target);
+})();
+</script></body></html>
+"""
 
 
 @app.get("/")
@@ -514,10 +534,15 @@ def index_page() -> FileResponse:
     return FileResponse(WEB_DIR / "next.html", headers={"Cache-Control": "no-store"})
 
 
+@app.get("/index.html")
+def legacy_index() -> RedirectResponse:
+    return RedirectResponse("/", status_code=307, headers={"Cache-Control": "no-store"})
+
+
 @app.get("/classic")
 def classic_page() -> HTMLResponse:
-    """Keep the original console available for compatibility and troubleshooting."""
-    return _classic_document()
+    """Redirect retired classic bookmarks, including their fragment, to the matching React page."""
+    return HTMLResponse(_CLASSIC_REDIRECT, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/next")

@@ -682,10 +682,10 @@ class TaskStoreTests(unittest.TestCase):
             runtime = client.get('/api/runtime').json()
             self.assertEqual(runtime['version'], '1.1.37')
             self.assertEqual(runtime['app_version'], '1.1.37')
-        asset = client.get('/assets/app.js?v=' + self.server.ASSET_VERSION)
+        asset = client.get('/assets/javsp-logo.png?v=' + self.server.ASSET_VERSION)
         self.assertIn('immutable', asset.headers['cache-control'])
-        self.assertNotIn('immutable', client.get('/assets/app.js?v=wrong').headers['cache-control'])
-        self.assertIn(self.server.ASSET_VERSION, client.get('/login').text)
+        self.assertNotIn('immutable', client.get('/assets/javsp-logo.png?v=wrong').headers['cache-control'])
+        self.assertIn('/assets/next/app.css', client.get('/login').text)
 
     def test_pending_dispatch_respects_batch_and_uses_fixed_workers(self):
         records = [self.item('a', status='queued', batch_id='batch1', task_concurrency=1),

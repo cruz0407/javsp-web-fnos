@@ -62,7 +62,8 @@ description: Use when a user asks to push JavSP WEB to GitHub, publish a beta/ba
 
    ```powershell
    python -m unittest discover -s tests -v
-   node tests/test_web_client.cjs
+   npm --prefix frontend run typecheck
+   npm --prefix frontend test
    node tests/test_scan_client.cjs
    node tests/test_mount_batch_client.cjs
    node tests/test_ai_translation_client.cjs
@@ -70,7 +71,7 @@ description: Use when a user asks to push JavSP WEB to GitHub, publish a beta/ba
    node tests/test_comments_client.cjs
    node tests/test_community_client.cjs
    node tests/test_library_playback.cjs
-   node tests/test_demo.cjs
+   npm --prefix frontend run build
    ```
 
    缺少运行环境、Docker 或依赖时如实标记为未运行；不要把“未运行”写成“通过”。测试失败时停止，不推送。

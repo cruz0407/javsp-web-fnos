@@ -39,11 +39,11 @@ NEXT_TEST_IMAGE="$NEW" npm --prefix frontend run test:browser
 
 | 项目 | 命令或 Actions 步骤 | 结果与证据 |
 | --- | --- | --- |
-| 经典首页与新入口、同源会话、旧/新深链接和刷新、退出、详情图片、库筛选、整理和任务进度 | `npm --prefix frontend run test:browser` | 本地 Windows Chromium 桌面和移动视口通过，含经典 `/#overview` 刷新。基线 Linux Docker 两视口通过，日志见下方运行。 |
+| 根入口与 `/next`、旧 `/classic#...` 跳转、同源会话、深链接刷新、退出、详情图片、库筛选、整理和任务进度 | `npm --prefix frontend run test:browser` | 本地 Windows Chromium 桌面和移动视口通过，含旧 `/classic#overview` 跳转到 `/#/library`。基线 Linux Docker 两视口通过，日志见下方运行。 |
 | 发现、JavDB/FC2、周期、原始排名、更新时间、旧缓存与错误、库存匹配、单片与演员订阅、去重、暂停/恢复、刷新、手动整理 | `npm --prefix frontend run test:browser` 和 `python -m pytest -q tests/test_discovery_subscriptions.py` | 浏览器使用离线来源夹具。基线 Docker 含 API 检查。订阅只更新发现清单，下载联动单独验证。 |
 | 图搜同图/近似/无结果、重建/暂停、新增剧照与移动/删除失效 | 浏览器命令和 `python -m pytest -q tests/test_image_search.py` | 合成图片的浏览器和本地 API 通过。Docker 的 API 与生命周期数据见候选运行。真实图片精度待真机采样。 |
 | 官方样例、JavRanking、AVMOO、插件失败回退 | `Verify SakuraMedia Host API 18 in the built container` | 基线 Linux Docker 测试 33 项、16 子测试通过。3 个 SDK 样例通过，JavRanking `dmm_weekly/all` 返回 89 项，AVMOO 0.2.1 返回 `dependency_missing`。测试覆盖空结果、异常、超时、版本诊断及原流程继续。包版本、SHA-256 和许可须与 `docs/sakuramedia-plugins.md` 核对。 |
-| 扩展、批量助手、下载联动入口、飞牛同步入口 | `python -m pytest -q tests/test_extension_api.py tests/test_daily_workflow.py tests/test_fnos_bridge_api.py` 和 `node --test tests/test_mount_batch_client.cjs tests/test_library_playback.cjs tests/test_workflow_tools.cjs` | 本地 Node 6 项通过。Python 本地集成结果见下方。下载和飞牛生产服务尚未验收。 |
+| 扩展、批量助手、下载联动入口、飞牛同步入口 | `python -m pytest -q tests/test_extension_api.py tests/test_daily_workflow.py tests/test_fnos_bridge_api.py` | Python 本地集成结果见下方。下载和飞牛生产服务尚未验收。 |
 | 历史库、手改资料、多版本、演员、旧预设与配置、扩展草稿、迁移/重启/回滚 | `Rehearse isolated upgrade and rollback` 和 `Validate compatibility APIs and durable history in the built container` | 候选运行的 `phase` JSON 给出每个实例证据，包括回滚后新任务 404、历史数据完整、媒体哈希不变，以及飞牛写入目标不存在。 |
 | 封面优先、剧照逐张发布、事务失败保留旧资产、飞牛写入逻辑 | `python -m pytest -q tests/test_core_pipeline.py tests/test_fnos_bridge.py tests/test_fnos_database.py tests/test_daily_workflow.py` | 本地 57 项、2 子测试通过。写入测试使用合成 SQLite。 |
 

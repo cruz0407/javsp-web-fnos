@@ -68,7 +68,8 @@ async function verify(browser, live, size, viewport) {
       await activeTab(active);
     }
     const classic = await page.request.get(`${live.url}/classic`);
-    assert.match(await classic.text(), /data-view="scrape"/);
+    assert.match(await classic.text(), /location\.replace\('\/#'/);
+    assert.doesNotMatch(await classic.text(), /data-view="scrape"/);
     assert.equal((await page.request.get(`${live.url}/api/not-a-route`)).status(), 404);
     assert.equal((await page.request.get(`${live.url}/assets/next/app.js`)).status(), 200);
 

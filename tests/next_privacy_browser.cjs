@@ -130,19 +130,11 @@ const style = (page, selector, property) => page.locator(selector).first()
         await shot('library-normal');
 
         await (await toggle()).check();
-        await page.goto(`${live.url}/classic#overview`);
-        await page.locator('#privacy-mode').waitFor({ state: 'attached' });
-        assert.equal(await page.evaluate(() => document.documentElement.dataset.privacyMode), '1', 'classic reads the shared preference');
-        assert.equal(await page.locator('#privacy-mode').isChecked(), true);
-        await page.locator('.lc-film-cover img').first().waitFor();
-        assert.equal(await style(page, '.lc-film-cover img', 'filter'), 'blur(18px)', 'classic masks the same covers');
-        await shot('classic-privacy');
-        await page.locator('#privacy-mode').evaluate(element => element.click());
-        assert.equal(await page.evaluate(() => localStorage.getItem('javsp-web.privacy-mode')), '0', 'classic writes the shared preference');
-        await page.goto(`${live.url}/next#/library`);
+        await page.reload();
         await page.getByRole('heading', { name: '影片库', exact: true }).waitFor();
-        assert.equal(await (await toggle()).isChecked(), false, 'new UI picks up the classic preference');
-        assert.equal(await style(page, '.masonry .poster-card img', 'filter'), 'none');
+        assert.equal(await page.evaluate(() => document.documentElement.dataset.privacyMode), '1', 'privacy preference survives reload');
+        assert.equal(await (await toggle()).isChecked(), true);
+        assert.equal(await style(page, '.masonry .poster-card img', 'filter'), 'blur(18px)');
       } finally { await page.close(); }
     }
 
@@ -177,7 +169,7 @@ const style = (page, selector, property) => page.locator(selector).first()
     }
 
     assert.deepEqual(errors, []);
-    console.log('privacy mode: desktop and mobile coverage, persistence and classic sharing passed');
+    console.log('privacy mode: desktop and mobile coverage, persistence passed');
   } finally {
     await browser.close();
     live.stop();

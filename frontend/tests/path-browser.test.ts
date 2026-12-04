@@ -54,7 +54,7 @@ void test('unscraped filter keeps mixed folders navigable and search stays liter
   assert.deepEqual(visibleEntries([folder, scraped, fresh], '', false), [folder, scraped, fresh]);
 });
 
-void test('file metadata formatting matches the classic picker', () => {
+void test('file metadata formatting matches the path picker', () => {
   assert.equal(formatBytes(0), '0 B');
   assert.equal(formatBytes(2048), '2.0 KB');
   assert.equal(formatBytes(1024 * 1024), '1.0 MB');

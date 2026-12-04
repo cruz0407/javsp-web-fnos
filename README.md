@@ -11,7 +11,7 @@
 [![Windows](https://img.shields.io/badge/Windows-EXE-0078D4?style=flat-square)](https://github.com/APecme/JavSP-Web/releases/latest/download/JavSP-Web.exe)
 [![License](https://img.shields.io/badge/License-GPL--3.0-263146?style=flat-square)](./vendor/JavSP/LICENSE)
 
-**[在线体验](https://apecme.github.io/JavSP-Web/demo.html) · [使用文档](https://apecme.github.io/JavSP-Web/docs.html) · [下载正式版](https://github.com/APecme/JavSP-Web/releases/latest) · [反馈问题](https://github.com/APecme/JavSP-Web/issues)**
+**[使用文档](https://apecme.github.io/JavSP-Web/docs.html) · [下载正式版](https://github.com/APecme/JavSP-Web/releases/latest) · [反馈问题](https://github.com/APecme/JavSP-Web/issues)**
 
 </div>
 
@@ -29,8 +29,6 @@
 ---
 
 JavSP WEB 基于 [JavSP](https://github.com/Yuukiy/JavSP) 构建，将影片刮削、文件整理和媒体库浏览集中到一个 Web 界面。无论是整理单部影片，还是管理 NAS 上的收藏，都可以在浏览器中完成。
-
-**[在线体验 →](https://apecme.github.io/JavSP-Web/demo.html)** 无需安装，先看看界面和主要功能。示例使用模拟数据，刷新后恢复初始状态。
 
 ## 飞牛同步（fnos-nfo-bridge 集成）
 
@@ -114,7 +112,7 @@ docker run -d --name javsp-web --restart unless-stopped -p 8090:8090 -v "./data:
 
 首次登录账号与密码均为 `admin`，登录后请在“系统设置 → 用户管理”中修改密码。更多配置请查看 **[完整使用文档](https://apecme.github.io/JavSP-Web/docs.html)**。
 
-同一服务的 `/` 与 `/next` 都进入 React 新版，使用现有账号浏览影片库、发现、排行榜、订阅和整理刮削工作台；经典版保留在 `/classic`，旧 hash 入口会映射到对应新版页面。源码运行或用 PyInstaller 打包前，使用 Node 22.12+ 执行 `npm --prefix frontend ci` 和 `npm --prefix frontend run build`。Docker 会在构建阶段生成前端资源。[预览方法和截图](docs/reports/javsp-next-react.md)。
+同一服务的 `/` 与 `/next` 都进入 React 新版，使用现有账号浏览影片库、发现、排行榜、订阅和整理刮削工作台；经典前端已退役，`/classic`、旧 hash 与旧书签会跳转到对应新版页面。源码运行或用 PyInstaller 打包前，使用 Node 22.12+ 执行 `npm --prefix frontend ci` 和 `npm --prefix frontend run build`。Docker 会在构建阶段生成前端资源。[预览方法和截图](docs/reports/javsp-next-react.md)。
 
 Linux 版可按需接入 SakuraMedia Host API 18 插件，为刮削、排行榜和演员订阅补充来源。安装步骤、权限与逐插件支持清单见 [SakuraMedia 插件兼容层](docs/sakuramedia-plugins.md)。
 

@@ -141,7 +141,7 @@ async function verify(browser, server, name, viewport) {
     assert.equal(directSubscriptions.status(), 307);
     assert.equal(directSubscriptions.headers().location, '/#/subscriptions');
 
-    for (const pathname of ['/presets', '/crawlers', '/next', '/classic']) {
+    for (const pathname of ['/presets', '/crawlers', '/next']) {
       const response = await page.request.get(`${server.url}${pathname}`);
       assert.equal(response.status(), 200, `${pathname} still responds`);
     }

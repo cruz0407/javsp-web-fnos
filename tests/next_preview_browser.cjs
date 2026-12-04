@@ -755,10 +755,10 @@ async function verifyWorkbench(browser, live, size, viewport) {
       await deep.reload();
       await deep.getByRole('heading', { name: '午夜信号', exact: true }).waitFor();
       await deep.goto(`${live.url}/classic#overview`);
-      const classicLibrary = deep.locator('[data-view="overview"][aria-current="page"]');
-      await classicLibrary.waitFor();
+      await deep.getByRole('heading', { name: '影片库', exact: true }).waitFor();
+      assert.equal(new URL(deep.url()).hash, '#/library');
       await deep.reload();
-      await classicLibrary.waitFor();
+      await deep.getByRole('heading', { name: '影片库', exact: true }).waitFor();
       await deep.goto(`${live.url}/next#/film/preview-001`);
       await deep.getByRole('heading', { name: '午夜信号', exact: true }).waitFor();
       await deep.getByRole('button', { name: '退出', exact: true }).click();
@@ -779,7 +779,9 @@ async function verifyWorkbench(browser, live, size, viewport) {
     assert.match(await root.text(), /assets\/next\/app\.js/);
     const old = await fetch(live.url + '/classic');
     assert.equal(old.status, 200);
-    assert.match(await old.text(), /data-view="scrape"/);
+    const oldHtml = await old.text();
+    assert.match(oldHtml, /location\.replace\('\/#'/);
+    assert.doesNotMatch(oldHtml, /data-view="scrape"/);
     if (image) {
       const noVncPage = await fetch(live.url + '/google-browser/vnc.html');
       assert.equal(noVncPage.status, 200);

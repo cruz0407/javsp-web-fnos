@@ -274,7 +274,7 @@ curl --cacert certs/tls.crt -sS -c /tmp/javsp.cookies \
 ## 端口与访问路径
 
 - 容器内部端口由 `JAVSP_WEB_PORT` 决定；双监听时 HTTPS 端口由 `JAVSP_WEB_TLS_PORT` 决定。Docker 映射写成 `宿主机端口:容器端口`。
-- `/` 是经典版，`/next` 是重构版；两者与 `/assets`、`/api`、WebSocket 使用相对路径，HTTPS 下自动使用 `https` / `wss`，没有单独的“API base URL”配置。
+- `/` 与 `/next` 都是 React 新版；`/classic` 只提供旧书签到新版的跳转。页面与 `/assets`、`/api`、WebSocket 使用相对路径，HTTPS 下自动使用 `https` / `wss`，没有单独的“API base URL”配置。
 - noVNC 静态资源在 `/google-browser/`，WebSocket 路径由前端按当前页面 scheme 生成；反代只需正确转发 `Upgrade`。
 - 若反代改写了路径前缀（例如 `https://host/javsp/`），当前程序不支持子路径部署；请使用独立域名或根路径反代。
 

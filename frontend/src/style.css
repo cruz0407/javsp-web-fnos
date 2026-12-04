@@ -228,7 +228,7 @@ textarea { resize: vertical; }
 .still:focus-visible { outline-offset: -3px; }
 .lightbox { background: var(--rail); }
 .lightbox img { max-height: 65vh; object-fit: contain; margin: auto; }
-/* Privacy mode follows the classic mask: only artwork is blurred; labels, statuses and errors stay readable. */
+/* Privacy mode masks artwork only; labels, statuses and errors stay readable. */
 html[data-privacy-mode="1"] .poster-artwork,
 html[data-privacy-mode="1"] .film-artwork { overflow: hidden; }
 html[data-privacy-mode="1"] :is(.poster-card img, .library-category-card img) { filter: blur(18px); }

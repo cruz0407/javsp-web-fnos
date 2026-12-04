@@ -32,7 +32,7 @@ export function visibleEntries(entries: BrowserEntry[], filter: string, onlyUnsc
   return result.filter(entry => entry.name.toLowerCase().includes(query));
 }
 
-/** 与经典对话框一致：选中文件夹即可直接回填，目录模式只接受文件夹。 */
+/** 选中文件夹即可直接回填，目录模式只接受文件夹。 */
 export function browserChoice(kind: BrowserKind, currentPath: string | undefined, selected?: BrowserEntry): string | undefined {
   if (kind === 'file') return selected?.kind === 'file' ? selected.path : undefined;
   if (kind === 'directory') return selected?.kind === 'directory' ? selected.path : currentPath;
