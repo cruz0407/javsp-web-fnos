@@ -1,11 +1,9 @@
 .fnos-page { display: grid; gap: 14px; min-width: 0; overflow-wrap: anywhere; }
-.fnos-page > .panel, .fnos-page > .fnos-status-layout { margin-top: 0; }
+.fnos-page > .panel { margin-top: 0; }
 .fnos-page .page-heading { align-items: flex-start; }
-.fnos-status-layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(260px, .65fr); gap: 14px; align-items: start; }
-.fnos-status-layout > .panel { margin: 0; }
-.fnos-status, .fnos-paths, .fnos-command, .fnos-progress, .fnos-results, .fnos-tools { display: grid; gap: 12px; min-width: 0; }
-.fnos-status > *, .fnos-paths > *, .fnos-command > *, .fnos-progress > *, .fnos-results > *, .fnos-tools > *, .fnos-log-view > * { margin-top: 0; }
-.fnos-status-head, .fnos-results-heading, .fnos-progress-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px 12px; flex-wrap: wrap; }
+.fnos-status, .fnos-command, .fnos-progress, .fnos-results, .fnos-tools { display: grid; gap: 12px; min-width: 0; }
+.fnos-status > *, .fnos-command > *, .fnos-progress > *, .fnos-results > *, .fnos-tools > *, .fnos-log-view > * { margin-top: 0; }
+.fnos-status-head, .fnos-results-heading, .fnos-progress-head, .fnos-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px 12px; flex-wrap: wrap; }
 .fnos-status-head h2 { font-size: 19px; }
 .fnos-state-chip { flex: none; }
 .fnos-state-chip.active { color: var(--accent); background: var(--selected); border-color: #6b4139; }
@@ -24,15 +22,6 @@
 .fnos-blocker p { margin-top: 3px; color: #f4c7b6; font-size: 12px; }
 .fnos-blocker-text { padding: 9px 11px; border-radius: 8px; border: 1px solid #6b4139; background: var(--selected); color: #f4c7b6; }
 .fnos-blocker-text + .notice { margin-top: 0; }
-.fnos-check-list { padding: 0; list-style: none; display: grid; gap: 8px; margin: 0; }
-.fnos-check-list li { min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--rail); }
-.fnos-check-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.fnos-check-head .chip { flex: none; }
-.fnos-check-path { display: block; margin-top: 5px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.fnos-warning { display: flex; align-items: flex-start; gap: 6px; color: #f4c7b6; font-size: 12px; }
-.fnos-warning strong { color: #fff; }
-.fnos-path-map { margin-top: 8px; display: grid; gap: 6px; }
-.fnos-path-map p { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
 .fnos-command { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
 .fnos-command-copy { flex: 1 1 320px; min-width: 0; display: grid; gap: 7px; }
 .fnos-command-copy h2 { font-size: 17px; }
@@ -55,6 +44,12 @@
 .fnos-result-head .chip { flex: none; }
 .fnos-result-list p { margin-top: 4px; font-size: 12px; }
 .fnos-empty, .fnos-note { font-size: 12px; color: var(--muted); }
+.fnos-record-logs { min-width: 0; padding-top: 10px; border-top: 1px solid var(--line); }
+.fnos-record-logs > summary { color: var(--muted); font-size: 13px; }
+.fnos-record-logs[open] > summary { color: var(--accent); }
+.fnos-record-logs > .fnos-note { margin-top: 8px; }
+.fnos-record-logs .fnos-log-view { margin-top: 12px; }
+.fnos-log-view h3 { font-size: 15px; }
 .fnos-tool-list { display: grid; gap: 8px; }
 .fnos-tool-toggle { width: 100%; justify-content: space-between; text-align: left; }
 .fnos-tool-toggle > span { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -68,6 +63,17 @@
 .fnos-settings fieldset > .panel { margin-top: 0; }
 .fnos-settings summary + div { margin-top: 12px; }
 .fnos-fields { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fnos-field-block, .fnos-saved-check { display: grid; gap: 8px; min-width: 0; }
+.fnos-saved-check { padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--rail); }
+.fnos-saved-check > ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.fnos-saved-check li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.fnos-saved-check li code { overflow-wrap: anywhere; }
+.fnos-saved-check .chip { flex: none; }
+.fnos-saved-check p { font-size: 12px; }
+.fnos-saved-check summary { color: var(--muted); font-size: 12px; }
+.fnos-inline-result { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.fnos-inline-result code { overflow-wrap: anywhere; }
+.fnos-checks { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .fnos-actions { margin-top: 14px; }
 .fnos-logs { max-height: 55dvh; overflow-y: auto; background: var(--rail); padding: 12px; border-radius: 8px; }
 .fnos-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
@@ -76,7 +82,6 @@
 .fnos-footer p { flex: 1 1 280px; }
 .fnos-banner { margin-bottom: 0; }
 @media (max-width: 900px) {
-  .fnos-status-layout { grid-template-columns: minmax(0, 1fr); }
   .fnos-stat-grid { grid-template-columns: minmax(0, 1fr); }
   .fnos-stat-grid > div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
   .fnos-stat-grid dd { margin: 0; text-align: right; }
@@ -87,7 +92,7 @@
   .fnos-command { align-items: stretch; }
   .fnos-command-buttons { display: grid; grid-template-columns: minmax(0, 1fr); }
   .fnos-command-buttons .button { width: 100%; }
-  .fnos-result-toolbar, .fnos-fields { grid-template-columns: minmax(0, 1fr); }
+  .fnos-result-toolbar, .fnos-fields, .fnos-checks { grid-template-columns: minmax(0, 1fr); }
   .fnos-result-stats { gap: 7px; }
   .fnos-result-stat { padding: 8px 9px; }
   .fnos-result-stat strong { font-size: 18px; }

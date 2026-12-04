@@ -709,7 +709,7 @@ async function verifyWorkbench(browser, live, size, viewport) {
     await page.getByRole('heading', { name: '任务与进度', exact: true }).waitFor();
     await shot('scrape');
     await open('飞牛同步');
-    await page.getByRole('heading', { name: '路径检查', exact: true }).waitFor();
+    await page.getByRole('heading', { name: '同步状态', exact: true }).waitFor();
     await shot('fnos-bridge');
     assert.deepEqual(errors, []);
 

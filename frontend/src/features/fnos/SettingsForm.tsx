@@ -1,6 +1,7 @@
 import type { FormEvent } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { Button } from '../../ui';
-import type { SettingsDraft } from './model';
+import type { BridgeSettings, BridgeStatus, SettingsDraft } from './model';
 
 const schedules = [
   ['5 2 * * *', '每天 02:05'],
@@ -14,34 +15,69 @@ const writeOptions = [
   ['download_actor_images', '下载演员头像'],
 ] as const;
 
+type PathCheck = BridgeStatus['preflight']['trim_db'];
+
+function CheckChip({ check }: { check: PathCheck }) {
+  return <span className={`chip${check.exists ? '' : ' warning'}`}>{check.exists ? '已找到' : '未找到'}</span>;
+}
+
 type Props = {
   draft: SettingsDraft;
   dirty: boolean;
   pending: boolean;
   syncing: boolean;
+  saved: BridgeSettings;
+  preflight: BridgeStatus['preflight'];
+  checking: boolean;
+  check: () => void;
   change: <K extends keyof SettingsDraft>(key: K, value: SettingsDraft[K]) => void;
   submit: (event: FormEvent<HTMLFormElement>) => void;
   discard: () => void;
 };
 
-export function BridgeSettingsForm({ draft, dirty, pending, syncing, change, submit, discard }: Props) {
+export function BridgeSettingsForm({ draft, dirty, pending, syncing, saved, preflight, checking, check, change, submit, discard }: Props) {
   return <form className="fnos-settings" aria-label="同步设置" onSubmit={submit}>
     <fieldset disabled={pending}>
       <section className="panel">
-        <h2>目录与映射</h2>
+        <div className="fnos-section-head"><div><h2>路径配置与检查</h2>
+          <p>检查结果对应已保存的设置；修改路径后保存，再刷新检查。</p></div>
+          <Button disabled={checking} onClick={check}><RefreshCw size={15} aria-hidden />{checking ? '检查中…' : '重新检查'}</Button></div>
+        {dirty && <p className="fnos-note">有未保存的修改；下面的检查结果仍对应上次保存的设置。</p>}
         <div className="fnos-fields">
-          <label>媒体目录<textarea rows={3} required value={draft.media_dirs} onChange={event => change('media_dirs', event.target.value)} placeholder="/video" />
-            <small>填写服务端路径，每行一个目录。</small></label>
-          <label>容器路径 → NAS 路径<textarea rows={3} value={draft.path_map} onChange={event => change('path_map', event.target.value)} placeholder="/video=/vol1/1000/飞牛影视" />
-            <small>每行一组路径，使用「容器路径=NAS 路径」格式。</small></label>
-          <label>飞牛影视数据库<input required value={draft.trim_db} onChange={event => change('trim_db', event.target.value)} /></label>
-          <label>飞牛影视图片目录<input required value={draft.trim_img_dir} onChange={event => change('trim_img_dir', event.target.value)} /></label>
+          <div className="fnos-field-block">
+            <label>媒体目录<textarea rows={3} required value={draft.media_dirs} onChange={event => change('media_dirs', event.target.value)} placeholder="/video" />
+              <small>填写服务端路径，每行一个目录。</small></label>
+            <div className="fnos-saved-check">
+              <small>已保存媒体目录的就地检查</small>
+              {preflight.media_dirs.length ? <ul>{preflight.media_dirs.map((item, index) => <li key={`${item.path}-${index}`}>
+                <code>{item.path}</code><CheckChip check={item} />
+              </li>)}</ul> : <p>尚未配置媒体目录。</p>}
+            </div>
+          </div>
+          <div className="fnos-field-block">
+            <label>容器路径 → NAS 路径<textarea rows={3} value={draft.path_map} onChange={event => change('path_map', event.target.value)} placeholder="/video=/vol1/1000/飞牛影视" />
+              <small>每行一组路径，使用「容器路径=NAS 路径」格式。</small></label>
+            <details className="fnos-saved-check"><summary>当前保存的路径映射</summary>
+              {Object.entries(saved.path_map).length ? <ul>{Object.entries(saved.path_map).map(([from, to]) => <li key={from}>
+                <code>{from}</code><span aria-hidden="true">→</span><code>{to}</code>
+              </li>)}</ul> : <p>尚未配置路径映射。</p>}
+            </details>
+          </div>
+        </div>
+        <div className="fnos-fields">
+          <label>飞牛影视数据库<input required value={draft.trim_db} onChange={event => change('trim_db', event.target.value)} />
+            <small className="fnos-inline-result"><span>已保存：<code>{preflight.trim_db.path || '尚未配置'}</code></span><CheckChip check={preflight.trim_db} /></small></label>
+          <label>飞牛影视图片目录<input required value={draft.trim_img_dir} onChange={event => change('trim_img_dir', event.target.value)} />
+            <small className="fnos-inline-result"><span>已保存：<code>{preflight.trim_img_dir.path || '尚未配置'}</code></span><CheckChip check={preflight.trim_img_dir} /></small></label>
         </div>
       </section>
       <section className="panel">
-        <h2>自动同步</h2>
-        <label className="check"><input type="checkbox" checked={draft.auto_sync_after_scrape} onChange={event => change('auto_sync_after_scrape', event.target.checked)} />刮削成功后自动同步</label>
-        <label className="check"><input type="checkbox" checked={draft.enabled} onChange={event => change('enabled', event.target.checked)} />启用飞牛定时同步</label>
+        <div className="fnos-section-head"><div><h2>自动同步</h2>
+          <p>开关只控制飞牛入库；按目录自动刮削仍在「整理与刮削 → 定时同步」。</p></div></div>
+        <div className="fnos-checks">
+          <label className="check"><input type="checkbox" checked={draft.auto_sync_after_scrape} onChange={event => change('auto_sync_after_scrape', event.target.checked)} />刮削成功后自动同步</label>
+          <label className="check"><input type="checkbox" checked={draft.enabled} onChange={event => change('enabled', event.target.checked)} />启用飞牛定时同步</label>
+        </div>
         <div className="fnos-fields">
           <label>定时规则（cron，5 段）<input required value={draft.cron} onChange={event => change('cron', event.target.value)} />
             <small>按 Asia/Shanghai 执行；只触发飞牛入库，不创建刮削任务。</small></label>

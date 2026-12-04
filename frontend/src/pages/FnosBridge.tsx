@@ -1,20 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ChevronDown, Database, FileText, LoaderCircle, Play, RefreshCw, Settings2 } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Database, LoaderCircle, Play, RefreshCw, Settings2 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { errorMessage, post } from '../api';
 import { bridgeHistoryPath, bridgeLogsPath, bridgeStatusPath, saveBridgeSettings } from '../features/fnos/api';
-import { BridgeLogs, BridgeResults } from '../features/fnos/History';
+import { BridgeResults } from '../features/fnos/History';
 import { DatabasePanel } from '../features/fnos/Database';
-import { blockingIssues, bridgeCanRun, bridgeIssues, bridgeState, bridgeTime, runKey, settingsDraft, settingsPayload } from '../features/fnos/model';
+import { blockingIssues, bridgeCanRun, bridgeState, bridgeTime, runKey, settingsDraft, settingsPayload } from '../features/fnos/model';
 import type { BridgeIssue, BridgeSettings, BridgeStatus, SettingsDraft } from '../features/fnos/model';
 import { BridgeSettingsForm } from '../features/fnos/SettingsForm';
 import { useApi } from '../query';
 import { Button, Facts, Failure, Header, Modal, State } from '../ui';
 import '../features/fnos/fnos.css';
 
-type Tool = 'settings' | 'logs' | 'database';
+type Tool = 'settings' | 'database';
 
 function statusText(data: BridgeStatus) {
   if (data.syncing) return '正在扫描已保存的媒体目录，并将匹配结果写入飞牛影视。';
@@ -25,7 +25,9 @@ function statusText(data: BridgeStatus) {
   return '使用已保存的同步设置。飞牛影视需先扫描视频，本工具只更新已有条目。';
 }
 
-function StatusSummary({ data, fetching, refresh }: { data: BridgeStatus; fetching: boolean; refresh: () => void }) {
+function StatusSummary({ data, fetching, refresh, onSettings }: {
+  data: BridgeStatus; fetching: boolean; refresh: () => void; onSettings: () => void;
+}) {
   const state = bridgeState(data);
   const blocks = blockingIssues(data);
   return <section className="panel fnos-status" aria-labelledby="fnos-status-title">
@@ -44,42 +46,19 @@ function StatusSummary({ data, fetching, refresh }: { data: BridgeStatus; fetchi
       <AlertTriangle size={17} aria-hidden />
       <div><strong>{issue.label}</strong>{issue.path && <code>{issue.path}</code>}<p>{issue.detail}</p></div>
     </div>)}
-    <div className="actions"><Button disabled={fetching} onClick={refresh}><RefreshCw size={15} aria-hidden />刷新状态</Button></div>
+    <div className="actions"><Button disabled={fetching} onClick={refresh}><RefreshCw size={15} aria-hidden />刷新状态</Button>
+      {(blocks.length > 0 || data.last_run?.error) && <Button onClick={onSettings}><Settings2 size={15} aria-hidden />打开同步设置</Button>}</div>
   </section>;
 }
 
-function PathChecks({ data, edit }: { data: BridgeStatus; edit: () => void }) {
-  const paths = [
-    ...data.preflight.media_dirs.map((item, index) => ({ ...item, label: `媒体目录 ${index + 1}` })),
-    { ...data.preflight.trim_db, label: '影视数据库' },
-    { ...data.preflight.trim_img_dir, label: '图片目录' },
-  ];
-  const maps = Object.entries(data.settings.path_map);
-  const warnings = bridgeIssues(data).filter(issue => issue.level === 'warn');
-  return <section className="panel fnos-paths" aria-labelledby="fnos-paths-title">
-    <div className="section-heading"><div><h2 id="fnos-paths-title">路径检查</h2><p>开始前核对容器挂载与飞牛影视路径映射。</p></div>
-      <Button onClick={edit}>修改设置</Button></div>
-    {!data.preflight.media_dirs.length && <p>尚未配置媒体目录。</p>}
-    <ul className="fnos-check-list">{paths.map(({ label, path, exists }, index) => <li key={`${label}-${index}`}>
-      <div className="fnos-check-head"><strong>{label}</strong><span className={`chip${exists ? '' : ' warning'}`}>{exists ? '已找到' : '未找到'}</span></div>
-      <code className="fnos-check-path">{path || '尚未配置'}</code>
-    </li>)}</ul>
-    {warnings.map(issue => <p className="fnos-warning" key={issue.key}><AlertTriangle size={14} aria-hidden />
-      <span><strong>{issue.label}</strong> · {issue.detail}</span></p>)}
-    <details><summary>容器路径 → 飞牛影视 NAS 路径</summary>
-      <div className="fnos-path-map">{maps.length ? maps.map(([from, to]) => <p key={from}><code>{from}</code><span aria-hidden="true">→</span><code>{to}</code></p>) : <p>尚未配置路径映射。</p>}</div>
-    </details>
-  </section>;
-}
-
-function CurrentProgress({ data, activeKind, onLogs }: { data: BridgeStatus; activeKind?: 'dry' | 'run'; onLogs: () => void }) {
+function CurrentProgress({ data, activeKind }: { data: BridgeStatus; activeKind?: 'dry' | 'run' }) {
   const active = data.syncing;
   const due = data.auto_sync_due_ts;
   const heading = active ? activeKind === 'dry' ? '正在试运行' : '正在全库同步'
     : data.auto_sync_pending ? '等待合并同步' : '当前没有同步任务';
   const text = active ? '服务端正在扫描 NFO 并写入飞牛影视。这里不预估百分比，下面显示最近的运行日志。'
     : data.auto_sync_pending ? `刮削结果已排队${due ? `，预计 ${bridgeTime(due, data.next_run_tz)} 合并执行` : ''}。`
-      : data.last_run?.error ? '上次同步失败，详情见“最近结果”。' : data.last_run?.finished_at ? `上次同步于 ${bridgeTime(data.last_run.finished_at, data.next_run_tz)} 结束。` : '可先试运行检查匹配关系，再执行全库同步。';
+      : data.last_run?.error ? '上次同步失败，详情见“同步记录”。' : data.last_run?.finished_at ? `上次同步于 ${bridgeTime(data.last_run.finished_at, data.next_run_tz)} 结束。` : '可先试运行检查匹配关系，再执行全库同步。';
   return <section className="panel fnos-progress" aria-labelledby="fnos-progress-title" aria-live="polite">
     <div className="fnos-progress-head"><div><h2 id="fnos-progress-title">当前进度</h2>
       <p><strong className="fnos-progress-state">{heading}</strong> · {text}</p></div>
@@ -89,15 +68,13 @@ function CurrentProgress({ data, activeKind, onLogs }: { data: BridgeStatus; act
       <pre className="fnos-progress-log" aria-label="当前同步日志">{data.logs_tail.join('\n')}</pre>
     </div> : <p className="fnos-note">等待服务端输出日志…</p>)}
     {!active && data.auto_sync_pending && <p className="fnos-note">合并窗口由服务端调度；本页不会提前写入。</p>}
-    {active && <div className="actions"><Button onClick={onLogs}><FileText size={15} aria-hidden />查看完整日志</Button></div>}
   </section>;
 }
 
 export default function FnosBridge({ canManage = false }: { canManage?: boolean }) {
   const [params, setParams] = useSearchParams();
   const requested = params.get('tab');
-  const tool: Tool | undefined = requested === 'settings' || requested === 'logs' || (requested === 'database' && canManage)
-    ? requested : undefined;
+  const tool: Tool | undefined = requested === 'settings' || (requested === 'database' && canManage) ? requested : undefined;
   const client = useQueryClient();
   const [draft, setDraft] = useState<SettingsDraft>();
   const [confirm, setConfirm] = useState<'run' | BridgeSettings>();
@@ -210,10 +187,7 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
       : !data ? <State mode="loading" title="正在读取同步状态" detail="读取同步设置、路径检查与最近结果。" /> : null}
     {data && status.isError && <p className="error-text fnos-banner" role="alert">状态刷新失败 · {errorMessage(status.error)}
       <Button onClick={() => void refreshStatus()}>重试</Button></p>}
-    {data && <div className="fnos-status-layout">
-      <StatusSummary data={data} fetching={status.isFetching} refresh={() => void refreshStatus()} />
-      <PathChecks data={data} edit={() => openTool('settings')} />
-    </div>}
+    {data && <StatusSummary data={data} fetching={status.isFetching} refresh={() => void refreshStatus()} onSettings={() => openTool('settings')} />}
 
     <section className="panel fnos-command" aria-labelledby="fnos-command-title">
       <div className="fnos-command-copy">
@@ -238,21 +212,17 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
       </div>
     </section>
 
-    {data && <CurrentProgress data={data} activeKind={activeKind} onLogs={() => openTool('logs')} />}
-    {data && <BridgeResults latest={data.last_run} zone={data.next_run_tz} canRetry={ready}
-      onRetry={() => setConfirm('run')} onSettings={() => openTool('settings')} onLogs={() => openTool('logs')} />}
+    {data && <CurrentProgress data={data} activeKind={activeKind} />}
+    {data && <BridgeResults latest={data.last_run} zone={data.next_run_tz} busy={synchronizing} canRetry={ready}
+      diagnosticsRequested={requested === 'logs'} onRetry={() => setConfirm('run')} onSettings={() => openTool('settings')} />}
 
     <section className="panel fnos-tools" aria-labelledby="fnos-tools-title" ref={toolsRef}>
-      <div className="section-heading"><div><h2 id="fnos-tools-title">设置与工具</h2>
-        <p>设置按需展开。本页的定时规则只触发飞牛同步；按目录自动刮削请在「整理与刮削 → 定时同步」设置。</p></div></div>
+      <div className="section-heading"><div><h2 id="fnos-tools-title">同步设置与工具</h2>
+        <p>设置按需展开。路径配置与检查、自动同步开关都在这里；本页的定时规则只触发飞牛同步。</p></div></div>
       <div className="fnos-tool-list">
         <Button className="fnos-tool-toggle" aria-expanded={tool === 'settings'} aria-controls="fnos-tool-settings"
           disabled={!data} onClick={() => toggleTool('settings')}>
           <span><Settings2 size={16} aria-hidden />同步设置{draft ? ' · 未保存' : ''}</span><ChevronDown size={16} aria-hidden />
-        </Button>
-        <Button className="fnos-tool-toggle" aria-expanded={tool === 'logs'} aria-controls="fnos-tool-logs"
-          onClick={() => toggleTool('logs')}>
-          <span><FileText size={16} aria-hidden />运行日志</span><ChevronDown size={16} aria-hidden />
         </Button>
         {canManage && <Button className="fnos-tool-toggle" aria-expanded={tool === 'database'} aria-controls="fnos-tool-database"
           onClick={() => toggleTool('database')}>
@@ -261,11 +231,12 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
       </div>
       {tool === 'settings' && (data ? <div id="fnos-tool-settings" className="fnos-tool-panel">
         <BridgeSettingsForm draft={draft ?? settingsDraft(data.settings)} dirty={Boolean(draft)} pending={save.isPending}
-          syncing={synchronizing || status.isError} change={change} submit={submit}
+          syncing={synchronizing || status.isError} saved={data.settings} preflight={data.preflight}
+          checking={status.isFetching} check={() => void refreshStatus()}
+          change={change} submit={submit}
           discard={() => { setDraft(undefined); setValidation(''); save.reset(); }} />
         {(validation || save.isError) && <p className="error-text" role="alert">{validation || `保存失败 · ${errorMessage(save.error)}`}</p>}
       </div> : <p className="fnos-tool-panel fnos-note">读取同步状态后才能修改设置。</p>)}
-      {tool === 'logs' && <div id="fnos-tool-logs" className="fnos-tool-panel"><BridgeLogs busy={synchronizing} /></div>}
       {tool === 'database' && canManage && <div id="fnos-tool-database" className="fnos-tool-panel"><DatabasePanel /></div>}
     </section>
 

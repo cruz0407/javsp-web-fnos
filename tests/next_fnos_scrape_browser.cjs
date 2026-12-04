@@ -100,6 +100,8 @@ async function checkEmpty(browser, fixture) {
     await page.unroute(statusRequest);
     await page.getByRole('button', { name: '重试', exact: true }).click();
     await page.getByText('还没有同步记录。可以先试运行查看匹配关系。').waitFor();
+    await page.getByRole('button', { name: '同步设置', exact: true }).click();
+    await page.getByRole('heading', { name: '路径配置与检查', exact: true }).waitFor();
     await page.getByText('未找到', { exact: true }).first().waitFor();
     assert.equal(await page.getByRole('button', { name: '影视数据库', exact: true }).count(), 0);
     const tasksRequest = url => url.pathname === '/api/tasks' && url.searchParams.get('view') === 'all';
@@ -127,19 +129,23 @@ async function verify(browser, fixture, size) {
   try {
     await authenticate(page, fixture, 'preview-admin');
     await page.goto(`${fixture.url}#/fnos-bridge`);
-    await page.getByRole('heading', { name: '路径检查' }).waitFor();
+    await page.getByRole('heading', { name: '同步状态', exact: true }).waitFor();
     await page.getByRole('button', { name: '影视数据库', exact: true }).click();
     await page.getByRole('heading', { name: '影视数据库', exact: true }).waitFor();
     await page.locator('.fnos-database-table tbody tr').first().waitFor();
     await page.getByRole('button', { name: '影视数据库', exact: true }).click();
-    await page.getByText('已找到', { exact: true }).first().waitFor();
     await page.getByRole('heading', { name: '同步状态', exact: true }).waitFor();
     await page.getByRole('heading', { name: '当前进度', exact: true }).waitFor();
     await shot(page, size, 'fnos-bridge');
+    await page.getByRole('button', { name: '同步设置', exact: true }).click();
+    await page.getByRole('heading', { name: '路径配置与检查', exact: true }).waitFor();
+    await page.getByRole('heading', { name: '自动同步', exact: true }).waitFor();
+    await page.getByText('已找到', { exact: true }).first().waitFor();
+    assert.deepEqual(await page.locator('#fnos-tool-settings h2').allTextContents(), ['路径配置与检查', '自动同步', '写入与图片']);
     if (size === 'desktop') {
-      await page.getByRole('button', { name: '同步设置', exact: true }).click();
       const cron = page.getByLabel('定时规则', { exact: false });
       await cron.fill('invalid cron');
+      await page.getByText('有未保存的修改；下面的检查结果仍对应上次保存的设置。').waitFor();
       const save = page.getByRole('button', { name: '保存同步设置' });
       await save.click();
       await page.getByRole('button', { name: '确认保存' }).click();
@@ -168,7 +174,7 @@ async function verify(browser, fixture, size) {
       await run.click();
       await page.getByRole('button', { name: '确认同步' }).click();
       await page.getByText(/正式同步 · 已更新 1 · 跳过 \d+ · 失败 0/).first().waitFor();
-      await page.getByRole('heading', { name: '最近结果', exact: true }).evaluate(element => element.scrollIntoView({ block: 'start' }));
+      await page.getByRole('heading', { name: '同步记录', exact: true }).evaluate(element => element.scrollIntoView({ block: 'start' }));
       if (size === 'mobile') await page.evaluate(() => scrollBy(0, -60));
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), dimensions[size].width, `${size}-fnos-success overflows`);
       if (screenshots) await page.screenshot({ path: path.join(screenshots, `${size}-fnos-success.png`), animations: 'disabled' });
@@ -178,11 +184,10 @@ async function verify(browser, fixture, size) {
       await filter.selectOption('失败');
       await page.getByText('没有符合筛选条件的记录。').waitFor();
       await filter.selectOption('');
-      await page.getByRole('button', { name: '运行日志', exact: true }).click();
+      await page.getByText('诊断日志（最近 200 行）', { exact: true }).click();
       await page.getByLabel('飞牛同步日志').filter({ hasText: /同步结束/ }).waitFor();
     }
     if (size === 'mobile') {
-      await page.getByRole('button', { name: '同步设置' }).click();
       await page.getByLabel('定时规则', { exact: false }).waitFor();
       await shot(page, size, 'fnos-settings');
     }
@@ -280,6 +285,10 @@ async function verifyStates(browser, fixture, size) {
     assert.equal(await page.getByRole('button', { name: /立即同步/ }).isDisabled(), true);
     assert.equal(await page.getByRole('button', { name: '试运行', exact: true }).isDisabled(), true);
     await stateShot('fnos-db-missing', page.getByRole('heading', { name: '同步状态', exact: true }));
+    await page.getByRole('button', { name: '打开同步设置', exact: true }).click();
+    await page.getByRole('heading', { name: '路径配置与检查', exact: true }).waitFor();
+    await page.locator('#fnos-tool-settings').getByText('未找到', { exact: true }).first().waitFor();
+    await stateShot('fnos-db-missing-settings', page.locator('#fnos-tool-settings'));
 
     current = { ...base, syncing: true, auto_sync_pending: false, last_run: null,
       logs_tail: ['00:00:01 [INFO] 扫描媒体目录 /media', '00:00:02 [INFO] 找到 1 个 NFO'] };
@@ -297,7 +306,7 @@ async function verifyStates(browser, fixture, size) {
     history = { runs: [successRun] };
     await load();
     await page.getByText(/正式同步 · 已更新 1 · 跳过 1 · 失败 0/).first().waitFor();
-    await stateShot('fnos-success-state', page.getByRole('heading', { name: '最近结果', exact: true }));
+    await stateShot('fnos-success-state', page.getByRole('heading', { name: '同步记录', exact: true }));
 
     current = { ...base, syncing: false, auto_sync_pending: false, logs_tail: [],
       last_run: { dry_run: false, finished_at: Math.floor(Date.now() / 1000), updated: 0, skipped: 0, failed: 0,
@@ -307,12 +316,18 @@ async function verifyStates(browser, fixture, size) {
     await page.getByRole('alert').getByText(/上次同步失败/).waitFor();
     await page.getByText(/数据库不存在/).first().waitFor();
     assert.equal(await page.getByRole('button', { name: '重试同步', exact: true }).isEnabled(), true);
-    await stateShot('fnos-failure', page.getByRole('heading', { name: '最近结果', exact: true }));
+    await stateShot('fnos-failure', page.getByRole('heading', { name: '同步记录', exact: true }));
     await page.getByRole('button', { name: '检查设置', exact: true }).click();
+    await page.getByRole('heading', { name: '路径配置与检查', exact: true }).waitFor();
     await page.getByLabel('定时规则', { exact: false }).waitFor();
     await stateShot('fnos-settings', page.locator('#fnos-tool-settings'));
 
     current = { ...base, syncing: false, auto_sync_pending: false, last_run: null, logs_tail: [] };
+    await load();
+    await page.goto(`${fixture.url}#/fnos-bridge?tab=logs`);
+    await page.getByLabel('飞牛同步日志').waitFor();
+    assert.equal(await page.locator('.fnos-record-logs').getAttribute('open'), '');
+    await stateShot('fnos-diagnostics', page.locator('.fnos-record-logs'));
     await load();
     let posts = 0;
     const runRoute = '**/api/fnos-bridge/run';
