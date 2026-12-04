@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useMatch } from 'react-router-dom';
 import { QueryClientProvider, useMutation, useQuery } from '@tanstack/react-query';
-import { Clapperboard, Compass, Download, FolderInput, Heart, Image, LogOut, Menu, RefreshCw, Settings as SettingsIcon, Sparkles, Trophy, X } from 'lucide-react';
+import { Clapperboard, Compass, Download, FolderInput, Image, LogOut, Menu, RefreshCw, Settings as SettingsIcon, Sparkles, X } from 'lucide-react';
 import { ApiError, errorMessage, request, sessionExpired } from './api';
 import { client } from './query';
 import { Button, Failure, State } from './ui';
@@ -17,8 +17,7 @@ const Workbench = lazy(() => import('./pages/Workbench'));
 const ScrapeChrome = lazy(() => import('./pages/ScrapeChrome'));
 const Presets = lazy(() => import('./pages/Presets'));
 const Sources = lazy(() => import('./pages/Sources'));
-const Explore = lazy(() => import('./pages/Explore'));
-const Subscriptions = lazy(() => import('./pages/Subscriptions'));
+const Discover = lazy(() => import('./pages/Discover'));
 const ImageSearch = lazy(() => import('./pages/ImageSearch'));
 const Downloads = lazy(() => import('./pages/Downloads'));
 const Assistant = lazy(() => import('./pages/Assistant'));
@@ -28,8 +27,6 @@ const sessionKey = ['session'];
 const links = [
   { to: '/library', name: '影片库', Icon: Clapperboard, primary: true },
   { to: '/discover', name: '发现', Icon: Compass, primary: true },
-  { to: '/rankings', name: '排行榜', Icon: Trophy, primary: true },
-  { to: '/subscriptions', name: '订阅', Icon: Heart },
   { to: '/image-search', name: '图搜', Icon: Image },
   { to: '/scrape', name: '整理与刮削', Icon: FolderInput, primary: true },
   { to: '/fnos-bridge', name: '飞牛同步', Icon: RefreshCw },
@@ -37,6 +34,13 @@ const links = [
   { to: '/ai-scrape', name: 'AI 助手', Icon: Sparkles, admin: true },
   { to: '/settings', name: '系统设置', Icon: SettingsIcon, admin: true },
 ];
+
+function LegacyDiscovery({ tab }: { tab: 'rankings' | 'subscriptions' }) {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  params.set('tab', tab);
+  return <Navigate replace to={`/discover?${params}`} />;
+}
 
 function Brand() {
   return <Link to="/library" className="brand"><img src="/assets/javsp-logo.png" alt="" width={30} height={30} />JavSP WEB</Link>;
@@ -71,7 +75,8 @@ function Layout({ user, signOut }: { user: User; signOut: () => void }) {
   const isTask = Boolean(useMatch('/task/:id'));
   const active = isFilm ? '/library'
     : isTask || location.pathname.startsWith('/organize') || location.pathname === '/presets' || location.pathname === '/crawlers' ? '/scrape'
-      : location.pathname.split('/').slice(0, 2).join('/');
+      : location.pathname === '/rankings' || location.pathname === '/subscriptions' ? '/discover'
+        : location.pathname.split('/').slice(0, 2).join('/');
   const page = links.find(link => link.to === active)?.name;
   const accessible = links.filter(link => !link.admin || user.role === 'admin');
   const lastPath = useRef(location.pathname);
@@ -155,9 +160,9 @@ function App() {
         <Route path="crawlers" element={<Sources canManage={session.data.role === 'admin'} />} />
       </Route>
       <Route path="task/:id" element={<Organize taskView />} />
-      <Route path="discover" element={<Explore />} />
-      <Route path="rankings" element={<Explore ranked />} />
-      <Route path="subscriptions" element={<Subscriptions />} />
+      <Route path="discover" element={<Discover />} />
+      <Route path="rankings" element={<LegacyDiscovery tab="rankings" />} />
+      <Route path="subscriptions" element={<LegacyDiscovery tab="subscriptions" />} />
       <Route path="image-search" element={<ImageSearch canManage={session.data.role === 'admin'} />} />
       <Route path="downloads" element={<Downloads canManage={session.data.role === 'admin'} />} />
       <Route path="ai-scrape" element={<Assistant canManage={session.data.role === 'admin'} />} />

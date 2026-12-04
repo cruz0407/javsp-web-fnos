@@ -86,7 +86,8 @@ async function verify(browser, server, name, viewport) {
     await page.getByLabel('用户名').fill('preview');
     await page.getByLabel('密码').fill('javsp-local-preview');
     await page.getByRole('button', { name: '登录', exact: true }).click();
-    await page.getByRole('link', { name: '排行榜', exact: true }).click();
+    await page.getByRole('link', { name: '发现', exact: true }).click();
+    await page.getByRole('heading', { name: '发现', exact: true }).waitFor();
     await page.getByText('#1', { exact: true }).waitFor();
     await page.waitForFunction(() => [...document.querySelectorAll('.ranking-grid img')]
       .every(image => image.complete && image.naturalWidth > 0));

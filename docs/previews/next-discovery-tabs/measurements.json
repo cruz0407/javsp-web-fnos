@@ -1,0 +1,22 @@
+[
+  {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "discoveryRequests": [
+      "/api/discovery/sources",
+      "/api/discovery/rankings"
+    ]
+  },
+  {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "discoveryRequests": [
+      "/api/discovery/sources",
+      "/api/discovery/rankings"
+    ]
+  }
+]
