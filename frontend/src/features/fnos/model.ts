@@ -39,13 +39,72 @@ export type BridgeConfig = {
   preflight: { media_dirs: PathCheck[]; trim_db: PathCheck; trim_img_dir: PathCheck };
 };
 export type BridgeStatus = BridgeConfig & {
+  running: boolean;
   syncing: boolean;
   enabled: boolean;
   auto_sync_pending: boolean;
+  auto_sync_due_ts: number | null;
+  next_run: string | null;
   next_run_tz: string;
   next_run_ts: number | null;
+  logs_tail: string[];
   last_run: BridgeRun | null;
 };
+
+export type BridgeIssue = {
+  key: string;
+  level: 'block' | 'warn';
+  label: string;
+  path?: string;
+  detail: string;
+};
+
+export function bridgeState(status: BridgeStatus) {
+  if (status.syncing) return { label: '同步中', tone: 'active' } as const;
+  if (blockingIssues(status).length) return { label: '需要检查', tone: 'error' } as const;
+  if (status.auto_sync_pending) return { label: '等待合并同步', tone: 'active' } as const;
+  if (status.last_run?.error) return { label: '上次同步异常', tone: 'error' } as const;
+  if (status.last_run?.failed) return { label: '上次同步有失败', tone: 'warning' } as const;
+  return { label: '空闲', tone: 'idle' } as const;
+}
+
+function missing(path: string, detail: string): BridgeIssue {
+  return { key: path, level: 'block', label: '影视数据库未找到', path, detail };
+}
+
+export function bridgeIssues(status: BridgeStatus): BridgeIssue[] {
+  const issues: BridgeIssue[] = [];
+  if (!status.preflight.trim_db.exists) {
+    issues.push(missing(status.preflight.trim_db.path || status.settings.trim_db,
+      '请确认容器已挂载 trim.media 数据库目录，并在同步设置中填写正确路径。'));
+  }
+  const dirs = status.preflight.media_dirs;
+  if (!dirs.length) {
+    issues.push({ key: 'media-dirs', level: 'block', label: '尚未配置媒体目录', detail: '全库同步需要至少一个媒体目录。' });
+  } else if (dirs.every(item => !item.exists)) {
+    issues.push({ key: 'media-dirs', level: 'block', label: '媒体目录均未找到', detail: '请检查容器挂载与同步设置中的媒体目录。' });
+  } else {
+    const missingDirs = dirs.filter(item => !item.exists);
+    if (missingDirs.length) {
+      issues.push({ key: 'media-dirs-partial', level: 'warn', label: `${missingDirs.length} 个媒体目录未找到`,
+        path: missingDirs.map(item => item.path).join('、'), detail: '这些目录会被跳过，其余目录仍可同步。' });
+    }
+  }
+  if (!status.preflight.trim_img_dir.exists && status.settings.sync_artwork) {
+    issues.push({ key: 'trim-img-dir', level: 'warn', label: '图片目录未找到',
+      path: status.preflight.trim_img_dir.path || status.settings.trim_img_dir,
+      detail: '封面与背景图无法写入；NFO 资料仍可同步。请检查挂载或关闭图片同步。' });
+  }
+  return issues;
+}
+
+export const blockingIssues = (status: BridgeStatus) => bridgeIssues(status).filter(issue => issue.level === 'block');
+
+export function bridgeCanRun(status: BridgeStatus | undefined, busy: boolean, dirty: boolean) {
+  return Boolean(status) && !busy && !dirty && !status!.syncing && blockingIssues(status!).length === 0;
+}
+
+export const runKey = (run: BridgeRun | null | undefined) => run ? run.id || String(run.finished_at ?? '') : undefined;
 
 export function settingsDraft(settings: BridgeSettings): SettingsDraft {
   return {
@@ -81,11 +140,12 @@ export function settingsPayload(draft: SettingsDraft): BridgeSettings {
 }
 
 export function selectedRun(id: string, runs: BridgeRun[], latest: BridgeRun | null) {
-  return (id && runs.find(run => run.id === id)) || latest;
+  return (id && runs.find(run => run.id === id)) || latest || runs[0] || null;
 }
 
 export function runSummary(run: BridgeRun) {
-  return `${run.dry_run ? '试运行 · 预计更新' : '正式同步 · 已更新'} ${run.updated} · 跳过 ${run.skipped} · 失败 ${run.failed}`;
+  if (run.error) return `${run.dry_run ? '试运行' : '正式同步'} · 未完成`;
+  return `${run.dry_run ? '试运行 · 预计更新' : '正式同步 · 已更新'} ${run.updated ?? 0} · 跳过 ${run.skipped ?? 0} · 失败 ${run.failed ?? 0}`;
 }
 
 export function bridgeTime(value: number, zone: string) {

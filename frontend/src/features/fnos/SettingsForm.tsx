@@ -41,10 +41,10 @@ export function BridgeSettingsForm({ draft, dirty, pending, syncing, change, sub
       <section className="panel">
         <h2>自动同步</h2>
         <label className="check"><input type="checkbox" checked={draft.auto_sync_after_scrape} onChange={event => change('auto_sync_after_scrape', event.target.checked)} />刮削成功后自动同步</label>
-        <label className="check"><input type="checkbox" checked={draft.enabled} onChange={event => change('enabled', event.target.checked)} />启用定时同步</label>
+        <label className="check"><input type="checkbox" checked={draft.enabled} onChange={event => change('enabled', event.target.checked)} />启用飞牛定时同步</label>
         <div className="fnos-fields">
           <label>定时规则（cron，5 段）<input required value={draft.cron} onChange={event => change('cron', event.target.value)} />
-            <small>按 Asia/Shanghai 执行。</small></label>
+            <small>按 Asia/Shanghai 执行；只触发飞牛入库，不创建刮削任务。</small></label>
           <label>常用时间<select value={schedules.some(([cron]) => draft.cron === cron) ? draft.cron : ''} onChange={event => change('cron', event.target.value)}>
             <option value="" disabled>自定义</option>
             {schedules.map(([cron, label]) => <option key={cron} value={cron}>{label}</option>)}
