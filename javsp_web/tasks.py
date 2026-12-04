@@ -796,7 +796,7 @@ def _task_list_summary(item: dict) -> dict:
             "id", "name", "input_directory", "status", "created_at", "started_at", "finished_at",
             "return_code", "error", "batch_id", "task_concurrency", "source", "schedule_id",
             "preset_id", "preset_name", "file_name", "size_bytes", "title", "cover_count",
-            "fanart_count", "image_retry_available", "image_retry_running", "restore_available", "image_retry_started_at", "updated_at",
+            "fanart_count", "image_retry_available", "image_retry_running", "google_cover_search_running", "restore_available", "image_retry_started_at", "updated_at",
             "task_type", "scan", "incremental_outcome", "incremental_reason",
         )
     } | {

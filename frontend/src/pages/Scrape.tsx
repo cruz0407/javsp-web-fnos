@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { errorMessage, post } from '../api';
-import { imageLabel, scrapeTaskPage } from '../features/scrape/model';
+import { imageLabel, pruneRetrySelection, retryableTask, retryLimit, scrapeTaskPage, selectRetryable } from '../features/scrape/model';
 import { useApi } from '../query';
-import type { TaskList } from '../types';
+import type { BatchRetryResult, TaskList } from '../types';
 import { Button, Failure, State, stateLabel, taskRoute } from '../ui';
 import { Confirm } from '../features/settings/controls';
 import '../features/scrape/scrape.css';
@@ -28,12 +28,20 @@ export function ScrapeQueue() {
   const [clear, setClear] = useState<'completed' | 'failed'>();
   const [actionBusy, setActionBusy] = useState('');
   const [actionMessage, setActionMessage] = useState('');
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [batchConfirm, setBatchConfirm] = useState(false);
+  const [batchResult, setBatchResult] = useState<BatchRetryResult>();
   const params = new URLSearchParams({ view: 'all', limit: '12', offset: String(offset) });
   if (status) params.set('status', status);
   if (search) params.set('query', search);
   const query = useApi<ScrapeTasks>(`/api/tasks?${params}`, data => data?.metrics.executing || data?.metrics.queued ? 2500 : 10000);
   const page = query.data;
   const paging = page && scrapeTaskPage(page);
+  const retryable = page?.items.filter(retryableTask) ?? [];
+
+  useEffect(() => {
+    if (page) setSelected(current => pruneRetrySelection(current, page.items));
+  }, [page]);
 
   function filter(value: string) {
     setStatus(value);
@@ -52,6 +60,14 @@ export function ScrapeQueue() {
       await query.refetch();
     } catch (error) { setActionMessage(errorMessage(error)); }
     finally { setActionBusy(''); }
+  }
+  async function retrySelected() {
+    const ids = [...selected];
+    if (!ids.length) throw new Error('没有已选择的可重试任务，请关闭后重新选择。');
+    const result = await post<BatchRetryResult>('/api/tasks/retry-batch', { ids });
+    setSelected(new Set());
+    setBatchResult(result);
+    await query.refetch();
   }
   async function retryImages(id: string) {
     setActionBusy(`images-${id}`); setActionMessage('');
@@ -91,22 +107,41 @@ export function ScrapeQueue() {
       </select></label>
       <Button type="submit">搜索</Button>
     </form>
+    {page && (page.items.length > 0 || selected.size > 0) && <div className="scrape-selection" role="group" aria-label="批量重试任务">
+      <span>已选 <b>{selected.size}</b> / {retryLimit}</span>
+      <Button disabled={!retryable.length} onClick={() => setSelected(current => selectRetryable(current, page.items))}>选择本页可重试</Button>
+      <Button disabled={!selected.size} onClick={() => setSelected(new Set())}>取消选择</Button>
+      <Button className="primary" disabled={!selected.size} onClick={() => { setBatchResult(undefined); setBatchConfirm(true); }}>重试所选任务</Button>
+    </div>}
+    {batchResult && <BatchRetryFeedback result={batchResult} />}
     {query.isError ? <Failure title="任务列表加载失败" error={query.error} retry={query.refetch} /> : !page ? <State mode="loading" title="正在读取任务" /> : <>
       {page.warnings?.map((warning, index) => <p key={index} className="notice">{typeof warning === 'string' ? warning : warning.error || warning.message || warning.name}</p>)}
       {!page.items.length ? <State title={status || search ? '没有符合条件的任务' : '暂无刮削任务'}
         detail={status || search ? '更改筛选条件后再查看。' : '检查路径并提交扫描后，任务会显示在这里。'} /> : <>
         <ul className="scrape-tasks">{page.items.map(task => {
+          const selectable = retryableTask(task);
+          const checked = selected.has(task.id);
           const images = task.progress?.images;
           const stills = Object.entries(images?.fanart_results ?? {}).sort(([left], [right]) => Number(left) - Number(right));
           const imageErrors = images?.errors ?? [];
           const hasImageProgress = task.task_type !== 'scan' && Boolean(images?.cover_status || images?.fanart_total || stills.length || imageErrors.length);
           return <li key={task.id}>
-            <div className="scrape-task-main"><Link to={taskRoute(task.id)}>
-              <div className="scrape-heading"><strong>{task.name || task.file_name || task.id}</strong>
-                <span className={`chip${task.status === 'failed' ? ' warning' : ''}`}>{stateLabel(task.status)}</span></div>
-              <small>{sources[task.source || 'manual'] ?? task.source}{task.task_type === 'scan' ? ' · 扫描' : task.task_type === 'artwork_repair' ? ' · 补图' : ''}{task.preset_name ? ` · ${task.preset_name}` : ''}</small>
-              {task.error && <p className="error-text">{task.error}</p>}
-            </Link>
+            <div className={`scrape-task-main${checked ? ' is-selected' : ''}`}>
+              {selectable && <label className="scrape-task-select">
+                <input type="checkbox" checked={checked} disabled={!checked && selected.size >= retryLimit}
+                  onChange={event => setSelected(current => {
+                    const next = new Set(current);
+                    if (event.target.checked && next.size < retryLimit) next.add(task.id); else next.delete(task.id);
+                    return next;
+                  })} aria-label={`选择重试 ${task.name || task.file_name || task.id}`} />
+                <span>选择重试</span>
+              </label>}
+              <Link to={taskRoute(task.id)}>
+                <div className="scrape-heading"><strong>{task.name || task.file_name || task.id}</strong>
+                  <span className={`chip${task.status === 'failed' ? ' warning' : ''}`}>{stateLabel(task.status)}</span></div>
+                <small>{sources[task.source || 'manual'] ?? task.source}{task.task_type === 'scan' ? ' · 扫描' : task.task_type === 'artwork_repair' ? ' · 补图' : ''}{task.preset_name ? ` · ${task.preset_name}` : ''}</small>
+                {task.error && <p className="error-text">{task.error}</p>}
+              </Link>
             {hasImageProgress && <div className="scrape-progress">
               {images?.cover_status && <span>封面 {imageLabel(images.cover_status)} · 剧照 {images.fanart_done ?? 0}/{images.fanart_total ?? 0}</span>}
               {!!stills.length && <details><summary>逐张进度</summary><ol className="scrape-image-list">
@@ -133,5 +168,19 @@ export function ScrapeQueue() {
     </>}
     {clear && <Confirm title={clear === 'completed' ? '清理已完成任务' : '清理失败任务'} label="确认清理" onClose={() => setClear(undefined)} action={clearTasks}
       detail={clear === 'completed' ? '将删除已完成的扫描与图片修复记录，不会删除已整理文件。' : '将删除失败任务记录，不会删除源文件或已生成资料。'} />}
+    {batchConfirm && <Confirm title="批量重试失败任务" label="确认批量重试" onClose={() => setBatchConfirm(false)} action={retrySelected}
+      detail={`按原文件清单和原预设重新刮削这 ${selected.size} 条失败/停止任务。已有 NFO 也会重新获取资料，原记录会保留；状态变化、正在补图或正在搜索封面的任务会被跳过并逐项说明。`} />}
   </section>;
+}
+
+function BatchRetryFeedback({ result }: { result: BatchRetryResult }) {
+  const count = Number(result.count) || 0;
+  const skipped = result.skipped ?? [];
+  return <div className={`scrape-batch-result${count ? '' : ' is-warning'}`} role="status" aria-live="polite">
+    <p>{count ? `已提交 ${count} 条重试扫描。` : '没有任务符合重试条件，未提交重试。'}
+      {skipped.length ? `跳过 ${skipped.length} 条：` : ''}</p>
+    {skipped.length > 0 && <ul>{skipped.map((item, index) => <li key={`${item.id}-${index}`}>
+      <strong>{item.name || item.id}</strong>：{item.reason}
+    </li>)}</ul>}
+  </div>;
 }

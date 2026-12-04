@@ -16,3 +16,18 @@
 @media (max-width: 400px) {
   .scrape-queue .filter-bar label:first-child { flex-basis: 100%; }
 }
+.scrape-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.scrape-selection > span { margin-right: auto; color: var(--muted); font-size: 12px; }
+.scrape-selection .button { min-height: 33px; font-size: 12px; }
+.scrape-batch-result { padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--rail); font-size: 12px; }
+.scrape-batch-result p { color: inherit; }
+.scrape-batch-result.is-warning { border-color: #6b4139; background: var(--selected); }
+.scrape-batch-result ul { max-height: 140px; overflow: auto; margin-top: 5px; padding-left: 20px; color: var(--muted); line-height: 1.6; }
+.scrape-batch-result li { overflow-wrap: anywhere; }
+.scrape-task-select { display: flex; align-items: center; gap: 7px; width: fit-content; min-height: 30px; padding: 7px 11px 0; color: var(--muted); font-size: 12px; }
+.scrape-task-main.is-selected { border-color: var(--accent); background: var(--selected); }
+.scrape-task-main.is-selected > a { background: none; }
+@media (max-width: 700px) {
+  .scrape-selection > span { flex: 1 1 100%; }
+  .scrape-selection .button { flex: 1 1 auto; }
+}

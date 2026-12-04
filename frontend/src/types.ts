@@ -14,6 +14,7 @@ export type Task = {
   updated_at?: string; finished_at?: string; cover_count?: number; fanart_count?: number;
   input_directory?: string; input_files?: string[]; preset_id?: string; preset_name?: string;
   metadata_override?: boolean; backfill?: boolean; image_retry_running?: boolean; image_retry_available?: boolean;
+  google_cover_search_running?: boolean;
   progress?: { metadata?: Metadata; output?: { save_dir?: string }; images?: ArtworkProgress };
   availability?: { nfo?: boolean };
   file_organizer?: { generated_files?: string[]; organized_files?: string[] };
@@ -22,6 +23,8 @@ export type Task = {
 };
 export type ImageSearchVersion = { film_id: string; title: string; file_label: string };
 export type TaskList = { items: Task[]; offset: number; limit: number; total: number; warnings?: (string | { error?: string; message?: string; name?: string })[] };
+export type BatchRetrySkipped = { id: string; name?: string; reason: string };
+export type BatchRetryResult = { tasks: Task[]; count: number; skipped: BatchRetrySkipped[]; scan?: boolean };
 export type GroupList = {
   groups: { key: string; name: string; count: number; covers: { id: string; v?: string }[]; avatar_id?: string }[];
   offset: number;

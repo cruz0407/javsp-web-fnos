@@ -1,5 +1,31 @@
 import type { TaskList } from '../../types';
 
+export const retryLimit = 50;
+export type RetryCandidate = {
+  id: string; status: string; task_type?: string;
+  image_retry_running?: boolean; google_cover_search_running?: boolean;
+};
+
+export const retryableTask = (task: RetryCandidate) =>
+  ['failed', 'cancelled'].includes(task.status) && task.task_type !== 'media'
+  && !task.image_retry_running && !task.google_cover_search_running;
+
+export function pruneRetrySelection(selected: Set<string>, items: RetryCandidate[]) {
+  const present = new Set(items.map(item => item.id));
+  const allowed = new Set(items.filter(retryableTask).map(item => item.id));
+  const next = new Set([...selected].filter(id => !present.has(id) || allowed.has(id)));
+  return next.size === selected.size ? selected : next;
+}
+
+export function selectRetryable(selected: Set<string>, items: RetryCandidate[], limit = retryLimit) {
+  const next = new Set(selected);
+  for (const task of items) {
+    if (next.size >= limit) break;
+    if (retryableTask(task)) next.add(task.id);
+  }
+  return next.size === selected.size ? selected : next;
+}
+
 const imageLabels: Record<string, string> = {
   pending: '等待处理', downloading: '下载中', running: '处理中', completed: '已保存', done: '已保存',
   failed: '失败', duplicate: '已剔除 · 重复图片', rolled_back: '已回滚', skipped: '已跳过',
