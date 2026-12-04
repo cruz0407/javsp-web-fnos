@@ -8,6 +8,7 @@ import { ApiError, errorMessage, request, sessionExpired } from './api';
 import { client } from './query';
 import { Button, Failure, State } from './ui';
 import type { User } from './types';
+import { PrivacyToggle } from './privacy';
 import './style.css';
 
 const Library = lazy(() => import('./pages/Library'));
@@ -110,13 +111,14 @@ function Layout({ user, signOut }: { user: User; signOut: () => void }) {
   const account = <div className="account">
     {logout.isError && <p className="error-text" role="alert">{errorMessage(logout.error)}</p>}
     <div className="account-name"><span aria-hidden="true">{(user.display_name || user.username).slice(0, 1).toUpperCase()}</span>{user.display_name || user.username}</div>
+    <PrivacyToggle />
     <a href="/classic">经典版 ↗</a>
     <Button onClick={() => logout.mutate()} disabled={logout.isPending}><LogOut size={16} aria-hidden />退出</Button>
   </div>;
   return <>
     <a className="skip" href="#main-content" onClick={event => { event.preventDefault(); content.current?.focus(); }}>跳到内容</a>
     <aside className="sidebar"><Brand />{navigation()}{account}</aside>
-    <header className="mobile-header"><Button aria-label="菜单" aria-expanded={menu} onClick={() => setMenu(true)}><Menu size={20} aria-hidden /></Button><Brand /><a href="/classic" className="quiet-link">经典版 ↗</a></header>
+    <header className="mobile-header"><Button aria-label="菜单" aria-expanded={menu} onClick={() => setMenu(true)}><Menu size={20} aria-hidden /></Button><Brand /><PrivacyToggle compact /><a href="/classic" className="quiet-link">经典版 ↗</a></header>
     {menu && <dialog ref={drawer} className="nav-drawer" aria-label="全部导航"
       onCancel={event => { event.preventDefault(); setMenu(false); }} onClick={event => { if (event.target === event.currentTarget) setMenu(false); }}>
       <div className="drawer-content"><div className="section-heading"><Brand /><Button aria-label="关闭菜单" onClick={() => setMenu(false)}><X size={18} /></Button></div>

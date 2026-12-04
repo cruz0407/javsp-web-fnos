@@ -78,6 +78,23 @@ textarea { resize: vertical; }
 .account button { justify-self: start; }
 .account-name { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
 .account-name span { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--selected); color: var(--accent); flex: none; }
+.privacy-toggle {
+  display: inline-flex; align-items: center; gap: 7px; width: fit-content; min-height: 30px;
+  color: var(--muted); font-size: 12px; cursor: pointer; user-select: none;
+}
+.privacy-toggle input {
+  appearance: none; position: relative; flex: none; width: 34px; height: 20px;
+  border: 1px solid var(--line); border-radius: 999px; background: #4a4343;
+  cursor: pointer; transition: background var(--motion), border-color var(--motion);
+}
+.privacy-toggle input::after {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+  border-radius: 50%; background: #d2c8c6; transition: transform var(--motion), background var(--motion);
+}
+.privacy-toggle input:checked { background: var(--accent); border-color: var(--accent); }
+.privacy-toggle input:checked::after { transform: translateX(14px); background: var(--accent-ink); }
+.privacy-toggle:has(input:checked) { color: var(--accent); }
+.privacy-toggle.compact { flex: none; min-width: 42px; min-height: 42px; justify-content: center; }
 #main-content { margin-left: var(--sidebar); min-width: 0; padding: 26px var(--gutter) 40px; }
 #main-content:focus { outline: none; }
 .mobile-header, .bottom-nav, .nav-drawer { display: none; }
@@ -211,6 +228,16 @@ textarea { resize: vertical; }
 .still:focus-visible { outline-offset: -3px; }
 .lightbox { background: var(--rail); }
 .lightbox img { max-height: 65vh; object-fit: contain; margin: auto; }
+/* Privacy mode follows the classic mask: only artwork is blurred; labels, statuses and errors stay readable. */
+html[data-privacy-mode="1"] .poster-artwork,
+html[data-privacy-mode="1"] .film-artwork { overflow: hidden; }
+html[data-privacy-mode="1"] :is(.poster-card img, .library-category-card img) { filter: blur(18px); }
+html[data-privacy-mode="1"] .poster-artwork img { transform: scale(1.06); }
+html[data-privacy-mode="1"] .film-artwork > img { filter: blur(18px); transform: scale(1.08); }
+html[data-privacy-mode="1"] .film-backdrop img { filter: blur(40px) brightness(.3); }
+html[data-privacy-mode="1"] .still img { filter: blur(18px); }
+html[data-privacy-mode="1"] .lightbox img { filter: blur(22px); }
+html[data-privacy-mode="1"] .image-preview img { filter: blur(14px); }
 .fnos-database-table { overflow: auto; max-height: 55vh; border: 1px solid var(--line); border-radius: 9px; }
 .fnos-database-table table { border-collapse: collapse; width: 100%; font-size: 12px; }
 .fnos-database-table th, .fnos-database-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
