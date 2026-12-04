@@ -1,0 +1,58 @@
+{
+  "viewport": [
+    390,
+    844
+  ],
+  "scrollWidth": 390,
+  "hero": {
+    "x": 12,
+    "y": 75,
+    "width": 366,
+    "height": 485.3
+  },
+  "artwork": {
+    "x": 127.5,
+    "y": 91,
+    "width": 135,
+    "height": 192.8
+  },
+  "info": {
+    "x": 28,
+    "y": 297.8,
+    "width": 334,
+    "height": 246.5
+  },
+  "series": {
+    "x": 28,
+    "y": 381.9,
+    "width": 334,
+    "height": 21.7
+  },
+  "actresses": {
+    "x": 28,
+    "y": 413.6,
+    "width": 334,
+    "height": 18
+  },
+  "playback": {
+    "x": 28,
+    "y": 474.6,
+    "width": 334,
+    "height": 38
+  },
+  "stills": {
+    "x": 25,
+    "y": 620.3,
+    "width": 340,
+    "height": 194.8
+  },
+  "management": {
+    "x": 12,
+    "y": 1108,
+    "width": 366,
+    "height": 72
+  },
+  "stillCount": 3,
+  "seriesText": "系列海岸系列",
+  "actressText": "演员纪舟"
+}

@@ -1,0 +1,43 @@
+{
+  "viewport": [
+    390,
+    844
+  ],
+  "scrollWidth": 390,
+  "hero": {
+    "x": 12,
+    "y": 75,
+    "width": 366,
+    "height": 527
+  },
+  "artwork": {
+    "x": 127.5,
+    "y": 91,
+    "width": 135,
+    "height": 192.8
+  },
+  "info": {
+    "x": 28,
+    "y": 297.8,
+    "width": 334,
+    "height": 288.1
+  },
+  "series": null,
+  "actresses": null,
+  "playback": {
+    "x": 28,
+    "y": 548,
+    "width": 334,
+    "height": 38
+  },
+  "stills": {
+    "x": 25,
+    "y": 662,
+    "width": 340,
+    "height": 194.8
+  },
+  "management": null,
+  "stillCount": 3,
+  "seriesText": "",
+  "actressText": ""
+}

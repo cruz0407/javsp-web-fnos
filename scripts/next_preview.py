@@ -100,7 +100,12 @@ def seed(root):
         SubElement(movie, 'title').text = title
         SubElement(movie, 'num').text = dvdid
         SubElement(movie, 'premiered').text = f'{year}-08-17'
-        SubElement(SubElement(movie, 'actor'), 'name').text = actor
+        actors = [actor, '苏晚'] if number == 1 else [actor]
+        for name in actors:
+            SubElement(SubElement(movie, 'actor'), 'name').text = name
+        series = '海岸系列' if number == 2 else ''
+        if series:
+            SubElement(SubElement(movie, 'set'), 'name').text = series
         ElementTree(movie).write(nfo, encoding='utf-8')
         poster = folder / 'poster.jpg'
         fanart = folder / 'fanart.jpg'
@@ -110,8 +115,8 @@ def seed(root):
         for index in range(3):
             artwork(gallery / f'{index}.jpg', (640, 360), number+index+1, (bg, accent), archive=archive)
         os.utime(video, (1_750_000_000, 1_750_000_000))
-        logs = [event('metadata', dvdid=dvdid, title=title, actress=[actor], producer='放映室',
-                      publish_date=f'{year}-08-17'), event('output', save_dir=str(folder),
+        logs = [event('metadata', dvdid=dvdid, title=title, actress=actors, producer='放映室',
+                      publish_date=f'{year}-08-17', series=series), event('output', save_dir=str(folder),
                       poster_file=str(poster), fanart_file=str(fanart)),
                 event('images', kind='cover', status='completed', done=1, total=1)]
         logs.extend(event('images', kind='fanart', status='completed', current=i, done=i, total=4)

@@ -322,6 +322,18 @@ async function verify(browser, live, empty, size, viewport) {
     await page.unroute(overview);
     await page.getByRole('link', { name: /午夜信号/ }).click();
     await heading('午夜信号').waitFor();
+    const actors = page.locator('.film-actresses');
+    await actors.getByRole('link', { name: '苏晚', exact: true }).waitFor();
+    assert.equal(await page.locator('.film-series').count(), 0, 'empty series is omitted');
+    await actors.getByRole('link', { name: '林遥', exact: true }).click();
+    await page.locator('.library-selection').getByText('林遥', { exact: true }).waitFor();
+    await page.goBack();
+    await heading('午夜信号').waitFor();
+    const management = page.locator('details.film-management');
+    await management.locator('summary').click();
+    await management.getByText('NFO', { exact: true }).waitFor();
+    await management.getByText('整理目录', { exact: true }).waitFor();
+    await management.locator('summary').click();
     await page.getByRole('button', { name: '查看剧照 1' }).click();
     await page.getByRole('dialog').waitFor();
     if (size === 'mobile') await shot('gallery');
@@ -632,6 +644,8 @@ async function verifyFilm(browser, live, size, viewport) {
     await film('preview-002');
     await heading('海岸放映室').waitFor();
     assert.equal((await matchedResponse).status(), 200, 'playback lookup runs on open');
+    await page.getByText('海岸系列', { exact: true }).waitFor();
+    await page.locator('.film-actresses').getByRole('link', { name: '纪舟', exact: true }).waitFor();
     const fnosLink = page.getByRole('link', { name: /飞牛影视 · 海岸放映室/ });
     await fnosLink.waitFor();
     assert.equal(await fnosLink.getAttribute('href'), fnosUrl);

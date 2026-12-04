@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
 import { ArrowLeft, Copy, ImageOff, Play } from 'lucide-react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { ApiError, errorMessage, httpLink, post, sessionExpired, taskUrl } from '../api';
+import { ApiError, errorMessage, httpLink, sessionExpired, taskUrl } from '../api';
+import { actressRoutes } from '../library-url';
 import { useApi, useTask } from '../query';
+import { FilmStills } from '../features/film/FilmStills';
 import type { ImageSearchVersion, Task } from '../types';
-import { Artwork, Button, Facts, Failure, Modal, State, SyncPanel, artwork, filmRoute, list, metadata, stateLabel, title } from '../ui';
+import { Button, Facts, Failure, State, SyncPanel, artwork, filmRoute, list, metadata, stateLabel, title } from '../ui';
 
 const playbackLabel = (link: { name: string; item?: string }) => link.item ? `${link.name} · ${link.item}` : link.name;
 
@@ -45,17 +46,18 @@ function reportedNfo(task: Task) {
 
 function Detail({ task, refresh }: { task: Task; refresh: () => unknown }) {
   const meta = metadata(task);
-  const [still, setStill] = useState<number>();
   const [copy, setCopy] = useState('');
+  const [managementOpen, setManagementOpen] = useState(false);
   const folder = task.progress?.output?.save_dir;
-  const count = task.fanart_count || 0;
-  const tags = [...new Set([...list(meta.actress), ...list(meta.tags || meta.genre)])];
+  const series = typeof meta.series === 'string' ? meta.series.trim() : '';
+  const actresses = actressRoutes(meta.actress);
+  const genres = [...new Set(list(meta.tags || meta.genre).map(value => value.trim()).filter(Boolean))];
   const playback = useApi<{ links: { name: string; url: string; item?: string }[] }>(`${taskUrl(task.id)}/playback`);
-  const retry = useMutation({ mutationFn: () => post(`${taskUrl(task.id)}/images/retry`), onSuccess: refresh });
   const links = playback.data?.links.flatMap(link => {
     const url = httpLink(link.url);
     return url ? [{ ...link, url }] : [];
   });
+  const noLinks = playback.isSuccess && links?.length === 0;
   async function copyPath(value: string) {
     try { await navigator.clipboard.writeText(value); setCopy('已复制文件夹路径。'); }
     catch { setCopy('无法访问剪贴板，请手动复制目录。'); }
@@ -67,44 +69,41 @@ function Detail({ task, refresh }: { task: Task; refresh: () => unknown }) {
       <div className="film-info">
         <Link className="back-link" to="/library"><ArrowLeft size={16} aria-hidden />影片库</Link>
         {meta.dvdid && <p className="film-code">{meta.dvdid}</p>}<h1>{title(task)}</h1>
-        <div className="chips"><span className="chip">{stateLabel(task.status)}</span>{task.metadata_override && <span className="chip">人工资料</span>}
-          {tags.map(tag => <span className="chip" key={tag}>{tag}</span>)}
-        </div>
-        <p className="film-line">{[meta.publish_date, meta.producer, meta.publisher, meta.director].filter(Boolean).join(' · ')}</p>
-        <div className="actions">
-          {task.task_type !== 'media' && task.input_directory && <Link className="button" to={`/organize/${encodeURIComponent(task.id)}`}>准备重新刮削</Link>}
-          {folder && <Button onClick={() => void copyPath(folder)}><Copy size={15} aria-hidden />复制文件夹路径</Button>}
-        </div>
-        <p>播放入口优先使用已绑定的媒体服务，其次为飞牛影视。</p>
-        {copy && <p role="status">{copy}</p>}
+        {series && <p className="film-series"><span className="film-label">系列</span><span>{series}</span></p>}
+        {actresses.length > 0 && <div className="film-actresses" aria-label="演员"><span className="film-label">演员</span>
+          <div className="film-links">{actresses.map(actor => <Link key={actor.key} to={actor.route}>{actor.name}</Link>)}</div>
+        </div>}
+        <div className="chips"><span className="chip">{stateLabel(task.status)}</span>{task.metadata_override && <span className="chip">人工资料</span>}</div>
         <div className="playback-entry">
           {playback.isPending && <p role="status">正在查找播放入口…</p>}
           {playback.isError && (playback.error instanceof ApiError && playback.error.status === 404
-            ? <p role="status">未匹配到播放入口：{playback.error.message}</p>
+            ? <p role="status">未匹配到播放入口：{errorMessage(playback.error)}</p>
             : <p role="alert" className="error-text">播放入口不可用：{errorMessage(playback.error)}</p>)}
           {links && (links.length
             ? <div className="actions">{links.map(link => <a key={link.url} href={link.url} target="_blank" rel="noreferrer" className="button primary">
               <Play size={15} aria-hidden /><span title={playbackLabel(link)}>{playbackLabel(link)} ↗</span></a>)}</div>
-            : <p role="status">未找到可用的外部播放入口。</p>)}
+            : noLinks ? <p role="status">未找到可用的外部播放入口。</p> : null)}
         </div>
+        <p className="film-line">{[meta.publish_date, meta.producer, meta.publisher, meta.director].filter(Boolean).join(' · ')}</p>
       </div>
     </article>
-    <section className="panel gallery"><div className="section-heading"><h2>剧照</h2><span>{count} 张</span></div>
-      {count ? <div className="stills">{Array.from({ length: count }, (_, index) => <button type="button" className="still" key={index} aria-label={`查看剧照 ${index + 1}`} onClick={() => setStill(index)}>
-        <Artwork src={artwork(task, 'fanart', index)} />
-      </button>)}</div> : <p>暂无剧照。</p>}
-      {(task.image_retry_available || task.image_retry_running) && <Button disabled={retry.isPending || task.image_retry_running} onClick={() => retry.mutate()}>{task.image_retry_running ? '正在重试图片…' : '重试失败图片'}</Button>}
-      {retry.isError && <p className="error-text" role="alert">{errorMessage(retry.error)}</p>}
-      {still !== undefined && <Modal title={`剧照 ${still + 1}`} onClose={() => setStill(undefined)}>
-        <div className="lightbox"><Artwork src={artwork(task, 'fanart', still)} alt={`剧照 ${still + 1}`} lazy={false} /></div>
-        <div className="actions"><Button disabled={still === 0} onClick={() => setStill(still - 1)}>上一张</Button>
-          <Button disabled={still + 1 >= count} onClick={() => setStill(still + 1)}>下一张</Button><Button onClick={() => setStill(undefined)}>关闭</Button></div>
-      </Modal>}
-    </section>
+    <FilmStills task={task} refresh={refresh} />
     <section className="panel"><h2>影片资料</h2>{meta.plot && <p>{meta.plot}</p>}<Facts values={[
-      ['发行日期', meta.publish_date], ['制作商', meta.producer], ['发行商', meta.publisher], ['导演', meta.director], ['NFO', reportedNfo(task)], ['整理目录', folder],
+      ['题材', genres.join(' / ')], ['发行日期', meta.publish_date], ['制作商', meta.producer], ['发行商', meta.publisher], ['导演', meta.director],
     ]} /></section>
-    <SyncPanel />
+    <details className="panel film-management" onToggle={event => setManagementOpen(event.currentTarget.open)}>
+      <summary>管理与诊断</summary>
+      <div className="film-management-body">
+        <div className="actions">
+          {task.task_type !== 'media' && task.input_directory && <Link className="button" to={`/organize/${encodeURIComponent(task.id)}`}>准备重新刮削</Link>}
+          {folder && <Button onClick={() => void copyPath(folder)}><Copy size={15} aria-hidden />复制文件夹路径</Button>}
+        </div>
+        {copy && <p role="status">{copy}</p>}
+        <Facts values={[['NFO', reportedNfo(task)], ['整理目录', folder]]} />
+        {playback.isError && <p className="error-text">播放诊断：{errorMessage(playback.error)}</p>}
+        {managementOpen && <SyncPanel />}
+      </div>
+    </details>
   </>;
 }
 
