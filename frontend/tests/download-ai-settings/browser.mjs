@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,6 +55,8 @@ try {
   browser = await chromium.launch();
   if (output) await mkdir(output, { recursive: true });
   for (const [size, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
+    await writeFile(path.join(dataDir, 'qbittorrent.json'), JSON.stringify({ downloaders: [] }));
+    await writeFile(path.join(dataDir, 'path-mappings.json'), JSON.stringify({ mappings: [] }));
     const page = await browser.newPage({ viewport: { width, height } });
     page.setDefaultTimeout(3500);
     const errors = [];
@@ -92,6 +94,75 @@ try {
     downloadMode = 'empty';
     await button('重试').click();
     await heading('尚未添加下载器').waitFor();
+
+    let failMappings = true;
+    await page.route('**/api/path-mappings', route => route.request().method() === 'GET' && failMappings
+      ? route.fulfill({ status: 503, json: { detail: '路径映射暂不可用' } }) : route.continue());
+    await page.getByRole('link', { name: '下载联动设置', exact: true }).click();
+    await heading('下载器').waitFor();
+    await page.waitForFunction(() => [...document.querySelectorAll('a')].some(link => link.textContent?.trim() === '下载联动设置' && link.getAttribute('aria-current') === 'page'));
+    await heading('还没有下载器').waitFor();
+    await page.getByText('路径映射暂不可用', { exact: true }).waitFor();
+    failMappings = false;
+    const mappingPanel = page.locator('section.panel').filter({ has: page.getByRole('heading', { name: '路径映射', exact: true }) });
+    await mappingPanel.getByRole('button', { name: '重试', exact: true }).click();
+    await page.getByText('尚未添加映射。两边路径相同时不需要设置。', { exact: true }).waitFor();
+    let puts = 0;
+    page.on('request', request => {
+      if (request.method() === 'PUT' && new URL(request.url()).pathname === '/api/path-mappings') puts++;
+    });
+    await button('添加映射').click();
+    await page.getByLabel('下载器保存路径').last().fill(`/downloads/${size}`);
+    await page.getByLabel('JavSP WEB 路径').last().fill(`/media/${size}`);
+    await page.evaluate(() => {
+      const form = [...document.querySelectorAll('form')].find(item => item.textContent?.includes('保存路径映射'));
+      form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await page.getByText('路径映射已保存', { exact: true }).waitFor();
+    await page.waitForTimeout(120);
+    assert.equal(puts, 1, `${size} path mappings submitted twice`);
+    const storedMappings = JSON.parse(await readFile(path.join(dataDir, 'path-mappings.json'), 'utf8')).mappings;
+    assert.ok(storedMappings.some(mapping => mapping.source_path === `/downloads/${size}` && mapping.target_path === `/media/${size}`));
+
+    await writeFile(path.join(dataDir, 'qbittorrent.json'), JSON.stringify({ downloaders: [{
+      id: 'seed-downloader', name: 'qb-家用', type: 'qbittorrent', url: 'http://qb.example:8080', username: 'seed', password: 'top-secret',
+    }] }));
+    await page.reload();
+    await page.getByText('密码已配置').waitFor();
+    const policyPanel = page.locator('section.panel').filter({ has: page.getByRole('heading', { name: '接管与做种策略', exact: true }) });
+    await policyPanel.getByRole('button', { name: '保存全局策略', exact: true }).click();
+    await page.getByText(/策略已保存，已应用至 \d+ 个任务。/).waitFor();
+    await shot('download-link-settings');
+    await page.goto(url + '#/downloads?tab=settings&section=policy');
+    await page.waitForFunction(() => {
+      const panel = document.getElementById('download-policy');
+      return !!panel && window.scrollY > 0 && panel.getBoundingClientRect().top < window.innerHeight;
+    });
+
+    let testMode = 'ok';
+    await page.route('**/api/downloaders/*/test', route => testMode === 'ok'
+      ? route.fulfill({ json: { ok: true, version: '5.0.1' } })
+      : route.fulfill({ status: 400, json: { detail: '无法连接 qBittorrent 服务' } }));
+    let savedDownloader;
+    await page.route('**/api/downloaders/*', route => route.request().method() === 'PUT'
+      ? (savedDownloader = route.request().postDataJSON(), route.fulfill({ json: {
+        id: 'seed-downloader', name: 'qb-家用', url: 'http://qb.example:8080', username: 'seed', password_set: true,
+      } })) : route.fallback());
+    await button('编辑 qb-家用').click();
+    const password = page.getByLabel('密码', { exact: true });
+    assert.equal(await password.getAttribute('type'), 'password');
+    assert.equal(await password.inputValue(), '');
+    assert.equal(await page.getByText('top-secret').count(), 0);
+    await button('测试连接').click();
+    await page.getByText('连接成功，qBittorrent 5.0.1', { exact: true }).waitFor();
+    testMode = 'failure';
+    await button('测试连接').click();
+    await page.getByText('无法连接 qBittorrent 服务', { exact: true }).waitFor();
+    await button('保存下载器').click();
+    await page.getByRole('heading', { name: '编辑下载器', exact: true }).waitFor({ state: 'hidden' });
+    assert.equal(savedDownloader.name, 'qb-家用');
+    assert.equal(savedDownloader.password, '', `${size} blank password must keep the saved one`);
 
     let reads = 0;
     let failChat = false;
@@ -148,18 +219,11 @@ try {
     await button(`删除 ${username}`).click();
     await button('确认删除用户').click();
     await page.getByText(username, { exact: true }).waitFor({ state: 'hidden' });
-    await page.getByRole('link', { name: '下载联动', exact: true }).click();
-    await button('添加映射').click();
-    await page.getByLabel('下载器保存路径').last().fill(`/downloads/${size}`);
-    await page.getByLabel('JavSP WEB 路径').last().fill(`/media/${size}`);
-    await button('保存路径映射').click();
-    await page.getByText('路径映射已保存', { exact: true }).waitFor();
-    const stored = await page.request.get(new URL('/api/path-mappings', url).href);
-    assert.ok((await stored.json()).mappings.some(mapping => mapping.source_path === `/downloads/${size}` && mapping.target_path === `/media/${size}`));
     assert.deepEqual(errors, []);
     await page.close();
-    console.log(`${size}: 下载筛选和失败恢复、AI 增量回复和中断、账号与路径映射写入通过`);
+    console.log(`${size}: 下载筛选和失败恢复、下载联动设置保存与重试、AI 增量回复和中断、账号管理通过`);
   }
+  await writeFile(path.join(dataDir, 'qbittorrent.json'), JSON.stringify({ downloaders: [] }));
   const operator = await browser.newPage({ viewport: { width: 390, height: 844 } });
   assert.equal((await operator.request.post(new URL('/api/auth/login', url).href, { data: {
     username: 'preview-operator', password: 'isolated-preview-password',
@@ -170,11 +234,14 @@ try {
   }
   await operator.goto(url + '#/downloads');
   await operator.getByRole('heading', { name: '下载管理' }).waitFor();
-  assert.equal(await operator.getByRole('link', { name: '下载器连接' }).count(), 0);
-  for (const restricted of ['/api/users', '/api/ai/conversations', '/api/downloads/settings']) {
+  assert.equal(await operator.getByRole('link', { name: '下载联动设置' }).count(), 0);
+  await operator.goto(url + '#/downloads?tab=settings');
+  await operator.getByRole('heading', { name: '权限不足' }).waitFor();
+  assert.equal(await operator.getByText('只有管理员可以访问下载联动设置。').count(), 1);
+  for (const restricted of ['/api/users', '/api/ai/conversations', '/api/downloads/settings', '/api/downloaders', '/api/path-mappings']) {
     assert.equal((await operator.request.get(new URL(restricted, url).href)).status(), 403);
   }
-  console.log('操作员直达权限和下载只读入口通过');
+  console.log('操作员直达权限和下载联动设置入口隐藏通过');
 } finally {
   await browser?.close();
   await vite?.close();

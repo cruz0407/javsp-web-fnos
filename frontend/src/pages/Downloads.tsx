@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { request } from '../api';
 import { useApi } from '../query';
 import { Button, Failure, Header, State } from '../ui';
 import { Confirm, dateTime, QueryContent, segment } from '../features/settings/controls';
+import { DownloadSettings } from '../features/downloads/Settings';
 import { bytes, downloadState, eta, tagList } from '../features/downloads/model';
 import type { Download, DownloadList, DownloadSnapshot } from '../features/downloads/model';
 import '../features/settings/migration.css';
@@ -77,25 +78,39 @@ function Tasks({ snapshot, canManage, refresh }: { snapshot: DownloadSnapshot; c
 }
 
 export default function Downloads({ canManage }: { canManage: boolean }) {
-  const downloads = useApi<DownloadList>('/api/downloads', data => data ? 5000 : false);
+  const [params] = useSearchParams();
+  const section = params.get('section');
+  const settingsTab = params.get('tab') === 'settings';
+  const settings = canManage && settingsTab;
+  const forbidden = !canManage && settingsTab;
+  const downloads = useApi<DownloadList>(settings || forbidden ? null : '/api/downloads', data => data ? 5000 : false);
   const [selected, select] = useState('');
+  useEffect(() => {
+    if (settings && section === 'policy') document.getElementById('download-policy')?.scrollIntoView({ block: 'start' });
+  }, [settings, section]);
   return <div className="migration-page">
-    <Header title="下载管理" description="查看接管范围内的下载任务与做种进度。"><div className="actions">
-      {canManage && <><Link className="button" to="/settings?tab=downloads">下载器连接</Link><Link className="button" to="/settings?tab=downloads&section=policy">接管与做种策略</Link></>}
-      <Button disabled={downloads.isFetching} onClick={() => void downloads.refetch()}>刷新下载</Button>
+    <Header title="下载管理" description={forbidden ? '下载联动设置仅管理员可用。' : settings ? '管理下载器连接、路径映射与接管策略。' : '查看接管范围内的下载任务与做种进度。'}><div className="actions">
+      {settings ? <Link className="button" to="/downloads">返回下载任务</Link>
+        : <Button disabled={downloads.isFetching} onClick={() => void downloads.refetch()}>刷新下载</Button>}
     </div></Header>
-    <QueryContent query={downloads} title="下载列表">{data => {
-      const active = data.downloaders.find(item => item.id === selected) ?? data.downloaders[0];
-      if (!active) return <State title="尚未添加下载器" detail={canManage ? '连接 qBittorrent 后可在这里查看任务。' : '请联系管理员添加下载器。'}>
-        {canManage && <Link className="button primary" to="/settings?tab=downloads">配置下载器</Link>}</State>;
-      return <section className="panel"><h2>下载任务</h2><div className="actions" role="group" aria-label="选择下载器">
-        {data.downloaders.map(item => <Button key={item.id} aria-pressed={item.id === active.id} onClick={() => select(item.id)}>{item.name}</Button>)}
-      </div>
-        {active.error ? <Failure title={`${active.name}连接失败`} error={new Error(active.error)} retry={downloads.refetch} />
-          : active.refreshing && !active.updated_at ? <State mode="loading" title="正在读取下载任务" />
-          : !data.takeover_enabled ? <State title="尚未启用下载任务接管" detail={canManage ? '在接管与做种策略中启用后可查看匹配的任务。' : '请联系管理员启用下载任务接管。'} />
-          : <Tasks key={active.id} snapshot={active} canManage={canManage} refresh={downloads.refetch} />}
-      </section>;
-    }}</QueryContent>
+    {canManage && <nav className="migration-tabs" aria-label="下载管理分类">
+      <Link className="button" to="/downloads" aria-current={!settings ? 'page' : undefined}>下载任务</Link>
+      <Link className="button" to="/downloads?tab=settings" aria-current={settings ? 'page' : undefined}>下载联动设置</Link>
+    </nav>}
+    {settings ? <DownloadSettings />
+      : forbidden ? <State title="权限不足" detail="只有管理员可以访问下载联动设置。" />
+      : <QueryContent query={downloads} title="下载列表">{data => {
+        const active = data.downloaders.find(item => item.id === selected) ?? data.downloaders[0];
+        if (!active) return <State title="尚未添加下载器" detail={canManage ? '连接 qBittorrent 后可在这里查看任务。' : '请联系管理员添加下载器。'}>
+          {canManage && <Link className="button primary" to="/downloads?tab=settings">配置下载器</Link>}</State>;
+        return <section className="panel"><h2>下载任务</h2><div className="actions" role="group" aria-label="选择下载器">
+          {data.downloaders.map(item => <Button key={item.id} aria-pressed={item.id === active.id} onClick={() => select(item.id)}>{item.name}</Button>)}
+        </div>
+          {active.error ? <Failure title={`${active.name}连接失败`} error={new Error(active.error)} retry={downloads.refetch} />
+            : active.refreshing && !active.updated_at ? <State mode="loading" title="正在读取下载任务" />
+            : !data.takeover_enabled ? <State title="尚未启用下载任务接管" detail={canManage ? '在下载联动设置中启用接管与做种策略后可查看匹配的任务。' : '请联系管理员启用下载任务接管。'} />
+            : <Tasks key={active.id} snapshot={active} canManage={canManage} refresh={downloads.refetch} />}
+        </section>;
+      }}</QueryContent>}
   </div>;
 }

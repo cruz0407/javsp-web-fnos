@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { ApiError, errorMessage, sessionExpired } from '../../api';
 import { Button, Failure, Modal, State } from '../../ui';
@@ -24,8 +24,11 @@ export async function put<T>(path: string, data: unknown): Promise<T> {
 
 export function useCommand() {
   const [busy, setBusy] = useState(false);
+  const running = useRef(false);
   const [notice, setNotice] = useState<{ text: string; failed?: boolean }>();
   async function run(action: () => Promise<string | void>) {
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     setNotice(undefined);
     try {
@@ -34,6 +37,7 @@ export function useCommand() {
     } catch (error) {
       setNotice({ text: errorMessage(error), failed: true });
     } finally {
+      running.current = false;
       setBusy(false);
     }
   }
