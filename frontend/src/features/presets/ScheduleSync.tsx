@@ -121,8 +121,9 @@ export function ScheduleSync() {
         </details>}
       </div>
     </div>
-    {browse && <PathBrowser docker={runtime.data?.docker ?? false} close={() => setBrowse(false)}
-      choose={value => { setDraft(current => ({ ...current, input_directory: value })); setBrowse(false); }} />}
+    {browse && <PathBrowser docker={runtime.data?.docker ?? false} kind="directory" historyKey="schedule"
+      initialPath={draft.input_directory} close={() => setBrowse(false)}
+      choose={value => setDraft(current => ({ ...current, input_directory: value }))} />}
     {remove && <Confirm title="删除定时同步规则" detail={`确定删除“${remove.name}”吗？已创建的任务和运行记录不受影响。`} label="确认删除"
       onClose={() => setRemove(undefined)} action={removeSchedule} />}
   </section>;
