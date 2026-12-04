@@ -204,6 +204,42 @@ async function verify(browser, live, size, viewport) {
   }
 }
 
+async function verifyBreakpoint(browser, live) {
+  const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
+  page.setDefaultTimeout(8000);
+  const heading = name => page.getByRole('heading', { name, exact: true }).first();
+  const boxes = () => page.evaluate(() => {
+    const box = id => {
+      const rect = document.getElementById(id).getBoundingClientRect();
+      return { top: rect.top, left: rect.left, right: rect.right, bottom: rect.bottom, width: rect.width };
+    };
+    return { next: box('workbench-new'), schedule: box('workbench-schedule'), tasks: box('workbench-tasks') };
+  });
+  try {
+    await page.goto(`${live.url}/`);
+    await page.getByLabel('用户名').fill('preview-admin');
+    await page.getByLabel('密码').fill(password);
+    await page.getByRole('button', { name: '登录', exact: true }).click();
+    await heading('影片库').waitFor();
+    await page.goto(`${live.url}/#/scrape`);
+    await heading('整理与刮削').waitFor();
+    await page.getByRole('heading', { name: '新建与检查', exact: true }).waitFor();
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.workbench-page')).gridTemplateColumns.split(' ').length === 2);
+    const wide = await boxes();
+    assert.ok(Math.abs(wide.next.top - wide.schedule.top) < 2, '1100px keeps the two first-row sections side by side');
+    assert.ok(Math.abs(wide.tasks.left - wide.next.left) < 2 && Math.abs(wide.tasks.right - wide.schedule.right) < 2, '1100px tasks span the full width');
+
+    await page.setViewportSize({ width: 1099, height: 800 });
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.workbench-page')).gridTemplateColumns.split(' ').length === 1);
+    const narrow = await boxes();
+    assert.ok(Math.abs(narrow.next.left - narrow.schedule.left) < 2 && Math.abs(narrow.schedule.left - narrow.tasks.left) < 2, '1099px collapses to one column');
+    assert.ok(narrow.next.top < narrow.schedule.top && narrow.schedule.top < narrow.tasks.top, '1099px keeps new, schedule, tasks order');
+    console.log('1100/1099: workbench breakpoint passed');
+  } finally {
+    await page.close();
+  }
+}
+
 (async () => {
   if (output) await mkdir(output, { recursive: true });
   const port = Number(process.env.NEXT_WORKBENCH_LAYOUT_PORT || 18996);
@@ -213,6 +249,7 @@ async function verify(browser, live, size, viewport) {
     browser = await chromium.launch();
     await verify(browser, live, 'desktop', sizing.desktop);
     await verify(browser, live, 'mobile', sizing.mobile);
+    await verifyBreakpoint(browser, live);
   } finally {
     await browser?.close();
     live.stop();
