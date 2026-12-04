@@ -1,5 +1,7 @@
 # `/next` 分类、下载、AI、设置、飞牛同步与刮削整合
 
+> 2026-12-05 调整：`/next` 系统设置已移除“维护”标签；下方设置截图保留当时的界面记录。软件更新改在经典版 `#settings`，全局 `config.yml` 编辑界面已移除。
+
 ## 路由与导航
 
 `frontend/src/main.tsx` 将两条迁移 lane 接入现有 HashRouter。所有页面沿用同源会话，权限由 `user.role === 'admin'` 决定。
