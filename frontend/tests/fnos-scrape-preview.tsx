@@ -6,6 +6,7 @@ import { HashRouter, Link, NavLink, Route, Routes, useLocation } from 'react-rou
 import FnosBridge from '../src/pages/FnosBridge';
 import Organize from '../src/pages/Organize';
 import Workbench from '../src/pages/Workbench';
+import ScrapeChrome from '../src/pages/ScrapeChrome';
 import { client, useApi } from '../src/query';
 import type { User } from '../src/types';
 import '../src/style.css';
@@ -30,8 +31,10 @@ function Preview() {
     <aside className="sidebar">{brand}{nav}</aside><header className="mobile-header">{brand}</header>
     <main id="main-content" tabIndex={-1}><Routes>
       <Route path="/fnos-bridge" element={<FnosBridge canManage={canManage} />} />
-      <Route path="/scrape" element={<Workbench canManage={canManage} />} />
-      <Route path="/organize/:id?" element={<Workbench canManage={canManage} />} />
+      <Route element={<ScrapeChrome canManage={canManage} />}>
+        <Route path="/scrape" element={<Workbench canManage={canManage} />} />
+        <Route path="/organize/:id?" element={<Workbench canManage={canManage} />} />
+      </Route>
       <Route path="/task/:id" element={<Organize taskView />} />
     </Routes></main>
     <footer className="bottom-nav">{nav}</footer>
