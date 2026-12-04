@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { request } from '../api';
+import type { LibraryPosition } from '../library-position';
 import { libraryRequest, nextLibraryOffset, uniqueLibraryFilms } from '../library-url';
 import type { LibraryState } from '../library-url';
 import { Masonry } from '../Masonry';
@@ -9,9 +10,12 @@ import { masonryRowMargin } from '../masonry-layout';
 import type { TaskList } from '../types';
 import { Button, Failure, PosterCard, State } from '../ui';
 
-export function LibraryResults({ filters, clear }: { filters: LibraryState; clear: () => void }) {
+export function LibraryResults({ filters, clear, restore, onLoaded }: {
+  filters: LibraryState; clear: () => void; restore?: LibraryPosition; onLoaded: (count: number) => void;
+}) {
   const instance = useId();
   const tail = useRef<HTMLDivElement>(null);
+  const restored = useRef(false);
   const result = useInfiniteQuery({
     queryKey: [libraryRequest(filters), instance],
     initialPageParam: 0,
@@ -23,6 +27,26 @@ export function LibraryResults({ filters, clear }: { filters: LibraryState; clea
   const films = useMemo(() => data && uniqueLibraryFilms(data.pages), [data]);
   const latest = data?.pages.at(-1);
   const filtered = Boolean(filters.query) || filters.group !== null;
+
+  useEffect(() => { if (films) onLoaded(films.length); }, [films, onLoaded]);
+
+  useEffect(() => {
+    if (!restore || !films || restored.current) return;
+    if (films.length < restore.count) {
+      // Rebuild the saved range one page at a time; the list query itself remains per-visit.
+      if (hasNextPage && !isFetching && !isFetchingNextPage && !isError) void fetchNextPage({ cancelRefetch: false });
+      return;
+    }
+    let inner = 0;
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => {
+        restored.current = true;
+        const max = Math.max(0, document.scrollingElement!.scrollHeight - window.innerHeight);
+        window.scrollTo(0, Math.min(restore.y, max));
+      });
+    });
+    return () => { cancelAnimationFrame(outer); cancelAnimationFrame(inner); };
+  }, [fetchNextPage, films, hasNextPage, isError, isFetching, isFetchingNextPage, restore]);
 
   useEffect(() => {
     const node = tail.current;

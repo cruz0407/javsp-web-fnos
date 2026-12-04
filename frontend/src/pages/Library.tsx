@@ -1,7 +1,8 @@
-import { useLayoutEffect } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { FormEvent } from 'react';
 import { FolderInput, Search } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { readLibraryPosition, writeLibraryPosition } from '../library-position';
 import { groups, libraryRequest, parseLibrary, sorts } from '../library-url';
 import { Button, Header } from '../ui';
 import { LibraryCategories } from './LibraryCategories';
@@ -31,13 +32,58 @@ function libraryParams(params: URLSearchParams, values: Record<string, string | 
 
 export default function Library() {
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
   const filters = parseLibrary(params);
   const category = filters.by;
   const selected = category && filters.group !== null;
   const all = { search: libraryParams(params, { by: null, group: null, label: null }).toString() };
   const resultKey = libraryRequest(filters);
+  // The history entry owns its browsing position, so a shared or freshly opened link starts at the top.
+  const entryHash = `#/library${location.search}`;
+  const lastEntry = useRef({ key: location.key, search: location.search });
+  const position = useMemo(() => {
+    // Search/sort replacements reuse the history key; they must start from the top, not an older position for that key.
+    if (lastEntry.current.key === location.key && lastEntry.current.search !== location.search) return undefined;
+    return readLibraryPosition(location.key, location.search);
+  }, [location.key, location.search]);
+  const loaded = useRef(0);
+  const reportLoaded = useCallback((count: number) => {
+    loaded.current = count;
+    if (window.location.hash === entryHash) {
+      writeLibraryPosition(location.key, { hash: location.search, y: window.scrollY, count });
+    }
+  }, [entryHash, location.key, location.search]);
 
-  useLayoutEffect(() => { window.scrollTo(0, 0); }, [resultKey, category]);
+  useLayoutEffect(() => {
+    lastEntry.current = { key: location.key, search: location.search };
+  }, [location.key, location.search]);
+
+  useLayoutEffect(() => {
+    if (!position) window.scrollTo(0, 0);
+  }, [resultKey, category, position]);
+
+  useEffect(() => {
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    let frame = 0;
+    const save = () => {
+      frame = 0;
+      // Router transitions update the hash before the old route unmounts; do not record their scroll reset.
+      if (window.location.hash === entryHash) writeLibraryPosition(location.key, { hash: location.search, y: window.scrollY, count: loaded.current });
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(save); };
+    window.addEventListener('scroll', schedule, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', schedule);
+      cancelAnimationFrame(frame);
+    };
+  }, [entryHash, location.key, location.search]);
+
+  // A layout cleanup runs before the router and Layout scroll the next page into place.
+  useLayoutEffect(() => () => {
+    if (window.location.hash === entryHash) {
+      writeLibraryPosition(location.key, { hash: location.search, y: window.scrollY, count: loaded.current });
+    }
+  }, [entryHash, location.key, location.search]);
 
   function update(values: Record<string, string | null>, replace = false) {
     setParams(libraryParams(params, values), { replace });
@@ -62,7 +108,7 @@ export default function Library() {
           {Object.entries(sorts).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
         </select></label>
       </div>
-      <LibraryResults key={resultKey} filters={filters} clear={clear} />
+      <LibraryResults key={`${location.key}:${resultKey}`} filters={filters} clear={clear} restore={position} onLoaded={reportLoaded} />
     </>}
   </>;
 }
