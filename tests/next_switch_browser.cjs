@@ -84,7 +84,7 @@ async function verify(browser, live, size, viewport) {
     await page.getByRole('link', { name: '刮削预设', exact: true }).click();
     await heading('刮削预设').waitFor();
     assert.equal(new URL(page.url()).hash, '#/presets');
-    await page.getByRole('link', { name: '返回工作台', exact: true }).click();
+    await page.getByRole('link', { name: '工作台', exact: true }).click();
     await heading('整理与刮削').waitFor();
     assert.equal(new URL(page.url()).hash, '#/scrape');
     await page.getByRole('link', { name: '刮削预设', exact: true }).click();
@@ -115,7 +115,7 @@ async function verify(browser, live, size, viewport) {
     await page.goto(`${live.url}/#/scrape?tab=crawlers`);
     await heading('资料来源').waitFor();
     assert.equal(new URL(page.url()).hash, '#/crawlers');
-    await page.getByRole('link', { name: '返回工作台', exact: true }).click();
+    await page.getByRole('link', { name: '工作台', exact: true }).click();
     await heading('整理与刮削').waitFor();
     await page.goto(`${live.url}/#/crawlers`);
     await heading('资料来源').waitFor();

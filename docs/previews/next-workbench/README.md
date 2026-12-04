@@ -1,6 +1,6 @@
 # `/next` 整理与刮削单页工作台
 
-`/next#/organize` 与 `/next#/scrape` 现在共用同一页顺序滚动：新建与检查（1）、定时同步（2，管理员）、任务与进度（3）。刮削预设与资料来源已从工作台移出，分别使用 `/presets`、`/crawlers` 独立页；旧 `?tab=presets|crawlers` 深链会跳转到独立页，`?tab=automation|tasks` 仍滚动到工作台区块。本目录截图记录拆分前的单页版本，拆分后的验收见 [`../next-workbench-split/`](../next-workbench-split/)。
+`/next#/organize` 与 `/next#/scrape` 现在共用同一页顺序滚动：新建与检查（1）、定时同步（2，管理员）、任务与进度（3）。刮削预设与资料来源已从工作台移出，分别使用 `/presets`、`/crawlers` 独立页；旧 `?tab=presets|crawlers` 深链会跳转到独立页，`?tab=automation|tasks` 仍滚动到工作台区块。本目录截图记录拆分前的单页版本，后续验收见 [`../next-workbench-split/`](../next-workbench-split/) 与 [`../next-workbench-layout-v2/`](../next-workbench-layout-v2/)。
 
 ## 覆盖范围
 

@@ -5,7 +5,7 @@ const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '../frontend/node_modules/playwright');
 
 const root = path.resolve(__dirname, '..');
-const output = process.env.NEXT_WORKBENCH_SPLIT_SCREENSHOTS && path.resolve(root, process.env.NEXT_WORKBENCH_SPLIT_SCREENSHOTS);
+const output = process.env.NEXT_WORKBENCH_LAYOUT_SCREENSHOTS && path.resolve(root, process.env.NEXT_WORKBENCH_LAYOUT_SCREENSHOTS);
 const sizing = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } };
 const password = 'javsp-local-preview';
 
@@ -36,7 +36,11 @@ async function verify(browser, live, size, viewport) {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const heading = name => page.getByRole('heading', { name, exact: true }).first();
+  const tabs = () => page.getByRole('navigation', { name: '刮削模块' });
   const hash = () => new URL(page.url()).hash;
+  async function activeTab(label) {
+    assert.equal(await tabs().getByRole('link', { name: label, exact: true }).getAttribute('aria-current'), 'page');
+  }
   async function shot(name) {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width, `${name} overflows ${size}`);
     if (output) await page.screenshot({ path: path.join(output, `${size}-${name}.png`), animations: 'disabled' });
@@ -51,19 +55,23 @@ async function verify(browser, live, size, viewport) {
 
   try {
     await login('preview-admin');
-    for (const [route, title, expected] of [
-      ['/presets', '刮削预设', '#/presets'],
-      ['/crawlers', '资料来源', '#/crawlers'],
-      ['/scrape?tab=tasks', '任务与进度', '#/scrape?tab=tasks'],
+    for (const [route, title, expected, active] of [
+      ['/presets', '刮削预设', '#/presets', '刮削预设'],
+      ['/crawlers', '资料来源', '#/crawlers', '资料来源'],
+      ['/scrape?tab=tasks', '任务与进度', '#/scrape?tab=tasks', '工作台'],
     ]) {
       await page.goto(live.url + route);
+      await heading('整理与刮削').waitFor();
       await heading(title).waitFor();
       assert.equal(hash(), expected, `${route} boots the React page at ${expected}`);
+      assert.equal(await tabs().getByRole('link').count(), 3);
+      await activeTab(active);
     }
     const classic = await page.request.get(`${live.url}/classic`);
     assert.match(await classic.text(), /data-view="scrape"/);
     assert.equal((await page.request.get(`${live.url}/api/not-a-route`)).status(), 404);
     assert.equal((await page.request.get(`${live.url}/assets/next/app.js`)).status(), 200);
+
     await page.goto(`${live.url}/#/scrape`);
     await heading('整理与刮削').waitFor();
     await page.getByRole('heading', { name: '新建与检查', exact: true }).waitFor();
@@ -71,9 +79,29 @@ async function verify(browser, live, size, viewport) {
     assert.deepEqual(sections, ['workbench-new', 'workbench-schedule', 'workbench-tasks']);
     assert.equal(await page.getByRole('region', { name: '刮削预设' }).count(), 0);
     assert.equal(await page.getByRole('region', { name: '资料来源' }).count(), 0);
-    assert.equal(await page.getByRole('link', { name: '刮削预设', exact: true }).count(), 1);
-    assert.equal(await page.getByRole('link', { name: '资料来源', exact: true }).count(), 1);
-    await shot('01-workbench-new');
+    assert.equal(await tabs().getByRole('link').count(), 3);
+    await activeTab('工作台');
+
+    const layout = await page.evaluate(() => {
+      const box = id => {
+        const rect = document.getElementById(id).getBoundingClientRect();
+        return { top: rect.top, left: rect.left, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height };
+      };
+      return { next: box('workbench-new'), schedule: box('workbench-schedule'), tasks: box('workbench-tasks') };
+    });
+    if (viewport.width >= 1100) {
+      assert.ok(Math.abs(layout.next.top - layout.schedule.top) < 2, 'new/check and schedule share the first row');
+      assert.ok(layout.schedule.left > layout.next.left + layout.next.width - 2, 'schedule sits to the right of new/check');
+      assert.ok(Math.abs(layout.tasks.left - layout.next.left) < 2, 'tasks start at the content edge');
+      assert.ok(Math.abs(layout.tasks.right - layout.schedule.right) < 2, 'tasks span the full workbench width');
+      assert.ok(layout.tasks.top >= Math.max(layout.next.bottom, layout.schedule.bottom) - 1, 'tasks sit below both first-row sections');
+    } else {
+      assert.ok(Math.abs(layout.next.left - layout.schedule.left) < 2, 'new/check and schedule stack in one column');
+      assert.ok(Math.abs(layout.schedule.left - layout.tasks.left) < 2, 'tasks stack in the same column');
+      assert.ok(layout.next.top < layout.schedule.top && layout.schedule.top < layout.tasks.top, 'single-column order is new, schedule, tasks');
+    }
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shot('01-workbench-layout');
 
     await page.getByLabel('源路径').fill(`${live.fixture}/incoming`);
     await page.getByRole('button', { name: '检查路径' }).click();
@@ -83,28 +111,34 @@ async function verify(browser, live, size, viewport) {
     await shot('02-workbench-check');
 
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.getByRole('link', { name: '刮削预设', exact: true }).click();
+    const chrome = await page.locator('.page-heading').first().elementHandle();
+    await tabs().getByRole('link', { name: '刮削预设', exact: true }).click();
+    await heading('整理与刮削').waitFor();
     await heading('刮削预设').waitFor();
     assert.equal(hash(), '#/presets');
-    await page.getByRole('link', { name: '返回工作台', exact: true }).waitFor();
+    assert.equal(await chrome.evaluate(node => node.isConnected && document.querySelector('.page-heading') === node), true,
+      'title and tab bar stay mounted while the content switches');
+    await activeTab('刮削预设');
     await page.getByLabel('预设名称').waitFor();
     await shot('03-presets');
-    await page.getByRole('link', { name: '返回工作台', exact: true }).click();
-    await heading('整理与刮削').waitFor();
+    await tabs().getByRole('link', { name: '工作台', exact: true }).click();
+    await page.getByRole('heading', { name: '新建与检查', exact: true }).waitFor();
     assert.equal(hash(), '#/scrape');
 
-    await page.getByRole('link', { name: '刮削预设', exact: true }).click();
+    await tabs().getByRole('link', { name: '刮削预设', exact: true }).click();
     await heading('刮削预设').waitFor();
     await page.goBack();
-    await heading('整理与刮削').waitFor();
+    await page.getByRole('heading', { name: '新建与检查', exact: true }).waitFor();
 
-    await page.getByRole('link', { name: '资料来源', exact: true }).click();
+    await tabs().getByRole('link', { name: '资料来源', exact: true }).click();
+    await heading('整理与刮削').waitFor();
     await heading('资料来源').waitFor();
     assert.equal(hash(), '#/crawlers');
+    await activeTab('资料来源');
     await page.getByRole('button', { name: '新建自定义爬虫', exact: true }).waitFor();
     await shot('04-sources');
-    await page.getByRole('link', { name: '返回工作台', exact: true }).click();
-    await heading('整理与刮削').waitFor();
+    await tabs().getByRole('link', { name: '工作台', exact: true }).click();
+    await page.getByRole('heading', { name: '新建与检查', exact: true }).waitFor();
 
     for (const [route, title, expected] of [
       ['#presets', '刮削预设', '#presets'],
@@ -119,11 +153,12 @@ async function verify(browser, live, size, viewport) {
       ['#/scrape?tab=tasks', '任务与进度', '#/scrape?tab=tasks'],
     ]) {
       await page.goto(`${live.url}/${route}`);
+      await heading('整理与刮削').waitFor();
       await heading(title).waitFor();
       assert.equal(hash(), expected, `${route} redirects to ${expected}`);
     }
 
-    const ruleName = `拆分验证 ${size} ${Date.now()}`;
+    const ruleName = `布局验证 ${size} ${Date.now()}`;
     await page.goto(`${live.url}/#/scrape?tab=automation`);
     await heading('定时同步').waitFor();
     const schedule = page.getByRole('region', { name: '定时同步' }).last();
@@ -151,16 +186,19 @@ async function verify(browser, live, size, viewport) {
     await login('preview');
     await page.goto(`${live.url}/#/scrape`);
     await heading('整理与刮削').waitFor();
-    assert.equal(await page.getByRole('link', { name: '刮削预设', exact: true }).count(), 1);
-    assert.equal(await page.getByRole('link', { name: '资料来源', exact: true }).count(), 0);
+    assert.equal(await tabs().getByRole('link').count(), 2);
+    assert.equal(await tabs().getByRole('link', { name: '资料来源', exact: true }).count(), 0);
+    assert.equal(await page.locator('#workbench-schedule').count(), 0);
     await page.goto(`${live.url}/#/crawlers`);
+    await heading('整理与刮削').waitFor();
     await heading('权限不足').waitFor();
     await page.goto(`${live.url}/#/presets`);
+    await heading('整理与刮削').waitFor();
     await heading('刮削预设').waitFor();
     assert.equal(await page.getByRole('button', { name: '保存预设', exact: true }).count(), 0);
 
     assert.deepEqual(errors, []);
-    console.log(`${size}: three-section workbench, separate preset/source pages, legacy routes and operator permissions passed`);
+    console.log(`${size}: shared chrome, responsive workbench layout, tab switching, legacy routes and operator permissions passed`);
   } finally {
     await page.close();
   }
@@ -168,7 +206,7 @@ async function verify(browser, live, size, viewport) {
 
 (async () => {
   if (output) await mkdir(output, { recursive: true });
-  const port = Number(process.env.NEXT_WORKBENCH_SPLIT_PORT || 18996);
+  const port = Number(process.env.NEXT_WORKBENCH_LAYOUT_PORT || 18996);
   const live = await start(port);
   let browser;
   try {

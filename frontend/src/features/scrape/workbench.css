@@ -1,5 +1,5 @@
 .workbench-page { display: grid; gap: 26px; max-width: 1180px; }
-.workbench-section { display: grid; gap: 12px; scroll-margin-top: 18px; }
+.workbench-section { display: grid; gap: 12px; min-width: 0; scroll-margin-top: 18px; }
 .workbench-section-head { display: flex; align-items: flex-start; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .workbench-section-head > div { display: grid; gap: 4px; min-width: 0; }
 .workbench-section-head h2 { font-size: 20px; }
@@ -9,7 +9,6 @@
   background: var(--selected); border: 1px solid #6b4139; color: var(--accent); font-weight: 700;
 }
 .workbench-form { max-width: 980px; }
-.workbench-links { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .schedule-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: start; }
 .schedule-row > .button:last-child { min-height: 34px; padding-inline: 10px; }
 .schedule-runs { display: grid; gap: 7px; padding: 0; list-style: none; }
@@ -18,11 +17,19 @@
 .scrape-progress summary { width: fit-content; }
 .scrape-image-list { margin: 5px 0 0; padding-left: 20px; line-height: 1.65; }
 .scrape-image-list li::marker { color: var(--muted); }
+@media (min-width: 1100px) {
+  .workbench-page.has-schedule {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); column-gap: 22px; row-gap: 26px; align-items: start;
+  }
+  .workbench-page.has-schedule > #workbench-new { grid-column: 1; grid-row: 1; }
+  .workbench-page.has-schedule > #workbench-schedule { grid-column: 2; grid-row: 1; }
+  .workbench-page.has-schedule > #workbench-tasks { grid-column: 1 / -1; grid-row: 2; }
+  .workbench-page.has-schedule #workbench-schedule .preset-layout { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 700px) {
   .workbench-page { gap: 20px; }
   .workbench-section-head { gap: 9px; padding-bottom: 8px; }
   .workbench-section-head h2 { font-size: 18px; }
   .workbench-step { width: 28px; height: 28px; }
   .workbench-section { scroll-margin-top: 74px; }
-  .workbench-links { justify-content: flex-start; }
 }

@@ -14,6 +14,7 @@ const Library = lazy(() => import('./pages/Library'));
 const Film = lazy(() => import('./pages/Film'));
 const Organize = lazy(() => import('./pages/Organize'));
 const Workbench = lazy(() => import('./pages/Workbench'));
+const ScrapeChrome = lazy(() => import('./pages/ScrapeChrome'));
 const Presets = lazy(() => import('./pages/Presets'));
 const Sources = lazy(() => import('./pages/Sources'));
 const Explore = lazy(() => import('./pages/Explore'));
@@ -147,7 +148,12 @@ function App() {
       <Route index element={<Navigate to="/library" replace />} />
       <Route path="library" element={<Library />} />
       <Route path="film/:id" element={<Film />} />
-      <Route path="organize/:id?" element={<Workbench defaultTab="new" canManage={session.data.role === 'admin'} />} />
+      <Route element={<ScrapeChrome canManage={session.data.role === 'admin'} />}>
+        <Route path="organize/:id?" element={<Workbench canManage={session.data.role === 'admin'} />} />
+        <Route path="scrape" element={<Workbench canManage={session.data.role === 'admin'} />} />
+        <Route path="presets" element={<Presets canManage={session.data.role === 'admin'} />} />
+        <Route path="crawlers" element={<Sources canManage={session.data.role === 'admin'} />} />
+      </Route>
       <Route path="task/:id" element={<Organize taskView />} />
       <Route path="discover" element={<Explore />} />
       <Route path="rankings" element={<Explore ranked />} />
@@ -157,9 +163,6 @@ function App() {
       <Route path="ai-scrape" element={<Assistant canManage={session.data.role === 'admin'} />} />
       <Route path="settings" element={<Settings user={session.data} />} />
       <Route path="fnos-bridge" element={<FnosBridge canManage={session.data.role === 'admin'} />} />
-      <Route path="scrape" element={<Workbench defaultTab="tasks" canManage={session.data.role === 'admin'} />} />
-      <Route path="presets" element={<Presets canManage={session.data.role === 'admin'} />} />
-      <Route path="crawlers" element={<Sources canManage={session.data.role === 'admin'} />} />
       <Route path="automation" element={<Navigate to="/scrape?tab=automation" replace />} />
       <Route path="crawler-config" element={<Navigate to="/crawlers" replace />} />
       <Route path="auto-scrape" element={<Navigate to="/scrape?tab=automation" replace />} />
