@@ -1,7 +1,7 @@
 import type { Task } from '../../types';
 
-/** Rows of six keep the gallery scannable before the reader asks for every still. */
-export const stillPreviewLimit = 6;
+/** Two rows of four keep the gallery scannable before the reader asks for every still. */
+export const stillPreviewLimit = 8;
 
 export const stillCount = (task: Pick<Task, 'fanart_count'>) => Math.max(0, Math.trunc(Number(task.fanart_count) || 0));
 

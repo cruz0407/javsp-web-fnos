@@ -10,12 +10,12 @@ void test('still count ignores missing and invalid values', () => {
   assert.equal(stillCount({ fanart_count: 7.9 }), 7);
 });
 
-void test('the gallery previews six stills and expands to the full count', () => {
-  assert.equal(stillPreviewLimit, 6);
+void test('the gallery previews eight stills and expands to the full count', () => {
+  assert.equal(stillPreviewLimit, 8);
   assert.equal(visibleStillCount(0, false), 0);
   assert.equal(visibleStillCount(3, false), 3);
-  assert.equal(visibleStillCount(6, false), 6);
-  assert.equal(visibleStillCount(7, false), 6);
+  assert.equal(visibleStillCount(8, false), 8);
+  assert.equal(visibleStillCount(9, false), 8);
   assert.equal(visibleStillCount(9, true), 9);
 });
 
