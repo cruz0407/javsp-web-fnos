@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
+const { createHash } = require('node:crypto');
 const { mkdir, readFile } = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '../frontend/node_modules/playwright');
@@ -88,6 +89,8 @@ async function adminFlow(browser, live, size, viewport, mobile) {
     assert.ok(body.includes('缺少文件'), 'missing-file fixture is shown');
     assert.ok(body.includes('目录缺失'), 'orphan config is shown');
     assert.ok(!body.includes('preview-secret-value'), 'stored secret is not rendered');
+    assert.ok(!body.includes('preview-json-token'), 'opaque JSON token is not rendered');
+    assert.ok(!body.includes('https://example.invalid/chart'), 'opaque JSON value is not rendered');
     await shot(page, `${size}-plugin-list`, viewport);
 
     const settings = await openEditor(page, '示例设置插件');
@@ -127,8 +130,10 @@ async function adminFlow(browser, live, size, viewport, mobile) {
     assert.deepEqual(config.other_plugin, { metadata: true, settings: { token: 'other-secret' } });
     assert.deepEqual(config.example_json, mobile
       ? { metadata: false, ranking: false, actor_movies: false, network: false,
-          settings: { feed: 'https://example.invalid/new', note: '新 JSON 配置' } }
-      : { ranking: false, settings: { feed: 'https://example.invalid/chart', note: '旧 JSON 配置' } });
+          settings: { feed: 'https://example.invalid/chart', note: '新 JSON 配置',
+                      token: 'browser-json-token' } }
+      : { ranking: false, settings: { feed: 'https://example.invalid/chart', note: '旧 JSON 配置',
+                                      token: 'preview-json-token' } });
 
     await page.reload();
     await page.getByRole('heading', { name: '系统设置', exact: true }).waitFor();
@@ -141,14 +146,41 @@ async function adminFlow(browser, live, size, viewport, mobile) {
 
     const json = await openEditor(page, '示例 JSON 插件');
     const editor = json.getByLabel('插件设置 JSON', { exact: true });
-    assert.ok((await editor.inputValue()).includes(mobile ? 'https://example.invalid/new' : 'https://example.invalid/chart'));
-    await editor.fill(JSON.stringify({ feed: 'https://example.invalid/new', note: mobile ? '手机 JSON' : '新 JSON 配置' }, null, 2));
+    assert.equal(await editor.inputValue(), '{}');
+    assert.ok(!(await json.innerText()).includes('preview-json-token'));
+    assert.ok(!(await json.innerText()).includes('https://example.invalid/chart'));
+
+    const note = mobile ? '手机 JSON' : '新 JSON 配置';
+    await editor.fill(JSON.stringify({ note }, null, 2));
     await json.getByRole('button', { name: '保存插件配置', exact: true }).click();
     await page.getByRole('status').filter({ hasText: '已保存，下一次插件调用生效。' }).waitFor();
-    const updated = await jsonConfig(live.fixture);
-    assert.deepEqual(updated.example_json.settings,
-      { feed: 'https://example.invalid/new', note: mobile ? '手机 JSON' : '新 JSON 配置' });
-    assert.equal(updated.example_json.ranking, false);
+    const afterNote = await jsonConfig(live.fixture);
+    assert.deepEqual(afterNote.example_json.settings, {
+      feed: 'https://example.invalid/chart', note,
+      token: mobile ? 'browser-json-token' : 'preview-json-token',
+    });
+    assert.equal(afterNote.example_settings.settings.api_key, mobile ? 'mobile-secret-value' : 'browser-secret-value');
+    assert.deepEqual(afterNote.other_plugin, { metadata: true, settings: { token: 'other-secret' } });
+
+    const nextToken = mobile ? 'mobile-json-token' : 'browser-json-token';
+    assert.equal(await editor.inputValue(), '{}');
+    await editor.fill(JSON.stringify({ token: nextToken }, null, 2));
+    await json.getByRole('button', { name: '保存插件配置', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: '已保存，下一次插件调用生效。' }).waitFor();
+    const afterToken = await jsonConfig(live.fixture);
+    assert.deepEqual(afterToken.example_json.settings, {
+      feed: 'https://example.invalid/chart', note, token: nextToken,
+    });
+    assert.ok(!(await page.locator('body').innerText()).includes(nextToken));
+    const marker = createHash('sha256').update(nextToken).digest('hex').slice(0, 8);
+    const detailResponse = await page.request.get(`${live.url}/api/sakura/plugins/example_json`);
+    const detailText = await detailResponse.text();
+    assert.ok(!detailText.includes(nextToken), 'detail response does not echo the new token');
+    const detail = JSON.parse(detailText);
+    assert.equal(detail.settings_hidden, true);
+    assert.deepEqual(detail.settings, {});
+    assert.equal(detail.settings_summary.field_count, 3);
+    assert.ok(detail.diagnostics.boards[0].name.includes(marker), 'next plugin call received the explicit token');
 
     assert.deepEqual(errors, []);
   } finally {

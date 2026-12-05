@@ -1,6 +1,7 @@
 """Admin web configuration for mounted SakuraMedia plugins."""
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -40,15 +41,19 @@ def register(context):
 '''
 
 JSON_PLUGIN = '''
+import hashlib
+
 from src.plugins import (PluginExtension, PluginRankingBoard, PluginRankingSource,
                          PluginRegistration)
 
 
 def register(context):
+    token = str(context.settings.get('token') or '')
+    marker = hashlib.sha256(token.encode()).hexdigest()[:8] if token else 'none'
     return PluginRegistration(
         plugin_id='json_plugin', display_name='JSON Plugin', version='0.5',
         extensions=(PluginExtension(key='discovery.ranking_source', data=PluginRankingSource(
-            source_key='json', name='JSON',
+            source_key='json', name=f'JSON-{marker}',
             boards=[PluginRankingBoard(key='board', name='Board', supported_periods=['all'],
                                        fetch_numbers=lambda period: ['TEST-002'])])),))
 '''
@@ -122,7 +127,8 @@ def seed_config(host):
         },
         'json_plugin': {
             'ranking': False,
-            'settings': {'feed': 'https://example.invalid/chart', 'note': 'old'},
+            'settings': {'feed': 'https://example.invalid/chart', 'note': 'old',
+                         'token': 'json-secret-token'},
         },
         'other_plugin': {'metadata': True, 'settings': {'token': 'other-secret'}},
     }), encoding='utf8')
@@ -223,7 +229,9 @@ def test_save_readback_keeps_other_entries_and_takes_effect(client, host):
         'label': 'New', 'limit': 9, 'mode': 'full', 'api_key': 'new-secret', 'legacy': 'keep',
     }
     assert on_disk['json_plugin'] == {
-        'ranking': False, 'settings': {'feed': 'https://example.invalid/chart', 'note': 'old'},
+        'ranking': False,
+        'settings': {'feed': 'https://example.invalid/chart', 'note': 'old',
+                     'token': 'json-secret-token'},
     }
     assert on_disk['other_plugin'] == {'metadata': True, 'settings': {'token': 'other-secret'}}
 
@@ -298,21 +306,64 @@ def test_unregistered_compatible_plugin_can_be_configured_but_incompatible_canno
     assert '插件不兼容' in response.json()['detail']
 
 
-def test_json_object_editor_replaces_plugin_specific_settings(client, host):
+def test_json_object_editor_hides_values_and_merges_updates(client, host):
+    add_settings_plugin(host)
     add_json_plugin(host)
     seed_config(host)
     detail = get_detail(client, 'json_plugin')
     assert detail['settings_schema'] is None
     assert detail['sensitive'] == []
-    assert detail['settings'] == {'feed': 'https://example.invalid/chart', 'note': 'old'}
+    assert detail['settings'] == {}
+    assert detail['settings_hidden'] is True
+    assert detail['settings_summary']['field_count'] == 3
+    assert detail['settings_summary']['types'] == {'string': 3}
+    assert 'json-secret-token' not in json.dumps(detail)
+    assert 'https://example.invalid/chart' not in json.dumps(detail)
+    listing = client.get('/api/sakura/plugins').json()
+    assert 'json-secret-token' not in json.dumps(listing)
 
     response = client.put('/api/sakura/plugins/json_plugin', json={
         'revision': detail['revision'], 'ranking': False, 'settings_mode': 'replace',
-        'settings': {'feed': 'https://example.invalid/new'},
+        'settings': {'feed': 'https://example.invalid/replaced'},
+    })
+    assert response.status_code == 422
+    assert '只能合并' in response.json()['detail']
+    unchanged = json.loads(host.config.read_text(encoding='utf8'))['json_plugin']['settings']
+    assert unchanged == {'feed': 'https://example.invalid/chart', 'note': 'old',
+                         'token': 'json-secret-token'}
+
+    revision = get_detail(client, 'json_plugin')['revision']
+    response = client.put('/api/sakura/plugins/json_plugin', json={
+        'revision': revision, 'ranking': False, 'settings_mode': 'merge',
+        'settings': {'note': 'updated'},
     })
     assert response.status_code == 200, response.text
+    assert 'json-secret-token' not in json.dumps(response.json())
+    stored = json.loads(host.config.read_text(encoding='utf8'))
+    assert stored['json_plugin']['settings'] == {
+        'feed': 'https://example.invalid/chart', 'note': 'updated',
+        'token': 'json-secret-token',
+    }
+    assert stored['settings_plugin']['settings']['api_key'] == 'old-secret'
+    assert stored['other_plugin'] == {'metadata': True, 'settings': {'token': 'other-secret'}}
+
+    revision = get_detail(client, 'json_plugin')['revision']
+    response = client.put('/api/sakura/plugins/json_plugin', json={
+        'revision': revision, 'ranking': False, 'settings_mode': 'merge',
+        'settings': {'token': 'new-json-token'},
+    })
+    assert response.status_code == 200, response.text
+    assert 'new-json-token' not in json.dumps(response.json())
     stored = json.loads(host.config.read_text(encoding='utf8'))['json_plugin']['settings']
-    assert stored == {'feed': 'https://example.invalid/new'}
+    assert stored == {'feed': 'https://example.invalid/chart', 'note': 'updated',
+                      'token': 'new-json-token'}
+
+    marker = hashlib.sha256(b'new-json-token').hexdigest()[:8]
+    described = host.describe('json_plugin')
+    assert described['boards'][0]['name'] == f'JSON-{marker} · Board'
+    refreshed = get_detail(client, 'json_plugin')
+    assert 'new-json-token' not in json.dumps(refreshed)
+    assert refreshed['settings'] == {} and refreshed['settings_hidden'] is True
 
 
 def test_stale_revision_is_rejected(client, host):

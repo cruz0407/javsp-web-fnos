@@ -2,9 +2,10 @@
 
 ## 基线与分支
 
-- 基线：`main` `02193217923911ce7a0d73d4d4b31918480df189`（本地与 `origin/main` 一致）。
-- 功能分支：`feat/sakuramedia-plugin-settings`。
-- 功能提交：`5470134ff3c2969ad57d135649d1968e1b158e11`。
+- 基线：`main` `357f9102a85cab4cf9276e12cdb3c91098543e56`（已合入插件管理）。
+- 安全修复分支：`fix/plugin-config-redaction`。
+- 功能提交：`5470134ff3c2969ad57d135649d1968e1b158e11`（已合入 main）。
+- 安全修复提交：以 worker_done 回传的远端 SHA 为准。
 - 未部署。
 
 ## 实现
@@ -14,7 +15,8 @@
 - 空挂载目录显示挂载路径、配置文件和必需文件 `manifest.json`、`__init__.py`。
 - 配置复用 `SakuraHost` 与现有 `sakura-plugins.json`，不改变插件运行语义，不引入市场、上传或运行时安装。
 - 能力开关按插件 `register` 声明校验；未声明的能力不能从 `false` 开启。联网权限单独保存。
-- 声明 `settings_model` 的插件按 JSON Schema 渲染表单；无字段声明的插件显示专属 JSON 对象编辑器。
+- 声明 `settings_model` 的插件按 JSON Schema 渲染表单；无字段声明的插件只显示空 JSON 编辑对象。
+- 无 `settings_model` 的插件不返回旧 JSON 原文，只返回字段数量与值类型摘要；旧值留在服务端。提交时按合并处理，留空或未填字段保留，只有显式提交的字段更新；`settings_mode: "replace"` 对该类插件返回 `422`。
 - `SecretStr`、`writeOnly: true` 或 `format: password` 字段不回传浏览器。留空或省略保留已有值，填写后替换。无法加载的插件隐藏现有设置，保存时按合并方式保留未显示字段。
 - 保存使用修订号（配置文件 SHA-256）做并发检查，原子替换写入，Unix 下临时文件权限 `0600`。
 - 保留其他插件条目、未显示字段和旧配置。
@@ -85,6 +87,7 @@
   "revision": "346f9d073303a4dbc35e21202ab8c61d2c2206bc9fcd6aa0e37b6fe26692f9d8",
   "settings": {"label": "Legacy", "limit": 7, "legacy": "keep"},
   "settings_hidden": false,
+  "settings_summary": {"field_count": 4, "types": {"string": 3, "integer": 1}},
   "sensitive": ["api_key"],
   "sensitive_set": ["api_key"],
   "settings_schema": {
@@ -101,6 +104,22 @@
 ```
 
 `api_key` 不出现在 `settings` 中；`sensitive_set` 只说明已保存该字段。插件无法加载或目录缺失时 `settings_hidden: true`，不返回现有设置值。
+
+无 `settings_model` 的插件不返回旧 JSON 原文：
+
+```json
+{
+  "id": "example_json",
+  "settings": {},
+  "settings_hidden": true,
+  "settings_summary": {"field_count": 3, "types": {"string": 3}},
+  "settings_schema": null,
+  "sensitive": [],
+  "sensitive_set": []
+}
+```
+
+响应中的 `settings_summary` 只包含字段数量和类型计数，不包含字段名或值。
 
 ### `PUT /api/sakura/plugins/{plugin_id}`
 
@@ -123,9 +142,9 @@
 }
 ```
 
-- `settings_mode: "merge"`：合并现有设置，保留表单未显示的字段；适合有字段声明的表单。
-- `settings_mode: "replace"`：用提交对象替换 `settings`；适合无字段声明的 JSON 编辑器。
-- 敏感字段省略或传空字符串时保留旧值；传非空值替换。
+- `settings_mode: "merge"`：合并现有设置，保留未提交字段；适合有字段声明的表单和无字段声明插件的 JSON 编辑器。
+- `settings_mode: "replace"`：仅用于有字段声明且 schema 可用的插件；无 `settings_model` 的插件会返回 `422`，避免清空未编辑字段。
+- 敏感字段省略或传空字符串时保留旧值；传非空值替换。无字段声明插件的现有值不在读取响应中出现，显式提交字段后按合并保存。
 - 未声明能力不能开启；字段类型、枚举和插件自定义模型由插件 `settings_model` 校验。
 - 修订号不一致返回 `409`，提示刷新后重试。
 
@@ -159,7 +178,8 @@ python -m pytest -q tests/test_sakura_plugin_api.py tests/test_sakura_plugins.py
 - 普通账号 `403`、匿名 `401`。
 - 敏感字段不回传；留空保留；显式替换。
 - 其他插件条目、未显示设置字段保留。
-- 字段类型错误、未声明能力、非法插件 ID、无字段插件的 JSON 对象替换。
+- 字段类型错误、未声明能力、非法插件 ID、无字段插件的 JSON 对象合并。
+- 带测试令牌的无字段插件：列表/详情/保存/刷新响应均不含令牌或旧 JSON 值；留空保存保留令牌与普通字段；显式更新令牌后下一次 `describe` 生效；`replace` 被拒绝。
 - 过期修订号 `409`。
 
 4 个跳过项为 Linux 地址空间/文件系统隔离测试，当前 Windows 工作区无法执行。

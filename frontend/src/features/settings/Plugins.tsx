@@ -27,8 +27,10 @@ type PluginList = {
 };
 type PluginDetail = PluginSummary & {
   revision: string; root: string; config_file: string; required_files: string[];
-  settings: Record<string, unknown>; settings_hidden: boolean; sensitive: string[];
-  sensitive_set: string[]; settings_schema: SettingsSchema | null; settings_errors: SettingsError[];
+  settings: Record<string, unknown>; settings_hidden: boolean;
+  settings_summary: { field_count: number; types: Record<string, number> };
+  sensitive: string[]; sensitive_set: string[];
+  settings_schema: SettingsSchema | null; settings_errors: SettingsError[];
 };
 type SaveResult = { ok: boolean; revision: string; config: Flags };
 
@@ -169,14 +171,14 @@ function PluginForm({ detail, onSaved }: { detail: PluginDetail; onSaved: () => 
   async function save() {
     await put<SaveResult>(`${path}/${segment(detail.id)}`, payload());
     setSecrets({});
-    if (!hasSchema) setJsonText(JSON.stringify(JSON.parse(jsonText || '{}'), null, 2));
+    if (!hasSchema) setJsonText(detail.settings_hidden ? '{}' : JSON.stringify(JSON.parse(jsonText || '{}'), null, 2));
     await onSaved();
     return '已保存，下一次插件调用生效。';
   }
 
   return <div className="plugin-editor">
     {!detail.compatible && detail.error && <p className="error-text" role="alert">{detail.error}</p>}
-    {detail.settings_hidden && <p className="notice">插件当前无法加载，无法回传现有自定义设置。保存时只合并你填写的字段，未显示字段保持不变。</p>}
+    {detail.settings_hidden && <p className="notice">现有自定义设置不回传浏览器（{detail.settings_summary.field_count} 个字段）。留空或未填字段保留旧值，只有你显式填写的字段会更新。</p>}
     {detail.settings_errors.length > 0 && <div className="error-text" role="alert"><p>当前自定义设置未通过插件校验：</p><ul>
       {detail.settings_errors.map((item, index) => <li key={index}>{item.loc.join('.') || '设置'}：{item.msg}</li>)}
     </ul></div>}
@@ -222,7 +224,7 @@ function PluginForm({ detail, onSaved }: { detail: PluginDetail; onSaved: () => 
         </div>;
       })}
     </fieldset> : <fieldset className="plugin-fields"><legend>自定义设置</legend>
-      <p>该插件未声明设置字段，请直接编辑插件专属 JSON 对象。</p>
+      <p>该插件未声明设置字段。现有值不会回传浏览器，请只填写要新增或更新的 JSON 字段；未填写字段和旧值保留。</p>
       <label>插件设置 JSON
         <textarea aria-label="插件设置 JSON" spellCheck={false} value={jsonText} onChange={event => setJsonText(event.currentTarget.value)} />
       </label>

@@ -402,16 +402,20 @@ def register(context):
         'description': '未声明设置字段，使用插件专属 JSON 对象编辑。',
     }, ensure_ascii=False), encoding='utf-8')
     (json_package / '__init__.py').write_text('''
+import hashlib
+
 from src.plugins import (PluginExtension, PluginRankingBoard, PluginRankingSource,
                          PluginRegistration)
 
 
 def register(context):
+    token = str(context.settings.get('token') or '')
+    marker = hashlib.sha256(token.encode()).hexdigest()[:8] if token else 'none'
     return PluginRegistration(
         plugin_id='example_json', display_name='示例 JSON 插件', version='0.5.0',
         extensions=(PluginExtension(key='discovery.ranking_source', data=PluginRankingSource(
             source_key='json', name='JSON 榜单',
-            boards=[PluginRankingBoard(key='monthly', name='月榜', supported_periods=['all'],
+            boards=[PluginRankingBoard(key='monthly', name=f'月榜-{marker}', supported_periods=['all'],
                                        fetch_numbers=lambda period: ['DEMO-002'])])),))
 ''', encoding='utf-8')
 
@@ -435,7 +439,8 @@ def register(context):
         },
         'example_json': {
             'ranking': False,
-            'settings': {'feed': 'https://example.invalid/chart', 'note': '旧 JSON 配置'},
+            'settings': {'feed': 'https://example.invalid/chart', 'note': '旧 JSON 配置',
+                         'token': 'preview-json-token'},
         },
         'other_plugin': {'metadata': True, 'settings': {'token': 'other-secret'}},
     }, ensure_ascii=False, indent=2), encoding='utf-8')

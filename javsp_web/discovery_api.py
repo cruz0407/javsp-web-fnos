@@ -110,6 +110,25 @@ def _settings_error_detail(exc):
     return '自定义设置无效' + ('：' + '；'.join(parts) if parts else '')
 
 
+def _settings_summary(settings):
+    types = {}
+    for value in settings.values():
+        if value is None:
+            kind = 'null'
+        elif isinstance(value, bool):
+            kind = 'boolean'
+        elif isinstance(value, (int, float)):
+            kind = 'number'
+        elif isinstance(value, list):
+            kind = 'array'
+        elif isinstance(value, dict):
+            kind = 'object'
+        else:
+            kind = 'string'
+        types[kind] = types.get(kind, 0) + 1
+    return {'field_count': len(settings), 'types': types}
+
+
 def inventory():
     items, _ = library.local_catalog()
     return Inventory(items)
@@ -184,10 +203,6 @@ def plugin_detail(plugin_id: str):
         public_settings = _public_settings(settings, sensitive)
         present = _present_secrets(settings, sensitive)
         hidden = False
-    elif status.get('mounted') and not status.get('error') and not manifest.get('settings_model'):
-        public_settings = dict(settings)
-        present = []
-        hidden = False
     else:
         public_settings = {}
         present = []
@@ -196,6 +211,7 @@ def plugin_detail(plugin_id: str):
             'revision': revision, 'root': str(plugin_host.root),
             'config_file': str(plugin_host.config), 'required_files': list(REQUIRED_FILES),
             'settings': public_settings, 'settings_hidden': hidden,
+            'settings_summary': _settings_summary(settings),
             'sensitive': sensitive, 'sensitive_set': present,
             'settings_schema': schema,
             'settings_errors': (prepared or {}).get('settings_errors') or []}

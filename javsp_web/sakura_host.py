@@ -336,6 +336,8 @@ class SakuraHost:
                     sensitive = prepared.get('sensitive') or []
                 except PluginError as exc:
                     prepare_error = str(exc)
+            if settings_mode == 'replace' and prepared is not None and prepared.get('schema') is None:
+                raise ValueError('插件未声明可校验的设置字段，保存只能合并')
             candidate = _merge_settings(existing_settings, settings, sensitive, settings_mode)
             if prepared is None:
                 if candidate != existing_settings or any(flags.values()):
