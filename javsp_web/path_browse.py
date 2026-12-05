@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from .scrape_status import directory_scraped, is_scraped
+from .scrape_status import directory_scrape_summary, is_scraped
 
 
 class PathBrowseError(RuntimeError):
@@ -59,8 +59,9 @@ def browse_directory(root: Path | str, requested: str, video_extensions: set[str
         except OSError:
             continue
         if is_dir:
+            scraped, unscraped = directory_scrape_summary(resolved, video_extensions)
             entries.append({"name": item.name, "path": display(resolved), "kind": "directory", "size": 0,
-                            "mtime": _mtime(resolved), "scraped": directory_scraped(resolved)})
+                            "mtime": _mtime(resolved), "scraped": scraped > 0, "unscraped": unscraped})
         elif resolved.is_file() and resolved.suffix.lower() in video_extensions:
             try:
                 size = resolved.stat().st_size

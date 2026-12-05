@@ -28,6 +28,7 @@ async function fixture() {
   await writeFile(path.join(pending, '子目录', 'DEMO-003.mkv'), 'fixture');
   await mkdir(path.join(base, 'video', '已整理'), { recursive: true });
   await writeFile(path.join(base, 'video', '已整理', 'DEMO-004.mp4'), 'fixture');
+  await writeFile(path.join(base, 'video', '已整理', 'DEMO-004.nfo'), '<movie><title>done</title></movie>');
   return base;
 }
 
@@ -89,16 +90,36 @@ async function main() {
     await row(dialog, 'video').dblclick();
     await row(dialog, '待整理').waitFor();
     assert.equal(await dialog.getByLabel('容器内路径').inputValue(), '/video');
-    await row(dialog, '待整理').dblclick();
-    await row(dialog, 'DEMO-001.mp4').waitFor();
-    assert.equal(await dialog.getByLabel('容器内路径').inputValue(), '/video/待整理');
 
-    // 旧回归 4eaee3b：只看未刮削保留可进入的目录，隐藏已刮削视频。
+    // 混合目录仍有未刮削视频时保留；已全部刮削的目录、已刮削视频一起隐藏，计数同步变化。
     await dialog.getByLabel('只看未刮削').check();
+    assert.equal(await dialog.getByRole('option').count(), 1);
+    assert.equal(await row(dialog, '待整理').count(), 1);
+    assert.equal(await row(dialog, '已整理').count(), 0);
+    assert.match(await dialog.locator('.browser-toolbar .chip').textContent(), /1 项/);
+    if (output) await page.screenshot({ path: path.join(output, 'desktop-path-picker-filter.png'), animations: 'disabled' });
+    await row(dialog, '待整理').dblclick();
+    await row(dialog, 'DEMO-002.mp4').waitFor();
+    assert.equal(await dialog.getByLabel('容器内路径').inputValue(), '/video/待整理');
     assert.equal(await dialog.getByRole('option').count(), 2);
     assert.equal(await row(dialog, 'DEMO-001.mp4').count(), 0);
     assert.equal(await row(dialog, '子目录').count(), 1);
+    assert.match(await dialog.locator('.browser-toolbar .chip').textContent(), /2 项/);
+    await dialog.getByRole('button', { name: '上一级' }).click();
+    await row(dialog, '待整理').waitFor();
+    assert.equal(await dialog.getByLabel('只看未刮削').isChecked(), true);
+    assert.equal(await row(dialog, '已整理').count(), 0);
+    await dialog.getByRole('button', { name: '刷新' }).click();
+    await row(dialog, '待整理').waitFor();
+    assert.equal(await dialog.getByLabel('只看未刮削').isChecked(), true);
+    assert.equal(await row(dialog, '已整理').count(), 0);
+    assert.equal(await dialog.getByRole('option').count(), 1);
     await dialog.getByLabel('只看未刮削').uncheck();
+    assert.equal(await dialog.getByRole('option').count(), 2);
+    assert.equal(await row(dialog, '已整理').count(), 1);
+    assert.match(await dialog.locator('.browser-toolbar .chip').textContent(), /2 项/);
+    await row(dialog, '待整理').dblclick();
+    await row(dialog, 'DEMO-001.mp4').waitFor();
     await dialog.getByRole('searchbox', { name: '筛选当前目录' }).fill('DEMO-002');
     assert.equal(await dialog.getByRole('option').count(), 1);
     await dialog.getByRole('searchbox', { name: '筛选当前目录' }).fill('');
@@ -128,6 +149,8 @@ async function main() {
     // 异常与权限边界：缺失目录、越界路径都不可回填，且可返回根目录恢复。
     await page.getByRole('button', { name: '选择路径' }).click();
     dialog = page.getByRole('dialog');
+    await dialog.getByLabel('容器内路径').waitFor();
+    await page.waitForFunction(() => document.querySelector('#path-browser-address')?.value === '/video/待整理');
     await dialog.getByLabel('容器内路径').fill('/missing');
     await dialog.getByLabel('容器内路径').press('Enter');
     await dialog.getByRole('alert').getByText('无法打开此目录').waitFor();
@@ -192,8 +215,15 @@ async function main() {
     assert.ok(bounds.left >= 0 && bounds.right <= 390, JSON.stringify(bounds));
     assert.ok(bounds.width <= 390, JSON.stringify(bounds));
     await row(dialog, 'video').dblclick();
+    await row(dialog, '待整理').waitFor();
+    await dialog.getByLabel('只看未刮削').check();
+    assert.equal(await row(dialog, '待整理').count(), 1);
+    assert.equal(await row(dialog, '已整理').count(), 0);
+    assert.match(await dialog.locator('.browser-toolbar .chip').textContent(), /1 项/);
+    if (output) await mobile.screenshot({ path: path.join(output, 'mobile-path-picker-filter.png'), animations: 'disabled' });
     await row(dialog, '待整理').dblclick();
     await row(dialog, 'DEMO-002.mp4').waitFor();
+    assert.equal(await row(dialog, 'DEMO-001.mp4').count(), 0);
     if (output) await mobile.screenshot({ path: path.join(output, 'mobile-path-picker.png'), animations: 'disabled' });
     console.log('Path picker checks passed: root, parent, backfill, typed path, filter, stale reply, directory-only type, permission/error recovery, desktop 1440x900 and mobile 390x844.');
   } finally {

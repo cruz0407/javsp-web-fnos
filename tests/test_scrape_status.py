@@ -94,6 +94,14 @@ class ScrapeStatusTests(unittest.TestCase):
         self.assertTrue(scrape_status.directory_scraped(self.scraped_dir))
         self.assertFalse(scrape_status.directory_scraped(self.new_dir))
 
+    def test_directory_scrape_summary_counts_mixed_folder(self):
+        second = self.new_dir / "XYZ-789.mp4"
+        second.write_bytes(b"video")
+        self.assertEqual(scrape_status.directory_scrape_summary(self.scraped_dir), (1, 0))
+        self.assertEqual(scrape_status.directory_scrape_summary(self.new_dir), (0, 2))
+        (self.new_dir / "DEF-456.nfo").write_text("<movie><title>Test title</title></movie>", encoding="utf-8")
+        self.assertEqual(scrape_status.directory_scrape_summary(self.new_dir), (1, 1))
+
 
 if __name__ == "__main__":
     unittest.main()

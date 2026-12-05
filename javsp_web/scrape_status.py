@@ -60,12 +60,20 @@ def is_scraped(video: Path | str) -> bool:
         return False
 
 
+def directory_scrape_summary(directory: Path | str, video_extensions: set[str] | None = None) -> tuple[int, int]:
+    """返回目录直属视频的（已刮削数，未刮削数）。混合目录仍有未刮削视频时不会被隐藏。"""
+    extensions = VIDEO_EXTENSIONS if video_extensions is None else video_extensions
+    try:
+        videos = [item for item in Path(directory).iterdir() if item.is_file() and item.suffix.casefold() in extensions]
+    except OSError:
+        return 0, 0
+    scraped = sum(1 for item in videos if is_scraped(item))
+    return scraped, len(videos) - scraped
+
+
 def directory_scraped(directory: Path | str) -> bool:
     """目录里是否至少有一个 NFO（用于在路径浏览器里标记影片文件夹）。"""
-    try:
-        return any(is_scraped(item) for item in Path(directory).iterdir() if item.suffix.casefold() in VIDEO_EXTENSIONS and item.is_file())
-    except OSError:
-        return False
+    return directory_scrape_summary(directory)[0] > 0
 
 
 def _video_files(target: Path) -> tuple[list[Path], str | None]:

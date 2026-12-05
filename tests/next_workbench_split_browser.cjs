@@ -235,8 +235,12 @@ async function decoded(page, image) {
     // Direct submission keeps the workbench and tracks the new scan.
     await shot(page, 'desktop-01-before-submit');
     await page.getByLabel('源路径').fill(`${live.fixture}/empty`);
+    assert.match(await page.locator('.destination').innerText(), /目标路径[\s\S]*#整理完成/);
+    assert.equal(await page.getByLabel('指定文件清单').count(), 0, 'file manifest UI is removed');
+    assert.equal(await page.getByRole('checkbox', { name: /智能增量/ }).count(), 0, 'old incremental checkbox is removed');
+    assert.equal(await page.getByRole('button', { name: '提交扫描', exact: true }).count(), 0);
     const submitted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks' && response.request().method() === 'POST');
-    await page.getByRole('button', { name: '提交扫描', exact: true }).click();
+    await page.getByRole('button', { name: '智能刮削', exact: true }).click();
     const response = await submitted;
     assert.equal(response.status(), 202);
     assert.equal(response.request().postDataJSON().skip_scraped, true);
@@ -288,7 +292,7 @@ async function decoded(page, image) {
       ? route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ tasks: [accepted], reused: true }) })
       : route.continue();
     await page.route('**/api/tasks', submitPost);
-    await page.getByRole('button', { name: '提交扫描', exact: true }).click();
+    await page.getByRole('button', { name: '智能刮削', exact: true }).click();
     await page.getByText(/同范围已有扫描/).waitFor();
     assert.match(await createdRow.innerText(), /本次扫描/);
     await page.unroute('**/api/tasks');
@@ -296,10 +300,110 @@ async function decoded(page, image) {
     await page.route('**/api/tasks', route => route.request().method() === 'POST'
       ? route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ tasks: [accepted], stopping: true }) })
       : route.continue());
-    await page.getByRole('button', { name: '提交扫描', exact: true }).click();
+    await page.getByRole('button', { name: '智能刮削', exact: true }).click();
     await page.getByText('原扫描正在退出，本次没有创建新任务。请稍后重新提交。').waitFor();
     assert.equal(await page.locator('.scrape-tasks > li[data-focus="true"]').count(), 0);
     assert.equal(await page.locator('.scan-feedback').count(), 0);
+    await page.unroute('**/api/tasks');
+
+    // Full scrape on the same source asks once, then submits skip_scraped=false exactly once.
+    let settled = false;
+    for (let attempt = 0; attempt < 80 && !settled; attempt++) {
+      const current = await (await page.request.get(new URL(`/api/tasks/${createdId}`, live.url).href)).json();
+      settled = ['succeeded', 'failed', 'cancelled'].includes(current.status);
+      if (!settled) await page.waitForTimeout(100);
+    }
+    assert.ok(settled, 'smart scan finishes before the full scrape starts');
+    const fullSubmitted = page.waitForResponse(item => new URL(item.url()).pathname === '/api/tasks' && item.request().method() === 'POST');
+    await page.getByRole('button', { name: '全量刮削', exact: true }).click();
+    const fullDialog = page.locator('dialog[open]').filter({ has: page.getByRole('heading', { name: '确认全量刮削', exact: true }) });
+    await fullDialog.waitFor();
+    assert.match(await fullDialog.innerText(), /覆盖策略[\s\S]*(保留已有文件|允许覆盖|体积更大|修改时间)/);
+    let fullPosts = 0;
+    const countFullPosts = request => {
+      if (new URL(request.url()).pathname === '/api/tasks' && request.method() === 'POST') fullPosts += 1;
+    };
+    page.on('request', countFullPosts);
+    await page.waitForTimeout(150);
+    assert.equal(fullPosts, 0, 'full scrape waits for confirmation');
+    await shot(page, 'desktop-17-full-confirm');
+    await fullDialog.getByRole('button', { name: '确认全量刮削', exact: true }).click();
+    const fullResponse = await fullSubmitted;
+    page.off('request', countFullPosts);
+    assert.equal(fullPosts, 1, 'full scrape posts exactly once');
+    assert.equal(fullResponse.status(), 202);
+    assert.equal(fullResponse.request().postDataJSON().skip_scraped, false);
+    const fullTask = (await fullResponse.json()).tasks[0];
+    createdIds.push(fullTask.id);
+    await page.locator(`.scrape-tasks > li[data-task-id="${fullTask.id}"]`).waitFor();
+    assert.equal(await page.locator(`.scrape-tasks > li[data-task-id="${fullTask.id}"]`).getAttribute('data-focus'), 'true');
+    assert.equal(new URL(page.url()).hash, '#/scrape');
+    await shot(page, 'desktop-18-full-submitted');
+
+    // The submitted source path survives a browser refresh.
+    await page.reload();
+    await page.getByRole('heading', { name: '整理与刮削', exact: true }).waitFor();
+    await page.getByLabel('源路径').waitFor();
+    assert.equal(await page.getByLabel('源路径').inputValue(), `${live.fixture}/empty`);
+
+    // Empty path and missing presets disable both scrape modes.
+    await page.getByLabel('源路径').fill('');
+    assert.equal(await page.getByRole('button', { name: '智能刮削', exact: true }).isDisabled(), true);
+    assert.equal(await page.getByRole('button', { name: '全量刮削', exact: true }).isDisabled(), true);
+    await page.getByLabel('源路径').fill(`${live.fixture}/empty`);
+    assert.equal(await page.getByRole('button', { name: '智能刮削', exact: true }).isEnabled(), true);
+    await page.route('**/api/presets', route => route.fulfill({ json: [] }));
+    await page.reload();
+    await page.getByText('没有可用预设，请先在工作台的“刮削预设”中创建。').waitFor();
+    assert.equal(await page.getByRole('button', { name: '智能刮削', exact: true }).isDisabled(), true);
+    assert.equal(await page.getByRole('button', { name: '全量刮削', exact: true }).isDisabled(), true);
+    await page.unroute('**/api/presets');
+
+    // Same-directory presets hide the whole target block; other directories show one line.
+    await page.reload();
+    await page.locator('.destination').waitFor();
+    await page.route('**/api/presets', async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      data[0].form_values.summarizer.move_files = false;
+      await route.fulfill({ response, json: data });
+    });
+    await page.reload();
+    await page.getByRole('heading', { name: '整理与刮削', exact: true }).waitFor();
+    await page.getByLabel('源路径').waitFor();
+    await page.waitForFunction(() => !document.querySelector('.destination'));
+    await page.unroute('**/api/presets');
+    await page.reload();
+    await page.locator('.destination').waitFor();
+
+    // An old task still carries its source path into the form after the file list UI was removed.
+    await page.goto(`${live.url}/next#/organize/preview-001`);
+    await page.getByRole('heading', { name: '整理与刮削', exact: true }).waitFor();
+    await page.getByLabel('源路径').waitFor();
+    assert.equal(await page.getByLabel('源路径').inputValue(), path.join(live.fixture, 'media', 'DEMO-001', 'DEMO-001.mp4'));
+
+    // A rapid double click on the smart button still sends one request.
+    await page.goto(`${live.url}/next#/scrape`);
+    await page.getByRole('heading', { name: '整理与刮削', exact: true }).waitFor();
+    await page.getByLabel('源路径').fill(`${live.fixture}/empty`);
+    let duplicatePosts = 0;
+    let releaseDuplicate;
+    const duplicateGate = new Promise(resolve => { releaseDuplicate = resolve; });
+    await page.route('**/api/tasks', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      duplicatePosts += 1;
+      await duplicateGate;
+      return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ tasks: [accepted], reused: true }) });
+    });
+    await page.evaluate(() => {
+      const button = [...document.querySelectorAll('button')].find(item => item.textContent?.trim() === '智能刮削');
+      button.click();
+      button.click();
+    });
+    await page.getByRole('status').filter({ hasText: '正在提交刮削' }).waitFor();
+    assert.equal(duplicatePosts, 1, 'duplicate click is blocked while submitting');
+    releaseDuplicate();
+    await page.getByText(/同范围已有扫描/).waitFor();
     await page.unroute('**/api/tasks');
 
     await page.getByRole('navigation', { name: '刮削模块' }).getByRole('link', { name: '刮削预设', exact: true }).click();
@@ -448,7 +552,7 @@ async function decoded(page, image) {
 
     await mobile.getByLabel('源路径').fill(`${live.fixture}/empty`);
     const mobileSubmitted = mobile.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks' && response.request().method() === 'POST');
-    await mobile.getByRole('button', { name: '提交扫描', exact: true }).click();
+    await mobile.getByRole('button', { name: '智能刮削', exact: true }).click();
     const mobileResponse = await mobileSubmitted;
     assert.equal(mobileResponse.status(), 202);
     const mobileTask = (await mobileResponse.json()).tasks[0];
@@ -465,6 +569,10 @@ async function decoded(page, image) {
     await mobile.waitForFunction(id => document.querySelectorAll(`.scrape-tasks > li[data-task-id="${id}"]`).length === 1
       && !document.querySelector(`.scrape-tasks > li[data-task-id="${id}"]`)?.hasAttribute('data-pinned'), mobileTask.id);
     await shot(mobile, 'mobile-03-deduped');
+    await mobile.reload();
+    await mobile.getByRole('heading', { name: '整理与刮削', exact: true }).waitFor();
+    await mobile.getByLabel('源路径').waitFor();
+    assert.equal(await mobile.getByLabel('源路径').inputValue(), `${live.fixture}/empty`);
     await mobile.goto(`${live.url}/next#/film/preview-classic`);
     await mobile.locator('.film-detail').waitFor();
     await mobile.waitForFunction(() => document.querySelectorAll('.film-detail-stills .still').length === 6);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pruneRetrySelection, retryableTask, scrapeTaskPage, selectRetryable } from '../src/features/scrape/model.ts';
+import { pruneRetrySelection, retryableTask, scrapeTaskPage, selectRetryable, targetPreview } from '../src/features/scrape/model.ts';
 
 void test('deleting a last page while it is open keeps navigation on the server-clamped page', () => {
   assert.deepEqual(scrapeTaskPage({ offset: 12, limit: 12, total: 19 }), { previous: 0, next: undefined, first: 13, last: 19 });
@@ -41,4 +41,14 @@ void test('refreshing a page drops only selected tasks that became ineligible on
   assert.deepEqual([...next], ['failed', 'other-page']);
   const unchanged = new Set(['failed']);
   assert.equal(pruneRetrySelection(unchanged, [{ id: 'failed', status: 'cancelled' }]), unchanged);
+});
+
+void test('target preview hides same-directory presets and never invents a missing pattern', () => {
+  assert.equal(targetPreview('/video/待整理', { move_files: false, path: { output_folder_pattern: '#整理完成/{num}' } }), undefined);
+  assert.equal(targetPreview('/video/待整理', { move_files: true }), undefined);
+  assert.equal(targetPreview('/video/待整理', { move_files: true, path: { output_folder_pattern: '  ' } }), undefined);
+  assert.equal(targetPreview('/video/待整理', { move_files: true, path: { output_folder_pattern: '/video/待整理/' } }), undefined);
+  assert.equal(targetPreview('/video/待整理', { move_files: true, path: { output_folder_pattern: '#整理完成/{actress}/[{num}] {title}' } }),
+    '#整理完成/{actress}/[{num}] {title}');
+  assert.equal(targetPreview('/video/待整理', { move_files: true, path: { output_folder_pattern: '/video/已整理/{num}' } }), '/video/已整理/{num}');
 });

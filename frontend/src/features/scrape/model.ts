@@ -41,3 +41,14 @@ export function scrapeTaskPage({ offset, limit, total }: Pick<TaskList, 'offset'
     last: Math.min(offset + limit, total),
   };
 }
+
+export type TargetPresetConfig = { move_files?: boolean; path?: { output_folder_pattern?: string } };
+
+/** 只在预设明确把资料写到源目录之外时返回目标模板；不在前端虚构路径。 */
+export function targetPreview(source: string, config?: TargetPresetConfig) {
+  if (!config || config.move_files === false) return undefined;
+  const pattern = config.path?.output_folder_pattern?.trim();
+  if (!pattern) return undefined;
+  const normalize = (value: string) => value.trim().replace(/\\/g, '/').replace(/\/+$/, '');
+  return normalize(pattern) === normalize(source) ? undefined : pattern;
+}
