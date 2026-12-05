@@ -40,13 +40,16 @@ class TaskStoreTests(unittest.TestCase):
                     size_bytes=1024**3, log_tail=['JAVSP_PROGRESS ' + json.dumps({'stage': 'metadata', 'title': task_id, 'dvdid': 'ABC-123'})], **kw)
 
     def test_workspace_status_counts_are_global_despite_pagination_and_filter(self):
-        task_store.upsert_many([self.item('queue','queued'),self.item('work','running'),self.item('bad','failed'),self.item('done','succeeded')])
+        task_store.upsert_many([self.item('queue','queued'),self.item('work','running'),self.item('bad','failed'),
+                                self.item('stopped','cancelled'),self.item('done','succeeded')])
         result=task_store.page(limit=1,status='failed')
         self.assertEqual(result['metrics']['executing'],1)
         self.assertEqual(result['metrics']['queued'],1)
         self.assertEqual(result['metrics']['failed'],1)
+        self.assertEqual(result['metrics']['cancelled'],1)
         self.assertEqual(result['metrics']['succeeded'],1)
         self.assertEqual(result['metrics']['running'],2)
+        self.assertEqual(result['metrics']['total'],5)
 
     def client(self):
         from fastapi.testclient import TestClient

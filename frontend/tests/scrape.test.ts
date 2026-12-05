@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pruneRetrySelection, retryableTask, scrapeTaskPage, selectRetryable, targetPreview } from '../src/features/scrape/model.ts';
+import { pruneRetrySelection, retryableTask, scrapeTaskPage, selectRetryable, singleRetryMessage, targetPreview, withoutSelection } from '../src/features/scrape/model.ts';
 
 void test('deleting a last page while it is open keeps navigation on the server-clamped page', () => {
   assert.deepEqual(scrapeTaskPage({ offset: 12, limit: 12, total: 19 }), { previous: 0, next: undefined, first: 13, last: 19 });
@@ -51,4 +51,19 @@ void test('target preview hides same-directory presets and never invents a missi
   assert.equal(targetPreview('/video/待整理', { move_files: true, path: { output_folder_pattern: '#整理完成/{actress}/[{num}] {title}' } }),
     '#整理完成/{actress}/[{num}] {title}');
   assert.equal(targetPreview('/video/待整理', { move_files: true, path: { output_folder_pattern: '/video/已整理/{num}' } }), '/video/已整理/{num}');
+});
+
+void test('clearing deleted tasks removes their selection but keeps selections on other pages', () => {
+  const selected = new Set(['deleted', 'kept']);
+  assert.deepEqual([...withoutSelection(selected, ['deleted', 'missing'])], ['kept']);
+  assert.equal(withoutSelection(selected, ['missing']), selected);
+});
+
+void test('single retry reports success only when the batch response queued a task', () => {
+  const queued = { tasks: [{ id: 'scan-1', status: 'queued' }], count: 1, skipped: [] };
+  assert.match(singleRetryMessage(queued, 'failed-1'), /已提交重试/);
+  const skipped = { tasks: [], count: 0, skipped: [{ id: 'failed-1', reason: '已提交重试，请等待扫描完成' }] };
+  assert.equal(singleRetryMessage(skipped, 'failed-1'), '重试未提交：已提交重试，请等待扫描完成');
+  const empty = { tasks: [], count: 0, skipped: [{ id: 'other', reason: '任务不再处于失败或停止状态' }] };
+  assert.equal(singleRetryMessage(empty, 'failed-1'), '重试未提交：任务不再处于失败或停止状态');
 });

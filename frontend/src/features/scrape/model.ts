@@ -1,4 +1,4 @@
-import type { TaskList } from '../../types';
+import type { BatchRetryResult, TaskList } from '../../types';
 
 export const retryLimit = 50;
 export type RetryCandidate = {
@@ -24,6 +24,21 @@ export function selectRetryable(selected: Set<string>, items: RetryCandidate[], 
     if (retryableTask(task)) next.add(task.id);
   }
   return next.size === selected.size ? selected : next;
+}
+
+export function withoutSelection(selected: Set<string>, ids: string[]) {
+  if (!ids.some(id => selected.has(id))) return selected;
+  const next = new Set(selected);
+  for (const id of ids) next.delete(id);
+  return next;
+}
+
+export function singleRetryMessage(result: BatchRetryResult, id: string) {
+  const skipped = result.skipped?.find(item => item.id === id);
+  if (skipped) return `重试未提交：${skipped.reason}`;
+  if (result.tasks?.length) return '已提交重试，新的扫描任务会出现在列表中。';
+  const reason = result.skipped?.[0]?.reason;
+  return reason ? `重试未提交：${reason}` : '没有任务符合重试条件，未提交重试。';
 }
 
 const imageLabels: Record<string, string> = {
