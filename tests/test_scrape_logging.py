@@ -80,6 +80,18 @@ class LogTests(unittest.TestCase):
         self.assertEqual(progress['metadata']['actress'], ['Alice', 'Bea & 花子'])
         self.assertNotIn('series', _progress_from_logs([event('metadata', dvdid='ABC-123')])['metadata'])
 
+    def test_metadata_progress_keeps_detail_fields_and_drops_empty_values(self):
+        from javsp_web.tasks import _progress_from_logs
+        progress = _progress_from_logs([
+            event('metadata', dvdid='ABC-123', plot='简介', score='8.2', duration=118,
+                  genre=['剧情', '海边'], director=''),
+        ])
+        self.assertEqual(progress['metadata']['plot'], '简介')
+        self.assertEqual(progress['metadata']['score'], '8.2')
+        self.assertEqual(progress['metadata']['duration'], 118)
+        self.assertEqual(progress['metadata']['genre'], ['剧情', '海边'])
+        self.assertNotIn('director', progress['metadata'])
+
     def test_process_failure_reason_uses_structured_movie_error(self):
         from javsp_web.tasks import _process_failure_reason
 

@@ -381,7 +381,7 @@ def _progress_from_logs(lines: list[str]) -> dict:
                     crawlers[crawler_name] = status_labels.get(event.get("status"), "抓取中")
                 crawler_details[crawler_name] = {key: value for key, value in event.items() if key in {"status", "dvdid", "title", "url", "reason", "attempt", "total"} and value not in (None, "")}
             elif stage == "metadata":
-                metadata = {key: value for key, value in event.items() if key in {"dvdid", "title", "actress", "director", "producer", "publisher", "publish_date", "series", "field_sources"}}
+                metadata = {key: value for key, value in event.items() if key in {"dvdid", "title", "actress", "director", "producer", "publisher", "publish_date", "series", "field_sources", "plot", "score", "duration", "genre"} and value not in (None, "", [])}
             elif stage == "image_sources":
                 image_sources = {"cover_urls": list(event.get("cover_urls") or []), "preview_pics": list(event.get("preview_pics") or [])}
             elif stage == "output":

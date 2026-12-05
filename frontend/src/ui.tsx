@@ -46,10 +46,13 @@ export function Facts({ values }: { values: [string, ReactNode][] }) {
   return <dl className="facts">{values.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '未记录'}</dd></div>)}</dl>;
 }
 
-export function Artwork({ src, alt = '', lazy = true }: { src?: string; alt?: string; lazy?: boolean }) {
+export function Artwork({ src, alt = '', lazy = true, onLoad, onError }: {
+  src?: string; alt?: string; lazy?: boolean; onLoad?: () => void; onError?: () => void;
+}) {
   const [failed, setFailed] = useState<string>();
   if (!src || failed === src) return <div className="artwork-missing"><Film size={22} aria-hidden />{alt || '暂无封面'}</div>;
-  return <img data-artwork src={src} alt={alt} loading={lazy ? 'lazy' : 'eager'} decoding="async" onError={() => setFailed(src)} />;
+  return <img data-artwork src={src} alt={alt} loading={lazy ? 'lazy' : 'eager'} decoding="async"
+    onLoad={onLoad} onError={() => { setFailed(src); onError?.(); }} />;
 }
 
 function PosterContent({ src, code, name, summary, rank, label }: {
@@ -78,7 +81,9 @@ export function CatalogCard({ item, organize = false }: { item: CatalogFilm; org
     : source ? <a href={source} rel="noreferrer" target="_blank">{content}</a> : <div className="poster-static">{content}</div>}</article>;
 }
 
-export function Modal({ title, children, onClose, sheet = false }: { title: string; children: ReactNode; onClose: () => void; sheet?: boolean }) {
+export function Modal({ title, children, onClose, sheet = false, className }: {
+  title: string; children: ReactNode; onClose: () => void; sheet?: boolean; className?: string;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const headingId = `${sheet ? 'sheet' : 'modal'}-title`;
   useEffect(() => {
@@ -86,7 +91,7 @@ export function Modal({ title, children, onClose, sheet = false }: { title: stri
     element.showModal();
     return () => { element.close(); };
   }, []);
-  return <dialog ref={dialog} className={sheet ? 'sheet' : ''} aria-labelledby={headingId}
+  return <dialog ref={dialog} className={[sheet ? 'sheet' : '', className].filter(Boolean).join(' ') || undefined} aria-labelledby={headingId}
     onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
     <div className="dialog-content"><h2 id={headingId}>{title}</h2>{children}</div>
   </dialog>;

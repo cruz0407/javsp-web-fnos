@@ -1,10 +1,21 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, LoaderCircle } from 'lucide-react';
 import { errorMessage, post, taskUrl } from '../../api';
 import type { Task } from '../../types';
 import { Artwork, Button, Modal, artwork } from '../../ui';
 import { stillCount, stillPreviewLimit, stillTitle, stepStill, visibleStillCount } from './stills';
+
+function StillImage({ src, alt }: { src: string; alt: string }) {
+  const [loading, setLoading] = useState(true);
+  return <>
+    {loading && <div className="still-lightbox-loading" role="status">
+      <LoaderCircle size={24} aria-hidden />加载剧照…
+    </div>}
+    <Artwork src={src} alt={alt} lazy={false}
+      onLoad={() => setLoading(false)} onError={() => setLoading(false)} />
+  </>;
+}
 
 export function FilmStills({ task, refresh }: { task: Task; refresh?: () => unknown }) {
   const count = stillCount(task);
@@ -67,9 +78,9 @@ export function FilmStills({ task, refresh }: { task: Task; refresh?: () => unkn
     {(task.image_retry_available || task.image_retry_running) && <Button disabled={retry.isPending || task.image_retry_running}
       onClick={() => retry.mutate()}>{task.image_retry_running ? '正在重试图片…' : '重试失败图片'}</Button>}
     {retry.isError && <p className="error-text" role="alert">{errorMessage(retry.error)}</p>}
-    {still !== undefined && <Modal title={stillTitle(still, count)} onClose={() => setStill(undefined)}>
-      <div className="lightbox" data-still={still + 1}>
-        <Artwork src={artwork(task, 'fanart', still)} alt={stillTitle(still, count)} lazy={false} />
+    {still !== undefined && <Modal title={stillTitle(still, count)} className="still-modal" onClose={() => setStill(undefined)}>
+      <div className="lightbox still-lightbox-stage" data-still={still + 1}>
+        <StillImage key={still} src={artwork(task, 'fanart', still)} alt={stillTitle(still, count)} />
       </div>
       <p className="sr-only" role="status">正在查看{stillTitle(still, count)}</p>
       <div className="actions still-lightbox-actions">

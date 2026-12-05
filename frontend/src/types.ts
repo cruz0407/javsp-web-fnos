@@ -2,6 +2,7 @@ export type User = { username: string; display_name?: string; role: 'admin' | 'o
 export type Metadata = {
   dvdid?: string; title?: string; actress?: string[] | string; tags?: string[] | string; genre?: string[] | string;
   publish_date?: string; producer?: string; publisher?: string; director?: string; plot?: string; series?: string;
+  score?: string | number; duration?: string | number;
 };
 export type Decision = { path: string; name?: string; state: string; reason?: string; label?: string; nfo?: string };
 export type ArtworkProgress = {

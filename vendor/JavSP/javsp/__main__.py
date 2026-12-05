@@ -818,6 +818,10 @@ def RunNormalMode(all_movies, backfill=None):
                 publish_date=movie.info.publish_date,
                 series=getattr(movie.info, 'serial', None),
                 field_sources=getattr(movie.info,'field_sources',{}),
+                plot=getattr(movie.info, 'plot', None),
+                score=getattr(movie.info, 'score', None),
+                duration=getattr(movie.info, 'duration', None),
+                genre=getattr(movie.info, 'genre_norm', None) or getattr(movie.info, 'genre', None),
             )
 
             generate_names(movie)

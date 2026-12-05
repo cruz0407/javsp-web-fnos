@@ -116,11 +116,21 @@ def seed(root):
         archive = number > len(FILMS)
         artwork(poster, (420, 600), number, (bg, accent), archive=archive)
         artwork(fanart, (640, 360), number, (bg, accent), archive=archive)
-        for index in range(3):
-            artwork(gallery / f'{index}.jpg', (640, 360), number+index+1, (bg, accent), archive=archive)
+        # preview-002 carries real landscape, portrait and small stills so the
+        # lightbox is exercised through the normal image route, without test routing.
+        still_sizes = ((1200, 675), (675, 1200), (320, 180)) if number == 2 else ((640, 360), (640, 360), (640, 360))
+        for index, (width, height) in enumerate(still_sizes):
+            artwork(gallery / f'{index}.jpg', (width, height), number+index+1, (bg, accent), archive=archive)
         os.utime(video, (1_750_000_000, 1_750_000_000))
+        extras = {}
+        if number == 2:
+            extras = dict(plot='海岸放映室在老码头完成最后一次放映，观众与工作人员一起收拾胶片。',
+                          score='8.2', duration=118, genre=['剧情', '海边', '纪实'])
+        elif number == 12:
+            extras = dict(plot='两个人沿着旧海岸寻找一封没有寄出的信，沿路的车站和旅馆成了临时坐标。',
+                          score='7.6', duration=126, genre=['剧情', '公路'])
         logs = [event('metadata', dvdid=dvdid, title=title, actress=actors, producer=producer,
-                      publish_date=f'{year}-08-17', series=series), event('output', save_dir=str(folder),
+                      publish_date=f'{year}-08-17', series=series, **extras), event('output', save_dir=str(folder),
                       poster_file=str(poster), fanart_file=str(fanart)),
                 event('images', kind='cover', status='completed', done=1, total=1)]
         logs.extend(event('images', kind='fanart', status='completed', current=i, done=i, total=4)
