@@ -32,9 +32,20 @@ FILMS = (
 )
 
 PREVIEW_FILMS = 60
-# One series spans more than a page; film 3 shares its display name under a
-# different producer so the fixture can assert that namesakes never merge.
+# The number prefix is the series. The first group spans more than a page and
+# film 3 uses the similar CJODE prefix; their NFO series names stay identical
+# so the UI must show the user rule, not the stored NFO name.
 SERIES_FILMS = frozenset((2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 32, 35, 38, 41, 44))
+
+
+def preview_dvdid(number):
+    if number == 2:
+        return 'CJOD-522'
+    if number == 3:
+        return 'CJODE-003'
+    return f'CJOD-{number:03}' if number in SERIES_FILMS else f'DEMO-{number:03}'
+
+
 _SHORT_TITLES = ('长街', '云图', '候潮', '渡口', '深蓝', '南窗', '飞鸟')
 _LONG_TITLES = ('在无人知晓的海边读完一封寄往远方的旧信', '沿着山路走到天亮之前最后一盏亮着的灯下')
 
@@ -92,11 +103,11 @@ def seed(root):
     newest_base = datetime.fromisoformat('2026-10-01T09:00:00+08:00')
     records = []
     for number, (title, actor, year, bg, accent) in enumerate(preview_films(), 1):
-        dvdid = f'DEMO-{number:03}'
-        folder = root / 'media' / dvdid
+        dvdid = preview_dvdid(number)
+        folder = root / 'media' / f'DEMO-{number:03}'
         gallery = folder / 'extrafanart'
         gallery.mkdir(parents=True)
-        video = folder / f'{dvdid}.mp4'
+        video = folder / f'DEMO-{number:03}.mp4'
         video.write_bytes(b'Local non-playable fixture\n')
         nfo = video.with_suffix('.nfo')
         movie = Element('movie')

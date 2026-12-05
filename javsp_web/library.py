@@ -3,6 +3,7 @@ import re
 import copy
 from pathlib import Path
 from . import media, task_store
+from .series_prefix import series_prefix
 from .avatars import avatar_directory
 
 
@@ -187,7 +188,8 @@ def overview_groups(by, offset, limit, query, libraries, actress_scope='existing
         values.sort(key=lambda group: (not group['key'], -group['count'], group['name'].casefold(),
                                        str(group.get('producer') or '').casefold()))
     if group:
-        values = [value for value in values if value['key'] == group]
+        key = series_prefix(group) if by == 'series' else group
+        values = [value for value in values if key and value['key'] == key]
     if query:
         values = [group for group in values if query.casefold() in group['name'].casefold()]
     total = len(values)
@@ -199,7 +201,8 @@ def overview_groups(by, offset, limit, query, libraries, actress_scope='existing
 def overview_page(limit, offset, libraries, group_by='', group='', query='', sort='created_at', direction='desc'):
     items, metrics, errors = _collection(libraries)
     if group_by:
-        items = [item for item in items if group in _keys(item, group_by, libraries)]
+        key = series_prefix(group) if group_by == 'series' else group
+        items = [item for item in items if key and key in _keys(item, group_by, libraries)]
     if query:
         needle = query.casefold()
         items = [item for item in items if needle in ' '.join(str(value) for value in [

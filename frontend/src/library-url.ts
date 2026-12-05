@@ -45,25 +45,15 @@ export function actressRoutes(value?: string | string[]) {
   return [...new Set(names)].map(name => ({ key: name, name, route: groupUrl('actress', name) }));
 }
 
-const seriesSeparator = '\u001f';
-
-// Existing data has no series ID (NFO set/name, Emby SeriesName). Key the exact
-// trimmed name plus its producer when present so equal names from different
-// producers stay separate; missing producer remains its own exact-name group.
-export function seriesKey(name: string, producer?: string) {
-  const value = name.trim();
-  if (!value) return undefined;
-  const studio = (producer ?? '').trim();
-  return studio ? `${value}${seriesSeparator}${studio}` : value;
+// The series is the leading run of Latin letters in the film number: CJOD-522
+// belongs to CJOD and CJODE-001 belongs to CJODE. NFO/Emby series names are
+// not used for display or linking.
+export function seriesPrefix(identifier?: string) {
+  return (identifier ?? '').trim().match(/^[A-Za-z]+/)?.[0].toUpperCase() ?? '';
 }
 
-export function seriesParts(key: string) {
-  const [name, producer = ''] = key.split(seriesSeparator);
-  return { name, producer };
-}
-
-export function seriesRoute(name: string, producer?: string) {
-  const key = seriesKey(name, producer);
+export function seriesRoute(identifier?: string) {
+  const key = seriesPrefix(identifier);
   return key ? libraryGroupRoute('series', key) : undefined;
 }
 

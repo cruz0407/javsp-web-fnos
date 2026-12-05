@@ -237,7 +237,7 @@ async function verify(browser, live, empty, size, viewport) {
     assert.deepEqual(offsets.map(([offset]) => offset), [0, 12, 12, 24, 36, 48]);
 
     await page.getByRole('combobox', { name: '排序', exact: true }).selectOption('publish_date:asc');
-    await page.waitForFunction(() => document.querySelector('.poster-card')?.textContent.includes('DEMO-008'));
+    await page.waitForFunction(() => document.querySelector('.poster-card')?.textContent.includes('CJOD-008'));
     assert.deepEqual(offsets.at(-1), [0, 'publish_date', 'asc', null, null]);
     assert.equal(await cards.count(), 12);
     const pendingTail = page.waitForRequest(request => {
@@ -269,7 +269,7 @@ async function verify(browser, live, empty, size, viewport) {
     assert.equal(await cards.count(), 0);
     await shot('category-error');
     await page.getByRole('button', { name: '重试', exact: true }).click();
-    const studio = page.getByRole('link', { name: 'DEMO，60 部影片' });
+    const studio = page.getByRole('link', { name: 'DEMO，44 部影片' });
     await studio.waitFor();
     await shot('producer');
     await studio.click();
@@ -324,7 +324,7 @@ async function verify(browser, live, empty, size, viewport) {
     await heading('午夜信号').waitFor();
     const actors = page.locator('.film-actresses');
     await actors.getByRole('link', { name: '苏晚', exact: true }).waitFor();
-    assert.equal(await page.locator('.film-series').count(), 0, 'empty series is omitted');
+    await page.locator('.film-series a').getByText('DEMO', { exact: true }).waitFor();
     await actors.getByRole('link', { name: '林遥', exact: true }).click();
     const collection = page.locator('.collection-header');
     await collection.getByRole('heading', { name: '林遥', exact: true }).waitFor();
@@ -646,7 +646,7 @@ async function verifyFilm(browser, live, size, viewport) {
     await film('preview-002');
     await heading('海岸放映室').waitFor();
     assert.equal((await matchedResponse).status(), 200, 'playback lookup runs on open');
-    await page.getByText('海岸系列', { exact: true }).waitFor();
+    await page.locator('.film-series a').getByText('CJOD', { exact: true }).waitFor();
     await page.locator('.film-actresses').getByRole('link', { name: '纪舟', exact: true }).waitFor();
     const fnosLink = page.getByRole('link', { name: /飞牛影视 · 海岸放映室/ });
     await fnosLink.waitFor();

@@ -164,6 +164,7 @@ async function verifyStillSwitch(browser, live, size, viewport, records) {
     if (output) await page.screenshot({ path: path.join(output, `${size}-detail-full.png`), fullPage: true, animations: 'disabled' });
 
     const seriesLink = page.locator('.film-series a');
+    await seriesLink.getByText('CJOD', { exact: true }).waitFor();
     assert.match(await seriesLink.getAttribute('href'), /by=series/);
     const actressLink = page.locator('.film-actresses a').first();
     assert.match(await actressLink.getAttribute('href'), /by=actress/);
@@ -262,6 +263,7 @@ async function verifyLoadingAndContent(browser, live, size, viewport, records) {
       const json = await response.json();
       json.progress.metadata.title = longTitle;
       json.progress.metadata.series = '';
+      json.progress.metadata.dvdid = '123-456';
       json.progress.metadata.actress = Array.from({ length: 12 }, (_, index) => `演员${index + 1}`);
       await route.fulfill({ response, json });
     });
@@ -271,7 +273,7 @@ async function verifyLoadingAndContent(browser, live, size, viewport, records) {
     assert.equal(content.scrollWidth, viewport.width, `${size}: long title with 12 actors and no series does not overflow`);
     assert.ok(content.title.h <= content.title.lineHeight * 2 + 1, `${size}: long title is clamped to two lines`);
     assert.equal(content.actorLinks.length, 12, `${size}: every actress stays linked`);
-    assert.equal(content.seriesCount, 0, `${size}: missing series renders no link`);
+    assert.equal(content.seriesCount, 0, `${size}: a number without leading letters renders no series link`);
     assert.equal(content.ratingCount, 0, `${size}: missing score renders no rating`);
     records.push({ size, loading: { before: loadingState, after: loadedState }, content });
     await shot(page, size, 'detail-long-title', viewport);
