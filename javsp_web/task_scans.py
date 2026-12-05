@@ -14,7 +14,8 @@ class ScanCancelled(Exception):
 
 
 def submit_scan(input_directory: str, preset_id: str = "default", input_files: list[str] | None = None,
-                skip_scraped: bool = False, retry_of: str | None = None, *, backfill: dict | None = None) -> dict:
+                skip_scraped: bool = False, retry_of: str | None = None, *, backfill: dict | None = None,
+                review_guard: bool = True) -> dict:
     from . import tasks
 
     # abspath is lexical; exists/is_file/resolve may block on network mounts.
@@ -29,6 +30,7 @@ def submit_scan(input_directory: str, preset_id: str = "default", input_files: l
         "input_directory": paths[0], "input_files": paths if input_files is not None else None,
         "preset_id": preset_id, "preset_name": preset_id, "source": "manual",
         "skip_scraped": bool(skip_scraped),
+        "review_guard": bool(review_guard),
         "retry_of": retry_of,
         "status": "queued", "created_at": now_iso(), "started_at": None, "finished_at": None,
         "batch_id": task_id, "task_concurrency": 1, "size_bytes": 0, "error": None,
@@ -129,6 +131,7 @@ def run_scan(task: dict) -> None:
             batch_id=task_id, on_progress=progress, skip_scraped=bool(task.get("skip_scraped")),
             on_decision=decision,
             on_subtitle_messages=subtitle_messages,
+            review_guard=bool(task.get("review_guard", True)) and not bool(task.get("skip_scraped")) and not backfill,
             **({'backfill': backfill} if backfill else {}),
         )
         # No mount I/O inside this lock. Cancellation and committing children

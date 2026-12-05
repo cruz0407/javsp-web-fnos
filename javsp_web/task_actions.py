@@ -97,7 +97,7 @@ def retry_batch(ids):
             if reason:
                 skipped.append({'id':task_id,'name':original.get('file_name') or original.get('name') if original else None,'reason':reason});continue
             try:
-                scan=task_scans.submit_scan(original['input_directory'],original.get('preset_id') or 'default',original.get('input_files'),skip_scraped=original.get('task_type')=='artwork_repair',retry_of=task_id)
+                scan=task_scans.submit_scan(original['input_directory'],original.get('preset_id') or 'default',original.get('input_files'),skip_scraped=original.get('task_type')=='artwork_repair',retry_of=task_id,review_guard=bool(original.get('review_guard')))
                 if scan.get('reused'):
                     skipped.append({'id':task_id,'reason':'相同范围已有活动扫描，未重复提交：'+scan['id']})
                     continue

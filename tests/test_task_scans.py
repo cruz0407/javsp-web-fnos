@@ -206,6 +206,7 @@ class ScanTests(unittest.TestCase):
     def test_multiselect_groups_parts_keeps_small_tail_and_shares_concurrency(self):
         paths = self.files('FC2-4953812-1.mp4', 'FC2-4953812-2.mp4', 'ABC-123.mp4')
         paths[1].write_bytes(b'x')
+        os.utime(paths[1], (time.time() - 60, time.time() - 60))
         scan = self.submit(paths[0], [*paths, paths[0]])
         tasks._run_task(scan)
         children = self.children(scan)
@@ -249,6 +250,7 @@ class ScanTests(unittest.TestCase):
     def test_single_small_part_collects_large_sibling(self):
         paths = self.files('FC2-4953812-1.mp4', 'FC2-4953812-2.mp4')
         paths[1].write_bytes(b'x')
+        os.utime(paths[1], (time.time() - 60, time.time() - 60))
         scan = self.submit(paths[1])
         tasks._run_task(scan)
         self.assertEqual(storage.get_task_record(scan['id'])['status'], 'succeeded')
@@ -311,6 +313,38 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(storage.get_task_record(scan['id'])['status'], 'succeeded')
         self.assertEqual(len(children), 1)
         self.assertEqual(children[0]['input_files'], list(map(str, paths)))
+
+    def test_forced_scan_review_stops_before_children(self):
+        video = self.files('ABC-123.mp4')[0]
+        video.with_suffix('.nfo').write_text('<movie><title>Conflict</title><num>XYZ-999</num></movie>', encoding='utf-8')
+        scan = self.submit(video.parent)
+        tasks._run_task(scan)
+        saved = storage.get_task_record(scan['id'])
+        self.assertEqual(saved['status'], 'failed')
+        self.assertIn('强制重刮已终止', saved['error'])
+        self.assertIn('ABC-123.mp4', saved['error'])
+        self.assertEqual(saved['scan']['created_tasks'], 0)
+        self.assertEqual(self.children(scan), [])
+        self.assertEqual(self.enqueue.call_count, 1)
+
+    def test_retry_keeps_the_original_forced_scan_guard(self):
+        from javsp_web import task_actions, task_store
+        for task_id, guard in (('scan-old', True), ('scan-legacy', False)):
+            task_store.upsert({'id': task_id, 'task_type': 'scan', 'status': 'failed',
+                               'input_directory': str(self.root / 'mount'), 'preset_id': 'default',
+                               **({'review_guard': True} if guard else {})})
+            with patch('javsp_web.storage.get_preset', return_value={'id': 'default'}), \
+                 patch.object(task_scans, 'submit_scan', return_value={'id': 'scan-' + task_id, 'status': 'queued'}) as submit:
+                result = task_actions.retry_batch([task_id])
+            self.assertEqual(result['count'], 1)
+            self.assertEqual(submit.call_args.kwargs.get('review_guard'), guard)
+
+    def test_forced_scan_of_new_file_still_creates_children(self):
+        video = self.files('ABC-123.mp4')[0]
+        scan = self.submit(video.parent)
+        tasks._run_task(scan)
+        self.assertEqual(storage.get_task_record(scan['id'])['status'], 'succeeded')
+        self.assertEqual(len(self.children(scan)), 1)
 
     def test_media_type_filter_skips_unmatched_ad_files(self):
         paths = self.files('FC2-4953812-1.mp4', '台湾uu美少女直播 20年信誉保证服务全球.mp4', '社 区 最 新 情 報.mp4')

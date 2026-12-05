@@ -1,7 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { State } from '../ui';
+import type { ScanSubmission } from '../types';
 import { OrganizeForm } from '../organize/OrganizeForm';
+import { ScanFeedback } from '../organize/ScanFeedback';
+import { TaskInspector } from '../organize/TaskInspector';
 import { ScrapeQueue } from './Scrape';
 import { ScheduleSync } from '../features/presets/ScheduleSync';
 import '../features/scrape/scrape.css';
@@ -15,10 +18,25 @@ const adminOnly: Record<string, true> = { automation: true };
 export default function Workbench({ canManage = false }: { canManage?: boolean }) {
   const { id } = useParams();
   const [params] = useSearchParams();
+  const [submission, setSubmission] = useState<ScanSubmission>();
+  const [selected, setSelected] = useState<string>();
   const requested = params.get('tab');
   const code = params.get('code');
   const forbidden = Boolean(requested && adminOnly[requested] && !canManage);
   const target = requested ? anchors[requested] : undefined;
+
+  function submitted(value: ScanSubmission) {
+    setSubmission(value);
+    const task = value.response.tasks[0];
+    if (task && !value.response.stopping) setSelected(task.id);
+    requestAnimationFrame(() => document.getElementById('workbench-tasks')?.scrollIntoView({ block: 'start' }));
+  }
+  function select(id: string) {
+    setSelected(id);
+    if (window.matchMedia('(max-width: 1199px)').matches) {
+      requestAnimationFrame(() => document.getElementById('workbench-task-detail')?.scrollIntoView({ block: 'start' }));
+    }
+  }
 
   useEffect(() => {
     if (!target || forbidden) return;
@@ -37,8 +55,8 @@ export default function Workbench({ canManage = false }: { canManage?: boolean }
       : <div className={canManage ? 'workbench-page has-schedule' : 'workbench-page'}>
         <section className="workbench-section" id="workbench-new" aria-labelledby="workbench-new-title">
           <header className="workbench-section-head"><span className="workbench-step" aria-hidden="true">1</span>
-            <div><h2 id="workbench-new-title">新建与检查</h2><p>选择源路径与预设，先检查文件判断，再提交扫描。智能增量会保留已有资料。</p></div></header>
-          <div className="workbench-form"><OrganizeForm id={id} /></div>
+            <div><h2 id="workbench-new-title">新建扫描</h2><p>选择源路径与预设，直接提交一次后台扫描；提交后留在本页查看进度。智能增量会保留已有资料。</p></div></header>
+          <div className="workbench-form"><OrganizeForm id={id} onSubmitted={submitted} /></div>
         </section>
         {canManage && <section className="workbench-section" id="workbench-schedule" aria-labelledby="workbench-schedule-title">
           <header className="workbench-section-head"><span className="workbench-step" aria-hidden="true">2</span>
@@ -47,8 +65,16 @@ export default function Workbench({ canManage = false }: { canManage?: boolean }
         </section>}
         <section className="workbench-section" id="workbench-tasks" aria-labelledby="workbench-tasks-title">
           <header className="workbench-section-head"><span className="workbench-step" aria-hidden="true">{canManage ? 3 : 2}</span>
-            <div><h2 id="workbench-tasks-title">任务与进度</h2><p>查看手动、定时和下载联动任务，展开逐张图片进度与失败原因，并直接重试、取消或清理。</p></div></header>
-          <ScrapeQueue />
+            <div><h2 id="workbench-tasks-title">任务与进度</h2><p>提交的扫描会出现在本次扫描卡片中，列表可原地切换任务详情，查看实时日志、扫描判断与失败原因。</p></div></header>
+          <div className={`workbench-tasks-layout${selected ? ' has-detail' : ''}`}>
+            <div className="workbench-task-list">
+              {submission && <ScanFeedback submission={submission} selected={selected} onSelect={select} />}
+              <ScrapeQueue inspected={selected} onSelect={select} />
+            </div>
+            {selected && <div className="workbench-task-detail" id="workbench-task-detail">
+              <TaskInspector id={selected} onClose={() => setSelected(undefined)} />
+            </div>}
+          </div>
         </section>
       </div>}
   </>;

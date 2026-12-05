@@ -20,7 +20,10 @@ export type Task = {
   availability?: { nfo?: boolean };
   nfo_status?: 'present' | 'missing' | 'unknown'; nfo_file?: string;
   file_organizer?: { generated_files?: string[]; organized_files?: string[] };
-  scan?: { message?: string; created_tasks?: number; decisions?: Decision[] };
+  scan?: {
+    message?: string; created_tasks?: number; discovered_files?: number; skipped_active?: number;
+    decisions?: Decision[]; decisions_total?: number; incremental_counts?: Record<string, number>;
+  };
   error?: string; incremental_reason?: string; log_entries?: { message: string; detail?: string }[]; log_tail?: string[];
 };
 export type ImageSearchVersion = { film_id: string; title: string; file_label: string };
@@ -38,6 +41,7 @@ export type Preset = { id: string; name: string; form_values?: { summarizer?: { 
 export type Inspection = { path: string; counts?: Record<string, number>; items: Decision[]; total: number; error?: string };
 export type ScanInput = { input_directory: string; preset_id: string; skip_scraped: boolean; input_files?: string[] };
 export type ScanResult = { tasks: Task[]; reused?: boolean; stopping?: boolean };
+export type ScanSubmission = { response: ScanResult; payload: ScanInput; submittedAt: number };
 export type Browse = { path: string; parent: string | null; entries: { kind: 'file' | 'directory'; path: string; name: string; scraped?: boolean; size?: number; mtime?: number }[] };
 export type Period = string;
 export type RankSource = string;

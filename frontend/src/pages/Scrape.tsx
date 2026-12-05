@@ -20,7 +20,7 @@ type ScrapeTasks = Omit<TaskList, 'items'> & {
   metrics: Record<typeof statusFilters[number][2] | 'total', number>;
 };
 
-export function ScrapeQueue() {
+export function ScrapeQueue({ inspected, onSelect }: { inspected?: string; onSelect: (id: string) => void }) {
   const [status, setStatus] = useState('');
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState('');
@@ -117,7 +117,7 @@ export function ScrapeQueue() {
     {query.isError ? <Failure title="任务列表加载失败" error={query.error} retry={query.refetch} /> : !page ? <State mode="loading" title="正在读取任务" /> : <>
       {page.warnings?.map((warning, index) => <p key={index} className="notice">{typeof warning === 'string' ? warning : warning.error || warning.message || warning.name}</p>)}
       {!page.items.length ? <State title={status || search ? '没有符合条件的任务' : '暂无刮削任务'}
-        detail={status || search ? '更改筛选条件后再查看。' : '检查路径并提交扫描后，任务会显示在这里。'} /> : <>
+        detail={status || search ? '更改筛选条件后再查看。' : '提交扫描后，任务会显示在这里。'} /> : <>
         <ul className="scrape-tasks">{page.items.map(task => {
           const selectable = retryableTask(task);
           const checked = selected.has(task.id);
@@ -126,7 +126,7 @@ export function ScrapeQueue() {
           const imageErrors = images?.errors ?? [];
           const hasImageProgress = task.task_type !== 'scan' && Boolean(images?.cover_status || images?.fanart_total || stills.length || imageErrors.length);
           return <li key={task.id}>
-            <div className={`scrape-task-main${checked ? ' is-selected' : ''}`}>
+            <div className={`scrape-task-main${checked ? ' is-selected' : ''}${task.id === inspected ? ' is-inspected' : ''}`} data-selected={task.id === inspected ? 'true' : undefined}>
               {selectable && <label className="scrape-task-select">
                 <input type="checkbox" checked={checked} disabled={!checked && selected.size >= retryLimit}
                   onChange={event => setSelected(current => {
@@ -152,6 +152,7 @@ export function ScrapeQueue() {
               </ul>}
             </div>}
             <div className="actions">
+              <Button aria-pressed={task.id === inspected} onClick={() => onSelect(task.id)}>{task.id === inspected ? '正在查看详情' : '查看详情'}</Button>
               {['failed', 'cancelled'].includes(task.status) && <Button disabled={actionBusy !== ''} onClick={() => void taskAction(task.id, 'retry')}>重试</Button>}
               {['queued', 'running'].includes(task.status) && <Button disabled={actionBusy !== ''} onClick={() => void taskAction(task.id, 'cancel')}>取消</Button>}
               {(task.image_retry_available || task.image_retry_running) && <Button disabled={actionBusy !== '' || task.image_retry_running} onClick={() => void retryImages(task.id)}>

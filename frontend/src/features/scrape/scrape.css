@@ -31,3 +31,4 @@
   .scrape-selection > span { flex: 1 1 100%; }
   .scrape-selection .button { flex: 1 1 auto; }
 }
+.scrape-task-main.is-inspected { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }

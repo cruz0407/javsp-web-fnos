@@ -1388,6 +1388,7 @@ def _prepare_tasks(
     on_decision=None,
     on_subtitle_messages=None,
     backfill: dict | None = None,
+    review_guard: bool = False,
 ) -> list[dict]:
     """Discover and prepare a complete batch before making any child runnable."""
     def progress(count, message):
@@ -1513,6 +1514,34 @@ def _prepare_tasks(
     groups = eligible
     if not groups:
         raise NoScrapeTasksError("输入目录中未找到符合预设最小匹配文件大小的影片文件")
+    if review_guard and not skip_scraped:
+        # Forced rescans bypass incremental classification, so keep its
+        # review/deferred veto here: inspect every group before any child task,
+        # config or queue entry exists. learn=False keeps the guard read-only.
+        from concurrent.futures import ThreadPoolExecutor
+        from .incremental import Inspector, LABELS
+
+        def guard(paths):
+            inspector = Inspector(config_data, include_active=False)
+            return [inspector.classify(path, learn=False) for path in paths]
+
+        blocked = []
+        workers = min(4, len(groups))
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix='forced-scan-guard') as executor:
+            for start in range(0, len(groups), workers):
+                batch = groups[start:start + workers]
+                progress(len(video_files), f'强制重刮前检查 {start + 1}/{len(groups)}')
+                for paths, results in zip(batch, executor.map(guard, batch)):
+                    risky = next((item for item in results if item['state'] in ('review', 'deferred')), None)
+                    if risky:
+                        blocked.append((paths, risky, any(item['state'] == 'review' for item in results)))
+        if blocked:
+            details = '；'.join(f"{Path(paths[0]).name}：{item.get('reason') or LABELS[item['state']]}"
+                               for paths, item, _ in blocked[:8])
+            more = f'，另有 {len(blocked) - 8} 组' if len(blocked) > 8 else ''
+            state = 'review' if any(review for _, _, review in blocked) else 'deferred'
+            raise ValueError(f"强制重刮已终止：{len(blocked)} 组影片需要人工确认（{LABELS[state]}）。"
+                             f"{details}{more}。未创建子任务。")
     prepared = []
     def checked_groups():
         if not skip_scraped:
