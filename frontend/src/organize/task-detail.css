@@ -1,0 +1,49 @@
+/* Classic task-detail hierarchy: poster, result sources, stills, failures, then logs. */
+.task-detail-head {
+  display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 14px; align-items: start;
+}
+.task-detail-head.is-scan { grid-template-columns: minmax(0, 1fr); }
+.task-detail-overview { display: grid; gap: 10px; min-width: 0; }
+.task-detail-overview .facts { margin: 0; }
+.task-cover {
+  width: 100%; aspect-ratio: 7 / 10; overflow: hidden; border: 1px solid var(--line);
+  border-radius: 9px; background: var(--rail);
+}
+.task-cover img { width: 100%; height: 100%; object-fit: cover; }
+.task-cover.is-missing .artwork-missing { min-height: 100%; font-size: 12px; }
+.task-sources { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.task-sources li {
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--rail);
+  font-size: 12px; line-height: 1.55;
+}
+.task-sources li.is-warning { border-color: #6b4139; }
+.task-source-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.task-source-head strong { min-width: 0; overflow-wrap: anywhere; }
+.task-source-head .chip { flex: none; }
+.task-source-result { margin-top: 3px; color: var(--text); overflow-wrap: anywhere; }
+.task-sources li > p:not(.task-source-result) { color: var(--muted); overflow-wrap: anywhere; }
+.task-sources a { display: inline-block; margin-top: 3px; color: var(--accent); overflow-wrap: anywhere; }
+.task-failures { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; font-size: 12px; }
+.task-failures li { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 7px; padding: 7px 9px; border-radius: 7px; background: var(--rail); }
+.task-failures strong { color: var(--danger); font-weight: 600; }
+.task-failures span { color: var(--muted); overflow-wrap: anywhere; }
+.task-stills .stills { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.task-stills .still { max-width: none; }
+.task-stills .section-heading h2 { font-size: 15px; }
+.task-children-section { display: grid; gap: 8px; }
+.task-children { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.task-children li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center;
+  padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--rail);
+}
+.task-children li > div { display: grid; gap: 2px; min-width: 0; }
+.task-children strong { overflow-wrap: anywhere; }
+.task-children small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.task-children .button { min-height: 29px; padding: 3px 9px; font-size: 12px; }
+@media (max-width: 700px) {
+  .task-detail-head { grid-template-columns: 96px minmax(0, 1fr); gap: 10px; }
+  .task-cover.is-missing .artwork-missing span { font-size: 11px; }
+  .task-stills .stills { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .task-children li { grid-template-columns: minmax(0, 1fr) auto; }
+  .task-children li .button, .task-children li a.button { grid-column: 2; }
+}

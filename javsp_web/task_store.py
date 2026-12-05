@@ -178,6 +178,15 @@ def record(task_id, logs=True):
         return json.loads(row[0]) if row else None
 
 
+def children(batch_id):
+    """Scan parents list the tasks they created without loading every task log."""
+    with connection() as db:
+        rows = db.execute('''SELECT summary FROM tasks
+            WHERE json_extract(summary,'$.batch_id')=? AND id<>?
+            ORDER BY created_at,id''', (str(batch_id), str(batch_id))).fetchall()
+        return [json.loads(row['summary']) for row in rows]
+
+
 def catalog():
     with connection() as db:
         rows = db.execute('''SELECT summary, coalesce(json_extract(payload,'$.file_organizer.organized_files'), '[]'),

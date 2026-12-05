@@ -12,8 +12,8 @@ import { refreshRecords } from './TaskInspector';
 
 const policyLabels: Record<string, string> = { never: '保留已有文件', always: '允许覆盖已有文件', larger: '体积更大时覆盖', newer: '修改时间更新时覆盖' };
 
-function Form({ presets, docker, previous, onSubmitted }: {
-  presets: Preset[]; docker: boolean; previous?: Task; onSubmitted?: (submission: ScanSubmission) => void;
+function Form({ presets, docker, previous, onSubmitted, plain = false }: {
+  presets: Preset[]; docker: boolean; previous?: Task; onSubmitted?: (submission: ScanSubmission) => void; plain?: boolean;
 }) {
   const pathInput = useRef<HTMLInputElement>(null);
   const busy = useRef(false);
@@ -59,8 +59,8 @@ function Form({ presets, docker, previous, onSubmitted }: {
     scan.reset();
     requestAnimationFrame(() => pathInput.current?.focus());
   }
-  return <form className="panel organize-form" aria-label="整理表单" onSubmit={submit}>
-    <h2>源文件与预设</h2>
+  return <form className={plain ? 'organize-form' : 'panel organize-form'} aria-label="整理表单" onSubmit={submit}>
+    {!plain && <h2>源文件与预设</h2>}
     {previous && <p className="notice">已带入原任务路径与文件清单，请核对路径和预设。{(previous.metadata_override || previous.backfill) && '原任务包含人工资料。增量模式保留有效 NFO。关闭增量后，重新刮削不会继承旧任务中的人工字段。'}</p>}
     <div className="path-field"><label htmlFor="source-path">源路径</label><div className="input-actions"><input ref={pathInput} id="source-path" value={path} required placeholder="服务端的视频文件或目录" onChange={event => { setPath(event.target.value); scan.reset(); }} />
       <Button onClick={() => setBrowse(true)}><FolderSearch size={16} aria-hidden />选择路径</Button></div></div>
@@ -88,12 +88,12 @@ function Form({ presets, docker, previous, onSubmitted }: {
   </form>;
 }
 
-export function OrganizeForm({ id, onSubmitted }: { id?: string; onSubmitted?: (submission: ScanSubmission) => void }) {
+export function OrganizeForm({ id, onSubmitted, plain = false }: { id?: string; onSubmitted?: (submission: ScanSubmission) => void; plain?: boolean }) {
   const presets = useApi<Preset[]>('/api/presets');
   const runtime = useApi<{ docker: boolean }>('/api/runtime');
   const previous = useTask(id);
   const failed = [presets, runtime, previous].find(query => query.isError);
   if (failed) return <Failure title="读取整理配置失败" error={failed.error} retry={failed.refetch} />;
   if (!presets.data || !runtime.data || (id && !previous.data)) return <State title="正在读取预设" mode="loading" />;
-  return <Form key={id ?? ''} presets={presets.data} docker={runtime.data.docker} previous={previous.data} onSubmitted={onSubmitted} />;
+  return <Form key={id ?? ''} presets={presets.data} docker={runtime.data.docker} previous={previous.data} onSubmitted={onSubmitted} plain={plain} />;
 }

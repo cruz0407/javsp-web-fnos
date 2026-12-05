@@ -17,7 +17,9 @@ function StillImage({ src, alt }: { src: string; alt: string }) {
   </>;
 }
 
-export function FilmStills({ task, refresh }: { task: Task; refresh?: () => unknown }) {
+export function FilmStills({ task, refresh, plain = false, retry: allowRetry = true }: {
+  task: Task; refresh?: () => unknown; plain?: boolean; retry?: boolean;
+}) {
   const count = stillCount(task);
   const [still, setStill] = useState<number>();
   const [expanded, setExpanded] = useState(false);
@@ -59,7 +61,7 @@ export function FilmStills({ task, refresh }: { task: Task; refresh?: () => unkn
     setStill(index);
   }
 
-  return <section className="panel gallery" aria-labelledby={headingId}>
+  return <section className={plain ? 'gallery' : 'panel gallery'} aria-labelledby={headingId}>
     <div className="section-heading"><h2 id={headingId}>剧照</h2><span>{count} 张</span></div>
     {count ? <>
       <div className="stills" id={gridId}>
@@ -75,9 +77,9 @@ export function FilmStills({ task, refresh }: { task: Task; refresh?: () => unkn
         {expanded ? <><ChevronUp size={15} aria-hidden />收起剧照</> : <><ChevronDown size={15} aria-hidden />展开其余 {count - shown} 张</>}
       </Button>}
     </> : <p>暂无剧照。</p>}
-    {(task.image_retry_available || task.image_retry_running) && <Button disabled={retry.isPending || task.image_retry_running}
+    {allowRetry && (task.image_retry_available || task.image_retry_running) && <Button disabled={retry.isPending || task.image_retry_running}
       onClick={() => retry.mutate()}>{task.image_retry_running ? '正在重试图片…' : '重试失败图片'}</Button>}
-    {retry.isError && <p className="error-text" role="alert">{errorMessage(retry.error)}</p>}
+    {allowRetry && retry.isError && <p className="error-text" role="alert">{errorMessage(retry.error)}</p>}
     {still !== undefined && <Modal title={stillTitle(still, count)} className="still-modal" onClose={() => setStill(undefined)}>
       <div className="lightbox still-lightbox-stage" data-still={still + 1}>
         <StillImage key={still} src={artwork(task, 'fanart', still)} alt={stillTitle(still, count)} />

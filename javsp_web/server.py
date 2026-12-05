@@ -1445,6 +1445,14 @@ def task(task_id: str, response: Response, _: dict = Depends(current_user)) -> d
     return item
 
 
+@app.get("/api/tasks/{task_id}/children")
+def task_children(task_id: str, _: dict = Depends(current_user)) -> dict:
+    from .task_store import children
+
+    items = children(task_id)
+    return {'items': items, 'total': len(items)}
+
+
 @app.get("/api/tasks/{task_id}/playback")
 def task_playback(task_id: str, request: Request, _: dict = Depends(current_user)) -> dict:
     item = _film_detail(task_id)

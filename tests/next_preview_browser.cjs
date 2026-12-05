@@ -358,8 +358,8 @@ async function verify(browser, live, empty, size, viewport) {
     await player.close();
 
     await navigate('整理与刮削');
-    await page.getByRole('heading', { name: '新建扫描', exact: true }).waitFor();
-    const source = page.getByLabel('源路径');
+    await page.getByRole('heading', { name: '新建刮削', exact: true }).waitFor();
+    const source = page.getByLabel(/源路径|待处理路径/);
     await source.fill(`${live.fixture}/incoming`);
     await shot('organize');
     if (size === 'desktop') {
