@@ -238,6 +238,7 @@ html[data-privacy-mode="1"] :is(.poster-card img, .library-category-card img, .c
 html[data-privacy-mode="1"] .poster-artwork img { transform: scale(1.06); }
 html[data-privacy-mode="1"] .film-artwork > img { filter: blur(18px); transform: scale(1.08); }
 html[data-privacy-mode="1"] .film-backdrop img { filter: blur(40px) brightness(.3); }
+html[data-privacy-mode="1"] .task-cover img { filter: blur(18px); transform: scale(1.06); }
 html[data-privacy-mode="1"] .still img { filter: blur(18px); }
 html[data-privacy-mode="1"] .lightbox img { filter: blur(22px); }
 html[data-privacy-mode="1"] .image-preview img { filter: blur(14px); }

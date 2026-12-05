@@ -25,7 +25,7 @@ type ScrapeTaskRowProps = {
   checked: boolean; selectedCount: number; busy: boolean;
   onToggle: (id: string, checked: boolean) => void;
   onSelect: (id: string) => void;
-  onDetail?: (id: string) => void;
+  onDetail?: (id: string, scan?: boolean) => void;
   onAction: (id: string, action: 'retry' | 'cancel') => void;
   onRetryImages: (id: string) => void;
 };
@@ -67,7 +67,7 @@ function ScrapeTaskRow({ task, inspected, focused = false, pinned = false, check
       </div>}
       <div className="actions">
         <Button aria-pressed={task.id === inspected} onClick={() => onSelect(task.id)}>{task.id === inspected ? '正在查看日志' : '日志'}</Button>
-        {onDetail && <Button onClick={() => onDetail(task.id)}>{task.task_type === 'scan' ? '详细结果' : '影片详情'}</Button>}
+        {onDetail && <Button onClick={() => onDetail(task.id, task.task_type === 'scan')}>{task.task_type === 'scan' ? '详细结果' : '影片详情'}</Button>}
         {['failed', 'cancelled'].includes(task.status) && <Button disabled={busy} onClick={() => onAction(task.id, 'retry')}>重试</Button>}
         {['queued', 'running'].includes(task.status) && <Button disabled={busy} onClick={() => onAction(task.id, 'cancel')}>取消</Button>}
         {(task.image_retry_available || task.image_retry_running) && <Button disabled={busy || task.image_retry_running} onClick={() => onRetryImages(task.id)}>
@@ -76,7 +76,7 @@ function ScrapeTaskRow({ task, inspected, focused = false, pinned = false, check
   </li>;
 }
 
-export function ScrapeQueue({ inspected, onSelect, onDetail, submission }: { inspected?: string; onSelect: (id: string) => void; onDetail?: (id: string) => void; submission?: ScanSubmission }) {
+export function ScrapeQueue({ inspected, onSelect, onDetail, submission }: { inspected?: string; onSelect: (id: string) => void; onDetail?: (id: string, scan?: boolean) => void; submission?: ScanSubmission }) {
   const [status, setStatus] = useState('');
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState('');

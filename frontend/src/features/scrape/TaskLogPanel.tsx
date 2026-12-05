@@ -12,7 +12,7 @@ function logLines(task: Task) {
 }
 
 export function TaskLogPanel({ id, onClose, onDetail }: {
-  id: string; onClose: () => void; onDetail: (id: string) => void;
+  id: string; onClose: () => void; onDetail: (id: string, scan?: boolean) => void;
 }) {
   const query = useTask(id);
   const task = query.data;
@@ -28,7 +28,8 @@ export function TaskLogPanel({ id, onClose, onDetail }: {
     <div className="section-heading"><div><h2>{task?.name || task?.file_name || '任务日志'}</h2>
       <small>{task ? (task.scan?.message || task.error || (activeTask(task) ? '实时刷新中' : '任务已结束')) : '正在读取任务'}</small></div>
       <div className="actions">{task && <span className={`chip${task.status === 'failed' ? ' warning' : ''}`}>{stateLabel(task.status)}</span>}
-        <Button onClick={() => onDetail(id)}>影片详情</Button><Button onClick={() => void query.refetch()} disabled={query.isFetching}><RefreshCw size={15} aria-hidden />刷新</Button>
+        <Button onClick={() => onDetail(id, task?.task_type === 'scan')}>{task?.task_type === 'scan' ? '详细结果' : '影片详情'}</Button>
+        <Button onClick={() => void query.refetch()} disabled={query.isFetching}><RefreshCw size={15} aria-hidden />刷新</Button>
         <Button onClick={onClose}>关闭</Button></div></div>
     {query.isError ? <Failure title="任务加载失败" error={errorMessage(query.error)} retry={query.refetch} />
       : !task ? <State mode="loading" title="正在读取任务" /> : <>

@@ -28,6 +28,9 @@
 }
 .task-detail-modal .task-detail.panel { border: 0; background: transparent; padding: 0; }
 .task-detail-modal .task-detail-head { grid-template-columns: 160px minmax(0, 1fr); }
+.task-detail-modal .task-detail-head.is-scan { grid-template-columns: minmax(0, 1fr); }
+.scan-result-modal .dialog-content { overscroll-behavior: contain; }
+.scan-result-modal .scan-result-detail { gap: 10px; }
 .task-detail-modal .task-cover { border-radius: var(--radius); }
 .task-detail-modal .task-stills .stills { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 1180px) {
@@ -43,7 +46,11 @@
   .task-detail-modal { width: calc(100vw - 20px); max-height: calc(100dvh - 20px); }
   .task-detail-modal .dialog-content { padding: 12px; }
   .task-detail-modal .task-detail-head { grid-template-columns: 92px minmax(0, 1fr); gap: 10px; }
-  .task-detail-modal .task-detail-overview .facts { grid-template-columns: minmax(0, 1fr); }
+  .task-detail-modal:not(.scan-result-modal) .task-detail-overview .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .task-detail-modal:not(.scan-result-modal) .task-detail-overview .facts > div:nth-child(3),
+  .task-detail-modal:not(.scan-result-modal) .task-detail-overview .facts > div:nth-child(6) { grid-column: 1 / -1; }
+  .scan-result-modal .scan-result-detail .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .scan-result-modal .scan-result-detail .facts > div:first-child { grid-column: 1 / -1; }
   .task-detail-modal .task-stills .stills { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .scrape-log-panel .facts { grid-template-columns: minmax(0, 1fr); }
 }

@@ -212,8 +212,9 @@ def seed_task_detail(root):
         event('crawler', name='javsp.web.fc2', status='failed', reason='连接超时，已跳过该来源'),
         event('output', save_dir=str(folder), poster_file=str(poster), fanart_file=str(fanart)),
         event('images', kind='cover', status='completed', done=1, total=1),
-        *[event('images', kind='fanart', status='completed', current=index, done=index, total=3)
-          for index in range(1, 4)],
+        *[event('images', kind='fanart', status='completed', current=index, done=index, total=12)
+          for index in range(1, 13)],
+        *[f'后台处理步骤 {index:02}/18 完成' for index in range(1, 19)],
     ]
     failed_folder = root / 'media' / 'DEMO-IMAGES-FAILED'
     failed_folder.mkdir()
@@ -226,6 +227,16 @@ def seed_task_detail(root):
         event('images', kind='fanart', status='failed', current=1, done=0, total=3, error='剧照下载超时'),
     ]
     scan_path = root / 'media' / 'DEMO-DETAIL'
+    bulk_decisions = []
+    for index in range(1, 81):
+        name = f'DEMO-DETAIL-bulk-{index:03}.mp4'
+        if index % 5 == 0:
+            state, label, reason = 'review', '待检查', 'NFO 影片标识与视频文件名冲突'
+        elif index % 3 == 0:
+            state, label, reason = 'present', '已有资料', '已有有效 NFO 与剧照，跳过重复刮削'
+        else:
+            state, label, reason = 'new', '待刮削', '没有找到 NFO 或有效图片'
+        bulk_decisions.append({'path': str(folder / name), 'name': name, 'state': state, 'label': label, 'reason': reason})
     scan = {
         'id': 'preview-scan', 'task_type': 'scan', 'status': 'succeeded', 'source': 'manual',
         'name': '扫描：DEMO-DETAIL', 'file_name': '扫描：DEMO-DETAIL', 'input_directory': str(scan_path),
@@ -233,10 +244,10 @@ def seed_task_detail(root):
         'started_at': '2026-12-05T09:58:01+08:00', 'finished_at': '2026-12-05T09:58:09+08:00',
         'batch_id': 'preview-scan',
         'scan': {
-            'discovered_files': 4, 'created_tasks': 2, 'skipped_active': 1,
-            'message': '扫描完成，已创建 2 个处理任务（分 P 已合并），跳过 1 个已在队列中的影片；新增 1，已有资料 1',
-            'decisions_total': 4,
-            'incremental_counts': {'new': 1, 'present': 1, 'review': 1, 'deferred': 1},
+            'discovered_files': 84, 'created_tasks': 2, 'skipped_active': 1,
+            'message': '扫描完成，已创建 2 个处理任务（分 P 已合并），跳过 1 个已在队列中的影片；新增 44，已有资料 22，待检查 17，分 P 合并 1',
+            'decisions_total': 84,
+            'incremental_counts': {'new': 44, 'present': 22, 'review': 17, 'deferred': 1},
             'decisions': [
                 {'path': str(video), 'name': video.name, 'state': 'new', 'label': '待刮削', 'reason': '没有找到 NFO 或有效图片'},
                 {'path': str(failed_video), 'name': failed_video.name, 'state': 'review', 'label': '待检查',
@@ -245,6 +256,7 @@ def seed_task_detail(root):
                  'state': 'deferred', 'label': '分 P 合并', 'reason': '同目录分 P 已并入主任务'},
                 {'path': str(folder / 'DEMO-DETAIL.nfo'), 'name': 'DEMO-DETAIL.nfo',
                  'state': 'present', 'label': '已有资料', 'reason': '已有有效 NFO 与剧照，跳过重复刮削'},
+                *bulk_decisions,
             ],
         },
         'log_tail': ['正在读取输入路径；网络挂载盘可能需要较长时间', '扫描完成，已创建 2 个处理任务（分 P 已合并），跳过 1 个已在队列中的影片'],
@@ -267,6 +279,22 @@ def seed_task_detail(root):
         'preset_id': 'default', 'preset_name': '默认配置', 'created_at': '2026-12-05T09:59:00+08:00',
         'started_at': '2026-12-05T09:59:01+08:00', 'finished_at': '2026-12-05T09:59:20+08:00',
         'batch_id': 'preview-scan',
+        'progress': {
+            'output': {'save_dir': str(folder)},
+            'crawlers': {
+                'javsp.web.javbus': '完成', 'javsp.web.javdb': '未找到', 'javsp.web.fc2': '失败',
+            },
+            'crawler_details': {
+                'javsp.web.javbus': {'status': '完成', 'dvdid': 'DEMO-071', 'title': title,
+                                     'url': 'https://example.com/demo-071'},
+                'javsp.web.javdb': {'status': '未找到', 'reason': '没有匹配记录'},
+                'javsp.web.fc2': {'status': '失败', 'reason': '连接超时，已跳过该来源'},
+            },
+            'images': {
+                'cover_status': 'completed', 'fanart_done': 12, 'fanart_total': 12,
+                'fanart_results': {str(index): {'status': 'completed'} for index in range(1, 13)},
+            },
+        },
         'image_output': {'save_dir': str(folder), 'poster_file': str(poster), 'fanart_file': str(fanart)},
         'image_sources': {'cover_urls': ['https://example.com/cover.jpg'],
                           'preview_pics': [f'https://example.com/still-{i}.jpg' for i in range(1, 4)]},
