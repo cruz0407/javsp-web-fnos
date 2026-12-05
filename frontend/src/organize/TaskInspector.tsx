@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { ImageOff } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -13,12 +14,44 @@ export function refreshRecords() {
   return client.invalidateQueries({ predicate: query => typeof query.queryKey[0] === 'string' && /^\/api\/tasks\?view=(manual|overview|all)&/.test(query.queryKey[0]) });
 }
 
-export function Decisions({ items }: { items: Decision[] }) {
-  if (!items.length) return <p>此范围没有支持的视频文件。</p>;
-  return <><ul className="decisions">{items.slice(0, 100).map(item => <li key={item.path}>
+function DecisionBody({ item }: { item: Decision }) {
+  return <>
     <div className="section-heading"><strong>{item.name || leaf(item.path)}</strong><span className={`chip ${['review', 'deferred'].includes(item.state) ? 'warning' : ''}`}>{item.label || '待检查'}</span></div>
     <p>{item.reason || '未记录原因'}</p><code>{item.path}</code>{item.nfo && <p>已有 NFO · {item.nfo}</p>}
-  </li>)}</ul>{items.length > 100 && <p>展示前 100 条，检查包含全部文件。</p>}</>;
+  </>;
+}
+
+export function Decisions({ items }: { items: Decision[] }) {
+  if (!items.length) return <p>此范围没有支持的视频文件。</p>;
+  return <><ul className="decisions">{items.slice(0, 100).map(item => <li key={item.path}><DecisionBody item={item} /></li>)}</ul>
+    {items.length > 100 && <p>展示前 100 条，检查包含全部文件。</p>}</>;
+}
+
+const DECISION_ROW = 112;
+
+function VirtualDecisions({ items, footer }: { items: Decision[]; footer?: ReactNode }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [top, setTop] = useState(0);
+  const [viewport, setViewport] = useState(240);
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    const measure = () => setViewport(element.clientHeight || 240);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const start = Math.max(0, Math.floor(top / DECISION_ROW) - 2);
+  const end = Math.min(items.length, Math.ceil((top + viewport) / DECISION_ROW) + 2);
+  return <div className="scan-decisions-scroll" ref={scroller} onScroll={event => setTop(event.currentTarget.scrollTop)}>
+    <ul className="decisions scan-decisions-virtual" style={{ height: items.length * DECISION_ROW }}>
+      {items.slice(start, end).map((item, index) => <li key={item.path} style={{ top: (start + index) * DECISION_ROW, height: DECISION_ROW }}>
+        <DecisionBody item={item} />
+      </li>)}
+    </ul>
+    {footer}
+  </div>;
 }
 
 function MetadataEditor({ task, close, saved }: { task: Task; close: () => void; saved: () => unknown }) {
@@ -133,13 +166,20 @@ function ChildTasks({ id, onSelect }: { id: string; onSelect?: (id: string) => v
   </li>)}</ul>;
 }
 
-function TaskDetails({ task, refresh, onClose, onSelect }: {
-  task: Task; refresh: () => unknown; onClose?: () => void; onSelect?: (id: string) => void;
+function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
+  task: Task; refresh: () => unknown; onClose?: () => void; onSelect?: (id: string) => void; modal?: boolean;
 }) {
   const images = task.progress?.images;
   const scan = task.scan;
   const files = task.file_organizer?.organized_files;
   const log = task.log_entries?.length ? task.log_entries.map(item => [item.message, item.detail].filter(Boolean).join(' · ')) : task.log_tail;
+  const decisions = scan?.decisions ?? [];
+  const attention = decisions.filter(item => item.state === 'review' || item.state === 'deferred');
+  const attentionSummary = Object.entries(attention.reduce<Record<string, number>>((counts, item) => {
+    const label = item.label || '待检查';
+    counts[label] = (counts[label] ?? 0) + 1;
+    return counts;
+  }, {})).map(([label, count]) => `${label} ${count}`).join(' · ');
   const code = metadata(task).dvdid || leaf(task.input_directory).match(/(?:FC2[-_ ]*(?:PPV[-_ ]*)?\d{5,}|[a-z]{2,12}[-_]\d{2,8}|\d{6}[-_]\d{2,4})/i)?.[0]?.toUpperCase();
   const retry = useMutation({ mutationFn: () => post(`${taskUrl(task.id)}/images/retry`), onSuccess: refresh });
   const [edit, setEdit] = useState(false);
@@ -161,6 +201,45 @@ function TaskDetails({ task, refresh, onClose, onSelect }: {
     finally { setBusy(''); }
   }
   const terminal = !['queued', 'running'].includes(task.status);
+  if (task.task_type === 'scan' && modal) {
+    return <section className="panel task-detail scan-result-detail" aria-label="扫描结果">
+      <div className="task-detail-head is-scan">
+        <div className="task-detail-overview">
+          <div className="section-heading"><div><h2>{task.name || task.file_name || task.id}</h2><small>后台扫描</small></div>
+            <div className="actions"><span className={`chip${task.status === 'failed' ? ' warning' : ''}`}>{stateLabel(task.status)}</span>
+              {onClose && <Button onClick={onClose}>关闭</Button>}</div></div>
+          <Facts values={[
+            ['源路径', task.input_directory || '未记录'],
+            ['状态', stateLabel(task.status)],
+            ['发现视频', String(scan?.discovered_files ?? 0)],
+            ['创建子任务', String(scan?.created_tasks ?? 0)],
+            ...(scan?.skipped_active ? [['跳过已在队列', String(scan.skipped_active)] as [string, string]] : []),
+          ]} />
+          {scan?.message && <p className="scan-result-message">{scan.message}</p>}
+          {task.error && task.error !== scan?.message && <p className="error-text" role="alert">{task.error}</p>}
+          {scan ? <p className="scan-result-review" role="status">
+            {attention.length ? `需关注 ${attention.length} 项：${attentionSummary}` : '没有待检查或暂缓项。'}
+          </p> : <p className="scan-result-review" role="status">等待后台扫描结果。</p>}
+          {(decisions.length > 0 || !!scan?.created_tasks) && <details className="scan-decisions">
+            <summary>逐文件判断{decisions.length ? `（${scan?.decisions_total ?? decisions.length}）` : ''}{scan?.created_tasks ? ` · 子任务 ${scan.created_tasks}` : ''}</summary>
+            <VirtualDecisions items={decisions} footer={scan?.created_tasks ? <section className="scan-children-inline">
+              <h4>子任务（{scan.created_tasks}）</h4>
+              <ChildTasks id={task.id} onSelect={onSelect} />
+            </section> : undefined} />
+          </details>}
+          {task.incremental_reason && <p>{task.incremental_reason}</p>}
+          {(task.metadata_override || task.backfill) && <p className="notice">此任务有人工提供的资料。</p>}
+        </div>
+      </div>
+      <div className="actions">
+        {!terminal && <Button disabled={busy !== ''} onClick={() => void taskAction('cancel')}>停止扫描</Button>}
+        {terminal && ['failed', 'cancelled'].includes(task.status) && <Button disabled={busy !== ''} onClick={() => void taskAction('retry')}>重试任务</Button>}
+        <Button disabled={busy !== ''} onClick={() => void refresh()}>刷新任务</Button>
+      </div>
+      {message && <p role="status" aria-live="polite">{message}</p>}
+      {retry.isError && <p role="alert" className="error-text">{errorMessage(retry.error)}</p>}
+    </section>;
+  }
   return <section className="panel task-detail" aria-label="任务详情">
     <div className={`task-detail-head${task.task_type === 'scan' ? ' is-scan' : ''}`}>
       {task.task_type !== 'scan' && <TaskCover task={task} images={images} />}
@@ -215,7 +294,9 @@ function TaskDetails({ task, refresh, onClose, onSelect }: {
   </section>;
 }
 
-export function TaskInspector({ id, onClose, onSelect }: { id: string; onClose?: () => void; onSelect?: (id: string) => void }) {
+export function TaskInspector({ id, onClose, onSelect, modal = false }: {
+  id: string; onClose?: () => void; onSelect?: (id: string) => void; modal?: boolean;
+}) {
   const query = useTask(id);
   const task = query.data;
   const status = task?.status;
@@ -224,5 +305,5 @@ export function TaskInspector({ id, onClose, onSelect }: { id: string; onClose?:
   }, [id, status]);
   if (query.isError) return <Failure title="任务加载失败" error={query.error} retry={query.refetch} />;
   if (!task) return <State mode="loading" title="正在读取任务" />;
-  return <TaskDetails key={task.id} task={task} refresh={query.refetch} onClose={onClose} onSelect={onSelect} />;
+  return <TaskDetails key={task.id} task={task} refresh={query.refetch} onClose={onClose} onSelect={onSelect} modal={modal} />;
 }

@@ -18,7 +18,7 @@ export default function Workbench({ canManage = false }: { canManage?: boolean }
   const [params] = useSearchParams();
   const [submission, setSubmission] = useState<ScanSubmission>();
   const [selected, setSelected] = useState<string>();
-  const [detail, setDetail] = useState<string>();
+  const [detail, setDetail] = useState<{ id: string; scan: boolean }>();
   const requested = params.get('tab');
   const code = params.get('code');
   const forbidden = Boolean(requested && adminOnly[requested] && !canManage);
@@ -51,12 +51,15 @@ export default function Workbench({ canManage = false }: { canManage?: boolean }
           </section>}
         </div>
         <div className="scrape-workspace-right" id="workbench-tasks">
-          <ScrapeQueue inspected={selected} onSelect={select} onDetail={setDetail} submission={submission} />
-          {selected && <TaskLogPanel id={selected} onClose={() => setSelected(undefined)} onDetail={setDetail} />}
+          <ScrapeQueue inspected={selected} onSelect={select} submission={submission}
+            onDetail={(id, scan) => setDetail({ id, scan: Boolean(scan) })} />
+          {selected && <TaskLogPanel id={selected} onClose={() => setSelected(undefined)}
+            onDetail={(id, scan) => setDetail({ id, scan: Boolean(scan) })} />}
         </div>
       </div>}
-    {detail && <Modal title="影片详情" className="task-detail-modal" onClose={() => setDetail(undefined)}>
-      <TaskInspector id={detail} onClose={() => setDetail(undefined)} />
+    {detail && <Modal title={detail.scan ? '扫描结果' : '影片详情'} className={`task-detail-modal${detail.scan ? ' scan-result-modal' : ''}`}
+      onClose={() => setDetail(undefined)}>
+      <TaskInspector id={detail.id} onClose={() => setDetail(undefined)} modal />
     </Modal>}
   </>;
 }
