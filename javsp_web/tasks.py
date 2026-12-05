@@ -887,6 +887,10 @@ def get_task(task_id: str) -> dict | None:
     if not task or task.get('status') in ('queued', 'running') or task.get('image_retry_running') or task.get('task_type') == 'scan':
         return task
     _attach_nfo_series(task)
+    # Real files win over stale task records; one folder listing on detail only.
+    task["nfo_status"], nfo_file = _nfo_presence(task)
+    if nfo_file:
+        task["nfo_file"] = nfo_file
     # Inspect only the opened detail, not every row on each polling request.
     output = task['progress'].get('output') or {}
     overrides = task.get('artwork_override') or {}
@@ -930,6 +934,35 @@ def _metadata_folder(task: dict) -> Path:
         return Path(save_dir)
     target = Path(str(task.get("input_directory") or ""))
     return target if target.is_dir() else target.parent
+
+
+def _nfo_presence(task: dict) -> tuple[str, str]:
+    """Report the NFO in the task folder as present, missing, or unknown.
+
+    Only one folder listing is used; the media tree is never scanned.
+    """
+    progress = task.get("progress") if isinstance(task.get("progress"), dict) else {}
+    progress_output = progress.get("output") if isinstance(progress.get("output"), dict) else {}
+    output = task.get("image_output") if isinstance(task.get("image_output"), dict) else {}
+    if not (output.get("save_dir") or progress_output.get("save_dir") or task.get("input_directory")):
+        return "unknown", ""
+    folder = _metadata_folder(task)
+    try:
+        if not folder.is_dir():
+            return "unknown", ""
+        entries = [path for path in folder.iterdir() if path.suffix.casefold() == ".nfo" and path.is_file()]
+    except OSError:
+        return "unknown", ""
+    if not entries:
+        return "missing", ""
+    organizer = task.get("file_organizer") if isinstance(task.get("file_organizer"), dict) else {}
+    videos = organizer.get("organized_files") or task.get("input_files") or [task.get("input_directory")]
+    stem = next((Path(str(value)).stem.casefold() for value in videos if str(value or "").strip()), "")
+    entries.sort(key=lambda path: path.name.casefold())
+    chosen = (next((path for path in entries if path.stem.casefold() == stem), None)
+              or next((path for path in entries if path.name.casefold() == "movie.nfo"), None)
+              or (entries[0] if len(entries) == 1 else None))
+    return ("present", str(chosen)) if chosen else ("unknown", "")
 
 
 def _metadata_nfo_path(task: dict) -> Path:

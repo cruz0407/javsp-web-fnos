@@ -771,6 +771,81 @@ class TaskStoreTests(unittest.TestCase):
         metadata = self.client().get('/api/tasks/legacy-series').json()['progress']['metadata']
         self.assertEqual(metadata['series'], '旧系列')
 
+    def test_detail_reports_existing_nfo_file_without_task_records(self):
+        folder = self.folder / 'nfo-present'
+        folder.mkdir()
+        nfo = folder / 'nfo-present.nfo'
+        nfo.write_text('<movie><title>已有资料</title></movie>', encoding='utf-8')
+        storage.save_tasks([self.item('nfo-present', image_output={'save_dir': str(folder)})])
+        detail = self.client().get('/api/tasks/nfo-present').json()
+        self.assertEqual(detail['nfo_status'], 'present')
+        self.assertEqual(detail['nfo_file'], str(nfo))
+
+    def test_detail_distinguishes_missing_nfo_from_unreadable_folder(self):
+        folder = self.folder / 'nfo-missing'
+        folder.mkdir()
+        client = self.client()
+        storage.save_tasks([self.item('nfo-missing', image_output={'save_dir': str(folder)})])
+        detail = client.get('/api/tasks/nfo-missing').json()
+        self.assertEqual(detail['nfo_status'], 'missing')
+        self.assertNotIn('nfo_file', detail)
+        storage.save_tasks([self.item('nfo-unknown', image_output={'save_dir': str(self.folder / 'unmapped')})])
+        detail = client.get('/api/tasks/nfo-unknown').json()
+        self.assertEqual(detail['nfo_status'], 'unknown')
+        self.assertNotIn('nfo_file', detail)
+
+    def test_detail_accepts_movie_nfo_and_case_insensitive_names(self):
+        folder = self.folder / 'nfo-naming'
+        folder.mkdir()
+        nfo = folder / 'MOVIE.NFO'
+        nfo.write_text('<movie><title>电影</title></movie>', encoding='utf-8')
+        storage.save_tasks([self.item('nfo-naming', image_output={'save_dir': str(folder)})])
+        detail = self.client().get('/api/tasks/nfo-naming').json()
+        self.assertEqual(detail['nfo_status'], 'present')
+        self.assertEqual(detail['nfo_file'], str(nfo))
+
+    def test_multiple_unrelated_nfos_are_not_claimed_as_this_film(self):
+        folder = self.folder / 'nfo-ambiguous'
+        folder.mkdir()
+        for name in ('other.nfo', 'another.nfo'):
+            (folder / name).write_text('<movie><title>其他</title></movie>', encoding='utf-8')
+        storage.save_tasks([self.item('nfo-ambiguous', image_output={'save_dir': str(folder)})])
+        detail = self.client().get('/api/tasks/nfo-ambiguous').json()
+        self.assertEqual(detail['nfo_status'], 'unknown')
+        self.assertNotIn('nfo_file', detail)
+
+    def test_nfo_presence_treats_unreadable_folder_as_unknown(self):
+        folder = Mock()
+        folder.is_dir.return_value = True
+        folder.iterdir.side_effect = PermissionError('mounted folder is not readable')
+        with patch.object(tasks, '_metadata_folder', return_value=folder):
+            self.assertEqual(tasks._nfo_presence({'input_directory': '/video/ABC-123.mp4'}), ('unknown', ''))
+
+    def test_detail_keeps_legacy_generated_nfo_record_after_the_file_is_gone(self):
+        folder = self.folder / 'nfo-legacy'
+        folder.mkdir()
+        nfo = folder / 'old.nfo'
+        nfo.write_text('<movie><title>旧资料</title></movie>', encoding='utf-8')
+        record = self.item('nfo-legacy', image_output={'save_dir': str(folder)},
+                           file_organizer={'generated_files': [str(nfo)]})
+        storage.save_tasks([record])
+        client = self.client()
+        self.assertEqual(client.get('/api/tasks/nfo-legacy').json()['nfo_status'], 'present')
+        nfo.unlink()
+        detail = client.get('/api/tasks/nfo-legacy').json()
+        self.assertEqual(detail['nfo_status'], 'missing')
+        self.assertEqual(detail['file_organizer']['generated_files'], [str(nfo)])
+
+    def test_detail_reports_nfo_after_task_history_is_cleared(self):
+        folder = self.folder / 'nfo-catalog'
+        folder.mkdir()
+        (folder / 'nfo-catalog.nfo').write_text('<movie><title>影片</title></movie>', encoding='utf-8')
+        storage.save_tasks([self.item('nfo-catalog', image_output={'save_dir': str(folder)})])
+        client = self.client()
+        self.assertEqual(client.get('/api/tasks/nfo-catalog').json()['nfo_status'], 'present')
+        storage.save_tasks([])
+        self.assertEqual(client.get('/api/tasks/nfo-catalog').json()['nfo_status'], 'present')
+
     def test_actress_group_keys_use_the_exact_trimmed_name_without_alias_merging(self):
         names = {'a': ['Alice', 'Bea & 花子'], 'b': ['Alice / 爱丽丝'], 'c': ['  Alice  '], 'd': []}
         records = []
