@@ -1223,6 +1223,26 @@ def get_fanart_path(task_id: str, index: int) -> Path | None:
     return paths[index] if index < len(paths) else None
 
 
+def get_backdrop_path(task_id: str) -> Path | None:
+    """Return the configured wide fanart, never a poster or an extra still."""
+    task = get_task_record(task_id, logs=False)
+    if task is None:
+        from .task_store import catalog_artwork_record
+        task = catalog_artwork_record(task_id)
+    if not task:
+        return None
+    output = dict((task.get("progress") or {}).get("output") or {})
+    if isinstance(task.get("image_output"), dict):
+        output.update({key: value for key, value in task["image_output"].items() if value})
+    if not str(output.get("fanart_file") or "").strip():
+        legacy = get_task_record(task_id) or task
+        output = _task_progress(legacy, legacy.get("log_tail") or []).get("output") or output
+    output = _resolved_image_output(task, output)
+    value = str(output.get("fanart_file") or "").strip()
+    path = Path(value) if value else None
+    return path if path and path.suffix.lower() in _IMAGE_EXTENSIONS and _existing_artwork(path) else None
+
+
 def edit_task_artwork(task_id, kind, index, content=None, delete=False):
     """Keep a complete explicit image list after a manual edit, including removals."""
     if kind not in ('cover', 'fanart') or index < -1 or (delete and index < 0):

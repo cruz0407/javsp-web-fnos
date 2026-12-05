@@ -579,7 +579,7 @@ async function verifyFilm(browser, live, size, viewport) {
   try {
     await login();
     const unmatchedResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks/preview-001/playback');
-    const backdropResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks/preview-001/fanart/0');
+    const backdropResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks/preview-001/backdrop');
     await film('preview-001');
     await heading('午夜信号').waitFor();
     assert.equal((await unmatchedResponse).status(), 404, 'playback lookup runs on open');
@@ -593,12 +593,12 @@ async function verifyFilm(browser, live, size, viewport) {
     const backdrop = page.locator('.film-backdrop img');
     await backdrop.waitFor();
     assert.equal((await backdropResponse).status(), 200, 'backdrop lookup runs on open');
-    assert.match(await backdrop.getAttribute('src'), /\/fanart\/0\?/, 'backdrop requests fanart');
-    assert.doesNotMatch(await backdrop.getAttribute('src'), /\/cover\//, 'backdrop is not the poster');
+    assert.match(await backdrop.getAttribute('src'), /\/backdrop\?/, 'backdrop requests the wide fanart entry');
+    assert.doesNotMatch(await backdrop.getAttribute('src'), /\/fanart\/|\/cover\//, 'backdrop is not a still or poster');
     assert.deepEqual(await backdrop.evaluate(async image => {
       await image.decode();
       return [image.naturalWidth, image.naturalHeight];
-    }), [640, 360], 'backdrop decodes the distinct fanart fixture');
+    }), [640, 360], 'backdrop decodes the fanart.jpg fixture');
     await shot('detail-cover');
 
     await page.getByRole('status').filter({ hasText: '未在绑定媒体库中找到影片' }).waitFor();
@@ -645,14 +645,14 @@ async function verifyFilm(browser, live, size, viewport) {
     await page.unroute(brokenThumbnail);
 
     const missing = '**/api/tasks/preview-006/cover/0*';
-    const missingBackdrop = '**/api/tasks/preview-006/fanart/0*';
+    const missingBackdrop = '**/api/tasks/preview-006/backdrop*';
     await page.route(missing, route => route.fulfill({ status: 404, body: '' }));
     await page.route(missingBackdrop, route => route.fulfill({ status: 404, body: '' }));
     await film('preview-006');
     await page.getByText('暂无封面').waitFor();
     await page.waitForFunction(() => !document.querySelector('.film-backdrop img'));
     assert.equal(await page.locator('.film-detail-backdrop').evaluate(element => getComputedStyle(element).backgroundColor),
-      'rgb(38, 35, 36)', 'failed fanart keeps the base backdrop color');
+      'rgb(38, 35, 36)', 'missing fanart.jpg keeps the base backdrop color');
     await shot('detail-no-cover');
     await page.unroute(missing);
     await page.unroute(missingBackdrop);

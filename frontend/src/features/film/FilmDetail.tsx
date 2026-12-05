@@ -47,7 +47,8 @@ function FilmCover({ task }: { task: Task }) {
 function FilmBackdrop({ task }: { task: Task }) {
   const [failed, setFailed] = useState(false);
   if (failed) return null;
-  return <img data-artwork src={artwork(task, 'fanart', 0)} alt="" loading="eager"
+  const params = new URLSearchParams({ v: task.updated_at || task.finished_at || '' });
+  return <img data-artwork src={`${taskUrl(task.id)}/backdrop?${params}`} alt="" loading="eager"
     decoding="async" onError={() => setFailed(true)} />;
 }
 
