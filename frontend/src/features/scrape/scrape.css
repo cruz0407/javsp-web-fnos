@@ -1,6 +1,6 @@
 .scrape-heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; }
 .scrape-queue .filter-bar label:first-child { flex: 1 1 170px; }
-.scrape-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.scrape-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); gap: 6px; }
 .scrape-metrics .button { flex-direction: column; gap: 2px; padding-inline: 4px; white-space: normal; }
 .scrape-metrics .button[aria-pressed=true] { background: var(--selected); color: var(--accent); }
 .scrape-tasks { display: grid; gap: 6px; padding: 0; list-style: none; }

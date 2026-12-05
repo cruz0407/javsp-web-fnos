@@ -359,6 +359,7 @@ def _metrics(db):
         coalesce(sum(status='running'),0) AS executing,
         coalesce(sum(status='queued'),0) AS queued,
         coalesce(sum(status='failed'),0) AS failed,
+        coalesce(sum(status='cancelled'),0) AS cancelled,
         coalesce(sum(status='succeeded'),0) AS succeeded
         FROM tasks""").fetchone())
     latest = db.execute('SELECT status FROM tasks ORDER BY created_at DESC,id LIMIT 1').fetchone()

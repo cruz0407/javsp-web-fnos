@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pruneRetrySelection, retryableTask, scrapeTaskPage, selectRetryable } from '../src/features/scrape/model.ts';
+import { pruneRetrySelection, retryableTask, scrapeTaskPage, selectRetryable, singleRetryMessage, withoutSelection } from '../src/features/scrape/model.ts';
 
 void test('deleting a last page while it is open keeps navigation on the server-clamped page', () => {
   assert.deepEqual(scrapeTaskPage({ offset: 12, limit: 12, total: 19 }), { previous: 0, next: undefined, first: 13, last: 19 });
@@ -41,4 +41,19 @@ void test('refreshing a page drops only selected tasks that became ineligible on
   assert.deepEqual([...next], ['failed', 'other-page']);
   const unchanged = new Set(['failed']);
   assert.equal(pruneRetrySelection(unchanged, [{ id: 'failed', status: 'cancelled' }]), unchanged);
+});
+
+void test('clearing deleted tasks removes their selection but keeps selections on other pages', () => {
+  const selected = new Set(['deleted', 'kept']);
+  assert.deepEqual([...withoutSelection(selected, ['deleted', 'missing'])], ['kept']);
+  assert.equal(withoutSelection(selected, ['missing']), selected);
+});
+
+void test('single retry reports success only when the batch response queued a task', () => {
+  const queued = { tasks: [{ id: 'scan-1', status: 'queued' }], count: 1, skipped: [] };
+  assert.match(singleRetryMessage(queued, 'failed-1'), /已提交重试/);
+  const skipped = { tasks: [], count: 0, skipped: [{ id: 'failed-1', reason: '已提交重试，请等待扫描完成' }] };
+  assert.equal(singleRetryMessage(skipped, 'failed-1'), '重试未提交：已提交重试，请等待扫描完成');
+  const empty = { tasks: [], count: 0, skipped: [{ id: 'other', reason: '任务不再处于失败或停止状态' }] };
+  assert.equal(singleRetryMessage(empty, 'failed-1'), '重试未提交：任务不再处于失败或停止状态');
 });

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { errorMessage, post } from '../api';
-import { imageLabel, pruneRetrySelection, retryableTask, retryLimit, scrapeTaskPage, selectRetryable } from '../features/scrape/model';
+import { imageLabel, pruneRetrySelection, retryableTask, retryLimit, scrapeTaskPage, selectRetryable, singleRetryMessage, withoutSelection } from '../features/scrape/model';
 import { useApi, useTask } from '../query';
 import type { BatchRetryResult, ScanSubmission, Task, TaskList } from '../types';
 import { Button, Failure, State, stateLabel, taskRoute } from '../ui';
@@ -11,13 +12,18 @@ import { Confirm } from '../features/settings/controls';
 import '../features/scrape/scrape.css';
 
 const statusFilters = [
-  ['running', '执行中', 'executing'], ['queued', '排队中', 'queued'], ['failed', '失败', 'failed'], ['succeeded', '已完成', 'succeeded'],
+  ['', '全部', 'total'], ['cancelled', '已取消', 'cancelled'], ['running', '执行中', 'executing'],
+  ['queued', '排队中', 'queued'], ['failed', '失败', 'failed'], ['succeeded', '已完成', 'succeeded'],
 ] as const;
 const sources: Record<string, string> = { manual: '手动', schedule: '定时', download: '下载联动' };
 
+type ScrapeMetrics = {
+  total: number; running: number; executing: number; queued: number; failed: number; succeeded: number;
+  cancelled: number; latest_status?: string;
+};
 type ScrapeTasks = Omit<TaskList, 'items'> & {
   items: (TaskList['items'][number] & { source?: string })[];
-  metrics: Record<typeof statusFilters[number][2] | 'total', number>;
+  metrics: ScrapeMetrics;
 };
 
 type ScrapeTaskRowProps = {
@@ -36,7 +42,8 @@ function ScrapeTaskRow({ task, inspected, focused = false, pinned = false, check
   const images = task.progress?.images;
   const stills = Object.entries(images?.fanart_results ?? {}).sort(([left], [right]) => Number(left) - Number(right));
   const imageErrors = images?.errors ?? [];
-  const hasImageProgress = task.task_type !== 'scan' && Boolean(images?.cover_status || images?.fanart_total || stills.length || imageErrors.length);
+  const fanartProgress = images?.fanart_total !== undefined || images?.fanart_done !== undefined;
+  const hasImageProgress = task.task_type !== 'scan' && Boolean(images?.cover_status || fanartProgress || stills.length || imageErrors.length);
   return <li data-task-id={task.id} data-focus={focused ? 'true' : undefined} data-pinned={pinned ? 'true' : undefined}>
     <div className={`scrape-task-main${checked ? ' is-selected' : ''}${task.id === inspected ? ' is-inspected' : ''}${focused ? ' is-focus' : ''}`} data-selected={task.id === inspected ? 'true' : undefined}>
       {pinned && <p className="scrape-focus-flag">当前筛选或分页未包含本次扫描，已临时置顶。</p>}
@@ -57,7 +64,8 @@ function ScrapeTaskRow({ task, inspected, focused = false, pinned = false, check
         {task.error && <p className="error-text">{task.error}</p>}
       </Link>
       {hasImageProgress && <div className="scrape-progress">
-        {images?.cover_status && <span>封面 {imageLabel(images.cover_status)} · 剧照 {images.fanart_done ?? 0}/{images.fanart_total ?? 0}</span>}
+        {images?.cover_status && <span>封面 {imageLabel(images.cover_status)}</span>}
+        {fanartProgress && <span>已处理 {images?.fanart_done ?? 0}/{images?.fanart_total ?? 0} 张</span>}
         {!!stills.length && <details><summary>逐张进度</summary><ol className="scrape-image-list">
           {stills.map(([index, item]) => <li key={index}>第 {index} 张 · {imageLabel(item.status)}{item.error ? `（${item.error}）` : ''}</li>)}
         </ol></details>}
@@ -87,6 +95,7 @@ export function ScrapeQueue({ inspected, onSelect, onDetail, submission }: { ins
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [batchConfirm, setBatchConfirm] = useState(false);
   const [batchResult, setBatchResult] = useState<BatchRetryResult>();
+  const cache = useQueryClient();
   const params = new URLSearchParams({ view: 'all', limit: '12', offset: String(offset) });
   if (status) params.set('status', status);
   if (search) params.set('query', search);
@@ -102,7 +111,17 @@ export function ScrapeQueue({ inspected, onSelect, onDetail, submission }: { ins
   const pinned = focusTask && !page?.items.some(task => task.id === focusTask.id) ? focusTask : undefined;
 
   useEffect(() => {
-    if (page) setSelected(current => pruneRetrySelection(current, page.items));
+    if (!page) return;
+    setSelected(current => pruneRetrySelection(current, page.items));
+    if (page.offset !== offset) {
+      setOffset(page.offset);
+      // The clamped page may already exist in cache; invalidate it so it cannot
+      // show the pre-deletion counts from a previously loaded page.
+      void cache.invalidateQueries({ predicate: query => {
+        const key = query.queryKey[0];
+        return typeof key === 'string' && key.startsWith('/api/tasks?');
+      } });
+    }
   }, [page]);
 
   useEffect(() => {
@@ -128,8 +147,13 @@ export function ScrapeQueue({ inspected, onSelect, onDetail, submission }: { ins
   async function taskAction(id: string, action: 'retry' | 'cancel') {
     setActionBusy(`${action}-${id}`); setActionMessage('');
     try {
-      await (action === 'retry' ? post('/api/tasks/retry-batch', { ids: [id] }) : post(`/api/tasks/${encodeURIComponent(id)}/cancel`));
-      setActionMessage(action === 'retry' ? '已提交重试，新的扫描任务会出现在列表中。' : '已请求取消任务。');
+      if (action === 'retry') {
+        const result = await post<BatchRetryResult>('/api/tasks/retry-batch', { ids: [id] });
+        setActionMessage(singleRetryMessage(result, id));
+      } else {
+        await post(`/api/tasks/${encodeURIComponent(id)}/cancel`);
+        setActionMessage('已请求取消任务。');
+      }
       await query.refetch();
     } catch (error) { setActionMessage(errorMessage(error)); }
     finally { setActionBusy(''); }
@@ -155,7 +179,8 @@ export function ScrapeQueue({ inspected, onSelect, onDetail, submission }: { ins
     if (!clear) return;
     setActionBusy(clear); setActionMessage('');
     try {
-      await post(clear === 'completed' ? '/api/tasks/completed/clear' : '/api/tasks/failed/clear');
+      const result = await post<{ deleted_ids?: string[] }>(clear === 'completed' ? '/api/tasks/completed/clear' : '/api/tasks/failed/clear');
+      if (result.deleted_ids?.length) setSelected(current => withoutSelection(current, result.deleted_ids!));
       setClear(undefined); await query.refetch(); setActionMessage(clear === 'completed' ? '已清理完成记录。' : '已清理失败记录。');
     } catch (error) { setActionMessage(errorMessage(error)); }
     finally { setActionBusy(''); }
@@ -163,8 +188,8 @@ export function ScrapeQueue({ inspected, onSelect, onDetail, submission }: { ins
 
   return <section className="panel scrape-queue" aria-label="任务与进度">
     <div className="scrape-heading"><div><h2>任务与进度</h2><p>手动、定时和下载联动任务；点「日志」查看实时进度，点「影片详情」查看封面、来源与剧照。</p></div>
-      <div className="actions"><Button disabled={actionBusy !== ''} onClick={() => setClear('completed')}>清理已完成</Button>
-        <Button disabled={actionBusy !== ''} onClick={() => setClear('failed')}>清理失败</Button>
+      <div className="actions"><Button disabled={actionBusy !== '' || !page?.metrics.succeeded} onClick={() => setClear('completed')}>清理已完成</Button>
+        <Button disabled={actionBusy !== '' || !page?.metrics.failed} onClick={() => setClear('failed')}>清理失败</Button>
         <Button disabled={query.isFetching} onClick={() => void query.refetch()}><RefreshCw size={16} aria-hidden />刷新任务</Button></div></div>
     {actionMessage && <p role="status">{actionMessage}</p>}
     {submission && (stopping || reused) && <p className="scrape-focus-note" role="status">
@@ -172,19 +197,20 @@ export function ScrapeQueue({ inspected, onSelect, onDetail, submission }: { ins
         : `同范围已有扫描，已定位原任务 ${focus?.id ?? ''}，进度与日志见下方高亮行。`}
     </p>}
     <div className="scrape-metrics" role="group" aria-label="全局任务状态">
-      {statusFilters.map(([value, label, metric]) => <Button key={value} aria-pressed={value === status} onClick={() => filter(value)}>
+      {statusFilters.map(([value, label, metric]) => <Button key={metric} aria-pressed={value === status} onClick={() => filter(value)}>
         <strong>{page?.metrics[metric] ?? '—'}</strong><span>{label}</span>
       </Button>)}
     </div>
     <form className="filter-bar" onSubmit={submitSearch}>
       <label>搜索任务<input type="search" placeholder="路径、标题、番号或演员" value={searchInput} onChange={event => setSearchInput(event.target.value)} /></label>
       <label>任务状态<select value={status} onChange={event => filter(event.target.value)}>
-        <option value="">全部</option>{statusFilters.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        <option value="cancelled">已取消</option>
+        {statusFilters.map(([value, label, metric]) => <option key={metric} value={value}>
+          {label}{page?.metrics ? `（${page.metrics[metric]}）` : ''}
+        </option>)}
       </select></label>
       <Button type="submit">搜索</Button>
     </form>
-    {page && (page.items.length > 0 || selected.size > 0) && <div className="scrape-selection" role="group" aria-label="批量重试任务">
+    {page && (retryable.length > 0 || selected.size > 0) && <div className="scrape-selection" role="group" aria-label="批量重试任务">
       <span>已选 <b>{selected.size}</b> / {retryLimit}</span>
       <Button disabled={!retryable.length} onClick={() => setSelected(current => selectRetryable(current, page.items))}>选择本页可重试</Button>
       <Button disabled={!selected.size} onClick={() => setSelected(new Set())}>取消选择</Button>
