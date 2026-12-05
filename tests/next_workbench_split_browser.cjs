@@ -216,7 +216,7 @@ async function decoded(page, image) {
 
     // Stop and retry still work through the queue actions.
     await page.route('**/api/tasks/preview-scan-running/cancel', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }));
-    await page.route('**/api/tasks/retry-batch', route => route.fulfill({ status: 202, contentType: 'application/json', body: '{"tasks":[],"count":1,"skipped":[]}' }));
+    await page.route('**/api/tasks/retry-batch', route => route.fulfill({ status: 202, contentType: 'application/json', body: '{"tasks":[{"id":"preview-retry","status":"queued"}],"count":1,"skipped":[]}' }));
     await page.getByLabel('搜索任务').fill('');
     await page.getByLabel('搜索任务').press('Enter');
     const liveScan = page.locator('.scrape-tasks > li').filter({ hasText: '扫描：' }).first();
