@@ -5,7 +5,7 @@ JavSP Linux 版可接入 SakuraMedia 元数据与榜单来源，并可为已有�
 ## 安装
 
 1. 核对下方兼容性清单及发布页的 SHA-256 和许可证。解压插件到 `$JAVSP_WEB_DATA_DIR/sakura-packages/<plugin_id>/`，目录中直接放置 `manifest.json` 与 `__init__.py`。Docker 默认数据目录为 `/app/data`。也可设置 `JAVSP_SAKURA_PLUGIN_DIR=/plugins`，并挂载独立只读目录 `./sakura-packages:/plugins:ro`。
-2. 在 `$JAVSP_WEB_DATA_DIR/sakura-plugins.json` 中登记插件。文件及其所在目录只授权 JavSP 的运行账号和管理员。Unix 建议配置文件权限 `0600`。以下配置启用 JavRanking 榜单联网。`metadata`、`ranking`、`actor_movies` 和 `network` 均默认为 `false`。插件自定义选项写在可选的 `settings` 对象里。管理员也可以登录后进入「系统设置 → 插件管理」，在网页中启停能力、修改联网权限和插件设置；网页保存仍写入同一个 `sakura-plugins.json`，并保留其他插件条目和未显示字段。插件声明 `SecretStr`、`writeOnly` 或 JSON Schema `format: password` 的设置字段不会回传浏览器；留空保留已保存值，填写后替换。
+2. 在 `$JAVSP_WEB_DATA_DIR/sakura-plugins.json` 中登记插件。文件及其所在目录只授权 JavSP 的运行账号和管理员。Unix 建议配置文件权限 `0600`。以下配置启用 JavRanking 榜单联网。`metadata`、`ranking`、`actor_movies` 和 `network` 均默认为 `false`。插件自定义选项写在可选的 `settings` 对象里。
 
    ```json
    {
@@ -16,7 +16,7 @@ JavSP Linux 版可接入 SakuraMedia 元数据与榜单来源，并可为已有�
    }
    ```
 
-3. 用管理员账号访问 `/api/discovery/plugins` 或「系统设置 → 插件管理」检查加载情况。`/next` 的「发现」和「排行榜」会列出已启用的榜单，每块榜单作为独立来源。插件管理页从挂载目录 `$JAVSP_WEB_DATA_DIR/sakura-packages/`（或 `JAVSP_SAKURA_PLUGIN_DIR`）读取已挂载插件，每个插件目录需要 `manifest.json` 和 `__init__.py`。网页不会安装、下载或上传插件。修改 `sakura-plugins.json` 或网页保存后，新调用会读取新配置。修改容器环境变量后重建容器。
+3. 用管理员账号访问 `/api/discovery/plugins` 检查加载情况。`/next` 的「发现」和「排行榜」会列出已启用的榜单，每块榜单作为独立来源。修改 `sakura-plugins.json` 后新调用会读取新配置。修改容器环境变量后重建容器。
 
 插件依赖由管理员在自有镜像构建时固定版本并安装。宿主检查 manifest 中的 Python 版本和已安装依赖。构建及运行均不自动下载插件或插件依赖。首版接受普通 PEP 508 依赖与环境标记，URL 和 extras 依赖有独立诊断。要求 Linux x86‑64 或 arm64、Linux Landlock ABI 3 以上和 `libseccomp.so.2`。Windows 和 Windows EXE 无法应用此隔离，插件会被拒绝加载。
 

@@ -1,6 +1,5 @@
 """Opt-in SakuraMedia plugins. Packages and plugin settings are administrator managed."""
 from contextlib import contextmanager
-import hashlib
 import json
 import logging
 import os
@@ -11,7 +10,7 @@ import stat
 import subprocess
 import sys
 from tempfile import TemporaryDirectory, TemporaryFile
-from threading import BoundedSemaphore, RLock
+from threading import BoundedSemaphore
 import time
 from urllib.parse import urlsplit
 
@@ -26,11 +25,6 @@ _LIMIT = 1024 * 1024
 _IMAGE_LIMIT = 20 * _LIMIT
 _IMAGE_SUFFIX = {'JPEG': '.jpg', 'PNG': '.png', 'WEBP': '.webp'}
 _SLOTS = BoundedSemaphore(4)
-REQUIRED_FILES = ('manifest.json', '__init__.py')
-_FLAGS = ('metadata', 'actor_movies', 'ranking', 'network')
-_CAPABILITIES = ('metadata', 'actor_movies', 'ranking')
-_CONFIG_LIMIT = 128 * 1024
-_CONFIG_LOCK = RLock()
 _ERRORS = {
     'api_version': 'Host API 版本不匹配（需要 18）',
     'python_version': '插件与当前 Python 版本不兼容',
@@ -59,49 +53,6 @@ class PluginError(ValueError):
     def __init__(self, code, plugin_id=None):
         self.code = code if isinstance(code, str) and code in _ERRORS else 'plugin_error'
         super().__init__(f'{plugin_id}：{_ERRORS[self.code]}' if plugin_id else _ERRORS[self.code])
-
-
-class RevisionConflict(ValueError):
-    """The on-disk plugin configuration changed after the editor loaded it."""
-
-
-class SettingsValidationError(ValueError):
-    def __init__(self, errors):
-        self.errors = errors
-        super().__init__('自定义设置无效')
-
-
-def _valid_entries(items):
-    if not isinstance(items, dict) or len(items) > 16:
-        raise ValueError('invalid plugin configuration')
-    for key, row in items.items():
-        if (not _ID.fullmatch(key) or not isinstance(row, dict)
-                or row.keys() - {'metadata', 'actor_movies', 'ranking', 'network', 'settings'}
-                or any(type(value) is not (dict if flag == 'settings' else bool) for flag, value in row.items())):
-            raise ValueError('invalid plugin configuration')
-    return items
-
-
-def _merge_settings(existing, submitted, sensitive, mode):
-    merged = dict(submitted) if mode == 'replace' else {**existing, **submitted}
-    for name in sensitive:
-        value = submitted.get(name)
-        if value is None or value == '':
-            if name in existing:
-                merged[name] = existing[name]
-            else:
-                merged.pop(name, None)
-        else:
-            merged[name] = value
-    return merged
-
-
-def _public_settings(settings, sensitive):
-    return {key: value for key, value in settings.items() if key not in sensitive}
-
-
-def _present_secrets(settings, sensitive):
-    return [name for name in sensitive if name in settings and settings[name] not in (None, '')]
 
 
 def _worker_command():
@@ -223,147 +174,17 @@ class SakuraHost:
         if not self.config.exists():
             return {}
         try:
-            return _valid_entries(_read_json(self.config, _CONFIG_LIMIT))
+            items = _read_json(self.config, 128 * 1024)
+            if not isinstance(items, dict) or len(items) > 16:
+                raise ValueError('invalid plugin configuration')
+            for key, row in items.items():
+                if (not _ID.fullmatch(key) or not isinstance(row, dict)
+                        or row.keys() - {'metadata', 'actor_movies', 'ranking', 'network', 'settings'}
+                        or any(type(value) is not (dict if flag == 'settings' else bool) for flag, value in row.items())):
+                    raise ValueError('invalid plugin configuration')
+            return items
         except (OSError, ValueError, RecursionError) as exc:
             raise PluginError('settings_invalid') from exc
-
-    def revision(self):
-        try:
-            return hashlib.sha256(self.config.read_bytes()).hexdigest()
-        except FileNotFoundError:
-            return ''
-        except OSError as exc:
-            raise PluginError('io_error') from exc
-
-    def package_ids(self):
-        try:
-            if not self.root.exists():
-                return ()
-            names = {item.name for item in self.root.iterdir()
-                     if _ID.fullmatch(item.name) and (item.is_dir() or item.is_symlink())}
-        except OSError as exc:
-            raise PluginError('io_error') from exc
-        return tuple(sorted(names)[:16])
-
-    def package_status(self, plugin_id):
-        if not isinstance(plugin_id, str) or not _ID.fullmatch(plugin_id):
-            raise PluginError('manifest_invalid')
-        package = self.root / plugin_id
-        if not (package.exists() or package.is_symlink()):
-            return {'mounted': False, 'manifest': None, 'missing_files': [],
-                    'error_code': 'manifest_invalid', 'error': f'{plugin_id}：插件目录不存在'}
-        missing = [name for name in REQUIRED_FILES if not (package / name).is_file()]
-        if package.is_symlink() or any((package / name).is_symlink() for name in REQUIRED_FILES):
-            error = PluginError('manifest_invalid', plugin_id)
-            return {'mounted': True, 'manifest': None, 'missing_files': missing,
-                    'error_code': error.code, 'error': str(error)}
-        if missing:
-            error = PluginError('manifest_invalid', plugin_id)
-            return {'mounted': True, 'manifest': None, 'missing_files': missing,
-                    'error_code': error.code, 'error': str(error)}
-        try:
-            manifest = Manifest.model_validate(_read_json(package / 'manifest.json', 64 * 1024))
-        except (OSError, ValueError) as exc:
-            error = PluginError('manifest_invalid', plugin_id)
-            return {'mounted': True, 'manifest': None, 'missing_files': [],
-                    'error_code': error.code, 'error': str(error)}
-        info = manifest.model_dump(mode='json')
-        error = None
-        if manifest.plugin_id != plugin_id:
-            error = PluginError('manifest_invalid', plugin_id)
-        elif manifest.host_api_version != HOST_API_VERSION:
-            error = PluginError('api_version', plugin_id)
-        return {'mounted': True, 'manifest': info, 'missing_files': [],
-                'error_code': error.code if error else None, 'error': str(error) if error else None}
-
-    def prepare(self, plugin_id, *, settings=None, network=None):
-        with self._transaction(plugin_id, 'prepare', allow_unregistered=True,
-                               settings_override=settings, network_override=network) as (reply, _):
-            return reply
-
-    def _write_entries(self, entries):
-        try:
-            payload = json.dumps(_valid_entries(entries), ensure_ascii=False, indent=2).encode('utf8')
-        except (TypeError, ValueError, RecursionError) as exc:
-            raise ValueError('插件配置无法序列化') from exc
-        if len(payload) > _CONFIG_LIMIT:
-            raise ValueError('插件配置超过大小上限')
-        if self.config.is_symlink():
-            raise PluginError('io_error')
-        try:
-            self.config.parent.mkdir(parents=True, exist_ok=True)
-            temp = self.config.with_name(self.config.name + '.tmp')
-            with temp.open('wb') as stream:
-                stream.write(payload)
-                stream.flush()
-                os.fsync(stream.fileno())
-            if os.name != 'nt':
-                os.chmod(temp, 0o600)
-            os.replace(temp, self.config)
-        except OSError as exc:
-            raise PluginError('io_error') from exc
-
-    def save_plugin(self, plugin_id, *, flags, settings, settings_mode='merge', revision=''):
-        if not isinstance(plugin_id, str) or not _ID.fullmatch(plugin_id):
-            raise ValueError('插件 ID 无效')
-        if settings_mode not in ('merge', 'replace'):
-            raise ValueError('设置保存方式无效')
-        if not isinstance(settings, dict):
-            raise ValueError('自定义设置必须是 JSON 对象')
-        try:
-            json.dumps(settings, ensure_ascii=False)
-        except (TypeError, ValueError, RecursionError) as exc:
-            raise ValueError('自定义设置必须是 JSON 对象') from exc
-        flags = {name: bool(flags.get(name, False)) for name in _FLAGS}
-        with _CONFIG_LOCK:
-            if revision != self.revision():
-                raise RevisionConflict('插件配置已被其他操作修改，请刷新后重试')
-            entries = self.entries()
-            existing = entries.get(plugin_id, {})
-            existing_settings = existing.get('settings', {})
-            status = self.package_status(plugin_id)
-            if plugin_id not in entries and not status.get('mounted'):
-                raise ValueError('插件未安装，不能创建配置')
-            if plugin_id not in entries and status.get('error'):
-                raise ValueError('插件不兼容，不能创建配置')
-            prepared = None
-            prepare_error = status.get('error')
-            sensitive = []
-            if status.get('error') is None:
-                try:
-                    prepared = self.prepare(plugin_id, settings=existing_settings,
-                                            network=existing.get('network', False))
-                    sensitive = prepared.get('sensitive') or []
-                except PluginError as exc:
-                    prepare_error = str(exc)
-            candidate = _merge_settings(existing_settings, settings, sensitive, settings_mode)
-            if prepared is None:
-                if candidate != existing_settings or any(flags.values()):
-                    raise ValueError(f'插件当前不可配置：{prepare_error or "插件不可用"}')
-            else:
-                validation = self.prepare(plugin_id, settings=candidate, network=flags['network'])
-                errors = validation.get('settings_errors') or []
-                if errors:
-                    raise SettingsValidationError(errors)
-                describe = validation.get('describe')
-                if flags['metadata'] and not (describe or {}).get('metadata'):
-                    raise ValueError('插件未声明元数据能力')
-                if flags['actor_movies'] and not (describe or {}).get('actor_movies'):
-                    raise ValueError('插件未声明演员作品能力')
-                if flags['ranking'] and not (describe or {}).get('boards'):
-                    raise ValueError('插件未声明榜单能力')
-                if describe is None and validation.get('describe_error') and any(flags[name] for name in _CAPABILITIES):
-                    raise ValueError('插件加载失败，无法启用能力')
-            entry = {**existing, **flags}
-            if candidate or 'settings' in existing or settings:
-                entry['settings'] = candidate
-            entries[plugin_id] = entry
-            try:
-                _valid_entries(entries)
-            except ValueError as exc:
-                raise ValueError('插件配置无效') from exc
-            self._write_entries(entries)
-            return self.revision(), entry
 
     def enabled(self, capability):
         try:
@@ -391,16 +212,11 @@ class SakuraHost:
         return package, manifest.model_dump(mode='json')
 
     @contextmanager
-    def _transaction(self, plugin_id, action, *, allow_unregistered=False,
-                     settings_override=None, network_override=None, **params):
+    def _transaction(self, plugin_id, action, **params):
         try:
             config = self.entries().get(plugin_id)
-            if config is None:
-                if not allow_unregistered:
-                    raise PluginError('unsupported')
-                config = {}
             capability = {'movie': 'metadata', 'actor': 'actor_movies', 'ranking': 'ranking'}.get(action)
-            if capability and not config.get(capability, False):
+            if config is None or (capability and not config.get(capability, False)):
                 raise PluginError('unsupported')
             package, manifest = self._package(plugin_id)
             data = self.data / plugin_id
@@ -416,10 +232,8 @@ class SakuraHost:
                     _remove_stage(stage)
                 try:
                     payload = {'package': str(package), 'data': str(data), 'manifest': manifest,
-                               'action': action,
-                               'network': config.get('network', False) if network_override is None else network_override,
-                               'settings': config.get('settings', {}) if settings_override is None else settings_override,
-                               **params}
+                               'action': action, 'network': config.get('network', False),
+                               'settings': config.get('settings', {}), **params}
                     reply = self._run(data, payload, deadline)
                     yield reply, data
                 finally:
