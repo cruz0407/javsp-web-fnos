@@ -190,6 +190,7 @@ async function main() {
 
     // 类型：定时同步只允许目录，视频行没有选择动作。
     await page.getByRole('heading', { name: '定时同步' }).scrollIntoViewIfNeeded();
+    await page.locator('#workbench-schedule').getByRole('button', { name: '新建定时规则' }).click();
     await page.locator('#workbench-schedule').getByRole('button', { name: '浏览' }).click();
     dialog = page.getByRole('dialog');
     await dialog.getByRole('heading', { name: '选择容器文件夹' }).waitFor();
