@@ -103,7 +103,7 @@ def _dependencies(dependencies):
             raise Failure('dependency_missing')
 
 
-def _load(package, data, manifest, settings):
+def _import_module(package, manifest):
     _dependencies(manifest['dependencies'])
     expose_sdk()
     # Only packages reached by their explicit manifest path are imported.
@@ -113,10 +113,68 @@ def _load(package, data, manifest, settings):
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
     spec.loader.exec_module(module)
-    if manifest['settings_model']:
-        model = getattr(module, manifest['settings_model'], None)
-        if not isinstance(model, type) or not issubclass(model, BaseModel):
-            raise Failure('settings_invalid')
+    return module
+
+
+def _settings_model(module, manifest):
+    if not manifest['settings_model']:
+        return None
+    model = getattr(module, manifest['settings_model'], None)
+    if not isinstance(model, type) or not issubclass(model, BaseModel):
+        raise Failure('settings_invalid')
+    return model
+
+
+def _settings_errors(exc):
+    errors = []
+    for item in exc.errors(include_url=False, include_input=False, include_context=False)[:20]:
+        loc = [part if isinstance(part, (str, int)) else str(part) for part in item.get('loc', ())]
+        errors.append({'loc': loc, 'type': str(item.get('type') or 'value_error'),
+                       'msg': str(item.get('msg') or 'invalid value')})
+    return errors
+
+
+def _schema_contains_secret(node):
+    if isinstance(node, dict):
+        if node.get('format') == 'password' or node.get('writeOnly') is True:
+            return True
+        return any(_schema_contains_secret(value) for value in node.values())
+    if isinstance(node, list):
+        return any(_schema_contains_secret(value) for value in node)
+    return False
+
+
+def _scrub_schema(node):
+    if isinstance(node, dict):
+        if node.get('format') == 'password' or node.get('writeOnly') is True:
+            node['x-sensitive'] = True
+            node.pop('default', None)
+            node.pop('examples', None)
+        for value in node.values():
+            _scrub_schema(value)
+    elif isinstance(node, list):
+        for value in node:
+            _scrub_schema(value)
+
+
+def _settings_contract(model):
+    if model is None:
+        return None, []
+    schema = model.model_json_schema()
+    _scrub_schema(schema)
+    properties = schema.get('properties') or {}
+    sensitive = []
+    for name, value in properties.items():
+        if _schema_contains_secret(value):
+            value['x-sensitive'] = True
+            value.pop('default', None)
+            sensitive.append(name)
+    return schema, sensitive
+
+
+def _register(module, data, package, manifest, settings):
+    model = _settings_model(module, manifest)
+    if model is not None:
         try:
             settings = model.model_validate(settings).model_dump(by_alias=True)
         except ValidationError as exc:
@@ -134,6 +192,10 @@ def _load(package, data, manifest, settings):
     if registered.plugin_id != manifest['plugin_id'] or registered.version != manifest['version']:
         raise Failure('registration_invalid')
     return registered
+
+
+def _load(package, data, manifest, settings):
+    return _register(_import_module(package, manifest), data, package, manifest, settings)
 
 
 def _boards(extensions):
@@ -185,19 +247,7 @@ def _actor_movies(callback, actor):
     raise Failure('pagination_limit')
 
 
-def execute(request):
-    package, data = Path(request['package']), Path(request['data'])
-    manifest = request['manifest']
-    if manifest['requires_python']:
-        try:
-            versions = SpecifierSet(manifest['requires_python'])
-        except ValueError as exc:
-            raise Failure('manifest_invalid') from exc
-        if not versions.contains('.'.join(map(str, sys.version_info[:3])), prereleases=True):
-            raise Failure('python_version')
-    os.environ.update(HOME=str(data), TMPDIR=str(data), TEMP=str(data), TMP=str(data))
-    isolate(package, data, request['network'])
-    registration = _load(package, data, manifest, request['settings'])
+def _extensions(registration):
     metadata = None
     ranking_extensions = []
     unsupported = []
@@ -210,21 +260,70 @@ def execute(request):
             ranking_extensions.append(extension)
         else:
             unsupported.append(extension.key)
+    return metadata, ranking_extensions, unsupported
+
+
+def _summary(registration):
+    metadata, ranking_extensions, unsupported = _extensions(registration)
+    boards = {}
+    for key, value in _boards(ranking_extensions):
+        if key in boards or len(boards) >= 48:
+            raise Failure('registration_invalid')
+        boards[key] = value
+    return {'version': registration.version,
+            'python_version': '.'.join(map(str, sys.version_info[:3])),
+            'metadata': metadata is not None,
+            'actor_movies': metadata is not None and metadata.fetch_actor_movies is not None,
+            'test_movie_number': registration.test_movie_number,
+            'boards': [{'source': source, 'board': board, **info} for (source, board), (_, info) in boards.items()],
+            'unsupported': unsupported, 'ignored_jobs': len(registration.jobs)}
+
+
+def execute(request):
+    package, data = Path(request['package']), Path(request['data'])
+    manifest = request['manifest']
+    if manifest['requires_python']:
+        try:
+            versions = SpecifierSet(manifest['requires_python'])
+        except ValueError as exc:
+            raise Failure('manifest_invalid') from exc
+        if not versions.contains('.'.join(map(str, sys.version_info[:3])), prereleases=True):
+            raise Failure('python_version')
+    os.environ.update(HOME=str(data), TMPDIR=str(data), TEMP=str(data), TMP=str(data))
+    isolate(package, data, request['network'])
     action = request['action']
-    if action in ('describe', 'ranking'):
+    if action == 'prepare':
+        module = _import_module(package, manifest)
+        model = _settings_model(module, manifest)
+        schema, sensitive = _settings_contract(model)
+        errors = []
+        if model is not None:
+            try:
+                model.model_validate(request['settings'])
+            except ValidationError as exc:
+                errors = _settings_errors(exc)
+                for error in errors:
+                    if any(str(part) in sensitive for part in error['loc']):
+                        error['msg'] = '无效值'
+        describe = None
+        describe_error = None
+        if not errors:
+            try:
+                describe = _summary(_register(module, data, package, manifest, request['settings']))
+            except Failure as exc:
+                describe_error = exc.args[0]
+        return {'schema': schema, 'sensitive': sensitive, 'settings_errors': errors,
+                'describe': describe, 'describe_error': describe_error}
+    registration = _load(package, data, manifest, request['settings'])
+    metadata, ranking_extensions, unsupported = _extensions(registration)
+    if action == 'describe':
+        return _summary(registration)
+    if action == 'ranking':
         boards = {}
         for key, value in _boards(ranking_extensions):
             if key in boards or len(boards) >= 48:
                 raise Failure('registration_invalid')
             boards[key] = value
-        if action == 'describe':
-            return {'version': registration.version,
-                    'python_version': '.'.join(map(str, sys.version_info[:3])),
-                    'metadata': metadata is not None,
-                    'actor_movies': metadata is not None and metadata.fetch_actor_movies is not None,
-                    'test_movie_number': registration.test_movie_number,
-                    'boards': [{'source': source, 'board': board, **info} for (source, board), (_, info) in boards.items()],
-                    'unsupported': unsupported, 'ignored_jobs': len(registration.jobs)}
         selected = boards.get((request['source'], request['board']))
         if selected is None:
             raise Failure('unsupported')
