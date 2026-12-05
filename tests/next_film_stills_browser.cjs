@@ -83,6 +83,10 @@ async function waitForStills(page, count) {
   await page.waitForFunction(() => [...document.querySelectorAll('.stills .still img')].every(image => image.complete));
 }
 
+async function waitForCards(page, count) {
+  await page.waitForFunction(value => document.querySelectorAll('.stills .still').length === value, count);
+}
+
 async function shot(page, size, name) {
   if (!screenshots) return;
   await page.screenshot({ path: path.join(screenshots, `${size}-${name}.png`), animations: 'disabled' });
@@ -156,6 +160,105 @@ async function verifySize(browser, base, size, records) {
     console.log(`${size}: ${collapsed.columns} columns, ${collapsed.cardWidths[0]}px still, ${expanded.cardCount} expanded, no horizontal overflow`);
   } finally {
     await page.close();
+  }
+}
+
+async function verifyAllScroll(browser, base, size, records) {
+  const page = await browser.newPage({ viewport: dimensions[size] });
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.stack));
+  try {
+    await routeStills(page, { total: 12 });
+    await page.goto(`${base}&count=12&limit=6&showAll=1&layout=film&retry=1`);
+    await waitForCards(page, 12);
+    await page.getByRole('heading', { name: '剧照', exact: true }).waitFor();
+    await page.getByText('12 张', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: /展开其余/ }).count(), 0, `${size}: show-all has no expander`);
+    assert.equal(await page.getByRole('button', { name: '重试失败图片', exact: true }).count(), 0, `${size}: show-all hides the retry entry`);
+    assert.equal(await page.locator('.stills .still img').first().getAttribute('loading'), 'lazy', `${size}: stills stay lazy-loaded`);
+
+    const grid = page.locator('.stills');
+    const metrics = await grid.evaluate(element => {
+      const cards = [...element.children].map(card => card.getBoundingClientRect());
+      return {
+        clientWidth: element.clientWidth, scrollWidth: element.scrollWidth,
+        cardWidths: cards.map(rect => Number(rect.width.toFixed(1))),
+        documentScrollWidth: document.documentElement.scrollWidth,
+      };
+    });
+    assert.ok(metrics.scrollWidth > metrics.clientWidth, `${size}: twelve stills overflow into the horizontal scroller`);
+    assert.equal(metrics.documentScrollWidth, dimensions[size].width, `${size}: page keeps no horizontal overflow`);
+    const cardWidth = size === 'desktop' ? 160 : 144;
+    assert.ok(metrics.cardWidths.every(width => width === cardWidth), `${size} card widths ${metrics.cardWidths}`);
+    await page.waitForFunction(() => {
+      const image = document.querySelector('.stills .still img');
+      return Boolean(image && image.complete && image.naturalWidth > 0);
+    });
+
+    const last = page.locator('.stills .still').last();
+    await last.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => {
+      const image = document.querySelector('.stills .still:last-child img');
+      return Boolean(image && image.complete && image.naturalWidth > 0);
+    });
+    const end = await grid.evaluate(element => ({
+      scrollLeft: element.scrollLeft, maxScroll: element.scrollWidth - element.clientWidth,
+    }));
+    assert.ok(end.scrollLeft >= end.maxScroll - 1, `${size}: scroller reaches the last still (${end.scrollLeft}/${end.maxScroll})`);
+    assert.equal(await last.evaluate(element => {
+      const card = element.getBoundingClientRect();
+      const view = element.parentElement.getBoundingClientRect();
+      return card.left >= view.left - 1 && card.right <= view.right + 1;
+    }), true, `${size}: last still is fully visible at the end`);
+    await shot(page, size, 'stills-all-end');
+
+    await last.click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('heading', { name: '剧照 12 / 12', exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => {
+      const open = document.querySelector('dialog[open]');
+      return Boolean(open && open.contains(document.activeElement));
+    }), true, `${size}: focus enters the last still lightbox`);
+    await page.keyboard.press('ArrowLeft');
+    await dialog.getByRole('heading', { name: '剧照 11 / 12', exact: true }).waitFor();
+    await page.keyboard.press('ArrowRight');
+    await dialog.getByRole('heading', { name: '剧照 12 / 12', exact: true }).waitFor();
+    await page.evaluate(() => { document.documentElement.dataset.privacyMode = '1'; });
+    assert.match(await page.locator('.stills .still img').first().evaluate(image => getComputedStyle(image).filter), /blur\(18px\)/);
+    assert.match(await page.locator('.lightbox img').evaluate(image => getComputedStyle(image).filter), /blur\(22px\)/);
+    await shot(page, size, 'stills-all-lightbox-privacy');
+    await page.evaluate(() => { document.documentElement.dataset.privacyMode = '0'; });
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    assert.equal(await last.evaluate(element => element === document.activeElement), true, `${size}: focus returns to the last still`);
+    assert.deepEqual(errors, []);
+    records.push({ size: `${size}-all`, metrics, message: 'twelve stills scroll to the last, lightbox and privacy stay wired' });
+    console.log(`${size}: ${metrics.cardWidths.length} stills scroll from ${metrics.clientWidth}px to ${metrics.scrollWidth}px`);
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyTaskDetailLimit(browser, base) {
+  for (const size of ['desktop', 'mobile']) {
+    const page = await browser.newPage({ viewport: dimensions[size] });
+    page.setDefaultTimeout(6000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.stack));
+    try {
+      await routeStills(page, { total: 9 });
+      await page.goto(`${base}&count=9&limit=8`);
+      await waitForStills(page, 8);
+      assert.equal(await page.getByRole('button', { name: '展开其余 1 张', exact: true }).count(), 1, `${size}: task detail keeps the eight-still expander`);
+      await page.getByRole('button', { name: '展开其余 1 张', exact: true }).click();
+      await waitForStills(page, 9);
+      assert.equal(await page.getByRole('button', { name: '收起剧照', exact: true }).count(), 1);
+      assert.deepEqual(errors, []);
+      console.log(`${size}: task detail previews eight stills and expands to nine`);
+    } finally {
+      await page.close();
+    }
   }
 }
 
@@ -233,6 +336,8 @@ async function verifyEmptyAndRetry(browser, base) {
   try {
     const base = `${url}?`;
     for (const size of ['desktop', 'mobile']) await verifySize(browser, base, size, records);
+    for (const size of ['desktop', 'mobile']) await verifyAllScroll(browser, base, size, records);
+    await verifyTaskDetailLimit(browser, base);
     await verifyEight(browser, base);
     await verifyError(browser, base, records);
     await verifyEmptyAndRetry(browser, base);
@@ -241,7 +346,7 @@ async function verifyEmptyAndRetry(browser, base) {
       await writeFile(measurements, JSON.stringify(records, null, 2) + '\n');
     }
     console.log(JSON.stringify(records, null, 2));
-    console.log('剧照网格、展开、灯箱编号与键盘、隐私模糊、错误回退、空状态与重试入口通过');
+    console.log('剧照网格、展开、全量横滑、任务详情 8 张上限、灯箱编号与键盘、隐私模糊、错误回退、空状态与重试入口通过');
   } finally {
     await browser.close();
     await vite.close();
