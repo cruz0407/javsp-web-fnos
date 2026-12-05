@@ -14,6 +14,28 @@
   background: linear-gradient(180deg, #26232459 0%, #262324a6 34%, #262324e6 64%, #262324 100%);
 }
 .film-detail-shell { position: relative; z-index: 1; }
+.film-detail-loading { margin-bottom: 8px; color: #b9aeac; font-size: 13px; }
+.film-detail-alert {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 10px clamp(20px, 4vw, 46px) 0; padding: 10px 12px;
+  border: 1px solid #7b4b44; border-radius: 9px; background: #3e2c29; color: var(--danger); font-size: 13px;
+}
+.film-detail-alert span { min-width: 0; overflow-wrap: anywhere; }
+.film-detail-alert .button { flex: none; }
+.film-skeleton-block, .film-skeleton-line, .film-skeleton-button {
+  background: linear-gradient(100deg, #343131 0%, #3f3a3a 45%, #343131 100%);
+  background-size: 220% 100%; border-radius: 9px;
+  animation: film-skeleton 1.4s ease-in-out infinite;
+}
+.film-skeleton-block { width: 100%; height: 100%; border-radius: 0; }
+.film-skeleton-line { width: min(360px, 70%); height: 22px; }
+.film-skeleton-line.short { width: min(200px, 45%); }
+.film-skeleton-button { width: 100%; max-width: 296px; height: 44px; border-radius: 999px; }
+.film-detail-skeleton .film-detail-heading { margin-top: -24px; }
+.film-detail-skeleton .film-detail-grid { align-items: start; }
+.film-detail-skeleton .film-detail-meta { display: grid; gap: 10px; }
+@keyframes film-skeleton { 50% { background-position: 100% 0; } }
+@media (prefers-reduced-motion: reduce) { .film-skeleton-block, .film-skeleton-line, .film-skeleton-button { animation: none; } }
 .film-back {
   position: absolute; z-index: 4; top: 16px; left: 16px; display: grid; place-items: center;
   width: 36px; height: 36px; border-radius: 999px; color: #fff; text-decoration: none;
@@ -124,6 +146,10 @@
 
 @media (max-width: 700px) {
   .film-detail { margin: -16px -12px 0; padding-bottom: 24px; }
+  .film-detail-alert { margin: 10px 12px 0; }
+  .film-skeleton-line { width: 80%; height: 18px; }
+  .film-skeleton-line.short { width: 55%; }
+  .film-skeleton-button { max-width: none; }
   .film-detail-hero { height: clamp(260px, 72vw, 380px); min-height: 0; max-height: none; }
   .film-artwork {
     width: 100%; height: 100%; aspect-ratio: auto;

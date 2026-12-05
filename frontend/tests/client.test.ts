@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { ApiError, request } from '../src/api.ts';
+import { filmSummary, filmVersionState } from '../src/film-summary.ts';
 import { actressRoutes, libraryGroupRoute, libraryRequest, nextLibraryOffset, parseLibrary, seriesPrefix, seriesRoute, uniqueLibraryFilms } from '../src/library-url.ts';
 import { masonryRowStride } from '../src/masonry-layout.ts';
 
@@ -70,6 +71,24 @@ void test('series deep links use the prefix group filter', () => {
   const request = new URLSearchParams(libraryRequest(state).split('?')[1]);
   assert.equal(request.get('group_by'), 'series');
   assert.equal(request.get('group'), 'CJOD');
+});
+
+void test('film detail paints from a library summary only when it belongs to the opened film', () => {
+  const summary = { id: 'film-a', status: 'succeeded', cover_count: 1, progress: { metadata: { title: 'A' } } };
+  assert.equal(filmSummary({ film: summary }, 'film-a'), summary);
+  assert.equal(filmSummary({ film: summary }, 'film-b'), undefined);
+  assert.equal(filmSummary({ film: summary }, undefined), undefined);
+  assert.equal(filmSummary({ imageSearchVersions: [] }, 'film-a'), undefined);
+  assert.equal(filmSummary({ film: 'not-a-task' }, 'film-a'), undefined);
+  assert.equal(filmSummary(null, 'film-a'), undefined);
+});
+
+void test('version links keep image-search alternatives without the previous film summary', () => {
+  const versions = [{ film_id: 'film-b', title: 'B', file_label: 'Demo-B.mp4' }];
+  assert.deepEqual(filmVersionState({ film: { id: 'film-a' }, imageSearchVersions: versions }), { imageSearchVersions: versions });
+  assert.equal(filmVersionState({ film: { id: 'film-a' } }), undefined);
+  assert.equal(filmVersionState({ imageSearchVersions: 'nope' }), undefined);
+  assert.equal(filmVersionState(null), undefined);
 });
 
 void test('library deduplicates moving offset pages by id while keeping the first occurrence order', () => {

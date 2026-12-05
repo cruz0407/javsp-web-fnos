@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { ArrowLeft, Copy, ImageOff, Play, Star } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { ApiError, errorMessage, httpLink, sessionExpired, taskUrl } from '../../api';
+import { filmVersionState } from '../../film-summary';
 import { actressRoutes, seriesPrefix, seriesRoute } from '../../library-url';
 import { useApi } from '../../query';
 import type { ImageSearchVersion, Task } from '../../types';
@@ -52,8 +53,29 @@ function FilmBackdrop({ task }: { task: Task }) {
     decoding="async" onError={() => setFailed(true)} />;
 }
 
-export function FilmDetail({ task, refresh, versions = [] }: {
-  task: Task; refresh: () => unknown; versions?: ImageSearchVersion[];
+export function FilmDetailSkeleton() {
+  return <article className="film-detail film-detail-skeleton" aria-busy="true" aria-label="正在加载影片详情">
+    <div className="film-backdrop film-detail-backdrop" aria-hidden><span className="film-detail-veil" /></div>
+    <div className="film-detail-shell">
+      <Link className="film-back" to="/library" aria-label="返回影片库"><ArrowLeft size={18} aria-hidden /></Link>
+      <header className="film-detail-hero"><div className="film-artwork"><div className="film-skeleton-block" aria-hidden /></div></header>
+      <div className="film-detail-heading">
+        <p className="film-detail-loading" role="status">正在加载影片详情…</p>
+        <div className="film-skeleton-line" aria-hidden />
+      </div>
+      <div className="film-detail-grid" aria-hidden>
+        <div className="film-detail-actions"><div className="film-skeleton-button" /></div>
+        <div className="film-detail-meta"><div className="film-skeleton-line" /><div className="film-skeleton-line short" /></div>
+      </div>
+      <div className="film-detail-body" aria-hidden>
+        <div className="film-skeleton-line" /><div className="film-skeleton-line" />
+      </div>
+    </div>
+  </article>;
+}
+
+export function FilmDetail({ task, refresh, versions = [], complete = true, detailError }: {
+  task: Task; refresh: () => unknown; versions?: ImageSearchVersion[]; complete?: boolean; detailError?: unknown;
 }) {
   const location = useLocation();
   const meta = metadata(task);
@@ -90,7 +112,12 @@ export function FilmDetail({ task, refresh, versions = [] }: {
       <div className="film-detail-heading">
         {meta.dvdid && <p className="film-eyebrow">{meta.dvdid}</p>}
         <h1 data-testid="film-title" title={title(task)}>{title(task)}</h1>
+        {!complete && !detailError && <p className="sr-only" role="status">正在加载完整资料</p>}
       </div>
+      {detailError ? <div className="film-detail-alert" role="alert">
+        <span>完整资料加载失败：{errorMessage(detailError)}</span>
+        <Button onClick={() => void refresh()}>重试</Button>
+      </div> : null}
       <div className="film-detail-grid">
         <div className="film-detail-actions">
           {playback.isPending && <p className="film-note" role="status">正在查找播放入口…</p>}
@@ -129,7 +156,7 @@ export function FilmDetail({ task, refresh, versions = [] }: {
         {versions.length > 0 && <section className="film-detail-section" aria-label="匹配到的版本">
           <h2>匹配到的版本</h2>
           <div className="film-versions">{versions.map(version => <Link key={version.film_id}
-            to={filmRoute(version.film_id)} state={location.state}>{version.title} · {version.file_label}</Link>)}</div>
+            to={filmRoute(version.film_id)} state={filmVersionState(location.state)}>{version.title} · {version.file_label}</Link>)}</div>
         </section>}
         <section className="film-detail-section" aria-labelledby="film-facts">
           <h2 id="film-facts">影片资料</h2>
@@ -159,7 +186,7 @@ export function FilmDetail({ task, refresh, versions = [] }: {
               {folder && <Button onClick={() => void copyPath(folder)}><Copy size={15} aria-hidden />复制文件夹路径</Button>}
             </div>
             {copy && <p role="status">{copy}</p>}
-            <Facts values={[['NFO', nfoLabel(task)], ['整理目录', folder]]} />
+            <Facts values={[['NFO', complete ? nfoLabel(task) : '正在检查…'], ['整理目录', folder]]} />
             {playback.isError && <p className="error-text">播放诊断：{errorMessage(playback.error)}</p>}
             {managementOpen && <SyncPanel />}
           </div>
