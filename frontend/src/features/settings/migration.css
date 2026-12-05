@@ -50,3 +50,30 @@
   .migration-mobile-list article > * + * { margin-top: 8px; }
   .migration-mobile-list progress { width: 100%; height: 7px; accent-color: var(--accent); }
 }
+
+.plugin-paths { display: grid; gap: 4px; margin-bottom: 14px; }
+.plugin-paths p { margin: 0; }
+.plugin-list { display: grid; gap: 12px; }
+.plugin-card { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 9px; min-width: 0; }
+.plugin-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.plugin-head h3 { margin: 0 0 4px; overflow-wrap: anywhere; }
+.plugin-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: 12px; }
+.plugin-badge-error { border-color: var(--danger, #d9534f); color: var(--danger, #d9534f); }
+.plugin-editor { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); min-width: 0; }
+.plugin-editor fieldset { min-inline-size: 0; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 9px; }
+.plugin-toggles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 8px; }
+.plugin-toggle, .plugin-checkbox { display: flex; align-items: flex-start; gap: 8px; padding: 8px; border-radius: 8px; background: var(--rail); }
+.plugin-toggle input, .plugin-checkbox input { margin-top: 3px; }
+.plugin-toggle span { display: grid; gap: 3px; }
+.plugin-toggle small, .plugin-field small { color: var(--muted); }
+.plugin-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; }
+.plugin-field { display: grid; gap: 4px; min-width: 0; }
+.plugin-field textarea { min-height: 120px; font-family: ui-monospace, monospace; }
+.plugin-editor > .actions { justify-content: flex-end; }
+@media (max-width: 760px) {
+  .plugin-card { padding: 12px; }
+  .plugin-head { display: grid; }
+  .plugin-head .actions { justify-content: flex-start; }
+  .plugin-editor > .actions { justify-content: stretch; }
+  .plugin-editor > .actions .button { width: 100%; }
+}
