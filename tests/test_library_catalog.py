@@ -75,26 +75,35 @@ class LibraryIntegrationTests(unittest.TestCase):
             detail = task(before[0]['id'], Response(), {})
             self.assertEqual(detail['progress']['metadata'], before[0]['progress']['metadata'])
 
-    def test_media_series_groups_use_catalog_metadata_and_never_merge_namesakes(self):
-        from javsp_web import task_store
-
-        def film(film_id, producer):
+    def test_media_series_groups_use_the_number_prefix_and_do_not_merge_similar_prefixes(self):
+        def film(film_id, dvdid, series, producer):
             return {'id': f'media-{film_id}', 'task_type': 'media', 'title': film_id, 'cover_count': 0,
                     'library_keys': ['s:l'], 'progress': {'metadata': {
-                        'dvdid': f'ABC-{film_id}', 'series': '海岸系列', 'producer': producer}}}
-        films = [film('1', '放映室'), film('2', '北岸制作'), film('3', '放映室'),
-                 {'id': 'media-4', 'task_type': 'media', 'title': 'missing', 'cover_count': 0,
-                  'library_keys': ['s:l'], 'progress': {'metadata': {'dvdid': 'ABC-4', 'producer': '放映室'}}}]
+                        'dvdid': dvdid, 'series': series, 'producer': producer}}}
+        films = [film('1', 'CJOD-522', '海岸系列', '放映室'),
+                 film('2', 'cjod-001', '北岸系列', '北岸制作'),
+                 film('3', 'CJODE-001', '海岸系列', '放映室'),
+                 film('4', 'ABC2-009', '', ''),
+                 film('5', '123-456', '旧系列', '放映室'),
+                 film('6', '  CJOD-777  ', '海底系列', ''),
+                 {'id': 'media-7', 'task_type': 'media', 'title': 'missing', 'cover_count': 0,
+                  'library_keys': ['s:l'], 'progress': {'metadata': {'producer': '放映室'}}}]
         with patch.object(media, 'catalog_movies', return_value=(films, [])):
             groups = library.overview_groups('series', 0, 12, '', [])
-            exact = library.overview_groups('series', 0, 12, '', [],
-                                            group=task_store.series_key('海岸系列', '放映室'))
-            page = library.overview_page(24, 0, [], group_by='series',
-                                         group=task_store.series_key('海岸系列', '放映室'))
+            exact = library.overview_groups('series', 0, 12, '', [], group='CJOD')
+            lower = library.overview_groups('series', 0, 12, '', [], group='cjod')
+            page = library.overview_page(24, 0, [], group_by='series', group='CJOD')
+            lower_page = library.overview_page(24, 0, [], group_by='series', group='cjod')
+            similar_page = library.overview_page(24, 0, [], group_by='series', group='CJODE')
+            empty_page = library.overview_page(24, 0, [], group_by='series', group='CJODX')
         self.assertEqual({(group['name'], group['producer']): group['count'] for group in groups['groups']},
-                         {('海岸系列', '放映室'): 2, ('海岸系列', '北岸制作'): 1})
-        self.assertEqual((exact['total'], exact['groups'][0]['count']), (1, 2))
-        self.assertEqual({item['id'] for item in page['items']}, {'media-1', 'media-3'})
+                         {('CJOD', ''): 3, ('CJODE', ''): 1, ('ABC', ''): 1})
+        self.assertEqual((exact['total'], exact['groups'][0]['count']), (1, 3))
+        self.assertEqual((lower['total'], lower['groups'][0]['count']), (1, 3))
+        self.assertEqual({item['id'] for item in page['items']}, {'media-1', 'media-2', 'media-6'})
+        self.assertEqual({item['id'] for item in lower_page['items']}, {'media-1', 'media-2', 'media-6'})
+        self.assertEqual(similar_page['total'], 1)
+        self.assertEqual(empty_page['total'], 0)
 
     def test_deleted_video_disappears_from_local_library_totals(self):
         from types import SimpleNamespace

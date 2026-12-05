@@ -1,17 +1,16 @@
 import { Link } from 'react-router-dom';
-import { seriesParts } from '../../library-url';
+import { seriesPrefix } from '../../library-url';
 import { useApi } from '../../query';
 import type { GroupList } from '../../types';
 import { Artwork } from '../../ui';
 
 /** Lightweight header for one actress or series, reusing the library list below. */
 export function CollectionHeader({ by, group }: { by: 'actress' | 'series'; group: string }) {
-  const parts = by === 'series' ? seriesParts(group) : { name: group, producer: '' };
   const params = new URLSearchParams({ by, group, limit: '1' });
   const info = useApi<GroupList>(`/api/tasks/overview-groups?${params}`);
   const entry = info.data?.groups[0];
-  const name = entry?.name || parts.name;
-  const producer = entry?.producer ?? parts.producer;
+  const name = entry?.name || (by === 'series' ? seriesPrefix(group) || group : group);
+  const producer = by === 'series' ? '' : entry?.producer ?? '';
   const count = entry?.count;
   const avatar = by === 'actress' ? entry?.avatar_id : undefined;
   const countText = count != null ? `${count} 部影片`

@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { ApiError, errorMessage, httpLink, sessionExpired, taskUrl } from '../../api';
-import { actressRoutes, seriesRoute } from '../../library-url';
+import { actressRoutes, seriesPrefix, seriesRoute } from '../../library-url';
 import { useApi } from '../../query';
 import type { ImageSearchVersion, Task } from '../../types';
 import { Button, Facts, SyncPanel, artwork, filmRoute, list, metadata, stateLabel, title } from '../../ui';
@@ -64,8 +64,8 @@ export function FilmDetail({ task, refresh, versions = [] }: {
   const facts = useRef<HTMLElement | null>(null);
   const stills = useRef<HTMLElement | null>(null);
   const folder = task.progress?.output?.save_dir;
-  const series = typeof meta.series === 'string' ? meta.series.trim() : '';
-  const seriesLink = series ? seriesRoute(series, meta.producer) : undefined;
+  const series = seriesPrefix(meta.dvdid);
+  const seriesLink = seriesRoute(meta.dvdid);
   const actresses = actressRoutes(meta.actress);
   const genres = [...new Set(list(meta.tags || meta.genre).map(value => value.trim()).filter(Boolean))];
   const score = meta.score === undefined || meta.score === null || meta.score === '' ? '' : String(meta.score);

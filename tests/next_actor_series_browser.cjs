@@ -11,8 +11,6 @@ const avatarPng = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
 );
-const seriesName = '海岸系列';
-const seriesKey = producer => `${seriesName}\u001f${producer}`;
 
 async function start(port) {
   const url = `http://127.0.0.1:${port}`;
@@ -155,29 +153,28 @@ async function verify(browser, live, size, viewport) {
     await page.getByRole('heading', { name: '没有匹配的影片', exact: true }).waitFor();
     await shot('actor-unknown');
 
-    const seriesA = seriesKey('放映室');
-    const seriesB = seriesKey('北岸制作');
-    assert.notEqual(seriesA, seriesB);
+    const seriesA = 'CJOD';
+    const seriesB = 'CJODE';
     const groupA = await group('series', seriesA);
     const groupB = await group('series', seriesB);
     assert.equal(groupA && groupA.count, 15);
     assert.equal(groupB && groupB.count, 1);
-    assert.deepEqual([groupA.name, groupA.producer], [seriesName, '放映室']);
-    assert.deepEqual([groupB.name, groupB.producer], [seriesName, '北岸制作']);
+    assert.deepEqual([groupA.name, groupA.producer], [seriesA, '']);
+    assert.deepEqual([groupB.name, groupB.producer], [seriesB, '']);
 
     await page.goto(`${live.url}/next#/film/preview-002`);
     await page.getByRole('heading', { name: '海岸放映室', exact: true }).waitFor();
     const seriesLink = page.locator('.film-series a');
-    await seriesLink.getByText(seriesName, { exact: true }).waitFor();
+    await seriesLink.getByText(seriesA, { exact: true }).waitFor();
     const linkParams = new URLSearchParams((await seriesLink.getAttribute('href')).split('?')[1]);
     assert.equal(linkParams.get('by'), 'series');
     assert.equal(linkParams.get('group'), seriesA);
     await seriesLink.click();
     await page.waitForURL(/#\/library/);
-    await header.getByRole('heading', { name: seriesName, exact: true }).waitFor();
+    await header.getByRole('heading', { name: seriesA, exact: true }).waitFor();
     assert.equal(await header.locator('.collection-kind').textContent(), '系列');
     await header.getByText('15 部影片', { exact: true }).waitFor();
-    await header.getByText('制作商 · 放映室', { exact: true }).waitFor();
+    assert.equal(await header.getByText('制作商 · 放映室', { exact: true }).count(), 0, 'series no longer splits by producer');
     await page.waitForFunction(() => document.querySelectorAll('[aria-label="影片结果"] .poster-card').length === 12);
     assert.equal(await page.locator('.poster-card').count(), 12);
     assert.equal(new URLSearchParams((await libraryQ()).split('?')[1]).get('group'), seriesA);
@@ -198,21 +195,25 @@ async function verify(browser, live, size, viewport) {
 
     await page.goto(`${live.url}/next#/film/preview-003`);
     await page.getByRole('heading', { name: '纸上月球', exact: true }).waitFor();
-    const namesakeLink = page.locator('.film-series a');
-    await namesakeLink.getByText(seriesName, { exact: true }).waitFor();
-    const namesakeParams = new URLSearchParams((await namesakeLink.getAttribute('href')).split('?')[1]);
-    assert.equal(namesakeParams.get('group'), seriesB);
-    await namesakeLink.click();
+    const similarLink = page.locator('.film-series a');
+    await similarLink.getByText(seriesB, { exact: true }).waitFor();
+    const similarParams = new URLSearchParams((await similarLink.getAttribute('href')).split('?')[1]);
+    assert.equal(similarParams.get('group'), seriesB);
+    await similarLink.click();
     await page.waitForURL(/#\/library/);
-    await header.getByRole('heading', { name: seriesName, exact: true }).waitFor();
+    await header.getByRole('heading', { name: seriesB, exact: true }).waitFor();
     await header.getByText('1 部影片', { exact: true }).waitFor();
-    await header.getByText('制作商 · 北岸制作', { exact: true }).waitFor();
     await page.waitForFunction(() => document.querySelectorAll('[aria-label="影片结果"] .poster-card').length === 1);
-    assert.equal(await page.locator('.poster-card').count(), 1, 'the same series name under another producer is not merged');
-    await shot('series-namesake');
+    assert.equal(await page.locator('.poster-card').count(), 1, 'CJODE is not merged into CJOD');
+    await shot('series-similar-prefix');
 
-    await page.goto(`${live.url}/next#/library?by=series&group=${encodeURIComponent(`${seriesName}\u001f不存在`)}`);
-    await header.getByRole('heading', { name: seriesName, exact: true }).waitFor();
+    await page.goto(`${live.url}/next#/library?by=series&group=cjod`);
+    await header.getByRole('heading', { name: seriesA, exact: true }).waitFor();
+    await header.getByText('15 部影片', { exact: true }).waitFor();
+    assert.equal(await page.locator('.poster-card').count(), 12);
+
+    await page.goto(`${live.url}/next#/library?by=series&group=${encodeURIComponent('CJODX')}`);
+    await header.getByRole('heading', { name: 'CJODX', exact: true }).waitFor();
     await header.getByText('0 部影片', { exact: true }).waitFor();
     await page.getByRole('heading', { name: '没有匹配的影片', exact: true }).waitFor();
     await shot('series-empty');
@@ -235,7 +236,7 @@ async function verify(browser, live, size, viewport) {
     if (output) await mkdir(output, { recursive: true });
     await verify(browser, live, 'desktop', sizing.desktop);
     await verify(browser, live, 'mobile', sizing.mobile);
-    console.log('actor and series: old links, counts, avatar, sort, pagination, return restore, namesake split, empty and no-selection passed');
+    console.log('actor and series: old links, counts, avatar, sort, pagination, return restore, prefix split, lowercase link, empty and no-selection passed');
   } finally {
     await browser.close();
     live.stop();

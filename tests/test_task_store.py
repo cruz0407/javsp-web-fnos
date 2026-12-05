@@ -863,37 +863,40 @@ class TaskStoreTests(unittest.TestCase):
         by_key = {group['key']: group['count'] for group in response['groups']}
         self.assertEqual(by_key, {'Alice': 2, 'Bea & 花子': 1, 'Alice / 爱丽丝': 1, '': 1})
 
-    def test_series_group_keys_use_the_exact_name_and_producer_without_merging_namesakes(self):
+    def test_series_group_keys_use_the_number_prefix_without_merging_similar_prefixes(self):
         values = {
-            'a': ('海岸系列', '放映室'),
-            'b': ('海岸系列', '北岸制作'),
-            'c': ('海岸系列', '放映室'),
-            'd': ('海岸系列', ''),
-            'e': ('  海岸系列  ', ' 放映室 '),
-            'f': ('', '放映室'),
+            'a': ('CJOD-522', '旧系列甲', '放映室'),
+            'b': ('cjod-001', '海岸系列', '北岸制作'),
+            'c': ('CJODE-001', '海岸系列', '放映室'),
+            'd': ('ABC2-009', '', ''),
+            'e': ('123-456', '旧系列乙', '放映室'),
+            'f': ('  CJOD-777  ', '海底系列', ''),
         }
         records = []
-        for record_id, (series, producer) in values.items():
+        for record_id, (dvdid, series, producer) in values.items():
             record = self.item(record_id, image_sources={'cover_urls': ['https://example.test/cover']})
             record['log_tail'] = ['JAVSP_PROGRESS ' + json.dumps({
-                'stage': 'metadata', 'title': record_id, 'dvdid': 'ABC-' + record_id,
+                'stage': 'metadata', 'title': record_id, 'dvdid': dvdid,
                 'series': series, 'producer': producer}, ensure_ascii=False)]
             records.append(record)
         storage.save_tasks(records)
         groups = task_store.overview_groups('series')
-        self.assertEqual({(group['name'], group['producer']): group['count'] for group in groups['groups']},
-                         {('海岸系列', '放映室'): 3, ('海岸系列', '北岸制作'): 1, ('海岸系列', ''): 1})
-        self.assertNotIn('', [group['key'] for group in groups['groups']])
-        for producer, expected in (('放映室', {'a', 'c', 'e'}), ('北岸制作', {'b'}), ('', {'d'})):
-            key = task_store.series_key('海岸系列', producer)
-            wall = tasks.list_task_summaries(20, 0, view='overview', group_by='series', group=key)
+        self.assertEqual({group['key']: group['count'] for group in groups['groups']},
+                         {'CJOD': 3, 'CJODE': 1, 'ABC': 1})
+        self.assertTrue(all(group['name'] == group['key'] for group in groups['groups']))
+        self.assertTrue(all(group['producer'] == '' for group in groups['groups']))
+        for prefix, expected in (('CJOD', {'a', 'b', 'f'}), ('cjod', {'a', 'b', 'f'}),
+                                 ('CJODE', {'c'}), ('ABC', {'d'})):
+            wall = tasks.list_task_summaries(20, 0, view='overview', group_by='series', group=prefix)
             self.assertEqual({item['id'] for item in wall['items']}, expected)
         self.assertEqual(tasks.list_task_summaries(
-            20, 0, view='overview', group_by='series', group=task_store.series_key('海岸系列', '不存在'))['items'], [])
+            20, 0, view='overview', group_by='series', group='CJODX')['items'], [])
         response = self.client().get('/api/tasks/overview-groups', params={
-            'by': 'series', 'group': task_store.series_key('海岸系列', '放映室')}).json()
-        self.assertEqual([(group['key'], group['count']) for group in response['groups']],
-                         [(task_store.series_key('海岸系列', '放映室'), 3)])
+            'by': 'series', 'group': 'CJOD'}).json()
+        self.assertEqual([(group['key'], group['count']) for group in response['groups']], [('CJOD', 3)])
+        # The rule is a presentation/grouping rule; raw NFO/log series stays untouched.
+        metadata = self.client().get('/api/tasks/a').json()['progress']['metadata']
+        self.assertEqual(metadata['series'], '旧系列甲')
 
     def test_recovery_only_changes_interrupted_records(self):
         task_store.upsert_many([self.item('done'), self.item('interrupted', status='running')])

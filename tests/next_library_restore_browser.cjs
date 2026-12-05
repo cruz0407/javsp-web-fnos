@@ -77,7 +77,7 @@ async function verify(browser, live, size, viewport) {
     await page.getByLabel('搜索影片').fill('mp4');
     await page.getByLabel('搜索影片').press('Enter');
     await page.getByRole('link', { name: '片商', exact: true }).click();
-    await page.getByRole('link', { name: 'DEMO，60 部影片' }).click();
+    await page.getByRole('link', { name: 'DEMO，44 部影片' }).click();
     await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 12);
     await page.getByRole('combobox', { name: '排序', exact: true }).selectOption('publish_date:asc');
     await page.waitForTimeout(300);
@@ -128,7 +128,7 @@ async function verify(browser, live, size, viewport) {
     await shot(page, viewport, `${size}-library-restored`);
 
     await page.reload();
-    await page.getByRole('link', { name: /远山回声|午夜信号/ }).first().waitFor();
+    await page.locator('.poster-card').first().waitFor();
     await scrollRestored(page, before);
     const refreshed = await page.evaluate(() => ({
       cards: document.querySelectorAll('[aria-label="影片结果"] .poster-card').length,

@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { ApiError, request } from '../src/api.ts';
-import { actressRoutes, libraryGroupRoute, libraryRequest, nextLibraryOffset, parseLibrary, seriesKey, seriesParts, seriesRoute, uniqueLibraryFilms } from '../src/library-url.ts';
+import { actressRoutes, libraryGroupRoute, libraryRequest, nextLibraryOffset, parseLibrary, seriesPrefix, seriesRoute, uniqueLibraryFilms } from '../src/library-url.ts';
 import { masonryRowStride } from '../src/masonry-layout.ts';
 
 void test('library deep links preserve the uncategorized filter and encode paths literally', () => {
@@ -50,30 +50,26 @@ void test('missing or whitespace actress values never produce a group link', () 
   assert.equal(route && new URLSearchParams(route.split('?')[1]).get('group'), '爱丽丝 / Alice');
 });
 
-void test('series keys keep equal names from different producers apart', () => {
-  assert.equal(seriesKey(' 海岸系列 ', ' 放映室 '), '海岸系列\u001f放映室');
-  assert.notEqual(seriesKey('海岸系列', '放映室'), seriesKey('海岸系列', '北岸制作'));
-  assert.equal(seriesKey('海岸系列', '   '), '海岸系列');
-  assert.equal(seriesKey('海岸系列', undefined), '海岸系列');
-  assert.equal(seriesKey('   ', '放映室'), undefined);
-  assert.deepEqual(seriesParts('海岸系列\u001f放映室'), { name: '海岸系列', producer: '放映室' });
-  assert.deepEqual(seriesParts('海岸系列'), { name: '海岸系列', producer: '' });
-  const route = seriesRoute('海岸系列', '放映室');
-  assert.equal(route, `/library?${new URLSearchParams({ by: 'series', group: '海岸系列\u001f放映室' })}`);
-  assert.equal(seriesRoute('  ', '放映室'), undefined);
+void test('series links use the leading letters of the film number', () => {
+  assert.equal(seriesPrefix(' CJOD-522 '), 'CJOD');
+  assert.equal(seriesPrefix('cjod-001'), 'CJOD');
+  assert.equal(seriesPrefix('CJODE-001'), 'CJODE');
+  assert.equal(seriesPrefix('ABC2-009'), 'ABC');
+  assert.equal(seriesPrefix('123-456'), '');
+  assert.equal(seriesPrefix(undefined), '');
+  const route = seriesRoute('CJOD-522');
+  assert.equal(route, `/library?${new URLSearchParams({ by: 'series', group: 'CJOD' })}`);
+  assert.equal(seriesRoute('cjod-001'), route);
+  assert.equal(seriesRoute('123-456'), undefined);
 });
 
-void test('series deep links use the series group filter and keep the exact composite key', () => {
-  const group = seriesKey('系列 / 第一弹', '放映室');
-  assert(group);
-  const state = parseLibrary(new URLSearchParams({ by: 'series', group }));
+void test('series deep links use the prefix group filter', () => {
+  const state = parseLibrary(new URLSearchParams({ by: 'series', group: 'CJOD' }));
   assert.equal(state.by, 'series');
-  assert.equal(state.group, group);
+  assert.equal(state.group, 'CJOD');
   const request = new URLSearchParams(libraryRequest(state).split('?')[1]);
   assert.equal(request.get('group_by'), 'series');
-  assert.equal(request.get('group'), group);
-  // The control separator survives URL encoding without turning into a name separator.
-  assert.match(seriesRoute('系列 / 第一弹', '放映室')!, /group=%E7%B3%BB%E5%88%97/);
+  assert.equal(request.get('group'), 'CJOD');
 });
 
 void test('library deduplicates moving offset pages by id while keeping the first occurrence order', () => {
