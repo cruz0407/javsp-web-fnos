@@ -1,9 +1,17 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
+const { mkdir } = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '../frontend/node_modules/playwright');
 
 const root = path.resolve(__dirname, '..');
+const shots = process.env.NEXT_WORKBENCH_SCAN_SCREENSHOTS && path.resolve(root, process.env.NEXT_WORKBENCH_SCAN_SCREENSHOTS);
+
+async function shot(page, name) {
+  if (!shots) return;
+  await mkdir(shots, { recursive: true });
+  await page.screenshot({ path: path.join(shots, `${name}.png`), animations: 'disabled' });
+}
 
 async function start(port) {
   const url = `http://127.0.0.1:${port}`;
@@ -42,6 +50,7 @@ async function decoded(page, image) {
 (async () => {
   const live = await start(Number(process.env.NEXT_WORKBENCH_LAYOUT_PORT || 18996));
   const browser = await chromium.launch();
+  const createdIds = [];
   let createdId;
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -114,16 +123,74 @@ async function decoded(page, image) {
     await page.unroute('**/api/tasks/retry-batch');
 
     // Direct submission keeps the workbench and tracks the new scan.
+    await shot(page, 'desktop-01-before-submit');
     await page.getByLabel('源路径').fill(`${live.fixture}/empty`);
     const submitted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks' && response.request().method() === 'POST');
     await page.getByRole('button', { name: '提交扫描', exact: true }).click();
     const response = await submitted;
     assert.equal(response.status(), 202);
     assert.equal(response.request().postDataJSON().skip_scraped, true);
-    createdId = (await response.json()).tasks[0].id;
-    await page.locator('.scan-feedback').waitFor();
-    await page.locator('#workbench-task-detail').waitFor();
+    const accepted = (await response.json()).tasks[0];
+    createdId = accepted.id;
+    createdIds.push(createdId);
+    const createdRow = page.locator(`.scrape-tasks > li[data-task-id="${createdId}"]`);
+    await createdRow.waitFor();
+    assert.equal(await createdRow.count(), 1, 'submitted scan appears once in the task list');
+    assert.equal(await createdRow.getAttribute('data-focus'), 'true', 'submitted scan is highlighted');
+    assert.match(await createdRow.innerText(), /本次扫描/);
+    assert.equal(await page.locator('.scan-feedback').count(), 0, 'no standalone current-scan card');
+    assert.equal(await page.locator('#workbench-task-detail').count(), 0, 'no automatic log panel');
     assert.equal(new URL(page.url()).hash, '#/scrape');
+    await shot(page, 'desktop-02-after-submit');
+
+    // A filter that hides the submitted scan pins the same row; clearing it dedupes.
+    await page.getByLabel('搜索任务').fill('no-such-scan-task');
+    await page.getByLabel('搜索任务').press('Enter');
+    const pinnedRow = page.locator(`.scrape-tasks > li[data-task-id="${createdId}"][data-pinned="true"]`);
+    await pinnedRow.waitFor();
+    assert.equal(await pinnedRow.count(), 1);
+    assert.equal(await pinnedRow.getAttribute('data-focus'), 'true');
+    await shot(page, 'desktop-03-pinned-by-filter');
+    await page.getByLabel('搜索任务').fill('');
+    await page.getByLabel('搜索任务').press('Enter');
+    await page.waitForFunction(id => document.querySelectorAll(`.scrape-tasks > li[data-task-id="${id}"]`).length === 1
+      && !document.querySelector(`.scrape-tasks > li[data-task-id="${id}"]`)?.hasAttribute('data-pinned'), createdId);
+
+    // Pagination also pins the off-page scan and dedupes after returning.
+    await page.getByRole('button', { name: '下一页', exact: true }).click();
+    await pinnedRow.waitFor();
+    assert.equal(await page.locator(`.scrape-tasks > li[data-task-id="${createdId}"]`).count(), 1);
+    await page.getByRole('button', { name: '上一页', exact: true }).click();
+    await page.waitForFunction(id => document.querySelectorAll(`.scrape-tasks > li[data-task-id="${id}"]`).length === 1
+      && !document.querySelector(`.scrape-tasks > li[data-task-id="${id}"]`)?.hasAttribute('data-pinned'), createdId);
+    await shot(page, 'desktop-04-deduped');
+
+    // The existing row expands log and scan detail on demand.
+    await createdRow.getByRole('button', { name: '日志', exact: true }).click();
+    await page.locator('#workbench-task-detail').waitFor();
+    await page.locator('#workbench-task-detail').getByRole('button', { name: '关闭', exact: true }).click();
+    await createdRow.getByRole('button', { name: '详细结果', exact: true }).click();
+    const scanDialog = page.locator('dialog[open]').filter({ hasText: '扫描判断' });
+    await scanDialog.waitFor();
+    await scanDialog.getByRole('button', { name: '关闭', exact: true }).click();
+
+    const submitPost = route => route.request().method() === 'POST'
+      ? route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ tasks: [accepted], reused: true }) })
+      : route.continue();
+    await page.route('**/api/tasks', submitPost);
+    await page.getByRole('button', { name: '提交扫描', exact: true }).click();
+    await page.getByText(/同范围已有扫描/).waitFor();
+    assert.match(await createdRow.innerText(), /本次扫描/);
+    await page.unroute('**/api/tasks');
+
+    await page.route('**/api/tasks', route => route.request().method() === 'POST'
+      ? route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ tasks: [accepted], stopping: true }) })
+      : route.continue());
+    await page.getByRole('button', { name: '提交扫描', exact: true }).click();
+    await page.getByText('原扫描正在退出，本次没有创建新任务。请稍后重新提交。').waitFor();
+    assert.equal(await page.locator('.scrape-tasks > li[data-focus="true"]').count(), 0);
+    assert.equal(await page.locator('.scan-feedback').count(), 0);
+    await page.unroute('**/api/tasks');
 
     await page.getByRole('navigation', { name: '刮削模块' }).getByRole('link', { name: '刮削预设', exact: true }).click();
     await page.getByRole('heading', { name: '刮削预设', exact: true }).waitFor();
@@ -145,6 +212,7 @@ async function decoded(page, image) {
     assert.ok(order.next.bottom <= order.schedule.top + 1, 'mobile stacks new before schedule');
     assert.ok(order.schedule.bottom <= order.tasks.top + 1, 'mobile stacks schedule before tasks');
     assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth) <= 390, 'mobile workspace overflow');
+    await shot(mobile, 'mobile-01-before-submit');
     await mobile.getByLabel('搜索任务').fill('DEMO-001');
     await mobile.getByLabel('搜索任务').press('Enter');
     await mobile.locator('.scrape-tasks > li').first().getByRole('button', { name: '影片详情', exact: true }).click();
@@ -152,11 +220,32 @@ async function decoded(page, image) {
     await mobileDialog.waitFor();
     await decoded(mobile, mobileDialog.locator('.task-cover img'));
     assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth) <= 390, 'mobile detail overflow');
+    await mobileDialog.getByRole('button', { name: '关闭', exact: true }).click();
+
+    await mobile.getByLabel('源路径').fill(`${live.fixture}/empty`);
+    const mobileSubmitted = mobile.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks' && response.request().method() === 'POST');
+    await mobile.getByRole('button', { name: '提交扫描', exact: true }).click();
+    const mobileResponse = await mobileSubmitted;
+    assert.equal(mobileResponse.status(), 202);
+    const mobileTask = (await mobileResponse.json()).tasks[0];
+    createdIds.push(mobileTask.id);
+    const mobileFocus = mobile.locator(`.scrape-tasks > li[data-task-id="${mobileTask.id}"]`);
+    await mobileFocus.waitFor();
+    assert.equal(await mobileFocus.count(), 1, 'mobile submitted scan appears once');
+    assert.equal(await mobileFocus.getAttribute('data-focus'), 'true');
+    assert.equal(await mobileFocus.getAttribute('data-pinned'), 'true', 'mobile filter hides new scan and pins it');
+    assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth) <= 390, 'mobile submitted workspace overflow');
+    await shot(mobile, 'mobile-02-after-submit');
+    await mobile.getByLabel('搜索任务').fill('');
+    await mobile.getByLabel('搜索任务').press('Enter');
+    await mobile.waitForFunction(id => document.querySelectorAll(`.scrape-tasks > li[data-task-id="${id}"]`).length === 1
+      && !document.querySelector(`.scrape-tasks > li[data-task-id="${id}"]`)?.hasAttribute('data-pinned'), mobileTask.id);
+    await shot(mobile, 'mobile-03-deduped');
     await mobile.close();
     console.log('mobile: stack order, workspace and detail overflow passed');
   } finally {
     await browser.close();
     live.stop();
-    if (createdId) await fetch(`${live.url}/api/tasks/${createdId}`, { method: 'DELETE' }).catch(() => undefined);
+    for (const id of createdIds) await fetch(`${live.url}/api/tasks/${id}`, { method: 'DELETE' }).catch(() => undefined);
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });

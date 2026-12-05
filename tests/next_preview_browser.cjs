@@ -378,8 +378,9 @@ async function verify(browser, live, empty, size, viewport) {
       const response = await submitted;
       assert.equal(response.status(), 202);
       assert.equal(response.request().postDataJSON().skip_scraped, true);
-      await page.locator('.scan-feedback').waitFor();
-      await page.locator('#workbench-task-detail').waitFor();
+      await page.locator('.scrape-tasks > li[data-focus="true"]').waitFor();
+      assert.equal(await page.locator('.scan-feedback').count(), 0);
+      assert.equal(await page.locator('#workbench-task-detail').count(), 0);
       assert.equal(new URL(page.url()).hash, '#/scrape');
       await shot('scan');
     }

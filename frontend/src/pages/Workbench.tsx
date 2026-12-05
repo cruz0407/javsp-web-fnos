@@ -3,7 +3,6 @@ import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { Modal, State } from '../ui';
 import type { ScanSubmission } from '../types';
 import { OrganizeForm } from '../organize/OrganizeForm';
-import { ScanFeedback } from '../organize/ScanFeedback';
 import { TaskInspector } from '../organize/TaskInspector';
 import { ScheduleSync } from '../features/presets/ScheduleSync';
 import { TaskLogPanel } from '../features/scrape/TaskLogPanel';
@@ -29,8 +28,7 @@ export default function Workbench({ canManage = false }: { canManage?: boolean }
 
   function submitted(value: ScanSubmission) {
     setSubmission(value);
-    const task = value.response.tasks[0];
-    if (task && !value.response.stopping) setSelected(task.id);
+    setSelected(undefined);
     requestAnimationFrame(() => document.getElementById('workbench-tasks')?.scrollIntoView({ block: 'start' }));
   }
   function select(id: string) {
@@ -53,8 +51,7 @@ export default function Workbench({ canManage = false }: { canManage?: boolean }
           </section>}
         </div>
         <div className="scrape-workspace-right" id="workbench-tasks">
-          {submission && <ScanFeedback submission={submission} selected={selected} onSelect={select} />}
-          <ScrapeQueue inspected={selected} onSelect={select} onDetail={setDetail} />
+          <ScrapeQueue inspected={selected} onSelect={select} onDetail={setDetail} submission={submission} />
           {selected && <TaskLogPanel id={selected} onClose={() => setSelected(undefined)} onDetail={setDetail} />}
         </div>
       </div>}
