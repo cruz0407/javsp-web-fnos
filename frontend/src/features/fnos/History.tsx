@@ -3,7 +3,7 @@ import { Download, FileText, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { useApi } from '../../query';
 import { Button, Failure, State } from '../../ui';
 import { bridgeHistoryPath, bridgeLogsPath } from './api';
-import { bridgeTime, runSummary, selectedRun } from './model';
+import { bridgeTime, runModeLabel, runSummary, selectedRun } from './model';
 import type { BridgeRun } from './model';
 
 function exportRun(run: BridgeRun) {
@@ -64,9 +64,12 @@ export function BridgeResults({ latest, zone, busy, canRetry, diagnosticsRequest
       </div>
     </div>}
     {run && (!run.error || results.length > 0) && <div className="fnos-result-stats" aria-label="本次结果统计">
+      <div className="fnos-result-stat"><span>模式</span><strong>{runModeLabel(run)}</strong></div>
       <div className="fnos-result-stat"><span>{run.dry_run ? '预计更新' : '已更新'}</span><strong>{run.updated ?? 0}</strong></div>
       <div className="fnos-result-stat"><span>跳过</span><strong>{run.skipped ?? 0}</strong></div>
       <div className="fnos-result-stat"><span>失败</span><strong>{run.failed ?? 0}</strong></div>
+      {typeof run.checked === 'number' && <div className="fnos-result-stat"><span>检查</span><strong>{run.checked}</strong></div>}
+      {!!run.unchanged && <div className="fnos-result-stat"><span>无变化</span><strong>{run.unchanged}</strong></div>}
     </div>}
     {history.isError ? <Failure title="同步历史读取失败" error={history.error} retry={history.refetch} />
       : history.isPending && !run ? <State mode="loading" title="正在读取同步历史" /> : null}
@@ -75,7 +78,7 @@ export function BridgeResults({ latest, zone, busy, canRetry, diagnosticsRequest
         <label>执行记录<select value={runs.some(item => item.id === selection) ? selection : ''} onChange={event => setSelection(event.target.value)}>
           <option value="">最新一次结果</option>
           {runs.map(item => <option key={item.id} value={item.id}>
-            {item.finished_at ? `${bridgeTime(item.finished_at, zone)} · ` : ''}{item.dry_run ? '试运行' : '正式同步'} · 更新 {item.updated ?? 0} / 失败 {item.failed ?? 0}
+            {item.finished_at ? `${bridgeTime(item.finished_at, zone)} · ` : ''}{item.dry_run ? '试运行' : '正式同步'} · {runModeLabel(item)} · 更新 {item.updated ?? 0} / 失败 {item.failed ?? 0}
           </option>)}
         </select></label>
         <label>显示<select value={filter} onChange={event => setFilter(event.target.value)}>

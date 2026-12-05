@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from croniter import croniter
 
+from . import state as sync_state
 from .config import BridgeSettings, load_settings, save_settings
 from .runner import run_once
 
@@ -38,6 +39,10 @@ class BridgeManager:
         self._next_run: float | None = None
         self._auto_sync_due: float | None = None
         self._auto_sync_revision = 0
+        self._batch_paths: set[str] = set()
+        self._current_mode: str | None = None
+        self._resume_due: float | None = None
+        self._resume_scope = "incremental"
 
     # ---------- 配置 ----------
 
@@ -99,6 +104,14 @@ class BridgeManager:
             self.log('[ERROR] 同步历史读取失败：%s' % exc)
             return []
 
+    def _state_stats(self) -> dict[str, Any]:
+        try:
+            return sync_state.stats()
+        except Exception as exc:  # noqa: BLE001 - status must stay readable
+            self.log("[WARN] 增量状态读取失败：%s" % exc)
+            return {"known": 0, "pending": 0, "retry": 0, "baseline_at": 0,
+                    "baseline_entries": 0, "last_batch": None}
+
     def status(self) -> dict[str, Any]:
         if self._last_run is None:
             self.history()
@@ -110,6 +123,9 @@ class BridgeManager:
             running = bool(self._thread and self._thread.is_alive())
             logs_tail = list(self._logs)[-5:]
             auto_due = self._auto_sync_due
+            resume_due = self._resume_due
+            current_mode = self._current_mode
+        incremental = self._state_stats()
         return {
             "running": running,
             "syncing": syncing,
@@ -122,6 +138,9 @@ class BridgeManager:
             "logs_tail": logs_tail,
             "auto_sync_pending": auto_due is not None,
             "auto_sync_due_ts": auto_due,
+            "resume_pending": resume_due is not None,
+            "current_mode": current_mode,
+            "incremental": incremental,
             "preflight": self.preflight(settings),
         }
 
@@ -139,13 +158,24 @@ class BridgeManager:
     # ---------- 调度 ----------
 
     def start(self) -> None:
+        interrupted = None
+        try:
+            interrupted = sync_state.recover_interrupted()
+        except Exception as exc:  # noqa: BLE001 - scheduler still starts without state
+            self.log("[WARN] 增量状态恢复检查失败：%s" % exc)
         with self._lock:
+            if interrupted:
+                self._resume_scope = str(interrupted.get("scope") or "incremental")
+                self._resume_due = time.time() + 5
             if self._thread and self._thread.is_alive():
+                self._wake.set()
                 return
             self._stop.clear()
             self._thread = threading.Thread(target=self._loop, name="fnos-bridge-scheduler", daemon=True)
             self._thread.start()
         self.log("[INFO] 飞牛同步调度器已启动")
+        if interrupted:
+            self.log("[INFO] 检测到未完成的同步批次，5 秒后自动恢复（范围：%s）" % self._resume_scope)
         if os.environ.get("JAVSP_FNOS_RUN_ON_START", "").strip().lower() in ("1", "true", "yes", "on"):
             self.log("[INFO] 容器启动后先执行一次同步")
             self.run_now()
@@ -159,9 +189,17 @@ class BridgeManager:
         with self._lock:
             self._auto_sync_due = None
 
-    def notify_scrape_completed(self) -> bool:
-        """Coalesce successful scrapes without blocking the scrape worker."""
+    def notify_scrape_completed(self, paths=None) -> bool:
+        """Queue this batch's paths durably, then coalesce the auto-sync trigger."""
+        queued = 0
+        if paths:
+            try:
+                queued = sync_state.enqueue(paths, "scrape")
+            except Exception as exc:  # noqa: BLE001 - scrape already succeeded
+                self.log("[WARN] 刮削变更入队失败：%s" % exc)
         with self._lock:
+            if paths:
+                self._batch_paths.update(str(path) for path in paths)
             if not self.settings().auto_sync_after_scrape:
                 return False
             first = self._auto_sync_due is None
@@ -169,7 +207,8 @@ class BridgeManager:
             self._auto_sync_revision += 1
             self._wake.set()
         if first:
-            self.log("[INFO] 刮削成功，等待 30 秒合并后自动同步飞牛影视")
+            self.log("[INFO] 刮削成功%s，等待 30 秒合并后自动同步飞牛影视" % (
+                "（新增 %d 条待处理路径）" % queued if queued else ""))
         return True
 
     def _tick(self, now: float) -> float:
@@ -184,17 +223,29 @@ class BridgeManager:
                 self._auto_sync_due = None
             cron_due = self._next_run is not None and self._next_run <= now
             auto_due = self._auto_sync_due is not None and self._auto_sync_due <= now
+            resume_due = self._resume_due is not None and self._resume_due <= now
             revision = self._auto_sync_revision
-        if cron_due or auto_due:
-            started = self.run_now().get("started")
+            batch_paths = sorted(self._batch_paths)
+            resume_scope = self._resume_scope
+        started = False
+        if resume_due:
+            started = self.run_now(mode="resume", scope=resume_scope).get("started")
+            if started:
+                with self._lock:
+                    self._resume_due = None
+        elif cron_due or auto_due:
+            mode = "scheduled" if cron_due else "scrape-batch"
+            started = self.run_now(mode=mode, paths=batch_paths if auto_due else None).get("started")
             if started:
                 with self._lock:
                     if cron_due:
                         self._next_run = next_run_timestamp(settings.cron, now)
                     if auto_due and self._auto_sync_revision == revision:
                         self._auto_sync_due = None
+                        self._batch_paths.difference_update(batch_paths)
         with self._lock:
-            deadlines = [value for value in (self._next_run, self._auto_sync_due) if value is not None]
+            deadlines = [value for value in (self._next_run, self._auto_sync_due, self._resume_due)
+                         if value is not None]
         return max(1.0, min([30.0] + [value - now for value in deadlines]))
 
     def _loop(self) -> None:
@@ -219,23 +270,31 @@ class BridgeManager:
                 self.log('[INFO] 数据库手动编辑已保存：%s' % ', '.join(result['changed']))
             return result
 
-    def run_now(self, dry_run: bool = False, block: bool = False, *, refresh_subtitles: bool = False) -> dict[str, Any]:
+    def run_now(self, dry_run: bool = False, block: bool = False, *,
+                mode: str | None = None, scope: str | None = None, paths=None) -> dict[str, Any]:
+        """Start one sync. mode=manual/scheduled/scrape-batch/full/resume.
+
+        Subtitles are registered only for the videos handled by this run and never by
+        walking the whole library.
+        """
+        run_mode = mode or "manual"
+        if run_mode == "incremental":
+            run_mode = "manual"
         with self._lock:
             if self._syncing:
                 return {"started": False, "reason": "正在同步中，请稍候"}
             self._syncing = True
+            self._current_mode = run_mode
         result: dict[str, Any] = {}
 
         def worker() -> None:
             nonlocal result
             try:
-                summary = run_once(self.settings(), self.log, dry_run=dry_run)
-                if refresh_subtitles and not dry_run:
-                    from ..subtitles import refresh_fnos_subtitles
-
-                    message = refresh_fnos_subtitles()
-                    self.log(('[WARN] ' if message.startswith('飞牛字幕刷新失败') else '[INFO] ') + message)
+                summary = run_once(self.settings(), self.log, dry_run=dry_run,
+                                   mode=run_mode, scope=scope, paths=paths, resumed=run_mode == "resume")
                 summary["dry_run"] = bool(dry_run)
+                summary.setdefault("mode", run_mode)
+                summary.setdefault("scope", scope or ("full" if run_mode == "full" else "incremental"))
                 with self._lock:
                     self._last_run = summary
                 result.update(summary)
@@ -244,6 +303,8 @@ class BridgeManager:
                 with self._lock:
                     self._last_run = {
                         "dry_run": bool(dry_run),
+                        "mode": run_mode,
+                        "scope": scope or ("full" if run_mode == "full" else "incremental"),
                         "started_at": time.time(),
                         "finished_at": time.time(),
                         "found": 0,
@@ -262,6 +323,7 @@ class BridgeManager:
                         self._last_run=append_run(self._last_run or {})
                     except (OSError,ValueError) as exc:
                         self.log('[ERROR] 同步已结束，但历史保存失败：%s' % exc)
+                    self._current_mode = None
                     self._syncing = False
 
         thread = threading.Thread(target=worker, name="fnos-bridge-run", daemon=True)

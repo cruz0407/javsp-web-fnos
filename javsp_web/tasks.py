@@ -1828,7 +1828,9 @@ def _notify_fnos_after_scrape(task: dict) -> None:
     try:
         from .fnos_bridge.manager import manager
 
-        manager.notify_scrape_completed()
+        organizer = task.get('file_organizer') or {}
+        paths = organizer.get('organized_files') or task.get('input_files') or [task.get('input_directory')]
+        manager.notify_scrape_completed([path for path in paths if path])
     except Exception:  # The scrape has already succeeded and been persisted.
         logging.exception("无法安排刮削后飞牛同步")
 

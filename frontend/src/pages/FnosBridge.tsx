@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, LoaderCircle, Play, RefreshCw, Settings2 } from 'lucide-react';
+import { AlertTriangle, ArchiveRestore, LoaderCircle, Play, RefreshCw, Settings2 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { errorMessage, post } from '../api';
 import { bridgeHistoryPath, bridgeLogsPath, bridgeStatusPath, saveBridgeSettings } from '../features/fnos/api';
 import { BridgeResults } from '../features/fnos/History';
 import { DatabasePanel } from '../features/fnos/Database';
-import { blockingIssues, bridgeCanRun, bridgeState, bridgeTime, runKey, settingsDraft, settingsPayload } from '../features/fnos/model';
+import { blockingIssues, bridgeCanRun, bridgeState, bridgeTime, runKey, runModeLabel, settingsDraft, settingsPayload } from '../features/fnos/model';
 import type { BridgeIssue, BridgeSettings, BridgeStatus, SettingsDraft } from '../features/fnos/model';
 import { BridgeSettingsForm } from '../features/fnos/SettingsForm';
 import { useApi } from '../query';
@@ -15,15 +15,21 @@ import { Button, Facts, Failure, Header, Modal, State } from '../ui';
 import '../features/fnos/fnos.css';
 
 type Tab = 'settings' | 'tools';
+type RunRequest = { mode: 'incremental' | 'full'; dryRun: boolean };
+type ConfirmRequest = { kind: 'run'; mode: 'incremental' | 'full'; dryRun: boolean } | { kind: 'settings'; settings: BridgeSettings };
 const tabs = [['settings', '同步设置'], ['tools', '工具']] as const;
 
 function statusText(data: BridgeStatus) {
-  if (data.syncing) return '正在扫描已保存的媒体目录，并将匹配结果写入飞牛影视。';
+  if (data.syncing) return data.current_mode === 'full'
+    ? '正在遍历媒体目录并写入飞牛影视（全库）。'
+    : '正在处理待同步变更与待重试条目，不遍历整个媒体库。';
   const blocks = blockingIssues(data);
-  if (blocks.length) return `有阻断项：${blocks[0].label}。修复后才能启动全库同步。`;
-  if (data.auto_sync_pending) return '刮削结果已合并，等待自动同步执行。';
+  if (blocks.length) return `有阻断项：${blocks[0].label}。修复后才能启动同步。`;
+  if (data.auto_sync_pending) return '刮削变更已入队，等待自动同步执行。';
+  if (data.resume_pending) return '检测到上次未完成的批次，等待自动恢复。';
   if (data.last_run?.error) return '上次同步未完成。请按检查点修复后重试。';
-  return '使用已保存的同步设置。飞牛影视需先扫描视频，本工具只更新已有条目。';
+  if (!data.incremental.baseline_at) return '尚无增量基线；首次增量同步会自动全库执行一次并记录基线。';
+  return `增量基线已建立 · 已知 ${data.incremental.known} 条 · 待处理 ${data.incremental.pending} 条。手动默认增量，飞牛影视需先扫描视频。`;
 }
 
 function StatusSummary({ data, fetching, refresh, onSettings }: {
@@ -41,7 +47,9 @@ function StatusSummary({ data, fetching, refresh, onSettings }: {
       <div><dt>下次定时同步</dt><dd>{data.enabled ? data.next_run_ts ? bridgeTime(data.next_run_ts, data.next_run_tz) : '正在计算' : '未开启定时'}</dd>
         <small>{data.next_run_tz}</small></div>
       <div><dt>自动同步</dt><dd>{data.settings.auto_sync_after_scrape ? '刮削后自动同步' : '刮削后不自动同步'}</dd>
-        <small>{data.enabled ? `定时 ${data.settings.cron}` : '定时已关闭'}</small></div>
+        <small>{data.enabled ? `定时 ${data.settings.cron} · ${data.settings.schedule_mode === 'full' ? '全库' : '增量'}` : '定时已关闭'}</small></div>
+      <div><dt>增量队列</dt><dd>{data.incremental.pending ? `待处理 ${data.incremental.pending} 条` : '没有待处理变更'}</dd>
+        <small>{data.incremental.retry ? `其中待重试 ${data.incremental.retry} 条` : data.incremental.baseline_at ? `基线 ${data.incremental.baseline_entries} 条` : '首次同步将建立基线'}</small></div>
     </dl>
     {blocks.map((issue: BridgeIssue) => <div className="fnos-blocker" role="alert" key={issue.key}>
       <AlertTriangle size={17} aria-hidden />
@@ -52,14 +60,18 @@ function StatusSummary({ data, fetching, refresh, onSettings }: {
   </section>;
 }
 
-function CurrentProgress({ data, activeKind }: { data: BridgeStatus; activeKind?: 'dry' | 'run' }) {
+function CurrentProgress({ data, activeRun }: { data: BridgeStatus; activeRun?: { mode: 'incremental' | 'full'; dryRun: boolean } }) {
   const active = data.syncing;
   const due = data.auto_sync_due_ts;
-  const heading = active ? activeKind === 'dry' ? '正在试运行' : '正在全库同步'
-    : data.auto_sync_pending ? '等待合并同步' : '当前没有同步任务';
-  const text = active ? '服务端正在扫描 NFO 并写入飞牛影视。这里不预估百分比，下面显示最近的运行日志。'
-    : data.auto_sync_pending ? `刮削结果已排队${due ? `，预计 ${bridgeTime(due, data.next_run_tz)} 合并执行` : ''}。`
-      : data.last_run?.error ? '上次同步失败，详情见“同步记录”。' : data.last_run?.finished_at ? `上次同步于 ${bridgeTime(data.last_run.finished_at, data.next_run_tz)} 结束。` : '可先试运行检查匹配关系，再执行全库同步。';
+  const mode = activeRun?.mode ?? (data.current_mode === 'full' ? 'full' : 'incremental');
+  const heading = active ? `正在${activeRun?.dryRun ? '试运行' : '同步'} · ${mode === 'full' ? '全库' : '增量'}`
+    : data.resume_pending ? '等待恢复批次' : data.auto_sync_pending ? '等待合并同步' : '当前没有同步任务';
+  const text = active ? (mode === 'full'
+    ? '服务端正在遍历媒体目录并写入飞牛影视；下面显示最近的运行日志。'
+    : '服务端只检查已知条目的变更与待重试队列，不遍历整个媒体库；下面显示最近的运行日志。')
+    : data.resume_pending ? '上次进程中断时仍有未完成批次；服务启动后会继续处理，也可以手动立即同步。'
+      : data.auto_sync_pending ? `刮削变更已入队${due ? `，预计 ${bridgeTime(due, data.next_run_tz)} 合并执行` : ''}。`
+      : data.last_run?.error ? '上次同步失败，详情见“同步记录”。' : data.last_run?.finished_at ? `上次同步于 ${bridgeTime(data.last_run.finished_at, data.next_run_tz)} 结束 · ${runModeLabel(data.last_run)}。` : '可先试运行检查匹配关系，再执行增量同步。';
   return <section className="panel fnos-progress" aria-labelledby="fnos-progress-title" aria-live="polite">
     <div className="fnos-progress-head"><div><h2 id="fnos-progress-title">当前进度</h2>
       <p><strong className="fnos-progress-state">{heading}</strong> · {text}</p></div>
@@ -80,15 +92,15 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
   const diagnosticsRequested = requested === 'logs';
   const client = useQueryClient();
   const [draft, setDraft] = useState<SettingsDraft>();
-  const [confirm, setConfirm] = useState<'run' | BridgeSettings>();
+  const [confirm, setConfirm] = useState<ConfirmRequest>();
   const [validation, setValidation] = useState('');
   const [notice, setNotice] = useState('');
-  const [activeKind, setActiveKind] = useState<'dry' | 'run'>();
+  const [activeRun, setActiveRun] = useState<RunRequest>();
   const [launching, setLaunching] = useState(false);
   const settingsRef = useRef<HTMLDivElement>(null);
   const launchLock = useRef(false);
   const runBefore = useRef<string | undefined>(undefined);
-  const status = useApi<BridgeStatus>(bridgeStatusPath, data => data?.syncing || data?.auto_sync_pending || launching ? 1000 : 10000);
+  const status = useApi<BridgeStatus>(bridgeStatusPath, data => data?.syncing || data?.auto_sync_pending || data?.resume_pending || launching ? 1000 : 10000);
   const data = status.data;
   const latestKey = runKey(data?.last_run);
   useEffect(() => {
@@ -98,7 +110,7 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
   }, [client, latestKey]);
   useEffect(() => { setNotice(''); }, [latestKey]);
   useEffect(() => {
-    if (!data?.syncing && !launching) setActiveKind(undefined);
+    if (!data?.syncing && !launching) setActiveRun(undefined);
   }, [data?.syncing, launching]);
   useEffect(() => {
     if (!draft) return;
@@ -126,7 +138,7 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
     },
   });
   const run = useMutation({
-    mutationFn: (dryRun: boolean) => post<{ started: true; dry_run: boolean }>('/api/fnos-bridge/run', { dry_run: dryRun }),
+    mutationFn: ({ mode, dryRun }: RunRequest) => post<{ started: true; dry_run: boolean; mode: string }>('/api/fnos-bridge/run', { dry_run: dryRun, mode }),
     onSuccess: async () => {
       try {
         for (let attempt = 0; attempt < 6; attempt += 1) {
@@ -142,7 +154,7 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
     onError: async () => {
       launchLock.current = false;
       setLaunching(false);
-      setActiveKind(undefined);
+      setActiveRun(undefined);
       await refreshStatus();
     },
   });
@@ -189,27 +201,31 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!draft || synchronizing || save.isPending || status.isError) return;
-    try { setConfirm(settingsPayload(draft)); setValidation(''); }
+    try { setConfirm({ kind: 'settings', settings: settingsPayload(draft) }); setValidation(''); }
     catch (error) { setValidation(errorMessage(error)); }
   }
-  function start(dryRun: boolean) {
+  function start(request: RunRequest) {
     if (!ready || launchLock.current) return;
     launchLock.current = true;
     runBefore.current = runKey(data?.last_run);
-    setActiveKind(dryRun ? 'dry' : 'run');
+    setActiveRun(request);
     setLaunching(true);
     setNotice('');
-    run.mutate(dryRun);
+    run.mutate(request);
   }
 
   return <div className="fnos-page">
-    <Header title="飞牛同步" description="全库扫描已整理影片的 NFO 与图片，更新飞牛影视已扫描的条目；试运行只检查匹配关系，不会创建新影片。">
+    <Header title="飞牛同步" description="手动默认增量：只处理新入库、资料/图片/字幕变更与上次失败条目；首次无基线会自动全库一次。全库同步保留用于重建基线，试运行不写数据库或图片。">
       <div className="actions fnos-title-actions" role="group" aria-label="同步操作">
-        <Button className="primary" disabled={!ready} onClick={() => setConfirm('run')}
-        title={!data ? '同步状态尚未读取' : blocks[0] ? `${blocks[0].label}，请先修复` : draft ? '请先保存或放弃未保存的设置' : synchronizing ? '同步正在进行' : '启动全库同步'}>
-          <RefreshCw size={16} aria-hidden />{synchronizing ? '同步中…' : '立即同步'}<span className="fnos-button-note">全库</span>
+        <Button className="primary" disabled={!ready} onClick={() => setConfirm({ kind: 'run', mode: 'incremental', dryRun: false })}
+        title={!data ? '同步状态尚未读取' : blocks[0] ? `${blocks[0].label}，请先修复` : draft ? '请先保存或放弃未保存的设置' : synchronizing ? '同步正在进行' : '启动增量同步：只处理变更与待重试条目'}>
+          <RefreshCw size={16} aria-hidden />{synchronizing ? '同步中…' : '立即同步'}<span className="fnos-button-note">增量</span>
         </Button>
-        <Button disabled={!ready} onClick={() => start(true)} title={!data ? '同步状态尚未读取' : '只检查匹配关系，不写数据库或图片'}>
+        <Button disabled={!ready} onClick={() => setConfirm({ kind: 'run', mode: 'full', dryRun: false })}
+          title={!data ? '同步状态尚未读取' : '遍历全部媒体目录重建资料与基线'}>
+          <ArchiveRestore size={16} aria-hidden />全库同步
+        </Button>
+        <Button disabled={!ready} onClick={() => start({ mode: 'incremental', dryRun: true })} title={!data ? '同步状态尚未读取' : '只检查匹配关系，不写数据库或图片'}>
           <Play size={16} aria-hidden />试运行
         </Button>
       </div>
@@ -233,9 +249,9 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
       {data && status.isError && <p className="error-text fnos-banner" role="alert">状态刷新失败 · {errorMessage(status.error)}
         <Button onClick={() => void refreshStatus()}>重试</Button></p>}
       {data && <StatusSummary data={data} fetching={status.isFetching} refresh={() => void refreshStatus()} onSettings={showSettings} />}
-      {data && <CurrentProgress data={data} activeKind={activeKind} />}
+      {data && <CurrentProgress data={data} activeRun={activeRun} />}
       {data && <BridgeResults latest={data.last_run} zone={data.next_run_tz} busy={synchronizing} canRetry={ready}
-        diagnosticsRequested={diagnosticsRequested} onRetry={() => setConfirm('run')} onSettings={showSettings} />}
+        diagnosticsRequested={diagnosticsRequested} onRetry={() => setConfirm({ kind: 'run', mode: 'incremental', dryRun: false })} onSettings={showSettings} />}
       {data && <div className="fnos-settings-section" ref={settingsRef}>
         <BridgeSettingsForm draft={draft ?? settingsDraft(data.settings)} dirty={Boolean(draft)} pending={save.isPending}
           syncing={synchronizing || status.isError} saved={data.settings} preflight={data.preflight}
@@ -257,23 +273,31 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
       <p className="fnos-note">本页负责飞牛入库；刮削任务、按目录定时扫描和预设仍由「整理与刮削」管理。</p>
     </div>
 
-    {confirm && data && <Modal title={confirm === 'run' ? '确认全库同步' : '确认保存同步设置'} onClose={() => setConfirm(undefined)}>
-      {confirm === 'run' ? <>
-        <p>全库同步会使用已保存的路径与写入规则更新飞牛影视中已扫描的条目，不会创建新影片。</p>
-        <Facts values={[[ '范围', `全库 · ${data.settings.media_dirs.length} 个媒体目录` ],
+    {confirm && data && <Modal title={confirm.kind === 'settings' ? '确认保存同步设置' : confirm.mode === 'full' ? '确认全库同步' : '确认增量同步'} onClose={() => setConfirm(undefined)}>
+      {confirm.kind === 'run' ? <>
+        <p>{confirm.mode === 'full'
+          ? '全库同步会遍历全部媒体目录，使用已保存的路径与写入规则更新飞牛影视中已扫描的条目，不会创建新影片；同时重建增量基线。'
+          : '增量同步只处理已入队的新入库/资料/图片/字幕变更与上次失败条目；没有基线时会自动全库执行一次并记录。'}</p>
+        <Facts values={[[ '范围', confirm.mode === 'full' ? `全库 · ${data.settings.media_dirs.length} 个媒体目录` : `增量 · 待处理 ${data.incremental.pending} 条${data.incremental.retry ? `（待重试 ${data.incremental.retry}）` : ''}` ],
           [ '飞牛影视数据库', data.settings.trim_db ],
           [ '写入规则', `${data.settings.overwrite ? '覆盖已有资料' : '保留已有资料'} · ${data.settings.backup_db ? '写入前备份' : '写入前不备份'}` ],
           [ '定时规则', data.enabled ? data.settings.cron : '已关闭' ]]} />
       </> : <>
         <p>保存后将更新同步目标和调度。已启用的自动同步将使用这些设置。</p>
-        <Facts values={[[ '飞牛影视数据库', confirm.trim_db ], [ '定时同步', confirm.enabled ? confirm.cron : '关闭' ],
-          [ '刮削后自动同步', confirm.auto_sync_after_scrape ? '开启' : '关闭' ],
-          [ '写入规则', `${confirm.overwrite ? '覆盖已有资料' : '保留已有资料'} · ${confirm.backup_db ? '写入前备份' : '写入前不备份'}` ]]} />
+        <Facts values={[[ '飞牛影视数据库', confirm.settings.trim_db ], [ '定时同步', confirm.settings.enabled ? `${confirm.settings.cron} · ${confirm.settings.schedule_mode === 'full' ? '全库' : '增量'}` : '关闭' ],
+          [ '刮削后自动同步', confirm.settings.auto_sync_after_scrape ? '开启' : '关闭' ],
+          [ '写入规则', `${confirm.settings.overwrite ? '覆盖已有资料' : '保留已有资料'} · ${confirm.settings.backup_db ? '写入前备份' : '写入前不备份'}` ]]} />
       </>}
-      <div className="actions"><Button onClick={() => setConfirm(undefined)}>取消</Button><Button className="primary"
-        disabled={synchronizing || status.isError || save.isPending}
-        onClick={() => { setConfirm(undefined); if (confirm === 'run') start(false); else save.mutate(confirm); }}>
-        {confirm === 'run' ? '确认同步' : '确认保存'}</Button></div>
+      <div className="actions"><Button onClick={() => setConfirm(undefined)}>取消</Button>
+        {confirm.kind === 'run' && confirm.mode === 'full' && <Button disabled={synchronizing || status.isError}
+          onClick={() => { setConfirm(undefined); start({ mode: 'full', dryRun: true }); }}>全库试运行</Button>}
+        <Button className="primary" disabled={synchronizing || status.isError || save.isPending}
+          onClick={() => {
+            const current = confirm;
+            setConfirm(undefined);
+            if (current.kind === 'run') start({ mode: current.mode, dryRun: current.dryRun });
+            else save.mutate(current.settings);
+          }}>{confirm.kind === 'run' ? '确认同步' : '确认保存'}</Button></div>
     </Modal>}
   </div>;
 }

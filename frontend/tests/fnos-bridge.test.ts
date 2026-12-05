@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  blockingIssues, bridgeCanRun, bridgeIssues, bridgeState, settingsDraft, settingsPayload, selectedRun,
+  blockingIssues, bridgeCanRun, bridgeIssues, bridgeState, runModeLabel, runSummary, settingsDraft, settingsPayload, selectedRun,
 } from '../src/features/fnos/model.ts';
 import type { BridgeRun, BridgeSettings, BridgeStatus } from '../src/features/fnos/model.ts';
 
 const settings: BridgeSettings = {
   media_dirs: ['C:/NAS/视频', '/mnt/backup'], path_map: { 'C:/NAS/视频': '/vol1/剧集' },
-  trim_db: '/trim/trimmedia.db', trim_img_dir: '/trim/img', cron: '5 2 * * *', http_timeout: 25, proxy: '',
+  trim_db: '/trim/trimmedia.db', trim_img_dir: '/trim/img', cron: '5 2 * * *', schedule_mode: 'incremental', http_timeout: 25, proxy: '',
   enabled: false, auto_sync_after_scrape: true, backup_db: true, overwrite: false,
   sync_artwork: true, sync_subtitles: true, download_actor_images: false,
 };
@@ -39,7 +39,9 @@ function status(overrides: Partial<BridgeStatus> = {}): BridgeStatus {
       trim_img_dir: { path: '/trim/img', exists: true },
     },
     running: false, syncing: false, enabled: false, auto_sync_pending: false,
-    auto_sync_due_ts: null, next_run: null, next_run_tz: 'Asia/Shanghai',
+    auto_sync_due_ts: null, resume_pending: false, current_mode: null,
+    incremental: { known: 0, pending: 0, retry: 0, baseline_at: 0, baseline_entries: 0, last_batch: null },
+    next_run: null, next_run_tz: 'Asia/Shanghai',
     next_run_ts: null, logs_tail: [], last_run: null, ...overrides,
   };
 }
@@ -72,7 +74,21 @@ void test('state prioritizes a running sync, then pending merges and the last fa
   const failed: BridgeRun = { dry_run: false, updated: 0, skipped: 0, failed: 2, results: [] };
   assert.equal(bridgeState(status({ syncing: true, auto_sync_pending: true })).label, '同步中');
   assert.equal(bridgeState(status({ auto_sync_pending: true })).label, '等待合并同步');
+  assert.equal(bridgeState(status({ resume_pending: true })).label, '等待恢复批次');
   assert.equal(bridgeState(status({ last_run: { ...failed, error: '数据库不存在' } })).label, '上次同步异常');
   assert.equal(bridgeState(status({ last_run: failed })).label, '上次同步有失败');
   assert.equal(bridgeState(status()).label, '空闲');
+});
+
+
+void test('run summaries name the scope while keeping the counts contract', () => {
+  const incremental: BridgeRun = { dry_run: false, mode: 'manual', scope: 'incremental', updated: 1, skipped: 0, failed: 0, checked: 4, unchanged: 3, results: [] };
+  assert.equal(runModeLabel(incremental), '增量');
+  assert.match(runSummary(incremental), /^正式同步 · 已更新 1 · 跳过 0 · 失败 0 · 增量$/);
+  assert.equal(runModeLabel({ ...incremental, mode: 'full', scope: 'full' }), '全库');
+  assert.equal(runModeLabel({ ...incremental, mode: 'scheduled', scope: 'full' }), '定时 · 全库');
+  assert.equal(runModeLabel({ ...incremental, mode: 'scrape-batch', scope: 'batch' }), '刮削批次');
+  assert.match(runSummary({ ...incremental, mode: 'manual', scope: 'full', auto_full: true, baseline_created: true }),
+    /自动基线|已建立基线/);
+  assert.equal(settingsPayload({ ...settingsDraft(settings), schedule_mode: 'full' }).schedule_mode, 'full');
 });

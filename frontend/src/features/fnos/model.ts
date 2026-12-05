@@ -4,6 +4,7 @@ export type BridgeSettings = {
   trim_db: string;
   trim_img_dir: string;
   cron: string;
+  schedule_mode: 'incremental' | 'full';
   http_timeout: number;
   proxy: string;
   enabled: boolean;
@@ -24,6 +25,17 @@ export type SettingsDraft = Omit<BridgeSettings, 'media_dirs' | 'path_map' | 'ht
 export type BridgeRun = {
   id?: string;
   dry_run: boolean;
+  mode?: 'manual' | 'full' | 'scheduled' | 'scrape-batch' | 'resume';
+  mode_label?: string;
+  scope?: 'incremental' | 'full' | 'batch';
+  resumed?: boolean;
+  baseline_created?: boolean;
+  auto_full?: boolean;
+  checked?: number;
+  unchanged?: number;
+  pending_before?: number;
+  pending_after?: number;
+  subtitles?: number;
   updated: number;
   skipped: number;
   failed: number;
@@ -44,6 +56,9 @@ export type BridgeStatus = BridgeConfig & {
   enabled: boolean;
   auto_sync_pending: boolean;
   auto_sync_due_ts: number | null;
+  resume_pending: boolean;
+  current_mode: string | null;
+  incremental: { known: number; pending: number; retry: number; baseline_at: number; baseline_entries: number; last_batch: BridgeRun | null };
   next_run: string | null;
   next_run_tz: string;
   next_run_ts: number | null;
@@ -63,6 +78,7 @@ export function bridgeState(status: BridgeStatus) {
   if (status.syncing) return { label: '同步中', tone: 'active' } as const;
   if (blockingIssues(status).length) return { label: '需要检查', tone: 'error' } as const;
   if (status.auto_sync_pending) return { label: '等待合并同步', tone: 'active' } as const;
+  if (status.resume_pending) return { label: '等待恢复批次', tone: 'active' } as const;
   if (status.last_run?.error) return { label: '上次同步异常', tone: 'error' } as const;
   if (status.last_run?.failed) return { label: '上次同步有失败', tone: 'warning' } as const;
   return { label: '空闲', tone: 'idle' } as const;
@@ -111,7 +127,7 @@ export function settingsDraft(settings: BridgeSettings): SettingsDraft {
     media_dirs: settings.media_dirs.join('\n'),
     path_map: Object.entries(settings.path_map).map(([from, to]) => `${from}=${to}`).join('\n'),
     trim_db: settings.trim_db, trim_img_dir: settings.trim_img_dir,
-    cron: settings.cron, proxy: settings.proxy, http_timeout: String(settings.http_timeout),
+    cron: settings.cron, schedule_mode: settings.schedule_mode, proxy: settings.proxy, http_timeout: String(settings.http_timeout),
     enabled: settings.enabled, auto_sync_after_scrape: settings.auto_sync_after_scrape,
     backup_db: settings.backup_db, overwrite: settings.overwrite, sync_artwork: settings.sync_artwork,
     sync_subtitles: settings.sync_subtitles, download_actor_images: settings.download_actor_images,
@@ -143,9 +159,20 @@ export function selectedRun(id: string, runs: BridgeRun[], latest: BridgeRun | n
   return (id && runs.find(run => run.id === id)) || latest || runs[0] || null;
 }
 
+export function runModeLabel(run: BridgeRun) {
+  if (!run.mode && !run.scope && !run.auto_full) return '旧记录';
+  if (run.mode === 'scrape-batch') return '刮削批次';
+  if (run.mode === 'scheduled') return run.scope === 'full' ? '定时 · 全库' : '定时 · 增量';
+  if (run.mode === 'resume') return '恢复批次';
+  if (run.mode === 'full' || run.scope === 'full' || run.auto_full) return '全库';
+  return '增量';
+}
+
 export function runSummary(run: BridgeRun) {
-  if (run.error) return `${run.dry_run ? '试运行' : '正式同步'} · 未完成`;
-  return `${run.dry_run ? '试运行 · 预计更新' : '正式同步 · 已更新'} ${run.updated ?? 0} · 跳过 ${run.skipped ?? 0} · 失败 ${run.failed ?? 0}`;
+  const mode = runModeLabel(run);
+  if (run.error) return `${run.dry_run ? '试运行' : '正式同步'} · ${mode} · 未完成`;
+  const prefix = run.dry_run ? '试运行 · 预计更新' : '正式同步 · 已更新';
+  return `${prefix} ${run.updated ?? 0} · 跳过 ${run.skipped ?? 0} · 失败 ${run.failed ?? 0} · ${mode}${run.baseline_created ? ' · 已建立基线' : run.auto_full ? ' · 自动基线' : ''}`;
 }
 
 export function bridgeTime(value: number, zone: string) {

@@ -186,17 +186,15 @@ def local_subtitles(task):
     return sorted(names, key=str.casefold)
 
 
-def _refresh(videos=None):
+def _refresh(videos):
     from .fnos_bridge.manager import manager
     from .fnos_bridge.trimdb import TrimDB
-    from .scrape_status import VIDEO_EXTENSIONS, internal_media_path
 
+    videos = [Path(item) for item in videos]
     settings = manager.settings()
     if not settings.sync_subtitles:
         return None
-    if videos is None:
-        videos = (video for root in settings.media_dirs for video in Path(root).rglob('*')
-                  if video.suffix.lower() in VIDEO_EXTENSIONS and not internal_media_path(video))
+    # 字幕刷新只登记调用方给出的影片；绝不因此遍历整个媒体库。
     pairs = [(video, subtitle) for video in videos if video.suffix.lower() != '.strm' and video.is_file()
              for extension in _SYNC_EXTENSIONS if (subtitle := video.with_suffix(extension)).is_file()]
     if not pairs:
@@ -271,9 +269,11 @@ def publish_subtitles(staging, files):
             continue
 
 
-def refresh_fnos_subtitles(videos=None):
+def refresh_fnos_subtitles(videos):
+    if not videos:
+        return '飞牛字幕刷新已跳过：未指定影片范围'
     try:
-        count = _refresh(videos) if videos is not None else _refresh()
+        count = _refresh(videos)
     except (OSError, RuntimeError, sqlite3.Error) as exc:
         return f'飞牛字幕刷新失败：{exc}'
     if count is None:

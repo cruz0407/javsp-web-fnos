@@ -9,6 +9,7 @@ from functools import cache
 from typing import Callable
 
 from . import nfo as nfo_parser
+from . import state as sync_state
 from .config import BridgeSettings
 from .trimdb import TrimDB
 from ..scrape_status import movie_file_key, internal_media_path
@@ -175,10 +176,10 @@ def collect_nfo_files(media_dirs: list[str], media_exts: list[str]) -> list[str]
     return sorted(selected)
 
 
-def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: BridgeSettings | None = None, log: LogFn | None = None) -> tuple[str, str]:
+def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: BridgeSettings | None = None, log: LogFn | None = None) -> tuple[str, str, str, str]:
     meta = nfo_parser.parse(nfo_path)
     if not meta:
-        return "解析失败", "NFO 解析失败"
+        return "解析失败", "NFO 解析失败", "", ""
 
     directory = os.path.dirname(nfo_path)
     base_name = os.path.splitext(os.path.basename(nfo_path))[0]
@@ -186,16 +187,18 @@ def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: Bridg
     candidates = [name for name in os.listdir(directory) if os.path.splitext(name)[1].lower() in media_exts]
     mixed = len({movie_file_key(name) for name in candidates}) > 1
     if not videos and mixed:
-        return "跳过", "目录内有多部影片，无法确定此 NFO 的对应视频；请使用同名 NFO 或每部影片独立目录"
+        return "跳过", "目录内有多部影片，无法确定此 NFO 的对应视频；请使用同名 NFO 或每部影片独立目录", "", ""
     item = None
+    matched_video = videos[0] if len(videos) == 1 else ""
     for video in videos:
         item = db.find_item_for_video(video, allow_directory=not mixed)
         if item:
+            matched_video = video
             break
     if not item and not mixed:
         item = db.find_item_any_by_dir(directory)
     if not item:
-        return "跳过", "飞牛影视里还没有这个条目"
+        return "跳过", "飞牛影视里还没有这个条目", matched_video, ""
 
     meta["nfo_path"] = nfo_path
     changed = db.update_item(item["guid"], meta)
@@ -226,14 +229,100 @@ def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: Bridg
     detail = "字段 %d，演员 %d，标签 %d，图片 %d" % (changed, len(linked), tags, artwork)
     if mixed:
         detail += "（多影片目录，跳过无法对应的通用封面/背景图）"
-    return "完成", detail
+    return "完成", detail, matched_video, item["guid"]
 
 
-def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False) -> dict:
-    """执行一次同步；返回结构化结果（供 API/UI 展示）。"""
+MODE_LABELS = {
+    "manual": "手动增量",
+    "full": "全库",
+    "scheduled": "定时",
+    "scrape-batch": "刮削批次",
+    "resume": "恢复批次",
+}
+
+
+def _candidates(settings: BridgeSettings, mode: str, scope: str, paths, log: LogFn,
+                mutate: bool = True) -> tuple[list[dict], int, int]:
+    """Resolve this run's NFO set. Incremental never walks media directories."""
+    extensions = [item.lower() for item in settings.media_exts]
+    if scope == "full":
+        nfo_files = collect_nfo_files([item for item in settings.media_dirs if item], extensions)
+        return ([{"key": sync_state.key(path), "nfo_path": path, "video_path": "", "reason": "full"}
+                 for path in nfo_files], len(nfo_files), 0)
+
+    if scope == "batch":
+        if paths:
+            rows = sync_state.for_paths(paths, extensions, "scrape-batch")
+        else:
+            rows = [{**row, "video_path": row.get("video_path", "")} for row in sync_state.pending_entries()]
+        known = {row["key"]: row for row in sync_state.entries()}
+        candidates = []
+        unchanged = 0
+        for row in rows:
+            stored = known.get(row["key"])
+            if stored and stored["status"] != "failed":
+                current = sync_state.signature(row["nfo_path"], extensions)
+                if current and current == stored["signature"]:
+                    if mutate:
+                        sync_state.clear_pending(row["key"])
+                    unchanged += 1
+                    continue
+            candidates.append(row)
+        return candidates, 0, unchanged
+
+    known = sync_state.scan_entries(extensions)
+    changed = [row for row in known if row["current_signature"] != row["signature"]]
+    pending = sync_state.pending_entries()
+    candidates: dict[str, dict] = {}
+    unchanged = max(0, len(known) - len(changed))
+    known_by_key = {row["key"]: row for row in known}
+    for row in pending:
+        stored = known_by_key.get(row["key"])
+        if stored and stored["status"] != "failed":
+            current = stored["current_signature"]
+            if current and current == stored["signature"]:
+                if mutate:
+                    sync_state.clear_pending(row["key"])
+                unchanged += 1
+                continue
+        candidates[row["key"]] = {**row, "nfo_path": row["nfo_path"], "reason": row.get("reason") or "retry"}
+    for row in changed:
+        if row["key"] not in candidates:
+            candidates[row["key"]] = {**row, "nfo_path": row["nfo_path"],
+                                      "video_path": row.get("video_path", ""), "reason": "changed"}
+    if changed:
+        _log_lines(log, "检测到 %d 条已知条目变更，%d 条待重试/待处理" % (len(changed), len(pending)))
+    return list(candidates.values()), len(known), unchanged
+
+
+def _signature_or_previous(nfo_path: str, extensions: list[str], previous: str) -> str:
+    current = sync_state.signature(nfo_path, extensions)
+    return current or previous
+
+
+def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
+             mode: str = "full", scope: str | None = None, paths=None, resumed: bool = False) -> dict:
+    """执行一次同步；mode=manual/scheduled/scrape-batch/full，返回结构化结果。"""
     started = time.time()
+    mode = "manual" if mode == "incremental" else (mode or "full")
+    if scope is None:
+        scope = {"full": "full", "scrape-batch": "batch"}.get(
+            mode, "full" if mode == "scheduled" and settings.schedule_mode == "full" else "incremental")
+    state_stats = sync_state.stats()
     summary = {
         "dry_run": bool(dry_run),
+        "mode": mode,
+        "mode_label": MODE_LABELS.get(mode, mode),
+        "scope": scope,
+        "resumed": bool(resumed),
+        "baseline_created": False,
+        "auto_full": False,
+        "checked": 0,
+        "unchanged": 0,
+        "pending_before": state_stats["pending"],
+        "pending_after": state_stats["pending"],
+        "subtitles": 0,
+        "batch_id": "",
         "started_at": time.time(),
         "finished_at": None,
         "duration": 0.0,
@@ -244,23 +333,50 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False) -> dic
         "results": [],
         "error": "",
     }
+    if scope != "full" and not state_stats["baseline_at"]:
+        scope = "full"
+        summary["scope"] = scope
+        summary["auto_full"] = True
+        _log_lines(log, "尚无增量基线，本次自动执行一次全库同步并建立基线", "WARN")
+
     media_dirs = [item for item in settings.media_dirs if item]
-    _log_lines(log, "开始同步：媒体目录 %s" % (", ".join(media_dirs) or "(未配置)"))
+    _log_lines(log, "开始%s同步（范围：%s）媒体目录 %s" % (
+        MODE_LABELS.get(mode, mode),
+        {"full": "全库", "batch": "本批刮削路径", "incremental": "增量"}.get(scope, scope),
+        ", ".join(media_dirs) or "(未配置)"),
+    )
     if settings.path_map:
         for container, host in settings.path_map.items():
             _log_lines(log, "路径映射：%s → %s" % (container, host))
 
-    nfo_files = collect_nfo_files(media_dirs, [item.lower() for item in settings.media_exts])
-    summary["found"] = len(nfo_files)
-    if not nfo_files:
-        _log_lines(log, "没有找到 NFO 文件")
+    extensions = [item.lower() for item in settings.media_exts]
+    candidates, checked, unchanged = _candidates(settings, mode, scope, paths, log, mutate=not dry_run)
+    summary["checked"] = checked
+    summary["unchanged"] = unchanged
+
+    missing = [row for row in candidates if not os.path.isfile(row["nfo_path"])]
+    for row in missing:
+        candidates.remove(row)
+        sync_state.forget(row["key"])
+        name = os.path.basename(os.path.dirname(row["nfo_path"])) or os.path.basename(row["nfo_path"])
+        summary["failed"] += 1
+        _log_lines(log, "[失败] %s：NFO 已不存在，已移出增量队列" % name, "ERROR")
+        summary["results"].append({"name": name, "status": "失败", "detail": "NFO 已不存在，已移出增量队列"})
+
+    summary["found"] = len(candidates)
+    if not candidates:
+        _log_lines(log, "没有需要同步的变更" if scope != "full" else "没有找到 NFO 文件")
+        if scope == "full" and not dry_run:
+            sync_state.record_baseline(0)
+            summary["baseline_created"] = True
+        summary["pending_after"] = sync_state.pending_count()
         summary["finished_at"] = time.time()
         summary["duration"] = round(time.time() - started, 2)
         return summary
 
-    _log_lines(log, "发现 %d 个 NFO 文件" % len(nfo_files))
-    if dry_run:
-        _log_lines(log, "试运行：只检查匹配关系，不写数据库", "WARN")
+    batch_id = "" if dry_run else sync_state.begin_batch(mode, scope, len(candidates), resumed=resumed)
+    summary["batch_id"] = batch_id
+    _log_lines(log, "本次处理 %d 条%s" % (len(candidates), "（试运行）" if dry_run else ""))
 
     try:
         db = TrimDB(
@@ -279,30 +395,47 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False) -> dic
     except Exception as exc:  # noqa: BLE001
         _log_lines(log, "打开数据库失败：%s" % exc, "ERROR")
         summary["error"] = "打开数据库失败：%s" % exc
-        summary["failed"] = len(nfo_files)
+        summary["failed"] += len(candidates)
         summary["finished_at"] = time.time()
         summary["duration"] = round(time.time() - started, 2)
+        if batch_id:
+            sync_state.finish_batch(batch_id, summary)
         return summary
 
+    handled_videos: dict[str, str] = {}
     try:
-        for nfo_path in nfo_files:
+        for candidate in candidates:
+            nfo_path = candidate["nfo_path"]
+            entry_key = candidate["key"]
+            previous_signature = candidate.get("signature", "")
             name = os.path.basename(os.path.dirname(nfo_path)) or os.path.basename(nfo_path)
             try:
-                status, detail = handle_nfo(db, nfo_path, [item.lower() for item in settings.media_exts], settings, log)
+                status, detail, video, item_guid = handle_nfo(db, nfo_path, extensions, settings, log)
             except Exception as exc:  # noqa: BLE001
                 summary["failed"] += 1
                 summary["results"].append({"name": name, "status": "失败", "detail": str(exc)})
                 _log_lines(log, "[失败] %s：%s" % (name, exc), "ERROR")
+                if not dry_run:
+                    sync_state.mark_failure(entry_key, nfo_path, str(exc))
                 continue
+            current_signature = _signature_or_previous(nfo_path, extensions, previous_signature)
             if status == "完成":
                 summary["updated"] += 1
+                if video:
+                    handled_videos[video] = video
                 _log_lines(log, "[完成] %s → 已更新（%s）" % (name, detail))
+                if not dry_run:
+                    sync_state.mark_success(entry_key, nfo_path, video, item_guid, current_signature, mode)
             elif status == "跳过":
                 summary["skipped"] += 1
                 _log_lines(log, "[跳过] %s → %s" % (name, detail))
+                if not dry_run:
+                    sync_state.mark_skipped(entry_key, nfo_path, video, current_signature, mode)
             else:
                 summary["failed"] += 1
                 _log_lines(log, "[失败] %s：%s" % (name, detail), "ERROR")
+                if not dry_run:
+                    sync_state.mark_failure(entry_key, nfo_path, detail)
             summary["results"].append({"name": name, "status": status, "detail": detail})
     finally:
         try:
@@ -310,11 +443,32 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False) -> dic
         except Exception:  # noqa: BLE001
             pass
 
+    if not dry_run and settings.sync_subtitles and handled_videos:
+        from ..subtitles import refresh_fnos_subtitles
+
+        try:
+            message = refresh_fnos_subtitles(list(handled_videos))
+        except Exception as exc:  # noqa: BLE001 - metadata sync already succeeded
+            message = "飞牛字幕刷新失败：%s" % exc
+        try:
+            summary["subtitles"] = int(message.split("登记 ", 1)[1].split(" 条", 1)[0]) if "登记 " in message else 0
+        except (IndexError, ValueError):
+            summary["subtitles"] = 0
+        _log_lines(log, message, "WARN" if message.startswith("飞牛字幕刷新失败") else "INFO")
+
+    if scope == "full" and not dry_run:
+        sync_state.record_baseline(len(candidates))
+        summary["baseline_created"] = True
+
+    summary["pending_after"] = sync_state.pending_count()
+    if batch_id:
+        sync_state.finish_batch(batch_id, summary)
     summary["finished_at"] = time.time()
     summary["duration"] = round(time.time() - started, 2)
     _log_lines(
         log,
-        "同步结束：成功 %d，跳过 %d，失败 %d，用时 %.2f 秒"
-        % (summary["updated"], summary["skipped"], summary["failed"], summary["duration"]),
+        "同步结束（%s/%s）：成功 %d，跳过 %d，失败 %d，用时 %.2f 秒"
+        % (summary["mode_label"], "全库" if scope == "full" else ("本批" if scope == "batch" else "增量"),
+           summary["updated"], summary["skipped"], summary["failed"], summary["duration"]),
     )
     return summary

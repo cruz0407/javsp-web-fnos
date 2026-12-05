@@ -65,6 +65,7 @@ class BridgeSettings:
     trim_db: str = ""
     trim_img_dir: str = ""
     cron: str = "5 2 * * *"
+    schedule_mode: str = "incremental"
     overwrite: bool = True
     backup_db: bool = True
     download_actor_images: bool = True
@@ -85,6 +86,7 @@ class BridgeSettings:
             trim_db=os.environ.get("JAVSP_FNOS_TRIM_DB", "/trim/db/trimmedia.db"),
             trim_img_dir=os.environ.get("JAVSP_FNOS_TRIM_IMG_DIR", "/trim/img"),
             cron=os.environ.get("JAVSP_FNOS_CRON", "5 2 * * *"),
+            schedule_mode=os.environ.get("JAVSP_FNOS_SCHEDULE_MODE", "incremental").strip().lower(),
             overwrite=_env_bool("JAVSP_FNOS_OVERWRITE", True),
             backup_db=_env_bool("JAVSP_FNOS_BACKUP_DB", True),
             download_actor_images=_env_bool("JAVSP_FNOS_DOWNLOAD_ACTOR_IMAGES", True),
@@ -118,6 +120,8 @@ class BridgeSettings:
                     data[key] = {str(k).strip().rstrip("/"): str(v).strip().rstrip("/") for k, v in value.items() if str(k).strip() and str(v).strip()}
             elif key in ("overwrite", "backup_db", "download_actor_images", "sync_artwork", "sync_subtitles", "enabled", "auto_sync_after_scrape"):
                 data[key] = value if isinstance(value, bool) else str(value).strip().lower() in ("1", "true", "yes", "on", "y")
+            elif key == "schedule_mode":
+                data[key] = str(value).strip().lower()
             elif key == "http_timeout":
                 data[key] = int(value)
             elif key == "max_img_bytes":
@@ -134,6 +138,8 @@ class BridgeSettings:
 
         if len(self.cron.split()) != 5 or not croniter.is_valid(self.cron):
             problems.append("cron 表达式无效（需要 5 段，例如 5 2 * * *）")
+        if self.schedule_mode not in ("incremental", "full"):
+            problems.append("定时同步范围只能是增量或全库")
         if not self.trim_db:
             problems.append("飞牛影视数据库路径不能为空")
         if not self.trim_img_dir:

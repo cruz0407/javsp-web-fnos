@@ -138,6 +138,7 @@ async function verify(browser, fixture, size) {
     await shot(page, size, 'fnos-tools');
     assert.equal(await page.getByRole('heading', { name: '同步状态', exact: true }).count(), 0);
     assert.equal(await page.getByRole('button', { name: /立即同步/ }).isVisible(), true);
+    assert.equal(await page.getByRole('button', { name: '全库同步', exact: true }).isVisible(), true);
     await page.getByRole('tab', { name: '同步设置', exact: true }).click();
     await page.getByRole('heading', { name: '同步状态', exact: true }).waitFor();
     await page.getByRole('heading', { name: '当前进度', exact: true }).waitFor();
@@ -148,6 +149,7 @@ async function verify(browser, fixture, size) {
     assert.deepEqual(await page.locator('.fnos-settings h2').allTextContents(), ['路径配置与检查', '自动同步', '写入与图片']);
     await shot(page, size, 'fnos-settings-tab');
     if (size === 'desktop') {
+      await page.getByLabel('定时同步范围', { exact: false }).selectOption('incremental');
       const cron = page.getByLabel('定时规则', { exact: false });
       await cron.fill('invalid cron');
       await page.getByText('有未保存的修改；下面的检查结果仍对应上次保存的设置。').waitFor();
@@ -168,6 +170,9 @@ async function verify(browser, fixture, size) {
       assert.equal(persisted.cron, '5 2 29 2 *');
       assert.equal(persisted.enabled, true);
       await shot(page, size, 'fnos-settings');
+      await page.getByRole('button', { name: '全库同步', exact: true }).click();
+      await page.getByRole('dialog').getByText('确认全库同步', { exact: true }).waitFor();
+      await page.getByRole('dialog').getByRole('button', { name: '取消' }).click();
       const dry = page.getByRole('button', { name: '试运行' });
       const run = page.getByRole('button', { name: '立即同步' });
       await dry.click();
@@ -327,7 +332,7 @@ async function verifyStates(browser, fixture, size) {
     current = { ...base, syncing: true, auto_sync_pending: false, last_run: null,
       logs_tail: ['00:00:01 [INFO] 扫描媒体目录 /media', '00:00:02 [INFO] 找到 1 个 NFO'] };
     await load();
-    await page.getByText('正在全库同步', { exact: true }).waitFor();
+    await page.getByText(/正在(试运行|同步) · (增量|全库)/).waitFor();
     await page.getByText(/找到 1 个 NFO/).waitFor();
     assert.equal(await page.getByRole('button', { name: /同步中/ }).isDisabled(), true);
     assert.equal(await page.getByRole('button', { name: '试运行', exact: true }).isDisabled(), true);
