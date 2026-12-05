@@ -14,6 +14,7 @@
 5. 单条「重试」解析批量重试响应：只有返回已入队任务才提示成功；目标被跳过或没有任务入队时展示具体原因。
 6. 剧照进度与封面状态解耦：有 `fanart_done/fanart_total` 但没有 `cover_status` 时仍显示「已处理 X/Y 张」，封面状态单独一行。
 7. 分页越界：前端收到服务端夹紧后的页码时同步 `offset`，并使可能命中的旧缓存失效，避免回到缓存中清理前的计数与空白页。
+8. 清理请求失败不再被 `clearTasks` 吞掉：错误交给确认框统一处理，弹窗保持打开并显示原因，记录不删除；原地重试成功后才关闭并刷新列表。
 
 ## 分页越界实际复现
 
@@ -33,7 +34,7 @@
 | `cd frontend && npm test` | 46 通过 |
 | `python -m unittest tests.test_task_store` | 58 通过 |
 | `cd frontend && npm run build` | 通过 |
-| `PYTHON=python NEXT_BATCH_RETRY_SCREENSHOTS=../docs/previews/scrape-queue-bulk-filter node tests/batch-retry/browser.mjs` | 桌面/手机均通过；覆盖计数、批量栏隐藏、跨页/搜索选择、单条重试成功与被跳过、清理禁用、删除后新建、空队列、13 条末页清理回退 |
+| `PYTHON=python NEXT_BATCH_RETRY_SCREENSHOTS=../docs/previews/scrape-queue-bulk-filter node tests/batch-retry/browser.mjs` | 桌面/手机均通过；覆盖计数、批量栏隐藏、跨页/搜索选择、单条重试成功与被跳过、清理 500 后保留弹窗并重试成功、清理禁用、删除后新建、空队列、13 条末页清理回退 |
 
 浏览器测试覆盖：
 
@@ -41,6 +42,7 @@
 - 无勾选且在「已完成」筛选下批量栏完全隐藏；有跨页选择时仍显示。
 - 单条重试：返回已入队任务时提示成功；返回跳过时显示「重试未提交：已提交重试，请等待扫描完成」。
 - 删除后仅移除被删除任务的选择；刷新和新增任务后没有已勾选项。
+- 清理接口首次返回 500 时：失败记录仍在、弹窗未关闭、弹窗内显示「清理服务暂不可用」；再次确认后请求成功、弹窗关闭、列表刷新并提示「已清理失败记录。」。
 - 空队列时批量栏消失，两个清理按钮禁用。
 
 ## 截图

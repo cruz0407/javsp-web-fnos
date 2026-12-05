@@ -181,9 +181,9 @@ export function ScrapeQueue({ inspected, onSelect, onDetail, submission }: { ins
     try {
       const result = await post<{ deleted_ids?: string[] }>(clear === 'completed' ? '/api/tasks/completed/clear' : '/api/tasks/failed/clear');
       if (result.deleted_ids?.length) setSelected(current => withoutSelection(current, result.deleted_ids!));
-      setClear(undefined); await query.refetch(); setActionMessage(clear === 'completed' ? '已清理完成记录。' : '已清理失败记录。');
-    } catch (error) { setActionMessage(errorMessage(error)); }
-    finally { setActionBusy(''); }
+      await query.refetch();
+      setActionMessage(clear === 'completed' ? '已清理完成记录。' : '已清理失败记录。');
+    } finally { setActionBusy(''); }
   }
 
   return <section className="panel scrape-queue" aria-label="任务与进度">

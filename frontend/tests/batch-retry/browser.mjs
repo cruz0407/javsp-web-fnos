@@ -205,9 +205,27 @@ try {
     // Clearing deletes only the selected IDs and never leaves a stale selection.
     await page.getByLabel('选择重试 失败影片 A.mp4', { exact: true }).check();
     await page.getByText('已选 1 / 50', { exact: true }).waitFor();
+    let clearAttempts = 0;
+    await page.route('**/api/tasks/failed/clear', route => {
+      clearAttempts += 1;
+      if (clearAttempts === 1) return route.fulfill({ status: 500, json: { detail: '清理服务暂不可用' } });
+      return route.continue();
+    });
     await page.getByRole('button', { name: '清理失败', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: '确认清理', exact: true }).click();
+    const clearDialog = page.getByRole('dialog');
+    await clearDialog.getByRole('button', { name: '确认清理', exact: true }).click();
+    await clearDialog.getByRole('alert').getByText('清理服务暂不可用', { exact: true }).waitFor();
+    assert.equal(clearAttempts, 1);
+    await page.getByText('失败影片 A.mp4', { exact: true }).waitFor();
+    assert.match(await metric('失败').innerText(), /^4\b/, `${size} failed records survive a 500`);
+    assert.equal(await clearDialog.count(), 1, `${size} clear dialog stays open after a 500`);
+    assert.equal(await page.getByText('已清理失败记录。', { exact: true }).count(), 0);
+    await shot('clear-failed-error');
+    await clearDialog.getByRole('button', { name: '确认清理', exact: true }).click();
     await page.getByText('已清理失败记录。', { exact: true }).waitFor();
+    assert.equal(clearAttempts, 2);
+    await clearDialog.waitFor({ state: 'detached' });
+    await page.unroute('**/api/tasks/failed/clear');
     assert.equal(await page.getByText('已选 0 / 50', { exact: true }).count(), 1);
     assert.equal(await page.locator('.scrape-task-main.is-selected').count(), 0);
     assert.match(await metric('失败').innerText(), /^2\b/, `${size} busy failures remain listed`);
