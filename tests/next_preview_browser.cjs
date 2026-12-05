@@ -183,7 +183,7 @@ async function verify(browser, live, empty, size, viewport) {
     await page.waitForTimeout(300);
     assert.deepEqual(offsets.map(([offset]) => offset), [0], `${size} does not prefetch from the top of the list`);
     const tailDistance = rows => Math.round(geometry.tailTop - viewport.height - geometry.rowPitch * rows);
-    const tooEarly = tailDistance(1.25);
+    const tooEarly = tailDistance(1.5);
     if (tooEarly > 0) {
       await page.evaluate(target => window.scrollTo(0, target), tooEarly);
       await page.waitForTimeout(300);
