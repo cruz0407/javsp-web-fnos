@@ -79,10 +79,15 @@ def fnos_bridge_status(_: dict = Depends(current_user)) -> dict:
 def fnos_bridge_run(payload: dict[str, Any] = Body(default={}), _: dict = Depends(current_user)) -> dict:
     manager.start()
     dry_run = bool(payload.get("dry_run")) if isinstance(payload, dict) else False
-    result = manager.run_now(dry_run=dry_run, refresh_subtitles=not dry_run)
+    requested = str(payload.get("mode") or "incremental").strip().lower() if isinstance(payload, dict) else "incremental"
+    if requested not in ("incremental", "full"):
+        raise HTTPException(status_code=400, detail="同步模式只能是增量或全库")
+    run_mode = "full" if requested == "full" else "manual"
+    result = manager.run_now(dry_run=dry_run, mode=run_mode)
     if not result.get("started"):
         raise HTTPException(status_code=409, detail=result.get("reason", "正在同步中"))
-    return {"started": True, "dry_run": dry_run}
+    return {"started": True, "dry_run": dry_run, "mode": run_mode,
+            "scope": "full" if run_mode == "full" else "incremental"}
 
 
 @router.get("/api/fnos-bridge/logs")

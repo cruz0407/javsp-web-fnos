@@ -60,6 +60,9 @@ class BridgeApiTests(unittest.TestCase):
         self.assertIn("settings", payload)
         self.assertIn("preflight", payload)
         self.assertIn("trim_db", payload["preflight"])
+        self.assertIn("incremental", payload)
+        self.assertFalse(payload["resume_pending"])
+        self.assertEqual(payload["settings"]["schedule_mode"], "incremental")
 
     def test_invalid_cron_rejected(self):
         response = self.client.put("/api/fnos-bridge/config", json={"settings": {"cron": "bad cron"}})
@@ -94,3 +97,39 @@ class BridgeApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BridgeRunModeTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.data = Path(temporary.name)
+        self._original_data = storage.DATA_DIR
+        storage.DATA_DIR = self.data
+        manager._settings = None
+        manager.stop()
+        self.client = build_client()
+        self.addCleanup(self._restore)
+
+    def _restore(self):
+        manager.stop()
+        manager._settings = None
+        storage.DATA_DIR = self._original_data
+
+    def test_run_defaults_to_incremental_and_rejects_unknown_mode(self):
+        manager.wait_idle(30)
+        invalid = self.client.post("/api/fnos-bridge/run", json={"mode": "everything"})
+        self.assertEqual(invalid.status_code, 400)
+        response = self.client.post("/api/fnos-bridge/run", json={})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["mode"], "manual")
+        self.assertEqual(response.json()["scope"], "incremental")
+        manager.wait_idle(30)
+
+    def test_run_accepts_explicit_full_mode(self):
+        manager.wait_idle(30)
+        response = self.client.post("/api/fnos-bridge/run", json={"mode": "full", "dry_run": True})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["mode"], "full")
+        self.assertEqual(response.json()["scope"], "full")
+        manager.wait_idle(30)

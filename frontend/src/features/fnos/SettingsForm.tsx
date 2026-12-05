@@ -85,6 +85,11 @@ export function BridgeSettingsForm({ draft, dirty, pending, syncing, saved, pref
             <option value="" disabled>自定义</option>
             {schedules.map(([cron, label]) => <option key={cron} value={cron}>{label}</option>)}
           </select></label>
+          <label>定时同步范围<select value={draft.schedule_mode} onChange={event => change('schedule_mode', event.target.value as 'incremental' | 'full')}>
+            <option value="incremental">增量（默认，仅处理变更与待重试）</option>
+            <option value="full">全库（每次遍历所有媒体目录）</option>
+          </select>
+            <small>手动「立即同步」默认也是增量；全库只在首次建立基线、重建或明确点击「全库同步」时执行。</small></label>
         </div>
       </section>
       <section className="panel">

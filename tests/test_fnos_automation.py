@@ -10,6 +10,10 @@ from javsp_web.fnos_bridge.manager import BridgeManager
 
 class AutomationTests(unittest.TestCase):
     def setUp(self):
+        from javsp_web import storage
+        self.data = tempfile.TemporaryDirectory()
+        self.addCleanup(self.data.cleanup)
+        self.enterContext(patch.object(storage, 'DATA_DIR', Path(self.data.name)))
         self.bridge = BridgeManager()
         self.bridge._settings = BridgeSettings.defaults()
         self.bridge._settings.enabled = False
@@ -55,13 +59,29 @@ class AutomationTests(unittest.TestCase):
 
     def test_new_completion_during_sync_start_is_not_lost(self):
         self.bridge._auto_sync_due = 100
-        def start():
+        def start(*args, **kwargs):
             with patch('javsp_web.fnos_bridge.manager.time.time', return_value=110):
                 self.bridge.notify_scrape_completed()
             return {'started': True}
         with patch.object(self.bridge, 'run_now', side_effect=start):
             self.bridge._tick(101)
         self.assertEqual(self.bridge.status()['auto_sync_due_ts'], 140)
+
+    def test_resume_deadline_runs_resume_mode(self):
+        self.bridge._resume_due = 100
+        self.bridge._resume_scope = 'full'
+        with patch.object(self.bridge, 'run_now', return_value={'started': True}) as run:
+            self.bridge._tick(101)
+        run.assert_called_once_with(mode='resume', scope='full')
+        self.assertFalse(self.bridge.status()['resume_pending'])
+
+    def test_auto_sync_passes_only_queued_batch_paths(self):
+        self.bridge._batch_paths = {'/media/A/movie.nfo'}
+        self.bridge._auto_sync_due = 100
+        with patch.object(self.bridge, 'run_now', return_value={'started': True}) as run:
+            self.bridge._tick(101)
+        run.assert_called_once_with(mode='scrape-batch', paths=['/media/A/movie.nfo'])
+        self.assertEqual(self.bridge._batch_paths, set())
 
     def test_disabled_completion_sync_does_not_schedule(self):
         self.bridge._settings.auto_sync_after_scrape = False
@@ -94,7 +114,7 @@ class AutomationTests(unittest.TestCase):
             with patch.object(tasks,'DATA_DIR',Path(folder)), patch.object(tasks,'_persist',side_effect=lambda task: events.append(task['status'])), \
                  patch.object(tasks,'_task_progress',return_value={}), patch.object(tasks,'get_cookiecloud_settings',return_value={}), \
                  patch.object(tasks.subprocess,'Popen',return_value=process), patch.object(tasks.threading,'Thread'), \
-                 patch('javsp_web.fnos_bridge.manager.manager.notify_scrape_completed',side_effect=lambda:events.append('notified')):
+                 patch('javsp_web.fnos_bridge.manager.manager.notify_scrape_completed',side_effect=lambda *args, **kwargs:events.append('notified')):
                 tasks._run_task(record)
         self.assertEqual(record['status'],'succeeded')
         self.assertEqual(events[-2:],['succeeded','notified'])

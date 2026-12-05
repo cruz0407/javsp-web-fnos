@@ -54,6 +54,10 @@ class BridgeRunnerTests(unittest.TestCase):
         self.movie.mkdir(parents=True)
         (self.movie / "ABC-123.mp4").write_bytes(b"v" * 16)
         (self.movie / "movie.nfo").write_text(NFO, encoding="utf-8")
+        from javsp_web import storage
+        self.data = self.root / "data"
+        self.data.mkdir()
+        self.enterContext(patch.object(storage, "DATA_DIR", self.data))
         self.img = self.root / "img"
         self.img.mkdir()
         self.db = self.root / "trimmedia.db"
@@ -389,6 +393,12 @@ class BridgeSettingsTests(unittest.TestCase):
         merged = settings.merged({"media_dirs": "/video:/downloads", "path_map": "/video=/host/media"})
         self.assertEqual(merged.media_dirs, ["/video", "/downloads"])
         self.assertEqual(merged.path_map, {"/video": "/host/media"})
+
+    def test_schedule_mode_defaults_to_incremental_and_validates(self):
+        settings = bridge_config.BridgeSettings.defaults()
+        self.assertEqual(settings.schedule_mode, "incremental")
+        self.assertEqual(settings.merged({"schedule_mode": "FULL"}).schedule_mode, "full")
+        self.assertEqual(settings.merged({"schedule_mode": "everything"}).validate(), ["定时同步范围只能是增量或全库"])
 
 
 if __name__ == "__main__":

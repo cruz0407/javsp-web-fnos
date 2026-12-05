@@ -101,13 +101,16 @@ export function SyncPanel() {
   const query = useApi<Sync>('/api/fnos-bridge/status');
   const value = query.data;
   const run = value?.last_run;
-  let text = '正在读取全库状态…';
+  const modeLabel = run?.mode === 'full' || run?.scope === 'full' || run?.auto_full ? '全库'
+    : run?.mode === 'scrape-batch' ? '刮削批次' : run?.mode === 'scheduled' ? '定时' : run?.mode ? '增量' : '未标记';
+  let text = '正在读取同步状态…';
   if (value) {
-    if (value.syncing) text = '全库同步正在执行。';
+    if (value.syncing) text = `${value.current_mode === 'full' ? '全库' : '增量'}同步正在执行。`;
+    else if (value.resume_pending) text = '上次未完成的同步批次等待恢复。';
     else if (value.auto_sync_pending) text = '新刮削结果等待合并同步。';
-    else if (!run) text = '暂无全库同步记录。';
-    else if (run.error) text = `上次全库同步失败：${run.error}`;
-    else text = `${run.dry_run ? '上次试运行' : '上次全库同步'} · 更新 ${run.updated ?? 0} · 跳过 ${run.skipped ?? 0} · 失败 ${run.failed ?? 0}`;
+    else if (!run) text = '暂无同步记录。';
+    else if (run.error) text = `上次${modeLabel}同步失败：${run.error}`;
+    else text = `${run.dry_run ? '上次试运行' : '上次同步'} · ${modeLabel} · 更新 ${run.updated ?? 0} · 跳过 ${run.skipped ?? 0} · 失败 ${run.failed ?? 0}`;
   }
   return <section className="panel sync-panel"><h2>飞牛同步</h2>
     <p role="status">{query.isError ? errorMessage(query.error) : text}</p>

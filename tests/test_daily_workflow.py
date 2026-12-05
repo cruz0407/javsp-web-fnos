@@ -177,15 +177,13 @@ class SyncHistoryTests(unittest.TestCase):
         self.assertEqual(result['updated'],1)
         self.assertTrue(any('历史' in line and 'disk full' in line for line in bridge.logs()))
 
-    def test_manual_sync_requests_subtitle_refresh_but_dry_run_does_not(self):
+    def test_manager_never_refreshes_subtitles_by_walking_the_library(self):
         from javsp_web.fnos_bridge.manager import BridgeManager
 
         bridge = BridgeManager()
         with patch('javsp_web.fnos_bridge.manager.run_once', side_effect=lambda *a, **kw: {'found': 0}), \
              patch('javsp_web.subtitles._refresh', return_value=1) as refresh:
-            bridge.run_now(block=True, dry_run=True, refresh_subtitles=True)
+            bridge.run_now(block=True, dry_run=True)
+            bridge.run_now(block=True)
             bridge.run_now(block=True)
             refresh.assert_not_called()
-            bridge.run_now(block=True, refresh_subtitles=True)
-            refresh.assert_called_once_with()
-        self.assertTrue(any('飞牛字幕已登记 1 条' in line for line in bridge.logs()))
