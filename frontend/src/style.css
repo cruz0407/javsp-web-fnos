@@ -252,6 +252,12 @@ html[data-privacy-mode="1"] .image-preview img { filter: blur(14px); }
 .workspace-tabs { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 15px; }
 .workspace-tabs [aria-current="page"] { border-color: var(--accent); color: var(--accent); background: var(--selected); }
 .preset-layout { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); gap: 15px; align-items: start; margin-top: 14px; }
+.preset-layout.is-collapsed { grid-template-columns: minmax(0, 1fr); }
+.preset-list-column { display: grid; gap: 8px; min-width: 0; }
+.preset-empty { color: var(--muted); font-size: 12px; line-height: 1.5; margin: 0; }
+.preset-load-error { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid #7b4b44; border-radius: 8px; background: #3e2c29; color: var(--danger); font-size: 12px; line-height: 1.45; }
+.preset-load-error span { min-width: 0; overflow-wrap: anywhere; }
+.preset-load-error .button { flex: none; }
 .preset-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
 .preset-list li { display: grid; gap: 4px; }
 .preset-list .button { justify-content: flex-start; text-align: left; white-space: normal; height: auto; }
