@@ -5,6 +5,15 @@
 .task-detail-head.is-scan { grid-template-columns: minmax(0, 1fr); }
 .task-detail-overview { display: grid; gap: 10px; min-width: 0; }
 .task-detail-overview .facts { margin: 0; }
+.task-fold { padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--rail); }
+.task-fold > summary { padding: 9px 0; cursor: pointer; font-weight: 600; }
+.task-fold-body {
+  height: min(260px, 42dvh); overflow: auto; padding: 0 2px 10px; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: #6b4139 transparent;
+}
+.task-fold-body::-webkit-scrollbar { width: 8px; }
+.task-fold-body::-webkit-scrollbar-thumb { background: #6b4139; border-radius: 8px; }
+.task-fold-body .task-log { max-height: 240px; }
 .task-cover {
   width: 100%; aspect-ratio: 7 / 10; overflow: hidden; border: 1px solid var(--line);
   border-radius: 9px; background: var(--rail);
@@ -66,6 +75,7 @@
 .scan-children-inline { display: grid; gap: 6px; margin-top: 10px; }
 .scan-children-inline h4 { margin: 0; font-size: 13px; }
 @media (max-width: 700px) {
+  .task-fold-body { height: min(230px, 40dvh); }
   .scan-decisions-scroll { max-height: min(220px, 36dvh); }
   .task-detail-head { grid-template-columns: 96px minmax(0, 1fr); gap: 10px; }
   .task-cover.is-missing .artwork-missing span { font-size: 11px; }

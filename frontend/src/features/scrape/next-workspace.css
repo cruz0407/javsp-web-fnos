@@ -46,7 +46,9 @@
   .task-detail-modal { width: calc(100vw - 20px); max-height: calc(100dvh - 20px); }
   .task-detail-modal .dialog-content { padding: 12px; }
   .task-detail-modal .task-detail-head { grid-template-columns: 92px minmax(0, 1fr); gap: 10px; }
-  .task-detail-modal .task-detail-overview .facts { grid-template-columns: minmax(0, 1fr); }
+  .task-detail-modal:not(.scan-result-modal) .task-detail-overview .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .task-detail-modal:not(.scan-result-modal) .task-detail-overview .facts > div:nth-child(3),
+  .task-detail-modal:not(.scan-result-modal) .task-detail-overview .facts > div:nth-child(6) { grid-column: 1 / -1; }
   .scan-result-modal .scan-result-detail .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .scan-result-modal .scan-result-detail .facts > div:first-child { grid-column: 1 / -1; }
   .task-detail-modal .task-stills .stills { grid-template-columns: repeat(2, minmax(0, 1fr)); }

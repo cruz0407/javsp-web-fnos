@@ -153,6 +153,15 @@ function ImageFailures({ images }: { images?: ArtworkProgress }) {
   </section>;
 }
 
+function PictureProgress({ images }: { images?: ArtworkProgress }) {
+  return <>
+    <p>封面优先 · {imageLabel(images?.cover_status)}</p>
+    <p>剧照已保存 {images?.fanart_done ?? 0} / {images?.fanart_total ?? 0}</p>
+    {images?.fanart_results && <ol className="picture-progress">{Object.entries(images.fanart_results).map(([index, item]) =>
+      <li key={index}>第 {index} 张 · {imageLabel(item.status)}{item.error ? `（${item.error}）` : ''}</li>)}</ol>}
+  </>;
+}
+
 function ChildTasks({ id, onSelect }: { id: string; onSelect?: (id: string) => void }) {
   const query = useApi<{ items: Task[]; total: number }>(`${taskUrl(id)}/children`,
     data => data?.items?.some(item => activeTask(item)) ? 4000 : false);
@@ -261,10 +270,25 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
         {(task.metadata_override || task.backfill) && <p className="notice">此任务有人工提供的资料。</p>}
       </div>
     </div>
-    {task.task_type !== 'scan' && <SourceResults task={task} />}
-    {task.task_type !== 'scan' && <ImageFailures images={images} />}
-    {task.task_type !== 'scan' && <div className="task-stills"><FilmStills task={task} refresh={refresh} plain retry={false} /></div>}
-    {Boolean(files?.length) && <details><summary>实际输出文件（{files?.length}）</summary><ul>{files?.map(file => <li key={file}><code>{file}</code></li>)}</ul></details>}
+    {task.task_type !== 'scan' && (modal ? <>
+      <div className="task-stills"><FilmStills task={task} refresh={refresh} plain retry={false} /></div>
+      <details className="task-fold" name="film-result">
+        <summary>刮削来源详情</summary>
+        <div className="task-fold-body">
+          <SourceResults task={task} />
+          {Boolean(files?.length) && <details><summary>实际输出文件（{files?.length}）</summary><ul>{files?.map(file => <li key={file}><code>{file}</code></li>)}</ul></details>}
+        </div>
+      </details>
+      <details className="task-fold" name="film-result">
+        <summary>逐张图片进度</summary>
+        <div className="task-fold-body"><PictureProgress images={images} /><ImageFailures images={images} /></div>
+      </details>
+    </> : <>
+      <SourceResults task={task} />
+      <ImageFailures images={images} />
+      <div className="task-stills"><FilmStills task={task} refresh={refresh} plain retry={false} /></div>
+    </>)}
+    {Boolean(files?.length) && !(modal && task.task_type !== 'scan') && <details><summary>实际输出文件（{files?.length}）</summary><ul>{files?.map(file => <li key={file}><code>{file}</code></li>)}</ul></details>}
     {scan ? <section><h3>扫描判断</h3><p>{scan.message}</p>
       <p>发现 {scan.discovered_files ?? 0} 个视频，创建 {scan.created_tasks ?? 0} 个子任务{scan.skipped_active ? `，跳过 ${scan.skipped_active} 个已在队列中的影片` : ''}</p>
       {!!scan.incremental_counts && <p>智能判断：{Object.entries(scan.incremental_counts).map(([key, value]) => `${key} ${value}`).join(' · ')}</p>}
@@ -273,10 +297,7 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
         <ChildTasks id={task.id} onSelect={onSelect} /></div>
     </section> : task.task_type === 'scan' ? <section><h3>后台阶段</h3><p>等待后台扫描结果。</p>
       <ChildTasks id={task.id} onSelect={onSelect} /></section>
-      : <section><h3>图片进度</h3><p>封面优先 · {imageLabel(images?.cover_status)}</p><p>剧照已保存 {images?.fanart_done ?? 0} / {images?.fanart_total ?? 0}</p>
-      {images?.fanart_results && <ol className="picture-progress">{Object.entries(images.fanart_results).map(([index, item]) =>
-        <li key={index}>第 {index} 张 · {imageLabel(item.status)}{item.error ? `（${item.error}）` : ''}</li>)}</ol>}
-    </section>}
+      : modal ? null : <section><h3>图片进度</h3><PictureProgress images={images} /></section>}
     <div className="actions">
       {!terminal && <Button disabled={busy !== ''} onClick={() => void taskAction('cancel')}>停止任务</Button>}
       {terminal && ['failed', 'cancelled'].includes(task.status) && <Button disabled={busy !== ''} onClick={() => void taskAction('retry')}>重试任务</Button>}
@@ -288,8 +309,11 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
     </div>
     {message && <p role="status" aria-live="polite">{message}</p>}
     {retry.isError && <p role="alert" className="error-text">{errorMessage(retry.error)}</p>}
-    <section className="task-log-section"><div className="section-heading"><h3>任务日志</h3><small>{terminal ? '终态日志' : '自动跟随最新日志'}</small></div>
-      <TaskLog text={log?.join('\n') || '暂无日志，任务开始后会持续更新。'} /></section>
+    {modal && task.task_type !== 'scan' ? <details className="task-fold" name="film-result">
+      <summary>任务日志</summary>
+      <div className="task-fold-body"><TaskLog text={log?.join('\n') || '暂无日志，任务开始后会持续更新。'} /></div>
+    </details> : <section className="task-log-section"><div className="section-heading"><h3>任务日志</h3><small>{terminal ? '终态日志' : '自动跟随最新日志'}</small></div>
+      <TaskLog text={log?.join('\n') || '暂无日志，任务开始后会持续更新。'} /></section>}
     {edit && <MetadataEditor task={task} close={() => setEdit(false)} saved={refresh} />}
   </section>;
 }
