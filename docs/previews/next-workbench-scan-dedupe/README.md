@@ -11,9 +11,9 @@
 - 扫描结果弹窗：复用原任务详情弹窗，标题按任务类型显示「扫描结果」或「影片详情」。扫描结果无影片海报列，摘要占满弹窗宽度；顶部依次显示源路径、状态、发现视频、创建子任务，长扫描说明独立成行，另给异常/待检查摘要。
 - 逐文件判断：与子任务合并为一个默认折叠项；展开后在弹窗内部固定高度滚动，采用虚拟列表，70+ 条时只渲染可视窗口（含少量缓冲），可滚到最后一条。状态、数量、异常摘要和折叠标题固定在滚动区上方，弹窗高度不随条目数量或滚动变化。
 - 影片任务：继续使用「影片详情」标题、封面和剧照。弹窗默认只保留封面、结果摘要与剧照预览；刮削来源、逐张图片进度、任务日志三项默认折叠。三项共用同一手风琴，展开时其他项自动收起，展开区固定高度（桌面 260px、窄屏 230px）内部滚动，不把弹窗继续撑长。
-- 剧照预览：任务详情弹窗和影片详情共用 `FilmStills`，默认最多显示 8 张；不超过 8 张时全部显示，超过时保留「展开其余 N 张」，展开后可收起。灯箱、键盘和隐私规则不变。
+- 剧照预览：`FilmStills` 保持默认 6 张；仅刮削任务详情弹窗传入 8 张上限，影片库详情沿用默认 6 张。不超过上限时全部显示，超过时保留「展开其余 N 张」，展开后可收起。灯箱、键盘和隐私规则不变。
 - 隐私模式：弹窗内 `.task-cover` 与独立任务页封面在开启时模糊（`blur(18px)`），关闭恢复；剧照与灯箱沿用原隐私规则。
-- 影片详情页和灯箱结构未改；仅剧照预览上限由 6 调整为 8。
+- 影片详情页和灯箱结构未改；任务弹窗按需传入 8 张预览上限。
 - 布局：桌面保持左侧新建/定时、右侧任务与进度两栏；窄屏按新建、定时、任务顺序堆叠，无横向溢出。
 - 提交、后台 API、权限和独立 `/task/:id` 详情页均未改动。
 
@@ -33,7 +33,8 @@
 | 影片任务弹窗 · 来源 / 图片进度 / 日志 | [来源](desktop-09-film-sources.png) · [图片](desktop-10-film-images.png) · [日志](desktop-11-film-log.png) | [来源](mobile-08-film-sources.png) · [图片](mobile-09-film-images.png) · [日志](mobile-10-film-log.png) |
 | 隐私模式 · 弹窗封面 | [桌面](desktop-12-film-privacy.png) | [窄屏](mobile-11-film-privacy.png) |
 | 隐私模式 · 独立任务页封面 | [桌面](desktop-13-task-page-privacy.png) | — |
-| 剧照预览 · 默认 8 张 + 展开 | [桌面](../next-film-stills/desktop-stills-collapsed.png) · [展开](../next-film-stills/desktop-stills-expanded.png) | [窄屏](../next-film-stills/mobile-stills-collapsed.png) · [展开](../next-film-stills/mobile-stills-expanded.png) |
+| 任务弹窗剧照 · 默认 8 张 + 展开 | [桌面](desktop-08-film-default.png) · [展开](desktop-14-film-stills-expanded.png) | [窄屏](mobile-07-film-default.png) · [8 张预览](mobile-15-film-stills-default8.png) · [展开](mobile-12-film-stills-expanded.png) |
+| 影片详情剧照 · 默认 6 张 + 展开 | [桌面](desktop-15-film-detail-stills.png) · [展开](desktop-16-film-detail-stills-expanded.png) | [窄屏](mobile-13-film-detail-stills.png) · [展开](mobile-14-film-detail-stills-expanded.png) |
 
 ## 复现
 
@@ -56,8 +57,8 @@ PYTHON=python NEXT_SCREENSHOTS=docs/previews/next-workbench-scan-dedupe \
 - `npm --prefix frontend run build`：通过。
 - `tests/next_workbench_split_browser.cjs`：桌面与窄屏通过；覆盖提交后单行高亮、无独立卡片/自动日志、筛选置顶后去重、分页置顶后去重、reused/stopping 一行提示、日志展开、扫描结果标题/无海报/摘要全宽/默认折叠、84 条虚拟列表只渲染可视窗口、鼠标滚轮滚动、滚到最后一条、滚动时弹窗高度不变、影片任务弹窗默认收起与三项固定高度折叠、隐私开/关封面恢复、影片封面剧照未受影响、两栏宽度及窄屏无横向溢出。
 - 扫描结果弹窗实测（84 条判断）：桌面默认 482px、展开 722px（视口 900px）；窄屏默认 516px、展开 736px（视口 844px）。虚拟列表固定在内部视口滚动，展开高度不随 84 条判断增长，滚到顶部/中间/底部时弹窗高度保持不变。
-- 影片任务弹窗实测：桌面默认 711px、展开 838px（视口 900px）；窄屏默认与展开均为 782px（视口 844px，弹窗内容区滚动）。三个折叠区共用固定高度面板，切换来源/图片进度/日志时弹窗高度不变。
-- `tests/next_film_stills_browser.cjs`：9 张时默认渲染 8 张并显示「展开其余 1 张」，8 张时无展开按钮；展开后灯箱编号、键盘、隐私模糊、错误回退与空状态通过。截图与测量见 [`../next-film-stills/`](../next-film-stills/)。
+- 影片任务弹窗实测（9 张剧照）：桌面默认与展开均为 838px（视口 900px）；窄屏均为 782px（视口 844px，弹窗内容区滚动）。剧照预览上限 8 张与折叠共用固定高度面板，切换来源/图片进度/日志时弹窗高度不变。
+- `tests/next_film_stills_browser.cjs`：组件默认 9 张时渲染 6 张并显示「展开其余 3 张」，`limit=8` 的 8 张样本无展开按钮；展开后灯箱编号、键盘、隐私模糊、错误回退与空状态通过。工作台回归同时验证同一 9 张样本：任务弹窗默认 8 + 展开其余 1，影片详情默认 6 + 展开其余 3。
 - 隐私模式：弹窗与独立任务页 `.task-cover img` 计算样式在开启时为 `blur(18px)`，关闭后恢复 `none`；剧照/灯箱规则未改。
 - `tests/next_preview_browser.cjs`：桌面与窄屏全部通过（截图流程同步更新为高亮任务行）。
 - `tests/next_fnos_scrape_browser.cjs`：桌面与窄屏通过（空状态、后台路径失败、任务分页筛选、提交后日志展开与飞牛联动）。

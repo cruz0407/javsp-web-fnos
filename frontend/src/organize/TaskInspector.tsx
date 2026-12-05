@@ -271,7 +271,7 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
       </div>
     </div>
     {task.task_type !== 'scan' && (modal ? <>
-      <div className="task-stills"><FilmStills task={task} refresh={refresh} plain retry={false} /></div>
+      <div className="task-stills"><FilmStills task={task} refresh={refresh} plain retry={false} previewLimit={8} /></div>
       <details className="task-fold" name="film-result">
         <summary>刮削来源详情</summary>
         <div className="task-fold-body">

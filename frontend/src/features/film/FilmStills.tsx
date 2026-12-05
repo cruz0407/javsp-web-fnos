@@ -17,8 +17,8 @@ function StillImage({ src, alt }: { src: string; alt: string }) {
   </>;
 }
 
-export function FilmStills({ task, refresh, plain = false, retry: allowRetry = true }: {
-  task: Task; refresh?: () => unknown; plain?: boolean; retry?: boolean;
+export function FilmStills({ task, refresh, plain = false, retry: allowRetry = true, previewLimit = stillPreviewLimit }: {
+  task: Task; refresh?: () => unknown; plain?: boolean; retry?: boolean; previewLimit?: number;
 }) {
   const count = stillCount(task);
   const [still, setStill] = useState<number>();
@@ -28,7 +28,8 @@ export function FilmStills({ task, refresh, plain = false, retry: allowRetry = t
   const headingId = useId();
   const gridId = useId();
   const retry = useMutation({ mutationFn: () => post(`${taskUrl(task.id)}/images/retry`), onSuccess: () => refresh?.() });
-  const shown = visibleStillCount(count, expanded);
+  const limit = Math.max(0, Math.trunc(previewLimit));
+  const shown = visibleStillCount(count, expanded, limit);
 
   useEffect(() => {
     if (still === undefined) {
@@ -72,7 +73,7 @@ export function FilmStills({ task, refresh, plain = false, retry: allowRetry = t
           <span className="still-number" aria-hidden>{index + 1} / {count}</span>
         </button>)}
       </div>
-      {count > stillPreviewLimit && <Button className="stills-more" aria-expanded={expanded} aria-controls={gridId}
+      {count > limit && <Button className="stills-more" aria-expanded={expanded} aria-controls={gridId}
         onClick={() => setExpanded(value => !value)}>
         {expanded ? <><ChevronUp size={15} aria-hidden />收起剧照</> : <><ChevronDown size={15} aria-hidden />展开其余 {count - shown} 张</>}
       </Button>}

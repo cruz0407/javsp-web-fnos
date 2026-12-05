@@ -96,13 +96,13 @@ async function verifySize(browser, base, size, records) {
   try {
     const requests = await routeStills(page, { total: 9 });
     await page.goto(`${base}&count=9`);
-    await waitForStills(page, 8);
+    await waitForStills(page, 6);
     await page.getByRole('heading', { name: '剧照', exact: true }).waitFor();
     await page.getByText('9 张', { exact: true }).waitFor();
 
     const collapsed = await layout(page);
     assertNoOverflow(collapsed, `${size} collapsed`);
-    assert.equal(collapsed.cardCount, 8);
+    assert.equal(collapsed.cardCount, 6);
     assert.equal(collapsed.objectFit, 'contain', `${size}: thumbnails show the complete frame`);
     if (size === 'desktop') {
       assert.ok(collapsed.columns >= 4, `desktop: ${collapsed.columns} columns`);
@@ -111,10 +111,10 @@ async function verifySize(browser, base, size, records) {
       assert.equal(collapsed.columns, 2);
       assert.ok(collapsed.cardWidths.every(width => width > 150), `mobile card widths ${collapsed.cardWidths}`);
     }
-    assert.deepEqual(requests.sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7], `${size}: collapsed grid loads eight thumbnails`);
+    assert.deepEqual(requests.sort((a, b) => a - b), [0, 1, 2, 3, 4, 5], `${size}: collapsed grid loads six thumbnails`);
     await shot(page, size, 'stills-collapsed');
 
-    const more = page.getByRole('button', { name: '展开其余 1 张', exact: true });
+    const more = page.getByRole('button', { name: '展开其余 3 张', exact: true });
     assert.equal(await more.getAttribute('aria-expanded'), 'false');
     await more.click();
     await waitForStills(page, 9);
@@ -166,7 +166,7 @@ async function verifyEight(browser, base) {
   page.on('pageerror', error => errors.push(error.stack));
   try {
     const requests = await routeStills(page, { total: 8 });
-    await page.goto(`${base}&count=8`);
+    await page.goto(`${base}&count=8&limit=8`);
     await waitForStills(page, 8);
     assert.equal(await page.getByText('8 张', { exact: true }).count(), 1);
     assert.equal(await page.getByRole('button', { name: /展开其余/ }).count(), 0, 'eight stills need no expand button');

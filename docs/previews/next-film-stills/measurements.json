@@ -9,11 +9,9 @@
       "documentScrollWidth": 1440,
       "gridClientWidth": 1140,
       "gridScrollWidth": 1140,
-      "cardCount": 8,
+      "cardCount": 6,
       "columns": 5,
       "cardWidths": [
-        220,
-        220,
         220,
         220,
         220,
@@ -22,8 +20,6 @@
         220
       ],
       "cardHeights": [
-        123.8,
-        123.8,
         123.8,
         123.8,
         123.8,
@@ -80,11 +76,9 @@
       "documentScrollWidth": 390,
       "gridClientWidth": 340,
       "gridScrollWidth": 340,
-      "cardCount": 8,
+      "cardCount": 6,
       "columns": 2,
       "cardWidths": [
-        166,
-        166,
         166,
         166,
         166,
@@ -93,8 +87,6 @@
         166
       ],
       "cardHeights": [
-        93.4,
-        93.4,
         93.4,
         93.4,
         93.4,
