@@ -1,4 +1,4 @@
-/* Confirmed full-page film detail: blurred cover backdrop, masked hero poster,
+/* Confirmed full-page film detail: blurred fanart backdrop, masked hero poster,
    action column left and metadata right, then horizontal stills and facts. */
 .film-detail {
   position: relative; isolation: isolate; overflow: hidden;
@@ -60,34 +60,12 @@
 .film-play span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .film-note { margin: 0 0 8px; color: #cfc3c1; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
 .film-note.danger { color: var(--danger); }
-.film-tools {
-  display: flex; align-items: stretch; height: 42px; margin-top: 8px;
-  overflow: hidden; border: 1px solid #ffffff21; border-radius: 10px; background: #ffffff0d;
-}
-.film-tools button {
-  display: grid; flex: 1 1 0; place-items: center; min-width: 0;
-  border: 0; border-left: 1px solid #ffffff1c; background: transparent; color: #b9aeac;
-}
-.film-tools button:first-child { border-left: 0; }
-.film-tools button:hover { color: #fff; background: #ffffff10; }
-.film-tools button:focus-visible { outline-offset: -3px; }
 .film-detail-meta { min-width: 0; color: #cfc3c1; font-size: 12px; }
 .film-detail-meta .chip { color: #d9cfcd; }
 .film-rating { gap: 4px; color: #f4d2ca; }
 .film-rating small { color: #b9aeac; }
 .film-meta-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin-top: 7px; color: #b9aeac; }
 .film-meta-line span { min-width: 0; overflow-wrap: anywhere; }
-.film-series-card {
-  display: flex; align-items: center; gap: 7px; max-width: 100%; margin-top: 10px;
-  padding: 9px 11px; border: 1px solid #ffffff1f; border-radius: 10px;
-  color: #e8dedc; text-decoration: none; background: #ffffff08;
-}
-.film-series-card:hover { border-color: var(--accent); }
-.film-series-card-name {
-  min-width: 0; overflow-wrap: anywhere; color: #e8dedc; font-weight: 600;
-}
-.film-series-card-name::first-letter { color: var(--accent); }
-.film-series-card > svg { flex: none; margin-left: auto; color: #b9aeac; }
 .film-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
 .film-tags span {
   padding: 3px 8px; border: 1px solid #ffffff21; border-radius: 999px;
@@ -128,9 +106,8 @@
 }
 .film-facts dt { color: #9d9190; font-size: 12px; }
 .film-facts dd { margin: 0; min-width: 0; color: #e8dedc; font-size: 13px; overflow-wrap: anywhere; }
-.film-series { display: inline-flex; flex-wrap: wrap; gap: 4px; }
-.film-series a, .film-actresses a { color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
-.film-series a:hover, .film-actresses a:hover { text-decoration: underline; }
+.film-code-link, .film-actresses a { color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
+.film-code-link:hover, .film-actresses a:hover { text-decoration: underline; }
 .film-actresses { display: flex; flex-wrap: wrap; gap: 3px 10px; min-width: 0; }
 .film-management {
   padding: 0; border: 1px solid #ffffff1f; border-radius: 10px; background: #ffffff08;

@@ -413,14 +413,10 @@ async function decoded(page, image) {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 1440);
     await page.goto(`${live.url}/next#/film/preview-classic`);
     await page.locator('.film-detail').waitFor();
-    await page.waitForFunction(() => document.querySelectorAll('.film-detail-stills .still').length === 6);
-    await page.waitForFunction(() => [...document.querySelectorAll('.film-detail-stills .still img')].every(image => image.complete && image.naturalWidth > 0));
-    assert.equal(await page.getByRole('button', { name: '展开其余 3 张', exact: true }).count(), 1, 'film detail defaults to six stills');
-    await shot(page, 'desktop-15-film-detail-stills');
-    await page.getByRole('button', { name: '展开其余 3 张', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('.film-detail-stills .still').length === 9);
     await page.waitForFunction(() => [...document.querySelectorAll('.film-detail-stills .still img')].every(image => image.complete && image.naturalWidth > 0));
-    await shot(page, 'desktop-16-film-detail-stills-expanded');
+    assert.equal(await page.getByRole('button', { name: /展开其余/ }).count(), 0, 'film detail renders all stills');
+    await shot(page, 'desktop-15-film-detail-stills');
     assert.deepEqual(errors, []);
     console.log('desktop: next workspace, log, detail/stills, stop/retry, direct submit, tabs passed');
     await page.close();
@@ -575,14 +571,10 @@ async function decoded(page, image) {
     assert.equal(await mobile.getByLabel('源路径').inputValue(), `${live.fixture}/empty`);
     await mobile.goto(`${live.url}/next#/film/preview-classic`);
     await mobile.locator('.film-detail').waitFor();
-    await mobile.waitForFunction(() => document.querySelectorAll('.film-detail-stills .still').length === 6);
-    await mobile.waitForFunction(() => [...document.querySelectorAll('.film-detail-stills .still img')].every(image => image.complete && image.naturalWidth > 0));
-    assert.equal(await mobile.getByRole('button', { name: '展开其余 3 张', exact: true }).count(), 1, 'mobile film detail defaults to six stills');
-    await shot(mobile, 'mobile-13-film-detail-stills');
-    await mobile.getByRole('button', { name: '展开其余 3 张', exact: true }).click();
     await mobile.waitForFunction(() => document.querySelectorAll('.film-detail-stills .still').length === 9);
     await mobile.waitForFunction(() => [...document.querySelectorAll('.film-detail-stills .still img')].every(image => image.complete && image.naturalWidth > 0));
-    await shot(mobile, 'mobile-14-film-detail-stills-expanded');
+    assert.equal(await mobile.getByRole('button', { name: /展开其余/ }).count(), 0, 'mobile film detail renders all stills');
+    await shot(mobile, 'mobile-13-film-detail-stills');
     await mobile.close();
     console.log('mobile: stack order, workspace and detail overflow passed');
   } finally {

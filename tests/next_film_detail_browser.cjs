@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
-const { mkdir, writeFile } = require('node:fs/promises');
+const { createHash } = require('node:crypto');
+const { mkdir, readFile, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '../frontend/node_modules/playwright');
 
@@ -10,6 +11,7 @@ const measurements = process.env.NEXT_FILM_DETAIL_MEASUREMENTS;
 const sizing = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } };
 const stillSizes = [[1200, 675], [675, 1200], [320, 180]];
 const longTitle = '碎片日记：我们沿着旧海岸去寻找一封没有寄出的信，在天亮之前回到车站并记下沿途每一盏灯';
+const digest = value => createHash('sha256').update(value).digest('hex');
 
 async function start(port) {
   const url = `http://127.0.0.1:${port}`;
@@ -23,7 +25,8 @@ async function start(port) {
   try {
     for (let attempt = 0; attempt < 200; attempt++) {
       if (spawnError) throw spawnError;
-      if ((await fetch(`${url}/health`).catch(() => null))?.ok) return { url, stop: () => child.kill() };
+      const fixture = stdout.match(/Fixture root: (.+)\r?\n/)?.[1].trim();
+      if (fixture && (await fetch(`${url}/health`).catch(() => null))?.ok) return { url, fixture, stop: () => child.kill() };
       if (child.exitCode !== null) break;
       await new Promise(resolve => setTimeout(resolve, 100));
     }
@@ -65,7 +68,7 @@ async function layout(page) {
       stills: box('.film-detail-stills .stills'),
       facts: box('.film-facts'),
       stillDisplay: getComputedStyle(document.querySelector('.film-detail-stills .stills')).display,
-      seriesCount: document.querySelectorAll('.film-series').length,
+      seriesCount: document.querySelectorAll('.film-code-link').length,
       ratingCount: document.querySelectorAll('.film-rating').length,
       actorLinks: [...document.querySelectorAll('.film-actresses a')].map(link => link.textContent),
       backdropFilter: getComputedStyle(document.querySelector('.film-backdrop img')).filter,
@@ -140,8 +143,14 @@ async function verifyStillSwitch(browser, live, size, viewport, records) {
   page.on('pageerror', error => errors.push(`${size}: ${error.message}`));
   try {
     await login(page, live.url);
-    await page.goto(`${live.url}/next#/film/preview-002`);
+    const backdropResponsePromise = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname === '/api/tasks/preview-002/backdrop';
+    });
+    await page.goto(`${live.url}/next#/library?q=DEMO-002`);
+    await page.getByRole('link', { name: /海岸放映室/ }).first().click();
     await page.getByRole('heading', { name: '海岸放映室', exact: true }).waitFor();
+    const backdropResponse = await backdropResponsePromise;
     await page.locator('.film-artwork img').waitFor();
     await page.locator('.stills .still').first().waitFor();
     const desktop = size === 'desktop';
@@ -150,9 +159,35 @@ async function verifyStillSwitch(browser, live, size, viewport, records) {
     assert.equal(layoutResult.stillDisplay, 'flex', `${size}: stills are a horizontal row`);
     assert.ok(layoutResult.hero.h >= 260, `${size}: hero is substantial`);
     assert.deepEqual(layoutResult.actorLinks, ['纪舟']);
-    assert.equal(layoutResult.seriesCount, 1, `${size}: one series link group`);
+    assert.equal(layoutResult.seriesCount, 1, `${size}: the film number is the only series entry`);
     assert.equal(layoutResult.ratingCount, 1, `${size}: real score renders one rating`);
-    assert.match(layoutResult.backdropFilter, /blur\(42px\)/, `${size}: cover backdrop is blurred`);
+    assert.match(layoutResult.backdropFilter, /blur\(42px\)/, `${size}: fanart backdrop is blurred`);
+    assert.equal(await page.locator('.film-tools').count(), 0, `${size}: film-tools bar removed`);
+    assert.equal(await page.locator('.film-series-card').count(), 0, `${size}: top series card removed`);
+    const backdrop = page.locator('.film-backdrop img');
+    await backdrop.waitFor();
+    assert.equal(backdropResponse.status(), 200, `${size}: backdrop lookup succeeds`);
+    assert.match(await backdrop.getAttribute('src'), /\/backdrop\?/, `${size}: backdrop requests the wide fanart entry`);
+    assert.doesNotMatch(await backdrop.getAttribute('src'), /\/fanart\/|\/cover\//, `${size}: backdrop is not a still or poster`);
+    const sizes = await page.evaluate(async () => {
+      const decode = async selector => {
+        const image = document.querySelector(selector);
+        await image.decode();
+        return [image.naturalWidth, image.naturalHeight];
+      };
+      return { backdrop: await decode('.film-backdrop img'), cover: await decode('.film-artwork img') };
+    });
+    assert.deepEqual(sizes.backdrop, [640, 360], `${size}: backdrop decodes fanart.jpg`);
+    assert.equal(sizes.cover[0], 360, `${size}: cover decodes the poster thumbnail`);
+    assert.notDeepEqual(sizes.backdrop, sizes.cover, `${size}: poster and fanart fixtures differ`);
+    const fixtureArtwork = await Promise.all(['poster.jpg', 'fanart.jpg', 'extrafanart/0.jpg'].map(name =>
+      readFile(path.join(live.fixture, 'media', 'DEMO-002', name))));
+    const artworkHashes = fixtureArtwork.map(digest);
+    assert.equal(new Set(artworkHashes).size, 3, `${size}: poster, fanart and first still are distinct fixtures`);
+    const backdropHash = digest(await backdropResponse.body());
+    assert.equal(backdropHash, artworkHashes[1], `${size}: backdrop body is fanart.jpg`);
+    assert.notEqual(backdropHash, artworkHashes[0], `${size}: backdrop body is not poster.jpg`);
+    assert.notEqual(backdropHash, artworkHashes[2], `${size}: backdrop body is not the first still`);
     if (desktop) {
       assert.ok(layoutResult.actions.x + layoutResult.actions.w < layoutResult.meta.x, 'desktop: actions sit left of metadata');
       assert.ok(layoutResult.actions.y === layoutResult.meta.y, 'desktop: actions and metadata share a row');
@@ -160,11 +195,15 @@ async function verifyStillSwitch(browser, live, size, viewport, records) {
       assert.ok(layoutResult.meta.y < layoutResult.actions.y, 'mobile: metadata sits above actions');
       assert.ok(layoutResult.actions.w === layoutResult.meta.w, 'mobile: both columns use the content width');
     }
+    await page.evaluate(async () => {
+      const images = [...document.querySelectorAll('.stills .still img, .film-artwork img')];
+      await Promise.all(images.map(image => image.decode()));
+    });
     await shot(page, size, 'detail', viewport);
     if (output) await page.screenshot({ path: path.join(output, `${size}-detail-full.png`), fullPage: true, animations: 'disabled' });
 
-    const seriesLink = page.locator('.film-series a');
-    await seriesLink.getByText('CJOD', { exact: true }).waitFor();
+    const seriesLink = page.locator('.film-code-link');
+    await seriesLink.getByText('CJOD-522', { exact: true }).waitFor();
     assert.match(await seriesLink.getAttribute('href'), /by=series/);
     const actressLink = page.locator('.film-actresses a').first();
     assert.match(await actressLink.getAttribute('href'), /by=actress/);
@@ -220,6 +259,31 @@ async function verifyStillSwitch(browser, live, size, viewport, records) {
     await page.getByRole('dialog').waitFor({ state: 'detached' });
     assert.equal(await page.getByRole('button', { name: '查看剧照 1 / 3', exact: true }).evaluate(element => element === document.activeElement), true,
       `${size}: focus returns to the still trigger`);
+
+    const detailWithoutStills = url => new URL(url).pathname === '/api/tasks/preview-002';
+    await page.route(detailWithoutStills, async route => {
+      const response = await route.fetch();
+      const json = await response.json();
+      json.fanart_count = 0;
+      await route.fulfill({ response, json });
+    });
+    await page.goto(`${live.url}/next#/library?q=DEMO-002`);
+    await page.reload();
+    await page.getByRole('link', { name: /海岸放映室/ }).first().click();
+    await page.getByRole('heading', { name: '海岸放映室', exact: true }).waitFor();
+    await page.getByText('暂无剧照。').waitFor();
+    const fanartOnly = page.locator('.film-backdrop img');
+    await fanartOnly.waitFor();
+    assert.deepEqual(await fanartOnly.evaluate(async image => {
+      await image.decode();
+      return [image.naturalWidth, image.naturalHeight];
+    }), [640, 360], `${size}: fanart.jpg remains the backdrop without stills`);
+    const fanartOnlyResponse = await page.request.get(`${live.url}/api/tasks/preview-002/backdrop?fresh=1`);
+    assert.equal(fanartOnlyResponse.status(), 200, `${size}: fanart-only backdrop lookup succeeds`);
+    assert.equal(digest(await fanartOnlyResponse.body()), artworkHashes[1], `${size}: fanart-only backdrop is still fanart.jpg`);
+    await shot(page, size, 'detail-fanart-only', viewport);
+    await page.unroute(detailWithoutStills);
+
     records.push({ size, layout: layoutResult, lightbox: states });
     assert.deepEqual(errors, []);
   } finally {

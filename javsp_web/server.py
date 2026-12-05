@@ -96,7 +96,7 @@ from .storage import (
 from .qbittorrent import QbittorrentError, delete_torrent, list_downloads, set_share_limits, set_torrent_transfer_limits, test_connection
 from .media import connection_error, list_media_libraries, overview_libraries, playback_links, sync_media_server, media_sessions, seek_media
 from .fnos_bridge.playback import PlaybackUnavailable, playback_link as fnos_playback_link
-from .tasks import NoScrapeTasksError, active_schedule_task_ids, cancel_task, create_tasks, delete_task, get_cover_path, get_fanart_path, get_task, google_captcha_browser_active, google_cover_thumbnail, list_task_summaries, recover_interrupted_tasks, retry_task_images, restore_task_files, save_uploaded_cover, search_google_cover, select_google_cover, update_task_metadata
+from .tasks import NoScrapeTasksError, active_schedule_task_ids, cancel_task, create_tasks, delete_task, get_backdrop_path, get_cover_path, get_fanart_path, get_task, google_captcha_browser_active, google_cover_thumbnail, list_task_summaries, recover_interrupted_tasks, retry_task_images, restore_task_files, save_uploaded_cover, search_google_cover, select_google_cover, update_task_metadata
 from .timeutils import local_now, timezone_name
 from .artwork import image_response
 from .avatars import avatar_directory, avatar_url
@@ -1528,6 +1528,16 @@ def task_fanart(task_id: str, index: int, request: Request, _: dict = Depends(cu
     path = get_fanart_path(task_id, index)
     if not path or not path.is_file():
         raise HTTPException(status_code=404, detail="剧照不存在")
+    return image_response(path, request)
+
+
+@app.get("/api/tasks/{task_id}/backdrop")
+def task_backdrop(task_id: str, request: Request, _: dict = Depends(current_user)) -> Response:
+    if task_id.startswith('media-'):
+        return _media_image_response(task_id, 'fanart', 0, request)
+    path = get_backdrop_path(task_id)
+    if not path:
+        raise HTTPException(status_code=404, detail="背景图不存在")
     return image_response(path, request)
 
 

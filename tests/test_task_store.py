@@ -114,6 +114,49 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(client.get(url + '/fanart/0').content, first)
         self.assertEqual(client.get(url + '/fanart/1').content, last)
 
+    def test_backdrop_serves_configured_fanart_only_and_requires_login(self):
+        from PIL import Image
+        from fastapi.testclient import TestClient
+        with patch('threading.Thread.start'):
+            from javsp_web import server
+
+        folder = self.folder / 'backdrop'
+        gallery = folder / 'extrafanart'
+        gallery.mkdir(parents=True)
+        poster = folder / 'poster.jpg'
+        fanart = folder / 'fanart.jpg'
+        still = gallery / '0.jpg'
+        Image.new('RGB', (42, 60), 'red').save(poster)
+        Image.new('RGB', (64, 36), 'green').save(fanart)
+        Image.new('RGB', (120, 68), 'blue').save(still)
+        storage.save_tasks([self.item(image_output={
+            'save_dir': str(folder), 'poster_file': str(poster), 'fanart_file': str(fanart),
+        })])
+
+        with TestClient(server.app) as anonymous:
+            self.assertEqual(anonymous.get('/api/tasks/one/backdrop').status_code, 401)
+
+        client = self.client()
+        response = client.get('/api/tasks/one/backdrop')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, fanart.read_bytes())
+        self.assertEqual(response.headers['Cache-Control'], 'private, no-cache')
+        self.assertNotEqual(response.content, poster.read_bytes())
+        self.assertNotEqual(response.content, still.read_bytes())
+        self.assertEqual(client.get('/api/tasks/one/fanart/0').content, still.read_bytes())
+
+        fanart.unlink()
+        self.assertEqual(client.get('/api/tasks/one/backdrop').status_code, 404)
+
+        Image.new('RGB', (64, 36), 'green').save(fanart)
+        record = self.item()
+        record['log_tail'] = ['JAVSP_PROGRESS ' + json.dumps({
+            'stage': 'output', 'save_dir': str(folder), 'fanart_file': str(fanart), 'poster_file': str(poster),
+        })]
+        storage.save_tasks([record])
+        self.assertEqual(tasks.get_backdrop_path('one'), fanart)
+        self.assertEqual(client.get('/api/tasks/one/backdrop').content, fanart.read_bytes())
+
     def test_json_import_backup_and_deleted_history_does_not_reappear(self):
         record = self.item()
         content = json.dumps([record], ensure_ascii=False)
