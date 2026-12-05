@@ -182,6 +182,110 @@ def seed(root):
                                         'output': {'save_dir': str(folder)}}})
 
 
+def seed_task_detail(root):
+    """Opt-in task-detail fixtures: real artwork, source results and a scan parent."""
+    from javsp_web.storage import load_tasks, save_tasks
+
+    stamp = '2026-12-05T10:00:00+08:00'
+    folder = root / 'media' / 'DEMO-DETAIL'
+    gallery = folder / 'extrafanart'
+    gallery.mkdir(parents=True)
+    video = folder / 'DEMO-DETAIL.mp4'
+    video.write_bytes(b'Local non-playable fixture\n')
+    poster = folder / 'poster.jpg'
+    fanart = folder / 'fanart.jpg'
+    colors = ('#2a2340', '#d19a7a')
+    artwork(poster, (420, 600), 71, colors)
+    artwork(fanart, (640, 360), 72, colors)
+    still_sizes = ((1200, 675), (675, 1200), (320, 180))
+    for index, size in enumerate(still_sizes):
+        artwork(gallery / f'{index}.jpg', size, 73 + index, colors)
+    title = '海岸放映室：老码头最后一夜'
+    logs = [
+        event('metadata', dvdid='DEMO-071', title=title, actress=['林遥', '纪舟'],
+              producer='北岸制作', publisher='海岸发行', publish_date='2026-08-17',
+              director='沈霁', series='海岸系列', plot='老码头最后一次放映，工作人员与观众一起收拾胶片，等天亮后各自离开。',
+              score='8.2', duration=118, genre=['剧情', '海边', '纪实']),
+        event('crawler', name='javsp.web.javbus', status='success', dvdid='DEMO-071',
+              title=title, url='https://example.com/demo-071'),
+        event('crawler', name='javsp.web.javdb', status='not_found'),
+        event('crawler', name='javsp.web.fc2', status='failed', reason='连接超时，已跳过该来源'),
+        event('output', save_dir=str(folder), poster_file=str(poster), fanart_file=str(fanart)),
+        event('images', kind='cover', status='completed', done=1, total=1),
+        *[event('images', kind='fanart', status='completed', current=index, done=index, total=3)
+          for index in range(1, 4)],
+    ]
+    failed_folder = root / 'media' / 'DEMO-IMAGES-FAILED'
+    failed_folder.mkdir()
+    failed_video = failed_folder / 'DEMO-IMAGES-FAILED.mp4'
+    failed_video.write_bytes(b'Local non-playable fixture\n')
+    failed_logs = [
+        event('metadata', dvdid='DEMO-072', title='无图任务的封面与剧照', actress=['苏晚'], producer='北岸制作'),
+        event('crawler', name='javsp.web.javbus', status='success', dvdid='DEMO-072', title='无图任务的封面与剧照'),
+        event('images', kind='cover', status='failed', done=0, total=1, error='封面下载失败：远程服务器返回 502'),
+        event('images', kind='fanart', status='failed', current=1, done=0, total=3, error='剧照下载超时'),
+    ]
+    scan_path = root / 'media' / 'DEMO-DETAIL'
+    scan = {
+        'id': 'preview-scan', 'task_type': 'scan', 'status': 'succeeded', 'source': 'manual',
+        'name': '扫描：DEMO-DETAIL', 'file_name': '扫描：DEMO-DETAIL', 'input_directory': str(scan_path),
+        'preset_id': 'default', 'preset_name': '默认配置', 'created_at': '2026-12-05T09:58:00+08:00',
+        'started_at': '2026-12-05T09:58:01+08:00', 'finished_at': '2026-12-05T09:58:09+08:00',
+        'batch_id': 'preview-scan',
+        'scan': {
+            'discovered_files': 4, 'created_tasks': 2, 'skipped_active': 1,
+            'message': '扫描完成，已创建 2 个处理任务（分 P 已合并），跳过 1 个已在队列中的影片；新增 1，已有资料 1',
+            'decisions_total': 4,
+            'incremental_counts': {'new': 1, 'present': 1, 'review': 1, 'deferred': 1},
+            'decisions': [
+                {'path': str(video), 'name': video.name, 'state': 'new', 'label': '待刮削', 'reason': '没有找到 NFO 或有效图片'},
+                {'path': str(failed_video), 'name': failed_video.name, 'state': 'review', 'label': '待检查',
+                 'reason': 'NFO 影片标识与视频文件名冲突'},
+                {'path': str(folder / 'DEMO-DETAIL-part2.mp4'), 'name': 'DEMO-DETAIL-part2.mp4',
+                 'state': 'deferred', 'label': '分 P 合并', 'reason': '同目录分 P 已并入主任务'},
+                {'path': str(folder / 'DEMO-DETAIL.nfo'), 'name': 'DEMO-DETAIL.nfo',
+                 'state': 'present', 'label': '已有资料', 'reason': '已有有效 NFO 与剧照，跳过重复刮削'},
+            ],
+        },
+        'log_tail': ['正在读取输入路径；网络挂载盘可能需要较长时间', '扫描完成，已创建 2 个处理任务（分 P 已合并），跳过 1 个已在队列中的影片'],
+    }
+    running_scan = {
+        'id': 'preview-scan-running', 'task_type': 'scan', 'status': 'running', 'source': 'manual',
+        'name': '扫描：DEMO-IMAGES-FAILED', 'file_name': '扫描：DEMO-IMAGES-FAILED',
+        'input_directory': str(failed_folder), 'preset_id': 'default', 'preset_name': '默认配置',
+        'created_at': '2026-12-05T10:01:00+08:00', 'started_at': '2026-12-05T10:01:01+08:00',
+        'batch_id': 'preview-scan-running',
+        'scan': {'discovered_files': 7, 'created_tasks': 0, 'skipped_active': 0,
+                 'message': '正在检查影片 2/7；网络挂载盘读取较慢'},
+        'log_tail': ['正在读取输入路径；网络挂载盘可能需要较长时间', '正在检查影片 2/7'],
+    }
+    records = load_tasks()
+    by_id = {item['id']: item for item in records}
+    by_id['preview-classic'] = {
+        'id': 'preview-classic', 'task_type': 'scrape', 'status': 'succeeded', 'source': 'manual',
+        'name': title, 'title': title, 'file_name': video.name, 'input_directory': str(video),
+        'preset_id': 'default', 'preset_name': '默认配置', 'created_at': '2026-12-05T09:59:00+08:00',
+        'started_at': '2026-12-05T09:59:01+08:00', 'finished_at': '2026-12-05T09:59:20+08:00',
+        'batch_id': 'preview-scan',
+        'image_output': {'save_dir': str(folder), 'poster_file': str(poster), 'fanart_file': str(fanart)},
+        'image_sources': {'cover_urls': ['https://example.com/cover.jpg'],
+                          'preview_pics': [f'https://example.com/still-{i}.jpg' for i in range(1, 4)]},
+        'file_organizer': {'organized_files': [str(video)], 'generated_files': [str(poster), str(fanart)]},
+        'log_tail': logs,
+    }
+    by_id['preview-images-failed'] = {
+        'id': 'preview-images-failed', 'task_type': 'scrape', 'status': 'failed', 'source': 'manual',
+        'name': '无图任务的封面与剧照', 'title': '无图任务的封面与剧照', 'file_name': failed_video.name,
+        'input_directory': str(failed_video), 'preset_id': 'default', 'preset_name': '默认配置',
+        'created_at': '2026-12-05T09:59:30+08:00', 'finished_at': '2026-12-05T09:59:50+08:00',
+        'batch_id': 'preview-scan', 'error': '封面与剧照下载失败：远程服务器返回 502',
+        'log_tail': failed_logs,
+    }
+    by_id[scan['id']] = scan
+    by_id[running_scan['id']] = running_scan
+    save_tasks(list(by_id.values()))
+
+
 def preview_sources(root):
     """Exercise real discovery endpoints without third-party requests or real media."""
     import time
@@ -228,6 +332,31 @@ def preview_sources(root):
     discovery_api.rankings.fetch = upstream
 
 
+def enable_login_free(server, user):
+    """Preview-only: make every local request carry an authenticated session."""
+    from javsp_web.auth import HTTP_SESSION_COOKIE, create_session
+
+    token = create_session(user)
+    cookie_name = HTTP_SESSION_COOKIE.encode()
+
+    class PreviewLogin:
+        def __init__(self, app):
+            self.app = app
+
+        async def __call__(self, scope, receive, send):
+            if scope.get('type') == 'http':
+                headers = list(scope.get('headers') or [])
+                cookie = next((value for key, value in headers if key.lower() == b'cookie'), b'')
+                if cookie_name not in cookie:
+                    joined = (cookie + b'; ' if cookie else b'') + cookie_name + b'=' + token.encode()
+                    headers = [(key, value) for key, value in headers if key.lower() != b'cookie']
+                    headers.append((b'cookie', joined))
+                    scope = {**scope, 'headers': headers}
+            await self.app(scope, receive, send)
+
+    server.app.add_middleware(PreviewLogin)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8098)
@@ -235,6 +364,8 @@ def main():
     parser.add_argument('--empty', action='store_true')
     parser.add_argument('--fixture-parent', type=Path)
     parser.add_argument('--browse-root', type=Path, help='测试用：以 Docker 模式把容器浏览根限制在该目录。')
+    parser.add_argument('--task-detail', action='store_true', help='额外生成封面、剧照、来源结果和扫描父任务。')
+    parser.add_argument('--login-free', action='store_true', help='本地预览免登录；仅用于 127.0.0.1。')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='javsp-next-', dir=args.fixture_parent) as temp:
         os.environ['JAVSP_WEB_DATA_DIR'] = temp
@@ -255,7 +386,14 @@ def main():
         storage.upsert_user('preview-admin', 'javsp-local-preview', 'admin')
         if not args.empty:
             seed(Path(temp))
+            if args.task_detail:
+                seed_task_detail(Path(temp))
         preview_sources(Path(temp))
+        if args.login_free:
+            user = storage.find_user('preview-admin')
+            if not user:
+                raise SystemExit('preview-admin is missing')
+            enable_login_free(server, user)
         print(f'Preview: http://127.0.0.1:{args.port}/next', flush=True)
         print(f'Fixture root: {Path(temp).as_posix()}', flush=True)
         uvicorn.run(server.app, host=args.host, port=args.port, proxy_headers=False)

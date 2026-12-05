@@ -20,7 +20,7 @@ type ScrapeTasks = Omit<TaskList, 'items'> & {
   metrics: Record<typeof statusFilters[number][2] | 'total', number>;
 };
 
-export function ScrapeQueue({ inspected, onSelect }: { inspected?: string; onSelect: (id: string) => void }) {
+export function ScrapeQueue({ inspected, onSelect, onDetail }: { inspected?: string; onSelect: (id: string) => void; onDetail?: (id: string) => void }) {
   const [status, setStatus] = useState('');
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState('');
@@ -89,7 +89,7 @@ export function ScrapeQueue({ inspected, onSelect }: { inspected?: string; onSel
   }
 
   return <section className="panel scrape-queue" aria-label="任务与进度">
-    <div className="scrape-heading"><div><h2>任务列表</h2><p>手动、定时和下载联动任务。</p></div>
+    <div className="scrape-heading"><div><h2>任务与进度</h2><p>手动、定时和下载联动任务；点「日志」查看实时进度，点「影片详情」查看封面、来源与剧照。</p></div>
       <div className="actions"><Button disabled={actionBusy !== ''} onClick={() => setClear('completed')}>清理已完成</Button>
         <Button disabled={actionBusy !== ''} onClick={() => setClear('failed')}>清理失败</Button>
         <Button disabled={query.isFetching} onClick={() => void query.refetch()}><RefreshCw size={16} aria-hidden />刷新任务</Button></div></div>
@@ -140,6 +140,10 @@ export function ScrapeQueue({ inspected, onSelect }: { inspected?: string; onSel
                 <div className="scrape-heading"><strong>{task.name || task.file_name || task.id}</strong>
                   <span className={`chip${task.status === 'failed' ? ' warning' : ''}`}>{stateLabel(task.status)}</span></div>
                 <small>{sources[task.source || 'manual'] ?? task.source}{task.task_type === 'scan' ? ' · 扫描' : task.task_type === 'artwork_repair' ? ' · 补图' : ''}{task.preset_name ? ` · ${task.preset_name}` : ''}</small>
+                {task.task_type === 'scan' && task.scan && <div className="scrape-scan-state">
+                  <p role="status">{task.scan.message || '等待扫描'}</p>
+                  <small>发现 {task.scan.discovered_files ?? 0} 个视频 · 创建 {task.scan.created_tasks ?? 0} 个影片任务{task.scan.skipped_active ? ` · 跳过 ${task.scan.skipped_active} 个已在队列中的影片` : ''}</small>
+                </div>}
                 {task.error && <p className="error-text">{task.error}</p>}
               </Link>
             {hasImageProgress && <div className="scrape-progress">
@@ -152,7 +156,8 @@ export function ScrapeQueue({ inspected, onSelect }: { inspected?: string; onSel
               </ul>}
             </div>}
             <div className="actions">
-              <Button aria-pressed={task.id === inspected} onClick={() => onSelect(task.id)}>{task.id === inspected ? '正在查看详情' : '查看详情'}</Button>
+              <Button aria-pressed={task.id === inspected} onClick={() => onSelect(task.id)}>{task.id === inspected ? '正在查看日志' : '日志'}</Button>
+              {onDetail && <Button onClick={() => onDetail(task.id)}>{task.task_type === 'scan' ? '详细结果' : '影片详情'}</Button>}
               {['failed', 'cancelled'].includes(task.status) && <Button disabled={actionBusy !== ''} onClick={() => void taskAction(task.id, 'retry')}>重试</Button>}
               {['queued', 'running'].includes(task.status) && <Button disabled={actionBusy !== ''} onClick={() => void taskAction(task.id, 'cancel')}>取消</Button>}
               {(task.image_retry_available || task.image_retry_running) && <Button disabled={actionBusy !== '' || task.image_retry_running} onClick={() => void retryImages(task.id)}>

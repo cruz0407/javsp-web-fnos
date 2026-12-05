@@ -6,20 +6,27 @@ export type Metadata = {
 };
 export type Decision = { path: string; name?: string; state: string; reason?: string; label?: string; nfo?: string };
 export type ArtworkProgress = {
-  cover_status?: string; fanart_done?: number; fanart_total?: number;
+  cover_status?: string; fanart_done?: number; fanart_total?: number; fanart_status?: string;
+  fanart_failures?: number[];
   fanart_results?: Record<string, { status: string; error?: string }>;
   errors?: { kind: string; current?: number; error: string }[];
 };
 export type Task = {
   id: string; status: string; task_type?: string; name?: string; title?: string; file_name?: string;
+  source?: string; created_at?: string; batch_id?: string;
   updated_at?: string; finished_at?: string; cover_count?: number; fanart_count?: number;
   input_directory?: string; input_files?: string[]; preset_id?: string; preset_name?: string;
   metadata_override?: boolean; backfill?: boolean; image_retry_running?: boolean; image_retry_available?: boolean;
   google_cover_search_running?: boolean;
-  progress?: { metadata?: Metadata; output?: { save_dir?: string }; images?: ArtworkProgress };
+  progress?: {
+    metadata?: Metadata; output?: { save_dir?: string }; images?: ArtworkProgress;
+    crawlers?: Record<string, string>;
+    crawler_details?: Record<string, { status?: string; dvdid?: string; title?: string; url?: string; reason?: string }>;
+  };
   availability?: { nfo?: boolean };
   nfo_status?: 'present' | 'missing' | 'unknown'; nfo_file?: string;
   file_organizer?: { generated_files?: string[]; organized_files?: string[] };
+  subtitle_files?: string[];
   scan?: {
     message?: string; created_tasks?: number; discovered_files?: number; skipped_active?: number;
     decisions?: Decision[]; decisions_total?: number; incremental_counts?: Record<string, number>;

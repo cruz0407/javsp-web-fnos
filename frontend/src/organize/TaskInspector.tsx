@@ -1,11 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
+import { ImageOff } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { errorMessage, post, request, taskUrl } from '../api';
-import { activeTask, client, useTask } from '../query';
-import type { Decision, Task } from '../types';
-import { Button, Facts, Failure, Modal, State, filmRoute, leaf, list, metadata, stateLabel } from '../ui';
+import { errorMessage, httpLink, post, request, taskUrl } from '../api';
+import { activeTask, client, useApi, useTask } from '../query';
+import type { ArtworkProgress, Decision, Task } from '../types';
+import { Artwork, Button, Facts, Failure, Modal, State, artwork, filmRoute, leaf, list, metadata, stateLabel, taskRoute, title } from '../ui';
+import { FilmStills } from '../features/film/FilmStills';
 import { imageLabel } from '../features/scrape/model';
+import './task-detail.css';
 export function refreshRecords() {
   return client.invalidateQueries({ predicate: query => typeof query.queryKey[0] === 'string' && /^\/api\/tasks\?view=(manual|overview|all)&/.test(query.queryKey[0]) });
 }
@@ -65,7 +68,74 @@ function TaskLog({ text }: { text: string }) {
   }}>{text}</pre>;
 }
 
-function TaskDetails({ task, refresh, onClose }: { task: Task; refresh: () => unknown; onClose?: () => void }) {
+function TaskCover({ task, images }: { task: Task; images?: ArtworkProgress }) {
+  const failed = images?.cover_status === 'failed';
+  const label = failed ? '封面下载失败' : task.status === 'succeeded' ? '未获取封面' : '等待封面';
+  return <div className={`task-cover${task.cover_count ? '' : ' is-missing'}`} data-cover-status={images?.cover_status || 'missing'}>
+    {task.cover_count
+      ? <Artwork src={artwork(task, 'cover')} alt={`${title(task)} 封面`} lazy={false} />
+      : <div className="artwork-missing" role="status"><ImageOff size={20} aria-hidden /><span>{label}</span></div>}
+  </div>;
+}
+
+function failureKind(kind?: string, current?: number) {
+  if (kind === 'cover') return '封面';
+  if (kind === 'fanart') return current ? `剧照 ${current}` : '剧照';
+  return '图片';
+}
+
+function SourceResults({ task }: { task: Task }) {
+  const crawlers = task.progress?.crawlers ?? {};
+  const details = task.progress?.crawler_details ?? {};
+  const entries = Object.entries(crawlers);
+  return <section className="task-sources-section" aria-labelledby={`task-sources-${task.id}`}>
+    <div className="section-heading"><h3 id={`task-sources-${task.id}`}>刮削来源</h3><small>{entries.length ? `${entries.length} 个来源` : '无来源记录'}</small></div>
+    {entries.length ? <ul className="task-sources">{entries.map(([name, status]) => {
+      const detail = details[name] || details[`javsp.web.${name}`] || {};
+      const reason = detail.reason || (status === '完成'
+        ? '该来源已完成，历史记录未保留返回字段。'
+        : status === '未找到' ? '该来源没有匹配记录。'
+          : status === '失败' ? '历史记录未记录具体原因，请查看任务日志。'
+            : status.startsWith('重试') ? '正在按来源顺序重试。' : '');
+      const result = [detail.dvdid, detail.title].filter(Boolean).join(' · ');
+      const url = httpLink(detail.url);
+      return <li key={name} className={['失败', '未找到'].includes(status) || status.startsWith('重试') ? 'is-warning' : undefined}>
+        <div className="task-source-head"><strong>{name.replace(/^javsp\.web\./, '')}</strong>
+          <span className={`chip${['失败', '未找到'].includes(status) ? ' warning' : ''}`}>{status}</span></div>
+        {result && <p className="task-source-result">{result}</p>}
+        {reason && <p>{reason}</p>}
+        {url && <a href={url} target="_blank" rel="noreferrer">打开来源页面</a>}
+      </li>;
+    })}</ul> : <p className="muted">暂无数据源明细；请查看下方任务日志。</p>}
+  </section>;
+}
+
+function ImageFailures({ images }: { images?: ArtworkProgress }) {
+  const errors = images?.errors ?? [];
+  if (!errors.length) return null;
+  return <section aria-labelledby="task-image-failures">
+    <div className="section-heading"><h3 id="task-image-failures">图片失败原因</h3><small>{errors.length} 项</small></div>
+    <ul className="task-failures">{errors.map(({ kind, current, error }, index) =>
+      <li key={`${kind}-${current}-${index}`}><strong>{failureKind(kind, current)}</strong><span>{error}</span></li>)}</ul>
+  </section>;
+}
+
+function ChildTasks({ id, onSelect }: { id: string; onSelect?: (id: string) => void }) {
+  const query = useApi<{ items: Task[]; total: number }>(`${taskUrl(id)}/children`,
+    data => data?.items?.some(item => activeTask(item)) ? 4000 : false);
+  if (query.isError) return <p className="error-text" role="alert">子任务读取失败：{errorMessage(query.error)}</p>;
+  if (!query.data) return <p role="status">正在读取子任务…</p>;
+  if (!query.data.items.length) return <p>{query.data.total ? '子任务记录已清理。' : '本次扫描尚未创建影片任务。'}</p>;
+  return <ul className="task-children">{query.data.items.map(child => <li key={child.id}>
+    <div><strong>{title(child)}</strong><small>{child.id} · {child.preset_name || child.preset_id || '默认配置'}</small></div>
+    <span className={`chip${child.status === 'failed' ? ' warning' : ''}`}>{stateLabel(child.status)}</span>
+    {onSelect ? <Button onClick={() => onSelect(child.id)}>查看</Button> : <Link className="button" to={taskRoute(child.id)}>查看</Link>}
+  </li>)}</ul>;
+}
+
+function TaskDetails({ task, refresh, onClose, onSelect }: {
+  task: Task; refresh: () => unknown; onClose?: () => void; onSelect?: (id: string) => void;
+}) {
   const images = task.progress?.images;
   const scan = task.scan;
   const files = task.file_organizer?.organized_files;
@@ -75,7 +145,6 @@ function TaskDetails({ task, refresh, onClose }: { task: Task; refresh: () => un
   const [edit, setEdit] = useState(false);
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
-  const imageErrors = images?.errors?.filter(item => item.kind === 'cover' || !images.fanart_results?.[String(item.current)]);
   async function taskAction(action: 'cancel' | 'retry') {
     setBusy(action); setMessage('');
     try {
@@ -93,26 +162,41 @@ function TaskDetails({ task, refresh, onClose }: { task: Task; refresh: () => un
   }
   const terminal = !['queued', 'running'].includes(task.status);
   return <section className="panel task-detail" aria-label="任务详情">
-    <div className="section-heading"><div><h2>{task.file_name || task.name || '任务详情'}</h2><small>{task.task_type === 'scan' ? '后台扫描' : task.preset_name || task.preset_id}</small></div>
-      <div className="actions"><span className={`chip${task.status === 'failed' ? ' warning' : ''}`}>{stateLabel(task.status)}</span>
-        {onClose && <Button onClick={onClose}>关闭</Button>}</div></div>
-    <Facts values={[
-      ['片名', metadata(task).title], ['番号', code], ['源路径', task.input_directory], ['预设', task.preset_name || task.preset_id],
-      ['当前阶段', scan?.message || (task.status === 'running' ? '正在执行' : undefined)], ['实际整理目录', task.progress?.output?.save_dir],
-    ]} />
-    {task.error && <p className="error-text" role="alert">{task.error}</p>}
-    {task.incremental_reason && <p>{task.incremental_reason}</p>}
-    {(task.metadata_override || task.backfill) && <p className="notice">此任务有人工提供的资料。</p>}
+    <div className={`task-detail-head${task.task_type === 'scan' ? ' is-scan' : ''}`}>
+      {task.task_type !== 'scan' && <TaskCover task={task} images={images} />}
+      <div className="task-detail-overview">
+        <div className="section-heading"><div><h2>{task.task_type === 'scan' ? (task.name || task.file_name || task.id) : title(task)}</h2>
+          <small>{task.task_type === 'scan' ? '后台扫描' : [metadata(task).dvdid, task.preset_name || task.preset_id].filter(Boolean).join(' · ')}</small></div>
+          <div className="actions"><span className={`chip${task.status === 'failed' ? ' warning' : ''}`}>{stateLabel(task.status)}</span>
+            {onClose && <Button onClick={onClose}>关闭</Button>}</div></div>
+        <Facts values={task.task_type === 'scan' ? [
+          ['源路径', task.input_directory], ['预设', task.preset_name || task.preset_id],
+          ['发现视频', String(scan?.discovered_files ?? 0)], ['创建子任务', String(scan?.created_tasks ?? 0)],
+          ['跳过已在队列', String(scan?.skipped_active ?? 0)], ['当前阶段', scan?.message],
+        ] : [
+          ['片名', metadata(task).title], ['番号', code], ['源路径', task.input_directory], ['预设', task.preset_name || task.preset_id],
+          ['当前阶段', scan?.message || (task.status === 'running' ? '正在执行' : undefined)], ['实际整理目录', task.progress?.output?.save_dir],
+        ]} />
+        {task.error && <p className="error-text" role="alert">{task.error}</p>}
+        {task.incremental_reason && <p>{task.incremental_reason}</p>}
+        {(task.metadata_override || task.backfill) && <p className="notice">此任务有人工提供的资料。</p>}
+      </div>
+    </div>
+    {task.task_type !== 'scan' && <SourceResults task={task} />}
+    {task.task_type !== 'scan' && <ImageFailures images={images} />}
+    {task.task_type !== 'scan' && <div className="task-stills"><FilmStills task={task} refresh={refresh} plain retry={false} /></div>}
     {Boolean(files?.length) && <details><summary>实际输出文件（{files?.length}）</summary><ul>{files?.map(file => <li key={file}><code>{file}</code></li>)}</ul></details>}
     {scan ? <section><h3>扫描判断</h3><p>{scan.message}</p>
       <p>发现 {scan.discovered_files ?? 0} 个视频，创建 {scan.created_tasks ?? 0} 个子任务{scan.skipped_active ? `，跳过 ${scan.skipped_active} 个已在队列中的影片` : ''}</p>
       {!!scan.incremental_counts && <p>智能判断：{Object.entries(scan.incremental_counts).map(([key, value]) => `${key} ${value}`).join(' · ')}</p>}
       {!!scan.decisions?.length && <Decisions items={scan.decisions} />}
-    </section> : task.task_type === 'scan' ? <section><h3>后台阶段</h3><p>等待后台扫描结果。</p></section>
+      <div className="task-children-section"><div className="section-heading"><h3>子任务</h3><small>{task.status === 'running' ? '扫描完成后可进入' : '从扫描创建的影片任务'}</small></div>
+        <ChildTasks id={task.id} onSelect={onSelect} /></div>
+    </section> : task.task_type === 'scan' ? <section><h3>后台阶段</h3><p>等待后台扫描结果。</p>
+      <ChildTasks id={task.id} onSelect={onSelect} /></section>
       : <section><h3>图片进度</h3><p>封面优先 · {imageLabel(images?.cover_status)}</p><p>剧照已保存 {images?.fanart_done ?? 0} / {images?.fanart_total ?? 0}</p>
       {images?.fanart_results && <ol className="picture-progress">{Object.entries(images.fanart_results).map(([index, item]) =>
         <li key={index}>第 {index} 张 · {imageLabel(item.status)}{item.error ? `（${item.error}）` : ''}</li>)}</ol>}
-      {!!imageErrors?.length && <ul className="error-text">{imageErrors.map(({ error, kind, current }, index) => <li key={`${kind}-${current}-${index}`}>{error}</li>)}</ul>}
     </section>}
     <div className="actions">
       {!terminal && <Button disabled={busy !== ''} onClick={() => void taskAction('cancel')}>停止任务</Button>}
@@ -131,7 +215,7 @@ function TaskDetails({ task, refresh, onClose }: { task: Task; refresh: () => un
   </section>;
 }
 
-export function TaskInspector({ id, onClose }: { id: string; onClose?: () => void }) {
+export function TaskInspector({ id, onClose, onSelect }: { id: string; onClose?: () => void; onSelect?: (id: string) => void }) {
   const query = useTask(id);
   const task = query.data;
   const status = task?.status;
@@ -140,5 +224,5 @@ export function TaskInspector({ id, onClose }: { id: string; onClose?: () => voi
   }, [id, status]);
   if (query.isError) return <Failure title="任务加载失败" error={query.error} retry={query.refetch} />;
   if (!task) return <State mode="loading" title="正在读取任务" />;
-  return <TaskDetails key={task.id} task={task} refresh={query.refetch} onClose={onClose} />;
+  return <TaskDetails key={task.id} task={task} refresh={query.refetch} onClose={onClose} onSelect={onSelect} />;
 }
