@@ -360,6 +360,102 @@ def preview_sources(root):
     discovery_api.rankings.fetch = upstream
 
 
+def seed_plugins(root):
+    """Opt-in mounted-plugin fixtures for the system settings browser test."""
+    packages = root / 'sakura-packages'
+    settings_package = packages / 'example_settings'
+    settings_package.mkdir(parents=True)
+    (settings_package / 'manifest.json').write_text(json.dumps({
+        'plugin_id': 'example_settings', 'display_name': '示例设置插件', 'version': '1.2.0',
+        'host_api_version': 18, 'settings_model': 'Settings', 'author': 'JavSP 测试夹具',
+        'description': '用于验证插件管理表单、敏感值与旧配置保留。',
+    }, ensure_ascii=False), encoding='utf-8')
+    (settings_package / '__init__.py').write_text('''
+from typing import Literal
+from pydantic import BaseModel, SecretStr
+from src.plugins import (PluginExtension, PluginRankingBoard, PluginRankingSource,
+                         PluginRegistration)
+
+
+class Settings(BaseModel):
+    label: str = '示例来源'
+    limit: int = 5
+    mode: Literal['fast', 'full'] = 'fast'
+    api_key: SecretStr | None = None
+
+
+def register(context):
+    label = context.settings.get('label') or '示例来源'
+    return PluginRegistration(
+        plugin_id='example_settings', display_name='示例设置插件', version='1.2.0',
+        extensions=(PluginExtension(key='discovery.ranking_source', data=PluginRankingSource(
+            source_key='preview', name=label,
+            boards=[PluginRankingBoard(key='weekly', name='周榜', supported_periods=['all'],
+                                       fetch_numbers=lambda period: ['DEMO-001'])])),))
+''', encoding='utf-8')
+
+    json_package = packages / 'example_json'
+    json_package.mkdir(parents=True)
+    (json_package / 'manifest.json').write_text(json.dumps({
+        'plugin_id': 'example_json', 'display_name': '示例 JSON 插件', 'version': '0.5.0',
+        'host_api_version': 18, 'author': 'JavSP 测试夹具',
+        'description': '未声明设置字段，使用插件专属 JSON 对象编辑。',
+    }, ensure_ascii=False), encoding='utf-8')
+    (json_package / '__init__.py').write_text('''
+from src.plugins import (PluginExtension, PluginRankingBoard, PluginRankingSource,
+                         PluginRegistration)
+
+
+def register(context):
+    return PluginRegistration(
+        plugin_id='example_json', display_name='示例 JSON 插件', version='0.5.0',
+        extensions=(PluginExtension(key='discovery.ranking_source', data=PluginRankingSource(
+            source_key='json', name='JSON 榜单',
+            boards=[PluginRankingBoard(key='monthly', name='月榜', supported_periods=['all'],
+                                       fetch_numbers=lambda period: ['DEMO-002'])])),))
+''', encoding='utf-8')
+
+    legacy_package = packages / 'legacy_api'
+    legacy_package.mkdir(parents=True)
+    (legacy_package / 'manifest.json').write_text(json.dumps({
+        'plugin_id': 'legacy_api', 'display_name': '旧版接口插件', 'version': '0.1.0',
+        'host_api_version': 17, 'description': '用于验证 Host API 不兼容诊断。',
+    }, ensure_ascii=False), encoding='utf-8')
+    (legacy_package / '__init__.py').write_text('def register(context):\n    return None\n', encoding='utf-8')
+
+    missing_package = packages / 'missing_files'
+    missing_package.mkdir(parents=True)
+    (missing_package / 'manifest.json').write_text('{}', encoding='utf-8')
+
+    (root / 'sakura-plugins.json').write_text(json.dumps({
+        'example_settings': {
+            'ranking': True, 'network': False,
+            'settings': {'label': '旧配置来源', 'limit': 7, 'api_key': 'preview-secret-value',
+                         'legacy_note': '保留我'},
+        },
+        'example_json': {
+            'ranking': False,
+            'settings': {'feed': 'https://example.invalid/chart', 'note': '旧 JSON 配置'},
+        },
+        'other_plugin': {'metadata': True, 'settings': {'token': 'other-secret'}},
+    }, ensure_ascii=False, indent=2), encoding='utf-8')
+
+
+def allow_preview_plugins():
+    """Local Windows preview runs plugin code without Linux kernel isolation."""
+    from javsp_web import sakura_host
+    if sys.platform == 'linux':
+        return
+
+    def command():
+        return [sys.executable, '-I', '-B', '-X', 'utf8', '-c',
+                'import sys; sys.path.insert(0, sys.argv.pop(1)); import sakura_worker as w; '
+                'w.isolate = lambda *args: None; w.main()',
+                str(Path(sakura_host.__file__).parent)]
+
+    sakura_host._worker_command = command
+
+
 def enable_login_free(server, user):
     """Preview-only: make every local request carry an authenticated session."""
     from javsp_web.auth import HTTP_SESSION_COOKIE, create_session
@@ -393,6 +489,7 @@ def main():
     parser.add_argument('--fixture-parent', type=Path)
     parser.add_argument('--browse-root', type=Path, help='测试用：以 Docker 模式把容器浏览根限制在该目录。')
     parser.add_argument('--task-detail', action='store_true', help='额外生成封面、剧照、来源结果和扫描父任务。')
+    parser.add_argument('--plugins', action='store_true', help='额外生成已挂载插件与插件配置夹具。')
     parser.add_argument('--login-free', action='store_true', help='本地预览免登录；仅用于 127.0.0.1。')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='javsp-next-', dir=args.fixture_parent) as temp:
@@ -412,6 +509,9 @@ def main():
         storage.save_update_settings({'check_enabled': False, 'auto_update': False})
         storage.upsert_user('preview', 'javsp-local-preview', 'operator')
         storage.upsert_user('preview-admin', 'javsp-local-preview', 'admin')
+        if args.plugins:
+            seed_plugins(Path(temp))
+            allow_preview_plugins()
         if not args.empty:
             seed(Path(temp))
             if args.task_detail:

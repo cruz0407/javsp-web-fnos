@@ -1,15 +1,17 @@
 """Authenticated next-workspace discovery and subscription endpoints."""
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from . import library, storage
 from .auth import current_user, require_admin
 from .discovery import (ACTOR_ID, JAVDB, Inventory, RankingCache, RankingSelectionError,
                         SourceError, WebCatalog, normalize_code, ranking_url)
-from .sakura_host import PluginError, configured_host
+from .sakura_host import (PluginError, REQUIRED_FILES, RevisionConflict,
+                          SettingsValidationError, _present_secrets, _public_settings,
+                          configured_host)
 from .subscriptions import Subscriptions, public_row
 
 router = APIRouter(dependencies=[Depends(current_user)])
@@ -26,6 +28,86 @@ class CreateSubscription(BaseModel):
 
 class PauseSubscription(BaseModel):
     paused: bool
+
+
+class PluginConfigBody(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    revision: str = Field(default='', max_length=64)
+    metadata: bool = False
+    ranking: bool = False
+    actor_movies: bool = False
+    network: bool = False
+    settings: dict[str, Any] = Field(default_factory=dict)
+    settings_mode: Literal['merge', 'replace'] = 'merge'
+
+
+_FLAGS = ('metadata', 'actor_movies', 'ranking', 'network')
+
+
+def _plugin_state(plugin_id, config, status):
+    if status.get('error'):
+        return None, status['error'], status.get('error_code')
+    try:
+        prepared = plugin_host.prepare(plugin_id, settings=config.get('settings', {}),
+                                       network=config.get('network', False))
+    except PluginError as exc:
+        return None, str(exc), exc.code
+    if prepared.get('settings_errors'):
+        error = PluginError('settings_invalid', plugin_id)
+        return prepared, str(error), error.code
+    if prepared.get('describe_error'):
+        error = PluginError(prepared['describe_error'], plugin_id)
+        return prepared, str(error), error.code
+    return prepared, None, None
+
+
+def _declared_capabilities(prepared):
+    describe = (prepared or {}).get('describe') or {}
+    return {'metadata': bool(describe.get('metadata')),
+            'actor_movies': bool(describe.get('actor_movies')),
+            'ranking': bool(describe.get('boards')),
+            'network': True}
+
+
+def _diagnostics(prepared):
+    prepared = prepared or {}
+    describe = prepared.get('describe') or {}
+    return {'boards': describe.get('boards') or [],
+            'unsupported': describe.get('unsupported') or [],
+            'ignored_jobs': describe.get('ignored_jobs') or 0,
+            'python_version': describe.get('python_version'),
+            'settings_errors': prepared.get('settings_errors') or []}
+
+
+def _plugin_summary(plugin_id, config, status, prepared, error, error_code):
+    manifest = status.get('manifest') or {}
+    return {
+        'id': plugin_id,
+        'mounted': bool(status.get('mounted')),
+        'configured': bool(config),
+        'display_name': manifest.get('display_name') or plugin_id,
+        'version': manifest.get('version'),
+        'description': manifest.get('description'),
+        'author': manifest.get('author'),
+        'homepage': manifest.get('homepage'),
+        'manifest': manifest,
+        'missing_files': status.get('missing_files') or [],
+        'compatible': error is None,
+        'error_code': error_code,
+        'error': error,
+        'config': {name: bool(config.get(name, False)) for name in _FLAGS},
+        'capabilities': _declared_capabilities(prepared),
+        'diagnostics': _diagnostics(prepared),
+    }
+
+
+def _settings_error_detail(exc):
+    parts = []
+    for item in exc.errors[:5]:
+        loc = '.'.join(str(part) for part in item.get('loc') or ())
+        message = str(item.get('msg') or '无效值')
+        parts.append(f'{loc}：{message}' if loc else message)
+    return '自定义设置无效' + ('：' + '；'.join(parts) if parts else '')
 
 
 def inventory():
@@ -58,6 +140,83 @@ def plugin_diagnostics():
             plugins.append({'id': plugin_id, **capabilities,
                             'actor_movies_enabled': config.get('actor_movies', False) and capabilities['actor_movies']})
     return {'plugins': plugins}
+
+
+@router.get('/api/sakura/plugins', dependencies=[Depends(require_admin)])
+def plugin_management():
+    try:
+        entries = plugin_host.entries()
+        revision = plugin_host.revision()
+        package_ids = plugin_host.package_ids()
+    except PluginError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    plugins = []
+    for plugin_id in sorted(set(package_ids) | set(entries)):
+        config = entries.get(plugin_id, {})
+        try:
+            status = plugin_host.package_status(plugin_id)
+        except PluginError as exc:
+            status = {'mounted': False, 'manifest': None, 'missing_files': [],
+                      'error_code': exc.code, 'error': str(exc)}
+        prepared, error, error_code = _plugin_state(plugin_id, config, status)
+        plugins.append(_plugin_summary(plugin_id, config, status, prepared, error, error_code))
+    return {'root': str(plugin_host.root), 'config_file': str(plugin_host.config),
+            'required_files': list(REQUIRED_FILES), 'revision': revision, 'plugins': plugins}
+
+
+@router.get('/api/sakura/plugins/{plugin_id}', dependencies=[Depends(require_admin)])
+def plugin_detail(plugin_id: str):
+    try:
+        entries = plugin_host.entries()
+        revision = plugin_host.revision()
+        status = plugin_host.package_status(plugin_id)
+    except PluginError as exc:
+        raise HTTPException(422 if exc.code == 'settings_invalid' else 404, str(exc)) from exc
+    if not status.get('mounted') and plugin_id not in entries:
+        raise HTTPException(404, '插件不存在')
+    config = entries.get(plugin_id, {})
+    prepared, error, error_code = _plugin_state(plugin_id, config, status)
+    manifest = status.get('manifest') or {}
+    schema = (prepared or {}).get('schema')
+    sensitive = (prepared or {}).get('sensitive') or []
+    settings = config.get('settings', {})
+    if schema is not None:
+        public_settings = _public_settings(settings, sensitive)
+        present = _present_secrets(settings, sensitive)
+        hidden = False
+    elif status.get('mounted') and not status.get('error') and not manifest.get('settings_model'):
+        public_settings = dict(settings)
+        present = []
+        hidden = False
+    else:
+        public_settings = {}
+        present = []
+        hidden = True
+    return {**_plugin_summary(plugin_id, config, status, prepared, error, error_code),
+            'revision': revision, 'root': str(plugin_host.root),
+            'config_file': str(plugin_host.config), 'required_files': list(REQUIRED_FILES),
+            'settings': public_settings, 'settings_hidden': hidden,
+            'sensitive': sensitive, 'sensitive_set': present,
+            'settings_schema': schema,
+            'settings_errors': (prepared or {}).get('settings_errors') or []}
+
+
+@router.put('/api/sakura/plugins/{plugin_id}', dependencies=[Depends(require_admin)])
+def save_plugin_settings(plugin_id: str, body: PluginConfigBody):
+    try:
+        revision, entry = plugin_host.save_plugin(
+            plugin_id, flags={name: getattr(body, name) for name in _FLAGS},
+            settings=body.settings, settings_mode=body.settings_mode, revision=body.revision)
+    except RevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except SettingsValidationError as exc:
+        raise HTTPException(422, _settings_error_detail(exc)) from exc
+    except PluginError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {'ok': True, 'plugin_id': plugin_id, 'revision': revision,
+            'config': {name: bool(entry.get(name, False)) for name in _FLAGS}}
 
 
 @router.get('/api/discovery/rankings')
