@@ -39,9 +39,6 @@
 .workbench-tasks-layout.has-detail:not(.has-feedback) { grid-template-areas: "list" "detail"; }
 .workbench-task-list { grid-area: list; min-width: 0; }
 .workbench-task-detail { grid-area: detail; min-width: 0; }
-.scan-feedback { grid-area: feedback; display: grid; gap: 10px; border-color: #6b4139; }
-.scan-feedback .section-heading small { display: block; margin-top: 3px; }
-.scan-feedback-message { color: #f4e7e3; overflow-wrap: anywhere; }
 .organize-hint { font-size: 12px; }
 .task-log-section { display: grid; gap: 8px; min-width: 0; }
 .task-log {

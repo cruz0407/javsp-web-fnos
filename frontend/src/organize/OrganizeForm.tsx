@@ -7,7 +7,6 @@ import { client, useApi, useTask } from '../query';
 import type { Preset, ScanInput, ScanResult, ScanSubmission, Task } from '../types';
 import { Button, Facts, Failure, Modal, State } from '../ui';
 import { PathBrowser } from './PathBrowser';
-import { ScanFeedback } from './ScanFeedback';
 import { refreshRecords } from './TaskInspector';
 
 const policyLabels: Record<string, string> = { never: '保留已有文件', always: '允许覆盖已有文件', larger: '体积更大时覆盖', newer: '修改时间更新时覆盖' };
@@ -23,14 +22,12 @@ function Form({ presets, docker, previous, onSubmitted, plain = false }: {
   const [skip, setSkip] = useState(true);
   const [confirm, setConfirm] = useState<ScanInput>();
   const [browse, setBrowse] = useState(false);
-  const [submission, setSubmission] = useState<ScanSubmission>();
   const scan = useMutation({
     mutationFn: (payload: ScanInput) => post<ScanResult>('/api/tasks', payload),
     onSuccess: (response, payload) => {
       const next = { response, payload, submittedAt: Date.now() };
       const task = response.tasks[0];
       if (task) client.setQueryData([taskUrl(task.id)], task);
-      setSubmission(next);
       onSubmitted?.(next);
       void refreshRecords();
     },
@@ -55,7 +52,6 @@ function Form({ presets, docker, previous, onSubmitted, plain = false }: {
     setPath(value);
     setFiles('');
     setBrowse(false);
-    setSubmission(undefined);
     scan.reset();
     requestAnimationFrame(() => pathInput.current?.focus());
   }
@@ -76,7 +72,6 @@ function Form({ presets, docker, previous, onSubmitted, plain = false }: {
     <div className="actions"><Button type="submit" className="primary" disabled={!preset || !path.trim() || scan.isPending}><Play size={16} aria-hidden />提交扫描</Button></div>
     {scan.isPending && <p role="status">正在提交扫描…</p>}
     {scan.isError && <p role="alert" className="error-text">提交失败：{errorMessage(scan.error)}。可修改路径后重试。</p>}
-    {!onSubmitted && submission && <ScanFeedback submission={submission} />}
     {confirm && preset && <Modal title="确认强制重刮" onClose={() => { if (!scan.isPending) setConfirm(undefined); }}>
       <Facts values={[['源路径', confirm.input_directory], ['预设', preset.name], ['覆盖策略', policyLabels[config?.existing_file_policy || ''] || config?.existing_file_policy || '未报告']]} />
       <p>本次会重新获取影片资料，并按预设的冲突策略覆盖已有文件。</p>

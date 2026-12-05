@@ -115,9 +115,9 @@ async function checkEmpty(browser, fixture) {
     await page.getByText('暂无刮削任务', { exact: true }).waitFor();
     await page.getByLabel('源路径').fill(path.join(fixture.folder, 'not-mounted'));
     await page.getByRole('button', { name: '提交扫描', exact: true }).click();
-    const feedback = page.getByRole('region', { name: '本次扫描' });
-    await feedback.waitFor();
-    await feedback.getByText(/输入路径不存在/).waitFor();
+    const focused = page.locator('.scrape-tasks > li[data-focus="true"]');
+    await focused.waitFor();
+    await focused.getByText(/输入路径不存在/).first().waitFor();
     console.log('空状态、未登录、状态及任务请求失败重试、后台路径失败通过');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
@@ -200,7 +200,7 @@ async function verify(browser, fixture, size) {
     await page.getByRole('link', { name: '查看刮削任务' }).click();
     await page.getByRole('heading', { name: '整理与刮削', exact: true }).waitFor();
     await page.getByText('目标文件已存在，保留已有文件').waitFor();
-    await page.getByRole('heading', { name: '源文件与预设' }).waitFor();
+    await page.getByRole('heading', { name: '新建刮削', exact: true }).waitFor();
     await shot(page, size, 'scrape');
     const queue = page.getByRole('region', { name: '任务与进度' });
     await queue.getByRole('button', { name: '下一页' }).click();
@@ -238,15 +238,17 @@ async function verify(browser, fixture, size) {
       assert.equal(response.request().postDataJSON().skip_scraped, true);
       assert.deepEqual(response.request().postDataJSON().input_files, [selection]);
       const { tasks: [accepted] } = await response.json();
-      await page.getByRole('region', { name: '本次扫描' }).waitFor();
+      const focused = page.locator('.scrape-tasks > li[data-focus="true"]');
+      await focused.waitFor();
+      assert.equal(await focused.count(), 1);
       assert.equal(new URL(page.url()).hash, '#/scrape');
-      const feedback = page.getByRole('region', { name: '本次扫描' });
-      try { await feedback.getByText('智能检查完成，没有需要自动处理的影片：已完成 1。待检查项请查看原因；不会自动覆盖。', { exact: true }).waitFor(); }
+      try { await focused.getByText('智能检查完成，没有需要自动处理的影片：已完成 1。待检查项请查看原因；不会自动覆盖。', { exact: true }).waitFor(); }
       catch (error) {
         const current = await page.request.get(new URL(`/api/tasks/${accepted.id}`, fixture.url).href);
         const task = await current.json();
         throw new Error(JSON.stringify({ status: task.status, error: task.error, message: task.scan?.message }), { cause: error });
       }
+      await focused.getByRole('button', { name: '日志', exact: true }).click();
       await page.locator('#workbench-task-detail').getByText('创建 0 个子任务').waitFor();
       assert.deepEqual(await readFile(nfo), before);
     }
