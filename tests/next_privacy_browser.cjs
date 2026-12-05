@@ -102,7 +102,7 @@ const style = (page, selector, property) => page.locator(selector).first()
 
         await page.goto(`${live.url}/next#/scrape?tab=tasks`);
         await page.getByRole('heading', { name: '任务与进度', exact: true }).waitFor();
-        assert.equal(await style(page, '.workbench-section', 'filter'), 'none', 'task surfaces are not masked');
+        assert.equal(await style(page, '.scrape-queue', 'filter'), 'none', 'task surfaces are not masked');
         await shot('workbench-privacy');
 
         await page.goto(`${live.url}/next#/library?by=actress`);

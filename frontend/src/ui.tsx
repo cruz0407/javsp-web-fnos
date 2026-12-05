@@ -67,7 +67,8 @@ export function PosterCard({ task }: { task: Task }) {
   const meta = metadata(task);
   const name = title(task);
   const summary = [...list(meta.actress), ...list(meta.tags || meta.genre)].slice(0, 3).join(' · ') || meta.publish_date?.slice(0, 4);
-  return <article className="poster-card"><Link to={filmRoute(task.id)} aria-label={`${name}${meta.dvdid ? ` · ${meta.dvdid}` : ''}`}>
+  // The list summary paints the film detail before the detail request returns.
+  return <article className="poster-card"><Link to={filmRoute(task.id)} state={{ film: task }} aria-label={`${name}${meta.dvdid ? ` · ${meta.dvdid}` : ''}`}>
     <PosterContent src={task.cover_count ? artwork(task, 'cover', 0, true) : undefined} code={meta.dvdid} name={name} summary={summary} />
   </Link></article>;
 }
