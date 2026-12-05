@@ -9,10 +9,10 @@
 ## 实现
 
 - 新增 `frontend/src/features/film/FilmStills.tsx`：剧照面板、响应式网格、展开/收起、灯箱、编号、上一张/下一张、键盘左右键、焦点返回、图片错误回退、任务级图片重试和隐私样式复用。
-- 新增 `frontend/src/features/film/stills.ts`：数量归一化、首屏 6 张预览、展开后数量、编号文案和键盘步进边界。
+- 新增 `frontend/src/features/film/stills.ts`：数量归一化、首屏 6 张预览（任务详情弹窗传 8 张）、展开后数量、编号文案和键盘步进边界。
 - 网格桌面使用 `repeat(auto-fill, minmax(220px, 1fr))`，单张上限 260px；手机 `<=700px` 固定两列。缩略图使用 `object-fit: contain` 完整显示，不再横向滚动。
 - 灯箱标题为 `剧照 N / 总数`，支持 `ArrowLeft`/`ArrowRight`，关闭后焦点回到点击的缩略图；隐私模式继续使用既有 `.still img` / `.lightbox img` 模糊规则。
-- 多图默认展示 6 张，超过时显示 `展开其余 N 张`，展开后可 `收起剧照`；图片加载失败复用 `Artwork` 的 `.artwork-missing` 回退，任务级重试入口保留。
+- 多图默认展示 6 张（任务详情弹窗为 8 张），超过时显示 `展开其余 N 张`，展开后可 `收起剧照`；图片加载失败复用 `Artwork` 的 `.artwork-missing` 回退，任务级重试入口保留。
 
 ## 接入点（Film.tsx 未改）
 

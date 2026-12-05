@@ -197,7 +197,7 @@ def seed_task_detail(root):
     colors = ('#2a2340', '#d19a7a')
     artwork(poster, (420, 600), 71, colors)
     artwork(fanart, (640, 360), 72, colors)
-    still_sizes = ((1200, 675), (675, 1200), (320, 180))
+    still_sizes = ((1200, 675), (675, 1200), (320, 180), (1200, 675), (675, 1200), (320, 180), (1200, 675), (675, 1200), (320, 180))
     for index, size in enumerate(still_sizes):
         artwork(gallery / f'{index}.jpg', size, 73 + index, colors)
     title = '海岸放映室：老码头最后一夜'

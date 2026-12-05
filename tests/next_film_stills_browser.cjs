@@ -159,6 +159,25 @@ async function verifySize(browser, base, size, records) {
   }
 }
 
+async function verifyEight(browser, base) {
+  const page = await browser.newPage({ viewport: dimensions.mobile });
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.stack));
+  try {
+    const requests = await routeStills(page, { total: 8 });
+    await page.goto(`${base}&count=8&limit=8`);
+    await waitForStills(page, 8);
+    assert.equal(await page.getByText('8 张', { exact: true }).count(), 1);
+    assert.equal(await page.getByRole('button', { name: /展开其余/ }).count(), 0, 'eight stills need no expand button');
+    assert.deepEqual(requests.sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7]);
+    assert.deepEqual(errors, []);
+    console.log('mobile: exactly eight stills render without an expand button');
+  } finally {
+    await page.close();
+  }
+}
+
 async function verifyError(browser, base, records) {
   const page = await browser.newPage({ viewport: dimensions.mobile });
   page.setDefaultTimeout(6000);
@@ -199,7 +218,7 @@ async function verifyEmptyAndRetry(browser, base) {
     await page.goto(`${base}&count=3&retry=1`);
     await waitForStills(page, 3);
     assert.equal(await page.getByRole('button', { name: '重试失败图片', exact: true }).isVisible(), true);
-    assert.equal(await page.getByRole('button', { name: '展开其余 3 张', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: /展开其余/ }).count(), 0);
   } finally {
     await page.close();
   }
@@ -214,6 +233,7 @@ async function verifyEmptyAndRetry(browser, base) {
   try {
     const base = `${url}?`;
     for (const size of ['desktop', 'mobile']) await verifySize(browser, base, size, records);
+    await verifyEight(browser, base);
     await verifyError(browser, base, records);
     await verifyEmptyAndRetry(browser, base);
     if (measurements) {
