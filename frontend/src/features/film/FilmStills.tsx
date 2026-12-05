@@ -17,8 +17,8 @@ function StillImage({ src, alt }: { src: string; alt: string }) {
   </>;
 }
 
-export function FilmStills({ task, refresh, plain = false, retry: allowRetry = true, previewLimit = stillPreviewLimit }: {
-  task: Task; refresh?: () => unknown; plain?: boolean; retry?: boolean; previewLimit?: number;
+export function FilmStills({ task, refresh, plain = false, showAll = false, retry: allowRetry = true, previewLimit = stillPreviewLimit }: {
+  task: Task; refresh?: () => unknown; plain?: boolean; showAll?: boolean; retry?: boolean; previewLimit?: number;
 }) {
   const count = stillCount(task);
   const [still, setStill] = useState<number>();
@@ -29,7 +29,9 @@ export function FilmStills({ task, refresh, plain = false, retry: allowRetry = t
   const gridId = useId();
   const retry = useMutation({ mutationFn: () => post(`${taskUrl(task.id)}/images/retry`), onSuccess: () => refresh?.() });
   const limit = Math.max(0, Math.trunc(previewLimit));
-  const shown = visibleStillCount(count, expanded, limit);
+  // showAll renders every still in the existing horizontal scroller: no expander, no retry entry.
+  const shown = showAll ? count : visibleStillCount(count, expanded, limit);
+  const canRetry = allowRetry && !showAll;
 
   useEffect(() => {
     if (still === undefined) {
@@ -73,14 +75,14 @@ export function FilmStills({ task, refresh, plain = false, retry: allowRetry = t
           <span className="still-number" aria-hidden>{index + 1} / {count}</span>
         </button>)}
       </div>
-      {count > limit && <Button className="stills-more" aria-expanded={expanded} aria-controls={gridId}
+      {!showAll && count > limit && <Button className="stills-more" aria-expanded={expanded} aria-controls={gridId}
         onClick={() => setExpanded(value => !value)}>
         {expanded ? <><ChevronUp size={15} aria-hidden />收起剧照</> : <><ChevronDown size={15} aria-hidden />展开其余 {count - shown} 张</>}
       </Button>}
     </> : <p>暂无剧照。</p>}
-    {allowRetry && (task.image_retry_available || task.image_retry_running) && <Button disabled={retry.isPending || task.image_retry_running}
+    {canRetry && (task.image_retry_available || task.image_retry_running) && <Button disabled={retry.isPending || task.image_retry_running}
       onClick={() => retry.mutate()}>{task.image_retry_running ? '正在重试图片…' : '重试失败图片'}</Button>}
-    {allowRetry && retry.isError && <p className="error-text" role="alert">{errorMessage(retry.error)}</p>}
+    {canRetry && retry.isError && <p className="error-text" role="alert">{errorMessage(retry.error)}</p>}
     {still !== undefined && <Modal title={stillTitle(still, count)} className="still-modal" onClose={() => setStill(undefined)}>
       <div className="lightbox still-lightbox-stage" data-still={still + 1}>
         <StillImage key={still} src={artwork(task, 'fanart', still)} alt={stillTitle(still, count)} />
