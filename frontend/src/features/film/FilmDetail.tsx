@@ -9,6 +9,7 @@ import { useApi } from '../../query';
 import type { ImageSearchVersion, Task } from '../../types';
 import { Button, Facts, SyncPanel, artwork, filmRoute, list, metadata, stateLabel, title } from '../../ui';
 import { FilmStills } from './FilmStills';
+import { nfoLabel } from './nfo';
 import './film-detail.css';
 
 const playbackLabel = (link: { name: string; item?: string }) => link.item ? `${link.name} · ${link.item}` : link.name;
@@ -50,13 +51,6 @@ function FilmBackdrop({ task }: { task: Task }) {
   if (failed) return null;
   return <img data-artwork src={artwork(task, 'cover', 0, true)} alt="" loading="lazy"
     decoding="async" onError={() => setFailed(true)} />;
-}
-
-function reportedNfo(task: Task) {
-  if (task.availability?.nfo === false) return '索引报告缺少 NFO';
-  const file = task.file_organizer?.generated_files?.find(value => /\.nfo$/i.test(value));
-  if (file) return `任务报告已生成 · ${file}`;
-  return task.availability?.nfo ? '索引报告已存在' : '无 NFO 记录';
 }
 
 export function FilmDetail({ task, refresh, versions = [] }: {
@@ -186,7 +180,7 @@ export function FilmDetail({ task, refresh, versions = [] }: {
               {folder && <Button onClick={() => void copyPath(folder)}><Copy size={15} aria-hidden />复制文件夹路径</Button>}
             </div>
             {copy && <p role="status">{copy}</p>}
-            <Facts values={[['NFO', reportedNfo(task)], ['整理目录', folder]]} />
+            <Facts values={[['NFO', nfoLabel(task)], ['整理目录', folder]]} />
             {playback.isError && <p className="error-text">播放诊断：{errorMessage(playback.error)}</p>}
             {managementOpen && <SyncPanel />}
           </div>

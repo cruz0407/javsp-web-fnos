@@ -18,6 +18,7 @@ export type Task = {
   google_cover_search_running?: boolean;
   progress?: { metadata?: Metadata; output?: { save_dir?: string }; images?: ArtworkProgress };
   availability?: { nfo?: boolean };
+  nfo_status?: 'present' | 'missing' | 'unknown'; nfo_file?: string;
   file_organizer?: { generated_files?: string[]; organized_files?: string[] };
   scan?: { message?: string; created_tasks?: number; decisions?: Decision[] };
   error?: string; incremental_reason?: string; log_entries?: { message: string; detail?: string }[]; log_tail?: string[];
