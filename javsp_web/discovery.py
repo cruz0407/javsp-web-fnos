@@ -35,6 +35,12 @@ class RankingSelectionError(SourceError):
     pass
 
 
+def normalize_actor_name(value):
+    if not isinstance(value, str):
+        return ''
+    return unicodedata.normalize('NFKC', value).strip()
+
+
 def normalize_code(value):
     if not isinstance(value, str):
         return None
@@ -174,6 +180,29 @@ def parse_fc2(content):
     if not rows:
         raise SourceError('FC2 未返回可识别的作品排行榜')
     return _unique(sorted(rows, key=lambda row: row['rank']))
+
+
+def parse_javdb_actors(content):
+    """Parse JavDB actor search results; the actor-box class wraps the link."""
+    page = document(content)
+    containers = page.xpath('//*[@id="actors"]')
+    if not containers:
+        if page.xpath('//form[contains(@action, "/login") or contains(@action, "/auth")]') or \
+                page.xpath('//script[contains(., "challenge-platform")]'):
+            raise SourceError('JavDB 要求登录或浏览器验证，当前无法读取公开演员搜索')
+        raise SourceError('JavDB 未返回演员搜索结果页面')
+    container = containers[0]
+    links = container.xpath(f'.//a[starts-with(@href, "/actors/")][ancestor-or-self::*[{has_class("actor-box")}]]')
+    items = {}
+    for link in links:
+        path = urlsplit(link.get('href', '')).path
+        actor_id = path.removeprefix('/actors/').strip('/')
+        label = link.xpath('normalize-space(.//strong)') or link.xpath('normalize-space(.)')
+        if ACTOR_ID.fullmatch(actor_id) and label:
+            items.setdefault(actor_id, {'id': actor_id, 'name': label, 'url': JAVDB + path})
+    if not items and not container.xpath(f'.//*[{has_class("empty-message")}]'):
+        raise SourceError('JavDB 演员搜索页面结构改变或没有可识别的演员')
+    return list(items.values())
 
 
 def ranking_url(source, period):
@@ -376,29 +405,29 @@ class WebCatalog:
                  'cover': _safe_cover(url, property_value('og:image'), image_domain)}]
 
     def actors(self, query):
+        query = normalize_actor_name(query)
+        if not query:
+            return []
         groups = storage._read_json(self.alias_file, {})
-        canonical = [name for name, aliases in groups.items() if query == name or query in aliases]
+        canonical = [name for name, aliases in groups.items()
+                     if query == normalize_actor_name(name)
+                     or any(query == normalize_actor_name(alias) for alias in aliases)]
         if len(canonical) > 1:
             raise ValueError('这个别名指向多人，请搜索各自的演员名或输入 JavDB 演员链接')
-        names = list(dict.fromkeys((canonical[0], query))) if canonical else [query]
+        names = [normalize_actor_name(canonical[0])] if canonical else []
+        names = list(dict.fromkeys(name for name in (*names, query) if name))
         items = {}
         for name in names:
-            page = self._search(name, 'actor')
-            links = page.xpath(f'//a[{has_class("actor-box")}][starts-with(@href, "/actors/")]')
-            if not links and not page.xpath(f'//*[{has_class("empty-message")}]'):
-                raise SourceError('JavDB 演员搜索页面缺少可识别的结果')
-            for link in links:
-                href = link.get('href')
-                actor_id = href.removeprefix('/actors/')
-                label = link.xpath('normalize-space(.)')
-                if ACTOR_ID.fullmatch(actor_id) and label:
-                    items.setdefault(actor_id, {'id': actor_id, 'name': label, 'url': JAVDB + href})
+            url = JAVDB + '/search?' + urlencode({'q': name, 'f': 'actor', 'locale': 'zh'})
+            for item in parse_javdb_actors(self.fetch(url)):
+                items.setdefault(item['id'], item)
         return list(items.values())
 
     def actor(self, actor_id):
         url = JAVDB + '/actors/' + actor_id
         page = document(self.fetch(url + '?locale=zh&vst=1'))
-        name = page.xpath(f'normalize-space(//h2//span[{has_class("actor-section-name")}])')
+        label = page.xpath(f'normalize-space(//h2//span[{has_class("actor-section-name")}])')
+        name = next((part.strip() for part in re.split(r'[,，]', label) if part.strip()), '')
         if not name:
             raise SourceError('JavDB 未返回该演员的身份信息')
         return {'id': actor_id, 'name': name, 'url': url}, _javdb_movies(page)

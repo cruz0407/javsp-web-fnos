@@ -81,7 +81,9 @@ class Subscriptions:
         enabled = self.plugin_host.enabled('actor_movies')
         if not enabled:
             return [], {}, []
-        name = row['name']
+        # Older records may keep JavDB's comma-separated alias label; the
+        # plugin contract expects one unambiguous display name.
+        name = row['name'].split(',')[0].split('，')[0].strip() or row['name']
         groups = storage._read_json(self.catalog.alias_file, {})
         matches = [(primary, aliases) for primary, aliases in groups.items() if name == primary or name in aliases]
         aliases = []
