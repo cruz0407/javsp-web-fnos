@@ -1,9 +1,17 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
+const { mkdir } = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '../frontend/node_modules/playwright');
 
 const root = path.resolve(__dirname, '..');
+const shots = process.env.NEXT_SCHEDULE_EDITOR_SCREENSHOTS && path.resolve(root, process.env.NEXT_SCHEDULE_EDITOR_SCREENSHOTS);
+
+async function shot(page, name) {
+  if (!shots) return;
+  await mkdir(shots, { recursive: true });
+  await page.screenshot({ path: path.join(shots, `${name}.png`), animations: 'disabled' });
+}
 
 async function start(port) {
   const url = `http://127.0.0.1:${port}`;
@@ -148,6 +156,44 @@ function failPresets(page) {
     assert.equal(await rules(page).count(), 1, 'editing does not duplicate the rule');
     assert.match(await rules(page).first().innerText(), /规则B/);
 
+    // Manual runs use the server reason for empty, skipped, and successful results.
+    const runResults = [
+      { count: 0, skipped: false, message: '未发现符合条件的影片，已跳过本次运行' },
+      { count: 0, skipped: true, message: '上一次定时刮削尚未完成，已跳过本次运行' },
+      { count: 3, skipped: false, message: '已创建 3 个任务' },
+    ];
+    let runIndex = 0;
+    await page.route('**/api/auto-scrape-schedules/*/run', route => {
+      if (!/\/api\/auto-scrape-schedules\/[^/]+\/run$/.test(new URL(route.request().url()).pathname)) return route.continue();
+      const payload = { schedule_id: 'preview', run_id: `run-${runIndex}`, task_ids: [], ...runResults[Math.min(runIndex, runResults.length - 1)] };
+      runIndex += 1;
+      return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify(payload) });
+    });
+    await rules(page).first().getByRole('button', { name: /规则B/ }).click();
+    const runButton = page.getByRole('button', { name: '立即运行', exact: true });
+    const runRefresh = () => page.waitForRequest(request => new URL(request.url()).pathname === '/api/auto-scrape-schedules' && request.method() === 'GET');
+
+    const emptyRefresh = runRefresh();
+    await runButton.click();
+    await emptyRefresh;
+    await page.getByRole('status').filter({ hasText: '未发现符合条件的影片，已跳过本次运行' }).waitFor();
+    assert.equal(await page.getByText('已创建 0 个任务', { exact: false }).count(), 0, 'empty run does not show a zero count');
+    await shot(page, 'desktop-run-empty');
+
+    const skippedRefresh = runRefresh();
+    await runButton.click();
+    await skippedRefresh;
+    await page.getByRole('status').filter({ hasText: '上一次定时刮削尚未完成，已跳过本次运行' }).waitFor();
+    assert.equal(await page.getByText('已创建 0 个任务', { exact: false }).count(), 0, 'skipped run does not show a zero count');
+    await shot(page, 'desktop-run-skipped');
+
+    const createdRefresh = runRefresh();
+    await runButton.click();
+    await createdRefresh;
+    await page.getByRole('status').filter({ hasText: '已创建 3 个任务。' }).waitFor();
+    await shot(page, 'desktop-run-success');
+    await page.getByRole('button', { name: '取消编辑', exact: true }).click();
+
     // Desktop has no horizontal overflow while open.
     await newButton(page).click();
     await editor(page).waitFor();
@@ -182,7 +228,19 @@ function failPresets(page) {
     assert.equal((await mobileUpdated).postDataJSON().preset_id, shownMobilePreset, 'mobile update submits the shown preset');
     await mobile.getByRole('status').filter({ hasText: '定时同步规则已保存。' }).waitFor();
     assert.match(await rules(mobile).first().innerText(), /规则C/);
-    console.log('mobile: preset failure/retry, existing rule preset, save payload, layout passed');
+
+    // Mobile run feedback keeps the server reason and fits the viewport.
+    await mobile.route('**/api/auto-scrape-schedules/*/run', route => route.fulfill({
+      status: 202, contentType: 'application/json',
+      body: JSON.stringify({ schedule_id: 'preview', run_id: 'run-mobile', task_ids: [], count: 0, skipped: false, message: '未发现符合条件的影片，已跳过本次运行' }),
+    }));
+    await rules(mobile).first().getByRole('button', { name: /规则C/ }).click();
+    await mobile.getByRole('button', { name: '立即运行', exact: true }).click();
+    await mobile.getByRole('status').filter({ hasText: '未发现符合条件的影片，已跳过本次运行' }).waitFor();
+    assert.equal(await mobile.getByText('已创建 0 个任务', { exact: false }).count(), 0);
+    assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth) <= 390, 'mobile run feedback overflow');
+    await shot(mobile, 'mobile-run-empty');
+    console.log('mobile: preset failure/retry, existing rule preset, save payload, run reason, layout passed');
     await mobile.close();
 
     // Desktop with an empty preset list: no blind save for new or existing rules.

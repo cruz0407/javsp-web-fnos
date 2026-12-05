@@ -6,6 +6,7 @@ import { useApi } from '../../query';
 import { Button, Failure, State } from '../../ui';
 import { PathBrowser } from '../../organize/PathBrowser';
 import { Confirm } from '../settings/controls';
+import { scheduleRunMessage } from './schedule';
 
 type Run = { id?: string; started_at?: string; finished_at?: string; result?: string; counts?: Record<string, number> };
 type Schedule = {
@@ -81,7 +82,7 @@ export function ScheduleSync() {
     try {
       const result = await request<{ count: number; skipped: boolean; message: string }>(`/api/auto-scrape-schedules/${encodeURIComponent(item.id)}/run`, { method: 'POST' });
       await query.refetch();
-      setMessage(result.skipped ? `本次已跳过：${result.message}` : `已创建 ${result.count} 个任务。`);
+      setMessage(scheduleRunMessage(result));
     } catch (error) { setMessage(errorMessage(error)); }
     finally { setBusy(false); }
   }
