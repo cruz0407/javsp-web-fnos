@@ -2,10 +2,10 @@
 
 ## 基线与分支
 
-- 基线：`main` `357f9102a85cab4cf9276e12cdb3c91098543e56`（已合入插件管理）。
+- 基线：`main` `944637b8025d2f782b880ba2b66ef043fd4db9d1`（已回退插件合并）。
 - 安全修复分支：`fix/plugin-config-redaction`。
 - 功能提交：`5470134ff3c2969ad57d135649d1968e1b158e11`（已合入 main）。
-- 安全修复提交：以 worker_done 回传的远端 SHA 为准。
+- 安全修复提交：`5c488186a311f48878fc1fe00c4bd73237ad5b3e`。
 - 未部署。
 
 ## 实现
@@ -167,7 +167,7 @@
 
 ```text
 python -m pytest -q tests/test_sakura_plugin_api.py tests/test_sakura_plugins.py tests/test_sakura_artwork.py tests/test_discovery_subscriptions.py tests/test_core_pipeline.py
-41 passed, 4 skipped, 16 subtests passed
+42 passed, 4 skipped, 16 subtests passed
 ```
 
 覆盖：
@@ -189,7 +189,7 @@ python -m pytest -q tests/test_sakura_plugin_api.py tests/test_sakura_plugins.py
 ```text
 cd frontend && npm run typecheck   # 通过
 cd frontend && npm run build       # 通过
-cd frontend && npm test            # 52 passed
+cd frontend && npm test            # 54 passed
 ```
 
 ### 浏览器
@@ -224,15 +224,15 @@ node tests/next_preview_browser.cjs
 当前工作区没有 Docker CLI（`docker: command not found`），未构建镜像。功能提交对应建议镜像标签：
 
 ```text
-javsp-web-fnos:feat-sakuramedia-plugin-settings-5470134
+javsp-web-fnos:fix-plugin-config-redaction-5c48818
 ```
 
 构建命令：
 
 ```text
 docker build \
-  --build-arg JAVSP_WEB_RELEASE_COMMIT=5470134ff3c2969ad57d135649d1968e1b158e11 \
-  -t javsp-web-fnos:feat-sakuramedia-plugin-settings-5470134 .
+  --build-arg JAVSP_WEB_RELEASE_COMMIT=5c488186a311f48878fc1fe00c4bd73237ad5b3e \
+  -t javsp-web-fnos:fix-plugin-config-redaction-5c48818 .
 ```
 
 未验证：
