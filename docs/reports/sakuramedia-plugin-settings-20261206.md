@@ -3,7 +3,8 @@
 ## 基线与分支
 
 - 基线：`main` `944637b8025d2f782b880ba2b66ef043fd4db9d1`（已回退插件合并）。
-- 安全修复分支：`fix/plugin-config-redaction`。
+- 安全修复分支：`fix/plugin-config-redaction-v2`。
+- 安全修复分支头：`7b79ad5e4b1702f6a3db6de9f84bacf3b0f362cf`。
 - 功能提交：`5470134ff3c2969ad57d135649d1968e1b158e11`（已合入 main）。
 - 安全修复提交：`5c488186a311f48878fc1fe00c4bd73237ad5b3e`。
 - 未部署。
