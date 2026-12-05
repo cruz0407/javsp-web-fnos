@@ -232,7 +232,7 @@ def test_actor_sync_persists_results_and_checkpoint_with_stable_identity(host, t
     catalog.alias_file = aliases
     ledger = tmp_path / 'subscriptions.json'
     subscriptions = Subscriptions(ledger, catalog, plugin_host=host)
-    row = subscriptions.create('actor', 'A1', 'Actor')
+    row = subscriptions.create('actor', 'A1', 'Actor, Alias')
     subscriptions.enqueue().result(timeout=10)
     current = json.loads(ledger.read_text(encoding='utf8'))[row['id']]
     assert {item['code'] for item in current['items']} == {'TEST-001', 'TEST-003'}

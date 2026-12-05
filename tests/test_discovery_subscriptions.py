@@ -28,6 +28,15 @@ def board(*items):
     return '<html><h3 class="main-title">Rankings</h3><div class="movie-list">' + ''.join(items) + '</div></html>'
 
 
+def actor_search(*actors):
+    cards = ''.join(
+        f'<div class="box actor-box"><a href="/actors/{key}" title="{name}, {name}"><figure class="image">'
+        f'<img class="avatar" src="https://c0.jdbstatic.com/avatars/av/{key}.jpg"></figure><strong>{name}</strong></a></div>'
+        for key, name in actors)
+    return ('<html><h2 class="section-title">Search</h2><div id="actors" class="actors">'
+            + (cards or '<div class="empty-message">暫無內容</div>') + '</div></html>')
+
+
 class DiscoveryRankingTest(unittest.TestCase):
     def test_strict_identity_and_rank_positions_survive_invalid_rows_and_duplicates(self):
         invalid = movie('ABC-001 extra', 'Invalid', 'bad')
@@ -144,7 +153,7 @@ class SubscriptionApiTest(unittest.TestCase):
         from urllib.parse import parse_qs, urlsplit
         parsed = urlsplit(url)
         if parsed.path == '/search':
-            return self.pages.get(parse_qs(parsed.query)['q'][0], '<h2 class="section-title">Search</h2><div class="empty-message">No content yet</div>')
+            return self.pages.get(parse_qs(parsed.query)['q'][0], actor_search())
         if parsed.path in self.pages:
             return self.pages[parsed.path]
         raise discovery.SourceError('HTTP 404', 404)
@@ -212,16 +221,23 @@ class SubscriptionApiTest(unittest.TestCase):
         alias_file = Path(self.temp.name) / 'aliases.json'
         alias_file.write_text('{"Canonical": ["Alias"], "Other": ["Ambiguous"], "Third": ["Ambiguous"]}', encoding='utf8')
         self.fetch.alias_file = alias_file
-        self.pages['Canonical'] = '<h2 class="section-title">Search</h2>' + ''.join(
-            f'<a class="box actor-box" href="/actors/{key}">Canonical</a>' for key in ('A1', 'B2'))
+        self.pages['Canonical'] = actor_search(('A1', 'Canonical'), ('B2', 'Canonical'))
         for key in ('A1', 'B2'):
-            self.pages[f'/actors/{key}'] = '<h2><span class="actor-section-name">Canonical</span></h2>' + board(movie(f'ABC-00{1 if key == "A1" else 2}', 'Catalog item', key))
+            label = 'Canonical, Alias' if key == 'A1' else 'Canonical'
+            self.pages[f'/actors/{key}'] = f'<h2><span class="actor-section-name">{label}</span></h2>' + board(movie(f'ABC-00{1 if key == "A1" else 2}', 'Catalog item', key))
         self.assertEqual(self.client.get('/api/subscriptions/actors', params={'query': 'Alias'}).status_code, 200)
         candidates = self.client.get('/api/subscriptions/actors', params={'query': 'Alias'}).json()['items']
-        self.assertEqual([row['id'] for row in candidates], ['A1', 'B2'])
+        self.assertEqual([(row['id'], row['name']) for row in candidates], [('A1', 'Canonical'), ('B2', 'Canonical')])
+        self.assertEqual([row['id'] for row in self.client.get('/api/subscriptions/actors', params={'query': ' Ａｌｉａｓ '}).json()['items']],
+                         ['A1', 'B2'])
+        self.assertEqual(self.client.get('/api/subscriptions/actors', params={'query': 'Nobody'}).json()['items'], [])
+        self.pages['Broken'] = '<html><body>Sign in</body></html>'
+        self.assertEqual(self.client.get('/api/subscriptions/actors', params={'query': 'Broken'}).status_code, 502)
         self.assertEqual(self.client.get('/api/subscriptions/actors', params={'query': 'Ambiguous'}).status_code, 422)
         for key in ('A1', 'B2'):
-            self.assertEqual(self.client.post('/api/subscriptions', json={'kind': 'actor', 'value': key}).status_code, 201)
+            created = self.client.post('/api/subscriptions', json={'kind': 'actor', 'value': key})
+            self.assertEqual(created.status_code, 201)
+            self.assertEqual(created.json()['name'], 'Canonical')
         self.assertEqual(self.client.post('/api/subscriptions', json={'kind': 'actor', 'value': 'A1'}).status_code, 409)
         self.assertEqual(self.client.post('/api/subscriptions', json={'kind': 'actor', 'value': 'Canonical'}).status_code, 422)
         self.store.enqueue(due_only=True).result(timeout=3)
