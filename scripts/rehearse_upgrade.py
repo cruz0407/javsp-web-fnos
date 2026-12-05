@@ -287,7 +287,7 @@ def rehearse(base, old, new):
             assert sibling.port != client.port
             check_history(sibling, media, media_path)
             recovered = wait_for(lambda: sibling.request(f'/api/tasks/{SCAN}'), lambda row: row['status'] == 'failed')
-            assert recovered['recovery_count'] == 1
+            assert recovered['recovery_count'] == 1, recovered
             assert any('服务重启，正在重新排队' in line for line in recovered['log_tail'])
             assert recovered['error'], recovered
         migrated = task_rows(legacy_copy)
