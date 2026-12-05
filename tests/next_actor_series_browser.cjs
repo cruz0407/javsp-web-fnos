@@ -164,8 +164,8 @@ async function verify(browser, live, size, viewport) {
 
     await page.goto(`${live.url}/next#/film/preview-002`);
     await page.getByRole('heading', { name: '海岸放映室', exact: true }).waitFor();
-    const seriesLink = page.locator('.film-series a');
-    await seriesLink.getByText(seriesA, { exact: true }).waitFor();
+    const seriesLink = page.locator('.film-code-link');
+    await seriesLink.getByText('CJOD-522', { exact: true }).waitFor();
     const linkParams = new URLSearchParams((await seriesLink.getAttribute('href')).split('?')[1]);
     assert.equal(linkParams.get('by'), 'series');
     assert.equal(linkParams.get('group'), seriesA);
@@ -195,8 +195,8 @@ async function verify(browser, live, size, viewport) {
 
     await page.goto(`${live.url}/next#/film/preview-003`);
     await page.getByRole('heading', { name: '纸上月球', exact: true }).waitFor();
-    const similarLink = page.locator('.film-series a');
-    await similarLink.getByText(seriesB, { exact: true }).waitFor();
+    const similarLink = page.locator('.film-code-link');
+    await similarLink.getByText('CJODE-003', { exact: true }).waitFor();
     const similarParams = new URLSearchParams((await similarLink.getAttribute('href')).split('?')[1]);
     assert.equal(similarParams.get('group'), seriesB);
     await similarLink.click();

@@ -1,7 +1,5 @@
 import { useRef, useState } from 'react';
-import {
-  ArrowLeft, ChevronRight, Copy, ImageOff, Images, Play, RefreshCw, Settings2, Star, Users,
-} from 'lucide-react';
+import { ArrowLeft, Copy, ImageOff, Play, Star } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { ApiError, errorMessage, httpLink, sessionExpired, taskUrl } from '../../api';
 import { actressRoutes, seriesPrefix, seriesRoute } from '../../library-url';
@@ -49,7 +47,7 @@ function FilmCover({ task }: { task: Task }) {
 function FilmBackdrop({ task }: { task: Task }) {
   const [failed, setFailed] = useState(false);
   if (failed) return null;
-  return <img data-artwork src={artwork(task, 'cover', 0, true)} alt="" loading="lazy"
+  return <img data-artwork src={artwork(task, 'fanart', 0)} alt="" loading="eager"
     decoding="async" onError={() => setFailed(true)} />;
 }
 
@@ -61,8 +59,6 @@ export function FilmDetail({ task, refresh, versions = [] }: {
   const [copy, setCopy] = useState('');
   const [managementOpen, setManagementOpen] = useState(false);
   const management = useRef<HTMLDetailsElement | null>(null);
-  const facts = useRef<HTMLElement | null>(null);
-  const stills = useRef<HTMLElement | null>(null);
   const folder = task.progress?.output?.save_dir;
   const series = seriesPrefix(meta.dvdid);
   const seriesLink = seriesRoute(meta.dvdid);
@@ -70,7 +66,6 @@ export function FilmDetail({ task, refresh, versions = [] }: {
   const genres = [...new Set(list(meta.tags || meta.genre).map(value => value.trim()).filter(Boolean))];
   const score = meta.score === undefined || meta.score === null || meta.score === '' ? '' : String(meta.score);
   const duration = elapsed(meta.duration);
-  const scrollBehavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
   const playback = useApi<{ links: { name: string; url: string; item?: string }[] }>(`${taskUrl(task.id)}/playback`);
   const links = playback.data?.links.flatMap(link => {
     const url = httpLink(link.url);
@@ -80,12 +75,6 @@ export function FilmDetail({ task, refresh, versions = [] }: {
   async function copyPath(value: string) {
     try { await navigator.clipboard.writeText(value); setCopy('已复制文件夹路径。'); }
     catch { setCopy('无法访问剪贴板，请手动复制目录。'); }
-  }
-  function openManagement() {
-    const element = management.current;
-    if (!element) return;
-    element.open = true;
-    element.scrollIntoView({ block: 'center', behavior: scrollBehavior });
   }
   return <article className="film-detail">
     <div className="film-backdrop film-detail-backdrop" aria-hidden>
@@ -112,14 +101,6 @@ export function FilmDetail({ task, refresh, versions = [] }: {
             <Play size={18} fill="currentColor" aria-hidden /><span>{links.length > 1 ? link.name : '播放'}</span>
           </a>)}
           {noLinks && <p className="film-note" role="status">未找到可用的外部播放入口。</p>}
-          <div className="film-tools" role="group" aria-label="详情操作">
-            <button type="button" aria-label="查看演员" title="查看演员" onClick={() => facts.current?.scrollIntoView({ block: 'start', behavior: scrollBehavior })}><Users size={18} aria-hidden /></button>
-            <button type="button" aria-label="查看剧照" title="查看剧照" onClick={() => stills.current?.scrollIntoView({ block: 'start', behavior: scrollBehavior })}><Images size={18} aria-hidden /></button>
-            <button type="button" aria-label="管理与诊断" title="管理与诊断" onClick={openManagement}><Settings2 size={18} aria-hidden /></button>
-            <button type="button" aria-label="刷新详情" title="刷新详情" onClick={() => void refresh()}><RefreshCw size={18} aria-hidden /></button>
-            {folder && <button type="button" aria-label="复制文件夹路径" title="复制文件夹路径" onClick={() => void copyPath(folder)}><Copy size={18} aria-hidden /></button>}
-          </div>
-          {copy && <p className="film-note" role="status">{copy}</p>}
         </div>
         <div className="film-detail-meta">
           <div className="chips">
@@ -133,14 +114,11 @@ export function FilmDetail({ task, refresh, versions = [] }: {
             {meta.producer && <span>制作 {meta.producer}</span>}
             {meta.director && <span>导演 {meta.director}</span>}
           </div>
-          {seriesLink && <Link className="film-series-card" to={seriesLink} title={`系列：${series}`}>
-            <span className="film-series-card-name">系列 · {series}</span><ChevronRight size={16} aria-hidden />
-          </Link>}
           {genres.length > 0 && <div className="film-tags">{genres.map(genre => <span key={genre}>{genre}</span>)}</div>}
         </div>
       </div>
       <div className="film-detail-body">
-        <section className="film-detail-stills" ref={stills} aria-label="剧照区">
+        <section className="film-detail-stills" aria-label="剧照区">
           <FilmStills task={task} refresh={refresh} />
         </section>
         <section className="film-detail-section" aria-labelledby="film-summary">
@@ -152,18 +130,18 @@ export function FilmDetail({ task, refresh, versions = [] }: {
           <div className="film-versions">{versions.map(version => <Link key={version.film_id}
             to={filmRoute(version.film_id)} state={location.state}>{version.title} · {version.file_label}</Link>)}</div>
         </section>}
-        <section className="film-detail-section" ref={facts} aria-labelledby="film-facts">
+        <section className="film-detail-section" aria-labelledby="film-facts">
           <h2 id="film-facts">影片资料</h2>
           <dl className="film-facts">
-            {meta.dvdid && <div><dt>番号</dt><dd>{meta.dvdid}</dd></div>}
+            {meta.dvdid && <div><dt>番号</dt><dd>{seriesLink
+              ? <Link className="film-code-link" to={seriesLink} title={`进入系列：${series}`}>{meta.dvdid}</Link>
+              : meta.dvdid}</dd></div>}
             <div><dt>演员{actresses.length > 4 ? `（${actresses.length}）` : ''}</dt>
               <dd className="film-actresses" aria-label="演员">
                 {actresses.length > 0 ? actresses.map(actor => <Link key={actor.key} to={actor.route}>{actor.name}</Link>) : '未记录'}
               </dd>
             </div>
-            <div><dt>系列</dt><dd>{seriesLink
-              ? <span className="film-series"><Link to={seriesLink}>{series}</Link></span>
-              : '未记录'}</dd></div>
+            <div><dt>系列</dt><dd>{series || '未记录'}</dd></div>
             <div><dt>发行日期</dt><dd>{meta.publish_date || '未记录'}</dd></div>
             <div><dt>制作商</dt><dd>{meta.producer || '未记录'}</dd></div>
             <div><dt>发行商</dt><dd>{meta.publisher || '未记录'}</dd></div>

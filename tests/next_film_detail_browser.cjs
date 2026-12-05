@@ -65,7 +65,7 @@ async function layout(page) {
       stills: box('.film-detail-stills .stills'),
       facts: box('.film-facts'),
       stillDisplay: getComputedStyle(document.querySelector('.film-detail-stills .stills')).display,
-      seriesCount: document.querySelectorAll('.film-series').length,
+      seriesCount: document.querySelectorAll('.film-code-link').length,
       ratingCount: document.querySelectorAll('.film-rating').length,
       actorLinks: [...document.querySelectorAll('.film-actresses a')].map(link => link.textContent),
       backdropFilter: getComputedStyle(document.querySelector('.film-backdrop img')).filter,
@@ -150,9 +150,26 @@ async function verifyStillSwitch(browser, live, size, viewport, records) {
     assert.equal(layoutResult.stillDisplay, 'flex', `${size}: stills are a horizontal row`);
     assert.ok(layoutResult.hero.h >= 260, `${size}: hero is substantial`);
     assert.deepEqual(layoutResult.actorLinks, ['纪舟']);
-    assert.equal(layoutResult.seriesCount, 1, `${size}: one series link group`);
+    assert.equal(layoutResult.seriesCount, 1, `${size}: the film number is the only series entry`);
     assert.equal(layoutResult.ratingCount, 1, `${size}: real score renders one rating`);
-    assert.match(layoutResult.backdropFilter, /blur\(42px\)/, `${size}: cover backdrop is blurred`);
+    assert.match(layoutResult.backdropFilter, /blur\(42px\)/, `${size}: fanart backdrop is blurred`);
+    assert.equal(await page.locator('.film-tools').count(), 0, `${size}: film-tools bar removed`);
+    assert.equal(await page.locator('.film-series-card').count(), 0, `${size}: top series card removed`);
+    const backdrop = page.locator('.film-backdrop img');
+    await backdrop.waitFor();
+    assert.match(await backdrop.getAttribute('src'), /\/fanart\/0\?/, `${size}: backdrop requests fanart`);
+    assert.doesNotMatch(await backdrop.getAttribute('src'), /\/cover\//, `${size}: backdrop is not the poster`);
+    const sizes = await page.evaluate(async () => {
+      const decode = async selector => {
+        const image = document.querySelector(selector);
+        await image.decode();
+        return [image.naturalWidth, image.naturalHeight];
+      };
+      return { backdrop: await decode('.film-backdrop img'), cover: await decode('.film-artwork img') };
+    });
+    assert.deepEqual(sizes.backdrop, [1200, 675], `${size}: backdrop decodes the fanart fixture`);
+    assert.equal(sizes.cover[0], 360, `${size}: cover decodes the poster thumbnail`);
+    assert.notDeepEqual(sizes.backdrop, sizes.cover, `${size}: poster and fanart fixtures differ`);
     if (desktop) {
       assert.ok(layoutResult.actions.x + layoutResult.actions.w < layoutResult.meta.x, 'desktop: actions sit left of metadata');
       assert.ok(layoutResult.actions.y === layoutResult.meta.y, 'desktop: actions and metadata share a row');
@@ -163,8 +180,8 @@ async function verifyStillSwitch(browser, live, size, viewport, records) {
     await shot(page, size, 'detail', viewport);
     if (output) await page.screenshot({ path: path.join(output, `${size}-detail-full.png`), fullPage: true, animations: 'disabled' });
 
-    const seriesLink = page.locator('.film-series a');
-    await seriesLink.getByText('CJOD', { exact: true }).waitFor();
+    const seriesLink = page.locator('.film-code-link');
+    await seriesLink.getByText('CJOD-522', { exact: true }).waitFor();
     assert.match(await seriesLink.getAttribute('href'), /by=series/);
     const actressLink = page.locator('.film-actresses a').first();
     assert.match(await actressLink.getAttribute('href'), /by=actress/);
