@@ -114,10 +114,11 @@ async function checkEmpty(browser, fixture) {
     await page.getByRole('button', { name: '重试', exact: true }).click();
     await page.getByText('暂无刮削任务', { exact: true }).waitFor();
     await page.getByLabel('源路径').fill(path.join(fixture.folder, 'not-mounted'));
-    await page.getByRole('button', { name: '检查路径' }).click();
-    await page.getByRole('heading', { name: '路径检查失败' }).waitFor();
-    assert.equal(await page.getByRole('button', { name: '确认并提交' }).isDisabled(), true);
-    console.log('空状态、未登录、状态及任务请求失败重试、路径检查失败通过');
+    await page.getByRole('button', { name: '提交扫描', exact: true }).click();
+    const feedback = page.getByRole('region', { name: '本次扫描' });
+    await feedback.waitFor();
+    await feedback.getByText(/输入路径不存在/).waitFor();
+    console.log('空状态、未登录、状态及任务请求失败重试、后台路径失败通过');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 }
@@ -230,26 +231,23 @@ async function verify(browser, fixture, size) {
       await page.getByText('指定文件清单（可选）').click();
       const selection = path.join(media, 'DEMO-001.mp4');
       await page.getByLabel('一个绝对路径一行').fill(selection);
-      await page.getByRole('button', { name: '检查路径' }).click();
-      await page.getByText('NFO 有效且对应影片，所需图片完整，跳过').waitFor();
-      const scan = page.getByRole('button', { name: '确认并提交' });
-      await scan.click();
-      await page.getByRole('dialog').getByRole('button', { name: '取消' }).click();
-      await scan.click();
       const submitted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks' && response.request().method() === 'POST');
-      await page.getByRole('button', { name: '提交扫描' }).click();
+      await page.getByRole('button', { name: '提交扫描', exact: true }).click();
       const response = await submitted;
       assert.equal(response.status(), 202);
       assert.equal(response.request().postDataJSON().skip_scraped, true);
       assert.deepEqual(response.request().postDataJSON().input_files, [selection]);
       const { tasks: [accepted] } = await response.json();
-      try { await page.getByText('智能检查完成，没有需要自动处理的影片：已完成 1。待检查项请查看原因；不会自动覆盖。', { exact: true }).waitFor(); }
+      await page.getByRole('region', { name: '本次扫描' }).waitFor();
+      assert.equal(new URL(page.url()).hash, '#/scrape');
+      const feedback = page.getByRole('region', { name: '本次扫描' });
+      try { await feedback.getByText('智能检查完成，没有需要自动处理的影片：已完成 1。待检查项请查看原因；不会自动覆盖。', { exact: true }).waitFor(); }
       catch (error) {
         const current = await page.request.get(new URL(`/api/tasks/${accepted.id}`, fixture.url).href);
         const task = await current.json();
         throw new Error(JSON.stringify({ status: task.status, error: task.error, message: task.scan?.message }), { cause: error });
       }
-      await page.getByText('创建 0 个子任务').waitFor();
+      await page.locator('#workbench-task-detail').getByText('创建 0 个子任务').waitFor();
       assert.deepEqual(await readFile(nfo), before);
     }
     assert.deepEqual(errors, []);

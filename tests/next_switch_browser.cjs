@@ -80,7 +80,7 @@ async function verify(browser, live, size, viewport) {
     assert.equal(index.headers().location, '/');
     await page.goto(`${live.url}/#/organize`);
     await heading('整理与刮削').waitFor();
-    await page.getByRole('heading', { name: '新建与检查', exact: true }).waitFor();
+    await page.getByRole('heading', { name: '新建扫描', exact: true }).waitFor();
     await page.getByLabel('源路径').waitFor();
     await shot('workbench-new');
     await page.goto(`${live.url}/#/scrape?tab=tasks`);
