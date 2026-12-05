@@ -66,11 +66,9 @@ export default function Workbench({ canManage = false }: { canManage?: boolean }
         <section className="workbench-section" id="workbench-tasks" aria-labelledby="workbench-tasks-title">
           <header className="workbench-section-head"><span className="workbench-step" aria-hidden="true">{canManage ? 3 : 2}</span>
             <div><h2 id="workbench-tasks-title">任务与进度</h2><p>提交的扫描会出现在本次扫描卡片中，列表可原地切换任务详情，查看实时日志、扫描判断与失败原因。</p></div></header>
-          <div className={`workbench-tasks-layout${selected ? ' has-detail' : ''}`}>
-            <div className="workbench-task-list">
-              {submission && <ScanFeedback submission={submission} selected={selected} onSelect={select} />}
-              <ScrapeQueue inspected={selected} onSelect={select} />
-            </div>
+          <div className={`workbench-tasks-layout${submission ? ' has-feedback' : ''}${selected ? ' has-detail' : ''}`}>
+            {submission && <ScanFeedback submission={submission} selected={selected} onSelect={select} />}
+            <div className="workbench-task-list"><ScrapeQueue inspected={selected} onSelect={select} /></div>
             {selected && <div className="workbench-task-detail" id="workbench-task-detail">
               <TaskInspector id={selected} onClose={() => setSelected(undefined)} />
             </div>}
