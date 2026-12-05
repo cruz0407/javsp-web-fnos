@@ -193,8 +193,9 @@ def preview_sources(root):
         parts = urlsplit(url)
         query = parse_qs(parts.query)
         if parts.path == '/search' and query.get('f') == ['actor']:
-            return '<h2 class="section-title">演员</h2>' + ''.join(
-                f'<a class="actor-box" href="/actors/DemoActor{index}">林遥</a>' for index in (1, 2))
+            return ('<html><h2 class="section-title">演员</h2><div id="actors" class="actors">' + ''.join(
+                f'<div class="box actor-box"><a href="/actors/DemoActor{index}"><figure class="image"></figure><strong>林遥</strong></a></div>'
+                for index in (1, 2)) + '</div></html>')
         if parts.path in ('/actors/DemoActor1', '/actors/DemoActor2') or parts.path == '/search':
             code = 'DEMO-002' if parts.path.startswith('/actors/') else 'DEMO-099'
             return ('<h2 class="section-title"><span class="actor-section-name">林遥</span></h2>'
