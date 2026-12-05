@@ -5,7 +5,7 @@ import { errorMessage, post, request } from '../api';
 import type { Browse } from '../types';
 import { Button, Modal, State } from '../ui';
 import {
-  absolutePath, breadcrumbs, browserChoice, browserChoiceLabel, entrySelectable, formatBytes, formatMtime,
+  absolutePath, breadcrumbs, browserChoice, browserChoiceLabel, emptyHint, entrySelectable, formatBytes, formatMtime,
   visibleEntries,
 } from './path-browser';
 import type { BrowserEntry, BrowserKind, HistoryKey, PathHistory } from './path-browser';
@@ -39,6 +39,7 @@ export function PathBrowser({ docker, kind = 'any', historyKey = 'scrape', initi
   const choice = browserChoice(kind, data?.path, selectedEntry);
   const crumbs = breadcrumbs(data?.path ?? absolutePath(address) ?? '/');
   const current = data?.path;
+  const missingVideo = kind === 'file' && Boolean(data?.entries.length) && !data?.entries.some(entry => entry.kind === 'file');
   const recent = (history.recent ?? []).slice(0, 5);
 
   useEffect(() => {
@@ -171,9 +172,11 @@ export function PathBrowser({ docker, kind = 'any', historyKey = 'scrape', initi
       <Button onClick={() => void browse('/')}>返回根目录</Button>
     </div> : loading ? <State title="正在读取目录" mode="loading" /> : !data ? null
       : entries.length === 0 ? <div className="browser-empty">
-        <strong>{data.entries.length ? '没有匹配的内容' : '此文件夹为空'}</strong>
-        <span>{data.entries.length ? '清除筛选后重试，或打开其他目录。' : '可以选择当前文件夹，或返回上一级。'}</span>
-      </div> : <ul ref={list} className="browser-list" role="listbox" aria-label="目录内容" tabIndex={0}
+        <strong>{data.entries.length ? '没有匹配的内容' : kind === 'file' ? '没有可选的视频文件' : '此文件夹为空'}</strong>
+        <span>{emptyHint(kind, data.entries.length > 0)}</span>
+      </div> : <>
+        {missingVideo && <p className="browser-hint" role="status">当前目录没有视频文件；请进入子文件夹、返回上一级或更换目录。</p>}
+        <ul ref={list} className="browser-list" role="listbox" aria-label="目录内容" tabIndex={0}
         onKeyDown={event => {
           if (event.key === 'ArrowDown') { event.preventDefault(); moveSelection(1); }
           else if (event.key === 'ArrowUp') { event.preventDefault(); moveSelection(-1); }
@@ -196,7 +199,8 @@ export function PathBrowser({ docker, kind = 'any', historyKey = 'scrape', initi
               : kind !== 'directory' ? <Button onClick={event => { event.stopPropagation(); setSelected(entry.path); choose(entry.path); close(); void remember(entry.path); }}>选择</Button> : null}
           </div>
         </li>)}
-      </ul>}
+        </ul>
+      </>}
     <div className="browser-selection">
       <span>将选择</span><code>{loading ? '正在读取目录…' : error ? '请打开可访问的目录' : choice || '请选择一个视频文件'}</code>
     </div>

@@ -56,13 +56,22 @@ class PathBrowseTests(unittest.TestCase):
 
     def test_entries_expose_scraped_flag(self):
         (self.root / "movies" / "movie.nfo").write_text("<movie><title>Test title</title></movie>", encoding="utf-8")
+        mixed = self.root / "mixed"
+        mixed.mkdir()
+        (mixed / "MIX-001.mp4").write_bytes(b"x")
+        (mixed / "MIX-001.nfo").write_text("<movie><title>Old</title></movie>", encoding="utf-8")
+        (mixed / "MIX-002.mp4").write_bytes(b"x")
         data = browse_directory(self.root, "/movies", VIDEO_EXTS)
         entries = {entry["name"]: entry for entry in data["entries"]}
         self.assertTrue(entries["ABC-123.mp4"]["scraped"])
         root_data = browse_directory(self.root, "/", VIDEO_EXTS)
         dirs = {entry["name"]: entry for entry in root_data["entries"]}
         self.assertTrue(dirs["movies"]["scraped"])
+        self.assertEqual(dirs["movies"]["unscraped"], 0)
         self.assertFalse(dirs["photos"]["scraped"])
+        self.assertEqual(dirs["photos"]["unscraped"], 0)
+        self.assertTrue(dirs["mixed"]["scraped"])
+        self.assertEqual(dirs["mixed"]["unscraped"], 1)
 
     def test_mtime_is_recent(self):
         data = browse_directory(self.root, "/movies", VIDEO_EXTS)

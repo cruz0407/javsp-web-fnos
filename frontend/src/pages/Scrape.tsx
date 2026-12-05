@@ -194,7 +194,7 @@ export function ScrapeQueue({ inspected, onSelect, onDetail, submission }: { ins
     {query.isError ? <Failure title="任务列表加载失败" error={query.error} retry={query.refetch} /> : !page ? <State mode="loading" title="正在读取任务" /> : <>
       {page.warnings?.map((warning, index) => <p key={index} className="notice">{typeof warning === 'string' ? warning : warning.error || warning.message || warning.name}</p>)}
       {!page.items.length && !pinned ? <State title={status || search ? '没有符合条件的任务' : '暂无刮削任务'}
-        detail={status || search ? '更改筛选条件后再查看。' : '提交扫描后，任务会显示在这里。'} /> : <>
+        detail={status || search ? '更改筛选条件后再查看。' : '提交刮削后，任务会显示在这里。'} /> : <>
         <ul className="scrape-tasks">
           {pinned && <ScrapeTaskRow key={pinned.id} task={pinned} inspected={inspected} focused pinned
             checked={selected.has(pinned.id)} selectedCount={selected.size} busy={actionBusy !== ''}

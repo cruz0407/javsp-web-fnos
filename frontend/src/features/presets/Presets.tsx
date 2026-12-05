@@ -298,7 +298,7 @@ export function Presets({ canManage }: { canManage: boolean }) {
         <Button className={item.id === selected && !creating ? 'preset-current' : undefined} aria-pressed={item.id === selected && !creating}
           onClick={() => choose(item.id)}>{item.name}<small>{item.id === 'default' ? '默认预设' : item.id} · {item.mode === 'form' ? '可视化表单' : 'config.yml'}{item.redacted ? ' · 敏感字段已隐藏' : ''}</small></Button>
       </li>)}</ul>
-      {!presets.length && !creating && <State title="暂无预设" detail="新建预设后可提交扫描。"><FileCog size={22} aria-hidden /></State>}
+      {!presets.length && !creating && <State title="暂无预设" detail="新建预设后可开始刮削。"><FileCog size={22} aria-hidden /></State>}
       {(presets.length > 0 || creating) && <div className="preset-editor">
         <div className="section-heading"><h3>{creating ? '新建预设' : editing ? `编辑 ${preset!.name}` : '选择预设'}</h3>
           {editing && canManage && preset!.id !== 'default' && <Button onClick={() => setRemove(preset)} disabled={busy}><Trash2 size={15} aria-hidden />删除</Button>}</div>

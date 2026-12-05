@@ -276,7 +276,8 @@ html[data-privacy-mode="1"] .image-preview img { filter: blur(14px); }
 .input-actions button { flex: none; }
 .check { display: flex; align-items: center; gap: 8px; }
 .organize-form details label { margin-top: 7px; }
-.destination { display: grid; justify-items: start; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--rail); }
+.destination { display: flex; align-items: baseline; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--rail); font-size: 13px; }
+.destination code { min-width: 0; overflow-wrap: anywhere; }
 .inspection, .task-detail > section { display: grid; gap: 8px; }
 .decisions, .records ul { list-style: none; padding: 0; }
 .decisions li { padding: 8px 10px; background: var(--rail); border-radius: 8px; }
@@ -316,6 +317,7 @@ html[data-privacy-mode="1"] .image-preview img { filter: blur(14px); }
 .browser-error { border-color: #694b44; }
 .browser-error strong { color: var(--danger); }
 .browser-error .button { justify-self: center; }
+.browser-hint { margin: 0; font-size: 12px; }
 .browser-selection { display: grid; gap: 4px; padding: 8px 10px; background: var(--rail); border: 1px solid var(--line); border-radius: 9px; }
 .browser-selection span { color: var(--muted); font-size: 12px; }
 .browser-selection code { font-size: 12px; }

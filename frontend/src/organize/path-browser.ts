@@ -2,7 +2,7 @@ export type BrowserKind = 'any' | 'directory' | 'file';
 export type HistoryKey = 'scrape' | 'schedule' | 'preset-output';
 export type BrowserEntry = {
   kind: 'file' | 'directory'; path: string; name: string;
-  scraped?: boolean; size?: number; mtime?: number;
+  scraped?: boolean; unscraped?: number; size?: number; mtime?: number;
 };
 export type PathHistory = { last?: string; recent?: string[] };
 export type PathHistories = Record<string, PathHistory | undefined>;
@@ -23,11 +23,13 @@ export function absolutePath(value: string): string | undefined {
   return path.startsWith('/') ? path : undefined;
 }
 
-/** 只看未刮削时保留目录，避免隐藏含新影片的混合目录。 */
+/** 只看未刮削时保留仍有未刮削视频的目录；已刮削目录与视频一起隐藏。 */
 export function visibleEntries(entries: BrowserEntry[], filter: string, onlyUnscraped: boolean): BrowserEntry[] {
   const query = filter.trim().toLowerCase();
   let result = entries;
-  if (onlyUnscraped) result = result.filter(entry => entry.kind === 'directory' || entry.scraped !== true);
+  if (onlyUnscraped) result = result.filter(entry => entry.kind === 'directory'
+    ? entry.unscraped === undefined || entry.unscraped > 0
+    : entry.scraped !== true);
   if (!query) return result;
   return result.filter(entry => entry.name.toLowerCase().includes(query));
 }
@@ -42,7 +44,16 @@ export function browserChoice(kind: BrowserKind, currentPath: string | undefined
 export function browserChoiceLabel(kind: BrowserKind, selected?: BrowserEntry): string {
   if (selected?.kind === 'file' && kind !== 'directory') return '选择此文件';
   if (selected?.kind === 'directory' && kind !== 'file') return '选择此文件夹';
+  if (kind === 'file') return '选择视频文件';
   return '选择当前文件夹';
+}
+
+/** 空目录提示必须随模式变化：只选视频时不能引导用户选择当前文件夹。 */
+export function emptyHint(kind: BrowserKind, filtered: boolean): string {
+  if (filtered) return '清除筛选后重试，或打开其他目录。';
+  return kind === 'file'
+    ? '此文件夹没有视频文件，请返回上一级或更换目录。'
+    : '可以选择当前文件夹，或返回上一级。';
 }
 
 export function entrySelectable(kind: BrowserKind, entry: BrowserEntry): boolean {

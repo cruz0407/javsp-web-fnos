@@ -363,18 +363,15 @@ async function verify(browser, live, empty, size, viewport) {
     await source.fill(`${live.fixture}/incoming`);
     await shot('organize');
     if (size === 'desktop') {
-      const incremental = page.getByRole('checkbox', { name: /智能增量/ });
-      await incremental.uncheck();
-      await page.getByRole('button', { name: '提交扫描', exact: true }).click();
+      await page.getByRole('button', { name: '全量刮削', exact: true }).click();
       const confirm = page.getByRole('dialog');
       await confirm.waitFor();
-      assert.match(await confirm.innerText(), /确认强制重刮/);
+      assert.match(await confirm.innerText(), /确认全量刮削/);
       assert.match(await confirm.innerText(), /保留已有文件|允许覆盖|体积更大|修改时间/);
       await confirm.getByRole('button', { name: '取消' }).click();
-      await incremental.check();
       await source.fill(`${live.fixture}/empty`);
       const submitted = page.waitForResponse(res => new URL(res.url()).pathname === '/api/tasks' && res.request().method() === 'POST');
-      await page.getByRole('button', { name: '提交扫描', exact: true }).click();
+      await page.getByRole('button', { name: '智能刮削', exact: true }).click();
       const response = await submitted;
       assert.equal(response.status(), 202);
       assert.equal(response.request().postDataJSON().skip_scraped, true);
