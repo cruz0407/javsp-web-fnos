@@ -191,6 +191,15 @@ def record(task_id, logs=True):
         return json.loads(row[0]) if row else None
 
 
+def manual_override_records():
+    """Tasks that carry manual metadata, without loading their log history."""
+    with connection() as db:
+        rows = db.execute(
+            "SELECT payload, summary FROM tasks WHERE json_extract(payload,'$.metadata_override') IS NOT NULL"
+        ).fetchall()
+    return [(json.loads(row['payload']), json.loads(row['summary'] or '{}')) for row in rows]
+
+
 def children(batch_id):
     """Scan parents list the tasks they created without loading every task log."""
     with connection() as db:

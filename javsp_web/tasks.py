@@ -25,6 +25,7 @@ import yaml
 import requests
 from PIL import Image, ImageOps
 
+from . import manual_copy
 from .storage import CUSTOM_CRAWLERS_DIR, DATA_DIR, IS_FROZEN, VENDOR_DIR, delete_task_record, effective_crawler_selection, get_cookiecloud_settings, get_disabled_built_in_crawlers, get_preset, get_task_record, load_task_page, load_tasks, read_config, save_tasks, upsert_task
 from .config_validation import load_base_config, validate_config_data
 from .crawler_sources import RETIRED_CRAWLERS
@@ -331,6 +332,8 @@ def _progress_from_logs(lines: list[str]) -> dict:
     }
     image_sources: dict[str, object] = {}
     output: dict[str, str] = {}
+    copy_progress = {"status": "disabled", "source": "", "source_url": "", "title": "",
+                     "plot": "", "translated": False, "error": ""}
     live_images = False
     for line in lines:
         event_marker = line.find("JAVSP_PROGRESS ")
@@ -380,6 +383,10 @@ def _progress_from_logs(lines: list[str]) -> dict:
                 else:
                     crawlers[crawler_name] = status_labels.get(event.get("status"), "抓取中")
                 crawler_details[crawler_name] = {key: value for key, value in event.items() if key in {"status", "dvdid", "title", "url", "reason", "attempt", "total"} and value not in (None, "")}
+            elif stage == "copy":
+                for key in ("status", "source", "source_url", "title", "plot", "translated", "error"):
+                    if key in event:
+                        copy_progress[key] = event[key]
             elif stage == "metadata":
                 metadata = {key: value for key, value in event.items() if key in {"dvdid", "title", "actress", "director", "producer", "publisher", "publish_date", "series", "field_sources", "plot", "score", "duration", "genre"} and value not in (None, "", [])}
             elif stage == "image_sources":
@@ -414,7 +421,8 @@ def _progress_from_logs(lines: list[str]) -> dict:
         images['fanart_done'] = min(images['fanart_done'], max(0, images['fanart_total'] - len(images['fanart_failures'])))
         done, total = images['cover_done'] + images['fanart_done'], 1 + images['fanart_total']
         stages['images'] = {'done': done, 'total': total, 'percent': round(done / total * 100)}
-    return {"stages": stages, "crawlers": crawlers, "crawler_details": crawler_details, "metadata": metadata, "images": images, "image_sources": image_sources, "output": output}
+    return {"stages": stages, "crawlers": crawlers, "crawler_details": crawler_details, "metadata": metadata,
+            "images": images, "image_sources": image_sources, "output": output, "copy": copy_progress}
 
 
 def _existing_artwork(path: Path) -> bool:
@@ -1077,6 +1085,78 @@ def _write_metadata_nfo(task: dict, metadata: dict[str, object]) -> Path:
     return nfo_path
 
 
+def _manual_task_metadata(task: dict) -> dict:
+    metadata = (task.get('progress') or {}).get('metadata') if isinstance(task.get('progress'), dict) else {}
+    if not isinstance(metadata, dict) or not metadata:
+        try:
+            metadata = _progress_from_logs(task.get('log_tail') or []).get('metadata') or {}
+        except Exception:
+            metadata = {}
+    return metadata if isinstance(metadata, dict) else {}
+
+
+def _manual_identity(task: dict, metadata: dict | None = None) -> str:
+    override = task.get('metadata_override') if isinstance(task.get('metadata_override'), dict) else {}
+    meta = metadata if isinstance(metadata, dict) else _manual_task_metadata(task)
+    backfill = task.get('backfill') if isinstance(task.get('backfill'), dict) else {}
+    dvdid = override.get('dvdid') or meta.get('dvdid') or backfill.get('dvdid')
+    return manual_copy.identify(dvdid, meta.get('cid'))
+
+
+def _remember_manual_copy(task: dict, values: dict[str, object]) -> None:
+    """Store only title/plot fields the user changed; originals stay scrape-owned."""
+    identity = _manual_identity(task)
+    if not identity:
+        return
+    changed = {
+        key: str(values[key] or '').strip()
+        for key in ('title', 'plot')
+        if key in values and str(values.get(key) or '').strip()
+    }
+    cleared = [key for key in ('title', 'plot') if key in values and not str(values.get(key) or '').strip()]
+    if changed:
+        manual_copy.update(identity, None, changed)
+    if cleared:
+        manual_copy.remove(identity, None, cleared)
+
+
+def _backfill_manual_copy() -> None:
+    """Carry pre-existing task overrides into the durable field-level marker."""
+    from . import task_store
+
+    try:
+        records = task_store.manual_override_records()
+    except Exception:
+        logging.exception('无法读取历史人工文案记录')
+        return
+    for payload, summary in records:
+        override = payload.get('metadata_override') if isinstance(payload, dict) else None
+        if not isinstance(override, dict):
+            continue
+        progress = summary.get('progress') if isinstance(summary, dict) else {}
+        meta = progress.get('metadata') if isinstance(progress, dict) else {}
+        meta = meta if isinstance(meta, dict) else {}
+        dvdid = str(override.get('dvdid') or meta.get('dvdid') or '').strip()
+        cid = str(meta.get('cid') or '').strip()
+        identity = manual_copy.identify(dvdid, cid)
+        if not identity or manual_copy.get(identity):
+            continue
+        values = {
+            key: override.get(key)
+            for key in ('title', 'plot')
+            if isinstance(override.get(key), str) and override.get(key).strip()
+        }
+        if values:
+            manual_copy.update(identity, None, values)
+
+
+def _effective_manual_value(task: dict, metadata: dict, key: str) -> str:
+    override = task.get('metadata_override') if isinstance(task.get('metadata_override'), dict) else {}
+    if key in override:
+        return str(override.get(key) or '')
+    return str(metadata.get(key) or '')
+
+
 def update_task_metadata(task_id: str, values: dict[str, object], apply_to_folder: bool = False) -> dict | None:
     with _lock:
         task = get_task_record(task_id)
@@ -1084,8 +1164,11 @@ def update_task_metadata(task_id: str, values: dict[str, object], apply_to_folde
             return None
         existing = task.get("metadata_override")
         metadata: dict[str, object] = dict(existing) if isinstance(existing, dict) else {}
+        before = _manual_task_metadata(task)
+        previous = {key: _effective_manual_value(task, before, key) for key in ("title", "plot")}
         # Only fields explicitly supplied by the editor are replaced. Older
         # clients that omit plot keep the saved copy instead of blanking it.
+        manual_changes: dict[str, object] = {}
         for key in _EDITABLE_METADATA_KEYS:
             if key not in values:
                 continue
@@ -1094,12 +1177,15 @@ def update_task_metadata(task_id: str, values: dict[str, object], apply_to_folde
                 metadata[key] = [str(item).strip() for item in (value or []) if str(item).strip()]
             else:
                 metadata[key] = str(value or "").strip()
+            if key in previous and metadata[key] != previous[key]:
+                manual_changes[key] = metadata[key]
         task["metadata_override"] = metadata
         nfo_path = _write_metadata_nfo(task, metadata) if apply_to_folder else None
         logs = _logs.setdefault(task_id, list(task.get("log_tail") or []))
         logs.append("已手动更新影片资料" + (f"并同步 NFO：{nfo_path}" if nfo_path else ""))
         task["log_tail"] = _clean_log_lines(logs)[-_MAX_LOG_LINES:]
         _persist(task)
+        _remember_manual_copy(task, manual_changes)
         return {"metadata": metadata, "nfo_path": str(nfo_path) if nfo_path else ""}
 
 
@@ -1125,6 +1211,7 @@ def update_task_copy(task_id: str, values: dict[str, str]) -> dict | None:
         logs.append("已保存影片文案：" + "、".join(changed))
         task["log_tail"] = _clean_log_lines(logs)[-_MAX_LOG_LINES:]
         _persist(task)
+        _remember_manual_copy(task, {key: value for key in ("title", "plot") if (value := values.get(key))})
         return {"metadata": {key: metadata[key] for key in ("title", "plot") if key in metadata}}
 
 
@@ -1442,6 +1529,11 @@ def _prepare_tasks(
     review_guard: bool = False,
 ) -> list[dict]:
     """Discover and prepare a complete batch before making any child runnable."""
+    try:
+        _backfill_manual_copy()
+    except Exception:
+        logging.exception('回填历史人工文案保护失败')
+
     def progress(count, message):
         if on_progress:
             on_progress(count, message)
