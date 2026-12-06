@@ -9,14 +9,17 @@ from . import library, storage
 from .auth import current_user, require_admin
 from .discovery import (ACTOR_ID, JAVDB, Inventory, RankingCache, RankingSelectionError,
                         SourceError, WebCatalog, normalize_code, ranking_url)
+from .sakura_contracts import KEY_PATTERN
 from .sakura_host import (PluginError, REQUIRED_FILES, RevisionConflict,
                           SettingsValidationError, _present_secrets, _public_settings,
                           configured_host)
+from .sakura_market import MarketError, configured_market
 from .subscriptions import Subscriptions, public_row
 
 router = APIRouter(dependencies=[Depends(current_user)])
 catalog = WebCatalog()
 plugin_host = configured_host()
+market = configured_market(plugin_host)
 rankings = RankingCache(storage.DATA_DIR / 'rankings-cache.json', plugin_host=plugin_host)
 subscriptions = Subscriptions(storage.DATA_DIR / 'subscriptions.json', catalog, plugin_host=plugin_host)
 
@@ -39,6 +42,12 @@ class PluginConfigBody(BaseModel):
     network: bool = False
     settings: dict[str, Any] = Field(default_factory=dict)
     settings_mode: Literal['merge', 'replace'] = 'merge'
+
+
+class MarketInstallBody(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    plugin_id: str = Field(pattern=KEY_PATTERN)
+    version: str = Field(min_length=1, max_length=80)
 
 
 _FLAGS = ('metadata', 'actor_movies', 'ranking', 'network')
@@ -233,6 +242,22 @@ def save_plugin_settings(plugin_id: str, body: PluginConfigBody):
         raise HTTPException(422, str(exc)) from exc
     return {'ok': True, 'plugin_id': plugin_id, 'revision': revision,
             'config': {name: bool(entry.get(name, False)) for name in _FLAGS}}
+
+
+@router.get('/api/sakura/market', dependencies=[Depends(require_admin)])
+def market_listing(search: str = Query(default='', max_length=120), refresh: bool = False):
+    try:
+        return market.list_plugins(search=search, refresh=refresh)
+    except MarketError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+
+
+@router.post('/api/sakura/market/install/preflight', dependencies=[Depends(require_admin)])
+def market_install_preflight(body: MarketInstallBody):
+    try:
+        return market.preflight(body.plugin_id, body.version)
+    except MarketError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
 
 
 @router.get('/api/discovery/rankings')
