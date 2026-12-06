@@ -10,8 +10,8 @@ from starlette.concurrency import run_in_threadpool
 
 from . import library, sakura_install, storage
 from .auth import current_user, require_admin
-from .discovery import (ACTOR_ID, JAVDB, Inventory, RankingCache, RankingSelectionError,
-                        SourceError, WebCatalog, normalize_code, ranking_url)
+from .discovery import (ACTOR_ID, JAVDB, RANKING_SOURCE_PERIODS, Inventory, RankingCache,
+                        RankingSelectionError, SourceError, WebCatalog, normalize_code, ranking_url)
 from .sakura_contracts import KEY_PATTERN
 from .sakura_host import (PluginError, REQUIRED_FILES, RevisionConflict,
                           SettingsValidationError, _present_secrets, _public_settings,
@@ -23,7 +23,11 @@ router = APIRouter(dependencies=[Depends(current_user)])
 catalog = WebCatalog()
 plugin_host = configured_host()
 market = configured_market(plugin_host)
-rankings = RankingCache(storage.DATA_DIR / 'rankings-cache.json', plugin_host=plugin_host)
+# Shared feed seam for #112: append its JavRanking provider here and its four
+# boards join the same source list, cache keys, refresh path and UI.
+ranking_providers = ()
+rankings = RankingCache(storage.DATA_DIR / 'rankings-cache.json', plugin_host=plugin_host,
+                        providers=ranking_providers)
 subscriptions = Subscriptions(storage.DATA_DIR / 'subscriptions.json', catalog, plugin_host=plugin_host)
 
 
@@ -413,7 +417,7 @@ def discover(source: str = Query(default='javdb', max_length=200),
     except RankingSelectionError as exc:
         raise HTTPException(422, str(exc)) from exc
     except SourceError as exc:
-        period = ('daily' if source in ('javdb', 'fc2') else '') if period is None else period
+        period = (RANKING_SOURCE_PERIODS.get(source) or ('',))[0] if period is None else period
         chart = {'source': source, 'period': period, 'source_url': ranking_url(source, period),
                  'error': str(exc), 'stale': False, 'fetched_at': None, 'items': []}
     board = {**chart, 'items': section(chart['items'])}

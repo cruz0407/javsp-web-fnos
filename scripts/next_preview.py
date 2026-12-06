@@ -335,8 +335,15 @@ def preview_sources(root):
     fresh = [preview_item(index, rank=rank) for rank, index in enumerate((1, *range(26, 37)), 1)]
     expired = [preview_item(index, rank=index + 2) for index in (1, 2, 3)]
     market = [dict(code='FC2-1234567', title='测试市场条目', cover='', source='fc2', source_url='', released_at='', rank=4)]
+    more_hot = [preview_item(index, 'more_hot', rank) for rank, index in enumerate((1, 2, 3), 1)]
+    library_top = [preview_item(index, 'javlibrary_top', rank) for rank, index in enumerate((3, 4), 1)]
+    library_wanted = [preview_item(index, 'javlibrary_wanted', rank) for rank, index in enumerate((4, 5), 1)]
     cache = {'javdb:daily': dict(timestamp=now, items=fresh), 'javdb:weekly': dict(timestamp=now - 7200, items=expired),
-             'fc2:monthly': dict(timestamp=now, items=market)}
+             'fc2:monthly': dict(timestamp=now, items=market),
+             'more_hot:daily': dict(timestamp=now, items=more_hot),
+             'javlibrary_top:monthly': dict(timestamp=now, items=library_top),
+             'javlibrary_wanted:monthly': dict(timestamp=now, items=library_wanted),
+             'javlibrary_wanted:all': dict(timestamp=now, items=library_wanted)}
     (root / 'rankings-cache.json').write_text(json.dumps(cache, ensure_ascii=False), encoding='utf-8')
     subscribed = (2, *range(15, 25), PREVIEW_FILMS + 1)
     records = {'preview-actor': dict(id='preview-actor', kind='actor', name='林遥', value='DemoActor1', source_url='', paused=False,
