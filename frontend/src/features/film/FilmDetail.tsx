@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react';
 import { ArrowLeft, Copy, Play, Star } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
-import { ApiError, errorMessage, httpLink, taskUrl } from '../../api';
+import { ApiError, errorMessage, httpLink, post, put, taskUrl } from '../../api';
 import { filmVersionState } from '../../film-summary';
 import { actressRoutes, seriesPrefix, seriesRoute } from '../../library-url';
-import { useApi } from '../../query';
+import { client, useApi } from '../../query';
 import type { ImageSearchVersion, Task } from '../../types';
 import { Button, Facts, SyncPanel, filmRoute, list, metadata, stateLabel, title } from '../../ui';
 import { FilmStills } from './FilmStills';
@@ -75,6 +75,8 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
   const location = useLocation();
   const meta = metadata(task);
   const [copy, setCopy] = useState('');
+  const [collectionMessage, setCollectionMessage] = useState('');
+  const [collectionBusy, setCollectionBusy] = useState(false);
   const [managementOpen, setManagementOpen] = useState(false);
   const management = useRef<HTMLDetailsElement | null>(null);
   const folder = task.progress?.output?.save_dir;
@@ -89,6 +91,22 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
     return url ? [{ ...link, url }] : [];
   });
   const noLinks = playback.isSuccess && links?.length === 0;
+  const collection = task.collection;
+  const collectionLabels = { collection: '合集', not_collection: '非合集', unjudged: '未判定' } as const;
+  async function judgeCollection(action: 'collection' | 'not_collection' | null | 'recompute') {
+    setCollectionBusy(true);
+    setCollectionMessage('');
+    try {
+      if (action === 'recompute') await post(`${taskUrl(task.id)}/collection/recompute`);
+      else await put(`${taskUrl(task.id)}/collection`, { manual: action });
+      await client.invalidateQueries({ predicate: query => String(query.queryKey[0] ?? '').startsWith('/api/tasks') });
+      setCollectionMessage(action === 'recompute' ? '已重新判定，人工标记保持不变。' : action ? '已保存人工判定。' : '已恢复自动判定。');
+    } catch (error) {
+      setCollectionMessage(errorMessage(error));
+    } finally {
+      setCollectionBusy(false);
+    }
+  }
   async function copyPath(value: string) {
     try { await navigator.clipboard.writeText(value); setCopy('已复制文件夹路径。'); }
     catch { setCopy('无法访问剪贴板，请手动复制目录。'); }
@@ -127,6 +145,8 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
         <div className="film-detail-meta">
           <div className="chips">
             <span className="chip">{stateLabel(task.status)}</span>
+            {collection && <span className={`chip collection-chip collection-${collection.state}`}
+              title={collection.reason}>{collectionLabels[collection.state]}{collection.source === 'manual' ? ' · 人工' : ''}</span>}
             {task.metadata_override && <span className="chip">人工资料</span>}
             {score && <span className="chip film-rating"><Star size={13} fill="currentColor" aria-hidden />评分 {score}<small> / 10</small></span>}
           </div>
@@ -180,6 +200,23 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
             </div>
             {copy && <p role="status">{copy}</p>}
             <Facts values={[['NFO', complete ? nfoLabel(task) : '正在检查…'], ['整理目录', folder]]} />
+            <section className="film-collection" aria-label="合集判定">
+              <h3>合集判定</h3>
+              <p role="status">
+                {collection ? <><strong>{collectionLabels[collection.state]}</strong>
+                  {collection.source === 'manual' ? ' · 人工标记' : collection.source === 'auto' ? ' · 自动判定' : ' · 证据不足'}
+                  {collection.reason ? `：${collection.reason}` : ''}
+                  {collection.confidence !== null && collection.state !== 'unjudged' ? `（置信度 ${Math.round(collection.confidence * 100)}%）` : ''}
+                </> : '正在读取合集判定…'}
+              </p>
+              <div className="film-management-actions">
+                <Button onClick={() => void judgeCollection('collection')} disabled={collectionBusy || collection?.manual === 'collection'}>标记合集</Button>
+                <Button onClick={() => void judgeCollection('not_collection')} disabled={collectionBusy || collection?.manual === 'not_collection'}>标记非合集</Button>
+                {collection?.manual && <Button onClick={() => void judgeCollection(null)} disabled={collectionBusy}>恢复自动</Button>}
+                <Button onClick={() => void judgeCollection('recompute')} disabled={collectionBusy}>重新判定</Button>
+              </div>
+              {collectionMessage && <p role="status" className="film-note">{collectionMessage}</p>}
+            </section>
             {playback.isError && <p className="error-text">播放诊断：{errorMessage(playback.error)}</p>}
             {managementOpen && <SyncPanel />}
           </div>

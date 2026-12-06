@@ -76,6 +76,7 @@ docker compose -f docker-compose.fnos.yml -f docker-compose.build.yml up -d --bu
 - 整合 Gfriends 女优资料，方便查看已有收藏、浏览更多女优。
 - 在详情页查看和编辑影片资料、封面与剧照。支持明亮／黑暗主题，隐私模式可模糊封面与剧照。
 - 详情页可按番号抓取 DMM/FANZA 日文标题与简介，先预览、可选 AI 中译，确认后才保存；已有手工文案不会被自动覆盖。
+- 内置合集影片判定：按上游 `sakuramedia_judge_collecttion_movie` 0.2.9 的时长/番号前缀规则自动标记，影片库可筛选，详情可查看命中原因并人工标记或恢复自动；管理员可在「系统设置 → 合集判定」调整时长阈值、番号前缀和标签。人工判定优先，重算、重新索引、重启和重刮都不覆盖。[规则与实现](docs/reports/collection-judge-20261206.md)
 - 在 `/next#/image-search` 上传、拖入或粘贴 JPEG、PNG、WebP，查找相同或近似的本地封面、剧照并打开影片详情。[索引范围、API 与 NAS 预算](docs/image-search.md)
 
 ### ✨ AI 助手与翻译

@@ -39,6 +39,7 @@ from .auth import (
     current_user_for,
     remove_session,
     require_admin,
+    require_operator,
     session_cookie_name,
 )
 from .path_browse import PathBrowseError, browse_directory
@@ -101,6 +102,7 @@ from .timeutils import local_now, timezone_name
 from .artwork import image_response
 from .avatars import avatar_directory, avatar_url
 from . import library as film_library
+from . import collection as collection_judge
 from .media import catalog_task, catalog_image, catalog_movies, update_catalog_metadata, clear_catalog_cache
 from .tasks import edit_task_artwork
 from .task_store import overview_groups as load_overview_groups, run_counts, start_artwork_path_repair
@@ -254,6 +256,17 @@ class TaskMetadataBody(BaseModel):
     publisher: str = Field(default="", max_length=300)
     publish_date: str = Field(default="", max_length=32)
     apply_to_folder: bool = False
+
+
+class CollectionBody(BaseModel):
+    manual: Literal['collection', 'not_collection'] | None
+
+
+class CollectionRulesBody(BaseModel):
+    duration_threshold_minutes: int | None = Field(default=None, ge=1, le=10080)
+    number_features: list[str] | None = Field(default=None, max_length=200)
+    suffix_number_features: list[str] | None = Field(default=None, max_length=200)
+    tag_names: list[str] | None = Field(default=None, max_length=200)
 
 
 class PresetBody(BaseModel):
@@ -1361,13 +1374,19 @@ def tasks(request: Request, limit: int | None = Query(default=None, ge=1, le=500
           size_min: float | None = Query(default=None, ge=0), size_max: float | None = Query(default=None, ge=0),
           date_from: str = '', date_to: str = '', sort: Literal['created_at', 'publish_date'] = 'created_at',
           direction: Literal['asc', 'desc'] = 'desc', group_by: Literal['', 'library', 'actress', 'producer', 'year', 'series'] = '',
-          group: str = Query(default='', max_length=500), _: dict = Depends(current_user)) -> Response:
+          group: str = Query(default='', max_length=500),
+          collection: Literal['', 'collection', 'not_collection', 'unjudged'] = '',
+          _: dict = Depends(current_user)) -> Response:
     if view == 'overview':
         return _etag_json(request, film_library.overview_page(limit or 24, offset, overview_libraries(),
-            group_by=group_by, group=group, query=query, sort=sort, direction=direction))
+            group_by=group_by, group=group, query=query, sort=sort, direction=direction, collection=collection))
     result = list_task_summaries(limit, offset, view=view, query=query, field=field, status=status,
                                size_min=size_min, size_max=size_max, date_from=date_from,
                                date_to=date_to, sort=sort, direction=direction)
+    if isinstance(result, dict):
+        collection_judge.enrich_items(result.get('items') or [])
+    else:
+        collection_judge.enrich_items(result)
     return _etag_json(request, result)
 
 
@@ -1434,10 +1453,12 @@ def retry_failed_tasks(body: BatchRetryBody, _: dict = Depends(current_user)) ->
 
 def _film_detail(task_id: str) -> dict | None:
     if task_id.startswith('media-'):
-        return catalog_task(task_id)
-    from .task_store import catalog_detail
+        item = catalog_task(task_id)
+    else:
+        from .task_store import catalog_detail
 
-    return get_task(task_id) or catalog_detail(task_id)
+        item = get_task(task_id) or catalog_detail(task_id)
+    return collection_judge.enrich_item(item) if item else None
 
 
 @app.get("/api/tasks/{task_id}")
@@ -1447,6 +1468,45 @@ def task(task_id: str, response: Response, _: dict = Depends(current_user)) -> d
         raise HTTPException(status_code=404, detail="任务不存在")
     response.headers['Cache-Control'] = 'no-store'
     return item
+
+
+@app.put('/api/tasks/{task_id}/collection')
+def update_task_collection(task_id: str, body: CollectionBody, _: dict = Depends(require_operator)) -> dict:
+    item = _film_detail(task_id)
+    if not item:
+        raise HTTPException(status_code=404, detail='影片不存在')
+    try:
+        result = collection_judge.set_manual(item, body.manual)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {'ok': True, 'collection': result}
+
+
+@app.post('/api/tasks/{task_id}/collection/recompute')
+def recompute_task_collection(task_id: str, _: dict = Depends(require_operator)) -> dict:
+    item = _film_detail(task_id)
+    if not item:
+        raise HTTPException(status_code=404, detail='影片不存在')
+    return {'ok': True, 'collection': collection_judge.judge_item(item)}
+
+
+@app.post('/api/library/collection/recompute')
+def recompute_library_collection(_: dict = Depends(require_operator)) -> dict:
+    return {'updated': collection_judge.recompute_all(), 'collection_rules': collection_judge.rules_public()}
+
+
+@app.get('/api/library/collection/rules')
+def collection_rules(_: dict = Depends(current_user)) -> dict:
+    return collection_judge.rules_public()
+
+
+@app.put('/api/library/collection/rules')
+def update_collection_rules(body: CollectionRulesBody, _: dict = Depends(require_admin)) -> dict:
+    try:
+        rules = collection_judge.save_rules(body.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {'ok': True, 'rules': rules.public()}
 
 
 @app.get("/api/tasks/{task_id}/children")

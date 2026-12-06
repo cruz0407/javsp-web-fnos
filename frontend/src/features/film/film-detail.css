@@ -188,3 +188,9 @@
   .film-copy-dialog { width: calc(100vw - 16px); }
   .film-copy-dialog .dialog-content { max-height: calc(100dvh - 16px); padding: 14px; }
 }
+.film-collection { display: grid; gap: 8px; padding: 12px; border: 1px solid #ffffff1a; border-radius: 8px; background: #1d1a1b; }
+.film-collection h3 { margin: 0; color: #e8dedc; font-size: 14px; font-weight: 700; }
+.film-collection p { margin: 0; color: #cfc3c1; font-size: 13px; line-height: 1.6; }
+.collection-chip.collection-collection { border-color: #d8a657; color: #f0c276; }
+.collection-chip.collection-not_collection { color: #a9a29f; }
+.collection-chip.collection-unjudged { border-style: dashed; color: #a9a29f; }

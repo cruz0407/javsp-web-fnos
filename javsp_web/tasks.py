@@ -1851,6 +1851,14 @@ def _run_task(task: dict) -> None:
         task["progress"] = _task_progress(task, task["log_tail"])
         _processes.pop(task["id"], None)
         _cancelled_tasks.discard(task["id"])
+        if task.get("status") == "succeeded":
+            # Sidecar judgment only; a failure here must not change scrape status.
+            try:
+                from .collection import auto_judge_task
+
+                auto_judge_task(task)
+            except Exception:
+                logging.exception("刮削完成后判定合集失败，已保留刮削结果")
         _persist(task)
         _logs.pop(task["id"], None)
         _remember_media_after_success(task)

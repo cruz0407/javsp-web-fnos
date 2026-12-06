@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { FolderInput, Search } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { readLibraryPosition, writeLibraryPosition } from '../library-position';
-import { groupLabels, groups, libraryRequest, parseLibrary, sorts } from '../library-url';
+import { collectionFilters, groupLabels, groups, libraryRequest, parseLibrary, sorts } from '../library-url';
 import { CollectionHeader } from '../features/library/CollectionHeader';
 import { Button, Header, State } from '../ui';
 import { LibraryCategories } from './LibraryCategories';
@@ -92,7 +92,7 @@ export default function Library() {
     setParams(libraryParams(params, values), { replace });
   }
 
-  function clear() { update({ q: null, by: null, group: null, label: null }); }
+  function clear() { update({ q: null, by: null, group: null, label: null, collection: null }); }
   const categoryName = params.get('label') || filters.group || '未分类';
   return <>
     {collection
@@ -112,6 +112,10 @@ export default function Library() {
         {category && selected && !collection && <div className="library-selection"><span>{groupLabels[category]} · <strong>{categoryName}</strong></span><Link to={all}>清除分类</Link></div>}
         <div className="filter-bar">
           <SearchBox key={filters.query} query={filters.query} submit={value => update({ q: value || null })} />
+          <label className="sort-control"><span className="sr-only">合集判定</span><select value={filters.collection} onChange={event => update({ collection: event.target.value || null }, true)}>
+            <option value="">全部合集状态</option>
+            {Object.entries(collectionFilters).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
+          </select></label>
           <label className="sort-control"><span className="sr-only">排序</span><select value={filters.sort} onChange={event => update({ sort: event.target.value }, true)}>
             {Object.entries(sorts).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
           </select></label>
