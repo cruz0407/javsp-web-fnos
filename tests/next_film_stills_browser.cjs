@@ -41,8 +41,9 @@ async function startVite(cacheDir) {
 async function routeStills(page, { total, failures = [] }) {
   const requests = [];
   await page.route(/\/api\/tasks\/stills-test\/fanart\/(\d+)/, async route => {
-    const index = Number(new URL(route.request().url()).pathname.match(/\/fanart\/(\d+)$/)[1]);
-    requests.push(index);
+    const requestUrl = new URL(route.request().url());
+    const index = Number(requestUrl.pathname.match(/\/fanart\/(\d+)$/)[1]);
+    requests.push({ index, width: requestUrl.searchParams.get('width') });
     if (failures.includes(index)) {
       await route.fulfill({ status: 404, contentType: 'text/plain', body: 'still missing' });
       return;
@@ -115,7 +116,9 @@ async function verifySize(browser, base, size, records) {
       assert.equal(collapsed.columns, 2);
       assert.ok(collapsed.cardWidths.every(width => width > 150), `mobile card widths ${collapsed.cardWidths}`);
     }
-    assert.deepEqual(requests.sort((a, b) => a - b), [0, 1, 2, 3, 4, 5], `${size}: collapsed grid loads six thumbnails`);
+    assert.deepEqual(requests.map(item => item.index).sort((a, b) => a - b), [0, 1, 2, 3, 4, 5],
+      `${size}: collapsed grid loads six thumbnails`);
+    assert.ok(requests.every(item => item.width === '320'), `${size}: grid cards request the 320px derivative`);
     await shot(page, size, 'stills-collapsed');
 
     const more = page.getByRole('button', { name: '展开其余 3 张', exact: true });
@@ -126,7 +129,8 @@ async function verifySize(browser, base, size, records) {
     const expanded = await layout(page);
     assertNoOverflow(expanded, `${size} expanded`);
     assert.equal(expanded.cardCount, 9);
-    assert.deepEqual(requests.sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    assert.deepEqual(requests.map(item => item.index).sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    assert.ok(requests.every(item => item.width === '320'), `${size}: expanded grid requests 320px derivatives`);
     await shot(page, size, 'stills-expanded');
 
     const second = page.getByRole('button', { name: '查看剧照 2 / 9', exact: true });
@@ -169,7 +173,7 @@ async function verifyAllScroll(browser, base, size, records) {
   const errors = [];
   page.on('pageerror', error => errors.push(error.stack));
   try {
-    await routeStills(page, { total: 12 });
+    const requests = await routeStills(page, { total: 12 });
     await page.goto(`${base}&count=12&limit=6&showAll=1&layout=film&retry=1`);
     await waitForCards(page, 12);
     await page.getByRole('heading', { name: '剧照', exact: true }).waitFor();
@@ -195,13 +199,19 @@ async function verifyAllScroll(browser, base, size, records) {
       const image = document.querySelector('.stills .still img');
       return Boolean(image && image.complete && image.naturalWidth > 0);
     });
-
+    assert.ok(requests.every(item => item.width === '320'), `${size}: film cards request the 320px derivative`);
     const last = page.locator('.stills .still').last();
+    if (size === 'mobile') {
+      assert.equal(await last.locator('img').count(), 0, 'mobile: the far off-screen still waits for the scroll window');
+      assert.equal(requests.some(item => item.index === 11), false, 'mobile: no request for the far off-screen still');
+    }
     await last.scrollIntoViewIfNeeded();
     await page.waitForFunction(() => {
       const image = document.querySelector('.stills .still:last-child img');
       return Boolean(image && image.complete && image.naturalWidth > 0);
     });
+    assert.match(await page.locator('.stills .still:last-child img').evaluate(image => image.currentSrc), /[?&]width=320(?:&|$)/,
+      `${size}: the last still loads its 320px derivative after scrolling`);
     const end = await grid.evaluate(element => ({
       scrollLeft: element.scrollLeft, maxScroll: element.scrollWidth - element.clientWidth,
     }));
@@ -273,7 +283,8 @@ async function verifyEight(browser, base) {
     await waitForStills(page, 8);
     assert.equal(await page.getByText('8 张', { exact: true }).count(), 1);
     assert.equal(await page.getByRole('button', { name: /展开其余/ }).count(), 0, 'eight stills need no expand button');
-    assert.deepEqual(requests.sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7]);
+    assert.deepEqual(requests.map(item => item.index).sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7]);
+    assert.ok(requests.every(item => item.width === '320'), 'task detail previews 320px derivatives');
     assert.deepEqual(errors, []);
     console.log('mobile: exactly eight stills render without an expand button');
   } finally {
