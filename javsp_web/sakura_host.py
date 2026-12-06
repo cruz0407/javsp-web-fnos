@@ -52,6 +52,17 @@ _ERRORS = {
     'invalid_artwork': '插件交付的图片路径、类型或尺寸无效',
     'pagination_limit': '演员作品分页超限或出现重复游标',
     'io_error': '插件宿主无法读写运行目录或启动解释器',
+    'upload_too_large': '插件包超过上传大小上限',
+    'zip_invalid': '插件包不是有效的 ZIP',
+    'zip_unsafe': '插件包包含不安全的路径、符号链接或重复条目',
+    'zip_structure': '插件包必须包含单一根目录以及 manifest.json、__init__.py',
+    'zip_too_large': '插件包解压后超过大小上限',
+    'token_invalid': '安装预检令牌无效或已使用',
+    'token_expired': '安装预检令牌已过期，请重新上传',
+    'read_only': '插件目录只读，无法安装或更新',
+    'install_failed': '插件安装失败，已回滚',
+    'system_unsupported': '当前系统不支持插件隔离（需要 Linux x86-64/arm64）',
+    'abi_incompatible': '插件包含与当前 Python ABI 不兼容的扩展',
 }
 
 

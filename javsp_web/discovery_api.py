@@ -2,10 +2,11 @@
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import library, storage
+from . import library, sakura_install, storage
 from .auth import current_user, require_admin
 from .discovery import (ACTOR_ID, JAVDB, Inventory, RankingCache, RankingSelectionError,
                         SourceError, WebCatalog, normalize_code, ranking_url)
@@ -42,6 +43,56 @@ class PluginConfigBody(BaseModel):
 
 
 _FLAGS = ('metadata', 'actor_movies', 'ranking', 'network')
+_INSTALL_STATUS = {
+    'token_invalid': 404,
+    'token_expired': 410,
+    'upload_too_large': 413,
+    'read_only': 409,
+    'install_failed': 500,
+    'io_error': 500,
+    'plugin_error': 500,
+    'settings_invalid': 422,
+    'zip_invalid': 422,
+    'zip_unsafe': 422,
+    'zip_structure': 422,
+    'zip_too_large': 422,
+    'manifest_invalid': 422,
+    'api_version': 422,
+    'python_version': 422,
+    'dependency_missing': 422,
+    'dependency_unsupported': 422,
+    'system_unsupported': 422,
+    'abi_incompatible': 422,
+}
+
+
+def _install_error(status_code, code, detail):
+    return JSONResponse(status_code=status_code, content={'detail': detail, 'code': code})
+
+
+def _install_exception(exc):
+    return _install_error(_INSTALL_STATUS.get(exc.code, 500), exc.code, str(exc))
+
+
+def _install_admin(user):
+    if user.get('role') != 'admin':
+        return _install_error(403, 'forbidden', '需要管理员权限')
+    return None
+
+
+async def _read_plugin_upload(file):
+    payload = bytearray()
+    try:
+        while True:
+            chunk = await file.read(64 * 1024)
+            if not chunk:
+                break
+            payload.extend(chunk)
+            if len(payload) > sakura_install.MAX_ARCHIVE_BYTES:
+                raise PluginError('upload_too_large')
+    finally:
+        await file.close()
+    return bytes(payload)
 
 
 def _plugin_state(plugin_id, config, status):
@@ -181,6 +232,40 @@ def plugin_management():
         plugins.append(_plugin_summary(plugin_id, config, status, prepared, error, error_code))
     return {'root': str(plugin_host.root), 'config_file': str(plugin_host.config),
             'required_files': list(REQUIRED_FILES), 'revision': revision, 'plugins': plugins}
+
+
+@router.post('/api/sakura/plugins/install/preflight')
+async def plugin_install_preflight(file: UploadFile | None = File(default=None),
+                                   user: dict = Depends(current_user)):
+    forbidden = _install_admin(user)
+    if forbidden is not None:
+        return forbidden
+    if file is None:
+        return _install_error(422, 'upload_missing', '请选择插件 ZIP 文件')
+    try:
+        payload = await _read_plugin_upload(file)
+        return sakura_install.SakuraInstaller(plugin_host).preflight(payload)
+    except PluginError as exc:
+        return _install_exception(exc)
+    except OSError:
+        return _install_error(500, 'io_error', '读取插件包失败')
+
+
+@router.post('/api/sakura/plugins/install/confirm')
+async def plugin_install_confirm(request: Request, user: dict = Depends(current_user)):
+    forbidden = _install_admin(user)
+    if forbidden is not None:
+        return forbidden
+    try:
+        body = await request.json()
+    except (TypeError, ValueError):
+        return _install_error(400, 'invalid_request', '请求必须是 JSON 对象')
+    if not isinstance(body, dict) or not isinstance(body.get('token'), str) or not body['token']:
+        return _install_error(422, 'invalid_request', '缺少安装预检令牌')
+    try:
+        return sakura_install.SakuraInstaller(plugin_host).confirm(body['token'])
+    except PluginError as exc:
+        return _install_exception(exc)
 
 
 @router.get('/api/sakura/plugins/{plugin_id}', dependencies=[Depends(require_admin)])
