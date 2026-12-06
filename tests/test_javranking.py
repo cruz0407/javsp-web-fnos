@@ -132,9 +132,11 @@ class JavRankingParseTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp:
             with patch.object(javranking, 'DETAIL_DELAY', 0):
+                provider = javranking.JavRankingProvider(
+                    Path(temp) / 'javranking-awarded.json',
+                    fetch_md=fetch_md, fetch_detail=fetch_detail)
                 cache = discovery.RankingCache(
-                    Path(temp) / 'rankings-cache.json', javranking_fetch=fetch_md,
-                    javranking_detail=fetch_detail, clock=lambda: 10000)
+                    Path(temp) / 'rankings-cache.json', providers=[provider], clock=lambda: 10000)
                 chart = cache.get('javranking_awarded', 'all')
         self.assertEqual(chart['source_url'], f'{javranking.SITE}{javranking.AWARDED}/')
         self.assertEqual([(row['rank'], row['code']) for row in chart['items'][:2]],
@@ -175,7 +177,8 @@ class JavRankingCacheTest(unittest.TestCase):
                 raise page
             return page
 
-        return discovery.RankingCache(self.path, javranking_fetch=fetch,
+        provider = javranking.JavRankingProvider(fetch_md=fetch, fetch_detail=lambda _: '')
+        return discovery.RankingCache(self.path, providers=[provider],
                                       clock=clock, ttl=60, **kwargs)
 
     def test_cache_hit_ttl_and_timeout_or_empty_response_keep_last_success(self):
@@ -202,11 +205,38 @@ class JavRankingCacheTest(unittest.TestCase):
         def blocked(_):
             raise javranking.JavRankingError('JavRanking 返回 HTTP 504')
 
-        restarted = discovery.RankingCache(self.path, javranking_fetch=blocked, clock=lambda: now[0], ttl=0)
+        provider = javranking.JavRankingProvider(fetch_md=blocked, fetch_detail=lambda _: '')
+        restarted = discovery.RankingCache(self.path, providers=[provider],
+                                           clock=lambda: now[0], ttl=0)
         stale = restarted.get('javranking_dmm_weekly', 'all')
         self.assertTrue(stale['stale'])
         self.assertIn('504', stale['error'])
         self.assertEqual(stale['items'], first['items'])
+
+    def test_provider_seam_exposes_four_sources_and_all_use_shared_cache(self):
+        with patch.dict(javranking.MIN_ITEMS, {'dmm_weekly': 1, 'weekly_hot': 1, 'javlibrary': 1, 'awarded': 1}):
+            def fetch_md(url):
+                if url.endswith(javranking.AWARDED + '.md'):
+                    return awarded_markdown([str(index) for index in range(1, 101)])
+                slug = url.rsplit('/', 1)[-1].removesuffix('.md')
+                return markdown(slug, [(1, 'ABC-001', 'First', '1')])
+
+            def fetch_detail(url):
+                return detail('AAA-' + url.rstrip('/').split('/')[-1])
+
+            provider = javranking.JavRankingProvider(fetch_md=fetch_md, fetch_detail=fetch_detail)
+            cache = discovery.RankingCache(self.path, providers=[provider], clock=lambda: 10000)
+            sources = {item['id']: item for item in cache.sources()}
+            self.assertEqual([source for source in sources if source.startswith('javranking_')],
+                             [f'javranking_{board["list"]}' for board in javranking.BOARDS])
+            for board in javranking.BOARDS:
+                source = f'javranking_{board["list"]}'
+                self.assertEqual(sources[source]['periods'], ('all',))
+                self.assertEqual(sources[source]['default_period'], 'all')
+                chart = cache.get(source, None)
+                self.assertEqual((chart['source'], chart['period']), (source, 'all'))
+                self.assertEqual(chart['source_url'], javranking.board_page_url(board))
+                self.assertEqual(len(chart['items']), 100 if board['list'] == 'awarded' else 1)
 
     def test_unknown_period_is_rejected_before_fetch(self):
         cache = self.cache([])
@@ -276,7 +306,14 @@ class JavRankingApiTest(unittest.TestCase):
             self.calls = []
 
         def sources(self):
-            return list(discovery.SOURCES)
+            return list(discovery.SOURCES) + list(javranking.SOURCES)
+
+        def source_periods(self, source):
+            declared = next((item for item in self.sources() if item['id'] == source), None)
+            return tuple(declared.get('periods') or ()) if declared else ()
+
+        def chart_url(self, source, period):
+            return discovery.ranking_url(source, period)
 
         def get(self, source, period, refresh=False):
             if source in javranking.BOARD_BY_ID and period not in (None, 'all'):

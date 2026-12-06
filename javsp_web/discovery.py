@@ -10,18 +10,40 @@ from urllib.parse import urlencode, urljoin, urlsplit
 from lxml import etree, html
 import requests
 
-from . import javranking, storage
+from . import storage
 from .sakura_host import PluginError
 
 JAVDB = 'https://javdb.com'
 FC2 = 'https://adult.contents.fc2.com'
 JAVDATABASE = 'https://www.javdatabase.com'
+MISSAV = 'https://missav.live'
+JAVLIBRARY = 'https://www.f101w.com'
 PERIODS = ('daily', 'weekly', 'monthly')
+JAVLIBRARY_PERIODS = ('monthly', 'all')
+MISSAV_HOT = {'daily': 'today-hot', 'weekly': 'weekly-hot', 'monthly': 'monthly-hot'}
+JAVLIBRARY_BOARDS = {'javlibrary_top': 'vl_bestrated.php', 'javlibrary_wanted': 'vl_mostwanted.php'}
+JAVLIBRARY_MODES = {'monthly': 1, 'all': 2}
+RANKING_SOURCE_PERIODS = {
+    'javdb': PERIODS,
+    'fc2': PERIODS,
+    'more_hot': PERIODS,
+    'javlibrary_top': JAVLIBRARY_PERIODS,
+    'javlibrary_wanted': JAVLIBRARY_PERIODS,
+}
 ACTOR_ID = re.compile(r'[A-Za-z0-9]{2,32}')
 SOURCES = (
-    {'id': 'javdb', 'name': 'JavDB · 有码', 'periods': PERIODS},
-    {'id': 'fc2', 'name': 'FC2 内容市场', 'periods': PERIODS},
-) + tuple(javranking.SOURCES)
+    {'id': 'javdb', 'name': 'JavDB · 有码', 'periods': PERIODS, 'default_period': 'daily'},
+    {'id': 'fc2', 'name': 'FC2 内容市场', 'periods': PERIODS, 'default_period': 'daily'},
+    {'id': 'more_hot', 'name': 'MissAV · 热门', 'periods': PERIODS, 'default_period': 'daily'},
+    {'id': 'javlibrary_top', 'name': 'JavLibrary · 高评价', 'periods': JAVLIBRARY_PERIODS,
+     'default_period': 'monthly'},
+    {'id': 'javlibrary_wanted', 'name': 'JavLibrary · 最想要', 'periods': JAVLIBRARY_PERIODS,
+     'default_period': 'monthly'},
+)
+RANKING_PAGE_SIZE = {'more_hot': 12, 'javlibrary_top': 25, 'javlibrary_wanted': 25}
+RANKING_MAX_PAGES = {'more_hot': 9, 'javlibrary_top': 25, 'javlibrary_wanted': 25}
+RANKING_MAX_ITEMS = {'more_hot': 100}
+RANKING_BUDGET = 25.0
 TTL = 3600
 
 
@@ -95,7 +117,7 @@ def has_class(name):
     return f'contains(concat(" ", normalize-space(@class), " "), " {name} ")'
 
 
-def _safe_cover(base, value, domain):
+def _safe_url(base, value, domains):
     if not value:
         return ''
     url = urljoin(base, value)
@@ -104,9 +126,15 @@ def _safe_cover(base, value, domain):
     except ValueError:
         return ''
     host = parts.hostname or ''
-    if parts.scheme == 'https' and not parts.username and not parts.password and (host == domain or host.endswith('.' + domain)):
+    allowed = (domains,) if isinstance(domains, str) else domains
+    if (parts.scheme == 'https' and not parts.username and not parts.password
+            and any(host == domain or host.endswith('.' + domain) for domain in allowed)):
         return url
     return ''
+
+
+def _safe_cover(base, value, domain):
+    return _safe_url(base, value, domain)
 
 
 def _unique(rows):
@@ -205,31 +233,210 @@ def parse_javdb_actors(content):
     return list(items.values())
 
 
-def ranking_url(source, period):
+def _javlibrary_movies(page, source, offset=0):
+    cards = page.xpath(f'//*[{has_class("videos")}]/*[{has_class("video")}]')
+    if not cards:
+        cards = page.xpath(f'//*[{has_class("videothumblist")}]//*[{has_class("video")}]')
+    rows = []
+    for position, card in enumerate(cards, 1):
+        code = normalize_code(card.xpath(f'normalize-space(.//*[{has_class("id")}])'))
+        if not code:
+            continue
+        link = card.xpath('./a[1]') or card.xpath('.//a[1]')
+        href = link[0].get('href', '') if link else ''
+        title = card.xpath(f'normalize-space(.//*[{has_class("title")}])') or code
+        rows.append({
+            'rank': offset + position, 'code': code, 'title': title, 'source': source,
+            'source_url': _safe_url(JAVLIBRARY + '/cn/', href, ('f101w.com',)),
+            'cover': _safe_cover(JAVLIBRARY + '/cn/', card.xpath('string(.//img/@src)'),
+                                 ('f101w.com', 'dmm.co.jp')),
+            'released_at': '',
+        })
+    return _unique(rows)
+
+
+def parse_javlibrary(content, source='javlibrary_top', offset=0):
+    return _javlibrary_movies(document(content), source, offset)
+
+
+def _missav_movies(page, source, offset=0):
+    cards = page.xpath(f'//*[{has_class("thumbnail")} and {has_class("group")}]')
+    rows = []
+    for position, card in enumerate(cards, 1):
+        links = card.xpath('.//a[@alt]')
+        code = next((value for link in links
+                     if (value := normalize_code(link.get('alt')))), None)
+        if not code:
+            continue
+        href = next((link.get('href', '') for link in links
+                     if normalize_code(link.get('alt')) == code), '')
+        title = (card.xpath(f'normalize-space(.//*[{has_class("text-secondary")}])')
+                 or card.xpath('normalize-space(.//*[contains(@class, "truncate")])')
+                 or card.xpath('normalize-space(.//img/@alt)') or code)
+        cover = card.xpath('string(.//img/@data-src)') or card.xpath('string(.//img/@src)')
+        rows.append({
+            'rank': offset + position, 'code': code, 'title': title, 'source': source,
+            'source_url': _safe_url(MISSAV, href, 'missav.live'),
+            'cover': _safe_cover(MISSAV, cover, ('surrit.com', 'missav.live')),
+            'released_at': '',
+        })
+    return _unique(rows)
+
+
+def parse_more_hot(content, source='more_hot', offset=0):
+    return _missav_movies(document(content), source, offset)
+
+
+def ranking_page_url(source, period, page=1):
     if source == 'javdb':
         return f'{JAVDB}/rankings/movies?p={period}&t=censored&locale=en'
     if source == 'fc2':
         return f'{FC2}/ranking/article/{period}'
-    board = javranking.BOARD_BY_ID.get(source)
-    return javranking.board_page_url(board) if board else ''
+    if source == 'more_hot' and period in MISSAV_HOT:
+        return f'{MISSAV}/en/{MISSAV_HOT[period]}' + (f'?page={page}' if page > 1 else '')
+    if source in JAVLIBRARY_BOARDS and period in JAVLIBRARY_MODES:
+        return f'{JAVLIBRARY}/cn/{JAVLIBRARY_BOARDS[source]}?&mode={JAVLIBRARY_MODES[period]}&page={page}'
+    return ''
+
+def ranking_url(source, period):
+    return ranking_page_url(source, period)
+
+
+def fetch_more_html(url):
+    """MissAV sends a per-session ``dm*`` redirect; follow only same-site hops."""
+    headers = {
+        'Accept': 'text/html', 'Accept-Language': 'en,ja;q=0.8',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+                      '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    }
+    for _ in range(4):
+        host = urlsplit(url).hostname or ''
+        if host != 'missav.live' and not host.endswith('.missav.live'):
+            raise SourceError('MissAV 跳转到未知地址')
+        try:
+            with requests.get(url, timeout=(4, 8), allow_redirects=False, stream=True,
+                              headers=headers) as response:
+                if response.status_code in (301, 302, 303, 307, 308):
+                    location = response.headers.get('Location')
+                    if not location:
+                        raise SourceError(f'MissAV 返回 HTTP {response.status_code} 且没有跳转地址',
+                                          response.status_code)
+                    url = urljoin(url, location)
+                    continue
+                if response.status_code != 200:
+                    raise SourceError(f'MissAV 返回 HTTP {response.status_code}', response.status_code)
+                if 'text/html' not in response.headers.get('Content-Type', '').lower():
+                    raise SourceError('MissAV 未返回 HTML')
+                content = bytearray()
+                for part in response.iter_content(65536):
+                    content.extend(part)
+                    if len(content) > 2 * 1024 * 1024:
+                        raise SourceError('MissAV 响应超出限制')
+                return content.decode('utf-8', errors='replace')
+        except requests.RequestException as exc:
+            raise SourceError(f'无法读取 MissAV（{type(exc).__name__}）') from exc
+    raise SourceError('MissAV 跳转次数过多')
+
+
+def _paged_ranking(source, period, fetch, parser):
+    items = []
+    seen = set()
+    page_size = RANKING_PAGE_SIZE[source]
+    deadline = time.monotonic() + RANKING_BUDGET
+    for page in range(1, RANKING_MAX_PAGES[source] + 1):
+        if page > 1 and time.monotonic() > deadline:
+            break
+        try:
+            content = fetch(ranking_page_url(source, period, page))
+        except SourceError:
+            if page == 1:
+                raise
+            break
+        rows = [row for row in parser(content, source, (page - 1) * page_size)
+                if row['code'] not in seen]
+        if not rows:
+            break
+        items.extend(rows)
+        seen.update(row['code'] for row in rows)
+    items = _unique(items)
+    if not items:
+        raise SourceError(f'{dict((item["id"], item["name"]) for item in SOURCES).get(source, source)}'
+                          ' 未返回可识别的排行榜')
+    return items[:RANKING_MAX_ITEMS.get(source, len(items))]
+
+
+def fetch_ranking(source, period, fetch=fetch_html):
+    if source == 'javdb':
+        return parse_javdb(fetch(ranking_url(source, period)), ranked=True)
+    if source == 'fc2':
+        return parse_fc2(fetch(ranking_url(source, period)))
+    if source == 'more_hot':
+        return _paged_ranking(source, period, fetch_more_html if fetch is fetch_html else fetch, parse_more_hot)
+    if source in JAVLIBRARY_BOARDS:
+        return _paged_ranking(source, period, fetch, parse_javlibrary)
+    raise RankingSelectionError('未知或未启用的榜单来源')
+
+
+class RankingProvider:
+    """Backend feed contract for additional built-in rankings.
+
+    ``sources`` returns dictionaries with ``id``, ``name`` and ``periods`` (and
+    an optional ``default_period``). ``fetch`` returns rows with at least a
+    ``code``; ``rank``, ``title``, ``source_url`` and ``cover`` are optional.
+    The shared cache, API and UI then treat these sources like built-in ones.
+    """
+
+    def sources(self):
+        return ()
+
+    def fetch(self, source, period):
+        raise NotImplementedError
+
+    def url(self, source, period):
+        return ''
 
 
 class RankingCache:
-    def __init__(self, path, fetch=fetch_html, *, clock=time.time, ttl=TTL, plugin_host=None,
-                 javranking_fetch=None, javranking_detail=None):
+    def __init__(self, path, fetch=fetch_html, *, clock=time.time, ttl=TTL, plugin_host=None, providers=()):
         self.path = path
         self.fetch = fetch
         self.clock = clock
         self.ttl = ttl
         self.plugin_host = plugin_host
-        self.javranking_fetch = javranking_fetch or javranking.fetch_markdown
-        self.javranking_detail = javranking_detail or javranking.fetch_html
+        self.providers = tuple(providers)
         self.locks = tuple(threading.Lock() for _ in range(16))
         self.file_lock = threading.Lock()
         self.failures = {}
 
+    def _provided(self, source):
+        if source in RANKING_SOURCE_PERIODS:
+            return None, None
+        for provider in self.providers:
+            for item in provider.sources():
+                if item.get('id') == source:
+                    return provider, item
+        return None, None
+
+    def source_periods(self, source):
+        provider, declared = self._provided(source)
+        if declared is not None:
+            return tuple(declared.get('periods') or ())
+        return RANKING_SOURCE_PERIODS.get(source, ())
+
+    def chart_url(self, source, period):
+        provider, _ = self._provided(source)
+        if provider is not None and hasattr(provider, 'url'):
+            return provider.url(source, period)
+        return ranking_url(source, period)
+
     def sources(self):
         sources = list(SOURCES)
+        seen = {item['id'] for item in sources}
+        for provider in self.providers:
+            for item in provider.sources():
+                if item.get('id') not in seen:
+                    seen.add(item['id'])
+                    sources.append(item)
         if self.plugin_host is not None:
             for plugin in self.plugin_host.enabled('ranking'):
                 try:
@@ -242,16 +449,44 @@ class RankingCache:
                                     'default_period': board['default_period']})
         return sources
 
+    @staticmethod
+    def _provider_items(raw, source):
+        rows = []
+        seen = set()
+        for position, value in enumerate(raw or (), 1):
+            if isinstance(value, str):
+                fields = {}
+                code = normalize_code(value)
+            elif isinstance(value, dict):
+                fields = value
+                code = normalize_code(value.get('code'))
+            else:
+                continue
+            if not code or code in seen:
+                continue
+            seen.add(code)
+            rank = fields.get('rank')
+            if not isinstance(rank, int) or isinstance(rank, bool) or rank < 1:
+                rank = position
+            rows.append({'code': code, 'rank': rank, 'title': str(fields.get('title') or code),
+                         'source': source, 'source_url': str(fields.get('source_url') or ''),
+                         'cover': str(fields.get('cover') or ''), 'released_at': str(fields.get('released_at') or '')})
+        return _unique(rows)
+
     def get(self, source, period, *, refresh=False):
         plugin = None
-        javranking_board = javranking.BOARD_BY_ID.get(source)
-        if javranking_board is not None:
-            period = javranking.PERIOD if period is None else period
-            if period != javranking.PERIOD:
+        provider, declared = self._provided(source)
+        if declared is not None:
+            periods = tuple(declared.get('periods') or ())
+            if not periods:
+                raise RankingSelectionError('榜单来源没有可用周期')
+            period = declared.get('default_period') or periods[0] if period is None else period
+            if period not in periods:
                 raise RankingSelectionError('不支持的榜单周期')
-        elif source in ('javdb', 'fc2'):
-            period = 'daily' if period is None else period
-            if period not in PERIODS:
+        elif source in RANKING_SOURCE_PERIODS:
+            periods = RANKING_SOURCE_PERIODS[source]
+            period = periods[0] if period is None else period
+            if period not in periods:
                 raise RankingSelectionError('不支持的榜单周期')
         else:
             parts = source.split('.')
@@ -271,7 +506,7 @@ class RankingCache:
                 period = board['default_period']
         key = (source, period)
         cache_key = ':'.join(key)  # source IDs cannot contain ':'.
-        url = ranking_url(source, period)
+        url = self.chart_url(source, period)
         with self.locks[hash(key) % len(self.locks)]:
             with self.file_lock:
                 entry = storage._read_json(self.path, {}).get(cache_key)
@@ -301,14 +536,16 @@ class RankingCache:
                                               'source_url': '', 'cover': '', 'released_at': ''})
                         if not items:
                             raise PluginError('empty', plugin[0])
-                    elif javranking_board is not None:
-                        items = javranking.fetch_items(
-                            source, self.javranking_fetch, self.javranking_detail,
-                            Path(self.path).with_name('javranking-awarded.json'))
+                    elif provider is not None:
+                        result = provider.fetch(source, period)
+                        if isinstance(result, tuple) and len(result) == 2 and isinstance(result[1], str):
+                            result, url = result
+                        items = self._provider_items(result, source)
+                        if not items:
+                            raise SourceError(f"{declared.get('name') or source} 未返回可识别的排行榜")
                     else:
-                        content = self.fetch(url)
-                        items = parse_javdb(content, ranked=True) if source == 'javdb' else parse_fc2(content)
-                except (SourceError, PluginError, javranking.JavRankingError) as exc:
+                        items = fetch_ranking(source, period, self.fetch)
+                except (SourceError, PluginError) as exc:
                     if isinstance(exc, PluginError) and exc.code == 'invalid_period':
                         raise RankingSelectionError(str(exc)) from exc
                     error = str(exc)
@@ -322,7 +559,7 @@ class RankingCache:
                         self._put(cache_key, entry)
                 else:
                     error = ''
-                    entry = {'timestamp': self.clock(), 'items': items,
+                    entry = {'timestamp': self.clock(), 'items': items, 'url': url,
                              'source': source, 'period': period}
                     self._put(cache_key, entry)
                     self.failures.pop(key, None)
@@ -335,7 +572,7 @@ class RankingCache:
             storage._write_json(self.path, all_entries)
 
     def _view(self, source, period, url, entry, error):
-        return {'source': source, 'period': period, 'source_url': url, 'stale': bool(error),
+        return {'source': source, 'period': period, 'source_url': entry.get('url') or url, 'stale': bool(error),
                 'fetched_at': utc_time(entry['timestamp']), 'ttl_seconds': self.ttl,
                 'error': error, 'items': entry['items']}
 

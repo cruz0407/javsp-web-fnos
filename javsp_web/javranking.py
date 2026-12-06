@@ -287,6 +287,29 @@ def fetch_items(source, fetch_md=fetch_markdown, fetch_detail=fetch_html, cache_
     return fetch_board(board, fetch_md)
 
 
+class JavRankingProvider:
+    """Feed contract consumed by the shared RankingCache provider seam."""
+
+    def __init__(self, cache_path=None, *, fetch_md=None, fetch_detail=None):
+        self.cache_path = Path(cache_path) if cache_path is not None else None
+        self.fetch_md = fetch_md or fetch_markdown
+        self.fetch_detail = fetch_detail or fetch_html
+
+    def sources(self):
+        return SOURCES
+
+    def url(self, source, period):
+        board = BOARD_BY_ID.get(source)
+        return board_page_url(board) if board else ''
+
+    def fetch(self, source, period):
+        try:
+            return fetch_items(source, self.fetch_md, self.fetch_detail, self.cache_path)
+        except JavRankingError as exc:
+            from .discovery import SourceError
+            raise SourceError(str(exc)) from exc
+
+
 class JavRankingSync:
     """Configurable weekly sync compatible with the existing scheduler thread."""
 

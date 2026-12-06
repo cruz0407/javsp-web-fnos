@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from . import javranking, library, sakura_install, storage
 from .auth import current_user, require_admin
 from .discovery import (ACTOR_ID, JAVDB, Inventory, RankingCache, RankingSelectionError,
-                        SourceError, WebCatalog, normalize_code, ranking_url)
+                        SourceError, WebCatalog, normalize_code)
 from .sakura_contracts import KEY_PATTERN
 from .sakura_host import (PluginError, REQUIRED_FILES, RevisionConflict,
                           SettingsValidationError, _present_secrets, _public_settings,
@@ -23,7 +23,12 @@ router = APIRouter(dependencies=[Depends(current_user)])
 catalog = WebCatalog()
 plugin_host = configured_host()
 market = configured_market(plugin_host)
-rankings = RankingCache(storage.DATA_DIR / 'rankings-cache.json', plugin_host=plugin_host)
+# Shared feed seam for #112: append its JavRanking provider here and its four
+# boards join the same source list, cache keys, refresh path and UI.
+ranking_providers = (javranking.JavRankingProvider(
+    storage.DATA_DIR / 'javranking-awarded.json'),)
+rankings = RankingCache(storage.DATA_DIR / 'rankings-cache.json', plugin_host=plugin_host,
+                        providers=ranking_providers)
 javranking_sync = javranking.JavRankingSync(storage.DATA_DIR / 'javranking-schedule.json', rankings)
 subscriptions = Subscriptions(storage.DATA_DIR / 'subscriptions.json', catalog, plugin_host=plugin_host)
 
@@ -442,9 +447,8 @@ def discover(source: str = Query(default='javdb', max_length=200),
         raise HTTPException(422, str(exc)) from exc
     except SourceError as exc:
         if period is None:
-            period = ('daily' if source in ('javdb', 'fc2') else javranking.PERIOD
-                      if source in javranking.BOARD_BY_ID else '')
-        chart = {'source': source, 'period': period, 'source_url': ranking_url(source, period),
+            period = (rankings.source_periods(source) or ('',))[0]
+        chart = {'source': source, 'period': period, 'source_url': rankings.chart_url(source, period),
                  'error': str(exc), 'stale': False, 'fetched_at': None, 'items': []}
     board = {**chart, 'items': section(chart['items'])}
     return {'local': local, 'subscriptions': releases, 'ranking': board,
