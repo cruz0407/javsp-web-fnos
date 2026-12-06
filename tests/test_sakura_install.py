@@ -1,16 +1,20 @@
 """ZIP preflight and transactional install for SakuraMedia plugins."""
 from __future__ import annotations
 
+import asyncio
 import errno
 import io
 import json
 import os
 from pathlib import Path
 import stat
+import threading
+import time
 import zipfile
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+import httpx
 import pytest
 
 from javsp_web import discovery_api, sakura_install
@@ -42,11 +46,16 @@ def host(tmp_path):
 
 
 @pytest.fixture
-def client(host, monkeypatch):
+def app(host, monkeypatch):
     monkeypatch.setattr(discovery_api, 'plugin_host', host)
     app = FastAPI()
     app.include_router(discovery_api.router)
     app.dependency_overrides[current_user] = lambda: {'username': 'admin', 'role': 'admin'}
+    return app
+
+
+@pytest.fixture
+def client(app):
     return TestClient(app)
 
 
@@ -446,3 +455,87 @@ def test_failed_new_install_leaves_no_partial_package(client, host, monkeypatch)
     assert not package_dir(host).exists()
     assert not list(host.root.glob('.sakura-*'))
     assert not host.config.exists()
+
+
+def test_slow_zip_preflight_does_not_block_read_requests(app, monkeypatch):
+    real_open = sakura_install._open_archive
+    started = threading.Event()
+
+    def slow_open(payload):
+        started.set()
+        time.sleep(0.6)
+        return real_open(payload)
+
+    monkeypatch.setattr(sakura_install, '_open_archive', slow_open)
+    payload = plugin_zip()
+
+    async def scenario():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url='http://test') as client:
+            task = asyncio.create_task(client.post(
+                '/api/sakura/plugins/install/preflight',
+                files={'file': ('plugin.zip', payload, 'application/zip')}))
+            assert await asyncio.to_thread(started.wait, 3)
+            begin = time.monotonic()
+            response = await client.get('/api/sakura/plugins')
+            elapsed = time.monotonic() - begin
+            assert response.status_code == 200, response.text
+            assert elapsed < 0.5, elapsed
+            assert not task.done()
+            result = await task
+            assert result.status_code == 200, result.text
+            assert result.json()['plugin']['id'] == 'demo'
+
+    asyncio.run(scenario())
+
+
+def test_slow_confirm_does_not_block_read_requests(app, monkeypatch):
+    token = preflight(TestClient(app), plugin_zip()).json()['token']
+    real_verify = sakura_install._verify_package
+    started = threading.Event()
+
+    def slow_verify(package):
+        started.set()
+        time.sleep(0.6)
+        return real_verify(package)
+
+    monkeypatch.setattr(sakura_install, '_verify_package', slow_verify)
+
+    async def scenario():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url='http://test') as client:
+            task = asyncio.create_task(client.post(
+                '/api/sakura/plugins/install/confirm', json={'token': token}))
+            assert await asyncio.to_thread(started.wait, 3)
+            begin = time.monotonic()
+            response = await client.get('/api/sakura/plugins')
+            elapsed = time.monotonic() - begin
+            assert response.status_code == 200, response.text
+            assert elapsed < 0.5, elapsed
+            assert not task.done()
+            result = await task
+            assert result.status_code == 200, result.text
+            assert result.json() == {'ok': True, 'plugin_id': 'demo', 'version': '1.0',
+                                     'enabled': False, 'action': 'install'}
+
+    asyncio.run(scenario())
+
+
+def test_concurrent_confirm_with_same_token_succeeds_once(app):
+    payload = plugin_zip()
+
+    async def scenario():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url='http://test') as client:
+            staged = await client.post(
+                '/api/sakura/plugins/install/preflight',
+                files={'file': ('plugin.zip', payload, 'application/zip')})
+            assert staged.status_code == 200, staged.text
+            token = staged.json()['token']
+            responses = await asyncio.gather(*(
+                client.post('/api/sakura/plugins/install/confirm', json={'token': token})
+                for _ in range(2)))
+        return sorted((item.status_code, item.json().get('code')) for item in responses)
+
+    results = asyncio.run(scenario())
+    assert results == [(200, None), (404, 'token_invalid')]
