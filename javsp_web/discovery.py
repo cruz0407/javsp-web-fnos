@@ -10,7 +10,7 @@ from urllib.parse import urlencode, urljoin, urlsplit
 from lxml import etree, html
 import requests
 
-from . import storage
+from . import javranking, storage
 from .sakura_host import PluginError
 
 JAVDB = 'https://javdb.com'
@@ -21,7 +21,7 @@ ACTOR_ID = re.compile(r'[A-Za-z0-9]{2,32}')
 SOURCES = (
     {'id': 'javdb', 'name': 'JavDB · 有码', 'periods': PERIODS},
     {'id': 'fc2', 'name': 'FC2 内容市场', 'periods': PERIODS},
-)
+) + tuple(javranking.SOURCES)
 TTL = 3600
 
 
@@ -210,16 +210,20 @@ def ranking_url(source, period):
         return f'{JAVDB}/rankings/movies?p={period}&t=censored&locale=en'
     if source == 'fc2':
         return f'{FC2}/ranking/article/{period}'
-    return ''
+    board = javranking.BOARD_BY_ID.get(source)
+    return javranking.board_page_url(board) if board else ''
 
 
 class RankingCache:
-    def __init__(self, path, fetch=fetch_html, *, clock=time.time, ttl=TTL, plugin_host=None):
+    def __init__(self, path, fetch=fetch_html, *, clock=time.time, ttl=TTL, plugin_host=None,
+                 javranking_fetch=None, javranking_detail=None):
         self.path = path
         self.fetch = fetch
         self.clock = clock
         self.ttl = ttl
         self.plugin_host = plugin_host
+        self.javranking_fetch = javranking_fetch or javranking.fetch_markdown
+        self.javranking_detail = javranking_detail or javranking.fetch_html
         self.locks = tuple(threading.Lock() for _ in range(16))
         self.file_lock = threading.Lock()
         self.failures = {}
@@ -240,7 +244,12 @@ class RankingCache:
 
     def get(self, source, period, *, refresh=False):
         plugin = None
-        if source in ('javdb', 'fc2'):
+        javranking_board = javranking.BOARD_BY_ID.get(source)
+        if javranking_board is not None:
+            period = javranking.PERIOD if period is None else period
+            if period != javranking.PERIOD:
+                raise RankingSelectionError('不支持的榜单周期')
+        elif source in ('javdb', 'fc2'):
             period = 'daily' if period is None else period
             if period not in PERIODS:
                 raise RankingSelectionError('不支持的榜单周期')
@@ -292,10 +301,14 @@ class RankingCache:
                                               'source_url': '', 'cover': '', 'released_at': ''})
                         if not items:
                             raise PluginError('empty', plugin[0])
+                    elif javranking_board is not None:
+                        items = javranking.fetch_items(
+                            source, self.javranking_fetch, self.javranking_detail,
+                            Path(self.path).with_name('javranking-awarded.json'))
                     else:
                         content = self.fetch(url)
                         items = parse_javdb(content, ranked=True) if source == 'javdb' else parse_fc2(content)
-                except (SourceError, PluginError) as exc:
+                except (SourceError, PluginError, javranking.JavRankingError) as exc:
                     if isinstance(exc, PluginError) and exc.code == 'invalid_period':
                         raise RankingSelectionError(str(exc)) from exc
                     error = str(exc)
@@ -309,7 +322,8 @@ class RankingCache:
                         self._put(cache_key, entry)
                 else:
                     error = ''
-                    entry = {'timestamp': self.clock(), 'items': items}
+                    entry = {'timestamp': self.clock(), 'items': items,
+                             'source': source, 'period': period}
                     self._put(cache_key, entry)
                     self.failures.pop(key, None)
             return self._view(source, period, url, entry, error)

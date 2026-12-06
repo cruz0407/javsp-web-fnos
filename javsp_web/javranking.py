@@ -1,0 +1,382 @@
+"""JavRanking public Markdown boards.
+
+Upstream reference: InkiChang/sakuramedia_javranking v1.3.2
+(commit b7640cc3732e0cca8a1eb930b17e8fdae6c481c4).  The public Markdown pages
+declare the board slug, rank, catalogue number and video link.  The awarded
+board only publishes video IDs; each detail page carries the catalogue number.
+
+Only numbers and public metadata are read here.  Organising, downloading and
+metadata completion stay in the existing task pipeline.
+"""
+from datetime import UTC, datetime
+from html.parser import HTMLParser
+from pathlib import Path
+import re
+import unicodedata
+from threading import RLock
+from concurrent.futures import ThreadPoolExecutor
+import time
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+from croniter import croniter
+import requests
+
+from . import storage
+from .timeutils import local_now
+
+SITE = 'https://javranking.cc/zh-hans/'
+BASE = SITE + 'rankings/'
+AWARDED = 'most-awarded-videos'
+TOP_COUNT = 100
+PERIOD = 'all'
+DEFAULT_CRON = '20 4 * * 1'
+DETAIL_DELAY = 0.35
+LIMIT = 2 * 1024 * 1024
+USER_AGENT = 'JavSP-Web-JavRanking/1.0'
+
+# Slugs, sizes and ordering come from the upstream plugin source; the source
+# IDs follow this repository's `javranking_<list>` convention.
+BOARDS = (
+    {'list': 'dmm_weekly', 'slug': 'dmm-weekly', 'name': 'DMM 本周热销',
+     'title': 'JavRanking · DMM 本周热销', 'min_items': 70},
+    {'list': 'weekly_hot', 'slug': 'javranking-hottest-top250-weekly', 'name': 'JavRanking 本周热播',
+     'title': 'JavRanking · 本周热播', 'min_items': 200},
+    {'list': 'javlibrary', 'slug': 'javlibrary-top250', 'name': 'JavLibrary TOP250',
+     'title': 'JavRanking · JavLibrary TOP250', 'min_items': 200},
+    {'list': 'awarded', 'slug': AWARDED, 'name': '全站神作总榜 TOP 100',
+     'title': 'JavRanking · 神作 TOP100', 'min_items': TOP_COUNT},
+)
+BOARD_BY_SLUG = {board['slug']: board for board in BOARDS}
+BOARD_BY_ID = {f'javranking_{board["list"]}': board for board in BOARDS}
+SOURCES = tuple({'id': f'javranking_{board["list"]}', 'name': board['title'],
+                 'periods': (PERIOD,), 'default_period': PERIOD} for board in BOARDS)
+MIN_ITEMS = {board['list']: board['min_items'] for board in BOARDS}
+
+_CODE = re.compile(r'[A-Z0-9][A-Z0-9._+ -]{0,63}', re.ASCII)
+_AWARDED_LINK = re.compile(r'^- \[.+\]\(' + re.escape(SITE) + r'videos/([0-9]{1,12})/\)\s*$')
+_VIDEO_LINK = re.compile(re.escape(SITE) + r'videos/[0-9]{1,12}/')
+
+
+class JavRankingError(ValueError):
+    """The public board could not be read or failed its sanity checks."""
+
+
+def source_id(board):
+    return f'javranking_{board["list"]}'
+
+
+def board_url(board):
+    return f'{BASE}{board["slug"]}.md'
+
+
+def board_page_url(board):
+    return f'{BASE}{board["slug"]}/'
+
+
+def _read_text(url, accept):
+    try:
+        with requests.get(url, timeout=(4, 10), allow_redirects=False, stream=True,
+                          headers={'Accept': accept, 'User-Agent': USER_AGENT}) as response:
+            if response.status_code != 200:
+                raise JavRankingError(f'JavRanking 返回 HTTP {response.status_code}')
+            content_type = response.headers.get('Content-Type', '').lower()
+            if accept == 'text/markdown' and 'markdown' not in content_type and 'text/plain' not in content_type:
+                raise JavRankingError('JavRanking 未返回 Markdown 页面')
+            if accept == 'text/html' and 'text/html' not in content_type:
+                raise JavRankingError('JavRanking 未返回影片详情页面')
+            content = bytearray()
+            for part in response.iter_content(65536):
+                content.extend(part)
+                if len(content) > LIMIT:
+                    raise JavRankingError('JavRanking 响应超出限制')
+            return content.decode('utf-8-sig')
+    except requests.RequestException as exc:
+        host = urlsplit(url).netloc or 'JavRanking'
+        raise JavRankingError(f'无法读取 {host}（{type(exc).__name__}）') from exc
+
+
+def fetch_markdown(url):
+    return _read_text(url, 'text/markdown')
+
+
+def fetch_html(url):
+    return _read_text(url, 'text/html')
+
+
+def valid_code(value):
+    return isinstance(value, str) and bool(_CODE.fullmatch(value)) and any(char.isdigit() for char in value)
+
+
+def normalize_number(value):
+    """Normalise a board number with the shared discovery identity rules."""
+    raw = unicodedata.normalize('NFKC', value).strip().upper() if isinstance(value, str) else ''
+    if not valid_code(raw):
+        return None
+    from .discovery import normalize_code
+    return normalize_code(raw) or raw
+
+
+def parse_table(content, slug):
+    """Return ranked rows from one public Markdown board.
+
+    Rows keep the published rank (gaps included).  Duplicate numbers collapse
+    to the highest published position.  Missing title/video cells fall back to
+    the number and the public board URL instead of dropping the row.
+    """
+    board = BOARD_BY_SLUG.get(slug)
+    source = source_id(board) if board else f'javranking_{slug}'
+    lines = content.splitlines()
+    canonical = f'Canonical HTML: {BASE}{slug}/'
+    if canonical not in (line.strip() for line in lines):
+        raise JavRankingError(f'{slug}: 未收到该榜的 Markdown 页面')
+    header = next((index for index, line in enumerate(lines)
+                   if [cell.strip() for cell in line.strip().strip('|').split('|')][:2] == ['Rank', 'Code']), None)
+    if header is None or header + 1 >= len(lines) or \
+            not re.match(r'^\|\s*:?-+:?\s*\|', lines[header + 1].strip()):
+        raise JavRankingError(f'{slug}: 未找到 Rank / Code 榜单表')
+    rows = []
+    skipped = 0
+    for line in lines[header + 2:]:
+        if not line.strip():
+            break
+        if not line.lstrip().startswith('|'):
+            break
+        cells = [cell.strip() for cell in line.strip().strip('|').split('|')]
+        if len(cells) < 2 or not cells[0].isascii() or not cells[0].isdecimal():
+            raise JavRankingError(f'{slug}: 榜单行格式变化')
+        rank = int(cells[0])
+        if rank < 1:
+            raise JavRankingError(f'{slug}: 非法名次')
+        code = normalize_number(cells[1])
+        if not code:
+            # Some DMM products carry a descriptive name instead of an identifier.
+            skipped += 1
+            continue
+        title = cells[2] if len(cells) > 2 and cells[2] else code
+        match = _VIDEO_LINK.search(line)
+        rows.append({'rank': rank, 'code': code, 'title': title, 'source': source,
+                     'source_url': match.group(0) if match else f'{BASE}{slug}/',
+                     'cover': '', 'released_at': ''})
+    if not rows:
+        raise JavRankingError(f'{slug}: 榜单为空，取消更新')
+    if skipped * 10 > len(rows) + skipped:
+        raise JavRankingError(f'{slug}: 无效番号超过一成，取消更新')
+    rows.sort(key=lambda row: row['rank'])
+    seen = set()
+    result = []
+    for row in rows:
+        if row['code'] not in seen:
+            seen.add(row['code'])
+            result.append(row)
+    return result
+
+
+def fetch_board(board, fetch=fetch_markdown, *, minimum=None):
+    items = parse_table(fetch(board_url(board)), board['slug'])
+    limit = MIN_ITEMS.get(board['list'], 1) if minimum is None else minimum
+    if len(items) < limit:
+        raise JavRankingError(f'{board["name"]} 仅抓到 {len(items)} 个番号（至少 {limit} 个），拒绝覆盖已有榜单')
+    return items
+
+
+class VideoCodeParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.capture = None
+        self.codes = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == 'p' and 'video-code' in (dict(attrs).get('class') or '').split():
+            self.capture = []
+
+    def handle_data(self, data):
+        if self.capture is not None:
+            self.capture.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == 'p' and self.capture is not None:
+            self.codes.append(''.join(self.capture).strip().upper())
+            self.capture = None
+
+
+def parse_video_code(content):
+    parser = VideoCodeParser()
+    parser.feed(content)
+    parser.close()
+    if len(parser.codes) != 1 or not valid_code(parser.codes[0]):
+        raise JavRankingError('神作榜影片详情缺少唯一有效番号，保留旧榜')
+    return parser.codes[0]
+
+
+def parse_awarded_ids(content):
+    lines = content.splitlines()
+    if f'Canonical HTML: {SITE}{AWARDED}/' not in (line.strip() for line in lines):
+        raise JavRankingError('未收到全站神作总榜的 Markdown 页面')
+    ids = []
+    for line in lines:
+        match = _AWARDED_LINK.fullmatch(line.strip())
+        if match:
+            ids.append(match.group(1))
+    if len(ids) != TOP_COUNT or len(set(ids)) != TOP_COUNT:
+        raise JavRankingError(f'神作榜链接数量异常（{len(ids)} 条），保留旧榜')
+    return ids
+
+
+def _awarded_cache(path):
+    saved = storage._read_json(path, {}) if path is not None else {}
+    if not isinstance(saved, dict):
+        return {}
+    return {key: value for key, value in saved.items() if isinstance(key, str) and valid_code(value)}
+
+
+def fetch_awarded_items(fetch_md=fetch_markdown, fetch_detail=fetch_html, cache_path=None,
+                        *, sleep=time.sleep):
+    """Resolve the awarded board's 100 video IDs through their public detail pages."""
+    ids = parse_awarded_ids(fetch_md(f'{BASE}{AWARDED}.md'))
+    cache = _awarded_cache(cache_path)
+    for key in ids:
+        if key in cache:
+            continue
+        code = parse_video_code(fetch_detail(f'{SITE}videos/{key}/'))
+        cache[key] = code
+        if cache_path is not None:
+            try:
+                storage._write_json(cache_path, cache)
+            except OSError:
+                # Same fallback as upstream: keep this run in memory when the
+                # plugin/data directory is not writable.
+                cache_path = None
+        if sleep is not None:
+            sleep(DETAIL_DELAY)
+    items = []
+    seen = set()
+    for rank, key in enumerate(ids, 1):
+        code = normalize_number(cache[key])
+        if not code:
+            raise JavRankingError(f'神作榜影片 {key} 的番号无效，保留旧榜')
+        if code in seen:
+            raise JavRankingError('神作榜番号有重复，保留旧榜')
+        seen.add(code)
+        items.append({'rank': rank, 'code': code, 'title': code, 'source': 'javranking_awarded',
+                      'source_url': f'{SITE}videos/{key}/', 'cover': '', 'released_at': ''})
+    limit = MIN_ITEMS['awarded']
+    if len(items) < limit:
+        raise JavRankingError(f'{BOARD_BY_ID["javranking_awarded"]["name"]} 仅抓到 {len(items)} 个番号'
+                              f'（至少 {limit} 个），拒绝覆盖已有榜单')
+    return items
+
+
+def fetch_items(source, fetch_md=fetch_markdown, fetch_detail=fetch_html, cache_path=None):
+    board = BOARD_BY_ID[source]
+    if board['list'] == 'awarded':
+        return fetch_awarded_items(fetch_md, fetch_detail, cache_path)
+    return fetch_board(board, fetch_md)
+
+
+class JavRankingSync:
+    """Configurable weekly sync compatible with the existing scheduler thread."""
+
+    def __init__(self, path, cache, *, clock=time.time, executor=None):
+        self.path = Path(path)
+        self.cache = cache
+        self.clock = clock
+        self.lock = RLock()
+        self.executor = executor or ThreadPoolExecutor(max_workers=1, thread_name_prefix='javranking-sync')
+        self._future = None
+
+    def _read(self):
+        raw = storage._read_json(self.path, {})
+        return raw if isinstance(raw, dict) else {}
+
+    def _write(self, **changes):
+        with self.lock:
+            raw = self._read()
+            raw.update(changes)
+            storage._write_json(self.path, raw)
+            return raw
+
+    def settings(self):
+        with self.lock:
+            raw = self._read()
+            future = self._future
+            refreshing = bool(future is not None and not future.done())
+        enabled = bool(raw.get('enabled', False))
+        cron = str(raw.get('cron') or DEFAULT_CRON)
+        next_run = None
+        if enabled and croniter.is_valid(cron):
+            try:
+                next_run = croniter(cron, local_now()).get_next(datetime).isoformat(timespec='minutes')
+            except (TypeError, ValueError, KeyError):
+                next_run = None
+        return {'enabled': enabled, 'cron': cron, 'refreshing': refreshing,
+                'last_run_key': str(raw.get('last_run_key') or ''),
+                'last_run_at': str(raw.get('last_run_at') or '') or None,
+                'last_result': str(raw.get('last_result') or ''),
+                'last_failed': raw.get('last_failed') if isinstance(raw.get('last_failed'), list) else [],
+                'next_run_at': next_run}
+
+    def configure(self, enabled, cron):
+        cron = (cron or DEFAULT_CRON).strip()
+        if not croniter.is_valid(cron):
+            raise ValueError('Cron 表达式无效，请使用标准五段格式，例如：20 4 * * 1')
+        self._write(enabled=bool(enabled), cron=cron)
+        return self.settings()
+
+    def tick(self, now=None):
+        """Submit the four-board refresh once per matching cron minute."""
+        now = now or local_now()
+        with self.lock:
+            raw = self._read()
+            if not raw.get('enabled'):
+                return None
+            cron = str(raw.get('cron') or DEFAULT_CRON)
+            try:
+                due = croniter.match(cron, now)
+            except (TypeError, ValueError, KeyError):
+                return None
+            if not due:
+                return None
+            key = now.strftime('%Y-%m-%dT%H:%M')
+            if raw.get('last_run_key') == key:
+                return None
+            if self._future is not None and not self._future.done():
+                return None
+            raw['last_run_key'] = key
+            storage._write_json(self.path, raw)
+            self._future = self.executor.submit(self._run, key)
+            return self._future
+
+    def refresh_all(self):
+        """Start a manual four-board refresh; returns False when one is running."""
+        with self.lock:
+            if self._future is not None and not self._future.done():
+                return False
+            self._future = self.executor.submit(self._run, f'manual-{uuid4().hex}')
+            return True
+
+    def wait(self, timeout=None):
+        with self.lock:
+            future = self._future
+        return future.result(timeout) if future is not None else None
+
+    def _run(self, key):
+        results = {}
+        errors = {}
+        for board in BOARDS:
+            source = source_id(board)
+            try:
+                chart = self.cache.get(source, PERIOD, refresh=True)
+            except Exception as exc:  # noqa: BLE001 - one board must not stop the others
+                errors[source] = str(exc) or exc.__class__.__name__
+            else:
+                results[source] = {'items': len(chart.get('items') or []),
+                                   'stale': bool(chart.get('stale')),
+                                   'error': chart.get('error') or ''}
+        summary = f'已刷新 {len(results)}/{len(BOARDS)} 个榜单'
+        if errors:
+            summary += '；失败：' + '；'.join(f'{key}：{value}' for key, value in errors.items())
+        timestamp = datetime.fromtimestamp(self.clock(), UTC).isoformat(timespec='seconds')
+        self._write(last_run_at=timestamp, last_result=summary,
+                    last_failed=[f'{key}：{value}' for key, value in errors.items()])
+        return {'key': key, 'results': results, 'errors': errors, 'message': summary}
