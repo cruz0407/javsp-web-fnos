@@ -69,8 +69,8 @@ export type CatalogFilm = {
   source_url?: string; released_at?: string; rank?: number;
 };
 export type Ranking = {
-  source: RankSource; period: Period; source_url: string; fetched_at: string | null; ttl_seconds?: number;
-  stale: boolean; error: string | null; items: CatalogFilm[];
+  source: RankSource; period: Period; source_url: string; fetched_at: string | null; failed_at?: string | null;
+  ttl_seconds?: number; stale: boolean; error: string | null; items: CatalogFilm[];
 };
 export type Subscription = {
   id: string; kind: 'film' | 'actor'; value: string; name: string; source_url: string; paused: boolean;
