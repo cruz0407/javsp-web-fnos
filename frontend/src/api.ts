@@ -33,6 +33,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 }
 
 export const post = <T,>(path: string, data?: unknown, signal?: AbortSignal) => request<T>(path, { method: 'POST', data, signal });
+export const put = <T,>(path: string, data?: unknown, signal?: AbortSignal) => request<T>(path, { method: 'PUT', data, signal });
 export const errorMessage = (error: unknown) => error instanceof ApiError && error.status === 403
   ? `权限不足 · ${error.message}` : error instanceof Error ? error.message : '操作失败，请重试。';
 export const taskUrl = (id: string) => `/api/tasks/${encodeURIComponent(id)}`;

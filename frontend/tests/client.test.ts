@@ -18,6 +18,16 @@ void test('invalid library query parameters return to the default view', () => {
   assert.equal(libraryRequest(state), '/api/tasks?view=overview&limit=12&offset=0&sort=created_at&direction=desc');
 });
 
+void test('collection filters survive deep links and invalid values return to the default view', () => {
+  const state = parseLibrary(new URLSearchParams('collection=collection&by=series&group=CJOD'));
+  const request = new URLSearchParams(libraryRequest(state).split('?')[1]);
+  assert.equal(request.get('collection'), 'collection');
+  assert.equal(request.get('group_by'), 'series');
+  const invalid = parseLibrary(new URLSearchParams('collection=unknown'));
+  assert.equal(invalid.collection, '');
+  assert.equal(new URLSearchParams(libraryRequest(invalid).split('?')[1]).has('collection'), false);
+});
+
 void test('library stops paginating when the catalog ends or a deleted tail clamps the offset', () => {
   const item = { id: 'film-a', status: 'succeeded' };
   const page = { items: [item], offset: 0, limit: 12, total: 14 };

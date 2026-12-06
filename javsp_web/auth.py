@@ -84,3 +84,10 @@ def require_admin(user: dict = Depends(current_user)) -> dict:
     if user.get("role") != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="需要管理员权限")
     return user
+
+
+def require_operator(user: dict = Depends(current_user)) -> dict:
+    """Existing management roles: administrator or operator."""
+    if user.get("role") not in ("admin", "operator"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="需要管理员或操作员权限")
+    return user

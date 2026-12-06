@@ -48,7 +48,9 @@ JavSP Linux 版可接入 SakuraMedia 元数据与榜单来源，并可为已有�
 | `sakuramedia_javranking` 1.3.2 | MIT，纯 Python，要求 Python ≥3.10。容器检查四块榜单的注册及 `dmm_weekly/all` 联网抓取。其余三块榜单未联机验证。 [发布包](https://github.com/InkiChang/sakuramedia_javranking/releases/tag/v1.3.2) · [许可证](https://github.com/InkiChang/sakuramedia_javranking/blob/v1.3.2/LICENSE) |
 | `sakuramedia_avmoo_metadata` 0.2.1 | PolyForm Noncommercial 1.0.0，Linux x86‑64/arm64 的 `cpython-310` 原生扩展。已核对包和 manifest。默认镜像的 CPython 3.12 ABI 不兼容。可选 3.10 镜像的回调未验收。它与 JavSP 原有 AVMOO 补图是两项独立功能。 |
 | `sakuramedia_javbus_metadata`、`sakuramedia_dmm_metadata`、`sakuramedia_fc2_metadata`、`sakuramedia_fc2cmadb_metadata`、`sakuramedia_javlibrary_metadata`、`sakuramedia_javdb_ranking`、`sakuramedia_more_rank_movies` | API 18 市场包，具体 Python ABI、依赖和扩展点未实测。 |
-| `sakuramedia_actor_metadata`、`sakuramedia_115_provider`、`sakuramedia_guangyapan_provider`、`sakuramedia_local_provider`、`sakuramedia_javdb_comment`、`sakuramedia_judge_collecttion_movie`、`sakuramedia_subtitlecat`、`sakuramedia_movie_scrape_translate` | 主用途超出兼容层支持的扩展点。未验收。 |
+| `sakuramedia_actor_metadata`、`sakuramedia_115_provider`、`sakuramedia_guangyapan_provider`、`sakuramedia_local_provider`、`sakuramedia_javdb_comment`、`sakuramedia_subtitlecat`、`sakuramedia_movie_scrape_translate` | 主用途超出兼容层支持的扩展点。未验收。 |
+
+`sakuramedia_judge_collecttion_movie` 的合集判定不再依赖插件：JavSP WEB 已内置 0.2.9 的时长与番号规则、人工优先语义和懒判定迁移，见 [合集影片判定](reports/collection-judge-20261206.md)。
 | JavSP 独立测试夹具 | 验证演员作品分页、去重与失败隔离。没有已验证可用于本版的市场演员作品插件。 |
 
 固定下载文件的 SHA-256：

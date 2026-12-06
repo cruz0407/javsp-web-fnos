@@ -62,6 +62,19 @@ def connection():
                 db.execute('CREATE INDEX IF NOT EXISTS tasks_created ON tasks(created_at DESC, id)')
                 db.execute('CREATE INDEX IF NOT EXISTS tasks_status ON tasks(status, created_at, id)')
                 db.execute('CREATE TABLE IF NOT EXISTS library_films (id TEXT PRIMARY KEY, summary TEXT NOT NULL, payload TEXT NOT NULL)')
+                # Collection judgment is a sidecar keyed by stable film identity; existing
+                # records start empty and are evaluated lazily on read.
+                db.execute('''CREATE TABLE IF NOT EXISTS film_collection (
+                    film_key TEXT PRIMARY KEY,
+                    manual_state TEXT NOT NULL DEFAULT '',
+                    auto_state TEXT NOT NULL DEFAULT '',
+                    auto_rule TEXT NOT NULL DEFAULT '',
+                    auto_reason TEXT NOT NULL DEFAULT '',
+                    auto_confidence REAL,
+                    auto_at TEXT NOT NULL DEFAULT '',
+                    manual_at TEXT NOT NULL DEFAULT '',
+                    updated_at TEXT NOT NULL DEFAULT ''
+                )''')
                 if not db.execute("SELECT 1 FROM task_store_meta WHERE key='json_imported'").fetchone():
                     if not db.execute('SELECT 1 FROM tasks LIMIT 1').fetchone() and TASKS_FILE.exists():
                         # Fail closed: corrupt or duplicate-ID history must not become an empty store.

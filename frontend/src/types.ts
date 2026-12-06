@@ -11,6 +11,13 @@ export type ArtworkProgress = {
   fanart_results?: Record<string, { status: string; error?: string }>;
   errors?: { kind: string; current?: number; error: string }[];
 };
+export type FilmCollection = {
+  key: string; state: 'collection' | 'not_collection' | 'unjudged';
+  source: 'manual' | 'auto' | 'unjudged';
+  manual: 'collection' | 'not_collection' | null;
+  rule: string; reason: string; confidence: number | null; updated_at: string;
+  auto: { state: string; rule: string; reason: string; confidence: number; updated_at: string };
+};
 export type Task = {
   id: string; status: string; task_type?: string; name?: string; title?: string; file_name?: string;
   source?: string; created_at?: string; batch_id?: string;
@@ -27,6 +34,7 @@ export type Task = {
   nfo_status?: 'present' | 'missing' | 'unknown'; nfo_file?: string;
   file_organizer?: { generated_files?: string[]; organized_files?: string[] };
   subtitle_files?: string[];
+  collection?: FilmCollection;
   scan?: {
     message?: string; created_tasks?: number; discovered_files?: number; skipped_active?: number;
     decisions?: Decision[]; decisions_total?: number; incremental_counts?: Record<string, number>;

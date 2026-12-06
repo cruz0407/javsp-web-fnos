@@ -43,6 +43,8 @@ def preview_dvdid(number):
         return 'CJOD-522'
     if number == 3:
         return 'CJODE-003'
+    if number == 21:
+        return 'OFJE-021'
     return f'CJOD-{number:03}' if number in SERIES_FILMS else f'DEMO-{number:03}'
 
 
@@ -142,6 +144,10 @@ def seed(root):
         elif number == 12:
             extras = dict(plot='两个人沿着旧海岸寻找一封没有寄出的信，沿路的车站和旅馆成了临时坐标。',
                           score='7.6', duration=126, genre=['剧情', '公路'])
+        elif number in (4, 22):
+            extras = dict(duration=360, genre=['剧情', '合集'])
+        elif number == 21:
+            extras = dict(duration=90, genre=['剧情'])
         logs = [event('metadata', dvdid=dvdid, title=title, actress=actors, producer=producer,
                       publish_date=f'{year}-08-17', series=series, **extras), event('output', save_dir=str(folder),
                       poster_file=str(poster), fanart_file=str(fanart)),

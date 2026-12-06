@@ -198,7 +198,8 @@ def overview_groups(by, offset, limit, query, libraries, actress_scope='existing
             'all': everything, 'metrics': metrics, 'warnings': errors, 'libraries_available': bool(libraries)}
 
 
-def overview_page(limit, offset, libraries, group_by='', group='', query='', sort='created_at', direction='desc'):
+def overview_page(limit, offset, libraries, group_by='', group='', query='', sort='created_at', direction='desc',
+                  collection=''):
     items, metrics, errors = _collection(libraries)
     if group_by:
         key = series_prefix(group) if group_by == 'series' else group
@@ -209,6 +210,22 @@ def overview_page(limit, offset, libraries, group_by='', group='', query='', sor
             item.get('input_directory'), item.get('title'), item.get('progress', {}).get('metadata')]).casefold()]
     items.sort(key=lambda item: str(item.get('progress', {}).get('metadata', {}).get('publish_date') or '') if sort == 'publish_date'
                else str(item.get('created_at') or ''), reverse=direction != 'asc')
+    # A collection filter needs every candidate judged; the unfiltered path judges
+    # only the visible page so a large remote library stays a single cheap read.
+    from .collection import enrich_items
+    if collection:
+        enrich_items(items)
+        items = [item for item in items if item.get('collection', {}).get('state') == collection]
     total = len(items)
     offset = min(offset, max(0, ((total - 1) // limit) * limit))
-    return {'items': items[offset:offset + limit], 'total': total, 'limit': limit, 'offset': offset, 'metrics': metrics, 'warnings': errors}
+    page = items[offset:offset + limit]
+    if not collection:
+        enrich_items(page)
+    return {'items': page, 'total': total, 'limit': limit, 'offset': offset, 'metrics': metrics, 'warnings': errors,
+            'collection_rules': _collection_rules()}
+
+
+def _collection_rules():
+    from .collection import rules_public
+
+    return rules_public()

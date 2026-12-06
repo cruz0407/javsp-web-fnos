@@ -6,28 +6,35 @@ export const sorts = {
   'publish_date:desc': '发行日期 · 最新', 'publish_date:asc': '发行日期 · 最早',
 };
 export const groups = { actress: '女优', producer: '片商', year: '年份', library: '媒体库' };
+export const collectionFilters = {
+  collection: '仅合集', not_collection: '仅非合集', unjudged: '仅未判定',
+} as const;
+type CollectionFilter = keyof typeof collectionFilters | '';
 // Series has no directory entry in the library navigation; films link into it.
 export const groupLabels = { ...groups, series: '系列' };
 type Sort = keyof typeof sorts;
 type GroupBy = keyof typeof groupLabels | '';
 
-export type LibraryState = { query: string; sort: Sort; by: GroupBy; group: string | null };
+export type LibraryState = { query: string; sort: Sort; by: GroupBy; group: string | null; collection: CollectionFilter };
 export function parseLibrary(params: URLSearchParams): LibraryState {
   const sort = params.get('sort') ?? '';
   const by = params.get('by') ?? '';
   const validGroup = Object.hasOwn(groupLabels, by);
+  const collection = params.get('collection') ?? '';
   return {
     query: (params.get('q') ?? '').trim().slice(0, 200),
     sort: Object.hasOwn(sorts, sort) ? sort as Sort : 'created_at:desc',
     by: validGroup ? by as GroupBy : '', group: validGroup ? params.get('group') : null,
+    collection: Object.hasOwn(collectionFilters, collection) ? collection as CollectionFilter : '',
   };
 }
 
-export function libraryRequest({ query, sort, by, group }: LibraryState, offset = 0) {
+export function libraryRequest({ query, sort, by, group, collection }: LibraryState, offset = 0) {
   const [field, direction] = sort.split(':');
   const params = new URLSearchParams({ view: 'overview', limit: String(pageSize), offset: String(offset), sort: field, direction });
   if (query) params.set('query', query);
   if (by && group !== null) { params.set('group_by', by); params.set('group', group); }
+  if (collection) params.set('collection', collection);
   return `/api/tasks?${params}`;
 }
 
