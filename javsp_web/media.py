@@ -270,6 +270,7 @@ def _movie_summary(server, library, item):
     if fc2 and not (item.get('ProviderIds') or {}).get('JavSPDVDID'):
         identifier = 'FC2-' + fc2[1]
     metadata = {'dvdid': identifier, 'title': title,
+                'plot': str(item.get('Overview') or ''),
                 'actress': [p['Name'] for p in item.get('People') or [] if p.get('Type') == 'Actor' and p.get('Name')],
                 'director': ' / '.join(p['Name'] for p in item.get('People') or [] if p.get('Type') == 'Director' and p.get('Name')),
                 'producer': ' / '.join(s['Name'] for s in item.get('Studios') or [] if s.get('Name')),
@@ -309,7 +310,7 @@ def catalog_movies():
                     while True:
                         response = requests.get(f'{_service_url(server)}/Items', headers=_headers(server), timeout=30,
                             params={'ParentId': library['id'], 'Recursive': 'true', 'IncludeItemTypes': 'Movie',
-                                    'Fields': 'Path,People,Studios,DateCreated,DateLastSaved,ProviderIds',
+                                    'Fields': 'Path,People,Studios,DateCreated,DateLastSaved,ProviderIds,Overview',
                                     'StartIndex': offset, 'Limit': 1000, 'EnableTotalRecordCount': 'true'})
                         response.raise_for_status()
                         data = response.json()
@@ -372,18 +373,34 @@ def update_catalog_metadata(task_id, values):
     if len(items) != 1:
         raise ValueError('媒体库影片不存在')
     item = items[0]
-    people = [p for p in item.get('People') or [] if p.get('Type') not in ('Actor', 'Director')]
-    people += [{'Name': name, 'Type': 'Actor'} for name in values.get('actress') or []]
-    if values.get('director'):
-        people.append({'Name': values['director'], 'Type': 'Director'})
-    item.update(Name=values.get('title', ''), People=people,
-                Studios=[{'Name': values['producer']}] if values.get('producer') else [],
-                PremiereDate=values.get('publish_date') or None)
-    item.setdefault('ProviderIds', {}).update(JavSPDVDID=values.get('dvdid') or '', JavSPPublisher=values.get('publisher') or '')
+    if 'actress' in values or 'director' in values:
+        people = [p for p in item.get('People') or [] if p.get('Type') not in ('Actor', 'Director')]
+        people += [{'Name': name, 'Type': 'Actor'} for name in values.get('actress') or []]
+        if values.get('director'):
+            people.append({'Name': values['director'], 'Type': 'Director'})
+        item['People'] = people
+    if 'title' in values:
+        item['Name'] = values.get('title') or ''
+    if 'plot' in values:
+        item['Overview'] = values.get('plot') or ''
+    if 'producer' in values:
+        item['Studios'] = [{'Name': values['producer']}] if values.get('producer') else []
+    if 'publish_date' in values:
+        item['PremiereDate'] = values.get('publish_date') or None
+    provider = item.setdefault('ProviderIds', {})
+    if 'dvdid' in values:
+        provider['JavSPDVDID'] = values.get('dvdid') or ''
+    if 'publisher' in values:
+        provider['JavSPPublisher'] = values.get('publisher') or ''
     response = requests.post(url, headers=_headers(server), json=item, timeout=30)
     response.raise_for_status()
     clear_catalog_cache()
     return {'metadata': values, 'nfo_path': ''}
+
+
+def update_catalog_copy(task_id, values):
+    """Update only the confirmed copy fields on a media-server movie."""
+    return update_catalog_metadata(task_id, values)
 
 
 def auto_sync_media_servers() -> None:

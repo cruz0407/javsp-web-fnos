@@ -7,6 +7,8 @@ import unicodedata
 
 from . import ai, ai_skills
 
+_COPY_FIELDS = ("title", "plot")
+
 
 def enabled():
     return ai.settings().get("enabled", False)
@@ -39,17 +41,9 @@ def _name_present(name, text):
     return name in text
 
 
-def translate_movie(info, fields):
-    """Validate every requested translation before changing any movie field."""
+def _translate(originals: dict[str, str], identifier: str, actress: list[str]) -> dict[str, str]:
+    """Validate one complete translation response before the caller applies it."""
     config = ai.settings(True)
-    originals = {
-        name: getattr(info, name)
-        for name in ("title", "plot")
-        if getattr(fields, name, False) and getattr(info, name, None)
-        and getattr(info, "ori_" + name, None) is None
-    }
-    if not originals:
-        return
     if not config.get("enabled", False):
         raise ai.AIError("未启用 AI 刮削。请在系统设置中开启，或在当前预设中取消 AI 翻译")
     ai.validate_connection(config)
@@ -69,8 +63,6 @@ def translate_movie(info, fields):
         "<translation_skill>\n" + skill + "\n</translation_skill>\n"
         "schema=" + json.dumps(schema, ensure_ascii=False)
     )
-    identifier = getattr(info, "dvdid", None) or getattr(info, "cid", None) or ""
-    actress = getattr(info, "actress", None) or []
     message = ai.complete(config, [{"role": "system", "content": system}, {"role": "user", "content": json.dumps({
         "target_language": "zh-CN", "identifier": identifier, "actress": actress, "fields": originals,
     }, ensure_ascii=False)}])
@@ -87,12 +79,47 @@ def translate_movie(info, fields):
             raise ValueError("Empty translation")
     except (ValueError, TypeError) as exc:
         raise ai.AIError("译文不完整或格式有误，未保存。请检查模型和翻译 Skill") from exc
-    identifiers = [value for value in [identifier, getattr(info, "cid", None)] if isinstance(value, str) and value]
+    identifiers = [value for value in [identifier] if isinstance(value, str) and value]
     names = [value for value in actress if isinstance(value, str) and value]
+    for name, source in originals.items():
+        if (any(value in source and value not in translated[name] for value in identifiers)
+                or any(_name_present(value, source) and not _name_present(value, translated[name]) for value in names)):
+            raise ai.AIError("译文改动了演员名或番号，未保存。请检查模型和翻译 Skill")
+    return {name: value.strip() for name, value in translated.items()}
+
+
+def translate_values(identifier: str, actress, fields: dict) -> dict[str, str]:
+    """Translate title/plot for a detail preview without touching saved media."""
+    originals = {
+        name: value.strip()
+        for name in _COPY_FIELDS
+        if isinstance((value := (fields or {}).get(name)), str) and value.strip()
+    }
+    if not originals:
+        return {}
+    names = [value for value in actress or [] if isinstance(value, str) and value]
+    return _translate(originals, identifier, names)
+
+
+def translate_movie(info, fields):
+    """Validate every requested translation before changing any movie field."""
+    originals = {
+        name: getattr(info, name)
+        for name in ("title", "plot")
+        if getattr(fields, name, False) and getattr(info, name, None)
+        and getattr(info, "ori_" + name, None) is None
+    }
+    if not originals:
+        return
+    identifier = getattr(info, "dvdid", None) or getattr(info, "cid", None) or ""
+    actress = getattr(info, "actress", None) or []
+    names = [value for value in actress if isinstance(value, str) and value]
+    identifiers = [value for value in [identifier, getattr(info, "cid", None)] if isinstance(value, str) and value]
+    translated = _translate(originals, identifier, names)
     for name, source in originals.items():
         if (any(value in source and value not in translated[name] for value in identifiers)
                 or any(_name_present(value, source) and not _name_present(value, translated[name]) for value in names)):
             raise ai.AIError("译文改动了演员名或番号，未保存。请检查模型和翻译 Skill")
     for name, source in originals.items():
         setattr(info, "ori_" + name, source)
-        setattr(info, name, translated[name].strip())
+        setattr(info, name, translated[name])

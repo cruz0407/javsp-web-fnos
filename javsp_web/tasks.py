@@ -496,7 +496,7 @@ def _task_progress(task: dict, lines: list[str]) -> dict:
     progress["output"] = _resolved_image_output(task, progress.get("output") or {})
     override = task.get("metadata_override")
     if isinstance(override, dict):
-        progress["metadata"].update({key: value for key, value in override.items() if key in {"dvdid", "title", "actress", "director", "producer", "publisher", "publish_date"}})
+        progress["metadata"].update({key: value for key, value in override.items() if key in {"dvdid", "title", "actress", "director", "producer", "publisher", "publish_date", "plot"}})
     return progress
 
 
@@ -921,7 +921,7 @@ def get_task(task_id: str) -> dict | None:
     return task
 
 
-_EDITABLE_METADATA_KEYS = {"dvdid", "title", "actress", "director", "producer", "publisher", "publish_date"}
+_EDITABLE_METADATA_KEYS = {"dvdid", "title", "actress", "director", "producer", "publisher", "publish_date", "plot"}
 
 
 def _metadata_folder(task: dict) -> Path:
@@ -1054,6 +1054,7 @@ def _write_metadata_nfo(task: dict, metadata: dict[str, object]) -> Path:
         tree = ET.ElementTree(root)
 
     _replace_nfo_text(root, "title", str(metadata.get("title") or ""))
+    _replace_nfo_text(root, "plot", str(metadata.get("plot") or ""))
     _replace_nfo_text(root, "director", str(metadata.get("director") or ""))
     _replace_nfo_text(root, "studio", str(metadata.get("producer") or ""))
     _replace_nfo_text(root, "publisher", str(metadata.get("publisher") or ""))
@@ -1081,8 +1082,13 @@ def update_task_metadata(task_id: str, values: dict[str, object], apply_to_folde
         task = get_task_record(task_id)
         if not task or task.get("status") in {"queued", "running"}:
             return None
-        metadata: dict[str, object] = {}
+        existing = task.get("metadata_override")
+        metadata: dict[str, object] = dict(existing) if isinstance(existing, dict) else {}
+        # Only fields explicitly supplied by the editor are replaced. Older
+        # clients that omit plot keep the saved copy instead of blanking it.
         for key in _EDITABLE_METADATA_KEYS:
+            if key not in values:
+                continue
             value = values.get(key)
             if key == "actress":
                 metadata[key] = [str(item).strip() for item in (value or []) if str(item).strip()]
@@ -1095,6 +1101,31 @@ def update_task_metadata(task_id: str, values: dict[str, object], apply_to_folde
         task["log_tail"] = _clean_log_lines(logs)[-_MAX_LOG_LINES:]
         _persist(task)
         return {"metadata": metadata, "nfo_path": str(nfo_path) if nfo_path else ""}
+
+
+def update_task_copy(task_id: str, values: dict[str, str]) -> dict | None:
+    """Merge confirmed title/plot into the task override without touching other fields."""
+    with _lock:
+        task = get_task_record(task_id)
+        if not task or task.get("status") in {"queued", "running"}:
+            return None
+        existing = task.get("metadata_override")
+        metadata: dict[str, object] = dict(existing) if isinstance(existing, dict) else {}
+        changed = []
+        for key in ("title", "plot"):
+            value = values.get(key)
+            if not isinstance(value, str) or not value.strip():
+                continue
+            metadata[key] = value.strip()
+            changed.append("标题" if key == "title" else "简介")
+        if not changed:
+            raise ValueError("请选择要保存的文案字段")
+        task["metadata_override"] = metadata
+        logs = _logs.setdefault(task_id, list(task.get("log_tail") or []))
+        logs.append("已保存影片文案：" + "、".join(changed))
+        task["log_tail"] = _clean_log_lines(logs)[-_MAX_LOG_LINES:]
+        _persist(task)
+        return {"metadata": {key: metadata[key] for key in ("title", "plot") if key in metadata}}
 
 
 def _restore_plan(task: dict) -> dict | None:

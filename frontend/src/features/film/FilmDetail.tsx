@@ -8,6 +8,7 @@ import { useApi } from '../../query';
 import type { ImageSearchVersion, Task } from '../../types';
 import { Button, Facts, SyncPanel, filmRoute, list, metadata, stateLabel, title } from '../../ui';
 import { FilmStills } from './FilmStills';
+import { FilmCopy } from './FilmCopy';
 import { nfoLabel } from './nfo';
 import './film-detail.css';
 
@@ -146,6 +147,7 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
           <h2 id="film-summary">简介</h2>
           <p>{meta.plot || '暂无简介。'}</p>
         </section>
+        <FilmCopy task={task} code={meta.dvdid} refresh={refresh} />
         {versions.length > 0 && <section className="film-detail-section" aria-label="匹配到的版本">
           <h2>匹配到的版本</h2>
           <div className="film-versions">{versions.map(version => <Link key={version.film_id}

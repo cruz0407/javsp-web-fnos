@@ -1,0 +1,87 @@
+"""Preview and save DMM/FANZA copy from a film detail page."""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from . import ai, ai_translate, media, movie_copy, tasks
+from .auth import current_user
+
+router = APIRouter()
+
+
+class CopyFetchBody(BaseModel):
+    translate: bool = False
+
+
+class CopySaveBody(BaseModel):
+    title: str | None = Field(default=None, max_length=1000)
+    plot: str | None = Field(default=None, max_length=8000)
+
+
+def _film(task_id: str) -> dict:
+    item = media.catalog_task(task_id) if task_id.startswith("media-") else tasks.get_task(task_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="影片不存在")
+    return item
+
+
+def _metadata(item: dict) -> dict:
+    meta = (item.get("progress") or {}).get("metadata")
+    return meta if isinstance(meta, dict) else {}
+
+
+def _actress(meta: dict) -> list[str]:
+    value = meta.get("actress")
+    if isinstance(value, str):
+        return [value]
+    return [str(name) for name in value or [] if str(name).strip()]
+
+
+def _existing(item: dict, meta: dict) -> dict:
+    override = item.get("metadata_override")
+    return {
+        "title": str(meta.get("title") or ""),
+        "plot": str(meta.get("plot") or ""),
+        "manual": bool(isinstance(override, dict) and (override.get("title") or override.get("plot"))),
+    }
+
+
+@router.post("/api/tasks/{task_id}/copy/fetch")
+def fetch_copy(task_id: str, body: CopyFetchBody, _: dict = Depends(current_user)) -> dict:
+    item = _film(task_id)
+    meta = _metadata(item)
+    code = str(meta.get("dvdid") or "").strip()
+    if not code:
+        raise HTTPException(status_code=400, detail="影片缺少番号，无法抓取 DMM 文案")
+    try:
+        result = movie_copy.fetch_copy(code, str(item.get("preset_id") or "default"))
+    except movie_copy.CopyError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    result.update(translated=None, translation_error="", existing=_existing(item, meta))
+    if body.translate:
+        try:
+            result["translated"] = ai_translate.translate_values(code, _actress(meta), result["original"])
+        except ai.AIError as exc:
+            result["translation_error"] = str(exc)
+    return result
+
+
+@router.put("/api/tasks/{task_id}/copy")
+def save_copy(task_id: str, body: CopySaveBody, _: dict = Depends(current_user)) -> dict:
+    values = {name: value.strip() for name in ("title", "plot")
+              if (value := getattr(body, name)) is not None and value.strip()}
+    if not values:
+        raise HTTPException(status_code=400, detail="请选择要保存的文案字段")
+    if task_id.startswith("media-"):
+        try:
+            return {"ok": True, **media.update_catalog_copy(task_id, values)}
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="媒体库资料保存失败：" + media.connection_error(exc)) from exc
+    try:
+        result = tasks.update_task_copy(task_id, values)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=400, detail="任务不存在，或任务仍在运行中")
+    return {"ok": True, **result}
