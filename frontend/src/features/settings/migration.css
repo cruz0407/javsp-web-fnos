@@ -77,3 +77,41 @@
   .plugin-editor > .actions { justify-content: stretch; }
   .plugin-editor > .actions .button { width: 100%; }
 }
+
+.plugin-manager { min-width: 0; }
+.plugin-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.plugin-tabs .button[aria-selected='true'] { background: var(--selected); border-color: var(--accent); color: var(--accent); }
+.plugin-installed-heading { margin-top: 2px; }
+.plugin-install { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; min-width: 0; }
+.plugin-install-head h3 { margin: 0 0 3px; }
+.plugin-dropzone {
+  display: grid; justify-items: center; gap: 8px; padding: 20px 14px; min-width: 0;
+  border: 2px dashed var(--line); border-radius: 10px; background: var(--rail); text-align: center;
+  cursor: pointer; transition: border-color var(--motion), background var(--motion);
+}
+.plugin-dropzone.is-dragging { border-color: var(--accent); background: var(--selected); }
+.plugin-dropzone.is-dragging p { color: #fff; }
+.plugin-dropzone p { margin: 0; }
+.plugin-install-error { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid #6b4139; border-radius: 9px; background: var(--selected); min-width: 0; }
+.plugin-install-error p, .plugin-install-error li { color: #f4c7b6; }
+.plugin-install-error ul { display: grid; gap: 4px; padding-left: 18px; }
+.plugin-review { display: grid; gap: 10px; padding: 12px; border: 1px solid #6b4139; border-radius: 9px; background: var(--selected); min-width: 0; }
+.plugin-review h3 { color: #fff; }
+.plugin-review .actions { justify-content: flex-end; }
+.plugin-review-ok { color: var(--accent); }
+.plugin-market { display: grid; gap: 10px; min-width: 0; }
+.plugin-market-search { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.plugin-market-search label { flex: 1 1 220px; }
+.plugin-market-search .button { flex: none; }
+.plugin-market-meta { display: flex; flex-wrap: wrap; gap: 8px 14px; color: var(--muted); font-size: 12px; }
+.plugin-market-list { display: grid; gap: 10px; }
+.plugin-market-card { min-width: 0; }
+.plugin-badge-update { border-color: var(--accent); color: var(--accent); }
+@media (max-width: 760px) {
+  .plugin-install { padding: 10px; }
+  .plugin-dropzone { padding: 16px 10px; }
+  .plugin-review .actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .plugin-review .actions .button { width: 100%; }
+  .plugin-market-search { align-items: stretch; }
+}
+.plugin-tabpanel { display: grid; gap: 12px; min-width: 0; }
