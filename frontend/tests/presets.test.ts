@@ -41,6 +41,7 @@ function presetValues(): Record<string, any> {
       extra_fanarts: { enabled: true, scrap_interval: 'PT1.5S' },
     },
     translator: { ai_enabled: false, engine: null, fields: { title: true, plot: true } },
+    copywriting: { fetch: false, translate: false },
     other: { interactive: true, check_update: true, auto_update: false },
   };
 }
@@ -91,6 +92,20 @@ void test('preset validation catches ranges, durations, media rules, and engine 
   assert.ok(paths.includes('scanner.media_types.0.priority'));
   assert.ok(paths.includes('translator.engine.app_id'));
   assert.ok(paths.includes('translator.engine.api_key'));
+});
+
+void test('copywriting switches are known, optional, and preserve their values', () => {
+  const values = presetValues();
+  setPath(values, 'copywriting.fetch', true);
+  setPath(values, 'copywriting.translate', true);
+  assert.deepEqual(collectUnknownPaths(values), []);
+  assert.equal(labelForPath('copywriting.fetch'), '抓取日文标题与简介');
+  assert.deepEqual(validatePreset(values, { name: '默认配置', taskConcurrency: 2 }), []);
+  const payload = formForApi(values);
+  assert.deepEqual(getPath(payload, 'copywriting'), { fetch: true, translate: true });
+  setPath(values, 'copywriting.fetch', false);
+  assert.deepEqual(validatePreset(values, { name: '默认配置', taskConcurrency: 2 }).map(issue => issue.path),
+    ['copywriting.translate']);
 });
 
 void test('valid presets and disabled AI translation pass client validation', () => {

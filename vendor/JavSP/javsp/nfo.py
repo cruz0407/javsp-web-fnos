@@ -32,6 +32,11 @@ def write_nfo(info: MovieInfo, nfo_file):
     if info.plot:
         nfo.append(E.plot(info.plot))
 
+    # 译文写入 plot 后保留 DMM 日文简介；未知标签会被媒体库忽略。
+    original_plot = getattr(info, 'ori_plot', None)
+    if original_plot:
+        nfo.append(E.originalplot(original_plot))
+
     # 目前没有合适的字段用于tagline（一行简短的介绍）
 
     # 并不是每个数据源都有影片的时长信息（例如airav）

@@ -611,6 +611,17 @@ def RunNormalMode(all_movies, backfill=None):
             logger.warning('翻译请求或响应处理失败（%s）', type(exc).__name__)
             return False
 
+    def copy_info(info):
+        from javsp_web import movie_copy
+
+        timeout = Cfg().network.timeout
+        network = {
+            'proxy_server': str(Cfg().network.proxy_server) if Cfg().network.proxy_server else None,
+            'timeout': timeout.total_seconds() if hasattr(timeout, 'total_seconds') else timeout,
+        }
+        return movie_copy.apply_to_info(info, info.dvdid or info.cid,
+                                        network=network, translate=copy_translate)
+
     def fetch_cover(info, target, transaction, artwork):
         inner_bar.set_description('下载封面图片')
         progress_event('images', done=0, total=1, kind='cover', status='downloading')
@@ -703,8 +714,15 @@ def RunNormalMode(all_movies, backfill=None):
         return done
 
     outer_bar = tqdm(all_movies, desc='整理影片', ascii=True, leave=False, disable=progress_enabled())
-    translation_enabled = bool(getattr(Cfg().translator, 'ai_enabled', False) or Cfg().translator.engine)
+    copy_config = getattr(Cfg(), 'copywriting', None)
+    copy_enabled = bool(getattr(copy_config, 'fetch', False))
+    copy_translate = bool(getattr(copy_config, 'translate', False))
+    translation_enabled = bool(
+        getattr(Cfg().translator, 'ai_enabled', False) or Cfg().translator.engine
+    ) and not (copy_enabled and copy_translate)
     total_step = 6
+    if copy_enabled:
+        total_step += 1
     if translation_enabled:
         total_step += 1
     if Cfg().summarizer.extra_fanarts.enabled:
@@ -765,6 +783,22 @@ def RunNormalMode(all_movies, backfill=None):
             has_required_keys = info_summary(movie, all_info, artwork) if artwork is not None else info_summary(movie, all_info)
             check_step(has_required_keys, '资料汇总失败：缺少抓取成功必需字段')
             progress_event('summary', done=1, total=1)
+
+            if copy_enabled:
+                inner_bar.set_description('抓取影片文案')
+                progress_event('copy', status='running')
+                try:
+                    copy_result = copy_info(movie.info)
+                except Exception:
+                    logger.warning('影片文案处理失败，保留原有资料并继续', exc_info=True)
+                    copy_result = {'status': 'failed', 'source': '', 'source_url': '', 'title': '', 'plot': '',
+                                   'translated': False, 'error': 'DMM/FANZA 文案处理失败，已保留原有资料。'}
+                progress_event('copy', **copy_result)
+                if copy_result.get('status') == 'failed':
+                    logger.warning('DMM/FANZA 文案抓取失败，保留原有资料并继续：%s', copy_result.get('error'))
+                elif copy_result.get('status') == 'translation_failed':
+                    logger.warning('影片文案翻译失败，保留日文原文并继续：%s', copy_result.get('error'))
+                check_step(True)
 
             web_job = bool(os.environ.get('JAVSP_WEB_DATA_DIR'))
             subtitle_enabled = web_job and Cfg().summarizer.download_subtitles

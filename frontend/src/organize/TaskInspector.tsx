@@ -9,6 +9,7 @@ import type { ArtworkProgress, Decision, Task } from '../types';
 import { Artwork, Button, Facts, Failure, Modal, State, artwork, filmRoute, leaf, list, metadata, stateLabel, taskRoute, title } from '../ui';
 import { FilmStills } from '../features/film/FilmStills';
 import { imageLabel } from '../features/scrape/model';
+import { copyProgressVisible, copyStatusLabel, copyStatusWarning } from './task-copy';
 import './task-detail.css';
 export function refreshRecords() {
   return client.invalidateQueries({ predicate: query => typeof query.queryKey[0] === 'string' && /^\/api\/tasks\?view=(manual|overview|all)&/.test(query.queryKey[0]) });
@@ -141,6 +142,21 @@ function SourceResults({ task }: { task: Task }) {
         {url && <a href={url} target="_blank" rel="noreferrer">打开来源页面</a>}
       </li>;
     })}</ul> : <p className="muted">暂无数据源明细；请查看下方任务日志。</p>}
+  </section>;
+}
+
+function CopyResults({ task }: { task: Task }) {
+  const copy = task.progress?.copy;
+  if (!copy || !copyProgressVisible(copy)) return null;
+  return <section className="task-sources-section task-copy" aria-labelledby={`task-copy-${task.id}`}>
+    <div className="section-heading"><h3 id={`task-copy-${task.id}`}>影片文案</h3>
+      <span className={`chip${copyStatusWarning(copy) ? ' warning' : ''}`}>{copyStatusLabel(copy)}</span></div>
+    {copy.error && <p className="error-text" role="alert">{copy.error}</p>}
+    {(copy.title || copy.plot) && <dl className="task-copy-original">
+      <div><dt>日文标题</dt><dd>{copy.title || '未提供'}</dd></div>
+      <div><dt>日文简介</dt><dd>{copy.plot || '未提供'}</dd></div>
+    </dl>}
+    {copy.source_url && <a href={copy.source_url} target="_blank" rel="noreferrer">打开 DMM/FANZA 页面</a>}
   </section>;
 }
 
@@ -277,6 +293,7 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
         <summary>刮削来源详情</summary>
         <div className="task-fold-body">
           <SourceResults task={task} />
+          <CopyResults task={task} />
           {Boolean(files?.length) && <details><summary>实际输出文件（{files?.length}）</summary><ul>{files?.map(file => <li key={file}><code>{file}</code></li>)}</ul></details>}
         </div>
       </details>
@@ -286,6 +303,7 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
       </details>
     </> : <>
       <SourceResults task={task} />
+      <CopyResults task={task} />
       <ImageFailures images={images} />
       <div className="task-stills"><FilmStills task={task} refresh={refresh} plain retry={false} /></div>
     </>)}
