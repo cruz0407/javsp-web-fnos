@@ -14,7 +14,7 @@ from pathlib import Path
 import re
 import unicodedata
 from threading import RLock
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import time
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -27,11 +27,13 @@ from .timeutils import local_now
 
 SITE = 'https://javranking.cc/zh-hans/'
 BASE = SITE + 'rankings/'
+# Site-level Hall of Fame page: /zh-hans/most-awarded-videos (not /rankings/*).
 AWARDED = 'most-awarded-videos'
 TOP_COUNT = 100
 PERIOD = 'all'
 DEFAULT_CRON = '20 4 * * 1'
 DETAIL_DELAY = 0.35
+DETAIL_WORKERS = 6
 LIMIT = 2 * 1024 * 1024
 USER_AGENT = 'JavSP-Web-JavRanking/1.0'
 
@@ -67,11 +69,14 @@ def source_id(board):
 
 
 def board_url(board):
-    return f'{BASE}{board["slug"]}.md'
+    # The awarded board is a site-level page, not one of /rankings/*.
+    prefix = SITE if board['list'] == 'awarded' else BASE
+    return f'{prefix}{board["slug"]}.md'
 
 
 def board_page_url(board):
-    return f'{BASE}{board["slug"]}/'
+    prefix = SITE if board['list'] == 'awarded' else BASE
+    return f'{prefix}{board["slug"]}/'
 
 
 def _read_text(url, accept):
@@ -233,22 +238,30 @@ def _awarded_cache(path):
 def fetch_awarded_items(fetch_md=fetch_markdown, fetch_detail=fetch_html, cache_path=None,
                         *, sleep=time.sleep):
     """Resolve the awarded board's 100 video IDs through their public detail pages."""
-    ids = parse_awarded_ids(fetch_md(f'{BASE}{AWARDED}.md'))
+    ids = parse_awarded_ids(fetch_md(f'{SITE}{AWARDED}.md'))
     cache = _awarded_cache(cache_path)
-    for key in ids:
-        if key in cache:
-            continue
-        code = parse_video_code(fetch_detail(f'{SITE}videos/{key}/'))
-        cache[key] = code
-        if cache_path is not None:
-            try:
-                storage._write_json(cache_path, cache)
-            except OSError:
-                # Same fallback as upstream: keep this run in memory when the
-                # plugin/data directory is not writable.
-                cache_path = None
-        if sleep is not None:
-            sleep(DETAIL_DELAY)
+    missing = [key for key in ids if key not in cache]
+    if missing:
+        def resolve(key):
+            if sleep is not None:
+                sleep(DETAIL_DELAY)
+            return key, parse_video_code(fetch_detail(f'{SITE}videos/{key}/'))
+
+        # Bounded parallel requests keep the first sync usable; 6 workers is
+        # roughly the same request rate as upstream's 0.35s sequential delay.
+        with ThreadPoolExecutor(max_workers=DETAIL_WORKERS,
+                                thread_name_prefix='javranking-detail') as pool:
+            futures = [pool.submit(resolve, key) for key in missing]
+            for future in as_completed(futures):
+                key, code = future.result()
+                cache[key] = code
+                if cache_path is not None:
+                    try:
+                        storage._write_json(cache_path, cache)
+                    except OSError:
+                        # Same fallback as upstream: keep this run in memory when
+                        # the plugin/data directory is not writable.
+                        cache_path = None
     items = []
     seen = set()
     for rank, key in enumerate(ids, 1):

@@ -26,6 +26,7 @@ def markdown(slug, rows, title='榜单'):
 
 def awarded_markdown(ids):
     return (f'# 全站神作总榜 TOP 100\n\nCanonical HTML: {javranking.SITE}{javranking.AWARDED}/\n\n'
+            + f'- [算法]({javranking.SITE}algorithm.md)\n'
             + '\n'.join(f'- [作品]({javranking.SITE}videos/{key}/)' for key in ids) + '\n')
 
 
@@ -84,19 +85,26 @@ class JavRankingParseTest(unittest.TestCase):
 
     def test_awarded_ids_and_details_are_cached_and_ordered(self):
         ids = [str(index) for index in range(1, 101)]
-        pages = {'markdown': awarded_markdown(ids), 'details': []}
+        pages = {'markdown': awarded_markdown(ids), 'details': [], 'urls': []}
         with tempfile.TemporaryDirectory() as temp:
             cache_file = Path(temp) / 'awarded.json'
 
-            def fetch_md(_):
+            def fetch_md(url):
+                pages['urls'].append(url)
                 return pages['markdown']
 
             def fetch_detail(url):
+                pages['urls'].append(url)
                 key = int(url.rstrip('/').split('/')[-1])
                 pages['details'].append(key)
                 return detail(f'AAA-{key:03}')
 
             items = javranking.fetch_awarded_items(fetch_md, fetch_detail, cache_file, sleep=lambda _: None)
+            self.assertEqual(pages['urls'][0], f'{javranking.SITE}{javranking.AWARDED}.md')
+            self.assertEqual(set(pages['urls'][1:]),
+                             {f'{javranking.SITE}videos/{key}/' for key in ids})
+            self.assertEqual(javranking.board_page_url(javranking.BOARD_BY_ID['javranking_awarded']),
+                             f'{javranking.SITE}{javranking.AWARDED}/')
             self.assertEqual(len(items), 100)
             self.assertEqual([(items[0]['rank'], items[0]['code']), (items[-1]['rank'], items[-1]['code'])],
                              [(1, 'AAA-001'), (100, 'AAA-100')])
@@ -108,6 +116,32 @@ class JavRankingParseTest(unittest.TestCase):
             pages['markdown'] = awarded_markdown(ids[:99])
             with self.assertRaisesRegex(javranking.JavRankingError, '链接数量异常'):
                 javranking.fetch_awarded_items(fetch_md, fetch_detail, cache_file, sleep=lambda _: None)
+
+    def test_awarded_board_uses_site_level_pages_and_caches(self):
+        ids = [str(index) for index in range(1, 101)]
+        urls = []
+
+        def fetch_md(url):
+            urls.append(url)
+            return awarded_markdown(ids)
+
+        def fetch_detail(url):
+            urls.append(url)
+            key = int(url.rstrip('/').split('/')[-1])
+            return detail(f'AAA-{key:03}')
+
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.object(javranking, 'DETAIL_DELAY', 0):
+                cache = discovery.RankingCache(
+                    Path(temp) / 'rankings-cache.json', javranking_fetch=fetch_md,
+                    javranking_detail=fetch_detail, clock=lambda: 10000)
+                chart = cache.get('javranking_awarded', 'all')
+        self.assertEqual(chart['source_url'], f'{javranking.SITE}{javranking.AWARDED}/')
+        self.assertEqual([(row['rank'], row['code']) for row in chart['items'][:2]],
+                         [(1, 'AAA-001'), (2, 'AAA-002')])
+        self.assertEqual(urls[0], f'{javranking.SITE}{javranking.AWARDED}.md')
+        self.assertEqual(set(urls[1:]), {f'{javranking.SITE}videos/{key}/' for key in ids})
+        self.assertEqual(len(urls), 101)
 
     def test_awarded_detail_without_number_fails_closed(self):
         ids = [str(index) for index in range(1, 101)]
