@@ -2,14 +2,17 @@
 
 Upstream reference: InkiChang/sakuramedia_javranking v1.3.2
 (commit b7640cc3732e0cca8a1eb930b17e8fdae6c481c4).  The public Markdown pages
-declare the board slug, rank, catalogue number and video link.  The awarded
-board only publishes video IDs; each detail page carries the catalogue number.
+declare the board slug, rank, catalogue number and video link.  Each board's
+HTML page embeds the film cards as JSON with the public cover URL; the awarded
+board only publishes video IDs, so its detail pages carry both the catalogue
+number and the cover.
 
-Only numbers and public metadata are read here.  Organising, downloading and
-metadata completion stay in the existing task pipeline.
+Only numbers, titles and public cover URLs are read here.  Organising,
+downloading and metadata completion stay in the existing task pipeline.
 """
 from datetime import UTC, datetime
 from html.parser import HTMLParser
+import json
 from pathlib import Path
 import re
 import unicodedata
@@ -58,6 +61,12 @@ MIN_ITEMS = {board['list']: board['min_items'] for board in BOARDS}
 _CODE = re.compile(r'[A-Z0-9][A-Z0-9._+ -]{0,63}', re.ASCII)
 _AWARDED_LINK = re.compile(r'^- \[.+\]\(' + re.escape(SITE) + r'videos/([0-9]{1,12})/\)\s*$')
 _VIDEO_LINK = re.compile(re.escape(SITE) + r'videos/[0-9]{1,12}/')
+_VIDEO_ID = re.compile(r'videos/([0-9]{1,12})/', re.ASCII)
+_COVER_HOSTS = ('static.javranking.cc', 'jdbstatic.com')
+_COVER_PATH = re.compile(r'/video/cover/[0-9]{1,12}\.(?:webp|jpe?g|png)', re.ASCII)
+_JDB_COVER_PATH = re.compile(r'/covers/[A-Za-z0-9._/-]+\.(?:webp|jpe?g|png)', re.ASCII)
+_FILMS_JSON = re.compile(r'data-films-json>(.*?)</script>', re.S)
+_LD_JSON = re.compile(r'<script[^>]+type="application/ld\+json"[^>]*>(.*?)</script>', re.S | re.I)
 
 
 class JavRankingError(ValueError):
@@ -107,6 +116,81 @@ def fetch_markdown(url):
 
 def fetch_html(url):
     return _read_text(url, 'text/html')
+
+
+def cover_url(value):
+    """Accept only the public cover files used by the board's own cards."""
+    if not isinstance(value, str) or not value:
+        return ''
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return ''
+    host = parts.hostname or ''
+    if parts.scheme != 'https' or parts.username or parts.password:
+        return ''
+    if any(host == allowed or host.endswith('.' + allowed) for allowed in _COVER_HOSTS):
+        if _COVER_PATH.fullmatch(parts.path) or _JDB_COVER_PATH.fullmatch(parts.path):
+            return value
+    return ''
+
+
+def parse_board_covers(content):
+    """Map video IDs and catalogue numbers to the covers embedded in a board page.
+
+    The page publishes the same cards as a JSON array.  Video IDs are the
+    stable key because some boards publish a number with different leading
+    zeros in the table and the cards.  A missing or changed payload only means
+    no covers, never a failed board.
+    """
+    match = _FILMS_JSON.search(content)
+    if not match:
+        return {}
+    try:
+        films = json.loads(match.group(1))
+    except ValueError:
+        return {}
+    if not isinstance(films, list):
+        return {}
+    covers = {}
+    for film in films:
+        if not isinstance(film, dict):
+            continue
+        cover = cover_url(film.get('coverUrl'))
+        if not cover:
+            continue
+        video_id = film.get('videoId')
+        if isinstance(video_id, int) and not isinstance(video_id, bool) and video_id > 0:
+            covers[str(video_id)] = cover
+        code = normalize_number(film.get('code'))
+        if code:
+            covers[code] = cover
+    return covers
+
+
+def _json_ld_cover(content):
+    for match in _LD_JSON.finditer(content):
+        try:
+            data = json.loads(match.group(1))
+        except ValueError:
+            continue
+        stack = [data]
+        while stack:
+            node = stack.pop()
+            if isinstance(node, dict):
+                image = node.get('image')
+                if isinstance(image, str):
+                    cover = cover_url(image)
+                    if cover:
+                        return cover
+                elif isinstance(image, dict):
+                    cover = cover_url(image.get('url'))
+                    if cover:
+                        return cover
+                stack.extend(node.values())
+            elif isinstance(node, list):
+                stack.extend(node)
+    return ''
 
 
 def valid_code(value):
@@ -177,11 +261,21 @@ def parse_table(content, slug):
     return result
 
 
-def fetch_board(board, fetch=fetch_markdown, *, minimum=None):
+def fetch_board(board, fetch=fetch_markdown, *, minimum=None, cover_fetch=None):
     items = parse_table(fetch(board_url(board)), board['slug'])
     limit = MIN_ITEMS.get(board['list'], 1) if minimum is None else minimum
     if len(items) < limit:
         raise JavRankingError(f'{board["name"]} 仅抓到 {len(items)} 个番号（至少 {limit} 个），拒绝覆盖已有榜单')
+    if cover_fetch is not None:
+        # Covers are an enhancement: a blocked or changed HTML page must not
+        # discard a valid board, so the rows simply keep their empty cover.
+        try:
+            covers = parse_board_covers(cover_fetch(board_page_url(board)))
+        except JavRankingError:
+            covers = {}
+        for item in items:
+            match = _VIDEO_ID.search(item['source_url'])
+            item['cover'] = (covers.get(match.group(1), '') if match else '') or covers.get(item['code'], '')
     return items
 
 
@@ -205,13 +299,18 @@ class VideoCodeParser(HTMLParser):
             self.capture = None
 
 
-def parse_video_code(content):
+def parse_video_detail(content):
+    """Return the catalogue number and public cover of one awarded detail page."""
     parser = VideoCodeParser()
     parser.feed(content)
     parser.close()
     if len(parser.codes) != 1 or not valid_code(parser.codes[0]):
         raise JavRankingError('神作榜影片详情缺少唯一有效番号，保留旧榜')
-    return parser.codes[0]
+    return parser.codes[0], _json_ld_cover(content)
+
+
+def parse_video_code(content):
+    return parse_video_detail(content)[0]
 
 
 def parse_awarded_ids(content):
@@ -229,10 +328,24 @@ def parse_awarded_ids(content):
 
 
 def _awarded_cache(path):
+    """Load video ID -> {code, cover}; legacy caches only stored the code string.
+
+    A legacy entry keeps ``cover=None`` so the next run fetches the cover once,
+    while an empty string records a checked page that publishes no cover.
+    """
     saved = storage._read_json(path, {}) if path is not None else {}
     if not isinstance(saved, dict):
         return {}
-    return {key: value for key, value in saved.items() if isinstance(key, str) and valid_code(value)}
+    cache = {}
+    for key, value in saved.items():
+        if not isinstance(key, str):
+            continue
+        if isinstance(value, str):
+            if valid_code(value):
+                cache[key] = {'code': value, 'cover': None}
+        elif isinstance(value, dict) and valid_code(value.get('code')):
+            cache[key] = {'code': value['code'], 'cover': cover_url(value.get('cover'))}
+    return cache
 
 
 def fetch_awarded_items(fetch_md=fetch_markdown, fetch_detail=fetch_html, cache_path=None,
@@ -240,12 +353,13 @@ def fetch_awarded_items(fetch_md=fetch_markdown, fetch_detail=fetch_html, cache_
     """Resolve the awarded board's 100 video IDs through their public detail pages."""
     ids = parse_awarded_ids(fetch_md(f'{SITE}{AWARDED}.md'))
     cache = _awarded_cache(cache_path)
-    missing = [key for key in ids if key not in cache]
+    missing = [key for key in ids if key not in cache or cache[key]['cover'] is None]
     if missing:
         def resolve(key):
             if sleep is not None:
                 sleep(DETAIL_DELAY)
-            return key, parse_video_code(fetch_detail(f'{SITE}videos/{key}/'))
+            code, cover = parse_video_detail(fetch_detail(f'{SITE}videos/{key}/'))
+            return key, {'code': code, 'cover': cover}
 
         # Bounded parallel requests keep the first sync usable; 6 workers is
         # roughly the same request rate as upstream's 0.35s sequential delay.
@@ -253,8 +367,8 @@ def fetch_awarded_items(fetch_md=fetch_markdown, fetch_detail=fetch_html, cache_
                                 thread_name_prefix='javranking-detail') as pool:
             futures = [pool.submit(resolve, key) for key in missing]
             for future in as_completed(futures):
-                key, code = future.result()
-                cache[key] = code
+                key, entry = future.result()
+                cache[key] = entry
                 if cache_path is not None:
                     try:
                         storage._write_json(cache_path, cache)
@@ -265,14 +379,16 @@ def fetch_awarded_items(fetch_md=fetch_markdown, fetch_detail=fetch_html, cache_
     items = []
     seen = set()
     for rank, key in enumerate(ids, 1):
-        code = normalize_number(cache[key])
+        entry = cache[key]
+        code = normalize_number(entry['code'])
         if not code:
             raise JavRankingError(f'神作榜影片 {key} 的番号无效，保留旧榜')
         if code in seen:
             raise JavRankingError('神作榜番号有重复，保留旧榜')
         seen.add(code)
         items.append({'rank': rank, 'code': code, 'title': code, 'source': 'javranking_awarded',
-                      'source_url': f'{SITE}videos/{key}/', 'cover': '', 'released_at': ''})
+                      'source_url': f'{SITE}videos/{key}/', 'cover': entry['cover'] or '',
+                      'released_at': ''})
     limit = MIN_ITEMS['awarded']
     if len(items) < limit:
         raise JavRankingError(f'{BOARD_BY_ID["javranking_awarded"]["name"]} 仅抓到 {len(items)} 个番号'
@@ -280,20 +396,22 @@ def fetch_awarded_items(fetch_md=fetch_markdown, fetch_detail=fetch_html, cache_
     return items
 
 
-def fetch_items(source, fetch_md=fetch_markdown, fetch_detail=fetch_html, cache_path=None):
+def fetch_items(source, fetch_md=fetch_markdown, fetch_detail=fetch_html, cache_path=None,
+                cover_fetch=None):
     board = BOARD_BY_ID[source]
     if board['list'] == 'awarded':
         return fetch_awarded_items(fetch_md, fetch_detail, cache_path)
-    return fetch_board(board, fetch_md)
+    return fetch_board(board, fetch_md, cover_fetch=cover_fetch)
 
 
 class JavRankingProvider:
     """Feed contract consumed by the shared RankingCache provider seam."""
 
-    def __init__(self, cache_path=None, *, fetch_md=None, fetch_detail=None):
+    def __init__(self, cache_path=None, *, fetch_md=None, fetch_detail=None, fetch_page=None):
         self.cache_path = Path(cache_path) if cache_path is not None else None
         self.fetch_md = fetch_md or fetch_markdown
         self.fetch_detail = fetch_detail or fetch_html
+        self.fetch_page = fetch_page or fetch_html
 
     def sources(self):
         return SOURCES
@@ -304,7 +422,8 @@ class JavRankingProvider:
 
     def fetch(self, source, period):
         try:
-            return fetch_items(source, self.fetch_md, self.fetch_detail, self.cache_path)
+            return fetch_items(source, self.fetch_md, self.fetch_detail, self.cache_path,
+                               self.fetch_page)
         except JavRankingError as exc:
             from .discovery import SourceError
             raise SourceError(str(exc)) from exc

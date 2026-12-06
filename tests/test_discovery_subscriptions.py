@@ -71,12 +71,19 @@ class DiscoveryRankingTest(unittest.TestCase):
         self.assertIsNone(discovery.normalize_code('ABC-001.mp4'))
         self.assertIsNone(discovery.normalize_code('001ABC00001'))
         inventory = discovery.Inventory([
-            {'id': 'valid', 'progress': {'metadata': {'dvdid': 'abc_001'}}},
+            {'id': 'valid', 'cover_count': 1, 'progress': {'metadata': {'dvdid': 'abc_001'}}},
             {'id': 'wrong', 'progress': {'metadata': {'dvdid': 'anything ABC-1'}}},
             {'id': 'missing', 'title': 'ABC-1'},
         ])
-        self.assertEqual(inventory.mark(rows[0])['film_id'], 'valid')
+        marked = inventory.mark(rows[0])
+        self.assertEqual(marked['film_id'], 'valid')
+        self.assertEqual(marked['cover'], '/api/tasks/valid/cover/0?thumbnail=true')
+        self.assertEqual(inventory.mark({**rows[0], 'cover': 'https://static.javranking.cc/video/cover/9.webp'})['cover'],
+                         '/api/tasks/valid/cover/0?thumbnail=true')
         self.assertFalse(inventory.mark(rows[1])['owned'])
+        unowned = inventory.mark({'code': 'XYZ-1', 'cover': 'https://static.javranking.cc/video/cover/9.webp'})
+        self.assertEqual((unowned['owned'], unowned['cover']),
+                         (False, 'https://static.javranking.cc/video/cover/9.webp'))
         self.assertIsNone(discovery.normalize_code('FC2-123'))
         self.assertIsNone(discovery.normalize_code('FC2123'))
 
