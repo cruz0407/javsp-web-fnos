@@ -1,23 +1,28 @@
 """Authenticated next-workspace discovery and subscription endpoints."""
+import re
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 
 from . import library, sakura_install, storage
 from .auth import current_user, require_admin
 from .discovery import (ACTOR_ID, JAVDB, Inventory, RankingCache, RankingSelectionError,
                         SourceError, WebCatalog, normalize_code, ranking_url)
+from .sakura_contracts import KEY_PATTERN
 from .sakura_host import (PluginError, REQUIRED_FILES, RevisionConflict,
                           SettingsValidationError, _present_secrets, _public_settings,
                           configured_host)
+from .sakura_market import MarketError, configured_market
 from .subscriptions import Subscriptions, public_row
 
 router = APIRouter(dependencies=[Depends(current_user)])
 catalog = WebCatalog()
 plugin_host = configured_host()
+market = configured_market(plugin_host)
 rankings = RankingCache(storage.DATA_DIR / 'rankings-cache.json', plugin_host=plugin_host)
 subscriptions = Subscriptions(storage.DATA_DIR / 'subscriptions.json', catalog, plugin_host=plugin_host)
 
@@ -318,6 +323,53 @@ def save_plugin_settings(plugin_id: str, body: PluginConfigBody):
         raise HTTPException(422, str(exc)) from exc
     return {'ok': True, 'plugin_id': plugin_id, 'revision': revision,
             'config': {name: bool(entry.get(name, False)) for name in _FLAGS}}
+
+
+def _market_error(exc):
+    return JSONResponse(status_code=exc.status,
+                        content={'detail': str(exc), 'code': exc.code})
+
+
+def _market_forbidden(user):
+    if user.get('role') != 'admin':
+        return JSONResponse(status_code=403,
+                            content={'detail': '需要管理员权限', 'code': 'forbidden'})
+    return None
+
+
+@router.get('/api/sakura/market')
+def market_listing(search: str = Query(default='', max_length=120), refresh: bool = False,
+                   user: dict = Depends(current_user)):
+    forbidden = _market_forbidden(user)
+    if forbidden is not None:
+        return forbidden
+    try:
+        return market.list_plugins(search=search, refresh=refresh)
+    except MarketError as exc:
+        return _market_error(exc)
+
+
+@router.post('/api/sakura/market/install/preflight')
+async def market_install_preflight(request: Request, user: dict = Depends(current_user)):
+    forbidden = _market_forbidden(user)
+    if forbidden is not None:
+        return forbidden
+    try:
+        body = await request.json()
+    except (TypeError, ValueError):
+        return JSONResponse(status_code=400,
+                            content={'detail': '请求必须是 JSON 对象', 'code': 'invalid_request'})
+    if (not isinstance(body, dict) or set(body) - {'plugin_id', 'version'}
+            or not isinstance(body.get('plugin_id'), str)
+            or not re.fullmatch(KEY_PATTERN, body['plugin_id'])
+            or not isinstance(body.get('version'), str)
+            or not 1 <= len(body['version']) <= 80):
+        return JSONResponse(status_code=422,
+                            content={'detail': '插件市场预检请求无效', 'code': 'invalid_request'})
+    try:
+        return await run_in_threadpool(market.preflight, body['plugin_id'], body['version'])
+    except MarketError as exc:
+        return _market_error(exc)
 
 
 @router.get('/api/discovery/rankings')
