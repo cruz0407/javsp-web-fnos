@@ -647,7 +647,9 @@ async function verifyFilm(browser, live, size, viewport) {
     await page.route(missing, route => route.fulfill({ status: 404, body: '' }));
     await page.route(missingBackdrop, route => route.fulfill({ status: 404, body: '' }));
     await film('preview-006');
+    await page.locator('.film-detail:not(.film-detail-skeleton)').waitFor();
     await page.waitForFunction(() => !document.querySelector('.film-artwork img') && !document.querySelector('.film-backdrop img'));
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.film-detail:not(.film-detail-skeleton) .film-detail-backdrop')).backgroundColor === 'rgb(38, 35, 36)');
     assert.equal(await page.locator('.film-artwork').evaluate(element => getComputedStyle(element).backgroundColor),
       'rgb(38, 35, 36)', 'missing fanart.jpg keeps the hero base color');
     assert.equal(await page.locator('.film-detail-backdrop').evaluate(element => getComputedStyle(element).backgroundColor),
