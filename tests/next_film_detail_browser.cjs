@@ -61,7 +61,7 @@ async function layout(page) {
       viewport: [innerWidth, innerHeight],
       scrollWidth: document.documentElement.scrollWidth,
       hero: box('.film-detail-hero'),
-      poster: box('.film-artwork'),
+      artwork: box('.film-artwork'),
       title: title ? { ...box('.film-detail-heading h1'), lineHeight: parseFloat(getComputedStyle(title).lineHeight) } : null,
       actions: box('.film-detail-actions'),
       meta: box('.film-detail-meta'),
@@ -72,7 +72,7 @@ async function layout(page) {
       ratingCount: document.querySelectorAll('.film-rating').length,
       actorLinks: [...document.querySelectorAll('.film-actresses a')].map(link => link.textContent),
       backdropFilter: getComputedStyle(document.querySelector('.film-backdrop img')).filter,
-      posterFilter: getComputedStyle(document.querySelector('.film-artwork img')).filter,
+      heroFilter: getComputedStyle(document.querySelector('.film-artwork img')).filter,
     };
   });
 }
@@ -159,35 +159,42 @@ async function verifyStillSwitch(browser, live, size, viewport, records) {
     assert.equal(layoutResult.stillDisplay, 'flex', `${size}: stills are a horizontal row`);
     assert.ok(layoutResult.hero.h >= 260, `${size}: hero is substantial`);
     assert.deepEqual(layoutResult.actorLinks, ['纪舟']);
-    assert.equal(layoutResult.seriesCount, 1, `${size}: the film number is the only series entry`);
+    assert.equal(layoutResult.seriesCount, 1, `${size}: the film number prefix is the only series entry`);
     assert.equal(layoutResult.ratingCount, 1, `${size}: real score renders one rating`);
     assert.match(layoutResult.backdropFilter, /blur\(42px\)/, `${size}: fanart backdrop is blurred`);
     assert.equal(await page.locator('.film-tools').count(), 0, `${size}: film-tools bar removed`);
     assert.equal(await page.locator('.film-series-card').count(), 0, `${size}: top series card removed`);
     const backdrop = page.locator('.film-backdrop img');
+    const hero = page.locator('.film-artwork img');
     await backdrop.waitFor();
+    await hero.waitFor();
+    assert.equal(await hero.isVisible(), true, `${size}: the wide hero image is visible`);
     assert.equal(backdropResponse.status(), 200, `${size}: backdrop lookup succeeds`);
     assert.match(await backdrop.getAttribute('src'), /\/backdrop\?/, `${size}: backdrop requests the wide fanart entry`);
     assert.doesNotMatch(await backdrop.getAttribute('src'), /\/fanart\/|\/cover\//, `${size}: backdrop is not a still or poster`);
+    assert.match(await hero.getAttribute('src'), /\/backdrop\?/, `${size}: the visible hero requests the wide fanart entry`);
+    assert.doesNotMatch(await hero.getAttribute('src'), /\/fanart\/|\/cover\//, `${size}: the visible hero is not a still or poster`);
     const sizes = await page.evaluate(async () => {
       const decode = async selector => {
         const image = document.querySelector(selector);
         await image.decode();
         return [image.naturalWidth, image.naturalHeight];
       };
-      return { backdrop: await decode('.film-backdrop img'), cover: await decode('.film-artwork img') };
+      return { backdrop: await decode('.film-backdrop img'), hero: await decode('.film-artwork img') };
     });
     assert.deepEqual(sizes.backdrop, [640, 360], `${size}: backdrop decodes fanart.jpg`);
-    assert.equal(sizes.cover[0], 360, `${size}: cover decodes the poster thumbnail`);
-    assert.notDeepEqual(sizes.backdrop, sizes.cover, `${size}: poster and fanart fixtures differ`);
+    assert.deepEqual(sizes.hero, [640, 360], `${size}: visible hero decodes fanart.jpg`);
     const fixtureArtwork = await Promise.all(['poster.jpg', 'fanart.jpg', 'extrafanart/0.jpg'].map(name =>
       readFile(path.join(live.fixture, 'media', 'DEMO-002', name))));
     const artworkHashes = fixtureArtwork.map(digest);
     assert.equal(new Set(artworkHashes).size, 3, `${size}: poster, fanart and first still are distinct fixtures`);
     const backdropHash = digest(await backdropResponse.body());
+    const heroHash = digest(await (await page.request.get(new URL(await hero.getAttribute('src'), live.url).href)).body());
     assert.equal(backdropHash, artworkHashes[1], `${size}: backdrop body is fanart.jpg`);
-    assert.notEqual(backdropHash, artworkHashes[0], `${size}: backdrop body is not poster.jpg`);
-    assert.notEqual(backdropHash, artworkHashes[2], `${size}: backdrop body is not the first still`);
+    assert.equal(heroHash, artworkHashes[1], `${size}: visible hero body is fanart.jpg`);
+    assert.notEqual(heroHash, artworkHashes[0], `${size}: visible hero body is not poster.jpg`);
+    assert.notEqual(heroHash, artworkHashes[2], `${size}: visible hero body is not the first still`);
+    assert.equal(await page.locator('.film-detail img[src*="/cover/"]').count(), 0, `${size}: no poster becomes a visible detail image`);
     if (desktop) {
       assert.ok(layoutResult.actions.x + layoutResult.actions.w < layoutResult.meta.x, 'desktop: actions sit left of metadata');
       assert.ok(layoutResult.actions.y === layoutResult.meta.y, 'desktop: actions and metadata share a row');
@@ -203,8 +210,18 @@ async function verifyStillSwitch(browser, live, size, viewport, records) {
     if (output) await page.screenshot({ path: path.join(output, `${size}-detail-full.png`), fullPage: true, animations: 'disabled' });
 
     const seriesLink = page.locator('.film-code-link');
-    await seriesLink.getByText('CJOD-522', { exact: true }).waitFor();
+    await seriesLink.getByText('CJOD', { exact: true }).waitFor();
+    assert.equal(await seriesLink.textContent(), 'CJOD', `${size}: only the letters are linked`);
     assert.match(await seriesLink.getAttribute('href'), /by=series/);
+    assert.match(await seriesLink.getAttribute('href'), /group=CJOD/);
+    const codeCell = page.locator('.film-facts dd').first();
+    assert.equal((await codeCell.textContent()).trim(), 'CJOD-522', `${size}: the whole film number stays visible`);
+    assert.equal(await page.getByRole('link', { name: 'CJOD-522', exact: true }).count(), 0, `${size}: the whole film number is not a link`);
+    assert.equal(await codeCell.locator('a').count(), 1, `${size}: only the prefix is linked`);
+    await seriesLink.click();
+    await page.getByRole('heading', { name: 'CJOD', exact: true }).waitFor();
+    await page.goBack();
+    await page.getByRole('heading', { name: '海岸放映室', exact: true }).waitFor();
     const actressLink = page.locator('.film-actresses a').first();
     assert.match(await actressLink.getAttribute('href'), /by=actress/);
     await actressLink.click();
@@ -220,7 +237,8 @@ async function verifyStillSwitch(browser, live, size, viewport, records) {
 
     const privacy = page.locator(desktop ? '.sidebar .privacy-toggle input' : '.mobile-header .privacy-toggle input');
     await privacy.check();
-    assert.match(await page.locator('.film-artwork img').evaluate(image => getComputedStyle(image).filter), /blur\(18px\)/);
+    assert.match(await page.locator('.film-artwork img').evaluate(image => getComputedStyle(image).filter), /blur\(18px\)/,
+      `${size}: the fanart hero is masked`);
     assert.match(await page.locator('.film-backdrop img').evaluate(image => getComputedStyle(image).filter), /blur\(40px\) brightness\(0\.3\)/);
     assert.match(await page.locator('.stills .still img').first().evaluate(image => getComputedStyle(image).filter), /blur\(18px\)/);
     await shot(page, size, 'detail-privacy', viewport);
@@ -278,11 +296,30 @@ async function verifyStillSwitch(browser, live, size, viewport, records) {
       await image.decode();
       return [image.naturalWidth, image.naturalHeight];
     }), [640, 360], `${size}: fanart.jpg remains the backdrop without stills`);
+    const heroWithoutStills = page.locator('.film-artwork img');
+    assert.match(await heroWithoutStills.getAttribute('src'), /\/backdrop\?/, `${size}: the hero still uses fanart without stills`);
+    assert.deepEqual(await heroWithoutStills.evaluate(async image => {
+      await image.decode();
+      return [image.naturalWidth, image.naturalHeight];
+    }), [640, 360], `${size}: fanart.jpg remains the visible hero without stills`);
     const fanartOnlyResponse = await page.request.get(`${live.url}/api/tasks/preview-002/backdrop?fresh=1`);
     assert.equal(fanartOnlyResponse.status(), 200, `${size}: fanart-only backdrop lookup succeeds`);
     assert.equal(digest(await fanartOnlyResponse.body()), artworkHashes[1], `${size}: fanart-only backdrop is still fanart.jpg`);
     await shot(page, size, 'detail-fanart-only', viewport);
     await page.unroute(detailWithoutStills);
+
+    const missingBackdrop = '**/api/tasks/preview-002/backdrop*';
+    await page.route(missingBackdrop, route => route.fulfill({ status: 404, body: '' }));
+    await page.goto(`${live.url}/next#/film/preview-002`);
+    await page.reload();
+    await page.getByRole('heading', { name: '海岸放映室', exact: true }).waitFor();
+    await page.waitForFunction(() => !document.querySelector('.film-artwork img') && !document.querySelector('.film-backdrop img'));
+    assert.equal(await page.locator('.film-artwork').evaluate(element => getComputedStyle(element).backgroundColor),
+      'rgb(38, 35, 36)', `${size}: missing fanart keeps the hero base color`);
+    assert.equal(await page.locator('.film-detail img[src*="/cover/"]').count(), 0,
+      `${size}: a missing fanart hero does not fall back to the poster`);
+    await shot(page, size, 'detail-missing-fanart', viewport);
+    await page.unroute(missingBackdrop);
 
     records.push({ size, layout: layoutResult, lightbox: states });
     assert.deepEqual(errors, []);
@@ -338,6 +375,10 @@ async function verifyLoadingAndContent(browser, live, size, viewport, records) {
     assert.ok(content.title.h <= content.title.lineHeight * 2 + 1, `${size}: long title is clamped to two lines`);
     assert.equal(content.actorLinks.length, 12, `${size}: every actress stays linked`);
     assert.equal(content.seriesCount, 0, `${size}: a number without leading letters renders no series link`);
+    assert.equal((await page.locator('.film-facts dd').first().textContent()).trim(), '123-456',
+      `${size}: a number without a prefix stays plain text`);
+    assert.equal(await page.getByRole('link', { name: '123-456', exact: true }).count(), 0,
+      `${size}: a number without a prefix is not clickable`);
     assert.equal(content.ratingCount, 0, `${size}: missing score renders no rating`);
     records.push({ size, loading: { before: loadingState, after: loadedState }, content });
     await shot(page, size, 'detail-long-title', viewport);

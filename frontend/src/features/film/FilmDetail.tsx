@@ -1,12 +1,12 @@
 import { useRef, useState } from 'react';
-import { ArrowLeft, Copy, ImageOff, Play, Star } from 'lucide-react';
+import { ArrowLeft, Copy, Play, Star } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
-import { ApiError, errorMessage, httpLink, sessionExpired, taskUrl } from '../../api';
+import { ApiError, errorMessage, httpLink, taskUrl } from '../../api';
 import { filmVersionState } from '../../film-summary';
 import { actressRoutes, seriesPrefix, seriesRoute } from '../../library-url';
 import { useApi } from '../../query';
 import type { ImageSearchVersion, Task } from '../../types';
-import { Button, Facts, SyncPanel, artwork, filmRoute, list, metadata, stateLabel, title } from '../../ui';
+import { Button, Facts, SyncPanel, filmRoute, list, metadata, stateLabel, title } from '../../ui';
 import { FilmStills } from './FilmStills';
 import { nfoLabel } from './nfo';
 import './film-detail.css';
@@ -19,38 +19,22 @@ function elapsed(value?: string | number) {
   return /^\d+$/.test(String(value)) ? `${value} 分钟` : String(value);
 }
 
-function FilmCover({ task }: { task: Task }) {
-  const [attempt, setAttempt] = useState(0);
-  const [status, setStatus] = useState('');
-  const src = attempt < 2 ? artwork(task, 'cover', 0, attempt === 0) : undefined;
-  async function diagnose(value: string) {
-    try {
-      const response = await fetch(value, { credentials: 'same-origin', headers: { Range: 'bytes=0-0' } });
-      if (response.status === 401) {
-        setStatus('登录已过期，请重新登录。');
-        sessionExpired.dispatchEvent(new Event('expired'));
-      } else if (response.status === 403) setStatus('没有读取封面的权限。');
-      else if (response.status === 404) setStatus('封面文件不存在。');
-      else if (response.ok) setStatus('封面无法解码。');
-      else setStatus(`封面加载失败（HTTP ${response.status}）。`);
-    } catch { setStatus('封面加载失败，请检查网络。'); }
-  }
-  if (!src) {
-    return <div className="artwork-missing" role="status"><ImageOff size={22} aria-hidden />暂无封面{status && <small>{status}</small>}</div>;
-  }
-  return <img key={src} data-artwork src={src} alt={`${title(task)} 封面`}
-    loading="eager" decoding="async" onError={() => {
-      if (attempt === 1) void diagnose(src);
-      setAttempt(value => value + 1);
-    }} />;
-}
-
-function FilmBackdrop({ task }: { task: Task }) {
+function FilmBackdrop({ task, alt = '' }: { task: Task; alt?: string }) {
   const [failed, setFailed] = useState(false);
   if (failed) return null;
   const params = new URLSearchParams({ v: task.updated_at || task.finished_at || '' });
-  return <img data-artwork src={`${taskUrl(task.id)}/backdrop?${params}`} alt="" loading="eager"
+  return <img data-artwork src={`${taskUrl(task.id)}/backdrop?${params}`} alt={alt} loading="eager"
     decoding="async" onError={() => setFailed(true)} />;
+}
+
+// The series key is the leading run of Latin letters; only those characters
+// link out, so SHKD-916 reads as a linked prefix plus a plain number.
+function FilmCode({ code }: { code?: string }) {
+  const value = (code ?? '').trim();
+  const route = seriesRoute(value);
+  const prefix = seriesPrefix(value);
+  if (!route) return <>{value}</>;
+  return <><Link className="film-code-link" to={route} title={`进入系列：${prefix}`}>{value.slice(0, prefix.length)}</Link>{value.slice(prefix.length)}</>;
 }
 
 export function FilmDetailSkeleton() {
@@ -84,7 +68,6 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
   const management = useRef<HTMLDetailsElement | null>(null);
   const folder = task.progress?.output?.save_dir;
   const series = seriesPrefix(meta.dvdid);
-  const seriesLink = seriesRoute(meta.dvdid);
   const actresses = actressRoutes(meta.actress);
   const genres = [...new Set(list(meta.tags || meta.genre).map(value => value.trim()).filter(Boolean))];
   const score = meta.score === undefined || meta.score === null || meta.score === '' ? '' : String(meta.score);
@@ -107,7 +90,7 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
     <div className="film-detail-shell">
       <Link className="film-back" to="/library" aria-label="返回影片库"><ArrowLeft size={18} aria-hidden /></Link>
       <header className="film-detail-hero">
-        <div className="film-artwork"><FilmCover task={task} /></div>
+        <div className="film-artwork"><FilmBackdrop task={task} alt={`${title(task)} 横版主图`} /></div>
       </header>
       <div className="film-detail-heading">
         {meta.dvdid && <p className="film-eyebrow">{meta.dvdid}</p>}
@@ -161,9 +144,7 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
         <section className="film-detail-section" aria-labelledby="film-facts">
           <h2 id="film-facts">影片资料</h2>
           <dl className="film-facts">
-            {meta.dvdid && <div><dt>番号</dt><dd>{seriesLink
-              ? <Link className="film-code-link" to={seriesLink} title={`进入系列：${series}`}>{meta.dvdid}</Link>
-              : meta.dvdid}</dd></div>}
+            {meta.dvdid && <div><dt>番号</dt><dd><FilmCode code={meta.dvdid} /></dd></div>}
             <div><dt>演员{actresses.length > 4 ? `（${actresses.length}）` : ''}</dt>
               <dd className="film-actresses" aria-label="演员">
                 {actresses.length > 0 ? actresses.map(actor => <Link key={actor.key} to={actor.route}>{actor.name}</Link>) : '未记录'}

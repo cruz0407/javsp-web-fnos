@@ -325,7 +325,7 @@ async function verify(browser, live, empty, size, viewport) {
     const actors = page.locator('.film-actresses');
     await actors.getByRole('link', { name: '苏晚', exact: true }).waitFor();
     const codeLink = page.locator('.film-code-link');
-    await codeLink.getByText('DEMO-001', { exact: true }).waitFor();
+    await codeLink.getByText('DEMO', { exact: true }).waitFor();
     assert.equal(new URLSearchParams((await codeLink.getAttribute('href')).split('?')[1]).get('by'), 'series');
     assert.equal(await page.locator('.film-series-card').count(), 0, 'top series card removed');
     assert.equal(await page.locator('.film-tools').count(), 0, 'film-tools bar removed');
@@ -580,13 +580,18 @@ async function verifyFilm(browser, live, size, viewport) {
     await film('preview-001');
     await heading('午夜信号').waitFor();
     assert.equal((await unmatchedResponse).status(), 404, 'playback lookup runs on open');
-    const cover = page.locator('.film-artwork img');
-    await cover.waitFor();
-    assert.ok(await cover.evaluate(async image => {
+    const hero = page.locator('.film-artwork img');
+    await hero.waitFor();
+    assert.ok(await hero.evaluate(async image => {
       await image.decode();
       return image.naturalWidth > 0 && image.naturalHeight > 0;
-    }), 'detail cover decodes');
-    assert.match(await cover.getAttribute('src'), /thumbnail=true/, 'detail requests the decodable thumbnail');
+    }), 'detail hero decodes');
+    assert.match(await hero.getAttribute('src'), /\/backdrop\?/, 'detail hero requests the wide fanart entry');
+    assert.doesNotMatch(await hero.getAttribute('src'), /\/fanart\/|\/cover\//, 'detail hero is not a still or poster');
+    assert.deepEqual(await hero.evaluate(async image => {
+      await image.decode();
+      return [image.naturalWidth, image.naturalHeight];
+    }), [640, 360], 'detail hero decodes the fanart.jpg fixture');
     const backdrop = page.locator('.film-backdrop img');
     await backdrop.waitFor();
     assert.equal((await backdropResponse).status(), 200, 'backdrop lookup runs on open');
@@ -596,7 +601,7 @@ async function verifyFilm(browser, live, size, viewport) {
       await image.decode();
       return [image.naturalWidth, image.naturalHeight];
     }), [640, 360], 'backdrop decodes the fanart.jpg fixture');
-    await shot('detail-cover');
+    await shot('detail-fanart-hero');
 
     await page.getByRole('status').filter({ hasText: '未在绑定媒体库中找到影片' }).waitFor();
     assert.equal(await page.getByRole('button', { name: /查找播放入口/ }).count(), 0, 'manual playback search removed');
@@ -619,26 +624,22 @@ async function verifyFilm(browser, live, size, viewport) {
     assert.equal(upload.status(), 200, 'cover replacement accepted');
     await page.reload();
     await heading('纸上月球').waitFor();
-    assert.ok(await page.locator('.film-artwork img').evaluate(async image => {
-      await image.decode();
-      return image.naturalWidth > 0;
-    }), 'replaced cover decodes');
+    assert.match(await page.locator('.film-artwork img').getAttribute('src'), /\/backdrop\?/,
+      'replacing the poster keeps the wide fanart hero');
     const after = await page.request.get(`${live.url}/api/tasks/preview-003/cover/0?thumbnail=true`);
     assert.notEqual(after.headers()['etag'], beforeEtag, 'replaced cover bypasses stale cache');
     await shot('detail-replaced');
 
+    let thumbnailRequests = 0;
     const brokenThumbnail = '**/api/tasks/preview-008/cover/0*thumbnail=true';
-    await page.route(brokenThumbnail, route => route.fulfill({ status: 500, body: '' }));
+    await page.route(brokenThumbnail, route => { thumbnailRequests += 1; return route.fulfill({ status: 500, body: '' }); });
     await film('preview-008');
     await heading('无人电台').waitFor();
-    const fallbackCover = page.locator('.film-artwork img');
-    await fallbackCover.waitFor();
-    assert.ok(await fallbackCover.evaluate(async image => {
-      await image.decode();
-      return image.naturalWidth > 0;
-    }), 'original cover decodes when the thumbnail fails');
-    assert.doesNotMatch(await fallbackCover.getAttribute('src'), /thumbnail=true/);
-    await shot('detail-cover-fallback');
+    const heroOnly = page.locator('.film-artwork img');
+    await heroOnly.waitFor();
+    assert.match(await heroOnly.getAttribute('src'), /\/backdrop\?/, 'detail does not fall back to the poster');
+    assert.equal(thumbnailRequests, 0, 'detail does not request the poster thumbnail');
+    await shot('detail-fanart-only-hero');
     await page.unroute(brokenThumbnail);
 
     const missing = '**/api/tasks/preview-006/cover/0*';
@@ -646,11 +647,13 @@ async function verifyFilm(browser, live, size, viewport) {
     await page.route(missing, route => route.fulfill({ status: 404, body: '' }));
     await page.route(missingBackdrop, route => route.fulfill({ status: 404, body: '' }));
     await film('preview-006');
-    await page.getByText('暂无封面').waitFor();
-    await page.waitForFunction(() => !document.querySelector('.film-backdrop img'));
+    await page.waitForFunction(() => !document.querySelector('.film-artwork img') && !document.querySelector('.film-backdrop img'));
+    assert.equal(await page.locator('.film-artwork').evaluate(element => getComputedStyle(element).backgroundColor),
+      'rgb(38, 35, 36)', 'missing fanart.jpg keeps the hero base color');
     assert.equal(await page.locator('.film-detail-backdrop').evaluate(element => getComputedStyle(element).backgroundColor),
       'rgb(38, 35, 36)', 'missing fanart.jpg keeps the base backdrop color');
-    await shot('detail-no-cover');
+    assert.equal(await page.locator('.film-detail img[src*="/cover/"]').count(), 0, 'missing fanart.jpg does not fall back to the poster');
+    await shot('detail-missing-fanart');
     await page.unroute(missing);
     await page.unroute(missingBackdrop);
 
@@ -660,7 +663,7 @@ async function verifyFilm(browser, live, size, viewport) {
     await film('preview-002');
     await heading('海岸放映室').waitFor();
     assert.equal((await matchedResponse).status(), 200, 'playback lookup runs on open');
-    await page.locator('.film-code-link').getByText('CJOD-522', { exact: true }).waitFor();
+    await page.locator('.film-code-link').getByText('CJOD', { exact: true }).waitFor();
     await page.locator('.film-actresses').getByRole('link', { name: '纪舟', exact: true }).waitFor();
     const fnosLink = page.getByRole('link', { name: /飞牛影视 · 海岸放映室/ });
     await fnosLink.waitFor();

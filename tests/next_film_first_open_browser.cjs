@@ -125,7 +125,7 @@ async function verifyFirstPaint(browser, live, size, viewport, records) {
     // The summary must paint while the detail request stays unanswered.
     assert.equal(await page.locator('[data-testid=film-title]').textContent(), '海岸放映室');
     assert.equal(await page.locator('.film-detail-skeleton').count(), 0, `${size}: a library click never falls back to the skeleton`);
-    assert.match(await page.locator('.film-artwork img').getAttribute('src'), /\/cover\/0\?/, `${size}: summary cover paints`);
+    assert.match(await page.locator('.film-artwork img').getAttribute('src'), /\/backdrop\?/, `${size}: summary fanart hero paints`);
     await waitArtwork(page);
     assert.ok(timing.firstPaint < 1000, `${size}: first paint ${timing.firstPaint} ms is before the held detail response`);
     const request = await requestPromise;
@@ -245,7 +245,7 @@ async function verifyPrivacyFirstPaint(browser, live, size, viewport, records) {
     const timing = await openFromLibrary(page, live.url, { query: 'DEMO-002', title: '海岸放映室' });
     await waitUntil(() => held.pending.length === 1, `${size}: privacy first paint kept the detail response pending`);
     assert.match(await page.locator('.film-artwork img').evaluate(image => getComputedStyle(image).filter), /blur\(18px\)/,
-      `${size}: summary poster stays masked at first paint`);
+      `${size}: summary fanart hero stays masked at first paint`);
     assert.match(await page.locator('.film-backdrop img').evaluate(image => getComputedStyle(image).filter), /blur\(40px\) brightness\(0\.3\)/,
       `${size}: summary backdrop stays masked at first paint`);
     await waitArtwork(page);
