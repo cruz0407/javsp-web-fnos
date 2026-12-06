@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 import tempfile
 import unittest
 import time
@@ -18,6 +19,26 @@ def fc2_movie(rank, identifier, title):
     return (f'<div class="c-ranklist-110"><div class="c-ranklist-110_tmb"><span class="{label_class}">{rank}</span>'
             f'<a href="{href}"><img src="//contents-thumbnail2.fc2.com/cover.jpg"></a></div>'
             f'<div><a href="{href}">{title}</a></div></div>')
+
+
+def missav_card(code, title, cover='https://d.surrit.com/covers/card.jpg'):
+    slug = code.lower()
+    href = f'https://missav.live/en/{slug}'
+    return (f'<div class="thumbnail group"><div><a href="{href}" alt="{slug}">'
+            f'<img data-src="{cover}" src="data:image/png;base64,placeholder"></a></div>'
+            f'<div class="my-2 text-sm text-nord4 truncate"><a class="text-secondary group-hover:text-primary" '
+            f'href="{href}" alt="{slug}">{title}</a></div></div>')
+
+
+def javlibrary_page(*items):
+    return ('<html><div class="videothumblist"><div class="videos">' + ''.join(items) + '</div></div></html>')
+
+
+def javlibrary_item(code, title, key, cover='https://pics.dmm.co.jp/cover.jpg'):
+    identifier = f'<div class="id">{code}</div>' if code is not None else ''
+    label = f'<div class="title">{title}</div>' if title is not None else ''
+    path = f'./{key}.html' if key else ''
+    return f'<div class="video" id="vid_{key or "missing"}"><a href="{path}">{identifier}{label}<img src="{cover}" /></a></div>'
 
 
 def movie(code, title, key, date='2026-06-01'):
@@ -97,6 +118,98 @@ class DiscoveryRankingTest(unittest.TestCase):
             self.assertFalse(cache.get('javdb', 'weekly')['stale'])
             self.assertTrue(cache.get('javdb', 'weekly', refresh=True)['stale'])
             self.assertTrue(cache.get('javdb', 'weekly')['stale'])
+
+    def test_more_hot_and_javlibrary_parse_public_shapes(self):
+        more = ('<nav><a href="/en/today-hot" alt="next">Today</a></nav>'
+                + missav_card('ABC-001', 'First')
+                + '<div class="thumbnail group"><a href="/en/nav" alt="next"><img data-src="x"></a></div>'
+                + missav_card('ABC-001', 'Duplicate')
+                + missav_card('ABC-002', '', cover=''))
+        more_rows = discovery.parse_more_hot(more)
+        self.assertEqual([(row['rank'], row['code']) for row in more_rows], [(1, 'ABC-001'), (4, 'ABC-002')])
+        self.assertEqual(more_rows[0]['source'], 'more_hot')
+        self.assertEqual(more_rows[0]['source_url'], 'https://missav.live/en/abc-001')
+        self.assertEqual(more_rows[0]['cover'], 'https://d.surrit.com/covers/card.jpg')
+        self.assertIn('First', more_rows[0]['title'])
+        self.assertEqual(more_rows[1]['cover'], '')
+
+        library = javlibrary_page(javlibrary_item('SNOS-145', 'Top', 'a'), javlibrary_item('SAVR-01185', 'Second', 'b'),
+                                  javlibrary_item(None, 'Missing id', 'c'), javlibrary_item('SNOS-145', 'Duplicate', 'd'),
+                                  javlibrary_item('BAD-1', None, 'e', cover='https://evil.example/x.jpg'))
+        library_rows = discovery.parse_javlibrary(library, 'javlibrary_top')
+        self.assertEqual([(row['rank'], row['code']) for row in library_rows],
+                         [(1, 'SNOS-145'), (2, 'SAVR-01185'), (5, 'BAD-1')])
+        self.assertEqual(library_rows[0]['source_url'], 'https://www.f101w.com/cn/a.html')
+        self.assertEqual(library_rows[2]['title'], 'BAD-1')
+        self.assertEqual(library_rows[2]['cover'], '')
+        self.assertEqual(discovery.parse_javlibrary(javlibrary_page(javlibrary_item('SNOS-145', 'Top', 'a')),
+                                                     'javlibrary_top', offset=25)[0]['rank'], 26)
+
+    def test_shared_provider_seam_uses_same_sources_periods_and_cache(self):
+        class Feed(discovery.RankingProvider):
+            def sources(self):
+                return ({'id': 'javranking_demo', 'name': 'JavRanking Demo', 'periods': ('weekly', 'all'),
+                         'default_period': 'weekly'},)
+
+            def fetch(self, source, period):
+                return [{'code': 'abc_001', 'title': 'First', 'rank': 4}, 'ABC-002', {'code': 'ABC-001'}]
+
+            def url(self, source, period):
+                return 'https://example.test/javranking/' + period
+
+        with tempfile.TemporaryDirectory() as temp:
+            cache = discovery.RankingCache(Path(temp) / 'cache.json', lambda _: '', providers=[Feed()], clock=lambda: 100)
+            sources = {item['id']: item for item in cache.sources()}
+            self.assertEqual(set(sources) >= {'javdb', 'fc2', 'more_hot', 'javlibrary_top', 'javlibrary_wanted',
+                                              'javranking_demo'}, True)
+            chart = cache.get('javranking_demo', None)
+            self.assertEqual(chart['period'], 'weekly')
+            self.assertEqual(chart['source_url'], 'https://example.test/javranking/weekly')
+            self.assertEqual([(row['rank'], row['code']) for row in chart['items']], [(4, 'ABC-001'), (2, 'ABC-002')])
+            self.assertEqual(json.loads((Path(temp) / 'cache.json').read_text())['javranking_demo:weekly']['items'],
+                             chart['items'])
+            with self.assertRaises(discovery.RankingSelectionError):
+                cache.get('javranking_demo', 'monthly')
+
+    def test_new_sources_paginate_partially_and_keep_stale_on_failure(self):
+        def more(url):
+            if 'page=2' in url:
+                raise discovery.SourceError('MissAV 超时')
+            return missav_card('ABC-001', 'First') + missav_card('ABC-002', 'Second')
+
+        self.assertEqual([(row['rank'], row['code']) for row in discovery.fetch_ranking('more_hot', 'weekly', more)],
+                         [(1, 'ABC-001'), (2, 'ABC-002')])
+
+        def library(url):
+            if 'page=2' in url:
+                raise discovery.SourceError('JavLibrary 超时')
+            return javlibrary_page(javlibrary_item('ABC-001', 'First', 'a'), javlibrary_item('ABC-002', 'Second', 'b'))
+
+        self.assertEqual([(row['rank'], row['code']) for row in
+                          discovery.fetch_ranking('javlibrary_wanted', 'all', library)],
+                         [(1, 'ABC-001'), (2, 'ABC-002')])
+
+        with tempfile.TemporaryDirectory() as temp:
+            now = [10000]
+            healthy = [True]
+
+            def fetch(url):
+                if 'page=2' in url:
+                    return missav_card('ABC-003', 'Second page')
+                if not healthy[0]:
+                    raise discovery.SourceError('HTTP 403')
+                return missav_card('ABC-001', 'First')
+
+            cache = discovery.RankingCache(Path(temp) / 'cache.json', fetch, clock=lambda: now[0], ttl=60)
+            first = cache.get('more_hot', 'daily')
+            self.assertEqual([(row['rank'], row['code']) for row in first['items']], [(1, 'ABC-001'), (13, 'ABC-003')])
+            healthy[0] = False
+            now[0] += 61
+            stale = cache.get('more_hot', 'daily', refresh=True)
+            self.assertTrue(stale['stale'])
+            self.assertEqual(stale['items'], first['items'])
+            self.assertIn('403', stale['error'])
+            self.assertEqual(json.loads((Path(temp) / 'cache.json').read_text())['more_hot:daily']['items'], first['items'])
 
     def test_single_film_with_gated_search_uses_only_verified_detail(self):
         url = 'https://www.javdatabase.com/movies/abc-123/'
@@ -215,6 +328,36 @@ class SubscriptionApiTest(unittest.TestCase):
         self.assertEqual(self.client.delete(endpoint).status_code, 200)
         self.assertEqual(self.client.get(endpoint).status_code, 404)
         self.assertEqual(storage.TASKS_FILE.read_bytes(), legacy)
+
+    def test_more_rankings_sources_and_owned_jump(self):
+        self.sign_in()
+        task_store.catalog_discovery({'id': 'owned-more', 'created_at': '2026-06-04',
+                                      'progress': {'metadata': {'dvdid': 'ABC-001'}}})
+        cache_file = Path(self.temp.name) / 'rankings-cache.json'
+        cache_file.write_text(json.dumps({
+            'more_hot:daily': {'timestamp': time.time(), 'items': [
+                {'rank': 2, 'code': 'ABC-001', 'title': '', 'source': 'more_hot',
+                 'source_url': '', 'cover': '', 'released_at': ''},
+                {'rank': 3, 'code': 'ABC-002', 'title': 'Chart only', 'source': 'more_hot',
+                 'source_url': 'https://missav.live/en/abc-002', 'cover': '', 'released_at': ''}]},
+            'javlibrary_top:monthly': {'timestamp': time.time(), 'items': [
+                {'rank': 1, 'code': 'ABC-002', 'title': 'Top', 'source': 'javlibrary_top',
+                 'source_url': 'https://www.f101w.com/cn/a.html', 'cover': '', 'released_at': ''}]},
+            'javlibrary_wanted:all': {'timestamp': time.time(), 'items': [
+                {'rank': 4, 'code': 'ABC-001', 'title': 'Wanted', 'source': 'javlibrary_wanted',
+                 'source_url': 'https://www.f101w.com/cn/b.html', 'cover': '', 'released_at': ''}]},
+        }, ensure_ascii=False), encoding='utf8')
+        ids = {row['id'] for row in self.client.get('/api/discovery/sources').json()['sources']}
+        self.assertEqual(ids >= {'more_hot', 'javlibrary_top', 'javlibrary_wanted'}, True)
+        hot = self.client.get('/api/discovery/rankings', params={'source': 'more_hot', 'period': 'daily'}).json()
+        self.assertEqual((hot['source'], hot['period']), ('more_hot', 'daily'))
+        self.assertEqual([(row['rank'], row['code'], row['film_id']) for row in hot['items']],
+                         [(2, 'ABC-001', 'owned-more'), (3, 'ABC-002', None)])
+        self.assertEqual(self.client.get('/api/discovery/rankings',
+                                         params={'source': 'javlibrary_wanted', 'period': 'all'}).json()['items'][0]['film_id'],
+                         'owned-more')
+        self.assertEqual(self.client.get('/api/discovery/rankings',
+                                         params={'source': 'javlibrary_top', 'period': 'daily'}).status_code, 422)
 
     def test_actor_alias_and_same_name_distinct_source_id(self):
         self.sign_in()

@@ -64,7 +64,13 @@ export default function Explore() {
     {sources.isError ? <Failure title="来源加载失败" error={sources.error} retry={sources.refetch} /> : !available ? <State title="正在读取来源" mode="loading" />
       : !source || period === undefined ? <State title="暂无榜单来源" /> : <>
         <div className="rank-controls" aria-label="榜单筛选">
-          <label>来源<select value={source.id} onChange={event => select({ source: event.target.value, period })}>
+          <label>来源<select value={source.id} onChange={event => {
+            const next = available.find(item => item.id === event.target.value);
+            if (!next) return;
+            const nextPeriod = period && next.periods.includes(period) ? period
+              : next.default_period ?? next.periods[0];
+            select({ source: next.id, period: nextPeriod });
+          }}>
             {available.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></label>
           <div className="segments" role="group" aria-label="周期">{source.periods.map(item => <Button key={item} aria-pressed={period === item} onClick={() => select({ source: source.id, period: item })}>{Object.hasOwn(periods, item) ? periods[item] : item}</Button>)}</div>

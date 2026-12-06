@@ -126,7 +126,8 @@ from .manual_browser_api import router as manual_browser_router
 app.include_router(manual_browser_router)
 from .extension_api import BackfillMetadata, router as extension_router
 app.include_router(extension_router)
-from .discovery_api import router as discovery_router, schedule_tick as subscription_schedule_tick
+from .discovery_api import (javranking_schedule_tick, router as discovery_router,
+                            schedule_tick as subscription_schedule_tick)
 app.include_router(discovery_router)
 app.include_router(image_search_router)
 try:
@@ -2397,6 +2398,10 @@ def _auto_scrape_schedule_worker() -> None:
             subscription_schedule_tick()
         except (OSError, ValueError):
             logging.getLogger(__name__).exception('无法读取订阅调度记录')
+        try:
+            javranking_schedule_tick()
+        except (OSError, ValueError):
+            logging.getLogger(__name__).exception('无法读取 JavRanking 调度记录')
         # Wake frequently enough after start-up, while the minute claim prevents repeats.
         time.sleep(10)
 

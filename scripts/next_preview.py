@@ -319,7 +319,7 @@ def seed_task_detail(root):
 def preview_sources(root):
     """Exercise real discovery endpoints without third-party requests or real media."""
     import time
-    from javsp_web import discovery, discovery_api
+    from javsp_web import discovery, discovery_api, javranking
 
     films = tuple(preview_films())
 
@@ -335,8 +335,23 @@ def preview_sources(root):
     fresh = [preview_item(index, rank=rank) for rank, index in enumerate((1, *range(26, 37)), 1)]
     expired = [preview_item(index, rank=index + 2) for index in (1, 2, 3)]
     market = [dict(code='FC2-1234567', title='测试市场条目', cover='', source='fc2', source_url='', released_at='', rank=4)]
+    more_hot = [preview_item(index, 'more_hot', rank) for rank, index in enumerate((1, 2, 3), 1)]
+    library_top = [preview_item(index, 'javlibrary_top', rank) for rank, index in enumerate((3, 4), 1)]
+    library_wanted = [preview_item(index, 'javlibrary_wanted', rank) for rank, index in enumerate((4, 5), 1)]
+    javranking_rows = {source: [preview_item(index, source, rank) for rank, index in enumerate(indexes, 1)]
+                       for source, indexes in {
+                           'javranking_dmm_weekly': (10, 11),
+                           'javranking_weekly_hot': (12, 13),
+                           'javranking_javlibrary': (14, 15),
+                           'javranking_awarded': (16, 17),
+                       }.items()}
     cache = {'javdb:daily': dict(timestamp=now, items=fresh), 'javdb:weekly': dict(timestamp=now - 7200, items=expired),
-             'fc2:monthly': dict(timestamp=now, items=market)}
+             'fc2:monthly': dict(timestamp=now, items=market),
+             'more_hot:daily': dict(timestamp=now, items=more_hot),
+             'javlibrary_top:monthly': dict(timestamp=now, items=library_top),
+             'javlibrary_wanted:monthly': dict(timestamp=now, items=library_wanted),
+             'javlibrary_wanted:all': dict(timestamp=now, items=library_wanted)}
+    cache.update({f'{source}:all': dict(timestamp=now, items=items) for source, items in javranking_rows.items()})
     (root / 'rankings-cache.json').write_text(json.dumps(cache, ensure_ascii=False), encoding='utf-8')
     subscribed = (2, *range(15, 25), PREVIEW_FILMS + 1)
     records = {'preview-actor': dict(id='preview-actor', kind='actor', name='林遥', value='DemoActor1', source_url='', paused=False,
@@ -360,6 +375,19 @@ def preview_sources(root):
 
     discovery_api.catalog.fetch = upstream
     discovery_api.rankings.fetch = upstream
+
+    class PreviewJavRankingProvider:
+        def sources(self):
+            return javranking.SOURCES
+
+        def url(self, source, period):
+            board = javranking.BOARD_BY_ID.get(source)
+            return javranking.board_page_url(board) if board else ''
+
+        def fetch(self, source, period):
+            return javranking_rows[source]
+
+    discovery_api.rankings.providers = (PreviewJavRankingProvider(),)
 
 
 def seed_plugins(root):

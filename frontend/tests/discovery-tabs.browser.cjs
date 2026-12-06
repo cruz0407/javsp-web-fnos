@@ -119,7 +119,42 @@ async function verify(browser, server, name, viewport) {
     assert.equal(legacyRanking.params.get('source'), 'fc2');
     assert.equal(legacyRanking.params.get('period'), 'monthly');
     assert.equal(await rankingTab().getAttribute('aria-pressed'), 'true');
-    assert.equal(await page.getByRole('combobox', { name: '来源' }).inputValue(), 'fc2');
+    const sourceSelect = page.getByRole('combobox', { name: '来源' });
+    assert.equal(await sourceSelect.inputValue(), 'fc2');
+    await sourceSelect.selectOption('more_hot');
+    await page.getByRole('group', { name: '周期' }).getByRole('button', { name: '日榜', exact: true }).click();
+    await page.getByText('DEMO-001', { exact: true }).waitFor();
+    assert.equal(hashQuery(page.url()).params.get('source'), 'more_hot');
+    assert.equal(hashQuery(page.url()).params.get('period'), 'daily');
+    await sourceSelect.selectOption('javlibrary_top');
+    await page.getByText('DEMO-003', { exact: true }).waitFor();
+    assert.equal(hashQuery(page.url()).params.get('source'), 'javlibrary_top');
+    assert.equal(hashQuery(page.url()).params.get('period'), 'monthly');
+    assert.deepEqual(await page.getByRole('group', { name: '周期' }).getByRole('button').allTextContents(), ['月榜', '总榜']);
+    await sourceSelect.selectOption('javlibrary_wanted');
+    await page.getByText('DEMO-005', { exact: true }).waitFor();
+    await page.getByRole('group', { name: '周期' }).getByRole('button', { name: '总榜', exact: true }).click();
+    await page.getByText('DEMO-004', { exact: true }).waitFor();
+    assert.equal(hashQuery(page.url()).params.get('source'), 'javlibrary_wanted');
+    assert.equal(hashQuery(page.url()).params.get('period'), 'all');
+
+    for (const [source, code] of [['javranking_dmm_weekly', 'DEMO-010'],
+                                  ['javranking_weekly_hot', 'DEMO-012'],
+                                  ['javranking_javlibrary', 'DEMO-014'],
+                                  ['javranking_awarded', 'DEMO-016']]) {
+      await sourceSelect.selectOption(source);
+      await page.getByText(code, { exact: true }).waitFor();
+      assert.equal(hashQuery(page.url()).params.get('source'), source);
+      assert.equal(hashQuery(page.url()).params.get('period'), 'all');
+      assert.deepEqual(await page.getByRole('group', { name: '周期' }).getByRole('button').allTextContents(), ['总榜']);
+      if (source === 'javranking_dmm_weekly') await shot('discover-javranking-dmm');
+    }
+    const refreshed = page.waitForResponse(response => response.url().includes('/api/discovery/rankings')
+      && response.url().includes('source=javranking_awarded') && response.url().includes('refresh=true'));
+    await page.getByRole('button', { name: /更新榜单|更新中/ }).click();
+    assert.equal((await refreshed).status(), 200);
+    await page.getByText('DEMO-016', { exact: true }).waitFor();
+    await shot('discover-javranking-awarded');
 
     await page.goto(`${server.url}/next#/discover?tab=subscriptions`);
     await heading('订阅管理').waitFor();
