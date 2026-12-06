@@ -1,0 +1,40 @@
+[
+  {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "sources": [
+      "javranking_dmm_weekly",
+      "javranking_weekly_hot",
+      "javranking_javlibrary",
+      "javranking_awarded"
+    ],
+    "requested": [
+      "javdb",
+      "javranking_dmm_weekly",
+      "javranking_weekly_hot",
+      "javranking_javlibrary",
+      "javranking_awarded"
+    ]
+  },
+  {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "sources": [
+      "javranking_dmm_weekly",
+      "javranking_weekly_hot",
+      "javranking_javlibrary",
+      "javranking_awarded"
+    ],
+    "requested": [
+      "javdb",
+      "javranking_dmm_weekly",
+      "javranking_weekly_hot",
+      "javranking_javlibrary",
+      "javranking_awarded"
+    ]
+  }
+]

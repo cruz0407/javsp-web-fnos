@@ -30,8 +30,15 @@ def awarded_markdown(ids):
             + '\n'.join(f'- [作品]({javranking.SITE}videos/{key}/)' for key in ids) + '\n')
 
 
-def detail(code):
-    return f'<html><p class="video-code">{code}</p></html>'
+def detail(code, cover=''):
+    script = f'<script type="application/ld+json">{json.dumps({"@type": "Movie", "image": cover})}</script>' if cover else ''
+    return f'<html><p class="video-code">{code}</p>{script}</html>'
+
+
+def board_page(covers):
+    films = [{'code': code, 'coverUrl': cover} for code, cover in covers.items()]
+    return (f'<html><script type="application/json" data-films-json>'
+            f'{json.dumps(films, ensure_ascii=False)}</script></html>')
 
 
 class JavRankingParseTest(unittest.TestCase):
@@ -83,6 +90,39 @@ class JavRankingParseTest(unittest.TestCase):
         with self.assertRaisesRegex(javranking.JavRankingError, '至少 70'):
             javranking.fetch_board(board, lambda _: body)
 
+    def test_board_covers_come_from_the_public_films_json(self):
+        cover = 'https://static.javranking.cc/video/cover/12.webp'
+        page = board_page({'ABC-001': cover, 'BAD-002': 'https://evil.example/cover.webp'})
+        self.assertEqual(javranking.parse_board_covers(page), {'ABC-001': cover})
+        self.assertEqual(javranking.parse_board_covers('<html></html>'), {})
+        self.assertEqual(javranking.parse_board_covers('<html><script data-films-json>[</script></html>'), {})
+        self.assertEqual(javranking.parse_board_covers(
+            '<script data-films-json>[{"code":"ABC-001","coverUrl":"http://static.javranking.cc/video/cover/1.webp"}]</script>'), {})
+        self.assertEqual(javranking.parse_board_covers(
+            '<script data-films-json>[{"code":"ABC-001","coverUrl":"https://static.javranking.cc/video/other/x.webp"}]</script>'), {})
+        jdb = 'https://c0.jdbstatic.com/covers/x8/X8N5.jpg'
+        self.assertEqual(javranking.parse_board_covers(
+            f'<script data-films-json>[{{"videoId":928,"code":"MEK-008","coverUrl":"{jdb}"}}]</script>'),
+            {'928': jdb, 'MEK-008': jdb})
+
+        board = javranking.BOARD_BY_ID['javranking_dmm_weekly']
+        body = markdown('dmm-weekly', [(1, 'ABC-001', 'First', '12'), (2, 'DEF-002', 'Second', '13')])
+        requested = []
+
+        def cover_fetch(url):
+            requested.append(url)
+            return page
+
+        rows = javranking.fetch_board(board, lambda _: body, minimum=2, cover_fetch=cover_fetch)
+        self.assertEqual(requested, [javranking.board_page_url(board)])
+        self.assertEqual([row['cover'] for row in rows], [cover, ''])
+
+        def blocked(_):
+            raise javranking.JavRankingError('JavRanking 返回 HTTP 503')
+
+        rows = javranking.fetch_board(board, lambda _: body, minimum=2, cover_fetch=blocked)
+        self.assertEqual([row['cover'] for row in rows], ['', ''])
+
     def test_awarded_ids_and_details_are_cached_and_ordered(self):
         ids = [str(index) for index in range(1, 101)]
         pages = {'markdown': awarded_markdown(ids), 'details': [], 'urls': []}
@@ -97,7 +137,7 @@ class JavRankingParseTest(unittest.TestCase):
                 pages['urls'].append(url)
                 key = int(url.rstrip('/').split('/')[-1])
                 pages['details'].append(key)
-                return detail(f'AAA-{key:03}')
+                return detail(f'AAA-{key:03}', f'https://static.javranking.cc/video/cover/{key}.webp')
 
             items = javranking.fetch_awarded_items(fetch_md, fetch_detail, cache_file, sleep=lambda _: None)
             self.assertEqual(pages['urls'][0], f'{javranking.SITE}{javranking.AWARDED}.md')
@@ -108,11 +148,25 @@ class JavRankingParseTest(unittest.TestCase):
             self.assertEqual(len(items), 100)
             self.assertEqual([(items[0]['rank'], items[0]['code']), (items[-1]['rank'], items[-1]['code'])],
                              [(1, 'AAA-001'), (100, 'AAA-100')])
+            self.assertEqual([items[0]['cover'], items[-1]['cover']],
+                             ['https://static.javranking.cc/video/cover/1.webp',
+                              'https://static.javranking.cc/video/cover/100.webp'])
             self.assertEqual(len(pages['details']), 100)
             pages['markdown'] = awarded_markdown(['100', *ids[:99]])
             items = javranking.fetch_awarded_items(fetch_md, fetch_detail, cache_file, sleep=lambda _: None)
             self.assertEqual(items[0]['code'], 'AAA-100')
+            self.assertEqual(items[0]['cover'], 'https://static.javranking.cc/video/cover/100.webp')
             self.assertEqual(len(pages['details']), 100)
+            # The previous plugin cache stored only the code string; the next
+            # run must fetch the cover once and rewrite the entry as a mapping.
+            pages['markdown'] = awarded_markdown(ids)
+            cache_file.write_text(json.dumps({key: f'AAA-{int(key):03}' for key in ids}), encoding='utf-8')
+            pages['details'].clear()
+            items = javranking.fetch_awarded_items(fetch_md, fetch_detail, cache_file, sleep=lambda _: None)
+            self.assertEqual(len(pages['details']), 100)
+            self.assertEqual(items[0]['cover'], 'https://static.javranking.cc/video/cover/1.webp')
+            stored = json.loads(cache_file.read_text(encoding='utf-8'))
+            self.assertEqual(stored['1'], {'code': 'AAA-001', 'cover': 'https://static.javranking.cc/video/cover/1.webp'})
             pages['markdown'] = awarded_markdown(ids[:99])
             with self.assertRaisesRegex(javranking.JavRankingError, '链接数量异常'):
                 javranking.fetch_awarded_items(fetch_md, fetch_detail, cache_file, sleep=lambda _: None)
@@ -177,7 +231,8 @@ class JavRankingCacheTest(unittest.TestCase):
                 raise page
             return page
 
-        provider = javranking.JavRankingProvider(fetch_md=fetch, fetch_detail=lambda _: '')
+        provider = javranking.JavRankingProvider(fetch_md=fetch, fetch_detail=lambda _: '',
+                                                 fetch_page=lambda _: '')
         return discovery.RankingCache(self.path, providers=[provider],
                                       clock=clock, ttl=60, **kwargs)
 
@@ -222,9 +277,13 @@ class JavRankingCacheTest(unittest.TestCase):
                 return markdown(slug, [(1, 'ABC-001', 'First', '1')])
 
             def fetch_detail(url):
-                return detail('AAA-' + url.rstrip('/').split('/')[-1])
+                key = url.rstrip('/').split('/')[-1]
+                return detail('AAA-' + key, f'https://static.javranking.cc/video/cover/{key}.webp')
 
-            provider = javranking.JavRankingProvider(fetch_md=fetch_md, fetch_detail=fetch_detail)
+            provider = javranking.JavRankingProvider(
+                fetch_md=fetch_md, fetch_detail=fetch_detail,
+                fetch_page=lambda _: board_page(
+                    {'ABC-001': 'https://static.javranking.cc/video/cover/501.webp'}))
             cache = discovery.RankingCache(self.path, providers=[provider], clock=lambda: 10000)
             sources = {item['id']: item for item in cache.sources()}
             self.assertEqual([source for source in sources if source.startswith('javranking_')],
@@ -237,6 +296,8 @@ class JavRankingCacheTest(unittest.TestCase):
                 self.assertEqual((chart['source'], chart['period']), (source, 'all'))
                 self.assertEqual(chart['source_url'], javranking.board_page_url(board))
                 self.assertEqual(len(chart['items']), 100 if board['list'] == 'awarded' else 1)
+                self.assertTrue(chart['items'][0]['cover'].startswith(
+                    'https://static.javranking.cc/video/cover/'))
 
     def test_unknown_period_is_rejected_before_fetch(self):
         cache = self.cache([])
@@ -322,7 +383,8 @@ class JavRankingApiTest(unittest.TestCase):
             return {'source': source, 'period': period or 'all',
                     'source_url': discovery.ranking_url(source, period or 'all'),
                     'stale': False, 'fetched_at': '2026-12-06T00:00:00+00:00', 'ttl_seconds': 3600,
-                    'error': None, 'items': [{'code': 'ABC-001', 'title': 'First', 'cover': '',
+                    'error': None, 'items': [{'code': 'ABC-001', 'title': 'First',
+                                              'cover': 'https://static.javranking.cc/video/cover/1.webp',
                                               'source': source, 'source_url': '', 'released_at': ''}]}
 
     def setUp(self):
@@ -365,13 +427,14 @@ class JavRankingApiTest(unittest.TestCase):
                          [f'javranking_{board["list"]}' for board in javranking.BOARDS])
         self.assertTrue(all(source['periods'] == ['all'] and source['default_period'] == 'all'
                             for source in sources if source['id'].startswith('javranking_')))
-        task_store.catalog_discovery({'id': 'local', 'created_at': '2026-06-02',
+        task_store.catalog_discovery({'id': 'local', 'created_at': '2026-06-02', 'cover_count': 1,
                                       'progress': {'metadata': {'dvdid': 'abc_001'}}})
         chart = self.client.get('/api/discovery/rankings',
                                 params={'source': 'javranking_dmm_weekly', 'period': 'all'}).json()
         self.assertEqual(chart['items'][0]['code'], 'ABC-001')
         self.assertTrue(chart['items'][0]['owned'])
         self.assertEqual(chart['items'][0]['film_id'], 'local')
+        self.assertEqual(chart['items'][0]['cover'], '/api/tasks/local/cover/0?thumbnail=true')
         self.assertEqual(self.rankings.calls[-1], ('javranking_dmm_weekly', 'all', False))
         refreshed = self.client.get('/api/discovery/rankings',
                                     params={'source': 'javranking_dmm_weekly', 'period': 'all',

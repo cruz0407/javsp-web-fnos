@@ -580,6 +580,7 @@ class RankingCache:
 class Inventory:
     def __init__(self, catalog):
         self.entries = {}
+        self.covers = {}
         self.recent = []
         for item in sorted(catalog, key=lambda row: (row.get('created_at') or '', row['id']), reverse=True):
             metadata = (item.get('progress') or {}).get('metadata') or {}
@@ -589,13 +590,19 @@ class Inventory:
             film_id = item['id']
             if code not in self.entries:
                 self.entries[code] = film_id
+                cover = f'/api/tasks/{film_id}/cover/0?thumbnail=true' if item.get('cover_count') else ''
+                if cover:
+                    self.covers[code] = cover
                 self.recent.append(self.mark({'code': code, 'title': metadata.get('title') or item.get('title') or code,
-                                             'cover': f'/api/tasks/{film_id}/cover/0?thumbnail=true' if item.get('cover_count') else '',
-                                             'source': 'local', 'added_at': item.get('created_at') or ''}))
+                                             'cover': cover, 'source': 'local',
+                                             'added_at': item.get('created_at') or ''}))
 
     def mark(self, item):
         film_id = self.entries.get(item['code'])
-        return {**item, 'film_id': film_id, 'owned': bool(film_id)}
+        # An owned film's local poster/thumbnail is more reliable than a
+        # third-party ranking image; fall back to the upstream one without it.
+        cover = self.covers.get(item['code']) or item.get('cover') or ''
+        return {**item, 'cover': cover, 'film_id': film_id, 'owned': bool(film_id)}
 
 
 class WebCatalog:
