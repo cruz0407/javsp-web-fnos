@@ -202,6 +202,40 @@ def seed(root):
                                         'output': {'save_dir': str(folder)}}})
 
 
+def seed_library_copy(root):
+    """Opt-in library record that has no task row; used by copy-save browser tests."""
+    from javsp_web.task_store import catalog_discovery
+
+    folder = root / 'media' / 'SHKD-916'
+    folder.mkdir(parents=True)
+    video = folder / 'SHKD-916.mp4'
+    video.write_bytes(b'Local non-playable fixture\n')
+    nfo = folder / 'SHKD-916.nfo'
+    movie = Element('movie')
+    SubElement(movie, 'title').text = 'SHKD-916 影片'
+    SubElement(movie, 'plot').text = '手工旧简介'
+    SubElement(movie, 'originaltitle').text = '濃密な接吻とSEX'
+    SubElement(movie, 'originalplot').text = '濃密な接吻とSEXの紹介'
+    SubElement(movie, 'uniqueid', {'type': 'num', 'default': 'true'}).text = 'SHKD-916'
+    ElementTree(movie).write(nfo, encoding='utf-8')
+    poster = folder / 'poster.jpg'
+    fanart = folder / 'fanart.jpg'
+    colors = ('#3a2430', '#d98d94')
+    artwork(poster, (420, 600), 91, colors)
+    artwork(fanart, (640, 360), 92, colors)
+    catalog_discovery({
+        'id': 'indexed-shkd916', 'status': 'succeeded', 'source': 'manual',
+        'input_directory': str(video), 'input_files': [str(video)],
+        'title': 'SHKD-916 影片', 'name': 'SHKD-916 影片', 'file_name': video.name,
+        'created_at': '2026-12-07T09:00:00+08:00',
+        'cover_count': 1, 'fanart_count': 1,
+        'artwork_override': {'cover': [str(poster)]},
+        'progress': {'metadata': {'dvdid': 'SHKD-916', 'title': 'SHKD-916 影片', 'plot': '手工旧简介',
+                                  'actress': ['演员A'], 'producer': '片商'},
+                     'output': {'save_dir': str(folder)}},
+    })
+
+
 def seed_task_detail(root):
     """Opt-in task-detail fixtures: real artwork, source results and a scan parent."""
     from javsp_web.storage import load_tasks, save_tasks
@@ -547,6 +581,7 @@ def main():
     parser.add_argument('--fixture-parent', type=Path)
     parser.add_argument('--browse-root', type=Path, help='测试用：以 Docker 模式把容器浏览根限制在该目录。')
     parser.add_argument('--task-detail', action='store_true', help='额外生成封面、剧照、来源结果和扫描父任务。')
+    parser.add_argument('--library-copy', action='store_true', help='额外生成无任务的历史库影片，供文案保存测试。')
     parser.add_argument('--plugins', action='store_true', help='额外生成已挂载插件与插件配置夹具。')
     parser.add_argument('--login-free', action='store_true', help='本地预览免登录；仅用于 127.0.0.1。')
     args = parser.parse_args()
@@ -574,6 +609,8 @@ def main():
             seed(Path(temp))
             if args.task_detail:
                 seed_task_detail(Path(temp))
+            if args.library_copy:
+                seed_library_copy(Path(temp))
         preview_sources(Path(temp))
         if args.login_free:
             user = storage.find_user('preview-admin')

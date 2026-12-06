@@ -162,7 +162,8 @@
 .film-copy-head > div { min-width: 0; }
 .film-copy-head > .button { flex: none; }
 .film-copy-head p { margin: 6px 0 0; color: #9d9190; font-size: 13px; line-height: 1.55; }
-.film-copy-saved { margin: 10px 0 0; color: #a9d6b0; font-size: 13px; }
+.film-copy-saved { margin: 10px 0 0; color: #a9d6b0; font-size: 13px; overflow-wrap: anywhere; }
+.film-copy-saved.warning { color: var(--danger); }
 .film-copy-dialog { width: min(760px, calc(100vw - 24px)); }
 .film-copy-dialog .dialog-content { max-height: calc(100dvh - 24px); overflow: auto; }
 .film-copy-status { margin: 0; color: #cfc3c1; font-size: 13px; }

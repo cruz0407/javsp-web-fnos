@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { ApiError, errorMessage, post, request, taskUrl } from '../../api';
 import type { Task } from '../../types';
 import { Button, Modal } from '../../ui';
-import { copySavePayload, copySelection, previewCopy, type CopyPreview, type CopySelection, type CopyValues } from './film-copy';
+import { copySavePayload, copySavedMessage, copySelection, previewCopy, translationErrorNeedsAiSettings, type CopyPreview, type CopySaveResult, type CopySelection, type CopyValues } from './film-copy';
 
 function CopyFields({ values, selection, setSelection }: {
   values: CopyValues; selection: CopySelection; setSelection: (value: CopySelection) => void;
@@ -29,6 +29,7 @@ export function FilmCopy({ task, code, refresh }: { task: Task; code?: string; r
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
+  const [savedWarning, setSavedWarning] = useState(false);
   const controller = useRef<AbortController | null>(null);
 
   async function load(withTranslation: boolean) {
@@ -57,6 +58,7 @@ export function FilmCopy({ task, code, refresh }: { task: Task; code?: string; r
     setPreview(null);
     setError('');
     setSaved('');
+    setSavedWarning(false);
     void load(false);
   }
 
@@ -75,9 +77,11 @@ export function FilmCopy({ task, code, refresh }: { task: Task; code?: string; r
     setSaving(true);
     setError('');
     try {
-      await request(`${taskUrl(task.id)}/copy`, { method: 'PUT', data: payload });
+      const result = await request<CopySaveResult>(`${taskUrl(task.id)}/copy`, { method: 'PUT', data: payload });
       await refresh();
-      setSaved('已保存影片文案。');
+      const message = copySavedMessage(result);
+      setSaved(message.text);
+      setSavedWarning(message.warning);
       closePreview();
     } catch (reason) {
       setError(reason instanceof ApiError && reason.status === 0 ? '无法连接服务，请检查网络后重试。' : errorMessage(reason));
@@ -98,7 +102,7 @@ export function FilmCopy({ task, code, refresh }: { task: Task; code?: string; r
         {code ? '抓取 DMM 文案' : '缺少番号'}
       </Button>
     </div>
-    {saved && <p className="film-copy-saved" role="status">{saved}</p>}
+    {saved && <p className={`film-copy-saved${savedWarning ? ' warning' : ''}`} role="status">{saved}</p>}
     {open && <Modal title="抓取影片文案" onClose={() => { if (!saving) closePreview(); }} className="film-copy-dialog">
       {busy && !preview && <p className="film-copy-status" role="status">正在从 DMM/FANZA 读取文案…</p>}
       {error && <div className="film-copy-error">
@@ -116,8 +120,13 @@ export function FilmCopy({ task, code, refresh }: { task: Task; code?: string; r
           同时翻译为中文
         </label>
         {translationFailed && <div className="film-copy-error">
-          <p role="alert">翻译失败：{preview.translation_error}。当前显示日文原文，可重试翻译或直接保存原文。</p>
-          <Button disabled={busy} onClick={() => void load(true)}>重试翻译</Button>
+          <p role="alert">翻译失败：{preview.translation_error}。当前显示日文原文，可直接保存原文。</p>
+          {translationErrorNeedsAiSettings(preview.translation_error)
+            && <small>可在「AI 助手 → AI 接入」检查模型配置后重试。</small>}
+          <div className="actions">
+            <Button disabled={busy} onClick={() => void load(true)}>重试翻译</Button>
+            <Button disabled={busy || saving} onClick={() => void save()}>保存日文原文</Button>
+          </div>
         </div>}
         {busy && <p className="film-copy-status" role="status">正在翻译文案…</p>}
         <CopyFields values={values} selection={selection} setSelection={setSelection} />
