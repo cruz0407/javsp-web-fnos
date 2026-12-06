@@ -145,7 +145,7 @@ manifest、i18n 和发布包静态字符串，不是运行时观测。市场仓�
 
 - 实现提交：`15a37fc42d48d9ece7026bc80c7f957c006f8d36`
 - 标签验收提交：`df61ef051f8c229c4725e59960ccbd444d208b85`
-- 设置页提交：待推送后回填
+- 设置页提交：`bc96a49e2faa09ec6cbf30bc2643f2e3a0dc3289`
 - 分支：`feat/collection-judge`
 - 同 SHA Docker 镜像：**未构建**。本机没有 `docker`、`podman` 或 `nerdctl`，无法生成与提交同 SHA 的镜像。
 - 生产部署：未执行。
