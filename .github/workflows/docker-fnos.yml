@@ -78,7 +78,7 @@ jobs:
           curl -fLsS https://github.com/tinypinglite/sakuramedia-plugin-market/releases/download/sakuramedia_avmoo_metadata-v0.2.1/sakuramedia_avmoo_metadata-0.2.1.zip -o "$assets/avmoo.zip"
           docker run --rm -v "$PWD/tests:/app/tests:ro" --entrypoint sh "$IMAGE" -ec '
             python -m pip install --quiet pytest -r /app/tests/requirements.txt
-            PYTHONPATH=/app:/app/vendor/JavSP python -m pytest -q tests/test_sakura_plugins.py tests/test_discovery_subscriptions.py tests/test_core_pipeline.py tests/test_sakura_artwork.py
+            PYTHONPATH=/app:/app/vendor/JavSP python -m pytest -q tests/test_sakura_plugins.py tests/test_sakura_install.py tests/test_sakura_market.py tests/test_sakura_runtime.py tests/test_discovery_subscriptions.py tests/test_core_pipeline.py tests/test_sakura_artwork.py
           '
           docker run --rm -v "$assets:/packages:ro" --entrypoint sh javsp-web-fnos:sakura-verify -ec '
             PYTHONPATH=/app python /app/scripts/verify_sakura_plugins.py /packages/sdk.tar.gz /packages/javranking.zip --avmoo /packages/avmoo.zip --live
