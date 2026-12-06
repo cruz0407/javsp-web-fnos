@@ -109,6 +109,13 @@ export const TABS: TabDef[] = [
     extra: 'selection',
   },
   {
+    id: 'copywriting', section: 'copywriting', label: '影片文案', description: '抓取 DMM/FANZA 日文标题与简介，可用系统 AI 翻译为中文。',
+    fields: [
+      { path: 'copywriting.fetch', label: '抓取日文标题与简介', kind: 'boolean', wide: true, description: '刮削时按番号从 DMM/FANZA 抓取文案；抓取失败只记录原因，不影响其他资料。' },
+      { path: 'copywriting.translate', label: '翻译为简体中文', kind: 'boolean', wide: true, description: '使用系统设置中的 AI 接入翻译，并保留日文原文；翻译失败保留日文并继续。需先启用上方抓取。' },
+    ],
+  },
+  {
     id: 'summarizer-folder', section: 'summarizer', label: '文件夹整理', description: '设置输出目录、文件名、路径长度和文件移动规则。',
     fields: [
       { path: 'summarizer.move_files', label: '移动文件到整理目录', kind: 'boolean', description: '关闭后，资料和图片保存在视频所在文件夹。' },
@@ -397,6 +404,10 @@ export function validatePreset(values: unknown, options: ValidateOptions): Issue
     }
   }
 
+  const copywriting = asRecord(getPath(values, 'copywriting'));
+  if (copywriting.translate === true && copywriting.fetch !== true) {
+    add('copywriting.translate', '请先启用抓取日文标题与简介');
+  }
   const proxy = getPath(values, 'network.proxy_server');
   if (hasText(proxy)) {
     const message = urlIssue(proxy, '代理服务器地址', ['http', 'https', 'socks4', 'socks4a', 'socks5', 'socks5h'], true);
