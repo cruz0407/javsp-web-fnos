@@ -17,14 +17,38 @@ from fastapi.testclient import TestClient
 import httpx
 import pytest
 
-from javsp_web import discovery_api
+from javsp_web import discovery_api, sakura_market, sakura_runtime
 from javsp_web.auth import current_user
 from javsp_web.sakura_host import SakuraHost
 from javsp_web.sakura_market import MarketError, SakuraMarket
 
 
+def runtime_for(version='3.12.10', machine='x86_64', platform='linux'):
+    major, minor = version.split('.')[:2]
+    env = {
+        'implementation_name': 'cpython',
+        'implementation_version': version,
+        'os_name': 'posix' if platform == 'linux' else 'nt',
+        'platform_machine': machine,
+        'platform_release': 'test',
+        'platform_system': 'Linux' if platform == 'linux' else 'Windows',
+        'platform_version': 'test',
+        'python_full_version': version,
+        'platform_python_implementation': 'CPython',
+        'python_version': f'{major}.{minor}',
+        'sys_platform': platform,
+        'extra': '',
+    }
+    return sakura_runtime.PluginRuntime(
+        python=sys.executable, implementation='cpython', version=version,
+        cache_tag=f'cpython-{major}{minor}',
+        soabi=f'cpython-{major}{minor}-{machine}-linux-gnu',
+        ext_suffix=f'.cpython-{major}{minor}-{machine}-linux-gnu.so',
+        machine=machine, platform=platform, marker_environment=env)
+
+
 def make_zip(plugin_id='market_official', version='1.1.0', host_api_version=18,
-             requires_python=None):
+             requires_python=None, extra=()):
     buffer = io.BytesIO()
     manifest = {
         'plugin_id': plugin_id,
@@ -39,6 +63,8 @@ def make_zip(plugin_id='market_official', version='1.1.0', host_api_version=18,
     with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
         archive.writestr('manifest.json', json.dumps(manifest, ensure_ascii=False))
         archive.writestr('__init__.py', 'def register(context):\n    return None\n')
+        for name, value in extra:
+            archive.writestr(name, value)
     return buffer.getvalue()
 
 
@@ -169,6 +195,7 @@ class Env:
         # Keep the fallback staging path deterministic; the lane 1 delegation
         # case is covered by its own fake installer test below.
         monkeypatch.setitem(sys.modules, 'javsp_web.sakura_install', None)
+        monkeypatch.setattr(sakura_market, '_runtime', lambda: runtime_for())
 
 
 @pytest.fixture
@@ -376,6 +403,62 @@ def test_preflight_reports_unknown_runtime_compatibility(env):
     assert result['compatibility']['requires'] == '>=99'
     assert 'Python' in result['compatibility']['reasons'][0]
     env.market.discard(result['token'])
+
+
+def test_fallback_uses_configured_plugin_interpreter(env, monkeypatch):
+    monkeypatch.setattr(sakura_market, '_runtime', lambda: runtime_for('3.10.21'))
+    payload = make_zip(
+        requires_python='>=3.10,<3.11',
+        extra=(('market_official.cpython-310-x86_64-linux-gnu.so', b'x'),))
+    _serve_preflight(env, payload)
+
+    response = env.client.post('/api/sakura/market/install/preflight', json={
+        'plugin_id': 'market_official', 'version': '1.1.0'})
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result['compatibility']['ok'] is True
+    assert result['compatibility']['requires'] == '>=3.10,<3.11'
+    env.market.discard(result['token'])
+
+
+def test_fallback_accepts_one_matching_multi_arch_build(env, monkeypatch):
+    monkeypatch.setattr(sakura_market, '_runtime',
+                        lambda: runtime_for('3.10.21', machine='aarch64'))
+    payload = make_zip(extra=(
+        ('market_official.cpython-310-aarch64-linux-gnu.so', b'x'),
+        ('market_official.cpython-310-x86_64-linux-gnu.so', b'y'),
+    ))
+    _serve_preflight(env, payload)
+
+    response = env.client.post('/api/sakura/market/install/preflight', json={
+        'plugin_id': 'market_official', 'version': '1.1.0'})
+    assert response.status_code == 200, response.text
+    assert response.json()['compatibility']['ok'] is True
+    env.market.discard(response.json()['token'])
+
+
+def test_fallback_reports_architecture_and_abi_separately(env, monkeypatch):
+    payload = make_zip(extra=(
+        ('market_official.cpython-310-aarch64-linux-gnu.so', b'x'),))
+    _serve_preflight(env, payload)
+
+    monkeypatch.setattr(sakura_market, '_runtime',
+                        lambda: runtime_for('3.10.21', machine='x86_64'))
+    response = env.client.post('/api/sakura/market/install/preflight', json={
+        'plugin_id': 'market_official', 'version': '1.1.0'})
+    assert response.status_code == 200, response.text
+    reasons = response.json()['compatibility']['reasons']
+    assert any('aarch64' in reason and 'x86_64' in reason for reason in reasons)
+    env.market.discard(response.json()['token'])
+
+    monkeypatch.setattr(sakura_market, '_runtime',
+                        lambda: runtime_for('3.12.10', machine='x86_64'))
+    response = env.client.post('/api/sakura/market/install/preflight', json={
+        'plugin_id': 'market_official', 'version': '1.1.0'})
+    assert response.status_code == 200, response.text
+    reasons = response.json()['compatibility']['reasons']
+    assert any('cp310' in reason and 'cp312' in reason for reason in reasons)
+    env.market.discard(response.json()['token'])
 
 
 def test_preflight_reports_manifest_host_api_failure(env):

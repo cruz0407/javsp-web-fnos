@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 from PIL import Image
 from pydantic import ValidationError
 
+from . import sakura_runtime
 from .sakura_contracts import HOST_API_VERSION, KEY_PATTERN, Manifest, PluginMovieMetadata
 
 logger = logging.getLogger(__name__)
@@ -63,13 +64,19 @@ _ERRORS = {
     'install_failed': '插件安装失败，已回滚',
     'system_unsupported': '当前系统不支持插件隔离（需要 Linux x86-64/arm64）',
     'abi_incompatible': '插件包含与当前 Python ABI 不兼容的扩展',
+    'arch_incompatible': '插件包含与当前 CPU 架构不兼容的原生扩展',
+    'interpreter_missing': '插件解释器配置无效',
+    'interpreter_unavailable': '插件解释器无法启动',
 }
 
 
 class PluginError(ValueError):
-    def __init__(self, code, plugin_id=None):
+    def __init__(self, code, plugin_id=None, detail=None):
         self.code = code if isinstance(code, str) and code in _ERRORS else 'plugin_error'
-        super().__init__(f'{plugin_id}：{_ERRORS[self.code]}' if plugin_id else _ERRORS[self.code])
+        message = _ERRORS[self.code]
+        if detail:
+            message = f'{message}：{detail}'
+        super().__init__(f'{plugin_id}：{message}' if plugin_id else message)
 
 
 class RevisionConflict(ValueError):
@@ -118,9 +125,10 @@ def _present_secrets(settings, sensitive):
 def _worker_command():
     if getattr(sys, 'frozen', False):
         raise PluginError('isolation_unavailable')
-    python = os.environ.get('JAVSP_SAKURA_PYTHON', sys.executable)
-    if not Path(python).is_absolute():
-        raise PluginError('io_error')
+    try:
+        python = sakura_runtime.plugin_runtime().python
+    except sakura_runtime.InterpreterError as exc:
+        raise PluginError(exc.code, detail=exc.detail) from None
     return [python, '-I', '-B', '-X', 'utf8', '-c',
             'import sys; sys.path.insert(0, sys.argv.pop(1)); import sakura_worker; sakura_worker.main()',
             str(Path(__file__).resolve().parent)]
@@ -447,14 +455,8 @@ class SakuraHost:
         if not _SLOTS.acquire(timeout=_remaining(deadline)):
             raise PluginError('timeout')
         try:
-            env = {'PATH': '', 'LANG': 'C.UTF-8'}
             command = _worker_command()
-            if sys.platform == 'linux':
-                env['SSL_CERT_FILE'] = '/etc/ssl/certs/ca-certificates.crt'
-                if command[0] != sys.executable:
-                    env['LD_LIBRARY_PATH'] = str(Path(command[0]).parent.parent / 'lib')
-            elif os.name == 'nt' and 'SystemRoot' in os.environ:
-                env['SystemRoot'] = os.environ['SystemRoot']
+            env = sakura_runtime.worker_environment(command[0])
             with TemporaryFile() as result, TemporaryFile() as noise:
                 process = subprocess.Popen(command, cwd=data, env=env, stdin=subprocess.PIPE,
                                            stdout=result, stderr=noise, close_fds=True)

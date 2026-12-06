@@ -15,13 +15,11 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import hashlib
-import importlib.metadata
 import io
 import json
 import logging
 import os
 from pathlib import Path
-import platform
 import re
 import secrets
 import shutil
@@ -32,11 +30,10 @@ from urllib.parse import urljoin, urlsplit
 import zipfile
 
 import requests
-from packaging.requirements import Requirement
-from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 from pydantic import ValidationError
 
+from . import sakura_runtime
 from .sakura_contracts import HOST_API_VERSION, KEY_PATTERN, Manifest
 from .sakura_host import PluginError
 
@@ -100,6 +97,9 @@ _PLUGIN_STATUS = {
     'dependency_unsupported': 422,
     'system_unsupported': 422,
     'abi_incompatible': 422,
+    'arch_incompatible': 422,
+    'interpreter_missing': 500,
+    'interpreter_unavailable': 500,
 }
 
 
@@ -134,48 +134,20 @@ def _version_key(value):
         return None
 
 
-def _fallback_compatibility(manifest):
-    """Approximate the ZIP preflight verdict when lane 1 is not importable."""
-    reasons = []
-    if manifest['host_api_version'] != HOST_API_VERSION:
-        reasons.append(
-            f"Host API 版本不匹配：插件声明 {manifest['host_api_version']}，"
-            f"宿主支持 {HOST_API_VERSION}")
-    requirement = manifest.get('requires_python')
-    if requirement:
-        try:
-            specifier = SpecifierSet(requirement)
-        except InvalidSpecifier as exc:
-            raise MarketError('插件包 requires_python 声明无效', 422, 'manifest_invalid') from exc
-        current = platform.python_version()
-        if not specifier.contains(current, prereleases=True):
-            reasons.append(f'需要 Python {requirement}，当前 {current}')
-    for dependency in manifest.get('dependencies') or []:
-        try:
-            required = Requirement(dependency)
-        except ValueError as exc:
-            raise MarketError('插件包依赖声明无效', 422, 'manifest_invalid') from exc
-        try:
-            applies = required.marker is None or required.marker.evaluate()
-        except Exception as exc:
-            raise MarketError('插件包依赖声明无效', 422, 'manifest_invalid') from exc
-        if not applies:
-            continue
-        if required.url or required.extras:
-            reasons.append(f'依赖声明暂不支持 URL 或 extras：{dependency}')
-            continue
-        try:
-            installed = importlib.metadata.version(required.name)
-        except importlib.metadata.PackageNotFoundError:
-            reasons.append(f'缺少依赖：{dependency}')
-            continue
-        try:
-            satisfied = required.specifier.contains(installed, prereleases=True)
-        except ValueError:
-            satisfied = False
-        if not satisfied:
-            reasons.append(f'依赖版本不满足：{dependency}（已安装 {installed}）')
-    return {'ok': not reasons, 'reasons': reasons,
+def _runtime():
+    return sakura_runtime.plugin_runtime()
+
+
+def _fallback_compatibility(manifest, paths=()):
+    """Apply the same target-interpreter checks when lane 1 is not importable."""
+    try:
+        parsed = Manifest.model_validate(manifest)
+        ok, reasons, _codes = sakura_runtime.compatibility(parsed, _runtime(), paths)
+    except sakura_runtime.InterpreterError as exc:
+        raise MarketError(str(exc), 500, exc.code) from None
+    except sakura_runtime.ManifestError as exc:
+        raise MarketError(str(exc), 422, exc.code) from None
+    return {'ok': ok, 'reasons': reasons,
             'host_api': manifest['host_api_version'],
             'requires': manifest.get('requires_python')}
 
@@ -601,7 +573,7 @@ class SakuraMarket:
             size, digest = self._download(entry['download_url'], part, limit=_PACKAGE_LIMIT)
             if digest != entry['sha256']:
                 raise MarketError('插件包 SHA-256 校验失败', 422, 'sha256_mismatch')
-            manifest, _files = self._inspect_package(part, plugin_id, version)
+            manifest, files = self._inspect_package(part, plugin_id, version)
             if SakuraInstaller is not None:
                 try:
                     result = SakuraInstaller(self.plugin_host).preflight(
@@ -615,7 +587,8 @@ class SakuraMarket:
                         or plugin.get('version') != version):
                     raise MarketError('插件包与市场索引不一致', 422, 'manifest_invalid')
                 return result
-            compatibility = _fallback_compatibility(manifest)
+            compatibility = _fallback_compatibility(
+                manifest, [item['path'] for item in files])
             target = Path(self.plugin_host.root) / plugin_id
             action = 'update' if (target.exists() or target.is_symlink()) else 'install'
             installed = self._installed(plugin_id)
