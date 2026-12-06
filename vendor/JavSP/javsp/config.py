@@ -322,6 +322,12 @@ class Translator(BaseConfig):
             return None
         return handler(value)
 
+class Copywriting(BaseConfig):
+    # Fetch DMM/FANZA's Japanese title and plot, then optionally translate them
+    # with the web AI configuration. Both stages are opt-in per preset.
+    fetch: bool = False
+    translate: bool = False
+
 class Other(BaseConfig):
     interactive: bool
     check_update: bool
@@ -345,6 +351,7 @@ class Cfg(BaseConfig):
     crawler: Crawler
     summarizer: Summarizer
     translator: Translator
+    copywriting: Copywriting = Field(default_factory=Copywriting)
     other: Other
     CONFIG_SOURCES=get_config_source()
 
@@ -373,3 +380,9 @@ class Cfg(BaseConfig):
         }
         normalized["crawler"] = normalized_crawler
         return normalized
+
+    @model_validator(mode="after")
+    def validate_copywriting(self):
+        if self.copywriting.translate and not self.copywriting.fetch:
+            raise ValueError("翻译影片文案前请先启用抓取日文标题与简介")
+        return self

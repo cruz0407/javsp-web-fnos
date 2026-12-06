@@ -111,6 +111,14 @@ async function desktop(browser, url) {
     await page.waitForFunction(value => document.querySelector('[data-testid=film-title]')?.textContent?.trim() === value,
       translated.title);
     await page.getByText('已保存影片文案。').waitFor();
+
+    await page.goto(`${url}/next#task/preview-001`);
+    const taskCopy = page.locator('.task-detail .task-copy');
+    await taskCopy.waitFor();
+    assert.match(await taskCopy.innerText(), /影片文案/);
+    assert.match(await taskCopy.innerText(), /已写入中文译文（保留日文原文）/);
+    assert.match(await taskCopy.innerText(), /深夜の信号/);
+    assert.match(await taskCopy.innerText(), /打开 DMM\/FANZA 页面/);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

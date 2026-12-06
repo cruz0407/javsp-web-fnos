@@ -611,6 +611,51 @@ def RunNormalMode(all_movies, backfill=None):
             logger.warning('翻译请求或响应处理失败（%s）', type(exc).__name__)
             return False
 
+    def copy_info(info):
+        from javsp_web import movie_copy
+
+        timeout = Cfg().network.timeout
+        network = {
+            'proxy_server': str(Cfg().network.proxy_server) if Cfg().network.proxy_server else None,
+            'timeout': timeout.total_seconds() if hasattr(timeout, 'total_seconds') else timeout,
+        }
+        return movie_copy.apply_to_info(info, info.dvdid or info.cid,
+                                        network=network, translate=copy_translate)
+
+    def apply_manual_copy(info, copy_result=None):
+        if not os.environ.get('JAVSP_WEB_DATA_DIR'):
+            return False
+        try:
+            from javsp_web import manual_copy
+        except ImportError:
+            return False
+
+        record = manual_copy.get(info.dvdid or info.cid)
+        if not record and info.dvdid and info.cid:
+            record = manual_copy.get(info.cid)
+        if not record:
+            return False
+        fetched = bool(copy_result and copy_result.get('source') == 'dmm'
+                       and copy_result.get('status') in {'success', 'translated', 'translation_failed'})
+        changed = False
+        if record.get('title'):
+            source_title = info.title
+            info.title = str(record['title'])
+            # Keep the DMM Japanese copy as originaltitle when no translation ran.
+            if fetched and source_title and getattr(info, 'ori_title', None) is None:
+                info.ori_title = source_title
+            for attr in ('title_break', 'ori_title_break'):
+                if hasattr(info, attr):
+                    delattr(info, attr)
+            changed = True
+        if record.get('plot'):
+            source_plot = info.plot
+            info.plot = str(record['plot'])
+            if fetched and source_plot and getattr(info, 'ori_plot', None) is None:
+                info.ori_plot = source_plot
+            changed = True
+        return changed
+
     def fetch_cover(info, target, transaction, artwork):
         inner_bar.set_description('下载封面图片')
         progress_event('images', done=0, total=1, kind='cover', status='downloading')
@@ -703,8 +748,15 @@ def RunNormalMode(all_movies, backfill=None):
         return done
 
     outer_bar = tqdm(all_movies, desc='整理影片', ascii=True, leave=False, disable=progress_enabled())
-    translation_enabled = bool(getattr(Cfg().translator, 'ai_enabled', False) or Cfg().translator.engine)
+    copy_config = getattr(Cfg(), 'copywriting', None)
+    copy_enabled = bool(getattr(copy_config, 'fetch', False))
+    copy_translate = bool(getattr(copy_config, 'translate', False))
+    translation_enabled = bool(
+        getattr(Cfg().translator, 'ai_enabled', False) or Cfg().translator.engine
+    ) and not (copy_enabled and copy_translate)
     total_step = 6
+    if copy_enabled:
+        total_step += 1
     if translation_enabled:
         total_step += 1
     if Cfg().summarizer.extra_fanarts.enabled:
@@ -766,6 +818,23 @@ def RunNormalMode(all_movies, backfill=None):
             check_step(has_required_keys, '资料汇总失败：缺少抓取成功必需字段')
             progress_event('summary', done=1, total=1)
 
+            copy_result = None
+            if copy_enabled:
+                inner_bar.set_description('抓取影片文案')
+                progress_event('copy', status='running')
+                try:
+                    copy_result = copy_info(movie.info)
+                except Exception:
+                    logger.warning('影片文案处理失败，保留原有资料并继续', exc_info=True)
+                    copy_result = {'status': 'failed', 'source': '', 'source_url': '', 'title': '', 'plot': '',
+                                   'translated': False, 'error': 'DMM/FANZA 文案处理失败，已保留原有资料。'}
+                progress_event('copy', **copy_result)
+                if copy_result.get('status') == 'failed':
+                    logger.warning('DMM/FANZA 文案抓取失败，保留原有资料并继续：%s', copy_result.get('error'))
+                elif copy_result.get('status') == 'translation_failed':
+                    logger.warning('影片文案翻译失败，保留日文原文并继续：%s', copy_result.get('error'))
+                check_step(True)
+
             web_job = bool(os.environ.get('JAVSP_WEB_DATA_DIR'))
             subtitle_enabled = web_job and Cfg().summarizer.download_subtitles
             if subtitle_enabled:
@@ -784,6 +853,10 @@ def RunNormalMode(all_movies, backfill=None):
                     logger.warning(message)
                     progress_event('notice', message=message)
                 check_step(True)
+            # Field-level manual markers win only for the fields the user edited.
+            # Japanese originaltitle/originalplot stay owned by the scrape.
+            if apply_manual_copy(movie.info, copy_result):
+                progress_event('notice', message='已保留人工编辑的影片文案')
             if backfill:
                 movie.info.dvdid = backfill['dvdid']
                 movie.info.title = backfill['title']

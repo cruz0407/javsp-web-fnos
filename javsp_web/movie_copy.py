@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import html
 import re
+from types import SimpleNamespace
 from urllib.parse import quote
 
 import requests
@@ -38,6 +39,9 @@ TIMEOUT = "DMM/FANZA 请求超时，请检查网络或代理后重试。"
 NETWORK = "无法连接 DMM/FANZA，请检查网络或代理后重试。"
 PARSE = "DMM/FANZA 返回的数据无法解析，请稍后重试。"
 MISSING_TITLE = "DMM/FANZA 返回的详情缺少标题，未生成预览。"
+NO_CODE = "影片缺少番号，无法抓取 DMM/FANZA 文案。"
+FETCH_FAILED = "DMM/FANZA 文案抓取失败，已保留原有资料。"
+TRANSLATION_FAILED = "文案翻译失败，已保留日文原文。"
 
 _CODE = re.compile(r"^(\d{1,4})?([A-Z][A-Z0-9]{1,19})-(\d{1,8}|S\d{2,3}|\d{2,5}Z)$", re.ASCII)
 _DURATION = re.compile(r"^P(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)$", re.I)
@@ -209,12 +213,13 @@ def _copy_of(code: str, item: dict) -> dict:
     }
 
 
-def fetch_copy(code: str, preset_id: str = "default") -> dict:
+def fetch_copy(code: str, preset_id: str = "default", network: dict | None = None) -> dict:
     """Look up DMM's official Japanese title and plot for one film number."""
     normalized = normalize_code(code)
     if not normalized:
         raise CopyError(INVALID_CODE)
-    network = _network(preset_id)
+    if network is None:
+        network = _network(preset_id)
     tried: set[str] = set()
     guessed = _guessed_cid(normalized)
     if guessed:
@@ -230,3 +235,72 @@ def fetch_copy(code: str, preset_id: str = "default") -> dict:
         if item is not None and _identity_matches(normalized, item):
             return _copy_of(normalized, item)
     raise CopyError(NOT_FOUND)
+
+
+def _failed_result(error: str) -> dict:
+    return {"status": "failed", "source": "", "source_url": "", "title": "", "plot": "",
+            "translated": False, "error": error}
+
+
+def _apply_original(info, original: dict) -> dict[str, bool]:
+    """Replace only fields DMM supplied, retaining Japanese as the new source text."""
+    applied: dict[str, bool] = {}
+    title = str(original.get("title") or "").strip()
+    plot = str(original.get("plot") or "").strip()
+    if title:
+        info.title = title
+        applied["title"] = True
+        # The fetched Japanese title replaces any crawler-provided original text.
+        if hasattr(info, "ori_title"):
+            info.ori_title = None
+        for attr in ("title_break", "ori_title_break"):
+            if hasattr(info, attr):
+                delattr(info, attr)
+    if plot:
+        info.plot = plot
+        applied["plot"] = True
+        if hasattr(info, "ori_plot"):
+            delattr(info, "ori_plot")
+    return applied
+
+
+def apply_to_info(info, code: str, network: dict | None = None, translate: bool = False) -> dict:
+    """Apply DMM/FANZA copy during a scrape without failing the movie on errors.
+
+    Returns a compact, credential-free result for task progress and logs.
+    """
+    if not str(code or "").strip():
+        return _failed_result(NO_CODE)
+    try:
+        fetched = fetch_copy(code, network=network)
+    except CopyError as exc:
+        return _failed_result(str(exc))
+    except Exception:
+        return _failed_result(FETCH_FAILED)
+    original = fetched.get("original") if isinstance(fetched, dict) else None
+    if not isinstance(original, dict):
+        return _failed_result(PARSE)
+    applied = _apply_original(info, original)
+    result = {
+        "status": "success",
+        "source": str(fetched.get("source") or "dmm"),
+        "source_url": str(fetched.get("source_url") or ""),
+        "title": str(original.get("title") or "").strip(),
+        "plot": str(original.get("plot") or "").strip(),
+        "translated": False,
+        "error": "",
+    }
+    if not translate:
+        return result
+    if not applied:
+        return {**result, "status": "skipped", "error": "没有可翻译的日文文案。"}
+    from . import ai, ai_translate
+
+    fields = SimpleNamespace(title=bool(applied.get("title")), plot=bool(applied.get("plot")))
+    try:
+        ai_translate.translate_movie(info, fields)
+    except ai.AIError as exc:
+        return {**result, "status": "translation_failed", "error": str(exc)}
+    except Exception:
+        return {**result, "status": "translation_failed", "error": TRANSLATION_FAILED}
+    return {**result, "status": "translated", "translated": True}
