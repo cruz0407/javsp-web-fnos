@@ -242,6 +242,7 @@ class CoverProgressTests(unittest.TestCase):
                     completed = next(i for i, (stage, event) in enumerate(events)
                                      if stage == 'images' and event.get('status') == 'completed')
                     output = [event for stage, event in events[:completed] if stage == 'output'][-1]
+                    self.assertEqual(events[completed][1]['path'], output['poster_file'])
                     self.assertEqual(output['poster_file'], str(folder / ('poster' + extension)))
                     self.assertEqual(output['fanart_file'], str(folder / ('fanart' + extension)))
                     record = {}
