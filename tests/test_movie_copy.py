@@ -1,4 +1,4 @@
-"""Offline coverage for DMM copy preview, translation and confirmed saving."""
+"""Offline coverage for DMM plot preview, translation and confirmed saving."""
 from __future__ import annotations
 
 import json
@@ -33,17 +33,20 @@ class DmmFetchTests(unittest.TestCase):
         self.enterContext(patch.object(movie_copy, "_network", return_value={}))
         self.post = self.enterContext(patch.object(movie_copy.requests, "post"))
 
-    def test_sanitized_dmm_response_returns_only_japanese_title_and_plot(self):
+    def test_sanitized_dmm_response_returns_only_japanese_plot(self):
         self.post.return_value = dmm_response(detail())
         result = movie_copy.fetch_copy("TEST-001")
-        self.assertEqual(result["original"], {"title": "日本語タイトル", "plot": "日本語の紹介"})
+        self.assertEqual(result["original"], {"plot": "日本語の紹介"})
         self.assertEqual(result["source_url"], "https://video.dmm.co.jp/av/content/?id=test00001")
         self.assertEqual(set(result), {"code", "source", "source_url", "original"})
+        self.assertNotIn("title", result["original"])
         self.assertEqual(self.post.call_args.kwargs["json"]["variables"], {"id": "test00001"})
 
-    def test_missing_plot_is_a_valid_single_field_response(self):
+    def test_missing_plot_is_rejected(self):
         self.post.return_value = dmm_response(detail(plot=None))
-        self.assertEqual(movie_copy.fetch_copy("TEST-001")["original"], {"title": "日本語タイトル", "plot": ""})
+        with self.assertRaises(movie_copy.CopyError) as caught:
+            movie_copy.fetch_copy("TEST-001")
+        self.assertEqual(str(caught.exception), movie_copy.MISSING_PLOT)
 
     def test_search_fallback_keeps_only_the_matching_contract_number(self):
         missing = {"data": {"ppvContent": None}}
@@ -52,7 +55,7 @@ class DmmFetchTests(unittest.TestCase):
         self.post.side_effect = [dmm_response(missing), dmm_response(search),
                                  dmm_response(detail(cid="h_1721fkos00006", maker="FKOS-006"))]
         result = movie_copy.fetch_copy("FKOS-006")
-        self.assertEqual(result["original"]["title"], "日本語タイトル")
+        self.assertEqual(result["original"], {"plot": "日本語の紹介"})
         self.assertEqual(result["source_url"], "https://video.dmm.co.jp/av/content/?id=h_1721fkos00006")
         self.assertEqual(self.post.call_count, 3)
 
@@ -107,11 +110,11 @@ class MovieCopyApiTests(unittest.TestCase):
         self.fetch = self.enterContext(patch.object(movie_copy, "fetch_copy", return_value={
             "code": "TEST-001", "source": "dmm",
             "source_url": "https://video.dmm.co.jp/av/content/?id=test00001",
-            "original": {"title": "日本語タイトル", "plot": "日本語の紹介"},
+            "original": {"plot": "日本語の紹介"},
         }))
         self.translate = self.enterContext(patch.object(
             copy_translate, "translate_values_with_engines",
-            return_value=({"title": "中文标题", "plot": "中文简介"}, "", "google")))
+            return_value=({"plot": "中文简介"}, "", "google")))
         self.client = self.make_client({"username": "editor", "role": "operator"})
 
     def task(self, task_id, **kw):
@@ -137,70 +140,72 @@ class MovieCopyApiTests(unittest.TestCase):
     def test_metadata_edit_requires_login_but_existing_editor_role_can_fetch_and_save(self):
         anonymous = self.make_client(None)
         self.assertEqual(anonymous.post("/api/tasks/copy-one/copy/fetch", json={}).status_code, 401)
-        self.assertEqual(anonymous.put("/api/tasks/copy-one/copy", json={"title": "x"}).status_code, 401)
+        self.assertEqual(anonymous.put("/api/tasks/copy-one/copy", json={"plot": "x"}).status_code, 401)
         preview = self.client.post("/api/tasks/copy-one/copy/fetch", json={})
         self.assertEqual(preview.status_code, 200)
-        self.assertEqual(preview.json()["original"]["title"], "日本語タイトル")
-        saved = self.client.put("/api/tasks/copy-one/copy", json={"title": "中文标题"})
+        self.assertEqual(preview.json()["original"], {"plot": "日本語の紹介"})
+        saved = self.client.put("/api/tasks/copy-one/copy", json={"plot": "中文简介"})
         self.assertEqual(saved.status_code, 200)
+        self.assertEqual(self.metadata()["plot"], "中文简介")
 
     def test_fetch_only_previews_original_and_never_changes_saved_copy(self):
         response = self.client.post("/api/tasks/copy-one/copy/fetch", json={"translate": False})
         self.assertEqual(response.status_code, 200)
         data = response.json()
-        self.assertEqual(data["original"], {"title": "日本語タイトル", "plot": "日本語の紹介"})
+        self.assertEqual(data["original"], {"plot": "日本語の紹介"})
+        self.assertNotIn("title", data["original"])
         self.assertIsNone(data["translated"])
         self.assertEqual(data["translation_error"], "")
         self.assertNotIn("api_key", json.dumps(data))
         self.translate.assert_not_called()
         self.assertEqual((self.metadata()["title"], self.metadata()["plot"]), ("旧标题", "旧简介"))
 
-    def test_translation_preview_is_optional_and_not_saved_before_confirmation(self):
+    def test_translation_preview_is_optional_and_only_sends_plot(self):
         response = self.client.post("/api/tasks/copy-one/copy/fetch", json={"translate": True})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["translated"], {"title": "中文标题", "plot": "中文简介"})
+        self.assertEqual(response.json()["translated"], {"plot": "中文简介"})
         self.translate.assert_called_once_with("TEST-001", ["演员A"],
-                                               {"title": "日本語タイトル", "plot": "日本語の紹介"},
+                                               {"plot": "日本語の紹介"},
                                                copy_translate.DEFAULT_ENGINES)
         self.assertEqual(self.metadata()["title"], "旧标题")
 
-    def test_single_missing_field_and_partial_save_leave_the_other_copy_intact(self):
-        self.fetch.return_value["original"] = {"title": "日本語タイトル", "plot": ""}
+    def test_partial_save_updates_plot_and_leaves_title_intact(self):
+        self.fetch.return_value["original"] = {"plot": ""}
         preview = self.client.post("/api/tasks/copy-one/copy/fetch", json={}).json()
         self.assertEqual(preview["original"]["plot"], "")
-        response = self.client.put("/api/tasks/copy-one/copy", json={"title": "新标题"})
+        response = self.client.put("/api/tasks/copy-one/copy", json={"title": "非法标题", "plot": "新简介"})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual((self.metadata()["title"], self.metadata()["plot"]), ("新标题", "旧简介"))
+        self.assertEqual((self.metadata()["title"], self.metadata()["plot"]), ("旧标题", "新简介"))
 
     def test_translation_failure_keeps_original_preview_and_reports_safe_error(self):
-        self.translate.return_value = (None, "标题：google: 请求超时；简介：mymemory: 服务不可用", "")
+        self.translate.return_value = (None, "简介：google: 请求超时；mymemory: 服务不可用", "")
         response = self.client.post("/api/tasks/copy-one/copy/fetch", json={"translate": True})
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertIsNone(data["translated"])
-        self.assertEqual(data["original"]["title"], "日本語タイトル")
+        self.assertEqual(data["original"]["plot"], "日本語の紹介")
         self.assertIn("google", data["translation_error"])
         self.assertEqual((self.metadata()["title"], self.metadata()["plot"]), ("旧标题", "旧简介"))
 
-    def test_save_refreshes_detail_and_preserves_other_manual_fields(self):
+    def test_save_refreshes_plot_and_preserves_title_and_other_manual_fields(self):
         self.record["metadata_override"] = {"dvdid": "TEST-001", "producer": "手工片商", "actress": ["手工演员"]}
         storage.save_tasks([self.record])
         preview = self.client.post("/api/tasks/copy-one/copy/fetch", json={}).json()
         self.assertFalse(preview["existing"]["manual"])
         self.assertEqual((self.metadata()["title"], self.metadata()["plot"]), ("旧标题", "旧简介"))
         response = self.client.put("/api/tasks/copy-one/copy",
-                                   json={"title": "中文标题", "plot": "中文简介"})
+                                   json={"title": "非法标题", "plot": "中文简介"})
         self.assertEqual(response.status_code, 200)
         metadata = self.metadata()
-        self.assertEqual((metadata["title"], metadata["plot"]), ("中文标题", "中文简介"))
+        self.assertEqual((metadata["title"], metadata["plot"]), ("旧标题", "中文简介"))
         self.assertEqual((metadata["producer"], metadata["actress"]), ("手工片商", ["手工演员"]))
 
-    def test_existing_manual_copy_is_reported_and_never_overwritten_by_fetch(self):
+    def test_existing_manual_plot_is_reported_and_never_overwritten_by_fetch(self):
         self.record["metadata_override"] = {"dvdid": "TEST-001", "title": "手工标题", "plot": "手工简介"}
         storage.save_tasks([self.record])
         data = self.client.post("/api/tasks/copy-one/copy/fetch", json={"translate": True}).json()
         self.assertTrue(data["existing"]["manual"])
-        self.assertEqual((data["existing"]["title"], data["existing"]["plot"]), ("手工标题", "手工简介"))
+        self.assertEqual(data["existing"]["plot"], "手工简介")
         self.assertEqual((self.metadata()["title"], self.metadata()["plot"]), ("手工标题", "手工简介"))
 
     def test_fetch_failure_is_safe_and_does_not_touch_saved_copy(self):
@@ -211,7 +216,7 @@ class MovieCopyApiTests(unittest.TestCase):
         self.assertEqual((self.metadata()["title"], self.metadata()["plot"]), ("旧标题", "旧简介"))
 
     def test_empty_save_request_is_rejected(self):
-        response = self.client.put("/api/tasks/copy-one/copy", json={"title": "   ", "plot": ""})
+        response = self.client.put("/api/tasks/copy-one/copy", json={"plot": "   "})
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.metadata()["title"], "旧标题")
 

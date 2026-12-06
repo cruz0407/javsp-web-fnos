@@ -2,17 +2,13 @@ import { useRef, useState } from 'react';
 import { ApiError, errorMessage, post, request, taskUrl } from '../../api';
 import type { Task } from '../../types';
 import { Button, Modal } from '../../ui';
-import { copySavePayload, copySavedMessage, copySelection, previewCopy, translationErrorNeedsAiSettings, type CopyPreview, type CopySaveResult, type CopySelection, type CopyValues } from './film-copy';
+import { copySavePayload, copySavedMessage, copySelection, previewCopy, translationErrorNeedsAiSettings, type CopyPreview, type CopySavePayload, type CopySaveResult, type CopySelection, type CopyValues } from './film-copy';
 
 function CopyFields({ values, selection, setSelection }: {
   values: CopyValues; selection: CopySelection; setSelection: (value: CopySelection) => void;
 }) {
   return <fieldset className="film-copy-fields">
-    <legend>预览：勾选要保存的字段</legend>
-    {values.title && <label className="film-copy-field" data-field="title">
-      <input type="checkbox" checked={selection.title} onChange={event => setSelection({ ...selection, title: event.target.checked })} />
-      <span><strong>标题</strong><span>{values.title}</span></span>
-    </label>}
+    <legend>预览：确认要保存的简介</legend>
     {values.plot && <label className="film-copy-field" data-field="plot">
       <input type="checkbox" checked={selection.plot} onChange={event => setSelection({ ...selection, plot: event.target.checked })} />
       <span><strong>简介</strong><span>{values.plot}</span></span>
@@ -24,7 +20,7 @@ export function FilmCopy({ task, code, refresh }: { task: Task; code?: string; r
   const [open, setOpen] = useState(false);
   const [translate, setTranslate] = useState(false);
   const [preview, setPreview] = useState<CopyPreview | null>(null);
-  const [selection, setSelection] = useState<CopySelection>({ title: false, plot: false });
+  const [selection, setSelection] = useState<CopySelection>({ plot: false });
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -69,9 +65,9 @@ export function FilmCopy({ task, code, refresh }: { task: Task; code?: string; r
 
   async function save() {
     if (!preview) return;
-    const payload = copySavePayload(preview, translate, selection);
-    if (!payload.title && !payload.plot) {
-      setError('请至少勾选一个要保存的文案字段。');
+    const payload: CopySavePayload = copySavePayload(preview, translate, selection);
+    if (!payload.plot) {
+      setError('请勾选要保存的简介。');
       return;
     }
     setSaving(true);
@@ -90,13 +86,13 @@ export function FilmCopy({ task, code, refresh }: { task: Task; code?: string; r
     }
   }
 
-  const values = preview ? previewCopy(preview, translate) : { title: '', plot: '' };
+  const values = preview ? previewCopy(preview, translate) : { plot: '' };
   const translationFailed = Boolean(translate && preview?.translation_error);
   return <section className="film-detail-section film-copy" aria-labelledby="film-copy-title">
     <div className="film-copy-head">
       <div>
         <h2 id="film-copy-title">影片文案</h2>
-        <p>按番号从 DMM/FANZA 抓取日文标题与简介；可翻译为中文，预览确认后才写入影片资料。</p>
+        <p>按番号从 DMM/FANZA 抓取日文简介；可翻译为中文，预览确认后只更新简介，标题保持正常刮削结果。</p>
       </div>
       <Button onClick={openPreview} disabled={!code} title={code ? '按番号抓取 DMM 文案' : '影片缺少番号'}>
         {code ? '抓取 DMM 文案' : '缺少番号'}
@@ -112,7 +108,7 @@ export function FilmCopy({ task, code, refresh }: { task: Task; code?: string; r
       {preview && <>
         <p className="film-copy-source">
           {preview.code} · DMM/FANZA
-          {preview.existing.manual && ' · 已有手工文案，只有你勾选并确认的字段会被覆盖'}
+          {preview.existing.manual && ' · 已有手工简介，只有你确认后才会覆盖'}
         </p>
         <label className="checkbox film-copy-translate">
           <input type="checkbox" checked={translate} disabled={busy}
@@ -131,11 +127,8 @@ export function FilmCopy({ task, code, refresh }: { task: Task; code?: string; r
         {busy && <p className="film-copy-status" role="status">正在翻译文案…</p>}
         <CopyFields values={values} selection={selection} setSelection={setSelection} />
         <details className="film-copy-original">
-          <summary>查看 DMM 日文原文</summary>
-          <dl>
-            <div><dt>标题</dt><dd>{preview.original.title || '未提供'}</dd></div>
-            <div><dt>简介</dt><dd>{preview.original.plot || '未提供'}</dd></div>
-          </dl>
+          <summary>查看 DMM 日文简介原文</summary>
+          <dl><div><dt>简介</dt><dd>{preview.original.plot || '未提供'}</dd></div></dl>
         </details>
         <div className="actions">
           <Button disabled={saving} onClick={closePreview}>取消</Button>

@@ -8,8 +8,8 @@ const root = path.resolve(__dirname, '..');
 const output = process.env.NEXT_LIBRARY_COPY_SCREENSHOTS && path.resolve(root, process.env.NEXT_LIBRARY_COPY_SCREENSHOTS);
 const sizing = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } };
 const filmId = 'indexed-shkd916';
-const original = { title: '濃密な接吻とSEX', plot: '濃密な接吻とSEXの紹介' };
-const translationError = '标题：google: 请求超时；简介：mymemory: 服务不可用';
+const original = { plot: '濃密な接吻とSEXの紹介' };
+const translationError = 'google: 请求超时；mymemory: 服务不可用';
 
 async function start(port) {
   const url = `http://127.0.0.1:${port}`;
@@ -60,7 +60,8 @@ async function openCopy(page, url) {
   await page.getByTestId('film-title').waitFor();
   await page.getByRole('button', { name: '抓取 DMM 文案' }).click();
   await page.locator('dialog.film-copy-dialog').waitFor();
-  await page.getByText('预览：勾选要保存的字段').waitFor();
+  await page.getByText('预览：确认要保存的简介').waitFor();
+  assert.equal(await page.locator('[data-field=title]').count(), 0);
 }
 
 async function expectField(page, field, value) {
@@ -70,9 +71,8 @@ async function expectField(page, field, value) {
   }, [field, value]);
 }
 
-async function saveSelection(page, { title, plot, button = '保存到影片资料' }) {
+async function saveSelection(page, { plot, button = '保存到影片资料' }) {
   const dialog = page.locator('dialog.film-copy-dialog');
-  await dialog.locator('[data-field=title] input').setChecked(title);
   await dialog.locator('[data-field=plot] input').setChecked(plot);
   const [response] = await Promise.all([
     page.waitForResponse(value => value.url().endsWith(`/api/tasks/${filmId}/copy`)
@@ -80,6 +80,7 @@ async function saveSelection(page, { title, plot, button = '保存到影片资�
     page.getByRole('button', { name: button, exact: true }).click(),
   ]);
   assert.equal(response.status(), 200, await response.text());
+  assert.deepEqual(Object.keys(response.request().postDataJSON()), ['plot', 'original_plot']);
   await dialog.waitFor({ state: 'detached' });
   return response.json();
 }
@@ -95,12 +96,11 @@ async function verify(browser, live, size, viewport) {
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  const existing = { title: 'SHKD-916 影片', plot: '手工旧简介', manual: false };
+  const existing = { plot: '手工旧简介', manual: false };
   await routeFetch(page, existing);
   try {
     await login(page, live.url);
     await openCopy(page, live.url);
-    await expectField(page, 'title', original.title);
     await expectField(page, 'plot', original.plot);
     const titleBeforePlot = (await page.getByTestId('film-title').textContent()).trim();
 
@@ -114,7 +114,7 @@ async function verify(browser, live, size, viewport) {
     await shot(page, size, 'translation-error');
 
     // Only plot: save the untranslated Japanese plot, leaving the title untouched.
-    const plotResult = await saveSelection(page, { title: false, plot: true, button: '保存日文原文' });
+    const plotResult = await saveSelection(page, { plot: true, button: '保存日文原文' });
     assert.equal(plotResult.target, 'library');
     assert.equal(plotResult.film_id, filmId);
     assert.match(plotResult.nfo_path, /SHKD-916\.nfo$/);
@@ -122,14 +122,6 @@ async function verify(browser, live, size, viewport) {
     await page.waitForFunction(value => document.querySelector('.film-detail-body')?.textContent?.includes(value), original.plot);
     assert.equal((await page.getByTestId('film-title').textContent()).trim(), titleBeforePlot);
     await shot(page, size, 'plot-saved');
-
-    await openCopy(page, live.url);
-    await expectField(page, 'title', original.title);
-    const titleResult = await saveSelection(page, { title: true, plot: false });
-    assert.equal(titleResult.target, 'library');
-    await page.waitForFunction(value => document.querySelector('[data-testid=film-title]')?.textContent?.trim() === value,
-      original.title);
-    await shot(page, size, 'title-saved');
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

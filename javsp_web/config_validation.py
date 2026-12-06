@@ -24,7 +24,7 @@ _FIELD_LABELS = {
     "sleep_after_scraping": "每部影片刮削后等待时间", "use_javdb_cover": "JavDB 封面策略", "normalize_actress_name": "统一演员艺名",
     "move_files": "移动文件到整理目录", "existing_file_policy": "已有影片覆盖方式", "path": "文件路径", "output_folder_pattern": "整理输出目录模板", "basename_pattern": "文件名模板",
     "length_maximum": "最大文件路径长度", "length_by_byte": "按字节计算长度", "max_actress_count": "最多包含的演员人数", "hard_link": "使用硬链接",
-    "copywriting": "影片文案", "fetch": "抓取日文标题与简介", "translate": "翻译为中文",
+    "copywriting": "影片简介", "fetch": "抓取 DMM/FANZA 日文简介", "translate": "翻译简介为中文",
     "title": "标题", "remove_trailing_actor_name": "移除标题末尾演员名", "default": "缺失信息替代文本", "actress": "演员",
     "series": "系列", "director": "导演", "producer": "制作商", "publisher": "发行商", "nfo": "NFO 文件",
     "title_pattern": "标题模板", "custom_genres_fields": "自定义分类字段", "custom_tags_fields": "自定义标签字段", "censor_options_representation": "码状态显示文本",
@@ -60,7 +60,7 @@ _MEDIA_RULE_MESSAGES = {
     "兜底分类必须使用 fallback 识别方式", "CID 识别方式只能用于 CID 编号", "正则识别方式必须配置文件名识别规则",
     "影片分类识别规则必须包含命名捕获组 (?P<avid>...)", "影片分类的番号格式必须包含 {avid}",
     "影片分类 ID 不能重复", "必须且只能保留一个兜底影片分类",
-    "翻译影片文案前请先启用抓取日文标题与简介",
+    "翻译影片简介前请先启用抓取 DMM/FANZA 日文简介",
 }
 
 

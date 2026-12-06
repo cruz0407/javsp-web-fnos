@@ -26,7 +26,7 @@ class ApplyCopyTests(unittest.TestCase):
         self.info.title = '旧标题'
         self.info.plot = '旧简介'
 
-    def test_fetch_success_replaces_only_supplied_copy_without_translating(self):
+    def test_fetch_success_replaces_only_the_plot_without_translating(self):
         fetched = {
             'code': 'TEST-001', 'source': 'dmm',
             'source_url': 'https://video.dmm.co.jp/av/content/?id=test00001',
@@ -36,25 +36,25 @@ class ApplyCopyTests(unittest.TestCase):
             result = movie_copy.apply_to_info(self.info, 'TEST-001', network={'timeout': 10})
         self.assertEqual(result['status'], 'success')
         self.assertFalse(result['translated'])
-        self.assertEqual((result['title'], result['plot']), ('日本語タイトル', '日本語の紹介'))
-        self.assertEqual((self.info.title, self.info.plot), ('日本語タイトル', '日本語の紹介'))
+        self.assertEqual(result['plot'], '日本語の紹介')
+        self.assertNotIn('title', result)
+        self.assertEqual((self.info.title, self.info.plot), ('旧标题', '日本語の紹介'))
         self.assertIsNone(self.info.ori_title)
         fetch.assert_called_once_with('TEST-001', network={'timeout': 10})
 
     def test_empty_plot_keeps_the_crawler_plot(self):
         fetched = {'code': 'TEST-001', 'source': 'dmm', 'source_url': '',
-                   'original': {'title': '日本語タイトル', 'plot': ''}}
+                   'original': {'plot': ''}}
         with patch.object(movie_copy, 'fetch_copy', return_value=fetched):
             result = movie_copy.apply_to_info(self.info, 'TEST-001')
         self.assertEqual(result['status'], 'success')
-        self.assertEqual(self.info.title, '日本語タイトル')
-        self.assertEqual(self.info.plot, '旧简介')
+        self.assertEqual((self.info.title, self.info.plot), ('旧标题', '旧简介'))
 
-    def test_missing_source_copy_is_reported_without_changing_metadata(self):
-        with patch.object(movie_copy, 'fetch_copy', side_effect=movie_copy.CopyError(movie_copy.MISSING_TITLE)):
+    def test_missing_source_plot_is_reported_without_changing_metadata(self):
+        with patch.object(movie_copy, 'fetch_copy', side_effect=movie_copy.CopyError(movie_copy.MISSING_PLOT)):
             result = movie_copy.apply_to_info(self.info, 'TEST-001')
         self.assertEqual(result['status'], 'failed')
-        self.assertEqual(result['error'], movie_copy.MISSING_TITLE)
+        self.assertEqual(result['error'], movie_copy.MISSING_PLOT)
         self.assertEqual((self.info.title, self.info.plot), ('旧标题', '旧简介'))
 
     def test_missing_code_and_unexpected_errors_stay_safe(self):
@@ -68,44 +68,32 @@ class ApplyCopyTests(unittest.TestCase):
         self.assertNotIn('sk-private', result['error'])
         self.assertEqual(result['error'], movie_copy.FETCH_FAILED)
 
-    def test_translation_failure_keeps_japanese_and_reports_safe_error(self):
+    def test_translation_failure_keeps_japanese_plot_and_reports_safe_error(self):
         fetched = {'code': 'TEST-001', 'source': 'dmm', 'source_url': '',
-                   'original': {'title': '日本語タイトル', 'plot': '日本語の紹介'}}
+                   'original': {'plot': '日本語の紹介'}}
         with patch.object(movie_copy, 'fetch_copy', return_value=fetched), \
              patch.object(copy_translate, 'translate_values_with_engines',
-                          return_value=(None, '标题：google: 请求超时；简介：mymemory: 服务不可用', '')) as translate:
+                          return_value=(None, 'google: 请求超时；mymemory: 服务不可用', '')) as translate:
             result = movie_copy.apply_to_info(self.info, 'TEST-001', translate=True)
         self.assertEqual(result['status'], 'translation_failed')
         self.assertIn('google', result['error'])
-        self.assertEqual((self.info.title, self.info.plot), ('日本語タイトル', '日本語の紹介'))
+        self.assertEqual((self.info.title, self.info.plot), ('旧标题', '日本語の紹介'))
         self.assertFalse(hasattr(self.info, 'ori_plot'))
-        translate.assert_called_once()
+        self.assertEqual(translate.call_args.args[2], {'plot': '日本語の紹介'})
 
-    def test_translation_success_preserves_japanese_as_original(self):
+    def test_translation_success_preserves_japanese_plot_as_original(self):
         fetched = {'code': 'TEST-001', 'source': 'dmm', 'source_url': '',
-                   'original': {'title': '日本語タイトル', 'plot': '日本語の紹介'}}
+                   'original': {'plot': '日本語の紹介'}}
         with patch.object(movie_copy, 'fetch_copy', return_value=fetched), \
              patch.object(copy_translate, 'translate_values_with_engines',
-                          return_value=({'title': '中文标题', 'plot': '中文简介'}, '', 'google')) as run:
+                          return_value=({'plot': '中文简介'}, '', 'google')) as run:
             result = movie_copy.apply_to_info(self.info, 'TEST-001', translate=True)
         self.assertEqual(result['status'], 'translated')
         self.assertTrue(result['translated'])
-        self.assertEqual((self.info.title, self.info.plot), ('中文标题', '中文简介'))
-        self.assertEqual((self.info.ori_title, self.info.ori_plot), ('日本語タイトル', '日本語の紹介'))
-        run.assert_called_once()
-
-    def test_fetched_title_replaces_stale_crawler_original_and_break_metadata(self):
-        self.info.ori_title = '旧的原始标题'
-        self.info.title_break = ['旧']
-        self.info.ori_title_break = ['旧']
-        fetched = {'code': 'TEST-001', 'source': 'dmm', 'source_url': '',
-                   'original': {'title': '日本語タイトル', 'plot': '日本語の紹介'}}
-        with patch.object(movie_copy, 'fetch_copy', return_value=fetched):
-            movie_copy.apply_to_info(self.info, 'TEST-001')
-        self.assertEqual(self.info.title, '日本語タイトル')
+        self.assertEqual((self.info.title, self.info.plot), ('旧标题', '中文简介'))
+        self.assertEqual(self.info.ori_plot, '日本語の紹介')
         self.assertIsNone(self.info.ori_title)
-        self.assertFalse(hasattr(self.info, 'title_break'))
-        self.assertFalse(hasattr(self.info, 'ori_title_break'))
+        self.assertEqual(run.call_args.args[2], {'plot': '日本語の紹介'})
 
 
 class CopyNfoTests(unittest.TestCase):
@@ -204,27 +192,27 @@ class CopyProgressTests(unittest.TestCase):
         progress = tasks._progress_from_logs(lines)
         copy = progress['copy']
         self.assertEqual(copy['status'], 'translated')
-        self.assertEqual(copy['title'], '日本語タイトル')
+        self.assertEqual(copy['plot'], '日本語の紹介')
         self.assertTrue(copy['translated'])
         text = '\n'.join(task_logs.log_text(task_logs.build_log_entries(lines, 'succeeded')))
-        self.assertIn('影片文案 · 已写入中文译文并保留日文原文', text)
+        self.assertIn('影片简介 · 已写入中文简介并保留日文原文', text)
 
     def test_failed_copy_stage_keeps_a_readable_reason(self):
-        lines = [self.event(status='failed', error=movie_copy.MISSING_TITLE)]
+        lines = [self.event(status='failed', error=movie_copy.MISSING_PLOT)]
         text = '\n'.join(task_logs.log_text(task_logs.build_log_entries(lines, 'succeeded')))
-        self.assertIn('文案抓取失败', text)
-        self.assertIn('缺少标题', text)
+        self.assertIn('简介抓取失败', text)
+        self.assertIn('缺少简介', text)
 
     def test_manual_override_wins_over_automated_copy(self):
         lines = [
-            self.event(status='translated', title='日本語タイトル', plot='日本語の紹介', translated=True),
+            self.event(status='translated', plot='日本語の紹介', translated=True),
             'JAVSP_PROGRESS ' + json.dumps({'stage': 'metadata', 'dvdid': 'TEST-001', 'title': '中文标题',
                                              'plot': '中文简介', 'actress': ['演员A']}, ensure_ascii=False),
         ]
         task = {'metadata_override': {'title': '手工标题', 'plot': '手工简介'}, 'image_output': {}}
         progress = tasks._task_progress(task, lines)
         self.assertEqual((progress['metadata']['title'], progress['metadata']['plot']), ('手工标题', '手工简介'))
-        self.assertEqual(progress['copy']['title'], '日本語タイトル')
+        self.assertEqual(progress['copy']['plot'], '日本語の紹介')
 
 
 class CopyPresetTests(unittest.TestCase):
@@ -344,7 +332,8 @@ class ManualCopyProtectionTests(unittest.TestCase):
             ),
         )
         info = MovieInfo(identity)
-        info.title, info.plot = '旧抓取标题', '旧抓取简介'
+        info.title, info.plot = '新翻译标题', '旧抓取简介'
+        info.ori_title = '新日文标题'
         info.covers, info.big_covers, info.preview_pics = [], [], []
         movie = Movie(identity)
         movie.files = [str(video)]
@@ -357,11 +346,11 @@ class ManualCopyProtectionTests(unittest.TestCase):
         events = []
 
         def fake_apply(target, code, network=None, translate=False, engines=None):
-            target.title, target.plot = '新翻译标题', '新翻译简介'
-            target.ori_title, target.ori_plot = '新日文标题', '新日文简介'
+            target.plot = '新翻译简介'
+            target.ori_plot = '新日文简介'
             return {'status': 'translated', 'source': 'dmm',
                     'source_url': 'https://video.dmm.co.jp/av/content/?id=test00001',
-                    'title': '新日文标题', 'plot': '新日文简介', 'translated': True, 'error': ''}
+                    'plot': '新日文简介', 'translated': True, 'error': ''}
 
         def generate_names(target):
             target.info.nfo_title = target.info.title
@@ -445,14 +434,15 @@ class ManualCopyProtectionTests(unittest.TestCase):
         detail = self.detail_metadata(identity, video, nfo, events)
         self.assertEqual((detail['title'], detail['plot']), (values['title'], values['plot']))
 
-    def test_copy_save_marks_only_the_selected_field(self):
+    def test_copy_save_marks_only_plot_and_never_title(self):
         task_id, _, _, record = self.make_task('TEST-004', '抓取标题', '抓取简介')
         storage.save_tasks([record])
-        tasks.update_task_copy(task_id, {'title': '只改标题'})
+        tasks.update_task_copy(task_id, {'plot': '只改简介'})
         self.assertEqual(manual_copy.get('TEST-004'), {
-            'title': '只改标题', 'updated_at': manual_copy.get('TEST-004')['updated_at'],
+            'plot': '只改简介', 'updated_at': manual_copy.get('TEST-004')['updated_at'],
         })
-        self.assertNotIn('plot', manual_copy.get('TEST-004'))
+        self.assertNotIn('title', manual_copy.get('TEST-004'))
+        self.assertEqual(tasks.get_task(task_id)['progress']['metadata']['title'], '抓取标题')
 
     def test_old_task_override_is_backfilled_and_survives_restart(self):
         _, _, _, record = self.make_task('TEST-003', '抓取标题', '抓取简介')

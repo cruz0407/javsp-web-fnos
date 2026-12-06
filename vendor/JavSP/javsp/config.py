@@ -414,5 +414,5 @@ class Cfg(BaseConfig):
     @model_validator(mode="after")
     def validate_copywriting(self):
         if self.copywriting.translate and not self.copywriting.fetch:
-            raise ValueError("翻译影片文案前请先启用抓取日文标题与简介")
+            raise ValueError("翻译影片简介前请先启用抓取 DMM/FANZA 日文简介")
         return self

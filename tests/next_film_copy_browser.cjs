@@ -7,8 +7,8 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '../frontend/node_
 const root = path.resolve(__dirname, '..');
 const output = process.env.NEXT_FILM_COPY_SCREENSHOTS && path.resolve(root, process.env.NEXT_FILM_COPY_SCREENSHOTS);
 const sizing = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } };
-const original = { title: '日本語タイトル', plot: '日本語の紹介文です。' };
-const translated = { title: '中文标题', plot: '中文简介内容。' };
+const original = { plot: '日本語の紹介文です。' };
+const translated = { plot: '中文简介内容。' };
 
 async function start(port) {
   const url = `http://127.0.0.1:${port}`;
@@ -46,7 +46,7 @@ function payload(translate, existing = false) {
   return {
     code: 'DEMO-002', source: 'dmm', source_url: 'https://video.dmm.co.jp/av/content/?id=demo00002',
     original, translated: translate ? translated : null, translation_error: '',
-    existing: { title: existing ? '手工标题' : '海岸放映室', plot: existing ? '手工简介' : '海岸简介', manual: existing },
+    existing: { plot: existing ? '手工简介' : '海岸简介', manual: existing },
   };
 }
 
@@ -98,15 +98,15 @@ async function desktop(browser, url) {
   try {
     await login(page, url);
     await openCopy(page, url, 'preview-002');
-    await expectField(page, 'title', original.title);
     await expectField(page, 'plot', original.plot);
+    const titleBefore = (await page.getByTestId('film-title').textContent()).trim();
     await noOverflow(page, 'desktop', 'original');
 
     await page.getByLabel('同时翻译为中文').check();
-    await expectField(page, 'title', translated.title);
+    await expectField(page, 'plot', translated.plot);
     await page.locator('.film-copy-original summary').click();
     const originals = await page.locator('.film-copy-original dd').allTextContents();
-    assert.deepEqual(originals.map(value => value.trim()), [original.title, original.plot]);
+    assert.deepEqual(originals.map(value => value.trim()), [original.plot]);
     await noOverflow(page, 'desktop', 'translated');
     await shot(page, 'desktop-translated-preview.png');
 
@@ -116,17 +116,18 @@ async function desktop(browser, url) {
       page.getByRole('button', { name: '保存到影片资料' }).click(),
     ]);
     assert.equal(response.status(), 200);
+    assert.deepEqual(response.request().postDataJSON(), { plot: translated.plot, original_plot: original.plot });
     await page.locator('dialog.film-copy-dialog').waitFor({ state: 'detached' });
     await page.waitForFunction(value => document.querySelector('[data-testid=film-title]')?.textContent?.trim() === value,
-      translated.title);
+      titleBefore);
     await page.getByText(/已保存影片文案到任务资料/).waitFor();
 
     await page.goto(`${url}/next#task/preview-001`);
     const taskCopy = page.locator('.task-detail .task-copy');
     await taskCopy.waitFor();
-    assert.match(await taskCopy.innerText(), /影片文案/);
-    assert.match(await taskCopy.innerText(), /已写入中文译文（保留日文原文）/);
-    assert.match(await taskCopy.innerText(), /深夜の信号/);
+    assert.match(await taskCopy.innerText(), /影片简介/);
+    assert.match(await taskCopy.innerText(), /已写入中文简介/);
+    assert.match(await taskCopy.innerText(), /深夜の紹介/);
     assert.match(await taskCopy.innerText(), /打开 DMM\/FANZA 页面/);
     assert.deepEqual(errors, []);
   } finally {
@@ -146,8 +147,8 @@ async function mobile(browser, url) {
     await alert.waitFor();
     assert.match(await alert.textContent(), /DMM\/FANZA 暂时拒绝访问/);
     await page.getByRole('button', { name: '重试抓取' }).click();
-    await expectField(page, 'title', original.title);
-    await page.getByText(/已有手工文案/).waitFor();
+    await expectField(page, 'plot', original.plot);
+    await page.getByText(/已有手工简介/).waitFor();
     await noOverflow(page, 'mobile', 'retried');
     await page.getByLabel('同时翻译为中文').check();
     await expectField(page, 'plot', translated.plot);

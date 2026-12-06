@@ -17,8 +17,8 @@ class CopyFetchBody(BaseModel):
 
 
 class CopySaveBody(BaseModel):
-    title: str | None = Field(default=None, max_length=1000)
     plot: str | None = Field(default=None, max_length=8000)
+    original_plot: str | None = Field(default=None, max_length=8000)
 
 
 def _film(task_id: str) -> dict:
@@ -43,9 +43,8 @@ def _actress(meta: dict) -> list[str]:
 def _existing(item: dict, meta: dict) -> dict:
     override = item.get("metadata_override")
     return {
-        "title": str(meta.get("title") or ""),
         "plot": str(meta.get("plot") or ""),
-        "manual": bool(isinstance(override, dict) and (override.get("title") or override.get("plot"))),
+        "manual": bool(isinstance(override, dict) and override.get("plot")),
     }
 
 
@@ -67,7 +66,7 @@ def fetch_copy(task_id: str, body: CopyFetchBody, _: dict = Depends(current_user
     if body.translate:
         try:
             translated, error, used = copy_translate.translate_values_with_engines(
-                code, _actress(meta), result["original"], engines)
+                code, _actress(meta), {"plot": result["original"].get("plot", "")}, engines)
             result["translated"] = translated
             result["translation_error"] = error
             result["translation_engine"] = used
@@ -79,10 +78,11 @@ def fetch_copy(task_id: str, body: CopyFetchBody, _: dict = Depends(current_user
 
 @router.put("/api/tasks/{task_id}/copy")
 def save_copy(task_id: str, body: CopySaveBody, _: dict = Depends(current_user)) -> dict:
-    values = {name: value.strip() for name in ("title", "plot")
-              if (value := getattr(body, name)) is not None and value.strip()}
+    values = {"plot": body.plot.strip()} if body.plot and body.plot.strip() else {}
     if not values:
-        raise HTTPException(status_code=400, detail="请选择要保存的文案字段")
+        raise HTTPException(status_code=400, detail="请选择要保存的简介")
+    if body.original_plot and body.original_plot.strip():
+        values["original_plot"] = body.original_plot.strip()
     if task_id.startswith("media-"):
         try:
             result = media.update_catalog_copy(task_id, values)

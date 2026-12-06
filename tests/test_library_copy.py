@@ -1,4 +1,4 @@
-"""Saving DMM copy for durable library records without a live scrape task."""
+"""Saving a DMM plot for durable library records without a live scrape task."""
 from __future__ import annotations
 
 import json
@@ -15,10 +15,10 @@ from javsp_web import copy_translate, manual_copy, movie_copy, movie_copy_api, s
 from javsp_web.auth import current_user
 
 
-def dmm_copy(title="日本語タイトル", plot="日本語の紹介"):
+def dmm_copy(plot="日本語の紹介"):
     return {"code": "SHKD-916", "source": "dmm",
             "source_url": "https://video.dmm.co.jp/av/content/?id=shkd00916",
-            "original": {"title": title, "plot": plot}}
+            "original": {"plot": plot}}
 
 
 class LibraryCopyTests(unittest.TestCase):
@@ -74,8 +74,9 @@ class LibraryCopyTests(unittest.TestCase):
     def detail(self):
         return task_store.catalog_detail(self.film_id)
 
-    def test_indexed_library_saves_title_to_record_and_nfo_without_task(self):
-        response = self.client.put(f'/api/tasks/{self.film_id}/copy', json={'title': '手工标题'})
+    def test_indexed_library_save_updates_only_plot_and_nfo(self):
+        response = self.client.put(f'/api/tasks/{self.film_id}/copy',
+                                   json={'title': '非法标题', 'plot': '中文简介', 'original_plot': '日本語の紹介'})
         self.assertEqual(response.status_code, 200, response.text)
         data = response.json()
         self.assertEqual(data['target'], 'library')
@@ -83,33 +84,19 @@ class LibraryCopyTests(unittest.TestCase):
         self.assertEqual(data['dvdid'], 'SHKD-916')
         self.assertTrue(data['nfo_path'].endswith('SHKD-916.nfo'))
         detail = self.detail()
-        self.assertEqual(detail['progress']['metadata']['title'], '手工标题')
-        self.assertEqual(detail['progress']['metadata']['plot'], '抓取简介')
-        self.assertEqual(detail['metadata_override']['title'], '手工标题')
+        self.assertEqual(detail['progress']['metadata']['title'], '抓取标题')
+        self.assertEqual(detail['progress']['metadata']['plot'], '中文简介')
+        self.assertNotIn('title', detail['metadata_override'])
         values = self.nfo_values()
-        self.assertEqual(values['title'], '手工标题')
-        self.assertEqual(values['plot'], '抓取简介')
+        self.assertEqual(values['title'], '抓取标题')
+        self.assertEqual(values['plot'], '中文简介')
         self.assertEqual(values['originaltitle'], '日本語タイトル')
         self.assertEqual(values['originalplot'], '日本語の紹介')
         self.assertEqual(values['director'], '留存的导演')
-        self.assertEqual(manual_copy.get('SHKD-916'), {
-            'title': '手工标题', 'updated_at': manual_copy.get('SHKD-916')['updated_at'],
-        })
-
-    def test_indexed_library_plot_only_updates_plot_and_nfo(self):
-        response = self.client.put(f'/api/tasks/{self.film_id}/copy', json={'plot': '手工简介'})
-        self.assertEqual(response.status_code, 200, response.text)
-        detail = self.detail()
-        self.assertEqual((detail['progress']['metadata']['title'], detail['progress']['metadata']['plot']),
-                         ('抓取标题', '手工简介'))
-        values = self.nfo_values()
-        self.assertEqual((values['title'], values['plot']), ('抓取标题', '手工简介'))
-        self.assertEqual((values['originaltitle'], values['originalplot']),
-                         ('日本語タイトル', '日本語の紹介'))
-        self.assertEqual(manual_copy.get('SHKD-916').get('plot'), '手工简介')
+        self.assertEqual(manual_copy.get('SHKD-916').get('plot'), '中文简介')
         self.assertNotIn('title', manual_copy.get('SHKD-916'))
 
-    def test_old_task_history_cleaned_still_saves_through_library_record(self):
+    def test_old_task_history_cleaned_still_saves_plot_through_library_record(self):
         record = {
             'id': 'SHKD-916', 'status': 'succeeded', 'input_directory': str(self.video),
             'input_files': [str(self.video)], 'file_name': self.video.name, 'size_bytes': self.video.stat().st_size,
@@ -123,13 +110,17 @@ class LibraryCopyTests(unittest.TestCase):
         storage.delete_task_record('SHKD-916')
         self.assertIsNone(storage.get_task_record('SHKD-916'))
         self.assertIsNotNone(task_store.catalog_detail('SHKD-916'))
-        response = self.client.put('/api/tasks/SHKD-916/copy', json={'title': '旧任务后手工标题'})
+        response = self.client.put('/api/tasks/SHKD-916/copy',
+                                   json={'title': '非法标题', 'plot': '旧任务后手工简介'})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()['target'], 'library')
-        self.assertEqual(task_store.catalog_detail('SHKD-916')['progress']['metadata']['title'], '旧任务后手工标题')
-        self.assertEqual(self.nfo_values()['title'], '旧任务后手工标题')
+        metadata = task_store.catalog_detail('SHKD-916')['progress']['metadata']
+        self.assertEqual(metadata['title'], '抓取标题')
+        self.assertEqual(metadata['plot'], '旧任务后手工简介')
+        self.assertEqual(self.nfo_values()['title'], '抓取标题')
+        self.assertEqual(self.nfo_values()['plot'], '旧任务后手工简介')
 
-    def test_live_task_copy_save_writes_nfo_and_reports_target(self):
+    def test_live_task_copy_save_writes_plot_nfo_and_reports_target(self):
         folder = self.folder / 'live'
         folder.mkdir()
         video = folder / 'TASK-001.mp4'
@@ -147,51 +138,56 @@ class LibraryCopyTests(unittest.TestCase):
                 'stage': 'metadata', 'dvdid': 'TASK-001', 'title': '旧标题', 'plot': '旧简介',
             }, ensure_ascii=False)],
         }])
-        response = self.client.put('/api/tasks/live-task/copy', json={'title': '任务手工标题'})
+        response = self.client.put('/api/tasks/live-task/copy',
+                                   json={'title': '非法标题', 'plot': '任务中文简介', 'original_plot': '任务日文简介'})
         self.assertEqual(response.status_code, 200, response.text)
         data = response.json()
         self.assertEqual(data['target'], 'task')
         self.assertEqual(data['nfo_path'], str(nfo))
         root = ET.parse(nfo).getroot()
-        self.assertEqual(root.findtext('title'), '任务手工标题')
-        self.assertEqual(root.findtext('plot'), '旧简介')
+        self.assertEqual(root.findtext('title'), '旧标题')
+        self.assertEqual(root.findtext('plot'), '任务中文简介')
         self.assertEqual(root.findtext('originaltitle'), '旧日文标题')
-        self.assertEqual(root.findtext('originalplot'), '旧日文简介')
-        self.assertEqual(manual_copy.get('TASK-001').get('title'), '任务手工标题')
+        self.assertEqual(root.findtext('originalplot'), '任务日文简介')
+        self.assertEqual(manual_copy.get('TASK-001').get('plot'), '任务中文简介')
+        self.assertNotIn('title', manual_copy.get('TASK-001'))
 
     def test_running_task_returns_actionable_error_instead_of_missing_task(self):
         storage.save_tasks([{
             'id': 'running-film', 'status': 'running', 'input_directory': str(self.video),
             'created_at': '2026-12-07T00:00:00+00:00',
         }])
-        response = self.client.put('/api/tasks/running-film/copy', json={'title': '手工标题'})
+        response = self.client.put('/api/tasks/running-film/copy', json={'plot': '手工简介'})
         self.assertEqual(response.status_code, 400)
         self.assertIn('任务仍在运行', response.json()['detail'])
         self.assertNotIn('任务不存在', response.json()['detail'])
 
-    def test_translation_failure_returns_real_reason_and_allows_untranslated_save(self):
+    def test_translation_failure_returns_real_reason_and_allows_untranslated_plot_save(self):
         with patch.object(copy_translate, 'translate_values_with_engines',
-                          return_value=(None, '标题：google: 请求超时；简介：mymemory: 服务不可用', '')):
+                          return_value=(None, 'google: 请求超时；mymemory: 服务不可用', '')):
             preview = self.client.post(f'/api/tasks/{self.film_id}/copy/fetch', json={'translate': True})
         self.assertEqual(preview.status_code, 200, preview.text)
         data = preview.json()
         self.assertIsNone(data['translated'])
-        self.assertEqual(data['original']['title'], '日本語タイトル')
+        self.assertEqual(data['original'], {'plot': '日本語の紹介'})
         self.assertIn('google', data['translation_error'])
         self.assertIn('mymemory', data['translation_error'])
         saved = self.client.put(f'/api/tasks/{self.film_id}/copy', json=data['original'])
         self.assertEqual(saved.status_code, 200, saved.text)
-        self.assertEqual(task_store.catalog_detail(self.film_id)['progress']['metadata']['title'], '日本語タイトル')
+        metadata = task_store.catalog_detail(self.film_id)['progress']['metadata']
+        self.assertEqual(metadata['title'], '抓取标题')
+        self.assertEqual(metadata['plot'], '日本語の紹介')
 
-    def test_translation_success_previews_chinese_with_default_engine_order(self):
+    def test_translation_success_previews_chinese_plot_with_default_engine_order(self):
         with patch.object(copy_translate, 'translate_values_with_engines',
-                          return_value=({'title': '中文标题', 'plot': '中文简介'}, '', 'google / mymemory')) as translate:
+                          return_value=({'plot': '中文简介'}, '', 'google / mymemory')) as translate:
             preview = self.client.post(f'/api/tasks/{self.film_id}/copy/fetch', json={'translate': True})
         self.assertEqual(preview.status_code, 200, preview.text)
-        self.assertEqual(preview.json()['translated'], {'title': '中文标题', 'plot': '中文简介'})
+        self.assertEqual(preview.json()['translated'], {'plot': '中文简介'})
         self.assertEqual(preview.json()['translation_error'], '')
         self.assertEqual(preview.json()['translation_engine'], 'google / mymemory')
         self.assertEqual(preview.json()['translation_engines'], ['google', 'mymemory'])
+        self.assertEqual(translate.call_args.args[2], {'plot': '日本語の紹介'})
         self.assertEqual(translate.call_args.args[3], copy_translate.DEFAULT_ENGINES)
 
     def test_film_detail_uses_related_preset_engine_order(self):
@@ -207,18 +203,20 @@ class LibraryCopyTests(unittest.TestCase):
                          'output': {'save_dir': str(self.media)}},
         })
         with patch.object(copy_translate, 'translate_values_with_engines',
-                          return_value=({'title': '中文标题'}, '', 'mymemory')) as translate:
+                          return_value=({'plot': '中文简介'}, '', 'mymemory')) as translate:
             response = self.client.post(f'/api/tasks/{ordered_id}/copy/fetch', json={'translate': True})
         self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(translate.call_args.args[2], {'plot': '日本語の紹介'})
         self.assertEqual(translate.call_args.args[3], [{'name': 'mymemory'}, {'name': 'google'}])
         self.assertEqual(response.json()['translation_engines'], ['mymemory', 'google'])
 
-    def test_library_existing_copy_reports_manual_fields_after_save(self):
+    def test_library_existing_plot_is_reported_after_save(self):
         self.client.put(f'/api/tasks/{self.film_id}/copy', json={'plot': '手工简介'})
         preview = self.client.post(f'/api/tasks/{self.film_id}/copy/fetch', json={})
         existing = preview.json()['existing']
         self.assertTrue(existing['manual'])
-        self.assertEqual((existing['title'], existing['plot']), ('抓取标题', '手工简介'))
+        self.assertEqual(existing, {'plot': '手工简介', 'manual': True})
+        self.assertEqual(self.detail()['progress']['metadata']['title'], '抓取标题')
 
 
 if __name__ == '__main__':

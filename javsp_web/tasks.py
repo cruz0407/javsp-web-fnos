@@ -333,7 +333,7 @@ def _progress_from_logs(lines: list[str]) -> dict:
     }
     image_sources: dict[str, object] = {}
     output: dict[str, str] = {}
-    copy_progress = {"status": "disabled", "source": "", "source_url": "", "title": "",
+    copy_progress = {"status": "disabled", "source": "", "source_url": "",
                      "plot": "", "translated": False, "error": ""}
     live_images = False
     for line in lines:
@@ -385,7 +385,7 @@ def _progress_from_logs(lines: list[str]) -> dict:
                     crawlers[crawler_name] = status_labels.get(event.get("status"), "抓取中")
                 crawler_details[crawler_name] = {key: value for key, value in event.items() if key in {"status", "dvdid", "title", "url", "reason", "attempt", "total"} and value not in (None, "")}
             elif stage == "copy":
-                for key in ("status", "source", "source_url", "title", "plot", "translated", "error"):
+                for key in ("status", "source", "source_url", "plot", "translated", "error"):
                     if key in event:
                         copy_progress[key] = event[key]
             elif stage == "metadata":
@@ -1208,38 +1208,36 @@ def update_task_metadata(task_id: str, values: dict[str, object], apply_to_folde
 
 
 def update_task_copy(task_id: str, values: dict[str, str]) -> dict | None:
-    """Merge confirmed title/plot into the task override without touching other fields."""
+    """Merge a confirmed plot into the task override without touching the title."""
     with _lock:
         task = get_task_record(task_id)
         if not task or task.get("status") in {"queued", "running"}:
             return None
+        plot = values.get("plot")
+        if not isinstance(plot, str) or not plot.strip():
+            raise ValueError("请选择要保存的简介")
         existing = task.get("metadata_override")
         metadata: dict[str, object] = dict(existing) if isinstance(existing, dict) else {}
-        changed = []
-        for key in ("title", "plot"):
-            value = values.get(key)
-            if not isinstance(value, str) or not value.strip():
-                continue
-            metadata[key] = value.strip()
-            changed.append("标题" if key == "title" else "简介")
-        if not changed:
-            raise ValueError("请选择要保存的文案字段")
+        metadata["plot"] = plot.strip()
         task["metadata_override"] = metadata
         dvdid = str(metadata.get("dvdid") or (_manual_task_metadata(task) or {}).get("dvdid") or "")
-        nfo_path, nfo_error = _write_copy_nfo(task, {key: value for key in ("title", "plot") if (value := values.get(key))}, dvdid)
+        nfo_values = {"plot": plot.strip()}
+        original_plot = values.get("original_plot")
+        if isinstance(original_plot, str) and original_plot.strip():
+            nfo_values["originalplot"] = original_plot.strip()
+        nfo_path, nfo_error = _write_copy_nfo(task, nfo_values, dvdid)
         logs = _logs.setdefault(task_id, list(task.get("log_tail") or []))
-        logs.append("已保存影片文案：" + "、".join(changed) + (f"，NFO：{nfo_path}" if nfo_path and not nfo_error else ""))
+        logs.append("已保存影片简介" + (f"，NFO：{nfo_path}" if nfo_path and not nfo_error else ""))
         if nfo_error:
-            logs.append("文案已保存，NFO 未更新：" + nfo_error)
+            logs.append("简介已保存，NFO 未更新：" + nfo_error)
         task["log_tail"] = _clean_log_lines(logs)[-_MAX_LOG_LINES:]
         _persist(task)
-        _remember_manual_copy(task, {key: value for key in ("title", "plot") if (value := values.get(key))})
-        return {"metadata": {key: metadata[key] for key in ("title", "plot") if key in metadata},
-                "nfo_path": nfo_path, "nfo_error": nfo_error}
+        _remember_manual_copy(task, {"plot": plot.strip()})
+        return {"metadata": {"plot": metadata["plot"]}, "nfo_path": nfo_path, "nfo_error": nfo_error}
 
 
 def _write_copy_nfo(task: dict, values: dict[str, str], dvdid: str = "") -> tuple[str, str]:
-    """Update only the saved copy tags, leaving every other NFO field untouched."""
+    """Update the saved plot tag, leaving title and every other NFO field untouched."""
     image_output = task.get("image_output") if isinstance(task.get("image_output"), dict) else {}
     progress_output = ((task.get("progress") or {}).get("output") or {}) if isinstance(task.get("progress"), dict) else {}
     if not (image_output.get("save_dir") or progress_output.get("save_dir") or str(task.get("input_directory") or "").strip()):
@@ -1261,6 +1259,8 @@ def _write_copy_nfo(task: dict, values: dict[str, str], dvdid: str = "") -> tupl
             _replace_nfo_text(root, "title", str(values["title"]))
         if "plot" in values:
             _replace_nfo_text(root, "plot", str(values["plot"]))
+        if "originalplot" in values:
+            _replace_nfo_text(root, "originalplot", str(values["originalplot"]))
         ET.indent(tree, space="  ")
         temporary = path.with_suffix(path.suffix + ".tmp")
         tree.write(temporary, encoding="utf-8", xml_declaration=True)
@@ -1293,17 +1293,20 @@ def update_film_copy(task_id: str, values: dict[str, str]) -> dict | None:
     override = record.get("metadata_override")
     if isinstance(override, dict):
         metadata.update(override)
-    for key in ("title", "plot"):
-        if key in values:
-            metadata[key] = str(values.get(key) or "").strip()
-    updated = update_catalog_copy(task_id, values)
+    plot = values.get("plot")
+    if isinstance(plot, str) and plot.strip():
+        metadata["plot"] = plot.strip()
+    updated = update_catalog_copy(task_id, {"plot": metadata.get("plot", "")} if metadata.get("plot") else {})
     if updated is None:
         return None
-    nfo_path, nfo_error = _write_copy_nfo(record, {key: value for key in ("title", "plot") if (value := values.get(key))},
-                                           str(metadata.get("dvdid") or ""))
-    _remember_manual_copy(record, values)
+    nfo_values = {"plot": metadata["plot"]} if metadata.get("plot") else {}
+    original_plot = values.get("original_plot")
+    if isinstance(original_plot, str) and original_plot.strip():
+        nfo_values["originalplot"] = original_plot.strip()
+    nfo_path, nfo_error = _write_copy_nfo(record, nfo_values, str(metadata.get("dvdid") or ""))
+    _remember_manual_copy(record, {"plot": metadata["plot"]} if metadata.get("plot") else {})
     return {"target": "library", "film_id": task_id, "dvdid": str(metadata.get("dvdid") or ""),
-            "metadata": {key: metadata.get(key) for key in ("title", "plot") if key in metadata},
+            "metadata": {"plot": metadata.get("plot", "")} if metadata.get("plot") else {},
             "nfo_path": nfo_path, "nfo_error": nfo_error}
 
 
@@ -1575,6 +1578,8 @@ def create_task(
     task["config_path"] = str(config_path)
     task["preset_id"] = preset_id
     task["preset_name"] = preset_name
+    task["copywriting_enabled"] = bool((config_data.get('copywriting') or {}).get('fetch'))
+    task["copywriting_translate"] = bool((config_data.get('copywriting') or {}).get('translate'))
     _logs[task_id] = [f"任务已排队: {input_directory}", *preset.get('crawler_warnings', ())]
     task["log_tail"] = list(_logs[task_id])
     if not _defer:
@@ -1603,6 +1608,61 @@ def create_tasks(
         for task in prepared:
             _enqueue_task(task)
     return prepared
+
+
+def _copy_plot_decision(decision: dict, config_data: dict) -> dict:
+    """Keep smart scans from skipping a missing plot when copywriting is on."""
+    if decision.get('state') not in ('complete', 'repair') or not decision.get('nfo'):
+        return decision
+    reason = str(decision.get('reason') or '')
+    def with_reason(extra):
+        return {**decision, 'reason': reason + ('；' if reason else '') + extra}
+    plot = str(decision.get('nfo_plot') or '').strip()
+    copywriting = config_data.get('copywriting') if isinstance(config_data.get('copywriting'), dict) else {}
+    enabled = bool(copywriting.get('fetch'))
+    if plot:
+        return with_reason('NFO 简介已存在') if decision['state'] == 'complete' and '简介已存在' not in reason else decision
+    if not enabled:
+        return with_reason('智能跳过：NFO 缺少简介；预设未开启简介抓取')
+    identity = str(decision.get('nfo_number') or decision.get('identity') or '').strip()
+    if identity and manual_copy.get(identity).get('plot'):
+        return with_reason('智能跳过：NFO 缺少简介；人工简介已保护')
+    if decision['state'] == 'repair':
+        return {**with_reason('另需按预设补抓简介'), 'copy_needed': True}
+    from .incremental import LABELS
+    return {**with_reason('NFO 缺少简介，按预设补抓 DMM/FANZA 简介'),
+            'state': 'copy', 'label': LABELS['copy']}
+
+
+def _make_copy_task(paths: list[str], decision: dict, preset_id: str, preset: dict, batch_id: str,
+                    source: str, schedule_id: str | None, config_data: dict) -> dict:
+    from .incremental import Inspector
+
+    video = Path(paths[0])
+    nfo = Path(str(decision['nfo']))
+    task_id = uuid.uuid4().hex[:12]
+    copywriting = config_data.get('copywriting') if isinstance(config_data.get('copywriting'), dict) else {}
+    translator = config_data.get('translator') if isinstance(config_data.get('translator'), dict) else {}
+    engines = translator.get('translation_engines')
+    if not engines:
+        engine = translator.get('engine')
+        engines = [engine] if isinstance(engine, dict) and engine.get('name') else []
+    task = {
+        'id': task_id, 'task_type': 'copy',
+        'name': f"补简介：{video.name}", 'file_name': video.name,
+        'size_bytes': sum(_file_size(path) for path in paths),
+        'input_directory': str(video), 'input_files': [str(path) for path in paths],
+        'status': 'queued', 'created_at': now_iso(), 'started_at': None, 'finished_at': None,
+        'error': None, 'batch_id': batch_id, 'task_concurrency': 1,
+        'source': source, 'schedule_id': schedule_id,
+        'preset_id': preset_id, 'preset_name': preset.get('name') or preset_id,
+        'copywriting_enabled': True, 'copywriting_translate': bool(copywriting.get('translate')),
+        'translation_engines': engines, 'network': config_data.get('network') or {},
+        'nfo_file': str(nfo), 'dvdid': str(decision.get('nfo_number') or decision.get('identity') or ''),
+        'title': str(decision.get('nfo_title') or ''), 'library_id': Inspector.discovery_id(video),
+        'log_tail': [f'任务已排队：补抓简介 {video.name}'],
+    }
+    return task
 
 
 def _prepare_tasks(
@@ -1803,6 +1863,8 @@ def _prepare_tasks(
         with closing(checked_groups()) as checks:
             for paths, decision in checks:
                 if decision is not None:
+                    if skip_scraped:
+                        decision = _copy_plot_decision(decision, config_data)
                     decisions.append(decision)
                     if decision['state'] in ('complete', 'repair') and config_data.get('summarizer', {}).get('download_subtitles', True):
                         from .subtitles import sync_subtitles
@@ -1824,6 +1886,14 @@ def _prepare_tasks(
 
                         on_decision({**decision, 'subtitles': local_subtitles({'input_files': paths})})
                     progress(len(video_files), decision['label'] + '：' + paths[0].name + ' · ' + decision['reason'])
+                    if decision.get('copy_needed'):
+                        prepared.append(_make_copy_task(paths, decision, preset_id, preset, batch_id, source,
+                                                        schedule_id, config_data))
+                    if decision['state'] == 'copy':
+                        progress(len(video_files), '补抓简介：' + Path(paths[0]).name)
+                        prepared.append(_make_copy_task(paths, decision, preset_id, preset, batch_id, source,
+                                                        schedule_id, config_data))
+                        continue
                     if decision['state'] == 'repair':
                         from .artwork_repair import make_task
                         prepared.append(make_task(paths, preset_id, batch_id, source, decision, config_data))
@@ -1849,7 +1919,110 @@ def _prepare_tasks(
     return prepared
 
 
+def _run_copy_task(task: dict) -> None:
+    """Fetch and write only the DMM/FANZA plot for an existing NFO."""
+    task_id = task['id']
+    logs = _logs.setdefault(task_id, list(task.get('log_tail') or []))
+    def event(stage: str, **payload) -> None:
+        logs.append('JAVSP_PROGRESS ' + json.dumps({'stage': stage, **payload}, ensure_ascii=False))
+    with _queue_condition:
+        if task_id in _deleted_tasks:
+            _deleted_tasks.discard(task_id)
+            return
+        task.update(status='running', started_at=now_iso())
+        _persist(task)
+    from . import copy_translate, movie_copy
+    try:
+        code = str(task.get('dvdid') or '').strip()
+        if not code:
+            raise ValueError('影片缺少番号，无法补抓简介')
+        if manual_copy.get(code).get('plot'):
+            event('copy', status='skipped', error='人工简介已保护，未覆盖。')
+            logs.append('人工简介已保护，未补抓 DMM/FANZA 简介')
+            task.update(status='succeeded', error=None, finished_at=now_iso())
+            return
+        fetched = movie_copy.fetch_copy(code, network=task.get('network') or {})
+        original = str((fetched.get('original') or {}).get('plot') or '').strip()
+        if not original:
+            raise movie_copy.CopyError(movie_copy.MISSING_PLOT)
+        plot, copy_status, copy_error, used = original, 'success', '', ''
+        if task.get('copywriting_translate'):
+            translated, copy_error, used = copy_translate.translate_values_with_engines(
+                code, [], {'plot': original}, task.get('translation_engines') or [])
+            if translated and translated.get('plot'):
+                plot, copy_status = translated['plot'], 'translated'
+            else:
+                copy_status = 'translation_failed'
+        nfo_path, nfo_error = _write_copy_nfo(task, {'plot': plot, 'originalplot': original}, code)
+        if nfo_error:
+            message = '简介已抓取，但 NFO 写入失败：' + nfo_error
+            event('copy', status='failed', error=message)
+            logs.append(message)
+            task.update(status='failed', error=message, finished_at=now_iso())
+            return
+        event('copy', status=copy_status, source=str(fetched.get('source') or 'dmm'),
+              source_url=str(fetched.get('source_url') or ''), plot=original,
+              translated=copy_status == 'translated', error=copy_error, translation_engine=used)
+        title = str(task.get('title') or '')
+        try:
+            root = ET.parse(nfo_path).getroot()
+            title = (root.findtext('title') or title).strip()
+        except (OSError, ET.ParseError):
+            pass
+        event('metadata', dvdid=code, title=title, plot=plot)
+        library_id = str(task.get('library_id') or '')
+        if library_id:
+            try:
+                from . import task_store
+                task_store.update_catalog_copy(library_id, {'plot': plot})
+            except Exception:
+                logging.exception('补简介后更新影片库记录失败')
+                logs.append('简介已写入 NFO，但影片库记录更新失败')
+        logs.append('已补抓 DMM/FANZA 简介并写入 NFO：' + nfo_path)
+        if copy_status == 'translation_failed':
+            logs.append('简介翻译失败，已保留日文原文：' + (copy_error or '翻译失败'))
+        task.update(status='succeeded', error=None, finished_at=now_iso(), nfo_path=nfo_path)
+        _notify_fnos_after_scrape(task)
+    except movie_copy.CopyError as exc:
+        event('copy', status='failed', error=str(exc))
+        logs.append('补抓简介失败：' + str(exc))
+        task.update(status='failed', error=str(exc), finished_at=now_iso())
+    except Exception as exc:
+        logging.exception('补抓简介失败')
+        message = '补抓简介失败，请查看服务日志'
+        event('copy', status='failed', error=message)
+        logs.append(message + '：' + type(exc).__name__)
+        task.update(status='failed', error=message, finished_at=now_iso())
+    finally:
+        task['log_tail'] = _clean_log_lines(logs)[-_MAX_LOG_LINES:]
+        task['progress'] = _task_progress(task, task['log_tail'])
+        _cancelled_tasks.discard(task_id)
+        _persist(task)
+
+
+def _rewrite_copy_plot_after_scrape(task: dict) -> None:
+    """Ensure a full scrape publishes the plot even when organization is skipped."""
+    progress = task.get('progress') if isinstance(task.get('progress'), dict) else {}
+    copy = progress.get('copy') if isinstance(progress.get('copy'), dict) else {}
+    metadata = progress.get('metadata') if isinstance(progress.get('metadata'), dict) else {}
+    if copy.get('status') not in {'success', 'translated', 'translation_failed'}:
+        return
+    plot = str(metadata.get('plot') or '').strip()
+    if not plot:
+        return
+    original = str(copy.get('plot') or plot).strip()
+    path, error = _write_copy_nfo(task, {'plot': plot, 'originalplot': original},
+                                  str(metadata.get('dvdid') or task.get('dvdid') or ''))
+    if error:
+        _logs.setdefault(task['id'], []).append('简介已抓取，但 NFO 写入失败：' + error)
+    else:
+        _logs.setdefault(task['id'], []).append('已确认简介写入 NFO：' + path)
+
+
 def _run_task(task: dict) -> None:
+    if task.get('task_type') == 'copy':
+        _run_copy_task(task)
+        return
     if task.get('task_type')=='artwork_repair':
         from .artwork_repair import run
         run(task);return
@@ -2033,6 +2206,10 @@ def _run_task(task: dict) -> None:
         task["log_tail"] = _clean_log_lines(_logs.get(task["id"], []))[-_MAX_LOG_LINES:]
         task.pop('live_artwork', None)
         task["progress"] = _task_progress(task, task["log_tail"])
+        if task.get("status") == "succeeded" and task.get("copywriting_enabled") and task.get("task_type", "scrape") == "scrape":
+            _rewrite_copy_plot_after_scrape(task)
+            task["log_tail"] = _clean_log_lines(_logs.get(task["id"], []))[-_MAX_LOG_LINES:]
+            task["progress"] = _task_progress(task, task["log_tail"])
         _processes.pop(task["id"], None)
         _cancelled_tasks.discard(task["id"])
         if task.get("status") == "succeeded":
@@ -2066,7 +2243,7 @@ def _remember_media_after_success(task: dict) -> None:
 
 
 def _notify_fnos_after_scrape(task: dict) -> None:
-    if task.get("status") != "succeeded" or task.get("task_type", "scrape") not in ('scrape','artwork_repair'):
+    if task.get("status") != "succeeded" or task.get("task_type", "scrape") not in ('scrape','artwork_repair','copy'):
         return
     try:
         from .fnos_bridge.manager import manager
