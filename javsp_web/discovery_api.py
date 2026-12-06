@@ -249,7 +249,8 @@ async def plugin_install_preflight(file: UploadFile | None = File(default=None),
         return _install_error(422, 'upload_missing', '请选择插件 ZIP 文件')
     try:
         payload = await _read_plugin_upload(file)
-        return sakura_install.SakuraInstaller(plugin_host).preflight(payload)
+        return await run_in_threadpool(
+            sakura_install.SakuraInstaller(plugin_host).preflight, payload)
     except PluginError as exc:
         return _install_exception(exc)
     except OSError:
@@ -268,7 +269,8 @@ async def plugin_install_confirm(request: Request, user: dict = Depends(current_
     if not isinstance(body, dict) or not isinstance(body.get('token'), str) or not body['token']:
         return _install_error(422, 'invalid_request', '缺少安装预检令牌')
     try:
-        return sakura_install.SakuraInstaller(plugin_host).confirm(body['token'])
+        return await run_in_threadpool(
+            sakura_install.SakuraInstaller(plugin_host).confirm, body['token'])
     except PluginError as exc:
         return _install_exception(exc)
 
