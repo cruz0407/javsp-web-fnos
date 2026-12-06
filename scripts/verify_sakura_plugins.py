@@ -80,13 +80,14 @@ def print_plugin_interpreter():
         return
     print(f'plugin interpreter: {runtime.python} CPython {runtime.version} '
           f'{runtime.platform}/{runtime.target_machine}', flush=True)
-    code = 'import httpx, pydantic, packaging; print(httpx.__version__, pydantic.__version__, packaging.__version__)'
+    code = ('import httpx, loguru, pydantic, packaging; '
+            'print(httpx.__version__, loguru.__version__, pydantic.__version__, packaging.__version__)')
     try:
         output = subprocess.check_output(
             [runtime.python, '-I', '-B', '-c', code],
             env=sakura_runtime.worker_environment(runtime.python),
             text=True, timeout=30).strip()
-        print(f'plugin interpreter modules: httpx/pydantic/packaging {output}', flush=True)
+        print(f'plugin interpreter modules: httpx/loguru/pydantic/packaging {output}', flush=True)
     except Exception as exc:
         print(f'plugin interpreter modules: {type(exc).__name__}: {exc}', flush=True)
 
