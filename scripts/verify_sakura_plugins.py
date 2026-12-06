@@ -1,21 +1,34 @@
-"""Run the pinned upstream examples and market release outside the checkout."""
+"""Run the pinned upstream examples and market releases outside the checkout."""
 import argparse
 from hashlib import file_digest
+import io
 import json
 from pathlib import Path, PurePosixPath
 import platform
+import subprocess
 from tempfile import TemporaryDirectory
 import tarfile
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
+from javsp_web import sakura_runtime
 from javsp_web.sakura_host import PluginError, SakuraHost
+from javsp_web.sakura_install import SakuraInstaller
 
 SDK = 'f823b8586cb80ade451606bbcda057ea3600c83f4ee6628f4ed93d0e8755193d'
 MARKET = '25a2789b3fdc07c54976638e579ee7dc982ccdd5972f17b06f0647f0c8a1dd68'
 AVMOO = 'ea12e118ef51d1d2d7754062f016d71e965c6b47f07387fff955cf8be07f5373'
+JAVDB_COMMENT = 'fe340fd8c8ed44077069431c1810d3ddc5134d65b57729632155d017a6eeae15'
 EXAMPLES = ('example_hello_metadata', 'example_ranking_source', 'example_reviews_stats')
 MARKET_PLUGIN = 'sakuramedia_javranking'
 AVMOO_PLUGIN = 'sakuramedia_avmoo_metadata'
+JAVDB_COMMENT_PLUGIN = 'sakuramedia_javdb_comment'
+JAVDB_COMMENT_SETTINGS = {
+    'host': 'jdforrepam.com',
+    'username': 'fixture-user',
+    'password': 'fixture-password',
+    'timeout_seconds': 60,
+    'max_retries': 1,
+}
 
 
 def verify_hash(path, expected):
@@ -39,6 +52,45 @@ def extract_examples(archive, root):
                 target.write_bytes(source.read())
 
 
+def install_archive(host, archive_path, plugin_id):
+    buffer = io.BytesIO()
+    with ZipFile(archive_path) as source, ZipFile(buffer, 'w', ZIP_DEFLATED) as target:
+        for info in source.infolist():
+            if info.is_dir():
+                continue
+            target.writestr(f'{plugin_id}/{info.filename}', source.read(info))
+    installer = SakuraInstaller(host)
+    staged = installer.preflight(buffer.getvalue())
+    compatibility = staged['compatibility']
+    print(f'{plugin_id} preflight: ok={compatibility["ok"]} '
+          f'requires={compatibility.get("requires")} reasons={compatibility.get("reasons")}',
+          flush=True)
+    if not compatibility['ok']:
+        raise AssertionError(f'{plugin_id} preflight rejected: {compatibility["reasons"]}')
+    confirmed = installer.confirm(staged['token'])
+    print(f'{plugin_id} install: {confirmed}', flush=True)
+    return confirmed
+
+
+def print_plugin_interpreter():
+    try:
+        runtime = sakura_runtime.plugin_runtime()
+    except Exception as exc:
+        print(f'plugin interpreter: {type(exc).__name__}: {exc}', flush=True)
+        return
+    print(f'plugin interpreter: {runtime.python} CPython {runtime.version} '
+          f'{runtime.platform}/{runtime.target_machine}', flush=True)
+    code = 'import httpx, pydantic, packaging; print(httpx.__version__, pydantic.__version__, packaging.__version__)'
+    try:
+        output = subprocess.check_output(
+            [runtime.python, '-I', '-B', '-c', code],
+            env=sakura_runtime.worker_environment(runtime.python),
+            text=True, timeout=30).strip()
+        print(f'plugin interpreter modules: httpx/pydantic/packaging {output}', flush=True)
+    except Exception as exc:
+        print(f'plugin interpreter modules: {type(exc).__name__}: {exc}', flush=True)
+
+
 def expect_error(code, callback):
     try:
         callback()
@@ -54,11 +106,14 @@ def main():
     parser.add_argument('sdk', type=Path)
     parser.add_argument('market', type=Path)
     parser.add_argument('--live', action='store_true', help='Fetch the public JavRanking DMM weekly chart')
-    parser.add_argument('--avmoo', type=Path, help='Report compatibility of the pinned AVMOO native package')
+    parser.add_argument('--avmoo', type=Path, help='Install and load the pinned AVMOO native package')
+    parser.add_argument('--javdb-comment', type=Path,
+                        help='Install and load the pinned JavDB comment native package')
     args = parser.parse_args()
     verify_hash(args.sdk, SDK)
     verify_hash(args.market, MARKET)
     print(f'{platform.system()}/{platform.machine()} CPython {platform.python_version()}', flush=True)
+    print_plugin_interpreter()
     with TemporaryDirectory(prefix='javsp-sakura-verify-') as temp:
         data = Path(temp)
         root = data / 'packages'
@@ -74,13 +129,17 @@ def main():
         }
         if args.avmoo is not None:
             verify_hash(args.avmoo, AVMOO)
-            target = root / AVMOO_PLUGIN
-            target.mkdir()
-            with ZipFile(args.avmoo) as archive:
-                archive.extractall(target)
             config[AVMOO_PLUGIN] = {'metadata': True, 'network': args.live, 'actor_movies': True}
+        if args.javdb_comment is not None:
+            verify_hash(args.javdb_comment, JAVDB_COMMENT)
+            config[JAVDB_COMMENT_PLUGIN] = {'settings': JAVDB_COMMENT_SETTINGS}
         (data / 'sakura-plugins.json').write_text(json.dumps(config), encoding='utf-8')
         host = SakuraHost(data, root=root, timeout=35.0 if args.live else 12.0)
+        if args.avmoo is not None:
+            install_archive(host, args.avmoo, AVMOO_PLUGIN)
+        if args.javdb_comment is not None:
+            install_archive(host, args.javdb_comment, JAVDB_COMMENT_PLUGIN)
+
         metadata = host.describe(EXAMPLES[0])
         assert metadata['metadata'] and not metadata['actor_movies']
         with host.movie(EXAMPLES[0], 'EXAMPLE-001') as movie:
@@ -109,12 +168,24 @@ def main():
         if args.avmoo is not None:
             try:
                 avmoo = host.describe(AVMOO_PLUGIN)
-                print(f'{AVMOO_PLUGIN} 0.2.1: registered, actor_movies={avmoo["actor_movies"]}', flush=True)
-                if args.live and avmoo['test_movie_number']:
-                    with host.movie(AVMOO_PLUGIN, avmoo['test_movie_number']):
-                        print(f'{AVMOO_PLUGIN} 0.2.1: live fetch_movie verified', flush=True)
             except PluginError as exc:
                 print(f'{AVMOO_PLUGIN} 0.2.1: {exc.code} ({exc})', flush=True)
+                raise AssertionError(f'{AVMOO_PLUGIN} installed but did not load: {exc.code}') from exc
+            print(f'{AVMOO_PLUGIN} 0.2.1: loaded after install, '
+                  f'actor_movies={avmoo["actor_movies"]}', flush=True)
+            if args.live and avmoo['test_movie_number']:
+                with host.movie(AVMOO_PLUGIN, avmoo['test_movie_number']):
+                    print(f'{AVMOO_PLUGIN} 0.2.1: live fetch_movie verified', flush=True)
+        if args.javdb_comment is not None:
+            try:
+                comment = host.describe(JAVDB_COMMENT_PLUGIN)
+            except PluginError as exc:
+                print(f'{JAVDB_COMMENT_PLUGIN} 0.1.1: {exc.code} ({exc})', flush=True)
+                raise AssertionError(
+                    f'{JAVDB_COMMENT_PLUGIN} installed but did not load: {exc.code}') from exc
+            assert 'catalog.movie_reviews' in comment['unsupported'], comment
+            print(f'{JAVDB_COMMENT_PLUGIN} 0.1.1: loaded after install, '
+                  f'unsupported={comment["unsupported"]}', flush=True)
         if args.live:
             ranks = host.ranking(MARKET_PLUGIN, 'javranking_cc', 'dmm_weekly', 'all')
             assert len(ranks['numbers']) >= 70

@@ -6,7 +6,7 @@ COPY frontend/ ./
 RUN npm run build
 
 FROM python:3.10-slim-bookworm AS sakura-python310
-RUN python -m pip install --no-cache-dir 'pydantic>=2.11,<3' 'packaging>=26,<27'
+RUN python -m pip install --no-cache-dir 'pydantic>=2.11,<3' 'packaging>=26,<27' 'httpx>=0.28,<1'
 
 FROM python:3.12-slim AS javsp
 
