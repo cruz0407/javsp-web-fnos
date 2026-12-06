@@ -202,6 +202,22 @@ def test_manifest_rejects_api_and_missing_dependency_before_registration(host):
         assert exc.value.code == expected
 
 
+def test_missing_runtime_module_is_reported_by_name(host):
+    package = host.root / 'missing_runtime_dep'
+    package.mkdir()
+    (package / 'manifest.json').write_text(json.dumps({
+        'plugin_id': 'missing_runtime_dep', 'display_name': 'Missing Runtime Dependency',
+        'version': '1.0', 'host_api_version': 18,
+    }), encoding='utf8')
+    (package / '__init__.py').write_text(
+        'import definitely_missing_runtime_module\n', encoding='utf8')
+    host.config.write_text(json.dumps({'missing_runtime_dep': {'metadata': True}}), encoding='utf8')
+    with pytest.raises(PluginError) as exc:
+        host.describe('missing_runtime_dep')
+    assert exc.value.code == 'dependency_missing'
+    assert 'definitely_missing_runtime_module' in str(exc.value)
+
+
 def test_rank_cache_keeps_plugin_positions_and_old_data_on_failure(host, tmp_path):
     from javsp_web.discovery import RankingCache
 

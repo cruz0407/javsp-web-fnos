@@ -362,8 +362,11 @@ def main():
             reply = {'error': 'isolation_unavailable'}
         except api.UnsupportedCapability:
             reply = {'error': 'unsupported'}
-        except ImportError:
+        except ImportError as exc:
+            name = getattr(exc, 'name', None)
             reply = {'error': 'dependency_missing'}
+            if isinstance(name, str) and name:
+                reply['detail'] = name
         except PermissionError:
             reply = {'error': 'permission_denied'}
         except MemoryError:

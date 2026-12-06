@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import sys
 import threading
 import time
 import zipfile
@@ -17,7 +18,7 @@ from fastapi.testclient import TestClient
 import httpx
 import pytest
 
-from javsp_web import discovery_api, sakura_install
+from javsp_web import discovery_api, sakura_install, sakura_runtime
 from javsp_web.auth import current_user
 from javsp_web.sakura_host import PluginError, SakuraHost
 
@@ -31,9 +32,33 @@ def register(context):
 '''
 
 
+def runtime_for(version='3.12.10', machine='x86_64', platform='linux', python=None):
+    major, minor = version.split('.')[:2]
+    env = {
+        'implementation_name': 'cpython',
+        'implementation_version': version,
+        'os_name': 'posix' if platform == 'linux' else 'nt',
+        'platform_machine': machine,
+        'platform_release': 'test',
+        'platform_system': 'Linux' if platform == 'linux' else 'Windows',
+        'platform_version': 'test',
+        'python_full_version': version,
+        'platform_python_implementation': 'CPython',
+        'python_version': f'{major}.{minor}',
+        'sys_platform': platform,
+        'extra': '',
+    }
+    return sakura_runtime.PluginRuntime(
+        python=python or sys.executable, implementation='cpython', version=version,
+        cache_tag=f'cpython-{major}{minor}',
+        soabi=f'cpython-{major}{minor}-{machine}-linux-gnu',
+        ext_suffix=f'.cpython-{major}{minor}-{machine}-linux-gnu.so',
+        machine=machine, platform=platform, marker_environment=env)
+
+
 @pytest.fixture(autouse=True)
 def compatible_system(monkeypatch):
-    monkeypatch.setattr(sakura_install, '_system_reason', lambda: None)
+    monkeypatch.setattr(sakura_install, '_runtime', lambda: runtime_for())
 
 
 @pytest.fixture
@@ -207,8 +232,81 @@ def test_compatibility_failure_is_reported_and_not_installed(client, host, overr
     assert not host.config.exists()
 
 
+def test_preflight_uses_configured_plugin_interpreter(client, host, monkeypatch):
+    monkeypatch.setattr(sakura_install, '_runtime', lambda: runtime_for('3.10.21'))
+    payload = plugin_zip(
+        data=manifest(requires_python='>=3.10,<3.11'),
+        extra=(('demo.cpython-310-x86_64-linux-gnu.so', b'x'),))
+    response = preflight(client, payload)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body['compatibility'] == {
+        'ok': True, 'reasons': [], 'host_api': 18, 'requires': '>=3.10,<3.11',
+    }
+    response = confirm(client, body['token'])
+    assert response.status_code == 200, response.text
+    assert (package_dir(host) / 'demo.cpython-310-x86_64-linux-gnu.so').is_file()
+
+
+@pytest.mark.parametrize('machine', ['x86_64', 'aarch64'])
+def test_preflight_accepts_one_matching_multi_arch_build(client, monkeypatch, machine):
+    monkeypatch.setattr(sakura_install, '_runtime', lambda: runtime_for('3.10.21', machine=machine))
+    payload = plugin_zip(
+        data=manifest(requires_python='>=3.10,<3.11'),
+        extra=(
+            ('demo.cpython-310-aarch64-linux-gnu.so', b'x'),
+            ('demo.cpython-310-x86_64-linux-gnu.so', b'y'),
+        ))
+    response = preflight(client, payload)
+    assert response.status_code == 200, response.text
+    assert response.json()['compatibility']['ok'] is True
+
+
+def test_architecture_mismatch_is_distinct_and_blocks_confirm(client, host, monkeypatch):
+    monkeypatch.setattr(sakura_install, '_runtime', lambda: runtime_for('3.10.21', machine='x86_64'))
+    payload = plugin_zip(
+        data=manifest(requires_python='>=3.10,<3.11'),
+        extra=(('demo.cpython-310-aarch64-linux-gnu.so', b'x'),))
+    response = preflight(client, payload)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body['compatibility']['ok'] is False
+    assert any('aarch64' in reason and 'x86_64' in reason
+               for reason in body['compatibility']['reasons'])
+    response = confirm(client, body['token'])
+    assert response.status_code == 422, response.text
+    assert response.json()['code'] == 'arch_incompatible'
+    assert not package_dir(host).exists()
+
+
+def test_default_312_rejects_cp310_native_package(client, host):
+    payload = plugin_zip(extra=(('demo.cpython-310-x86_64-linux-gnu.so', b'x'),))
+    response = preflight(client, payload)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body['compatibility']['ok'] is False
+    assert any('cp310' in reason and 'cp312' in reason
+               for reason in body['compatibility']['reasons'])
+    response = confirm(client, body['token'])
+    assert response.status_code == 422, response.text
+    assert response.json()['code'] == 'abi_incompatible'
+    assert not package_dir(host).exists()
+
+
+def test_missing_plugin_interpreter_is_explicit(client, monkeypatch):
+    def missing():
+        raise sakura_runtime.InterpreterError(
+            'interpreter_missing', 'JAVSP_SAKURA_PYTHON 指向的解释器不存在：/opt/sakura/bin/python3.10')
+
+    monkeypatch.setattr(sakura_install, '_runtime', missing)
+    response = preflight(client, plugin_zip())
+    assert response.status_code == 500, response.text
+    assert response.json()['code'] == 'interpreter_missing'
+    assert '/opt/sakura/bin/python3.10' in response.json()['detail']
+
+
 def test_system_unsupported_is_reported(client, host, monkeypatch):
-    monkeypatch.setattr(sakura_install, '_system_reason', lambda: '仅支持 Linux')
+    monkeypatch.setattr(sakura_install, '_runtime', lambda: runtime_for(platform='win32'))
     response = preflight(client, plugin_zip())
     assert response.status_code == 200, response.text
     assert response.json()['compatibility']['ok'] is False

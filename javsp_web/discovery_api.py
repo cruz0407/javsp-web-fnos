@@ -79,6 +79,9 @@ _INSTALL_STATUS = {
     'dependency_unsupported': 422,
     'system_unsupported': 422,
     'abi_incompatible': 422,
+    'arch_incompatible': 422,
+    'interpreter_missing': 500,
+    'interpreter_unavailable': 500,
 }
 
 

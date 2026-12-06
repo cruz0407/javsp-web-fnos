@@ -2,26 +2,21 @@
 from __future__ import annotations
 
 import errno
-import importlib.metadata
 import io
 import json
 import logging
 import os
 from pathlib import Path
-import platform
 import re
 import secrets
 import shutil
 import stat
-import sys
 import time
 import zipfile
 from threading import RLock
 
-from packaging.requirements import Requirement
-from packaging.specifiers import SpecifierSet
-
-from .sakura_contracts import HOST_API_VERSION, KEY_PATTERN, Manifest
+from . import sakura_runtime
+from .sakura_contracts import KEY_PATTERN, Manifest
 from .sakura_host import PluginError, REQUIRED_FILES
 
 logger = logging.getLogger(__name__)
@@ -37,91 +32,26 @@ TOKEN_TTL = 600
 _CHUNK = 64 * 1024
 _TOKEN = re.compile(r'^[A-Za-z0-9_-]{20,128}$')
 _ID = re.compile(KEY_PATTERN)
-_CPYTHON = re.compile(r'\.(?:cpython-|cp)(\d{2,3})(?!\d)')
 _CAPABILITIES = ('metadata', 'actor_movies', 'ranking')
 _READ_ONLY_ERRNOS = {errno.EACCES, errno.EPERM, errno.EROFS}
 _LOCK = RLock()
 
 
-def _system_reason():
-    if sys.platform != 'linux':
-        return '当前系统不支持插件隔离（仅支持 Linux）'
-    machine = platform.machine().lower()
-    if machine not in ('x86_64', 'amd64', 'aarch64', 'arm64'):
-        return f'当前 CPU 架构不支持插件隔离：{platform.machine()}'
-    return None
-
-
-def _python_version():
-    return '.'.join(map(str, sys.version_info[:3]))
-
-
-def _abi_reason(package):
-    current = f'{sys.version_info[0]}{sys.version_info[1]}'
-    for path in package.rglob('*'):
-        if path.is_symlink() or not path.is_file():
-            continue
-        match = _CPYTHON.search(path.name)
-        if match and match.group(1) != current:
-            relative = path.relative_to(package).as_posix()
-            return f'插件包含 Python ABI 不兼容的扩展：{relative}（需要 {match.group(1)}，当前 {current}）'
-    return None
+def _runtime():
+    return sakura_runtime.plugin_runtime()
 
 
 def _compatibility(manifest, package):
-    reasons = []
-    codes = []
-
-    def fail(code, reason):
-        codes.append(code)
-        reasons.append(reason)
-
-    if manifest.host_api_version != HOST_API_VERSION:
-        fail('api_version',
-             f'Host API 版本不匹配：插件声明 {manifest.host_api_version}，宿主支持 {HOST_API_VERSION}')
-    if manifest.requires_python:
-        try:
-            versions = SpecifierSet(manifest.requires_python)
-        except ValueError as exc:
-            raise PluginError('manifest_invalid') from exc
-        if not versions.contains(_python_version(), prereleases=True):
-            fail('python_version',
-                 f'需要 Python {manifest.requires_python}，当前 {_python_version()}')
-    system = _system_reason()
-    if system:
-        fail('system_unsupported', system)
-    for dependency in manifest.dependencies:
-        try:
-            requirement = Requirement(dependency)
-        except ValueError as exc:
-            raise PluginError('manifest_invalid') from exc
-        try:
-            applies = requirement.marker is None or requirement.marker.evaluate()
-        except Exception as exc:  # marker evaluation depends on the host environment
-            raise PluginError('manifest_invalid') from exc
-        if not applies:
-            continue
-        if requirement.url or requirement.extras:
-            fail('dependency_unsupported', f'依赖声明暂不支持 URL 或 extras：{dependency}')
-            continue
-        try:
-            installed = importlib.metadata.version(requirement.name)
-        except importlib.metadata.PackageNotFoundError:
-            fail('dependency_missing', f'缺少依赖：{dependency}')
-            continue
-        try:
-            satisfied = requirement.specifier.contains(installed, prereleases=True)
-        except ValueError:
-            satisfied = False
-        if not satisfied:
-            fail('dependency_missing', f'依赖版本不满足：{dependency}（已安装 {installed}）')
     try:
-        abi = _abi_reason(package)
+        paths = [path.relative_to(package).as_posix() for path in package.rglob('*')
+                 if not path.is_symlink() and path.is_file()]
+        return sakura_runtime.compatibility(manifest, _runtime(), paths)
+    except sakura_runtime.InterpreterError as exc:
+        raise PluginError(exc.code, detail=exc.detail) from None
+    except sakura_runtime.ManifestError as exc:
+        raise PluginError(exc.code, detail=exc.detail) from None
     except OSError as exc:
         raise PluginError('io_error') from exc
-    if abi:
-        fail('abi_incompatible', abi)
-    return not codes, reasons, list(dict.fromkeys(codes))
 
 
 def _entry_parts(info):

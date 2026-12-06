@@ -18,9 +18,9 @@ JavSP Linux 版可接入 SakuraMedia 元数据与榜单来源，并可为已有�
 
 3. 用管理员账号访问 `/api/discovery/plugins` 或「系统设置 → 插件管理」检查加载情况。`/next` 的「发现」和「排行榜」会列出已启用的榜单，每块榜单作为独立来源。插件管理页从挂载目录 `$JAVSP_WEB_DATA_DIR/sakura-packages/`（或 `JAVSP_SAKURA_PLUGIN_DIR`）读取已挂载插件，每个插件目录需要 `manifest.json` 和 `__init__.py`。网页不会安装、下载或上传插件。修改 `sakura-plugins.json` 或网页保存后，新调用会读取新配置。修改容器环境变量后重建容器。
 
-插件依赖由管理员在自有镜像构建时固定版本并安装。宿主检查 manifest 中的 Python 版本和已安装依赖。构建及运行均不自动下载插件或插件依赖。首版接受普通 PEP 508 依赖与环境标记，URL 和 extras 依赖有独立诊断。要求 Linux x86‑64 或 arm64、Linux Landlock ABI 3 以上和 `libseccomp.so.2`。Windows 和 Windows EXE 无法应用此隔离，插件会被拒绝加载。
+插件依赖由管理员在自有镜像构建时固定版本并安装。ZIP 预检、市场预检、确认和插件宿主统一使用实际运行插件的解释器：设置了 `JAVSP_SAKURA_PYTHON` 时使用该绝对路径，否则使用主服务解释器。宿主以只读探测查询目标解释器的实现、版本、ABI、CPU 架构和 PEP 508 环境标记，预检不导入插件。兼容检查按目标解释器核对 `requires_python`、原生扩展的 CPython ABI 与 CPU 架构、依赖版本及环境标记；同一插件包可同时提供多个 ABI/架构构建，只要存在与目标匹配的一项即可。解释器路径不存在、不可执行或无法探测时返回明确错误。预检只校验 manifest 声明的依赖；Nuitka 等编译扩展可能在运行时导入 manifest 未声明的模块（官方 AVMOO 与 JavDB 评论包使用 `httpx`、`loguru`、`pydantic`），这类缺口会在首次加载时以 `dependency_missing` 出现，运行日志和错误详情会给出缺失模块名。构建及运行均不自动下载插件或插件依赖。首版接受普通 PEP 508 依赖与环境标记，URL 和 extras 依赖有独立诊断。要求 Linux x86‑64 或 arm64、Linux Landlock ABI 3 以上和 `libseccomp.so.2`。Windows 和 Windows EXE 无法应用此隔离，插件会被拒绝加载。
 
-默认镜像使用 CPython 3.12。插件需要 3.10 时，用 `docker build --target sakura-compat -t javsp-web:sakura-compat .` 构建可选镜像。它单独为插件子进程提供 CPython 3.10，主服务仍用 3.12。CPython 3.10 已结束安全维护，建议只在隔离验证环境运行此目标。也可通过 `JAVSP_SAKURA_PYTHON` 指向受信任的绝对解释器路径，并为其安装 `pydantic>=2.11,<3` 和 `packaging>=26,<27`。
+默认镜像使用 CPython 3.12；当前发布流水线只构建 `linux/amd64`。市场中的原生插件目前提供 `cpython-310` 的 x86‑64 与 arm64 两个 `.so`，因此默认 3.12 镜像会明确拒绝这些包，而不会误判为缺依赖。插件需要 3.10 时，用 `docker build --target sakura-compat -t javsp-web:sakura-compat .` 构建可选镜像。它单独为插件子进程提供 CPython 3.10，主服务仍用 3.12。CPython 3.10 已结束安全维护，建议只在隔离验证环境运行此目标。也可通过 `JAVSP_SAKURA_PYTHON` 指向受信任的绝对解释器路径，并为其安装 `pydantic>=2.11,<3`、`packaging>=26,<27`、`httpx>=0.28,<1` 和 `loguru>=0.7,<1`；`sakura-compat` 目标已包含这些包。当前发布流水线只构建 `linux/amd64`；arm64 需要在本机或 arm64 runner 上用 `docker buildx build --platform linux/arm64 --target sakura-compat` 构建，并在 arm64 内核上验证 Landlock ABI 3、`libseccomp.so.2`、CPython 3.10 原生扩展加载和插件回调。官方市场原生包同时提供 `cpython-310` 的 x86‑64 与 arm64 `.so`；JavSP 仓库没有 arm64 镜像或真机验收记录，未实测前不承诺 arm64 运行。
 
 ## 权限与数据
 

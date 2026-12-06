@@ -492,14 +492,14 @@ def register(context):
 
 def allow_preview_plugins():
     """Local Windows preview runs plugin code without Linux kernel isolation."""
-    from javsp_web import sakura_host, sakura_install
+    from javsp_web import sakura_host, sakura_runtime
     if sys.platform == 'linux':
         return
 
     # The preview is an isolated fixture server, not a production host. Let its
     # synthetic ZIPs install on Windows so browser tests can exercise the real
     # install routes; production still refuses unsupported platforms.
-    sakura_install._system_reason = lambda: None
+    sakura_runtime.system_reason = lambda runtime: None
 
     def command():
         return [sys.executable, '-I', '-B', '-X', 'utf8', '-c',
