@@ -188,6 +188,43 @@ class ConfigAccessTests(unittest.TestCase):
         self.assertEqual(invalid.status_code, 400)
         self.assertIn('先启用抓取', invalid.text)
 
+    def test_translation_engine_chain_migrates_old_presets_and_round_trips(self):
+        self.as_role('admin')
+        fields = {'title': True, 'plot': True}
+        storage.save_preset({'id': 'old-google', 'name': '旧 Google', 'mode': 'form', 'form': {
+            'translator': {'engine': {'name': 'google'}, 'fields': fields}}})
+        storage.save_preset({'id': 'old-off', 'name': '旧关闭', 'mode': 'form', 'form': {
+            'translator': {'engine': None, 'fields': fields}}})
+        storage.save_preset({'id': 'old-yaml', 'name': '旧 YAML', 'mode': 'yaml', 'content': yaml.safe_dump({
+            'translator': {'engine': {'name': 'mymemory'}, 'fields': fields}})})
+        expected = {'old-google': ['google'], 'old-off': [], 'old-yaml': ['mymemory']}
+        for preset_id, names in expected.items():
+            with self.subTest(preset_id=preset_id):
+                runtime, _ = tasks._preset_config_data(preset_id)
+                self.assertEqual([item['name'] for item in runtime['translator']['translation_engines']], names)
+                preview = next(item for item in self.client.get('/api/presets').json() if item['id'] == preset_id)
+                self.assertEqual([item['name'] for item in preview['form_values']['translator']['translation_engines']], names)
+        converted = self.client.post('/api/presets/convert', json={
+            'mode': 'yaml', 'content': storage.get_preset('old-yaml')['content']})
+        self.assertEqual([item['name'] for item in converted.json()['form']['translator']['translation_engines']],
+                         ['mymemory'])
+        form = {'translator': {'translation_engines': [{'name': 'mymemory'}, {'name': 'google'}],
+                               'fields': fields}}
+        saved = self.client.post('/api/presets', json={'name': '新梯队', 'mode': 'form', 'form': form})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual([item['name'] for item in saved.json()['form_values']['translator']['translation_engines']],
+                         ['mymemory', 'google'])
+        runtime, _ = tasks._preset_config_data(saved.json()['id'])
+        self.assertEqual([item['name'] for item in runtime['translator']['translation_engines']],
+                         ['mymemory', 'google'])
+        exported = self.client.post('/api/presets/convert', json={'mode': 'form', 'form': form}).json()
+        self.assertEqual([item['name'] for item in yaml.safe_load(exported['content'])['translator']['translation_engines']],
+                         ['mymemory', 'google'])
+        imported = self.client.post('/api/presets/convert', json={
+            'mode': 'yaml', 'content': exported['content']}).json()
+        self.assertEqual([item['name'] for item in imported['form']['translator']['translation_engines']],
+                         ['mymemory', 'google'])
+
     def test_operator_cannot_read_raw_config_or_crawler_source(self):
         self.as_role('operator')
         self.assertEqual(self.client.get('/api/config').status_code, 403)

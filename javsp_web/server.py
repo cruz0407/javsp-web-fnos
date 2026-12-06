@@ -47,7 +47,7 @@ from .path_history_api import router as path_history_router
 from .scrape_status_api import router as scrape_status_router
 from .login_security import login_context, login_limiter, origin_allowed
 from .entry_tls import ListenerPlan, plan_listeners
-from .config_validation import load_base_config, validate_config_data, yaml_error_message
+from .config_validation import load_base_config, migrate_translation_engines, validate_config_data, yaml_error_message
 from .crawler_sources import RETIRED_CRAWLERS, built_in_paths, custom_paths
 from .image_search_api import lifespan as image_search_lifespan, router as image_search_router
 from .cookiecloud import CookieCloudError, cookiecloud_summary, fetch_cookiecloud, get_synced_cookies, sync_status, start_scheduler as start_cookiecloud_scheduler
@@ -729,6 +729,7 @@ def _convert_preset(body: PresetConvertBody) -> dict:
         overrides = parsed
     else:
         overrides = _normalize_form(body.form, base)
+    overrides = migrate_translation_engines(overrides if isinstance(overrides, dict) else {})
     config, warnings = effective_crawler_selection(_deep_merge(base, overrides))
     try:
         validate_config_data(config)
@@ -752,6 +753,7 @@ def _prepare_preset(body: PresetBody) -> dict:
             raise HTTPException(status_code=400, detail="配置文件最外层应按“配置项: 内容”填写，不能是列表或一段普通文字")
     else:
         parsed = _normalize_form(body.form, base)
+    parsed = migrate_translation_engines(parsed if isinstance(parsed, dict) else {})
     filtered, _ = effective_crawler_selection(parsed)
     effective, warnings = effective_crawler_selection(_deep_merge(base, parsed))
     try:
@@ -882,7 +884,7 @@ def _public_preset(preset: dict) -> dict:
     base = _base_config()
     parsed = {}
     if result.get("mode") == "form":
-        parsed = result.get("form") or {}
+        parsed = migrate_translation_engines(result.get("form") or {})
         result["form"], _ = effective_crawler_selection(parsed)
         result["form_text"] = {
             section: yaml.safe_dump(value or {}, allow_unicode=True, sort_keys=False)
@@ -894,6 +896,7 @@ def _public_preset(preset: dict) -> dict:
         except yaml.YAMLError:
             parsed = {}
         if isinstance(parsed, dict):
+            parsed = migrate_translation_engines(parsed)
             filtered, _ = effective_crawler_selection(parsed)
             if filtered is not parsed:
                 result["content"] = yaml.safe_dump(filtered, allow_unicode=True, sort_keys=False)

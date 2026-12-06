@@ -27,7 +27,7 @@ from PIL import Image, ImageOps
 
 from . import manual_copy
 from .storage import CUSTOM_CRAWLERS_DIR, DATA_DIR, IS_FROZEN, VENDOR_DIR, delete_task_record, effective_crawler_selection, get_cookiecloud_settings, get_disabled_built_in_crawlers, get_preset, get_task_record, load_task_page, load_tasks, read_config, save_tasks, upsert_task
-from .config_validation import load_base_config, validate_config_data
+from .config_validation import load_base_config, migrate_translation_engines, validate_config_data
 from .crawler_sources import RETIRED_CRAWLERS
 from .scrape_status import is_scraped
 from .cookiecloud import CookieCloudError, cookiecloud_summary, get_synced_cookies
@@ -231,9 +231,10 @@ def _preset_config_data(preset_id: str) -> tuple[dict, dict]:
         data = load_base_config()
         if preset.get("mode") == "yaml":
             preset_data = yaml.safe_load(preset.get("content", "")) or {}
-            data = _deep_merge(data, preset_data)
         else:
-            data = _deep_merge(data, preset.get("form") or {})
+            preset_data = preset.get("form") or {}
+        preset_data = migrate_translation_engines(preset_data if isinstance(preset_data, dict) else {})
+        data = _deep_merge(data, preset_data)
     except yaml.YAMLError as exc:
         raise ValueError(f"预设 YAML 格式错误: {exc}") from exc
     data, warnings = effective_crawler_selection(data)

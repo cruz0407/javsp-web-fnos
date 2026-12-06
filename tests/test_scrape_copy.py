@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / 'vendor/JavSP'))
 
 from javsp.datatype import Movie, MovieInfo
 from javsp.nfo import write_nfo
-from javsp_web import ai, ai_translate, manual_copy, movie_copy, storage, task_logs, tasks
+from javsp_web import copy_translate, manual_copy, movie_copy, storage, task_logs, tasks
 
 
 class ApplyCopyTests(unittest.TestCase):
@@ -72,10 +72,11 @@ class ApplyCopyTests(unittest.TestCase):
         fetched = {'code': 'TEST-001', 'source': 'dmm', 'source_url': '',
                    'original': {'title': '日本語タイトル', 'plot': '日本語の紹介'}}
         with patch.object(movie_copy, 'fetch_copy', return_value=fetched), \
-             patch.object(ai_translate, 'translate_movie', side_effect=ai.AIError('未启用 AI 刮削')) as translate:
+             patch.object(copy_translate, 'translate_values_with_engines',
+                          return_value=(None, '标题：google: 请求超时；简介：mymemory: 服务不可用', '')) as translate:
             result = movie_copy.apply_to_info(self.info, 'TEST-001', translate=True)
         self.assertEqual(result['status'], 'translation_failed')
-        self.assertIn('未启用 AI 刮削', result['error'])
+        self.assertIn('google', result['error'])
         self.assertEqual((self.info.title, self.info.plot), ('日本語タイトル', '日本語の紹介'))
         self.assertFalse(hasattr(self.info, 'ori_plot'))
         translate.assert_called_once()
@@ -83,14 +84,9 @@ class ApplyCopyTests(unittest.TestCase):
     def test_translation_success_preserves_japanese_as_original(self):
         fetched = {'code': 'TEST-001', 'source': 'dmm', 'source_url': '',
                    'original': {'title': '日本語タイトル', 'plot': '日本語の紹介'}}
-
-        def translate(info, fields):
-            self.assertTrue(fields.title and fields.plot)
-            info.ori_title, info.title = info.title, '中文标题'
-            info.ori_plot, info.plot = info.plot, '中文简介'
-
         with patch.object(movie_copy, 'fetch_copy', return_value=fetched), \
-             patch.object(ai_translate, 'translate_movie', side_effect=translate) as run:
+             patch.object(copy_translate, 'translate_values_with_engines',
+                          return_value=({'title': '中文标题', 'plot': '中文简介'}, '', 'google')) as run:
             result = movie_copy.apply_to_info(self.info, 'TEST-001', translate=True)
         self.assertEqual(result['status'], 'translated')
         self.assertTrue(result['translated'])
@@ -263,7 +259,10 @@ class CopyPresetTests(unittest.TestCase):
     def test_manual_and_scheduled_tasks_share_the_preset_copywriting(self):
         import yaml
         storage.save_preset({'id': 'new', 'name': '新预设', 'mode': 'form',
-                             'form': {'copywriting': {'fetch': True, 'translate': True}}, 'content': ''})
+                             'form': {'copywriting': {'fetch': True, 'translate': True},
+                                      'translator': {'translation_engines': [
+                                          {'name': 'mymemory'}, {'name': 'google'}]}},
+                             'content': ''})
         source = self.folder / 'input'
         source.mkdir()
         manual = tasks.create_task(str(source), 'new', _defer=True)
@@ -273,6 +272,8 @@ class CopyPresetTests(unittest.TestCase):
             self.assertEqual(task['source'], task_source)
             written = yaml.safe_load(Path(task['config_path']).read_text(encoding='utf-8'))
             self.assertEqual(written['copywriting'], {'fetch': True, 'translate': True})
+            self.assertEqual([item['name'] for item in written['translator']['translation_engines']],
+                             ['mymemory', 'google'])
 
     def test_yaml_presets_without_copywriting_remain_valid(self):
         storage.save_preset({'id': 'yaml-old', 'name': '旧 YAML', 'mode': 'yaml',
@@ -355,7 +356,7 @@ class ManualCopyProtectionTests(unittest.TestCase):
         movie.info = info
         events = []
 
-        def fake_apply(target, code, network=None, translate=False):
+        def fake_apply(target, code, network=None, translate=False, engines=None):
             target.title, target.plot = '新翻译标题', '新翻译简介'
             target.ori_title, target.ori_plot = '新日文标题', '新日文简介'
             return {'status': 'translated', 'source': 'dmm',

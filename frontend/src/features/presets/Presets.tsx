@@ -6,7 +6,7 @@ import { Button, Failure, State } from '../../ui';
 import { Confirm } from '../settings/controls';
 import {
   CrawlerSelectionEditor, CropEngineEditor, FieldControl, MediaTypesEditor, ProxyFreeEditor,
-  TranslatorEngineEditor, UnknownFieldsPanel,
+  TranslatorEnginesEditor, UnknownFieldsPanel,
 } from './fields';
 import {
   TABS, asRecord, cloneValues, collectUnknownPaths, formForApi, getPath, labelForPath, mediaTypes,
@@ -101,9 +101,14 @@ export function Presets({ canManage }: { canManage: boolean }) {
 
   function startNew() {
     const base = presets.find(item => item.id === 'default') ?? presets[0];
+    const baseValues = cloneValues(base?.form_values ?? base?.form ?? {});
+    const engines = getPath(baseValues, 'translator.translation_engines');
+    if (!Array.isArray(engines) || engines.length === 0) {
+      setPath(baseValues, 'translator.translation_engines', [{ name: 'google' }, { name: 'mymemory' }]);
+    }
     setCreating(true);
     setSelected('');
-    setValues(cloneValues(base?.form_values ?? base?.form ?? {}));
+    setValues(baseValues);
     setName('');
     setConcurrency(base?.task_concurrency ?? 1);
     setMode('form');
@@ -329,9 +334,9 @@ export function Presets({ canManage }: { canManage: boolean }) {
             {activeTab.extra === 'selection' && <CrawlerSelectionEditor categories={categories}
               selection={selectionValues(values)} crawlerNames={crawlerNames} disabled={!editable} errors={errors}
               onChange={value => setField('crawler.selection', value)} />}
-            {activeTab.extra === 'translator-engine' && <TranslatorEngineEditor engine={getPath(values, 'translator.engine')}
+            {activeTab.extra === 'translator-engine' && <TranslatorEnginesEditor engines={getPath(values, 'translator.translation_engines')}
               aiEnabled={getPath(values, 'translator.ai_enabled') === true} disabled={!editable} errors={errors}
-              onChange={value => setField('translator.engine', value)} />}
+              onChange={value => setField('translator.translation_engines', value)} />}
             {activeTab.extra === 'crop-engine' && <CropEngineEditor engine={getPath(values, 'summarizer.cover.crop.engine')}
               disabled={!editable} error={errors['summarizer.cover.crop.engine']}
               onChange={value => setField('summarizer.cover.crop.engine', value)} />}

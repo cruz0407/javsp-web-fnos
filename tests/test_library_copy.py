@@ -11,7 +11,7 @@ from xml.etree import ElementTree as ET
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from javsp_web import ai, ai_translate, manual_copy, movie_copy, movie_copy_api, storage, task_store, tasks
+from javsp_web import copy_translate, manual_copy, movie_copy, movie_copy_api, storage, task_store, tasks
 from javsp_web.auth import current_user
 
 
@@ -170,23 +170,48 @@ class LibraryCopyTests(unittest.TestCase):
         self.assertNotIn('任务不存在', response.json()['detail'])
 
     def test_translation_failure_returns_real_reason_and_allows_untranslated_save(self):
-        self.enterContext(patch.object(ai, 'settings', return_value={'enabled': False}))
-        preview = self.client.post(f'/api/tasks/{self.film_id}/copy/fetch', json={'translate': True})
+        with patch.object(copy_translate, 'translate_values_with_engines',
+                          return_value=(None, '标题：google: 请求超时；简介：mymemory: 服务不可用', '')):
+            preview = self.client.post(f'/api/tasks/{self.film_id}/copy/fetch', json={'translate': True})
         self.assertEqual(preview.status_code, 200, preview.text)
         data = preview.json()
         self.assertIsNone(data['translated'])
         self.assertEqual(data['original']['title'], '日本語タイトル')
-        self.assertIn('未启用 AI 刮削', data['translation_error'])
+        self.assertIn('google', data['translation_error'])
+        self.assertIn('mymemory', data['translation_error'])
         saved = self.client.put(f'/api/tasks/{self.film_id}/copy', json=data['original'])
         self.assertEqual(saved.status_code, 200, saved.text)
         self.assertEqual(task_store.catalog_detail(self.film_id)['progress']['metadata']['title'], '日本語タイトル')
 
-    def test_translation_success_previews_chinese(self):
-        with patch.object(ai_translate, 'translate_values', return_value={'title': '中文标题', 'plot': '中文简介'}):
+    def test_translation_success_previews_chinese_with_default_engine_order(self):
+        with patch.object(copy_translate, 'translate_values_with_engines',
+                          return_value=({'title': '中文标题', 'plot': '中文简介'}, '', 'google / mymemory')) as translate:
             preview = self.client.post(f'/api/tasks/{self.film_id}/copy/fetch', json={'translate': True})
         self.assertEqual(preview.status_code, 200, preview.text)
         self.assertEqual(preview.json()['translated'], {'title': '中文标题', 'plot': '中文简介'})
         self.assertEqual(preview.json()['translation_error'], '')
+        self.assertEqual(preview.json()['translation_engine'], 'google / mymemory')
+        self.assertEqual(preview.json()['translation_engines'], ['google', 'mymemory'])
+        self.assertEqual(translate.call_args.args[3], copy_translate.DEFAULT_ENGINES)
+
+    def test_film_detail_uses_related_preset_engine_order(self):
+        storage.save_preset({'id': 'ordered', 'name': '有序梯队', 'mode': 'form', 'form': {
+            'translator': {'translation_engines': [{'name': 'mymemory'}, {'name': 'google'}],
+                           'fields': {'title': True, 'plot': True}},
+        }})
+        ordered_id = 'indexed-ordered'
+        task_store.catalog_discovery({
+            'id': ordered_id, 'status': 'succeeded', 'input_directory': str(self.video),
+            'preset_id': 'ordered', 'title': '抓取标题',
+            'progress': {'metadata': {'dvdid': 'SHKD-916', 'title': '抓取标题', 'plot': '抓取简介'},
+                         'output': {'save_dir': str(self.media)}},
+        })
+        with patch.object(copy_translate, 'translate_values_with_engines',
+                          return_value=({'title': '中文标题'}, '', 'mymemory')) as translate:
+            response = self.client.post(f'/api/tasks/{ordered_id}/copy/fetch', json={'translate': True})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(translate.call_args.args[3], [{'name': 'mymemory'}, {'name': 'google'}])
+        self.assertEqual(response.json()['translation_engines'], ['mymemory', 'google'])
 
     def test_library_existing_copy_reports_manual_fields_after_save(self):
         self.client.put(f'/api/tasks/{self.film_id}/copy', json={'plot': '手工简介'})

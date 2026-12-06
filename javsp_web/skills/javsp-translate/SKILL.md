@@ -23,8 +23,8 @@ description: 将已取得的影片标题和剧情简介翻译为简体中文，�
 
 1. 管理员在“系统设置 → AI 接入”填写模型服务商、模型 API 地址、模型名称和 API 密钥，打开唯一总开关“启用 AI 刮削”并保存。翻译共用这里的模型连接，不另设系统翻译开关。
 2. 用 `list_presets`、`get_preset` 确认实际预设和当前翻译字段。在“刮削预设 → 翻译器”选择标题、剧情简介，再勾选“启用 AI 翻译”。对应 `translator.ai_enabled=true`，字段为 `translator.fields.title`、`translator.fields.plot`。无需开启预设的 `crawler.ai_enabled` 或联网搜索；翻译调用本身不使用工具。
-3. 用户授权修改预设时，以 `change_preset` 提议仅合并相关字段，保留原 `translator.engine` 及其凭据。提议仍需页面确认，不能宣称已保存或已运行。
-4. AI 翻译和预设翻译引擎二选一。`translator.ai_enabled=true` 时只能使用 AI，保留的 `translator.engine` 不参与翻译。系统 AI 关闭或 AI 翻译失败时报告错误，不能自动换用其他引擎。只有用户取消预设 AI 翻译后才使用所选引擎；引擎为“不翻译”时跳过翻译。不要擅自开启替代服务或修改全部预设。
+3. 用户授权修改预设时，以 `change_preset` 提议仅合并相关字段，保留原 `translator.translation_engines` 梯队顺序与凭据（旧预设可能仍有 `translator.engine`，一并保留）。提议仍需页面确认，不能宣称已保存或已运行。
+4. AI 翻译和预设引擎梯队二选一。`translator.ai_enabled=true` 时只能使用 AI，保留的 `translator.translation_engines` 不参与翻译。系统 AI 关闭或 AI 翻译失败时报告错误，不能自动换用其他引擎。只有用户取消预设 AI 翻译后才按 `translation_engines` 顺序尝试；数组为空时跳过翻译。不要擅自开启替代服务或修改全部预设。
 
 只启用当前预设的例子（实际 ID 先查询）：
 

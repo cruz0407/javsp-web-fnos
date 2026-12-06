@@ -212,6 +212,11 @@ translator:
   # 翻译引擎，可选: google, bing, baidu, claude(haiku), openai （Google可以直接免费使用。留空表示禁用翻译功能）
   # 进阶功能的文档 https://github.com/Yuukiy/JavSP/wiki/Translation-%7C-%E7%BF%BB%E8%AF%91
   engine: null
+  # 按顺序尝试的翻译引擎梯队：首选超时、报错、空或无效译文时才降级到下一项。
+  # 旧预设只保存一个 engine，加载时会保留为单元素梯队；未明确选择时保持禁用。
+  translation_engines:
+    - name: google
+    - name: mymemory
   ## 使用百度翻译: {{{
   # engine: 
   #   name: baidu

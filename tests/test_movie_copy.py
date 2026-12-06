@@ -11,7 +11,7 @@ import requests
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from javsp_web import ai, ai_translate, movie_copy, movie_copy_api, storage, tasks
+from javsp_web import copy_translate, movie_copy, movie_copy_api, storage, tasks
 from javsp_web.auth import current_user
 
 
@@ -110,7 +110,8 @@ class MovieCopyApiTests(unittest.TestCase):
             "original": {"title": "日本語タイトル", "plot": "日本語の紹介"},
         }))
         self.translate = self.enterContext(patch.object(
-            ai_translate, "translate_values", return_value={"title": "中文标题", "plot": "中文简介"}))
+            copy_translate, "translate_values_with_engines",
+            return_value=({"title": "中文标题", "plot": "中文简介"}, "", "google")))
         self.client = self.make_client({"username": "editor", "role": "operator"})
 
     def task(self, task_id, **kw):
@@ -159,7 +160,8 @@ class MovieCopyApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["translated"], {"title": "中文标题", "plot": "中文简介"})
         self.translate.assert_called_once_with("TEST-001", ["演员A"],
-                                               {"title": "日本語タイトル", "plot": "日本語の紹介"})
+                                               {"title": "日本語タイトル", "plot": "日本語の紹介"},
+                                               copy_translate.DEFAULT_ENGINES)
         self.assertEqual(self.metadata()["title"], "旧标题")
 
     def test_single_missing_field_and_partial_save_leave_the_other_copy_intact(self):
@@ -171,13 +173,13 @@ class MovieCopyApiTests(unittest.TestCase):
         self.assertEqual((self.metadata()["title"], self.metadata()["plot"]), ("新标题", "旧简介"))
 
     def test_translation_failure_keeps_original_preview_and_reports_safe_error(self):
-        self.translate.side_effect = ai.AIError("翻译失败，请检查模型和翻译 Skill")
+        self.translate.return_value = (None, "标题：google: 请求超时；简介：mymemory: 服务不可用", "")
         response = self.client.post("/api/tasks/copy-one/copy/fetch", json={"translate": True})
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertIsNone(data["translated"])
         self.assertEqual(data["original"]["title"], "日本語タイトル")
-        self.assertIn("翻译失败", data["translation_error"])
+        self.assertIn("google", data["translation_error"])
         self.assertEqual((self.metadata()["title"], self.metadata()["plot"]), ("旧标题", "旧简介"))
 
     def test_save_refreshes_detail_and_preserves_other_manual_fields(self):

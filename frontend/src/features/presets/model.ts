@@ -169,7 +169,7 @@ export const TABS: TabDef[] = [
   {
     id: 'translator', section: 'translator', label: '翻译器', description: '选择翻译方式和内容。',
     fields: [
-      { path: 'translator.ai_enabled', label: '启用 AI 翻译', kind: 'boolean', wide: true, description: '使用系统设置中的 AI 模型翻译为简体中文，不使用下方翻译引擎。' },
+      { path: 'translator.ai_enabled', label: '启用 AI 翻译', kind: 'boolean', wide: true, description: '使用系统设置中的 AI 模型翻译为简体中文，不使用下方翻译引擎梯队。' },
       { path: 'translator.fields.title', label: '翻译标题', kind: 'boolean' },
       { path: 'translator.fields.plot', label: '翻译剧情简介', kind: 'boolean' },
     ],
@@ -192,7 +192,7 @@ export const LABEL_BY_PATH: Record<string, string> = {
 
 const EXTRA_KNOWN_PATHS = [
   'scanner.input_files', 'scanner.media_types', 'network.proxy_free', 'crawler.selection',
-  'translator.engine', 'summarizer.cover.crop.engine',
+  'translator.engine', 'translator.translation_engines', 'summarizer.cover.crop.engine',
 ];
 
 const KNOWN_PATHS = new Set<string>([...EXTRA_KNOWN_PATHS, ...TABS.flatMap(tab => tab.fields.map(field => field.path))]);
@@ -209,6 +209,7 @@ function isKnownPath(path: string): boolean {
   if (/^network\.proxy_free\.[^.]+$/.test(path)) return true;
   if (/^crawler\.selection\./.test(path)) return true;
   if (/^translator\.engine\.(name|app_id|api_key|url|model)$/.test(path)) return true;
+  if (/^translator\.translation_engines\.\d+\.(name|app_id|api_key|url|model)$/.test(path)) return true;
   if (/^summarizer\.cover\.crop\.engine\.name$/.test(path)) return true;
   if (/^scanner\.media_types\.\d+\.(id|name|priority|detector|identifier_kind|pattern|avid_format|fallback)$/.test(path)) return true;
   return false;
@@ -485,26 +486,41 @@ function validateSelection(values: unknown, add: (path: string, message: string)
   }
 }
 
-function validateTranslator(values: unknown, add: (path: string, message: string) => void): void {
-  if (getPath(values, 'translator.ai_enabled') === true) return;
-  const engine = getPath(values, 'translator.engine');
-  if (engine === null || engine === undefined) return;
-  if (!isRecord(engine)) { add('translator.engine', '翻译引擎应为配置对象或留空'); return; }
+const TRANSLATION_ENGINE_NAMES = ['google', 'mymemory', 'bing', 'baidu', 'claude', 'openai'];
+
+function validateEngine(engine: unknown, prefix: string, add: (path: string, message: string) => void): void {
+  if (!isRecord(engine)) { add(prefix, '翻译引擎应为配置对象'); return; }
   const name = String(engine.name ?? '').trim();
-  if (!name) { add('translator.engine.name', '请选择翻译引擎，或留空表示不翻译'); return; }
-  if (!['google', 'mymemory', 'bing', 'baidu', 'claude', 'openai'].includes(name)) { add('translator.engine.name', '不支持此翻译引擎'); return; }
-  if (name === 'bing' && !hasText(engine.api_key)) add('translator.engine.api_key', '请填写 API 密钥');
+  if (!name) { add(`${prefix}.name`, '请选择翻译引擎'); return; }
+  if (!TRANSLATION_ENGINE_NAMES.includes(name)) { add(`${prefix}.name`, '不支持此翻译引擎'); return; }
+  if (name === 'bing' && !hasText(engine.api_key)) add(`${prefix}.api_key`, '请填写 API 密钥');
   if (name === 'baidu') {
-    if (!hasText(engine.app_id)) add('translator.engine.app_id', '请填写应用 ID');
-    if (!hasText(engine.api_key)) add('translator.engine.api_key', '请填写 API 密钥');
+    if (!hasText(engine.app_id)) add(`${prefix}.app_id`, '请填写应用 ID');
+    if (!hasText(engine.api_key)) add(`${prefix}.api_key`, '请填写 API 密钥');
   }
-  if (name === 'claude' && !hasText(engine.api_key)) add('translator.engine.api_key', '请填写 API 密钥');
+  if (name === 'claude' && !hasText(engine.api_key)) add(`${prefix}.api_key`, '请填写 API 密钥');
   if (name === 'openai') {
     const message = urlIssue(engine.url, '接口地址', ['http', 'https'], false);
-    if (message) add('translator.engine.url', message);
-    if (!hasText(engine.api_key)) add('translator.engine.api_key', '请填写 API 密钥');
-    if (!hasText(engine.model)) add('translator.engine.model', '请填写模型名称');
+    if (message) add(`${prefix}.url`, message);
+    if (!hasText(engine.api_key)) add(`${prefix}.api_key`, '请填写 API 密钥');
+    if (!hasText(engine.model)) add(`${prefix}.model`, '请填写模型名称');
   }
+}
+
+function validateTranslator(values: unknown, add: (path: string, message: string) => void): void {
+  if (getPath(values, 'translator.ai_enabled') === true) return;
+  const engines = getPath(values, 'translator.translation_engines');
+  if (Array.isArray(engines)) {
+    engines.forEach((engine, index) => validateEngine(engine, `translator.translation_engines.${index}`, add));
+    return;
+  }
+  if (engines !== null && engines !== undefined) {
+    add('translator.translation_engines', '翻译引擎梯队必须是列表');
+    return;
+  }
+  // Legacy forms still carrying a single engine get the same field validation.
+  const engine = getPath(values, 'translator.engine');
+  if (engine !== null && engine !== undefined) validateEngine(engine, 'translator.engine', add);
 }
 
 function validateCropEngine(values: unknown, add: (path: string, message: string) => void): void {
@@ -528,6 +544,13 @@ export function labelForPath(path: string): string {
   if (path === 'scanner.media_types') return '影片分类';
   if (path.startsWith('crawler.selection.') && path.split('.').length > 2) return `爬虫列表 / ${path.split('.').slice(2).join('.')}`;
   if (path.startsWith('network.proxy_free.')) return `免代理站点 ${path.split('.').slice(2).join('.')}`;
+  const translation = path.match(/^translator\.translation_engines\.(\d+)\.(.+)$/);
+  if (translation) {
+    const field = {
+      name: '引擎', app_id: '应用 ID', api_key: 'API 密钥', url: '接口地址', model: '模型名称',
+    }[translation[2]] ?? translation[2];
+    return `翻译引擎梯队第 ${Number(translation[1]) + 1} 项 / ${field}`;
+  }
   return LABEL_BY_PATH[path] ?? path.split('.').at(-1) ?? path;
 }
 

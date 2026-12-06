@@ -1,7 +1,7 @@
 import re
 from argparse import ArgumentParser, RawTextHelpFormatter
 from enum import Enum
-from typing import Dict, List, Literal, TypeAlias, Union
+from typing import Annotated, Dict, List, Literal, TypeAlias, Union
 from confz import BaseConfig, CLArgSource, EnvSource, FileSource
 from pydantic import ByteSize, Field, NonNegativeInt, PositiveInt, field_validator, model_validator
 from pydantic_extra_types.pendulum_dt import Duration
@@ -304,14 +304,37 @@ TranslateEngine: TypeAlias = Union[
         MyMemoryTranslateEngine,
         None]
 
+TranslationEngineItem: TypeAlias = Annotated[Union[
+        BaiduTranslateEngine,
+        BingTranslateEngine,
+        ClaudeTranslateEngine,
+        OpenAITranslateEngine,
+        GoogleTranslateEngine,
+        MyMemoryTranslateEngine,
+    ], Field(discriminator='name')]
+
 class TranslateField(BaseConfig):
     title: bool
     plot: bool
 
 class Translator(BaseConfig):
     ai_enabled: bool = False
-    engine: TranslateEngine = Field(..., discriminator='name')
+    engine: TranslateEngine = Field(default=None, discriminator='name')
+    translation_engines: List[TranslationEngineItem] = Field(default_factory=list)
     fields: TranslateField
+
+    @model_validator(mode='before')
+    @classmethod
+    def migrate_engine_list(cls, value):
+        # Legacy presets store one engine. Keep that explicit choice as a
+        # single-element chain; a disabled legacy engine stays disabled.
+        if not isinstance(value, dict):
+            return value
+        data = dict(value)
+        if 'translation_engines' not in data:
+            engine = data.get('engine')
+            data['translation_engines'] = [engine] if isinstance(engine, dict) and engine.get('name') else []
+        return data
 
     @field_validator('engine', mode='wrap')
     @classmethod
@@ -320,6 +343,13 @@ class Translator(BaseConfig):
         # instantiates it. Switching back validates those settings normally.
         if info.data.get('ai_enabled', False):
             return None
+        return handler(value)
+
+    @field_validator('translation_engines', mode='wrap')
+    @classmethod
+    def selected_engines(cls, value, handler, info):
+        if info.data.get('ai_enabled', False):
+            return []
         return handler(value)
 
 class Copywriting(BaseConfig):

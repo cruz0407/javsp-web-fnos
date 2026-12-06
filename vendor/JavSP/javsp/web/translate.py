@@ -10,7 +10,7 @@ import requests
 from hashlib import md5
 
 
-__all__ = ['translate', 'translate_movie_info']
+__all__ = ['translate', 'translate_movie_info', 'translate_with_engines']
 
 
 from javsp.config import BaiduTranslateEngine, BingTranslateEngine, Cfg, ClaudeTranslateEngine, GoogleTranslateEngine, OpenAITranslateEngine, TranslateEngine
@@ -22,8 +22,42 @@ from javsp.network_budget import bounded_request, network_deadline, deadline_sle
 logger = logging.getLogger(__name__)
 
 
+def _valid_translation(source: str, translated) -> bool:
+    if not isinstance(translated, str) or not translated.strip():
+        return False
+    return translated.strip() != str(source or '').strip()
+
+
+def _engine_name(engine) -> str:
+    value = getattr(engine, 'name', None)
+    if value is None and isinstance(engine, dict):
+        value = engine.get('name')
+    return str(value or 'engine')
+
+
+def translate_with_engines(texts, engines, actress=[]):
+    """Try engines in order and stop at the first non-empty, plausible translation."""
+    attempts = []
+    for engine in engines or []:
+        if engine is None:
+            continue
+        name = _engine_name(engine)
+        try:
+            result = translate(texts, engine, actress)
+        except Exception as exc:
+            attempts.append({'engine': name, 'error': f'{name}: {type(exc).__name__}'})
+            continue
+        translated = result.get('trans') if isinstance(result, dict) else None
+        if _valid_translation(texts, translated):
+            return {**result, 'engine': name}, attempts
+        error = str(result.get('error') or f'{name}: 空或无效译文') if isinstance(result, dict) else f'{name}: 空或无效译文'
+        attempts.append({'engine': name, 'error': error})
+        logger.warning('%s 翻译失败，尝试下一引擎：%s', name, error)
+    return {'error': '；'.join(item['error'] for item in attempts) or '没有可用的翻译引擎'}, attempts
+
+
 def translate_movie_info(info: MovieInfo):
-    """根据配置翻译影片信息"""
+    """Translate configured fields with the preset's ordered engine chain."""
     translator = Cfg().translator
     if getattr(translator, 'ai_enabled', False):
         from javsp_web import ai, ai_translate
@@ -32,33 +66,40 @@ def translate_movie_info(info: MovieInfo):
         except ai.AIError as exc:
             raise ValueError(f'AI 翻译失败：{exc}') from exc
         return True
-    if translator.engine is None:
+    engines = getattr(translator, 'translation_engines', None)
+    if engines is None:
+        engine = getattr(translator, 'engine', None)
+        engines = [engine] if engine is not None else []
+    if not engines:
         return True
-    # 翻译标题
-    if info.title and Cfg().translator.fields.title and info.ori_title is None:
-        result = translate(info.title, Cfg().translator.engine, info.actress)
+    requested = 0
+    translated = 0
+    errors = []
+    if info.title and translator.fields.title and info.ori_title is None:
+        requested += 1
+        result, _ = translate_with_engines(info.title, engines, info.actress)
         if 'trans' in result:
             info.ori_title = info.title
             info.title = result['trans']
-            # 如果有的话，附加断句信息
+            translated += 1
             if 'orig_break' in result:
                 setattr(info, 'ori_title_break', result['orig_break'])
             if 'trans_break' in result:
                 setattr(info, 'title_break', result['trans_break'])
         else:
-            logger.error('翻译标题时出错: ' + result['error'])
-            return False
-    # 翻译简介
-    if info.plot and Cfg().translator.fields.plot:
-        result = translate(info.plot, Cfg().translator.engine, info.actress)
+            errors.append('标题：' + result['error'])
+    if info.plot and translator.fields.plot:
+        requested += 1
+        result, _ = translate_with_engines(info.plot, engines, info.actress)
         if 'trans' in result:
-            # 只有翻译过plot的影片才可能需要ori_plot属性，因此在运行时动态添加，而不添加到类型定义里
             setattr(info, 'ori_plot', info.plot)
             info.plot = result['trans']
+            translated += 1
         else:
-            logger.error('翻译简介时出错: ' + result['error'])
-            return False
-    return True
+            errors.append('简介：' + result['error'])
+    if errors:
+        logger.error('翻译失败：' + '；'.join(errors))
+    return translated > 0 or requested == 0
 
 def translate(texts, engine: Union[
         BaiduTranslateEngine,
@@ -84,7 +125,7 @@ def translate(texts, engine: Union[
             paragraphs = [i['dst'] for i in result['trans_result']]
             rtn = {'trans': '\n'.join(paragraphs)}
         else:
-            err_msg = "{}: {}: {}".format(engine, result['error_code'], result['error_msg'])
+            err_msg = "{}: {}: {}".format(engine.name, result['error_code'], result['error_msg'])
     elif engine.name == 'bing':
         # 使用动态词典保护原文中的女优名，防止翻译后认不出来
         for i in actress:
@@ -107,25 +148,25 @@ def translate(texts, engine: Union[
             trans = ''.join(trans_break)
             rtn = {'trans': trans, 'orig_break': orig_break, 'trans_break': trans_break}
         else:
-            err_msg = "{}: {}: {}".format(engine, result['error']['code'], result['error']['message'])
+            err_msg = "{}: {}: {}".format(engine.name, result['error']['code'], result['error']['message'])
     elif engine.name == 'claude':
         try:
             result = claude_translate(texts, engine.api_key)
             if 'error_code' not in result:
                 rtn = {'trans': result}
             else:
-                err_msg = "{}: {}: {}".format(engine, result['error_code'], result['error_msg'])
+                err_msg = "{}: {}: {}".format(engine.name, result['error_code'], result['error_msg'])
         except Exception as e:
-            err_msg = "{}: {}: Exception: {}".format(engine, -2, repr(e))
+            err_msg = "{}: Exception: {}".format(engine.name, type(e).__name__)
     elif engine.name == 'openai':
         try:
             result = openai_translate(texts, engine.url, engine.api_key, engine.model)
             if 'error_code' not in result:
                 rtn = {'trans': result}
             else:
-                err_msg = "{}: {}: {}".format(engine, result['error_code'], result['error_msg'])
+                err_msg = "{}: {}: {}".format(engine.name, result['error_code'], result['error_msg'])
         except Exception as e:
-            err_msg = "{}: {}: Exception: {}".format(engine, -2, repr(e))
+            err_msg = "{}: Exception: {}".format(engine.name, type(e).__name__)
     elif engine.name == 'mymemory':
         return mymemory_translate(texts)
     elif engine.name == 'google':
@@ -139,12 +180,9 @@ def translate(texts, engine: Union[
                 trans = ''.join(trans_break)
                 rtn = {'trans': trans, 'orig_break': orig_break, 'trans_break': trans_break}
             else:
-                err_msg = "{}: {}: {}".format(engine, result['error_code'], result['error_msg'])
+                err_msg = "{}: {}".format(engine.name, result.get('error_msg') or '未返回有效译文')
         except Exception as e:
-            err_msg = "{}: {}: Exception: {}".format(engine, -2, repr(e))
-        if not rtn.get('trans', '').strip():
-            logger.warning('Google 翻译失败，改用 MyMemory')
-            return mymemory_translate(texts)
+            err_msg = "{}: Exception: {}".format(engine.name, type(e).__name__)
     else:
         return {'trans': texts}
 

@@ -40,7 +40,7 @@ function presetValues(): Record<string, any> {
       fanart: { basename_pattern: 'fanart' }, download_subtitles: true,
       extra_fanarts: { enabled: true, scrap_interval: 'PT1.5S' },
     },
-    translator: { ai_enabled: false, engine: null, fields: { title: true, plot: true } },
+    translator: { ai_enabled: false, engine: null, translation_engines: [{ name: 'google' }, { name: 'mymemory' }], fields: { title: true, plot: true } },
     copywriting: { fetch: false, translate: false },
     other: { interactive: true, check_update: true, auto_update: false },
   };
@@ -52,6 +52,7 @@ void test('unknown-key detection accepts dynamic crawler, proxy, engine, and med
   const withKnownDynamic = cloneValues(values);
   setPath(withKnownDynamic, 'network.proxy_free.javlib', 'https://www.y78k.com');
   setPath(withKnownDynamic, 'translator.engine', { name: 'openai', url: 'https://api.example.com/v1', api_key: 'key', model: 'gpt' });
+  setPath(withKnownDynamic, 'translator.translation_engines', [{ name: 'google' }, { name: 'openai', url: 'https://api.example.com/v1', api_key: 'key', model: 'gpt' }]);
   setPath(withKnownDynamic, 'summarizer.cover.crop.engine', { name: 'slimeface' });
   setPath(withKnownDynamic, 'scanner.media_types.0.pattern', '(?P<avid>NORMAL)');
   assert.deepEqual(collectUnknownPaths(withKnownDynamic), []);
@@ -63,10 +64,12 @@ void test('unknown-key detection reports unknown fields at their owning path wit
   values.crawler.cookies = { javdb: 'session-token' };
   values.future_section = { keep: 'me' };
   values.translator.engine = { name: 'slimeface', future_engine_key: 'x' };
+  values.translator.translation_engines = [{ name: 'google', future_engine_key: 'x' }];
   setPath(values, 'scanner.media_types.0.future_rule', 'x');
   assert.deepEqual(collectUnknownPaths(values), [
     'crawler.cookies', 'crawler.future_flag', 'future_section',
     'scanner.media_types.0.future_rule', 'translator.engine.future_engine_key',
+    'translator.translation_engines.0.future_engine_key',
   ]);
 });
 
@@ -74,7 +77,7 @@ void test('preset validation catches ranges, durations, media rules, and engine 
   const values = presetValues();
   values.network.retry = -1;
   values.network.timeout = '10';
-  values.translator.engine = { name: 'baidu', app_id: '', api_key: '' };
+  values.translator.translation_engines = [{ name: 'baidu', app_id: '', api_key: '' }];
   values.scanner.media_types = [{
     id: 'Bad ID', name: '', priority: 'x', detector: 'regex', identifier_kind: 'dvdid',
     pattern: 'NO-GROUP', avid_format: 'bad', fallback: false,
@@ -90,8 +93,8 @@ void test('preset validation catches ranges, durations, media rules, and engine 
   assert.ok(paths.includes('scanner.media_types.0.pattern'));
   assert.ok(paths.includes('scanner.media_types.0.avid_format'));
   assert.ok(paths.includes('scanner.media_types.0.priority'));
-  assert.ok(paths.includes('translator.engine.app_id'));
-  assert.ok(paths.includes('translator.engine.api_key'));
+  assert.ok(paths.includes('translator.translation_engines.0.app_id'));
+  assert.ok(paths.includes('translator.translation_engines.0.api_key'));
 });
 
 void test('copywriting switches are known, optional, and preserve their values', () => {
@@ -112,9 +115,9 @@ void test('valid presets and disabled AI translation pass client validation', ()
   const values = presetValues();
   assert.deepEqual(validatePreset(values, { name: '默认配置', taskConcurrency: 2 }), []);
   values.translator.ai_enabled = true;
-  values.translator.engine = { name: 'baidu', app_id: '', api_key: '' };
+  values.translator.translation_engines = [{ name: 'baidu', app_id: '', api_key: '' }];
   assert.deepEqual(validatePreset(values, { name: '默认配置', taskConcurrency: 2 }), []);
-  values.translator.engine = { name: 'openai', url: 'https://api.example.com/v1', api_key: 'key', model: 'gpt-4o-mini' };
+  values.translator.translation_engines = [{ name: 'openai', url: 'https://api.example.com/v1', api_key: 'key', model: 'gpt-4o-mini' }];
   assert.deepEqual(validatePreset(values, { name: '默认配置', taskConcurrency: 2 }), []);
 });
 
@@ -138,4 +141,21 @@ void test('renaming a media category moves its crawler list without dropping the
   assert.deepEqual(selectionValues(values), { normal: ['avsox', 'javlib'] });
   assert.equal(labelForPath('scanner.media_types.0.pattern'), '影片分类第 1 项 / 文件名识别规则');
   assert.equal(labelForPath('network.retry'), '网络重试次数');
+});
+
+void test('translation engine chain supports order, add/remove validation, and legacy engine fallback', () => {
+  const values = presetValues();
+  assert.equal(labelForPath('translator.translation_engines.1.name'), '翻译引擎梯队第 2 项 / 引擎');
+  values.translator.translation_engines = [{ name: 'mymemory' }, { name: 'google' }];
+  assert.deepEqual(validatePreset(values, { name: '默认配置', taskConcurrency: 1 }), []);
+  values.translator.translation_engines = [];
+  assert.deepEqual(validatePreset(values, { name: '默认配置', taskConcurrency: 1 }), []);
+  values.translator.translation_engines = [{ name: 'google' }, { name: 'unknown' }];
+  assert.ok(validatePreset(values, { name: '默认配置', taskConcurrency: 1 })
+    .some(issue => issue.path === 'translator.translation_engines.1.name'));
+  const legacy = presetValues();
+  delete legacy.translator.translation_engines;
+  legacy.translator.engine = { name: 'baidu', app_id: '', api_key: '' };
+  assert.ok(validatePreset(legacy, { name: '默认配置', taskConcurrency: 1 })
+    .some(issue => issue.path === 'translator.engine.app_id'));
 });
