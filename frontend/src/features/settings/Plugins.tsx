@@ -1,7 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { errorMessage } from '../../api';
 import { useApi } from '../../query';
 import { Button, State } from '../../ui';
-import { put, QueryContent, segment, useCommand } from './controls';
+import { dateTime, put, QueryContent, segment, useCommand } from './controls';
+import { isZipFile, marketEntryState, marketPath } from './plugin-contract';
+import type { InstallPreflight, MarketEntry, MarketIndex } from './plugin-contract';
+import { confirmInstall, marketPreflight, uploadPreflight } from './plugin-install';
 
 const path = '/api/sakura/plugins';
 const capabilityLabels = { metadata: '元数据', ranking: '榜单', actor_movies: '演员作品', network: '联网权限' } as const;
@@ -264,18 +268,260 @@ function PluginCard({ plugin, onSaved }: { plugin: PluginSummary; onSaved: () =>
   </article>;
 }
 
+function InstallReview({ result, busy, onCancel, onConfirm }: {
+  result: InstallPreflight; busy: boolean; onCancel: () => void; onConfirm: () => void;
+}) {
+  const update = result.action === 'update';
+  const compatible = result.compatibility.ok;
+  return <section className="plugin-review" aria-label="插件安装预检">
+    <div>
+      <h3>{update ? '确认更新插件' : '确认安装插件'}</h3>
+      <p className="plugin-meta"><strong>{result.plugin.name}</strong><code>{result.plugin.id}</code>
+        <span className="media-badge">v{result.plugin.version}</span>
+        <span className="media-badge">{result.installed ? '已安装' : '未安装'}</span>
+      </p>
+    </div>
+    {result.plugin.description && <p>{result.plugin.description}</p>}
+    {compatible ? <p className="plugin-review-ok" role="status">兼容性检查通过，可以{update ? '更新' : '安装'}。</p>
+      : <div className="plugin-install-error" role="alert">
+        <p>该插件当前不可安装：</p>
+        <ul>{result.compatibility.reasons.map((reason, index) => <li key={`${index}-${reason}`}>{reason}</li>)}</ul>
+      </div>}
+    <div className="actions">
+      <Button disabled={busy} onClick={onCancel}>取消</Button>
+      <Button className="primary" disabled={busy || !compatible} onClick={onConfirm}>
+        {busy ? '正在安装…' : update ? '确认更新' : '确认安装'}
+      </Button>
+    </div>
+  </section>;
+}
+
+function PluginInstaller({ onInstalled }: { onInstalled: () => Promise<unknown> }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File>();
+  const [review, setReview] = useState<InstallPreflight>();
+  const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [error, setError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+
+  function choose() {
+    if (!busy) input.current?.click();
+  }
+
+  async function preflight(next: File) {
+    setFile(next);
+    setReview(undefined);
+    setError(undefined);
+    setNotice(undefined);
+    if (!isZipFile(next)) {
+      setError('请选择 .zip 格式的插件包。');
+      return;
+    }
+    setBusy(true);
+    try {
+      setReview(await uploadPreflight(next));
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function cancel() {
+    setReview(undefined);
+    setFile(undefined);
+    setError(undefined);
+    setNotice('已取消，未安装插件。');
+  }
+
+  async function confirm(result: InstallPreflight) {
+    setBusy(true);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      await confirmInstall(result.token);
+      setReview(undefined);
+      setFile(undefined);
+      await onInstalled();
+      setNotice(result.action === 'update' ? '插件已更新，插件列表已刷新。' : '插件已安装，插件列表已刷新。');
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="plugin-install">
+    <div className="plugin-install-head">
+      <h3>安装 ZIP 插件</h3>
+      <p className="plugin-meta">先上传预检，确认后才写入；桌面可拖拽，手机端点按选择文件。</p>
+    </div>
+    <div className={`plugin-dropzone${dragging ? ' is-dragging' : ''}`}
+      onDragEnter={event => { event.preventDefault(); setDragging(true); }}
+      onDragOver={event => { event.preventDefault(); setDragging(true); }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={event => {
+        event.preventDefault();
+        setDragging(false);
+        const next = event.dataTransfer.files[0];
+        if (next) void preflight(next);
+      }}
+      onClick={choose}>
+      <p><strong>{busy ? '正在预检插件包…' : '拖入 ZIP 插件包'}</strong></p>
+      <p className="plugin-meta">支持 .zip；预检会显示插件名称、版本与兼容性诊断。</p>
+      <Button disabled={busy} onClick={event => { event.stopPropagation(); choose(); }}>选择 ZIP 文件</Button>
+      <input className="sr-only" ref={input} type="file" tabIndex={-1}
+        accept=".zip,application/zip,application/x-zip-compressed" aria-label="选择插件 ZIP 文件"
+        onChange={event => {
+          const next = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          if (next) void preflight(next);
+        }} />
+    </div>
+    {error && <div className="plugin-install-error" role="alert">
+      <p>{error}</p>
+      {file && !review && !busy && <div className="actions"><Button onClick={() => void preflight(file)}>重试预检</Button></div>}
+    </div>}
+    {review && <InstallReview result={review} busy={busy} onCancel={cancel} onConfirm={() => void confirm(review)} />}
+    {notice && <p role="status">{notice}</p>}
+  </div>;
+}
+
+function MarketCard({ entry, loading, disabled, onPreflight }: {
+  entry: MarketEntry; loading: boolean; disabled: boolean; onPreflight: (entry: MarketEntry) => void;
+}) {
+  const state = marketEntryState(entry);
+  return <article className="plugin-card plugin-market-card">
+    <div className="plugin-head">
+      <div>
+        <h3>{entry.name}</h3>
+        <p className="plugin-meta">
+          <code>{entry.plugin_id}</code>
+          <span className="media-badge">v{entry.version}</span>
+          {entry.source && <span className="media-badge">{entry.source}</span>}
+          {state.installedVersion && <span className="media-badge">已装 v{state.installedVersion}</span>}
+          <span className={state.action === 'update' ? 'media-badge plugin-badge-update' : 'media-badge'}>{state.label}</span>
+        </p>
+      </div>
+      {state.action && <div className="actions">
+        <Button disabled={disabled || loading} onClick={() => onPreflight(entry)}>
+          {loading ? '正在预检…' : state.action === 'update' ? '更新' : '安装'}
+        </Button>
+      </div>}
+    </div>
+    {entry.description && <p>{entry.description}</p>}
+  </article>;
+}
+
+function PluginMarket({ onInstalled }: { onInstalled: () => Promise<unknown> }) {
+  const [draft, setDraft] = useState('');
+  const [search, setSearch] = useState('');
+  const market = useApi<MarketIndex>(marketPath(search));
+  const [review, setReview] = useState<InstallPreflight>();
+  const [loadingId, setLoadingId] = useState<string>();
+  const [retryEntry, setRetryEntry] = useState<MarketEntry>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+
+  async function preflight(entry: MarketEntry) {
+    setReview(undefined);
+    setRetryEntry(entry);
+    setError(undefined);
+    setNotice(undefined);
+    setLoadingId(entry.plugin_id);
+    try {
+      setReview(await marketPreflight(entry));
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setLoadingId(undefined);
+    }
+  }
+
+  async function confirm(result: InstallPreflight) {
+    setBusy(true);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      await confirmInstall(result.token);
+      setReview(undefined);
+      await Promise.all([market.refetch(), onInstalled()]);
+      setNotice(result.action === 'update' ? '插件已更新，插件列表已刷新。' : '插件已安装，插件列表已刷新。');
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="plugin-market">
+    <form className="plugin-market-search" role="search"
+      onSubmit={event => { event.preventDefault(); setSearch(draft.trim()); }}>
+      <label>搜索插件市场
+        <input value={draft} onChange={event => setDraft(event.currentTarget.value)} placeholder="插件名称或 ID" />
+      </label>
+      <Button type="submit">搜索</Button>
+      {(search || draft) && <Button onClick={() => { setDraft(''); setSearch(''); }}>清除</Button>}
+    </form>
+    {market.isError && <p className="plugin-meta" role="status">插件市场索引读取失败；仍可切换到“已安装”手动安装 ZIP。</p>}
+    <QueryContent query={market} title="插件市场">{data => <>
+      <div className="plugin-market-meta">
+        <span>来源 <code>{data.source}</code></span>
+        {data.updated_at && <span>索引更新于 {dateTime(data.updated_at)}</span>}
+      </div>
+      {data.entries.length
+        ? <div className="plugin-market-list">{data.entries.map(entry => <MarketCard key={entry.plugin_id}
+          entry={entry} loading={loadingId === entry.plugin_id} disabled={busy} onPreflight={entry => void preflight(entry)} />)}</div>
+        : <State title="没有匹配的插件" detail="换个关键词，或切换到“已安装”手动安装 ZIP。" />}
+    </>}</QueryContent>
+    {error && <div className="plugin-install-error" role="alert">
+      <p>{error}</p>
+      {!busy && <div className="actions">
+        {review ? <Button onClick={() => void confirm(review)}>重试确认</Button>
+          : retryEntry ? <Button onClick={() => void preflight(retryEntry)}>重试预检</Button> : null}
+      </div>}
+    </div>}
+    {review && <InstallReview result={review} busy={busy} onCancel={() => { setReview(undefined); setRetryEntry(undefined); setError(undefined); setNotice('已取消，未安装插件。'); }}
+      onConfirm={() => void confirm(review)} />}
+    {notice && <p role="status">{notice}</p>}
+  </div>;
+}
+
+type PluginTab = 'installed' | 'market';
+
 export function Plugins() {
   const plugins = useApi<PluginList>(path);
-  return <section className="panel"><div className="section-heading"><h2>插件管理</h2>
-    <Button disabled={!plugins.data || plugins.isError} onClick={() => void plugins.refetch()}>重新检查</Button>
-  </div>
-    {plugins.data && <div className="plugin-paths">
-      <p>挂载目录 <code>{plugins.data.root}</code></p>
-      <p>配置文件 <code>{plugins.data.config_file}</code></p>
-      <p>每个插件目录需要 {plugins.data.required_files.map((name, index) => <span key={name}><code>{name}</code>{index < plugins.data!.required_files.length - 1 ? ' 和 ' : ''}</span>)}。</p>
+  const [tab, setTab] = useState<PluginTab>('installed');
+  return <section className="panel plugin-manager">
+    <div className="section-heading"><h2>插件管理</h2>
+      <div className="plugin-tabs" role="tablist" aria-label="插件管理分类">
+        <button type="button" role="tab" className="button" id="plugin-tab-installed"
+          aria-controls="plugin-panel-installed" aria-selected={tab === 'installed'}
+          onClick={() => setTab('installed')}>已安装</button>
+        <button type="button" role="tab" className="button" id="plugin-tab-market"
+          aria-controls="plugin-panel-market" aria-selected={tab === 'market'}
+          onClick={() => setTab('market')}>插件市场</button>
+      </div>
+    </div>
+    {tab === 'installed' && <div className="plugin-tabpanel" role="tabpanel"
+      id="plugin-panel-installed" aria-labelledby="plugin-tab-installed">
+      <div className="section-heading plugin-installed-heading">
+        <h3>已安装插件</h3>
+        <Button disabled={!plugins.data || plugins.isError} onClick={() => void plugins.refetch()}>重新检查</Button>
+      </div>
+      <PluginInstaller onInstalled={plugins.refetch} />
+      {plugins.data && <div className="plugin-paths">
+        <p>挂载目录 <code>{plugins.data.root}</code></p>
+        <p>配置文件 <code>{plugins.data.config_file}</code></p>
+        <p>每个插件目录需要 {plugins.data.required_files.map((name, index) => <span key={name}><code>{name}</code>{index < plugins.data!.required_files.length - 1 ? ' 和 ' : ''}</span>)}。</p>
+      </div>}
+      <QueryContent query={plugins} title="插件列表">{data => data.plugins.length
+        ? <div className="plugin-list">{data.plugins.map(plugin => <PluginCard key={plugin.id} plugin={plugin} onSaved={plugins.refetch} />)}</div>
+        : <State title="尚未挂载插件" detail="把插件包放到挂载目录后点击“重新检查”。插件目录中需要 manifest.json 和 __init__.py。" />}</QueryContent>
     </div>}
-    <QueryContent query={plugins} title="插件列表">{data => data.plugins.length
-      ? <div className="plugin-list">{data.plugins.map(plugin => <PluginCard key={plugin.id} plugin={plugin} onSaved={plugins.refetch} />)}</div>
-      : <State title="尚未挂载插件" detail="把插件包放到挂载目录后点击“重新检查”。插件目录中需要 manifest.json 和 __init__.py。" />}</QueryContent>
+    {tab === 'market' && <div className="plugin-tabpanel" role="tabpanel"
+      id="plugin-panel-market" aria-labelledby="plugin-tab-market"><PluginMarket onInstalled={plugins.refetch} /></div>}
   </section>;
 }
