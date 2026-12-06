@@ -2,16 +2,19 @@
 from __future__ import annotations
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import asyncio
 import hashlib
 import io
 import json
 import sys
 import threading
+import time
 import types
 import zipfile
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+import httpx
 import pytest
 
 from javsp_web import discovery_api
@@ -86,11 +89,19 @@ class FakeServer:
     def __init__(self):
         self.routes = {}
         self.requests = []
+        self.delays = {}
+        self.started = {}
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
                 owner.requests.append(self.path)
+                event = owner.started.get(self.path)
+                if event is not None:
+                    event.set()
+                delay = owner.delays.get(self.path)
+                if delay:
+                    time.sleep(delay)
                 route = owner.routes.get(self.path)
                 if route is None:
                     status, headers, body = 404, {}, b'not found'
@@ -124,6 +135,12 @@ class FakeServer:
     def serve_bytes(self, path, payload, content_type='application/octet-stream'):
         self.routes[path] = (200, {'Content-Type': content_type}, payload)
 
+    def delay(self, path, seconds):
+        self.delays[path] = seconds
+
+    def started_event(self, path):
+        return self.started.setdefault(path, threading.Event())
+
     def stop(self):
         self.httpd.shutdown()
         self.httpd.server_close()
@@ -145,6 +162,7 @@ class Env:
         app = FastAPI()
         app.include_router(discovery_api.router)
         app.dependency_overrides[current_user] = lambda: {'username': 'admin', 'role': 'admin'}
+        self.app = app
         self.client = TestClient(app)
         monkeypatch.setattr(discovery_api, 'market', self.market)
         monkeypatch.setattr(discovery_api, 'plugin_host', self.host)
@@ -240,6 +258,47 @@ def _serve_preflight(env, zip_payload, *, plugin_id='market_official', version='
                      digest=digest or sha256(zip_payload)),
     ]))
     env.market.list_plugins(refresh=True)
+
+
+def test_slow_preflight_does_not_block_read_request(env):
+    payload = make_zip()
+    _serve_preflight(env, payload)
+    env.server.delay('/package.zip', 0.6)
+    started = env.server.started_event('/package.zip')
+
+    async def scenario():
+        transport = httpx.ASGITransport(app=env.app)
+        async with httpx.AsyncClient(transport=transport, base_url='http://test') as client:
+            task = asyncio.create_task(client.post(
+                '/api/sakura/market/install/preflight',
+                json={'plugin_id': 'market_official', 'version': '1.1.0'}))
+            assert await asyncio.to_thread(started.wait, 3)
+            begin = time.monotonic()
+            response = await client.get('/api/sakura/plugins')
+            elapsed = time.monotonic() - begin
+            assert response.status_code == 200
+            assert elapsed < 0.5, elapsed
+            assert not task.done()
+            result = await task
+            total = time.monotonic() - begin
+        assert result.status_code == 200, result.text
+        assert total >= 0.5
+        env.market.discard(result.json()['token'])
+
+    asyncio.run(scenario())
+
+
+def test_slow_preflight_keeps_failure_semantics(env):
+    payload = make_zip()
+    _serve_preflight(env, payload, digest='0' * 64)
+    env.server.delay('/package.zip', 0.3)
+
+    response = env.client.post('/api/sakura/market/install/preflight', json={
+        'plugin_id': 'market_official', 'version': '1.1.0'})
+    assert response.status_code == 422
+    assert response.json()['code'] == 'sha256_mismatch'
+    if env.market.staging.exists():
+        assert list(env.market.staging.iterdir()) == []
 
 
 def test_preflight_stages_verified_zip_and_returns_lane_one_payload(env):

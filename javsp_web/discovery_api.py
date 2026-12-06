@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 
 from . import library, storage
 from .auth import current_user, require_admin
@@ -282,7 +283,7 @@ async def market_install_preflight(request: Request, user: dict = Depends(curren
         return JSONResponse(status_code=422,
                             content={'detail': '插件市场预检请求无效', 'code': 'invalid_request'})
     try:
-        return market.preflight(body['plugin_id'], body['version'])
+        return await run_in_threadpool(market.preflight, body['plugin_id'], body['version'])
     except MarketError as exc:
         return _market_error(exc)
 
