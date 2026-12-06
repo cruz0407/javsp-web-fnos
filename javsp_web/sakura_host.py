@@ -73,6 +73,7 @@ _ERRORS = {
 class PluginError(ValueError):
     def __init__(self, code, plugin_id=None, detail=None):
         self.code = code if isinstance(code, str) and code in _ERRORS else 'plugin_error'
+        self.detail = detail
         message = _ERRORS[self.code]
         if detail:
             message = f'{message}：{detail}'
@@ -447,7 +448,9 @@ class SakuraHost:
                     if action == 'movie':
                         _remove_stage(stage)
         except PluginError as exc:
-            raise PluginError(exc.code, plugin_id if isinstance(plugin_id, str) and _ID.fullmatch(plugin_id) else None) from None
+            raise PluginError(exc.code,
+                              plugin_id if isinstance(plugin_id, str) and _ID.fullmatch(plugin_id) else None,
+                              detail=exc.detail) from None
         except OSError:
             raise PluginError('io_error', plugin_id) from None
 
@@ -474,7 +477,13 @@ class SakuraHost:
                 except (ValueError, RecursionError) as exc:
                     raise PluginError('plugin_error') from exc
                 if process.returncode or not isinstance(reply, dict) or 'value' not in reply:
-                    raise PluginError(reply.get('error') if isinstance(reply, dict) else None)
+                    error = reply.get('error') if isinstance(reply, dict) else None
+                    detail = reply.get('detail') if isinstance(reply, dict) else None
+                    if error == 'dependency_missing' and isinstance(detail, str) and detail:
+                        plugin_id = (payload.get('manifest') or {}).get('plugin_id')
+                        logger.warning('SakuraMedia 插件 %s 缺少运行时模块：%s', plugin_id, detail)
+                        raise PluginError(error, detail=f'缺少模块 {detail}')
+                    raise PluginError(error)
                 return reply['value']
         finally:
             _SLOTS.release()

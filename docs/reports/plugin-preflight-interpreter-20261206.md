@@ -32,6 +32,29 @@ configured interpreter: ...\cpython-3.10-windows-x86_64-none\python.exe
 - 市场 fallback 与 lane 1 共用同一套检查；REST 错误码和 `PluginError` 详情已补充。
 - `scripts/next_preview.py` 的 Windows 预览专用系统检查旁路改为 `sakura_runtime.system_reason`。
 
+## AVMOO / JavDB 评论运行态追查（GPTBot 追加）
+
+### 缺失依赖与预检放行原因
+
+- `sakuramedia_avmoo_metadata` 0.2.1 的 manifest 为 `dependencies: []`，预检因此没有可检查的依赖项。
+- 包内 Nuitka 编译扩展的导入表包含 `httpx`、`loguru`、`pydantic`。在只装 `httpx`、未装 `loguru` 的 3.10 镜像里直接导入，目标解释器 traceback 明确为：
+
+```text
+File ".../sakuramedia_avmoo_metadata/sakuramedia_avmoo_metadata/source.py", line 14, in <module>
+ModuleNotFoundError: No module named 'loguru'
+```
+
+- 预检放行的原因：预检按要求不导入插件，只校验 manifest 声明的依赖、`requires_python`、原生扩展 ABI/架构和 wheel 标签；编译扩展在 import 时才发现 `loguru`/`httpx` 这类未声明模块，运行态因此报 `dependency_missing`。这不是 Python/ABI 误判，也不是 worker import 路径问题。
+- 修复：`sakura-python310` 镜像除 pydantic/packaging 外安装 `httpx>=0.28,<1` 和 `loguru>=0.7,<1`；`SakuraHost` 的 worker 错误现在把缺失模块名写入日志和错误详情（仅模块名）。
+
+### amd64 兼容镜像安装 → 加载证据
+
+- 工作流 `Docker (fnos bridge)` run `47665165595`，代码 SHA `6a2c16ee56c574ba786a60adeb35e0966edaa46b`，`linux/amd64`，镜像 `javsp-web-fnos:verify` 大小 `407968775` bytes。
+- 目标解释器：`/opt/sakura/bin/python3.10`，CPython `3.10.22`，linux/x86_64；`httpx/loguru/pydantic/packaging` 为 `0.29.0 / 0.8.0 / 2.14.4 / 26.3`。
+- `sakuramedia_avmoo_metadata`：preflight `ok=True` → confirm install `ok=True` → 直接导入 `rc=0` → `host.describe` 加载成功（`actor_movies=True`）→ `--live` fetch_movie 验证成功。
+- `sakuramedia_javdb_comment` 0.1.1（包 SHA-256 `fe340fd8c8ed44077069431c1810d3ddc5134d65b57729632155d017a6eeae15`）：包内同时含 `*.cpython-310-aarch64-linux-gnu.so`（1,395,008 bytes）和 `*.cpython-310-x86_64-linux-gnu.so`（1,289,168 bytes），manifest 同样 `dependencies: []`；用合成配置（`host=jdforrepam.com`、固定用户名/密码等）验证 preflight `ok=True`、confirm install `ok=True`、直接导入 `rc=0`、`host.describe` 加载成功，返回 `unsupported=['catalog.movie_reviews']`（Host API 18 不支持评论扩展点，不是加载失败）。x86_64 构建存在，因此 amd64 路径已覆盖；若需 arm64，使用 `docker buildx build --platform linux/arm64 --target sakura-compat` 并在 arm64 主机重复同一安装/加载流程。
+- 同一容器内后端回归：`98 passed, 1 skipped, 16 subtests passed`；浏览器桌面/移动回归通过；升级/回滚演练通过。
+
 ## 验证结果
 
 | 检查 | 命令 | 结果 |
@@ -76,7 +99,7 @@ PYTHONPATH=/app python /app/scripts/verify_sakura_plugins.py ... --avmoo ... --l
 
 ## 未覆盖
 
-- 未在本机运行原生 Linux Landlock/seccomp 测试（Windows 环境，4 个 Linux-only 用例跳过）。
-- 本机无 Docker，未构建同 SHA 镜像；交给 `Docker (fnos bridge)` 工作流。
-- 未构建或运行 arm64 镜像。
+- 本机无 Docker，同 SHA 镜像由 `Docker (fnos bridge)` 工作流构建；本机未直接运行容器。
+- 未构建或运行 arm64 镜像；`sakuramedia_javdb_comment` 的 arm64 构建仅由包内 aarch64 `.so` 存在性确认，未加载实测。
+- JavDB 评论插件只验证安装和加载；未配置真实账号、未做评论网络请求。
 - 未部署生产，未访问真实插件市场数据目录。
