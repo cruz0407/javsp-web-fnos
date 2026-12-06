@@ -331,8 +331,6 @@ def _progress_from_logs(lines: list[str]) -> dict:
     }
     image_sources: dict[str, object] = {}
     output: dict[str, str] = {}
-    copy_progress = {"status": "disabled", "source": "", "source_url": "", "title": "",
-                     "plot": "", "translated": False, "error": ""}
     live_images = False
     for line in lines:
         event_marker = line.find("JAVSP_PROGRESS ")
@@ -382,10 +380,6 @@ def _progress_from_logs(lines: list[str]) -> dict:
                 else:
                     crawlers[crawler_name] = status_labels.get(event.get("status"), "抓取中")
                 crawler_details[crawler_name] = {key: value for key, value in event.items() if key in {"status", "dvdid", "title", "url", "reason", "attempt", "total"} and value not in (None, "")}
-            elif stage == "copy":
-                for key in ("status", "source", "source_url", "title", "plot", "translated", "error"):
-                    if key in event:
-                        copy_progress[key] = event[key]
             elif stage == "metadata":
                 metadata = {key: value for key, value in event.items() if key in {"dvdid", "title", "actress", "director", "producer", "publisher", "publish_date", "series", "field_sources", "plot", "score", "duration", "genre"} and value not in (None, "", [])}
             elif stage == "image_sources":
@@ -420,8 +414,7 @@ def _progress_from_logs(lines: list[str]) -> dict:
         images['fanart_done'] = min(images['fanart_done'], max(0, images['fanart_total'] - len(images['fanart_failures'])))
         done, total = images['cover_done'] + images['fanart_done'], 1 + images['fanart_total']
         stages['images'] = {'done': done, 'total': total, 'percent': round(done / total * 100)}
-    return {"stages": stages, "crawlers": crawlers, "crawler_details": crawler_details, "metadata": metadata,
-            "images": images, "image_sources": image_sources, "output": output, "copy": copy_progress}
+    return {"stages": stages, "crawlers": crawlers, "crawler_details": crawler_details, "metadata": metadata, "images": images, "image_sources": image_sources, "output": output}
 
 
 def _existing_artwork(path: Path) -> bool:

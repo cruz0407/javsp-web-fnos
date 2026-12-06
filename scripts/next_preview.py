@@ -163,10 +163,6 @@ def seed(root):
         logs.extend(event('images', kind='fanart', status='completed', current=i, done=i, total=4)
                     for i in range(1, 4))
         logs.append(event('images', kind='fanart', status='duplicate', current=4, done=3, total=4))
-        if number == 1:
-            logs.append(event('copy', status='translated', source='dmm',
-                              source_url='https://video.dmm.co.jp/av/content/?id=demo00001',
-                              title='深夜の信号', plot='深夜の紹介文です。', translated=True))
         days = number - 1 if number <= len(FILMS) else len(FILMS) - number
         records.append(dict(id=f'preview-{number:03}', input_directory=str(video), status='succeeded',
                             source='manual', preset_id='default', preset_name='默认配置',

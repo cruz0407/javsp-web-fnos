@@ -29,7 +29,6 @@ export type Task = {
     metadata?: Metadata; output?: { save_dir?: string }; images?: ArtworkProgress;
     crawlers?: Record<string, string>;
     crawler_details?: Record<string, { status?: string; dvdid?: string; title?: string; url?: string; reason?: string }>;
-    copy?: { status?: string; source?: string; source_url?: string; title?: string; plot?: string; translated?: boolean; error?: string };
   };
   availability?: { nfo?: boolean };
   nfo_status?: 'present' | 'missing' | 'unknown'; nfo_file?: string;

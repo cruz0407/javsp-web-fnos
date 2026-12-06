@@ -163,23 +163,6 @@ async function verify(browser, live, size, viewport) {
     await scrollTo(page.locator('.preset-crawler-group').first());
     await shot('preset-crawler');
 
-    await page.getByRole('button', { name: '影片文案', exact: true }).click();
-    const fetchCopy = page.getByLabel('抓取日文标题与简介');
-    const translateCopy = page.getByLabel('翻译为简体中文');
-    await fetchCopy.waitFor();
-    await fetchCopy.check();
-    await translateCopy.check();
-    await page.getByRole('button', { name: '保存预设', exact: true }).click();
-    await page.getByText('预设已保存。').waitFor();
-    const copySaved = (await (await request.get(`${live.url}/api/presets`)).json()).find(item => item.id === formId);
-    assert.deepEqual(copySaved.form.copywriting, { fetch: true, translate: true });
-    await scrollTo(page.locator('.preset-tab-panel'));
-    await shot('preset-copywriting');
-    await fetchCopy.uncheck();
-    await page.getByRole('button', { name: '保存预设', exact: true }).click();
-    await page.locator('.preset-errors').getByText(/请先启用抓取日文标题与简介/).waitFor();
-    await fetchCopy.check();
-
     await page.getByRole('button', { name: /默认配置/ }).click();
     await waitForPresetName('默认配置');
     await page.getByLabel('配置来源').selectOption('yaml');
