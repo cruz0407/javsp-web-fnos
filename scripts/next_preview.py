@@ -126,7 +126,9 @@ def seed(root):
         fanart = folder / 'fanart.jpg'
         archive = number > len(FILMS)
         artwork(poster, (420, 600), number, (bg, accent), archive=archive)
-        artwork(fanart, (640, 360), number, (bg, accent), archive=archive)
+        # Film 2 carries a full-width fanart so browser tests can observe the
+        # 768/1280 derivative tiers instead of a non-upscaled small source.
+        artwork(fanart, (1600, 900) if number == 2 else (640, 360), number, (bg, accent), archive=archive)
         # preview-002 carries real landscape, portrait and small stills so the
         # lightbox is exercised through the normal image route, without test routing.
         still_sizes = ((1200, 675), (675, 1200), (320, 180)) if number == 2 else ((640, 360), (640, 360), (640, 360))

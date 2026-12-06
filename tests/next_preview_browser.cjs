@@ -590,8 +590,9 @@ async function verifyFilm(browser, live, size, viewport) {
     assert.doesNotMatch(await hero.getAttribute('src'), /\/fanart\/|\/cover\//, 'detail hero is not a still or poster');
     assert.deepEqual(await hero.evaluate(async image => {
       await image.decode();
-      return [image.naturalWidth, image.naturalHeight];
-    }), [640, 360], 'detail hero decodes the fanart.jpg fixture');
+      const bitmap = await createImageBitmap(await (await fetch(image.currentSrc)).blob());
+      return [bitmap.width, bitmap.height];
+    }), [640, 360], 'detail hero decodes the small fanart derivative without upscaling');
     const backdrop = page.locator('.film-backdrop img');
     await backdrop.waitFor();
     assert.equal((await backdropResponse).status(), 200, 'backdrop lookup runs on open');
@@ -599,8 +600,9 @@ async function verifyFilm(browser, live, size, viewport) {
     assert.doesNotMatch(await backdrop.getAttribute('src'), /\/fanart\/|\/cover\//, 'backdrop is not a still or poster');
     assert.deepEqual(await backdrop.evaluate(async image => {
       await image.decode();
-      return [image.naturalWidth, image.naturalHeight];
-    }), [640, 360], 'backdrop decodes the fanart.jpg fixture');
+      const bitmap = await createImageBitmap(await (await fetch(image.currentSrc)).blob());
+      return [bitmap.width, bitmap.height];
+    }), [640, 360], 'backdrop decodes the small fanart derivative without upscaling');
     await shot('detail-fanart-hero');
 
     await page.getByRole('status').filter({ hasText: '未在绑定媒体库中找到影片' }).waitFor();

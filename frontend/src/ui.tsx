@@ -14,11 +14,16 @@ export const filmRoute = (id: string) => `/film/${encodeURIComponent(id)}`;
 export const taskRoute = (id: string) => `/task/${encodeURIComponent(id)}`;
 const taskStates: Record<string, string> = { queued: '排队中', running: '处理中', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
 export const stateLabel = (status: string) => taskStates[status] || '未记录';
-export const artwork = (task: Task, kind: 'cover' | 'fanart', index = 0, thumbnail = false) => {
+export const artwork = (task: Task, kind: 'cover' | 'fanart', index = 0, thumbnail = false, width?: number) => {
   const params = new URLSearchParams({ v: task.updated_at || task.finished_at || '' });
   if (thumbnail) params.set('thumbnail', 'true');
+  if (width) params.set('width', String(width));
   return `${taskUrl(task.id)}/${kind}/${index}?${params}`;
 };
+
+/** Source-set for the server's bounded derivative widths; never upscales the source. */
+export const artworkSrcSet = (task: Task, kind: 'cover' | 'fanart', index: number, widths: readonly number[]) =>
+  widths.map(width => `${artwork(task, kind, index, false, width)} ${width}w`).join(', ');
 
 export function Header({ title, description, children }: { title: string; description?: string; children?: ReactNode }) {
   return <header className="page-heading"><div><h1>{title}</h1>{description && <p>{description}</p>}</div>{children}</header>;
@@ -46,12 +51,12 @@ export function Facts({ values }: { values: [string, ReactNode][] }) {
   return <dl className="facts">{values.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '未记录'}</dd></div>)}</dl>;
 }
 
-export function Artwork({ src, alt = '', lazy = true, onLoad, onError }: {
-  src?: string; alt?: string; lazy?: boolean; onLoad?: () => void; onError?: () => void;
+export function Artwork({ src, srcSet, sizes, alt = '', lazy = true, onLoad, onError }: {
+  src?: string; srcSet?: string; sizes?: string; alt?: string; lazy?: boolean; onLoad?: () => void; onError?: () => void;
 }) {
   const [failed, setFailed] = useState<string>();
   if (!src || failed === src) return <div className="artwork-missing"><Film size={22} aria-hidden />{alt || '暂无封面'}</div>;
-  return <img data-artwork src={src} alt={alt} loading={lazy ? 'lazy' : 'eager'} decoding="async"
+  return <img data-artwork src={src} srcSet={srcSet} sizes={sizes} alt={alt} loading={lazy ? 'lazy' : 'eager'} decoding="async"
     onLoad={onLoad} onError={() => { setFailed(src); onError?.(); }} />;
 }
 

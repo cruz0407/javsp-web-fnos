@@ -19,11 +19,21 @@ function elapsed(value?: string | number) {
   return /^\d+$/.test(String(value)) ? `${value} 分钟` : String(value);
 }
 
+// The hero and the blurred base share this srcset, so the browser fetches one
+// viewport-appropriate fanart derivative instead of the full source twice.
+const backdropSources = (task: Task) => {
+  const source = (width: number) => {
+    const params = new URLSearchParams({ v: task.updated_at || task.finished_at || '', width: String(width) });
+    return `${taskUrl(task.id)}/backdrop?${params}`;
+  };
+  return { src: source(1280), srcSet: `${source(768)} 768w, ${source(1280)} 1280w` };
+};
+
 function FilmBackdrop({ task, alt = '' }: { task: Task; alt?: string }) {
   const [failed, setFailed] = useState(false);
   if (failed) return null;
-  const params = new URLSearchParams({ v: task.updated_at || task.finished_at || '' });
-  return <img data-artwork src={`${taskUrl(task.id)}/backdrop?${params}`} alt={alt} loading="eager"
+  const { src, srcSet } = backdropSources(task);
+  return <img data-artwork src={src} srcSet={srcSet} sizes="100vw" alt={alt} loading="eager"
     decoding="async" onError={() => setFailed(true)} />;
 }
 

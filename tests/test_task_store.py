@@ -157,6 +157,89 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(tasks.get_backdrop_path('one'), fanart)
         self.assertEqual(client.get('/api/tasks/one/backdrop').content, fanart.read_bytes())
 
+    def test_fanart_derivative_widths_keep_auth_etag_and_originals(self):
+        from PIL import Image
+        from fastapi.testclient import TestClient
+        with patch('threading.Thread.start'):
+            from javsp_web import server
+
+        folder = self.folder / 'derivatives'
+        gallery = folder / 'extrafanart'
+        gallery.mkdir(parents=True)
+        fanart = folder / 'fanart.jpg'
+        still = gallery / '0.jpg'
+        small = gallery / '1.jpg'
+        Image.new('RGB', (1600, 900), 'green').save(fanart)
+        Image.new('RGB', (1200, 675), 'blue').save(still)
+        Image.new('RGB', (320, 180), 'purple').save(small)
+        storage.save_tasks([self.item(image_output={
+            'save_dir': str(folder), 'fanart_file': str(fanart),
+            'poster_file': str(folder / 'poster.jpg')})])
+
+        with TestClient(server.app) as anonymous:
+            self.assertEqual(anonymous.get('/api/tasks/one/backdrop?width=768').status_code, 401)
+
+        client = self.client()
+        original = client.get('/api/tasks/one/backdrop')
+        self.assertEqual(original.content, fanart.read_bytes())
+        small_width = client.get('/api/tasks/one/backdrop?width=768')
+        large_width = client.get('/api/tasks/one/backdrop?width=1280')
+        for response, width in ((small_width, 768), (large_width, 1280)):
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers['Cache-Control'], 'private, no-cache')
+            import io
+            with Image.open(io.BytesIO(response.content)) as image:
+                self.assertEqual(image.size, (width, width * 9 // 16))
+        self.assertNotEqual(small_width.content, large_width.content)
+        self.assertNotEqual(small_width.headers['etag'], large_width.headers['etag'])
+        self.assertEqual(client.get('/api/tasks/one/backdrop?width=768',
+                                    headers={'If-None-Match': small_width.headers['etag']}).status_code, 304)
+
+        import io
+        still_width = client.get('/api/tasks/one/fanart/0?width=320')
+        with Image.open(io.BytesIO(still_width.content)) as image:
+            self.assertEqual(image.size, (320, 180))
+        self.assertNotEqual(still_width.content, still.read_bytes())
+        # A source narrower than the tier is served at its own size, never upscaled.
+        with Image.open(io.BytesIO(client.get('/api/tasks/one/fanart/1?width=1280').content)) as image:
+            self.assertEqual(image.size, (320, 180))
+        self.assertEqual(client.get('/api/tasks/one/backdrop?width=100').status_code, 400)
+
+        Image.new('RGB', (1600, 900), 'red').save(fanart)
+        fresh = client.get('/api/tasks/one/backdrop?width=768', headers={'If-None-Match': small_width.headers['etag']})
+        self.assertEqual(fresh.status_code, 200)
+        self.assertNotEqual(fresh.headers['etag'], small_width.headers['etag'])
+
+    def test_derivative_respects_exif_orientation_and_source_pixel_limit(self):
+        from PIL import Image
+
+        path = self.folder / 'portrait.jpg'
+        image = Image.new('RGB', (1600, 900), 'orange')
+        exif = image.getexif()
+        exif[274] = 6
+        image.save(path, exif=exif)
+        request = Mock(headers={})
+        response = artwork.image_response(path, request, width=768)
+        import io
+        with Image.open(io.BytesIO(response.body)) as rendered:
+            self.assertEqual(rendered.size, (432, 768))
+
+        with patch.object(artwork, '_MAX_SOURCE_PIXELS', 100):
+            fallback = artwork.image_response(path, request, width=480)
+        self.assertEqual(Path(fallback.path), path)
+
+    def test_derivative_cache_is_bounded(self):
+        from PIL import Image
+
+        path = self.folder / 'wide.jpg'
+        Image.new('RGB', (2600, 1200), 'green').save(path)
+        request = Mock(headers={})
+        with patch.object(artwork, '_CACHE_MAX_FILES', 1), patch.object(artwork, '_CACHE_MAX_BYTES', 1 << 30):
+            for width in (320, 480, 768, 1280):
+                artwork.image_response(path, request, width=width)
+            thumbnails = list((self.folder / 'thumbnails').glob('*.jpg'))
+            self.assertEqual(len(thumbnails), 1)
+
     def test_json_import_backup_and_deleted_history_does_not_reappear(self):
         record = self.item()
         content = json.dumps([record], ensure_ascii=False)

@@ -84,6 +84,21 @@ async function waitForDecoded(page, selector) {
   }, selector);
 }
 
+// naturalWidth is density-adjusted for srcset candidates; decode the selected
+// resource itself to assert the derivative dimensions the server produced.
+async function decodedResource(page, selector) {
+  return page.evaluate(async value => {
+    const image = document.querySelector(value);
+    await image.decode();
+    const response = await fetch(image.currentSrc);
+    const bitmap = await createImageBitmap(await response.blob());
+    return {
+      size: [bitmap.width, bitmap.height], url: image.currentSrc,
+      type: response.headers.get('content-type'),
+    };
+  }, selector);
+}
+
 async function shot(page, size, name, viewport) {
   await page.waitForFunction(() => [...document.querySelectorAll('img[data-artwork]')].every(image => {
     const bounds = image.getBoundingClientRect();
@@ -174,26 +189,28 @@ async function verifyStillSwitch(browser, live, size, viewport, records) {
     assert.doesNotMatch(await backdrop.getAttribute('src'), /\/fanart\/|\/cover\//, `${size}: backdrop is not a still or poster`);
     assert.match(await hero.getAttribute('src'), /\/backdrop\?/, `${size}: the visible hero requests the wide fanart entry`);
     assert.doesNotMatch(await hero.getAttribute('src'), /\/fanart\/|\/cover\//, `${size}: the visible hero is not a still or poster`);
-    const sizes = await page.evaluate(async () => {
-      const decode = async selector => {
-        const image = document.querySelector(selector);
-        await image.decode();
-        return [image.naturalWidth, image.naturalHeight];
-      };
-      return { backdrop: await decode('.film-backdrop img'), hero: await decode('.film-artwork img') };
-    });
-    assert.deepEqual(sizes.backdrop, [640, 360], `${size}: backdrop decodes fanart.jpg`);
-    assert.deepEqual(sizes.hero, [640, 360], `${size}: visible hero decodes fanart.jpg`);
+    const expectedTier = desktop ? [1280, 720] : [768, 432];
+    const expectedWidth = desktop ? 1280 : 768;
+    const resources = {
+      backdrop: await decodedResource(page, '.film-backdrop img'),
+      hero: await decodedResource(page, '.film-artwork img'),
+    };
+    for (const [name, resource] of Object.entries(resources)) {
+      assert.deepEqual(resource.size, expectedTier, `${size}: ${name} decodes the ${expectedWidth}px fanart derivative`);
+      assert.match(resource.url, new RegExp(`[?&]width=${expectedWidth}(?:&|$)`), `${size}: ${name} requests the viewport tier`);
+      assert.equal(resource.type, 'image/jpeg', `${size}: ${name} derivative is a JPEG`);
+    }
+    assert.equal(resources.hero.url, resources.backdrop.url, `${size}: hero and blurred base share one fanart resource`);
     const fixtureArtwork = await Promise.all(['poster.jpg', 'fanart.jpg', 'extrafanart/0.jpg'].map(name =>
       readFile(path.join(live.fixture, 'media', 'DEMO-002', name))));
     const artworkHashes = fixtureArtwork.map(digest);
     assert.equal(new Set(artworkHashes).size, 3, `${size}: poster, fanart and first still are distinct fixtures`);
     const backdropHash = digest(await backdropResponse.body());
-    const heroHash = digest(await (await page.request.get(new URL(await hero.getAttribute('src'), live.url).href)).body());
-    assert.equal(backdropHash, artworkHashes[1], `${size}: backdrop body is fanart.jpg`);
-    assert.equal(heroHash, artworkHashes[1], `${size}: visible hero body is fanart.jpg`);
-    assert.notEqual(heroHash, artworkHashes[0], `${size}: visible hero body is not poster.jpg`);
-    assert.notEqual(heroHash, artworkHashes[2], `${size}: visible hero body is not the first still`);
+    const heroHash = digest(await (await page.request.get(resources.hero.url)).body());
+    assert.equal(backdropHash, heroHash, `${size}: blurred base and hero download the same derivative bytes`);
+    for (const [label, hash] of [['poster', artworkHashes[0]], ['original fanart', artworkHashes[1]], ['first still', artworkHashes[2]]]) {
+      assert.notEqual(heroHash, hash, `${size}: visible hero derivative is not the ${label} source`);
+    }
     assert.equal(await page.locator('.film-detail img[src*="/cover/"]').count(), 0, `${size}: no poster becomes a visible detail image`);
     if (desktop) {
       assert.ok(layoutResult.actions.x + layoutResult.actions.w < layoutResult.meta.x, 'desktop: actions sit left of metadata');
@@ -292,16 +309,12 @@ async function verifyStillSwitch(browser, live, size, viewport, records) {
     await page.getByText('暂无剧照。').waitFor();
     const fanartOnly = page.locator('.film-backdrop img');
     await fanartOnly.waitFor();
-    assert.deepEqual(await fanartOnly.evaluate(async image => {
-      await image.decode();
-      return [image.naturalWidth, image.naturalHeight];
-    }), [640, 360], `${size}: fanart.jpg remains the backdrop without stills`);
+    assert.deepEqual((await decodedResource(page, '.film-backdrop img')).size, expectedTier,
+      `${size}: fanart derivative remains the backdrop without stills`);
     const heroWithoutStills = page.locator('.film-artwork img');
     assert.match(await heroWithoutStills.getAttribute('src'), /\/backdrop\?/, `${size}: the hero still uses fanart without stills`);
-    assert.deepEqual(await heroWithoutStills.evaluate(async image => {
-      await image.decode();
-      return [image.naturalWidth, image.naturalHeight];
-    }), [640, 360], `${size}: fanart.jpg remains the visible hero without stills`);
+    assert.deepEqual((await decodedResource(page, '.film-artwork img')).size, expectedTier,
+      `${size}: fanart derivative remains the visible hero without stills`);
     const fanartOnlyResponse = await page.request.get(`${live.url}/api/tasks/preview-002/backdrop?fresh=1`);
     assert.equal(fanartOnlyResponse.status(), 200, `${size}: fanart-only backdrop lookup succeeds`);
     assert.equal(digest(await fanartOnlyResponse.body()), artworkHashes[1], `${size}: fanart-only backdrop is still fanart.jpg`);

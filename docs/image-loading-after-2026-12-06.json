@@ -1,0 +1,1659 @@
+{
+  "label": "after",
+  "repo": "javsp-web-fnos worktree",
+  "fixture": "<temporary preview fixture>",
+  "rounds": [
+    {
+      "name": "desktop",
+      "viewport": 1440,
+      "heroMs": 412.19999998807907,
+      "stillMs": 547.9000000059605,
+      "heroSize": [
+        1280,
+        720
+      ],
+      "heroWidth": "1280",
+      "stillSize": [
+        320,
+        180
+      ],
+      "stillWidth": "320",
+      "heroBytes": 314002,
+      "stillBytes": 138912,
+      "visibleImageBytes": 402542,
+      "totalImageBytes": 452914,
+      "visibleStills": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "stillRequestsAtFirstStill": 11,
+      "stillRequestsAt600": 11,
+      "statusesAt600": {
+        "200": 14
+      },
+      "detailJsonMs": 133.09999999403954,
+      "entries": [
+        {
+          "kind": "hero",
+          "index": 0,
+          "width": "1280",
+          "transferSize": 313702,
+          "encodedBodySize": 313402,
+          "startTime": 1430.5,
+          "responseEnd": 1626.3999999761581,
+          "duration": 195.89999997615814,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 1,
+          "width": "320",
+          "transferSize": 12870,
+          "encodedBodySize": 12570,
+          "startTime": 1456.8999999761581,
+          "responseEnd": 1574.3999999761581,
+          "duration": 117.5,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 0,
+          "width": "320",
+          "transferSize": 12944,
+          "encodedBodySize": 12644,
+          "startTime": 1456.8999999761581,
+          "responseEnd": 1579.199999988079,
+          "duration": 122.30000001192093,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 2,
+          "width": "320",
+          "transferSize": 12215,
+          "encodedBodySize": 11915,
+          "startTime": 1457,
+          "responseEnd": 1575.199999988079,
+          "duration": 118.19999998807907,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 3,
+          "width": "320",
+          "transferSize": 12762,
+          "encodedBodySize": 12462,
+          "startTime": 1457,
+          "responseEnd": 1688.5999999940395,
+          "duration": 231.59999999403954,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 4,
+          "width": "320",
+          "transferSize": 12857,
+          "encodedBodySize": 12557,
+          "startTime": 1457.0999999940395,
+          "responseEnd": 1688.2999999821186,
+          "duration": 231.19999998807907,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 5,
+          "width": "320",
+          "transferSize": 12264,
+          "encodedBodySize": 11964,
+          "startTime": 1457.199999988079,
+          "responseEnd": 1701.2999999821186,
+          "duration": 244.09999999403954,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 6,
+          "width": "320",
+          "transferSize": 12328,
+          "encodedBodySize": 12028,
+          "startTime": 1457.199999988079,
+          "responseEnd": 1701.699999988079,
+          "duration": 244.5,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 7,
+          "width": "320",
+          "transferSize": 12582,
+          "encodedBodySize": 12282,
+          "startTime": 1457.2999999821186,
+          "responseEnd": 1610.5,
+          "duration": 153.2000000178814,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 8,
+          "width": "320",
+          "transferSize": 12327,
+          "encodedBodySize": 12027,
+          "startTime": 1457.3999999761581,
+          "responseEnd": 1711.0999999940395,
+          "duration": 253.7000000178814,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 9,
+          "width": "320",
+          "transferSize": 12764,
+          "encodedBodySize": 12464,
+          "startTime": 1457.5,
+          "responseEnd": 1719.5999999940395,
+          "duration": 262.09999999403954,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 10,
+          "width": "320",
+          "transferSize": 12699,
+          "encodedBodySize": 12399,
+          "startTime": 1457.5,
+          "responseEnd": 1750.8999999761581,
+          "duration": 293.39999997615814,
+          "status": 200
+        },
+        {
+          "kind": "hero",
+          "index": 0,
+          "width": "1280",
+          "transferSize": 300,
+          "encodedBodySize": 313402,
+          "startTime": 1655.7999999821186,
+          "responseEnd": 1735.699999988079,
+          "duration": 79.90000000596046,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 0,
+          "width": "320",
+          "transferSize": 300,
+          "encodedBodySize": 12644,
+          "startTime": 1822.5,
+          "responseEnd": 1875.5,
+          "duration": 53,
+          "status": 200
+        }
+      ],
+      "reopenHeroMs": 421.2999999821186
+    },
+    {
+      "name": "desktop",
+      "viewport": 1440,
+      "heroMs": 400.19999998807907,
+      "stillMs": 542,
+      "heroSize": [
+        1280,
+        720
+      ],
+      "heroWidth": "1280",
+      "stillSize": [
+        320,
+        180
+      ],
+      "stillWidth": "320",
+      "heroBytes": 314002,
+      "stillBytes": 138912,
+      "visibleImageBytes": 402542,
+      "totalImageBytes": 452914,
+      "visibleStills": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "stillRequestsAtFirstStill": 11,
+      "stillRequestsAt600": 11,
+      "statusesAt600": {
+        "200": 14
+      },
+      "detailJsonMs": 148.2000000178814,
+      "entries": [
+        {
+          "kind": "hero",
+          "index": 0,
+          "width": "1280",
+          "transferSize": 313702,
+          "encodedBodySize": 313402,
+          "startTime": 1427.5999999940395,
+          "responseEnd": 1637.699999988079,
+          "duration": 210.09999999403954,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 0,
+          "width": "320",
+          "transferSize": 12944,
+          "encodedBodySize": 12644,
+          "startTime": 1461.199999988079,
+          "responseEnd": 1607.300000011921,
+          "duration": 146.10000002384186,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 1,
+          "width": "320",
+          "transferSize": 12870,
+          "encodedBodySize": 12570,
+          "startTime": 1461.300000011921,
+          "responseEnd": 1607.0999999940395,
+          "duration": 145.7999999821186,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 2,
+          "width": "320",
+          "transferSize": 12215,
+          "encodedBodySize": 11915,
+          "startTime": 1461.4000000059605,
+          "responseEnd": 1591.800000011921,
+          "duration": 130.40000000596046,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 3,
+          "width": "320",
+          "transferSize": 12762,
+          "encodedBodySize": 12462,
+          "startTime": 1461.5,
+          "responseEnd": 1677.9000000059605,
+          "duration": 216.40000000596046,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 4,
+          "width": "320",
+          "transferSize": 12857,
+          "encodedBodySize": 12557,
+          "startTime": 1461.5999999940395,
+          "responseEnd": 1666.4000000059605,
+          "duration": 204.80000001192093,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 5,
+          "width": "320",
+          "transferSize": 12264,
+          "encodedBodySize": 11964,
+          "startTime": 1461.699999988079,
+          "responseEnd": 1699.699999988079,
+          "duration": 238,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 6,
+          "width": "320",
+          "transferSize": 12328,
+          "encodedBodySize": 12028,
+          "startTime": 1461.800000011921,
+          "responseEnd": 1622.5,
+          "duration": 160.69999998807907,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 7,
+          "width": "320",
+          "transferSize": 12582,
+          "encodedBodySize": 12282,
+          "startTime": 1461.9000000059605,
+          "responseEnd": 1695.199999988079,
+          "duration": 233.2999999821186,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 8,
+          "width": "320",
+          "transferSize": 12327,
+          "encodedBodySize": 12027,
+          "startTime": 1462.0999999940395,
+          "responseEnd": 1722.300000011921,
+          "duration": 260.2000000178814,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 9,
+          "width": "320",
+          "transferSize": 12764,
+          "encodedBodySize": 12464,
+          "startTime": 1462.0999999940395,
+          "responseEnd": 1731.0999999940395,
+          "duration": 269,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 10,
+          "width": "320",
+          "transferSize": 12699,
+          "encodedBodySize": 12399,
+          "startTime": 1462.199999988079,
+          "responseEnd": 1747.4000000059605,
+          "duration": 285.2000000178814,
+          "status": 200
+        },
+        {
+          "kind": "hero",
+          "index": 0,
+          "width": "1280",
+          "transferSize": 300,
+          "encodedBodySize": 313402,
+          "startTime": 1677.5,
+          "responseEnd": 1722.199999988079,
+          "duration": 44.69999998807907,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 0,
+          "width": "320",
+          "transferSize": 300,
+          "encodedBodySize": 12644,
+          "startTime": 1809.9000000059605,
+          "responseEnd": 1869.800000011921,
+          "duration": 59.900000005960464,
+          "status": 200
+        }
+      ],
+      "reopenHeroMs": 420.2999999821186
+    },
+    {
+      "name": "desktop",
+      "viewport": 1440,
+      "heroMs": 388.7000000178814,
+      "stillMs": 527,
+      "heroSize": [
+        1280,
+        720
+      ],
+      "heroWidth": "1280",
+      "stillSize": [
+        320,
+        180
+      ],
+      "stillWidth": "320",
+      "heroBytes": 314002,
+      "stillBytes": 138912,
+      "visibleImageBytes": 402542,
+      "totalImageBytes": 452914,
+      "visibleStills": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "stillRequestsAtFirstStill": 11,
+      "stillRequestsAt600": 11,
+      "statusesAt600": {
+        "200": 14
+      },
+      "detailJsonMs": 128.2000000178814,
+      "entries": [
+        {
+          "kind": "hero",
+          "index": 0,
+          "width": "1280",
+          "transferSize": 313702,
+          "encodedBodySize": 313402,
+          "startTime": 1451.3999999761581,
+          "responseEnd": 1645,
+          "duration": 193.60000002384186,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 0,
+          "width": "320",
+          "transferSize": 12944,
+          "encodedBodySize": 12644,
+          "startTime": 1476.8999999761581,
+          "responseEnd": 1567.0999999940395,
+          "duration": 90.2000000178814,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 1,
+          "width": "320",
+          "transferSize": 12870,
+          "encodedBodySize": 12570,
+          "startTime": 1477,
+          "responseEnd": 1598.5999999940395,
+          "duration": 121.59999999403954,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 2,
+          "width": "320",
+          "transferSize": 12215,
+          "encodedBodySize": 11915,
+          "startTime": 1477.0999999940395,
+          "responseEnd": 1585.0999999940395,
+          "duration": 108,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 3,
+          "width": "320",
+          "transferSize": 12762,
+          "encodedBodySize": 12462,
+          "startTime": 1477.199999988079,
+          "responseEnd": 1676.199999988079,
+          "duration": 199,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 4,
+          "width": "320",
+          "transferSize": 12857,
+          "encodedBodySize": 12557,
+          "startTime": 1477.3999999761581,
+          "responseEnd": 1695,
+          "duration": 217.60000002384186,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 5,
+          "width": "320",
+          "transferSize": 12264,
+          "encodedBodySize": 11964,
+          "startTime": 1477.5,
+          "responseEnd": 1738.5999999940395,
+          "duration": 261.09999999403954,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 7,
+          "width": "320",
+          "transferSize": 12582,
+          "encodedBodySize": 12282,
+          "startTime": 1477.699999988079,
+          "responseEnd": 1646.2999999821186,
+          "duration": 168.59999999403954,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 6,
+          "width": "320",
+          "transferSize": 12328,
+          "encodedBodySize": 12028,
+          "startTime": 1477.699999988079,
+          "responseEnd": 1708,
+          "duration": 230.30000001192093,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 8,
+          "width": "320",
+          "transferSize": 12327,
+          "encodedBodySize": 12027,
+          "startTime": 1477.7999999821186,
+          "responseEnd": 1756.7999999821186,
+          "duration": 279,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 9,
+          "width": "320",
+          "transferSize": 12764,
+          "encodedBodySize": 12464,
+          "startTime": 1477.8999999761581,
+          "responseEnd": 1754.5999999940395,
+          "duration": 276.7000000178814,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 10,
+          "width": "320",
+          "transferSize": 12699,
+          "encodedBodySize": 12399,
+          "startTime": 1478,
+          "responseEnd": 1770.7999999821186,
+          "duration": 292.7999999821186,
+          "status": 200
+        },
+        {
+          "kind": "hero",
+          "index": 0,
+          "width": "1280",
+          "transferSize": 300,
+          "encodedBodySize": 313402,
+          "startTime": 1675.3999999761581,
+          "responseEnd": 1719.5999999940395,
+          "duration": 44.20000001788139,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 0,
+          "width": "320",
+          "transferSize": 300,
+          "encodedBodySize": 12644,
+          "startTime": 1808.7999999821186,
+          "responseEnd": 1863.8999999761581,
+          "duration": 55.099999994039536,
+          "status": 200
+        }
+      ],
+      "reopenHeroMs": 307.40000000596046
+    },
+    {
+      "name": "desktop",
+      "viewport": 1440,
+      "heroMs": 381.69999998807907,
+      "stillMs": 528.4000000059605,
+      "heroSize": [
+        1280,
+        720
+      ],
+      "heroWidth": "1280",
+      "stillSize": [
+        320,
+        180
+      ],
+      "stillWidth": "320",
+      "heroBytes": 314002,
+      "stillBytes": 138912,
+      "visibleImageBytes": 402542,
+      "totalImageBytes": 452914,
+      "visibleStills": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "stillRequestsAtFirstStill": 11,
+      "stillRequestsAt600": 11,
+      "statusesAt600": {
+        "200": 14
+      },
+      "detailJsonMs": 129.5,
+      "entries": [
+        {
+          "kind": "hero",
+          "index": 0,
+          "width": "1280",
+          "transferSize": 313702,
+          "encodedBodySize": 313402,
+          "startTime": 1455.8999999761581,
+          "responseEnd": 1639.0999999940395,
+          "duration": 183.2000000178814,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 0,
+          "width": "320",
+          "transferSize": 12944,
+          "encodedBodySize": 12644,
+          "startTime": 1489.7999999821186,
+          "responseEnd": 1584.5,
+          "duration": 94.7000000178814,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 2,
+          "width": "320",
+          "transferSize": 12215,
+          "encodedBodySize": 11915,
+          "startTime": 1490,
+          "responseEnd": 1616.0999999940395,
+          "duration": 126.09999999403954,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 1,
+          "width": "320",
+          "transferSize": 12870,
+          "encodedBodySize": 12570,
+          "startTime": 1490,
+          "responseEnd": 1616.699999988079,
+          "duration": 126.69999998807907,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 3,
+          "width": "320",
+          "transferSize": 12762,
+          "encodedBodySize": 12462,
+          "startTime": 1490,
+          "responseEnd": 1724.5,
+          "duration": 234.5,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 4,
+          "width": "320",
+          "transferSize": 12857,
+          "encodedBodySize": 12557,
+          "startTime": 1490.199999988079,
+          "responseEnd": 1647.199999988079,
+          "duration": 157,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 5,
+          "width": "320",
+          "transferSize": 12264,
+          "encodedBodySize": 11964,
+          "startTime": 1490.199999988079,
+          "responseEnd": 1674.199999988079,
+          "duration": 184,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 6,
+          "width": "320",
+          "transferSize": 12328,
+          "encodedBodySize": 12028,
+          "startTime": 1490.2999999821186,
+          "responseEnd": 1663.5999999940395,
+          "duration": 173.30000001192093,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 7,
+          "width": "320",
+          "transferSize": 12582,
+          "encodedBodySize": 12282,
+          "startTime": 1490.3999999761581,
+          "responseEnd": 1739.3999999761581,
+          "duration": 249,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 8,
+          "width": "320",
+          "transferSize": 12327,
+          "encodedBodySize": 12027,
+          "startTime": 1490.5,
+          "responseEnd": 1745.3999999761581,
+          "duration": 254.89999997615814,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 9,
+          "width": "320",
+          "transferSize": 12764,
+          "encodedBodySize": 12464,
+          "startTime": 1490.5999999940395,
+          "responseEnd": 1756,
+          "duration": 265.40000000596046,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 10,
+          "width": "320",
+          "transferSize": 12699,
+          "encodedBodySize": 12399,
+          "startTime": 1490.699999988079,
+          "responseEnd": 1772.8999999761581,
+          "duration": 282.19999998807907,
+          "status": 200
+        },
+        {
+          "kind": "hero",
+          "index": 0,
+          "width": "1280",
+          "transferSize": 300,
+          "encodedBodySize": 313402,
+          "startTime": 1673.3999999761581,
+          "responseEnd": 1730.2999999821186,
+          "duration": 56.900000005960464,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 0,
+          "width": "320",
+          "transferSize": 300,
+          "encodedBodySize": 12644,
+          "startTime": 1822.0999999940395,
+          "responseEnd": 1882.199999988079,
+          "duration": 60.099999994039536,
+          "status": 200
+        }
+      ],
+      "reopenHeroMs": 420.69999998807907
+    },
+    {
+      "name": "desktop",
+      "viewport": 1440,
+      "heroMs": 396,
+      "stillMs": 545,
+      "heroSize": [
+        1280,
+        720
+      ],
+      "heroWidth": "1280",
+      "stillSize": [
+        320,
+        180
+      ],
+      "stillWidth": "320",
+      "heroBytes": 314002,
+      "stillBytes": 138912,
+      "visibleImageBytes": 402542,
+      "totalImageBytes": 452914,
+      "visibleStills": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "stillRequestsAtFirstStill": 11,
+      "stillRequestsAt600": 11,
+      "statusesAt600": {
+        "200": 14
+      },
+      "detailJsonMs": 73.80000001192093,
+      "entries": [
+        {
+          "kind": "hero",
+          "index": 0,
+          "width": "1280",
+          "transferSize": 313702,
+          "encodedBodySize": 313402,
+          "startTime": 1420.5999999940395,
+          "responseEnd": 1630.5999999940395,
+          "duration": 210,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 0,
+          "width": "320",
+          "transferSize": 12944,
+          "encodedBodySize": 12644,
+          "startTime": 1449,
+          "responseEnd": 1553.4000000059605,
+          "duration": 104.40000000596046,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 1,
+          "width": "320",
+          "transferSize": 12870,
+          "encodedBodySize": 12570,
+          "startTime": 1449.0999999940395,
+          "responseEnd": 1579.800000011921,
+          "duration": 130.7000000178814,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 2,
+          "width": "320",
+          "transferSize": 12215,
+          "encodedBodySize": 11915,
+          "startTime": 1449.2000000178814,
+          "responseEnd": 1579.4000000059605,
+          "duration": 130.19999998807907,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 3,
+          "width": "320",
+          "transferSize": 12762,
+          "encodedBodySize": 12462,
+          "startTime": 1449.2000000178814,
+          "responseEnd": 1600.9000000059605,
+          "duration": 151.69999998807907,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 4,
+          "width": "320",
+          "transferSize": 12857,
+          "encodedBodySize": 12557,
+          "startTime": 1449.2000000178814,
+          "responseEnd": 1616.0999999940395,
+          "duration": 166.89999997615814,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 6,
+          "width": "320",
+          "transferSize": 12328,
+          "encodedBodySize": 12028,
+          "startTime": 1449.4000000059605,
+          "responseEnd": 1678,
+          "duration": 228.59999999403954,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 5,
+          "width": "320",
+          "transferSize": 12264,
+          "encodedBodySize": 11964,
+          "startTime": 1449.4000000059605,
+          "responseEnd": 1686,
+          "duration": 236.59999999403954,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 7,
+          "width": "320",
+          "transferSize": 12582,
+          "encodedBodySize": 12282,
+          "startTime": 1449.5,
+          "responseEnd": 1662.9000000059605,
+          "duration": 213.40000000596046,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 8,
+          "width": "320",
+          "transferSize": 12327,
+          "encodedBodySize": 12027,
+          "startTime": 1449.5,
+          "responseEnd": 1692.9000000059605,
+          "duration": 243.40000000596046,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 9,
+          "width": "320",
+          "transferSize": 12764,
+          "encodedBodySize": 12464,
+          "startTime": 1449.5999999940395,
+          "responseEnd": 1724.800000011921,
+          "duration": 275.2000000178814,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 10,
+          "width": "320",
+          "transferSize": 12699,
+          "encodedBodySize": 12399,
+          "startTime": 1449.7000000178814,
+          "responseEnd": 1725.0999999940395,
+          "duration": 275.39999997615814,
+          "status": 200
+        },
+        {
+          "kind": "hero",
+          "index": 0,
+          "width": "1280",
+          "transferSize": 300,
+          "encodedBodySize": 313402,
+          "startTime": 1664.4000000059605,
+          "responseEnd": 1710,
+          "duration": 45.599999994039536,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 0,
+          "width": "320",
+          "transferSize": 300,
+          "encodedBodySize": 12644,
+          "startTime": 1798.0999999940395,
+          "responseEnd": 1863.800000011921,
+          "duration": 65.7000000178814,
+          "status": 200
+        }
+      ],
+      "reopenHeroMs": 313
+    },
+    {
+      "name": "mobile",
+      "viewport": 390,
+      "heroMs": 298.90000000596046,
+      "stillMs": 421,
+      "heroSize": [
+        768,
+        432
+      ],
+      "heroWidth": "768",
+      "stillSize": [
+        320,
+        180
+      ],
+      "stillWidth": "320",
+      "heroBytes": 86071,
+      "stillBytes": 63948,
+      "visibleImageBytes": 124400,
+      "totalImageBytes": 150019,
+      "visibleStills": [
+        0,
+        1,
+        2
+      ],
+      "stillRequestsAtFirstStill": 5,
+      "stillRequestsAt600": 5,
+      "statusesAt600": {
+        "200": 8
+      },
+      "detailJsonMs": 84.90000000596046,
+      "entries": [
+        {
+          "kind": "hero",
+          "index": 0,
+          "width": "768",
+          "transferSize": 85771,
+          "encodedBodySize": 85471,
+          "startTime": 1429.699999988079,
+          "responseEnd": 1516,
+          "duration": 86.30000001192093,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 0,
+          "width": "320",
+          "transferSize": 12944,
+          "encodedBodySize": 12644,
+          "startTime": 1458.300000011921,
+          "responseEnd": 1578.9000000059605,
+          "duration": 120.59999999403954,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 1,
+          "width": "320",
+          "transferSize": 12870,
+          "encodedBodySize": 12570,
+          "startTime": 1458.4000000059605,
+          "responseEnd": 1578.5,
+          "duration": 120.09999999403954,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 2,
+          "width": "320",
+          "transferSize": 12215,
+          "encodedBodySize": 11915,
+          "startTime": 1458.5,
+          "responseEnd": 1579,
+          "duration": 120.5,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 3,
+          "width": "320",
+          "transferSize": 12762,
+          "encodedBodySize": 12462,
+          "startTime": 1458.5999999940395,
+          "responseEnd": 1624.5999999940395,
+          "duration": 166,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 4,
+          "width": "320",
+          "transferSize": 12857,
+          "encodedBodySize": 12557,
+          "startTime": 1458.5999999940395,
+          "responseEnd": 1624.800000011921,
+          "duration": 166.2000000178814,
+          "status": 200
+        },
+        {
+          "kind": "hero",
+          "index": 0,
+          "width": "768",
+          "transferSize": 300,
+          "encodedBodySize": 85471,
+          "startTime": 1542.5999999940395,
+          "responseEnd": 1625.300000011921,
+          "duration": 82.7000000178814,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 0,
+          "width": "320",
+          "transferSize": 300,
+          "encodedBodySize": 12644,
+          "startTime": 1691.699999988079,
+          "responseEnd": 1749.5999999940395,
+          "duration": 57.900000005960464,
+          "status": 200
+        }
+      ],
+      "reopenHeroMs": 423.19999998807907
+    },
+    {
+      "name": "mobile",
+      "viewport": 390,
+      "heroMs": 311,
+      "stillMs": 435.69999998807907,
+      "heroSize": [
+        768,
+        432
+      ],
+      "heroWidth": "768",
+      "stillSize": [
+        320,
+        180
+      ],
+      "stillWidth": "320",
+      "heroBytes": 86071,
+      "stillBytes": 63948,
+      "visibleImageBytes": 124400,
+      "totalImageBytes": 150019,
+      "visibleStills": [
+        0,
+        1,
+        2
+      ],
+      "stillRequestsAtFirstStill": 5,
+      "stillRequestsAt600": 5,
+      "statusesAt600": {
+        "200": 8
+      },
+      "detailJsonMs": 68.90000000596046,
+      "entries": [
+        {
+          "kind": "hero",
+          "index": 0,
+          "width": "768",
+          "transferSize": 85771,
+          "encodedBodySize": 85471,
+          "startTime": 1436,
+          "responseEnd": 1516.4000000059605,
+          "duration": 80.40000000596046,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 0,
+          "width": "320",
+          "transferSize": 12944,
+          "encodedBodySize": 12644,
+          "startTime": 1463.300000011921,
+          "responseEnd": 1583,
+          "duration": 119.69999998807907,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 1,
+          "width": "320",
+          "transferSize": 12870,
+          "encodedBodySize": 12570,
+          "startTime": 1463.5,
+          "responseEnd": 1583.6000000238419,
+          "duration": 120.10000002384186,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 2,
+          "width": "320",
+          "transferSize": 12215,
+          "encodedBodySize": 11915,
+          "startTime": 1463.5,
+          "responseEnd": 1584.4000000059605,
+          "duration": 120.90000000596046,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 4,
+          "width": "320",
+          "transferSize": 12857,
+          "encodedBodySize": 12557,
+          "startTime": 1463.6000000238419,
+          "responseEnd": 1592.5,
+          "duration": 128.89999997615814,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 3,
+          "width": "320",
+          "transferSize": 12762,
+          "encodedBodySize": 12462,
+          "startTime": 1463.6000000238419,
+          "responseEnd": 1614.6000000238419,
+          "duration": 151,
+          "status": 200
+        },
+        {
+          "kind": "hero",
+          "index": 0,
+          "width": "768",
+          "transferSize": 300,
+          "encodedBodySize": 85471,
+          "startTime": 1545.300000011921,
+          "responseEnd": 1646.1000000238419,
+          "duration": 100.80000001192093,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 0,
+          "width": "320",
+          "transferSize": 300,
+          "encodedBodySize": 12644,
+          "startTime": 1712.2000000178814,
+          "responseEnd": 1772,
+          "duration": 59.79999998211861,
+          "status": 200
+        }
+      ],
+      "reopenHeroMs": 420
+    },
+    {
+      "name": "mobile",
+      "viewport": 390,
+      "heroMs": 268.80000001192093,
+      "stillMs": 389.80000001192093,
+      "heroSize": [
+        768,
+        432
+      ],
+      "heroWidth": "768",
+      "stillSize": [
+        320,
+        180
+      ],
+      "stillWidth": "320",
+      "heroBytes": 86071,
+      "stillBytes": 63948,
+      "visibleImageBytes": 124400,
+      "totalImageBytes": 150019,
+      "visibleStills": [
+        0,
+        1,
+        2
+      ],
+      "stillRequestsAtFirstStill": 5,
+      "stillRequestsAt600": 5,
+      "statusesAt600": {
+        "200": 8
+      },
+      "detailJsonMs": 110.40000000596046,
+      "entries": [
+        {
+          "kind": "hero",
+          "index": 0,
+          "width": "768",
+          "transferSize": 85771,
+          "encodedBodySize": 85471,
+          "startTime": 1426.5,
+          "responseEnd": 1513.4000000059605,
+          "duration": 86.90000000596046,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 0,
+          "width": "320",
+          "transferSize": 12944,
+          "encodedBodySize": 12644,
+          "startTime": 1447.0999999940395,
+          "responseEnd": 1542.5999999940395,
+          "duration": 95.5,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 1,
+          "width": "320",
+          "transferSize": 12870,
+          "encodedBodySize": 12570,
+          "startTime": 1447.199999988079,
+          "responseEnd": 1547.9000000059605,
+          "duration": 100.7000000178814,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 2,
+          "width": "320",
+          "transferSize": 12215,
+          "encodedBodySize": 11915,
+          "startTime": 1447.300000011921,
+          "responseEnd": 1559.0999999940395,
+          "duration": 111.7999999821186,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 3,
+          "width": "320",
+          "transferSize": 12762,
+          "encodedBodySize": 12462,
+          "startTime": 1447.4000000059605,
+          "responseEnd": 1598.800000011921,
+          "duration": 151.40000000596046,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 4,
+          "width": "320",
+          "transferSize": 12857,
+          "encodedBodySize": 12557,
+          "startTime": 1447.4000000059605,
+          "responseEnd": 1620.800000011921,
+          "duration": 173.40000000596046,
+          "status": 200
+        },
+        {
+          "kind": "hero",
+          "index": 0,
+          "width": "768",
+          "transferSize": 300,
+          "encodedBodySize": 85471,
+          "startTime": 1545.0999999940395,
+          "responseEnd": 1591.5,
+          "duration": 46.400000005960464,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 0,
+          "width": "320",
+          "transferSize": 300,
+          "encodedBodySize": 12644,
+          "startTime": 1662.0999999940395,
+          "responseEnd": 1714.800000011921,
+          "duration": 52.70000001788139,
+          "status": 200
+        }
+      ],
+      "reopenHeroMs": 308.30000001192093
+    },
+    {
+      "name": "mobile",
+      "viewport": 390,
+      "heroMs": 277.40000000596046,
+      "stillMs": 406.7000000178814,
+      "heroSize": [
+        768,
+        432
+      ],
+      "heroWidth": "768",
+      "stillSize": [
+        320,
+        180
+      ],
+      "stillWidth": "320",
+      "heroBytes": 86071,
+      "stillBytes": 63948,
+      "visibleImageBytes": 124400,
+      "totalImageBytes": 150019,
+      "visibleStills": [
+        0,
+        1,
+        2
+      ],
+      "stillRequestsAtFirstStill": 5,
+      "stillRequestsAt600": 5,
+      "statusesAt600": {
+        "200": 8
+      },
+      "detailJsonMs": 52,
+      "entries": [
+        {
+          "kind": "hero",
+          "index": 0,
+          "width": "768",
+          "transferSize": 85771,
+          "encodedBodySize": 85471,
+          "startTime": 1435.800000011921,
+          "responseEnd": 1521.5999999940395,
+          "duration": 85.7999999821186,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 0,
+          "width": "320",
+          "transferSize": 12944,
+          "encodedBodySize": 12644,
+          "startTime": 1461.5,
+          "responseEnd": 1568.4000000059605,
+          "duration": 106.90000000596046,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 1,
+          "width": "320",
+          "transferSize": 12870,
+          "encodedBodySize": 12570,
+          "startTime": 1461.5999999940395,
+          "responseEnd": 1573.699999988079,
+          "duration": 112.09999999403954,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 2,
+          "width": "320",
+          "transferSize": 12215,
+          "encodedBodySize": 11915,
+          "startTime": 1461.699999988079,
+          "responseEnd": 1584,
+          "duration": 122.30000001192093,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 3,
+          "width": "320",
+          "transferSize": 12762,
+          "encodedBodySize": 12462,
+          "startTime": 1461.699999988079,
+          "responseEnd": 1615.199999988079,
+          "duration": 153.5,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 4,
+          "width": "320",
+          "transferSize": 12857,
+          "encodedBodySize": 12557,
+          "startTime": 1461.800000011921,
+          "responseEnd": 1630.300000011921,
+          "duration": 168.5,
+          "status": 200
+        },
+        {
+          "kind": "hero",
+          "index": 0,
+          "width": "768",
+          "transferSize": 300,
+          "encodedBodySize": 85471,
+          "startTime": 1545,
+          "responseEnd": 1610.4000000059605,
+          "duration": 65.40000000596046,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 0,
+          "width": "320",
+          "transferSize": 300,
+          "encodedBodySize": 12644,
+          "startTime": 1678.0999999940395,
+          "responseEnd": 1741.199999988079,
+          "duration": 63.099999994039536,
+          "status": 200
+        }
+      ],
+      "reopenHeroMs": 314.59999999403954
+    },
+    {
+      "name": "mobile",
+      "viewport": 390,
+      "heroMs": 267.69999998807907,
+      "stillMs": 402.7999999821186,
+      "heroSize": [
+        768,
+        432
+      ],
+      "heroWidth": "768",
+      "stillSize": [
+        320,
+        180
+      ],
+      "stillWidth": "320",
+      "heroBytes": 86071,
+      "stillBytes": 63948,
+      "visibleImageBytes": 124400,
+      "totalImageBytes": 150019,
+      "visibleStills": [
+        0,
+        1,
+        2
+      ],
+      "stillRequestsAtFirstStill": 5,
+      "stillRequestsAt600": 5,
+      "statusesAt600": {
+        "200": 8
+      },
+      "detailJsonMs": 135.5,
+      "entries": [
+        {
+          "kind": "hero",
+          "index": 0,
+          "width": "768",
+          "transferSize": 85771,
+          "encodedBodySize": 85471,
+          "startTime": 1444.0999999940395,
+          "responseEnd": 1528.3999999761581,
+          "duration": 84.2999999821186,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 0,
+          "width": "320",
+          "transferSize": 12944,
+          "encodedBodySize": 12644,
+          "startTime": 1461.199999988079,
+          "responseEnd": 1554.0999999940395,
+          "duration": 92.90000000596046,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 1,
+          "width": "320",
+          "transferSize": 12870,
+          "encodedBodySize": 12570,
+          "startTime": 1461.2999999821186,
+          "responseEnd": 1559.8999999761581,
+          "duration": 98.59999999403954,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 2,
+          "width": "320",
+          "transferSize": 12215,
+          "encodedBodySize": 11915,
+          "startTime": 1461.3999999761581,
+          "responseEnd": 1574.699999988079,
+          "duration": 113.30000001192093,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 3,
+          "width": "320",
+          "transferSize": 12762,
+          "encodedBodySize": 12462,
+          "startTime": 1461.5999999940395,
+          "responseEnd": 1622.5,
+          "duration": 160.90000000596046,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 4,
+          "width": "320",
+          "transferSize": 12857,
+          "encodedBodySize": 12557,
+          "startTime": 1461.5999999940395,
+          "responseEnd": 1622.699999988079,
+          "duration": 161.09999999403954,
+          "status": 200
+        },
+        {
+          "kind": "hero",
+          "index": 0,
+          "width": "768",
+          "transferSize": 300,
+          "encodedBodySize": 85471,
+          "startTime": 1561.0999999940395,
+          "responseEnd": 1609.0999999940395,
+          "duration": 48,
+          "status": 200
+        },
+        {
+          "kind": "still",
+          "index": 0,
+          "width": "320",
+          "transferSize": 300,
+          "encodedBodySize": 12644,
+          "startTime": 1694.2999999821186,
+          "responseEnd": 1746.3999999761581,
+          "duration": 52.099999994039536,
+          "status": 200
+        }
+      ],
+      "reopenHeroMs": 310.5
+    }
+  ],
+  "summaries": {
+    "desktop": {
+      "heroMs": 396,
+      "stillMs": 542,
+      "reopenHeroMs": 420.2999999821186,
+      "heroBytes": 314002,
+      "stillBytes": 138912,
+      "visibleImageBytes": 402542,
+      "totalImageBytes": 452914,
+      "stillRequestsAtFirstStill": 11,
+      "stillRequestsAt600": 11,
+      "detailJsonMs": 129.5,
+      "heroWidth": "1280",
+      "stillWidth": "320",
+      "heroSize": [
+        1280,
+        720
+      ],
+      "stillSize": [
+        320,
+        180
+      ],
+      "visibleStills": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "statusesAt600": {
+        "200": 14
+      },
+      "heroMsRange": [
+        381.69999998807907,
+        412.19999998807907
+      ],
+      "stillMsRange": [
+        527,
+        547.9000000059605
+      ]
+    },
+    "mobile": {
+      "heroMs": 277.40000000596046,
+      "stillMs": 406.7000000178814,
+      "reopenHeroMs": 314.59999999403954,
+      "heroBytes": 86071,
+      "stillBytes": 63948,
+      "visibleImageBytes": 124400,
+      "totalImageBytes": 150019,
+      "stillRequestsAtFirstStill": 5,
+      "stillRequestsAt600": 5,
+      "detailJsonMs": 84.90000000596046,
+      "heroWidth": "768",
+      "stillWidth": "320",
+      "heroSize": [
+        768,
+        432
+      ],
+      "stillSize": [
+        320,
+        180
+      ],
+      "visibleStills": [
+        0,
+        1,
+        2
+      ],
+      "statusesAt600": {
+        "200": 8
+      },
+      "heroMsRange": [
+        267.69999998807907,
+        311
+      ],
+      "stillMsRange": [
+        389.80000001192093,
+        435.69999998807907
+      ]
+    }
+  }
+}

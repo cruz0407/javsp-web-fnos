@@ -1522,23 +1522,31 @@ def task_cover(task_id: str, index: int, request: Request, thumbnail: bool = Fal
 
 
 @app.get("/api/tasks/{task_id}/fanart/{index:int}")
-def task_fanart(task_id: str, index: int, request: Request, _: dict = Depends(current_user)) -> Response:
+def task_fanart(task_id: str, index: int, request: Request, width: int | None = Query(None, ge=64, le=2560),
+                _: dict = Depends(current_user)) -> Response:
     if task_id.startswith('media-'):
         return _media_image_response(task_id, 'fanart', index, request)
     path = get_fanart_path(task_id, index)
     if not path or not path.is_file():
         raise HTTPException(status_code=404, detail="剧照不存在")
-    return image_response(path, request)
+    try:
+        return image_response(path, request, width=width)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="图片尺寸无效") from exc
 
 
 @app.get("/api/tasks/{task_id}/backdrop")
-def task_backdrop(task_id: str, request: Request, _: dict = Depends(current_user)) -> Response:
+def task_backdrop(task_id: str, request: Request, width: int | None = Query(None, ge=64, le=2560),
+                  _: dict = Depends(current_user)) -> Response:
     if task_id.startswith('media-'):
         return _media_image_response(task_id, 'fanart', 0, request)
     path = get_backdrop_path(task_id)
     if not path:
         raise HTTPException(status_code=404, detail="背景图不存在")
-    return image_response(path, request)
+    try:
+        return image_response(path, request, width=width)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="图片尺寸无效") from exc
 
 
 def _folder_key(value) -> str:

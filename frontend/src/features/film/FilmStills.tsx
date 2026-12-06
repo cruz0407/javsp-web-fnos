@@ -3,8 +3,12 @@ import { useMutation } from '@tanstack/react-query';
 import { ChevronDown, ChevronUp, LoaderCircle } from 'lucide-react';
 import { errorMessage, post, taskUrl } from '../../api';
 import type { Task } from '../../types';
-import { Artwork, Button, Modal, artwork } from '../../ui';
+import { Artwork, Button, Modal, artwork, artworkSrcSet } from '../../ui';
 import { stillCount, stillPreviewLimit, stillTitle, stepStill, visibleStillCount } from './stills';
+
+const stillWidths = [320, 480] as const;
+const filmStillSizes = '(max-width: 700px) 144px, 160px';
+const gridStillSizes = '(max-width: 700px) calc(50vw - 16px), 260px';
 
 function StillImage({ src, alt }: { src: string; alt: string }) {
   const [loading, setLoading] = useState(true);
@@ -23,6 +27,8 @@ export function FilmStills({ task, refresh, plain = false, showAll = false, retr
   const count = stillCount(task);
   const [still, setStill] = useState<number>();
   const [expanded, setExpanded] = useState(false);
+  const [loaded, setLoaded] = useState<Set<number>>(() => new Set());
+  const scroller = useRef<HTMLDivElement | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const wasOpen = useRef(false);
   const headingId = useId();
@@ -32,6 +38,33 @@ export function FilmStills({ task, refresh, plain = false, showAll = false, retr
   // showAll renders every still in the existing horizontal scroller: no expander, no retry entry.
   const shown = showAll ? count : visibleStillCount(count, expanded, limit);
   const canRetry = allowRetry && !showAll;
+
+  useEffect(() => { setLoaded(previous => previous.size ? new Set() : previous); }, [task.id]);
+
+  // Load thumbnails only for cards inside the scroller plus one neighbouring
+  // screen, so off-screen stills do not take bandwidth from the visible batch.
+  useEffect(() => {
+    // Only the film-detail horizontal scroller gets a window; task-detail grids
+    // keep their existing eager batch of at most eight stills.
+    if (!showAll) return;
+    const root = scroller.current;
+    if (!root) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setLoaded(new Set(Array.from({ length: shown }, (_, index) => index)));
+      return;
+    }
+    const observer = new IntersectionObserver(entries => {
+      const arrived = entries.flatMap(entry => entry.isIntersecting
+        ? [Number((entry.target as HTMLElement).dataset.stillIndex)] : []).filter(Number.isFinite);
+      if (!arrived.length) return;
+      setLoaded(previous => {
+        if (arrived.every(index => previous.has(index))) return previous;
+        return new Set([...previous, ...arrived]);
+      });
+    }, { root, rootMargin: '0px 100%', threshold: 0 });
+    root.querySelectorAll<HTMLElement>('[data-still-index]').forEach(card => observer.observe(card));
+    return () => observer.disconnect();
+  }, [count, showAll, shown, task.id]);
 
   useEffect(() => {
     if (still === undefined) {
@@ -67,11 +100,13 @@ export function FilmStills({ task, refresh, plain = false, showAll = false, retr
   return <section className={plain ? 'gallery' : 'panel gallery'} aria-labelledby={headingId}>
     <div className="section-heading"><h2 id={headingId}>剧照</h2><span>{count} 张</span></div>
     {count ? <>
-      <div className="stills" id={gridId}>
+      <div className="stills" id={gridId} ref={scroller}>
         {Array.from({ length: shown }, (_, index) => <button type="button" className="still" key={index}
-          aria-label={`查看${stillTitle(index, count)}`} aria-haspopup="dialog"
+          data-still-index={index} aria-label={`查看${stillTitle(index, count)}`} aria-haspopup="dialog"
           onClick={event => openStill(index, event.currentTarget)}>
-          <Artwork src={artwork(task, 'fanart', index)} alt={stillTitle(index, count)} />
+          {(!showAll || loaded.has(index)) ? <Artwork src={artwork(task, 'fanart', index, false, stillWidths[0])}
+            srcSet={artworkSrcSet(task, 'fanart', index, stillWidths)} sizes={showAll ? filmStillSizes : gridStillSizes}
+            alt={stillTitle(index, count)} /> : <span className="still-pending" aria-hidden />}
           <span className="still-number" aria-hidden>{index + 1} / {count}</span>
         </button>)}
       </div>
