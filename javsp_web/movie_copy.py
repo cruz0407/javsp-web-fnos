@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import html
 import re
-from types import SimpleNamespace
 from urllib.parse import quote
 
 import requests
@@ -264,7 +263,7 @@ def _apply_original(info, original: dict) -> dict[str, bool]:
     return applied
 
 
-def apply_to_info(info, code: str, network: dict | None = None, translate: bool = False) -> dict:
+def apply_to_info(info, code: str, network: dict | None = None, translate: bool = False, engines=None) -> dict:
     """Apply DMM/FANZA copy during a scrape without failing the movie on errors.
 
     Returns a compact, credential-free result for task progress and logs.
@@ -294,13 +293,24 @@ def apply_to_info(info, code: str, network: dict | None = None, translate: bool 
         return result
     if not applied:
         return {**result, "status": "skipped", "error": "没有可翻译的日文文案。"}
-    from . import ai, ai_translate
+    from . import copy_translate
 
-    fields = SimpleNamespace(title=bool(applied.get("title")), plot=bool(applied.get("plot")))
+    fields = {name: original.get(name) for name in applied if isinstance(original.get(name), str) and original.get(name).strip()}
+    chain = engines if engines is not None else copy_translate.DEFAULT_ENGINES
     try:
-        ai_translate.translate_movie(info, fields)
-    except ai.AIError as exc:
-        return {**result, "status": "translation_failed", "error": str(exc)}
+        translated, error, used = copy_translate.translate_values_with_engines(
+            code, getattr(info, 'actress', None) or [], fields, chain)
     except Exception:
         return {**result, "status": "translation_failed", "error": TRANSLATION_FAILED}
-    return {**result, "status": "translated", "translated": True}
+    if not translated:
+        return {**result, "status": "translation_failed", "error": error or TRANSLATION_FAILED}
+    for name, value in translated.items():
+        if name == 'title':
+            if getattr(info, 'ori_title', None) is None:
+                info.ori_title = str(original.get('title') or '')
+            info.title = value
+        elif name == 'plot':
+            if not hasattr(info, 'ori_plot'):
+                info.ori_plot = str(original.get('plot') or '')
+            info.plot = value
+    return {**result, "status": "translated", "translated": True, "error": error, "translation_engine": used}

@@ -6,7 +6,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import ai, ai_translate, media, movie_copy, tasks
+from . import copy_translate, media, movie_copy, tasks
 from .auth import current_user
 
 router = APIRouter()
@@ -60,15 +60,20 @@ def fetch_copy(task_id: str, body: CopyFetchBody, _: dict = Depends(current_user
         result = movie_copy.fetch_copy(code, str(item.get("preset_id") or "default"))
     except movie_copy.CopyError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    result.update(translated=None, translation_error="", existing=_existing(item, meta))
+    engines = copy_translate.engines_for_item(item)
+    result.update(translated=None, translation_error="", translation_engine="",
+                  translation_engines=[str(engine.get("name") or "") for engine in engines],
+                  existing=_existing(item, meta))
     if body.translate:
         try:
-            result["translated"] = ai_translate.translate_values(code, _actress(meta), result["original"])
-        except ai.AIError as exc:
-            result["translation_error"] = str(exc)
+            translated, error, used = copy_translate.translate_values_with_engines(
+                code, _actress(meta), result["original"], engines)
+            result["translated"] = translated
+            result["translation_error"] = error
+            result["translation_engine"] = used
         except Exception:
             logging.exception('影片文案翻译失败')
-            result["translation_error"] = "翻译服务处理失败，请检查 AI 接入设置或查看服务日志"
+            result["translation_error"] = "翻译服务处理失败，请查看服务日志"
     return result
 
 

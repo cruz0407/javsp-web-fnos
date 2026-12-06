@@ -348,6 +348,7 @@ class MultipartTests(unittest.TestCase):
         Image.new('RGB', (20, 20), 'blue').save(image_source)
         movie.info.preview_pics = [str(image_source)]
         self.data['translator']['engine'] = None
+        self.data['translator']['translation_engines'] = []
         self.data['summarizer']['cover']['sakura_fallback'] = False
         self.data['summarizer']['extra_fanarts']['enabled'] = True
         self.data['summarizer']['move_files'] = True

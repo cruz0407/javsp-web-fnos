@@ -9,7 +9,7 @@ const output = process.env.NEXT_LIBRARY_COPY_SCREENSHOTS && path.resolve(root, p
 const sizing = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } };
 const filmId = 'indexed-shkd916';
 const original = { title: '濃密な接吻とSEX', plot: '濃密な接吻とSEXの紹介' };
-const translationError = '未启用 AI 刮削。请在系统设置中开启，或在当前预设中取消 AI 翻译';
+const translationError = '标题：google: 请求超时；简介：mymemory: 服务不可用';
 
 async function start(port) {
   const url = `http://127.0.0.1:${port}`;
@@ -107,7 +107,8 @@ async function verify(browser, live, size, viewport) {
     await page.getByLabel('同时翻译为中文').check();
     const alert = page.getByRole('alert');
     await alert.waitFor();
-    assert.match(await alert.textContent(), /未启用 AI 刮削/);
+    assert.match(await alert.textContent(), /google/);
+    assert.match(await alert.textContent(), /mymemory/);
     await page.getByRole('button', { name: '重试翻译' }).waitFor();
     await page.getByRole('button', { name: '保存日文原文' }).waitFor();
     await shot(page, size, 'translation-error');

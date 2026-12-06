@@ -619,8 +619,12 @@ def RunNormalMode(all_movies, backfill=None):
             'proxy_server': str(Cfg().network.proxy_server) if Cfg().network.proxy_server else None,
             'timeout': timeout.total_seconds() if hasattr(timeout, 'total_seconds') else timeout,
         }
+        engines = getattr(Cfg().translator, 'translation_engines', None)
+        if engines is None:
+            engine = getattr(Cfg().translator, 'engine', None)
+            engines = [engine] if engine is not None else []
         return movie_copy.apply_to_info(info, info.dvdid or info.cid,
-                                        network=network, translate=copy_translate)
+                                        network=network, translate=copy_translate, engines=engines)
 
     def apply_manual_copy(info, copy_result=None):
         if not os.environ.get('JAVSP_WEB_DATA_DIR'):
@@ -751,8 +755,12 @@ def RunNormalMode(all_movies, backfill=None):
     copy_config = getattr(Cfg(), 'copywriting', None)
     copy_enabled = bool(getattr(copy_config, 'fetch', False))
     copy_translate = bool(getattr(copy_config, 'translate', False))
+    translator_engines = getattr(Cfg().translator, 'translation_engines', None)
+    if translator_engines is None:
+        engine = getattr(Cfg().translator, 'engine', None)
+        translator_engines = [engine] if engine is not None else []
     translation_enabled = bool(
-        getattr(Cfg().translator, 'ai_enabled', False) or Cfg().translator.engine
+        getattr(Cfg().translator, 'ai_enabled', False) or translator_engines
     ) and not (copy_enabled and copy_translate)
     total_step = 6
     if copy_enabled:
@@ -833,6 +841,8 @@ def RunNormalMode(all_movies, backfill=None):
                     logger.warning('DMM/FANZA 文案抓取失败，保留原有资料并继续：%s', copy_result.get('error'))
                 elif copy_result.get('status') == 'translation_failed':
                     logger.warning('影片文案翻译失败，保留日文原文并继续：%s', copy_result.get('error'))
+                elif copy_result.get('error'):
+                    logger.warning('部分影片文案翻译失败，保留对应日文：%s', copy_result.get('error'))
                 check_step(True)
 
             web_job = bool(os.environ.get('JAVSP_WEB_DATA_DIR'))

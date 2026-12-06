@@ -88,7 +88,10 @@ async function verify(browser, live, size, viewport) {
     assert.equal(yamlResponse.status(), 200);
     yamlId = (await yamlResponse.json()).id;
     const formResponse = await request.post(`${live.url}/api/presets`, {
-      data: { name: formName, mode: 'form', form: { network: { retry: 6 }, crawler: { future_form_key: 'keep-form' }, summarizer: { move_files: false } }, task_concurrency: 2 },
+      data: { name: formName, mode: 'form', form: {
+        network: { retry: 6 }, crawler: { future_form_key: 'keep-form' }, summarizer: { move_files: false },
+        translator: { translation_engines: [{ name: 'google' }, { name: 'mymemory' }] },
+      }, task_concurrency: 2 },
     });
     assert.equal(formResponse.status(), 200);
     formId = (await formResponse.json()).id;
@@ -163,6 +166,29 @@ async function verify(browser, live, size, viewport) {
     await scrollTo(page.locator('.preset-crawler-group').first());
     await shot('preset-crawler');
 
+    await page.getByRole('button', { name: '翻译器', exact: true }).click();
+    await page.locator('.preset-engine-row').first().waitFor();
+    assert.equal(await page.locator('.preset-engine-row').count(), 2);
+    assert.equal(await page.locator('.preset-engine-row select').first().inputValue(), 'google');
+    await page.getByRole('button', { name: '上移第 2 个翻译引擎' }).click();
+    assert.equal(await page.locator('.preset-engine-row select').first().inputValue(), 'mymemory');
+    await page.getByLabel('要添加的翻译引擎').selectOption('google');
+    await page.getByRole('button', { name: '添加引擎', exact: true }).click();
+    assert.equal(await page.locator('.preset-engine-row').count(), 3);
+    await page.getByRole('button', { name: '保存预设', exact: true }).click();
+    await page.getByText('预设已保存。').waitFor();
+    let chainSaved = (await (await request.get(`${live.url}/api/presets`)).json()).find(item => item.id === formId);
+    assert.deepEqual(chainSaved.form.translator.translation_engines.map(engine => engine.name),
+      ['mymemory', 'google', 'google']);
+    await scrollTo(page.locator('.preset-engine-chain'));
+    await shot('preset-translator-chain');
+    await page.getByRole('button', { name: '删除第 3 个翻译引擎' }).click();
+    await page.getByRole('button', { name: '保存预设', exact: true }).click();
+    await page.getByText('预设已保存。').waitFor();
+    chainSaved = (await (await request.get(`${live.url}/api/presets`)).json()).find(item => item.id === formId);
+    assert.deepEqual(chainSaved.form.translator.translation_engines.map(engine => engine.name),
+      ['mymemory', 'google']);
+
     await page.getByRole('button', { name: '影片文案', exact: true }).click();
     const fetchCopy = page.getByLabel('抓取日文标题与简介');
     const translateCopy = page.getByLabel('翻译为简体中文');
@@ -200,7 +226,7 @@ async function verify(browser, live, size, viewport) {
     assert.equal(await page.getByLabel('配置来源').isDisabled(), true);
     await shot('preset-readonly');
     assert.deepEqual(errors, []);
-    console.log(`${size}: preset form, legacy YAML, unknown keys, validation, switching, media types, crawlers, YAML and read-only passed`);
+    console.log(`${size}: preset form, legacy YAML, unknown keys, validation, switching, media types, crawlers, translation chain, YAML and read-only passed`);
   } finally {
     if (yamlId) await request.delete(`${live.url}/api/presets/${encodeURIComponent(yamlId)}`).catch(() => undefined);
     if (formId) await request.delete(`${live.url}/api/presets/${encodeURIComponent(formId)}`).catch(() => undefined);

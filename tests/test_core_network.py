@@ -177,10 +177,13 @@ class TranslationTests(unittest.TestCase):
             calls.append(params['q'])
             return response(b'{"responseStatus":200,"responseData":{"translatedText":"ok"}}')
 
+        engines = [translation.GoogleTranslateEngine(name='google'), SimpleNamespace(name='mymemory')]
         with patch.object(translation, 'google_trans', return_value={'error_code': 429, 'error_msg': 'limited'}), \
              patch.object(translation.requests, 'get', side_effect=get):
-            result = translation.translate(source, translation.GoogleTranslateEngine(name='google'))
-        self.assertEqual(result, {'trans': 'okok'})
+            result, attempts = translation.translate_with_engines(source, engines)
+        self.assertEqual(result['trans'], 'okok')
+        self.assertEqual(result['engine'], 'mymemory')
+        self.assertEqual([item['engine'] for item in attempts], ['google'])
         self.assertEqual(''.join(calls), source)
 
     def test_every_translation_backend_sets_timeout(self):

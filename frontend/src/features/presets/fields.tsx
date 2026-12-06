@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Plus, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import { Button } from '../../ui';
 import type { FieldDef } from './model';
 import { NAMING_VARIABLES, PROXY_SITES, asRecord, asStringList } from './model';
@@ -334,33 +334,79 @@ const ENGINE_FIELDS: Record<string, { key: string; label: string; type?: string;
   ],
 };
 
-export function TranslatorEngineEditor({ engine, aiEnabled, disabled, errors, onChange }: {
-  engine: unknown; aiEnabled: boolean; disabled: boolean; errors: Record<string, string>; onChange: (value: Record<string, unknown> | null) => void;
+const ENGINE_ADD_OPTIONS = ENGINE_OPTIONS.filter(option => option.value);
+const ENGINE_LABELS = Object.fromEntries(ENGINE_OPTIONS.map(option => [option.value, option.label]));
+
+export function TranslatorEnginesEditor({ engines, aiEnabled, disabled, errors, onChange }: {
+  engines: unknown; aiEnabled: boolean; disabled: boolean; errors: Record<string, string>; onChange: (value: Record<string, unknown>[]) => void;
 }) {
-  const current = asRecord(engine);
-  const name = String(current.name ?? '');
-  const fields = ENGINE_FIELDS[name] ?? [];
+  const list = Array.isArray(engines) ? engines.map(asRecord) : [];
   const locked = disabled || aiEnabled;
+  const [addName, setAddName] = useState('google');
+
+  function patch(index: number, next: Record<string, unknown>) {
+    onChange(list.map((engine, position) => position === index ? next : engine));
+  }
+  function move(index: number, delta: number) {
+    const target = index + delta;
+    if (target < 0 || target >= list.length) return;
+    const next = [...list];
+    [next[index], next[target]] = [next[target], next[index]];
+    onChange(next);
+  }
+  function remove(index: number) {
+    onChange(list.filter((_, position) => position !== index));
+  }
+  function add() {
+    onChange([...list, { name: addName }]);
+  }
+
   return <div className="preset-custom-block">
-    <div className="preset-custom-head"><div><h4>翻译引擎</h4><p>选择翻译服务并填写凭据；启用 AI 翻译时不会使用这里。</p></div></div>
-    <div className="preset-fields">
-      <label className="preset-field">
-        <span>翻译引擎</span>
-        <select value={name} disabled={locked} onChange={event => onChange(event.target.value ? { name: event.target.value } : null)}>
-          {ENGINE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-          {name && !ENGINE_OPTIONS.some(option => option.value === name) && <option value={name}>{name}（当前值）</option>}
-        </select>
-        {errors['translator.engine.name'] && <span className="preset-field-error" role="alert">{errors['translator.engine.name']}</span>}
-      </label>
-      {fields.map(field => <label className={`preset-field${errors[`translator.engine.${field.key}`] ? ' preset-invalid' : ''}`} key={field.key}>
-        <span>{field.label}</span>
-        <input type={field.type ?? 'text'} value={String(current[field.key] ?? '')} disabled={locked} placeholder={field.placeholder}
-          autoComplete="off" onChange={event => onChange({ ...current, [field.key]: event.target.value })} />
-        {errors[`translator.engine.${field.key}`] && <span className="preset-field-error" role="alert">{errors[`translator.engine.${field.key}`]}</span>}
-      </label>)}
-    </div>
-    {aiEnabled && <p className="preset-help">AI 翻译已启用，下方引擎设置暂不生效。</p>}
-    {errors['translator.engine'] && <p className="preset-field-error" role="alert">{errors['translator.engine']}</p>}
+    <div className="preset-custom-head"><div><h4>翻译引擎梯队</h4>
+      <p>按从上到下的顺序尝试；超时、报错、空或无效译文时才降级到下一项。</p></div></div>
+    {list.length ? <div className="preset-engine-chain">{list.map((engine, index) => {
+      const name = String(engine.name ?? '');
+      const prefix = `translator.translation_engines.${index}`;
+      const fields = ENGINE_FIELDS[name] ?? [];
+      return <article className={`preset-engine-row${errors[prefix] || errors[`${prefix}.name`] ? ' preset-invalid' : ''}`} key={`${name || 'empty'}-${index}`}>
+        <header className="preset-engine-head">
+          <div><strong>#{index + 1} {index === 0 ? '首选' : index === list.length - 1 ? '最后备选' : '备选'}</strong>
+            <small>{ENGINE_LABELS[name] ?? name ?? '未选择引擎'}</small></div>
+          <div className="preset-engine-actions">
+            <Button className="preset-icon-button" aria-label={`上移第 ${index + 1} 个翻译引擎`} disabled={locked || index === 0} onClick={() => move(index, -1)}><ArrowUp size={14} aria-hidden /></Button>
+            <Button className="preset-icon-button" aria-label={`下移第 ${index + 1} 个翻译引擎`} disabled={locked || index === list.length - 1} onClick={() => move(index, 1)}><ArrowDown size={14} aria-hidden /></Button>
+            <Button className="preset-icon-button" aria-label={`删除第 ${index + 1} 个翻译引擎`} disabled={locked} onClick={() => remove(index)}><Trash2 size={14} aria-hidden /></Button>
+          </div>
+        </header>
+        <div className="preset-fields">
+          <label className={`preset-field${errors[`${prefix}.name`] ? ' preset-invalid' : ''}`}>
+            <span>翻译引擎</span>
+            <select value={name} disabled={locked} onChange={event => {
+              const next = event.target.value;
+              if (next !== name) patch(index, { name: next });
+            }}>
+              {ENGINE_ADD_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+              {name && !ENGINE_ADD_OPTIONS.some(option => option.value === name) && <option value={name}>{name}（当前值）</option>}
+            </select>
+            {errors[`${prefix}.name`] && <span className="preset-field-error" role="alert">{errors[`${prefix}.name`]}</span>}
+          </label>
+          {fields.map(field => <label className={`preset-field${errors[`${prefix}.${field.key}`] ? ' preset-invalid' : ''}`} key={field.key}>
+            <span>{field.label}</span>
+            <input type={field.type ?? 'text'} value={String(engine[field.key] ?? '')} disabled={locked} placeholder={field.placeholder}
+              autoComplete="off" onChange={event => patch(index, { ...engine, [field.key]: event.target.value })} />
+            {errors[`${prefix}.${field.key}`] && <span className="preset-field-error" role="alert">{errors[`${prefix}.${field.key}`]}</span>}
+          </label>)}
+        </div>
+      </article>;
+    })}</div> : <p className="notice">未配置翻译引擎；未启用 AI 翻译时不会翻译。</p>}
+    {!locked && <div className="preset-engine-add">
+      <select aria-label="要添加的翻译引擎" value={addName} onChange={event => setAddName(event.target.value)}>
+        {ENGINE_ADD_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+      <Button onClick={add}><Plus size={14} aria-hidden />添加引擎</Button>
+    </div>}
+    {aiEnabled && <p className="preset-help">AI 翻译已启用，下方引擎梯队暂不生效。</p>}
+    {errors['translator.translation_engines'] && <p className="preset-field-error" role="alert">{errors['translator.translation_engines']}</p>}
   </div>;
 }
 

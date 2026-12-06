@@ -1,9 +1,11 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
+const { mkdir } = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '../frontend/node_modules/playwright');
 
 const root = path.resolve(__dirname, '..');
+const output = process.env.NEXT_FILM_COPY_SCREENSHOTS && path.resolve(root, process.env.NEXT_FILM_COPY_SCREENSHOTS);
 const sizing = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } };
 const original = { title: '日本語タイトル', plot: '日本語の紹介文です。' };
 const translated = { title: '中文标题', plot: '中文简介内容。' };
@@ -75,6 +77,12 @@ async function noOverflow(page, size, label) {
   assert.ok(dialog && dialog.width <= sizing[size].width, `${size} ${label}: dialog fits viewport`);
 }
 
+async function shot(page, name) {
+  if (!output) return;
+  await mkdir(output, { recursive: true });
+  await page.screenshot({ path: path.join(output, name), fullPage: true, animations: 'disabled' });
+}
+
 async function expectField(page, field, value) {
   await page.waitForFunction(([name, expected]) => {
     const node = document.querySelector(`.film-copy-field[data-field=${name}] span span`);
@@ -100,6 +108,7 @@ async function desktop(browser, url) {
     const originals = await page.locator('.film-copy-original dd').allTextContents();
     assert.deepEqual(originals.map(value => value.trim()), [original.title, original.plot]);
     await noOverflow(page, 'desktop', 'translated');
+    await shot(page, 'desktop-translated-preview.png');
 
     const [response] = await Promise.all([
       page.waitForResponse(value => value.url().endsWith('/api/tasks/preview-002/copy')
@@ -143,6 +152,7 @@ async function mobile(browser, url) {
     await page.getByLabel('同时翻译为中文').check();
     await expectField(page, 'plot', translated.plot);
     await noOverflow(page, 'mobile', 'translated');
+    await shot(page, 'mobile-translated-preview.png');
     await page.getByRole('button', { name: '取消' }).click();
     await page.locator('dialog.film-copy-dialog').waitFor({ state: 'detached' });
     assert.deepEqual(errors, []);

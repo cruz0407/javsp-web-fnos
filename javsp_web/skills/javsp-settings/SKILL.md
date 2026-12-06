@@ -26,7 +26,7 @@ description: 为 JavSP WEB 更改刮削预设、创建预设和定时刮削规�
 
 AI 总开关：管理员在“系统设置 → AI 接入”打开“启用 AI 刮削”，开放对话、预设 AI 刮削和翻译能力。内置助手没有修改模型连接或总开关的工具，不能通过改预设代替开启系统能力。
 
-AI 翻译：在当前预设的“翻译器”中设置 `translator.ai_enabled=true`，翻译范围沿用 `translator.fields.title` 和 `translator.fields.plot`。无需开启该预设的 AI 刮削或联网搜索。仅合并用户要求的翻译字段，保留原 `translator.engine`。AI 与该引擎二选一：选择 AI 后，系统 AI 关闭或翻译失败都应报错，不得切换引擎；用户取消预设 AI 翻译后才使用所选引擎，引擎为“不翻译”时跳过翻译。
+AI 翻译：在当前预设的“翻译器”中设置 `translator.ai_enabled=true`，翻译范围沿用 `translator.fields.title` 和 `translator.fields.plot`。无需开启该预设的 AI 刮削或联网搜索。仅合并用户要求的翻译字段，保留原 `translator.translation_engines` 梯队（旧预设可能仍有 `translator.engine`）。AI 与梯队二选一：选择 AI 后，系统 AI 关闭或翻译失败都应报错，不得切换引擎；用户取消预设 AI 翻译后才按梯队顺序尝试，数组为空时跳过翻译。
 
 预设 AI 刮削：`crawler.ai_enabled=true` 允许该预设用 AI 查找资料；`crawler.ai_fallback_only=true` 表示先运行普通爬虫，全部失败或缺少必需字段时再尝试 AI，设为 false 则直接使用 AI。它需要系统 AI 总开关和联网搜索均开启。按用户指定范围修改，不同时改动其他预设。
 
