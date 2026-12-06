@@ -1,7 +1,8 @@
-"""Fetch Japanese DMM/FANZA copy for a film number.
+"""Fetch the Japanese DMM/FANZA plot for a film number.
 
-Only the title and plot are requested. Failures carry short, user-facing
-messages; upstream bodies and configured credentials are never returned.
+Only the plot is requested; the title stays owned by normal scraping. Failures
+carry short, user-facing messages; upstream bodies and credentials are never
+returned.
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ HEADERS = {"Content-Type": "application/json", "Accept": "application/json",
 
 DETAIL_QUERY = (
     "query JavSPWebCopy($id: ID!) { ppvContent(id: $id) {"
-    " id title description makerContentId } }"
+    " id description makerContentId } }"
 )
 SEARCH_QUERY = (
     "query JavSPWebCopySearch($limit: Int!, $sort: ContentSearchPPVSort!, $queryWord: String)"
@@ -37,10 +38,10 @@ UNAVAILABLE = "DMM/FANZA 服务暂时不可用，请稍后重试。"
 TIMEOUT = "DMM/FANZA 请求超时，请检查网络或代理后重试。"
 NETWORK = "无法连接 DMM/FANZA，请检查网络或代理后重试。"
 PARSE = "DMM/FANZA 返回的数据无法解析，请稍后重试。"
-MISSING_TITLE = "DMM/FANZA 返回的详情缺少标题，未生成预览。"
-NO_CODE = "影片缺少番号，无法抓取 DMM/FANZA 文案。"
-FETCH_FAILED = "DMM/FANZA 文案抓取失败，已保留原有资料。"
-TRANSLATION_FAILED = "文案翻译失败，已保留日文原文。"
+MISSING_PLOT = "DMM/FANZA 返回的详情缺少简介，未生成预览。"
+NO_CODE = "影片缺少番号，无法抓取 DMM/FANZA 简介。"
+FETCH_FAILED = "DMM/FANZA 简介抓取失败，已保留原有资料。"
+TRANSLATION_FAILED = "简介翻译失败，已保留日文原文。"
 
 _CODE = re.compile(r"^(\d{1,4})?([A-Z][A-Z0-9]{1,19})-(\d{1,8}|S\d{2,3}|\d{2,5}Z)$", re.ASCII)
 _DURATION = re.compile(r"^P(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)$", re.I)
@@ -199,21 +200,20 @@ def _search_cids(code: str, network: dict) -> list[str]:
 
 
 def _copy_of(code: str, item: dict) -> dict:
-    title = _clean_text(item.get("title"))
-    if not title:
-        raise CopyError(MISSING_TITLE)
     plot = _clean_text(item.get("description"))
+    if not plot:
+        raise CopyError(MISSING_PLOT)
     cid = str(item.get("id") or "")
     return {
         "code": code,
         "source": "dmm",
         "source_url": CONTENT_URL.format(cid=quote(cid, safe="")),
-        "original": {"title": title, "plot": plot},
+        "original": {"plot": plot},
     }
 
 
 def fetch_copy(code: str, preset_id: str = "default", network: dict | None = None) -> dict:
-    """Look up DMM's official Japanese title and plot for one film number."""
+    """Look up DMM's official Japanese plot for one film number."""
     normalized = normalize_code(code)
     if not normalized:
         raise CopyError(INVALID_CODE)
@@ -237,30 +237,19 @@ def fetch_copy(code: str, preset_id: str = "default", network: dict | None = Non
 
 
 def _failed_result(error: str) -> dict:
-    return {"status": "failed", "source": "", "source_url": "", "title": "", "plot": "",
+    return {"status": "failed", "source": "", "source_url": "", "plot": "",
             "translated": False, "error": error}
 
 
 def _apply_original(info, original: dict) -> dict[str, bool]:
-    """Replace only fields DMM supplied, retaining Japanese as the new source text."""
-    applied: dict[str, bool] = {}
-    title = str(original.get("title") or "").strip()
+    """Replace the plot only, keeping the normally scraped title untouched."""
     plot = str(original.get("plot") or "").strip()
-    if title:
-        info.title = title
-        applied["title"] = True
-        # The fetched Japanese title replaces any crawler-provided original text.
-        if hasattr(info, "ori_title"):
-            info.ori_title = None
-        for attr in ("title_break", "ori_title_break"):
-            if hasattr(info, attr):
-                delattr(info, attr)
-    if plot:
-        info.plot = plot
-        applied["plot"] = True
-        if hasattr(info, "ori_plot"):
-            delattr(info, "ori_plot")
-    return applied
+    if not plot:
+        return {}
+    info.plot = plot
+    if hasattr(info, "ori_plot"):
+        delattr(info, "ori_plot")
+    return {"plot": True}
 
 
 def apply_to_info(info, code: str, network: dict | None = None, translate: bool = False, engines=None) -> dict:
@@ -284,7 +273,6 @@ def apply_to_info(info, code: str, network: dict | None = None, translate: bool 
         "status": "success",
         "source": str(fetched.get("source") or "dmm"),
         "source_url": str(fetched.get("source_url") or ""),
-        "title": str(original.get("title") or "").strip(),
         "plot": str(original.get("plot") or "").strip(),
         "translated": False,
         "error": "",
@@ -304,13 +292,8 @@ def apply_to_info(info, code: str, network: dict | None = None, translate: bool 
         return {**result, "status": "translation_failed", "error": TRANSLATION_FAILED}
     if not translated:
         return {**result, "status": "translation_failed", "error": error or TRANSLATION_FAILED}
-    for name, value in translated.items():
-        if name == 'title':
-            if getattr(info, 'ori_title', None) is None:
-                info.ori_title = str(original.get('title') or '')
-            info.title = value
-        elif name == 'plot':
-            if not hasattr(info, 'ori_plot'):
-                info.ori_plot = str(original.get('plot') or '')
-            info.plot = value
+    if 'plot' in translated:
+        if not hasattr(info, 'ori_plot'):
+            info.ori_plot = str(original.get('plot') or '')
+        info.plot = translated['plot']
     return {**result, "status": "translated", "translated": True, "error": error, "translation_engine": used}

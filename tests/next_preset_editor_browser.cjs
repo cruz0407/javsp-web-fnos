@@ -189,9 +189,9 @@ async function verify(browser, live, size, viewport) {
     assert.deepEqual(chainSaved.form.translator.translation_engines.map(engine => engine.name),
       ['mymemory', 'google']);
 
-    await page.getByRole('button', { name: '影片文案', exact: true }).click();
-    const fetchCopy = page.getByLabel('抓取日文标题与简介');
-    const translateCopy = page.getByLabel('翻译为简体中文');
+    await page.getByRole('button', { name: '影片简介', exact: true }).click();
+    const fetchCopy = page.getByLabel('抓取 DMM/FANZA 日文简介');
+    const translateCopy = page.getByLabel('翻译简介为简体中文');
     await fetchCopy.waitFor();
     await fetchCopy.check();
     await translateCopy.check();
@@ -203,7 +203,7 @@ async function verify(browser, live, size, viewport) {
     await shot('preset-copywriting');
     await fetchCopy.uncheck();
     await page.getByRole('button', { name: '保存预设', exact: true }).click();
-    await page.locator('.preset-errors').getByText(/请先启用抓取日文标题与简介/).waitFor();
+    await page.locator('.preset-errors').getByText(/请先启用抓取 DMM\/FANZA 日文简介/).waitFor();
     await fetchCopy.check();
 
     await page.getByRole('button', { name: /默认配置/ }).click();

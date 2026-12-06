@@ -14,7 +14,7 @@ from .artwork_validation import validate_image
 from . import media_index
 from .scrape_status import VIDEO_EXTENSIONS, movie_file_key
 
-LABELS={'new':'新影片','complete':'已完成','repair':'待补全','review':'待检查','deferred':'暂缓处理'}
+LABELS={'new':'新影片','copy':'补简介','complete':'已完成','repair':'待补全','review':'待检查','deferred':'暂缓处理'}
 
 
 def identity(value):
@@ -86,7 +86,8 @@ class Inspector:
         number=next(((n.text or '').strip() for n in root.findall('uniqueid') if (n.get('type') or '').casefold() in ('num','cid')), '') or (root.findtext('num') or '').strip()
         if not title and not number:raise ValueError('NFO 缺少标题和影片标识')
         series=next(((node.text or '').strip() for node in root.findall('set/name') if node.text),'') or (root.findtext('set') or '').strip()
-        self.nfos[path]={'title':title,'number':number,'identity':identity(number) or identity(title),'root':root,'series':series}
+        plot=(root.findtext('plot') or root.findtext('outline') or '').strip()
+        self.nfos[path]={'title':title,'number':number,'identity':identity(number) or identity(title),'plot':plot,'root':root,'series':series}
         return self.nfos[path]
 
     def image_ok(self,path):
@@ -124,7 +125,8 @@ class Inspector:
             expected=identity(video.stem)
             if expected and meta['identity'] and expected!=meta['identity']:
                 return finish('review','NFO 影片标识与视频文件名冲突')
-            result.update(metadata_valid=True,identity=meta['identity'] or expected)
+            result.update(metadata_valid=True,identity=meta['identity'] or expected,
+                          nfo_title=meta['title'],nfo_number=meta['number'],nfo_plot=meta.get('plot',''))
             record=media_index.lookup(video)
             sample=None
             if record and (record['size'],record['mtime_ns'])!=(stat.st_size,stat.st_mtime_ns):
@@ -223,7 +225,7 @@ class Inspector:
             scope = json.dumps(sorted(media_index.key(p) for p in paths))
             extra = self.config.get('summarizer', {}).get('extra_fanarts', {}).get('enabled', True)
             try:
-                signature = json.dumps([2, extra, self.directory_signature(folder)])
+                signature = json.dumps([3, extra, self.directory_signature(folder)])
                 existing = media_index.scan_cache(scope, signature)
                 if existing is not None:
                     from .task_store import catalog_artwork_record
@@ -244,7 +246,7 @@ class Inspector:
                 signature = None
         if signature is not None and decision['state'] == 'complete':
             try:
-                if signature == json.dumps([2, extra, self.directory_signature(folder)]):
+                if signature == json.dumps([3, extra, self.directory_signature(folder)]):
                     media_index.scan_cache(scope, signature, decision)
             except (OSError, sqlite3.Error):
                 pass

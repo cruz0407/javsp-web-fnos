@@ -109,10 +109,10 @@ export const TABS: TabDef[] = [
     extra: 'selection',
   },
   {
-    id: 'copywriting', section: 'copywriting', label: '影片文案', description: '抓取 DMM/FANZA 日文标题与简介，可用系统 AI 翻译为中文。',
+    id: 'copywriting', section: 'copywriting', label: '影片简介', description: '抓取 DMM/FANZA 日文简介，可用翻译梯队翻译为中文；标题仍由正常刮削获取。',
     fields: [
-      { path: 'copywriting.fetch', label: '抓取日文标题与简介', kind: 'boolean', wide: true, description: '刮削时按番号从 DMM/FANZA 抓取文案；抓取失败只记录原因，不影响其他资料。' },
-      { path: 'copywriting.translate', label: '翻译为简体中文', kind: 'boolean', wide: true, description: '使用系统设置中的 AI 接入翻译，并保留日文原文；翻译失败保留日文并继续。需先启用上方抓取。' },
+      { path: 'copywriting.fetch', label: '抓取 DMM/FANZA 日文简介', kind: 'boolean', wide: true, description: '刮削时按番号只抓取简介；标题由正常刮削获取，不被覆盖。抓取失败只记录原因，不影响其他资料。' },
+      { path: 'copywriting.translate', label: '翻译简介为简体中文', kind: 'boolean', wide: true, description: '按预设翻译梯队只翻译简介，并保留日文原文；翻译失败保留日文并继续。需先启用上方抓取。' },
     ],
   },
   {
@@ -407,7 +407,7 @@ export function validatePreset(values: unknown, options: ValidateOptions): Issue
 
   const copywriting = asRecord(getPath(values, 'copywriting'));
   if (copywriting.translate === true && copywriting.fetch !== true) {
-    add('copywriting.translate', '请先启用抓取日文标题与简介');
+    add('copywriting.translate', '请先启用抓取 DMM/FANZA 日文简介');
   }
   const proxy = getPath(values, 'network.proxy_server');
   if (hasText(proxy)) {

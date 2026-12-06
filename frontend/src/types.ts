@@ -24,12 +24,13 @@ export type Task = {
   updated_at?: string; finished_at?: string; cover_count?: number; fanart_count?: number;
   input_directory?: string; input_files?: string[]; preset_id?: string; preset_name?: string;
   metadata_override?: boolean; backfill?: boolean; image_retry_running?: boolean; image_retry_available?: boolean;
+  copywriting_enabled?: boolean; copywriting_translate?: boolean;
   google_cover_search_running?: boolean;
   progress?: {
     metadata?: Metadata; output?: { save_dir?: string }; images?: ArtworkProgress;
     crawlers?: Record<string, string>;
     crawler_details?: Record<string, { status?: string; dvdid?: string; title?: string; url?: string; reason?: string }>;
-    copy?: { status?: string; source?: string; source_url?: string; title?: string; plot?: string; translated?: boolean; error?: string };
+    copy?: { status?: string; source?: string; source_url?: string; plot?: string; translated?: boolean; error?: string };
   };
   availability?: { nfo?: boolean };
   nfo_status?: 'present' | 'missing' | 'unknown'; nfo_file?: string;

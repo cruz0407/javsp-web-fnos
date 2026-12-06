@@ -125,12 +125,12 @@ def build_log_entries(lines: list[str], status: str = "", error: str = "", image
             elif stage == "summary":
                 put("summary", "process", "资料汇总完成" if event.get("done") else "正在汇总资料", "success" if event.get("done") else "running")
             elif stage == "copy":
-                labels = {"running": "正在抓取影片文案", "success": "已写入 DMM/FANZA 日文文案",
-                          "translated": "已写入中文译文并保留日文原文", "translation_failed": "文案翻译失败，保留日文原文",
-                          "failed": "文案抓取失败，已保留原有资料", "skipped": "没有可写入的日文文案"}
+                labels = {"running": "正在抓取影片简介", "success": "已写入 DMM/FANZA 日文简介",
+                          "translated": "已写入中文简介并保留日文原文", "translation_failed": "简介翻译失败，保留日文原文",
+                          "failed": "简介抓取失败，已保留原有资料", "skipped": "没有可写入的日文简介"}
                 level = {"running": "running", "success": "success", "translated": "success",
                          "translation_failed": "warning", "failed": "warning", "skipped": "muted"}.get(state, "info")
-                put("copy", "process", "影片文案 · " + labels.get(state, "处理中"), level,
+                put("copy", "process", "影片简介 · " + labels.get(state, "处理中"), level,
                     readable_error(event.get("error")) if event.get("error") else "")
             elif stage == "images":
                 kind = event.get("kind")

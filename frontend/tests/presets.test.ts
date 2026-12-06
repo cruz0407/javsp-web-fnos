@@ -102,7 +102,7 @@ void test('copywriting switches are known, optional, and preserve their values',
   setPath(values, 'copywriting.fetch', true);
   setPath(values, 'copywriting.translate', true);
   assert.deepEqual(collectUnknownPaths(values), []);
-  assert.equal(labelForPath('copywriting.fetch'), '抓取日文标题与简介');
+  assert.equal(labelForPath('copywriting.fetch'), '抓取 DMM/FANZA 日文简介');
   assert.deepEqual(validatePreset(values, { name: '默认配置', taskConcurrency: 2 }), []);
   const payload = formForApi(values);
   assert.deepEqual(getPath(payload, 'copywriting'), { fetch: true, translate: true });

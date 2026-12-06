@@ -11,6 +11,10 @@ import { FilmStills } from '../features/film/FilmStills';
 import { imageLabel } from '../features/scrape/model';
 import { copyProgressVisible, copyStatusLabel, copyStatusWarning } from './task-copy';
 import './task-detail.css';
+
+const INCREMENTAL_LABELS: Record<string, string> = {
+  new: '新影片', copy: '补简介', complete: '已完成', repair: '待补全', review: '待检查', deferred: '暂缓处理',
+};
 export function refreshRecords() {
   return client.invalidateQueries({ predicate: query => typeof query.queryKey[0] === 'string' && /^\/api\/tasks\?view=(manual|overview|all)&/.test(query.queryKey[0]) });
 }
@@ -147,14 +151,20 @@ function SourceResults({ task }: { task: Task }) {
 
 function CopyResults({ task }: { task: Task }) {
   const copy = task.progress?.copy;
+  if ((!copy || !copyProgressVisible(copy)) && task.copywriting_enabled === false && task.task_type !== 'scan') {
+    return <section className="task-sources-section task-copy" aria-labelledby={`task-copy-${task.id}`}>
+      <div className="section-heading"><h3 id={`task-copy-${task.id}`}>影片简介</h3>
+        <span className="chip">预设未开启抓取</span></div>
+      <p className="film-note">当前预设未开启 DMM/FANZA 简介抓取，本次任务未执行简介阶段。</p>
+    </section>;
+  }
   if (!copy || !copyProgressVisible(copy)) return null;
   return <section className="task-sources-section task-copy" aria-labelledby={`task-copy-${task.id}`}>
-    <div className="section-heading"><h3 id={`task-copy-${task.id}`}>影片文案</h3>
+    <div className="section-heading"><h3 id={`task-copy-${task.id}`}>影片简介</h3>
       <span className={`chip${copyStatusWarning(copy) ? ' warning' : ''}`}>{copyStatusLabel(copy)}</span></div>
     {copy.error && <p className="error-text" role="alert">{copy.error}</p>}
-    {(copy.title || copy.plot) && <dl className="task-copy-original">
-      <div><dt>日文标题</dt><dd>{copy.title || '未提供'}</dd></div>
-      <div><dt>日文简介</dt><dd>{copy.plot || '未提供'}</dd></div>
+    {copy.plot && <dl className="task-copy-original">
+      <div><dt>日文简介</dt><dd>{copy.plot}</dd></div>
     </dl>}
     {copy.source_url && <a href={copy.source_url} target="_blank" rel="noreferrer">打开 DMM/FANZA 页面</a>}
   </section>;
@@ -200,6 +210,12 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
   const files = task.file_organizer?.organized_files;
   const log = task.log_entries?.length ? task.log_entries.map(item => [item.message, item.detail].filter(Boolean).join(' · ')) : task.log_tail;
   const decisions = scan?.decisions ?? [];
+  const copySummary = [
+    ['补简介', decisions.filter(item => item.state === 'copy').length],
+    ['预设关闭', decisions.filter(item => /预设未开启简介抓取/.test(item.reason || '')).length],
+    ['人工保护', decisions.filter(item => /人工简介已保护/.test(item.reason || '')).length],
+    ['简介已存在', decisions.filter(item => /NFO 简介已存在/.test(item.reason || '')).length],
+  ].filter(([, count]) => Number(count) > 0) as [string, number][];
   const attention = decisions.filter(item => item.state === 'review' || item.state === 'deferred');
   const attentionSummary = Object.entries(attention.reduce<Record<string, number>>((counts, item) => {
     const label = item.label || '待检查';
@@ -242,6 +258,7 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
             ...(scan?.skipped_active ? [['跳过已在队列', String(scan.skipped_active)] as [string, string]] : []),
           ]} />
           {scan?.message && <p className="scan-result-message">{scan.message}</p>}
+          {!!copySummary.length && <p className="film-note">简介阶段：{copySummary.map(([label, count]) => `${label} ${count}`).join(' · ')}</p>}
           {task.error && task.error !== scan?.message && <p className="error-text" role="alert">{task.error}</p>}
           {scan ? <p className="scan-result-review" role="status">
             {attention.length ? `需关注 ${attention.length} 项：${attentionSummary}` : '没有待检查或暂缓项。'}
@@ -309,8 +326,9 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
     </>)}
     {Boolean(files?.length) && !(modal && task.task_type !== 'scan') && <details><summary>实际输出文件（{files?.length}）</summary><ul>{files?.map(file => <li key={file}><code>{file}</code></li>)}</ul></details>}
     {scan ? <section><h3>扫描判断</h3><p>{scan.message}</p>
+      {!!copySummary.length && <p className="film-note">简介阶段：{copySummary.map(([label, count]) => `${label} ${count}`).join(' · ')}</p>}
       <p>发现 {scan.discovered_files ?? 0} 个视频，创建 {scan.created_tasks ?? 0} 个子任务{scan.skipped_active ? `，跳过 ${scan.skipped_active} 个已在队列中的影片` : ''}</p>
-      {!!scan.incremental_counts && <p>智能判断：{Object.entries(scan.incremental_counts).map(([key, value]) => `${key} ${value}`).join(' · ')}</p>}
+      {!!scan.incremental_counts && <p>智能判断：{Object.entries(scan.incremental_counts).map(([key, value]) => `${INCREMENTAL_LABELS[key] ?? key} ${value}`).join(' · ')}</p>}
       {!!scan.decisions?.length && <Decisions items={scan.decisions} />}
       <div className="task-children-section"><div className="section-heading"><h3>子任务</h3><small>{task.status === 'running' ? '扫描完成后可进入' : '从扫描创建的影片任务'}</small></div>
         <ChildTasks id={task.id} onSelect={onSelect} /></div>

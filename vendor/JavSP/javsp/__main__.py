@@ -643,11 +643,8 @@ def RunNormalMode(all_movies, backfill=None):
                        and copy_result.get('status') in {'success', 'translated', 'translation_failed'})
         changed = False
         if record.get('title'):
-            source_title = info.title
             info.title = str(record['title'])
-            # Keep the DMM Japanese copy as originaltitle when no translation ran.
-            if fetched and source_title and getattr(info, 'ori_title', None) is None:
-                info.ori_title = source_title
+            # Manual title protection never changes the scrape-owned originaltitle.
             for attr in ('title_break', 'ori_title_break'):
                 if hasattr(info, attr):
                     delattr(info, attr)
