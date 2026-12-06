@@ -280,6 +280,49 @@ def seed_task_detail(root):
         event('images', kind='cover', status='failed', done=0, total=1, error='封面下载失败：远程服务器返回 502'),
         event('images', kind='fanart', status='failed', current=1, done=0, total=3, error='剧照下载超时'),
     ]
+
+    # Running tasks separate the downloaded cover source (stored as fanart.jpg),
+    # the generated poster, and the first still so the vertical slot can be audited.
+    running_folder = root / 'media' / 'DEMO-RUNNING'
+    running_folder.mkdir()
+    running_video = running_folder / 'DEMO-RUNNING.mp4'
+    running_video.write_bytes(b'Local non-playable fixture\n')
+    running_fanart = running_folder / 'fanart.jpg'
+    running_poster = running_folder / 'poster.jpg'
+    running_still_dir = running_folder / 'extrafanart'
+    running_still_dir.mkdir()
+    running_still = running_still_dir / '0.jpg'
+    running_colors = ('#2b4a3a', '#d9b36c')
+    artwork(running_fanart, (640, 360), 81, running_colors)
+    artwork(running_still, (1200, 675), 82, running_colors)
+    running_logs = [
+        event('metadata', dvdid='DEMO-081', title='处理中封面', actress=['林遥'], producer='北岸制作'),
+        event('output', save_dir=str(running_folder), poster_file=str(running_poster),
+              fanart_file=str(running_fanart), live_images=True),
+        event('images', kind='cover', status='completed', done=1, total=1, path=str(running_fanart)),
+        event('images', kind='fanart', status='completed', current=1, done=1, total=1, path=str(running_still)),
+    ]
+    running_poster_folder = root / 'media' / 'DEMO-RUNNING-POSTER'
+    running_poster_folder.mkdir()
+    running_poster_video = running_poster_folder / 'DEMO-RUNNING-POSTER.mp4'
+    running_poster_video.write_bytes(b'Local non-playable fixture\n')
+    running_poster_art = running_poster_folder / 'poster.jpg'
+    running_poster_fanart = running_poster_folder / 'fanart.jpg'
+    running_poster_still_dir = running_poster_folder / 'extrafanart'
+    running_poster_still_dir.mkdir()
+    running_poster_still = running_poster_still_dir / '0.jpg'
+    running_poster_colors = ('#33305a', '#b6d27f')
+    artwork(running_poster_art, (420, 600), 83, running_poster_colors)
+    artwork(running_poster_fanart, (640, 360), 84, running_poster_colors)
+    artwork(running_poster_still, (1200, 675), 85, running_poster_colors)
+    running_poster_logs = [
+        event('metadata', dvdid='DEMO-083', title='处理中海报', actress=['纪舟'], producer='北岸制作'),
+        event('output', save_dir=str(running_poster_folder), poster_file=str(running_poster_art),
+              fanart_file=str(running_poster_fanart), live_images=True),
+        event('images', kind='cover', status='completed', done=1, total=1, path=str(running_poster_art)),
+        event('images', kind='fanart', status='completed', current=1, done=1, total=1, path=str(running_poster_still)),
+    ]
+
     scan_path = root / 'media' / 'DEMO-DETAIL'
     bulk_decisions = []
     for index in range(1, 81):
@@ -362,6 +405,32 @@ def seed_task_detail(root):
         'created_at': '2026-12-05T09:59:30+08:00', 'finished_at': '2026-12-05T09:59:50+08:00',
         'batch_id': 'preview-scan', 'error': '封面与剧照下载失败：远程服务器返回 502',
         'log_tail': failed_logs,
+    }
+    by_id['preview-running-cover'] = {
+        'id': 'preview-running-cover', 'task_type': 'scrape', 'status': 'running', 'source': 'manual',
+        'name': '处理中封面', 'title': '处理中封面', 'file_name': running_video.name,
+        'input_directory': str(running_video), 'preset_id': 'default', 'preset_name': '默认配置',
+        'created_at': '2026-12-05T10:02:00+08:00', 'started_at': '2026-12-05T10:02:01+08:00',
+        'batch_id': 'preview-running',
+        'image_output': {'save_dir': str(running_folder), 'poster_file': str(running_poster),
+                         'fanart_file': str(running_fanart)},
+        'image_sources': {'cover_urls': ['https://example.com/running-cover.jpg'],
+                          'preview_pics': ['https://example.com/running-still-1.jpg']},
+        'live_artwork': {'cover': [str(running_fanart)], 'fanart': [str(running_still)]},
+        'log_tail': running_logs,
+    }
+    by_id['preview-running-poster'] = {
+        'id': 'preview-running-poster', 'task_type': 'scrape', 'status': 'running', 'source': 'manual',
+        'name': '处理中海报', 'title': '处理中海报', 'file_name': running_poster_video.name,
+        'input_directory': str(running_poster_video), 'preset_id': 'default', 'preset_name': '默认配置',
+        'created_at': '2026-12-05T10:03:00+08:00', 'started_at': '2026-12-05T10:03:01+08:00',
+        'batch_id': 'preview-running',
+        'image_output': {'save_dir': str(running_poster_folder), 'poster_file': str(running_poster_art),
+                         'fanart_file': str(running_poster_fanart)},
+        'image_sources': {'cover_urls': ['https://example.com/running-poster-cover.jpg'],
+                          'preview_pics': ['https://example.com/running-poster-still-1.jpg']},
+        'live_artwork': {'cover': [str(running_poster_art)], 'fanart': [str(running_poster_still)]},
+        'log_tail': running_poster_logs,
     }
     by_id[scan['id']] = scan
     by_id[running_scan['id']] = running_scan

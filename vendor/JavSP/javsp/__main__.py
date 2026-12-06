@@ -941,8 +941,6 @@ def RunNormalMode(all_movies, backfill=None):
                     # download_cover may choose a different extension from the source URL.
                     # Persist the actual paths before reporting success (also when move_files is off).
                     progress_event('output', save_dir=transaction.final_path(movie.save_dir), fanart_file=movie.fanart_file, poster_file=movie.poster_file)
-                    if web_job:
-                        progress_event('images', done=1, total=1, kind='cover', status='completed', path=movie.fanart_file)
 
                     try:
                         from javsp.artwork_validation import valid_artwork, validate_image
@@ -955,8 +953,8 @@ def RunNormalMode(all_movies, backfill=None):
                         progress_event('images', done=0, total=1, kind='cover', status='failed', error=str(e))
                         logger.warning('生成海报失败，保留已下载的封面: %s', e)
                     else:
-                        if not web_job:
-                            progress_event('images', done=1, total=1, kind='cover', status='completed', path=movie.fanart_file)
+                        # The cover slot shows the generated poster, never the downloaded source (stored as fanart).
+                        progress_event('images', done=1, total=1, kind='cover', status='completed', path=movie.poster_file)
                     check_step(True)
 
                 fanart_done = fetch_stills(movie.info, transaction.final_path(movie.save_dir), transaction.tx, artwork)

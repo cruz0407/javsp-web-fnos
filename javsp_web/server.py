@@ -1665,7 +1665,10 @@ def _media_cover_for_task(task_id, index, request, thumbnail):
     """Use the bound media server's cover when the local task artwork is missing."""
     if index != 0:
         return None
-    folder = _task_folder(get_task(task_id))
+    task = get_task(task_id)
+    if not task or task.get('status') in {'queued', 'running'}:
+        return None
+    folder = _task_folder(task)
     if not folder:
         return None
     try:

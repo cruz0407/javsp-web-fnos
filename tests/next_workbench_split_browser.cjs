@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
 const { spawn } = require('node:child_process');
-const { mkdir } = require('node:fs/promises');
+const { mkdir, readFile } = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '../frontend/node_modules/playwright');
 
@@ -45,6 +46,14 @@ async function decoded(page, image) {
   await image.waitFor();
   const handle = await image.elementHandle();
   await page.waitForFunction(element => element.complete && element.naturalWidth > 0, handle);
+}
+
+const sha256 = buffer => createHash('sha256').update(buffer).digest('hex');
+
+async function artworkHashes(fixture, folder) {
+  const names = ['poster.jpg', 'fanart.jpg', 'extrafanart/0.jpg'];
+  const values = await Promise.all(names.map(name => readFile(path.join(fixture, 'media', folder, name))));
+  return Object.fromEntries(names.map((name, index) => [name, sha256(values[index])]));
 }
 
 (async () => {
@@ -133,6 +142,14 @@ async function decoded(page, image) {
     await dialog.waitFor();
     await dialog.getByRole('heading', { name: '影片详情', exact: true }).waitFor();
     await decoded(page, dialog.locator('.task-cover img'));
+    const detailHashes = await artworkHashes(live.fixture, 'DEMO-DETAIL');
+    assert.equal(new Set(Object.values(detailHashes)).size, 3, 'poster, fanart and first still are distinct fixtures');
+    assert.equal(await dialog.locator('.task-cover img').evaluate(image => `${image.naturalWidth}x${image.naturalHeight}`), '420x600');
+    const detailCover = await page.request.get(`${live.url}/api/tasks/preview-classic/cover/0`);
+    const detailCoverBody = await detailCover.body();
+    assert.equal(sha256(detailCoverBody), detailHashes['poster.jpg'], 'finished task cover is poster.jpg');
+    assert.notEqual(sha256(detailCoverBody), detailHashes['fanart.jpg']);
+    assert.notEqual(sha256(detailCoverBody), detailHashes['extrafanart/0.jpg']);
     const filmFolds = dialog.locator('details.task-fold');
     assert.equal(await filmFolds.count(), 3, 'film result has three collapsed details');
     assert.equal(await dialog.locator('details.task-fold[open]').count(), 0, 'film result folds start collapsed');
@@ -194,6 +211,54 @@ async function decoded(page, image) {
     console.log(`desktop film dialog: default ${Math.round(filmDefaultBox.height)}px, expanded ${Math.round(filmOpenBox.height)}px (viewport 900px)`);
     await shot(page, 'desktop-11-film-log');
     await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+
+    // A poster request that fails shows the placeholder, then recovers on reopen.
+    await page.route('**/api/tasks/preview-classic/cover/0*', route => route.fulfill({ status: 500, body: '' }), { times: 1 });
+    await card.getByRole('button', { name: '影片详情', exact: true }).click();
+    const retryDialog = page.locator('dialog[open]').first();
+    await retryDialog.locator('.task-cover.is-missing').waitFor();
+    assert.equal(await retryDialog.locator('.task-cover img').count(), 0, 'failed poster shows the placeholder');
+    await shot(page, 'desktop-15-film-cover-error');
+    await retryDialog.getByRole('button', { name: '关闭', exact: true }).click();
+    await page.unroute('**/api/tasks/preview-classic/cover/0*');
+    await card.getByRole('button', { name: '影片详情', exact: true }).click();
+    const recoveredDialog = page.locator('dialog[open]').first();
+    await decoded(page, recoveredDialog.locator('.task-cover img'));
+    assert.equal(await recoveredDialog.locator('.task-cover img').evaluate(image => `${image.naturalWidth}x${image.naturalHeight}`), '420x600');
+    await recoveredDialog.getByRole('button', { name: '关闭', exact: true }).click();
+
+    // Running task before the poster exists: placeholder, never the downloaded fanart source.
+    await page.getByLabel('搜索任务').fill('处理中封面');
+    await page.getByLabel('搜索任务').press('Enter');
+    const runningCard = page.locator('.scrape-tasks > li[data-task-id="preview-running-cover"]');
+    await runningCard.waitFor();
+    await runningCard.getByRole('button', { name: '影片详情', exact: true }).click();
+    const runningDialog = page.locator('dialog[open]').first();
+    await runningDialog.getByRole('heading', { name: '影片详情', exact: true }).waitFor();
+    await runningDialog.locator('.task-cover.is-missing').waitFor();
+    assert.match(await runningDialog.locator('.task-cover').innerText(), /等待封面/);
+    assert.equal(await runningDialog.locator('.task-cover img').count(), 0, 'running task does not show fanart.jpg as its poster');
+    assert.equal((await page.request.get(`${live.url}/api/tasks/preview-running-cover/cover/0`)).status(), 404);
+    await shot(page, 'desktop-16-running-cover-placeholder');
+    await runningDialog.getByRole('button', { name: '关闭', exact: true }).click();
+
+    // Running task after the poster is published: the vertical slot serves that poster.
+    await page.getByLabel('搜索任务').fill('处理中海报');
+    await page.getByLabel('搜索任务').press('Enter');
+    const runningPosterCard = page.locator('.scrape-tasks > li[data-task-id="preview-running-poster"]');
+    await runningPosterCard.getByRole('button', { name: '影片详情', exact: true }).click();
+    const runningPosterDialog = page.locator('dialog[open]').first();
+    await decoded(page, runningPosterDialog.locator('.task-cover img'));
+    assert.equal(await runningPosterDialog.locator('.task-cover img').evaluate(image => `${image.naturalWidth}x${image.naturalHeight}`), '420x600');
+    const runningHashes = await artworkHashes(live.fixture, 'DEMO-RUNNING-POSTER');
+    assert.equal(new Set(Object.values(runningHashes)).size, 3);
+    const runningCover = await page.request.get(`${live.url}/api/tasks/preview-running-poster/cover/0`);
+    assert.equal(sha256(await runningCover.body()), runningHashes['poster.jpg'], 'running task cover is its generated poster');
+    await shot(page, 'desktop-17-running-poster');
+    await runningPosterDialog.getByRole('button', { name: '关闭', exact: true }).click();
+    await page.getByLabel('搜索任务').fill('海岸放映室');
+    await page.getByLabel('搜索任务').press('Enter');
+    await card.waitFor();
 
     await page.getByRole('switch', { name: '隐私模式' }).check();
     await card.getByRole('button', { name: '影片详情', exact: true }).click();
@@ -478,6 +543,10 @@ async function decoded(page, image) {
     await mobileDialog.waitFor();
     await mobileDialog.getByRole('heading', { name: '影片详情', exact: true }).waitFor();
     await decoded(mobile, mobileDialog.locator('.task-cover img'));
+    assert.equal(await mobileDialog.locator('.task-cover img').evaluate(image => `${image.naturalWidth}x${image.naturalHeight}`), '420x600');
+    const mobileDetailCover = await mobile.request.get(`${live.url}/api/tasks/preview-classic/cover/0`);
+    assert.equal(sha256(await mobileDetailCover.body()), (await artworkHashes(live.fixture, 'DEMO-DETAIL'))['poster.jpg'],
+      'mobile finished task cover is poster.jpg');
     assert.equal(await mobileDialog.locator('details.task-fold').count(), 3, 'mobile film result has three collapsed details');
     assert.equal(await mobileDialog.locator('details.task-fold[open]').count(), 0, 'mobile film result folds start collapsed');
     assert.equal(await mobileDialog.locator('.task-stills .still').count(), 8, 'mobile task modal previews eight stills');
@@ -528,6 +597,36 @@ async function decoded(page, image) {
     console.log(`mobile film dialog: default ${Math.round(mobileFilmDefaultBox.height)}px, expanded ${Math.round(mobileFilmOpenBox.height)}px (viewport 844px)`);
     await shot(mobile, 'mobile-10-film-log');
     await mobileDialog.getByRole('button', { name: '关闭', exact: true }).click();
+
+    await mobile.getByLabel('搜索任务').fill('处理中封面');
+    await mobile.getByLabel('搜索任务').press('Enter');
+    const mobileRunningCard = mobile.locator('.scrape-tasks > li[data-task-id="preview-running-cover"]');
+    await mobileRunningCard.waitFor();
+    await mobileRunningCard.getByRole('button', { name: '影片详情', exact: true }).click();
+    const mobileRunningDialog = mobile.locator('dialog[open]').first();
+    await mobileRunningDialog.getByRole('heading', { name: '影片详情', exact: true }).waitFor();
+    await mobileRunningDialog.locator('.task-cover.is-missing').waitFor();
+    assert.match(await mobileRunningDialog.locator('.task-cover').innerText(), /等待封面/);
+    assert.equal(await mobileRunningDialog.locator('.task-cover img').count(), 0, 'mobile running task hides fanart.jpg');
+    await shot(mobile, 'mobile-16-running-cover-placeholder');
+    await mobileRunningDialog.getByRole('button', { name: '关闭', exact: true }).click();
+
+    await mobile.getByLabel('搜索任务').fill('处理中海报');
+    await mobile.getByLabel('搜索任务').press('Enter');
+    const mobileRunningPosterCard = mobile.locator('.scrape-tasks > li[data-task-id="preview-running-poster"]');
+    await mobileRunningPosterCard.waitFor();
+    await mobileRunningPosterCard.getByRole('button', { name: '影片详情', exact: true }).click();
+    const mobileRunningPosterDialog = mobile.locator('dialog[open]').first();
+    await decoded(mobile, mobileRunningPosterDialog.locator('.task-cover img'));
+    assert.equal(await mobileRunningPosterDialog.locator('.task-cover img').evaluate(image => `${image.naturalWidth}x${image.naturalHeight}`), '420x600');
+    const mobileRunningCover = await mobile.request.get(`${live.url}/api/tasks/preview-running-poster/cover/0`);
+    assert.equal(sha256(await mobileRunningCover.body()), (await artworkHashes(live.fixture, 'DEMO-RUNNING-POSTER'))['poster.jpg'],
+      'mobile running cover is the generated poster');
+    await shot(mobile, 'mobile-17-running-poster');
+    await mobileRunningPosterDialog.getByRole('button', { name: '关闭', exact: true }).click();
+    await mobile.getByLabel('搜索任务').fill('海岸放映室');
+    await mobile.getByLabel('搜索任务').press('Enter');
+    await mobile.locator('.scrape-tasks > li').first().waitFor();
 
     await mobile.getByRole('switch', { name: '隐私模式' }).check();
     await mobile.locator('.scrape-tasks > li').first().getByRole('button', { name: '影片详情', exact: true }).click();

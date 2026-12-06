@@ -108,11 +108,13 @@ function TaskLog({ text }: { text: string }) {
 }
 
 function TaskCover({ task, images }: { task: Task; images?: ArtworkProgress }) {
-  const failed = images?.cover_status === 'failed';
-  const label = failed ? '封面下载失败' : task.status === 'succeeded' ? '未获取封面' : '等待封面';
-  return <div className={`task-cover${task.cover_count ? '' : ' is-missing'}`} data-cover-status={images?.cover_status || 'missing'}>
-    {task.cover_count
-      ? <Artwork src={artwork(task, 'cover')} alt={`${title(task)} 封面`} lazy={false} />
+  const [failedSrc, setFailedSrc] = useState<string>();
+  const src = task.cover_count ? artwork(task, 'cover') : undefined;
+  const failed = src ? failedSrc === src : images?.cover_status === 'failed';
+  const label = images?.cover_status === 'failed' ? '封面下载失败' : task.status === 'succeeded' ? '未获取封面' : '等待封面';
+  return <div className={`task-cover${src && !failed ? '' : ' is-missing'}`} data-cover-status={images?.cover_status || 'missing'}>
+    {src && !failed
+      ? <Artwork src={src} alt={`${title(task)} 封面`} lazy={false} onError={() => setFailedSrc(src)} />
       : <div className="artwork-missing" role="status"><ImageOff size={20} aria-hidden /><span>{label}</span></div>}
   </div>;
 }
