@@ -1,4 +1,7 @@
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -27,7 +30,7 @@ class CollectionRuleTests(unittest.TestCase):
         self.assertEqual(collection.evaluate({'dvdid': 'cjob-001'})['rule'], 'number_prefix')
         self.assertEqual(collection.evaluate({'dvdid': 'abc-123', 'duration': '1:30'})['state'], collection.NOT_COLLECTION)
         self.assertEqual(collection.evaluate({})['state'], collection.UNJUDGED)
-        self.assertEqual(collection.rules_public(), {
+        self.assertEqual(collection.RULES.public(), {
             'duration_threshold_minutes': 300,
             'number_features': ['OFJE', 'DVAJ', 'CJOB', 'REBD'],
             'suffix_number_features': [],
@@ -118,6 +121,44 @@ class CollectionStorageTests(unittest.TestCase):
         restored = collection.set_manual(rescraped, None)
         self.assertEqual((restored['state'], restored['source'], restored['manual']), ('not_collection', 'auto', None))
 
+    def test_tag_only_rule_uses_configured_names_and_records_rule(self):
+        task_store.upsert(self.item('tag-only', number='ABC-777', duration=118, tags=['剧情', 'VR 合集']))
+        initial = self.page()['items'][0]['collection']
+        self.assertEqual((initial['state'], initial['rule']), (collection.NOT_COLLECTION, 'duration'))
+        rules = collection.save_rules({'tag_names': [' VR 合集 ']})
+        self.assertEqual(rules.tag_names, ('VR 合集',))
+        collection.recompute_all()
+        judged = self.page()['items'][0]['collection']
+        self.assertEqual((judged['state'], judged['source'], judged['rule']), (collection.COLLECTION, 'auto', 'tag'))
+        self.assertEqual(judged['auto']['state'], collection.COLLECTION)
+        self.assertIn('标签命中 vr 合集', judged['reason'])
+        with task_store.connection() as db:
+            row = db.execute("SELECT auto_state,auto_rule FROM film_collection").fetchone()
+        self.assertEqual(tuple(row), ('collection', 'tag'))
+        # The rules file is durable; a cold cache still loads the configured tag.
+        collection._RULES_CACHE = None
+        self.assertEqual(collection.load_rules().tag_names, ('VR 合集',))
+
+    def test_manual_not_collection_survives_recompute_reindex_and_restart(self):
+        task_store.upsert(self.item('manual', duration=400))
+        item = self.page()['items'][0]
+        self.assertEqual(item['collection']['state'], collection.COLLECTION)
+        collection.set_manual(item, collection.NOT_COLLECTION)
+        indexed = self.item('indexed-manual', duration=400, folder=self.folder / 'manual')
+        indexed['progress'] = {'metadata': {'dvdid': 'ABC-001', 'duration': 400},
+                               'output': {'save_dir': str(self.folder / 'manual')}}
+        self.assertEqual(collection.film_key(indexed), collection.film_key(item))
+        self.assertEqual(collection.enrich_items([indexed])[0]['collection']['state'], collection.NOT_COLLECTION)
+        collection.recompute_items([indexed])
+        self.assertEqual(self.page()['items'][0]['collection']['state'], collection.NOT_COLLECTION)
+        # A separate process reads the persisted SQLite row, proving restart persistence.
+        db_path = self.folder / 'tasks.db'
+        code = ("import sqlite3,sys;"
+                "print(sqlite3.connect(sys.argv[1]).execute("
+                "'SELECT manual_state FROM film_collection').fetchone()[0])")
+        output = subprocess.check_output([sys.executable, '-c', code, str(db_path)], text=True).strip()
+        self.assertEqual(output, collection.NOT_COLLECTION)
+
     def test_automatic_judgment_updates_only_automatic_fields(self):
         task_store.upsert(self.item('first', duration=118))
         item = self.page()['items'][0]
@@ -172,6 +213,21 @@ class CollectionApiTests(unittest.TestCase):
         self.assertEqual(client.put('/api/tasks/first/collection', json={'manual': 'bad'}).status_code, 422)
         self.assertEqual(client.put('/api/tasks/missing/collection', json={'manual': 'collection'}).status_code, 404)
         self.assertEqual(client.get('/api/library/collection/rules').json()['duration_threshold_minutes'], 300)
+
+    def test_admin_saves_tag_rules_and_tag_only_film_is_collection(self):
+        task_store.upsert(self.item('tag-only', number='ABC-777', duration=118, tags=['剧情', 'VR 合集']))
+        client = self.client('admin')
+        self.assertEqual(client.get('/api/tasks/tag-only').json()['collection']['state'], 'not_collection')
+        response = client.put('/api/library/collection/rules', json={'tag_names': ['VR 合集']})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['rules']['tag_names'], ['VR 合集'])
+        self.assertEqual(client.get('/api/library/collection/rules').json()['tag_names'], ['VR 合集'])
+        judged = client.post('/api/tasks/tag-only/collection/recompute').json()['collection']
+        self.assertEqual((judged['state'], judged['rule']), ('collection', 'tag'))
+        detail = client.get('/api/tasks/tag-only').json()['collection']
+        self.assertEqual((detail['state'], detail['auto']['rule']), ('collection', 'tag'))
+        self.assertEqual(client.put('/api/library/collection/rules', json={'tag_names': ['']}).status_code, 200)
+        self.assertEqual(client.get('/api/library/collection/rules').json()['tag_names'], [])
 
     def test_library_filter_parameter_is_typed_and_filtered(self):
         task_store.upsert(self.item('collection', duration=420))

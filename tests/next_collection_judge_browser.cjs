@@ -48,8 +48,8 @@ async function shot(page, size, name) {
   await page.screenshot({ path: path.join(output, `${size}-${name}.png`), animations: 'disabled' });
 }
 
-async function openCollectionFilm(page, url) {
-  await page.goto(`${url}/next#/library?q=DEMO-004`);
+async function openFilm(page, url, query) {
+  await page.goto(`${url}/next#/library?q=${encodeURIComponent(query)}`);
   await page.locator('.poster-card a').first().click();
   await page.getByTestId('film-title').waitFor();
 }
@@ -63,14 +63,22 @@ async function verify(browser, live, size, viewport) {
     await login(page, live.url);
     await page.getByLabel('合集判定').selectOption('collection');
     await page.locator('.poster-card').first().waitFor();
-    await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 3);
+    await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 4);
     const badges = await page.locator('.poster-card .media-badge').allTextContents();
-    assert.equal(badges.filter(text => text === '合集').length, 3, `${size}: every filtered card is marked as a collection`);
+    assert.equal(badges.filter(text => text === '合集').length, 4, `${size}: every filtered card is marked as a collection`);
     assert.equal(new URLSearchParams(new URL(page.url()).hash.split('?')[1] ?? '').get('collection'), 'collection', `${size}: filter is in the URL`);
     await assertNoOverflow(page, `${size} collection filter`, viewport.width);
     await shot(page, size, 'library-collection-filter');
 
-    await openCollectionFilm(page, live.url);
+    await openFilm(page, live.url, 'DEMO-023');
+    assert.equal(await page.locator('.collection-chip').textContent(), '合集', `${size}: tag-only film is an automatic collection`);
+    await page.getByText('管理与诊断', { exact: true }).click();
+    const tagSection = page.locator('.film-collection');
+    assert.match(await tagSection.textContent(), /合集.*自动判定.*标签命中 精选合集/, `${size}: tag rule and reason are visible`);
+    await tagSection.scrollIntoViewIfNeeded();
+    await shot(page, size, 'film-detail-tag');
+
+    await openFilm(page, live.url, 'DEMO-004');
     const chip = page.locator('.collection-chip');
     assert.equal(await chip.textContent(), '合集', `${size}: detail shows the automatic collection chip`);
     await page.getByText('管理与诊断', { exact: true }).click();

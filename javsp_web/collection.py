@@ -14,11 +14,13 @@ decision always wins; automatic results never overwrite it.
 from __future__ import annotations
 
 import json
+import logging
 import re
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from . import task_store
+from . import storage, task_store
 
 COLLECTION = 'collection'
 NOT_COLLECTION = 'not_collection'
@@ -61,6 +63,94 @@ class Rules:
 
 
 RULES = Rules()
+_RULES_CACHE = None
+_RULES_LOCK = threading.RLock()
+
+
+def _clean_features(values, field: str) -> tuple[str, ...]:
+    if values is None:
+        return ()
+    if isinstance(values, str):
+        values = [values]
+    if not isinstance(values, (list, tuple)):
+        raise ValueError(f'{field} 必须是字符串列表')
+    cleaned = []
+    for value in values:
+        if not isinstance(value, str):
+            raise ValueError(f'{field} 必须是字符串列表')
+        text = value.strip()
+        if len(text) > 200:
+            raise ValueError(f'{field} 单项不能超过 200 个字符')
+        if text:
+            cleaned.append(text)
+    if len(cleaned) > 200:
+        raise ValueError(f'{field} 最多 200 项')
+    return tuple(cleaned)
+
+
+def parse_rules(payload: dict, base: Rules | None = None) -> Rules:
+    """Validate a stored or submitted rule set; missing keys inherit."""
+    if not isinstance(payload, dict):
+        raise ValueError('合集规则格式无效')
+    base = base or RULES
+    threshold = payload.get('duration_threshold_minutes', base.duration_threshold_minutes)
+    if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
+        raise ValueError('合集时长阈值必须是整数分钟')
+    if int(threshold) != threshold or not 1 <= int(threshold) <= 10080:
+        raise ValueError('合集时长阈值必须在 1 到 10080 分钟之间')
+    number_features = payload.get('number_features', base.number_features)
+    suffix_features = payload.get('suffix_number_features', base.suffix_number_features)
+    tag_names = payload.get('tag_names', base.tag_names)
+    return Rules(
+        duration_threshold_minutes=int(threshold),
+        number_features=_clean_features(number_features, '番号前缀'),
+        suffix_number_features=_clean_features(suffix_features, '番号后缀'),
+        tag_names=_clean_features(tag_names, '标签'),
+    )
+
+
+def load_rules() -> Rules:
+    """Read shared rules, cached by file identity; defaults when absent/broken."""
+    global _RULES_CACHE
+    path = storage.COLLECTION_RULES_FILE
+    try:
+        stat = path.stat()
+    except OSError:
+        return RULES
+    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    with _RULES_LOCK:
+        if _RULES_CACHE is not None and _RULES_CACHE[0] == key:
+            return _RULES_CACHE[1]
+    payload = storage._read_json(path, None)
+    if payload is None:
+        rules = RULES
+    else:
+        try:
+            rules = parse_rules(payload, RULES)
+        except ValueError:
+            logging.warning('合集规则文件无效，使用上游默认值: %s', path)
+            rules = RULES
+    with _RULES_LOCK:
+        _RULES_CACHE = (key, rules)
+    return rules
+
+
+def save_rules(payload: dict) -> Rules:
+    global _RULES_CACHE
+    rules = parse_rules(payload, load_rules())
+    storage._write_json(storage.COLLECTION_RULES_FILE, rules.public())
+    try:
+        stat = storage.COLLECTION_RULES_FILE.stat()
+        key = (str(storage.COLLECTION_RULES_FILE), stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        key = None
+    with _RULES_LOCK:
+        _RULES_CACHE = (key, rules) if key else None
+    return rules
+
+
+def _rules(rules: Rules | None) -> Rules:
+    return rules if rules is not None else load_rules()
 
 
 def _now() -> str:
@@ -123,8 +213,9 @@ def _number(metadata: dict) -> str:
     return _text(metadata.get('dvdid') or metadata.get('number') or metadata.get('code'))
 
 
-def evaluate(metadata: dict | None, rules: Rules = RULES) -> dict:
+def evaluate(metadata: dict | None, rules: Rules | None = None) -> dict:
     """Return state, matched rule, human-readable reason and confidence."""
+    rules = _rules(rules)
     metadata = metadata if isinstance(metadata, dict) else {}
     minutes = duration_minutes(metadata.get('duration'))
     number = _number(metadata)
@@ -215,11 +306,11 @@ def _clear_manual(db, key: str, now: str) -> None:
     db.execute('UPDATE film_collection SET manual_state=\'\', manual_at=\'\', updated_at=? WHERE film_key=?', (now, key))
 
 
-def _public(key: str, row=None, item: dict | None = None, rules: Rules = RULES) -> dict:
+def _public(key: str, row=None, item: dict | None = None, rules: Rules | None = None) -> dict:
     if row is None:
         progress = (item or {}).get('progress')
         metadata = (progress.get('metadata') if isinstance(progress, dict) else None) or {}
-        auto = evaluate(metadata, rules)
+        auto = evaluate(metadata, _rules(rules))
         manual = ''
         auto_at = ''
     else:
@@ -256,8 +347,9 @@ def _public(key: str, row=None, item: dict | None = None, rules: Rules = RULES) 
     }
 
 
-def judge_item(item: dict, rules: Rules = RULES) -> dict:
+def judge_item(item: dict, rules: Rules | None = None) -> dict:
     """Evaluate and persist the automatic result without touching manual state."""
+    rules = _rules(rules)
     key = film_key(item)
     metadata = (item.get('progress') or {}).get('metadata') or {}
     result = evaluate(metadata, rules)
@@ -268,16 +360,17 @@ def judge_item(item: dict, rules: Rules = RULES) -> dict:
         return _public(key, row, rules=rules)
 
 
-def enrich_item(item: dict, rules: Rules = RULES) -> dict:
+def enrich_item(item: dict, rules: Rules | None = None) -> dict:
     if not isinstance(item, dict):
         return item
     return enrich_items([item], rules)[0]
 
 
-def enrich_items(items: list[dict], rules: Rules = RULES) -> list[dict]:
+def enrich_items(items: list[dict], rules: Rules | None = None) -> list[dict]:
     """Attach judgments to a page in one connection; missing rows are lazy."""
     if not items:
         return items
+    rules = _rules(rules)
     keys = [film_key(item) for item in items]
     with task_store.connection() as db:
         _ensure_schema(db)
@@ -293,8 +386,9 @@ def enrich_items(items: list[dict], rules: Rules = RULES) -> list[dict]:
     return items
 
 
-def set_manual(item: dict, state: str | None, rules: Rules = RULES) -> dict:
+def set_manual(item: dict, state: str | None, rules: Rules | None = None) -> dict:
     """Manual decision wins; None clears it and restores the automatic result."""
+    rules = _rules(rules)
     if state not in (None, COLLECTION, NOT_COLLECTION):
         raise ValueError('合集状态无效')
     key = film_key(item)
@@ -314,8 +408,9 @@ def set_manual(item: dict, state: str | None, rules: Rules = RULES) -> dict:
         return _public(key, _row(db, key), rules=rules)
 
 
-def recompute_items(items: list[dict], rules: Rules = RULES) -> int:
+def recompute_items(items: list[dict], rules: Rules | None = None) -> int:
     """Refresh automatic results for existing films; manual decisions stay."""
+    rules = _rules(rules)
     updated = 0
     now = _now()
     with task_store.connection() as db:
@@ -328,7 +423,7 @@ def recompute_items(items: list[dict], rules: Rules = RULES) -> int:
     return updated
 
 
-def recompute_all(rules: Rules = RULES) -> int:
+def recompute_all(rules: Rules | None = None) -> int:
     with task_store.connection() as db:
         _ensure_schema(db)
         rows = db.execute('SELECT summary,payload FROM library_films').fetchall()
@@ -339,7 +434,7 @@ def recompute_all(rules: Rules = RULES) -> int:
     return recompute_items(items, rules)
 
 
-def auto_judge_task(task: dict, rules: Rules = RULES) -> dict | None:
+def auto_judge_task(task: dict, rules: Rules | None = None) -> dict | None:
     """Called when a scrape finishes; failures must not affect the scrape."""
     if not isinstance(task, dict) or task.get('task_type') == 'scan':
         return None
@@ -347,4 +442,4 @@ def auto_judge_task(task: dict, rules: Rules = RULES) -> dict | None:
 
 
 def rules_public() -> dict:
-    return RULES.public()
+    return load_rules().public()

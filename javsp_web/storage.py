@@ -35,6 +35,7 @@ COOKIECLOUD_FILE = DATA_DIR / "cookiecloud.json"
 CUSTOM_CRAWLERS_DIR = DATA_DIR / "crawlers"
 CRAWLER_SETTINGS_FILE = DATA_DIR / "crawler-settings.json"
 UPDATE_SETTINGS_FILE = DATA_DIR / "update-settings.json"
+COLLECTION_RULES_FILE = DATA_DIR / "collection-rules.json"
 _lock = threading.RLock()
 
 

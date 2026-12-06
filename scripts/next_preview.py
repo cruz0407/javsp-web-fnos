@@ -45,6 +45,8 @@ def preview_dvdid(number):
         return 'CJODE-003'
     if number == 21:
         return 'OFJE-021'
+    if number == 23:
+        return 'DEMO-023'
     return f'CJOD-{number:03}' if number in SERIES_FILMS else f'DEMO-{number:03}'
 
 
@@ -99,8 +101,12 @@ def event(stage, **fields):
 
 
 def seed(root):
+    from javsp_web import collection
     from javsp_web.task_store import catalog_discovery
     from javsp_web.storage import save_tasks
+
+    # Configure the upstream tag rule so one fixture is a collection only by tag.
+    collection.save_rules({'tag_names': ['精选合集']})
 
     newest_base = datetime.fromisoformat('2026-10-01T09:00:00+08:00')
     records = []
@@ -148,6 +154,8 @@ def seed(root):
             extras = dict(duration=360, genre=['剧情', '合集'])
         elif number == 21:
             extras = dict(duration=90, genre=['剧情'])
+        elif number == 23:
+            extras = dict(duration=90, genre=['剧情', '精选合集'])
         logs = [event('metadata', dvdid=dvdid, title=title, actress=actors, producer=producer,
                       publish_date=f'{year}-08-17', series=series, **extras), event('output', save_dir=str(folder),
                       poster_file=str(poster), fanart_file=str(fanart)),

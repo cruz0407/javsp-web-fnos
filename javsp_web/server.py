@@ -258,6 +258,13 @@ class CollectionBody(BaseModel):
     manual: Literal['collection', 'not_collection'] | None
 
 
+class CollectionRulesBody(BaseModel):
+    duration_threshold_minutes: int | None = Field(default=None, ge=1, le=10080)
+    number_features: list[str] | None = Field(default=None, max_length=200)
+    suffix_number_features: list[str] | None = Field(default=None, max_length=200)
+    tag_names: list[str] | None = Field(default=None, max_length=200)
+
+
 class PresetBody(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     mode: Literal["yaml", "form"] = "form"
@@ -1487,6 +1494,15 @@ def recompute_library_collection(_: dict = Depends(require_operator)) -> dict:
 @app.get('/api/library/collection/rules')
 def collection_rules(_: dict = Depends(current_user)) -> dict:
     return collection_judge.rules_public()
+
+
+@app.put('/api/library/collection/rules')
+def update_collection_rules(body: CollectionRulesBody, _: dict = Depends(require_admin)) -> dict:
+    try:
+        rules = collection_judge.save_rules(body.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {'ok': True, 'rules': rules.public()}
 
 
 @app.get("/api/tasks/{task_id}/children")
