@@ -104,6 +104,7 @@ from . import library as film_library
 from .media import catalog_task, catalog_image, catalog_movies, update_catalog_metadata, clear_catalog_cache
 from .tasks import edit_task_artwork
 from .task_store import overview_groups as load_overview_groups, run_counts, start_artwork_path_repair
+from .movie_copy_api import router as movie_copy_router
 from . import updater
 
 
@@ -120,6 +121,7 @@ from .fnos_bridge_api import router as fnos_bridge_router
 app.include_router(fnos_bridge_router)
 app.include_router(path_history_router)
 app.include_router(scrape_status_router)
+app.include_router(movie_copy_router)
 from .flaresolverr_api import router as flaresolverr_router
 app.include_router(flaresolverr_router)
 from .manual_browser_api import router as manual_browser_router
@@ -245,6 +247,7 @@ class TaskBody(BaseModel):
 class TaskMetadataBody(BaseModel):
     dvdid: str = Field(default="", max_length=160)
     title: str = Field(default="", max_length=1000)
+    plot: str = Field(default="", max_length=8000)
     actress: list[str] = Field(default_factory=list, max_length=100)
     director: str = Field(default="", max_length=300)
     producer: str = Field(default="", max_length=300)
@@ -1498,12 +1501,13 @@ def task_playback_seek(task_id: str, body: PlaybackSeekBody, _: dict = Depends(c
 
 @app.patch("/api/tasks/{task_id}/metadata")
 def update_task_details(task_id: str, body: TaskMetadataBody, _: dict = Depends(current_user)) -> dict:
+    values = body.model_dump(exclude_unset=True)
     if task_id.startswith('media-'):
         try:
-            return {'ok': True, **update_catalog_metadata(task_id, body.model_dump())}
+            return {'ok': True, **update_catalog_metadata(task_id, values)}
         except Exception as exc:
             raise HTTPException(400, '媒体库资料保存失败：' + connection_error(exc)) from exc
-    result = update_task_metadata(task_id, body.model_dump(), body.apply_to_folder)
+    result = update_task_metadata(task_id, values, body.apply_to_folder)
     if result is None:
         raise HTTPException(status_code=400, detail="任务不存在，或任务仍在运行中")
     return {"ok": True, **result}

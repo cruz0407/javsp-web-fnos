@@ -38,7 +38,7 @@ class MediaTests(unittest.TestCase):
 
     def test_movie_summary_maps_series_and_preserves_raw_actor_values(self):
         libraries = [{'id': 'movies', 'name': 'Movies', 'locations': ['/media/movies']}]
-        item = {'Id': 'movie-1', 'Name': '标题', 'Path': '/media/movies/ABC-123/video.mkv',
+        item = {'Id': 'movie-1', 'Name': '标题', 'Overview': '媒体库简介', 'Path': '/media/movies/ABC-123/video.mkv',
                 'SeriesName': '系列 / 第一弹', 'People': [
                     {'Type': 'Actor', 'Name': ' Alice '}, {'Type': 'Actor', 'Name': 'Bea & 花子'}]}
         with patch.object(media, 'list_media_servers', return_value=[self.server]), \
@@ -48,6 +48,7 @@ class MediaTests(unittest.TestCase):
         self.assertEqual(errors, [])
         metadata = movies[0]['progress']['metadata']
         self.assertEqual(metadata['series'], '系列 / 第一弹')
+        self.assertEqual(metadata['plot'], '媒体库简介')
         self.assertEqual(metadata['actress'], [' Alice ', 'Bea & 花子'])
 
     def test_media_summary_without_series_keeps_it_empty(self):
@@ -58,6 +59,22 @@ class MediaTests(unittest.TestCase):
              patch.object(media.requests, 'get', return_value=self.response({'Items': [item], 'TotalRecordCount': 1})):
             movies, _ = media.catalog_movies()
         self.assertEqual(movies[0]['progress']['metadata']['series'], '')
+
+    def test_catalog_copy_only_updates_confirmed_fields(self):
+        item = {'Id': 'movie-1', 'Name': 'Old title', 'Overview': 'Old plot',
+                'People': [{'Type': 'Actor', 'Name': 'Alice'}], 'Studios': [{'Name': 'Studio'}],
+                'ProviderIds': {'JavSPDVDID': 'ABC-123', 'JavSPPublisher': 'Publisher'}}
+        target = ({'media_reference': {'item_id': 'movie-1'}}, self.server, 'http://media.test/Items/movie-1')
+        with patch.object(media, '_catalog_target', return_value=target), \
+             patch.object(media, 'clear_catalog_cache'), \
+             patch.object(media.requests, 'get', return_value=self.response({'Items': [item]})), \
+             patch.object(media.requests, 'post', return_value=self.response({})) as post:
+            result = media.update_catalog_copy('media-x', {'title': 'New title'})
+        sent = post.call_args.kwargs['json']
+        self.assertEqual((sent['Name'], sent['Overview']), ('New title', 'Old plot'))
+        self.assertEqual((sent['People'], sent['Studios'], sent['ProviderIds']),
+                         (item['People'], item['Studios'], item['ProviderIds']))
+        self.assertEqual(result['metadata'], {'title': 'New title'})
 
     def test_playback_uses_bound_library_external_url_and_real_server_id(self):
         task = {'progress': {'output': {'save_dir': 'F:/organized/ABC-123'}, 'metadata': {'dvdid': 'ABC-123'}}}

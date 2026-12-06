@@ -56,7 +56,7 @@ function VirtualDecisions({ items, footer }: { items: Decision[]; footer?: React
 
 function MetadataEditor({ task, close, saved }: { task: Task; close: () => void; saved: () => unknown }) {
   const meta = metadata(task);
-  const [form, setForm] = useState({ dvdid: meta.dvdid || '', title: meta.title || '', actress: list(meta.actress).join(', '),
+  const [form, setForm] = useState({ dvdid: meta.dvdid || '', title: meta.title || '', plot: meta.plot || '', actress: list(meta.actress).join(', '),
     director: meta.director || '', producer: meta.producer || '', publisher: meta.publisher || '', publish_date: meta.publish_date || '', apply: false });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -64,7 +64,7 @@ function MetadataEditor({ task, close, saved }: { task: Task; close: () => void;
     setBusy(true); setError('');
     try {
       await request(`${taskUrl(task.id)}/metadata`, { method: 'PATCH', data: {
-        dvdid: form.dvdid.trim(), title: form.title.trim(), actress: form.actress.split(',').map(value => value.trim()).filter(Boolean),
+        dvdid: form.dvdid.trim(), title: form.title.trim(), plot: form.plot.trim(), actress: form.actress.split(',').map(value => value.trim()).filter(Boolean),
         director: form.director.trim(), producer: form.producer.trim(), publisher: form.publisher.trim(), publish_date: form.publish_date.trim(), apply_to_folder: form.apply,
       } });
       await saved(); close();
@@ -75,6 +75,7 @@ function MetadataEditor({ task, close, saved }: { task: Task; close: () => void;
     <div className="stack">
       <label>番号<input value={form.dvdid} maxLength={160} onChange={event => setForm({ ...form, dvdid: event.target.value })} /></label>
       <label>标题<input value={form.title} maxLength={1000} onChange={event => setForm({ ...form, title: event.target.value })} /></label>
+      <label>简介<textarea rows={4} value={form.plot} maxLength={8000} onChange={event => setForm({ ...form, plot: event.target.value })} /></label>
       <label>女优（逗号分隔）<input value={form.actress} onChange={event => setForm({ ...form, actress: event.target.value })} /></label>
       <label>导演<input value={form.director} maxLength={300} onChange={event => setForm({ ...form, director: event.target.value })} /></label>
       <label>片商<input value={form.producer} maxLength={300} onChange={event => setForm({ ...form, producer: event.target.value })} /></label>
