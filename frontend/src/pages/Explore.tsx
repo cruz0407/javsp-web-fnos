@@ -20,12 +20,16 @@ function Section({ name, items }: { name: string; items: CatalogFilm[] }) {
 
 function RankInfo({ ranking, refresh, refreshing }: { ranking: Ranking; refresh: () => void; refreshing: boolean }) {
   const source = httpLink(ranking.source_url);
+  const failed = ranking.failed_at ? dateTime(ranking.failed_at) : '';
   return <>
-    <div className="rank-info"><span>更新时间 {dateTime(ranking.fetched_at)}</span>
+    <div className="rank-info"><span>{ranking.stale ? '最后成功更新时间' : '更新时间'} {dateTime(ranking.fetched_at)}</span>
       {source && <a href={source} target="_blank" rel="noreferrer">来源页面 ↗</a>}
       {ranking.stale && <span className="chip warning">旧缓存</span>}
     </div>
-    {ranking.error && <div className="notice" role="alert">{ranking.error} <Button onClick={refresh} disabled={refreshing}>重试榜单</Button></div>}
+    {ranking.error && <div className="notice" role="alert">
+      <span>本次更新失败{failed && `（${failed}）`}：{ranking.error}。当前显示上次成功榜单。</span>
+      <Button onClick={refresh} disabled={refreshing}>重试榜单</Button>
+    </div>}
   </>;
 }
 
@@ -35,12 +39,17 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
   const cache = useQueryClient();
   const refresh = useMutation({ mutationFn: () => request<Ranking>(`${path}&refresh=true`), onSuccess: value => cache.setQueryData([path], value) });
   const update = <Button onClick={() => refresh.mutate()} disabled={refresh.isPending}><RefreshCw size={16} aria-hidden />{refresh.isPending ? '更新中…' : '更新榜单'}</Button>;
+  const label = Object.hasOwn(periods, period) ? periods[period] : period;
   return <>
     <div className="actions rank-actions">{update}</div>
     {refresh.isError && <p className="error-text" role="alert">{errorMessage(refresh.error)}</p>}
-    {!query.data ? query.isError ? <Failure title="榜单加载失败" error={query.error} retry={() => refresh.mutate()} /> : <State title="正在读取榜单" mode="loading" />
+    {!query.data ? query.isError
+      ? <State mode="error" title="榜单加载失败" detail={`${sourceName} · ${label}：${errorMessage(query.error)}。当前没有可用的旧榜单缓存，请稍后重试。`}>
+        <Button onClick={() => refresh.mutate()}>重试</Button>
+      </State>
+      : <State title="正在读取榜单" mode="loading" />
       : <><RankInfo ranking={query.data} refresh={() => refresh.mutate()} refreshing={refresh.isPending} />
-        <Section name={`${sourceName} · ${Object.hasOwn(periods, period) ? periods[period] : period}`} items={query.data.items} />
+        <Section name={`${sourceName} · ${label}`} items={query.data.items} />
       </>}
   </>;
 }

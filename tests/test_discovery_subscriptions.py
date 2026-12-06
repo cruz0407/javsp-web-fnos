@@ -185,9 +185,35 @@ class DiscoveryRankingTest(unittest.TestCase):
                 raise discovery.SourceError('JavLibrary 超时')
             return javlibrary_page(javlibrary_item('ABC-001', 'First', 'a'), javlibrary_item('ABC-002', 'Second', 'b'))
 
-        self.assertEqual([(row['rank'], row['code']) for row in
-                          discovery.fetch_ranking('javlibrary_wanted', 'all', library)],
-                         [(1, 'ABC-001'), (2, 'ABC-002')])
+        with self.assertRaisesRegex(discovery.SourceError, 'JavLibrary 超时'):
+            discovery.fetch_ranking('javlibrary_wanted', 'all', library)
+
+        with tempfile.TemporaryDirectory() as temp:
+            now = [10000]
+            complete = [True]
+
+            def javlibrary(url):
+                if 'page=2' in url and not complete[0]:
+                    raise discovery.SourceError('www.f101w.com 返回 HTTP 403', 403)
+                if 'page=2' in url:
+                    return javlibrary_page(javlibrary_item('ABC-003', 'Third', 'c'))
+                if 'page=3' in url:
+                    return javlibrary_page()
+                return javlibrary_page(javlibrary_item('ABC-001', 'First', 'a'),
+                                       javlibrary_item('ABC-002', 'Second', 'b'))
+
+            cache_file = Path(temp) / 'library.json'
+            cache = discovery.RankingCache(cache_file, javlibrary, clock=lambda: now[0], ttl=60)
+            complete_board = cache.get('javlibrary_top', 'monthly')
+            self.assertEqual([row['code'] for row in complete_board['items']],
+                             ['ABC-001', 'ABC-002', 'ABC-003'])
+            complete[0] = False
+            partial = cache.get('javlibrary_top', 'monthly', refresh=True)
+            self.assertTrue(partial['stale'])
+            self.assertEqual(partial['items'], complete_board['items'])
+            self.assertIn('403', partial['error'])
+            self.assertEqual(json.loads(cache_file.read_text())['javlibrary_top:monthly']['items'],
+                             complete_board['items'])
 
         with tempfile.TemporaryDirectory() as temp:
             now = [10000]
@@ -210,6 +236,70 @@ class DiscoveryRankingTest(unittest.TestCase):
             self.assertEqual(stale['items'], first['items'])
             self.assertIn('403', stale['error'])
             self.assertEqual(json.loads((Path(temp) / 'cache.json').read_text())['more_hot:daily']['items'], first['items'])
+
+    def test_javlibrary_403_keeps_month_cache_and_all_period_stays_independent(self):
+        class Challenge:
+            status_code = 403
+            headers = {'cf-mitigated': 'challenge', 'Server': 'cloudflare', 'Content-Type': 'text/html'}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+        challenge = Challenge()
+        with patch.object(discovery.requests, 'get', return_value=challenge) as get:
+            with self.assertRaisesRegex(discovery.SourceError, 'Cloudflare 人机验证') as context:
+                discovery.fetch_html('https://www.f101w.com/cn/vl_bestrated.php?mode=1&page=1')
+        self.assertEqual(context.exception.status, 403)
+        self.assertIn('f101w.com', str(context.exception))
+        self.assertEqual(get.call_args.args[0], 'https://www.f101w.com/cn/vl_bestrated.php?mode=1&page=1')
+
+        with tempfile.TemporaryDirectory() as temp:
+            cache_file = Path(temp) / 'cache.json'
+            now = [10000]
+            healthy = [True]
+
+            def fetch(_):
+                if not healthy[0]:
+                    raise discovery.SourceError(
+                        'www.f101w.com 返回 HTTP 403（Cloudflare 人机验证，未自动绕过）', 403)
+                return javlibrary_page(javlibrary_item('ABC-001', 'First', 'a'),
+                                       javlibrary_item('ABC-002', 'Second', 'b'))
+
+            cache = discovery.RankingCache(cache_file, fetch, clock=lambda: now[0], ttl=60)
+            first = cache.get('javlibrary_top', 'monthly')
+            self.assertEqual([(row['rank'], row['code']) for row in first['items']],
+                             [(1, 'ABC-001'), (2, 'ABC-002')])
+            healthy[0] = False
+            now[0] += 61
+            stale = cache.get('javlibrary_top', 'monthly')
+            self.assertTrue(stale['stale'])
+            self.assertEqual(stale['items'], first['items'])
+            self.assertEqual(stale['fetched_at'], first['fetched_at'])
+            self.assertTrue(stale['failed_at'])
+            self.assertIn('403', stale['error'])
+            self.assertIn('Cloudflare', stale['error'])
+
+            with self.assertRaisesRegex(discovery.SourceError, '403'):
+                cache.get('javlibrary_top', 'all')
+            stored = json.loads(cache_file.read_text(encoding='utf8'))
+            self.assertEqual(stored['javlibrary_top:monthly']['items'], first['items'])
+            self.assertEqual(discovery.utc_time(stored['javlibrary_top:monthly']['timestamp']), first['fetched_at'])
+            self.assertIn('403', stored['javlibrary_top:monthly']['error'])
+            self.assertNotIn('javlibrary_top:all', stored)
+
+            def blocked(_):
+                raise discovery.SourceError('www.f101w.com 返回 HTTP 403', 403)
+
+            restarted = discovery.RankingCache(cache_file, blocked, clock=lambda: now[0], ttl=60)
+            recovered = restarted.get('javlibrary_top', 'monthly')
+            self.assertEqual(recovered['items'], first['items'])
+            self.assertEqual(recovered['fetched_at'], first['fetched_at'])
+            self.assertIn('403', recovered['error'])
+            with self.assertRaisesRegex(discovery.SourceError, '403'):
+                restarted.get('javlibrary_top', 'all')
 
     def test_single_film_with_gated_search_uses_only_verified_detail(self):
         url = 'https://www.javdatabase.com/movies/abc-123/'
@@ -267,6 +357,9 @@ class SubscriptionApiTest(unittest.TestCase):
         parsed = urlsplit(url)
         if parsed.path == '/search':
             return self.pages.get(parse_qs(parsed.query)['q'][0], actor_search())
+        if parsed.path.startswith('/cn/vl_'):
+            raise discovery.SourceError(
+                'www.f101w.com 返回 HTTP 403（Cloudflare 人机验证，未自动绕过）', 403)
         if parsed.path in self.pages:
             return self.pages[parsed.path]
         raise discovery.SourceError('HTTP 404', 404)
@@ -358,6 +451,40 @@ class SubscriptionApiTest(unittest.TestCase):
                          'owned-more')
         self.assertEqual(self.client.get('/api/discovery/rankings',
                                          params={'source': 'javlibrary_top', 'period': 'daily'}).status_code, 422)
+
+    def test_javlibrary_403_returns_stale_month_and_explicit_missing_total(self):
+        self.sign_in()
+        task_store.catalog_discovery({'id': 'owned-library', 'created_at': '2026-06-05',
+                                      'progress': {'metadata': {'dvdid': 'ABC-001'}}})
+        cache_file = Path(self.temp.name) / 'rankings-cache.json'
+        cached_item = {'rank': 1, 'code': 'ABC-001', 'title': 'Cached top', 'source': 'javlibrary_top',
+                       'source_url': 'https://www.f101w.com/cn/a.html', 'cover': '', 'released_at': ''}
+        cache_file.write_text(json.dumps({
+            'javlibrary_top:monthly': {'timestamp': time.time() - 7200,
+                                       'url': 'https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=1',
+                                       'source': 'javlibrary_top', 'period': 'monthly',
+                                       'items': [cached_item]},
+        }, ensure_ascii=False), encoding='utf8')
+        monthly = self.client.get('/api/discovery/rankings',
+                                  params={'source': 'javlibrary_top', 'period': 'monthly'})
+        self.assertEqual(monthly.status_code, 200)
+        chart = monthly.json()
+        self.assertTrue(chart['stale'])
+        self.assertIn('403', chart['error'])
+        self.assertIn('Cloudflare', chart['error'])
+        self.assertTrue(chart['fetched_at'])
+        self.assertTrue(chart['failed_at'])
+        self.assertEqual([(row['code'], row['film_id']) for row in chart['items']],
+                         [('ABC-001', 'owned-library')])
+
+        total = self.client.get('/api/discovery/rankings',
+                                 params={'source': 'javlibrary_top', 'period': 'all'})
+        self.assertEqual(total.status_code, 502)
+        self.assertIn('403', total.json()['detail'])
+
+        stored = json.loads(cache_file.read_text(encoding='utf8'))
+        self.assertEqual(stored['javlibrary_top:monthly']['items'], [cached_item])
+        self.assertNotIn('javlibrary_top:all', stored)
 
     def test_actor_alias_and_same_name_distinct_source_id(self):
         self.sign_in()

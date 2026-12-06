@@ -452,7 +452,7 @@ def discover(source: str = Query(default='javdb', max_length=200),
         if period is None:
             period = (rankings.source_periods(source) or ('',))[0]
         chart = {'source': source, 'period': period, 'source_url': rankings.chart_url(source, period),
-                 'error': str(exc), 'stale': False, 'fetched_at': None, 'items': []}
+                 'error': str(exc), 'stale': False, 'fetched_at': None, 'failed_at': None, 'items': []}
     board = {**chart, 'items': section(chart['items'])}
     return {'local': local, 'subscriptions': releases, 'ranking': board,
             'subscription_errors': [{'name': row['name'], 'error': row['last_error']} for row in active if row['last_error']]}

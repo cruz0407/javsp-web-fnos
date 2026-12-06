@@ -93,7 +93,11 @@ def fetch_html(url):
             if response.status_code != 200:
                 if response.headers.get('Location') in ('/login', JAVDB + '/login'):
                     raise SourceError(f'{host} 要求登录，当前无法读取公开搜索', response.status_code)
-                raise SourceError(f'{host} 返回 HTTP {response.status_code}', response.status_code)
+                challenge = (response.headers.get('cf-mitigated', '').lower() == 'challenge'
+                             or (response.status_code == 403
+                                 and response.headers.get('Server', '').lower() == 'cloudflare'))
+                suffix = '（Cloudflare 人机验证，未自动绕过）' if challenge else ''
+                raise SourceError(f'{host} 返回 HTTP {response.status_code}{suffix}', response.status_code)
             if 'text/html' not in response.headers.get('Content-Type', '').lower():
                 raise SourceError(f'{host} 未返回 HTML')
             content = bytearray()
@@ -338,18 +342,22 @@ def fetch_more_html(url):
     raise SourceError('MissAV 跳转次数过多')
 
 
-def _paged_ranking(source, period, fetch, parser):
+def _paged_ranking(source, period, fetch, parser, *, allow_partial=True):
     items = []
     seen = set()
     page_size = RANKING_PAGE_SIZE[source]
     deadline = time.monotonic() + RANKING_BUDGET
     for page in range(1, RANKING_MAX_PAGES[source] + 1):
         if page > 1 and time.monotonic() > deadline:
+            if not allow_partial:
+                raise SourceError('JavLibrary 分页抓取超时，保留上次完整榜单')
             break
         try:
             content = fetch(ranking_page_url(source, period, page))
         except SourceError:
-            if page == 1:
+            # A partially fetched JavLibrary board must not replace a complete
+            # cached one; only MissAV keeps older partial-pagination behavior.
+            if page == 1 or not allow_partial:
                 raise
             break
         rows = [row for row in parser(content, source, (page - 1) * page_size)
@@ -373,7 +381,7 @@ def fetch_ranking(source, period, fetch=fetch_html):
     if source == 'more_hot':
         return _paged_ranking(source, period, fetch_more_html if fetch is fetch_html else fetch, parse_more_hot)
     if source in JAVLIBRARY_BOARDS:
-        return _paged_ranking(source, period, fetch, parse_javlibrary)
+        return _paged_ranking(source, period, fetch, parse_javlibrary, allow_partial=False)
     raise RankingSelectionError('未知或未启用的榜单来源')
 
 
@@ -554,9 +562,11 @@ class RankingCache:
                         if isinstance(exc, SourceError):
                             raise
                         raise SourceError(error) from exc
-                    if plugin:
-                        entry = {**entry, 'error': error}
-                        self._put(cache_key, entry)
+                    # Keep the last successful items/timestamp and record the
+                    # failed attempt beside them, so restarts and later reads
+                    # still explain why the board is stale.
+                    entry = {**entry, 'error': error, 'last_attempt': self.clock()}
+                    self._put(cache_key, entry)
                 else:
                     error = ''
                     entry = {'timestamp': self.clock(), 'items': items, 'url': url,
@@ -572,8 +582,9 @@ class RankingCache:
             storage._write_json(self.path, all_entries)
 
     def _view(self, source, period, url, entry, error):
+        failed_at = utc_time(entry['last_attempt']) if error and entry.get('last_attempt') else None
         return {'source': source, 'period': period, 'source_url': entry.get('url') or url, 'stale': bool(error),
-                'fetched_at': utc_time(entry['timestamp']), 'ttl_seconds': self.ttl,
+                'fetched_at': utc_time(entry['timestamp']), 'failed_at': failed_at, 'ttl_seconds': self.ttl,
                 'error': error, 'items': entry['items']}
 
 
