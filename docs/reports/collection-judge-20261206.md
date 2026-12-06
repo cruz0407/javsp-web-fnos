@@ -41,8 +41,8 @@ manifest、i18n 和发布包静态字符串，不是运行时观测。市场仓�
   筛选和可解释原因；这只是附加状态，不会压过人工值。
 - 上游由插件按日任务扫描；JavSP 在刮削成功后判定、读取时懒判定，并支持单部或批量重算，管理员和
   现有操作员角色可手动标记。
-- 上游设置页可改阈值和列表；JavSP 通过 `PUT /api/library/collection/rules` 保存同一组规则，
-  默认值仍为 0.2.9 的上游默认。本轮没有新增系统设置界面，规则由管理 API 配置；保存后按需重算。
+- 上游设置页可改阈值和列表；JavSP 在「系统设置 → 合集判定」提供管理员表单，并通过
+  `PUT /api/library/collection/rules` 保存同一组规则，默认值仍为 0.2.9 的上游默认；保存后按需重算。
 
 ## 实现
 
@@ -76,6 +76,8 @@ manifest、i18n 和发布包静态字符串，不是运行时观测。市场仓�
 
 ### 界面
 
+- 系统设置 → 合集判定（仅管理员）：编辑时长阈值、番号前缀集合和标签集合；支持保存、保存并重算、
+  刷新回读。普通账号不显示入口，直接访问显示「权限不足」，保存 API 返回 403。
 - 影片库：封面左上角显示「合集」标记；筛选栏新增「仅合集 / 仅非合集 / 仅未判定」。筛选写入 URL，
   与搜索、排序、分组、分页和返回位置恢复共存。
 - 影片详情：标题区显示合集状态；「管理与诊断」内显示命中原因、来源和置信度，并提供
@@ -86,12 +88,12 @@ manifest、i18n 和发布包静态字符串，不是运行时观测。市场仓�
 
 | 项目 | 结果 |
 | --- | --- |
-| 后端重点测试 | `python -m pytest -q tests/test_collection_judge.py tests/test_library_catalog.py tests/test_task_store.py`：99 passed，6 subtests |
+| 后端重点测试 | `python -m pytest -q tests/test_collection_judge.py tests/test_library_catalog.py tests/test_task_store.py`：100 passed，6 subtests |
 | 后端全量 | `python -m pytest -q tests`：837 passed，4 failed，5 skipped；4 项失败在基线 `36a17b3` 的独立 worktree 复现，均与本功能无关（2 项 FlareSolverr 路由 404、1 项 organizer `cover_status` 夹具、1 项 FC2 mock 响应） |
 | 前端类型 | `npm --prefix frontend run typecheck`：通过 |
 | 前端单测 | `npm --prefix frontend test`：60 passed |
 | 前端构建 | `npm --prefix frontend run build`：通过 |
-| 浏览器验收 | `python scripts/next_preview.py` + `tests/next_collection_judge_browser.cjs`：桌面 1440×900、手机 390×844 均通过 |
+| 浏览器验收 | `tests/next_collection_judge_browser.cjs` 与 `tests/next_collection_rules_browser.cjs`：桌面 1440×900、手机 390×844 均通过 |
 
 标签规则样本（仅标签触发）：
 
@@ -116,7 +118,10 @@ manifest、i18n 和发布包静态字符串，不是运行时观测。市场仓�
 - 恢复自动：清除人工值后回到自动合集。
 - 新入库：刮削成功钩子写侧车；旧记录首次读取懒判定。
 - 重刮：同输出目录的新任务 ID 复用人工值。
-- 权限：匿名请求 401；操作员可手动、单部重算和批量重算；无效状态 422，不存在影片 404。
+- 权限：匿名请求 401；操作员可手动、单部重算和批量重算，但读取规则外的修改返回 403；无效状态 422，
+  不存在影片 404；系统设置入口仅管理员可见。
+- 规则表单：默认值回读、空时长被原生校验阻止、超长前缀被客户端拒绝、保存后刷新回读；普通账号
+  直接访问显示「权限不足」，对应 PUT 返回 403。
 - 元数据：判定前后 `library_films` 的 metadata 字段一致。
 
 截图位于 `docs/previews/next-collection-judge/`：
@@ -124,10 +129,14 @@ manifest、i18n 和发布包静态字符串，不是运行时观测。市场仓�
 | 文件 | 内容 |
 | --- | --- |
 | `desktop-library-collection-filter.png` | 桌面「仅合集」筛选与封面标记 |
+| `desktop-settings-collection-rules.png` | 桌面管理员合集规则表单（默认值） |
+| `desktop-settings-collection-rules-saved.png` | 桌面保存后刷新回读 |
 | `desktop-film-detail-collection.png` | 桌面详情自动合集标记 |
 | `desktop-film-detail-tag.png` | 桌面仅标签命中的自动合集与原因 |
 | `desktop-film-detail-manual.png` | 桌面人工非合集、重算保持人工 |
 | `mobile-library-collection-filter.png` | 手机筛选 |
+| `mobile-settings-collection-rules.png` | 手机管理员合集规则表单 |
+| `mobile-settings-collection-rules-saved.png` | 手机保存后刷新回读 |
 | `mobile-film-detail-collection.png` | 手机详情自动合集 |
 | `mobile-film-detail-tag.png` | 手机仅标签命中的自动合集 |
 | `mobile-film-detail-manual.png` | 手机人工判定 |
@@ -136,8 +145,8 @@ manifest、i18n 和发布包静态字符串，不是运行时观测。市场仓�
 
 - 实现提交：`15a37fc42d48d9ece7026bc80c7f957c006f8d36`
 - 标签验收提交：`df61ef051f8c229c4725e59960ccbd444d208b85`
+- 设置页提交：待推送后回填
 - 分支：`feat/collection-judge`
 - 同 SHA Docker 镜像：**未构建**。本机没有 `docker`、`podman` 或 `nerdctl`，无法生成与提交同 SHA 的镜像。
 - 生产部署：未执行。
-- 未验证：上游编译插件在 Linux 的真实运行；真实 NAS 媒体库和飞牛影视；Docker 镜像启动与容器浏览器验收；
-  规则配置只有管理 API，没有系统设置界面。
+- 未验证：上游编译插件在 Linux 的真实运行；真实 NAS 媒体库和飞牛影视；Docker 镜像启动与容器浏览器验收。

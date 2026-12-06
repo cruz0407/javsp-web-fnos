@@ -151,6 +151,11 @@ class CollectionStorageTests(unittest.TestCase):
         self.assertEqual(collection.enrich_items([indexed])[0]['collection']['state'], collection.NOT_COLLECTION)
         collection.recompute_items([indexed])
         self.assertEqual(self.page()['items'][0]['collection']['state'], collection.NOT_COLLECTION)
+        # New rules and a full recompute still keep the manual decision.
+        collection.save_rules({'duration_threshold_minutes': 500, 'number_features': []})
+        self.assertEqual(collection.recompute_all(), 1)
+        after_rules = self.page()['items'][0]['collection']
+        self.assertEqual((after_rules['state'], after_rules['source']), (collection.NOT_COLLECTION, 'manual'))
         # A separate process reads the persisted SQLite row, proving restart persistence.
         db_path = self.folder / 'tasks.db'
         code = ("import sqlite3,sys;"
@@ -227,7 +232,14 @@ class CollectionApiTests(unittest.TestCase):
         detail = client.get('/api/tasks/tag-only').json()['collection']
         self.assertEqual((detail['state'], detail['auto']['rule']), ('collection', 'tag'))
         self.assertEqual(client.put('/api/library/collection/rules', json={'tag_names': ['']}).status_code, 200)
+        self.assertEqual(client.put('/api/library/collection/rules', json={'duration_threshold_minutes': 0}).status_code, 422)
+        self.assertEqual(client.put('/api/library/collection/rules', json={'tag_names': ['x' * 201]}).status_code, 400)
         self.assertEqual(client.get('/api/library/collection/rules').json()['tag_names'], [])
+
+    def test_operator_cannot_update_collection_rules(self):
+        client = self.client('operator')
+        self.assertEqual(client.get('/api/library/collection/rules').status_code, 200)
+        self.assertEqual(client.put('/api/library/collection/rules', json={'tag_names': ['VR']}).status_code, 403)
 
     def test_library_filter_parameter_is_typed_and_filtered(self):
         task_store.upsert(self.item('collection', duration=420))
