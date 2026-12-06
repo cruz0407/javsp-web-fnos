@@ -1,6 +1,8 @@
 """Preview and save DMM/FANZA copy from a film detail page."""
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
@@ -64,6 +66,9 @@ def fetch_copy(task_id: str, body: CopyFetchBody, _: dict = Depends(current_user
             result["translated"] = ai_translate.translate_values(code, _actress(meta), result["original"])
         except ai.AIError as exc:
             result["translation_error"] = str(exc)
+        except Exception:
+            logging.exception('影片文案翻译失败')
+            result["translation_error"] = "翻译服务处理失败，请检查 AI 接入设置或查看服务日志"
     return result
 
 
@@ -75,13 +80,14 @@ def save_copy(task_id: str, body: CopySaveBody, _: dict = Depends(current_user))
         raise HTTPException(status_code=400, detail="请选择要保存的文案字段")
     if task_id.startswith("media-"):
         try:
-            return {"ok": True, **media.update_catalog_copy(task_id, values)}
+            result = media.update_catalog_copy(task_id, values)
         except Exception as exc:
             raise HTTPException(status_code=400, detail="媒体库资料保存失败：" + media.connection_error(exc)) from exc
+        return {"ok": True, "target": "media", "film_id": task_id, "nfo_path": "", **result}
     try:
-        result = tasks.update_task_copy(task_id, values)
+        result = tasks.update_film_copy(task_id, values)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if result is None:
-        raise HTTPException(status_code=400, detail="任务不存在，或任务仍在运行中")
+        raise HTTPException(status_code=404, detail="影片不存在")
     return {"ok": True, **result}

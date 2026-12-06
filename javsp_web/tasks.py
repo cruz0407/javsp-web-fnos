@@ -1114,10 +1114,13 @@ def _remember_manual_copy(task: dict, values: dict[str, object]) -> None:
         if key in values and str(values.get(key) or '').strip()
     }
     cleared = [key for key in ('title', 'plot') if key in values and not str(values.get(key) or '').strip()]
-    if changed:
-        manual_copy.update(identity, None, changed)
-    if cleared:
-        manual_copy.remove(identity, None, cleared)
+    try:
+        if changed:
+            manual_copy.update(identity, None, changed)
+        if cleared:
+            manual_copy.remove(identity, None, cleared)
+    except OSError:
+        logging.exception('人工文案标记写入失败')
 
 
 def _backfill_manual_copy() -> None:
@@ -1207,12 +1210,86 @@ def update_task_copy(task_id: str, values: dict[str, str]) -> dict | None:
         if not changed:
             raise ValueError("请选择要保存的文案字段")
         task["metadata_override"] = metadata
+        dvdid = str(metadata.get("dvdid") or (_manual_task_metadata(task) or {}).get("dvdid") or "")
+        nfo_path, nfo_error = _write_copy_nfo(task, {key: value for key in ("title", "plot") if (value := values.get(key))}, dvdid)
         logs = _logs.setdefault(task_id, list(task.get("log_tail") or []))
-        logs.append("已保存影片文案：" + "、".join(changed))
+        logs.append("已保存影片文案：" + "、".join(changed) + (f"，NFO：{nfo_path}" if nfo_path and not nfo_error else ""))
+        if nfo_error:
+            logs.append("文案已保存，NFO 未更新：" + nfo_error)
         task["log_tail"] = _clean_log_lines(logs)[-_MAX_LOG_LINES:]
         _persist(task)
         _remember_manual_copy(task, {key: value for key in ("title", "plot") if (value := values.get(key))})
-        return {"metadata": {key: metadata[key] for key in ("title", "plot") if key in metadata}}
+        return {"metadata": {key: metadata[key] for key in ("title", "plot") if key in metadata},
+                "nfo_path": nfo_path, "nfo_error": nfo_error}
+
+
+def _write_copy_nfo(task: dict, values: dict[str, str], dvdid: str = "") -> tuple[str, str]:
+    """Update only the saved copy tags, leaving every other NFO field untouched."""
+    image_output = task.get("image_output") if isinstance(task.get("image_output"), dict) else {}
+    progress_output = ((task.get("progress") or {}).get("output") or {}) if isinstance(task.get("progress"), dict) else {}
+    if not (image_output.get("save_dir") or progress_output.get("save_dir") or str(task.get("input_directory") or "").strip()):
+        return "", "影片记录缺少本地目录，未写入 NFO"
+    path = _metadata_nfo_path(task)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            tree = ET.parse(path)
+            root = tree.getroot()
+            if root.tag != "movie":
+                raise ValueError("NFO 根节点不是 movie")
+        except (OSError, ET.ParseError, ValueError):
+            root = ET.Element("movie")
+            tree = ET.ElementTree(root)
+            if dvdid:
+                ET.SubElement(root, "uniqueid", {"type": "num", "default": "true"}).text = dvdid
+        if "title" in values:
+            _replace_nfo_text(root, "title", str(values["title"]))
+        if "plot" in values:
+            _replace_nfo_text(root, "plot", str(values["plot"]))
+        ET.indent(tree, space="  ")
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        tree.write(temporary, encoding="utf-8", xml_declaration=True)
+        temporary.replace(path)
+        return str(path), ""
+    except Exception as exc:
+        logging.exception('影片文案已保存，但 NFO 写入失败')
+        return str(path), readable_error(str(exc))
+
+
+def update_film_copy(task_id: str, values: dict[str, str]) -> dict | None:
+    """Save copy for a live task or a durable library record with no task row."""
+    task = get_task_record(task_id)
+    if task:
+        if task.get("status") in {"queued", "running"}:
+            raise ValueError("任务仍在运行，请等待完成后再保存文案")
+        result = update_task_copy(task_id, values)
+        if result is None:
+            return None
+        metadata = _manual_task_metadata(task)
+        return {"target": "task", "film_id": task_id, "dvdid": str(metadata.get("dvdid") or ""), **result}
+    from .task_store import catalog_detail, update_catalog_copy
+
+    record = catalog_detail(task_id)
+    if not record:
+        return None
+    if record.get("status") in {"queued", "running"}:
+        raise ValueError("影片记录仍在处理中，请等待完成后再保存文案")
+    metadata = dict((record.get("progress") or {}).get("metadata") or {})
+    override = record.get("metadata_override")
+    if isinstance(override, dict):
+        metadata.update(override)
+    for key in ("title", "plot"):
+        if key in values:
+            metadata[key] = str(values.get(key) or "").strip()
+    updated = update_catalog_copy(task_id, values)
+    if updated is None:
+        return None
+    nfo_path, nfo_error = _write_copy_nfo(record, {key: value for key in ("title", "plot") if (value := values.get(key))},
+                                           str(metadata.get("dvdid") or ""))
+    _remember_manual_copy(record, values)
+    return {"target": "library", "film_id": task_id, "dvdid": str(metadata.get("dvdid") or ""),
+            "metadata": {key: metadata.get(key) for key in ("title", "plot") if key in metadata},
+            "nfo_path": nfo_path, "nfo_error": nfo_error}
 
 
 def _restore_plan(task: dict) -> dict | None:

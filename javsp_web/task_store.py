@@ -259,6 +259,41 @@ def catalog_discovery(item):
                    (item['id'], _dump(item), _dump(item)))
 
 
+def update_catalog_copy(film_id, values):
+    """Update title/plot on a durable library record that has no live task row."""
+    with connection() as db:
+        row = db.execute('SELECT summary,payload FROM library_films WHERE id=?', (film_id,)).fetchone()
+        if not row:
+            return None
+        summary = json.loads(row['summary'] or '{}')
+        payload = json.loads(row['payload'] or '{}')
+        progress = summary.setdefault('progress', {})
+        metadata = progress.setdefault('metadata', {})
+        override = summary.get('metadata_override')
+        override = dict(override) if isinstance(override, dict) else {}
+        for key in ('title', 'plot'):
+            if key not in values:
+                continue
+            value = str(values.get(key) or '').strip()
+            metadata[key] = value
+            override[key] = value
+            if key == 'title':
+                summary['title'] = value
+                summary['name'] = value
+        summary['metadata_override'] = override
+        payload_override = payload.get('metadata_override')
+        payload_override = dict(payload_override) if isinstance(payload_override, dict) else {}
+        payload_override.update({key: value for key, value in override.items() if key in ('title', 'plot')})
+        payload['metadata_override'] = payload_override
+        payload_progress = payload.get('progress')
+        if isinstance(payload_progress, dict) and isinstance(payload_progress.get('metadata'), dict):
+            payload_progress['metadata'].update({key: value for key, value in metadata.items()
+                                                 if key in ('title', 'plot')})
+        db.execute('UPDATE library_films SET summary=?, payload=? WHERE id=?',
+                   (_dump(summary), _dump(payload), film_id))
+        return {'id': film_id, 'summary': summary, 'payload': payload}
+
+
 def catalog_detail(film_id):
     with connection() as db:
         row = db.execute('SELECT summary,payload FROM library_films WHERE id=?', (film_id,)).fetchone()

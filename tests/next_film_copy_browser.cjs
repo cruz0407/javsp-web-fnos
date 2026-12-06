@@ -110,7 +110,7 @@ async function desktop(browser, url) {
     await page.locator('dialog.film-copy-dialog').waitFor({ state: 'detached' });
     await page.waitForFunction(value => document.querySelector('[data-testid=film-title]')?.textContent?.trim() === value,
       translated.title);
-    await page.getByText('已保存影片文案。').waitFor();
+    await page.getByText(/已保存影片文案到任务资料/).waitFor();
 
     await page.goto(`${url}/next#task/preview-001`);
     const taskCopy = page.locator('.task-detail .task-copy');
