@@ -676,6 +676,20 @@ def _live_artwork_paths(task: dict, kind: str) -> list[Path]:
                   key=lambda path: (path.name.casefold(), str(path)))
 
 
+def _live_poster_paths(task: dict) -> list[Path]:
+    """Expose only the current run's poster; the downloaded cover source is stored as fanart."""
+    output = task.get('image_output') if isinstance(task.get('image_output'), dict) else {}
+    if not output:
+        progress = task.get('progress') if isinstance(task.get('progress'), dict) else {}
+        output = progress.get('output') if isinstance(progress.get('output'), dict) else {}
+    target = str(_resolved_image_output(task, output).get('poster_file') or '').strip()
+    if not target:
+        return []
+    key = os.path.normcase(os.path.abspath(target))
+    return [path for path in _live_artwork_paths(task, 'cover')
+            if os.path.normcase(os.path.abspath(str(path))) == key]
+
+
 def _fanart_paths(input_path: str, output: dict | None = None, *, include_placeholders: bool = False) -> list[Path]:
     target = Path(input_path)
     root_value = str((output or {}).get("save_dir") or "").strip()
@@ -762,10 +776,10 @@ def _decorate_task(item: dict) -> dict:
     output = image_progress.get("output") or {}
     item["fanart_count"] = int(image_progress.get("images", {}).get("fanart_done") or 0)
     item.update(_artwork_availability(item, output))
+    if item.get('status') in {'queued', 'running'}:
+        item['cover_count'] = len(_live_poster_paths(item))
     if item.get('live_artwork'):
-        live_cover = _live_artwork_paths(item, 'cover')
         live_stills = _live_artwork_paths(item, 'fanart')
-        item['cover_count'] = len(live_cover) if 'cover' in item['live_artwork'] else item['cover_count']
         item['fanart_count'] = len(live_stills) if 'fanart' in item['live_artwork'] else len(_fanart_paths(item.get('input_directory', ''), output))
     item.pop('live_artwork', None)
     overrides = item.get('artwork_override') or {}
@@ -1372,9 +1386,9 @@ def get_cover_path(task_id: str, index: int) -> Path | None:
         task = catalog_artwork_record(task_id)
     if not task or index < 0:
         return None
-    live_cover = _live_artwork_paths(task, 'cover')
-    if live_cover or (task.get('status') == 'running' and 'cover' in (task.get('live_artwork') or {})):
-        return live_cover[index] if index < len(live_cover) else None
+    if task.get('status') in {'queued', 'running'}:
+        live_posters = _live_poster_paths(task)
+        return live_posters[index] if index < len(live_posters) else None
     if 'cover' in (task.get('artwork_override') or {}):
         paths = [Path(p) for p in task['artwork_override']['cover'] if Path(p).is_file()]
         if task_id.startswith('indexed-') and task['artwork_override']['cover']:

@@ -90,7 +90,7 @@ class TaskStoreTests(unittest.TestCase):
             tasks._persist(record)
             return path.read_bytes()
 
-        cover = publish('cover', 'cover.png', 'blue')
+        cover = publish('cover', 'poster.png', 'blue')
         early = client.get(url)
         self.assertEqual(early.headers['Cache-Control'], 'no-store')
         self.assertEqual((early.json()['cover_count'], early.json()['fanart_count']), (1, 0))
@@ -113,6 +113,44 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(client.get(url + '/cover/0').content, final_poster.read_bytes())
         self.assertEqual(client.get(url + '/fanart/0').content, first)
         self.assertEqual(client.get(url + '/fanart/1').content, last)
+
+    def test_running_task_poster_never_falls_back_to_downloaded_cover_or_media(self):
+        from PIL import Image
+
+        poster = self.folder / 'poster.jpg'
+        fanart = self.folder / 'fanart.jpg'
+        still = self.folder / 'extrafanart' / '0.jpg'
+        still.parent.mkdir()
+        Image.new('RGB', (420, 600), 'blue').save(poster)
+        Image.new('RGB', (640, 360), 'green').save(fanart)
+        Image.new('RGB', (1200, 675), 'red').save(still)
+        poster.unlink()
+        record = self.item(status='running', image_output={
+            'save_dir': str(self.folder), 'poster_file': str(poster), 'fanart_file': str(fanart)},
+            live_artwork={'cover': [str(fanart)], 'fanart': [str(still)]})
+        record['log_tail'].append('JAVSP_PROGRESS ' + json.dumps(dict(
+            stage='images', kind='cover', status='completed', done=1, total=1, path=str(fanart))))
+        storage.upsert_task(record)
+        client = self.client()
+        url = '/api/tasks/one'
+
+        self.assertEqual(client.get(url).json()['cover_count'], 0)
+        self.assertIsNone(tasks.get_cover_path('one', 0))
+        with patch.object(self.server, 'catalog_movies', return_value=([
+                {'id': 'media-example', 'progress': {'output': {'save_dir': str(self.folder)}}}], [])), \
+                patch.object(self.server, 'catalog_image', side_effect=AssertionError('media fallback during run')):
+            self.assertEqual(client.get(url + '/cover/0').status_code, 404)
+
+        Image.new('RGB', (420, 600), 'blue').save(poster)
+        self.assertIsNone(tasks.get_cover_path('one', 0), 'stale fanart live path is never a poster')
+        record['live_artwork']['cover'] = [str(poster)]
+        storage.upsert_task(record)
+        detail = client.get(url).json()
+        self.assertEqual(detail['cover_count'], 1)
+        self.assertEqual(tasks.get_cover_path('one', 0), poster)
+        response = client.get(url + '/cover/0')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, poster.read_bytes())
 
     def test_backdrop_serves_configured_fanart_only_and_requires_login(self):
         from PIL import Image
