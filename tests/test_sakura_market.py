@@ -5,8 +5,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hashlib
 import io
 import json
-from pathlib import Path
+import sys
 import threading
+import types
 import zipfile
 
 from fastapi import FastAPI
@@ -147,6 +148,9 @@ class Env:
         self.client = TestClient(app)
         monkeypatch.setattr(discovery_api, 'market', self.market)
         monkeypatch.setattr(discovery_api, 'plugin_host', self.host)
+        # Keep the fallback staging path deterministic; the lane 1 delegation
+        # case is covered by its own fake installer test below.
+        monkeypatch.setitem(sys.modules, 'javsp_web.sakura_install', None)
 
 
 @pytest.fixture
@@ -186,6 +190,7 @@ def test_market_listing_search_installed_update_source_and_compatibility(env):
     assert set(entries) == {'market_official', 'market_community', 'market_old_api'}
 
     official = entries['market_official']
+    assert official['plugin_id'] == official['id'] == 'market_official'
     assert official['source'] == 'official'
     assert official['installed_version'] == '1.0.0'
     assert official['update_available'] is True
@@ -219,6 +224,7 @@ def test_index_failure_is_explicit_and_other_plugin_routes_still_work(env, monke
     response = env.client.get('/api/sakura/market')
     assert response.status_code == 502
     assert 'HTTP 500' in response.json()['detail']
+    assert response.json()['code'] == 'market_unavailable'
 
     plugins = env.client.get('/api/sakura/plugins')
     assert plugins.status_code == 200
@@ -244,20 +250,22 @@ def test_preflight_stages_verified_zip_and_returns_lane_one_payload(env):
         'plugin_id': 'market_official', 'version': '1.1.0'})
     assert response.status_code == 200, response.text
     result = response.json()
-    assert result['plugin_id'] == 'market_official'
-    assert result['version'] == '1.1.0'
-    assert result['display_name'] == 'Market Plugin'
-    assert result['source'] == 'official'
-    assert result['sha256'] == sha256(payload)
-    assert result['size'] == len(payload)
-    assert result['manifest']['plugin_id'] == 'market_official'
-    assert result['compatibility'] == {'ok': True, 'reasons': []}
+    assert result['action'] == 'install'
+    assert result['plugin'] == {
+        'id': 'market_official', 'name': 'Market Plugin',
+        'version': '1.1.0', 'description': 'A test package',
+    }
+    assert result['compatibility'] == {
+        'ok': True, 'reasons': [], 'host_api': 18, 'requires': None,
+    }
+    assert result['installed'] is None
     assert result['token']
 
     staged, metadata = env.market.staged(result['token'])
     assert staged.read_bytes() == payload
     assert metadata['plugin_id'] == 'market_official'
     assert metadata['sha256'] == sha256(payload)
+    assert metadata['size'] == len(payload)
     assert metadata['index_url'] == env.market.index_url
 
     env.market.discard(result['token'])
@@ -271,7 +279,8 @@ def test_preflight_rejects_sha_mismatch(env):
 
     response = env.client.post('/api/sakura/market/install/preflight', json={
         'plugin_id': 'market_official', 'version': '1.1.0'})
-    assert response.status_code == 502
+    assert response.status_code == 422
+    assert response.json()['code'] == 'sha256_mismatch'
     assert 'SHA-256' in response.json()['detail']
     if env.market.staging.exists():
         assert list(env.market.staging.iterdir()) == []
@@ -283,6 +292,7 @@ def test_preflight_rejects_package_id_and_version_mismatch(env):
     response = env.client.post('/api/sakura/market/install/preflight', json={
         'plugin_id': 'market_official', 'version': '1.1.0'})
     assert response.status_code == 422
+    assert response.json()['code'] == 'manifest_invalid'
     assert 'ID' in response.json()['detail']
 
     payload = make_zip(version='9.9.9')
@@ -290,18 +300,51 @@ def test_preflight_rejects_package_id_and_version_mismatch(env):
     response = env.client.post('/api/sakura/market/install/preflight', json={
         'plugin_id': 'market_official', 'version': '1.1.0'})
     assert response.status_code == 422
+    assert response.json()['code'] == 'manifest_invalid'
     assert '版本' in response.json()['detail']
 
 
-def test_preflight_rejects_unknown_runtime_compatibility(env):
+def test_preflight_reports_unknown_runtime_compatibility(env):
     payload = make_zip(requires_python='>=99')
     _serve_preflight(env, payload)
     assert env.client.get('/api/sakura/market').json()['entries'][0]['compatibility']['ok'] is True
 
     response = env.client.post('/api/sakura/market/install/preflight', json={
         'plugin_id': 'market_official', 'version': '1.1.0'})
-    assert response.status_code == 422
-    assert 'Python' in response.json()['detail']
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result['compatibility']['ok'] is False
+    assert result['compatibility']['requires'] == '>=99'
+    assert 'Python' in result['compatibility']['reasons'][0]
+    env.market.discard(result['token'])
+
+
+def test_preflight_reports_manifest_host_api_failure(env):
+    payload = make_zip(host_api_version=17)
+    _serve_preflight(env, payload)
+
+    response = env.client.post('/api/sakura/market/install/preflight', json={
+        'plugin_id': 'market_official', 'version': '1.1.0'})
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result['compatibility']['ok'] is False
+    assert result['compatibility']['host_api'] == 17
+    assert 'Host API' in result['compatibility']['reasons'][0]
+    env.market.discard(result['token'])
+
+
+def test_preflight_reports_installed_update_action(env):
+    payload = make_zip()
+    install_package(env.host, 'market_official', '1.0.0')
+    _serve_preflight(env, payload)
+
+    response = env.client.post('/api/sakura/market/install/preflight', json={
+        'plugin_id': 'market_official', 'version': '1.1.0'})
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result['action'] == 'update'
+    assert result['installed'] == {'version': '1.0.0', 'enabled': False}
+    env.market.discard(result['token'])
 
 
 def test_preflight_requires_index_version_and_allowed_download_host(env):
@@ -310,16 +353,19 @@ def test_preflight_requires_index_version_and_allowed_download_host(env):
     response = env.client.post('/api/sakura/market/install/preflight', json={
         'plugin_id': 'market_official', 'version': '0.1.0'})
     assert response.status_code == 409
+    assert response.json()['code'] == 'market_version_not_found'
 
     response = env.client.post('/api/sakura/market/install/preflight', json={
         'plugin_id': 'market_official', 'version': '1.1.0',
         'download_url': 'http://evil.invalid/package.zip'})
     assert response.status_code == 422
+    assert response.json()['code'] == 'invalid_request'
 
     _serve_preflight(env, payload, download_url='http://evil.invalid/package.zip')
     response = env.client.post('/api/sakura/market/install/preflight', json={
         'plugin_id': 'market_official', 'version': '1.1.0'})
-    assert response.status_code == 422
+    assert response.status_code == 502
+    assert response.json()['code'] == 'download_source_rejected'
     assert '下载地址' in response.json()['detail']
     assert '/package.zip' not in env.server.requests
 
@@ -332,7 +378,43 @@ def test_preflight_rejects_redirect_to_unlisted_host(env):
     response = env.client.post('/api/sakura/market/install/preflight', json={
         'plugin_id': 'market_official', 'version': '1.1.0'})
     assert response.status_code == 502
+    assert response.json()['code'] == 'download_source_rejected'
     assert '允许' in response.json()['detail']
+
+
+def test_preflight_uses_lane_one_staging_when_available(env, monkeypatch):
+    payload = make_zip()
+    seen = {}
+
+    class FakeInstaller:
+        def __init__(self, host):
+            seen['host'] = host
+
+        def preflight(self, archive):
+            with zipfile.ZipFile(io.BytesIO(archive)) as package:
+                seen['names'] = package.namelist()
+                manifest = json.loads(package.read('market_official/manifest.json'))
+            return {
+                'token': 'lane-one-token', 'action': 'install',
+                'plugin': {'id': manifest['plugin_id'], 'name': manifest['display_name'],
+                           'version': manifest['version'], 'description': ''},
+                'compatibility': {'ok': True, 'reasons': [],
+                                  'host_api': 18, 'requires': None},
+                'installed': None,
+            }
+
+    module = types.ModuleType('javsp_web.sakura_install')
+    module.SakuraInstaller = FakeInstaller
+    monkeypatch.setitem(sys.modules, 'javsp_web.sakura_install', module)
+    _serve_preflight(env, payload)
+
+    response = env.client.post('/api/sakura/market/install/preflight', json={
+        'plugin_id': 'market_official', 'version': '1.1.0'})
+    assert response.status_code == 200, response.text
+    assert response.json()['token'] == 'lane-one-token'
+    assert seen['host'] is env.host
+    assert 'market_official/manifest.json' in seen['names']
+    assert 'market_official/__init__.py' in seen['names']
 
 
 def test_market_requires_admin(env):
@@ -341,9 +423,13 @@ def test_market_requires_admin(env):
     app.include_router(discovery_api.router)
     app.dependency_overrides[current_user] = lambda: {'username': 'bob', 'role': 'operator'}
     operator = TestClient(app)
-    assert operator.get('/api/sakura/market').status_code == 403
-    assert operator.post('/api/sakura/market/install/preflight', json={
-        'plugin_id': 'market_official', 'version': '1.1.0'}).status_code == 403
+    response = operator.get('/api/sakura/market')
+    assert response.status_code == 403
+    assert response.json()['code'] == 'forbidden'
+    response = operator.post('/api/sakura/market/install/preflight', json={
+        'plugin_id': 'market_official', 'version': '1.1.0'})
+    assert response.status_code == 403
+    assert response.json()['code'] == 'forbidden'
 
     app_without_override = FastAPI()
     app_without_override.include_router(discovery_api.router)
