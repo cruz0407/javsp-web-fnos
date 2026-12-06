@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 import tarfile
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from javsp_web import sakura_runtime
+from javsp_web import sakura_host, sakura_runtime
 from javsp_web.sakura_host import PluginError, SakuraHost
 from javsp_web.sakura_install import SakuraInstaller
 
@@ -91,6 +91,33 @@ def print_plugin_interpreter():
         print(f'plugin interpreter modules: {type(exc).__name__}: {exc}', flush=True)
 
 
+def probe_direct_import(host, plugin_id):
+    """Print the target interpreter traceback when a worker import fails."""
+    try:
+        runtime = sakura_runtime.plugin_runtime()
+    except Exception as exc:
+        print(f'{plugin_id} direct import: {type(exc).__name__}: {exc}', flush=True)
+        return
+    code = (
+        'import sys\n'
+        f'sys.path.insert(0, {str(Path(sakura_host.__file__).resolve().parent)!r})\n'
+        'import sakura_worker\n'
+        'sakura_worker.expose_sdk()\n'
+        f'sys.path.insert(0, {str(host.root)!r})\n'
+        f'import {plugin_id}\n'
+        "print('direct import ok')\n"
+    )
+    completed = subprocess.run(
+        [runtime.python, '-I', '-B', '-c', code],
+        env=sakura_runtime.worker_environment(runtime.python),
+        text=True, capture_output=True, timeout=30)
+    print(f'{plugin_id} direct import rc={completed.returncode}', flush=True)
+    if completed.stdout.strip():
+        print(f'{plugin_id} direct import stdout: {completed.stdout.strip()}', flush=True)
+    if completed.stderr.strip():
+        print(f'{plugin_id} direct import stderr:\n{completed.stderr.strip()}', flush=True)
+
+
 def expect_error(code, callback):
     try:
         callback()
@@ -139,6 +166,10 @@ def main():
             install_archive(host, args.avmoo, AVMOO_PLUGIN)
         if args.javdb_comment is not None:
             install_archive(host, args.javdb_comment, JAVDB_COMMENT_PLUGIN)
+        if args.avmoo is not None:
+            probe_direct_import(host, AVMOO_PLUGIN)
+        if args.javdb_comment is not None:
+            probe_direct_import(host, JAVDB_COMMENT_PLUGIN)
 
         metadata = host.describe(EXAMPLES[0])
         assert metadata['metadata'] and not metadata['actor_movies']
