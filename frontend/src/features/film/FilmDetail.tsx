@@ -6,7 +6,7 @@ import { filmVersionState } from '../../film-summary';
 import { actressRoutes, seriesPrefix, seriesRoute } from '../../library-url';
 import { client, useApi } from '../../query';
 import type { ImageSearchVersion, Task } from '../../types';
-import { Artwork, Button, Facts, SyncPanel, artwork, filmRoute, list, metadata, stateLabel, title } from '../../ui';
+import { Button, Facts, SyncPanel, filmRoute, list, metadata, stateLabel, title } from '../../ui';
 import { FilmStills } from './FilmStills';
 import { FilmCopy } from './FilmCopy';
 import { nfoLabel } from './nfo';
@@ -36,13 +36,6 @@ function FilmBackdrop({ task, alt = '' }: { task: Task; alt?: string }) {
   const { src, srcSet } = backdropSources(task);
   return <img data-artwork src={src} srcSet={srcSet} sizes="100vw" alt={alt} loading="eager"
     decoding="async" onError={() => setFailed(true)} />;
-}
-
-/** Vertical poster stays a bounded thumbnail; the wide fanart keeps the hero. */
-function FilmPoster({ task }: { task: Task }) {
-  return <div className="film-poster-thumb" aria-label="竖版海报">
-    <Artwork src={artwork(task, 'cover', 0, true)} alt={`${title(task)} 海报`} lazy={false} />
-  </div>;
 }
 
 // The series key is the leading run of Latin letters; only those characters
@@ -127,7 +120,6 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
       <Link className="film-back" to="/library" aria-label="返回影片库"><ArrowLeft size={18} aria-hidden /></Link>
       <header className="film-detail-hero">
         <div className="film-artwork"><FilmBackdrop task={task} alt={`${title(task)} 横版主图`} /></div>
-        <FilmPoster task={task} />
       </header>
       <div className="film-detail-heading">
         {meta.dvdid && <p className="film-eyebrow">{meta.dvdid}</p>}

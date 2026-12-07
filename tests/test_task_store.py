@@ -76,10 +76,7 @@ class TaskStoreTests(unittest.TestCase):
         tasks._capture_task_artwork_event(record, 'JAVSP_PROGRESS ' + json.dumps(output))
         tasks._persist(record)
         self.assertEqual(client.get(url).json()['cover_count'], 0)
-        # The library/detail route keeps the poster already on disk while the
-        # task runs; only the workbench stays strict.
-        self.assertEqual(client.get(url + '/cover/0?scope=task').status_code, 404)
-        self.assertEqual(client.get(url + '/cover/0').content, final_poster.read_bytes())
+        self.assertEqual(client.get(url + '/cover/0').status_code, 404)
         stills = self.folder / 'extrafanart'
         stills.mkdir()
         Image.new('RGB', (20, 20), 'green').save(stills / '0.png')
@@ -117,7 +114,7 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(client.get(url + '/fanart/0').content, first)
         self.assertEqual(client.get(url + '/fanart/1').content, last)
 
-    def test_running_task_poster_scope_keeps_workbench_strict_and_library_has_fallback(self):
+    def test_running_task_poster_never_falls_back_to_downloaded_cover_or_media(self):
         from PIL import Image
 
         poster = self.folder / 'poster.jpg'
@@ -136,27 +133,16 @@ class TaskStoreTests(unittest.TestCase):
         storage.upsert_task(record)
         client = self.client()
         url = '/api/tasks/one'
-        movie = {'id': 'media-example', 'progress': {'output': {'save_dir': str(self.folder)},
-                                                     'metadata': {'dvdid': 'ABC-123'}}}
 
         self.assertEqual(client.get(url).json()['cover_count'], 0)
         self.assertIsNone(tasks.get_cover_path('one', 0))
-        self.assertIsNone(tasks.get_cover_path('one', 0, include_existing=True))
-        # The workbench slot never borrows the downloaded fanart nor the media server.
-        with patch.object(self.server, 'catalog_movies', side_effect=AssertionError('no library lookup')), \
-                patch.object(self.server, 'catalog_image', side_effect=AssertionError('no media fallback')):
-            self.assertEqual(client.get(url + '/cover/0?scope=task').status_code, 404)
-        media_cover = Mock(content=b'MEDIA-COVER', headers={'Content-Type': 'image/jpeg'})
-        with patch.object(self.server, 'catalog_movies', return_value=([movie], [])), \
-                patch.object(self.server, 'catalog_image', return_value=media_cover):
-            response = client.get(url + '/cover/0')
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.content, media_cover.content)
+        with patch.object(self.server, 'catalog_movies', return_value=([
+                {'id': 'media-example', 'progress': {'output': {'save_dir': str(self.folder)}}}], [])), \
+                patch.object(self.server, 'catalog_image', side_effect=AssertionError('media fallback during run')):
+            self.assertEqual(client.get(url + '/cover/0').status_code, 404)
 
         Image.new('RGB', (420, 600), 'blue').save(poster)
         self.assertIsNone(tasks.get_cover_path('one', 0), 'stale fanart live path is never a poster')
-        self.assertEqual(tasks.get_cover_path('one', 0, include_existing=True), poster)
-        self.assertEqual(client.get(url + '/cover/0').content, poster.read_bytes())
         record['live_artwork']['cover'] = [str(poster)]
         storage.upsert_task(record)
         detail = client.get(url).json()

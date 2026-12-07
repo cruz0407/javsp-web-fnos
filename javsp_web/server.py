@@ -1577,16 +1577,12 @@ def update_task_details(task_id: str, body: TaskMetadataBody, _: dict = Depends(
 
 
 @app.get("/api/tasks/{task_id}/cover/{index:int}")
-def task_cover(task_id: str, index: int, request: Request, thumbnail: bool = False,
-               scope: Literal['library', 'task'] = 'library', _: dict = Depends(current_user)) -> Response:
+def task_cover(task_id: str, index: int, request: Request, thumbnail: bool = False, _: dict = Depends(current_user)) -> Response:
     if task_id.startswith('media-'):
         return _media_image_response(task_id, 'cover', index, request, thumbnail)
-    # The workbench needs the current run's real poster; the library and film
-    # detail keep showing artwork that already exists locally or on the bound
-    # media server while a task is still queued or running.
-    path = get_cover_path(task_id, index, include_existing=scope == 'library')
+    path = get_cover_path(task_id, index)
     if not path or not path.is_file():
-        fallback = _media_cover_for_task(task_id, index, request, thumbnail) if scope == 'library' else None
+        fallback = _media_cover_for_task(task_id, index, request, thumbnail)
         if fallback is not None:
             return fallback
         raise HTTPException(status_code=404, detail="封面不存在")
@@ -1614,9 +1610,6 @@ def task_backdrop(task_id: str, request: Request, width: int | None = Query(None
         return _media_image_response(task_id, 'fanart', 0, request)
     path = get_backdrop_path(task_id)
     if not path:
-        fallback = _media_backdrop_for_task(task_id, request)
-        if fallback is not None:
-            return fallback
         raise HTTPException(status_code=404, detail="背景图不存在")
     try:
         return image_response(path, request, width=width)
@@ -1662,15 +1655,18 @@ def _local_cover_for_media(task_id, index, request, thumbnail):
     for local in task_store.summaries():
         if str(local.get('id') or '').startswith('media-') or _task_folder(local) not in aliases:
             continue
-        path = get_cover_path(str(local['id']), index, include_existing=True)
+        path = get_cover_path(str(local['id']), index)
         if path and path.is_file():
             return image_response(path, request, thumbnail)
     return None
 
 
-def _unique_media_movie(task: dict) -> dict | None:
-    """Match one bound media movie; ambiguous shared folders must not cross images."""
-    if not task:
+def _media_cover_for_task(task_id, index, request, thumbnail):
+    """Use the bound media server's cover when the local task artwork is missing."""
+    if index != 0:
+        return None
+    task = get_task(task_id)
+    if not task or task.get('status') in {'queued', 'running'}:
         return None
     folder = _task_folder(task)
     if not folder:
@@ -1680,37 +1676,14 @@ def _unique_media_movie(task: dict) -> dict | None:
     except Exception:
         return None
     aliases = _folder_aliases(folder)
-    matches = [movie for movie in movies if _task_folder(movie) in aliases]
-    if len(matches) <= 1:
-        return matches[0] if matches else None
-    identifier = str(((task.get('progress') or {}).get('metadata') or {}).get('dvdid') or '').strip().casefold()
-    exact = [movie for movie in matches
-             if identifier and str(((movie.get('progress') or {}).get('metadata') or {}).get('dvdid') or '').strip().casefold() == identifier]
-    return exact[0] if len(exact) == 1 else None
-
-
-def _media_cover_for_task(task_id, index, request, thumbnail):
-    """Use the bound media server's cover when the local task artwork is missing."""
-    if index != 0:
-        return None
-    movie = _unique_media_movie(get_task(task_id))
-    if not movie:
-        return None
-    try:
-        return _media_image_response(movie['id'], 'cover', index, request, thumbnail, local_fallback=False)
-    except Exception:
-        return None
-
-
-def _media_backdrop_for_task(task_id, request):
-    """Use the bound media server's wide backdrop when the local fanart is missing."""
-    movie = _unique_media_movie(get_task(task_id))
-    if not movie:
-        return None
-    try:
-        return _media_image_response(movie['id'], 'fanart', 0, request)
-    except Exception:
-        return None
+    for movie in movies:
+        if _task_folder(movie) not in aliases:
+            continue
+        try:
+            return _media_image_response(movie['id'], 'cover', index, request, thumbnail, local_fallback=False)
+        except Exception:
+            continue
+    return None
 
 
 def _media_image_response(task_id, kind, index, request: Request | None = None, thumbnail: bool = False, local_fallback: bool = True):

@@ -183,7 +183,7 @@ async function artworkHashes(fixture, folder) {
     await page.locator('.task-detail .task-cover.is-missing').waitFor();
     assert.match(await page.locator('.task-detail .task-cover').innerText(), /等待封面/);
     assert.equal(await page.locator('.task-detail .task-cover img').count(), 0, 'running task does not show fanart.jpg as its poster');
-    assert.equal((await page.request.get(`${live.url}/api/tasks/preview-running-cover/cover/0?scope=task`)).status(), 404);
+    assert.equal((await page.request.get(`${live.url}/api/tasks/preview-running-cover/cover/0`)).status(), 404);
     await shot(page, 'desktop-16-running-cover-placeholder');
     await page.getByRole('link', { name: '返回整理与刮削', exact: true }).click();
     await page.waitForURL(/#\/scrape$/);

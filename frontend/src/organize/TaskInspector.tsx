@@ -112,8 +112,7 @@ function TaskCover({ task, images }: { task: Task; images?: ArtworkProgress }) {
   const [failedSrc, setFailedSrc] = useState<string>();
   const linked = task.task_type === 'copy';
   const linkedMissing = linked && task.linked_film_status === 'missing';
-  const src = artworkCount(task, 'cover')
-    ? artwork(task, 'cover', 0, false, undefined, linked ? undefined : 'task') : undefined;
+  const src = artworkCount(task, 'cover') ? artwork(task, 'cover') : undefined;
   const failed = src ? failedSrc === src : images?.cover_status === 'failed';
   const label = linked
     ? linkedMissing ? task.linked_film_reason || '关联影片不可用'

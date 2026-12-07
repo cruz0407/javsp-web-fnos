@@ -211,12 +211,7 @@ async function verifyStillSwitch(browser, live, size, viewport, records) {
     for (const [label, hash] of [['poster', artworkHashes[0]], ['original fanart', artworkHashes[1]], ['first still', artworkHashes[2]]]) {
       assert.notEqual(heroHash, hash, `${size}: visible hero derivative is not the ${label} source`);
     }
-    const posterThumb = page.locator('.film-poster-thumb img');
-    await posterThumb.waitFor();
-    assert.match(await posterThumb.getAttribute('src'), /\/cover\/0\?/, `${size}: the poster is the vertical detail thumbnail`);
-    assert.equal(await page.locator('.film-poster-thumb img').count(), 1, `${size}: exactly one vertical poster thumbnail`);
-    assert.equal((await decodedResource(page, '.film-poster-thumb img')).size[0], 360,
-      `${size}: the detail poster thumbnail is bounded`);
+    assert.equal(await page.locator('.film-detail img[src*="/cover/"]').count(), 0, `${size}: no poster becomes a visible detail image`);
     if (desktop) {
       assert.ok(layoutResult.actions.x + layoutResult.actions.w < layoutResult.meta.x, 'desktop: actions sit left of metadata');
       assert.ok(layoutResult.actions.y === layoutResult.meta.y, 'desktop: actions and metadata share a row');
@@ -334,11 +329,8 @@ async function verifyStillSwitch(browser, live, size, viewport, records) {
     await page.waitForFunction(() => !document.querySelector('.film-artwork img') && !document.querySelector('.film-backdrop img'));
     assert.equal(await page.locator('.film-artwork').evaluate(element => getComputedStyle(element).backgroundColor),
       'rgb(38, 35, 36)', `${size}: missing fanart keeps the hero base color`);
-    assert.equal(await page.locator('.film-artwork img').count(), 0,
+    assert.equal(await page.locator('.film-detail img[src*="/cover/"]').count(), 0,
       `${size}: a missing fanart hero does not fall back to the poster`);
-    await page.locator('.film-poster-thumb img').waitFor();
-    assert.match(await page.locator('.film-poster-thumb img').getAttribute('src'), /\/cover\/0\?/,
-      `${size}: the poster remains visible in its vertical thumbnail`);
     await shot(page, size, 'detail-missing-fanart', viewport);
     await page.unroute(missingBackdrop);
 
