@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pruneRetrySelection, retryableTask, scrapeTaskPage, selectRetryable, singleRetryMessage, targetPreview, withoutSelection } from '../src/features/scrape/model.ts';
+import { pruneRetrySelection, retryableTask, scrapeTaskPage, selectRetryable, singleRetryMessage, targetPreview, withoutSelection, workbenchSnapshot } from '../src/features/scrape/model.ts';
 
 void test('deleting a last page while it is open keeps navigation on the server-clamped page', () => {
   assert.deepEqual(scrapeTaskPage({ offset: 12, limit: 12, total: 19 }), { previous: 0, next: undefined, first: 13, last: 19 });
@@ -57,6 +57,16 @@ void test('clearing deleted tasks removes their selection but keeps selections o
   const selected = new Set(['deleted', 'kept']);
   assert.deepEqual([...withoutSelection(selected, ['deleted', 'missing'])], ['kept']);
   assert.equal(withoutSelection(selected, ['missing']), selected);
+});
+
+void test('workbench snapshot restores valid filters and ignores invalid scroll fields', () => {
+  assert.deepEqual(workbenchSnapshot({ search: '海岸', status: 'failed', offset: 12, scrollY: 480, listTop: 96 }),
+    { search: '海岸', status: 'failed', offset: 12, scrollY: 480, listTop: 96 });
+  assert.deepEqual(workbenchSnapshot({ search: '', status: '', offset: 0, scrollY: -4, listTop: 'x' }),
+    { search: '', status: '', offset: 0, scrollY: 0, listTop: 0 });
+  assert.equal(workbenchSnapshot(null), undefined);
+  assert.equal(workbenchSnapshot({ search: 'x', status: '', offset: -1 }), undefined);
+  assert.equal(workbenchSnapshot({ search: 1, status: '', offset: 0 }), undefined);
 });
 
 void test('single retry reports success only when the batch response queued a task', () => {
