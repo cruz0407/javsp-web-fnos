@@ -236,6 +236,116 @@ def seed_library_copy(root):
     })
 
 
+def seed_missing_covers(root):
+    """Isolated completeness matrix: poster only, fanart only, neither."""
+    from javsp_web.storage import load_tasks, save_tasks
+
+    records = load_tasks()
+    base = datetime.fromisoformat('2026-12-08T09:00:00+08:00')
+    cases = (
+        ('cover-poster-only', 'COVER-001', '仅海报', True, False),
+        ('cover-fanart-only', 'COVER-002', '仅横图', False, True),
+        ('cover-none', 'COVER-003', '无图影片', False, False),
+    )
+    for offset, (task_id, code, title, has_poster, has_fanart) in enumerate(cases):
+        folder = root / 'media' / code
+        folder.mkdir(parents=True)
+        video = folder / f'{code}.mp4'
+        video.write_bytes(b'Local non-playable fixture\n')
+        colors = (('#33284a', '#d6a3c8'), ('#203c3a', '#8ed2b4'), ('#3d2b2b', '#c9a27d'))[offset]
+        poster = folder / 'poster.jpg'
+        fanart = folder / 'fanart.jpg'
+        if has_poster:
+            artwork(poster, (420, 600), 101 + offset, colors)
+        if has_fanart:
+            artwork(fanart, (1280, 720), 111 + offset, colors)
+        logs = [event('metadata', dvdid=code, title=title, actress=['测试演员'], producer='测试片商',
+                      publish_date='2026-12-08'),
+                event('output', save_dir=str(folder), poster_file=str(poster), fanart_file=str(fanart)),
+                event('images', kind='cover', status='completed' if has_poster else 'failed',
+                      done=1 if has_poster else 0, total=1)]
+        if has_fanart:
+            logs.append(event('images', kind='fanart', status='completed', current=1, done=1, total=1))
+        records.append(dict(id=task_id, input_directory=str(video), input_files=[str(video)],
+                            status='succeeded', source='manual', title=title, name=title,
+                            file_name=video.name, size_bytes=1,
+                            created_at=(base - timedelta(minutes=offset)).isoformat(), log_tail=logs))
+
+    # A running task whose poster/fanart are not on disk yet, bound to a media
+    # server entry. The library card must show the served Primary and the detail
+    # must show the served Backdrop instead of going blank.
+    media_folder = root / 'media' / 'COVER-MEDIA'
+    media_folder.mkdir(parents=True)
+    media_video = media_folder / 'COVER-MEDIA.mp4'
+    media_video.write_bytes(b'Local non-playable fixture\n')
+    media_poster = media_folder / 'poster.jpg'
+    media_fanart = media_folder / 'fanart.jpg'
+    media_logs = [event('metadata', dvdid='COVER-004', title='媒体缺图运行中', actress=['测试演员'],
+                        producer='测试片商', publish_date='2026-12-08'),
+                  event('output', save_dir=str(media_folder), poster_file=str(media_poster),
+                        fanart_file=str(media_fanart))]
+    media_record = dict(id='cover-media-running', input_directory=str(media_video),
+                        input_files=[str(media_video)], status='running', source='manual',
+                        title='媒体缺图运行中', name='媒体缺图运行中', file_name=media_video.name,
+                        size_bytes=1, created_at=(base + timedelta(minutes=1)).isoformat(),
+                        log_tail=media_logs,
+                        image_output={'save_dir': str(media_folder), 'poster_file': str(media_poster),
+                                      'fanart_file': str(media_fanart)})
+    records.append(media_record)
+    save_tasks(records)
+
+    # Library snapshots only keep completed tasks; expose the running record so
+    # the browser can exercise the library/detail recovery path while it runs.
+    from javsp_web.task_store import catalog_discovery
+    catalog_discovery({
+        **media_record,
+        'cover_count': 0, 'fanart_count': 0, 'updated_at': media_record['created_at'],
+        'progress': {'metadata': {'dvdid': 'COVER-004', 'title': '媒体缺图运行中',
+                                  'actress': ['测试演员'], 'producer': '测试片商',
+                                  'publish_date': '2026-12-08'},
+                     'output': {'save_dir': str(media_folder)}},
+    })
+
+    served = root / 'media-fixture'
+    served.mkdir()
+    artwork(served / 'poster.jpg', (420, 600), 121, ('#1f4fb8', '#f0c66b'))
+    artwork(served / 'fanart.jpg', (1280, 720), 122, ('#b84f1f', '#6bd6c8'))
+
+
+def install_media_fixture(root):
+    """Serve the optional media-server images without a real Jellyfin/Emby."""
+    from types import SimpleNamespace
+    from javsp_web import media, server
+
+    served = root / 'media-fixture'
+    poster = served / 'poster.jpg'
+    fanart = served / 'fanart.jpg'
+    folder = root / 'media' / 'COVER-MEDIA'
+    movie = {
+        'id': 'media-cover-gap', 'task_type': 'media', 'title': '媒体缺图运行中',
+        'file_name': 'COVER-MEDIA.mp4', 'input_directory': str(folder / 'COVER-MEDIA.mp4'),
+        'status': 'succeeded', 'cover_count': 1, 'fanart_count': 1,
+        'media_reference': {'server_id': 'preview', 'library_id': 'movies', 'item_id': 'cover-gap'},
+        'library_keys': ['preview:movies'],
+        'progress': {'output': {'save_dir': str(folder)},
+                     'metadata': {'dvdid': 'COVER-004', 'title': '媒体缺图运行中'}},
+    }
+
+    def catalog_movies():
+        return [movie], []
+
+    def catalog_image(task_id, kind, index=0, **kwargs):
+        path = poster if kind == 'cover' else fanart
+        return SimpleNamespace(content=path.read_bytes(), headers={'Content-Type': 'image/jpeg'})
+
+    media.catalog_movies = catalog_movies
+    media.catalog_image = catalog_image
+    media.list_media_servers = lambda: []
+    server.catalog_movies = catalog_movies
+    server.catalog_image = catalog_image
+    media.clear_catalog_cache()
+
+
 def seed_task_detail(root):
     """Opt-in task-detail fixtures: real artwork, source results and a scan parent."""
     from javsp_web.storage import load_tasks, save_tasks
@@ -651,6 +761,7 @@ def main():
     parser.add_argument('--browse-root', type=Path, help='测试用：以 Docker 模式把容器浏览根限制在该目录。')
     parser.add_argument('--task-detail', action='store_true', help='额外生成封面、剧照、来源结果和扫描父任务。')
     parser.add_argument('--library-copy', action='store_true', help='额外生成无任务的历史库影片，供文案保存测试。')
+    parser.add_argument('--missing-covers', action='store_true', help='额外生成仅海报、仅横图、无图三类缺图夹具。')
     parser.add_argument('--plugins', action='store_true', help='额外生成已挂载插件与插件配置夹具。')
     parser.add_argument('--login-free', action='store_true', help='本地预览免登录；仅用于 127.0.0.1。')
     args = parser.parse_args()
@@ -680,6 +791,9 @@ def main():
                 seed_task_detail(Path(temp))
             if args.library_copy:
                 seed_library_copy(Path(temp))
+            if args.missing_covers:
+                seed_missing_covers(Path(temp))
+                install_media_fixture(Path(temp))
         preview_sources(Path(temp))
         if args.login_free:
             user = storage.find_user('preview-admin')
