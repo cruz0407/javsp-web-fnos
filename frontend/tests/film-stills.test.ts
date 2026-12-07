@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { stillCount, stillPreviewLimit, stillTitle, stepStill, visibleStillCount } from '../src/features/film/stills.ts';
+import { artworkCount, stillCount, stillPreviewLimit, stillTitle, stepStill, visibleStillCount } from '../src/features/film/stills.ts';
 
 void test('still count ignores missing and invalid values', () => {
   assert.equal(stillCount({ fanart_count: 3 }), 3);
@@ -8,6 +8,14 @@ void test('still count ignores missing and invalid values', () => {
   assert.equal(stillCount({ fanart_count: Number.NaN }), 0);
   assert.equal(stillCount({ fanart_count: -2 }), 0);
   assert.equal(stillCount({ fanart_count: 7.9 }), 7);
+});
+
+void test('copy tasks read artwork counts from the associated film, never their own progress', () => {
+  const copy = { task_type: 'copy', cover_count: 0, fanart_count: 0, linked_cover_count: 1, linked_fanart_count: 4 };
+  assert.equal(artworkCount(copy, 'cover'), 1);
+  assert.equal(stillCount(copy), 4);
+  assert.equal(stillCount({ ...copy, linked_fanart_count: undefined, fanart_count: 9 }), 0);
+  assert.equal(artworkCount({ task_type: 'scrape', cover_count: 1, fanart_count: 2 }, 'fanart'), 2);
 });
 
 void test('the gallery defaults to six stills and supports an eight-still preview', () => {

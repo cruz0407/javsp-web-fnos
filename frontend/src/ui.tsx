@@ -18,7 +18,10 @@ export const artwork = (task: Task, kind: 'cover' | 'fanart', index = 0, thumbna
   const params = new URLSearchParams({ v: task.updated_at || task.finished_at || '' });
   if (thumbnail) params.set('thumbnail', 'true');
   if (width) params.set('width', String(width));
-  return `${taskUrl(task.id)}/${kind}/${index}?${params}`;
+  // Plot-only copy tasks have no artwork of their own; the stable association ID
+  // serves the film record's existing poster/stills instead.
+  const id = task.task_type === 'copy' && task.linked_film_id ? task.linked_film_id : task.id;
+  return `${taskUrl(id)}/${kind}/${index}?${params}`;
 };
 
 /** Source-set for the server's bounded derivative widths; never upscales the source. */

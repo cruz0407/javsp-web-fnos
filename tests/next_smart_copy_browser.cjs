@@ -69,6 +69,26 @@ const copyOffTask = {
   progress: { metadata: { dvdid: 'SHKD-916', title: 'SHKD-916', plot: '正常刮削简介' } },
 };
 
+// The preview seed keeps indexed-preview-alias with a real poster and three stills
+// so a queued plot-only copy task can prove it reads the linked film's artwork.
+const linkedCopyTask = {
+  id: 'copy-linked', task_type: 'copy', status: 'queued', name: '补简介：DEMO-001.mp4', title: '午夜信号',
+  input_directory: '/media/DEMO-001/DEMO-001.mp4', input_files: ['/media/DEMO-001/DEMO-001.mp4'],
+  library_id: 'indexed-preview-alias', linked_film_id: 'indexed-preview-alias', linked_film_status: 'available',
+  linked_cover_count: 1, linked_fanart_count: 3, cover_count: 0, fanart_count: 0, copywriting_enabled: true,
+  created_at: '2026-12-07T00:00:00+08:00',
+  progress: { metadata: { dvdid: 'DEMO-001', title: '午夜信号' },
+    images: { cover_status: 'pending', fanart_done: 0, fanart_total: 0 } },
+};
+const linkedRunningTask = { ...linkedCopyTask, id: 'copy-linked-running', status: 'running' };
+const linkedDoneTask = { ...linkedCopyTask, id: 'copy-linked-done', status: 'succeeded',
+  finished_at: '2026-12-07T00:01:00+08:00' };
+// A deleted film record must leave an explicit placeholder, never a directory guess.
+const linkedMissingTask = { ...linkedCopyTask, id: 'copy-linked-missing', status: 'succeeded',
+  finished_at: '2026-12-07T00:01:00+08:00', library_id: 'indexed-gone',
+  linked_film_id: 'indexed-gone', linked_film_status: 'missing', linked_film_reason: '关联影片记录已不存在',
+  linked_cover_count: 0, linked_fanart_count: 0 };
+
 async function routeTask(page, task) {
   await page.route(`**/api/tasks/${task.id}`, route => route.fulfill({ json: task }));
 }
@@ -87,6 +107,10 @@ async function verify(browser, live, size) {
   await routeTask(page, scanTask);
   await routeTask(page, failedCopyTask);
   await routeTask(page, copyOffTask);
+  await routeTask(page, linkedCopyTask);
+  await routeTask(page, linkedRunningTask);
+  await routeTask(page, linkedDoneTask);
+  await routeTask(page, linkedMissingTask);
   try {
     await login(page, live.url);
     await page.goto(`${live.url}/next#task/smart-copy`);
@@ -112,6 +136,58 @@ async function verify(browser, live, size) {
     assert.match(await off.innerText(), /预设未开启抓取/);
     assert.match(await off.innerText(), /未执行简介阶段/);
     await shot(page, size, 'copy-disabled');
+
+    await page.goto(`${live.url}/next#task/copy-linked`);
+    const linked = page.locator('.task-detail');
+    await linked.locator('.task-cover img').waitFor();
+    assert.match(await linked.locator('.task-cover img').getAttribute('src'), /\/api\/tasks\/indexed-preview-alias\/cover\/0\?/);
+    assert.doesNotMatch(await linked.locator('.task-cover').innerText(), /等待封面/);
+    assert.match(await linked.innerText(), /补简介任务不下载图片/);
+    const linkedStills = linked.locator('.gallery .still');
+    await linkedStills.first().waitFor();
+    assert.equal(await linkedStills.count(), 3);
+    await shot(page, size, 'copy-linked-artwork');
+
+    await linkedStills.first().click();
+    const lightbox = page.locator('.still-modal');
+    await lightbox.locator('img').waitFor();
+    assert.match(await lightbox.locator('img').getAttribute('src'), /\/api\/tasks\/indexed-preview-alias\/fanart\/0\?/);
+    await shot(page, size, 'copy-linked-lightbox');
+    await lightbox.getByRole('button', { name: '关闭', exact: true }).click();
+
+    await page.evaluate(() => localStorage.setItem('javsp-web.privacy-mode', '1'));
+    await page.reload();
+    await page.locator('.task-detail .task-cover img').waitFor();
+    assert.match(await page.locator('.task-detail .task-cover img').evaluate(element => getComputedStyle(element).filter), /blur\(18px\)/);
+    assert.match(await page.locator('.task-detail .still img').first().evaluate(element => getComputedStyle(element).filter), /blur\(18px\)/);
+    await shot(page, size, 'copy-linked-privacy');
+    await page.evaluate(() => localStorage.setItem('javsp-web.privacy-mode', '0'));
+    await page.reload();
+    await page.locator('.task-detail .task-cover img').waitFor();
+    assert.equal(await page.locator('.task-detail .task-cover img').evaluate(element => getComputedStyle(element).filter), 'none');
+
+    for (const status of ['running', 'done']) {
+      const taskId = `copy-linked-${status}`;
+      await page.goto(`${live.url}/next#task/${taskId}`);
+      const stateDetail = page.locator('.task-detail');
+      await stateDetail.locator('.task-cover img').waitFor();
+      assert.match(await stateDetail.locator('.task-cover img').getAttribute('src'), /\/api\/tasks\/indexed-preview-alias\/cover\/0\?/);
+      assert.equal(await stateDetail.locator('.gallery .still').count(), 3);
+      if (status === 'done') {
+        const filmLink = stateDetail.getByRole('link', { name: '查看影片详情' });
+        assert.match(await filmLink.getAttribute('href'), /indexed-preview-alias/);
+      }
+      await shot(page, size, `copy-linked-${status}`);
+    }
+
+    await page.goto(`${live.url}/next#task/copy-linked-missing`);
+    const missing = page.locator('.task-detail');
+    await missing.getByText('关联影片记录已不存在，无法显示已有海报与剧照。').waitFor();
+    assert.match(await missing.locator('.task-cover').innerText(), /关联影片记录已不存在/);
+    assert.match(await missing.locator('.gallery').innerText(), /关联影片不可用/);
+    assert.equal(await missing.locator('.gallery .still').count(), 0);
+    assert.equal(await missing.getByRole('link', { name: '查看影片详情' }).count(), 0);
+    await shot(page, size, 'copy-linked-missing');
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
