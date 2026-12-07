@@ -284,17 +284,31 @@ class IncrementalSyncTests(unittest.TestCase):
         rows = self.fetch("SELECT overview, update_time FROM item WHERE guid=?", (f"guid-{name}",))
         return dict(rows[0]) if rows else {}
 
+    def full_item_row(self, name: str) -> dict:
+        rows = self.fetch("SELECT * FROM item WHERE guid=?", (f"guid-{name}",))
+        return dict(rows[0]) if rows else {}
+
     def test_unchanged_nfo_plot_backfills_only_missing_fnos_overview(self):
         self.add_movie("A")
         _, _, nfo = self.movies["A"]
         self.baseline()
         self.set_overview("A", None)
-        before = nfo.read_bytes()
+        before_nfo = nfo.read_bytes()
+        before_item = self.full_item_row("A")
         self.settings.plot_backfill_enabled = True
+        from javsp_web.fnos_bridge import runner as runner_module
+
+        real_parse = runner_module.nfo_parser.parse
+        seen: list[str] = []
+
+        def tracked_parse(path):
+            seen.append(str(path))
+            return real_parse(path)
 
         with patch("javsp_web.movie_copy.fetch_copy", side_effect=AssertionError("sync must not fetch DMM")), \
              patch("javsp_web.copy_translate.translate_values_with_engines",
-                   side_effect=AssertionError("sync must not translate")):
+                   side_effect=AssertionError("sync must not translate")), \
+             patch("javsp_web.fnos_bridge.runner.nfo_parser.parse", side_effect=tracked_parse):
             first = run_once(self.settings, lambda _: None, mode="manual")
 
         self.assertEqual(first["scope"], "incremental")
@@ -306,12 +320,19 @@ class IncrementalSyncTests(unittest.TestCase):
         self.assertEqual(first["failed"], 0)
         self.assertEqual(first["pending_after"], 0)
         self.assertEqual(self.overview("A"), "测试简介")
-        self.assertEqual(nfo.read_bytes(), before)
-        self.assertIn("已补同步飞牛影视缺失简介", first["results"][0]["detail"])
+        self.assertEqual(nfo.read_bytes(), before_nfo)
+        self.assertIn("已只补同步飞牛影视 overview", first["results"][0]["detail"])
         self.assertEqual(first["plot_backfill_samples"], ["A"])
+        self.assertEqual(seen, [str(nfo)])
 
+        after_item = self.full_item_row("A")
+        changed = {key for key in before_item if before_item[key] != after_item[key]}
+        self.assertEqual(changed, {"overview"})
         written = self.item_row("A")
-        second = run_once(self.settings, lambda _: None, mode="manual")
+
+        seen.clear()
+        with patch("javsp_web.fnos_bridge.runner.nfo_parser.parse", side_effect=tracked_parse):
+            second = run_once(self.settings, lambda _: None, mode="manual")
         self.assertEqual(second["scope"], "incremental")
         self.assertEqual(second["found"], 0)
         self.assertEqual(second["updated"], 0)
@@ -319,21 +340,37 @@ class IncrementalSyncTests(unittest.TestCase):
         self.assertEqual(second["plot_backfilled"], 0)
         self.assertEqual(second["pending_after"], 0)
         self.assertEqual(self.item_row("A"), written)
+        self.assertEqual(seen, [])
 
     def test_only_movies_with_missing_fnos_overview_are_selected(self):
         self.add_movie("A")
         self.add_movie("B")
         self.baseline()
         self.set_overview("A", None)
-        consistent = self.item_row("B")
+        nfo_a = self.movies["A"][2]
+        before_item = self.full_item_row("A")
+        consistent = self.full_item_row("B")
         self.settings.plot_backfill_enabled = True
+        from javsp_web.fnos_bridge import runner as runner_module
 
-        summary = run_once(self.settings, lambda _: None, mode="manual")
+        real_parse = runner_module.nfo_parser.parse
+        seen: list[str] = []
+
+        def tracked_parse(path):
+            seen.append(str(path))
+            return real_parse(path)
+
+        with patch("javsp_web.fnos_bridge.runner.nfo_parser.parse", side_effect=tracked_parse):
+            summary = run_once(self.settings, lambda _: None, mode="manual")
 
         self.assertEqual(summary["found"], 1)
         self.assertEqual([item["name"] for item in summary["results"]], ["A"])
         self.assertEqual(self.overview("A"), "测试简介")
-        self.assertEqual(self.item_row("B"), consistent)
+        self.assertEqual(self.full_item_row("B"), consistent)
+        self.assertEqual(seen, [str(nfo_a)])
+        changed = {key for key in before_item
+                   if before_item[key] != self.full_item_row("A")[key]}
+        self.assertEqual(changed, {"overview"})
 
     def test_existing_fnos_overview_is_not_overwritten(self):
         self.add_movie("A")
@@ -347,33 +384,65 @@ class IncrementalSyncTests(unittest.TestCase):
         self.assertEqual(summary["updated"], 0)
         self.assertEqual(self.overview("A"), "人工简介")
 
+    def test_overview_update_rechecks_empty_to_protect_concurrent_manual_plot(self):
+        self.add_movie("A")
+        _, _, nfo = self.movies["A"]
+        self.baseline()
+        self.set_overview("A", None)
+        before = nfo.read_bytes()
+        self.settings.plot_backfill_enabled = True
+        from javsp_web.fnos_bridge.trimdb import TrimDB
+
+        real_update = TrimDB.update_overview_if_empty
+
+        def update_after_manual_write(db, guid, overview):
+            con = sqlite3.connect(self.db)
+            con.execute("UPDATE item SET overview=? WHERE guid=?", ("人工简介", guid))
+            con.commit()
+            con.close()
+            return real_update(db, guid, overview)
+
+        with patch.object(TrimDB, "update_overview_if_empty", autospec=True,
+                          side_effect=update_after_manual_write):
+            summary = run_once(self.settings, lambda _: None, mode="manual")
+
+        self.assertEqual(summary["updated"], 0)
+        self.assertEqual(summary["plot_backfilled"], 0)
+        self.assertEqual(summary["plot_backfill_skipped"], 1)
+        self.assertEqual(summary["skipped"], 1)
+        self.assertEqual(self.overview("A"), "人工简介")
+        self.assertEqual(nfo.read_bytes(), before)
+
     def test_overview_sync_failure_retries_and_keeps_other_movies(self):
         for name in ("A", "B", "C"):
             self.add_movie(name)
         self.baseline()
         self.set_overview("A", None)
         self.set_overview("C", None)
-        consistent = self.item_row("B")
+        consistent = self.full_item_row("B")
         self.settings.plot_backfill_enabled = True
-        from javsp_web.fnos_bridge import runner as runner_module
+        from javsp_web.fnos_bridge.trimdb import TrimDB
 
-        real_handle = runner_module.handle_nfo
+        real_update = TrimDB.update_overview_if_empty
 
-        def handle_with_failure(db, nfo_path, media_exts, settings, log):
-            if "/A/" in nfo_path.replace("\\", "/"):
+        def update_with_failure(db, guid, overview):
+            if guid == "guid-A":
                 raise RuntimeError("db locked")
-            return real_handle(db, nfo_path, media_exts, settings, log)
+            return real_update(db, guid, overview)
 
-        with patch("javsp_web.fnos_bridge.runner.handle_nfo", side_effect=handle_with_failure):
+        with patch.object(TrimDB, "update_overview_if_empty", autospec=True,
+                          side_effect=update_with_failure):
             first = run_once(self.settings, lambda _: None, mode="manual")
 
         self.assertEqual(first["plot_backfilled"], 1)
         self.assertEqual(first["plot_backfill_failed"], 1)
         self.assertEqual(first["failed"], 1)
-        self.assertEqual(sync_state.pending_entries()[0]["attempts"], 1)
+        pending = sync_state.pending_entries()[0]
+        self.assertEqual(pending["attempts"], 1)
+        self.assertEqual(pending["reason"], "overview")
         self.assertIsNone(self.overview("A"))
         self.assertEqual(self.overview("C"), "测试简介")
-        self.assertEqual(self.item_row("B"), consistent)
+        self.assertEqual(self.full_item_row("B"), consistent)
 
         second = run_once(self.settings, lambda _: None, mode="manual")
         self.assertEqual(second["plot_backfilled"], 1)
