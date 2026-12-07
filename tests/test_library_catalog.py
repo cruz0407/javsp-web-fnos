@@ -308,7 +308,8 @@ class OverviewDeduplicationTests(unittest.TestCase):
     def apply(self, local, remote, mappings=None):
         with patch.object(library.task_store, 'catalog', return_value={'items': local, 'metrics': {'total': 7}}), \
              patch.object(library.media, 'catalog_movies', return_value=(remote, [])), \
-             patch.object(library.media, 'list_path_mappings', return_value=mappings or []):
+             patch.object(library.media, 'list_path_mappings', return_value=mappings or []), \
+             patch.object(library, '_available_local_items', side_effect=lambda items, deleted: iter(items)):
             return library._collection([])
 
     def test_seventy_six_films_plus_fifty_five_duplicate_records_show_seventy_six(self):
@@ -362,6 +363,7 @@ class OverviewDeduplicationTests(unittest.TestCase):
              patch.object(library.media, 'catalog_movies', return_value=(remote, [])), \
              patch.object(library.media, 'list_path_mappings',
                           return_value=[{'source_path': '/media', 'target_path': '/video'}]), \
+             patch.object(library, '_available_local_items', side_effect=lambda items, deleted: iter(items)), \
              patch.object(library, '_collection_rules', return_value={}), \
              patch('javsp_web.collection.enrich_items', side_effect=lambda items, rules=None: items):
             items, _, _ = library._collection([])
