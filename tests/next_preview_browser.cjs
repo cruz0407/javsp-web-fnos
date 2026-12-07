@@ -640,7 +640,8 @@ async function verifyFilm(browser, live, size, viewport) {
     const heroOnly = page.locator('.film-artwork img');
     await heroOnly.waitFor();
     assert.match(await heroOnly.getAttribute('src'), /\/backdrop\?/, 'detail does not fall back to the poster');
-    assert.equal(thumbnailRequests, 0, 'detail does not request the poster thumbnail');
+    assert.equal(thumbnailRequests, 1, 'detail requests the poster thumbnail once');
+    await page.locator('.film-poster-thumb .artwork-missing').waitFor();
     await shot('detail-fanart-only-hero');
     await page.unroute(brokenThumbnail);
 

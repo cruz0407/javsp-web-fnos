@@ -459,13 +459,13 @@ def _resolved_image_output(task: dict, output: dict | None = None) -> dict:
 
 def _artwork_availability(task: dict, output: dict) -> dict:
     overrides = task.get('artwork_override') or {}
+    fallback = _TASK_COVERS_DIR / f"{task['id']}.jpg"
     if 'cover' in overrides:
-        cover_count = sum(_existing_artwork(Path(path)) for path in overrides['cover'])
+        paths = [Path(path) for path in overrides['cover'] if _existing_artwork(Path(path))]
     else:
-        poster_value = str(output.get('poster_file') or '').strip()
-        poster = Path(poster_value) if poster_value else None
-        fallback = _TASK_COVERS_DIR / f"{task['id']}.jpg"
-        cover_count = int(bool(poster and _existing_artwork(poster))) + int(fallback != poster and _existing_artwork(fallback))
+        paths = _cover_paths(str(task.get('input_directory') or ''), output)
+    # Match the poster the cover endpoint can actually serve.
+    cover_count = int(bool(paths)) + int(fallback not in paths and _existing_artwork(fallback))
     sources = task.get("image_sources") or (task.get("progress") or {}).get("image_sources") or {}
     expected_fanart = len(sources.get("preview_pics") or [])
     incomplete = (bool(sources.get("cover_urls")) and not cover_count) or (expected_fanart > int(task.get("fanart_count") or 0))
@@ -679,6 +679,8 @@ def _cover_paths(input_path: str, output: dict | None = None) -> list[Path]:
     if poster_file:
         return [poster_file] if _existing_artwork(poster_file) else []
     root_value = str((output or {}).get("save_dir") or "").strip()
+    if not str(input_path or "").strip() and not root_value:
+        return []
     configured_root = Path(root_value) if root_value else None
     if configured_root and configured_root.is_dir():
         root = configured_root
@@ -689,12 +691,30 @@ def _cover_paths(input_path: str, output: dict | None = None) -> list[Path]:
     else:
         root = target.parent
         recursive = False
+    stem = target.stem.casefold() if target.is_file() else ''
+    try:
+        own_folder = target.parent.resolve() if target.is_file() else None
+    except OSError:
+        own_folder = None
+    names = {stem, stem + '-poster'} if stem else set()
     found: list[Path] = []
     try:
         candidates = root.rglob("*") if recursive else root.glob("poster.*")
         for item in candidates:
-            if item.stem.lower() == "poster" and item.suffix.lower() in _IMAGE_EXTENSIONS and item.is_file() and len(item.relative_to(root).parts) <= 5:
-                found.append(item)
+            if item.stem.lower() != "poster" or item.suffix.lower() not in _IMAGE_EXTENSIONS or not item.is_file():
+                continue
+            parts = item.relative_to(root).parts
+            if len(parts) > 5:
+                continue
+            # A shared output folder must not lend one film another film's poster.
+            if recursive and stem and len(parts) > 1:
+                try:
+                    in_own_folder = own_folder is not None and item.resolve().is_relative_to(own_folder)
+                except OSError:
+                    in_own_folder = False
+                if not in_own_folder and not any(part.casefold() in names for part in parts[:-1]):
+                    continue
+            found.append(item)
             if len(found) >= 24:
                 break
     except OSError:
@@ -1396,7 +1416,13 @@ def active_schedule_task_ids(schedule_id: str) -> list[str]:
         ]
 
 
-def get_cover_path(task_id: str, index: int) -> Path | None:
+def get_cover_path(task_id: str, index: int, *, include_existing: bool = False) -> Path | None:
+    """Resolve one poster path.
+
+    `include_existing` keeps the library/detail view on artwork that is already
+    on disk while a task runs. The workbench keeps the strict current-run
+    poster so it never paints the downloaded fanart source as a poster.
+    """
     task = get_task_record(task_id, logs=False)
     if task is None:
         from .task_store import catalog_artwork_record
@@ -1405,7 +1431,8 @@ def get_cover_path(task_id: str, index: int) -> Path | None:
         return None
     if task.get('status') in {'queued', 'running'}:
         live_posters = _live_poster_paths(task)
-        return live_posters[index] if index < len(live_posters) else None
+        if live_posters or not include_existing:
+            return live_posters[index] if index < len(live_posters) else None
     if 'cover' in (task.get('artwork_override') or {}):
         paths = [Path(p) for p in task['artwork_override']['cover'] if Path(p).is_file()]
         if task_id.startswith('indexed-') and task['artwork_override']['cover']:
@@ -1451,7 +1478,7 @@ def get_fanart_path(task_id: str, index: int) -> Path | None:
 
 
 def get_backdrop_path(task_id: str) -> Path | None:
-    """Return the configured wide fanart, never a poster or an extra still."""
+    """Return a wide fanart file, never a poster or an extra still."""
     task = get_task_record(task_id, logs=False)
     if task is None:
         from .task_store import catalog_artwork_record
@@ -1467,7 +1494,31 @@ def get_backdrop_path(task_id: str) -> Path | None:
     output = _resolved_image_output(task, output)
     value = str(output.get("fanart_file") or "").strip()
     path = Path(value) if value else None
-    return path if path and path.suffix.lower() in _IMAGE_EXTENSIONS and _existing_artwork(path) else None
+    if path and path.suffix.lower() in _IMAGE_EXTENSIONS and _existing_artwork(path):
+        return path
+    # A stale or missing record still shows the film's own adjacent wide fanart.
+    # Only the film folder itself is scanned; a shared folder that holds several
+    # videos needs a stem-specific fanart so one film cannot borrow another's.
+    target = Path(str(task.get("input_directory") or ""))
+    root = target if target.is_dir() else target.parent
+    stem = target.stem.casefold() if target.is_file() else ''
+    try:
+        videos = [item for item in root.iterdir()
+                  if item.suffix.lower() in _VIDEO_EXTENSIONS and item.is_file()]
+    except OSError:
+        videos = []
+    patterns = ["fanart.*"] + ([f"{stem}-fanart.*"] if stem else [])
+    try:
+        for pattern in patterns:
+            for candidate in sorted(root.glob(pattern)):
+                if candidate.suffix.lower() not in _IMAGE_EXTENSIONS or not _existing_artwork(candidate):
+                    continue
+                if stem and len(videos) > 1 and candidate.stem.casefold() != f"{stem}-fanart":
+                    continue
+                return candidate
+    except OSError:
+        pass
+    return None
 
 
 def edit_task_artwork(task_id, kind, index, content=None, delete=False):
