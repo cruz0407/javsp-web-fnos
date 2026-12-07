@@ -212,7 +212,8 @@ async function verify(browser, fixture, size) {
     await queue.getByText('第 13–24 条', { exact: false }).waitFor();
     if (size === 'mobile') assert(await page.evaluate(() => scrollY > 0), 'narrow viewport scrolls to queue');
     await queue.getByRole('combobox', { name: /任务状态/ }).selectOption('failed');
-    await queue.getByText('目标文件已存在，保留已有文件').click();
+    await queue.locator('.scrape-tasks > li[data-task-id="preview-conflict"] a.scrape-task-entry')
+      .click({ position: { x: 20, y: 18 } });
     await page.getByRole('alert').getByText('目标文件已存在，保留已有文件').waitFor();
     await page.goto(`${fixture.url}#/task/preview-001`);
     await page.locator('.task-detail').getByText('第 4 张 · 已剔除 · 重复图片').waitFor();
@@ -251,8 +252,9 @@ async function verify(browser, fixture, size) {
         const task = await current.json();
         throw new Error(JSON.stringify({ status: task.status, error: task.error, message: task.scan?.message }), { cause: error });
       }
-      await focused.getByRole('button', { name: '日志', exact: true }).click();
-      await page.locator('#workbench-task-detail').getByText('创建 0 个子任务').waitFor();
+      await focused.locator('a.scrape-task-entry').click({ position: { x: 20, y: 18 } });
+      await page.waitForURL(/#\/task\//);
+      await page.locator('.task-detail').getByText('创建 0 个子任务').waitFor();
       assert.deepEqual(await readFile(nfo), before);
     }
     assert.deepEqual(errors, []);

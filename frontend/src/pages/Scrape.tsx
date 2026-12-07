@@ -44,47 +44,54 @@ function ScrapeTaskRow({ task, focused = false, pinned = false, checked, selecte
   const imageErrors = images?.errors ?? [];
   const fanartProgress = images?.fanart_total !== undefined || images?.fanart_done !== undefined;
   const hasImageProgress = task.task_type !== 'scan' && Boolean(images?.cover_status || fanartProgress || stills.length || imageErrors.length);
+  const canRetry = ['failed', 'cancelled'].includes(task.status);
+  const canCancel = ['queued', 'running'].includes(task.status);
+  const canRetryImages = Boolean(task.image_retry_available || task.image_retry_running);
   const name = task.name || task.file_name || task.id;
   return <li data-task-id={task.id} data-focus={focused ? 'true' : undefined} data-pinned={pinned ? 'true' : undefined}>
     <div className={`scrape-task-main${checked ? ' is-selected' : ''}${focused ? ' is-focus' : ''}`}>
-      <Link className="scrape-task-entry" to={taskRoute(task.id)} aria-label={`查看任务 ${name} 的详情与日志`}
+      <Link className="scrape-task-entry" to={taskRoute(task.id)} aria-label={`查看任务 ${name} 的详情与日志`} title={name}
         onClick={event => {
           if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
           onOpen(task.id);
         }} />
       {pinned && <p className="scrape-focus-flag">当前筛选或分页未包含本次扫描，已临时置顶。</p>}
-      {selectable && <label className="scrape-task-select">
-        <input type="checkbox" checked={checked} disabled={!checked && selectedCount >= retryLimit}
-          onChange={event => onToggle(task.id, event.target.checked)} aria-label={`选择重试 ${name}`} />
-        <span>选择重试</span>
-      </label>}
       <div className="scrape-task-body">
-        <div className="scrape-heading"><strong>{name}</strong>
+        <div className="scrape-task-head">
+          <strong className="scrape-task-title">{name}</strong>
+          <span className={`chip scrape-task-status${task.status === 'failed' ? ' warning' : ''}`}>{stateLabel(task.status)}</span>
+        </div>
+        <div className="scrape-task-meta">
+          {selectable && <label className="scrape-task-select">
+            <input type="checkbox" checked={checked} disabled={!checked && selectedCount >= retryLimit}
+              onChange={event => onToggle(task.id, event.target.checked)} aria-label={`选择重试 ${name}`} />
+            <span>选择重试</span>
+          </label>}
+          <small className="scrape-task-source">{sources[task.source || 'manual'] ?? task.source}{task.task_type === 'scan' ? ' · 扫描' : task.task_type === 'artwork_repair' ? ' · 补图' : ''}{task.preset_name ? ` · ${task.preset_name}` : ''}</small>
           {focused && <span className="chip focus">本次扫描</span>}
-          <span className={`chip${task.status === 'failed' ? ' warning' : ''}`}>{stateLabel(task.status)}</span></div>
-        <small>{sources[task.source || 'manual'] ?? task.source}{task.task_type === 'scan' ? ' · 扫描' : task.task_type === 'artwork_repair' ? ' · 补图' : ''}{task.preset_name ? ` · ${task.preset_name}` : ''}</small>
+          {hasImageProgress && <>
+            {images?.cover_status && <span className="scrape-task-stat">封面 {imageLabel(images.cover_status)}</span>}
+            {fanartProgress && <span className="scrape-task-stat">已处理 {images?.fanart_done ?? 0}/{images?.fanart_total ?? 0} 张</span>}
+            {!!stills.length && <details className="scrape-task-stills"><summary>逐张进度</summary><ol className="scrape-image-list">
+              {stills.map(([index, item]) => <li key={index}>第 {index} 张 · {imageLabel(item.status)}{item.error ? `（${item.error}）` : ''}</li>)}
+            </ol></details>}
+          </>}
+          {(canRetry || canCancel || canRetryImages) && <div className="scrape-task-actions">
+            {canRetry && <Button disabled={busy} onClick={() => onAction(task.id, 'retry')}>重试</Button>}
+            {canCancel && <Button disabled={busy} onClick={() => onAction(task.id, 'cancel')}>取消</Button>}
+            {canRetryImages && <Button disabled={busy || task.image_retry_running} onClick={() => onRetryImages(task.id)}>
+              {task.image_retry_running ? '正在重试图片…' : '重试失败图片'}</Button>}
+          </div>}
+        </div>
         {task.task_type === 'scan' && task.scan && <div className="scrape-scan-state">
           <p role="status">{task.scan.message || '等待扫描'}</p>
           <small>发现 {task.scan.discovered_files ?? 0} 个视频 · 创建 {task.scan.created_tasks ?? 0} 个影片任务{task.scan.skipped_active ? ` · 跳过 ${task.scan.skipped_active} 个已在队列中的影片` : ''}</small>
         </div>}
         {task.error && <p className="error-text">{task.error}</p>}
-      </div>
-      {hasImageProgress && <div className="scrape-progress">
-        {images?.cover_status && <span>封面 {imageLabel(images.cover_status)}</span>}
-        {fanartProgress && <span>已处理 {images?.fanart_done ?? 0}/{images?.fanart_total ?? 0} 张</span>}
-        {!!stills.length && <details><summary>逐张进度</summary><ol className="scrape-image-list">
-          {stills.map(([index, item]) => <li key={index}>第 {index} 张 · {imageLabel(item.status)}{item.error ? `（${item.error}）` : ''}</li>)}
-        </ol></details>}
         {!!imageErrors.length && <ul className="error-text scrape-image-list">
           {imageErrors.map(({ error, kind, current }, index) => <li key={`${kind}-${current}-${index}`}>{error}</li>)}
         </ul>}
-      </div>}
-      <div className="actions">
-        {['failed', 'cancelled'].includes(task.status) && <Button disabled={busy} onClick={() => onAction(task.id, 'retry')}>重试</Button>}
-        {['queued', 'running'].includes(task.status) && <Button disabled={busy} onClick={() => onAction(task.id, 'cancel')}>取消</Button>}
-        {(task.image_retry_available || task.image_retry_running) && <Button disabled={busy || task.image_retry_running} onClick={() => onRetryImages(task.id)}>
-          {task.image_retry_running ? '正在重试图片…' : '重试失败图片'}</Button>}
       </div></div>
   </li>;
 }
