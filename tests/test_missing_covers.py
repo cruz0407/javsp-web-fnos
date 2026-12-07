@@ -1,3 +1,4 @@
+import io
 import json
 import unittest
 from pathlib import Path
@@ -76,7 +77,13 @@ class MissingCoverTests(unittest.TestCase):
             'save_dir': str(video.parent), 'poster_file': str(poster), 'fanart_file': str(fanart)})
         movie = {'id': 'media-example', 'progress': {'output': {'save_dir': str(video.parent)},
                                                      'metadata': {'dvdid': 'ABC-123'}}}
-        payloads = {'cover': b'MEDIA-POSTER', 'fanart': b'MEDIA-BACKDROP'}
+
+        def jpeg(size, color):
+            buffer = io.BytesIO()
+            Image.new('RGB', size, color).save(buffer, 'JPEG', quality=92)
+            return buffer.getvalue()
+
+        payloads = {'cover': jpeg((420, 600), '#2f6fdf'), 'fanart': jpeg((1280, 720), '#d98c2f')}
 
         def catalog_image(task_id, kind, index=0, **kwargs):
             return Mock(content=payloads[kind], headers={'Content-Type': 'image/jpeg'})
@@ -88,6 +95,11 @@ class MissingCoverTests(unittest.TestCase):
             backdrop = client.get('/api/tasks/one/backdrop')
         self.assertEqual((cover.status_code, cover.content), (200, payloads['cover']))
         self.assertEqual((backdrop.status_code, backdrop.content), (200, payloads['fanart']))
+        with Image.open(io.BytesIO(cover.content)) as image:
+            self.assertEqual(image.size, (420, 600))
+        with Image.open(io.BytesIO(backdrop.content)) as image:
+            self.assertEqual(image.size, (1280, 720))
+        self.assertNotEqual(cover.content, backdrop.content)
         # Workbench strictness is unchanged.
         self.assertEqual(client.get('/api/tasks/one/cover/0?scope=task').status_code, 404)
 
@@ -115,15 +127,21 @@ class MissingCoverTests(unittest.TestCase):
             {'id': 'media-b', 'progress': {'output': {'save_dir': str(video.parent)}, 'metadata': {'dvdid': 'ABC-123'}}},
         ]
         seen = []
+        buffer = io.BytesIO()
+        Image.new('RGB', (420, 600), '#a33b6f').save(buffer, 'JPEG', quality=92)
+        payload = buffer.getvalue()
 
         def catalog_image(task_id, kind, index=0, **kwargs):
             seen.append((task_id, kind))
-            return Mock(content=b'MEDIA-B', headers={'Content-Type': 'image/jpeg'})
+            return Mock(content=payload, headers={'Content-Type': 'image/jpeg'})
 
         client = self.client()
         with patch.object(self.server, 'catalog_movies', return_value=(movies, [])), \
                 patch.object(self.server, 'catalog_image', side_effect=catalog_image):
-            self.assertEqual(client.get('/api/tasks/one/cover/0').content, b'MEDIA-B')
+            response = client.get('/api/tasks/one/cover/0')
+        self.assertEqual(response.content, payload)
+        with Image.open(io.BytesIO(response.content)) as image:
+            self.assertEqual(image.size, (420, 600))
         self.assertEqual(seen, [('media-b', 'cover')])
 
 

@@ -270,7 +270,80 @@ def seed_missing_covers(root):
                             status='succeeded', source='manual', title=title, name=title,
                             file_name=video.name, size_bytes=1,
                             created_at=(base - timedelta(minutes=offset)).isoformat(), log_tail=logs))
+
+    # A running task whose poster/fanart are not on disk yet, bound to a media
+    # server entry. The library card must show the served Primary and the detail
+    # must show the served Backdrop instead of going blank.
+    media_folder = root / 'media' / 'COVER-MEDIA'
+    media_folder.mkdir(parents=True)
+    media_video = media_folder / 'COVER-MEDIA.mp4'
+    media_video.write_bytes(b'Local non-playable fixture\n')
+    media_poster = media_folder / 'poster.jpg'
+    media_fanart = media_folder / 'fanart.jpg'
+    media_logs = [event('metadata', dvdid='COVER-004', title='媒体缺图运行中', actress=['测试演员'],
+                        producer='测试片商', publish_date='2026-12-08'),
+                  event('output', save_dir=str(media_folder), poster_file=str(media_poster),
+                        fanart_file=str(media_fanart))]
+    media_record = dict(id='cover-media-running', input_directory=str(media_video),
+                        input_files=[str(media_video)], status='running', source='manual',
+                        title='媒体缺图运行中', name='媒体缺图运行中', file_name=media_video.name,
+                        size_bytes=1, created_at=(base + timedelta(minutes=1)).isoformat(),
+                        log_tail=media_logs,
+                        image_output={'save_dir': str(media_folder), 'poster_file': str(media_poster),
+                                      'fanart_file': str(media_fanart)})
+    records.append(media_record)
     save_tasks(records)
+
+    # Library snapshots only keep completed tasks; expose the running record so
+    # the browser can exercise the library/detail recovery path while it runs.
+    from javsp_web.task_store import catalog_discovery
+    catalog_discovery({
+        **media_record,
+        'cover_count': 0, 'fanart_count': 0, 'updated_at': media_record['created_at'],
+        'progress': {'metadata': {'dvdid': 'COVER-004', 'title': '媒体缺图运行中',
+                                  'actress': ['测试演员'], 'producer': '测试片商',
+                                  'publish_date': '2026-12-08'},
+                     'output': {'save_dir': str(media_folder)}},
+    })
+
+    served = root / 'media-fixture'
+    served.mkdir()
+    artwork(served / 'poster.jpg', (420, 600), 121, ('#1f4fb8', '#f0c66b'))
+    artwork(served / 'fanart.jpg', (1280, 720), 122, ('#b84f1f', '#6bd6c8'))
+
+
+def install_media_fixture(root):
+    """Serve the optional media-server images without a real Jellyfin/Emby."""
+    from types import SimpleNamespace
+    from javsp_web import media, server
+
+    served = root / 'media-fixture'
+    poster = served / 'poster.jpg'
+    fanart = served / 'fanart.jpg'
+    folder = root / 'media' / 'COVER-MEDIA'
+    movie = {
+        'id': 'media-cover-gap', 'task_type': 'media', 'title': '媒体缺图运行中',
+        'file_name': 'COVER-MEDIA.mp4', 'input_directory': str(folder / 'COVER-MEDIA.mp4'),
+        'status': 'succeeded', 'cover_count': 1, 'fanart_count': 1,
+        'media_reference': {'server_id': 'preview', 'library_id': 'movies', 'item_id': 'cover-gap'},
+        'library_keys': ['preview:movies'],
+        'progress': {'output': {'save_dir': str(folder)},
+                     'metadata': {'dvdid': 'COVER-004', 'title': '媒体缺图运行中'}},
+    }
+
+    def catalog_movies():
+        return [movie], []
+
+    def catalog_image(task_id, kind, index=0, **kwargs):
+        path = poster if kind == 'cover' else fanart
+        return SimpleNamespace(content=path.read_bytes(), headers={'Content-Type': 'image/jpeg'})
+
+    media.catalog_movies = catalog_movies
+    media.catalog_image = catalog_image
+    media.list_media_servers = lambda: []
+    server.catalog_movies = catalog_movies
+    server.catalog_image = catalog_image
+    media.clear_catalog_cache()
 
 
 def seed_task_detail(root):
@@ -720,6 +793,7 @@ def main():
                 seed_library_copy(Path(temp))
             if args.missing_covers:
                 seed_missing_covers(Path(temp))
+                install_media_fixture(Path(temp))
         preview_sources(Path(temp))
         if args.login_free:
             user = storage.find_user('preview-admin')

@@ -1,12 +1,15 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
-const { mkdir } = require('node:fs/promises');
+const { createHash } = require('node:crypto');
+const { mkdir, readFile } = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '../frontend/node_modules/playwright');
 
 const root = path.resolve(__dirname, '..');
 const output = process.env.NEXT_MISSING_COVERS_SCREENSHOTS && path.resolve(root, process.env.NEXT_MISSING_COVERS_SCREENSHOTS);
 const sizing = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } };
+const sha256 = value => createHash('sha256').update(value).digest('hex');
+const fixtureHash = (live, name) => readFile(path.join(live.fixture, name)).then(sha256);
 
 async function start(port) {
   const url = `http://127.0.0.1:${port}`;
@@ -43,14 +46,30 @@ async function login(page, url) {
 
 const card = (page, name) => page.locator('.poster-card').filter({ hasText: name }).first();
 
-async function cardImage(cardLocator) {
+async function imageInfo(page, locator) {
+  await locator.evaluate(element => element.decode().catch(() => {}));
+  const src = await locator.evaluate(element => element.currentSrc);
+  const bytes = Buffer.from(await (await page.request.get(src)).body());
+  const pixel = await locator.evaluate(async image => {
+    const bitmap = await createImageBitmap(await (await fetch(image.currentSrc)).blob());
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext('2d');
+    context.drawImage(bitmap, 0, 0, 1, 1);
+    return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  });
+  return {
+    url: new URL(src).pathname,
+    size: await locator.evaluate(element => [element.naturalWidth, element.naturalHeight]),
+    hash: sha256(bytes),
+    pixel,
+  };
+}
+
+async function cardImage(page, cardLocator) {
   const image = cardLocator.locator('.poster-artwork img');
   if (!(await image.count())) return null;
-  await image.evaluate(element => element.decode().catch(() => {}));
-  return {
-    url: new URL(await image.evaluate(element => element.currentSrc)).pathname,
-    size: await image.evaluate(element => [element.naturalWidth, element.naturalHeight]),
-  };
+  return imageInfo(page, image);
 }
 
 async function detail(page, live, name) {
@@ -65,6 +84,8 @@ async function detail(page, live, name) {
     hero: (await hero.count()) ? new URL(await hero.getAttribute('src'), live.url).pathname : null,
     poster: (await poster.count()) ? new URL(await poster.getAttribute('src'), live.url).pathname : null,
     posterPlaceholder: await placeholder.count(),
+    heroInfo: (await hero.count()) ? await imageInfo(page, hero) : null,
+    posterInfo: (await poster.count()) ? await imageInfo(page, poster) : null,
   };
 }
 
@@ -92,15 +113,59 @@ async function verify(browser, live, size, viewport) {
     for (const item of [posterCard, fanartCard, noneCard]) await item.waitFor();
     await page.waitForFunction(() => !document.querySelector('.masonry')?.querySelector('.poster-skeleton'));
 
-    const posterImage = await cardImage(posterCard);
+    const posterImage = await cardImage(page, posterCard);
     assert.equal(posterImage?.url, '/api/tasks/cover-poster-only/cover/0', `${size}: poster-only card requests its poster`);
     assert.equal(posterImage?.size[0], 360, `${size}: poster-only card decodes the bounded thumbnail`);
-    assert.deepEqual(await cardImage(fanartCard), { url: '/api/tasks/cover-fanart-only/backdrop', size: [480, 270] },
-      `${size}: fanart-only card falls back to its own wide backdrop`);
-    assert.equal(await cardImage(noneCard), null, `${size}: no-art card renders no image`);
+    const fanartImage = await cardImage(page, fanartCard);
+    assert.equal(fanartImage?.url, '/api/tasks/cover-fanart-only/backdrop', `${size}: fanart-only card falls back to its own wide backdrop`);
+    assert.deepEqual(fanartImage?.size, [480, 270], `${size}: fanart-only card decodes the wide backdrop derivative`);
+    assert.equal(await cardImage(page, noneCard), null, `${size}: no-art card renders no image`);
     assert.match(await noneCard.locator('.artwork-missing').innerText(), /暂无封面/, `${size}: no-art card keeps a stable placeholder`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width, `${size}: library has no horizontal overflow`);
     await shot(page, size, 'library-missing-covers');
+
+    // Running task: no local poster, library snapshot present, media server serves real JPEGs.
+    const mediaCard = card(page, '媒体缺图运行中');
+    await mediaCard.waitFor();
+    const mediaPoster = await cardImage(page, mediaCard);
+    const servedPoster = await fixtureHash(live, 'media-fixture/poster.jpg');
+    const servedFanart = await fixtureHash(live, 'media-fixture/fanart.jpg');
+    assert.equal(mediaPoster?.url, '/api/tasks/cover-media-running/cover/0', `${size}: running card requests the media Primary`);
+    assert.deepEqual(mediaPoster?.size, [420, 600], `${size}: running card decodes the real served poster`);
+    assert.equal(mediaPoster?.hash, servedPoster, `${size}: running card bytes are the served poster JPEG`);
+    assert.notEqual(mediaPoster?.hash, servedFanart, `${size}: running card is not the served backdrop`);
+    await mediaCard.click();
+    const mediaDetail = await detail(page, live, '媒体缺图运行中');
+    assert.equal(mediaDetail.hero, '/api/tasks/cover-media-running/backdrop', `${size}: running detail requests the media Backdrop`);
+    assert.deepEqual(mediaDetail.heroInfo?.size, [1280, 720], `${size}: running detail decodes the real served fanart`);
+    assert.equal(mediaDetail.heroInfo?.hash, servedFanart, `${size}: detail hero bytes are the served backdrop JPEG`);
+    assert.equal(mediaDetail.poster, '/api/tasks/cover-media-running/cover/0', `${size}: running detail keeps the served poster`);
+    assert.deepEqual(mediaDetail.posterInfo?.size, [420, 600], `${size}: running detail decodes the real served poster`);
+    assert.equal(mediaDetail.posterInfo?.hash, servedPoster, `${size}: detail poster bytes are the served poster JPEG`);
+    assert.notDeepEqual(mediaDetail.heroInfo?.pixel, mediaDetail.posterInfo?.pixel,
+      `${size}: served backdrop and poster pixel features differ`);
+    assert.equal((await page.request.get(`${live.url}/api/tasks/cover-media-running/cover/0?scope=task`)).status(), 404,
+      `${size}: workbench scope still rejects the media fallback while running`);
+    await shot(page, size, 'detail-media-running');
+    await page.getByRole('link', { name: '返回影片库' }).click();
+
+    // Normal completed film: portrait card shows poster, wide detail hero shows fanart.
+    await page.goto(`${live.url}/next#/library?q=${encodeURIComponent('午夜信号')}`);
+    await page.getByRole('heading', { name: '影片库', exact: true }).waitFor();
+    const normalPosterCard = card(page, '午夜信号');
+    await normalPosterCard.waitFor();
+    const normalPoster = await cardImage(page, normalPosterCard);
+    assert.equal(normalPoster?.url, '/api/tasks/preview-001/cover/0', `${size}: normal card uses the poster`);
+    assert.ok(normalPoster.size[1] > normalPoster.size[0], `${size}: normal card is portrait`);
+    await normalPosterCard.click();
+    const normalDetail = await detail(page, live, '午夜信号');
+    assert.match(normalDetail.hero, /^\/api\/tasks\/preview-001\/backdrop$/, `${size}: normal detail uses wide fanart`);
+    assert.ok(normalDetail.heroInfo.size[0] > normalDetail.heroInfo.size[1], `${size}: normal detail hero is landscape`);
+    assert.equal(normalDetail.poster, '/api/tasks/preview-001/cover/0', `${size}: normal detail keeps the poster thumbnail`);
+    assert.ok(normalDetail.posterInfo.size[1] > normalDetail.posterInfo.size[0], `${size}: normal detail poster is portrait`);
+    assert.notEqual(normalDetail.heroInfo.hash, normalDetail.posterInfo.hash, `${size}: hero and poster are distinct images`);
+    await shot(page, size, 'detail-normal-poster-fanart');
+    await page.getByRole('link', { name: '返回影片库' }).click();
 
     await posterCard.click();
     let state = await detail(page, live, '仅海报');
@@ -132,7 +197,7 @@ async function verify(browser, live, size, viewport) {
     await page.getByRole('heading', { name: '影片库', exact: true }).waitFor();
     const normal = card(page, '午夜信号');
     await normal.waitFor();
-    const fallback = await cardImage(normal);
+    const fallback = await cardImage(page, normal);
     assert.equal(fallback?.url, '/api/tasks/preview-001/backdrop', `${size}: cover 500 falls back to the local backdrop`);
     assert.ok(fallback.size[0] > 0, `${size}: fallback backdrop decodes`);
     await shot(page, size, 'library-cover-500-fallback');
