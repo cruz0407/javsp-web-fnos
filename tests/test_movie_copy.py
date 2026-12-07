@@ -14,6 +14,8 @@ from fastapi.testclient import TestClient
 from javsp_web import copy_translate, movie_copy, movie_copy_api, storage, tasks
 from javsp_web.auth import current_user
 
+FIXTURES = Path(__file__).parent / 'fixtures' / 'plot-fallback'
+
 
 def dmm_response(payload, status=200):
     response = Mock(status_code=status)
@@ -28,10 +30,17 @@ def detail(title="日本語タイトル", plot="日本語の紹介", cid="test00
     return {"data": {"ppvContent": item}}
 
 
+def html_response(body, url, status=200):
+    response = Mock(status_code=status, url=url)
+    response.content = body.encode("utf-8")
+    return response
+
+
 class DmmFetchTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(movie_copy, "_network", return_value={}))
         self.post = self.enterContext(patch.object(movie_copy.requests, "post"))
+        self.fallback = self.enterContext(patch.object(movie_copy, "_jav321_plot", return_value=None))
 
     def test_sanitized_dmm_response_returns_only_japanese_plot(self):
         self.post.return_value = dmm_response(detail())
@@ -86,11 +95,83 @@ class DmmFetchTests(unittest.TestCase):
                     movie_copy.fetch_copy("TEST-001")
                 self.assertEqual(str(caught.exception), expected)
                 self.assertNotIn("sk-private", str(caught.exception))
+                self.fallback.assert_not_called()
 
     def test_unrecognised_number_is_rejected_before_network(self):
         with self.assertRaisesRegex(movie_copy.CopyError, "番号格式"):
             movie_copy.fetch_copy("not a number")
         self.post.assert_not_called()
+
+
+class Jav321FallbackTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.object(movie_copy, "_network", return_value={}))
+        self.post = self.enterContext(patch.object(movie_copy.requests, "post"))
+
+    def dispatch(self, response_url, body=None, status=200):
+        def post(url, **kwargs):
+            if "json" in kwargs:
+                variables = kwargs["json"].get("variables") or {}
+                if "id" in variables:
+                    return dmm_response({"data": {"ppvContent": None}})
+                return dmm_response({"data": {"legacySearchPPV": {"result": {"contents": []}}}})
+            return html_response(body or "", response_url, status)
+        self.post.side_effect = post
+
+    def test_dmm_missing_items_use_the_matching_jav321_plot(self):
+        cases = [
+            ("MIDE-307", "jav321-MIDE-307.html", "https://www.jav321.com/video/mide00307",
+             "MIDE-307 の日本語あらすじ（フィクスチャ）。"),
+            ("IPX-247", "jav321-IPX-247.html", "https://www.jav321.com/video/ipx00247",
+             "IPX-247 の日本語あらすじ（フィクスチャ）。"),
+        ]
+        for code, fixture, source_url, plot in cases:
+            with self.subTest(code=code):
+                self.dispatch(source_url, FIXTURES.joinpath(fixture).read_text(encoding="utf-8"))
+                result = movie_copy.fetch_copy(code)
+                self.assertEqual(result, {
+                    "code": code, "source": "jav321", "source_url": source_url,
+                    "original": {"plot": plot},
+                })
+
+    def test_dmm_item_without_a_description_uses_the_matching_fallback(self):
+        fallback = {
+            "code": "MIDE-307", "source": "jav321",
+            "source_url": "https://www.jav321.com/video/mide00307",
+            "original": {"plot": "MIDE-307 の日本語あらすじ（フィクスチャ）。"},
+        }
+
+        def post(url, **kwargs):
+            if "json" in kwargs:
+                variables = kwargs["json"].get("variables") or {}
+                if "id" in variables:
+                    return dmm_response(detail(plot=None, cid="mide00307", maker="MIDE-307"))
+                return dmm_response({"data": {"legacySearchPPV": {"result": {"contents": []}}}})
+            return html_response(FIXTURES.joinpath("jav321-MIDE-307.html").read_text(encoding="utf-8"),
+                                 "https://www.jav321.com/video/mide00307")
+        self.post.side_effect = post
+        with patch.object(movie_copy, "_jav321_plot", return_value=fallback):
+            self.assertEqual(movie_copy.fetch_copy("MIDE-307"), fallback)
+
+    def test_entry_without_a_description_does_not_publish_an_empty_plot(self):
+        self.dispatch("https://www.jav321.com/video/300mium-1457",
+                      FIXTURES.joinpath("jav321-MIUM-1457.html").read_text(encoding="utf-8"))
+        with self.assertRaises(movie_copy.CopyError) as caught:
+            movie_copy.fetch_copy("MIUM-1457")
+        self.assertEqual(str(caught.exception), movie_copy.NOT_FOUND)
+
+    def test_jav321_404_keeps_the_original_not_found_result(self):
+        self.dispatch("https://www.jav321.com/search", status=404)
+        with self.assertRaises(movie_copy.CopyError) as caught:
+            movie_copy.fetch_copy("PPPD-451")
+        self.assertEqual(str(caught.exception), movie_copy.NOT_FOUND)
+
+    def test_a_different_number_from_jav321_is_rejected(self):
+        self.dispatch("https://www.jav321.com/video/ipx00247",
+                      FIXTURES.joinpath("jav321-IPX-247.html").read_text(encoding="utf-8"))
+        with self.assertRaises(movie_copy.CopyError) as caught:
+            movie_copy.fetch_copy("MIDE-307")
+        self.assertEqual(str(caught.exception), movie_copy.NOT_FOUND)
 
 
 class MovieCopyApiTests(unittest.TestCase):

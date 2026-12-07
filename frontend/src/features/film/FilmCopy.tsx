@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { ApiError, errorMessage, post, request, taskUrl } from '../../api';
 import type { Task } from '../../types';
 import { Button, Modal } from '../../ui';
-import { copySavePayload, copySavedMessage, copySelection, previewCopy, translationErrorNeedsAiSettings, type CopyPreview, type CopySavePayload, type CopySaveResult, type CopySelection, type CopyValues } from './film-copy';
+import { copySavePayload, copySavedMessage, copySelection, copySourceLabel, previewCopy, translationErrorNeedsAiSettings, type CopyPreview, type CopySavePayload, type CopySaveResult, type CopySelection, type CopyValues } from './film-copy';
 
 function CopyFields({ values, selection, setSelection }: {
   values: CopyValues; selection: CopySelection; setSelection: (value: CopySelection) => void;
@@ -92,22 +92,22 @@ export function FilmCopy({ task, code, refresh }: { task: Task; code?: string; r
     <div className="film-copy-head">
       <div>
         <h2 id="film-copy-title">影片文案</h2>
-        <p>按番号从 DMM/FANZA 抓取日文简介；可翻译为中文，预览确认后只更新简介，标题保持正常刮削结果。</p>
+        <p>按番号抓取日文简介：优先 DMM/FANZA，缺失时使用已接入的 jav321 原文；可翻译为中文，预览确认后只更新简介，标题保持正常刮削结果。</p>
       </div>
-      <Button onClick={openPreview} disabled={!code} title={code ? '按番号抓取 DMM 文案' : '影片缺少番号'}>
-        {code ? '抓取 DMM 文案' : '缺少番号'}
+      <Button onClick={openPreview} disabled={!code} title={code ? '按番号抓取影片文案' : '影片缺少番号'}>
+        {code ? '抓取影片文案' : '缺少番号'}
       </Button>
     </div>
     {saved && <p className={`film-copy-saved${savedWarning ? ' warning' : ''}`} role="status">{saved}</p>}
     {open && <Modal title="抓取影片文案" onClose={() => { if (!saving) closePreview(); }} className="film-copy-dialog">
-      {busy && !preview && <p className="film-copy-status" role="status">正在从 DMM/FANZA 读取文案…</p>}
+      {busy && !preview && <p className="film-copy-status" role="status">正在读取影片文案…</p>}
       {error && <div className="film-copy-error">
         <p role="alert">{error}</p>
         {!preview && <Button onClick={() => void load(translate)}>重试抓取</Button>}
       </div>}
       {preview && <>
         <p className="film-copy-source">
-          {preview.code} · DMM/FANZA
+          {preview.code} · {copySourceLabel(preview.source)}
           {preview.existing.manual && ' · 已有手工简介，只有你确认后才会覆盖'}
         </p>
         <label className="checkbox film-copy-translate">
@@ -127,7 +127,7 @@ export function FilmCopy({ task, code, refresh }: { task: Task; code?: string; r
         {busy && <p className="film-copy-status" role="status">正在翻译文案…</p>}
         <CopyFields values={values} selection={selection} setSelection={setSelection} />
         <details className="film-copy-original">
-          <summary>查看 DMM 日文简介原文</summary>
+          <summary>查看日文简介原文</summary>
           <dl><div><dt>简介</dt><dd>{preview.original.plot || '未提供'}</dd></div></dl>
         </details>
         <div className="actions">

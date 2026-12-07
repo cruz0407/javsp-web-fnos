@@ -171,6 +171,22 @@ class OfficialCrawlerTests(unittest.TestCase):
         self.assertEqual((movie.title, movie.cover, movie.preview_pics), ('Test title',
                          'https://cdn.example.test/video/abc00001/cover.jpg', ['https://cdn.example.test/video/abc00001/still.jpg']))
 
+    def test_jav321fix_reads_the_plot_row_after_the_video_player(self):
+        mod = load_crawler('jav321fix')
+        page = html.fromstring((ROOT / 'tests/fixtures/plot-fallback/jav321-MIDE-307.html').read_text(encoding='utf-8'))
+        movie = MovieInfo('MIDE-307')
+        with patch.object(mod, 'post_html', return_value=page):
+            mod.parse_data(movie)
+        self.assertEqual(movie.plot, 'MIDE-307 の日本語あらすじ（フィクスチャ）。')
+
+    def test_jav321fix_leaves_an_empty_description_empty(self):
+        mod = load_crawler('jav321fix')
+        page = html.fromstring((ROOT / 'tests/fixtures/plot-fallback/jav321-MIUM-1457.html').read_text(encoding='utf-8'))
+        movie = MovieInfo('MIUM-1457')
+        with patch.object(mod, 'post_html', return_value=page):
+            mod.parse_data(movie)
+        self.assertIsNone(movie.plot)
+
 
 if __name__ == '__main__':
     unittest.main()

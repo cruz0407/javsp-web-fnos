@@ -639,7 +639,7 @@ def RunNormalMode(all_movies, backfill=None):
             record = manual_copy.get(info.cid)
         if not record:
             return False
-        fetched = bool(copy_result and copy_result.get('source') == 'dmm'
+        fetched = bool(copy_result and copy_result.get('source')
                        and copy_result.get('status') in {'success', 'translated', 'translation_failed'})
         changed = False
         if record.get('title'):
