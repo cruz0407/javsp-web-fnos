@@ -1,11 +1,10 @@
-import { useState } from 'react';
-import { Navigate, useParams, useSearchParams } from 'react-router-dom';
-import { Modal, State } from '../ui';
+import { useEffect, useState } from 'react';
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { State } from '../ui';
 import type { ScanSubmission } from '../types';
 import { OrganizeForm } from '../organize/OrganizeForm';
-import { TaskInspector } from '../organize/TaskInspector';
 import { ScheduleSync } from '../features/presets/ScheduleSync';
-import { TaskLogPanel } from '../features/scrape/TaskLogPanel';
+import { workbenchSnapshot } from '../features/scrape/model';
 import { ScrapeQueue } from './Scrape';
 import '../features/scrape/scrape.css';
 import '../features/scrape/workbench.css';
@@ -16,24 +15,25 @@ const adminOnly: Record<string, true> = { automation: true };
 export default function Workbench({ canManage = false }: { canManage?: boolean }) {
   const { id } = useParams();
   const [params] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [submission, setSubmission] = useState<ScanSubmission>();
-  const [selected, setSelected] = useState<string>();
-  const [detail, setDetail] = useState<{ id: string; scan: boolean }>();
+  const [restore] = useState(() => workbenchSnapshot((location.state as { restoreWorkbench?: unknown } | null)?.restoreWorkbench));
   const requested = params.get('tab');
   const code = params.get('code');
   const forbidden = Boolean(requested && adminOnly[requested] && !canManage);
+
+  useEffect(() => {
+    if (!restore) return;
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+  }, []);
 
   if (requested === 'presets') return <Navigate to="/presets" replace />;
   if (requested === 'crawlers') return <Navigate to="/crawlers" replace />;
 
   function submitted(value: ScanSubmission) {
     setSubmission(value);
-    setSelected(undefined);
     requestAnimationFrame(() => document.getElementById('workbench-tasks')?.scrollIntoView({ block: 'start' }));
-  }
-  function select(id: string) {
-    setSelected(id);
-    requestAnimationFrame(() => document.getElementById('workbench-task-detail')?.scrollIntoView({ block: 'start' }));
   }
 
   return <>
@@ -51,15 +51,8 @@ export default function Workbench({ canManage = false }: { canManage?: boolean }
           </section>}
         </div>
         <div className="scrape-workspace-right" id="workbench-tasks">
-          <ScrapeQueue inspected={selected} onSelect={select} submission={submission}
-            onDetail={(id, scan) => setDetail({ id, scan: Boolean(scan) })} />
-          {selected && <TaskLogPanel id={selected} onClose={() => setSelected(undefined)}
-            onDetail={(id, scan) => setDetail({ id, scan: Boolean(scan) })} />}
+          <ScrapeQueue submission={submission} restore={restore} />
         </div>
       </div>}
-    {detail && <Modal title={detail.scan ? '扫描结果' : '影片详情'} className={`task-detail-modal${detail.scan ? ' scan-result-modal' : ''}`}
-      onClose={() => setDetail(undefined)}>
-      <TaskInspector id={detail.id} onClose={() => setDetail(undefined)} modal />
-    </Modal>}
   </>;
 }

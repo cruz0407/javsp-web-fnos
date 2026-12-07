@@ -48,6 +48,21 @@ const imageLabels: Record<string, string> = {
 
 export const imageLabel = (status?: string) => status ? imageLabels[status] || status : '无进度记录';
 
+/** Filters and scroll offsets carried from the workbench into a task detail and back. */
+export type WorkbenchSnapshot = { search: string; status: string; offset: number; scrollY: number; listTop: number };
+
+export function workbenchSnapshot(value: unknown): WorkbenchSnapshot | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const item = value as Record<string, unknown>;
+  if (typeof item.search !== 'string' || typeof item.status !== 'string'
+    || typeof item.offset !== 'number' || !Number.isFinite(item.offset) || item.offset < 0) return undefined;
+  return {
+    search: item.search, status: item.status, offset: Math.floor(item.offset),
+    scrollY: typeof item.scrollY === 'number' && Number.isFinite(item.scrollY) && item.scrollY > 0 ? item.scrollY : 0,
+    listTop: typeof item.listTop === 'number' && Number.isFinite(item.listTop) && item.listTop > 0 ? item.listTop : 0,
+  };
+}
+
 export function scrapeTaskPage({ offset, limit, total }: Pick<TaskList, 'offset' | 'limit' | 'total'>) {
   return {
     previous: offset > 0 ? Math.max(0, offset - limit) : undefined,
