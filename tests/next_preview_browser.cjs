@@ -10,7 +10,7 @@ const screenshotPages = process.env.NEXT_SCREENSHOT_PAGES?.split(',');
 const image = process.env.NEXT_TEST_IMAGE;
 const sizing = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } };
 const firstBatch = 12;
-const previewCount = 60;
+const previewCount = 61;  // 60 scraped films plus the distinct DEMO-001 part2 version
 
 async function start(port, empty = false) {
   const url = `http://127.0.0.1:${port}`;
@@ -224,17 +224,17 @@ async function verify(browser, live, empty, size, viewport) {
     await loadTo(firstBatch * 2);
     for (let loaded = firstBatch * 2; loaded < previewCount; loaded += firstBatch) {
       await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
-      await loadTo(loaded + firstBatch);
+      await loadTo(Math.min(previewCount, loaded + firstBatch));
     }
     await page.getByText('没有更多影片', { exact: true }).waitFor();
-    await page.getByRole('link', { name: /午夜信号/ }).waitFor();
+    await page.getByRole('link', { name: /午夜信号/ }).first().waitFor();
     const allLinks = await cards.getByRole('link').evaluateAll(links => links.map(link => link.href));
     assert.equal(allLinks.length, previewCount);
     assert.equal(new Set(allLinks).size, previewCount);
     assert.deepEqual(allLinks.slice(0, 12), initialLinks);
     await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
     await shot('library-end');
-    assert.deepEqual(offsets.map(([offset]) => offset), [0, 12, 12, 24, 36, 48]);
+    assert.deepEqual(offsets.map(([offset]) => offset), [0, 12, 12, 24, 36, 48, 60]);
 
     await page.getByRole('combobox', { name: '排序', exact: true }).selectOption('publish_date:asc');
     await page.waitForFunction(() => document.querySelector('.poster-card')?.textContent.includes('CJOD-008'));
@@ -250,11 +250,11 @@ async function verify(browser, live, empty, size, viewport) {
     await shot('more-loading');
     await page.getByLabel('搜索影片').fill('DEMO-001');
     await page.getByLabel('搜索影片').press('Enter');
-    await page.getByRole('link', { name: /午夜信号/ }).waitFor();
+    await page.getByRole('link', { name: /午夜信号/ }).first().waitFor();
     tailRelease.resolve();
     await tailFinished.promise;
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    assert.equal(await cards.count(), 1);
+    assert.equal(await cards.count(), 2);
     assert.deepEqual(offsets.at(-1), [0, 'publish_date', 'asc', 'DEMO-001', null]);
     await page.getByLabel('搜索影片').fill('');
     await page.getByLabel('搜索影片').press('Enter');
@@ -269,7 +269,7 @@ async function verify(browser, live, empty, size, viewport) {
     assert.equal(await cards.count(), 0);
     await shot('category-error');
     await page.getByRole('button', { name: '重试', exact: true }).click();
-    const studio = page.getByRole('link', { name: 'DEMO，44 部影片' });
+    const studio = page.getByRole('link', { name: 'DEMO，45 部影片' });
     await studio.waitFor();
     await shot('producer');
     await studio.click();
@@ -303,8 +303,8 @@ async function verify(browser, live, empty, size, viewport) {
     await shot('category-empty');
 
     await page.getByRole('link', { name: '年份', exact: true }).click();
-    await page.getByRole('link', { name: '2026，3 部影片' }).click();
-    await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 3);
+    await page.getByRole('link', { name: '2026，4 部影片' }).click();
+    await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 4);
     assert.deepEqual(offsets.at(-1), [0, 'publish_date', 'asc', 'mp4', '2026']);
     assert.equal(await page.getByLabel('搜索影片').inputValue(), 'mp4');
     assert.equal(await page.getByLabel('排序').inputValue(), 'publish_date:asc');
@@ -313,14 +313,14 @@ async function verify(browser, live, empty, size, viewport) {
     await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 12);
     assert.deepEqual(offsets.at(-1), [0, 'publish_date', 'asc', 'mp4', null]);
     await page.getByRole('link', { name: '年份', exact: true }).click();
-    await page.getByRole('link', { name: '2026，3 部影片' }).click();
-    await page.getByRole('link', { name: /午夜信号/ }).waitFor();
+    await page.getByRole('link', { name: '2026，4 部影片' }).click();
+    await page.getByRole('link', { name: /午夜信号/ }).first().waitFor();
     await page.getByLabel('搜索影片').fill('DEMO-001');
     await page.getByLabel('搜索影片').press('Enter');
-    await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 1);
+    await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 2);
     assert.deepEqual(offsets.at(-1), [0, 'publish_date', 'asc', 'DEMO-001', '2026']);
     await page.unroute(overview);
-    await page.getByRole('link', { name: /午夜信号/ }).click();
+    await page.getByRole('link', { name: '午夜信号 · DEMO-001', exact: true }).click();
     await heading('午夜信号').waitFor();
     const actors = page.locator('.film-actresses');
     await actors.getByRole('link', { name: '苏晚', exact: true }).waitFor();
@@ -349,7 +349,7 @@ async function verify(browser, live, empty, size, viewport) {
     await page.evaluate(() => window.scrollTo(0, 0));
     await shot('detail');
     await page.goBack();
-    await page.getByRole('link', { name: /午夜信号/ }).waitFor();
+    await page.getByRole('link', { name: /午夜信号/ }).first().waitFor();
 
     await page.goto(`${live.url}/next#/film/preview-002`);
     const fnosLink = page.getByRole('link', { name: /飞牛影视/ });
@@ -533,7 +533,7 @@ async function verify(browser, live, empty, size, viewport) {
     await page.getByText('影片库加载失败').waitFor();
     await shot('error');
     await page.getByRole('button', { name: '重试', exact: true }).click();
-    await page.getByRole('link', { name: /午夜信号/ }).waitFor();
+    await page.getByRole('link', { name: /午夜信号/ }).first().waitFor();
     await login(empty.url);
     await page.getByText('影片库为空').waitFor();
     await shot('empty');

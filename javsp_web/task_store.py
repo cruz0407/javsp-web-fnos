@@ -212,11 +212,13 @@ def children(batch_id):
 def catalog():
     with connection() as db:
         rows = db.execute('''SELECT summary, coalesce(json_extract(payload,'$.file_organizer.organized_files'), '[]'),
-            coalesce(json_extract(payload,'$.input_files'), '[]') FROM library_films''')
+            coalesce(json_extract(payload,'$.input_files'), '[]'),
+            coalesce(json_extract(payload,'$.file_organizer.original_files'), '[]') FROM library_films''')
         items = []
-        for summary, organized, inputs in rows:
+        for summary, organized, inputs, originals in rows:
             item = json.loads(summary)
             item['_video_paths'] = json.loads(organized) or json.loads(inputs) or [item.get('input_directory')]
+            item['_original_paths'] = json.loads(originals)
             items.append(item)
         return {'items': items, 'metrics': _metrics(db)}
 

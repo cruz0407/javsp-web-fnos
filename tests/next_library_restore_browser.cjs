@@ -77,7 +77,7 @@ async function verify(browser, live, size, viewport) {
     await page.getByLabel('搜索影片').fill('mp4');
     await page.getByLabel('搜索影片').press('Enter');
     await page.getByRole('link', { name: '片商', exact: true }).click();
-    await page.getByRole('link', { name: 'DEMO，44 部影片' }).click();
+    await page.getByRole('link', { name: 'DEMO，45 部影片' }).click();
     await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 12);
     await page.getByRole('combobox', { name: '排序', exact: true }).selectOption('publish_date:asc');
     await page.waitForTimeout(300);
@@ -88,7 +88,7 @@ async function verify(browser, live, size, viewport) {
       cards: document.querySelectorAll('[aria-label="影片结果"] .poster-card').length,
       hash: location.hash,
       search: document.querySelector('input[name="query"]')?.value,
-      sort: document.querySelector('select')?.value,
+      sort: document.querySelectorAll('select')[1]?.value,
       y: scrollY,
     }));
     assert.equal(before.hash, filteredHash);
@@ -117,7 +117,7 @@ async function verify(browser, live, size, viewport) {
       cards: document.querySelectorAll('[aria-label="影片结果"] .poster-card').length,
       hash: location.hash,
       search: document.querySelector('input[name="query"]')?.value,
-      sort: document.querySelector('select')?.value,
+      sort: document.querySelectorAll('select')[1]?.value,
       y: scrollY,
     }));
     assert.equal(returned.hash, before.hash, `${size} browser back preserves the filter URL`);
@@ -134,7 +134,7 @@ async function verify(browser, live, size, viewport) {
       cards: document.querySelectorAll('[aria-label="影片结果"] .poster-card').length,
       hash: location.hash,
       search: document.querySelector('input[name="query"]')?.value,
-      sort: document.querySelector('select')?.value,
+      sort: document.querySelectorAll('select')[1]?.value,
       y: scrollY,
     }));
     assert.equal(refreshed.hash, before.hash, `${size} refresh preserves the filter URL`);
@@ -162,7 +162,7 @@ async function verify(browser, live, size, viewport) {
         cards: document.querySelectorAll('[aria-label="影片结果"] .poster-card').length,
         hash: location.hash,
         search: document.querySelector('input[name="query"]')?.value,
-        sort: document.querySelector('select')?.value,
+        sort: document.querySelectorAll('select')[1]?.value,
         y: scrollY,
       }));
       assert.deepEqual(linked, { cards: 12, hash: filteredHash, search: 'mp4', sort: 'publish_date:asc', y: 0 },

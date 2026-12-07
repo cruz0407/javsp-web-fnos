@@ -198,7 +198,8 @@ def seed(root):
     ):
         catalog_discovery({'id': film_id, 'status': 'succeeded', 'input_directory': str(video),
                            'cover_count': 1, 'artwork_override': {'cover': [str(folder / 'poster.jpg')]},
-                           'progress': {'metadata': {'dvdid': 'DEMO-001', 'title': name},
+                           'progress': {'metadata': {'dvdid': 'DEMO-001', 'title': name,
+                                                     'publish_date': '2026-08-17'},
                                         'output': {'save_dir': str(folder)}}})
 
 

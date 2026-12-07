@@ -3,8 +3,10 @@ import re
 import copy
 from pathlib import Path
 from . import media, task_store
+from .scrape_status import VIDEO_EXTENSIONS
 from .series_prefix import series_prefix
 from .avatars import avatar_directory
+_AUXILIARY_TASK_TYPES = {'copy', 'artwork_repair'}
 
 
 def studio_prefix(identifier):
@@ -40,23 +42,208 @@ def _mount_relative(folder):
 
 
 def _merge_keys(item, movie):
-    item['library_keys'] = list(dict.fromkeys(item.get('library_keys', []) + movie.get('library_keys', [])))
-    reference = movie.get('media_reference')
-    if reference:
+    item['library_keys'] = list(dict.fromkeys((item.get('library_keys') or []) + (movie.get('library_keys') or [])))
+    references = [movie.get('media_reference'), *(movie.get('media_references') or [])]
+    for reference in references:
+        if not reference:
+            continue
         item.setdefault('media_reference', reference)
         refs = item.setdefault('media_references', [item['media_reference']])
         if reference not in refs:
             refs.append(reference)
 
 
+def _file_keys(item, mappings=()):
+    """Concrete video files are the film identity; folders are only a fallback."""
+    values = item.get('_video_paths')
+    if values is None and item.get('task_type') == 'media':
+        values = [item.get('input_directory')]
+    keys = set()
+    for value in [*(values or []), *(item.get('_original_paths') or [])]:
+        path = str(value or '').strip()
+        if not path:
+            continue
+        candidates = media._local_roots(path, mappings) if item.get('task_type') == 'media' else [path]
+        for candidate in candidates:
+            normalized = task_store.normalize_path(candidate)
+            if normalized and Path(normalized).suffix.lower() in VIDEO_EXTENSIONS:
+                keys.add(normalized)
+    return keys
+
+
+def _source_keys(item):
+    return {task_store.normalize_path(value) for value in item.get('_original_paths') or []
+            if str(value or '').strip() and Path(task_store.normalize_path(value)).suffix.lower() in VIDEO_EXTENSIONS}
+
+
+def _film_mergeable(first, second, mappings, same_folder=False):
+    """Merge on a shared file, or only when path evidence cannot separate versions."""
+    first_files, second_files = _file_keys(first, mappings), _file_keys(second, mappings)
+    if not first_files or not second_files or first_files & second_files:
+        return True
+    if same_folder:
+        return False
+    first_sources, second_sources = _source_keys(first), _source_keys(second)
+    if first_sources and second_sources:
+        # Different source videos are different versions even with the same number.
+        return bool(first_sources & second_sources)
+    # A renamed output folder keeps the video's file name; two versions in one
+    # folder do not, so only the former can join a repeated-scrape history key.
+    return bool({Path(path).name for path in first_files} & {Path(path).name for path in second_files})
+
+
+def _merge_film(target, item):
+    _merge_keys(target, item)
+    target['task_ids'] = list(dict.fromkeys([*(target.get('task_ids') or []), *(item.get('task_ids') or []), item['id']]))
+    paths = list(dict.fromkeys((target.get('_video_paths') or []) + (item.get('_video_paths') or [])))
+    if paths:
+        target['_video_paths'] = paths
+    originals = list(dict.fromkeys((target.get('_original_paths') or []) + (item.get('_original_paths') or [])))
+    if originals:
+        target['_original_paths'] = originals
+    target['cover_count'] = max(int(target.get('cover_count') or 0), int(item.get('cover_count') or 0))
+
+
+def _media_record(item, mappings):
+    """Drop records that only describe an auxiliary task and no actual video."""
+    if item.get('media_reference') or _file_keys(item, mappings):
+        return True
+    if item.get('task_type') in _AUXILIARY_TASK_TYPES:
+        return False
+    return bool(_folder(item) or _identifier(item))
+
+
+def _local_collection(local, mappings):
+    ordered = sorted(local, key=lambda item: (
+        not (item.get('task_type') in _AUXILIARY_TASK_TYPES),
+        not str(item.get('id') or '').startswith('indexed-'),
+        item.get('status') == 'succeeded',
+        str(item.get('created_at') or ''), str(item.get('id') or '')), reverse=True)
+    parent = list(range(len(ordered)))
+
+    def find(index):
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    def union(first, second):
+        first, second = find(first), find(second)
+        if first != second:
+            parent[second] = first
+
+    files, folders, histories = {}, {}, {}
+    for index, item in enumerate(ordered):
+        for key in _file_keys(item, mappings):
+            if key in files:
+                union(index, files[key])
+            else:
+                files[key] = index
+        folder, identifier = _folder(item), _identifier(item)
+        if folder and identifier:
+            folders.setdefault((folder, identifier), []).append(index)
+            source = task_store.normalize_path(item.get('input_directory'))
+            if source:
+                key = (source, item.get('preset_id') or item.get('preset_name'), identifier, folder.rsplit('/', 1)[0])
+                histories.setdefault(key, []).append(index)
+
+    def join(bucket, same_folder):
+        anchor, pathless = None, []
+        for index in bucket:
+            if _file_keys(ordered[index], mappings):
+                if anchor is None:
+                    anchor = index
+                elif _film_mergeable(ordered[anchor], ordered[index], mappings, same_folder):
+                    union(anchor, index)
+            else:
+                pathless.append(index)
+        base = anchor if anchor is not None else next(iter(bucket), None)
+        for index in pathless:
+            if base is not None:
+                union(base, index)
+
+    for bucket in folders.values():
+        join(bucket, True)
+    for bucket in histories.values():
+        join(bucket, False)
+
+    groups = {}
+    for index, item in enumerate(ordered):
+        groups.setdefault(find(index), []).append(item)
+    items, aliases = [], {}
+    for members in groups.values():
+        representative = members[0]
+        for member in members[1:]:
+            _merge_film(representative, member)
+        representative['task_ids'] = list(dict.fromkeys([*(representative.get('task_ids') or []),
+                                                         *(member['id'] for member in members)]))
+        if _media_record(representative, mappings):
+            items.append(representative)
+            aliases[representative['id']] = {folder for member in members if (folder := _folder(member))}
+    return items, aliases
+
+
+def _merge_remote(items, aliases, remote, mappings):
+    by_id = {item['id']: item for item in items}
+    paths, relative, files, seen_remote, seen_files, occupied = {}, {}, {}, {}, {}, {}
+    for item in items:
+        for folder in aliases[item['id']]:
+            paths.setdefault(folder, set()).add(item['id'])
+            suffix = _mount_relative(folder)
+            if suffix and _identifier(item):
+                relative.setdefault((_identifier(item), suffix), set()).add(item['id'])
+        for key in _file_keys(item, mappings):
+            files.setdefault(key, set()).add(item['id'])
+    for movie in copy.deepcopy(remote):
+        ref = movie.get('media_reference') or {}
+        remote_key = (ref.get('server_id'), ref.get('item_id'))
+        if all(remote_key) and remote_key in seen_remote:
+            _merge_keys(seen_remote[remote_key], movie)
+            continue
+        movie_files = _file_keys(movie, mappings)
+        target = next((seen_files[key] for key in movie_files if key in seen_files), None)
+        same_file = target is not None
+        if target is None:
+            file_matches = {film_id for key in movie_files for film_id in files.get(key, set())}
+            if len(file_matches) == 1:
+                target = by_id[next(iter(file_matches))]
+                same_file = True
+        folder = _folder(movie)
+        if target is None:
+            matches = set()
+            for candidate in media._local_roots(folder, mappings):
+                matches.update(paths.get(task_store.normalize_path(candidate), set()))
+            if not matches and _identifier(movie):
+                matches = relative.get((_identifier(movie), _mount_relative(folder)), set())
+            target = by_id[next(iter(matches))] if len(matches) == 1 else None
+        if target is not None:
+            current = target.get('media_reference') or {}
+            slot = (target['id'], ref.get('server_id'), folder)
+            if ((not same_file and current and current.get('server_id') != ref.get('server_id'))
+                    or (not same_file and slot in occupied and occupied[slot] != ref.get('item_id'))
+                    or (_identifier(target) and _identifier(movie) and _identifier(target) != _identifier(movie))
+                    or not _film_mergeable(target, movie, mappings)):
+                target = None
+        if target is None:
+            target = movie
+            items.append(target)
+        else:
+            occupied[slot] = ref.get('item_id')
+        _merge_keys(target, movie)
+        for key in movie_files:
+            seen_files[key] = target
+        if all(remote_key):
+            seen_remote[remote_key] = target
+    return items
+
+
 def _available_local_items(items, deleted_ids):
     from .fnos_bridge.manager import manager
-    from .scrape_status import VIDEO_EXTENSIONS
 
     roots = [root for path in manager.settings().media_dirs if (root := Path(path)).is_absolute() and root.is_dir()]
     missing = {}
     for item in items:
-        paths = [Path(path) for path in item.pop('_video_paths', []) if path]
+        paths = [Path(path) for path in item.get('_video_paths', []) if path]
         if not paths or any(path.suffix.lower() not in VIDEO_EXTENSIONS or
                             not any(path.is_relative_to(root) for root in roots) for path in paths):
             yield item
@@ -89,70 +276,12 @@ def local_catalog(*, copy_items=False):
 def _collection(libraries):
     local, metrics = local_catalog(copy_items=True)
     remote, errors = media.catalog_movies()
-    items, aliases, histories = [], {}, {}
-    recorded = {}
-    for item in local:
-        if item['id'].startswith('indexed-'):
-            recorded.setdefault((_folder(item), _identifier(item)), []).append(item['id'])
-    stored = {(_folder(item), _identifier(item)) for item in local if not item['id'].startswith('indexed-')}
-    # Repeated scrapes of the same input and preset can rename the output folder
-    # after translation. Keep one representative and every task ID/folder alias.
-    for item in sorted(local, key=lambda x: (x.get('status') == 'succeeded', str(x.get('created_at') or ''), str(x.get('id') or '')), reverse=True):
-        if item['id'].startswith('indexed-') and _identifier(item) and (_folder(item), _identifier(item)) in stored:
-            continue
-        if not item.get('task_ids'):
-            item['task_ids'] = [item['id']]
-        if not item['id'].startswith('indexed-') and _identifier(item):
-            item['task_ids'] += recorded.get((_folder(item), _identifier(item)), [])
-        folder, identifier = _folder(item), _identifier(item)
-        source = task_store.normalize_path(item.get('input_directory'))
-        key = (source, item.get('preset_id') or item.get('preset_name'), identifier, folder.rsplit('/', 1)[0])
-        existing = histories.get(key) if source and folder and identifier else None
-        if existing is not None:
-            existing['task_ids'] = list(dict.fromkeys(existing.get('task_ids', [existing['id']]) + item.get('task_ids', [item['id']])))
-            aliases[existing['id']].add(folder)
-        else:
-            items.append(item)
-            aliases[item['id']] = {folder} if folder else set()
-            if source and folder and identifier:
-                histories[key] = item
-    paths, relative = {}, {}
-    by_id = {item['id']: item for item in items}
+    mappings = media.list_path_mappings()
+    items, aliases = _local_collection(local, mappings)
+    items = _merge_remote(items, aliases, remote, mappings)
     for item in items:
-        for folder in aliases[item['id']]:
-            paths.setdefault(folder, set()).add(item['id'])
-            suffix = _mount_relative(folder)
-            if suffix and _identifier(item):
-                relative.setdefault((_identifier(item), suffix), set()).add(item['id'])
-    mappings, seen_remote, occupied = media.list_path_mappings(), {}, {}
-    for movie in copy.deepcopy(remote):
-        ref = movie.get('media_reference') or {}
-        remote_key = (ref.get('server_id'), ref.get('item_id'))
-        if all(remote_key) and remote_key in seen_remote:
-            _merge_keys(seen_remote[remote_key], movie)
-            continue
-        folder = _folder(movie)
-        matches = set()
-        for candidate in media._local_roots(folder, mappings):
-            matches.update(paths.get(task_store.normalize_path(candidate), set()))
-        if not matches and _identifier(movie):
-            matches = relative.get((_identifier(movie), _mount_relative(folder)), set())
-        target = by_id[next(iter(matches))] if len(matches) == 1 else None
-        if target is not None:
-            current = target.get('media_reference') or {}
-            slot = (target['id'], ref.get('server_id'), folder)
-            if ((current and current.get('server_id') != ref.get('server_id'))
-                    or (slot in occupied and occupied[slot] != ref.get('item_id'))
-                    or (_identifier(target) and _identifier(movie) and _identifier(target) != _identifier(movie))):
-                target = None
-        if target is None:
-            target = movie
-            items.append(target)
-        else:
-            occupied[slot] = ref.get('item_id')
-        _merge_keys(target, movie)
-        if all(remote_key):
-            seen_remote[remote_key] = target
+        item.pop('_video_paths', None)
+        item.pop('_original_paths', None)
     return items, metrics, errors
 
 

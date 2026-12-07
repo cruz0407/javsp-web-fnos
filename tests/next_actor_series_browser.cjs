@@ -157,7 +157,7 @@ async function verify(browser, live, size, viewport) {
     const seriesB = 'CJODE';
     const groupA = await group('series', seriesA);
     const groupB = await group('series', seriesB);
-    assert.equal(groupA && groupA.count, 15);
+    assert.equal(groupA && groupA.count, 14);
     assert.equal(groupB && groupB.count, 1);
     assert.deepEqual([groupA.name, groupA.producer], [seriesA, '']);
     assert.deepEqual([groupB.name, groupB.producer], [seriesB, '']);
@@ -174,14 +174,14 @@ async function verify(browser, live, size, viewport) {
     await page.waitForURL(/#\/library/);
     await header.getByRole('heading', { name: seriesA, exact: true }).waitFor();
     assert.equal(await header.locator('.collection-kind').textContent(), '系列');
-    await header.getByText('15 部影片', { exact: true }).waitFor();
+    await header.getByText('14 部影片', { exact: true }).waitFor();
     assert.equal(await header.getByText('制作商 · 放映室', { exact: true }).count(), 0, 'series no longer splits by producer');
     await page.waitForFunction(() => document.querySelectorAll('[aria-label="影片结果"] .poster-card').length === 12);
     assert.equal(await page.locator('.poster-card').count(), 12);
     assert.equal(new URLSearchParams((await libraryQ()).split('?')[1]).get('group'), seriesA);
     await shot('series');
-    await loadPast(15);
-    await header.getByText('15 部影片', { exact: true }).waitFor();
+    await loadPast(14);
+    await header.getByText('14 部影片', { exact: true }).waitFor();
     await page.getByText('没有更多影片', { exact: true }).waitFor();
     await shot('series-pagination');
 
@@ -211,7 +211,7 @@ async function verify(browser, live, size, viewport) {
 
     await page.goto(`${live.url}/next#/library?by=series&group=cjod`);
     await header.getByRole('heading', { name: seriesA, exact: true }).waitFor();
-    await header.getByText('15 部影片', { exact: true }).waitFor();
+    await header.getByText('14 部影片', { exact: true }).waitFor();
     assert.equal(await page.locator('.poster-card').count(), 12);
 
     await page.goto(`${live.url}/next#/library?by=series&group=${encodeURIComponent('CJODX')}`);
