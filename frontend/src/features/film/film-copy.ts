@@ -11,6 +11,12 @@ export type CopyPreview = {
 };
 export type CopySelection = { plot: boolean };
 
+/** Name the source that actually answered, never the primary source blindly. */
+export function copySourceLabel(source: string): string {
+  if (source === 'jav321') return 'jav321 备用来源';
+  return 'DMM/FANZA';
+}
+
 /** Show the translation only when the user asked for it and the server supplied it. */
 export function previewCopy(preview: CopyPreview, translate: boolean): CopyValues {
   const translated = translate && preview.translated ? preview.translated : {};

@@ -92,7 +92,10 @@ def parse_data(movie: MovieInfo):
         ('serial', info.xpath("string((a[contains(@href,'/series/')])[1])")),
         ('publish_date', field(info, '配信開始日')),
         ('preview_video', html.xpath('string((//video/source/@src)[1])')),
-        ('plot', html.xpath("string((//div[@class='panel-body']/div[@class='row']/div[@class='col-md-12']/text())[1])")),
+        ('plot', html.xpath(
+            "string((//div[contains(concat(' ',normalize-space(@class),' '),' panel-body ')][1]"
+            "//div[contains(concat(' ',normalize-space(@class),' '),' col-md-12 ')]"
+            "[normalize-space(text())!=''])[last()])")),
     ):
         if value.strip():
             setattr(movie, attr, value.strip())

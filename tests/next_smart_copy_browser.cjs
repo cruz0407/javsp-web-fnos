@@ -46,7 +46,7 @@ const scanTask = {
   scan: {
     message: '扫描完成，已创建 1 个处理任务', created_tasks: 1, discovered_files: 3,
     decisions: [
-      { path: '/media/A.mp4', name: 'A.mp4', state: 'copy', label: '补简介', reason: 'NFO 缺少简介，按预设补抓 DMM/FANZA 简介' },
+      { path: '/media/A.mp4', name: 'A.mp4', state: 'copy', label: '补简介', reason: 'NFO 缺少简介，按预设补抓简介（DMM/FANZA，缺失时 jav321）' },
       { path: '/media/B.mp4', name: 'B.mp4', state: 'complete', label: '已完成', reason: '智能跳过：NFO 缺少简介；预设未开启简介抓取' },
       { path: '/media/C.mp4', name: 'C.mp4', state: 'complete', label: '已完成', reason: 'NFO 有效且对应影片，所需图片完整，跳过；NFO 简介已存在' },
     ],
@@ -117,7 +117,7 @@ async function verify(browser, live, size) {
     const scan = page.locator('.task-detail');
     await scan.getByText('A.mp4', { exact: true }).waitFor();
     assert.match(await scan.innerText(), /补简介/);
-    assert.match(await scan.innerText(), /NFO 缺少简介，按预设补抓 DMM\/FANZA 简介/);
+    assert.match(await scan.innerText(), /NFO 缺少简介，按预设补抓简介（DMM\/FANZA，缺失时 jav321）/);
     assert.match(await scan.innerText(), /预设未开启简介抓取/);
     assert.match(await scan.innerText(), /NFO 简介已存在/);
     assert.match(await scan.innerText(), /简介阶段：补简介 1 · 预设关闭 1 · 简介已存在 1/);

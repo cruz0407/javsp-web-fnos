@@ -1,8 +1,10 @@
-"""Fetch the Japanese DMM/FANZA plot for a film number.
+"""Fetch the Japanese plot for a film number.
 
-Only the plot is requested; the title stays owned by normal scraping. Failures
-carry short, user-facing messages; upstream bodies and credentials are never
-returned.
+DMM/FANZA is the primary source. When the catalog has no matching item or the
+item has no description, the same code is checked against jav321's Japanese
+description. Only the plot is requested; the title stays owned by normal
+scraping. Failures carry short, user-facing messages; upstream bodies and
+credentials are never returned.
 """
 from __future__ import annotations
 
@@ -18,6 +20,15 @@ GRAPHQL_URL = "https://api.video.dmm.co.jp/graphql"
 CONTENT_URL = "https://video.dmm.co.jp/av/content/?id={cid}"
 HEADERS = {"Content-Type": "application/json", "Accept": "application/json",
            "User-Agent": "JavSP-Web/1.0 (DMM copy preview)"}
+JAV321_SEARCH_URL = "https://www.jav321.com/search"
+JAV321_HEADERS = {"User-Agent": "JavSP-Web/1.0 (jav321 plot fallback)",
+                  "Accept-Language": "ja,en;q=0.8"}
+# jav321 keeps the description in a later col-md-12 row, after the video player.
+JAV321_PLOT = (
+    "(//div[contains(concat(' ', normalize-space(@class), ' '), ' panel-body ')][1]"
+    "//div[contains(concat(' ', normalize-space(@class), ' '), ' col-md-12 ')]"
+    "[normalize-space(text())!=''])[last()]"
+)
 
 DETAIL_QUERY = (
     "query JavSPWebCopy($id: ID!) { ppvContent(id: $id) {"
@@ -212,13 +223,7 @@ def _copy_of(code: str, item: dict) -> dict:
     }
 
 
-def fetch_copy(code: str, preset_id: str = "default", network: dict | None = None) -> dict:
-    """Look up DMM's official Japanese plot for one film number."""
-    normalized = normalize_code(code)
-    if not normalized:
-        raise CopyError(INVALID_CODE)
-    if network is None:
-        network = _network(preset_id)
+def _dmm_copy(normalized: str, network: dict) -> dict:
     tried: set[str] = set()
     guessed = _guessed_cid(normalized)
     if guessed:
@@ -234,6 +239,56 @@ def fetch_copy(code: str, preset_id: str = "default", network: dict | None = Non
         if item is not None and _identity_matches(normalized, item):
             return _copy_of(normalized, item)
     raise CopyError(NOT_FOUND)
+
+
+def _jav321_plot(code: str, network: dict) -> dict | None:
+    """Return jav321's Japanese description only when its 品番 matches exactly."""
+    try:
+        response = requests.post(
+            JAV321_SEARCH_URL, data={"sn": code}, headers=JAV321_HEADERS,
+            proxies=_proxies(network), timeout=_timeout(network), allow_redirects=True,
+        )
+        if response.status_code != 200:
+            return None
+        from lxml import html as lxml_html
+
+        document = lxml_html.fromstring(response.content)
+        number = document.xpath(
+            "string((//b[normalize-space(.)='品番']/following-sibling::text())[1])"
+        ).strip().lstrip(':：').strip()
+        if normalize_code(number) != code:
+            return None
+        nodes = document.xpath(JAV321_PLOT)
+        plot = _clean_text(' '.join(' '.join(nodes[0].itertext()).split())) if nodes else ''
+        if not plot:
+            return None
+        return {
+            "code": code,
+            "source": "jav321",
+            "source_url": str(response.url or ""),
+            "original": {"plot": plot},
+        }
+    except Exception:
+        # A missing/blocked fallback must not hide the original DMM outcome.
+        return None
+
+
+def fetch_copy(code: str, preset_id: str = "default", network: dict | None = None) -> dict:
+    """Look up the Japanese plot for one film number, DMM/FANZA first."""
+    normalized = normalize_code(code)
+    if not normalized:
+        raise CopyError(INVALID_CODE)
+    if network is None:
+        network = _network(preset_id)
+    try:
+        return _dmm_copy(normalized, network)
+    except CopyError as exc:
+        if str(exc) not in (NOT_FOUND, MISSING_PLOT):
+            raise
+        fallback = _jav321_plot(normalized, network)
+        if fallback is not None:
+            return fallback
+        raise
 
 
 def _failed_result(error: str) -> dict:

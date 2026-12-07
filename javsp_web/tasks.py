@@ -1644,7 +1644,7 @@ def _copy_plot_decision(decision: dict, config_data: dict) -> dict:
     if decision['state'] == 'repair':
         return {**with_reason('另需按预设补抓简介'), 'copy_needed': True}
     from .incremental import LABELS
-    return {**with_reason('NFO 缺少简介，按预设补抓 DMM/FANZA 简介'),
+    return {**with_reason('NFO 缺少简介，按预设补抓简介（DMM/FANZA，缺失时 jav321）'),
             'state': 'copy', 'label': LABELS['copy']}
 
 
@@ -1992,7 +1992,9 @@ def _run_copy_task(task: dict) -> None:
             except Exception:
                 logging.exception('补简介后更新影片库记录失败')
                 logs.append('简介已写入 NFO，但影片库记录更新失败')
-        logs.append('已补抓 DMM/FANZA 简介并写入 NFO：' + nfo_path)
+        source_name = str(fetched.get('source') or 'dmm')
+        source_label = 'DMM/FANZA' if source_name == 'dmm' else source_name
+        logs.append(f'已补抓 {source_label} 简介并写入 NFO：' + nfo_path)
         if copy_status == 'translation_failed':
             logs.append('简介翻译失败，已保留日文原文：' + (copy_error or '翻译失败'))
         task.update(status='succeeded', error=None, finished_at=now_iso(), nfo_path=nfo_path)

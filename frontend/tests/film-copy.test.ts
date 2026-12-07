@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { copySavePayload, copySavedMessage, copySelection, previewCopy, translationErrorNeedsAiSettings, type CopyPreview } from '../src/features/film/film-copy.ts';
+import { copySavePayload, copySavedMessage, copySelection, copySourceLabel, previewCopy, translationErrorNeedsAiSettings, type CopyPreview } from '../src/features/film/film-copy.ts';
 
 const preview: CopyPreview = {
   code: 'TEST-001', source: 'dmm', source_url: 'https://video.dmm.co.jp/av/content/?id=test00001',
@@ -9,6 +9,11 @@ const preview: CopyPreview = {
   translation_error: '',
   existing: { plot: 'Manual plot', manual: true },
 };
+
+void test('source label names the fallback that actually answered', () => {
+  assert.equal(copySourceLabel('dmm'), 'DMM/FANZA');
+  assert.equal(copySourceLabel('jav321'), 'jav321 备用来源');
+});
 
 void test('preview shows the translated plot only when translation was requested', () => {
   assert.deepEqual(previewCopy(preview, false), { plot: 'Original plot' });
