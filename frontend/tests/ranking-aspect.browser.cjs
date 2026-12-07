@@ -78,6 +78,7 @@ async function verify(browser, server, name, viewport) {
     const json = await response.json();
     json.items = json.items.map((item, index) => ({
       ...item, cover: index % 3 === 0 ? landscape : index % 3 === 1 ? portrait : '',
+      owned: false, film_id: null, source_cover: '',
     }));
     await route.fulfill({ response, json });
   });

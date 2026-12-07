@@ -11,7 +11,7 @@ const periods: Record<string, string> = { daily: '日榜', weekly: '周榜', mon
 const dateTime = (value: string | null) => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '尚未更新';
 
 function Section({ name, items }: { name: string; items: CatalogFilm[] }) {
-  const cards = items.map(item => <CatalogCard key={item.code} item={item} />);
+  const cards = items.map(item => <CatalogCard key={item.code} item={item} fanart />);
   return <section className="catalog-section">
     <div className="section-heading"><h2>{name} <small>{items.length} 部</small></h2></div>
     {cards.length ? <div className="ranking-grid">{cards}</div> : <p className="empty-row">暂无影片。</p>}

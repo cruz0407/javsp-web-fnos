@@ -51,19 +51,29 @@ export function Facts({ values }: { values: [string, ReactNode][] }) {
   return <dl className="facts">{values.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '未记录'}</dd></div>)}</dl>;
 }
 
-export function Artwork({ src, srcSet, sizes, alt = '', lazy = true, onLoad, onError }: {
-  src?: string; srcSet?: string; sizes?: string; alt?: string; lazy?: boolean; onLoad?: () => void; onError?: () => void;
+export function Artwork({ src, srcSet, sizes, fallbackSrc, alt = '', lazy = true, onLoad, onError }: {
+  src?: string; srcSet?: string; sizes?: string; fallbackSrc?: string;
+  alt?: string; lazy?: boolean; onLoad?: () => void; onError?: () => void;
 }) {
-  const [failed, setFailed] = useState<string>();
-  if (!src || failed === src) return <div className="artwork-missing"><Film size={22} aria-hidden />{alt || '暂无封面'}</div>;
-  return <img data-artwork src={src} srcSet={srcSet} sizes={sizes} alt={alt} loading={lazy ? 'lazy' : 'eager'} decoding="async"
-    onLoad={onLoad} onError={() => { setFailed(src); onError?.(); }} />;
+  const [failedPrimary, setFailedPrimary] = useState<string>();
+  const [failedFallback, setFailedFallback] = useState<string>();
+  const primaryFailed = Boolean(src) && failedPrimary === src;
+  const fallbackFailed = Boolean(fallbackSrc) && failedFallback === fallbackSrc;
+  if (!src || (primaryFailed && (!fallbackSrc || fallbackFailed))) {
+    return <div className="artwork-missing"><Film size={22} aria-hidden />{alt || '暂无封面'}</div>;
+  }
+  const useFallback = primaryFailed && Boolean(fallbackSrc) && !fallbackFailed;
+  const active = useFallback ? fallbackSrc! : src;
+  return <img data-artwork src={active} srcSet={useFallback ? undefined : srcSet} sizes={useFallback ? undefined : sizes}
+    alt={alt} loading={lazy ? 'lazy' : 'eager'} decoding="async" onLoad={onLoad}
+    onError={() => { if (useFallback) setFailedFallback(fallbackSrc); else setFailedPrimary(src); onError?.(); }} />;
 }
 
-function PosterContent({ src, code, name, summary, rank, label }: {
-  src?: string; code?: string; name: string; summary?: string; rank?: number; label?: string;
+function PosterContent({ src, srcSet, sizes, fallbackSrc, code, name, summary, rank, label }: {
+  src?: string; srcSet?: string; sizes?: string; fallbackSrc?: string;
+  code?: string; name: string; summary?: string; rank?: number; label?: string;
 }) {
-  return <><div className="poster-artwork"><Artwork src={src} /></div><div className="poster-indicators">
+  return <><div className="poster-artwork"><Artwork src={src} srcSet={srcSet} sizes={sizes} fallbackSrc={fallbackSrc} /></div><div className="poster-indicators">
     {rank != null && <span className="media-badge">#{rank}</span>}{label && <span className="media-badge">{label}</span>}
   </div><div className="poster-caption">{code && <span>{code}</span>}<h2 title={name}>{name}</h2>{summary && <small>{summary}</small>}</div></>;
 }
@@ -79,8 +89,30 @@ export function PosterCard({ task }: { task: Task }) {
   </Link></article>;
 }
 
-export function CatalogCard({ item, organize = false }: { item: CatalogFilm; organize?: boolean }) {
-  const content = <PosterContent src={item.film_id && item.cover.startsWith(`/api/tasks/${encodeURIComponent(item.film_id)}/`) ? item.cover : httpLink(item.cover)}
+// Discovery ranking's owned cards use the wide backdrop endpoint (bounded
+// derivatives, private session cookie) and fall back to the ranking's own image.
+const backdropTier = (base: string, width: number) => `${base}${base.includes('?') ? '&' : '?'}width=${width}`;
+
+const catalogPoster = (item: CatalogFilm) => item.film_id && item.cover.startsWith(`/api/tasks/${encodeURIComponent(item.film_id)}/`)
+  ? item.cover : httpLink(item.cover);
+
+// Only the discovery ranking's wide cards ask for fanart. Subscription cards
+// and every other portrait context keep the owned local poster.
+function catalogArtwork(item: CatalogFilm, fanart: boolean) {
+  if (!fanart || !item.owned || !item.film_id) return { src: catalogPoster(item) };
+  const backdrop = item.backdrop || `${taskUrl(item.film_id)}/backdrop`;
+  return {
+    src: backdropTier(backdrop, 480),
+    srcSet: `${backdropTier(backdrop, 480)} 480w, ${backdropTier(backdrop, 768)} 768w`,
+    sizes: '(min-width: 1280px) 384px, (min-width: 720px) 45vw, 92vw',
+    // Ranking cards fall back to the upstream image; local discovery cards
+    // keep their own local cover instead of turning into a placeholder.
+    fallbackSrc: httpLink(item.source_cover) || (item.source === 'local' ? catalogPoster(item) : undefined),
+  };
+}
+
+export function CatalogCard({ item, organize = false, fanart = false }: { item: CatalogFilm; organize?: boolean; fanart?: boolean }) {
+  const content = <PosterContent {...catalogArtwork(item, fanart)}
     code={item.code} name={item.title || item.code} summary={item.released_at} rank={item.rank} label={item.owned ? '已入库' : undefined} />;
   const source = httpLink(item.source_url);
   return <article className="poster-card">{item.film_id ? <Link to={filmRoute(item.film_id)}>{content}</Link>
