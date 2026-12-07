@@ -50,19 +50,19 @@ async function imageInfo(page, locator) {
   await locator.evaluate(element => element.decode().catch(() => {}));
   const src = await locator.evaluate(element => element.currentSrc);
   const bytes = Buffer.from(await (await page.request.get(src)).body());
-  const pixel = await locator.evaluate(async image => {
+  const decoded = await locator.evaluate(async image => {
     const bitmap = await createImageBitmap(await (await fetch(image.currentSrc)).blob());
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 1;
     const context = canvas.getContext('2d');
     context.drawImage(bitmap, 0, 0, 1, 1);
-    return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    return { size: [bitmap.width, bitmap.height], pixel: [...context.getImageData(0, 0, 1, 1).data].slice(0, 3) };
   });
   return {
     url: new URL(src).pathname,
-    size: await locator.evaluate(element => [element.naturalWidth, element.naturalHeight]),
+    size: decoded.size,
     hash: sha256(bytes),
-    pixel,
+    pixel: decoded.pixel,
   };
 }
 
