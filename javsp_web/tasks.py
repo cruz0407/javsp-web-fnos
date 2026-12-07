@@ -32,6 +32,7 @@ from .crawler_sources import RETIRED_CRAWLERS
 from .scrape_status import is_scraped
 from .cookiecloud import CookieCloudError, cookiecloud_summary, get_synced_cookies
 from .timeutils import now_iso
+from .nfo_copy import replace_text as _replace_nfo_text, write_copy_nfo
 from .task_logs import build_log_entries, log_text, readable_error
 from .artwork_validation import SakuraArtwork, StillDuplicates, check_response_artwork, is_placeholder, valid_artwork, validate_image
 
@@ -1052,18 +1053,6 @@ def _attach_nfo_series(task: dict) -> None:
         metadata["series"] = series
 
 
-def _replace_nfo_text(root: ET.Element, tag: str, value: str) -> None:
-    matches = list(root.findall(tag))
-    if value:
-        target = matches[0] if matches else ET.SubElement(root, tag)
-        target.text = value
-        for extra in matches[1:]:
-            root.remove(extra)
-    else:
-        for match in matches:
-            root.remove(match)
-
-
 def _write_metadata_nfo(task: dict, metadata: dict[str, object]) -> Path:
     nfo_path = _metadata_nfo_path(task)
     nfo_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1244,27 +1233,7 @@ def _write_copy_nfo(task: dict, values: dict[str, str], dvdid: str = "") -> tupl
         return "", "影片记录缺少本地目录，未写入 NFO"
     path = _metadata_nfo_path(task)
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            tree = ET.parse(path)
-            root = tree.getroot()
-            if root.tag != "movie":
-                raise ValueError("NFO 根节点不是 movie")
-        except (OSError, ET.ParseError, ValueError):
-            root = ET.Element("movie")
-            tree = ET.ElementTree(root)
-            if dvdid:
-                ET.SubElement(root, "uniqueid", {"type": "num", "default": "true"}).text = dvdid
-        if "title" in values:
-            _replace_nfo_text(root, "title", str(values["title"]))
-        if "plot" in values:
-            _replace_nfo_text(root, "plot", str(values["plot"]))
-        if "originalplot" in values:
-            _replace_nfo_text(root, "originalplot", str(values["originalplot"]))
-        ET.indent(tree, space="  ")
-        temporary = path.with_suffix(path.suffix + ".tmp")
-        tree.write(temporary, encoding="utf-8", xml_declaration=True)
-        temporary.replace(path)
+        write_copy_nfo(path, values, dvdid)
         return str(path), ""
     except Exception as exc:
         logging.exception('影片文案已保存，但 NFO 写入失败')

@@ -205,6 +205,31 @@ class TrimDB:
         self.conn.commit()
         return cursor.rowcount
 
+    def update_overview_if_empty(self, guid, overview):
+        """Write only overview, and only while it is still empty.
+
+        Used by the incremental missing-plot pass so it never touches title,
+        actors, tags, artwork, or update_time, and never overwrites a synopsis
+        that appeared after detection.
+        """
+        text = str(overview or "").strip()
+        if not text or not self.has_column("item", "overview"):
+            return False
+        if self.dry_run:
+            row = self.conn.execute(
+                "SELECT 1 FROM item WHERE guid=? AND (overview IS NULL OR trim(overview)='')",
+                (guid,),
+            ).fetchone()
+            return bool(row)
+        self._ensure_backup()
+        cursor = self.conn.execute(
+            "UPDATE item SET overview=? WHERE guid=? "
+            "AND (overview IS NULL OR trim(overview)='')",
+            (text, guid),
+        )
+        self.conn.commit()
+        return cursor.rowcount > 0
+
     def _has_value(self, guid, column):
         row = self.conn.execute(
             "SELECT %s FROM item WHERE guid = ?" % column, (guid,)

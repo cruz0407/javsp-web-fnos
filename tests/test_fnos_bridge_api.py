@@ -79,6 +79,17 @@ class BridgeApiTests(unittest.TestCase):
         saved = json.loads((self.data / "fnos_bridge.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["cron"], "*/30 * * * *")
 
+    def test_plot_backfill_setting_roundtrip(self):
+        defaults = self.client.get("/api/fnos-bridge/config").json()["settings"]
+        self.assertTrue(defaults["plot_backfill_enabled"])
+
+        response = self.client.put("/api/fnos-bridge/config", json={"settings": {
+            "plot_backfill_enabled": False,
+        }})
+        self.assertEqual(response.status_code, 200)
+        saved = json.loads((self.data / "fnos_bridge.json").read_text(encoding="utf-8"))
+        self.assertFalse(saved["plot_backfill_enabled"])
+
     def test_logs_endpoint(self):
         manager.log("[INFO] 单元测试日志")
         response = self.client.get("/api/fnos-bridge/logs?limit=10")

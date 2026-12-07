@@ -68,6 +68,8 @@ export function BridgeResults({ latest, zone, busy, canRetry, diagnosticsRequest
       <div className="fnos-result-stat"><span>{run.dry_run ? '预计更新' : '已更新'}</span><strong>{run.updated ?? 0}</strong></div>
       <div className="fnos-result-stat"><span>跳过</span><strong>{run.skipped ?? 0}</strong></div>
       <div className="fnos-result-stat"><span>失败</span><strong>{run.failed ?? 0}</strong></div>
+      {typeof run.plot_backfill_planned === 'number' && run.plot_backfill_planned > 0 &&
+        <div className="fnos-result-stat"><span>{run.dry_run ? '计划补简介' : '补简介'}</span><strong>{run.dry_run ? run.plot_backfill_planned : (run.plot_backfilled ?? 0)}</strong></div>}
       {typeof run.checked === 'number' && <div className="fnos-result-stat"><span>检查</span><strong>{run.checked}</strong></div>}
       {!!run.unchanged && <div className="fnos-result-stat"><span>无变化</span><strong>{run.unchanged}</strong></div>}
     </div>}

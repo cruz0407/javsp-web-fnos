@@ -93,6 +93,14 @@ export function BridgeSettingsForm({ draft, dirty, pending, syncing, saved, pref
         </div>
       </section>
       <section className="panel">
+        <div className="fnos-section-head"><div><h2>缺失简介补同步</h2>
+          <p>飞牛增量不再联网抓取文案。JavSP NFO 已有简介、但飞牛影视 overview 为空时，即使文件未变也只补同步该片；两边一致时不写入。</p></div></div>
+        <div className="fnos-checks">
+          <label className="check"><input type="checkbox" checked={draft.plot_backfill_enabled} onChange={event => change('plot_backfill_enabled', event.target.checked)} />NFO 有简介但飞牛缺失时自动补同步</label>
+        </div>
+        <p className="fnos-note">NFO 缺简介由刮削侧按预设补抓；飞牛同步只读取 NFO，不发送 DMM 或翻译请求。已有飞牛简介不会被覆盖。</p>
+      </section>
+      <section className="panel">
         <h2>写入与图片</h2>
         <div className="fnos-fields">{writeOptions.map(([key, label]) => <label className="check" key={key}>
           <input type="checkbox" checked={draft[key]} onChange={event => change(key, event.target.checked)} />{label}

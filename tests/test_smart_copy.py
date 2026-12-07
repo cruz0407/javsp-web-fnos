@@ -122,6 +122,16 @@ class SmartCopyTests(unittest.TestCase):
         detail = tasks.get_task(task['id'])
         self.assertEqual(detail['progress']['metadata']['plot'], '日本語の紹介')
 
+    def test_copy_task_queues_fnos_after_writing_plot(self):
+        task = self.prepare()[0]
+        fetched = {'code': 'SHKD-916', 'source': 'dmm', 'source_url': '',
+                   'original': {'plot': '日本語の紹介'}}
+        with patch.object(movie_copy, 'fetch_copy', return_value=fetched), \
+             patch.object(tasks, '_notify_fnos_after_scrape') as notify:
+            tasks._run_copy_task(task)
+        notify.assert_called_once_with(task)
+        self.assertEqual(self.nfo_values()['plot'], '日本語の紹介')
+
     def test_copy_task_updates_library_catalog_plot_without_title_change(self):
         task = self.prepare()[0]
         task_store.catalog_discovery({

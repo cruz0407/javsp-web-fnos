@@ -318,7 +318,7 @@ def mark_skipped(entry_key: str, nfo_path: str, video_path: str,
         conn.execute("DELETE FROM pending WHERE key=?", (entry_key,))
 
 
-def mark_failure(entry_key: str, nfo_path: str, error: str) -> None:
+def mark_failure(entry_key: str, nfo_path: str, error: str, reason: str = "retry") -> None:
     now = time.time()
     with connection() as conn:
         conn.execute(
@@ -328,9 +328,10 @@ def mark_failure(entry_key: str, nfo_path: str, error: str) -> None:
             (entry_key, nfo_path, now, error),
         )
         conn.execute(
-            "INSERT INTO pending(key,nfo_path,reason,added_at,attempts,last_error) VALUES(?,?,'retry',?,1,?) "
-            "ON CONFLICT(key) DO UPDATE SET nfo_path=excluded.nfo_path, attempts=attempts+1, last_error=excluded.last_error",
-            (entry_key, nfo_path, now, error),
+            "INSERT INTO pending(key,nfo_path,reason,added_at,attempts,last_error) VALUES(?,?,?,?,1,?) "
+            "ON CONFLICT(key) DO UPDATE SET nfo_path=excluded.nfo_path, reason=excluded.reason, "
+            "attempts=attempts+1, last_error=excluded.last_error",
+            (entry_key, nfo_path, reason, now, error),
         )
 
 
