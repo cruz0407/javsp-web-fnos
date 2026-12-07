@@ -1,5 +1,6 @@
 import copy
 import io
+import json
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -128,6 +129,58 @@ class LibraryIntegrationTests(unittest.TestCase):
             self.assertIsNone(task_store.catalog_detail('IPZ-921'))
             self.assertIsNotNone(task_store.catalog_detail('ABC-123'))
 
+    def test_duplicate_library_records_dedupe_on_read_without_losing_detail(self):
+        from types import SimpleNamespace
+        from javsp_web import task_store
+
+        video = self.folder / 'ABC-123.mp4'
+        video.touch()
+        record = {'status': 'succeeded', 'input_directory': str(video), 'input_files': [str(video)],
+                  'progress': {'output': {'save_dir': str(self.folder)},
+                               'metadata': {'dvdid': 'ABC-123'}}}
+        for film_id in ('indexed-duplicate', 'scrape'):
+            task_store.catalog_discovery({'id': film_id, **record})
+        settings = SimpleNamespace(media_dirs=[str(self.folder)])
+        with patch('javsp_web.fnos_bridge.manager.manager.settings', return_value=settings), \
+             patch.object(media, 'catalog_movies', return_value=([], [])):
+            page = library.overview_page(24, 0, [])
+        self.assertEqual(page['total'], 1)
+        self.assertEqual(set(page['items'][0]['task_ids']), {'indexed-duplicate', 'scrape'})
+        self.assertIsNotNone(task_store.catalog_detail('indexed-duplicate'))
+        self.assertIsNotNone(task_store.catalog_detail('scrape'))
+
+    def test_indexed_scan_at_original_path_merges_with_organized_task(self):
+        from types import SimpleNamespace
+        from javsp_web import task_store
+
+        incoming = self.folder / 'incoming'
+        incoming.mkdir()
+        original = incoming / 'ABC-123.mp4'
+        original.touch()
+        folder = self.folder / 'media' / 'ABC-123'
+        folder.mkdir(parents=True)
+        organized = folder / 'ABC-123.mp4'
+        organized.touch()
+        logs = [self.item()['log_tail'][0],
+                'JAVSP_PROGRESS ' + json.dumps({'stage': 'output', 'save_dir': str(folder)})]
+        task = self.item('scrape',
+                         file_organizer={'original_files': [str(original)], 'organized_files': [str(organized)]})
+        task['input_directory'] = str(original)
+        task['log_tail'] = logs
+        task_store.upsert(task)
+        task_store.catalog_discovery({'id': 'indexed-scan', 'status': 'succeeded',
+                                      'input_directory': str(original), 'input_files': [str(original)],
+                                      'progress': {'output': {'save_dir': str(folder)},
+                                                   'metadata': {'dvdid': 'ABC-123'}}})
+        settings = SimpleNamespace(media_dirs=[str(self.folder)])
+        with patch('javsp_web.fnos_bridge.manager.manager.settings', return_value=settings), \
+             patch.object(media, 'catalog_movies', return_value=([], [])):
+            page = library.overview_page(24, 0, [])
+        self.assertEqual(page['total'], 1)
+        self.assertEqual(set(page['items'][0]['task_ids']), {'scrape', 'indexed-scan'})
+        self.assertIsNotNone(task_store.catalog_detail('indexed-scan'))
+        self.assertIsNotNone(task_store.catalog_detail('scrape'))
+
     def test_completed_scrape_persists_stills_without_progress_events(self):
         from javsp_web import task_store
 
@@ -233,6 +286,150 @@ class OverviewDeduplicationTests(unittest.TestCase):
             film.update(task_type='media', library_keys=['server:movies'],
                         media_reference={'server_id': 'server', 'library_id': 'movies', 'item_id': id})
         return film
+
+    def record(self, id, folder, path, identifier, task_type='', created='2026-10-19', original=None):
+        item = {'id': id, 'created_at': created, 'status': 'succeeded', 'cover_count': 1,
+                'input_directory': path, 'progress': {'metadata': {'dvdid': identifier},
+                                                       'output': {'save_dir': folder}}}
+        item['_video_paths'] = [path] if path else []
+        item['_original_paths'] = [original] if original else []
+        if task_type:
+            item['task_type'] = task_type
+        return item
+
+    def remote(self, id, path, identifier, folder=None):
+        return {'id': id, 'created_at': '2026-10-19', 'status': 'succeeded', 'cover_count': 1,
+                'task_type': 'media', 'input_directory': path,
+                'media_reference': {'server_id': 'server', 'library_id': 'movies', 'item_id': id},
+                'library_keys': ['server:movies'],
+                'progress': {'metadata': {'dvdid': identifier},
+                             'output': {'save_dir': path.rsplit('/', 1)[0] if folder is None else folder}}}
+
+    def apply(self, local, remote, mappings=None):
+        with patch.object(library.task_store, 'catalog', return_value={'items': local, 'metrics': {'total': 7}}), \
+             patch.object(library.media, 'catalog_movies', return_value=(remote, [])), \
+             patch.object(library.media, 'list_path_mappings', return_value=mappings or []):
+            return library._collection([])
+
+    def test_seventy_six_films_plus_fifty_five_duplicate_records_show_seventy_six(self):
+        local, remote, extras = [], [], []
+        for index in range(76):
+            identifier = f'ABC-{index + 1:03}'
+            folder = f'/video/movies/cat/{identifier}'
+            path = f'{folder}/{identifier}.mp4'
+            original = f'/download/{identifier}/{identifier}.mp4' if index < 10 else None
+            local.append(self.record(f'film-{index + 1}', folder, path, identifier, original=original))
+        for index in range(10):  # indexed raw-path records for films already organized
+            identifier = f'ABC-{index + 1:03}'
+            local.append(self.record(f'indexed-{index}', f'/download/{identifier}',
+                                     f'/download/{identifier}/{identifier}.mp4', identifier))
+            extras.append(f'indexed-{index}')
+        for index in range(10, 22):  # repeated scrape of the same concrete file
+            identifier = f'ABC-{index + 1:03}'
+            folder = f'/video/movies/cat/{identifier}'
+            rescrape = self.record(f'rescrape-{index}', folder, f'{folder}/{identifier}.mp4', identifier)
+            rescrape.update(input_directory=f'/download/{identifier}-again/{identifier}.mp4', preset_id='again')
+            local.append(rescrape)
+            extras.append(f'rescrape-{index}')
+        for index in range(22, 27):  # plot-only copy task pointing at the film
+            identifier = f'ABC-{index + 1:03}'
+            folder = f'/video/movies/cat/{identifier}'
+            local.append(self.record(f'copy-{index}', '', f'{folder}/{identifier}.mp4', identifier, 'copy'))
+            extras.append(f'copy-{index}')
+        for index in range(27, 32):  # legacy copy task with task history only
+            local.append(self.record(f'copy-{index}', '', '', f'ABC-{index + 1:03}', 'copy'))
+            extras.append(f'copy-{index}')
+        for index in range(32, 36):  # artwork repair pointing at the film
+            identifier = f'ABC-{index + 1:03}'
+            folder = f'/video/movies/cat/{identifier}'
+            local.append(self.record(f'repair-{index}', folder, f'{folder}/{identifier}.mp4', '', 'artwork_repair'))
+            extras.append(f'repair-{index}')
+        for index in range(36, 40):  # legacy repair task with no video identity
+            local.append(self.record(f'repair-{index}', f'/video/movies/cat/ABC-{index + 1:03}', '', '', 'artwork_repair'))
+            extras.append(f'repair-{index}')
+        for index in range(40, 50):  # one media-server item per local film
+            identifier = f'ABC-{index + 1:03}'
+            remote.append(self.remote(f'media-{index}', f'/media/movies/cat/{identifier}/{identifier}.mp4', identifier, folder=''))
+            extras.append(f'media-{index}')
+        for index in range(40, 45):  # the same media file returned again as a second item
+            identifier = f'ABC-{index + 1:03}'
+            remote.append(self.remote(f'media-{index}b', f'/media/movies/cat/{identifier}/{identifier}.mp4', identifier, folder=''))
+            extras.append(f'media-{index}b')
+        self.assertEqual(len(local) + len(remote), 131)
+        self.assertEqual(len(set(extras)), 55)
+        libraries = [{'key': 'server:movies', 'name': 'Movies', 'roots': ['/video']}]
+        with patch.object(library.task_store, 'catalog', return_value={'items': local, 'metrics': {}}), \
+             patch.object(library.media, 'catalog_movies', return_value=(remote, [])), \
+             patch.object(library.media, 'list_path_mappings',
+                          return_value=[{'source_path': '/media', 'target_path': '/video'}]), \
+             patch.object(library, '_collection_rules', return_value={}), \
+             patch('javsp_web.collection.enrich_items', side_effect=lambda items, rules=None: items):
+            items, _, _ = library._collection([])
+            page = library.overview_page(100, 0, libraries)
+            first = library.overview_page(12, 0, libraries)
+            last = library.overview_page(12, 72, libraries)
+            searched = library.overview_page(100, 0, libraries, query='ABC-007')
+            grouped = library.overview_page(100, 0, libraries, group_by='library', group='server:movies')
+            groups = library.overview_groups('all', 0, 12, '', libraries)
+            library_groups = library.overview_groups('library', 0, 12, '', libraries)
+        self.assertEqual(len(items), 76)
+        self.assertEqual(page['total'], 76)
+        self.assertEqual(len(page['items']), 76)
+        self.assertEqual((first['total'], len(first['items']), first['offset']), (76, 12, 0))
+        self.assertEqual((last['total'], len(last['items']), last['offset']), (76, 4, 72))
+        self.assertEqual(searched['total'], 1)
+        self.assertEqual(grouped['total'], 76)
+        self.assertEqual(groups['all']['count'], 76)
+        self.assertEqual(library_groups['groups'][0]['count'], 76)
+        merged = next(item for item in page['items'] if item['id'] == 'film-1')
+        self.assertIn('indexed-0', merged['task_ids'])
+
+    def test_same_number_with_different_files_stays_two_versions(self):
+        first = self.record('first', '/video/movies/cat/ABC-123', '/video/movies/cat/ABC-123/ABC-123.mp4',
+                            'ABC-123', original='/download/ABC-123.mp4')
+        second = self.record('second', '/video/movies/cat/ABC-123', '/video/movies/cat/ABC-123/ABC-123-cd2.mp4',
+                             'ABC-123', original='/download/ABC-123-cd2.mp4')
+        items, _, _ = self.apply([first, second], [])
+        self.assertEqual(len(items), 2)
+        self.assertEqual({item['id'] for item in items}, {'first', 'second'})
+
+    def test_same_number_in_different_folders_with_different_sources_stays_two_versions(self):
+        first = self.record('first', '/video/movies/one/ABC-123', '/video/movies/one/ABC-123/ABC-123.mp4',
+                            'ABC-123', original='/download/a/ABC-123.mp4')
+        second = self.record('second', '/video/movies/two/ABC-123', '/video/movies/two/ABC-123/ABC-123.mp4',
+                             'ABC-123', original='/download/b/ABC-123.mp4')
+        items, _, _ = self.apply([first, second], [])
+        self.assertEqual(len(items), 2)
+
+    def test_same_path_duplicate_records_merge_to_one(self):
+        first = self.record('first', '/video/movies/cat/ABC-123', '/video/movies/cat/ABC-123/ABC-123.mp4', 'ABC-123')
+        second = self.record('second', '/video/movies/cat/ABC-123', '/video/movies/cat/ABC-123/ABC-123.mp4', 'ABC-123')
+        items, _, _ = self.apply([first, second], [])
+        self.assertEqual(len(items), 1)
+        self.assertEqual(set(items[0]['task_ids']), {'first', 'second'})
+
+    def test_media_item_and_task_record_for_the_same_file_count_once(self):
+        local = self.record('task', '/video/movies/cat/ABC-123', '/video/movies/cat/ABC-123/ABC-123.mp4', 'ABC-123')
+        movie = self.remote('media', '/media/movies/cat/ABC-123/ABC-123.mp4', 'ABC-123')
+        items, _, _ = self.apply([local], [movie], [{'source_path': '/media', 'target_path': '/video'}])
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]['id'], 'task')
+        self.assertEqual(items[0]['media_reference']['item_id'], 'media')
+        self.assertEqual(items[0]['task_ids'], ['task'])
+
+    def test_media_item_matches_the_version_with_its_exact_file(self):
+        first = self.record('first', '/video/movies/cat/ABC-123', '/video/movies/cat/ABC-123/ABC-123.mp4', 'ABC-123')
+        second = self.record('second', '/video/movies/cat/ABC-123', '/video/movies/cat/ABC-123/ABC-123-cd2.mp4', 'ABC-123')
+        movie = self.remote('media', '/media/movies/cat/ABC-123/ABC-123-cd2.mp4', 'ABC-123')
+        items, _, _ = self.apply([first, second], [movie], [{'source_path': '/media', 'target_path': '/video'}])
+        self.assertEqual(len(items), 2)
+        merged = next(item for item in items if item.get('media_reference'))
+        self.assertEqual(merged['id'], 'second')
+
+    def test_legacy_records_without_files_keep_the_existing_mount_prefix_merge(self):
+        local = self.film('scrape', '/video/movies/category/ABC-123', '/download/ABC-123.strm')
+        remote = self.film('media', '/media/movies/category/ABC-123')
+        self.assertEqual(len(self.collect([local], [remote])), 1)
 
     def collect(self, local, remote, mappings=None):
         self.local_before = copy.deepcopy(local)
