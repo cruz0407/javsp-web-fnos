@@ -236,6 +236,43 @@ def seed_library_copy(root):
     })
 
 
+def seed_missing_covers(root):
+    """Isolated completeness matrix: poster only, fanart only, neither."""
+    from javsp_web.storage import load_tasks, save_tasks
+
+    records = load_tasks()
+    base = datetime.fromisoformat('2026-12-08T09:00:00+08:00')
+    cases = (
+        ('cover-poster-only', 'COVER-001', '仅海报', True, False),
+        ('cover-fanart-only', 'COVER-002', '仅横图', False, True),
+        ('cover-none', 'COVER-003', '无图影片', False, False),
+    )
+    for offset, (task_id, code, title, has_poster, has_fanart) in enumerate(cases):
+        folder = root / 'media' / code
+        folder.mkdir(parents=True)
+        video = folder / f'{code}.mp4'
+        video.write_bytes(b'Local non-playable fixture\n')
+        colors = (('#33284a', '#d6a3c8'), ('#203c3a', '#8ed2b4'), ('#3d2b2b', '#c9a27d'))[offset]
+        poster = folder / 'poster.jpg'
+        fanart = folder / 'fanart.jpg'
+        if has_poster:
+            artwork(poster, (420, 600), 101 + offset, colors)
+        if has_fanart:
+            artwork(fanart, (1280, 720), 111 + offset, colors)
+        logs = [event('metadata', dvdid=code, title=title, actress=['测试演员'], producer='测试片商',
+                      publish_date='2026-12-08'),
+                event('output', save_dir=str(folder), poster_file=str(poster), fanart_file=str(fanart)),
+                event('images', kind='cover', status='completed' if has_poster else 'failed',
+                      done=1 if has_poster else 0, total=1)]
+        if has_fanart:
+            logs.append(event('images', kind='fanart', status='completed', current=1, done=1, total=1))
+        records.append(dict(id=task_id, input_directory=str(video), input_files=[str(video)],
+                            status='succeeded', source='manual', title=title, name=title,
+                            file_name=video.name, size_bytes=1,
+                            created_at=(base - timedelta(minutes=offset)).isoformat(), log_tail=logs))
+    save_tasks(records)
+
+
 def seed_task_detail(root):
     """Opt-in task-detail fixtures: real artwork, source results and a scan parent."""
     from javsp_web.storage import load_tasks, save_tasks
@@ -651,6 +688,7 @@ def main():
     parser.add_argument('--browse-root', type=Path, help='测试用：以 Docker 模式把容器浏览根限制在该目录。')
     parser.add_argument('--task-detail', action='store_true', help='额外生成封面、剧照、来源结果和扫描父任务。')
     parser.add_argument('--library-copy', action='store_true', help='额外生成无任务的历史库影片，供文案保存测试。')
+    parser.add_argument('--missing-covers', action='store_true', help='额外生成仅海报、仅横图、无图三类缺图夹具。')
     parser.add_argument('--plugins', action='store_true', help='额外生成已挂载插件与插件配置夹具。')
     parser.add_argument('--login-free', action='store_true', help='本地预览免登录；仅用于 127.0.0.1。')
     args = parser.parse_args()
@@ -680,6 +718,8 @@ def main():
                 seed_task_detail(Path(temp))
             if args.library_copy:
                 seed_library_copy(Path(temp))
+            if args.missing_covers:
+                seed_missing_covers(Path(temp))
         preview_sources(Path(temp))
         if args.login_free:
             user = storage.find_user('preview-admin')

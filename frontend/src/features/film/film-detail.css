@@ -53,6 +53,15 @@
 .film-artwork > img {
   width: 100%; height: 100%; object-fit: cover; object-position: center 36%;
 }
+/* Vertical poster stays a small bounded thumbnail while the hero remains wide fanart. */
+.film-poster-thumb {
+  position: absolute; z-index: 3; top: 16px; right: clamp(16px, 4vw, 46px);
+  width: clamp(86px, 10vw, 124px); aspect-ratio: 2 / 3; overflow: hidden;
+  border: 1px solid #ffffff33; border-radius: 10px; background: #1d1a1b;
+  box-shadow: 0 8px 28px #0008;
+}
+.film-poster-thumb > img, .film-poster-thumb > .artwork-missing { width: 100%; height: 100%; object-fit: cover; }
+.film-poster-thumb > .artwork-missing { min-height: 0; padding: 6px; gap: 4px; font-size: 11px; }
 .film-detail-heading { position: relative; z-index: 2; margin-top: -54px; padding: 0 clamp(20px, 4vw, 46px); }
 .film-eyebrow { margin-bottom: 4px; color: #b9aeac; font-size: 12px; letter-spacing: .03em; }
 .film-detail-heading h1 {
@@ -146,6 +155,7 @@
   .film-skeleton-button { max-width: none; }
   .film-detail-hero { height: clamp(260px, 66vw, 380px); min-height: 0; max-height: none; }
   .film-artwork { width: 100%; height: 100%; }
+  .film-poster-thumb { top: 10px; right: 12px; width: 82px; }
   .film-back { top: 12px; left: 12px; }
   .film-detail-heading { margin-top: 0; padding: 0 12px; }
   .film-detail-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px 12px 0; }
