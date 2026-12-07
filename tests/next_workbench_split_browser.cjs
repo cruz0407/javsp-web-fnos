@@ -238,7 +238,7 @@ async function artworkHashes(fixture, folder) {
     await runningDialog.locator('.task-cover.is-missing').waitFor();
     assert.match(await runningDialog.locator('.task-cover').innerText(), /等待封面/);
     assert.equal(await runningDialog.locator('.task-cover img').count(), 0, 'running task does not show fanart.jpg as its poster');
-    assert.equal((await page.request.get(`${live.url}/api/tasks/preview-running-cover/cover/0`)).status(), 404);
+    assert.equal((await page.request.get(`${live.url}/api/tasks/preview-running-cover/cover/0?scope=task`)).status(), 404);
     await shot(page, 'desktop-16-running-cover-placeholder');
     await runningDialog.getByRole('button', { name: '关闭', exact: true }).click();
 
