@@ -610,10 +610,15 @@ class Inventory:
 
     def mark(self, item):
         film_id = self.entries.get(item['code'])
-        # An owned film's local poster/thumbnail is more reliable than a
-        # third-party ranking image; fall back to the upstream one without it.
-        cover = self.covers.get(item['code']) or item.get('cover') or ''
-        return {**item, 'cover': cover, 'film_id': film_id, 'owned': bool(film_id)}
+        # Keep the upstream ranking image separate from the owned local poster:
+        # catalog cards prefer the wide backdrop, then this source image, and
+        # only then show a placeholder. The local thumbnail remains `cover` for
+        # portrait contexts that still use it.
+        source_cover = item.get('cover') or ''
+        cover = self.covers.get(item['code']) or source_cover
+        backdrop = f'/api/tasks/{film_id}/backdrop' if film_id else ''
+        return {**item, 'cover': cover, 'source_cover': source_cover, 'backdrop': backdrop,
+                'film_id': film_id, 'owned': bool(film_id)}
 
 
 class WebCatalog:

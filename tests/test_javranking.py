@@ -435,6 +435,9 @@ class JavRankingApiTest(unittest.TestCase):
         self.assertTrue(chart['items'][0]['owned'])
         self.assertEqual(chart['items'][0]['film_id'], 'local')
         self.assertEqual(chart['items'][0]['cover'], '/api/tasks/local/cover/0?thumbnail=true')
+        self.assertEqual(chart['items'][0]['source_cover'],
+                         'https://static.javranking.cc/video/cover/1.webp')
+        self.assertEqual(chart['items'][0]['backdrop'], '/api/tasks/local/backdrop')
         self.assertEqual(self.rankings.calls[-1], ('javranking_dmm_weekly', 'all', False))
         refreshed = self.client.get('/api/discovery/rankings',
                                     params={'source': 'javranking_dmm_weekly', 'period': 'all',

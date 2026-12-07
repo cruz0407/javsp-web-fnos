@@ -67,7 +67,7 @@ export type RankSource = string;
 export type Source = { id: RankSource; name: string; periods: Period[]; default_period?: Period };
 export type CatalogFilm = {
   code: string; title: string; cover: string; source: string; owned: boolean; film_id: string | null;
-  source_url?: string; released_at?: string; rank?: number;
+  source_cover?: string; backdrop?: string; source_url?: string; released_at?: string; rank?: number;
 };
 export type Ranking = {
   source: RankSource; period: Period; source_url: string; fetched_at: string | null; failed_at?: string | null;

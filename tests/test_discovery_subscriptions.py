@@ -78,12 +78,17 @@ class DiscoveryRankingTest(unittest.TestCase):
         marked = inventory.mark(rows[0])
         self.assertEqual(marked['film_id'], 'valid')
         self.assertEqual(marked['cover'], '/api/tasks/valid/cover/0?thumbnail=true')
-        self.assertEqual(inventory.mark({**rows[0], 'cover': 'https://static.javranking.cc/video/cover/9.webp'})['cover'],
-                         '/api/tasks/valid/cover/0?thumbnail=true')
+        self.assertEqual(marked['source_cover'], 'https://c0.jdbstatic.com/covers/first.jpg')
+        self.assertEqual(marked['backdrop'], '/api/tasks/valid/backdrop')
+        upstream = inventory.mark({**rows[0], 'cover': 'https://static.javranking.cc/video/cover/9.webp'})
+        self.assertEqual(upstream['cover'], '/api/tasks/valid/cover/0?thumbnail=true')
+        self.assertEqual(upstream['source_cover'], 'https://static.javranking.cc/video/cover/9.webp')
         self.assertFalse(inventory.mark(rows[1])['owned'])
+        self.assertEqual(inventory.mark(rows[1])['backdrop'], '')
         unowned = inventory.mark({'code': 'XYZ-1', 'cover': 'https://static.javranking.cc/video/cover/9.webp'})
-        self.assertEqual((unowned['owned'], unowned['cover']),
-                         (False, 'https://static.javranking.cc/video/cover/9.webp'))
+        self.assertEqual((unowned['owned'], unowned['cover'], unowned['source_cover'], unowned['backdrop']),
+                         (False, 'https://static.javranking.cc/video/cover/9.webp',
+                          'https://static.javranking.cc/video/cover/9.webp', ''))
         self.assertIsNone(discovery.normalize_code('FC2-123'))
         self.assertIsNone(discovery.normalize_code('FC2123'))
 
@@ -392,6 +397,8 @@ class SubscriptionApiTest(unittest.TestCase):
         self.pages['/rankings/movies'] = board(movie('ABC-001', 'Local copy', 'local'), movie('ABC-002', 'Chart only', 'chart'))
         chart = self.client.get('/api/discovery/rankings?refresh=true').json()
         self.assertTrue(chart['items'][0]['owned'])
+        self.assertEqual(chart['items'][0]['source_cover'], 'https://c0.jdbstatic.com/covers/local.jpg')
+        self.assertEqual(chart['items'][0]['backdrop'], '/api/tasks/local/backdrop')
         feed = self.client.get('/api/discovery').json()
         self.assertEqual([item['rank'] for item in feed['ranking']['items']], [2])
 

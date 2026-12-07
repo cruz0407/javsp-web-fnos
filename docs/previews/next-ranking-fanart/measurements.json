@@ -1,0 +1,66 @@
+[
+  {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "sources": [
+      "javranking_dmm_weekly",
+      "javranking_weekly_hot",
+      "javranking_javlibrary",
+      "javranking_awarded"
+    ],
+    "requested": [
+      "javdb",
+      "javranking_dmm_weekly",
+      "javranking_weekly_hot",
+      "javranking_javlibrary",
+      "javranking_awarded",
+      "/api/tasks/preview-001/cover/0",
+      "/api/tasks/preview-001/cover/0"
+    ],
+    "backdrops": [
+      "?width=480",
+      "?width=480",
+      "?width=480",
+      "?width=480",
+      "?width=480",
+      "?width=480",
+      "?width=480",
+      "?width=480",
+      "?v=&width=1280"
+    ]
+  },
+  {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "sources": [
+      "javranking_dmm_weekly",
+      "javranking_weekly_hot",
+      "javranking_javlibrary",
+      "javranking_awarded"
+    ],
+    "requested": [
+      "javdb",
+      "javranking_dmm_weekly",
+      "javranking_weekly_hot",
+      "javranking_javlibrary",
+      "javranking_awarded",
+      "/api/tasks/preview-001/cover/0",
+      "/api/tasks/preview-001/cover/0"
+    ],
+    "backdrops": [
+      "?width=480",
+      "?width=480",
+      "?width=480",
+      "?width=480",
+      "?width=480",
+      "?width=480",
+      "?width=480",
+      "?width=480",
+      "?v=&width=768"
+    ]
+  }
+]
