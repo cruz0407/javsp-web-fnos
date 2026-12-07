@@ -23,6 +23,10 @@ export type Task = {
   source?: string; created_at?: string; batch_id?: string;
   updated_at?: string; finished_at?: string; cover_count?: number; fanart_count?: number;
   input_directory?: string; input_files?: string[]; preset_id?: string; preset_name?: string;
+  library_id?: string;
+  /** Plot-only copy tasks display the associated film's existing artwork read-only. */
+  linked_film_id?: string; linked_film_status?: 'available' | 'missing'; linked_film_reason?: string;
+  linked_cover_count?: number; linked_fanart_count?: number;
   metadata_override?: boolean; backfill?: boolean; image_retry_running?: boolean; image_retry_available?: boolean;
   copywriting_enabled?: boolean; copywriting_translate?: boolean;
   google_cover_search_running?: boolean;

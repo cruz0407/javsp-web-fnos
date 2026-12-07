@@ -37,7 +37,9 @@ export function FilmStills({ task, refresh, plain = false, showAll = false, retr
   const limit = Math.max(0, Math.trunc(previewLimit));
   // showAll renders every still in the existing horizontal scroller: no expander, no retry entry.
   const shown = showAll ? count : visibleStillCount(count, expanded, limit);
-  const canRetry = allowRetry && !showAll;
+  const linkedMissing = task.task_type === 'copy' && task.linked_film_status === 'missing';
+  // Copy tasks read the associated film's stills; retrying would re-download images they never own.
+  const canRetry = allowRetry && !showAll && task.task_type !== 'copy';
 
   useEffect(() => { setLoaded(previous => previous.size ? new Set() : previous); }, [task.id]);
 
@@ -114,7 +116,8 @@ export function FilmStills({ task, refresh, plain = false, showAll = false, retr
         onClick={() => setExpanded(value => !value)}>
         {expanded ? <><ChevronUp size={15} aria-hidden />收起剧照</> : <><ChevronDown size={15} aria-hidden />展开其余 {count - shown} 张</>}
       </Button>}
-    </> : <p>暂无剧照。</p>}
+    </> : <p>{task.task_type !== 'copy' ? '暂无剧照。'
+      : linkedMissing ? `关联影片不可用：${task.linked_film_reason || '记录不存在'}` : '关联影片暂无剧照。'}</p>}
     {canRetry && (task.image_retry_available || task.image_retry_running) && <Button disabled={retry.isPending || task.image_retry_running}
       onClick={() => retry.mutate()}>{task.image_retry_running ? '正在重试图片…' : '重试失败图片'}</Button>}
     {canRetry && retry.isError && <p className="error-text" role="alert">{errorMessage(retry.error)}</p>}

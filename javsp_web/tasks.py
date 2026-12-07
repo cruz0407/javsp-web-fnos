@@ -9,6 +9,7 @@ import logging
 import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -472,6 +473,48 @@ def _artwork_availability(task: dict, output: dict) -> dict:
         incomplete and output.get("fanart_file") and not task.get("image_retry_running"))}
 
 
+def _linked_copy_artwork(task: dict) -> None:
+    """Expose the associated film's existing artwork on a plot-only copy task.
+
+    Copy tasks never download images, so their own progress has no artwork. The
+    stable ``library_id`` recorded at enqueue time points at the film record;
+    read its poster/stills without touching files or the linked record.
+    """
+    film_id = str(task.get('library_id') or '').strip()
+    task['linked_film_id'] = film_id
+    if not film_id:
+        task.update(linked_film_status='missing', linked_film_reason='任务未记录关联影片标识')
+        return
+    from .task_store import catalog_artwork_record
+
+    try:
+        linked = catalog_artwork_record(film_id)
+    except (sqlite3.Error, ValueError, TypeError) as exc:
+        logging.warning('读取补简介关联影片失败：%s', exc)
+        linked = None
+    if not linked:
+        task.update(linked_film_status='missing', linked_film_reason='关联影片记录已不存在')
+        return
+    output = {}
+    if isinstance(linked.get('image_output'), dict):
+        output.update(linked['image_output'])
+    progress = linked.get('progress') if isinstance(linked.get('progress'), dict) else {}
+    if isinstance(progress.get('output'), dict):
+        output.update(progress['output'])
+    output = _resolved_image_output(linked, output)
+    overrides = linked.get('artwork_override') or {}
+    if 'fanart' in overrides:
+        stills = list(_unique_stills(Path(path) for path in overrides['fanart']
+                                     if Path(path).is_file() and not is_placeholder(path)))
+    else:
+        stills = _fanart_paths(str(linked.get('input_directory') or ''), output)
+    task.update(
+        linked_film_status='available',
+        linked_cover_count=int(_artwork_availability(linked, output).get('cover_count') or 0),
+        linked_fanart_count=len(stills),
+    )
+
+
 def _task_progress(task: dict, lines: list[str]) -> dict:
     """Combine recent log progress with artwork data retained on the task itself."""
     progress = _progress_from_logs(lines)
@@ -906,6 +949,8 @@ def get_task(task_id: str) -> dict | None:
         from .task_store import catalog_detail
 
         task = catalog_detail(task_id)
+    if task and task.get("task_type") == "copy":
+        _linked_copy_artwork(task)
     if task and task.get("google_cover_candidates"):
         task["google_cover_candidates"] = _available_cover_candidates(task)
     if not task or task.get('status') in ('queued', 'running') or task.get('image_retry_running') or task.get('task_type') == 'scan':
