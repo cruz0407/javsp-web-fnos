@@ -43,6 +43,52 @@ async function login(page) {
 
 const listScroll = page => page.locator('.scrape-tasks').evaluate(element => element.scrollTop);
 
+const cardLayout = page => page.evaluate(() => {
+  const box = element => element.getBoundingClientRect();
+  const list = document.querySelector('.scrape-tasks');
+  const card = id => document.querySelector(`.scrape-tasks > li[data-task-id="${id}"]`);
+  const classic = card('preview-classic');
+  const longCard = card('preview-012');
+  const title = classic.querySelector('.scrape-task-title');
+  const status = classic.querySelector('.scrape-task-status');
+  const longTitle = longCard.querySelector('.scrape-task-title');
+  const longStatus = longCard.querySelector('.scrape-task-status');
+  const cardBox = box(classic);
+  const titleBox = box(title);
+  const statusBox = box(status);
+  return {
+    classicHeight: cardBox.height,
+    longHeight: box(longCard).height,
+    titleStatusTop: Math.abs(titleBox.top - statusBox.top),
+    longTitleStatusTop: Math.abs(box(longTitle).top - box(longStatus).top),
+    statusRightGap: cardBox.right - statusBox.right,
+    longStatusRightGap: box(longCard).right - box(longStatus).right,
+    titleWidth: titleBox.width,
+    longTitleWidth: box(longTitle).width,
+    longTitleGap: box(longStatus).left - box(longTitle).right,
+    metaSpread: Math.max(...[...classic.querySelectorAll('.scrape-task-source, .scrape-task-stat')]
+      .map(element => box(element).top)) - Math.min(...[...classic.querySelectorAll('.scrape-task-source, .scrape-task-stat')]
+      .map(element => box(element).top)),
+    listHeight: list.clientHeight,
+    rowsPerList: Math.floor((list.clientHeight + 6) / (cardBox.height + 6)),
+    overflow: document.documentElement.scrollWidth - window.innerWidth,
+  };
+});
+
+function assertCompact(layout, label, rows) {
+  assert.ok(layout.classicHeight <= 70, `${label}: completed card is compact (${layout.classicHeight}px)`);
+  assert.ok(layout.longHeight <= 80, `${label}: long-title card stays compact (${layout.longHeight}px)`);
+  assert.ok(layout.titleStatusTop < 8, `${label}: title and status share a row`);
+  assert.ok(layout.longTitleStatusTop < 8, `${label}: long title does not push the status down`);
+  assert.ok(layout.statusRightGap >= 0 && layout.statusRightGap <= 14, `${label}: status stays at the card edge`);
+  assert.ok(layout.longStatusRightGap >= 0 && layout.longStatusRightGap <= 14, `${label}: long title keeps status at the edge`);
+  assert.ok(layout.longTitleWidth >= 180, `${label}: long title keeps enough width (${layout.longTitleWidth}px)`);
+  assert.ok(layout.longTitleGap >= 0, `${label}: long title never overlaps the status (${layout.longTitleGap}px gap)`);
+  assert.ok(label !== 'desktop' || layout.metaSpread <= 2, `${label}: metadata uses one row (${layout.metaSpread}px spread)`);
+  assert.ok(layout.rowsPerList >= rows, `${label}: at least ${rows} compact rows fit the list (${layout.rowsPerList})`);
+  assert.ok(layout.overflow <= 0, `${label}: no horizontal overflow`);
+}
+
 (async () => {
   const live = await start(Number(process.env.NEXT_TASK_ENTRY_PORT || 18997));
   const browser = await chromium.launch();
@@ -54,6 +100,27 @@ const listScroll = page => page.locator('.scrape-tasks').evaluate(element => ele
     await page.goto(`${live.url}/next#/scrape`);
     await login(page);
     await page.locator('.scrape-tasks > li').first().waitFor();
+
+    assertCompact(await cardLayout(page), 'desktop', 8);
+    assert.equal(await page.locator('[data-task-id="preview-classic"] .scrape-task-status').innerText(), '已完成');
+    assert.equal(await page.locator('[data-task-id="preview-images-failed"] .scrape-task-status').innerText(), '失败');
+    assert.equal(await page.locator('[data-task-id="preview-running-cover"] .scrape-task-status').innerText(), '处理中');
+    assert.equal(await page.locator('[data-task-id="preview-images-failed"]').getByRole('button', { name: '重试', exact: true }).count(), 1);
+    assert.equal(await page.locator('[data-task-id="preview-running-cover"]').getByRole('button', { name: '取消', exact: true }).count(), 1);
+    await shot(page, 'desktop-00-task-card-list');
+    await page.getByLabel('搜索任务').fill('碎片日记');
+    await page.getByLabel('搜索任务').press('Enter');
+    await page.locator('[data-task-id="preview-012"]').waitFor();
+    await page.locator('#workbench-tasks').evaluate(element => element.scrollIntoView({ block: 'start' }));
+    await shot(page, 'desktop-00b-long-title');
+    await page.getByLabel('搜索任务').fill('');
+    await page.getByRole('button', { name: '搜索', exact: true }).click();
+    await page.locator('[data-task-id="preview-classic"]').waitFor();
+    const stills = page.locator('[data-task-id="preview-classic"] .scrape-task-stills');
+    await stills.locator('summary').click();
+    assert.equal(await stills.getAttribute('open'), '', 'per-image progress expands without leaving the list');
+    assert.match(page.url(), /#\/scrape$/);
+    await stills.locator('summary').click();
 
     assert.equal(await page.getByRole('button', { name: '日志', exact: true }).count(), 0, 'cards no longer expose a log button');
     assert.equal(await page.getByRole('button', { name: '影片详情', exact: true }).count(), 0, 'cards no longer expose a film-detail button');
@@ -135,6 +202,14 @@ const listScroll = page => page.locator('.scrape-tasks').evaluate(element => ele
     await mobile.goto(`${live.url}/next#/scrape`);
     await login(mobile);
     await mobile.locator('.scrape-tasks > li').first().waitFor();
+    assertCompact(await cardLayout(mobile), 'mobile', 7);
+    await mobile.locator('#workbench-tasks').evaluate(element => element.scrollIntoView({ block: 'start' }));
+    await shot(mobile, 'mobile-00-task-card-list');
+    await mobile.getByLabel('搜索任务').fill('碎片日记');
+    await mobile.getByLabel('搜索任务').press('Enter');
+    await mobile.locator('[data-task-id="preview-012"]').waitFor();
+    await mobile.locator('#workbench-tasks').evaluate(element => element.scrollIntoView({ block: 'start' }));
+    await shot(mobile, 'mobile-00b-long-title');
     await mobile.getByLabel('搜索任务').fill('海岸放映室');
     await mobile.getByLabel('搜索任务').press('Enter');
     await mobile.getByText('海岸放映室：老码头最后一夜', { exact: false }).waitFor();
