@@ -60,6 +60,9 @@ def to_host_path(path: str, path_map: dict[str, str]) -> str:
 class BridgeSettings:
     enabled: bool = True
     auto_sync_after_scrape: bool = True
+    plot_backfill_enabled: bool = True
+    plot_backfill_limit: int = 20
+    plot_backfill_timeout: int = 60
     media_dirs: list[str] = field(default_factory=list)
     path_map: dict[str, str] = field(default_factory=dict)
     trim_db: str = ""
@@ -81,6 +84,9 @@ class BridgeSettings:
         return cls(
             enabled=_env_bool("JAVSP_FNOS_BRIDGE_ENABLED", True),
             auto_sync_after_scrape=_env_bool("JAVSP_FNOS_AUTO_SYNC_AFTER_SCRAPE", True),
+            plot_backfill_enabled=_env_bool("JAVSP_FNOS_PLOT_BACKFILL", True),
+            plot_backfill_limit=int(os.environ.get("JAVSP_FNOS_PLOT_BACKFILL_LIMIT", "20") or 20),
+            plot_backfill_timeout=int(os.environ.get("JAVSP_FNOS_PLOT_BACKFILL_TIMEOUT", "60") or 60),
             media_dirs=_env_list("JAVSP_FNOS_MEDIA_DIRS", ["/video"]),
             path_map=_parse_path_map(os.environ.get("JAVSP_FNOS_PATH_MAP", "/video=/vol1/1000/飞牛影视")),
             trim_db=os.environ.get("JAVSP_FNOS_TRIM_DB", "/trim/db/trimmedia.db"),
@@ -118,11 +124,11 @@ class BridgeSettings:
                     data[key] = _parse_path_map(value)
                 elif isinstance(value, dict):
                     data[key] = {str(k).strip().rstrip("/"): str(v).strip().rstrip("/") for k, v in value.items() if str(k).strip() and str(v).strip()}
-            elif key in ("overwrite", "backup_db", "download_actor_images", "sync_artwork", "sync_subtitles", "enabled", "auto_sync_after_scrape"):
+            elif key in ("overwrite", "backup_db", "download_actor_images", "sync_artwork", "sync_subtitles", "enabled", "auto_sync_after_scrape", "plot_backfill_enabled"):
                 data[key] = value if isinstance(value, bool) else str(value).strip().lower() in ("1", "true", "yes", "on", "y")
             elif key == "schedule_mode":
                 data[key] = str(value).strip().lower()
-            elif key == "http_timeout":
+            elif key in ("http_timeout", "plot_backfill_limit", "plot_backfill_timeout"):
                 data[key] = int(value)
             elif key == "max_img_bytes":
                 data[key] = int(value)
@@ -148,6 +154,10 @@ class BridgeSettings:
             problems.append("下载超时需在 1~600 秒之间")
         if int(self.max_img_bytes) < 65536:
             problems.append("单张图片大小上限太小（至少 64KB）")
+        if not 1 <= int(self.plot_backfill_limit) <= 200:
+            problems.append("每批补抓简介数量需在 1~200 部之间")
+        if not 5 <= int(self.plot_backfill_timeout) <= 300:
+            problems.append("单条补抓简介超时需在 5~300 秒之间")
         if self.proxy and "://" not in self.proxy:
             problems.append("代理地址需要带协议，例如 http://192.168.1.2:7890")
         return problems

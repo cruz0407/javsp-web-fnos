@@ -8,7 +8,9 @@ import type { BridgeRun, BridgeSettings, BridgeStatus } from '../src/features/fn
 const settings: BridgeSettings = {
   media_dirs: ['C:/NAS/视频', '/mnt/backup'], path_map: { 'C:/NAS/视频': '/vol1/剧集' },
   trim_db: '/trim/trimmedia.db', trim_img_dir: '/trim/img', cron: '5 2 * * *', schedule_mode: 'incremental', http_timeout: 25, proxy: '',
-  enabled: false, auto_sync_after_scrape: true, backup_db: true, overwrite: false,
+  enabled: false, auto_sync_after_scrape: true, plot_backfill_enabled: true,
+  plot_backfill_limit: 20, plot_backfill_timeout: 60,
+  backup_db: true, overwrite: false,
   sync_artwork: true, sync_subtitles: true, download_actor_images: false,
 };
 
@@ -91,4 +93,15 @@ void test('run summaries name the scope while keeping the counts contract', () =
   assert.match(runSummary({ ...incremental, mode: 'manual', scope: 'full', auto_full: true, baseline_created: true }),
     /自动基线|已建立基线/);
   assert.equal(settingsPayload({ ...settingsDraft(settings), schedule_mode: 'full' }).schedule_mode, 'full');
+});
+
+void test('plot backfill settings survive the draft roundtrip and appear in run summaries', () => {
+  const payload = settingsPayload({ ...settingsDraft(settings), plot_backfill_enabled: false, plot_backfill_limit: 5, plot_backfill_timeout: 30 });
+  assert.equal(payload.plot_backfill_enabled, false);
+  assert.equal(payload.plot_backfill_limit, 5);
+  assert.equal(payload.plot_backfill_timeout, 30);
+  const run: BridgeRun = { dry_run: false, mode: 'manual', scope: 'incremental', updated: 1, skipped: 0, failed: 0,
+    plot_backfill_planned: 1, plot_backfilled: 1, results: [] };
+  assert.match(runSummary(run), /补简介 1/);
+  assert.match(runSummary({ ...run, dry_run: true }), /计划补简介 1/);
 });

@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import sqlite3
 import tempfile
+import time
 import unittest
+import xml.etree.ElementTree as ET
 from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from javsp_web import storage
+from javsp_web import manual_copy, movie_copy, storage
 from javsp_web.fnos_bridge import config as bridge_config
 from javsp_web.fnos_bridge import state as sync_state
 from javsp_web.fnos_bridge.manager import BridgeManager
@@ -26,6 +28,7 @@ NFO = """<?xml version="1.0" encoding="UTF-8"?>
 <movie>
   <title>测试标题</title>
   <originaltitle>TEST TITLE</originaltitle>
+  <uniqueid type="num" default="true">ABC-000</uniqueid>
   <plot>测试简介</plot>
   <runtime>120</runtime>
   <premiered>2026-01-02</premiered>
@@ -33,6 +36,13 @@ NFO = """<?xml version="1.0" encoding="UTF-8"?>
   <actor><name>测试演员</name></actor>
 </movie>
 """
+
+
+FETCHED_PLOT = {
+    "code": "TEST-001", "source": "dmm",
+    "source_url": "https://video.dmm.co.jp/av/content/?id=test00001",
+    "original": {"plot": "日本語の紹介"},
+}
 
 
 def create_db(path: Path) -> None:
@@ -75,23 +85,35 @@ class IncrementalSyncTests(unittest.TestCase):
             cron="5 2 * * *",
             download_actor_images=False,
             backup_db=False,
+            plot_backfill_enabled=False,
         )
         from javsp_web.fnos_bridge.manager import manager as global_manager
         self.enterContext(patch.object(global_manager, "_settings", self.settings))
         self.movies = {}
+        self.codes = {}
 
-    def add_movie(self, name: str, subtitle: str = "") -> Path:
+    def add_movie(self, name: str, subtitle: str = "", code: str = "") -> Path:
         folder = self.media / name
         folder.mkdir()
         video = folder / f"{name}.mp4"
         video.write_bytes(b"video-" + name.encode())
+        code = code or "TEST-%03d" % (len(self.movies) + 1)
         nfo = folder / "movie.nfo"
-        nfo.write_text(NFO.replace("测试标题", f"标题 {name}"), encoding="utf-8")
+        nfo.write_text(NFO.replace("测试标题", f"标题 {name}").replace("ABC-000", code), encoding="utf-8")
         if subtitle:
             (folder / f"{name}.srt").write_text(subtitle, encoding="utf-8")
         add_item(self.db, f"guid-{name}", f"/host/{name}/{name}.mp4", f"旧 {name}")
         self.movies[name] = (folder, video, nfo)
+        self.codes[name] = code
         return folder
+
+    @staticmethod
+    def strip_plot(nfo: Path) -> None:
+        nfo.write_text(nfo.read_text(encoding="utf-8").replace("  <plot>测试简介</plot>\n", ""), encoding="utf-8")
+
+    def overview(self, name: str):
+        rows = self.fetch("SELECT overview FROM item WHERE guid=?", (f"guid-{name}",))
+        return rows[0]["overview"] if rows else None
 
     def baseline(self) -> dict:
         return run_once(self.settings, lambda _: None, mode="full")
@@ -256,6 +278,236 @@ class IncrementalSyncTests(unittest.TestCase):
             self.assertTrue(any(str(video) == str(pair[0]) for pair in register.call_args.args[0]))
         with patch.object(Path, "rglob", side_effect=AssertionError("must not walk")):
             self.assertIn("未指定影片范围", subtitles.refresh_fnos_subtitles(None))
+
+    def test_unchanged_missing_plot_is_backfilled_and_written_to_fnos_same_run(self):
+        self.add_movie("A")
+        _, _, nfo = self.movies["A"]
+        self.strip_plot(nfo)
+        self.baseline()
+        self.assertIsNone(self.overview("A"))
+        self.settings.auto_sync_after_scrape = False
+        self.settings.plot_backfill_enabled = True
+
+        with patch("javsp_web.movie_copy.fetch_copy", return_value=FETCHED_PLOT) as fetch, \
+             patch("javsp_web.copy_translate.translate_values_with_engines",
+                   return_value=({"plot": "中文简介"}, "", "google")) as translate:
+            summary = run_once(self.settings, lambda _: None, mode="manual")
+
+        self.assertEqual(summary["scope"], "incremental")
+        self.assertEqual(summary["found"], 1)
+        self.assertEqual(summary["plot_backfill_total"], 1)
+        self.assertEqual(summary["plot_backfilled"], 1)
+        self.assertEqual(summary["plot_backfill_failed"], 0)
+        self.assertEqual(summary["failed"], 0)
+        self.assertEqual(summary["pending_after"], 0)
+        fetch.assert_called_once_with(self.codes["A"], preset_id="default")
+        translate.assert_called_once()
+
+        root = ET.parse(nfo).getroot()
+        self.assertEqual(root.findtext("title"), "标题 A")
+        self.assertEqual(root.findtext("originaltitle"), "TEST TITLE")
+        self.assertEqual(root.findtext("plot"), "中文简介")
+        self.assertEqual(root.findtext("originalplot"), "日本語の紹介")
+        self.assertEqual(self.overview("A"), "中文简介")
+
+    def test_existing_plot_and_outline_are_not_treated_as_missing(self):
+        self.add_movie("A")
+        self.add_movie("B")
+        _, _, nfo_b = self.movies["B"]
+        self.strip_plot(nfo_b)
+        nfo_b.write_text(nfo_b.read_text(encoding="utf-8").replace(
+            "</movie>", "  <outline>大纲简介</outline>\n</movie>"), encoding="utf-8")
+        self.baseline()
+        self.settings.plot_backfill_enabled = True
+
+        with patch("javsp_web.movie_copy.fetch_copy") as fetch, \
+             patch("javsp_web.copy_translate.translate_values_with_engines") as translate:
+            summary = run_once(self.settings, lambda _: None, mode="manual")
+
+        self.assertEqual(summary["plot_backfill_total"], 0)
+        self.assertEqual(summary["plot_backfilled"], 0)
+        fetch.assert_not_called()
+        translate.assert_not_called()
+        root_b = ET.parse(nfo_b).getroot()
+        self.assertIsNone(root_b.findtext("plot"))
+        self.assertEqual(root_b.findtext("outline"), "大纲简介")
+        self.assertEqual(self.overview("B"), "大纲简介")
+
+    def test_manual_plot_marker_is_protected(self):
+        self.add_movie("A")
+        _, _, nfo = self.movies["A"]
+        self.strip_plot(nfo)
+        self.baseline()
+        manual_copy.update(self.codes["A"], None, {"plot": "人工简介"})
+        self.settings.plot_backfill_enabled = True
+
+        with patch("javsp_web.movie_copy.fetch_copy", side_effect=AssertionError("must not overwrite manual plot")) as fetch:
+            summary = run_once(self.settings, lambda _: None, mode="manual")
+
+        self.assertEqual(summary["plot_backfill_total"], 0)
+        fetch.assert_not_called()
+        self.assertIsNone(ET.parse(nfo).getroot().findtext("plot"))
+        self.assertEqual(manual_copy.get(self.codes["A"]).get("plot"), "人工简介")
+
+    def test_plot_fetch_failure_records_reason_retries_and_continues(self):
+        self.add_movie("A")
+        self.add_movie("B")
+        for name in ("A", "B"):
+            self.strip_plot(self.movies[name][2])
+        self.baseline()
+        self.settings.plot_backfill_enabled = True
+
+        def fake_fetch(code, **_kwargs):
+            if code == self.codes["A"]:
+                raise movie_copy.CopyError(movie_copy.NOT_FOUND)
+            return FETCHED_PLOT
+
+        with patch("javsp_web.movie_copy.fetch_copy", side_effect=fake_fetch), \
+             patch("javsp_web.copy_translate.translate_values_with_engines",
+                   return_value=({"plot": "中文简介"}, "", "google")):
+            first = run_once(self.settings, lambda _: None, mode="manual")
+
+        self.assertEqual(first["plot_backfilled"], 1)
+        self.assertEqual(first["plot_backfill_failed"], 1)
+        self.assertEqual(first["failed"], 1)
+        self.assertEqual(sync_state.pending_count(), 1)
+        self.assertTrue(any(movie_copy.NOT_FOUND in str(item) for item in first["results"]))
+        self.assertIsNone(ET.parse(self.movies["A"][2]).getroot().findtext("plot"))
+        self.assertEqual(ET.parse(self.movies["B"][2]).getroot().findtext("plot"), "中文简介")
+        self.assertEqual(self.overview("B"), "中文简介")
+
+        with patch("javsp_web.movie_copy.fetch_copy", return_value=FETCHED_PLOT), \
+             patch("javsp_web.copy_translate.translate_values_with_engines",
+                   return_value=({"plot": "中文简介"}, "", "google")):
+            second = run_once(self.settings, lambda _: None, mode="manual")
+
+        self.assertEqual(second["plot_backfilled"], 1)
+        self.assertEqual(second["failed"], 0)
+        self.assertEqual(sync_state.pending_count(), 0)
+        self.assertEqual(ET.parse(self.movies["A"][2]).getroot().findtext("plot"), "中文简介")
+        self.assertEqual(self.overview("A"), "中文简介")
+
+    def test_plot_translation_failure_keeps_nfo_empty_and_retries(self):
+        self.add_movie("A")
+        _, _, nfo = self.movies["A"]
+        self.strip_plot(nfo)
+        self.baseline()
+        self.settings.plot_backfill_enabled = True
+
+        with patch("javsp_web.movie_copy.fetch_copy", return_value=FETCHED_PLOT), \
+             patch("javsp_web.copy_translate.translate_values_with_engines",
+                   return_value=(None, "翻译服务暂时不可用", "")):
+            first = run_once(self.settings, lambda _: None, mode="manual")
+
+        self.assertEqual(first["plot_backfilled"], 0)
+        self.assertEqual(first["plot_backfill_failed"], 1)
+        self.assertEqual(sync_state.pending_count(), 1)
+        self.assertIsNone(ET.parse(nfo).getroot().findtext("plot"))
+        self.assertIsNone(self.overview("A"))
+
+        with patch("javsp_web.movie_copy.fetch_copy", return_value=FETCHED_PLOT), \
+             patch("javsp_web.copy_translate.translate_values_with_engines",
+                   return_value=({"plot": "中文简介"}, "", "google")):
+            second = run_once(self.settings, lambda _: None, mode="manual")
+
+        self.assertEqual(second["plot_backfilled"], 1)
+        self.assertEqual(second["failed"], 0)
+        self.assertEqual(ET.parse(nfo).getroot().findtext("plot"), "中文简介")
+        self.assertEqual(self.overview("A"), "中文简介")
+        self.assertEqual(sync_state.pending_count(), 0)
+
+    def test_plot_backfill_limit_is_per_run_and_continues_next_increment(self):
+        for name in ("A", "B", "C"):
+            self.add_movie(name)
+            self.strip_plot(self.movies[name][2])
+        self.baseline()
+        self.settings.plot_backfill_enabled = True
+        self.settings.plot_backfill_limit = 2
+
+        with patch("javsp_web.movie_copy.fetch_copy", return_value=FETCHED_PLOT), \
+             patch("javsp_web.copy_translate.translate_values_with_engines",
+                   return_value=({"plot": "中文简介"}, "", "google")):
+            first = run_once(self.settings, lambda _: None, mode="manual")
+
+        self.assertEqual(first["plot_backfill_total"], 3)
+        self.assertEqual(first["plot_backfill_planned"], 2)
+        self.assertEqual(first["plot_backfilled"], 2)
+        remaining = [name for name in ("A", "B", "C")
+                     if ET.parse(self.movies[name][2]).getroot().findtext("plot") is None]
+        self.assertEqual(len(remaining), 1)
+
+        with patch("javsp_web.movie_copy.fetch_copy", return_value=FETCHED_PLOT), \
+             patch("javsp_web.copy_translate.translate_values_with_engines",
+                   return_value=({"plot": "中文简介"}, "", "google")):
+            second = run_once(self.settings, lambda _: None, mode="manual")
+
+        self.assertEqual(second["plot_backfilled"], 1)
+        self.assertTrue(all(ET.parse(self.movies[name][2]).getroot().findtext("plot") == "中文简介"
+                            for name in ("A", "B", "C")))
+
+    def test_plot_backfill_timeout_marks_failure_and_continues(self):
+        self.add_movie("A")
+        self.add_movie("B")
+        for name in ("A", "B"):
+            self.strip_plot(self.movies[name][2])
+        self.baseline()
+        self.settings.plot_backfill_enabled = True
+        self.settings.plot_backfill_timeout = 0.1
+
+        def slow_fetch(code, **_kwargs):
+            if code == self.codes["A"]:
+                time.sleep(0.3)
+                raise movie_copy.CopyError(movie_copy.TIMEOUT)
+            return FETCHED_PLOT
+
+        with patch("javsp_web.movie_copy.fetch_copy", side_effect=slow_fetch), \
+             patch("javsp_web.copy_translate.translate_values_with_engines",
+                   return_value=({"plot": "中文简介"}, "", "google")):
+            summary = run_once(self.settings, lambda _: None, mode="manual")
+
+        self.assertEqual(summary["plot_backfilled"], 1)
+        self.assertEqual(summary["plot_backfill_failed"], 1)
+        self.assertEqual(sync_state.pending_count(), 1)
+        self.assertIsNone(ET.parse(self.movies["A"][2]).getroot().findtext("plot"))
+        self.assertEqual(ET.parse(self.movies["B"][2]).getroot().findtext("plot"), "中文简介")
+
+    def test_dry_run_reports_plot_backfill_without_network_or_writes(self):
+        self.add_movie("A")
+        _, _, nfo = self.movies["A"]
+        self.strip_plot(nfo)
+        self.baseline()
+        self.settings.plot_backfill_enabled = True
+        before = nfo.read_bytes()
+        pending_before = sync_state.pending_count()
+
+        with patch("javsp_web.movie_copy.fetch_copy", side_effect=AssertionError("dry-run must not fetch")), \
+             patch("javsp_web.copy_translate.translate_values_with_engines",
+                   side_effect=AssertionError("dry-run must not translate")):
+            summary = run_once(self.settings, lambda _: None, dry_run=True, mode="manual")
+
+        self.assertTrue(summary["dry_run"])
+        self.assertEqual(summary["plot_backfill_total"], 1)
+        self.assertEqual(summary["plot_backfill_planned"], 1)
+        self.assertEqual(summary["plot_backfilled"], 0)
+        self.assertEqual(summary["plot_backfill_samples"], ["A"])
+        self.assertTrue(any(item["status"] == "待补抓" for item in summary["results"]))
+        self.assertEqual(nfo.read_bytes(), before)
+        self.assertIsNone(self.overview("A"))
+        self.assertEqual(sync_state.pending_count(), pending_before)
+
+    def test_plot_backfill_disabled_does_not_scan_or_fetch(self):
+        self.add_movie("A")
+        _, _, nfo = self.movies["A"]
+        self.strip_plot(nfo)
+        self.baseline()
+
+        with patch("javsp_web.movie_copy.fetch_copy", side_effect=AssertionError("disabled must not fetch")) as fetch:
+            summary = run_once(self.settings, lambda _: None, mode="manual")
+
+        self.assertEqual(summary["plot_backfill_total"], 0)
+        self.assertEqual(summary["plot_backfilled"], 0)
+        fetch.assert_not_called()
+        self.assertIsNone(ET.parse(nfo).getroot().findtext("plot"))
 
     def test_notify_queues_paths_even_when_auto_sync_is_disabled(self):
         self.add_movie("A")

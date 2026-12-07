@@ -9,6 +9,9 @@ export type BridgeSettings = {
   proxy: string;
   enabled: boolean;
   auto_sync_after_scrape: boolean;
+  plot_backfill_enabled: boolean;
+  plot_backfill_limit: number;
+  plot_backfill_timeout: number;
   backup_db: boolean;
   overwrite: boolean;
   sync_artwork: boolean;
@@ -39,6 +42,11 @@ export type BridgeRun = {
   updated: number;
   skipped: number;
   failed: number;
+  plot_backfill_total?: number;
+  plot_backfill_planned?: number;
+  plot_backfilled?: number;
+  plot_backfill_failed?: number;
+  plot_backfill_samples?: string[];
   finished_at?: number;
   error?: string;
   results: { name: string; status: string; detail: string }[];
@@ -129,6 +137,8 @@ export function settingsDraft(settings: BridgeSettings): SettingsDraft {
     trim_db: settings.trim_db, trim_img_dir: settings.trim_img_dir,
     cron: settings.cron, schedule_mode: settings.schedule_mode, proxy: settings.proxy, http_timeout: String(settings.http_timeout),
     enabled: settings.enabled, auto_sync_after_scrape: settings.auto_sync_after_scrape,
+    plot_backfill_enabled: settings.plot_backfill_enabled,
+    plot_backfill_limit: settings.plot_backfill_limit, plot_backfill_timeout: settings.plot_backfill_timeout,
     backup_db: settings.backup_db, overwrite: settings.overwrite, sync_artwork: settings.sync_artwork,
     sync_subtitles: settings.sync_subtitles, download_actor_images: settings.download_actor_images,
   };
@@ -172,7 +182,11 @@ export function runSummary(run: BridgeRun) {
   const mode = runModeLabel(run);
   if (run.error) return `${run.dry_run ? '试运行' : '正式同步'} · ${mode} · 未完成`;
   const prefix = run.dry_run ? '试运行 · 预计更新' : '正式同步 · 已更新';
-  return `${prefix} ${run.updated ?? 0} · 跳过 ${run.skipped ?? 0} · 失败 ${run.failed ?? 0} · ${mode}${run.baseline_created ? ' · 已建立基线' : run.auto_full ? ' · 自动基线' : ''}`;
+  const planned = run.plot_backfill_planned ?? 0;
+  const backfill = planned > 0
+    ? ` · ${run.dry_run ? '计划补简介' : '补简介'} ${run.dry_run ? planned : (run.plot_backfilled ?? 0)}`
+    : '';
+  return `${prefix} ${run.updated ?? 0} · 跳过 ${run.skipped ?? 0} · 失败 ${run.failed ?? 0} · ${mode}${backfill}${run.baseline_created ? ' · 已建立基线' : run.auto_full ? ' · 自动基线' : ''}`;
 }
 
 export function bridgeTime(value: number, zone: string) {

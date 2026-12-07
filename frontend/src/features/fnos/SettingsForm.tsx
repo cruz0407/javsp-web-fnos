@@ -93,6 +93,19 @@ export function BridgeSettingsForm({ draft, dirty, pending, syncing, saved, pref
         </div>
       </section>
       <section className="panel">
+        <div className="fnos-section-head"><div><h2>缺失简介补抓</h2>
+          <p>文件未变化但 JavSP NFO 缺少简介时，增量同步会复用 DMM/FANZA 抓取与预设翻译梯队补抓，只写简介并同步到飞牛影视。</p></div></div>
+        <div className="fnos-checks">
+          <label className="check"><input type="checkbox" checked={draft.plot_backfill_enabled} onChange={event => change('plot_backfill_enabled', event.target.checked)} />NFO 缺少简介时自动补抓</label>
+        </div>
+        <div className="fnos-fields">
+          <label>每批补抓上限（部）<input required type="number" min={1} max={200} value={draft.plot_backfill_limit} onChange={event => change('plot_backfill_limit', Number(event.target.value))} />
+            <small>只统计 NFO 的 plot 和 outline 都为空、且番号可识别的影片；不会覆盖已有或人工简介。</small></label>
+          <label>单条超时（秒）<input required type="number" min={5} max={300} value={draft.plot_backfill_timeout} onChange={event => change('plot_backfill_timeout', Number(event.target.value))} />
+            <small>超时、抓取或翻译失败会记录原因并继续其余影片，下次增量可重试。</small></label>
+        </div>
+      </section>
+      <section className="panel">
         <h2>写入与图片</h2>
         <div className="fnos-fields">{writeOptions.map(([key, label]) => <label className="check" key={key}>
           <input type="checkbox" checked={draft[key]} onChange={event => change(key, event.target.checked)} />{label}
