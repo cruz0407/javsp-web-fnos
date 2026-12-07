@@ -215,10 +215,10 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
   }
 
   return <div className="fnos-page">
-    <Header title="飞牛同步" description="手动默认增量：处理新入库、资料/图片/字幕变更、上次失败条目，以及按设置补抓的缺失简介；首次无基线会自动全库一次。全库同步保留用于重建基线，试运行不写数据库、图片或 NFO，也不联网抓取。">
+    <Header title="飞牛同步" description="手动默认增量：处理新入库、资料/图片/字幕变更、上次失败条目，以及 NFO 有简介但飞牛 overview 为空的缺失同步；首次无基线会自动全库一次。全库同步保留用于重建基线，试运行不写数据库、图片或 NFO，也不联网抓取。">
       <div className="actions fnos-title-actions" role="group" aria-label="同步操作">
         <Button className="primary" disabled={!ready} onClick={() => setConfirm({ kind: 'run', mode: 'incremental', dryRun: false })}
-        title={!data ? '同步状态尚未读取' : blocks[0] ? `${blocks[0].label}，请先修复` : draft ? '请先保存或放弃未保存的设置' : synchronizing ? '同步正在进行' : '启动增量同步：只处理变更与待重试条目'}>
+        title={!data ? '同步状态尚未读取' : blocks[0] ? `${blocks[0].label}，请先修复` : draft ? '请先保存或放弃未保存的设置' : synchronizing ? '同步正在进行' : '启动增量同步：只处理变更、待重试与飞牛缺失简介'}>
           <RefreshCw size={16} aria-hidden />{synchronizing ? '同步中…' : '立即同步'}<span className="fnos-button-note">增量</span>
         </Button>
         <Button disabled={!ready} onClick={() => setConfirm({ kind: 'run', mode: 'full', dryRun: false })}
@@ -277,9 +277,9 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
       {confirm.kind === 'run' ? <>
         <p>{confirm.mode === 'full'
           ? '全库同步会遍历全部媒体目录，使用已保存的路径与写入规则更新飞牛影视中已扫描的条目，不会创建新影片；同时重建增量基线。'
-          : '增量同步只处理已入队的新入库/资料/图片/字幕变更、上次失败条目，以及 NFO 缺少简介且番号可识别的影片；没有基线时会自动全库执行一次并记录。'}</p>
+          : '增量同步只处理已入队的新入库/资料/图片/字幕变更、上次失败条目，以及 NFO 有简介但飞牛影视 overview 为空的影片；不联网抓取文案，没有基线时会自动全库执行一次并记录。'}</p>
         <Facts values={[[ '范围', confirm.mode === 'full' ? `全库 · ${data.settings.media_dirs.length} 个媒体目录` : `增量 · 待处理 ${data.incremental.pending} 条${data.incremental.retry ? `（待重试 ${data.incremental.retry}）` : ''}` ],
-          [ '缺失简介补抓', data.settings.plot_backfill_enabled ? `开启 · 每批最多 ${data.settings.plot_backfill_limit} 部 · 单条 ${data.settings.plot_backfill_timeout} 秒` : '关闭' ],
+          [ '缺失简介补同步', data.settings.plot_backfill_enabled ? '开启 · 只读 NFO，不联网' : '关闭' ],
           [ '飞牛影视数据库', data.settings.trim_db ],
           [ '写入规则', `${data.settings.overwrite ? '覆盖已有资料' : '保留已有资料'} · ${data.settings.backup_db ? '写入前备份' : '写入前不备份'}` ],
           [ '定时规则', data.enabled ? data.settings.cron : '已关闭' ]]} />
@@ -287,7 +287,7 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
         <p>保存后将更新同步目标和调度。已启用的自动同步将使用这些设置。</p>
         <Facts values={[[ '飞牛影视数据库', confirm.settings.trim_db ], [ '定时同步', confirm.settings.enabled ? `${confirm.settings.cron} · ${confirm.settings.schedule_mode === 'full' ? '全库' : '增量'}` : '关闭' ],
           [ '刮削后自动同步', confirm.settings.auto_sync_after_scrape ? '开启' : '关闭' ],
-          [ '缺失简介补抓', confirm.settings.plot_backfill_enabled ? `开启 · 每批 ${confirm.settings.plot_backfill_limit} 部` : '关闭' ],
+          [ '缺失简介补同步', confirm.settings.plot_backfill_enabled ? '开启 · 只读 NFO' : '关闭' ],
           [ '写入规则', `${confirm.settings.overwrite ? '覆盖已有资料' : '保留已有资料'} · ${confirm.settings.backup_db ? '写入前备份' : '写入前不备份'}` ]]} />
       </>}
       <div className="actions"><Button onClick={() => setConfirm(undefined)}>取消</Button>

@@ -93,17 +93,12 @@ export function BridgeSettingsForm({ draft, dirty, pending, syncing, saved, pref
         </div>
       </section>
       <section className="panel">
-        <div className="fnos-section-head"><div><h2>缺失简介补抓</h2>
-          <p>文件未变化但 JavSP NFO 缺少简介时，增量同步会复用 DMM/FANZA 抓取与预设翻译梯队补抓，只写简介并同步到飞牛影视。</p></div></div>
+        <div className="fnos-section-head"><div><h2>缺失简介补同步</h2>
+          <p>飞牛增量不再联网抓取文案。JavSP NFO 已有简介、但飞牛影视 overview 为空时，即使文件未变也只补同步该片；两边一致时不写入。</p></div></div>
         <div className="fnos-checks">
-          <label className="check"><input type="checkbox" checked={draft.plot_backfill_enabled} onChange={event => change('plot_backfill_enabled', event.target.checked)} />NFO 缺少简介时自动补抓</label>
+          <label className="check"><input type="checkbox" checked={draft.plot_backfill_enabled} onChange={event => change('plot_backfill_enabled', event.target.checked)} />NFO 有简介但飞牛缺失时自动补同步</label>
         </div>
-        <div className="fnos-fields">
-          <label>每批补抓上限（部）<input required type="number" min={1} max={200} value={draft.plot_backfill_limit} onChange={event => change('plot_backfill_limit', Number(event.target.value))} />
-            <small>只统计 NFO 的 plot 和 outline 都为空、且番号可识别的影片；不会覆盖已有或人工简介。</small></label>
-          <label>单条超时（秒）<input required type="number" min={5} max={300} value={draft.plot_backfill_timeout} onChange={event => change('plot_backfill_timeout', Number(event.target.value))} />
-            <small>超时、抓取或翻译失败会记录原因并继续其余影片，下次增量可重试。</small></label>
-        </div>
+        <p className="fnos-note">NFO 缺简介由刮削侧按预设补抓；飞牛同步只读取 NFO，不发送 DMM 或翻译请求。已有飞牛简介不会被覆盖。</p>
       </section>
       <section className="panel">
         <h2>写入与图片</h2>

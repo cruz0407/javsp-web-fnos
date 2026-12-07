@@ -1,60 +1,50 @@
-# 飞牛增量同步补抓缺失 DMM 简介（#116）
+# 飞牛增量补同步缺失简介（#116 修正版）
 
-- 基线：开工复核 `d61fcf2`；推送前 `origin/main` 已前进到 `a7454e3`（合并榜单横版 fanart），本分支已 rebase 到该基线，未改动榜单逻辑。
-- 功能提交：`7b20934`（`feat: 飞牛增量同步补抓缺失 DMM 简介`）。
+- 基线：`a7454e3`（origin/main，合并榜单横版 fanart 后；本分支未改动榜单逻辑）。
 - 分支：`feat/fnos-backfill-plot`；不推 main，不部署生产。
+- 修正点：飞牛同步不再抓取 DMM、不再调用翻译。NFO 缺简介由刮削侧既有“补简介”copy 任务按预设完成；飞牛同步只负责把 NFO 已有简介补写进飞牛影视。
 
-## 行为
+## 职责边界
 
-- 增量候选：原有新入库、文件/资料/图片/字幕变化、失败重试之外，新增“NFO `plot` 与 `outline` 都为空且番号可识别”的已知条目。扫描只读已知 `entries` 的 NFO，不遍历媒体目录。
-- 复用 `movie_copy.fetch_copy` 抓取 DMM/FANZA 日文简介，复用 `copy_translate.engines_for_preset("default")` 的预设翻译梯队（默认 Google → MyMemory）。翻译全部失败时不写 NFO，按失败处理并进入重试。
-- 补抓成功只写 NFO 的 `plot` 与 `originalplot`，`title`/`originaltitle` 不动；已有 `plot`、仅 `outline` 的 NFO、`manual-copy.json` 中的人工 plot 都不覆盖。联网前会再次读 NFO 校验，避免并发写入被覆盖。
-- 成功后在同一次增量运行内调用 `handle_nfo` 更新飞牛影视 `item.overview`，不依赖“刮削后自动同步”或下一轮。飞牛条目不存在时只写 NFO，保留旧签名让下次增量重试入库。
-- 设置（`data/fnos_bridge.json`）：
-  - `plot_backfill_enabled` 默认 **开启**：这是 #116 的用户预期；只补空简介、每批限量、失败可重试，不覆盖人工内容。
-  - `plot_backfill_limit` 默认 **20**，范围 1~200。
-  - `plot_backfill_timeout` 默认 **60 秒**，范围 5~300；单条抓取+翻译超时只影响该条。
-- 试运行只读扫描 NFO 并报告 `plot_backfill_total`、`plot_backfill_planned`、`plot_backfill_samples`，不联网、不写 NFO、不写飞牛 DB/图片、不改增量状态。
+- 刮削侧（现有能力，复用）：
+  - 智能扫描 `_copy_plot_decision` 发现 NFO 缺 `plot`/`outline` 时，按预设创建 `task_type=copy` 任务。
+  - `_run_copy_task` 用 `movie_copy` + 预设翻译梯队抓取并写入 NFO `plot/originalplot`。
+  - 成功后 `_notify_fnos_after_scrape` 调用 `notify_scrape_completed`，把影片 NFO 加入飞牛增量队列；即使关闭“刮削后自动同步”也会入队。
+- 飞牛同步侧（本分支）：
+  - 增量只读已知 `entries`，不遍历媒体目录，不联网抓文案。
+  - 对文件未变、NFO `plot`（含 `outline`）非空、但飞牛 `item.overview` 为空的条目，加入本次增量候选。
+  - 候选走现有 `handle_nfo`：把 NFO 简介写入飞牛 `item.overview`，不重写 NFO。
+  - 两边一致时不产生候选，不写飞牛 DB、不改签名。
+  - 飞牛 `overview` 已有内容（人工或旧同步）时不覆盖。
+  - 设置项 `plot_backfill_enabled` 默认开启，控制是否启用上述缺失简介补同步；关闭后只处理原有变更/失败重试。
 
-## 候选与失败排查 SQL（独立状态库 `data/fnos_sync_state.db`）
+## 候选 SQL（独立状态库 `data/fnos_sync_state.db` 与飞牛 DB）
 
 ```sql
--- 已知条目（增量只 stat 这些 NFO，不遍历媒体目录）
-SELECT key, nfo_path, video_path, status, mode, updated_at, error
+-- 已知条目；增量只 stat 这些 NFO，不遍历媒体目录
+SELECT key, nfo_path, video_path, item_guid, signature, status, updated_at, error
 FROM entries ORDER BY updated_at, key;
 
--- 下次增量会重试的失败/待处理条目
+-- 飞牛侧简介为空（检测时按 item_guid / video_path / 目录逐条读取）
+SELECT guid, path, overview FROM item
+WHERE overview IS NULL OR trim(overview)='';
+
+-- 失败/待重试
 SELECT key, nfo_path, reason, attempts, last_error, added_at
 FROM pending ORDER BY added_at, key;
-
--- 最近批次统计
-SELECT id, mode, scope, status, total, updated, skipped, failed, resumed, started_at, finished_at, error
-FROM batches ORDER BY started_at DESC LIMIT 5;
 ```
 
-候选不是由 SQL 直接选出：`state.scan_entries()` 读取 `entries` 后逐个解析 NFO，条件为 `plot`/`outline` 均空、`uniqueid type=num|cid` 或 `num` 可被 `normalize_code` 识别、且 `manual_copy` 无人工 plot。每批取 `plot_backfill_limit` 条，常规变更/失败重试优先，其余按 `updated_at` 由旧到新。
+候选判定：`entries.current_signature == entries.signature`（文件未变）、NFO `plot` 或 `outline` 非空、且飞牛对应 `item.overview` 为空。常规变更/失败重试优先；缺失简介条目只补当前缺失片，不做全库重扫。
 
-## DMM/FANZA 请求
+## 请求与网络
 
-复用 `javsp_web/movie_copy.py`：
+- 飞牛同步：零 DMM 请求、零翻译请求；测试用 `AssertionError` 断言 `movie_copy.fetch_copy` 与 `copy_translate.translate_values_with_engines` 均未被调用。
+- 刮削侧补简介仍复用既有 DMM `movie_copy.fetch_copy` 与预设 `translation_engines`，不属于本次飞牛增量。
 
-- 详情：`POST https://api.video.dmm.co.jp/graphql`，`JavSPWebCopy` 查询 `ppvContent(id)` 只取 `id/description/makerContentId`。
-- 兜底搜索：`legacySearchPPV(limit: 30, queryWord: "<字母> <数字><后缀>")`，只保留与番号严格匹配的 cid。
-- 先猜 cid 直查，再搜索最多 3 个候选；返回只保留日文 `description`，标题不进入简介链路。
-- 翻译：预设 `default` 的 `translator.translation_engines`；未配置时回退 `google → mymemory`。
-
-## NFO 写入示例
+## NFO 与飞牛写入
 
 ```xml
-<!-- 补抓前：无 plot/originalplot，title 与 originaltitle 保持原值 -->
-<movie>
-  <title>标题不变</title>
-  <originaltitle>日本語タイトル</originaltitle>
-  <uniqueid type="num" default="true">TEST-001</uniqueid>
-  <outline>（若存在则视为已有简介，不补抓）</outline>
-</movie>
-
-<!-- 补抓成功后：只新增/替换简介字段 -->
+<!-- 同步只读取该 NFO，不修改 title/plot/originalplot -->
 <movie>
   <title>标题不变</title>
   <originaltitle>日本語タイトル</originaltitle>
@@ -64,19 +54,19 @@ FROM batches ORDER BY started_at DESC LIMIT 5;
 </movie>
 ```
 
-## 失败与重试
-
-- 抓取失败、翻译失败、单条超时、NFO 写入失败：记录安全原因，`pending.reason='retry'`、`attempts+1`、`last_error` 保留；继续处理其余影片。
-- 失败条目下次增量作为待重试候选重新走抓取/翻译；成功后清空 `pending` 并写入最新签名。
-- 飞牛 DB 同步失败：NFO 已写但保留旧签名，下次增量按“文件变更”重新入库。
-- 试运行不产生上述状态变更。
+- NFO 已有简介、飞牛 `overview` 为空：本次增量写 `item.overview=NFO.plot`，NFO 字节不变。
+- 再跑一次：检测到 `overview` 已非空，`found=0`、`updated=0`、`plot_backfilled=0`，`item.update_time` 不变。
+- 多片：只选缺失片；已一致影片不进入结果。
+- 失败：`handle_nfo` 异常时 `mark_failure`，`pending.attempts` 增加；下次增量重试，成功后清空。
+- 试运行：只读探测并报告 `plot_backfill_total/planned/samples`，不写飞牛 DB、NFO、图片或增量状态。
 
 ## 验证
 
 ```text
-python -m unittest tests.test_fnos_incremental tests.test_fnos_bridge_api tests.test_fnos_bridge \
-  tests.test_movie_copy tests.test_smart_copy tests.test_library_copy tests.test_scrape_copy
-# Ran 109 tests ... OK
+python -m unittest tests.test_fnos_bridge tests.test_fnos_bridge_api tests.test_fnos_incremental \
+  tests.test_fnos_automation tests.test_smart_copy tests.test_library_copy tests.test_scrape_copy \
+  tests.test_task_store tests.test_library_catalog
+# Ran 192 tests ... OK
 
 cd frontend
 npm test          # 71 pass, 0 fail
@@ -84,10 +74,10 @@ npm run typecheck # OK
 npm run build     # OK
 ```
 
-测试均为隔离临时目录中的 NFO/飞牛 DB/状态 DB，DMM 与翻译使用 mock；覆盖：文件未变但缺 plot、已有 plot、仅 outline、人工 plot、抓取失败后重试、翻译失败后重试、超时后继续、其余影片继续、批量上限、重试持久化、试运行不写/不联网、设置开关关闭。
+新增回归覆盖：NFO 有简介且文件未变、飞牛 overview 为空 -> 单次增量只补该片；第二次零写入；多片只选缺失片；已有/人工飞牛简介不覆盖；失败后 pending/attempts=1 且下次重试；手动/定时/试运行；同步内零 DMM/翻译调用；仅 `outline` 视为已有简介。
 
 ## 未验证
 
-- 未对真实 DMM/FANZA、Google/MyMemory 发起网络请求（全部 mock）。
-- 未连接真实飞牛影视 `trim.media` 数据库；仅用测试建表模拟 `item`/`person`/`item_tag`。
-- 未做生产部署、未推 main、未在真实飞牛 NAS 上跑长批次。
+- 未连接真实飞牛 `trim.media` 数据库与真实 NAS 长批次；测试使用隔离 SQLite。
+- 未发起真实 DMM/翻译网络请求；刮削侧补简介链路为既有能力，本次仅复用并入队。
+- 未做生产部署、未推 main。

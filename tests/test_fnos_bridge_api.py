@@ -79,29 +79,16 @@ class BridgeApiTests(unittest.TestCase):
         saved = json.loads((self.data / "fnos_bridge.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["cron"], "*/30 * * * *")
 
-    def test_plot_backfill_settings_roundtrip_and_limits(self):
+    def test_plot_backfill_setting_roundtrip(self):
         defaults = self.client.get("/api/fnos-bridge/config").json()["settings"]
         self.assertTrue(defaults["plot_backfill_enabled"])
-        self.assertGreaterEqual(defaults["plot_backfill_limit"], 1)
-        self.assertGreaterEqual(defaults["plot_backfill_timeout"], 5)
 
         response = self.client.put("/api/fnos-bridge/config", json={"settings": {
             "plot_backfill_enabled": False,
-            "plot_backfill_limit": 5,
-            "plot_backfill_timeout": 30,
         }})
         self.assertEqual(response.status_code, 200)
         saved = json.loads((self.data / "fnos_bridge.json").read_text(encoding="utf-8"))
         self.assertFalse(saved["plot_backfill_enabled"])
-        self.assertEqual(saved["plot_backfill_limit"], 5)
-        self.assertEqual(saved["plot_backfill_timeout"], 30)
-
-        bad_limit = self.client.put("/api/fnos-bridge/config", json={"settings": {"plot_backfill_limit": 0}})
-        self.assertEqual(bad_limit.status_code, 400)
-        self.assertIn("补抓简介", bad_limit.json()["detail"])
-        bad_timeout = self.client.put("/api/fnos-bridge/config", json={"settings": {"plot_backfill_timeout": 1}})
-        self.assertEqual(bad_timeout.status_code, 400)
-        self.assertIn("补抓简介", bad_timeout.json()["detail"])
 
     def test_logs_endpoint(self):
         manager.log("[INFO] 单元测试日志")

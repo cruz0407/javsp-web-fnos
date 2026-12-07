@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 import time
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from functools import cache
 from typing import Callable
 
@@ -301,178 +300,91 @@ def _signature_or_previous(nfo_path: str, extensions: list[str], previous: str) 
     return current or previous
 
 
-class PlotBackfillError(ValueError):
-    """A safe, user-facing plot backfill failure."""
-
-
-def _backfill_info(nfo_path: str) -> dict | None:
-    """Return the code to fetch when this NFO has no plot yet, else None.
-
-    ``nfo_parser.parse`` folds ``outline`` into ``plot``, so an NFO that only
-    carries a synopsis in ``outline`` is treated as already populated.
-    """
-    from .. import manual_copy
-    from ..discovery import normalize_code
-
-    if not os.path.isfile(nfo_path):
-        return None
-    meta = nfo_parser.parse(nfo_path)
-    if not meta:
-        return None
-    if str(meta.get("plot") or "").strip():
-        return None
-    code = normalize_code(meta.get("num") or "")
-    if not code:
-        return None
-    if manual_copy.get(code).get("plot"):
-        return None
-    return {"code": code}
-
-
-def _plot_backfill_targets(rows, candidates) -> list[dict]:
-    """Known NFOs with an empty plot; regular candidates get first priority."""
-    candidates_by_key = {row["key"]: row for row in candidates}
-    merged: dict[str, dict] = {
-        row["key"]: row for row in rows
-        if row.get("key") and row.get("nfo_path") and os.path.isfile(str(row["nfo_path"]))
-    }
-    merged.update(candidates_by_key)
-    targets = []
-    for entry_key, row in merged.items():
-        info = _backfill_info(str(row.get("nfo_path") or ""))
-        if not info:
-            continue
-        targets.append({**row, **info, "key": entry_key,
-                        "candidate": entry_key in candidates_by_key})
-    targets.sort(key=lambda item: (0 if item["candidate"] else 1,
-                                   float(item.get("updated_at") or 0), item["key"]))
-    return targets
-
-
 def _nfo_name(nfo_path: str) -> str:
     return os.path.basename(os.path.dirname(nfo_path)) or os.path.basename(nfo_path)
 
 
-def _call_with_timeout(callback, seconds: float):
-    timeout_value = max(0.05, float(seconds))
-    executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fnos-plot")
-    future = executor.submit(callback)
+def _overview_probe(settings: BridgeSettings) -> TrimDB | None:
+    """Open the fnOS database read-only for overview detection; never writes."""
     try:
-        return future.result(timeout=timeout_value)
-    except FutureTimeout as exc:
-        future.cancel()
-        raise PlotBackfillError(
-            "单条补抓超时（%g 秒），下次增量可重试。" % timeout_value) from exc
+        return TrimDB(
+            settings.trim_db, settings.trim_img_dir, dry_run=True, backup=False,
+            proxy=settings.proxy, overwrite=settings.overwrite, download_images=False,
+            http_timeout=settings.http_timeout, max_img_bytes=settings.max_img_bytes,
+            path_map=settings.path_map,
+        ).open()
+    except Exception:  # noqa: BLE001 - regular candidates still report the real DB error
+        return None
+
+
+def _overview_for_item(db: TrimDB, guid: str):
+    item = db.conn.execute("SELECT overview FROM item WHERE guid=?", (guid,)).fetchone()
+    return str(item["overview"] or "") if item else None
+
+
+def _overview_for_row(db: TrimDB, row: dict):
+    guid = str(row.get("item_guid") or "")
+    if guid:
+        overview = _overview_for_item(db, guid)
+        if overview is not None:
+            return overview
+    video = str(row.get("video_path") or "")
+    if video and os.path.isfile(video):
+        item = db.find_item_for_video(video, allow_directory=True)
+        if item:
+            return _overview_for_item(db, item["guid"])
+    directory = os.path.dirname(str(row.get("nfo_path") or ""))
+    item = db.find_item_any_by_dir(directory) if directory else None
+    return _overview_for_item(db, item["guid"]) if item else None
+
+
+def _overview_missing_targets(settings: BridgeSettings, known: list[dict],
+                              candidates: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Return new candidates and all candidates whose NFO plot is missing in fnOS."""
+    if not settings.plot_backfill_enabled:
+        return [], []
+    known_by_key = {row["key"]: row for row in known if row.get("key")}
+    candidate_by_key = {
+        row["key"]: {**known_by_key.get(row["key"], {}), **row}
+        for row in candidates if row.get("key")
+    }
+    eligible: dict[str, dict] = {}
+    for entry_key, row in {**known_by_key, **candidate_by_key}.items():
+        if entry_key not in candidate_by_key:
+            current = str(row.get("current_signature") or "")
+            if current and current != str(row.get("signature") or ""):
+                continue
+        nfo_path = str(row.get("nfo_path") or "")
+        if not nfo_path or not os.path.isfile(nfo_path):
+            continue
+        meta = nfo_parser.parse(nfo_path)
+        if not meta or not str(meta.get("plot") or "").strip():
+            continue
+        eligible[entry_key] = row
+    if not eligible:
+        return [], []
+    db = _overview_probe(settings)
+    if db is None:
+        return [], []
+    if not db.has_column("item", "overview"):
+        db.close()
+        return [], []
+    missing: list[dict] = []
+    try:
+        for entry_key in sorted(eligible):
+            row = eligible[entry_key]
+            overview = _overview_for_row(db, row)
+            if overview is not None and overview.strip():
+                continue
+            missing.append(row)
     finally:
-        executor.shutdown(wait=False)
-
-
-def _translated_plot(code: str) -> dict:
-    """Fetch DMM/FANZA and translate through the default preset's engine chain."""
-    from .. import copy_translate, movie_copy
-
-    fetched = movie_copy.fetch_copy(code, preset_id="default")
-    original = str((fetched.get("original") or {}).get("plot") or "").strip()
-    if not original:
-        raise movie_copy.CopyError(movie_copy.MISSING_PLOT)
-    engines = copy_translate.engines_for_preset("default")
-    translated, error, used = copy_translate.translate_values_with_engines(
-        code, [], {"plot": original}, engines)
-    plot = str((translated or {}).get("plot") or "").strip()
-    if not plot:
-        raise PlotBackfillError("简介翻译失败：%s" % (error or "没有可用的翻译引擎"))
-    return {"plot": plot, "original": original, "translation_engine": used}
-
-
-def _record_plot_failure(summary: dict, entry_key: str, nfo_path: str, name: str,
-                         error: str, log: LogFn, result_index: dict[str, int]) -> None:
-    summary["failed"] += 1
-    summary["plot_backfill_failed"] += 1
-    sync_state.mark_failure(entry_key, nfo_path, error)
-    _log_lines(log, "[补简介失败] %s：%s" % (name, error), "ERROR")
-    index = result_index.get(entry_key)
-    if index is not None:
-        summary["results"][index]["detail"] = (
-            str(summary["results"][index].get("detail") or "") + "；补抓简介失败：" + error)
-    else:
-        summary["results"].append({"name": name + "（补简介）", "status": "失败", "detail": error})
-
-
-def _backfill_plots(db: TrimDB, settings: BridgeSettings, extensions: list[str],
-                    targets: list[dict], summary: dict, log: LogFn,
-                    handled_videos: dict[str, str], result_index: dict[str, int], mode: str) -> None:
-    """Fetch and write plots for this run's targets, then update fnOS in the same run."""
-    if not targets:
-        return
-    limit = max(1, int(settings.plot_backfill_limit))
-    for target in targets[:limit]:
-        nfo_path = str(target.get("nfo_path") or "")
-        entry_key = str(target.get("key") or "")
-        name = _nfo_name(nfo_path)
-        # Re-check right before the network call: never overwrite a plot or a
-        # manual marker written after candidate discovery.
-        info = _backfill_info(nfo_path)
-        if not info:
-            continue
-        code = info["code"]
-        _log_lines(log, "[补简介] %s（%s）抓取 DMM/FANZA 简介" % (name, code))
         try:
-            result = _call_with_timeout(
-                lambda: _translated_plot(code), settings.plot_backfill_timeout)
-        except PlotBackfillError as exc:
-            _record_plot_failure(summary, entry_key, nfo_path, name, str(exc), log, result_index)
-            continue
-        except Exception as exc:  # noqa: BLE001 - one movie must not stop the batch
-            from .. import movie_copy
-
-            error = str(exc) if isinstance(exc, movie_copy.CopyError) else "补抓简介失败，请查看服务日志"
-            _record_plot_failure(summary, entry_key, nfo_path, name, error, log, result_index)
-            continue
-        try:
-            from ..nfo_copy import write_copy_nfo
-
-            write_copy_nfo(nfo_path, {"plot": result["plot"], "originalplot": result["original"]})
-        except Exception as exc:  # noqa: BLE001
-            _record_plot_failure(summary, entry_key, nfo_path, name,
-                                 "简介已抓取，但 NFO 写入失败：%s" % exc, log, result_index)
-            continue
-        try:
-            status, detail, video, item_guid = handle_nfo(db, nfo_path, extensions, settings, log)
-        except Exception as exc:  # noqa: BLE001
-            _record_plot_failure(summary, entry_key, nfo_path, name,
-                                 "简介已写入 NFO，但飞牛影视同步失败：%s" % exc, log, result_index)
-            continue
-        engine = result.get("translation_engine") or "Google → MyMemory"
-        if status == "完成":
-            signature_value = sync_state.signature(nfo_path, extensions)
-            sync_state.mark_success(entry_key, nfo_path, video, item_guid, signature_value, mode)
-            summary["plot_backfilled"] += 1
-            if video:
-                handled_videos[video] = video
-            message = "已补抓 DMM/FANZA 简介并写入 NFO 与飞牛影视（%s）" % engine
-            index = result_index.get(entry_key)
-            if index is None:
-                summary["updated"] += 1
-                summary["results"].append({"name": name, "status": "完成", "detail": message})
-                result_index[entry_key] = len(summary["results"]) - 1
-            else:
-                summary["results"][index]["detail"] = (
-                    str(summary["results"][index].get("detail") or "") + "；" + message)
-            _log_lines(log, "[补简介完成] %s → %s" % (name, message))
-        elif status == "跳过":
-            summary["plot_backfill_skipped"] += 1
-            message = "已补抓简介并写入 NFO；飞牛影视未找到条目，下次增量会重试入库"
-            _log_lines(log, "[补简介] %s → %s" % (name, message), "WARN")
-            index = result_index.get(entry_key)
-            if index is None:
-                summary["results"].append({"name": name, "status": "跳过", "detail": message})
-            else:
-                summary["results"][index]["detail"] = (
-                    str(summary["results"][index].get("detail") or "") + "；" + message)
-        else:
-            _record_plot_failure(
-                summary, entry_key, nfo_path, name,
-                "简介已写入 NFO，但飞牛影视同步失败：%s" % detail, log, result_index)
+            db.close()
+        except Exception:  # noqa: BLE001
+            pass
+    targets = [{**row, "reason": "overview", "overview_backfill": True}
+               for row in missing if row["key"] not in candidate_by_key]
+    return targets, missing
 
 
 def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
@@ -544,28 +456,23 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
         _log_lines(log, "[失败] %s：NFO 已不存在，已移出增量队列" % name, "ERROR")
         summary["results"].append({"name": name, "status": "失败", "detail": "NFO 已不存在，已移出增量队列"})
 
-    backfill_targets = _plot_backfill_targets(
-        known if scope == "incremental" else candidates, candidates
-    ) if settings.plot_backfill_enabled else []
-    limit = max(1, int(settings.plot_backfill_limit))
-    planned_backfills = backfill_targets[:limit]
-    pure_backfills = [row for row in planned_backfills if not row["candidate"]]
-    summary["plot_backfill_total"] = len(backfill_targets)
-    summary["plot_backfill_planned"] = len(planned_backfills)
-    summary["plot_backfill_samples"] = [_nfo_name(row["nfo_path"]) for row in planned_backfills[:5]]
-    if backfill_targets:
-        _log_lines(log, "检测到 %d 条 NFO 缺少简介，本批计划补抓 %d 条%s" % (
-            len(backfill_targets), len(planned_backfills),
+    overview_targets, overview_missing = _overview_missing_targets(
+        settings, known, candidates) if scope == "incremental" else ([], [])
+    missing_keys = {row["key"] for row in overview_missing}
+    for candidate in candidates:
+        if candidate.get("key") in missing_keys:
+            candidate["overview_backfill"] = True
+    candidates.extend(overview_targets)
+    summary["plot_backfill_total"] = len(overview_missing)
+    summary["plot_backfill_planned"] = len(overview_missing)
+    summary["plot_backfill_samples"] = [_nfo_name(row["nfo_path"]) for row in overview_missing[:5]]
+    if overview_missing:
+        _log_lines(log, "检测到 %d 条 NFO 有简介但飞牛影视 overview 为空，本批只补同步这些条目%s" % (
+            len(overview_missing),
             "（样本：%s）" % "、".join(summary["plot_backfill_samples"]) if summary["plot_backfill_samples"] else ""))
-    if dry_run:
-        for row in planned_backfills:
-            summary["results"].append({
-                "name": _nfo_name(row["nfo_path"]), "status": "待补抓",
-                "detail": "NFO 缺少简介（%s）；正式同步将抓取并翻译 DMM/FANZA 简介，写入 NFO 与飞牛影视" % row["code"],
-            })
 
-    summary["found"] = len(candidates) + len(pure_backfills)
-    if not candidates and (dry_run or not pure_backfills):
+    summary["found"] = len(candidates)
+    if not candidates:
         _log_lines(log, "没有需要同步的变更" if scope != "full" else "没有找到 NFO 文件")
         if scope == "full" and not dry_run:
             sync_state.record_baseline(0)
@@ -576,7 +483,7 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
         return summary
 
     batch_id = "" if dry_run else sync_state.begin_batch(
-        mode, scope, len(candidates) + len(pure_backfills), resumed=resumed)
+        mode, scope, len(candidates), resumed=resumed)
     summary["batch_id"] = batch_id
     _log_lines(log, "本次处理 %d 条%s" % (summary["found"], "（试运行）" if dry_run else ""))
 
@@ -605,17 +512,19 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
         return summary
 
     handled_videos: dict[str, str] = {}
-    result_index: dict[str, int] = {}
     try:
         for candidate in candidates:
             nfo_path = candidate["nfo_path"]
             entry_key = candidate["key"]
             previous_signature = candidate.get("signature", "")
             name = os.path.basename(os.path.dirname(nfo_path)) or os.path.basename(nfo_path)
+            overview_backfill = bool(candidate.get("overview_backfill"))
             try:
                 status, detail, video, item_guid = handle_nfo(db, nfo_path, extensions, settings, log)
             except Exception as exc:  # noqa: BLE001
                 summary["failed"] += 1
+                if overview_backfill:
+                    summary["plot_backfill_failed"] += 1
                 summary["results"].append({"name": name, "status": "失败", "detail": str(exc)})
                 _log_lines(log, "[失败] %s：%s" % (name, exc), "ERROR")
                 if not dry_run:
@@ -624,26 +533,30 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
             current_signature = _signature_or_previous(nfo_path, extensions, previous_signature)
             if status == "完成":
                 summary["updated"] += 1
+                if overview_backfill and not dry_run:
+                    summary["plot_backfilled"] += 1
                 if video:
                     handled_videos[video] = video
+                if overview_backfill:
+                    detail = str(detail) + "；已补同步飞牛影视缺失简介"
                 _log_lines(log, "[完成] %s → 已更新（%s）" % (name, detail))
                 if not dry_run:
                     sync_state.mark_success(entry_key, nfo_path, video, item_guid, current_signature, mode)
             elif status == "跳过":
                 summary["skipped"] += 1
+                if overview_backfill:
+                    summary["plot_backfill_skipped"] += 1
                 _log_lines(log, "[跳过] %s → %s" % (name, detail))
                 if not dry_run:
                     sync_state.mark_skipped(entry_key, nfo_path, video, current_signature, mode)
             else:
                 summary["failed"] += 1
+                if overview_backfill:
+                    summary["plot_backfill_failed"] += 1
                 _log_lines(log, "[失败] %s：%s" % (name, detail), "ERROR")
                 if not dry_run:
                     sync_state.mark_failure(entry_key, nfo_path, detail)
             summary["results"].append({"name": name, "status": status, "detail": detail})
-            result_index[entry_key] = len(summary["results"]) - 1
-        if not dry_run and planned_backfills:
-            _backfill_plots(db, settings, extensions, planned_backfills, summary, log,
-                            handled_videos, result_index, mode)
     finally:
         try:
             db.close()
