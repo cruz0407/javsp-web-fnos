@@ -53,9 +53,12 @@ export default function Library() {
   const reportLoaded = useCallback((count: number) => {
     loaded.current = count;
     if (window.location.hash === entryHash) {
-      writeLibraryPosition(location.key, { hash: location.search, y: window.scrollY, count });
+      // Do not overwrite a saved scroll position with the initial top-of-page offset
+      // before LibraryResults has applied it.
+      const y = window.scrollY === 0 && position && position.y > 0 ? position.y : window.scrollY;
+      writeLibraryPosition(location.key, { hash: location.search, y, count });
     }
-  }, [entryHash, location.key, location.search]);
+  }, [entryHash, location.key, location.search, position]);
 
   useLayoutEffect(() => {
     lastEntry.current = { key: location.key, search: location.search };
