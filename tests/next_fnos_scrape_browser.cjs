@@ -146,7 +146,7 @@ async function verify(browser, fixture, size) {
     await page.getByRole('heading', { name: '路径配置与检查', exact: true }).waitFor();
     await page.getByRole('heading', { name: '自动同步', exact: true }).waitFor();
     await page.getByText('已找到', { exact: true }).first().waitFor();
-    assert.deepEqual(await page.locator('.fnos-settings h2').allTextContents(), ['路径配置与检查', '自动同步', '写入与图片']);
+    assert.deepEqual(await page.locator('.fnos-settings h2').allTextContents(), ['路径配置与检查', '自动同步', '缺失简介补同步', '写入与图片']);
     await shot(page, size, 'fnos-settings-tab');
     if (size === 'desktop') {
       await page.getByLabel('定时同步范围', { exact: false }).selectOption('incremental');
