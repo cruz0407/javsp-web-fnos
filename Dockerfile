@@ -10,13 +10,13 @@ RUN python -m pip install --no-cache-dir 'pydantic>=2.11,<3' 'packaging>=26,<27'
 
 FROM python:3.12-slim AS javsp
 
-ARG JAVSP_WEB_RELEASE_LABEL=""
-ARG JAVSP_WEB_RELEASE_COMMIT=""
 WORKDIR /app
-ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 JAVSP_WEB_HOST=0.0.0.0 JAVSP_WEB_PORT=8090 JAVSP_WEB_DOCKER=1 JAVSP_WEB_TIMEZONE=Asia/Shanghai TZ=Asia/Shanghai JAVSP_WEB_RELEASE_LABEL=${JAVSP_WEB_RELEASE_LABEL} JAVSP_WEB_RELEASE_COMMIT=${JAVSP_WEB_RELEASE_COMMIT}
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 JAVSP_WEB_HOST=0.0.0.0 JAVSP_WEB_PORT=8090 JAVSP_WEB_DOCKER=1 JAVSP_WEB_TIMEZONE=Asia/Shanghai TZ=Asia/Shanghai
 
+# Keep the runtime dependency layers before the release arguments and application
+# source so an ordinary source update reuses them instead of rebuilding Chromium
+# and the Python packages.
 COPY requirements.txt ./
-COPY vendor/JavSP ./vendor/JavSP
 # FastAPI serves the noVNC client and forwards its WebSocket to x11vnc.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates chromium chromium-driver ffmpeg libseccomp2 x11vnc xvfb \
@@ -28,11 +28,24 @@ RUN apt-get update \
     && rm -rf "$novnc_tmp" \
     && update-ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir -r requirements.txt
+    && rm -f /usr/lib/chromium/libVkLayer_khronos_validation.so
+# Install the Python dependencies in their own layer so requirements-only updates
+# do not invalidate the system/browser layer above.
+RUN pip install --no-cache-dir --no-compile -r requirements.txt \
+    && rm -rf /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/macos \
+              /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/windows \
+              /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/linux-arm64
 
 # Use the same trust store for requests, cloudscraper and system HTTPS clients.
 ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 
+# Release identifiers belong to image metadata, not to dependency inputs. Keeping
+# the ARG declarations after the RUN steps also keeps them out of those cache keys.
+ARG JAVSP_WEB_RELEASE_LABEL=""
+ARG JAVSP_WEB_RELEASE_COMMIT=""
+ENV JAVSP_WEB_RELEASE_LABEL=${JAVSP_WEB_RELEASE_LABEL} JAVSP_WEB_RELEASE_COMMIT=${JAVSP_WEB_RELEASE_COMMIT}
+
+COPY vendor/JavSP ./vendor/JavSP
 COPY javsp_web ./javsp_web
 # The authenticated ranking-extension download packages this directory at runtime.
 COPY extension ./extension
