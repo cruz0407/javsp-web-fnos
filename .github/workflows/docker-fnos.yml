@@ -82,6 +82,15 @@ jobs:
               | cut -c1-260 | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
           done
 
+      - name: Smoke runtime browser and media components
+        run: |
+          docker run --rm --entrypoint sh "$IMAGE" -ec '
+            chromium --version
+            chromedriver --version
+            ffmpeg -version >/dev/null && ffprobe -version >/dev/null
+            timeout 40 chromium --headless=new --no-sandbox --disable-dev-shm-usage --dump-dom about:blank | grep -q "<html"
+          '
+
       - name: Verify SakuraMedia Host API 18 in the built container
         run: |
           assets=$(mktemp -d)
