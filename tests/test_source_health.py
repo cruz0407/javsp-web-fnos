@@ -165,7 +165,7 @@ class ChannelHealthStateTests(unittest.TestCase):
         count_lock = threading.Lock()
         started = threading.Event()
         release = threading.Event()
-        barrier = threading.Barrier(5)
+        barrier = threading.Barrier(8)
 
         def runner(source, timeout):
             with count_lock:
@@ -178,8 +178,8 @@ class ChannelHealthStateTests(unittest.TestCase):
             barrier.wait()
             return source_health.probe_source('avsox', runner=runner, force=False)
 
-        with ThreadPoolExecutor(max_workers=5) as pool:
-            futures = [pool.submit(run) for _ in range(5)]
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            futures = [pool.submit(run) for _ in range(8)]
             self.assertTrue(started.wait(2))
             release.set()
             rows = [future.result(timeout=10) for future in futures]
