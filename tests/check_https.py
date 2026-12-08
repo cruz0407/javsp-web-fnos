@@ -23,8 +23,8 @@ if __name__ == '__main__':
     context = ssl.create_default_context(cafile=bundle)
     assert context.cert_store_stats()['x509_ca'] > 0, 'No trusted CA certificates'
     print('CA bundle:', bundle, '| trusted CAs:', context.cert_store_stats()['x509_ca'])
-    urls = ['https://javdb368.com/search?q=BBAN-601', 'https://www.seedmm.help/BBAN-601',
-            'https://javdb.com/search?q=BBAN-601', 'https://www.javbus.com/BBAN-601']
+    urls = ['https://javdb.com/search?q=BBAN-601', 'https://www.javbus.com/BBAN-601',
+            'https://airav.io/search_result?kw=BBAN-601']
     with ThreadPoolExecutor(max_workers=4) as pool:
         for result in pool.map(check, urls):
             print(result)
