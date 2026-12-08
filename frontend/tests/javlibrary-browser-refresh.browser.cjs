@@ -64,10 +64,15 @@ async function verify(browser, server, name, viewport) {
   const statusPolls = [];
   const state = { monthly: 'old', total: 'old', polls: 0 };
   page.on('pageerror', error => errors.push(error.message));
-  await page.context().route('https://www.f101w.com/**', route => route.fulfill({
-    status: 200, contentType: 'text/html; charset=utf-8',
-    body: '<html><body><h1>JavLibrary fixture board</h1></body></html>',
-  }));
+  await page.addInitScript(channel => {
+    window.__javspBridgeRequests = [];
+    addEventListener('message', event => {
+      const data = event.data;
+      if (event.source !== window || !data || data.channel !== channel || data.type !== 'register') return;
+      window.__javspBridgeRequests.push(data.request);
+      setTimeout(() => postMessage({channel, type: 'ack', id: data.id, ok: true}, location.origin), 10);
+    });
+  }, 'javsp-ranking-extension');
   await page.route('**/api/discovery/rankings?*', async route => {
     const url = new URL(route.request().url());
     if (url.pathname !== '/api/discovery/rankings') return route.continue();
@@ -93,35 +98,34 @@ async function verify(browser, server, name, viewport) {
     statusPolls.length = 0;
     state.polls = 0;
     const token = `TOKEN-${body.source}-${body.period}`;
+    const requestId = `REQ-${body.source}-${body.period}`;
     return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({
-      token, source: body.source, period: body.period,
+      token, request_id: requestId, source: body.source, period: body.period,
       source_url: `https://www.f101w.com/cn/vl_bestrated.php?&mode=${body.period === 'monthly' ? 1 : 2}&page=1`,
-      page_url: `https://www.f101w.com/cn/vl_bestrated.php?&mode=${body.period === 'monthly' ? 1 : 2}&page=1#javsp_import=${token}`,
       expires_at: '2026-12-08T03:10:00+00:00', ttl_seconds: 300,
     }) });
   });
-  await page.route('**/api/discovery/rankings/import-requests/*', async route => {
+  await page.route('**/api/discovery/rankings/import-status/*', async route => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/api/discovery/rankings/import-requests') return route.continue();
     const period = url.pathname.endsWith('-monthly') ? 'monthly' : 'all';
     state.polls += 1;
     statusPolls.push(period);
     if (period === 'all') {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
-        state: 'expired', source: 'javlibrary_top', period, count: 0, imported_at: null,
-        expires_at: '2026-12-08T03:10:00+00:00',
+        request_id: 'REQ-javlibrary_top-all', state: 'expired', source: 'javlibrary_top', period, count: 0,
+        imported_at: null, expires_at: '2026-12-08T03:10:00+00:00',
       }) });
     }
     if (state.polls <= 2) {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
-        state: 'pending', source: 'javlibrary_top', period, count: 0, imported_at: null,
-        expires_at: '2026-12-08T03:10:00+00:00',
+        request_id: 'REQ-javlibrary_top-monthly', state: 'pending', source: 'javlibrary_top', period,
+        count: 0, imported_at: null, expires_at: '2026-12-08T03:10:00+00:00',
       }) });
     }
     state.monthly = 'imported';
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
-      state: 'used', source: 'javlibrary_top', period, count: 2, imported_at: importedAt,
-      expires_at: '2026-12-08T03:10:00+00:00',
+      request_id: 'REQ-javlibrary_top-monthly', state: 'used', source: 'javlibrary_top', period,
+      count: 2, imported_at: importedAt, expires_at: '2026-12-08T03:10:00+00:00',
     }) });
   });
 
@@ -137,13 +141,14 @@ async function verify(browser, server, name, viewport) {
     await page.getByText('OLD-001', { exact: true }).waitFor();
     const browserButton = page.getByRole('button', { name: '浏览器刷新', exact: true });
     assert.equal(await browserButton.count(), 1, `${name} shows the browser refresh entry`);
-    const popupPromise = page.waitForEvent('popup');
     await browserButton.click();
-    const popup = await popupPromise;
-    await popup.waitForURL(/f101w\.com/, { timeout: 10000 });
-    assert.match(popup.url(), /#javsp_import=TOKEN-javlibrary_top-monthly/, `${name} forwards the one-time token`);
-    await popup.close();
+    await page.getByText('扩展已打开来源站榜单页', { exact: false }).waitFor();
     assert.deepEqual(state.lastRequest, { source: 'javlibrary_top', period: 'monthly' });
+    const bridgeRequest = (await page.evaluate(() => window.__javspBridgeRequests)).at(-1);
+    assert.equal(bridgeRequest.source, 'javlibrary_top');
+    assert.equal(bridgeRequest.period, 'monthly');
+    assert.equal(bridgeRequest.token, 'TOKEN-javlibrary_top-monthly');
+    assert.equal(page.url().includes(bridgeRequest.token), false, `${name} keeps the token out of the JavSP URL`);
     await page.getByText('回传成功', { exact: false }).waitFor({ timeout: 15000 });
     await page.getByText('浏览器回传的月榜作品', { exact: true }).waitFor();
     await page.getByText(/浏览器导入 · \d/).waitFor();
@@ -156,13 +161,12 @@ async function verify(browser, server, name, viewport) {
     await page.getByText('OLD-ALL', { exact: true }).waitFor();
     assert.equal(await page.getByText('浏览器回传的月榜作品', { exact: true }).count(), 0,
       `${name} keeps monthly and total separate`);
-    const totalPopupPromise = page.waitForEvent('popup');
     await page.getByRole('button', { name: '浏览器刷新', exact: true }).click();
-    const totalPopup = await totalPopupPromise;
-    await totalPopup.waitForURL(/f101w\.com/, { timeout: 10000 });
-    assert.match(totalPopup.url(), /#javsp_import=TOKEN-javlibrary_top-all/);
-    await totalPopup.close();
+    await page.getByText('扩展已打开来源站榜单页', { exact: false }).waitFor();
     assert.deepEqual(state.lastRequest, { source: 'javlibrary_top', period: 'all' });
+    const totalBridgeRequest = (await page.evaluate(() => window.__javspBridgeRequests)).at(-1);
+    assert.equal(totalBridgeRequest.period, 'all');
+    assert.equal(page.url().includes(totalBridgeRequest.token), false, `${name} keeps the total token out of the JavSP URL`);
     await page.getByText('浏览器回传请求已过期', { exact: false }).waitFor();
     assert.equal(await page.getByText('OLD-ALL', { exact: true }).count(), 1, `${name} keeps the old total board after expiry`);
     await page.screenshot({ path: path.join(shots, `${name}-total-expired.png`), animations: 'disabled' });

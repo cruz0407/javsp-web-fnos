@@ -17,25 +17,8 @@
   const boards = {'vl_bestrated.php': 'javlibrary_top', 'vl_mostwanted.php': 'javlibrary_wanted'};
   const modes = {1: 'monthly', 2: 'all'};
 
-  function importToken() {
-    const params = new URLSearchParams(location.hash.replace(/^#/, ''));
-    return params.get('javsp_import') || '';
-  }
-
-  function rankingIdentity() {
-    const file = location.pathname.replace(/\/+$/, '').split('/').pop();
-    const source = boards[file];
-    if (!source) return {error: '当前页面不是受支持的 JavLibrary 榜单（高评价 / 最想要）。'};
-    const params = new URLSearchParams(location.search);
-    const period = modes[params.get('mode') || ''];
-    if (!period) {
-      return {source, error: '无法从地址识别月榜或总榜（需要 mode=1 或 mode=2）。请从 JavSP「发现 → 榜单」点击「浏览器刷新」打开对应页面。'};
-    }
-    const page = params.get('page');
-    if (page && page !== '1') {
-      return {source, period, error: '当前不是榜单第一页。请在原站返回第一页后再回传，避免只导入部分排名。'};
-    }
-    return {source, period, page_url: location.origin + location.pathname + location.search};
+  function rankingPageUrl() {
+    return location.origin + location.pathname + location.search;
   }
 
   function rankingCards() {
@@ -43,8 +26,12 @@
   }
 
   function scanRanking() {
-    const identity = rankingIdentity();
-    if (identity.error) return {...identity, token: importToken(), items: []};
+    const file = location.pathname.replace(/\/+$/, '').split('/').pop();
+    if (!boards[file]) return {error: '当前页面不是受支持的 JavLibrary 榜单（高评价 / 最想要）。', items: []};
+    const period = modes[new URLSearchParams(location.search).get('mode') || ''];
+    if (!period) return {error: '无法从地址识别月榜或总榜（需要 mode=1 或 mode=2）。', items: []};
+    const page = new URLSearchParams(location.search).get('page');
+    if (page && page !== '1') return {error: '当前不是榜单第一页。请在原站返回第一页后再回传。', items: []};
     const items = rankingCards().map((card, index) => {
       const image = card.querySelector('img');
       const link = card.querySelector('a[href]');
@@ -57,18 +44,27 @@
       };
     });
     if (items.length < 20) {
-      return {...identity, token: importToken(), items, error: `当前页仅识别到 ${items.length} 条榜单，少于 20 条；请确认页面已完整加载。`};
+      return {items, error: `当前页仅识别到 ${items.length} 条榜单，少于 20 条；请确认页面已完整加载。`};
     }
     const missing = items.findIndex(item => !item.code);
     if (missing !== -1) {
-      return {...identity, token: importToken(), items, error: `第 ${missing + 1} 条缺少番号，可能页面结构变化；为避免导入错误榜单，已停止回传。`};
+      return {items, error: `第 ${missing + 1} 条缺少番号，可能页面结构变化；为避免导入错误榜单，已停止回传。`};
     }
-    return {...identity, token: importToken(), items};
+    return {items};
   }
 
-  function addRankingPanel() {
-    const token = importToken();
-    if (!token) return;
+  function setFeedback(feedback, message) {
+    if (feedback.textContent !== message) feedback.textContent = message;
+  }
+
+  async function addRankingPanel() {
+    let state;
+    try {
+      state = await chrome.runtime.sendMessage({type: 'javsp-ranking-state'});
+    } catch {
+      return;
+    }
+    if (!state || state.error || (!state.pending && !state.mismatch && !state.expired)) return;
     const panel = document.createElement('section');
     panel.className = 'javsp-ranking';
     panel.setAttribute('role', 'dialog');
@@ -85,20 +81,36 @@
     panel.append(title, meta, button, feedback);
     document.body.append(panel);
 
+    const expected = state.pending
+      ? `${sourceNames[state.source] || state.source} · ${periodNames[state.period] || state.period}`
+      : `${sourceNames[state.expected_source] || state.expected_source} · ${periodNames[state.expected_period] || state.expected_period}`;
+    if (state.expired) {
+      meta.textContent = `${expected}：导入请求已过期。`;
+      button.disabled = true;
+      setFeedback(feedback, '未回传，JavSP 现有榜单不会被修改。请回到 JavSP 重新点击「浏览器刷新」。');
+      return;
+    }
+    if (state.mismatch) {
+      const actual = `${sourceNames[state.actual_source] || state.actual_source} · ${periodNames[state.actual_period] || state.actual_period}`;
+      meta.textContent = `导入请求为 ${expected}，当前页为 ${actual}。`;
+      button.disabled = true;
+      setFeedback(feedback, '周期不一致，未回传；JavSP 现有榜单不会被修改。');
+      return;
+    }
+
     let sending = false;
     function refresh() {
       if (sending) return;
       const data = scanRanking();
-      const label = data.source ? `${sourceNames[data.source] || data.source}${data.period ? ' · ' + periodNames[data.period] : ''}` : '榜单页面';
       if (data.error) {
-        meta.textContent = `${label}：${data.error}`;
+        meta.textContent = `${expected}：${data.error}`;
         button.disabled = true;
-        feedback.textContent = '未回传，JavSP 现有榜单不会被修改。';
+        setFeedback(feedback, '未回传，JavSP 现有榜单不会被修改。');
         return;
       }
-      meta.textContent = `${label} · 第 1 页 ${data.items.length} 条。核对后在原站完成人机验证，再点击回传。`;
+      meta.textContent = `${expected} · 第 1 页 ${data.items.length} 条。核对后在原站完成人机验证，再点击回传。`;
       button.disabled = false;
-      feedback.textContent = '';
+      setFeedback(feedback, '');
     }
     button.addEventListener('click', async () => {
       const current = scanRanking();
@@ -108,19 +120,20 @@
       }
       sending = true;
       button.disabled = true;
-      feedback.textContent = '正在回传当前页排名（不包含 Cookie）…';
+      setFeedback(feedback, '正在回传当前页排名（不包含 Cookie 或导入令牌）…');
       const result = await request({
-        type: 'ranking-import',
-        payload: {token, source: current.source, period: current.period, page_url: current.page_url, items: current.items},
+        type: 'javsp-ranking-upload',
+        items: current.items,
+        page_url: rankingPageUrl(),
       });
       if (result.error) {
         sending = false;
-        feedback.textContent = `回传失败：${result.error}`;
+        setFeedback(feedback, `回传失败：${result.error}`);
         button.disabled = false;
         return;
       }
       button.textContent = '回传成功';
-      feedback.textContent = `已回传 ${result.count} 条${periodNames[current.period] || ''}排名。回到 JavSP 榜单页即可看到更新。`;
+      setFeedback(feedback, `已回传 ${result.count} 条${periodNames[state.period] || ''}排名。回到 JavSP 榜单页即可看到更新。`);
     });
     let refreshTimer;
     new MutationObserver(() => {

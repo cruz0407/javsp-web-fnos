@@ -10,6 +10,32 @@ import './Explore.css';
 
 const periods: Record<string, string> = { daily: '日榜', weekly: '周榜', monthly: '月榜', all: '总榜', '': '单期' };
 const dateTime = (value: string | null) => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '尚未更新';
+const bridgeChannel = 'javsp-ranking-extension';
+
+/** The token crosses only page → isolated bridge → extension background. */
+function registerWithExtension(value: RankingImportRequest) {
+  return new Promise<void>((resolve, reject) => {
+    const id = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
+    const timer = window.setTimeout(() => {
+      window.removeEventListener('message', listener);
+      reject(new Error('未检测到 JavSP 浏览器扩展。请安装或启用扩展，在扩展选项中保存 NAS 地址后刷新本页。'));
+    }, 5000);
+    function listener(event: MessageEvent) {
+      if (event.source !== window || event.origin !== location.origin) return;
+      const data = event.data as { channel?: string; type?: string; id?: string; ok?: boolean; error?: string };
+      if (!data || data.channel !== bridgeChannel || data.type !== 'ack' || data.id !== id) return;
+      clearTimeout(timer);
+      window.removeEventListener('message', listener);
+      if (data.ok) resolve();
+      else reject(new Error(data.error || '扩展未能打开来源站榜单页'));
+    }
+    window.addEventListener('message', listener);
+    window.postMessage({
+      channel: bridgeChannel, type: 'register', id,
+      request: { token: value.token, source: value.source, period: value.period, expires_at: value.expires_at },
+    }, location.origin);
+  });
+}
 
 function Section({ name, items }: { name: string; items: CatalogFilm[] }) {
   const cards = items.map(item => <CatalogCard key={item.code} item={item} fanart />);
@@ -42,51 +68,42 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
   const query = useApi<Ranking>(path);
   const cache = useQueryClient();
   const refresh = useMutation({ mutationFn: () => request<Ranking>(`${path}&refresh=true`), onSuccess: value => cache.setQueryData([path], value) });
-  const [importRequest, setImportRequest] = useState<RankingImportRequest>();
+  const [requestId, setRequestId] = useState('');
   const [opening, setOpening] = useState(false);
   const [notice, setNotice] = useState('');
-  const [manualUrl, setManualUrl] = useState('');
   const importable = source.startsWith('javlibrary_') && ['monthly', 'all'].includes(period);
   const importStatus = useApi<RankingImportStatus>(
-    importRequest ? `/api/discovery/rankings/import-requests/${encodeURIComponent(importRequest.token)}` : null,
+    requestId ? `/api/discovery/rankings/import-status/${encodeURIComponent(requestId)}` : null,
     value => value?.state === 'pending' ? 3000 : false,
   );
 
   useEffect(() => {
-    if (!importRequest || !importStatus.data) return;
+    if (!requestId || !importStatus.data) return;
     if (importStatus.data.state === 'used') {
-      setImportRequest(undefined);
+      setRequestId('');
       setNotice(`浏览器回传成功，已更新 ${sourceName} · ${label} 榜单。`);
       void cache.invalidateQueries({ queryKey: [path] });
     } else if (importStatus.data.state === 'expired') {
-      setImportRequest(undefined);
+      setRequestId('');
       setNotice('浏览器回传请求已过期，旧榜单保持不变。请重新点击「浏览器刷新」。');
     }
-  }, [cache, importRequest, importStatus.data, label, path, sourceName]);
+  }, [cache, importStatus.data, label, path, requestId, sourceName]);
 
   useEffect(() => {
     if (!importStatus.isError) return;
-    setImportRequest(undefined);
+    setRequestId('');
     setNotice(`无法确认浏览器回传状态：${errorMessage(importStatus.error)}。旧榜单保持不变，可重新发起。`);
   }, [importStatus.error, importStatus.isError]);
 
   async function browserRefresh() {
     setNotice('');
-    setManualUrl('');
     setOpening(true);
-    const win = window.open('', '_blank');
-    if (win) win.opener = null;
     try {
       const value = await post<RankingImportRequest>('/api/discovery/rankings/import-requests', { source, period });
-      setImportRequest(value);
-      setNotice(`已创建 5 分钟一次性回传请求。请在新页面完成人机验证，再点击右下角「回传当前榜单到 JavSP」；回到本页会自动刷新。`);
-      if (win && !win.closed) win.location.replace(value.page_url);
-      else {
-        setManualUrl(value.page_url);
-        setNotice('浏览器拦截了新窗口。请手动打开下方榜单链接完成验证与回传；回到本页会自动刷新。');
-      }
+      await registerWithExtension(value);
+      setRequestId(value.request_id);
+      setNotice('扩展已打开来源站榜单页。请在新页面完成人机验证，再点击右下角「回传当前榜单到 JavSP」；回到本页会自动刷新。');
     } catch (error) {
-      win?.close();
       setNotice(errorMessage(error));
     } finally {
       setOpening(false);
@@ -97,13 +114,11 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
   return <>
     <div className="actions rank-actions">{update}
       {importable && <Button onClick={browserRefresh} disabled={opening}>
-        <Globe size={16} aria-hidden />{opening ? '准备中…' : importRequest ? '重新打开榜单' : '浏览器刷新'}
+        <Globe size={16} aria-hidden />{opening ? '准备中…' : requestId ? '重新打开榜单' : '浏览器刷新'}
       </Button>}
     </div>
     {refresh.isError && <p className="error-text" role="alert">{errorMessage(refresh.error)}</p>}
-    {notice && <div className="notice info" role="status">
-      <span>{notice}</span>{manualUrl && <a href={manualUrl} target="_blank" rel="noreferrer">打开榜单页 ↗</a>}
-    </div>}
+    {notice && <div className="notice info" role="status"><span>{notice}</span></div>}
     {!query.data ? query.isError
       ? <State mode="error" title="榜单加载失败" detail={`${sourceName} · ${label}：${errorMessage(query.error)}。当前没有可用的旧榜单缓存，请稍后重试。`}>
         <Button onClick={() => refresh.mutate()}>重试</Button>

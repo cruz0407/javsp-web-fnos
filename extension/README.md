@@ -5,7 +5,7 @@
 1. 将本仓库的 `extension/` 目录保留在本地。Chrome 打开 `chrome://extensions`，Edge 打开 `edge://extensions`，开启「开发者模式」。
 2. 选择「加载已解压的扩展」，选中 `extension/` 目录。浏览器会读取 `manifest.json`（Manifest V3）。
 3. 点击扩展图标，填写 JavSP 根地址，例如 `https://nas.example:8090`。点击「授权并保存」，仅授权该 NAS 主机。使用「打开 JavSP 登录」，在同一浏览器配置文件中登录 JavSP。
-4. 刷新 JavDB 或 JavLibrary 页面后生效。
+4. 刷新 JavSP 页面后扩展会注入 JavSP 桥接脚本；刷新 JavDB 或 JavLibrary 页面后内容脚本生效。
 
 扩展声明访问 `javdb.com`、`f101w.com`、`javlibrary.com`，另按需请求所配 NAS 的主机权限。扩展只保存 NAS 根地址，由后台请求使用浏览器管理的 JavSP 登录 Cookie。
 
@@ -19,18 +19,20 @@
 
 JavSP「发现 → 榜单」选择 `JavLibrary · 高评价` 或 `JavLibrary · 最想要`，周期选择月榜或总榜，点击「浏览器刷新」：
 
-1. JavSP 创建一次性、短期的导入请求（默认 5 分钟），并打开对应 `f101w.com` / `javlibrary.com` 榜单第一页；请求令牌只放在页面地址的 `#javsp_import=` 片段中，不发送给来源站，也不读取或上传整页 Cookie。
-2. 在来源站完成人机验证。扩展不会绕过验证，也不自动上传；页面右下角出现「JavSP 榜单回传」面板后才可操作。
-3. 面板显示识别到的来源、周期和条目数。用户核对后点击「回传当前榜单到 JavSP」，扩展才提取当前页番号、标题、原站链接和封面并按原顺序回传。
-4. JavSP 校验登录会话、请求令牌未过期/未使用、来源域名、榜单路径、月/总周期、第一页、条目数量/格式/顺序后，替换对应 `source + period` 的榜单缓存；回到 JavSP 榜单页会自动轮询并显示新排名和导入时间。
-5. 验证未完成、回传失败、令牌过期、重复使用、周期不符或权限不足时，JavSP 保留上次成功的旧榜和最后成功数据，不清空缓存；面板会显示具体失败原因。
+1. JavSP 创建一次性、短期的导入请求（默认 5 分钟）。JavSP 页面通过桥接 content script 把 token/source/period 交给扩展 background；token 不写入来源站 URL、Referer 或页面存储。
+2. 扩展 background 保存 token（仅受信任扩展上下文可读的 `storage.session`），并打开干净的 `f101w.com` / `javlibrary.com` 榜单第一页。
+3. 在来源站完成人机验证。扩展不会绕过验证，也不自动上传；页面右下角出现「JavSP 榜单回传」面板后才可操作。来源站 content script 不读取 token，只提取当前页可见番号、标题、原站链接和封面。
+4. 用户点击面板后，content 把条目提交给 background；background 校验发起标签页的源站域名、周期和条目数量，再用 token 直接 POST JavSP。
+5. JavSP 校验登录会话、请求令牌未过期/未使用、来源域名、榜单路径、月/总周期、第一页、条目数量/格式/顺序后，替换对应 `source + period` 的榜单缓存；回到 JavSP 榜单页会自动轮询并显示新排名和导入时间。
+6. 验证未完成、回传失败、令牌过期、重复使用、周期不符或权限不足时，JavSP 保留上次成功的旧榜和最后成功数据，不清空缓存；面板会显示具体失败原因。
 
 月榜与总榜、`高评价` 与 `最想要` 使用独立缓存键，互不覆盖。导入条目沿用现有已入库匹配、封面和影片跳转逻辑。
 
 ## 限制
 
 - 真实 JavLibrary 站点的人机验证必须由用户在浏览器中完成；本扩展不自动验证，也不读取验证码。
-- 导入请求保存在 JavSP 进程内存中，服务重启后需要重新点击「浏览器刷新」。
+- 导入请求保存在 JavSP 进程内存与扩展 `storage.session` 中；JavSP 页面刷新/关闭或扩展重启后需要重新点击「浏览器刷新」。
+- 扩展只允许在已配置并授权的 JavSP 页面发起浏览器刷新；来源站标签页和页面脚本无法读取导入 token。
 - 建议通过 HTTPS 使用扩展。自签名证书需要先在浏览器中建立信任。
 
 JavBoss 上游公开仓库标注 GPL-3.0。本扩展仅参考该项目 README 描述的交互，代码、样式和资源独立实现。[JavBoss 上游](https://github.com/Solr159/JavBoss)

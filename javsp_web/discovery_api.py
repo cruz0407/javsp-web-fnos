@@ -76,10 +76,16 @@ class RankingImportBody(BaseModel):
     items: list[RankingImportItem] = Field(min_length=1, max_length=200)
 
 
+class RankingImportCancel(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    token: str = Field(min_length=20, max_length=200)
+
+
 RANKING_IMPORT_TTL = 300
 RANKING_IMPORT_MIN_ITEMS = 20
 _RANKING_IMPORT_MAX = 512
 _ranking_imports: dict[str, dict[str, Any]] = {}
+_ranking_import_ids: dict[str, str] = {}
 _ranking_import_lock = threading.Lock()
 
 
@@ -264,14 +270,20 @@ def _ranking_session_digest(cookie):
     return hashlib.sha256(cookie.encode()).digest()
 
 
+def _drop_ranking_import(token):
+    record = _ranking_imports.pop(token, None)
+    if record:
+        _ranking_import_ids.pop(record.get('request_id'), None)
+
+
 def _prune_ranking_imports(now):
     for token, record in list(_ranking_imports.items()):
         expiry = max(record['expires_at'], record.get('used_at') or 0) + 3600
         if expiry <= now:
-            _ranking_imports.pop(token, None)
+            _drop_ranking_import(token)
     while len(_ranking_imports) >= _RANKING_IMPORT_MAX:
         oldest = min(_ranking_imports, key=lambda key: _ranking_imports[key]['created_at'])
-        _ranking_imports.pop(oldest, None)
+        _drop_ranking_import(oldest)
 
 
 def _import_page_url(source, period, value):
@@ -323,34 +335,52 @@ def create_ranking_import_request(body: RankingImportRequest, request: Request, 
     _require_editor(user)
     cookie = _ranking_session_cookie(request)
     token = secrets.token_urlsafe(32)
+    request_id = secrets.token_urlsafe(16)
     now = time.time()
     page_url = ranking_page_url(body.source, body.period, 1)
     with _ranking_import_lock:
         _prune_ranking_imports(now)
-        _ranking_imports[token] = {'source': body.source, 'period': body.period, 'session': _ranking_session_digest(cookie),
+        _ranking_imports[token] = {'request_id': request_id, 'source': body.source, 'period': body.period,
+                                   'session': _ranking_session_digest(cookie),
                                    'username': user['username'], 'created_at': now,
                                    'expires_at': now + RANKING_IMPORT_TTL, 'used_at': None,
                                    'imported_at': None, 'count': 0}
+        _ranking_import_ids[request_id] = token
     response.headers['Cache-Control'] = 'no-store'
-    return {'token': token, 'source': body.source, 'period': body.period, 'source_url': page_url,
-            'page_url': page_url + '#javsp_import=' + token, 'expires_at': utc_time(now + RANKING_IMPORT_TTL),
+    return {'token': token, 'request_id': request_id, 'source': body.source, 'period': body.period,
+            'source_url': page_url, 'expires_at': utc_time(now + RANKING_IMPORT_TTL),
             'ttl_seconds': RANKING_IMPORT_TTL}
 
 
-@router.get('/api/discovery/rankings/import-requests/{token}')
-def ranking_import_status(token: str, request: Request, response: Response,
+@router.post('/api/discovery/rankings/import-cancel')
+def cancel_ranking_import(body: RankingImportCancel, request: Request, response: Response,
+                          user: dict = Depends(current_user)):
+    _require_editor(user)
+    cookie = _ranking_session_cookie(request)
+    digest = _ranking_session_digest(cookie)
+    with _ranking_import_lock:
+        record = _ranking_imports.get(body.token)
+        if record and secrets.compare_digest(record['session'], digest):
+            _drop_ranking_import(body.token)
+    response.headers['Cache-Control'] = 'no-store'
+    return {'ok': True}
+
+
+@router.get('/api/discovery/rankings/import-status/{request_id}')
+def ranking_import_status(request_id: str, request: Request, response: Response,
                           user: dict = Depends(current_user)):
     _require_editor(user)
     cookie = _ranking_session_cookie(request)
     now = time.time()
     with _ranking_import_lock:
-        record = _ranking_imports.get(token) if len(token) <= 200 else None
+        token = _ranking_import_ids.get(request_id) if len(request_id) <= 200 else None
+        record = _ranking_imports.get(token) if token else None
         if not record or not secrets.compare_digest(record['session'], _ranking_session_digest(cookie)):
             raise HTTPException(404, '导入请求不存在或不属于当前登录')
         state = 'used' if record['used_at'] else 'expired' if record['expires_at'] <= now else 'pending'
-        payload = {'state': state, 'source': record['source'], 'period': record['period'],
-                   'expires_at': utc_time(record['expires_at']), 'count': record['count'],
-                   'imported_at': record['imported_at']}
+        payload = {'request_id': request_id, 'state': state, 'source': record['source'],
+                   'period': record['period'], 'expires_at': utc_time(record['expires_at']),
+                   'count': record['count'], 'imported_at': record['imported_at']}
     response.headers['Cache-Control'] = 'no-store'
     return payload
 

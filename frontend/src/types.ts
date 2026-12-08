@@ -79,11 +79,11 @@ export type Ranking = {
   ttl_seconds?: number; stale: boolean; error: string | null; items: CatalogFilm[];
 };
 export type RankingImportRequest = {
-  token: string; source: RankSource; period: Period; source_url: string; page_url: string;
+  token: string; request_id: string; source: RankSource; period: Period; source_url: string;
   expires_at: string; ttl_seconds: number;
 };
 export type RankingImportStatus = {
-  state: 'pending' | 'used' | 'expired'; source: RankSource; period: Period;
+  request_id: string; state: 'pending' | 'used' | 'expired'; source: RankSource; period: Period;
   expires_at: string; count: number; imported_at: string | null;
 };
 export type Subscription = {

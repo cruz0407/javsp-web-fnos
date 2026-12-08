@@ -71,6 +71,12 @@ class RankingImportTest(unittest.TestCase):
     def stored(self):
         return json.loads(self.cache_file.read_text(encoding='utf8'))
 
+    def status(self, created):
+        return self.client.get('/api/discovery/rankings/import-status/' + created['request_id'])
+
+    def cancel(self, created):
+        return self.client.post('/api/discovery/rankings/import-cancel', json={'token': created['token']})
+
     def test_editor_creates_short_lived_request_and_import_updates_only_that_board(self):
         self.assertEqual(self.client.post('/api/discovery/rankings/import-requests',
                                           json={'source': 'javlibrary_top', 'period': 'monthly'}).status_code, 401)
@@ -81,15 +87,16 @@ class RankingImportTest(unittest.TestCase):
         self.assertEqual(self.request(token=self.editor).status_code, 201)
         created = self.request(token=self.editor).json()
         self.assertEqual((created['source'], created['period']), ('javlibrary_top', 'monthly'))
-        self.assertIn('#javsp_import=' + created['token'], created['page_url'])
+        self.assertNotIn('page_url', created)
+        self.assertNotIn(created['token'], created['source_url'])
         self.assertEqual(created['ttl_seconds'], discovery_api.RANKING_IMPORT_TTL)
 
-        status = self.client.get('/api/discovery/rankings/import-requests/' + created['token'])
+        status = self.status(created)
         self.assertEqual(status.status_code, 200)
         self.assertEqual(status.json()['state'], 'pending')
 
         imported = self.client.post('/api/discovery/rankings/import',
-                                    json=self.body(created['token'], page_url=created['page_url']))
+                                    json=self.body(created['token'], page_url=created['source_url']))
         self.assertEqual(imported.status_code, 200, imported.text)
         payload = imported.json()
         self.assertEqual((payload['source'], payload['period'], payload['count']),
@@ -110,25 +117,39 @@ class RankingImportTest(unittest.TestCase):
         self.assertEqual(chart['import_origin'], 'browser')
         self.assertEqual(chart['imported_at'], payload['imported_at'])
 
-        status = self.client.get('/api/discovery/rankings/import-requests/' + created['token']).json()
+        status = self.status(created).json()
         self.assertEqual((status['state'], status['count'], status['imported_at']),
                          ('used', 25, payload['imported_at']))
         snapshot = self.cache_file.read_bytes()
         replay = self.client.post('/api/discovery/rankings/import',
-                                  json=self.body(created['token'], page_url=created['page_url']))
+                                  json=self.body(created['token'], page_url=created['source_url']))
         self.assertEqual(replay.status_code, 410)
         self.assertEqual(self.cache_file.read_bytes(), snapshot)
+
+    def test_cancel_requires_the_creating_session_and_invalidates_the_token(self):
+        self.sign_in(self.editor)
+        created = self.request().json()
+        self.sign_in(self.admin)
+        self.assertEqual(self.cancel(created).status_code, 200)
+        self.sign_in(self.editor)
+        self.assertEqual(self.status(created).status_code, 200)
+        self.assertEqual(self.cancel(created).status_code, 200)
+        self.assertEqual(self.status(created).status_code, 404)
+        self.assertEqual(self.client.post('/api/discovery/rankings/import',
+                                          json=self.body(created['token'], page_url=created['source_url']))
+                         .status_code, 404)
+        self.assertEqual(self.cache_file.exists(), False)
 
     def test_month_and_total_do_not_overwrite_each_other(self):
         self.sign_in(self.editor)
         monthly = self.request(period='monthly').json()
         total = self.request(source='javlibrary_wanted', period='all').json()
         self.assertEqual(self.client.post('/api/discovery/rankings/import',
-                                          json=self.body(monthly['token'], page_url=monthly['page_url'],
+                                          json=self.body(monthly['token'], page_url=monthly['source_url'],
                                                          rows=items('MON'))).status_code, 200)
         self.assertEqual(self.client.post('/api/discovery/rankings/import',
                                           json=self.body(total['token'], source='javlibrary_wanted',
-                                                         period='all', page_url=total['page_url'],
+                                                         period='all', page_url=total['source_url'],
                                                          rows=items('ALL'))).status_code, 200)
         stored = self.stored()
         self.assertEqual(set(stored), {'javlibrary_top:monthly', 'javlibrary_wanted:all'})
@@ -158,11 +179,11 @@ class RankingImportTest(unittest.TestCase):
                 response = self.client.post('/api/discovery/rankings/import', json=payload)
                 self.assertEqual(response.status_code, 422, response.text)
                 self.assertEqual(self.cache_file.read_bytes(), snapshot)
-        status = self.client.get('/api/discovery/rankings/import-requests/' + token).json()
+        status = self.status(created).json()
         self.assertEqual(status['state'], 'pending')
         self.assertEqual(self.rankings.get('javlibrary_top', 'monthly')['imported_at'], old['imported_at'])
         self.assertEqual(self.client.post('/api/discovery/rankings/import',
-                                          json=self.body(token, page_url=created['page_url'])).status_code, 200)
+                                          json=self.body(token, page_url=created['source_url'])).status_code, 200)
 
     def test_expired_unknown_and_other_session_tokens_are_rejected_without_cache_change(self):
         self.rankings.import_items('javlibrary_top', 'monthly', items('OLD'), url='https://www.f101w.com/cn/old')
@@ -172,17 +193,16 @@ class RankingImportTest(unittest.TestCase):
         with discovery_api._ranking_import_lock:
             discovery_api._ranking_imports[created['token']]['expires_at'] = time.time() - 1
         expired = self.client.post('/api/discovery/rankings/import',
-                                   json=self.body(created['token'], page_url=created['page_url']))
+                                   json=self.body(created['token'], page_url=created['source_url']))
         self.assertEqual(expired.status_code, 410)
         self.assertEqual(self.cache_file.read_bytes(), snapshot)
-        self.assertEqual(self.client.get('/api/discovery/rankings/import-requests/' + created['token'])
-                         .json()['state'], 'expired')
+        self.assertEqual(self.status(created).json()['state'], 'expired')
 
         self.sign_in(self.admin)
         fresh = self.request(token=self.admin).json()
         self.sign_in(self.editor)
         other_session = self.client.post('/api/discovery/rankings/import',
-                                         json=self.body(fresh['token'], page_url=fresh['page_url']))
+                                         json=self.body(fresh['token'], page_url=fresh['source_url']))
         self.assertEqual(other_session.status_code, 404)
         self.assertEqual(self.client.post('/api/discovery/rankings/import',
                                           json=self.body('x' * 43)).status_code, 404)
@@ -207,16 +227,15 @@ class RankingImportTest(unittest.TestCase):
         ]
         for rows in bad:
             response = self.client.post('/api/discovery/rankings/import',
-                                        json=self.body(created['token'], page_url=created['page_url'], rows=rows))
+                                        json=self.body(created['token'], page_url=created['source_url'], rows=rows))
             self.assertEqual(response.status_code, 422, response.text)
             self.assertEqual(self.cache_file.read_bytes(), snapshot)
 
         self.sign_in(self.viewer)
         denied = self.client.post('/api/discovery/rankings/import',
-                                  json=self.body(created['token'], page_url=created['page_url']))
+                                  json=self.body(created['token'], page_url=created['source_url']))
         self.assertEqual(denied.status_code, 403)
-        self.assertEqual(self.client.get('/api/discovery/rankings/import-requests/' + created['token'])
-                         .status_code, 403)
+        self.assertEqual(self.status(created).status_code, 403)
         self.assertEqual(self.cache_file.read_bytes(), snapshot)
 
     def test_ranking_api_keeps_owned_cover_and_jump_after_import(self):
@@ -224,7 +243,7 @@ class RankingImportTest(unittest.TestCase):
         created = self.request().json()
         rows = items()
         self.assertEqual(self.client.post('/api/discovery/rankings/import',
-                                          json=self.body(created['token'], page_url=created['page_url'],
+                                          json=self.body(created['token'], page_url=created['source_url'],
                                                          rows=rows)).status_code, 200)
         owned = discovery.Inventory([{'id': 'owned-1', 'cover_count': 1,
                                       'progress': {'metadata': {'dvdid': 'ABC-001'}}}])
