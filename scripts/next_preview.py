@@ -108,6 +108,32 @@ def seed(root):
     # Configure the upstream tag rule so one fixture is a collection only by tag.
     collection.save_rules({'tag_names': ['精选合集']})
 
+    # Channel-health fixture: one healthy source, one tripped source, and two
+    # non-fatal outcomes.  Auto probing stays disabled in the preview.
+    from javsp_web import source_health
+
+    source_health.reset_all()
+    for _ in range(2):
+        source_health.note_crawler_event({
+            'stage': 'crawler', 'name': 'javsp.web.avsox', 'status': 'failed',
+            'health_status': 'timeout', 'reason': '探活请求超时（20 秒）',
+        })
+    source_health.note_crawler_event({
+        'stage': 'crawler', 'name': 'javsp.web.jabusfix', 'status': 'success',
+    })
+    source_health.note_crawler_event({
+        'stage': 'crawler', 'name': 'javsp.web.javlib', 'status': 'not_found',
+        'reason': '未找到影片',
+    })
+    source_health.note_crawler_event({
+        'stage': 'crawler', 'name': 'javsp.web.fc2', 'status': 'failed',
+        'health_status': 'invalid_response', 'reason': '页面结构变化，未解析出标题',
+    })
+    source_health.note_crawler_event({
+        'stage': 'crawler', 'name': 'javsp.web.fc2ppvdb', 'status': 'failed',
+        'health_status': 'invalid_response', 'reason': '页面结构变化，未解析出标题',
+    })
+
     newest_base = datetime.fromisoformat('2026-10-01T09:00:00+08:00')
     records = []
     for number, (title, actor, year, bg, accent) in enumerate(preview_films(), 1):
@@ -772,7 +798,8 @@ def main():
         os.environ.update(JAVSP_FNOS_BRIDGE_ENABLED='0', JAVSP_FNOS_AUTO_SYNC_AFTER_SCRAPE='0',
                           JAVSP_FNOS_MEDIA_DIRS=':', JAVSP_FNOS_PATH_MAP='',
                           JAVSP_FNOS_TRIM_DB=str(Path(temp) / 'trimmedia.db'),
-                          JAVSP_FNOS_TRIM_IMG_DIR=str(Path(temp) / 'trim-images'))
+                          JAVSP_FNOS_TRIM_IMG_DIR=str(Path(temp) / 'trim-images'),
+                          JAVSP_WEB_HEALTH_AUTO_PROBE='0')
         from javsp_web import server, storage
         import uvicorn
 

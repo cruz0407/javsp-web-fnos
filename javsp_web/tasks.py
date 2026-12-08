@@ -31,6 +31,7 @@ from .storage import CUSTOM_CRAWLERS_DIR, DATA_DIR, IS_FROZEN, VENDOR_DIR, delet
 from .config_validation import load_base_config, migrate_translation_engines, validate_config_data
 from .crawler_sources import RETIRED_CRAWLERS
 from .scrape_status import is_scraped
+from . import source_health
 from .cookiecloud import CookieCloudError, cookiecloud_summary, get_synced_cookies
 from .timeutils import now_iso
 from .nfo_copy import replace_text as _replace_nfo_text, write_copy_nfo
@@ -380,7 +381,7 @@ def _progress_from_logs(lines: list[str]) -> dict:
                 images["fanart_failures"] = []
             elif stage == "crawler" and event.get("name"):
                 crawler_name = str(event["name"]).removeprefix("javsp.web.")
-                status_labels = {"success": "完成", "failed": "失败", "timeout": "失败", "not_found": "未找到", "duplicate": "重复"}
+                status_labels = {"success": "完成", "failed": "失败", "timeout": "失败", "not_found": "未找到", "duplicate": "重复", "skipped": "已跳过"}
                 if event.get("status") == "retrying":
                     crawlers[crawler_name] = f"重试 {event.get('attempt', 0)}/{event.get('total', '?')}"
                 else:
@@ -2130,6 +2131,15 @@ def _run_task(task: dict) -> None:
         env['JAVSP_BACKFILL'] = json.dumps(task['backfill'])
     # The embedded worker reports structured events; terminal tqdm redraws are disabled.
     env["JAVSP_PROGRESS"] = "1"
+    # Circuit-breaker skips are decided here (the Web process owns health state)
+    # and applied at the crawler boundary without changing any source adapter.
+    skipped_sources = source_health.skipped_sources()
+    env["JAVSP_WEB_SKIP_SOURCES"] = json.dumps(skipped_sources)
+    env["JAVSP_WEB_SKIP_FILE"] = str(source_health.skip_file())
+    if skipped_sources:
+        _logs.setdefault(task["id"], []).append(
+            "渠道熔断/不可用，本次跳过: " + ", ".join(skipped_sources)
+        )
     # Per-process capability: workers can request only their own manual session.
     from .browser_manager import manager as browser_manager
     manual_timeout = 180
@@ -2192,17 +2202,22 @@ def _run_task(task: dict) -> None:
             if len(logs) > _MAX_LOG_LINES:
                 del logs[:-_MAX_LOG_LINES]
             marker = 'JAVSP_PROGRESS '
-            if subtitles_enabled and marker in line and 'subtitle_' in line:
+            event = None
+            if marker in line:
                 try:
                     event = json.loads(line.split(marker, 1)[1])
                 except ValueError:
-                    event = {}
-                if event.get('stage') == 'subtitle_running':
-                    task['subtitle_progress'] = {'status': 'running', 'messages': []}
-                elif event.get('stage') == 'subtitle_media':
-                    subtitle_media.extend(Path(path) for path in event['files'])
-                    _logs[task['id']].extend(event['messages'])
-                    task['subtitle_progress'] = {'status': 'finished', 'messages': event['messages']}
+                    event = None
+            if isinstance(event, dict):
+                if event.get('stage') == 'crawler':
+                    source_health.note_crawler_event(event)
+                if subtitles_enabled and str(event.get('stage', '')).startswith('subtitle_'):
+                    if event.get('stage') == 'subtitle_running':
+                        task['subtitle_progress'] = {'status': 'running', 'messages': []}
+                    elif event.get('stage') == 'subtitle_media':
+                        subtitle_media.extend(Path(path) for path in event['files'])
+                        _logs[task['id']].extend(event['messages'])
+                        task['subtitle_progress'] = {'status': 'finished', 'messages': event['messages']}
             artwork_changed = _capture_task_artwork_event(task, line)
             if artwork_changed or time.monotonic() - last_persist >= 0.5:
                 task["log_tail"] = list(logs)

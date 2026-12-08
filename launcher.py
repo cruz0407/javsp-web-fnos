@@ -42,7 +42,20 @@ def _run_embedded_javsp() -> bool:
     return True
 
 
+def _run_health_probe() -> bool:
+    if "--run-health-probe" not in sys.argv:
+        return False
+    index = sys.argv.index("--run-health-probe")
+    sys.argv = ["javsp_web.health_probe", *sys.argv[index + 1:]]
+    from javsp_web.health_probe import main as probe_main
+
+    probe_main()
+    return True
+
+
 def main() -> None:
+    if _run_health_probe():
+        return
     if _run_embedded_javsp():
         return
     if not _acquire_single_instance():
