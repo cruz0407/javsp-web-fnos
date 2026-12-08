@@ -265,6 +265,39 @@ def seed_library_copy(root):
     })
 
 
+def seed_fc2_local_stills(root):
+    """A real FC2 video record for the local frame-extraction browser test."""
+    import shutil
+    import subprocess
+
+    from javsp_web.task_store import catalog_discovery
+
+    folder = root / 'media' / 'FC2-PPV-1234567'
+    folder.mkdir(parents=True)
+    video = folder / 'FC2-PPV-1234567.mp4'
+    ffmpeg = shutil.which('ffmpeg')
+    if not ffmpeg:
+        raise SystemExit('FC2 local-stills preview requires ffmpeg')
+    subprocess.run([ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
+                    '-i', 'testsrc2=size=640x360:rate=2:duration=90',
+                    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-y', str(video)],
+                   check=True, timeout=120, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    poster = folder / 'poster.jpg'
+    fanart = folder / 'fanart.jpg'
+    artwork(poster, (420, 600), 131, ('#1c3348', '#f0b36b'))
+    artwork(fanart, (1280, 720), 132, ('#1c3348', '#f0b36b'))
+    catalog_discovery({
+        'id': 'indexed-fc2-stills', 'status': 'succeeded', 'task_type': 'scrape',
+        'input_directory': str(video), 'input_files': [str(video)],
+        'title': 'FC2 本地剧照测试', 'name': 'FC2 本地剧照测试', 'file_name': video.name,
+        'created_at': '2026-12-09T09:00:00+08:00', 'cover_count': 1, 'fanart_count': 0,
+        'artwork_override': {'cover': [str(poster)]},
+        'progress': {'metadata': {'dvdid': 'FC2-PPV-1234567', 'title': 'FC2 本地剧照测试',
+                                  'actress': ['测试演员'], 'producer': 'FC2'},
+                     'output': {'save_dir': str(folder), 'poster_file': str(poster), 'fanart_file': str(fanart)}},
+    })
+
+
 def seed_missing_covers(root):
     """Isolated completeness matrix: poster only, fanart only, neither."""
     from javsp_web.storage import load_tasks, save_tasks
@@ -791,6 +824,7 @@ def main():
     parser.add_argument('--task-detail', action='store_true', help='额外生成封面、剧照、来源结果和扫描父任务。')
     parser.add_argument('--library-copy', action='store_true', help='额外生成无任务的历史库影片，供文案保存测试。')
     parser.add_argument('--missing-covers', action='store_true', help='额外生成仅海报、仅横图、无图三类缺图夹具。')
+    parser.add_argument('--fc2-stills', action='store_true', help='额外生成带真实视频的 FC2 记录，供本地抽帧测试。')
     parser.add_argument('--plugins', action='store_true', help='额外生成已挂载插件与插件配置夹具。')
     parser.add_argument('--login-free', action='store_true', help='本地预览免登录；仅用于 127.0.0.1。')
     args = parser.parse_args()
@@ -824,6 +858,8 @@ def main():
             if args.missing_covers:
                 seed_missing_covers(Path(temp))
                 install_media_fixture(Path(temp))
+            if args.fc2_stills:
+                seed_fc2_local_stills(Path(temp))
         preview_sources(Path(temp))
         if args.login_free:
             user = storage.find_user('preview-admin')

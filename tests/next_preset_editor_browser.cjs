@@ -166,6 +166,20 @@ async function verify(browser, live, size, viewport) {
     await scrollTo(page.locator('.preset-crawler-group').first());
     await shot('preset-crawler');
 
+    await page.getByRole('button', { name: '图片与字幕', exact: true }).click();
+    const fc2Stills = page.getByLabel('FC2 本地剧照');
+    await fc2Stills.waitFor();
+    assert.equal(await fc2Stills.isChecked(), false, 'old preset defaults FC2 local stills off');
+    assert.equal(await page.getByLabel('本地剧照张数').inputValue(), '8');
+    await fc2Stills.check();
+    await page.getByLabel('本地剧照张数').fill('6');
+    await page.getByRole('button', { name: '保存预设', exact: true }).click();
+    await page.getByText('预设已保存。').waitFor();
+    const fc2Saved = (await (await request.get(`${live.url}/api/presets`)).json()).find(item => item.id === formId);
+    assert.deepEqual(fc2Saved.form.summarizer.fc2_stills, { enabled: true, count: 6 });
+    await scrollTo(page.locator('.preset-tab-panel'));
+    await shot('preset-fc2-stills');
+
     await page.getByRole('button', { name: '翻译器', exact: true }).click();
     await page.locator('.preset-engine-row').first().waitFor();
     assert.equal(await page.locator('.preset-engine-row').count(), 2);

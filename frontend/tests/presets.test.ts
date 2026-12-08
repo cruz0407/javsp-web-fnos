@@ -39,6 +39,7 @@ function presetValues(): Record<string, any> {
       },
       fanart: { basename_pattern: 'fanart' }, download_subtitles: true,
       extra_fanarts: { enabled: true, scrap_interval: 'PT1.5S' },
+      fc2_stills: { enabled: false, count: 8 },
     },
     translator: { ai_enabled: false, engine: null, translation_engines: [{ name: 'google' }, { name: 'mymemory' }], fields: { title: true, plot: true } },
     copywriting: { fetch: false, translate: false },

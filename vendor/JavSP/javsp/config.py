@@ -238,6 +238,11 @@ class ExtraFanartSummarize(BaseConfig):
     enabled: bool
     scrap_interval: Duration
 
+class FC2LocalStills(BaseConfig):
+    # Opt-in local frame extraction for FC2 only. Existing presets stay disabled.
+    enabled: bool = False
+    count: int = Field(default=8, ge=1, le=24)
+
 class SlimefaceEngine(BaseConfig):
     name: Literal['slimeface']
 
@@ -267,6 +272,7 @@ class Summarizer(BaseConfig):
     cover: CoverSummarize
     fanart: FanartSummarize
     extra_fanarts: ExtraFanartSummarize
+    fc2_stills: FC2LocalStills = Field(default_factory=FC2LocalStills)
     download_subtitles: bool = True
 
 class BaiduTranslateEngine(BaseConfig):

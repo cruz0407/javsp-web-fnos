@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { artworkCount, stillCount, stillPreviewLimit, stillTitle, stepStill, visibleStillCount } from '../src/features/film/stills.ts';
+import { artworkCount, isFc2Film, stillCount, stillPreviewLimit, stillTitle, stepStill, visibleStillCount } from '../src/features/film/stills.ts';
 
 void test('still count ignores missing and invalid values', () => {
   assert.equal(stillCount({ fanart_count: 3 }), 3);
@@ -40,4 +40,13 @@ void test('keyboard navigation clamps at both ends', () => {
   assert.equal(stepStill(1, 3, 1), 2);
   assert.equal(stepStill(2, 3, 1), 2);
   assert.equal(stepStill(2, 0, 1), 0);
+});
+
+
+void test('FC2 detection drives the local-stills entry and rejects other codes', () => {
+  assert.equal(isFc2Film({ title: 'FC2-PPV-1234567 某作品' }), true);
+  assert.equal(isFc2Film({ progress: { metadata: { dvdid: 'FC2-123456' } } }), true);
+  assert.equal(isFc2Film({ input_files: ['/media/FC2-998877.mp4'] }), true);
+  assert.equal(isFc2Film({ title: 'FC2 平台介绍' }), false);
+  assert.equal(isFc2Film({ title: 'ABC-123', progress: { metadata: { dvdid: 'ABC-123' } } }), false);
 });

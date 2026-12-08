@@ -24,3 +24,14 @@ export function stepStill(index: number, total: number, delta: number) {
   if (total <= 0) return 0;
   return Math.min(total - 1, Math.max(0, index + delta));
 }
+
+/** FC2 films are the only ones with a local frame-extraction entry. */
+const fc2Pattern = /FC2[-_ ]*(?:PPV[-_ ]*)?\d{5,9}/i;
+
+export const isFc2Film = (task: Pick<Task, 'progress' | 'title' | 'name' | 'file_name' | 'input_directory' | 'input_files'>) => {
+  const values = [
+    task.progress?.metadata?.dvdid, task.title, task.name, task.file_name, task.input_directory,
+    ...(task.input_files ?? []),
+  ];
+  return values.some(value => typeof value === 'string' && fc2Pattern.test(value));
+};

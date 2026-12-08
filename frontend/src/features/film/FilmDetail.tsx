@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
 import { ArrowLeft, Copy, Play, Star } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { ApiError, errorMessage, httpLink, post, put, taskUrl } from '../../api';
@@ -8,6 +9,7 @@ import { client, useApi } from '../../query';
 import type { ImageSearchVersion, Task } from '../../types';
 import { Artwork, Button, Facts, SyncPanel, artwork, filmRoute, list, metadata, stateLabel, title } from '../../ui';
 import { FilmStills } from './FilmStills';
+import { isFc2Film } from './stills';
 import { FilmCopy } from './FilmCopy';
 import { nfoLabel } from './nfo';
 import './film-detail.css';
@@ -84,6 +86,7 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
   const [copy, setCopy] = useState('');
   const [collectionMessage, setCollectionMessage] = useState('');
   const [collectionBusy, setCollectionBusy] = useState(false);
+  const [stillsMessage, setStillsMessage] = useState('');
   const [managementOpen, setManagementOpen] = useState(false);
   const management = useRef<HTMLDetailsElement | null>(null);
   const folder = task.progress?.output?.save_dir;
@@ -93,6 +96,12 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
   const score = meta.score === undefined || meta.score === null || meta.score === '' ? '' : String(meta.score);
   const duration = elapsed(meta.duration);
   const playback = useApi<{ links: { name: string; url: string; item?: string }[] }>(`${taskUrl(task.id)}/playback`);
+  const localStills = useMutation({
+    mutationFn: () => post<{ message: string }>(`${taskUrl(task.id)}/stills/generate`),
+    onSuccess: data => { setStillsMessage(data.message); void refresh?.(); },
+    onError: error => setStillsMessage(errorMessage(error)),
+  });
+  const canGenerateStills = isFc2Film(task) && task.task_type !== 'media' && task.status === 'succeeded';
   const links = playback.data?.links.flatMap(link => {
     const url = httpLink(link.url);
     return url ? [{ ...link, url }] : [];
@@ -208,6 +217,16 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
             </div>
             {copy && <p role="status">{copy}</p>}
             <Facts values={[['NFO', complete ? nfoLabel(task) : '正在检查…'], ['整理目录', folder]]} />
+            {canGenerateStills && <section className="film-local-stills" aria-label="FC2 本地剧照">
+              <h3>FC2 本地剧照</h3>
+              <p>从本地视频按时长分段抽帧，生成文件与已有剧照并存；重复执行沿用已生成的本地剧照。</p>
+              <div className="film-management-actions">
+                <Button onClick={() => localStills.mutate()} disabled={localStills.isPending}>
+                  {localStills.isPending ? '正在生成…' : '生成本地剧照'}
+                </Button>
+              </div>
+              {stillsMessage && <p role="status" className="film-note">{stillsMessage}</p>}
+            </section>}
             <section className="film-collection" aria-label="合集判定">
               <h3>合集判定</h3>
               <p role="status">
