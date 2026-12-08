@@ -18,6 +18,10 @@ genre_map = GenreMap('data/genre_javbus.csv')
 
 permanent_url = 'https://www.javbus.com'
 
+# 2026-12 实测：不带年龄确认 Cookie 会 302 到 /doc/driver-verify；
+# 携带站点内置的 dv=1 可直接取得详情页和搜索页，无需登录态。
+AGE_COOKIES = {'dv': '1'}
+
 if Cfg().network.proxy_server is not None:
     base_url = permanent_url
 else:
@@ -31,9 +35,10 @@ def create_request(cookies=None):
         'zh-TW,zh;q=0.9,zh-CN;q=0.8,en;q=0.5'
     )
 
-    if cookies is not None:
-        # 沿用你提供的 JavDB 模块中的赋值方式。
-        req.cookies = cookies
+    # dv=1 是年龄确认的固定值；CookieCloud 中同域 Cookie 可覆盖它。
+    req.cookies = dict(AGE_COOKIES)
+    if cookies:
+        req.cookies.update(cookies)
 
     return req
 
@@ -192,14 +197,82 @@ def get_html_wrapper(url, dvdid):
         # 下一轮继续请求最初的影片 URL。
 
 
+def is_detail_page(html):
+    """判断页面是否包含影片标题和信息区域。"""
+    return first(html, f"//div[{class_xpath('container')}][h3 and .//div[{class_xpath('info')}]]") is not None
+
+
+def _normalize_id(value):
+    return re.sub(r'[-_\s]', '', value or '').casefold()
+
+
+def search_movie(dvdid, host=None):
+    """按番号搜索并返回完全匹配的详情页地址。"""
+    host = (host or base_url).rstrip('/')
+    url = f'{host}/search/{dvdid}'
+    html, page_url = get_html_wrapper(url, dvdid)
+
+    # 搜索页有时会直接重定向到唯一的影片详情页。
+    if is_detail_page(html):
+        return page_url
+
+    target = dvdid.strip().casefold()
+    normalized = _normalize_id(dvdid)
+    found = []
+    normalized_url = None
+    for box in html.xpath("//a[contains(@class, 'movie-box')]"):
+        dates = [' '.join(text.split()) for text in box.xpath('.//date/text()')]
+        found.extend(text for text in dates if text)
+        href = box.get('href')
+        if not href:
+            continue
+        if any(text.casefold() == target for text in dates):
+            return urljoin(page_url, href)
+        if normalized_url is None and any(_normalize_id(text) == normalized for text in dates):
+            normalized_url = urljoin(page_url, href)
+    if normalized_url is not None:
+        return normalized_url
+    raise MovieNotFoundError(__name__, dvdid, found)
+
+
 def parse_data(movie: MovieInfo):
     """抓取并解析指定番号的数据，结果更新到 movie。"""
-    url = f'{base_url.rstrip("/")}/{movie.dvdid}'
-    html, page_url = get_html_wrapper(url, movie.dvdid)
+    dvdid = movie.dvdid
+    hosts = [base_url]
+    if base_url.rstrip('/') != permanent_url.rstrip('/'):
+        hosts.append(permanent_url)
+
+    errors = []
+    html = page_url = None
+    for host in hosts:
+        url = f'{host.rstrip("/")}/{dvdid}'
+        try:
+            html, page_url = get_html_wrapper(url, dvdid)
+        except MovieNotFoundError as exc:
+            # 详情页不存在时再按番号搜索；可覆盖番号大小写或站点别名差异。
+            errors.append(exc)
+            try:
+                detail_url = search_movie(dvdid, host)
+                html, page_url = get_html_wrapper(detail_url, dvdid)
+            except CrawlerError as search_exc:
+                errors.append(search_exc)
+                continue
+        except CrawlerError as exc:
+            errors.append(exc)
+            continue
+
+        if is_detail_page(html):
+            break
+        errors.append(WebsiteError(f'JavBus: 页面缺少影片标题或信息区域：{page_url}'))
+        html = None
+
+    if html is None:
+        # 最后一个来源的真实故障优先于前面的“未找到”，便于定位 403/验证页。
+        if errors and not isinstance(errors[-1], MovieNotFoundError):
+            raise errors[-1]
+        raise MovieNotFoundError(__name__, dvdid, errors[-1] if errors else None)
 
     container = first(html, f"//div[{class_xpath('container')}][h3 and .//div[{class_xpath('info')}]]")
-    if container is None:
-        raise WebsiteError(f'JavBus: 页面缺少影片标题或信息区域：{page_url}')
     info = first(container, f".//div[{class_xpath('info')}]")
 
     def field(chinese, english):
@@ -213,7 +286,7 @@ def parse_data(movie: MovieInfo):
     dvdid = field('識別碼:', 'ID:')
     if not dvdid:
         raise WebsiteError(f'JavBus: 详情页缺少番号：{page_url}')
-    if dvdid.casefold() != movie.dvdid.strip().casefold():
+    if _normalize_id(dvdid) != _normalize_id(movie.dvdid):
         raise MovieNotFoundError(__name__, movie.dvdid)
     title = re.sub(r'^' + re.escape(dvdid) + r'(?=\s|$)', '',
                    container.xpath('normalize-space(h3[1])'), count=1, flags=re.I).strip()

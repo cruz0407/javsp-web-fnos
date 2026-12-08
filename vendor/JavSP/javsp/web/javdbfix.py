@@ -16,7 +16,7 @@ from javsp.datatype import MovieInfo, GenreMap
 logger = logging.getLogger(__name__)
 genre_map = GenreMap('data/genre_javdb.csv')
 # 沿用此项目内置 javdb.py 的请求入口。
-permanent_url = 'https://javdb575.com'
+permanent_url = 'https://javdb.com'
 
 
 def select_base_url():
@@ -27,7 +27,6 @@ def select_base_url():
     if (
         parsed.scheme not in ('http', 'https')
         or not parsed.hostname
-        or parsed.hostname.lower() in ('javdb.com', 'www.javdb.com')
     ):
         return permanent_url
     return configured.rstrip('/')
@@ -129,7 +128,7 @@ def get_html_wrapper(url):
             challenge = (
                 response.status_code in (403, 503)
                 or response.headers.get('cf-mitigated', '').lower() == 'challenge'
-                or title.lower().strip().startswith(('just a moment', 'attention required'))
+                or title.lower().strip().startswith(('just a moment', 'attention required', 'redirecting'))
             )
             if challenge:
                 failures.append(

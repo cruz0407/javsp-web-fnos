@@ -5,7 +5,6 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace as NS
 from unittest.mock import patch
 
 import requests
@@ -16,7 +15,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'vendor/JavSP'))
 from javsp.crawler_sources import built_in_paths, load_crawler, migrate_selection
 from javsp.datatype import MovieInfo
-from javsp.web.exceptions import CredentialError, MovieNotFoundError
+from javsp.web.exceptions import CredentialError, MovieNotFoundError, SiteBlocked
+
+
+FIXTURES = ROOT / 'tests/fixtures/site-adapt'
+
+
+def fixture(name):
+    return (FIXTURES / name).read_text(encoding='utf-8')
 
 
 def response(url, value):
@@ -37,6 +43,11 @@ class OfficialCrawlerTests(unittest.TestCase):
         active = set().union(*defaults['crawler']['selection'].values())
         self.assertTrue({'jabusfix', 'javdbfix', 'jav321fix', 'javlib'} <= active)
         self.assertFalse(active & {'airavfix', 'javlibfix', 'javbus', 'javdb', 'jav321', 'airav'})
+        # avsox 搜索页已失效，不再进入新默认；脚本仍保留供旧预设与自定义源使用。
+        self.assertNotIn('avsox', active)
+        self.assertIn('avsox', built_ins)
+        legacy, _ = migrate_selection({'normal': ['avsox']}, built_ins, {}, set())
+        self.assertEqual(legacy, {'normal': ['avsox']})
         old = {'normal': ['javbus', 'javlibfix', 'javlib', 'jabusfix'], 'fc2': ['javlib', 'javlibfix']}
         selected, warnings = migrate_selection(old, built_ins, {}, set())
         self.assertEqual(selected, {'normal': ['jabusfix', 'javlibfix'], 'fc2': ['javlib']})
@@ -45,19 +56,73 @@ class OfficialCrawlerTests(unittest.TestCase):
 
     def test_jabusfix_parses_poster_and_gallery(self):
         mod = load_crawler('jabusfix')
-        markup = '''<html><div class="container"><h3>ABC-001 Test title</h3>
-          <a class="bigImage"><img src="/cover.jpg"></a>
-          <div id="sample-waterfall"><a href="/still.jpg"></a></div>
-          <div class="info"><p><span>識別碼:</span><span>ABC-001</span></p>
-          <p><span>發行日期:</span>2026-01-01</p><p><span>長度:</span>80分鐘</p></div></div></html>'''
+        markup = fixture('javbus-detail.html')
         url = mod.base_url.rstrip('/') + '/ABC-001'
         movie = MovieInfo('ABC-001')
         with patch.object(mod.request, 'get', return_value=response(url, markup)) as fetch:
             mod.parse_data(movie)
         self.assertEqual(fetch.call_count, 1)
-        self.assertEqual(movie.title, 'Test title')
-        self.assertTrue(movie.cover.endswith('/cover.jpg'))
-        self.assertTrue(movie.preview_pics[0].endswith('/still.jpg'))
+        self.assertEqual(movie.title, 'Example title')
+        self.assertEqual(movie.cover, 'https://www.javbus.com/pics/cover/abc_b.jpg')
+        self.assertEqual(movie.preview_pics, ['https://www.javbus.com/pics/sample/abc-1.jpg',
+                                             'https://www.javbus.com/pics/sample/abc-2.jpg'])
+        self.assertEqual((movie.dvdid, movie.publish_date, movie.duration), ('ABC-001', '2026-01-02', '80'))
+        self.assertEqual((movie.genre, movie.actress), (['Drama', 'Uncensored'], ['Actor A', 'Actor B']))
+        self.assertEqual(movie.actress_pics, {'Actor A': 'https://www.javbus.com/pics/actress/a.jpg'})
+        self.assertTrue(movie.uncensored)
+        self.assertEqual((movie.director, movie.producer, movie.publisher, movie.serial),
+                         ('Director A', 'Studio A', 'Label A', 'Series A'))
+
+    def test_jabusfix_uses_age_cookie_and_searches_exact_card_after_404(self):
+        mod = load_crawler('jabusfix')
+        host = mod.permanent_url
+        detail_url = host + '/ABC-001'
+        search_url = host + '/search/ABC-001'
+        movie = MovieInfo('abc-001')
+        with patch.object(mod.request, 'get', side_effect=[
+                response(detail_url, '<html><head><title>404 Page Not Found!</title></head></html>'),
+                response(search_url, fixture('javbus-search.html')),
+                response(detail_url, fixture('javbus-detail.html'))]) as fetch:
+            mod.parse_data(movie)
+        self.assertEqual([call.args[0] for call in fetch.call_args_list],
+                         [host + '/abc-001', host + '/search/abc-001', host + '/ABC-001'])
+        self.assertEqual((movie.dvdid, movie.title), ('ABC-001', 'Example title'))
+        self.assertEqual(mod.create_request().cookies, {'dv': '1'})
+        self.assertEqual(mod.create_request({'age': 'confirmed'}).cookies,
+                         {'dv': '1', 'age': 'confirmed'})
+
+    def test_jabusfix_search_matches_number_without_separator(self):
+        mod = load_crawler('jabusfix')
+        host = mod.permanent_url
+        with patch.object(mod.request, 'get', return_value=response(
+                host + '/search/ABC001', fixture('javbus-search.html'))):
+            self.assertEqual(mod.search_movie('ABC001'), host + '/ABC-001')
+
+    def test_jabusfix_reports_blocked_and_timeout(self):
+        mod = load_crawler('jabusfix')
+        host = mod.permanent_url
+        blocked = requests.Response()
+        blocked.status_code = 403
+        blocked.url = host + '/ABC-001'
+        blocked._content = b'blocked'
+        with patch.object(mod.request, 'get', return_value=blocked), self.assertRaises(SiteBlocked):
+            mod.parse_data(MovieInfo('ABC-001'))
+        with patch.object(mod.request, 'get', side_effect=requests.exceptions.ReadTimeout('timeout')), \
+                self.assertRaises(requests.exceptions.ReadTimeout):
+            mod.parse_data(MovieInfo('ABC-001'))
+
+    def test_jabusfix_falls_back_from_parked_mirror_to_official(self):
+        mod = load_crawler('jabusfix')
+        mirror = 'https://mirror.example.test'
+        parked = '<html><head><title>Redirecting...</title></head><body>Loading</body></html>'
+        with patch.object(mod, 'base_url', mirror), patch.object(mod.request, 'get', side_effect=[
+                response(mirror + '/ABC-001', parked),
+                response(mod.permanent_url + '/ABC-001', fixture('javbus-detail.html'))]) as fetch:
+            movie = MovieInfo('ABC-001')
+            mod.parse_data(movie)
+        self.assertEqual([call.args[0] for call in fetch.call_args_list],
+                         [mirror + '/ABC-001', mod.permanent_url + '/ABC-001'])
+        self.assertEqual(movie.title, 'Example title')
 
     def test_jabusfix_reports_age_confirmation_and_login_without_browser_profiles(self):
         mod = load_crawler('jabusfix')
@@ -88,7 +153,8 @@ class OfficialCrawlerTests(unittest.TestCase):
             _, final_url = mod.get_html_wrapper(url, 'ABC-001')
         self.assertEqual(final_url, url)
         self.assertEqual([call.args[1] for call in fetch.call_args_list], [url, url, url])
-        self.assertEqual([call.kwargs['cookies'] for call in fetch.call_args_list], [{}, rejected, signed_in])
+        self.assertEqual([call.kwargs['cookies'] for call in fetch.call_args_list],
+                         [{'dv': '1'}, {'dv': '1', **rejected}, {'dv': '1', **signed_in}])
 
     def test_jabusfix_selects_cookiecloud_cookies_for_each_mirror_host(self):
         mod = load_crawler('jabusfix')
@@ -104,7 +170,8 @@ class OfficialCrawlerTests(unittest.TestCase):
                 _, final_url = mod.get_html_wrapper(mirror + '/ABC-001', 'ABC-001')
         self.assertEqual(final_url, official + '/ABC-001')
         self.assertEqual([(call.args[1], call.kwargs['cookies']) for call in fetch.call_args_list],
-                         [(mirror + '/ABC-001', {'scope': 'mirror'}), (official + '/ABC-001', {'scope': 'official'})])
+                         [(mirror + '/ABC-001', {'scope': 'mirror', 'dv': '1'}),
+                          (official + '/ABC-001', {'scope': 'official', 'dv': '1'})])
 
     def test_legacy_snapshot_mirror_defaults_preserve_configured_mirrors(self):
         from javsp.config import Cfg, CrawlerID
@@ -113,7 +180,7 @@ class OfficialCrawlerTests(unittest.TestCase):
         payload['network']['proxy_free'] = {'javlib': 'https://library.example.test'}
         parsed = Cfg.model_validate(payload).network.proxy_free
         self.assertEqual(str(parsed[CrawlerID.javbus]), 'https://www.javbus.com/')
-        self.assertEqual(str(parsed[CrawlerID.javdb]), 'https://javdb575.com/')
+        self.assertEqual(str(parsed[CrawlerID.javdb]), 'https://javdb.com/')
         payload['network']['proxy_free']['javbus'] = 'https://custom.example.test'
         self.assertEqual(str(Cfg.model_validate(payload).network.proxy_free[CrawlerID.javbus]), 'https://custom.example.test/')
 
@@ -131,6 +198,27 @@ class OfficialCrawlerTests(unittest.TestCase):
         self.assertEqual([c.args[0].split(host)[1] for c in fetch.call_args_list], ['/search?q=ABC-001', '/v/test'])
         self.assertEqual((movie.title, movie.cover, movie.preview_pics), ('Test title', host + '/cover.jpg', [host + '/still.jpg']))
 
+    def test_javdbfix_skips_parked_mirror_and_uses_next_candidate(self):
+        mod = load_crawler('javdbfix')
+        host = mod.permanent_url
+        parked = '<html><head><title>Redirecting...</title></head><body>Loading</body></html>'
+        search = '<div class="movie-list"><a class="box" href="/v/test"><div class="video-title"><strong>ABC-001</strong> Test title</div></a></div>'
+        detail = '''<html><div class="video-detail"><div class="movie-panel-info"><p><strong>番號:</strong><span>ABC-001</span></p></div>
+          <h2 class="current-title">ABC-001 Test title</h2></div></html>'''
+        movie = MovieInfo('ABC-001')
+        with patch.object(mod, 'base_url', 'https://mirror.example.test'), \
+                patch.object(mod, 'create_request', return_value=mod.request), \
+                patch.object(mod.request, 'get', side_effect=[
+                    response('https://mirror.example.test/search?q=ABC-001', parked),
+                    response('https://mirror.example.test/search?q=ABC-001', parked),
+                    response(host + '/search?q=ABC-001', search),
+                    response(host + '/v/test', detail)]) as fetch:
+            mod.parse_data(movie)
+        self.assertEqual(movie.title, 'Test title')
+        self.assertEqual([call.args[0].split('?')[0] for call in fetch.call_args_list],
+                         ['https://mirror.example.test/search', 'https://mirror.example.test/search',
+                          host + '/search', host + '/v/test'])
+
     def test_javlibfix_accepts_exact_direct_detail_without_optional_fields(self):
         mod = load_crawler('javlibfix')
         detail = '''<div id="rightcolumn"><h3><a>ABC-001 Test title</a></h3>
@@ -141,19 +229,64 @@ class OfficialCrawlerTests(unittest.TestCase):
             mod.parse_data(movie)
         self.assertEqual((movie.title, movie.cover, movie.preview_pics), ('Test title', 'https://cdn.example.test/cover.jpg', None))
 
-    def test_airavfix_keeps_gallery_and_reports_missing_number(self):
+    def test_airavfix_searches_exact_card_then_parses_detail(self):
         mod = load_crawler('airavfix')
-        payload = {'count': 1, 'result': {'barcode': 'ABC-001', 'name': 'Test title', 'description': '',
-                   'tags': [], 'actors': [], 'factories': [], 'publish_date': '2026-01-01',
-                   'img_url': 'https://cdn.example.test/cover.jpg', 'images': ['https://cdn.example.test/still.jpg']}}
-        url = mod.base_url + '/api/video/barcode/ABC-001?lng=zh-TW'
+        host = mod.base_url
         movie = MovieInfo('ABC-001')
-        with patch.object(mod, 'Cfg', return_value=NS(crawler=NS(hardworking=False))), \
-                patch.object(mod.request, 'get', return_value=response(url, payload)):
+        with patch.object(mod.request, 'get', side_effect=[
+                response(host + '/search_result?kw=ABC-001', fixture('airav-search.html')),
+                response(host + '/video?hid=hid-abc', fixture('airav-detail.html'))]) as fetch:
             mod.parse_data(movie)
-        self.assertEqual((movie.title, movie.cover, movie.preview_pics), ('Test title', payload['result']['img_url'], payload['result']['images']))
-        with patch.object(mod.request, 'get', return_value=response(url, {'count': 0})), self.assertRaises(MovieNotFoundError):
+        self.assertEqual([call.args[0] for call in fetch.call_args_list],
+                         [host + '/search_result?kw=ABC-001', host + '/video?hid=hid-abc'])
+        self.assertEqual((movie.dvdid, movie.title, movie.plot), ('ABC-001', 'Example title', 'Example plot'))
+        self.assertEqual(movie.cover, 'https://airav.io/storage/cover/big/hid-abc.jpg')
+        self.assertEqual((movie.publish_date, movie.genre, movie.actress, movie.producer),
+                         ('2026-01-02', ['Drama', 'HD'], ['Actor A'], 'Studio A'))
+        self.assertIsNone(movie.preview_pics)
+
+    def test_airavfix_checks_detail_when_search_cards_have_no_number(self):
+        mod = load_crawler('airavfix')
+        host = mod.base_url
+        search = '<div class="oneVideo"><a href="/video?hid=hid-abc"><h5>Example title</h5></a></div>'
+        with patch.object(mod.request, 'get', side_effect=[
+                response(host + '/search_result?kw=ABC-001', search),
+                response(host + '/video?hid=hid-abc', fixture('airav-detail.html'))]) as fetch:
+            movie = MovieInfo('ABC-001')
+            mod.parse_data(movie)
+        self.assertEqual([call.args[0] for call in fetch.call_args_list],
+                         [host + '/search_result?kw=ABC-001', host + '/video?hid=hid-abc'])
+        self.assertEqual((movie.dvdid, movie.title), ('ABC-001', 'Example title'))
+
+    def test_airavfix_reports_missing_and_blocked(self):
+        mod = load_crawler('airavfix')
+        host = mod.base_url
+        url = host + '/search_result?kw=ABC-001'
+        with patch.object(mod.request, 'get', return_value=response(url, '<html>沒有結果</html>')), \
+                self.assertRaises(MovieNotFoundError):
             mod.parse_data(MovieInfo('ABC-001'))
+        blocked = requests.Response()
+        blocked.status_code = 403
+        blocked.url = url
+        blocked._content = b'blocked'
+        with patch.object(mod.request, 'get', return_value=blocked), self.assertRaises(SiteBlocked):
+            mod.parse_data(MovieInfo('ABC-001'))
+
+    def test_airavfix_leaves_optional_fields_empty(self):
+        mod = load_crawler('airavfix')
+        host = mod.base_url
+        search = '<div class="oneVideo"><a href="/video?hid=hid-abc"><h5>ABC-001 Example</h5></a></div>'
+        detail = ('<div class="video-title"><h1>ABC-001 Example</h1></div>'
+                  '<div class="info-list"><ul><li>番號：<span>ABC-001</span></li></ul></div>')
+        with patch.object(mod.request, 'get', side_effect=[
+                response(host + '/search_result?kw=ABC-001', search),
+                response(host + '/video?hid=hid-abc', detail)]):
+            movie = MovieInfo('ABC-001')
+            mod.parse_data(movie)
+        self.assertEqual((movie.title, movie.cover, movie.plot, movie.publish_date),
+                         ('Example', None, None, None))
+        self.assertEqual((movie.genre, movie.actress, movie.producer, movie.preview_pics),
+                         ([], [], None, None))
 
     def test_jav321fix_parses_confirmed_match_and_skips_foreign_images(self):
         mod = load_crawler('jav321fix')
