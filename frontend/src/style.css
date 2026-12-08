@@ -470,6 +470,8 @@ dialog::backdrop { background: #100c10b5; backdrop-filter: blur(3px); }
   .still-lightbox-actions .button { flex: 1 1 0; }
 }
 /* Channel health: desktop table and mobile card fallback. */
+.health-heading { flex-wrap: wrap; align-items: flex-start; margin-bottom: 14px; }
+.health-heading p { margin-top: 4px; }
 .health-summary { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
 .health-stat { display: grid; gap: 5px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .health-stat span { color: var(--muted); font-size: 12px; }

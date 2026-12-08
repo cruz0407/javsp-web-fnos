@@ -55,7 +55,12 @@ async function verify(browser, live, size, viewport) {
     await heading('影片库').waitFor();
     const nav = page.getByRole('navigation', { name: '主导航' }).first();
     assert.equal(await nav.getByRole('link', { name: '整理与刮削', exact: true }).count(), 1);
-    for (const hidden of ['整理', '刮削', '自动化规则', '资料来源']) assert.equal(await nav.getByRole('link', { name: hidden, exact: true }).count(), 0);
+    for (const hidden of ['整理', '刮削', '自动化规则', '资料来源', '渠道健康']) assert.equal(await nav.getByRole('link', { name: hidden, exact: true }).count(), 0);
+    await page.goto(`${live.url}/#/health`);
+    await heading('渠道健康').waitFor();
+    assert.equal(new URL(page.url()).hash, '#/scrape?tab=health');
+    assert.equal(await page.getByRole('navigation', { name: '刮削模块' }).getByRole('link', { name: '渠道健康', exact: true }).getAttribute('aria-current'), 'page');
+    assert.equal(await nav.getByRole('link', { name: '整理与刮削', exact: true }).getAttribute('aria-current'), 'page');
     await page.goto(`${live.url}/#/scrape?tab=automation`);
     await heading('权限不足').waitFor();
     await page.goto(`${live.url}/#/presets`);
@@ -80,7 +85,7 @@ async function verify(browser, live, size, viewport) {
     assert.equal(index.headers().location, '/');
     await page.goto(`${live.url}/#/organize`);
     await heading('整理与刮削').waitFor();
-    await page.getByRole('heading', { name: '新建扫描', exact: true }).waitFor();
+    await page.getByRole('heading', { name: '新建刮削', exact: true }).waitFor();
     await page.getByLabel('源路径').waitFor();
     await shot('workbench-new');
     await page.goto(`${live.url}/#/scrape?tab=tasks`);
@@ -102,6 +107,13 @@ async function verify(browser, live, size, viewport) {
     await heading('刮削预设').waitFor();
     await page.goBack();
     await heading('整理与刮削').waitFor();
+    await page.getByRole('link', { name: '渠道健康', exact: true }).click();
+    await heading('渠道健康').waitFor();
+    assert.equal(new URL(page.url()).hash, '#/scrape?tab=health');
+    assert.equal(await page.getByRole('navigation', { name: '刮削模块' }).getByRole('link', { name: '渠道健康', exact: true }).getAttribute('aria-current'), 'page');
+    await page.goBack();
+    await heading('整理与刮削').waitFor();
+    assert.equal(new URL(page.url()).hash, '#/scrape');
     await page.goto(`${live.url}/#/scrape?tab=presets`);
     await heading('刮削预设').waitFor();
     assert.equal(new URL(page.url()).hash, '#/presets');
@@ -183,7 +195,7 @@ async function verify(browser, live, size, viewport) {
     await page.getByText('预览人工标题').first().waitFor();
     await shot('metadata');
     assert.deepEqual(errors, []);
-    console.log(`${size}: default root, legacy hashes and redirects, workbench, presets, crawlers, automation, database and metadata passed`);
+    console.log(`${size}: default root, legacy hashes and redirects, workbench, health tab, presets, crawlers, automation, database and metadata passed`);
   } finally {
     await page.close();
   }
