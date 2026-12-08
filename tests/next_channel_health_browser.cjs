@@ -50,13 +50,14 @@ async function verify(browser, live, size, viewport) {
     await heading('渠道健康').waitFor();
     await page.getByText('连续 2 次渠道级失败会熔断', { exact: false }).waitFor();
     const summary = page.locator('.health-summary');
-    await summary.getByText('熔断').waitFor();
-    assert.ok(await summary.getByText('1', { exact: true }).count() > 0);
+    const tripped = summary.locator('.health-stat.health-danger');
+    await tripped.getByText('熔断').waitFor();
+    assert.equal((await tripped.locator('strong').innerText()).trim(), '1');
 
-    const avsox = page.locator('.health-table tbody tr').filter({ hasText: 'avsox' });
-    await avsox.getByText('超时', { exact: true }).waitFor();
-    await avsox.getByText('已熔断', { exact: false }).waitFor();
-    assert.match(await avsox.innerText(), /连续失败 2\/2/);
+    const trippedRow = page.locator('.health-table tbody tr').filter({ hasText: 'jav321fix' });
+    await trippedRow.getByText('超时', { exact: true }).waitFor();
+    await trippedRow.getByText('已熔断', { exact: false }).waitFor();
+    assert.match(await trippedRow.innerText(), /连续失败 2\/2/);
     const healthy = page.locator('.health-table tbody tr').filter({ hasText: 'jabusfix' });
     await healthy.getByText('正常', { exact: true }).waitFor();
     const notFound = page.locator('.health-table tbody tr').filter({ hasText: 'javlib' });

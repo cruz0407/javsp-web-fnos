@@ -113,9 +113,11 @@ def seed(root):
     from javsp_web import source_health
 
     source_health.reset_all()
+    # avsox is retired from the default selection by the site-adapt merge, so
+    # the tripped fixture must stay on an active source for the default view.
     for _ in range(2):
         source_health.note_crawler_event({
-            'stage': 'crawler', 'name': 'javsp.web.avsox', 'status': 'failed',
+            'stage': 'crawler', 'name': 'javsp.web.jav321fix', 'status': 'failed',
             'health_status': 'timeout', 'reason': '探活请求超时（20 秒）',
         })
     source_health.note_crawler_event({
