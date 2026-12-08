@@ -102,6 +102,8 @@ def import_crawlers():
 # 爬虫是IO密集型任务，可以通过多线程提升效率
 def parallel_crawler(movie: Movie, tqdm_bar=None):
     """使用多线程抓取不同网站的数据"""
+    import json as _json
+    import os as _os
     from copy import deepcopy
     from javsp.network_budget import network_deadline
     from javsp.crawler_sources import crawler_site, custom_directory, custom_paths
@@ -131,6 +133,7 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
 
     def wrapper(parser, info: MovieInfo, retry, key):
         """对抓取器函数进行包装，便于更新提示信息和自动重试"""
+        from javsp.web.health import classify_exception as _classify_health
         crawler_name = threading.current_thread().name
         task_info = f'Crawler: {crawler_name}: {info.dvdid}'
         progress_event('crawler', name=crawler_name, status='running', attempt=0, total=retry)
@@ -165,7 +168,8 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
                 break
             except (SiteBlocked, SitePermissionError, CredentialError, WebsiteError) as e:
                 logger.log(logging.DEBUG if progress_enabled() else logging.ERROR, str(e), exc_info=True)
-                progress_event('crawler', name=crawler_name, status='failed', reason=str(e))
+                progress_event('crawler', name=crawler_name, status='failed', reason=str(e),
+                               health_status=_classify_health(e))
                 break
             except requests.exceptions.RequestException as e:
                 response = getattr(e, 'response', None)
@@ -176,18 +180,22 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
                     reason = str(e)
                     if status_code == 403:
                         reason = '站点拒绝访问（403），请检查代理出口及该域名的 CookieCloud 登录状态'
-                    progress_event('crawler', name=crawler_name, status='not_found' if status_code in (404, 410) else 'failed', reason=reason)
+                    progress_event('crawler', name=crawler_name,
+                                   status='not_found' if status_code in (404, 410) else 'failed',
+                                   reason=reason, health_status=_classify_health(e))
                     break
                 logger.debug(f'{crawler_name}: 网络错误，正在重试 ({cnt+1}/{retry}): \n{repr(e)}')
                 if cnt + 1 >= retry:
-                    progress_event('crawler', name=crawler_name, status='failed', reason=str(e))
+                    progress_event('crawler', name=crawler_name, status='failed', reason=str(e),
+                                   health_status=_classify_health(e))
                 else:
                     progress_event('crawler', name=crawler_name, status='retrying', attempt=cnt + 1, total=retry - 1, reason=str(e))
                 if event_scope.accepting() and isinstance(tqdm_bar, tqdm):
                     tqdm_bar.set_description(f'{crawler_name}: 网络错误，正在重试')
             except Exception as e:
                 logger.log(logging.DEBUG if progress_enabled() else logging.ERROR, str(e), exc_info=True)
-                progress_event('crawler', name=crawler_name, status='failed', reason=str(e))
+                progress_event('crawler', name=crawler_name, status='failed', reason=str(e),
+                               health_status=_classify_health(e))
                 break
         mark_crawler_complete(key)
 
@@ -224,8 +232,26 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
     crawler_total = len(all_info)
     thread_pool = []
     custom = custom_paths(custom_directory())
+    try:
+        skip_sources = set(_json.loads(_os.environ.get('JAVSP_WEB_SKIP_SOURCES', '[]')))
+    except (TypeError, ValueError):
+        skip_sources = set()
+    # The Web process refreshes this file after every health update, so a
+    # source that trips on the first movie is skipped for the rest of the task.
+    skip_file = _os.environ.get('JAVSP_WEB_SKIP_FILE')
+    if skip_file:
+        try:
+            with open(skip_file, 'r', encoding='utf-8') as stream:
+                skip_sources.update(_json.load(stream))
+        except (OSError, TypeError, ValueError):
+            pass
     for mod_partial, info in all_info.items():
         mod = mod_partial if mod_partial in custom else f'javsp.web.{mod_partial}'
+        if mod_partial in skip_sources:
+            progress_event('crawler', name=mod, status='skipped',
+                           reason='渠道熔断或不可用，本次刮削已跳过')
+            mark_crawler_complete(mod_partial)
+            continue
         if mod not in sys.modules:
             continue
         parser = getattr(sys.modules[mod], 'parse_data')
@@ -247,7 +273,8 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
         all_info = {key: completed_info[key] for key in all_info if key in completed_info}
         unfinished = [(key, th) for key, th in thread_pool if key not in finished_crawlers]
     for _, th in unfinished:
-        progress_event('crawler', name=th.name, status='timeout', reason='抓取超过本轮时间限制')
+        progress_event('crawler', name=th.name, status='timeout',
+                       reason='抓取超过本轮时间限制', health_status='timeout')
         completed_crawlers += 1
         progress_event('concurrent', done=completed_crawlers, total=crawler_total)
     # 根据抓取结果更新影片类型判定
