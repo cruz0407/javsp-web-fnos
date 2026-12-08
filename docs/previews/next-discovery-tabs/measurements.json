@@ -6,6 +6,7 @@
     },
     "discoveryRequests": [
       "/api/discovery/sources",
+      "/api/discovery/rankings/first-page",
       "/api/discovery/rankings"
     ]
   },
@@ -16,6 +17,7 @@
     },
     "discoveryRequests": [
       "/api/discovery/sources",
+      "/api/discovery/rankings/first-page",
       "/api/discovery/rankings"
     ]
   }
