@@ -49,10 +49,10 @@
 
 ```text
 python -m pytest tests/test_discovery_subscriptions.py tests/test_javranking.py tests/test_cookiecloud_sync.py -q
-39 passed, 7 subtests passed
+39 passed, 8 subtests passed
 ```
 
-新增覆盖：目标域筛选、更具体域覆盖父域、跨站 Cookie 不发送、Cloudflare 验证 Cookie 排除、UA/Referer/Accept-Language、403 时四种 CookieCloud 状态提示、错误文本不含 Cookie 值；原有月/总榜独立缓存与刷新失败回退测试继续通过。
+新增覆盖：目标域筛选、更具体域覆盖父域、跨站 Cookie 不发送、Cloudflare 验证 Cookie 排除、UA/Referer/Accept-Language、403 时五种 CookieCloud 状态提示（未启用/同步失败/无匹配 Cookie/仅验证 Cookie/已携带仍验证）、错误文本不含 Cookie 值；原有月/总榜独立缓存与刷新失败回退测试继续通过。
 
 前端：
 
