@@ -2292,6 +2292,10 @@ def _run_task(task: dict) -> None:
             _rewrite_copy_plot_after_scrape(task)
             task["log_tail"] = _clean_log_lines(_logs.get(task["id"], []))[-_MAX_LOG_LINES:]
             task["progress"] = _task_progress(task, task["log_tail"])
+        if task.get("status") == "succeeded" and task.get("task_type", "scrape") == "scrape":
+            _generate_fc2_local_stills(task)
+            task["log_tail"] = _clean_log_lines(_logs.get(task["id"], []))[-_MAX_LOG_LINES:]
+            task["progress"] = _task_progress(task, task["log_tail"])
         _processes.pop(task["id"], None)
         _cancelled_tasks.discard(task["id"])
         if task.get("status") == "succeeded":
@@ -2313,6 +2317,25 @@ def _run_task(task: dict) -> None:
                 threading.Thread(target=auto_sync_media_servers, name=f"media-sync-{task['id']}", daemon=True).start()
             except ImportError:
                 pass
+
+
+def _generate_fc2_local_stills(task: dict) -> None:
+    """Opt-in FC2 frame extraction after a successful scrape; failures are log-only."""
+    try:
+        from .local_stills import LocalStillsError, generate, settings, task_fc2_code
+
+        if not task_fc2_code(task):
+            return
+        enabled, count = settings(task)
+        if not enabled:
+            return
+        result = generate(task, count, log=lambda message: _logs.setdefault(task['id'], []).append(message))
+        _logs.setdefault(task['id'], []).append(result.message)
+    except LocalStillsError as exc:
+        _logs.setdefault(task['id'], []).append(f'FC2 本地剧照未生成：{exc}')
+    except Exception:  # Extraction is a sidecar; the scrape result stays successful.
+        logging.exception('FC2 本地剧照生成失败')
+        _logs.setdefault(task['id'], []).append('FC2 本地剧照生成失败，已保留刮削结果，请查看服务日志')
 
 
 def _remember_media_after_success(task: dict) -> None:

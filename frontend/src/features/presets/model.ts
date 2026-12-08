@@ -152,6 +152,8 @@ export const TABS: TabDef[] = [
       { path: 'summarizer.fanart.basename_pattern', label: '横版封面文件名', kind: 'naming', placeholder: 'fanart' },
       { path: 'summarizer.extra_fanarts.enabled', label: '下载剧照', kind: 'boolean' },
       { path: 'summarizer.extra_fanarts.scrap_interval', label: '剧照请求间隔', kind: 'duration', placeholder: 'PT1.5S' },
+      { path: 'summarizer.fc2_stills.enabled', label: 'FC2 本地剧照', kind: 'boolean', description: '仅 FC2 影片生效；刮削成功后从本地视频抽帧，与下载剧照并存。默认关闭。' },
+      { path: 'summarizer.fc2_stills.count', label: '本地剧照张数', kind: 'integer', min: 1, max: 24, description: '默认 8 张；按时长分段随机抽帧，避开片头片尾，跳过黑帧和近似重复。' },
       { path: 'summarizer.download_subtitles', label: '自动下载字幕', kind: 'boolean', wide: true, description: '按番号查找中文字幕，并以同名 SRT 或 ASS 保存到视频旁边。' },
     ],
     extra: 'crop-engine',

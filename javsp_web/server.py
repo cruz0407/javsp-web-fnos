@@ -2568,6 +2568,32 @@ def retry_images(task_id: str, _: dict = Depends(current_user)) -> dict:
     return {"ok": True}
 
 
+@app.post("/api/tasks/{task_id}/stills/generate")
+def generate_task_local_stills(task_id: str, count: int | None = Query(default=None, ge=1, le=24),
+                               _: dict = Depends(current_user)) -> dict:
+    from .local_stills import DEFAULT_COUNT, LocalStillsError, generate, settings, task_fc2_code
+
+    item = _film_detail(task_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="影片不存在")
+    if task_id.startswith("media-") or item.get("task_type") == "media":
+        raise HTTPException(status_code=400, detail="媒体库影片请在本地刮削记录中生成剧照")
+    if not task_fc2_code(item):
+        raise HTTPException(status_code=400, detail="仅 FC2 影片支持生成 FC2 本地剧照")
+    if item.get("status") != "succeeded":
+        raise HTTPException(status_code=400, detail="仅已完成的影片可手动生成本地剧照")
+    _, configured = settings(item)
+    try:
+        result = generate(item, count or configured or DEFAULT_COUNT)
+    except LocalStillsError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    from .task_store import update_fanart_count
+
+    update_fanart_count(task_id, result.total)
+    return {"ok": True, "generated": result.generated, "reused": result.reused, "count": result.total,
+            "skipped": result.skipped, "message": result.message}
+
+
 @app.post("/api/tasks/{task_id}/cover/search", status_code=202)
 @app.post("/api/tasks/{task_id}/cover/google-search", status_code=202, include_in_schema=False)
 def search_task_cover_with_google(task_id: str, _: dict = Depends(current_user)) -> dict:

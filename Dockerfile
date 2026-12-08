@@ -19,7 +19,8 @@ COPY requirements.txt ./
 COPY vendor/JavSP ./vendor/JavSP
 # FastAPI serves the noVNC client and forwards its WebSocket to x11vnc.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates chromium chromium-driver libseccomp2 x11vnc xvfb \
+    && apt-get install -y --no-install-recommends ca-certificates chromium chromium-driver ffmpeg libseccomp2 x11vnc xvfb \
+    && ffmpeg -version >/dev/null && ffprobe -version >/dev/null \
     && novnc_tmp="$(mktemp -d)" \
     && (cd "$novnc_tmp" && apt-get download novnc && dpkg-deb -x novnc_*.deb .) \
     && cp -a "$novnc_tmp/usr/share/novnc" /usr/share/novnc \
