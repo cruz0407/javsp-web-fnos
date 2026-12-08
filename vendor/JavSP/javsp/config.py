@@ -125,7 +125,7 @@ class Network(BaseConfig):
     def supply_legacy_mirror_keys(cls, value):
         # The imported JavBus and JavDB scripts index these keys directly.
         if isinstance(value, dict):
-            return {'javbus': 'https://www.javbus.com', 'javdb': 'https://javdb575.com', **value}
+            return {'javbus': 'https://www.javbus.com', 'javdb': 'https://javdb.com', **value}
         return value
 
     @field_validator('flaresolverr_url', 'flaresolverr_proxy')

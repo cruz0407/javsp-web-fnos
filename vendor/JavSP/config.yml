@@ -68,8 +68,8 @@ network:
   # 各个站点的免代理地址。地址失效时软件会自动尝试获取新地址，你也可以手动设置
   proxy_free:
     avsox: 'https://avsox.click'
-    javbus: 'https://www.seedmm.help'
-    javdb: 'https://javdb368.com'
+    javbus: 'https://www.javbus.com'
+    javdb: 'https://javdb.com'
     javlib: 'https://www.y78k.com'
   # 网络问题导致抓取数据失败时的重试次数，通常3次就差不多了
   retry: 3
@@ -92,9 +92,10 @@ crawler:
   ai_fallback_only: true
   # 要使用的爬虫列表（汇总数据时从前到后进行）
   # airavfix、javlibfix 可单独选用；其余可用来源见 Web 的爬虫目录。
+  # avsox 的搜索页 2026-12 实测只剩跳转壳页，保留脚本供旧预设和自定义源使用，不再进入新默认。
   selection:
-    normal: [avsox, jabusfix, javdbfix, javlib, jav321fix, mgstage, prestige]
-    fc2: [fc2, avsox, javdbfix, javmenu, fc2ppvdb]
+    normal: [jabusfix, javdbfix, javlib, jav321fix, mgstage, prestige]
+    fc2: [fc2, javdbfix, javmenu, fc2ppvdb]
     cid: [fanza]
     getchu: [dl_getchu]
     gyutto: [gyutto]
