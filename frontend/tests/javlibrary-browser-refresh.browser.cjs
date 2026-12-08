@@ -62,7 +62,7 @@ async function verify(browser, server, name, viewport) {
   const errors = [];
   const requests = [];
   const statusPolls = [];
-  const state = { monthly: 'old', total: 'old', polls: 0 };
+  const state = { monthlySnapshot: false, polls: 0 };
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(channel => {
     window.__javspBridgeRequests = [];
@@ -73,23 +73,35 @@ async function verify(browser, server, name, viewport) {
       setTimeout(() => postMessage({channel, type: 'ack', id: data.id, ok: true}, location.origin), 10);
     });
   }, 'javsp-ranking-extension');
+  const completeBoard = (period, item) => ({
+    source: 'javlibrary_top', period,
+    source_url: `https://www.f101w.com/cn/vl_bestrated.php?&mode=${period === 'monthly' ? 1 : 2}&page=1`,
+    fetched_at: '2026-12-08T02:00:00+00:00', failed_at: null, ttl_seconds: 3600,
+    stale: false, error: null, imported_at: null, import_origin: '',
+    import_scope: '', imported_page: null, imported_count: null, total_items: 250, is_complete: true,
+    items: [item],
+  });
+  await page.route('**/api/discovery/rankings/first-page?*', async route => {
+    const url = new URL(route.request().url());
+    const period = url.searchParams.get('period') || 'monthly';
+    const snapshot = period === 'monthly' && state.monthlySnapshot ? {
+      ...completeBoard('monthly', newMonthly), imported_at: importedAt, import_origin: 'browser',
+      import_scope: 'first_page', imported_page: 1, imported_count: 25, total_items: 25, is_complete: false,
+      fetched_at: importedAt,
+    } : null;
+    const complete = completeBoard(period, period === 'monthly' ? oldMonthly : oldTotal);
+    return route.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({snapshot, complete}) });
+  });
   await page.route('**/api/discovery/rankings?*', async route => {
     const url = new URL(route.request().url());
     if (url.pathname !== '/api/discovery/rankings') return route.continue();
     const source = url.searchParams.get('source');
     const period = url.searchParams.get('period');
     if (source !== 'javlibrary_top') return route.continue();
-    const imported = state[period] === 'imported';
     requests.push({ source, period, refresh: url.searchParams.get('refresh') === 'true' });
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
-      source, period,
-      source_url: `https://www.f101w.com/cn/vl_bestrated.php?&mode=${period === 'monthly' ? 1 : 2}&page=1`,
-      fetched_at: imported ? importedAt : '2026-12-08T02:00:00+00:00',
-      failed_at: null, ttl_seconds: 3600, stale: false, error: null,
-      imported_at: imported ? importedAt : null,
-      import_origin: imported ? 'browser' : '',
-      items: period === 'monthly' ? (imported ? [newMonthly] : [oldMonthly]) : [oldTotal],
-    }) });
+    return route.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify(completeBoard(period, period === 'monthly' ? oldMonthly : oldTotal)) });
   });
   await page.route('**/api/discovery/rankings/import-requests', async route => {
     if (route.request().method() !== 'POST') return route.continue();
@@ -122,7 +134,7 @@ async function verify(browser, server, name, viewport) {
         count: 0, imported_at: null, expires_at: '2026-12-08T03:10:00+00:00',
       }) });
     }
-    state.monthly = 'imported';
+    state.monthlySnapshot = true;
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
       request_id: 'REQ-javlibrary_top-monthly', state: 'used', source: 'javlibrary_top', period,
       count: 2, imported_at: importedAt, expires_at: '2026-12-08T03:10:00+00:00',
@@ -151,9 +163,18 @@ async function verify(browser, server, name, viewport) {
     assert.equal(page.url().includes(bridgeRequest.token), false, `${name} keeps the token out of the JavSP URL`);
     await page.getByText('回传成功', { exact: false }).waitFor({ timeout: 15000 });
     await page.getByText('浏览器回传的月榜作品', { exact: true }).waitFor();
-    await page.getByText(/浏览器导入 · \d/).waitFor();
-    assert.equal(await page.getByText('OLD-001', { exact: true }).count(), 0, `${name} replaced the monthly board`);
-    assert.equal(requests.at(-1).refresh, false, `${name} refreshes the cache without fetching the source again`);
+    await page.getByText('浏览器导入 · 第1页（部分，共 25 条）', { exact: false }).waitFor();
+    assert.equal(await page.getByText('OLD-001', { exact: true }).count(), 0, `${name} defaults to the new first-page snapshot`);
+    assert.equal(requests.at(-1).refresh, false, `${name} did not fetch/rewrite the complete board`);
+    const completeButton = page.getByRole('button', { name: /上次完整榜单/ });
+    assert.equal(await completeButton.isDisabled(), false, `${name} keeps the last complete board reachable`);
+    assert.match(await completeButton.innerText(), /250 条/, `${name} shows the complete board size`);
+    await completeButton.click();
+    await page.getByText('OLD-001', { exact: true }).waitFor();
+    assert.equal(await page.getByText('浏览器回传的月榜作品', { exact: true }).count(), 0,
+      `${name} never mixes first-page and complete rows`);
+    await page.getByRole('button', { name: /首页快照/ }).click();
+    await page.getByText('浏览器回传的月榜作品', { exact: true }).waitFor();
     await mkdir(shots, { recursive: true });
     await page.screenshot({ path: path.join(shots, `${name}-monthly-imported.png`), animations: 'disabled' });
 
@@ -173,6 +194,7 @@ async function verify(browser, server, name, viewport) {
 
     await page.getByRole('button', { name: '月榜', exact: true }).click();
     await page.getByText('浏览器回传的月榜作品', { exact: true }).waitFor();
+    assert.equal(await page.getByText('OLD-001', { exact: true }).count(), 0);
     assert.equal(errors.length, 0, `${name} page errors: ${errors.join('; ')}`);
     console.log(`${name} browser-refresh flow passed`);
   } finally {

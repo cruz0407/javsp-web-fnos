@@ -191,7 +191,7 @@ async function uploadRanking(message, sender) {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
         token: record.token, source: record.source, period: record.period,
-        page_url: identity.page_url, items: message.items,
+        page_url: identity.page_url, import_scope: 'first_page', page: 1, items: message.items,
       }),
       signal: AbortSignal.timeout(20000),
     });

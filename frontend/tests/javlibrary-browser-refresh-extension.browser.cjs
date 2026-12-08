@@ -184,10 +184,17 @@ async function requestImport(page, url, token, source = 'javlibrary_top', period
     const imported = await (await importResponse).json();
     await panel.locator('.javsp-ranking-feedback').getByText('已回传 25 条月榜排名').waitFor();
     assert.equal(imported.ok, true);
+    assert.equal((imported.import_scope, imported.page, imported.imported_count, imported.total_items, imported.is_complete),
+      ('first_page', 1, 25, 25, false));
     assert.equal(await storedImport(worker), null, 'background clears the used token');
     await page.getByText('E2E-001', { exact: true }).waitFor({ timeout: 30000 });
-    await page.getByText(/浏览器导入 · \d/).waitFor();
-    assert.equal(await page.getByText(oldCode, { exact: true }).count(), 0, 'imported board replaces the old monthly board');
+    await page.getByText('浏览器导入 · 第1页（部分，共 25 条）', { exact: false }).waitFor();
+    assert.equal(await page.getByText(oldCode, { exact: true }).count(), 0, 'first-page snapshot does not mix old complete rows');
+    await page.getByRole('button', { name: /上次完整榜单/ }).click();
+    await page.getByText(oldCode, { exact: true }).waitFor();
+    assert.equal(await page.getByText('E2E-001', { exact: true }).count(), 0, 'complete snapshot keeps its own rows');
+    await page.getByRole('button', { name: /首页快照/ }).click();
+    await page.getByText('E2E-001', { exact: true }).waitFor();
 
     const sourceRequests = network.filter(request => /(^|\.)(f101w\.com|javlibrary\.com)$/.test(new URL(request.url).hostname));
     assert.ok(sourceRequests.length > 0);
@@ -200,6 +207,7 @@ async function requestImport(page, url, token, source = 'javlibrary_top', period
     const importBody = JSON.parse(network.find(request => request.url.endsWith('/api/discovery/rankings/import')
       && request.method === 'POST')?.body || '{}');
     assert.equal(importBody.token, created.token, 'only the extension background sends the token to JavSP');
+    assert.equal((importBody.import_scope, importBody.page), ('first_page', 1), 'extension payload declares its first-page scope');
     await mkdir(shots, { recursive: true });
     await page.screenshot({ path: path.join(shots, 'e2e-real-extension-monthly.png'), animations: 'disabled' });
     await sourcePage.screenshot({ path: path.join(shots, 'e2e-real-extension-source-clean.png'), animations: 'disabled' });
@@ -269,8 +277,10 @@ async function requestImport(page, url, token, source = 'javlibrary_top', period
     // Server replay: the same one-time token is rejected without touching the board.
     const replay = await requestImport(page, server.url, created.token);
     assert.equal(replay.status, 410);
-    const afterReplay = await page.evaluate(async url => (await fetch(`${url}/api/discovery/rankings?source=javlibrary_top&period=monthly`)).json(), server.url);
-    assert.equal(afterReplay.items[0].code, 'E2E-001', 'replay keeps the last successful board');
+    const afterReplay = await page.evaluate(async url =>
+      (await fetch(`${url}/api/discovery/rankings/first-page?source=javlibrary_top&period=monthly`)).json(), server.url);
+    assert.equal(afterReplay.snapshot.items[0].code, 'E2E-001', 'replay keeps the first-page snapshot');
+    assert.equal(afterReplay.complete.items[0].code, oldCode, 'replay keeps the old complete snapshot');
     console.log('Real-extension JavLibrary browser-refresh E2E passed');
     console.log(`token stored in background only: ${created.token.slice(0, 8)}… (source URL/headers/DOM checked)`);
   } finally {

@@ -76,8 +76,12 @@ export type CatalogFilm = {
 export type Ranking = {
   source: RankSource; period: Period; source_url: string; fetched_at: string | null; failed_at?: string | null;
   imported_at?: string | null; import_origin?: string;
+  import_scope?: 'first_page' | 'full' | '';
+  imported_page?: number | null; imported_count?: number | null; total_items?: number | null;
+  is_complete?: boolean;
   ttl_seconds?: number; stale: boolean; error: string | null; items: CatalogFilm[];
 };
+export type RankingSnapshots = { snapshot: Ranking | null; complete: Ranking | null };
 export type RankingImportRequest = {
   token: string; request_id: string; source: RankSource; period: Period; source_url: string;
   expires_at: string; ttl_seconds: number;

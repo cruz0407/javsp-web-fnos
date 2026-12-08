@@ -61,11 +61,13 @@ class RankingImportTest(unittest.TestCase):
                                     json={'source': source, 'period': period})
         return response
 
-    def body(self, token, source='javlibrary_top', period='monthly', page_url=None, rows=None):
+    def body(self, token, source='javlibrary_top', period='monthly', page_url=None, rows=None,
+             import_scope='first_page', page=1):
         return {'token': token, 'source': source, 'period': period,
                 'page_url': page_url or f'https://www.f101w.com/cn/'
                                         f'{"vl_bestrated.php" if source == "javlibrary_top" else "vl_mostwanted.php"}'
                                         f'?&mode={1 if period == "monthly" else 2}&page=1',
+                'import_scope': import_scope, 'page': page,
                 'items': items() if rows is None else rows}
 
     def stored(self):
@@ -77,7 +79,16 @@ class RankingImportTest(unittest.TestCase):
     def cancel(self, created):
         return self.client.post('/api/discovery/rankings/import-cancel', json={'token': created['token']})
 
-    def test_editor_creates_short_lived_request_and_import_updates_only_that_board(self):
+    def first_page(self, source='javlibrary_top', period='monthly'):
+        return self.client.get('/api/discovery/rankings/first-page',
+                               params={'source': source, 'period': period}).json()
+
+    def seed_complete(self, prefix, count=250, period='monthly'):
+        return self.rankings.import_items('javlibrary_top', period, items(prefix, count),
+                                          url='https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=1',
+                                          scope='full')
+
+    def test_editor_first_page_writes_an_independent_partial_snapshot(self):
         self.assertEqual(self.client.post('/api/discovery/rankings/import-requests',
                                           json={'source': 'javlibrary_top', 'period': 'monthly'}).status_code, 401)
         self.assertEqual(self.client.post('/api/discovery/rankings/import',
@@ -101,21 +112,26 @@ class RankingImportTest(unittest.TestCase):
         payload = imported.json()
         self.assertEqual((payload['source'], payload['period'], payload['count']),
                          ('javlibrary_top', 'monthly', 25))
+        self.assertEqual((payload['import_scope'], payload['page'], payload['imported_count'],
+                          payload['total_items'], payload['is_complete']),
+                         ('first_page', 1, 25, 25, False))
         self.assertTrue(payload['imported_at'])
 
         stored = self.stored()
-        self.assertEqual(set(stored), {'javlibrary_top:monthly'})
-        entry = stored['javlibrary_top:monthly']
-        self.assertEqual(entry['import_origin'], 'browser')
-        self.assertEqual(entry['period'], 'monthly')
-        self.assertEqual([row['rank'] for row in entry['items']], list(range(1, 26)))
+        self.assertEqual(set(stored), {'javlibrary_top:monthly:first_page'})
+        entry = stored['javlibrary_top:monthly:first_page']
+        self.assertEqual((entry['import_scope'], entry['imported_page'], entry['imported_count'],
+                          entry['total_items'], entry['is_complete'], entry['import_origin']),
+                         ('first_page', 1, 25, 25, False, 'browser'))
         self.assertEqual([row['code'] for row in entry['items']], [f'ABC-{index:03d}' for index in range(1, 26)])
         self.assertEqual(entry['items'][0]['source_url'], 'https://www.f101w.com/cn/vl_detail.php?id=1')
         self.assertEqual(entry['items'][0]['cover'], 'https://pics.dmm.co.jp/cover.jpg')
-        chart = self.rankings.get('javlibrary_top', 'monthly')
-        self.assertFalse(chart['stale'])
-        self.assertEqual(chart['import_origin'], 'browser')
-        self.assertEqual(chart['imported_at'], payload['imported_at'])
+        self.assertIsNone(self.rankings.peek('javlibrary_top', 'monthly'), 'no complete board is fabricated')
+        chart = self.rankings.first_page('javlibrary_top', 'monthly')
+        self.assertEqual((chart['import_scope'], chart['is_complete'], chart['imported_at']),
+                         ('first_page', False, payload['imported_at']))
+        view = self.first_page()
+        self.assertEqual((view['snapshot']['items'][0]['code'], view['complete']), ('ABC-001', None))
 
         status = self.status(created).json()
         self.assertEqual((status['state'], status['count'], status['imported_at']),
@@ -140,7 +156,7 @@ class RankingImportTest(unittest.TestCase):
                          .status_code, 404)
         self.assertEqual(self.cache_file.exists(), False)
 
-    def test_month_and_total_do_not_overwrite_each_other(self):
+    def test_month_and_total_first_page_snapshots_stay_separate(self):
         self.sign_in(self.editor)
         monthly = self.request(period='monthly').json()
         total = self.request(source='javlibrary_wanted', period='all').json()
@@ -152,16 +168,61 @@ class RankingImportTest(unittest.TestCase):
                                                          period='all', page_url=total['source_url'],
                                                          rows=items('ALL'))).status_code, 200)
         stored = self.stored()
-        self.assertEqual(set(stored), {'javlibrary_top:monthly', 'javlibrary_wanted:all'})
-        self.assertEqual(stored['javlibrary_top:monthly']['items'][0]['code'], 'MON-001')
-        self.assertEqual(stored['javlibrary_wanted:all']['items'][0]['code'], 'ALL-001')
-        self.assertEqual(stored['javlibrary_top:monthly']['url'],
+        self.assertEqual(set(stored), {'javlibrary_top:monthly:first_page', 'javlibrary_wanted:all:first_page'})
+        self.assertEqual(stored['javlibrary_top:monthly:first_page']['items'][0]['code'], 'MON-001')
+        self.assertEqual(stored['javlibrary_wanted:all:first_page']['items'][0]['code'], 'ALL-001')
+        self.assertEqual(stored['javlibrary_top:monthly:first_page']['url'],
                          'https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=1')
-        self.assertEqual(stored['javlibrary_wanted:all']['url'],
+        self.assertEqual(stored['javlibrary_wanted:all:first_page']['url'],
                          'https://www.f101w.com/cn/vl_mostwanted.php?&mode=2&page=1')
 
-    def test_wrong_period_domain_board_page_and_count_keep_old_board_and_token(self):
-        old = self.rankings.import_items('javlibrary_top', 'monthly', items('OLD'), url='https://www.f101w.com/cn/old')
+    def test_first_page_does_not_touch_a_complete_board_and_full_import_replaces_it(self):
+        old = self.seed_complete('OLD', 250)
+        complete_before = self.stored()['javlibrary_top:monthly']
+        self.sign_in(self.editor)
+        created = self.request().json()
+        imported = self.client.post('/api/discovery/rankings/import',
+                                    json=self.body(created['token'], page_url=created['source_url'],
+                                                   rows=items('NEW'))).json()
+        self.assertEqual((imported['import_scope'], imported['total_items'], imported['is_complete']),
+                         ('first_page', 25, False))
+        stored = self.stored()
+        self.assertEqual(set(stored), {'javlibrary_top:monthly', 'javlibrary_top:monthly:first_page'})
+        self.assertEqual(stored['javlibrary_top:monthly'], complete_before,
+                         'first-page import leaves every complete snapshot field untouched')
+        self.assertEqual([row['code'] for row in stored['javlibrary_top:monthly']['items']],
+                         [f'OLD-{index:03d}' for index in range(1, 251)])
+        self.assertEqual(stored['javlibrary_top:monthly']['items'][29]['code'], 'OLD-030',
+                         'old complete rank 30 stays at position 30')
+        snapshot = stored['javlibrary_top:monthly:first_page']
+        self.assertEqual(snapshot['items'][4]['code'], 'NEW-005', 'new first-page rank 5 keeps its new order')
+        self.assertEqual((snapshot['total_items'], snapshot['is_complete']), (25, False))
+
+        view = self.first_page()
+        self.assertEqual(view['snapshot']['items'][4]['code'], 'NEW-005')
+        self.assertEqual(view['complete']['items'][29]['code'], 'OLD-030')
+        self.assertEqual(view['complete']['total_items'], 250)
+        self.assertEqual(view['complete']['fetched_at'], old['fetched_at'])
+
+        full_created = self.request(token=self.editor).json()
+        full = self.client.post('/api/discovery/rankings/import',
+                                json=self.body(full_created['token'], page_url=full_created['source_url'],
+                                               rows=items('FULL', 250), import_scope='full', page=None))
+        self.assertEqual(full.status_code, 200, full.text)
+        full_payload = full.json()
+        self.assertEqual((full_payload['import_scope'], full_payload['page'], full_payload['imported_count'],
+                          full_payload['total_items'], full_payload['is_complete']),
+                         ('full', None, 250, 250, True))
+        stored = self.stored()
+        self.assertEqual(set(stored), {'javlibrary_top:monthly'})
+        self.assertEqual(len(stored['javlibrary_top:monthly']['items']), 250)
+        self.assertEqual(stored['javlibrary_top:monthly']['items'][0]['code'], 'FULL-001')
+        self.assertEqual(stored['javlibrary_top:monthly']['is_complete'], True)
+        self.assertIsNone(self.first_page()['snapshot'], 'full import supersedes the partial snapshot')
+        self.assertEqual(self.rankings.peek('javlibrary_top', 'monthly')['items'][29]['code'], 'FULL-030')
+
+    def test_wrong_period_domain_board_page_and_count_keep_both_snapshots(self):
+        old = self.seed_complete('OLD', 25)
         snapshot = self.cache_file.read_bytes()
         self.sign_in(self.editor)
         created = self.request().json()
@@ -173,20 +234,24 @@ class RankingImportTest(unittest.TestCase):
             self.body(token, page_url='https://www.f101w.com/cn/vl_mostwanted.php?&mode=1&page=1'),
             self.body(token, page_url='https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=2'),
             self.body(token, rows=items()[:19]),
+            self.body(token, page=2),
         ]
         for payload in bad:
-            with self.subTest(payload=payload['page_url']):
+            with self.subTest(payload=(payload['page_url'], payload.get('page'))):
                 response = self.client.post('/api/discovery/rankings/import', json=payload)
                 self.assertEqual(response.status_code, 422, response.text)
                 self.assertEqual(self.cache_file.read_bytes(), snapshot)
         status = self.status(created).json()
         self.assertEqual(status['state'], 'pending')
-        self.assertEqual(self.rankings.get('javlibrary_top', 'monthly')['imported_at'], old['imported_at'])
+        self.assertEqual(self.rankings.peek('javlibrary_top', 'monthly')['imported_at'], old['imported_at'])
+        self.assertIsNone(self.rankings.first_page('javlibrary_top', 'monthly'))
         self.assertEqual(self.client.post('/api/discovery/rankings/import',
                                           json=self.body(token, page_url=created['source_url'])).status_code, 200)
+        self.assertEqual(self.rankings.first_page('javlibrary_top', 'monthly')['items'][0]['code'], 'ABC-001')
+        self.assertEqual(self.rankings.peek('javlibrary_top', 'monthly')['items'][0]['code'], 'OLD-001')
 
     def test_expired_unknown_and_other_session_tokens_are_rejected_without_cache_change(self):
-        self.rankings.import_items('javlibrary_top', 'monthly', items('OLD'), url='https://www.f101w.com/cn/old')
+        self.seed_complete('OLD', 25)
         snapshot = self.cache_file.read_bytes()
         self.sign_in(self.editor)
         created = self.request().json()
@@ -207,11 +272,12 @@ class RankingImportTest(unittest.TestCase):
         self.assertEqual(self.client.post('/api/discovery/rankings/import',
                                           json=self.body('x' * 43)).status_code, 404)
         self.assertEqual(self.cache_file.read_bytes(), snapshot)
-        self.rankings.import_items('javlibrary_top', 'monthly', items('NEW'), url='https://www.f101w.com/cn/new')
-        self.assertEqual(self.stored()['javlibrary_top:monthly']['items'][0]['code'], 'NEW-001')
+        self.rankings.import_items('javlibrary_top', 'monthly', items('NEW'), url='https://www.f101w.com/cn/new',
+                                   scope='full')
+        self.assertEqual(self.rankings.peek('javlibrary_top', 'monthly')['items'][0]['code'], 'NEW-001')
 
     def test_item_format_order_duplicates_and_role_are_validated(self):
-        self.rankings.import_items('javlibrary_top', 'monthly', items('OLD'), url='https://www.f101w.com/cn/old')
+        self.seed_complete('OLD', 25)
         snapshot = self.cache_file.read_bytes()
         self.sign_in(self.editor)
         created = self.request().json()
@@ -238,7 +304,7 @@ class RankingImportTest(unittest.TestCase):
         self.assertEqual(self.status(created).status_code, 403)
         self.assertEqual(self.cache_file.read_bytes(), snapshot)
 
-    def test_ranking_api_keeps_owned_cover_and_jump_after_import(self):
+    def test_first_page_api_keeps_owned_cover_and_jump_after_import(self):
         self.sign_in(self.editor)
         created = self.request().json()
         rows = items()
@@ -248,17 +314,17 @@ class RankingImportTest(unittest.TestCase):
         owned = discovery.Inventory([{'id': 'owned-1', 'cover_count': 1,
                                       'progress': {'metadata': {'dvdid': 'ABC-001'}}}])
         with patch.object(discovery_api, 'inventory', lambda: owned):
-            chart = self.client.get('/api/discovery/rankings',
-                                    params={'source': 'javlibrary_top', 'period': 'monthly'}).json()
-        first = chart['items'][0]
+            chart = self.first_page()
+        first = chart['snapshot']['items'][0]
         self.assertEqual((first['code'], first['owned'], first['film_id']),
                          ('ABC-001', True, 'owned-1'))
         self.assertEqual(first['source_cover'], 'https://pics.dmm.co.jp/cover.jpg')
         self.assertEqual(first['cover'], '/api/tasks/owned-1/cover/0?thumbnail=true')
         self.assertEqual(first['backdrop'], '/api/tasks/owned-1/backdrop')
         self.assertEqual(first['source_url'], 'https://www.f101w.com/cn/vl_detail.php?id=1')
-        self.assertEqual((chart['import_origin'], chart['period']), ('browser', 'monthly'))
-        self.assertTrue(chart['imported_at'])
+        self.assertEqual((chart['snapshot']['import_scope'], chart['snapshot']['is_complete']),
+                         ('first_page', False))
+        self.assertIsNone(chart['complete'])
 
     def test_javlibrary_domain_and_orders_are_accepted(self):
         self.sign_in(self.editor)
@@ -267,6 +333,9 @@ class RankingImportTest(unittest.TestCase):
         response = self.client.post('/api/discovery/rankings/import',
                                     json=self.body(created['token'], period='all', page_url=page_url))
         self.assertEqual(response.status_code, 200, response.text)
+        snapshot = self.rankings.first_page('javlibrary_top', 'all')
+        self.assertEqual((snapshot['source'], snapshot['period'], snapshot['items'][0]['code']),
+                         ('javlibrary_top', 'all', 'ABC-001'))
         self.assertEqual(self.client.post('/api/discovery/rankings/import',
                                           json=self.body(created['token'], period='all',
                                                          page_url=page_url)).status_code, 410)
