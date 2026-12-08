@@ -1,0 +1,1480 @@
+{
+  "desktop": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "rankings": {
+      "overflow": 0,
+      "gridBox": {
+        "left": 240,
+        "top": 335.96875,
+        "right": 1416,
+        "bottom": 860.1875,
+        "width": 1176,
+        "height": 524.21875
+      },
+      "gap": 6,
+      "cards": [
+        {
+          "code": "BADGE-001",
+          "titleText": "深色封面已入库",
+          "rankText": "#1",
+          "ownedText": "已入库",
+          "hasIcon": true,
+          "iconBox": {
+            "left": 295.71875,
+            "top": 350.0625,
+            "right": 309.71875,
+            "bottom": 364.0625,
+            "width": 14,
+            "height": 14
+          },
+          "owns": true,
+          "placeholder": false,
+          "href": "#/film/preview-001",
+          "cardBox": {
+            "left": 240,
+            "top": 335.96875,
+            "right": 622.65625,
+            "bottom": 591.0625,
+            "width": 382.65625,
+            "height": 255.09375
+          },
+          "ownedBox": {
+            "left": 287.71875,
+            "top": 344.96875,
+            "right": 359.71875,
+            "bottom": 369.15625,
+            "width": 72,
+            "height": 24.1875
+          },
+          "rankBox": {
+            "left": 249,
+            "top": 345.5625,
+            "right": 281.71875,
+            "bottom": 368.5625,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 251,
+            "top": 547.875,
+            "right": 611.65625,
+            "bottom": 566.0625,
+            "width": 360.65625,
+            "height": 18.1875
+          },
+          "badge": {
+            "background": "rgb(241, 170, 158)",
+            "color": "rgb(59, 27, 23)",
+            "opacity": "1",
+            "filter": "none",
+            "font": "700 12px / 16.2px Inter, system-ui, \"Microsoft YaHei\", \"PingFang SC\", sans-serif",
+            "padding": [
+              "3px",
+              "9px",
+              "3px",
+              "7px"
+            ]
+          },
+          "imageFilter": "none",
+          "titleInside": true,
+          "ownedInside": true,
+          "titleOverlap": 0,
+          "gap": 6,
+          "rowAlignment": 0,
+          "badgeAreaRatio": 0.01784082155801954,
+          "clipped": false
+        },
+        {
+          "code": "BADGE-002",
+          "titleText": "浅色封面上的已入库影片标题特别长也需要保持清晰不遮挡字幕与名次",
+          "rankText": "#2",
+          "ownedText": "已入库",
+          "hasIcon": true,
+          "iconBox": {
+            "left": 692.375,
+            "top": 350.0625,
+            "right": 706.375,
+            "bottom": 364.0625,
+            "width": 14,
+            "height": 14
+          },
+          "owns": true,
+          "placeholder": false,
+          "href": "#/film/preview-002",
+          "cardBox": {
+            "left": 636.65625,
+            "top": 335.96875,
+            "right": 1019.328125,
+            "bottom": 591.078125,
+            "width": 382.671875,
+            "height": 255.109375
+          },
+          "ownedBox": {
+            "left": 684.375,
+            "top": 344.96875,
+            "right": 756.375,
+            "bottom": 369.15625,
+            "width": 72,
+            "height": 24.1875
+          },
+          "rankBox": {
+            "left": 645.65625,
+            "top": 345.5625,
+            "right": 678.375,
+            "bottom": 368.5625,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 647.65625,
+            "top": 547.890625,
+            "right": 1008.328125,
+            "bottom": 566.078125,
+            "width": 360.671875,
+            "height": 18.1875
+          },
+          "badge": {
+            "background": "rgb(241, 170, 158)",
+            "color": "rgb(59, 27, 23)",
+            "opacity": "1",
+            "filter": "none",
+            "font": "700 12px / 16.2px Inter, system-ui, \"Microsoft YaHei\", \"PingFang SC\", sans-serif",
+            "padding": [
+              "3px",
+              "9px",
+              "3px",
+              "7px"
+            ]
+          },
+          "imageFilter": "none",
+          "titleInside": true,
+          "ownedInside": true,
+          "titleOverlap": 0,
+          "gap": 6,
+          "rowAlignment": 0,
+          "badgeAreaRatio": 0.01783900041933449,
+          "clipped": false
+        },
+        {
+          "code": "BADGE-003",
+          "titleText": "无封面已入库",
+          "rankText": "#3",
+          "ownedText": "已入库",
+          "hasIcon": true,
+          "iconBox": {
+            "left": 1089.046875,
+            "top": 350.0625,
+            "right": 1103.046875,
+            "bottom": 364.0625,
+            "width": 14,
+            "height": 14
+          },
+          "owns": true,
+          "placeholder": true,
+          "href": "#/film/preview-001",
+          "cardBox": {
+            "left": 1033.328125,
+            "top": 335.96875,
+            "right": 1415.984375,
+            "bottom": 591.0625,
+            "width": 382.65625,
+            "height": 255.09375
+          },
+          "ownedBox": {
+            "left": 1081.046875,
+            "top": 344.96875,
+            "right": 1153.046875,
+            "bottom": 369.15625,
+            "width": 72,
+            "height": 24.1875
+          },
+          "rankBox": {
+            "left": 1042.328125,
+            "top": 345.5625,
+            "right": 1075.046875,
+            "bottom": 368.5625,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 1044.328125,
+            "top": 547.875,
+            "right": 1404.984375,
+            "bottom": 566.0625,
+            "width": 360.65625,
+            "height": 18.1875
+          },
+          "badge": {
+            "background": "rgb(241, 170, 158)",
+            "color": "rgb(59, 27, 23)",
+            "opacity": "1",
+            "filter": "none",
+            "font": "700 12px / 16.2px Inter, system-ui, \"Microsoft YaHei\", \"PingFang SC\", sans-serif",
+            "padding": [
+              "3px",
+              "9px",
+              "3px",
+              "7px"
+            ]
+          },
+          "imageFilter": null,
+          "titleInside": true,
+          "ownedInside": true,
+          "titleOverlap": 0,
+          "gap": 6,
+          "rowAlignment": 0,
+          "badgeAreaRatio": 0.01784082155801954,
+          "clipped": false
+        },
+        {
+          "code": "BADGE-004",
+          "titleText": "未入库浅色封面",
+          "rankText": "#4",
+          "ownedText": "",
+          "hasIcon": false,
+          "iconBox": null,
+          "owns": false,
+          "placeholder": false,
+          "href": null,
+          "cardBox": {
+            "left": 240,
+            "top": 605.078125,
+            "right": 622.65625,
+            "bottom": 860.171875,
+            "width": 382.65625,
+            "height": 255.09375
+          },
+          "ownedBox": null,
+          "rankBox": {
+            "left": 249,
+            "top": 614.078125,
+            "right": 281.71875,
+            "bottom": 637.078125,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 251,
+            "top": 816.984375,
+            "right": 611.65625,
+            "bottom": 835.171875,
+            "width": 360.65625,
+            "height": 18.1875
+          },
+          "badge": null,
+          "imageFilter": "none",
+          "titleInside": true,
+          "ownedInside": false,
+          "titleOverlap": 0,
+          "gap": null,
+          "rowAlignment": null,
+          "badgeAreaRatio": null,
+          "clipped": false
+        },
+        {
+          "code": "BADGE-005",
+          "titleText": "未入库无封面",
+          "rankText": "#5",
+          "ownedText": "",
+          "hasIcon": false,
+          "iconBox": null,
+          "owns": false,
+          "placeholder": true,
+          "href": null,
+          "cardBox": {
+            "left": 636.65625,
+            "top": 605.078125,
+            "right": 1019.328125,
+            "bottom": 860.1875,
+            "width": 382.671875,
+            "height": 255.109375
+          },
+          "ownedBox": null,
+          "rankBox": {
+            "left": 645.65625,
+            "top": 614.078125,
+            "right": 678.375,
+            "bottom": 637.078125,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 647.65625,
+            "top": 817,
+            "right": 1008.328125,
+            "bottom": 835.1875,
+            "width": 360.671875,
+            "height": 18.1875
+          },
+          "badge": null,
+          "imageFilter": null,
+          "titleInside": true,
+          "ownedInside": false,
+          "titleOverlap": 0,
+          "gap": null,
+          "rowAlignment": null,
+          "badgeAreaRatio": null,
+          "clipped": false
+        },
+        {
+          "code": "BADGE-006",
+          "titleText": "未入库深色封面",
+          "rankText": "#6",
+          "ownedText": "",
+          "hasIcon": false,
+          "iconBox": null,
+          "owns": false,
+          "placeholder": false,
+          "href": null,
+          "cardBox": {
+            "left": 1033.328125,
+            "top": 605.078125,
+            "right": 1415.984375,
+            "bottom": 860.171875,
+            "width": 382.65625,
+            "height": 255.09375
+          },
+          "ownedBox": null,
+          "rankBox": {
+            "left": 1042.328125,
+            "top": 614.078125,
+            "right": 1075.046875,
+            "bottom": 637.078125,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 1044.328125,
+            "top": 816.984375,
+            "right": 1404.984375,
+            "bottom": 835.171875,
+            "width": 360.65625,
+            "height": 18.1875
+          },
+          "badge": null,
+          "imageFilter": "none",
+          "titleInside": true,
+          "ownedInside": false,
+          "titleOverlap": 0,
+          "gap": null,
+          "rowAlignment": null,
+          "badgeAreaRatio": null,
+          "clipped": false
+        }
+      ],
+      "gridInside": true
+    },
+    "privacy": {
+      "overflow": 0,
+      "gridBox": {
+        "left": 240,
+        "top": 335.96875,
+        "right": 1416,
+        "bottom": 860.1875,
+        "width": 1176,
+        "height": 524.21875
+      },
+      "gap": 6,
+      "cards": [
+        {
+          "code": "BADGE-001",
+          "titleText": "深色封面已入库",
+          "rankText": "#1",
+          "ownedText": "已入库",
+          "hasIcon": true,
+          "iconBox": {
+            "left": 295.71875,
+            "top": 350.0625,
+            "right": 309.71875,
+            "bottom": 364.0625,
+            "width": 14,
+            "height": 14
+          },
+          "owns": true,
+          "placeholder": false,
+          "href": "#/film/preview-001",
+          "cardBox": {
+            "left": 240,
+            "top": 335.96875,
+            "right": 622.65625,
+            "bottom": 591.0625,
+            "width": 382.65625,
+            "height": 255.09375
+          },
+          "ownedBox": {
+            "left": 287.71875,
+            "top": 344.96875,
+            "right": 359.71875,
+            "bottom": 369.15625,
+            "width": 72,
+            "height": 24.1875
+          },
+          "rankBox": {
+            "left": 249,
+            "top": 345.5625,
+            "right": 281.71875,
+            "bottom": 368.5625,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 251,
+            "top": 547.875,
+            "right": 611.65625,
+            "bottom": 566.0625,
+            "width": 360.65625,
+            "height": 18.1875
+          },
+          "badge": {
+            "background": "rgb(241, 170, 158)",
+            "color": "rgb(59, 27, 23)",
+            "opacity": "1",
+            "filter": "none",
+            "font": "700 12px / 16.2px Inter, system-ui, \"Microsoft YaHei\", \"PingFang SC\", sans-serif",
+            "padding": [
+              "3px",
+              "9px",
+              "3px",
+              "7px"
+            ]
+          },
+          "imageFilter": "blur(18px)",
+          "titleInside": true,
+          "ownedInside": true,
+          "titleOverlap": 0,
+          "gap": 6,
+          "rowAlignment": 0,
+          "badgeAreaRatio": 0.01784082155801954,
+          "clipped": false
+        },
+        {
+          "code": "BADGE-002",
+          "titleText": "浅色封面上的已入库影片标题特别长也需要保持清晰不遮挡字幕与名次",
+          "rankText": "#2",
+          "ownedText": "已入库",
+          "hasIcon": true,
+          "iconBox": {
+            "left": 692.375,
+            "top": 350.0625,
+            "right": 706.375,
+            "bottom": 364.0625,
+            "width": 14,
+            "height": 14
+          },
+          "owns": true,
+          "placeholder": false,
+          "href": "#/film/preview-002",
+          "cardBox": {
+            "left": 636.65625,
+            "top": 335.96875,
+            "right": 1019.328125,
+            "bottom": 591.078125,
+            "width": 382.671875,
+            "height": 255.109375
+          },
+          "ownedBox": {
+            "left": 684.375,
+            "top": 344.96875,
+            "right": 756.375,
+            "bottom": 369.15625,
+            "width": 72,
+            "height": 24.1875
+          },
+          "rankBox": {
+            "left": 645.65625,
+            "top": 345.5625,
+            "right": 678.375,
+            "bottom": 368.5625,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 647.65625,
+            "top": 547.890625,
+            "right": 1008.328125,
+            "bottom": 566.078125,
+            "width": 360.671875,
+            "height": 18.1875
+          },
+          "badge": {
+            "background": "rgb(241, 170, 158)",
+            "color": "rgb(59, 27, 23)",
+            "opacity": "1",
+            "filter": "none",
+            "font": "700 12px / 16.2px Inter, system-ui, \"Microsoft YaHei\", \"PingFang SC\", sans-serif",
+            "padding": [
+              "3px",
+              "9px",
+              "3px",
+              "7px"
+            ]
+          },
+          "imageFilter": "blur(18px)",
+          "titleInside": true,
+          "ownedInside": true,
+          "titleOverlap": 0,
+          "gap": 6,
+          "rowAlignment": 0,
+          "badgeAreaRatio": 0.01783900041933449,
+          "clipped": false
+        },
+        {
+          "code": "BADGE-003",
+          "titleText": "无封面已入库",
+          "rankText": "#3",
+          "ownedText": "已入库",
+          "hasIcon": true,
+          "iconBox": {
+            "left": 1089.046875,
+            "top": 350.0625,
+            "right": 1103.046875,
+            "bottom": 364.0625,
+            "width": 14,
+            "height": 14
+          },
+          "owns": true,
+          "placeholder": true,
+          "href": "#/film/preview-001",
+          "cardBox": {
+            "left": 1033.328125,
+            "top": 335.96875,
+            "right": 1415.984375,
+            "bottom": 591.0625,
+            "width": 382.65625,
+            "height": 255.09375
+          },
+          "ownedBox": {
+            "left": 1081.046875,
+            "top": 344.96875,
+            "right": 1153.046875,
+            "bottom": 369.15625,
+            "width": 72,
+            "height": 24.1875
+          },
+          "rankBox": {
+            "left": 1042.328125,
+            "top": 345.5625,
+            "right": 1075.046875,
+            "bottom": 368.5625,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 1044.328125,
+            "top": 547.875,
+            "right": 1404.984375,
+            "bottom": 566.0625,
+            "width": 360.65625,
+            "height": 18.1875
+          },
+          "badge": {
+            "background": "rgb(241, 170, 158)",
+            "color": "rgb(59, 27, 23)",
+            "opacity": "1",
+            "filter": "none",
+            "font": "700 12px / 16.2px Inter, system-ui, \"Microsoft YaHei\", \"PingFang SC\", sans-serif",
+            "padding": [
+              "3px",
+              "9px",
+              "3px",
+              "7px"
+            ]
+          },
+          "imageFilter": null,
+          "titleInside": true,
+          "ownedInside": true,
+          "titleOverlap": 0,
+          "gap": 6,
+          "rowAlignment": 0,
+          "badgeAreaRatio": 0.01784082155801954,
+          "clipped": false
+        },
+        {
+          "code": "BADGE-004",
+          "titleText": "未入库浅色封面",
+          "rankText": "#4",
+          "ownedText": "",
+          "hasIcon": false,
+          "iconBox": null,
+          "owns": false,
+          "placeholder": false,
+          "href": null,
+          "cardBox": {
+            "left": 240,
+            "top": 605.078125,
+            "right": 622.65625,
+            "bottom": 860.171875,
+            "width": 382.65625,
+            "height": 255.09375
+          },
+          "ownedBox": null,
+          "rankBox": {
+            "left": 249,
+            "top": 614.078125,
+            "right": 281.71875,
+            "bottom": 637.078125,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 251,
+            "top": 816.984375,
+            "right": 611.65625,
+            "bottom": 835.171875,
+            "width": 360.65625,
+            "height": 18.1875
+          },
+          "badge": null,
+          "imageFilter": "blur(18px)",
+          "titleInside": true,
+          "ownedInside": false,
+          "titleOverlap": 0,
+          "gap": null,
+          "rowAlignment": null,
+          "badgeAreaRatio": null,
+          "clipped": false
+        },
+        {
+          "code": "BADGE-005",
+          "titleText": "未入库无封面",
+          "rankText": "#5",
+          "ownedText": "",
+          "hasIcon": false,
+          "iconBox": null,
+          "owns": false,
+          "placeholder": true,
+          "href": null,
+          "cardBox": {
+            "left": 636.65625,
+            "top": 605.078125,
+            "right": 1019.328125,
+            "bottom": 860.1875,
+            "width": 382.671875,
+            "height": 255.109375
+          },
+          "ownedBox": null,
+          "rankBox": {
+            "left": 645.65625,
+            "top": 614.078125,
+            "right": 678.375,
+            "bottom": 637.078125,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 647.65625,
+            "top": 817,
+            "right": 1008.328125,
+            "bottom": 835.1875,
+            "width": 360.671875,
+            "height": 18.1875
+          },
+          "badge": null,
+          "imageFilter": null,
+          "titleInside": true,
+          "ownedInside": false,
+          "titleOverlap": 0,
+          "gap": null,
+          "rowAlignment": null,
+          "badgeAreaRatio": null,
+          "clipped": false
+        },
+        {
+          "code": "BADGE-006",
+          "titleText": "未入库深色封面",
+          "rankText": "#6",
+          "ownedText": "",
+          "hasIcon": false,
+          "iconBox": null,
+          "owns": false,
+          "placeholder": false,
+          "href": null,
+          "cardBox": {
+            "left": 1033.328125,
+            "top": 605.078125,
+            "right": 1415.984375,
+            "bottom": 860.171875,
+            "width": 382.65625,
+            "height": 255.09375
+          },
+          "ownedBox": null,
+          "rankBox": {
+            "left": 1042.328125,
+            "top": 614.078125,
+            "right": 1075.046875,
+            "bottom": 637.078125,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 1044.328125,
+            "top": 816.984375,
+            "right": 1404.984375,
+            "bottom": 835.171875,
+            "width": 360.65625,
+            "height": 18.1875
+          },
+          "badge": null,
+          "imageFilter": "blur(18px)",
+          "titleInside": true,
+          "ownedInside": false,
+          "titleOverlap": 0,
+          "gap": null,
+          "rowAlignment": null,
+          "badgeAreaRatio": null,
+          "clipped": false
+        }
+      ],
+      "gridInside": true
+    },
+    "subscriptionBadge": {
+      "className": "media-badge",
+      "text": "已入库",
+      "hasIcon": false,
+      "background": "rgba(27, 24, 33, 0.85)"
+    },
+    "clickedOwnedBadge": true
+  },
+  "mobile": {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "rankings": {
+      "overflow": 0,
+      "gridBox": {
+        "left": 12,
+        "top": 416.59375,
+        "right": 378,
+        "bottom": 1940.59375,
+        "width": 366,
+        "height": 1524
+      },
+      "gap": 6,
+      "cards": [
+        {
+          "code": "BADGE-001",
+          "titleText": "深色封面已入库",
+          "rankText": "#1",
+          "ownedText": "已入库",
+          "hasIcon": true,
+          "iconBox": {
+            "left": 67.71875,
+            "top": 430.6875,
+            "right": 81.71875,
+            "bottom": 444.6875,
+            "width": 14,
+            "height": 14
+          },
+          "owns": true,
+          "placeholder": false,
+          "href": "#/film/preview-001",
+          "cardBox": {
+            "left": 12,
+            "top": 416.59375,
+            "right": 378,
+            "bottom": 660.59375,
+            "width": 366,
+            "height": 244
+          },
+          "ownedBox": {
+            "left": 59.71875,
+            "top": 425.59375,
+            "right": 131.71875,
+            "bottom": 449.78125,
+            "width": 72,
+            "height": 24.1875
+          },
+          "rankBox": {
+            "left": 21,
+            "top": 426.1875,
+            "right": 53.71875,
+            "bottom": 449.1875,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 23,
+            "top": 617.40625,
+            "right": 367,
+            "bottom": 635.59375,
+            "width": 344,
+            "height": 18.1875
+          },
+          "badge": {
+            "background": "rgb(241, 170, 158)",
+            "color": "rgb(59, 27, 23)",
+            "opacity": "1",
+            "filter": "none",
+            "font": "700 12px / 16.2px Inter, system-ui, \"Microsoft YaHei\", \"PingFang SC\", sans-serif",
+            "padding": [
+              "3px",
+              "9px",
+              "3px",
+              "7px"
+            ]
+          },
+          "imageFilter": "none",
+          "titleInside": true,
+          "ownedInside": true,
+          "titleOverlap": 0,
+          "gap": 6,
+          "rowAlignment": 0,
+          "badgeAreaRatio": 0.019500806234883095,
+          "clipped": false
+        },
+        {
+          "code": "BADGE-002",
+          "titleText": "浅色封面上的已入库影片标题特别长也需要保持清晰不遮挡字幕与名次",
+          "rankText": "#2",
+          "ownedText": "已入库",
+          "hasIcon": true,
+          "iconBox": {
+            "left": 67.71875,
+            "top": 686.6875,
+            "right": 81.71875,
+            "bottom": 700.6875,
+            "width": 14,
+            "height": 14
+          },
+          "owns": true,
+          "placeholder": false,
+          "href": "#/film/preview-002",
+          "cardBox": {
+            "left": 12,
+            "top": 672.59375,
+            "right": 378,
+            "bottom": 916.59375,
+            "width": 366,
+            "height": 244
+          },
+          "ownedBox": {
+            "left": 59.71875,
+            "top": 681.59375,
+            "right": 131.71875,
+            "bottom": 705.78125,
+            "width": 72,
+            "height": 24.1875
+          },
+          "rankBox": {
+            "left": 21,
+            "top": 682.1875,
+            "right": 53.71875,
+            "bottom": 705.1875,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 23,
+            "top": 873.40625,
+            "right": 367,
+            "bottom": 891.59375,
+            "width": 344,
+            "height": 18.1875
+          },
+          "badge": {
+            "background": "rgb(241, 170, 158)",
+            "color": "rgb(59, 27, 23)",
+            "opacity": "1",
+            "filter": "none",
+            "font": "700 12px / 16.2px Inter, system-ui, \"Microsoft YaHei\", \"PingFang SC\", sans-serif",
+            "padding": [
+              "3px",
+              "9px",
+              "3px",
+              "7px"
+            ]
+          },
+          "imageFilter": "none",
+          "titleInside": true,
+          "ownedInside": true,
+          "titleOverlap": 0,
+          "gap": 6,
+          "rowAlignment": 0,
+          "badgeAreaRatio": 0.019500806234883095,
+          "clipped": false
+        },
+        {
+          "code": "BADGE-003",
+          "titleText": "无封面已入库",
+          "rankText": "#3",
+          "ownedText": "已入库",
+          "hasIcon": true,
+          "iconBox": {
+            "left": 67.71875,
+            "top": 942.6875,
+            "right": 81.71875,
+            "bottom": 956.6875,
+            "width": 14,
+            "height": 14
+          },
+          "owns": true,
+          "placeholder": true,
+          "href": "#/film/preview-001",
+          "cardBox": {
+            "left": 12,
+            "top": 928.59375,
+            "right": 378,
+            "bottom": 1172.59375,
+            "width": 366,
+            "height": 244
+          },
+          "ownedBox": {
+            "left": 59.71875,
+            "top": 937.59375,
+            "right": 131.71875,
+            "bottom": 961.78125,
+            "width": 72,
+            "height": 24.1875
+          },
+          "rankBox": {
+            "left": 21,
+            "top": 938.1875,
+            "right": 53.71875,
+            "bottom": 961.1875,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 23,
+            "top": 1129.40625,
+            "right": 367,
+            "bottom": 1147.59375,
+            "width": 344,
+            "height": 18.1875
+          },
+          "badge": {
+            "background": "rgb(241, 170, 158)",
+            "color": "rgb(59, 27, 23)",
+            "opacity": "1",
+            "filter": "none",
+            "font": "700 12px / 16.2px Inter, system-ui, \"Microsoft YaHei\", \"PingFang SC\", sans-serif",
+            "padding": [
+              "3px",
+              "9px",
+              "3px",
+              "7px"
+            ]
+          },
+          "imageFilter": null,
+          "titleInside": true,
+          "ownedInside": true,
+          "titleOverlap": 0,
+          "gap": 6,
+          "rowAlignment": 0,
+          "badgeAreaRatio": 0.019500806234883095,
+          "clipped": false
+        },
+        {
+          "code": "BADGE-004",
+          "titleText": "未入库浅色封面",
+          "rankText": "#4",
+          "ownedText": "",
+          "hasIcon": false,
+          "iconBox": null,
+          "owns": false,
+          "placeholder": false,
+          "href": null,
+          "cardBox": {
+            "left": 12,
+            "top": 1184.59375,
+            "right": 378,
+            "bottom": 1428.59375,
+            "width": 366,
+            "height": 244
+          },
+          "ownedBox": null,
+          "rankBox": {
+            "left": 21,
+            "top": 1193.59375,
+            "right": 53.71875,
+            "bottom": 1216.59375,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 23,
+            "top": 1385.40625,
+            "right": 367,
+            "bottom": 1403.59375,
+            "width": 344,
+            "height": 18.1875
+          },
+          "badge": null,
+          "imageFilter": "none",
+          "titleInside": true,
+          "ownedInside": false,
+          "titleOverlap": 0,
+          "gap": null,
+          "rowAlignment": null,
+          "badgeAreaRatio": null,
+          "clipped": false
+        },
+        {
+          "code": "BADGE-005",
+          "titleText": "未入库无封面",
+          "rankText": "#5",
+          "ownedText": "",
+          "hasIcon": false,
+          "iconBox": null,
+          "owns": false,
+          "placeholder": true,
+          "href": null,
+          "cardBox": {
+            "left": 12,
+            "top": 1440.59375,
+            "right": 378,
+            "bottom": 1684.59375,
+            "width": 366,
+            "height": 244
+          },
+          "ownedBox": null,
+          "rankBox": {
+            "left": 21,
+            "top": 1449.59375,
+            "right": 53.71875,
+            "bottom": 1472.59375,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 23,
+            "top": 1641.40625,
+            "right": 367,
+            "bottom": 1659.59375,
+            "width": 344,
+            "height": 18.1875
+          },
+          "badge": null,
+          "imageFilter": null,
+          "titleInside": true,
+          "ownedInside": false,
+          "titleOverlap": 0,
+          "gap": null,
+          "rowAlignment": null,
+          "badgeAreaRatio": null,
+          "clipped": false
+        },
+        {
+          "code": "BADGE-006",
+          "titleText": "未入库深色封面",
+          "rankText": "#6",
+          "ownedText": "",
+          "hasIcon": false,
+          "iconBox": null,
+          "owns": false,
+          "placeholder": false,
+          "href": null,
+          "cardBox": {
+            "left": 12,
+            "top": 1696.59375,
+            "right": 378,
+            "bottom": 1940.59375,
+            "width": 366,
+            "height": 244
+          },
+          "ownedBox": null,
+          "rankBox": {
+            "left": 21,
+            "top": 1705.59375,
+            "right": 53.71875,
+            "bottom": 1728.59375,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 23,
+            "top": 1897.40625,
+            "right": 367,
+            "bottom": 1915.59375,
+            "width": 344,
+            "height": 18.1875
+          },
+          "badge": null,
+          "imageFilter": "none",
+          "titleInside": true,
+          "ownedInside": false,
+          "titleOverlap": 0,
+          "gap": null,
+          "rowAlignment": null,
+          "badgeAreaRatio": null,
+          "clipped": false
+        }
+      ],
+      "gridInside": true
+    },
+    "privacy": {
+      "overflow": 0,
+      "gridBox": {
+        "left": 12,
+        "top": 416.59375,
+        "right": 378,
+        "bottom": 1940.59375,
+        "width": 366,
+        "height": 1524
+      },
+      "gap": 6,
+      "cards": [
+        {
+          "code": "BADGE-001",
+          "titleText": "深色封面已入库",
+          "rankText": "#1",
+          "ownedText": "已入库",
+          "hasIcon": true,
+          "iconBox": {
+            "left": 67.71875,
+            "top": 430.6875,
+            "right": 81.71875,
+            "bottom": 444.6875,
+            "width": 14,
+            "height": 14
+          },
+          "owns": true,
+          "placeholder": false,
+          "href": "#/film/preview-001",
+          "cardBox": {
+            "left": 12,
+            "top": 416.59375,
+            "right": 378,
+            "bottom": 660.59375,
+            "width": 366,
+            "height": 244
+          },
+          "ownedBox": {
+            "left": 59.71875,
+            "top": 425.59375,
+            "right": 131.71875,
+            "bottom": 449.78125,
+            "width": 72,
+            "height": 24.1875
+          },
+          "rankBox": {
+            "left": 21,
+            "top": 426.1875,
+            "right": 53.71875,
+            "bottom": 449.1875,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 23,
+            "top": 617.40625,
+            "right": 367,
+            "bottom": 635.59375,
+            "width": 344,
+            "height": 18.1875
+          },
+          "badge": {
+            "background": "rgb(241, 170, 158)",
+            "color": "rgb(59, 27, 23)",
+            "opacity": "1",
+            "filter": "none",
+            "font": "700 12px / 16.2px Inter, system-ui, \"Microsoft YaHei\", \"PingFang SC\", sans-serif",
+            "padding": [
+              "3px",
+              "9px",
+              "3px",
+              "7px"
+            ]
+          },
+          "imageFilter": "blur(18px)",
+          "titleInside": true,
+          "ownedInside": true,
+          "titleOverlap": 0,
+          "gap": 6,
+          "rowAlignment": 0,
+          "badgeAreaRatio": 0.019500806234883095,
+          "clipped": false
+        },
+        {
+          "code": "BADGE-002",
+          "titleText": "浅色封面上的已入库影片标题特别长也需要保持清晰不遮挡字幕与名次",
+          "rankText": "#2",
+          "ownedText": "已入库",
+          "hasIcon": true,
+          "iconBox": {
+            "left": 67.71875,
+            "top": 686.6875,
+            "right": 81.71875,
+            "bottom": 700.6875,
+            "width": 14,
+            "height": 14
+          },
+          "owns": true,
+          "placeholder": false,
+          "href": "#/film/preview-002",
+          "cardBox": {
+            "left": 12,
+            "top": 672.59375,
+            "right": 378,
+            "bottom": 916.59375,
+            "width": 366,
+            "height": 244
+          },
+          "ownedBox": {
+            "left": 59.71875,
+            "top": 681.59375,
+            "right": 131.71875,
+            "bottom": 705.78125,
+            "width": 72,
+            "height": 24.1875
+          },
+          "rankBox": {
+            "left": 21,
+            "top": 682.1875,
+            "right": 53.71875,
+            "bottom": 705.1875,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 23,
+            "top": 873.40625,
+            "right": 367,
+            "bottom": 891.59375,
+            "width": 344,
+            "height": 18.1875
+          },
+          "badge": {
+            "background": "rgb(241, 170, 158)",
+            "color": "rgb(59, 27, 23)",
+            "opacity": "1",
+            "filter": "none",
+            "font": "700 12px / 16.2px Inter, system-ui, \"Microsoft YaHei\", \"PingFang SC\", sans-serif",
+            "padding": [
+              "3px",
+              "9px",
+              "3px",
+              "7px"
+            ]
+          },
+          "imageFilter": "blur(18px)",
+          "titleInside": true,
+          "ownedInside": true,
+          "titleOverlap": 0,
+          "gap": 6,
+          "rowAlignment": 0,
+          "badgeAreaRatio": 0.019500806234883095,
+          "clipped": false
+        },
+        {
+          "code": "BADGE-003",
+          "titleText": "无封面已入库",
+          "rankText": "#3",
+          "ownedText": "已入库",
+          "hasIcon": true,
+          "iconBox": {
+            "left": 67.71875,
+            "top": 942.6875,
+            "right": 81.71875,
+            "bottom": 956.6875,
+            "width": 14,
+            "height": 14
+          },
+          "owns": true,
+          "placeholder": true,
+          "href": "#/film/preview-001",
+          "cardBox": {
+            "left": 12,
+            "top": 928.59375,
+            "right": 378,
+            "bottom": 1172.59375,
+            "width": 366,
+            "height": 244
+          },
+          "ownedBox": {
+            "left": 59.71875,
+            "top": 937.59375,
+            "right": 131.71875,
+            "bottom": 961.78125,
+            "width": 72,
+            "height": 24.1875
+          },
+          "rankBox": {
+            "left": 21,
+            "top": 938.1875,
+            "right": 53.71875,
+            "bottom": 961.1875,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 23,
+            "top": 1129.40625,
+            "right": 367,
+            "bottom": 1147.59375,
+            "width": 344,
+            "height": 18.1875
+          },
+          "badge": {
+            "background": "rgb(241, 170, 158)",
+            "color": "rgb(59, 27, 23)",
+            "opacity": "1",
+            "filter": "none",
+            "font": "700 12px / 16.2px Inter, system-ui, \"Microsoft YaHei\", \"PingFang SC\", sans-serif",
+            "padding": [
+              "3px",
+              "9px",
+              "3px",
+              "7px"
+            ]
+          },
+          "imageFilter": null,
+          "titleInside": true,
+          "ownedInside": true,
+          "titleOverlap": 0,
+          "gap": 6,
+          "rowAlignment": 0,
+          "badgeAreaRatio": 0.019500806234883095,
+          "clipped": false
+        },
+        {
+          "code": "BADGE-004",
+          "titleText": "未入库浅色封面",
+          "rankText": "#4",
+          "ownedText": "",
+          "hasIcon": false,
+          "iconBox": null,
+          "owns": false,
+          "placeholder": false,
+          "href": null,
+          "cardBox": {
+            "left": 12,
+            "top": 1184.59375,
+            "right": 378,
+            "bottom": 1428.59375,
+            "width": 366,
+            "height": 244
+          },
+          "ownedBox": null,
+          "rankBox": {
+            "left": 21,
+            "top": 1193.59375,
+            "right": 53.71875,
+            "bottom": 1216.59375,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 23,
+            "top": 1385.40625,
+            "right": 367,
+            "bottom": 1403.59375,
+            "width": 344,
+            "height": 18.1875
+          },
+          "badge": null,
+          "imageFilter": "blur(18px)",
+          "titleInside": true,
+          "ownedInside": false,
+          "titleOverlap": 0,
+          "gap": null,
+          "rowAlignment": null,
+          "badgeAreaRatio": null,
+          "clipped": false
+        },
+        {
+          "code": "BADGE-005",
+          "titleText": "未入库无封面",
+          "rankText": "#5",
+          "ownedText": "",
+          "hasIcon": false,
+          "iconBox": null,
+          "owns": false,
+          "placeholder": true,
+          "href": null,
+          "cardBox": {
+            "left": 12,
+            "top": 1440.59375,
+            "right": 378,
+            "bottom": 1684.59375,
+            "width": 366,
+            "height": 244
+          },
+          "ownedBox": null,
+          "rankBox": {
+            "left": 21,
+            "top": 1449.59375,
+            "right": 53.71875,
+            "bottom": 1472.59375,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 23,
+            "top": 1641.40625,
+            "right": 367,
+            "bottom": 1659.59375,
+            "width": 344,
+            "height": 18.1875
+          },
+          "badge": null,
+          "imageFilter": null,
+          "titleInside": true,
+          "ownedInside": false,
+          "titleOverlap": 0,
+          "gap": null,
+          "rowAlignment": null,
+          "badgeAreaRatio": null,
+          "clipped": false
+        },
+        {
+          "code": "BADGE-006",
+          "titleText": "未入库深色封面",
+          "rankText": "#6",
+          "ownedText": "",
+          "hasIcon": false,
+          "iconBox": null,
+          "owns": false,
+          "placeholder": false,
+          "href": null,
+          "cardBox": {
+            "left": 12,
+            "top": 1696.59375,
+            "right": 378,
+            "bottom": 1940.59375,
+            "width": 366,
+            "height": 244
+          },
+          "ownedBox": null,
+          "rankBox": {
+            "left": 21,
+            "top": 1705.59375,
+            "right": 53.71875,
+            "bottom": 1728.59375,
+            "width": 32.71875,
+            "height": 23
+          },
+          "titleBox": {
+            "left": 23,
+            "top": 1897.40625,
+            "right": 367,
+            "bottom": 1915.59375,
+            "width": 344,
+            "height": 18.1875
+          },
+          "badge": null,
+          "imageFilter": "blur(18px)",
+          "titleInside": true,
+          "ownedInside": false,
+          "titleOverlap": 0,
+          "gap": null,
+          "rowAlignment": null,
+          "badgeAreaRatio": null,
+          "clipped": false
+        }
+      ],
+      "gridInside": true
+    },
+    "subscriptionBadge": {
+      "className": "media-badge",
+      "text": "已入库",
+      "hasIcon": false,
+      "background": "rgba(27, 24, 33, 0.85)"
+    },
+    "clickedOwnedBadge": true
+  }
+}
