@@ -17,6 +17,7 @@ from .auth import current_user, require_admin, session_token_for
 from .discovery import (ACTOR_ID, JAVDB, JAVLIBRARY_BOARDS, JAVLIBRARY_HOSTS, JAVLIBRARY_MODES,
                         Inventory, RankingCache, RankingSelectionError, SourceError, WebCatalog,
                         _safe_url, normalize_code, ranking_page_url, utc_time)
+from .extension_package import ExtensionPackageError, build_extension_zip
 from .sakura_contracts import KEY_PATTERN
 from .sakura_host import (PluginError, REQUIRED_FILES, RevisionConflict,
                           SettingsValidationError, _present_secrets, _public_settings,
@@ -329,6 +330,19 @@ def _import_items(rows, page_url):
                       'cover': _safe_url(page_url, row.cover, (*JAVLIBRARY_HOSTS, 'dmm.co.jp'))
                       if row.cover else '', 'released_at': ''})
     return items
+
+
+@router.get('/api/discovery/ranking-extension.zip')
+def download_ranking_extension() -> Response:
+    try:
+        content, filename = build_extension_zip()
+    except ExtensionPackageError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    return Response(content=content, media_type='application/zip', headers={
+        'Content-Disposition': f'attachment; filename="{filename}"',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+    })
 
 
 @router.post('/api/discovery/rankings/import-requests', status_code=201)

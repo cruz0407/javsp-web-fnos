@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Globe, RefreshCw } from 'lucide-react';
+import { Download, Globe, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { errorMessage, httpLink, post, request } from '../api';
@@ -11,6 +11,7 @@ import './Explore.css';
 const periods: Record<string, string> = { daily: '日榜', weekly: '周榜', monthly: '月榜', all: '总榜', '': '单期' };
 const dateTime = (value: string | null) => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '尚未更新';
 const bridgeChannel = 'javsp-ranking-extension';
+const extensionDownloadPath = '/api/discovery/ranking-extension.zip';
 
 /** The token crosses only page → isolated bridge → extension background. */
 function registerWithExtension(value: RankingImportRequest) {
@@ -18,7 +19,7 @@ function registerWithExtension(value: RankingImportRequest) {
     const id = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
     const timer = window.setTimeout(() => {
       window.removeEventListener('message', listener);
-      reject(new Error('未检测到 JavSP 浏览器扩展。请安装或启用扩展，在扩展选项中保存 NAS 地址后刷新本页。'));
+      reject(new Error('未检测到 JavSP 浏览器扩展。请点击上方「下载浏览器扩展」并解压；Chrome 打开 chrome://extensions（Edge 打开 edge://extensions），开启「开发者模式」，选择「加载已解压的扩展程序」，选中解压后的 javsp-ranking-extension 文件夹，然后刷新本页并在扩展选项中保存 NAS 地址。'));
     }, 5000);
     function listener(event: MessageEvent) {
       if (event.source !== window || event.origin !== location.origin) return;
@@ -148,6 +149,9 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
       {importable && <Button onClick={browserRefresh} disabled={opening}>
         <Globe size={16} aria-hidden />{opening ? '准备中…' : requestId ? '重新打开榜单' : '浏览器刷新'}
       </Button>}
+      {importable && <a className="button" href={extensionDownloadPath}>
+        <Download size={16} aria-hidden />下载浏览器扩展
+      </a>}
     </div>
     {refresh.isError && <p className="error-text" role="alert">{errorMessage(refresh.error)}</p>}
     {notice && <div className="notice info" role="status"><span>{notice}</span></div>}
