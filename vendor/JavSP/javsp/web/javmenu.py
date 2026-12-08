@@ -27,7 +27,9 @@ def parse_data(movie: MovieInfo):
         raise MovieNotFoundError(__name__, movie.dvdid)
 
     html = resp2html(r)
-    container = detail_container(html, f"//div[{class_xpath('col-md-9')} and {class_xpath('px-0')}]", 'javmenu', movie.dvdid)
+    # 站点把 `col-md-9 px-0` 改成了 `col-md-9 px-1 px-md-0`，精确匹配 px-0 会直接判成
+    # 页面结构变化。布局列 col-md-9 仍是详情区唯一稳定标记。
+    container = detail_container(html, f"//div[{class_xpath('col-md-9')}]", 'javmenu', movie.dvdid)
     title = ''.join(container.xpath(".//h1//text()")).strip()
     if not title:
         raise WebsiteError('javmenu: 页面缺少影片标题，无法确认有效资料')
@@ -40,14 +42,24 @@ def parse_data(movie: MovieInfo):
         # URL首尾竟然也有空格……
         if video_tag is not None:
             movie.cover = (video_tag.get('data-poster') or video_tag.get('poster') or '').strip() or None
+        # FC2 条目目前用 <img> 而不是 <video> 展示封面。
+        if not movie.cover:
+            cover_img = first(cover_tag[0], './/img/@src') or first(cover_tag[0], './/img/@data-src')
+            if cover_img:
+                movie.cover = cover_img.strip()
         # 预览影片改为blob了，无法获取
         # movie.preview_video = video_tag.find('source').get('src').strip()
     if not movie.cover:
         cover_img_tag = container.xpath("//img[@class='lazy rounded']/@data-src")
         if cover_img_tag:
             movie.cover = cover_img_tag[0].strip()
+    if not movie.cover:
+        movie.cover = first(html, "//meta[@property='og:image']/@content")
     info = first(container, f".//div[{class_xpath('card-body')}]", container)
     publish_date = first(info, ".//span[contains(text(), '日期:')]/following-sibling::*[1]/text()")
+    if not publish_date:
+        # FC2 详情页当前使用“發佈於:”，旧结构为“日期:”。
+        publish_date = first(info, ".//span[contains(text(), '發佈於:')]/following-sibling::*[1]/text()")
     duration = first(info, ".//span[contains(text(), '時長:')]/following-sibling::*[1]/text()", '').replace('分鐘', '').strip() or None
     producer = info.xpath("div/span[contains(text(), '製作:')]/following-sibling::a/span/text()")
     if producer:

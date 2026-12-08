@@ -188,5 +188,50 @@ class OfficialCrawlerTests(unittest.TestCase):
         self.assertIsNone(movie.plot)
 
 
+class Fc2CrawlerTests(unittest.TestCase):
+    def test_japanese_delisted_page_is_not_found_not_structure_error(self):
+        mod = load_crawler('fc2')
+        url = 'https://adult.contents.fc2.com/article/2526023/'
+        page = ('<html><head><title>お探しの商品が見つかりませんでした | '
+                'FC2コンテンツマーケット</title></head><body></body></html>')
+        movie = MovieInfo('FC2-2526023')
+        with patch.object(mod, 'request_get', return_value=response(url, page)) as fetch:
+            with self.assertRaises(MovieNotFoundError):
+                mod.parse_data(movie)
+        self.assertEqual(fetch.call_args.args[0], url)
+        self.assertEqual((movie.title, movie.cover), (None, None))
+
+
+class JavMenuCrawlerTests(unittest.TestCase):
+    page = '''<html><body><div class="col-md-9 px-1 px-md-0">
+      <h1> FC2-2498047 Observed title 免費AV在線看 </h1>
+      <div class="single-video">{cover}</div>
+      <div class="card-body"><div class="d-flex"><span>番號: </span><a>FC2</a><span>-2498047</span></div>
+        <div class="d-flex"><span>發佈於: </span><span>2021-12-08</span></div>
+        <div class="d-flex"><span>時長: </span><span>92分鐘</span></div>
+        <div class="d-flex"><span>女優: </span><div><a>Actress</a></div></div></div>
+      <a data-fancybox="gallery" href="https://cdn.example.test/still.jpg"></a>
+      </div></body></html>'''
+
+    def parse(self, cover):
+        mod = load_crawler('javmenu')
+        url = 'https://mrzyx.xyz/FC2-2498047'
+        movie = MovieInfo('FC2-2498047')
+        with patch.object(mod.request, 'get', return_value=response(url, self.page.format(cover=cover))):
+            mod.parse_data(movie)
+        return movie
+
+    def test_layout_with_changed_padding_and_image_cover_parses(self):
+        movie = self.parse('<img src="https://cdn.example.test/cover.jpg">')
+        self.assertEqual((movie.dvdid, movie.title, movie.cover, movie.publish_date, movie.duration, movie.actress),
+                         ('FC2-2498047', 'Observed title', 'https://cdn.example.test/cover.jpg',
+                          '2021-12-08', '92', ['Actress']))
+        self.assertEqual(movie.preview_pics, ['https://cdn.example.test/still.jpg'])
+
+    def test_video_poster_cover_still_parses(self):
+        movie = self.parse('<video poster=" https://cdn.example.test/poster.jpg "></video>')
+        self.assertEqual(movie.cover, 'https://cdn.example.test/poster.jpg')
+
+
 if __name__ == '__main__':
     unittest.main()
