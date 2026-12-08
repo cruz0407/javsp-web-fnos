@@ -3,15 +3,16 @@
 // content upload -> ranking refresh. The source page must never see the token.
 // Run from frontend/: node tests/javlibrary-browser-refresh-extension.browser.cjs
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
-const { mkdir, mkdtemp, rm } = require('node:fs/promises');
+const { execFileSync, spawn } = require('node:child_process');
+const { mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
 const root = path.resolve(__dirname, '../..');
-const extension = path.resolve(root, 'extension');
+const extensionFiles = ['manifest.json', 'background.js', 'bridge.js', 'content.js',
+  'README.md', 'options.html', 'options.js', 'style.css'];
 const shots = path.join(root, 'docs/reports/javlibrary-browser-refresh');
 const cleanMonthly = 'https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=1';
 const oldCode = 'DEMO-003';
@@ -96,8 +97,42 @@ async function requestImport(page, url, token, source = 'javlibrary_top', period
   }, {url: `${url}/api/discovery/rankings/import`, body: {token, source, period, page_url: pageUrl, items: rows}});
 }
 
+async function unpackDownloadedExtension(server, target) {
+  const login = await fetch(`${server.url}/api/auth/login`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({username: 'preview', password: 'javsp-local-preview'}),
+  });
+  assert.equal(login.status, 200, 'preview login succeeds');
+  const cookies = typeof login.headers.getSetCookie === 'function'
+    ? login.headers.getSetCookie() : [login.headers.get('set-cookie') || ''];
+  const cookie = cookies.map(value => value.split(';')[0]).filter(Boolean).join('; ');
+  const response = await fetch(`${server.url}/api/discovery/ranking-extension.zip`, {headers: {cookie}});
+  assert.equal(response.status, 200, 'download endpoint is authenticated by the login session');
+  assert.equal(response.headers.get('content-type'), 'application/zip');
+  const disposition = response.headers.get('content-disposition') || '';
+  const filename = /filename="([^"]+)"/.exec(disposition)?.[1];
+  assert.match(filename || '', /^javsp-ranking-extension-\d+\.\d+\.\d+-[0-9a-f]{7}\.zip$/);
+
+  const zipPath = path.join(target, filename);
+  await writeFile(zipPath, Buffer.from(await response.arrayBuffer()));
+  execFileSync(process.env.PYTHON?.trim() || 'python', [
+    '-c', 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])', zipPath, target,
+  ], {stdio: 'inherit'});
+  const extension = path.join(target, 'javsp-ranking-extension');
+  for (const name of extensionFiles) {
+    assert.deepEqual(await readFile(path.join(extension, name)),
+      await readFile(path.join(root, 'extension', name)), `${name} in the downloaded package matches source`);
+  }
+  const manifest = JSON.parse(await readFile(path.join(extension, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.manifest_version, 3);
+  console.log(`Downloaded ${filename}; loaded its extracted javsp-ranking-extension folder`);
+  return extension;
+}
+
 (async () => {
   const server = await start(await freePort());
+  const packageDir = await mkdtemp(path.join(os.tmpdir(), 'javsp-package-'));
+  const extension = await unpackDownloadedExtension(server, packageDir);
   const userData = await mkdtemp(path.join(os.tmpdir(), 'javsp-e2e-'));
   const context = await chromium.launchPersistentContext(userData, {
     channel: 'chromium', headless: true,
@@ -287,5 +322,6 @@ async function requestImport(page, url, token, source = 'javlibrary_top', period
     await context.close();
     await server.stop();
     await rm(userData, {recursive: true, force: true});
+    await rm(packageDir, {recursive: true, force: true});
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });

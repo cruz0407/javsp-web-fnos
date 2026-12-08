@@ -33,6 +33,9 @@ RUN apt-get update \
 ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 
 COPY javsp_web ./javsp_web
+# The authenticated ranking-extension download packages this directory at runtime.
+COPY extension ./extension
+RUN test -s /app/extension/manifest.json
 COPY --from=next-build /build/javsp_web/web/assets/next ./javsp_web/web/assets/next
 COPY scripts ./scripts
 COPY launcher.py README.md Dockerfile docker-entrypoint.sh ./

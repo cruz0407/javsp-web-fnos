@@ -57,7 +57,8 @@ async function start(port) {
 }
 
 async function verify(browser, server, name, viewport) {
-  const page = await browser.newPage({ viewport });
+  const context = await browser.newContext({ viewport });
+  const page = await context.newPage();
   page.setDefaultTimeout(12000);
   const errors = [];
   const requests = [];
@@ -151,6 +152,11 @@ async function verify(browser, server, name, viewport) {
     await page.goto(`${server.url}/next#/rankings?source=javlibrary_top&period=monthly`);
     await page.getByRole('heading', { name: '发现', exact: true }).waitFor();
     await page.getByText('OLD-001', { exact: true }).waitFor();
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('link', { name: '下载浏览器扩展', exact: true }).click();
+    const download = await downloadPromise;
+    assert.match(download.suggestedFilename(), /^javsp-ranking-extension-\d+\.\d+\.\d+-[0-9a-f]{7}\.zip$/,
+      `${name} downloads the versioned extension zip without an installed extension`);
     const browserButton = page.getByRole('button', { name: '浏览器刷新', exact: true });
     assert.equal(await browserButton.count(), 1, `${name} shows the browser refresh entry`);
     await browserButton.click();
@@ -195,10 +201,28 @@ async function verify(browser, server, name, viewport) {
     await page.getByRole('button', { name: '月榜', exact: true }).click();
     await page.getByText('浏览器回传的月榜作品', { exact: true }).waitFor();
     assert.equal(await page.getByText('OLD-001', { exact: true }).count(), 0);
+
+    // Without a bridge, the refresh timeout must explain how to install the
+    // downloaded extension, on desktop and mobile alike.
+    const noExtension = await page.context().newPage();
+    try {
+      await noExtension.goto(`${server.url}/next#/rankings?source=javlibrary_top&period=monthly`);
+      await noExtension.getByRole('heading', { name: '发现', exact: true }).waitFor();
+      await noExtension.getByRole('button', { name: '浏览器刷新', exact: true }).click();
+      const notice = noExtension.locator('.notice');
+      await notice.getByText('未检测到 JavSP 浏览器扩展', { exact: false }).waitFor({ timeout: 10000 });
+      const text = await notice.innerText();
+      for (const step of ['chrome://extensions', 'edge://extensions', '开发者模式',
+        '加载已解压', 'javsp-ranking-extension', '刷新本页']) {
+        assert.ok(text.includes(step), `${name} install notice mentions ${step}: ${text}`);
+      }
+    } finally {
+      await noExtension.close();
+    }
     assert.equal(errors.length, 0, `${name} page errors: ${errors.join('; ')}`);
     console.log(`${name} browser-refresh flow passed`);
   } finally {
-    await page.close();
+    await context.close();
   }
 }
 

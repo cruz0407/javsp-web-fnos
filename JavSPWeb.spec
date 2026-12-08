@@ -2,7 +2,8 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_data_files
 
 root = Path(SPECPATH)
-datas = [(str(root / "javsp_web" / "web"), "javsp_web/web"), (str(root / "vendor" / "JavSP"), "vendor/JavSP")]
+datas = [(str(root / "javsp_web" / "web"), "javsp_web/web"), (str(root / "vendor" / "JavSP"), "vendor/JavSP"),
+         (str(root / "extension"), "extension")]
 datas += collect_data_files("pystray")
 datas += [(str(root / "javsp_web" / "skills"), "javsp_web/skills")]
 
