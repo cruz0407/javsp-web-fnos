@@ -75,7 +75,16 @@ export type CatalogFilm = {
 };
 export type Ranking = {
   source: RankSource; period: Period; source_url: string; fetched_at: string | null; failed_at?: string | null;
+  imported_at?: string | null; import_origin?: string;
   ttl_seconds?: number; stale: boolean; error: string | null; items: CatalogFilm[];
+};
+export type RankingImportRequest = {
+  token: string; source: RankSource; period: Period; source_url: string; page_url: string;
+  expires_at: string; ttl_seconds: number;
+};
+export type RankingImportStatus = {
+  state: 'pending' | 'used' | 'expired'; source: RankSource; period: Period;
+  expires_at: string; count: number; imported_at: string | null;
 };
 export type Subscription = {
   id: string; kind: 'film' | 'actor'; value: string; name: string; source_url: string; paused: boolean;
