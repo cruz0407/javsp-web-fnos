@@ -51,6 +51,8 @@ jobs:
           build-args: |
             JAVSP_WEB_RELEASE_LABEL=fnos-bridge
             JAVSP_WEB_RELEASE_COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=javsp
+          cache-to: type=gha,scope=javsp,mode=max
 
       - name: Build optional CPython 3.10 plugin runtime
         uses: docker/build-push-action@v6
@@ -64,11 +66,21 @@ jobs:
           build-args: |
             JAVSP_WEB_RELEASE_LABEL=fnos-bridge
             JAVSP_WEB_RELEASE_COMMIT=${{ github.sha }}
+          cache-from: |
+            type=gha,scope=javsp
+            type=gha,scope=sakura
+          cache-to: type=gha,scope=sakura,mode=max
 
       - name: Record image size
         run: |
-          size=$(docker image inspect "$IMAGE" --format '{{.Size}}')
-          printf 'linux/amd64 image `%s`: %s bytes\n' "$GITHUB_SHA" "$size" | tee -a "$GITHUB_STEP_SUMMARY"
+          for image in "$IMAGE" javsp-web-fnos:sakura-verify; do
+            size=$(docker image inspect "$image" --format '{{.Size}}')
+            printf 'linux/amd64 image `%s`: %s bytes\n' "$image" "$size" | tee -a "$GITHUB_STEP_SUMMARY"
+            printf '`%s` RootFS.Layers: `%s`\n' "$image" \
+              "$(docker image inspect "$image" --format '{{json .RootFS.Layers}}')" | tee -a "$GITHUB_STEP_SUMMARY"
+            docker history --no-trunc --format '{{.Size}} {{.CreatedBy}}' "$image" \
+              | cut -c1-260 | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
+          done
 
       - name: Verify SakuraMedia Host API 18 in the built container
         run: |
