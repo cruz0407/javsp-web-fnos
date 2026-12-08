@@ -73,7 +73,9 @@ class RankingImportBody(BaseModel):
     source: Literal['javlibrary_top', 'javlibrary_wanted']
     period: Literal['monthly', 'all']
     page_url: str = Field(min_length=1, max_length=2048)
-    items: list[RankingImportItem] = Field(min_length=1, max_length=200)
+    import_scope: Literal['first_page', 'full'] = 'first_page'
+    page: int | None = Field(default=1, ge=1)
+    items: list[RankingImportItem] = Field(min_length=1, max_length=1000)
 
 
 class RankingImportCancel(BaseModel):
@@ -406,13 +408,18 @@ def import_ranking(body: RankingImportBody, request: Request, response: Response
 
     with _ranking_import_lock:
         check(time.time())
+    if body.import_scope == 'first_page' and body.page not in (None, 1):
+        raise HTTPException(422, '首页回传必须使用第 1 页')
+    if body.import_scope == 'first_page' and len(body.items) > 200:
+        raise HTTPException(422, '首页回传超过 200 条，请确认页面范围')
     page_url = _import_page_url(body.source, body.period, body.page_url)
     items = _import_items(body.items, page_url)
     with _ranking_import_lock:
         record = check(time.time())
         try:
             chart = rankings.import_items(body.source, body.period, items, url=page_url,
-                                          imported_by=user['username'])
+                                          imported_by=user['username'], scope=body.import_scope,
+                                          page=body.page or 1)
         except RankingSelectionError as exc:
             raise HTTPException(422, str(exc)) from exc
         record['used_at'] = time.time()
@@ -420,7 +427,10 @@ def import_ranking(body: RankingImportBody, request: Request, response: Response
         record['count'] = len(items)
     response.headers['Cache-Control'] = 'no-store'
     return {'ok': True, 'source': body.source, 'period': body.period, 'count': len(items),
-            'imported_at': chart['imported_at'], 'fetched_at': chart['fetched_at'], 'source_url': page_url}
+            'import_scope': chart['import_scope'], 'page': chart['imported_page'],
+            'imported_count': chart['imported_count'], 'total_items': chart['total_items'],
+            'is_complete': chart['is_complete'], 'imported_at': chart['imported_at'],
+            'fetched_at': chart['fetched_at'], 'source_url': page_url}
 
 
 @router.get('/api/discovery/javranking/schedule', dependencies=[Depends(require_admin)])
@@ -619,6 +629,22 @@ async def market_install_preflight(request: Request, user: dict = Depends(curren
         return await run_in_threadpool(market.preflight, body['plugin_id'], body['version'])
     except MarketError as exc:
         return _market_error(exc)
+
+
+@router.get('/api/discovery/rankings/first-page')
+def ranking_first_page(source: str = Query(default='javdb', max_length=200),
+                       period: str = Query(default='monthly', max_length=32)):
+    try:
+        snapshot = rankings.first_page(source, period)
+        complete = rankings.peek(source, period)
+    except RankingSelectionError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    owned = inventory()
+
+    def mark(chart):
+        return {**chart, 'items': [owned.mark(item) for item in chart['items']]} if chart else None
+
+    return {'snapshot': mark(snapshot), 'complete': mark(complete)}
 
 
 @router.get('/api/discovery/rankings')

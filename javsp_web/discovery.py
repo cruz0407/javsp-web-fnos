@@ -571,42 +571,77 @@ class RankingCache:
                 else:
                     error = ''
                     entry = {'timestamp': self.clock(), 'items': items, 'url': url,
-                             'source': source, 'period': period}
+                             'source': source, 'period': period, 'is_complete': True}
                     self._put(cache_key, entry)
+                    self._drop_first_page(source, period)
                     self.failures.pop(key, None)
             return self._view(source, period, url, entry, error)
 
-    def import_items(self, source, period, items, *, url, imported_by=''):
-        """Replace one cached board with rows captured by the browser extension.
+    @staticmethod
+    def _first_key(source, period):
+        return f'{source}:{period}:first_page'
 
-        Callers validate the rows; this method keeps the same per-source/per-period
-        cache keys as fetched boards, so an import cannot touch the other period.
-        """
-        _, declared = self._provided(source)
-        if declared is not None:
-            periods = tuple(declared.get('periods') or ())
-        elif source in RANKING_SOURCE_PERIODS:
-            periods = RANKING_SOURCE_PERIODS[source]
-        else:
-            raise RankingSelectionError('未知或未启用的榜单来源')
-        if not periods:
-            raise RankingSelectionError('榜单来源没有可用周期')
-        if period not in periods:
+    def first_page(self, source, period):
+        """Return the browser first-page snapshot without touching the complete board."""
+        if period not in self.source_periods(source):
             raise RankingSelectionError('不支持的榜单周期')
+        with self.file_lock:
+            entry = storage._read_json(self.path, {}).get(self._first_key(source, period))
+        if not isinstance(entry, dict):
+            return None
+        return self._view(source, period, entry.get('url') or '', entry, entry.get('error') or '')
+
+    def peek(self, source, period):
+        """Return the cached complete board without fetching or changing it."""
+        if period not in self.source_periods(source):
+            raise RankingSelectionError('不支持的榜单周期')
+        with self.file_lock:
+            entry = storage._read_json(self.path, {}).get(':'.join((source, period)))
+        if not isinstance(entry, dict):
+            return None
+        return self._view(source, period, entry.get('url') or '', entry, entry.get('error') or '')
+
+    def import_items(self, source, period, items, *, url, imported_by='', scope='full', page=1):
+        """Store a browser capture without ever merging page 1 into a complete board.
+
+        ``first_page`` writes an independent snapshot used by the UI's new-order
+        view. ``full`` writes the complete board and drops the partial snapshot.
+        """
+        if period not in self.source_periods(source):
+            raise RankingSelectionError('不支持的榜单周期')
+        if scope not in ('first_page', 'full'):
+            raise RankingSelectionError('不支持的导入范围')
+        if scope == 'first_page' and page != 1:
+            raise RankingSelectionError('首页回传必须使用第 1 页')
         rows = self._provider_items(items, source)
         if not rows:
             raise SourceError('导入榜单没有可识别的番号')
         now = self.clock()
-        entry = {'timestamp': now, 'items': rows, 'url': url, 'source': source, 'period': period,
-                 'imported_at': now, 'import_origin': 'browser'}
-        if imported_by:
-            entry['imported_by'] = imported_by
         key = (source, period)
         cache_key = ':'.join(key)
+        entry = {'timestamp': now, 'items': rows, 'url': url, 'source': source, 'period': period,
+                 'imported_at': now, 'import_origin': 'browser', 'import_scope': scope,
+                 'imported_page': 1 if scope == 'first_page' else None,
+                 'imported_count': len(rows), 'total_items': len(rows),
+                 'is_complete': scope == 'full'}
+        if imported_by:
+            entry['imported_by'] = imported_by
         with self.locks[hash(key) % len(self.locks)]:
-            self._put(cache_key, entry)
-            self.failures.pop(key, None)
+            if scope == 'first_page':
+                self._put(self._first_key(source, period), entry)
+            else:
+                self._put(cache_key, entry)
+                self._drop_first_page(source, period)
+                self.failures.pop(key, None)
         return self._view(source, period, url, entry, '')
+
+    def _drop_first_page(self, source, period):
+        key = self._first_key(source, period)
+        with self.file_lock:
+            all_entries = storage._read_json(self.path, {})
+            if key in all_entries:
+                all_entries.pop(key, None)
+                storage._write_json(self.path, all_entries)
 
     def _put(self, key, entry):
         with self.file_lock:
@@ -617,9 +652,15 @@ class RankingCache:
     def _view(self, source, period, url, entry, error):
         failed_at = utc_time(entry['last_attempt']) if error and entry.get('last_attempt') else None
         imported_at = utc_time(entry['imported_at']) if entry.get('imported_at') else None
+        complete = entry.get('is_complete')
+        if complete is None:
+            complete = entry.get('import_origin') != 'browser'
         return {'source': source, 'period': period, 'source_url': entry.get('url') or url, 'stale': bool(error),
                 'fetched_at': utc_time(entry['timestamp']), 'failed_at': failed_at, 'ttl_seconds': self.ttl,
                 'imported_at': imported_at, 'import_origin': entry.get('import_origin') or '',
+                'import_scope': entry.get('import_scope') or '',
+                'imported_page': entry.get('imported_page'), 'imported_count': entry.get('imported_count'),
+                'total_items': entry.get('total_items', len(entry['items'])), 'is_complete': bool(complete),
                 'error': error, 'items': entry['items']}
 
 

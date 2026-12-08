@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { errorMessage, httpLink, post, request } from '../api';
 import { useApi } from '../query';
-import type { CatalogFilm, Period, Ranking, RankingImportRequest, RankingImportStatus, RankSource, Source } from '../types';
+import type { CatalogFilm, Period, Ranking, RankingImportRequest, RankingImportStatus, RankingSnapshots, RankSource, Source } from '../types';
 import { Button, CatalogCard, Failure, State } from '../ui';
 import './Explore.css';
 
@@ -45,13 +45,23 @@ function Section({ name, items }: { name: string; items: CatalogFilm[] }) {
   </section>;
 }
 
+function importScopeLabel(ranking: Ranking) {
+  const count = ranking.imported_count ?? ranking.items.length;
+  if (ranking.import_scope === 'first_page') {
+    if (ranking.is_complete === false) return `浏览器导入 · 第${ranking.imported_page ?? 1}页（部分，共 ${count} 条）`;
+    return `浏览器导入 · 第${ranking.imported_page ?? 1}页更新（${count} 条，完整共 ${ranking.total_items ?? count} 条）`;
+  }
+  if (ranking.import_scope === 'full') return `浏览器导入 · 完整（${ranking.imported_count ?? count} 条）`;
+  return '浏览器导入';
+}
+
 function RankInfo({ ranking, refresh, refreshing }: { ranking: Ranking; refresh: () => void; refreshing: boolean }) {
   const source = httpLink(ranking.source_url);
   const failed = ranking.failed_at ? dateTime(ranking.failed_at) : '';
+  const imported = ranking.import_origin === 'browser' && ranking.imported_at;
   return <>
-    <div className="rank-info"><span>{ranking.stale ? '最后成功更新时间' : '更新时间'} {dateTime(ranking.fetched_at)}</span>
-      {ranking.import_origin === 'browser' && ranking.imported_at &&
-        <span className="chip">浏览器导入 · {dateTime(ranking.imported_at)}</span>}
+    <div className="rank-info"><span>{ranking.import_scope === 'first_page' ? '快照导入时间' : ranking.stale ? '最后成功更新时间' : '更新时间'} {dateTime(ranking.fetched_at)}</span>
+      {imported && <span className="chip">{importScopeLabel(ranking)} · {dateTime(ranking.imported_at ?? null)}</span>}
       {source && <a href={source} target="_blank" rel="noreferrer">来源页面 ↗</a>}
       {ranking.stale && <span className="chip warning">旧缓存</span>}
     </div>
@@ -64,10 +74,23 @@ function RankInfo({ ranking, refresh, refreshing }: { ranking: Ranking; refresh:
 
 function Rankings({ source, period, sourceName }: { source: RankSource; period: Period; sourceName: string }) {
   const path = `/api/discovery/rankings?${new URLSearchParams({ source, period })}`;
+  const firstPagePath = `/api/discovery/rankings/first-page?${new URLSearchParams({ source, period })}`;
   const label = Object.hasOwn(periods, period) ? periods[period] : period;
-  const query = useApi<Ranking>(path);
+  const firstPage = useApi<RankingSnapshots>(firstPagePath);
+  const snapshot = firstPage.data?.snapshot ?? null;
+  const cachedComplete = firstPage.data?.complete ?? null;
+  const completePath = snapshot || firstPage.isLoading ? null : path;
+  const query = useApi<Ranking>(completePath);
   const cache = useQueryClient();
-  const refresh = useMutation({ mutationFn: () => request<Ranking>(`${path}&refresh=true`), onSuccess: value => cache.setQueryData([path], value) });
+  const [view, setView] = useState<'first_page' | 'complete'>('first_page');
+  const refresh = useMutation({
+    mutationFn: () => request<Ranking>(`${path}&refresh=true`),
+    onSuccess: value => {
+      cache.setQueryData([path], value);
+      void cache.invalidateQueries({ queryKey: [firstPagePath] });
+      setView('complete');
+    },
+  });
   const [requestId, setRequestId] = useState('');
   const [opening, setOpening] = useState(false);
   const [notice, setNotice] = useState('');
@@ -78,16 +101,21 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
   );
 
   useEffect(() => {
+    setView(snapshot ? 'first_page' : 'complete');
+  }, [Boolean(snapshot), snapshot?.imported_at, snapshot?.source, snapshot?.period]);
+
+  useEffect(() => {
     if (!requestId || !importStatus.data) return;
     if (importStatus.data.state === 'used') {
       setRequestId('');
-      setNotice(`浏览器回传成功，已更新 ${sourceName} · ${label} 榜单。`);
+      setNotice(`浏览器回传成功，已生成 ${sourceName} · ${label} 首页快照。`);
+      void cache.invalidateQueries({ queryKey: [firstPagePath] });
       void cache.invalidateQueries({ queryKey: [path] });
     } else if (importStatus.data.state === 'expired') {
       setRequestId('');
-      setNotice('浏览器回传请求已过期，旧榜单保持不变。请重新点击「浏览器刷新」。');
+      setNotice('浏览器回传请求已过期，旧榜单与快照保持不变。请重新点击「浏览器刷新」。');
     }
-  }, [cache, importStatus.data, label, path, requestId, sourceName]);
+  }, [cache, firstPagePath, importStatus.data, label, path, requestId, sourceName]);
 
   useEffect(() => {
     if (!importStatus.isError) return;
@@ -110,6 +138,10 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
     }
   }
 
+  const active = snapshot && view === 'first_page' ? snapshot : query.data ?? cachedComplete;
+  const loading = firstPage.isLoading || (!active && query.isLoading);
+  const failure = firstPage.isError ? firstPage.error : (!active && query.isError ? query.error : null);
+  const completeSnapshot = snapshot ? cachedComplete : null;
   const update = <Button onClick={() => refresh.mutate()} disabled={refresh.isPending}><RefreshCw size={16} aria-hidden />{refresh.isPending ? '更新中…' : '更新榜单'}</Button>;
   return <>
     <div className="actions rank-actions">{update}
@@ -119,13 +151,26 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
     </div>
     {refresh.isError && <p className="error-text" role="alert">{errorMessage(refresh.error)}</p>}
     {notice && <div className="notice info" role="status"><span>{notice}</span></div>}
-    {!query.data ? query.isError
-      ? <State mode="error" title="榜单加载失败" detail={`${sourceName} · ${label}：${errorMessage(query.error)}。当前没有可用的旧榜单缓存，请稍后重试。`}>
-        <Button onClick={() => refresh.mutate()}>重试</Button>
-      </State>
-      : <State title="正在读取榜单" mode="loading" />
-      : <><RankInfo ranking={query.data} refresh={() => refresh.mutate()} refreshing={refresh.isPending} />
-        <Section name={`${sourceName} · ${label}`} items={query.data.items} />
+    {snapshot && <div className="segments" role="group" aria-label="榜单快照">
+      <Button aria-pressed={view === 'first_page'} onClick={() => setView('first_page')}>
+        首页快照 · {snapshot.imported_count ?? snapshot.items.length} 条
+      </Button>
+      <Button aria-pressed={view === 'complete'} disabled={!completeSnapshot} onClick={() => setView('complete')}>
+        上次完整榜单{completeSnapshot
+          ? ` · ${completeSnapshot.total_items ?? completeSnapshot.items.length} 条 · ${dateTime(completeSnapshot.imported_at ?? completeSnapshot.fetched_at)}`
+          : ' · 无缓存'}
+      </Button>
+    </div>}
+    {snapshot && view === 'first_page' && <p className="rank-info">当前显示浏览器首页快照；上次完整榜单独立保存，可切换查看，不会混合排名。</p>}
+    {!active ? (loading
+      ? <State title="正在读取榜单" mode="loading" />
+      : failure
+        ? <State mode="error" title="榜单加载失败" detail={`${sourceName} · ${label}：${errorMessage(failure)}。当前没有可用的旧榜单缓存，请稍后重试。`}>
+          <Button onClick={() => refresh.mutate()}>重试</Button>
+        </State>
+        : <State title="暂无榜单" />)
+      : <><RankInfo ranking={active} refresh={() => refresh.mutate()} refreshing={refresh.isPending} />
+        <Section name={`${sourceName} · ${label}${view === 'first_page' && snapshot ? ' · 首页快照' : ''}`} items={active.items} />
       </>}
   </>;
 }

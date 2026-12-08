@@ -13,8 +13,8 @@
 4. 来源站标签页 URL 只有 `f101w.com`/`javlibrary.com` 榜单参数；token 不进入 URL、Referer、页面 localStorage/sessionStorage/window.name、页面 DOM 或页面网络请求。来源站 content script 不读取 token。
 5. 用户在来源站完成人机验证。扩展不自动上传；页面右下角出现「JavSP 榜单回传」面板。
 6. 用户点击面板后，content 只提交可见条目（rank/code/title/source_url/cover）和当前干净页面地址；background 用消息的 `sender.tab.id` 校验该标签页就是扩展打开的来源站标签，并校验 URL 对应的 source/period，再用 token 直接 POST JavSP。
-7. JavSP 校验后替换同一 `source + period` 的 ranking cache；JavSP 页面按 `request_id` 轮询状态，显示「浏览器导入 · 时间」。
-8. 验证未完成、回传失败、令牌过期/已用、周期或域名不符、权限不足时，旧榜和最后成功数据保持不变。JavSP 页面刷新/关闭时桥接脚本通知 background 删除本地 token，并调用取消接口清理服务端 token。
+7. JavSP 校验后把首页写成独立的 `first_page` 快照（25 条、`import_scope=first_page`、`page=1`）；上次完整快照保持原样，不合并、不改写。JavSP 页面按 `request_id` 轮询，默认显示首页快照并可切换上次完整榜单。
+8. 验证未完成、回传失败、令牌过期/已用、周期或域名不符、权限不足时，首页快照和完整快照都保持不变。JavSP 页面刷新/关闭时桥接脚本通知 background 删除本地 token，并调用取消接口清理服务端 token。
 
 ## API
 
@@ -62,6 +62,8 @@ Content-Type: application/json
   "source": "javlibrary_top",
   "period": "monthly",
   "page_url": "https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=1",
+  "import_scope": "first_page",
+  "page": 1,
   "items": [
     {"rank":1,"code":"ABC-001","title":"…","source_url":"https://www.f101w.com/cn/…","cover":"https://pics.dmm.co.jp/…"}
   ]
@@ -69,8 +71,36 @@ Content-Type: application/json
 ```
 
 ```json
-200 {"ok":true,"source":"javlibrary_top","period":"monthly","count":25,"imported_at":"…","fetched_at":"…","source_url":"https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=1"}
+200 {
+  "ok": true,
+  "source": "javlibrary_top",
+  "period": "monthly",
+  "count": 25,
+  "import_scope": "first_page",
+  "page": 1,
+  "imported_count": 25,
+  "total_items": 25,
+  "is_complete": false,
+  "imported_at": "…",
+  "fetched_at": "…",
+  "source_url": "https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=1"
+}
 ```
+
+首页快照与上次完整快照查询（互不合并）：
+
+```http
+GET /api/discovery/rankings/first-page?source=javlibrary_top&period=monthly
+```
+
+```json
+200 {
+  "snapshot": {"import_scope":"first_page","imported_page":1,"imported_count":25,"total_items":25,"is_complete":false,"imported_at":"…","items":["…25 条…"]},
+  "complete": {"total_items":250,"is_complete":true,"fetched_at":"…","items":["…250 条…"]}
+}
+```
+
+无完整缓存时 `complete` 为 `null`，界面只显示带「第1页（部分）」标识的首页快照。完整导入可发送 `"import_scope":"full"`（max 1000 条）替换完整快照并删除首页快照。
 
 取消（JavSP 页面 refresh/close 时由 background 调用）：
 
@@ -85,7 +115,8 @@ Content-Type: application/json
 
 - `401` 未登录；`403` 非管理员/编辑；`404` token/request_id 不存在或不属于当前会话。
 - `410` token 过期或已使用；`422` source/period 与 token 或页面不一致、非第一页、非 `f101w.com`/`javlibrary.com`、条目少于 20、番号格式错误、重复、顺序不一致、周期不符。
-- 所有失败路径不写 ranking cache；只有成功导入才替换 `source:period` 条目并记录 `imported_at` / `import_origin=browser`。
+- 所有失败路径不写 ranking cache；首页成功导入只写 `source:period:first_page`，完整快照 `source:period` 保持原字节内容。完整导入写 `source:period` 并删除首页快照。
+- 缓存记录字段：`import_scope`、`imported_page`、`imported_count`、`total_items`、`is_complete`、`imported_at`、`import_origin`。
 
 ## 扩展
 
@@ -94,6 +125,7 @@ Content-Type: application/json
 - `extension/background.js`：保存 token 到 `storage.session`（`TRUSTED_CONTEXTS`，来源站 content script 不可读）；打开干净来源站标签；按 `sender.tab.id` + URL 校验状态/回传；仅自己 POST JavSP；页面关闭/刷新时取消服务端 token。
 - `extension/content.js`：来源站只提取可见条目；通过 background 获取 pending/expired/mismatch 状态；点击后才提交条目，绝不读取或发送 token。
 - `extension/README.md`：Chrome / Edge 解压加载、授权、登录、桥接刷新要求、JavLibrary 流程与限制。
+- `frontend/src/pages/Explore.tsx`：默认显示首页快照，提供「上次完整榜单 · 条数 · 时间」切换；首页显示「第1页（部分）」标识，不把首页范围称为完整榜单。
 
 ### 安装（Chrome / Edge，解压加载）
 
@@ -126,15 +158,22 @@ chromium.launchPersistentContext(tmp, {
 
 ```text
 python -m pytest tests/test_ranking_import.py -q
-8 passed, 6 subtests passed
+9 passed, 7 subtests passed
 
 python -m pytest tests/test_ranking_import.py tests/test_discovery_subscriptions.py tests/test_javranking.py tests/test_extension_api.py -q
-43 passed, 9 subtests passed
+44 passed, 10 subtests passed
 ```
 
 覆盖成功导入、月/总榜隔离、错误周期、错误域名/榜单/第二页、19 条、重复/非法番号/顺序错误、201 条、过期、重放、未知 token、跨会话、未登录、普通角色、取消、旧榜保留、已入库/封面/跳转沿用。
 
-全量后端 `python -m pytest tests -q` 为 `1060 passed, 6 skipped, 4 failed, 232 subtests passed`；4 项是本次无关的既有失败（`test_flaresolverr_api` preset 404×2、`test_organization_log` `cover_status`、`test_scrape_logging` FC2 `status None`），单独运行同样失败。
+快照验收：
+
+- 完整快照 250 条 + 首页 25 条：完整快照逐字段保持不变；首页快照第 5 名为 `NEW-005`；完整快照第 30 名仍为 `OLD-030`，仍在第 30 位。
+- 无完整快照：只写 `source:period:first_page`（25 条），`complete=null`，`is_complete=false`、`total_items=25`。
+- 完整导入 250 条：写完整快照并把首页快照删除，`is_complete=true`。
+- 错误周期/过期/重放均不写任何快照，首页与完整快照保持原样。
+
+全量后端 `python -m pytest tests -q` 为 `1061 passed, 6 skipped, 4 failed, 233 subtests passed`；4 项是本次无关的既有失败（`test_flaresolverr_api` preset 404×2、`test_organization_log` `cover_status`、`test_scrape_logging` FC2 `status None`），单独运行同样失败。
 
 前端/扩展：
 
@@ -150,7 +189,8 @@ node tests/javlibrary-browser-refresh-extension.browser.cjs
 
 真实 Chromium 扩展 E2E 证据：
 
-- 使用 Playwright persistent context + `--load-extension` 加载真实 `extension/`，页面流程：JavSP 登录 → 发现/榜单 → 点击「浏览器刷新」→ 扩展打开 `https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=1` → 来源面板回传 25 条 → JavSP 显示 `E2E-001` 与导入时间。
+- 使用 Playwright persistent context + `--load-extension` 加载真实 `extension/`，页面流程：JavSP 登录 → 发现/榜单 → 点击「浏览器刷新」→ 扩展打开 `https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=1` → 来源面板回传 25 条 → JavSP 默认显示首页快照并与旧完整快照独立切换。
+- 首页快照显示「第1页（部分，共 25 条）」；切到「上次完整榜单」仍见旧 `DEMO-003`，切回首页仍是新 `E2E-001`，无混合排名。
 - 来源站 URL 精确等于干净 URL，无 hash/token；来源站 DOM/URL/localStorage/sessionStorage/window.name/performance resources 中无 token。
 - 来源站所有请求的 URL、headers（含 Referer）、body 中无 token；全部网络 URL 无 token。
 - 来源站页面脚本无法打开扩展 storage；JavSP 页面 URL/localStorage/sessionStorage/window.name 不持久化 token；桥接 ack 不含 token。
@@ -158,7 +198,7 @@ node tests/javlibrary-browser-refresh-extension.browser.cjs
 - JavSP 刷新后 background 清除 token，服务端 import 状态返回 404（取消成功）。
 - 错误周期：来源标签导航到 `mode=2` 后面板显示周期不一致并禁用回传，直接错误周期请求返回 422，旧榜 `E2E-001` 保持。
 - 过期：将扩展 token 过期后重载来源页，面板显示已过期并禁用，旧榜保持。
-- 重放：同一 token 再次 POST 返回 410，榜单仍为 `E2E-001`。
+- 重放：同一 token 再次 POST 返回 410，首页快照仍为 `E2E-001`，旧完整快照仍为 `DEMO-003`。
 - 输出证据：`docs/reports/javlibrary-browser-refresh/e2e-real-extension-monthly.png`、`e2e-real-extension-source-clean.png`、`e2e-real-extension-wrong-period.png`。
 
 页面轮询/桌面/手机：
