@@ -138,7 +138,7 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
     }
   }
 
-  const active = snapshot && view === 'first_page' ? snapshot : query.data ?? cachedComplete;
+  const active = snapshot && view === 'first_page' ? snapshot : query.data ?? (query.isError ? null : cachedComplete);
   const loading = firstPage.isLoading || (!active && query.isLoading);
   const failure = firstPage.isError ? firstPage.error : (!active && query.isError ? query.error : null);
   const completeSnapshot = snapshot ? cachedComplete : null;
