@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useMatch } from 'react-router-dom';
 import { QueryClientProvider, useMutation, useQuery } from '@tanstack/react-query';
-import { Clapperboard, Compass, Download, FolderInput, Image, LogOut, Menu, RefreshCw, Settings as SettingsIcon, Sparkles, X } from 'lucide-react';
+import { Clapperboard, Compass, Download, FolderInput, Image, LogOut, Menu, RefreshCw, Settings as SettingsIcon, Sparkles, X, Activity } from 'lucide-react';
 import { ApiError, errorMessage, request, sessionExpired } from './api';
 import { client } from './query';
 import { Button, Failure, State } from './ui';
@@ -18,6 +18,7 @@ const Workbench = lazy(() => import('./pages/Workbench'));
 const ScrapeChrome = lazy(() => import('./pages/ScrapeChrome'));
 const Presets = lazy(() => import('./pages/Presets'));
 const Sources = lazy(() => import('./pages/Sources'));
+const Health = lazy(() => import('./pages/Health'));
 const Discover = lazy(() => import('./pages/Discover'));
 const ImageSearch = lazy(() => import('./pages/ImageSearch'));
 const Downloads = lazy(() => import('./pages/Downloads'));
@@ -32,6 +33,7 @@ const links = [
   { to: '/scrape', name: '整理与刮削', Icon: FolderInput, primary: true },
   { to: '/fnos-bridge', name: '飞牛同步', Icon: RefreshCw },
   { to: '/downloads', name: '下载管理', Icon: Download, primary: true },
+  { to: '/health', name: '渠道健康', Icon: Activity },
   { to: '/ai-scrape', name: 'AI 助手', Icon: Sparkles, admin: true },
   { to: '/settings', name: '系统设置', Icon: SettingsIcon, admin: true },
 ];
@@ -166,6 +168,7 @@ function App() {
       <Route path="subscriptions" element={<LegacyDiscovery tab="subscriptions" />} />
       <Route path="image-search" element={<ImageSearch canManage={session.data.role === 'admin'} />} />
       <Route path="downloads" element={<Downloads canManage={session.data.role === 'admin'} />} />
+      <Route path="health" element={<Health canManage={session.data.role === 'admin'} />} />
       <Route path="ai-scrape" element={<Assistant canManage={session.data.role === 'admin'} />} />
       <Route path="settings" element={<Settings user={session.data} />} />
       <Route path="fnos-bridge" element={<FnosBridge canManage={session.data.role === 'admin'} />} />

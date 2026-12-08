@@ -107,6 +107,8 @@ from .media import catalog_task, catalog_image, catalog_movies, update_catalog_m
 from .tasks import edit_task_artwork
 from .task_store import overview_groups as load_overview_groups, run_counts, start_artwork_path_repair
 from .movie_copy_api import router as movie_copy_router
+from .channel_health_api import router as channel_health_router
+from . import source_health
 from . import updater
 
 
@@ -115,7 +117,22 @@ recover_interrupted_tasks()
 start_artwork_path_repair()
 updater.start_scheduler()
 start_cookiecloud_scheduler()
-app = FastAPI(title="JavSP WEB", version=__version__, lifespan=image_search_lifespan)
+
+
+@contextlib.asynccontextmanager
+async def _lifespan(app):
+    async with image_search_lifespan(app):
+        try:
+            source_health.start_scheduler()
+        except Exception:  # noqa: BLE001 - probing is auxiliary to scraping
+            logging.exception('渠道健康探活启动失败')
+        try:
+            yield
+        finally:
+            source_health.stop_scheduler()
+
+
+app = FastAPI(title="JavSP WEB", version=__version__, lifespan=_lifespan)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 from .ai_router import router as ai_router
 app.include_router(ai_router)
@@ -124,6 +141,7 @@ app.include_router(fnos_bridge_router)
 app.include_router(path_history_router)
 app.include_router(scrape_status_router)
 app.include_router(movie_copy_router)
+app.include_router(channel_health_router)
 from .flaresolverr_api import router as flaresolverr_router
 app.include_router(flaresolverr_router)
 from .manual_browser_api import router as manual_browser_router
