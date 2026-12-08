@@ -1,0 +1,61 @@
+{
+  "source": "testsrc2 640x360 90s synthetic",
+  "first": "已生成 8 张本地剧照，当前共 9 张剧照",
+  "second": "本地剧照已是最新，共 8 张，未重复生成",
+  "files": [
+    {
+      "file": "0.png",
+      "bytes": 1487,
+      "width": 640,
+      "height": 360
+    },
+    {
+      "file": "fc2local-001.jpg",
+      "bytes": 22173,
+      "width": 640,
+      "height": 360
+    },
+    {
+      "file": "fc2local-002.jpg",
+      "bytes": 22387,
+      "width": 640,
+      "height": 360
+    },
+    {
+      "file": "fc2local-003.jpg",
+      "bytes": 23401,
+      "width": 640,
+      "height": 360
+    },
+    {
+      "file": "fc2local-004.jpg",
+      "bytes": 23100,
+      "width": 640,
+      "height": 360
+    },
+    {
+      "file": "fc2local-005.jpg",
+      "bytes": 22613,
+      "width": 640,
+      "height": 360
+    },
+    {
+      "file": "fc2local-006.jpg",
+      "bytes": 21232,
+      "width": 640,
+      "height": 360
+    },
+    {
+      "file": "fc2local-007.jpg",
+      "bytes": 19852,
+      "width": 640,
+      "height": 360
+    },
+    {
+      "file": "fc2local-008.jpg",
+      "bytes": 23825,
+      "width": 640,
+      "height": 360
+    }
+  ]
+}
