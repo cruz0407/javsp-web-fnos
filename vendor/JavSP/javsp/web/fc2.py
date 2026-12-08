@@ -52,7 +52,11 @@ def parse_data(movie: MovieInfo):
         raise SiteBlocked('FC2 拒绝请求，请检查访问地区及登录状态')
     resp.raise_for_status()
     html = resp2html(resp)
-    if '找不到您要找的商品' in html.xpath('string(/html/head/title)'):
+    # FC2 对已下架/不存在的商品返回 HTTP 200 + 提示页，文案随站点语言变化：
+    # 中文“找不到您要找的商品”、日文“お探しの商品が見つかりませんでした”。
+    # 只匹配中文会把日文提示页误判为“页面结构变化”，污染源状态与失败原因。
+    page_title = html.xpath('string(/html/head/title)')
+    if any(text in page_title for text in ('找不到您要找的商品', 'お探しの商品が見つかりませんでした')):
         raise MovieNotFoundError(__name__, movie.dvdid)
     container = detail_container(html, f"//div[{class_xpath('items_article_left')}]", 'fc2', movie.dvdid)
     product = first(html, "//meta[@property='og:url']/@content")
