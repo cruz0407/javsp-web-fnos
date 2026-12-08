@@ -47,8 +47,23 @@ async function verify(browser, live, size, viewport) {
     await heading('影片库').waitFor();
 
     await page.goto(`${live.url}/#/health`);
+    await page.waitForURL(/#\/scrape\?tab=health$/);
+    await heading('整理与刮削').waitFor();
     await heading('渠道健康').waitFor();
     await page.getByText('连续 2 次渠道级失败会熔断', { exact: false }).waitFor();
+    const tabs = page.getByRole('navigation', { name: '刮削模块' });
+    assert.deepEqual(await tabs.getByRole('link').allTextContents(), ['工作台', '渠道健康', '刮削预设', '资料来源']);
+    assert.equal(await tabs.getByRole('link', { name: '渠道健康', exact: true }).getAttribute('aria-current'), 'page');
+    const mainNav = page.getByRole('navigation', { name: '主导航' }).first();
+    assert.equal(await mainNav.getByRole('link', { name: '渠道健康', exact: true }).count(), 0, 'health is not a sidebar entry');
+    if (size === 'desktop') {
+      assert.equal(await mainNav.getByRole('link', { name: '整理与刮削', exact: true }).getAttribute('aria-current'), 'page');
+    } else {
+      await page.getByRole('button', { name: '菜单' }).click();
+      const drawerNav = page.getByRole('dialog', { name: '全部导航' }).getByRole('navigation', { name: '主导航' });
+      assert.equal(await drawerNav.getByRole('link', { name: '渠道健康', exact: true }).count(), 0, 'health is not a drawer entry');
+      await page.getByRole('button', { name: '关闭菜单' }).click();
+    }
     const summary = page.locator('.health-summary');
     const tripped = summary.locator('.health-stat.health-danger');
     await tripped.getByText('熔断').waitFor();
@@ -64,6 +79,23 @@ async function verify(browser, live, size, viewport) {
     await notFound.getByText('可达但未收录', { exact: true }).waitFor();
     await shot('health');
 
+    await page.reload();
+    await heading('渠道健康').waitFor();
+    assert.equal(new URL(page.url()).hash, '#/scrape?tab=health', 'refresh keeps the health tab');
+    await page.getByRole('link', { name: '刮削预设', exact: true }).click();
+    await heading('刮削预设').waitFor();
+    assert.equal(new URL(page.url()).hash, '#/presets');
+    await page.goBack();
+    await heading('渠道健康').waitFor();
+    assert.equal(new URL(page.url()).hash, '#/scrape?tab=health', 'back returns to the health tab');
+    assert.equal(await tabs.getByRole('link', { name: '渠道健康', exact: true }).getAttribute('aria-current'), 'page');
+    await page.locator('.health-summary').waitFor();
+
+    await page.route('**/api/channel-health/jabusfix/probe', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+    await healthy.getByRole('button', { name: '探活' }).click();
+    await page.getByText('已探活 jabusfix。', { exact: true }).waitFor();
+    await page.unroute('**/api/channel-health/jabusfix/probe');
+
     if (size === 'desktop') {
       const fc2 = page.locator('.health-table tbody tr').filter({ has: page.getByText('fc2ppvdb', { exact: true }) });
       await fc2.getByText('可达但内容异常', { exact: true }).waitFor();
@@ -74,7 +106,7 @@ async function verify(browser, live, size, viewport) {
     }
 
     assert.deepEqual(errors, []);
-    console.log(`${size}: channel health summary, tripped/healthy rows, cooldown and manual reset passed`);
+    console.log(`${size}: health tab redirect, refresh/back, sidebar highlight, summary, manual probe/reset and cooldown passed`);
   } finally {
     await page.close();
   }

@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { Activity, RefreshCw, RotateCcw, ShieldCheck } from 'lucide-react';
 import { errorMessage, request } from '../api';
 import { useApi } from '../query';
-import { Button, Failure, Header, State } from '../ui';
+import { Button, Failure, State } from '../ui';
 import { cooldownText, healthTime, healthTone } from '../source-health';
 import type { ChannelHealth, ChannelHealthSource } from '../source-health';
 
@@ -109,12 +109,14 @@ export default function HealthPage({ canManage = false }: { canManage?: boolean 
   const rows = visible.length ? visible : health.data.sources;
 
   return <>
-    <Header title="渠道健康" description={`监控刮削渠道的最近探活与真实刮削结果。连续 ${threshold} 次渠道级失败会熔断，冷却后由定时探活单次试探恢复。`}>
+    <div className="section-heading health-heading">
+      <div><h2><Activity size={16} aria-hidden /> 渠道健康</h2>
+        <p>监控刮削渠道的最近探活与真实刮削结果。连续 {threshold} 次渠道级失败会熔断，冷却后由定时探活单次试探恢复。</p></div>
       {canManage && <div className="actions">
         <Button disabled={busy !== ''} onClick={() => void probeAll()}><RefreshCw size={15} aria-hidden />全部探活</Button>
         <Button disabled={busy !== ''} onClick={() => void resetAll()}><RotateCcw size={15} aria-hidden />全部重置</Button>
       </div>}
-    </Header>
+    </div>
 
     {error && <p className="error-text" role="alert">{error}</p>}
     {message && <p role="status" className="notice info">{message}</p>}

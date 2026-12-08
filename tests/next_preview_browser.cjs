@@ -730,7 +730,7 @@ async function verifyWorkbench(browser, live, size, viewport) {
     await signIn('preview');
     if (size === 'mobile') await page.getByRole('button', { name: '菜单' }).click();
     const nav = size === 'mobile' ? page.getByRole('dialog').getByRole('navigation') : page.getByRole('navigation', { name: '主导航' });
-    for (const hidden of ['AI 助手', '系统设置']) assert.equal(await nav.getByRole('link', { name: hidden, exact: true }).count(), 0, `${hidden} hidden from operator`);
+    for (const hidden of ['AI 助手', '系统设置', '渠道健康']) assert.equal(await nav.getByRole('link', { name: hidden, exact: true }).count(), 0, `${hidden} hidden from operator`);
     for (const shown of ['下载管理', '整理与刮削', '飞牛同步']) assert.equal(await nav.getByRole('link', { name: shown, exact: true }).count(), 1, `${shown} shown to operator`);
     if (size === 'mobile') await page.getByRole('button', { name: '关闭菜单' }).click();
     await page.goto(`${live.url}/next#/settings`);
@@ -755,6 +755,7 @@ async function verifyWorkbench(browser, live, size, viewport) {
     if (size === 'mobile') await page.getByRole('button', { name: '菜单' }).click();
     const adminNav = size === 'mobile' ? page.getByRole('dialog').getByRole('navigation') : page.getByRole('navigation', { name: '主导航' });
     for (const shown of ['AI 助手', '系统设置', '下载管理', '整理与刮削', '飞牛同步']) assert.equal(await adminNav.getByRole('link', { name: shown, exact: true }).count(), 1, `${shown} shown to admin`);
+    assert.equal(await adminNav.getByRole('link', { name: '渠道健康', exact: true }).count(), 0, 'channel health is not a sidebar entry');
     if (size === 'mobile') await page.getByRole('button', { name: '关闭菜单' }).click();
     await page.goto(`${live.url}/next#/settings`);
     await heading('系统设置').waitFor();

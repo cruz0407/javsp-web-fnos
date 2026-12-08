@@ -6,6 +6,7 @@ import { OrganizeForm } from '../organize/OrganizeForm';
 import { ScheduleSync } from '../features/presets/ScheduleSync';
 import { workbenchSnapshot } from '../features/scrape/model';
 import { ScrapeQueue } from './Scrape';
+import HealthPage from './Health';
 import '../features/scrape/scrape.css';
 import '../features/scrape/workbench.css';
 import '../features/scrape/next-workspace.css';
@@ -28,6 +29,7 @@ export default function Workbench({ canManage = false }: { canManage?: boolean }
     navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
   }, []);
 
+  if (requested === 'health') return <HealthPage canManage={canManage} />;
   if (requested === 'presets') return <Navigate to="/presets" replace />;
   if (requested === 'crawlers') return <Navigate to="/crawlers" replace />;
 
