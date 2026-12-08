@@ -23,3 +23,28 @@
 .ranking-grid .poster-card img {
   object-fit: contain;
 }
+
+/* Owned ranking cards carry an opaque, high-contrast tag so it stays legible
+   on both light and dark covers. It keeps the rank's row and stays clear of
+   the caption; subscription and other catalog cards keep the quiet pill. */
+.ranking-grid .poster-indicators {
+  align-items: center;
+  gap: 6px;
+}
+
+.ranking-grid .owned-badge {
+  gap: 4px;
+  padding: 3px 9px 3px 7px;
+  border-color: var(--accent-ink);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+  line-height: 1.35;
+  box-shadow: 0 1px 3px #100e1699;
+}
+
+.ranking-grid .owned-badge svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
-import { AlertTriangle, Film, ImageOff, Layers, LoaderCircle } from 'lucide-react';
+import { AlertTriangle, BadgeCheck, Film, ImageOff, Layers, LoaderCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { errorMessage, httpLink, taskUrl } from './api';
 import type { CatalogFilm, Sync, Task } from './types';
@@ -81,12 +81,14 @@ export function Artwork({ src, srcSet, sizes, fallbackSrc, alt = '', lazy = true
     onError={() => { if (useFallback) setFailedFallback(fallbackSrc); else setFailedPrimary(src); onError?.(); }} />;
 }
 
-function PosterContent({ src, srcSet, sizes, fallbackSrc, code, name, summary, rank, label }: {
+function PosterContent({ src, srcSet, sizes, fallbackSrc, code, name, summary, rank, label, solidLabel }: {
   src?: string; srcSet?: string; sizes?: string; fallbackSrc?: string;
-  code?: string; name: string; summary?: string; rank?: number; label?: string;
+  code?: string; name: string; summary?: string; rank?: number; label?: string; solidLabel?: boolean;
 }) {
   return <><div className="poster-artwork"><Artwork src={src} srcSet={srcSet} sizes={sizes} fallbackSrc={fallbackSrc} /></div><div className="poster-indicators">
-    {rank != null && <span className="media-badge">#{rank}</span>}{label && <span className="media-badge">{label}</span>}
+    {rank != null && <span className="media-badge">#{rank}</span>}
+    {label && (solidLabel ? <span className="media-badge owned-badge"><BadgeCheck size={14} strokeWidth={2.5} aria-hidden />{label}</span>
+      : <span className="media-badge">{label}</span>)}
   </div><div className="poster-caption">{code && <span>{code}</span>}<h2 title={name}>{name}</h2>{summary && <small>{summary}</small>}</div></>;
 }
 
@@ -126,7 +128,8 @@ function catalogArtwork(item: CatalogFilm, fanart: boolean) {
 
 export function CatalogCard({ item, organize = false, fanart = false }: { item: CatalogFilm; organize?: boolean; fanart?: boolean }) {
   const content = <PosterContent {...catalogArtwork(item, fanart)}
-    code={item.code} name={item.title || item.code} summary={item.released_at} rank={item.rank} label={item.owned ? '已入库' : undefined} />;
+    code={item.code} name={item.title || item.code} summary={item.released_at} rank={item.rank}
+    label={item.owned ? '已入库' : undefined} solidLabel={fanart} />;
   const source = httpLink(item.source_url);
   return <article className="poster-card">{item.film_id ? <Link to={filmRoute(item.film_id)}>{content}</Link>
     : organize ? <Link to={`/organize?${new URLSearchParams({ code: item.code })}`} title="手动整理">{content}</Link>
