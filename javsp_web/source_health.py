@@ -52,7 +52,7 @@ _lock = threading.RLock()
 _state: dict | None = None
 _state_path: Path | None = None
 _active_cache: tuple[float, set[str]] | None = None
-_probing: set[str] = set()
+_probing: dict[str, threading.Event] = {}
 _scheduler: threading.Thread | None = None
 _scheduler_stop = threading.Event()
 
@@ -567,12 +567,20 @@ def probe_source(source: str, *, config_path: Path | None = None, timeout: float
         if not force and record.get('breaker') == BREAKER_OPEN:
             if _cooldown_remaining(record, settings) > 0:
                 return _decorate(record, settings, _active_sources())
-        if source in _probing:
-            return _decorate(record, settings, _active_sources())
-        if record.get('breaker') == BREAKER_OPEN:
-            record['breaker'] = BREAKER_HALF_OPEN
-        _probing.add(source)
-        _persist_locked()
+        waiter = _probing.get(source)
+        owner = waiter is None
+        if owner:
+            if record.get('breaker') == BREAKER_OPEN:
+                record['breaker'] = BREAKER_HALF_OPEN
+            waiter = threading.Event()
+            _probing[source] = waiter
+            _persist_locked()
+    if not owner:
+        # One real request owns the trial.  Every other caller waits for that
+        # result and reuses the committed state instead of probing again.
+        waiter.wait(timeout + 20)
+        with _lock:
+            return _decorate(_get_locked(source), _ensure_state()['settings'], _active_sources())
     temp = None
     try:
         if runner is not None:
@@ -592,16 +600,20 @@ def probe_source(source: str, *, config_path: Path | None = None, timeout: float
         result = {'status': 'other', 'reason': '探活未返回结果'}
     status = str(result.get('status') or 'other')
     with _lock:
-        _probing.discard(source)
-        record = _get_locked(source)
-        record['probe_samples'] = int(record.get('probe_samples') or 0) + 1
-        record['last_probe_at'] = _iso(_now())
-        record['last_probe_ts'] = _now()
-        _apply_status(record, status, result.get('reason') or '',
-                      result.get('status_code') or 0, origin=origin,
-                      elapsed_ms=int(result.get('elapsed_ms') or 0))
-        _persist_locked()
-        return _decorate(record, _ensure_state()['settings'], _active_sources())
+        try:
+            record = _get_locked(source)
+            record['probe_samples'] = int(record.get('probe_samples') or 0) + 1
+            record['last_probe_at'] = _iso(_now())
+            record['last_probe_ts'] = _now()
+            _apply_status(record, status, result.get('reason') or '',
+                          result.get('status_code') or 0, origin=origin,
+                          elapsed_ms=int(result.get('elapsed_ms') or 0))
+            _persist_locked()
+            row = _decorate(record, _ensure_state()['settings'], _active_sources())
+        finally:
+            _probing.pop(source, None)
+            waiter.set()
+    return row
 
 
 def probe_all(sources: list[str] | None = None, *, preset_id: str | None = None,

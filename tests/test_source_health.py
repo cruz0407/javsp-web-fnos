@@ -154,6 +154,52 @@ class ChannelHealthStateTests(unittest.TestCase):
         self.assertEqual(row['status'], 'ok')
         self.assertFalse(source_health.is_skipped('avsox'))
 
+    def concurrent_trial(self, result):
+        from concurrent.futures import ThreadPoolExecutor
+        import threading
+
+        self.record_failures()
+        state = source_health._ensure_state()
+        state['sources']['avsox']['opened_at'] = time.time() - 3600
+        calls = []
+        count_lock = threading.Lock()
+        started = threading.Event()
+        release = threading.Event()
+        barrier = threading.Barrier(5)
+
+        def runner(source, timeout):
+            with count_lock:
+                calls.append(source)
+            started.set()
+            release.wait(3)
+            return result
+
+        def run():
+            barrier.wait()
+            return source_health.probe_source('avsox', runner=runner, force=False)
+
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            futures = [pool.submit(run) for _ in range(5)]
+            self.assertTrue(started.wait(2))
+            release.set()
+            rows = [future.result(timeout=10) for future in futures]
+        self.assertEqual(calls, ['avsox'])
+        self.assertEqual({row['source'] for row in rows}, {'avsox'})
+        self.assertEqual({row['probe_samples'] for row in rows}, {1})
+        return self.row('avsox')
+
+    def test_concurrent_expired_trial_success_probes_once(self):
+        row = self.concurrent_trial({'status': 'ok', 'reason': '', 'status_code': 200, 'elapsed_ms': 9})
+        self.assertEqual(row['breaker'], 'closed')
+        self.assertEqual(row['consecutive_failures'], 0)
+        self.assertEqual(row['status'], 'ok')
+
+    def test_concurrent_expired_trial_failure_probes_once(self):
+        row = self.concurrent_trial({'status': 'timeout', 'reason': '仍超时', 'status_code': 0, 'elapsed_ms': 9})
+        self.assertEqual(row['breaker'], 'open')
+        self.assertEqual(row['consecutive_failures'], 3)
+        self.assertEqual(row['status'], 'timeout')
+
     def test_cooldown_trial_failure_reopens_with_longer_cooldown(self):
         self.record_failures()
         state = source_health._ensure_state()
