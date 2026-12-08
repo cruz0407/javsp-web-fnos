@@ -200,6 +200,23 @@ class ChannelHealthStateTests(unittest.TestCase):
         self.assertEqual(row['consecutive_failures'], 3)
         self.assertEqual(row['status'], 'timeout')
 
+    def test_recent_trial_result_is_reused_until_a_forced_probe(self):
+        self.record_failures()
+        state = source_health._ensure_state()
+        state['sources']['avsox']['opened_at'] = time.time() - 3600
+        calls = []
+
+        def runner(source, timeout):
+            calls.append(source)
+            return {'status': 'ok', 'reason': '', 'status_code': 200, 'elapsed_ms': 9}
+
+        source_health.probe_source('avsox', runner=runner, force=False)
+        reused = source_health.probe_source('avsox', runner=runner, force=False)
+        self.assertEqual(calls, ['avsox'])
+        self.assertEqual(reused['probe_samples'], 1)
+        source_health.probe_source('avsox', runner=runner, force=True)
+        self.assertEqual(calls, ['avsox', 'avsox'])
+
     def test_cooldown_trial_failure_reopens_with_longer_cooldown(self):
         self.record_failures()
         state = source_health._ensure_state()

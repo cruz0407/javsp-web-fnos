@@ -27,6 +27,9 @@ from . import storage
 logger = logging.getLogger(__name__)
 
 FAILURE_THRESHOLD = 2
+# A cooldown trial is shared by every caller that arrives in this window, so a
+# caller scheduled just after the owner commits still reuses that one result.
+TRIAL_REUSE_SECONDS = 5.0
 BREAKER_CLOSED = 'closed'
 BREAKER_OPEN = 'open'
 BREAKER_HALF_OPEN = 'half_open'
@@ -53,6 +56,7 @@ _state: dict | None = None
 _state_path: Path | None = None
 _active_cache: tuple[float, set[str]] | None = None
 _probing: dict[str, threading.Event] = {}
+_trial_done: dict[str, float] = {}
 _scheduler: threading.Thread | None = None
 _scheduler_stop = threading.Event()
 
@@ -464,6 +468,7 @@ def reset_source(source: str) -> dict | None:
     with _lock:
         state = _ensure_state()
         state['sources'][source] = _new_record(source)
+        _trial_done.pop(source, None)
         _persist_locked()
         return _decorate(state['sources'][source], state['settings'], _active_sources())
 
@@ -474,6 +479,7 @@ def reset_all() -> None:
         _state = None
         _state_path = None
         _active_cache = None
+        _trial_done.clear()
         for path in (_state_file(), skip_file()):
             try:
                 path.unlink(missing_ok=True)
@@ -567,6 +573,10 @@ def probe_source(source: str, *, config_path: Path | None = None, timeout: float
         if not force and record.get('breaker') == BREAKER_OPEN:
             if _cooldown_remaining(record, settings) > 0:
                 return _decorate(record, settings, _active_sources())
+        if not force:
+            completed = _trial_done.get(source)
+            if completed is not None and time.monotonic() - completed < TRIAL_REUSE_SECONDS:
+                return _decorate(record, settings, _active_sources())
         waiter = _probing.get(source)
         owner = waiter is None
         if owner:
@@ -612,6 +622,7 @@ def probe_source(source: str, *, config_path: Path | None = None, timeout: float
             row = _decorate(record, _ensure_state()['settings'], _active_sources())
         finally:
             _probing.pop(source, None)
+            _trial_done[source] = time.monotonic()
             waiter.set()
     return row
 
