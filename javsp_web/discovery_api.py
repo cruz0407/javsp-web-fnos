@@ -1,17 +1,22 @@
 """Authenticated next-workspace discovery and subscription endpoints."""
+import hashlib
 import re
+import secrets
+import threading
+import time
 from typing import Any, Literal
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit, urlunsplit
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import javranking, library, sakura_install, storage
-from .auth import current_user, require_admin
-from .discovery import (ACTOR_ID, JAVDB, Inventory, RankingCache, RankingSelectionError,
-                        SourceError, WebCatalog, normalize_code)
+from .auth import current_user, require_admin, session_token_for
+from .discovery import (ACTOR_ID, JAVDB, JAVLIBRARY_BOARDS, JAVLIBRARY_HOSTS, JAVLIBRARY_MODES,
+                        Inventory, RankingCache, RankingSelectionError, SourceError, WebCatalog,
+                        _safe_url, normalize_code, ranking_page_url, utc_time)
 from .sakura_contracts import KEY_PATTERN
 from .sakura_host import (PluginError, REQUIRED_FILES, RevisionConflict,
                           SettingsValidationError, _present_secrets, _public_settings,
@@ -45,6 +50,43 @@ class PauseSubscription(BaseModel):
 class JavRankingScheduleBody(BaseModel):
     enabled: bool
     cron: str = Field(default=javranking.DEFAULT_CRON, max_length=120)
+
+
+class RankingImportRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    source: Literal['javlibrary_top', 'javlibrary_wanted']
+    period: Literal['monthly', 'all']
+
+
+class RankingImportItem(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    rank: int | None = Field(default=None, ge=1, le=1000)
+    code: str = Field(min_length=1, max_length=80)
+    title: str = Field(default='', max_length=500)
+    source_url: str = Field(default='', max_length=2048)
+    cover: str = Field(default='', max_length=1024)
+
+
+class RankingImportBody(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    token: str = Field(min_length=20, max_length=200)
+    source: Literal['javlibrary_top', 'javlibrary_wanted']
+    period: Literal['monthly', 'all']
+    page_url: str = Field(min_length=1, max_length=2048)
+    items: list[RankingImportItem] = Field(min_length=1, max_length=200)
+
+
+class RankingImportCancel(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    token: str = Field(min_length=20, max_length=200)
+
+
+RANKING_IMPORT_TTL = 300
+RANKING_IMPORT_MIN_ITEMS = 20
+_RANKING_IMPORT_MAX = 512
+_ranking_imports: dict[str, dict[str, Any]] = {}
+_ranking_import_ids: dict[str, str] = {}
+_ranking_import_lock = threading.Lock()
 
 
 class PluginConfigBody(BaseModel):
@@ -210,6 +252,175 @@ def schedule_tick():
 
 def javranking_schedule_tick():
     return javranking_sync.tick()
+
+
+def _require_editor(user):
+    if user.get('role') not in ('admin', 'operator', 'editor'):
+        raise HTTPException(403, '需要管理员或编辑权限')
+
+
+def _ranking_session_cookie(request):
+    token = session_token_for(request)
+    if not token:
+        raise HTTPException(401, '未登录')
+    return token
+
+
+def _ranking_session_digest(cookie):
+    return hashlib.sha256(cookie.encode()).digest()
+
+
+def _drop_ranking_import(token):
+    record = _ranking_imports.pop(token, None)
+    if record:
+        _ranking_import_ids.pop(record.get('request_id'), None)
+
+
+def _prune_ranking_imports(now):
+    for token, record in list(_ranking_imports.items()):
+        expiry = max(record['expires_at'], record.get('used_at') or 0) + 3600
+        if expiry <= now:
+            _drop_ranking_import(token)
+    while len(_ranking_imports) >= _RANKING_IMPORT_MAX:
+        oldest = min(_ranking_imports, key=lambda key: _ranking_imports[key]['created_at'])
+        _drop_ranking_import(oldest)
+
+
+def _import_page_url(source, period, value):
+    try:
+        parts = urlsplit(value)
+    except ValueError as exc:
+        raise HTTPException(422, '回传页面地址无效') from exc
+    host = (parts.hostname or '').lower()
+    if (parts.scheme not in ('http', 'https') or parts.username or parts.password
+            or not any(host == base or host.endswith('.' + base) for base in JAVLIBRARY_HOSTS)):
+        raise HTTPException(422, '回传页面必须来自 f101w.com 或 javlibrary.com')
+    board = JAVLIBRARY_BOARDS[source]
+    if parts.path.rstrip('/').rsplit('/', 1)[-1] != board:
+        raise HTTPException(422, '回传页面与榜单来源不一致')
+    query = parse_qs(parts.query)
+    if (query.get('mode') or [''])[0] != str(JAVLIBRARY_MODES[period]):
+        raise HTTPException(422, '回传页面周期与导入请求不一致')
+    if (query.get('page') or ['1'])[0] not in ('', '1'):
+        raise HTTPException(422, '请在榜单第一页回传，避免只导入部分排名')
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, parts.query, ''))
+
+
+def _import_items(rows, page_url):
+    if len(rows) < RANKING_IMPORT_MIN_ITEMS:
+        raise HTTPException(422, f'回传榜单仅 {len(rows)} 条，至少需要 {RANKING_IMPORT_MIN_ITEMS} 条；'
+                                 '请确认页面已完整加载并停留在第一页')
+    items = []
+    seen = set()
+    for index, row in enumerate(rows, 1):
+        code = normalize_code(row.code)
+        if not code:
+            raise HTTPException(422, f'第 {index} 条番号格式无效：{row.code[:40]}')
+        if code in seen:
+            raise HTTPException(422, f'番号 {code} 重复，榜单顺序或页面不完整')
+        if row.rank is not None and row.rank != index:
+            raise HTTPException(422, f'第 {index} 条排名为 {row.rank}，与页面顺序不一致')
+        seen.add(code)
+        items.append({'rank': index, 'code': code, 'title': row.title or code,
+                      'source_url': _safe_url(page_url, row.source_url, JAVLIBRARY_HOSTS)
+                      if row.source_url else '',
+                      'cover': _safe_url(page_url, row.cover, (*JAVLIBRARY_HOSTS, 'dmm.co.jp'))
+                      if row.cover else '', 'released_at': ''})
+    return items
+
+
+@router.post('/api/discovery/rankings/import-requests', status_code=201)
+def create_ranking_import_request(body: RankingImportRequest, request: Request, response: Response,
+                                  user: dict = Depends(current_user)):
+    _require_editor(user)
+    cookie = _ranking_session_cookie(request)
+    token = secrets.token_urlsafe(32)
+    request_id = secrets.token_urlsafe(16)
+    now = time.time()
+    page_url = ranking_page_url(body.source, body.period, 1)
+    with _ranking_import_lock:
+        _prune_ranking_imports(now)
+        _ranking_imports[token] = {'request_id': request_id, 'source': body.source, 'period': body.period,
+                                   'session': _ranking_session_digest(cookie),
+                                   'username': user['username'], 'created_at': now,
+                                   'expires_at': now + RANKING_IMPORT_TTL, 'used_at': None,
+                                   'imported_at': None, 'count': 0}
+        _ranking_import_ids[request_id] = token
+    response.headers['Cache-Control'] = 'no-store'
+    return {'token': token, 'request_id': request_id, 'source': body.source, 'period': body.period,
+            'source_url': page_url, 'expires_at': utc_time(now + RANKING_IMPORT_TTL),
+            'ttl_seconds': RANKING_IMPORT_TTL}
+
+
+@router.post('/api/discovery/rankings/import-cancel')
+def cancel_ranking_import(body: RankingImportCancel, request: Request, response: Response,
+                          user: dict = Depends(current_user)):
+    _require_editor(user)
+    cookie = _ranking_session_cookie(request)
+    digest = _ranking_session_digest(cookie)
+    with _ranking_import_lock:
+        record = _ranking_imports.get(body.token)
+        if record and secrets.compare_digest(record['session'], digest):
+            _drop_ranking_import(body.token)
+    response.headers['Cache-Control'] = 'no-store'
+    return {'ok': True}
+
+
+@router.get('/api/discovery/rankings/import-status/{request_id}')
+def ranking_import_status(request_id: str, request: Request, response: Response,
+                          user: dict = Depends(current_user)):
+    _require_editor(user)
+    cookie = _ranking_session_cookie(request)
+    now = time.time()
+    with _ranking_import_lock:
+        token = _ranking_import_ids.get(request_id) if len(request_id) <= 200 else None
+        record = _ranking_imports.get(token) if token else None
+        if not record or not secrets.compare_digest(record['session'], _ranking_session_digest(cookie)):
+            raise HTTPException(404, '导入请求不存在或不属于当前登录')
+        state = 'used' if record['used_at'] else 'expired' if record['expires_at'] <= now else 'pending'
+        payload = {'request_id': request_id, 'state': state, 'source': record['source'],
+                   'period': record['period'], 'expires_at': utc_time(record['expires_at']),
+                   'count': record['count'], 'imported_at': record['imported_at']}
+    response.headers['Cache-Control'] = 'no-store'
+    return payload
+
+
+@router.post('/api/discovery/rankings/import')
+def import_ranking(body: RankingImportBody, request: Request, response: Response,
+                   user: dict = Depends(current_user)):
+    _require_editor(user)
+    cookie = _ranking_session_cookie(request)
+    digest = _ranking_session_digest(cookie)
+
+    def check(now):
+        record = _ranking_imports.get(body.token)
+        if not record or not secrets.compare_digest(record['session'], digest):
+            raise HTTPException(404, '导入请求不存在或不属于当前登录')
+        if record['used_at']:
+            raise HTTPException(410, '导入请求已使用，请重新从 JavSP 发起浏览器刷新')
+        if record['expires_at'] <= now:
+            raise HTTPException(410, '导入请求已过期，请重新从 JavSP 发起浏览器刷新')
+        if body.source != record['source'] or body.period != record['period']:
+            raise HTTPException(422, '回传的榜单来源或周期与导入请求不一致')
+        return record
+
+    with _ranking_import_lock:
+        check(time.time())
+    page_url = _import_page_url(body.source, body.period, body.page_url)
+    items = _import_items(body.items, page_url)
+    with _ranking_import_lock:
+        record = check(time.time())
+        try:
+            chart = rankings.import_items(body.source, body.period, items, url=page_url,
+                                          imported_by=user['username'])
+        except RankingSelectionError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        record['used_at'] = time.time()
+        record['imported_at'] = chart['imported_at']
+        record['count'] = len(items)
+    response.headers['Cache-Control'] = 'no-store'
+    return {'ok': True, 'source': body.source, 'period': body.period, 'count': len(items),
+            'imported_at': chart['imported_at'], 'fetched_at': chart['fetched_at'], 'source_url': page_url}
 
 
 @router.get('/api/discovery/javranking/schedule', dependencies=[Depends(require_admin)])

@@ -114,6 +114,8 @@ textarea { resize: vertical; }
 }
 .chip.warning { color: var(--accent); background: var(--selected); border-color: #6b4139; }
 .notice { padding: 10px 12px; background: #3e302b; border: 1px solid #695147; color: #f4c7b6; border-radius: 9px; }
+.notice.info { background: #26323f; border-color: #476077; color: #cfe1f3; }
+.notice a { margin-left: 8px; color: var(--accent); }
 .notice .button { margin-left: 6px; }
 .error-text { color: var(--danger); overflow-wrap: anywhere; }
 .state { display: grid; justify-items: center; gap: 9px; padding: 44px 16px; text-align: center; margin-top: 10px; }

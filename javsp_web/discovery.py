@@ -18,6 +18,7 @@ FC2 = 'https://adult.contents.fc2.com'
 JAVDATABASE = 'https://www.javdatabase.com'
 MISSAV = 'https://missav.live'
 JAVLIBRARY = 'https://www.f101w.com'
+JAVLIBRARY_HOSTS = ('f101w.com', 'javlibrary.com')
 PERIODS = ('daily', 'weekly', 'monthly')
 JAVLIBRARY_PERIODS = ('monthly', 'all')
 MISSAV_HOT = {'daily': 'today-hot', 'weekly': 'weekly-hot', 'monthly': 'monthly-hot'}
@@ -575,6 +576,38 @@ class RankingCache:
                     self.failures.pop(key, None)
             return self._view(source, period, url, entry, error)
 
+    def import_items(self, source, period, items, *, url, imported_by=''):
+        """Replace one cached board with rows captured by the browser extension.
+
+        Callers validate the rows; this method keeps the same per-source/per-period
+        cache keys as fetched boards, so an import cannot touch the other period.
+        """
+        _, declared = self._provided(source)
+        if declared is not None:
+            periods = tuple(declared.get('periods') or ())
+        elif source in RANKING_SOURCE_PERIODS:
+            periods = RANKING_SOURCE_PERIODS[source]
+        else:
+            raise RankingSelectionError('未知或未启用的榜单来源')
+        if not periods:
+            raise RankingSelectionError('榜单来源没有可用周期')
+        if period not in periods:
+            raise RankingSelectionError('不支持的榜单周期')
+        rows = self._provider_items(items, source)
+        if not rows:
+            raise SourceError('导入榜单没有可识别的番号')
+        now = self.clock()
+        entry = {'timestamp': now, 'items': rows, 'url': url, 'source': source, 'period': period,
+                 'imported_at': now, 'import_origin': 'browser'}
+        if imported_by:
+            entry['imported_by'] = imported_by
+        key = (source, period)
+        cache_key = ':'.join(key)
+        with self.locks[hash(key) % len(self.locks)]:
+            self._put(cache_key, entry)
+            self.failures.pop(key, None)
+        return self._view(source, period, url, entry, '')
+
     def _put(self, key, entry):
         with self.file_lock:
             all_entries = storage._read_json(self.path, {})
@@ -583,8 +616,10 @@ class RankingCache:
 
     def _view(self, source, period, url, entry, error):
         failed_at = utc_time(entry['last_attempt']) if error and entry.get('last_attempt') else None
+        imported_at = utc_time(entry['imported_at']) if entry.get('imported_at') else None
         return {'source': source, 'period': period, 'source_url': entry.get('url') or url, 'stale': bool(error),
                 'fetched_at': utc_time(entry['timestamp']), 'failed_at': failed_at, 'ttl_seconds': self.ttl,
+                'imported_at': imported_at, 'import_origin': entry.get('import_origin') or '',
                 'error': error, 'items': entry['items']}
 
 
