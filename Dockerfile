@@ -27,10 +27,14 @@ RUN apt-get update \
     && cp -a "$novnc_tmp/usr/share/doc/novnc" /usr/share/doc/novnc \
     && rm -rf "$novnc_tmp" \
     && update-ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -f /usr/lib/chromium/libVkLayer_khronos_validation.so
 # Install the Python dependencies in their own layer so requirements-only updates
 # do not invalidate the system/browser layer above.
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --no-compile -r requirements.txt \
+    && rm -rf /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/macos \
+              /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/windows \
+              /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/linux-arm64
 
 # Use the same trust store for requests, cloudscraper and system HTTPS clients.
 ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
