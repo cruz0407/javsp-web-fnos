@@ -99,3 +99,31 @@
   .preset-engine-add { align-items: stretch; }
   .preset-engine-add select { min-width: 0; width: 100%; }
 }
+
+.preset-source-picker { position: relative; min-width: 0; }
+.preset-source-picker > input { width: 100%; }
+.preset-source-options { position: absolute; z-index: 8; top: calc(100% + 4px); left: 0; right: 0; max-height: 240px; overflow: auto; margin: 0; padding: 4px; list-style: none; background: var(--raised); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 12px 24px rgb(0 0 0 / 35%); }
+.preset-source-options li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.preset-source-options li > span { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.preset-source-options strong { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preset-source-options code { color: var(--muted); font-size: 11px; }
+.preset-source-options small { color: var(--muted); font-size: 11px; text-align: right; overflow-wrap: anywhere; }
+.preset-source-options li.is-active { background: var(--selected); }
+.preset-source-options li.is-blocked { cursor: not-allowed; opacity: .55; }
+.preset-source-options li.is-empty { cursor: default; color: var(--muted); font-size: 12px; }
+.preset-tag > span { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+.preset-tag em { font-style: normal; color: #f0b7a6; font-size: 10px; }
+.preset-tag-missing { border-color: #7b4b44; }
+.preset-copy-chain { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
+.preset-copy-row { display: grid; gap: 7px; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; min-width: 0; }
+.preset-copy-row.preset-invalid { border-color: #a96459; }
+.preset-copy-row header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.preset-copy-row header > div:first-child { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.preset-copy-row header strong { overflow-wrap: anywhere; }
+.preset-copy-row header code { color: var(--muted); font-size: 11px; }
+.preset-copy-row header small { color: var(--muted); font-size: 11px; }
+@media (max-width: 640px) {
+  .preset-copy-row header { align-items: flex-start; }
+  .preset-source-options li { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .preset-source-options small { text-align: left; }
+}

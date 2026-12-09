@@ -20,11 +20,16 @@ LABELS={'new':'新影片','copy':'补简介','complete':'已完成','repair':'�
 def identity(value):
     value=str(value)
     # Use an explicit identifier, not arbitrary trailing digits or an entire title.
-    match=re.search(r'(?i)(?:FC2[-_ ]*(?:PPV[-_ ]*)?\d{5,}|[a-z]{2,12}[-_]\d{2,8}|\d{6}[-_]\d{2,4})',value)
+    match=re.search(r'(?i)(?:FC2[-_ ]*(?:PPV[-_ ]*)?\d{5,}|(?:\d{1,4})?[a-z]{2,12}[-_]\d{2,8}|\d{6}[-_]\d{2,4})',value)
     if match:
-        return re.sub(r'[^a-z0-9]','',match.group().casefold()).replace('fc2ppv','fc2')
-    compact=re.fullmatch(r'(?i)[a-z]{2,12}\d{2,8}',value.strip())
-    if compact:return compact.group().casefold()
+        # The numeric maker prefix is only a query hint; grouping keeps the
+        # catalogue's printed code stable across 300MIUM/MIUM history.
+        compact = re.sub(r'[^a-z0-9]','',match.group().casefold()).replace('fc2ppv','fc2')
+        return re.sub(r'^\d{1,4}(?=[a-z]{2})','',compact)
+    compact=re.fullmatch(r'(?i)(?:\d{1,4})?[a-z]{2,12}\d{2,8}',value.strip())
+    if compact:
+        compact=compact.group().casefold()
+        return re.sub(r'^\d{1,4}(?=[a-z]{2})','',compact)
     return ''
 
 

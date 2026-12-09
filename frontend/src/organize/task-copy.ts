@@ -1,6 +1,7 @@
+export type CopyAttempt = { source?: string; label?: string; status?: string; reason?: string };
 export type CopyProgress = {
   status?: string; source?: string; source_url?: string;
-  plot?: string; translated?: boolean; error?: string;
+  plot?: string; translated?: boolean; error?: string; attempts?: CopyAttempt[];
 };
 
 export const COPY_LABELS: Record<string, string> = {

@@ -39,7 +39,7 @@ export type TabDef = {
   label: string;
   description: string;
   fields: FieldDef[];
-  extra?: 'media-types' | 'proxy-free' | 'selection' | 'translator-engine' | 'crop-engine';
+  extra?: 'media-types' | 'proxy-free' | 'selection' | 'translator-engine' | 'crop-engine' | 'copy-crawlers';
 };
 
 export const MOVIE_FIELDS: { value: string; label: string }[] = [
@@ -109,11 +109,12 @@ export const TABS: TabDef[] = [
     extra: 'selection',
   },
   {
-    id: 'copywriting', section: 'copywriting', label: '影片简介', description: '抓取 DMM/FANZA 日文简介，可用翻译梯队翻译为中文；标题仍由正常刮削获取。',
+    id: 'copywriting', section: 'copywriting', label: '影片简介', description: '按保存顺序尝试文案爬虫抓取日文简介，可用翻译梯队翻译为中文；标题仍由正常刮削获取。',
     fields: [
-      { path: 'copywriting.fetch', label: '抓取 DMM/FANZA 日文简介', kind: 'boolean', wide: true, description: '刮削时按番号只抓取简介；标题由正常刮削获取，不被覆盖。抓取失败只记录原因，不影响其他资料。' },
+      { path: 'copywriting.fetch', label: '抓取日文简介', kind: 'boolean', wide: true, description: '刮削时按番号只抓取简介；标题由正常刮削获取，不被覆盖。抓取失败只记录原因，不影响其他资料。' },
       { path: 'copywriting.translate', label: '翻译简介为简体中文', kind: 'boolean', wide: true, description: '按预设翻译梯队只翻译简介，并保留日文原文；翻译失败保留日文并继续。需先启用上方抓取。' },
     ],
+    extra: 'copy-crawlers',
   },
   {
     id: 'summarizer-folder', section: 'summarizer', label: '文件夹整理', description: '设置输出目录、文件名、路径长度和文件移动规则。',
@@ -195,6 +196,7 @@ export const LABEL_BY_PATH: Record<string, string> = {
 const EXTRA_KNOWN_PATHS = [
   'scanner.input_files', 'scanner.media_types', 'network.proxy_free', 'crawler.selection',
   'translator.engine', 'translator.translation_engines', 'summarizer.cover.crop.engine',
+  'copywriting.copy_crawlers',
 ];
 
 const KNOWN_PATHS = new Set<string>([...EXTRA_KNOWN_PATHS, ...TABS.flatMap(tab => tab.fields.map(field => field.path))]);
@@ -409,7 +411,22 @@ export function validatePreset(values: unknown, options: ValidateOptions): Issue
 
   const copywriting = asRecord(getPath(values, 'copywriting'));
   if (copywriting.translate === true && copywriting.fetch !== true) {
-    add('copywriting.translate', '请先启用抓取 DMM/FANZA 日文简介');
+    add('copywriting.translate', '请先启用抓取日文简介');
+  }
+  const copyCrawlers = getPath(values, 'copywriting.copy_crawlers');
+  if (copyCrawlers !== undefined && copyCrawlers !== null) {
+    if (!Array.isArray(copyCrawlers)) add('copywriting.copy_crawlers', '文案爬虫必须是列表');
+    else {
+      const seen = new Set<string>();
+      for (const name of copyCrawlers) {
+        if (typeof name !== 'string' || !/^[a-z][a-z0-9_]*$/.test(name)) {
+          add('copywriting.copy_crawlers', '文案爬虫名称只能使用小写字母、数字和下划线');
+          break;
+        }
+        if (seen.has(name)) { add('copywriting.copy_crawlers', `文案爬虫 ${name} 重复`); break; }
+        seen.add(name);
+      }
+    }
   }
   const proxy = getPath(values, 'network.proxy_server');
   if (hasText(proxy)) {
@@ -544,6 +561,8 @@ export function labelForPath(path: string): string {
     return `影片分类第 ${Number(media[1]) + 1} 项 / ${field}`;
   }
   if (path === 'scanner.media_types') return '影片分类';
+  if (path === 'copywriting.copy_crawlers') return '文案爬虫';
+  if (path.startsWith('copywriting.copy_crawlers.')) return `文案爬虫第 ${Number(path.split('.')[2]) + 1} 项`;
   if (path.startsWith('crawler.selection.') && path.split('.').length > 2) return `爬虫列表 / ${path.split('.').slice(2).join('.')}`;
   if (path.startsWith('network.proxy_free.')) return `免代理站点 ${path.split('.').slice(2).join('.')}`;
   const translation = path.match(/^translator\.translation_engines\.(\d+)\.(.+)$/);

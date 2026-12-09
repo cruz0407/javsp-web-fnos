@@ -12,7 +12,8 @@ const preview: CopyPreview = {
 
 void test('source label names the fallback that actually answered', () => {
   assert.equal(copySourceLabel('dmm'), 'DMM/FANZA');
-  assert.equal(copySourceLabel('jav321'), 'jav321 备用来源');
+  assert.equal(copySourceLabel('jav321'), 'Jav321 备用来源');
+  assert.equal(copySourceLabel('airavfix'), 'AirAV（修复版）');
 });
 
 void test('preview shows the translated plot only when translation was requested', () => {

@@ -92,7 +92,7 @@ export function FilmCopy({ task, code, refresh }: { task: Task; code?: string; r
     <div className="film-copy-head">
       <div>
         <h2 id="film-copy-title">影片文案</h2>
-        <p>按番号抓取日文简介：优先 DMM/FANZA，缺失时使用已接入的 jav321 原文；可翻译为中文，预览确认后只更新简介，标题保持正常刮削结果。</p>
+        <p>按预设的文案爬虫顺序抓取日文简介；首个同片且简介非空的来源生效。可翻译为中文，预览确认后只更新简介，标题保持正常刮削结果。</p>
       </div>
       <Button onClick={openPreview} disabled={!code} title={code ? '按番号抓取影片文案' : '影片缺少番号'}>
         {code ? '抓取影片文案' : '缺少番号'}
@@ -107,9 +107,16 @@ export function FilmCopy({ task, code, refresh }: { task: Task; code?: string; r
       </div>}
       {preview && <>
         <p className="film-copy-source">
-          {preview.code} · {copySourceLabel(preview.source)}
+          {preview.code} · {preview.source_label || copySourceLabel(preview.source)}
           {preview.existing.manual && ' · 已有手工简介，只有你确认后才会覆盖'}
         </p>
+        {!!preview.attempts?.length && <details className="film-copy-original">
+          <summary>查看来源尝试记录</summary>
+          <ul>{preview.attempts.map((attempt, index) => <li key={`${attempt.source}-${index}`}>
+            {attempt.label || copySourceLabel(attempt.source || '')}
+            {attempt.status === 'success' ? '：已采用' : `：已跳过（${attempt.reason || '未命中'}）`}
+          </li>)}</ul>
+        </details>}
         <label className="checkbox film-copy-translate">
           <input type="checkbox" checked={translate} disabled={busy}
             onChange={event => { const next = event.target.checked; setTranslate(next); if (next) void load(true); }} />

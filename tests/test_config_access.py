@@ -150,38 +150,38 @@ class ConfigAccessTests(unittest.TestCase):
 
     def test_copywriting_settings_save_convert_and_import_export(self):
         self.as_role('admin')
-        form = {'copywriting': {'fetch': True, 'translate': True}}
+        form = {'copywriting': {'fetch': True, 'translate': True, 'copy_crawlers': ['dmm', 'jav321']}}
         saved = self.client.post('/api/presets', json={'name': '文案预设', 'mode': 'form', 'form': form, 'task_concurrency': 1})
         self.assertEqual(saved.status_code, 200, saved.text)
         preset_id = saved.json()['id']
-        self.assertEqual(saved.json()['form_values']['copywriting'], {'fetch': True, 'translate': True})
+        self.assertEqual(saved.json()['form_values']['copywriting'], {'fetch': True, 'translate': True, 'copy_crawlers': ['dmm', 'jav321']})
         exported = self.client.post('/api/presets/convert', json={'mode': 'form', 'form': form})
         self.assertEqual(exported.status_code, 200)
-        self.assertEqual(yaml.safe_load(exported.json()['content'])['copywriting'], {'fetch': True, 'translate': True})
+        self.assertEqual(yaml.safe_load(exported.json()['content'])['copywriting'], {'fetch': True, 'translate': True, 'copy_crawlers': ['dmm', 'jav321']})
         imported = self.client.post('/api/presets/convert', json={'mode': 'yaml', 'content': exported.json()['content']})
         self.assertEqual(imported.status_code, 200)
-        self.assertEqual(imported.json()['form']['copywriting'], {'fetch': True, 'translate': True})
+        self.assertEqual(imported.json()['form']['copywriting'], {'fetch': True, 'translate': True, 'copy_crawlers': ['dmm', 'jav321']})
         copied = self.client.post('/api/presets', json={'name': '导入副本', 'mode': 'yaml',
                                                         'content': exported.json()['content']})
         self.assertEqual(copied.status_code, 200, copied.text)
-        self.assertEqual(copied.json()['form_values']['copywriting'], {'fetch': True, 'translate': True})
+        self.assertEqual(copied.json()['form_values']['copywriting'], {'fetch': True, 'translate': True, 'copy_crawlers': ['dmm', 'jav321']})
         runtime, _ = tasks._preset_config_data(copied.json()['id'])
-        self.assertEqual(runtime['copywriting'], {'fetch': True, 'translate': True})
+        self.assertEqual(runtime['copywriting'], {'fetch': True, 'translate': True, 'copy_crawlers': ['dmm', 'jav321']})
         updated = self.client.put(f'/api/presets/{preset_id}', json={
-            'name': '文案预设', 'mode': 'form', 'form': {'copywriting': {'fetch': True, 'translate': False}},
+            'name': '文案预设', 'mode': 'form', 'form': {'copywriting': {'fetch': True, 'translate': False, 'copy_crawlers': ['dmm', 'jav321']}},
             'task_concurrency': 1})
         self.assertEqual(updated.status_code, 200, updated.text)
-        self.assertEqual(updated.json()['form_values']['copywriting'], {'fetch': True, 'translate': False})
+        self.assertEqual(updated.json()['form_values']['copywriting'], {'fetch': True, 'translate': False, 'copy_crawlers': ['dmm', 'jav321']})
         # Operators may read the non-secret copy choices, but never save presets.
         self.as_role('operator')
         presets = {item['id']: item for item in self.client.get('/api/presets').json()}
-        self.assertEqual(presets[preset_id]['form_values']['copywriting'], {'fetch': True, 'translate': False})
+        self.assertEqual(presets[preset_id]['form_values']['copywriting'], {'fetch': True, 'translate': False, 'copy_crawlers': ['dmm', 'jav321']})
         self.assertFalse(presets[preset_id].get('redacted') and 'copywriting' not in presets[preset_id]['form_values'])
         self.assertEqual(self.client.put(f'/api/presets/{preset_id}', json={
             'name': 'x', 'mode': 'form', 'form': form}).status_code, 403)
         # Existing presets without the section inherit the disabled defaults.
         default = presets['default']
-        self.assertEqual(default['form_values']['copywriting'], {'fetch': False, 'translate': False})
+        self.assertEqual(default['form_values']['copywriting'], {'fetch': False, 'translate': False, 'copy_crawlers': ['dmm', 'jav321']})
         self.as_role('admin')
         invalid = self.client.post('/api/presets', json={
             'name': '缺少抓取', 'mode': 'form', 'form': {'copywriting': {'fetch': False, 'translate': True}}})

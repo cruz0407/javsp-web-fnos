@@ -229,20 +229,20 @@ class CopyPresetTests(unittest.TestCase):
     def test_old_presets_get_disabled_copywriting_and_new_presets_flow_into_task_config(self):
         storage.save_preset({'id': 'old', 'name': '旧预设', 'mode': 'form', 'form': {}, 'content': ''})
         old, _ = tasks._preset_config_data('old')
-        self.assertEqual(old.get('copywriting'), {'fetch': False, 'translate': False})
+        self.assertEqual(old.get('copywriting'), {'fetch': False, 'translate': False, 'copy_crawlers': ['dmm', 'jav321']})
         storage.save_preset({'id': 'new', 'name': '新预设', 'mode': 'form',
                              'form': {'copywriting': {'fetch': True, 'translate': True}}, 'content': ''})
         new, _ = tasks._preset_config_data('new')
-        self.assertEqual(new.get('copywriting'), {'fetch': True, 'translate': True})
+        self.assertEqual(new.get('copywriting'), {'fetch': True, 'translate': True, 'copy_crawlers': ['dmm', 'jav321']})
         source = self.folder / 'input'
         source.mkdir()
         config_path, _ = tasks._build_task_config('task-one', str(source), 'new')
         import yaml
         written = yaml.safe_load(config_path.read_text(encoding='utf-8'))
-        self.assertEqual(written['copywriting'], {'fetch': True, 'translate': True})
+        self.assertEqual(written['copywriting'], {'fetch': True, 'translate': True, 'copy_crawlers': ['dmm', 'jav321']})
         old_path, _ = tasks._build_task_config('task-two', str(source), 'old')
         self.assertEqual(yaml.safe_load(old_path.read_text(encoding='utf-8'))['copywriting'],
-                         {'fetch': False, 'translate': False})
+                         {'fetch': False, 'translate': False, 'copy_crawlers': ['dmm', 'jav321']})
 
     def test_manual_and_scheduled_tasks_share_the_preset_copywriting(self):
         import yaml
@@ -259,7 +259,7 @@ class CopyPresetTests(unittest.TestCase):
         for task, task_source in ((manual, 'manual'), (scheduled, 'schedule')):
             self.assertEqual(task['source'], task_source)
             written = yaml.safe_load(Path(task['config_path']).read_text(encoding='utf-8'))
-            self.assertEqual(written['copywriting'], {'fetch': True, 'translate': True})
+            self.assertEqual(written['copywriting'], {'fetch': True, 'translate': True, 'copy_crawlers': ['dmm', 'jav321']})
             self.assertEqual([item['name'] for item in written['translator']['translation_engines']],
                              ['mymemory', 'google'])
 
@@ -268,7 +268,33 @@ class CopyPresetTests(unittest.TestCase):
                              'form': {}, 'content': 'network:\n  retry: 4\n'})
         config, _ = tasks._preset_config_data('yaml-old')
         self.assertEqual(config['network']['retry'], 4)
-        self.assertEqual(config['copywriting'], {'fetch': False, 'translate': False})
+        self.assertEqual(config['copywriting'], {'fetch': False, 'translate': False, 'copy_crawlers': ['dmm', 'jav321']})
+
+    def test_saved_copy_crawler_order_survives_read_and_task_config(self):
+        import yaml
+        storage.save_preset({'id': 'ordered', 'name': '顺序', 'mode': 'form',
+                             'form': {'copywriting': {'fetch': True, 'copy_crawlers': ['airavfix', 'dmm', 'jav321']}}})
+        config, _ = tasks._preset_config_data('ordered')
+        self.assertEqual(config['copywriting']['copy_crawlers'], ['airavfix', 'dmm', 'jav321'])
+        source = self.folder / 'input'
+        source.mkdir()
+        task = tasks.create_task(str(source), 'ordered', _defer=True)
+        written = yaml.safe_load(Path(task['config_path']).read_text(encoding='utf-8'))
+        self.assertEqual(written['copywriting']['copy_crawlers'], ['airavfix', 'dmm', 'jav321'])
+        self.assertEqual(task['copy_crawlers'], ['airavfix', 'dmm', 'jav321'])
+
+    def test_old_nfo_code_recovers_the_numeric_prefix_from_the_video_name(self):
+        self.assertEqual(tasks._copy_code_for('MIUM-1436', '300MIUM-1436.mp4'), '300MIUM-1436')
+        self.assertEqual(tasks._copy_code_for('300MIUM-1436', '300MIUM-1436-C.mp4'), '300MIUM-1436')
+        self.assertEqual(tasks._copy_code_for('', '300MIUM-1436.mp4'), '300MIUM-1436')
+        self.assertEqual(tasks._copy_code_for('SHKD-916', '300MIUM-1436.mp4'), 'SHKD-916')
+
+    def test_explicit_empty_copy_crawler_list_is_preserved(self):
+        storage.save_preset({'id': 'empty', 'name': '空', 'mode': 'form',
+                             'form': {'copywriting': {'fetch': True, 'copy_crawlers': []}}})
+        config, _ = tasks._preset_config_data('empty')
+        self.assertEqual(config['copywriting']['copy_crawlers'], [])
+        self.assertEqual(tasks._copy_crawler_names(config), [])
 
 
 class ManualCopyProtectionTests(unittest.TestCase):

@@ -359,10 +359,13 @@ class Translator(BaseConfig):
         return handler(value)
 
 class Copywriting(BaseConfig):
-    # Fetch DMM/FANZA's Japanese title and plot, then optionally translate them
-    # with the web AI configuration. Both stages are opt-in per preset.
+    # Fetch the Japanese plot only, then optionally translate it with the web AI
+    # configuration. Both stages are opt-in per preset. Sources are tried in
+    # order until one returns a matching film with a non-empty plot.
     fetch: bool = False
     translate: bool = False
+    copy_crawlers: List[str] = Field(default_factory=lambda: ["dmm", "jav321"])
+
 
 class Other(BaseConfig):
     interactive: bool

@@ -59,6 +59,9 @@ def fetch_copy(task_id: str, body: CopyFetchBody, _: dict = Depends(current_user
         result = movie_copy.fetch_copy(code, str(item.get("preset_id") or "default"))
     except movie_copy.CopyError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+    from .copy_crawlers import source_label
+    result["source_label"] = source_label(str(result.get("source") or ""))
+    result["attempts"] = list(getattr(result, "attempts", None) or [])
     engines = copy_translate.engines_for_item(item)
     result.update(translated=None, translation_error="", translation_engine="",
                   translation_engines=[str(engine.get("name") or "") for engine in engines],

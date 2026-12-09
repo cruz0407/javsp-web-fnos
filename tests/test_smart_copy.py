@@ -53,12 +53,15 @@ class SmartCopyTests(unittest.TestCase):
         for path in self.media.iterdir():
             os.utime(path, (stamp, stamp))
 
-    def save_preset(self, preset_id, *, fetch=True, translate=False, engines=None):
+    def save_preset(self, preset_id, *, fetch=True, translate=False, engines=None, crawlers=None):
+        copywriting = {'fetch': fetch, 'translate': translate}
+        if crawlers is not None:
+            copywriting['copy_crawlers'] = crawlers
         storage.save_preset({
             'id': preset_id, 'name': preset_id, 'mode': 'form',
             'form': {
                 'scanner': {'minimum_size': '10B'},
-                'copywriting': {'fetch': fetch, 'translate': translate},
+                'copywriting': copywriting,
                 'translator': {'translation_engines': engines or [{'name': 'google'}, {'name': 'mymemory'}],
                                'fields': {'title': True, 'plot': True}},
             },
@@ -89,6 +92,47 @@ class SmartCopyTests(unittest.TestCase):
             self.prepare('copy-off', decisions=decisions)
         self.assertEqual(decisions[0]['state'], 'complete')
         self.assertIn('预设未开启简介抓取', decisions[0]['reason'])
+
+    def test_explicit_empty_copier_list_skips_copy_with_reason(self):
+        self.save_preset('copy-empty', fetch=True, translate=False, crawlers=[])
+        decisions = []
+        with self.assertRaises(tasks.AllScrapedError):
+            self.prepare('copy-empty', decisions=decisions)
+        self.assertEqual(decisions[0]['state'], 'complete')
+        self.assertIn('文案爬虫列表为空', decisions[0]['reason'])
+
+    def test_copy_task_recovers_the_numeric_prefix_from_the_video_name(self):
+        task = self.prepare()[0]
+        task['file_name'] = '300MIUM-1436.mp4'
+        task['dvdid'] = 'MIUM-1436'
+        fetched = {'code': '300MIUM-1436', 'source': 'dmm', 'source_url': '',
+                   'original': {'plot': '日本語の紹介'}}
+        with patch.object(movie_copy, 'fetch_copy', return_value=fetched) as fetch:
+            tasks._run_copy_task(task)
+        self.assertEqual(fetch.call_args.args[0], '300MIUM-1436')
+        self.assertEqual(self.nfo_values()['plot'], '日本語の紹介')
+
+    def test_old_mium_manual_plot_is_protected_after_prefix_recovery(self):
+        task = self.prepare()[0]
+        task['file_name'] = '300MIUM-1436.mp4'
+        task['dvdid'] = 'MIUM-1436'
+        manual_copy.update('MIUM-1436', None, {'plot': '人工简介'})
+        with patch.object(movie_copy, 'fetch_copy') as fetch:
+            tasks._run_copy_task(task)
+        fetch.assert_not_called()
+        self.assertEqual(task['status'], 'succeeded')
+        self.assertTrue(any('人工简介已保护' in line for line in task['log_tail']))
+
+    def test_copy_task_rejects_the_wrong_mium_episode_and_keeps_existing_plot(self):
+        task = self.prepare()[0]
+        task['file_name'] = '300MIUM-1436.mp4'
+        task['dvdid'] = 'MIUM-1436'
+        self.nfo.write_text(NFO.replace('</movie>', '  <plot>既有简介</plot>\n</movie>'), encoding='utf-8')
+        with patch.object(movie_copy, 'fetch_copy',
+                          side_effect=movie_copy.CopyError('来源返回的番号与目标不一致')):
+            tasks._run_copy_task(task)
+        self.assertEqual(task['status'], 'failed')
+        self.assertEqual(self.nfo_values()['plot'], '既有简介')
 
     def test_smart_scan_with_plot_present_reports_complete_and_skips(self):
         self.nfo.write_text(NFO_WITH_PLOT, encoding='utf-8')

@@ -650,8 +650,13 @@ def RunNormalMode(all_movies, backfill=None):
         if engines is None:
             engine = getattr(Cfg().translator, 'engine', None)
             engines = [engine] if engine is not None else []
+        extra = {}
+        if configured_crawlers is not None:
+            extra['crawlers'] = copy_crawlers
+        if runtime_copy_config is not None:
+            extra['config'] = runtime_copy_config
         return movie_copy.apply_to_info(info, info.dvdid or info.cid,
-                                        network=network, translate=copy_translate, engines=engines)
+                                        network=network, translate=copy_translate, engines=engines, **extra)
 
     def apply_manual_copy(info, copy_result=None):
         if not os.environ.get('JAVSP_WEB_DATA_DIR'):
@@ -664,6 +669,13 @@ def RunNormalMode(all_movies, backfill=None):
         record = manual_copy.get(info.dvdid or info.cid)
         if not record and info.dvdid and info.cid:
             record = manual_copy.get(info.cid)
+        if not record and info.dvdid:
+            # An NFO written before numeric prefixes were kept may be keyed MIUM-1436.
+            plain = str(info.dvdid)
+            if plain[:1].isdigit():
+                stripped = plain.lstrip('0123456789').lstrip('-_ ')
+                if stripped and stripped != plain:
+                    record = manual_copy.get(stripped)
         if not record:
             return False
         fetched = bool(copy_result and copy_result.get('source')
@@ -777,8 +789,15 @@ def RunNormalMode(all_movies, backfill=None):
 
     outer_bar = tqdm(all_movies, desc='整理影片', ascii=True, leave=False, disable=progress_enabled())
     copy_config = getattr(Cfg(), 'copywriting', None)
-    copy_enabled = bool(getattr(copy_config, 'fetch', False))
+    configured_crawlers = getattr(copy_config, 'copy_crawlers', None)
+    copy_crawlers = list(configured_crawlers) if configured_crawlers is not None else ['dmm', 'jav321']
+    copy_enabled = bool(getattr(copy_config, 'fetch', False)) and bool(copy_crawlers)
     copy_translate = bool(getattr(copy_config, 'translate', False))
+    try:
+        dump = getattr(Cfg(), 'model_dump', None)
+        runtime_copy_config = dump(mode='json') if callable(dump) else None
+    except (AttributeError, TypeError, ValueError):
+        runtime_copy_config = None
     translator_engines = getattr(Cfg().translator, 'translation_engines', None)
     if translator_engines is None:
         engine = getattr(Cfg().translator, 'engine', None)

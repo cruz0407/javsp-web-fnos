@@ -1,20 +1,28 @@
 export type CopyValues = { plot?: string };
 export type CopySavePayload = { plot: string; original_plot?: string };
+export type CopyAttempt = { source?: string; label?: string; status?: string; reason?: string };
 export type CopyPreview = {
   code: string;
   source: string;
+  source_label?: string;
   source_url: string;
   original: CopyValues;
   translated: CopyValues | null;
   translation_error: string;
   existing: { plot: string; manual: boolean };
+  attempts?: CopyAttempt[];
 };
 export type CopySelection = { plot: boolean };
 
+const COPY_SOURCE_LABELS: Record<string, string> = {
+  dmm: 'DMM/FANZA', jav321: 'Jav321 备用来源', airavfix: 'AirAV（修复版）',
+  jav321fix: 'Jav321（修复版）', fanza: 'FANZA', arzon: 'Arzon', arzon_iv: 'Arzon IV',
+  dl_getchu: 'DL Getchu', gyutto: 'Gyutto', mgstage: 'MGStage', njav: 'NJav', prestige: 'Prestige',
+};
+
 /** Name the source that actually answered, never the primary source blindly. */
 export function copySourceLabel(source: string): string {
-  if (source === 'jav321') return 'jav321 备用来源';
-  return 'DMM/FANZA';
+  return COPY_SOURCE_LABELS[source] ?? (source || '未知来源');
 }
 
 /** Show the translation only when the user asked for it and the server supplied it. */

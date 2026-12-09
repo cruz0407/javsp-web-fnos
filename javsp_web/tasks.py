@@ -337,7 +337,7 @@ def _progress_from_logs(lines: list[str]) -> dict:
     image_sources: dict[str, object] = {}
     output: dict[str, str] = {}
     copy_progress = {"status": "disabled", "source": "", "source_url": "",
-                     "plot": "", "translated": False, "error": ""}
+                     "plot": "", "translated": False, "error": "", "attempts": []}
     live_images = False
     for line in lines:
         event_marker = line.find("JAVSP_PROGRESS ")
@@ -388,7 +388,7 @@ def _progress_from_logs(lines: list[str]) -> dict:
                     crawlers[crawler_name] = status_labels.get(event.get("status"), "抓取中")
                 crawler_details[crawler_name] = {key: value for key, value in event.items() if key in {"status", "dvdid", "title", "url", "reason", "attempt", "total"} and value not in (None, "")}
             elif stage == "copy":
-                for key in ("status", "source", "source_url", "plot", "translated", "error"):
+                for key in ("status", "source", "source_url", "plot", "translated", "error", "attempts"):
                     if key in event:
                         copy_progress[key] = event[key]
             elif stage == "metadata":
@@ -1644,8 +1644,10 @@ def create_task(
     task["config_path"] = str(config_path)
     task["preset_id"] = preset_id
     task["preset_name"] = preset_name
-    task["copywriting_enabled"] = bool((config_data.get('copywriting') or {}).get('fetch'))
-    task["copywriting_translate"] = bool((config_data.get('copywriting') or {}).get('translate'))
+    copywriting = config_data.get('copywriting') if isinstance(config_data.get('copywriting'), dict) else {}
+    task["copywriting_enabled"] = bool(copywriting.get('fetch')) and bool(_copy_crawler_names(config_data))
+    task["copywriting_translate"] = bool(copywriting.get('translate'))
+    task["copy_crawlers"] = _copy_crawler_names(config_data)
     _logs[task_id] = [f"任务已排队: {input_directory}", *preset.get('crawler_warnings', ())]
     task["log_tail"] = list(_logs[task_id])
     if not _defer:
@@ -1676,6 +1678,36 @@ def create_tasks(
     return prepared
 
 
+_FULL_CODE_RE = re.compile(r'((?:\d{1,4})?[A-Z]{2,12})[-_ ]?(\d{2,8})', re.I)
+
+
+def _copy_code_for(nfo_code: str, video_name: str) -> str:
+    """Prefer the filename's full code when the NFO kept only the series part."""
+    match = _FULL_CODE_RE.search(str(video_name or '').upper())
+    candidate = f'{match.group(1)}-{match.group(2)}' if match else ''
+    code = str(nfo_code or '').strip()
+    if not code:
+        return candidate
+    if candidate and candidate.upper() != code.upper() and candidate.upper().endswith(code.upper()):
+        return candidate
+    return code
+
+
+def _copy_crawler_names(config_data: dict) -> list[str]:
+    from .copy_crawlers import resolve_copy_crawlers
+
+    copywriting = config_data.get('copywriting') if isinstance(config_data.get('copywriting'), dict) else {}
+    value = copywriting.get('copy_crawlers')
+    return resolve_copy_crawlers(value) if value is not None else resolve_copy_crawlers(None)
+
+
+def _copy_source_summary(config_data: dict) -> str:
+    from .copy_crawlers import source_label
+
+    names = _copy_crawler_names(config_data)
+    return ' → '.join(source_label(name) for name in names)
+
+
 def _copy_plot_decision(decision: dict, config_data: dict) -> dict:
     """Keep smart scans from skipping a missing plot when copywriting is on."""
     if decision.get('state') not in ('complete', 'repair') or not decision.get('nfo'):
@@ -1685,18 +1717,21 @@ def _copy_plot_decision(decision: dict, config_data: dict) -> dict:
         return {**decision, 'reason': reason + ('；' if reason else '') + extra}
     plot = str(decision.get('nfo_plot') or '').strip()
     copywriting = config_data.get('copywriting') if isinstance(config_data.get('copywriting'), dict) else {}
-    enabled = bool(copywriting.get('fetch'))
+    sources = _copy_crawler_names(config_data)
+    enabled = bool(copywriting.get('fetch')) and bool(sources)
     if plot:
         return with_reason('NFO 简介已存在') if decision['state'] == 'complete' and '简介已存在' not in reason else decision
     if not enabled:
-        return with_reason('智能跳过：NFO 缺少简介；预设未开启简介抓取')
+        if not copywriting.get('fetch'):
+            return with_reason('智能跳过：NFO 缺少简介；预设未开启简介抓取')
+        return with_reason('智能跳过：NFO 缺少简介；预设的文案爬虫列表为空')
     identity = str(decision.get('nfo_number') or decision.get('identity') or '').strip()
     if identity and manual_copy.get(identity).get('plot'):
         return with_reason('智能跳过：NFO 缺少简介；人工简介已保护')
     if decision['state'] == 'repair':
         return {**with_reason('另需按预设补抓简介'), 'copy_needed': True}
     from .incremental import LABELS
-    return {**with_reason('NFO 缺少简介，按预设补抓简介（DMM/FANZA，缺失时 jav321）'),
+    return {**with_reason('NFO 缺少简介，按预设补抓简介（' + _copy_source_summary(config_data) + '）'),
             'state': 'copy', 'label': LABELS['copy']}
 
 
@@ -1723,10 +1758,12 @@ def _make_copy_task(paths: list[str], decision: dict, preset_id: str, preset: di
         'source': source, 'schedule_id': schedule_id,
         'preset_id': preset_id, 'preset_name': preset.get('name') or preset_id,
         'copywriting_enabled': True, 'copywriting_translate': bool(copywriting.get('translate')),
+        'copy_crawlers': _copy_crawler_names(config_data),
         'translation_engines': engines, 'network': config_data.get('network') or {},
-        'nfo_file': str(nfo), 'dvdid': str(decision.get('nfo_number') or decision.get('identity') or ''),
+        'nfo_file': str(nfo),
+        'dvdid': _copy_code_for(str(decision.get('nfo_number') or decision.get('identity') or ''), video.name),
         'title': str(decision.get('nfo_title') or ''), 'library_id': Inspector.discovery_id(video),
-        'log_tail': [f'任务已排队：补抓简介 {video.name}'],
+        'log_tail': [f'任务已排队：补抓简介 {video.name}：{_copy_source_summary(config_data)}'],
     }
     return task
 
@@ -1985,8 +2022,17 @@ def _prepare_tasks(
     return prepared
 
 
+def _log_copy_attempts(logs: list[str], attempts: list[dict]) -> None:
+    for attempt in attempts:
+        label = str(attempt.get('label') or attempt.get('source') or '')
+        if attempt.get('status') == 'success':
+            logs.append(f'文案来源已采用：{label}')
+        else:
+            logs.append(f'文案来源已跳过：{label}：{attempt.get("reason") or "未命中"}')
+
+
 def _run_copy_task(task: dict) -> None:
-    """Fetch and write only the DMM/FANZA plot for an existing NFO."""
+    """Fetch and write only the plot for an existing NFO."""
     task_id = task['id']
     logs = _logs.setdefault(task_id, list(task.get('log_tail') or []))
     def event(stage: str, **payload) -> None:
@@ -1999,15 +2045,27 @@ def _run_copy_task(task: dict) -> None:
         _persist(task)
     from . import copy_translate, movie_copy
     try:
-        code = str(task.get('dvdid') or '').strip()
+        file_name = str(task.get('file_name') or '')
+        if not file_name:
+            paths = task.get('input_files') or [task.get('input_directory') or '']
+            file_name = Path(str(paths[0])).name
+        code = _copy_code_for(str(task.get('dvdid') or ''), file_name)
         if not code:
             raise ValueError('影片缺少番号，无法补抓简介')
-        if manual_copy.get(code).get('plot'):
+        stored_code = str(task.get('dvdid') or '').strip()
+        manual = manual_copy.get(code)
+        if stored_code and stored_code != code:
+            manual = manual or manual_copy.get(stored_code)
+        if manual.get('plot'):
             event('copy', status='skipped', error='人工简介已保护，未覆盖。')
-            logs.append('人工简介已保护，未补抓 DMM/FANZA 简介')
+            logs.append('人工简介已保护，未补抓简介')
             task.update(status='succeeded', error=None, finished_at=now_iso())
             return
-        fetched = movie_copy.fetch_copy(code, network=task.get('network') or {})
+        fetched = movie_copy.fetch_copy(code, preset_id=str(task.get('preset_id') or 'default'),
+                                        network=task.get('network') or {},
+                                        crawlers=task.get('copy_crawlers'))
+        attempts = getattr(fetched, 'attempts', None) or []
+        _log_copy_attempts(logs, attempts)
         original = str((fetched.get('original') or {}).get('plot') or '').strip()
         if not original:
             raise movie_copy.CopyError(movie_copy.MISSING_PLOT)
@@ -2028,7 +2086,8 @@ def _run_copy_task(task: dict) -> None:
             return
         event('copy', status=copy_status, source=str(fetched.get('source') or 'dmm'),
               source_url=str(fetched.get('source_url') or ''), plot=original,
-              translated=copy_status == 'translated', error=copy_error, translation_engine=used)
+              translated=copy_status == 'translated', error=copy_error, translation_engine=used,
+              attempts=attempts)
         title = str(task.get('title') or '')
         try:
             root = ET.parse(nfo_path).getroot()
@@ -2044,15 +2103,18 @@ def _run_copy_task(task: dict) -> None:
             except Exception:
                 logging.exception('补简介后更新影片库记录失败')
                 logs.append('简介已写入 NFO，但影片库记录更新失败')
+        from .copy_crawlers import source_label as copy_source_label
+
         source_name = str(fetched.get('source') or 'dmm')
-        source_label = 'DMM/FANZA' if source_name == 'dmm' else source_name
-        logs.append(f'已补抓 {source_label} 简介并写入 NFO：' + nfo_path)
+        logs.append(f'已补抓 {copy_source_label(source_name)} 简介并写入 NFO：' + nfo_path)
         if copy_status == 'translation_failed':
             logs.append('简介翻译失败，已保留日文原文：' + (copy_error or '翻译失败'))
         task.update(status='succeeded', error=None, finished_at=now_iso(), nfo_path=nfo_path)
         _notify_fnos_after_scrape(task)
     except movie_copy.CopyError as exc:
-        event('copy', status='failed', error=str(exc))
+        attempts = getattr(exc, 'attempts', None) or []
+        _log_copy_attempts(logs, attempts)
+        event('copy', status='failed', error=str(exc), attempts=attempts)
         logs.append('补抓简介失败：' + str(exc))
         task.update(status='failed', error=str(exc), finished_at=now_iso())
     except Exception as exc:
