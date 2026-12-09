@@ -49,6 +49,7 @@ from .login_security import login_context, login_limiter, origin_allowed
 from .entry_tls import ListenerPlan, plan_listeners
 from .config_validation import load_base_config, migrate_translation_engines, validate_config_data, yaml_error_message
 from .crawler_sources import RETIRED_CRAWLERS, built_in_paths, custom_paths
+from .copy_crawlers import DEFAULT_COPY_CRAWLERS, list_copy_sources
 from .image_search_api import lifespan as image_search_lifespan, router as image_search_router
 from .cookiecloud import CookieCloudError, cookiecloud_summary, fetch_cookiecloud, get_synced_cookies, sync_status, start_scheduler as start_cookiecloud_scheduler
 from .storage import (
@@ -850,6 +851,11 @@ def _available_crawler_names() -> set[str]:
     return {item["name"] for item in _crawler_catalog()}
 
 
+def _copy_crawler_sources() -> list[dict]:
+    return list_copy_sources(_built_in_crawler_paths(), custom_paths(CUSTOM_CRAWLERS_DIR),
+                             get_disabled_built_in_crawlers())
+
+
 def _crawler_source(name: str) -> dict | None:
     if name in RETIRED_CRAWLERS or not re.fullmatch(r"[a-z][a-z0-9_]*", name):
         return None
@@ -1224,6 +1230,11 @@ def get_crawler_config_names(_: dict = Depends(current_user)) -> dict:
         "disabled_built_ins": sorted(get_disabled_built_in_crawlers() - RETIRED_CRAWLERS.keys()),
         "retired_crawlers": list(RETIRED_CRAWLERS),
     }
+
+
+@app.get("/api/copy-crawlers")
+def get_copy_crawlers(_: dict = Depends(current_user)) -> dict:
+    return {"sources": _copy_crawler_sources(), "defaults": list(DEFAULT_COPY_CRAWLERS)}
 
 
 @app.get("/api/crawler-config/{name}")

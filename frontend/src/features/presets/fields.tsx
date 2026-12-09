@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import { Button } from '../../ui';
 import type { FieldDef } from './model';
@@ -261,35 +261,119 @@ export function ProxyFreeEditor({ value, disabled, errors, onChange }: {
   </div>;
 }
 
-function CrawlerGroup({ category, label, detail, names, disabled, error, onChange }: {
-  category: string; label: string; detail?: string; names: string[]; disabled: boolean; error?: string;
-  onChange: (names: string[]) => void;
+export type SourceOption = {
+  name: string; label: string; kind: string;
+  available: boolean; copy_capable: boolean; reason?: string;
+};
+
+const KIND_LABELS: Record<string, string> = {
+  legacy: '内置接口', built_in: '内置', fix: '修复版', custom: '自定义', missing: '缺失',
+};
+
+function sourceInfo(sources: SourceOption[], name: string): SourceOption {
+  return sources.find(item => item.name === name) ?? {
+    name, label: name, kind: 'missing', available: false, copy_capable: false,
+    reason: '未注册或文件缺失',
+  };
+}
+
+function SourcePicker({ options, selected, disabled, label, placeholder, requireCopy = false, onPick }: {
+  options: SourceOption[]; selected: string[]; disabled: boolean; label: string; placeholder: string;
+  requireCopy?: boolean; onPick: (name: string) => void;
 }) {
-  const [entry, setEntry] = useState('');
-  function add() {
-    const name = entry.trim();
-    if (!name || names.includes(name)) { setEntry(''); return; }
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const listId = useId();
+  const normalized = query.trim().toLowerCase();
+  const choices = useMemo(() => options.filter(option => {
+    if (!normalized) return true;
+    return `${option.label} ${option.name} ${option.kind}`.toLowerCase().includes(normalized);
+  }).slice(0, 40), [options, normalized]);
+  const unavailable = (option: SourceOption) => selected.includes(option.name)
+    || !option.available || (requireCopy && !option.copy_capable);
+  const enabledIndexes = choices.map((option, index) => unavailable(option) ? -1 : index).filter(index => index >= 0);
+
+  useEffect(() => {
+    setActive(current => enabledIndexes.includes(current) ? current : (enabledIndexes[0] ?? 0));
+  }, [choices, enabledIndexes.join(','), open]);
+
+  function pick(option?: SourceOption) {
+    if (!option || unavailable(option)) return;
+    onPick(option.name);
+    setQuery('');
+    setOpen(true);
+  }
+
+  function move(delta: number) {
+    if (!enabledIndexes.length) return;
+    const position = enabledIndexes.indexOf(active);
+    const next = position < 0 ? 0 : (position + delta + enabledIndexes.length) % enabledIndexes.length;
+    setActive(enabledIndexes[next]);
+  }
+
+  return <div className="preset-source-picker" onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
+  }}>
+    <input role="combobox" aria-label={label} aria-autocomplete="list" aria-expanded={open}
+      aria-controls={listId} aria-activedescendant={open && choices[active] ? `${listId}-${active}` : undefined}
+      value={query} placeholder={placeholder} disabled={disabled} autoComplete="off"
+      onFocus={() => setOpen(true)}
+      onChange={event => { setQuery(event.target.value); setOpen(true); }}
+      onKeyDown={event => {
+        if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); move(1); }
+        else if (event.key === 'ArrowUp') { event.preventDefault(); setOpen(true); move(-1); }
+        else if (event.key === 'Enter' && open) { event.preventDefault(); pick(choices[active]); }
+        else if (event.key === 'Escape') { event.preventDefault(); setOpen(false); }
+      }} />
+    {open && !disabled && <ul className="preset-source-options" id={listId} role="listbox" aria-label={`${label}候选`}>
+      {choices.length ? choices.map((option, index) => {
+        const blocked = unavailable(option);
+        const reason = selected.includes(option.name) ? '已添加'
+          : !option.available ? (option.reason || '不可用')
+            : requireCopy && !option.copy_capable ? '不支持抓取简介' : '';
+        return <li key={option.name} id={`${listId}-${index}`} role="option" aria-selected={index === active}
+          aria-disabled={blocked} className={`${index === active ? 'is-active' : ''}${blocked ? ' is-blocked' : ''}`}
+          onMouseDown={event => event.preventDefault()} onClick={() => pick(option)}>
+          <span><strong>{option.label}</strong><code>{option.name}</code></span>
+          <small>{KIND_LABELS[option.kind] ?? option.kind}{reason ? ` · ${reason}` : ''}</small>
+        </li>;
+      }) : <li className="is-empty" role="presentation">没有匹配的来源</li>}
+    </ul>}
+  </div>;
+}
+
+function CrawlerGroup({ category, label, detail, names, sources, disabled, error, onChange }: {
+  category: string; label: string; detail?: string; names: string[]; sources: SourceOption[];
+  disabled: boolean; error?: string; onChange: (names: string[]) => void;
+}) {
+  function add(name: string) {
+    if (names.includes(name)) return;
     onChange([...names, name]);
-    setEntry('');
   }
   return <section className="preset-crawler-group">
     <header><div><strong>{label}</strong><code>{category}</code></div>{detail && <small>{detail}</small>}</header>
-    <div className="preset-tag-list">{names.length ? names.map((name, index) => <span className="preset-tag" key={`${name}-${index}`}>
-      <code>{name}</code>{!disabled && <button type="button" aria-label={`删除 ${label} 的爬虫 ${name}`} onClick={() => onChange(names.filter((_, position) => position !== index))}><X size={12} aria-hidden /></button>}
-    </span>) : <small>未选择任何爬虫</small>}</div>
-    {!disabled && <div className="preset-tag-add">
-      <input value={entry} list="preset-crawler-names" placeholder="输入爬虫名称" aria-label={`为 ${label} 添加爬虫`}
-        onChange={event => setEntry(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); add(); } }} />
-      <Button onClick={add} disabled={!entry.trim()}>添加</Button>
-    </div>}
+    <div className="preset-tag-list">{names.length ? names.map((name, index) => {
+      const source = sourceInfo(sources, name);
+      return <span className={`preset-tag${source.available ? '' : ' preset-tag-missing'}`} key={`${name}-${index}`} title={source.reason || name}>
+        <span>{source.label}</span><code>{name}</code>
+        {!source.available && <em>{KIND_LABELS[source.kind] ?? source.kind}</em>}
+        {!disabled && <button type="button" aria-label={`删除 ${label} 的爬虫 ${name}`} onClick={() => onChange(names.filter((_, position) => position !== index))}><X size={12} aria-hidden /></button>}
+      </span>;
+    }) : <small>未选择任何爬虫</small>}</div>
+    {!disabled && <>
+      <SourcePicker options={sources} selected={names} disabled={disabled} label={`为 ${label} 添加爬虫`}
+        placeholder="搜索友好名称或爬虫标识" onPick={add} />
+      <small className="preset-help">来源来自已注册的内置、修复版和自定义爬虫；停用或缺失项会标注且不可选。</small>
+    </>}
     {error && <p className="preset-field-error" role="alert">{error}</p>}
   </section>;
 }
 
-export function CrawlerSelectionEditor({ categories, selection, crawlerNames, disabled, errors, onChange }: {
+export function CrawlerSelectionEditor({ categories, selection, sources, disabled, errors, onChange }: {
   categories: { id: string; name: string; detail: string }[];
   selection: Record<string, string[]>;
-  crawlerNames: string[];
+  sources: SourceOption[];
   disabled: boolean;
   errors: Record<string, string>;
   onChange: (selection: Record<string, string[]>) => void;
@@ -297,18 +381,56 @@ export function CrawlerSelectionEditor({ categories, selection, crawlerNames, di
   const known = new Set(categories.map(category => category.id));
   const orphan = Object.keys(selection).filter(key => !known.has(key));
   return <div className="preset-custom-block">
-    <div className="preset-custom-head"><div><h4>爬虫选择</h4><p>同一项资料有多个来源时，优先使用排在前面的来源。</p></div></div>
-    <datalist id="preset-crawler-names">{crawlerNames.map(name => <option key={name} value={name} />)}</datalist>
+    <div className="preset-custom-head"><div><h4>爬虫选择</h4><p>同一项资料有多个来源时，优先使用排在前面的来源；搜索后按上下键选择、回车添加。</p></div></div>
     {categories.map(category => <CrawlerGroup key={category.id} category={category.id} label={category.name || category.id} detail={category.detail}
-      names={selection[category.id] ?? []} disabled={disabled}
+      names={selection[category.id] ?? []} sources={sources} disabled={disabled}
       error={errors[`crawler.selection.${category.id}`]}
       onChange={names => onChange({ ...selection, [category.id]: names })} />)}
     {orphan.map(category => <CrawlerGroup key={category} category={category} label={`未匹配分类：${category}`} detail="保存时会被忽略；请先在影片分类中创建该 ID。"
-      names={selection[category] ?? []} disabled={disabled}
+      names={selection[category] ?? []} sources={sources} disabled={disabled}
       error={errors[`crawler.selection.${category}`]}
       onChange={names => onChange({ ...selection, [category]: names })} />)}
     {!categories.length && <p className="notice">请先在“影片分类”中创建分类，再选择爬虫。</p>}
     {errors['crawler.selection'] && <p className="preset-field-error" role="alert">{errors['crawler.selection']}</p>}
+  </div>;
+}
+
+export function CopyCrawlersEditor({ value, sources, defaults, disabled, error, onChange }: {
+  value: unknown; sources: SourceOption[]; defaults: string[]; disabled: boolean;
+  error?: string; onChange: (value: string[]) => void;
+}) {
+  const names = asStringList(value);
+  const move = (index: number, delta: number) => {
+    const target = index + delta;
+    if (target < 0 || target >= names.length) return;
+    const next = [...names];
+    [next[index], next[target]] = [next[target], next[index]];
+    onChange(next);
+  };
+  return <div className="preset-custom-block preset-copy-crawlers">
+    <div className="preset-custom-head"><div><h4>文案爬虫</h4>
+      <p>按从上到下的顺序尝试；首个“同片且简介非空”的来源生效。不可达、未命中、空简介或错片会跳过并继续下一项。</p></div>
+      {!disabled && <Button className="preset-icon-button" aria-label="恢复默认文案爬虫" title="恢复 DMM/FANZA → Jav321"
+        onClick={() => onChange([...defaults])}>默认</Button>}
+    </div>
+    {names.length ? <ol className="preset-copy-chain">{names.map((name, index) => {
+      const source = sourceInfo(sources, name);
+      return <li className={`preset-copy-row${source.available && source.copy_capable ? '' : ' preset-invalid'}`} key={`${name}-${index}`}>
+        <header>
+          <div><strong>#{index + 1} {source.label}</strong><code>{name}</code>
+            <small>{KIND_LABELS[source.kind] ?? source.kind}{index === 0 ? ' · 首选' : index === names.length - 1 ? ' · 最后备选' : ''}</small></div>
+          <div className="preset-engine-actions">
+            <Button className="preset-icon-button" aria-label={`上移第 ${index + 1} 个文案爬虫`} disabled={disabled || index === 0} onClick={() => move(index, -1)}><ArrowUp size={14} aria-hidden /></Button>
+            <Button className="preset-icon-button" aria-label={`下移第 ${index + 1} 个文案爬虫`} disabled={disabled || index === names.length - 1} onClick={() => move(index, 1)}><ArrowDown size={14} aria-hidden /></Button>
+            <Button className="preset-icon-button" aria-label={`删除第 ${index + 1} 个文案爬虫`} disabled={disabled} onClick={() => onChange(names.filter((_, position) => position !== index))}><Trash2 size={14} aria-hidden /></Button>
+          </div>
+        </header>
+        {(!source.available || !source.copy_capable) && <p className="preset-card-error">{source.reason || (source.copy_capable ? '当前不可用' : '该爬虫未声明简介字段，运行时会跳过')}</p>}
+      </li>;
+    })}</ol> : <p className="notice" role="status">文案爬虫列表为空：即使开启“抓取日文简介”，也不会请求任何来源。保存后旧预设将不再沿用 DMM/FANZA → Jav321 默认。</p>}
+    {!disabled && <SourcePicker options={sources} selected={names} disabled={disabled} label="添加文案爬虫"
+      placeholder="搜索支持简介的已注册来源" requireCopy onPick={name => onChange(names.includes(name) ? names : [...names, name])} />}
+    {error && <p className="preset-field-error" role="alert">{error}</p>}
   </div>;
 }
 

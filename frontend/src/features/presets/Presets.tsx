@@ -5,9 +5,10 @@ import { useApi } from '../../query';
 import { Button, Failure, State } from '../../ui';
 import { Confirm } from '../settings/controls';
 import {
-  CrawlerSelectionEditor, CropEngineEditor, FieldControl, MediaTypesEditor, ProxyFreeEditor,
-  TranslatorEnginesEditor, UnknownFieldsPanel,
+  CopyCrawlersEditor, CrawlerSelectionEditor, CropEngineEditor, FieldControl, MediaTypesEditor,
+  ProxyFreeEditor, TranslatorEnginesEditor, UnknownFieldsPanel,
 } from './fields';
+import type { SourceOption } from './fields';
 import {
   TABS, asRecord, cloneValues, collectUnknownPaths, formForApi, getPath, labelForPath, mediaTypes,
   selectionValues, setPath, sameValues, validatePreset,
@@ -23,14 +24,14 @@ type Preset = {
   redacted?: boolean; crawler_warnings?: string[]; updated_at?: string;
 };
 
-type CrawlerCatalog = { crawlers: { name: string; kind: string }[] };
+type CrawlerCatalog = { sources: SourceOption[]; defaults: string[] };
 type Notice = { kind: 'ok' | 'warn' | 'error'; text: string };
 
 const presetsPath = '/api/presets';
 
 export function Presets({ canManage }: { canManage: boolean }) {
   const query = useApi<Preset[]>(presetsPath);
-  const crawlerQuery = useApi<CrawlerCatalog>('/api/crawler-config/names');
+  const crawlerQuery = useApi<CrawlerCatalog>('/api/copy-crawlers');
   const presets = query.data ?? [];
   const [selected, setSelected] = useState('');
   const [creating, setCreating] = useState(false);
@@ -53,7 +54,8 @@ export function Presets({ canManage }: { canManage: boolean }) {
   const activeTab = TABS.find(item => item.id === tab) ?? TABS[0];
   const errors = useMemo(() => Object.fromEntries(issues.map(issue => [issue.path, issue.message])), [issues]);
   const unknownPaths = useMemo(() => collectUnknownPaths(values), [values]);
-  const crawlerNames = useMemo(() => (crawlerQuery.data?.crawlers ?? []).map(item => item.name), [crawlerQuery.data]);
+  const crawlerSources = useMemo(() => crawlerQuery.data?.sources ?? [], [crawlerQuery.data]);
+  const copyDefaults = useMemo(() => crawlerQuery.data?.defaults ?? ['dmm', 'jav321'], [crawlerQuery.data]);
   const categories = useMemo(() => mediaTypes(values).flatMap(item => {
     const id = String(item.id ?? '').trim().toLowerCase();
     if (!id) return [];
@@ -105,6 +107,9 @@ export function Presets({ canManage }: { canManage: boolean }) {
     const engines = getPath(baseValues, 'translator.translation_engines');
     if (!Array.isArray(engines) || engines.length === 0) {
       setPath(baseValues, 'translator.translation_engines', [{ name: 'google' }, { name: 'mymemory' }]);
+    }
+    if (!Array.isArray(getPath(baseValues, 'copywriting.copy_crawlers'))) {
+      setPath(baseValues, 'copywriting.copy_crawlers', [...copyDefaults]);
     }
     setCreating(true);
     setSelected('');
@@ -332,8 +337,12 @@ export function Presets({ canManage }: { canManage: boolean }) {
             {activeTab.extra === 'proxy-free' && <ProxyFreeEditor value={getPath(values, 'network.proxy_free')} disabled={!editable}
               errors={errors} onChange={value => setField('network.proxy_free', value)} />}
             {activeTab.extra === 'selection' && <CrawlerSelectionEditor categories={categories}
-              selection={selectionValues(values)} crawlerNames={crawlerNames} disabled={!editable} errors={errors}
+              selection={selectionValues(values)} sources={crawlerSources} disabled={!editable} errors={errors}
               onChange={value => setField('crawler.selection', value)} />}
+            {activeTab.extra === 'copy-crawlers' && <CopyCrawlersEditor value={getPath(values, 'copywriting.copy_crawlers')}
+              sources={crawlerSources} defaults={copyDefaults} disabled={!editable}
+              error={errors['copywriting.copy_crawlers']}
+              onChange={value => setField('copywriting.copy_crawlers', value)} />}
             {activeTab.extra === 'translator-engine' && <TranslatorEnginesEditor engines={getPath(values, 'translator.translation_engines')}
               aiEnabled={getPath(values, 'translator.ai_enabled') === true} disabled={!editable} errors={errors}
               onChange={value => setField('translator.translation_engines', value)} />}

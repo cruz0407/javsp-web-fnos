@@ -61,12 +61,29 @@ class DmmFetchTests(unittest.TestCase):
         missing = {"data": {"ppvContent": None}}
         search = {"data": {"legacySearchPPV": {"result": {"contents": [
             {"id": "h_1721fkos00006"}, {"id": "h_1721fkos00060"}]}}}}
-        self.post.side_effect = [dmm_response(missing), dmm_response(search),
+        self.post.side_effect = [dmm_response(missing), dmm_response(missing), dmm_response(search),
                                  dmm_response(detail(cid="h_1721fkos00006", maker="FKOS-006"))]
         result = movie_copy.fetch_copy("FKOS-006")
         self.assertEqual(result["original"], {"plot": "日本語の紹介"})
         self.assertEqual(result["source_url"], "https://video.dmm.co.jp/av/content/?id=h_1721fkos00006")
-        self.assertEqual(self.post.call_count, 3)
+        self.assertEqual(self.post.call_count, 4)
+
+    def test_two_prefixed_catalogue_id_is_tried_and_identity_checked(self):
+        missing = {"data": {"ppvContent": None}}
+        self.post.side_effect = [dmm_response(missing),
+                                 dmm_response(detail(cid="2smra00006", maker="SMRA-006"))]
+        result = movie_copy.fetch_copy("SMRA-006")
+        self.assertEqual(result["original"], {"plot": "日本語の紹介"})
+        self.assertEqual(result["source_url"], "https://video.dmm.co.jp/av/content/?id=2smra00006")
+
+    def test_two_prefixed_catalogue_id_still_rejects_a_different_film(self):
+        missing = {"data": {"ppvContent": None}}
+        self.post.side_effect = [dmm_response(missing),
+                                 dmm_response(detail(cid="2smra00007", maker="SMRA-007")),
+                                 dmm_response({"data": {"legacySearchPPV": {"result": {"contents": []}}}})]
+        with self.assertRaises(movie_copy.CopyError) as caught:
+            movie_copy.fetch_copy("SMRA-006")
+        self.assertEqual(str(caught.exception), movie_copy.NOT_FOUND)
 
     def test_catalogue_ids_with_digit_letters_are_matched_without_a_wrong_neighbour(self):
         self.assertTrue(movie_copy._cid_matches("ABC2-009", "abc200009"))
@@ -76,6 +93,7 @@ class DmmFetchTests(unittest.TestCase):
 
     def test_not_found_does_not_echo_upstream_body(self):
         self.post.side_effect = [dmm_response({"data": {"ppvContent": None}}),
+                                 dmm_response({"data": {"ppvContent": None}}),
                                  dmm_response({"data": {"legacySearchPPV": {"result": {"contents": []}}}})]
         with self.assertRaises(movie_copy.CopyError) as caught:
             movie_copy.fetch_copy("TEST-001")
@@ -95,7 +113,22 @@ class DmmFetchTests(unittest.TestCase):
                     movie_copy.fetch_copy("TEST-001")
                 self.assertEqual(str(caught.exception), expected)
                 self.assertNotIn("sk-private", str(caught.exception))
-                self.fallback.assert_not_called()
+                self.fallback.assert_called()
+                self.assertEqual(caught.exception.attempts[0]["source"], "dmm")
+                self.assertEqual(caught.exception.attempts[0]["status"], "skipped")
+
+    def test_numeric_prefix_is_kept_for_mium_queries_and_wrong_episode_is_rejected(self):
+        self.assertEqual(movie_copy._guessed_cid("300MIUM-1436"), "300mium01436")
+        self.assertTrue(movie_copy._cid_matches("300MIUM-1436", "300mium01436"))
+        self.assertFalse(movie_copy._cid_matches("300MIUM-1436", "mium01436"))
+        missing = {"data": {"ppvContent": None}}
+        self.post.side_effect = [dmm_response(missing), dmm_response(missing),
+                                 dmm_response({"data": {"legacySearchPPV": {"result": {"contents": [
+                                     {"id": "300mium01437"}]}}}}),
+                                 dmm_response(detail(cid="300mium01437", maker="300MIUM-1437"))]
+        with self.assertRaises(movie_copy.CopyError) as caught:
+            movie_copy.fetch_copy("300MIUM-1436")
+        self.assertEqual(str(caught.exception), movie_copy.NOT_FOUND)
 
     def test_unrecognised_number_is_rejected_before_network(self):
         with self.assertRaisesRegex(movie_copy.CopyError, "番号格式"):
@@ -172,6 +205,87 @@ class Jav321FallbackTests(unittest.TestCase):
         with self.assertRaises(movie_copy.CopyError) as caught:
             movie_copy.fetch_copy("MIDE-307")
         self.assertEqual(str(caught.exception), movie_copy.NOT_FOUND)
+
+
+class NumericPrefixCodeTests(unittest.TestCase):
+    def test_filename_detection_keeps_the_numeric_maker_prefix(self):
+        from javsp.avid import get_id
+
+        self.assertEqual(get_id('300MIUM-1436.mp4'), '300MIUM-1436')
+        self.assertEqual(get_id('300MIUM1436.mp4'), '300MIUM-1436')
+        self.assertEqual(get_id('SMRA-006.mp4'), 'SMRA-006')
+
+    def test_grouping_identity_is_stable_for_old_and_new_mium_numbers(self):
+        from javsp_web.incremental import identity
+
+        self.assertEqual(identity('300MIUM-1436'), identity('MIUM-1436'))
+        self.assertNotEqual(identity('300MIUM-1436'), identity('300MIUM-1437'))
+
+
+class AirAVCopyChainTests(unittest.TestCase):
+    def setUp(self):
+        from lxml import html as lxml_html
+        from javsp.web import airavfix
+
+        self.airavfix = airavfix
+        self.lxml_html = lxml_html
+        root = FIXTURES
+        self.search = (root / "airav-IPX-999-search.html").read_text(encoding="utf-8")
+        self.detail = (root / "airav-IPX-999-detail.html").read_text(encoding="utf-8")
+        self.empty = (root / "airav-IPX-999-empty.html").read_text(encoding="utf-8")
+        self.wrong = (root / "airav-MIDE-307-wrong.html").read_text(encoding="utf-8")
+
+    def fake_fetch(self, detail=None):
+        def fetch(url, dvdid):
+            return self.lxml_html.fromstring(self.search if "search_result" in url else (detail or self.detail))
+        return fetch
+
+    def test_first_unreachable_source_uses_airav_and_stops(self):
+        fallback = self.enterContext(patch.object(movie_copy, "_jav321_plot"))
+        with patch.object(movie_copy, "_dmm_copy", side_effect=movie_copy.CopyError(movie_copy.NOT_FOUND)), \
+             patch.object(self.airavfix, "_fetch", side_effect=self.fake_fetch()):
+            result = movie_copy.fetch_copy("IPX-999", network={}, crawlers=["dmm", "airavfix", "jav321"],
+                                           config={})
+        self.assertEqual(result["source"], "airavfix")
+        self.assertEqual(result["original"], {"plot": "IPX-999 の日本語あらすじ（AirAV フィクスチャ）。"})
+        self.assertEqual([item["status"] for item in result.attempts], ["skipped", "success"])
+        self.assertEqual(result.attempts[0]["source"], "dmm")
+        fallback.assert_not_called()
+
+    def test_wrong_code_from_airav_is_rejected_and_next_source_wins(self):
+        fallback = {"code": "MIDE-307", "source": "jav321", "source_url": "https://www.jav321.com/video/mide00307",
+                    "original": {"plot": "MIDE-307 の日本語あらすじ（フィクスチャ）。"}}
+        with patch.object(self.airavfix, "_fetch", side_effect=self.fake_fetch(self.wrong)), \
+             patch.object(movie_copy, "_jav321_plot", return_value=fallback):
+            result = movie_copy.fetch_copy("MIDE-307", network={}, crawlers=["airavfix", "jav321"], config={})
+        self.assertEqual(result["source"], "jav321")
+        self.assertEqual(result["original"]["plot"], fallback["original"]["plot"])
+        self.assertEqual(result.attempts[0]["status"], "skipped")
+        self.assertIn("抓取失败", result.attempts[0]["reason"])
+
+    def test_empty_airav_plot_continues_to_next_source(self):
+        fallback = {"code": "IPX-999", "source": "jav321", "source_url": "https://www.jav321.com/video/ipx00999",
+                    "original": {"plot": "IPX-999 の予備あらすじ。"}}
+        with patch.object(self.airavfix, "_fetch", side_effect=self.fake_fetch(self.empty)), \
+             patch.object(movie_copy, "_jav321_plot", return_value=fallback):
+            result = movie_copy.fetch_copy("IPX-999", network={}, crawlers=["airavfix", "jav321"], config={})
+        self.assertEqual(result["source"], "jav321")
+        self.assertIn("未返回简介", result.attempts[0]["reason"])
+
+    def test_crawler_result_for_another_code_is_rejected_even_without_an_exception(self):
+        fake = type("Fake", (), {})()
+        def parse(movie):
+            movie.dvdid = "OTHER-001"
+            movie.plot = "别人的简介"
+            movie.url = "https://example.invalid/other"
+        fake.parse_data = parse
+        fallback = {"code": "IPX-999", "source": "jav321", "source_url": "https://www.jav321.com/video/ipx00999",
+                    "original": {"plot": "IPX-999 の予備あらすじ。"}}
+        with patch("javsp.crawler_sources.load_crawler", return_value=fake), \
+             patch.object(movie_copy, "_jav321_plot", return_value=fallback):
+            result = movie_copy.fetch_copy("IPX-999", network={}, crawlers=["airavfix", "jav321"], config={})
+        self.assertEqual(result["source"], "jav321")
+        self.assertIn("番号与目标不一致", result.attempts[0]["reason"])
 
 
 class MovieCopyApiTests(unittest.TestCase):

@@ -11,6 +11,7 @@ import { FilmStills } from '../features/film/FilmStills';
 import { artworkCount } from '../features/film/stills';
 import { imageLabel } from '../features/scrape/model';
 import { copyProgressVisible, copyStatusLabel, copyStatusWarning } from './task-copy';
+import { copySourceLabel } from '../features/film/film-copy';
 import './task-detail.css';
 
 const INCREMENTAL_LABELS: Record<string, string> = {
@@ -164,7 +165,7 @@ function CopyResults({ task }: { task: Task }) {
     return <section className="task-sources-section task-copy" aria-labelledby={`task-copy-${task.id}`}>
       <div className="section-heading"><h3 id={`task-copy-${task.id}`}>影片简介</h3>
         <span className="chip">预设未开启抓取</span></div>
-      <p className="film-note">当前预设未开启 DMM/FANZA 简介抓取，本次任务未执行简介阶段。</p>
+      <p className="film-note">当前预设未开启简介抓取或文案爬虫列表为空，本次任务未执行简介阶段。</p>
     </section>;
   }
   if (!copy || !copyProgressVisible(copy)) return null;
@@ -172,10 +173,17 @@ function CopyResults({ task }: { task: Task }) {
     <div className="section-heading"><h3 id={`task-copy-${task.id}`}>影片简介</h3>
       <span className={`chip${copyStatusWarning(copy) ? ' warning' : ''}`}>{copyStatusLabel(copy)}</span></div>
     {copy.error && <p className="error-text" role="alert">{copy.error}</p>}
+    {copy.source && <p className="muted">实际来源：{copySourceLabel(copy.source)}</p>}
     {copy.plot && <dl className="task-copy-original">
       <div><dt>日文简介</dt><dd>{copy.plot}</dd></div>
     </dl>}
-    {copy.source_url && <a href={copy.source_url} target="_blank" rel="noreferrer">打开 DMM/FANZA 页面</a>}
+    {!!copy.attempts?.length && <details className="task-copy-attempts"><summary>来源尝试记录（{copy.attempts.length}）</summary>
+      <ul>{copy.attempts.map((attempt, index) => <li key={`${attempt.source}-${index}`}>
+        <strong>{attempt.label || copySourceLabel(attempt.source || '')}</strong>
+        <span>{attempt.status === 'success' ? '已采用' : `已跳过：${attempt.reason || '未命中'}`}</span>
+      </li>)}</ul>
+    </details>}
+    {copy.source_url && <a href={copy.source_url} target="_blank" rel="noreferrer">打开 {copySourceLabel(copy.source || '')} 页面</a>}
   </section>;
 }
 

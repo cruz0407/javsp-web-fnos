@@ -103,13 +103,30 @@ void test('copywriting switches are known, optional, and preserve their values',
   setPath(values, 'copywriting.fetch', true);
   setPath(values, 'copywriting.translate', true);
   assert.deepEqual(collectUnknownPaths(values), []);
-  assert.equal(labelForPath('copywriting.fetch'), '抓取 DMM/FANZA 日文简介');
+  assert.equal(labelForPath('copywriting.fetch'), '抓取日文简介');
   assert.deepEqual(validatePreset(values, { name: '默认配置', taskConcurrency: 2 }), []);
   const payload = formForApi(values);
   assert.deepEqual(getPath(payload, 'copywriting'), { fetch: true, translate: true });
   setPath(values, 'copywriting.fetch', false);
   assert.deepEqual(validatePreset(values, { name: '默认配置', taskConcurrency: 2 }).map(issue => issue.path),
     ['copywriting.translate']);
+});
+
+void test('copy crawler order is known, validated, and may explicitly be empty', () => {
+  const values = presetValues();
+  setPath(values, 'copywriting.copy_crawlers', ['airavfix', 'dmm', 'jav321']);
+  assert.deepEqual(collectUnknownPaths(values), []);
+  assert.deepEqual(validatePreset(values, { name: '默认配置', taskConcurrency: 2 }), []);
+  assert.equal(labelForPath('copywriting.copy_crawlers'), '文案爬虫');
+  assert.equal(labelForPath('copywriting.copy_crawlers.1'), '文案爬虫第 2 项');
+  setPath(values, 'copywriting.copy_crawlers', []);
+  assert.deepEqual(validatePreset(values, { name: '默认配置', taskConcurrency: 2 }), []);
+  setPath(values, 'copywriting.copy_crawlers', ['dmm', 'dmm']);
+  assert.ok(validatePreset(values, { name: '默认配置', taskConcurrency: 2 })
+    .some(issue => issue.path === 'copywriting.copy_crawlers'));
+  setPath(values, 'copywriting.copy_crawlers', ['Bad Name']);
+  assert.ok(validatePreset(values, { name: '默认配置', taskConcurrency: 2 })
+    .some(issue => issue.path === 'copywriting.copy_crawlers'));
 });
 
 void test('valid presets and disabled AI translation pass client validation', () => {

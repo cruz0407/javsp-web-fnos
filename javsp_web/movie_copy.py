@@ -8,11 +8,14 @@ credentials are never returned.
 """
 from __future__ import annotations
 
+import contextlib
 import html
 import re
+import threading
 from urllib.parse import quote
 
 import requests
+import yaml
 
 from .discovery import normalize_code
 
@@ -51,8 +54,11 @@ NETWORK = "无法连接 DMM/FANZA，请检查网络或代理后重试。"
 PARSE = "DMM/FANZA 返回的数据无法解析，请稍后重试。"
 MISSING_PLOT = "DMM/FANZA 返回的详情缺少简介，未生成预览。"
 NO_CODE = "影片缺少番号，无法抓取 DMM/FANZA 简介。"
-FETCH_FAILED = "DMM/FANZA 简介抓取失败，已保留原有资料。"
+FETCH_FAILED = "文案简介抓取失败，已保留原有资料。"
 TRANSLATION_FAILED = "简介翻译失败，已保留日文原文。"
+NO_SOURCE = "预设未选择任何文案爬虫，未抓取简介。"
+EMPTY_PLOT = "未返回简介"
+WRONG_CODE = "返回的番号与目标不一致"
 
 _CODE = re.compile(r"^(\d{1,4})?([A-Z][A-Z0-9]{1,19})-(\d{1,8}|S\d{2,3}|\d{2,5}Z)$", re.ASCII)
 _DURATION = re.compile(r"^P(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)$", re.I)
@@ -60,6 +66,18 @@ _DURATION = re.compile(r"^P(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)$", r
 
 class CopyError(ValueError):
     """A safe message the browser may show without upstream details."""
+
+    def __init__(self, message: str, attempts: list[dict] | None = None) -> None:
+        super().__init__(message)
+        self.attempts = list(attempts or [])
+
+
+class CopyResult(dict):
+    """A normal result dict that also carries the source attempt log."""
+
+    def __init__(self, *args, attempts: list[dict] | None = None, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.attempts = list(attempts or [])
 
 
 def _parts(code: str):
@@ -127,7 +145,7 @@ def _clean_text(value) -> str:
     return html.unescape(text).strip()
 
 
-def _network(preset_id: str) -> dict:
+def _copy_config(preset_id: str) -> dict:
     try:
         from .tasks import _preset_config_data
 
@@ -139,8 +157,53 @@ def _network(preset_id: str) -> dict:
             config = load_base_config()
         except Exception:
             config = {}
-    network = config.get("network") if isinstance(config, dict) else None
+    return config if isinstance(config, dict) else {}
+
+
+def _network(preset_id: str) -> dict:
+    network = _copy_config(preset_id).get("network")
     return network if isinstance(network, dict) else {}
+
+
+def _merge(base: dict, override: dict) -> dict:
+    result = dict(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(result.get(key), dict):
+            result[key] = _merge(result[key], value)
+        else:
+            result[key] = value
+    return result
+
+
+_cfg_lock = threading.RLock()
+
+
+@contextlib.contextmanager
+def _scoped_crawler_config(config: dict | None):
+    """Run one crawler with the preset's own network/crawler configuration.
+
+    The bundled core reads ``Cfg()`` from module globals.  Copy-only tasks run
+    inside the web server, so scope that singleton to the preset during the
+    call.  All source calls are serialized while the scope is active.
+    """
+    if not isinstance(config, dict) or not config:
+        yield
+        return
+    from confz import EnvSource, FileSource
+    from confz.config_source import FileFormat
+    from javsp.config import Cfg
+
+    from .config_validation import load_base_config
+
+    merged = _merge(load_base_config(), config)
+    payload = yaml.safe_dump(merged, allow_unicode=True, sort_keys=False).encode("utf-8")
+    sources = [
+        FileSource(file=payload, format=FileFormat.YAML),
+        EnvSource(prefix="JAVSP_", allow_all=True),
+    ]
+    with _cfg_lock:
+        with Cfg.change_config_sources(sources):
+            yield
 
 
 def _timeout(network: dict) -> float:
@@ -225,20 +288,38 @@ def _copy_of(code: str, item: dict) -> dict:
 
 def _dmm_copy(normalized: str, network: dict) -> dict:
     tried: set[str] = set()
+    matched_without_plot = False
     guessed = _guessed_cid(normalized)
-    if guessed:
-        tried.add(guessed)
-        item = _content(guessed, network)
-        if item is not None and _identity_matches(normalized, item):
+    # Some catalogue ids carry a leading digit (SMRA-006 -> 2smra00006) that is
+    # not part of the printed code.  Content identity is still verified below.
+    candidates = [cid for cid in (guessed, f"2{guessed}" if guessed else "") if cid]
+    for cid in candidates:
+        if cid in tried:
+            continue
+        tried.add(cid)
+        item = _content(cid, network)
+        if item is None or not _identity_matches(normalized, item):
+            continue
+        try:
             return _copy_of(normalized, item)
+        except CopyError as exc:
+            if str(exc) != MISSING_PLOT:
+                raise
+            matched_without_plot = True
     for cid in _search_cids(normalized, network)[:DETAIL_ATTEMPTS]:
         if cid in tried:
             continue
         tried.add(cid)
         item = _content(cid, network)
-        if item is not None and _identity_matches(normalized, item):
+        if item is None or not _identity_matches(normalized, item):
+            continue
+        try:
             return _copy_of(normalized, item)
-    raise CopyError(NOT_FOUND)
+        except CopyError as exc:
+            if str(exc) != MISSING_PLOT:
+                raise
+            matched_without_plot = True
+    raise CopyError(MISSING_PLOT if matched_without_plot else NOT_FOUND)
 
 
 def _jav321_plot(code: str, network: dict) -> dict | None:
@@ -273,27 +354,129 @@ def _jav321_plot(code: str, network: dict) -> dict | None:
         return None
 
 
-def fetch_copy(code: str, preset_id: str = "default", network: dict | None = None) -> dict:
-    """Look up the Japanese plot for one film number, DMM/FANZA first."""
+def _crawler_copy(name: str, code: str, network: dict, config: dict | None) -> dict:
+    """Run one registered crawler's own parser and keep only a matching plot."""
+    from javsp.crawler_sources import load_crawler
+
+    from .crawler_sources import RETIRED_CRAWLERS, built_in_paths, custom_paths
+    from .storage import CUSTOM_CRAWLERS_DIR, VENDOR_DIR, get_disabled_built_in_crawlers
+
+    replacement = RETIRED_CRAWLERS.get(name)
+    if replacement:
+        name = replacement
+    custom = custom_paths(CUSTOM_CRAWLERS_DIR)
+    built_in = built_in_paths(VENDOR_DIR / "javsp" / "web")
+    if name not in custom and name not in built_in:
+        raise CopyError(f"来源 {name} 未注册或文件缺失")
+    if name in built_in and name not in custom and name in get_disabled_built_in_crawlers():
+        raise CopyError(f"来源 {name} 已在资料来源中停用")
+    try:
+        with _scoped_crawler_config(config):
+            module = load_crawler(name, custom.get(name))
+            request = getattr(module, "request", None)
+            if request is not None:
+                request.proxies = _proxies(network)
+                request.timeout = _timeout(network)
+            api_request = getattr(module, "api_request", None)
+            if api_request is not None:
+                api_request.proxies = _proxies(network)
+                api_request.timeout = _timeout(network)
+            from javsp.datatype import MovieInfo
+
+            movie = MovieInfo(code)
+            module.parse_data(movie)
+    except CopyError:
+        raise
+    except Exception as exc:
+        try:
+            from javsp.web.health import sanitize_reason
+
+            reason = sanitize_reason(f"{type(exc).__name__}: {exc}") or type(exc).__name__
+        except Exception:
+            reason = type(exc).__name__
+        raise CopyError(f"来源 {name} 抓取失败：{reason}") from exc
+    returned = normalize_code(str(getattr(movie, "dvdid", "") or ""))
+    if returned and not _same_code(returned, code):
+        raise CopyError(f"来源 {name} {WRONG_CODE}")
+    plot = _clean_text(getattr(movie, "plot", None))
+    if not plot:
+        raise CopyError(f"来源 {name} {EMPTY_PLOT}")
+    return {
+        "code": code,
+        "source": name,
+        "source_url": str(getattr(movie, "url", "") or ""),
+        "original": {"plot": plot},
+    }
+
+
+def _source_config(crawlers: list[str], preset_id: str, config: dict | None) -> dict | None:
+    if config is not None:
+        return config
+    if not any(name not in ("dmm", "jav321") for name in crawlers):
+        return None
+    return _copy_config(preset_id)
+
+
+def fetch_copy(code: str, preset_id: str = "default", network: dict | None = None,
+               crawlers: list[str] | None = None, config: dict | None = None) -> dict:
+    """Try the preset's copy sources in order until a matching plot is found."""
+    from .copy_crawlers import DEFAULT_COPY_CRAWLERS, resolve_copy_crawlers, source_label
+
     normalized = normalize_code(code)
     if not normalized:
         raise CopyError(INVALID_CODE)
+    if crawlers is None:
+        loaded = config if config is not None else _copy_config(preset_id)
+        copywriting = loaded.get("copywriting") if isinstance(loaded, dict) else None
+        value = copywriting.get("copy_crawlers") if isinstance(copywriting, dict) else None
+        crawlers = resolve_copy_crawlers(value) if value is not None else list(DEFAULT_COPY_CRAWLERS)
+    else:
+        crawlers = resolve_copy_crawlers(crawlers)
+    if not crawlers:
+        raise CopyError(NO_SOURCE)
     if network is None:
-        network = _network(preset_id)
-    try:
-        return _dmm_copy(normalized, network)
-    except CopyError as exc:
-        if str(exc) not in (NOT_FOUND, MISSING_PLOT):
-            raise
-        fallback = _jav321_plot(normalized, network)
-        if fallback is not None:
-            return fallback
-        raise
+        network = (config or _network(preset_id)).get("network", {})
+        network = network if isinstance(network, dict) else {}
+    config = _source_config(crawlers, preset_id, config)
+    attempts: list[dict] = []
+    errors: list[str] = []
+    for name in crawlers:
+        label = source_label(name)
+        try:
+            if name == "dmm":
+                fetched = _dmm_copy(normalized, network)
+            elif name == "jav321":
+                fetched = _jav321_plot(normalized, network)
+                if fetched is None:
+                    attempts.append({"source": name, "label": label, "status": "skipped",
+                                     "reason": "未命中或不可用"})
+                    errors.append(NOT_FOUND)
+                    continue
+            else:
+                fetched = _crawler_copy(name, normalized, network, config)
+        except CopyError as exc:
+            reason = str(exc)
+            errors.append(reason)
+            attempts.append({"source": name, "label": label, "status": "skipped", "reason": reason})
+            continue
+        except Exception as exc:  # noqa: BLE001 - one source must not stop the chain
+            reason = type(exc).__name__
+            errors.append(reason)
+            attempts.append({"source": name, "label": label, "status": "skipped", "reason": reason})
+            continue
+        attempts.append({"source": name, "label": label, "status": "success", "reason": ""})
+        return CopyResult(fetched, attempts=attempts)
+    preferred = next((error for error in errors if error not in (NOT_FOUND, MISSING_PLOT)),
+                     errors[0] if errors else NOT_FOUND)
+    raise CopyError(preferred, attempts)
 
 
-def _failed_result(error: str) -> dict:
-    return {"status": "failed", "source": "", "source_url": "", "plot": "",
-            "translated": False, "error": error}
+def _failed_result(error: str, attempts: list[dict] | None = None) -> dict:
+    result = {"status": "failed", "source": "", "source_url": "", "plot": "",
+              "translated": False, "error": error}
+    if attempts:
+        result["attempts"] = attempts
+    return result
 
 
 def _apply_original(info, original: dict) -> dict[str, bool]:
@@ -307,17 +490,23 @@ def _apply_original(info, original: dict) -> dict[str, bool]:
     return {"plot": True}
 
 
-def apply_to_info(info, code: str, network: dict | None = None, translate: bool = False, engines=None) -> dict:
-    """Apply DMM/FANZA copy during a scrape without failing the movie on errors.
+def apply_to_info(info, code: str, network: dict | None = None, translate: bool = False, engines=None,
+                  crawlers: list[str] | None = None, config: dict | None = None) -> dict:
+    """Apply the preset's copy sources without failing the movie on errors.
 
     Returns a compact, credential-free result for task progress and logs.
     """
     if not str(code or "").strip():
         return _failed_result(NO_CODE)
+    kwargs = {"network": network}
+    if crawlers is not None:
+        kwargs["crawlers"] = crawlers
+    if config is not None:
+        kwargs["config"] = config
     try:
-        fetched = fetch_copy(code, network=network)
+        fetched = fetch_copy(code, **kwargs)
     except CopyError as exc:
-        return _failed_result(str(exc))
+        return _failed_result(str(exc), getattr(exc, "attempts", None))
     except Exception:
         return _failed_result(FETCH_FAILED)
     original = fetched.get("original") if isinstance(fetched, dict) else None
@@ -332,6 +521,9 @@ def apply_to_info(info, code: str, network: dict | None = None, translate: bool 
         "translated": False,
         "error": "",
     }
+    attempts = getattr(fetched, "attempts", None)
+    if attempts:
+        result["attempts"] = attempts
     if not translate:
         return result
     if not applied:

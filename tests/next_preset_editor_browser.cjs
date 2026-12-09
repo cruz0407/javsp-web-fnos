@@ -164,6 +164,14 @@ async function verify(browser, live, size, viewport) {
     await page.locator('.preset-crawler-group').first().waitFor();
     assert.ok(await page.locator('.preset-crawler-group').count() >= 1);
     await scrollTo(page.locator('.preset-crawler-group').first());
+    const crawlerPicker = page.locator('.preset-crawler-group').first().getByRole('combobox');
+    await crawlerPicker.fill('Jav321');
+    const fixOption = page.locator('.preset-source-options [role="option"]', { hasText: 'jav321fix' }).first();
+    await fixOption.waitFor();
+    assert.match(await fixOption.innerText(), /Jav321（修复版）/);
+    await shot('preset-crawler-picker');
+    await fixOption.click();
+    assert.equal(await page.locator('.preset-crawler-group').first().locator('.preset-tag code', { hasText: 'jav321fix' }).count(), 1);
     await shot('preset-crawler');
 
     await page.getByRole('button', { name: '图片与字幕', exact: true }).click();
@@ -204,7 +212,7 @@ async function verify(browser, live, size, viewport) {
       ['mymemory', 'google']);
 
     await page.getByRole('button', { name: '影片简介', exact: true }).click();
-    const fetchCopy = page.getByLabel('抓取 DMM/FANZA 日文简介');
+    const fetchCopy = page.getByLabel('抓取日文简介', { exact: true });
     const translateCopy = page.getByLabel('翻译简介为简体中文');
     await fetchCopy.waitFor();
     await fetchCopy.check();
@@ -212,12 +220,41 @@ async function verify(browser, live, size, viewport) {
     await page.getByRole('button', { name: '保存预设', exact: true }).click();
     await page.getByText('预设已保存。').waitFor();
     const copySaved = (await (await request.get(`${live.url}/api/presets`)).json()).find(item => item.id === formId);
-    assert.deepEqual(copySaved.form.copywriting, { fetch: true, translate: true });
-    await scrollTo(page.locator('.preset-tab-panel'));
-    await shot('preset-copywriting');
+    assert.deepEqual(copySaved.form.copywriting,
+      { fetch: true, translate: true, copy_crawlers: ['dmm', 'jav321'] });
+    assert.equal(await page.locator('.preset-copy-row').count(), 2);
+    const picker = page.getByRole('combobox', { name: '添加文案爬虫', exact: true });
+    await picker.fill('AirAV');
+    const option = page.locator('.preset-source-options [role="option"]').first();
+    await option.waitFor();
+    assert.match(await option.innerText(), /AirAV（修复版）/);
+    await shot('preset-copy-picker');
+    await picker.press('Enter');
+    assert.equal(await page.locator('.preset-copy-row').count(), 3);
+    await page.getByRole('button', { name: '上移第 3 个文案爬虫' }).click();
+    await page.getByRole('button', { name: '上移第 2 个文案爬虫' }).click();
+    assert.match(await page.locator('.preset-copy-row').first().innerText(), /AirAV/);
+    await page.getByRole('button', { name: '保存预设', exact: true }).click();
+    await page.getByText('预设已保存。').waitFor();
+    const orderedCopy = (await (await request.get(`${live.url}/api/presets`)).json()).find(item => item.id === formId);
+    assert.deepEqual(orderedCopy.form.copywriting.copy_crawlers, ['airavfix', 'dmm', 'jav321']);
+    await scrollTo(page.locator('.preset-copy-chain'));
+    await shot('preset-copy-crawlers');
+    await page.getByRole('button', { name: /默认配置/ }).click();
+    await waitForPresetName('默认配置');
+    await page.getByRole('button', { name: new RegExp(formName) }).click();
+    await waitForPresetName(formName);
+    await page.getByRole('button', { name: '影片简介', exact: true }).click();
+    assert.match(await page.locator('.preset-copy-row').first().innerText(), /AirAV/);
+    for (const label of ['删除第 3 个文案爬虫', '删除第 2 个文案爬虫', '删除第 1 个文案爬虫']) {
+      await page.getByRole('button', { name: label }).click();
+    }
+    await page.getByText(/文案爬虫列表为空/).waitFor();
+    await page.getByRole('button', { name: '恢复默认文案爬虫' }).click();
+    assert.equal(await page.locator('.preset-copy-row').count(), 2);
     await fetchCopy.uncheck();
     await page.getByRole('button', { name: '保存预设', exact: true }).click();
-    await page.locator('.preset-errors').getByText(/请先启用抓取 DMM\/FANZA 日文简介/).waitFor();
+    await page.locator('.preset-errors').getByText(/请先启用抓取日文简介/).waitFor();
     await fetchCopy.check();
 
     await page.getByRole('button', { name: /默认配置/ }).click();

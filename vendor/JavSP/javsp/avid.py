@@ -109,8 +109,8 @@ def get_id(filepath_str: str, scanner=None) -> str:
         match = re.search(r'(IBW)[-_](\d{2,5}z)', norm, re.I)
         if match:
             return match.group(1) + '-' + match.group(2)
-        # 普通番号，优先尝试匹配带分隔符的（如ABC-123）
-        match = re.search(r'([A-Z]{2,10})[-_](\d{2,5})', norm, re.I)
+        # 普通番号，优先尝试匹配带分隔符的（如ABC-123），并保留 300MIUM 这类数字前缀
+        match = re.search(r'((?:\d{1,4})?[A-Z]{2,10})[-_](\d{2,5})', norm, re.I)
         if match:
             return match.group(1) + '-' + match.group(2)
         # 普通番号，运行到这里时表明无法匹配到带分隔符的番号
@@ -120,7 +120,7 @@ def get_id(filepath_str: str, scanner=None) -> str:
         if match:
             return match.group(1)
         # 然后再将影片视作缺失了-分隔符来匹配
-        match = re.search(r'([A-Z]{2,})(\d{2,5})', norm, re.I)
+        match = re.search(r'((?:\d{1,4})?[A-Z]{2,})(\d{2,5})', norm, re.I)
         if match:
             return match.group(1) + '-' + match.group(2)
     # 尝试匹配TMA制作的影片（如'T28-557'，他家的番号很乱）
