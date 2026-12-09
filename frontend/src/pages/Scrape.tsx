@@ -243,7 +243,8 @@ export function ScrapeQueue({ submission, restore }: { submission?: ScanSubmissi
     {page && (retryable.length > 0 || selected.size > 0) && <div className="scrape-selection" role="group" aria-label="批量重试任务">
       <span>已选 <b>{selected.size}</b> / {retryLimit}</span>
       <Button disabled={!retryable.length} onClick={() => setSelected(current => selectRetryable(current, page.items))}>选择本页可重试</Button>
-      <Button disabled={!selected.size} onClick={() => setSelected(new Set())}>取消选择</Button>
+      <Button disabled={!selected.size} title="清除全部已勾选任务，不会取消或停止任务本身"
+        onClick={() => setSelected(new Set())}>清除勾选任务</Button>
       <Button className="primary" disabled={!selected.size} onClick={() => { setBatchResult(undefined); setBatchConfirm(true); }}>重试所选任务</Button>
     </div>}
     {batchResult && <BatchRetryFeedback result={batchResult} />}

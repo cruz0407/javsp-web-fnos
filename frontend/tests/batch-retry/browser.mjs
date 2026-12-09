@@ -115,26 +115,62 @@ try {
     assert.match(await fanart.innerText(), /已处理 4\/6 张/);
     assert.doesNotMatch(await fanart.innerText(), /封面/);
 
-    // Selecting survives pagination and search; the bulk bar stays while a remote selection exists.
-    await page.getByLabel('选择重试 失败影片 A.mp4', { exact: true }).check();
+    const selectA = page.getByLabel('选择重试 失败影片 A.mp4', { exact: true });
+    const clearSelection = page.getByRole('button', { name: '清除勾选任务', exact: true });
+    const bulkRetry = page.getByRole('button', { name: '重试所选任务', exact: true });
+    let cancelRequests = 0;
+    page.on('request', request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/cancel')) cancelRequests += 1;
+    });
+
+    // 清除勾选任务 drops every selected ID at once without touching the tasks themselves.
+    await selectA.check();
     await page.getByText('已选 1 / 50', { exact: true }).waitFor();
+    assert.equal(await page.locator('.scrape-task-main.is-selected').count(), 1, `${size} checked card is highlighted`);
+    await clearSelection.click();
+    await page.getByText('已选 0 / 50', { exact: true }).waitFor();
+    assert.equal(await selectA.isChecked(), false, `${size} clearing unchecks the card`);
+    assert.equal(await page.locator('.scrape-task-main.is-selected').count(), 0, `${size} clearing drops the card highlight`);
+    assert.equal(await bulkRetry.isDisabled(), true, `${size} clearing disables bulk retry`);
+    assert.equal(await clearSelection.isDisabled(), true, `${size} clearing disables the clear action`);
+    assert.match(await metric('失败').innerText(), /^4\b/, `${size} clearing leaves task states alone`);
+    assert.equal(posts.length, 0, `${size} clearing submits no retry`);
+    assert.equal(cancelRequests, 0, `${size} clearing cancels nothing`);
+    await shot('selection-cleared');
+
+    // Re-checking after a clear works, and cross-page selections are cleared from another page.
+    await selectA.check();
+    await page.getByText('已选 1 / 50', { exact: true }).waitFor();
+    assert.equal(await page.locator('.scrape-selection').count(), 1);
     await page.getByRole('button', { name: '下一页', exact: true }).click();
     await page.getByText('第 13–15 条，共 15 条', { exact: true }).waitFor();
-    assert.equal(await page.getByText('已选 1 / 50', { exact: true }).count(), 1);
-    assert.equal(await page.locator('.scrape-selection').count(), 1);
+    assert.equal(await page.getByText('已选 1 / 50', { exact: true }).count(), 1, `${size} cross-page selection survives paging`);
+    await clearSelection.click();
+    assert.equal(await page.locator('.scrape-selection').count(), 0, `${size} clearing the remote selection hides the bulk bar`);
     await page.getByRole('button', { name: '上一页', exact: true }).click();
-    assert.equal(await page.getByLabel('选择重试 失败影片 A.mp4', { exact: true }).isChecked(), true);
+    assert.equal(await selectA.isChecked(), false, `${size} cleared remote selection does not come back`);
+    await page.getByText('已选 0 / 50', { exact: true }).waitFor();
+
+    // Search keeps a live selection; clearing while filtered also leaves no checked card behind.
+    await selectA.check();
+    await page.getByText('已选 1 / 50', { exact: true }).waitFor();
     await page.getByLabel('搜索任务').fill('失败影片 A');
     await page.getByRole('button', { name: '搜索', exact: true }).click();
     await page.getByText('失败影片 A.mp4', { exact: true }).waitFor();
     assert.equal(await page.getByText('已选 1 / 50', { exact: true }).count(), 1);
-    assert.equal(await page.getByLabel('选择重试 失败影片 A.mp4', { exact: true }).isChecked(), true);
+    assert.equal(await selectA.isChecked(), true);
+    await clearSelection.click();
+    await page.getByText('已选 0 / 50', { exact: true }).waitFor();
     await page.getByLabel('搜索任务').fill('');
     await page.getByRole('button', { name: '搜索', exact: true }).click();
     await page.getByText('第 1–12 条，共 15 条', { exact: true }).waitFor();
-    assert.equal(await page.getByText('已选 1 / 50', { exact: true }).count(), 1);
-    await page.getByRole('button', { name: '取消选择', exact: true }).click();
-    assert.equal(await page.getByRole('button', { name: '重试所选任务', exact: true }).isDisabled(), true);
+    assert.equal(await page.locator('.scrape-task-main.is-selected').count(), 0);
+    await Promise.all([
+      page.waitForResponse(response => response.url().includes('/api/tasks?') && response.status() === 200),
+      page.getByRole('button', { name: '刷新任务', exact: true }).click(),
+    ]);
+    assert.equal(await page.locator('.scrape-task-select input:checked').count(), 0, `${size} refresh does not revive a cleared selection`);
+    assert.equal(await page.getByText(/已选 [1-9]/).count(), 0);
 
     await page.getByRole('button', { name: '选择本页可重试', exact: true }).click();
     await page.getByText('已选 2 / 50', { exact: true }).waitFor();
@@ -186,7 +222,8 @@ try {
     assert.deepEqual(posts.at(-1).ids, ['failed-ready']);
     assert.equal(posts.length, 5);
     await shot('single-retry-skipped');
-    await page.getByRole('button', { name: '取消选择', exact: true }).click();
+    await clearSelection.click();
+    await page.getByText('已选 0 / 50', { exact: true }).waitFor();
 
     // Global filters still work while selected; a filter with nothing retryable hides the bulk bar.
     await metric('已取消').click();
@@ -199,6 +236,21 @@ try {
     await page.getByText('已完成影片 E.mp4', { exact: true }).waitFor();
     assert.equal(await page.locator('.scrape-selection').count(), 0, `${size} empty selection and no retryable tasks hide the bar`);
     assert.equal(await page.getByRole('button', { name: '选择本页可重试', exact: true }).count(), 0);
+    await page.locator('.filter-bar select').selectOption('');
+    await page.getByText('失败影片 A.mp4', { exact: true }).waitFor();
+
+    // A selection made under one filter is cleared from another filter without residue.
+    await selectA.check();
+    await page.getByText('已选 1 / 50', { exact: true }).waitFor();
+    await page.locator('.filter-bar select').selectOption('cancelled');
+    await page.getByText('已停止影片 B.mp4', { exact: true }).waitFor();
+    assert.equal(await page.getByText('已选 1 / 50', { exact: true }).count(), 1, `${size} filter switch keeps the remote selection`);
+    await clearSelection.click();
+    await page.getByText('已选 0 / 50', { exact: true }).waitFor();
+    await page.locator('.filter-bar select').selectOption('failed');
+    await page.getByText('失败影片 A.mp4', { exact: true }).waitFor();
+    assert.equal(await selectA.isChecked(), false, `${size} filtered clear leaves no checked card`);
+    assert.equal(await page.locator('.scrape-task-select input:checked').count(), 0);
     await page.locator('.filter-bar select').selectOption('');
     await page.getByText('失败影片 A.mp4', { exact: true }).waitFor();
 
