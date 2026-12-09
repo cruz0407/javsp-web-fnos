@@ -78,6 +78,30 @@ class SolverTests(unittest.TestCase):
                     self.solver.solve(self.challenge.url, 'http://flaresolverr:8191/v1', 20, '', {})
                 self.assertNotIn('SECRET', str(caught.exception))
 
+    def test_configured_browser_wait_is_sent_to_service(self):
+        payload = {'status': 'ok', 'solution': {'status': 200, 'url': self.challenge.url, 'response': '<html>ok</html>'}}
+        with patch.object(self.solver, 'bounded_request', return_value=response(json.dumps(payload))) as post:
+            self.solver.solve(self.challenge.url, 'http://flaresolverr:8191/v1', 60, '', {})
+        self.assertEqual(post.call_args.kwargs['json']['maxTimeout'], 60000)
+        self.assertEqual(post.call_args.kwargs['timeout'], 75)
+
+    def test_service_challenge_timeout_is_reported_as_site_blocked(self):
+        from javsp.web.exceptions import SiteBlocked
+        body = json.dumps({'status': 'error', 'message': 'Error: Error solving the challenge. Timeout after 60.0 seconds.',
+                           'version': '3.5.2'})
+        with patch.object(self.solver, 'bounded_request', return_value=response(body, 500)):
+            with self.assertRaisesRegex(SiteBlocked, '浏览器等待时间') as caught:
+                self.solver.solve(self.challenge.url, 'http://flaresolverr:8191/v1', 60, '', {})
+        self.assertNotIn('Timeout after', str(caught.exception))
+
+    def test_service_500_without_challenge_keeps_generic_error(self):
+        from javsp.web.exceptions import WebsiteError
+        body = json.dumps({'status': 'error', 'message': 'SECRET internal failure'})
+        with patch.object(self.solver, 'bounded_request', return_value=response(body, 500)):
+            with self.assertRaisesRegex(WebsiteError, 'HTTP 500') as caught:
+                self.solver.solve(self.challenge.url, 'http://flaresolverr:8191/v1', 60, '', {})
+        self.assertNotIn('SECRET', str(caught.exception))
+
     def test_service_timeout_has_actionable_redacted_error(self):
         with patch.object(self.solver, 'bounded_request', side_effect=requests.Timeout('secret-cookie')):
             with self.assertRaisesRegex(Exception, 'FlareSolverr') as caught:
@@ -131,7 +155,8 @@ class SolverTests(unittest.TestCase):
         values={'proxy_server':None,'timeout':'PT10S','proxy_free':{}}
         parsed=Network.model_validate(values)
         self.assertFalse(parsed.flaresolverr_enabled)
-        with self.assertRaises(ValueError): Network.model_validate(values|{'flaresolverr_timeout':90})
+        self.assertEqual(Network.model_validate(values|{'flaresolverr_timeout':60}).flaresolverr_timeout,60)
+        with self.assertRaises(ValueError): Network.model_validate(values|{'flaresolverr_timeout':61})
         with self.assertRaises(ValueError): Network.model_validate(values|{'flaresolverr_proxy':'http://u:secret@proxy:8080'})
 
     def test_explicit_crawler_cookies_are_preserved_in_browser_fallback(self):

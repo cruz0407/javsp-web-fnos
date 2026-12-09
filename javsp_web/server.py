@@ -209,7 +209,11 @@ try:
     from javsp.network_budget import network_deadline
     from javsp.flaresolverr import manual_budget
     from javsp.config import Cfg
-    with network_deadline(manual_budget(Cfg().network, 80)):
+    network = Cfg().network
+    budget = 80
+    if getattr(network, 'flaresolverr_enabled', False) is True:
+        budget += 2 * (network.flaresolverr_timeout + 15)
+    with network_deadline(manual_budget(network, budget)):
         parse_data(movie)
     result["data"] = vars(movie)
 except Exception as exc:
@@ -1325,7 +1329,9 @@ def test_crawler(body: CrawlerTestBody, _: dict = Depends(require_admin)) -> dic
     browser_scope = 'crawler-test-' + uuid.uuid4().hex
     manual_network = test_config.get('network') or {}
     manual_enabled = manual_network.get('manual_browser_enabled') is True
-    test_timeout = 90 + (2 * (int(manual_network.get('manual_browser_timeout', 180)) + 5) if manual_enabled else 0)
+    solver_enabled = manual_network.get('flaresolverr_enabled') is True
+    test_timeout = 90 + (2 * (int(manual_network.get('flaresolverr_timeout', 60)) + 15) if solver_enabled else 0)
+    test_timeout += (2 * (int(manual_network.get('manual_browser_timeout', 180)) + 5) if manual_enabled else 0)
     try:
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".yml", delete=False) as config_file:
             config_file.write(yaml.safe_dump(test_config, allow_unicode=True, sort_keys=False))

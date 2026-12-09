@@ -115,7 +115,7 @@ class Network(BaseConfig):
     proxy_free: Dict[CrawlerID, Url]
     flaresolverr_enabled: bool = False
     flaresolverr_url: str = ''
-    flaresolverr_timeout: int = Field(default=20, ge=5, le=25)
+    flaresolverr_timeout: int = Field(default=60, ge=5, le=60)
     flaresolverr_proxy: str = ''
     manual_browser_enabled: bool = False
     manual_browser_timeout: int = Field(default=180, ge=30, le=300)

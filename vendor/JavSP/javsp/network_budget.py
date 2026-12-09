@@ -39,7 +39,7 @@ def request_timeout(configured=DEFAULT_TIMEOUT):
         connect, read = configured
     else:
         connect = read = float(configured)
-    remaining = remaining_seconds()
+    remaining = remaining_seconds(max(float(connect), float(read)))
     return (min(float(connect), 10.0, remaining), min(float(read), remaining))
 
 

@@ -70,6 +70,17 @@ class PairedLibraryTests(unittest.TestCase):
             with self.assertRaisesRegex(SiteBlocked,'429'):self.script.parse_data(datatype.MovieInfo('TEST-001'))
         self.assertEqual(get.call_count,1)
 
+    def test_browser_challenge_failure_tries_configured_mirror(self):
+        from javsp.web.exceptions import BrowserChallengeError
+        with patch.object(self.script,'Cfg',return_value=NS(network=self.network)), \
+                patch.object(self.script.request,'get',side_effect=[
+                    BrowserChallengeError('solver challenge failed'),
+                    response(DETAIL,'https://mirror.test/cn/?v=movie')]) as get:
+            movie=datatype.MovieInfo('TEST-001');self.script.parse_data(movie)
+        self.assertEqual(get.call_count,2)
+        self.assertEqual(get.call_args_list[1].args[0].split('/')[2],'mirror.test')
+        self.assertEqual(movie.title,'Film title')
+
     def test_wrong_movie_and_unexpected_page_are_explicit_errors(self):
         from javsp.web.exceptions import WebsiteError
         for html,reason in [(DETAIL.replace('TEST-001','OTHER-002'),'不匹配'),('<html><title>Unknown</title></html>','搜索结果')]:

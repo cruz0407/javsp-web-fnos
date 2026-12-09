@@ -79,7 +79,7 @@ network:
   flaresolverr_enabled: false
   # 留空使用 FLARESOLVERR_URL 环境变量或 http://flaresolverr:8191/v1
   flaresolverr_url: ''
-  flaresolverr_timeout: 20
+  flaresolverr_timeout: 60
   # 从 FlareSolverr 容器可达的代理；留空直连，不继承 proxy_server；不支持账号密码
   flaresolverr_proxy: ''
   # 自动方式失败后，在 Web 远程浏览器中由管理员手动验证（可独立开启）

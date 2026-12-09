@@ -8,10 +8,12 @@ from urllib.parse import urlsplit, urlunsplit
 import requests
 
 from javsp.network_budget import bounded_request, remaining_seconds, network_deadline, deadline_sleep
-from javsp.web.exceptions import SiteBlocked, WebsiteError, CredentialError, SitePermissionError
+from javsp.web.exceptions import SiteBlocked, BrowserChallengeError, WebsiteError, CredentialError, SitePermissionError
 
 logger = logging.getLogger(__name__)
 DEFAULT_URL = 'http://flaresolverr:8191/v1'
+MAX_WAIT_SECONDS = 60
+SERVICE_OVERHEAD_SECONDS = 15
 _manual_state = threading.local()
 
 
@@ -57,14 +59,28 @@ def is_challenge(response):
                 and any(marker in sample for marker in ('cloudflare', 'cf-chl', '/cdn-cgi/challenge-platform/')))
 
 
-def _service_call(method, endpoint, **kwargs):
+def _service_error(response, challenge_errors=False):
+    """Map a service error without echoing cookies, target URLs or proxy credentials."""
+    try:
+        data = response.json()
+    except (ValueError, TypeError):
+        data = None
+    message = data.get('message') if isinstance(data, dict) else ''
+    if challenge_errors and isinstance(message, str) and 'challenge' in message.casefold():
+        if 'timeout' in message.casefold():
+            return BrowserChallengeError('FlareSolverr 在设定的浏览器等待时间内未通过站点挑战；请提高“浏览器等待秒数”或改用其他数据源')
+        return BrowserChallengeError('FlareSolverr 未能通过站点挑战；请检查服务日志或改用其他数据源')
+    return WebsiteError(f'FlareSolverr 服务 HTTP {response.status_code}，请检查地址和容器状态')
+
+
+def _service_call(method, endpoint, challenge_errors=False, **kwargs):
     """Do not leak service body, cookies or proxy credentials in exceptions."""
     try:
         with requests.Session() as client:
             client.trust_env = False
             response = bounded_request(getattr(client, method), endpoint, allow_redirects=False, **kwargs)
         if response.status_code != 200:
-            raise WebsiteError(f'FlareSolverr 服务 HTTP {response.status_code}，请检查地址和容器状态')
+            raise _service_error(response, challenge_errors)
         data = response.json()
         if not isinstance(data, dict):
             raise ValueError
@@ -75,13 +91,14 @@ def _service_call(method, endpoint, **kwargs):
         raise WebsiteError('FlareSolverr 连接失败、超时或响应无效；请检查配套容器、地址与 Docker 网络') from None
 
 
-def solve(url, endpoint, timeout_seconds=20, browser_proxy='', cookies=None):
+def solve(url, endpoint, timeout_seconds=60, browser_proxy='', cookies=None):
     endpoint = service_url(endpoint)
     proxy = browser_proxy_url(browser_proxy)
     target = urlsplit(url)
     if target.scheme not in ('http', 'https') or not target.hostname or target.username is not None:
         raise WebsiteError('FlareSolverr 目标地址无效')
-    seconds = min(max(5, min(25, int(timeout_seconds))), remaining_seconds(30) - 2)
+    limit = max(5, min(MAX_WAIT_SECONDS, int(timeout_seconds)))
+    seconds = min(limit, remaining_seconds(limit + 2) - 2)
     if seconds < 1:
         raise WebsiteError('FlareSolverr 剩余抓取时间不足，已停止浏览器请求')
     payload = {'cmd': 'request.get', 'url': url, 'maxTimeout': int(seconds * 1000)}
@@ -94,9 +111,9 @@ def solve(url, endpoint, timeout_seconds=20, browser_proxy='', cookies=None):
         payload['cookies'] = login_cookies
     if proxy:
         payload['proxy'] = {'url': proxy}
-    data = _service_call('post', endpoint, timeout=seconds + 2, json=payload)
+    data = _service_call('post', endpoint, challenge_errors=True, timeout=seconds + SERVICE_OVERHEAD_SECONDS, json=payload)
     if data.get('status') != 'ok':
-        raise SiteBlocked('FlareSolverr 未取得可用页面；请检查服务日志或使用其他数据源')
+        raise BrowserChallengeError('FlareSolverr 未取得可用页面；请检查服务日志或使用其他数据源')
     solution = data.get('solution')
     if not isinstance(solution, dict):
         raise WebsiteError('FlareSolverr 响应缺少页面结果')
@@ -119,7 +136,7 @@ def solve(url, endpoint, timeout_seconds=20, browser_proxy='', cookies=None):
     if status == 429:
         raise SiteBlocked('FlareSolverr 访问目标网站受到限流（HTTP 429），停止重试')
     if not 200 <= status < 300 or is_challenge(result):
-        raise SiteBlocked('FlareSolverr 返回的页面仍被拦截或验证未完成，未交给影片解析器')
+        raise BrowserChallengeError('FlareSolverr 返回的页面仍被拦截或验证未完成，未交给影片解析器')
     logger.info('FlareSolverr 已取得浏览器页面，继续解析')
     return result
 
@@ -131,7 +148,7 @@ def fallback(response, url, network, cookies):
         logger.info('检测到 Cloudflare 挑战，尝试 FlareSolverr 浏览器备用请求')
         try:
             return solve(url, getattr(network, 'flaresolverr_url', ''),
-                         getattr(network, 'flaresolverr_timeout', 20),
+                         getattr(network, 'flaresolverr_timeout', 60),
                          getattr(network, 'flaresolverr_proxy', ''), cookies)
         except (SiteBlocked, WebsiteError, ValueError, requests.RequestException):
             if getattr(network, 'manual_browser_enabled', False) is not True: raise
