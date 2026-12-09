@@ -1,5 +1,5 @@
 """网页抓取相关的异常"""
-__all__ = ['CrawlerError', 'MovieNotFoundError', 'MovieDuplicateError', 'SiteBlocked',
+__all__ = ['CrawlerError', 'MovieNotFoundError', 'MovieDuplicateError', 'SiteBlocked', 'BrowserChallengeError',
            'SitePermissionError', 'CredentialError', 'WebsiteError', 'OtherError']
 
 
@@ -30,6 +30,10 @@ class MovieDuplicateError(CrawlerError):
 
 class SiteBlocked(CrawlerError):
     """由于IP段或者触发反爬机制等原因导致用户被站点封锁"""
+
+
+class BrowserChallengeError(SiteBlocked):
+    """浏览器服务未通过站点挑战，可尝试其他入口继续读取页面"""
 
 
 class SitePermissionError(CrawlerError):

@@ -103,6 +103,13 @@ class DownloadTests(unittest.TestCase):
 
 
 class BudgetTests(unittest.TestCase):
+    def test_request_timeout_respects_configured_read_timeout(self):
+        clock = [0]
+        with patch.object(budget.time, 'monotonic', side_effect=lambda: clock[0]):
+            self.assertEqual(budget.request_timeout(60), (10.0, 60.0))
+            with budget.network_deadline(40):
+                self.assertEqual(budget.request_timeout(60), (10.0, 40.0))
+
     def test_streaming_deadline_expires_and_response_is_closed(self):
         class SlowBody(io.BytesIO):
             def read1(self, amount):

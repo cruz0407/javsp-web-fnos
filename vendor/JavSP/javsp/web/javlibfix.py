@@ -13,7 +13,7 @@ from javsp.datatype import MovieInfo
 from javsp.flaresolverr import is_challenge
 from javsp.web._javlib_detail import parse_detail, select_detail_url
 from javsp.web.base import Request, resp2html
-from javsp.web.exceptions import CrawlerError, CredentialError, SiteBlocked, SitePermissionError, WebsiteError
+from javsp.web.exceptions import CrawlerError, CredentialError, BrowserChallengeError, SiteBlocked, SitePermissionError, WebsiteError
 
 logger = logging.getLogger(__name__)
 permanent_url = 'https://www.javlibrary.com'
@@ -45,8 +45,11 @@ def get_page(url):
     for candidate in candidate_urls(url):
         try:
             response = request.get(candidate, delay_raise=True)
+        except BrowserChallengeError as exc:
+            failures.append(f'{urlsplit(candidate).hostname}: {exc}')
+            continue
         except (CredentialError, SitePermissionError, SiteBlocked, WebsiteError):
-            raise  # 不吞掉取消、服务失败，再开启一次镜像验证。
+            raise  # 不吞掉取消、站点权限或非挑战类故障
         except requests.RequestException as exc:
             failures.append(f'{urlsplit(candidate).hostname}: {type(exc).__name__}')
             continue
@@ -69,7 +72,7 @@ def get_page(url):
         final = urlsplit(response.url)
         base_url = urlunsplit((final.scheme, final.netloc, '', '', ''))
         return response, html
-    raise WebsiteError('[javlibfix-v4] 主站和配置镜像均无法连接：' + ' | '.join(failures))
+    raise WebsiteError('[javlibfix-v4] 主站和配置镜像均未取得可用页面：' + ' | '.join(failures))
 
 
 def parse_data(movie: MovieInfo):

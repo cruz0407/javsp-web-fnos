@@ -59,6 +59,18 @@ class BrowserApiTests(unittest.TestCase):
         result = self.client.post('/api/crawler-config/test', json={'name':'javdb','input_value':'TEST-001','preset_id':'missing'})
         self.assertEqual(result.status_code, 404)
 
+    def test_crawler_test_budget_accounts_for_browser_wait(self):
+        storage.save_preset({'id':'browser-budget','name':'browser-budget','mode':'form','form':{'network':{
+            'flaresolverr_enabled':True,'flaresolverr_url':'http://solver:8191/v1','flaresolverr_timeout':60}}})
+        captured={}
+        def run(args,**kwargs):
+            captured.update(kwargs)
+            return SimpleNamespace(stdout=(server._CRAWLER_TEST_MARKER+json.dumps({'data':{},'error':''})).encode())
+        with patch.object(server.subprocess,'run',side_effect=run):
+            result=self.client.post('/api/crawler-config/test',json={'name':'javdbfix','input_value':'TEST-001','preset_id':'browser-budget'})
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(captured['timeout'],240)
+
     def test_manual_test_receives_capability_and_extended_bounded_timeout_then_revokes(self):
         from javsp_web.browser_manager import manager
         storage.save_preset({'id':'manual','name':'manual','mode':'form','form':{'network':{

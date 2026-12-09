@@ -86,7 +86,7 @@ export const TABS: TabDef[] = [
       { path: 'network.timeout', label: '网络请求超时', kind: 'duration', placeholder: 'PT10S', description: '例如 PT10S 表示 10 秒，PT1M 表示 1 分钟。' },
       { path: 'network.flaresolverr_enabled', label: '启用 FlareSolverr 浏览器备用请求', kind: 'boolean', wide: true, description: '仅遇到明确的 Cloudflare 挑战时使用，需先部署配套服务。' },
       { path: 'network.flaresolverr_url', label: 'FlareSolverr 服务地址', kind: 'text', wide: true, placeholder: 'http://flaresolverr:8191/v1', description: '留空使用环境变量或默认地址。' },
-      { path: 'network.flaresolverr_timeout', label: '浏览器等待秒数', kind: 'integer', min: 5, max: 25, description: '单次浏览器请求等待 5–25 秒。' },
+      { path: 'network.flaresolverr_timeout', label: '浏览器等待秒数', kind: 'integer', min: 5, max: 60, description: '单次浏览器请求等待 5–60 秒；JavLibrary 等挑战可能需要 30–60 秒。' },
       { path: 'network.flaresolverr_proxy', label: '浏览器出口代理', kind: 'text', wide: true, description: '从 FlareSolverr 容器可达的 http/socks 地址；留空直连。' },
       { path: 'network.manual_browser_enabled', label: '允许人工接管站点验证', kind: 'boolean', wide: true, description: '自动方式失败后，在面板提示中打开远程浏览器手动验证。' },
       { path: 'network.manual_browser_timeout', label: '人工验证等待秒数', kind: 'integer', min: 30, max: 300, description: '允许等待 30–300 秒。' },

@@ -26,7 +26,7 @@ FlareSolverr 与应用共享 Compose 默认网络，通过 `http://flaresolverr:
 
 1. 编辑实际用于刮削的预设，打开“网络”。
 2. 启用“FlareSolverr 浏览器备用请求”，服务地址填 `http://flaresolverr:8191/v1`，也可只填 `http://flaresolverr:8191`。
-3. 浏览器等待秒数默认 20，允许 5–25 秒；留出普通搜索、详情页与传输时间。
+3. 浏览器等待秒数默认 60，允许 5–60 秒；JavLibrary 等挑战有时需要 30–60 秒，过短会在服务端返回“挑战超时”的 HTTP 500。
 4. 点击“测试浏览器服务”。这仅检查 API 就绪状态，不代表网站挑战已通过。
 5. 保存预设。爬虫代码的“测试预设”选择同一预设，再测试影片；尚未保存的表单设置不会进入爬虫测试。
 
@@ -36,7 +36,7 @@ FlareSolverr 与应用共享 Compose 默认网络，通过 `http://flaresolverr:
 network:
   flaresolverr_enabled: true
   flaresolverr_url: http://flaresolverr:8191/v1
-  flaresolverr_timeout: 20
+  flaresolverr_timeout: 60
   flaresolverr_proxy: ''
 ```
 
