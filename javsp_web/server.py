@@ -111,10 +111,12 @@ from .movie_copy_api import router as movie_copy_router
 from .channel_health_api import router as channel_health_router
 from . import source_health
 from . import updater
+from . import local_preview
 
 
 ensure_seed_data()
 recover_interrupted_tasks()
+local_preview.start_recovery()
 start_artwork_path_repair()
 updater.start_scheduler()
 start_cookiecloud_scheduler()
@@ -1505,7 +1507,7 @@ def task(task_id: str, response: Response, _: dict = Depends(current_user)) -> d
     if not item:
         raise HTTPException(status_code=404, detail="任务不存在")
     response.headers['Cache-Control'] = 'no-store'
-    return item
+    return local_preview.decorate(item)
 
 
 @app.put('/api/tasks/{task_id}/collection')
@@ -2609,6 +2611,36 @@ def generate_task_local_stills(task_id: str, count: int | None = Query(default=N
     update_fanart_count(task_id, result.total)
     return {"ok": True, "generated": result.generated, "reused": result.reused, "count": result.total,
             "skipped": result.skipped, "message": result.message}
+
+
+@app.get("/api/tasks/{task_id}/preview")
+def task_preview(task_id: str, request: Request, _: dict = Depends(current_user)) -> Response:
+    item = _film_detail(task_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    path = local_preview.preview_path(task_id, item)
+    if not path or not path.is_file():
+        raise HTTPException(status_code=404, detail="预览图尚未生成")
+    return image_response(path, request)
+
+
+@app.get("/api/tasks/{task_id}/preview/status")
+def task_preview_status(task_id: str, _: dict = Depends(current_user)) -> dict:
+    item = _film_detail(task_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    return local_preview.public_status(task_id, item)
+
+
+@app.post("/api/tasks/{task_id}/preview", status_code=202)
+def queue_task_preview(task_id: str, columns: int = Query(default=local_preview.FRAME_COLUMNS, ge=1,
+                                                          le=local_preview.MAX_FRAMES),
+                       _: dict = Depends(current_user)) -> dict:
+    item = _film_detail(task_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    local_preview.queue(task_id, item, force=True, columns=columns)
+    return {"status": "queued"}
 
 
 @app.post("/api/tasks/{task_id}/cover/search", status_code=202)

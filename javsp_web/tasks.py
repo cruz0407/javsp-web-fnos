@@ -2368,6 +2368,8 @@ def _run_task(task: dict) -> None:
                 auto_judge_task(task)
             except Exception:
                 logging.exception("刮削完成后判定合集失败，已保留刮削结果")
+        if task.get("status") == "succeeded" and task.get("task_type", "scrape") == "scrape":
+            _queue_local_preview(task)
         _persist(task)
         _logs.pop(task["id"], None)
         _remember_media_after_success(task)
@@ -2398,6 +2400,21 @@ def _generate_fc2_local_stills(task: dict) -> None:
     except Exception:  # Extraction is a sidecar; the scrape result stays successful.
         logging.exception('FC2 本地剧照生成失败')
         _logs.setdefault(task['id'], []).append('FC2 本地剧照生成失败，已保留刮削结果，请查看服务日志')
+
+
+def _queue_local_preview(task: dict) -> None:
+    """Start collage generation in the background; a failure never changes the scrape."""
+    try:
+        from . import local_preview
+
+        queued = local_preview.queue(str(task['id']), task, force=False,
+                                     log=lambda message: logging.info('%s', message))
+        if queued:
+            logs = _logs.setdefault(task['id'], list(task.get('log_tail') or []))
+            logs.append('影片预览图已加入后台生成队列')
+            task['log_tail'] = list(logs)
+    except Exception:
+        logging.exception('影片预览图排队失败，已保留刮削结果')
 
 
 def _remember_media_after_success(task: dict) -> None:
