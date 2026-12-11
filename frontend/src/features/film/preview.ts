@@ -1,6 +1,7 @@
-/** Shared preview states for the 40-frame collage endpoint (`/api/tasks/{id}/preview`). */
+/** Shared preview states and fit-container geometry for `/api/tasks/{id}/preview`. */
 
 export const previewFrameCount = 40;
+/** Relative zoom: 1 is "fit container", never the bitmap's raw pixel size. */
 export const previewScaleMin = 1;
 export const previewScaleMax = 4;
 const previewScales = [1, 1.25, 1.5, 2, 2.5, 3, 4] as const;
@@ -46,11 +47,23 @@ export function previewProgress(status: PreviewStatus): string {
 
 const clampScale = (value: number) => Math.min(previewScaleMax, Math.max(previewScaleMin, value));
 
+/** Scale that contains the whole sheet: both axes fit, smaller images may upscale. */
+export function previewFitScale(stage: PreviewSize, natural: PreviewSize): number {
+  if (!(stage.width > 0) || !(stage.height > 0) || !(natural.width > 0) || !(natural.height > 0)) return 0;
+  return Math.min(stage.width / natural.width, stage.height / natural.height);
+}
+
 /** Keyboard/button zoom keeps the published levels instead of drifting by floating factors. */
 export function previewScaleStep(scale: number, direction: -1 | 1): number {
   const value = clampScale(Number.isFinite(scale) ? scale : previewScaleMin);
   if (direction > 0) return previewScales.find(step => step > value + 0.001) ?? previewScaleMax;
   return [...previewScales].reverse().find(step => step < value - 0.001) ?? previewScaleMin;
+}
+
+/** 100% always means fit-container, so it is shown as 适应 rather than a fake pixel size. */
+export function previewScaleLabel(scale: number): string {
+  if (!(scale > previewScaleMin + 0.001)) return '适应';
+  return `${Math.round(scale * 100)}%`;
 }
 
 export function previewWheelScale(scale: number, deltaY: number): number {
@@ -59,16 +72,21 @@ export function previewWheelScale(scale: number, deltaY: number): number {
   return clampScale(Math.round(value * Math.exp(-deltaY * 0.0015) * 100) / 100);
 }
 
-/** The stage fits the wide collage JPEG to the available width, so only the
- *  overflowing geometry beyond that rendered box can be panned. */
+/** Only the overflowing half of the contained render box is pannable. */
 export function previewPanLimit(scale: number, stage: PreviewSize, natural: PreviewSize): PreviewPoint {
-  if (!stage.width || !stage.height || !natural.width || !natural.height) return { x: 0, y: 0 };
+  const fit = previewFitScale(stage, natural);
+  if (!fit) return { x: 0, y: 0 };
   const current = clampScale(Number.isFinite(scale) ? scale : previewScaleMin);
-  const renderedHeight = stage.width * natural.height / natural.width;
   return {
-    x: Math.max(0, (stage.width * current - stage.width) / 2),
-    y: Math.max(0, (renderedHeight * current - stage.height) / 2),
+    x: Math.max(0, (natural.width * fit * current - stage.width) / 2),
+    y: Math.max(0, (natural.height * fit * current - stage.height) / 2),
   };
+}
+
+export function previewCanPan(scale: number, stage: PreviewSize, natural: PreviewSize): boolean {
+  if (!(scale > previewScaleMin)) return false;
+  const limit = previewPanLimit(scale, stage, natural);
+  return limit.x > 0.5 || limit.y > 0.5;
 }
 
 export function clampPreviewPan(pan: PreviewPoint, scale: number, stage: PreviewSize, natural: PreviewSize): PreviewPoint {
@@ -77,4 +95,20 @@ export function clampPreviewPan(pan: PreviewPoint, scale: number, stage: Preview
   const x = limit.x ? Math.min(limit.x, Math.max(-limit.x, pan.x)) : 0;
   const y = limit.y ? Math.min(limit.y, Math.max(-limit.y, pan.y)) : 0;
   return x === pan.x && y === pan.y ? pan : { x, y };
+}
+
+/**
+ * Zoom around a stage-relative point (0,0 = center): the image pixel under the
+ * pointer stays put, then the pan is clamped to the new overflow bounds.
+ */
+export function previewZoomPan(pan: PreviewPoint, scale: number, nextScale: number,
+  point: PreviewPoint, stage: PreviewSize, natural: PreviewSize): PreviewPoint {
+  const from = clampScale(Number.isFinite(scale) ? scale : previewScaleMin);
+  const to = clampScale(Number.isFinite(nextScale) ? nextScale : from);
+  if (to === from) return pan;
+  const image = { x: (point.x - pan.x) / from, y: (point.y - pan.y) / from };
+  return clampPreviewPan({
+    x: point.x - image.x * to,
+    y: point.y - image.y * to,
+  }, to, stage, natural);
 }

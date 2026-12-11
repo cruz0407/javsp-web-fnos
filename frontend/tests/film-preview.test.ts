@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  clampPreviewPan, previewFrameValue, previewPhase, previewProgress, previewScaleStep,
-  previewWheelScale, previewPanLimit,
+  clampPreviewPan, previewCanPan, previewFitScale, previewFrameValue, previewPanLimit,
+  previewPhase, previewProgress, previewScaleLabel, previewScaleStep, previewWheelScale,
+  previewZoomPan,
 } from '../src/features/film/preview.ts';
 
 const stage = { width: 800, height: 450 };
 const wide = { width: 1600, height: 900 };
+const tall = { width: 400, height: 900 };
 
 void test('preview status names map to the four render states', () => {
   for (const status of ['ready', 'done', 'completed', 'succeeded']) assert.equal(previewPhase(status), 'ready', status);
@@ -33,7 +35,25 @@ void test('progress text shows extracted frames only while running', () => {
   assert.equal(previewProgress({ status: 'failed', error: '抽帧失败' }), '');
 });
 
-void test('zoom buttons step through bounded levels and stop at the ends', () => {
+void test('fit scale contains the whole sheet in both axes, upscaling small images', () => {
+  assert.equal(previewFitScale(stage, wide), 0.5);
+  assert.equal(previewFitScale(stage, tall), 0.5);
+  assert.equal(previewFitScale(stage, { width: 3000, height: 1200 }), 800 / 3000);
+  assert.equal(previewFitScale(stage, { width: 100, height: 100 }), 4.5);
+  assert.equal(previewFitScale({ width: 0, height: 0 }, wide), 0);
+  assert.equal(previewFitScale(stage, { width: 0, height: 0 }), 0);
+});
+
+void test('zoom label reports 适应 at fit instead of raw pixels, then relative percent', () => {
+  assert.equal(previewScaleLabel(1), '适应');
+  assert.equal(previewScaleLabel(0.8), '适应');
+  assert.equal(previewScaleLabel(1.25), '125%');
+  assert.equal(previewScaleLabel(2), '200%');
+  assert.equal(previewScaleLabel(3), '300%');
+  assert.equal(previewScaleLabel(1.126), '113%');
+});
+
+void test('zoom buttons step through bounded relative levels and stop at the ends', () => {
   assert.equal(previewScaleStep(1, 1), 1.25);
   assert.equal(previewScaleStep(1.25, 1), 1.5);
   assert.equal(previewScaleStep(3, 1), 4);
@@ -51,21 +71,26 @@ void test('wheel zoom is bounded and leaves the scale at rest on zero delta', ()
   assert.equal(previewWheelScale(1.1, 1000), 1);
 });
 
-void test('pan limits follow the width-fitted long image, not a fixed aspect ratio', () => {
+void test('pan limits are zero at fit and follow the contained render box afterwards', () => {
   assert.deepEqual(previewPanLimit(1, stage, wide), { x: 0, y: 0 });
   assert.deepEqual(previewPanLimit(2, stage, wide), { x: 400, y: 225 });
-  // A 4x10 collage is much taller than the scroller: zooming exposes vertical
-  // travel while the fitted width stays the pan origin.
-  assert.deepEqual(previewPanLimit(2, stage, { width: 400, height: 900 }), { x: 400, y: 1575 });
-  assert.deepEqual(previewPanLimit(1.25, stage, { width: 400, height: 900 }), { x: 100, y: 900 });
+  // A tall 4x10 collage is contained by height: at 1.25x it only overflows vertically.
+  assert.deepEqual(previewPanLimit(1.25, stage, tall), { x: 0, y: 56.25 });
+  assert.deepEqual(previewPanLimit(2, stage, tall), { x: 0, y: 225 });
+  // A 2x20 sheet is contained by width here and zooms out to a small column.
+  assert.deepEqual(previewPanLimit(1, stage, { width: 800, height: 5000 }), { x: 0, y: 0 });
+  assert.deepEqual(previewPanLimit(2, stage, { width: 800, height: 5000 }), { x: 0, y: 225 });
+  // A short, wide sheet.
+  assert.deepEqual(previewPanLimit(2, stage, { width: 3000, height: 1200 }), { x: 400, y: 95 });
   assert.deepEqual(previewPanLimit(4, stage, { width: 0, height: 0 }), { x: 0, y: 0 });
 });
 
-void test('pan limits accept two-column and wide sheets without column assumptions', () => {
-  // 2 columns x 20 rows: the sheet is taller than the stage but still fits width.
-  assert.deepEqual(previewPanLimit(2, stage, { width: 800, height: 5000 }), { x: 400, y: 4775 });
-  // A short, very wide sheet has no default vertical scroll; zooming adds travel.
-  assert.deepEqual(previewPanLimit(2, stage, { width: 3000, height: 1200 }), { x: 400, y: 95 });
+void test('fit state cannot be panned and zoomed overflow can', () => {
+  assert.equal(previewCanPan(1, stage, tall), false);
+  assert.equal(previewCanPan(0.8, stage, tall), false);
+  assert.equal(previewCanPan(1.25, stage, tall), true);
+  assert.equal(previewCanPan(1.25, stage, wide), true);
+  assert.equal(previewCanPan(1, { width: 0, height: 0 }, wide), false);
 });
 
 void test('pan clamps to the current content without drifting when already inside', () => {
@@ -74,4 +99,22 @@ void test('pan clamps to the current content without drifting when already insid
   assert.deepEqual(clampPreviewPan({ x: 900, y: -900 }, 1, stage, wide), { x: 0, y: 0 });
   const inside = { x: 0, y: 0 };
   assert.equal(clampPreviewPan(inside, 2, stage, wide), inside, 'an already valid pan keeps identity so effects do not loop');
+});
+
+void test('pointer zoom keeps the image point under the pointer', () => {
+  const point = { x: 200, y: 100 };
+  const pan = previewZoomPan({ x: 0, y: 0 }, 1, 2, point, stage, wide);
+  assert.equal((point.x - pan.x) / 2, (point.x - 0) / 1);
+  assert.equal((point.y - pan.y) / 2, (point.y - 0) / 1);
+  assert.deepEqual(pan, { x: -200, y: -100 });
+});
+
+void test('zoom through the middle keeps the sheet centered and clamps off-stage anchors', () => {
+  assert.deepEqual(previewZoomPan({ x: 0, y: 0 }, 1, 2, { x: 0, y: 0 }, stage, wide), { x: 0, y: 0 });
+  assert.deepEqual(previewZoomPan({ x: 900, y: -900 }, 1, 4, { x: 900, y: 900 }, stage, wide), { x: 900, y: -675 });
+  assert.deepEqual(previewZoomPan({ x: 2000, y: -2000 }, 1, 4, { x: 2000, y: 2000 }, stage, wide), { x: 1200, y: -675 });
+  assert.deepEqual(previewZoomPan({ x: 100, y: 100 }, 2, 0.5, { x: 0, y: 0 }, stage, wide), { x: 0, y: 0 },
+    'zooming back to fit recenters');
+  const same = { x: 40, y: -20 };
+  assert.equal(previewZoomPan(same, 2, 2, { x: 10, y: 10 }, stage, wide), same);
 });

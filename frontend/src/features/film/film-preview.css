@@ -1,5 +1,6 @@
-/* The backend renders one tall JPEG with the file header and 40 timestamped
-   frames (4 columns x 10 rows). The UI only frames, scrolls, zooms and pans it. */
+/* The backend renders one tall JPEG (file header + 40 timestamped frames).
+   The card contains the whole sheet by default; zoom/pan only transform that
+   fitted bitmap, so the card never scrolls and never overflows the page. */
 .film-preview { display: grid; gap: 10px; min-width: 0; max-width: 76em; }
 .film-preview-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
 .film-preview-head > div:first-child { min-width: 0; flex: 1 1 auto; }
@@ -7,27 +8,55 @@
 .film-preview-head p { margin: 6px 0 0; color: #9d9190; font-size: 12px; line-height: 1.55; }
 .film-preview-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .film-preview-actions .button { min-height: 34px; padding: 5px 10px; font-size: 12px; }
-.film-preview-zoom {
-  min-width: 3.4em; color: #b9aeac; font-size: 12px; text-align: center;
-  font-variant-numeric: tabular-nums;
+.film-preview-regenerate.button {
+  border-color: #ffffff1f; background: transparent; color: #b9aeac;
 }
+.film-preview-regenerate.button:hover:not(:disabled) { color: #e8dedc; border-color: #ffffff3d; }
+.film-preview-regenerate .is-spinning { animation: film-preview-spin 900ms linear infinite; }
+@keyframes film-preview-spin { to { transform: rotate(360deg); } }
+
 .film-preview-stage {
-  position: relative; width: 100%; max-height: min(64vh, 620px); overflow: auto;
+  position: relative; display: flex; flex-direction: column; width: 100%;
+  height: clamp(280px, 64vh, 620px); overflow: hidden;
   border: 1px solid #ffffff21; border-radius: 10px; background: #141112;
-  scrollbar-width: thin; scrollbar-color: #5a4b47 transparent; overscroll-behavior: contain;
 }
-.film-preview-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.film-preview-stage.is-zoomed { overflow: hidden; cursor: grab; }
-.film-preview-stage.is-dragging { cursor: grabbing; }
-.film-preview-stage > img {
-  width: 100%; height: auto; max-width: none; transform-origin: center center;
-  user-select: none; -webkit-user-drag: none; will-change: transform;
+.film-preview-stage.is-pending { justify-content: center; padding: 16px; }
+.film-preview-stage:focus-within { border-color: #ffffff3d; }
+.film-preview-viewport {
+  position: relative; flex: 1 1 auto; min-height: 0; display: flex;
+  align-items: center; justify-content: center; overflow: hidden; padding: 8px; box-sizing: border-box;
+  touch-action: none; overscroll-behavior: contain; user-select: none;
+}
+.film-preview-viewport:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.film-preview-viewport.is-pannable { cursor: grab; }
+.film-preview-viewport.is-dragging { cursor: grabbing; }
+.film-preview-viewport > img {
+  display: block; flex: none; max-width: 100%; max-height: 100%;
+  transform-origin: center center; user-select: none; -webkit-user-drag: none;
+  will-change: transform; pointer-events: none;
 }
 .film-preview-loading {
   position: absolute; z-index: 1; inset: 0; display: grid; place-content: center;
   color: #b9aeac; font-size: 12px; background: #141112cc; pointer-events: none;
 }
-.film-preview-progress { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid #ffffff1f; border-radius: 9px; background: #1d1a1b; }
+.film-preview-toolbar {
+  position: relative; z-index: 2; flex: none; display: flex; align-items: center; justify-content: center;
+  gap: 4px; min-height: 46px; padding: 5px 10px; border-top: 1px solid #ffffff1a;
+  background: #1b1819; touch-action: manipulation;
+}
+.film-preview-toolbar .button { min-height: 32px; padding: 4px 8px; font-size: 12px; }
+.film-preview-toolbar .button:disabled { opacity: .38; }
+.film-preview-zoom {
+  min-width: 3.4em; color: #d9cfcd; font-size: 12px; font-weight: 600; text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.film-preview-toolbar-divider { width: 1px; height: 20px; margin: 0 4px; background: #ffffff1f; }
+.film-preview-reset { gap: 5px; }
+
+.film-preview-progress {
+  display: grid; gap: 8px; width: min(380px, 100%); padding: 12px 14px;
+  border: 1px solid #ffffff1f; border-radius: 9px; background: #1d1a1b;
+}
 .film-preview-progress-text { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; color: #d9cfcd; font-size: 13px; }
 .film-preview-progress-text small { color: #9d9190; font-variant-numeric: tabular-nums; }
 .film-preview-bar { height: 6px; overflow: hidden; border-radius: 999px; background: #ffffff14; }
@@ -42,14 +71,12 @@
 .film-preview-message.is-error { border-color: #7b4b44; background: #3e2c29; }
 .film-preview-message.is-error strong, .film-preview-message.is-error p { color: var(--danger); }
 .film-preview.is-compact { gap: 8px; }
-.film-preview.is-compact .film-preview-stage { max-height: min(48vh, 420px); }
+.film-preview.is-compact .film-preview-stage { height: clamp(240px, 48vh, 420px); }
 .film-preview.is-compact .film-preview-head h2 { font-size: 15px; }
 @media (max-width: 700px) {
   .film-preview-head > div:first-child { flex-basis: 100%; }
-  .film-preview-actions { width: 100%; }
-  .film-preview-actions .button { flex: 1 1 auto; }
-  .film-preview-zoom { flex: 0 0 auto; }
-  .film-preview-stage { max-height: min(56vh, 520px); }
-  .film-preview.is-compact .film-preview-stage { max-height: min(44vh, 380px); }
+  .film-preview-actions { width: 100%; justify-content: flex-end; }
+  .film-preview-stage { height: clamp(260px, 56vh, 520px); }
+  .film-preview.is-compact .film-preview-stage { height: clamp(230px, 44vh, 380px); }
   .film-preview-message { padding: 14px; }
 }
