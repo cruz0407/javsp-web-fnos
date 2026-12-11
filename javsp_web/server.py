@@ -112,6 +112,7 @@ from .channel_health_api import router as channel_health_router
 from . import source_health
 from . import updater
 from . import local_preview
+from . import cover_edit
 
 
 ensure_seed_data()
@@ -281,6 +282,18 @@ class TaskMetadataBody(BaseModel):
     publisher: str = Field(default="", max_length=300)
     publish_date: str = Field(default="", max_length=32)
     apply_to_folder: bool = False
+
+
+class CoverCropBody(BaseModel):
+    x: float = Field(default=0, ge=0, le=1)
+    y: float = Field(default=0, ge=0, le=1)
+    width: float = Field(default=1, gt=0, le=1)
+    height: float = Field(default=1, gt=0, le=1)
+
+
+class CoverEditBody(BaseModel):
+    rotation: int = Field(default=0, ge=-360, le=360)
+    crop: CoverCropBody | None = None
 
 
 class CollectionBody(BaseModel):
@@ -1628,6 +1641,69 @@ def task_cover(task_id: str, index: int, request: Request, thumbnail: bool = Fal
             return fallback
         raise HTTPException(status_code=404, detail="封面不存在")
     return image_response(path, request, thumbnail)
+
+
+def _cover_edit_context(task_id: str) -> dict:
+    item = _film_detail(task_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="影片不存在")
+    try:
+        return cover_edit.context_for(task_id, item)
+    except cover_edit.CoverEditError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+def _cover_edit_result(call, *args):
+    try:
+        return call(*args)
+    except cover_edit.CoverEditError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"封面调整失败：{exc}") from exc
+
+
+@app.get("/api/tasks/{task_id}/cover/edit")
+def cover_edit_info(task_id: str, _: dict = Depends(require_operator)) -> dict:
+    return _cover_edit_result(cover_edit.info, _cover_edit_context(task_id))
+
+
+@app.get("/api/tasks/{task_id}/cover/edit/original")
+def cover_edit_original(task_id: str, _: dict = Depends(require_operator)) -> Response:
+    content, media_type = _cover_edit_result(cover_edit.original, _cover_edit_context(task_id))
+    return Response(content=content, media_type=media_type, headers={'Cache-Control': 'private, no-cache'})
+
+
+@app.post("/api/tasks/{task_id}/cover/edit/rotate")
+def cover_edit_rotate(task_id: str, body: CoverEditBody, _: dict = Depends(require_operator)) -> dict:
+    context = _cover_edit_context(task_id)
+    return _cover_edit_result(cover_edit.preview, context, body.rotation,
+                              body.crop.model_dump() if body.crop else None)
+
+
+@app.post("/api/tasks/{task_id}/cover/edit/crop")
+def cover_edit_crop(task_id: str, body: CoverEditBody, _: dict = Depends(require_operator)) -> dict:
+    context = _cover_edit_context(task_id)
+    return _cover_edit_result(cover_edit.preview, context, body.rotation,
+                              body.crop.model_dump() if body.crop else None)
+
+
+@app.post("/api/tasks/{task_id}/cover/edit/reset")
+def cover_edit_reset(task_id: str, _: dict = Depends(require_operator)) -> dict:
+    context = _cover_edit_context(task_id)
+    return _cover_edit_result(cover_edit.preview, context, 0, None)
+
+
+@app.post("/api/tasks/{task_id}/cover/edit/save")
+def cover_edit_save(task_id: str, body: CoverEditBody, _: dict = Depends(require_operator)) -> dict:
+    context = _cover_edit_context(task_id)
+    return _cover_edit_result(cover_edit.save, context, body.rotation,
+                              body.crop.model_dump() if body.crop else None)
+
+
+@app.post("/api/tasks/{task_id}/cover/edit/restore")
+def cover_edit_restore(task_id: str, _: dict = Depends(require_operator)) -> dict:
+    context = _cover_edit_context(task_id)
+    return _cover_edit_result(cover_edit.restore, context)
 
 
 @app.get("/api/tasks/{task_id}/fanart/{index:int}")

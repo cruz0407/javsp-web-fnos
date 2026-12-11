@@ -15,6 +15,28 @@ class RecoveryRequired(OSError):
     """Preserved files/journal need inspection before another organization attempt."""
 
 
+MANUAL_COVER_MARKER = '.javsp-manual-cover.json'
+
+
+def manual_cover_protected(folder):
+    """A manually adjusted poster is protected against later scrape/repair writes."""
+    try:
+        return (Path(folder) / MANUAL_COVER_MARKER).is_file()
+    except OSError:
+        return False
+
+
+def manual_poster_preserved(folder, poster):
+    """True only when a manual marker and a readable poster both exist."""
+    if not manual_cover_protected(folder):
+        return False
+    try:
+        from javsp.artwork_validation import valid_artwork
+        return valid_artwork(poster)
+    except (OSError, ValueError):
+        return False
+
+
 def signature(path):
     stat=Path(path).stat()
     return [stat.st_dev,stat.st_ino,stat.st_size,stat.st_mtime_ns]

@@ -7,6 +7,7 @@ import { Button, Failure, Header, State, SyncPanel, stateLabel, taskRoute } from
 import { workbenchSnapshot } from '../features/scrape/model';
 import { OrganizeForm } from '../organize/OrganizeForm';
 import { TaskInspector } from '../organize/TaskInspector';
+import { CoverEditor } from '../organize/CoverEditor';
 
 function Records({ selected }: { selected?: string }) {
   const [offset, setOffset] = useState(0);
@@ -42,6 +43,6 @@ export default function Organize({ taskView = false }: { taskView?: boolean }) {
     {state?.submission && <p className="notice" role="status">{state.submission}</p>}
     {code && !taskView && <p className="notice">待整理影片：<strong>{code}</strong>。请填写对应的源文件路径。</p>}
     <div className="organize-layout"><div>{taskView && id ? <TaskInspector key={id} id={id} /> : <OrganizeForm id={id} />}</div>
-      <aside><Records selected={taskView ? id : undefined} /><SyncPanel /></aside></div>
+      <aside><Records selected={taskView ? id : undefined} /><SyncPanel />{taskView && id && <CoverEditor key={id} taskId={id} />}</aside></div>
   </>;
 }

@@ -95,6 +95,17 @@ def _write_derivative(source: Path, target: Path, marker: Path, revision: str,
         temp.unlink(missing_ok=True)
 
 
+def invalidate_derivatives(path: Path) -> None:
+    """Drop cached thumbnail/derivative entries after the source image changed."""
+    folder = DATA_DIR / 'thumbnails'
+    key = _cache_key(Path(path), None)
+    with _lock:
+        for width in (None, *DERIVATIVE_WIDTHS):
+            name = key if width is None else f'{key}-{width}'
+            for suffix in ('.jpg', '.revision'):
+                (folder / (name + suffix)).unlink(missing_ok=True)
+
+
 def image_response(path: Path, request, thumbnail: bool = False, width: int | None = None):
     stat = path.stat()
     box = _derivative_box(thumbnail, width)

@@ -18,6 +18,16 @@ export type FilmCollection = {
   rule: string; reason: string; confidence: number | null; updated_at: string;
   auto: { state: string; rule: string; reason: string; confidence: number; updated_at: string };
 };
+export type CoverCrop = { x: number; y: number; width: number; height: number };
+export type CoverEditInfo = {
+  editable: boolean; reason?: string; film_id: string; source: 'local' | 'media'; source_label?: string;
+  manual: boolean; backup: boolean; width: number; height: number; original_width: number; original_height: number;
+  bytes?: number; path?: string; updated_at?: string;
+  urls: { cover: string; thumbnail: string; original: string };
+  manual_cover?: { enabled: boolean; edited_at?: string; backup?: string; poster?: string; original_poster?: string;
+    width?: number; height?: number; original_width?: number; original_height?: number; source?: string } | null;
+};
+
 export type Task = {
   id: string; status: string; task_type?: string; name?: string; title?: string; file_name?: string;
   source?: string; created_at?: string; batch_id?: string;
