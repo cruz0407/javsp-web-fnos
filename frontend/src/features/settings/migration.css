@@ -115,3 +115,18 @@
   .plugin-market-search { align-items: stretch; }
 }
 .plugin-tabpanel { display: grid; gap: 12px; min-width: 0; }
+
+.ffmpeg-facts { margin-bottom: 14px; }
+.ffmpeg-fact { display: grid; gap: 4px; padding: 12px; background: var(--rail); border-radius: 9px; min-width: 0; }
+.ffmpeg-fact > span { color: var(--muted); font-size: 12px; }
+.ffmpeg-fact > strong { overflow-wrap: anywhere; }
+.ffmpeg-fact > small { color: var(--muted); overflow-wrap: anywhere; }
+.ffmpeg-badge { border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.ffmpeg-badge.is-ready { border-color: var(--accent); color: var(--accent); }
+.ffmpeg-hints { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--rail); }
+.ffmpeg-hints p { margin: 0; font-size: 13px; }
+.ffmpeg-result { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; }
+.ffmpeg-result p { margin: 0; }
+.ffmpeg-result.is-ok { border-color: var(--accent); }
+.ffmpeg-result.is-failed { border-color: #6b4139; background: var(--selected); }
+.ffmpeg-result.is-failed p { color: #f4c7b6; }
