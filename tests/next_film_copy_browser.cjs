@@ -66,6 +66,7 @@ async function routePreview(page, code, { failFirst = false, existing = false } 
 async function openCopy(page, url, code) {
   await page.goto(`${url}/film/${code}`);
   await page.locator('[data-testid=film-title]').waitFor();
+  await page.locator('details.film-management summary').click();
   await page.getByRole('button', { name: '抓取影片文案' }).click();
   await page.locator('dialog.film-copy-dialog').waitFor();
 }

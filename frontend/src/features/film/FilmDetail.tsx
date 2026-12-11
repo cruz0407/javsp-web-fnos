@@ -11,6 +11,7 @@ import { Artwork, Button, Facts, SyncPanel, artwork, filmRoute, list, metadata, 
 import { FilmStills } from './FilmStills';
 import { isFc2Film } from './stills';
 import { FilmCopy } from './FilmCopy';
+import { FilmPreview } from './FilmPreview';
 import { nfoLabel } from './nfo';
 import './film-detail.css';
 
@@ -180,11 +181,11 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
         <section className="film-detail-stills" aria-label="剧照区">
           <FilmStills task={task} refresh={refresh} showAll />
         </section>
+        <FilmPreview task={task} refresh={refresh} />
         <section className="film-detail-section" aria-labelledby="film-summary">
           <h2 id="film-summary">简介</h2>
           <p>{meta.plot || '暂无简介。'}</p>
         </section>
-        <FilmCopy task={task} code={meta.dvdid} refresh={refresh} />
         {versions.length > 0 && <section className="film-detail-section" aria-label="匹配到的版本">
           <h2>匹配到的版本</h2>
           <div className="film-versions">{versions.map(version => <Link key={version.film_id}
@@ -217,6 +218,7 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
             </div>
             {copy && <p role="status">{copy}</p>}
             <Facts values={[['NFO', complete ? nfoLabel(task) : '正在检查…'], ['整理目录', folder]]} />
+            <FilmCopy task={task} code={meta.dvdid} refresh={refresh} level={3} />
             {canGenerateStills && <section className="film-local-stills" aria-label="FC2 本地剧照">
               <h3>FC2 本地剧照</h3>
               <p>从本地视频按时长分段抽帧，生成文件与已有剧照并存；重复执行沿用已生成的本地剧照。</p>

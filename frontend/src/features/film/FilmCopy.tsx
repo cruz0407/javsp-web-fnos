@@ -16,7 +16,9 @@ function CopyFields({ values, selection, setSelection }: {
   </fieldset>;
 }
 
-export function FilmCopy({ task, code, refresh }: { task: Task; code?: string; refresh: () => unknown }) {
+export function FilmCopy({ task, code, refresh, level = 2 }: {
+  task: Task; code?: string; refresh: () => unknown; level?: 2 | 3;
+}) {
   const [open, setOpen] = useState(false);
   const [translate, setTranslate] = useState(false);
   const [preview, setPreview] = useState<CopyPreview | null>(null);
@@ -88,10 +90,11 @@ export function FilmCopy({ task, code, refresh }: { task: Task; code?: string; r
 
   const values = preview ? previewCopy(preview, translate) : { plot: '' };
   const translationFailed = Boolean(translate && preview?.translation_error);
+  const Heading = level === 3 ? 'h3' : 'h2';
   return <section className="film-detail-section film-copy" aria-labelledby="film-copy-title">
     <div className="film-copy-head">
       <div>
-        <h2 id="film-copy-title">影片文案</h2>
+        <Heading id="film-copy-title">影片文案</Heading>
         <p>按预设的文案爬虫顺序抓取日文简介；首个同片且简介非空的来源生效。可翻译为中文，预览确认后只更新简介，标题保持正常刮削结果。</p>
       </div>
       <Button onClick={openPreview} disabled={!code} title={code ? '按番号抓取影片文案' : '影片缺少番号'}>

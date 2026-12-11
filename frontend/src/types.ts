@@ -29,6 +29,7 @@ export type Task = {
   linked_cover_count?: number; linked_fanart_count?: number;
   metadata_override?: boolean; backfill?: boolean; image_retry_running?: boolean; image_retry_available?: boolean;
   copywriting_enabled?: boolean; copywriting_translate?: boolean;
+  preview_status?: string; frames_done?: number; frames_total?: number;
   google_cover_search_running?: boolean;
   progress?: {
     metadata?: Metadata; output?: { save_dir?: string }; images?: ArtworkProgress;

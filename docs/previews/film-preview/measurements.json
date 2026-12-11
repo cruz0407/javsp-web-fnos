@@ -1,0 +1,319 @@
+[
+  {
+    "size": "desktop",
+    "filmReady": {
+      "ready": {
+        "stage": {
+          "x": 262,
+          "y": 881.19,
+          "w": 1064,
+          "h": 576,
+          "clientWidth": 1062,
+          "clientHeight": 574,
+          "scrollHeight": 3186,
+          "overflow": "auto"
+        },
+        "image": {
+          "w": 1062,
+          "h": 3186,
+          "natural": [
+            1600,
+            4800
+          ]
+        },
+        "scale": 1,
+        "pan": {
+          "x": 0,
+          "y": 0
+        },
+        "filter": "none",
+        "previewBeforeSummary": true
+      },
+      "zoomed": {
+        "stage": {
+          "x": 262,
+          "y": 881.19,
+          "w": 1064,
+          "h": 576,
+          "clientWidth": 1062,
+          "clientHeight": 574,
+          "scrollHeight": 3584,
+          "overflow": "hidden"
+        },
+        "image": {
+          "w": 1327.5,
+          "h": 3982.5,
+          "natural": [
+            1600,
+            4800
+          ]
+        },
+        "scale": 1.25,
+        "pan": {
+          "x": 0,
+          "y": 0
+        },
+        "filter": "none",
+        "previewBeforeSummary": true
+      },
+      "draggedLeft": {
+        "stage": {
+          "x": 262,
+          "y": 325.19,
+          "w": 1064,
+          "h": 576,
+          "clientWidth": 1062,
+          "clientHeight": 574,
+          "scrollHeight": 3424,
+          "overflow": "hidden"
+        },
+        "image": {
+          "w": 1327.5,
+          "h": 3982.5,
+          "natural": [
+            1600,
+            4800
+          ]
+        },
+        "scale": 1.25,
+        "pan": {
+          "x": -132.75,
+          "y": -160
+        },
+        "filter": "none",
+        "previewBeforeSummary": true
+      },
+      "draggedRight": {
+        "stage": {
+          "x": 262,
+          "y": 325.19,
+          "w": 1064,
+          "h": 576,
+          "clientWidth": 1062,
+          "clientHeight": 574,
+          "scrollHeight": 3584,
+          "overflow": "hidden"
+        },
+        "image": {
+          "w": 1327.5,
+          "h": 3982.5,
+          "natural": [
+            1600,
+            4800
+          ]
+        },
+        "scale": 1.25,
+        "pan": {
+          "x": 132.75,
+          "y": 0
+        },
+        "filter": "none",
+        "previewBeforeSummary": true
+      },
+      "reset": {
+        "stage": {
+          "x": 262,
+          "y": 325.19,
+          "w": 1064,
+          "h": 576,
+          "clientWidth": 1062,
+          "clientHeight": 574,
+          "scrollHeight": 3186,
+          "overflow": "auto"
+        },
+        "image": {
+          "w": 1062,
+          "h": 3186,
+          "natural": [
+            1600,
+            4800
+          ]
+        },
+        "scale": 1,
+        "pan": {
+          "x": 0,
+          "y": 0
+        },
+        "filter": "none",
+        "previewBeforeSummary": true
+      }
+    }
+  },
+  {
+    "size": "desktop",
+    "taskPreview": {
+      "counters": {
+        "images": 3,
+        "posts": 1,
+        "status": 3
+      },
+      "taskGets": 2,
+      "phase": "failed",
+      "width": 686.875
+    }
+  },
+  {
+    "size": "mobile",
+    "filmReady": {
+      "ready": {
+        "stage": {
+          "x": 12,
+          "y": 799.28,
+          "w": 366,
+          "h": 472.63,
+          "clientWidth": 364,
+          "clientHeight": 471,
+          "scrollHeight": 1092,
+          "overflow": "auto"
+        },
+        "image": {
+          "w": 364,
+          "h": 1092,
+          "natural": [
+            1600,
+            4800
+          ]
+        },
+        "scale": 1,
+        "pan": {
+          "x": 0,
+          "y": 0
+        },
+        "filter": "none",
+        "previewBeforeSummary": true
+      },
+      "zoomed": {
+        "stage": {
+          "x": 12,
+          "y": 799.28,
+          "w": 366,
+          "h": 472.63,
+          "clientWidth": 364,
+          "clientHeight": 471,
+          "scrollHeight": 1229,
+          "overflow": "hidden"
+        },
+        "image": {
+          "w": 455,
+          "h": 1365,
+          "natural": [
+            1600,
+            4800
+          ]
+        },
+        "scale": 1.25,
+        "pan": {
+          "x": 0,
+          "y": 0
+        },
+        "filter": "none",
+        "previewBeforeSummary": true
+      },
+      "draggedLeft": {
+        "stage": {
+          "x": 12,
+          "y": 372.28,
+          "w": 366,
+          "h": 472.63,
+          "clientWidth": 364,
+          "clientHeight": 471,
+          "scrollHeight": 1092,
+          "overflow": "hidden"
+        },
+        "image": {
+          "w": 455,
+          "h": 1365,
+          "natural": [
+            1600,
+            4800
+          ]
+        },
+        "scale": 1.25,
+        "pan": {
+          "x": -45.5,
+          "y": -160
+        },
+        "filter": "none",
+        "previewBeforeSummary": true
+      },
+      "draggedRight": {
+        "stage": {
+          "x": 12,
+          "y": 372.28,
+          "w": 366,
+          "h": 472.63,
+          "clientWidth": 364,
+          "clientHeight": 471,
+          "scrollHeight": 1229,
+          "overflow": "hidden"
+        },
+        "image": {
+          "w": 455,
+          "h": 1365,
+          "natural": [
+            1600,
+            4800
+          ]
+        },
+        "scale": 1.25,
+        "pan": {
+          "x": 45.5,
+          "y": 0
+        },
+        "filter": "none",
+        "previewBeforeSummary": true
+      },
+      "reset": {
+        "stage": {
+          "x": 12,
+          "y": 372.28,
+          "w": 366,
+          "h": 472.63,
+          "clientWidth": 364,
+          "clientHeight": 471,
+          "scrollHeight": 1092,
+          "overflow": "auto"
+        },
+        "image": {
+          "w": 364,
+          "h": 1092,
+          "natural": [
+            1600,
+            4800
+          ]
+        },
+        "scale": 1,
+        "pan": {
+          "x": 0,
+          "y": 0
+        },
+        "filter": "none",
+        "previewBeforeSummary": true
+      }
+    }
+  },
+  {
+    "size": "mobile",
+    "taskPreview": {
+      "counters": {
+        "images": 3,
+        "posts": 1,
+        "status": 3
+      },
+      "taskGets": 2,
+      "phase": "failed",
+      "width": 340
+    }
+  },
+  {
+    "size": "mobile",
+    "filmStates": {
+      "counters": {
+        "images": 3,
+        "posts": 2,
+        "status": 4
+      },
+      "failedReason": "预览生成失败\n\n源视频缺少可抽帧片段。"
+    }
+  }
+]
