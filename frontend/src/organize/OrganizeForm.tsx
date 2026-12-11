@@ -29,22 +29,34 @@ function Form({ presets, docker, previous, onSubmitted, plain = false }: {
   const pathInput = useRef<HTMLInputElement>(null);
   const busy = useRef(false);
   const planning = useRef(false);
+  const applying = useRef(false);
   const [path, setPath] = useState(previous?.input_directory ?? storedSourcePath());
   const [preset, setPreset] = useState<Preset | undefined>(presets.find(value => value.id === previous?.preset_id) ?? presets[0]);
   const [confirm, setConfirm] = useState<ScanInput>();
   const [browse, setBrowse] = useState(false);
   const [planFor, setPlanFor] = useState<ScanInput>();
+  function recordSubmission(response: ScanResult, payload: ScanInput) {
+    const next = { response, payload, submittedAt: Date.now() };
+    const task = response.tasks[0];
+    if (task) client.setQueryData([taskUrl(task.id)], task);
+    rememberSourcePath(payload.input_directory);
+    onSubmitted?.(next);
+    void refreshRecords();
+  }
   const scan = useMutation({
     mutationFn: (payload: ScanInput) => post<ScanResult>('/api/tasks', payload),
-    onSuccess: (response, payload) => {
-      const next = { response, payload, submittedAt: Date.now() };
-      const task = response.tasks[0];
-      if (task) client.setQueryData([taskUrl(task.id)], task);
-      rememberSourcePath(payload.input_directory);
-      onSubmitted?.(next);
-      void refreshRecords();
-    },
+    onSuccess: recordSubmission,
     onSettled: () => { busy.current = false; },
+  });
+  const applyPlan = useMutation({
+    mutationFn: (payload: { plan: SmartGapPlan; input: ScanInput }) =>
+      post<ScanResult>('/api/tasks/smart', { plan_id: payload.plan.plan_id }),
+    onSuccess: (response, payload) => {
+      recordSubmission(response, payload.input);
+      setPlanFor(undefined);
+      plan.reset();
+    },
+    onSettled: () => { applying.current = false; busy.current = false; },
   });
   const plan = useMutation({
     mutationFn: (payload: ScanInput) => post<SmartGapPlan>('/api/tasks/plan', payload),
@@ -52,7 +64,7 @@ function Form({ presets, docker, previous, onSubmitted, plain = false }: {
   });
   const config = preset?.form_values?.summarizer;
   const target = targetPreview(path, config);
-  const blocked = !preset || !path.trim() || scan.isPending || plan.isPending;
+  const blocked = !preset || !path.trim() || scan.isPending || plan.isPending || applyPlan.isPending;
 
   function start(value: ScanInput) {
     if (busy.current) return;
@@ -60,7 +72,7 @@ function Form({ presets, docker, previous, onSubmitted, plain = false }: {
     scan.mutate(value);
   }
   function openPlan() {
-    if (!preset || !path.trim() || scan.isPending || plan.isPending || busy.current || planning.current) return;
+    if (!preset || !path.trim() || scan.isPending || plan.isPending || applyPlan.isPending || busy.current || planning.current) return;
     planning.current = true;
     const value: ScanInput = { input_directory: path.trim(), preset_id: preset.id, skip_scraped: true };
     setPlanFor(value);
@@ -68,7 +80,7 @@ function Form({ presets, docker, previous, onSubmitted, plain = false }: {
     plan.mutate(value);
   }
   function closePlan() {
-    if (scan.isPending) return;
+    if (scan.isPending || applyPlan.isPending || applying.current) return;
     planning.current = false;
     setPlanFor(undefined);
     plan.reset();
@@ -77,7 +89,7 @@ function Form({ presets, docker, previous, onSubmitted, plain = false }: {
     event.preventDefault();
   }
   function openFullConfirm() {
-    if (!preset || !path.trim() || scan.isPending || plan.isPending || busy.current) return;
+    if (!preset || !path.trim() || scan.isPending || plan.isPending || applyPlan.isPending || busy.current) return;
     setConfirm({ input_directory: path.trim(), preset_id: preset.id, skip_scraped: false });
   }
   function choose(value: string) {
@@ -113,6 +125,7 @@ function Form({ presets, docker, previous, onSubmitted, plain = false }: {
       ]} />
       {plan.isPending && <p role="status">正在检查本地缺失，不会联网…</p>}
       {plan.isError && <p role="alert" className="error-text">缺口检查失败：{errorMessage(plan.error)}</p>}
+      {applyPlan.isError && <p role="alert" className="error-text">创建修复任务失败：{errorMessage(applyPlan.error)}</p>}
       {plan.data && <>
         <p className="organize-hint">只提交需要修复的影片，完整影片保持原样；已有人工简介或只读目录会明确标注并跳过写入。</p>
         {!!Object.keys(plan.data.gap_counts ?? {}).length && <p className="smart-plan-summary">缺口：{Object.entries(plan.data.gap_counts ?? {}).map(([gap, count]) => `${gap} ${count}`).join(' · ')}</p>}
@@ -135,12 +148,13 @@ function Form({ presets, docker, previous, onSubmitted, plain = false }: {
         {plan.data.truncated && <p className="organize-hint">计划展示前 {plan.data.items.length} 部，共 {plan.data.items_total} 部；提交时仍只处理需要修复的影片。</p>}
       </>}
       <div className="actions">
-        <Button disabled={scan.isPending} onClick={closePlan}>取消</Button>
-        {!plan.isError && (!plan.data || plan.data.submit_total > 0) && <Button className="primary" disabled={!plan.data || scan.isPending} onClick={() => {
-          const value = planFor;
-          setPlanFor(undefined);
-          start(value);
-        }}>{plan.data ? `只提交需修复项（${plan.data.submit_total}）` : '等待检查…'}</Button>}
+        <Button disabled={applyPlan.isPending} onClick={closePlan}>取消</Button>
+        {!plan.isError && (!plan.data || plan.data.submit_total > 0) && <Button className="primary" disabled={!plan.data || applyPlan.isPending} onClick={() => {
+          if (!plan.data || !planFor || applying.current) return;
+          applying.current = true;
+          busy.current = true;
+          applyPlan.mutate({ plan: plan.data, input: planFor });
+        }}>{applyPlan.isPending ? '正在创建修复任务…' : plan.data ? `只提交需修复项（${plan.data.submit_total}）` : '等待检查…'}</Button>}
         {plan.data?.submit_total === 0 && <Button className="primary" onClick={closePlan}>全部完整，无需处理</Button>}
       </div>
     </Modal>}

@@ -105,6 +105,21 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(plan['items'][0]['state'],'preview')
         self.assertEqual(plan['items'][0]['gaps'],['预览'])
         self.assertEqual(len(storage.load_tasks()),before)
+        applied=self.client.post('/api/tasks/smart',json={'plan_id':plan['plan_id']})
+        self.assertEqual(applied.status_code,202,applied.text)
+        payload=applied.json()
+        self.assertEqual(payload['count'],1)
+        parent=storage.get_task_record(plan['plan_id'])
+        self.assertEqual(parent['task_type'],'gap')
+        self.assertEqual(parent['gap_batch']['created_tasks'],1)
+        children=[item for item in storage.load_tasks() if item.get('batch_id')==plan['plan_id'] and item['id']!=plan['plan_id']]
+        self.assertEqual([child.get('task_type') for child in children],['preview'])
+        self.assertEqual(self.enqueue.call_count,1)
+        again=self.client.post('/api/tasks/smart',json={'plan_id':plan['plan_id']})
+        self.assertEqual(again.status_code,202,again.text)
+        self.assertTrue(again.json()['reused'])
+        self.assertEqual(self.enqueue.call_count,1)
+        self.assertEqual(len(storage.load_tasks()),before+2)
 
     def test_single_scraped_video_is_a_successful_no_op(self):
         path=self.files('ABC-123.mp4')[0]

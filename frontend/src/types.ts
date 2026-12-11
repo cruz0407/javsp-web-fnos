@@ -52,6 +52,11 @@ export type Task = {
     decisions?: Decision[]; decisions_total?: number; incremental_counts?: Record<string, number>;
     gap_counts?: Record<string, number>; availability_counts?: Record<string, Record<string, number>>;
   };
+  gap_batch?: {
+    total_films: number; gap_total: number; gap_counts: Record<string, number>; created_tasks: number;
+    skipped_complete: number; skipped_attention: number; skipped_active: number; failed: number;
+    failures: { name?: string; reason: string }[]; message: string; child_ids?: string[];
+  };
   error?: string; incremental_reason?: string; log_entries?: { message: string; detail?: string }[]; log_tail?: string[];
 };
 export type ImageSearchVersion = { film_id: string; title: string; file_label: string };
@@ -79,7 +84,7 @@ export type SmartGapItem = {
   manual_title?: boolean; submit?: boolean;
 };
 export type SmartGapPlan = {
-  input_directory: string; items: SmartGapItem[]; items_total: number; truncated?: boolean;
+  plan_id: string; input_directory: string; items: SmartGapItem[]; items_total: number; truncated?: boolean;
   counts?: Record<string, number>; gap_counts?: Record<string, number>;
   submit_total: number; skip_total: number; total: number; algorithm?: string;
 };

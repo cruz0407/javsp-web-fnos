@@ -5,7 +5,7 @@ import { ImageOff } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { errorMessage, httpLink, post, request, taskUrl } from '../api';
 import { activeTask, client, useApi, useTask } from '../query';
-import type { ArtworkProgress, Decision, Task } from '../types';
+import type { ArtworkProgress, BatchRetryResult, Decision, Task } from '../types';
 import { Artwork, Button, Facts, Failure, Modal, State, artwork, filmRoute, leaf, list, metadata, stateLabel, taskRoute, title } from '../ui';
 import { FilmStills } from '../features/film/FilmStills';
 import { FilmPreview } from '../features/film/FilmPreview';
@@ -229,6 +229,82 @@ function ChildTasks({ id, onSelect }: { id: string; onSelect?: (id: string) => v
   </li>)}</ul>;
 }
 
+
+function taskTypeLabel(task: Task) {
+  if (task.task_type === 'scan') return '扫描';
+  if (task.task_type === 'gap') return '智能补漏';
+  if (task.task_type === 'artwork_repair') return '补图';
+  if (task.task_type === 'preview') return '补预览';
+  if (task.task_type === 'copy') return '补简介';
+  return '刮削';
+}
+
+function GapBatchDetail({ task, onClose, onSelect, refresh, modal = false }: {
+  task: Task; onClose?: () => void; onSelect?: (id: string) => void; refresh: () => unknown; modal?: boolean;
+}) {
+  const batch = task.gap_batch;
+  const children = useApi<{ items: Task[]; total: number }>(`${taskUrl(task.id)}/children`,
+    data => data?.items?.some(item => activeTask(item)) ? 4000 : false);
+  const items = children.data?.items ?? [];
+  const failed = items.filter(item => ['failed', 'cancelled'].includes(item.status));
+  const [message, setMessage] = useState('');
+  const retry = useMutation({
+    mutationFn: () => post<BatchRetryResult>('/api/tasks/retry-batch', { ids: failed.map(item => item.id) }),
+    onSuccess: result => {
+      setMessage(result.skipped?.length ? `部分子任务未重试：${result.skipped.map(item => item.reason).join('；')}` : '已提交失败子任务重试。');
+      void children.refetch(); void refresh(); refreshRecords();
+    },
+    onError: error => setMessage(errorMessage(error)),
+  });
+  const counts = Object.entries(batch?.gap_counts ?? {}).map(([gap, count]) => `${gap} ${count}`).join(' · ');
+  return <section className={`panel task-detail gap-batch-detail${modal ? ' is-modal' : ''}`} aria-label="智能补漏批次">
+    <div className="task-detail-head is-scan">
+      <div className="task-detail-overview">
+        <div className="section-heading"><div><h2>{task.name || task.id}</h2><small>智能补漏批次 · 直接创建修复子任务</small></div>
+          <div className="actions"><span className={`chip${task.status === 'failed' ? ' warning' : ''}`}>{stateLabel(task.status)}</span>
+            {onClose && <Button onClick={onClose}>关闭</Button>}</div></div>
+        <Facts values={[
+          ['源路径', task.input_directory || '未记录'],
+          ['预设', task.preset_name || task.preset_id],
+          ['检查影片', String(batch?.total_films ?? 0)],
+          ['总缺口', String(batch?.gap_total ?? 0)],
+          ['直接创建子任务', String(batch?.created_tasks ?? 0)],
+          ['跳过完整片', String(batch?.skipped_complete ?? 0)],
+          ['需人工检查', String(batch?.skipped_attention ?? 0)],
+          ['跳过处理中', String(batch?.skipped_active ?? 0)],
+          ['创建失败', String(batch?.failed ?? 0)],
+          ['失败子任务', String(failed.length)],
+        ]} />
+        {batch?.message && <p className="scan-result-message">{batch.message}</p>}
+        {counts && <p className="scan-result-review" role="status">缺口分类：{counts}</p>}
+        {!!batch?.failures?.length && <ul className="task-failures">
+          {batch.failures.map((failure, index) => <li key={`${failure.name}-${index}`}><strong>{failure.name || '未知影片'}</strong><span>{failure.reason}</span></li>)}
+        </ul>}
+      </div>
+    </div>
+    <section className="task-children-section">
+      <div className="section-heading"><h3>修复子任务</h3><small>{children.data ? `${children.data.total} 个` : '读取中'}</small></div>
+      {children.isError && <p className="error-text" role="alert">子任务读取失败：{errorMessage(children.error)}</p>}
+      {!children.data && !children.isError && <p role="status">正在读取修复子任务…</p>}
+      {children.data && items.length === 0 && <p>本次批次没有创建修复子任务。</p>}
+      {items.length > 0 && <ul className="task-children">
+        {items.map(child => <li key={child.id}>
+          <div><strong>{title(child)}</strong><small>{taskTypeLabel(child)} · {child.id} · {child.preset_name || child.preset_id || '默认配置'}</small></div>
+          <span className={`chip${child.status === 'failed' ? ' warning' : ''}`}>{stateLabel(child.status)}</span>
+          {onSelect ? <Button onClick={() => onSelect(child.id)}>查看</Button> : <Link className="button" to={taskRoute(child.id)}>查看</Link>}
+        </li>)}
+      </ul>}
+    </section>
+    <div className="actions">
+      <Button disabled={failed.length === 0 || retry.isPending} onClick={() => retry.mutate()}>
+        {retry.isPending ? '正在提交重试…' : `重试失败子任务（${failed.length}）`}
+      </Button>
+      <Button onClick={() => { void children.refetch(); void refresh(); }}>刷新批次</Button>
+    </div>
+    {message && <p role="status" aria-live="polite">{message}</p>}
+  </section>;
+}
+
 function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
   task: Task; refresh: () => unknown; onClose?: () => void; onSelect?: (id: string) => void; modal?: boolean;
 }) {
@@ -270,6 +346,9 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
     finally { setBusy(''); }
   }
   const terminal = !['queued', 'running'].includes(task.status);
+  if (task.task_type === 'gap') {
+    return <GapBatchDetail task={task} onClose={onClose} onSelect={onSelect} refresh={refresh} modal={modal} />;
+  }
   if (task.task_type === 'scan' && modal) {
     return <section className="panel task-detail scan-result-detail" aria-label="扫描结果">
       <div className="task-detail-head is-scan">

@@ -96,6 +96,20 @@ def retry_batch(ids):
                         reason='重试影片仍在处理或已完成，没有需要再次重试的失败影片'
             if reason:
                 skipped.append({'id':task_id,'name':original.get('file_name') or original.get('name') if original else None,'reason':reason});continue
+            if original.get('task_type') in ('copy','preview','artwork_repair'):
+                # Repair children keep their known identity and type; retrying
+                # one must never turn into a fresh scan of the mount.
+                import uuid
+                from .timeutils import now_iso
+
+                clone={key:value for key,value in original.items()
+                       if key not in {'log_tail','log_entries','progress','started_at','finished_at','error','retry_task_id','retry_of'}}
+                clone.update(id=uuid.uuid4().hex[:12],status='queued',created_at=now_iso(),
+                             retry_of=task_id,log_tail=[f'重试{original.get("task_type")}任务：{original.get("name") or original.get("file_name") or task_id}'])
+                original['retry_task_id']=clone['id'];tasks._persist(original)
+                tasks._persist(clone);tasks._enqueue_task(clone)
+                accepted.append(clone)
+                continue
             try:
                 scan=task_scans.submit_scan(original['input_directory'],original.get('preset_id') or 'default',original.get('input_files'),skip_scraped=original.get('task_type')=='artwork_repair',retry_of=task_id,review_guard=bool(original.get('review_guard')))
                 if scan.get('reused'):

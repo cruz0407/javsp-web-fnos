@@ -45,6 +45,12 @@ _pending_tasks = deque()
 _worker_threads = []
 _worker_batches = {}
 _GLOBAL_TASK_LIMIT = max(1, min(32, int(os.environ.get('JAVSP_WEB_TASK_WORKERS', '4'))))
+# A confirmed smart plan submits exactly the decisions it previewed instead of
+# walking the mount again. Plans are short-lived, process-local and idempotent
+# by plan id so a retried request cannot duplicate children.
+_SMART_PLAN_TTL = 1800.0
+_SMART_PLAN_LIMIT = 32
+_smart_plans: dict[str, dict] = {}
 
 
 class NoScrapeTasksError(ValueError):
@@ -805,6 +811,11 @@ def _decorate_task(item: dict) -> dict:
     if item.get("task_type") == "scan":
         from .task_scans import decorate_scan
         return decorate_scan(item)
+    if item.get("task_type") == "gap":
+        # One batch summary only; children own all repair progress.
+        item.update(title="", cover_count=0, fanart_count=0, image_retry_available=False,
+                    restore_available=False, progress={}, log_entries=[])
+        return item
     item["file_name"] = str(item.get("file_name") or _task_name(item.get("input_directory", "")))
     item["size_bytes"] = int(item["size_bytes"] if item.get("size_bytes") is not None else _file_size(item.get("input_directory", "")))
     cleaned_logs = _clean_log_lines((_logs.get(item["id"]) or item.get("log_tail") or [])[-_MAX_LOG_LINES:])
@@ -885,7 +896,7 @@ def _task_list_summary(item: dict) -> dict:
             "return_code", "error", "batch_id", "task_concurrency", "source", "schedule_id",
             "preset_id", "preset_name", "file_name", "size_bytes", "title", "cover_count",
             "fanart_count", "image_retry_available", "image_retry_running", "google_cover_search_running", "restore_available", "image_retry_started_at", "updated_at",
-            "task_type", "scan", "incremental_outcome", "incremental_reason",
+            "task_type", "scan", "gap_batch", "incremental_outcome", "incremental_reason",
         )
     } | {
         "has_artwork_sources": bool(image_sources.get("cover_urls") or image_sources.get("preview_pics") or item.get('artwork_override')),
@@ -974,7 +985,7 @@ def get_task(task_id: str) -> dict | None:
         _linked_copy_artwork(task)
     if task and task.get("google_cover_candidates"):
         task["google_cover_candidates"] = _available_cover_candidates(task)
-    if not task or task.get('status') in ('queued', 'running') or task.get('image_retry_running') or task.get('task_type') == 'scan':
+    if not task or task.get('status') in ('queued', 'running') or task.get('image_retry_running') or task.get('task_type') in ('scan', 'gap'):
         return task
     _attach_nfo_series(task)
     # Real files win over stale task records; one folder listing on detail only.
@@ -1678,6 +1689,22 @@ def create_tasks(
     return prepared
 
 
+def _prune_smart_plans() -> None:
+    """Drop expired plans and cap short-lived plan memory. Caller holds _lock."""
+    now = time.monotonic()
+    for key, plan in list(_smart_plans.items()):
+        if plan.get('submitting'):
+            continue
+        if now - float(plan.get('created') or 0) > _SMART_PLAN_TTL:
+            _smart_plans.pop(key, None)
+    while len(_smart_plans) >= _SMART_PLAN_LIMIT:
+        oldest = min((key for key, plan in _smart_plans.items() if not plan.get('submitting')),
+                     key=lambda key: float(_smart_plans[key].get('created') or 0), default=None)
+        if oldest is None:
+            break
+        _smart_plans.pop(oldest, None)
+
+
 def plan_smart(input_directory: str, preset_id: str = "default",
                input_files: list[str] | None = None) -> dict:
     """Run the smart scan's local gap checks without creating or queueing tasks."""
@@ -1712,7 +1739,20 @@ def plan_smart(input_directory: str, preset_id: str = "default",
     gap_counts = Counter(gap for item in items for gap in item['gaps'])
     submit_total = sum(1 for item in items if item['submit'])
     limit = 300
+    plan_id = uuid.uuid4().hex[:12]
+    with _lock:
+        _prune_smart_plans()
+        _smart_plans[plan_id] = {
+            'decisions': decisions,
+            'preset_id': preset_id,
+            'input_directory': str(input_directory),
+            'input_files': list(input_files) if input_files is not None else None,
+            'created': time.monotonic(),
+            'task_id': None,
+            'submitting': False,
+        }
     return {
+        'plan_id': plan_id,
         'input_directory': str(input_directory),
         'items': items[:limit],
         'items_total': len(items),
@@ -1724,6 +1764,118 @@ def plan_smart(input_directory: str, preset_id: str = "default",
         'total': len(items),
         'algorithm': 'smart-gap-plan-v1',
     }
+
+
+def _smart_batch_task(plan_id: str, input_directory: str, input_files: list[str] | None,
+                      preset_id: str, preset: dict, decisions: list[dict], created: int,
+                      skipped_active: int, failures: list[dict]) -> dict:
+    from collections import Counter
+
+    states = Counter(str(decision.get('state') or '') for decision in decisions)
+    gap_counts = Counter(gap for decision in decisions for gap in decision.get('gaps') or [])
+    gap_total = sum(len(decision.get('gaps') or []) for decision in decisions)
+    skipped_complete = states.get('complete', 0)
+    skipped_attention = states.get('review', 0) + states.get('deferred', 0)
+    message = (f'本地缺口计划完成：检查 {len(decisions)} 部，发现 {gap_total} 项缺口；'
+               f'直接创建 {created} 个修复子任务，跳过完整片 {skipped_complete} 部。')
+    if skipped_attention:
+        message += f'另有 {skipped_attention} 部需人工检查，未创建任务。'
+    if skipped_active:
+        message += f'跳过 {skipped_active} 个正在处理的影片。'
+    if failures:
+        message += f' {len(failures)} 项无法创建任务。'
+    name = f'智能补漏：{Path(input_directory).name or input_directory}'
+    failed = bool(failures) and not created
+    return {
+        'id': plan_id, 'task_type': 'gap', 'name': name, 'file_name': name,
+        'size_bytes': 0, 'input_directory': input_directory, 'input_files': input_files,
+        'status': 'failed' if failed else 'succeeded', 'created_at': now_iso(),
+        'started_at': now_iso(), 'finished_at': now_iso(),
+        'error': ('；'.join(item['reason'] for item in failures[:3]) if failed else None),
+        'batch_id': plan_id, 'task_concurrency': 1, 'source': 'manual', 'schedule_id': None,
+        'preset_id': preset_id, 'preset_name': preset.get('name') or preset_id,
+        'gap_batch': {
+            'total_films': len(decisions), 'gap_total': gap_total,
+            'gap_counts': dict(gap_counts), 'created_tasks': created,
+            'skipped_complete': skipped_complete, 'skipped_attention': skipped_attention,
+            'skipped_active': skipped_active, 'failed': len(failures),
+            'failures': failures[:50], 'message': message,
+        },
+        'log_tail': [message, *(f'{item["name"]}：{item["reason"]}' for item in failures[:20])],
+    }
+
+
+def submit_smart_plan(plan_id: str) -> dict:
+    """Create repair children directly from a confirmed local plan; no rescan."""
+    plan_id = str(plan_id or '').strip()
+    with _lock:
+        _prune_smart_plans()
+        plan = _smart_plans.get(plan_id)
+        if not plan:
+            raise ValueError('缺口计划已过期，请重新检查后再提交')
+        if plan.get('task_id'):
+            existing = get_task_record(plan_id)
+            if existing:
+                return {'tasks': [existing], 'count': 0, 'reused': True, 'plan_id': plan_id,
+                        'batch_id': plan_id, 'skipped_active': 0, 'child_ids': []}
+            raise ValueError('该缺口批次已提交，原批次记录已删除，请重新检查')
+        if plan.get('submitting'):
+            raise ValueError('该缺口批次正在创建，请勿重复提交')
+        plan['submitting'] = True
+        decisions = list(plan.get('decisions') or [])
+        input_directory = str(plan.get('input_directory') or '')
+        input_files = plan.get('input_files')
+        preset_id = str(plan.get('preset_id') or 'default')
+    children: list[dict] = []
+    failures: list[dict] = []
+    try:
+        snapshot = _preset_config_data(preset_id)
+        config_data, preset = snapshot
+        try:
+            concurrency = max(1, min(32, int(preset.get('task_concurrency', 1))))
+        except (TypeError, ValueError):
+            concurrency = 1
+        for decision in decisions:
+            state = str(decision.get('state') or '')
+            if state not in ('new', 'copy', 'repair', 'preview'):
+                continue
+            paths = [str(path) for path in (decision.get('files') or [decision.get('path')]) if path]
+            if not paths or any(not Path(path).is_file() for path in paths):
+                failures.append({'name': str(decision.get('name') or Path(decision.get('path') or '').name),
+                                 'reason': '影片文件已不可访问，请重新检查'})
+                continue
+            try:
+                children.extend(_child_tasks_for_decision(
+                    paths, decision, preset_id=preset_id, preset=preset, batch_id=plan_id,
+                    source='manual', schedule_id=None, config_data=config_data,
+                    snapshot=snapshot, concurrency=concurrency, recheck_new=False))
+            except (OSError, ValueError) as exc:
+                failures.append({'name': str(decision.get('name') or Path(paths[0]).name),
+                                 'reason': str(exc)})
+        from .task_actions import filter_active_children
+        from .task_scans import discard_prepared
+        from .task_store import upsert_many
+
+        with _queue_condition:
+            kept, skipped = filter_active_children(children)
+            discard_prepared(skipped)
+            parent = _smart_batch_task(plan_id, input_directory, input_files, preset_id, preset,
+                                       decisions, len(kept), len(skipped), failures)
+            upsert_many([*kept, parent])
+            with _lock:
+                plan['task_id'] = plan_id
+            for child in kept:
+                _enqueue_task(child)
+        return {'tasks': [parent], 'count': len(kept), 'reused': False, 'plan_id': plan_id,
+                'batch_id': plan_id, 'skipped_active': len(skipped),
+                'child_ids': [str(child['id']) for child in kept]}
+    except BaseException:
+        from .task_scans import discard_prepared
+        discard_prepared(children)
+        raise
+    finally:
+        with _lock:
+            plan['submitting'] = False
 
 
 _FULL_CODE_RE = re.compile(r'((?:\d{1,4})?[A-Z]{2,12})[-_ ]?(\d{2,8})', re.I)
@@ -1888,6 +2040,50 @@ def _make_preview_task(paths: list[str], decision: dict, preset_id: str, preset:
         'preview_gap': True, 'preview_reason': str(decision.get('preview_reason') or ''),
         'log_tail': [f'任务已排队：本地生成预览（不联网）：{decision.get("reason") or "缺少 preview.jpg"}'],
     }
+
+
+def _child_tasks_for_decision(paths: list[str], decision: dict, *, preset_id: str, preset: dict,
+                              batch_id: str, source: str, schedule_id: str | None,
+                              config_data: dict, snapshot: tuple[dict, dict], concurrency: int,
+                              backfill: dict | None = None, recheck_new: bool = False) -> list[dict]:
+    """Build the one child that owns a planned film, if it needs repair."""
+    state = str(decision.get('state') or '')
+    if state == 'copy':
+        task = _make_copy_task(paths, decision, preset_id, preset, batch_id, source,
+                               schedule_id, config_data)
+        task['preview_gap'] = bool(decision.get('preview_missing'))
+        task['preview_reason'] = str(decision.get('preview_reason') or '')
+        return [task]
+    if state == 'repair':
+        from .artwork_repair import make_task
+        task = make_task(paths, preset_id, batch_id, source, decision, config_data)
+        if decision.get('copy_needed'):
+            # One child owns the film: repair artwork, then reuse the plot-only
+            # copy path instead of racing two tasks.
+            copy_task = _make_copy_task(paths, decision, preset_id, preset, batch_id, source,
+                                        schedule_id, config_data)
+            for key in ('nfo_file', 'dvdid', 'title', 'copywriting_enabled', 'copywriting_translate',
+                        'copy_crawlers', 'translation_engines', 'network', 'library_id',
+                        'preset_id', 'preset_name'):
+                task[key] = copy_task.get(key)
+            task['copy_gap'] = True
+            task['log_tail'].append('补图后按预设补抓简介')
+        task['preview_gap'] = bool(decision.get('preview_missing'))
+        task['preview_reason'] = str(decision.get('preview_reason') or '')
+        return [task]
+    if state == 'preview':
+        return [_make_preview_task(paths, decision, preset_id, preset, batch_id,
+                                   source, schedule_id, config_data)]
+    if state != 'new':
+        return []
+    task = create_task(str(paths[0]), preset_id, batch_id=batch_id, task_concurrency=concurrency,
+                       source=source, schedule_id=schedule_id, input_files=[str(path) for path in paths],
+                       _snapshot=snapshot, _defer=True)
+    if backfill:
+        task['backfill'] = backfill
+    if recheck_new:
+        task['incremental_check'] = True
+    return [task]
 
 
 def _prepare_tasks(
@@ -2099,6 +2295,14 @@ def _prepare_tasks(
     try:
         with closing(checked_groups()) as checks:
             for paths, decision in checks:
+                if decision is None:
+                    progress(len(video_files), f"正在准备影片任务 {len(prepared) + 1}/{len(groups)}")
+                    prepared.append(create_task(str(paths[0]), preset_id, batch_id=batch_id, task_concurrency=concurrency,
+                                               source=source, schedule_id=schedule_id, input_files=[str(path) for path in paths],
+                                               _snapshot=snapshot, _defer=True))
+                    if backfill:
+                        prepared[-1]['backfill'] = backfill
+                    continue
                 if decision is not None:
                     if skip_scraped:
                         decision = _copy_plot_decision(decision, config_data)
@@ -2130,43 +2334,15 @@ def _prepare_tasks(
                     progress(len(video_files), decision['label'] + '：' + paths[0].name + ' · ' + decision['reason'])
                     if decision['state'] == 'copy':
                         progress(len(video_files), '补抓简介：' + Path(paths[0]).name)
-                        task = _make_copy_task(paths, decision, preset_id, preset, batch_id, source,
-                                               schedule_id, config_data)
-                        task['preview_gap'] = bool(decision.get('preview_missing'))
-                        task['preview_reason'] = str(decision.get('preview_reason') or '')
-                        prepared.append(task)
-                        continue
-                    if decision['state'] == 'repair':
-                        from .artwork_repair import make_task
-                        task = make_task(paths, preset_id, batch_id, source, decision, config_data)
-                        if decision.get('copy_needed'):
-                            # One child owns the film: repair artwork, then reuse the
-                            # plot-only copy path instead of racing two tasks.
-                            copy_task = _make_copy_task(paths, decision, preset_id, preset, batch_id, source,
-                                                        schedule_id, config_data)
-                            for key in ('nfo_file', 'dvdid', 'title', 'copywriting_enabled', 'copywriting_translate',
-                                        'copy_crawlers', 'translation_engines', 'network', 'library_id',
-                                        'preset_id', 'preset_name'):
-                                task[key] = copy_task.get(key)
-                            task['copy_gap'] = True
-                            task['log_tail'].append('补图后按预设补抓简介')
-                        task['preview_gap'] = bool(decision.get('preview_missing'))
-                        task['preview_reason'] = str(decision.get('preview_reason') or '')
-                        prepared.append(task)
-                        continue
-                    if decision['state'] == 'preview':
-                        prepared.append(_make_preview_task(paths, decision, preset_id, preset, batch_id,
-                                                           source, schedule_id, config_data))
-                        continue
-                    if decision['state'] != 'new':
-                        continue
-                progress(len(video_files), f"正在准备影片任务 {len(prepared) + 1}/{len(groups)}")
-                prepared.append(create_task(str(paths[0]), preset_id, batch_id=batch_id, task_concurrency=concurrency,
-                                           source=source, schedule_id=schedule_id, input_files=[str(path) for path in paths], _snapshot=snapshot, _defer=True))
-                if backfill:
-                    prepared[-1]['backfill'] = backfill
-                if skip_scraped:
-                    prepared[-1]['incremental_check'] = True
+                    child_tasks = _child_tasks_for_decision(
+                        paths, decision, preset_id=preset_id, preset=preset, batch_id=batch_id,
+                        source=source, schedule_id=schedule_id, config_data=config_data,
+                        snapshot=snapshot, concurrency=concurrency, backfill=backfill,
+                        recheck_new=skip_scraped)
+                    if child_tasks:
+                        if decision['state'] == 'new':
+                            progress(len(video_files), f"正在准备影片任务 {len(prepared) + 1}/{len(groups)}")
+                        prepared.extend(child_tasks)
         if plan_only:
             return decisions
         progress(len(video_files), f"扫描完成，正在提交 {len(prepared)} 个影片任务")

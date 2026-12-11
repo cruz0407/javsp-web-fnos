@@ -58,6 +58,7 @@ async function login(page, url) {
 const source = '/media/gap-fixture';
 
 const gapPlan = {
+  plan_id: 'gap-plan-1',
   input_directory: source,
   algorithm: 'smart-gap-plan-v1',
   items_total: 4,
@@ -92,6 +93,7 @@ const gapPlan = {
 
 const completePlan = {
   ...gapPlan,
+  plan_id: 'gap-plan-complete',
   items_total: 1,
   total: 1,
   submit_total: 0,
@@ -101,33 +103,25 @@ const completePlan = {
   items: [gapPlan.items[2]],
 };
 
-const scanTask = {
-  id: 'smart-gap-scan', task_type: 'scan', status: 'succeeded', name: '扫描：gap-fixture',
+const batchTask = {
+  id: 'smart-gap-batch', task_type: 'gap', status: 'succeeded', name: '智能补漏：gap-fixture',
   input_directory: source, preset_id: 'default', preset_name: '默认配置',
-  created_at: '2026-12-12T09:00:00+08:00', finished_at: '2026-12-12T09:01:00+08:00',
-  scan: {
-    message: '扫描完成，已创建 3 个处理任务', created_tasks: 3, discovered_files: 4, skipped_active: 0,
-    decisions_total: 4, incremental_counts: { copy: 1, preview: 1, complete: 1, review: 1 },
-    gap_counts: { 简介: 2, 预览: 2 },
-    availability_counts: {
-      nfo: { present: 4, missing: 0, unknown: 0 }, title: { present: 4, missing: 0, unknown: 0 },
-      plot: { present: 2, missing: 2, unknown: 0 }, poster: { present: 4, missing: 0, unknown: 0 },
-      fanart: { present: 4, missing: 0, unknown: 0 }, stills: { present: 4, missing: 0, unknown: 0 },
-      preview: { present: 0, missing: 4, unknown: 0 },
-    },
-    decisions: [
-      { path: `${source}/ABC-001.mp4`, name: 'ABC-001.mp4', state: 'copy', label: '补简介',
-        reason: 'NFO 缺少简介，按预设补抓简介（DMM/FANZA）', gaps: ['简介', '预览'],
-        actions: ['补抓简介（DMM/FANZA）', '本地生成预览（不联网）'] },
-      { path: `${source}/ABC-002.mp4`, name: 'ABC-002.mp4', state: 'preview', label: '补预览',
-        reason: '缺少 preview.jpg；使用本地 FFmpeg 生成预览（不联网）', gaps: ['预览'],
-        actions: ['本地生成预览（不联网）'] },
-      { path: `${source}/ABC-003.mp4`, name: 'ABC-003.mp4', state: 'complete', label: '已完成',
-        reason: 'NFO 有效且对应影片，所需图片完整，跳过', gaps: [], actions: ['跳过'] },
-      { path: `${source}/ABC-004.mp4`, name: 'ABC-004.mp4', state: 'review', label: '待检查',
-        reason: '目录只读，无法写入简介', gaps: ['简介'], actions: ['不自动处理，请查看原因'], readonly: true },
-    ],
+  created_at: '2026-12-12T09:00:00+08:00', finished_at: '2026-12-12T09:00:05+08:00',
+  gap_batch: {
+    total_films: 4, gap_total: 3, gap_counts: { 简介: 1, 预览: 2 }, created_tasks: 3,
+    skipped_complete: 1, skipped_attention: 0, skipped_active: 0, failed: 0, failures: [],
+    message: '本地缺口计划完成：检查 4 部，发现 3 项缺口；直接创建 3 个修复子任务，跳过完整片 1 部。',
+    child_ids: ['gap-copy-1', 'gap-preview-2', 'gap-artwork-3'],
   },
+};
+
+const batchChildren = {
+  items: [
+    { id: 'gap-copy-1', task_type: 'copy', status: 'queued', name: '补简介：ABC-001.mp4', preset_id: 'default' },
+    { id: 'gap-preview-2', task_type: 'preview', status: 'running', name: '补预览：ABC-002.mp4', preset_id: 'default' },
+    { id: 'gap-artwork-3', task_type: 'artwork_repair', status: 'failed', name: '补图：ABC-003.mp4', preset_id: 'default' },
+  ],
+  total: 3,
 };
 
 async function mockApi(page, state) {
@@ -135,17 +129,24 @@ async function mockApi(page, state) {
     state.planCalls += 1;
     await route.fulfill({ json: state.planMode === 'complete' ? completePlan : gapPlan });
   });
+  await page.route('**/api/tasks/smart', async route => {
+    state.posts.push(route.request().postDataJSON());
+    await route.fulfill({ status: 202, json: {
+      tasks: [batchTask], count: 3, reused: false, plan_id: 'gap-plan-1',
+      batch_id: 'smart-gap-batch', skipped_active: 0, child_ids: batchTask.gap_batch.child_ids,
+    } });
+  });
   await page.route('**/api/tasks', async route => {
     if (route.request().method() !== 'POST') return route.continue();
-    state.posts.push(route.request().postDataJSON());
-    await route.fulfill({
-      status: 202,
-      json: { tasks: [{ id: 'smart-gap-scan', status: 'queued', task_type: 'scan', name: '扫描：gap-fixture' }], count: 1, scan: true },
-    });
+    await route.fulfill({ status: 202, json: { tasks: [], count: 0, scan: true } });
   });
-  await page.route('**/api/tasks/smart-gap-scan', async route => {
+  await page.route('**/api/tasks/smart-gap-batch/children', async route => {
     if (route.request().method() !== 'GET') return route.continue();
-    await route.fulfill({ json: scanTask });
+    await route.fulfill({ json: batchChildren });
+  });
+  await page.route('**/api/tasks/smart-gap-batch', async route => {
+    if (route.request().method() !== 'GET') return route.continue();
+    await route.fulfill({ json: batchTask });
   });
 }
 
@@ -184,8 +185,8 @@ async function fillSource(page) {
     await page.getByRole('button', { name: /只提交需修复项（2）/ }).click();
     await page.waitForFunction(() => !document.querySelector('.smart-plan-modal'));
     assert.equal(state.posts.length, 1, 'desktop: exactly one smart submission after confirmation');
-    assert.equal(state.posts[0].skip_scraped, true, 'desktop: smart submission keeps skip_scraped');
-    assert.equal(state.posts[0].input_directory, source, 'desktop: submission uses the checked path');
+    assert.equal(state.posts[0].plan_id, 'gap-plan-1', 'desktop: submission reuses the checked plan id');
+    assert.equal('skip_scraped' in state.posts[0], false, 'desktop: confirmation never creates another scan');
 
     state.planMode = 'complete';
     await page.getByRole('button', { name: '智能刮削', exact: true }).click();
@@ -201,14 +202,18 @@ async function fillSource(page) {
     detailPage.on('pageerror', error => errors.push(error.message));
     await mockApi(detailPage, { planMode: 'gap', planCalls: 0, posts: [] });
     await login(detailPage, live.url);
-    await detailPage.goto(`${live.url}/next#/task/smart-gap-scan`);
-    await detailPage.getByRole('heading', { name: '扫描：gap-fixture', exact: true }).waitFor();
+    await detailPage.goto(`${live.url}/next#/task/smart-gap-batch`);
+    await detailPage.getByRole('heading', { name: '智能补漏：gap-fixture', exact: true }).waitFor();
     const detail = await detailPage.locator('.task-detail').innerText();
-    assert.match(detail, /缺口分类：简介 2 · 预览 2/, 'desktop: scan detail classifies gaps');
-    assert.match(detail, /缺口：简介 · 预览/, 'desktop: decision lists its gaps');
-    assert.match(detail, /预计：补抓简介（DMM\/FANZA） · 本地生成预览（不联网）/, 'desktop: decision lists planned repairs');
-    assert.ok((await detailPage.locator('.task-detail').getByText('只读', { exact: true }).count()) >= 1, 'desktop: scan detail keeps read-only explicit');
-    await shot(detailPage, 'desktop-03-scan-detail');
+    assert.match(detail, /直接创建子任务[\s\S]*3/, 'desktop: batch detail counts direct children');
+    assert.match(detail, /跳过完整片[\s\S]*1/, 'desktop: batch detail counts complete skips');
+    assert.match(detail, /总缺口[\s\S]*3/, 'desktop: batch detail counts gaps');
+    assert.match(detail, /修复子任务[\s\S]*3 个/, 'desktop: batch detail lists repair children only');
+    assert.match(detail, /补简介/, 'desktop: copy child type is visible');
+    assert.match(detail, /补预览/, 'desktop: preview child type is visible');
+    assert.match(detail, /重试失败子任务（1）/, 'desktop: failed child can be retried');
+    assert.equal(await detailPage.locator('.task-detail').getByText('扫描', { exact: true }).count(), 0, 'desktop: no per-film scan list');
+    await shot(detailPage, 'desktop-03-batch-detail');
 
     const mobileState = { planMode: 'gap', planCalls: 0, posts: [] };
     const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });

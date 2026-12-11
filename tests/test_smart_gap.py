@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from javsp_web import incremental, local_preview, manual_copy, media_index, storage, tasks
+from javsp_web import incremental, local_preview, manual_copy, media_index, storage, task_actions, task_store, tasks
 
 NFO = """<?xml version="1.0" encoding="UTF-8"?>
 <movie>
@@ -255,6 +255,97 @@ class SmartGapTests(unittest.TestCase):
         self.assertEqual(by_name['DEF-456.mp4']['gaps'], ['预览'])
         self.assertEqual(by_name['DEF-456.mp4']['actions'], ['本地生成预览（不联网）'])
         self.assertEqual(plan['algorithm'], 'smart-gap-plan-v1')
+
+    def test_complete_plan_creates_no_child_and_no_scan(self):
+        self.nfo.write_text(NFO_WITH_PLOT, encoding='utf-8')
+        plan = tasks.plan_smart(str(self.media), 'copy-on')
+        self.assertEqual(plan['submit_total'], 0)
+        with patch.object(tasks, '_prepare_tasks', side_effect=AssertionError('complete plan must not rescan')), \
+             patch.object(tasks, '_enqueue_task') as enqueue:
+            result = tasks.submit_smart_plan(plan['plan_id'])
+        self.assertEqual(result['count'], 0)
+        enqueue.assert_not_called()
+        parent = storage.get_task_record(plan['plan_id'])
+        self.assertEqual(parent['task_type'], 'gap')
+        self.assertEqual(parent['gap_batch']['created_tasks'], 0)
+        self.assertEqual(parent['gap_batch']['skipped_complete'], 1)
+        self.assertEqual([item for item in storage.load_tasks() if item.get('batch_id') == plan['plan_id'] and item['id'] != plan['plan_id']], [])
+        self.assertEqual([item for item in storage.load_tasks() if item.get('task_type') == 'scan'], [])
+
+    def test_confirmed_plan_creates_repair_children_without_rescanning(self):
+        self.nfo.write_text(NFO_WITH_PLOT, encoding='utf-8')
+        preview_only = self.root / 'preview-only'
+        preview_only.mkdir()
+        preview_video = preview_only / 'PREV-002.mp4'
+        preview_video.write_bytes(b'p' * 64)
+        (preview_only / 'PREV-002.nfo').write_text(NFO_WITH_PLOT.replace('SHKD-916', 'PREV-002'), encoding='utf-8')
+        for name in ('poster.jpg', 'fanart.jpg'):
+            Image.new('RGB', (80, 80), '#223344').save(preview_only / name)
+        copy_only = self.root / 'copy-only'
+        copy_only.mkdir()
+        copy_video = copy_only / 'COPY-003.mp4'
+        copy_video.write_bytes(b'c' * 64)
+        (copy_only / 'COPY-003.nfo').write_text(NFO.replace('SHKD-916', 'COPY-003'), encoding='utf-8')
+        for name in ('poster.jpg', 'fanart.jpg', 'preview.jpg'):
+            Image.new('RGB', (80, 80), '#334455').save(copy_only / name)
+        new_only = self.root / 'new-only'
+        new_only.mkdir()
+        (new_only / 'NEW-004.mp4').write_bytes(b'n' * 64)
+        for folder in (preview_only, copy_only, new_only):
+            for path in folder.iterdir():
+                if path.is_file():
+                    os.utime(path, (time.time() - 3600, time.time() - 3600))
+
+        plan = tasks.plan_smart(str(self.root), 'copy-on')
+        self.assertEqual(plan['total'], 4)
+        self.assertEqual(plan['submit_total'], 3)
+        self.assertTrue(plan['plan_id'])
+
+        with patch.object(tasks, '_prepare_tasks', side_effect=AssertionError('confirmed plan must not rescan')), \
+             patch.object(tasks, '_enqueue_task') as enqueue:
+            result = tasks.submit_smart_plan(plan['plan_id'])
+        self.assertFalse(result['reused'])
+        self.assertEqual(result['count'], 3)
+        self.assertEqual(len(result['child_ids']), 3)
+        parent = storage.get_task_record(plan['plan_id'])
+        self.assertEqual(parent['task_type'], 'gap')
+        self.assertEqual(parent['status'], 'succeeded')
+        self.assertEqual(parent['gap_batch']['total_films'], 4)
+        self.assertEqual(parent['gap_batch']['created_tasks'], 3)
+        self.assertEqual(parent['gap_batch']['skipped_complete'], 1)
+        self.assertIn('直接创建 3 个修复子任务', parent['gap_batch']['message'])
+        children = [item for item in storage.load_tasks() if item.get('batch_id') == plan['plan_id'] and item['id'] != plan['plan_id']]
+        self.assertEqual(len(children), 3)
+        self.assertNotIn('scan', {child.get('task_type', 'scrape') for child in children})
+        self.assertEqual({child.get('task_type', 'scrape') for child in children},
+                         {'scrape', 'copy', 'preview'})
+        self.assertEqual(enqueue.call_count, 3)
+
+        with patch.object(tasks, '_prepare_tasks', side_effect=AssertionError('reused plan must not rescan')), \
+             patch.object(tasks, '_enqueue_task') as enqueue_again:
+            reused = tasks.submit_smart_plan(plan['plan_id'])
+        self.assertTrue(reused['reused'])
+        self.assertEqual(reused['count'], 0)
+        enqueue_again.assert_not_called()
+        self.assertEqual(len([item for item in storage.load_tasks()
+                              if item.get('batch_id') == plan['plan_id']]), 4)
+
+    def test_retry_of_preview_child_clones_preview_instead_of_scanning(self):
+        task_store.upsert({'id': 'preview-failed', 'task_type': 'preview', 'status': 'failed',
+                           'name': '补预览：SHKD-916.mp4', 'file_name': 'SHKD-916.mp4',
+                           'input_directory': str(self.video), 'input_files': [str(self.video)],
+                           'preset_id': 'copy-on', 'preset_name': 'copy-on', 'batch_id': 'batch-1',
+                           'created_at': '2026-12-12T00:00:00+08:00', 'error': 'ffmpeg 失败'})
+        with patch.object(tasks, '_enqueue_task') as enqueue:
+            result = task_actions.retry_batch(['preview-failed'])
+        self.assertEqual(result['count'], 1)
+        clone = result['tasks'][0]
+        self.assertEqual(clone['task_type'], 'preview')
+        self.assertEqual(clone['input_files'], [str(self.video)])
+        self.assertEqual(clone['batch_id'], 'batch-1')
+        self.assertEqual(clone['retry_of'], 'preview-failed')
+        enqueue.assert_called_once()
+        self.assertEqual(storage.get_task_record('preview-failed')['retry_task_id'], clone['id'])
 
     def test_plan_and_prepare_reject_a_folder_without_video(self):
         empty = self.root / 'empty'
