@@ -952,7 +952,7 @@ def RunNormalMode(all_movies, backfill=None):
 
             generate_names(movie)
             check_step(movie.save_dir, '无法按命名规则生成目标文件夹')
-            from javsp.organization import MovieTransaction
+            from javsp.organization import MovieTransaction, manual_poster_preserved
             policy = Cfg().summarizer.existing_file_policy
             with MovieTransaction(movie, policy if Cfg().summarizer.move_files else 'always') as transaction:
                 if Cfg().summarizer.move_files and not movie.prepare_organization(policy):
@@ -961,47 +961,60 @@ def RunNormalMode(all_movies, backfill=None):
                     progress_event('movie', status='completed', index=movie_index, total=len(all_movies), title=movie.info.title, retained_existing=True)
                     continue
                 transaction.stage_assets()
+                # A manual editor writes this sidecar next to the poster.  Keep
+                # the user's cover while still refreshing metadata and stills.
+                manual_poster = manual_poster_preserved(transaction.final_path(movie.save_dir), movie.poster_file)
                 progress_event('output', save_dir=transaction.final_path(movie.save_dir), fanart_file=movie.fanart_file,
                                poster_file=movie.poster_file, live_images=True)
 
-                cover_dl = fetch_cover(movie.info, movie.fanart_file, transaction.tx, artwork)
-                if not cover_dl:
-                    progress_event('images', done=0, total=1, kind='cover', status='failed', error='未能下载有效封面')
-                    # 图片源可能暂时不可访问，但元数据和文件整理仍可完成。
-                    # 保留结构化失败事件，由 JavSP WEB 提供后续图片重试。
-                    logger.warning('下载封面图片失败，已跳过封面处理并继续整理影片')
+                from javsp.artwork_validation import valid_artwork, validate_image
+
+                if manual_poster:
+                    # The user's manual crop/rotation is the cover of record.
+                    # Skipping fetch_cover also leaves the existing fanart source
+                    # untouched; stills are refreshed by fetch_stills below.
+                    logger.info('检测到人工封面调整标记，保留现有海报：%s', movie.poster_file)
+                    progress_event('images', done=1, total=1, kind='cover', status='completed',
+                                   path=movie.poster_file, manual_cover=True)
                     inner_bar.update()
                 else:
-                    cover, pic_path = cover_dl
-                    if cover and cover not in movie.info.covers and cover not in movie.info.big_covers:
-                        movie.info.covers.append(cover)
-                    # 确保实际下载的封面的url与即将写入到movie.info中的一致
-                    if cover and cover != movie.info.cover:
-                        movie.info.cover = cover
-                    # 根据实际下载的封面的格式更新fanart/poster等图片的文件名
-                    if pic_path != movie.fanart_file:
-                        movie.fanart_file = pic_path
-                        actual_ext = os.path.splitext(pic_path)[1]
-                        movie.poster_file = os.path.splitext(movie.poster_file)[0] + actual_ext
-
-                    # download_cover may choose a different extension from the source URL.
-                    # Persist the actual paths before reporting success (also when move_files is off).
-                    progress_event('output', save_dir=transaction.final_path(movie.save_dir), fanart_file=movie.fanart_file, poster_file=movie.poster_file)
-
-                    try:
-                        from javsp.artwork_validation import valid_artwork, validate_image
-                        if cover is not None or not valid_artwork(movie.poster_file):
-                            with transaction.tx.image_partial(movie.poster_file) as partial:
-                                process_poster(movie, output=partial)
-                                validate_image(partial)
-                                transaction.tx.publish_image(partial, movie.poster_file)
-                    except Exception as e:
-                        progress_event('images', done=0, total=1, kind='cover', status='failed', error=str(e))
-                        logger.warning('生成海报失败，保留已下载的封面: %s', e)
+                    cover_dl = fetch_cover(movie.info, movie.fanart_file, transaction.tx, artwork)
+                    if not cover_dl:
+                        progress_event('images', done=0, total=1, kind='cover', status='failed', error='未能下载有效封面')
+                        # 图片源可能暂时不可访问，但元数据和文件整理仍可完成。
+                        # 保留结构化失败事件，由 JavSP WEB 提供后续图片重试。
+                        logger.warning('下载封面图片失败，已跳过封面处理并继续整理影片')
+                        inner_bar.update()
                     else:
-                        # The cover slot shows the generated poster, never the downloaded source (stored as fanart).
-                        progress_event('images', done=1, total=1, kind='cover', status='completed', path=movie.poster_file)
-                    check_step(True)
+                        cover, pic_path = cover_dl
+                        if cover and cover not in movie.info.covers and cover not in movie.info.big_covers:
+                            movie.info.covers.append(cover)
+                        # 确保实际下载的封面的url与即将写入到movie.info中的一致
+                        if cover and cover != movie.info.cover:
+                            movie.info.cover = cover
+                        # 根据实际下载的封面的格式更新fanart/poster等图片的文件名
+                        if pic_path != movie.fanart_file:
+                            movie.fanart_file = pic_path
+                            actual_ext = os.path.splitext(pic_path)[1]
+                            movie.poster_file = os.path.splitext(movie.poster_file)[0] + actual_ext
+
+                        # download_cover may choose a different extension from the source URL.
+                        # Persist the actual paths before reporting success (also when move_files is off).
+                        progress_event('output', save_dir=transaction.final_path(movie.save_dir), fanart_file=movie.fanart_file, poster_file=movie.poster_file)
+
+                        try:
+                            if cover is not None or not valid_artwork(movie.poster_file):
+                                with transaction.tx.image_partial(movie.poster_file) as partial:
+                                    process_poster(movie, output=partial)
+                                    validate_image(partial)
+                                    transaction.tx.publish_image(partial, movie.poster_file)
+                        except Exception as e:
+                            progress_event('images', done=0, total=1, kind='cover', status='failed', error=str(e))
+                            logger.warning('生成海报失败，保留已下载的封面: %s', e)
+                        else:
+                            # The cover slot shows the generated poster, never the downloaded source (stored as fanart).
+                            progress_event('images', done=1, total=1, kind='cover', status='completed', path=movie.poster_file)
+                        check_step(True)
 
                 fanart_done = fetch_stills(movie.info, transaction.final_path(movie.save_dir), transaction.tx, artwork)
                 publish_image_sources()

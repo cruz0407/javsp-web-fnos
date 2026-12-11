@@ -466,6 +466,86 @@ def install_media_fixture(root):
     media.clear_catalog_cache()
 
 
+def cover_edit_artwork(path, size, label, *, sideways=False):
+    from PIL import Image, ImageDraw, ImageFont
+
+    width, height = size
+    image = Image.new('RGB', size, '#25213a')
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, 0, width // 2, height // 2), fill='#d94f4f')
+    draw.rectangle((width // 2, 0, width, height // 2), fill='#4fa36b')
+    draw.rectangle((0, height // 2, width // 2, height), fill='#4c72cf')
+    draw.rectangle((width // 2, height // 2, width, height), fill='#e0b64f')
+    for x in range(0, width, max(24, width // 16)):
+        draw.line((x, 0, x, height), fill='#ffffff28', width=1)
+    font = ImageFont.load_default(size=max(18, int(min(width, height) * .09)))
+    draw.rectangle((width * .08, height * .4, width * .92, height * .6), fill='#101018cc')
+    draw.text((width * .1, height * .45), label, font=font, fill='#ffffff')
+    if sideways:
+        image = image.rotate(90, expand=True)
+    image.save(path, quality=92)
+
+
+def seed_cover_edit(root):
+    """Fixtures for the manual cover editor: portrait, landscape, sideways FC2 and broken."""
+    from javsp_web.storage import load_tasks, save_tasks
+
+    base = datetime.fromisoformat('2026-12-12T09:00:00+08:00')
+    records = load_tasks()
+    cases = (
+        ('preview-cover-edit', 'edit', 'DEMO-COVER-EDIT', 'DEMO-081', '封面调整竖版夹具', (420, 600), False),
+        ('preview-cover-landscape', 'landscape', 'DEMO-COVER-LANDSCAPE', 'DEMO-082', '封面调整横版夹具', (1600, 900), False),
+        ('preview-cover-fc2', 'fc2', 'FC2-PPV-9876543', 'FC2-PPV-9876543', 'FC2 侧置封面夹具', (400, 600), True),
+    )
+    for offset, (task_id, slug, code, dvdid, title, size, sideways) in enumerate(cases):
+        folder = root / 'media' / code
+        folder.mkdir(parents=True)
+        video = folder / f'{code}.mp4'
+        video.write_bytes(b'Local non-playable fixture\n')
+        poster = folder / 'poster.jpg'
+        fanart = folder / 'fanart.jpg'
+        cover_edit_artwork(poster, size, title, sideways=sideways)
+        cover_edit_artwork(fanart, (1280, 720), title)
+        logs = [event('metadata', dvdid=dvdid, title=title, actress=['林遥'], producer='测试片商',
+                      publish_date='2026-12-12'),
+                event('output', save_dir=str(folder), poster_file=str(poster), fanart_file=str(fanart)),
+                event('images', kind='cover', status='completed', done=1, total=1)]
+        records.append(dict(id=task_id, task_type='scrape', status='succeeded', source='manual',
+                            name=title, title=title, file_name=video.name,
+                            input_directory=str(video), input_files=[str(video)],
+                            preset_id='default', preset_name='默认配置',
+                            created_at=(base + timedelta(minutes=offset)).isoformat(),
+                            finished_at=(base + timedelta(minutes=offset, seconds=20)).isoformat(),
+                            file_organizer={'organized_files': [str(video)],
+                                            'generated_files': [str(poster), str(fanart)]},
+                            progress={'metadata': {'dvdid': dvdid, 'title': title, 'actress': ['林遥'],
+                                                    'producer': '测试片商', 'publish_date': '2026-12-12'},
+                                      'output': {'save_dir': str(folder)},
+                                      'images': {'cover_status': 'completed'}},
+                            image_output={'save_dir': str(folder), 'poster_file': str(poster),
+                                          'fanart_file': str(fanart)},
+                            log_tail=logs))
+
+    folder = root / 'media' / 'DEMO-COVER-BROKEN'
+    folder.mkdir(parents=True)
+    video = folder / 'DEMO-COVER-BROKEN.mp4'
+    video.write_bytes(b'Local non-playable fixture\n')
+    poster = folder / 'poster.jpg'
+    poster.write_bytes(b'not an image')
+    logs = [event('metadata', dvdid='DEMO-083', title='损坏封面夹具', actress=['沈霁'], producer='测试片商'),
+            event('output', save_dir=str(folder), poster_file=str(poster)),
+            event('images', kind='cover', status='completed', done=1, total=1)]
+    records.append(dict(id='preview-cover-broken', task_type='scrape', status='succeeded', source='manual',
+                        name='损坏封面夹具', title='损坏封面夹具', file_name=video.name,
+                        input_directory=str(video), input_files=[str(video)],
+                        preset_id='default', preset_name='默认配置',
+                        created_at=(base + timedelta(minutes=10)).isoformat(),
+                        finished_at=(base + timedelta(minutes=10, seconds=20)).isoformat(),
+                        image_output={'save_dir': str(folder), 'poster_file': str(poster)},
+                        log_tail=logs))
+    save_tasks(records)
+
+
 def seed_task_detail(root):
     """Opt-in task-detail fixtures: real artwork, source results and a scan parent."""
     from javsp_web.storage import load_tasks, save_tasks
@@ -880,6 +960,7 @@ def main():
     parser.add_argument('--fixture-parent', type=Path)
     parser.add_argument('--browse-root', type=Path, help='测试用：以 Docker 模式把容器浏览根限制在该目录。')
     parser.add_argument('--task-detail', action='store_true', help='额外生成封面、剧照、来源结果和扫描父任务。')
+    parser.add_argument('--cover-edit', action='store_true', help='额外生成封面调整的竖版、横版、侧置 FC2 与坏图夹具。')
     parser.add_argument('--library-copy', action='store_true', help='额外生成无任务的历史库影片，供文案保存测试。')
     parser.add_argument('--missing-covers', action='store_true', help='额外生成仅海报、仅横图、无图三类缺图夹具。')
     parser.add_argument('--fc2-stills', action='store_true', help='额外生成带真实视频的 FC2 记录，供本地抽帧测试。')
@@ -912,6 +993,8 @@ def main():
             seed(Path(temp))
             if args.task_detail:
                 seed_task_detail(Path(temp))
+            if args.cover_edit:
+                seed_cover_edit(Path(temp))
             if args.library_copy:
                 seed_library_copy(Path(temp))
             if args.missing_covers:

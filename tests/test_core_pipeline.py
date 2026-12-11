@@ -19,7 +19,7 @@ from javsp.web.base import download as download_image
 
 
 class CorePipelineTests(unittest.TestCase):
-    def run_pipeline(self,move,policy='never',publish_fail=False,nfo_fail=False,parallel=False,live=False,cover_fail=False):
+    def run_pipeline(self,move,policy='never',publish_fail=False,nfo_fail=False,parallel=False,live=False,cover_fail=False,manual_cover=False):
         self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
         incoming=self.root/'incoming';incoming.mkdir();source=incoming/'TEST-001.mp4';source.write_bytes(b'video')
         output=self.root/'output' if move else incoming;output.mkdir(exist_ok=True)
@@ -28,6 +28,7 @@ class CorePipelineTests(unittest.TestCase):
         info=MovieInfo('TEST-001');info.title='New title';info.nfo_title='New title';info.covers=['https://example.test/cover'];info.big_covers=[];info.preview_pics=[];info.get_info_dic=lambda:{};movie.info=info
         old=output/'movie.nfo';old.write_bytes(b'<movie><title>Original</title></movie>')
         for kind in ('poster','fanart'):Image.new('RGB',(10,10),'red').save(output/(kind+'.jpg'))
+        if manual_cover: (output/'.javsp-manual-cover.json').write_text('{}', encoding='utf-8')
         before={p.name:p.read_bytes() for p in output.iterdir() if p.is_file()}
         config=NS(translator=NS(engine=None),crawler=NS(selection={'normal':[]},ai_enabled=False),summarizer=NS(
             existing_file_policy=policy,move_files=move,cover=NS(highres=False),extra_fanarts=NS(enabled=False),path=NS(hard_link=False),
@@ -134,6 +135,15 @@ class CorePipelineTests(unittest.TestCase):
         self.assertTrue(source.exists());self.assertIn('New title',(output/'movie.nfo').read_text())
         self.assertNotEqual((output/'poster.jpg').read_bytes(),before['poster.jpg'])
         self.assertFalse(list(output.glob('.javsp-txn-*')))
+
+    def test_manual_cover_marker_preserves_the_poster_but_still_refreshes_metadata(self):
+        source,output,before,events=self.run_pipeline(False,manual_cover=True)
+        self.assertTrue(source.exists())
+        self.assertEqual((output/'poster.jpg').read_bytes(),before['poster.jpg'])
+        self.assertEqual((output/'fanart.jpg').read_bytes(),before['fanart.jpg'])
+        self.assertIn('New title',(output/'movie.nfo').read_text())
+        cover_events=[values for stage,values in events if stage=='images' and values.get('kind')=='cover']
+        self.assertTrue(cover_events and cover_events[-1].get('manual_cover') is True)
 
     def test_nfo_failure_preserves_existing_assets_and_video(self):
         source,output,before,events=self.run_pipeline(True,'always',nfo_fail=True,live=True)
