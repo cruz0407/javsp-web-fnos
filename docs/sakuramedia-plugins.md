@@ -65,4 +65,4 @@ ea12e118ef51d1d2d7754062f016d71e965c6b47f07387fff955cf8be07f5373  sakuramedia_av
 
 把某项能力改为 `false`，或从配置文件移除该插件。等待已启动的调用结束后再替换插件目录。历史榜单缓存、已有订阅发现及已写入的 NFO、图片和媒体路径会保留。如需回滚插件，恢复旧版包和匹配配置，必要时同时从备份恢复该插件的独立数据目录。
 
-Docker 发布任务使用隔离容器检查内核限制、官方样例、市场包及原有流程。下载上述固定归档到独立目录，在 Linux 镜像中执行 `PYTHONPATH=/app python /app/scripts/verify_sakura_plugins.py <sdk.tar.gz> <javranking.zip> --live`。省略 `--live` 时只检查本地静态能力与市场包注册。开发夹具使用 `python -m pytest -q tests/test_sakura_plugins.py tests/test_discovery_subscriptions.py tests/test_core_pipeline.py tests/test_sakura_artwork.py`。
+Docker 发布任务使用隔离容器检查内核限制、官方样例、市场包及原有流程。下载上述固定归档到独立目录，在 Linux 镜像中执行 `PYTHONPATH=/app python /app/scripts/verify_sakura_plugins.py <sdk.tar.gz> <javranking.zip> --live`。省略 `--live` 时只检查本地静态能力与市场包注册。`--live` 下 JavRanking `dmm_weekly/all` 仍按 200 响应严格校验榜单格式与条目数（≥70）；外部页面返回 HTTP 错误或网络不可达、超时时，只打印 warning 并跳过这一项联网检查，构建与发布继续。开发夹具使用 `python -m pytest -q tests/test_sakura_plugins.py tests/test_discovery_subscriptions.py tests/test_core_pipeline.py tests/test_sakura_artwork.py`。

@@ -8,6 +8,8 @@ import platform
 import subprocess
 from tempfile import TemporaryDirectory
 import tarfile
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from javsp_web import sakura_host, sakura_runtime
@@ -20,6 +22,7 @@ AVMOO = 'ea12e118ef51d1d2d7754062f016d71e965c6b47f07387fff955cf8be07f5373'
 JAVDB_COMMENT = 'fe340fd8c8ed44077069431c1810d3ddc5134d65b57729632155d017a6eeae15'
 EXAMPLES = ('example_hello_metadata', 'example_ranking_source', 'example_reviews_stats')
 MARKET_PLUGIN = 'sakuramedia_javranking'
+LIVE_CHART = 'https://javranking.cc/zh-hans/rankings/dmm-weekly.md'
 AVMOO_PLUGIN = 'sakuramedia_avmoo_metadata'
 JAVDB_COMMENT_PLUGIN = 'sakuramedia_javdb_comment'
 JAVDB_COMMENT_SETTINGS = {
@@ -119,6 +122,35 @@ def probe_direct_import(host, plugin_id):
         print(f'{plugin_id} direct import stderr:\n{completed.stderr.strip()}', flush=True)
 
 
+def source_unavailable(url, timeout=25.0):
+    """Return why a public live source is unreachable, or None when it answers 200."""
+    try:
+        with urlopen(Request(url, headers={'User-Agent': 'JavSP-Web-CI/1.0'}), timeout=timeout) as response:
+            return None if response.status == 200 else f'HTTP {response.status}'
+    except HTTPError as exc:
+        return f'HTTP {exc.code}'
+    except (URLError, TimeoutError, OSError) as exc:
+        reason = getattr(exc, 'reason', exc)
+        return f'{type(reason).__name__}: {reason}'
+
+
+def verify_live_chart(host, url=LIVE_CHART):
+    """Validate the live chart strictly when the source answers; skip only when it does not."""
+    try:
+        ranks = host.ranking(MARKET_PLUGIN, 'javranking_cc', 'dmm_weekly', 'all')
+    except PluginError as exc:
+        reason = source_unavailable(url)
+        if reason is None:
+            raise
+        print(f'WARNING: {MARKET_PLUGIN} dmm_weekly/all live check skipped: '
+              f'{url} unavailable ({reason}), plugin error was {exc.code}', flush=True)
+        return False
+    assert len(ranks['numbers']) >= 70, ranks
+    print(f'{MARKET_PLUGIN} dmm_weekly/all: live fetch_numbers returned {len(ranks["numbers"])} numbers',
+          flush=True)
+    return True
+
+
 def expect_error(code, callback):
     try:
         callback()
@@ -133,7 +165,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('sdk', type=Path)
     parser.add_argument('market', type=Path)
-    parser.add_argument('--live', action='store_true', help='Fetch the public JavRanking DMM weekly chart')
+    parser.add_argument('--live', action='store_true',
+                        help='Fetch the public JavRanking DMM weekly chart; '
+                             'skipped with a warning when that source is unavailable')
     parser.add_argument('--avmoo', type=Path, help='Install and load the pinned AVMOO native package')
     parser.add_argument('--javdb-comment', type=Path,
                         help='Install and load the pinned JavDB comment native package')
@@ -219,9 +253,7 @@ def main():
             print(f'{JAVDB_COMMENT_PLUGIN} 0.1.1: loaded after install, '
                   f'unsupported={comment["unsupported"]}', flush=True)
         if args.live:
-            ranks = host.ranking(MARKET_PLUGIN, 'javranking_cc', 'dmm_weekly', 'all')
-            assert len(ranks['numbers']) >= 70
-            print(f'{MARKET_PLUGIN} dmm_weekly/all: live fetch_numbers returned {len(ranks["numbers"])} numbers', flush=True)
+            verify_live_chart(host)
 
 
 if __name__ == '__main__':
