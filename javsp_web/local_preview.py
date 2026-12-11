@@ -28,6 +28,7 @@ import uuid
 
 from PIL import Image, ImageDraw, ImageFont, ImageStat
 
+from . import ffmpeg_hwaccel
 from .artwork_validation import StillDuplicates
 from .scrape_status import VIDEO_EXTENSIONS
 from .storage import DATA_DIR
@@ -375,16 +376,10 @@ def video_metadata(video: Path, timeout: float = 20.0) -> tuple[dict, bool]:
 
 def _extract_frame(video: Path, timestamp: float, target: Path, *, timeout: float) -> bool:
     ffmpeg = _binary('ffmpeg')
-    command = [ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error',
-               '-ss', f'{timestamp:.3f}', '-i', str(video), '-frames:v', '1', '-an', '-sn',
-               '-vf', (f'scale={FRAME_WIDTH}:{FRAME_HEIGHT}:force_original_aspect_ratio=decrease,'
-                       f'pad={FRAME_WIDTH}:{FRAME_HEIGHT}:(ow-iw)/2:(oh-ih)/2:color=black'),
-               '-q:v', '3', '-y', str(target)]
-    try:
-        result = _run(command, timeout=timeout)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return result.returncode == 0 and target.is_file() and target.stat().st_size > 0
+    video_filter = (f'scale={FRAME_WIDTH}:{FRAME_HEIGHT}:force_original_aspect_ratio=decrease,'
+                    f'pad={FRAME_WIDTH}:{FRAME_HEIGHT}:(ow-iw)/2:(oh-ih)/2:color=black')
+    return ffmpeg_hwaccel.extract_frame(ffmpeg, video, timestamp, target, video_filter,
+                                        timeout=timeout)
 
 
 def _black_frame(path: Path) -> bool:

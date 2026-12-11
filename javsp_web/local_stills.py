@@ -23,6 +23,7 @@ from typing import Callable
 
 from PIL import Image, ImageStat
 
+from . import ffmpeg_hwaccel
 from .artwork_validation import StillDuplicates
 from .scrape_status import VIDEO_EXTENSIONS
 
@@ -240,14 +241,8 @@ def _existing_for_duplicates(folder: Path) -> list[Path]:
 
 def _extract_frame(video: Path, timestamp: float, target: Path, *, timeout: float) -> bool:
     ffmpeg = _binary('ffmpeg')
-    command = [ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-ss', f'{timestamp:.3f}',
-               '-i', str(video), '-frames:v', '1', '-an', '-sn',
-               '-vf', "scale=w='min(1280,iw)':h=-2", '-q:v', '3', '-y', str(target)]
-    try:
-        result = _run(command, timeout=timeout)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return result.returncode == 0 and target.is_file() and target.stat().st_size > 0
+    return ffmpeg_hwaccel.extract_frame(ffmpeg, video, timestamp, target,
+                                        "scale=w='min(1280,iw)':h=-2", timeout=timeout)
 
 
 def _pick_points(start: float, end: float, index: int, total: int, rng: random.Random) -> list[float]:
