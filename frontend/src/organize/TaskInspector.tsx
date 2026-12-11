@@ -16,7 +16,8 @@ import { copySourceLabel } from '../features/film/film-copy';
 import './task-detail.css';
 
 const INCREMENTAL_LABELS: Record<string, string> = {
-  new: '新影片', copy: '补简介', complete: '已完成', repair: '待补全', review: '待检查', deferred: '暂缓处理',
+  new: '新影片', copy: '补简介', complete: '已完成', repair: '待补全', preview: '补预览',
+  review: '待检查', deferred: '暂缓处理',
 };
 export function refreshRecords() {
   return client.invalidateQueries({ predicate: query => typeof query.queryKey[0] === 'string' && /^\/api\/tasks\?view=(manual|overview|all)&/.test(query.queryKey[0]) });
@@ -24,8 +25,16 @@ export function refreshRecords() {
 
 function DecisionBody({ item }: { item: Decision }) {
   return <>
-    <div className="section-heading"><strong>{item.name || leaf(item.path)}</strong><span className={`chip ${['review', 'deferred'].includes(item.state) ? 'warning' : ''}`}>{item.label || '待检查'}</span></div>
-    <p>{item.reason || '未记录原因'}</p><code>{item.path}</code>{item.nfo && <p>已有 NFO · {item.nfo}</p>}
+    <div className="section-heading"><strong>{item.name || leaf(item.path)}</strong>
+      <span className="decision-chips">
+        <span className={`chip ${['review', 'deferred'].includes(item.state) ? 'warning' : ''}`}>{item.label || '待检查'}</span>
+        {item.readonly && <span className="chip warning">只读</span>}
+        {item.manual_plot && <span className="chip">人工简介保护</span>}
+      </span></div>
+    <p>{item.reason || '未记录原因'}</p>
+    {!!item.gaps?.length && <p className="decision-gaps">缺口：{item.gaps.join(' · ')}</p>}
+    {!!item.actions?.length && <p className="decision-actions">预计：{item.actions.join(' · ')}</p>}
+    <code>{item.path}</code>{item.nfo && <p>已有 NFO · {item.nfo}</p>}
   </>;
 }
 
@@ -281,6 +290,8 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
           {scan ? <p className="scan-result-review" role="status">
             {attention.length ? `需关注 ${attention.length} 项：${attentionSummary}` : '没有待检查或暂缓项。'}
           </p> : <p className="scan-result-review" role="status">等待后台扫描结果。</p>}
+          {!!scan?.gap_counts && Object.keys(scan.gap_counts).length > 0 &&
+            <p className="scan-result-review" role="status">缺口分类：{Object.entries(scan.gap_counts).map(([gap, count]) => `${gap} ${count}`).join(' · ')}</p>}
           {(decisions.length > 0 || !!scan?.created_tasks) && <details className="scan-decisions">
             <summary>逐文件判断{decisions.length ? `（${scan?.decisions_total ?? decisions.length}）` : ''}{scan?.created_tasks ? ` · 子任务 ${scan.created_tasks}` : ''}</summary>
             <VirtualDecisions items={decisions} footer={scan?.created_tasks ? <section className="scan-children-inline">
@@ -356,6 +367,7 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
       {!!copySummary.length && <p className="film-note">简介阶段：{copySummary.map(([label, count]) => `${label} ${count}`).join(' · ')}</p>}
       <p>发现 {scan.discovered_files ?? 0} 个视频，创建 {scan.created_tasks ?? 0} 个子任务{scan.skipped_active ? `，跳过 ${scan.skipped_active} 个已在队列中的影片` : ''}</p>
       {!!scan.incremental_counts && <p>智能判断：{Object.entries(scan.incremental_counts).map(([key, value]) => `${INCREMENTAL_LABELS[key] ?? key} ${value}`).join(' · ')}</p>}
+      {!!scan.gap_counts && Object.keys(scan.gap_counts).length > 0 && <p>缺口分类：{Object.entries(scan.gap_counts).map(([gap, value]) => `${gap} ${value}`).join(' · ')}</p>}
       {!!scan.decisions?.length && <Decisions items={scan.decisions} />}
       <div className="task-children-section"><div className="section-heading"><h3>子任务</h3><small>{task.status === 'running' ? '扫描完成后可进入' : '从扫描创建的影片任务'}</small></div>
         <ChildTasks id={task.id} onSelect={onSelect} /></div>

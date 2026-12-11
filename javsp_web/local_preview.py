@@ -204,6 +204,39 @@ def _shared_folder(folder: Path) -> bool:
     return len({movie_file_key(path) for path in videos}) > 1
 
 
+def preview_gap(video: Path | str, *, shared: bool | None = None,
+                writable: bool | None = None) -> dict:
+    """Read-only completeness probe for the film's preview.jpg convention.
+
+    A shared folder never counts one ``preview.jpg`` for several films, and a
+    read-only folder falls back to the per-task cache exactly like generation.
+    Callers that already enumerated the folder may pass both flags.
+    """
+    path = Path(video)
+    folder = path.parent
+    shared = _shared_folder(folder) if shared is None else shared
+    writable = _writable(folder) if writable is None else writable
+    target = folder / PREVIEW_NAME
+    present = False
+    if not shared and target.is_file():
+        try:
+            from .incremental import valid_image
+
+            present = valid_image(target)
+        except (OSError, ValueError):
+            present = False
+    if present:
+        reason = ''
+    elif shared:
+        reason = '同目录多片，preview.jpg 不能共用，预览图按任务生成到本地缓存'
+    elif not writable:
+        reason = '目录只读，预览图生成到本地缓存'
+    else:
+        reason = '缺少 preview.jpg'
+    return {'path': str(target), 'missing': not present, 'shared': shared,
+            'readonly': not writable, 'reason': reason}
+
+
 def output_directory(item: dict, video: Path | None = None) -> Path | None:
     """Return the film's writable output folder; media-library records always use the cache."""
     if str(item.get('id') or '').startswith('media-') or item.get('task_type') == 'media':

@@ -1467,6 +1467,18 @@ def start_task(body: TaskBody, _: dict = Depends(current_user)) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.post("/api/tasks/plan")
+def plan_task(body: TaskBody, _: dict = Depends(current_user)) -> dict:
+    if body.backfill:
+        raise HTTPException(status_code=400, detail="资料回填不适用智能缺口计划")
+    try:
+        from .tasks import plan_smart
+
+        return plan_smart(body.input_directory, body.preset_id, body.input_files)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.post("/api/tasks/completed/clear")
 def clear_completed_task_records(_: dict = Depends(current_user)) -> dict:
     from .tasks import clear_completed_tasks

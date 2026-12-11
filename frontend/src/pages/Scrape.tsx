@@ -68,7 +68,7 @@ function ScrapeTaskRow({ task, focused = false, pinned = false, checked, selecte
               onChange={event => onToggle(task.id, event.target.checked)} aria-label={`选择重试 ${name}`} />
             <span>选择重试</span>
           </label>}
-          <small className="scrape-task-source">{sources[task.source || 'manual'] ?? task.source}{task.task_type === 'scan' ? ' · 扫描' : task.task_type === 'artwork_repair' ? ' · 补图' : ''}{task.preset_name ? ` · ${task.preset_name}` : ''}</small>
+          <small className="scrape-task-source">{sources[task.source || 'manual'] ?? task.source}{task.task_type === 'scan' ? ' · 扫描' : task.task_type === 'artwork_repair' ? ' · 补图' : task.task_type === 'preview' ? ' · 补预览' : ''}{task.preset_name ? ` · ${task.preset_name}` : ''}</small>
           {focused && <span className="chip focus">本次扫描</span>}
           {hasImageProgress && <>
             {images?.cover_status && <span className="scrape-task-stat">封面 {imageLabel(images.cover_status)}</span>}

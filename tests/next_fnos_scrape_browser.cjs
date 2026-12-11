@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
-const { mkdir, mkdtemp, readFile, readdir, rm } = require('node:fs/promises');
+const { copyFile, mkdir, mkdtemp, readFile, readdir, rm } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
@@ -115,9 +115,8 @@ async function checkEmpty(browser, fixture) {
     await page.getByText('暂无刮削任务', { exact: true }).waitFor();
     await page.getByLabel('源路径').fill(path.join(fixture.folder, 'not-mounted'));
     await page.getByRole('button', { name: '智能刮削', exact: true }).click();
-    const focused = page.locator('.scrape-tasks > li[data-focus="true"]');
-    await focused.waitFor();
-    await focused.getByText(/输入路径不存在/).first().waitFor();
+    await page.locator('.smart-plan-modal').getByText(/输入路径不存在/).waitFor();
+    assert.equal(await page.locator('.scrape-tasks > li[data-focus="true"]').count(), 0, 'path failure creates no scan');
     console.log('空状态、未登录、状态及任务请求失败重试、后台路径失败通过');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
@@ -233,28 +232,21 @@ async function verify(browser, fixture, size) {
       const media = path.join(fixture.folder, 'media', 'DEMO-004');
       const nfo = path.join(media, 'DEMO-004.nfo');
       const before = await readFile(nfo);
+      await copyFile(path.join(media, 'poster.jpg'), path.join(media, 'preview.jpg'));
       await source.fill(path.join(media, 'DEMO-004.mp4'));
       assert.equal(await page.getByText('指定文件清单（可选）', { exact: true }).count(), 0);
-      const submitted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks' && response.request().method() === 'POST');
+      let taskPosts = 0;
+      const countTaskPost = request => {
+        if (new URL(request.url()).pathname === '/api/tasks' && request.method() === 'POST') taskPosts += 1;
+      };
+      page.on('request', countTaskPost);
       await page.getByRole('button', { name: '智能刮削', exact: true }).click();
-      const response = await submitted;
-      assert.equal(response.status(), 202);
-      assert.equal(response.request().postDataJSON().skip_scraped, true);
-      assert.equal('input_files' in response.request().postDataJSON(), false);
-      const { tasks: [accepted] } = await response.json();
-      const focused = page.locator('.scrape-tasks > li[data-focus="true"]');
-      await focused.waitFor();
-      assert.equal(await focused.count(), 1);
-      assert.equal(new URL(page.url()).hash, '#/scrape');
-      try { await focused.getByText('智能检查完成，没有需要自动处理的影片：已完成 1。待检查项请查看原因；不会自动覆盖。', { exact: true }).waitFor(); }
-      catch (error) {
-        const current = await page.request.get(new URL(`/api/tasks/${accepted.id}`, fixture.url).href);
-        const task = await current.json();
-        throw new Error(JSON.stringify({ status: task.status, error: task.error, message: task.scan?.message }), { cause: error });
-      }
-      await focused.locator('a.scrape-task-entry').click({ position: { x: 20, y: 18 } });
-      await page.waitForURL(/#\/task\//);
-      await page.locator('.task-detail').getByText('创建 0 个子任务').waitFor();
+      await page.getByRole('button', { name: '全部完整，无需处理', exact: true }).waitFor();
+      assert.match(await page.locator('.smart-plan-modal').innerText(), /需修复\s*0 部/);
+      assert.equal(taskPosts, 0, 'complete film is skipped without submitting a scan');
+      assert.equal(await page.locator('.scrape-tasks > li[data-focus="true"]').count(), 0);
+      await page.getByRole('button', { name: '全部完整，无需处理', exact: true }).click();
+      page.off('request', countTaskPost);
       assert.deepEqual(await readFile(nfo), before);
     }
     assert.deepEqual(errors, []);

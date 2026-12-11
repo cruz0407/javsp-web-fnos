@@ -77,22 +77,32 @@ def run_scan(task: dict) -> None:
     from collections import Counter
     decisions=[];counts=Counter()
     availability_counts = Counter()
-    fields = ('nfo', 'poster', 'fanart', 'stills', 'subtitles')
+    gap_counts = Counter()
+    fields = ('nfo', 'title', 'plot', 'poster', 'fanart', 'stills', 'preview', 'subtitles')
 
     def decision(item):
         counts[item['state']]+=1
         availability = {**(item.get('availability') or {})}
         if item['state'] == 'new':
             availability.setdefault('nfo', False)
+        if 'preview' not in availability and 'preview_missing' in item:
+            availability['preview'] = not item.get('preview_missing')
         if 'subtitles' in item:
             availability['subtitles'] = len(item['subtitles'])
         for field in fields:
             status = 'unknown' if field not in availability else 'present' if availability[field] else 'missing'
             availability_counts[field, status] += 1
+        gaps = list(item.get('gaps') or [])
+        gap_counts.update(gaps)
         if len(decisions) < 200:
             decisions.append({k: item.get(k) for k in ('path', 'name', 'state', 'label', 'reason', 'files')}
-                             | {'availability': availability, 'subtitles': item.get('subtitles', [])})
+                             | {'availability': availability, 'subtitles': item.get('subtitles', []),
+                                'gaps': gaps, 'actions': list(item.get('actions') or []),
+                                'readonly': bool(item.get('readonly')),
+                                'preview_missing': bool(item.get('preview_missing')),
+                                'manual_plot': bool(item.get('manual_plot'))})
         task['scan'].update(incremental_counts=dict(counts), decisions=decisions, decisions_total=sum(counts.values()),
+                            gap_counts=dict(gap_counts),
                             availability_counts={field: {status: availability_counts[field, status]
                                 for status in ('present', 'missing', 'unknown')} for field in fields})
 
