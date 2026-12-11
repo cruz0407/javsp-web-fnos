@@ -63,6 +63,7 @@ from .storage import (
     find_user,
     get_preset,
     get_disabled_built_in_crawlers,
+    get_ffmpeg_settings,
     get_qbittorrent_settings,
     get_cookiecloud_settings,
     get_qbittorrent_management,
@@ -83,6 +84,7 @@ from .storage import (
     save_preset,
     save_qbittorrent_settings,
     save_cookiecloud_settings,
+    save_ffmpeg_settings,
     save_update_settings,
     save_disabled_built_in_crawlers,
     save_downloaders,
@@ -111,10 +113,15 @@ from .movie_copy_api import router as movie_copy_router
 from .channel_health_api import router as channel_health_router
 from . import source_health
 from . import updater
+from . import ffmpeg_hwaccel
 from . import local_preview
 
 
 ensure_seed_data()
+try:
+    ffmpeg_hwaccel.set_mode(get_ffmpeg_settings().get("mode") or None)
+except ValueError:
+    ffmpeg_hwaccel.set_mode(None)
 recover_interrupted_tasks()
 local_preview.start_recovery()
 start_artwork_path_repair()
@@ -393,6 +400,63 @@ class UpdateSettingsBody(BaseModel):
     auto_update: bool = False
     experience_program: bool = False
     check_interval_hours: int = Field(default=24, ge=1, le=168)
+
+
+class FfmpegSettingsBody(BaseModel):
+    mode: str = Field(min_length=1, max_length=32)
+
+
+class FfmpegVerifyBody(BaseModel):
+    mode: str | None = Field(default=None, max_length=32)
+
+
+def _apply_saved_ffmpeg_mode() -> None:
+    saved = get_ffmpeg_settings().get("mode") or None
+    try:
+        ffmpeg_hwaccel.set_mode(saved)
+    except ValueError:
+        ffmpeg_hwaccel.set_mode(None)
+
+
+def _ffmpeg_payload() -> dict:
+    payload = ffmpeg_hwaccel.status()
+    payload["docker"] = IS_DOCKER
+    return payload
+
+
+@app.get("/api/ffmpeg/settings")
+def read_ffmpeg_settings(_: dict = Depends(require_admin)) -> dict:
+    _apply_saved_ffmpeg_mode()
+    return _ffmpeg_payload()
+
+
+@app.put("/api/ffmpeg/settings")
+def write_ffmpeg_settings(body: FfmpegSettingsBody, _: dict = Depends(require_admin)) -> dict:
+    try:
+        mode = ffmpeg_hwaccel.normalize_mode(body.mode)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    save_ffmpeg_settings(mode)
+    ffmpeg_hwaccel.set_mode(mode)
+    return _ffmpeg_payload()
+
+
+@app.post("/api/ffmpeg/verify")
+def verify_ffmpeg_settings(body: FfmpegVerifyBody | None = Body(default=None),
+                           _: dict = Depends(require_admin)) -> dict:
+    saved = get_ffmpeg_settings().get("mode") or ""
+    try:
+        mode = ffmpeg_hwaccel.normalize_mode(
+            body.mode if body and body.mode else saved or ffmpeg_hwaccel.current_mode())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    result = ffmpeg_hwaccel.verify(mode)
+    if not result["ok"] and mode not in {"auto", "none"} and mode == saved:
+        save_ffmpeg_settings("none")
+        ffmpeg_hwaccel.set_mode("none")
+        result["switched_to"] = "none"
+        result["message"] = f'{result["message"]}；已将策略切换为关闭（软件解码）'
+    return result
 
 
 @app.get("/api/runtime")

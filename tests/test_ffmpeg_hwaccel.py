@@ -65,7 +65,7 @@ class DetectionTests(unittest.TestCase):
                              'none')
             unknown = hw.detect(ffmpeg='/ffmpeg', environ={hw.ENV_NAME: 'nvenc'}, force=True)
         self.assertEqual(unknown.name, 'none')
-        self.assertIn('不是有效取值', unknown.reason)
+        self.assertIn('不支持的硬件解码策略', unknown.reason)
         self.assertEqual(recorder.commands, [])
 
     def test_default_is_auto_and_probes_the_first_working_backend(self):

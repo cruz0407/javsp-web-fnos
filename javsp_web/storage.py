@@ -35,6 +35,7 @@ COOKIECLOUD_FILE = DATA_DIR / "cookiecloud.json"
 CUSTOM_CRAWLERS_DIR = DATA_DIR / "crawlers"
 CRAWLER_SETTINGS_FILE = DATA_DIR / "crawler-settings.json"
 UPDATE_SETTINGS_FILE = DATA_DIR / "update-settings.json"
+FFMPEG_SETTINGS_FILE = DATA_DIR / "ffmpeg-settings.json"
 COLLECTION_RULES_FILE = DATA_DIR / "collection-rules.json"
 _lock = threading.RLock()
 
@@ -133,6 +134,24 @@ def get_update_settings() -> dict[str, Any]:
             "last_check_at": str(saved.get("last_check_at") or ""),
             "last_result": saved.get("last_result") if isinstance(saved.get("last_result"), dict) else {},
         }
+
+
+def get_ffmpeg_settings() -> dict[str, Any]:
+    ensure_seed_data()
+    with _lock:
+        saved = _read_json(FFMPEG_SETTINGS_FILE, {})
+        saved = saved if isinstance(saved, dict) else {}
+        return {
+            "mode": str(saved.get("mode") or "").strip().lower(),
+            "updated_at": str(saved.get("updated_at") or ""),
+        }
+
+
+def save_ffmpeg_settings(mode: str) -> dict[str, Any]:
+    ensure_seed_data()
+    with _lock:
+        _write_json(FFMPEG_SETTINGS_FILE, {"mode": str(mode).strip().lower(), "updated_at": now_iso()})
+    return get_ffmpeg_settings()
 
 
 def save_update_settings(settings: dict[str, Any]) -> dict[str, Any]:
