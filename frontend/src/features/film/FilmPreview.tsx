@@ -6,25 +6,29 @@ import { useApi } from '../../query';
 import type { Task } from '../../types';
 import { Button } from '../../ui';
 import {
-  clampPreviewPan, previewFrameCount, previewFrameValue, previewPhase, previewProgress,
-  previewScaleStep, previewWheelScale, type PreviewPoint, type PreviewStatus,
+  clampPreviewPan, previewCanPan, previewFitScale, previewFrameCount, previewFrameValue,
+  previewPhase, previewProgress, previewScaleLabel, previewScaleMax, previewScaleMin,
+  previewScaleStep, previewWheelScale, previewZoomPan,
+  type PreviewPoint, type PreviewSize, type PreviewStatus,
 } from './preview';
 import './film-preview.css';
 
 const GENERATE_LABELS = { missing: '生成预览', failed: '重新生成', ready: '重新生成' } as const;
+const FIT_VIEW = { scale: previewScaleMin, pan: { x: 0, y: 0 } };
 
 export function FilmPreview({ task, refresh, compact = false }: {
   task: Task; refresh?: () => unknown; compact?: boolean;
 }) {
   const headingId = useId();
-  const stage = useRef<HTMLDivElement | null>(null);
+  const viewport = useRef<HTMLDivElement | null>(null);
+  const pointers = useRef(new Map<number, PreviewPoint>());
   const drag = useRef<{ pointerId: number; x: number; y: number; pan: PreviewPoint } | null>(null);
+  const pinch = useRef<{ distance: number; mid: PreviewPoint; scale: number; pan: PreviewPoint } | null>(null);
   const lastPhase = useRef<string | undefined>(undefined);
   const [version, setVersion] = useState(0);
-  const [scale, setScale] = useState(1);
-  const [pan, setPan] = useState<PreviewPoint>({ x: 0, y: 0 });
-  const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
-  const [natural, setNatural] = useState({ width: 0, height: 0 });
+  const [view, setView] = useState(FIT_VIEW);
+  const [stageSize, setStageSize] = useState<PreviewSize>({ width: 0, height: 0 });
+  const [natural, setNatural] = useState<PreviewSize>({ width: 0, height: 0 });
   const [imageLoading, setImageLoading] = useState(true);
   const [imageFailed, setImageFailed] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -35,7 +39,9 @@ export function FilmPreview({ task, refresh, compact = false }: {
     columns: task.preview_columns, error: task.preview_error, stage: task.preview_stage,
   };
   const phase = previewPhase(current.status);
-  const zoomed = scale > 1;
+  const { scale, pan } = view;
+  const canPan = previewCanPan(scale, stageSize, natural);
+  const fit = previewFitScale(stageSize, natural);
   const generate = useMutation({
     mutationFn: () => post<{ status: string }>(`${taskUrl(task.id)}/preview`),
     onSuccess: () => {
@@ -61,26 +67,30 @@ export function FilmPreview({ task, refresh, compact = false }: {
     lastPhase.current = phase;
   }, [phase, refresh]);
 
-  // Leaving the ready state must not keep stale zoom geometry for the next image.
+  // A new sheet or a new state always starts fitted, never with another image's pan.
   useEffect(() => {
-    if (phase === 'ready') return;
-    setScale(1);
-    setPan({ x: 0, y: 0 });
+    setView(FIT_VIEW);
     setImageFailed(false);
-  }, [phase]);
+  }, [phase, version]);
+
+  // Container resize keeps the fitted sheet fitted and the pan inside its bounds.
+  useEffect(() => {
+    setView(value => {
+      const next = clampPreviewPan(value.pan, value.scale, stageSize, natural);
+      return next === value.pan ? value : { ...value, pan: next };
+    });
+  }, [stageSize.width, stageSize.height, natural.width, natural.height, view.scale]);
 
   useEffect(() => {
-    setPan(value => clampPreviewPan(value, scale, stageSize, natural));
-  }, [scale, stageSize.width, stageSize.height, natural.width, natural.height]);
-
-  useEffect(() => {
-    if (zoomed && stage.current) stage.current.scrollTop = 0;
-  }, [zoomed]);
-
-  useEffect(() => {
-    const element = stage.current;
+    const element = viewport.current;
     if (!element || phase !== 'ready' || imageFailed) return;
-    const measure = () => setStageSize({ width: element.clientWidth, height: element.clientHeight });
+    const measure = () => {
+      const style = getComputedStyle(element);
+      setStageSize({
+        width: element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+        height: element.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
+      });
+    };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
@@ -89,24 +99,46 @@ export function FilmPreview({ task, refresh, compact = false }: {
   }, [phase, imageFailed, version]);
 
   useEffect(() => {
-    const element = stage.current;
+    const element = viewport.current;
     if (!element || phase !== 'ready' || imageFailed) return;
     // React's wheel listener is passive at the root; prevent page scroll here.
     function zoom(event: WheelEvent) {
       event.preventDefault();
-      setScale(value => previewWheelScale(value, event.deltaY));
+      const bounds = element!.getBoundingClientRect();
+      const point = {
+        x: event.clientX - (bounds.left + bounds.width / 2),
+        y: event.clientY - (bounds.top + bounds.height / 2),
+      };
+      setView(value => {
+        const next = previewWheelScale(value.scale, event.deltaY);
+        return { scale: next, pan: previewZoomPan(value.pan, value.scale, next, point, stageSize, natural) };
+      });
     }
     element.addEventListener('wheel', zoom, { passive: false });
     return () => element.removeEventListener('wheel', zoom);
-  }, [phase, imageFailed, version]);
+  }, [phase, imageFailed, version, stageSize.width, stageSize.height, natural.width, natural.height]);
+
+  useEffect(() => () => {
+    pointers.current.clear();
+    drag.current = null;
+    pinch.current = null;
+  }, []);
 
   function zoomBy(direction: -1 | 1) {
-    setScale(value => previewScaleStep(value, direction));
+    setView(value => {
+      const next = previewScaleStep(value.scale, direction);
+      return { scale: next, pan: previewZoomPan(value.pan, value.scale, next, { x: 0, y: 0 }, stageSize, natural) };
+    });
   }
 
   function resetZoom() {
-    setScale(1);
-    setPan({ x: 0, y: 0 });
+    setView(FIT_VIEW);
+  }
+
+  function toggleZoom() {
+    setView(value => value.scale > previewScaleMin
+      ? FIT_VIEW
+      : { scale: 2, pan: previewZoomPan(value.pan, value.scale, 2, { x: 0, y: 0 }, stageSize, natural) });
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLElement>) {
@@ -123,27 +155,74 @@ export function FilmPreview({ task, refresh, compact = false }: {
     }
   }
 
+  function stagePoint(clientX: number, clientY: number): PreviewPoint {
+    const bounds = viewport.current?.getBoundingClientRect();
+    if (!bounds) return { x: 0, y: 0 };
+    return { x: clientX - (bounds.left + bounds.width / 2), y: clientY - (bounds.top + bounds.height / 2) };
+  }
+
   function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
-    if (scale <= 1 || event.button !== 0) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const element = viewport.current;
+    if (!element) return;
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    element.setPointerCapture(event.pointerId);
+    if (pointers.current.size >= 2) {
+      const [first, second] = [...pointers.current.values()];
+      pinch.current = {
+        distance: Math.hypot(first.x - second.x, first.y - second.y),
+        mid: stagePoint((first.x + second.x) / 2, (first.y + second.y) / 2),
+        scale, pan,
+      };
+      drag.current = null;
+      setDragging(false);
+      return;
+    }
+    if (!canPan) return;
     drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, pan };
-    event.currentTarget.setPointerCapture(event.pointerId);
     setDragging(true);
   }
 
   function onPointerMove(event: React.PointerEvent<HTMLDivElement>) {
-    const active = drag.current;
-    if (!active || active.pointerId !== event.pointerId) return;
-    const next = clampPreviewPan({
-      x: active.pan.x + event.clientX - active.x,
-      y: active.pan.y + event.clientY - active.y,
-    }, scale, stageSize, natural);
-    setPan(next);
+    if (!pointers.current.has(event.pointerId)) return;
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const active = pinch.current;
+    if (active && pointers.current.size >= 2) {
+      const [first, second] = [...pointers.current.values()];
+      const distance = Math.hypot(first.x - second.x, first.y - second.y);
+      if (!(active.distance > 0) || !(distance > 0)) return;
+      const nextScale = Math.min(previewScaleMax,
+        Math.max(previewScaleMin, active.scale * distance / active.distance));
+      const mid = stagePoint((first.x + second.x) / 2, (first.y + second.y) / 2);
+      const image = {
+        x: (active.mid.x - active.pan.x) / active.scale,
+        y: (active.mid.y - active.pan.y) / active.scale,
+      };
+      setView({
+        scale: nextScale,
+        pan: clampPreviewPan({ x: mid.x - image.x * nextScale, y: mid.y - image.y * nextScale },
+          nextScale, stageSize, natural),
+      });
+      return;
+    }
+    const moving = drag.current;
+    if (!moving || moving.pointerId !== event.pointerId) return;
+    setView(value => ({
+      ...value,
+      pan: clampPreviewPan({
+        x: moving.pan.x + event.clientX - moving.x,
+        y: moving.pan.y + event.clientY - moving.y,
+      }, value.scale, stageSize, natural),
+    }));
   }
 
-  function endDrag(event: React.PointerEvent<HTMLDivElement>) {
-    if (drag.current?.pointerId !== event.pointerId) return;
-    drag.current = null;
-    setDragging(false);
+  function endPointer(event: React.PointerEvent<HTMLDivElement>) {
+    pointers.current.delete(event.pointerId);
+    if (pointers.current.size < 2) pinch.current = null;
+    if (drag.current?.pointerId === event.pointerId) {
+      drag.current = null;
+      setDragging(false);
+    }
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
@@ -153,35 +232,27 @@ export function FilmPreview({ task, refresh, compact = false }: {
   const done = Math.min(previewFrameValue(current.frames_done), total);
   const imageUrl = `${taskUrl(task.id)}/preview?v=${encodeURIComponent(task.updated_at || task.finished_at || '')}-${version}`;
   const generateError = generate.isError ? errorMessage(generate.error) : '';
+  const imageSize = fit > 0 ? { width: fit * natural.width, height: fit * natural.height } : undefined;
   return <section className={`film-preview${compact ? ' is-compact' : ''}`} aria-labelledby={headingId}
     data-preview-phase={phase} aria-keyshortcuts="+ - 0" onKeyDown={onKeyDown}>
     <div className="film-preview-head">
       <div>
         <h2 id={headingId}>影片预览</h2>
-        <p>{compact ? '40 帧拼图，用于快速确认影片内容；抽帧完成后自动显示。' : '从影片按时间轴抽取 40 帧拼图。可缩放、拖动查看细节，隐私模式下同样模糊。'}</p>
+        {phase === 'ready' && <p>滚轮或双指缩放，放大后拖动；双击切换适应 / 2×。</p>}
       </div>
       <div className="film-preview-actions">
-        {phase === 'ready' && !imageFailed && <>
-          <Button onClick={() => zoomBy(-1)} disabled={scale <= 1} aria-label="缩小预览" title="缩小（-）">
-            <ZoomOut size={16} aria-hidden />
-          </Button>
-          <span className="film-preview-zoom" aria-live="polite">{Math.round(scale * 100)}%</span>
-          <Button onClick={() => zoomBy(1)} disabled={scale >= 4} aria-label="放大预览" title="放大（+）">
-            <ZoomIn size={16} aria-hidden />
-          </Button>
-          <Button onClick={resetZoom} disabled={scale <= 1} title="重置缩放（0）">
-            <RotateCcw size={15} aria-hidden />重置
-          </Button>
-        </>}
-        {(phase === 'ready' || phase === 'failed') && <Button disabled={generate.isPending}
-          onClick={() => generate.mutate()}>
-          <RefreshCw size={15} aria-hidden />{generate.isPending ? '正在提交…' : GENERATE_LABELS[phase]}
+        {(phase === 'ready' || phase === 'failed') && <Button className="film-preview-regenerate"
+          disabled={generate.isPending} onClick={() => generate.mutate()}>
+          <RefreshCw className={generate.isPending ? 'is-spinning' : undefined} size={15} aria-hidden />
+          {generate.isPending ? '正在提交…' : GENERATE_LABELS[phase]}
         </Button>}
       </div>
     </div>
-    {phase === 'running' && <div className="film-preview-progress" role="status" aria-live="polite">
-      <div className="film-preview-progress-text"><span>{previewProgress(current)}</span></div>
-      <div className="film-preview-bar" aria-hidden><span style={{ width: `${total ? Math.min(100, done / total * 100) : 0}%` }} /></div>
+    {phase === 'running' && <div className="film-preview-stage is-pending" role="status" aria-live="polite">
+      <div className="film-preview-progress">
+        <div className="film-preview-progress-text"><span>{previewProgress(current)}</span></div>
+        <div className="film-preview-bar" aria-hidden><span style={{ width: `${total ? Math.min(100, done / total * 100) : 0}%` }} /></div>
+      </div>
     </div>}
     {phase === 'missing' && <div className="film-preview-message">
       <div><strong>尚未生成预览</strong><p>生成后显示 40 帧拼图；不会修改影片文件。</p></div>
@@ -197,20 +268,44 @@ export function FilmPreview({ task, refresh, compact = false }: {
       <Button onClick={() => { setImageFailed(false); setImageLoading(true); setVersion(value => value + 1); }}>
         <RefreshCw size={15} aria-hidden />重试加载
       </Button>
-    </div> : <div ref={stage}
-      className={`film-preview-stage${zoomed ? ' is-zoomed' : ''}${dragging ? ' is-dragging' : ''}`}
-      tabIndex={0} role="group" aria-label="影片预览拼图，可缩放和拖动"
-      style={{ touchAction: zoomed ? 'none' : 'auto' }}
-      onPointerDown={onPointerDown} onPointerMove={onPointerMove}
-      onPointerUp={endDrag} onPointerCancel={endDrag}>
-      {imageLoading && <span className="film-preview-loading" role="status">正在加载预览…</span>}
-      <img src={imageUrl} alt={`${task.name || task.title || '影片'} 40 帧预览拼图`} draggable={false}
-        style={{ transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${scale})` }}
-        onLoad={event => {
-          setImageLoading(false);
-          setNatural({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight });
-        }}
-        onError={() => { setImageLoading(false); setImageFailed(true); }} />
+    </div> : <div className="film-preview-stage">
+      <div ref={viewport} tabIndex={0} role="group" aria-label="影片预览拼图，可缩放；放大后可拖动"
+        title="双击切换适应 / 2×" data-fit={canPan ? 'pannable' : 'fit'}
+        className={`film-preview-viewport${canPan ? ' is-pannable' : ''}${dragging ? ' is-dragging' : ''}`}
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove}
+        onPointerUp={endPointer} onPointerCancel={endPointer} onDoubleClick={toggleZoom}>
+        {imageLoading && <span className="film-preview-loading" role="status">正在加载预览…</span>}
+        <img src={imageUrl} alt={`${task.name || task.title || '影片'} 40 帧预览拼图`} draggable={false}
+          style={{
+            ...(imageSize ?? {}),
+            transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${scale})`,
+            visibility: imageSize ? 'visible' : 'hidden',
+          }}
+          onLoad={event => {
+            setImageLoading(false);
+            setNatural({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight });
+          }}
+          onError={() => { setImageLoading(false); setImageFailed(true); }} />
+      </div>
+      <div className="film-preview-toolbar" onPointerDown={event => event.stopPropagation()}
+        onDoubleClick={event => event.stopPropagation()} role="toolbar" aria-label="预览缩放">
+        <Button className="film-preview-tool" onClick={() => zoomBy(-1)} disabled={scale <= previewScaleMin}
+          aria-label="缩小预览" title="缩小（-）">
+          <ZoomOut size={16} aria-hidden />
+        </Button>
+        <span className="film-preview-zoom" aria-live="polite" aria-label={`预览倍率 ${previewScaleLabel(scale)}`}>
+          {previewScaleLabel(scale)}
+        </span>
+        <Button className="film-preview-tool" onClick={() => zoomBy(1)} disabled={scale >= previewScaleMax}
+          aria-label="放大预览" title="放大（+）">
+          <ZoomIn size={16} aria-hidden />
+        </Button>
+        <span className="film-preview-toolbar-divider" aria-hidden />
+        <Button className="film-preview-tool film-preview-reset" onClick={resetZoom} disabled={scale <= previewScaleMin}
+          title="重置为适应（0）">
+          <RotateCcw size={15} aria-hidden />重置
+        </Button>
+      </div>
     </div>)}
     {generateError && <p className="error-text" role="alert">{generateError}</p>}
   </section>;

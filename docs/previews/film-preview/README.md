@@ -3,7 +3,7 @@
 - 合并基线：`b06a9c6`（main），后端 `feat/film-preview-backend`，前端 `feat/film-preview-ui`。
 - 契约：`POST /api/tasks/{id}/preview` 返回 202；`GET /api/tasks/{id}/preview/status` 返回 `status/frames_done/frames_total/columns/error/stage`；`GET /api/tasks/{id}/preview` 返回 JPEG；任务详情附带 `preview_status/frames_done/frames_total/preview_columns/preview_error/preview_stage`。
 - 状态取值：`missing`（从未生成或缓存失效）、`pending`/`running`（排队、抽帧、合成）、`done`（完成）、`failed`（失败并带原因）。前端按 `missing|running|ready|failed` 四态渲染；`pending` 只在真实作业排队时出现，不再把从未生成的预览当成永久排队。
-- 预览图由后端生成整张 JPEG（档案信息头 + 40 帧时间戳）。默认 4×10 为 1280×1932，2×20 为 640×3732；前端不画信息区、不假设列数或固定尺寸，按图片天然宽高比适配容器宽度；高度受限时可滚动，放大后鼠标/触控拖动、滚轮缩放、键盘 `+`/`-`/`0` 缩放复位，拖动边界按实际渲染尺寸收敛。
+- 预览图由后端生成整张 JPEG（档案信息头 + 40 帧时间戳）。默认 4×10 为 1280×1932，2×20 为 640×3732；前端不画信息区、不假设列数或固定尺寸。2026-12-12 起默认适应容器（完整图片可见、预览卡内不滚动），相对倍率缩放、指针中心滚轮缩放、放大后拖动；交互修正见 [`../film-preview-ux/README.md`](../film-preview-ux/README.md)。
 - 影片详情：预览位于剧照与简介之间；「影片文案」从简介下方移入「管理与诊断」，抓取、翻译预览、勾选保存简介功能不变。
 - 工作台任务详情：预览独立加载与轮询，显示 `frames_done/frames_total`，完成后刷新任务；失败显示后端原因并可重试，不阻塞剧照、来源、日志等内容。
 - 隐私模式对整张预览图应用与剧照一致的模糊。

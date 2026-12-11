@@ -95,7 +95,7 @@ async function generatePreview(page, id, columns) {
 
 async function waitForPreviewImage(page) {
   await page.waitForFunction(() => {
-    const image = document.querySelector('.film-preview-stage img');
+    const image = document.querySelector('.film-preview-viewport img');
     return Boolean(image && image.complete && image.naturalWidth > 0);
   }, null, { timeout: 30000 });
 }
@@ -103,24 +103,42 @@ async function waitForPreviewImage(page) {
 async function previewBox(page) {
   return page.evaluate(() => {
     const stage = document.querySelector('.film-preview-stage');
-    const image = stage?.querySelector('img');
+    const viewport = stage?.querySelector('.film-preview-viewport');
+    const image = viewport?.querySelector('img');
+    const toolbar = stage?.querySelector('.film-preview-toolbar');
     const preview = document.querySelector('.film-preview');
     const summary = document.querySelector('#film-summary');
-    if (!stage || !image) return null;
-    const bounds = stage.getBoundingClientRect();
-    const imageBounds = image.getBoundingClientRect();
-    const scale = Number(document.querySelector('.film-preview-zoom')?.textContent?.replace('%', '') || 100) / 100;
+    if (!stage || !viewport || !image || !toolbar) return null;
+    const rect = element => {
+      const bounds = element.getBoundingClientRect();
+      return {
+        x: Number(bounds.x.toFixed(2)), y: Number(bounds.y.toFixed(2)),
+        w: Number(bounds.width.toFixed(2)), h: Number(bounds.height.toFixed(2)),
+      };
+    };
+    const text = document.querySelector('.film-preview-zoom')?.textContent?.trim() || '';
+    const scale = text === '适应' ? 1 : Number(text.replace('%', '')) / 100;
     const translate = /translate3d\((-?[\d.]+)px, (-?[\d.]+)px/.exec(image.style.transform);
+    const viewportStyle = getComputedStyle(viewport);
+    const padX = (parseFloat(viewportStyle.paddingLeft) || 0) + (parseFloat(viewportStyle.paddingRight) || 0);
+    const padY = (parseFloat(viewportStyle.paddingTop) || 0) + (parseFloat(viewportStyle.paddingBottom) || 0);
     return {
       phase: preview?.dataset.previewPhase,
       stage: {
-        w: Number(bounds.width.toFixed(2)), h: Number(bounds.height.toFixed(2)),
-        clientWidth: stage.clientWidth, clientHeight: stage.clientHeight,
-        scrollHeight: stage.scrollHeight, overflow: getComputedStyle(stage).overflow,
+        ...rect(stage), clientWidth: stage.clientWidth, clientHeight: stage.clientHeight,
+        scrollWidth: stage.scrollWidth, scrollHeight: stage.scrollHeight, overflow: getComputedStyle(stage).overflow,
       },
-      image: { w: Number(imageBounds.width.toFixed(2)), h: Number(imageBounds.height.toFixed(2)),
-        natural: [image.naturalWidth, image.naturalHeight] },
-      scale, pan: translate ? { x: Number(translate[1]), y: Number(translate[2]) } : { x: 0, y: 0 },
+      viewport: {
+        ...rect(viewport), clientWidth: viewport.clientWidth, clientHeight: viewport.clientHeight,
+        scrollWidth: viewport.scrollWidth, scrollHeight: viewport.scrollHeight,
+        offsetWidth: viewport.offsetWidth, offsetHeight: viewport.offsetHeight,
+        contentWidth: viewport.clientWidth - padX, contentHeight: viewport.clientHeight - padY,
+        overflow: viewportStyle.overflow, fit: viewport.dataset.fit,
+      },
+      toolbar: { ...rect(toolbar), text: toolbar.innerText.replace(/\s+/g, ' ').trim() },
+      image: { ...rect(image), natural: [image.naturalWidth, image.naturalHeight] },
+      label: text, scale,
+      pan: translate ? { x: Number(translate[1]), y: Number(translate[2]) } : { x: 0, y: 0 },
       filter: getComputedStyle(image).filter,
       previewBeforeSummary: preview && summary
         ? Boolean(preview.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING) : false,
@@ -128,15 +146,22 @@ async function previewBox(page) {
   });
 }
 
+function panLimit(box) {
+  return {
+    x: Math.max(0, (box.image.w - box.viewport.contentWidth) / 2),
+    y: Math.max(0, (box.image.h - box.viewport.contentHeight) / 2),
+  };
+}
+
 async function dragStage(page, xDirection, yDirection) {
-  const stage = page.locator('.film-preview-stage');
+  const stage = page.locator('.film-preview-viewport');
   await stage.scrollIntoViewIfNeeded();
   const box = await stage.boundingBox();
   const viewport = page.viewportSize();
   const x = box.x + box.width / 2;
   const y = Math.max(box.y + 30, Math.min(box.y + box.height - 30, Math.min(box.y + 200, viewport.height - 60)));
-  const dx = Math.min(360, box.width * 0.34) * xDirection;
-  const dy = Math.min(160, box.height * 0.34) * yDirection;
+  const dx = Math.min(360, box.width * 0.4) * xDirection;
+  const dy = Math.min(160, box.height * 0.35) * yDirection;
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + dx, y + dy, { steps: 6 });
@@ -187,9 +212,15 @@ async function verifyFilmReady(browser, live, size, viewport, records, fresh) {
     assert.equal(ready.phase, 'ready', `${size}: the completed real job renders the ready state`);
     assert.equal(await page.locator('.film-preview-progress').count(), 0, `${size}: progress clears when the JPEG is ready`);
     assert.ok(requests.images >= 1, `${size}: the ready state fetches the real JPEG`);
-    assert.ok(Math.abs(ready.image.w - ready.stage.clientWidth) < 1, `${size}: the long sheet fits the stage width by default`);
-    assert.ok(ready.stage.scrollHeight > ready.stage.clientHeight, `${size}: the long sheet scrolls inside the bounded stage`);
-    assert.equal(ready.stage.overflow, 'auto', `${size}: default state scrolls the column`);
+    assert.equal(ready.label, '适应', `${size}: default is fit container, not a fake pixel 100%`);
+    assert.ok(ready.image.w <= ready.viewport.contentWidth + 1 && ready.image.h <= ready.viewport.contentHeight + 1,
+      `${size}: the whole real sheet is inside the viewport`);
+    assert.ok(Math.abs(ready.image.w - ready.viewport.contentWidth) < 1
+      || Math.abs(ready.image.h - ready.viewport.contentHeight) < 1, `${size}: the real sheet fills one fitted axis`);
+    assert.equal(ready.stage.overflow, 'hidden', `${size}: the preview card never scrolls`);
+    assert.equal(ready.viewport.overflow, 'hidden', `${size}: the viewport never scrolls`);
+    assert.equal(ready.viewport.offsetWidth, ready.viewport.clientWidth, `${size}: no inner scrollbar width`);
+    assert.equal(ready.viewport.offsetHeight, ready.viewport.clientHeight, `${size}: no inner scrollbar height`);
     assert.equal(ready.previewBeforeSummary, true, `${size}: preview sits above the summary`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width, `${size}: default preview does not overflow the page`);
     const done = await waitStatus(page, 'preview-real', body => body.status === 'done');
@@ -204,11 +235,11 @@ async function verifyFilmReady(browser, live, size, viewport, records, fresh) {
     await page.getByRole('button', { name: '放大预览' }).click();
     await page.waitForFunction(() => document.querySelector('.film-preview-zoom')?.textContent === '125%');
     const zoomed = await previewBox(page);
-    assert.equal(zoomed.stage.overflow, 'hidden', `${size}: zoom locks the stage to pan gestures`);
-    assert.ok(zoomed.image.w > zoomed.stage.clientWidth, `${size}: zoom enlarges the sheet`);
+    assert.equal(zoomed.stage.overflow, 'hidden', `${size}: zoom keeps the card non-scrolling`);
+    assert.ok(zoomed.image.w > ready.image.w + 1, `${size}: zoom enlarges the fitted sheet`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width, `${size}: zoom does not widen the page`);
 
-    const expectedX = (zoomed.stage.clientWidth * 0.25) / 2;
+    const expectedX = panLimit(zoomed).x;
     await dragStage(page, -1, -1);
     let draggedLeft = await previewBox(page);
     for (let attempt = 0; attempt < 20 && Math.abs(draggedLeft.pan.x + expectedX) >= 1.5; attempt++) {
@@ -216,7 +247,8 @@ async function verifyFilmReady(browser, live, size, viewport, records, fresh) {
       await page.waitForTimeout(50);
     }
     assert.ok(Math.abs(draggedLeft.pan.x + expectedX) < 1.5, `${size}: horizontal drag clamps to the real sheet edge`);
-    assert.ok(draggedLeft.pan.y < 0, `${size}: vertical drag pans the tall real sheet`);
+    assert.ok(draggedLeft.pan.y <= 0, `${size}: vertical drag pans the tall real sheet`);
+    assert.ok(Math.abs(draggedLeft.pan.y + panLimit(zoomed).y) < 1.5, `${size}: vertical drag clamps to the real sheet edge`);
     await dragStage(page, 1, 1);
     const draggedRight = await previewBox(page);
     assert.ok(Math.abs(draggedRight.pan.x - expectedX) < 1.5, `${size}: the opposite edge uses the same bound`);
@@ -224,21 +256,22 @@ async function verifyFilmReady(browser, live, size, viewport, records, fresh) {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width, `${size}: dragging does not widen the page`);
     await shot(page, `${size}-film-preview-zoom.png`);
 
-    await page.locator('.film-preview-stage').focus();
+    await page.locator('.film-preview-viewport').focus();
     await page.keyboard.press('+');
     await page.waitForFunction(() => document.querySelector('.film-preview-zoom')?.textContent === '150%');
     await page.keyboard.press('0');
-    await page.waitForFunction(() => document.querySelector('.film-preview-zoom')?.textContent === '100%');
+    await page.waitForFunction(() => document.querySelector('.film-preview-zoom')?.textContent === '适应');
     const reset = await previewBox(page);
     assert.deepEqual(reset.pan, { x: 0, y: 0 }, `${size}: keyboard reset recenters the sheet`);
 
-    const stage = page.locator('.film-preview-stage');
+    const stage = page.locator('.film-preview-viewport');
+    await stage.scrollIntoViewIfNeeded();
     const bounds = await stage.boundingBox();
-    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + Math.min(bounds.height / 2, 160));
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2 - Math.min(120, bounds.height * 0.25));
     await page.mouse.wheel(0, -320);
-    await page.waitForFunction(() => Number(document.querySelector('.film-preview-zoom')?.textContent?.replace('%', '') || 100) > 100);
+    await page.waitForFunction(() => document.querySelector('.film-preview-zoom')?.textContent !== '适应');
     await page.getByRole('button', { name: '重置', exact: true }).click();
-    await page.waitForFunction(() => document.querySelector('.film-preview-zoom')?.textContent === '100%');
+    await page.waitForFunction(() => document.querySelector('.film-preview-zoom')?.textContent === '适应');
 
     const privacy = page.locator(size === 'desktop' ? '.sidebar .privacy-toggle input' : '.mobile-header .privacy-toggle input');
     await privacy.check();
@@ -256,21 +289,25 @@ async function verifyFilmReady(browser, live, size, viewport, records, fresh) {
     await page.getByRole('heading', { name: '真实预览联调', exact: true }).waitFor();
     await waitForPreviewImage(page);
     await page.waitForFunction(([width, height]) => {
-      const image = document.querySelector('.film-preview-stage img');
+      const image = document.querySelector('.film-preview-viewport img');
       return image?.naturalWidth === width && image?.naturalHeight === height;
     }, twoColumns, { timeout: 20000 });
     const narrow = await previewBox(page);
     assert.deepEqual(narrow.image.natural, twoColumns, `${size}: the UI loads the real 2x20 sheet`);
-    assert.ok(Math.abs(narrow.image.w - narrow.stage.clientWidth) < 1, `${size}: 2-column sheet still fits the width`);
-    assert.ok(narrow.stage.scrollHeight > narrow.stage.clientHeight, `${size}: 2-column sheet scrolls`);
+    assert.equal(narrow.label, '适应', `${size}: 2-column sheet also starts fitted`);
+    assert.ok(narrow.image.w <= narrow.viewport.contentWidth + 1 && narrow.image.h <= narrow.viewport.contentHeight + 1,
+      `${size}: whole 2-column sheet stays visible`);
+    assert.equal(narrow.viewport.offsetWidth, narrow.viewport.clientWidth, `${size}: 2-column sheet has no inner scrollbar`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width, `${size}: 2-column sheet does not overflow the page`);
     await page.getByRole('button', { name: '放大预览' }).click();
     await page.waitForFunction(() => document.querySelector('.film-preview-zoom')?.textContent === '125%');
     const narrowZoomed = await previewBox(page);
     await dragStage(page, 1, 1);
     const narrowRight = await previewBox(page);
-    assert.ok(Math.abs(narrowRight.pan.x - (narrowZoomed.stage.clientWidth * 0.25) / 2) < 1.5,
-      `${size}: 2-column drag boundary follows the real 640px sheet`);
+    assert.ok(Math.abs(narrowRight.pan.x - panLimit(narrowZoomed).x) < 1.5,
+      `${size}: 2-column horizontal drag boundary follows the real 640px sheet`);
+    assert.ok(Math.abs(narrowRight.pan.y - panLimit(narrowZoomed).y) < 1.5,
+      `${size}: 2-column vertical drag boundary follows the real 40-frame sheet`);
     await page.getByRole('button', { name: '重置', exact: true }).click();
     await shot(page, `${size}-film-preview-2col.png`);
 

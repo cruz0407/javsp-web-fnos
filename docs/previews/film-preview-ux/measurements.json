@@ -1,0 +1,1185 @@
+[
+  {
+    "size": "desktop",
+    "filmReady": {
+      "ready": {
+        "stage": {
+          "x": 262,
+          "y": 881.19,
+          "w": 1064,
+          "h": 576,
+          "clientWidth": 1062,
+          "clientHeight": 574,
+          "scrollWidth": 1062,
+          "scrollHeight": 574,
+          "overflow": "hidden",
+          "offsetWidth": 1064,
+          "offsetHeight": 576,
+          "borders": [
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "viewport": {
+          "x": 263,
+          "y": 882.19,
+          "w": 1062,
+          "h": 528,
+          "clientWidth": 1062,
+          "clientHeight": 528,
+          "scrollWidth": 1062,
+          "scrollHeight": 528,
+          "offsetWidth": 1062,
+          "offsetHeight": 528,
+          "contentWidth": 1046,
+          "contentHeight": 512,
+          "overflow": "hidden",
+          "touchAction": "none",
+          "fit": "fit"
+        },
+        "toolbar": {
+          "x": 263,
+          "y": 1410.19,
+          "w": 1062,
+          "h": 46,
+          "text": "适应 重置"
+        },
+        "image": {
+          "x": 624.39,
+          "y": 890.19,
+          "w": 339.2,
+          "h": 512,
+          "natural": [
+            1280,
+            1932
+          ],
+          "styleWidth": "339.213px",
+          "styleHeight": "512px"
+        },
+        "scale": 1,
+        "label": "适应",
+        "pan": {
+          "x": 0,
+          "y": 0
+        },
+        "filter": "none",
+        "buttons": [
+          "缩小预览",
+          "放大预览",
+          "重置"
+        ],
+        "disabled": [
+          true,
+          false,
+          true
+        ],
+        "regenerate": "重新生成",
+        "regenerateInHead": true,
+        "regenerateInToolbar": false,
+        "hint": "滚轮或双指缩放，放大后拖动；双击切换适应 / 2×。",
+        "previewBeforeSummary": true,
+        "documentScrollWidth": 1440,
+        "pageY": 0
+      },
+      "zoomed": {
+        "stage": {
+          "x": 262,
+          "y": 191.19,
+          "w": 1064,
+          "h": 576,
+          "clientWidth": 1062,
+          "clientHeight": 574,
+          "scrollWidth": 1062,
+          "scrollHeight": 574,
+          "overflow": "hidden",
+          "offsetWidth": 1064,
+          "offsetHeight": 576,
+          "borders": [
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "viewport": {
+          "x": 263,
+          "y": 192.19,
+          "w": 1062,
+          "h": 528,
+          "clientWidth": 1062,
+          "clientHeight": 528,
+          "scrollWidth": 1062,
+          "scrollHeight": 584,
+          "offsetWidth": 1062,
+          "offsetHeight": 528,
+          "contentWidth": 1046,
+          "contentHeight": 512,
+          "overflow": "hidden",
+          "touchAction": "none",
+          "fit": "pannable"
+        },
+        "toolbar": {
+          "x": 263,
+          "y": 720.19,
+          "w": 1062,
+          "h": 46,
+          "text": "125% 重置"
+        },
+        "image": {
+          "x": 581.99,
+          "y": 136.19,
+          "w": 424,
+          "h": 640,
+          "natural": [
+            1280,
+            1932
+          ],
+          "styleWidth": "339.213px",
+          "styleHeight": "512px"
+        },
+        "scale": 1.25,
+        "label": "125%",
+        "pan": {
+          "x": 0,
+          "y": 0
+        },
+        "filter": "none",
+        "buttons": [
+          "缩小预览",
+          "放大预览",
+          "重置"
+        ],
+        "disabled": [
+          false,
+          false,
+          false
+        ],
+        "regenerate": "重新生成",
+        "regenerateInHead": true,
+        "regenerateInToolbar": false,
+        "hint": "滚轮或双指缩放，放大后拖动；双击切换适应 / 2×。",
+        "previewBeforeSummary": true,
+        "documentScrollWidth": 1440,
+        "pageY": 690
+      },
+      "draggedLeft": {
+        "stage": {
+          "x": 262,
+          "y": 191.19,
+          "w": 1064,
+          "h": 576,
+          "clientWidth": 1062,
+          "clientHeight": 574,
+          "scrollWidth": 1062,
+          "scrollHeight": 574,
+          "overflow": "hidden",
+          "offsetWidth": 1064,
+          "offsetHeight": 576,
+          "borders": [
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "viewport": {
+          "x": 263,
+          "y": 192.19,
+          "w": 1062,
+          "h": 528,
+          "clientWidth": 1062,
+          "clientHeight": 528,
+          "scrollWidth": 1062,
+          "scrollHeight": 528,
+          "offsetWidth": 1062,
+          "offsetHeight": 528,
+          "contentWidth": 1046,
+          "contentHeight": 512,
+          "overflow": "hidden",
+          "touchAction": "none",
+          "fit": "pannable"
+        },
+        "toolbar": {
+          "x": 263,
+          "y": 720.19,
+          "w": 1062,
+          "h": 46,
+          "text": "125% 重置"
+        },
+        "image": {
+          "x": 581.99,
+          "y": 72.19,
+          "w": 424,
+          "h": 640,
+          "natural": [
+            1280,
+            1932
+          ],
+          "styleWidth": "339.213px",
+          "styleHeight": "512px"
+        },
+        "scale": 1.25,
+        "label": "125%",
+        "pan": {
+          "x": 0,
+          "y": -64
+        },
+        "filter": "none",
+        "buttons": [
+          "缩小预览",
+          "放大预览",
+          "重置"
+        ],
+        "disabled": [
+          false,
+          false,
+          false
+        ],
+        "regenerate": "重新生成",
+        "regenerateInHead": true,
+        "regenerateInToolbar": false,
+        "hint": "滚轮或双指缩放，放大后拖动；双击切换适应 / 2×。",
+        "previewBeforeSummary": true,
+        "documentScrollWidth": 1440,
+        "pageY": 690
+      },
+      "draggedRight": {
+        "stage": {
+          "x": 262,
+          "y": 191.19,
+          "w": 1064,
+          "h": 576,
+          "clientWidth": 1062,
+          "clientHeight": 574,
+          "scrollWidth": 1062,
+          "scrollHeight": 574,
+          "overflow": "hidden",
+          "offsetWidth": 1064,
+          "offsetHeight": 576,
+          "borders": [
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "viewport": {
+          "x": 263,
+          "y": 192.19,
+          "w": 1062,
+          "h": 528,
+          "clientWidth": 1062,
+          "clientHeight": 528,
+          "scrollWidth": 1062,
+          "scrollHeight": 648,
+          "offsetWidth": 1062,
+          "offsetHeight": 528,
+          "contentWidth": 1046,
+          "contentHeight": 512,
+          "overflow": "hidden",
+          "touchAction": "none",
+          "fit": "pannable"
+        },
+        "toolbar": {
+          "x": 263,
+          "y": 720.19,
+          "w": 1062,
+          "h": 46,
+          "text": "125% 重置"
+        },
+        "image": {
+          "x": 581.99,
+          "y": 200.19,
+          "w": 424,
+          "h": 640,
+          "natural": [
+            1280,
+            1932
+          ],
+          "styleWidth": "339.213px",
+          "styleHeight": "512px"
+        },
+        "scale": 1.25,
+        "label": "125%",
+        "pan": {
+          "x": 0,
+          "y": 64
+        },
+        "filter": "none",
+        "buttons": [
+          "缩小预览",
+          "放大预览",
+          "重置"
+        ],
+        "disabled": [
+          false,
+          false,
+          false
+        ],
+        "regenerate": "重新生成",
+        "regenerateInHead": true,
+        "regenerateInToolbar": false,
+        "hint": "滚轮或双指缩放，放大后拖动；双击切换适应 / 2×。",
+        "previewBeforeSummary": true,
+        "documentScrollWidth": 1440,
+        "pageY": 690
+      },
+      "reset": {
+        "stage": {
+          "x": 262,
+          "y": 191.19,
+          "w": 1064,
+          "h": 576,
+          "clientWidth": 1062,
+          "clientHeight": 574,
+          "scrollWidth": 1062,
+          "scrollHeight": 574,
+          "overflow": "hidden",
+          "offsetWidth": 1064,
+          "offsetHeight": 576,
+          "borders": [
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "viewport": {
+          "x": 263,
+          "y": 192.19,
+          "w": 1062,
+          "h": 528,
+          "clientWidth": 1062,
+          "clientHeight": 528,
+          "scrollWidth": 1062,
+          "scrollHeight": 528,
+          "offsetWidth": 1062,
+          "offsetHeight": 528,
+          "contentWidth": 1046,
+          "contentHeight": 512,
+          "overflow": "hidden",
+          "touchAction": "none",
+          "fit": "fit"
+        },
+        "toolbar": {
+          "x": 263,
+          "y": 720.19,
+          "w": 1062,
+          "h": 46,
+          "text": "适应 重置"
+        },
+        "image": {
+          "x": 624.39,
+          "y": 200.19,
+          "w": 339.2,
+          "h": 512,
+          "natural": [
+            1280,
+            1932
+          ],
+          "styleWidth": "339.213px",
+          "styleHeight": "512px"
+        },
+        "scale": 1,
+        "label": "适应",
+        "pan": {
+          "x": 0,
+          "y": 0
+        },
+        "filter": "none",
+        "buttons": [
+          "缩小预览",
+          "放大预览",
+          "重置"
+        ],
+        "disabled": [
+          true,
+          false,
+          true
+        ],
+        "regenerate": "重新生成",
+        "regenerateInHead": true,
+        "regenerateInToolbar": false,
+        "hint": "滚轮或双指缩放，放大后拖动；双击切换适应 / 2×。",
+        "previewBeforeSummary": true,
+        "documentScrollWidth": 1440,
+        "pageY": 690
+      },
+      "wheeled": {
+        "stage": {
+          "x": 262,
+          "y": 191.19,
+          "w": 1064,
+          "h": 576,
+          "clientWidth": 1062,
+          "clientHeight": 574,
+          "scrollWidth": 1062,
+          "scrollHeight": 574,
+          "overflow": "hidden",
+          "offsetWidth": 1064,
+          "offsetHeight": 576,
+          "borders": [
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "viewport": {
+          "x": 263,
+          "y": 192.19,
+          "w": 1062,
+          "h": 528,
+          "clientWidth": 1062,
+          "clientHeight": 528,
+          "scrollWidth": 1062,
+          "scrollHeight": 753,
+          "offsetWidth": 1062,
+          "offsetHeight": 528,
+          "contentWidth": 1046,
+          "contentHeight": 512,
+          "overflow": "hidden",
+          "touchAction": "none",
+          "fit": "pannable"
+        },
+        "toolbar": {
+          "x": 263,
+          "y": 720.19,
+          "w": 1062,
+          "h": 46,
+          "text": "162% 重置"
+        },
+        "image": {
+          "x": 519.24,
+          "y": 115.98,
+          "w": 549.51,
+          "h": 829.44,
+          "natural": [
+            1280,
+            1932
+          ],
+          "styleWidth": "339.213px",
+          "styleHeight": "512px"
+        },
+        "scale": 1.62,
+        "label": "162%",
+        "pan": {
+          "x": 0,
+          "y": 74.5163
+        },
+        "filter": "none",
+        "buttons": [
+          "缩小预览",
+          "放大预览",
+          "重置"
+        ],
+        "disabled": [
+          false,
+          false,
+          false
+        ],
+        "regenerate": "重新生成",
+        "regenerateInHead": true,
+        "regenerateInToolbar": false,
+        "hint": "滚轮或双指缩放，放大后拖动；双击切换适应 / 2×。",
+        "previewBeforeSummary": true,
+        "documentScrollWidth": 1440,
+        "pageY": 690
+      },
+      "doubleReset": {
+        "stage": {
+          "x": 262,
+          "y": 191.19,
+          "w": 1064,
+          "h": 576,
+          "clientWidth": 1062,
+          "clientHeight": 574,
+          "scrollWidth": 1062,
+          "scrollHeight": 574,
+          "overflow": "hidden",
+          "offsetWidth": 1064,
+          "offsetHeight": 576,
+          "borders": [
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "viewport": {
+          "x": 263,
+          "y": 192.19,
+          "w": 1062,
+          "h": 528,
+          "clientWidth": 1062,
+          "clientHeight": 528,
+          "scrollWidth": 1062,
+          "scrollHeight": 528,
+          "offsetWidth": 1062,
+          "offsetHeight": 528,
+          "contentWidth": 1046,
+          "contentHeight": 512,
+          "overflow": "hidden",
+          "touchAction": "none",
+          "fit": "fit"
+        },
+        "toolbar": {
+          "x": 263,
+          "y": 720.19,
+          "w": 1062,
+          "h": 46,
+          "text": "适应 重置"
+        },
+        "image": {
+          "x": 624.39,
+          "y": 200.19,
+          "w": 339.2,
+          "h": 512,
+          "natural": [
+            1280,
+            1932
+          ],
+          "styleWidth": "339.213px",
+          "styleHeight": "512px"
+        },
+        "scale": 1,
+        "label": "适应",
+        "pan": {
+          "x": 0,
+          "y": 0
+        },
+        "filter": "none",
+        "buttons": [
+          "缩小预览",
+          "放大预览",
+          "重置"
+        ],
+        "disabled": [
+          true,
+          false,
+          true
+        ],
+        "regenerate": "重新生成",
+        "regenerateInHead": true,
+        "regenerateInToolbar": false,
+        "hint": "滚轮或双指缩放，放大后拖动；双击切换适应 / 2×。",
+        "previewBeforeSummary": true,
+        "documentScrollWidth": 1440,
+        "pageY": 690
+      }
+    }
+  },
+  {
+    "size": "desktop",
+    "taskPreview": {
+      "counters": {
+        "images": 3,
+        "posts": 1,
+        "status": 3
+      },
+      "taskGets": 2,
+      "phase": "failed",
+      "width": 686.875
+    }
+  },
+  {
+    "size": "mobile",
+    "filmReady": {
+      "ready": {
+        "stage": {
+          "x": 12,
+          "y": 780.69,
+          "w": 366,
+          "h": 472.63,
+          "clientWidth": 364,
+          "clientHeight": 471,
+          "scrollWidth": 364,
+          "scrollHeight": 471,
+          "overflow": "hidden",
+          "offsetWidth": 366,
+          "offsetHeight": 473,
+          "borders": [
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "viewport": {
+          "x": 13,
+          "y": 781.69,
+          "w": 364,
+          "h": 424.63,
+          "clientWidth": 364,
+          "clientHeight": 425,
+          "scrollWidth": 364,
+          "scrollHeight": 425,
+          "offsetWidth": 364,
+          "offsetHeight": 425,
+          "contentWidth": 348,
+          "contentHeight": 409,
+          "overflow": "hidden",
+          "touchAction": "none",
+          "fit": "fit"
+        },
+        "toolbar": {
+          "x": 13,
+          "y": 1206.31,
+          "w": 364,
+          "h": 46,
+          "text": "适应 重置"
+        },
+        "image": {
+          "x": 59.52,
+          "y": 789.69,
+          "w": 270.97,
+          "h": 408.63,
+          "natural": [
+            1280,
+            1932
+          ],
+          "styleWidth": "270.973px",
+          "styleHeight": "409px"
+        },
+        "scale": 1,
+        "label": "适应",
+        "pan": {
+          "x": 0,
+          "y": 0
+        },
+        "filter": "none",
+        "buttons": [
+          "缩小预览",
+          "放大预览",
+          "重置"
+        ],
+        "disabled": [
+          true,
+          false,
+          true
+        ],
+        "regenerate": "重新生成",
+        "regenerateInHead": true,
+        "regenerateInToolbar": false,
+        "hint": "滚轮或双指缩放，放大后拖动；双击切换适应 / 2×。",
+        "previewBeforeSummary": true,
+        "documentScrollWidth": 390,
+        "pageY": 0
+      },
+      "zoomed": {
+        "stage": {
+          "x": 12,
+          "y": 236.69,
+          "w": 366,
+          "h": 472.63,
+          "clientWidth": 364,
+          "clientHeight": 471,
+          "scrollWidth": 364,
+          "scrollHeight": 471,
+          "overflow": "hidden",
+          "offsetWidth": 366,
+          "offsetHeight": 473,
+          "borders": [
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "viewport": {
+          "x": 13,
+          "y": 237.69,
+          "w": 364,
+          "h": 424.63,
+          "clientWidth": 364,
+          "clientHeight": 425,
+          "scrollWidth": 364,
+          "scrollHeight": 468,
+          "offsetWidth": 364,
+          "offsetHeight": 425,
+          "contentWidth": 348,
+          "contentHeight": 409,
+          "overflow": "hidden",
+          "touchAction": "none",
+          "fit": "pannable"
+        },
+        "toolbar": {
+          "x": 13,
+          "y": 662.31,
+          "w": 364,
+          "h": 46,
+          "text": "125% 重置"
+        },
+        "image": {
+          "x": 25.64,
+          "y": 194.61,
+          "w": 338.71,
+          "h": 510.78,
+          "natural": [
+            1280,
+            1932
+          ],
+          "styleWidth": "270.973px",
+          "styleHeight": "409px"
+        },
+        "scale": 1.25,
+        "label": "125%",
+        "pan": {
+          "x": 0,
+          "y": 0
+        },
+        "filter": "none",
+        "buttons": [
+          "缩小预览",
+          "放大预览",
+          "重置"
+        ],
+        "disabled": [
+          false,
+          false,
+          false
+        ],
+        "regenerate": "重新生成",
+        "regenerateInHead": true,
+        "regenerateInToolbar": false,
+        "hint": "滚轮或双指缩放，放大后拖动；双击切换适应 / 2×。",
+        "previewBeforeSummary": true,
+        "documentScrollWidth": 390,
+        "pageY": 544
+      },
+      "draggedLeft": {
+        "stage": {
+          "x": 12,
+          "y": 236.69,
+          "w": 366,
+          "h": 472.63,
+          "clientWidth": 364,
+          "clientHeight": 471,
+          "scrollWidth": 364,
+          "scrollHeight": 471,
+          "overflow": "hidden",
+          "offsetWidth": 366,
+          "offsetHeight": 473,
+          "borders": [
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "viewport": {
+          "x": 13,
+          "y": 237.69,
+          "w": 364,
+          "h": 424.63,
+          "clientWidth": 364,
+          "clientHeight": 425,
+          "scrollWidth": 364,
+          "scrollHeight": 425,
+          "offsetWidth": 364,
+          "offsetHeight": 425,
+          "contentWidth": 348,
+          "contentHeight": 409,
+          "overflow": "hidden",
+          "touchAction": "none",
+          "fit": "pannable"
+        },
+        "toolbar": {
+          "x": 13,
+          "y": 662.31,
+          "w": 364,
+          "h": 46,
+          "text": "125% 重置"
+        },
+        "image": {
+          "x": 25.64,
+          "y": 143.48,
+          "w": 338.71,
+          "h": 510.78,
+          "natural": [
+            1280,
+            1932
+          ],
+          "styleWidth": "270.973px",
+          "styleHeight": "409px"
+        },
+        "scale": 1.25,
+        "label": "125%",
+        "pan": {
+          "x": 0,
+          "y": -51.125
+        },
+        "filter": "none",
+        "buttons": [
+          "缩小预览",
+          "放大预览",
+          "重置"
+        ],
+        "disabled": [
+          false,
+          false,
+          false
+        ],
+        "regenerate": "重新生成",
+        "regenerateInHead": true,
+        "regenerateInToolbar": false,
+        "hint": "滚轮或双指缩放，放大后拖动；双击切换适应 / 2×。",
+        "previewBeforeSummary": true,
+        "documentScrollWidth": 390,
+        "pageY": 544
+      },
+      "draggedRight": {
+        "stage": {
+          "x": 12,
+          "y": 236.69,
+          "w": 366,
+          "h": 472.63,
+          "clientWidth": 364,
+          "clientHeight": 471,
+          "scrollWidth": 364,
+          "scrollHeight": 471,
+          "overflow": "hidden",
+          "offsetWidth": 366,
+          "offsetHeight": 473,
+          "borders": [
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "viewport": {
+          "x": 13,
+          "y": 237.69,
+          "w": 364,
+          "h": 424.63,
+          "clientWidth": 364,
+          "clientHeight": 425,
+          "scrollWidth": 364,
+          "scrollHeight": 519,
+          "offsetWidth": 364,
+          "offsetHeight": 425,
+          "contentWidth": 348,
+          "contentHeight": 409,
+          "overflow": "hidden",
+          "touchAction": "none",
+          "fit": "pannable"
+        },
+        "toolbar": {
+          "x": 13,
+          "y": 662.31,
+          "w": 364,
+          "h": 46,
+          "text": "125% 重置"
+        },
+        "image": {
+          "x": 25.64,
+          "y": 245.73,
+          "w": 338.71,
+          "h": 510.78,
+          "natural": [
+            1280,
+            1932
+          ],
+          "styleWidth": "270.973px",
+          "styleHeight": "409px"
+        },
+        "scale": 1.25,
+        "label": "125%",
+        "pan": {
+          "x": 0,
+          "y": 51.125
+        },
+        "filter": "none",
+        "buttons": [
+          "缩小预览",
+          "放大预览",
+          "重置"
+        ],
+        "disabled": [
+          false,
+          false,
+          false
+        ],
+        "regenerate": "重新生成",
+        "regenerateInHead": true,
+        "regenerateInToolbar": false,
+        "hint": "滚轮或双指缩放，放大后拖动；双击切换适应 / 2×。",
+        "previewBeforeSummary": true,
+        "documentScrollWidth": 390,
+        "pageY": 544
+      },
+      "reset": {
+        "stage": {
+          "x": 12,
+          "y": 236.69,
+          "w": 366,
+          "h": 472.63,
+          "clientWidth": 364,
+          "clientHeight": 471,
+          "scrollWidth": 364,
+          "scrollHeight": 471,
+          "overflow": "hidden",
+          "offsetWidth": 366,
+          "offsetHeight": 473,
+          "borders": [
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "viewport": {
+          "x": 13,
+          "y": 237.69,
+          "w": 364,
+          "h": 424.63,
+          "clientWidth": 364,
+          "clientHeight": 425,
+          "scrollWidth": 364,
+          "scrollHeight": 425,
+          "offsetWidth": 364,
+          "offsetHeight": 425,
+          "contentWidth": 348,
+          "contentHeight": 409,
+          "overflow": "hidden",
+          "touchAction": "none",
+          "fit": "fit"
+        },
+        "toolbar": {
+          "x": 13,
+          "y": 662.31,
+          "w": 364,
+          "h": 46,
+          "text": "适应 重置"
+        },
+        "image": {
+          "x": 59.52,
+          "y": 245.69,
+          "w": 270.97,
+          "h": 408.63,
+          "natural": [
+            1280,
+            1932
+          ],
+          "styleWidth": "270.973px",
+          "styleHeight": "409px"
+        },
+        "scale": 1,
+        "label": "适应",
+        "pan": {
+          "x": 0,
+          "y": 0
+        },
+        "filter": "none",
+        "buttons": [
+          "缩小预览",
+          "放大预览",
+          "重置"
+        ],
+        "disabled": [
+          true,
+          false,
+          true
+        ],
+        "regenerate": "重新生成",
+        "regenerateInHead": true,
+        "regenerateInToolbar": false,
+        "hint": "滚轮或双指缩放，放大后拖动；双击切换适应 / 2×。",
+        "previewBeforeSummary": true,
+        "documentScrollWidth": 390,
+        "pageY": 544
+      },
+      "wheeled": {
+        "stage": {
+          "x": 12,
+          "y": 236.69,
+          "w": 366,
+          "h": 472.63,
+          "clientWidth": 364,
+          "clientHeight": 471,
+          "scrollWidth": 364,
+          "scrollHeight": 471,
+          "overflow": "hidden",
+          "offsetWidth": 366,
+          "offsetHeight": 473,
+          "borders": [
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "viewport": {
+          "x": 13,
+          "y": 237.69,
+          "w": 364,
+          "h": 424.63,
+          "clientWidth": 364,
+          "clientHeight": 425,
+          "scrollWidth": 402,
+          "scrollHeight": 610,
+          "offsetWidth": 364,
+          "offsetHeight": 425,
+          "contentWidth": 348,
+          "contentHeight": 409,
+          "overflow": "hidden",
+          "touchAction": "none",
+          "fit": "pannable"
+        },
+        "toolbar": {
+          "x": 13,
+          "y": 662.31,
+          "w": 364,
+          "h": 46,
+          "text": "162% 重置"
+        },
+        "image": {
+          "x": -24.48,
+          "y": 185.35,
+          "w": 438.97,
+          "h": 661.97,
+          "natural": [
+            1280,
+            1932
+          ],
+          "styleWidth": "270.973px",
+          "styleHeight": "409px"
+        },
+        "scale": 1.62,
+        "label": "162%",
+        "pan": {
+          "x": 0,
+          "y": 66.34
+        },
+        "filter": "none",
+        "buttons": [
+          "缩小预览",
+          "放大预览",
+          "重置"
+        ],
+        "disabled": [
+          false,
+          false,
+          false
+        ],
+        "regenerate": "重新生成",
+        "regenerateInHead": true,
+        "regenerateInToolbar": false,
+        "hint": "滚轮或双指缩放，放大后拖动；双击切换适应 / 2×。",
+        "previewBeforeSummary": true,
+        "documentScrollWidth": 390,
+        "pageY": 544
+      },
+      "doubleReset": {
+        "stage": {
+          "x": 12,
+          "y": 236.69,
+          "w": 366,
+          "h": 472.63,
+          "clientWidth": 364,
+          "clientHeight": 471,
+          "scrollWidth": 364,
+          "scrollHeight": 471,
+          "overflow": "hidden",
+          "offsetWidth": 366,
+          "offsetHeight": 473,
+          "borders": [
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "viewport": {
+          "x": 13,
+          "y": 237.69,
+          "w": 364,
+          "h": 424.63,
+          "clientWidth": 364,
+          "clientHeight": 425,
+          "scrollWidth": 364,
+          "scrollHeight": 425,
+          "offsetWidth": 364,
+          "offsetHeight": 425,
+          "contentWidth": 348,
+          "contentHeight": 409,
+          "overflow": "hidden",
+          "touchAction": "none",
+          "fit": "fit"
+        },
+        "toolbar": {
+          "x": 13,
+          "y": 662.31,
+          "w": 364,
+          "h": 46,
+          "text": "适应 重置"
+        },
+        "image": {
+          "x": 59.52,
+          "y": 245.69,
+          "w": 270.97,
+          "h": 408.63,
+          "natural": [
+            1280,
+            1932
+          ],
+          "styleWidth": "270.973px",
+          "styleHeight": "409px"
+        },
+        "scale": 1,
+        "label": "适应",
+        "pan": {
+          "x": 0,
+          "y": 0
+        },
+        "filter": "none",
+        "buttons": [
+          "缩小预览",
+          "放大预览",
+          "重置"
+        ],
+        "disabled": [
+          true,
+          false,
+          true
+        ],
+        "regenerate": "重新生成",
+        "regenerateInHead": true,
+        "regenerateInToolbar": false,
+        "hint": "滚轮或双指缩放，放大后拖动；双击切换适应 / 2×。",
+        "previewBeforeSummary": true,
+        "documentScrollWidth": 390,
+        "pageY": 544
+      }
+    }
+  },
+  {
+    "size": "mobile",
+    "taskPreview": {
+      "counters": {
+        "images": 3,
+        "posts": 1,
+        "status": 3
+      },
+      "taskGets": 2,
+      "phase": "failed",
+      "width": 340
+    }
+  },
+  {
+    "size": "mobile",
+    "filmStates": {
+      "counters": {
+        "images": 3,
+        "posts": 2,
+        "status": 4
+      },
+      "pendingHeight": 472.625,
+      "readyHeight": 472.625,
+      "failedReason": "预览生成失败\n\n源视频缺少可抽帧片段。"
+    }
+  }
+]
