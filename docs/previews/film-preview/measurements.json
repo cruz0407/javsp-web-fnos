@@ -3,22 +3,21 @@
     "size": "desktop",
     "filmReady": {
       "ready": {
+        "phase": "ready",
         "stage": {
-          "x": 262,
-          "y": 881.19,
           "w": 1064,
           "h": 576,
           "clientWidth": 1062,
           "clientHeight": 574,
-          "scrollHeight": 3186,
+          "scrollHeight": 1603,
           "overflow": "auto"
         },
         "image": {
           "w": 1062,
-          "h": 3186,
+          "h": 1602.95,
           "natural": [
-            1600,
-            4800
+            1280,
+            1932
           ]
         },
         "scale": 1,
@@ -30,22 +29,21 @@
         "previewBeforeSummary": true
       },
       "zoomed": {
+        "phase": "ready",
         "stage": {
-          "x": 262,
-          "y": 881.19,
           "w": 1064,
           "h": 576,
           "clientWidth": 1062,
           "clientHeight": 574,
-          "scrollHeight": 3584,
+          "scrollHeight": 1803,
           "overflow": "hidden"
         },
         "image": {
           "w": 1327.5,
-          "h": 3982.5,
+          "h": 2003.69,
           "natural": [
-            1600,
-            4800
+            1280,
+            1932
           ]
         },
         "scale": 1.25,
@@ -57,22 +55,21 @@
         "previewBeforeSummary": true
       },
       "draggedLeft": {
+        "phase": "ready",
         "stage": {
-          "x": 262,
-          "y": 325.19,
           "w": 1064,
           "h": 576,
           "clientWidth": 1062,
           "clientHeight": 574,
-          "scrollHeight": 3424,
+          "scrollHeight": 1643,
           "overflow": "hidden"
         },
         "image": {
           "w": 1327.5,
-          "h": 3982.5,
+          "h": 2003.69,
           "natural": [
-            1600,
-            4800
+            1280,
+            1932
           ]
         },
         "scale": 1.25,
@@ -84,22 +81,21 @@
         "previewBeforeSummary": true
       },
       "draggedRight": {
+        "phase": "ready",
         "stage": {
-          "x": 262,
-          "y": 325.19,
           "w": 1064,
           "h": 576,
           "clientWidth": 1062,
           "clientHeight": 574,
-          "scrollHeight": 3584,
+          "scrollHeight": 1803,
           "overflow": "hidden"
         },
         "image": {
           "w": 1327.5,
-          "h": 3982.5,
+          "h": 2003.69,
           "natural": [
-            1600,
-            4800
+            1280,
+            1932
           ]
         },
         "scale": 1.25,
@@ -111,22 +107,21 @@
         "previewBeforeSummary": true
       },
       "reset": {
+        "phase": "ready",
         "stage": {
-          "x": 262,
-          "y": 325.19,
           "w": 1064,
           "h": 576,
           "clientWidth": 1062,
           "clientHeight": 574,
-          "scrollHeight": 3186,
+          "scrollHeight": 1603,
           "overflow": "auto"
         },
         "image": {
           "w": 1062,
-          "h": 3186,
+          "h": 1602.95,
           "natural": [
-            1600,
-            4800
+            1280,
+            1932
           ]
         },
         "scale": 1,
@@ -136,42 +131,150 @@
         },
         "filter": "none",
         "previewBeforeSummary": true
+      },
+      "narrow": {
+        "phase": "ready",
+        "stage": {
+          "w": 1064,
+          "h": 576,
+          "clientWidth": 1062,
+          "clientHeight": 574,
+          "scrollHeight": 6193,
+          "overflow": "auto"
+        },
+        "image": {
+          "w": 1062,
+          "h": 6192.78,
+          "natural": [
+            640,
+            3732
+          ]
+        },
+        "scale": 1,
+        "pan": {
+          "x": 0,
+          "y": 0
+        },
+        "filter": "none",
+        "previewBeforeSummary": true
+      },
+      "narrowRight": {
+        "phase": "ready",
+        "stage": {
+          "w": 1064,
+          "h": 576,
+          "clientWidth": 1062,
+          "clientHeight": 574,
+          "scrollHeight": 7127,
+          "overflow": "hidden"
+        },
+        "image": {
+          "w": 1327.5,
+          "h": 7740.98,
+          "natural": [
+            640,
+            3732
+          ]
+        },
+        "scale": 1.25,
+        "pan": {
+          "x": 132.75,
+          "y": 160
+        },
+        "filter": "none",
+        "previewBeforeSummary": true
+      },
+      "requests": {
+        "status": 22,
+        "images": 3,
+        "posts": 2
+      },
+      "status": {
+        "status": "done",
+        "frames_done": 40,
+        "frames_total": 40,
+        "columns": 4,
+        "error": "",
+        "stage": "done"
+      }
+    }
+  },
+  {
+    "size": "desktop",
+    "filmFailure": {
+      "posts": 2,
+      "failed": {
+        "status": "failed",
+        "frames_done": 0,
+        "frames_total": 0,
+        "columns": 4,
+        "error": "无法读取视频信息：C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-next-tn5qufi3\\media\\BROKEN-PREVIEW\\BROKEN-PREVIEW.mp4: Invalid data found when processing input",
+        "stage": "failed"
       }
     }
   },
   {
     "size": "desktop",
     "taskPreview": {
-      "counters": {
-        "images": 3,
-        "posts": 1,
-        "status": 3
+      "task": {
+        "phase": "ready",
+        "stage": {
+          "w": 686.88,
+          "h": 420,
+          "clientWidth": 685,
+          "clientHeight": 418,
+          "scrollHeight": 1034,
+          "overflow": "auto"
+        },
+        "image": {
+          "w": 684.88,
+          "h": 1033.72,
+          "natural": [
+            1280,
+            1932
+          ]
+        },
+        "scale": 1,
+        "pan": {
+          "x": 0,
+          "y": 0
+        },
+        "filter": "none",
+        "previewBeforeSummary": false
       },
-      "taskGets": 2,
-      "phase": "failed",
-      "width": 686.875
+      "requests": {
+        "status": 16,
+        "images": 1
+      },
+      "status": {
+        "status": "done",
+        "frames_done": 40,
+        "frames_total": 40,
+        "columns": 4,
+        "error": "",
+        "stage": "done"
+      }
     }
   },
   {
     "size": "mobile",
     "filmReady": {
       "ready": {
+        "phase": "ready",
         "stage": {
-          "x": 12,
-          "y": 799.28,
           "w": 366,
           "h": 472.63,
           "clientWidth": 364,
           "clientHeight": 471,
-          "scrollHeight": 1092,
+          "scrollHeight": 549,
           "overflow": "auto"
         },
         "image": {
           "w": 364,
-          "h": 1092,
+          "h": 549.41,
           "natural": [
-            1600,
-            4800
+            1280,
+            1932
           ]
         },
         "scale": 1,
@@ -183,22 +286,21 @@
         "previewBeforeSummary": true
       },
       "zoomed": {
+        "phase": "ready",
         "stage": {
-          "x": 12,
-          "y": 799.28,
           "w": 366,
           "h": 472.63,
           "clientWidth": 364,
           "clientHeight": 471,
-          "scrollHeight": 1229,
+          "scrollHeight": 618,
           "overflow": "hidden"
         },
         "image": {
           "w": 455,
-          "h": 1365,
+          "h": 686.76,
           "natural": [
-            1600,
-            4800
+            1280,
+            1932
           ]
         },
         "scale": 1.25,
@@ -210,76 +312,73 @@
         "previewBeforeSummary": true
       },
       "draggedLeft": {
+        "phase": "ready",
         "stage": {
-          "x": 12,
-          "y": 372.28,
           "w": 366,
           "h": 472.63,
           "clientWidth": 364,
           "clientHeight": 471,
-          "scrollHeight": 1092,
+          "scrollHeight": 549,
           "overflow": "hidden"
         },
         "image": {
           "w": 455,
-          "h": 1365,
+          "h": 686.76,
           "natural": [
-            1600,
-            4800
+            1280,
+            1932
           ]
         },
         "scale": 1.25,
         "pan": {
           "x": -45.5,
-          "y": -160
+          "y": -107.883
         },
         "filter": "none",
         "previewBeforeSummary": true
       },
       "draggedRight": {
+        "phase": "ready",
         "stage": {
-          "x": 12,
-          "y": 372.28,
           "w": 366,
           "h": 472.63,
           "clientWidth": 364,
           "clientHeight": 471,
-          "scrollHeight": 1229,
+          "scrollHeight": 670,
           "overflow": "hidden"
         },
         "image": {
           "w": 455,
-          "h": 1365,
+          "h": 686.76,
           "natural": [
-            1600,
-            4800
+            1280,
+            1932
           ]
         },
         "scale": 1.25,
         "pan": {
           "x": 45.5,
-          "y": 0
+          "y": 52.1172
         },
         "filter": "none",
         "previewBeforeSummary": true
       },
       "reset": {
+        "phase": "ready",
         "stage": {
-          "x": 12,
-          "y": 372.28,
           "w": 366,
           "h": 472.63,
           "clientWidth": 364,
           "clientHeight": 471,
-          "scrollHeight": 1092,
+          "scrollHeight": 549,
           "overflow": "auto"
         },
         "image": {
           "w": 364,
-          "h": 1092,
+          "h": 549.41,
           "natural": [
-            1600,
-            4800
+            1280,
+            1932
           ]
         },
         "scale": 1,
@@ -289,31 +388,129 @@
         },
         "filter": "none",
         "previewBeforeSummary": true
+      },
+      "narrow": {
+        "phase": "ready",
+        "stage": {
+          "w": 366,
+          "h": 472.63,
+          "clientWidth": 364,
+          "clientHeight": 471,
+          "scrollHeight": 2123,
+          "overflow": "auto"
+        },
+        "image": {
+          "w": 364,
+          "h": 2122.56,
+          "natural": [
+            640,
+            3732
+          ]
+        },
+        "scale": 1,
+        "pan": {
+          "x": 0,
+          "y": 0
+        },
+        "filter": "none",
+        "previewBeforeSummary": true
+      },
+      "narrowRight": {
+        "phase": "ready",
+        "stage": {
+          "w": 366,
+          "h": 472.63,
+          "clientWidth": 364,
+          "clientHeight": 471,
+          "scrollHeight": 2548,
+          "overflow": "hidden"
+        },
+        "image": {
+          "w": 455,
+          "h": 2653.2,
+          "natural": [
+            640,
+            3732
+          ]
+        },
+        "scale": 1.25,
+        "pan": {
+          "x": 45.5,
+          "y": 160
+        },
+        "filter": "none",
+        "previewBeforeSummary": true
+      },
+      "requests": {
+        "status": 31,
+        "images": 2,
+        "posts": 2
+      },
+      "status": {
+        "status": "done",
+        "frames_done": 40,
+        "frames_total": 40,
+        "columns": 4,
+        "error": "",
+        "stage": "done"
+      }
+    }
+  },
+  {
+    "size": "mobile",
+    "filmFailure": {
+      "posts": 1,
+      "failed": {
+        "status": "failed",
+        "frames_done": 0,
+        "frames_total": 0,
+        "columns": 4,
+        "error": "无法读取视频信息：C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-next-tn5qufi3\\media\\BROKEN-PREVIEW\\BROKEN-PREVIEW.mp4: Invalid data found when processing input",
+        "stage": "failed"
       }
     }
   },
   {
     "size": "mobile",
     "taskPreview": {
-      "counters": {
-        "images": 3,
-        "posts": 1,
-        "status": 3
+      "task": {
+        "phase": "ready",
+        "stage": {
+          "w": 340,
+          "h": 371.36,
+          "clientWidth": 338,
+          "clientHeight": 369,
+          "scrollHeight": 510,
+          "overflow": "auto"
+        },
+        "image": {
+          "w": 338,
+          "h": 510.16,
+          "natural": [
+            1280,
+            1932
+          ]
+        },
+        "scale": 1,
+        "pan": {
+          "x": 0,
+          "y": 0
+        },
+        "filter": "none",
+        "previewBeforeSummary": false
       },
-      "taskGets": 2,
-      "phase": "failed",
-      "width": 340
-    }
-  },
-  {
-    "size": "mobile",
-    "filmStates": {
-      "counters": {
-        "images": 3,
-        "posts": 2,
-        "status": 4
+      "requests": {
+        "status": 16,
+        "images": 1
       },
-      "failedReason": "预览生成失败\n\n源视频缺少可抽帧片段。"
+      "status": {
+        "status": "done",
+        "frames_done": 40,
+        "frames_total": 40,
+        "columns": 4,
+        "error": "",
+        "stage": "done"
+      }
     }
   }
 ]

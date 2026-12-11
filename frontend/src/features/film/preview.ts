@@ -12,7 +12,9 @@ export type PreviewStatus = {
   status?: string | null;
   frames_done?: number | null;
   frames_total?: number | null;
+  columns?: number | null;
   error?: string | null;
+  stage?: string | null;
 };
 
 const phases: Record<string, PreviewPhase> = {

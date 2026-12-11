@@ -205,6 +205,22 @@ class CollageTests(PreviewTestCase):
         self.assertFalse(third.reused)
         self.assert_collage(Path(third.path), frames=third.frames_done)
 
+    def test_regeneration_is_not_reported_as_a_manual_preview(self):
+        clip = video(self.folder / 'ABC-206.mp4', 'testsrc2=size=320x180:rate=4:duration=20')
+        item = task_for(clip, task_id='regen-2')
+        preview.generate('regen-2', item, force=True)
+        with patch.object(preview, '_background'):
+            self.assertTrue(preview.queue('regen-2', item, force=True, columns=2))
+        state = preview._load_state('regen-2')
+        self.assertEqual(state['status'], 'pending')
+        self.assertTrue(state['output_digest'])
+        status = preview.public_status('regen-2', item)
+        # The generated preview.jpg still exists while the replacement runs; it
+        # must not be served as an external manual preview with 0/0 frames.
+        self.assertEqual(status['status'], 'pending')
+        self.assertEqual((status['frames_done'], status['frames_total']), (0, 0))
+        self.assertEqual(status['columns'], 2)
+
     def test_source_change_invalidates_cached_preview(self):
         clip = video(self.folder / 'ABC-205.mp4', 'testsrc2=size=320x180:rate=4:duration=20')
         item = task_for(clip, task_id='invalidate-1')
@@ -215,7 +231,7 @@ class CollageTests(PreviewTestCase):
         stat = clip.stat()
         os.utime(clip, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
         status = preview.public_status('invalidate-1', item)
-        self.assertEqual(status['status'], 'pending')
+        self.assertEqual(status['status'], 'missing')
         self.assertEqual((status['frames_done'], status['frames_total']), (0, 0))
         self.assertIsNone(preview.preview_path('invalidate-1', item))
 
@@ -392,7 +408,7 @@ class PreviewApiTests(PreviewTestCase):
             self.assertEqual(self.client.get('/api/tasks/api-1/preview').status_code, 404)
             status = self.client.get('/api/tasks/api-1/preview/status')
         self.assertEqual(status.status_code, 200)
-        self.assertEqual(status.json()['status'], 'pending')
+        self.assertEqual(status.json()['status'], 'missing')
 
     def test_generated_preview_is_served_as_jpeg_and_reported_on_detail(self):
         generated = preview.generate('api-1', self.item, force=True)

@@ -32,6 +32,7 @@ export function FilmPreview({ task, refresh, compact = false }: {
     data => previewPhase(data?.status) === 'running' ? 1500 : false);
   const current: PreviewStatus = status.data ?? {
     status: task.preview_status, frames_done: task.frames_done, frames_total: task.frames_total,
+    columns: task.preview_columns, error: task.preview_error, stage: task.preview_stage,
   };
   const phase = previewPhase(current.status);
   const zoomed = scale > 1;

@@ -138,21 +138,23 @@ async function verifyFilmReady(browser, live, size, viewport, records) {
   page.on('pageerror', error => errors.push(`${size}: ${error.message}`));
   try {
     await login(page, live.url);
-    await taskFields(page, 'preview-002', { preview_status: 'ready', frames_done: 40, frames_total: 40 });
-    // No status route: the task detail fields must be enough to show a ready
-    // preview, and a 404 status endpoint must not turn into an error screen.
-    const counters = await previewContract(page, 'preview-002', { status: null });
+    await taskFields(page, 'preview-002', { preview_status: 'done', frames_done: 40, frames_total: 40 });
+    // The backend reports a finished preview as `done`; the task detail fields
+    // stay the fallback, but the real status endpoint is always queried too.
+    const counters = await previewContract(page, 'preview-002', {
+      status: () => ({ status: 'done', frames_done: 40, frames_total: 40, columns: 4 }),
+    });
     await page.goto(`${live.url}/next#/film/preview-002`);
     await page.getByRole('heading', { name: '海岸放映室', exact: true }).waitFor();
     await waitForPreviewImage(page);
-    assert.ok(counters.images >= 1, `${size}: the task fields alone render the ready preview`);
+    assert.ok(counters.images >= 1, `${size}: the done status renders the ready preview`);
 
     assert.equal(await page.getByRole('heading', { name: '影片预览', exact: true }).count(), 1, `${size}: one preview section`);
     assert.equal(await page.locator('.film-detail-body > .film-copy').count(), 0, `${size}: copy entry left the main column`);
     assert.equal(await page.locator('.film-management .film-copy').count(), 1, `${size}: copy entry moved into management`);
     const ready = await previewBox(page);
     assert.equal(ready.previewBeforeSummary, true, `${size}: preview sits above the summary`);
-    assert.deepEqual(ready.image.natural, [1600, 4800], `${size}: collage JPEG is the tall 40-frame sheet`);
+    assert.deepEqual(ready.image.natural, [1280, 1932], `${size}: collage JPEG is the backend 4x10 sheet`);
     assert.ok(Math.abs(ready.image.w - ready.stage.clientWidth) < 1, `${size}: the long sheet fits the stage width by default`);
     assert.ok(ready.stage.scrollHeight > ready.stage.clientHeight, `${size}: the long sheet scrolls inside the bounded stage`);
     assert.equal(ready.stage.overflow, 'auto', `${size}: default state scrolls the column`);
@@ -236,7 +238,7 @@ async function verifyFilmStates(browser, live, size, viewport, records) {
             servedRunning = true;
             return { status: 'running', frames_done: 12, frames_total: 40 };
           }
-          return { status: 'ready', frames_done: 40, frames_total: 40 };
+          return { status: 'done', frames_done: 40, frames_total: 40 };
         }
         return { status: 'failed', frames_done: 9, frames_total: 40, error: '源视频缺少可抽帧片段。' };
       },
@@ -294,7 +296,7 @@ async function verifyTaskPreview(browser, live, size, viewport, records) {
             servedRunning = true;
             return { status: 'running', frames_done: 12, frames_total: 40 };
           }
-          return { status: 'ready', frames_done: 40, frames_total: 40 };
+          return { status: 'done', frames_done: 40, frames_total: 40 };
         }
         return { status: 'failed', frames_done: 3, frames_total: 40, error: '无法读取视频时长。' };
       },

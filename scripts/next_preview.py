@@ -298,6 +298,64 @@ def seed_fc2_local_stills(root):
     })
 
 
+def seed_film_preview(root):
+    """A real 90s clip and an undecodable clip for real preview-endpoint tests."""
+    import shutil
+    import subprocess
+
+    from javsp_web.storage import load_tasks, save_tasks
+
+    ffmpeg = shutil.which('ffmpeg')
+    if not ffmpeg:
+        raise SystemExit('film preview requires ffmpeg')
+    folder = root / 'media' / 'REAL-PREVIEW'
+    folder.mkdir(parents=True)
+    video = folder / 'REAL-PREVIEW.mp4'
+    subprocess.run([ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
+                    '-i', 'testsrc2=size=640x360:rate=10:duration=90',
+                    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-y', str(video)],
+                   check=True, timeout=180, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    poster = folder / 'poster.jpg'
+    fanart = folder / 'fanart.jpg'
+    artwork(poster, (420, 600), 141, ('#1d3448', '#f0b36b'))
+    artwork(fanart, (1280, 720), 142, ('#1d3448', '#f0b36b'))
+    title = '真实预览联调'
+    logs = [event('metadata', dvdid='REAL-001', title=title, actress=['联调演员'], producer='联调片商',
+                  publish_date='2026-12-10', duration=90),
+            event('output', save_dir=str(folder), poster_file=str(poster), fanart_file=str(fanart)),
+            event('images', kind='cover', status='completed', done=1, total=1)]
+    broken_folder = root / 'media' / 'BROKEN-PREVIEW'
+    broken_folder.mkdir(parents=True)
+    broken_video = broken_folder / 'BROKEN-PREVIEW.mp4'
+    broken_video.write_bytes(b'Not a video\n')
+    broken_title = '真实预览失败'
+    broken_logs = [event('metadata', dvdid='REAL-002', title=broken_title, actress=['联调演员'],
+                         producer='联调片商', publish_date='2026-12-10')]
+    records = load_tasks()
+    records.extend([
+        dict(id='preview-real', task_type='scrape', status='succeeded', source='manual',
+             name=title, title=title, file_name=video.name, input_directory=str(video),
+             input_files=[str(video)], preset_id='default', preset_name='默认配置',
+             created_at='2026-12-10T09:00:00+08:00', finished_at='2026-12-10T09:05:00+08:00',
+             file_organizer={'organized_files': [str(video)], 'generated_files': [str(poster), str(fanart)]},
+             progress={'metadata': {'dvdid': 'REAL-001', 'title': title, 'actress': ['联调演员'],
+                                    'producer': '联调片商', 'publish_date': '2026-12-10', 'duration': 90},
+                       'output': {'save_dir': str(folder)}, 'images': {'cover_status': 'completed'}},
+             log_tail=logs),
+        dict(id='preview-real-failed', task_type='scrape', status='succeeded', source='manual',
+             name=broken_title, title=broken_title, file_name=broken_video.name,
+             input_directory=str(broken_video), input_files=[str(broken_video)],
+             preset_id='default', preset_name='默认配置',
+             created_at='2026-12-10T09:10:00+08:00', finished_at='2026-12-10T09:15:00+08:00',
+             file_organizer={'organized_files': [str(broken_video)]},
+             progress={'metadata': {'dvdid': 'REAL-002', 'title': broken_title,
+                                    'publish_date': '2026-12-10'},
+                       'output': {'save_dir': str(broken_folder)}},
+             log_tail=broken_logs),
+    ])
+    save_tasks(records)
+
+
 def seed_missing_covers(root):
     """Isolated completeness matrix: poster only, fanart only, neither."""
     from javsp_web.storage import load_tasks, save_tasks
@@ -825,6 +883,7 @@ def main():
     parser.add_argument('--library-copy', action='store_true', help='额外生成无任务的历史库影片，供文案保存测试。')
     parser.add_argument('--missing-covers', action='store_true', help='额外生成仅海报、仅横图、无图三类缺图夹具。')
     parser.add_argument('--fc2-stills', action='store_true', help='额外生成带真实视频的 FC2 记录，供本地抽帧测试。')
+    parser.add_argument('--film-preview', action='store_true', help='额外生成真实与不可解码视频，供预览端点联调。')
     parser.add_argument('--plugins', action='store_true', help='额外生成已挂载插件与插件配置夹具。')
     parser.add_argument('--login-free', action='store_true', help='本地预览免登录；仅用于 127.0.0.1。')
     args = parser.parse_args()
@@ -860,6 +919,8 @@ def main():
                 install_media_fixture(Path(temp))
             if args.fc2_stills:
                 seed_fc2_local_stills(Path(temp))
+            if args.film_preview:
+                seed_film_preview(Path(temp))
         preview_sources(Path(temp))
         if args.login_free:
             user = storage.find_user('preview-admin')

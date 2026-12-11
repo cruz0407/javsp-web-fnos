@@ -591,17 +591,23 @@ def public_status(task_id: str, item: dict | None = None) -> dict:
     except (TypeError, ValueError):
         columns = FRAME_COLUMNS
     video = resolve_video(item) if isinstance(item, dict) else None
+    # A manual preview.jpg must not mask a regeneration that is replacing it;
+    # while a job is active the sidecar state is the only status source.
+    active_job = bool(state) and str(state.get('status') or '') in {'pending', 'running'}
+    if not active_job and isinstance(item, dict) and _manual_preview(item, video, state) is not None:
+        return {'status': 'done', 'frames_done': 0, 'frames_total': 0, 'columns': columns,
+                'error': '', 'stage': 'done'}
     if status == 'done' and isinstance(item, dict) and _state_current(state, item, video):
         return {'status': 'done', 'frames_done': frames_done, 'frames_total': frames_total,
                 'columns': columns, 'error': error, 'stage': stage or 'done'}
-    if isinstance(item, dict) and _manual_preview(item, video, state) is not None:
-        return {'status': 'done', 'frames_done': 0, 'frames_total': 0, 'columns': columns,
-                'error': '', 'stage': 'done'}
-    if status == 'done':
-        if not _state_current(state, item or {}, video):
-            status, frames_done, frames_total, stage = 'pending', 0, 0, 'queued'
-    elif status not in {'pending', 'running', 'failed'}:
-        status, frames_done, frames_total, stage = 'pending', 0, 0, 'queued'
+    if status == 'done' or (state and status not in {'pending', 'running', 'failed'}):
+        # A stale or unreadable record is not a running job; the UI must offer
+        # generation instead of polling a "pending" state forever.
+        return {'status': 'missing', 'frames_done': 0, 'frames_total': 0, 'columns': columns,
+                'error': '', 'stage': 'missing'}
+    if not state:
+        return {'status': 'missing', 'frames_done': 0, 'frames_total': 0, 'columns': columns,
+                'error': '', 'stage': 'missing'}
     return {'status': status, 'frames_done': frames_done, 'frames_total': frames_total,
             'columns': columns, 'error': error, 'stage': stage}
 
@@ -621,8 +627,8 @@ def decorate(item: dict) -> dict:
         status = public_status(str(item.get('id') or ''), item)
     except Exception:  # A preview sidecar must never break a task detail read.
         logging.exception('读取预览图状态失败')
-        status = {'status': 'pending', 'frames_done': 0, 'frames_total': 0,
-                  'columns': FRAME_COLUMNS, 'error': '', 'stage': ''}
+        status = {'status': 'missing', 'frames_done': 0, 'frames_total': 0,
+                  'columns': FRAME_COLUMNS, 'error': '', 'stage': 'missing'}
     item.update(preview_status=status['status'], frames_done=status['frames_done'],
                 frames_total=status['frames_total'], preview_columns=status.get('columns') or FRAME_COLUMNS,
                 preview_error=status.get('error') or '', preview_stage=status.get('stage') or '')
@@ -713,7 +719,8 @@ def generate(task_id: str, item: dict | None = None, *, force: bool = False,
             'status': 'running', 'stage': 'probe', 'error': '',
             'frames_done': 0, 'frames_total': 0,
             'source': source, 'task_fingerprint': fingerprint, 'columns': columns,
-            'target': str(target), 'owner': 'generated', 'started_at': now_iso(),
+            'target': str(target), 'owner': 'generated',
+            'output_digest': state.get('output_digest') or '', 'started_at': now_iso(),
         })
         try:
             metadata, has_video = video_metadata(video)
@@ -848,6 +855,7 @@ def queue(task_id: str, item: dict | None = None, *, force: bool = True, log=Non
             'task_fingerprint': task_fingerprint(item),
             'target': state.get('target') or '',
             'owner': state.get('owner') or '',
+            'output_digest': state.get('output_digest') or '',
         })
         thread = threading.Thread(target=_background, args=(task_id, item, force, log, columns),
                                   name=f'preview-{task_id}', daemon=True)

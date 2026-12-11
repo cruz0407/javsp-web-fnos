@@ -30,6 +30,7 @@ export type Task = {
   metadata_override?: boolean; backfill?: boolean; image_retry_running?: boolean; image_retry_available?: boolean;
   copywriting_enabled?: boolean; copywriting_translate?: boolean;
   preview_status?: string; frames_done?: number; frames_total?: number;
+  preview_columns?: number; preview_error?: string; preview_stage?: string;
   google_cover_search_running?: boolean;
   progress?: {
     metadata?: Metadata; output?: { save_dir?: string }; images?: ArtworkProgress;
