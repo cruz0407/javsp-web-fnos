@@ -58,6 +58,7 @@ async function routeFetch(page, existing) {
 async function openCopy(page, url) {
   await page.goto(`${url}/next#/film/${filmId}`);
   await page.getByTestId('film-title').waitFor();
+  await page.locator('details.film-management summary').click();
   await page.getByRole('button', { name: '抓取影片文案' }).click();
   await page.locator('dialog.film-copy-dialog').waitFor();
   await page.getByText('预览：确认要保存的简介').waitFor();

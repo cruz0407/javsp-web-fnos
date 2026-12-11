@@ -1,0 +1,55 @@
+/* The backend renders one tall JPEG with the file header and 40 timestamped
+   frames (4 columns x 10 rows). The UI only frames, scrolls, zooms and pans it. */
+.film-preview { display: grid; gap: 10px; min-width: 0; max-width: 76em; }
+.film-preview-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
+.film-preview-head > div:first-child { min-width: 0; flex: 1 1 auto; }
+.film-preview-head h2 { margin: 0; color: #e8dedc; font-size: 18px; font-weight: 700; }
+.film-preview-head p { margin: 6px 0 0; color: #9d9190; font-size: 12px; line-height: 1.55; }
+.film-preview-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.film-preview-actions .button { min-height: 34px; padding: 5px 10px; font-size: 12px; }
+.film-preview-zoom {
+  min-width: 3.4em; color: #b9aeac; font-size: 12px; text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.film-preview-stage {
+  position: relative; width: 100%; max-height: min(64vh, 620px); overflow: auto;
+  border: 1px solid #ffffff21; border-radius: 10px; background: #141112;
+  scrollbar-width: thin; scrollbar-color: #5a4b47 transparent; overscroll-behavior: contain;
+}
+.film-preview-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.film-preview-stage.is-zoomed { overflow: hidden; cursor: grab; }
+.film-preview-stage.is-dragging { cursor: grabbing; }
+.film-preview-stage > img {
+  width: 100%; height: auto; max-width: none; transform-origin: center center;
+  user-select: none; -webkit-user-drag: none; will-change: transform;
+}
+.film-preview-loading {
+  position: absolute; z-index: 1; inset: 0; display: grid; place-content: center;
+  color: #b9aeac; font-size: 12px; background: #141112cc; pointer-events: none;
+}
+.film-preview-progress { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid #ffffff1f; border-radius: 9px; background: #1d1a1b; }
+.film-preview-progress-text { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; color: #d9cfcd; font-size: 13px; }
+.film-preview-progress-text small { color: #9d9190; font-variant-numeric: tabular-nums; }
+.film-preview-bar { height: 6px; overflow: hidden; border-radius: 999px; background: #ffffff14; }
+.film-preview-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 180ms ease-out; }
+.film-preview-message {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
+  padding: 16px; border: 1px dashed #ffffff2b; border-radius: 10px; background: #1d1a1b;
+}
+.film-preview-message > div { min-width: 0; }
+.film-preview-message strong { color: #e8dedc; font-size: 14px; }
+.film-preview-message p { margin: 5px 0 0; color: #9d9190; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.film-preview-message.is-error { border-color: #7b4b44; background: #3e2c29; }
+.film-preview-message.is-error strong, .film-preview-message.is-error p { color: var(--danger); }
+.film-preview.is-compact { gap: 8px; }
+.film-preview.is-compact .film-preview-stage { max-height: min(48vh, 420px); }
+.film-preview.is-compact .film-preview-head h2 { font-size: 15px; }
+@media (max-width: 700px) {
+  .film-preview-head > div:first-child { flex-basis: 100%; }
+  .film-preview-actions { width: 100%; }
+  .film-preview-actions .button { flex: 1 1 auto; }
+  .film-preview-zoom { flex: 0 0 auto; }
+  .film-preview-stage { max-height: min(56vh, 520px); }
+  .film-preview.is-compact .film-preview-stage { max-height: min(44vh, 380px); }
+  .film-preview-message { padding: 14px; }
+}

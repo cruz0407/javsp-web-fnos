@@ -8,6 +8,7 @@ import { activeTask, client, useApi, useTask } from '../query';
 import type { ArtworkProgress, Decision, Task } from '../types';
 import { Artwork, Button, Facts, Failure, Modal, State, artwork, filmRoute, leaf, list, metadata, stateLabel, taskRoute, title } from '../ui';
 import { FilmStills } from '../features/film/FilmStills';
+import { FilmPreview } from '../features/film/FilmPreview';
 import { artworkCount } from '../features/film/stills';
 import { imageLabel } from '../features/scrape/model';
 import { copyProgressVisible, copyStatusLabel, copyStatusWarning } from './task-copy';
@@ -323,6 +324,7 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
         {(task.metadata_override || task.backfill) && <p className="notice">此任务有人工提供的资料。</p>}
       </div>
     </div>
+    {task.task_type !== 'scan' && <FilmPreview task={task} refresh={refresh} compact />}
     {task.task_type !== 'scan' && (modal ? <>
       <div className="task-stills"><FilmStills task={task} refresh={refresh} plain retry={false} previewLimit={8} /></div>
       <details className="task-fold" name="film-result">
