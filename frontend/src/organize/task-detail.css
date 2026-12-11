@@ -93,3 +93,8 @@
   .task-children li { grid-template-columns: minmax(0, 1fr) auto; }
   .task-children li .button, .task-children li a.button { grid-column: 2; }
 }
+
+.decision-chips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.decision-chips .chip { flex: none; }
+.decision-gaps { color: var(--accent); }
+.decision-actions { color: var(--text); }

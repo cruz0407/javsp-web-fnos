@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const { spawn } = require('node:child_process');
-const { mkdir, readFile } = require('node:fs/promises');
+const { copyFile, mkdir, readFile, utimes, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '../frontend/node_modules/playwright');
 
@@ -49,6 +49,61 @@ async function decoded(page, image) {
 }
 
 const sha256 = buffer => createHash('sha256').update(buffer).digest('hex');
+
+const smartGapPlan = {
+  plan_id: 'gap-plan-mock',
+  input_directory: '/media/empty', algorithm: 'smart-gap-plan-v1', items_total: 1, total: 1,
+  submit_total: 1, skip_total: 0, gap_counts: { NFO: 1 }, counts: { new: 1 },
+  items: [{
+    path: '/media/empty/DEMO-NEW.mp4', name: 'DEMO-NEW.mp4', state: 'new', label: '新影片',
+    reason: '没有对应 NFO，准备获取影片资料', gaps: ['NFO'], actions: ['正常刮削'], submit: true,
+  }],
+};
+
+async function mockSmartPlan(page, accepted) {
+  const state = { planCalls: 0, smartResponse: null };
+  await page.route('**/api/tasks/plan', route => {
+    state.planCalls += 1;
+    return route.fulfill({ json: smartGapPlan });
+  });
+  await page.route('**/api/tasks/smart', route => {
+    const response = state.smartResponse || { tasks: [accepted], count: 0, reused: true };
+    return route.fulfill({ status: 202, json: response });
+  });
+  return state;
+}
+
+async function confirmSmartPlan(page) {
+  await page.getByRole('button', { name: /只提交需修复项（1）/ }).click();
+}
+
+async function setMinimumSize(page, url) {
+  const presets = await (await page.request.get(`${url}/api/presets`)).json();
+  const preset = presets.find(item => item.id === 'default');
+  const form = JSON.parse(JSON.stringify(preset.form_values));
+  form.scanner = { ...form.scanner, minimum_size: '10B' };
+  const response = await page.request.put(`${url}/api/presets/default`, { data: {
+    name: preset.name, mode: preset.mode, content: preset.content || '',
+    form, task_concurrency: preset.task_concurrency || 1,
+  } });
+  assert.equal(response.status(), 200, await response.text());
+}
+
+
+async function makeGapFolder(fixture, name) {
+  const folder = path.join(fixture, 'media', name);
+  await mkdir(folder, { recursive: true });
+  const video = path.join(folder, `${name}.mp4`);
+  await writeFile(video, 'local gap fixture');
+  await writeFile(path.join(folder, `${name}.nfo`),
+    `<movie><title>${name}</title><uniqueid type="num" default="true">${name}</uniqueid><plot>已有简介</plot></movie>`);
+  for (const kind of ['poster', 'fanart']) {
+    await copyFile(path.join(fixture, 'media', 'DEMO-001', `${kind}.jpg`), path.join(folder, `${kind}.jpg`));
+  }
+  const stamp = new Date(Date.now() - 3_600_000);
+  await utimes(video, stamp, stamp);
+  return folder;
+}
 
 async function artworkHashes(fixture, folder) {
   const names = ['poster.jpg', 'fanart.jpg', 'extrafanart/0.jpg'];
@@ -244,19 +299,25 @@ async function artworkHashes(fixture, folder) {
     await page.unroute('**/api/tasks/preview-scan-running/cancel');
     await page.unroute('**/api/tasks/retry-batch');
 
-    // Direct submission keeps the workbench and tracks the new scan.
+    await setMinimumSize(page, live.url);
+    const desktopSource = await makeGapFolder(live.fixture, 'WORK-900');
+    // Direct confirmation creates one batch and its repair children, never a scan.
     await shot(page, 'desktop-01-before-submit');
-    await page.getByLabel('源路径').fill(`${live.fixture}/empty`);
+    await page.getByLabel('源路径').fill(desktopSource);
     assert.match(await page.locator('.destination').innerText(), /目标路径[\s\S]*#整理完成/);
     assert.equal(await page.getByLabel('指定文件清单').count(), 0, 'file manifest UI is removed');
     assert.equal(await page.getByRole('checkbox', { name: /智能增量/ }).count(), 0, 'old incremental checkbox is removed');
     assert.equal(await page.getByRole('button', { name: '提交扫描', exact: true }).count(), 0);
-    const submitted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks' && response.request().method() === 'POST');
+    const submitted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks/smart' && response.request().method() === 'POST');
     await page.getByRole('button', { name: '智能刮削', exact: true }).click();
+    await confirmSmartPlan(page);
     const response = await submitted;
     assert.equal(response.status(), 202);
-    assert.equal(response.request().postDataJSON().skip_scraped, true);
+    assert.ok(response.request().postDataJSON().plan_id, 'confirmation reuses the checked plan id');
+    assert.equal('skip_scraped' in response.request().postDataJSON(), false);
     const accepted = (await response.json()).tasks[0];
+    assert.equal(accepted.task_type, 'gap');
+    assert.ok(accepted.gap_batch.created_tasks >= 1);
     createdId = accepted.id;
     createdIds.push(createdId);
     const createdRow = page.locator(`.scrape-tasks > li[data-task-id="${createdId}"]`);
@@ -264,6 +325,7 @@ async function artworkHashes(fixture, folder) {
     assert.equal(await createdRow.count(), 1, 'submitted scan appears once in the task list');
     assert.equal(await createdRow.getAttribute('data-focus'), 'true', 'submitted scan is highlighted');
     assert.match(await createdRow.innerText(), /本次扫描/);
+    assert.match(await createdRow.innerText(), /智能补漏/);
     assert.equal(await page.locator('.scan-feedback').count(), 0, 'no standalone current-scan card');
     assert.equal(await page.locator('#workbench-task-detail').count(), 0, 'no automatic log panel');
     assert.equal(new URL(page.url()).hash, '#/scrape');
@@ -295,28 +357,26 @@ async function artworkHashes(fixture, folder) {
     await createdRow.locator('a.scrape-task-entry').click({ position: { x: 20, y: 18 } });
     await page.waitForURL(/#\/task\//);
     await page.getByRole('link', { name: '返回整理与刮削', exact: true }).waitFor();
-    await page.locator('.task-log').waitFor();
+    await page.locator('.gap-batch-detail').waitFor();
     await page.getByRole('link', { name: '返回整理与刮削', exact: true }).click();
     await page.waitForURL(/#\/scrape$/);
     await createdRow.waitFor();
 
-    const submitPost = route => route.request().method() === 'POST'
-      ? route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ tasks: [accepted], reused: true }) })
-      : route.continue();
-    await page.route('**/api/tasks', submitPost);
+    const planState = await mockSmartPlan(page, accepted);
+    planState.smartResponse = { tasks: [accepted], count: 0, reused: true };
     await page.getByRole('button', { name: '智能刮削', exact: true }).click();
+    await confirmSmartPlan(page);
     await page.getByText(/同范围已有扫描/).waitFor();
     assert.match(await createdRow.innerText(), /本次扫描/);
-    await page.unroute('**/api/tasks');
+    planState.smartResponse = null;
 
-    await page.route('**/api/tasks', route => route.request().method() === 'POST'
-      ? route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ tasks: [accepted], stopping: true }) })
-      : route.continue());
+    planState.smartResponse = { tasks: [accepted], count: 0, stopping: true };
     await page.getByRole('button', { name: '智能刮削', exact: true }).click();
+    await confirmSmartPlan(page);
     await page.getByText('原扫描正在退出，本次没有创建新任务。请稍后重新提交。').waitFor();
     assert.equal(await page.locator('.scrape-tasks > li[data-focus="true"]').count(), 0);
     assert.equal(await page.locator('.scan-feedback').count(), 0);
-    await page.unroute('**/api/tasks');
+    planState.smartResponse = null;
 
     // Full scrape on the same source asks once, then submits skip_scraped=false exactly once.
     let settled = false;
@@ -356,7 +416,7 @@ async function artworkHashes(fixture, folder) {
     await page.reload();
     await page.getByRole('heading', { name: '整理与刮削', exact: true }).waitFor();
     await page.getByLabel('源路径').waitFor();
-    assert.equal(await page.getByLabel('源路径').inputValue(), `${live.fixture}/empty`);
+    assert.equal(await page.getByLabel('源路径').inputValue(), desktopSource);
 
     // Empty path and missing presets disable both scrape modes.
     await page.getByLabel('源路径').fill('');
@@ -397,26 +457,29 @@ async function artworkHashes(fixture, folder) {
     // A rapid double click on the smart button still sends one request.
     await page.goto(`${live.url}/next#/scrape`);
     await page.getByRole('heading', { name: '整理与刮削', exact: true }).waitFor();
-    await page.getByLabel('源路径').fill(`${live.fixture}/empty`);
+    await page.getByLabel('源路径').fill(desktopSource);
     let duplicatePosts = 0;
     let releaseDuplicate;
     const duplicateGate = new Promise(resolve => { releaseDuplicate = resolve; });
-    await page.route('**/api/tasks', async route => {
-      if (route.request().method() !== 'POST') return route.continue();
+    await page.route('**/api/tasks/smart', async route => {
       duplicatePosts += 1;
       await duplicateGate;
-      return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ tasks: [accepted], reused: true }) });
+      return route.fulfill({ status: 202, json: { tasks: [accepted], count: 0, reused: true } });
     });
+    const plansBeforeDuplicate = planState.planCalls;
     await page.evaluate(() => {
       const button = [...document.querySelectorAll('button')].find(item => item.textContent?.trim() === '智能刮削');
       button.click();
       button.click();
     });
-    await page.getByRole('status').filter({ hasText: '正在提交刮削' }).waitFor();
+    await page.getByRole('button', { name: /只提交需修复项（1）/ }).waitFor();
+    assert.equal(planState.planCalls, plansBeforeDuplicate + 1, 'duplicate click opens one local plan');
+    await page.getByRole('button', { name: /只提交需修复项（1）/ }).click();
+    await page.getByRole('button', { name: /正在创建修复任务/ }).waitFor();
     assert.equal(duplicatePosts, 1, 'duplicate click is blocked while submitting');
     releaseDuplicate();
     await page.getByText(/同范围已有扫描/).waitFor();
-    await page.unroute('**/api/tasks');
+    await page.unroute('**/api/tasks/smart');
 
     await page.getByRole('navigation', { name: '刮削模块' }).getByRole('link', { name: '刮削预设', exact: true }).click();
     await page.getByRole('heading', { name: '刮削预设', exact: true }).waitFor();
@@ -533,9 +596,11 @@ async function artworkHashes(fixture, folder) {
     await mobile.waitForURL(/#\/scrape$/);
     assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth) <= 390, 'mobile detail overflow');
 
-    await mobile.getByLabel('源路径').fill(`${live.fixture}/empty`);
-    const mobileSubmitted = mobile.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks' && response.request().method() === 'POST');
+    const mobileSource = await makeGapFolder(live.fixture, 'WORK-901');
+    await mobile.getByLabel('源路径').fill(mobileSource);
+    const mobileSubmitted = mobile.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks/smart' && response.request().method() === 'POST');
     await mobile.getByRole('button', { name: '智能刮削', exact: true }).click();
+    await confirmSmartPlan(mobile);
     const mobileResponse = await mobileSubmitted;
     assert.equal(mobileResponse.status(), 202);
     const mobileTask = (await mobileResponse.json()).tasks[0];
@@ -555,7 +620,7 @@ async function artworkHashes(fixture, folder) {
     await mobile.reload();
     await mobile.getByRole('heading', { name: '整理与刮削', exact: true }).waitFor();
     await mobile.getByLabel('源路径').waitFor();
-    assert.equal(await mobile.getByLabel('源路径').inputValue(), `${live.fixture}/empty`);
+    assert.equal(await mobile.getByLabel('源路径').inputValue(), mobileSource);
     await mobile.goto(`${live.url}/next#/film/preview-classic`);
     await mobile.locator('.film-detail').waitFor();
     await mobile.waitForFunction(() => document.querySelectorAll('.film-detail-stills .still').length === 9);

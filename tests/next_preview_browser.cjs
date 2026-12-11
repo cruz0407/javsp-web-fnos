@@ -374,11 +374,28 @@ async function verify(browser, live, empty, size, viewport) {
       assert.match(await confirm.innerText(), /保留已有文件|允许覆盖|体积更大|修改时间/);
       await confirm.getByRole('button', { name: '取消' }).click();
       await source.fill(`${live.fixture}/empty`);
-      const submitted = page.waitForResponse(res => new URL(res.url()).pathname === '/api/tasks' && res.request().method() === 'POST');
+      const batch = { id: 'smart-gap-batch', task_type: 'gap', status: 'succeeded', name: '智能补漏：empty',
+        input_directory: `${live.fixture}/empty`, preset_id: 'default', preset_name: '默认配置',
+        gap_batch: { total_films: 1, gap_total: 1, gap_counts: { NFO: 1 }, created_tasks: 1,
+          skipped_complete: 0, skipped_attention: 0, skipped_active: 0, failed: 0, failures: [],
+          message: '本地缺口计划完成：检查 1 部，发现 1 项缺口；直接创建 1 个修复子任务，跳过完整片 0 部。' } };
+      await page.route('**/api/tasks/plan', route => route.fulfill({ json: {
+        plan_id: 'gap-plan-preview', input_directory: `${live.fixture}/empty`, algorithm: 'smart-gap-plan-v1',
+        items_total: 1, total: 1, submit_total: 1, skip_total: 0, gap_counts: { NFO: 1 }, counts: { new: 1 },
+        items: [{ path: `${live.fixture}/empty/DEMO-NEW.mp4`, name: 'DEMO-NEW.mp4', state: 'new', label: '新影片',
+          reason: '没有对应 NFO，准备获取影片资料', gaps: ['NFO'], actions: ['正常刮削'], submit: true }],
+      } }));
+      await page.route('**/api/tasks/smart', route => route.fulfill({ status: 202, json: {
+        tasks: [batch], count: 1, reused: false, plan_id: 'gap-plan-preview', child_ids: ['gap-child']
+      } }));
+      await page.route('**/api/tasks/smart-gap-batch', route => route.fulfill({ json: batch }));
+      await page.route('**/api/tasks/smart-gap-batch/children', route => route.fulfill({ json: { items: [], total: 0 } }));
+      const submitted = page.waitForResponse(res => new URL(res.url()).pathname === '/api/tasks/smart' && res.request().method() === 'POST');
       await page.getByRole('button', { name: '智能刮削', exact: true }).click();
+      await page.getByRole('button', { name: /只提交需修复项（1）/ }).click();
       const response = await submitted;
       assert.equal(response.status(), 202);
-      assert.equal(response.request().postDataJSON().skip_scraped, true);
+      assert.equal(response.request().postDataJSON().plan_id, 'gap-plan-preview');
       await page.locator('.scrape-tasks > li[data-focus="true"]').waitFor();
       assert.equal(await page.locator('.scan-feedback').count(), 0);
       assert.equal(await page.locator('#workbench-task-detail').count(), 0);

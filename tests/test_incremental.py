@@ -21,7 +21,7 @@ class IncrementalTests(unittest.TestCase):
         path=self.folder/'movie.nfo';path.write_text(text,encoding='utf-8');return path
 
     def images(self):
-        for name in ('poster.jpg','fanart.jpg'):Image.new('RGB',(10,10)).save(self.folder/name)
+        for name in ('poster.jpg','fanart.jpg','preview.jpg'):Image.new('RGB',(10,10)).save(self.folder/name)
 
     def decide(self):
         from javsp_web.incremental import Inspector
@@ -123,7 +123,7 @@ class IncrementalTests(unittest.TestCase):
         gallery.mkdir()
         Image.new('RGB', (32, 48), 'blue').save(gallery / 'still.jpg')
         result = Inspector().classify_group([self.video], cached=True)
-        self.assertEqual(result['availability'], {'nfo': True, 'poster': False, 'fanart': True, 'stills': 1})
+        self.assertEqual(result['availability'], {'nfo': True, 'title': True, 'plot': False, 'poster': False, 'fanart': True, 'stills': 1, 'preview': True})
 
     def test_valid_gallery_needs_no_numbered_still_repair(self):
         from javsp_web import media_index
@@ -252,7 +252,7 @@ class IncrementalScanTests(unittest.TestCase):
         os.utime(video,(time.time()-60,time.time()-60))
         if nfo:(folder/'movie.nfo').write_text(nfo)
         if images:
-            for kind in ('poster','fanart'):Image.new('RGB',(10,10)).save(folder/(kind+'.jpg'))
+            for kind in ('poster','fanart','preview'):Image.new('RGB',(10,10)).save(folder/(kind+'.jpg'))
         return video
 
     def test_scan_mixes_new_complete_review_and_repair(self):

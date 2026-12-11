@@ -4,7 +4,11 @@ export type Metadata = {
   publish_date?: string; producer?: string; publisher?: string; director?: string; plot?: string; series?: string;
   score?: string | number; duration?: string | number;
 };
-export type Decision = { path: string; name?: string; state: string; reason?: string; label?: string; nfo?: string };
+export type Decision = {
+  path: string; name?: string; state: string; reason?: string; label?: string; nfo?: string;
+  files?: string[]; gaps?: string[]; actions?: string[]; readonly?: boolean; preview_missing?: boolean;
+  manual_plot?: boolean; availability?: Record<string, boolean | number>;
+};
 export type ArtworkProgress = {
   cover_status?: string; fanart_done?: number; fanart_total?: number; fanart_status?: string;
   fanart_failures?: number[];
@@ -56,6 +60,12 @@ export type Task = {
   scan?: {
     message?: string; created_tasks?: number; discovered_files?: number; skipped_active?: number;
     decisions?: Decision[]; decisions_total?: number; incremental_counts?: Record<string, number>;
+    gap_counts?: Record<string, number>; availability_counts?: Record<string, Record<string, number>>;
+  };
+  gap_batch?: {
+    total_films: number; gap_total: number; gap_counts: Record<string, number>; created_tasks: number;
+    skipped_complete: number; skipped_attention: number; skipped_active: number; failed: number;
+    failures: { name?: string; reason: string }[]; message: string; child_ids?: string[];
   };
   error?: string; incremental_reason?: string; log_entries?: { message: string; detail?: string }[]; log_tail?: string[];
 };
@@ -77,6 +87,17 @@ export type Inspection = { path: string; counts?: Record<string, number>; items:
 export type ScanInput = { input_directory: string; preset_id: string; skip_scraped: boolean; input_files?: string[] };
 export type ScanResult = { tasks: Task[]; reused?: boolean; stopping?: boolean };
 export type ScanSubmission = { response: ScanResult; payload: ScanInput; submittedAt: number };
+export type SmartGapItem = {
+  path: string; name?: string; files?: string[]; state: string; label?: string; reason?: string;
+  gaps?: string[]; actions?: string[]; missing_kinds?: string[]; availability?: Record<string, boolean | number>;
+  preview_missing?: boolean; preview_reason?: string; readonly?: boolean; manual_plot?: boolean;
+  manual_title?: boolean; submit?: boolean;
+};
+export type SmartGapPlan = {
+  plan_id: string; input_directory: string; items: SmartGapItem[]; items_total: number; truncated?: boolean;
+  counts?: Record<string, number>; gap_counts?: Record<string, number>;
+  submit_total: number; skip_total: number; total: number; algorithm?: string;
+};
 export type Browse = { path: string; parent: string | null; entries: { kind: 'file' | 'directory'; path: string; name: string; scraped?: boolean; unscraped?: number; size?: number; mtime?: number }[] };
 export type Period = string;
 export type RankSource = string;

@@ -40,7 +40,7 @@ class SmartCopyTests(unittest.TestCase):
         self.video.write_bytes(b'x' * 64)
         self.nfo = self.media / 'SHKD-916.nfo'
         self.nfo.write_text(NFO, encoding='utf-8')
-        for name in ('poster.jpg', 'fanart.jpg'):
+        for name in ('poster.jpg', 'fanart.jpg', 'preview.jpg'):
             Image.new('RGB', (80, 80), '#123456').save(self.media / name)
         self.enterContext(patch.dict(os.environ, {'JAVSP_WEB_DATA_DIR': str(self.root)}))
         self.save_preset('copy-on', fetch=True, translate=False)
