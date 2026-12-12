@@ -67,7 +67,7 @@ def still_scenarios():
     disabled_backup = still_urls('disabled.test', 'backup', 2)
 
     return [
-         {'name': 'fpre-251-20-22-20',
+        {'name': 'fpre-251-20-22-20',
          'groups': [{'source': 'jabusfix', 'urls': bus},
                     {'source': 'javdbfix', 'urls': javdb},
                     {'source': 'javlibfix', 'urls': library}],
