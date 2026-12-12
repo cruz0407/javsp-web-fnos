@@ -345,6 +345,21 @@ stat 延迟成本（`benchmark_stat_latency.py`，`stat-latency-cost.json`）：
 移动端未做网络节流或真机测量。回归：`npm run typecheck` 通过、`npm test` 96/96、`npm run build` 通过、
 `tests/next_workbench_split_browser.cjs` 桌面 1440×900 与手机 390×844 全部通过。
 
+## 最终整合分支与同 SHA 验证
+
+`cruz0407/javsp-perf154-wb-integration` @ **f700a89**（依次合入 `f14c3b7` perf 分支、
+B `f8759b7` 工作台轮询、C `6b43cc9`+`de139c0` 项5审查与语义证据；README 冲突按并集合解，
+C 的两份文件原样保留）。
+
+在该 SHA 上只跑一次：
+
+| 检查 | 结果 |
+| --- | --- |
+| 后端全量 `pytest tests` | 1324 passed、6 skipped、265 subtests；5 failed 与 `origin/main c747ebb` 全量结果逐条相同（2 个 flaresolverr 404、organization_log `cover_status`、scrape_logging FC2 空字段、task_store 顺序污染），均为既有失败，非本分支引入 |
+| 前端 `npm run typecheck` / `npm test` / `npm run build` | 通过 / 96/96 / 通过 |
+| 工作台双视口 `next_workbench_split_browser.cjs` | 桌面 1440×900、手机 390×844 全部通过（工作台/日志/详情剧照/停止重试/直接提交/标签、移动端堆叠与横向溢出） |
+| 同 SHA Docker | **未验证**：本机无 docker 可执行文件、无 Docker/WSL 发行版，无法构建镜像；留待有 Docker 的合并批次 |
+
 ## 覆盖清单与未测
 
 已做：影片库/详情集合复用（项 1）、媒体服务器锁（项 1.2）、预览与剧照抽帧批处理（项 4）、
