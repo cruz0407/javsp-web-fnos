@@ -26,6 +26,7 @@ pretty_errors.configure(display_link=True)
 
 
 from javsp.print import TqdmOut
+from javsp.cropper import get_cropper
 from javsp.progress import emit as progress_event, enabled as progress_enabled
 
 
@@ -593,9 +594,21 @@ def process_poster(movie: Movie, output=None):
     from PIL import ImageOps
     from javsp.poster_crop import crop_poster
 
+    def should_use_ai_crop_match(label):
+        for pattern in Cfg().summarizer.cover.crop.on_id_pattern:
+            if re.match(pattern, label):
+                return True
+        return False
+
+    crop_engine = None
+    if movie.info.uncensored or movie.data_src == 'fc2' or should_use_ai_crop_match(movie.info.label.upper()):
+        crop_engine = Cfg().summarizer.cover.crop.engine
     with Image.open(movie.fanart_file) as fanart_image:
         oriented = ImageOps.exif_transpose(fanart_image)
-        fanart_cropped = crop_poster(oriented)
+        if crop_engine:
+            fanart_cropped = get_cropper(crop_engine).crop(oriented)
+        else:
+            fanart_cropped = crop_poster(oriented)
 
     if Cfg().summarizer.cover.add_label:
         if movie.hard_sub:
