@@ -161,12 +161,13 @@ class FakeMediaServer:
 
 
 class Phase:
-    """One measured call: wall, CPU, RSS, SQL and filesystem counters."""
+    """One measured call: wall, CPU, RSS, SQL, filesystem and cache counters."""
 
-    def __init__(self, name, call, iterations):
+    def __init__(self, name, call, iterations, stats=None):
         self.name = name
         self.call = call
         self.iterations = iterations
+        self.stats = stats
 
     def run(self):
         for _ in range(WARMUP):
@@ -180,8 +181,10 @@ class Phase:
         except ImportError:
             process = None
         global _counting
+        cache = collections.Counter()
         for _ in range(self.iterations):
             _counts.clear()
+            before = self.stats() if self.stats else None
             start_wall = time.perf_counter()
             start_cpu = _cpu_now(process)
             if process is not None:
@@ -212,6 +215,7 @@ class Phase:
             'os_stat_per_call': round(counts['os.stat'] / self.iterations, 2),
             'scandir_per_call': round(counts['scandir'] / self.iterations, 2),
             'open_per_call': round(counts['open'] / self.iterations, 2),
+            **_({key: round(value / self.iterations, 2) for key, value in cache.items()} if cache else {}),
         }
 
 
@@ -385,22 +389,101 @@ def measure(size, iterations, clients):
                 'max_ms': round(results[-1], 2),
             }
 
-        # Endpoint-level ETag path: full payload on cold, 304 when unchanged.
+        # Endpoint-level scenarios; at least 30 hot requests per fixture size.
         from fastapi.testclient import TestClient
         with patch('threading.Thread.start'):
             from javsp_web import server as web
         web.app.dependency_overrides[web.current_user] = lambda: {'username': 'bench', 'role': 'admin'}
         client = TestClient(web.app)
+        route = '/api/tasks?view=overview&limit=24'
+        hot = max(30, iterations)
+        stats = getattr(library, 'cache_stats', None)
+        reset = getattr(library, 'reset_cache_stats', None)
+        api = {'decoded_bytes': 0, 'scenarios': {}}
         try:
-            first = client.get('/api/tasks?view=overview&limit=24')
+            # First request in a fresh process: no collection or media cache yet.
+            if reset:
+                reset()
+            media.clear_catalog_cache()
+            started = time.perf_counter()
+            first = client.get(route)
             first.raise_for_status()
+            api['first_request_ms'] = round((time.perf_counter() - started) * 1000, 2)
+            api['decoded_bytes'] = len(first.content)
+            api['scenarios']['cold_first'] = {'requests': 1, 'median_ms': api['first_request_ms'],
+                                              'p95_ms': api['first_request_ms']}
             etag = first.headers['etag']
-            api = {
-                'decoded_bytes': len(first.content),
-                'full': Phase('api_full', lambda: client.get('/api/tasks?view=overview&limit=24'), max(5, iterations // 2)).run(),
-                'not_modified': Phase('api_304', lambda: client.get('/api/tasks?view=overview&limit=24',
-                                                                   headers={'If-None-Match': etag}), max(5, iterations // 2)).run(),
-            }
+            api['scenarios']['hot_full'] = Phase('hot_full', lambda: client.get(route), hot, stats).run()
+            api['scenarios']['hot_304'] = Phase('hot_304', lambda: client.get(
+                route, headers={'If-None-Match': etag}), hot, stats).run()
+
+            # External file change: a new film record appears, the next request must show it.
+            added = []
+
+            def add_film(index):
+                code = f'ABC-9{index:04}'
+                folder = media_root / code
+                folder.mkdir(parents=True, exist_ok=True)
+                video = folder / f'{code}.mp4'
+                video.write_bytes(b'x')
+                task_store.catalog_discovery({'id': f'indexed-bench-{index:03}', 'status': 'succeeded',
+                    'input_directory': str(video), 'input_files': [str(video)], 'title': f'Title {code}',
+                    'progress': {'metadata': {'dvdid': code, 'title': f'Title {code}'},
+                                 'output': {'save_dir': str(folder)}}})
+                added.append(code)
+
+            def after_change(index=[0]):
+                add_film(index[0])
+                index[0] += 1
+                response = client.get(route)
+                response.raise_for_status()
+                return response
+
+            api['scenarios']['external_file_change'] = Phase('external_file_change', after_change,
+                                                            max(5, hot // 6), stats).run()
+            visible = library.overview_page(1000, 0, libraries)
+            listed = {item.get('progress', {}).get('metadata', {}).get('dvdid') for item in visible['items']}
+            api['scenarios']['external_file_change']['visible'] = all(code in listed for code in added[-3:])
+
+            # Unreachable media server: warnings, local films still served, no empty library.
+            import requests as requests_module
+            connection_error = requests_module.ConnectionError('bench: server unreachable')
+            media.clear_catalog_cache()
+            unreachable = []
+
+            def during_outage():
+                with patch.object(media.requests, 'get', side_effect=connection_error):
+                    response = client.get(route)
+                response.raise_for_status()
+                unreachable.append(response.status_code)
+                return response
+
+            api['scenarios']['media_unreachable'] = Phase('media_unreachable', during_outage, 5, stats).run()
+            api['scenarios']['media_unreachable']['status_ok'] = all(code == 200 for code in unreachable)
+            media.clear_catalog_cache()
+
+            # Configuration rotation: path mappings change; a cached response must equal a
+            # freshly rebuilt one, so an old in-flight result cannot be served as the new state.
+            from javsp_web import storage
+            rotations = []
+
+            def rotate(index=[0]):
+                mappings = [] if index[0] % 2 == 0 else [
+                    {'id': 'bench', 'source_path': str(media_root), 'target_path': str(media_root)}]
+                index[0] += 1
+                storage.save_path_mappings(mappings)
+                cached = client.get(route)
+                cached.raise_for_status()
+                library.clear_collection_cache()
+                fresh = client.get(route)
+                fresh.raise_for_status()
+                rotations.append(cached.content == fresh.content)
+                return cached
+
+            api['scenarios']['config_rotation'] = Phase('config_rotation', rotate, 6, stats).run()
+            api['scenarios']['config_rotation']['consistent'] = all(rotations)
+            api['scenarios']['config_rotation']['matches'] = len(rotations)
+            storage.save_path_mappings([])
         finally:
             client.close()
             web.app.dependency_overrides.clear()

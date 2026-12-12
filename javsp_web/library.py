@@ -23,9 +23,23 @@ _COLLABORATORS = (task_store.catalog, task_store.delete_catalog_entries, task_st
                   media.catalog_movies, media.catalog_revision, media.list_path_mappings)
 
 
+_COLLECTION_STATS = collections.Counter()
+
+
 def clear_collection_cache():
     with _COLLECTION_LOCK:
         _COLLECTION_CACHE.clear()
+
+
+def cache_stats():
+    """Hit/miss/build counters for the merged collection cache (diagnostics only)."""
+    with _COLLECTION_LOCK:
+        return dict(_COLLECTION_STATS)
+
+
+def reset_cache_stats():
+    with _COLLECTION_LOCK:
+        _COLLECTION_STATS.clear()
 
 
 def _cache_available():
@@ -420,6 +434,7 @@ def _collection_entry(libraries):
     signature = _signature(libraries, mappings)
     with _COLLECTION_LOCK:
         entry = _COLLECTION_CACHE.get(signature)
+        _COLLECTION_STATS['hit' if entry is not None else 'miss'] += 1
         if entry is not None:
             _COLLECTION_CACHE.move_to_end(signature)
     if entry is not None:
@@ -469,6 +484,8 @@ def _build_shared_collection(libraries, mappings, signature):
 
 
 def _build_collection(libraries, mappings):
+    with _COLLECTION_LOCK:
+        _COLLECTION_STATS['build'] += 1
     local, _ = local_catalog()
     remote, errors = media.catalog_movies()
     items, aliases = _local_collection([_copy_film(item) for item in local], mappings)
