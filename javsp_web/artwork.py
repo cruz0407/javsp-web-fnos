@@ -10,7 +10,10 @@ from PIL import Image, ImageOps
 
 from .storage import DATA_DIR
 
-_lock = threading.Lock()
+# Per-derivative single flight; generation no longer serialises the whole filmstrip.
+_flights: "dict[str, threading.Event]" = {}
+_flights_lock = threading.Lock()
+_prune_lock = threading.Lock()
 
 # The only widths the API accepts: poster covers keep their 360x540 box, while
 # wide fanart and stills use explicit viewport/DPR tiers so cached derivatives
@@ -44,6 +47,23 @@ def _write_marker(folder: Path, marker: Path, revision: str) -> None:
         os.replace(temp, marker)
     finally:
         temp.unlink(missing_ok=True)
+
+
+def _flight(key: str) -> tuple[threading.Event, bool]:
+    """Return the event for a derivative and whether this caller owns its generation."""
+    with _flights_lock:
+        event = _flights.get(key)
+        if event is not None:
+            return event, False
+        event = _flights[key] = threading.Event()
+        return event, True
+
+
+def _finish_flight(key: str, event: threading.Event) -> None:
+    with _flights_lock:
+        if _flights.get(key) is event:
+            _flights.pop(key, None)
+    event.set()
 
 
 def _prune(folder: Path, keep: Path) -> None:
@@ -87,7 +107,8 @@ def _write_derivative(source: Path, target: Path, marker: Path, revision: str,
             image.convert('RGB').save(temp, 'JPEG', quality=82, optimize=True)
         os.replace(temp, target)
         _write_marker(folder, marker, revision)
-        _prune(folder, target)
+        with _prune_lock:
+            _prune(folder, target)
         return True
     except (OSError, ValueError, Image.DecompressionBombError):
         return False
@@ -99,11 +120,10 @@ def invalidate_derivatives(path: Path) -> None:
     """Drop cached thumbnail/derivative entries after the source image changed."""
     folder = DATA_DIR / 'thumbnails'
     key = _cache_key(Path(path), None)
-    with _lock:
-        for width in (None, *DERIVATIVE_WIDTHS):
-            name = key if width is None else f'{key}-{width}'
-            for suffix in ('.jpg', '.revision'):
-                (folder / (name + suffix)).unlink(missing_ok=True)
+    for width in (None, *DERIVATIVE_WIDTHS):
+        name = key if width is None else f'{key}-{width}'
+        for suffix in ('.jpg', '.revision'):
+            (folder / (name + suffix)).unlink(missing_ok=True)
 
 
 def image_response(path: Path, request, thumbnail: bool = False, width: int | None = None):
@@ -121,15 +141,29 @@ def image_response(path: Path, request, thumbnail: bool = False, width: int | No
         key = _cache_key(path, width)
         target = folder / (key + '.jpg')
         marker = folder / (key + '.revision')
-        with _lock:
-            folder.mkdir(parents=True, exist_ok=True)
+        folder.mkdir(parents=True, exist_ok=True)
+
+        def cached() -> bool:
+            if not target.exists():
+                return False
             try:
                 current = marker.read_text(encoding='ascii') if marker.exists() else None
             except (OSError, UnicodeDecodeError):
                 current = None
-            if not target.exists() or current != revision:
-                if not _write_derivative(path, target, marker, revision, box):
-                    return FileResponse(path, headers=headers)
-            # Reading the small derivative avoids a concurrent replacement during response streaming.
-            return Response(target.read_bytes(), media_type='image/jpeg', headers=headers)
+            return current == revision
+
+        if not cached():
+            event, owner = _flight(key)
+            if not owner:
+                # Another request is generating this exact derivative; share its result.
+                event.wait(timeout=8.0)
+            if owner or not cached():
+                try:
+                    if not cached() and not _write_derivative(path, target, marker, revision, box):
+                        return FileResponse(path, headers=headers)
+                finally:
+                    if owner:
+                        _finish_flight(key, event)
+        # Reading the small derivative avoids a concurrent replacement during response streaming.
+        return Response(target.read_bytes(), media_type='image/jpeg', headers=headers)
     return FileResponse(path, headers=headers)

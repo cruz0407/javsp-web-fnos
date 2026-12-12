@@ -1,6 +1,8 @@
 """Overview combines the durable local catalog with bound media libraries."""
+import collections
+import os
 import re
-import copy
+import threading
 from pathlib import Path
 from . import media, task_store
 from .scrape_status import VIDEO_EXTENSIONS
@@ -9,6 +11,46 @@ from .timeutils import timestamp
 from .avatars import avatar_directory
 # Records that never represent a film on their own and never set its entry order.
 _AUXILIARY_TASK_TYPES = {'copy', 'preview', 'artwork_repair'}
+# The merged collection is immutable once built: requests read it and copy only the
+# page they return. It is replaced whenever the catalog, the media-server cache or
+# the path/library configuration changes, and is never handed to a mutation path.
+_COLLECTION_CACHE: collections.OrderedDict = collections.OrderedDict()
+_COLLECTION_CACHE_CAPACITY = 8
+_COLLECTION_LOCK = threading.Lock()
+_COLLECTION_BUILDING: dict = {}
+_COLLECTION_WAIT_SECONDS = 120.0
+_COLLABORATORS = (task_store.catalog, task_store.delete_catalog_entries, task_store.catalog_revision,
+                  media.catalog_movies, media.catalog_revision, media.list_path_mappings)
+
+
+_COLLECTION_STATS = collections.Counter()
+
+
+def clear_collection_cache():
+    with _COLLECTION_LOCK:
+        _COLLECTION_CACHE.clear()
+
+
+def cache_stats():
+    """Hit/miss/build counters for the merged collection cache (diagnostics only)."""
+    with _COLLECTION_LOCK:
+        return dict(_COLLECTION_STATS)
+
+
+def reset_cache_stats():
+    with _COLLECTION_LOCK:
+        _COLLECTION_STATS.clear()
+
+
+def _cache_available():
+    """Cache only while the collaborators are the real implementations (not test doubles)."""
+    current = (task_store.catalog, task_store.delete_catalog_entries, task_store.catalog_revision,
+               media.catalog_movies, media.catalog_revision, media.list_path_mappings)
+    return all(original is candidate for original, candidate in zip(_COLLABORATORS, current))
+
+
+def _video_path(path):
+    return os.path.splitext(path)[1].lower() in VIDEO_EXTENSIONS
 
 
 def _record_time(item):
@@ -77,7 +119,14 @@ def _merge_keys(item, movie):
 
 
 def _file_keys(item, mappings=()):
-    """Concrete video files are the film identity; folders are only a fallback."""
+    """Concrete video files are the film identity; folders are only a fallback.
+
+    A request asks for the same item several times (grouping, joining, remote merge);
+    the memo key is the mappings object itself, which is one tuple per request.
+    """
+    cached = item.get('_file_keys')
+    if cached is not None and cached[0] is mappings:
+        return cached[1]
     values = item.get('_video_paths')
     if values is None and item.get('task_type') == 'media':
         values = [item.get('input_directory')]
@@ -86,17 +135,18 @@ def _file_keys(item, mappings=()):
         path = str(value or '').strip()
         if not path:
             continue
-        candidates = media._local_roots(path, mappings) if item.get('task_type') == 'media' else [path]
+        candidates = media._local_roots(path, mappings) if item.get('task_type') == 'media' else (path,)
         for candidate in candidates:
             normalized = task_store.normalize_path(candidate)
-            if normalized and Path(normalized).suffix.lower() in VIDEO_EXTENSIONS:
+            if normalized and _video_path(normalized):
                 keys.add(normalized)
+    item['_file_keys'] = (mappings, keys)
     return keys
 
 
 def _source_keys(item):
-    return {task_store.normalize_path(value) for value in item.get('_original_paths') or []
-            if str(value or '').strip() and Path(task_store.normalize_path(value)).suffix.lower() in VIDEO_EXTENSIONS}
+    return {normalized for value in item.get('_original_paths') or []
+            if str(value or '').strip() and _video_path(normalized := task_store.normalize_path(value))}
 
 
 def _film_mergeable(first, second, mappings, same_folder=False):
@@ -122,6 +172,7 @@ def _merge_film(target, item):
     paths = list(dict.fromkeys((target.get('_video_paths') or []) + (item.get('_video_paths') or [])))
     if paths:
         target['_video_paths'] = paths
+        target.pop('_file_keys', None)
     originals = list(dict.fromkeys((target.get('_original_paths') or []) + (item.get('_original_paths') or [])))
     if originals:
         target['_original_paths'] = originals
@@ -219,7 +270,14 @@ def _merge_remote(items, aliases, remote, mappings):
                 relative.setdefault((_identifier(item), suffix), set()).add(item['id'])
         for key in _file_keys(item, mappings):
             files.setdefault(key, set()).add(item['id'])
-    for movie in copy.deepcopy(remote):
+    for raw in remote:
+        # Shallow copy: the cached media records stay untouched, only lists the merge
+        # appends to are duplicated.
+        movie = dict(raw)
+        if movie.get('library_keys') is not None:
+            movie['library_keys'] = list(movie['library_keys'])
+        if movie.get('media_references') is not None:
+            movie['media_references'] = list(movie['media_references'])
         ref = movie.get('media_reference') or {}
         remote_key = (ref.get('server_id'), ref.get('item_id'))
         if all(remote_key) and remote_key in seen_remote:
@@ -263,54 +321,184 @@ def _merge_remote(items, aliases, remote, mappings):
     return items
 
 
+def _media_roots(dirs):
+    """Configured media roots, matched case-insensitively like Path.is_relative_to."""
+    roots = []
+    for value in dirs or []:
+        path = Path(str(value or ''))
+        if path.is_absolute() and path.is_dir():
+            roots.append(os.path.normcase(os.path.normpath(str(path))))
+    return roots
+
+
+def _judged_paths(values, roots):
+    """Video paths this item is judged by, or None when it must be kept unconditionally."""
+    values = [str(value).strip() for value in values or [] if str(value or '').strip()]
+    if not values:
+        return None
+    judged = []
+    for value in values:
+        path = os.path.normcase(os.path.normpath(value))
+        if not _video_path(path) or not any(path == root or path.startswith(root + os.sep) for root in roots):
+            return None
+        judged.append(path)
+    return judged
+
+
+def _gone(path, cache):
+    cached = cache.get(path)
+    if cached is None:
+        try:
+            os.stat(path)
+            cached = False
+        except FileNotFoundError:
+            cached = True
+        except OSError:
+            cached = False
+        cache[path] = cached
+    return cached
+
+
 def _available_local_items(items, deleted_ids):
     from .fnos_bridge.manager import manager
 
-    roots = [root for path in manager.settings().media_dirs if (root := Path(path)).is_absolute() and root.is_dir()]
-    missing = {}
+    roots = _media_roots(manager.settings().media_dirs)
+    seen = {}
     for item in items:
-        paths = [Path(path) for path in item.get('_video_paths', []) if path]
-        if not paths or any(path.suffix.lower() not in VIDEO_EXTENSIONS or
-                            not any(path.is_relative_to(root) for root in roots) for path in paths):
-            yield item
-            continue
-        for path in paths:
-            if path not in missing:
-                try:
-                    path.stat()
-                    missing[path] = False
-                except FileNotFoundError:
-                    missing[path] = True
-                except OSError:
-                    missing[path] = False
-        if not all(missing[path] for path in paths):
+        judged = _judged_paths(item.get('_video_paths') or [], roots)
+        if judged is None or not all(_gone(path, seen) for path in judged):
             yield item
         else:
             deleted_ids.append(item['id'])
 
 
-def local_catalog(*, copy_items=False):
+def _missing_films(items, paths):
+    """Films the availability check would drop, using the same rules and one stat per path."""
+    from .fnos_bridge.manager import manager
+
+    roots = _media_roots(manager.settings().media_dirs)
+    if not roots:
+        return []
+    seen = {}
+    gone = []
+    for item, values in zip(items, paths):
+        judged = _judged_paths(values, roots)
+        if judged is not None and all(_gone(path, seen) for path in judged):
+            gone.append(item['id'])
+    return gone
+
+
+_COPIED_LISTS = ('_video_paths', '_original_paths', 'library_keys', 'media_references', 'task_ids')
+
+
+def _copy_film(item):
+    """Shallow copy with the lists the merge appends to duplicated (no deep copy)."""
+    copied = dict(item)
+    for name in _COPIED_LISTS:
+        value = copied.get(name)
+        if isinstance(value, list):
+            copied[name] = list(value)
+    return copied
+
+
+def local_catalog():
     local = task_store.catalog()
     deleted_ids = []
-    items = copy.deepcopy(local['items']) if copy_items else local['items']
-    items = list(_available_local_items(items, deleted_ids))
+    items = list(_available_local_items(local['items'], deleted_ids))
     if deleted_ids:
         task_store.delete_catalog_entries(deleted_ids)
     return items, local['metrics']
 
 
+def _signature(libraries, mappings):
+    return (task_store.catalog_revision(), media.catalog_revision(),
+            tuple((str(library.get('key')), tuple(str(root) for root in library.get('roots') or []))
+                  for library in libraries or []),
+            tuple((str(mapping.get('source_path')), str(mapping.get('target_path'))) for mapping in mappings))
+
+
 def _collection(libraries):
-    local, metrics = local_catalog(copy_items=True)
+    """Movies merged with bound media libraries, reused while its inputs are unchanged.
+
+    The returned items are shared and read-only; callers copy anything they modify.
+    """
+    items, metrics, errors, _ = _collection_entry(libraries)
+    return items, metrics, errors
+
+
+def _collection_entry(libraries):
+    mappings = tuple(media.list_path_mappings())
+    if not _cache_available():
+        items, errors, paths = _build_collection(libraries, mappings)
+        return items, task_store.catalog_metrics(), errors, paths
+    signature = _signature(libraries, mappings)
+    with _COLLECTION_LOCK:
+        entry = _COLLECTION_CACHE.get(signature)
+        _COLLECTION_STATS['hit' if entry is not None else 'miss'] += 1
+        if entry is not None:
+            _COLLECTION_CACHE.move_to_end(signature)
+    if entry is not None:
+        if not _missing_films(entry[0], entry[2]):
+            return (entry[0], task_store.catalog_metrics(), entry[1], entry[2])
+        # A video disappeared: rebuild so the record is deleted exactly once.
+        with _COLLECTION_LOCK:
+            _COLLECTION_CACHE.pop(signature, None)
+    return _build_shared_collection(libraries, mappings, signature)
+
+
+def _build_shared_collection(libraries, mappings, signature):
+    """One build per signature: concurrent identical requests wait for the first."""
+    with _COLLECTION_LOCK:
+        entry = _COLLECTION_CACHE.get(signature)
+        if entry is not None:
+            return (entry[0], task_store.catalog_metrics(), entry[1], entry[2])
+        waiting = _COLLECTION_BUILDING.get(signature)
+        owner = waiting is None
+        if owner:
+            waiting = threading.Event()
+            _COLLECTION_BUILDING[signature] = waiting
+    if not owner:
+        waiting.wait(timeout=_COLLECTION_WAIT_SECONDS)
+        with _COLLECTION_LOCK:
+            entry = _COLLECTION_CACHE.get(signature)
+        if entry is not None:
+            return (entry[0], task_store.catalog_metrics(), entry[1], entry[2])
+        built = _build_collection(libraries, mappings)
+        return (built[0], task_store.catalog_metrics(), built[1], built[2])
+    try:
+        result = _build_collection(libraries, mappings)
+        # Deleting vanished records during the build changes the revision again.
+        stored = _signature(libraries, mappings)
+        with _COLLECTION_LOCK:
+            _COLLECTION_CACHE[stored] = result
+            _COLLECTION_CACHE.move_to_end(stored)
+            while len(_COLLECTION_CACHE) > _COLLECTION_CACHE_CAPACITY:
+                _COLLECTION_CACHE.popitem(last=False)
+            if stored != signature:
+                _COLLECTION_CACHE.pop(signature, None)
+        return (result[0], task_store.catalog_metrics(), result[1], result[2])
+    finally:
+        with _COLLECTION_LOCK:
+            _COLLECTION_BUILDING.pop(signature, None)
+        waiting.set()
+
+
+def _build_collection(libraries, mappings):
+    with _COLLECTION_LOCK:
+        _COLLECTION_STATS['build'] += 1
+    local, _ = local_catalog()
     remote, errors = media.catalog_movies()
-    mappings = media.list_path_mappings()
-    items, aliases = _local_collection(local, mappings)
+    items, aliases = _local_collection([_copy_film(item) for item in local], mappings)
     items = _merge_remote(items, aliases, remote, mappings)
+    # Availability needs the concrete paths on every request; responses never carry them.
+    paths = []
     for item in items:
-        item.pop('_video_paths', None)
+        paths.append(item.pop('_video_paths', None) or [])
         item.pop('_original_paths', None)
+        item.pop('_file_keys', None)
         item.setdefault('added_at', '')
         item.setdefault('updated_at', '')
-    return items, metrics, errors
+    return items, errors, paths
 
 
 def overview_groups(by, offset, limit, query, libraries, actress_scope='existing', group=''):
@@ -358,6 +546,8 @@ def overview_groups(by, offset, limit, query, libraries, actress_scope='existing
 def overview_page(limit, offset, libraries, group_by='', group='', query='', sort='created_at', direction='desc',
                   collection=''):
     items, metrics, errors = _collection(libraries)
+    # The shared collection is read-only, so ordering and enriched pages use its copies.
+    items = list(items)
     if group_by:
         key = series_prefix(group) if group_by == 'series' else group
         items = [item for item in items if key and key in _keys(item, group_by, libraries)]
@@ -387,13 +577,18 @@ def overview_page(limit, offset, libraries, group_by='', group='', query='', sor
     # only the visible page so a large remote library stays a single cheap read.
     from .collection import enrich_items
     if collection:
+        items = [dict(item) for item in items]
         enrich_items(items)
         items = [item for item in items if item.get('collection', {}).get('state') == collection]
     total = len(items)
     offset = min(offset, max(0, ((total - 1) // limit) * limit))
-    page = items[offset:offset + limit]
-    for item in page:
-        item.pop('_first_at', None)
+    page = []
+    for item in items[offset:offset + limit]:
+        entry = dict(item)
+        entry.pop('_first_at', None)
+        entry.pop('_video_paths', None)
+        entry.pop('_original_paths', None)
+        page.append(entry)
     if not collection:
         enrich_items(page)
     return {'items': page, 'total': total, 'limit': limit, 'offset': offset, 'metrics': metrics, 'warnings': errors,

@@ -232,6 +232,68 @@ def frame_command(ffmpeg: str, video: Path, timestamp: float, target: Path,
             '-vf', video_filter, '-q:v', quality, '-y', str(target)]
 
 
+def frames_command(ffmpeg: str, video: Path, frames: list[tuple[float, Path]], video_filter: str,
+                   decoder: Decoder, *, quality: str = '3') -> list[str]:
+    """One FFmpeg process producing several frames; every output seeks on its own input."""
+    command = [ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error']
+    for timestamp, _ in frames:
+        command += ['-ss', f'{timestamp:.3f}', *input_args(decoder), '-i', str(video)]
+    for index, (_, target) in enumerate(frames):
+        command += ['-map', f'{index}:v:0', '-frames:v', '1', '-an', '-sn',
+                    '-vf', video_filter, '-q:v', quality, str(target)]
+    return command + ['-y']
+
+
+def extract_frames(ffmpeg: str, video: Path, frames: list[tuple[float, Path]], video_filter: str,
+                   *, timeout: float, quality: str = '3', decoder: Decoder | None = None) -> list[bool]:
+    """Extract several frames in shared decoder sessions: same timestamps, filter and quality.
+
+    Saves one FFmpeg start (and one hardware initialisation) per frame; the produced
+    JPEGs are byte-identical to separate ``extract_frame`` calls.
+    """
+    if not frames:
+        return []
+    if len(frames) == 1:
+        return [extract_frame(ffmpeg, video, frames[0][0], frames[0][1], video_filter,
+                              timeout=timeout, quality=quality, decoder=decoder)]
+    deadline = time.monotonic() + max(1.0, float(timeout))
+    chosen = decoder if decoder is not None else detect(ffmpeg=ffmpeg)
+    results = [False] * len(frames)
+    if chosen.is_hardware:
+        remaining = max(0.5, deadline - time.monotonic())
+        budget = max(0.5, min(remaining * _HW_TIMEOUT_RATIO, _HW_TIMEOUT_CAP))
+        results = _attempt_many(ffmpeg, video, frames, video_filter, chosen, timeout=budget, quality=quality)
+        if not all(results):
+            _degrade(f'{chosen.name} 硬件解码失败，已回退软件解码')
+    pending = [index for index, ok in enumerate(results) if not ok]
+    if pending:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.0:
+            return results
+        software = Decoder(requested=chosen.requested, name='none', reason='软件回退')
+        retried = _attempt_many(ffmpeg, video, [frames[index] for index in pending], video_filter, software,
+                                timeout=max(0.5, remaining), quality=quality)
+        for index, ok in zip(pending, retried):
+            results[index] = ok
+    return results
+
+
+def _attempt_many(ffmpeg: str, video: Path, frames: list[tuple[float, Path]], video_filter: str,
+                  decoder: Decoder, *, timeout: float, quality: str) -> list[bool]:
+    command = frames_command(ffmpeg, video, frames, video_filter, decoder, quality=quality)
+    try:
+        result = _run(command, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        for _, target in frames:
+            target.unlink(missing_ok=True)
+        return [False] * len(frames)
+    if result.returncode == 0 and all(_usable(target) for _, target in frames):
+        return [True] * len(frames)
+    for _, target in frames:
+        target.unlink(missing_ok=True)
+    return [False] * len(frames)
+
+
 def extract_frame(ffmpeg: str, video: Path, timestamp: float, target: Path, video_filter: str,
                   *, timeout: float, quality: str = '3', decoder: Decoder | None = None) -> bool:
     """Extract one JPEG frame, retrying once in software when hardware fails."""

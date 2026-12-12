@@ -1,4 +1,5 @@
 """Incremental image index, independent of task history and settings."""
+import collections
 from contextlib import closing
 import hashlib
 from io import BytesIO
@@ -13,7 +14,7 @@ import unicodedata
 from urllib.parse import quote
 
 from . import media_index
-from .image_search_catalog import film_by_id, films
+from .image_search_catalog import artwork_for, film_by_id, films
 from .image_search_features import Features, InvalidImage, MAX_UPLOAD, MODEL, open_image
 from .timeutils import local_now
 
@@ -49,6 +50,30 @@ def read_picture(path, stamp):
     if not content or len(content) > MAX_UPLOAD or file_stamp(path) != stamp:
         raise OSError('图片超出大小限制或在读取期间变化')
     return content
+
+
+class _Checks:
+    """Per-request proofs: one video fingerprint and one directory listing per film.
+
+    Content stays re-read per request because a replaced file can restore its
+    mtime; only work that is provably stable within the request is reused.
+    """
+
+    def __init__(self):
+        self.fingerprints = {}
+        self.listings = {}
+
+    def fingerprint(self, video):
+        key = media_index.key(video)
+        if key not in self.fingerprints:
+            self.fingerprints[key] = media_index.fingerprint(video)
+        return self.fingerprints[key]
+
+    def artwork(self, film, video):
+        key = (film.id, media_index.key(video))
+        if key not in self.listings:
+            self.listings[key] = artwork_for(film, video)
+        return self.listings[key]
 
 
 def _normalized_code(value):
@@ -194,7 +219,7 @@ class ImageIndex:
                             self.skipped += 1
                             continue
                         db.execute('INSERT INTO temp.bindings VALUES(?,?)', (film.id, fingerprint))
-                    paths = film.artwork(video)
+                    paths = artwork_for(film, video)
                 except OSError:
                     continue
                 for path, kind in paths.items():
@@ -230,7 +255,7 @@ class ImageIndex:
             self.images, self.films = count, film_count
             self.detail = None
 
-    def _validated(self, row, film):
+    def _validated(self, row, film, *, need_content=False, checks=None):
         if not film or row['revision'] != film.revision:
             return None
         path, video = Path(row['path']), Path(row['video'])
@@ -238,11 +263,12 @@ class ImageIndex:
             return None
         try:
             file_stamp(video)
-            if media_index.fingerprint(video) != row['video_hash'] or film.artwork(video).get(path) != row['kind']:
+            checks = checks or _Checks()
+            if checks.fingerprint(video) != row['video_hash'] or checks.artwork(film, video).get(path) != row['kind']:
                 return None
             content = read_picture(path, row['stamp'])
             if hashlib.sha256(content).digest() == row['digest']:
-                return content
+                return content if need_content else True
         except OSError:
             return None
         with self.condition:
@@ -266,6 +292,7 @@ class ImageIndex:
         groups = {}
         checked = {}
         matched = set()
+        checks = _Checks()
         for row in rows:
             film_id = row['film_id']
             if film_id in matched:
@@ -279,7 +306,7 @@ class ImageIndex:
             group_key = (code, '') if code else ('', film_id)
             if len(groups) == _LIMIT and group_key not in groups:
                 continue
-            if self._validated(row, film) is None:
+            if self._validated(row, film, checks=checks) is None:
                 continue
             matched.add(film_id)
             versions = groups.setdefault(group_key, {})
@@ -301,7 +328,7 @@ class ImageIndex:
     def thumbnail(self, image_id):
         with closing(self._connect()) as db:
             row = db.execute('SELECT * FROM images WHERE id=?', (image_id,)).fetchone()
-        content = self._validated(row, film_by_id(row['film_id'])) if row else None
+        content = self._validated(row, film_by_id(row['film_id']), need_content=True, checks=_Checks()) if row else None
         if content is None:
             return None
         with open_image(content) as image:

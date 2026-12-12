@@ -1,0 +1,107 @@
+{
+  "environment": {
+    "python": "3.12.10",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "sqlite": "3.49.1",
+    "cpu_count": 12,
+    "ffmpeg": "ffmpeg version 8.1.2-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers",
+    "commit": "ab711c5547f23af468077adbf2a9b409d5bec470",
+    "data_dir": "tempfile",
+    "media": "synthetic 1-byte videos + 64x96 JPEGs",
+    "external_network": "none"
+  },
+  "method": "Reproducible local scan / incremental benchmark on a synthetic multi-directory library.",
+  "runs": [
+    {
+      "fixture": {
+        "films": 1000,
+        "directories": 4,
+        "stills": 6,
+        "groups": 1000,
+        "gaps": {
+          "missing_poster": 100,
+          "missing_preview": 50,
+          "corrupt_still": 20,
+          "missing_nfo": 10
+        }
+      },
+      "phases": {
+        "discover": {
+          "iterations": 3,
+          "median_ms": 555.58,
+          "p95_ms": 598.85,
+          "min_ms": 510.7,
+          "max_ms": 598.85,
+          "cpu_mean_ms": 552.08,
+          "rss_delta_median_kb": 0.0,
+          "sql_per_call": 0.0,
+          "scandir_per_call": 2032.0,
+          "listdir_per_call": 0.0,
+          "path_stat_per_call": 0.0,
+          "os_stat_per_call": 0.0,
+          "open_per_call": 0.0
+        },
+        "plan_scan": {
+          "iterations": 3,
+          "median_ms": 2173.88,
+          "p95_ms": 2188.82,
+          "min_ms": 2043.28,
+          "max_ms": 2188.82,
+          "cpu_mean_ms": 2890.62,
+          "rss_delta_median_kb": 536.0,
+          "sql_per_call": 11.0,
+          "scandir_per_call": 1008.0,
+          "listdir_per_call": 0.0,
+          "path_stat_per_call": 1507.0,
+          "os_stat_per_call": 1507.0,
+          "open_per_call": 4500.0
+        },
+        "steady_scan": {
+          "iterations": 3,
+          "median_ms": 6246.31,
+          "p95_ms": 6286.85,
+          "min_ms": 6036.41,
+          "max_ms": 6286.85,
+          "cpu_mean_ms": 4989.58,
+          "rss_delta_median_kb": -8.0,
+          "sql_per_call": 7493.0,
+          "scandir_per_call": 2210.0,
+          "listdir_per_call": 0.0,
+          "path_stat_per_call": 3717.0,
+          "os_stat_per_call": 3717.0,
+          "open_per_call": 1500.0
+        },
+        "changed_scan": {
+          "iterations": 2,
+          "median_ms": 36303.55,
+          "p95_ms": 37733.81,
+          "min_ms": 34873.28,
+          "max_ms": 37733.81,
+          "cpu_mean_ms": 19585.94,
+          "rss_delta_median_kb": 372.0,
+          "sql_per_call": 22623.0,
+          "scandir_per_call": 5770.0,
+          "listdir_per_call": 0.0,
+          "path_stat_per_call": 10837.0,
+          "os_stat_per_call": 10837.0,
+          "open_per_call": 17520.0
+        },
+        "full_check": {
+          "iterations": 2,
+          "median_ms": 15907.81,
+          "p95_ms": 16304.93,
+          "min_ms": 15510.7,
+          "max_ms": 16304.93,
+          "cpu_mean_ms": 10398.44,
+          "rss_delta_median_kb": -120.0,
+          "sql_per_call": 5363.0,
+          "scandir_per_call": 1990.0,
+          "listdir_per_call": 0.0,
+          "path_stat_per_call": 6967.0,
+          "os_stat_per_call": 6967.0,
+          "open_per_call": 17520.0
+        }
+      }
+    }
+  ]
+}

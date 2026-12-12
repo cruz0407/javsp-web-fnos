@@ -1,0 +1,27 @@
+{
+  "environment": {
+    "python": "3.12.10",
+    "slow_seconds": 1.5
+  },
+  "scenarios": {
+    "independent_b_read": {
+      "elapsed_ms": 0.1,
+      "slow_network_ms": 1500.0,
+      "blocked_on_other_server": false
+    },
+    "concurrent_aggregate": {
+      "callers": 4,
+      "elapsed_ms": 3032.4,
+      "requests_slow": 2,
+      "requests_fast": 2,
+      "items_calls_per_server": 1
+    },
+    "config_change": {
+      "a_cache_entries": 2,
+      "new_key_present": true,
+      "new_entry_uses_rotated_key": true,
+      "stale_write_detected": false,
+      "requests_slow": 4
+    }
+  }
+}

@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import sqlite3
 import threading
+import time
 
 from .scrape_status import VIDEO_EXTENSIONS
 from .series_prefix import series_prefix
@@ -87,6 +88,66 @@ def _write(db, item):
         output or summary.get('title') or summary.get('cover_count') or summary.get('fanart_count')
     ):
         db.execute('INSERT OR REPLACE INTO library_films VALUES (?, ?, ?)', (task_id, _dump(summary), _dump(payload)))
+        _touch_library(db)
+
+
+_generation_lock = threading.Lock()
+_generation = 0
+_LIBRARY_REVISION_KEY = 'library_revision_v1'
+_metrics_lock = threading.Lock()
+_metrics_cache: tuple[str, float, int, dict] | None = None
+_METRICS_TTL = 0.5
+
+
+def _bump_generation():
+    global _generation
+    with _generation_lock:
+        _generation += 1
+
+
+def _current_generation():
+    with _generation_lock:
+        return _generation
+
+
+def _touch_library(db):
+    """Durable counter: every write that changes library_films bumps it, for every process."""
+    db.execute('INSERT OR IGNORE INTO task_store_meta VALUES(?,?)', (_LIBRARY_REVISION_KEY, '0'))
+    db.execute('UPDATE task_store_meta SET value=CAST(value AS INTEGER)+1 WHERE key=?', (_LIBRARY_REVISION_KEY,))
+
+
+def catalog_revision():
+    """Cheap signature of the persisted film catalog for caches keyed on its content.
+
+    The counter lives in the database, so a write by any process (a finished scrape,
+    an artwork edit, a deletion) invalidates the cache while task progress writes
+    for an unrelated running scrape do not.
+    """
+    from .storage import TASKS_DB_FILE
+    path = str(TASKS_DB_FILE)
+    try:
+        with connection() as db:
+            row = db.execute('SELECT value FROM task_store_meta WHERE key=?', (_LIBRARY_REVISION_KEY,)).fetchone()
+    except sqlite3.Error:
+        return (path, -1)
+    return (path, int(row[0]) if row else 0)
+
+
+def catalog_metrics():
+    """Workspace totals, coalesced for half a second so polling during a scrape stays cheap."""
+    global _metrics_cache
+    from .storage import TASKS_DB_FILE
+    path = str(TASKS_DB_FILE)
+    now = time.monotonic()
+    generation = _current_generation()
+    cached = _metrics_cache
+    if cached and cached[0] == path and cached[1] > now and cached[2] == generation:
+        return dict(cached[3])
+    with connection() as db:
+        value = _metrics(db)
+    with _metrics_lock:
+        _metrics_cache = (path, now + _METRICS_TTL, generation, value)
+    return dict(value)
 
 
 @contextmanager
@@ -160,6 +221,7 @@ def connection():
                         AND (json_extract(summary,'$.progress.output.save_dir')!='' OR json_extract(summary,'$.title')!=''
                              OR json_extract(summary,'$.cover_count')>0 OR json_extract(summary,'$.fanart_count')>0)""")
                     db.execute("INSERT INTO task_store_meta VALUES('library_films_imported','1')")
+                    _touch_library(db)
                 if not db.execute("SELECT 1 FROM task_store_meta WHERE key=?", (_ADDED_META,)).fetchone():
                     migrate_film_added(db)
                 if not db.execute("SELECT 1 FROM task_store_meta WHERE key='sources_migrated'").fetchone():
@@ -182,6 +244,8 @@ def connection():
         db.rollback()
         raise
     finally:
+        if db.total_changes:
+            _bump_generation()
         db.close()
 
 
@@ -335,7 +399,10 @@ def catalog():
 
 def delete_catalog_entries(ids):
     with connection() as db:
-        return sum(db.execute('DELETE FROM library_films WHERE id=?', (film_id,)).rowcount for film_id in ids)
+        removed = sum(db.execute('DELETE FROM library_films WHERE id=?', (film_id,)).rowcount for film_id in ids)
+        if removed:
+            _touch_library(db)
+        return removed
 
 
 def repair_catalog():
@@ -361,18 +428,30 @@ def repair_catalog():
             if seen.intersection(keys):
                 duplicates.append(film_id)
             seen.update(keys)
-        db.executemany('DELETE FROM library_films WHERE id=?', ((film_id,) for film_id in duplicates))
+        if duplicates:
+            db.executemany('DELETE FROM library_films WHERE id=?', ((film_id,) for film_id in duplicates))
+            _touch_library(db)
         return len(duplicates)
 
 
 def catalog_discovery(item):
     """Persist a durable library record observed without a live task row."""
-    item = dict(item)
+    return catalog_discovery_many([item])
+
+
+def catalog_discovery_many(items):
+    """Persist several observed records in one transaction (one entry time lookup each)."""
+    items = [dict(item) for item in items if item and item.get('id')]
+    if not items:
+        return 0
     with connection() as db:
-        keys = film_keys(item)
-        item['added_at'] = _record_added_at(db, item, keys, observe=True)
-        db.execute('INSERT OR REPLACE INTO library_films VALUES (?, ?, ?)',
-                   (item['id'], _dump(item), _dump(item)))
+        for item in items:
+            keys = film_keys(item)
+            item['added_at'] = _record_added_at(db, item, keys, observe=True)
+            db.execute('INSERT OR REPLACE INTO library_films VALUES (?, ?, ?)',
+                       (item['id'], _dump(item), _dump(item)))
+        _touch_library(db)
+    return len(items)
 
 
 def update_catalog_copy(film_id, values):
@@ -409,6 +488,7 @@ def update_catalog_copy(film_id, values):
         summary['updated_at'] = payload['updated_at'] = now_iso()
         db.execute('UPDATE library_films SET summary=?, payload=? WHERE id=?',
                    (_dump(summary), _dump(payload), film_id))
+        _touch_library(db)
         return {'id': film_id, 'summary': summary, 'payload': payload}
 
 
@@ -427,18 +507,36 @@ def catalog_detail(film_id):
 def update_fanart_count(film_id, count):
     with connection() as db:
         for table in ('tasks', 'library_films'):
-            db.execute(f'''UPDATE {table} SET
+            changed = db.execute(f'''UPDATE {table} SET
                 summary=json_set(summary,'$.fanart_count',?,'$.progress.images.fanart_done',?),
                 payload=json_set(payload,'$.fanart_count',?)
                 WHERE id=? AND (json_extract(summary,'$.fanart_count') IS NOT ?
                     OR json_extract(payload,'$.fanart_count') IS NOT ?)''',
-                (count, count, count, film_id, count, count))
+                (count, count, count, film_id, count, count)).rowcount
+            if table == 'library_films' and changed:
+                _touch_library(db)
 
 
 def catalog_artwork_record(film_id):
     with connection() as db:
         row = db.execute('SELECT payload FROM library_films WHERE id=?', (film_id,)).fetchone()
         return json.loads(row[0]) if row else None
+
+
+def catalog_artwork_records(film_ids):
+    """Payloads for many film ids in one query, for a scan that must not per-film."""
+    ids = list(dict.fromkeys(str(film_id) for film_id in film_ids or [] if film_id))
+    if not ids:
+        return {}
+    found = {}
+    with connection() as db:
+        for start in range(0, len(ids), 500):
+            chunk = ids[start:start + 500]
+            rows = db.execute('SELECT id, payload FROM library_films WHERE id IN ('
+                              + ','.join('?' for _ in chunk) + ')', chunk).fetchall()
+            for row in rows:
+                found[row['id']] = json.loads(row['payload'])
+    return found
 
 
 def summaries():
@@ -608,6 +706,7 @@ def migrate_film_added(db, *, apply=True):
             else:
                 summary.pop('added_at', None)
             db.execute('UPDATE library_films SET summary=? WHERE id=?', (_dump(summary), film_id))
+            _touch_library(db)
     db.execute('INSERT OR REPLACE INTO task_store_meta VALUES(?,?)', (_ADDED_META, '1'))
     return counts
 
@@ -622,6 +721,8 @@ def rollback_film_added(db):
         summary.pop('added_at')
         db.execute('UPDATE library_films SET summary=? WHERE id=?', (_dump(summary), row['id']))
         cleared += 1
+    if cleared:
+        _touch_library(db)
     db.execute('DELETE FROM film_added')
     db.execute('DELETE FROM task_store_meta WHERE key=?', (_ADDED_META,))
     return cleared
