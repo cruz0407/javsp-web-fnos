@@ -5,9 +5,18 @@ import { useApi } from '../../query';
 import { Button, Failure, State } from '../../ui';
 import { Confirm } from '../settings/controls';
 
-type Crawler = { name: string; kind: 'built_in' | 'custom' };
+type Crawler = {
+  name: string; kind: 'built_in' | 'custom'; conflict?: boolean; choice?: string;
+  explicit?: boolean; available?: boolean; reason?: string; warning?: string;
+  built_in?: { exists?: boolean; available?: boolean; short_sha256?: string; reason?: string };
+  custom?: { exists?: boolean; available?: boolean; short_sha256?: string; reason?: string };
+};
 type Catalog = { crawlers: Crawler[]; disabled_built_ins: string[]; retired_crawlers: string[] };
-type Source = { name: string; kind: 'built_in' | 'custom'; source: string };
+type Source = {
+  name: string; kind: 'built_in' | 'custom'; source: string;
+  effective?: string; explicit?: boolean; available?: boolean; reason?: string; warning?: string;
+  versions?: Record<string, { source?: string; short_sha256?: string }>;
+};
 
 export function Crawlers({ canManage }: { canManage: boolean }) {
   const catalog = useApi<Catalog>('/api/crawler-config');
@@ -76,6 +85,18 @@ export function Crawlers({ canManage }: { canManage: boolean }) {
     await catalog.refetch();
   }
 
+  async function switchVersion(name: string, choice: 'built_in' | 'custom' | 'auto') {
+    setBusy(true); setMessage('');
+    try {
+      await request(`/api/crawler-config/${encodeURIComponent(name)}/version`, { method: 'PUT', data: { choice } });
+      await catalog.refetch();
+      setSelected('');
+      setSelected(name);
+      setMessage(choice === 'auto' ? '已恢复自动解析版本。' : '已保存版本选择，新任务立即生效。');
+    } catch (error) { setMessage(errorMessage(error)); }
+    finally { setBusy(false); }
+  }
+
   async function test() {
     setBusy(true); setMessage(''); setResult('');
     try {
@@ -96,7 +117,7 @@ export function Crawlers({ canManage }: { canManage: boolean }) {
       <div>
         <ul className="preset-list" aria-label="爬虫列表">{items.map(item => <li key={item.name}>
           <Button aria-pressed={selected === item.name} className={selected === item.name ? 'preset-current' : undefined} onClick={() => { setCreating(false); setSelected(item.name); }}>
-            {item.name}<small>{item.kind === 'custom' ? '自定义' : '内置'}</small>
+            {item.name}<small>{item.kind === 'custom' ? '自定义' : '内置'}{item.conflict ? ` · 同名冲突` : ''}</small>
           </Button>
         </li>)}</ul>
         {!!catalog.data.disabled_built_ins.length && <details><summary>已停用的内置爬虫（{catalog.data.disabled_built_ins.length}）</summary>
@@ -107,8 +128,25 @@ export function Crawlers({ canManage }: { canManage: boolean }) {
       <div className="preset-editor">
         <div className="section-heading"><h3>{original ? `编辑 ${original}` : '新建自定义爬虫'}</h3>
           {canManage && original && <Button onClick={() => setRemove({ name: original, kind })}><Trash2 size={15} aria-hidden />{kind === 'custom' ? '删除' : '停用'}</Button>}</div>
+        {original && <div className="crawler-versions" aria-label="同名版本">
+          {(['built_in', 'custom'] as const).filter(version => Boolean(
+            (version === 'built_in' ? (catalog.data?.crawlers.find(item => item.name === original)?.built_in) : (catalog.data?.crawlers.find(item => item.name === original)?.custom))
+          )).map(version => {
+            const item = catalog.data?.crawlers.find(entry => entry.name === original);
+            const info = version === 'built_in' ? item?.built_in : item?.custom;
+            const active = (version === 'built_in' ? item?.choice : item?.choice) === version;
+            return <div key={version} className={`crawler-version-card${active ? ' current' : ''}`}>
+              <strong>{version === 'built_in' ? '内置版本' : '自定义版本'}{active ? ' · 当前生效' : ''}</strong>
+              <code>{info?.short_sha256 || '无可用文件'}</code>
+              <small>{info?.exists ? (info.available === false ? (info.reason || '不可用') : '可加载') : (info?.reason || '文件不存在')}</small>
+              {canManage && info?.exists && info.available !== false && !active && <Button disabled={busy} onClick={() => void switchVersion(original, version)}>切换到此版本</Button>}
+            </div>;
+          })}
+          {canManage && <Button disabled={busy} onClick={() => void switchVersion(original, 'auto')}>恢复自动解析</Button>}
+          {catalog.data?.crawlers.find(item => item.name === original)?.warning && <p className="notice">{catalog.data?.crawlers.find(item => item.name === original)?.warning}</p>}
+        </div>}
         <label>爬虫名称<input value={name} readOnly={!canManage || Boolean(original)} maxLength={64} onChange={event => setName(event.target.value)} /></label>
-        <label>Python 源码<textarea rows={22} spellCheck={false} value={source} readOnly={!canManage} onChange={event => setSource(event.target.value)} /></label>
+        <label>Python 源码（当前生效版本）<textarea rows={22} spellCheck={false} value={source} readOnly={!canManage} onChange={event => setSource(event.target.value)} /></label>
         {canManage && <div className="actions"><Button className="primary" disabled={busy || !name || !source} onClick={() => void save()}><Save size={15} aria-hidden />保存爬虫</Button></div>}
         {original && <div className="crawler-test"><h4>测试爬虫</h4><div className="filter-bar">
           <label>番号<input value={testValue} onChange={event => setTestValue(event.target.value)} /></label>

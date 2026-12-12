@@ -32,6 +32,13 @@ export type CoverEditInfo = {
     width?: number; height?: number; original_width?: number; original_height?: number; source?: string } | null;
 };
 
+export type CopyAttempt = { source?: string; label?: string; status?: string; result?: string; reason?: string; suggestion?: string; version?: { choice?: string; short_sha256?: string } };
+export type AttemptSummary = {
+  kind?: 'success' | 'all_empty' | 'request_failed' | 'mixed_failure' | 'no_sources';
+  total?: number; success?: number; empty?: number; failed?: number;
+  success_source?: string; empty_sources?: string[]; failed_sources?: string[];
+};
+
 export type Task = {
   id: string; status: string; task_type?: string; name?: string; title?: string; file_name?: string;
   source?: string; created_at?: string; batch_id?: string;
@@ -50,7 +57,7 @@ export type Task = {
     metadata?: Metadata; output?: { save_dir?: string }; images?: ArtworkProgress;
     crawlers?: Record<string, string>;
     crawler_details?: Record<string, { status?: string; dvdid?: string; title?: string; url?: string; reason?: string }>;
-    copy?: { status?: string; source?: string; source_url?: string; plot?: string; translated?: boolean; error?: string; attempts?: { source?: string; label?: string; status?: string; reason?: string }[] };
+    copy?: { status?: string; source?: string; source_url?: string; plot?: string; translated?: boolean; error?: string; source_version?: { choice?: string; short_sha256?: string }; attempts?: CopyAttempt[]; attempt_summary?: AttemptSummary | null };
   };
   availability?: { nfo?: boolean };
   nfo_status?: 'present' | 'missing' | 'unknown'; nfo_file?: string;

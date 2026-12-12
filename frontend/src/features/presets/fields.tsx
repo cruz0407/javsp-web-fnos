@@ -264,6 +264,9 @@ export function ProxyFreeEditor({ value, disabled, errors, onChange }: {
 export type SourceOption = {
   name: string; label: string; kind: string;
   available: boolean; copy_capable: boolean; reason?: string;
+  effective?: string; conflict?: boolean; explicit?: boolean; origin?: string;
+  warning?: string; short_sha256?: string;
+  versions?: Record<string, { exists?: boolean; available?: boolean; copy_capable?: boolean; short_sha256?: string; reason?: string }>;
 };
 
 const KIND_LABELS: Record<string, string> = {
@@ -275,6 +278,13 @@ function sourceInfo(sources: SourceOption[], name: string): SourceOption {
     name, label: name, kind: 'missing', available: false, copy_capable: false,
     reason: '未注册或文件缺失',
   };
+}
+
+function versionLabel(source: SourceOption): string {
+  if (source.conflict) return source.effective === 'custom' ? '同名冲突 · 当前自定义' : '同名冲突 · 当前内置';
+  if (source.effective === 'custom') return '当前自定义';
+  if (source.effective) return `当前${KIND_LABELS[source.effective] ?? source.effective}`;
+  return '';
 }
 
 function SourcePicker({ options, selected, disabled, label, placeholder, requireCopy = false, onPick }: {
@@ -336,7 +346,7 @@ function SourcePicker({ options, selected, disabled, label, placeholder, require
           aria-disabled={blocked} className={`${index === active ? 'is-active' : ''}${blocked ? ' is-blocked' : ''}`}
           onMouseDown={event => event.preventDefault()} onClick={() => pick(option)}>
           <span><strong>{option.label}</strong><code>{option.name}</code></span>
-          <small>{KIND_LABELS[option.kind] ?? option.kind}{reason ? ` · ${reason}` : ''}</small>
+          <small>{KIND_LABELS[option.kind] ?? option.kind}{versionLabel(option) ? ` · ${versionLabel(option)}` : ''}{reason ? ` · ${reason}` : ''}</small>
         </li>;
       }) : <li className="is-empty" role="presentation">没有匹配的来源</li>}
     </ul>}
@@ -355,8 +365,10 @@ function CrawlerGroup({ category, label, detail, names, sources, disabled, error
     <header><div><strong>{label}</strong><code>{category}</code></div>{detail && <small>{detail}</small>}</header>
     <div className="preset-tag-list">{names.length ? names.map((name, index) => {
       const source = sourceInfo(sources, name);
-      return <span className={`preset-tag${source.available ? '' : ' preset-tag-missing'}`} key={`${name}-${index}`} title={source.reason || name}>
+      return <span className={`preset-tag${source.available ? '' : ' preset-tag-missing'}`} key={`${name}-${index}`}
+        title={[source.reason, source.warning, source.short_sha256 ? `版本 ${source.short_sha256}` : ''].filter(Boolean).join(' · ') || name}>
         <span>{source.label}</span><code>{name}</code>
+        {source.conflict && <em>{source.effective === 'custom' ? '自定义' : '内置'}</em>}
         {!source.available && <em>{KIND_LABELS[source.kind] ?? source.kind}</em>}
         {!disabled && <button type="button" aria-label={`删除 ${label} 的爬虫 ${name}`} onClick={() => onChange(names.filter((_, position) => position !== index))}><X size={12} aria-hidden /></button>}
       </span>;
@@ -395,10 +407,12 @@ export function CrawlerSelectionEditor({ categories, selection, sources, disable
   </div>;
 }
 
-export function CopyCrawlersEditor({ value, sources, defaults, disabled, error, onChange }: {
+export function CopyCrawlersEditor({ value, sources, defaults, details, allUnavailable, disabled, error, onChange }: {
   value: unknown; sources: SourceOption[]; defaults: string[]; disabled: boolean;
+  details?: SourceOption[]; allUnavailable?: boolean;
   error?: string; onChange: (value: string[]) => void;
 }) {
+  const resolved = details?.length ? details : sources;
   const names = asStringList(value);
   const move = (index: number, delta: number) => {
     const target = index + delta;
@@ -413,12 +427,17 @@ export function CopyCrawlersEditor({ value, sources, defaults, disabled, error, 
       {!disabled && <Button className="preset-icon-button" aria-label="恢复默认文案爬虫" title="恢复 DMM/FANZA → Jav321"
         onClick={() => onChange([...defaults])}>默认</Button>}
     </div>
+    {allUnavailable && <p className="notice" role="alert">当前保存的文案来源全部不可用：开启抓取后不会请求任何可用来源，请先修复或切换版本。</p>}
     {names.length ? <ol className="preset-copy-chain">{names.map((name, index) => {
-      const source = sourceInfo(sources, name);
+      const source = sourceInfo(resolved, name);
       return <li className={`preset-copy-row${source.available && source.copy_capable ? '' : ' preset-invalid'}`} key={`${name}-${index}`}>
         <header>
           <div><strong>#{index + 1} {source.label}</strong><code>{name}</code>
-            <small>{KIND_LABELS[source.kind] ?? source.kind}{index === 0 ? ' · 首选' : index === names.length - 1 ? ' · 最后备选' : ''}</small></div>
+            <small>{KIND_LABELS[source.effective || source.kind] ?? KIND_LABELS[source.kind] ?? source.kind}
+              {source.short_sha256 ? ` · ${source.short_sha256}` : ''}
+              {source.conflict ? ` · ${source.effective === 'custom' ? '自定义生效' : '内置生效'}` : ''}
+              {index === 0 ? ' · 首选' : index === names.length - 1 ? ' · 最后备选' : ''}</small>
+            {source.warning && <small className="preset-help">{source.warning}</small>}</div>
           <div className="preset-engine-actions">
             <Button className="preset-icon-button" aria-label={`上移第 ${index + 1} 个文案爬虫`} disabled={disabled || index === 0} onClick={() => move(index, -1)}><ArrowUp size={14} aria-hidden /></Button>
             <Button className="preset-icon-button" aria-label={`下移第 ${index + 1} 个文案爬虫`} disabled={disabled || index === names.length - 1} onClick={() => move(index, 1)}><ArrowDown size={14} aria-hidden /></Button>
@@ -426,6 +445,7 @@ export function CopyCrawlersEditor({ value, sources, defaults, disabled, error, 
           </div>
         </header>
         {(!source.available || !source.copy_capable) && <p className="preset-card-error">{source.reason || (source.copy_capable ? '当前不可用' : '该爬虫未声明简介字段，运行时会跳过')}</p>}
+        {source.versions && source.conflict && <p className="preset-help">可在「资料来源」页比较并切换内置 / 自定义版本；保存预设不会改写用户脚本。</p>}
       </li>;
     })}</ol> : <p className="notice" role="status">文案爬虫列表为空：即使开启“抓取日文简介”，也不会请求任何来源。保存后旧预设将不再沿用 DMM/FANZA → Jav321 默认。</p>}
     {!disabled && <SourcePicker options={sources} selected={names} disabled={disabled} label="添加文案爬虫"

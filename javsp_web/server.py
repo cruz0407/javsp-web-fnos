@@ -48,12 +48,14 @@ from .scrape_status_api import router as scrape_status_router
 from .login_security import login_context, login_limiter, origin_allowed
 from .entry_tls import ListenerPlan, plan_listeners
 from .config_validation import load_base_config, migrate_translation_engines, validate_config_data, yaml_error_message
+from .crawler_resolution import ensure_same_name_decisions, file_sha256, source_status
 from .crawler_sources import RETIRED_CRAWLERS, built_in_paths, custom_paths
-from .copy_crawlers import DEFAULT_COPY_CRAWLERS, list_copy_sources
+from .copy_crawlers import DEFAULT_COPY_CRAWLERS, describe_copy_sources, list_copy_sources
 from .image_search_api import lifespan as image_search_lifespan, router as image_search_router
 from .cookiecloud import CookieCloudError, cookiecloud_summary, fetch_cookiecloud, get_synced_cookies, sync_status, start_scheduler as start_cookiecloud_scheduler
 from .storage import (
     CUSTOM_CRAWLERS_DIR,
+    DATA_DIR,
     delete_auto_scrape_schedule_run,
     delete_preset,
     claim_auto_scrape_schedule_run,
@@ -67,6 +69,7 @@ from .storage import (
     get_qbittorrent_settings,
     get_cookiecloud_settings,
     get_qbittorrent_management,
+    get_same_name_choices,
     IS_FROZEN,
     VENDOR_DIR,
     list_presets,
@@ -82,6 +85,7 @@ from .storage import (
     skip_auto_scrape_schedule_run,
     load_auto_scrape_history,
     save_preset,
+    save_same_name_choice,
     save_qbittorrent_settings,
     save_cookiecloud_settings,
     save_ffmpeg_settings,
@@ -263,6 +267,10 @@ class CustomCrawlerBody(BaseModel):
     name: str = Field(min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
     source: str = Field(min_length=1, max_length=200_000)
     original_name: str | None = Field(default=None, max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
+
+
+class SourceVersionBody(BaseModel):
+    choice: str
 
 
 class CrawlerTestBody(BaseModel):
@@ -922,15 +930,58 @@ def _built_in_crawler_paths() -> dict[str, Path]:
     return built_in_paths(VENDOR_DIR / 'javsp' / 'web')
 
 
-def _crawler_catalog() -> list[dict]:
-    disabled = get_disabled_built_in_crawlers()
+def _crawler_names_in_use() -> set[str]:
+    """Names referenced by the runtime config or any preset, for safe migration."""
+    names: set[str] = set()
+
+    def collect(config: object) -> None:
+        if not isinstance(config, dict):
+            return
+        selection = (config.get('crawler') or {}).get('selection')
+        if isinstance(selection, dict):
+            for values in selection.values():
+                if isinstance(values, list):
+                    names.update(str(value).strip() for value in values if str(value).strip())
+        copywriting = config.get('copywriting')
+        if isinstance(copywriting, dict) and isinstance(copywriting.get('copy_crawlers'), list):
+            names.update(str(value).strip() for value in copywriting['copy_crawlers'] if str(value).strip())
+
+    try:
+        collect(yaml.safe_load(read_config()) or {})
+    except (OSError, yaml.YAMLError):
+        pass
+    for preset in list_presets():
+        collect(preset.get('form_values'))
+        collect(preset.get('form'))
+        try:
+            collect(yaml.safe_load(preset.get('content') or '') or {})
+        except yaml.YAMLError:
+            continue
+    return names
+
+
+def _crawler_decisions_context() -> tuple[dict, dict, set, set, dict]:
+    built_ins = _built_in_crawler_paths()
     custom = custom_paths(CUSTOM_CRAWLERS_DIR)
-    sources = [
-        {"name": name, "kind": "built_in"}
-        for name in _built_in_crawler_paths()
-        if name not in disabled and name not in custom
-    ]
-    sources.extend({"name": name, "kind": "custom"} for name in custom)
+    disabled = get_disabled_built_in_crawlers()
+    in_use = _crawler_names_in_use()
+    ensure_same_name_decisions(built_ins, custom, disabled, in_use=in_use)
+    return built_ins, custom, disabled, in_use, get_same_name_choices()
+
+
+def _crawler_catalog() -> list[dict]:
+    built_ins, custom, disabled, in_use, decisions = _crawler_decisions_context()
+    sources: list[dict] = []
+    for name in sorted((set(built_ins) - disabled) | set(custom)):
+        status = source_status(name, built_ins, custom, disabled,
+                               decision=decisions.get(name), in_use=name in in_use)
+        sources.append({
+            "name": name,
+            "kind": "custom" if status["choice"] == "custom" else "built_in",
+            **{key: status[key] for key in (
+                "conflict", "choice", "explicit", "origin", "available", "reason",
+                "warning", "built_in", "custom")},
+        })
     return sources
 
 
@@ -939,20 +990,45 @@ def _available_crawler_names() -> set[str]:
 
 
 def _copy_crawler_sources() -> list[dict]:
-    return list_copy_sources(_built_in_crawler_paths(), custom_paths(CUSTOM_CRAWLERS_DIR),
-                             get_disabled_built_in_crawlers())
+    built_ins, custom, disabled, in_use, decisions = _crawler_decisions_context()
+    return list_copy_sources(built_ins, custom, disabled, decisions=decisions, in_use=in_use)
 
 
 def _crawler_source(name: str) -> dict | None:
     if name in RETIRED_CRAWLERS or not re.fullmatch(r"[a-z][a-z0-9_]*", name):
         return None
-    path = (CUSTOM_CRAWLERS_DIR / f"{name}.py").resolve()
-    if path.parent == CUSTOM_CRAWLERS_DIR.resolve() and path.is_file():
-        return {"name": name, "kind": "custom", "source": path.read_text(encoding="utf-8")}
-    built_in = _built_in_crawler_paths()
-    if name in built_in and name not in get_disabled_built_in_crawlers():
-        return {"name": name, "kind": "built_in", "source": built_in[name].read_text(encoding="utf-8")}
-    return None
+    built_ins, custom, disabled, in_use, decisions = _crawler_decisions_context()
+    if name not in built_ins and name not in custom:
+        return None
+    status = source_status(name, built_ins, custom, disabled,
+                           decision=decisions.get(name), in_use=name in in_use)
+    if not status["available"]:
+        return {
+            "name": name, "kind": "custom" if status["choice"] == "custom" else "built_in",
+            "source": "", "effective": status["choice"], "versions": {},
+            "available": False, "reason": status["reason"], "warning": status["warning"],
+        }
+    path = Path(built_ins[name]) if status["choice"] == "built_in" else Path(custom[name])
+    versions = {}
+    for kind, source_path in (("built_in", built_ins.get(name)), ("custom", custom.get(name))):
+        if source_path is None:
+            continue
+        try:
+            versions[kind] = {"source": Path(source_path).read_text(encoding="utf-8"),
+                              "short_sha256": file_sha256(Path(source_path))[:12]}
+        except OSError:
+            continue
+    return {
+        "name": name,
+        "kind": "custom" if status["choice"] == "custom" else "built_in",
+        "source": Path(path).read_text(encoding="utf-8"),
+        "effective": status["choice"],
+        "explicit": status["explicit"],
+        "versions": versions,
+        "available": True,
+        "reason": "",
+        "warning": status["warning"],
+    }
 
 
 def _normalize_form(form: dict, base: dict | None = None) -> dict:
@@ -1019,6 +1095,14 @@ def _public_preset(preset: dict) -> dict:
         else:
             parsed = {}
     result["form_values"], result["crawler_warnings"] = effective_crawler_selection(_deep_merge(base, parsed))
+    copywriting = result["form_values"].get('copywriting') if isinstance(result["form_values"], dict) else None
+    copy_value = copywriting.get('copy_crawlers') if isinstance(copywriting, dict) else None
+    built_ins, custom, disabled, _, decisions = _crawler_decisions_context()
+    description = describe_copy_sources(copy_value, built_ins, custom, disabled, decisions=decisions)
+    result["copy_crawler_details"] = description["details"]
+    result["copy_crawler_all_unavailable"] = description["all_unavailable"]
+    result["crawler_warnings"] = list(dict.fromkeys([
+        *(result.get("crawler_warnings") or []), *description["warnings"]]))
     return result
 
 
@@ -1088,6 +1172,8 @@ def _operator_preset(preset: dict) -> dict:
     }
     result["redacted"] = True
     result["crawler_warnings"] = preset.get("crawler_warnings", [])
+    result["copy_crawler_details"] = preset.get("copy_crawler_details", [])
+    result["copy_crawler_all_unavailable"] = bool(preset.get("copy_crawler_all_unavailable"))
     return result
 
 
@@ -1332,6 +1418,40 @@ def get_crawler_source(name: str, _: dict = Depends(require_admin)) -> dict:
     return crawler
 
 
+@app.put("/api/crawler-config/{name}/version")
+def switch_crawler_version(name: str, body: SourceVersionBody, _: dict = Depends(require_admin)) -> dict:
+    if name in RETIRED_CRAWLERS or not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+        raise HTTPException(status_code=400, detail="爬虫名称无效")
+    built_ins = _built_in_crawler_paths()
+    custom = custom_paths(CUSTOM_CRAWLERS_DIR)
+    if name not in built_ins and name not in custom:
+        raise HTTPException(status_code=404, detail="爬虫不存在")
+    choice = body.choice.strip()
+    if choice == "auto":
+        save_same_name_choice(name, None)
+    elif choice in {"built_in", "custom"}:
+        path = built_ins.get(name) if choice == "built_in" else custom.get(name)
+        if path is None or not Path(path).is_file():
+            raise HTTPException(status_code=409, detail="所选版本的文件不存在")
+        if choice == "built_in" and name in get_disabled_built_in_crawlers():
+            raise HTTPException(status_code=409, detail="所选内置版本已停用，请先恢复内置爬虫")
+        save_same_name_choice(name, {
+            "choice": choice, "explicit": True, "origin": "explicit",
+            "custom_sha256": file_sha256(custom.get(name)),
+            "warning": "",
+        })
+    else:
+        raise HTTPException(status_code=400, detail="请选择内置、自定义或自动解析")
+    try:
+        from . import source_health
+
+        source_health.reset_source(name)
+    except Exception:  # noqa: BLE001 - switching must not depend on health state
+        logging.exception("切换爬虫版本后重置熔断失败")
+    state = _crawler_source(name) or {"name": name}
+    return {"ok": True, **state}
+
+
 @app.put("/api/crawler-config/custom")
 def save_custom_crawler(body: CustomCrawlerBody, _: dict = Depends(require_admin)) -> dict:
     if "def parse_data" not in body.source:
@@ -1359,6 +1479,11 @@ def save_custom_crawler(body: CustomCrawlerBody, _: dict = Depends(require_admin
     path.write_text(body.source, encoding="utf-8")
     if old_path:
         old_path.unlink()
+    if body.name in _built_in_crawler_paths():
+        save_same_name_choice(body.name, {
+            "choice": "custom", "explicit": True, "origin": "explicit",
+            "custom_sha256": file_sha256(path), "warning": "",
+        })
     return {"ok": True, "name": body.name}
 
 
@@ -1370,6 +1495,8 @@ def delete_custom_crawler(name: str, _: dict = Depends(require_admin)) -> dict:
     if path.parent != CUSTOM_CRAWLERS_DIR.resolve() or not path.is_file():
         raise HTTPException(status_code=404, detail="自定义爬虫不存在")
     path.unlink()
+    if name in _built_in_crawler_paths():
+        save_same_name_choice(name, None)
     return {"ok": True}
 
 
@@ -1425,6 +1552,14 @@ def test_crawler(body: CrawlerTestBody, _: dict = Depends(require_admin)) -> dic
             env.update(browser_manager.register_scope(browser_scope,int(manual_network.get('manual_browser_timeout',180))))
         env["PYTHONPATH"] = str(CUSTOM_CRAWLERS_DIR) + os.pathsep + str(VENDOR_DIR) + os.pathsep + env.get("PYTHONPATH", "")
         env["JAVSP_WEB_CUSTOM_CRAWLERS_DIR"] = str(CUSTOM_CRAWLERS_DIR)
+        env["JAVSP_WEB_DATA_DIR"] = str(DATA_DIR.resolve())
+        env["JAVSP_WEB_DISABLED_BUILT_INS"] = json.dumps(sorted(get_disabled_built_in_crawlers()))
+        from .tasks import _crawler_choice_env
+
+        env["JAVSP_WEB_SOURCE_CHOICES"] = json.dumps(
+            _crawler_choice_env(test_config if isinstance(test_config, dict) else {},
+                                extra_names=(body.name,)),
+            ensure_ascii=False, sort_keys=True)
         settings = get_cookiecloud_settings(include_password=True)
         if settings.get("enabled"):
             try:

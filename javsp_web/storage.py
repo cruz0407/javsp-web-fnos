@@ -260,22 +260,92 @@ def read_config() -> str:
     return CONFIG_FILE.read_text(encoding="utf-8")
 
 
+def _crawler_settings() -> dict:
+    try:
+        settings = _read_json(CRAWLER_SETTINGS_FILE, {})
+    except (OSError, ValueError, TypeError):
+        return {}
+    return settings if isinstance(settings, dict) else {}
+
+
+def _update_crawler_settings(**updates) -> None:
+    with _lock:
+        settings = _crawler_settings()
+        settings.update(updates)
+        _write_json(CRAWLER_SETTINGS_FILE, settings)
+
+
 def get_disabled_built_in_crawlers() -> set[str]:
     with _lock:
-        settings = _read_json(CRAWLER_SETTINGS_FILE, {})
+        settings = _crawler_settings()
         names = settings.get("disabled_built_ins", []) if isinstance(settings, dict) else []
         return {str(name).strip() for name in names if str(name).strip()}
 
 
+def get_same_name_choices() -> dict[str, dict]:
+    """Explicit or automatic built-in/custom choices for shadowed names."""
+    with _lock:
+        settings = _crawler_settings()
+        raw = settings.get("same_name_choices", {}) if isinstance(settings, dict) else {}
+    if not isinstance(raw, dict):
+        return {}
+    result: dict[str, dict] = {}
+    for name, value in raw.items():
+        if not isinstance(value, dict):
+            continue
+        choice = str(value.get("choice") or "")
+        if choice not in {"built_in", "custom"}:
+            continue
+        result[str(name)] = dict(value)
+    return result
+
+
+def save_same_name_choice(name: str, value: dict | None) -> None:
+    with _lock:
+        settings = _crawler_settings()
+        choices = settings.get("same_name_choices")
+        choices = dict(choices) if isinstance(choices, dict) else {}
+        if value is None:
+            choices.pop(name, None)
+        else:
+            choices[name] = dict(value)
+        settings["same_name_choices"] = choices
+        _write_json(CRAWLER_SETTINGS_FILE, settings)
+
+
+def mark_same_name_migration() -> None:
+    _update_crawler_settings(same_name_migration_version=1)
+
+
 def effective_crawler_selection(config: dict) -> tuple[dict, list[str]]:
+    from .crawler_resolution import (decisions_from_settings, ensure_same_name_decisions,
+                                     migration_warnings, source_choice_map)
     from .crawler_sources import built_in_paths, custom_paths, migrate_selection
 
     crawler = config.get('crawler')
     selection = crawler.get('selection') if isinstance(crawler, dict) else None
     if not isinstance(selection, dict):
         return config, []
-    filtered, warnings = migrate_selection(selection, built_in_paths(VENDOR_DIR / 'javsp' / 'web'),
-                                           custom_paths(CUSTOM_CRAWLERS_DIR), get_disabled_built_in_crawlers())
+    built_ins = built_in_paths(VENDOR_DIR / 'javsp' / 'web')
+    custom = custom_paths(CUSTOM_CRAWLERS_DIR)
+    disabled = get_disabled_built_in_crawlers()
+    names = [str(value).strip() for values in selection.values() if isinstance(values, list)
+             for value in values if str(value).strip()]
+    copywriting = config.get('copywriting')
+    copy_value = copywriting.get('copy_crawlers') if isinstance(copywriting, dict) else None
+    if isinstance(copy_value, list):
+        names.extend(str(value).strip() for value in copy_value if str(value).strip())
+    in_use = set(names)
+    warnings = ensure_same_name_decisions(built_ins, custom, disabled, in_use=in_use)
+    decisions = decisions_from_settings()
+    choices = source_choice_map(names, built_ins, custom, disabled,
+                                decisions=decisions, in_use=in_use)
+    filtered, migrate_messages = migrate_selection(selection, built_ins, custom, disabled,
+                                                   choices=choices)
+    warnings.extend(migrate_messages)
+    warnings.extend(migration_warnings(selection, names, built_ins, custom, disabled,
+                                       decisions=decisions, in_use=in_use))
+    warnings = list(dict.fromkeys(warnings))
     if filtered == selection:
         return config, warnings
     return {**config, 'crawler': {**crawler, 'selection': filtered}}, warnings
@@ -283,7 +353,9 @@ def effective_crawler_selection(config: dict) -> tuple[dict, list[str]]:
 
 def save_disabled_built_in_crawlers(names: set[str]) -> None:
     with _lock:
-        _write_json(CRAWLER_SETTINGS_FILE, {"disabled_built_ins": sorted(names)})
+        settings = _crawler_settings()
+        settings["disabled_built_ins"] = sorted(names)
+        _write_json(CRAWLER_SETTINGS_FILE, settings)
 
 
 def write_config(content: str) -> None:

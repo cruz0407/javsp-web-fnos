@@ -1,16 +1,23 @@
 export type CopyValues = { plot?: string };
 export type CopySavePayload = { plot: string; original_plot?: string };
-export type CopyAttempt = { source?: string; label?: string; status?: string; reason?: string };
+export type CopyAttempt = { source?: string; label?: string; status?: string; result?: string; reason?: string; suggestion?: string; version?: { choice?: string; short_sha256?: string } };
+export type AttemptSummary = {
+  kind?: 'success' | 'all_empty' | 'request_failed' | 'mixed_failure' | 'no_sources';
+  total?: number; success?: number; empty?: number; failed?: number;
+  success_source?: string; empty_sources?: string[]; failed_sources?: string[];
+};
 export type CopyPreview = {
   code: string;
   source: string;
   source_label?: string;
   source_url: string;
+  source_version?: { choice?: string; short_sha256?: string };
   original: CopyValues;
   translated: CopyValues | null;
   translation_error: string;
   existing: { plot: string; manual: boolean };
   attempts?: CopyAttempt[];
+  attempt_summary?: AttemptSummary | null;
 };
 export type CopySelection = { plot: boolean };
 
@@ -23,6 +30,31 @@ const COPY_SOURCE_LABELS: Record<string, string> = {
 /** Name the source that actually answered, never the primary source blindly. */
 export function copySourceLabel(source: string): string {
   return COPY_SOURCE_LABELS[source] ?? (source || '未知来源');
+}
+
+export const COPY_ATTEMPT_LABELS: Record<string, string> = {
+  success: '已采用', not_found: '未收录', empty_plot: '同片无简介', missing_plot: '详情缺少简介',
+  wrong_code: '返回了其他番号', timeout: '请求超时', blocked: '站点拒绝访问', unavailable: '服务暂不可用',
+  manual_verification: '需要人工验证', network_error: '无法连接', parse_error: '页面解析异常',
+  http_error: '请求失败', invalid: '请求无法执行', failed: '抓取失败', skipped: '未命中',
+};
+
+export function copyAttemptLabel(attempt?: CopyAttempt): string {
+  const result = attempt?.result || attempt?.status || 'skipped';
+  return COPY_ATTEMPT_LABELS[result] ?? '已跳过';
+}
+
+export function copyAttemptSummary(preview: CopyPreview): string {
+  const summary = preview.attempt_summary;
+  if (!summary || !summary.total) return '';
+  switch (summary.kind) {
+    case 'success': return `已由 ${summary.success_source || '成功来源'} 取得简介，早先尝试仍保留。`;
+    case 'all_empty': return `已尝试 ${summary.total} 个来源，均未收录或同片无简介；这不计为渠道故障。`;
+    case 'request_failed': return `已尝试 ${summary.total} 个来源，全部请求失败；请查看逐源原因。`;
+    case 'mixed_failure': return `已尝试 ${summary.total} 个来源：部分无简介、部分请求失败；请查看逐源原因。`;
+    case 'no_sources': return '没有选择文案来源。';
+    default: return '';
+  }
 }
 
 /** Show the translation only when the user asked for it and the server supplied it. */

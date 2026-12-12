@@ -11,7 +11,7 @@ import { FilmStills } from '../features/film/FilmStills';
 import { FilmPreview } from '../features/film/FilmPreview';
 import { artworkCount } from '../features/film/stills';
 import { imageLabel } from '../features/scrape/model';
-import { copyProgressVisible, copyStatusLabel, copyStatusWarning } from './task-copy';
+import { copyAttemptLabel, copyAttemptSummaryLabel, copyProgressVisible, copyStatusLabel, copyStatusWarning } from './task-copy';
 import { copySourceLabel } from '../features/film/film-copy';
 import './task-detail.css';
 
@@ -183,14 +183,19 @@ function CopyResults({ task }: { task: Task }) {
     <div className="section-heading"><h3 id={`task-copy-${task.id}`}>影片简介</h3>
       <span className={`chip${copyStatusWarning(copy) ? ' warning' : ''}`}>{copyStatusLabel(copy)}</span></div>
     {copy.error && <p className="error-text" role="alert">{copy.error}</p>}
-    {copy.source && <p className="muted">实际来源：{copySourceLabel(copy.source)}</p>}
+    {copyAttemptSummaryLabel(copy) && <p className="film-note" role="status">{copyAttemptSummaryLabel(copy)}</p>}
+    {copy.source && <p className="muted">实际来源：{copySourceLabel(copy.source)}
+      {copy.source_version?.short_sha256 ? ` · ${copy.source_version.choice === 'custom' ? '自定义' : '内置'}版本 ${copy.source_version.short_sha256}` : ''}
+    </p>}
     {copy.plot && <dl className="task-copy-original">
       <div><dt>日文简介</dt><dd>{copy.plot}</dd></div>
     </dl>}
     {!!copy.attempts?.length && <details className="task-copy-attempts"><summary>来源尝试记录（{copy.attempts.length}）</summary>
       <ul>{copy.attempts.map((attempt, index) => <li key={`${attempt.source}-${index}`}>
-        <strong>{attempt.label || copySourceLabel(attempt.source || '')}</strong>
-        <span>{attempt.status === 'success' ? '已采用' : `已跳过：${attempt.reason || '未命中'}`}</span>
+        <strong>#{index + 1} {attempt.label || copySourceLabel(attempt.source || '')}
+          {attempt.version?.short_sha256 ? <small> · {attempt.version.choice === 'custom' ? '自定义' : '内置'} {attempt.version.short_sha256}</small> : null}
+        </strong>
+        <span>{attempt.status === 'success' ? '已采用' : `${copyAttemptLabel(attempt)}：${attempt.reason || '未命中'}${attempt.suggestion ? ` · 建议：${attempt.suggestion}` : ''}`}</span>
       </li>)}</ul>
     </details>}
     {copy.source_url && <a href={copy.source_url} target="_blank" rel="noreferrer">打开 {copySourceLabel(copy.source || '')} 页面</a>}
