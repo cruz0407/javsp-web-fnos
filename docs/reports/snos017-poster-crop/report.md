@@ -102,11 +102,11 @@ PYTHONPATH="$PWD;$PWD/vendor/JavSP" python -m pytest -q \
   tests/test_poster_crop.py tests/test_cover_edit.py tests/test_fanart_selection.py \
   tests/test_cover_progress.py tests/test_core_pipeline.py tests/test_sakura_artwork.py \
   tests/test_same_site_crawlers.py tests/test_incremental.py tests/test_placeholder_artwork.py
-# 119 passed, 39 subtests passed
+# 116 passed, 39 subtests passed
 ```
 
 覆盖：800×438/800×538/800×450/640×480/竖版/320×180；主源顺序；800×438 不再非标准；
-800×438→378×438；800×538→378×538；人工标记保护；备份重建；从 fanart 保存/恢复。
+800×438→378×438；800×538→378×538；窄图不放大；人工标记保护；备份重建；从 fanart 保存/恢复。
 
 ### 前端
 
@@ -156,19 +156,25 @@ PYTHON="$(which python)" NEXT_SCREENSHOTS=docs/reports/snos017-poster-crop/scree
 - `image_sources.fanart_source.url` 更新为 JavDB 主封面；
 - 若存在人工封面 marker，则只更新 fanart，poster 字节不变（单测覆盖）。
 
-## 同 SHA Docker
+## PR / main / Docker
 
-- 代码提交：`3a9043739d98bfd5c8c51ae4e92498307d567c35`；截图/文档提交随后。
-- `docker-fnos.yml` `workflow_dispatch`：run
-  `48970242406` 在提交 `3a904373` 上 **success**，linux/amd64 镜像构建、容器内
-  `/next`、经典 UI Playwright、兼容 API、升级/回滚、源健康、crawler 版本、文案与图片验证全部通过。
-- 非 main 分支按工作流设计不推送镜像；同 SHA 镜像已构建验证，未发布到 GHCR。
-- PR：https://github.com/cruz0407/javsp-web-fnos/pull/3
+- 返工分支：`fix/snos017-poster-crop`，最终代码 `b1ea5fddeb2944c6b9a2d416b4c0f19796b28767`。
+- PR #3 已合并：merge commit `90a27e44c6188f23820d4d675ebacce46c0be29d`。
+- 分支 Docker：run `48973617002` 在 `b1ea5fd` 上 success。
+- main Docker：run `48974472881` 在 `90a27e44` 上 success；推送
+  `ghcr.io/cruz0407/javsp-web-fnos:sha-90a27e4` 与 `latest`，
+  manifest digest `sha256:fca75dc15e4ecc5927dc293aaf19fd177bde168169a98cb5a5b8ba44b9557cd7`。
+- 生产当前仍为 `sha-ed6742d`（上一轮记录，未切换）；本报告不声称生产已更新。
 
-## 未验证 / 部署
+## 未验证 / 部署阻塞
 
-- 未修改生产、未重跑生产 SNOS-017；真实生产文件仍是 800×538，需部署后通过重试/重刮替换。
-- 本机无 Docker；同 SHA 镜像以 GitHub Actions 容器验证为准，见上。
-- 合并与生产切换待用户批准；本报告不声称生产已修复。
+- 生产切换**未完成**：本机无 SSH/Docker CLI；NAS 的 fnOS Web 需要登录，Chrome 的 fnOS
+  session 已过期，`https://192.168.5.250:5666/` 跳转 `/signin`。无法在没有 fnOS 凭据或
+  前台登录的情况下执行 Compose/容器切换。
+- 生产文件仍是旧状态：`fanart.jpg` 800×538、`poster.jpg` 359×538；未触发 SNOS-017 重试。
+- 生产无需登录接口仍为 `http://192.168.5.250:8090/health` 200、`/api/auth/me` 401。
+- 已准备的回滚点：当前生产镜像 `sha-ed6742d`（旧 digest `f838…` 来自上一轮部署记录）；
+  切到 `sha-90a27e4` 前应备份 `/vol1/1000/javsp/data` 与容器 inspect，回滚即把 Compose
+  `image` 改回 `sha-ed6742d` 并重建容器。
 - 影片库/详情的小缩略图仍受既有 CSS `aspect-ratio` 容器影响（详情 2:3、库卡 7:10），
   但落盘文件是 378×438；未改全局卡片比例，避免影响其它影片。
