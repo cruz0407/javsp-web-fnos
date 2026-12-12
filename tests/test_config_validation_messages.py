@@ -1,7 +1,9 @@
 """Readable preset validation errors without changing the underlying rules."""
 import copy
 from pathlib import Path
+import sys
 import unittest
+from unittest import mock
 
 import yaml
 
@@ -20,6 +22,15 @@ class ConfigValidationMessagesTests(unittest.TestCase):
         self.assertNotIn('Input should', message)
         self.assertNotIn('private-test-secret', message)
         return message
+
+
+    def test_core_model_import_failure_raises_clear_value_error(self):
+        with mock.patch.dict(sys.modules, {'javsp.config': None}):
+            with self.assertRaises(ValueError) as caught:
+                validate_config_data(self.config)
+        message = str(caught.exception)
+        self.assertIn('无法加载 JavSP 配置模型', message)
+        self.assertIsInstance(caught.exception.__cause__, ImportError)
 
     def test_valid_config_is_accepted_without_mutation(self):
         self.config['translator']['fields']['plot'] = False

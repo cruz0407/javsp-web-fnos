@@ -156,7 +156,9 @@ def validate_config_data(data: Any) -> None:
     try:
         from javsp.config import Cfg
         from pydantic import ValidationError
-
+    except (ImportError, ModuleNotFoundError) as exc:
+        raise ValueError(f"无法加载 JavSP 配置模型: {exc}") from exc
+    try:
         Cfg.model_validate(data)
     except ValidationError as exc:
         details = format_validation_errors(exc.errors(include_input=False, include_url=False))
