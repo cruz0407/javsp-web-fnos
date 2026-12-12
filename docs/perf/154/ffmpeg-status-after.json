@@ -1,0 +1,65 @@
+{
+  "ffmpeg": "ffmpeg version 8.1.2-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers",
+  "calls": 20,
+  "status_first_ms": 936.25,
+  "status_repeat_median_ms": 11.95,
+  "status_repeat_max_ms": 14.58,
+  "ffmpeg_launches_per_status": [
+    6,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "launches_after_first": 0,
+  "total_launches": 6,
+  "detect_force_median_ms": 213.66,
+  "backends": [
+    {
+      "name": "vaapi",
+      "listed": true,
+      "ready": false,
+      "reason": "vaapi 设备不可用：驱动或设备节点不可用"
+    },
+    {
+      "name": "qsv",
+      "listed": true,
+      "ready": false,
+      "reason": "qsv 设备不可用：驱动或设备节点不可用"
+    },
+    {
+      "name": "cuda",
+      "listed": true,
+      "ready": false,
+      "reason": "cuda 设备不可用：驱动或设备节点不可用"
+    },
+    {
+      "name": "d3d11va",
+      "listed": true,
+      "ready": true,
+      "reason": ""
+    }
+  ],
+  "effective": {
+    "requested": "auto",
+    "name": "d3d11va",
+    "device": "",
+    "reason": "硬件解码可用",
+    "hardware": true
+  }
+}

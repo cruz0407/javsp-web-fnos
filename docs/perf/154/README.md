@@ -188,31 +188,143 @@ changed 场景 CPU 降低 29%、stills CPU 降低 58%，不涉及 CPU 上升。
 
 ## 临时整合分支（#153）
 
-`cruz0407/javsp-perf154-wb-integration`：以 `1b46a5f`（#153 工作台筛选/批量，已验收未合 main）
-为基，合并 `cruz0407/javsp-performance-154`。合并无文本冲突；`task_store.py` 同时保留
-#153 的任务列表分页与 #154 的 `library_revision_v1`/`catalog_metrics`/批量索引写入，
-`tasks.py` 同时保留 #153 的批量选择与 #154 的扫描预载/合批。后端相关测试在该分支上通过；
-前端 `frontend/` 无 `node_modules`，typecheck/vitest 与浏览器双视口未在本轮运行。
+`cruz0407/javsp-perf154-wb-integration`，合并点 **23077a7**（父：`52d83a8` perf 分支 +
+`b90e0ed` #153 整合）。本分支以 `1b46a5f`（#153 工作台筛选/批量，已验收未合 main）为基；
+perf 分支已 rebase 到 `origin/main` **c747ebb**（#144 通用海报补边合并点），因此本整合分支
+同时包含 #144 与 #153——只是临时整合，不改两条主线。
+合并冲突 2 个（`scripts/benchmark_library.py`、`javsp_web/image_search.py` 的 add/delete 假冲突），
+均取 perf 分支最新版本；`task_store.py` 同时保留 #153 的分页/筛选与 #154 的
+`library_revision_v1`/`catalog_metrics`/批量索引写入，`tasks.py` 同时保留 #153 的批量选择
+与 #154 的扫描预载/合批。
+
+验证（整合分支）：`npm ci` 成功（临时工作树 `frontend/node_modules`），`npm run typecheck` 通过，
+`npm test`（node --test）96/96 通过，`npm run build` 成功；后端 170 项测试
+（task_store / library_catalog / library_copy / fnos_bridge / fnos_incremental / ffmpeg_hwaccel）
+通过。桌面 1440×900 与手机 390×844 的浏览器回归按约定留在最终合并批次的同 SHA Docker 环节。
+
+
+## 飞牛同步（项 3 飞牛部分）
+
+夹具：1000 部影片、4 个媒体根、每部 1 视频 + 1 NFO（含 plot/3 演员/3 标签），
+飞牛 trim 数据库为隔离副本（Video 条目按 path_map 对应）。命令：
+`python scripts/benchmark_fnos.py --films 1000 --dirs 4 --fixtures "$TEMP/javsp-fnos-fixtures-154"`，
+原始数据 `fnos-before.json`（ab711c5 工作树）与 `fnos-after.json`。
+
+| 场景 | 修前 p50 ms | 修后 p50 ms | 变化 | SQL | 写入 SQL | 提交 | listdir | stat |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 冷全库同步（1000 部，重置状态与 trim 库） | 35630.8 | **10791.7** | **-69.7%** | 28418→16507 | 8124→8124 | 4126→**1146** | 3000→2000 | 24010→22050 |
+| 无变化增量复跑 | 752.1 | 762.4 | +1.4% | 44→32 | 0→0 | 4→4 | 1000→1000 | 14008→14008 |
+| 单 NFO 变更 | 1035.7 | 1078.2 | +4.1% | 86→65 | 5→5 | 8→8 | 1003→1001 | 14036→14022 |
+| 本批 50 条路径（含重置游标） | 1881.9 | **1247.8** | **-33.7%** | 1499→939 | 252→252 | 155→106 | 200→150 | 1812→1714 |
+| 全库试运行（dry-run） | 2521.8 | 2154.8 | -14.6% | 6024→6018 | 0→0 | 2→2 | 3000→2000 | 16004→16004 |
+| 刮削事件入队 200 条 | 311.7 | 275.8 | -11.5% | 210→207 | 200→200 | 1→1 | 0→0 | 804→804 |
+
+一致性：修前修后 `found/updated/skipped/failed/unchanged` 完全相同（全库 1000/1000/0/0/0，
+无变化 0/0/0/0/1000，单变更 1/1/0/0/999，本批 50/50/0/0/0，dry-run 1000/1000/0/0/0）。
+零写入复跑：无变化增量与 dry-run 的写入 SQL 与提交数修前修后都是 0/4 与 0/2（状态库自身的
+统计查询与批次记录）。做法：目录一次枚举（正片匹配、混合目录判断、封面查找共用）、
+`collect_nfo_files` 每目录一次名录、change signature 单次运行内复用、trim 库按影片事务、
+成功游标 50 条一批写回。无变化增量 +1.4% 在噪声范围（SQL 反而 -27%，wall 由 iterdir 决定），
+不宣称收益。
+
+## 搜图无变化重扫：交替复测与结论
+
+按计划基线/候选交替 5 组（`benchmark_image_search.py --films 300`，复用夹具，每组均新数据目录）：
+
+| 组 | 基线 unchanged s | 候选 unchanged s | 配对差 |
+| --- | --- | --- | --- |
+| 1 | 1.716 | 1.769 | +0.053 |
+| 2 | 2.043 | 1.799 | -0.244 |
+| 3 | 1.418 | 2.638 | +1.220 |
+| 4 | 2.091 | 2.396 | +0.305 |
+| 5 | 2.227 | 2.471 | +0.244 |
+| 中位数 / 均值 | 2.043 / 1.899 | 2.396 / 2.215 | +0.35 / +0.32 |
+| 95% 置信区间（t=2.776, df=4） | [1.49, 2.31] | [1.71, 2.72] | 区间重叠、配对差正负混合 |
+
+结论：之前一次 +7.2% 不能复现为系统性回退；为保守起见，跨请求 artwork 缓存（唯一新增的
+跨请求状态）已撤回，只保留请求内去重（同一搜索内每个视频指纹与目录映射各取一次，
+图片内容仍每次读盘做 sha256 校验）。原始 10 份 JSON：`image-search-alt-<n>-{before,after}.json`。
+
+## 万片 os.stat 延迟敏感度与新鲜度取舍
+
+`benchmark_library.py --sizes 10000 --fixtures ... --stat-delay-ms X`：给每次
+`os.stat`/`Path.stat` 注入固定延迟，模拟网络文件系统。修前修后每请求的 stat 次数都是
+10023（可用性探测：每部影片一次）。号位数据见 `stat-latency-0.json`、`stat-latency-0.05.json`、
+`stat-latency-0.2.json`：
+
+| 单次 stat 延迟 | hot_full p50 / p95（30 次） | hot_304 p50 / p95 | 每请求 os.stat | 命中 |
+| --- | --- | --- | --- | --- |
+| 0 ms（本机 NTFS） | 328.5 / 430.6 ms | 299.1 / 355.6 ms | 10023 | 1.0 |
+| 0.05 ms | STAT_005 | STAT_304_005 | 10023 | 1.0 |
+| 0.2 ms | STAT_02 | STAT_304_02 | 10023 | 1.0 |
+
+结论：请求耗时随 stat 延迟近似线性增长（每请求 10023 次），0.2 ms 已足以让千/万片热浏览
+从亚秒级滑到数秒级——这是网络文件系统的真实风险点，但可用性探测同时是“外部删除/恢复必须
+立即可见”的唯一证据。撤掉或缓存存在性结果都会引入过期窗口（断开期间误删记录、恢复延迟），
+本轮保持逐请求探测并在最终合并批次把该项列为“需要产品决策”的候选，不再单方面改动。
+
+新鲜度取舍（本轮未改）：304 仍基于完整重算后的 payload 摘要，不存在“先返回旧 etag”的路径；
+缓存键含数据库 data_version、媒体目录版本与合并后的视频指纹，任何外部写入都会失效。
+
+## 语义断言证据（不只是 status_ok）
+
+`check_semantics_equivalence.py` 在两棵树各跑一次，输出逐项对比（`semantics-before/after.json`，
+`scan equal: True`、`library equal: True`）：
+
+- 扫描：120 部 / 2 目录 / 4 剧照夹具，规范化后的每组 `state/label/missing_kinds/missing_count/
+  availability/metadata_valid/readonly/preview_missing/has_nfo/nfo_title` 完全一致；
+  状态汇总与缺口计数一致（例：120 部中 12 部缺海报、6 部缺预览、2 张剧照损坏、1 部缺 NFO）。
+  同一进程内连跑两次结果相同（`same_twice: true`）。
+- 挂载断开：媒体根改名后扫描以明确错误停止（`ValueError: 输入路径不存在`），不会当作空库；
+  media_index 记录数保持不变。
+- 影片库挂载断开：overview `before_total == during_total == after_total`（133），
+  catalog 记录保留（123 条），恢复后条目顺序与挂载前完全一致（`same_items_after_restore: true`）。
+- 媒体服务器不可达：每次请求 200 + 告警（样本 `Bench：无法读取媒体服务器，请检查地址、网络及返回数据`），
+  本地片库仍在（页内 24 条，total 94/1010），外部新增影片在恢复后立即可见，
+  配置轮换每轮“缓存响应字节 == 清缓存重建字节”。
+
+## FFmpeg 健康探测（项 5/启动探测缓存）
+
+`benchmark_ffmpeg_status.py --calls 20`：设置/健康页每次轮询从
+**745.2 ms、5 个 FFmpeg 进程** 降到 **11.95 ms、0 个进程**（首次 936 ms 仍做一次完整探测），
+设备缺失语义不变（vaapi/qsv/cuda 均“设备不可用”，d3d11va 就绪）。`reset()`/`set_mode()`
+清空缓存，缓存 TTL 30 秒。
 
 ## 覆盖清单与未测
 
 已做：影片库/详情集合复用（项 1）、媒体服务器锁（项 1.2）、预览与剧照抽帧批处理（项 4）、
-扫描目录一次枚举与索引合批（项 3 本地扫描）、图片校验有界索引（项 3）、搜图查询去重与
-artwork 缓存（项 3 搜图）、缩略图按 key 单飞（项 4 灯箱）、#153 临时整合分支。
+扫描目录一次枚举与索引合批（项 3 本地扫描）、图片校验有界索引（项 3）、搜图请求内去重
+（跨请求 artwork 缓存已按实测撤回）、缩略图按 key 单飞（项 4 灯箱）、飞牛同步目录一次枚举/
+签名复用/批量写回（项 3 飞牛）、FFmpeg 健康探测缓存（项 5 启动探测）、#153 临时整合分支
+（含前端 typecheck/96 项单测/build 与后端 170 项测试）。
 
 未做/未测（明确不宣称收益）：
 
 - 项 2 工作台前端 `Scrape.tsx`/`TaskInspector`/`task_store` 任务列表批量与筛选：仍未改动，
   #153 已在临时整合分支合入并跑后端测试；空闲轮询与前端请求数未采集。
-- 项 3 飞牛同步（`fnos_bridge/runner.py`、`state.py`、`trimdb.py`）：只做了只读定位
-  （`handle_nfo` 同一目录两次 `os.listdir`、`state.enqueue` 按输出路径重复遍历），本轮未改、未测，
-  历史 SMB 数据不可作容器内对照。
-- 项 4 硬解（VAAPI/QSV）路径：本机无硬件解码设备，未测；软解数据见上表。
-- 项 5 其余模块（下载快照、订阅、榜单、爬虫探活、AI 翻译、插件、启动阶段）：未测。
-- 前端 `npm run typecheck`/`vitest`/浏览器双视口（1440×900、390×844）：两棵工作树都没有
-  `node_modules`，本轮未运行；留待同 SHA Docker 与前端回归批次。
+- 项 3 飞牛真实 SMB/NFS 延迟：本机夹具为本地盘，远端抖动未复现；历史 SMB 数据不可作容器内对照。
+- 项 3 飞牛增量“无变化复跑”仅快 1.4%（在噪声内，SQL -27%），不宣称收益。
+- 项 4 硬解（VAAPI/QSV）路径：本机 `ffmpeg -hwaccels` 虽列出 vaapi/qsv/cuda，但无设备节点，
+  `status()` 逐项报“设备不可用”；真实硬解未测，auto/回退/设备缺失语义由
+  `tests/test_ffmpeg_hwaccel.py` 覆盖。软解数据见上表。
+- 项 5 其余模块（下载快照、订阅、榜单、爬虫探活、AI 翻译、插件、启动阶段）：只测了 FFmpeg
+  健康探测，其余未采集。
+- 前端浏览器双视口（1440×900、390×844）：typecheck/单测/build 已在整合分支通过，视口回归
+  按约定留待最终合并批次的同 SHA Docker。
 
 ## 回退
 
 每个提交独立：撤销 `perf(library)` 回到逐请求重算；撤销 `perf(media)` 回到全局锁内网络读取；
-撤销 `perf(preview)` 回到逐帧独立 FFmpeg（`_FRAME_BATCH` 批次路径删除即可）。基准脚本与数据只增不改。
+撤销 `perf(preview)` 回到逐帧独立 FFmpeg（`_FRAME_BATCH` 批次路径删除即可）；
+撤销 `perf(fnos)` 恢复逐次建表、逐片签名与逐条提交；撤销 `perf(ffmpeg)` 恢复每次轮询重新探测。
+基准脚本与数据只增不改。
+
+## 本轮提交（在 `c747ebb` 之上）
+
+- `5b03a65` perf(fnos): 目录一次枚举、签名缓存、批量写回
+- `43c024f` perf(image-search): 撤回跨请求 artwork 缓存；补语义/延迟/飞牛基准
+- `52d83a8` perf(ffmpeg): 健康页探测结果短缓存，轮询不再每 5 次子进程
+- 本文档与 JSON 数据随文档提交；整合分支合并点 `23077a7`
+
+下一批依赖：#153 合入 main 后按本整合分支的冲突解析重新接线任务列表分页/筛选；
+#144 已在 main（c747ebb），海报补边与本轮改动无文件重叠，但同 SHA Docker 需在合并批次统一跑。

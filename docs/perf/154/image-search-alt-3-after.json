@@ -1,0 +1,11 @@
+{
+  "films": 300,
+  "images": 1200,
+  "cold_seconds": 1.961,
+  "unchanged_seconds": 2.638,
+  "peak_rss_bytes": 39010304,
+  "baseline_peak_rss_bytes": 29724672,
+  "query_p50_ms": 13.15,
+  "query_p95_ms": 17.54,
+  "sqlite_bytes": 909312
+}

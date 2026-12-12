@@ -1,0 +1,5599 @@
+{
+  "library": {
+    "after_total": 133,
+    "before_total": 133,
+    "catalog_rows_after": 123,
+    "during_total": 133,
+    "retained_ids": [
+      "copy0000000",
+      "copy0000050",
+      "copy0000100",
+      "task0000000",
+      "task0000001"
+    ],
+    "same_items_after_restore": true
+  },
+  "scan": {
+    "first": [
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00000.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 0",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00001.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 1",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00002.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 2",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00003.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 3",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00004.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 4",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00005.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 5",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00006.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 6",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00007.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 7",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00008.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 8",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00009.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 9",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00010.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 10",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00011.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 11",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00012.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 12",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00013.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 13",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00014.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 14",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00015.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 15",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00016.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 16",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00017.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 17",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00018.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 18",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": false,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00019.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 19",
+        "preview_missing": true,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00020.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 20",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00021.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 21",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00022.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 22",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00023.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 23",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00024.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 24",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00025.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 25",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00026.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 26",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00027.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 27",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00028.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 28",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00029.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 29",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00030.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 30",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00031.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 31",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00032.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 32",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00033.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 33",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00034.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 34",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00035.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 35",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00036.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 36",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00037.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 37",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00038.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 38",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": false,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00039.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 39",
+        "preview_missing": true,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00040.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 40",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00041.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 41",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00042.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 42",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00043.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 43",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00044.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 44",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00045.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 45",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00046.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 46",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00047.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 47",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00048.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 48",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00049.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 49",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00050.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 50",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00051.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 51",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00052.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 52",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00053.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 53",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00054.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 54",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00055.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 55",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00056.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 56",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00057.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 57",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00058.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 58",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": false,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00059.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 59",
+        "preview_missing": true,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00060.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 60",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00061.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 61",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00062.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 62",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00063.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 63",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00064.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 64",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00065.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 65",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00066.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 66",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00067.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 67",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00068.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 68",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00069.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 69",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00070.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 70",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00071.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 71",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00072.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 72",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00073.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 73",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00074.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 74",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00075.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 75",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00076.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 76",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00077.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 77",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00078.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 78",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": false,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00079.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 79",
+        "preview_missing": true,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00080.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 80",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00081.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 81",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00082.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 82",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00083.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 83",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00084.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 84",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00085.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 85",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00086.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 86",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00087.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 87",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00088.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 88",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00089.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 89",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00090.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 90",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00091.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 91",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00092.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 92",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00093.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 93",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00094.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 94",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00095.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 95",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00096.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 96",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "nfo": false,
+          "preview": true
+        },
+        "group": [
+          "ABC-00097.mp4"
+        ],
+        "has_nfo": false,
+        "label": "新影片",
+        "metadata_valid": false,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "new"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00098.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 98",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": false,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00099.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 99",
+        "preview_missing": true,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00100.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 100",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00101.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 101",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00102.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 102",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00103.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 103",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00104.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 104",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00105.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 105",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00106.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 106",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00107.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 107",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00108.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 108",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00109.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 109",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00110.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 110",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00111.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 111",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00112.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 112",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00113.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 113",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00114.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 114",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00115.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 115",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00116.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 116",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00117.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 117",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00118.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 118",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": false,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00119.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 119",
+        "preview_missing": true,
+        "readonly": false,
+        "state": "review"
+      }
+    ],
+    "fixture": {
+      "directories": 2,
+      "films": 120,
+      "stills": 4
+    },
+    "missing_kinds": {
+      "poster": 12
+    },
+    "mount_lost": {
+      "decisions": [],
+      "media_index_rows": 0,
+      "raised": "ValueError: 输入路径不存在"
+    },
+    "same_twice": true,
+    "second": [
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00000.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 0",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00001.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 1",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00002.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 2",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00003.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 3",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00004.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 4",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00005.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 5",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00006.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 6",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00007.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 7",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00008.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 8",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00009.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 9",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00010.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 10",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00011.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 11",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00012.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 12",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00013.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 13",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00014.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 14",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00015.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 15",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00016.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 16",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00017.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 17",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00018.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 18",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": false,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00019.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 19",
+        "preview_missing": true,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00020.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 20",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00021.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 21",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00022.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 22",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00023.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 23",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00024.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 24",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00025.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 25",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00026.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 26",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00027.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 27",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00028.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 28",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00029.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 29",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00030.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 30",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00031.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 31",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00032.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 32",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00033.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 33",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00034.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 34",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00035.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 35",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00036.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 36",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00037.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 37",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00038.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 38",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": false,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00039.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 39",
+        "preview_missing": true,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00040.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 40",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00041.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 41",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00042.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 42",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00043.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 43",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00044.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 44",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00045.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 45",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00046.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 46",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00047.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 47",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00048.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 48",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00049.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 49",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00050.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 50",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00051.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 51",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00052.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 52",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00053.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 53",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00054.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 54",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00055.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 55",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00056.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 56",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00057.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 57",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00058.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 58",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": false,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00059.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 59",
+        "preview_missing": true,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00060.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 60",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00061.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 61",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00062.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 62",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00063.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 63",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00064.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 64",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00065.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 65",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00066.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 66",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00067.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 67",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00068.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 68",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00069.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 69",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00070.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 70",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00071.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 71",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00072.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 72",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00073.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 73",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00074.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 74",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00075.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 75",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00076.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 76",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00077.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 77",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00078.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 78",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": false,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00079.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 79",
+        "preview_missing": true,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00080.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 80",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00081.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 81",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00082.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 82",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00083.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 83",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00084.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 84",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00085.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 85",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00086.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 86",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00087.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 87",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00088.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 88",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00089.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 89",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00090.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 90",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00091.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 91",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00092.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 92",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00093.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 93",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00094.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 94",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00095.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 95",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00096.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 96",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "nfo": false,
+          "preview": true
+        },
+        "group": [
+          "ABC-00097.mp4"
+        ],
+        "has_nfo": false,
+        "label": "新影片",
+        "metadata_valid": false,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "new"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00098.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 98",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": false,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00099.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 99",
+        "preview_missing": true,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00100.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 100",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00101.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 101",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00102.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 102",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00103.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 103",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00104.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 104",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00105.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 105",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00106.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 106",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00107.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 107",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00108.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 108",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00109.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 109",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "review"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00110.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 110",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00111.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 111",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00112.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 112",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00113.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 113",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00114.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 114",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00115.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 115",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00116.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 116",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00117.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 117",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": true,
+          "preview": true,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00118.mp4"
+        ],
+        "has_nfo": true,
+        "label": "已完成",
+        "metadata_valid": true,
+        "missing_count": 0,
+        "missing_kinds": [],
+        "nfo_title": "Title 118",
+        "preview_missing": false,
+        "readonly": false,
+        "state": "complete"
+      },
+      {
+        "availability": {
+          "fanart": true,
+          "nfo": true,
+          "plot": true,
+          "poster": false,
+          "preview": false,
+          "stills": 1,
+          "title": true
+        },
+        "group": [
+          "ABC-00119.mp4"
+        ],
+        "has_nfo": true,
+        "label": "待检查",
+        "metadata_valid": true,
+        "missing_count": 1,
+        "missing_kinds": [
+          "poster"
+        ],
+        "nfo_title": "Title 119",
+        "preview_missing": true,
+        "readonly": false,
+        "state": "review"
+      }
+    ],
+    "states": {
+      "complete": 107,
+      "new": 1,
+      "review": 12
+    }
+  }
+}
