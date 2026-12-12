@@ -1,0 +1,506 @@
+{
+  "baseline": {
+    "commit": "82b82160f29d96cd694fff9482d3c3d0fc1e8eee",
+    "environment": {
+      "platform": "Windows-11-10.0.26300-SP0",
+      "python": "3.12.10"
+    },
+    "fnos_disconnect": {
+      "baseline": {
+        "baseline_entries": 2,
+        "entries": [
+          "A/movie.nfo",
+          "B/movie.nfo"
+        ],
+        "error": "",
+        "failed": 0,
+        "found": 2,
+        "known": 2,
+        "log_samples": [],
+        "pending": 0,
+        "retry": 0,
+        "scope": "full",
+        "unchanged": 0,
+        "updated": 2
+      },
+      "checks": {
+        "full_kept_baseline": false,
+        "incremental_kept_entries": false,
+        "incremental_reported_unreachable": false,
+        "restore_resumes_without_rewriting": false
+      },
+      "disconnected_full": {
+        "baseline_entries": 0,
+        "entries": [],
+        "error": "",
+        "failed": 0,
+        "found": 0,
+        "known": 0,
+        "log_samples": [],
+        "pending": 0,
+        "retry": 0,
+        "scope": "full",
+        "unchanged": 0,
+        "updated": 0
+      },
+      "disconnected_incremental": {
+        "baseline_entries": 2,
+        "entries": [],
+        "error": "",
+        "failed": 2,
+        "found": 0,
+        "known": 0,
+        "log_samples": [
+          "[ERROR] [失败] A：NFO 已不存在，已移出增量队列",
+          "[ERROR] [失败] B：NFO 已不存在，已移出增量队列"
+        ],
+        "pending": 0,
+        "retry": 0,
+        "scope": "incremental",
+        "unchanged": 0,
+        "updated": 0
+      },
+      "fixture": {
+        "films": 2,
+        "roots": 1
+      },
+      "restored": {
+        "baseline_entries": 0,
+        "entries": [],
+        "error": "",
+        "failed": 0,
+        "found": 0,
+        "known": 0,
+        "log_samples": [],
+        "pending": 0,
+        "retry": 0,
+        "scope": "incremental",
+        "unchanged": 0,
+        "updated": 0
+      }
+    },
+    "label": "baseline",
+    "media_unreachable": {
+      "before": {
+        "items": [
+          "local-only",
+          "media-c18483a25154020af620b1ba"
+        ],
+        "local": true,
+        "remote": true,
+        "total": 2,
+        "warnings": []
+      },
+      "checks": {
+        "last_remote_snapshot_retained": true,
+        "local_library_retained": true,
+        "restored_matches_first_read": true,
+        "warning_does_not_leak_secret": true,
+        "warning_exposed": true
+      },
+      "fixture": {
+        "local_films": 1,
+        "remote_films": 1,
+        "servers": 1
+      },
+      "restored": {
+        "items": [
+          "local-only",
+          "media-c18483a25154020af620b1ba"
+        ],
+        "local": true,
+        "remote": true,
+        "total": 2,
+        "warnings": []
+      },
+      "unreachable": {
+        "items": [
+          "local-only",
+          "media-c18483a25154020af620b1ba"
+        ],
+        "local": true,
+        "remote": true,
+        "total": 2,
+        "warnings": [
+          "Cinema：无法读取媒体服务器，请检查地址、网络及返回数据"
+        ]
+      }
+    },
+    "repo": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-item5-base",
+    "scan": {
+      "checks": {
+        "all_rows_have_a_state": true,
+        "mount_lost_is_not_empty": true,
+        "mount_lost_reports_error": true,
+        "same_twice": true
+      },
+      "films_with_gaps": 12,
+      "fixture": {
+        "directories": 2,
+        "films": 120,
+        "stills": 4
+      },
+      "missing_kinds": {
+        "poster": 12
+      },
+      "missing_total": 12,
+      "mount_lost": {
+        "decisions": [],
+        "media_index_rows": 0,
+        "raised": "ValueError: 输入路径不存在"
+      },
+      "rows": 120,
+      "same_twice": true,
+      "sample": [
+        {
+          "availability": {
+            "fanart": true,
+            "nfo": true,
+            "plot": true,
+            "poster": true,
+            "preview": true,
+            "stills": 1,
+            "title": true
+          },
+          "group": [
+            "ABC-00000.mp4"
+          ],
+          "has_nfo": true,
+          "label": "已完成",
+          "metadata_valid": true,
+          "missing_count": 0,
+          "missing_kinds": [],
+          "nfo_title": "Title 0",
+          "preview_missing": false,
+          "readonly": false,
+          "state": "complete"
+        },
+        {
+          "availability": {
+            "fanart": true,
+            "nfo": true,
+            "plot": true,
+            "poster": true,
+            "preview": true,
+            "stills": 1,
+            "title": true
+          },
+          "group": [
+            "ABC-00001.mp4"
+          ],
+          "has_nfo": true,
+          "label": "已完成",
+          "metadata_valid": true,
+          "missing_count": 0,
+          "missing_kinds": [],
+          "nfo_title": "Title 1",
+          "preview_missing": false,
+          "readonly": false,
+          "state": "complete"
+        },
+        {
+          "availability": {
+            "fanart": true,
+            "nfo": true,
+            "plot": true,
+            "poster": true,
+            "preview": true,
+            "stills": 1,
+            "title": true
+          },
+          "group": [
+            "ABC-00002.mp4"
+          ],
+          "has_nfo": true,
+          "label": "已完成",
+          "metadata_valid": true,
+          "missing_count": 0,
+          "missing_kinds": [],
+          "nfo_title": "Title 2",
+          "preview_missing": false,
+          "readonly": false,
+          "state": "complete"
+        }
+      ],
+      "state_total": 120,
+      "states": {
+        "complete": 107,
+        "new": 1,
+        "review": 12
+      }
+    },
+    "schema": 1
+  },
+  "baseline_commit": "82b82160f29d96cd694fff9482d3c3d0fc1e8eee",
+  "candidate": {
+    "commit": "6b43cc9bfcf417a868d37f1e0a3f66c7f32aa99d",
+    "environment": {
+      "platform": "Windows-11-10.0.26300-SP0",
+      "python": "3.12.10"
+    },
+    "fnos_disconnect": {
+      "baseline": {
+        "baseline_entries": 2,
+        "entries": [
+          "A/movie.nfo",
+          "B/movie.nfo"
+        ],
+        "error": "",
+        "failed": 0,
+        "found": 2,
+        "known": 2,
+        "log_samples": [],
+        "pending": 0,
+        "retry": 0,
+        "scope": "full",
+        "unchanged": 0,
+        "updated": 2
+      },
+      "checks": {
+        "full_kept_baseline": true,
+        "incremental_kept_entries": true,
+        "incremental_reported_unreachable": true,
+        "restore_resumes_without_rewriting": true
+      },
+      "disconnected_full": {
+        "baseline_entries": 2,
+        "entries": [
+          "A/movie.nfo",
+          "B/movie.nfo"
+        ],
+        "error": "媒体目录不可达：<media>",
+        "failed": 2,
+        "found": 0,
+        "known": 2,
+        "log_samples": [
+          "[ERROR] 媒体目录不可达：<media>；已保留增量记录，恢复挂载后重试"
+        ],
+        "pending": 0,
+        "retry": 0,
+        "scope": "full",
+        "unchanged": 0,
+        "updated": 0
+      },
+      "disconnected_incremental": {
+        "baseline_entries": 2,
+        "entries": [
+          "A/movie.nfo",
+          "B/movie.nfo"
+        ],
+        "error": "媒体目录不可达：<media>",
+        "failed": 2,
+        "found": 0,
+        "known": 2,
+        "log_samples": [
+          "[ERROR] 媒体目录不可达：<media>；已保留增量记录，恢复挂载后重试"
+        ],
+        "pending": 0,
+        "retry": 0,
+        "scope": "incremental",
+        "unchanged": 0,
+        "updated": 0
+      },
+      "fixture": {
+        "films": 2,
+        "roots": 1
+      },
+      "restored": {
+        "baseline_entries": 2,
+        "entries": [
+          "A/movie.nfo",
+          "B/movie.nfo"
+        ],
+        "error": "",
+        "failed": 0,
+        "found": 0,
+        "known": 2,
+        "log_samples": [],
+        "pending": 0,
+        "retry": 0,
+        "scope": "incremental",
+        "unchanged": 2,
+        "updated": 0
+      }
+    },
+    "label": "candidate",
+    "media_unreachable": {
+      "before": {
+        "items": [
+          "local-only",
+          "media-c18483a25154020af620b1ba"
+        ],
+        "local": true,
+        "remote": true,
+        "total": 2,
+        "warnings": []
+      },
+      "checks": {
+        "last_remote_snapshot_retained": true,
+        "local_library_retained": true,
+        "restored_matches_first_read": true,
+        "warning_does_not_leak_secret": true,
+        "warning_exposed": true
+      },
+      "fixture": {
+        "local_films": 1,
+        "remote_films": 1,
+        "servers": 1
+      },
+      "restored": {
+        "items": [
+          "local-only",
+          "media-c18483a25154020af620b1ba"
+        ],
+        "local": true,
+        "remote": true,
+        "total": 2,
+        "warnings": []
+      },
+      "unreachable": {
+        "items": [
+          "local-only",
+          "media-c18483a25154020af620b1ba"
+        ],
+        "local": true,
+        "remote": true,
+        "total": 2,
+        "warnings": [
+          "Cinema：无法读取媒体服务器，请检查地址、网络及返回数据"
+        ]
+      }
+    },
+    "repo": "C:\\Users\\CRUZ\\orca\\workspaces\\javsp-web-fnos\\javsp-perf-C",
+    "scan": {
+      "checks": {
+        "all_rows_have_a_state": true,
+        "mount_lost_is_not_empty": true,
+        "mount_lost_reports_error": true,
+        "same_twice": true
+      },
+      "films_with_gaps": 12,
+      "fixture": {
+        "directories": 2,
+        "films": 120,
+        "stills": 4
+      },
+      "missing_kinds": {
+        "poster": 12
+      },
+      "missing_total": 12,
+      "mount_lost": {
+        "decisions": [],
+        "media_index_rows": 0,
+        "raised": "ValueError: 输入路径不存在"
+      },
+      "rows": 120,
+      "same_twice": true,
+      "sample": [
+        {
+          "availability": {
+            "fanart": true,
+            "nfo": true,
+            "plot": true,
+            "poster": true,
+            "preview": true,
+            "stills": 1,
+            "title": true
+          },
+          "group": [
+            "ABC-00000.mp4"
+          ],
+          "has_nfo": true,
+          "label": "已完成",
+          "metadata_valid": true,
+          "missing_count": 0,
+          "missing_kinds": [],
+          "nfo_title": "Title 0",
+          "preview_missing": false,
+          "readonly": false,
+          "state": "complete"
+        },
+        {
+          "availability": {
+            "fanart": true,
+            "nfo": true,
+            "plot": true,
+            "poster": true,
+            "preview": true,
+            "stills": 1,
+            "title": true
+          },
+          "group": [
+            "ABC-00001.mp4"
+          ],
+          "has_nfo": true,
+          "label": "已完成",
+          "metadata_valid": true,
+          "missing_count": 0,
+          "missing_kinds": [],
+          "nfo_title": "Title 1",
+          "preview_missing": false,
+          "readonly": false,
+          "state": "complete"
+        },
+        {
+          "availability": {
+            "fanart": true,
+            "nfo": true,
+            "plot": true,
+            "poster": true,
+            "preview": true,
+            "stills": 1,
+            "title": true
+          },
+          "group": [
+            "ABC-00002.mp4"
+          ],
+          "has_nfo": true,
+          "label": "已完成",
+          "metadata_valid": true,
+          "missing_count": 0,
+          "missing_kinds": [],
+          "nfo_title": "Title 2",
+          "preview_missing": false,
+          "readonly": false,
+          "state": "complete"
+        }
+      ],
+      "state_total": 120,
+      "states": {
+        "complete": 107,
+        "new": 1,
+        "review": 12
+      }
+    },
+    "schema": 1
+  },
+  "candidate_commit": "6b43cc9bfcf417a868d37f1e0a3f66c7f32aa99d",
+  "checks": {
+    "candidate_fnos_checks": {
+      "full_kept_baseline": true,
+      "incremental_kept_entries": true,
+      "incremental_reported_unreachable": true,
+      "restore_resumes_without_rewriting": true
+    },
+    "candidate_media_checks": {
+      "last_remote_snapshot_retained": true,
+      "local_library_retained": true,
+      "restored_matches_first_read": true,
+      "warning_does_not_leak_secret": true,
+      "warning_exposed": true
+    },
+    "media_semantics_unchanged": true,
+    "scan_unchanged": true
+  },
+  "fnos_disconnect": {
+    "baseline_full_baseline_entries": 0,
+    "baseline_incremental_known": 0,
+    "candidate_full_baseline_entries": 2,
+    "candidate_incremental_known": 2,
+    "retention_fixed": true
+  },
+  "media_unreachable_equal": true,
+  "scan_equal": true,
+  "schema": 1,
+  "task_state_summary_equal": true
+}
