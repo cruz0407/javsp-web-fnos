@@ -390,6 +390,37 @@ class DiscoveryRankingTest(unittest.TestCase):
                 self.assertNotIn('secret-value', message)
                 self.assertNotIn('private detail', message)
 
+    def test_cookiecloud_403_keeps_stale_items_without_writing_cookie_values(self):
+        page = javlibrary_page(javlibrary_item('ABC-001', 'First', 'a'),
+                               javlibrary_item('ABC-002', 'Second', 'b'))
+        challenge = html_response('', status=403, headers={'cf-mitigated': 'challenge',
+                                                           'Server': 'cloudflare'})
+        responses = [html_response(page), html_response('<html></html>'), challenge]
+        with tempfile.TemporaryDirectory() as temp:
+            now = [10000]
+            cache_file = Path(temp) / 'cache.json'
+            cache = discovery.RankingCache(cache_file, discovery.fetch_html,
+                                           clock=lambda: now[0], ttl=60)
+            with patch.object(discovery.storage, 'get_cookiecloud_settings',
+                              return_value={'enabled': True}), \
+                    patch.object(discovery, 'get_synced_cookies',
+                                 return_value={'f101w.com': {'session': 'secret-value'}}), \
+                    patch.object(discovery.requests, 'get', side_effect=responses) as get:
+                first = cache.get('javlibrary_top', 'monthly')
+                self.assertEqual(get.call_args.kwargs['cookies'], {'session': 'secret-value'})
+                now[0] += 61
+                stale = cache.get('javlibrary_top', 'monthly', refresh=True)
+
+            self.assertTrue(stale['stale'])
+            self.assertEqual(stale['items'], first['items'])
+            self.assertEqual(stale['fetched_at'], first['fetched_at'])
+            self.assertIn('403', stale['error'])
+            self.assertIn('站点仍要求验证', stale['error'])
+            self.assertNotIn('secret-value', stale['error'])
+            stored = cache_file.read_text(encoding='utf8')
+            self.assertEqual(json.loads(stored)['javlibrary_top:monthly']['items'], first['items'])
+            self.assertNotIn('secret-value', stored)
+
     def test_single_film_with_gated_search_uses_only_verified_detail(self):
         url = 'https://www.javdatabase.com/movies/abc-123/'
         fc2_url = 'https://adult.contents.fc2.com/article/1234567/'
