@@ -113,7 +113,7 @@ async function saveAndWait(page) {
         await page.getByRole('button', { name: '右旋 90°' }).click();
         await page.locator('.cover-edit-canvas').waitFor();
         const frame = await page.locator('.cover-crop-frame').boundingBox();
-        assert.ok(Math.abs((frame.width / frame.height) - (2 / 3)) < 0.02, `crop frame keeps 2:3 (${frame.width}x${frame.height})`);
+        assert.ok(Math.abs((frame.width / frame.height) - (378 / 420)) < 0.02, `poster frame keeps actual 378x420 (${frame.width}x${frame.height})`);
         await page.locator('.cover-edit-actions').last().scrollIntoViewIfNeeded();
         await shot(page, 'desktop', 'editor-rotated', sizing.desktop);
 
@@ -122,7 +122,8 @@ async function saveAndWait(page) {
         const saved = await editInfo(page, 'preview-cover-edit');
         assert.equal(saved.manual, true);
         assert.equal(saved.backup, true);
-        assert.ok(Math.abs(saved.width / saved.height - 2 / 3) < 0.002, 'saved cover is 2:3');
+        assert.ok(Math.abs(saved.width / saved.height - 378 / 420) < 0.01);
+        assert.ok(saved.width < 378 && saved.width > 200, 'crop slider produced a smaller frame');
         assert.ok(saved.width < 400, 'crop slider produced a smaller frame');
         const savedPoster = await readFile(path.join(live.fixture, 'media', 'DEMO-COVER-EDIT', 'poster.jpg'));
         assert.notEqual(digest(savedPoster), digest(originalPoster), 'poster file changed');
@@ -130,7 +131,7 @@ async function saveAndWait(page) {
         const libraryThumb = await decodeSize(page, saved.urls.thumbnail);
         assert.notEqual(libraryThumb.hash, originalThumb.hash, 'thumbnail cache is invalidated');
         assert.ok(libraryThumb.size[0] <= 360 && libraryThumb.size[1] <= 540, 'thumbnail remains bounded');
-        assert.ok(Math.abs(libraryThumb.size[0] / libraryThumb.size[1] - 2 / 3) < 0.01, 'thumbnail keeps 2:3');
+        assert.ok(Math.abs(libraryThumb.size[0] / libraryThumb.size[1] - 378 / 420) < 0.01, 'thumbnail keeps the saved aspect');
 
         await page.goto(`${live.url}/next#/library?q=DEMO-081`);
         await page.locator('.masonry .poster-card img[data-artwork]').first().waitFor();
@@ -162,8 +163,46 @@ async function saveAndWait(page) {
         await setCropPercent(page, 48);
         await saveAndWait(page);
         const cropped = await editInfo(page, 'preview-cover-edit');
-        assert.ok(Math.abs(cropped.width / cropped.height - 2 / 3) < 0.002);
+        assert.ok(cropped.width < 200 && cropped.height < 300, 'free crop produces a smaller arbitrary size');
         assert.ok(cropped.width < 260, 'free crop narrowed the cover');
+
+        await page.getByRole('button', { name: '横版主图', exact: true }).click();
+        await page.getByRole('heading', { name: '从横版主图裁剪海报', exact: true }).waitFor();
+        await page.locator('.cover-edit-meta').getByText('1280 × 720', { exact: false }).first().waitFor();
+        await page.getByRole('button', { name: '调整封面', exact: true }).click();
+        await page.locator('.cover-edit-canvas').waitFor();
+        const sourceFrame = await page.locator('.cover-crop-frame').boundingBox();
+        const sourceFrameStyle = await page.locator('.cover-crop-frame').getAttribute('style');
+        await page.mouse.move(sourceFrame.x + sourceFrame.width / 2, sourceFrame.y + sourceFrame.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(sourceFrame.x + sourceFrame.width / 2 - 70, sourceFrame.y + sourceFrame.height / 2, { steps: 5 });
+        await page.mouse.up();
+        assert.notEqual(await page.locator('.cover-crop-frame').getAttribute('style'), sourceFrameStyle,
+          'dragging changes the crop window');
+        await shot(page, 'desktop', 'poster-from-fanart', sizing.desktop);
+        const fromFanartSave = page.waitForResponse(value => value.url().includes('/cover/edit/save'));
+        await page.getByRole('button', { name: '保存为新封面', exact: true }).click();
+        assert.equal((await fromFanartSave).status(), 200);
+        await page.getByText(/已从横版主图生成新封面/).waitFor();
+        const fromFanart = await editInfo(page, 'preview-cover-edit');
+        assert.deepEqual([fromFanart.width, fromFanart.height], [378, 720]);
+        assert.equal(fromFanart.manual_cover.source, 'fanart');
+        const fanartThumb = await decodeSize(page, '/api/tasks/preview-cover-edit/cover/0?thumbnail=true');
+        assert.deepEqual(fanartThumb.size, [284, 540]);
+        await shot(page, 'desktop', 'poster-from-fanart-saved', sizing.desktop);
+
+        await page.reload();
+        await page.locator('.cover-edit').waitFor();
+        await page.locator('.cover-edit').getByText('378 × 720').waitFor();
+        await page.getByRole('button', { name: '调整封面', exact: true }).click();
+        await page.locator('.cover-edit-canvas').waitFor();
+        page.once('dialog', dialog => dialog.accept());
+        const posterRestore = page.waitForResponse(value => value.url().includes('/cover/edit/restore'));
+        await page.locator('.cover-edit').getByRole('button', { name: '恢复原图', exact: true }).click();
+        assert.equal((await posterRestore).status(), 200);
+        const posterRestored = await editInfo(page, 'preview-cover-edit');
+        assert.deepEqual([posterRestored.width, posterRestored.height], [420, 600]);
+        assert.equal(posterRestored.manual, false);
 
         await page.goto(`${live.url}/next#/task/preview-cover-landscape`);
         await page.locator('.cover-edit').waitFor();
@@ -171,23 +210,22 @@ async function saveAndWait(page) {
         await page.getByRole('button', { name: '调整封面', exact: true }).click();
         await page.locator('.cover-edit-canvas').waitFor();
         const landscapeFrame = await page.locator('.cover-crop-frame').boundingBox();
-        assert.ok(Math.abs((landscapeFrame.width / landscapeFrame.height) - (2 / 3)) < 0.02, 'landscape default frame is 2:3');
+        assert.ok(Math.abs((landscapeFrame.width / landscapeFrame.height) - (378 / 900)) < 0.02, 'landscape default frame keeps 378x900');
         await page.getByRole('button', { name: '左旋 90°' }).click();
         await page.getByRole('button', { name: '重置方向', exact: true }).click();
         await saveAndWait(page);
         const landscape = await editInfo(page, 'preview-cover-landscape');
-        assert.deepEqual([landscape.width, landscape.height], [600, 900], 'reset direction restores the landscape frame');
+        assert.deepEqual([landscape.width, landscape.height], [378, 900], 'reset direction restores the landscape frame');
 
         await page.goto(`${live.url}/next#/film/preview-cover-landscape`);
-        await page.getByText('横版主图非标准 · 1280×720').waitFor();
-        await shot(page, 'desktop', 'film-fanart-nonstandard', sizing.desktop);
+        await shot(page, 'desktop', 'film-fanart-standard', sizing.desktop);
         await page.goto(`${live.url}/next#/task/preview-cover-landscape`);
         await page.locator('.cover-edit').waitFor();
         await page.getByRole('tab', { name: '横版主图' }).click();
         await page.locator('.cover-edit').getByText('1280 × 720').waitFor();
         const fanartBefore = await page.evaluate(async () => (await fetch('/api/tasks/preview-cover-landscape/cover/edit/fanart')).json());
-        assert.equal(fanartBefore.nonstandard, true);
-        assert.match(fanartBefore.warning, /1\.75/);
+        assert.equal(fanartBefore.nonstandard, false);
+        assert.equal(fanartBefore.warning, '');
         await page.locator('.cover-edit').scrollIntoViewIfNeeded();
         await shot(page, 'desktop', 'fanart-card', sizing.desktop);
         await page.getByRole('button', { name: '调整横版主图', exact: true }).click();
@@ -221,7 +259,7 @@ async function saveAndWait(page) {
         await page.locator('.cover-edit-canvas').waitFor();
         await saveAndWait(page);
         const fc2 = await editInfo(page, 'preview-cover-fc2');
-        assert.ok(Math.abs(fc2.width / fc2.height - 2 / 3) < 0.002);
+        assert.deepEqual([fc2.width, fc2.height], [378, 600]);
         assert.equal(fc2.manual, true);
 
         await page.goto(`${live.url}/next#/task/preview-cover-broken`);
@@ -272,7 +310,28 @@ async function saveAndWait(page) {
         await shot(page, 'mobile', 'editor-rotated', sizing.mobile);
         await saveAndWait(page);
         const info = await editInfo(page, 'preview-cover-edit');
-        assert.ok(Math.abs(info.width / info.height - 2 / 3) < 0.002);
+        assert.deepEqual([info.width, info.height], [378, 420]);
+
+        await page.getByRole('button', { name: '横版主图', exact: true }).click();
+        await page.getByRole('heading', { name: '从横版主图裁剪海报', exact: true }).waitFor();
+        await page.getByRole('button', { name: '调整封面', exact: true }).click();
+        await page.locator('.cover-edit-canvas').waitFor();
+        const mobileSourceFrame = await page.locator('.cover-crop-frame').boundingBox();
+        assert.ok(mobileSourceFrame.x >= 0 && mobileSourceFrame.x + mobileSourceFrame.width <= sizing.mobile.width + 0.5,
+          'poster source crop frame stays inside the mobile viewport');
+        await page.mouse.move(mobileSourceFrame.x + mobileSourceFrame.width / 2, mobileSourceFrame.y + mobileSourceFrame.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(mobileSourceFrame.x + mobileSourceFrame.width / 2 - 40, mobileSourceFrame.y + mobileSourceFrame.height / 2, { steps: 5 });
+        await page.mouse.up();
+        await page.locator('.cover-edit-actions').last().scrollIntoViewIfNeeded();
+        await shot(page, 'mobile', 'poster-from-fanart', sizing.mobile);
+        const mobilePosterSave = page.waitForResponse(value => value.url().includes('/cover/edit/save'));
+        await page.getByRole('button', { name: '保存为新封面', exact: true }).click();
+        assert.equal((await mobilePosterSave).status(), 200);
+        await page.getByText(/已从横版主图生成新封面/).waitFor();
+        const mobilePoster = await editInfo(page, 'preview-cover-edit');
+        assert.deepEqual([mobilePoster.width, mobilePoster.height], [378, 720]);
+        await shot(page, 'mobile', 'poster-from-fanart-saved', sizing.mobile);
 
         await page.goto(`${live.url}/next#/task/preview-cover-landscape`);
         await page.locator('.cover-edit').waitFor();

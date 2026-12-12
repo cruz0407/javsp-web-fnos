@@ -30,13 +30,16 @@ export type FanartCandidate = {
 };
 export type CoverEditInfo = {
   editable: boolean; reason?: string; film_id: string; source: 'local' | 'media'; source_label?: string;
-  manual: boolean; backup: boolean; width: number; height: number; original_width: number; original_height: number;
+  manual: boolean; backup: boolean; backup_missing?: boolean; width: number; height: number; original_width: number; original_height: number;
   bytes?: number; path?: string; updated_at?: string;
+  edit_source?: 'poster' | 'fanart'; fanart_available?: boolean;
+  target_mode?: 'fixed_width' | 'ratio'; target_value?: number;
   urls: { cover: string; thumbnail: string; original: string };
   ratio?: number; suggested_ratio?: number; warning?: string; nonstandard?: boolean;
   selected?: { url: string; token: string; width: number; height: number; ratio: number } | null;
   manual_cover?: { enabled: boolean; edited_at?: string; backup?: string; poster?: string; original_poster?: string;
-    width?: number; height?: number; original_width?: number; original_height?: number; source?: string } | null;
+    width?: number; height?: number; original_width?: number; original_height?: number;
+    source_width?: number; source_height?: number; source?: string } | null;
   manual_fanart?: { enabled: boolean; edited_at?: string; backup?: string; fanart?: string; original_fanart?: string;
     width?: number; height?: number; ratio?: number; original_width?: number; original_height?: number; source?: string } | null;
 };

@@ -26,8 +26,8 @@ pretty_errors.configure(display_link=True)
 
 
 from javsp.print import TqdmOut
+from javsp.cropper import get_cropper
 from javsp.progress import emit as progress_event, enabled as progress_enabled
-from javsp.cropper import Cropper, get_cropper
 
 
 # 将StreamHandler的stream修改为TqdmOut，以与Tqdm协同工作
@@ -592,24 +592,23 @@ UNCENSORED_MARK_FILE = Image.open(os.path.abspath(resource_path('image/unc_mark.
 
 def process_poster(movie: Movie, output=None):
     from PIL import ImageOps
+    from javsp.poster_crop import crop_poster
 
     def should_use_ai_crop_match(label):
-        for r in Cfg().summarizer.cover.crop.on_id_pattern:
-            if re.match(r, label):
+        for pattern in Cfg().summarizer.cover.crop.on_id_pattern:
+            if re.match(pattern, label):
                 return True
         return False
+
     crop_engine = None
-    if (movie.info.uncensored or
-       movie.data_src == 'fc2' or
-       should_use_ai_crop_match(movie.info.label.upper())):
+    if movie.info.uncensored or movie.data_src == 'fc2' or should_use_ai_crop_match(movie.info.label.upper()):
         crop_engine = Cfg().summarizer.cover.crop.engine
-    cropper = get_cropper(crop_engine)
     with Image.open(movie.fanart_file) as fanart_image:
         oriented = ImageOps.exif_transpose(fanart_image)
-        if oriented.width * 10 >= oriented.height * 17:
-            fanart_cropped = oriented.transpose(Image.Transpose.ROTATE_270)
+        if crop_engine:
+            fanart_cropped = get_cropper(crop_engine).crop(oriented)
         else:
-            fanart_cropped = cropper.crop(oriented)
+            fanart_cropped = crop_poster(oriented)
 
     if Cfg().summarizer.cover.add_label:
         if movie.hard_sub:
@@ -1206,7 +1205,7 @@ def download_cover(covers, fanart_path, big_covers=(), dvdid=None, *, transactio
         path = get_pic_path(fanart_path, url) if url else fanart_path
         if valid_artwork(path):
             return None, path
-    urls = ordered_urls(chain(big_covers, covers, fallback))
+    urls = ordered_urls(chain(covers, big_covers, fallback))
     retry = max(1, Cfg().network.retry)
     measured = []
     directory = os.path.dirname(os.path.abspath(fanart_path))

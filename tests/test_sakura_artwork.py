@@ -131,7 +131,7 @@ class SakuraArtworkTests(unittest.TestCase):
             with OrganizationTransaction(root, 'always') as transaction:
                 result = namespace['download_cover'](primary, str(cover), highres, transaction=transaction, fallback=iter(fallback))
                 transaction.commit()
-            self.assertEqual(calls, highres + primary + fallback)
+            self.assertEqual(calls, primary + highres + fallback)
             self.assertEqual(result, (fallback[-1], str(root / 'fanart.png')))
             calls.clear()
             with OrganizationTransaction(root, 'always') as transaction:
