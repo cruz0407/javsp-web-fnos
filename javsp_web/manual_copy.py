@@ -36,6 +36,11 @@ def get(dvdid=None, cid=None) -> dict:
     return dict(record) if isinstance(record, dict) else {}
 
 
+def all_records() -> dict:
+    """One read for scans that protect many films; callers must not mutate it."""
+    return _read()
+
+
 def update(dvdid=None, cid=None, values: dict | None = None) -> dict:
     identity = identify(dvdid, cid)
     cleaned = {

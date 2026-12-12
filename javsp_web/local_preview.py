@@ -206,7 +206,7 @@ def _shared_folder(folder: Path) -> bool:
 
 
 def preview_gap(video: Path | str, *, shared: bool | None = None,
-                writable: bool | None = None) -> dict:
+                writable: bool | None = None, present: bool | None = None) -> dict:
     """Read-only completeness probe for the film's preview.jpg convention.
 
     A shared folder never counts one ``preview.jpg`` for several films, and a
@@ -218,14 +218,16 @@ def preview_gap(video: Path | str, *, shared: bool | None = None,
     shared = _shared_folder(folder) if shared is None else shared
     writable = _writable(folder) if writable is None else writable
     target = folder / PREVIEW_NAME
-    present = False
-    if not shared and target.is_file():
-        try:
-            from .incremental import valid_image
+    if present is None:
+        present = False
+        if not shared and target.is_file():
+            try:
+                from .incremental import valid_image
 
-            present = valid_image(target)
-        except (OSError, ValueError):
-            present = False
+                present = valid_image(target)
+            except (OSError, ValueError):
+                present = False
+    present = bool(present and not shared)
     if present:
         reason = ''
     elif shared:

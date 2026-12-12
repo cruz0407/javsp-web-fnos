@@ -89,6 +89,7 @@ export type Task = {
     skipped_complete: number; skipped_attention: number; skipped_active: number; failed: number;
     failures: { name?: string; reason: string }[]; message: string; child_ids?: string[];
   };
+  gap_plan?: GapPlan;
   error?: string; incremental_reason?: string; log_entries?: { message: string; detail?: string }[]; log_tail?: string[];
 };
 export type ImageSearchVersion = { film_id: string; title: string; file_label: string };
@@ -107,18 +108,14 @@ export type Sync = { syncing: boolean; auto_sync_pending: boolean; resume_pendin
 export type Preset = { id: string; name: string; form_values?: { summarizer?: { move_files?: boolean; existing_file_policy?: string; path?: { output_folder_pattern?: string } } } };
 export type Inspection = { path: string; counts?: Record<string, number>; items: Decision[]; total: number; error?: string };
 export type ScanInput = { input_directory: string; preset_id: string; skip_scraped: boolean; input_files?: string[] };
-export type ScanResult = { tasks: Task[]; reused?: boolean; stopping?: boolean };
+export type ScanResult = { tasks: Task[]; reused?: boolean; stopping?: boolean; plan?: boolean; plan_id?: string };
 export type ScanSubmission = { response: ScanResult; payload: ScanInput; submittedAt: number };
-export type SmartGapItem = {
-  path: string; name?: string; files?: string[]; state: string; label?: string; reason?: string;
-  gaps?: string[]; actions?: string[]; missing_kinds?: string[]; availability?: Record<string, boolean | number>;
-  preview_missing?: boolean; preview_reason?: string; readonly?: boolean; manual_plot?: boolean;
-  manual_title?: boolean; submit?: boolean;
-};
-export type SmartGapPlan = {
-  plan_id: string; input_directory: string; items: SmartGapItem[]; items_total: number; truncated?: boolean;
-  counts?: Record<string, number>; gap_counts?: Record<string, number>;
-  submit_total: number; skip_total: number; total: number; algorithm?: string;
+export type GapPlan = {
+  phase: 'queued' | 'scanning' | 'creating' | 'done'; message?: string;
+  checked: number; total: number; items_total: number; items: Decision[];
+  counts: Record<string, number>; gap_counts: Record<string, number>; gap_total: number;
+  created: number; skipped_complete: number; skipped_attention: number; skipped_active: number;
+  failed: number; failures: { name?: string; reason: string }[];
 };
 export type Browse = { path: string; parent: string | null; entries: { kind: 'file' | 'directory'; path: string; name: string; scraped?: boolean; unscraped?: number; size?: number; mtime?: number }[] };
 export type Period = string;

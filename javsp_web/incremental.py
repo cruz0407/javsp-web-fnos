@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import threading
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -44,8 +45,15 @@ def valid_image(path):
 
 
 class Inspector:
-    def __init__(self,config=None,include_active=True,stability_seconds=15):
+    def __init__(self,config=None,include_active=True,stability_seconds=15,stat_cache=None,
+                 media_records=None,legacy_records=None,candidate_records=None,candidate_identities=None):
         self.config=config or {};self.directories={};self.nfos={};self.image_cache={};self.shared_folders={};self.include_active=include_active;self.active_paths=None;self.stability_seconds=stability_seconds
+        # One inspector serves every film group in a scan: directory listings,
+        # stats, NFO parses, index lookups and image probes are shared instead
+        # of repeated per film.
+        self.stats=dict(stat_cache or {});self.writable_cache={};self.galleries={};self.stills={};self.lock=threading.RLock()
+        self.media_records=media_records;self.legacy_records=legacy_records
+        self.candidate_records=candidate_records;self.candidate_identities=candidate_identities or set()
 
 
     @staticmethod
@@ -66,9 +74,52 @@ class Inspector:
 
     def entries(self,folder):
         folder=Path(folder)
-        if folder not in self.directories:
-            self.directories[folder]=[p for p in folder.iterdir() if p.is_file()]
-        return self.directories[folder]
+        with self.lock:
+            if folder in self.directories:return self.directories[folder]
+            entries=[]
+            # A single scandir feeds both the listing and the stat cache; DirEntry.stat
+            # reuses the directory-entry metadata instead of one remote stat per file.
+            with os.scandir(folder) as children:
+                for child in children:
+                    try:
+                        if not child.is_file():continue
+                        path=Path(child.path)
+                        entries.append(path)
+                        self.stats[path]=child.stat()
+                    except OSError:
+                        continue
+            self.directories[folder]=entries
+            return entries
+
+    def stat(self,path):
+        """Cached stat; None means the path is known to be missing."""
+        path=Path(path)
+        with self.lock:
+            if path in self.stats:return self.stats[path]
+        try:
+            value=path.stat()
+        except FileNotFoundError:
+            value=None
+        with self.lock:
+            self.stats.setdefault(path,value)
+            return self.stats[path]
+
+    def size(self,path):
+        stat=self.stat(path)
+        return stat.st_size if stat is not None else None
+
+    def record(self,video):
+        if self.media_records is not None:return self.media_records.get(media_index.key(video))
+        return media_index.lookup(video)
+
+    def legacy(self,video):
+        if self.legacy_records is not None:return self.legacy_records.get(media_index.key(video))
+        return media_index.legacy_evidence(video)
+
+    def candidates(self,size,identity):
+        if self.candidate_records is not None and identity in self.candidate_identities:
+            return self.candidate_records.get((size,identity),[])
+        return media_index.candidates(size,identity)
 
     def nfo_for(self,video):
         entries=self.entries(video.parent)
@@ -81,9 +132,12 @@ class Inspector:
         return next((p for p in nfos if p.name.casefold()=='movie.nfo'),nfos[0] if len(nfos)==1 else None)
 
     def metadata(self,path):
-        if path in self.nfos:return self.nfos[path]
-        if path.stat().st_size>2*1024*1024:raise ValueError('NFO 超过 2MiB，未自动处理')
-        raw=path.read_bytes()
+        with self.lock:
+            if path in self.nfos:return self.nfos[path]
+            size=self.size(path)
+            if size is None:raise ValueError('NFO 文件不存在')
+            if size>2*1024*1024:raise ValueError('NFO 超过 2MiB，未自动处理')
+            raw=path.read_bytes()
         text=raw.decode('utf-16' if raw.startswith((b'\xff\xfe',b'\xfe\xff')) else 'utf-8-sig')
         if '<!DOCTYPE' in text.upper() or '<!ENTITY' in text.upper():raise ValueError('NFO 含 DTD/实体声明，未自动处理')
         root=ET.fromstring(text)
@@ -93,13 +147,26 @@ class Inspector:
         if not title and not number:raise ValueError('NFO 缺少标题和影片标识')
         series=next(((node.text or '').strip() for node in root.findall('set/name') if node.text),'') or (root.findtext('set') or '').strip()
         plot=(root.findtext('plot') or root.findtext('outline') or '').strip()
-        self.nfos[path]={'title':title,'number':number,'identity':identity(number) or identity(title),'plot':plot,'root':root,'series':series}
-        return self.nfos[path]
+        parsed={'title':title,'number':number,'identity':identity(number) or identity(title),'plot':plot,'root':root,'series':series}
+        with self.lock:
+            self.nfos.setdefault(path,parsed)
+            return self.nfos[path]
 
     def image_ok(self,path):
         path=Path(path)
-        if path not in self.image_cache:self.image_cache[path]=valid_image(path)
-        return self.image_cache[path]
+        with self.lock:
+            if path in self.image_cache:return self.image_cache[path]
+        stat=self.stat(path)
+        value=False
+        if stat is not None and stat.st_size:
+            try:
+                validate_image(path)
+                value=True
+            except (OSError,ValueError,SyntaxError,Image.DecompressionBombError):
+                value=False
+        with self.lock:
+            self.image_cache.setdefault(path,value)
+            return self.image_cache[path]
 
     @staticmethod
     def writable(folder):
@@ -110,10 +177,52 @@ class Inspector:
 
     def shared_folder(self, folder):
         folder=Path(folder)
-        if folder not in self.shared_folders:
-            videos=[p for p in self.entries(folder) if p.suffix.casefold() in VIDEO_EXTENSIONS]
-            self.shared_folders[folder]=len({movie_file_key(p) for p in videos})>1
-        return self.shared_folders[folder]
+        with self.lock:
+            if folder in self.shared_folders:return self.shared_folders[folder]
+        videos=[p for p in self.entries(folder) if p.suffix.casefold() in VIDEO_EXTENSIONS]
+        with self.lock:
+            self.shared_folders.setdefault(folder,len({movie_file_key(p) for p in videos})>1)
+            return self.shared_folders[folder]
+
+    def gallery(self,folder):
+        folder=Path(folder)
+        with self.lock:
+            if folder in self.galleries:return self.galleries[folder]
+        entries=[]
+        try:
+            with os.scandir(folder/'extrafanart') as children:
+                for child in children:
+                    try:
+                        if child.is_file() and Path(child.name).suffix.casefold() in {'.jpg','.jpeg','.png','.webp'}:
+                            path=Path(child.path);entries.append(path);self.stats.setdefault(path,child.stat())
+                    except OSError:
+                        continue
+        except OSError:
+            pass
+        entries.sort(key=lambda path:(path.name.casefold(),str(path)))
+        with self.lock:
+            self.galleries.setdefault(folder,entries)
+            return self.galleries[folder]
+
+    def still_count(self,folder):
+        folder=Path(folder)
+        with self.lock:
+            if folder in self.stills:return self.stills[folder]
+        from .tasks import _unique_stills
+
+        count=sum(1 for _ in _unique_stills(path for path in self.gallery(folder) if self.image_ok(path)))
+        with self.lock:
+            self.stills.setdefault(folder,count)
+            return self.stills[folder]
+
+    def is_writable(self,folder):
+        folder=Path(folder)
+        with self.lock:
+            if folder in self.writable_cache:return self.writable_cache[folder]
+        value=self.writable(folder)
+        with self.lock:
+            self.writable_cache.setdefault(folder,value)
+            return self.writable_cache[folder]
 
     def classify(self,path,learn=True):
         video=Path(path)
@@ -123,7 +232,8 @@ class Inspector:
             result.update(state=state,label=LABELS[state],reason=reason,scraped=bool(result['metadata_valid']))
             return result
         try:
-            stat=video.stat()
+            stat=self.stat(video)
+            if stat is None:raise OSError('视频文件不存在')
             if self.include_active:
                 if self.active_paths is None:
                     from .task_actions import active_records
@@ -134,8 +244,10 @@ class Inspector:
             if time.time_ns()-stat.st_mtime_ns<self.stability_seconds*1_000_000_000:return finish('deferred','视频在最近 15 秒内有写入，等待稳定后再处理')
             from .local_preview import preview_gap
 
-            readonly = not self.writable(video.parent)
-            preview = preview_gap(video, shared=self.shared_folder(video.parent), writable=not readonly)
+            readonly = not self.is_writable(video.parent)
+            shared = self.shared_folder(video.parent)
+            present = False if shared else self.image_ok(video.parent / 'preview.jpg')
+            preview = preview_gap(video, shared=shared, writable=not readonly, present=present)
             result.update(readonly=readonly, preview_path=preview['path'], preview_missing=preview['missing'],
                           preview_reason=preview['reason'], preview_shared=preview['shared'])
             nfo=self.nfo_for(video)
@@ -147,7 +259,7 @@ class Inspector:
                 result['availability'] = {'nfo': False, 'preview': not preview['missing']}
                 if readonly:
                     return finish('review', '目录只读，无法写入缺失的 NFO；请解除只读后重试')
-                if media_index.lookup(video):
+                if self.record(video):
                     return finish('new', '已刮削影片缺少 NFO，准备重新刮削')
                 return finish('new','没有对应 NFO，准备获取影片资料')
             result['nfo']=str(nfo)
@@ -164,14 +276,14 @@ class Inspector:
                 if readonly:
                     return finish('review', '目录只读，无法补写 NFO 缺失的标题；请解除只读后重试')
                 return finish('new', 'NFO 缺少标题，准备重新刮削补齐')
-            record=media_index.lookup(video)
+            record=self.record(video)
             sample=None
             if record and (record['size'],record['mtime_ns'])!=(stat.st_size,stat.st_mtime_ns):
                 sample=media_index.fingerprint(video)
                 if record['size']!=stat.st_size or record.get('fingerprint')!=sample:
                     return finish('review','视频与处理索引不同，可能已替换版本；不自动套用旧资料')
             if not record and result['identity']:
-                candidates=media_index.candidates(stat.st_size,result['identity'])
+                candidates=self.candidates(stat.st_size,result['identity'])
                 if candidates:
                     sample=media_index.fingerprint(video)
                     matching=[r for r in candidates if r.get('fingerprint')==sample]
@@ -180,7 +292,7 @@ class Inspector:
                         record=matching[0] if Path(matching[0]['path']).parent==video.parent else {**matching[0],'artwork':{}}
                         result['fingerprint_hint']='抽样指纹匹配，已另外校验当前 NFO；不代表精确查重'
             if not record:
-                record=media_index.legacy_evidence(video)
+                record=self.legacy(video)
             artwork=(record or {}).get('artwork') or {}
             required=[]; kinds=[]
             if artwork.get('fanart_file') and artwork.get('poster_file'):
@@ -191,8 +303,7 @@ class Inspector:
                     kinds.append('fanart' if name=='fanart_file' else 'poster')
                 if self.config.get('summarizer', {}).get('extra_fanarts', {}).get('enabled', True):
                     gallery = video.parent / 'extrafanart'
-                    has_stills = any(self.image_ok(path) for path in gallery.glob('*')
-                                     if path.suffix.lower() in {'.jpg', '.jpeg', '.png', '.webp'})
+                    has_stills = self.still_count(video.parent) > 0
                     if not has_stills:
                         required.extend(gallery / f'{i}.png' for i, _ in enumerate(artwork.get('preview_pics') or []))
                         kinds.extend('stills' for _ in artwork.get('preview_pics') or [])
@@ -215,15 +326,13 @@ class Inspector:
             result['artwork']=artwork
             poster = required[1] if artwork.get('fanart_file') and artwork.get('poster_file') else required[0]
             result['catalog_cover'] = str(poster) if self.image_ok(poster) else ''
-            from .tasks import _fanart_paths
-
             result['availability'] = {
                 'nfo': True,
                 'title': bool(meta['title']),
                 'plot': bool(meta.get('plot')),
                 'poster': bool(result['catalog_cover']),
                 'fanart': self.image_ok(required[0] if artwork.get('fanart_file') and artwork.get('poster_file') else required[1]),
-                'stills': len(_fanart_paths(str(video), {'save_dir': str(video.parent)})),
+                'stills': self.still_count(video.parent),
                 'preview': not preview['missing'],
             }
             if missing:
@@ -235,7 +344,7 @@ class Inspector:
                 return finish('review',f'资料有效，但缺少或损坏 {len(missing)} 张图片；没有可信图片来源，请检查或强制重刮')
             if learn:
                 sample=sample or (record or {}).get('fingerprint') or media_index.fingerprint(video)
-                after=video.stat()
+                after=self.stat(video)
                 if (stat.st_size,stat.st_mtime_ns)!=(after.st_size,after.st_mtime_ns):return finish('deferred','文件在检查时发生变化，稍后重新检查')
                 media_index.save({**(record or {}),'path':media_index.key(video),'size':stat.st_size,'mtime_ns':stat.st_mtime_ns,'identity':result['identity'],'fingerprint':sample,'nfo':str(nfo),'artwork':artwork})
             if preview['missing']:

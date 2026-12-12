@@ -10,6 +10,13 @@ export const retryableTask = (task: RetryCandidate) =>
   ['failed', 'cancelled'].includes(task.status) && task.task_type !== 'media'
   && !task.image_retry_running && !task.google_cover_search_running;
 
+/** A smart plan row reports its background phase instead of the generic task status. */
+export function gapPlanLabel(task: { status: string; gap_plan?: { phase?: string } }) {
+  if (!task.gap_plan) return '';
+  if (task.status === 'running') return task.gap_plan.phase === 'creating' ? '创建修复任务中' : '扫描中';
+  return ({ queued: '排队', succeeded: '已完成', failed: '失败', cancelled: '已取消' } as Record<string, string>)[task.status] ?? '';
+}
+
 export function pruneRetrySelection(selected: Set<string>, items: RetryCandidate[]) {
   const present = new Set(items.map(item => item.id));
   const allowed = new Set(items.filter(retryableTask).map(item => item.id));

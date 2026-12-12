@@ -115,8 +115,11 @@ async function checkEmpty(browser, fixture) {
     await page.getByText('暂无刮削任务', { exact: true }).waitFor();
     await page.getByLabel('源路径').fill(path.join(fixture.folder, 'not-mounted'));
     await page.getByRole('button', { name: '智能刮削', exact: true }).click();
-    await page.locator('.smart-plan-modal').getByText(/输入路径不存在/).waitFor();
-    assert.equal(await page.locator('.scrape-tasks > li[data-focus="true"]').count(), 0, 'path failure creates no scan');
+    const failedPlan = page.locator('.scrape-tasks > li').filter({ hasText: '智能补漏' }).first();
+    await failedPlan.waitFor();
+    await failedPlan.getByText('失败', { exact: true }).waitFor();
+    assert.match(await failedPlan.innerText(), /输入路径不存在/, 'path failure is reported on the plan row');
+    assert.equal(await page.locator('.scrape-tasks > li[data-focus="true"]').filter({ hasText: '扫描：' }).count(), 0, 'path failure creates no scan');
     console.log('空状态、未登录、状态及任务请求失败重试、后台路径失败通过');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
@@ -241,11 +244,13 @@ async function verify(browser, fixture, size) {
       };
       page.on('request', countTaskPost);
       await page.getByRole('button', { name: '智能刮削', exact: true }).click();
-      await page.getByRole('button', { name: '全部完整，无需处理', exact: true }).waitFor();
-      assert.match(await page.locator('.smart-plan-modal').innerText(), /需修复\s*0 部/);
+      const planRow = page.locator('.scrape-tasks > li').filter({ hasText: '智能补漏' }).first();
+      await planRow.waitFor();
+      await planRow.getByText('已完成', { exact: true }).waitFor({ timeout: 15000 });
+      assert.match(await planRow.innerText(), /已检查\s*\d+\/\d+/);
+      assert.match(await planRow.innerText(), /已创建\s*0/);
       assert.equal(taskPosts, 0, 'complete film is skipped without submitting a scan');
-      assert.equal(await page.locator('.scrape-tasks > li[data-focus="true"]').count(), 0);
-      await page.getByRole('button', { name: '全部完整，无需处理', exact: true }).click();
+      assert.match(await planRow.innerText(), /智能计划/);
       page.off('request', countTaskPost);
       assert.deepEqual(await readFile(nfo), before);
     }

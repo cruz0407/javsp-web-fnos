@@ -50,31 +50,28 @@ async function decoded(page, image) {
 
 const sha256 = buffer => createHash('sha256').update(buffer).digest('hex');
 
-const smartGapPlan = {
-  plan_id: 'gap-plan-mock',
-  input_directory: '/media/empty', algorithm: 'smart-gap-plan-v1', items_total: 1, total: 1,
-  submit_total: 1, skip_total: 0, gap_counts: { NFO: 1 }, counts: { new: 1 },
-  items: [{
-    path: '/media/empty/DEMO-NEW.mp4', name: 'DEMO-NEW.mp4', state: 'new', label: '新影片',
-    reason: '没有对应 NFO，准备获取影片资料', gaps: ['NFO'], actions: ['正常刮削'], submit: true,
-  }],
-};
-
 async function mockSmartPlan(page, accepted) {
-  const state = { planCalls: 0, smartResponse: null };
+  const state = { planCalls: 0, planResponse: null };
   await page.route('**/api/tasks/plan', route => {
     state.planCalls += 1;
-    return route.fulfill({ json: smartGapPlan });
-  });
-  await page.route('**/api/tasks/smart', route => {
-    const response = state.smartResponse || { tasks: [accepted], count: 0, reused: true };
-    return route.fulfill({ status: 202, json: response });
+    return route.fulfill({ status: 202, json: state.planResponse || {
+      tasks: [accepted], count: 0, scan: false, plan: true, plan_id: accepted.id, reused: true,
+    } });
   });
   return state;
 }
 
-async function confirmSmartPlan(page) {
-  await page.getByRole('button', { name: /只提交需修复项（1）/ }).click();
+async function waitTaskStatus(page, url, id, statuses) {
+  let current;
+  for (let attempt = 0; attempt < 150; attempt++) {
+    const response = await page.request.get(new URL(`/api/tasks/${id}`, url).href);
+    if (response.ok()) {
+      current = await response.json();
+      if (statuses.includes(current.status)) return current;
+    }
+    await page.waitForTimeout(100);
+  }
+  throw Error(`task ${id} did not reach ${statuses.join('/')}: ${current?.status}`);
 }
 
 async function setMinimumSize(page, url) {
@@ -308,24 +305,26 @@ async function artworkHashes(fixture, folder) {
     assert.equal(await page.getByLabel('指定文件清单').count(), 0, 'file manifest UI is removed');
     assert.equal(await page.getByRole('checkbox', { name: /智能增量/ }).count(), 0, 'old incremental checkbox is removed');
     assert.equal(await page.getByRole('button', { name: '提交扫描', exact: true }).count(), 0);
-    const submitted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks/smart' && response.request().method() === 'POST');
+    const submitted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks/plan' && response.request().method() === 'POST');
     await page.getByRole('button', { name: '智能刮削', exact: true }).click();
-    await confirmSmartPlan(page);
     const response = await submitted;
     assert.equal(response.status(), 202);
-    assert.ok(response.request().postDataJSON().plan_id, 'confirmation reuses the checked plan id');
-    assert.equal('skip_scraped' in response.request().postDataJSON(), false);
-    const accepted = (await response.json()).tasks[0];
-    assert.equal(accepted.task_type, 'gap');
-    assert.ok(accepted.gap_batch.created_tasks >= 1);
-    createdId = accepted.id;
+    assert.equal(response.request().postDataJSON().skip_scraped, true, 'smart plan checks local files only');
+    const planTask = (await response.json()).tasks[0];
+    assert.equal(planTask.task_type, 'gap');
+    assert.ok(planTask.gap_plan, 'plan progress is available immediately');
+    createdId = planTask.id;
     createdIds.push(createdId);
     const createdRow = page.locator(`.scrape-tasks > li[data-task-id="${createdId}"]`);
     await createdRow.waitFor();
-    assert.equal(await createdRow.count(), 1, 'submitted scan appears once in the task list');
-    assert.equal(await createdRow.getAttribute('data-focus'), 'true', 'submitted scan is highlighted');
+    assert.equal(await createdRow.count(), 1, 'submitted plan appears once in the task list');
+    assert.equal(await createdRow.getAttribute('data-focus'), 'true', 'submitted plan is highlighted');
     assert.match(await createdRow.innerText(), /本次扫描/);
-    assert.match(await createdRow.innerText(), /智能补漏/);
+    assert.match(await createdRow.innerText(), /智能计划/);
+    const accepted = await waitTaskStatus(page, live.url, createdId, ['succeeded', 'failed', 'cancelled']);
+    assert.equal(accepted.status, 'succeeded', accepted.error);
+    assert.ok(accepted.gap_batch.created_tasks >= 1);
+    await page.waitForFunction(id => document.querySelector(`.scrape-tasks > li[data-task-id="${id}"]`)?.textContent?.includes('已完成'), createdId);
     assert.equal(await page.locator('.scan-feedback').count(), 0, 'no standalone current-scan card');
     assert.equal(await page.locator('#workbench-task-detail').count(), 0, 'no automatic log panel');
     assert.equal(new URL(page.url()).hash, '#/scrape');
@@ -363,20 +362,11 @@ async function artworkHashes(fixture, folder) {
     await createdRow.waitFor();
 
     const planState = await mockSmartPlan(page, accepted);
-    planState.smartResponse = { tasks: [accepted], count: 0, reused: true };
+    planState.planResponse = { tasks: [accepted], count: 0, scan: false, plan: true, plan_id: accepted.id, reused: true };
     await page.getByRole('button', { name: '智能刮削', exact: true }).click();
-    await confirmSmartPlan(page);
-    await page.getByText(/同范围已有扫描/).waitFor();
+    await page.getByText(/同一路径与预设已有智能计划/).waitFor();
     assert.match(await createdRow.innerText(), /本次扫描/);
-    planState.smartResponse = null;
-
-    planState.smartResponse = { tasks: [accepted], count: 0, stopping: true };
-    await page.getByRole('button', { name: '智能刮削', exact: true }).click();
-    await confirmSmartPlan(page);
-    await page.getByText('原扫描正在退出，本次没有创建新任务。请稍后重新提交。').waitFor();
-    assert.equal(await page.locator('.scrape-tasks > li[data-focus="true"]').count(), 0);
-    assert.equal(await page.locator('.scan-feedback').count(), 0);
-    planState.smartResponse = null;
+    planState.planResponse = null;
 
     // Full scrape on the same source asks once, then submits skip_scraped=false exactly once.
     let settled = false;
@@ -461,25 +451,23 @@ async function artworkHashes(fixture, folder) {
     let duplicatePosts = 0;
     let releaseDuplicate;
     const duplicateGate = new Promise(resolve => { releaseDuplicate = resolve; });
-    await page.route('**/api/tasks/smart', async route => {
+    await page.route('**/api/tasks/plan', async route => {
       duplicatePosts += 1;
       await duplicateGate;
-      return route.fulfill({ status: 202, json: { tasks: [accepted], count: 0, reused: true } });
+      return route.fulfill({ status: 202, json: {
+        tasks: [accepted], count: 0, scan: false, plan: true, plan_id: accepted.id, reused: true,
+      } });
     });
-    const plansBeforeDuplicate = planState.planCalls;
     await page.evaluate(() => {
       const button = [...document.querySelectorAll('button')].find(item => item.textContent?.trim() === '智能刮削');
       button.click();
       button.click();
     });
-    await page.getByRole('button', { name: /只提交需修复项（1）/ }).waitFor();
-    assert.equal(planState.planCalls, plansBeforeDuplicate + 1, 'duplicate click opens one local plan');
-    await page.getByRole('button', { name: /只提交需修复项（1）/ }).click();
-    await page.getByRole('button', { name: /正在创建修复任务/ }).waitFor();
-    assert.equal(duplicatePosts, 1, 'duplicate click is blocked while submitting');
+    for (let attempt = 0; attempt < 20 && duplicatePosts === 0; attempt++) await page.waitForTimeout(50);
+    assert.equal(duplicatePosts, 1, 'duplicate click opens one local plan and blocks the second click while pending');
     releaseDuplicate();
-    await page.getByText(/同范围已有扫描/).waitFor();
-    await page.unroute('**/api/tasks/smart');
+    await page.getByText(/同一路径与预设已有智能计划/).waitFor();
+    await page.unroute('**/api/tasks/plan');
 
     await page.getByRole('navigation', { name: '刮削模块' }).getByRole('link', { name: '刮削预设', exact: true }).click();
     await page.getByRole('heading', { name: '刮削预设', exact: true }).waitFor();
@@ -598,16 +586,16 @@ async function artworkHashes(fixture, folder) {
 
     const mobileSource = await makeGapFolder(live.fixture, 'WORK-901');
     await mobile.getByLabel('源路径').fill(mobileSource);
-    const mobileSubmitted = mobile.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks/smart' && response.request().method() === 'POST');
+    const mobileSubmitted = mobile.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks/plan' && response.request().method() === 'POST');
     await mobile.getByRole('button', { name: '智能刮削', exact: true }).click();
-    await confirmSmartPlan(mobile);
     const mobileResponse = await mobileSubmitted;
     assert.equal(mobileResponse.status(), 202);
     const mobileTask = (await mobileResponse.json()).tasks[0];
     createdIds.push(mobileTask.id);
     const mobileFocus = mobile.locator(`.scrape-tasks > li[data-task-id="${mobileTask.id}"]`);
     await mobileFocus.waitFor();
-    assert.equal(await mobileFocus.count(), 1, 'mobile submitted scan appears once');
+    await waitTaskStatus(mobile, live.url, mobileTask.id, ['succeeded', 'failed', 'cancelled']);
+    assert.equal(await mobileFocus.count(), 1, 'mobile submitted plan appears once');
     assert.equal(await mobileFocus.getAttribute('data-focus'), 'true');
     assert.equal(await mobileFocus.getAttribute('data-pinned'), 'true', 'mobile filter hides new scan and pins it');
     assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth) <= 390, 'mobile submitted workspace overflow');

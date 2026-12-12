@@ -232,7 +232,7 @@ class SmartGapTests(unittest.TestCase):
         self.assertIn('人工简介已保护', decisions[0]['reason'])
         self.assertEqual(decisions[0]['actions'], ['跳过'])
 
-    def test_plan_smart_lists_gaps_without_creating_tasks(self):
+    def test_plan_decisions_list_gaps_without_creating_tasks(self):
         second = self.root / 'second'
         second.mkdir()
         video = second / 'DEF-456.mp4'
@@ -245,34 +245,35 @@ class SmartGapTests(unittest.TestCase):
         with patch.object(tasks, 'create_task', side_effect=AssertionError('plan must not create tasks')), \
              patch.object(media_index, 'save', side_effect=AssertionError('plan must stay read-only')), \
              patch.object(media_index, 'scan_cache', side_effect=AssertionError('plan must not write scan cache')):
-            plan = tasks.plan_smart(str(self.root), 'copy-on')
-        self.assertEqual(plan['total'], 2)
-        self.assertEqual(plan['submit_total'], 1)
-        self.assertEqual(plan['skip_total'], 1)
-        by_name = {item['name']: item for item in plan['items']}
+            decisions = tasks._plan_decisions(str(self.root), 'copy-on')
+        self.assertEqual(len(decisions), 2)
+        self.assertEqual(sum(decision['state'] in ('new', 'copy', 'repair', 'preview') for decision in decisions), 1)
+        by_name = {decision['name']: decision for decision in decisions}
         self.assertEqual(by_name['SHKD-916.mp4']['gaps'], [])
         self.assertEqual(by_name['DEF-456.mp4']['state'], 'preview')
         self.assertEqual(by_name['DEF-456.mp4']['gaps'], ['预览'])
         self.assertEqual(by_name['DEF-456.mp4']['actions'], ['本地生成预览（不联网）'])
-        self.assertEqual(plan['algorithm'], 'smart-gap-plan-v1')
 
     def test_complete_plan_creates_no_child_and_no_scan(self):
         self.nfo.write_text(NFO_WITH_PLOT, encoding='utf-8')
-        plan = tasks.plan_smart(str(self.media), 'copy-on')
-        self.assertEqual(plan['submit_total'], 0)
-        with patch.object(tasks, '_prepare_tasks', side_effect=AssertionError('complete plan must not rescan')), \
-             patch.object(tasks, '_enqueue_task') as enqueue:
-            result = tasks.submit_smart_plan(plan['plan_id'])
-        self.assertEqual(result['count'], 0)
+        with patch.object(tasks, '_enqueue_task') as enqueue:
+            task = tasks.create_gap_plan(str(self.media), 'copy-on')
+            self.assertEqual(task['status'], 'queued')
+            self.assertEqual(task['gap_plan']['phase'], 'queued')
+            self.assertEqual(enqueue.call_count, 1)
+        with patch.object(tasks, '_enqueue_task') as enqueue:
+            tasks.run_gap_plan(task)
         enqueue.assert_not_called()
-        parent = storage.get_task_record(plan['plan_id'])
+        parent = storage.get_task_record(task['id'])
         self.assertEqual(parent['task_type'], 'gap')
+        self.assertEqual(parent['status'], 'succeeded')
         self.assertEqual(parent['gap_batch']['created_tasks'], 0)
         self.assertEqual(parent['gap_batch']['skipped_complete'], 1)
-        self.assertEqual([item for item in storage.load_tasks() if item.get('batch_id') == plan['plan_id'] and item['id'] != plan['plan_id']], [])
+        self.assertEqual(parent['gap_plan']['phase'], 'done')
+        self.assertEqual([item for item in storage.load_tasks() if item.get('batch_id') == task['id'] and item['id'] != task['id']], [])
         self.assertEqual([item for item in storage.load_tasks() if item.get('task_type') == 'scan'], [])
 
-    def test_confirmed_plan_creates_repair_children_without_rescanning(self):
+    def test_background_plan_creates_repair_children_and_reuses_the_active_row(self):
         self.nfo.write_text(NFO_WITH_PLOT, encoding='utf-8')
         preview_only = self.root / 'preview-only'
         preview_only.mkdir()
@@ -296,39 +297,103 @@ class SmartGapTests(unittest.TestCase):
                 if path.is_file():
                     os.utime(path, (time.time() - 3600, time.time() - 3600))
 
-        plan = tasks.plan_smart(str(self.root), 'copy-on')
-        self.assertEqual(plan['total'], 4)
-        self.assertEqual(plan['submit_total'], 3)
-        self.assertTrue(plan['plan_id'])
+        with patch.object(tasks, '_enqueue_task') as enqueue:
+            plan = tasks.create_gap_plan(str(self.root), 'copy-on')
+        self.assertFalse(plan['reused'])
+        self.assertEqual(plan['status'], 'queued')
+        with patch.object(tasks, '_enqueue_task') as enqueue:
+            reused = tasks.create_gap_plan(str(self.root), 'copy-on')
+        self.assertTrue(reused['reused'])
+        self.assertEqual(reused['id'], plan['id'])
+        enqueue.assert_not_called()
 
-        with patch.object(tasks, '_prepare_tasks', side_effect=AssertionError('confirmed plan must not rescan')), \
-             patch.object(tasks, '_enqueue_task') as enqueue:
-            result = tasks.submit_smart_plan(plan['plan_id'])
-        self.assertFalse(result['reused'])
-        self.assertEqual(result['count'], 3)
-        self.assertEqual(len(result['child_ids']), 3)
-        parent = storage.get_task_record(plan['plan_id'])
+        with patch.object(tasks, '_enqueue_task') as enqueue:
+            tasks.run_gap_plan(plan)
+        self.assertEqual(enqueue.call_count, 3)
+        parent = storage.get_task_record(plan['id'])
         self.assertEqual(parent['task_type'], 'gap')
         self.assertEqual(parent['status'], 'succeeded')
         self.assertEqual(parent['gap_batch']['total_films'], 4)
         self.assertEqual(parent['gap_batch']['created_tasks'], 3)
         self.assertEqual(parent['gap_batch']['skipped_complete'], 1)
         self.assertIn('直接创建 3 个修复子任务', parent['gap_batch']['message'])
-        children = [item for item in storage.load_tasks() if item.get('batch_id') == plan['plan_id'] and item['id'] != plan['plan_id']]
+        children = [item for item in storage.load_tasks() if item.get('batch_id') == plan['id'] and item['id'] != plan['id']]
         self.assertEqual(len(children), 3)
         self.assertNotIn('scan', {child.get('task_type', 'scrape') for child in children})
         self.assertEqual({child.get('task_type', 'scrape') for child in children},
                          {'scrape', 'copy', 'preview'})
-        self.assertEqual(enqueue.call_count, 3)
+        with patch.object(tasks, '_enqueue_task') as enqueue_again:
+            reused_after_done = tasks.create_gap_plan(str(self.root), 'copy-on')
+        self.assertFalse(reused_after_done['reused'])
+        self.assertNotEqual(reused_after_done['id'], plan['id'])
 
-        with patch.object(tasks, '_prepare_tasks', side_effect=AssertionError('reused plan must not rescan')), \
-             patch.object(tasks, '_enqueue_task') as enqueue_again:
-            reused = tasks.submit_smart_plan(plan['plan_id'])
-        self.assertTrue(reused['reused'])
-        self.assertEqual(reused['count'], 0)
-        enqueue_again.assert_not_called()
-        self.assertEqual(len([item for item in storage.load_tasks()
-                              if item.get('batch_id') == plan['plan_id']]), 4)
+    def test_cancelled_plan_never_creates_children(self):
+        with patch.object(tasks, '_enqueue_task'):
+            task = tasks.create_gap_plan(str(self.media), 'copy-on')
+        self.assertTrue(tasks.cancel_task(task['id']))
+        with patch.object(tasks, '_enqueue_task') as enqueue:
+            tasks.run_gap_plan(task)
+        enqueue.assert_not_called()
+        record = storage.get_task_record(task['id'])
+        self.assertEqual(record['status'], 'cancelled')
+        self.assertIn('未创建修复子任务', record['gap_plan']['message'])
+        self.assertEqual([item for item in storage.load_tasks()
+                          if item.get('batch_id') == task['id'] and item['id'] != task['id']], [])
+
+    def test_failed_plan_keeps_a_readable_failure_on_the_row(self):
+        missing = self.root / 'gone'
+        missing.mkdir()
+        with patch.object(tasks, '_enqueue_task'):
+            task = tasks.create_gap_plan(str(missing), 'copy-on')
+        missing.rmdir()
+        tasks.run_gap_plan(task)
+        record = storage.get_task_record(task['id'])
+        self.assertEqual(record['status'], 'failed')
+        self.assertIn('智能计划失败', record['error'])
+        self.assertIn('输入路径不存在', record['gap_plan']['message'])
+        self.assertEqual([item for item in storage.load_tasks()
+                          if item.get('batch_id') == task['id'] and item['id'] != task['id']], [])
+
+    def test_plan_with_an_explicit_file_list_does_not_block_its_own_children(self):
+        with patch.object(tasks, '_enqueue_task'):
+            task = tasks.create_gap_plan(str(self.video), 'copy-on', [str(self.video)])
+        with patch.object(tasks, '_enqueue_task') as enqueue:
+            tasks.run_gap_plan(task)
+        parent = storage.get_task_record(task['id'])
+        self.assertEqual(parent['status'], 'succeeded')
+        self.assertEqual(parent['gap_batch']['created_tasks'], 1)
+        self.assertEqual(enqueue.call_count, 1)
+
+    def test_retry_of_a_failed_plan_creates_another_plan_not_a_full_scan(self):
+        missing = self.root / 'gone-retry'
+        missing.mkdir()
+        with patch.object(tasks, '_enqueue_task'):
+            task = tasks.create_gap_plan(str(missing), 'copy-on')
+        missing.rmdir()
+        tasks.run_gap_plan(task)
+        self.assertEqual(storage.get_task_record(task['id'])['status'], 'failed')
+        with patch.object(tasks, '_enqueue_task') as enqueue:
+            result = task_actions.retry_batch([task['id']])
+        self.assertEqual(result['count'], 1)
+        retry = result['tasks'][0]
+        self.assertEqual(retry['task_type'], 'gap')
+        self.assertIsNotNone(retry['gap_plan'])
+        self.assertEqual(retry['gap_plan']['phase'], 'queued')
+        self.assertEqual(storage.get_task_record(task['id'])['retry_task_id'], retry['id'])
+        enqueue.assert_called_once()
+        self.assertFalse(any(item.get('task_type') == 'scan' for item in storage.load_tasks()))
+
+    def test_plan_row_summary_exposes_background_progress(self):
+        with patch.object(tasks, '_enqueue_task'):
+            task = tasks.create_gap_plan(str(self.media), 'copy-on')
+        tasks.run_gap_plan(task)
+        summary = next(item for item in tasks.list_task_summaries(limit=20)['items']
+                       if item['id'] == task['id'])
+        self.assertEqual(summary['gap_plan']['phase'], 'done')
+        self.assertEqual(summary['gap_plan']['checked'], 1)
+        detail = tasks.get_task(task['id'])
+        self.assertEqual(detail['gap_batch']['created_tasks'], 1)
+        self.assertEqual(detail['gap_plan']['created'], 1)
 
     def test_retry_of_preview_child_clones_preview_instead_of_scanning(self):
         task_store.upsert({'id': 'preview-failed', 'task_type': 'preview', 'status': 'failed',
@@ -351,7 +416,7 @@ class SmartGapTests(unittest.TestCase):
         empty = self.root / 'empty'
         empty.mkdir()
         with self.assertRaises(tasks.NoScrapeTasksError):
-            tasks.plan_smart(str(empty))
+            tasks._plan_decisions(str(empty))
 
 
 if __name__ == '__main__':

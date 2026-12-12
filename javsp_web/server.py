@@ -288,10 +288,6 @@ class TaskBody(BaseModel):
     backfill: BackfillMetadata | None = None
 
 
-class SmartPlanBody(BaseModel):
-    plan_id: str = Field(min_length=1, max_length=100)
-
-
 class TaskMetadataBody(BaseModel):
     dvdid: str = Field(default="", max_length=160)
     title: str = Field(default="", max_length=1000)
@@ -1664,24 +1660,16 @@ def start_task(body: TaskBody, _: dict = Depends(current_user)) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.post("/api/tasks/smart", status_code=202)
-def submit_smart_plan(body: SmartPlanBody, _: dict = Depends(current_user)) -> dict:
-    try:
-        from .tasks import submit_smart_plan as submit
-
-        return submit(body.plan_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.post("/api/tasks/plan")
+@app.post("/api/tasks/plan", status_code=202)
 def plan_task(body: TaskBody, _: dict = Depends(current_user)) -> dict:
     if body.backfill:
-        raise HTTPException(status_code=400, detail="资料回填不适用智能缺口计划")
+        raise HTTPException(status_code=400, detail="资料回填不适用智能计划")
     try:
-        from .tasks import plan_smart
+        from .tasks import create_gap_plan
 
-        return plan_smart(body.input_directory, body.preset_id, body.input_files)
+        task = create_gap_plan(body.input_directory, body.preset_id, body.input_files)
+        return {"tasks": [task], "count": 0, "scan": False, "plan": True,
+                "plan_id": task["id"], "reused": bool(task.get("reused"))}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
