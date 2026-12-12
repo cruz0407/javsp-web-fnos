@@ -178,6 +178,42 @@ async function saveAndWait(page) {
         const landscape = await editInfo(page, 'preview-cover-landscape');
         assert.deepEqual([landscape.width, landscape.height], [600, 900], 'reset direction restores the landscape frame');
 
+        await page.goto(`${live.url}/next#/film/preview-cover-landscape`);
+        await page.getByText('横版主图非标准 · 1280×720').waitFor();
+        await shot(page, 'desktop', 'film-fanart-nonstandard', sizing.desktop);
+        await page.goto(`${live.url}/next#/task/preview-cover-landscape`);
+        await page.locator('.cover-edit').waitFor();
+        await page.getByRole('tab', { name: '横版主图' }).click();
+        await page.locator('.cover-edit').getByText('1280 × 720').waitFor();
+        const fanartBefore = await page.evaluate(async () => (await fetch('/api/tasks/preview-cover-landscape/cover/edit/fanart')).json());
+        assert.equal(fanartBefore.nonstandard, true);
+        assert.match(fanartBefore.warning, /1\.75/);
+        await page.locator('.cover-edit').scrollIntoViewIfNeeded();
+        await shot(page, 'desktop', 'fanart-card', sizing.desktop);
+        await page.getByRole('button', { name: '调整横版主图', exact: true }).click();
+        await page.getByRole('button', { name: '3:2', exact: true }).click();
+        await page.locator('.cover-edit-canvas').waitFor();
+        const fanartFrame = await page.locator('.cover-crop-frame').boundingBox();
+        assert.ok(Math.abs(fanartFrame.width / fanartFrame.height - 1.5) < 0.03, 'fanart frame keeps 3:2');
+        const fanartSave = page.waitForResponse(value => value.url().includes('/cover/edit/fanart/save'));
+        await page.getByRole('button', { name: '保存为横版主图', exact: true }).click();
+        assert.equal((await fanartSave).status(), 200);
+        await page.getByText(/已保存为新的横版主图/).waitFor();
+        const fanartAfter = await page.evaluate(async () => (await fetch('/api/tasks/preview-cover-landscape/cover/edit/fanart')).json());
+        assert.equal(fanartAfter.manual, true);
+        assert.equal(fanartAfter.backup, true);
+        assert.ok(Math.abs(fanartAfter.width / fanartAfter.height - 1.5) < 0.002);
+        assert.ok(fanartAfter.width <= 1280 && fanartAfter.height <= 720, 'manual crop never upscales');
+        await shot(page, 'desktop', 'fanart-saved', sizing.desktop);
+        page.once('dialog', dialog => dialog.accept());
+        const fanartRestore = page.waitForResponse(value => value.url().includes('/cover/edit/fanart/restore'));
+        await page.locator('.cover-edit').getByRole('button', { name: '恢复原图', exact: true }).click();
+        assert.equal((await fanartRestore).status(), 200);
+        const fanartRestored = await page.evaluate(async () => (await fetch('/api/tasks/preview-cover-landscape/cover/edit/fanart')).json());
+        assert.equal(fanartRestored.manual, false);
+        assert.equal(fanartRestored.backup, false);
+        assert.deepEqual([fanartRestored.width, fanartRestored.height], [1280, 720]);
+
         await page.goto(`${live.url}/next#/task/preview-cover-fc2`);
         await page.locator('.cover-edit').waitFor();
         await page.getByText('600 × 400').waitFor();
@@ -237,6 +273,24 @@ async function saveAndWait(page) {
         await saveAndWait(page);
         const info = await editInfo(page, 'preview-cover-edit');
         assert.ok(Math.abs(info.width / info.height - 2 / 3) < 0.002);
+
+        await page.goto(`${live.url}/next#/task/preview-cover-landscape`);
+        await page.locator('.cover-edit').waitFor();
+        await page.getByRole('tab', { name: '横版主图' }).click();
+        await page.locator('.cover-edit').getByText('1280 × 720').waitFor();
+        await page.getByRole('button', { name: '调整横版主图', exact: true }).click();
+        await page.getByRole('button', { name: '3:2', exact: true }).click();
+        await page.locator('.cover-edit-canvas').waitFor();
+        const mobileFrame = await page.locator('.cover-crop-frame').boundingBox();
+        assert.ok(mobileFrame.x >= 0 && mobileFrame.x + mobileFrame.width <= sizing.mobile.width + 0.5,
+          'fanart crop frame stays inside the mobile viewport');
+        assert.ok(Math.abs(mobileFrame.width / mobileFrame.height - 1.5) < 0.03, 'mobile fanart frame keeps 3:2');
+        await page.locator('.cover-edit-actions').last().scrollIntoViewIfNeeded();
+        await shot(page, 'mobile', 'fanart-rotated', sizing.mobile);
+        const mobileSave = page.waitForResponse(value => value.url().includes('/cover/edit/fanart/save'));
+        await page.getByRole('button', { name: '保存为横版主图', exact: true }).click();
+        assert.equal((await mobileSave).status(), 200);
+        await page.getByText(/已保存为新的横版主图/).waitFor();
       } finally { await page.close(); }
     }
 

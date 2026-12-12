@@ -70,15 +70,11 @@ def repair(paths,check_cancelled,config=None):
     missing=set(p for r in plan['members'] for p in r['missing'])
     if str(fanart) in missing:
         def cover_writer(target):
-            errors=[]
-            for url in artwork.get('cover_urls') or []:
-                check()
-                try:tasks._download_retry_image(url,target);return
-                except InterruptedError:
-                    raise
-                except (OSError, ValueError, RequestException) as exc:
-                    errors.append(str(exc))
-            raise ValueError('封面补齐失败：'+'；'.join(errors[-2:]))
+            check()
+            chosen=tasks._pick_retry_cover(artwork.get('cover_urls') or [], target)
+            if chosen:
+                return
+            raise ValueError('封面补齐失败：没有可用的横版主图来源')
         write_missing(fanart,cover_writer)
     if str(poster) in missing and valid_image(fanart):
         write_missing(poster,lambda target:tasks._rebuild_retry_poster(fanart,target))

@@ -221,6 +221,28 @@ function PictureProgress({ images }: { images?: ArtworkProgress }) {
   </>;
 }
 
+const FANART_KIND_LABELS: Record<string, string> = {
+  dmm_package: 'DMM package (pl)', dmm: 'DMM', javdb: 'JavDB', metadata_site: '刮削站', other: '其他来源', manual: '人工调整',
+};
+
+function FanartSource({ task }: { task: Task }) {
+  const source = task.progress?.image_sources?.fanart_source;
+  if (!source) return null;
+  const dimensions = source.width && source.height ? `${source.width} × ${source.height}` : '尺寸未知';
+  return <section aria-labelledby={`fanart-source-${task.id}`} className="task-fanart-source">
+    <div className="section-heading"><h3 id={`fanart-source-${task.id}`}>横版主图来源</h3>
+      {(source.nonstandard || source.insufficient) && <span className="chip warning">非标准</span>}
+      <small>{source.manual ? '人工' : FANART_KIND_LABELS[source.kind || ''] || source.kind || '自动'}</small></div>
+    <p>{dimensions}{source.ratio ? ` · 比例 ${source.ratio.toFixed(2)}` : ''}{source.sha12 ? ` · SHA ${source.sha12}` : ''}</p>
+    {source.insufficient
+      ? <p className="notice" role="status">源图尺寸不足，已保留实际尺寸与比例，未放大或拉伸。{source.reason ? ` ${source.reason}` : ''}</p>
+      : source.nonstandard
+        ? <p className="notice" role="status">非标准横版来源，已保留实际尺寸与比例，可手动调整。{source.reason ? ` ${source.reason}` : ''}</p>
+        : source.reason ? <p className="muted">{source.reason}</p> : null}
+    {source.url && <code>{source.url}</code>}
+  </section>;
+}
+
 function ChildTasks({ id, onSelect }: { id: string; onSelect?: (id: string) => void }) {
   const query = useApi<{ items: Task[]; total: number }>(`${taskUrl(id)}/children`,
     data => data?.items?.some(item => activeTask(item)) ? 4000 : false);
@@ -435,7 +457,7 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
         <div className="task-fold-body">
           {task.task_type === 'copy'
             ? <p className="film-note">补简介任务不下载图片；封面与剧照读取关联影片已有文件。</p>
-            : <><PictureProgress images={images} /><ImageFailures images={images} /></>}
+            : <><PictureProgress images={images} /><FanartSource task={task} /><ImageFailures images={images} /></>}
         </div>
       </details>
     </> : <>
@@ -459,7 +481,7 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
       <ChildTasks id={task.id} onSelect={onSelect} /></section>
       : modal ? null : task.task_type === 'copy'
         ? <section><h3>图片进度</h3><p className="film-note">补简介任务不下载图片；封面与剧照读取关联影片已有文件。</p></section>
-        : <section><h3>图片进度</h3><PictureProgress images={images} /></section>}
+        : <section><h3>图片进度</h3><PictureProgress images={images} /><FanartSource task={task} /></section>}
     <div className="actions">
       {!terminal && <Button disabled={busy !== ''} onClick={() => void taskAction('cancel')}>停止任务</Button>}
       {terminal && ['failed', 'cancelled'].includes(task.status) && <Button disabled={busy !== ''} onClick={() => void taskAction('retry')}>重试任务</Button>}

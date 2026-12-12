@@ -96,6 +96,7 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
   const genres = [...new Set(list(meta.tags || meta.genre).map(value => value.trim()).filter(Boolean))];
   const score = meta.score === undefined || meta.score === null || meta.score === '' ? '' : String(meta.score);
   const duration = elapsed(meta.duration);
+  const fanartSource = task.progress?.image_sources?.fanart_source;
   const playback = useApi<{ links: { name: string; url: string; item?: string }[] }>(`${taskUrl(task.id)}/playback`);
   const localStills = useMutation({
     mutationFn: () => post<{ message: string }>(`${taskUrl(task.id)}/stills/generate`),
@@ -166,6 +167,10 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
             {collection && <span className={`chip collection-chip collection-${collection.state}`}
               title={collection.reason}>{collectionLabels[collection.state]}{collection.source === 'manual' ? ' · 人工' : ''}</span>}
             {task.metadata_override && <span className="chip">人工资料</span>}
+            {fanartSource && (fanartSource.nonstandard || fanartSource.insufficient) &&
+              <span className="chip warning" title={`${fanartSource.width} × ${fanartSource.height} · 比例 ${fanartSource.ratio?.toFixed(2) ?? '未知'}`}>
+                {fanartSource.insufficient ? '横版主图分辨率不足' : '横版主图非标准'} · {fanartSource.width}×{fanartSource.height}
+              </span>}
             {score && <span className="chip film-rating"><Star size={13} fill="currentColor" aria-hidden />评分 {score}<small> / 10</small></span>}
           </div>
           <div className="film-meta-line">

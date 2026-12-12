@@ -409,6 +409,8 @@ def _progress_from_logs(lines: list[str]) -> dict:
                 metadata = {key: value for key, value in event.items() if key in {"dvdid", "title", "actress", "director", "producer", "publisher", "publish_date", "series", "field_sources", "plot", "score", "duration", "genre"} and value not in (None, "", [])}
             elif stage == "image_sources":
                 image_sources = {"cover_urls": list(event.get("cover_urls") or []), "preview_pics": list(event.get("preview_pics") or [])}
+                if isinstance(event.get("fanart_source"), dict):
+                    image_sources["fanart_source"] = dict(event["fanart_source"])
             elif stage == "output":
                 output = {key: str(event.get(key) or "") for key in {"save_dir", "fanart_file", "poster_file"}}
                 live_images = live_images or event.get('live_images', False)
@@ -553,11 +555,13 @@ def _task_progress(task: dict, lines: list[str]) -> dict:
         if messages:
             progress['subtitles'] = {'status': 'finished', 'messages': messages}
     sources = task.get("image_sources")
-    if isinstance(sources, dict) and (sources.get("cover_urls") or sources.get("preview_pics")):
+    if isinstance(sources, dict) and (sources.get("cover_urls") or sources.get("preview_pics") or sources.get("fanart_source")):
         progress["image_sources"] = {
             "cover_urls": list(sources.get("cover_urls") or []),
             "preview_pics": list(sources.get("preview_pics") or []),
         }
+        if isinstance(sources.get("fanart_source"), dict):
+            progress["image_sources"]["fanart_source"] = dict(sources["fanart_source"])
     output = task.get("image_output")
     if isinstance(output, dict) and output.get("fanart_file"):
         progress["output"] = {key: str(output.get(key) or "") for key in {"save_dir", "fanart_file", "poster_file"}}
@@ -605,10 +609,16 @@ def _capture_task_artwork_event(task: dict, line: str) -> bool:
     if event.get('stage') == 'movie' and event.get('status') in ('running', 'completed', 'failed'):
         return task.pop('live_artwork', None) is not None
     if event.get("stage") == "image_sources":
+        previous = task.get("image_sources") if isinstance(task.get("image_sources"), dict) else {}
         task["image_sources"] = {
             "cover_urls": [str(url) for url in event.get("cover_urls") or [] if url],
             "preview_pics": [str(url) for url in event.get("preview_pics") or [] if url],
         }
+        fanart_source = event.get("fanart_source")
+        if isinstance(fanart_source, dict):
+            task["image_sources"]["fanart_source"] = dict(fanart_source)
+        elif isinstance(previous.get("fanart_source"), dict):
+            task["image_sources"]["fanart_source"] = dict(previous["fanart_source"])
         return True
     if event.get("stage") == "output":
         task["image_output"] = {key: str(event.get(key) or "") for key in {"save_dir", "fanart_file", "poster_file"}}
@@ -2953,6 +2963,41 @@ def _download_retry_image(url: str, destination: Path, *, seen_stills=None, prox
             temporary.unlink(missing_ok=True)
 
 
+def _pick_retry_cover(urls, destination: Path, *, proxies=None):
+    """Measure retry candidates and publish the best landscape image."""
+    import tempfile
+    from javsp.fanart_select import MAX_PROBES, choose, ordered_urls, probe
+
+    ordered = ordered_urls(urls)
+    if not ordered:
+        return None
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    measured = []
+    with tempfile.TemporaryDirectory(prefix='.javsp-retry-fanart-', dir=destination.parent) as temporary:
+        for index, url in enumerate(ordered[:MAX_PROBES]):
+            target = Path(temporary) / f'candidate-{index}.jpg'
+            try:
+                if proxies:
+                    _download_retry_image(url, target, proxies=proxies)
+                else:
+                    _download_retry_image(url, target)
+                measured.append(probe(url, target, order=index))
+            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError, requests.RequestException):
+                continue
+        best = choose(measured)
+        if not best:
+            return None
+        temporary = destination.with_suffix(destination.suffix + '.part')
+        try:
+            shutil.copyfile(best['path'], temporary)
+            validate_image(temporary)
+            os.replace(temporary, destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return best
+
+
 def _task_proxy(task: dict) -> dict[str, str]:
     """Use the same per-task proxy setting as the JavSP worker."""
     config_path = Path(str(task.get("config_path") or ""))
@@ -3605,30 +3650,36 @@ def _retry_task_images(task: dict, progress: dict) -> None:
         artwork, proxies, stills_enabled = _task_artwork_fallback(task, progress)
         _append_task_event(task, 'image_retry', status='running', total=len(preview_pics))
         if cover_urls or artwork is not None:
+            from javsp.fanart_select import describe
+            from javsp.organization import manual_fanart_protected
+
             cover_downloaded = valid_artwork(poster_file)
             cover_errors = []
-            if not cover_downloaded:
+            current_source = sources.get('fanart_source') if isinstance(sources.get('fanart_source'), dict) else {}
+            improve_fanart = bool(cover_urls) and not manual_fanart_protected(fanart_file.parent) and bool(
+                current_source.get('nonstandard')) and not current_source.get('insufficient')
+            if not cover_downloaded or improve_fanart:
                 _append_task_event(task, 'images', kind='cover', done=0, total=1, status='downloading')
-                if valid_artwork(fanart_file):
+                if valid_artwork(fanart_file) and not improve_fanart:
                     _rebuild_retry_poster(fanart_file, poster_file)
                     cover_downloaded = True
                 else:
                     fallback_cover = artwork.urls('cover') if artwork is not None else ()
-                    tried = set()
-                    for url in chain(cover_urls, fallback_cover):
-                        if url in tried:
-                            continue
-                        tried.add(url)
+                    chosen = _pick_retry_cover([*cover_urls, *fallback_cover], fanart_file, proxies=proxies)
+                    if chosen:
+                        if chosen['url'] not in cover_urls:
+                            cover_urls.append(chosen['url'])
+                        info = describe(chosen['url'], fanart_file)
+                        sources['fanart_source'] = info
+                        task['fanart_source'] = dict(info)
                         try:
-                            _download_retry_image(url, fanart_file, proxies=proxies)
                             _rebuild_retry_poster(fanart_file, poster_file)
-                        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+                        except (OSError, ValueError) as exc:
                             cover_errors.append(f'封面：{exc}')
-                            continue
-                        if url not in cover_urls:
-                            cover_urls.append(url)
-                        cover_downloaded = True
-                        break
+                        else:
+                            cover_downloaded = True
+                    else:
+                        cover_errors.append('封面：未能下载有效横版主图')
             if cover_downloaded:
                 _append_task_event(task, 'images', kind='cover', done=1, total=1, status='completed', path=str(poster_file))
                 _persist(task)
@@ -3697,7 +3748,8 @@ def _retry_task_images(task: dict, progress: dict) -> None:
                 if not done and not seen.digests:
                     errors.append(f'剧照：{failure}')
         _append_task_event(task, 'image_sources', cover_urls=cover_urls,
-                           preview_pics=preview_pics if stills_enabled else sources.get('preview_pics', []))
+                           preview_pics=preview_pics if stills_enabled else sources.get('preview_pics', []),
+                           fanart_source=sources.get('fanart_source'))
         if errors:
             _append_task_event(task, "image_retry", status="failed", error="；".join(errors[-3:]))
         else:
