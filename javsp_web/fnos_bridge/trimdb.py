@@ -9,7 +9,7 @@ import os
 import sqlite3
 import time
 import uuid
-from contextlib import closing
+from contextlib import closing, contextmanager
 
 from . import images
 from .config import to_host_path
@@ -33,7 +33,35 @@ class TrimDB:
         self.path_map = path_map or {}
         self._backed_up = False
         self._columns = {}
+        self._defer = 0
         self.conn = None
+
+    # ---------- 事务 ----------
+
+    def _commit(self):
+        """Commit now, or once when a deferred per-film block finishes."""
+        if self._defer:
+            return
+        self.conn.commit()
+
+    @contextmanager
+    def deferred(self):
+        """Group a film's item/actor-link/tag writes into one commit instead of five."""
+        if self.dry_run or self.conn is None:
+            yield
+            return
+        self._defer += 1
+        try:
+            yield
+        except BaseException:
+            self._defer -= 1
+            if not self._defer:
+                self.conn.rollback()
+            raise
+        else:
+            self._defer -= 1
+            if not self._defer:
+                self.conn.commit()
 
     def to_host_path(self, path):
         return to_host_path(path, self.path_map)
@@ -202,7 +230,7 @@ class TrimDB:
         cursor = self.conn.execute(
             "UPDATE item SET %s WHERE guid = ?" % assignments, params
         )
-        self.conn.commit()
+        self._commit()
         return cursor.rowcount
 
     def update_overview_if_empty(self, guid, overview):
@@ -369,7 +397,7 @@ class TrimDB:
             "VALUES (?, ?, ?, ?, ?, ?)",
             (item_guid, person_guid, "", "Actor", order, ""),
         )
-        self.conn.commit()
+        self._commit()
         return 1
 
     def prune_actor_alias_links(self, item_guid, person_guid, names):
@@ -420,5 +448,5 @@ class TrimDB:
             )
             added += 1
         if added and not self.dry_run:
-            self.conn.commit()
+            self._commit()
         return added
