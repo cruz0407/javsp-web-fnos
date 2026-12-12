@@ -320,6 +320,21 @@ stat 延迟成本（`benchmark_stat_latency.py`，`stat-latency-cost.json`）：
 设备缺失语义不变（vaapi/qsv/cuda 均“设备不可用”，d3d11va 就绪）。`reset()`/`set_mode()`
 清空缓存，缓存 TTL 30 秒。
 
+## 最终整合分支与同 SHA 验证
+
+`cruz0407/javsp-perf154-wb-integration` @ **f700a89**（依次合入 `f14c3b7` perf 分支、
+B `f8759b7` 工作台轮询、C `6b43cc9`+`de139c0` 项5审查与语义证据；README 冲突按并集合解，
+C 的两份文件原样保留）。
+
+在该 SHA 上只跑一次：
+
+| 检查 | 结果 |
+| --- | --- |
+| 后端全量 `pytest tests` | 1324 passed、6 skipped、265 subtests；5 failed 与 `origin/main c747ebb` 全量结果逐条相同（2 个 flaresolverr 404、organization_log `cover_status`、scrape_logging FC2 空字段、task_store 顺序污染），均为既有失败，非本分支引入 |
+| 前端 `npm run typecheck` / `npm test` / `npm run build` | 通过 / 96/96 / 通过 |
+| 工作台双视口 `next_workbench_split_browser.cjs` | 桌面 1440×900、手机 390×844 全部通过（工作台/日志/详情剧照/停止重试/直接提交/标签、移动端堆叠与横向溢出） |
+| 同 SHA Docker | **未验证**：本机无 docker 可执行文件、无 Docker/WSL 发行版，无法构建镜像；留待有 Docker 的合并批次 |
+
 ## 覆盖清单与未测
 
 已做：影片库/详情集合复用（项 1）、媒体服务器锁（项 1.2）、预览与剧照抽帧批处理（项 4）、
@@ -355,7 +370,8 @@ stat 延迟成本（`benchmark_stat_latency.py`，`stat-latency-cost.json`）：
 - `43c024f` perf(image-search): 撤回跨请求 artwork 缓存；补语义/延迟/飞牛基准
 - `52d83a8` perf(ffmpeg): 健康页探测结果短缓存，轮询不再每 5 次子进程
 - `c667927` perf(bench): 飞牛冷全量可重复取样与代码版本标记
-- 本文档与 JSON 数据随文档提交；整合分支合并点 `23077a7`
+- `f14c3b7` perf(docs): 飞牛冷全量 3 次复测数据与 C 证据位置
+- 最终整合分支 `f700a89`（含 B `f8759b7`、C `6b43cc9`+`de139c0`）
 
 下一批依赖：#153 合入 main 后按本整合分支的冲突解析重新接线任务列表分页/筛选；
 #144 已在 main（c747ebb），海报补边与本轮改动无文件重叠，但同 SHA Docker 需在合并批次统一跑。
