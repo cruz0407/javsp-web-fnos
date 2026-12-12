@@ -11,7 +11,6 @@ import './cover-editor.css';
 type EditorMode = 'poster' | 'fanart';
 const STAGE_MAX_HEIGHT = 300;
 const MIN_CROP = 0.08;
-const POSTER_WIDTH = 378;
 const FANART_RATIOS = [{ value: 3 / 2, label: '3:2' }, { value: 16 / 9, label: '16:9' }];
 
 function clamp(value: number, minimum: number, maximum: number) {
@@ -22,7 +21,8 @@ function normalizeRotation(value: number) {
   return ((value % 360) + 360) % 360;
 }
 
-function defaultCrop(width: number, height: number, ratio?: number): CoverCrop {
+function defaultCrop(width: number, height: number, ratio?: number,
+                     targetMode?: 'fixed_width' | 'ratio', targetValue?: number): CoverCrop {
   if (ratio) {
     const targetWidth = Math.min(width, height * ratio);
     const targetHeight = targetWidth / ratio;
@@ -33,12 +33,23 @@ function defaultCrop(width: number, height: number, ratio?: number): CoverCrop {
       height: targetHeight / Math.max(1, height),
     };
   }
-  const targetWidth = Math.min(width, POSTER_WIDTH);
+  let targetWidth = width;
+  let targetHeight = height;
+  if (targetMode === 'fixed_width') {
+    targetWidth = Math.min(width, Math.max(1, Math.round(targetValue || 378)));
+  } else {
+    const targetRatio = Math.max(0.1, targetValue || 1.42);
+    if (height / width < targetRatio) {
+      targetWidth = Math.min(width, Math.max(1, Math.round(height / targetRatio)));
+    } else {
+      targetHeight = Math.min(height, Math.max(1, Math.round(width * targetRatio)));
+    }
+  }
   return {
     x: (width - targetWidth) / Math.max(1, width),
-    y: 0,
+    y: (height - targetHeight) / 2 / Math.max(1, height),
     width: targetWidth / Math.max(1, width),
-    height: 1,
+    height: targetHeight / Math.max(1, height),
   };
 }
 
@@ -173,8 +184,9 @@ export function CoverEditor({ taskId }: { taskId: string }) {
     ? (rotation % 180 === 0 ? natural : { width: natural.height, height: natural.width })
     : { width: 0, height: 0 }, [natural, rotation]);
   const maximumCrop = useMemo(() => rotated.width && rotated.height
-    ? defaultCrop(rotated.width, rotated.height, mode === 'poster' ? undefined : targetRatio) : null,
-    [rotated.width, rotated.height, targetRatio, mode]);
+    ? defaultCrop(rotated.width, rotated.height, mode === 'poster' ? undefined : targetRatio,
+        info?.target_mode, info?.target_value) : null,
+    [rotated.width, rotated.height, targetRatio, mode, info?.target_mode, info?.target_value]);
   const activeCrop = crop ?? maximumCrop;
   const box = useMemo(() => fittedBox(rotated.width, rotated.height, stageWidth),
     [rotated.width, rotated.height, stageWidth]);

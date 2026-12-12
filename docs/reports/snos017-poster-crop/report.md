@@ -82,7 +82,7 @@
 `_crop()` 的 2×3 整数单位强制。前端 `CoverEditor.tsx` 删除 `POSTER_RATIO = 2/3`，
 默认裁剪 378×源高，裁剪框可自由改变宽高。
 
-`process_poster` 不再旋转宽图：800×438 直接裁成 378×438；FC2/无码也走实际尺寸规则。
+`process_poster` 不再旋转宽图：800×438 直接裁成 378×438；FC2/无码保留既有 face-aware cropper，普通影片走 378 宽实际高度。
 
 ## 人工保护与编辑器
 
@@ -151,7 +151,7 @@ PYTHON="$(which python)" NEXT_SCREENSHOTS=docs/reports/snos017-poster-crop/scree
 
 对已有 SNOS 任务执行图片重试/补图（或重新刮削）时：
 
-- 旧 fanart 800×538 `d77b0316ac7f`，旧 poster 378×538 `b0a231744acd`；
+- 旧 fanart 800×538 `d77b0316ac7f`，旧生产 poster 359×538 `4ffe5e5c1985`；
 - 重试后 fanart **800×438** `57e7621a4ca2`，poster **378×438** `0d6cfcfa0392`；
 - `image_sources.fanart_source.url` 更新为 JavDB 主封面；
 - 若存在人工封面 marker，则只更新 fanart，poster 字节不变（单测覆盖）。

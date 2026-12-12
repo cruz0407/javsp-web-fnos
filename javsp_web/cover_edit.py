@@ -12,6 +12,7 @@ import io
 import json
 import os
 import shutil
+import sys
 import tempfile
 import threading
 import uuid
@@ -20,12 +21,16 @@ from typing import Any
 
 from PIL import Image, ImageOps
 
-from .storage import DATA_DIR
+from .storage import DATA_DIR, VENDOR_DIR
 from .timeutils import now_iso
+
+_vendor_path = str(VENDOR_DIR)
+if _vendor_path not in sys.path:
+    sys.path.insert(0, _vendor_path)
+from javsp.poster_crop import poster_policy, poster_size
 
 MANUAL_MARKER = '.javsp-manual-cover.json'
 BACKUP_STEM = 'poster.original'
-POSTER_WIDTH = 378
 PREVIEW_MAX = (720, 1080)
 MAX_SOURCE_PIXELS = 60_000_000
 IMAGE_SUFFIXES = {'.jpg', '.jpeg', '.png', '.webp'}
@@ -133,18 +138,16 @@ def _rotate(image: Image.Image, rotation: int) -> Image.Image:
 
 
 def default_crop(width: int, height: int) -> dict[str, float]:
-    """Right-aligned 378 px crop using the source's full height.
-
-    The project's existing poster width is 378 px; the height follows the
-    actual artwork so no aspect ratio is imposed.
-    """
+    """Default poster crop from the active size policy, right-aligned."""
     width, height = max(1, int(width)), max(1, int(height))
-    target_width = min(width, POSTER_WIDTH)
+    target_width, target_height = poster_size(width, height)
+    left = width - target_width
+    top = (height - target_height) // 2
     return {
-        'x': (width - target_width) / width,
-        'y': 0.0,
+        'x': left / width,
+        'y': top / height,
         'width': target_width / width,
-        'height': 1.0,
+        'height': target_height / height,
     }
 
 
@@ -495,6 +498,8 @@ def _info(context: dict, *, editable: bool | None = None, reason: str = '') -> d
         'updated_at': updated_at,
         'edit_source': 'poster',
         'fanart_available': _fanart_available(context),
+        'target_mode': poster_policy()['kind'],
+        'target_value': poster_policy()['value'],
         'manual_cover': _marker_public(marker) if marker else None,
     }
     if context['kind'] == 'local' and context.get('poster'):
@@ -554,6 +559,8 @@ def _fanart_info(context: dict, *, editable: bool | None = None, reason: str = '
         'urls': _urls(context['film_id'], updated_at, 'fanart'),
         'updated_at': updated_at,
         'manual_cover': _marker_public(marker) if marker else None,
+        'target_mode': poster_policy()['kind'],
+        'target_value': poster_policy()['value'],
         'ratio': round(ratio, 4), 'nonstandard': bool(warning),
         'warning': warning,
     }

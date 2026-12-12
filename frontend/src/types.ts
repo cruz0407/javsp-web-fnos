@@ -33,6 +33,7 @@ export type CoverEditInfo = {
   manual: boolean; backup: boolean; backup_missing?: boolean; width: number; height: number; original_width: number; original_height: number;
   bytes?: number; path?: string; updated_at?: string;
   edit_source?: 'poster' | 'fanart'; fanart_available?: boolean;
+  target_mode?: 'fixed_width' | 'ratio'; target_value?: number;
   urls: { cover: string; thumbnail: string; original: string };
   ratio?: number; suggested_ratio?: number; warning?: string; nonstandard?: boolean;
   selected?: { url: string; token: string; width: number; height: number; ratio: number } | null;
