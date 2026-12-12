@@ -177,9 +177,13 @@ class CoverProgressTests(unittest.TestCase):
                 tx.commit()
             self.assertTrue(Path(movie.fanart_file).is_file())
 
-    def run_scraper(self, folder, extension, poster_error=False, move_files=False, preview_pics=None):
+    def run_scraper(self, folder, extension, poster_error=False, move_files=False, preview_pics=None, manual_fanart=False):
         from javsp.datatype import Movie
         (folder / 'TEST-001.mp4').write_bytes(b'video')
+        if manual_fanart:
+            Image.new('RGB', (800, 538), 'blue').save(folder / 'fanart.jpg')
+            (folder / '.javsp-manual-fanart.json').write_text('{}', encoding='utf-8')
+        self.cover_calls = []
         info = SimpleNamespace(dvdid='TEST-001', cid=None, title='Test', actress=[], director=None,
                                producer=None, publisher=None, publish_date=None, serial='示例系列',
                                plot='示例简介', score='8.1', duration=118, genre_norm=['剧情', '海边'],
@@ -201,6 +205,7 @@ class CoverProgressTests(unittest.TestCase):
                                  crawler=SimpleNamespace(selection={'normal': []}))
         events = []
         def download_cover(urls, target, *, transaction, **kwargs):
+            self.cover_calls.append((urls, target))
             path = Path(target).with_suffix(extension)
             source = folder / ('source' + extension)
             Image.new('RGB', (24, 36), 'blue').save(source)
@@ -208,8 +213,9 @@ class CoverProgressTests(unittest.TestCase):
             return info.covers[0], str(path)
 
         def process_poster(movie, output):
-            self.assertFalse(any(stage == 'images' and event.get('status') == 'completed'
-                                 for stage, event in events))
+            if not manual_fanart:
+                self.assertFalse(any(stage == 'images' and event.get('status') == 'completed'
+                                     for stage, event in events))
             if poster_error:
                 raise OSError('poster write failed')
             with Image.open(movie.fanart_file) as image:
@@ -231,6 +237,18 @@ class CoverProgressTests(unittest.TestCase):
         exec(compile(ast.Module(body=[function], type_ignores=[]), 'RunNormalMode', 'exec'), namespace)
         self.assertEqual(namespace['RunNormalMode']([movie]), [movie])
         return events
+
+    def test_manual_fanart_marker_preserves_bytes_and_skips_download(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            events = self.run_scraper(folder, '.jpg', manual_fanart=True)
+            self.assertEqual(self.cover_calls, [])
+            with Image.open(folder / 'fanart.jpg') as image:
+                self.assertEqual(image.size, (800, 538))
+            self.assertTrue((folder / '.javsp-manual-fanart.json').is_file())
+            completed = [event for stage, event in events if stage == 'images' and event.get('kind') == 'cover'
+                         and event.get('status') == 'completed']
+            self.assertTrue(any(event.get('manual_fanart') for event in completed))
 
     def test_actual_paths_are_persisted_before_completion_with_or_without_move(self):
         import json

@@ -11,13 +11,14 @@ from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
-from javsp_web import cover_edit, media, tasks
+from javsp_web import cover_edit, fanart_edit, media, tasks
 from tests import test_task_store
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'vendor' / 'JavSP'))
 
 from javsp.organization import manual_cover_protected as vendor_manual_cover_protected
+from javsp.organization import manual_fanart_preserved as vendor_manual_fanart_preserved
 from javsp.organization import manual_poster_preserved as vendor_manual_poster_preserved
 
 
@@ -255,6 +256,185 @@ class CoverEditTests(unittest.TestCase):
             tasks._retry_task_images(task, progress)
         self.assertEqual(poster.read_bytes(), original)
         self.assertFalse(task['image_retry_running'])
+
+    def wide(self, name='wide', size=(800, 438)):
+        folder, poster = self.poster(name)
+        fanart = folder / 'fanart.jpg'
+        image = Image.new('RGB', size, '#223344')
+        draw = ImageDraw.Draw(image)
+        width, height = size
+        draw.rectangle((0, 0, width // 2, height // 2), fill='red')
+        draw.ellipse((width * .55, height * .1, width * .9, height * .55), fill='green')
+        image.save(fanart)
+        task = self.record(name, poster)
+        task['image_output']['fanart_file'] = str(fanart)
+        task['image_sources'] = {
+            'cover_urls': ['https://c0.jdbstatic.com/covers/yx/yxd6zX.jpg',
+                           'https://pics.dmm.co.jp/digital/video/snos00017/snos00017pl.jpg'],
+            'preview_pics': [],
+        }
+        tasks._persist(task)
+        return folder, poster, fanart, task
+
+    def test_manual_fanart_keeps_backup_marker_and_records_source(self):
+        folder, poster, fanart, _ = self.wide('wide')
+        original = fanart.read_bytes()
+        context = fanart_edit.context_for('wide', tasks.get_task('wide'))
+        info = fanart_edit.info(context)
+        self.assertTrue(info['editable'])
+        self.assertEqual((info['width'], info['height']), (800, 438))
+        self.assertTrue(info['nonstandard'])
+        self.assertIn('1.75', info['warning'])
+        self.assertIn('/backdrop', info['urls']['cover'])
+        saved = fanart_edit.save(context, 0, None, 1.5)
+        self.assertTrue(saved['manual'])
+        self.assertAlmostEqual(saved['width'] / saved['height'], 1.5, places=2)
+        self.assertLessEqual(saved['width'], 800)
+        self.assertEqual((folder / 'fanart.original.jpg').read_bytes(), original)
+        marker = folder / fanart_edit.MANUAL_MARKER
+        payload = json.loads(marker.read_text(encoding='utf-8'))
+        self.assertEqual(payload['backup'], 'fanart.original.jpg')
+        self.assertAlmostEqual(payload['ratio'], 1.5, places=2)
+        self.assertTrue(vendor_manual_fanart_preserved(folder, fanart))
+        stored = tasks.get_task('wide')
+        self.assertTrue(stored['manual_fanart']['enabled'])
+        self.assertEqual(stored['image_sources']['fanart_source']['kind'], 'manual')
+        self.assertEqual(stored['image_output']['fanart_file'], str(fanart))
+        restored = fanart_edit.restore(fanart_edit.context_for('wide', tasks.get_task('wide')))
+        self.assertTrue(restored['restored'])
+        self.assertFalse(restored['manual'])
+        self.assertFalse(restored['backup'])
+        self.assertEqual(fanart.read_bytes(), original)
+        self.assertFalse(marker.exists())
+        self.assertNotIn('manual_fanart', tasks.get_task('wide'))
+        self.assertNotIn('fanart_source', tasks.get_task('wide')['image_sources'])
+
+    def test_manual_fanart_accepts_arbitrary_source_geometry_without_upscaling(self):
+        cases = {
+            (800, 450): '1.75',
+            (640, 480): '非标准',
+            (320, 180): '尺寸不足',
+            (400, 600): '不是横版',
+        }
+        for (width, height), warning in cases.items():
+            name = f'wide-{width}x{height}'
+            with self.subTest(size=(width, height)):
+                folder, poster, fanart, _ = self.wide(name, size=(width, height))
+                original = fanart.read_bytes()
+                context = fanart_edit.context_for(name, tasks.get_task(name))
+                info = fanart_edit.info(context)
+                self.assertEqual((info['width'], info['height']), (width, height))
+                self.assertIn(warning, info['warning'])
+                self.assertTrue(info['nonstandard'])
+                saved = fanart_edit.save(context, 90 if height > width else 0, None, 1.5)
+                self.assertAlmostEqual(saved['width'] / saved['height'], 1.5, places=2)
+                rotated = (height, width) if height > width else (width, height)
+                self.assertLessEqual(saved['width'], rotated[0])
+                self.assertLessEqual(saved['height'], rotated[1])
+                self.assertTrue(saved['manual'])
+                self.assertEqual((folder / 'fanart.original.jpg').read_bytes(), original)
+                self.assertNotEqual(fanart.read_bytes(), original)
+
+    def test_candidate_selection_uses_pl_and_restore_returns_original(self):
+        folder, poster, fanart, _ = self.wide('pick')
+        original = fanart.read_bytes()
+        pl = io.BytesIO()
+        Image.new('RGB', (800, 538), 'green').save(pl, 'JPEG')
+        javdb = io.BytesIO()
+        Image.new('RGB', (800, 438), 'red').save(javdb, 'JPEG')
+
+        def fetch(url, proxies):
+            return SimpleNamespace(content=(pl if 'pl.jpg' in url else javdb).getvalue())
+
+        context = fanart_edit.context_for('pick', tasks.get_task('pick'))
+        with patch.object(tasks, '_request_public_image', side_effect=fetch):
+            listing = fanart_edit.candidates(context)
+        self.assertTrue(listing['items'])
+        recommended = next(item for item in listing['items'] if item['recommended'])
+        self.assertIn('pl.jpg', recommended['url'])
+        self.assertEqual((recommended['width'], recommended['height']), (800, 538))
+        with patch.object(tasks, '_request_public_image', side_effect=fetch):
+            selected = fanart_edit.select(context, recommended['token'])
+        self.assertTrue(selected['selected'])
+        self.assertEqual((selected['width'], selected['height']), (800, 538))
+        saved = fanart_edit.save(context, 0, None, 1.5)
+        self.assertAlmostEqual(saved['width'] / saved['height'], 1.5, places=2)
+        self.assertLessEqual(saved['width'], 800)
+        self.assertLessEqual(saved['height'], 538)
+        fanart_edit.restore(fanart_edit.context_for('pick', tasks.get_task('pick')))
+        self.assertEqual(fanart.read_bytes(), original)
+
+    def test_media_fanart_write_failure_is_explicit(self):
+        original = io.BytesIO()
+        Image.new('RGB', (800, 538), 'magenta').save(original, 'JPEG')
+        media_task = {'id': 'media-2', 'task_type': 'media', 'status': 'succeeded',
+                      'progress': {'metadata': {'dvdid': 'SNOS-017'}}}
+        current = {'content': original.getvalue()}
+
+        def catalog_image(task_id, kind, index=0, content=None, **kwargs):
+            if content is not None:
+                raise OSError('read only media server')
+            return SimpleNamespace(content=current['content'], headers={'Content-Type': 'image/jpeg'})
+
+        with patch.object(media, 'catalog_image', side_effect=catalog_image):
+            context = fanart_edit.context_for('media-2', media_task)
+            info = fanart_edit.info(context)
+            self.assertTrue(info['editable'])
+            self.assertEqual((info['width'], info['height']), (800, 538))
+            with self.assertRaises(cover_edit.CoverEditError) as error:
+                fanart_edit.save(context, 0, None, 1.5)
+        self.assertIn('媒体库横版主图写入失败', str(error.exception))
+
+    def test_http_contract_fanart_edit_rotate_crop_save_original_restore(self):
+        folder, poster, fanart, _ = self.wide('http-fanart')
+        original = fanart.read_bytes()
+        client = self.client()
+        base = '/api/tasks/http-fanart/cover/edit/fanart'
+        info = client.get(base)
+        self.assertEqual(info.status_code, 200, info.text)
+        self.assertTrue(info.json()['editable'])
+        self.assertEqual(info.json()['height'], 438)
+        preview = client.post(base + '/crop', json={
+            'rotation': 0, 'ratio': 1.5, 'crop': {'x': 0, 'y': 0, 'width': 0.8, 'height': 0.8},
+        })
+        self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertAlmostEqual(preview.json()['width'] / preview.json()['height'], 1.5, places=2)
+        saved = client.post(base + '/save', json={
+            'rotation': 90, 'ratio': 1.5, 'crop': {'x': 0.05, 'y': 0.05, 'width': 0.8, 'height': 0.8},
+        })
+        self.assertEqual(saved.status_code, 200, saved.text)
+        body = saved.json()
+        self.assertTrue(body['ok'])
+        self.assertTrue(body['manual'])
+        self.assertAlmostEqual(body['width'] / body['height'], 1.5, places=2)
+        self.assertEqual(client.get(base + '/original').content, original)
+        self.assertEqual(client.get(body['urls']['cover']).status_code, 200)
+        restored = client.post(base + '/restore')
+        self.assertEqual(restored.status_code, 200, restored.text)
+        self.assertTrue(restored.json()['restored'])
+        self.assertEqual(fanart.read_bytes(), original)
+        self.assertFalse((folder / fanart_edit.MANUAL_MARKER).exists())
+
+    def test_image_retry_never_downloads_over_a_manual_fanart(self):
+        folder, poster, fanart, _ = self.wide('retry-fanart')
+        original = fanart.read_bytes()
+        (folder / fanart_edit.MANUAL_MARKER).write_text('{}', encoding='utf-8')
+        task = tasks.get_task('retry-fanart')
+        source = {'url': 'https://c0.jdbstatic.com/covers/yx/yxd6zX.jpg', 'width': 800, 'height': 438,
+                  'ratio': 1.8265, 'kind': 'javdb', 'standard': False, 'accepted': False,
+                  'preferred': False, 'insufficient': False, 'nonstandard': True,
+                  'sha12': 'preview', 'reason': '比例 1.83 高于标准横版上限 1.75'}
+        task['image_sources']['fanart_source'] = dict(source)
+        tasks._persist(task)
+        progress = {'image_sources': {'cover_urls': task['image_sources']['cover_urls'],
+                                      'preview_pics': [], 'fanart_source': source},
+                    'output': {'save_dir': str(folder), 'fanart_file': str(fanart),
+                               'poster_file': str(poster)}}
+        with patch.object(tasks, '_download_retry_image', side_effect=AssertionError('must not download')):
+            tasks._retry_task_images(task, progress)
+        self.assertEqual(fanart.read_bytes(), original)
+        self.assertTrue((folder / fanart_edit.MANUAL_MARKER).is_file())
+        self.assertEqual(tasks.get_task('retry-fanart')['image_sources']['fanart_source']['nonstandard'], True)
 
     def test_http_contract_edit_rotate_crop_save_original_restore(self):
         folder, poster = self.poster('http')

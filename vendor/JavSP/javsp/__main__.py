@@ -929,7 +929,19 @@ def RunNormalMode(all_movies, backfill=None):
 
                     cover_urls = public_images(cover_urls, plugin_stage)
                     stills = public_images(stills, plugin_stage)
-                progress_event('image_sources', cover_urls=cover_urls, preview_pics=stills)
+                fanart_source = None
+                try:
+                    from javsp.fanart_select import describe
+                    from javsp.artwork_validation import valid_artwork
+                    from javsp.organization import manual_fanart_protected
+
+                    if valid_artwork(movie.fanart_file):
+                        fanart_source = describe(movie.info.cover, movie.fanart_file,
+                                                 manual=manual_fanart_protected(Path(movie.fanart_file).parent))
+                except (OSError, ValueError):
+                    fanart_source = None
+                progress_event('image_sources', cover_urls=cover_urls, preview_pics=stills,
+                               fanart_source=fanart_source)
 
             publish_image_sources()
 
@@ -952,7 +964,7 @@ def RunNormalMode(all_movies, backfill=None):
 
             generate_names(movie)
             check_step(movie.save_dir, '无法按命名规则生成目标文件夹')
-            from javsp.organization import MovieTransaction, manual_poster_preserved
+            from javsp.organization import MovieTransaction, manual_fanart_preserved, manual_poster_preserved
             policy = Cfg().summarizer.existing_file_policy
             with MovieTransaction(movie, policy if Cfg().summarizer.move_files else 'always') as transaction:
                 if Cfg().summarizer.move_files and not movie.prepare_organization(policy):
@@ -964,12 +976,31 @@ def RunNormalMode(all_movies, backfill=None):
                 # A manual editor writes this sidecar next to the poster.  Keep
                 # the user's cover while still refreshing metadata and stills.
                 manual_poster = manual_poster_preserved(transaction.final_path(movie.save_dir), movie.poster_file)
+                manual_fanart = manual_fanart_preserved(transaction.final_path(movie.save_dir), movie.fanart_file)
                 progress_event('output', save_dir=transaction.final_path(movie.save_dir), fanart_file=movie.fanart_file,
                                poster_file=movie.poster_file, live_images=True)
 
                 from javsp.artwork_validation import valid_artwork, validate_image
 
-                if manual_poster:
+                if manual_fanart:
+                    # The user's wide fanart is the source of record.  Keep it
+                    # byte-for-byte and only fill a missing poster from it.
+                    logger.info('检测到人工横版主图标记，保留现有横版主图：%s', movie.fanart_file)
+                    progress_event('images', done=1, total=1, kind='cover', status='completed',
+                                   path=movie.fanart_file, manual_fanart=True)
+                    inner_bar.update()
+                    if not valid_artwork(movie.poster_file):
+                        try:
+                            with transaction.tx.image_partial(movie.poster_file) as partial:
+                                process_poster(movie, output=partial)
+                                validate_image(partial)
+                                transaction.tx.publish_image(partial, movie.poster_file)
+                        except Exception as e:
+                            logger.warning('从人工横版主图生成海报失败，保留现有封面: %s', e)
+                        else:
+                            progress_event('images', done=1, total=1, kind='cover', status='completed',
+                                           path=movie.poster_file, manual_fanart=True)
+                elif manual_poster:
                     # The user's manual crop/rotation is the cover of record.
                     # Skipping fetch_cover also leaves the existing fanart source
                     # untouched; stills are refreshed by fetch_stills below.
@@ -1152,26 +1183,34 @@ def _download_search_engine_cover(dvdid, fanart_path, transaction):
 
 
 def download_cover(covers, fanart_path, big_covers=(), dvdid=None, *, transaction, fallback=()):
-    """Try primary artwork first, then exact-match AVMOO and the optional search engine."""
+    """Measure candidates and keep the best landscape artwork, never a poster crop.
+
+    Candidates are downloaded to a temporary directory first so a 1.8+ JavDB
+    cover cannot win merely because it is first in crawler order.  The chosen
+    bytes are published unchanged; low-resolution sources are never upscaled.
+    """
+    import shutil
+    import tempfile
     from itertools import chain
     from javsp.artwork_validation import valid_artwork
+    from javsp.fanart_select import MAX_PROBES, choose, ordered_urls, probe
 
     for url in chain((None,), big_covers, covers):
         path = get_pic_path(fanart_path, url) if url else fanart_path
         if valid_artwork(path):
             return None, path
-    tried = set()
+    urls = ordered_urls(chain(big_covers, covers, fallback))
     retry = max(1, Cfg().network.retry)
-    for candidates, attempts in ((chain(big_covers, covers), retry), (fallback, 1)):
-        for url in candidates:
-            if not url or url in tried:
-                continue
-            tried.add(url)
-            path = get_pic_path(fanart_path, url)
-            for _ in range(attempts):
+    measured = []
+    directory = os.path.dirname(os.path.abspath(fanart_path))
+    with tempfile.TemporaryDirectory(prefix='.javsp-fanart-', dir=directory or None) as temporary:
+        for index, url in enumerate(urls[:MAX_PROBES]):
+            path = get_pic_path(os.path.join(temporary, f'candidate-{index}'), url)
+            for _ in range(retry):
                 try:
-                    download(url, path, transaction=transaction)
-                    return url, path
+                    download(url, path)
+                    measured.append(probe(url, path, order=index))
+                    break
                 except requests.exceptions.HTTPError as exc:
                     logger.debug('封面候选失败: %s: %s', url, exc)
                     break
@@ -1180,6 +1219,19 @@ def download_cover(covers, fanart_path, big_covers=(), dvdid=None, *, transactio
                 except (ValueError, OSError, SyntaxError, Image.DecompressionBombError) as exc:
                     logger.debug('封面候选失败: %s: %s', url, exc)
                     break
+        best = choose(measured)
+        if best:
+            target = get_pic_path(fanart_path, best['url'])
+            if best['insufficient']:
+                logger.warning('横版主图源尺寸不足，保留原图不放大：%s (%s×%s)',
+                               best['url'], best['width'], best['height'])
+            if transaction is None:
+                os.replace(best['path'], target)
+            else:
+                with transaction.image_partial(target) as partial:
+                    shutil.copyfile(best['path'], partial)
+                    transaction.publish_image(partial, target)
+            return best['url'], target
     if Cfg().summarizer.cover.google_search_fallback:
         return _download_search_engine_cover(dvdid, fanart_path, transaction)
     return None

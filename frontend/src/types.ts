@@ -23,13 +23,22 @@ export type FilmCollection = {
   auto: { state: string; rule: string; reason: string; confidence: number; updated_at: string };
 };
 export type CoverCrop = { x: number; y: number; width: number; height: number };
+export type FanartCandidate = {
+  url: string; token: string; width: number; height: number; ratio: number; kind: string;
+  standard: boolean; preferred?: boolean; insufficient: boolean; nonstandard?: boolean;
+  reason?: string; score?: number; recommended?: boolean;
+};
 export type CoverEditInfo = {
   editable: boolean; reason?: string; film_id: string; source: 'local' | 'media'; source_label?: string;
   manual: boolean; backup: boolean; width: number; height: number; original_width: number; original_height: number;
   bytes?: number; path?: string; updated_at?: string;
   urls: { cover: string; thumbnail: string; original: string };
+  ratio?: number; suggested_ratio?: number; warning?: string; nonstandard?: boolean;
+  selected?: { url: string; token: string; width: number; height: number; ratio: number } | null;
   manual_cover?: { enabled: boolean; edited_at?: string; backup?: string; poster?: string; original_poster?: string;
     width?: number; height?: number; original_width?: number; original_height?: number; source?: string } | null;
+  manual_fanart?: { enabled: boolean; edited_at?: string; backup?: string; fanart?: string; original_fanart?: string;
+    width?: number; height?: number; ratio?: number; original_width?: number; original_height?: number; source?: string } | null;
 };
 
 export type Task = {
@@ -48,6 +57,12 @@ export type Task = {
   google_cover_search_running?: boolean;
   progress?: {
     metadata?: Metadata; output?: { save_dir?: string }; images?: ArtworkProgress;
+    image_sources?: {
+      cover_urls?: string[]; preview_pics?: string[];
+      fanart_source?: { url?: string; width?: number; height?: number; ratio?: number; sha12?: string;
+        kind?: string; manual?: boolean; preferred?: boolean; standard?: boolean; accepted?: boolean;
+        insufficient?: boolean; nonstandard?: boolean; reason?: string } | null;
+    };
     crawlers?: Record<string, string>;
     crawler_details?: Record<string, { status?: string; dvdid?: string; title?: string; url?: string; reason?: string }>;
     copy?: { status?: string; source?: string; source_url?: string; plot?: string; translated?: boolean; error?: string; attempts?: { source?: string; label?: string; status?: string; reason?: string }[] };

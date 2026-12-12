@@ -524,6 +524,16 @@ def seed_cover_edit(root):
                                       'images': {'cover_status': 'completed'}},
                             image_output={'save_dir': str(folder), 'poster_file': str(poster),
                                           'fanart_file': str(fanart)},
+                            image_sources=({'cover_urls': ['https://example.test/dmm-snos00017pl.jpg',
+                                                           'https://example.test/javdb-cover.jpg'],
+                                            'preview_pics': [],
+                                            'fanart_source': {'url': 'https://example.test/dmm-snos00017pl.jpg',
+                                                              'width': 1280, 'height': 720, 'ratio': 1.7778,
+                                                              'kind': 'dmm', 'standard': False, 'accepted': False,
+                                                              'preferred': False, 'insufficient': False,
+                                                              'nonstandard': True, 'sha12': 'preview1280720',
+                                                              'reason': '比例 1.78 高于标准横版上限 1.75'}}
+                                           if slug == 'landscape' else {}),
                             log_tail=logs))
 
     folder = root / 'media' / 'DEMO-COVER-BROKEN'

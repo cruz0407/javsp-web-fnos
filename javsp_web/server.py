@@ -116,6 +116,7 @@ from . import updater
 from . import ffmpeg_hwaccel
 from . import local_preview
 from . import cover_edit
+from . import fanart_edit
 
 
 ensure_seed_data()
@@ -305,6 +306,8 @@ class CoverCropBody(BaseModel):
 class CoverEditBody(BaseModel):
     rotation: int = Field(default=0, ge=-360, le=360)
     crop: CoverCropBody | None = None
+    ratio: float = Field(default=1.5, ge=1.2, le=2.2)
+    token: str | None = Field(default=None, max_length=32)
 
 
 class CollectionBody(BaseModel):
@@ -1794,6 +1797,86 @@ def cover_edit_save(task_id: str, body: CoverEditBody, _: dict = Depends(require
 def cover_edit_restore(task_id: str, _: dict = Depends(require_operator)) -> dict:
     context = _cover_edit_context(task_id)
     return _cover_edit_result(cover_edit.restore, context)
+
+
+def _fanart_edit_context(task_id: str) -> dict:
+    item = _film_detail(task_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="影片不存在")
+    try:
+        return fanart_edit.context_for(task_id, item)
+    except cover_edit.CoverEditError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+def _fanart_edit_result(call, *args):
+    try:
+        return call(*args)
+    except cover_edit.CoverEditError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"横版主图调整失败：{exc}") from exc
+
+
+@app.get("/api/tasks/{task_id}/cover/edit/fanart")
+def fanart_edit_info(task_id: str, _: dict = Depends(require_operator)) -> dict:
+    return _fanart_edit_result(fanart_edit.info, _fanart_edit_context(task_id))
+
+
+@app.get("/api/tasks/{task_id}/cover/edit/fanart/candidates")
+def fanart_edit_candidates(task_id: str, _: dict = Depends(require_operator)) -> dict:
+    return _fanart_edit_result(fanart_edit.candidates, _fanart_edit_context(task_id))
+
+
+@app.get("/api/tasks/{task_id}/cover/edit/fanart/original")
+def fanart_edit_original(task_id: str, _: dict = Depends(require_operator)) -> Response:
+    content, media_type = _fanart_edit_result(fanart_edit.original, _fanart_edit_context(task_id))
+    return Response(content=content, media_type=media_type, headers={'Cache-Control': 'private, no-cache'})
+
+
+@app.get("/api/tasks/{task_id}/cover/edit/fanart/selected")
+def fanart_edit_selected(task_id: str, _: dict = Depends(require_operator)) -> Response:
+    content, media_type = _fanart_edit_result(fanart_edit.selected_bytes, _fanart_edit_context(task_id))
+    return Response(content=content, media_type=media_type, headers={'Cache-Control': 'private, no-cache'})
+
+
+@app.post("/api/tasks/{task_id}/cover/edit/fanart/rotate")
+def fanart_edit_rotate(task_id: str, body: CoverEditBody, _: dict = Depends(require_operator)) -> dict:
+    context = _fanart_edit_context(task_id)
+    return _fanart_edit_result(fanart_edit.preview, context, body.rotation,
+                               body.crop.model_dump() if body.crop else None, body.ratio)
+
+
+@app.post("/api/tasks/{task_id}/cover/edit/fanart/crop")
+def fanart_edit_crop(task_id: str, body: CoverEditBody, _: dict = Depends(require_operator)) -> dict:
+    context = _fanart_edit_context(task_id)
+    return _fanart_edit_result(fanart_edit.preview, context, body.rotation,
+                               body.crop.model_dump() if body.crop else None, body.ratio)
+
+
+@app.post("/api/tasks/{task_id}/cover/edit/fanart/select")
+def fanart_edit_select(task_id: str, body: CoverEditBody, _: dict = Depends(require_operator)) -> dict:
+    if not body.token:
+        raise HTTPException(status_code=400, detail="请选择候选横版图")
+    context = _fanart_edit_context(task_id)
+    return _fanart_edit_result(fanart_edit.select, context, body.token)
+
+
+@app.post("/api/tasks/{task_id}/cover/edit/fanart/deselect")
+def fanart_edit_deselect(task_id: str, _: dict = Depends(require_operator)) -> dict:
+    return _fanart_edit_result(fanart_edit.deselect, _fanart_edit_context(task_id))
+
+
+@app.post("/api/tasks/{task_id}/cover/edit/fanart/save")
+def fanart_edit_save(task_id: str, body: CoverEditBody, _: dict = Depends(require_operator)) -> dict:
+    context = _fanart_edit_context(task_id)
+    return _fanart_edit_result(fanart_edit.save, context, body.rotation,
+                               body.crop.model_dump() if body.crop else None, body.ratio)
+
+
+@app.post("/api/tasks/{task_id}/cover/edit/fanart/restore")
+def fanart_edit_restore(task_id: str, _: dict = Depends(require_operator)) -> dict:
+    return _fanart_edit_result(fanart_edit.restore, _fanart_edit_context(task_id))
 
 
 @app.get("/api/tasks/{task_id}/fanart/{index:int}")

@@ -59,6 +59,29 @@
 .cover-edit-blocked { display: grid; gap: 8px; }
 .cover-edit-blocked p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .cover-edit .notice { margin: 0; font-size: 12px; }
+.cover-edit-tabs { display: flex; gap: 4px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; }
+.cover-edit-tabs button {
+  flex: 1; padding: 5px 8px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--muted); font: inherit; font-size: 12px; cursor: pointer;
+}
+.cover-edit-tabs button[aria-selected="true"] { background: var(--rail); color: var(--text); font-weight: 600; }
+.cover-edit-current.is-wide { width: 100%; aspect-ratio: 3 / 2; }
+.cover-edit-ratios { display: flex; gap: 6px; }
+.cover-edit-warning { color: #f0c36a; }
+.cover-edit-candidates { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+.cover-edit-candidates .section-heading { margin: 0; }
+.cover-edit-candidates h3 { margin: 0; font-size: 13px; }
+.cover-candidate-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.cover-candidate-list li {
+  display: grid; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--rail);
+}
+.cover-candidate-list li.is-recommended { border-color: var(--accent); }
+.cover-candidate-list li > div { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+.cover-candidate-list small {
+  color: var(--muted); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cover-candidate-list .button { justify-self: start; }
+.cover-candidate-reason { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 
 html[data-privacy-mode="1"] .cover-edit-current img,
 html[data-privacy-mode="1"] .cover-edit-canvas,
@@ -66,6 +89,7 @@ html[data-privacy-mode="1"] .cover-edit-result canvas { filter: blur(16px); }
 
 @media (max-width: 700px) {
   .cover-edit-current { width: min(118px, 45%); }
+  .cover-edit-current.is-wide { width: 100%; }
   .cover-edit-stage { min-height: 110px; }
   .cover-edit-actions .button { min-height: 34px; }
 }

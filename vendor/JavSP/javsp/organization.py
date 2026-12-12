@@ -16,6 +16,7 @@ class RecoveryRequired(OSError):
 
 
 MANUAL_COVER_MARKER = '.javsp-manual-cover.json'
+MANUAL_FANART_MARKER = '.javsp-manual-fanart.json'
 
 
 def manual_cover_protected(folder):
@@ -33,6 +34,25 @@ def manual_poster_preserved(folder, poster):
     try:
         from javsp.artwork_validation import valid_artwork
         return valid_artwork(poster)
+    except (OSError, ValueError):
+        return False
+
+
+def manual_fanart_protected(folder):
+    """A manually adjusted wide fanart is protected against later scrape writes."""
+    try:
+        return (Path(folder) / MANUAL_FANART_MARKER).is_file()
+    except OSError:
+        return False
+
+
+def manual_fanart_preserved(folder, fanart):
+    """True only when a manual fanart marker and a readable wide image exist."""
+    if not manual_fanart_protected(folder):
+        return False
+    try:
+        from javsp.artwork_validation import valid_artwork
+        return valid_artwork(fanart)
     except (OSError, ValueError):
         return False
 
