@@ -36,6 +36,7 @@ from .scrape_status import is_scraped
 from . import source_health
 from .cookiecloud import CookieCloudError, cookiecloud_summary, get_synced_cookies
 from .timeutils import now_iso
+from .vendor_access import ensure_vendor_path
 from .nfo_copy import replace_text as _replace_nfo_text, write_copy_nfo
 from .task_logs import build_log_entries, log_text, readable_error
 from .artwork_validation import SakuraArtwork, StillDuplicates, check_response_artwork, is_placeholder, valid_artwork, validate_image
@@ -2347,9 +2348,7 @@ def _prepare_tasks(
     snapshot = _preset_config_data(preset_id)
     config_data, preset = snapshot
     minimum_size = _minimum_size_bytes(config_data)
-    vendor_path = str(VENDOR_DIR)
-    if vendor_path not in sys.path:
-        sys.path.insert(0, vendor_path)
+    ensure_vendor_path()
     from javsp.avid import configured_media_type
     from javsp.config import Cfg
     scanner = Cfg.model_validate(config_data).scanner

@@ -1,9 +1,9 @@
 """Use the same source discovery and migration in the web process and embedded core."""
 import importlib.util
 
-from .storage import VENDOR_DIR
+from .vendor_access import core_file
 
-_spec = importlib.util.spec_from_file_location('_javsp_crawler_sources', VENDOR_DIR / 'javsp' / 'crawler_sources.py')
+_spec = importlib.util.spec_from_file_location('_javsp_crawler_sources', core_file('javsp', 'crawler_sources.py'))
 _module = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_module)
 

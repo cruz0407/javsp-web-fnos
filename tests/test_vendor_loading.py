@@ -1,13 +1,13 @@
 """Audit how the Web process loads the bundled JavSP core.
 
-Route G (kernel loading) is test and audit only.  This file records which file
-supplies each ``javsp.*`` module in a fresh interpreter, how many ``sys.path``
-entries point at the vendor tree, which version wins for a same-name custom
-crawler across a restart, which plugins are offered, and how the plugin worker
-is isolated from the project paths.
+This file records which file supplies each ``javsp.*`` module in a fresh
+interpreter, that every in-process path insertion goes through
+``javsp_web.vendor_access``, which version wins for a same-name custom crawler
+across a restart, which plugins are offered, and how the plugin worker is
+isolated from the project paths.
 
-Nothing here changes production code.  Failures name the source line that would
-have to change, not a user-visible behaviour.
+``vendor_access`` only normalises and deduplicates ``sys.path``; it does not
+import the core, fence the PEP 420 namespace, or touch subprocess paths.
 """
 from __future__ import annotations
 
@@ -25,21 +25,23 @@ ROOT = Path(__file__).resolve().parents[1]
 VENDOR = ROOT / 'vendor' / 'JavSP'
 WEB = ROOT / 'javsp_web'
 
-# Audited at 8e8f31b: insertions of the bundled core into sys.path, as
-# (insert calls, membership guards) per file.  ``artwork_validation.py`` is
-# absent on purpose: it loads the same files with spec_from_file_location and
-# never touches sys.path.  ``sakura_host.py`` is absent because its insertion
-# runs inside the plugin worker subprocess.
+# Audited after route G stage 2: in-process Web callers no longer insert
+# directly; ``vendor_access.ensure_vendor_path`` owns the single insertion and
+# deduplicates by real path (a loop, so no ``not in sys.path`` guard).
+# ``artwork_validation.py`` and ``crawler_sources.py`` still load the same files
+# with spec_from_file_location and never touch sys.path.  ``sakura_host.py`` is
+# absent because its insertion runs inside the plugin worker subprocess.
 PATH_INSERTION_INVENTORY = {
-    'javsp_web/config_validation.py': (1, 1),
-    'javsp_web/copy_translate.py': (1, 1),
-    'javsp_web/cover_edit.py': (1, 1),
-    'javsp_web/fanart_edit.py': (1, 1),
-    'javsp_web/flaresolverr_api.py': (1, 1),
-    'javsp_web/health_probe.py': (1, 1),
-    'javsp_web/manual_browser_api.py': (1, 1),
-    'javsp_web/source_health.py': (2, 2),
-    'javsp_web/tasks.py': (1, 1),
+    'javsp_web/vendor_access.py': (1, 0),
+    'javsp_web/config_validation.py': (0, 0),
+    'javsp_web/copy_translate.py': (0, 0),
+    'javsp_web/cover_edit.py': (0, 0),
+    'javsp_web/fanart_edit.py': (0, 0),
+    'javsp_web/flaresolverr_api.py': (0, 0),
+    'javsp_web/health_probe.py': (0, 0),
+    'javsp_web/manual_browser_api.py': (0, 0),
+    'javsp_web/source_health.py': (0, 0),
+    'javsp_web/tasks.py': (0, 0),
     'vendor/JavSP/javsp/crawler_sources.py': (1, 1),
     'launcher.py': (1, 0),  # frozen entry runs once, before any javsp import
 }
@@ -52,8 +54,9 @@ CORE_MODULES = [
     'javsp.web.javlibfix',
 ]
 WEB_MODULES = [
-    'javsp_web.config_validation', 'javsp_web.copy_translate',
-    'javsp_web.cover_edit', 'javsp_web.fanart_edit', 'javsp_web.source_health',
+    'javsp_web.vendor_access', 'javsp_web.config_validation',
+    'javsp_web.copy_translate', 'javsp_web.cover_edit',
+    'javsp_web.fanart_edit', 'javsp_web.source_health',
     'javsp_web.flaresolverr_api', 'javsp_web.manual_browser_api',
     'javsp_web.artwork_validation', 'javsp_web.sakura_host',
 ]
@@ -122,13 +125,11 @@ def test_path_insertions_match_the_audited_inventory(relative, expected):
 
 
 def test_repeated_web_insertions_keep_one_vendor_entry(monkeypatch):
-    """Each entry point inserts at index 0 with a membership guard, so the
-    first one adds the vendor entry and the rest add nothing.  The session may
-    already hold that entry from another importer."""
+    """Every entry point delegates to vendor_access, which keeps one canonical
+    entry at index 0 even when the session already holds another spelling."""
     from javsp_web import config_validation, copy_translate, source_health, storage
 
     vendor = str(storage.VENDOR_DIR)
-    before = [entry for entry in sys.path if entry and _inside(entry, vendor)]
     with contextlib.suppress(ValueError):
         config_validation.validate_config_data({})
     copy_translate._vendor_translate()
@@ -140,11 +141,10 @@ def test_repeated_web_insertions_keep_one_vendor_entry(monkeypatch):
 
     javsp_web.health_probe._ensure_vendor_path()
     entries = [entry for entry in sys.path if entry and _inside(entry, vendor)]
-    assert len(entries) - len(before) in (0, 1)
-    if len(entries) > len(before):
-        assert entries[0] == vendor
-    assert {os.path.normcase(entry) for entry in entries} <= (
-        {os.path.normcase(entry) for entry in before} | {os.path.normcase(vendor)})
+    # vendor_access collapses alternate spellings and duplicates to one
+    # canonical absolute entry at index 0.
+    assert entries == [vendor]
+    assert sys.path[0] == vendor
     # The vendored directory has no __init__.py: javsp is a PEP 420 namespace
     # package, so its __file__ is None and __path__ carries the single root.
     core = sys.modules['javsp']
@@ -154,6 +154,52 @@ def test_repeated_web_insertions_keep_one_vendor_entry(monkeypatch):
     for name in ('javsp.config', 'javsp.poster_crop', 'javsp.fanart_select',
                  'javsp.web.translate', 'javsp.web.health', 'javsp.flaresolverr'):
         assert _inside(sys.modules[name].__file__, vendor), name
+
+
+def test_vendor_access_deduplicates_alternate_spellings(monkeypatch):
+    """A relative or differently spelled vendor entry is replaced by one
+    canonical absolute entry at index 0, and a second call is a no-op."""
+    from javsp_web import vendor_access
+
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setenv('JAVSP_VENDOR_DIR', os.path.join('vendor', 'JavSP'))
+    monkeypatch.setattr(sys, 'path', [os.path.join('vendor', 'JavSP'), str(ROOT), *sys.path])
+
+    root = vendor_access.ensure_vendor_path()
+    assert root == VENDOR.resolve()
+    assert sys.path[0] == str(root)
+    matching = [entry for entry in sys.path
+                if entry and os.path.normcase(os.path.realpath(entry))
+                == os.path.normcase(str(root))]
+    assert matching == [str(root)]
+
+    snapshot = list(sys.path)
+    assert vendor_access.ensure_vendor_path() == root
+    assert sys.path == snapshot
+
+
+def test_core_file_shares_the_vendor_root_with_the_independent_loaders():
+    """artwork_validation and crawler_sources spec-load files from the same
+    root, without joining sys.path or sys.modules."""
+    from javsp_web import artwork_validation, crawler_sources, vendor_access
+
+    root = vendor_access.vendor_root()
+    assert vendor_access.core_file('javsp', 'artwork_validation.py') == (
+        root / 'javsp' / 'artwork_validation.py')
+    assert Path(artwork_validation.validate_image.__code__.co_filename).resolve() == (
+        root / 'javsp' / 'artwork_validation.py').resolve()
+    assert Path(crawler_sources._module.__file__).resolve() == (
+        root / 'javsp' / 'crawler_sources.py').resolve()
+    assert Path(crawler_sources._module.load_crawler.__code__.co_filename).resolve() == (
+        root / 'javsp' / 'crawler_sources.py').resolve()
+
+
+def test_vendor_access_does_not_import_the_core_eagerly():
+    tree = ast.parse((WEB / 'vendor_access.py').read_text(encoding='utf-8'))
+    imports = [node for node in tree.body
+               if isinstance(node, (ast.Import, ast.ImportFrom))]
+    assert not [node for node in imports
+                if 'javsp' in ast.unparse(node) and 'javsp_web' not in ast.unparse(node)]
 
 
 @pytest.mark.parametrize('relative', ['javsp_web/tasks.py'])
@@ -240,10 +286,11 @@ print(json.dumps({'paths': [os.path.realpath(p) for p in javsp.__path__],
 
 
 def test_another_javsp_directory_merges_into_the_namespace_core(tmp_path):
-    """Recorded risk: with no __init__.py, a second ``javsp`` directory on
-    sys.path joins the same namespace package, so submodules the vendor tree
-    lacks resolve from that directory even though the vendor path is first.
-    Pinning the core inside vendor_access.py is expected to remove this."""
+    """Recorded risk, unchanged by stage 2: with no __init__.py, a second
+    ``javsp`` directory on sys.path joins the same namespace package, so
+    submodules the vendor tree lacks resolve from that directory even though
+    the vendor path is first.  vendor_access only owns the path, not the
+    namespace, and rejecting a second root could break a real installation."""
     decoy = tmp_path / 'site'
     (decoy / 'javsp').mkdir(parents=True)
     (decoy / 'javsp' / 'decoy_only.py').write_text('VALUE = 1\n', encoding='utf-8')
@@ -331,45 +378,51 @@ _RELATIVE_PROBE = r'''
 import json, os, sys
 spec = json.load(sys.stdin)
 sys.path.insert(0, spec['root'])
-from javsp_web import config_validation, storage
+from javsp_web import config_validation, storage, vendor_access
+root = vendor_access.vendor_root()
 error = ''
 try:
     config_validation.validate_config_data({})
 except BaseException as exc:  # noqa: BLE001 - record the failure mode
     error = type(exc).__name__ + ': ' + str(exc)
-vendor_value = str(storage.VENDOR_DIR)
-entries = sorted({p for p in sys.path
-                  if p and os.path.realpath(p) == os.path.realpath(vendor_value)})
+os.chdir(spec['elsewhere'])
 try:
-    import javsp.config
-    file = os.path.realpath(javsp.config.__file__)
-except ModuleNotFoundError:
-    file = 'missing'
-print(json.dumps({'vendor_value': vendor_value, 'entries': entries,
-                  'file': file, 'error': error}))
+    import javsp.poster_crop
+    later = os.path.realpath(javsp.poster_crop.__file__)
+except BaseException as exc:  # noqa: BLE001 - record the failure mode
+    later = type(exc).__name__
+entries = [p for p in sys.path
+           if p and os.path.normcase(os.path.realpath(p)) == os.path.normcase(str(root))]
+print(json.dumps({'storage_value': str(storage.VENDOR_DIR), 'root': str(root),
+                  'entries': entries, 'head': sys.path[0],
+                  'later': later, 'error': error}))
 '''
 
 
-def test_relative_vendor_dir_makes_core_imports_cwd_dependent(tmp_path):
-    """Recorded limitation: JAVSP_VENDOR_DIR is inserted verbatim, so a
-    relative value leaves a cwd-relative sys.path entry.  The process started
-    from the repository works; a restart from any other directory cannot load
-    the core.  vendor_access.py is expected to normalise the value."""
+def test_relative_vendor_dir_is_resolved_into_one_absolute_entry(tmp_path):
+    """A relative JAVSP_VENDOR_DIR is resolved before insertion, so changing
+    the working directory later in the process cannot break core imports.
+    A restart from another directory still reads the same relative value
+    against that directory, but now reports the intended ValueError."""
     env = _clean_env(JAVSP_VENDOR_DIR='vendor/JavSP')
-    here = _run_probe(_RELATIVE_PROBE, {'root': str(ROOT)}, env=env)
-    assert here['vendor_value'] == str(Path('vendor') / 'JavSP')
-    assert here['entries'] == [here['vendor_value']]
-    assert _inside(here['file'], VENDOR)
-    assert 'ModuleNotFoundError' not in here['error']
+    here = _run_probe(_RELATIVE_PROBE, {'root': str(ROOT), 'elsewhere': str(tmp_path)},
+                      env=env)
+    assert here['storage_value'] == str(Path('vendor') / 'JavSP')
+    assert here['root'] == str(VENDOR.resolve())
+    assert here['entries'] == [str(VENDOR.resolve())]
+    assert here['head'] == str(VENDOR.resolve())
+    assert _inside(here['later'], VENDOR)
+    assert '无法加载 JavSP 配置模型' not in here['error']
 
-    elsewhere = _run_probe(_RELATIVE_PROBE, {'root': str(ROOT)}, env=env, cwd=tmp_path)
-    assert elsewhere['vendor_value'] == str(Path('vendor') / 'JavSP')
-    assert elsewhere['file'] == 'missing'
-    # config_validation.py:170 evaluates `except ValidationError` while the
-    # name is unbound when `from javsp.config import Cfg` failed, so the
-    # intended ValueError is masked by UnboundLocalError.  Recorded in G.md for
-    # route A; this test only pins that the core is unreachable from elsewhere.
-    assert elsewhere['error'] != ''
+    elsewhere = _run_probe(_RELATIVE_PROBE,
+                           {'root': str(ROOT), 'elsewhere': str(tmp_path)},
+                           env=env, cwd=tmp_path)
+    assert elsewhere['root'] == str((tmp_path / 'vendor' / 'JavSP').resolve())
+    assert elsewhere['later'] == 'ModuleNotFoundError'
+    # Route A's split import turns the failure into the intended ValueError;
+    # the pre-merge code raised UnboundLocalError here.
+    assert elsewhere['error'].startswith('ValueError: 无法加载 JavSP 配置模型')
+    assert 'UnboundLocalError' not in elsewhere['error']
 
 
 _CRAWLER_NAME = 'auditfix'
@@ -421,6 +474,60 @@ print(json.dumps({
     'missing': {k: missing[k] for k in ('choice', 'available')},
     'missing_reason': missing['reason'], 'error': error}))
 '''
+
+
+_MATRIX_PROBE = r'''
+import json, sys
+from pathlib import Path
+spec = json.load(sys.stdin)
+sys.path.insert(0, spec['root'])
+from javsp_web import crawler_resolution
+name = spec['name']
+built = {name: Path(spec['built'])}
+custom = {name: Path(spec['custom'])}
+
+def row(result):
+    return {key: result[key] for key in
+            ('choice', 'origin', 'explicit', 'available', 'reason', 'warning')}
+
+print(json.dumps({
+    'same_name': row(crawler_resolution.resolve_source(name, built, custom, ())),
+    'disabled': row(crawler_resolution.resolve_source(name, built, custom, (name,))),
+    'explicit_disabled': row(crawler_resolution.resolve_source(
+        name, built, custom, (name,),
+        decision={'choice': 'built_in', 'explicit': True})),
+    'only_built_in': row(crawler_resolution.resolve_source(name, built, {}, ())),
+    'missing': row(crawler_resolution.resolve_source(name, {}, {}, ())),
+}))
+'''
+
+
+def test_crawler_choice_matrix_does_not_depend_on_vendor_loading(tmp_path):
+    """Same-name, disabled, explicit and missing choices stay exactly as
+    crawler_resolution defines them after the path refactor."""
+    built = _write_crawler(tmp_path / 'built')
+    custom = _write_crawler(tmp_path / 'custom')
+    custom.write_text('def parse_data(movie):\n    movie.plot = "custom"\n', encoding='utf-8')
+    matrix = _run_probe(_MATRIX_PROBE, {'root': str(ROOT), 'name': _CRAWLER_NAME,
+                                        'built': str(built), 'custom': str(custom)})
+    assert matrix['same_name']['choice'] == 'built_in'
+    assert matrix['same_name']['origin'] == 'default_built_in'
+    assert matrix['same_name']['available'] is True
+
+    assert matrix['disabled']['choice'] == 'custom'
+    assert matrix['disabled']['origin'] == 'auto_custom_built_in_unavailable'
+    assert '停用' in matrix['disabled']['warning']
+
+    explicit = matrix['explicit_disabled']
+    assert explicit['choice'] == 'built_in' and explicit['explicit'] is True
+    assert explicit['available'] is False and '停用' in explicit['reason']
+
+    assert matrix['only_built_in']['choice'] == 'built_in'
+    assert matrix['only_built_in']['available'] is True
+
+    assert matrix['missing']['available'] is False
+    assert matrix['missing']['choice'] == ''
+    assert '缺失' in matrix['missing']['reason']
 
 
 def test_explicit_custom_choice_survives_a_restart_and_never_falls_back(tmp_path):

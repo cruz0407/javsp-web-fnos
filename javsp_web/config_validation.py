@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import sys
 from typing import Any
 
 import yaml
 
 from .config_merge import merge_config as _merge
 from .storage import VENDOR_DIR, read_config
+from .vendor_access import ensure_vendor_path
 
 
 _FIELD_LABELS = {
@@ -150,9 +150,7 @@ def validate_config_data(data: Any) -> None:
     """Validate a merged JavSP config with the embedded project's own model."""
     if not isinstance(data, dict):
         raise ValueError("配置文件最外层应按“配置项: 内容”填写，不能填写列表或单个值")
-    vendor_path = str(VENDOR_DIR)
-    if vendor_path not in sys.path:
-        sys.path.insert(0, vendor_path)
+    ensure_vendor_path()
     try:
         from javsp.config import Cfg
         from pydantic import ValidationError
