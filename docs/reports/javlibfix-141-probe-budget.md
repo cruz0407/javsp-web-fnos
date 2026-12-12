@@ -92,12 +92,13 @@ NAS 上的 `data/crawlers/javlibfix.py` 保持原样。若要让它像内置版�
   - 结果：147 passed，11 subtests passed。
 - `cd frontend && npm run typecheck && npm test && npm run build`
   - 结果：typecheck 通过；92 项前端测试通过；生产构建通过。
+- `gh workflow run docker-fnos.yml --ref cruz0407/javsp-javlibfix-breaker`，运行 `48948251401`，同 SHA `f71a35bdb3c85d2f19ee8c44723cb105461e9c7a` 成功；镜像 `javsp-web-fnos:verify` 大小 538,421,693 字节。
 - 受控 HTTP：慢成功、预算不足、明确请求超时、403 挑战、无结果、并发单探、重启、旧耗时污染均有测试覆盖。
 - 真实慢请求：修补副本探活 145.4 秒成功；工作台任务 224.8 秒成功。
 
 ## 缺口
 
 - 真实站点仍可能出现 FlareSolverr 60 秒挑战超时或双入口传输截断；本次通过重试和镜像兜底成功，未绕过人工验证。NAS 上的 Chromium/noVNC 人工验证入口保留。
-- 当前环境没有 Docker CLI（`docker`、`podman`、`nerdctl` 均不可用），未执行同 SHA 镜像构建。
+- 本地没有 Docker CLI；已用 GitHub Actions 同 SHA 构建、冒烟和容器内测试通过，未在本地重复构建。
 - 未修改 NAS 配置、生产熔断、影片文件；未部署。
 - 前端只做了类型检查、单元测试和构建，未做真实浏览器截图验证。
