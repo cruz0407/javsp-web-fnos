@@ -302,6 +302,8 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
 
 def info_summary(movie: Movie, all_info: Dict[str, MovieInfo], artwork=None):
     """汇总多个来源的在线数据生成最终数据"""
+    from javsp.stills_select import normalize_urls
+
     final_info = MovieInfo(movie)
     field_sources = {}
     ########## 部分字段配置了专门的选取逻辑，先处理这些字段 ##########
@@ -320,6 +322,7 @@ def info_summary(movie: Movie, all_info: Dict[str, MovieInfo], artwork=None):
     # 按照优先级取出各个爬虫获取到的信息
     attrs = [i for i in dir(final_info) if not i.startswith('_')]
     covers, big_covers, preview_pics = [], [], []
+    preview_pic_groups = []
 
     def append_unique_urls(target, incoming):
         from javsp.artwork_validation import candidate_url
@@ -350,6 +353,9 @@ def info_summary(movie: Movie, all_info: Dict[str, MovieInfo], artwork=None):
                 append_unique_urls(preview_pics, incoming)
                 if len(preview_pics) > before:
                     absorbed.append(attr)
+                group_urls = normalize_urls(incoming)
+                if group_urls:
+                    preview_pic_groups.append({'source': name, 'urls': group_urls})
             elif attr == 'uncensored':
                 if (current is None) and (incoming is not None):
                     setattr(final_info, attr, incoming)
@@ -392,6 +398,7 @@ def info_summary(movie: Movie, all_info: Dict[str, MovieInfo], artwork=None):
     setattr(final_info, 'covers', covers)
     setattr(final_info, 'big_covers', big_covers)
     setattr(final_info, 'preview_pics', preview_pics)
+    setattr(final_info, 'preview_pic_groups', preview_pic_groups)
     # 对cover和big_cover赋值，避免后续检查必须字段时出错
     if covers:
         final_info.cover = covers[0]
@@ -719,19 +726,28 @@ def RunNormalMode(all_movies, backfill=None):
 
     def fetch_stills(info, directory, transaction, artwork):
         from javsp.artwork_validation import StillDuplicates, valid_artwork
+        from javsp.stills_select import rank_groups
 
         if not Cfg().summarizer.extra_fanarts.enabled:
             return 0
         inner_bar.set_description('下载剧照')
         seen = StillDuplicates()
-        originals = info.preview_pics or []
+        # Download one source group only.  The flat preview list mixes the same
+        # stills from several crawlers, so it must not decide the download order.
+        groups = rank_groups(getattr(info, 'preview_pic_groups', None) or [])
+        if not groups:
+            groups = rank_groups([{'urls': info.preview_pics or []}])
+        originals = list(groups[0]['urls']) if groups else []
         gallery = Path(directory) / 'extrafanart'
         existing = {index for index in range(len(originals)) if valid_artwork(gallery / f'{index}.png')}
         for index in sorted(existing):
             seen.add(gallery / f'{index}.png')
+        from_artwork = False
         if not originals and artwork is not None and not any(
                 valid_artwork(path) for path in gallery.glob('*') if path.is_file()):
             originals = list(artwork.urls('stills'))
+            groups = [{'source': 'AVMOO', 'urls': originals}]
+            from_artwork = True
         history = list(originals)
         total = len(originals)
         done = 0
@@ -777,8 +793,14 @@ def RunNormalMode(all_movies, backfill=None):
                 missing.append((index, error))
             elif error == '':
                 event(index, 'duplicate')
-        fallback = iter(artwork.urls('stills') if missing and artwork is not None else ())
+        def fallback_stills():
+            for group in groups[1:]:
+                yield from group['urls']
+            if artwork is not None and not from_artwork:
+                yield from artwork.urls('stills')
+
         for index, error in missing:
+            fallback = fallback_stills()
             for url in fallback:
                 if url in tried:
                     continue
@@ -935,6 +957,7 @@ def RunNormalMode(all_movies, backfill=None):
 
                     cover_urls = public_images(cover_urls, plugin_stage)
                     stills = public_images(stills, plugin_stage)
+                groups = list(getattr(movie.info, 'preview_pic_groups', None) or [])
                 fanart_source = None
                 try:
                     from javsp.fanart_select import describe
@@ -947,7 +970,7 @@ def RunNormalMode(all_movies, backfill=None):
                 except (OSError, ValueError):
                     fanart_source = None
                 progress_event('image_sources', cover_urls=cover_urls, preview_pics=stills,
-                               fanart_source=fanart_source)
+                               preview_pic_groups=groups, fanart_source=fanart_source)
 
             publish_image_sources()
 

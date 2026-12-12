@@ -178,7 +178,8 @@ class CoverProgressTests(unittest.TestCase):
                 tx.commit()
             self.assertTrue(Path(movie.fanart_file).is_file())
 
-    def run_scraper(self, folder, extension, poster_error=False, move_files=False, preview_pics=None, manual_fanart=False):
+    def run_scraper(self, folder, extension, poster_error=False, move_files=False, preview_pics=None, manual_fanart=False,
+                    preview_pic_groups=None, stills_fetcher=None):
         from javsp.datatype import Movie
         (folder / 'TEST-001.mp4').write_bytes(b'video')
         if manual_fanart:
@@ -190,6 +191,7 @@ class CoverProgressTests(unittest.TestCase):
                                plot='示例简介', score='8.1', duration=118, genre_norm=['剧情', '海边'],
                                big_covers=[], covers=['https://example.test/cover'], preview_pics=[], cover=None)
         info.preview_pics = preview_pics or []
+        info.preview_pic_groups = preview_pic_groups or []
         movie = SimpleNamespace(files=[str(folder / 'TEST-001.mp4')], dvdid='TEST-001', cid=None,
                                 data_src='normal', info=info, save_dir=str(folder),
                                 fanart_file=str(folder / 'fanart.jpg'), poster_file=str(folder / 'poster.jpg'),
@@ -230,7 +232,15 @@ class CoverProgressTests(unittest.TestCase):
                          download_cover=download_cover, process_poster=process_poster, write_nfo=Mock())
         from javsp.web.base import download
         from javsp.image import valid_pic, get_pic_size
-        namespace.update(download=download, valid_pic=valid_pic, get_pic_size=get_pic_size,
+        self.stills_calls = []
+
+        def download_still(url, destination, **kwargs):
+            self.stills_calls.append(url)
+            if stills_fetcher is not None:
+                return stills_fetcher(url, destination, **kwargs)
+            return download(url, destination, **kwargs)
+
+        namespace.update(download=download_still, valid_pic=valid_pic, get_pic_size=get_pic_size,
                          get_fmt_size=lambda *args: 'test', time=SimpleNamespace(sleep=lambda _: None,
                          strftime=lambda *args: '', gmtime=lambda *args: None))
         tree = ast.parse((ROOT / 'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
@@ -289,8 +299,11 @@ class CoverProgressTests(unittest.TestCase):
 
     def test_placeholder_samples_emit_failures_without_success_count(self):
         fixture = ROOT / 'tests/fixtures/dmm-now-printing.jpg'
-        with tempfile.TemporaryDirectory() as temporary:
-            events = self.run_scraper(Path(temporary), '.png', preview_pics=[str(fixture), str(fixture)])
+        with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryDirectory() as sources:
+            first, second = Path(sources) / 'first.jpg', Path(sources) / 'second.jpg'
+            first.write_bytes(fixture.read_bytes())
+            second.write_bytes(fixture.read_bytes())
+            events = self.run_scraper(Path(temporary), '.png', preview_pics=[str(first), str(second)])
             self.assertEqual(list(Path(temporary).glob('extrafanart/*')), [])
         images = [event for stage, event in events if stage == 'images' and event.get('kind') == 'fanart']
         self.assertEqual([event['current'] for event in images if event.get('status') == 'failed'], [1, 2])
@@ -309,6 +322,133 @@ class CoverProgressTests(unittest.TestCase):
             folder = Path(temporary)
             self.run_scraper(folder, '.png', preview_pics=list(map(str, (first, second, recompressed, distinct))))
             self.assertEqual(len(list(folder.glob('extrafanart/*'))), 2)
+
+    def make_stills(self, folder, *specs):
+        paths = []
+        for name, size, color in specs:
+            path = Path(folder) / name
+            Image.new('RGB', size, color).save(path, format='JPEG')
+            paths.append(str(path))
+        return paths
+
+    def test_crawler_group_with_most_usable_stills_downloads_alone(self):
+        with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryDirectory() as sources:
+            first = self.make_stills(sources, ('a1.jpg', (32, 48), 'red'), ('a2.jpg', (32, 48), 'red'))
+            second = self.make_stills(sources, ('b1.jpg', (32, 48), 'blue'), ('b2.jpg', (33, 48), 'green'),
+                                      ('b3.jpg', (34, 48), 'yellow'))
+            folder = Path(temporary)
+            events = self.run_scraper(folder, '.png', preview_pics=first + second, preview_pic_groups=[
+                {'source': 'first', 'urls': first}, {'source': 'second', 'urls': second}])
+            self.assertEqual(self.stills_calls, second)
+            self.assertEqual(len(list((folder / 'extrafanart').glob('*'))), 3)
+            downloading = [event for stage, event in events
+                           if stage == 'images' and event.get('kind') == 'fanart' and event.get('status') == 'downloading']
+            self.assertEqual(len(downloading), 3)
+
+    def test_equal_group_sizes_keep_crawler_priority(self):
+        with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryDirectory() as sources:
+            first = self.make_stills(sources, ('a1.jpg', (32, 48), 'red'), ('a2.jpg', (32, 48), 'red'))
+            second = self.make_stills(sources, ('b1.jpg', (32, 48), 'blue'), ('b2.jpg', (33, 48), 'green'))
+            self.run_scraper(Path(temporary), '.png', preview_pics=first + second, preview_pic_groups=[
+                {'source': 'first', 'urls': first}, {'source': 'second', 'urls': second}])
+            self.assertEqual(self.stills_calls, first)
+
+    def test_group_url_deduplication_changes_the_ranking(self):
+        with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryDirectory() as sources:
+            first = self.make_stills(sources, ('a1.jpg', (32, 48), 'red'))
+            second = self.make_stills(sources, ('b1.jpg', (32, 48), 'blue'), ('b2.jpg', (33, 48), 'green'))
+            self.run_scraper(Path(temporary), '.png', preview_pics=first + second, preview_pic_groups=[
+                {'source': 'first', 'urls': [first[0], first[0]]}, {'source': 'second', 'urls': second}])
+            self.assertEqual(self.stills_calls, second)
+
+    def test_partial_group_failure_fills_only_the_gap(self):
+        with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryDirectory() as sources:
+            broken = str(Path(sources) / 'missing.jpg')
+            first = self.make_stills(sources, ('a1.jpg', (32, 48), 'red'))
+            second = self.make_stills(sources, ('b1.jpg', (32, 48), 'blue'), ('b2.jpg', (33, 48), 'green'))
+            folder = Path(temporary)
+            self.run_scraper(folder, '.png', preview_pics=first + [broken] + second, preview_pic_groups=[
+                {'source': 'first', 'urls': [first[0], broken]}, {'source': 'second', 'urls': second}])
+            self.assertEqual(self.stills_calls, [first[0], broken, second[0]])
+            self.assertEqual(len(list((folder / 'extrafanart').glob('*'))), 2)
+
+    def test_unusable_group_switches_to_the_next_source(self):
+        with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryDirectory() as sources:
+            broken = [str(Path(sources) / name) for name in ('missing1.jpg', 'missing2.jpg')]
+            second = self.make_stills(sources, ('b1.jpg', (32, 48), 'blue'), ('b2.jpg', (33, 48), 'green'))
+            folder = Path(temporary)
+            self.run_scraper(folder, '.png', preview_pics=broken + second, preview_pic_groups=[
+                {'source': 'first', 'urls': broken}, {'source': 'second', 'urls': second}])
+            self.assertEqual(self.stills_calls, broken + second)
+            self.assertEqual(len(list((folder / 'extrafanart').glob('*'))), 2)
+
+    def test_fpre_251_record_downloads_only_the_largest_source_group(self):
+        import hashlib
+        bus = [f'https://awsimgsrc.dmm.co.jp/pics_dig/digital/video/fpre00251/fpre00251jp-{index}.jpg'
+               for index in range(1, 21)]
+        raw_javdb = ['https://c0.jdbstatic.com/covers/zn/ZN8vWP.jpg'] + [
+            f'https://c0.jdbstatic.com/samples/zn/ZN8vWP_l_{index}.jpg' for index in range(21)]
+        javdb = [url for url in raw_javdb if '/covers/' not in url and '_l_0.' not in url]
+        library = [f'https://pics.dmm.co.jp/digital/video/fpre00251/fpre00251jp-{index}.jpg'
+                   for index in range(1, 21)]
+        groups = [{'source': 'jabusfix', 'urls': bus}, {'source': 'javdbfix', 'urls': javdb},
+                  {'source': 'javlibfix', 'urls': library}]
+        flat = bus + raw_javdb + library
+        self.assertEqual((len(flat), [len(group['urls']) for group in groups]), (62, [20, 20, 20]))
+
+        def fetch(url, destination, **kwargs):
+            digest = hashlib.sha256(url.encode()).digest()
+            Path(destination).parent.mkdir(parents=True, exist_ok=True)
+            Image.new('RGB', (32, 48), tuple(digest[:3])).save(destination, format='PNG')
+            kwargs['accept'](destination)
+            return {'total': 1}
+
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            events = self.run_scraper(folder, '.png', preview_pics=flat, preview_pic_groups=groups,
+                                      stills_fetcher=fetch)
+            self.assertEqual(self.stills_calls, bus)
+            self.assertEqual(len(list((folder / 'extrafanart').glob('*'))), 20)
+        totals = {event.get('total') for stage, event in events
+                  if stage == 'images' and event.get('kind') == 'fanart'}
+        self.assertEqual(totals, {20})
+        import json
+        record = {}
+        for stage, event in events:
+            tasks._capture_task_artwork_event(record, 'JAVSP_PROGRESS ' + json.dumps(event | {'stage': stage}))
+        self.assertEqual(len(record['image_sources']['preview_pics']), 20)
+        self.assertEqual([len(group['urls']) for group in record['image_sources']['preview_pic_groups']],
+                         [20, 20, 20])
+
+    def test_image_source_groups_survive_progress_capture(self):
+        import json
+        event = {'stage': 'image_sources', 'cover_urls': [], 'preview_pics': ['https://example.test/a.jpg', 'https://example.test/b.jpg'],
+                 'preview_pic_groups': [{'source': 'source_a', 'urls': ['https://example.test/a.jpg', 'https://example.test/b.jpg']},
+                                        {'source': 'source_b', 'urls': []}]}
+        line = 'JAVSP_PROGRESS ' + json.dumps(event)
+        record = {}
+        self.assertTrue(tasks._capture_task_artwork_event(record, line))
+        self.assertEqual(record['image_sources']['preview_pic_groups'],
+                         [{'source': 'source_a', 'urls': ['https://example.test/a.jpg', 'https://example.test/b.jpg']}])
+        self.assertEqual(tasks._task_progress(record, [])['image_sources']['preview_pic_groups'],
+                         record['image_sources']['preview_pic_groups'])
+        self.assertEqual(tasks._progress_from_logs([line])['image_sources']['preview_pic_groups'],
+                         record['image_sources']['preview_pic_groups'])
+
+    def test_duplicate_within_the_chosen_group_never_scans_another_source(self):
+        with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryDirectory() as sources:
+            first = self.make_stills(sources, ('a1.jpg', (32, 48), 'red'))
+            copy = Path(sources) / 'a2.jpg'
+            copy.write_bytes(Path(first[0]).read_bytes())
+            second = self.make_stills(sources, ('b1.jpg', (32, 48), 'blue'), ('b2.jpg', (33, 48), 'green'))
+            folder = Path(temporary)
+            events = self.run_scraper(folder, '.png', preview_pics=first + [str(copy)] + second, preview_pic_groups=[
+                {'source': 'first', 'urls': first + [str(copy)]}, {'source': 'second', 'urls': second}])
+            self.assertEqual(self.stills_calls, first + [str(copy)])
+            self.assertEqual(len(list((folder / 'extrafanart').glob('*'))), 1)
+            duplicates = [event['current'] for stage, event in events
+                          if stage == 'images' and event.get('kind') == 'fanart' and event.get('status') == 'duplicate']
+            self.assertEqual(duplicates, [2])
 
 
 if __name__ == '__main__':

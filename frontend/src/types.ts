@@ -69,6 +69,7 @@ export type Task = {
     metadata?: Metadata; output?: { save_dir?: string }; images?: ArtworkProgress;
     image_sources?: {
       cover_urls?: string[]; preview_pics?: string[];
+      preview_pic_groups?: { source?: string; urls?: string[] }[];
       fanart_source?: { url?: string; width?: number; height?: number; ratio?: number; sha12?: string;
         kind?: string; manual?: boolean; preferred?: boolean; standard?: boolean; accepted?: boolean;
         insufficient?: boolean; nonstandard?: boolean; reason?: string } | null;
