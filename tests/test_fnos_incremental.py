@@ -813,6 +813,67 @@ class IncrementalSyncTests(unittest.TestCase):
         self.assertEqual((summary["found"], summary["updated"]), (1, 1))
         self.assertEqual(self.titles()["guid-dir"], "仅目录条目")
 
+    # ---------- 片库识别：含点完整同名 ----------
+
+    def add_dotted_versions(self) -> tuple[Path, Path]:
+        folder = self.media / "ABC-123"
+        folder.mkdir()
+        (folder / "ABC-123.mp4").write_bytes(b"plain")
+        (folder / "ABC-123.1080p.mp4").write_bytes(b"multi-dot")
+        nfo = folder / "ABC-123.1080p.nfo"
+        nfo.write_text(NFO.replace("ABC-000", "ABC-123"), encoding="utf-8")
+        self.add_item_row("guid-plain", "/host/ABC-123/ABC-123.mp4", "旧 plain")
+        self.add_item_row("guid-multi", "/host/ABC-123/ABC-123.1080p.mp4", "旧 multi")
+        return folder, nfo
+
+    def test_dotted_stem_writes_the_full_name_version_under_reversed_listdir(self):
+        folder, _ = self.add_dotted_versions()
+        real_listdir = os.listdir
+
+        def reversed_listdir(path):
+            return list(reversed(real_listdir(path)))
+
+        with patch("javsp_web.fnos_bridge.runner.os.listdir", side_effect=reversed_listdir):
+            summary = run_once(self.settings, lambda _: None, mode="full")
+
+        self.assertEqual((summary["updated"], summary["skipped"]), (1, 0))
+        titles = self.titles()
+        self.assertEqual(titles["guid-multi"], "测试标题")
+        self.assertEqual(titles["guid-plain"], "旧 plain")
+        self.assertEqual(self.only_entry()["video_path"],
+                         str((folder / "ABC-123.1080p.mp4").absolute()))
+
+    def test_state_signature_and_representative_ignore_directory_order(self):
+        folder, nfo = self.add_dotted_versions()
+        ext = self.settings.media_exts
+        expected_video = str((folder / "ABC-123.1080p.mp4").absolute())
+        expected_signature = sync_state.signature(str(nfo), ext)
+        real_iterdir = Path.iterdir
+
+        def reversed_iterdir(entry):
+            return iter(list(reversed(list(real_iterdir(entry)))))
+
+        with patch.object(Path, "iterdir", autospec=True, side_effect=reversed_iterdir):
+            self.assertEqual(sync_state.signature(str(nfo), ext), expected_signature)
+            self.assertEqual(sync_state._video_for_nfo(str(nfo), ext), expected_video)
+
+    def test_movie_nfo_between_dotted_versions_is_ambiguous(self):
+        folder = self.media / "ambiguous-dotted"
+        folder.mkdir()
+        (folder / "ABC-123.mp4").write_bytes(b"plain")
+        (folder / "ABC-123.1080p.mp4").write_bytes(b"multi-dot")
+        self.write_nfo(folder, "movie.nfo", "通用资料", "ABC-123")
+        self.add_item_row("guid-plain", "/host/ambiguous-dotted/ABC-123.mp4", "旧 plain")
+        self.add_item_row("guid-multi", "/host/ambiguous-dotted/ABC-123.1080p.mp4", "旧 multi")
+
+        summary = run_once(self.settings, lambda _: None, mode="full")
+
+        self.assertEqual((summary["updated"], summary["skipped"]), (0, 1))
+        self.assertIn("多部影片", summary["results"][0]["detail"])
+        self.assertEqual(self.titles(),
+                         {"guid-plain": "旧 plain", "guid-multi": "旧 multi"})
+        self.assertEqual(self.only_entry()["video_path"], "")
+
 
 if __name__ == "__main__":
     unittest.main()
