@@ -199,6 +199,9 @@ class Phase:
             counts.update(_counts)
             if process is not None:
                 rss.append(process.memory_info().rss - base_rss)
+            if self.stats and before is not None:
+                after = self.stats()
+                cache.update({key: after.get(key, 0) - before.get(key, 0) for key in after})
         wall.sort()
         cpu.sort()
         return {
@@ -215,7 +218,7 @@ class Phase:
             'os_stat_per_call': round(counts['os.stat'] / self.iterations, 2),
             'scandir_per_call': round(counts['scandir'] / self.iterations, 2),
             'open_per_call': round(counts['open'] / self.iterations, 2),
-            **_({key: round(value / self.iterations, 2) for key, value in cache.items()} if cache else {}),
+            **({key: round(value / self.iterations, 2) for key, value in cache.items()} if cache else {}),
         }
 
 
@@ -416,6 +419,8 @@ def measure(size, iterations, clients):
             api['scenarios']['hot_full'] = Phase('hot_full', lambda: client.get(route), hot, stats).run()
             api['scenarios']['hot_304'] = Phase('hot_304', lambda: client.get(
                 route, headers={'If-None-Match': etag}), hot, stats).run()
+            api['scenarios']['hot_full']['bytes'] = len(client.get(route).content)
+            api['scenarios']['hot_304']['bytes'] = len(client.get(route, headers={'If-None-Match': etag}).content)
 
             # External file change: a new film record appears, the next request must show it.
             added = []
@@ -474,7 +479,9 @@ def measure(size, iterations, clients):
                 storage.save_path_mappings(mappings)
                 cached = client.get(route)
                 cached.raise_for_status()
-                library.clear_collection_cache()
+                clear = getattr(library, 'clear_collection_cache', None)
+                if clear:
+                    clear()
                 fresh = client.get(route)
                 fresh.raise_for_status()
                 rotations.append(cached.content == fresh.content)
