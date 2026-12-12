@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { activeTask, useApi } from '../query';
-import type { TaskList } from '../types';
+import { taskUrl } from '../api';
+import type { Task, TaskList } from '../types';
 import { Button, Failure, Header, State, SyncPanel, stateLabel, taskRoute } from '../ui';
 import { workbenchSnapshot } from '../features/scrape/model';
 import { OrganizeForm } from '../organize/OrganizeForm';
 import { TaskInspector } from '../organize/TaskInspector';
 import { CoverEditor } from '../organize/CoverEditor';
+import { coverEditorAvailable } from '../organize/cover-scope';
 
 function Records({ selected }: { selected?: string }) {
   const [offset, setOffset] = useState(0);
@@ -23,6 +25,11 @@ function Records({ selected }: { selected?: string }) {
         <Button disabled={data.offset + data.limit >= data.total} onClick={() => setOffset(data.offset + data.limit)}>下一页</Button></div>}
     </>}
   </section>;
+}
+
+function TaskCoverEditor({ id }: { id: string }) {
+  const task = useApi<Task>(taskUrl(id));
+  return coverEditorAvailable(task.data) ? <CoverEditor key={id} taskId={id} /> : null;
 }
 
 export default function Organize({ taskView = false }: { taskView?: boolean }) {
@@ -43,6 +50,6 @@ export default function Organize({ taskView = false }: { taskView?: boolean }) {
     {state?.submission && <p className="notice" role="status">{state.submission}</p>}
     {code && !taskView && <p className="notice">待整理影片：<strong>{code}</strong>。请填写对应的源文件路径。</p>}
     <div className="organize-layout"><div>{taskView && id ? <TaskInspector key={id} id={id} /> : <OrganizeForm id={id} />}</div>
-      <aside><Records selected={taskView ? id : undefined} /><SyncPanel />{taskView && id && <CoverEditor key={id} taskId={id} />}</aside></div>
+      <aside><Records selected={taskView ? id : undefined} /><SyncPanel />{taskView && id && <TaskCoverEditor key={id} id={id} />}</aside></div>
   </>;
 }
