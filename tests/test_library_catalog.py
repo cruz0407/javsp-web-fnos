@@ -556,5 +556,156 @@ class GfriendsTests(unittest.TestCase):
         self.assertEqual(len(result[0]['id']), 16)
 
 
+class LibraryAddedTimeTests(unittest.TestCase):
+    """First entry is durable: later tasks may update metadata but never the order."""
+    setUp = test_task_store.TaskStoreTests.setUp
+
+    def film(self, task_id, number, when, *, task_type=None, folder=None, file_name=None):
+        folder = Path(folder or self.folder / number)
+        folder.mkdir(parents=True, exist_ok=True)
+        video = folder / (file_name or f'{number}.mp4')
+        video.touch()
+        record = {
+            'id': task_id, 'status': 'succeeded', 'created_at': when, 'finished_at': when,
+            'input_directory': str(video), 'file_name': video.name, 'size_bytes': 1,
+            'file_organizer': {'organized_files': [str(video)]},
+            'log_tail': ['JAVSP_PROGRESS ' + json.dumps({'stage': 'metadata', 'title': number, 'dvdid': number}),
+                         'JAVSP_PROGRESS ' + json.dumps({'stage': 'output', 'save_dir': str(folder)})],
+        }
+        if task_type:
+            record['task_type'] = task_type
+        return record
+
+    def wall(self, **kwargs):
+        from types import SimpleNamespace
+
+        with patch.object(library.media, 'catalog_movies', return_value=([], [])), \
+             patch.object(library.media, 'list_path_mappings', return_value=[]), \
+             patch('javsp_web.fnos_bridge.manager.manager.settings',
+                   return_value=SimpleNamespace(media_dirs=[str(self.folder)])):
+            return library.overview_page(24, 0, [], **kwargs)
+
+    def order(self, **kwargs):
+        return [item['id'] for item in self.wall(**kwargs)['items']]
+
+    def test_rescrape_preview_copy_plot_edit_cleanup_and_index_keep_entry_order(self):
+        from javsp_web import task_store
+
+        task_store.upsert(self.film('a', 'ABC-001', '2026-01-01T10:00:00+08:00'))
+        task_store.upsert(self.film('b', 'ABC-002', '2026-01-02T10:00:00+08:00'))
+        first = self.wall()['items']
+        self.assertEqual([item['id'] for item in first], ['b', 'a'])
+        self.assertEqual({item['id']: item['added_at'] for item in first},
+                         {'a': '2026-01-01T10:00:00+08:00', 'b': '2026-01-02T10:00:00+08:00'})
+
+        # Re-scrape, preview and copy of A, then a manual plot edit.
+        task_store.upsert(self.film('a2', 'ABC-001', '2026-01-03T10:00:00+08:00'))
+        task_store.upsert(self.film('a-preview', 'ABC-001', '2026-01-04T10:00:00+08:00', task_type='preview'))
+        task_store.upsert(self.film('a-copy', 'ABC-001', '2026-01-05T10:00:00+08:00', task_type='copy'))
+        self.assertTrue(task_store.update_catalog_copy('a2', {'plot': '手工简介'}))
+        page = self.wall()
+        self.assertEqual([item['id'] for item in page['items']], ['b', 'a2'])
+        merged = page['items'][1]
+        self.assertEqual(merged['added_at'], '2026-01-01T10:00:00+08:00')
+        self.assertEqual(set(merged['task_ids']), {'a', 'a2', 'a-preview', 'a-copy'})
+        self.assertNotEqual(merged['updated_at'], merged['added_at'])
+
+        # A genuinely new film still sorts first.
+        task_store.upsert(self.film('c', 'ABC-003', '2026-01-06T10:00:00+08:00'))
+        self.assertEqual(self.order(), ['c', 'b', 'a2'])
+
+        # Clearing task history and rebuilding the index keep entry times and order.
+        storage.save_tasks([])
+        self.assertEqual(self.order(), ['c', 'b', 'a2'])
+        task_store.repair_catalog()
+        self.assertEqual(self.order(), ['c', 'b', 'a2'])
+        folder = self.folder / 'ABC-002'
+        video = folder / 'ABC-002.mp4'
+        task_store.catalog_discovery({'id': 'indexed-b', 'status': 'succeeded', 'input_directory': str(video),
+                                      'input_files': [str(video)],
+                                      'progress': {'metadata': {'dvdid': 'ABC-002'},
+                                                   'output': {'save_dir': str(folder)}, 'images': {}}})
+        page = self.wall()
+        self.assertEqual([item['id'] for item in page['items']], ['c', 'b', 'a2'])
+        self.assertEqual(page['items'][1]['added_at'], '2026-01-02T10:00:00+08:00')
+
+    def test_same_number_on_different_files_keeps_separate_entry_times(self):
+        from javsp_web import task_store
+
+        folder = self.folder / 'ABC-009'
+        task_store.upsert(self.film('first', 'ABC-009', '2026-02-01T10:00:00+08:00', folder=folder,
+                                    file_name='ABC-009.mp4'))
+        task_store.upsert(self.film('second', 'ABC-009', '2026-02-02T10:00:00+08:00', folder=folder,
+                                    file_name='ABC-009-cd2.mp4'))
+        page = self.wall()
+        self.assertEqual(page['total'], 2)
+        self.assertEqual(sorted(item['added_at'] for item in page['items']),
+                         ['2026-02-01T10:00:00+08:00', '2026-02-02T10:00:00+08:00'])
+
+    def test_migration_recovers_successful_records_and_never_guesses_task_creation(self):
+        from javsp_web import task_store
+
+        task_store.upsert(self.film('a', 'ABC-001', '2026-01-01T10:00:00+08:00'))
+        task_store.upsert(self.film('b', 'ABC-002', '2026-01-02T10:00:00+08:00'))
+        folder = self.folder / 'ABC-003'
+        folder.mkdir(parents=True, exist_ok=True)
+        video = folder / 'ABC-003.mp4'
+        video.touch()
+        task_store.catalog_discovery({'id': 'indexed-c', 'status': 'succeeded', 'input_directory': str(video),
+                                      'input_files': [str(video)],
+                                      'progress': {'output': {'save_dir': str(folder)}}})
+        with task_store.connection() as db:
+            # Restore the pre-fix database shape: durable records without entry state.
+            db.execute('DELETE FROM film_added')
+            db.execute("DELETE FROM task_store_meta WHERE key='film_added_v1'")
+            for row in db.execute('SELECT id,summary FROM library_films').fetchall():
+                summary = json.loads(row['summary'])
+                summary.pop('added_at', None)
+                db.execute('UPDATE library_films SET summary=? WHERE id=?',
+                           (json.dumps(summary, ensure_ascii=False), row['id']))
+            counts = task_store.migrate_film_added(db)
+            self.assertEqual((counts['groups'], counts['recovered'], counts['unrecovered']), (3, 2, 1))
+            self.assertEqual(task_store.migrate_film_added(db), counts)
+            stored = dict(db.execute('SELECT film_key,added_at FROM film_added'))
+            self.assertTrue(any(value for value in stored.values()))
+            self.assertEqual(sum(1 for value in stored.values() if not value), 1)
+        page = self.wall()
+        self.assertEqual([item['id'] for item in page['items']], ['b', 'a', 'indexed-c'])
+        self.assertEqual(page['items'][-1]['added_at'], '')
+        with task_store.connection() as db:
+            self.assertEqual(task_store.rollback_film_added(db), 2)
+            self.assertEqual(db.execute('SELECT count(*) FROM film_added').fetchone()[0], 0)
+            self.assertNotIn('added_at', json.loads(db.execute(
+                "SELECT summary FROM library_films WHERE id='a'").fetchone()[0]))
+
+    def test_overview_api_returns_entry_and_update_times(self):
+        from types import SimpleNamespace
+
+        from fastapi.testclient import TestClient
+        from javsp_web import task_store
+
+        task_store.upsert(self.film('a', 'ABC-001', '2026-01-01T10:00:00+08:00'))
+        task_store.upsert(self.film('b', 'ABC-002', '2026-01-02T10:00:00+08:00'))
+        with patch('threading.Thread.start'):
+            from javsp_web import server
+        self.enterContext(patch.dict(server.app.dependency_overrides,
+                                     {server.current_user: lambda: {'username': 'test', 'role': 'admin'}}))
+        self.enterContext(patch.object(server, 'overview_libraries', return_value=[]))
+        client = TestClient(server.app)
+        self.addCleanup(client.close)
+        with patch.object(library.media, 'catalog_movies', return_value=([], [])), \
+             patch.object(library.media, 'list_path_mappings', return_value=[]), \
+             patch('javsp_web.fnos_bridge.manager.manager.settings',
+                   return_value=SimpleNamespace(media_dirs=[str(self.folder)])):
+            result = client.get('/api/tasks', params={'view': 'overview', 'sort': 'added_at',
+                                                      'direction': 'desc', 'limit': 24}).json()
+            legacy = client.get('/api/tasks', params={'view': 'overview', 'sort': 'created_at',
+                                                      'direction': 'desc', 'limit': 24}).json()
+        self.assertEqual([item['id'] for item in result['items']], ['b', 'a'])
+        self.assertEqual(result['items'][1]['added_at'], '2026-01-01T10:00:00+08:00')
+        self.assertIn('updated_at', result['items'][1])
+        self.assertEqual([item['id'] for item in legacy['items']], ['b', 'a'])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -135,7 +135,7 @@ async function verify(browser, live, empty, size, viewport) {
         tailFinished.resolve();
       } else if (offset === 12 && offsets.filter(([value]) => value === 12).length === 1) {
         await route.abort('failed');
-      } else if (params.get('sort') === 'created_at' && !params.has('query') && !params.has('group')) {
+      } else if (params.get('sort') === 'added_at' && !params.has('query') && !params.has('group')) {
         const response = await route.fetch();
         const json = await response.json();
         if (offset === 0) firstItem = json.items[0];

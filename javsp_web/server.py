@@ -1606,17 +1606,20 @@ def tasks(request: Request, limit: int | None = Query(default=None, ge=1, le=500
           view: Literal['all', 'manual', 'overview'] = 'all', query: str = '',
           field: Literal['all', 'path', 'title', 'dvdid', 'actress'] = 'all', status: str = '',
           size_min: float | None = Query(default=None, ge=0), size_max: float | None = Query(default=None, ge=0),
-          date_from: str = '', date_to: str = '', sort: Literal['created_at', 'publish_date'] = 'created_at',
+          date_from: str = '', date_to: str = '', sort: Literal['created_at', 'added_at', 'updated_at', 'publish_date'] = 'created_at',
           direction: Literal['asc', 'desc'] = 'desc', group_by: Literal['', 'library', 'actress', 'producer', 'year', 'series'] = '',
           group: str = Query(default='', max_length=500),
           collection: Literal['', 'collection', 'not_collection', 'unjudged'] = '',
           _: dict = Depends(current_user)) -> Response:
     if view == 'overview':
+        # created_at is the pre-fix name for the entry sort; it now means first entry.
         return _etag_json(request, film_library.overview_page(limit or 24, offset, overview_libraries(),
-            group_by=group_by, group=group, query=query, sort=sort, direction=direction, collection=collection))
+            group_by=group_by, group=group, query=query, sort='added_at' if sort == 'created_at' else sort,
+            direction=direction, collection=collection))
     result = list_task_summaries(limit, offset, view=view, query=query, field=field, status=status,
                                size_min=size_min, size_max=size_max, date_from=date_from,
-                               date_to=date_to, sort=sort, direction=direction)
+                               date_to=date_to, sort='publish_date' if sort == 'publish_date' else 'created_at',
+                               direction=direction)
     if isinstance(result, dict):
         collection_judge.enrich_items(result.get('items') or [])
     else:
@@ -1711,9 +1714,11 @@ def _film_detail(task_id: str) -> dict | None:
     if task_id.startswith('media-'):
         item = catalog_task(task_id)
     else:
-        from .task_store import catalog_detail
+        from .task_store import catalog_added_at, catalog_detail
 
         item = get_task(task_id) or catalog_detail(task_id)
+        if item is not None:
+            item.setdefault('added_at', catalog_added_at(task_id))
     return collection_judge.enrich_item(item) if item else None
 
 

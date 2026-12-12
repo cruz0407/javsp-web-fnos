@@ -280,7 +280,8 @@ def _movie_summary(server, library, item):
     key = hashlib.sha256((str(server['id']) + ':' + str(item['Id'])).encode()).hexdigest()[:24]
     return {'id': 'media-' + key, 'name': title, 'title': title, 'file_name': path.rsplit('/', 1)[-1] or title,
             'input_directory': path, 'status': 'succeeded', 'source': 'media', 'task_type': 'media',
-            'created_at': item.get('DateCreated') or '', 'updated_at': item.get('DateLastSaved') or '',
+            'created_at': item.get('DateCreated') or '', 'added_at': item.get('DateCreated') or '',
+            'updated_at': item.get('DateLastSaved') or '',
             'preset_name': server.get('name', '') + ' · ' + library['name'],
             'cover_count': int(bool((item.get('ImageTags') or {}).get('Primary'))),
             'fanart_count': len(item.get('BackdropImageTags') or []), 'log_entries': [], 'log_tail': [],

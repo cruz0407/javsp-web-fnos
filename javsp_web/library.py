@@ -5,8 +5,31 @@ from pathlib import Path
 from . import media, task_store
 from .scrape_status import VIDEO_EXTENSIONS
 from .series_prefix import series_prefix
+from .timeutils import timestamp
 from .avatars import avatar_directory
-_AUXILIARY_TASK_TYPES = {'copy', 'artwork_repair'}
+# Records that never represent a film on their own and never set its entry order.
+_AUXILIARY_TASK_TYPES = {'copy', 'preview', 'artwork_repair'}
+
+
+def _record_time(item):
+    for name in ('finished_at', 'updated_at', 'created_at'):
+        value = timestamp(item.get(name))
+        if value is not None:
+            return value
+    return None
+
+
+def _merge_times(target, item):
+    """Keep the first entry across versions while tracking the latest update."""
+    added = [value for value in (target.get('added_at'), item.get('added_at')) if value]
+    if added:
+        target['added_at'] = min(added, key=lambda value: timestamp(value) or float('inf'))
+    first = [value for value in (target.get('_first_at'), _record_time(item)) if value is not None]
+    if first:
+        target['_first_at'] = min(first)
+    updated = [value for value in (target.get('updated_at'), item.get('updated_at')) if value]
+    if updated:
+        target['updated_at'] = max(updated, key=lambda value: timestamp(value) or float('-inf'))
 
 
 def studio_prefix(identifier):
@@ -94,6 +117,7 @@ def _film_mergeable(first, second, mappings, same_folder=False):
 
 def _merge_film(target, item):
     _merge_keys(target, item)
+    _merge_times(target, item)
     target['task_ids'] = list(dict.fromkeys([*(target.get('task_ids') or []), *(item.get('task_ids') or []), item['id']]))
     paths = list(dict.fromkeys((target.get('_video_paths') or []) + (item.get('_video_paths') or [])))
     if paths:
@@ -173,6 +197,7 @@ def _local_collection(local, mappings):
     items, aliases = [], {}
     for members in groups.values():
         representative = members[0]
+        _merge_times(representative, representative)
         for member in members[1:]:
             _merge_film(representative, member)
         representative['task_ids'] = list(dict.fromkeys([*(representative.get('task_ids') or []),
@@ -230,6 +255,7 @@ def _merge_remote(items, aliases, remote, mappings):
         else:
             occupied[slot] = ref.get('item_id')
         _merge_keys(target, movie)
+        _merge_times(target, movie)
         for key in movie_files:
             seen_files[key] = target
         if all(remote_key):
@@ -282,6 +308,8 @@ def _collection(libraries):
     for item in items:
         item.pop('_video_paths', None)
         item.pop('_original_paths', None)
+        item.setdefault('added_at', '')
+        item.setdefault('updated_at', '')
     return items, metrics, errors
 
 
@@ -337,8 +365,24 @@ def overview_page(limit, offset, libraries, group_by='', group='', query='', sor
         needle = query.casefold()
         items = [item for item in items if needle in ' '.join(str(value) for value in [
             item.get('input_directory'), item.get('title'), item.get('progress', {}).get('metadata')]).casefold()]
-    items.sort(key=lambda item: str(item.get('progress', {}).get('metadata', {}).get('publish_date') or '') if sort == 'publish_date'
-               else str(item.get('created_at') or ''), reverse=direction != 'asc')
+    if sort == 'publish_date':
+        items.sort(key=lambda item: str(item.get('progress', {}).get('metadata', {}).get('publish_date') or ''),
+                   reverse=direction != 'asc')
+    else:
+        # Entry order is the persisted first library record; a re-scrape only
+        # updates metadata. Undated histories keep a stable, evidence-based order
+        # after every dated film instead of following the newest task.
+        descending = direction != 'asc'
+
+        def order(item):
+            recorded = timestamp(item.get('added_at')) if sort != 'updated_at' else timestamp(item.get('updated_at'))
+            known = recorded is not None
+            stamp = recorded if known else (item.get('_first_at') if sort != 'updated_at' else None)
+            if stamp is None:
+                return (2, 0.0, str(item.get('id') or ''))
+            return (0 if known else 1, -stamp if descending else stamp, str(item.get('id') or ''))
+
+        items.sort(key=order)
     # A collection filter needs every candidate judged; the unfiltered path judges
     # only the visible page so a large remote library stays a single cheap read.
     from .collection import enrich_items
@@ -348,6 +392,8 @@ def overview_page(limit, offset, libraries, group_by='', group='', query='', sor
     total = len(items)
     offset = min(offset, max(0, ((total - 1) // limit) * limit))
     page = items[offset:offset + limit]
+    for item in page:
+        item.pop('_first_at', None)
     if not collection:
         enrich_items(page)
     return {'items': page, 'total': total, 'limit': limit, 'offset': offset, 'metrics': metrics, 'warnings': errors,

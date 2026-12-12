@@ -50,7 +50,7 @@ export type AttemptSummary = {
 
 export type Task = {
   id: string; status: string; task_type?: string; name?: string; title?: string; file_name?: string;
-  source?: string; created_at?: string; batch_id?: string;
+  source?: string; created_at?: string; added_at?: string; batch_id?: string;
   updated_at?: string; finished_at?: string; cover_count?: number; fanart_count?: number;
   input_directory?: string; input_files?: string[]; preset_id?: string; preset_name?: string;
   library_id?: string;
