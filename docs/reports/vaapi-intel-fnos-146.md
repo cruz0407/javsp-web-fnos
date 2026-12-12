@@ -89,7 +89,7 @@ image/name/restart/memory/cpu/env/cmd/port/mount，未知字段被忽略），�
 - 其余（Env 29 项、5 个 bind、8090/8091、`always`、bridge、json-file 100m×5、Cmd、WorkingDir）逐项保留
 - 原容器停止后改名为 `javsp-web-fnos-beforevaapi146` 留作回滚，未删除
 
-回滚：
+回滚容器已改为 `restart=no`，避免宿主重启时与应用抢占 8090/8091。回滚：
 
 ```sh
 docker stop javsp-web-fnos
@@ -178,7 +178,12 @@ GPU 侧：`-hwaccel_output_format vaapi` + `hwdownload` 可正常出图（只有
 - `/` 登录页 200，`/api/tasks` 仍 401（鉴权未被绕过）。
 - 挂载全部就位：`/video` 84 个条目、`/trim/db`、`/trim/img`、`/certs`（只读）、`/app/data`。
 - `docker restart` 后设备仍在（`/dev/dri/renderD128` 可 `open`），`status()` 依旧
-  `auto → vaapi`，重启策略 `always`；容器配置已持久化在 Docker，宿主重启后自动带设备启动。
+  `auto → vaapi`（verify 500.9 ms、真实抽帧成功），重启策略 `always`；容器配置已持久化在
+  Docker，宿主重启后自动带设备启动。
+- 注意（镜像既有行为，与本次改动无关）：`docker restart` 若把 Xvfb 强杀而留下
+  `/tmp/.X99-lock`，重启后的 Xvfb 会报 `Server is already active for display 99` 并退出，
+  noVNC/x11vnc 随之不可用。本次遇到并已处理：`rm -f /tmp/.X99-lock /tmp/.X11-unix/X99` 后再
+  restart，Xvfb（pid 768）与 x11vnc 已正常运行。
 - FNOS 侧（`trim-cli docker container ls`）可见
   `javsp-web-fnos  ghcr.io/...:sha-1be2261-vaapi146  running`。
 
