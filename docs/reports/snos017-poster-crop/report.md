@@ -156,16 +156,65 @@ PYTHON="$(which python)" NEXT_SCREENSHOTS=docs/reports/snos017-poster-crop/scree
 - `image_sources.fanart_source.url` 更新为 JavDB 主封面；
 - 若存在人工封面 marker，则只更新 fanart，poster 字节不变（单测覆盖）。
 
-## PR / main / Docker
+## PR / main / Docker / 生产
 
-- 返工分支：`fix/snos017-poster-crop`，最终代码 `b1ea5fddeb2944c6b9a2d416b4c0f19796b28767`。
-- PR #3 已合并：merge commit `90a27e44c6188f23820d4d675ebacce46c0be29d`。
+- 返工代码：`b1ea5fddeb2944c6b9a2d416b4c0f19796b28767`。
+- PR #3 合并：`90a27e44c6188f23820d4d675ebacce46c0be29d`。
 - 分支 Docker：run `48973617002` 在 `b1ea5fd` 上 success。
-- main Docker：run `48974472881` 在 `90a27e44` 上 success；推送
-  `ghcr.io/cruz0407/javsp-web-fnos:sha-90a27e4` 与 `latest`，
-  manifest digest `sha256:fca75dc15e4ecc5927dc293aaf19fd177bde168169a98cb5a5b8ba44b9557cd7`。
-- 生产当前仍为 `sha-ed6742d`（上一轮记录，未切换）；本报告不声称生产已更新。
+- main Docker：run `48974472881`（`90a27e44`）与 `48975949149`（文档 `f74cf4e`）均 success。
+- 镜像：
+  - `ghcr.io/cruz0407/javsp-web-fnos:sha-90a27e4`，digest
+    `sha256:fca75dc15e4ecc5927dc293aaf19fd177bde168169a98cb5a5b8ba44b9557cd7`
+  - 生产最终 `sha-f74cf4e`，ImageID `sha256:88e8d8efaf83…`，digest
+    `sha256:5729f9dd4e3227d05902653575da52ee6fd9f8c1ab259cf445545f6fb6b9e34f`；
+    revision `f74cf4e`，代码包含 `b1ea5fd`。
 
+### 生产切换
+
+- 切换前：容器 `javsp-web-fnos`，镜像 `sha-ed6742d`，ImageID `sha256:049af2e38bdf…`，
+  digest `sha256:f8380372d1ad…`。
+- 备份：`/vol1/1000/javsp/backup-20261212-poster/data`（51 MB）；切换前 inspect
+  `docs/reports/snos017-poster-crop/prod/container-before-20261212-poster.json`。
+- 使用 `trim-cli --host 192.168.5.250 --tls-insecure`：
+  `docker image pull` 成功后 `image inspect` 核对 digest；通过 `docker request
+  appcgi.dockermgr.composeBuild` 重建 Compose 项目，保留：
+  - `/dev/dri/renderD128`、`/dev/fuse`
+  - 5 个 bind（`/app/data`、`/video`、`/trim/db`、`/trim/img`、`/certs:ro`）
+  - 8090/8091、bridge 网络 `javsp-web-fnos_default`、29 项环境变量
+- 切换后 inspect：`docs/reports/snos017-poster-crop/prod/container-after-20261212-poster.json`。
+- 无需登录接口：`/health` 200（HTTP/HTTPS）、`/` 200、`/next` 200、`/classic` 200、
+  `/assets/next/app.js` 200、`/api/auth/me` 401。
+
+### SNOS-017 重试与落盘
+
+用同镜像的一次性后台容器调用生产 `_retry_task_images` + 横版主图保存（不依赖 GUI）：
+
+- source 更新为 JavDB `https://c0.jdbstatic.com/covers/yx/yxd6zX.jpg`，800×438，
+  sha12 `57e7621a4ca2`。
+- `fanart.jpg` 落盘 **800×438**，sha12 `57e7621a4ca2`。
+- `poster.jpg` 落盘 **378×438**，sha12 `487772689f06`。
+- marker `source=fanart`、`source_width=800`、`source_height=438`、`width=378`、`height=438`；
+  原 359×538 海报备份为 `poster.original.jpg`（sha12 `4ffe5e5c1985`）。
+- 重试日志：`docs/reports/snos017-poster-crop/prod/retry-snos-20261212.log`。
+
+### 回滚
+
+1. 把 `/vol1/1000/javsp/compose-smart-plan/docker-compose.yml` 的 image 改回
+   `ghcr.io/cruz0407/javsp-web-fnos:sha-ed6742d`；
+2. `trim-cli --host 192.168.5.250 --tls-insecure docker request
+   appcgi.dockermgr.composeBuild --json '{"project_name":"javsp-web-fnos"}' --yes`；
+3. 如需恢复数据，先停容器，把 `/vol1/1000/javsp/backup-20261212-poster/data`
+   覆盖回 `/vol1/1000/javsp/data`，再启动。
+4. 旧容器 inspect 在 `container-before-20261212-poster.json`。
+
+## 未验证项
+
+- 生产 UI 未登录，未直接点按详情页；落盘文件尺寸/哈希与隔离同代码 Playwright
+  截图共同作为证据（`real-snos017-378-detail.png` 等）。
+- 影片库/详情小缩略图仍受既有 CSS `aspect-ratio` 容器影响（详情 2:3、库卡 7:10），
+  但落盘 poster 实际是 378×438；未改全局卡片比例。
+- 生产当前镜像为 `sha-f74cf4e`（main 文档提交构建，代码同 `b1ea5fd`），不是
+  `sha-90a27e4`；两者代码一致，digest 已分别记录。
 ## 未验证 / 部署阻塞
 
 - 生产切换**未完成**：本机无 SSH/Docker CLI；NAS 的 fnOS Web 需要登录，Chrome 的 fnOS
