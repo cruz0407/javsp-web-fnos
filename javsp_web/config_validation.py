@@ -5,6 +5,7 @@ from typing import Any
 
 import yaml
 
+from .config_merge import merge_config as _merge
 from .storage import VENDOR_DIR, read_config
 
 
@@ -114,16 +115,6 @@ def yaml_error_message(error: yaml.YAMLError, section: str | None = None) -> str
     mark = getattr(error, "problem_mark", None) or getattr(error, "context_mark", None)
     location = f"（第 {mark.line + 1} 行，第 {mark.column + 1} 列）" if mark is not None else ""
     return f"{prefix}YAML 格式错误{location}，请检查缩进、冒号、括号和特殊字符。"
-
-
-def _merge(base: dict, override: dict) -> dict:
-    result = dict(base)
-    for key, value in override.items():
-        if isinstance(value, dict) and isinstance(result.get(key), dict):
-            result[key] = _merge(result[key], value)
-        else:
-            result[key] = value
-    return result
 
 
 def migrate_translation_engines(config: dict) -> dict:
