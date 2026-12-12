@@ -115,6 +115,7 @@ class Phase:
             'p95_ms': round(wall[min(len(wall) - 1, int(round(0.95 * (len(wall) - 1))))], 2),
             'min_ms': round(wall[0], 2), 'max_ms': round(wall[-1], 2),
             'cpu_mean_ms': round(statistics.mean(cpu), 2),
+            'samples_ms': [round(value, 1) for value in wall],
             'rss_delta_median_kb': round(statistics.median(rss) / 1024, 1) if rss else None,
             'sql_per_call': round(counts['sql'] / self.iterations, 1),
             'scandir_per_call': round(counts['scandir'] / self.iterations, 1),
@@ -226,11 +227,15 @@ def measure(films, directories, stills, iterations):
         return Inspector(config, include_active=False, stat_cache=dict(video_stats),
                          media_records=media_index.records_for([Path(p) for paths in groups for p in paths]),
                          legacy_records=media_index.legacy_evidence_for([Path(p) for paths in groups for p in paths]),
-                         candidate_records=candidate_records, candidate_identities=candidate_identities)
+                         candidate_records=candidate_records, candidate_identities=candidate_identities,
+                         batch_validations=True, batch_index=True)
 
     def classify(cached):
         scan = inspector()
-        return [scan.classify_group(paths, cached=cached, learn=True) for paths in groups]
+        decisions = [scan.classify_group(paths, cached=cached, learn=True) for paths in groups]
+        scan.flush_index()
+        scan.flush_validations()
+        return decisions
 
     def clear_scan_cache():
         with media_index.connection() as db:
@@ -264,7 +269,7 @@ def measure(films, directories, stills, iterations):
                 'discover': Phase('discover', lambda: _groups(tasks, config, roots), iterations).run(),
                 'plan_scan': Phase('plan_scan', plan, max(3, iterations // 2)).run(),
                 'steady_scan': Phase('steady_scan', lambda: classify(True), iterations).run(),
-                'changed_scan': Phase('changed_scan', changed, max(2, iterations // 3)).run(),
+                'changed_scan': Phase('changed_scan', changed, max(3, iterations // 2)).run(),
                 'full_check': Phase('full_check', lambda: classify(False), max(2, iterations // 3)).run(),
             },
         }
@@ -286,6 +291,8 @@ def environment():
 
 
 def compare(baseline, candidate):
+    baseline = baseline.get('phases') and baseline or baseline['runs'][0]
+    candidate = candidate.get('phases') and candidate or candidate['runs'][0]
     lines = ['| phase | before p50/p95 ms | after p50/p95 ms | delta p50 | SQL before/after | scandir before/after | stat before/after | open before/after |',
              '| --- | --- | --- | --- | --- | --- | --- | --- |']
     for name, before in baseline['phases'].items():

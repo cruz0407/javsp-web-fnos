@@ -53,6 +53,7 @@ def main():
             raise RuntimeError(f'refusing to benchmark outside the temporary directory: {storage.DATA_DIR}')
         video = fixture(args.fixtures)
         output = work / 'film'
+        output.mkdir(parents=True, exist_ok=True)
         task = {'id': 'fc2-bench', 'status': 'succeeded', 'task_type': 'scrape',
                 'input_directory': str(video), 'input_files': [str(video)],
                 'progress': {'metadata': {'dvdid': 'FC2-1234567', 'title': 'bench'}, 'output': {'save_dir': str(output)}}}
@@ -96,9 +97,9 @@ def main():
         try:
             gallery = output / 'extrafanart'
             for _ in range(args.repeats):
-                for item in gallery.glob('*.jpg') if gallery.is_dir() else []:
+                for item in list(gallery.glob('fc2local-*')) + list(gallery.glob('*.tmp')):
                     item.unlink(missing_ok=True)
-                (gallery / 'manifest.json').unlink(missing_ok=True)
+                (gallery / '.fc2-local-stills.json').unlink(missing_ok=True)
                 stats.update(launches=0, wall=0.0, cpu=0.0)
                 base = parent.cpu_times()
                 started = time.perf_counter()
@@ -106,7 +107,7 @@ def main():
                                                log=lambda _message: None)
                 wall = (time.perf_counter() - started) * 1000
                 after = parent.cpu_times()
-                names = sorted(path.name for path in gallery.glob('*.jpg'))
+                names = sorted(path.name for path in gallery.glob('fc2local-*.jpg'))
                 digests = [hashlib.sha256((gallery / name).read_bytes()).hexdigest()[:16] for name in names]
                 report['runs'].append({'wall_ms': round(wall, 1),
                                        'ffmpeg_wall_ms': round(stats['wall'] * 1000, 1),
