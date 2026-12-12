@@ -136,6 +136,47 @@ async function artworkHashes(fixture, folder) {
     assert.ok(layout.right.left > layout.left.right - 1, 'desktop uses two columns');
     assert.ok(Math.abs(layout.left.top - layout.right.top) < 2, 'columns start together');
 
+    // Old hashes and tab deep links land on one workspace or its single-purpose pages.
+    const scrapeNav = page.getByRole('navigation', { name: '刮削模块' });
+    await page.goto(`${live.url}/next#/health`);
+    await page.waitForURL(/#\/scrape\?tab=health$/);
+    await page.getByRole('heading', { name: '渠道健康', exact: true }).waitFor();
+    assert.equal(await scrapeNav.getByRole('link', { name: '渠道健康', exact: true }).getAttribute('aria-current'), 'page');
+    await shot(page, 'desktop-20-tab-health');
+
+    await page.goto(`${live.url}/next#/scrape?tab=tasks`);
+    await page.getByRole('heading', { name: '新建刮削', exact: true }).waitFor();
+    assert.equal(await scrapeNav.getByRole('link', { name: '工作台', exact: true }).getAttribute('aria-current'), 'page');
+
+    // The code deep link from subscriptions only pre-fills the notice, never a task.
+    await page.goto(`${live.url}/next#/organize?code=DEMO-001`);
+    await page.getByText('待整理影片：').waitFor();
+    assert.match(await page.locator('main').innerText(), /待整理影片：\s*DEMO-001/);
+    assert.equal(await page.getByLabel('源路径').inputValue(), '');
+    assert.equal(await page.getByRole('button', { name: '智能刮削', exact: true }).isDisabled(), true);
+    await shot(page, 'desktop-21-code-prefill');
+
+    await page.goto(`${live.url}/next#/scrape?code=DEMO-001`);
+    await page.getByText('待整理影片：').waitFor();
+    assert.match(await page.locator('main').innerText(), /待整理影片：\s*DEMO-001/);
+
+    // An operator reaches the same tab URL but only the admin gate renders.
+    await page.route('**/api/auth/me', route => route.fulfill({ json: {
+      username: 'preview-admin', display_name: '预览受限', role: 'operator',
+    } }));
+    await page.goto(`${live.url}/next#/scrape?tab=automation`);
+    await page.reload();
+    await page.getByRole('heading', { name: '权限不足', exact: true }).waitFor();
+    assert.match(await page.locator('main').innerText(), /只有管理员可以维护定时同步。/);
+    assert.equal(await page.getByLabel('源路径').count(), 0, 'operator gate replaces the workspace');
+    assert.equal(await scrapeNav.getByRole('link', { name: '资料来源', exact: true }).count(), 0, 'operator sees no crawler link');
+    await shot(page, 'desktop-22-operator-gate');
+    await page.unroute('**/api/auth/me');
+
+    await page.goto(`${live.url}/next#/scrape`);
+    await page.reload();
+    await page.getByRole('heading', { name: '新建刮削', exact: true }).waitFor();
+
     // Task cards are the only entry; the detail page owns logs and results.
     const scanRow = page.locator('.scrape-tasks > li').first();
     assert.equal(await page.getByRole('button', { name: '日志', exact: true }).count(), 0, 'task cards have no log button');
@@ -151,6 +192,9 @@ async function artworkHashes(fixture, folder) {
 
     // Scan detail page: no poster column, wide facts, all per-file decisions.
     const fixtureScan = page.locator('.scrape-tasks > li[data-task-id="preview-scan"]');
+    let scanCoverRequests = 0;
+    const countScanCovers = request => { if (request.url().includes('/api/tasks/preview-scan/cover')) scanCoverRequests += 1; };
+    page.on('request', countScanCovers);
     await fixtureScan.locator('a.scrape-task-entry').click({ position: { x: 20, y: 18 } });
     await page.waitForURL(/#\/task\/preview-scan$/);
     await page.getByRole('link', { name: '返回整理与刮削', exact: true }).waitFor();
@@ -158,6 +202,9 @@ async function artworkHashes(fixture, folder) {
     assert.equal(await scanDetail.locator('.task-cover').count(), 0, 'scan detail has no poster column');
     assert.match(await scanDetail.locator('.facts').innerText(), /源路径[\s\S]*发现视频[\s\S]*创建子任务/);
     assert.match(await scanDetail.innerText(), /扫描判断[\s\S]*DEMO-DETAIL-bulk-080\.mp4/);
+    await page.waitForTimeout(300);
+    page.off('request', countScanCovers);
+    assert.equal(scanCoverRequests, 0, 'scan detail never requests a cover');
     await shot(page, 'desktop-05-scan-detail');
     await page.getByRole('link', { name: '返回整理与刮削', exact: true }).click();
     await page.waitForURL(/#\/scrape$/);
@@ -408,6 +455,13 @@ async function artworkHashes(fixture, folder) {
     await page.getByLabel('源路径').waitFor();
     assert.equal(await page.getByLabel('源路径').inputValue(), desktopSource);
 
+    // A long source path stays inside the form at desktop width.
+    const longSource = `D:/media/${'very-long-directory-name/'.repeat(6)}待整理影片合集`;
+    await page.getByLabel('源路径').fill(longSource);
+    assert.equal(await page.getByLabel('源路径').inputValue(), longSource);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 1440, 'long path never widens the desktop page');
+    await shot(page, 'desktop-23-long-path');
+
     // Empty path and missing presets disable both scrape modes.
     await page.getByLabel('源路径').fill('');
     assert.equal(await page.getByRole('button', { name: '智能刮削', exact: true }).isDisabled(), true);
@@ -474,6 +528,107 @@ async function artworkHashes(fixture, folder) {
     await page.getByRole('navigation', { name: '刮削模块' }).getByRole('link', { name: '工作台', exact: true }).click();
     await page.getByRole('heading', { name: '整理与刮削', exact: true }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 1440);
+
+    // Keyboard: Tab reaches the card overlay link, shows the accent ring and Enter opens it.
+    let keyboardFocused = false;
+    for (let attempt = 0; attempt < 60 && !keyboardFocused; attempt++) {
+      await page.keyboard.press('Tab');
+      keyboardFocused = await page.evaluate(() => document.activeElement?.classList.contains('scrape-task-entry') ?? false);
+    }
+    assert.equal(keyboardFocused, true, 'Tab reaches a task card link');
+    const focusRing = await page.evaluate(() => {
+      const style = getComputedStyle(document.activeElement);
+      return `${style.outlineStyle} ${style.outlineWidth}`;
+    });
+    assert.equal(focusRing, 'solid 2px', 'focused task card draws the accent ring');
+    await shot(page, 'desktop-24-keyboard-focus');
+    await page.keyboard.press('Enter');
+    await page.waitForURL(/#\/task\//);
+    await page.getByRole('link', { name: '返回整理与刮削', exact: true }).waitFor();
+    await page.getByRole('link', { name: '返回整理与刮削', exact: true }).click();
+    await page.waitForURL(/#\/scrape$/);
+    await page.locator('.scrape-tasks > li').first().waitFor();
+
+    // Polling stops while the tab is hidden and resumes with one refetch.
+    let listPolls = 0;
+    const countListPolls = request => {
+      const url = new URL(request.url());
+      if (url.pathname === '/api/tasks' && url.searchParams.get('view') === 'all') listPolls += 1;
+    };
+    page.on('request', countListPolls);
+    await page.waitForTimeout(500);
+    listPolls = 0;
+    await page.waitForTimeout(3000);
+    assert.ok(listPolls >= 1, 'visible workbench polls while a task runs');
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForTimeout(500);
+    listPolls = 0;
+    await page.waitForTimeout(3000);
+    assert.equal(listPolls, 0, 'a hidden tab stops the task poll');
+    await page.evaluate(() => {
+      delete document.visibilityState;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    let resumed = false;
+    for (let attempt = 0; attempt < 30 && !resumed; attempt++) {
+      resumed = listPolls > 0;
+      if (!resumed) await page.waitForTimeout(100);
+    }
+    page.off('request', countListPolls);
+    assert.equal(resumed, true, 'returning to the tab refetches once');
+
+    // An empty page keeps the workspace metrics and shows the empty state.
+    await page.route('**/api/tasks?view=all*', route => route.fulfill({ json: {
+      items: [], total: 0, limit: 12, offset: 0,
+      metrics: { total: 0, running: 0, executing: 0, queued: 0, failed: 0, succeeded: 0, cancelled: 0 },
+    } }));
+    await page.reload();
+    await page.getByRole('heading', { name: '暂无刮削任务', exact: true }).waitFor();
+    assert.equal(await page.locator('.scrape-tasks > li').count(), 0);
+    assert.match(await page.locator('.scrape-metrics').innerText(), /0[\s\S]*0/);
+    await shot(page, 'desktop-25-empty-list');
+    await page.unroute('**/api/tasks?view=all*');
+
+    // Select all 39 matching rows across pages, uncheck one, retry exactly 38.
+    const bulkItems = Array.from({ length: 12 }, (_, index) => ({
+      id: `bulk-${String(index + 1).padStart(2, '0')}`, task_type: 'scrape', status: 'failed', source: 'manual',
+      name: `批量任务 ${String(index + 1).padStart(2, '0')}`,
+    }));
+    const bulkSelection = Array.from({ length: 39 }, (_, index) => ({
+      id: `bulk-${String(index + 1).padStart(2, '0')}`, status: 'failed', retryable: true, clearable: true,
+    }));
+    await page.route('**/api/tasks?view=all*', route => route.fulfill({ json: {
+      items: bulkItems, total: 39, limit: 12, offset: 0,
+      metrics: { total: 39, running: 0, executing: 0, queued: 0, failed: 39, succeeded: 0, cancelled: 0 },
+    } }));
+    await page.route('**/api/tasks/selection?*', route => route.fulfill({ json: { items: bulkSelection, total: 39 } }));
+    let retriedIds = [];
+    await page.route('**/api/tasks/retry-batch', async route => {
+      retriedIds = route.request().postDataJSON().ids;
+      await route.fulfill({ status: 202, json: {
+        tasks: retriedIds.map(id => ({ id: `retry-${id}`, status: 'queued' })), count: retriedIds.length, skipped: [],
+      } });
+    });
+    await page.reload();
+    await page.getByRole('button', { name: '全选筛选结果（39）', exact: true }).click();
+    await page.getByText('已选择当前筛选结果中的 39 条任务。').waitFor();
+    await page.getByRole('checkbox', { name: '选择任务 批量任务 01', exact: true }).uncheck();
+    await page.waitForFunction(() => document.querySelector('.scrape-selection b')?.textContent === '38');
+    await page.getByRole('button', { name: '批量重试（38）', exact: true }).click();
+    await page.getByRole('button', { name: '确认批量重试', exact: true }).click();
+    await page.getByText('批量重试完成：成功 38 条、跳过 0 条、失败 0 条。').waitFor();
+    assert.equal(retriedIds.length, 38, 'one unchecked row drops out of the cross-page selection');
+    assert.ok(!retriedIds.includes('bulk-01'));
+    await shot(page, 'desktop-26-selection-38');
+    await page.unroute('**/api/tasks?view=all*');
+    await page.unroute('**/api/tasks/selection?*');
+    await page.unroute('**/api/tasks/retry-batch');
+    await page.reload();
+    await page.getByRole('heading', { name: '整理与刮削', exact: true }).waitFor();
+
     await page.goto(`${live.url}/next#/film/preview-classic`);
     await page.locator('.film-detail').waitFor();
     await page.waitForFunction(() => document.querySelectorAll('.film-detail-stills .still').length === 9);
@@ -609,6 +764,11 @@ async function artworkHashes(fixture, folder) {
     await mobile.getByRole('heading', { name: '整理与刮削', exact: true }).waitFor();
     await mobile.getByLabel('源路径').waitFor();
     assert.equal(await mobile.getByLabel('源路径').inputValue(), mobileSource);
+    const mobileLongSource = `D:/media/${'very-long-directory-name/'.repeat(6)}待整理影片合集`;
+    await mobile.getByLabel('源路径').fill(mobileLongSource);
+    assert.equal(await mobile.getByLabel('源路径').inputValue(), mobileLongSource);
+    assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth) <= 390, 'long path never widens the mobile page');
+    await shot(mobile, 'mobile-20-long-path');
     await mobile.goto(`${live.url}/next#/film/preview-classic`);
     await mobile.locator('.film-detail').waitFor();
     await mobile.waitForFunction(() => document.querySelectorAll('.film-detail-stills .still').length === 9);
@@ -617,6 +777,43 @@ async function artworkHashes(fixture, folder) {
     await shot(mobile, 'mobile-13-film-detail-stills');
     await mobile.close();
     console.log('mobile: stack order, workspace and detail overflow passed');
+
+    // 320px: the same workspace and detail keep the dark theme, privacy blur and no overflow.
+    const narrow = await browser.newPage({ viewport: { width: 320, height: 800 } });
+    narrow.setDefaultTimeout(12000);
+    await narrow.goto(`${live.url}/next#/scrape`);
+    await login(narrow);
+    const theme = await narrow.evaluate(() => ({
+      scheme: getComputedStyle(document.documentElement).colorScheme,
+      background: getComputedStyle(document.documentElement).backgroundColor,
+    }));
+    assert.equal(theme.scheme, 'dark');
+    assert.equal(theme.background, 'rgb(35, 34, 34)');
+    assert.ok(await narrow.evaluate(() => document.documentElement.scrollWidth) <= 320, '320 workspace overflow');
+    await shot(narrow, 'narrow-01-workbench');
+    const narrowSource = `D:/media/${'very-long-directory-name/'.repeat(6)}待整理影片合集`;
+    await narrow.getByLabel('源路径').fill(narrowSource);
+    assert.equal(await narrow.getByLabel('源路径').inputValue(), narrowSource);
+    assert.ok(await narrow.evaluate(() => document.documentElement.scrollWidth) <= 320, '320 long path overflow');
+    await shot(narrow, 'narrow-02-long-path');
+    await narrow.getByLabel('搜索任务').fill('海岸放映室');
+    await narrow.getByLabel('搜索任务').press('Enter');
+    await narrow.locator('.scrape-tasks > li').first().locator('a.scrape-task-entry').click({ position: { x: 20, y: 18 } });
+    await narrow.waitForURL(/#\/task\/preview-classic$/);
+    await narrow.getByRole('link', { name: '返回整理与刮削', exact: true }).waitFor();
+    await decoded(narrow, narrow.locator('.task-detail .task-cover img'));
+    await narrow.getByRole('switch', { name: '隐私模式' }).check();
+    assert.match(await narrow.locator('.task-detail .task-cover img').evaluate(element => getComputedStyle(element).filter), /blur\(18px\)/);
+    assert.ok(await narrow.evaluate(() => document.documentElement.scrollWidth) <= 320, '320 detail overflow');
+    await shot(narrow, 'narrow-03-detail-privacy');
+    await narrow.getByRole('switch', { name: '隐私模式' }).uncheck();
+    await narrow.reload();
+    await narrow.getByRole('heading', { name: '整理任务', exact: true }).waitFor();
+    await decoded(narrow, narrow.locator('.task-detail .task-cover img'));
+    assert.equal(await narrow.locator('.task-detail .task-cover img').evaluate(element => getComputedStyle(element).filter), 'none');
+    assert.ok(await narrow.evaluate(() => document.documentElement.scrollWidth) <= 320, '320 detail reload overflow');
+    await narrow.close();
+    console.log('320: dark theme, long path, privacy and overflow passed');
   } finally {
     await browser.close();
     live.stop();
