@@ -6,6 +6,7 @@ Invoked by :mod:`javsp_web.source_health`.  The process uses the same crawler
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -45,35 +46,64 @@ def main() -> None:
     parser.add_argument('--source', required=True)
     parser.add_argument('--sample')
     parser.add_argument('--timeout', type=float, default=20.0)
+    parser.add_argument('--deadline', type=float)
     args, _ = parser.parse_known_args()
     source = str(args.source).strip()
     sample = (args.sample or SAMPLE_BY_SOURCE.get(source, DEFAULT_SAMPLE)).strip()
+    budget = float(args.deadline or args.timeout or 20.0)
     _ensure_vendor_path()
 
-    started = time.perf_counter()
+    started = time.monotonic()
     status = 'other'
     reason = ''
     status_code = 0
+    stage = 'config'
+    request_timeout_ms = 0
+    service_wait_ms = 0
+    module_path = ''
+    module_sha256 = ''
     try:
         from javsp.config import Cfg
 
-        Cfg()
+        config = Cfg()
+        network = getattr(config, 'network', None)
+        timeout = getattr(network, 'timeout', None)
+        if timeout is not None and hasattr(timeout, 'total_seconds'):
+            request_timeout_ms = int(float(timeout.total_seconds()) * 1000)
+        if getattr(network, 'flaresolverr_enabled', False) is True:
+            try:
+                service_wait_ms = int(getattr(network, 'flaresolverr_timeout', 60) or 0) * 1000
+            except (TypeError, ValueError):
+                service_wait_ms = 0
         from javsp.crawler_sources import custom_directory, custom_paths, load_crawler
         from javsp.datatype import MovieInfo
+        from javsp.network_budget import network_deadline
         from javsp.web.health import classify_exception, sanitize_reason
 
         try:
             module = load_crawler(source, custom_paths(custom_directory()).get(source))
         except (ImportError, ModuleNotFoundError) as exc:
             status = 'source_defunct'
+            stage = 'module_load'
             reason = sanitize_reason(f'无法加载渠道模块: {type(exc).__name__}: {exc}')
         else:
-            movie = MovieInfo(cid=sample) if source in CID_SOURCES else MovieInfo(sample)
+            module_path = str(getattr(module, '__file__', '') or '')
             try:
-                module.parse_data(movie)
+                module_sha256 = hashlib.sha256(Path(module_path).read_bytes()).hexdigest()
+            except OSError:
+                module_sha256 = ''
+            movie = MovieInfo(cid=sample) if source in CID_SOURCES else MovieInfo(sample)
+            budget_started = time.monotonic()
+            stage = 'parse'
+            try:
+                # Match a real scrape: the same network deadline bounds every
+                # request the crawler makes, including solver fallback waits.
+                with network_deadline(budget):
+                    module.parse_data(movie)
                 title = str(getattr(movie, 'title', '') or '').strip()
                 if title and title.upper() != sample.upper():
                     status = 'ok'
+                    stage = 'done'
                 else:
                     status = 'invalid_response'
                     reason = '未解析出有效标题（可能是壳页/跳转页）'
@@ -83,16 +113,31 @@ def main() -> None:
                 response = getattr(exc, 'response', None)
                 code = getattr(response, 'status_code', 0)
                 status_code = code if isinstance(code, int) else 0
+                stage = 'budget' if time.monotonic() - budget_started >= budget - 0.05 else 'crawl'
+                # A request killed by our own probe deadline says nothing about
+                # the channel.  The parent must not turn that into a failure.
+                if stage == 'budget' and status not in {'ok', 'not_found', 'invalid_response', 'duplicate'}:
+                    status = 'inconclusive'
+                    reason = sanitize_reason(
+                        f'探活预算 {int(budget)} 秒已用尽，未判定渠道状态: '
+                        f'{type(exc).__name__}: {exc}')
     except BaseException as exc:  # noqa: BLE001 - config/import failure is still reported
-        status = 'other'
-        reason = f'{type(exc).__name__}: {exc}'
+        status = 'inconclusive'
+        stage = 'config'
+        reason = f'探活配置加载失败，未判定渠道状态: {type(exc).__name__}: {exc}'
     _emit({
         'status': status,
         'reason': reason,
         'status_code': status_code,
+        'stage': stage,
         'source': source,
         'sample': sample,
-        'elapsed_ms': int((time.perf_counter() - started) * 1000),
+        'module_path': module_path,
+        'module_sha256': module_sha256,
+        'request_timeout_ms': request_timeout_ms,
+        'service_wait_ms': service_wait_ms,
+        'elapsed_ms': int((time.monotonic() - started) * 1000),
+        'budget_ms': int(budget * 1000),
     })
 
 

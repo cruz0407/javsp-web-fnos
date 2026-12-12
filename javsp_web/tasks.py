@@ -2615,11 +2615,16 @@ def _run_task(task: dict) -> None:
     # Circuit-breaker skips are decided here (the Web process owns health state)
     # and applied at the crawler boundary without changing any source adapter.
     skipped_sources = source_health.skipped_sources()
+    skipped_reasons = source_health.skip_details()
     env["JAVSP_WEB_SKIP_SOURCES"] = json.dumps(skipped_sources)
+    env["JAVSP_WEB_SKIP_REASONS"] = json.dumps(skipped_reasons, ensure_ascii=False)
     env["JAVSP_WEB_SKIP_FILE"] = str(source_health.skip_file())
     if skipped_sources:
         _logs.setdefault(task["id"], []).append(
-            "渠道熔断/不可用，本次跳过: " + ", ".join(skipped_sources)
+            "渠道熔断/不可用，本次跳过: " + "；".join(
+                f'{name}（{skipped_reasons.get(name) or "状态未判定"}）'
+                for name in skipped_sources
+            )
         )
     # Per-process capability: workers can request only their own manual session.
     from .browser_manager import manager as browser_manager

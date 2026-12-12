@@ -11,10 +11,12 @@ never a channel failure.
 from __future__ import annotations
 
 import re
-
+ 
 import requests
+import urllib3
 
 from javsp.web.exceptions import (
+    BrowserChallengeError,
     CredentialError,
     MovieDuplicateError,
     MovieNotFoundError,
@@ -42,6 +44,7 @@ STATUS_TEXT = {
     'source_defunct': '站点已失效或非番号库',
     'credential_error': '缺少登录/API 凭据',
     'other': '其他错误',
+    'inconclusive': '未判定（探活预算不足）',
     'skipped': '已跳过',
     'unchecked': '未检查',
 }
@@ -52,6 +55,9 @@ CHANNEL_FAILURES = frozenset({
     'source_defunct', 'credential_error', 'other',
 })
 HEALTHY_STATUSES = frozenset({'ok', 'not_found', 'invalid_response', 'duplicate'})
+# A probe that ran out of its own diagnostic budget proves nothing about the
+# channel: it must neither trip nor clear the breaker nor count as healthy.
+NEUTRAL_STATUSES = frozenset({'inconclusive'})
 # These conclusions describe the site itself; retrying a scrape cannot repair
 # them.  A probe may still succeed later (for example after a site rollback).
 PERMANENT_UNUSABLE = frozenset({'client_rendered', 'source_defunct'})
@@ -61,7 +67,8 @@ UNUSABLE_STATUSES = frozenset({
 })
 
 STATUS_SEVERITY = {
-    'ip_banned': 1, 'challenge_required': 2, 'credential_error': 2, 'other': 2,
+    'ip_banned': 1, 'challenge_required': 2, 'credential_error': 2, 'inconclusive': 2,
+    'other': 2,
     'blocked': 3, 'geo_blocked': 3, 'tls_error': 4, 'http_error': 4,
     'network_error': 5, 'dns_error': 6, 'timeout': 7,
     'invalid_response': 8, 'duplicate': 9, 'not_found': 10,
@@ -86,7 +93,8 @@ _IP_BAN_RE = re.compile(
 _CHALLENGE_RE = re.compile(
     r'just a moment\.\.\.|enable javascript and cookies to continue|cf_chl_opt|'
     r'cf-mitigated|正在进行安全验证|验证您不是自动程序|安全服务防护|'
-    r'cloudflare\s*检测|cloudflare.*(?:challenge|验证)',
+    r'cloudflare\s*检测|cloudflare.*(?:challenge|验证)|'
+    r'flaresolverr.*(?:挑战|验证)|站点挑战|人工验证',
     re.I,
 )
 _CLIENT_RENDERED_RE = re.compile(
@@ -185,6 +193,8 @@ def classify_reason(reason='', status_code: int = 0, exception_type: str = '') -
         return 'network_error'
     if exception_type in {'ConnectionError', 'NewConnectionError', 'MaxRetryError'}:
         return 'dns_error' if any(marker.lower() in text.lower() for marker in _DNS_MARKERS) else 'network_error'
+    if exception_type in {'ProtocolError', 'IncompleteRead'}:
+        return 'network_error'
     if exception_type in {'HTTPError', 'WebsiteError'}:
         if status_code in (404, 410):
             return 'not_found'
@@ -195,6 +205,8 @@ def classify_reason(reason='', status_code: int = 0, exception_type: str = '') -
         return 'duplicate'
     if exception_type in {'CredentialError'}:
         return 'credential_error'
+    if exception_type in {'BrowserChallengeError'}:
+        return 'challenge_required'
     if exception_type in {'SiteBlocked', 'SitePermissionError'}:
         return 'blocked'
     if exception_type in {'IndexError', 'KeyError', 'AttributeError', 'ValueError', 'TypeError'}:
@@ -230,6 +242,8 @@ def classify_exception(exc) -> str:
         return 'duplicate'
     if isinstance(exc, CredentialError):
         return 'credential_error'
+    if isinstance(exc, BrowserChallengeError):
+        return 'challenge_required'
     if isinstance(exc, (SiteBlocked, SitePermissionError)):
         return 'blocked'
     if isinstance(exc, WebsiteError):
@@ -257,6 +271,11 @@ def classify_exception(exc) -> str:
             return 'dns_error'
         return 'network_error'
     if isinstance(exc, requests.exceptions.RequestException):
+        return 'network_error'
+    if isinstance(exc, urllib3.exceptions.HTTPError):
+        # A truncated body can escape requests' wrapper while reading content.
+        return 'network_error'
+    if isinstance(exc, Exception) and type(exc).__name__ == 'IncompleteRead':
         return 'network_error'
     if isinstance(exc, (IndexError, KeyError, AttributeError, ValueError, TypeError)):
         return 'invalid_response'

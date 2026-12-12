@@ -13,14 +13,18 @@ from javsp_web import source_health, storage
 from javsp_web.source_health import FAILURE_THRESHOLD
 
 
-def _event(name: str, status: str, *, health_status: str = '', reason: str = '') -> dict:
-    return {
+def _event(name: str, status: str, *, health_status: str = '', reason: str = '',
+           elapsed_ms: int | None = None) -> dict:
+    event = {
         'stage': 'crawler',
         'name': f'javsp.web.{name}',
         'status': status,
         'health_status': health_status,
         'reason': reason,
     }
+    if elapsed_ms is not None:
+        event['elapsed_ms'] = elapsed_ms
+    return event
 
 
 class ChannelHealthClassificationTests(unittest.TestCase):
@@ -61,6 +65,26 @@ class ChannelHealthClassificationTests(unittest.TestCase):
         self.assertEqual(self.classify(requests.exceptions.SSLError('certificate expired')), 'tls_error')
         self.assertEqual(self.classify(IndexError('xpath')), 'invalid_response')
         self.assertEqual(self.classify(RuntimeError('unexpected')), 'other')
+
+    def test_truncated_body_is_a_network_failure_not_other(self):
+        import http.client
+
+        import urllib3
+
+        self.assertEqual(
+            self.classify(urllib3.exceptions.ProtocolError('Connection broken: IncompleteRead')),
+            'network_error',
+        )
+        self.assertEqual(self.classify(http.client.IncompleteRead(b'')), 'network_error')
+
+    def test_browser_challenge_failure_is_manual_verification_not_generic_block(self):
+        from javsp.web.exceptions import BrowserChallengeError
+
+        self.assertEqual(
+            self.classify(BrowserChallengeError(
+                'FlareSolverr 在设定的浏览器等待时间内未通过站点挑战；请提高浏览器等待秒数')),
+            'challenge_required',
+        )
 
     def test_http_403_body_is_classified_only_from_evidence(self):
         response = requests.Response()
@@ -154,6 +178,38 @@ class ChannelHealthStateTests(unittest.TestCase):
         self.assertEqual(row['status'], 'ok')
         self.assertFalse(source_health.is_skipped('avsox'))
 
+    def test_inconclusive_probe_does_not_trip_or_clear_a_closed_breaker(self):
+        self.record_failures(count=1)
+        row = source_health.probe_source(
+            'avsox',
+            runner=lambda source, timeout: {
+                'status': 'inconclusive', 'reason': '探活预算不足，未判定', 'status_code': 0,
+            },
+            force=True,
+        )
+        self.assertEqual(row['status'], 'inconclusive')
+        self.assertEqual(row['consecutive_failures'], 1)
+        self.assertEqual(row['breaker'], 'closed')
+        self.assertFalse(source_health.is_skipped('avsox'))
+
+    def test_inconclusive_probe_keeps_an_open_breaker_and_defers_the_trial(self):
+        self.record_failures()
+        state = source_health._ensure_state()
+        state['sources']['avsox']['opened_at'] = time.time() - 3600
+        row = source_health.probe_source(
+            'avsox',
+            runner=lambda source, timeout: {
+                'status': 'inconclusive', 'reason': '探活进程超时，未判定', 'status_code': 0,
+            },
+            force=True,
+        )
+        self.assertEqual(row['status'], 'inconclusive')
+        self.assertEqual(row['breaker'], 'open')
+        self.assertEqual(row['consecutive_failures'], 2)
+        self.assertGreater(row['cooldown_remaining'], 0)
+        self.assertTrue(source_health.is_skipped('avsox'))
+        self.assertIn('探活进程超时', source_health.skip_details()['avsox'])
+
     def concurrent_trial(self, result):
         from concurrent.futures import ThreadPoolExecutor
         import threading
@@ -239,6 +295,12 @@ class ChannelHealthStateTests(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertEqual(row['breaker'], 'open')
 
+    def test_skip_details_name_the_actual_channel_failure(self):
+        self.record_failures()
+        details = source_health.skip_details()
+        self.assertIn('已熔断', details['avsox'])
+        self.assertIn('请求超时', details['avsox'])
+
     def test_manual_reset_clears_breaker_and_counters(self):
         self.record_failures()
         row = source_health.reset_source('avsox')
@@ -271,11 +333,168 @@ class ChannelHealthStateTests(unittest.TestCase):
 
         self.assertEqual(json.loads(source_health.skip_file().read_text(encoding='utf-8')), ['avsox'])
 
+    def test_recovery_removes_the_source_from_state_and_skip_file(self):
+        import json
+
+        self.record_failures()
+        state = source_health._ensure_state()
+        state['sources']['avsox']['opened_at'] = time.time() - 3600
+        source_health.probe_source(
+            'avsox',
+            runner=lambda source, timeout: {'status': 'ok', 'reason': '', 'elapsed_ms': 5},
+            force=True,
+        )
+        self.assertEqual(self.row()['breaker'], 'closed')
+        self.assertEqual(json.loads(source_health.skip_file().read_text(encoding='utf-8')), [])
+
     def test_probe_subprocess_emits_a_result(self):
         config = Path(storage.VENDOR_DIR) / 'config.yml'
         result = source_health._default_runner('no_such_source', config.resolve(), 3)
         self.assertEqual(result['status'], 'source_defunct')
         self.assertIn('无法加载渠道模块', result['reason'])
+
+    def test_probe_config_keeps_the_solver_wait_and_skips_manual_handoff(self):
+        from javsp_web import tasks
+
+        preset = {'network': {
+            'flaresolverr_enabled': True, 'flaresolverr_timeout': 60,
+            'manual_browser_enabled': True, 'manual_browser_timeout': 180,
+        }, 'crawler': {}}
+        with patch.object(tasks, '_preset_config_data', return_value=(preset, {})):
+            data = source_health._probe_config_data(timeout=20)
+        self.assertEqual(data['network']['flaresolverr_timeout'], 60)
+        self.assertEqual(data['network']['timeout'], 'PT20S')
+        self.assertFalse(data['network']['manual_browser_enabled'])
+        self.assertEqual(data['crawler']['sleep_after_scraping'], 'PT0S')
+
+    def test_probe_deadline_uses_the_configured_browser_wait(self):
+        config = {'network': {'flaresolverr_enabled': True, 'flaresolverr_timeout': 60,
+                              'timeout': 'PT10S'}}
+        self.assertEqual(source_health._probe_deadline(config, 20), 170)
+        config['network']['flaresolverr_timeout'] = 25
+        self.assertEqual(source_health._probe_deadline(config, 20), 100)
+        self.assertEqual(source_health._probe_deadline(
+            {'network': {'flaresolverr_enabled': False, 'flaresolverr_timeout': 60}}, 20), 20)
+        self.assertEqual(source_health._probe_deadline(None, 20), 20)
+
+    def test_probe_subprocess_budget_includes_the_browser_wait(self):
+        import json
+        import subprocess
+
+        completed = subprocess.CompletedProcess(
+            args=[], returncode=0, stderr='',
+            stdout=source_health.PROBE_MARKER + json.dumps({
+                'status': 'ok', 'reason': '', 'status_code': 200, 'elapsed_ms': 58_000,
+            }) + '\n',
+        )
+        with patch.object(source_health.subprocess, 'run', return_value=completed) as run:
+            result = source_health._default_runner('javlibfix', Path('probe.yml'), 20, 170)
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual(run.call_args.kwargs['timeout'], 185)
+
+    def test_probe_subprocess_timeout_reports_the_full_budget(self):
+        import subprocess
+
+        expired = subprocess.TimeoutExpired(cmd='probe', timeout=185)
+        with patch.object(source_health.subprocess, 'run', side_effect=expired):
+            result = source_health._default_runner('javlibfix', Path('probe.yml'), 20, 170)
+        self.assertEqual(result['status'], 'inconclusive')
+        self.assertEqual(result['stage'], 'parent_timeout')
+        self.assertEqual(result['budget_ms'], 170_000)
+        self.assertEqual(result['parent_timeout_ms'], 185_000)
+        self.assertEqual(result['request_timeout_ms'], 20_000)
+        self.assertGreaterEqual(result['elapsed_ms'], 0)
+        self.assertIn('170', result['reason'])
+
+    def test_child_exit_without_a_result_is_inconclusive(self):
+        import subprocess
+
+        completed = subprocess.CompletedProcess(args=[], returncode=1, stderr='boom', stdout='')
+        with patch.object(source_health.subprocess, 'run', return_value=completed):
+            result = source_health._default_runner('javlibfix', Path('probe.yml'), 20, 170)
+        self.assertEqual(result['status'], 'inconclusive')
+        self.assertEqual(result['stage'], 'child_exit')
+        self.assertIn('boom', result['reason'])
+
+    def test_unreadable_probe_config_is_inconclusive(self):
+        with patch.object(source_health, '_probe_config_data', side_effect=RuntimeError('bad config')):
+            row = source_health.probe_source('avsox', force=True)
+        self.assertEqual(row['status'], 'inconclusive')
+        self.assertEqual(row['stage'], 'config')
+        self.assertEqual(row['breaker'], 'closed')
+        self.assertEqual(row['consecutive_failures'], 0)
+        self.assertIn('bad config', row['reason'])
+        self.assertFalse(source_health.is_skipped('avsox'))
+
+    def test_probe_result_records_module_sample_and_timing_layers(self):
+        row = source_health.probe_source(
+            'avsox',
+            runner=lambda source, timeout: {
+                'status': 'ok', 'reason': '', 'status_code': 200, 'elapsed_ms': 0,
+                'stage': 'done', 'sample': 'IPX-001',
+                'module_path': 'C:/data/crawlers/avsox.py',
+                'module_sha256': 'a' * 64,
+                'request_timeout_ms': 20_000, 'service_wait_ms': 60_000,
+            },
+            force=True,
+        )
+        self.assertEqual(row['elapsed_ms'], 0)
+        self.assertEqual(row['stage'], 'done')
+        self.assertEqual(row['sample'], 'IPX-001')
+        self.assertEqual(row['module_path'], 'C:/data/crawlers/avsox.py')
+        self.assertEqual(row['module_sha256'], 'a' * 64)
+        self.assertEqual(row['request_timeout_ms'], 20_000)
+        self.assertEqual(row['service_wait_ms'], 60_000)
+        self.assertGreater(row['budget_ms'], 0)
+
+    def test_a_later_event_without_timing_does_not_keep_the_old_elapsed(self):
+        source_health.note_crawler_event(
+            _event('avsox', 'failed', health_status='timeout', reason='请求超时', elapsed_ms=1234),
+        )
+        self.assertEqual(self.row()['elapsed_ms'], 1234)
+        source_health.note_crawler_event(
+            _event('avsox', 'failed', health_status='timeout', reason='请求超时'),
+        )
+        self.assertIsNone(self.row()['elapsed_ms'])
+        source_health.note_crawler_event(
+            _event('avsox', 'success', reason='', elapsed_ms=0),
+        )
+        self.assertEqual(self.row()['elapsed_ms'], 0)
+
+    def test_persisted_half_open_trial_is_restored_to_open_on_reload(self):
+        self.record_failures()
+        state = source_health._ensure_state()
+        state['sources']['avsox']['breaker'] = 'half_open'
+        state['sources']['avsox']['opened_at'] = time.time() - 3600
+        source_health._persist_locked()
+        source_health._state = None
+        source_health._state_path = None
+        row = self.row()
+        self.assertEqual(row['breaker'], 'open')
+        self.assertEqual(row['cooldown_remaining'], 0)
+        self.assertTrue(source_health.is_skipped('avsox'))
+
+    def test_probe_all_passes_the_same_extended_deadline_to_every_caller(self):
+        import tempfile
+
+        captured = []
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        row = {'source': 'avsox', 'severity': 0}
+
+        def fake_probe(source, **kwargs):
+            captured.append(kwargs)
+            return row
+
+        with patch.object(source_health, '_probe_config_data', return_value={
+                'network': {'flaresolverr_enabled': True, 'flaresolverr_timeout': 60},
+                'crawler': {}}), \
+                patch.object(source_health, '_write_probe_config',
+                             return_value=(Path(directory.name) / 'probe.yml', directory)), \
+                patch.object(source_health, 'probe_source', side_effect=fake_probe):
+            source_health.probe_all(['avsox'], timeout=20)
+        self.assertEqual(captured[0]['deadline'], 170)
+        self.assertEqual(captured[0]['timeout'], 20)
 
 
 if __name__ == '__main__':
@@ -355,6 +574,21 @@ class ChannelHealthBoundaryTests(unittest.TestCase):
         self.assertEqual(list(result), ['two'])
         self.assertTrue(any(event.get('name') == 'javsp.web.one'
                             and event.get('status') == 'skipped' for event in self.events()))
+
+    def test_parallel_crawler_reports_the_actual_skip_reason(self):
+        def blocked(info):
+            raise AssertionError('skipped source must not run')
+
+        def healthy(info):
+            info.title = 'ok'
+
+        self.enterContext(patch.dict('os.environ', JAVSP_WEB_SKIP_SOURCES='["one"]',
+                                     JAVSP_WEB_SKIP_REASONS='{"one": "已熔断，等待冷却：请求超时"}'))
+        crawl = self.load_parallel({'one': blocked, 'two': healthy})
+        movie = type('Movie', (), {'dvdid': 'TEST-001', 'cid': None, 'data_src': 'normal'})()
+        crawl(movie)
+        skipped = next(event for event in self.events() if event.get('status') == 'skipped')
+        self.assertEqual(skipped['reason'], '已熔断，等待冷却：请求超时')
 
     def test_parallel_crawler_reads_the_refreshed_skip_file(self):
         called = []
