@@ -9,6 +9,7 @@
 |---|---|
 | `27ba13d501488fd3839bf3e3c1609fe20c306e69` | test(fnos)：锁定片库候选匹配的同名、大小写与伪视频目录 |
 | `e26944a529143de0b1d62024687481f18c473463` | refactor(fnos)：用纯匹配函数统一 NFO 与正片对应 |
+| `a65910a949dd705eb1b35c399e3d64116e6f68f2` | fix(fnos)：多点文件名只去一次扩展名，保持完整 stem |
 
 只改本路文件：`javsp_web/fnos_bridge/video_match.py`（新增）、`runner.py`、`state.py`、
 `tests/test_fnos_video_match.py`（新增）、`tests/test_fnos_incremental.py`、本报告。
@@ -71,6 +72,15 @@ python -m pytest -q tests/test_fnos_bridge.py tests/test_fnos_incremental.py \
 125 passed in 13.09s
 ```
 
+多点修复后（`a65910a`，同命令）：
+
+```
+python -m pytest -q tests/test_fnos_bridge.py tests/test_fnos_incremental.py \
+  tests/test_fnos_path_map.py tests/test_fnos_database.py tests/test_library_catalog.py \
+  tests/test_fnos_video_match.py
+133 passed in 13.18s
+```
+
 调用方回归：
 
 ```
@@ -82,6 +92,31 @@ python -m pytest -q tests/test_collection_judge.py tests/test_daily_workflow.py 
   tests/test_discovery_subscriptions.py tests/test_javranking.py tests/test_subtitles.py
 75 passed, 8 subtests passed in 14.83s
 ```
+
+## 修复：多点文件名被二次剥离
+
+`match_video('ABC-123.1080p', [('ABC-123.mp4', True), ('ABC-123.1080p.mp4', True)])`
+在 `e26944a` 上返回 `ABC-123.mp4`。调用方已经只去一次扩展名：
+`runner.handle_nfo` 用 `splitext(basename(nfo))[0]`，`state._video_for_nfo` 与
+`state.signature` 用 `Path(nfo).stem`；`video_match.match_video` 又对 base_name
+做 `splitext`，把完整的 `ABC-123.1080p` 剥成 `ABC-123`，于是精确分支命中
+`ABC-123.mp4`。
+
+修复（`a65910a`）：`match_video` 只取 basename，不再剥扩展名；候选仍只去最后一个
+扩展名（`ABC-123.1080p.mp4 → ABC-123.1080p`）。同目录两个版本时，
+`ABC-123.1080p.nfo` 精确选中 `ABC-123.1080p.mp4`；`movie.nfo` 面对两个不同
+`movie_file_key` 仍判歧义，不猜。
+
+新增测试：
+
+- 纯函数（`tests/test_fnos_video_match.py`）：多点 stem 精确选中、大小写、同目录
+  两版本、CD1/CD2、`movie.nfo` 歧义、不同枚举顺序。
+- 实际同步查库（`tests/test_fnos_incremental.py`）：全库同步只更新
+  `ABC-123.1080p.mp4` 的条目，`ABC-123.mp4` 条目不变。
+- 增量签名：改写 `ABC-123.mp4` 签名不变；改写 `ABC-123.1080p.mp4` 签名变化；
+  增量运行只同步后者。
+
+修复后同一计划 B 命令与调用方回归全绿（见下）。
 
 ## 临时库行为
 
