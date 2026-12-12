@@ -239,10 +239,35 @@ def _existing_for_duplicates(folder: Path) -> list[Path]:
     return [path for path in _image_files(folder) if path.name not in managed]
 
 
+_STILLS_FILTER = "scale=w='min(1280,iw)':h=-2"
+# First attempts of neighbouring stills share one FFmpeg process; retries stay single.
+_FRAME_BATCH = 8
+
+
 def _extract_frame(video: Path, timestamp: float, target: Path, *, timeout: float) -> bool:
     ffmpeg = _binary('ffmpeg')
     return ffmpeg_hwaccel.extract_frame(ffmpeg, video, timestamp, target,
-                                        "scale=w='min(1280,iw)':h=-2", timeout=timeout)
+                                        _STILLS_FILTER, timeout=timeout)
+
+
+def _extract_frames(video: Path, frames: list[tuple[float, Path]], *, timeout: float) -> list[bool]:
+    ffmpeg = _binary('ffmpeg')
+    return ffmpeg_hwaccel.extract_frames(ffmpeg, video, frames, _STILLS_FILTER, timeout=timeout)
+
+
+def _accept_frame(path: Path, seen, accepted: list[Path]) -> bool:
+    if _black_frame(path):
+        path.unlink(missing_ok=True)
+        return False
+    try:
+        distinct = seen.add(path)
+    except OSError:
+        distinct = False
+    if not distinct:
+        path.unlink(missing_ok=True)
+        return False
+    accepted.append(path)
+    return True
 
 
 def _pick_points(start: float, end: float, index: int, total: int, rng: random.Random) -> list[float]:
@@ -350,33 +375,42 @@ def _generate(task: dict, count: int, *, log: Callable[[str], None] | None,
     start, end = margin, duration - margin
     accepted: list[Path] = []
     skipped = 0
+    points = [_pick_points(start, end, index, request_count, rng) for index in range(request_count)]
+    expired = False
     try:
-        for index in range(request_count):
-            picked = False
-            for attempt, timestamp in enumerate(_pick_points(start, end, index, request_count, rng)):
+        for first in range(0, request_count, _FRAME_BATCH):
+            if time.monotonic() >= deadline:
+                log('FC2 本地剧照：抽帧耗时超限，已保留已生成画面')
+                break
+            chunk = list(range(first, min(first + _FRAME_BATCH, request_count)))
+            remaining = min(20.0, deadline - time.monotonic())
+            batch = [(points[index][0], temp / f'{index + 1:03d}-0.jpg') for index in chunk]
+            settled = _extract_frames(video, batch, timeout=remaining) if remaining > 1.0 else [False] * len(chunk)
+            for index, done in zip(chunk, settled):
                 if time.monotonic() >= deadline:
                     log('FC2 本地剧照：抽帧耗时超限，已保留已生成画面')
+                    expired = True
                     break
-                target = temp / f'{index + 1:03d}-{attempt}.jpg'
-                remaining = min(20.0, deadline - time.monotonic())
-                if not _extract_frame(video, timestamp, target, timeout=remaining):
-                    continue
-                if _black_frame(target):
-                    target.unlink(missing_ok=True)
-                    continue
-                try:
-                    distinct = seen.add(target)
-                except OSError:
-                    distinct = False
-                if not distinct:
-                    target.unlink(missing_ok=True)
-                    continue
-                accepted.append(target)
-                picked = True
+                picked = False
+                target = temp / f'{index + 1:03d}-0.jpg'
+                if done and _accept_frame(target, seen, accepted):
+                    picked = True
+                else:
+                    for attempt, timestamp in enumerate(points[index][1:], start=1):
+                        if time.monotonic() >= deadline:
+                            break
+                        candidate = temp / f'{index + 1:03d}-{attempt}.jpg'
+                        remaining = min(20.0, deadline - time.monotonic())
+                        if not _extract_frame(video, timestamp, candidate, timeout=remaining):
+                            continue
+                        if _accept_frame(candidate, seen, accepted):
+                            picked = True
+                            break
+                if not picked:
+                    skipped += 1
+                    log(f'FC2 本地剧照：第 {index + 1} 段未找到可用画面，已跳过')
+            if expired:
                 break
-            if not picked:
-                skipped += 1
-                log(f'FC2 本地剧照：第 {index + 1} 段未找到可用画面，已跳过')
         if not accepted:
             raise LocalStillsError('未能从视频中提取有效画面（可能全黑、近似重复或无法解码）')
         backup = temp / 'backup'
