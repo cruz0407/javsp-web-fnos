@@ -1,0 +1,33 @@
+services:
+  javsp-web-fnos:
+    image: ghcr.io/cruz0407/javsp-web-fnos:sha-ed6742d
+    container_name: javsp-web-fnos
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+      - "8091:8091"
+    environment:
+      TZ: Asia/Shanghai
+      JAVSP_WEB_TIMEZONE: Asia/Shanghai
+      JAVSP_FNOS_BRIDGE_ENABLED: "true"
+      JAVSP_FNOS_MEDIA_DIRS: /video
+      JAVSP_FNOS_PATH_MAP: /video=/vol1/1000/飞牛影视/11
+      JAVSP_FNOS_TRIM_DB: /trim/db/trimmedia.db
+      JAVSP_FNOS_TRIM_IMG_DIR: /trim/img
+      JAVSP_FNOS_CRON: "5 2 * * *"
+      JAVSP_FNOS_RUN_ON_START: "true"
+      JAVSP_FNOS_SYNC_ARTWORK: "true"
+      JAVSP_FNOS_AUTO_SYNC_AFTER_SCRAPE: "true"
+      FLARESOLVERR_URL: http://172.17.0.1:8191/v1
+      JAVSP_WEB_TLS_PORT: "8091"
+      JAVSP_WEB_TLS_CERTFILE: /certs/server.crt
+      JAVSP_WEB_TLS_KEYFILE: /certs/server.key
+    volumes:
+      - /vol1/1000/javsp/data:/app/data
+      - /vol1/1000/飞牛影视/11:/video
+      - /usr/local/apps/@appdata/trim.media/database:/trim/db
+      - /vol2/trim.media/img:/trim/img
+      - /vol1/1000/Harness/javsp-certs:/certs:ro
+    devices:
+      - /dev/dri/renderD128:/dev/dri/renderD128
+      - /dev/fuse:/dev/fuse

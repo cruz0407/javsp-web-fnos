@@ -1,0 +1,97 @@
+{
+  "Architecture": "amd64",
+  "Author": "",
+  "Comment": "buildkit.dockerfile.v0",
+  "Config": {
+    "ArgsEscaped": true,
+    "Cmd": [
+      "/app/docker-entrypoint.sh"
+    ],
+    "Entrypoint": null,
+    "Env": [
+      "PATH=/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      "LANG=C.UTF-8",
+      "GPG_KEY=[REDACTED]",
+      "PYTHON_VERSION=3.12.16",
+      "PYTHON_SHA256=b5796915dc45ff745cfb4e990a7e7c93d6f546328a102ce31448d69ebc37575c",
+      "PYTHONUNBUFFERED=1",
+      "PYTHONDONTWRITEBYTECODE=1",
+      "JAVSP_WEB_HOST=0.0.0.0",
+      "JAVSP_WEB_PORT=8090",
+      "JAVSP_WEB_DOCKER=1",
+      "JAVSP_WEB_TIMEZONE=Asia/Shanghai",
+      "TZ=Asia/Shanghai",
+      "REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt",
+      "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",
+      "JAVSP_WEB_RELEASE_LABEL=fnos-bridge",
+      "JAVSP_WEB_RELEASE_COMMIT=ed6742d348ca148402aef69d9fa774081bcb4134"
+    ],
+    "ExposedPorts": {
+      "8090/tcp": {},
+      "8091/tcp": {}
+    },
+    "Labels": {
+      "org.opencontainers.image.created": "2026-12-12T10:54:55.450Z",
+      "org.opencontainers.image.description": "JavSP WEB + fnos-nfo-bridge 内嵌版：刮削后同步 NFO 到飞牛影视",
+      "org.opencontainers.image.licenses": "",
+      "org.opencontainers.image.revision": "ed6742d348ca148402aef69d9fa774081bcb4134",
+      "org.opencontainers.image.source": "https://github.com/cruz0407/javsp-web-fnos",
+      "org.opencontainers.image.title": "javsp-web-fnos",
+      "org.opencontainers.image.url": "https://github.com/cruz0407/javsp-web-fnos",
+      "org.opencontainers.image.version": "latest"
+    },
+    "OnBuild": null,
+    "User": "",
+    "Volumes": {
+      "/app/data": {},
+      "/video": {}
+    },
+    "WorkingDir": "/app"
+  },
+  "Created": "2026-12-12T10:55:28.100019569Z",
+  "DockerVersion": "",
+  "GraphDriver": {
+    "Data": {
+      "LowerDir": "/vol1/docker/overlay2/279115b140af75f5088a08ef98eceafc1834ee02ee945283a95295a74c4d82a7/diff:/vol1/docker/overlay2/97130c3d9838c4ae5bdd1bcc88353eecf4e32d203a255b485146784117b5592e/diff:/vol1/docker/overlay2/0b1815bb1adec2b34b6447090b9501f5f91710dd766860b7168acb780fd5b350/diff:/vol1/docker/overlay2/d2847ef8dd5417374e2f3bcdeaab60d7862098f0aec417dbaefbc76015c4c70c/diff:/vol1/docker/overlay2/2e747cb086b9809176474ce7ce377ab29a1c0fd7ccb1186e072fa27535e09e10/diff:/vol1/docker/overlay2/2761398fc827498d26547a4ba0179145dc25d622391633b8bb2edc3c85b388b7/diff:/vol1/docker/overlay2/1c0f805e9b11e9fe7415d57e5120a80b5dea5685995ad534d221177f29e0bbf3/diff:/vol1/docker/overlay2/cfd4154f1a1caa6ed5ea8956a008694a8d599ce29abc4bf0ed3868714458c3bf/diff:/vol1/docker/overlay2/4f70b5eb4cbe4c13d7cc2c0d572b9272183b801be26d278a34fc76db14d07add/diff:/vol1/docker/overlay2/bff24d58f3042fdee5d18b6f0612bbff034fe7c44fcb2368bac4dd10ad676966/diff:/vol1/docker/overlay2/b9ce13a1ef32ca3514132c1f23c8d214dce4a45d347e09274ec90f5cb8129dfc/diff:/vol1/docker/overlay2/fc259b2f7668926f9d744e93b642bac73e5392306e5fefe4b6f096c5199d9c76/diff:/vol1/docker/overlay2/1651a822b7fccbaadc1bb8390a06456e55d00db4b82c00d7cf7a47056a1af0df/diff:/vol1/docker/overlay2/66f93320abb2b431dd3b125829a277e7add56049201dbf5e64dd885771d5df09/diff:/vol1/docker/overlay2/1384de2a0544b26ef5ba5cb4f96d219398cc41245f421845451a493f9bf9fad4/diff:/vol1/docker/overlay2/f4f60e57cb2f351f216dfcfe6676dfb0338834eca0efe8ec1ffaf64e4c2d8b68/diff",
+      "MergedDir": "/vol1/docker/overlay2/42341f579b840fd463bc85b3a9b59da2156f9fcc68c1856bb417f5233d332e48/merged",
+      "UpperDir": "/vol1/docker/overlay2/42341f579b840fd463bc85b3a9b59da2156f9fcc68c1856bb417f5233d332e48/diff",
+      "WorkDir": "/vol1/docker/overlay2/42341f579b840fd463bc85b3a9b59da2156f9fcc68c1856bb417f5233d332e48/work"
+    },
+    "Name": "overlay2"
+  },
+  "Id": "sha256:049af2e38bdf14f32e69a181f5db04f7c9bcbe9300257194de9fcf87fdd00c8a",
+  "Metadata": {
+    "LastTagTime": "0001-01-01T00:00:00Z"
+  },
+  "Os": "linux",
+  "Parent": "",
+  "RepoDigests": [
+    "ghcr.io/cruz0407/javsp-web-fnos@sha256:f8380372d1adac6341ca6168b3445f75e970e250a45b841fdc9e1505080fbbb8"
+  ],
+  "RepoTags": [
+    "ghcr.io/cruz0407/javsp-web-fnos:sha-ed6742d"
+  ],
+  "RootFS": {
+    "Layers": [
+      "sha256:54ae9782e24f4abba5eebc5cc388f983b590abb011b69f20e0e592240bb7a698",
+      "sha256:dc8af65e94dc68431087c659ec8fe872bd0554ddbfd8c82fdab7ce035d778857",
+      "sha256:e1beed03d15a898c7106b87ab2c37ddd392bd1f69b08600b6c886b5b80bc1ae6",
+      "sha256:7283aa26293991a17d79b1cdb1da7786e3242b5caa67439cec6964ee545ff2b8",
+      "sha256:5cda0bde940b1a13cb263700cd4fb69f583f8d07decc06206a4b28658ec4d8d8",
+      "sha256:b6dd94acfc8b418d9d2634bb0b5d5a9c8c79814d1261c371e5c856329d89b51a",
+      "sha256:b4f4c2ef654381092e28513fee2cce51534b771f57fd668986b5f633f6ebb50a",
+      "sha256:3d08afd78bf1260ba14747d4e0004dd03727fb05b51328da4fec523df3154d4c",
+      "sha256:4e11b1519694df1c2e3e7eda21a5f19d76bf871832317d4158ed13d529dceba0",
+      "sha256:30be591b0033b2c9dd548a2c526b423e04bf9c999276f13f3d00a803c12b4916",
+      "sha256:0b8eb868fa35339b7f73ff545184e85207200ee5dc2c54a04f311649a6560221",
+      "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef",
+      "sha256:3493edf05dfdf0bf52695a657edf6106dc4a6df5d232d5f09eed1f75590378e1",
+      "sha256:a958ccddd2d312d619db522405944a1672e3b9309c3f5ac4c1221aa4a425b448",
+      "sha256:c215e0d28e3b2ed6ba630aa0f314bed9cb67dddda49e95dd1ee908c847242091",
+      "sha256:1576ec05907a6e0211bccbb11a2fb85c277bce5f994e61c2a47a0811c8ecbd14",
+      "sha256:493667f4fc8755b07a25dd54b438100d1b23367033a8518e27c51e6d7bd35838"
+    ],
+    "Type": "layers"
+  },
+  "Size": 1298184896
+}
