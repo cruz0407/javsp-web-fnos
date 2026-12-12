@@ -4,9 +4,9 @@
 
 ## 结论
 
-生产实际运行的是 `ghcr.io/cruz0407/javsp-web-fnos:sha-6c00703`，镜像 ID
-`sha256:3c071fd5aee9…`，RepoDigest `sha256:d15d7ff141b2…`，revision
-`6c0070317033eae21c5fce2925711c9fa9a18fcf`。`4e32d69`（上一轮 fanart 修复）是它的祖先，
+生产上一轮部署记录为 `ghcr.io/cruz0407/javsp-web-fnos:sha-ed6742d`，镜像 ID
+`sha256:049af2e38bdf…`，RepoDigest `sha256:f8380372d1ad…`，revision
+`ed6742d348ca148402aef69d9fa774081bcb4134`。`4e32d69`（上一轮 fanart 修复）是它的祖先，
 **修复已进镜像，不是“没部署”**。本次是选择策略、海报比例和人工保护三个真实代码缺陷叠加。
 
 ## 实测证据（未写生产）
