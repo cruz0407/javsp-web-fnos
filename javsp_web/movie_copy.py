@@ -17,6 +17,7 @@ from urllib.parse import quote
 import requests
 import yaml
 
+from .config_merge import merge_config as _merge
 from .discovery import normalize_code
 
 GRAPHQL_URL = "https://api.video.dmm.co.jp/graphql"
@@ -211,16 +212,6 @@ def _copy_config(preset_id: str) -> dict:
 def _network(preset_id: str) -> dict:
     network = _copy_config(preset_id).get("network")
     return network if isinstance(network, dict) else {}
-
-
-def _merge(base: dict, override: dict) -> dict:
-    result = dict(base)
-    for key, value in override.items():
-        if isinstance(value, dict) and isinstance(result.get(key), dict):
-            result[key] = _merge(result[key], value)
-        else:
-            result[key] = value
-    return result
 
 
 _cfg_lock = threading.RLock()

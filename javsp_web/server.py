@@ -47,6 +47,7 @@ from .path_history_api import router as path_history_router
 from .scrape_status_api import router as scrape_status_router
 from .login_security import login_context, login_limiter, origin_allowed
 from .entry_tls import ListenerPlan, plan_listeners
+from .config_merge import merge_config as _deep_merge
 from .config_validation import load_base_config, migrate_translation_engines, validate_config_data, yaml_error_message
 from .crawler_resolution import ensure_same_name_decisions, file_sha256, source_status
 from .crawler_sources import RETIRED_CRAWLERS, built_in_paths, custom_paths
@@ -878,16 +879,6 @@ def _prepare_preset(body: PresetBody) -> dict:
     if body.mode == "yaml" and filtered is not parsed:
         content = yaml.safe_dump(filtered, allow_unicode=True, sort_keys=False)
     return {"form": filtered if body.mode == "form" else {}, "content": content, "crawler_warnings": warnings}
-
-
-def _deep_merge(base: dict, override: dict) -> dict:
-    result = dict(base)
-    for key, value in override.items():
-        if isinstance(value, dict) and isinstance(result.get(key), dict):
-            result[key] = _deep_merge(result[key], value)
-        else:
-            result[key] = value
-    return result
 
 
 def _drop_empty_strings(value):
