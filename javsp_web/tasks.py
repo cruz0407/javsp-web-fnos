@@ -1868,27 +1868,33 @@ def _plan_children(decisions: list[dict], plan_id: str, preset_id: str, preset: 
                    check_cancelled=None, on_progress=None) -> tuple[list[dict], list[dict]]:
     children: list[dict] = []
     failures: list[dict] = []
-    for decision in decisions:
-        if check_cancelled:
-            check_cancelled()
-        state = str(decision.get('state') or '')
-        if state not in ('new', 'copy', 'repair', 'preview'):
-            continue
-        paths = [str(path) for path in (decision.get('files') or [decision.get('path')]) if path]
-        if not paths or any(not Path(path).is_file() for path in paths):
-            failures.append({'name': str(decision.get('name') or Path(decision.get('path') or '').name),
-                             'reason': '影片文件已不可访问，请重新检查'})
-            continue
-        try:
-            children.extend(_child_tasks_for_decision(
-                paths, decision, preset_id=preset_id, preset=preset, batch_id=plan_id,
-                source='manual', schedule_id=None, config_data=config_data,
-                snapshot=snapshot, concurrency=concurrency, recheck_new=False))
-        except (OSError, ValueError) as exc:
-            failures.append({'name': str(decision.get('name') or Path(paths[0]).name), 'reason': str(exc)})
-        if on_progress:
-            on_progress(len(children), failures)
-    return children, failures
+    try:
+        for decision in decisions:
+            if check_cancelled:
+                check_cancelled()
+            state = str(decision.get('state') or '')
+            if state not in ('new', 'copy', 'repair', 'preview'):
+                continue
+            paths = [str(path) for path in (decision.get('files') or [decision.get('path')]) if path]
+            if not paths or any(not Path(path).is_file() for path in paths):
+                failures.append({'name': str(decision.get('name') or Path(decision.get('path') or '').name),
+                                 'reason': '影片文件已不可访问，请重新检查'})
+                continue
+            try:
+                children.extend(_child_tasks_for_decision(
+                    paths, decision, preset_id=preset_id, preset=preset, batch_id=plan_id,
+                    source='manual', schedule_id=None, config_data=config_data,
+                    snapshot=snapshot, concurrency=concurrency, recheck_new=False))
+            except (OSError, ValueError) as exc:
+                failures.append({'name': str(decision.get('name') or Path(paths[0]).name), 'reason': str(exc)})
+            if on_progress:
+                on_progress(len(children), failures)
+        return children, failures
+    except BaseException:
+        from .task_scans import discard_prepared
+
+        discard_prepared(children)
+        raise
 
 
 def _gap_batch_payload(decisions: list[dict], created: int, skipped_active: int,
