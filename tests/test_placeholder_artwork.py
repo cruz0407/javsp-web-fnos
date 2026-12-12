@@ -1,4 +1,5 @@
 import io
+import json
 import sys
 import tempfile
 import unittest
@@ -380,11 +381,15 @@ class PlaceholderTests(unittest.TestCase):
                 tasks._retry_task_images(task,progress)
         finally:
             tasks._logs.pop(task['id'],None)
+        events=[json.loads(line.split('JAVSP_PROGRESS ',1)[1]) for line in task['log_tail']
+                if line.startswith('JAVSP_PROGRESS ')]
+        running=next(event['total'] for event in events
+                     if event.get('stage')=='image_retry' and event.get('status')=='running')
         images=tasks._task_progress(task,[])['images']
         return {'calls':calls,'total':images['fanart_total'],'done':images['fanart_done'],
                 'failed':sorted(images['fanart_failures']),
                 'duplicates':sum(1 for result in images['fanart_results'].values() if result['status']=='duplicate'),
-                'preview':list(task['image_sources']['preview_pics'])}
+                'preview':list(task['image_sources']['preview_pics']),'running':running}
 
     def test_shared_stills_scenario_table_matches_core(self):
         for scenario in STILL_SCENARIOS:
@@ -395,8 +400,7 @@ class PlaceholderTests(unittest.TestCase):
                     (gallery/f'{index}.png').write_bytes(still_image_bytes(scenario['preview'][index]))
                 trace=self.run_web_stills_scenario(scenario,folder,scenario['preview'])
                 expected={key:value for key,value in scenario['expect'].items() if key!='retry_calls'}
-                expected.update(scenario.get('web_expect') or {})
-                self.assertEqual(trace,expected)
+                self.assertEqual({key:trace[key] for key in expected},expected)
                 for position in trace['failed']:
                     self.assertFalse((gallery/f'{position-1}.png').is_file(),scenario['name'])
                 self.assertEqual(len(list(gallery.glob('*.png'))),trace['done'],scenario['name'])
@@ -405,6 +409,17 @@ class PlaceholderTests(unittest.TestCase):
                 self.assertEqual((retried['total'],retried['done']),(trace['total'],trace['done']))
                 self.assertEqual((retried['failed'],retried['duplicates']),
                                  (trace['failed'],trace['duplicates']))
+
+    def test_image_retry_running_event_counts_the_selected_candidates(self):
+        expected={'fpre-251-20-22-20':20,'five-failures-then-shorter-group':5,
+                  'disabled-stills-request-nothing':0}
+        for scenario in STILL_SCENARIOS:
+            if scenario['name'] not in expected:
+                continue
+            with self.subTest(scenario=scenario['name']),tempfile.TemporaryDirectory() as temporary:
+                folder=Path(temporary)
+                trace=self.run_web_stills_scenario(scenario,folder,scenario['preview'])
+                self.assertEqual(trace['running'],expected[scenario['name']])
 
     def test_failed_images_are_not_counted_by_legacy_final_progress(self):
         import json
