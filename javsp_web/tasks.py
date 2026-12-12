@@ -3952,44 +3952,70 @@ def _retry_task_images(task: dict, progress: dict) -> None:
             elif failure == '':
                 event(index, 'duplicate')
         def fill_missing(missing):
-            """Fill failed positions from later groups; a clean shorter group ends the scan."""
+            """Fill gaps from later groups; skip groups with nothing new to try."""
             for group in source_groups[1:]:
-                clean = True
+                started_with = done
+                attempted = failures = 0
+                used = []
                 for url in group['urls']:
                     if not missing:
-                        return missing
+                        break
                     if url in tried:
                         continue
                     tried.add(url)
+                    attempted += 1
                     index, failure = missing[0]
                     result = publish(index, url)
                     if result is None:
                         missing.pop(0)
+                        used.append(url)
                     elif result == '':
                         continue
                     else:
-                        clean = False
+                        failures += 1
                         missing[0] = (index, str(result))
-                if missing and clean:
-                    return missing
+                if attempted and not failures:
+                    if missing and started_with == 0:
+                        return [], used
+                    return missing, None
             if artwork is not None:
+                started_with = done
+                attempted = failures = 0
+                used = []
                 for url in artwork.urls('stills'):
                     if not missing:
-                        return missing
+                        break
                     if url in tried:
                         continue
                     tried.add(url)
+                    attempted += 1
                     index, failure = missing[0]
                     result = publish(index, url)
                     if result is None:
                         missing.pop(0)
+                        used.append(url)
                     elif result == '':
                         continue
                     else:
+                        failures += 1
                         missing[0] = (index, str(result))
-            return missing
+                if attempted and not failures and missing and started_with == 0:
+                    return [], used
+            return missing, None
 
-        for index, failure in fill_missing(missing):
+        leftover, adopted = fill_missing(missing)
+        if adopted is not None:
+            preview_pics = list(adopted)
+            total = done = len(preview_pics)
+            attempt = task.get('fanart_attempt')
+            if isinstance(attempt, dict):
+                attempt.update(total=total, done=done)
+                results = attempt.get('fanart_results')
+                if isinstance(results, dict):
+                    for key in [key for key in results if int(key) > total]:
+                        results.pop(key, None)
+            _append_task_event(task, 'images', kind='fanart', done=done, total=total)
+        for index, failure in leftover:
             event(index, 'failed', error=failure)
             if not done and not seen.digests:
                 errors.append(f'剧照：{failure}')

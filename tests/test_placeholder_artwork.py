@@ -226,6 +226,104 @@ class PlaceholderTests(unittest.TestCase):
         self.assertEqual(len(list(gallery.glob('*.png'))), 20)
         self.assertEqual(task['image_sources']['preview_pics'], second)
 
+    def test_retry_adopts_a_shorter_second_group_without_false_failures(self):
+        from javsp_web import tasks
+
+        folder = self.folder / 'short-second'
+        gallery = folder / 'extrafanart'
+        gallery.mkdir(parents=True)
+        Image.new('RGB', (800, 538), 'blue').save(folder / 'fanart.jpg')
+        Image.new('RGB', (800, 538), 'blue').save(folder / 'poster.jpg')
+        first = [f'https://first.test/broken-{index}.jpg' for index in range(5)]
+        second = [f'https://second.test/still-{index}.jpg' for index in range(3)]
+        third = [f'https://third.test/still-{index}.jpg' for index in range(3)]
+        calls = []
+
+        def fetch(url, **kwargs):
+            calls.append(url)
+            response = Mock(url=url, history=[], headers={'Content-Type': 'image/jpeg'})
+            if url in second:
+                data = io.BytesIO()
+                Image.new('RGB', (32, 48), (second.index(url) * 70 % 256, 40, 40)).save(data, format='JPEG')
+                response.iter_content.return_value = [data.getvalue()]
+            else:
+                response.iter_content.return_value = [b'invalid image']
+            return response
+
+        task = {'id': 'retry-short-second', 'input_directory': str(folder), 'image_retry_running': True}
+        progress = {'image_sources': {
+            'preview_pics': first,
+            'preview_pic_groups': [{'source': 'first', 'urls': first},
+                                   {'source': 'second', 'urls': second},
+                                   {'source': 'third', 'urls': third}]},
+            'output': {'save_dir': str(folder), 'fanart_file': str(folder / 'fanart.jpg'),
+                       'poster_file': str(folder / 'poster.jpg')}}
+        try:
+            with patch.object(tasks.requests, 'get', side_effect=fetch), patch.object(tasks, '_persist'), \
+                    patch.object(tasks, '_remember_media_after_success'), patch.object(tasks, '_notify_fnos_after_scrape'):
+                tasks._retry_task_images(task, progress)
+            self.assertEqual(calls, first + second)
+            self.assertFalse(set(calls) & set(third))
+            images = tasks._task_progress(task, [])['images']
+            self.assertEqual((images['fanart_done'], images['fanart_total']), (3, 3))
+            self.assertEqual((images['fanart_failures'], images['errors'], images['failed']), ([], [], False))
+            self.assertEqual(sorted(images['fanart_results']), ['1', '2', '3'])
+            self.assertEqual(task['image_sources']['preview_pics'], second)
+            self.assertEqual(len(list(gallery.glob('*.png'))), 3)
+            calls.clear()
+            with patch.object(tasks.requests, 'get', side_effect=fetch), patch.object(tasks, '_persist'), \
+                    patch.object(tasks, '_remember_media_after_success'), patch.object(tasks, '_notify_fnos_after_scrape'):
+                tasks._retry_task_images(task, {'image_sources': task['image_sources'],
+                                                'output': progress['output']})
+            self.assertEqual(calls, [])
+            images = tasks._task_progress(task, [])['images']
+            self.assertEqual((images['fanart_done'], images['fanart_total']), (3, 3))
+        finally:
+            tasks._logs.pop(task['id'], None)
+
+    def test_retry_skips_a_group_with_no_new_urls_and_uses_the_next(self):
+        from javsp_web import tasks
+
+        folder = self.folder / 'zero-call-group'
+        gallery = folder / 'extrafanart'
+        gallery.mkdir(parents=True)
+        Image.new('RGB', (800, 538), 'blue').save(folder / 'fanart.jpg')
+        Image.new('RGB', (800, 538), 'blue').save(folder / 'poster.jpg')
+        first = [f'https://mirror.test/broken-{index}.jpg' for index in range(5)]
+        third = [f'https://third.test/still-{index}.jpg' for index in range(3)]
+        calls = []
+
+        def fetch(url, **kwargs):
+            calls.append(url)
+            response = Mock(url=url, history=[], headers={'Content-Type': 'image/jpeg'})
+            if url in third:
+                data = io.BytesIO()
+                Image.new('RGB', (32, 48), (third.index(url) * 70 % 256, 40, 40)).save(data, format='JPEG')
+                response.iter_content.return_value = [data.getvalue()]
+            else:
+                response.iter_content.return_value = [b'invalid image']
+            return response
+
+        task = {'id': 'retry-zero-group', 'input_directory': str(folder), 'image_retry_running': True}
+        progress = {'image_sources': {
+            'preview_pics': first,
+            'preview_pic_groups': [{'source': 'first', 'urls': first},
+                                   {'source': 'mirror', 'urls': list(first)},
+                                   {'source': 'third', 'urls': third}]},
+            'output': {'save_dir': str(folder), 'fanart_file': str(folder / 'fanart.jpg'),
+                       'poster_file': str(folder / 'poster.jpg')}}
+        try:
+            with patch.object(tasks.requests, 'get', side_effect=fetch), patch.object(tasks, '_persist'), \
+                    patch.object(tasks, '_remember_media_after_success'), patch.object(tasks, '_notify_fnos_after_scrape'):
+                tasks._retry_task_images(task, progress)
+        finally:
+            tasks._logs.pop(task['id'], None)
+        self.assertEqual(calls, first + third)
+        self.assertEqual(task['image_sources']['preview_pics'], third)
+        images = tasks._task_progress(task, [])['images']
+        self.assertEqual((images['fanart_done'], images['fanart_total']), (3, 3))
+        self.assertEqual((images['fanart_failures'], images['errors'], images['failed']), ([], [], False))
+
     def test_retry_keeps_candidate_results_after_log_rotation(self):
         from javsp_web import tasks
 

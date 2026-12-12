@@ -778,16 +778,16 @@ def RunNormalMode(all_movies, backfill=None):
             return error if error is not None else (None if accepted else '')
 
         def fill_missing(missing, start):
-            """Fill failed positions from later groups; a clean shorter group ends the scan."""
-            nonlocal done
+            """Fill failed positions from later groups; skip groups with nothing new to try."""
             for group in groups[start + 1:]:
-                clean = True
+                attempted = failures = 0
                 for url in group['urls']:
                     if not missing:
                         return missing
                     if url in tried:
                         continue
                     tried.add(url)
+                    attempted += 1
                     index, failure = missing[0]
                     result = publish(index, url)
                     if result is None:
@@ -795,10 +795,13 @@ def RunNormalMode(all_movies, backfill=None):
                     elif result == '':
                         continue
                     else:
-                        clean = False
+                        failures += 1
                         missing[0] = (index, str(result))
-                if missing and clean:
+                if not missing:
                     return missing
+                if attempted and not failures:
+                    return missing
+                # No new URL was tried (mirror group) or that group failed: try the next one.
             if missing and artwork is not None and not from_artwork:
                 for url in artwork.urls('stills'):
                     if not missing:
