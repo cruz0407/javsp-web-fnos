@@ -5,6 +5,7 @@ from typing import Any
 
 import yaml
 
+from .config_merge import merge_config as _merge
 from .storage import VENDOR_DIR, read_config
 
 
@@ -116,16 +117,6 @@ def yaml_error_message(error: yaml.YAMLError, section: str | None = None) -> str
     return f"{prefix}YAML 格式错误{location}，请检查缩进、冒号、括号和特殊字符。"
 
 
-def _merge(base: dict, override: dict) -> dict:
-    result = dict(base)
-    for key, value in override.items():
-        if isinstance(value, dict) and isinstance(result.get(key), dict):
-            result[key] = _merge(result[key], value)
-        else:
-            result[key] = value
-    return result
-
-
 def migrate_translation_engines(config: dict) -> dict:
     """Preserve a legacy single engine as a one-item chain before base defaults apply."""
     if not isinstance(config, dict):
@@ -165,7 +156,9 @@ def validate_config_data(data: Any) -> None:
     try:
         from javsp.config import Cfg
         from pydantic import ValidationError
-
+    except (ImportError, ModuleNotFoundError) as exc:
+        raise ValueError(f"无法加载 JavSP 配置模型: {exc}") from exc
+    try:
         Cfg.model_validate(data)
     except ValidationError as exc:
         details = format_validation_errors(exc.errors(include_input=False, include_url=False))

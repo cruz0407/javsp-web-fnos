@@ -29,6 +29,7 @@ from PIL import Image, ImageOps
 
 from . import manual_copy
 from .storage import CUSTOM_CRAWLERS_DIR, DATA_DIR, IS_FROZEN, VENDOR_DIR, delete_task_record, effective_crawler_selection, get_cookiecloud_settings, get_disabled_built_in_crawlers, get_preset, get_task_record, load_task_page, load_tasks, read_config, save_tasks, upsert_task
+from .config_merge import merge_config as _deep_merge
 from .config_validation import load_base_config, migrate_translation_engines, validate_config_data
 from .crawler_sources import RETIRED_CRAWLERS
 from .scrape_status import is_scraped
@@ -1690,16 +1691,6 @@ def edit_task_artwork(task_id, kind, index, content=None, delete=False):
         task['fanart_count' if kind == 'fanart' else 'cover_count'] = len(paths)
         _persist(task)
         return True
-
-
-def _deep_merge(base: dict, override: dict) -> dict:
-    result = dict(base)
-    for key, value in override.items():
-        if isinstance(value, dict) and isinstance(result.get(key), dict):
-            result[key] = _deep_merge(result[key], value)
-        else:
-            result[key] = value
-    return result
 
 
 def _build_task_config(task_id: str, input_directory: str, preset_id: str, input_files: list[str] | None = None, snapshot: tuple[dict, dict] | None = None) -> tuple[Path, str]:
