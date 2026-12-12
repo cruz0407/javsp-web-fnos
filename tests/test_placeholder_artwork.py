@@ -10,7 +10,9 @@ from PIL import Image
 import requests
 
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'vendor/JavSP'))
+sys.path.insert(0,str(ROOT/'tests'))
 from javsp.web import base
+from test_cover_progress import STILL_SCENARIOS,still_image_bytes
 
 FIXTURE=ROOT/'tests/fixtures/dmm-now-printing.jpg'
 
@@ -349,6 +351,60 @@ class PlaceholderTests(unittest.TestCase):
             self.assertEqual(list(folder.iterdir()), [existing])
         finally:
             tasks._logs.pop(task['id'], None)
+
+    def run_web_stills_scenario(self, scenario, folder, preview):
+        from javsp_web import tasks
+        gallery=folder/'extrafanart';gallery.mkdir(exist_ok=True)
+        outcomes=scenario['outcomes'];calls=[]
+
+        def fetch(url,**kwargs):
+            calls.append(url)
+            outcome=outcomes.get(url,'ok')
+            body=b'invalid image' if outcome=='fail' else still_image_bytes(url if outcome=='ok' else outcome[1])
+            response=Mock(url=url,history=[],headers={'Content-Type':'image/jpeg'})
+            response.iter_content.return_value=[body]
+            return response
+
+        task={'id':f"scenario-{scenario['name']}",'input_directory':str(folder),'image_retry_running':True}
+        if scenario.get('stills_enabled') is False:
+            config=folder/'config.yml'
+            config.write_text('summarizer:\n  extra_fanarts:\n    enabled: false\n',encoding='utf-8')
+            task['config_path']=str(config)
+        progress={'image_sources':{'preview_pics':list(preview),
+                                   'preview_pic_groups':[dict(group) for group in scenario['groups']]},
+                  'output':{'save_dir':str(folder),'fanart_file':str(folder/'fanart.jpg'),
+                            'poster_file':str(folder/'poster.jpg')}}
+        try:
+            with patch.object(tasks.requests,'get',side_effect=fetch),patch.object(tasks,'_persist'),\
+                    patch.object(tasks,'_remember_media_after_success'),patch.object(tasks,'_notify_fnos_after_scrape'):
+                tasks._retry_task_images(task,progress)
+        finally:
+            tasks._logs.pop(task['id'],None)
+        images=tasks._task_progress(task,[])['images']
+        return {'calls':calls,'total':images['fanart_total'],'done':images['fanart_done'],
+                'failed':sorted(images['fanart_failures']),
+                'duplicates':sum(1 for result in images['fanart_results'].values() if result['status']=='duplicate'),
+                'preview':list(task['image_sources']['preview_pics'])}
+
+    def test_shared_stills_scenario_table_matches_core(self):
+        for scenario in STILL_SCENARIOS:
+            with self.subTest(scenario=scenario['name']),tempfile.TemporaryDirectory() as temporary:
+                folder=Path(temporary)
+                gallery=folder/'extrafanart';gallery.mkdir()
+                for index in range(scenario['existing']):
+                    (gallery/f'{index}.png').write_bytes(still_image_bytes(scenario['preview'][index]))
+                trace=self.run_web_stills_scenario(scenario,folder,scenario['preview'])
+                expected={key:value for key,value in scenario['expect'].items() if key!='retry_calls'}
+                expected.update(scenario.get('web_expect') or {})
+                self.assertEqual(trace,expected)
+                for position in trace['failed']:
+                    self.assertFalse((gallery/f'{position-1}.png').is_file(),scenario['name'])
+                self.assertEqual(len(list(gallery.glob('*.png'))),trace['done'],scenario['name'])
+                retried=self.run_web_stills_scenario(scenario,folder,trace['preview'])
+                self.assertEqual(len(retried['calls']),scenario['expect']['retry_calls'])
+                self.assertEqual((retried['total'],retried['done']),(trace['total'],trace['done']))
+                self.assertEqual((retried['failed'],retried['duplicates']),
+                                 (trace['failed'],trace['duplicates']))
 
     def test_failed_images_are_not_counted_by_legacy_final_progress(self):
         import json

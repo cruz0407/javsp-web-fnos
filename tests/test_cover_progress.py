@@ -1,5 +1,7 @@
 """Offline regressions for actual cover filenames emitted by the scraper."""
 import ast
+import hashlib
+import io
 import logging
 import os
 from pathlib import Path
@@ -15,6 +17,147 @@ sys.path.insert(0, str(ROOT / 'vendor/JavSP'))
 
 from PIL import Image
 from javsp_web import tasks
+
+
+def still_image_bytes(url):
+    """Deterministic artwork body so both still adapters detect the same duplicates."""
+    digest = hashlib.sha256(url.encode()).digest()
+    buffer = io.BytesIO()
+    Image.new('RGB', (32, 48), tuple(digest[:3])).save(buffer, format='PNG')
+    return buffer.getvalue()
+
+
+def still_urls(host, prefix, count):
+    return [f'https://{host}/{prefix}/{index}.jpg' for index in range(count)]
+
+
+def still_scenarios():
+    """One parameter set executed by both the core and the Web still adapters.
+
+    outcomes: url -> 'fail' or ('same', other_url); every other URL returns its
+    own distinct image.  failed positions and duplicate counts are 1-based.
+    """
+    bus = still_urls('stills.test', 'bus', 20)
+    raw_javdb = ['https://c0.jdbstatic.com/covers/zn/ZN8vWP.jpg'] + [
+        f'https://c0.jdbstatic.com/samples/zn/ZN8vWP_l_{index}.jpg' for index in range(21)]
+    javdb = [url for url in raw_javdb if '/covers/' not in url and '_l_0.' not in url]
+    library = still_urls('stills.test', 'lib', 20)
+
+    first_five = still_urls('first.test', 'broken', 5)
+    second_three = still_urls('second.test', 'still', 3)
+    third_three = still_urls('third.test', 'still', 3)
+
+    mirrored = still_urls('mirror.test', 'broken', 5)
+
+    partial = still_urls('partial.test', 'still', 2)
+    fallback = still_urls('partial.test', 'backup', 2)
+
+    duplicated = still_urls('duplicate.test', 'still', 3)
+    duplicate_backup = still_urls('duplicate.test', 'backup', 1)
+
+    selected = still_urls('selected.test', 'still', 2)
+    other_group = still_urls('selected.test', 'backup', 2)
+
+    flat = still_urls('flat.test', 'still', 4)
+
+    resumed = still_urls('resume.test', 'still', 3)
+    resume_backup = still_urls('resume.test', 'backup', 2)
+
+    disabled = still_urls('disabled.test', 'still', 4)
+    disabled_backup = still_urls('disabled.test', 'backup', 2)
+
+    return [
+         {'name': 'fpre-251-20-22-20',
+         'groups': [{'source': 'jabusfix', 'urls': bus},
+                    {'source': 'javdbfix', 'urls': javdb},
+                    {'source': 'javlibfix', 'urls': library}],
+         'preview': bus + javdb + library,
+         'existing': 0,
+         'outcomes': {},
+         'expect': {'calls': bus, 'total': 20, 'done': 20, 'failed': [], 'duplicates': 0,
+                    'preview': bus, 'retry_calls': 0}},
+        {'name': 'five-failures-then-shorter-group',
+         'groups': [{'source': 'first', 'urls': first_five},
+                    {'source': 'second', 'urls': second_three},
+                    {'source': 'third', 'urls': third_three}],
+         'preview': first_five + second_three + third_three,
+         'existing': 0,
+         'outcomes': {url: 'fail' for url in first_five},
+         'expect': {'calls': first_five + second_three, 'total': 3, 'done': 3, 'failed': [],
+                    'duplicates': 0, 'preview': second_three, 'retry_calls': 0}},
+        {'name': 'overlapping-failed-urls-skip-the-mirror-group',
+         'groups': [{'source': 'first', 'urls': first_five},
+                    {'source': 'mirror', 'urls': list(first_five)},
+                    {'source': 'third', 'urls': third_three}],
+         'preview': first_five + third_three,
+         'existing': 0,
+         'outcomes': {url: 'fail' for url in first_five},
+         'expect': {'calls': first_five + third_three, 'total': 3, 'done': 3, 'failed': [],
+                    'duplicates': 0, 'preview': third_three, 'retry_calls': 0}},
+        {'name': 'partial-gap-is-filled-from-the-backup-group',
+         'groups': [{'source': 'primary', 'urls': partial},
+                    {'source': 'backup', 'urls': fallback}],
+         'preview': partial + fallback,
+         'existing': 0,
+         'outcomes': {partial[1]: 'fail'},
+         'expect': {'calls': [partial[0], partial[1], fallback[0]], 'total': 2, 'done': 2,
+                    'failed': [], 'duplicates': 0, 'preview': [partial[0], fallback[0]],
+                    'retry_calls': 0}},
+        {'name': 'duplicate-content-is-not-a-second-still',
+         'groups': [{'source': 'duplicate', 'urls': duplicated},
+                    {'source': 'backup', 'urls': duplicate_backup}],
+         'preview': duplicated + duplicate_backup,
+         'existing': 0,
+         'outcomes': {duplicated[1]: ('same', duplicated[0]), duplicated[2]: 'fail'},
+         'expect': {'calls': duplicated + duplicate_backup, 'total': 3, 'done': 2, 'failed': [],
+                    'duplicates': 1, 'preview': [duplicated[0], duplicated[1], duplicate_backup[0]],
+                    'retry_calls': 1}},
+        {'name': 'recorded-selection-beats-a-larger-later-group',
+         'groups': [{'source': 'selected', 'urls': selected},
+                    {'source': 'backup', 'urls': other_group}],
+         'preview': list(selected),
+         'existing': 0,
+         'outcomes': {},
+         'expect': {'calls': selected, 'total': 2, 'done': 2, 'failed': [], 'duplicates': 0,
+                    'preview': selected, 'retry_calls': 0}},
+        {'name': 'flat-task-without-groups',
+         'groups': [],
+         'preview': list(flat),
+         'existing': 0,
+         'outcomes': {},
+         'expect': {'calls': flat, 'total': 4, 'done': 4, 'failed': [], 'duplicates': 0,
+                    'preview': flat, 'retry_calls': 0}},
+        {'name': 'interrupted-gallery-resumes-the-missing-position',
+         'groups': [{'source': 'resume', 'urls': resumed},
+                    {'source': 'backup', 'urls': resume_backup}],
+         'preview': list(resumed),
+         'existing': 2,
+         'outcomes': {},
+         'expect': {'calls': [resumed[2]], 'total': 3, 'done': 3, 'failed': [], 'duplicates': 0,
+                    'preview': resumed, 'retry_calls': 0}},
+        {'name': 'disabled-stills-request-nothing',
+         'groups': [{'source': 'disabled', 'urls': disabled},
+                    {'source': 'backup', 'urls': disabled_backup}],
+         'preview': disabled + disabled_backup,
+         'existing': 0,
+         'outcomes': {},
+         'stills_enabled': False,
+         'expect': {'calls': [], 'total': 0, 'done': 0, 'failed': [], 'duplicates': 0,
+                    'preview': disabled + disabled_backup, 'retry_calls': 0},
+         'web_expect': {'total': 6}},
+        {'name': 'missing-image-keeps-the-candidate-position',
+         'groups': [{'source': 'partial', 'urls': partial},
+                    {'source': 'backup', 'urls': fallback}],
+         'preview': partial + fallback,
+         'existing': 0,
+         'outcomes': {partial[0]: 'fail', partial[1]: 'fail', fallback[0]: 'fail',
+                      fallback[1]: 'fail'},
+         'expect': {'calls': partial + fallback, 'total': 2, 'done': 0, 'failed': [1, 2],
+                    'duplicates': 0, 'preview': partial, 'retry_calls': 4}},
+    ]
+
+
+STILL_SCENARIOS = still_scenarios()
 
 
 class CoverProgressTests(unittest.TestCase):
@@ -179,7 +322,7 @@ class CoverProgressTests(unittest.TestCase):
             self.assertTrue(Path(movie.fanart_file).is_file())
 
     def run_scraper(self, folder, extension, poster_error=False, move_files=False, preview_pics=None, manual_fanart=False,
-                    preview_pic_groups=None, stills_fetcher=None, plugin_stage=None):
+                    preview_pic_groups=None, stills_fetcher=None, plugin_stage=None, stills_enabled=None):
         from javsp.datatype import Movie
         (folder / 'TEST-001.mp4').write_bytes(b'video')
         if manual_fanart:
@@ -203,7 +346,9 @@ class CoverProgressTests(unittest.TestCase):
         movie.organization_conflicts=lambda dst:Movie.organization_conflicts(movie,dst)
         config = SimpleNamespace(translator=SimpleNamespace(engine=None),
                                 summarizer=SimpleNamespace(cover=SimpleNamespace(highres=False),
-                                    extra_fanarts=SimpleNamespace(enabled=bool(preview_pics), scrap_interval=SimpleNamespace(total_seconds=lambda: 0)), move_files=move_files, existing_file_policy='never',
+                                    extra_fanarts=SimpleNamespace(enabled=bool(preview_pics) if stills_enabled is None else stills_enabled,
+                                                                  scrap_interval=SimpleNamespace(total_seconds=lambda: 0)),
+                                    move_files=move_files, existing_file_policy='never',
                                     path=SimpleNamespace(hard_link=False), download_subtitles=False),
                                  crawler=SimpleNamespace(selection={'normal': []}))
         events = []
@@ -252,7 +397,59 @@ class CoverProgressTests(unittest.TestCase):
             with patch.dict(os.environ, {'JAVSP_WEB_DATA_DIR': str(Path(plugin_stage).parent)}), \
                     patch('javsp_web.sakura_scrape.collect', return_value=(None, Path(plugin_stage))):
                 self.assertEqual(namespace['RunNormalMode']([movie]), [movie])
+        self.last_info = info
         return events
+
+    def run_stills_scenario(self, scenario, folder, preview):
+        outcomes = scenario['outcomes']
+
+        def fetch(url, destination, **kwargs):
+            outcome = outcomes.get(url, 'ok')
+            if outcome == 'fail':
+                raise OSError('剧照下载失败')
+            data = still_image_bytes(url if outcome == 'ok' else outcome[1])
+            path = Path(destination)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            accept = kwargs.get('accept')
+            if accept is not None and not accept(path):
+                path.unlink(missing_ok=True)
+            return {'total': 1}
+
+        events = self.run_scraper(folder, '.png', preview_pics=preview,
+                                  preview_pic_groups=[dict(group) for group in scenario['groups']],
+                                  stills_fetcher=fetch, stills_enabled=scenario.get('stills_enabled'))
+        fanart = [event for stage, event in events if stage == 'images' and event.get('kind') == 'fanart']
+        last = fanart[-1] if fanart else {}
+        return {
+            'calls': list(self.stills_calls),
+            'total': last.get('total', 0),
+            'done': last.get('done', 0),
+            'failed': sorted(event['current'] for event in fanart if event.get('status') == 'failed'),
+            'duplicates': sum(1 for event in fanart if event.get('status') == 'duplicate'),
+            'preview': list(self.last_info.preview_pics),
+        }
+
+    def test_shared_stills_scenario_table(self):
+        for scenario in STILL_SCENARIOS:
+            with self.subTest(scenario=scenario['name']), tempfile.TemporaryDirectory() as temporary:
+                folder = Path(temporary)
+                gallery = folder / 'extrafanart'
+                gallery.mkdir()
+                existing = scenario['existing']
+                for index in range(existing):
+                    (gallery / f'{index}.png').write_bytes(still_image_bytes(scenario['preview'][index]))
+                trace = self.run_stills_scenario(scenario, folder, scenario['preview'])
+                self.assertEqual(trace, {key: value for key, value in scenario['expect'].items()
+                                         if key != 'retry_calls'})
+                for position in trace['failed']:
+                    self.assertFalse((gallery / f'{position - 1}.png').is_file(), scenario['name'])
+                self.assertEqual(len(list(gallery.glob('*.png'))), trace['done'], scenario['name'])
+                retried = self.run_stills_scenario(scenario, folder, trace['preview'])
+                self.assertEqual(len(retried['calls']), scenario['expect']['retry_calls'])
+                self.assertEqual((retried['total'], retried['done']), (trace['total'], trace['done']))
+                self.assertEqual((retried['failed'], retried['duplicates']),
+                                 (trace['failed'], trace['duplicates']))
 
     def test_manual_fanart_marker_preserves_bytes_and_skips_download(self):
         with tempfile.TemporaryDirectory() as temporary:
