@@ -128,19 +128,22 @@ def _detect_mode(ffmpeg: str | None, requested: str) -> Decoder:
         return Decoder(requested=requested, name='none',
                        reason='ffmpeg 未报告可用的硬件解码方法，使用软件解码')
     candidates = (requested,) if requested != 'auto' else _auto_order()
-    reason = '未发现可用的硬件解码方式'
+    failures: list[str] = []
     for name in candidates:
         if name not in methods:
-            reason = f'ffmpeg 不支持 {name}'
+            failures.append(f'ffmpeg 不支持 {name}')
             continue
         device, problem = _device_prereq(name)
         if problem:
-            reason = problem
+            failures.append(problem)
             continue
         ok, detail = _probe_device(binary, name, device)
         if ok:
             return Decoder(requested=requested, name=name, reason='硬件解码可用', device=device)
-        reason = detail or f'{name} 设备初始化失败'
+        failures.append(detail or f'{name} 设备初始化失败')
+    # Keep every distinct reason: on Linux the last candidate (cuda) must not
+    # hide a missing /dev/dri/renderD* hint reported by vaapi/qsv.
+    reason = '；'.join(dict.fromkeys(failures)) or '未发现可用的硬件解码方式'
     return Decoder(requested=requested, name='none',
                    reason=f'{reason}；已回退软件解码')
 

@@ -112,6 +112,26 @@ class DetectionTests(unittest.TestCase):
         self.assertIn('/dev/dri', decoder.reason)
         self.assertEqual(recorder.containing('-init_hw_device'), [])
 
+    def test_missing_render_node_stays_in_auto_reason_after_cuda(self):
+        """The cuda fallback must not hide the Intel render-node hint."""
+
+        def prereq(name):
+            if name in {'vaapi', 'qsv'}:
+                return '', '未发现 /dev/dri/renderD* 设备（Docker 需要 --device /dev/dri）'
+            return '', '未发现 NVIDIA 设备（Docker 需要 --gpus all 或 --device nvidia.com/gpu=all）'
+
+        recorder = Recorder(lambda command, timeout: completed(stdout=b'vaapi\nqsv\ncuda\n'))
+        with patch.object(hw, '_run', recorder), \
+                patch.object(hw, '_auto_order', return_value=('vaapi', 'qsv', 'cuda')), \
+                patch.object(hw, '_device_prereq', side_effect=prereq):
+            decoder = hw.detect(ffmpeg='/usr/bin/ffmpeg',
+                                environ={hw.ENV_NAME: 'auto'}, force=True)
+        self.assertEqual(decoder.name, 'none')
+        self.assertIn('/dev/dri/renderD', decoder.reason)
+        self.assertIn('NVIDIA', decoder.reason)
+        self.assertEqual(decoder.reason.count('未发现 /dev/dri/renderD'), 1)
+        self.assertEqual(recorder.containing('-init_hw_device'), [])
+
     def test_failed_device_init_falls_back_to_software(self):
         def handler(command, timeout):
             if '-hwaccels' in command:

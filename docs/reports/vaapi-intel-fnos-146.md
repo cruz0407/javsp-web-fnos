@@ -207,3 +207,104 @@ GPU 侧：`-hwaccel_output_format vaapi` + `hwdownload` 可正常出图（只有
 - 飞牛容器管理界面没有「设备透传」入口，本次通过 Docker API 重建实现；若之后在飞牛界面里
   重建该容器，需要重新加上 `/dev/dri/renderD128`。仓库 `docker-compose.fnos.yml` 已给出注释形式的
   `devices:/dev/dri/renderD128` 示例（用 compose 项目部署时取消注释即可）。
+
+## 返工：生产切到官方 `sha-490c340`（2026-12-12 17:45 CST）
+
+官方 CI 镜像已可在 NAS 使用：`ghcr.io/cruz0407/javsp-web-fnos:sha-490c340`，
+镜像 ID `sha256:9a56d1c83cd4…`，RepoDigest
+`sha256:7b116a923a291525dcdfe031a13718448626054a47c0b89597d14f8ecd7fa89e`，
+标签 revision 为 `490c340291a86c5151ed9bca0b7320b4570aa818`。镜像已包含
+`intel-media-va-driver 25.2.3`（`iHD_drv_video.so`）。没有走 `docker save/load`，
+也没有伪造镜像摘要。`imagePull` 端点对已存在标签快速返回 errno `52428822`，
+因此本次以本地已存在的官方 digest 为准。
+
+### 隔离验证（未写生产数据）
+
+用官方镜像新建临时容器，透传 `/dev/fuse` 与 `/dev/dri/renderD128`，只读挂载
+`/video` 与 `/certs`，数据目录指向容器内 `/tmp`，宿主端口 `18090/18091`：
+
+| 项目 | 结果 |
+| --- | --- |
+| `open(/dev/dri/renderD128)` | rw/ro 均 `ok` |
+| `open(/dev/fuse)` | rw/ro 均 `ok` |
+| `iHD_drv_video.so` | 存在，`intel-media-va-driver 25.2.3` |
+| `/video` 只读挂载 | 84 个条目，输入文件未变 |
+| `/health` 8090/8091 | 均 `{"status":"ok","version":"1.1.43"}` |
+| `verify("auto")` / `verify("vaapi")` | `ok=true`，`vaapi`，`/dev/dri/renderD128`，490.3 / 438.3 ms |
+| 40 帧 auto（硬解） | 40/40，墙钟 17.09 / 14.65 s，CPU 14.59 / 13.76 s |
+| 40 帧 none（软解） | 40/40，墙钟 14.53 s，CPU 22.76 s |
+| 输出 JPEG | 1280×1932，PIL 校验通过 |
+
+### 生产切换
+
+生产原容器已带 `/dev/dri/renderD128`，但为消除中间状态并保留完整回滚，按以下方式
+重建：先确认 `tasks` 无 `running/queued/pending`、无 `ffmpeg` 抽帧进程，停止并改名
+当前容器为 `javsp-web-fnos-before-official146r`（exited，`restart=no`），再用官方镜像
+创建 `javsp-web-fnos`。逐项保留：
+
+- 设备：`/dev/fuse` + `/dev/dri/renderD128`，`CgroupPermissions=rwm`
+- Env 29 项（仅 `JAVSP_WEB_RELEASE_COMMIT` 随镜像变为 `490c340…`）
+- 5 个 bind（`/app/data`、`/video`、`/trim/db`、`/trim/img`、`/certs:ro`）
+- `8090:8090`、`8091:8091`、bridge、`restart=always`、json-file 100m×5
+- `Cmd=/app/docker-entrypoint.sh`、`WorkingDir=/app`、原 labels
+- `Privileged=false`，未挂 Docker socket，未开放新管理端口，未改宿主驱动/权限
+
+生产验证：
+
+- 8090/8091 `/health` 均 ok（1.1.43）；`/` 登录页 200；`/api/tasks` 仍 401；HTTPS 同样 200/401。
+- `/dev/dri/renderD128`、`/dev/fuse` rw/ro 均可 open；`/video` 84 项，四个数据/证书挂载就位。
+- `verify("auto")` 与 `verify("vaapi")` 均 `ok=true`、backend `vaapi`、device
+  `/dev/dri/renderD128`（468.7 / 454.1 ms）。
+- 真实 VAAPI 日志：
+
+```
+Selecting decoder 'h264' because of requested hwaccel method vaapi
+libva: Trying to open /usr/lib/x86_64-linux-gnu/dri/iHD_drv_video.so
+libva: va_openDriver() returns 0
+Initialised VAAPI connection: version 1.22
+VAAPI driver: Intel iHD driver for Intel(R) Gen Graphics - 25.2.3 ().
+```
+
+- 40 帧真实预览（只读输入，输出写容器 `/tmp/prod-vaapi-test`）：auto→vaapi 40/40，
+  墙钟 17.27 s，CPU 14.76 s；同一入口 `none` 40/40，墙钟 15.22 s，CPU 23.45 s。
+  硬解 CPU 约降 37%，墙钟仍略慢（每帧重建 VAAPI 的开销），与上一轮结论一致。
+- `docker restart` 后设备仍在，`verify("auto")` 仍通过（692.2 ms），`restart=always` 与
+  设备配置已持久化。已知镜像行为：重启会留下 `/tmp/.X99-lock` 使 Xvfb/x11vnc 退出；
+  本次已清理 lock 并重启 Xvfb/x11vnc，5900 恢复监听。核心 8090/8091 与硬解不受影响。
+
+### 设备丢失预检
+
+独立无设备容器（无 `/dev/dri`，保留 `/dev/fuse`）验证：
+
+- 服务正常启动，8090 `/health` ok。
+- `status()` 明确报告 `未发现 /dev/dri/renderD* 设备（Docker 需要 --device /dev/dri）`。
+- 显式 `vaapi`：`verify("vaapi")` 返回 `ok=false`，错误为上述设备提示；40 帧预览仍
+  40/40 成功，自动软解，CPU 22.89 s，日志含「已回退软件解码」。
+- `auto` 模式在官方 490c340 镜像内的最终提示仍会被后续 cuda 候选覆盖成
+  「未发现 NVIDIA 设备」；`status().backends` 仍保留 renderD 提示。仓库已修复该聚合
+  逻辑（保留每个后端的不同失败原因，新增回归测试），随下一版官方镜像生效；本次不替换
+  生产镜像。生产有设备，不受该文案缺陷影响。
+
+### 备份与回滚
+
+- 备份目录（NAS）：`/vol1/1000/javsp/backup-146r-20261212`，含
+  `data-before-official146r.tar.gz`（22 MB）、切换前后 inspect、镜像 inspect、本报告证据。
+- 回滚容器：`javsp-web-fnos-before-official146r`（exited，`restart=no`，带 fuse+renderD128），
+  另有 `javsp-web-fnos-beforevaapi146`（原 `sha-1be2261`，`restart=no`）。
+- 回滚命令：
+
+```sh
+docker stop javsp-web-fnos
+docker rename javsp-web-fnos javsp-web-fnos-broken-146r
+docker rename javsp-web-fnos-before-official146r javsp-web-fnos
+docker update --restart=always javsp-web-fnos
+docker start javsp-web-fnos
+```
+
+### 未验项
+
+- 「验证硬解」HTTP 端点需要管理员口令，本次仍直接调用同一函数 `ffmpeg_hwaccel.verify`；
+  端点鉴权未改动。
+- 未重启宿主验证开机自启；容器 `restart=always`、设备与端口配置已持久化在 Docker。
+- 未验证官方 registry 拉取通道（镜像已存在且 digest 匹配）；未执行生产库迁移脚本，未改
+  `/video` 文件（测试输入 mtime 仍为 2026-12-07）、未改 NFO/图片/飞牛媒体库。
