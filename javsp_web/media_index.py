@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -14,6 +15,7 @@ def key(path):
 
 
 _ready: set = set()
+_FILE_ROWS_LIMIT = 200_000
 
 
 @contextmanager
@@ -28,6 +30,10 @@ def connection():
             conn.execute('CREATE TABLE IF NOT EXISTS media (path TEXT PRIMARY KEY,size INTEGER,identity TEXT,payload TEXT)')
             conn.execute('CREATE INDEX IF NOT EXISTS media_candidates ON media(size,identity)')
             conn.execute('CREATE TABLE IF NOT EXISTS scan_cache (scope TEXT PRIMARY KEY, signature TEXT, decision TEXT)')
+            # Per-file validation evidence: only the stat identity decides reuse, so a
+            # damaged or replaced file is re-checked the moment its state changes.
+            conn.execute('CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, size INTEGER, mtime_ns INTEGER, '
+                         'ctime_ns INTEGER, ok INTEGER, checked_at INTEGER)')
             _ready.add(key)
         yield conn;conn.commit()
     finally:
@@ -87,6 +93,38 @@ def candidates_for(videos):
         for size,value,payload in rows:
             found.setdefault((size,value),[]).append(json.loads(payload))
     return found,set(identities)
+
+
+def validations(paths):
+    """Cached image validation results for many files in one query."""
+    keys = list(dict.fromkeys(key(path) for path in paths))
+    found = {}
+    for start in range(0, len(keys), 500):
+        chunk = keys[start:start + 500]
+        with connection() as conn:
+            rows = conn.execute('SELECT path,size,mtime_ns,ctime_ns,ok FROM files WHERE path IN ('
+                                + ','.join('?' for _ in chunk) + ')', chunk).fetchall()
+        for row in rows:
+            found[row[0]] = (row[1], row[2], row[3], bool(row[4]))
+    return found
+
+
+def save_validations(records):
+    """Persist validation evidence in one transaction; the table stays bounded."""
+    if not records:
+        return 0
+    now = int(time.time())
+    rows = [(path, state[0], state[1], state[2], 1 if state[3] else 0, now)
+            for path, state in records.items()]
+    with connection() as conn:
+        conn.executemany('INSERT INTO files(path,size,mtime_ns,ctime_ns,ok,checked_at) VALUES(?,?,?,?,?,?) '
+                         'ON CONFLICT(path) DO UPDATE SET size=excluded.size,mtime_ns=excluded.mtime_ns,'
+                         'ctime_ns=excluded.ctime_ns,ok=excluded.ok,checked_at=excluded.checked_at', rows)
+        total = conn.execute('SELECT count(*) FROM files').fetchone()[0]
+        if total > _FILE_ROWS_LIMIT:
+            conn.execute('DELETE FROM files WHERE path IN (SELECT path FROM files ORDER BY checked_at LIMIT ?)',
+                         (total - _FILE_ROWS_LIMIT,))
+    return len(rows)
 
 
 def save(record):

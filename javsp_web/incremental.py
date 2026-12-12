@@ -51,7 +51,7 @@ _GALLERY_SUFFIXES = {'.jpg', '.jpeg', '.png', '.webp'}
 class Inspector:
     def __init__(self,config=None,include_active=True,stability_seconds=15,stat_cache=None,
                  media_records=None,legacy_records=None,candidate_records=None,candidate_identities=None,
-                 discovered=None,batch_index=False):
+                 discovered=None,batch_index=False,file_states=None,batch_validations=False):
         self.config=config or {};self.listings={};self.nfos={};self.image_cache={};self.shared_folders={};self.include_active=include_active;self.active_paths=None;self.stability_seconds=stability_seconds
         # One inspector serves every film group in a scan: directory listings,
         # stats, NFO parses, index lookups and image probes are shared instead
@@ -65,6 +65,10 @@ class Inspector:
         self.batch_index=batch_index
         self._pending_index={}
         self._index_lock=threading.Lock()
+        self.file_states=dict(file_states or {})
+        self.batch_validations=batch_validations
+        self._pending_validations={}
+        self._validated_folders=set()
 
     def listing(self,folder):
         """One scandir and one stat per file, shared by listing, signature and gallery."""
@@ -87,6 +91,22 @@ class Inspector:
                 self.stats.setdefault(path,stat)
         with self.lock:
             return self.listings.setdefault(folder,(paths,records))
+
+    def _load_validations(self,folder):
+        """Load cached image evidence for one folder only when a file is actually checked."""
+        folder=Path(folder)
+        with self.lock:
+            if folder in self._validated_folders:return
+        try:
+            paths,_=self.listing(folder)
+            images=[path for path in paths if path.suffix.casefold() in _GALLERY_SUFFIXES]
+            states=media_index.validations(images) if images else {}
+        except OSError:
+            states={}
+        with self.lock:
+            self._validated_folders.add(folder)
+            for state_key,state in states.items():
+                self.file_states.setdefault(state_key,state)
 
     def directory_signature(self,folder):
         folder=Path(folder)
@@ -171,14 +191,35 @@ class Inspector:
         stat=self.stat(path)
         value=False
         if stat is not None and stat.st_size:
-            try:
-                validate_image(path)
-                value=True
-            except (OSError,ValueError,SyntaxError,Image.DecompressionBombError):
-                value=False
+            self._load_validations(path.parent)
+            key=media_index.key(path)
+            state=(stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns)
+            known=self.file_states.get(key)
+            if known is not None and known[:3]==state:
+                value=known[3]
+            else:
+                try:
+                    validate_image(path)
+                    value=True
+                except (OSError,ValueError,SyntaxError,Image.DecompressionBombError):
+                    value=False
+                state=state+(value,)
+                with self.lock:
+                    self.file_states[key]=state
+                    if self.batch_validations:
+                        self._pending_validations[key]=state
         with self.lock:
             self.image_cache.setdefault(path,value)
             return self.image_cache[path]
+
+    def flush_validations(self):
+        """One transaction for every image validation this scan performed."""
+        with self.lock:
+            pending=self._pending_validations
+            self._pending_validations={}
+        if not pending or not self.batch_validations:
+            return 0
+        return media_index.save_validations(pending)
 
     @staticmethod
     def writable(folder):
