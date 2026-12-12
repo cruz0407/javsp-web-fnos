@@ -39,7 +39,7 @@ def active_records():
 
 def filter_active_children(prepared):
     active=active_records()
-    paths={path_key(p) for task in active if task.get('task_type')!='scan' for p in (task.get('input_files') or [task.get('input_directory')]) if p}
+    paths={path_key(p) for task in active if task.get('task_type') not in ('scan','gap') for p in (task.get('input_files') or [task.get('input_directory')]) if p}
     kept,skipped=[],[]
     for child in prepared:
         child_paths={path_key(p) for p in (child.get('input_files') or [child['input_directory']])}
@@ -96,6 +96,16 @@ def retry_batch(ids):
                         reason='重试影片仍在处理或已完成，没有需要再次重试的失败影片'
             if reason:
                 skipped.append({'id':task_id,'name':original.get('file_name') or original.get('name') if original else None,'reason':reason});continue
+            if original.get('task_type') == 'gap' and original.get('gap_plan') is not None:
+                # Retrying a failed smart plan must run another local plan, not
+                # a forced full scrape of the same mount.
+                new_plan=tasks.create_gap_plan(original['input_directory'],original.get('preset_id') or 'default',original.get('input_files'))
+                if new_plan.get('reused'):
+                    skipped.append({'id':task_id,'reason':'相同范围已有运行中的智能计划，未重复创建：'+new_plan['id']})
+                    continue
+                original['retry_task_id']=new_plan['id'];tasks._persist(original)
+                accepted.append(new_plan)
+                continue
             if original.get('task_type') in ('copy','preview','artwork_repair'):
                 # Repair children keep their known identity and type; retrying
                 # one must never turn into a fresh scan of the mount.

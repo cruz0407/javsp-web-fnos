@@ -43,11 +43,42 @@ def lookup(path):
         return json.loads(row[0]) if row else None
 
 
+def records_for(paths):
+    """Read many video records in one connection instead of one query per film."""
+    keys=list(dict.fromkeys(key(path) for path in paths))
+    records={}
+    for start in range(0,len(keys),500):
+        chunk=keys[start:start+500]
+        with connection() as conn:
+            rows=conn.execute('SELECT payload FROM media WHERE path IN ('+','.join('?' for _ in chunk)+')',chunk).fetchall()
+        for row in rows:
+            record=json.loads(row[0])
+            records[record.get('path')]=record
+    return records
+
+
 def candidates(size,identity):
     # Identity is only a narrowing hint, never proof of file equality.
     with connection() as conn:
         rows=conn.execute('SELECT payload FROM media WHERE size=? AND identity=? LIMIT 8',(size,identity)).fetchall()
         return [json.loads(r[0]) for r in rows]
+
+
+def candidates_for(videos):
+    """Preload candidate records for every film identity the scan may check."""
+    from .incremental import identity
+    identities={}
+    for video in videos:
+        value=identity(Path(video).stem)
+        if value:identities.setdefault(value,set())
+    found={}
+    for start in range(0,len(identities),400):
+        chunk=list(identities)[start:start+400]
+        with connection() as conn:
+            rows=conn.execute('SELECT size,identity,payload FROM media WHERE identity IN ('+','.join('?' for _ in chunk)+')',chunk).fetchall()
+        for size,value,payload in rows:
+            found.setdefault((size,value),[]).append(json.loads(payload))
+    return found,set(identities)
 
 
 def save(record):
@@ -93,14 +124,24 @@ def remember_task(task):
 
 def legacy_evidence(video):
     """Migrate a matching historic successful output lazily, before history is cleared."""
+    return legacy_evidence_for([video]).get(key(video))
+
+
+def legacy_evidence_for(videos):
+    """One task-history query for every folder in a scan; newest record wins."""
     from .task_store import connection as task_connection
-    folder=str(Path(video).parent)
+    folders=list(dict.fromkeys(str(Path(video).parent) for video in videos))
+    if not folders:
+        return {}
+    found={}
     with task_connection() as conn:
         rows=conn.execute("""SELECT payload FROM tasks WHERE status='succeeded' AND
-            (json_extract(payload,'$.image_output.save_dir')=? OR json_extract(payload,'$.progress.output.save_dir')=?)
-            ORDER BY created_at DESC LIMIT 8""",(folder,folder)).fetchall()
+            (json_extract(payload,'$.image_output.save_dir') IN (SELECT value FROM json_each(?))
+             OR json_extract(payload,'$.progress.output.save_dir') IN (SELECT value FROM json_each(?)))
+            ORDER BY created_at DESC""",(json.dumps(folders),json.dumps(folders))).fetchall()
     for row in rows:
         task=json.loads(row[0]);paths=(task.get('file_organizer') or {}).get('organized_files') or task.get('input_files') or [task.get('input_directory')]
-        if key(video) in {key(p) for p in paths if p}:
-            return {'artwork':{**(task.get('image_output') or (task.get('progress') or {}).get('output') or {}),**(task.get('image_sources') or (task.get('progress') or {}).get('image_sources') or {})}}
-    return None
+        artwork={**(task.get('image_output') or (task.get('progress') or {}).get('output') or {}),**(task.get('image_sources') or (task.get('progress') or {}).get('image_sources') or {})}
+        for path in paths:
+            if path:found.setdefault(key(path),{'artwork':artwork})
+    return found

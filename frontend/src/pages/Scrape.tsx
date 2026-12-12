@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { errorMessage, post } from '../api';
-import { imageLabel, pruneRetrySelection, retryableTask, retryLimit, scrapeTaskPage, selectRetryable, singleRetryMessage, withoutSelection } from '../features/scrape/model';
+import { gapPlanLabel, imageLabel, pruneRetrySelection, retryableTask, retryLimit, scrapeTaskPage, selectRetryable, singleRetryMessage, withoutSelection } from '../features/scrape/model';
 import type { WorkbenchSnapshot } from '../features/scrape/model';
 import { useApi, useTask } from '../query';
 import type { BatchRetryResult, ScanSubmission, Task, TaskList } from '../types';
@@ -47,6 +47,8 @@ function ScrapeTaskRow({ task, focused = false, pinned = false, checked, selecte
   const canRetry = ['failed', 'cancelled'].includes(task.status);
   const canCancel = ['queued', 'running'].includes(task.status);
   const canRetryImages = Boolean(task.image_retry_available || task.image_retry_running);
+  const plan = task.gap_plan;
+  const planStatus = gapPlanLabel(task);
   const name = task.name || task.file_name || task.id;
   return <li data-task-id={task.id} data-focus={focused ? 'true' : undefined} data-pinned={pinned ? 'true' : undefined}>
     <div className={`scrape-task-main${checked ? ' is-selected' : ''}${focused ? ' is-focus' : ''}`}>
@@ -60,7 +62,7 @@ function ScrapeTaskRow({ task, focused = false, pinned = false, checked, selecte
       <div className="scrape-task-body">
         <div className="scrape-task-head">
           <strong className="scrape-task-title">{name}</strong>
-          <span className={`chip scrape-task-status${task.status === 'failed' ? ' warning' : ''}`}>{stateLabel(task.status)}</span>
+          <span className={`chip scrape-task-status${task.status === 'failed' ? ' warning' : ''}`}>{planStatus || stateLabel(task.status)}</span>
         </div>
         <div className="scrape-task-meta">
           {selectable && <label className="scrape-task-select">
@@ -68,7 +70,7 @@ function ScrapeTaskRow({ task, focused = false, pinned = false, checked, selecte
               onChange={event => onToggle(task.id, event.target.checked)} aria-label={`选择重试 ${name}`} />
             <span>选择重试</span>
           </label>}
-          <small className="scrape-task-source">{sources[task.source || 'manual'] ?? task.source}{task.task_type === 'scan' ? ' · 扫描' : task.task_type === 'artwork_repair' ? ' · 补图' : task.task_type === 'preview' ? ' · 补预览' : task.task_type === 'gap' ? ' · 智能补漏' : ''}{task.preset_name ? ` · ${task.preset_name}` : ''}</small>
+          <small className="scrape-task-source">{sources[task.source || 'manual'] ?? task.source}{task.task_type === 'scan' ? ' · 扫描' : task.task_type === 'artwork_repair' ? ' · 补图' : task.task_type === 'preview' ? ' · 补预览' : task.task_type === 'gap' ? (plan ? ' · 智能计划' : ' · 智能补漏') : ''}{task.preset_name ? ` · ${task.preset_name}` : ''}</small>
           {focused && <span className="chip focus">本次扫描</span>}
           {hasImageProgress && <>
             {images?.cover_status && <span className="scrape-task-stat">封面 {imageLabel(images.cover_status)}</span>}
@@ -84,11 +86,22 @@ function ScrapeTaskRow({ task, focused = false, pinned = false, checked, selecte
               {task.image_retry_running ? '正在重试图片…' : '重试失败图片'}</Button>}
           </div>}
         </div>
+        {plan && <div className="scrape-plan-progress" role="status">
+          <span>已检查 <strong>{plan.checked ?? 0}/{plan.total || '—'}</strong></span>
+          <span>缺口 <strong>{plan.gap_total ?? 0}</strong></span>
+          <span>已创建 <strong>{plan.created ?? 0}</strong></span>
+          <span>跳过完整片 <strong>{plan.skipped_complete ?? 0}</strong></span>
+          {!!plan.failed && <span className="is-warning">失败 <strong>{plan.failed}</strong></span>}
+        </div>}
+        {plan?.message && <p className="scrape-plan-message">{plan.message}</p>}
         {task.task_type === 'scan' && task.scan && <div className="scrape-scan-state">
           <p role="status">{task.scan.message || '等待扫描'}</p>
           <small>发现 {task.scan.discovered_files ?? 0} 个视频 · 创建 {task.scan.created_tasks ?? 0} 个影片任务{task.scan.skipped_active ? ` · 跳过 ${task.scan.skipped_active} 个已在队列中的影片` : ''}</small>
         </div>}
         {task.error && <p className="error-text">{task.error}</p>}
+        {!!plan?.failures?.length && <ul className="error-text scrape-image-list">
+          {plan.failures.map((failure, index) => <li key={`${failure.name}-${index}`}>{failure.name || '未知影片'}：{failure.reason}</li>)}
+        </ul>}
         {!!imageErrors.length && <ul className="error-text scrape-image-list">
           {imageErrors.map(({ error, kind, current }, index) => <li key={`${kind}-${current}-${index}`}>{error}</li>)}
         </ul>}
@@ -224,7 +237,9 @@ export function ScrapeQueue({ submission, restore }: { submission?: ScanSubmissi
     {actionMessage && <p role="status">{actionMessage}</p>}
     {submission && (stopping || reused) && <p className="scrape-focus-note" role="status">
       {stopping ? '原扫描正在退出，本次没有创建新任务。请稍后重新提交。'
-        : `同范围已有扫描，已定位原任务 ${focus?.id ?? ''}，进度与日志见下方高亮行。`}
+        : submission.response.plan
+          ? `同一路径与预设已有智能计划，已定位原任务 ${focus?.id ?? ''}，进度见下方高亮行。`
+          : `同范围已有扫描，已定位原任务 ${focus?.id ?? ''}，进度与日志见下方高亮行。`}
     </p>}
     <div className="scrape-metrics" role="group" aria-label="全局任务状态">
       {statusFilters.map(([value, label, metric]) => <Button key={metric} aria-pressed={value === status} onClick={() => filter(value)}>

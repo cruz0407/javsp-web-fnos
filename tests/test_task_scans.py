@@ -85,7 +85,7 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(saved['scan']['created_tasks'],0)
         self.assertIn('已完成 1',saved['scan']['message'])
 
-    def test_smart_plan_reports_local_gaps_before_any_submission(self):
+    def test_smart_plan_returns_a_task_row_before_any_mount_check(self):
         path=self.files('ABC-123.mp4')[0]
         path.with_suffix('.nfo').write_text('<movie><title>Test</title><plot>已有简介</plot></movie>')
         from PIL import Image
@@ -93,33 +93,32 @@ class ScanTests(unittest.TestCase):
             Image.new('RGB',(10,10)).save(path.parent/name)
         before=len(storage.load_tasks())
         response=self.client.post('/api/tasks/plan',json={'input_directory':str(path.parent),'skip_scraped':True})
-        self.assertEqual(response.status_code,200,response.text)
-        plan=response.json()
-        self.assertEqual(plan['algorithm'],'smart-gap-plan-v1')
-        self.assertEqual(plan['submit_total'],0)
-        self.assertEqual(plan['items'][0]['gaps'],[])
-        self.assertEqual(len(storage.load_tasks()),before)
-        (path.parent/'preview.jpg').unlink()
-        plan=self.client.post('/api/tasks/plan',json={'input_directory':str(path.parent),'skip_scraped':True}).json()
-        self.assertEqual(plan['submit_total'],1)
-        self.assertEqual(plan['items'][0]['state'],'preview')
-        self.assertEqual(plan['items'][0]['gaps'],['预览'])
-        self.assertEqual(len(storage.load_tasks()),before)
-        applied=self.client.post('/api/tasks/smart',json={'plan_id':plan['plan_id']})
-        self.assertEqual(applied.status_code,202,applied.text)
-        payload=applied.json()
-        self.assertEqual(payload['count'],1)
-        parent=storage.get_task_record(plan['plan_id'])
-        self.assertEqual(parent['task_type'],'gap')
-        self.assertEqual(parent['gap_batch']['created_tasks'],1)
-        children=[item for item in storage.load_tasks() if item.get('batch_id')==plan['plan_id'] and item['id']!=plan['plan_id']]
-        self.assertEqual([child.get('task_type') for child in children],['preview'])
-        self.assertEqual(self.enqueue.call_count,1)
-        again=self.client.post('/api/tasks/smart',json={'plan_id':plan['plan_id']})
+        self.assertEqual(response.status_code,202,response.text)
+        payload=response.json()
+        plan=payload['tasks'][0]
+        self.assertTrue(payload['plan'])
+        self.assertEqual(plan['status'],'queued')
+        self.assertEqual(plan['gap_plan']['phase'],'queued')
+        self.assertEqual(len(storage.load_tasks()),before+1)
+        again=self.client.post('/api/tasks/plan',json={'input_directory':str(path.parent),'skip_scraped':True})
         self.assertEqual(again.status_code,202,again.text)
         self.assertTrue(again.json()['reused'])
-        self.assertEqual(self.enqueue.call_count,1)
-        self.assertEqual(len(storage.load_tasks()),before+2)
+        self.assertEqual(again.json()['tasks'][0]['id'],plan['id'])
+        self.assertEqual(len(storage.load_tasks()),before+1)
+        tasks.run_gap_plan(plan)
+        parent=storage.get_task_record(plan['id'])
+        self.assertEqual(parent['status'],'succeeded')
+        self.assertEqual(parent['gap_batch']['created_tasks'],0)
+        self.assertEqual(len(storage.load_tasks()),before+1)
+        (path.parent/'preview.jpg').unlink()
+        second=self.client.post('/api/tasks/plan',json={'input_directory':str(path.parent),'skip_scraped':True}).json()
+        second_plan=second['tasks'][0]
+        self.assertFalse(second['reused'])
+        tasks.run_gap_plan(second_plan)
+        parent=storage.get_task_record(second_plan['id'])
+        self.assertEqual(parent['gap_batch']['created_tasks'],1)
+        children=[item for item in storage.load_tasks() if item.get('batch_id')==second_plan['id'] and item['id']!=second_plan['id']]
+        self.assertEqual([child.get('task_type') for child in children],['preview'])
 
     def test_single_scraped_video_is_a_successful_no_op(self):
         path=self.files('ABC-123.mp4')[0]
@@ -183,14 +182,14 @@ class ScanTests(unittest.TestCase):
         mount = files[0].parent
         entered, release = threading.Event(), threading.Event()
         workers = []
-        original_rglob = Path.rglob
+        original_scandir = os.scandir
 
-        def rglob(path, *args, **kwargs):
-            if path == mount:
+        def scandir(path, *args, **kwargs):
+            if Path(path) == mount:
                 entered.set()
                 if not release.wait(5):
                     raise TimeoutError('test scan was not released')
-            return original_rglob(path, *args, **kwargs)
+            return original_scandir(path, *args, **kwargs)
 
         def enqueue(task):
             if task.get('task_type') == 'scan':
@@ -199,7 +198,7 @@ class ScanTests(unittest.TestCase):
                 worker.start()
 
         self.enqueue.side_effect = enqueue
-        self.enterContext(patch.object(Path, 'rglob', rglob))
+        self.enterContext(patch.object(tasks.os, 'scandir', scandir))
 
         def cleanup():
             release.set()
@@ -441,7 +440,7 @@ class ScanTests(unittest.TestCase):
     def test_network_enumeration_error_is_recorded_without_partial_batch(self):
         video = self.files('ABC-123.mp4')[0]
         scan = self.submit(video.parent)
-        with patch.object(Path, 'rglob', side_effect=OSError('network disconnected')):
+        with patch.object(tasks.os, 'scandir', side_effect=OSError('network disconnected')):
             tasks._run_task(scan)
         self.assertIn('network disconnected', storage.get_task_record(scan['id'])['error'])
         self.assertEqual(self.children(scan), [])

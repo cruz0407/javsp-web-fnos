@@ -53,25 +53,8 @@
 .scrape-focus-flag { margin: 0; padding: 7px 10px 0; color: var(--accent); font-size: 12px; }
 .scrape-focus-note { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 
-/* Smart gap plan: local-only completeness preview before submission. */
-.smart-plan-modal { width: min(860px, calc(100% - 24px)); }
-.smart-plan-modal .dialog-content { max-height: min(86dvh, 900px); }
-.smart-plan-summary { margin: 0; color: var(--accent); font-size: 12px; overflow-wrap: anywhere; }
-.smart-plan-list {
-  display: grid; gap: 7px; margin: 0; padding: 0 2px 0 0; max-height: min(48dvh, 520px);
-  overflow: auto; list-style: none; overscroll-behavior: contain; scrollbar-width: thin;
-}
-.smart-plan-list li { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--rail); }
-.smart-plan-list .section-heading { gap: 8px; align-items: flex-start; }
-.smart-plan-list strong { min-width: 0; overflow-wrap: anywhere; }
-.smart-plan-chips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
-.smart-plan-chips .chip { flex: none; }
-.smart-plan-gaps, .smart-plan-actions, .smart-plan-reason { margin: 2px 0 0; font-size: 12px; overflow-wrap: anywhere; }
-.smart-plan-gaps { color: var(--accent); }
-.smart-plan-actions { color: var(--text); }
-.smart-plan-reason { color: var(--muted); }
-@media (max-width: 700px) {
-  .smart-plan-modal { width: calc(100% - 16px); }
-  .smart-plan-modal .dialog-content { padding: 14px; }
-  .smart-plan-list { max-height: 44dvh; }
-}
+/* Smart plan row: background local checks, no dialog. */
+.scrape-plan-progress { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+.scrape-plan-progress strong { color: var(--text); font-weight: 600; }
+.scrape-plan-progress .is-warning, .scrape-plan-progress .is-warning strong { color: var(--accent); }
+.scrape-plan-message { margin: 2px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }

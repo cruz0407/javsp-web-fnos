@@ -208,10 +208,10 @@ class IncrementalTests(unittest.TestCase):
         self.nfo();self.images()
         from javsp_web.incremental import Inspector
         inspector=Inspector()
-        original=Path.iterdir
+        original=os.scandir
         calls=[]
         def read(path):calls.append(path);return original(path)
-        with patch.object(Path,'iterdir',read):
+        with patch('javsp_web.incremental.os.scandir',read):
             inspector.classify(self.video);inspector.classify(self.video)
         self.assertEqual(calls.count(self.folder),1)
 
