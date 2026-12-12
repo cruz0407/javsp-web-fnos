@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pruneRetrySelection, retryableTask, scrapeTaskPage, selectRetryable, singleRetryMessage, targetPreview, withoutSelection, workbenchSnapshot } from '../src/features/scrape/model.ts';
+import { chunkIds, clearableTask, retryableTask, scrapeTaskPage, selectionFlags, singleRetryMessage, targetPreview, withoutSelection, workbenchSnapshot } from '../src/features/scrape/model.ts';
 
 void test('deleting a last page while it is open keeps navigation on the server-clamped page', () => {
   assert.deepEqual(scrapeTaskPage({ offset: 12, limit: 12, total: 19 }), { previous: 0, next: undefined, first: 13, last: 19 });
@@ -18,29 +18,27 @@ void test('batch retry candidate matches failed-or-stopped, non-media, idle task
   assert.equal(retryableTask({ id: 'g', status: 'failed', google_cover_search_running: true }), false);
 });
 
-void test('selecting the page only adds eligible tasks and respects the batch limit', () => {
-  const items = [
-    { id: 'failed', status: 'failed' },
-    { id: 'done', status: 'succeeded' },
-    { id: 'cancelled', status: 'cancelled' },
-    { id: 'busy', status: 'failed', image_retry_running: true },
-  ];
-  assert.deepEqual([...selectRetryable(new Set(['kept']), items)], ['kept', 'failed', 'cancelled']);
-  assert.deepEqual([...selectRetryable(new Set(['kept']), items, 2)], ['kept', 'failed']);
-  const selected = new Set(['kept']);
-  assert.equal(selectRetryable(selected, [{ id: 'done', status: 'succeeded' }]), selected);
+void test('terminal selection separates retryable and clearable rows', () => {
+  assert.deepEqual(selectionFlags({ id: 'failed', status: 'failed' }),
+    { status: 'failed', retryable: true, clearable: true });
+  assert.deepEqual(selectionFlags({ id: 'done', status: 'succeeded' }),
+    { status: 'succeeded', retryable: false, clearable: true });
+  assert.deepEqual(selectionFlags({ id: 'running', status: 'running' }),
+    { status: 'running', retryable: false, clearable: false });
+  assert.deepEqual(selectionFlags({ id: 'busy', status: 'failed', image_retry_running: true }),
+    { status: 'failed', retryable: false, clearable: false });
+  assert.deepEqual(selectionFlags({ id: 'media', status: 'failed', task_type: 'media' }),
+    { status: 'failed', retryable: false, clearable: false });
+  assert.equal(clearableTask({ id: 'cancelled', status: 'cancelled' }), true);
+  assert.equal(clearableTask({ id: 'queued', status: 'queued' }), false);
 });
 
-void test('refreshing a page drops only selected tasks that became ineligible on that page', () => {
-  const selected = new Set(['failed', 'now-done', 'other-page']);
-  const next = pruneRetrySelection(selected, [
-    { id: 'failed', status: 'failed' },
-    { id: 'now-done', status: 'succeeded' },
-    { id: 'busy', status: 'failed', image_retry_running: true },
-  ]);
-  assert.deepEqual([...next], ['failed', 'other-page']);
-  const unchanged = new Set(['failed']);
-  assert.equal(pruneRetrySelection(unchanged, [{ id: 'failed', status: 'cancelled' }]), unchanged);
+void test('long ID selections split into full batches and never truncate', () => {
+  const ids = Array.from({ length: 121 }, (_, index) => `task-${index}`);
+  const chunks = chunkIds(ids);
+  assert.deepEqual(chunks.map(chunk => chunk.length), [50, 50, 21]);
+  assert.deepEqual(chunks.flat(), ids);
+  assert.deepEqual(chunkIds([]), []);
 });
 
 void test('target preview hides same-directory presets and never invents a missing pattern', () => {
@@ -57,6 +55,7 @@ void test('clearing deleted tasks removes their selection but keeps selections o
   const selected = new Set(['deleted', 'kept']);
   assert.deepEqual([...withoutSelection(selected, ['deleted', 'missing'])], ['kept']);
   assert.equal(withoutSelection(selected, ['missing']), selected);
+  assert.deepEqual([...withoutSelection(new Set(['a', 'b']), ['a', 'b'])], []);
 });
 
 void test('workbench snapshot restores valid filters and ignores invalid scroll fields', () => {

@@ -30,56 +30,54 @@ async function backendUrl() {
   });
 }
 
-const partial = {
-  tasks: [{ id: 'retry-scan', status: 'queued', task_type: 'scan', name: '扫描：失败影片 A.mp4' }],
-  count: 1, scan: true,
-  skipped: [{ id: 'cancelled-ready', name: '已停止影片 B.mp4', reason: '任务不再处于失败或停止状态' }],
-};
-const allSkipped = {
-  tasks: [], count: 0, scan: true,
-  skipped: [
-    { id: 'failed-ready', name: '失败影片 A.mp4', reason: '已提交重试，请等待扫描完成' },
-    { id: 'cancelled-ready', name: '已停止影片 B.mp4', reason: '任务不再处于失败或停止状态' },
-  ],
-};
-const singleQueued = { tasks: [{ id: 'retry-single', status: 'queued', task_type: 'scan' }], count: 1, scan: true, skipped: [] };
-const singleSkipped = {
-  tasks: [], count: 0, scan: true,
-  skipped: [{ id: 'failed-ready', name: '失败影片 A.mp4', reason: '已提交重试，请等待扫描完成' }],
-};
-
 let vite;
 let browser;
-let anon;
+let anonymous;
 try {
+  const target = await backendUrl();
   vite = await createServer({ root: frontend, configFile: false, plugins: [react()], server: {
-    host: '127.0.0.1', port: 0, proxy: { '/api': { target: await backendUrl() } },
+    host: '127.0.0.1', port: 0, proxy: { '/api': { target } },
   } });
   await vite.listen();
   const url = new URL('tests/batch-retry/', vite.resolvedUrls.local[0]).href;
   browser = await chromium.launch();
-  await mkdir(output || dataDir, { recursive: true });
+  if (output) await mkdir(output, { recursive: true });
+
+  const login = async (page, username) => assert.equal((await page.request.post(new URL('/api/auth/login', url).href, { data: {
+    username, password: 'isolated-preview-password',
+  } })).status(), 200);
+  const reset = async (page, dataset) => assert.equal((await page.request.post(
+    new URL(`/api/__fixture/reset?dataset=${dataset}`, url).href)).status(), 200);
 
   for (const [size, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
     const page = await browser.newPage({ viewport: { width, height } });
-    page.setDefaultTimeout(5000);
+    page.setDefaultTimeout(7000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    assert.equal((await page.request.post(new URL('/api/auth/login', url).href, { data: {
-      username: 'preview-admin', password: 'isolated-preview-password',
-    } })).status(), 200);
-    assert.equal((await page.request.post(new URL('/api/__fixture/reset?dataset=main', url).href)).status(), 200);
+    await login(page, 'preview-admin');
 
-    let mode = 'partial';
-    const posts = [];
+    let retryMode = 'single-success';
+    let retryPosts = [];
     await page.route('**/api/tasks/retry-batch', route => {
       if (route.request().method() !== 'POST') return route.continue();
-      posts.push(route.request().postDataJSON());
-      if (mode === 'failure') return route.fulfill({ status: 503, json: { detail: '批量重试服务暂不可用' } });
-      const body = { partial, 'all-skipped': allSkipped, 'single-success': singleQueued, 'single-skipped': singleSkipped }[mode] ?? partial;
-      return route.fulfill({ status: 202, json: body });
+      retryPosts.push(route.request().postDataJSON());
+      return route.fulfill({ status: 202, json: { tasks: [{ id: 'retry-single', status: 'queued', task_type: 'scan' }], count: 1, skipped: [] } });
+    });
+    let clearMode = 'real';
+    let clearChunk = 0;
+    let clearPosts = [];
+    await page.route('**/api/tasks/clear-batch', route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      clearPosts.push(route.request().postDataJSON().ids);
+      if (clearMode === 'fail-first' && clearChunk++ === 0) {
+        return route.fulfill({ status: 503, json: { detail: '批量清除服务暂不可用' } });
+      }
+      return route.continue();
     });
 
+    const metric = label => page.locator('.scrape-metrics .button').filter({ hasText: label });
+    const selectAll = () => page.getByRole('button', { name: /全选筛选结果/ });
+    const actionBar = () => page.locator('.scrape-selection');
     const shot = async name => {
       await page.locator('.scrape-queue').evaluate(element => {
         element.style.scrollMarginTop = '70px';
@@ -88,288 +86,239 @@ try {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, `${size} ${name} overflows`);
       if (output) await page.screenshot({ path: path.join(output, `${size}-${name}.png`), animations: 'disabled' });
     };
-    const metric = label => page.locator('.scrape-metrics .button').filter({ hasText: label });
+    const chunkSizes = () => clearPosts.map(ids => ids.length);
+    const resetCounters = () => { clearPosts = []; clearChunk = 0; retryPosts = []; };
 
+    await reset(page, 'main');
     await page.goto(url + '#/scrape');
     await page.getByRole('heading', { name: '任务与进度', exact: true }).waitFor();
     await page.getByText('失败影片 A.mp4', { exact: true }).waitFor();
-    assert.equal(await page.getByRole('heading', { name: '定时同步', exact: true }).count(), 1);
 
-    // Status filters keep all existing statuses and show global counts.
-    assert.deepEqual(await page.locator('.filter-bar select option').allTextContents(),
-      ['全部（15）', '已取消（1）', '执行中（0）', '排队中（0）', '失败（4）', '已完成（10）']);
-    assert.match(await metric('全部').innerText(), /^15\b/);
+    // Structure: status cards only, refresh beside the title, search + select-all in one row.
+    assert.equal(await page.locator('.filter-bar select').count(), 0, `${size} duplicate status dropdown is gone`);
+    assert.equal(await page.getByRole('button', { name: /清理已完成|清理失败/ }).count(), 0);
+    assert.equal(await page.locator('.scrape-title-row').getByRole('button', { name: '刷新任务' }).count(), 1);
+    assert.match(await metric('全部').innerText(), /^17\b/);
     assert.match(await metric('失败').innerText(), /^4\b/);
-    assert.equal(await page.getByRole('button', { name: '清理已完成', exact: true }).isDisabled(), false);
-    assert.equal(await page.getByRole('button', { name: '清理失败', exact: true }).isDisabled(), false);
+    assert.match(await selectAll().innerText(), /全选筛选结果（17）/);
+    assert.equal(await actionBar().count(), 0, `${size} compact bar stays hidden before any selection`);
+    assert.equal(await page.locator('.scrape-task-select input').count(), 11, `${size} media rows are not selectable`);
+    assert.match(await page.locator('.scrape-tasks > li[data-task-id="plan-running"]').innerText(), /已检查 2\/5/);
+    assert.match(await page.locator('.scrape-tasks > li[data-task-id="plan-running"]').innerText(), /扫描中/);
+    assert.match(await page.locator('.scrape-tasks > li[data-task-id="plan-done"]').innerText(), /已完成/);
+    await shot('unselected');
 
-    const boxes = page.locator('.scrape-task-select input');
-    assert.equal(await boxes.count(), 2, `${size} only failed or stopped idle tasks offer selection`);
-    assert.equal(await page.getByLabel('选择重试 补图中 C.mp4', { exact: true }).count(), 0);
-    assert.equal(await page.getByLabel('选择重试 搜索封面 D.mp4', { exact: true }).count(), 0);
-    assert.equal(await page.getByLabel('选择重试 媒体记录 F', { exact: true }).count(), 0);
-    assert.equal(await page.getByRole('button', { name: '重试所选任务', exact: true }).isDisabled(), true);
+    // Status cards are the only status filter.
+    await metric('已取消').click();
+    await page.getByText('第 1–1 条，共 1 条', { exact: true }).waitFor();
+    assert.match(await selectAll().innerText(), /全选筛选结果（1）/);
+    await metric('全部').click();
+    await page.getByText('第 1–12 条，共 17 条', { exact: true }).waitFor();
 
-    // Fanart progress renders without a cover status; cover status is a separate label.
-    const fanart = page.locator('.scrape-tasks > li[data-task-id="fanart-only"]');
-    assert.match(await fanart.innerText(), /已处理 4\/6 张/);
-    assert.doesNotMatch(await fanart.innerText(), /封面/);
+    // Row checkbox is independent from opening the task detail.
+    const cancelledBox = page.getByLabel('选择任务 海岸 已停止 B.mp4', { exact: true });
+    await cancelledBox.check();
+    await page.getByText('已选 1', { exact: true }).waitFor();
+    assert.equal(new URL(page.url()).hash, '#/scrape', `${size} checking a row does not navigate`);
+    assert.equal(await actionBar().getByRole('button', { name: '批量重试（1）' }).count(), 1);
+    assert.equal(await actionBar().getByRole('button', { name: '批量清除（1）' }).count(), 1);
+    assert.equal(await page.locator('.scrape-task-main.is-selected').count(), 1);
 
-    const selectA = page.getByLabel('选择重试 失败影片 A.mp4', { exact: true });
-    const clearSelection = page.getByRole('button', { name: '清除勾选任务', exact: true });
-    const bulkRetry = page.getByRole('button', { name: '重试所选任务', exact: true });
-    let cancelRequests = 0;
-    page.on('request', request => {
-      if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/cancel')) cancelRequests += 1;
-    });
-
-    // 清除勾选任务 drops every selected ID at once without touching the tasks themselves.
-    await selectA.check();
-    await page.getByText('已选 1 / 50', { exact: true }).waitFor();
-    assert.equal(await page.locator('.scrape-task-main.is-selected').count(), 1, `${size} checked card is highlighted`);
-    await clearSelection.click();
-    await page.getByText('已选 0 / 50', { exact: true }).waitFor();
-    assert.equal(await selectA.isChecked(), false, `${size} clearing unchecks the card`);
-    assert.equal(await page.locator('.scrape-task-main.is-selected').count(), 0, `${size} clearing drops the card highlight`);
-    assert.equal(await bulkRetry.isDisabled(), true, `${size} clearing disables bulk retry`);
-    assert.equal(await clearSelection.isDisabled(), true, `${size} clearing disables the clear action`);
-    assert.match(await metric('失败').innerText(), /^4\b/, `${size} clearing leaves task states alone`);
-    assert.equal(posts.length, 0, `${size} clearing submits no retry`);
-    assert.equal(cancelRequests, 0, `${size} clearing cancels nothing`);
-    await shot('selection-cleared');
-
-    // Re-checking after a clear works, and cross-page selections are cleared from another page.
-    await selectA.check();
-    await page.getByText('已选 1 / 50', { exact: true }).waitFor();
-    assert.equal(await page.locator('.scrape-selection').count(), 1);
+    // Selection survives paging and can be unchecked from another page.
     await page.getByRole('button', { name: '下一页', exact: true }).click();
-    await page.getByText('第 13–15 条，共 15 条', { exact: true }).waitFor();
-    assert.equal(await page.getByText('已选 1 / 50', { exact: true }).count(), 1, `${size} cross-page selection survives paging`);
-    await clearSelection.click();
-    assert.equal(await page.locator('.scrape-selection').count(), 0, `${size} clearing the remote selection hides the bulk bar`);
+    await page.getByText('第 13–17 条，共 17 条', { exact: true }).waitFor();
+    assert.equal(await page.getByText('已选 1', { exact: true }).count(), 1, `${size} paging keeps the selection`);
     await page.getByRole('button', { name: '上一页', exact: true }).click();
-    assert.equal(await selectA.isChecked(), false, `${size} cleared remote selection does not come back`);
-    await page.getByText('已选 0 / 50', { exact: true }).waitFor();
+    await page.getByText('第 1–12 条，共 17 条', { exact: true }).waitFor();
+    assert.equal(await cancelledBox.isChecked(), true, `${size} paging back restores the checked row`);
 
-    // Search keeps a live selection; clearing while filtered also leaves no checked card behind.
-    await selectA.check();
-    await page.getByText('已选 1 / 50', { exact: true }).waitFor();
-    await page.getByLabel('搜索任务').fill('失败影片 A');
+    // Polling and refresh never auto-select a new task.
+    assert.equal((await page.request.post(new URL('/api/__fixture/add?task_id=new-after-refresh&status=cancelled&name=刷新后新建.mp4', url).href)).status(), 200);
+    await page.waitForTimeout(3200);
+    assert.equal(await page.getByText('已选 1', { exact: true }).count(), 1, `${size} polling keeps the selected count`);
+    await page.getByRole('button', { name: '刷新任务', exact: true }).click();
+    await page.locator('.scrape-tasks > li[data-task-id="new-after-refresh"]').waitFor();
+    assert.equal(await page.getByText('已选 1', { exact: true }).count(), 1, `${size} refresh does not select the new task`);
+    assert.equal(await page.getByLabel('选择任务 刷新后新建.mp4', { exact: true }).isChecked(), false);
+
+    // Changing the committed status filter clears the old selection.
+    await metric('已取消').click();
+    await page.getByText('第 1–2 条，共 2 条', { exact: true }).waitFor();
+    assert.equal(await actionBar().count(), 0, `${size} status filter clears the selection`);
+    await metric('全部').click();
+    await page.getByText('第 1–12 条，共 18 条', { exact: true }).waitFor();
+
+    // Changing the committed search clears the old selection.
+    await page.getByLabel('搜索任务').fill('海岸');
     await page.getByRole('button', { name: '搜索', exact: true }).click();
-    await page.getByText('失败影片 A.mp4', { exact: true }).waitFor();
-    assert.equal(await page.getByText('已选 1 / 50', { exact: true }).count(), 1);
-    assert.equal(await selectA.isChecked(), true);
-    await clearSelection.click();
-    await page.getByText('已选 0 / 50', { exact: true }).waitFor();
+    await page.getByText('第 1–1 条，共 1 条', { exact: true }).waitFor();
+    assert.equal(await actionBar().count(), 0, `${size} committed search clears the selection`);
+    assert.equal(await page.getByLabel('选择任务 海岸 已停止 B.mp4', { exact: true }).isChecked(), false);
+
+    // Zero results disable select-all.
+    await page.getByLabel('搜索任务').fill('不存在的影片');
+    await page.getByRole('button', { name: '搜索', exact: true }).click();
+    await page.getByText('没有符合条件的任务', { exact: true }).waitFor();
+    assert.equal(await selectAll().isDisabled(), true, `${size} zero results disable select-all`);
     await page.getByLabel('搜索任务').fill('');
     await page.getByRole('button', { name: '搜索', exact: true }).click();
-    await page.getByText('第 1–12 条，共 15 条', { exact: true }).waitFor();
-    assert.equal(await page.locator('.scrape-task-main.is-selected').count(), 0);
-    await Promise.all([
-      page.waitForResponse(response => response.url().includes('/api/tasks?') && response.status() === 200),
-      page.getByRole('button', { name: '刷新任务', exact: true }).click(),
-    ]);
-    assert.equal(await page.locator('.scrape-task-select input:checked').count(), 0, `${size} refresh does not revive a cleared selection`);
-    assert.equal(await page.getByText(/已选 [1-9]/).count(), 0);
+    await page.getByText('失败影片 A.mp4', { exact: true }).waitFor();
 
-    await page.getByRole('button', { name: '选择本页可重试', exact: true }).click();
-    await page.getByText('已选 2 / 50', { exact: true }).waitFor();
-    assert.equal(await page.getByLabel('选择重试 失败影片 A.mp4', { exact: true }).isChecked(), true);
-    assert.equal(await page.getByLabel('选择重试 已停止影片 B.mp4', { exact: true }).isChecked(), true);
-    await shot('batch-retry-selected');
+    // Unavailable operations are disabled with a reason.
+    await page.getByLabel('选择任务 已完成影片 E.mp4', { exact: true }).check();
+    await page.getByText('已选 1', { exact: true }).waitFor();
+    assert.equal(await actionBar().getByRole('button', { name: '批量重试（0）' }).isDisabled(), true);
+    assert.match(await page.locator('.scrape-selection-hint').innerText(), /批量重试不可用/);
+    assert.equal(await actionBar().getByRole('button', { name: '批量清除（1）' }).isEnabled(), true);
+    await page.getByLabel('选择任务 执行中 H.mp4', { exact: true }).check();
+    await page.getByText('已选 2', { exact: true }).waitFor();
+    assert.equal(await actionBar().getByRole('button', { name: '批量清除（1）' }).isDisabled(), false);
+    await page.getByLabel('选择任务 已完成影片 E.mp4', { exact: true }).uncheck();
+    await page.getByText('已选 1', { exact: true }).waitFor();
+    assert.equal(await actionBar().getByRole('button', { name: '批量清除（0）' }).isDisabled(), true);
+    assert.match(await page.locator('.scrape-selection-hint').innerText(), /批量清除不可用/);
+    await actionBar().getByRole('button', { name: '取消选择', exact: true }).click();
+    assert.equal(await actionBar().count(), 0);
 
-    await page.getByRole('button', { name: '重试所选任务', exact: true }).click();
-    const dialog = page.getByRole('dialog');
-    await dialog.getByText(/按原文件清单和原预设重新刮削这 2 条/).waitFor();
-    await page.evaluate(() => {
-      const button = [...document.querySelectorAll('dialog button')].find(item => item.textContent === '确认批量重试');
-      button?.click();
-      button?.click();
-    });
-    await page.getByText('已提交 1 条重试扫描。跳过 1 条：', { exact: true }).waitFor();
-    await page.locator('.scrape-batch-result li').filter({ hasText: '任务不再处于失败或停止状态' }).waitFor();
-    await page.waitForTimeout(120);
-    assert.equal(posts.length, 1, `${size} double confirm submits once`);
-    assert.deepEqual(posts[0].ids.slice().sort(), ['cancelled-ready', 'failed-ready']);
-    assert.equal(await page.getByText('已选 0 / 50', { exact: true }).count(), 1);
-    await shot('batch-retry-partial');
+    // Clearing asks for confirmation and cancel keeps the selection untouched.
+    resetCounters();
+    await cancelledBox.check();
+    await page.getByText('已选 1', { exact: true }).waitFor();
+    await actionBar().getByRole('button', { name: /批量清除（/ }).click();
+    const cancelDialog = page.getByRole('dialog');
+    await cancelDialog.getByText(/保留影片、入库身份、文件、预设和人工修改/).waitFor();
+    await cancelDialog.getByRole('button', { name: '取消', exact: true }).click();
+    assert.equal(await page.getByText('已选 1', { exact: true }).count(), 1);
+    assert.equal(clearPosts.length, 0, `${size} cancelling sends no clear request`);
+    await shot('selected-one');
+    await actionBar().getByRole('button', { name: '取消选择', exact: true }).click();
 
-    mode = 'all-skipped';
-    await page.getByRole('button', { name: '选择本页可重试', exact: true }).click();
-    await page.getByRole('button', { name: '重试所选任务', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: '确认批量重试', exact: true }).click();
-    await page.getByText('没有任务符合重试条件，未提交重试。跳过 2 条：', { exact: true }).waitFor();
-    assert.equal(await page.locator('.scrape-batch-result li').count(), 2);
-    assert.equal(posts.length, 2);
-
-    mode = 'failure';
-    await page.getByRole('button', { name: '选择本页可重试', exact: true }).click();
-    await page.getByRole('button', { name: '重试所选任务', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: '确认批量重试', exact: true }).click();
-    await page.getByRole('dialog').getByText('批量重试服务暂不可用', { exact: true }).waitFor();
-    assert.equal(posts.length, 3);
-    await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click();
-
-    // Single retry parses the batch payload instead of trusting HTTP 202.
-    const rowA = page.locator('.scrape-tasks > li[data-task-id="failed-ready"]');
-    mode = 'single-success';
-    await rowA.getByRole('button', { name: '重试', exact: true }).click();
+    // Single retry stays available in each failed row.
+    await page.locator('.scrape-tasks > li[data-task-id="failed-ready"]').getByRole('button', { name: '重试', exact: true }).click();
     await page.getByText('已提交重试，新的扫描任务会出现在列表中。', { exact: true }).waitFor();
-    assert.deepEqual(posts.at(-1).ids, ['failed-ready']);
-    mode = 'single-skipped';
-    await rowA.getByRole('button', { name: '重试', exact: true }).click();
-    await page.getByText('重试未提交：已提交重试，请等待扫描完成', { exact: true }).waitFor();
-    assert.deepEqual(posts.at(-1).ids, ['failed-ready']);
-    assert.equal(posts.length, 5);
-    await shot('single-retry-skipped');
-    await clearSelection.click();
-    await page.getByText('已选 0 / 50', { exact: true }).waitFor();
+    assert.deepEqual(retryPosts.at(-1).ids, ['failed-ready']);
 
-    // Global filters still work while selected; a filter with nothing retryable hides the bulk bar.
-    await metric('已取消').click();
-    await page.getByText('已停止影片 B.mp4', { exact: true }).waitFor();
-    assert.equal(await page.locator('.filter-bar select').inputValue(), 'cancelled');
-    assert.match(await metric('全部').innerText(), /^15\b/);
-    await metric('全部').click();
-    await page.getByText('失败影片 A.mp4', { exact: true }).waitFor();
-    await page.locator('.filter-bar select').selectOption('succeeded');
-    await page.getByText('已完成影片 E.mp4', { exact: true }).waitFor();
-    assert.equal(await page.locator('.scrape-selection').count(), 0, `${size} empty selection and no retryable tasks hide the bar`);
-    assert.equal(await page.getByRole('button', { name: '选择本页可重试', exact: true }).count(), 0);
-    await page.locator('.filter-bar select').selectOption('');
-    await page.getByText('失败影片 A.mp4', { exact: true }).waitFor();
-
-    // A selection made under one filter is cleared from another filter without residue.
-    await selectA.check();
-    await page.getByText('已选 1 / 50', { exact: true }).waitFor();
-    await page.locator('.filter-bar select').selectOption('cancelled');
-    await page.getByText('已停止影片 B.mp4', { exact: true }).waitFor();
-    assert.equal(await page.getByText('已选 1 / 50', { exact: true }).count(), 1, `${size} filter switch keeps the remote selection`);
-    await clearSelection.click();
-    await page.getByText('已选 0 / 50', { exact: true }).waitFor();
-    await page.locator('.filter-bar select').selectOption('failed');
-    await page.getByText('失败影片 A.mp4', { exact: true }).waitFor();
-    assert.equal(await selectA.isChecked(), false, `${size} filtered clear leaves no checked card`);
-    assert.equal(await page.locator('.scrape-task-select input:checked').count(), 0);
-    await page.locator('.filter-bar select').selectOption('');
-    await page.getByText('失败影片 A.mp4', { exact: true }).waitFor();
-
-    // Clearing deletes only the selected IDs and never leaves a stale selection.
-    await page.getByLabel('选择重试 失败影片 A.mp4', { exact: true }).check();
-    await page.getByText('已选 1 / 50', { exact: true }).waitFor();
-    let clearAttempts = 0;
-    await page.route('**/api/tasks/failed/clear', route => {
-      clearAttempts += 1;
-      if (clearAttempts === 1) return route.fulfill({ status: 500, json: { detail: '清理服务暂不可用' } });
-      return route.continue();
-    });
-    await page.getByRole('button', { name: '清理失败', exact: true }).click();
-    const clearDialog = page.getByRole('dialog');
-    await clearDialog.getByRole('button', { name: '确认清理', exact: true }).click();
-    await clearDialog.getByRole('alert').getByText('清理服务暂不可用', { exact: true }).waitFor();
-    assert.equal(clearAttempts, 1);
-    await page.getByText('失败影片 A.mp4', { exact: true }).waitFor();
-    assert.match(await metric('失败').innerText(), /^4\b/, `${size} failed records survive a 500`);
-    assert.equal(await clearDialog.count(), 1, `${size} clear dialog stays open after a 500`);
-    assert.equal(await page.getByText('已清理失败记录。', { exact: true }).count(), 0);
-    await shot('clear-failed-error');
-    await clearDialog.getByRole('button', { name: '确认清理', exact: true }).click();
-    await page.getByText('已清理失败记录。', { exact: true }).waitFor();
-    assert.equal(clearAttempts, 2);
-    await clearDialog.waitFor({ state: 'detached' });
-    await page.unroute('**/api/tasks/failed/clear');
-    assert.equal(await page.getByText('已选 0 / 50', { exact: true }).count(), 1);
-    assert.equal(await page.locator('.scrape-task-main.is-selected').count(), 0);
-    assert.match(await metric('失败').innerText(), /^2\b/, `${size} busy failures remain listed`);
-    assert.equal(await page.getByRole('button', { name: '清理失败', exact: true }).isDisabled(), false);
-    for (const id of ['failed-busy', 'failed-cover-busy']) {
-      assert.equal((await page.request.delete(new URL(`/api/tasks/${id}`, url).href)).status(), 200);
-    }
-    await page.getByRole('button', { name: '刷新任务', exact: true }).click();
-    await page.waitForFunction(() => [...document.querySelectorAll('.scrape-metrics .button')]
-      .some(button => button.textContent?.includes('失败') && button.textContent.trim().startsWith('0')));
-    assert.match(await metric('失败').innerText(), /^0\b/);
-    assert.equal(await page.getByRole('button', { name: '清理失败', exact: true }).isDisabled(), true, `${size} clear failed disabled at zero`);
-    await page.getByRole('button', { name: '清理已完成', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: '确认清理', exact: true }).click();
-    await page.getByText('已清理完成记录。', { exact: true }).waitFor();
-    assert.equal(await page.getByRole('button', { name: '清理已完成', exact: true }).isDisabled(), true, `${size} clear completed disabled at zero`);
-    assert.equal((await page.request.delete(new URL('/api/tasks/cancelled-ready', url).href)).status(), 200);
-    await page.getByRole('button', { name: '刷新任务', exact: true }).click();
-    await page.getByText('暂无刮削任务', { exact: true }).waitFor();
-    assert.equal(await page.locator('.scrape-selection').count(), 0);
-    assert.equal(await page.getByRole('button', { name: '清理已完成', exact: true }).isDisabled(), true);
-    assert.equal(await page.getByRole('button', { name: '清理失败', exact: true }).isDisabled(), true);
-    await shot('empty-queue');
-
-    // A task created after deletion does not resurrect any old checkbox.
-    assert.equal((await page.request.post(new URL('/api/__fixture/add', url).href, { data: { task_id: 'new-after-delete' } })).status(), 200);
-    await page.getByRole('button', { name: '刷新任务', exact: true }).click();
-    await page.locator('.scrape-tasks > li[data-task-id="new-after-delete"]').waitFor();
-    assert.equal(await page.locator('.scrape-task-select input:checked').count(), 0);
-    assert.equal(await page.getByText(/已选 [1-9]/).count(), 0);
-
-    // 13 tasks: page 2 holds the only failed task; clearing it must clamp back to page 1.
-    assert.equal((await page.request.post(new URL('/api/__fixture/reset?dataset=pagination', url).href)).status(), 200);
+    // 42 records: 39 cancelled across several pages; select all snapshots every page.
+    await reset(page, 'large');
     await page.reload();
-    await page.getByText('分页影片 01.mp4', { exact: true }).waitFor();
-    await page.getByLabel('搜索任务').fill('分页');
-    await page.getByRole('button', { name: '搜索', exact: true }).click();
-    await page.getByText('第 1–12 条，共 13 条', { exact: true }).waitFor();
-    const rawBefore = await (await page.request.get(new URL('/api/tasks?view=all&limit=12&offset=12&query=%E5%88%86%E9%A1%B5', url).href)).json();
-    assert.deepEqual([rawBefore.offset, rawBefore.total, rawBefore.items.length], [12, 13, 1], `${size} API accepts page 2`);
-    await page.getByRole('button', { name: '下一页', exact: true }).click();
-    await page.getByText('第 13–13 条，共 13 条', { exact: true }).waitFor();
-    await page.getByText('分页影片 13.mp4', { exact: true }).waitFor();
-    await page.getByRole('button', { name: '上一页', exact: true }).click();
-    await page.getByText('第 1–12 条，共 13 条', { exact: true }).waitFor();
-    await page.getByRole('button', { name: '下一页', exact: true }).click();
-    await page.getByText('分页影片 13.mp4', { exact: true }).waitFor();
+    await page.getByText('第 1–12 条，共 42 条', { exact: true }).waitFor();
+    await metric('已取消').click();
+    await page.getByText('第 1–12 条，共 39 条', { exact: true }).waitFor();
+    assert.match(await selectAll().innerText(), /全选筛选结果（39）/);
+    resetCounters();
+    await selectAll().click();
+    await page.getByText('已选 39', { exact: true }).waitFor();
+    assert.equal(await page.locator('.scrape-task-select input:checked').count(), 12, `${size} snapshot selection includes unloaded pages`);
+    await actionBar().getByRole('button', { name: '批量清除（39）' }).waitFor();
+    await shot('selected-39');
 
-    const pageTwoRequests = [];
-    const recordPageTwo = request => {
-      if (request.url().includes('/api/tasks?') && request.url().includes('offset=12')) pageTwoRequests.push(request.url());
-    };
-    page.on('request', recordPageTwo);
-    await page.getByRole('button', { name: '清理失败', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: '确认清理', exact: true }).click();
-    await page.getByText('已清理失败记录。', { exact: true }).waitFor();
-    await page.getByText('第 1–12 条，共 12 条', { exact: true }).waitFor();
-    page.off('request', recordPageTwo);
-    assert.ok(pageTwoRequests.length > 0, `${size} page 2 was requested before clamping`);
-    const rawAfter = await (await page.request.get(new URL('/api/tasks?view=all&limit=12&offset=12&query=%E5%88%86%E9%A1%B5', url).href)).json();
-    assert.deepEqual([rawAfter.offset, rawAfter.total, rawAfter.items.length], [0, 12, 12], `${size} API clamps page 2 to page 1`);
-    assert.equal(await page.getByLabel('搜索任务').inputValue(), '分页');
-    assert.equal(await page.locator('.filter-bar select').inputValue(), '');
-    assert.equal(await page.getByRole('button', { name: '下一页', exact: true }).isDisabled(), true);
-    assert.equal(await page.getByRole('button', { name: '上一页', exact: true }).isDisabled(), true);
-    await shot('pagination-clamped');
+    await page.getByRole('button', { name: '下一页', exact: true }).click();
+    await page.getByText('第 13–24 条，共 39 条', { exact: true }).waitFor();
+    assert.equal(await page.getByText('已选 39', { exact: true }).count(), 1, `${size} cross-page snapshot survives paging`);
+    await page.locator('.scrape-tasks .scrape-task-select input').first().uncheck();
+    await page.getByText('已选 38', { exact: true }).waitFor();
+    assert.equal(await actionBar().getByRole('button', { name: '批量清除（38）' }).count(), 1);
+
+    await actionBar().getByRole('button', { name: /批量清除（/ }).click();
+    const clearDialog = page.getByRole('dialog');
+    await clearDialog.getByText(/清除选中的 38 条终态工作台记录/).waitFor();
+    await shot('clear-confirm');
+    await page.evaluate(() => {
+      const button = [...document.querySelectorAll('dialog button')].find(item => item.textContent === '确认清除');
+      button?.click();
+      button?.click();
+    });
+    await page.getByText('批量清除完成：成功 38 条、跳过 0 条、失败 0 条。', { exact: true }).waitFor();
+    assert.deepEqual(chunkSizes(), [38], `${size} double confirm submits one clear request`);
+    assert.equal(chunkSizes().reduce((sum, value) => sum + value, 0), 38, `${size} only the 38 checked IDs were cleared`);
+    assert.ok(chunkSizes().every(value => value <= 50), `${size} batches stay within 50`);
+    assert.equal(await actionBar().count(), 0, `${size} successful clears drop the selection`);
+    await page.getByText('第 1–1 条，共 1 条', { exact: true }).waitFor();
+    assert.match(await metric('已取消').innerText(), /^1\b/);
+    const remaining = await (await page.request.get(new URL('/api/tasks/selection?view=all&status=cancelled', url).href)).json();
+    assert.equal(remaining.total, 1, `${size} one unselected cancelled record remains`);
+    await shot('after-clear');
+
+    // Clearing the last page clamps pagination back to the first page.
+    await reset(page, 'large');
+    await page.reload();
+    await metric('已取消').click();
+    await page.getByText('第 1–12 条，共 39 条', { exact: true }).waitFor();
+    for (const expected of ['第 13–24 条，共 39 条', '第 25–36 条，共 39 条', '第 37–39 条，共 39 条']) {
+      await page.getByRole('button', { name: '下一页', exact: true }).click();
+      await page.getByText(expected, { exact: true }).waitFor();
+    }
+    resetCounters();
+    await selectAll().click();
+    await page.getByText('已选 39', { exact: true }).waitFor();
+    await actionBar().getByRole('button', { name: /批量清除（/ }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '确认清除', exact: true }).click();
+    await page.getByText('批量清除完成：成功 39 条、跳过 0 条、失败 0 条。', { exact: true }).waitFor();
+    await page.getByText('没有符合条件的任务', { exact: true }).waitFor();
+    assert.match(await metric('已取消').innerText(), /^0\b/);
+    const clamped = await (await page.request.get(new URL('/api/tasks?view=all&limit=12&offset=36&status=cancelled', url).href)).json();
+    assert.deepEqual([clamped.offset, clamped.total], [0, 0], `${size} empty last page clamps to offset 0`);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+
+    // A concurrent status change is revalidated and kept with a reason.
+    await reset(page, 'large');
+    await page.reload();
+    await metric('已取消').click();
+    await page.getByText('第 1–12 条，共 39 条', { exact: true }).waitFor();
+    resetCounters();
+    await selectAll().click();
+    await page.getByText('已选 39', { exact: true }).waitFor();
+    assert.equal((await page.request.post(new URL('/api/__fixture/status?task_id=large-cancelled-00&status=running', url).href)).status(), 200);
+    await actionBar().getByRole('button', { name: /批量清除（/ }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '确认清除', exact: true }).click();
+    await page.getByText('批量清除完成：成功 38 条、跳过 1 条、失败 0 条。', { exact: true }).waitFor();
+    await page.locator('.scrape-batch-result li').filter({ hasText: '任务执行中或排队中' }).waitFor();
+    assert.equal(await page.getByText('已选 1', { exact: true }).count(), 1, `${size} skipped rows stay selected`);
+    await shot('clear-partial');
+    await actionBar().getByRole('button', { name: '取消选择', exact: true }).click();
+
+    // More than 50 selected IDs are submitted in batches, and a failed batch keeps its rows.
+    await reset(page, 'bulk');
+    await page.reload();
+    await metric('已取消').click();
+    await page.getByText('第 1–12 条，共 61 条', { exact: true }).waitFor();
+    resetCounters();
+    clearMode = 'fail-first';
+    await selectAll().click();
+    await page.getByText('已选 61', { exact: true }).waitFor();
+    await actionBar().getByRole('button', { name: '批量清除（61）' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '确认清除', exact: true }).click();
+    await page.getByText('批量清除完成：成功 11 条、跳过 0 条、失败 50 条。', { exact: true }).waitFor();
+    assert.deepEqual(chunkSizes(), [50, 11], `${size} 61 IDs split without silent truncation`);
+    assert.equal(await page.getByText('已选 50', { exact: true }).count(), 1, `${size} failed batch rows stay selected`);
+    await shot('clear-partial-failure');
+    await actionBar().getByRole('button', { name: '取消选择', exact: true }).click();
+    clearMode = 'real';
 
     assert.deepEqual(errors, []);
     await page.close();
-    console.log(`${size}: 计数/批量栏/跨页与搜索选择/单条重试结果/清理禁用/删除后新建/空队列/末页清理回退通过`);
+    console.log(`${size}: 结构/状态卡/全选快照/跨页取消/38 条清除/末页回退/并发跳过/61 条分批/部分失败保留通过`);
   }
 
   const operator = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  assert.equal((await operator.request.post(new URL('/api/auth/login', url).href, { data: {
-    username: 'preview-operator', password: 'isolated-preview-password',
-  } })).status(), 200);
+  await login(operator, 'preview-operator');
+  await reset(operator, 'main');
   await operator.goto(url + '#/scrape');
   await operator.getByRole('heading', { name: '任务与进度', exact: true }).waitFor();
   assert.equal(await operator.getByRole('heading', { name: '定时同步', exact: true }).count(), 0);
-  assert.equal(await operator.getByRole('link', { name: '系统设置', exact: true }).count(), 0);
+  const clear = await operator.request.post(new URL('/api/tasks/clear-batch', url).href, { data: { ids: ['cancelled-ready'] } });
+  assert.equal(clear.status(), 200, await clear.text());
+  assert.deepEqual((await clear.json()).deleted_ids, ['cancelled-ready']);
   const retry = await operator.request.post(new URL('/api/tasks/retry-batch', url).href, { data: { ids: ['succeeded-task'] } });
   assert.equal(retry.status(), 202);
-  const result = await retry.json();
-  assert.equal(result.count, 0);
-  assert.equal(result.skipped.length, 1);
-  assert.equal((await operator.request.get(new URL('/api/users', url).href)).status(), 403);
+  assert.equal((await retry.json()).count, 0);
 
-  anon = await browser.newContext();
-  assert.equal((await anon.request.post(new URL('/api/tasks/retry-batch', url).href, { data: { ids: ['failed-ready'] } })).status(), 401);
-  console.log('操作员可批量重试但无管理权限，未登录请求被拒绝通过');
+  anonymous = await browser.newContext();
+  assert.equal((await anonymous.request.post(new URL('/api/tasks/clear-batch', url).href, { data: { ids: ['failed-ready'] } })).status(), 401);
+  assert.equal((await anonymous.request.post(new URL('/api/tasks/retry-batch', url).href, { data: { ids: ['failed-ready'] } })).status(), 401);
+  console.log('操作员可批量清除/重试，未登录请求被拒绝通过');
 } finally {
-  await anon?.close();
+  await anonymous?.close();
   await browser?.close();
   await vite?.close();
   if (backend.pid && backend.exitCode === null && backend.signalCode === null) {

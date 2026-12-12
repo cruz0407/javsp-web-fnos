@@ -1,36 +1,38 @@
 import type { BatchRetryResult, TaskList } from '../../types';
 
 export const retryLimit = 50;
+export const terminalStatuses = ['succeeded', 'failed', 'cancelled'] as const;
 export type RetryCandidate = {
   id: string; status: string; task_type?: string;
   image_retry_running?: boolean; google_cover_search_running?: boolean;
 };
+export type SelectionFlags = { status?: string; retryable: boolean; clearable: boolean };
+export type SelectionSnapshot = { id: string; status?: string; retryable: boolean; clearable: boolean };
 
 export const retryableTask = (task: RetryCandidate) =>
   ['failed', 'cancelled'].includes(task.status) && task.task_type !== 'media'
   && !task.image_retry_running && !task.google_cover_search_running;
+
+/** Terminal records can leave the workbench; live, busy and library rows cannot. */
+export const clearableTask = (task: RetryCandidate) =>
+  terminalStatuses.includes(task.status as typeof terminalStatuses[number]) && task.task_type !== 'media'
+  && !task.image_retry_running && !task.google_cover_search_running;
+
+export const selectionFlags = (task: RetryCandidate): SelectionFlags => ({
+  status: task.status, retryable: retryableTask(task), clearable: clearableTask(task),
+});
+
+export function chunkIds(ids: string[], size = retryLimit) {
+  const chunks: string[][] = [];
+  for (let index = 0; index < ids.length; index += size) chunks.push(ids.slice(index, index + size));
+  return chunks;
+}
 
 /** A smart plan row reports its background phase instead of the generic task status. */
 export function gapPlanLabel(task: { status: string; gap_plan?: { phase?: string } }) {
   if (!task.gap_plan) return '';
   if (task.status === 'running') return task.gap_plan.phase === 'creating' ? '创建修复任务中' : '扫描中';
   return ({ queued: '排队', succeeded: '已完成', failed: '失败', cancelled: '已取消' } as Record<string, string>)[task.status] ?? '';
-}
-
-export function pruneRetrySelection(selected: Set<string>, items: RetryCandidate[]) {
-  const present = new Set(items.map(item => item.id));
-  const allowed = new Set(items.filter(retryableTask).map(item => item.id));
-  const next = new Set([...selected].filter(id => !present.has(id) || allowed.has(id)));
-  return next.size === selected.size ? selected : next;
-}
-
-export function selectRetryable(selected: Set<string>, items: RetryCandidate[], limit = retryLimit) {
-  const next = new Set(selected);
-  for (const task of items) {
-    if (next.size >= limit) break;
-    if (retryableTask(task)) next.add(task.id);
-  }
-  return next.size === selected.size ? selected : next;
 }
 
 export function withoutSelection(selected: Set<string>, ids: string[]) {

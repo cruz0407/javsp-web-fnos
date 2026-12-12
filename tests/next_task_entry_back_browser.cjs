@@ -129,7 +129,7 @@ function assertCompact(layout, label, rows) {
     // Filters and pagination become part of the return snapshot.
     await page.getByLabel('搜索任务').fill('DEMO');
     await page.getByLabel('搜索任务').press('Enter');
-    await page.locator('.filter-bar select').selectOption('succeeded');
+    await page.locator('.scrape-metrics .button').filter({ hasText: '已完成' }).click();
     await page.getByText('第 1–12 条，共', { exact: false }).waitFor();
     await page.getByRole('button', { name: '下一页', exact: true }).click();
     await page.getByText('第 13–', { exact: false }).waitFor();
@@ -157,7 +157,7 @@ function assertCompact(layout, label, rows) {
     await page.waitForURL(/#\/scrape$/);
     await page.locator('.scrape-tasks > li').first().waitFor();
     assert.equal(await page.getByLabel('搜索任务').inputValue(), 'DEMO', 'search is restored');
-    assert.equal(await page.locator('.filter-bar select').inputValue(), 'succeeded', 'status filter is restored');
+    assert.equal(await page.locator('.scrape-metrics .button').filter({ hasText: '已完成' }).getAttribute('aria-pressed'), 'true', 'status filter is restored');
     assert.equal(await page.locator('.scrape-pagination small').innerText(), pagingText, 'page number is restored');
     await page.waitForFunction(top => window.scrollY === top, windowTop);
     await page.waitForFunction(top => document.querySelector('.scrape-tasks')?.scrollTop === top, listTop);
@@ -190,7 +190,7 @@ function assertCompact(layout, label, rows) {
     await page.waitForURL(/#\/scrape$/);
     await page.locator('.scrape-tasks > li').first().waitFor();
     assert.equal(await page.getByLabel('搜索任务').inputValue(), '', 'direct detail does not invent a search');
-    assert.equal(await page.locator('.filter-bar select').inputValue(), '', 'direct detail does not invent a status filter');
+    assert.equal(await page.locator('.scrape-metrics .button').filter({ hasText: '全部' }).getAttribute('aria-pressed'), 'true', 'direct detail does not invent a status filter');
     assert.match(await page.locator('.scrape-pagination small').innerText(), /^第 1–12 条/);
     assert.equal(await page.evaluate(() => window.scrollY), 0, 'direct detail returns to the top of the default list');
 

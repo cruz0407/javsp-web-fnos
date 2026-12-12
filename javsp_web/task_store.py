@@ -240,6 +240,54 @@ def delete_idle(ids, status):
         return dict(rows)
 
 
+def delete_selected(ids, active_ids=()):
+    """Delete only the requested idle terminal records; report why each ID was kept."""
+    ids = list(dict.fromkeys(str(task_id) for task_id in ids))
+    if not ids:
+        return {'deleted_ids': [], 'skipped': [], 'config_paths': {}}
+    active = {str(task_id) for task_id in active_ids}
+    with connection() as db:
+        rows = db.execute('SELECT id,status,payload FROM tasks WHERE id IN (SELECT value FROM json_each(?))',
+                          (_dump(ids),)).fetchall()
+        found = {row['id']: row for row in rows}
+        eligible, skipped = [], []
+        for task_id in ids:
+            row = found.get(task_id)
+            if not row:
+                skipped.append({'id': task_id, 'reason': '记录不存在或已被清除'})
+                continue
+            if row['status'] in ('queued', 'running'):
+                skipped.append({'id': task_id, 'reason': '任务执行中或排队中，不能清除'})
+                continue
+            if task_id in active:
+                skipped.append({'id': task_id, 'reason': '任务进程仍在退出，请稍后再清除'})
+                continue
+            payload = json.loads(row['payload'])
+            if payload.get('image_retry_running') or payload.get('google_cover_search_running'):
+                skipped.append({'id': task_id, 'reason': '正在补图或搜索封面，不能清除'})
+                continue
+            if str(payload.get('task_type') or '') == 'media':
+                skipped.append({'id': task_id, 'reason': '影片库记录需在影片页维护，不随工作台清除'})
+                continue
+            if row['status'] not in ('succeeded', 'failed', 'cancelled'):
+                skipped.append({'id': task_id, 'reason': '任务状态已变化，不能清除'})
+                continue
+            eligible.append(task_id)
+        deleted, configs = [], {}
+        if eligible:
+            rows = db.execute('''DELETE FROM tasks WHERE id IN (SELECT value FROM json_each(?))
+                AND status IN ('succeeded','failed','cancelled')
+                AND NOT coalesce(json_extract(payload,'$.image_retry_running'),0)
+                AND NOT coalesce(json_extract(payload,'$.google_cover_search_running'),0)
+                RETURNING id, json_extract(payload,'$.config_path')''', (_dump(eligible),)).fetchall()
+            deleted = [row['id'] for row in rows]
+            configs = {row['id']: row[1] for row in rows if row[1]}
+            deleted_set = set(deleted)
+            skipped.extend({'id': task_id, 'reason': '任务状态已变化，未清除'}
+                           for task_id in eligible if task_id not in deleted_set)
+        return {'deleted_ids': deleted, 'skipped': skipped, 'config_paths': configs}
+
+
 def delete(task_id):
     with connection() as db:
         return db.execute('DELETE FROM tasks WHERE id=?', (task_id,)).rowcount > 0
@@ -683,15 +731,10 @@ def overview_groups(group_by='actress', offset=0, limit=24, query='', libraries=
             'all': everything, 'metrics': metrics}
 
 
-def page(limit=50, offset=0, view='all', query='', field='all', status='', size_min=None,
-         size_max=None, date_from='', date_to='', sort='created_at', direction='desc',
-         group_by='', group='', group_roots=None):
-    # All SQL fragments come from this fixed vocabulary; user values are bound.
+def _task_conditions(view='all', query='', field='all', status='', size_min=None, size_max=None,
+                     date_from='', date_to=''):
+    """Fixed SQL vocabulary for list filters; user values are always bound."""
     conditions, params = [], []
-    if view == 'overview' and group_by in GROUP_FIELDS:
-        condition, values = _group_condition(group_by, group, group_roots)
-        conditions.append(condition)
-        params.extend(values)
     if view == 'manual':
         conditions.append("(coalesce(json_extract(summary,'$.source'),'manual')='manual' OR json_extract(summary,'$.image_retry_started_at') IS NOT NULL)")
     if status:
@@ -711,6 +754,41 @@ def page(limit=50, offset=0, view='all', query='', field='all', status='', size_
         if value:
             conditions.append(f'julianday(created_at){op}julianday(?)')
             params.append(value)
+    return conditions, params
+
+
+def selection(query='', field='all', status='', view='all'):
+    """All matching task IDs, with the same filters as the paginated list."""
+    conditions, params = _task_conditions(view, query, field, status)
+    where = ' WHERE ' + ' AND '.join(conditions) if conditions else ''
+    with connection() as db:
+        rows = db.execute("""SELECT id,status,
+            coalesce(json_extract(summary,'$.task_type'),'') AS task_type,
+            coalesce(json_extract(summary,'$.image_retry_running'),0) AS image_retry_running,
+            coalesce(json_extract(summary,'$.google_cover_search_running'),0) AS google_cover_search_running
+            FROM tasks""" + where + ' ORDER BY created_at DESC,id', params).fetchall()
+    terminal = ('succeeded', 'failed', 'cancelled')
+    items = [{
+        'id': row['id'], 'status': row['status'],
+        'retryable': row['status'] in ('failed', 'cancelled') and row['task_type'] != 'media'
+                     and not row['image_retry_running'] and not row['google_cover_search_running'],
+        'clearable': row['status'] in terminal and row['task_type'] != 'media'
+                     and not row['image_retry_running'] and not row['google_cover_search_running'],
+    } for row in rows]
+    return {'items': items, 'total': len(items)}
+
+
+def page(limit=50, offset=0, view='all', query='', field='all', status='', size_min=None,
+         size_max=None, date_from='', date_to='', sort='created_at', direction='desc',
+         group_by='', group='', group_roots=None):
+    conditions, params = [], []
+    if view == 'overview' and group_by in GROUP_FIELDS:
+        condition, values = _group_condition(group_by, group, group_roots)
+        conditions.append(condition)
+        params.extend(values)
+    more_conditions, more_params = _task_conditions(view, query, field, status, size_min, size_max, date_from, date_to)
+    conditions.extend(more_conditions)
+    params.extend(more_params)
     where = ' WHERE ' + ' AND '.join(conditions) if conditions else ''
     with connection() as db:
         db.execute('BEGIN')

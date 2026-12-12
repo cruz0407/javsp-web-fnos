@@ -1693,10 +1693,28 @@ class BatchRetryBody(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=50)
 
 
+class BatchClearBody(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=50)
+
+
 @app.post('/api/tasks/retry-batch',status_code=202)
-def retry_failed_tasks(body: BatchRetryBody, _: dict = Depends(current_user)) -> dict:
+def retry_failed_tasks(body: BatchRetryBody, _: dict = Depends(require_operator)) -> dict:
     from .task_actions import retry_batch
     return retry_batch(body.ids)
+
+
+@app.post('/api/tasks/clear-batch')
+def clear_selected_task_records(body: BatchClearBody, _: dict = Depends(require_operator)) -> dict:
+    from .tasks import clear_selected_tasks
+    return clear_selected_tasks(body.ids)
+
+
+@app.get('/api/tasks/selection')
+def task_selection(view: Literal['all', 'manual'] = 'all', query: str = '',
+                   field: Literal['all', 'path', 'title', 'dvdid', 'actress'] = 'all',
+                   status: str = '', _: dict = Depends(current_user)) -> dict:
+    from . import task_store
+    return task_store.selection(query=query, field=field, status=status, view=view)
 
 
 def _film_detail(task_id: str) -> dict | None:

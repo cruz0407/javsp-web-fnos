@@ -101,6 +101,9 @@ export type FilmLocationState = { imageSearchVersions?: ImageSearchVersion[]; fi
 export type TaskList = { items: Task[]; offset: number; limit: number; total: number; warnings?: (string | { error?: string; message?: string; name?: string })[] };
 export type BatchRetrySkipped = { id: string; name?: string; reason: string };
 export type BatchRetryResult = { tasks: Task[]; count: number; skipped: BatchRetrySkipped[]; scan?: boolean };
+export type BatchClearResult = { deleted: number; deleted_ids: string[]; skipped: BatchRetrySkipped[] };
+export type TaskSelectionItem = { id: string; status: string; retryable: boolean; clearable: boolean };
+export type TaskSelection = { items: TaskSelectionItem[]; total: number };
 export type GroupList = {
   groups: { key: string; name: string; count: number; covers: { id: string; v?: string }[]; avatar_id?: string; producer?: string }[];
   offset: number;

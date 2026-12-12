@@ -4061,6 +4061,23 @@ def _clear_idle_tasks(candidates, status):
     return {'deleted': len(deleted), 'deleted_ids': deleted, 'skipped': len(candidates) - len(deleted)}
 
 
+def clear_selected_tasks(task_ids) -> dict:
+    """Clear only the selected idle terminal workbench rows, never a status-wide sweep."""
+    from .artwork_repair import running_jobs
+    from .task_store import delete_selected
+
+    with _lock:
+        active = set(_processes) | set(running_jobs) | set(_cancelled_tasks)
+        outcome = delete_selected(list(dict.fromkeys(task_ids)), active)
+        for task_id in outcome['deleted_ids']:
+            _logs.pop(task_id, None)
+        folder = (DATA_DIR / 'task-config').resolve()
+        for config_path in outcome['config_paths'].values():
+            _unlink_task_config(config_path, folder)
+    return {'deleted': len(outcome['deleted_ids']), 'deleted_ids': outcome['deleted_ids'],
+            'skipped': outcome['skipped']}
+
+
 def delete_task(task_id: str) -> bool:
     with _lock:
         from .artwork_repair import running_jobs

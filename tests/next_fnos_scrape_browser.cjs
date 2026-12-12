@@ -213,7 +213,7 @@ async function verify(browser, fixture, size) {
     await queue.getByRole('button', { name: '下一页' }).click();
     await queue.getByText('第 13–24 条', { exact: false }).waitFor();
     if (size === 'mobile') assert(await page.evaluate(() => scrollY > 0), 'narrow viewport scrolls to queue');
-    await queue.getByRole('combobox', { name: /任务状态/ }).selectOption('failed');
+    await queue.locator('.scrape-metrics .button').filter({ hasText: '失败' }).click();
     await queue.locator('.scrape-tasks > li[data-task-id="preview-conflict"] a.scrape-task-entry')
       .click({ position: { x: 20, y: 18 } });
     await page.getByRole('alert').getByText('目标文件已存在，保留已有文件').waitFor();
