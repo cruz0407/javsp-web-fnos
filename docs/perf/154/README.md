@@ -227,6 +227,37 @@ perf 分支已 rebase 到 `origin/main` **c747ebb**（#144 通用海报补边合
 成功游标 50 条一批写回。无变化增量 +1.4% 在噪声范围（SQL 反而 -27%，wall 由 iterdir 决定），
 不宣称收益。
 
+### 冷全量 3 次复测（GPTBot 复核要求）
+
+同一夹具上各跑 3 次**独立冷全量**（每次重建 trim 数据库与同步状态，1000 部 / 4 目录），
+逐次原始数据见 `fnos-full3-before.json`、`fnos-full3-after.json`：
+
+| 次 | 修前墙钟 ms（ab711c5） | 修后墙钟 ms（c667927） |
+| --- | --- | --- |
+| 1 | 36456.1 | 11625.9 |
+| 2 | 39746.6 | 11207.6 |
+| 3 | 38162.1 | 10929.5 |
+| 中位数 / 范围 | **38162.1** / 36456.1–39746.6 | **11207.6** / 10929.5–11625.9 |
+
+| 指标（逐次完全相同） | 修前 | 修后 | 变化 |
+| --- | --- | --- | --- |
+| CPU 均值 ms（逐次 11469/12391/12016 → 4109/4781/4609） | 11958.3 | 4500.0 | -62.4% |
+| SQL / 写入 SQL | 28418 / 8124 | 16507 / 8124 | -41.9% / 0 |
+| 提交 | 4126 | 1146 | -72.2% |
+| listdir / stat / open | 3000 / 24010 / 1000 | 2000 / 22050 / 1000 | -33.3% / -8.2% / 0 |
+| found / updated / skipped / failed | 1000/1000/0/0 ×3 | 1000/1000/0/0 ×3 | 一致 |
+
+代码版本：修前 `ab711c5`（`dirty_tracked: false`）；修后 `c667927`（业务代码与 `35d0f29`
+相同，仅新增取样参数与版本标记，`dirty_tracked: false`）。`environment.commit` 已写入 JSON，
+不再沿用旧标记。
+
+## C 证据位置
+
+C 的独立项5审查与语义证据在分支 `perf/154-item5-audit` @ `de139c0cf943b84e4fd6fb903d74d17f6ec822c7`：
+`docs/perf/154/item5-audit.md`、`docs/perf/154/item5-semantics.json`（含断挂/不可达/FNOS
+状态语义）。本 README 不复制、不改写这两份文件，最终整合分支按原样合入。
+GitHub: https://github.com/cruz0407/javsp-web-fnos/blob/de139c0cf943b84e4fd6fb903d74d17f6ec822c7/docs/perf/154/item5-audit.md
+
 ## 搜图无变化重扫：交替复测与结论
 
 按计划基线/候选交替 5 组（`benchmark_image_search.py --films 300`，复用夹具，每组均新数据目录）：
@@ -323,6 +354,7 @@ stat 延迟成本（`benchmark_stat_latency.py`，`stat-latency-cost.json`）：
 - `5b03a65` perf(fnos): 目录一次枚举、签名缓存、批量写回
 - `43c024f` perf(image-search): 撤回跨请求 artwork 缓存；补语义/延迟/飞牛基准
 - `52d83a8` perf(ffmpeg): 健康页探测结果短缓存，轮询不再每 5 次子进程
+- `c667927` perf(bench): 飞牛冷全量可重复取样与代码版本标记
 - 本文档与 JSON 数据随文档提交；整合分支合并点 `23077a7`
 
 下一批依赖：#153 合入 main 后按本整合分支的冲突解析重新接线任务列表分页/筛选；
