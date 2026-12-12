@@ -51,6 +51,37 @@ def wait_until(predicate, timeout: float = 8.0) -> bool:
     return predicate()
 
 
+def flat_image(path: Path, mode: str, value, size=(64, 36)) -> Path:
+    Image.new(mode, size, value).save(path)
+    return path
+
+
+def split_image(path: Path, left, right, size=(64, 36)) -> Path:
+    image = Image.new('RGB', size, left)
+    image.paste(Image.new('RGB', (size[0] // 2, size[1]), right), (size[0] // 2, 0))
+    image.save(path)
+    return path
+
+
+def checker_image(path: Path, low, high, size=(64, 36)) -> Path:
+    image = Image.new('RGB', size, low)
+    square = Image.new('RGB', (size[0] // 8, size[1] // 2), high)
+    for index in range(4):
+        image.paste(square, (index * size[0] // 4, 0))
+    image.save(path)
+    return path
+
+
+def broken_image(path: Path) -> Path:
+    path.write_bytes(b'not an image')
+    return path
+
+
+def cmyk_black_image(path: Path) -> Path:
+    Image.new('RGB', (64, 36), 'black').convert('CMYK').save(path, 'JPEG')
+    return path
+
+
 class PreviewTestCase(unittest.TestCase):
     def setUp(self):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory(prefix='film-preview-')))
@@ -373,6 +404,83 @@ class RecoveryTests(PreviewTestCase):
             preview._recover_one(preview._state_path('recover-2'))
         queued.assert_called_once()
         self.assertEqual(queued.call_args.args[0], 'recover-2')
+
+
+class FrameQualityTests(unittest.TestCase):
+    """The black-frame rule shared by the preview and the FC2 stills paths."""
+
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory(prefix='frame-quality-')))
+        from javsp_web import local_stills
+
+        self.stills = local_stills
+
+    def cases(self):
+        return [
+            ('pure_black', lambda folder: flat_image(folder / 'a.png', 'RGB', (0, 0, 0)), True),
+            ('mean_12_flat', lambda folder: flat_image(folder / 'b.png', 'L', 12), True),
+            ('mean_13_flat', lambda folder: flat_image(folder / 'c.png', 'L', 13), True),
+            ('mean_28_flat', lambda folder: flat_image(folder / 'd.png', 'L', 28), True),
+            ('mean_29_flat', lambda folder: flat_image(folder / 'e.png', 'L', 29), False),
+            ('mean_12_textured', lambda folder: split_image(folder / 'f.png', (0, 0, 0), (24, 24, 24)), True),
+            ('mean_16_textured', lambda folder: split_image(folder / 'g.png', (0, 0, 0), (32, 32, 32)), False),
+            ('dark_scene', lambda folder: checker_image(folder / 'h.png', (40, 40, 40), (90, 90, 90)), False),
+            ('palette_black', lambda folder: flat_image(folder / 'i.png', 'P', 0), True),
+            ('rgba_dark', lambda folder: flat_image(folder / 'j.png', 'RGBA', (20, 20, 20, 255)), True),
+            ('cmyk_black', lambda folder: cmyk_black_image(folder / 'k.jpg'), True),
+            ('broken', lambda folder: broken_image(folder / 'l.png'), True),
+        ]
+
+    def test_black_frame_thresholds_agree_on_both_paths(self):
+        for name, build, expected in self.cases():
+            with self.subTest(case=name):
+                path = build(self.folder)
+                self.assertEqual(preview._black_frame(path), expected)
+                self.assertEqual(self.stills._black_frame(path), expected)
+
+    def test_missing_frame_counts_as_black_on_both_paths(self):
+        missing = self.folder / 'missing.png'
+        self.assertTrue(preview._black_frame(missing))
+        self.assertTrue(self.stills._black_frame(missing))
+
+    def test_accept_frame_keeps_the_same_segments_on_both_paths(self):
+        from javsp_web.artwork_validation import StillDuplicates
+
+        builders = [
+            ('001', lambda folder: flat_image(folder / '001.png', 'RGB', (0, 0, 0))),
+            ('002', lambda folder: checker_image(folder / '002.png', (40, 40, 40), (90, 90, 90))),
+            ('003', lambda folder: Path(shutil.copyfile(folder / '002.png', folder / '003.png'))),
+            ('004', lambda folder: flat_image(folder / '004.png', 'RGB', (20, 20, 20))),
+            ('005', lambda folder: checker_image(folder / '005.png', (10, 10, 10), (200, 200, 200))),
+            ('006', lambda folder: broken_image(folder / '006.png')),
+        ]
+        preview_folder = self.folder / 'preview'
+        stills_folder = self.folder / 'stills'
+        preview_folder.mkdir()
+        stills_folder.mkdir()
+
+        preview_accepted = []
+        seen = StillDuplicates()
+        for index, (_, build) in enumerate(builders, start=1):
+            preview._accept_frame(build(preview_folder), float(index), seen, preview_accepted)
+
+        stills_accepted = []
+        seen = StillDuplicates()
+        for _, build in builders:
+            self.stills._accept_frame(build(stills_folder), seen, stills_accepted)
+
+        preview_segments = [int(round(timestamp)) for _, timestamp in preview_accepted]
+        stills_segments = [int(path.stem) for path in stills_accepted]
+        self.assertEqual(preview_segments, [2, 5])
+        self.assertEqual(stills_segments, preview_segments)
+        self.assertEqual(sorted(path.name for path in preview_folder.iterdir()), ['002.png', '005.png'])
+        self.assertEqual(sorted(path.name for path in stills_folder.iterdir()), ['002.png', '005.png'])
+
+    def test_preview_keeps_forty_frames_for_long_and_fewer_for_short_clips(self):
+        self.assertEqual(preview.frame_total(120), 40)
+        self.assertEqual(preview.frame_total(6000), 40)
+        self.assertEqual(preview.frame_total(20), 8)
+        self.assertEqual(preview.frame_total(1), 1)
 
 
 @requires_ffmpeg

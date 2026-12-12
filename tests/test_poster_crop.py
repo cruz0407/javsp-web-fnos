@@ -67,6 +67,26 @@ class PosterCropTests(unittest.TestCase):
         self.assertEqual(poster.getpixel((377, 487)), (0, 0, 0))
         self.assertEqual(poster.getpixel((377, 537)), (0, 0, 0))
 
+    def test_800x438_gets_fifty_black_rows_above_and_below(self):
+        image = Image.new('RGB', (800, 438), 'white')
+        for x in range(422, 800):
+            for y in range(438):
+                image.putpixel((x, y), (0, 200, 0))
+        prepared = prepare_poster(image)
+        self.assertEqual(prepared.size, (800, 538))
+        self.assertEqual(prepared.getpixel((0, 49)), (0, 0, 0))
+        self.assertEqual(prepared.getpixel((0, 50)), (255, 255, 255))
+        self.assertEqual(prepared.getpixel((799, 487)), (0, 200, 0))
+        self.assertEqual(prepared.getpixel((799, 488)), (0, 0, 0))
+        poster = crop_poster(image)
+        self.assertEqual(poster.size, (378, 538))
+        for y in range(50):
+            self.assertEqual(poster.getpixel((377, y)), (0, 0, 0))
+        for y in range(538 - 50, 538):
+            self.assertEqual(poster.getpixel((377, y)), (0, 0, 0))
+        for y in (50, 268, 487):
+            self.assertEqual(poster.getpixel((377, y)), (0, 200, 0))
+
     def test_800x500_pads_19_pixels(self):
         image = Image.new('RGB', (800, 500), 'white')
         for x in range(422, 800):
