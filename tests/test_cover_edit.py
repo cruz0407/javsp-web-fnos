@@ -166,6 +166,33 @@ class CoverEditTests(unittest.TestCase):
         self.assertEqual(poster.read_bytes(), original_poster)
         self.assertEqual(fanart.read_bytes(), original_fanart)
 
+    def test_wide_short_fanart_uses_the_same_canvas_rule(self):
+        folder, poster, fanart, _ = self.wide('wide-short', size=(1200, 500))
+        original_fanart = fanart.read_bytes()
+        context = cover_edit.context_for('wide-short', tasks.get_task('wide-short'))
+
+        info = cover_edit.info(context, 'fanart')
+        self.assertEqual((info['width'], info['height']), (800, 538))
+        self.assertIn('/cover/edit/prepared?source=fanart', info['urls']['edit'])
+        preview = cover_edit.preview(context, 0, None, 'fanart')
+        self.assertEqual((preview['width'], preview['height']), (378, 538))
+
+        saved = cover_edit.save(context, 0, None, 'fanart')
+        self.assertEqual((saved['width'], saved['height']), (378, 538))
+        with Image.open(poster) as image:
+            self.assertEqual(image.size, (378, 538))
+            self.assertEqual(image.getpixel((0, 0)), (0, 0, 0))
+            self.assertEqual(image.getpixel((0, 537)), (0, 0, 0))
+            self.assertNotEqual(image.getpixel((200, 269)), (0, 0, 0))
+        self.assertEqual(fanart.read_bytes(), original_fanart)
+
+        again = cover_edit.context_for('wide-short', tasks.get_task('wide-short'))
+        again_info = cover_edit.info(again)
+        self.assertEqual((again_info['width'], again_info['height']), (378, 538))
+        self.assertNotIn('edit', again_info['urls'])
+        self.assertEqual(cover_edit.save(again, 0, None)['height'], 538)
+        self.assertEqual(fanart.read_bytes(), original_fanart)
+
     def test_retry_rebuild_pads_the_dmm_fanart_without_touching_the_source(self):
         folder, poster, fanart, _ = self.wide('retry-pad')
         original_fanart = fanart.read_bytes()

@@ -498,6 +498,7 @@ def seed_cover_edit(root):
         ('preview-cover-landscape', 'landscape', 'DEMO-COVER-LANDSCAPE', 'DEMO-082', '封面调整横版夹具', (1600, 900), (1280, 720), False),
         ('preview-cover-fc2', 'fc2', 'FC2-PPV-9876543', 'FC2-PPV-9876543', 'FC2 侧置封面夹具', (400, 600), (1280, 720), True),
         ('preview-cover-dmm', 'dmm', 'DEMO-COVER-DMM', 'DEMO-084', 'DMM 800×438 补边夹具', (420, 600), (800, 438), False),
+        ('preview-cover-short', 'short', 'DEMO-COVER-SHORT', 'DEMO-085', '宽短横图 1200×500 夹具', (420, 600), (1200, 500), False),
     )
     for offset, (task_id, slug, code, dvdid, title, size, fanart_size, sideways) in enumerate(cases):
         folder = root / 'media' / code

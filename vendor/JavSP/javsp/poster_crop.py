@@ -5,10 +5,12 @@ and ``DefaultCropper`` for a 538-high fanart).  For ordinary sources the height
 follows the real main image and the crop is right-aligned, never resized or
 padded: 800×538 becomes 378×538, 1280×720 becomes 378×720.
 
-The common DMM landscape 800×438 is the one exception.  It is centred on a
-pure-black 800×538 canvas first (50 px top and bottom), then cropped exactly
-like the standard 800×538 fanart (right-aligned 378×538).  No other size is
-padded, stretched or forced to a fixed ratio.
+Short landscape sources (width >= 800 and height < 538) use the standard
+800×538 canvas instead: the original pixels are centred without scaling
+(vertical black padding; a centred 800 px horizontal window when wider than
+800), then the standard right-aligned 378×538 crop is applied.  This is a
+size/shape rule only; no title or film ID participates.  Sources at or above
+538 high, narrower than 800, and already-standard 800×538 are unchanged.
 """
 from __future__ import annotations
 
@@ -16,7 +18,8 @@ from PIL import Image
 
 POSTER_WIDTH = 378
 STANDARD_SIZE = (800, 538)
-DMM_LANDSCAPE_SIZE = (800, 438)
+MIN_LANDSCAPE_WIDTH = STANDARD_SIZE[0]
+MAX_LANDSCAPE_HEIGHT = STANDARD_SIZE[1]  # exclusive
 PADDING_COLOR = (0, 0, 0)
 
 
@@ -24,25 +27,38 @@ def poster_policy() -> dict:
     return {'mode': 'A', 'kind': 'fixed_width', 'value': POSTER_WIDTH}
 
 
+def poster_pad_required(width: int, height: int) -> bool:
+    """True for short landscape images that fit the standard canvas rule.
+
+    The predicate is deliberately numeric: at least 800 px wide and shorter
+    than the standard 538 px height.  Standard 800×538, tall/portrait and
+    narrow sources never enter the branch.
+    """
+    return int(width) >= MIN_LANDSCAPE_WIDTH and int(height) < MAX_LANDSCAPE_HEIGHT
+
+
 def poster_canvas_size(width: int, height: int) -> tuple[int, int]:
-    """Return the editing canvas size; only the 800×438 DMM image grows."""
+    """Return the editing canvas size for a source image."""
     width, height = max(1, int(width)), max(1, int(height))
-    return STANDARD_SIZE if (width, height) == DMM_LANDSCAPE_SIZE else (width, height)
+    return STANDARD_SIZE if poster_pad_required(width, height) else (width, height)
 
 
 def prepare_poster(image: Image.Image) -> Image.Image:
-    """Centre an 800×438 source on the 800×538 black canvas used for cropping.
+    """Place a short landscape source on the 800×538 black canvas, unscaled.
 
-    Every other size is returned unchanged so callers never stretch, crop or
-    pad images outside this explicit DMM branch.
+    Short sources are centred vertically.  When wider than 800 px, a centred
+    800 px window is kept because the canvas is fixed and the rule never
+    rescales pixels.  All other sizes are returned unchanged, so the function
+    is idempotent for its own 800×538 output.
     """
     width, height = image.size
-    if (width, height) != DMM_LANDSCAPE_SIZE:
+    if not poster_pad_required(width, height):
         return image
     if image.mode != 'RGB':
         image = image.convert('RGB')
     canvas = Image.new('RGB', STANDARD_SIZE, PADDING_COLOR)
-    canvas.paste(image, (0, (STANDARD_SIZE[1] - height) // 2))
+    canvas.paste(image, ((STANDARD_SIZE[0] - width) // 2,
+                         (STANDARD_SIZE[1] - height) // 2))
     return canvas
 
 

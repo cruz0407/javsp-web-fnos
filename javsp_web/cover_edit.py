@@ -138,16 +138,17 @@ def _rotate(image: Image.Image, rotation: int) -> Image.Image:
 
 
 def default_crop(width: int, height: int) -> dict[str, float]:
-    """Default poster crop from the active size policy, right-aligned."""
+    """Default poster crop on the prepared canvas, right-aligned."""
     width, height = max(1, int(width)), max(1, int(height))
+    canvas_width, canvas_height = poster_canvas_size(width, height)
     target_width, target_height = poster_size(width, height)
-    left = width - target_width
-    top = (height - target_height) // 2
+    left = canvas_width - target_width
+    top = (canvas_height - target_height) // 2
     return {
-        'x': left / width,
-        'y': top / height,
-        'width': target_width / width,
-        'height': target_height / height,
+        'x': left / canvas_width,
+        'y': top / canvas_height,
+        'width': target_width / canvas_width,
+        'height': target_height / canvas_height,
     }
 
 
@@ -392,7 +393,7 @@ def _editing_image(context: dict, source: str = 'poster') -> Image.Image:
 
 
 def prepared(context: dict, source: str = 'poster') -> tuple[bytes, str]:
-    """Editing canvas: 800×438 sources get the black 800×538 pad once."""
+    """Editing canvas: short landscapes get the black 800×538 pad once."""
     return _jpeg(_editing_image(context, source), 92), 'image/jpeg'
 
 

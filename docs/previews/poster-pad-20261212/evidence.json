@@ -1,80 +1,219 @@
 {
-  "source": "synthetic fixture, no production artwork",
-  "dmm": {
-    "original": {
-      "file": "dmm-original-800x438.png",
-      "size": [
-        800,
-        438
-      ],
-      "sha256": "c2f7ca6bc1c6357e217c4df67dceeb9e0f8e114e80ec921727ae83acdc411290"
+  "source": "synthetic fixtures; no production artwork, no film ID/title input",
+  "predicate": "width >= 800 and height < 538; standard 800x538 and all other sizes unchanged",
+  "short_landscapes": {
+    "800x437": {
+      "original": {
+        "file": "short-800x437-original.png",
+        "size": [
+          800,
+          437
+        ],
+        "sha256": "09fc8175d137c94ea2927cda6f86fd44114ace8398a96268afa0fab68a48c0f5"
+      },
+      "canvas": {
+        "file": "short-800x437-canvas.png",
+        "size": [
+          800,
+          538
+        ],
+        "sha256": "ba4516ac7eff7a5d8b3dfdec4dc9ef6d0437698f19dbccf21fba36a31914f0ac",
+        "top": [
+          0,
+          0,
+          0
+        ],
+        "last_top_pad": [
+          0,
+          0,
+          0
+        ],
+        "first_content": [
+          143,
+          47,
+          47
+        ],
+        "row_before_bottom": [
+          143,
+          47,
+          47
+        ],
+        "first_bottom_pad": [
+          0,
+          0,
+          0
+        ],
+        "bottom": [
+          0,
+          0,
+          0
+        ]
+      },
+      "poster": {
+        "file": "short-800x437-poster.png",
+        "size": [
+          378,
+          538
+        ],
+        "sha256": "409209355ad9a311ac6f0875ad31ea0b76e906b04af3ac7f660af459907ba548",
+        "top": [
+          0,
+          0,
+          0
+        ],
+        "subject": [
+          232,
+          192,
+          74
+        ],
+        "bottom": [
+          0,
+          0,
+          0
+        ]
+      }
     },
-    "canvas": {
-      "file": "dmm-canvas-800x538.png",
-      "size": [
-        800,
-        538
-      ],
-      "sha256": "0bd4e50638a813351a0887127e33c53f500ca7eb90feeda3d58a9dde83d6da4f",
-      "top_center": [
-        0,
-        0,
-        0
-      ],
-      "row_25": [
-        0,
-        0,
-        0
-      ],
-      "row_49": [
-        0,
-        0,
-        0
-      ],
-      "row_50": [
-        184,
-        59,
-        59
-      ],
-      "row_487": [
-        59,
-        90,
-        184
-      ],
-      "row_488": [
-        0,
-        0,
-        0
-      ],
-      "bottom_center": [
-        0,
-        0,
-        0
-      ]
+    "800x500": {
+      "original": {
+        "file": "short-800x500-original.png",
+        "size": [
+          800,
+          500
+        ],
+        "sha256": "ded8c9a84dfe31d2413d48a4c760113e833dc07d07886baca7c6d51459c15bb8"
+      },
+      "canvas": {
+        "file": "short-800x500-canvas.png",
+        "size": [
+          800,
+          538
+        ],
+        "sha256": "f8b33b53c6d2258df41e7e1bd4985861ea6308264f202a24fc485c22268ae7cd",
+        "top": [
+          0,
+          0,
+          0
+        ],
+        "last_top_pad": [
+          0,
+          0,
+          0
+        ],
+        "first_content": [
+          143,
+          47,
+          47
+        ],
+        "row_before_bottom": [
+          143,
+          47,
+          47
+        ],
+        "first_bottom_pad": [
+          0,
+          0,
+          0
+        ],
+        "bottom": [
+          0,
+          0,
+          0
+        ]
+      },
+      "poster": {
+        "file": "short-800x500-poster.png",
+        "size": [
+          378,
+          538
+        ],
+        "sha256": "28c02d99a40f87a6d0bdb8d69f419f791ecd61e4cf2a31d8f7d4c8bf0820c09c",
+        "top": [
+          0,
+          0,
+          0
+        ],
+        "subject": [
+          232,
+          192,
+          74
+        ],
+        "bottom": [
+          0,
+          0,
+          0
+        ]
+      }
     },
-    "poster": {
-      "file": "dmm-poster-378x538.png",
-      "size": [
-        378,
-        538
-      ],
-      "sha256": "0c18479c33b634f0ad02be465ccc3c07a1353bd473e2b575db308b253c1f12ab",
-      "top": [
-        0,
-        0,
-        0
-      ],
-      "subject_center": [
-        232,
-        192,
-        74
-      ],
-      "bottom": [
-        0,
-        0,
-        0
-      ],
-      "left_column_source": "kept columns 422..799 (right-aligned standard box)"
+    "1200x500": {
+      "original": {
+        "file": "short-1200x500-original.png",
+        "size": [
+          1200,
+          500
+        ],
+        "sha256": "24a0e7486a049d8438def1949afdcffefaf8c4cce5f032e2cdc13b694663a948"
+      },
+      "canvas": {
+        "file": "short-1200x500-canvas.png",
+        "size": [
+          800,
+          538
+        ],
+        "sha256": "6ff061bef617474697c9c9281f67ffd2e10356e8ebdffa9200d02a53e741cd8f",
+        "top": [
+          0,
+          0,
+          0
+        ],
+        "last_top_pad": [
+          0,
+          0,
+          0
+        ],
+        "first_content": [
+          184,
+          59,
+          59
+        ],
+        "row_before_bottom": [
+          59,
+          90,
+          184
+        ],
+        "first_bottom_pad": [
+          0,
+          0,
+          0
+        ],
+        "bottom": [
+          0,
+          0,
+          0
+        ]
+      },
+      "poster": {
+        "file": "short-1200x500-poster.png",
+        "size": [
+          378,
+          538
+        ],
+        "sha256": "63877f34bbea8e0d548721992893746c91c179f73c0b359606451f92e23beee9",
+        "top": [
+          0,
+          0,
+          0
+        ],
+        "subject": [
+          232,
+          192,
+          74
+        ],
+        "bottom": [
+          0,
+          0,
+          0
+        ]
+      }
     }
   },
   "standard": {
@@ -119,5 +258,5 @@
       ]
     }
   },
-  "comparison": "compare-dmm-original-canvas-poster.png"
+  "comparison": "compare-short-landscapes.png"
 }
