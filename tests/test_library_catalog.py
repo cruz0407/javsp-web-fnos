@@ -237,6 +237,26 @@ class LibraryIntegrationTests(unittest.TestCase):
             self.assertEqual(library.overview_page(24, 0, libraries, group_by='producer', group='SSIS')['total'], 1)
             self.assertEqual(library.overview_page(24, 0, libraries, group_by='library', group='s:l')['total'], 1)
 
+    def test_overview_drops_a_video_deleted_after_the_collection_was_cached(self):
+        import importlib
+        from types import SimpleNamespace
+        from javsp_web import task_store
+
+        video = self.folder / 'ABC-123.mp4'
+        video.write_bytes(b'x')
+        for film_id in ('indexed-one', 'indexed-two'):
+            task_store.catalog_discovery({'id': film_id, 'status': 'succeeded', 'input_directory': str(video),
+                'input_files': [str(video)], 'progress': {'output': {'save_dir': str(self.folder)},
+                'metadata': {'dvdid': 'ABC-123'}}})
+        bridge = importlib.import_module('javsp_web.fnos_bridge.manager')
+        with patch.object(bridge.manager, 'settings', return_value=SimpleNamespace(media_dirs=[str(self.folder)])):
+            self.assertEqual(library.overview_page(24, 0, [])['total'], 1)
+            # Second request is served from the cached collection.
+            self.assertEqual(library.overview_page(24, 0, [])['total'], 1)
+            video.unlink()
+            self.assertEqual(library.overview_page(24, 0, [])['total'], 0)
+        self.assertEqual(task_store.catalog()['items'], [])
+
     def test_artwork_add_replace_remove_updates_counts_and_keeps_backups(self):
         self.folder.joinpath('movie').mkdir()
         storage.save_tasks([self.item(image_output={'save_dir': str(self.folder / 'movie')})])
