@@ -1,7 +1,8 @@
 # G 内核加载与 Sakura 插件（第一阶段：测试与审计）
 
 日期 2026-12-13。基线 `cruz0407/javsp-web-fnos` `8e8f31b3c7190a0b9b9fdeb6f41812ea8786b80b`。
-本阶段只新增测试与报告，未改 `javsp_web/*`、`vendor/*`、Dockerfile、`JavSPWeb.spec`、共享脚本、CSS、依赖、CI。
+第一阶段只新增测试与报告，未改 `javsp_web/*`、`vendor/*`、Dockerfile、`JavSPWeb.spec`、共享脚本、CSS、依赖、CI。
+第二阶段在 A、F 合入后实现 `javsp_web/vendor_access.py`，替换同一 Web 进程内的路径初始化；当前清单、调用点与运行记录见第十二节，第一阶段的审计表保留为基线。
 本机 Windows 10.0.26300 / Python 3.12.10；工作区 `C:/Users/CRUZ/orca/workspaces/javsp-web-fnos/integration-G`。
 
 测试提交：`2a203f97ed712cc2935de02640e22a7296e636da`（`tests/test_vendor_loading.py`，单文件本提交）。
@@ -29,7 +30,9 @@ python -m pytest -q tests/test_crawler_resolution.py tests/test_sakura_runtime.p
 
 以下由 `tests/test_vendor_loading.py::test_path_insertions_match_the_audited_inventory` 用 AST 锁定（每项断言插入位置为字面量 0，并统计 `not in sys.path` 成员检查）。新增第 13 处插入或去掉守卫都会让该测试失败，必须同步本表。
 
-### 2.1 同一 Web 进程内插入（模块级/函数级）
+> 第二阶段已将 2.1 的 9 处插入收口到 `javsp_web/vendor_access.ensure_vendor_path()`；本节表格记录第一阶段基线，当前清单见第十二节。
+
+### 2.1 同一 Web 进程内插入（模块级/函数级，第一阶段基线）
 
 | # | 位置 | 触发 | 插入值 | 守卫 | 随后导入 |
 |---|---|---|---|---|---|
@@ -127,14 +130,14 @@ python -m pytest -q tests/test_crawler_resolution.py tests/test_sakura_runtime.p
 
 ## 八、缺陷与风险（本阶段不改生产代码）
 
-1. **`config_validation.py:166-173` 吞掉加载失败原因**：`try` 内先 `from javsp.config import Cfg`，再 `from pydantic import ValidationError`；当第一条导入失败时，`except ValidationError` 求值阶段 `ValidationError` 未绑定，抛 `UnboundLocalError`，下面 `except (ImportError, ModuleNotFoundError)` 永远到不了。复现即"从其他工作目录启动 + 相对 `JAVSP_VENDOR_DIR`"（见第 2 条）。建议：把 `from pydantic import ValidationError` 移到 `try` 之前，或先捕获 `ImportError`。该文件属 A 路，移交 A；测试目前只锁定"核心不可达"，未锁定异常类型。
-2. **相对 `JAVSP_VENDOR_DIR` 造成 cwd 依赖**（`storage.py:22`）：值被原样插入 `sys.path`。`test_relative_vendor_dir_makes_core_imports_cwd_dependent`：从仓库根启动正常；换一个工作目录重启后 `javsp.config` 找不到，配置校验直接失败。默认未设置该变量，现网不受影响；`vendor_access.py` 应 `Path(...).resolve()` 后再比较与插入。
-3. **命名空间包可被第二个 `javsp/` 目录合并**（vendor 无 `__init__.py`）：仅当系统里出现另一份 `javsp`（pip 安装、仓库根目录、其他包）时，vendor 缺失的子模块会从别处解析，形成"半套核心"。现网无此目录。建议 `vendor_access` 在导入后校验 `javsp.__path__` 只含 vendor 根，发现第二根即记录/拒绝，而不是新增一套导入机制。
+1. **`config_validation.py:166-173` 吞掉加载失败原因**：`try` 内先 `from javsp.config import Cfg`，再 `from pydantic import ValidationError`；当第一条导入失败时，`except ValidationError` 求值阶段 `ValidationError` 未绑定，抛 `UnboundLocalError`，下面 `except (ImportError, ModuleNotFoundError)` 永远到不了。复现即"从其他工作目录启动 + 相对 `JAVSP_VENDOR_DIR`"（见第 2 条）。该文件属 A 路；A 合并 `abd005d` 已把模型导入拆到独立 `try` 并补导入失败测试，第二阶段重跑通过，`test_relative_vendor_dir_is_resolved_into_one_absolute_entry` 锁定新的 `ValueError`。
+2. **相对 `JAVSP_VENDOR_DIR` 造成 cwd 依赖**（`storage.py:22`）：值被原样插入 `sys.path`。第一阶段测试：从仓库根启动正常；运行中换工作目录或换目录重启后 `javsp.config` 找不到。第二阶段 `vendor_access.ensure_vendor_path()` 在插入前 `Path(...).resolve()`，进程内换目录不再破坏导入；`storage.VENDOR_DIR` 仍保留原值供 `config.yml` 等数据路径使用，相对值仍相对启动目录（见第十二节）。
+3. **命名空间包可被第二个 `javsp/` 目录合并**（vendor 无 `__init__.py`）：仅当系统里出现另一份 `javsp`（pip 安装、仓库根目录、其他包）时，vendor 缺失的子模块会从别处解析，形成"半套核心"。现网无此目录。第二阶段未在 `vendor_access` 中加入命名空间围栏：直接拒绝第二根可能破坏真实安装，风险保持并由 `test_another_javsp_directory_merges_into_the_namespace_core` 记录。
 4. **`load_crawler` 把自定义目录永久插入 `sys.path[0]`**（`crawler_sources.py:137`）：之后的裸名导入优先命中用户目录。文件名需与爬虫名一致且为合法标识符，风险有限，但属"用户脚本影响进程全局"的唯一入口。G 不修改用户脚本，也不解除隔离；如需收敛，应由内核侧改为按文件加载、不插目录。
 5. **同一文件两套模块对象**（`artwork_validation`/`sakura_artwork` 私有加载）：正确但重复缓存，见第三节第 2 点。
 6. `launcher.py:35` 无守卫：只在冻结模式进程内执行一次，目前安全；若将来重复调用会重复插入。
 
-## 九、建议提取范围（与 A/F 交接后实施 `javsp_web/vendor_access.py`）
+## 九、第二阶段实施范围（已实施，调用点见第十二节）
 
 只收敛"同一 Web 进程内已证明等价"的部分：
 
@@ -145,9 +148,11 @@ python -m pytest -q tests/test_crawler_resolution.py tests/test_sakura_runtime.p
 
 明确保持原样：`sakura_host` 的 `-I` 隔离子进程与命令拼装；`tasks`/`source_health`/`server` 的子进程 `PYTHONPATH` 顺序（自定义爬虫在 vendor 之前是有意的优先级）；启动器 `--run-javsp`；插件停用与 fail-closed 逻辑。
 
-依赖顺序：`config_validation.py` 属 A，`cover_edit.py`/`fanart_edit.py` 属 F。等 A、F 合入后，由 G 在其提交之上替换为 `vendor_access`，避免与其他路的同文件编辑冲突。
+依赖顺序：`config_validation.py` 属 A，`cover_edit.py`/`fanart_edit.py` 属 F。等 A、F 合入后，由 G 在其提交之上替换为 `vendor_access`，避免与其他路的同文件编辑冲突。A（`abd005d`）与 F（`6b860bf`）已于第二阶段合入，替换完成。
 
 ## 十、未验证项
+
+第二阶段的补充未验证项见 12.5。
 
 - 只在 Windows 上执行；POSIX 的大小写敏感 `sys.path`、Landlock/seccomp 插件隔离（`isolation_unavailable` 的真实拒绝路径）未在本机验证。
 - 未构建 PyInstaller 冻结包；spec 结论来自静态解析，未跑 `--run-javsp`/`--run-health-probe`。
@@ -159,7 +164,81 @@ python -m pytest -q tests/test_crawler_resolution.py tests/test_sakura_runtime.p
 
 ## 十一、提交与撤销
 
-- 测试：`2a203f97ed712cc2935de02640e22a7296e636da`（仅 `tests/test_vendor_loading.py`）。
-- 报告：本文件单独提交。
-- 撤销：`git revert` 上述两个提交即可；二者不触碰运行时文件，回退无数据迁移、无缓存失效问题。
-- 复跑：`python -m pytest -q tests/test_vendor_loading.py`（约 3.3 s，含 9 次短命子解释器执行）。
+- 第一阶段测试：`2a203f97ed712cc2935de02640e22a7296e636da`（仅 `tests/test_vendor_loading.py`）。
+- 第一阶段报告：本文件第一个单独提交。
+- 第二阶段实现：`371ef9b8e28a0900cdb59d57ba89ad82fbab6905`（`javsp_web/vendor_access.py`、11 个调用点、`tests/test_vendor_loading.py`）。
+- 合并：A `abd005d301ae8a1a30dceb58e3544495461dd8de` → 合并提交 `b57de14`；F `6b860bfda62bb390fbde62dc5c2ca5f5af3a0993` → 合并提交 `c68b488`。
+- 撤销：`git revert 371ef9b` 恢复逐点插入与旧测试；A、F 的合并可分别 `git revert -m 1 b57de14`、`git revert -m 1 c68b488`，互不依赖。回退无数据迁移、无缓存失效。
+- 复跑：`python -m pytest -q tests/test_vendor_loading.py`（约 3.2 s，含 14 次短命子解释器执行）。
+
+## 十二、第二阶段：vendor_access 实施记录
+
+日期 2026-12-13。实现提交 `371ef9b8e28a0900cdb59d57ba89ad82fbab6905`，位于 A 合并 `b57de14`、F 合并 `c68b488` 之后。
+
+### 12.1 新的唯一路径入口
+
+`javsp_web/vendor_access.py`：
+
+| 函数 | 语义 |
+|---|---|
+| `vendor_root()` | `Path(os.environ.get('JAVSP_VENDOR_DIR', BUNDLE_DIR/'vendor'/'JavSP')).resolve()`；每次调用读取环境，相对值按当前工作目录解析一次。 |
+| `ensure_vendor_path()` | 用 `realpath/normcase` 比较 `sys.path`；把唯一的规范绝对路径放到索引 0。已有同目录的其他拼写或重复项会被替换，不新增条目；第二次调用不改动列表。 |
+| `core_file(*parts)` | `vendor_root().joinpath(*parts)`，只返回路径，不导入、不注册模块。 |
+
+模块不导入 `javsp.*`，调用方的延迟导入保持不变。
+
+### 12.2 调用点（替换后）
+
+| 位置 | 触发 | 改动 |
+|---|---|---|
+| `config_validation.py:validate_config_data` | 每次校验 | `ensure_vendor_path()` 后仍延迟导入 `javsp.config`；A 的 `ValueError` 分支保留。 |
+| `copy_translate.py:_vendor_translate` | 首次翻译 | 同上；移除不再使用的 `sys`、`storage` 导入。 |
+| `cover_edit.py` / `fanart_edit.py` | 模块导入时 | 调用 `ensure_vendor_path()` 后再 `from javsp...`；移除仅用于插路径的 `sys` 与 `VENDOR_DIR` 导入。 |
+| `flaresolverr_api.py` / `manual_browser_api.py` | 对应路由 | 路由内 `ensure_vendor_path()`，仍延迟导入 `javsp.flaresolverr`。 |
+| `source_health.py:_health_rules` / `_probe_deadline` | 规则与 FlareSolverr 预算 | 两处均改为 `ensure_vendor_path()`。 |
+| `tasks.py` 扫描函数 | 扫描任务 | `ensure_vendor_path()` 后仍延迟导入 `javsp.avid`、`javsp.config` 等。 |
+| `artwork_validation.py` | 模块导入时 | `core_file('javsp', ...)` 提供 `spec_from_file_location` 路径；私有模块名与不写入 `sys.modules` 的行为不变。 |
+| `crawler_sources.py` | 模块导入时 | 同上，仍独立加载 `_javsp_crawler_sources`。 |
+| `health_probe.py:_ensure_vendor_path` | 探针子进程 | 复用 `ensure_vendor_path()` 的规范化规则，但由探针进程按自身环境/文件位置计算，不读取父进程状态。 |
+
+明确未改：`vendor/JavSP/javsp/crawler_sources.py` 的自定义目录插入与裸名加载；`sakura_host._worker_command` 的 `-I -B -X utf8` 隔离与停用逻辑；`tasks`/`source_health`/`server` 的子进程 `PYTHONPATH` 顺序；`launcher.py` 的 `--run-javsp`；用户脚本与插件密钥。
+
+### 12.3 测试与运行记录
+
+```bash
+python -m pytest -q tests/test_vendor_loading.py
+# 28 passed in 3.23s
+
+python -m pytest -q tests/test_vendor_loading.py tests/test_crawler_resolution.py \
+  tests/test_sakura_runtime.py tests/test_sakura_plugins.py tests/test_sakura_artwork.py \
+  tests/test_source_health.py tests/test_config_validation_messages.py tests/test_config_merge.py \
+  tests/test_cover_edit.py tests/test_local_preview.py tests/test_poster_crop.py tests/test_local_stills.py
+# 215 passed, 5 skipped, 131 subtests passed in 114.99s
+```
+
+`python -m compileall -q` 覆盖 12 个改动模块，通过。
+
+新增/扩展断言：
+
+- `PATH_INSERTION_INVENTORY`：Web 调用方插入数为 0，唯一插入在 `vendor_access.py`；`launcher.py` 与 vendor 内 `crawler_sources.py` 保持原值。
+- `test_vendor_access_deduplicates_alternate_spellings`：相对拼写与重复项收敛为一个绝对条目，位于索引 0，重复调用无变化。
+- `test_core_file_shares_the_vendor_root_with_the_independent_loaders`：`artwork_validation`/`crawler_sources` 的代码文件名都落在 `vendor_root()` 下。
+- `test_vendor_access_does_not_import_the_core_eagerly`：模块级无 `javsp` 导入。
+- `test_relative_vendor_dir_is_resolved_into_one_absolute_entry`：导入后 `chdir` 仍可导入核心；从其他目录以相对值启动时得到 A 的明确 `ValueError`，不再是 `UnboundLocalError`。
+- `test_crawler_choice_matrix_does_not_depend_on_vendor_loading`：同名默认内置、内置停用自动转自定义、显式内置停用不可用、仅内置、两者缺失。
+- 既有正逆序导入、显式自定义跨重启、插件 `-I` 隔离、冻结拒绝、插件 fail-closed、公开图片过滤、Dockerfile/spec 内置爬虫清单断言全部重跑通过。
+
+### 12.4 打包核对
+
+- `Dockerfile:50-51` 仍为 `COPY vendor/JavSP ./vendor/JavSP` 与 `COPY javsp_web ./javsp_web`；新增模块随 `javsp_web` 目录进入镜像，不需要新指令。
+- `JavSPWeb.spec` 的 `datas`、`pathex` 仍覆盖 `vendor/JavSP`；`vendor_access` 由 `javsp_web.server` 等入口的静态导入链被 PyInstaller 收集，无需新增 `hiddenimports`。既有打包测试通过。
+- 未构建 Docker 镜像与 PyInstaller 包，结论来自静态核对与测试。
+
+### 12.5 未验证项与残余风险
+
+- 只在 Windows 执行；POSIX 的大小写敏感 `sys.path`、Landlock/seccomp 真实拒绝路径未验证。
+- 相对 `JAVSP_VENDOR_DIR` 仍相对启动目录；`storage.VENDOR_DIR` 的 `config.yml`、别名文件等数据读取仍保留原始相对值，未改为 `vendor_root()`。
+- 命名空间合并风险未消除；`sys.path` 上第二个 `javsp/` 仍可补齐 vendor 缺失子模块。
+- `load_crawler` 仍把自定义爬虫目录永久插入 `sys.path[0]`，属用户脚本的既有行为，G 未改。
+- `artwork_validation`/`sakura_artwork` 与常规 `javsp.*` 仍是两套模块对象、两套 `lru_cache`。
+- 未测多线程同时穿越 `ensure_vendor_path()` 读改写 `sys.path` 的竞态；调用点均为启动/首次使用路径。
