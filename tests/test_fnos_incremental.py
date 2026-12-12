@@ -240,6 +240,62 @@ class IncrementalSyncTests(unittest.TestCase):
         self.assertEqual(real["found"], 0)
         self.assertEqual(sync_state.pending_count(), 0)
 
+    def add_multi_dot_versions(self) -> tuple[Path, Path, Path]:
+        folder = self.media / "ABC-123"
+        folder.mkdir()
+        plain = folder / "ABC-123.mp4"
+        plain.write_bytes(b"plain")
+        multi = folder / "ABC-123.1080p.mp4"
+        multi.write_bytes(b"multi-dot")
+        nfo = folder / "ABC-123.1080p.nfo"
+        nfo.write_text(NFO.replace("ABC-000", "ABC-123"), encoding="utf-8")
+        add_item(self.db, "guid-plain", "/host/ABC-123/ABC-123.mp4", "旧 plain")
+        add_item(self.db, "guid-multi", "/host/ABC-123/ABC-123.1080p.mp4", "旧 multi")
+        return folder, multi, nfo
+
+    def test_multi_dot_nfo_syncs_only_the_full_stem_version(self):
+        _, _, nfo = self.add_multi_dot_versions()
+
+        summary = run_once(self.settings, lambda _: None, mode="full")
+
+        self.assertEqual((summary["found"], summary["updated"], summary["skipped"]),
+                         (1, 1, 0))
+        titles = {row["guid"]: row["title"] for row in self.fetch("SELECT guid,title FROM item")}
+        self.assertEqual(titles["guid-multi"], "测试标题")
+        self.assertEqual(titles["guid-plain"], "旧 plain")
+        entries = sync_state.entries()
+        self.assertEqual(len(entries), 1)
+        self.assertTrue(entries[0]["video_path"].endswith("ABC-123.1080p.mp4"))
+        self.assertTrue(os.path.isfile(nfo))
+
+    def test_incremental_signature_follows_only_the_full_stem_version(self):
+        _, multi, nfo = self.add_multi_dot_versions()
+        ext = self.settings.media_exts
+        before = sync_state.signature(str(nfo), ext)
+
+        # The sibling without the multi-dot stem must not enter this entry's signature.
+        (nfo.parent / "ABC-123.mp4").write_bytes(b"plain-changed")
+        self.assertEqual(sync_state.signature(str(nfo), ext), before)
+
+        multi.write_bytes(b"multi-dot-changed")
+        self.assertNotEqual(sync_state.signature(str(nfo), ext), before)
+
+    def test_incremental_ignores_the_sibling_but_syncs_the_full_stem_version(self):
+        _, multi, nfo = self.add_multi_dot_versions()
+        self.baseline()
+        plain = nfo.parent / "ABC-123.mp4"
+
+        plain.write_bytes(b"plain-changed-again")
+        unchanged = run_once(self.settings, lambda _: None, mode="manual")
+        self.assertEqual((unchanged["found"], unchanged["updated"]), (0, 0))
+
+        multi.write_bytes(b"multi-dot-changed-again")
+        changed = run_once(self.settings, lambda _: None, mode="manual")
+        self.assertEqual((changed["found"], changed["updated"]), (1, 1))
+        titles = {row["guid"]: row["title"] for row in self.fetch("SELECT guid,title FROM item")}
+        self.assertEqual(titles["guid-multi"], "测试标题")
+        self.assertEqual(titles["guid-plain"], "旧 plain")
+
     def test_full_sync_still_available_and_rebuilds_baseline(self):
         self.add_movie("A")
         self.baseline()

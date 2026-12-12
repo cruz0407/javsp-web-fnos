@@ -92,6 +92,38 @@ class VideoMatchTests(unittest.TestCase):
         self.assertEqual(results, {match_video("ABC-123", candidates)})
         self.assertEqual(next(iter(results)).videos, ("ABC-123.mp4",))
 
+    def test_multi_dot_stem_selects_the_full_name_version(self):
+        match = match_video("ABC-123.1080p",
+                            [("ABC-123.mp4", True), ("ABC-123.1080p.mp4", True)])
+        self.assertEqual((match.kind, match.videos),
+                         (EXACT, ("ABC-123.1080p.mp4",)))
+        self.assertEqual(match.representative, "ABC-123.1080p.mp4")
+
+    def test_multi_dot_stem_ignores_case_but_keeps_every_dot(self):
+        match = match_video("abc-123.1080P",
+                            [("ABC-123.1080p.mkv", True), ("ABC-123.1080p.mp4", True),
+                             ("ABC-123.mp4", True)])
+        self.assertEqual((match.kind, match.videos),
+                         (EXACT, ("ABC-123.1080p.mkv", "ABC-123.1080p.mp4")))
+
+    def test_multi_dot_versions_with_generic_nfo_are_ambiguous_not_guessed(self):
+        match = match_video("movie",
+                            [("ABC-123.mp4", True), ("ABC-123.1080p.mp4", True)])
+        self.assertEqual((match.kind, match.videos), (AMBIGUOUS, ()))
+
+    def test_multi_dot_parts_still_share_one_generic_nfo(self):
+        match = match_video("movie",
+                            [("ABC-123.1080p-CD2.mp4", True), ("ABC-123.1080p-CD1.mp4", True)])
+        self.assertEqual((match.kind, match.videos),
+                         (SINGLE, ("ABC-123.1080p-CD1.mp4", "ABC-123.1080p-CD2.mp4")))
+
+    def test_multi_dot_enumeration_order_never_changes_the_selection(self):
+        candidates = [("ABC-123.mp4", True), ("ABC-123.1080p.mp4", True),
+                      ("ABC-123.1080p.nfo", False)]
+        results = {match_video("ABC-123.1080p", order) for order in permutations(candidates)}
+        self.assertEqual(results, {match_video("ABC-123.1080p", candidates)})
+        self.assertEqual(next(iter(results)).videos, ("ABC-123.1080p.mp4",))
+
 
 if __name__ == "__main__":
     unittest.main()
