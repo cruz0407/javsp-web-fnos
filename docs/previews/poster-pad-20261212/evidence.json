@@ -1,0 +1,123 @@
+{
+  "source": "synthetic fixture, no production artwork",
+  "dmm": {
+    "original": {
+      "file": "dmm-original-800x438.png",
+      "size": [
+        800,
+        438
+      ],
+      "sha256": "c2f7ca6bc1c6357e217c4df67dceeb9e0f8e114e80ec921727ae83acdc411290"
+    },
+    "canvas": {
+      "file": "dmm-canvas-800x538.png",
+      "size": [
+        800,
+        538
+      ],
+      "sha256": "0bd4e50638a813351a0887127e33c53f500ca7eb90feeda3d58a9dde83d6da4f",
+      "top_center": [
+        0,
+        0,
+        0
+      ],
+      "row_25": [
+        0,
+        0,
+        0
+      ],
+      "row_49": [
+        0,
+        0,
+        0
+      ],
+      "row_50": [
+        184,
+        59,
+        59
+      ],
+      "row_487": [
+        59,
+        90,
+        184
+      ],
+      "row_488": [
+        0,
+        0,
+        0
+      ],
+      "bottom_center": [
+        0,
+        0,
+        0
+      ]
+    },
+    "poster": {
+      "file": "dmm-poster-378x538.png",
+      "size": [
+        378,
+        538
+      ],
+      "sha256": "0c18479c33b634f0ad02be465ccc3c07a1353bd473e2b575db308b253c1f12ab",
+      "top": [
+        0,
+        0,
+        0
+      ],
+      "subject_center": [
+        232,
+        192,
+        74
+      ],
+      "bottom": [
+        0,
+        0,
+        0
+      ],
+      "left_column_source": "kept columns 422..799 (right-aligned standard box)"
+    }
+  },
+  "standard": {
+    "source": {
+      "file": "standard-original-800x538.png",
+      "size": [
+        800,
+        538
+      ]
+    },
+    "poster": {
+      "file": "standard-poster-378x538.png",
+      "size": [
+        378,
+        538
+      ],
+      "top": [
+        32,
+        48,
+        74
+      ],
+      "bottom": [
+        32,
+        48,
+        74
+      ]
+    }
+  },
+  "narrow": {
+    "source": {
+      "file": "narrow-original-320x180.png",
+      "size": [
+        320,
+        180
+      ]
+    },
+    "poster": {
+      "file": "narrow-poster-320x180.png",
+      "size": [
+        320,
+        180
+      ]
+    }
+  },
+  "comparison": "compare-dmm-original-canvas-poster.png"
+}

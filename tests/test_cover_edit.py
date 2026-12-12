@@ -111,6 +111,72 @@ class CoverEditTests(unittest.TestCase):
         self.assertEqual(poster.read_bytes(), original_poster)
         self.assertFalse((folder / cover_edit.MANUAL_MARKER).exists())
 
+    def test_poster_from_dmm_800x438_fanart_pads_once_and_keeps_the_standard_crop(self):
+        folder, poster, fanart, _ = self.wide('dmm-pad')
+        original_poster = poster.read_bytes()
+        original_fanart = fanart.read_bytes()
+        context = cover_edit.context_for('dmm-pad', tasks.get_task('dmm-pad'))
+
+        info = cover_edit.info(context, 'fanart')
+        self.assertTrue(info['editable'])
+        self.assertEqual((info['width'], info['height']), (800, 538))
+        self.assertIn('/cover/edit/prepared?source=fanart', info['urls']['edit'])
+        self.assertEqual(info['target_mode'], 'fixed_width')
+        self.assertEqual(info['target_value'], 378)
+
+        prepared, media_type = cover_edit.prepared(context, 'fanart')
+        self.assertEqual(media_type, 'image/jpeg')
+        with Image.open(io.BytesIO(prepared)) as image:
+            self.assertEqual(image.size, (800, 538))
+            self.assertEqual(image.getpixel((0, 0)), (0, 0, 0))
+            self.assertEqual(image.getpixel((799, 537)), (0, 0, 0))
+            self.assertNotEqual(image.getpixel((799, 50)), (0, 0, 0))
+        preview = cover_edit.preview(context, 0, None, 'fanart')
+        self.assertEqual((preview['width'], preview['height']), (378, 538))
+
+        saved = cover_edit.save(context, 0, None, 'fanart')
+        self.assertEqual((saved['width'], saved['height']), (378, 538))
+        self.assertNotIn('edit', saved['urls'])
+        with Image.open(poster) as image:
+            self.assertEqual(image.size, (378, 538))
+            self.assertEqual(image.getpixel((0, 0)), (0, 0, 0))
+            self.assertLessEqual(max(image.getpixel((377, 49))), 8)
+            self.assertGreater(max(image.getpixel((377, 50))), 8)
+            self.assertGreater(max(image.getpixel((377, 487))), 8)
+            self.assertLessEqual(max(image.getpixel((377, 488))), 8)
+            # Right-aligned standard box keeps the subject drawn on the right.
+            self.assertNotEqual(image.getpixel((200, 100)), (0, 0, 0))
+        self.assertEqual(fanart.read_bytes(), original_fanart)
+
+        # Saving the already padded 378×538 poster must not pad or crop again.
+        again_context = cover_edit.context_for('dmm-pad', tasks.get_task('dmm-pad'))
+        again_info = cover_edit.info(again_context)
+        self.assertEqual((again_info['width'], again_info['height']), (378, 538))
+        self.assertNotIn('edit', again_info['urls'])
+        again = cover_edit.save(again_context, 0, None)
+        self.assertEqual((again['width'], again['height']), (378, 538))
+        with Image.open(poster) as image:
+            self.assertEqual(image.size, (378, 538))
+            self.assertLessEqual(max(image.getpixel((0, 49))), 8)
+            self.assertGreater(max(image.getpixel((0, 50))), 8)
+            self.assertLessEqual(max(image.getpixel((0, 488))), 8)
+
+        restored = cover_edit.restore(cover_edit.context_for('dmm-pad', tasks.get_task('dmm-pad')))
+        self.assertTrue(restored['restored'])
+        self.assertEqual(poster.read_bytes(), original_poster)
+        self.assertEqual(fanart.read_bytes(), original_fanart)
+
+    def test_retry_rebuild_pads_the_dmm_fanart_without_touching_the_source(self):
+        folder, poster, fanart, _ = self.wide('retry-pad')
+        original_fanart = fanart.read_bytes()
+        tasks._rebuild_retry_poster(fanart, poster)
+        with Image.open(poster) as image:
+            self.assertEqual(image.size, (378, 538))
+            self.assertEqual(image.getpixel((0, 0)), (0, 0, 0))
+            self.assertEqual(image.getpixel((0, 537)), (0, 0, 0))
+            self.assertNotEqual(image.getpixel((200, 100)), (0, 0, 0))
+        self.assertEqual(fanart.read_bytes(), original_fanart)
+
     def test_clockwise_and_counter_clockwise_rotation_keep_quadrant_orientation(self):
         folder, poster = self.poster('right')
         context = self.context('right', poster)
@@ -512,6 +578,25 @@ class CoverEditTests(unittest.TestCase):
         self.assertEqual(fanart.read_bytes(), original)
         self.assertTrue((folder / fanart_edit.MANUAL_MARKER).is_file())
         self.assertEqual(tasks.get_task('retry-fanart')['image_sources']['fanart_source']['nonstandard'], False)
+
+    def test_http_contract_prepared_canvas_for_the_dmm_fanart(self):
+        folder, poster, fanart, _ = self.wide('http-pad')
+        original_fanart = fanart.read_bytes()
+        client = self.client()
+        base = '/api/tasks/http-pad/cover/edit'
+        info = client.get(base + '?source=fanart')
+        self.assertEqual(info.status_code, 200, info.text)
+        self.assertEqual((info.json()['width'], info.json()['height']), (800, 538))
+        prepared = client.get(info.json()['urls']['edit'])
+        self.assertEqual(prepared.status_code, 200)
+        self.assertEqual(prepared.headers['content-type'], 'image/jpeg')
+        with Image.open(io.BytesIO(prepared.content)) as image:
+            self.assertEqual(image.size, (800, 538))
+            self.assertEqual(image.getpixel((0, 0)), (0, 0, 0))
+        saved = client.post(base + '/save', json={'rotation': 0, 'source': 'fanart'})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual((saved.json()['width'], saved.json()['height']), (378, 538))
+        self.assertEqual(fanart.read_bytes(), original_fanart)
 
     def test_http_contract_edit_rotate_crop_save_original_restore(self):
         folder, poster = self.poster('http')

@@ -1872,6 +1872,13 @@ def cover_edit_original(task_id: str, source: Literal['poster', 'fanart'] = 'pos
     return Response(content=content, media_type=media_type, headers={'Cache-Control': 'private, no-cache'})
 
 
+@app.get("/api/tasks/{task_id}/cover/edit/prepared")
+def cover_edit_prepared(task_id: str, source: Literal['poster', 'fanart'] = 'poster',
+                        _: dict = Depends(require_operator)) -> Response:
+    content, media_type = _cover_edit_result(cover_edit.prepared, _cover_edit_context(task_id), source)
+    return Response(content=content, media_type=media_type, headers={'Cache-Control': 'private, no-cache'})
+
+
 @app.post("/api/tasks/{task_id}/cover/edit/rotate")
 def cover_edit_rotate(task_id: str, body: CoverEditBody, _: dict = Depends(require_operator)) -> dict:
     context = _cover_edit_context(task_id)

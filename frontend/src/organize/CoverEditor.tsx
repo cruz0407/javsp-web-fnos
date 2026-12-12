@@ -120,7 +120,7 @@ export function CoverEditor({ taskId }: { taskId: string }) {
   const rotatedCanvas = useRef<HTMLCanvasElement | null>(null);
   const loadToken = useRef(0);
   const drag = useRef<{ mode: 'move' | 'resize'; x: number; y: number; crop: CoverCrop } | null>(null);
-  const sourceUrl = info?.urls.cover;
+  const sourceUrl = info?.urls.edit || info?.urls.cover;
   const targetRatio = ratio;
 
   useEffect(() => {

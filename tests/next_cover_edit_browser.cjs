@@ -262,6 +262,50 @@ async function saveAndWait(page) {
         assert.deepEqual([fc2.width, fc2.height], [378, 600]);
         assert.equal(fc2.manual, true);
 
+        const dmmFanartPath = path.join(live.fixture, 'media', 'DEMO-COVER-DMM', 'fanart.jpg');
+        const dmmFanartBefore = await readFile(dmmFanartPath);
+        await page.goto(`${live.url}/next#/task/preview-cover-dmm`);
+        await page.locator('.cover-edit').waitFor();
+        await page.getByRole('button', { name: '横版主图', exact: true }).click();
+        await page.getByRole('heading', { name: '从横版主图裁剪海报', exact: true }).waitFor();
+        await page.locator('.cover-edit-meta').getByText('800 × 538', { exact: false }).first().waitFor();
+        const dmmPrepared = await decodeSize(page, `${live.url}/api/tasks/preview-cover-dmm/cover/edit/prepared?source=fanart`);
+        assert.deepEqual(dmmPrepared.size, [800, 538], 'DMM source is padded to the 800x538 canvas');
+        await page.getByRole('button', { name: '调整封面', exact: true }).click();
+        await page.locator('.cover-edit-canvas').waitFor();
+        const dmmFrame = await page.locator('.cover-crop-frame').boundingBox();
+        assert.ok(Math.abs(dmmFrame.width / dmmFrame.height - 378 / 538) < 0.02, 'DMM default frame is 378x538');
+        await page.locator('.cover-edit-actions').last().scrollIntoViewIfNeeded();
+        await shot(page, 'desktop', 'poster-dmm-padded', sizing.desktop);
+        const dmmSave = page.waitForResponse(value => value.url().includes('/cover/edit/save'));
+        await page.getByRole('button', { name: '保存为新封面', exact: true }).click();
+        assert.equal((await dmmSave).status(), 200);
+        await page.getByText(/已从横版主图生成新封面/).waitFor();
+        const dmmPoster = await editInfo(page, 'preview-cover-dmm');
+        assert.deepEqual([dmmPoster.width, dmmPoster.height], [378, 538]);
+        const dmmPixels = await page.evaluate(async () => {
+          const response = await fetch(`/api/tasks/preview-cover-dmm/cover/0?v=${Date.now()}`);
+          const bitmap = await createImageBitmap(await response.blob());
+          const canvas = document.createElement('canvas');
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+          const context = canvas.getContext('2d');
+          context.drawImage(bitmap, 0, 0);
+          const pixel = (x, y) => [...context.getImageData(x, y, 1, 1).data].slice(0, 3);
+          return { top: pixel(10, 0), middle: pixel(10, 270), bottom: pixel(10, 537) };
+        });
+        assert.ok(Math.max(...dmmPixels.top) <= 8, 'top pad is black');
+        assert.ok(Math.max(...dmmPixels.middle) > 8, 'subject survives the standard right crop');
+        assert.ok(Math.max(...dmmPixels.bottom) <= 8, 'bottom pad is black');
+        await shot(page, 'desktop', 'poster-dmm-padded-saved', sizing.desktop);
+        page.once('dialog', dialog => dialog.accept());
+        const dmmRestore = page.waitForResponse(value => value.url().includes('/cover/edit/restore'));
+        await page.locator('.cover-edit').getByRole('button', { name: '恢复原图', exact: true }).click();
+        assert.equal((await dmmRestore).status(), 200);
+        assert.deepEqual(await readFile(dmmFanartPath), dmmFanartBefore, 'fanart stays 800x438 and bytes are untouched');
+        const dmmRestored = await editInfo(page, 'preview-cover-dmm');
+        assert.deepEqual([dmmRestored.width, dmmRestored.height], [420, 600]);
+
         await page.goto(`${live.url}/next#/task/preview-cover-broken`);
         await page.locator('.cover-edit').waitFor();
         await page.getByText(/不是可识别的图片/).waitFor();
@@ -332,6 +376,30 @@ async function saveAndWait(page) {
         const mobilePoster = await editInfo(page, 'preview-cover-edit');
         assert.deepEqual([mobilePoster.width, mobilePoster.height], [378, 720]);
         await shot(page, 'mobile', 'poster-from-fanart-saved', sizing.mobile);
+
+        await page.goto(`${live.url}/next#/task/preview-cover-dmm`);
+        await page.locator('.cover-edit').waitFor();
+        await page.getByRole('button', { name: '横版主图', exact: true }).click();
+        await page.getByRole('heading', { name: '从横版主图裁剪海报', exact: true }).waitFor();
+        await page.locator('.cover-edit-meta').getByText('800 × 538', { exact: false }).first().waitFor();
+        await page.getByRole('button', { name: '调整封面', exact: true }).click();
+        await page.locator('.cover-edit-canvas').waitFor();
+        const mobileDmmFrame = await page.locator('.cover-crop-frame').boundingBox();
+        assert.ok(mobileDmmFrame.x >= 0 && mobileDmmFrame.x + mobileDmmFrame.width <= sizing.mobile.width + 0.5,
+          'DMM crop frame stays inside the mobile viewport');
+        assert.ok(Math.abs(mobileDmmFrame.width / mobileDmmFrame.height - 378 / 538) < 0.02, 'mobile DMM frame is 378x538');
+        await page.locator('.cover-edit-actions').last().scrollIntoViewIfNeeded();
+        await shot(page, 'mobile', 'poster-dmm-padded', sizing.mobile);
+        const mobileDmmSave = page.waitForResponse(value => value.url().includes('/cover/edit/save'));
+        await page.getByRole('button', { name: '保存为新封面', exact: true }).click();
+        assert.equal((await mobileDmmSave).status(), 200);
+        await page.getByText(/已从横版主图生成新封面/).waitFor();
+        const mobileDmmPoster = await editInfo(page, 'preview-cover-dmm');
+        assert.deepEqual([mobileDmmPoster.width, mobileDmmPoster.height], [378, 538]);
+        page.once('dialog', dialog => dialog.accept());
+        const mobileDmmRestore = page.waitForResponse(value => value.url().includes('/cover/edit/restore'));
+        await page.locator('.cover-edit').getByRole('button', { name: '恢复原图', exact: true }).click();
+        assert.equal((await mobileDmmRestore).status(), 200);
 
         await page.goto(`${live.url}/next#/task/preview-cover-landscape`);
         await page.locator('.cover-edit').waitFor();

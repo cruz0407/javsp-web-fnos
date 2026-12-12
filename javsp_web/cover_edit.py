@@ -27,7 +27,7 @@ from .timeutils import now_iso
 _vendor_path = str(VENDOR_DIR)
 if _vendor_path not in sys.path:
     sys.path.insert(0, _vendor_path)
-from javsp.poster_crop import poster_policy, poster_size
+from javsp.poster_crop import poster_canvas_size, poster_policy, poster_size, prepare_poster
 
 MANUAL_MARKER = '.javsp-manual-cover.json'
 BACKUP_STEM = 'poster.original'
@@ -387,8 +387,13 @@ def _fanart_bytes(context: dict) -> bytes:
 
 def _editing_image(context: dict, source: str = 'poster') -> Image.Image:
     if source == 'fanart':
-        return _open_image(_fanart_bytes(context))
-    return _current_image(context)
+        return prepare_poster(_open_image(_fanart_bytes(context)))
+    return prepare_poster(_current_image(context))
+
+
+def prepared(context: dict, source: str = 'poster') -> tuple[bytes, str]:
+    """Editing canvas: 800×438 sources get the black 800×538 pad once."""
+    return _jpeg(_editing_image(context, source), 92), 'image/jpeg'
 
 
 def _fanart_available(context: dict) -> bool:
@@ -400,6 +405,15 @@ def _fanart_available(context: dict) -> bool:
     except CoverEditError:
         return False
     return True
+
+
+def _prepared_url(film_id: str, updated_at: str = '', source: str = 'poster') -> str:
+    from urllib.parse import quote
+
+    encoded = quote(str(film_id), safe='')
+    version = quote(str(updated_at), safe='')
+    return (f'/api/tasks/{encoded}/cover/edit/prepared?source={source}'
+            + (f'&v={version}' if version else ''))
 
 
 def _urls(film_id: str, updated_at: str = '', source: str = 'poster') -> dict[str, str]:
@@ -442,7 +456,8 @@ def _info(context: dict, *, editable: bool | None = None, reason: str = '') -> d
         try:
             if poster.is_symlink():
                 raise CoverEditError('封面文件是符号链接，已拒绝访问。', 400)
-            current_size = _image_size(poster)
+            source_size = _image_size(poster)
+            current_size = poster_canvas_size(*source_size)
             current_bytes = poster.stat().st_size
         except CoverEditError as exc:
             return {
@@ -457,7 +472,8 @@ def _info(context: dict, *, editable: bool | None = None, reason: str = '') -> d
         source_label = '媒体服务器'
         try:
             data = _media_bytes(context['film_id'])
-            current_size = _open_image(data).size
+            source_size = _open_image(data).size
+            current_size = poster_canvas_size(*source_size)
             current_bytes = len(data)
         except CoverEditError as exc:
             return {
@@ -466,7 +482,7 @@ def _info(context: dict, *, editable: bool | None = None, reason: str = '') -> d
                 'urls': _urls(context['film_id']),
             }
     backup = _backup_path(folder, marker)
-    original_size = current_size
+    original_size = source_size
     if backup:
         try:
             original_size = _image_size(backup)
@@ -480,6 +496,9 @@ def _info(context: dict, *, editable: bool | None = None, reason: str = '') -> d
     if not blocked and not writable:
         blocked = writable_reason
     updated_at = str(task.get('updated_at') or '')
+    urls = _urls(context['film_id'], updated_at)
+    if current_size and source_size != current_size:
+        urls['edit'] = _prepared_url(context['film_id'], updated_at)
     result = {
         'editable': editable if editable is not None else not bool(blocked),
         'reason': blocked,
@@ -494,7 +513,7 @@ def _info(context: dict, *, editable: bool | None = None, reason: str = '') -> d
         'original_width': original_size[0] if original_size else 0,
         'original_height': original_size[1] if original_size else 0,
         'bytes': current_bytes,
-        'urls': _urls(context['film_id'], updated_at),
+        'urls': urls,
         'updated_at': updated_at,
         'edit_source': 'poster',
         'fanart_available': _fanart_available(context),
@@ -517,7 +536,8 @@ def _fanart_info(context: dict, *, editable: bool | None = None, reason: str = '
     marker = _read_marker(folder)
     try:
         content = _fanart_bytes(context)
-        width, height = _open_image(content).size
+        source_width, source_height = _open_image(content).size
+        width, height = poster_canvas_size(source_width, source_height)
     except CoverEditError as exc:
         return {
             'editable': False, 'reason': reason or str(exc), 'film_id': context['film_id'],
@@ -533,11 +553,14 @@ def _fanart_info(context: dict, *, editable: bool | None = None, reason: str = '
         blocked = writable_reason
     updated_at = str(task.get('updated_at') or '')
     backup = _backup_path(folder, marker)
-    ratio = width / max(1, height)
-    if width <= height:
+    urls = _urls(context['film_id'], updated_at, 'fanart')
+    if (source_width, source_height) != (width, height):
+        urls['edit'] = _prepared_url(context['film_id'], updated_at, 'fanart')
+    ratio = source_width / max(1, source_height)
+    if source_width <= source_height:
         warning = f'源图比例 {ratio:.2f} 不是横版；仍可自由裁剪，保存实际裁剪尺寸。'
-    elif width < 640 or height < 360:
-        warning = f'源图尺寸不足（{width}×{height}）；保存实际裁剪尺寸，不放大、不拉伸。'
+    elif source_width < 640 or source_height < 360:
+        warning = f'源图尺寸不足（{source_width}×{source_height}）；保存实际裁剪尺寸，不放大、不拉伸。'
     else:
         warning = ''
     return {
@@ -553,10 +576,10 @@ def _fanart_info(context: dict, *, editable: bool | None = None, reason: str = '
         'backup_missing': bool(marker and not backup),
         'width': width,
         'height': height,
-        'original_width': width,
-        'original_height': height,
+        'original_width': source_width,
+        'original_height': source_height,
         'bytes': len(content),
-        'urls': _urls(context['film_id'], updated_at, 'fanart'),
+        'urls': urls,
         'updated_at': updated_at,
         'manual_cover': _marker_public(marker) if marker else None,
         'target_mode': poster_policy()['kind'],
