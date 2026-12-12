@@ -236,6 +236,12 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
         skip_sources = set(_json.loads(_os.environ.get('JAVSP_WEB_SKIP_SOURCES', '[]')))
     except (TypeError, ValueError):
         skip_sources = set()
+    try:
+        skip_reasons = _json.loads(_os.environ.get('JAVSP_WEB_SKIP_REASONS', '{}'))
+    except (TypeError, ValueError):
+        skip_reasons = {}
+    if not isinstance(skip_reasons, dict):
+        skip_reasons = {}
     # The Web process refreshes this file after every health update, so a
     # source that trips on the first movie is skipped for the rest of the task.
     skip_file = _os.environ.get('JAVSP_WEB_SKIP_FILE')
@@ -249,7 +255,8 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
         mod = mod_partial if mod_partial in custom else f'javsp.web.{mod_partial}'
         if mod_partial in skip_sources:
             progress_event('crawler', name=mod, status='skipped',
-                           reason='渠道熔断或不可用，本次刮削已跳过')
+                           reason=str(skip_reasons.get(mod_partial)
+                                      or '渠道熔断或不可用，本次刮削已跳过'))
             mark_crawler_complete(mod_partial)
             continue
         if mod not in sys.modules:

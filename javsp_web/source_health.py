@@ -98,7 +98,17 @@ def _new_record(source: str) -> dict:
         'last_success_at': '',
         'last_error': '',
         'origin': '',
-        'elapsed_ms': 0,
+        # This status update's own wall time.  None means the caller did not
+        # measure it; it must never keep a previous run's value.
+        'elapsed_ms': None,
+        'stage': '',
+        'request_timeout_ms': 0,
+        'service_wait_ms': 0,
+        'budget_ms': 0,
+        'parent_timeout_ms': 0,
+        'sample': '',
+        'module_path': '',
+        'module_sha256': '',
         'probe_samples': 0,
         'scrape_samples': 0,
         'scrape_success': 0,
@@ -146,6 +156,14 @@ def _load_state() -> dict:
             if _SOURCE_NAME_RE.fullmatch(str(name))
         },
     }
+    # A process can die while a cooldown trial owns half_open.  On reload the
+    # trial no longer exists, so restore the prior open breaker with a bounded
+    # retry instead of remaining skipped forever.
+    for record in normalized['sources'].values():
+        if record.get('breaker') == BREAKER_HALF_OPEN:
+            record['breaker'] = BREAKER_OPEN
+        if record.get('breaker') == BREAKER_OPEN and not record.get('opened_at'):
+            record['opened_at'] = time.time()
     return normalized
 
 
@@ -234,7 +252,7 @@ def _cooldown_remaining(record: dict, settings: dict) -> float:
 
 
 def _apply_status(record: dict, status: str, reason: str, status_code: int,
-                  origin: str, elapsed_ms: int = 0) -> None:
+                  origin: str, elapsed_ms: int | None = None, stage: str = '') -> None:
     rules = _health_rules()
     now = _now()
     previous_breaker = record.get('breaker')
@@ -245,8 +263,19 @@ def _apply_status(record: dict, status: str, reason: str, status_code: int,
     record['checked_at'] = _iso(now)
     record['checked_ts'] = now
     record['origin'] = origin
-    if elapsed_ms:
-        record['elapsed_ms'] = int(elapsed_ms)
+    # Always write this update's own timing.  A real zero is data; a missing
+    # measurement is unknown and must not retain an older run's value.
+    record['elapsed_ms'] = int(elapsed_ms) if elapsed_ms is not None else None
+    record['stage'] = str(stage or '')
+
+    if status in rules.NEUTRAL_STATUSES:
+        # Budget exhaustion or an unreadable probe result is not evidence about
+        # the channel. Keep failures/trips, keep (or restore) an open breaker,
+        # and defer the next trial so a scheduler loop cannot hammer the source.
+        if record.get('breaker') in (BREAKER_OPEN, BREAKER_HALF_OPEN):
+            record['breaker'] = BREAKER_OPEN
+            record['opened_at'] = now
+        return
 
     if status in rules.HEALTHY_STATUSES:
         record['consecutive_failures'] = 0
@@ -309,7 +338,8 @@ def note_crawler_event(event: dict) -> None:
             record['scrape_failures'] = int(record.get('scrape_failures') or 0) + 1
         status_code = event.get('status_code') or event.get('code') or 0
         _apply_status(record, status, event.get('reason') or '', status_code,
-                      origin='scrape', elapsed_ms=int(event.get('elapsed_ms') or 0))
+                      origin='scrape', elapsed_ms=event.get('elapsed_ms'),
+                      stage=str(event.get('stage') or ''))
         _persist_locked()
 
 
@@ -423,6 +453,25 @@ def skipped_sources() -> list[str]:
         return _skipped_names_locked()
 
 
+def skip_details() -> dict[str, str]:
+    """Why each source is skipped, for the task log and the health page."""
+    rules = _health_rules()
+    with _lock:
+        state = _ensure_state()
+        details = {}
+        for source in _skipped_names_locked():
+            record = state['sources'].get(source)
+            if not record:
+                continue
+            reason = str(record.get('reason') or '').strip()
+            if record.get('breaker') in (BREAKER_OPEN, BREAKER_HALF_OPEN):
+                label = _breaker_text(record['breaker'])
+            else:
+                label = rules.STATUS_TEXT.get(record.get('status'), str(record.get('status') or ''))
+            details[source] = f'{label}：{reason}' if reason else label
+        return details
+
+
 def overview(include_inactive: bool = True) -> list[dict]:
     settings = get_settings()
     active = _active_sources()
@@ -506,7 +555,35 @@ def _probe_config_data(preset_id: str | None = None, timeout: float | None = Non
         network['retry'] = 1
     crawler = data.setdefault('crawler', {})
     crawler['sleep_after_scraping'] = 'PT0S'
+    # A background probe has no task browser session, so an automatic-challenge
+    # fallback to manual verification would fail immediately and be reported as
+    # a channel error.  Real scrapes keep the preset's manual entry untouched.
+    network['manual_browser_enabled'] = False
     return data
+
+
+def _probe_deadline(config_data: dict | None, timeout: float) -> float:
+    """Wall clock a probe may spend before its result counts as a timeout.
+
+    A real scrape budget includes the configured browser wait; the probe must
+    use the same limit instead of killing the subprocess at the network timeout
+    (20 s by default) while FlareSolverr is still solving a 60 s challenge.
+    """
+    deadline = float(timeout)
+    network = (config_data or {}).get('network') if isinstance(config_data, dict) else None
+    if not isinstance(network, dict) or network.get('flaresolverr_enabled') is not True:
+        return deadline
+    vendor = str(storage.VENDOR_DIR)
+    if vendor not in sys.path:
+        sys.path.insert(0, vendor)
+    from javsp.flaresolverr import MAX_WAIT_SECONDS, SERVICE_OVERHEAD_SECONDS
+
+    try:
+        wait = int(network.get('flaresolverr_timeout') or MAX_WAIT_SECONDS)
+    except (TypeError, ValueError):
+        wait = MAX_WAIT_SECONDS
+    wait = max(5, min(MAX_WAIT_SECONDS, wait))
+    return deadline + 2 * (wait + SERVICE_OVERHEAD_SECONDS)
 
 
 def _write_probe_config(config_data: dict, timeout: float) -> tuple[Path, tempfile.TemporaryDirectory]:
@@ -517,7 +594,9 @@ def _write_probe_config(config_data: dict, timeout: float) -> tuple[Path, tempfi
     return path, directory
 
 
-def _default_runner(source: str, config_path: Path, timeout: float) -> dict:
+def _default_runner(source: str, config_path: Path, timeout: float,
+                    deadline: float | None = None) -> dict:
+    budget = float(deadline if deadline is not None else timeout)
     env = os.environ.copy()
     root = Path(__file__).resolve().parent.parent
     env['PYTHONPATH'] = os.pathsep.join((
@@ -530,20 +609,37 @@ def _default_runner(source: str, config_path: Path, timeout: float) -> dict:
     env['JAVSP_PROGRESS'] = '1'
     if storage.IS_FROZEN:
         command = [sys.executable, '--run-health-probe', '-c', str(config_path),
-                   '--source', source, '--timeout', str(timeout)]
+                   '--source', source, '--timeout', str(timeout), '--deadline', str(budget)]
     else:
         command = [sys.executable, '-m', 'javsp_web.health_probe', '-c', str(config_path),
-                   '--source', source, '--timeout', str(timeout)]
+                   '--source', source, '--timeout', str(timeout), '--deadline', str(budget)]
+    started = time.monotonic()
     try:
         completed = subprocess.run(
             command, cwd=str(storage.VENDOR_DIR), env=env,
             capture_output=True, text=True, encoding='utf-8', errors='replace',
-            timeout=timeout + 15,
+            timeout=budget + 15,
         )
     except subprocess.TimeoutExpired:
-        return {'status': 'timeout', 'reason': f'探活超过 {int(timeout)} 秒未返回'}
+        return {
+            'status': 'inconclusive',
+            'stage': 'parent_timeout',
+            'reason': f'探活进程超过 {int(budget)} 秒未返回，预算不足，未判定渠道状态',
+            'elapsed_ms': int((time.monotonic() - started) * 1000),
+            'request_timeout_ms': int(timeout * 1000),
+            'budget_ms': int(budget * 1000),
+            'parent_timeout_ms': int((budget + 15) * 1000),
+        }
     except OSError as exc:
-        return {'status': 'other', 'reason': f'无法启动探活: {exc}'}
+        # Failure to start a diagnostic process says nothing about the channel.
+        return {
+            'status': 'inconclusive',
+            'stage': 'spawn',
+            'reason': f'无法启动探活进程，未判定渠道状态: {exc}',
+            'elapsed_ms': int((time.monotonic() - started) * 1000),
+            'budget_ms': int(budget * 1000),
+            'parent_timeout_ms': int((budget + 15) * 1000),
+        }
     for line in reversed((completed.stdout or '').splitlines()):
         marker = line.find(PROBE_MARKER)
         if marker < 0:
@@ -553,21 +649,44 @@ def _default_runner(source: str, config_path: Path, timeout: float) -> dict:
         except ValueError:
             continue
         if isinstance(result, dict):
+            result.setdefault('budget_ms', int(budget * 1000))
+            result.setdefault('parent_timeout_ms', int((budget + 15) * 1000))
+            result.setdefault('request_timeout_ms', int(timeout * 1000))
+            if result.get('elapsed_ms') is None:
+                result['elapsed_ms'] = int((time.monotonic() - started) * 1000)
             return result
     reason = (completed.stderr or completed.stdout or '').strip().splitlines()
+    # No child result means the probe itself could not report, not that the
+    # site failed.  Keep it out of the breaker.
     return {
-        'status': 'other',
-        'reason': f'探活进程异常退出（{completed.returncode}）: {reason[-1] if reason else "无输出"}',
+        'status': 'inconclusive',
+        'stage': 'child_exit',
+        'reason': f'探活进程异常退出（{completed.returncode}），未判定渠道状态: '
+                  f'{reason[-1] if reason else "无输出"}',
+        'elapsed_ms': int((time.monotonic() - started) * 1000),
+        'request_timeout_ms': int(timeout * 1000),
+        'budget_ms': int(budget * 1000),
+        'parent_timeout_ms': int((budget + 15) * 1000),
     }
 
 
 def probe_source(source: str, *, config_path: Path | None = None, timeout: float | None = None,
-                 runner=None, origin: str = 'manual', force: bool = False) -> dict:
+                 deadline: float | None = None, runner=None, origin: str = 'manual',
+                 force: bool = False) -> dict:
     source = _normalize_source(source)
     if not source:
         raise ValueError('无效的渠道名称')
     settings = get_settings()
     timeout = float(timeout or settings['probe_timeout_seconds'])
+    config_data = None
+    config_error = ''
+    if runner is None and config_path is None:
+        try:
+            config_data = _probe_config_data(timeout=timeout)
+        except BaseException as exc:  # noqa: BLE001 - a probe must never take down its caller
+            config_error = f'{type(exc).__name__}: {exc}'
+    if deadline is None:
+        deadline = _probe_deadline(config_data, timeout)
     with _lock:
         record = _get_locked(source)
         if not force and record.get('breaker') == BREAKER_OPEN:
@@ -588,26 +707,48 @@ def probe_source(source: str, *, config_path: Path | None = None, timeout: float
     if not owner:
         # One real request owns the trial.  Every other caller waits for that
         # result and reuses the committed state instead of probing again.
-        waiter.wait(timeout + 20)
+        waiter.wait(deadline + 20)
         with _lock:
             return _decorate(_get_locked(source), _ensure_state()['settings'], _active_sources())
     temp = None
+    started = time.monotonic()
     try:
         if runner is not None:
             result = runner(source, timeout)
         elif config_path is not None:
-            result = _default_runner(source, config_path, timeout)
+            result = _default_runner(source, config_path, timeout, deadline)
+        elif config_data is None:
+            # A configuration failure is a diagnostic failure, not evidence
+            # that the channel went down.
+            result = {
+                'status': 'inconclusive',
+                'stage': 'config',
+                'reason': f'无法读取探活配置，未判定渠道状态: {config_error or "未知错误"}',
+            }
         else:
-            config_data = _probe_config_data(timeout=timeout)
             config_file, temp = _write_probe_config(config_data, timeout)
-            result = _default_runner(source, config_file, timeout)
+            result = _default_runner(source, config_file, timeout, deadline)
     except BaseException as exc:  # noqa: BLE001 - a probe must never take down its caller
-        result = {'status': 'other', 'reason': f'{type(exc).__name__}: {exc}'}
+        result = {
+            'status': 'inconclusive',
+            'stage': 'probe_error',
+            'reason': f'探活执行异常，未判定渠道状态: {type(exc).__name__}: {exc}',
+        }
     finally:
         if temp is not None:
             temp.cleanup()
     if not isinstance(result, dict):
-        result = {'status': 'other', 'reason': '探活未返回结果'}
+        result = {
+            'status': 'inconclusive',
+            'stage': 'no_result',
+            'reason': '探活未返回结果，未判定渠道状态',
+        }
+    # The parent owns the wall clock.  Every exit path carries this run's
+    # timing, including a genuine zero for an immediate runner result.
+    if result.get('elapsed_ms') is None:
+        result['elapsed_ms'] = int((time.monotonic() - started) * 1000)
+    result.setdefault('budget_ms', int(deadline * 1000) if deadline is not None else 0)
+    result.setdefault('parent_timeout_ms', int((deadline + 15) * 1000) if deadline is not None else 0)
     status = str(result.get('status') or 'other')
     with _lock:
         try:
@@ -615,9 +756,18 @@ def probe_source(source: str, *, config_path: Path | None = None, timeout: float
             record['probe_samples'] = int(record.get('probe_samples') or 0) + 1
             record['last_probe_at'] = _iso(_now())
             record['last_probe_ts'] = _now()
+            record['budget_ms'] = int(result.get('budget_ms') or 0)
+            record['parent_timeout_ms'] = int(result.get('parent_timeout_ms') or 0)
+            record['request_timeout_ms'] = int(result.get('request_timeout_ms') or 0)
+            record['service_wait_ms'] = int(result.get('service_wait_ms') or 0)
+            record['sample'] = str(result.get('sample') or '')
+            record['module_path'] = str(result.get('module_path') or '')
+            record['module_sha256'] = str(result.get('module_sha256') or '')
+            elapsed = result.get('elapsed_ms')
             _apply_status(record, status, result.get('reason') or '',
                           result.get('status_code') or 0, origin=origin,
-                          elapsed_ms=int(result.get('elapsed_ms') or 0))
+                          elapsed_ms=(int(elapsed) if elapsed is not None else None),
+                          stage=str(result.get('stage') or ''))
             _persist_locked()
             row = _decorate(record, _ensure_state()['settings'], _active_sources())
         finally:
@@ -643,22 +793,38 @@ def probe_all(sources: list[str] | None = None, *, preset_id: str | None = None,
         return []
     temp = None
     config_path = None
+    config_data = None
+    config_error = ''
     try:
         if runner is None:
-            config_data = _probe_config_data(preset_id, timeout)
-            config_path, temp = _write_probe_config(config_data, timeout)
+            try:
+                config_data = _probe_config_data(preset_id, timeout)
+                config_path, temp = _write_probe_config(config_data, timeout)
+            except BaseException as exc:  # noqa: BLE001 - report per source below
+                config_error = f'{type(exc).__name__}: {exc}'
+        deadline = _probe_deadline(config_data, timeout)
+
+        def run(source):
+            if config_path is not None:
+                return probe_source(
+                    source, config_path=config_path, timeout=timeout, deadline=deadline,
+                    runner=runner, origin=origin, force=force,
+                )
+            # The shared config could not be written.  Let each source rebuild
+            # its own config so a slow source still gets its real budget.
+            return probe_source(
+                source, timeout=timeout, deadline=None if runner is None else deadline,
+                runner=runner, origin=origin, force=force,
+            )
+
         workers = max(1, min(settings['probe_concurrency'], len(targets)))
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix='channel-probe') as pool:
-            rows = list(pool.map(
-                lambda source: probe_source(
-                    source, config_path=config_path, timeout=timeout,
-                    runner=runner, origin=origin, force=force,
-                ),
-                targets,
-            ))
+            rows = list(pool.map(run, targets))
     finally:
         if temp is not None:
             temp.cleanup()
+    if config_error:
+        logger.warning('探活配置写入失败，按单源无法判定处理: %s', config_error)
     order = {row['source']: row['severity'] for row in rows}
     rows.sort(key=lambda row: (order.get(row['source'], 50), row['source']))
     return rows
