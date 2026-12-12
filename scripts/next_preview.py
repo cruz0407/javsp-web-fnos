@@ -494,11 +494,13 @@ def seed_cover_edit(root):
     base = datetime.fromisoformat('2026-12-12T09:00:00+08:00')
     records = load_tasks()
     cases = (
-        ('preview-cover-edit', 'edit', 'DEMO-COVER-EDIT', 'DEMO-081', '封面调整竖版夹具', (420, 600), False),
-        ('preview-cover-landscape', 'landscape', 'DEMO-COVER-LANDSCAPE', 'DEMO-082', '封面调整横版夹具', (1600, 900), False),
-        ('preview-cover-fc2', 'fc2', 'FC2-PPV-9876543', 'FC2-PPV-9876543', 'FC2 侧置封面夹具', (400, 600), True),
+        ('preview-cover-edit', 'edit', 'DEMO-COVER-EDIT', 'DEMO-081', '封面调整竖版夹具', (420, 600), (1280, 720), False),
+        ('preview-cover-landscape', 'landscape', 'DEMO-COVER-LANDSCAPE', 'DEMO-082', '封面调整横版夹具', (1600, 900), (1280, 720), False),
+        ('preview-cover-fc2', 'fc2', 'FC2-PPV-9876543', 'FC2-PPV-9876543', 'FC2 侧置封面夹具', (400, 600), (1280, 720), True),
+        ('preview-cover-dmm', 'dmm', 'DEMO-COVER-DMM', 'DEMO-084', 'DMM 800×438 补边夹具', (420, 600), (800, 438), False),
+        ('preview-cover-short', 'short', 'DEMO-COVER-SHORT', 'DEMO-085', '宽短横图 1200×500 夹具', (420, 600), (1200, 500), False),
     )
-    for offset, (task_id, slug, code, dvdid, title, size, sideways) in enumerate(cases):
+    for offset, (task_id, slug, code, dvdid, title, size, fanart_size, sideways) in enumerate(cases):
         folder = root / 'media' / code
         folder.mkdir(parents=True)
         video = folder / f'{code}.mp4'
@@ -506,7 +508,7 @@ def seed_cover_edit(root):
         poster = folder / 'poster.jpg'
         fanart = folder / 'fanart.jpg'
         cover_edit_artwork(poster, size, title, sideways=sideways)
-        cover_edit_artwork(fanart, (1280, 720), title)
+        cover_edit_artwork(fanart, fanart_size, title)
         logs = [event('metadata', dvdid=dvdid, title=title, actress=['林遥'], producer='测试片商',
                       publish_date='2026-12-12'),
                 event('output', save_dir=str(folder), poster_file=str(poster), fanart_file=str(fanart)),

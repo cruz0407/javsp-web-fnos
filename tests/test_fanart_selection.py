@@ -190,7 +190,8 @@ class FanartSelectionTests(unittest.TestCase):
         with Image.open(fanart) as image:
             self.assertEqual(image.size, (800, 438))
         with Image.open(poster) as image:
-            self.assertEqual(image.size, (378, 438))
+            self.assertEqual(image.size, (378, 538))
+            self.assertEqual(image.getpixel((0, 0)), (0, 0, 0))
         stored = task['image_sources']['fanart_source']
         self.assertEqual((stored['url'], stored['width'], stored['height']), (SNOS_JAVDB, 800, 438))
 
@@ -250,7 +251,7 @@ class FanartSelectionTests(unittest.TestCase):
         with Image.open(fanart) as image:
             self.assertEqual(image.size, (800, 438))
         with Image.open(poster) as image:
-            self.assertEqual(image.size, (378, 438))
+            self.assertEqual(image.size, (378, 538))
         stored = task['image_sources']['fanart_source']
         self.assertEqual((stored['url'], stored['width'], stored['height']), (SNOS_JAVDB, 800, 438))
         self.assertEqual(len(stored['sha12']), 12)
