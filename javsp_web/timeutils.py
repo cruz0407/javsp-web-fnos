@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 
 try:
     from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -26,3 +26,17 @@ def local_now() -> datetime:
 
 def now_iso() -> str:
     return local_now().isoformat()
+
+
+def timestamp(value) -> float | None:
+    """Epoch seconds for an ISO timestamp, or None when it is absent or unusable."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.timestamp()

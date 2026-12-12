@@ -2,18 +2,66 @@
 from contextlib import contextmanager
 import json
 import logging
+from pathlib import Path
 import shutil
 import sqlite3
 import threading
 
+from .scrape_status import VIDEO_EXTENSIONS
 from .series_prefix import series_prefix
+from .timeutils import now_iso, timestamp
 
 _init_lock = threading.RLock()
 _ready = set()
+_ADDED_META = 'film_added_v1'
+# Only a completed scrape proves the film entered the library. Copy, preview and
+# artwork repair inherit the identity's first entry instead of moving it.
+_ESTABLISHING_TASK_TYPES = {'', 'scrape'}
 
 
 def _dump(value):
     return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
+
+
+def film_keys(item):
+    """Durable identity keys for a library record: its concrete videos, else folder and number."""
+    progress = item.get('progress') or {}
+    organizer = item.get('file_organizer') or {}
+    keys = []
+    for value in [*(organizer.get('organized_files') or []), *(item.get('input_files') or []),
+                  *(organizer.get('original_files') or []), item.get('input_directory')]:
+        normalized = normalize_path(value)
+        if normalized and Path(normalized).suffix.lower() in VIDEO_EXTENSIONS:
+            keys.append('file:' + normalized)
+    if not keys:
+        folder = normalize_path((progress.get('output') or {}).get('save_dir'))
+        identifier = str((progress.get('metadata') or {}).get('dvdid') or '').strip().upper()
+        if folder and identifier:
+            keys.append('film:' + folder + '|' + identifier)
+    return list(dict.fromkeys(keys))
+
+
+def _remember_added(db, keys, added_at, source, film_id):
+    db.executemany('INSERT OR IGNORE INTO film_added(film_key,added_at,source,first_id) VALUES(?,?,?,?)',
+                   [(key, added_at, source, str(film_id)) for key in keys])
+
+
+def _record_added_at(db, item, keys, *, observe=False):
+    """First library entry for this identity; an existing identity is never re-dated."""
+    if not keys:
+        return ''
+    stored = [row[0] for key in keys for row in db.execute(
+        'SELECT added_at FROM film_added WHERE film_key=?', (key,))]
+    if stored:
+        return min((value for value in stored if value), key=lambda value: timestamp(value) or 0.0, default='')
+    if not observe and (item.get('status') != 'succeeded'
+                        or str(item.get('task_type') or '') not in _ESTABLISHING_TASK_TYPES):
+        return ''
+    added_at = now_iso() if observe else str(item.get('finished_at') or '')
+    if not timestamp(added_at):
+        return ''
+    _remember_added(db, keys, added_at, 'discovery' if observe else 'scrape', item.get('id'))
+    return added_at
 
 
 def _write(db, item):
@@ -24,6 +72,9 @@ def _write(db, item):
     output = str((summary.get('progress') or {}).get('output', {}).get('save_dir') or '')
     if output and item.get('status') == 'succeeded' and item.get('task_type', 'scrape') != 'scan':
         payload['fanart_count'] = summary['fanart_count']
+    keys = film_keys(item) if item.get('status') == 'succeeded' else []
+    if keys:
+        summary['added_at'] = _record_added_at(db, item, keys)
     group = ('output:' + output.lower()) if output else 'input:' + str(item.get('input_directory') or task_id).lower()
     db.execute('''INSERT INTO tasks(id, created_at, payload, summary, status, group_key)
         VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
@@ -62,6 +113,15 @@ def connection():
                 db.execute('CREATE INDEX IF NOT EXISTS tasks_created ON tasks(created_at DESC, id)')
                 db.execute('CREATE INDEX IF NOT EXISTS tasks_status ON tasks(status, created_at, id)')
                 db.execute('CREATE TABLE IF NOT EXISTS library_films (id TEXT PRIMARY KEY, summary TEXT NOT NULL, payload TEXT NOT NULL)')
+                # First library entry per film identity; survives re-scrapes, previews,
+                # retries and task-history cleanup. An empty added_at pins identities
+                # whose early history cannot prove a first entry.
+                db.execute('''CREATE TABLE IF NOT EXISTS film_added (
+                    film_key TEXT PRIMARY KEY,
+                    added_at TEXT NOT NULL DEFAULT '',
+                    source TEXT NOT NULL DEFAULT '',
+                    first_id TEXT NOT NULL DEFAULT ''
+                )''')
                 # Collection judgment is a sidecar keyed by stable film identity; existing
                 # records start empty and are evaluated lazily on read.
                 db.execute('''CREATE TABLE IF NOT EXISTS film_collection (
@@ -100,6 +160,8 @@ def connection():
                         AND (json_extract(summary,'$.progress.output.save_dir')!='' OR json_extract(summary,'$.title')!=''
                              OR json_extract(summary,'$.cover_count')>0 OR json_extract(summary,'$.fanart_count')>0)""")
                     db.execute("INSERT INTO task_store_meta VALUES('library_films_imported','1')")
+                if not db.execute("SELECT 1 FROM task_store_meta WHERE key=?", (_ADDED_META,)).fetchone():
+                    migrate_film_added(db)
                 if not db.execute("SELECT 1 FROM task_store_meta WHERE key='sources_migrated'").fetchone():
                     from .storage import list_auto_scrape_schedules, load_auto_scrape_history
                     sources = {str(task_id): 'schedule' for schedule in list_auto_scrape_schedules()
@@ -256,7 +318,11 @@ def repair_catalog():
 
 
 def catalog_discovery(item):
+    """Persist a durable library record observed without a live task row."""
+    item = dict(item)
     with connection() as db:
+        keys = film_keys(item)
+        item['added_at'] = _record_added_at(db, item, keys, observe=True)
         db.execute('INSERT OR REPLACE INTO library_films VALUES (?, ?, ?)',
                    (item['id'], _dump(item), _dump(item)))
 
@@ -291,9 +357,17 @@ def update_catalog_copy(film_id, values):
         if isinstance(payload_progress, dict) and isinstance(payload_progress.get('metadata'), dict):
             payload_progress['metadata'].update({key: value for key, value in metadata.items()
                                                  if key in ('title', 'plot')})
+        # A manual edit is a recent update, never a new library entry.
+        summary['updated_at'] = payload['updated_at'] = now_iso()
         db.execute('UPDATE library_films SET summary=?, payload=? WHERE id=?',
                    (_dump(summary), _dump(payload), film_id))
         return {'id': film_id, 'summary': summary, 'payload': payload}
+
+
+def catalog_added_at(film_id):
+    with connection() as db:
+        row = db.execute('SELECT summary FROM library_films WHERE id=?', (film_id,)).fetchone()
+    return json.loads(row[0]).get('added_at', '') if row else ''
 
 
 def catalog_detail(film_id):
@@ -410,6 +484,99 @@ def group_entry(group_by, key, names=None):
 
 def normalize_path(value) -> str:
     return str(value or '').replace('\\', '/').rstrip('/').casefold()
+
+
+def _film_added_plan(db):
+    """Group durable records by film identity and pick provable first-entry evidence."""
+    records = []
+    for row in db.execute('SELECT id, summary, payload FROM library_films'):
+        summary, payload = json.loads(row['summary'] or '{}'), json.loads(row['payload'] or '{}')
+        records.append((row['id'], summary, payload, film_keys(payload) or film_keys(summary)))
+    parents = list(range(len(records)))
+
+    def find(index):
+        while parents[index] != index:
+            parents[index] = parents[parents[index]]
+            index = parents[index]
+        return index
+
+    owner, groups = {}, {}
+    for index, (_, _, _, keys) in enumerate(records):
+        for key in keys:
+            if key in owner:
+                first, second = find(index), find(owner[key])
+                if first != second:
+                    parents[second] = first
+            else:
+                owner[key] = index
+    for index in range(len(records)):
+        groups.setdefault(find(index), []).append(index)
+    plans = []
+    for members in groups.values():
+        keys = sorted({key for index in members for key in records[index][3]})
+        if not keys:
+            continue
+        evidence = []
+        for index in members:
+            film_id, summary, _ = records[index][:3]
+            if str(summary.get('status') or '') != 'succeeded' or \
+                    str(summary.get('task_type') or '') not in _ESTABLISHING_TASK_TYPES:
+                continue
+            finished = str(summary.get('finished_at') or '')
+            if timestamp(finished):
+                evidence.append((timestamp(finished), finished, film_id))
+        added_at, first_id = min(evidence)[1:] if evidence else ('', '')
+        plans.append({'keys': keys, 'added_at': added_at, 'first_id': first_id, 'members': members})
+    identified = sum(1 for plan in plans for _ in plan['members'])
+    counts = {
+        'records': len(records),
+        'groups': len(plans),
+        'recovered': sum(1 for plan in plans if plan['added_at']),
+        'recovered_records': sum(len(plan['members']) for plan in plans if plan['added_at']),
+        'unrecovered': sum(1 for plan in plans if not plan['added_at']),
+        'unrecovered_records': sum(len(plan['members']) for plan in plans if not plan['added_at']),
+        'unidentified': len(records) - identified,
+    }
+    return counts, records, plans
+
+
+def migrate_film_added(db, *, apply=True):
+    """Backfill first-entry times from provable successful records; idempotent."""
+    counts, records, plans = _film_added_plan(db)
+    if not apply:
+        return counts
+    for plan in plans:
+        source = 'migration' if plan['added_at'] else 'migration-unknown'
+        db.executemany('''INSERT INTO film_added(film_key,added_at,source,first_id) VALUES(?,?,?,?)
+            ON CONFLICT(film_key) DO UPDATE SET added_at=excluded.added_at,
+            source=excluded.source, first_id=excluded.first_id''',
+                       [(key, plan['added_at'], source, plan['first_id']) for key in plan['keys']])
+        for index in plan['members']:
+            film_id, summary, _ = records[index][:3]
+            if plan['added_at'] == summary.get('added_at', ''):
+                continue
+            if plan['added_at']:
+                summary['added_at'] = plan['added_at']
+            else:
+                summary.pop('added_at', None)
+            db.execute('UPDATE library_films SET summary=? WHERE id=?', (_dump(summary), film_id))
+    db.execute('INSERT OR REPLACE INTO task_store_meta VALUES(?,?)', (_ADDED_META, '1'))
+    return counts
+
+
+def rollback_film_added(db):
+    """Remove durable first-entry state; the previous read path ignores it entirely."""
+    cleared = 0
+    for row in db.execute('SELECT id, summary FROM library_films').fetchall():
+        summary = json.loads(row['summary'] or '{}')
+        if 'added_at' not in summary:
+            continue
+        summary.pop('added_at')
+        db.execute('UPDATE library_films SET summary=? WHERE id=?', (_dump(summary), row['id']))
+        cleared += 1
+    db.execute('DELETE FROM film_added')
+    db.execute('DELETE FROM task_store_meta WHERE key=?', (_ADDED_META,))
+    return cleared
 
 
 def _metrics(db):

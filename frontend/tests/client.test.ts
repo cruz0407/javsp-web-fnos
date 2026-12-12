@@ -15,7 +15,14 @@ void test('library deep links preserve the uncategorized filter and encode paths
 
 void test('invalid library query parameters return to the default view', () => {
   const state = parseLibrary(new URLSearchParams('by=unknown&group=2026&sort=asc&page=-1'));
-  assert.equal(libraryRequest(state), '/api/tasks?view=overview&limit=12&offset=0&sort=created_at&direction=desc');
+  assert.equal(libraryRequest(state), '/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc');
+});
+
+void test('saved entry-sort links keep sorting by first library record', () => {
+  const legacy = parseLibrary(new URLSearchParams('sort=created_at%3Aasc'));
+  assert.equal(libraryRequest(legacy), '/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=asc');
+  const updated = parseLibrary(new URLSearchParams('sort=updated_at%3Adesc'));
+  assert.equal(libraryRequest(updated), '/api/tasks?view=overview&limit=12&offset=0&sort=updated_at&direction=desc');
 });
 
 void test('collection filters survive deep links and invalid values return to the default view', () => {

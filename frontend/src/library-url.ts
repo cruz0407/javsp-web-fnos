@@ -2,8 +2,14 @@ import type { Task, TaskList } from './types';
 
 export const pageSize = 12;
 export const sorts = {
-  'created_at:desc': '最近入库', 'created_at:asc': '最早入库',
+  'added_at:desc': '最近入库', 'added_at:asc': '最早入库',
+  'updated_at:desc': '最近更新',
   'publish_date:desc': '发行日期 · 最新', 'publish_date:asc': '发行日期 · 最早',
+};
+// Saved links used the old task timestamp for the entry sort; entry order is now
+// the durable first library record.
+const legacySorts: Record<string, string> = {
+  'created_at:desc': 'added_at:desc', 'created_at:asc': 'added_at:asc',
 };
 export const groups = { actress: '女优', producer: '片商', year: '年份', library: '媒体库' };
 export const collectionFilters = {
@@ -17,13 +23,14 @@ type GroupBy = keyof typeof groupLabels | '';
 
 export type LibraryState = { query: string; sort: Sort; by: GroupBy; group: string | null; collection: CollectionFilter };
 export function parseLibrary(params: URLSearchParams): LibraryState {
-  const sort = params.get('sort') ?? '';
+  const requested = params.get('sort') ?? '';
+  const sort = legacySorts[requested] ?? requested;
   const by = params.get('by') ?? '';
   const validGroup = Object.hasOwn(groupLabels, by);
   const collection = params.get('collection') ?? '';
   return {
     query: (params.get('q') ?? '').trim().slice(0, 200),
-    sort: Object.hasOwn(sorts, sort) ? sort as Sort : 'created_at:desc',
+    sort: Object.hasOwn(sorts, sort) ? sort as Sort : 'added_at:desc',
     by: validGroup ? by as GroupBy : '', group: validGroup ? params.get('group') : null,
     collection: Object.hasOwn(collectionFilters, collection) ? collection as CollectionFilter : '',
   };

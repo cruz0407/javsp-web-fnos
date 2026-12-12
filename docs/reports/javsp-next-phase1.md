@@ -20,7 +20,7 @@
 | 无发现、榜单、订阅或图搜页面 | `/next#discover`、`#rankings`、`#subscriptions`、`#image-search` | 无对应服务端 API | 显示未接通，区分单片/演员及待入库/已入库；不提供虚构结果 |
 
 - 鉴权使用 HttpOnly、SameSite=Lax 的 `javsp_web_session` cookie，有效期 12 小时，TLS 时为 Secure。会话失效返回 401，管理员限制返回 403。FastAPI 业务错误为 `{detail: string}`，请求校验失败为 422 和 `{detail: [{loc, msg, …}]}`。`scrape-status` 也可能返回 200 和非空 `error`。
-- 媒体库返回 `items,total,limit,offset,metrics,warnings`，默认 24 条，`limit` 最大 500，越界偏移由后端夹到最后一页。`query` 搜索路径、标题及可用元数据。`sort=created_at|publish_date`、`direction=asc|desc`。`group_by` 每次仅能取一个分组，演员、厂商、年份、库支持服务端筛选。旧任务的元数据不保证有 `tags`，不存在独立标签过滤 API。
+- 媒体库返回 `items,total,limit,offset,metrics,warnings`，默认 24 条，`limit` 最大 500，越界偏移由后端夹到最后一页。`query` 搜索路径、标题及可用元数据。`sort=added_at|updated_at|publish_date`（`created_at` 兼容别名，等同 `added_at`）、`direction=asc|desc`。`group_by` 每次仅能取一个分组，演员、厂商、年份、库支持服务端筛选。旧任务的元数据不保证有 `tags`，不存在独立标签过滤 API。
 - 详情由 `id`,`progress.metadata`,`progress.output`,`cover_count`,`fanart_count`,`file_organizer`,`image_retry_available` 等字段构成，媒体服务器记录用相同路由。NFO 来自索引可用性或任务报告的生成文件。播放只读取绑定媒体服务返回的外部链接，API 未匹配时返回 404。没有服务端打开本地文件夹 API，已报告路径可供复制。
 - 整理检查返回 `items[].{path,name,state,reason,nfo,identity,availability}` 和 `counts`。预设响应的 `form_values.summarizer.path` 提供命名配置，最终目录依赖抓到的元数据和实际冲突策略。`POST /api/tasks` 返回 202，带 `tasks,count,scan,reused,stopping`。后台扫描可产生子任务。图片进度包含 `cover_status,fanart_done,fanart_total,fanart_results,errors`，同步接口只有全局结果。
 

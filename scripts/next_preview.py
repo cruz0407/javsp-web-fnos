@@ -196,9 +196,10 @@ def seed(root):
                               source_url='https://video.dmm.co.jp/av/content/?id=demo00001',
                               plot='深夜の紹介文です。', translated=True))
         days = number - 1 if number <= len(FILMS) else len(FILMS) - number
+        entry = (newest_base + timedelta(days=days)).isoformat()
         records.append(dict(id=f'preview-{number:03}', input_directory=str(video), status='succeeded',
                             source='manual', preset_id='default', preset_name='默认配置',
-                            created_at=(newest_base + timedelta(days=days)).isoformat(), log_tail=logs,
+                            created_at=entry, finished_at=entry, log_tail=logs,
                             file_organizer=dict(organized_files=[str(video)], generated_files=[str(nfo)])))
     pending = root / 'incoming'
     pending.mkdir()
