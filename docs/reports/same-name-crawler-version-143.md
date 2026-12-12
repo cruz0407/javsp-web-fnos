@@ -94,8 +94,21 @@ NAS 旧 `jav321fix.py` 对 `300MIUM-*` 直接报“搜索响应中没有匹配�
 
 `300MIUM-1436` 独立核对：Jav321 当前标题尾缀 `case.34`、`配信開始日 2026-12-04`、厂商 `プレステージプレミアム`；本地 NFO 同番号、同日期、同厂商、同 `case.34`，当前未复现 `case.35`，因此不写入。AirAV 历史 `hid` 170472、QC-DB-122737、QC-DB-126910 因 403 无法核对，保留为缺口；现网渠道健康记录 `airavfix` 探活为 `not_found`。
 
-## Docker / 未完成
+## Docker 同 SHA 验证
 
-- 本机无 Docker CLI，无法构建同 SHA 镜像；分支推送后以 `docker-fnos.yml` 的 `workflow_dispatch` 验证并回传运行链接/digest。
+本机无 Docker CLI，使用分支 `cruz0407/javsp-crawler-version` 的 `docker-fnos.yml` `workflow_dispatch`：
+
+- 代码 SHA：`87aa9046ebd007757c7403ee14f716c209626471`
+- 运行：<https://github.com/cruz0407/javsp-web-fnos/actions/runs/48949620563>
+- 结果：success，5m27s
+- `javsp-web-fnos:verify`：538,432,981 bytes
+- `javsp-web-fnos:sakura-verify`：558,371,540 bytes
+- 构建、浏览器/媒体组件 smoke、SakuraMedia API 18、隔离升级/回滚、兼容 API 与 `/next` 容器浏览器测试全部通过。
+
+首次同 SHA 运行在“隔离升级/回滚”失败：`recover_interrupted_tasks` 因 `python -m javsp_web.server` 与 uvicorn 字符串导入各执行一次，把同一中断任务计数为 2。已改为同进程按任务 ID 幂等恢复；复跑全绿。该修复已包含在 `87aa904`。
+
+## 未完成 / 边界
+
+- 本报告提交晚于 `87aa904`，仅文档变化；运行代码与 Docker 验证提交一致。
 - 未部署生产、未改动生产 DB/NFO/脚本、未重跑历史失败任务、未新增文案源。
 - AirAV 实站 403 人工验证入口保留，未绕过；真实 NAS 出口下的 AirAV 结果待有权限环境复核。
