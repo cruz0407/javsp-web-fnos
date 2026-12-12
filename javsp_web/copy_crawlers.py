@@ -199,7 +199,8 @@ def list_copy_sources(built_ins: dict[str, Path], custom: dict[str, Path],
             effective="legacy", conflict=False, explicit=False, warning="", origin="legacy",
             short_sha256="", versions={})
 
-    for name in sorted(set(built_ins) | set(custom) | disabled):
+    known = set(built_ins) | set(custom)
+    for name in sorted(known | (disabled & known)):
         if name in _LEGACY:
             continue
         resolution = resolve_source(name, built_ins, custom, disabled,
@@ -219,11 +220,6 @@ def list_copy_sources(built_ins: dict[str, Path], custom: dict[str, Path],
             origin=resolution["origin"], short_sha256=versions.get(effective, {}).get("short_sha256", ""),
             versions=versions)
 
-    missing = [name for name in sorted(disabled) if name not in built_ins and name not in custom]
-    for name in missing:
-        add(name, kind="built_in", available=False, copy_capable=False,
-            reason="已在资料来源中停用", effective="", conflict=False, explicit=False,
-            warning="", origin="", short_sha256="", versions={})
     return entries
 
 
