@@ -1,6 +1,8 @@
 # Fanart 来源通用质量策略与横版手动调整
 
 分支：`fix/fanart-source-manual`（基线 `origin/main` `de6273d`）
+报告时已推送分支 tip：`ef2bc2e77ab7a8caeeed8604b2766e56c70f77ca`
+最终 SHA 以远端 `origin/fix/fanart-source-manual` tip 为准。
 报告目录：`docs/reports/fanart-source-manual/`
 
 ## 问题与修复结果
