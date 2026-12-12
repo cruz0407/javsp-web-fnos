@@ -193,8 +193,21 @@
 
 ## 七、CI、容器与镜像
 
-- 本机无 `docker` 可执行文件（`docker: command not found`），未本地构建镜像；容器回归与镜像摘要
-  由推 `main` 后 GitHub Actions `Docker (fnos bridge)` 在同一 SHA 完成，结果见下节补记。
+- 本机无 `docker` 可执行文件（`docker: command not found`），未本地构建镜像。整合分支
+  `feat/integration-all-20261213` 与 `main` 均为 **`31b53bfb0e1dd24f44942ef85c197f16260854ca`**
+  （`31b53bf`，普通 fast-forward 推送）时触发 GitHub Actions `Docker (fnos bridge)`：
+  run [49024811194](https://github.com/cruz0407/javsp-web-fnos/actions/runs/49024811194)，
+  `conclusion: success`，6m40s，head SHA 与上述一致。
+- 同一 SHA 的镜像：`ghcr.io/cruz0407/javsp-web-fnos:sha-31b53bf` 与 `:latest` 指向
+  **`sha256:69cac62c5087ec85c65b4ade0b25ae961547d0bee78976a12936640a0e3968de`**（OCI manifest，
+  17 层，压缩层合计 544780693 字节）。镜像配置标签
+  `org.opencontainers.image.revision=31b53bfb0e1dd24f44942ef85c197f16260854ca`，来源
+  `https://github.com/cruz0407/javsp-web-fnos`。
+- 容器内回归（同一 run，全部 success）：`/next`、旧 `/classic` 跳转与浏览器用例；
+  兼容 API 与历史持久化用例；source health/crawler/copy/artwork 用例；SakuraMedia Host API 18；
+  运行时浏览器/FFmpeg 冒烟；隔离升级与回滚演练；镜像体积对比与推送。未部署，未接触 NAS/生产。
+- 本报告自身以 docs-only 提交追加在 `31b53bf` 之后，不改变代码内容；该追加提交随后触发的同一
+  workflow 运行结果与镜像 digest 以最终 `main` SHA 的运行记录为准。
 - `JavSPWeb.spec`：`javsp_web` 整目录与 `vendor/JavSP` 均作为 datas 打包，新模块静态导入可被
   PyInstaller 发现，无需改 hiddenimports。`Dockerfile` `COPY javsp_web ./javsp_web` 同样覆盖新模块。
 
