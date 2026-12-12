@@ -158,9 +158,9 @@ PYTHON="$(which python)" NEXT_SCREENSHOTS=docs/reports/snos017-poster-crop/scree
 
 ## 同 SHA Docker
 
-- 代码提交：`e7ae7e5430cc33bacfec508ed85ab071feb7adfc`；截图/文档提交 `3789e55d5636d584953a87026ba70c178ffd98a5`。
+- 代码提交：`3a9043739d98bfd5c8c51ae4e92498307d567c35`；截图/文档提交随后。
 - `docker-fnos.yml` `workflow_dispatch`：run
-  `48969211173` 在分支 tip `3789e55d` 上 **success**，linux/amd64 镜像构建、容器内
+  `48970242406` 在提交 `3a904373` 上 **success**，linux/amd64 镜像构建、容器内
   `/next`、经典 UI Playwright、兼容 API、升级/回滚、源健康、crawler 版本、文案与图片验证全部通过。
 - 非 main 分支按工作流设计不推送镜像；同 SHA 镜像已构建验证，未发布到 GHCR。
 - PR：https://github.com/cruz0407/javsp-web-fnos/pull/3
