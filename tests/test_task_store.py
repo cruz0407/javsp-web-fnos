@@ -1088,6 +1088,19 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(storage.get_task_record('interrupted')['status'], 'queued')
         self.assertNotIn('done', tasks._logs)
 
+    def test_recovery_idempotency_is_scoped_to_each_task_store(self):
+        with patch.object(tasks, '_enqueue_task') as enqueue:
+            task_store.upsert_many([self.item('interrupted', status='running')])
+            self.assertEqual(tasks.recover_interrupted_tasks(), 1)
+            # A second restart in the same store must not enqueue the task again.
+            self.assertEqual(tasks.recover_interrupted_tasks(), 0)
+            self.assertEqual(enqueue.call_count, 1)
+            # The same ID in another data directory is a different interrupted task.
+            with patch.object(storage, 'TASKS_DB_FILE', self.folder / 'other-state' / 'tasks.db'):
+                task_store.upsert_many([self.item('interrupted', status='running')])
+                self.assertEqual(tasks.recover_interrupted_tasks(), 1)
+            self.assertEqual(enqueue.call_count, 2)
+
 
 if __name__ == '__main__':
     unittest.main()

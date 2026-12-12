@@ -293,13 +293,16 @@ class SummaryFailureTests(unittest.TestCase):
 
 class ParserTests(unittest.TestCase):
     def test_fc2_missing_optional_fields_preserves_title_and_cover(self):
-        html = lxml.html.fromstring('''<div class="extra items_article_left">
+        html = lxml.html.fromstring('''<html><head>
+          <meta property="og:url" content="https://adult.contents.fc2.com/article/4971063/">
+        </head><body><div class="extra items_article_left">
           <div class="items_article_headerInfo extra"><h3>演示标题</h3></div>
           <div class="items_article_MainitemThumb"><span><img src="https://example.com/cover.jpg"></span></div>
-        </div>''')
+        </div></body></html>''')
         movie = MovieInfo('FC2-4971063')
         response = requests.Response()
         response.url = 'https://adult.contents.fc2.com/article/4971063/'
+        response.status_code = 200
         with patch.object(fc2, 'request_get', return_value=response), patch.object(fc2, 'resp2html', return_value=html):
             fc2.parse_data(movie)
         self.assertEqual(movie.title, '演示标题')

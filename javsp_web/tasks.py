@@ -105,7 +105,10 @@ _processes: dict[str, subprocess.Popen] = {}
 _logs: dict[str, list[str]] = {}
 _deleted_tasks: set[str] = set()
 _cancelled_tasks: set[str] = set()
-_recovered_once: set[str] = set()
+# Recovery idempotency is per process *and* per persistent store: a task ID that
+# was resumed in one data directory must still be recoverable in another (tests,
+# alternate deployments sharing a long-lived process).
+_recovered_once: set[tuple[str, str]] = set()
 _google_captcha_sessions: dict[str, dict] = {}
 _google_captcha_sessions_lock = threading.RLock()
 _google_browser_session_lock = threading.Lock()
@@ -3990,6 +3993,16 @@ def cancel_task(task_id: str) -> bool:
         return True
 
 
+def _recovery_key(task_id: str) -> tuple[str, str]:
+    from .storage import TASKS_DB_FILE
+
+    try:
+        store = str(TASKS_DB_FILE.resolve())
+    except OSError:
+        store = str(TASKS_DB_FILE)
+    return store, task_id
+
+
 def recover_interrupted_tasks() -> int:
     """Resume scrape tasks that lost their worker process during a service restart."""
     from .task_store import recoverable, upsert_many
@@ -4008,7 +4021,8 @@ def recover_interrupted_tasks() -> int:
             if task.get("status") in {"running", "queued"}:
                 was_running = task.get("status") == "running"
                 task_id = str(task.get("id") or "")
-                if task_id and task_id in _recovered_once:
+                recovery_key = _recovery_key(task_id) if task_id else None
+                if recovery_key and recovery_key in _recovered_once:
                     # ``python -m javsp_web.server`` imports this module once as
                     # __main__ and once through uvicorn's import string. Recovery
                     # must stay idempotent within the same process.
@@ -4024,8 +4038,8 @@ def recover_interrupted_tasks() -> int:
                 task["error"] = None
                 task["recovery_count"] = recovery_count + 1
                 task["recovered_at"] = now_iso()
-                if task_id:
-                    _recovered_once.add(task_id)
+                if recovery_key:
+                    _recovered_once.add(recovery_key)
                 logs.append("服务重启，正在重新排队并恢复刮削任务" if was_running else "服务重启，已恢复排队中的刮削任务")
                 to_resume.append(task)
                 changed += 1

@@ -7,13 +7,15 @@ from unittest.mock import Mock, patch
 from PIL import Image
 
 from javsp_web import storage, tasks
-from tests.test_task_store import TaskStoreTests
+# Imported only for its setUp/helpers. Referencing the module keeps pytest from
+# collecting the whole TaskStoreTests suite a second time in this module.
+from tests import test_task_store
 
 
 class MissingCoverTests(unittest.TestCase):
-    setUp = TaskStoreTests.setUp
-    item = TaskStoreTests.item
-    client = TaskStoreTests.client
+    setUp = test_task_store.TaskStoreTests.setUp
+    item = test_task_store.TaskStoreTests.item
+    client = test_task_store.TaskStoreTests.client
 
     def seed(self, task_id='one', **values):
         input_directory = values.pop('input_directory', None)

@@ -50,7 +50,7 @@ class BrowserApiTests(unittest.TestCase):
             captured.update(yaml.safe_load(Path(args[args.index('-c', 3) + 1]).read_text(encoding='utf-8')))
             return SimpleNamespace(stdout=(server._CRAWLER_TEST_MARKER + json.dumps({'data':{},'error':''})).encode())
         with patch.object(server.subprocess, 'run', side_effect=run):
-            result = self.client.post('/api/crawler-config/test', json={'name':'javdb','input_value':'TEST-001','preset_id':'browser'})
+            result = self.client.post('/api/crawler-config/test', json={'name':'javdbfix','input_value':'TEST-001','preset_id':'browser'})
         self.assertEqual(result.status_code, 200)
         self.assertTrue(captured['network']['flaresolverr_enabled'])
         self.assertEqual(captured['network']['flaresolverr_timeout'], 15)
@@ -80,7 +80,7 @@ class BrowserApiTests(unittest.TestCase):
             captured.update(kwargs)
             return SimpleNamespace(stdout=(server._CRAWLER_TEST_MARKER+json.dumps({'data':{},'error':''})).encode())
         with patch.object(server.subprocess,'run',side_effect=run):
-            result=self.client.post('/api/crawler-config/test',json={'name':'javdb','input_value':'TEST-001','preset_id':'manual'})
+            result=self.client.post('/api/crawler-config/test',json={'name':'javdbfix','input_value':'TEST-001','preset_id':'manual'})
         self.assertEqual(result.status_code,200)
         self.assertEqual(captured['timeout'],220)
         token=captured['env']['JAVSP_MANUAL_BROWSER_TOKEN']

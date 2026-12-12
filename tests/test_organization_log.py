@@ -219,7 +219,8 @@ class OrganizationLogTests(unittest.TestCase):
         original = copy.deepcopy(record)
         progress = dict(metadata={}, stages={key: dict(percent=0, done=0, total=0)
                                              for key in ('concurrent', 'summary', 'images')},
-                        images=dict(failed=False, fanart_total=0, fanart_done=0),
+                        images=dict(cover_done=0, cover_status='pending', failed=False,
+                                    fanart_total=0, fanart_done=0),
                         crawler_details={}, output={})
         with patch.object(tasks, '_logs', {}), \
              patch.object(tasks, '_task_progress', return_value=progress), \
