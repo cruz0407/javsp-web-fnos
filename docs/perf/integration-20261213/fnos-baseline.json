@@ -1,0 +1,277 @@
+{
+  "environment": {
+    "python": "3.12.10",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "sqlite": "3.49.1",
+    "branch": "HEAD",
+    "dirty_tracked": true,
+    "cpu_count": 12,
+    "ffmpeg": "ffmpeg version 8.1.2-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers",
+    "commit": "8e8f31b3c7190a0b9b9fdeb6f41812ea8786b80b",
+    "data_dir": "tempfile",
+    "media": "synthetic 1000 tiny videos + NFO + JPEG",
+    "external_network": "none"
+  },
+  "method": "Reproducible fnOS sync (trim.media) benchmark on an isolated synthetic library.",
+  "runs": [
+    {
+      "fixture": {
+        "films": 1000,
+        "directories": 4,
+        "roots": [
+          "\\tmp\\perf-int\\fnos-fixtures\\media-1000\\volume0",
+          "\\tmp\\perf-int\\fnos-fixtures\\media-1000\\volume1",
+          "\\tmp\\perf-int\\fnos-fixtures\\media-1000\\volume2",
+          "\\tmp\\perf-int\\fnos-fixtures\\media-1000\\volume3"
+        ]
+      },
+      "phases": {
+        "full_first": {
+          "iterations": 1,
+          "median_ms": 9254.2,
+          "p95_ms": 9254.2,
+          "max_ms": 9254.2,
+          "cpu_mean_ms": 2593.75,
+          "rss_delta_median_kb": 2648.0,
+          "sql_per_call": 16505.0,
+          "sql_write_per_call": 8124.0,
+          "commits_per_call": 1146.0,
+          "listdir_per_call": 2000.0,
+          "scandir_per_call": 1032.0,
+          "stat_per_call": 22050.0,
+          "open_per_call": 1000.0,
+          "range_ms": [
+            9254.2,
+            9254.2
+          ],
+          "samples": [
+            {
+              "wall_ms": 9254.2,
+              "cpu_ms": 2593.75,
+              "sql": 16505,
+              "sql_write": 8124,
+              "commits": 1146,
+              "listdir": 2000,
+              "stat": 22050,
+              "open": 1000,
+              "found": 1000,
+              "updated": 1000,
+              "skipped": 0,
+              "failed": 0,
+              "unchanged": 0
+            }
+          ]
+        },
+        "incremental_nochange": {
+          "iterations": 1,
+          "median_ms": 444.13,
+          "p95_ms": 444.13,
+          "max_ms": 444.13,
+          "cpu_mean_ms": 453.12,
+          "rss_delta_median_kb": 44.0,
+          "sql_per_call": 30.0,
+          "sql_write_per_call": 0.0,
+          "commits_per_call": 4.0,
+          "listdir_per_call": 1000.0,
+          "scandir_per_call": 0.0,
+          "stat_per_call": 14008.0,
+          "open_per_call": 0.0,
+          "range_ms": [
+            444.13,
+            444.13
+          ],
+          "samples": [
+            {
+              "wall_ms": 444.13,
+              "cpu_ms": 453.12,
+              "sql": 30,
+              "sql_write": 0,
+              "commits": 4,
+              "listdir": 1000,
+              "stat": 14008,
+              "open": 0,
+              "found": 0,
+              "updated": 0,
+              "skipped": 0,
+              "failed": 0,
+              "unchanged": 1000
+            }
+          ]
+        },
+        "incremental_one_change": {
+          "iterations": 1,
+          "median_ms": 647.2,
+          "p95_ms": 647.2,
+          "max_ms": 647.2,
+          "cpu_mean_ms": 640.62,
+          "rss_delta_median_kb": 428.0,
+          "sql_per_call": 63.0,
+          "sql_write_per_call": 5.0,
+          "commits_per_call": 8.0,
+          "listdir_per_call": 1001.0,
+          "scandir_per_call": 2066.0,
+          "stat_per_call": 14022.0,
+          "open_per_call": 1.0,
+          "range_ms": [
+            647.2,
+            647.2
+          ],
+          "samples": [
+            {
+              "wall_ms": 647.2,
+              "cpu_ms": 640.62,
+              "sql": 63,
+              "sql_write": 5,
+              "commits": 8,
+              "listdir": 1001,
+              "stat": 14022,
+              "open": 1
+            }
+          ]
+        },
+        "batch_paths_50": {
+          "iterations": 1,
+          "median_ms": 1219.85,
+          "p95_ms": 1219.85,
+          "max_ms": 1219.85,
+          "cpu_mean_ms": 421.88,
+          "rss_delta_median_kb": -32.0,
+          "sql_per_call": 882.0,
+          "sql_write_per_call": 202.0,
+          "commits_per_call": 105.0,
+          "listdir_per_call": 150.0,
+          "scandir_per_call": 2116.0,
+          "stat_per_call": 1512.0,
+          "open_per_call": 50.0,
+          "range_ms": [
+            1219.85,
+            1219.85
+          ],
+          "samples": [
+            {
+              "wall_ms": 1219.85,
+              "cpu_ms": 421.88,
+              "sql": 882,
+              "sql_write": 202,
+              "commits": 105,
+              "listdir": 150,
+              "stat": 1512,
+              "open": 50,
+              "found": 50,
+              "updated": 0,
+              "skipped": 50,
+              "failed": 0,
+              "unchanged": 0
+            }
+          ]
+        },
+        "dry_run_full": {
+          "iterations": 1,
+          "median_ms": 1432.35,
+          "p95_ms": 1432.35,
+          "max_ms": 1432.35,
+          "cpu_mean_ms": 1437.5,
+          "rss_delta_median_kb": -384.0,
+          "sql_per_call": 6016.0,
+          "sql_write_per_call": 0.0,
+          "commits_per_call": 2.0,
+          "listdir_per_call": 2000.0,
+          "scandir_per_call": 1032.0,
+          "stat_per_call": 16004.0,
+          "open_per_call": 1000.0,
+          "range_ms": [
+            1432.35,
+            1432.35
+          ],
+          "samples": [
+            {
+              "wall_ms": 1432.35,
+              "cpu_ms": 1437.5,
+              "sql": 6016,
+              "sql_write": 0,
+              "commits": 2,
+              "listdir": 2000,
+              "stat": 16004,
+              "open": 1000,
+              "found": 1000,
+              "updated": 1000,
+              "skipped": 0,
+              "failed": 0,
+              "unchanged": 0
+            }
+          ]
+        },
+        "enqueue_200": {
+          "iterations": 1,
+          "median_ms": 199.96,
+          "p95_ms": 199.96,
+          "max_ms": 199.96,
+          "cpu_mean_ms": 187.5,
+          "rss_delta_median_kb": 8.0,
+          "sql_per_call": 207.0,
+          "sql_write_per_call": 200.0,
+          "commits_per_call": 1.0,
+          "listdir_per_call": 0.0,
+          "scandir_per_call": 2266.0,
+          "stat_per_call": 804.0,
+          "open_per_call": 0.0,
+          "range_ms": [
+            199.96,
+            199.96
+          ],
+          "samples": [
+            {
+              "wall_ms": 199.96,
+              "cpu_ms": 187.5,
+              "sql": 207,
+              "sql_write": 200,
+              "commits": 1,
+              "listdir": 0,
+              "stat": 804,
+              "open": 0
+            }
+          ]
+        }
+      },
+      "counts": {
+        "full": {
+          "found": 1000,
+          "updated": 1000,
+          "skipped": 0,
+          "failed": 0,
+          "unchanged": 0
+        },
+        "incremental": {
+          "found": 0,
+          "updated": 0,
+          "skipped": 0,
+          "failed": 0,
+          "unchanged": 1000,
+          "writes": 0.0,
+          "commits": 4.0
+        },
+        "change": {
+          "found": 1,
+          "updated": 1,
+          "skipped": 0,
+          "failed": 0,
+          "unchanged": 999
+        },
+        "batch": {
+          "found": 50,
+          "updated": 0,
+          "skipped": 50,
+          "failed": 0,
+          "unchanged": 0
+        },
+        "dry": {
+          "found": 1000,
+          "updated": 1000,
+          "skipped": 0,
+          "failed": 0,
+          "unchanged": 0
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,112 @@
+{
+  "environment": {
+    "python": "3.12.10",
+    "repeats": 3,
+    "count": 8,
+    "fixtures": "\\tmp\\perf-int\\stills-fixtures",
+    "fixture_bytes": 29357863,
+    "ffmpeg": "ffmpeg version 8.1.2-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers"
+  },
+  "runs": [
+    {
+      "wall_ms": 745.8,
+      "ffmpeg_wall_ms": 682.0,
+      "ffmpeg_cpu_ms": 953.1,
+      "parent_cpu_ms": 62.5,
+      "launches": 4,
+      "generated": 8,
+      "skipped": 0,
+      "names": [
+        "fc2local-001.jpg",
+        "fc2local-002.jpg",
+        "fc2local-003.jpg",
+        "fc2local-004.jpg",
+        "fc2local-005.jpg",
+        "fc2local-006.jpg",
+        "fc2local-007.jpg",
+        "fc2local-008.jpg"
+      ],
+      "digests": [
+        "f2475a02ca15bfb3",
+        "d4aadafc71a52117",
+        "3867eaab2f3d8175",
+        "78949ef63ae1bf8e",
+        "66865c04106b45c8",
+        "9c34e0017931e7c9",
+        "3ef27297931df780",
+        "cac4e327c746ee97"
+      ]
+    },
+    {
+      "wall_ms": 504.6,
+      "ffmpeg_wall_ms": 447.5,
+      "ffmpeg_cpu_ms": 671.9,
+      "parent_cpu_ms": 78.1,
+      "launches": 2,
+      "generated": 8,
+      "skipped": 0,
+      "names": [
+        "fc2local-001.jpg",
+        "fc2local-002.jpg",
+        "fc2local-003.jpg",
+        "fc2local-004.jpg",
+        "fc2local-005.jpg",
+        "fc2local-006.jpg",
+        "fc2local-007.jpg",
+        "fc2local-008.jpg"
+      ],
+      "digests": [
+        "f2475a02ca15bfb3",
+        "d4aadafc71a52117",
+        "3867eaab2f3d8175",
+        "78949ef63ae1bf8e",
+        "66865c04106b45c8",
+        "9c34e0017931e7c9",
+        "3ef27297931df780",
+        "cac4e327c746ee97"
+      ]
+    },
+    {
+      "wall_ms": 536.1,
+      "ffmpeg_wall_ms": 479.0,
+      "ffmpeg_cpu_ms": 453.1,
+      "parent_cpu_ms": 62.5,
+      "launches": 2,
+      "generated": 8,
+      "skipped": 0,
+      "names": [
+        "fc2local-001.jpg",
+        "fc2local-002.jpg",
+        "fc2local-003.jpg",
+        "fc2local-004.jpg",
+        "fc2local-005.jpg",
+        "fc2local-006.jpg",
+        "fc2local-007.jpg",
+        "fc2local-008.jpg"
+      ],
+      "digests": [
+        "f2475a02ca15bfb3",
+        "d4aadafc71a52117",
+        "3867eaab2f3d8175",
+        "78949ef63ae1bf8e",
+        "66865c04106b45c8",
+        "9c34e0017931e7c9",
+        "3ef27297931df780",
+        "cac4e327c746ee97"
+      ]
+    }
+  ],
+  "median_wall_ms": 536.1,
+  "median_ffmpeg_cpu_ms": 671.9,
+  "stable_digests": true,
+  "digest_sample": [
+    "f2475a02ca15bfb3",
+    "d4aadafc71a52117",
+    "3867eaab2f3d8175",
+    "78949ef63ae1bf8e",
+    "66865c04106b45c8",
+    "9c34e0017931e7c9",
+    "3ef27297931df780",
+    "cac4e327c746ee97"
+  ]
+}
