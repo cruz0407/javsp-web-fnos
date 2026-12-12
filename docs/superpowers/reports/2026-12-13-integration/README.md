@@ -21,6 +21,46 @@
 
 每路提交与 `docs/superpowers/reports/2026-12-13-integration/<字母>.md` 均保留；未覆盖任何路内修复。
 
+### 更正：B 路合并用了陈旧 tip（2026-12-13，`fix/159-b-dotted`）
+
+上表 B 行的分支 SHA `ba097733dddc` 只是计划登记值；`387e848e0eab` 实际合并的第二父提交是
+**`d484ad96b3f6`**，即合并当时的 B tip。B 分支在 `d484ad9` 之后还有两个提交未进入该合并：
+
+| 提交 | 内容 | 是否在 `e0200fd` 主线 |
+|---|---|---|
+| `a65910a949dd` | fix(fnos)：多点文件名只去一次扩展名，保持完整 stem | 否 |
+| `ba097733dddc` | docs(fnos)：记录多点修复与回归结果（B.md） | 否 |
+
+根因：整合者建合并时取的是本地陈旧 B tip `d484ad9`，而不是计划登记的
+`ba09773`。于是 `main` 的 `javsp_web/fnos_bridge/video_match.py` 仍为
+`base = _stem(base_name)`（二次剥扩展名）：调用方传入的 `ABC-123.1080p` 被剥成
+`ABC-123`，同目录存在 `ABC-123.mp4` 时错选后者，`ABC-123.1080p.mp4` 不被更新。
+
+修复：从 `origin/main` 建 `fix/159-b-dotted`，先加入主线真树断言并在未修树上确认失败
+（`test_dotted_stem_writes_the_full_name_version_under_reversed_listdir`、
+`test_state_signature_and_representative_ignore_directory_order` 失败；纯函数
+`match_video('ABC-123.1080p', …)` 返回 `ABC-123.mp4`），再以 `--no-ff` 合并
+`ba09773`（合并提交 `e22a0f011327`），保留 B 的测试与 `B.md`。补合后
+`base = _name(base_name).casefold()`，候选仍只去最后一个扩展名；`ABC-123.1080p.nfo`
+选中 `ABC-123.1080p.mp4`，`movie.nfo` 面对两个不同 `movie_file_key` 仍判歧义。
+同一分支把 `tests/test_fnos_video_match.py`、`tests/test_fnos_incremental.py` 加入
+`.github/workflows/docker-fnos.yml` 的 fnos 容器 pytest 步骤。
+
+#### 祖先核对表（以 `e0200fd` 为基准，`git merge-base --is-ancestor`）
+
+| 路线 | 分支 tip | main 祖先 | 备注 |
+|---|---|---|---|
+| A 配置 | `abd005d301ae` | 是 | 合并 `d5f53e5` |
+| C 剧照 | `701a7cc0b0f1` | 是 | 合并 `e564da6` |
+| B 飞牛识别 | `ba097733dddc` | **否** | 补合前；`a65910a` 也否，`d484ad9` 是 |
+| F 图片 | `6b860bfda62b` | 是 | 合并 `658ceb9` |
+| G 内核 | `763b07d2d2cc` | 是 | 合并 `c14d2f8` |
+| D 页面 | `70d4775e1ab0` | 是 | 合并 `94c88ba` |
+| E 状态 | `291df9718e97` | 是 | 合并 `3580646` |
+
+补合后 `ba09773` 经 `e22a0f011327` 成为主线祖先；`e0200fd` 的
+`video_match.py:50` 已由 `_stem(base_name)` 改为只取 basename。
+
 ### 整合者同步的交接点
 
 - D 路确认的两行：`frontend/src/main.tsx` 与 `frontend/tests/fnos-scrape-preview.tsx` 的
@@ -217,7 +257,8 @@
 |---|---|
 | 单路 A | `git revert -m 1 d5f53e5`（或 revert 该路两个提交） |
 | 单路 C | `git revert -m 1 e564da6` |
-| 单路 B | `git revert -m 1 387e848` |
+| 单路 B | 先 `git revert -m 1 e22a0f0` 撤补合，再 `git revert -m 1 387e848`；单撤补合会留下测试断言失败 |
+| 补合 B | `git revert -m 1 e22a0f0`（若同时撤主线断言，追加 `git revert f707dbd`） |
 | 单路 F | `git revert -m 1 658ceb9` |
 | 单路 G | `git revert -m 1 c14d2f8` |
 | 单路 D | `git revert -m 1 94c88ba 09a659e`（先 D 合并再 chore） |
