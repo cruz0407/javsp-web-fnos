@@ -233,6 +233,25 @@ def _atomic_bytes(path: Path, content: bytes) -> None:
             os.unlink(temporary)
 
 
+def _snapshot(path: Path) -> bytes | None:
+    """Bytes of an output before a save, so a failed marker write can roll it back."""
+    try:
+        return Path(path).read_bytes() if Path(path).is_file() else None
+    except OSError:
+        return None
+
+
+def _restore_output(path: Path, content: bytes | None) -> None:
+    path = Path(path)
+    try:
+        if content is None:
+            path.unlink(missing_ok=True)
+        else:
+            _atomic_bytes(path, content)
+    except (OSError, CoverEditError):
+        pass
+
+
 def _folder_writable(folder: Path) -> tuple[bool, str]:
     folder = Path(folder)
     try:
@@ -710,12 +729,15 @@ def save(context: dict, rotation: int = 0, crop: dict | None = None, source: str
     folder = poster.parent
     with _lock:
         marker = _read_marker(folder)
+        had_marker = bool(marker)
         output, original_name, created = _local_outputs(marker, poster)
+        previous_output = _snapshot(output)
         missing_poster = not poster.is_file()
         if missing_poster and not marker:
             backup, marker = None, {}
         else:
             backup, marker = _backup_for_save(folder, poster, marker)
+        created_backup = bool(backup) and (not had_marker or bool(marker.get('backup_rebuilt')))
         # Write the image before the marker: a crash leaves the old poster and a
         # harmless backup, never a marker that hides a broken file.
         _atomic_bytes(output, output_bytes)
@@ -729,7 +751,14 @@ def save(context: dict, rotation: int = 0, crop: dict | None = None, source: str
             'width': transformed.width, 'height': transformed.height,
             'original_width': image.width, 'original_height': image.height,
         }
-        _write_marker(folder, value)
+        try:
+            _write_marker(folder, value)
+        except CoverEditError:
+            # A reported save failure must leave the folder as it was.
+            _restore_output(output, previous_output)
+            if created_backup:
+                backup.unlink(missing_ok=True)
+            raise
         # The output path is authoritative even when it replaced a PNG name;
         # records must point at the JPEG before the next cover request.
         updated_at = _apply_records(context['film_id'], output, value)

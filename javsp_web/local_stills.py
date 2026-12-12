@@ -21,10 +21,9 @@ import threading
 import time
 from typing import Callable
 
-from PIL import Image, ImageStat
-
 from . import ffmpeg_hwaccel
 from .artwork_validation import StillDuplicates
+from .frame_quality import black_frame
 from .scrape_status import VIDEO_EXTENSIONS
 
 DEFAULT_COUNT = 8
@@ -37,8 +36,6 @@ MANIFEST_VERSION = 1
 FRAME_ATTEMPTS = 4
 DEFAULT_BUDGET_SECONDS = 240.0
 _FC2_PATTERN = re.compile(r'FC2[-_ ]*(?:PPV[-_ ]*)?(\d{5,9})', re.IGNORECASE)
-_BLACK_MEAN = 12.0
-_BLACK_FLAT_MEAN = 28.0
 _generation_lock = threading.Lock()
 
 
@@ -146,18 +143,6 @@ def _probe(video: Path, timeout: float = 20.0) -> tuple[float, bool]:
     return duration, has_video
 
 
-def _black_frame(path: Path) -> bool:
-    try:
-        with Image.open(path) as image:
-            gray = image.convert('L')
-    except (OSError, ValueError):
-        return True
-    stats = ImageStat.Stat(gray)
-    mean = float(stats.mean[0]) if stats.mean else 0.0
-    deviation = float(stats.stddev[0]) if stats.stddev else 0.0
-    return mean <= _BLACK_MEAN or (deviation <= 3.0 and mean <= _BLACK_FLAT_MEAN)
-
-
 def _task_output_dir(task: dict) -> Path | None:
     output = task.get('image_output') if isinstance(task.get('image_output'), dict) else {}
     progress = task.get('progress') if isinstance(task.get('progress'), dict) else {}
@@ -256,7 +241,7 @@ def _extract_frames(video: Path, frames: list[tuple[float, Path]], *, timeout: f
 
 
 def _accept_frame(path: Path, seen, accepted: list[Path]) -> bool:
-    if _black_frame(path):
+    if black_frame(path):
         path.unlink(missing_ok=True)
         return False
     try:

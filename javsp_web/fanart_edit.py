@@ -685,12 +685,20 @@ def save(context: dict, rotation: int = 0, crop: dict | None = None, ratio: floa
     with _lock:
         marker = _read_marker(folder)
         output, original_name, created = _local_outputs(marker, fanart)
+        previous_output = cover_edit._snapshot(output)
+        created_backup = not marker
         backup, marker = _backup_for_save(folder, fanart, marker)
         cover_edit._atomic_bytes(output, output_bytes)
         value = _marker_value(context, backup=backup.name, output=output.name,
                               original=original_name, created=created, image=image,
                               transformed=transformed, previous=previous)
-        _write_marker(folder, value)
+        try:
+            _write_marker(folder, value)
+        except cover_edit.CoverEditError:
+            cover_edit._restore_output(output, previous_output)
+            if created_backup:
+                backup.unlink(missing_ok=True)
+            raise
         updated_at = _apply_records(context['film_id'], output, value, source)
         context['fanart'] = output
         context['task'] = dict(context.get('task') or {}, updated_at=updated_at)

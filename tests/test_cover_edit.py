@@ -1,6 +1,7 @@
 """Manual poster rotation/crop/restore and scraper protection."""
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import sys
@@ -445,6 +446,97 @@ class CoverEditTests(unittest.TestCase):
         }
         tasks._persist(task)
         return folder, poster, fanart, task
+
+    def test_repeated_saves_keep_one_backup_and_the_original_hash(self):
+        folder, poster = self.poster('repeat')
+        original_digest = hashlib.sha256(poster.read_bytes()).hexdigest()
+        cover_edit.save(self.context('repeat', poster), 90, None)
+        first = poster.read_bytes()
+        saved = cover_edit.save(cover_edit.context_for('repeat', tasks.get_task('repeat')), 180, None)
+        self.assertTrue(saved['backup'])
+        self.assertNotEqual(poster.read_bytes(), first)
+        backup = folder / 'poster.original.jpg'
+        self.assertEqual(hashlib.sha256(backup.read_bytes()).hexdigest(), original_digest)
+        self.assertEqual([path.name for path in folder.glob('poster.original*')], ['poster.original.jpg'])
+
+    def test_poster_and_fanart_markers_never_overwrite_each_other(self):
+        folder, poster, fanart, _ = self.wide('both-markers')
+        original_poster = poster.read_bytes()
+        original_fanart = fanart.read_bytes()
+        cover_edit.save(cover_edit.context_for('both-markers', tasks.get_task('both-markers')), 0, None)
+        edited_poster = poster.read_bytes()
+        fanart_saved = fanart_edit.save(
+            fanart_edit.context_for('both-markers', tasks.get_task('both-markers')), 0, None, 1.5)
+        self.assertTrue(fanart_saved['manual'])
+        edited_fanart = fanart.read_bytes()
+        self.assertNotEqual(edited_fanart, original_fanart)
+        self.assertEqual(poster.read_bytes(), edited_poster)
+        self.assertTrue(vendor_manual_poster_preserved(folder, poster))
+        self.assertTrue(vendor_manual_fanart_preserved(folder, fanart))
+        cover_marker = json.loads((folder / cover_edit.MANUAL_MARKER).read_text(encoding='utf-8'))
+        fanart_marker = json.loads((folder / fanart_edit.MANUAL_MARKER).read_text(encoding='utf-8'))
+        self.assertEqual(cover_marker['poster'], poster.name)
+        self.assertEqual(fanart_marker['fanart'], fanart.name)
+        self.assertNotEqual(cover_marker['backup'], fanart_marker['backup'])
+
+        cover_edit.restore(cover_edit.context_for('both-markers', tasks.get_task('both-markers')))
+        self.assertEqual(poster.read_bytes(), original_poster)
+        self.assertFalse((folder / cover_edit.MANUAL_MARKER).exists())
+        self.assertTrue((folder / fanart_edit.MANUAL_MARKER).is_file())
+        self.assertEqual(fanart.read_bytes(), edited_fanart)
+
+        fanart_edit.restore(fanart_edit.context_for('both-markers', tasks.get_task('both-markers')))
+        self.assertEqual(fanart.read_bytes(), original_fanart)
+        self.assertFalse((folder / fanart_edit.MANUAL_MARKER).exists())
+
+    def test_rescrape_keeps_both_manual_files_and_markers(self):
+        folder, poster, fanart, _ = self.wide('rescrape')
+        cover_edit.save(cover_edit.context_for('rescrape', tasks.get_task('rescrape')), 0, None)
+        fanart_edit.save(fanart_edit.context_for('rescrape', tasks.get_task('rescrape')), 0, None, 1.5)
+        poster_bytes, fanart_bytes = poster.read_bytes(), fanart.read_bytes()
+        task = tasks.get_task('rescrape')
+        progress = {'image_sources': {'cover_urls': task['image_sources']['cover_urls'], 'preview_pics': [],
+                                      'fanart_source': dict(task['image_sources']['fanart_source'])},
+                    'output': {'save_dir': str(folder), 'poster_file': str(poster), 'fanart_file': str(fanart)}}
+        with patch.object(tasks, '_download_retry_image', side_effect=AssertionError('must not download')):
+            tasks._retry_task_images(task, progress)
+        self.assertEqual(poster.read_bytes(), poster_bytes)
+        self.assertEqual(fanart.read_bytes(), fanart_bytes)
+        self.assertTrue((folder / cover_edit.MANUAL_MARKER).is_file())
+        self.assertTrue((folder / fanart_edit.MANUAL_MARKER).is_file())
+
+    def test_marker_write_failure_rolls_back_the_poster_and_backup(self):
+        folder, poster = self.poster('rollback')
+        original = poster.read_bytes()
+        context = self.context('rollback', poster)
+        failure = cover_edit.CoverEditError('人工调整标记写入失败：磁盘已满', 400)
+        with patch.object(cover_edit, '_write_marker', side_effect=failure):
+            with self.assertRaises(cover_edit.CoverEditError):
+                cover_edit.save(context, 90, None)
+        self.assertEqual(poster.read_bytes(), original)
+        self.assertFalse((folder / cover_edit.MANUAL_MARKER).exists())
+        self.assertFalse((folder / 'poster.original.jpg').exists())
+
+    def test_fanart_marker_write_failure_rolls_back_the_fanart(self):
+        folder, poster, fanart, _ = self.wide('rollback-fanart')
+        original = fanart.read_bytes()
+        context = fanart_edit.context_for('rollback-fanart', tasks.get_task('rollback-fanart'))
+        failure = cover_edit.CoverEditError('人工横版主图标记写入失败：磁盘已满', 400)
+        with patch.object(fanart_edit, '_write_marker', side_effect=failure):
+            with self.assertRaises(cover_edit.CoverEditError):
+                fanart_edit.save(context, 0, None, 1.5)
+        self.assertEqual(fanart.read_bytes(), original)
+        self.assertFalse((folder / fanart_edit.MANUAL_MARKER).exists())
+        self.assertFalse((folder / 'fanart.original.jpg').exists())
+
+    def test_atomic_write_failure_keeps_the_previous_poster(self):
+        folder, poster = self.poster('atomic')
+        original = poster.read_bytes()
+        with patch.object(cover_edit.os, 'replace', side_effect=OSError('disk full')):
+            with self.assertRaises(cover_edit.CoverEditError):
+                cover_edit._atomic_bytes(poster, b'new bytes')
+        self.assertEqual(poster.read_bytes(), original)
+        self.assertEqual([path.name for path in folder.iterdir() if path.name.startswith('.javsp-cover-')], [])
 
     def test_manual_fanart_keeps_backup_marker_and_records_source(self):
         folder, poster, fanart, _ = self.wide('wide')
