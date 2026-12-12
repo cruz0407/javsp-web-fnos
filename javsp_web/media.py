@@ -250,14 +250,36 @@ def seek_media(task: dict, server_id: str, session_id: str, seconds: int) -> Non
     response.raise_for_status()
 
 
-_FILM_CACHE = {}
+_FILM_CACHE: dict[tuple, tuple[float, list[dict], list[str]]] = {}
+# Guards only the cache dictionaries; network reads happen outside the lock so one
+# slow server cannot serialise reads of another, already cached, server.
 _FILM_LOCK = threading.RLock()
+_FILM_FETCHING: dict[tuple, threading.Event] = {}
+_FILM_CACHE_LIMIT = 8
+# A refresh that another thread already started is honoured for one server timeout.
+_FILM_WAIT_SECONDS = 65.0
+_FILM_VERSION = 0
+
+
+def catalog_revision() -> int:
+    """Bumped whenever the cached media catalog is replaced or cleared."""
+    return _FILM_VERSION
+
+
+def _bump_catalog_revision() -> None:
+    global _FILM_VERSION
+    _FILM_VERSION += 1
 
 
 def clear_catalog_cache():
     with _FILM_LOCK:
         _FILM_CACHE.clear()
         _LIBRARY_CACHE.clear()
+        _bump_catalog_revision()
+
+
+def _film_key(server: dict) -> tuple:
+    return (server['id'], server['url'], server['api_key'], tuple(map(str, server.get('libraries') or [])))
 
 
 def _movie_summary(server, library, item):
@@ -290,48 +312,111 @@ def _movie_summary(server, library, item):
             'progress': {'metadata': metadata, 'output': {'save_dir': path.rsplit('/', 1)[0] if '/' in path else ''}, 'images': {}}}
 
 
+def _fetch_server_movies(server: dict) -> tuple[list[dict] | None, list[str]]:
+    """Enumerate one server's bound libraries. ``None`` records mean the read failed."""
+    records, failures = [], []
+    try:
+        selected = set(map(str, server.get('libraries') or []))
+        for library in list_media_libraries(server):
+            if selected and library['id'] not in selected:
+                continue
+            offset = 0
+            while True:
+                response = requests.get(f'{_service_url(server)}/Items', headers=_headers(server), timeout=30,
+                    params={'ParentId': library['id'], 'Recursive': 'true', 'IncludeItemTypes': 'Movie',
+                            'Fields': 'Path,People,Studios,DateCreated,DateLastSaved,ProviderIds,Overview',
+                            'StartIndex': offset, 'Limit': 1000, 'EnableTotalRecordCount': 'true'})
+                response.raise_for_status()
+                data = response.json()
+                batch = data.get('Items') or []
+                records.extend(_movie_summary(server, library, item) for item in batch if item.get('Id'))
+                offset += len(batch)
+                if not batch or ('TotalRecordCount' in data and offset >= int(data['TotalRecordCount'])) or ('TotalRecordCount' not in data and len(batch) < 1000):
+                    break
+    except (OSError, ValueError, requests.RequestException) as exc:
+        failures.append(server.get('name', '媒体服务器') + '：' + connection_error(exc))
+        return None, failures
+    return records, failures
+
+
+def _store_film_records(key: tuple, records: list[dict], failures: list[str]) -> None:
+    with _FILM_LOCK:
+        _FILM_CACHE[key] = (time.monotonic() + (60 if failures else 300), records, failures)
+        while len(_FILM_CACHE) > _FILM_CACHE_LIMIT:
+            _FILM_CACHE.pop(next(iter(_FILM_CACHE)))
+        _bump_catalog_revision()
+
+
+def _film_records(server: dict, key: tuple) -> tuple[list[dict], list[str]]:
+    """Cached read for one server; at most one refresh per configuration at a time."""
+    started_here = False
+    with _FILM_LOCK:
+        cached = _FILM_CACHE.get(key)
+        if cached and cached[0] > time.monotonic():
+            return cached[1], cached[2]
+        previous = cached
+        event = _FILM_FETCHING.get(key)
+        if event is None:
+            event = threading.Event()
+            _FILM_FETCHING[key] = event
+            started_here = True
+    if not started_here:
+        event.wait(timeout=_FILM_WAIT_SECONDS)
+        with _FILM_LOCK:
+            cached = _FILM_CACHE.get(key)
+            if cached and cached[0] > time.monotonic():
+                return cached[1], cached[2]
+            if _FILM_FETCHING.get(key) is event:
+                # The owner died or timed out; take over instead of blocking forever.
+                _FILM_FETCHING.pop(key, None)
+        return _film_records(server, key)
+    try:
+        records, failures = _fetch_server_movies(server)
+        if records is None:
+            # A failed read keeps the last good snapshot, never an empty library.
+            _store_film_records(key, previous[1] if previous else [], failures)
+            return previous[1] if previous else [], failures
+        _store_film_records(key, records, failures)
+        return records, failures
+    finally:
+        with _FILM_LOCK:
+            if _FILM_FETCHING.get(key) is event:
+                _FILM_FETCHING.pop(key, None)
+        event.set()
+
+
 def catalog_movies():
     """Read every bound library, including films never scraped by this app."""
     movies, errors = [], []
-    with _FILM_LOCK:
-        for server in list_media_servers():
-            if not server.get('url') or not server.get('api_key'):
-                continue
-            key = (server['id'], server['url'], server['api_key'], tuple(map(str, server.get('libraries') or [])))
-            cached = _FILM_CACHE.get(key)
-            if cached and cached[0] > time.monotonic():
-                movies.extend(cached[1]); errors.extend(cached[2]); continue
-            records, failures = [], []
-            try:
-                selected = set(map(str, server.get('libraries') or []))
-                for library in list_media_libraries(server):
-                    if selected and library['id'] not in selected:
-                        continue
-                    offset = 0
-                    while True:
-                        response = requests.get(f'{_service_url(server)}/Items', headers=_headers(server), timeout=30,
-                            params={'ParentId': library['id'], 'Recursive': 'true', 'IncludeItemTypes': 'Movie',
-                                    'Fields': 'Path,People,Studios,DateCreated,DateLastSaved,ProviderIds,Overview',
-                                    'StartIndex': offset, 'Limit': 1000, 'EnableTotalRecordCount': 'true'})
-                        response.raise_for_status()
-                        data = response.json()
-                        batch = data.get('Items') or []
-                        records.extend(_movie_summary(server, library, item) for item in batch if item.get('Id'))
-                        offset += len(batch)
-                        if not batch or ('TotalRecordCount' in data and offset >= int(data['TotalRecordCount'])) or ('TotalRecordCount' not in data and len(batch) < 1000):
-                            break
-            except (OSError, ValueError, requests.RequestException) as exc:
-                failures.append(server.get('name', '媒体服务器') + '：' + connection_error(exc))
-                records = cached[1] if cached else []
-            _FILM_CACHE[key] = (time.monotonic() + (60 if failures else 300), records, failures)
-            movies.extend(records); errors.extend(failures)
+    for server in list_media_servers():
+        if not server.get('url') or not server.get('api_key'):
+            continue
+        records, failures = _film_records(server, _film_key(server))
+        movies.extend(records)
+        errors.extend(failures)
     return movies, errors
 
 
 def catalog_task(task_id):
+    """One media film by id; cached servers are searched before any refresh starts."""
     if not task_id.startswith('media-'):
         return None
-    return next((item for item in catalog_movies()[0] if item['id'] == task_id), None)
+    targets = [(server, _film_key(server)) for server in list_media_servers()
+               if server.get('url') and server.get('api_key')]
+    for _, key in targets:
+        with _FILM_LOCK:
+            cached = _FILM_CACHE.get(key)
+            cached = cached if cached and cached[0] > time.monotonic() else None
+        if cached:
+            found = next((item for item in cached[1] if item['id'] == task_id), None)
+            if found is not None:
+                return found
+    for server, key in targets:
+        records, _ = _film_records(server, key)
+        found = next((item for item in records if item['id'] == task_id), None)
+        if found is not None:
+            return found
+    return None
 
 
 def _catalog_target(task_id):
