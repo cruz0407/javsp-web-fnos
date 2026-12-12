@@ -1,0 +1,116 @@
+{
+  "environment": {
+    "python": "3.12.10",
+    "repeats": 3,
+    "decoder": "software (ffmpeg_hwaccel.set_mode(\"none\"))",
+    "ffmpeg": "ffmpeg version 8.1.2-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers",
+    "fixtures": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-preview-fixtures-154",
+    "frames_config": {
+      "max_frames": 40,
+      "columns": 4,
+      "size": "320x180"
+    }
+  },
+  "videos": [
+    {
+      "name": "short",
+      "seconds": 180,
+      "size": "640x360",
+      "gop": 48,
+      "frames": 40,
+      "total": 40,
+      "fixture_bytes": 29357863,
+      "fixture_mtime_ns": 1797084300683043400,
+      "median_wall_ms": 8058.9,
+      "median_ffmpeg_cpu_ms": 4140.6,
+      "digests": [
+        "5a3e89095f605791"
+      ],
+      "runs": [
+        {
+          "wall_ms": 9238.1,
+          "ffmpeg_wall_ms": 7610.1,
+          "ffmpeg_cpu_ms": 4328.1,
+          "parent_cpu_ms": 1328.1,
+          "launches": 40,
+          "frames": 40,
+          "total": 40,
+          "collage_bytes": 354582,
+          "collage_digest": "5a3e89095f605791"
+        },
+        {
+          "wall_ms": 8058.9,
+          "ffmpeg_wall_ms": 6719.4,
+          "ffmpeg_cpu_ms": 4140.6,
+          "parent_cpu_ms": 1109.4,
+          "launches": 40,
+          "frames": 40,
+          "total": 40,
+          "collage_bytes": 354582,
+          "collage_digest": "5a3e89095f605791"
+        },
+        {
+          "wall_ms": 6961.6,
+          "ffmpeg_wall_ms": 5766.3,
+          "ffmpeg_cpu_ms": 3921.9,
+          "parent_cpu_ms": 1093.8,
+          "launches": 40,
+          "frames": 40,
+          "total": 40,
+          "collage_bytes": 354582,
+          "collage_digest": "5a3e89095f605791"
+        }
+      ]
+    },
+    {
+      "name": "long_gop",
+      "seconds": 900,
+      "size": "1280x720",
+      "gop": 600,
+      "frames": 40,
+      "total": 40,
+      "fixture_bytes": 530198264,
+      "fixture_mtime_ns": 1797084356741172800,
+      "median_wall_ms": 12060.4,
+      "median_ffmpeg_cpu_ms": 22437.5,
+      "digests": [
+        "73dcabc74e592c44"
+      ],
+      "runs": [
+        {
+          "wall_ms": 14447.2,
+          "ffmpeg_wall_ms": 13182.4,
+          "ffmpeg_cpu_ms": 22578.1,
+          "parent_cpu_ms": 1171.9,
+          "launches": 42,
+          "frames": 40,
+          "total": 40,
+          "collage_bytes": 324213,
+          "collage_digest": "73dcabc74e592c44"
+        },
+        {
+          "wall_ms": 12060.4,
+          "ffmpeg_wall_ms": 10901.0,
+          "ffmpeg_cpu_ms": 22437.5,
+          "parent_cpu_ms": 1250.0,
+          "launches": 42,
+          "frames": 40,
+          "total": 40,
+          "collage_bytes": 324213,
+          "collage_digest": "73dcabc74e592c44"
+        },
+        {
+          "wall_ms": 11535.7,
+          "ffmpeg_wall_ms": 10378.8,
+          "ffmpeg_cpu_ms": 20656.2,
+          "parent_cpu_ms": 1078.1,
+          "launches": 42,
+          "frames": 40,
+          "total": 40,
+          "collage_bytes": 324213,
+          "collage_digest": "73dcabc74e592c44"
+        }
+      ]
+    }
+  ]
+}
