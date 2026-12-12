@@ -7,30 +7,16 @@ import { errorMessage, post } from '../api';
 import { bridgeHistoryPath, bridgeLogsPath, bridgeStatusPath, saveBridgeSettings } from '../features/fnos/api';
 import { BridgeResults } from '../features/fnos/History';
 import { DatabasePanel } from '../features/fnos/Database';
-import { blockingIssues, bridgeCanRun, bridgeState, bridgeTime, runKey, runModeLabel, settingsDraft, settingsPayload } from '../features/fnos/model';
-import type { BridgeIssue, BridgeSettings, BridgeStatus, SettingsDraft } from '../features/fnos/model';
+import { blockingIssues, bridgeCanRun, bridgeState, bridgeTime, fnosTabs, runKey, runModeLabel, settingsDraft, settingsPayload } from '../features/fnos/model';
+import type { BridgeIssue, BridgeSettings, BridgeStatus, FnosTab, SettingsDraft } from '../features/fnos/model';
 import { BridgeSettingsForm } from '../features/fnos/SettingsForm';
+import { statusText } from '../features/fnos/status';
 import { useApi } from '../query';
 import { Button, Facts, Failure, Header, Modal, State } from '../ui';
 import '../features/fnos/fnos.css';
 
-type Tab = 'settings' | 'tools';
 type RunRequest = { mode: 'incremental' | 'full'; dryRun: boolean };
 type ConfirmRequest = { kind: 'run'; mode: 'incremental' | 'full'; dryRun: boolean } | { kind: 'settings'; settings: BridgeSettings };
-const tabs = [['settings', '同步设置'], ['tools', '工具']] as const;
-
-function statusText(data: BridgeStatus) {
-  if (data.syncing) return data.current_mode === 'full'
-    ? '正在遍历媒体目录并写入飞牛影视（全库）。'
-    : '正在处理待同步变更与待重试条目，不遍历整个媒体库。';
-  const blocks = blockingIssues(data);
-  if (blocks.length) return `有阻断项：${blocks[0].label}。修复后才能启动同步。`;
-  if (data.auto_sync_pending) return '刮削变更已入队，等待自动同步执行。';
-  if (data.resume_pending) return '检测到上次未完成的批次，等待自动恢复。';
-  if (data.last_run?.error) return '上次同步未完成。请按检查点修复后重试。';
-  if (!data.incremental.baseline_at) return '尚无增量基线；首次增量同步会自动全库执行一次并记录基线。';
-  return `增量基线已建立 · 已知 ${data.incremental.known} 条 · 待处理 ${data.incremental.pending} 条。手动默认增量，飞牛影视需先扫描视频。`;
-}
 
 function StatusSummary({ data, fetching, refresh, onSettings }: {
   data: BridgeStatus; fetching: boolean; refresh: () => void; onSettings: () => void;
@@ -87,8 +73,8 @@ function CurrentProgress({ data, activeRun }: { data: BridgeStatus; activeRun?: 
 export default function FnosBridge({ canManage = false }: { canManage?: boolean }) {
   const [params, setParams] = useSearchParams();
   const requested = params.get('tab');
-  const tab: Tab = canManage && (requested === 'tools' || requested === 'database') ? 'tools' : 'settings';
-  const availableTabs = tabs.filter(([value]) => value !== 'tools' || canManage);
+  const tab: FnosTab = canManage && (requested === 'tools' || requested === 'database') ? 'tools' : 'settings';
+  const availableTabs = fnosTabs(canManage);
   const diagnosticsRequested = requested === 'logs';
   const client = useQueryClient();
   const [draft, setDraft] = useState<SettingsDraft>();
@@ -164,7 +150,7 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
     && bridgeCanRun(data, false, false);
   const blocks = data ? blockingIssues(data) : [];
 
-  function selectTab(next: Tab) {
+  function selectTab(next: FnosTab) {
     if (next === 'tools' && !canManage) return;
     if (next === tab) return;
     setParams(current => {
