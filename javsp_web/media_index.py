@@ -13,14 +13,22 @@ def key(path):
     return os.path.normcase(os.path.abspath(str(path)))
 
 
+_ready: set = set()
+
+
 @contextmanager
 def connection():
     folder=storage.DATA_DIR;folder.mkdir(parents=True,exist_ok=True)
-    conn=sqlite3.connect(folder/'media_index.db',timeout=10)
+    path=folder/'media_index.db';key=str(path)
+    conn=sqlite3.connect(path,timeout=10)
     try:
-        conn.execute('CREATE TABLE IF NOT EXISTS media (path TEXT PRIMARY KEY,size INTEGER,identity TEXT,payload TEXT)')
-        conn.execute('CREATE INDEX IF NOT EXISTS media_candidates ON media(size,identity)')
-        conn.execute('CREATE TABLE IF NOT EXISTS scan_cache (scope TEXT PRIMARY KEY, signature TEXT, decision TEXT)')
+        # Schema once per database file: a scan opens this connection per film,
+        # and the three DDL statements were most of its SQL.
+        if key not in _ready or not conn.execute("SELECT 1 FROM sqlite_master WHERE name='scan_cache'").fetchone():
+            conn.execute('CREATE TABLE IF NOT EXISTS media (path TEXT PRIMARY KEY,size INTEGER,identity TEXT,payload TEXT)')
+            conn.execute('CREATE INDEX IF NOT EXISTS media_candidates ON media(size,identity)')
+            conn.execute('CREATE TABLE IF NOT EXISTS scan_cache (scope TEXT PRIMARY KEY, signature TEXT, decision TEXT)')
+            _ready.add(key)
         yield conn;conn.commit()
     finally:
         conn.close()
