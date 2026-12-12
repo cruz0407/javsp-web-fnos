@@ -1,13 +1,10 @@
 """Read local film ownership from the existing durable catalog."""
-import collections
 from dataclasses import dataclass
 import hashlib
 import json
-import os
 from pathlib import Path
-import threading
 
-from . import media_index, storage, task_store
+from . import storage, task_store
 from .scrape_status import VIDEO_EXTENSIONS, internal_media_path, movie_file_key
 
 IMAGE_SUFFIXES = {'.jpg', '.jpeg', '.png', '.webp'}
@@ -80,32 +77,6 @@ def local_artwork(path, root):
     return (path.suffix.lower() in IMAGE_SUFFIXES and not path.is_symlink()
             and (path.parent == root or (path.parent.parent == root and path.parent.name.casefold() == 'extrafanart'
                                          and not path.parent.is_symlink())) and path.is_file())
-
-
-_artwork_cache: "collections.OrderedDict[tuple, tuple[int, dict]]" = collections.OrderedDict()
-_artwork_lock = threading.Lock()
-_ARTWORK_LIMIT = 256
-
-
-def artwork_for(film, video):
-    """Artwork mapping for one video; adding, removing or renaming a file changes the directory mtime."""
-    video = Path(video)
-    key = (film.id, film.revision, media_index.key(video))
-    try:
-        directory_mtime = os.stat(video.parent).st_mtime_ns
-    except OSError:
-        return film.artwork(video)
-    with _artwork_lock:
-        cached = _artwork_cache.get(key)
-        if cached is not None and cached[0] == directory_mtime:
-            _artwork_cache.move_to_end(key)
-            return cached[1]
-    mapping = film.artwork(video)
-    with _artwork_lock:
-        _artwork_cache[key] = (directory_mtime, mapping)
-        while len(_artwork_cache) > _ARTWORK_LIMIT:
-            _artwork_cache.popitem(last=False)
-    return mapping
 
 
 def films():

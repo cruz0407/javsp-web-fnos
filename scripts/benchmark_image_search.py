@@ -53,17 +53,22 @@ def benchmark(root, count):
     from javsp_web.task_store import catalog_discovery
 
     rng = random.Random(824)
+    built = (root / '.built').is_file()
     for i in range(count):
         folder = root / f'film-{i:05}'
         gallery = folder / 'extrafanart'
-        gallery.mkdir(parents=True)
         video = folder / 'film.mp4'
-        video.write_bytes(f'synthetic video {i}'.encode() * 8192)
+        if not built:
+            gallery.mkdir(parents=True, exist_ok=True)
+            video.write_bytes(f'synthetic video {i}'.encode() * 8192)
         catalog_discovery({'id': f'film-{i:05}', 'title': f'Film {i}', 'input_files': [str(video)]})
-        generate(folder / 'poster.jpg', rng, (420, 600))
-        generate(folder / 'fanart.jpg', rng, (640, 360))
-        for j in range(2):
-            generate(gallery / f'{j}.jpg', rng, (640, 360))
+        if not built:
+            generate(folder / 'poster.jpg', rng, (420, 600))
+            generate(folder / 'fanart.jpg', rng, (640, 360))
+            for j in range(2):
+                generate(gallery / f'{j}.jpg', rng, (640, 360))
+    if not built:
+        (root / '.built').write_text(str(count), encoding='utf-8')
     upload = (root / 'film-00000' / 'poster.jpg').read_bytes()
     resized = io.BytesIO()
     with Image.open(io.BytesIO(upload)) as image:
@@ -96,11 +101,18 @@ def benchmark(root, count):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--films', type=int, default=60)
+    parser.add_argument('--root', type=Path, help='reuse one fixture directory between runs')
     args = parser.parse_args()
     if args.films < 1:
         parser.error('--films must be positive')
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    with tempfile.TemporaryDirectory(prefix='javsp-image-search-') as folder:
-        root = Path(folder)
+    if args.root:
+        root = args.root
+        root.mkdir(parents=True, exist_ok=True)
         os.environ['JAVSP_WEB_DATA_DIR'] = str(root / 'data')
         benchmark(root, args.films)
+    else:
+        with tempfile.TemporaryDirectory(prefix='javsp-image-search-') as folder:
+            root = Path(folder)
+            os.environ['JAVSP_WEB_DATA_DIR'] = str(root / 'data')
+            benchmark(root, args.films)
