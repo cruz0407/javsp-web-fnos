@@ -76,6 +76,10 @@ class SourceResolutionTests(unittest.TestCase):
         self.assertFalse(only_built_in['available'])
         self.assertIn('不存在', only_built_in['reason'])
         self.assertEqual(only_built_in['choice'], 'custom')
+        only_custom = crawler_resolution.source_choice_map(
+            ['javdbfix'], {}, self.custom, (),
+            decisions={'javdbfix': {'choice': 'built_in', 'explicit': True}}, in_use={'javdbfix'})
+        self.assertEqual(only_custom, {'javdbfix': 'built_in'})
 
     def test_disabled_bundled_version_falls_back_only_for_automatic_choice(self):
         automatic = self.resolve(disabled={'javdbfix'})

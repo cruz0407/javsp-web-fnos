@@ -220,7 +220,7 @@ def source_choice_map(names: Iterable[str], built_ins: Mapping[str, Path],
     in_use = set(in_use or ())
     result: dict[str, str] = {}
     for name in names:
-        if name not in custom or name not in built_ins:
+        if name not in custom and name not in built_ins:
             continue
         resolution = resolve_source(name, built_ins, custom, disabled,
                                     decision=decisions.get(name), in_use=name in in_use)
