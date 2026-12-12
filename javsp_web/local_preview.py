@@ -46,6 +46,8 @@ COLLAGE_HEIGHT = HEADER_HEIGHT + ((MAX_FRAMES + FRAME_COLUMNS - 1) // FRAME_COLU
 PREVIEW_NAME = 'preview.jpg'
 JPEG_QUALITY = 85
 MIN_SPACING_SECONDS = 2.0
+# First attempts of neighbouring frames share one FFmpeg process; retries stay single.
+_FRAME_BATCH = 8
 FRAME_ATTEMPTS = 4
 DEFAULT_BUDGET_SECONDS = 300.0
 STATE_VERSION = 1
@@ -409,12 +411,35 @@ def video_metadata(video: Path, timeout: float = 20.0) -> tuple[dict, bool]:
     return metadata, has_video
 
 
+def _extract_frames(video: Path, frames: list[tuple[float, Path]], *, timeout: float) -> list[bool]:
+    ffmpeg = _binary('ffmpeg')
+    video_filter = (f'scale={FRAME_WIDTH}:{FRAME_HEIGHT}:force_original_aspect_ratio=decrease,'
+                    f'pad={FRAME_WIDTH}:{FRAME_HEIGHT}:(ow-iw)/2:(oh-ih)/2:color=black')
+    return ffmpeg_hwaccel.extract_frames(ffmpeg, video, frames, video_filter, timeout=timeout)
+
+
 def _extract_frame(video: Path, timestamp: float, target: Path, *, timeout: float) -> bool:
     ffmpeg = _binary('ffmpeg')
     video_filter = (f'scale={FRAME_WIDTH}:{FRAME_HEIGHT}:force_original_aspect_ratio=decrease,'
                     f'pad={FRAME_WIDTH}:{FRAME_HEIGHT}:(ow-iw)/2:(oh-ih)/2:color=black')
     return ffmpeg_hwaccel.extract_frame(ffmpeg, video, timestamp, target, video_filter,
                                         timeout=timeout)
+
+
+def _accept_frame(candidate: Path, timestamp: float, seen, accepted: list) -> bool:
+    """Keep a frame only when it is not black and not a near duplicate of a kept one."""
+    if _black_frame(candidate):
+        candidate.unlink(missing_ok=True)
+        return False
+    try:
+        distinct = seen.add(candidate)
+    except OSError:
+        distinct = False
+    if not distinct:
+        candidate.unlink(missing_ok=True)
+        return False
+    accepted.append((candidate, timestamp))
+    return True
 
 
 def _black_frame(path: Path) -> bool:
@@ -777,43 +802,50 @@ def generate(task_id: str, item: dict | None = None, *, force: bool = False,
             seen = StillDuplicates()
             accepted: list[tuple[Path, float]] = []
             skipped = 0
+            points = [_pick_points(start, end, index, total, rng) for index in range(total)]
+            expired = False
             try:
-                for index in range(total):
+                for first in range(0, total, _FRAME_BATCH):
                     if time.monotonic() >= deadline:
                         log('影片预览图：抽帧耗时超限，已保留已生成的画面')
                         break
-                    picked = False
-                    for attempt, timestamp in enumerate(_pick_points(start, end, index, total, rng)):
-                        remaining = min(20.0, deadline - time.monotonic())
-                        if remaining <= 1.0:
+                    chunk = list(range(first, min(first + _FRAME_BATCH, total)))
+                    remaining = min(20.0, deadline - time.monotonic())
+                    batch = [(points[index][0], temp / f'{index + 1:03d}-0.jpg') for index in chunk]
+                    settled = _extract_frames(video, batch, timeout=remaining) if remaining > 1.0 else [False] * len(chunk)
+                    for index, done in zip(chunk, settled):
+                        if time.monotonic() >= deadline:
+                            log('影片预览图：抽帧耗时超限，已保留已生成的画面')
+                            expired = True
                             break
-                        candidate = temp / f'{index + 1:03d}-{attempt}.jpg'
-                        if not _extract_frame(video, timestamp, candidate, timeout=remaining):
-                            continue
-                        if _black_frame(candidate):
-                            candidate.unlink(missing_ok=True)
-                            continue
-                        try:
-                            distinct = seen.add(candidate)
-                        except OSError:
-                            distinct = False
-                        if not distinct:
-                            candidate.unlink(missing_ok=True)
-                            continue
-                        accepted.append((candidate, timestamp))
-                        picked = True
+                        picked = False
+                        candidate = temp / f'{index + 1:03d}-0.jpg'
+                        if done and _accept_frame(candidate, points[index][0], seen, accepted):
+                            picked = True
+                        else:
+                            for attempt, timestamp in enumerate(points[index][1:], start=1):
+                                remaining = min(20.0, deadline - time.monotonic())
+                                if remaining <= 1.0:
+                                    break
+                                candidate = temp / f'{index + 1:03d}-{attempt}.jpg'
+                                if not _extract_frame(video, timestamp, candidate, timeout=remaining):
+                                    continue
+                                if _accept_frame(candidate, timestamp, seen, accepted):
+                                    picked = True
+                                    break
+                        if not picked:
+                            skipped += 1
+                        _write_state(task_id, {
+                            'status': 'running', 'stage': 'extract', 'error': '',
+                            'frames_done': len(accepted), 'frames_total': total,
+                            'source': source, 'task_fingerprint': fingerprint, 'metadata': metadata,
+                            'columns': columns,
+                            'target': str(target), 'owner': 'generated', 'started_at': now_iso(),
+                        })
+                        if len(accepted) and len(accepted) % 10 == 0:
+                            log(f'正在生成影片预览图：{len(accepted)}/{total} 帧')
+                    if expired:
                         break
-                    if not picked:
-                        skipped += 1
-                    _write_state(task_id, {
-                        'status': 'running', 'stage': 'extract', 'error': '',
-                        'frames_done': len(accepted), 'frames_total': total,
-                        'source': source, 'task_fingerprint': fingerprint, 'metadata': metadata,
-                        'columns': columns,
-                        'target': str(target), 'owner': 'generated', 'started_at': now_iso(),
-                    })
-                    if len(accepted) and len(accepted) % 10 == 0:
-                        log(f'正在生成影片预览图：{len(accepted)}/{total} 帧')
                 if not accepted:
                     raise PreviewError('未能从视频中提取有效画面（可能全黑、近似重复或无法解码）')
                 _write_state(task_id, {
