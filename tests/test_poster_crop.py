@@ -1,4 +1,4 @@
-"""Poster crop policy: landscape sources are cropped, never rotated."""
+"""Poster crop uses the project's 378 px poster width and the source height."""
 from __future__ import annotations
 
 import unittest
@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'vendor' / 'JavSP'))
 
-from javsp.poster_crop import crop_poster
+from javsp.poster_crop import POSTER_WIDTH, crop_poster
 
 
 def source(size, left='red', right='green'):
@@ -22,32 +22,27 @@ def source(size, left='red', right='green'):
 
 
 class PosterCropTests(unittest.TestCase):
-    def test_dmm_package_landscape_is_right_aligned_and_not_rotated(self):
-        image = source((800, 538))
-        poster = crop_poster(image, source='https://pics.dmm.co.jp/digital/video/snos00017/snos00017pl.jpg')
-        self.assertEqual(poster.size, (359, 538))
-        self.assertGreater(poster.width, 0)
-        self.assertLess(poster.width, poster.height)
+    def test_800x538_keeps_full_height_and_378_width(self):
+        poster = crop_poster(source((800, 538)))
+        self.assertEqual(poster.size, (POSTER_WIDTH, 538))
         self.assertEqual(poster.getpixel((0, 0)), (0, 128, 0))
 
-    def test_wide_javdb_cover_is_cropped_to_2_3_not_rotated(self):
-        image = source((800, 438))
-        poster = crop_poster(image, source='https://c0.jdbstatic.com/covers/yx/yxd6zX.jpg')
-        self.assertEqual(poster.size, (292, 438))
-        self.assertGreater(poster.width, 0)
-        self.assertLess(poster.width, poster.height)
+    def test_800x438_becomes_378x438(self):
+        poster = crop_poster(source((800, 438)))
+        self.assertEqual(poster.size, (378, 438))
+        self.assertEqual(poster.getpixel((0, 0)), (0, 128, 0))
 
-    def test_portrait_source_is_centred_to_2_3(self):
+    def test_800x450_becomes_378x450(self):
+        self.assertEqual(crop_poster(source((800, 450))).size, (378, 450))
+
+    def test_portrait_source_keeps_actual_height(self):
         image = Image.new('RGB', (438, 800), 'blue')
         draw = ImageDraw.Draw(image)
         draw.rectangle((0, 0, 438, 50), fill='red')
         poster = crop_poster(image)
-        self.assertEqual(poster.size, (438, 657))
-        self.assertAlmostEqual(poster.width / poster.height, 2 / 3, places=2)
-        self.assertNotEqual(poster.getpixel((0, 0)), (255, 0, 0))
+        self.assertEqual(poster.size, (378, 800))
 
-    def test_generic_landscape_is_centre_cropped(self):
-        image = source((800, 450))
-        poster = crop_poster(image, source='https://example.test/cover.jpg')
-        self.assertEqual(poster.size, (300, 450))
-        self.assertLess(poster.width, poster.height)
+    def test_source_narrower_than_poster_width_is_not_upscaled(self):
+        image = source((320, 180))
+        poster = crop_poster(image)
+        self.assertEqual(poster.size, (320, 180))

@@ -11,7 +11,7 @@ import './cover-editor.css';
 type EditorMode = 'poster' | 'fanart';
 const STAGE_MAX_HEIGHT = 300;
 const MIN_CROP = 0.08;
-const POSTER_RATIO = 2 / 3;
+const POSTER_WIDTH = 378;
 const FANART_RATIOS = [{ value: 3 / 2, label: '3:2' }, { value: 16 / 9, label: '16:9' }];
 
 function clamp(value: number, minimum: number, maximum: number) {
@@ -22,14 +22,23 @@ function normalizeRotation(value: number) {
   return ((value % 360) + 360) % 360;
 }
 
-function defaultCrop(width: number, height: number, ratio: number): CoverCrop {
-  const targetWidth = Math.min(width, height * ratio);
-  const targetHeight = targetWidth / ratio;
+function defaultCrop(width: number, height: number, ratio?: number): CoverCrop {
+  if (ratio) {
+    const targetWidth = Math.min(width, height * ratio);
+    const targetHeight = targetWidth / ratio;
+    return {
+      x: (width - targetWidth) / 2 / Math.max(1, width),
+      y: (height - targetHeight) / 2 / Math.max(1, height),
+      width: targetWidth / Math.max(1, width),
+      height: targetHeight / Math.max(1, height),
+    };
+  }
+  const targetWidth = Math.min(width, POSTER_WIDTH);
   return {
-    x: (width - targetWidth) / 2 / Math.max(1, width),
-    y: (height - targetHeight) / 2 / Math.max(1, height),
+    x: (width - targetWidth) / Math.max(1, width),
+    y: 0,
     width: targetWidth / Math.max(1, width),
-    height: targetHeight / Math.max(1, height),
+    height: 1,
   };
 }
 
@@ -82,7 +91,7 @@ export function CoverEditor({ taskId }: { taskId: string }) {
   const [editing, setEditing] = useState(false);
   const [rotation, setRotation] = useState(0);
   const [crop, setCrop] = useState<CoverCrop | null>(null);
-  const [ratio, setRatio] = useState(POSTER_RATIO);
+  const [ratio, setRatio] = useState(1.5);
   const [busy, setBusy] = useState<'' | 'save' | 'restore'>('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -101,7 +110,7 @@ export function CoverEditor({ taskId }: { taskId: string }) {
   const loadToken = useRef(0);
   const drag = useRef<{ mode: 'move' | 'resize'; x: number; y: number; crop: CoverCrop } | null>(null);
   const sourceUrl = info?.urls.cover;
-  const targetRatio = mode === 'poster' ? POSTER_RATIO : ratio;
+  const targetRatio = ratio;
 
   useEffect(() => {
     setEditing(false);
@@ -114,7 +123,7 @@ export function CoverEditor({ taskId }: { taskId: string }) {
 
   useEffect(() => {
     if (mode === 'poster') {
-      setRatio(POSTER_RATIO);
+      setRatio(info?.suggested_ratio || 1.5);
     } else if (info?.suggested_ratio) {
       setRatio(info.suggested_ratio);
     }
@@ -164,14 +173,19 @@ export function CoverEditor({ taskId }: { taskId: string }) {
     ? (rotation % 180 === 0 ? natural : { width: natural.height, height: natural.width })
     : { width: 0, height: 0 }, [natural, rotation]);
   const maximumCrop = useMemo(() => rotated.width && rotated.height
-    ? defaultCrop(rotated.width, rotated.height, targetRatio) : null,
-    [rotated.width, rotated.height, targetRatio]);
+    ? defaultCrop(rotated.width, rotated.height, mode === 'poster' ? undefined : targetRatio) : null,
+    [rotated.width, rotated.height, targetRatio, mode]);
   const activeCrop = crop ?? maximumCrop;
   const box = useMemo(() => fittedBox(rotated.width, rotated.height, stageWidth),
     [rotated.width, rotated.height, stageWidth]);
-  const resultSize = mode === 'poster'
-    ? { width: 96, height: 144 }
-    : { width: 160, height: Math.max(1, Math.round(160 / targetRatio)) };
+  const resultSize = useMemo(() => {
+    const cropAspect = activeCrop && rotated.width && rotated.height
+      ? (activeCrop.width * rotated.width) / Math.max(1, activeCrop.height * rotated.height)
+      : 1;
+    const height = mode === 'poster' ? 144 : 160;
+    const width = Math.min(240, Math.max(32, Math.round(height * cropAspect)));
+    return { width, height };
+  }, [activeCrop, rotated.width, rotated.height, mode]);
 
   useLayoutEffect(() => {
     if (!editing || !source || !rotated.width || !rotated.height || !box.width || !box.height) return;
@@ -254,6 +268,12 @@ export function CoverEditor({ taskId }: { taskId: string }) {
         x: clamp(current.crop.x + dx, 0, 1 - current.crop.width),
         y: clamp(current.crop.y + dy, 0, 1 - current.crop.height),
       });
+      return;
+    }
+    if (mode === 'poster') {
+      const width = clamp(current.crop.width + dx, MIN_CROP, 1 - current.crop.x);
+      const height = clamp(current.crop.height + dy, MIN_CROP, 1 - current.crop.y);
+      setCrop({ x: current.crop.x, y: current.crop.y, width, height });
       return;
     }
     const aspect = rotated.width / rotated.height;
@@ -456,7 +476,7 @@ export function CoverEditor({ taskId }: { taskId: string }) {
     {tabs}
     {posterSources}
     {mode === 'poster' && posterSource === 'fanart' && <p className="cover-edit-hint cover-edit-source-note">
-      当前显示横版主图 {dimensions}。拖动裁剪框选择要保留的区域，保存后写入 2:3 海报并开启人工保护；横版主图本身不会改变。
+      当前显示横版主图 {dimensions}。拖动裁剪框选择要保留的区域，保存后写入实际裁剪尺寸的海报并开启人工保护；横版主图本身不会改变。
     </p>}
     <div className="cover-edit-meta" role="status">
       <span>{dimensions}{ratioLabel && ` · 比例 ${ratioLabel}`}</span>
@@ -487,7 +507,7 @@ export function CoverEditor({ taskId }: { taskId: string }) {
             <canvas ref={canvas} className="cover-edit-canvas" style={{ width: box.width, height: box.height }}
               aria-label={`旋转后的${label}预览与裁剪区域`} />
             {activeCrop && <div className="cover-crop-frame" role="application"
-              aria-label={`固定 ${mode === 'poster' ? '2:3' : FANART_RATIOS.find(item => Math.abs(item.value - ratio) < 0.01)?.label || '3:2'} 裁剪框：拖动移动，右下角手柄缩放`}
+              aria-label={`${mode === 'poster' ? '自由' : `固定 ${FANART_RATIOS.find(item => Math.abs(item.value - ratio) < 0.01)?.label || '3:2'}`}裁剪框：拖动移动，右下角手柄缩放`}
               style={{
                 left: `${activeCrop.x * 100}%`, top: `${activeCrop.y * 100}%`,
                 width: `${activeCrop.width * 100}%`, height: `${activeCrop.height * 100}%`,
@@ -524,9 +544,9 @@ export function CoverEditor({ taskId }: { taskId: string }) {
           <canvas ref={resultCanvas} style={{ width: resultSize.width, height: resultSize.height }}
             aria-label="裁剪后的最终效果预览" />
         </div>
-        <p className="cover-edit-hint">拖动裁剪框移动，拖右下角手柄或使用滑杆缩放；比例固定
-          {mode === 'poster' ? ' 2:3' : ` ${FANART_RATIOS.find(item => Math.abs(item.value - ratio) < 0.01)?.label || '3:2'}`}
-          。保存不会放大原图像素。
+        <p className="cover-edit-hint">拖动裁剪框移动，拖右下角手柄或使用滑杆缩放；
+          {mode === 'poster' ? '宽高可自由调整，保存实际裁剪尺寸。' : `比例固定 ${FANART_RATIOS.find(item => Math.abs(item.value - ratio) < 0.01)?.label || '3:2'}。`}
+          保存不会放大原图像素。
           {privacy && ' 隐私模式已开启，预览按现有规则模糊，保存不受影响。'}
         </p>
       </div>

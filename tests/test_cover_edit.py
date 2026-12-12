@@ -95,11 +95,11 @@ class CoverEditTests(unittest.TestCase):
         self.assertIn('/backdrop', fanart_info['urls']['cover'])
 
         saved = cover_edit.save(context, 0, {'x': 0.55, 'y': 0, 'width': 0.45, 'height': 1}, 'fanart')
-        self.assertEqual((saved['width'], saved['height']), (358, 537))
+        self.assertEqual((saved['width'], saved['height']), (360, 538))
         self.assertTrue(saved['manual_cover']['enabled'])
         self.assertEqual(saved['manual_cover']['source'], 'fanart')
         with Image.open(poster) as image:
-            self.assertEqual(image.size, (358, 537))
+            self.assertEqual(image.size, (360, 538))
             self.assertGreater(image.getpixel((0, 0))[1], image.getpixel((0, 0))[0])
         self.assertEqual(fanart.read_bytes(), original_fanart)
         marker = json.loads((folder / cover_edit.MANUAL_MARKER).read_text(encoding='utf-8'))
@@ -115,9 +115,9 @@ class CoverEditTests(unittest.TestCase):
         folder, poster = self.poster('right')
         context = self.context('right', poster)
         right = cover_edit.save(context, 90, None)
-        self.assertAlmostEqual(right['width'] / right['height'], 2 / 3, places=3)
+        self.assertEqual((right['width'], right['height']), (378, 400))
         with Image.open(poster) as image:
-            self.assertAlmostEqual(image.width / image.height, 2 / 3, places=3)
+            self.assertEqual(image.size, (378, 400))
             # Original bottom-left blue becomes the new top-left after 90° CW.
             red, green, blue = image.convert('RGB').getpixel((5, 5))
             self.assertGreater(blue, 240)
@@ -126,23 +126,23 @@ class CoverEditTests(unittest.TestCase):
         folder, poster = self.poster('left')
         context = self.context('left', poster)
         left = cover_edit.save(context, -90, None)
-        self.assertAlmostEqual(left['width'] / left['height'], 2 / 3, places=3)
+        self.assertEqual((left['width'], left['height']), (378, 400))
         with Image.open(poster) as image:
             # Original top-right green becomes the new top-left after 90° CCW.
             red, green, blue = image.convert('RGB').getpixel((5, 5))
             self.assertGreater(green, 110)
             self.assertLess(max(red, blue), 8)
 
-    def test_crop_preview_and_save_are_always_two_by_three(self):
+    def test_crop_preview_and_save_keep_the_requested_freeform_size(self):
         folder, poster = self.poster('crop', size=(600, 600))
         context = self.context('crop', poster)
         preview = cover_edit.preview(context, 0, {'x': 0, 'y': 0, 'width': 0.4, 'height': 0.4})
-        self.assertEqual((preview['width'], preview['height']), (160, 240))
+        self.assertEqual((preview['width'], preview['height']), (240, 240))
         self.assertTrue(preview['preview'].startswith('data:image/jpeg;base64,'))
         saved = cover_edit.save(context, 0, {'x': 0, 'y': 0, 'width': 0.4, 'height': 0.4})
-        self.assertEqual((saved['width'], saved['height']), (160, 240))
+        self.assertEqual((saved['width'], saved['height']), (240, 240))
         with Image.open(poster) as image:
-            self.assertEqual(image.size, (160, 240))
+            self.assertEqual(image.size, (240, 240))
             red, green, blue = image.convert('RGB').getpixel((5, 5))
             self.assertGreater(red, 240)
             self.assertLess(max(green, blue), 8)
@@ -151,7 +151,7 @@ class CoverEditTests(unittest.TestCase):
         folder, poster = self.poster('reset')
         context = self.context('reset', poster)
         preview = cover_edit.preview(context, 0, None)
-        self.assertEqual((preview['width'], preview['height']), (400, 600))
+        self.assertEqual((preview['width'], preview['height']), (378, 600))
         self.assertEqual(preview['rotation'], 0)
 
     def test_save_backs_up_once_marks_manual_and_places_sidecar(self):
@@ -168,7 +168,7 @@ class CoverEditTests(unittest.TestCase):
         self.assertTrue(vendor_manual_cover_protected(folder))
         payload = json.loads(marker.read_text(encoding='utf-8'))
         self.assertEqual(payload['backup'], 'poster.original.jpg')
-        self.assertAlmostEqual(payload['width'] / payload['height'], 2 / 3, places=3)
+        self.assertEqual((payload['width'], payload['height']), (378, 400))
         stored = tasks.get_task('backup')
         self.assertTrue(stored['manual_cover']['enabled'])
         self.assertEqual(stored['artwork_override']['cover'], [str(poster)])
@@ -200,7 +200,7 @@ class CoverEditTests(unittest.TestCase):
         output = folder / 'poster.jpg'
         self.assertTrue(output.is_file())
         self.assertEqual(result['path'], str(output))
-        self.assertEqual((result['width'], result['height']), (400, 600))
+        self.assertEqual((result['width'], result['height']), (378, 600))
         self.assertEqual(tasks.get_task('png')['image_output']['poster_file'], str(output))
         self.assertEqual(poster.read_bytes(), original)
         cover_edit.restore(cover_edit.context_for('png', tasks.get_task('png')))
@@ -267,7 +267,7 @@ class CoverEditTests(unittest.TestCase):
         info = cover_edit.info(context)
         self.assertEqual((info['width'], info['height']), (600, 400))
         saved = cover_edit.save(context, 0, None)
-        self.assertAlmostEqual(saved['width'] / saved['height'], 2 / 3, places=3)
+        self.assertEqual((saved['width'], saved['height']), (378, 400))
 
     def test_broken_image_reports_a_clear_error(self):
         folder, poster = self.poster('broken')
@@ -298,11 +298,11 @@ class CoverEditTests(unittest.TestCase):
             self.assertTrue(info['editable'])
             self.assertEqual((info['width'], info['height']), (400, 600))
             saved = cover_edit.save(context, 90, None)
-            self.assertAlmostEqual(saved['width'] / saved['height'], 2 / 3, places=3)
+            self.assertEqual((saved['width'], saved['height']), (378, 400))
             self.assertTrue(saved['manual'])
             self.assertEqual(len(writes), 1)
             with Image.open(io.BytesIO(writes[-1])) as image:
-                self.assertAlmostEqual(image.width / image.height, 2 / 3, places=3)
+                self.assertEqual(image.size, (378, 400))
             restored = cover_edit.restore(cover_edit.context_for('media-1', media_task))
             self.assertTrue(restored['restored'])
             self.assertEqual(len(writes), 2)
@@ -360,8 +360,8 @@ class CoverEditTests(unittest.TestCase):
         info = fanart_edit.info(context)
         self.assertTrue(info['editable'])
         self.assertEqual((info['width'], info['height']), (800, 438))
-        self.assertTrue(info['nonstandard'])
-        self.assertIn('1.75', info['warning'])
+        self.assertFalse(info['nonstandard'])
+        self.assertEqual(info['warning'], '')
         self.assertIn('/backdrop', info['urls']['cover'])
         saved = fanart_edit.save(context, 0, None, 1.5)
         self.assertTrue(saved['manual'])
@@ -388,8 +388,8 @@ class CoverEditTests(unittest.TestCase):
 
     def test_manual_fanart_accepts_arbitrary_source_geometry_without_upscaling(self):
         cases = {
-            (800, 450): '1.75',
-            (640, 480): '非标准',
+            (800, 450): '',
+            (640, 480): '',
             (320, 180): '尺寸不足',
             (400, 600): '不是横版',
         }
@@ -402,7 +402,7 @@ class CoverEditTests(unittest.TestCase):
                 info = fanart_edit.info(context)
                 self.assertEqual((info['width'], info['height']), (width, height))
                 self.assertIn(warning, info['warning'])
-                self.assertTrue(info['nonstandard'])
+                self.assertEqual(info['nonstandard'], bool(warning))
                 saved = fanart_edit.save(context, 90 if height > width else 0, None, 1.5)
                 self.assertAlmostEqual(saved['width'] / saved['height'], 1.5, places=2)
                 rotated = (height, width) if height > width else (width, height)
@@ -498,9 +498,9 @@ class CoverEditTests(unittest.TestCase):
         (folder / fanart_edit.MANUAL_MARKER).write_text('{}', encoding='utf-8')
         task = tasks.get_task('retry-fanart')
         source = {'url': 'https://c0.jdbstatic.com/covers/yx/yxd6zX.jpg', 'width': 800, 'height': 438,
-                  'ratio': 1.8265, 'kind': 'javdb', 'standard': False, 'accepted': False,
-                  'preferred': False, 'insufficient': False, 'nonstandard': True,
-                  'sha12': 'preview', 'reason': '比例 1.83 高于标准横版上限 1.75'}
+                  'ratio': 1.8265, 'kind': 'javdb', 'standard': True, 'accepted': True,
+                  'preferred': True, 'insufficient': False, 'nonstandard': False,
+                  'sha12': 'preview', 'reason': ''}
         task['image_sources']['fanart_source'] = dict(source)
         tasks._persist(task)
         progress = {'image_sources': {'cover_urls': task['image_sources']['cover_urls'],
@@ -511,7 +511,7 @@ class CoverEditTests(unittest.TestCase):
             tasks._retry_task_images(task, progress)
         self.assertEqual(fanart.read_bytes(), original)
         self.assertTrue((folder / fanart_edit.MANUAL_MARKER).is_file())
-        self.assertEqual(tasks.get_task('retry-fanart')['image_sources']['fanart_source']['nonstandard'], True)
+        self.assertEqual(tasks.get_task('retry-fanart')['image_sources']['fanart_source']['nonstandard'], False)
 
     def test_http_contract_edit_rotate_crop_save_original_restore(self):
         folder, poster = self.poster('http')
@@ -524,7 +524,7 @@ class CoverEditTests(unittest.TestCase):
         preview = client.post(base + '/rotate', json={'rotation': 90})
         self.assertEqual(preview.status_code, 200, preview.text)
         preview_size = (preview.json()['width'], preview.json()['height'])
-        self.assertAlmostEqual(preview_size[0] / preview_size[1], 2 / 3, places=3)
+        self.assertEqual(preview_size, (378, 400))
         self.assertEqual(preview.json()['rotation'], 90)
         preview = client.post(base + '/crop', json={
             'rotation': 0, 'crop': {'x': 0, 'y': 0, 'width': 0.8, 'height': 0.8},
@@ -537,7 +537,7 @@ class CoverEditTests(unittest.TestCase):
         body = saved.json()
         self.assertTrue(body['ok'])
         self.assertTrue(body['manual'])
-        self.assertAlmostEqual(body['width'] / body['height'], 2 / 3, places=3)
+        self.assertEqual((body['width'], body['height']), (480, 320))
         original = client.get(base + '/original')
         self.assertEqual(original.status_code, 200)
         with Image.open(io.BytesIO(original.content)) as image:

@@ -263,12 +263,8 @@ def _warning(width: int, height: int, ratio: float) -> str:
     problems = []
     if shape['insufficient']:
         problems.append(f'源图尺寸不足（{width}×{height}）')
-    if shape['ratio'] < fanart_select.MIN_LANDSCAPE_RATIO:
+    if shape['ratio'] <= 1:
         problems.append(f'比例 {ratio:.2f} 不是横版')
-    elif shape['ratio'] > fanart_select.MAX_STANDARD_RATIO:
-        problems.append(f'比例 {ratio:.2f} 高于标准横版上限 1.75')
-    elif shape['nonstandard']:
-        problems.append(f'比例 {ratio:.2f} 非标准（目标 3:2，1.45–1.55）')
     if not problems:
         return ''
     return '；'.join(problems) + '；已保留实际尺寸与比例，不会放大、拉伸或静默裁剪。'

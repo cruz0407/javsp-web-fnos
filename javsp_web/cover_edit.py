@@ -25,7 +25,7 @@ from .timeutils import now_iso
 
 MANUAL_MARKER = '.javsp-manual-cover.json'
 BACKUP_STEM = 'poster.original'
-COVER_RATIO = 2 / 3
+POSTER_WIDTH = 378
 PREVIEW_MAX = (720, 1080)
 MAX_SOURCE_PIXELS = 60_000_000
 IMAGE_SUFFIXES = {'.jpg', '.jpeg', '.png', '.webp'}
@@ -133,15 +133,18 @@ def _rotate(image: Image.Image, rotation: int) -> Image.Image:
 
 
 def default_crop(width: int, height: int) -> dict[str, float]:
-    """Largest centred 2:3 crop, expressed in normalized coordinates."""
+    """Right-aligned 378 px crop using the source's full height.
+
+    The project's existing poster width is 378 px; the height follows the
+    actual artwork so no aspect ratio is imposed.
+    """
     width, height = max(1, int(width)), max(1, int(height))
-    target_width = min(width, height * COVER_RATIO)
-    target_height = target_width / COVER_RATIO
+    target_width = min(width, POSTER_WIDTH)
     return {
-        'x': (width - target_width) / 2 / width,
-        'y': (height - target_height) / 2 / height,
+        'x': (width - target_width) / width,
+        'y': 0.0,
         'width': target_width / width,
-        'height': target_height / height,
+        'height': 1.0,
     }
 
 
@@ -175,15 +178,8 @@ def _crop(image: Image.Image, crop: dict | None) -> Image.Image:
         left = max(0, width - requested_width)
     if top + requested_height > height:
         top = max(0, height - requested_height)
-    # A fixed 2:3 frame is part of the contract.  Integer 2x3 units keep the
-    # saved JPEG exactly at that ratio instead of accumulating rounding drift.
-    unit = int(min(requested_width / 2, requested_height / 3))
-    if unit < 1:
-        unit = 1
-    crop_width = min(unit * 2, width)
-    crop_height = min(unit * 3, height)
-    if crop_width < 2 or crop_height < 3:
-        raise CoverEditError('封面尺寸过小，无法生成 2:3 裁剪', 400)
+    crop_width = min(max(1, requested_width), width)
+    crop_height = min(max(1, requested_height), height)
     left = min(max(left, 0), width - crop_width)
     top = min(max(top, 0), height - crop_height)
     return image.crop((left, top, left + crop_width, top + crop_height))
@@ -533,10 +529,10 @@ def _fanart_info(context: dict, *, editable: bool | None = None, reason: str = '
     updated_at = str(task.get('updated_at') or '')
     backup = _backup_path(folder, marker)
     ratio = width / max(1, height)
-    if ratio < 1.2:
-        warning = f'源图比例 {ratio:.2f} 不是横版；保存时会居中裁剪为 2:3 海报。'
-    elif ratio > 1.75:
-        warning = f'源图比例 {ratio:.2f} 高于标准横版上限 1.75；保存时按所选区域裁剪为 2:3，不放大、不拉伸。'
+    if width <= height:
+        warning = f'源图比例 {ratio:.2f} 不是横版；仍可自由裁剪，保存实际裁剪尺寸。'
+    elif width < 640 or height < 360:
+        warning = f'源图尺寸不足（{width}×{height}）；保存实际裁剪尺寸，不放大、不拉伸。'
     else:
         warning = ''
     return {
