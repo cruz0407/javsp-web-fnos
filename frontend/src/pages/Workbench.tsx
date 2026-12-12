@@ -7,11 +7,10 @@ import { ScheduleSync } from '../features/presets/ScheduleSync';
 import { workbenchSnapshot } from '../features/scrape/model';
 import { ScrapeQueue } from './Scrape';
 import HealthPage from './Health';
+import { requestedTab } from './scrape-tabs';
 import '../features/scrape/scrape.css';
 import '../features/scrape/workbench.css';
 import '../features/scrape/next-workspace.css';
-
-const adminOnly: Record<string, true> = { automation: true };
 
 export default function Workbench({ canManage = false }: { canManage?: boolean }) {
   const { id } = useParams();
@@ -20,18 +19,17 @@ export default function Workbench({ canManage = false }: { canManage?: boolean }
   const navigate = useNavigate();
   const [submission, setSubmission] = useState<ScanSubmission>();
   const [restore] = useState(() => workbenchSnapshot((location.state as { restoreWorkbench?: unknown } | null)?.restoreWorkbench));
-  const requested = params.get('tab');
   const code = params.get('code');
-  const forbidden = Boolean(requested && adminOnly[requested] && !canManage);
+  const target = requestedTab(params.get('tab'));
+  const forbidden = Boolean(target?.admin && !canManage);
 
   useEffect(() => {
     if (!restore) return;
     navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
   }, []);
 
-  if (requested === 'health') return <HealthPage canManage={canManage} />;
-  if (requested === 'presets') return <Navigate to="/presets" replace />;
-  if (requested === 'crawlers') return <Navigate to="/crawlers" replace />;
+  if (target?.content === 'health') return <HealthPage canManage={canManage} />;
+  if (target?.content === 'link') return <Navigate to={target.path} replace />;
 
   function submitted(value: ScanSubmission) {
     setSubmission(value);
@@ -40,7 +38,7 @@ export default function Workbench({ canManage = false }: { canManage?: boolean }
 
   return <>
     {code && <p className="notice">待整理影片：<strong>{code}</strong>。请填写对应的源文件路径。</p>}
-    {forbidden ? <State title="权限不足" detail="只有管理员可以维护定时同步。" />
+    {forbidden ? <State title="权限不足" detail={target?.detail ?? '只有管理员可以访问此页面。'} />
       : <div className="scrape-workspace">
         <div className="scrape-workspace-left">
           <section className="panel scrape-new-panel" id="workbench-new" aria-labelledby="scrape-new-title">
