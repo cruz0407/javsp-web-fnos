@@ -128,9 +128,15 @@ PYTHON="$(which python)" NEXT_SCREENSHOTS=docs/reports/snos017-poster-crop/scree
 重刮/补图保护真实数据验证：在临时副本把来源改成非标准并调用真实 `_retry_task_images`，
 poster SHA 前后均为 `76714e62186b`，marker 保留，fanart 仍为 800×538。
 
+## 同 SHA Docker
+
+- 分支 `fix/snos017-poster-crop` 提交 `06a81040b997eebf76f1b49bf1795d1960d9d602`。
+- `docker-fnos.yml` `workflow_dispatch`：run `48966066885`，7m7s，全部容器内验证通过
+  （`/next` 与经典 UI Playwright、兼容 API、升级/回滚、源健康、crawler 版本、文案与图片）。
+- 非 main 分支按工作流设计不推送镜像；同 SHA 镜像已构建验证，未发布到 GHCR。
+- PR：https://github.com/cruz0407/javsp-web-fnos/pull/3
+
 ## 未验证 / 部署
 
 - 未修改生产、未重跑生产 SNOS-017；真实源站重刮未执行（只使用只读副本与真实图片）。
-- 本机无 Docker；同 SHA 镜像由 `docker-fnos.yml` 的 `workflow_dispatch` 在分支上构建验证，
-  结果见 PR/交付消息。
 - 合并与生产切换待用户批准；本报告不声称生产已修复。
