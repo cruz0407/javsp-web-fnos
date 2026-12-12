@@ -42,6 +42,9 @@ _counting = False
 _originals = {}
 
 
+STAT_DELAY_SECONDS = 0.0
+
+
 def _install_counters():
     """Count filesystem calls and SQL statements without changing their behavior."""
     if _originals:
@@ -76,6 +79,20 @@ def _install_counters():
     os.stat = os_stat
     os.scandir = scandir
     builtins.open = open_
+
+    if STAT_DELAY_SECONDS:
+        import time as _time
+        counted_path_stat, counted_os_stat = Path.stat, os.stat
+
+        def delayed_path_stat(self, *args, **kwargs):
+            _time.sleep(STAT_DELAY_SECONDS)
+            return counted_path_stat(self, *args, **kwargs)
+
+        def delayed_os_stat(*args, **kwargs):
+            _time.sleep(STAT_DELAY_SECONDS)
+            return counted_os_stat(*args, **kwargs)
+
+        Path.stat, os.stat = delayed_path_stat, delayed_os_stat
 
 
 def _install_sql_counter(task_store):
@@ -274,14 +291,19 @@ def _remote(index, root):
             'PremiereDate': '2020-01-01'}
 
 
-def build(size, seed=154, remote_ratio=0.25):
+def build(size, seed=154, remote_ratio=0.25, fixtures=None):
     """Create the isolated data directory, films on disk, and the fake media server."""
     random.seed(seed)
     folder = Path(tempfile.mkdtemp(prefix=f'javsp-bench-{size}-'))
     os.environ['JAVSP_WEB_DATA_DIR'] = str(folder / 'data')
     os.environ['JAVSP_VENDOR_DIR'] = str(ROOT / 'vendor/JavSP')
-    media_root = folder / 'media'
-    media_root.mkdir(parents=True)
+    if fixtures is None:
+        media_root = folder / 'media'
+    else:
+        media_root = Path(fixtures) / f'media-{size}'
+    media_root.mkdir(parents=True, exist_ok=True)
+    marker = media_root / '.built'
+    reuse = marker.is_file()
 
     from javsp_web import storage, task_store
     if not storage.DATA_DIR.is_relative_to(folder):
@@ -291,10 +313,13 @@ def build(size, seed=154, remote_ratio=0.25):
     for index in range(size):
         summary = _summary(index, media_root)
         folder_path = Path(summary['progress']['output']['save_dir'])
-        folder_path.mkdir(parents=True, exist_ok=True)
-        (folder_path / f'ABC-{index:05}.mp4').write_bytes(b'x')
+        if not reuse:
+            folder_path.mkdir(parents=True, exist_ok=True)
+            (folder_path / f'ABC-{index:05}.mp4').write_bytes(b'x')
         videos.append(summary['input_directory'])
         summaries.append(summary)
+    if not reuse:
+        marker.write_text(str(size), encoding='utf-8')
     # Duplicate scrapes of the same film identity (same folder, same file).
     duplicates = []
     for index in range(0, size, 50):
@@ -337,8 +362,8 @@ def build(size, seed=154, remote_ratio=0.25):
                            'server': 'Bench', 'roots': [str(media_root)]}]}
 
 
-def measure(size, iterations, clients):
-    fixture = build(size)
+def measure(size, iterations, clients, fixtures=None):
+    fixture = build(size, fixtures=fixtures)
     from javsp_web import library, media, task_store
     folder, media_root, libraries = (fixture[key] for key in ('folder', 'media_root', 'libraries'))
     rows = collections.defaultdict(list)
@@ -399,7 +424,7 @@ def measure(size, iterations, clients):
         web.app.dependency_overrides[web.current_user] = lambda: {'username': 'bench', 'role': 'admin'}
         client = TestClient(web.app)
         route = '/api/tasks?view=overview&limit=24'
-        hot = max(30, iterations)
+        hot = 10 if STAT_DELAY_SECONDS else max(30, iterations)
         stats = getattr(library, 'cache_stats', None)
         reset = getattr(library, 'reset_cache_stats', None)
         api = {'decoded_bytes': 0, 'scenarios': {}}
@@ -456,15 +481,28 @@ def measure(size, iterations, clients):
             media.clear_catalog_cache()
             unreachable = []
 
+            outages = []
+
             def during_outage():
                 with patch.object(media.requests, 'get', side_effect=connection_error):
                     response = client.get(route)
                 response.raise_for_status()
-                unreachable.append(response.status_code)
+                payload = response.json()
+                outages.append({'status': response.status_code,
+                                'warnings': [str(item) for item in payload.get('warnings') or []],
+                                'items': [item['id'] for item in payload.get('items') or []],
+                                'total': payload.get('total')})
                 return response
 
             api['scenarios']['media_unreachable'] = Phase('media_unreachable', during_outage, 5, stats).run()
-            api['scenarios']['media_unreachable']['status_ok'] = all(code == 200 for code in unreachable)
+            sample = outages[-1] if outages else {'status': 0, 'warnings': [], 'items': [], 'total': 0}
+            api['scenarios']['media_unreachable'].update({
+                'status_ok': all(entry['status'] == 200 for entry in outages),
+                'warnings_sample': sample['warnings'][:2],
+                'local_items': len(sample['items']),
+                'total': sample['total'],
+                'warnings_every_request': all(entry['warnings'] for entry in outages),
+            })
             media.clear_catalog_cache()
 
             # Configuration rotation: path mappings change; a cached response must equal a
@@ -496,6 +534,7 @@ def measure(size, iterations, clients):
             web.app.dependency_overrides.clear()
 
     report = {
+        'stat_delay_ms': round(STAT_DELAY_SECONDS * 1000, 3),
         'size': {'films': size, 'duplicate_records': len(fixture['summaries']) // 50 + 1,
                  'remote_items': len(fixture['remotes']), 'db_bytes': (folder / 'data' / 'tasks.db').stat().st_size},
         'phases': {name: values[0] for name, values in rows.items()},
@@ -573,6 +612,9 @@ def main():
     parser.add_argument('--iterations', type=int, default=DEFAULT_ITERATIONS)
     parser.add_argument('--clients', nargs='+', type=int, default=[1, 5])
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--fixtures', type=Path, help='reuse one media tree between runs')
+    parser.add_argument('--stat-delay-ms', type=float, default=0.0,
+                        help='simulate a slow filesystem by delaying every os.stat/Path.stat')
     parser.add_argument('--compare', nargs=2, type=Path, metavar=('BASELINE', 'CANDIDATE'))
     parser.add_argument('--child', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--size', type=int, help=argparse.SUPPRESS)
@@ -591,14 +633,19 @@ def main():
             # Large fixtures cost seconds per iteration; keep the run bounded.
             iterations = args.iterations if size <= 2000 else max(3, args.iterations // 10)
             command = [sys.executable, str(Path(__file__)), '--child', '--size', str(size),
-                       '--iterations', str(iterations), '--clients', *map(str, args.clients), '--output', path]
+                       '--iterations', str(iterations), '--clients', *map(str, args.clients), '--output', path,
+                       '--stat-delay-ms', str(args.stat_delay_ms)]
+            if args.fixtures:
+                command += ['--fixtures', str(args.fixtures)]
             subprocess.run(command, check=True)
             report['runs'].append(json.loads(Path(path).read_text(encoding='utf-8')))
             Path(path).unlink(missing_ok=True)
         _emit(report, args.output)
         return
 
-    result, folder = measure(args.size or args.sizes[0], args.iterations, args.clients)
+    global STAT_DELAY_SECONDS
+    STAT_DELAY_SECONDS = max(0.0, args.stat_delay_ms) / 1000.0
+    result, folder = measure(args.size or args.sizes[0], args.iterations, args.clients, args.fixtures)
     _emit(result, args.output)
     import shutil
     shutil.rmtree(folder, ignore_errors=True)

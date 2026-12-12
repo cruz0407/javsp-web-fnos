@@ -79,16 +79,23 @@ def _schema(conn: sqlite3.Connection) -> None:
     )
 
 
+_ready: set = set()
+
+
 @contextmanager
 def connection():
     folder = state_path().parent
     folder.mkdir(parents=True, exist_ok=True)
+    key = str(state_path())
     conn = sqlite3.connect(state_path(), timeout=15)
     try:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA busy_timeout=15000")
         conn.execute("PRAGMA journal_mode=WAL")
-        _schema(conn)
+        # Schema once per state file: every mark/queue call used to re-run five DDL statements.
+        if key not in _ready or not conn.execute("SELECT 1 FROM sqlite_master WHERE name='pending'").fetchone():
+            _schema(conn)
+            _ready.add(key)
         yield conn
         conn.commit()
     except BaseException:
@@ -191,8 +198,14 @@ def _marker(path: Path, relative_to: Path) -> list:
     return [path.relative_to(relative_to).as_posix(), stat.st_size, stat.st_mtime_ns]
 
 
-def signature(nfo_path: str, media_exts: Iterable[str]) -> str:
-    """Stable change signature: NFO content hash + relevant sibling filesystem state."""
+def signature(nfo_path: str, media_exts: Iterable[str], cache: dict | None = None) -> str:
+    """Stable change signature: NFO content hash + relevant sibling filesystem state.
+
+    ``cache`` deduplicates the value inside one run: the scan and the post-write record
+    need the same evidence, and re-reading every NFO twice per film dominated a full sync.
+    """
+    if cache is not None and nfo_path in cache:
+        return cache[nfo_path]
     nfo = Path(nfo_path)
     try:
         nfo_bytes = nfo.read_bytes()
@@ -207,7 +220,10 @@ def signature(nfo_path: str, media_exts: Iterable[str]) -> str:
     try:
         entries = list(directory.iterdir())
     except OSError:
-        return hashlib.sha256(json.dumps([nfo.name, nfo_hash], ensure_ascii=False).encode()).hexdigest()
+        value = hashlib.sha256(json.dumps([nfo.name, nfo_hash], ensure_ascii=False).encode()).hexdigest()
+        if cache is not None:
+            cache[nfo_path] = value
+        return value
     for entry in entries:
         try:
             if entry.is_file():
@@ -235,7 +251,10 @@ def signature(nfo_path: str, media_exts: Iterable[str]) -> str:
         "images": sorted(_marker(item, directory) for item in images),
         "subtitles": sorted(_marker(item, directory) for item in subtitles),
     }
-    return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    value = hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    if cache is not None:
+        cache[nfo_path] = value
+    return value
 
 
 def pending_entries() -> list[dict]:
@@ -254,11 +273,11 @@ def entries() -> list[dict]:
         return [dict(row) for row in conn.execute("SELECT * FROM entries").fetchall()]
 
 
-def scan_entries(media_exts: Iterable[str]) -> list[dict]:
+def scan_entries(media_exts: Iterable[str], cache: dict | None = None) -> list[dict]:
     """Stat every known entry once; never walks media directories."""
     rows = entries()
     for row in rows:
-        row["current_signature"] = signature(row["nfo_path"], media_exts)
+        row["current_signature"] = signature(row["nfo_path"], media_exts, cache)
     return rows
 
 
@@ -302,6 +321,30 @@ def mark_success(entry_key: str, nfo_path: str, video_path: str, item_guid: str,
             (entry_key, nfo_path, video_path, item_guid, signature_value, mode, time.time()),
         )
         conn.execute("DELETE FROM pending WHERE key=?", (entry_key,))
+
+
+def mark_success_many(rows, mode: str) -> int:
+    """Persist several successful entries in one transaction.
+
+    A batch sync marks every film; one commit per film was pure fsync overhead.
+    A crash between flushes only leaves those films in ``pending`` (retried next run).
+    """
+    values = [(entry_key, nfo_path, video_path, item_guid, signature_value)
+              for entry_key, nfo_path, video_path, item_guid, signature_value in rows]
+    if not values:
+        return 0
+    now = time.time()
+    with connection() as conn:
+        conn.executemany(
+            "INSERT INTO entries(key,nfo_path,video_path,item_guid,signature,status,mode,updated_at,error) "
+            "VALUES(?,?,?,?,?,'succeeded',?,?,'') "
+            "ON CONFLICT(key) DO UPDATE SET nfo_path=excluded.nfo_path, video_path=excluded.video_path, "
+            "item_guid=excluded.item_guid, signature=excluded.signature, status='succeeded', "
+            "mode=excluded.mode, updated_at=excluded.updated_at, error=''",
+            [(*row, mode, now) for row in values],
+        )
+        conn.executemany("DELETE FROM pending WHERE key=?", [(row[0],) for row in values])
+    return len(values)
 
 
 def mark_skipped(entry_key: str, nfo_path: str, video_path: str,

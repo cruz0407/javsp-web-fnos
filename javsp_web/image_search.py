@@ -14,7 +14,7 @@ import unicodedata
 from urllib.parse import quote
 
 from . import media_index
-from .image_search_catalog import artwork_for, film_by_id, films
+from .image_search_catalog import film_by_id, films
 from .image_search_features import Features, InvalidImage, MAX_UPLOAD, MODEL, open_image
 from .timeutils import local_now
 
@@ -72,7 +72,7 @@ class _Checks:
     def artwork(self, film, video):
         key = (film.id, media_index.key(video))
         if key not in self.listings:
-            self.listings[key] = artwork_for(film, video)
+            self.listings[key] = film.artwork(video)
         return self.listings[key]
 
 
@@ -219,7 +219,7 @@ class ImageIndex:
                             self.skipped += 1
                             continue
                         db.execute('INSERT INTO temp.bindings VALUES(?,?)', (film.id, fingerprint))
-                    paths = artwork_for(film, video)
+                    paths = film.artwork(video)
                 except OSError:
                     continue
                 for path, kind in paths.items():

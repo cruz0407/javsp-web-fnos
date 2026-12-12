@@ -57,11 +57,33 @@ _mode_override: str | None = None
 _cache_lock = threading.RLock()
 
 
+_probe_cache: dict[str, tuple[float, object]] = {}
+_STATUS_TTL = 30.0
+_PROBE_TTL = 30.0
+
+
+def _cached_probe(kind: str, binary: str, compute):
+    """Capability/status probes spawn FFmpeg; the health page polls them, so cache briefly."""
+    key = (kind, binary)
+    now = time.monotonic()
+    with _cache_lock:
+        hit = _probe_cache.get(key)
+        if hit is not None and hit[0] > now:
+            return hit[1]
+    value = compute()
+    with _cache_lock:
+        _probe_cache[key] = (now + (_STATUS_TTL if kind == 'status' else _PROBE_TTL), value)
+        while len(_probe_cache) > 8:
+            _probe_cache.pop(next(iter(_probe_cache)))
+    return value
+
+
 def reset() -> None:
-    """Forget the cached capability probe (configuration change / tests)."""
+    """Forget cached capability probes and the health snapshot (configuration change / tests)."""
     global _cached
     with _cache_lock:
         _cached = None
+        _probe_cache.clear()
 
 
 def normalize_mode(value: object) -> str:
@@ -82,6 +104,7 @@ def set_mode(mode: str | None) -> None:
             return
         _mode_override = value
         _cached = None
+        _probe_cache.clear()
 
 
 def current_mode(environ=None) -> str:
@@ -176,6 +199,10 @@ def _device_prereq(name: str) -> tuple[str, str]:
 
 
 def _hwaccels(binary: str) -> set[str]:
+    return _cached_probe('hwaccels', binary, lambda: _hwaccels_uncached(binary))
+
+
+def _hwaccels_uncached(binary: str) -> set[str]:
     try:
         result = _run([binary, '-nostdin', '-hide_banner', '-hwaccels'], timeout=_PROBE_TIMEOUT)
     except (OSError, subprocess.SubprocessError):
@@ -349,6 +376,11 @@ def status(*, environ=None) -> dict:
                   else 'env' if str(environ.get(ENV_NAME, '') or '').strip() else 'default')
     binary = shutil.which('ffmpeg') or ''
     decoder = detect(ffmpeg=binary or None, environ=environ)
+    return _cached_probe('status', binary + '|' + requested, lambda: _status_uncached(
+        environ, requested, source, binary, decoder))
+
+
+def _status_uncached(environ, requested, source, binary, decoder) -> dict:
     methods = _hwaccels(binary) if binary else set()
     backends = []
     for name in _BACKENDS:

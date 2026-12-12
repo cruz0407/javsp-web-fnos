@@ -22,7 +22,7 @@ def movie_file_key(path: Path | str) -> str:
     return re.sub(r'(?i)[ ._-]+(?:cd|part|pt|p)[ ._-]*\d+$', '', Path(path).stem).casefold()
 
 
-def nfo_for_video(video: Path | str) -> Path | None:
+def nfo_for_video(video: Path | str, files: list[Path] | None = None) -> Path | None:
     """返回该视频对应的已存在 NFO；没有则返回 None。
 
     优先同名 NFO。movie.nfo / 自定义命名仅在目录属于同一部影片时兜底，
@@ -34,7 +34,8 @@ def nfo_for_video(video: Path | str) -> Path | None:
         exact = path.with_suffix('.nfo')
         if exact.is_file():
             return exact
-        files = [item for item in folder.iterdir() if item.is_file()]
+        if files is None:
+            files = [item for item in folder.iterdir() if item.is_file()]
     except OSError:
         return None
     nfos = sorted((item for item in files if item.suffix.lower() == '.nfo'), key=lambda item: item.name.casefold())

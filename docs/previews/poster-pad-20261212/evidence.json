@@ -1,0 +1,324 @@
+{
+  "source": "synthetic fixtures; no production artwork, no film ID/title input",
+  "predicate": "width >= 800 and height < 538; standard 800x538 and all other sizes unchanged",
+  "short_landscapes": {
+    "800x437": {
+      "original": {
+        "file": "short-800x437-original.png",
+        "size": [
+          800,
+          437
+        ],
+        "sha256": "09fc8175d137c94ea2927cda6f86fd44114ace8398a96268afa0fab68a48c0f5"
+      },
+      "canvas": {
+        "file": "short-800x437-canvas.png",
+        "size": [
+          800,
+          538
+        ],
+        "sha256": "ba4516ac7eff7a5d8b3dfdec4dc9ef6d0437698f19dbccf21fba36a31914f0ac",
+        "scaled_content_height": 437,
+        "top_pad": 50,
+        "top": [
+          0,
+          0,
+          0
+        ],
+        "last_top_pad": [
+          0,
+          0,
+          0
+        ],
+        "first_content": [
+          143,
+          47,
+          47
+        ],
+        "last_content": [
+          143,
+          47,
+          47
+        ],
+        "first_bottom_pad": [
+          0,
+          0,
+          0
+        ],
+        "bottom": [
+          0,
+          0,
+          0
+        ],
+        "left_edge": [
+          143,
+          47,
+          47
+        ],
+        "right_edge": [
+          32,
+          48,
+          74
+        ]
+      },
+      "poster": {
+        "file": "short-800x437-poster.png",
+        "size": [
+          378,
+          538
+        ],
+        "sha256": "409209355ad9a311ac6f0875ad31ea0b76e906b04af3ac7f660af459907ba548",
+        "top": [
+          0,
+          0,
+          0
+        ],
+        "subject": [
+          232,
+          192,
+          74
+        ],
+        "bottom": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "800x500": {
+      "original": {
+        "file": "short-800x500-original.png",
+        "size": [
+          800,
+          500
+        ],
+        "sha256": "ded8c9a84dfe31d2413d48a4c760113e833dc07d07886baca7c6d51459c15bb8"
+      },
+      "canvas": {
+        "file": "short-800x500-canvas.png",
+        "size": [
+          800,
+          538
+        ],
+        "sha256": "f8b33b53c6d2258df41e7e1bd4985861ea6308264f202a24fc485c22268ae7cd",
+        "scaled_content_height": 500,
+        "top_pad": 19,
+        "top": [
+          0,
+          0,
+          0
+        ],
+        "last_top_pad": [
+          0,
+          0,
+          0
+        ],
+        "first_content": [
+          143,
+          47,
+          47
+        ],
+        "last_content": [
+          143,
+          47,
+          47
+        ],
+        "first_bottom_pad": [
+          0,
+          0,
+          0
+        ],
+        "bottom": [
+          0,
+          0,
+          0
+        ],
+        "left_edge": [
+          143,
+          47,
+          47
+        ],
+        "right_edge": [
+          32,
+          48,
+          74
+        ]
+      },
+      "poster": {
+        "file": "short-800x500-poster.png",
+        "size": [
+          378,
+          538
+        ],
+        "sha256": "28c02d99a40f87a6d0bdb8d69f419f791ecd61e4cf2a31d8f7d4c8bf0820c09c",
+        "top": [
+          0,
+          0,
+          0
+        ],
+        "subject": [
+          232,
+          192,
+          74
+        ],
+        "bottom": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "1200x500": {
+      "original": {
+        "file": "short-1200x500-original.png",
+        "size": [
+          1200,
+          500
+        ],
+        "sha256": "24a0e7486a049d8438def1949afdcffefaf8c4cce5f032e2cdc13b694663a948"
+      },
+      "canvas": {
+        "file": "short-1200x500-canvas.png",
+        "size": [
+          800,
+          538
+        ],
+        "sha256": "16a8e3059bfe87645ce05019ce8794c9e39a7e36567b6d4d39427cb28f741322",
+        "scaled_content_height": 333,
+        "top_pad": 102,
+        "top": [
+          0,
+          0,
+          0
+        ],
+        "last_top_pad": [
+          0,
+          0,
+          0
+        ],
+        "first_content": [
+          143,
+          47,
+          47
+        ],
+        "last_content": [
+          143,
+          47,
+          47
+        ],
+        "first_bottom_pad": [
+          0,
+          0,
+          0
+        ],
+        "bottom": [
+          0,
+          0,
+          0
+        ],
+        "left_edge": [
+          143,
+          47,
+          47
+        ],
+        "right_edge": [
+          32,
+          48,
+          74
+        ]
+      },
+      "poster": {
+        "file": "short-1200x500-poster.png",
+        "size": [
+          378,
+          538
+        ],
+        "sha256": "2a489f9b7ff003f55a6125bb558558ec83e206eedc0b5118974a435a58986e20",
+        "top": [
+          0,
+          0,
+          0
+        ],
+        "subject": [
+          232,
+          192,
+          74
+        ],
+        "bottom": [
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  "standard": {
+    "source": {
+      "file": "standard-original-800x538.png",
+      "size": [
+        800,
+        538
+      ]
+    },
+    "poster": {
+      "file": "standard-poster-378x538.png",
+      "size": [
+        378,
+        538
+      ],
+      "top": [
+        32,
+        48,
+        74
+      ],
+      "bottom": [
+        32,
+        48,
+        74
+      ]
+    }
+  },
+  "narrow": {
+    "source": {
+      "file": "narrow-original-320x180.png",
+      "size": [
+        320,
+        180
+      ]
+    },
+    "poster": {
+      "file": "narrow-poster-320x180.png",
+      "size": [
+        320,
+        180
+      ]
+    }
+  },
+  "comparison": "compare-short-landscapes.png",
+  "tall_1280x720": {
+    "source": {
+      "file": "tall-1280x720-original.png",
+      "size": [
+        1280,
+        720
+      ]
+    },
+    "poster": {
+      "file": "tall-1280x720-poster.png",
+      "size": [
+        378,
+        720
+      ],
+      "top": [
+        32,
+        48,
+        74
+      ],
+      "bottom": [
+        32,
+        48,
+        74
+      ]
+    }
+  }
+}

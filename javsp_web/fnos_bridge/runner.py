@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from pathlib import Path
 import time
 from functools import cache
 from typing import Callable
@@ -42,17 +43,18 @@ def _actor_aliases():
     return result
 
 
-def _find_local_image(directory: str, stems: list[str]) -> str:
+def _find_local_image(directory: str, stems: list[str], names: frozenset | None = None) -> str:
     for stem in stems:
         for ext in IMAGE_EXTS:
-            candidate = os.path.join(directory, stem + ext)
-            if os.path.isfile(candidate):
+            name = stem + ext
+            candidate = os.path.join(directory, name)
+            if (name in names) if names is not None else os.path.isfile(candidate):
                 return candidate
     return ""
 
 
-def _find_local_fanart(directory: str) -> str:
-    direct = _find_local_image(directory, ["fanart", "background", "backdrop"])
+def _find_local_fanart(directory: str, names: frozenset | None = None) -> str:
+    direct = _find_local_image(directory, ["fanart", "background", "backdrop"], names)
     if direct:
         return direct
     for sub in ("extrafanart", "extrathumbs"):
@@ -85,12 +87,13 @@ def _write_webp(source: str, img_root: str, relative: str, quality: int = 90) ->
         return None
 
 
-def sync_artwork(db: TrimDB, item_guid: str, directory: str, settings: BridgeSettings, log: LogFn) -> int:
+def sync_artwork(db: TrimDB, item_guid: str, directory: str, settings: BridgeSettings, log: LogFn,
+                 names: frozenset | None = None) -> int:
     """把目录里的 poster/fanart 写进飞牛影视图片目录并更新数据库（返回写入数量）。"""
     if not settings.sync_artwork:
         return 0
-    poster = _find_local_image(directory, ["poster", "cover"])
-    fanart = _find_local_fanart(directory)
+    poster = _find_local_image(directory, ["poster", "cover"], names)
+    fanart = _find_local_fanart(directory, names)
     if not poster and not fanart:
         return 0
     if db.dry_run:
@@ -124,12 +127,14 @@ def _log_lines(log: LogFn, message: str, level: str = "INFO") -> None:
     log(f"[{level}] {message}")
 
 
-def find_videos(directory: str, base_name: str, media_exts: list[str]) -> list[str]:
-    """在目录里找 NFO 对应的正片文件。"""
-    try:
-        entries = os.listdir(directory)
-    except OSError:
-        return []
+def find_videos(directory: str, base_name: str, media_exts: list[str],
+                entries: list[str] | None = None) -> list[str]:
+    """在目录里找 NFO 对应的正片文件（可复用同目录已读取的名录）。"""
+    if entries is None:
+        try:
+            entries = os.listdir(directory)
+        except OSError:
+            return []
 
     for entry in entries:
         if entry == base_name:
@@ -164,11 +169,12 @@ def collect_nfo_files(media_dirs: list[str], media_exts: list[str]) -> list[str]
             nfos = [name for name in files if name.lower().endswith('.nfo')]
             if not nfos:
                 continue
+            entries = [Path(current) / name for name in files]
             matches = set()
-            for name in files:
-                if os.path.splitext(name)[1].lower() not in media_exts:
+            for entry in entries:
+                if entry.suffix.lower() not in media_exts:
                     continue
-                nfo = nfo_for_video(os.path.join(current, name))
+                nfo = nfo_for_video(entry, entries)
                 if nfo:
                     matches.add(str(nfo))
             # Keep ambiguous/unmatched NFOs visible as skipped results.
@@ -183,8 +189,11 @@ def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: Bridg
 
     directory = os.path.dirname(nfo_path)
     base_name = os.path.splitext(os.path.basename(nfo_path))[0]
-    videos = find_videos(directory, base_name, media_exts)
-    candidates = [name for name in os.listdir(directory) if os.path.splitext(name)[1].lower() in media_exts]
+    # One directory read serves the video match, the mixed-folder test and the artwork lookup.
+    entries = os.listdir(directory)
+    names = frozenset(entries)
+    videos = find_videos(directory, base_name, media_exts, entries)
+    candidates = [name for name in entries if os.path.splitext(name)[1].lower() in media_exts]
     mixed = len({movie_file_key(name) for name in candidates}) > 1
     if not videos and mixed:
         return "跳过", "目录内有多部影片，无法确定此 NFO 的对应视频；请使用同名 NFO 或每部影片独立目录", "", ""
@@ -201,8 +210,6 @@ def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: Bridg
         return "跳过", "飞牛影视里还没有这个条目", matched_video, ""
 
     meta["nfo_path"] = nfo_path
-    changed = db.update_item(item["guid"], meta)
-
     cast = {}
     for actor in meta["actors"]:
         name = actor["name"]
@@ -210,20 +217,23 @@ def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: Bridg
         if identity not in cast or not cast[identity]:
             cast[identity] = actor["thumb"]
 
-    linked = set()
-    for (name, aliases), thumb in cast.items():
-        person_guid = db.ensure_person(name, thumb, aliases=aliases, item_guid=item["guid"])
-        if person_guid and person_guid not in linked:
-            db.link_person(item["guid"], person_guid, len(linked))
-            if aliases:
-                db.prune_actor_alias_links(item["guid"], person_guid, (name, *aliases))
-            linked.add(person_guid)
-
-    tags = db.set_tags(item["guid"], meta["genres"])
+    # The small per-film writes share one commit; avatar downloads keep their own
+    # commit point so a slow image fetch never holds the write lock open.
+    with db.deferred():
+        changed = db.update_item(item["guid"], meta)
+        linked = set()
+        for (name, aliases), thumb in cast.items():
+            person_guid = db.ensure_person(name, thumb, aliases=aliases, item_guid=item["guid"])
+            if person_guid and person_guid not in linked:
+                db.link_person(item["guid"], person_guid, len(linked))
+                if aliases:
+                    db.prune_actor_alias_links(item["guid"], person_guid, (name, *aliases))
+                linked.add(person_guid)
+        tags = db.set_tags(item["guid"], meta["genres"])
     artwork = 0
     if settings is not None and log is not None and not mixed:
         try:
-            artwork = sync_artwork(db, item["guid"], directory, settings, log)
+            artwork = sync_artwork(db, item["guid"], directory, settings, log, names)
         except Exception as exc:  # noqa: BLE001
             _log_lines(log, "封面同步失败（%s）：%s" % (os.path.basename(directory), exc), "WARN")
     detail = "字段 %d，演员 %d，标签 %d，图片 %d" % (changed, len(linked), tags, artwork)
@@ -242,7 +252,7 @@ MODE_LABELS = {
 
 
 def _candidates(settings: BridgeSettings, mode: str, scope: str, paths, log: LogFn,
-                mutate: bool = True) -> tuple[list[dict], int, int, list[dict]]:
+                mutate: bool = True, signatures: dict | None = None) -> tuple[list[dict], int, int, list[dict]]:
     """Resolve this run's NFO set. Incremental never walks media directories."""
     extensions = [item.lower() for item in settings.media_exts]
     if scope == "full":
@@ -261,7 +271,7 @@ def _candidates(settings: BridgeSettings, mode: str, scope: str, paths, log: Log
         for row in rows:
             stored = known.get(row["key"])
             if stored and stored["status"] != "failed":
-                current = sync_state.signature(row["nfo_path"], extensions)
+                current = sync_state.signature(row["nfo_path"], extensions, signatures)
                 if current and current == stored["signature"]:
                     if mutate:
                         sync_state.clear_pending(row["key"])
@@ -270,7 +280,7 @@ def _candidates(settings: BridgeSettings, mode: str, scope: str, paths, log: Log
             candidates.append(row)
         return candidates, 0, unchanged, []
 
-    known = sync_state.scan_entries(extensions)
+    known = sync_state.scan_entries(extensions, signatures)
     changed = [row for row in known if row["current_signature"] != row["signature"]]
     pending = sync_state.pending_entries()
     candidates: dict[str, dict] = {}
@@ -295,8 +305,9 @@ def _candidates(settings: BridgeSettings, mode: str, scope: str, paths, log: Log
     return list(candidates.values()), len(known), unchanged, known
 
 
-def _signature_or_previous(nfo_path: str, extensions: list[str], previous: str) -> str:
-    current = sync_state.signature(nfo_path, extensions)
+def _signature_or_previous(nfo_path: str, extensions: list[str], previous: str,
+                           signatures: dict | None = None) -> str:
+    current = sync_state.signature(nfo_path, extensions, signatures)
     return current or previous
 
 
@@ -474,7 +485,9 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
             _log_lines(log, "路径映射：%s → %s" % (container, host))
 
     extensions = [item.lower() for item in settings.media_exts]
-    candidates, checked, unchanged, known = _candidates(settings, mode, scope, paths, log, mutate=not dry_run)
+    signatures: dict = {}
+    candidates, checked, unchanged, known = _candidates(settings, mode, scope, paths, log,
+                                                        mutate=not dry_run, signatures=signatures)
     summary["checked"] = checked
     summary["unchanged"] = unchanged
 
@@ -551,6 +564,13 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
         return summary
 
     handled_videos: dict[str, str] = {}
+    pending_success: list[tuple] = []
+
+    def flush_success() -> None:
+        if pending_success:
+            sync_state.mark_success_many(pending_success, mode)
+            pending_success.clear()
+
     try:
         for candidate in candidates:
             nfo_path = candidate["nfo_path"]
@@ -584,7 +604,7 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
                     summary["results"].append({"name": name, "status": "失败",
                                                "detail": "补同步飞牛简介失败：%s" % exc})
                     continue
-                current_signature = _signature_or_previous(nfo_path, extensions, previous_signature)
+                current_signature = _signature_or_previous(nfo_path, extensions, previous_signature, signatures)
                 video = str(candidate.get("video_path") or "")
                 sync_state.mark_success(entry_key, nfo_path, video, guid, current_signature, mode)
                 if written:
@@ -611,7 +631,7 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
                 if not dry_run:
                     sync_state.mark_failure(entry_key, nfo_path, str(exc))
                 continue
-            current_signature = _signature_or_previous(nfo_path, extensions, previous_signature)
+            current_signature = _signature_or_previous(nfo_path, extensions, previous_signature, signatures)
             if status == "完成":
                 summary["updated"] += 1
                 if overview_backfill and not dry_run:
@@ -622,7 +642,9 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
                     detail = str(detail) + "；已补同步飞牛影视缺失简介"
                 _log_lines(log, "[完成] %s → 已更新（%s）" % (name, detail))
                 if not dry_run:
-                    sync_state.mark_success(entry_key, nfo_path, video, item_guid, current_signature, mode)
+                    pending_success.append((entry_key, nfo_path, video, item_guid, current_signature))
+                    if len(pending_success) >= 50:
+                        flush_success()
             elif status == "跳过":
                 summary["skipped"] += 1
                 if overview_backfill:
@@ -639,6 +661,11 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
                     sync_state.mark_failure(entry_key, nfo_path, detail)
             summary["results"].append({"name": name, "status": status, "detail": detail})
     finally:
+        if not dry_run and pending_success:
+            try:
+                flush_success()
+            except Exception as exc:  # noqa: BLE001 - reported below by the batch summary
+                _log_lines(log, "同步进度写入失败：%s" % exc, "WARN")
         try:
             db.close()
         except Exception:  # noqa: BLE001

@@ -129,8 +129,9 @@ class CoverProgressTests(unittest.TestCase):
                                     data_src='normal', fanart_file=source, poster_file=target)
             namespace['process_poster'](movie)
             with Image.open(target) as poster:
-                self.assertEqual(poster.size, (378, 438))
+                self.assertEqual(poster.size, (378, 538))
                 self.assertLess(poster.width, poster.height)
+                self.assertEqual(poster.getpixel((0, 0)), (0, 0, 0))
             Image.new('RGB', (320, 180), 'black').save(source)
             namespace['process_poster'](movie)
             with Image.open(target) as poster:
