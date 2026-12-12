@@ -35,8 +35,8 @@ def _derivative_box(thumbnail: bool, width: int | None) -> tuple[int, int] | Non
     return _COVER_BOX if thumbnail else None
 
 
-def _cache_key(path: Path, width: int | None) -> str:
-    key = hashlib.sha256(str(path.resolve()).encode()).hexdigest()
+def _cache_key(path: Path, width: int | None, resolved: str | None = None) -> str:
+    key = hashlib.sha256((resolved or str(path.resolve())).encode()).hexdigest()
     return f'{key}-{width}' if width is not None else key
 
 
@@ -128,17 +128,18 @@ def invalidate_derivatives(path: Path) -> None:
 
 def image_response(path: Path, request, thumbnail: bool = False, width: int | None = None):
     stat = path.stat()
+    resolved = str(path.resolve())
     box = _derivative_box(thumbnail, width)
     spec = f'w{width}' if width is not None else str(thumbnail)
     revision = hashlib.sha256(
-        f'{path.resolve()}:{stat.st_mtime_ns}:{stat.st_size}:{spec}'.encode()).hexdigest()
+        f'{resolved}:{stat.st_mtime_ns}:{stat.st_size}:{spec}'.encode()).hexdigest()
     etag = '"' + revision + '"'
     headers = {'Cache-Control': 'private, no-cache', 'ETag': etag}
     if etag in request.headers.get('if-none-match', '').split(', ') or request.headers.get('if-none-match') == '*':
         return Response(status_code=304, headers=headers)
     if box is not None:
         folder = DATA_DIR / 'thumbnails'
-        key = _cache_key(path, width)
+        key = _cache_key(path, width, resolved)
         target = folder / (key + '.jpg')
         marker = folder / (key + '.revision')
         folder.mkdir(parents=True, exist_ok=True)

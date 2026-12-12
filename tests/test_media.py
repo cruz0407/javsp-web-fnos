@@ -125,6 +125,31 @@ class MediaTests(unittest.TestCase):
                 patch.object(media, 'list_media_libraries', side_effect=requests.ConnectionError('down')):
             self.assertEqual(media.overview_libraries(), [])
 
+    def test_unreachable_server_keeps_last_good_snapshot_and_reports_error(self):
+        libraries = [{'id': 'movies', 'name': 'Movies', 'locations': ['/media/movies']}]
+        item = {'Id': 'movie-1', 'Name': '标题', 'Path': '/media/movies/ABC-123/video.mkv'}
+        with patch.object(media, 'list_media_servers', return_value=[self.server]), \
+             patch.object(media, 'list_media_libraries', return_value=libraries), \
+             patch.object(media.requests, 'get', return_value=self.response({'Items': [item], 'TotalRecordCount': 1})):
+            first, first_errors = media.catalog_movies()
+        self.assertEqual(first_errors, [])
+        media._FILM_CACHE[media._film_key(self.server)] = (0, first, [])
+        with patch.object(media, 'list_media_servers', return_value=[self.server]), \
+             patch.object(media, 'list_media_libraries', side_effect=requests.ConnectionError('down')):
+            during, during_errors = media.catalog_movies()
+        self.assertEqual([movie['id'] for movie in during], [movie['id'] for movie in first])
+        self.assertEqual(len(during_errors), 1)
+        self.assertIn('Cinema', during_errors[0])
+        self.assertEqual(media._FILM_CACHE[media._film_key(self.server)][1][0]['id'], first[0]['id'])
+
+        media.clear_catalog_cache()
+        with patch.object(media, 'list_media_servers', return_value=[self.server]), \
+             patch.object(media, 'list_media_libraries', return_value=libraries), \
+             patch.object(media.requests, 'get', return_value=self.response({'Items': [item], 'TotalRecordCount': 1})):
+            restored, restored_errors = media.catalog_movies()
+        self.assertEqual(restored_errors, [])
+        self.assertEqual(restored[0]['id'], first[0]['id'])
+
     def test_connection_errors_do_not_leak_credentials(self):
         error = requests.HTTPError('secret URL', response=Mock(status_code=401))
         self.assertIn('401', media.connection_error(error))

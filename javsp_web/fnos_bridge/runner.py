@@ -182,6 +182,23 @@ def collect_nfo_files(media_dirs: list[str], media_exts: list[str]) -> list[str]
     return sorted(selected)
 
 
+def _unreachable_roots(media_dirs: list[str]) -> list[str]:
+    """Configured roots that are not mounted right now (not the same as an empty folder)."""
+    return [str(root) for root in media_dirs if root and not os.path.isdir(root)]
+
+
+def _inside_root(path: str, roots: list[str]) -> bool:
+    target = os.path.normcase(os.path.abspath(str(path)))
+    for root in roots:
+        base = os.path.normcase(os.path.abspath(str(root)))
+        try:
+            if os.path.commonpath([target, base]) == base:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: BridgeSettings | None = None, log: LogFn | None = None) -> tuple[str, str, str, str]:
     meta = nfo_parser.parse(nfo_path)
     if not meta:
@@ -475,6 +492,17 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
         _log_lines(log, "尚无增量基线，本次自动执行一次全库同步并建立基线", "WARN")
 
     media_dirs = [item for item in settings.media_dirs if item]
+    unreachable = _unreachable_roots(media_dirs)
+    if media_dirs and len(unreachable) == len(media_dirs):
+        # A disconnected mount is not an empty library: keep entries/pending so a
+        # reconnect resumes the same baseline instead of rebuilding it from zero.
+        summary["error"] = "媒体目录不可达：%s" % "、".join(unreachable)
+        summary["failed"] = int(state_stats["known"])
+        _log_lines(log, summary["error"] + "；已保留增量记录，恢复挂载后重试", "ERROR")
+        summary["pending_after"] = sync_state.pending_count()
+        summary["finished_at"] = time.time()
+        summary["duration"] = round(time.time() - started, 2)
+        return summary
     _log_lines(log, "开始%s同步（范围：%s）媒体目录 %s" % (
         MODE_LABELS.get(mode, mode),
         {"full": "全库", "batch": "本批刮削路径", "incremental": "增量"}.get(scope, scope),
@@ -490,12 +518,22 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
                                                         mutate=not dry_run, signatures=signatures)
     summary["checked"] = checked
     summary["unchanged"] = unchanged
+    if unreachable:
+        _log_lines(log, "部分媒体目录不可达：%s；其条目保留，恢复挂载后再同步" % "、".join(unreachable), "WARN")
 
     missing = [row for row in candidates if not os.path.isfile(row["nfo_path"])]
     for row in missing:
         candidates.remove(row)
-        sync_state.forget(row["key"])
         name = os.path.basename(os.path.dirname(row["nfo_path"])) or os.path.basename(row["nfo_path"])
+        if _inside_root(row["nfo_path"], unreachable):
+            # Only one of several roots is gone: retain its rows, but keep processing
+            # the entries that still live on a reachable mount.
+            summary["failed"] += 1
+            _log_lines(log, "[失败] %s：媒体目录不可达，保留增量记录等待恢复" % name, "ERROR")
+            summary["results"].append({"name": name, "status": "失败",
+                                       "detail": "媒体目录不可达，保留增量记录等待恢复"})
+            continue
+        sync_state.forget(row["key"])
         summary["failed"] += 1
         _log_lines(log, "[失败] %s：NFO 已不存在，已移出增量队列" % name, "ERROR")
         summary["results"].append({"name": name, "status": "失败", "detail": "NFO 已不存在，已移出增量队列"})

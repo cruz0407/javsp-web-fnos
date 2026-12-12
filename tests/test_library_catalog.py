@@ -2,6 +2,8 @@ import copy
 import io
 import json
 import unittest
+
+import requests
 from pathlib import Path
 from unittest.mock import patch
 from PIL import Image
@@ -54,11 +56,26 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(get.call_count, 1)
 
     def test_failed_catalog_read_exposes_error_instead_of_silent_empty(self):
-        import requests
         with patch.object(media, 'list_media_servers', return_value=[self.server]), patch.object(media, 'list_media_libraries', side_effect=requests.ConnectionError()):
             movies, errors = media.catalog_movies()
             self.assertEqual(movies, [])
             self.assertIn('Cinema', errors[0])
+
+    def test_unreachable_media_server_keeps_local_film_and_exposes_warning(self):
+        storage.save_tasks([{'id': 'local-only', 'created_at': '2026-09-23T12:00:00+00:00',
+                             'status': 'succeeded', 'input_directory': '/media/local-only.mp4',
+                             'file_name': 'local-only', 'size_bytes': 1024,
+                             'log_tail': ['JAVSP_PROGRESS ' + json.dumps(
+                                 {'stage': 'metadata', 'title': 'local-only', 'dvdid': 'ABC-123'})]}])
+        libraries = [{'key': 'local-config-id:movies', 'name': 'Movies',
+                      'server': 'Cinema', 'roots': ['/media/movies']}]
+        with patch.object(media, 'list_media_servers', return_value=[self.server]), \
+             patch.object(media, 'list_media_libraries', side_effect=requests.ConnectionError('down')), \
+             patch.object(media, 'list_path_mappings', return_value=[]):
+            page = library.overview_page(24, 0, libraries)
+        self.assertIn('local-only', [item['id'] for item in page['items']])
+        self.assertEqual(len(page['warnings']), 1)
+        self.assertIn('Cinema', page['warnings'][0])
 
 
 class LibraryIntegrationTests(unittest.TestCase):
