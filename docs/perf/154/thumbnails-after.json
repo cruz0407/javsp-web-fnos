@@ -1,0 +1,33 @@
+{
+  "environment": {
+    "python": "3.12.10",
+    "images": 20,
+    "width": 480,
+    "derivative_cache_limit": 4096
+  },
+  "scenarios": {
+    "cold_sequential_grid": {
+      "requests": 20,
+      "total_ms": 352.1,
+      "median_ms": 17.17,
+      "p95_ms": 19.98,
+      "bytes": 21029
+    },
+    "warm_sequential_grid": {
+      "requests": 20,
+      "total_ms": 22.3,
+      "median_ms": 1.02
+    },
+    "cold_5_clients": {
+      "requests": 20,
+      "wall_ms": 132.1,
+      "median_ms": 31.54,
+      "p95_ms": 35.35
+    },
+    "new_derivative_with_full_cache": {
+      "requests": 1,
+      "ms": 120.7,
+      "filler_files": 4000
+    }
+  }
+}
