@@ -3,7 +3,10 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { AlertTriangle, BadgeCheck, Film, ImageOff, Layers, LoaderCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { errorMessage, httpLink, taskUrl } from './api';
-import type { CatalogFilm, Sync, Task } from './types';
+import { bridgeStatusPath } from './features/fnos/api';
+import type { BridgeStatus } from './features/fnos/model';
+import { bridgeSummary, summaryText } from './features/fnos/status';
+import type { CatalogFilm, Task } from './types';
 import { useApi } from './query';
 
 export const metadata = (task: Task) => task.progress?.metadata ?? {};
@@ -153,22 +156,12 @@ export function Modal({ title, children, onClose, sheet = false, className }: {
 }
 
 export function SyncPanel() {
-  const query = useApi<Sync>('/api/fnos-bridge/status');
-  const value = query.data;
-  const run = value?.last_run;
-  const modeLabel = run?.mode === 'full' || run?.scope === 'full' || run?.auto_full ? '全库'
-    : run?.mode === 'scrape-batch' ? '刮削批次' : run?.mode === 'scheduled' ? '定时' : run?.mode ? '增量' : '未标记';
-  let text = '正在读取同步状态…';
-  if (value) {
-    if (value.syncing) text = `${value.current_mode === 'full' ? '全库' : '增量'}同步正在执行。`;
-    else if (value.resume_pending) text = '上次未完成的同步批次等待恢复。';
-    else if (value.auto_sync_pending) text = '新刮削结果等待合并同步。';
-    else if (!run) text = '暂无同步记录。';
-    else if (run.error) text = `上次${modeLabel}同步失败：${run.error}`;
-    else text = `${run.dry_run ? '上次试运行' : '上次同步'} · ${modeLabel} · 更新 ${run.updated ?? 0} · 跳过 ${run.skipped ?? 0} · 失败 ${run.failed ?? 0}`;
-  }
+  // Same path and query key as the workbench: one cached status, no second request.
+  const query = useApi<BridgeStatus>(bridgeStatusPath);
+  const summary = query.data ? bridgeSummary(query.data) : undefined;
   return <section className="panel sync-panel"><h2>飞牛同步</h2>
-    <p role="status">{query.isError ? errorMessage(query.error) : text}</p>
+    <p role="status">{query.isError ? errorMessage(query.error)
+      : summary ? `${summary.state.label} · ${summaryText(summary)}` : '正在读取同步状态…'}</p>
     {query.isError && <Button onClick={() => void query.refetch()}>重试同步状态</Button>}
     <Link className="button" to="/fnos-bridge">打开同步工作台</Link>
   </section>;

@@ -80,15 +80,31 @@ export type BridgeIssue = {
   detail: string;
 };
 
-export function bridgeState(status: BridgeStatus) {
-  if (status.syncing) return { label: '同步中', tone: 'active' } as const;
-  if (blockingIssues(status).length) return { label: '需要检查', tone: 'error' } as const;
-  if (status.auto_sync_pending) return { label: '等待合并同步', tone: 'active' } as const;
-  if (status.resume_pending) return { label: '等待恢复批次', tone: 'active' } as const;
-  if (status.last_run?.error) return { label: '上次同步异常', tone: 'error' } as const;
-  if (status.last_run?.failed) return { label: '上次同步有失败', tone: 'warning' } as const;
-  return { label: '空闲', tone: 'idle' } as const;
+export type BridgePhase = 'syncing' | 'blocked' | 'auto-pending' | 'resume-pending' | 'errored' | 'partial' | 'idle';
+export type BridgeTone = 'active' | 'error' | 'warning' | 'idle';
+
+/** One precedence for every surface: the panel chip, the workbench text and the film summary. */
+export function bridgePhase(status: BridgeStatus): BridgePhase {
+  if (status.syncing) return 'syncing';
+  if (blockingIssues(status).length) return 'blocked';
+  if (status.auto_sync_pending) return 'auto-pending';
+  if (status.resume_pending) return 'resume-pending';
+  if (status.last_run?.error) return 'errored';
+  if (status.last_run?.failed) return 'partial';
+  return 'idle';
 }
+
+const phaseStates: Record<BridgePhase, { label: string; tone: BridgeTone }> = {
+  syncing: { label: '同步中', tone: 'active' },
+  blocked: { label: '需要检查', tone: 'error' },
+  'auto-pending': { label: '等待合并同步', tone: 'active' },
+  'resume-pending': { label: '等待恢复批次', tone: 'active' },
+  errored: { label: '上次同步异常', tone: 'error' },
+  partial: { label: '上次同步有失败', tone: 'warning' },
+  idle: { label: '空闲', tone: 'idle' },
+};
+
+export const bridgeState = (status: BridgeStatus) => phaseStates[bridgePhase(status)];
 
 function missing(path: string, detail: string): BridgeIssue {
   return { key: path, level: 'block', label: '影视数据库未找到', path, detail };
@@ -166,7 +182,7 @@ export function selectedRun(id: string, runs: BridgeRun[], latest: BridgeRun | n
   return (id && runs.find(run => run.id === id)) || latest || runs[0] || null;
 }
 
-export function runModeLabel(run: BridgeRun) {
+export function runModeLabel(run: Pick<BridgeRun, 'mode' | 'scope' | 'auto_full'>) {
   if (!run.mode && !run.scope && !run.auto_full) return '旧记录';
   if (run.mode === 'scrape-batch') return '刮削批次';
   if (run.mode === 'scheduled') return run.scope === 'full' ? '定时 · 全库' : '定时 · 增量';
@@ -174,6 +190,10 @@ export function runModeLabel(run: BridgeRun) {
   if (run.mode === 'full' || run.scope === 'full' || run.auto_full) return '全库';
   return '增量';
 }
+
+/** The counts every surface prints for one run; missing fields on legacy records read as zero. */
+export const runCounts = (run: { updated?: number; skipped?: number; failed?: number }) =>
+  ({ updated: run.updated ?? 0, skipped: run.skipped ?? 0, failed: run.failed ?? 0 });
 
 export function runSummary(run: BridgeRun) {
   const mode = runModeLabel(run);
@@ -183,9 +203,16 @@ export function runSummary(run: BridgeRun) {
   const backfill = planned > 0
     ? ` · ${run.dry_run ? '计划补简介' : '补简介'} ${run.dry_run ? planned : (run.plot_backfilled ?? 0)}`
     : '';
-  return `${prefix} ${run.updated ?? 0} · 跳过 ${run.skipped ?? 0} · 失败 ${run.failed ?? 0} · ${mode}${backfill}${run.baseline_created ? ' · 已建立基线' : run.auto_full ? ' · 自动基线' : ''}`;
+  const counts = runCounts(run);
+  return `${prefix} ${counts.updated} · 跳过 ${counts.skipped} · 失败 ${counts.failed} · ${mode}${backfill}${run.baseline_created ? ' · 已建立基线' : run.auto_full ? ' · 自动基线' : ''}`;
 }
 
 export function bridgeTime(value: number, zone: string) {
   return new Date(value * 1000).toLocaleString('zh-CN', { timeZone: zone, hour12: false });
 }
+
+const fnosTabList = [['settings', '同步设置'], ['tools', '工具']] as const;
+export type FnosTab = typeof fnosTabList[number][0];
+
+/** The database tool is a management entry and stays hidden from a restricted role. */
+export const fnosTabs = (canManage: boolean) => fnosTabList.filter(([value]) => value !== 'tools' || canManage);

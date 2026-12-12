@@ -111,7 +111,6 @@ export type GroupList = {
   total: number;
   warnings?: string[];
 };
-export type Sync = { syncing: boolean; auto_sync_pending: boolean; resume_pending?: boolean; current_mode?: string | null; last_run?: { error?: string; dry_run?: boolean; mode?: string; scope?: string; auto_full?: boolean; baseline_created?: boolean; updated?: number; skipped?: number; failed?: number } };
 export type Preset = { id: string; name: string; form_values?: { summarizer?: { move_files?: boolean; existing_file_policy?: string; path?: { output_folder_pattern?: string } } } };
 export type Inspection = { path: string; counts?: Record<string, number>; items: Decision[]; total: number; error?: string };
 export type ScanInput = { input_directory: string; preset_id: string; skip_scraped: boolean; input_files?: string[] };
