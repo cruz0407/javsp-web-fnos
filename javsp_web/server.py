@@ -316,6 +316,7 @@ class CoverEditBody(BaseModel):
     crop: CoverCropBody | None = None
     ratio: float = Field(default=1.5, ge=1.2, le=2.2)
     token: str | None = Field(default=None, max_length=32)
+    source: Literal['poster', 'fanart'] = 'poster'
 
 
 class CollectionBody(BaseModel):
@@ -1871,13 +1872,15 @@ def _cover_edit_result(call, *args):
 
 
 @app.get("/api/tasks/{task_id}/cover/edit")
-def cover_edit_info(task_id: str, _: dict = Depends(require_operator)) -> dict:
-    return _cover_edit_result(cover_edit.info, _cover_edit_context(task_id))
+def cover_edit_info(task_id: str, source: Literal['poster', 'fanart'] = 'poster',
+                    _: dict = Depends(require_operator)) -> dict:
+    return _cover_edit_result(cover_edit.info, _cover_edit_context(task_id), source)
 
 
 @app.get("/api/tasks/{task_id}/cover/edit/original")
-def cover_edit_original(task_id: str, _: dict = Depends(require_operator)) -> Response:
-    content, media_type = _cover_edit_result(cover_edit.original, _cover_edit_context(task_id))
+def cover_edit_original(task_id: str, source: Literal['poster', 'fanart'] = 'poster',
+                        _: dict = Depends(require_operator)) -> Response:
+    content, media_type = _cover_edit_result(cover_edit.original, _cover_edit_context(task_id), source)
     return Response(content=content, media_type=media_type, headers={'Cache-Control': 'private, no-cache'})
 
 
@@ -1885,27 +1888,28 @@ def cover_edit_original(task_id: str, _: dict = Depends(require_operator)) -> Re
 def cover_edit_rotate(task_id: str, body: CoverEditBody, _: dict = Depends(require_operator)) -> dict:
     context = _cover_edit_context(task_id)
     return _cover_edit_result(cover_edit.preview, context, body.rotation,
-                              body.crop.model_dump() if body.crop else None)
+                              body.crop.model_dump() if body.crop else None, body.source)
 
 
 @app.post("/api/tasks/{task_id}/cover/edit/crop")
 def cover_edit_crop(task_id: str, body: CoverEditBody, _: dict = Depends(require_operator)) -> dict:
     context = _cover_edit_context(task_id)
     return _cover_edit_result(cover_edit.preview, context, body.rotation,
-                              body.crop.model_dump() if body.crop else None)
+                              body.crop.model_dump() if body.crop else None, body.source)
 
 
 @app.post("/api/tasks/{task_id}/cover/edit/reset")
-def cover_edit_reset(task_id: str, _: dict = Depends(require_operator)) -> dict:
+def cover_edit_reset(task_id: str, source: Literal['poster', 'fanart'] = 'poster',
+                     _: dict = Depends(require_operator)) -> dict:
     context = _cover_edit_context(task_id)
-    return _cover_edit_result(cover_edit.preview, context, 0, None)
+    return _cover_edit_result(cover_edit.preview, context, 0, None, source)
 
 
 @app.post("/api/tasks/{task_id}/cover/edit/save")
 def cover_edit_save(task_id: str, body: CoverEditBody, _: dict = Depends(require_operator)) -> dict:
     context = _cover_edit_context(task_id)
     return _cover_edit_result(cover_edit.save, context, body.rotation,
-                              body.crop.model_dump() if body.crop else None)
+                              body.crop.model_dump() if body.crop else None, body.source)
 
 
 @app.post("/api/tasks/{task_id}/cover/edit/restore")

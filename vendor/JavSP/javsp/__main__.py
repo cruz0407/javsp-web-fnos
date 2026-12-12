@@ -606,10 +606,13 @@ def process_poster(movie: Movie, output=None):
     cropper = get_cropper(crop_engine)
     with Image.open(movie.fanart_file) as fanart_image:
         oriented = ImageOps.exif_transpose(fanart_image)
-        if oriented.width * 10 >= oriented.height * 17:
-            fanart_cropped = oriented.transpose(Image.Transpose.ROTATE_270)
-        else:
+        if crop_engine:
+            # FC2/uncensored artwork keeps the face-aware cropper, but a
+            # landscape source is still cropped, never rotated sideways.
             fanart_cropped = cropper.crop(oriented)
+        else:
+            from javsp.poster_crop import crop_poster
+            fanart_cropped = crop_poster(oriented, source=getattr(movie.info, 'cover', ''))
 
     if Cfg().summarizer.cover.add_label:
         if movie.hard_sub:

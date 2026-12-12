@@ -177,6 +177,37 @@ class FanartSelectionTests(unittest.TestCase):
         with Image.open(poster) as image:
             self.assertAlmostEqual(image.width / image.height, 2 / 3, places=2)
 
+    def test_retry_improves_fanart_but_never_overwrites_a_manual_poster(self):
+        fanart = self.folder / 'fanart.jpg'
+        shutil.copyfile(self.javdb, fanart)
+        poster = self.folder / 'poster.jpg'
+        Image.new('RGB', (292, 438), 'blue').save(poster)
+        poster_bytes = poster.read_bytes()
+        (self.folder / '.javsp-manual-cover.json').write_text('{}', encoding='utf-8')
+        source = fanart_select.describe(SNOS_JAVDB, fanart)
+        task = {'id': 'snos017-manual', 'status': 'succeeded', 'log_tail': [],
+                'input_directory': str(self.folder / 'SNOS-017.mp4'), 'config_path': '',
+                'image_sources': {'cover_urls': [SNOS_JAVDB, SNOS_DMM], 'preview_pics': [],
+                                  'fanart_source': source}}
+        progress = {'image_sources': {'cover_urls': [SNOS_JAVDB, SNOS_DMM], 'preview_pics': [],
+                                      'fanart_source': source},
+                    'output': {'save_dir': str(self.folder), 'fanart_file': str(fanart),
+                               'poster_file': str(poster)}}
+
+        def download(url, target, **kwargs):
+            shutil.copyfile(self.files[url], target)
+            return True
+
+        with patch.object(tasks, '_download_retry_image', side_effect=download), \
+                patch.object(tasks, '_persist'), \
+                patch.object(tasks, '_remember_media_after_success'), \
+                patch.object(tasks, '_notify_fnos_after_scrape'):
+            tasks._retry_task_images(task, progress)
+        with Image.open(fanart) as image:
+            self.assertEqual(image.size, (800, 538))
+        self.assertEqual(poster.read_bytes(), poster_bytes, 'manual poster must keep its bytes')
+        self.assertTrue((self.folder / '.javsp-manual-cover.json').is_file())
+
     def test_retry_publishes_package_image_and_records_source(self):
         fanart = self.folder / 'fanart.jpg'
         poster = self.folder / 'poster.jpg'

@@ -111,7 +111,7 @@ class CoverProgressTests(unittest.TestCase):
         self.assertEqual([entry['name'] for _, entry in events if entry.get('status') == 'running'], ['airavfix'])
         self.assertTrue(any('javdbfix' in entry.get('message', '') for _, entry in events))
 
-    def test_landscape_crop_is_rotated_clockwise(self):
+    def test_landscape_crop_is_cropped_not_rotated(self):
         tree = ast.parse((ROOT / 'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
         function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'process_poster')
         config = SimpleNamespace(summarizer=SimpleNamespace(cover=SimpleNamespace(
@@ -125,16 +125,16 @@ class CoverProgressTests(unittest.TestCase):
             image = Image.new('RGB', (17, 10), 'black')
             image.putpixel((0, 0), (255, 0, 0))
             image.save(source)
-            movie = SimpleNamespace(info=SimpleNamespace(uncensored=False, label='TEST-001'),
+            movie = SimpleNamespace(info=SimpleNamespace(uncensored=False, label='TEST-001', cover=''),
                                     data_src='normal', fanart_file=source, poster_file=target)
             namespace['process_poster'](movie)
             with Image.open(target) as poster:
-                self.assertEqual(poster.size, (10, 17))
-                self.assertEqual(poster.getpixel((9, 0)), (255, 0, 0))
+                self.assertEqual(poster.size, (7, 10))
+                self.assertLess(poster.width, poster.height)
             Image.new('RGB', (16, 10), 'black').save(source)
             namespace['process_poster'](movie)
             with Image.open(target) as poster:
-                self.assertEqual(poster.size, (2, 2))
+                self.assertEqual(poster.size, (7, 10))
 
     def test_translated_template_names_are_sanitized_and_colliding_images_cannot_overwrite(self):
         from javsp.file import get_remaining_path_len, replace_illegal_chars

@@ -303,6 +303,8 @@ def _marker_public(marker: dict) -> dict:
         'height': int(marker.get('height') or 0),
         'original_width': int(marker.get('original_width') or 0),
         'original_height': int(marker.get('original_height') or 0),
+        'source_width': int(marker.get('source_width') or 0),
+        'source_height': int(marker.get('source_height') or 0),
         'source': str(marker.get('source') or 'web'),
     }
 
@@ -350,17 +352,73 @@ def _current_image(context: dict) -> Image.Image:
     return _open_image(_media_bytes(context['film_id']))
 
 
-def _urls(film_id: str, updated_at: str = '') -> dict[str, str]:
+def _fanart_path(context: dict) -> Path | None:
+    if context['kind'] != 'local':
+        return None
+    task = context.get('task') or {}
+    output = task.get('image_output') if isinstance(task.get('image_output'), dict) else {}
+    progress = task.get('progress') if isinstance(task.get('progress'), dict) else {}
+    merged = dict(progress.get('output') or {})
+    merged.update({key: value for key, value in output.items() if value})
+    value = str(merged.get('fanart_file') or '').strip()
+    if value and Path(value).is_file():
+        return Path(value)
+    from . import tasks as tasks_module
+
+    return tasks_module.get_backdrop_path(context['film_id'])
+
+
+def _fanart_bytes(context: dict) -> bytes:
+    if context['kind'] == 'media':
+        from .media import catalog_image
+
+        try:
+            response = catalog_image(context['film_id'], 'fanart', 0)
+        except Exception as exc:  # noqa: BLE001
+            raise CoverEditError('媒体库横版主图读取失败。', 502) from exc
+        content = getattr(response, 'content', b'')
+        if not content:
+            raise CoverEditError('媒体库没有可用的横版主图。', 404)
+        return content
+    path = _fanart_path(context)
+    if not path or not path.is_file():
+        raise CoverEditError('当前没有可用的横版主图，请先完成刮削或补图。', 404)
+    return _image_bytes(path)
+
+
+def _editing_image(context: dict, source: str = 'poster') -> Image.Image:
+    if source == 'fanart':
+        return _open_image(_fanart_bytes(context))
+    return _current_image(context)
+
+
+def _fanart_available(context: dict) -> bool:
+    if context['kind'] == 'local':
+        path = _fanart_path(context)
+        return bool(path and path.is_file())
+    try:
+        _fanart_bytes(context)
+    except CoverEditError:
+        return False
+    return True
+
+
+def _urls(film_id: str, updated_at: str = '', source: str = 'poster') -> dict[str, str]:
     from urllib.parse import quote
 
     encoded = quote(str(film_id), safe='')
     version = quote(str(updated_at), safe='')
     suffix = f'?v={version}' if version else ''
-    cover = f'/api/tasks/{encoded}/cover/0'
+    if source == 'fanart':
+        cover = f'/api/tasks/{encoded}/backdrop'
+        original = f'/api/tasks/{encoded}/cover/edit/original?source=fanart'
+    else:
+        cover = f'/api/tasks/{encoded}/cover/0'
+        original = f'/api/tasks/{encoded}/cover/edit/original'
     return {
         'cover': cover + suffix,
-        'thumbnail': cover + ('?thumbnail=true&v=' + version if version else '?thumbnail=true'),
-        'original': f'/api/tasks/{encoded}/cover/edit/original' + suffix,
+        'thumbnail': cover + ('&' if '?' in cover else '?') + 'thumbnail=true' + ('&v=' + version if version else ''),
+        'original': original + (('&' if '?' in original else '?') + 'v=' + version if version else ''),
     }
 
 
@@ -377,7 +435,8 @@ def _info(context: dict, *, editable: bool | None = None, reason: str = '') -> d
             return {
                 'editable': False, 'reason': '当前没有可调整的封面，请先完成刮削或补图。',
                 'film_id': context['film_id'], 'source': 'local', 'manual': False, 'backup': False,
-                'urls': _urls(context['film_id']),
+                'urls': _urls(context['film_id']), 'edit_source': 'poster',
+                'fanart_available': _fanart_available(context),
             }
         poster = Path(poster)
         folder = poster.parent
@@ -430,6 +489,7 @@ def _info(context: dict, *, editable: bool | None = None, reason: str = '') -> d
         'source_label': source_label,
         'manual': bool(marker),
         'backup': bool(backup),
+        'backup_missing': bool(marker and not backup),
         'width': current_size[0] if current_size else 0,
         'height': current_size[1] if current_size else 0,
         'original_width': original_size[0] if original_size else 0,
@@ -437,6 +497,8 @@ def _info(context: dict, *, editable: bool | None = None, reason: str = '') -> d
         'bytes': current_bytes,
         'urls': _urls(context['film_id'], updated_at),
         'updated_at': updated_at,
+        'edit_source': 'poster',
+        'fanart_available': _fanart_available(context),
         'manual_cover': _marker_public(marker) if marker else None,
     }
     if context['kind'] == 'local' and context.get('poster'):
@@ -444,11 +506,70 @@ def _info(context: dict, *, editable: bool | None = None, reason: str = '') -> d
     return result
 
 
-def info(context: dict) -> dict:
+def _fanart_info(context: dict, *, editable: bool | None = None, reason: str = '') -> dict:
+    task = context.get('task') or {}
+    if context['kind'] == 'local':
+        poster = context.get('poster')
+        folder = Path(poster).parent if poster else _media_folder(context['film_id'])
+    else:
+        folder = _media_folder(context['film_id'])
+    marker = _read_marker(folder)
+    try:
+        content = _fanart_bytes(context)
+        width, height = _open_image(content).size
+    except CoverEditError as exc:
+        return {
+            'editable': False, 'reason': reason or str(exc), 'film_id': context['film_id'],
+            'source': context['kind'], 'source_label': '媒体服务器' if context['kind'] == 'media' else '本地文件',
+            'manual': bool(marker), 'backup': bool(_backup_path(folder, marker)),
+            'width': 0, 'height': 0, 'original_width': 0, 'original_height': 0,
+            'urls': _urls(context['film_id'], '', 'fanart'), 'edit_source': 'fanart',
+            'fanart_available': False, 'manual_cover': _marker_public(marker) if marker else None,
+        }
+    blocked = reason or _blocked_reason(context)
+    writable, writable_reason = _folder_writable(folder)
+    if not blocked and not writable:
+        blocked = writable_reason
+    updated_at = str(task.get('updated_at') or '')
+    backup = _backup_path(folder, marker)
+    ratio = width / max(1, height)
+    if ratio < 1.2:
+        warning = f'源图比例 {ratio:.2f} 不是横版；保存时会居中裁剪为 2:3 海报。'
+    elif ratio > 1.75:
+        warning = f'源图比例 {ratio:.2f} 高于标准横版上限 1.75；保存时按所选区域裁剪为 2:3，不放大、不拉伸。'
+    else:
+        warning = ''
+    return {
+        'editable': editable if editable is not None else not bool(blocked),
+        'reason': blocked,
+        'film_id': context['film_id'],
+        'source': context['kind'],
+        'source_label': '媒体服务器' if context['kind'] == 'media' else '本地文件',
+        'edit_source': 'fanart',
+        'fanart_available': True,
+        'manual': bool(marker),
+        'backup': bool(backup),
+        'backup_missing': bool(marker and not backup),
+        'width': width,
+        'height': height,
+        'original_width': width,
+        'original_height': height,
+        'bytes': len(content),
+        'urls': _urls(context['film_id'], updated_at, 'fanart'),
+        'updated_at': updated_at,
+        'manual_cover': _marker_public(marker) if marker else None,
+        'ratio': round(ratio, 4), 'nonstandard': bool(warning),
+        'warning': warning,
+    }
+
+
+def info(context: dict, source: str = 'poster') -> dict:
+    if source == 'fanart':
+        return _fanart_info(context)
     return _info(context)
 
 
-def _ensure_editable(context: dict) -> None:
+def _ensure_editable(context: dict, source: str = 'poster') -> None:
     blocked = _blocked_reason(context)
     if blocked:
         raise CoverEditError(blocked, 400)
@@ -456,9 +577,15 @@ def _ensure_editable(context: dict) -> None:
         poster = context.get('poster')
         if not poster:
             raise CoverEditError('当前没有可调整的封面，请先完成刮削或补图。', 404)
-        if Path(poster).is_symlink():
+        folder = Path(poster).parent
+        if source == 'fanart' and not Path(poster).is_file():
+            path = _fanart_path(context)
+            if not path:
+                raise CoverEditError('当前没有可用的横版主图，请先完成刮削或补图。', 404)
+            folder = path.parent
+        if Path(poster).exists() and Path(poster).is_symlink():
             raise CoverEditError('封面文件是符号链接，已拒绝写入。', 403)
-        writable, reason = _folder_writable(Path(poster).parent)
+        writable, reason = _folder_writable(folder)
         if not writable:
             raise CoverEditError(reason, 403)
     else:
@@ -467,11 +594,12 @@ def _ensure_editable(context: dict) -> None:
             raise CoverEditError(reason, 403)
 
 
-def preview(context: dict, rotation: int = 0, crop: dict | None = None) -> dict:
-    _ensure_editable(context)
-    image = _current_image(context)
+def preview(context: dict, rotation: int = 0, crop: dict | None = None, source: str = 'poster') -> dict:
+    _ensure_editable(context, source)
+    image = _editing_image(context, source)
     transformed = _transform(image, rotation, crop)
-    return _preview(transformed) | {'rotation': int(rotation or 0) % 360, 'crop': crop}
+    return _preview(transformed) | {'rotation': int(rotation or 0) % 360, 'crop': crop,
+                                    'source': 'fanart' if source == 'fanart' else 'poster'}
 
 
 def _local_outputs(marker: dict, poster: Path) -> tuple[Path, str, bool]:
@@ -489,8 +617,24 @@ def _local_outputs(marker: dict, poster: Path) -> tuple[Path, str, bool]:
 def _backup_for_save(folder: Path, poster: Path, marker: dict) -> tuple[Path, dict]:
     if marker:
         backup = _safe_child(folder, str(marker.get('backup') or ''))
-        if not backup.is_file():
-            raise CoverEditError('原图备份丢失，无法继续编辑。请使用“恢复原图”前先检查备份目录，或重新刮削封面。', 409)
+        if backup.is_file():
+            return backup, marker
+        if not poster.is_file():
+            raise CoverEditError('原图备份和当前海报都不可用，无法编辑。请先重新刮削封面。', 409)
+        # A previous repair/cleanup may have replaced the poster and lost the
+        # sidecar backup.  Do not lock the editor forever: rebuild the backup
+        # from the current poster so rotation/crop can be saved again.
+        suffix = poster.suffix.lower() if poster.suffix.lower() in IMAGE_SUFFIXES else '.jpg'
+        backup = folder / (BACKUP_STEM + suffix)
+        if backup.exists():
+            backup = folder / (BACKUP_STEM + '-' + uuid.uuid4().hex[:8] + suffix)
+        try:
+            shutil.copy2(poster, backup)
+        except OSError as exc:
+            raise CoverEditError(f'原图备份重建失败：{exc}。请检查媒体目录挂载读写权限。', 400) from exc
+        marker = dict(marker)
+        marker['backup'] = backup.name
+        marker['backup_rebuilt'] = True
         return backup, marker
     suffix = poster.suffix.lower() if poster.suffix.lower() in IMAGE_SUFFIXES else '.jpg'
     backup = folder / (BACKUP_STEM + suffix)
@@ -503,9 +647,9 @@ def _backup_for_save(folder: Path, poster: Path, marker: dict) -> tuple[Path, di
     return backup, {}
 
 
-def save(context: dict, rotation: int = 0, crop: dict | None = None) -> dict:
-    _ensure_editable(context)
-    image = _current_image(context)
+def save(context: dict, rotation: int = 0, crop: dict | None = None, source: str = 'poster') -> dict:
+    _ensure_editable(context, source)
+    image = _editing_image(context, source)
     transformed = _transform(image, rotation, crop)
     output_bytes = _jpeg(transformed, 92)
     if context['kind'] == 'media':
@@ -525,27 +669,36 @@ def save(context: dict, rotation: int = 0, crop: dict | None = None) -> dict:
         value = {
             'version': 1, 'film_id': context['film_id'], 'identity': _identity(context['task']),
             'backup': backup.name, 'poster': 'media-cover.jpg', 'original_poster': 'media-cover.jpg',
-            'created_output': False, 'edited_at': now_iso(), 'source': 'web',
+            'created_output': False, 'edited_at': now_iso(),
+            'source': 'fanart' if source == 'fanart' else 'web',
+            'source_width': image.width, 'source_height': image.height,
             'width': transformed.width, 'height': transformed.height,
             'original_width': image.width, 'original_height': image.height,
         }
         with _lock:
             _write_marker(folder, value)
-        return _info(context) | {'ok': True}
+        return _info(context) | {'ok': True, 'source': source}
 
     poster = Path(context['poster'])
     folder = poster.parent
     with _lock:
         marker = _read_marker(folder)
         output, original_name, created = _local_outputs(marker, poster)
-        backup, marker = _backup_for_save(folder, poster, marker)
+        missing_poster = not poster.is_file()
+        if missing_poster and not marker:
+            backup, marker = None, {}
+        else:
+            backup, marker = _backup_for_save(folder, poster, marker)
         # Write the image before the marker: a crash leaves the old poster and a
         # harmless backup, never a marker that hides a broken file.
         _atomic_bytes(output, output_bytes)
         value = {
             'version': 1, 'film_id': context['film_id'], 'identity': _identity(context['task']),
-            'backup': backup.name, 'poster': output.name, 'original_poster': original_name,
-            'created_output': created, 'edited_at': now_iso(), 'source': 'web',
+            'backup': backup.name if backup else '', 'poster': output.name,
+            'original_poster': original_name,
+            'created_output': bool(created or missing_poster), 'edited_at': now_iso(),
+            'source': 'fanart' if source == 'fanart' else 'web',
+            'source_width': image.width, 'source_height': image.height,
             'width': transformed.width, 'height': transformed.height,
             'original_width': image.width, 'original_height': image.height,
         }
@@ -556,7 +709,7 @@ def save(context: dict, rotation: int = 0, crop: dict | None = None) -> dict:
         context['poster'] = output
         context['task'] = dict(context.get('task') or {}, updated_at=updated_at)
         _invalidate(output)
-        return _info(context) | {'ok': True}
+        return _info(context) | {'ok': True, 'source': source}
 
 
 def restore(context: dict) -> dict:
@@ -603,8 +756,15 @@ def restore(context: dict) -> dict:
         return _info(context) | {'ok': True, 'restored': True}
 
 
-def original(context: dict) -> tuple[bytes, str]:
+def original(context: dict, source: str = 'poster') -> tuple[bytes, str]:
     """Return the best available original bytes without ever following a client path."""
+    if source == 'fanart':
+        content = _fanart_bytes(context)
+        with Image.open(io.BytesIO(content)) as image:
+            media_type = {
+                'JPEG': 'image/jpeg', 'PNG': 'image/png', 'WEBP': 'image/webp',
+            }.get(str(image.format or '').upper(), 'application/octet-stream')
+        return content, media_type
     if context['kind'] == 'media':
         folder = _media_folder(context['film_id'])
         marker = _read_marker(folder)

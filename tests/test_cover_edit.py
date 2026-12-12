@@ -72,6 +72,45 @@ class CoverEditTests(unittest.TestCase):
         self.assertIn('/cover/0', info['urls']['cover'])
         self.assertIn('thumbnail=true', info['urls']['thumbnail'])
 
+    def test_poster_editor_crops_from_fanart_then_restores_the_old_poster(self):
+        folder, poster = self.poster('from-fanart', size=(400, 600))
+        original_poster = poster.read_bytes()
+        fanart = folder / 'fanart.jpg'
+        image = Image.new('RGB', (800, 538), 'red')
+        ImageDraw.Draw(image).rectangle((400, 0, 800, 538), fill='green')
+        image.save(fanart)
+        original_fanart = fanart.read_bytes()
+        task = self.record('from-fanart', poster)
+        task['image_output']['fanart_file'] = str(fanart)
+        task['image_sources'] = {'cover_urls': [], 'preview_pics': []}
+        tasks._persist(task)
+        context = cover_edit.context_for('from-fanart', tasks.get_task('from-fanart'))
+
+        poster_info = cover_edit.info(context)
+        self.assertTrue(poster_info['fanart_available'])
+        fanart_info = cover_edit.info(context, 'fanart')
+        self.assertTrue(fanart_info['editable'])
+        self.assertEqual((fanart_info['width'], fanart_info['height']), (800, 538))
+        self.assertEqual(fanart_info['edit_source'], 'fanart')
+        self.assertIn('/backdrop', fanart_info['urls']['cover'])
+
+        saved = cover_edit.save(context, 0, {'x': 0.55, 'y': 0, 'width': 0.45, 'height': 1}, 'fanart')
+        self.assertEqual((saved['width'], saved['height']), (358, 537))
+        self.assertTrue(saved['manual_cover']['enabled'])
+        self.assertEqual(saved['manual_cover']['source'], 'fanart')
+        with Image.open(poster) as image:
+            self.assertEqual(image.size, (358, 537))
+            self.assertGreater(image.getpixel((0, 0))[1], image.getpixel((0, 0))[0])
+        self.assertEqual(fanart.read_bytes(), original_fanart)
+        marker = json.loads((folder / cover_edit.MANUAL_MARKER).read_text(encoding='utf-8'))
+        self.assertEqual(marker['source'], 'fanart')
+        self.assertEqual((marker['source_width'], marker['source_height']), (800, 538))
+
+        restored = cover_edit.restore(cover_edit.context_for('from-fanart', tasks.get_task('from-fanart')))
+        self.assertTrue(restored['restored'])
+        self.assertEqual(poster.read_bytes(), original_poster)
+        self.assertFalse((folder / cover_edit.MANUAL_MARKER).exists())
+
     def test_clockwise_and_counter_clockwise_rotation_keep_quadrant_orientation(self):
         folder, poster = self.poster('right')
         context = self.context('right', poster)
@@ -168,6 +207,44 @@ class CoverEditTests(unittest.TestCase):
         self.assertEqual(poster.read_bytes(), original)
         self.assertFalse(output.exists())
         self.assertEqual(tasks.get_task('png')['image_output']['poster_file'], str(poster))
+
+    def test_poster_editor_disables_the_fanart_source_when_no_fanart_exists(self):
+        folder, poster = self.poster('no-fanart')
+        context = self.context('no-fanart', poster)
+        info = cover_edit.info(context)
+        self.assertFalse(info['fanart_available'])
+        fanart = cover_edit.info(context, 'fanart')
+        self.assertFalse(fanart['editable'])
+        self.assertIn('横版主图', fanart['reason'])
+
+    def test_poster_editor_flags_a_portrait_fanart_source(self):
+        folder, poster = self.poster('portrait-fanart')
+        fanart = folder / 'fanart.jpg'
+        Image.new('RGB', (400, 600), 'green').save(fanart)
+        task = self.record('portrait-fanart', poster)
+        task['image_output']['fanart_file'] = str(fanart)
+        tasks._persist(task)
+        info = cover_edit.info(cover_edit.context_for('portrait-fanart', tasks.get_task('portrait-fanart')), 'fanart')
+        self.assertTrue(info['editable'])
+        self.assertTrue(info['nonstandard'])
+        self.assertIn('不是横版', info['warning'])
+
+    def test_marker_with_a_missing_backup_can_still_be_edited(self):
+        folder, poster = self.poster('lost-backup')
+        current = poster.read_bytes()
+        (folder / cover_edit.MANUAL_MARKER).write_text(json.dumps({
+            'version': 1, 'backup': 'poster.original.jpg', 'poster': 'poster.jpg',
+            'original_poster': 'poster.jpg',
+        }), encoding='utf-8')
+        context = self.context('lost-backup', poster)
+        info = cover_edit.info(context)
+        self.assertTrue(info['manual'])
+        self.assertFalse(info['backup'])
+        self.assertTrue(info['backup_missing'])
+        saved = cover_edit.save(context, 90, None)
+        self.assertTrue(saved['backup'])
+        self.assertTrue((folder / 'poster.original.jpg').is_file())
+        self.assertNotEqual(poster.read_bytes(), current)
 
     def test_read_only_folder_is_reported_with_a_recovery_action(self):
         folder, poster = self.poster('readonly')

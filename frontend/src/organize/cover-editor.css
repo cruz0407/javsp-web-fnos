@@ -65,6 +65,14 @@
   color: var(--muted); font: inherit; font-size: 12px; cursor: pointer;
 }
 .cover-edit-tabs button[aria-selected="true"] { background: var(--rail); color: var(--text); font-weight: 600; }
+.cover-edit-source-switch { display: flex; gap: 4px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; }
+.cover-edit-source-switch button {
+  flex: 1; padding: 5px 8px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--muted); font: inherit; font-size: 12px; cursor: pointer;
+}
+.cover-edit-source-switch button[aria-pressed="true"] { background: var(--rail); color: var(--text); font-weight: 600; }
+.cover-edit-source-switch button:disabled { opacity: .45; cursor: not-allowed; }
+.cover-edit-source-note { margin: 0; }
 .cover-edit-current.is-wide { width: 100%; aspect-ratio: 3 / 2; }
 .cover-edit-ratios { display: flex; gap: 6px; }
 .cover-edit-warning { color: #f0c36a; }

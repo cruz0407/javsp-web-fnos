@@ -70,8 +70,11 @@ export function CoverEditor({ taskId }: { taskId: string }) {
   const posterPath = `${taskUrl(taskId)}/cover/edit`;
   const fanartPath = `${posterPath}/fanart`;
   const [mode, setMode] = useState<EditorMode>('poster');
-  const path = mode === 'poster' ? posterPath : fanartPath;
-  const posterQuery = useApi<CoverEditInfo>(posterPath);
+  const [posterSource, setPosterSource] = useState<'poster' | 'fanart'>('poster');
+  const posterUrl = mode === 'poster' && posterSource === 'fanart' ? `${posterPath}?source=fanart` : posterPath;
+  const actionPath = mode === 'poster' ? posterPath : fanartPath;
+  const queryPath = mode === 'poster' ? posterUrl : fanartPath;
+  const posterQuery = useApi<CoverEditInfo>(posterUrl);
   const fanartQuery = useApi<CoverEditInfo>(mode === 'fanart' ? fanartPath : null);
   const query = mode === 'poster' ? posterQuery : fanartQuery;
   const info = query.data;
@@ -107,7 +110,7 @@ export function CoverEditor({ taskId }: { taskId: string }) {
     setCandidates([]);
     setCandidatesError('');
     setSelectBusy('');
-  }, [mode, sourceUrl]);
+  }, [mode, sourceUrl, posterSource]);
 
   useEffect(() => {
     if (mode === 'poster') {
@@ -295,15 +298,21 @@ export function CoverEditor({ taskId }: { taskId: string }) {
     try {
       const body = mode === 'fanart'
         ? { rotation, crop: activeCrop, ratio }
-        : { rotation, crop: activeCrop };
-      const updated = await post<CoverEditInfo & { ok: boolean }>(`${path}/save`, body);
-      client.setQueryData([path], updated);
+        : { rotation, crop: activeCrop, source: posterSource };
+      const updated = await post<CoverEditInfo & { ok: boolean }>(`${actionPath}/save`, body);
+      client.setQueryData([queryPath], updated);
       setEditing(false);
       setRotation(0);
       setCrop(null);
+      if (mode === 'poster' && posterSource === 'fanart') {
+        setPosterSource('poster');
+        void client.invalidateQueries({ queryKey: [posterPath] });
+      }
       setMessage(mode === 'fanart'
         ? `已保存为新的横版主图：${updated.width} × ${updated.height}，已开启人工保护。`
-        : `已保存为新封面：${updated.width} × ${updated.height}，已开启人工保护。`);
+        : posterSource === 'fanart'
+          ? `已从横版主图生成新封面：${updated.width} × ${updated.height}，已开启人工保护。`
+          : `已保存为新封面：${updated.width} × ${updated.height}，已开启人工保护。`);
       refreshRecords(updated.film_id);
     } catch (reason) {
       setError(errorMessage(reason));
@@ -320,12 +329,16 @@ export function CoverEditor({ taskId }: { taskId: string }) {
     setError('');
     setMessage('');
     try {
-      const updated = await post<CoverEditInfo & { ok: boolean }>(`${path}/restore`);
-      client.setQueryData([path], updated);
+      const updated = await post<CoverEditInfo & { ok: boolean }>(`${actionPath}/restore`);
+      client.setQueryData([queryPath], updated);
       setEditing(false);
       setRotation(0);
       setCrop(null);
       setCandidates([]);
+      if (mode === 'poster') {
+        setPosterSource('poster');
+        void client.invalidateQueries({ queryKey: [posterPath] });
+      }
       setMessage(`已恢复原图，人工保护标记已清除。`);
       refreshRecords(updated.film_id);
     } catch (reason) {
@@ -339,7 +352,7 @@ export function CoverEditor({ taskId }: { taskId: string }) {
     setCandidatesBusy(true);
     setCandidatesError('');
     try {
-      const result = await request<{ items: FanartCandidate[] }>(`${path}/candidates`);
+      const result = await request<{ items: FanartCandidate[] }>(`${actionPath}/candidates`);
       setCandidates(result.items || []);
       if (!(result.items || []).length) setCandidatesError('任务没有可安全获取的候选横版来源。');
     } catch (reason) {
@@ -355,8 +368,8 @@ export function CoverEditor({ taskId }: { taskId: string }) {
     setCandidatesError('');
     setError('');
     try {
-      const updated = await post<CoverEditInfo>(`${path}/select`, { token: candidate.token });
-      client.setQueryData([path], updated);
+      const updated = await post<CoverEditInfo>(`${actionPath}/select`, { token: candidate.token });
+      client.setQueryData([queryPath], updated);
       setEditing(false);
       setRotation(0);
       setCrop(null);
@@ -374,8 +387,8 @@ export function CoverEditor({ taskId }: { taskId: string }) {
     setSelectBusy('deselect');
     setError('');
     try {
-      const updated = await post<CoverEditInfo>(`${path}/deselect`);
-      client.setQueryData([path], updated);
+      const updated = await post<CoverEditInfo>(`${actionPath}/deselect`);
+      client.setQueryData([queryPath], updated);
       setEditing(false);
       setRotation(0);
       setCrop(null);
@@ -392,11 +405,22 @@ export function CoverEditor({ taskId }: { taskId: string }) {
     resetDraft();
   }
 
-  const title = mode === 'poster' ? '封面调整' : '横版主图调整';
+  const title = mode === 'poster'
+    ? (posterSource === 'fanart' ? '从横版主图裁剪海报' : '封面调整')
+    : '横版主图调整';
   const tabs = <div className="cover-edit-tabs" role="tablist" aria-label="图片类型">
     <button type="button" role="tab" aria-selected={mode === 'poster'} onClick={() => setMode('poster')}>海报</button>
     <button type="button" role="tab" aria-selected={mode === 'fanart'} onClick={() => setMode('fanart')}>横版主图</button>
   </div>;
+  const posterSources = mode === 'poster' ? <div className="cover-edit-source-switch" role="group" aria-label="海报编辑来源">
+    <button type="button" aria-pressed={posterSource === 'poster'} onClick={() => { setPosterSource('poster'); setMessage(''); }}>
+      当前海报</button>
+    <button type="button" aria-pressed={posterSource === 'fanart'}
+      disabled={!info?.fanart_available}
+      title={info?.fanart_available ? '使用横版主图作为裁剪来源' : '当前没有可用的横版主图'}
+      onClick={() => { setPosterSource('fanart'); setMessage(''); }}>
+      横版主图</button>
+  </div> : null;
 
   if (query.isLoading) {
     return <section className="panel cover-edit" aria-labelledby={headingId}>
@@ -420,7 +444,7 @@ export function CoverEditor({ taskId }: { taskId: string }) {
     ? `${info.original_width} × ${info.original_height}` : '';
   const cropPercent = activeCrop && maximumCrop
     ? Math.round(clamp(activeCrop.width / Math.max(0.0001, maximumCrop.width), 0, 1) * 100) : 100;
-  const currentClass = `cover-edit-current${mode === 'fanart' ? ' is-wide' : ''}`;
+  const currentClass = `cover-edit-current${mode === 'fanart' || posterSource === 'fanart' ? ' is-wide' : ''}`;
   const manual = mode === 'fanart' ? info.manual_fanart : info.manual_cover;
   const label = mode === 'fanart' ? '横版主图' : '封面';
 
@@ -430,12 +454,19 @@ export function CoverEditor({ taskId }: { taskId: string }) {
       <span className={`chip${info.manual ? ' warning' : ''}`}>{info.manual ? `人工${label}` : info.source === 'media' ? '媒体库' : `自动${label}`}</span>
     </div>
     {tabs}
+    {posterSources}
+    {mode === 'poster' && posterSource === 'fanart' && <p className="cover-edit-hint cover-edit-source-note">
+      当前显示横版主图 {dimensions}。拖动裁剪框选择要保留的区域，保存后写入 2:3 海报并开启人工保护；横版主图本身不会改变。
+    </p>}
     <div className="cover-edit-meta" role="status">
       <span>{dimensions}{ratioLabel && ` · 比例 ${ratioLabel}`}</span>
       <span>{info.source_label || (info.source === 'media' ? '媒体服务器' : '本地文件')}</span>
       {info.backup && originalDimensions && <span>原图 {originalDimensions}</span>}
     </div>
     {info.warning && <p className="notice cover-edit-warning" role="status">{info.warning}</p>}
+    {info.backup_missing && <p className="notice cover-edit-warning" role="status">
+      原图备份已丢失。保存时会用当前海报重建备份，恢复原图将回到当前海报。
+    </p>}
     {mode === 'fanart' && info.selected && <p className="notice" role="status">
       正在使用候选来源 {info.selected.width} × {info.selected.height}（比例 {info.selected.ratio?.toFixed(2)}），保存后生效。
       <Button onClick={() => void deselectCandidate()} disabled={selectBusy !== ''}>返回当前横版主图</Button>

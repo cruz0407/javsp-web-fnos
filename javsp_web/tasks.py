@@ -3608,12 +3608,12 @@ def google_cover_thumbnail(task_id: str, candidate_id: str) -> tuple[bytes, str]
     return content, media_type if media_type.startswith("image/") else "image/jpeg"
 
 
-def _rebuild_retry_poster(fanart_file: Path, poster_file: Path) -> None:
+def _rebuild_retry_poster(fanart_file: Path, poster_file: Path, source_url: str | None = None) -> None:
+    from javsp.poster_crop import crop_poster
+
     with Image.open(fanart_file) as source:
         image = ImageOps.exif_transpose(source).convert("RGB")
-        target_width = min(image.width, max(1, round(image.height * 2 / 3)))
-        left = max(0, (image.width - target_width) // 2)
-        poster = image.crop((left, 0, left + target_width, image.height))
+        poster = crop_poster(image, source=source_url)
         poster_file.parent.mkdir(parents=True, exist_ok=True)
         poster.save(poster_file)
 
@@ -3650,17 +3650,19 @@ def _retry_task_images(task: dict, progress: dict) -> None:
         _append_task_event(task, 'image_retry', status='running', total=len(preview_pics))
         if cover_urls or artwork is not None:
             from javsp.fanart_select import describe
-            from javsp.organization import manual_fanart_protected
+            from javsp.organization import manual_fanart_protected, manual_poster_preserved
 
             cover_downloaded = valid_artwork(poster_file)
             cover_errors = []
             current_source = sources.get('fanart_source') if isinstance(sources.get('fanart_source'), dict) else {}
+            manual_poster = manual_poster_preserved(poster_file.parent, poster_file)
             improve_fanart = bool(cover_urls) and not manual_fanart_protected(fanart_file.parent) and bool(
                 current_source.get('nonstandard')) and not current_source.get('insufficient')
             if not cover_downloaded or improve_fanart:
                 _append_task_event(task, 'images', kind='cover', done=0, total=1, status='downloading')
                 if valid_artwork(fanart_file) and not improve_fanart:
-                    _rebuild_retry_poster(fanart_file, poster_file)
+                    if not manual_poster:
+                        _rebuild_retry_poster(fanart_file, poster_file, current_source.get('url'))
                     cover_downloaded = True
                 else:
                     fallback_cover = artwork.urls('cover') if artwork is not None else ()
@@ -3671,12 +3673,15 @@ def _retry_task_images(task: dict, progress: dict) -> None:
                         info = describe(chosen['url'], fanart_file)
                         sources['fanart_source'] = info
                         task['fanart_source'] = dict(info)
-                        try:
-                            _rebuild_retry_poster(fanart_file, poster_file)
-                        except (OSError, ValueError) as exc:
-                            cover_errors.append(f'封面：{exc}')
-                        else:
+                        if manual_poster:
                             cover_downloaded = True
+                        else:
+                            try:
+                                _rebuild_retry_poster(fanart_file, poster_file, chosen['url'])
+                            except (OSError, ValueError) as exc:
+                                cover_errors.append(f'封面：{exc}')
+                            else:
+                                cover_downloaded = True
                     else:
                         cover_errors.append('封面：未能下载有效横版主图')
             if cover_downloaded:
