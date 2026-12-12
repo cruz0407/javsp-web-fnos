@@ -140,7 +140,12 @@ def test_repeated_web_insertions_keep_one_vendor_entry(monkeypatch):
     import javsp_web.health_probe
 
     javsp_web.health_probe._ensure_vendor_path()
-    entries = [entry for entry in sys.path if entry and _inside(entry, vendor)]
+    # Compare against the vendor root itself: collecting vendor/JavSP/unittest
+    # makes pytest insert that subdirectory, which is a different import root
+    # and must not be collapsed by ensure_vendor_path().
+    needle = os.path.normcase(os.path.realpath(vendor))
+    entries = [entry for entry in sys.path
+               if entry and os.path.normcase(os.path.realpath(entry)) == needle]
     # vendor_access collapses alternate spellings and duplicates to one
     # canonical absolute entry at index 0.
     assert entries == [vendor]
