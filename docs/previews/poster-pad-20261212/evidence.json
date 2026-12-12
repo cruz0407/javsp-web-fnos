@@ -18,6 +18,8 @@
           538
         ],
         "sha256": "ba4516ac7eff7a5d8b3dfdec4dc9ef6d0437698f19dbccf21fba36a31914f0ac",
+        "scaled_content_height": 437,
+        "top_pad": 50,
         "top": [
           0,
           0,
@@ -33,7 +35,7 @@
           47,
           47
         ],
-        "row_before_bottom": [
+        "last_content": [
           143,
           47,
           47
@@ -47,6 +49,16 @@
           0,
           0,
           0
+        ],
+        "left_edge": [
+          143,
+          47,
+          47
+        ],
+        "right_edge": [
+          32,
+          48,
+          74
         ]
       },
       "poster": {
@@ -89,6 +101,8 @@
           538
         ],
         "sha256": "f8b33b53c6d2258df41e7e1bd4985861ea6308264f202a24fc485c22268ae7cd",
+        "scaled_content_height": 500,
+        "top_pad": 19,
         "top": [
           0,
           0,
@@ -104,7 +118,7 @@
           47,
           47
         ],
-        "row_before_bottom": [
+        "last_content": [
           143,
           47,
           47
@@ -118,6 +132,16 @@
           0,
           0,
           0
+        ],
+        "left_edge": [
+          143,
+          47,
+          47
+        ],
+        "right_edge": [
+          32,
+          48,
+          74
         ]
       },
       "poster": {
@@ -159,7 +183,9 @@
           800,
           538
         ],
-        "sha256": "6ff061bef617474697c9c9281f67ffd2e10356e8ebdffa9200d02a53e741cd8f",
+        "sha256": "16a8e3059bfe87645ce05019ce8794c9e39a7e36567b6d4d39427cb28f741322",
+        "scaled_content_height": 333,
+        "top_pad": 102,
         "top": [
           0,
           0,
@@ -171,14 +197,14 @@
           0
         ],
         "first_content": [
-          184,
-          59,
-          59
+          143,
+          47,
+          47
         ],
-        "row_before_bottom": [
-          59,
-          90,
-          184
+        "last_content": [
+          143,
+          47,
+          47
         ],
         "first_bottom_pad": [
           0,
@@ -189,6 +215,16 @@
           0,
           0,
           0
+        ],
+        "left_edge": [
+          143,
+          47,
+          47
+        ],
+        "right_edge": [
+          32,
+          48,
+          74
         ]
       },
       "poster": {
@@ -197,7 +233,7 @@
           378,
           538
         ],
-        "sha256": "63877f34bbea8e0d548721992893746c91c179f73c0b359606451f92e23beee9",
+        "sha256": "2a489f9b7ff003f55a6125bb558558ec83e206eedc0b5118974a435a58986e20",
         "top": [
           0,
           0,
@@ -258,5 +294,31 @@
       ]
     }
   },
-  "comparison": "compare-short-landscapes.png"
+  "comparison": "compare-short-landscapes.png",
+  "tall_1280x720": {
+    "source": {
+      "file": "tall-1280x720-original.png",
+      "size": [
+        1280,
+        720
+      ]
+    },
+    "poster": {
+      "file": "tall-1280x720-poster.png",
+      "size": [
+        378,
+        720
+      ],
+      "top": [
+        32,
+        48,
+        74
+      ],
+      "bottom": [
+        32,
+        48,
+        74
+      ]
+    }
+  }
 }

@@ -79,7 +79,7 @@ class PosterCropTests(unittest.TestCase):
         self.assertEqual(poster.getpixel((377, 518)), (0, 200, 0))
         self.assertEqual(poster.getpixel((377, 519)), (0, 0, 0))
 
-    def test_1200x500_keeps_a_centred_800_pixel_window_then_right_crops(self):
+    def test_1200x500_is_downscaled_to_800_wide_before_padding(self):
         image = Image.new('RGB', (1200, 500))
         for x in range(1200):
             color = ((255, 0, 0) if x < 200 else (0, 0, 255) if x < 622
@@ -88,19 +88,25 @@ class PosterCropTests(unittest.TestCase):
                 image.putpixel((x, y), color)
         prepared = prepare_poster(image)
         self.assertEqual(prepared.size, (800, 538))
+        # Scaled content is 800×333, centred vertically: 102 top / 103 bottom.
         self.assertEqual(prepared.getpixel((0, 0)), (0, 0, 0))
-        self.assertEqual(prepared.getpixel((0, 19)), (0, 0, 255))
-        self.assertEqual(prepared.getpixel((799, 19)), (0, 200, 0))
-        self.assertEqual(prepared.getpixel((421, 518)), (0, 0, 255))
-        self.assertEqual(prepared.getpixel((422, 518)), (0, 200, 0))
-        self.assertEqual(prepared.getpixel((400, 519)), (0, 0, 0))
+        self.assertEqual(prepared.getpixel((0, 101)), (0, 0, 0))
+        self.assertEqual(prepared.getpixel((0, 102)), (255, 0, 0))
+        self.assertEqual(prepared.getpixel((799, 102)), (255, 255, 0))
+        self.assertEqual(prepared.getpixel((0, 434)), (255, 0, 0))
+        self.assertEqual(prepared.getpixel((799, 434)), (255, 255, 0))
+        self.assertEqual(prepared.getpixel((0, 435)), (0, 0, 0))
+        self.assertEqual(prepared.getpixel((0, 537)), (0, 0, 0))
+        # The full left and right edges survive the downscale: no 200 px loss.
+        self.assertEqual(prepared.getpixel((0, 200)), (255, 0, 0))
+        self.assertEqual(prepared.getpixel((799, 200)), (255, 255, 0))
 
         poster = crop_poster(image)
         self.assertEqual(poster.size, (378, 538))
         self.assertEqual(poster.getpixel((0, 0)), (0, 0, 0))
-        self.assertEqual(poster.getpixel((0, 19)), (0, 200, 0))
-        self.assertEqual(poster.getpixel((377, 518)), (0, 200, 0))
-        self.assertEqual(poster.getpixel((0, 519)), (0, 0, 0))
+        self.assertEqual(poster.getpixel((0, 102)), (0, 200, 0))
+        self.assertEqual(poster.getpixel((377, 434)), (255, 255, 0))
+        self.assertEqual(poster.getpixel((0, 435)), (0, 0, 0))
 
     def test_standard_800x538_crop_has_no_padding(self):
         image = Image.new('RGB', (800, 538))

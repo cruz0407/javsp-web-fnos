@@ -44,18 +44,23 @@ def poster_canvas_size(width: int, height: int) -> tuple[int, int]:
 
 
 def prepare_poster(image: Image.Image) -> Image.Image:
-    """Place a short landscape source on the 800×538 black canvas, unscaled.
+    """Place a short landscape source on the 800×538 black canvas.
 
-    Short sources are centred vertically.  When wider than 800 px, a centred
-    800 px window is kept because the canvas is fixed and the rule never
-    rescales pixels.  All other sizes are returned unchanged, so the function
-    is idempotent for its own 800×538 output.
+    Widths above 800 are downscaled proportionally to 800 wide; the whole
+    frame is kept (no left/right crop) and never stretched.  The resized or
+    original 800-wide image is centred vertically with black padding.  All
+    other sizes are returned unchanged, so the function is idempotent for its
+    own 800×538 output.
     """
     width, height = image.size
     if not poster_pad_required(width, height):
         return image
     if image.mode != 'RGB':
         image = image.convert('RGB')
+    if width > STANDARD_SIZE[0]:
+        scaled_height = max(1, (height * STANDARD_SIZE[0] + width // 2) // width)
+        image = image.resize((STANDARD_SIZE[0], scaled_height), Image.Resampling.LANCZOS)
+        width, height = image.size
     canvas = Image.new('RGB', STANDARD_SIZE, PADDING_COLOR)
     canvas.paste(image, ((STANDARD_SIZE[0] - width) // 2,
                          (STANDARD_SIZE[1] - height) // 2))
