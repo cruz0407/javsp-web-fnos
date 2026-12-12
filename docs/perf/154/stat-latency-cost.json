@@ -1,0 +1,51 @@
+{
+  "stats_per_request": 10023,
+  "base_request_p50_ms": 328.53,
+  "rows": [
+    {
+      "files": 10023,
+      "stat_delay_ms": 0.0,
+      "rounds": 5,
+      "p50_ms": 195.31,
+      "p95_ms": 216.45,
+      "cpu_median_ms": 140.62,
+      "stats": 20046,
+      "projected_request_p50_ms": 523.84
+    },
+    {
+      "files": 10023,
+      "stat_delay_ms": 1.0,
+      "rounds": 1,
+      "p50_ms": 33966.05,
+      "p95_ms": 33966.05,
+      "cpu_median_ms": 1250.0,
+      "stats": 20046,
+      "projected_request_p50_ms": 34294.58
+    },
+    {
+      "files": 10023,
+      "stat_delay_ms": 2.0,
+      "rounds": 1,
+      "p50_ms": 53041.51,
+      "p95_ms": 53041.51,
+      "cpu_median_ms": 1375.0,
+      "stats": 20046,
+      "projected_request_p50_ms": 53370.04
+    },
+    {
+      "stat_delay_ms": 0.05,
+      "files": 10023,
+      "modeled_stat_ms": 1321.16,
+      "modeled_request_p50_ms": 1649.69,
+      "model": "linear fit of measured 1/2 ms points"
+    },
+    {
+      "stat_delay_ms": 0.2,
+      "files": 10023,
+      "modeled_stat_ms": 5284.62,
+      "modeled_request_p50_ms": 5613.15,
+      "model": "linear fit of measured 1/2 ms points"
+    }
+  ],
+  "note": "projected = measured 0 ms request + measured stat cost of the same stat count; cpu under 50/200 us includes the busy-wait used to simulate latency"
+}
