@@ -11,6 +11,7 @@ from lxml import etree, html
 import requests
 
 from . import storage
+from .cookiecloud import CookieCloudError, get_synced_cookies
 from .sakura_host import PluginError
 
 JAVDB = 'https://javdb.com'
@@ -19,6 +20,14 @@ JAVDATABASE = 'https://www.javdatabase.com'
 MISSAV = 'https://missav.live'
 JAVLIBRARY = 'https://www.f101w.com'
 JAVLIBRARY_HOSTS = ('f101w.com', 'javlibrary.com')
+# CookieCloud values only ever reach the request; never log or return them.
+BROWSER_USER_AGENT = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+                      '(KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36')
+BROWSER_HEADERS = {
+    'User-Agent': BROWSER_USER_AGENT,
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+    'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+}
 PERIODS = ('daily', 'weekly', 'monthly')
 JAVLIBRARY_PERIODS = ('monthly', 'all')
 MISSAV_HOT = {'daily': 'today-hot', 'weekly': 'weekly-hot', 'monthly': 'monthly-hot'}
@@ -86,11 +95,55 @@ def utc_time(timestamp):
     return datetime.fromtimestamp(timestamp, UTC).isoformat(timespec='seconds')
 
 
+def _is_javlibrary(hostname):
+    return any(hostname == domain or hostname.endswith('.' + domain)
+               for domain in JAVLIBRARY_HOSTS)
+
+
+def _login_cookie(name):
+    """Keep regular site sessions; never reuse Cloudflare challenge cookies."""
+    lowered = name.lower()
+    return lowered not in ('cf_clearance', '__cf_bm', '_cfuvid') and not lowered.startswith('__cf_chl')
+
+
+def _cookiecloud_cookies(url):
+    """Return (domain-matched login cookies, user-facing absence reason).
+
+    The shared CookieCloud snapshot is filtered by the target host, so a cookie
+    for another site is never attached to this request. Cloudflare challenge
+    cookies are excluded because they only describe the browser that solved
+    that challenge. Values are returned only for ``requests``; error text names
+    the host, never a cookie.
+    """
+    settings = storage.get_cookiecloud_settings(include_password=True)
+    if not settings.get('enabled'):
+        return {}, '未启用 CookieCloud，无法携带站点登录 Cookie'
+    try:
+        collection = get_synced_cookies(settings)
+    except CookieCloudError:
+        return {}, 'CookieCloud 同步失败，未携带站点登录 Cookie'
+    host = (urlsplit(url).hostname or '').lower()
+    cookies = {}
+    for domain, values in sorted(collection.items(), key=lambda item: len(item[0])):
+        domain = str(domain).strip().lstrip('.').lower()
+        if domain and (host == domain or host.endswith('.' + domain)):
+            cookies.update({name: value for name, value in values.items() if _login_cookie(name)})
+    if not cookies:
+        return {}, f'CookieCloud 中没有 {host} 的常规登录 Cookie'
+    return cookies, ''
+
+
 def fetch_html(url):
-    host = urlsplit(url).netloc
+    parsed = urlsplit(url)
+    hostname = parsed.hostname or ''
+    host = parsed.netloc
+    cookies, cookie_note = _cookiecloud_cookies(url)
+    headers = dict(BROWSER_HEADERS)
+    if _is_javlibrary(hostname):
+        headers['Referer'] = f'{parsed.scheme}://{parsed.netloc}/cn/'
     try:
         with requests.get(url, timeout=(4, 8), allow_redirects=False, stream=True,
-                          headers={'Accept': 'text/html', 'Accept-Language': 'en,ja;q=0.8'}) as response:
+                          headers=headers, cookies=cookies) as response:
             if response.status_code != 200:
                 if response.headers.get('Location') in ('/login', JAVDB + '/login'):
                     raise SourceError(f'{host} 要求登录，当前无法读取公开搜索', response.status_code)
@@ -98,6 +151,9 @@ def fetch_html(url):
                              or (response.status_code == 403
                                  and response.headers.get('Server', '').lower() == 'cloudflare'))
                 suffix = '（Cloudflare 人机验证，未自动绕过）' if challenge else ''
+                if response.status_code == 403 and _is_javlibrary(hostname):
+                    hint = cookie_note or f'已携带 CookieCloud 匹配 {hostname} 的常规登录 Cookie，站点仍要求验证'
+                    suffix += f'；{hint}'
                 raise SourceError(f'{host} 返回 HTTP {response.status_code}{suffix}', response.status_code)
             if 'text/html' not in response.headers.get('Content-Type', '').lower():
                 raise SourceError(f'{host} 未返回 HTML')

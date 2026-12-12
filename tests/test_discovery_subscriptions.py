@@ -41,6 +41,24 @@ def javlibrary_item(code, title, key, cover='https://pics.dmm.co.jp/cover.jpg'):
     return f'<div class="video" id="vid_{key or "missing"}"><a href="{path}">{identifier}{label}<img src="{cover}" /></a></div>'
 
 
+def html_response(content, status=200, headers=None):
+    class Response:
+        def __init__(self):
+            self.status_code = status
+            self.headers = {'Content-Type': 'text/html; charset=utf-8', **(headers or {})}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def iter_content(self, _size):
+            yield content.encode('utf-8')
+
+    return Response()
+
+
 def movie(code, title, key, date='2026-06-01'):
     return f'<div class="item"><a class="box" href="/v/{key}" title="{title}"><div class="cover"><img src="https://c0.jdbstatic.com/covers/{key}.jpg"></div><div class="video-title"><strong>{code}</strong></div><div class="meta">{date}</div></a></div>'
 
@@ -312,6 +330,65 @@ class DiscoveryRankingTest(unittest.TestCase):
             self.assertIn('403', recovered['error'])
             with self.assertRaisesRegex(discovery.SourceError, '403'):
                 restarted.get('javlibrary_top', 'all')
+
+    def test_javlibrary_requests_use_domain_matched_cookiecloud_and_browser_headers(self):
+        calls = []
+
+        def get(url, **kwargs):
+            calls.append((url, kwargs))
+            return html_response('<html></html>')
+
+        collection = {
+            'f101w.com': {'session': 'secret-value', 'theme': 'dark',
+                          'cf_clearance': 'challenge-value', '__cf_bm': 'bot-value',
+                          '__cf_chl_2': 'challenge-state'},
+            'www.f101w.com': {'uid': 'specific-value'},
+            'evilf101w.com': {'wrong': 'must-not-send'},
+            'javlibrary.com': {'official': 'other-site'},
+        }
+        with patch.object(discovery.storage, 'get_cookiecloud_settings',
+                          return_value={'enabled': True}), \
+                patch.object(discovery, 'get_synced_cookies', return_value=collection), \
+                patch.object(discovery.requests, 'get', side_effect=get):
+            discovery.fetch_html('https://www.f101w.com/cn/vl_bestrated.php?mode=1&page=1')
+            discovery.fetch_html('https://www.javlibrary.com/cn/vl_mostwanted.php?mode=2&page=1')
+
+        mirror_headers = calls[0][1]['headers']
+        self.assertEqual(calls[0][1]['cookies'],
+                         {'session': 'secret-value', 'theme': 'dark', 'uid': 'specific-value'})
+        self.assertEqual(mirror_headers['User-Agent'], discovery.BROWSER_USER_AGENT)
+        self.assertEqual(mirror_headers['Accept-Language'], 'zh-CN,zh;q=0.9,en;q=0.8')
+        self.assertEqual(mirror_headers['Referer'], 'https://www.f101w.com/cn/')
+        self.assertEqual(calls[1][1]['cookies'], {'official': 'other-site'})
+        self.assertEqual(calls[1][1]['headers']['Referer'], 'https://www.javlibrary.com/cn/')
+
+    def test_javlibrary_403_explains_cookiecloud_state_without_exposing_values(self):
+        url = 'https://www.f101w.com/cn/vl_bestrated.php?mode=1&page=1'
+        challenge = html_response('', status=403, headers={'cf-mitigated': 'challenge',
+                                                           'Server': 'cloudflare'})
+        cases = (
+            ({'enabled': False}, {}, '未启用 CookieCloud'),
+            ({'enabled': True}, {}, 'CookieCloud 中没有 www.f101w.com 的常规登录 Cookie'),
+            ({'enabled': True}, {'f101w.com': {'cf_clearance': 'challenge-value'}},
+             'CookieCloud 中没有 www.f101w.com 的常规登录 Cookie'),
+            ({'enabled': True}, {'f101w.com': {'session': 'secret-value'}}, '站点仍要求验证'),
+            ({'enabled': True}, None, 'CookieCloud 同步失败'),
+        )
+        for settings, collection, expected in cases:
+            with self.subTest(expected):
+                sync = (patch.object(discovery, 'get_synced_cookies', return_value=collection)
+                        if collection is not None else
+                        patch.object(discovery, 'get_synced_cookies',
+                                     side_effect=discovery.CookieCloudError('private detail')))
+                with patch.object(discovery.storage, 'get_cookiecloud_settings', return_value=settings), \
+                        sync, patch.object(discovery.requests, 'get', return_value=challenge):
+                    with self.assertRaises(discovery.SourceError) as context:
+                        discovery.fetch_html(url)
+                message = str(context.exception)
+                self.assertIn('Cloudflare', message)
+                self.assertIn(expected, message)
+                self.assertNotIn('secret-value', message)
+                self.assertNotIn('private detail', message)
 
     def test_single_film_with_gated_search_uses_only_verified_detail(self):
         url = 'https://www.javdatabase.com/movies/abc-123/'
