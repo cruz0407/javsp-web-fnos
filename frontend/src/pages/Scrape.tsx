@@ -389,7 +389,7 @@ export function ScrapeQueue({ submission, restore }: { submission?: ScanSubmissi
       {!page.items.length && !pinned ? <State title={status || search ? '没有符合条件的任务' : '暂无刮削任务'}
         detail={status || search ? '更改筛选条件后再查看。' : '提交刮削后，任务会显示在这里。'} /> : <>
         <ul className="scrape-tasks" ref={list}>
-          {pinned && <ScrapeTaskRow key={pinned.id} task={pinned} pinned
+          {pinned && <ScrapeTaskRow key={pinned.id} task={pinned} focused pinned
             checked={selected.has(pinned.id)} busy={actionBusy !== ''} onOpen={openTask}
             onToggle={toggleSelected} onAction={(id, action) => void taskAction(id, action)} onRetryImages={id => void retryImages(id)} />}
           {rows.map(task => <ScrapeTaskRow key={task.id} task={task} focused={focusTask?.id === task.id}
