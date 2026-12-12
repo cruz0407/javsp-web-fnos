@@ -161,7 +161,7 @@ function App() {
         <Route path="presets" element={<Presets canManage={session.data.role === 'admin'} />} />
         <Route path="crawlers" element={<Sources canManage={session.data.role === 'admin'} />} />
       </Route>
-      <Route path="task/:id" element={<Organize taskView />} />
+      <Route path="task/:id" element={<Organize />} />
       <Route path="discover" element={<Discover />} />
       <Route path="rankings" element={<LegacyDiscovery tab="rankings" />} />
       <Route path="subscriptions" element={<LegacyDiscovery tab="subscriptions" />} />

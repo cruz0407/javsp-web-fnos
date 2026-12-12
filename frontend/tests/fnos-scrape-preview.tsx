@@ -35,7 +35,7 @@ function Preview() {
         <Route path="/scrape" element={<Workbench canManage={canManage} />} />
         <Route path="/organize/:id?" element={<Workbench canManage={canManage} />} />
       </Route>
-      <Route path="/task/:id" element={<Organize taskView />} />
+      <Route path="/task/:id" element={<Organize />} />
     </Routes></main>
     <footer className="bottom-nav">{nav}</footer>
   </>;
