@@ -1,0 +1,7 @@
+INFO:     Started server process [26616]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:18996 (Press CTRL+C to quit)
+desktop: next workspace, log, detail/stills, stop/retry, direct submit, tabs passed
+mobile: stack order, workspace and detail overflow passed
+320: dark theme, long path, privacy and overflow passed
