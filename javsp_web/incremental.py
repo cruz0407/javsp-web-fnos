@@ -44,52 +44,64 @@ def valid_image(path):
         return False
 
 
+_SIGNATURE_SUFFIXES = VIDEO_EXTENSIONS | {'.nfo', '.jpg', '.jpeg', '.png', '.webp'}
+_GALLERY_SUFFIXES = {'.jpg', '.jpeg', '.png', '.webp'}
+
+
 class Inspector:
     def __init__(self,config=None,include_active=True,stability_seconds=15,stat_cache=None,
-                 media_records=None,legacy_records=None,candidate_records=None,candidate_identities=None):
-        self.config=config or {};self.directories={};self.nfos={};self.image_cache={};self.shared_folders={};self.include_active=include_active;self.active_paths=None;self.stability_seconds=stability_seconds
+                 media_records=None,legacy_records=None,candidate_records=None,candidate_identities=None,
+                 discovered=None,batch_index=False):
+        self.config=config or {};self.listings={};self.nfos={};self.image_cache={};self.shared_folders={};self.include_active=include_active;self.active_paths=None;self.stability_seconds=stability_seconds
         # One inspector serves every film group in a scan: directory listings,
         # stats, NFO parses, index lookups and image probes are shared instead
         # of repeated per film.
         self.stats=dict(stat_cache or {});self.writable_cache={};self.galleries={};self.stills={};self.lock=threading.RLock()
         self.media_records=media_records;self.legacy_records=legacy_records
         self.candidate_records=candidate_records;self.candidate_identities=candidate_identities or set()
+        # Discovery records already in the catalog and new ones collected for one
+        # batched insert at the end of the scan.
+        self.discovered=discovered
+        self.batch_index=batch_index
+        self._pending_index={}
+        self._index_lock=threading.Lock()
 
+    def listing(self,folder):
+        """One scandir and one stat per file, shared by listing, signature and gallery."""
+        folder=Path(folder)
+        with self.lock:
+            cached=self.listings.get(folder)
+            if cached is not None:return cached
+        paths=[];records=[]
+        with os.scandir(folder) as children:
+            for child in children:
+                try:
+                    if not child.is_file():continue
+                    stat=child.stat()
+                except OSError:
+                    continue
+                path=Path(child.path)
+                paths.append(path)
+                records.append((str(folder),child.name,stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns,
+                                path.suffix.casefold()))
+                self.stats.setdefault(path,stat)
+        with self.lock:
+            return self.listings.setdefault(folder,(paths,records))
 
-    @staticmethod
-    def directory_signature(folder):
-        extensions = VIDEO_EXTENSIONS | {'.nfo', '.jpg', '.jpeg', '.png', '.webp'}
-        entries = []
-        for directory in (folder, folder / 'extrafanart'):
+    def directory_signature(self,folder):
+        folder=Path(folder)
+        entries=[]
+        for directory in (folder,folder/'extrafanart'):
             try:
-                with os.scandir(directory) as children:
-                    for child in children:
-                        if Path(child.name).suffix.casefold() in extensions and child.is_file():
-                            stat = child.stat()
-                            entries.append((str(directory), child.name, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
+                _,records=self.listing(directory)
             except FileNotFoundError:
-                if directory == folder:
-                    raise
+                if directory==folder:raise
+                continue
+            entries.extend(record[:5] for record in records if record[5] in _SIGNATURE_SUFFIXES)
         return sorted(entries)
 
     def entries(self,folder):
-        folder=Path(folder)
-        with self.lock:
-            if folder in self.directories:return self.directories[folder]
-            entries=[]
-            # A single scandir feeds both the listing and the stat cache; DirEntry.stat
-            # reuses the directory-entry metadata instead of one remote stat per file.
-            with os.scandir(folder) as children:
-                for child in children:
-                    try:
-                        if not child.is_file():continue
-                        path=Path(child.path)
-                        entries.append(path)
-                        self.stats[path]=child.stat()
-                    except OSError:
-                        continue
-            self.directories[folder]=entries
-            return entries
+        return self.listing(folder)[0]
 
     def stat(self,path):
         """Cached stat; None means the path is known to be missing."""
@@ -188,17 +200,11 @@ class Inspector:
         folder=Path(folder)
         with self.lock:
             if folder in self.galleries:return self.galleries[folder]
-        entries=[]
         try:
-            with os.scandir(folder/'extrafanart') as children:
-                for child in children:
-                    try:
-                        if child.is_file() and Path(child.name).suffix.casefold() in {'.jpg','.jpeg','.png','.webp'}:
-                            path=Path(child.path);entries.append(path);self.stats.setdefault(path,child.stat())
-                    except OSError:
-                        continue
+            paths,_=self.listing(folder/'extrafanart')
+            entries=[path for path in paths if path.suffix.casefold() in _GALLERY_SUFFIXES]
         except OSError:
-            pass
+            entries=[]
         entries.sort(key=lambda path:(path.name.casefold(),str(path)))
         with self.lock:
             self.galleries.setdefault(folder,entries)
@@ -358,14 +364,12 @@ class Inspector:
         return 'indexed-' + hashlib.sha256(media_index.key(video).encode()).hexdigest()[:24]
 
     def index_discovery(self, decision):
-        from .task_store import catalog_discovery
-
         video = Path(decision['files'][0])
         meta = self.metadata(Path(decision['nfo']))
         root = meta['root']
         cover = decision.get('catalog_cover', '')
         film_id = self.discovery_id(video)
-        catalog_discovery({
+        item = {
             'id': film_id, 'status': 'succeeded', 'input_directory': str(video),
             'input_files': decision['files'], 'title': meta['title'], 'cover_count': int(bool(cover)),
             'fanart_count': decision['availability']['stills'],
@@ -375,7 +379,29 @@ class Inspector:
                          'producer': root.findtext('studio', ''), 'publish_date': root.findtext('premiered', ''),
                          'series': meta.get('series', '')},
                          'output': {'save_dir': str(video.parent)}},
-        })
+        }
+        if not self.batch_index:
+            from .task_store import catalog_discovery
+
+            catalog_discovery(item)
+            return
+        with self._index_lock:
+            if self.discovered is not None and item['id'] in self.discovered:
+                return
+            self._pending_index[item['id']] = item
+            if self.discovered is not None:
+                self.discovered[item['id']] = item
+
+    def flush_index(self):
+        """One transaction for every discovery record this scan collected."""
+        with self._index_lock:
+            items = list(self._pending_index.values())
+            self._pending_index.clear()
+        if not items:
+            return 0
+        from .task_store import catalog_discovery_many
+
+        return catalog_discovery_many(items)
 
     def classify_group(self, paths, *, cached=False, learn=True):
         paths = list(paths)
@@ -389,9 +415,14 @@ class Inspector:
                 existing = media_index.scan_cache(scope, signature)
                 if existing is not None:
                     if learn:
-                        from .task_store import catalog_artwork_record
+                        film_id = self.discovery_id(paths[0])
+                        if self.discovered is not None:
+                            known = self.discovered.get(film_id)
+                        else:
+                            from .task_store import catalog_artwork_record
 
-                        if catalog_artwork_record(self.discovery_id(paths[0])) is None:
+                            known = catalog_artwork_record(film_id)
+                        if known is None:
                             self.index_discovery(existing)
                     return existing
             except (OSError, sqlite3.Error):

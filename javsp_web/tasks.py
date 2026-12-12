@@ -2437,12 +2437,17 @@ def _prepare_tasks(
     if skip_scraped or review_guard:
         from . import media_index
 
+        from .task_store import catalog_artwork_records
+
         candidate_records, candidate_identities = media_index.candidates_for(unique_videos)
+        # Known discovery records in one query; new ones are written in one transaction.
+        discovered = catalog_artwork_records([Inspector.discovery_id(paths[0]) for paths in groups])
         inspector = Inspector(config_data, include_active=False, stat_cache=video_stats,
                               media_records=media_index.records_for(unique_videos),
                               legacy_records=media_index.legacy_evidence_for(unique_videos),
                               candidate_records=candidate_records,
-                              candidate_identities=candidate_identities)
+                              candidate_identities=candidate_identities,
+                              discovered=discovered, batch_index=not plan_only)
     if review_guard and not skip_scraped:
         # Forced rescans bypass incremental classification, so keep its
         # review/deferred veto here: inspect every group before any child task,
@@ -2540,6 +2545,11 @@ def _prepare_tasks(
                         if decision['state'] == 'new':
                             progress(len(video_files), f"正在准备影片任务 {len(prepared) + 1}/{len(groups)}")
                         prepared.extend(child_tasks)
+        if inspector is not None and not plan_only:
+            try:
+                inspector.flush_index()
+            except (OSError, sqlite3.Error):
+                logging.exception('影片索引批量写入失败')
         if plan_only:
             return decisions
         progress(len(video_files), f"扫描完成，正在提交 {len(prepared)} 个影片任务")

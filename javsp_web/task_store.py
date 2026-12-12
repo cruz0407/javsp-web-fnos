@@ -388,13 +388,22 @@ def repair_catalog():
 
 def catalog_discovery(item):
     """Persist a durable library record observed without a live task row."""
-    item = dict(item)
+    return catalog_discovery_many([item])
+
+
+def catalog_discovery_many(items):
+    """Persist several observed records in one transaction (one entry time lookup each)."""
+    items = [dict(item) for item in items if item and item.get('id')]
+    if not items:
+        return 0
     with connection() as db:
-        keys = film_keys(item)
-        item['added_at'] = _record_added_at(db, item, keys, observe=True)
-        db.execute('INSERT OR REPLACE INTO library_films VALUES (?, ?, ?)',
-                   (item['id'], _dump(item), _dump(item)))
+        for item in items:
+            keys = film_keys(item)
+            item['added_at'] = _record_added_at(db, item, keys, observe=True)
+            db.execute('INSERT OR REPLACE INTO library_films VALUES (?, ?, ?)',
+                       (item['id'], _dump(item), _dump(item)))
         _touch_library(db)
+    return len(items)
 
 
 def update_catalog_copy(film_id, values):
@@ -464,6 +473,22 @@ def catalog_artwork_record(film_id):
     with connection() as db:
         row = db.execute('SELECT payload FROM library_films WHERE id=?', (film_id,)).fetchone()
         return json.loads(row[0]) if row else None
+
+
+def catalog_artwork_records(film_ids):
+    """Payloads for many film ids in one query, for a scan that must not per-film."""
+    ids = list(dict.fromkeys(str(film_id) for film_id in film_ids or [] if film_id))
+    if not ids:
+        return {}
+    found = {}
+    with connection() as db:
+        for start in range(0, len(ids), 500):
+            chunk = ids[start:start + 500]
+            rows = db.execute('SELECT id, payload FROM library_films WHERE id IN ('
+                              + ','.join('?' for _ in chunk) + ')', chunk).fetchall()
+            for row in rows:
+                found[row['id']] = json.loads(row['payload'])
+    return found
 
 
 def summaries():
