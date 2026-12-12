@@ -726,7 +726,8 @@ def RunNormalMode(all_movies, backfill=None):
 
     def fetch_stills(info, directory, transaction, artwork):
         from javsp.artwork_validation import StillDuplicates, valid_artwork
-        from javsp.stills_select import rank_groups
+        from javsp.stills_select import (FILL_ADOPT, FILL_NEXT, fill_verdict, primary_selection,
+                                         rank_groups, untried_urls)
 
         if not Cfg().summarizer.extra_fanarts.enabled:
             return 0
@@ -737,14 +738,17 @@ def RunNormalMode(all_movies, backfill=None):
         groups = rank_groups(getattr(info, 'preview_pic_groups', None) or [])
         if not groups:
             groups = rank_groups([{'urls': info.preview_pics or []}])
+        # The recorded selection wins over the ranked groups so a retry scans
+        # the stills actually published last time; unfiltered crawl results do not.
+        primary, backups = primary_selection(getattr(info, 'preview_pics', None) or [], groups)
         gallery = Path(directory) / 'extrafanart'
         from_artwork = False
-        if not groups and artwork is not None and not any(
+        if not primary and artwork is not None and not any(
                 valid_artwork(path) for path in gallery.glob('*') if path.is_file()):
-            groups = [{'source': 'AVMOO', 'urls': list(artwork.urls('stills'))}]
+            primary = list(artwork.urls('stills'))
             from_artwork = True
-        history = []
-        total = 0
+        history = list(primary)
+        total = len(primary)
         done = 0
         tried = set()
         interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
@@ -777,77 +781,65 @@ def RunNormalMode(all_movies, backfill=None):
                 time.sleep(interval)
             return error if error is not None else (None if accepted else '')
 
-        def fill_missing(missing, start):
-            """Fill failed positions from later groups; skip groups with nothing new to try."""
-            for group in groups[start + 1:]:
-                attempted = failures = 0
-                for url in group['urls']:
-                    if not missing:
-                        return missing
-                    if url in tried:
-                        continue
-                    tried.add(url)
-                    attempted += 1
-                    index, failure = missing[0]
-                    result = publish(index, url)
-                    if result is None:
-                        missing.pop(0)
-                    elif result == '':
-                        continue
-                    else:
-                        failures += 1
-                        missing[0] = (index, str(result))
+        def fill_group(urls, missing):
+            started_with = done
+            attempted = failures = 0
+            used = []
+            for _, url in untried_urls(urls, tried):
                 if not missing:
-                    return missing
-                if attempted and not failures:
-                    return missing
-                # No new URL was tried (mirror group) or that group failed: try the next one.
-            if missing and artwork is not None and not from_artwork:
-                for url in artwork.urls('stills'):
-                    if not missing:
-                        return missing
-                    if url in tried:
-                        continue
-                    tried.add(url)
-                    index, failure = missing[0]
-                    result = publish(index, url)
-                    if result is None:
-                        missing.pop(0)
-                    elif result == '':
-                        continue
-                    else:
-                        missing[0] = (index, str(result))
-            return missing
-
-        selected = 0
-        missing = []
-        while selected < len(groups):
-            originals = list(groups[selected]['urls'])
-            history = list(originals)
-            total = len(originals)
-            existing = {index for index in range(total) if valid_artwork(gallery / f'{index}.png')}
-            for index in sorted(existing):
-                seen.add(gallery / f'{index}.png')
-            done = len(existing)
-            tried.update(originals)
-            missing = []
-            attempts = failures = 0
-            for index, url in enumerate(originals):
-                if index in existing:
-                    event(index, 'completed', path=str(gallery / f'{index}.png'))
+                    break
+                tried.add(url)
+                attempted += 1
+                index, failure = missing[0]
+                result = publish(index, url)
+                if result is None:
+                    missing.pop(0)
+                    used.append(url)
+                elif result == '':
                     continue
-                error = publish(index, url)
-                attempts += 1
-                if error:
+                else:
                     failures += 1
-                    missing.append((index, error))
-                elif error == '':
-                    event(index, 'duplicate')
-            if done or failures < attempts or not attempts:
-                missing = fill_missing(missing, selected)
-                break
-            # The whole group is unusable: switch to the next source without scanning the rest.
-            selected += 1
+                    missing[0] = (index, str(result))
+            return fill_verdict(missing, attempted, failures, started_with, used), used
+
+        def fill_missing(missing):
+            """Fill failed positions from later groups; skip groups with nothing new to try."""
+            for urls in [group['urls'] for group in backups]:
+                verdict, used = fill_group(urls, missing)
+                if verdict == FILL_ADOPT:
+                    return [], used
+                if verdict != FILL_NEXT:
+                    return missing, None
+            if missing and artwork is not None and not from_artwork:
+                verdict, used = fill_group(list(artwork.urls('stills')), missing)
+                if verdict == FILL_ADOPT:
+                    return [], used
+            return missing, None
+
+        existing = {index for index in range(total) if valid_artwork(gallery / f'{index}.png')}
+        for index in sorted(existing):
+            seen.add(gallery / f'{index}.png')
+        done = len(existing)
+        for index in sorted(existing):
+            event(index, 'completed', path=str(gallery / f'{index}.png'))
+        fresh = {index for index, _ in untried_urls(primary, tried)}
+        tried.update(primary)
+        missing = []
+        for index, url in enumerate(primary):
+            if index in existing or index not in fresh:
+                continue
+            error = publish(index, url)
+            if error:
+                missing.append((index, error))
+            elif error == '':
+                event(index, 'duplicate')
+        missing, adopted = fill_missing(missing)
+        if adopted is not None:
+            # The first group produced nothing usable: the fallback group is what
+            # this movie actually publishes, so its size replaces the candidate size.
+            history = list(adopted)
+            total = done = len(history)
+            progress_event('images', done=done, total=total, kind='fanart')
         for index, failure in missing:
             event(index, 'failed', error=failure)
         info.preview_pics = history
