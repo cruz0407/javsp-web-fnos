@@ -2447,7 +2447,8 @@ def _prepare_tasks(
                               legacy_records=media_index.legacy_evidence_for(unique_videos),
                               candidate_records=candidate_records,
                               candidate_identities=candidate_identities,
-                              discovered=discovered, batch_index=not plan_only)
+                              discovered=discovered, batch_index=not plan_only,
+                              batch_validations=not plan_only)
     if review_guard and not skip_scraped:
         # Forced rescans bypass incremental classification, so keep its
         # review/deferred veto here: inspect every group before any child task,
@@ -2548,6 +2549,7 @@ def _prepare_tasks(
         if inspector is not None and not plan_only:
             try:
                 inspector.flush_index()
+                inspector.flush_validations()
             except (OSError, sqlite3.Error):
                 logging.exception('影片索引批量写入失败')
         if plan_only:
