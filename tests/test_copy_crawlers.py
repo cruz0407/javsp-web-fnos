@@ -30,6 +30,10 @@ class CopyCrawlerCatalogTests(unittest.TestCase):
             'javlibfix': self.root / 'javlibfix.py',
             'fanza': self.root / 'fanza.py',
         }
+        for name, path in self.built_ins.items():
+            body = 'def parse_data(movie):\n    movie.plot = "内置简介"\n' if name in {'jav321fix', 'fanza'} \
+                else 'def parse_data(movie):\n    movie.title = "内置标题"\n'
+            path.write_text(body, encoding='utf-8')
 
     def test_legacy_defaults_and_saved_order(self):
         self.assertEqual(copy_crawlers.resolve_copy_crawlers(None), ['dmm', 'jav321'])
@@ -54,7 +58,10 @@ class CopyCrawlerCatalogTests(unittest.TestCase):
         self.assertFalse(by_name['javlibfix']['copy_capable'])
 
     def test_endpoint_shares_the_same_catalog_for_all_signed_in_users(self):
+        from javsp_web import storage
+
         with patch.object(server, 'CUSTOM_CRAWLERS_DIR', self.custom), \
+             patch.object(storage, 'CRAWLER_SETTINGS_FILE', self.root / 'crawler-settings.json'), \
              patch.object(server, '_built_in_crawler_paths', return_value=self.built_ins), \
              patch.object(server, 'get_disabled_built_in_crawlers', return_value={'airavfix'}):
             app = FastAPI()

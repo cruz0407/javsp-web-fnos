@@ -40,6 +40,27 @@ def _ensure_vendor_path() -> Path:
     return vendor
 
 
+def _apply_source_choice(source: str) -> None:
+    """Probe the same built-in/custom version that a task would load."""
+    try:
+        from javsp_web import storage
+        from javsp_web.crawler_resolution import (decisions_from_settings,
+                                                 ensure_same_name_decisions,
+                                                 source_choice_map)
+        from javsp_web.crawler_sources import built_in_paths, custom_paths
+        from javsp_web.storage import VENDOR_DIR
+
+        built_ins = built_in_paths(VENDOR_DIR / 'javsp' / 'web')
+        custom = custom_paths(storage.CUSTOM_CRAWLERS_DIR)
+        disabled = storage.get_disabled_built_in_crawlers()
+        ensure_same_name_decisions(built_ins, custom, disabled, in_use={source})
+        choices = source_choice_map([source], built_ins, custom, disabled,
+                                    decisions=decisions_from_settings(), in_use={source})
+        os.environ['JAVSP_WEB_SOURCE_CHOICES'] = json.dumps(choices, ensure_ascii=False, sort_keys=True)
+    except Exception:  # noqa: BLE001 - probe keeps its legacy loader on resolution failure
+        pass
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument('-c', '--config')
@@ -52,6 +73,7 @@ def main() -> None:
     sample = (args.sample or SAMPLE_BY_SOURCE.get(source, DEFAULT_SAMPLE)).strip()
     budget = float(args.deadline or args.timeout or 20.0)
     _ensure_vendor_path()
+    _apply_source_choice(source)
 
     started = time.monotonic()
     status = 'other'

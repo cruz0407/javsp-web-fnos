@@ -106,7 +106,7 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
     import os as _os
     from copy import deepcopy
     from javsp.network_budget import network_deadline
-    from javsp.crawler_sources import crawler_site, custom_directory, custom_paths
+    from javsp.crawler_sources import crawler_module_name, crawler_site, custom_directory, custom_paths
     from javsp.progress import EventScope
 
     timeout = Cfg().network.retry * Cfg().network.timeout.total_seconds()
@@ -252,7 +252,7 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
         except (OSError, TypeError, ValueError):
             pass
     for mod_partial, info in all_info.items():
-        mod = mod_partial if mod_partial in custom else f'javsp.web.{mod_partial}'
+        mod = crawler_module_name(mod_partial, custom)
         if mod_partial in skip_sources:
             progress_event('crawler', name=mod, status='skipped',
                            reason=str(skip_reasons.get(mod_partial)

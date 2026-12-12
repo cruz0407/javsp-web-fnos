@@ -70,6 +70,35 @@ class LogTests(unittest.TestCase):
         self.assertEqual(progress['crawler_details']['mgstage']['reason'],'HTTP 403: access denied')
         self.assertEqual(progress['crawler_details']['javdb']['title'],'source title')
 
+    def test_copy_attempts_keep_order_and_distinguish_empty_from_failures(self):
+        from javsp_web.tasks import _progress_from_logs
+        lines = [event('copy', status='failed', error='全部失败', attempts=[
+            {'source': 'dmm', 'label': 'DMM/FANZA', 'status': 'skipped', 'result': 'not_found', 'reason': '未找到'},
+            {'source': 'jav321', 'label': 'Jav321', 'status': 'skipped', 'result': 'empty_plot', 'reason': '同片无简介'},
+            {'source': 'airavfix', 'label': 'AirAV', 'status': 'skipped', 'result': 'blocked', 'reason': '403'},
+        ])]
+        copy = _progress_from_logs(lines)['copy']
+        self.assertEqual([item['source'] for item in copy['attempts']], ['dmm', 'jav321', 'airavfix'])
+        self.assertEqual(copy['attempt_summary']['kind'], 'mixed_failure')
+        self.assertEqual(copy['attempt_summary']['empty_sources'], ['dmm', 'jav321'])
+        self.assertEqual(copy['attempt_summary']['failed_sources'], ['airavfix'])
+
+    def test_all_empty_copy_attempts_are_not_reported_as_request_failures(self):
+        from javsp_web.tasks import _progress_from_logs
+        copy = _progress_from_logs([event('copy', status='failed', attempts=[
+            {'source': 'dmm', 'status': 'skipped', 'result': 'not_found'},
+            {'source': 'jav321', 'status': 'skipped', 'result': 'empty_plot'},
+        ])])['copy']
+        self.assertEqual(copy['attempt_summary']['kind'], 'all_empty')
+        self.assertEqual(copy['attempt_summary']['failed'], 0)
+
+    def test_legacy_copy_event_without_attempt_result_still_renders(self):
+        from javsp_web.tasks import _progress_from_logs
+        copy = _progress_from_logs([event('copy', status='success', plot='ok', attempts=[
+            {'source': 'dmm', 'status': 'success'}])])['copy']
+        self.assertEqual(copy['attempt_summary']['kind'], 'success')
+        self.assertIsNone(_progress_from_logs([])['copy']['attempt_summary'])
+
     def test_metadata_progress_keeps_series_and_raw_actor_values(self):
         from javsp_web.tasks import _progress_from_logs
         progress = _progress_from_logs([

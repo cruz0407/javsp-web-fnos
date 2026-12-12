@@ -14,10 +14,11 @@ base_encode = 'euc-jp'
 
 def get_movie_title(html):
     container = html.xpath("//h1")
-    if len(container) > 0:
-        container = container[0]
-    title = container.text
-    
+    if not container:
+        raise WebsiteError('gyutto: 页面缺少标题，可能是错误页')
+    title = ' '.join(''.join(container[0].itertext()).split())
+    if not title:
+        raise WebsiteError('gyutto: 页面标题为空，可能是错误页')
     return title
 
 def get_movie_img(html, index = 1):
@@ -42,36 +43,55 @@ def parse_data(movie: MovieInfo):
     # 抓取网页
     url = f'{base_url}/i/item{gyutto_id}?select_uaflag=1'
     r = request_get(url, delay_raise=True)
+    if r.status_code in (401, 403, 429):
+        raise SiteBlocked('Gyutto 拒绝请求，请检查访问地区或稍后重试')
     if r.status_code == 404:
         raise MovieNotFoundError(__name__, movie.dvdid)
+    if r.status_code >= 500:
+        raise WebsiteError(f'gyutto: 服务暂时不可用（HTTP {r.status_code}）')
     html = resp2html(r, base_encode)
     container = html.xpath("//dl[@class='BasicInfo clearfix']")
+    if not container:
+        raise WebsiteError('gyutto: 页面缺少详情信息，可能是错误页或站点改版')
+    title = get_movie_title(html)
 
+    producer = genre = publish_date = None
     for row in container:
         key = row.xpath(".//dt/text()")
-        if key[0] == "サークル":
-            producer = ''.join(row.xpath(".//dd/a/text()"))
-        elif key[0] == "ジャンル":
-            genre = row.xpath(".//dd/a/text()")
-        elif key[0] == "配信開始日":
-            date = row.xpath(".//dd/text()")
-            date_str = ''.join(date)
-            date_time = time.strptime(date_str, "%Y年%m月%d日")
-            publish_date = time.strftime("%Y-%m-%d", date_time)
+        if not key:
+            continue
+        label = str(key[0]).strip()
+        if label == "サークル":
+            names = row.xpath(".//dd/a/text()")
+            producer = ''.join(str(name).strip() for name in names) or None
+        elif label == "ジャンル":
+            genre = [str(name).strip() for name in row.xpath(".//dd/a/text()") if str(name).strip()]
+        elif label == "配信開始日":
+            date_str = ''.join(str(value).strip() for value in row.xpath(".//dd/text()"))
+            if date_str:
+                try:
+                    publish_date = time.strftime("%Y-%m-%d", time.strptime(date_str, "%Y年%m月%d日"))
+                except ValueError:
+                    logger.warning('gyutto: 无法解析发行日期 %r', date_str)
 
-    plot = html.xpath("//div[@class='unit_DetailLead']/p/text()")[0]
-    
-    movie.title = get_movie_title(html)
-    movie.cover = get_movie_img(html, 0)
-    movie.preview_pics = get_movie_img(html)
+    plot_nodes = html.xpath("//div[@class='unit_DetailLead']/p/text()")
+    plot = str(plot_nodes[0]).strip() if plot_nodes else ''
+    cover = get_movie_img(html, 0)
+    previews = get_movie_img(html)
+
+    movie.title = title
+    movie.cover = cover
+    movie.preview_pics = previews
     movie.dvdid = id_uc
     movie.url = url
-    movie.producer = producer
-    # movie.actress = actress
-    # movie.duration = duration
-    movie.publish_date = publish_date
-    movie.genre = genre
-    movie.plot = plot
+    if producer:
+        movie.producer = producer
+    if genre:
+        movie.genre = genre
+    if publish_date:
+        movie.publish_date = publish_date
+    if plot:
+        movie.plot = plot
 
 if __name__ == "__main__":
     import pretty_errors

@@ -27,10 +27,13 @@ JAV321_SEARCH_URL = "https://www.jav321.com/search"
 JAV321_HEADERS = {"User-Agent": "JavSP-Web/1.0 (jav321 plot fallback)",
                   "Accept-Language": "ja,en;q=0.8"}
 # jav321 keeps the description in a later col-md-12 row, after the video player.
+# The player script also sits in a col-md-12 row, so exclude ad/player scripts and
+# read nested text rather than direct text only.
 JAV321_PLOT = (
-    "(//div[contains(concat(' ', normalize-space(@class), ' '), ' panel-body ')][1]"
+    "((//div[contains(concat(' ', normalize-space(@class), ' '), ' panel-body ')])[1]"
     "//div[contains(concat(' ', normalize-space(@class), ' '), ' col-md-12 ')]"
-    "[normalize-space(text())!=''])[last()]"
+    "[not(contains(string(.), 'adsbyjuicy'))][not(descendant::script)][not(descendant::video)]"
+    "[normalize-space(.)!=''])[last()]"
 )
 
 DETAIL_QUERY = (
@@ -59,6 +62,14 @@ TRANSLATION_FAILED = "简介翻译失败，已保留日文原文。"
 NO_SOURCE = "预设未选择任何文案爬虫，未抓取简介。"
 EMPTY_PLOT = "未返回简介"
 WRONG_CODE = "返回的番号与目标不一致"
+JAV321_NOT_FOUND = "Jav321 未收录这个番号。"
+JAV321_NO_PLOT = "Jav321 的同片详情没有简介。"
+JAV321_WRONG_CODE = "Jav321 返回的番号与目标不一致。"
+JAV321_TIMEOUT = "Jav321 请求超时，请检查网络或代理后重试。"
+JAV321_BLOCKED = "Jav321 暂时拒绝访问或要求人工验证，请稍后重试。"
+JAV321_UNAVAILABLE = "Jav321 服务暂时不可用，请稍后重试。"
+JAV321_PARSE = "Jav321 返回的页面无法解析，请稍后重试。"
+JAV321_NETWORK = "无法连接 Jav321，请检查网络或代理后重试。"
 
 _CODE = re.compile(r"^(\d{1,4})?([A-Z][A-Z0-9]{1,19})-(\d{1,8}|S\d{2,3}|\d{2,5}Z)$", re.ASCII)
 _DURATION = re.compile(r"^P(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)$", re.I)
@@ -67,9 +78,12 @@ _DURATION = re.compile(r"^P(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)$", r
 class CopyError(ValueError):
     """A safe message the browser may show without upstream details."""
 
-    def __init__(self, message: str, attempts: list[dict] | None = None) -> None:
+    def __init__(self, message: str, attempts: list[dict] | None = None,
+                 status: str = "failed", reason: str = "") -> None:
         super().__init__(message)
         self.attempts = list(attempts or [])
+        self.status = status
+        self.reason = reason or message
 
 
 class CopyResult(dict):
@@ -99,12 +113,46 @@ def _guessed_cid(code: str) -> str:
     return f"{digits}{letters.lower()}{int(number):05d}{suffix.lower()}"
 
 
+def _exception_status(exc: BaseException) -> str:
+    if isinstance(exc, requests.Timeout):
+        return "timeout"
+    if isinstance(exc, requests.RequestException):
+        return "network_error"
+    name = type(exc).__name__
+    if name in {"TimeoutError", "ReadTimeout", "ConnectTimeout"}:
+        return "timeout"
+    if name in {"SiteBlocked", "SitePermissionError", "CredentialError"}:
+        return "blocked" if name != "CredentialError" else "manual_verification"
+    if name == "MovieNotFoundError":
+        return "not_found"
+    if name == "WebsiteError":
+        return "parse_error"
+    return "failed"
+
+
 def _same_code(left: str, right: str) -> bool:
     first, second = _parts(left), _parts(right)
     if not first or not second:
         return normalize_code(left) == normalize_code(right)
     return (first[0] == second[0] and first[1] == second[1]
             and int(first[2]) == int(second[2]) and first[3] == second[3])
+
+
+def _same_film(left: str, right: str) -> bool:
+    """Same series+episode even when one side omits a numeric maker prefix.
+
+    ``300MIUM-1457`` and jav321's ``MIUM-1457`` are the same film, while
+    ``300MIUM-1437`` must not match ``300MIUM-1436``.
+    """
+    left = normalize_code(left) or str(left or "").strip().upper()
+    right = normalize_code(right) or str(right or "").strip().upper()
+    if _same_code(left, right):
+        return True
+    first, second = _parts(left), _parts(right)
+    if not first or not second:
+        return normalize_code(left) == normalize_code(right)
+    return (not first[0] or not second[0]) and (
+        first[1] == second[1] and int(first[2]) == int(second[2]) and first[3] == second[3])
 
 
 def _cid_matches(code: str, cid) -> bool:
@@ -323,41 +371,89 @@ def _dmm_copy(normalized: str, network: dict) -> dict:
 
 
 def _jav321_plot(code: str, network: dict) -> dict | None:
-    """Return jav321's Japanese description only when its 品番 matches exactly."""
+    """Return jav321's description, classifying every failure separately.
+
+    Timeout, HTTP status, challenge/login, parse errors, not-found, a different
+    film and a matching film without a plot are distinct statuses.  They are
+    raised as ``CopyError`` so the chain records them, then continues with the
+    next source without hiding the earlier attempts.
+    """
     try:
         response = requests.post(
             JAV321_SEARCH_URL, data={"sn": code}, headers=JAV321_HEADERS,
             proxies=_proxies(network), timeout=_timeout(network), allow_redirects=True,
         )
-        if response.status_code != 200:
-            return None
+    except requests.Timeout as exc:
+        raise CopyError(JAV321_TIMEOUT, status="timeout") from exc
+    except requests.RequestException as exc:
+        raise CopyError(JAV321_NETWORK, status="network_error") from exc
+    status = int(getattr(response, "status_code", 0) or 0)
+    if status in (404, 410):
+        raise CopyError(JAV321_NOT_FOUND, status="not_found")
+    if status in (401, 403, 429):
+        raise CopyError(JAV321_BLOCKED, status="blocked")
+    if status >= 500:
+        raise CopyError(JAV321_UNAVAILABLE, status="unavailable")
+    if status != 200:
+        raise CopyError(JAV321_PARSE, status="http_error", reason=f"HTTP {status}")
+    try:
         from lxml import html as lxml_html
 
         document = lxml_html.fromstring(response.content)
+    except Exception as exc:
+        raise CopyError(JAV321_PARSE, status="parse_error") from exc
+    try:
         number = document.xpath(
             "string((//b[normalize-space(.)='品番']/following-sibling::text())[1])"
         ).strip().lstrip(':：').strip()
-        if normalize_code(number) != code:
-            return None
+        if not number:
+            raise CopyError(JAV321_PARSE, status="parse_error", reason="未找到详情品番，可能是错误页")
+        if not _same_film(number, code):
+            raise CopyError(JAV321_WRONG_CODE, status="wrong_code")
         nodes = document.xpath(JAV321_PLOT)
         plot = _clean_text(' '.join(' '.join(nodes[0].itertext()).split())) if nodes else ''
         if not plot:
-            return None
-        return {
-            "code": code,
-            "source": "jav321",
-            "source_url": str(response.url or ""),
-            "original": {"plot": plot},
-        }
-    except Exception:
-        # A missing/blocked fallback must not hide the original DMM outcome.
-        return None
+            raise CopyError(JAV321_NO_PLOT, status="empty_plot")
+    except CopyError:
+        raise
+    except Exception as exc:
+        raise CopyError(JAV321_PARSE, status="parse_error") from exc
+    return {
+        "code": code,
+        "source": "jav321",
+        "source_url": str(response.url or ""),
+        "original": {"plot": plot},
+    }
+
+
+def _dmm_status(message: str) -> str:
+    if message == MISSING_PLOT:
+        return "missing_plot"
+    if message == NOT_FOUND:
+        return "not_found"
+    if message == TIMEOUT:
+        return "timeout"
+    if message == BLOCKED:
+        return "blocked"
+    if message == UNAVAILABLE:
+        return "unavailable"
+    if message == PARSE:
+        return "parse_error"
+    if message == NETWORK:
+        return "network_error"
+    return "failed"
+
+
+def _source_error_status(name: str, exc: CopyError) -> str:
+    if name == "dmm":
+        return _dmm_status(str(exc))
+    return str(getattr(exc, "status", "") or "failed")
 
 
 def _crawler_copy(name: str, code: str, network: dict, config: dict | None) -> dict:
     """Run one registered crawler's own parser and keep only a matching plot."""
-    from javsp.crawler_sources import load_crawler
-
+    from .crawler_resolution import (CrawlerUnavailable, decisions_from_settings,
+                                     load_effective_crawler)
     from .crawler_sources import RETIRED_CRAWLERS, built_in_paths, custom_paths
     from .storage import CUSTOM_CRAWLERS_DIR, VENDOR_DIR, get_disabled_built_in_crawlers
 
@@ -367,12 +463,12 @@ def _crawler_copy(name: str, code: str, network: dict, config: dict | None) -> d
     custom = custom_paths(CUSTOM_CRAWLERS_DIR)
     built_in = built_in_paths(VENDOR_DIR / "javsp" / "web")
     if name not in custom and name not in built_in:
-        raise CopyError(f"来源 {name} 未注册或文件缺失")
-    if name in built_in and name not in custom and name in get_disabled_built_in_crawlers():
-        raise CopyError(f"来源 {name} 已在资料来源中停用")
+        raise CopyError(f"来源 {name} 未注册或文件缺失", status="unavailable")
     try:
         with _scoped_crawler_config(config):
-            module = load_crawler(name, custom.get(name))
+            module = load_effective_crawler(
+                name, built_in, custom, get_disabled_built_in_crawlers(),
+                decision=decisions_from_settings().get(name), in_use=True)
             request = getattr(module, "request", None)
             if request is not None:
                 request.proxies = _proxies(network)
@@ -387,6 +483,8 @@ def _crawler_copy(name: str, code: str, network: dict, config: dict | None) -> d
             module.parse_data(movie)
     except CopyError:
         raise
+    except CrawlerUnavailable as exc:
+        raise CopyError(str(exc), status="unavailable") from exc
     except Exception as exc:
         try:
             from javsp.web.health import sanitize_reason
@@ -394,18 +492,22 @@ def _crawler_copy(name: str, code: str, network: dict, config: dict | None) -> d
             reason = sanitize_reason(f"{type(exc).__name__}: {exc}") or type(exc).__name__
         except Exception:
             reason = type(exc).__name__
-        raise CopyError(f"来源 {name} 抓取失败：{reason}") from exc
+        raise CopyError(f"来源 {name} 抓取失败：{reason}", status=_exception_status(exc)) from exc
     returned = normalize_code(str(getattr(movie, "dvdid", "") or ""))
-    if returned and not _same_code(returned, code):
-        raise CopyError(f"来源 {name} {WRONG_CODE}")
+    if returned and not _same_film(returned, code):
+        raise CopyError(f"来源 {name} {WRONG_CODE}", status="wrong_code")
     plot = _clean_text(getattr(movie, "plot", None))
     if not plot:
-        raise CopyError(f"来源 {name} {EMPTY_PLOT}")
+        raise CopyError(f"来源 {name} {EMPTY_PLOT}", status="empty_plot")
     return {
         "code": code,
         "source": name,
         "source_url": str(getattr(movie, "url", "") or ""),
         "original": {"plot": plot},
+        "source_version": {
+            "choice": str(getattr(module, "__javsp_source_choice__", "") or ""),
+            "short_sha256": str(getattr(module, "__javsp_source_sha256__", "") or "")[:12],
+        },
     }
 
 
@@ -415,6 +517,33 @@ def _source_config(crawlers: list[str], preset_id: str, config: dict | None) -> 
     if not any(name not in ("dmm", "jav321") for name in crawlers):
         return None
     return _copy_config(preset_id)
+
+
+def _source_version(name: str) -> dict:
+    if name in ("dmm", "jav321"):
+        return {"choice": "legacy", "short_sha256": ""}
+    try:
+        from .crawler_resolution import decisions_from_settings, resolve_source
+        from .crawler_sources import built_in_paths, custom_paths
+        from .storage import CUSTOM_CRAWLERS_DIR, VENDOR_DIR, get_disabled_built_in_crawlers
+
+        resolution = resolve_source(
+            name, built_in_paths(VENDOR_DIR / "javsp" / "web"), custom_paths(CUSTOM_CRAWLERS_DIR),
+            get_disabled_built_in_crawlers(),
+            decision=decisions_from_settings().get(name), in_use=True)
+        version = resolution["built_in"] if resolution["choice"] == "built_in" else resolution["custom"]
+        return {"choice": resolution["choice"], "short_sha256": version.get("short_sha256", "")}
+    except Exception:  # noqa: BLE001 - the attempt log must survive a bad settings file
+        return {}
+
+
+def _attempt_row(source: str, label: str, result: str, reason: str,
+                 status: str = "skipped", version: dict | None = None) -> dict:
+    from .copy_crawlers import attempt_suggestion
+
+    return {"source": source, "label": label, "status": status, "result": result,
+            "reason": reason, "suggestion": attempt_suggestion(result),
+            "version": version or _source_version(source)}
 
 
 def fetch_copy(code: str, preset_id: str = "default", network: dict | None = None,
@@ -448,23 +577,27 @@ def fetch_copy(code: str, preset_id: str = "default", network: dict | None = Non
             elif name == "jav321":
                 fetched = _jav321_plot(normalized, network)
                 if fetched is None:
-                    attempts.append({"source": name, "label": label, "status": "skipped",
-                                     "reason": "未命中或不可用"})
+                    attempts.append(_attempt_row(name, label, "not_found", "未命中或不可用"))
                     errors.append(NOT_FOUND)
                     continue
             else:
                 fetched = _crawler_copy(name, normalized, network, config)
         except CopyError as exc:
             reason = str(exc)
-            errors.append(reason)
-            attempts.append({"source": name, "label": label, "status": "skipped", "reason": reason})
+            result = _source_error_status(name, exc)
+            # jav321 keeps the original DMM outcome as the final chain error;
+            # its classified reason survives on the attempt row.
+            errors.append(NOT_FOUND if name == "jav321" and result in {
+                "not_found", "empty_plot", "wrong_code", "missing_plot"} else reason)
+            attempts.append(_attempt_row(name, label, result, reason))
             continue
         except Exception as exc:  # noqa: BLE001 - one source must not stop the chain
             reason = type(exc).__name__
             errors.append(reason)
-            attempts.append({"source": name, "label": label, "status": "skipped", "reason": reason})
+            attempts.append(_attempt_row(name, label, _exception_status(exc), reason))
             continue
-        attempts.append({"source": name, "label": label, "status": "success", "reason": ""})
+        attempts.append(_attempt_row(name, label, "success", "", status="success",
+                                     version=fetched.get("source_version")))
         return CopyResult(fetched, attempts=attempts)
     preferred = next((error for error in errors if error not in (NOT_FOUND, MISSING_PLOT)),
                      errors[0] if errors else NOT_FOUND)
@@ -472,10 +605,13 @@ def fetch_copy(code: str, preset_id: str = "default", network: dict | None = Non
 
 
 def _failed_result(error: str, attempts: list[dict] | None = None) -> dict:
+    from .copy_crawlers import summarize_attempts
+
     result = {"status": "failed", "source": "", "source_url": "", "plot": "",
               "translated": False, "error": error}
     if attempts:
         result["attempts"] = attempts
+        result["attempt_summary"] = summarize_attempts(attempts)
     return result
 
 
@@ -520,10 +656,14 @@ def apply_to_info(info, code: str, network: dict | None = None, translate: bool 
         "plot": str(original.get("plot") or "").strip(),
         "translated": False,
         "error": "",
+        "source_version": fetched.get("source_version") or {},
     }
     attempts = getattr(fetched, "attempts", None)
     if attempts:
+        from .copy_crawlers import summarize_attempts
+
         result["attempts"] = attempts
+        result["attempt_summary"] = summarize_attempts(attempts)
     if not translate:
         return result
     if not applied:

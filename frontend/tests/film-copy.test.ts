@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { copySavePayload, copySavedMessage, copySelection, copySourceLabel, previewCopy, translationErrorNeedsAiSettings, type CopyPreview } from '../src/features/film/film-copy.ts';
+import { copyAttemptLabel, copyAttemptSummary, copySavePayload, copySavedMessage, copySelection, copySourceLabel, previewCopy, translationErrorNeedsAiSettings, type CopyPreview } from '../src/features/film/film-copy.ts';
 
 const preview: CopyPreview = {
   code: 'TEST-001', source: 'dmm', source_url: 'https://video.dmm.co.jp/av/content/?id=test00001',
@@ -53,4 +53,19 @@ void test('AI configuration failures get the settings hint while other translati
   assert.equal(translationErrorNeedsAiSettings('未启用 AI 刮削。请在系统设置中开启'), true);
   assert.equal(translationErrorNeedsAiSettings('模型请求失败（HTTP 401）：API 密钥无效'), true);
   assert.equal(translationErrorNeedsAiSettings('译文改动了演员名或番号，未保存'), false);
+});
+
+void test('film copy attempts and summaries expose order and classified results', () => {
+  const withAttempts: CopyPreview = {
+    ...preview,
+    attempts: [
+      { source: 'dmm', label: 'DMM/FANZA', status: 'skipped', result: 'not_found', reason: '未找到' },
+      { source: 'jav321', label: 'Jav321', status: 'success', result: 'success' },
+    ],
+    attempt_summary: { kind: 'success', total: 2, success: 1, success_source: 'jav321' },
+  };
+  assert.equal(copyAttemptLabel(withAttempts.attempts![0]), '未收录');
+  assert.equal(copyAttemptLabel(withAttempts.attempts![1]), '已采用');
+  assert.match(copyAttemptSummary(withAttempts), /jav321/);
+  assert.match(copyAttemptSummary({ ...withAttempts, attempt_summary: { kind: 'all_empty', total: 2, failed: 0 } }), /渠道故障/);
 });

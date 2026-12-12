@@ -18,6 +18,7 @@ import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from collections import deque
+from typing import Iterable
 from html import unescape
 from itertools import chain
 from urllib.parse import parse_qs, quote_plus, urljoin, urlparse
@@ -110,6 +111,7 @@ _processes: dict[str, subprocess.Popen] = {}
 _logs: dict[str, list[str]] = {}
 _deleted_tasks: set[str] = set()
 _cancelled_tasks: set[str] = set()
+_recovered_once: set[str] = set()
 _google_captcha_sessions: dict[str, dict] = {}
 _google_captcha_sessions_lock = threading.RLock()
 _google_browser_session_lock = threading.Lock()
@@ -343,7 +345,8 @@ def _progress_from_logs(lines: list[str]) -> dict:
     image_sources: dict[str, object] = {}
     output: dict[str, str] = {}
     copy_progress = {"status": "disabled", "source": "", "source_url": "",
-                     "plot": "", "translated": False, "error": "", "attempts": []}
+                     "plot": "", "translated": False, "error": "", "source_version": {},
+                     "attempts": [], "attempt_summary": None}
     live_images = False
     for line in lines:
         event_marker = line.find("JAVSP_PROGRESS ")
@@ -394,9 +397,14 @@ def _progress_from_logs(lines: list[str]) -> dict:
                     crawlers[crawler_name] = status_labels.get(event.get("status"), "抓取中")
                 crawler_details[crawler_name] = {key: value for key, value in event.items() if key in {"status", "dvdid", "title", "url", "reason", "attempt", "total"} and value not in (None, "")}
             elif stage == "copy":
-                for key in ("status", "source", "source_url", "plot", "translated", "error", "attempts"):
+                for key in ("status", "source", "source_url", "plot", "translated", "error",
+                            "source_version", "attempts", "attempt_summary"):
                     if key in event:
                         copy_progress[key] = event[key]
+                if isinstance(copy_progress.get("attempts"), list):
+                    from .copy_crawlers import summarize_attempts
+
+                    copy_progress["attempt_summary"] = summarize_attempts(copy_progress["attempts"])
             elif stage == "metadata":
                 metadata = {key: value for key, value in event.items() if key in {"dvdid", "title", "actress", "director", "producer", "publisher", "publish_date", "series", "field_sources", "plot", "score", "duration", "genre"} and value not in (None, "", [])}
             elif stage == "image_sources":
@@ -1908,6 +1916,31 @@ def _copy_source_summary(config_data: dict) -> str:
     return ' → '.join(source_label(name) for name in names)
 
 
+def _crawler_choice_env(config_data: dict, extra_names: Iterable[str] = ()) -> dict[str, str]:
+    """Resolve same-name versions once for the worker process."""
+    from .crawler_resolution import (decisions_from_settings, ensure_same_name_decisions,
+                                     source_choice_map)
+    from .crawler_sources import built_in_paths, custom_paths
+    from .storage import CUSTOM_CRAWLERS_DIR, VENDOR_DIR, get_disabled_built_in_crawlers
+
+    built_ins = built_in_paths(VENDOR_DIR / 'javsp' / 'web')
+    custom = custom_paths(CUSTOM_CRAWLERS_DIR)
+    disabled = get_disabled_built_in_crawlers()
+    names = list(_copy_crawler_names(config_data))
+    selection = (config_data.get('crawler') or {}).get('selection')
+    if isinstance(selection, dict):
+        names.extend(str(value).strip() for values in selection.values() if isinstance(values, list)
+                     for value in values if str(value).strip())
+    names.extend(str(name).strip() for name in extra_names if str(name).strip())
+    from .crawler_sources import RETIRED_CRAWLERS
+
+    names = [RETIRED_CRAWLERS.get(name, name) for name in names]
+    in_use = set(names)
+    ensure_same_name_decisions(built_ins, custom, disabled, in_use=in_use)
+    return source_choice_map(names, built_ins, custom, disabled,
+                             decisions=decisions_from_settings(), in_use=in_use)
+
+
 def _smart_plan_fields(decision: dict, config_data: dict) -> dict:
     """Describe every local gap and the action the smart scan will take."""
     from .incremental import GAP_LABELS
@@ -2358,12 +2391,15 @@ def _prepare_tasks(
 
 
 def _log_copy_attempts(logs: list[str], attempts: list[dict]) -> None:
+    from .copy_crawlers import attempt_result, attempt_status_label
+
     for attempt in attempts:
         label = str(attempt.get('label') or attempt.get('source') or '')
         if attempt.get('status') == 'success':
             logs.append(f'文案来源已采用：{label}')
         else:
-            logs.append(f'文案来源已跳过：{label}：{attempt.get("reason") or "未命中"}')
+            outcome = attempt_status_label(attempt_result(attempt))
+            logs.append(f'文案来源已跳过：{label}：{outcome}（{attempt.get("reason") or "未命中"}）')
 
 
 def _run_copy_task(task: dict) -> None:
@@ -2419,10 +2455,13 @@ def _run_copy_task(task: dict) -> None:
             logs.append(message)
             task.update(status='failed', error=message, finished_at=now_iso())
             return
+        from .copy_crawlers import summarize_attempts
+
         event('copy', status=copy_status, source=str(fetched.get('source') or 'dmm'),
               source_url=str(fetched.get('source_url') or ''), plot=original,
               translated=copy_status == 'translated', error=copy_error, translation_engine=used,
-              attempts=attempts)
+              source_version=fetched.get('source_version') or {},
+              attempts=attempts, attempt_summary=summarize_attempts(attempts))
         title = str(task.get('title') or '')
         try:
             root = ET.parse(nfo_path).getroot()
@@ -2447,11 +2486,15 @@ def _run_copy_task(task: dict) -> None:
         task.update(status='succeeded', error=None, finished_at=now_iso(), nfo_path=nfo_path)
         _notify_fnos_after_scrape(task)
     except movie_copy.CopyError as exc:
+        from .copy_crawlers import summarize_attempts
+
         attempts = getattr(exc, 'attempts', None) or []
         _log_copy_attempts(logs, attempts)
-        event('copy', status='failed', error=str(exc), attempts=attempts)
+        summary = summarize_attempts(attempts)
+        event('copy', status='failed', error=str(exc), attempts=attempts, attempt_summary=summary)
         logs.append('补抓简介失败：' + str(exc))
-        task.update(status='failed', error=str(exc), finished_at=now_iso())
+        task.update(status='failed', error=str(exc), finished_at=now_iso(),
+                    copy_attempt_summary=summary)
     except Exception as exc:
         logging.exception('补抓简介失败')
         message = '补抓简介失败，请查看服务日志'
@@ -2608,6 +2651,13 @@ def _run_task(task: dict) -> None:
     env["JAVSP_WEB_DATA_DIR"] = str(DATA_DIR.resolve())
     env["JAVSP_WEB_DISABLED_BUILT_INS"] = json.dumps(sorted(get_disabled_built_in_crawlers()))
     env["JAVSP_WEB_CUSTOM_CRAWLERS_DIR"] = str(CUSTOM_CRAWLERS_DIR.resolve())
+    try:
+        worker_config = yaml.safe_load(Path(task["config_path"]).read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        worker_config = {}
+    env["JAVSP_WEB_SOURCE_CHOICES"] = json.dumps(
+        _crawler_choice_env(worker_config if isinstance(worker_config, dict) else {}),
+        ensure_ascii=False, sort_keys=True)
     if task.get('backfill'):
         env['JAVSP_BACKFILL'] = json.dumps(task['backfill'])
     # The embedded worker reports structured events; terminal tqdm redraws are disabled.
@@ -3377,6 +3427,14 @@ def _search_google_cover(task: dict) -> None:
         env["PYTHONPATH"] = str(CUSTOM_CRAWLERS_DIR) + os.pathsep + str(VENDOR_DIR) + os.pathsep + env.get("PYTHONPATH", "")
         env["JAVSP_WEB_CUSTOM_CRAWLERS_DIR"] = str(CUSTOM_CRAWLERS_DIR)
         env["JAVSP_WEB_DISABLED_BUILT_INS"] = json.dumps(sorted(get_disabled_built_in_crawlers()))
+        env["JAVSP_WEB_DATA_DIR"] = str(DATA_DIR.resolve())
+        try:
+            cover_config = yaml.safe_load(Path(task["config_path"]).read_text(encoding="utf-8")) or {}
+        except (OSError, yaml.YAMLError):
+            cover_config = {}
+        env["JAVSP_WEB_SOURCE_CHOICES"] = json.dumps(
+            _crawler_choice_env(cover_config if isinstance(cover_config, dict) else {}),
+            ensure_ascii=False, sort_keys=True)
         settings = get_cookiecloud_settings(include_password=True)
         if settings.get("enabled"):
             try:
@@ -3716,6 +3774,12 @@ def recover_interrupted_tasks() -> int:
                 changed += 1
             if task.get("status") in {"running", "queued"}:
                 was_running = task.get("status") == "running"
+                task_id = str(task.get("id") or "")
+                if task_id and task_id in _recovered_once:
+                    # ``python -m javsp_web.server`` imports this module once as
+                    # __main__ and once through uvicorn's import string. Recovery
+                    # must stay idempotent within the same process.
+                    continue
                 try:
                     recovery_count = max(0, int(task.get("recovery_count") or 0))
                 except (TypeError, ValueError):
@@ -3727,6 +3791,8 @@ def recover_interrupted_tasks() -> int:
                 task["error"] = None
                 task["recovery_count"] = recovery_count + 1
                 task["recovered_at"] = now_iso()
+                if task_id:
+                    _recovered_once.add(task_id)
                 logs.append("服务重启，正在重新排队并恢复刮削任务" if was_running else "服务重启，已恢复排队中的刮削任务")
                 to_resume.append(task)
                 changed += 1

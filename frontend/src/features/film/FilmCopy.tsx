@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { ApiError, errorMessage, post, request, taskUrl } from '../../api';
 import type { Task } from '../../types';
 import { Button, Modal } from '../../ui';
-import { copySavePayload, copySavedMessage, copySelection, copySourceLabel, previewCopy, translationErrorNeedsAiSettings, type CopyPreview, type CopySavePayload, type CopySaveResult, type CopySelection, type CopyValues } from './film-copy';
+import { copyAttemptLabel, copyAttemptSummary, copySavePayload, copySavedMessage, copySelection, copySourceLabel, previewCopy, translationErrorNeedsAiSettings, type CopyPreview, type CopySavePayload, type CopySaveResult, type CopySelection, type CopyValues } from './film-copy';
 
 function CopyFields({ values, selection, setSelection }: {
   values: CopyValues; selection: CopySelection; setSelection: (value: CopySelection) => void;
@@ -111,13 +111,17 @@ export function FilmCopy({ task, code, refresh, level = 2 }: {
       {preview && <>
         <p className="film-copy-source">
           {preview.code} · {preview.source_label || copySourceLabel(preview.source)}
+          {preview.source_version?.short_sha256 ? ` · ${preview.source_version.choice === 'custom' ? '自定义' : '内置'}版本 ${preview.source_version.short_sha256}` : ''}
           {preview.existing.manual && ' · 已有手工简介，只有你确认后才会覆盖'}
         </p>
+        {copyAttemptSummary(preview) && <p className="film-copy-attempt-summary" role="status">{copyAttemptSummary(preview)}</p>}
         {!!preview.attempts?.length && <details className="film-copy-original">
-          <summary>查看来源尝试记录</summary>
+          <summary>查看来源尝试记录（{preview.attempts.length}）</summary>
           <ul>{preview.attempts.map((attempt, index) => <li key={`${attempt.source}-${index}`}>
-            {attempt.label || copySourceLabel(attempt.source || '')}
-            {attempt.status === 'success' ? '：已采用' : `：已跳过（${attempt.reason || '未命中'}）`}
+            <strong>#{index + 1} {attempt.label || copySourceLabel(attempt.source || '')}
+              {attempt.version?.short_sha256 ? <small> · {attempt.version.choice === 'custom' ? '自定义' : '内置'} {attempt.version.short_sha256}</small> : null}
+            </strong>
+            {attempt.status === 'success' ? '：已采用' : `：${copyAttemptLabel(attempt)}（${attempt.reason || '未命中'}）${attempt.suggestion ? ` · 建议：${attempt.suggestion}` : ''}`}
           </li>)}</ul>
         </details>}
         <label className="checkbox film-copy-translate">

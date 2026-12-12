@@ -199,6 +199,15 @@ class Jav321FallbackTests(unittest.TestCase):
             movie_copy.fetch_copy("PPPD-451")
         self.assertEqual(str(caught.exception), movie_copy.NOT_FOUND)
 
+    def test_numeric_prefix_is_ignored_for_the_same_series_and_episode(self):
+        self.dispatch("https://www.jav321.com/video/300mium-1457",
+                      FIXTURES.joinpath("jav321-300MIUM-1457.html").read_text(encoding="utf-8"))
+        result = movie_copy.fetch_copy("300MIUM-1457", network={}, crawlers=["jav321"], config={})
+        self.assertEqual(result["source"], "jav321")
+        self.assertIn("prefix フィクスチャ", result["original"]["plot"])
+        self.assertTrue(movie_copy._same_film("300MIUM-1457", "MIUM-1457"))
+        self.assertFalse(movie_copy._same_film("300MIUM-1436", "300MIUM-1437"))
+
     def test_a_different_number_from_jav321_is_rejected(self):
         self.dispatch("https://www.jav321.com/video/ipx00247",
                       FIXTURES.joinpath("jav321-IPX-247.html").read_text(encoding="utf-8"))
