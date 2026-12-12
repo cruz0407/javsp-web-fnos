@@ -1,0 +1,107 @@
+{
+  "environment": {
+    "python": "3.12.10",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "sqlite": "3.49.1",
+    "branch": "cruz0407/javsp-performance-154",
+    "dirty_tracked": false,
+    "cpu_count": 12,
+    "ffmpeg": "ffmpeg version 8.1.2-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers",
+    "commit": "c667927401aa42b9a06a2f390634352a18e81381",
+    "data_dir": "tempfile",
+    "media": "synthetic 1000 tiny videos + NFO + JPEG",
+    "external_network": "none"
+  },
+  "method": "Reproducible fnOS sync (trim.media) benchmark on an isolated synthetic library.",
+  "runs": [
+    {
+      "fixture": {
+        "films": 1000,
+        "directories": 4,
+        "roots": [
+          "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-fnos-fixtures-154\\media-1000\\volume0",
+          "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-fnos-fixtures-154\\media-1000\\volume1",
+          "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-fnos-fixtures-154\\media-1000\\volume2",
+          "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-fnos-fixtures-154\\media-1000\\volume3"
+        ]
+      },
+      "phases": {
+        "full_first": {
+          "iterations": 3,
+          "median_ms": 11207.64,
+          "p95_ms": 11625.85,
+          "max_ms": 11625.85,
+          "cpu_mean_ms": 4500.0,
+          "rss_delta_median_kb": 740.0,
+          "sql_per_call": 16507.0,
+          "sql_write_per_call": 8124.0,
+          "commits_per_call": 1146.0,
+          "listdir_per_call": 2000.0,
+          "scandir_per_call": 1032.0,
+          "stat_per_call": 22050.0,
+          "open_per_call": 1000.0,
+          "range_ms": [
+            10929.5,
+            11625.85
+          ],
+          "samples": [
+            {
+              "wall_ms": 11625.85,
+              "cpu_ms": 4609.38,
+              "sql": 16507,
+              "sql_write": 8124,
+              "commits": 1146,
+              "listdir": 2000,
+              "stat": 22050,
+              "open": 1000,
+              "found": 1000,
+              "updated": 1000,
+              "skipped": 0,
+              "failed": 0,
+              "unchanged": 0
+            },
+            {
+              "wall_ms": 11207.64,
+              "cpu_ms": 4781.25,
+              "sql": 16507,
+              "sql_write": 8124,
+              "commits": 1146,
+              "listdir": 2000,
+              "stat": 22050,
+              "open": 1000,
+              "found": 1000,
+              "updated": 1000,
+              "skipped": 0,
+              "failed": 0,
+              "unchanged": 0
+            },
+            {
+              "wall_ms": 10929.5,
+              "cpu_ms": 4109.38,
+              "sql": 16507,
+              "sql_write": 8124,
+              "commits": 1146,
+              "listdir": 2000,
+              "stat": 22050,
+              "open": 1000,
+              "found": 1000,
+              "updated": 1000,
+              "skipped": 0,
+              "failed": 0,
+              "unchanged": 0
+            }
+          ]
+        }
+      },
+      "counts": {
+        "full": {
+          "found": 1000,
+          "updated": 1000,
+          "skipped": 0,
+          "failed": 0,
+          "unchanged": 0
+        }
+      }
+    }
+  ]
+}

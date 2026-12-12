@@ -424,7 +424,8 @@ def measure(size, iterations, clients, fixtures=None):
         web.app.dependency_overrides[web.current_user] = lambda: {'username': 'bench', 'role': 'admin'}
         client = TestClient(web.app)
         route = '/api/tasks?view=overview&limit=24'
-        hot = 10 if STAT_DELAY_SECONDS else max(30, iterations)
+        # Every profile keeps at least 30 hot requests; delayed stat runs are simply slower.
+        hot = max(30, iterations)
         stats = getattr(library, 'cache_stats', None)
         reset = getattr(library, 'reset_cache_stats', None)
         api = {'decoded_bytes': 0, 'scenarios': {}}

@@ -100,6 +100,7 @@ def _cpu_now(process):
 class Phase:
     def __init__(self, name, call, iterations=1):
         self.name, self.call, self.iterations = name, call, iterations
+        self.samples: list[dict] = []
 
     def run(self):
         self.call()
@@ -126,6 +127,15 @@ class Phase:
             wall.append((time.perf_counter() - start_wall) * 1000)
             if process is not None:
                 rss.append(process.memory_info().rss - base_rss)
+            sample = {'wall_ms': round(wall[-1], 2), 'cpu_ms': round(cpu[-1], 2),
+                      'sql': _counts.get('sql', 0), 'sql_write': _counts.get('sql_write', 0),
+                      'commits': _counts.get('commit', 0), 'listdir': _counts.get('listdir', 0),
+                      'stat': _counts.get('path_stat', 0) + _counts.get('os_stat', 0),
+                      'open': _counts.get('open', 0)}
+            if isinstance(result, dict):
+                sample.update({key: result.get(key) for key in
+                               ('found', 'updated', 'skipped', 'failed', 'unchanged')})
+            self.samples.append(sample)
             counts.update(_counts)
         wall.sort()
         return {
@@ -142,6 +152,8 @@ class Phase:
             'scandir_per_call': round(counts['scandir'] / self.iterations, 1),
             'stat_per_call': round((counts['path_stat'] + counts['os_stat']) / self.iterations, 1),
             'open_per_call': round(counts['open'] / self.iterations, 1),
+            'range_ms': [round(wall[0], 2), round(wall[-1], 2)],
+            'samples': self.samples,
         }
 
 
@@ -201,6 +213,10 @@ def create_trim_db(path: Path, films: int, directories: int, media_root: Path, h
     del Image
 
 
+PHASE_ITERATIONS = 1
+ONLY_PHASES: tuple[str, ...] = ()
+
+
 def measure(films: int, directories: int, fixtures: Path):
     media_root = fixtures / f'media-{films}'
     roots = build_media(media_root, films, directories)
@@ -236,9 +252,11 @@ def measure(films: int, directories: int, fixtures: Path):
     def full():
         reset_targets()
         summary['full'] = runner.run_once(settings, log, mode='full', scope='full')
+        return summary['full']
 
     def incremental():
         summary['incremental'] = runner.run_once(settings, log, mode='manual')
+        return summary['incremental']
 
     def batch():
         folders = [str(path.parent) for path in sorted(media_root.rglob('*.nfo'))[:50]
@@ -248,9 +266,11 @@ def measure(films: int, directories: int, fixtures: Path):
             nfo = Path(folder) / (Path(folder).name + '.nfo')
             sync_state.forget(sync_state.key(nfo))
         summary['batch'] = runner.run_once(settings, log, mode='scrape-batch', scope='batch', paths=folders)
+        return summary['batch']
 
     def dry():
         summary['dry'] = runner.run_once(settings, log, mode='full', scope='full', dry_run=True)
+        return summary['dry']
 
     def enqueue():
         folders = [str(path.parent) for path in sorted(media_root.rglob('*.nfo'))[:200]]
@@ -272,16 +292,27 @@ def measure(films: int, directories: int, fixtures: Path):
     with patch.object(storage, 'DATA_DIR', data):
         report = {'fixture': {'films': films, 'directories': directories, 'roots': [str(root) for root in roots]},
                   'phases': {}}
-        report['phases']['full_first'] = Phase('full_first', full).run()
-        report['phases']['incremental_nochange'] = Phase('incremental_nochange', incremental).run()
-        report['phases']['incremental_one_change'] = Phase('incremental_one_change', one_change).run()
-        report['phases']['batch_paths_50'] = Phase('batch_paths_50', batch).run()
-        report['phases']['dry_run_full'] = Phase('dry_run_full', dry).run()
-        report['phases']['enqueue_200'] = Phase('enqueue_200', enqueue).run()
+        selected = set(ONLY_PHASES) if ONLY_PHASES else {
+            'full_first', 'incremental_nochange', 'incremental_one_change', 'batch_paths_50', 'dry_run_full', 'enqueue_200'}
+        if 'full_first' in selected:
+            report['phases']['full_first'] = Phase('full_first', full, PHASE_ITERATIONS).run()
+        if 'incremental_nochange' in selected:
+            report['phases']['incremental_nochange'] = Phase('incremental_nochange', incremental).run()
+        if 'incremental_one_change' in selected:
+            report['phases']['incremental_one_change'] = Phase('incremental_one_change', one_change).run()
+        if 'batch_paths_50' in selected:
+            report['phases']['batch_paths_50'] = Phase('batch_paths_50', batch).run()
+        if 'dry_run_full' in selected:
+            report['phases']['dry_run_full'] = Phase('dry_run_full', dry).run()
+        if 'enqueue_200' in selected:
+            report['phases']['enqueue_200'] = Phase('enqueue_200', enqueue).run()
         report['counts'] = {name: {key: value.get(key) for key in ('found', 'updated', 'skipped', 'failed', 'unchanged')}
                             for name, value in summary.items()}
-        report['counts']['incremental']['writes'] = report['phases']['incremental_nochange']['sql_write_per_call']
-        report['counts']['incremental']['commits'] = report['phases']['incremental_nochange']['commits_per_call']
+        if 'incremental' in report['counts']:
+            report['counts']['incremental']['writes'] = report['phases'].get(
+                'incremental_nochange', {}).get('sql_write_per_call')
+            report['counts']['incremental']['commits'] = report['phases'].get(
+                'incremental_nochange', {}).get('commits_per_call')
     return report, work
 
 
@@ -290,7 +321,11 @@ def environment():
         binary = subprocess.run(['ffmpeg', '-version'], capture_output=True, text=True).stdout.splitlines()[0]
     except (OSError, IndexError):
         binary = ''
+    branch = subprocess.run(['git', 'rev-parse', '--abbrev-ref', 'HEAD'], capture_output=True, text=True, cwd=ROOT).stdout.strip()
+    dirty = bool(subprocess.run(['git', 'status', '--porcelain', '--untracked-files=no'],
+                                capture_output=True, text=True, cwd=ROOT).stdout.strip())
     return {'python': platform.python_version(), 'platform': platform.platform(), 'sqlite': sqlite3.sqlite_version,
+            'branch': branch, 'dirty_tracked': dirty,
             'cpu_count': os.cpu_count(), 'ffmpeg': binary,
             'commit': subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True, cwd=ROOT).stdout.strip(),
             'data_dir': 'tempfile', 'media': 'synthetic 1000 tiny videos + NFO + JPEG', 'external_network': 'none'}
@@ -316,11 +351,16 @@ def compare(baseline, candidate):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--films', type=int, default=1000)
+    parser.add_argument('--iterations', type=int, default=1, help='measured full-sync repetitions')
+    parser.add_argument('--only', default='', help='comma separated phases, e.g. full_first')
     parser.add_argument('--dirs', type=int, default=4)
     parser.add_argument('--fixtures', type=Path, default=Path(tempfile.gettempdir()) / 'javsp-fnos-fixtures-154')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--compare', nargs=2, type=Path, metavar=('BASELINE', 'CANDIDATE'))
     args = parser.parse_args()
+    global PHASE_ITERATIONS, ONLY_PHASES
+    PHASE_ITERATIONS = max(0, args.iterations)
+    ONLY_PHASES = tuple(name.strip() for name in args.only.split(',') if name.strip())
     if args.compare:
         print(compare(json.loads(args.compare[0].read_text(encoding='utf-8')),
                       json.loads(args.compare[1].read_text(encoding='utf-8'))))
