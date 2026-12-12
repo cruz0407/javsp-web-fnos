@@ -52,6 +52,7 @@ class MovieInfo:
         self.uncensored = None      # 是否为无码影片
         self.publish_date = None    # 发布日期
         self.preview_pics = None    # 预览图片（URL）
+        self.preview_pic_groups = None  # 各抓取源提供的剧照候选，供分组下载
         self.preview_video = None   # 预览视频（URL）
 
         if from_file:

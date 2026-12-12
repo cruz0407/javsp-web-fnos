@@ -27,6 +27,31 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(movie.info.field_sources['duration'],['source_b'])
         self.assertEqual(movie.info.field_sources['cover'],['source_a','source_b'])
 
+    def test_stills_keep_their_crawler_group_provenance(self):
+        tree=ast.parse((ROOT/'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
+        node=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='info_summary')
+        config=NS(summarizer=NS(title=NS(remove_trailing_actor_name=False)),crawler=NS(respect_site_avid=False,normalize_actress_name=False,required_keys=['title','cover']))
+        namespace={'Movie':Movie,'MovieInfo':MovieInfo,'Dict':dict,'Cfg':lambda:config,'logger':logging.getLogger('provenance')}
+        exec(compile(ast.Module(body=[node],type_ignores=[]),'info_summary','exec'),namespace)
+        movie=Movie('TEST-001');movie.__dict__.update(hard_sub=False,uncensored=False)
+        first=MovieInfo('TEST-001');first.title='Preferred';first.cover='https://example.test/a'
+        first.preview_pics=['http://pics.dmm.co.jp//digital/video/test001/test001jp-1.jpg',
+                            'https://pics.dmm.co.jp/digital/video/test001/test001jp-2.jpg',
+                            'https://pics.dmm.co.jp/digital/video/test001/test001jp-1.jpg']
+        second=MovieInfo('TEST-001');second.title='Other'
+        second.preview_pics=['https://c0.jdbstatic.com/covers/aa/aabb.jpg','https://c0.jdbstatic.com/samples/aa/aabb_l_0.jpg']
+        empty=MovieInfo('TEST-001');empty.title='Third'
+        namespace['info_summary'](movie,{'source_a':first,'source_b':second,'source_c':empty})
+        self.assertEqual(movie.info.preview_pic_groups,[
+            {'source':'source_a','urls':['https://pics.dmm.co.jp/digital/video/test001/test001jp-1.jpg',
+                                        'https://pics.dmm.co.jp/digital/video/test001/test001jp-2.jpg']},
+            {'source':'source_b','urls':['https://c0.jdbstatic.com/covers/aa/aabb.jpg',
+                                        'https://c0.jdbstatic.com/samples/aa/aabb_l_0.jpg']}])
+        self.assertEqual(movie.info.preview_pics,[
+            'https://pics.dmm.co.jp/digital/video/test001/test001jp-1.jpg',
+            'https://pics.dmm.co.jp/digital/video/test001/test001jp-2.jpg',
+            'https://c0.jdbstatic.com/covers/aa/aabb.jpg','https://c0.jdbstatic.com/samples/aa/aabb_l_0.jpg'])
+
     def test_actor_aliases_are_normalized_without_portraits(self):
         tree = ast.parse((ROOT / 'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
         nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef)

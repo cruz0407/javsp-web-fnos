@@ -190,6 +190,8 @@ class OfficialCrawlerTests(unittest.TestCase):
         search = '<div class="movie-list"><a class="box" href="/v/test"><div class="video-title"><strong>ABC-001</strong> Test title</div></a></div>'
         detail = '''<html><div class="video-detail"><div class="movie-panel-info"><p><strong>番號:</strong><span>ABC-001</span></p></div>
           <h2 class="current-title">ABC-001 Test title</h2><img class="video-cover" src="/cover.jpg">
+          <a data-fancybox="gallery" href="/cover.jpg"></a>
+          <a data-fancybox="gallery" href="/samples/abc_l_0.jpg"></a>
           <a data-fancybox="gallery" href="/still.jpg"></a></div></html>'''
         movie = MovieInfo('ABC-001')
         with patch.object(mod, 'create_request', return_value=mod.request), patch.object(mod.request, 'get',

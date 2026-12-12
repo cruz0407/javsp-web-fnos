@@ -288,9 +288,11 @@ def parse_data(movie: MovieInfo):
                 name = text(actor)
                 if name and name not in movie.actress:
                     movie.actress.append(name)
+    # The gallery includes the cover and its 0-index thumbnail; neither is a still.
+    gallery = (urljoin(new_url, href) for href in container.xpath(".//a[@data-fancybox='gallery']/@href"))
     movie.preview_pics = [
-        urljoin(new_url, href)
-        for href in container.xpath(".//a[@data-fancybox='gallery']/@href")
+        url for url in gallery
+        if url != movie.cover and not re.search(r'_l_0\.(?:jpe?g|png|webp)(?:\?|$)', urlsplit(url).path, re.I)
     ]
     video = first(container, ".//video[@id='preview-video']/source/@src")
     if video:

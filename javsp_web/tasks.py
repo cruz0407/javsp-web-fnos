@@ -370,6 +370,28 @@ def _clean_log_lines(lines: list[str]) -> list[str]:
     return cleaned
 
 
+def _image_source_groups(value) -> list[dict]:
+    if not isinstance(value, list):
+        return []
+    groups = []
+    for group in value:
+        if not isinstance(group, dict):
+            continue
+        urls = [str(url) for url in group.get('urls') or [] if url]
+        if urls:
+            groups.append({'source': str(group.get('source') or ''), 'urls': urls})
+    return groups
+
+
+def _retry_still_selection(preview_pics: list[str], groups: list[dict]) -> list[str]:
+    """Ignore an unselected flat candidate list once crawler groups are known."""
+    if not preview_pics or not groups:
+        return preview_pics
+    if set(preview_pics) == {url for group in groups for url in group['urls']}:
+        return list(groups[0]['urls'])
+    return preview_pics
+
+
 def _record_fanart_result(images: dict, event: dict) -> None:
     status = event.get('status')
     current = event.get('current')
@@ -469,6 +491,9 @@ def _progress_from_logs(lines: list[str]) -> dict:
                 metadata = {key: value for key, value in event.items() if key in {"dvdid", "title", "actress", "director", "producer", "publisher", "publish_date", "series", "field_sources", "plot", "score", "duration", "genre"} and value not in (None, "", [])}
             elif stage == "image_sources":
                 image_sources = {"cover_urls": list(event.get("cover_urls") or []), "preview_pics": list(event.get("preview_pics") or [])}
+                groups = _image_source_groups(event.get("preview_pic_groups"))
+                if groups:
+                    image_sources["preview_pic_groups"] = groups
                 if isinstance(event.get("fanart_source"), dict):
                     image_sources["fanart_source"] = dict(event["fanart_source"])
             elif stage == "output":
@@ -620,6 +645,9 @@ def _task_progress(task: dict, lines: list[str]) -> dict:
             "cover_urls": list(sources.get("cover_urls") or []),
             "preview_pics": list(sources.get("preview_pics") or []),
         }
+        groups = _image_source_groups(sources.get("preview_pic_groups"))
+        if groups:
+            progress["image_sources"]["preview_pic_groups"] = groups
         if isinstance(sources.get("fanart_source"), dict):
             progress["image_sources"]["fanart_source"] = dict(sources["fanart_source"])
     output = task.get("image_output")
@@ -674,6 +702,9 @@ def _capture_task_artwork_event(task: dict, line: str) -> bool:
             "cover_urls": [str(url) for url in event.get("cover_urls") or [] if url],
             "preview_pics": [str(url) for url in event.get("preview_pics") or [] if url],
         }
+        groups = _image_source_groups(event.get("preview_pic_groups"))
+        if groups:
+            task["image_sources"]["preview_pic_groups"] = groups
         fanart_source = event.get("fanart_source")
         if isinstance(fanart_source, dict):
             task["image_sources"]["fanart_source"] = dict(fanart_source)
@@ -3818,6 +3849,8 @@ def _retry_task_images(task: dict, progress: dict) -> None:
     fanart_file = Path(output["fanart_file"])
     poster_file = Path(output.get("poster_file") or fanart_file.with_name("poster" + fanart_file.suffix))
     save_dir = Path(output.get("save_dir") or fanart_file.parent)
+    from javsp.stills_select import rank_groups
+    source_groups = rank_groups(sources.get('preview_pic_groups') or [])
     try:
         artwork, proxies, stills_enabled = _task_artwork_fallback(task, progress)
         _append_task_event(task, 'image_retry', status='running', total=len(preview_pics))
@@ -3876,6 +3909,9 @@ def _retry_task_images(task: dict, progress: dict) -> None:
         for still in existing:
             if valid_artwork(still):
                 seen.add(still)
+        preview_pics = _retry_still_selection(preview_pics, source_groups)
+        if stills_enabled and not preview_pics and source_groups:
+            preview_pics = list(source_groups[0]['urls'])
         if stills_enabled and artwork is not None and not preview_pics and not seen.digests:
             preview_pics = list(artwork.urls('stills'))
         if not stills_enabled:
@@ -3915,22 +3951,77 @@ def _retry_task_images(task: dict, progress: dict) -> None:
                 missing.append((index, failure))
             elif failure == '':
                 event(index, 'duplicate')
-        fallback_stills = iter(artwork.urls('stills') if missing and artwork is not None else ())
-        for index, failure in missing:
-            for url in fallback_stills:
-                if url in tried:
-                    continue
-                tried.add(url)
-                result = publish(index, url)
-                if result is None:
-                    break
-                failure = result or failure
-            else:
-                event(index, 'failed', error=failure)
-                if not done and not seen.digests:
-                    errors.append(f'剧照：{failure}')
+        def fill_missing(missing):
+            """Fill gaps from later groups; skip groups with nothing new to try."""
+            for group in source_groups[1:]:
+                started_with = done
+                attempted = failures = 0
+                used = []
+                for url in group['urls']:
+                    if not missing:
+                        break
+                    if url in tried:
+                        continue
+                    tried.add(url)
+                    attempted += 1
+                    index, failure = missing[0]
+                    result = publish(index, url)
+                    if result is None:
+                        missing.pop(0)
+                        used.append(url)
+                    elif result == '':
+                        continue
+                    else:
+                        failures += 1
+                        missing[0] = (index, str(result))
+                if attempted and not failures:
+                    if missing and started_with == 0:
+                        return [], used
+                    return missing, None
+            if artwork is not None:
+                started_with = done
+                attempted = failures = 0
+                used = []
+                for url in artwork.urls('stills'):
+                    if not missing:
+                        break
+                    if url in tried:
+                        continue
+                    tried.add(url)
+                    attempted += 1
+                    index, failure = missing[0]
+                    result = publish(index, url)
+                    if result is None:
+                        missing.pop(0)
+                        used.append(url)
+                    elif result == '':
+                        continue
+                    else:
+                        failures += 1
+                        missing[0] = (index, str(result))
+                if attempted and not failures and missing and started_with == 0:
+                    return [], used
+            return missing, None
+
+        leftover, adopted = fill_missing(missing)
+        if adopted is not None:
+            preview_pics = list(adopted)
+            total = done = len(preview_pics)
+            attempt = task.get('fanart_attempt')
+            if isinstance(attempt, dict):
+                attempt.update(total=total, done=done)
+                results = attempt.get('fanart_results')
+                if isinstance(results, dict):
+                    for key in [key for key in results if int(key) > total]:
+                        results.pop(key, None)
+            _append_task_event(task, 'images', kind='fanart', done=done, total=total)
+        for index, failure in leftover:
+            event(index, 'failed', error=failure)
+            if not done and not seen.digests:
+                errors.append(f'剧照：{failure}')
         _append_task_event(task, 'image_sources', cover_urls=cover_urls,
                            preview_pics=preview_pics if stills_enabled else sources.get('preview_pics', []),
+                           preview_pic_groups=source_groups,
                            fanart_source=sources.get('fanart_source'))
         if errors:
             _append_task_event(task, "image_retry", status="failed", error="；".join(errors[-3:]))

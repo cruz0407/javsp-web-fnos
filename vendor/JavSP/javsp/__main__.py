@@ -302,6 +302,8 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
 
 def info_summary(movie: Movie, all_info: Dict[str, MovieInfo], artwork=None):
     """汇总多个来源的在线数据生成最终数据"""
+    from javsp.stills_select import normalize_urls
+
     final_info = MovieInfo(movie)
     field_sources = {}
     ########## 部分字段配置了专门的选取逻辑，先处理这些字段 ##########
@@ -320,6 +322,7 @@ def info_summary(movie: Movie, all_info: Dict[str, MovieInfo], artwork=None):
     # 按照优先级取出各个爬虫获取到的信息
     attrs = [i for i in dir(final_info) if not i.startswith('_')]
     covers, big_covers, preview_pics = [], [], []
+    preview_pic_groups = []
 
     def append_unique_urls(target, incoming):
         from javsp.artwork_validation import candidate_url
@@ -350,6 +353,9 @@ def info_summary(movie: Movie, all_info: Dict[str, MovieInfo], artwork=None):
                 append_unique_urls(preview_pics, incoming)
                 if len(preview_pics) > before:
                     absorbed.append(attr)
+                group_urls = normalize_urls(incoming)
+                if group_urls:
+                    preview_pic_groups.append({'source': name, 'urls': group_urls})
             elif attr == 'uncensored':
                 if (current is None) and (incoming is not None):
                     setattr(final_info, attr, incoming)
@@ -392,6 +398,7 @@ def info_summary(movie: Movie, all_info: Dict[str, MovieInfo], artwork=None):
     setattr(final_info, 'covers', covers)
     setattr(final_info, 'big_covers', big_covers)
     setattr(final_info, 'preview_pics', preview_pics)
+    setattr(final_info, 'preview_pic_groups', preview_pic_groups)
     # 对cover和big_cover赋值，避免后续检查必须字段时出错
     if covers:
         final_info.cover = covers[0]
@@ -719,24 +726,27 @@ def RunNormalMode(all_movies, backfill=None):
 
     def fetch_stills(info, directory, transaction, artwork):
         from javsp.artwork_validation import StillDuplicates, valid_artwork
+        from javsp.stills_select import rank_groups
 
         if not Cfg().summarizer.extra_fanarts.enabled:
             return 0
         inner_bar.set_description('下载剧照')
         seen = StillDuplicates()
-        originals = info.preview_pics or []
+        # Download one source group only.  The flat preview list mixes the same
+        # stills from several crawlers, so it must not decide the download order.
+        groups = rank_groups(getattr(info, 'preview_pic_groups', None) or [])
+        if not groups:
+            groups = rank_groups([{'urls': info.preview_pics or []}])
         gallery = Path(directory) / 'extrafanart'
-        existing = {index for index in range(len(originals)) if valid_artwork(gallery / f'{index}.png')}
-        for index in sorted(existing):
-            seen.add(gallery / f'{index}.png')
-        if not originals and artwork is not None and not any(
+        from_artwork = False
+        if not groups and artwork is not None and not any(
                 valid_artwork(path) for path in gallery.glob('*') if path.is_file()):
-            originals = list(artwork.urls('stills'))
-        history = list(originals)
-        total = len(originals)
+            groups = [{'source': 'AVMOO', 'urls': list(artwork.urls('stills'))}]
+            from_artwork = True
+        history = []
+        total = 0
         done = 0
-        tried = set(originals)
-        missing = []
+        tried = set()
         interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
 
         def event(index, status, **extra):
@@ -767,28 +777,79 @@ def RunNormalMode(all_movies, backfill=None):
                 time.sleep(interval)
             return error if error is not None else (None if accepted else '')
 
-        for index, url in enumerate(originals):
-            if index in existing:
-                done += 1
-                event(index, 'completed', path=str(gallery / f'{index}.png'))
-                continue
-            error = publish(index, url)
-            if error:
-                missing.append((index, error))
-            elif error == '':
-                event(index, 'duplicate')
-        fallback = iter(artwork.urls('stills') if missing and artwork is not None else ())
-        for index, error in missing:
-            for url in fallback:
-                if url in tried:
+        def fill_missing(missing, start):
+            """Fill failed positions from later groups; skip groups with nothing new to try."""
+            for group in groups[start + 1:]:
+                attempted = failures = 0
+                for url in group['urls']:
+                    if not missing:
+                        return missing
+                    if url in tried:
+                        continue
+                    tried.add(url)
+                    attempted += 1
+                    index, failure = missing[0]
+                    result = publish(index, url)
+                    if result is None:
+                        missing.pop(0)
+                    elif result == '':
+                        continue
+                    else:
+                        failures += 1
+                        missing[0] = (index, str(result))
+                if not missing:
+                    return missing
+                if attempted and not failures:
+                    return missing
+                # No new URL was tried (mirror group) or that group failed: try the next one.
+            if missing and artwork is not None and not from_artwork:
+                for url in artwork.urls('stills'):
+                    if not missing:
+                        return missing
+                    if url in tried:
+                        continue
+                    tried.add(url)
+                    index, failure = missing[0]
+                    result = publish(index, url)
+                    if result is None:
+                        missing.pop(0)
+                    elif result == '':
+                        continue
+                    else:
+                        missing[0] = (index, str(result))
+            return missing
+
+        selected = 0
+        missing = []
+        while selected < len(groups):
+            originals = list(groups[selected]['urls'])
+            history = list(originals)
+            total = len(originals)
+            existing = {index for index in range(total) if valid_artwork(gallery / f'{index}.png')}
+            for index in sorted(existing):
+                seen.add(gallery / f'{index}.png')
+            done = len(existing)
+            tried.update(originals)
+            missing = []
+            attempts = failures = 0
+            for index, url in enumerate(originals):
+                if index in existing:
+                    event(index, 'completed', path=str(gallery / f'{index}.png'))
                     continue
-                tried.add(url)
-                result = publish(index, url)
-                if result is None:
-                    break
-                error = result or error
-            else:
-                event(index, 'failed', error=error)
+                error = publish(index, url)
+                attempts += 1
+                if error:
+                    failures += 1
+                    missing.append((index, error))
+                elif error == '':
+                    event(index, 'duplicate')
+            if done or failures < attempts or not attempts:
+                missing = fill_missing(missing, selected)
+                break
+            # The whole group is unusable: switch to the next source without scanning the rest.
+            selected += 1
+        for index, failure in missing:
+            event(index, 'failed', error=failure)
         info.preview_pics = history
         check_step(True)
         return done
@@ -927,14 +988,24 @@ def RunNormalMode(all_movies, backfill=None):
                     movie.info.big_cover = None
                     movie.info.covers = [cover]
                     movie.info.big_covers = []
-            def publish_image_sources():
+            def publish_image_sources(selected=None):
+                from javsp.stills_select import public_groups, rank_groups
+
                 cover_urls = list(movie.info.big_covers or []) + list(movie.info.covers or [])
-                stills = list(movie.info.preview_pics or [])
+                groups = rank_groups(getattr(movie.info, 'preview_pic_groups', None) or [])
+                if not groups:
+                    groups = rank_groups([{'urls': movie.info.preview_pics or []}])
                 if plugin_stage is not None:
                     from javsp_web.sakura_scrape import public_images
 
                     cover_urls = public_images(cover_urls, plugin_stage)
-                    stills = public_images(stills, plugin_stage)
+                    groups = public_groups(groups, lambda urls: public_images(urls, plugin_stage))
+                if selected is None:
+                    stills = list(groups[0]['urls']) if groups else []
+                else:
+                    stills = list(selected)
+                    if plugin_stage is not None:
+                        stills = public_images(stills, plugin_stage)
                 fanart_source = None
                 try:
                     from javsp.fanart_select import describe
@@ -947,7 +1018,7 @@ def RunNormalMode(all_movies, backfill=None):
                 except (OSError, ValueError):
                     fanart_source = None
                 progress_event('image_sources', cover_urls=cover_urls, preview_pics=stills,
-                               fanart_source=fanart_source)
+                               preview_pic_groups=groups, fanart_source=fanart_source)
 
             publish_image_sources()
 
@@ -1054,7 +1125,7 @@ def RunNormalMode(all_movies, backfill=None):
                         check_step(True)
 
                 fanart_done = fetch_stills(movie.info, transaction.final_path(movie.save_dir), transaction.tx, artwork)
-                publish_image_sources()
+                publish_image_sources(movie.info.preview_pics if Cfg().summarizer.extra_fanarts.enabled else None)
                 if subtitle_enabled:
                     subtitle_messages = subtitles.result()
 
