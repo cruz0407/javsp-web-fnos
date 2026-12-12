@@ -1,6 +1,7 @@
 """飞牛增量同步：基线、变更检测、批次、失败重试、恢复与 dry-run。"""
 from __future__ import annotations
 
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -564,6 +565,253 @@ class IncrementalSyncTests(unittest.TestCase):
         nfo.write_text(nfo.read_text(encoding="utf-8").replace("标题 A", "关闭自动同步后"), encoding="utf-8")
         summary = run_once(self.settings, lambda _: None, mode="manual")
         self.assertEqual(summary["updated"], 1)
+
+    # ---------- 片库识别：候选匹配 ----------
+
+    def add_item_row(self, guid: str, item_path: str, title: str = "旧标题",
+                     kind: str = "Video") -> None:
+        con = sqlite3.connect(self.db)
+        con.execute("INSERT INTO item (guid,type,path,title) VALUES (?,?,?,?)",
+                    (guid, kind, item_path, title))
+        con.commit()
+        con.close()
+
+    def titles(self) -> dict:
+        return {row["guid"]: row["title"] for row in self.fetch("SELECT guid,title FROM item")}
+
+    def only_entry(self) -> dict:
+        rows = sync_state.entries()
+        self.assertEqual(len(rows), 1)
+        return rows[0]
+
+    def write_nfo(self, folder: Path, name: str, title: str, code: str) -> Path:
+        nfo = folder / name
+        nfo.write_text(NFO.replace("测试标题", title).replace("ABC-000", code),
+                       encoding="utf-8")
+        return nfo
+
+    def test_same_name_ignoring_case_wins_in_a_flat_folder(self):
+        self.add_movie("A")
+        self.baseline()
+        folder = self.media / "flat"
+        folder.mkdir()
+        (folder / "abc-123.mp4").write_bytes(b"lower")
+        (folder / "XYZ-789.mp4").write_bytes(b"other")
+        nfo = self.write_nfo(folder, "ABC-123.nfo", "大小写同名", "ABC-123")
+        self.add_item_row("guid-lower", "/host/flat/abc-123.mp4", "旧 lower")
+        self.add_item_row("guid-xyz", "/host/flat/XYZ-789.mp4", "旧 xyz")
+
+        summary = run_once(self.settings, lambda _: None, mode="scrape-batch",
+                           paths=[str(folder)])
+
+        self.assertEqual(summary["scope"], "batch")
+        self.assertEqual(summary["updated"], 1)
+        titles = self.titles()
+        self.assertEqual(titles["guid-lower"], "大小写同名")
+        self.assertEqual(titles["guid-xyz"], "旧 xyz")
+        entries = {row["nfo_path"]: row for row in sync_state.entries()}
+        self.assertEqual(entries[str(nfo.absolute())]["video_path"],
+                         str((folder / "abc-123.mp4").absolute()))
+
+    def test_directory_named_like_the_nfo_is_never_the_video(self):
+        folder = self.media / "hijack"
+        folder.mkdir()
+        (folder / "ABC-123.mp4").write_bytes(b"real")
+        (folder / "movie.mp4").mkdir()
+        self.write_nfo(folder, "movie.nfo", "伪视频目录", "ABC-123")
+        self.add_item_row("guid-real", "/host/hijack/ABC-123.mp4", "旧 real")
+
+        summary = run_once(self.settings, lambda _: None, mode="full")
+
+        self.assertEqual(summary["updated"], 1)
+        self.assertEqual(self.titles()["guid-real"], "伪视频目录")
+        self.assertEqual(self.only_entry()["video_path"],
+                         str((folder / "ABC-123.mp4").absolute()))
+
+    def test_pretend_video_directory_does_not_make_the_folder_mixed(self):
+        from PIL import Image
+
+        folder = self.media / "artwork"
+        folder.mkdir()
+        (folder / "ABC-123.mp4").write_bytes(b"real")
+        (folder / "ZZZ-000.mp4").mkdir()
+        self.write_nfo(folder, "ABC-123.nfo", "单片封面", "ABC-123")
+        Image.new("RGB", (40, 60), (90, 30, 160)).save(folder / "poster.jpg", "JPEG")
+        self.add_item_row("guid-art", "/host/artwork/ABC-123.mp4", "旧 art")
+
+        summary = run_once(self.settings, lambda _: None, mode="full")
+
+        self.assertEqual(summary["updated"], 1)
+        self.assertEqual(len(list(self.img.rglob("poster-*.webp"))), 1)
+        self.assertTrue(self.fetch("SELECT posters FROM item WHERE guid='guid-art'")[0]["posters"])
+
+    def test_same_name_file_is_the_write_target_among_parts(self):
+        folder = self.media / "exact"
+        folder.mkdir()
+        (folder / "ABC-123 CD1.mp4").write_bytes(b"part1")
+        (folder / "ABC-123.mp4").write_bytes(b"whole")
+        self.write_nfo(folder, "ABC-123.nfo", "同名正片", "ABC-123")
+        self.add_item_row("guid-exact", "/host/exact/ABC-123.mp4", "旧 exact")
+        self.add_item_row("guid-part", "/host/exact/ABC-123 CD1.mp4", "旧 part")
+
+        summary = run_once(self.settings, lambda _: None, mode="full")
+
+        self.assertEqual(summary["updated"], 1)
+        titles = self.titles()
+        self.assertEqual(titles["guid-exact"], "同名正片")
+        self.assertEqual(titles["guid-part"], "旧 part")
+        self.assertEqual(self.only_entry()["video_path"],
+                         str((folder / "ABC-123.mp4").absolute()))
+
+    def test_multipart_group_still_finds_the_registered_part(self):
+        folder = self.media / "parts"
+        folder.mkdir()
+        (folder / "ABC-123 CD1.mp4").write_bytes(b"part1")
+        (folder / "ABC-123 CD2.mp4").write_bytes(b"part2")
+        self.write_nfo(folder, "movie.nfo", "分片影片", "ABC-123")
+        self.add_item_row("guid-cd2", "/host/parts/ABC-123 CD2.mp4", "旧 cd2")
+
+        summary = run_once(self.settings, lambda _: None, mode="full")
+
+        self.assertEqual(summary["updated"], 1)
+        self.assertEqual(self.titles()["guid-cd2"], "分片影片")
+        self.assertEqual(self.only_entry()["video_path"],
+                         str((folder / "ABC-123 CD2.mp4").absolute()))
+
+    def test_enumeration_order_cannot_switch_the_written_file(self):
+        first = self.media / "same1"
+        second = self.media / "same2"
+        first.mkdir()
+        second.mkdir()
+        (first / "ABC-123.mp4").write_bytes(b"one")
+        (first / "ABC-123.mkv").write_bytes(b"one-mkv")
+        (second / "ABC-123.mkv").write_bytes(b"two-mkv")
+        (second / "ABC-123.mp4").write_bytes(b"two")
+        self.write_nfo(first, "ABC-123.nfo", "同名多文件一", "ABC-123")
+        self.write_nfo(second, "ABC-123.nfo", "同名多文件二", "ABC-123")
+        for folder in (first, second):
+            for suffix in (".mp4", ".mkv"):
+                self.add_item_row("guid-%s%s" % (folder.name, suffix[1:]),
+                                  "/host/%s/ABC-123%s" % (folder.name, suffix), "旧 " + folder.name)
+        real_listdir = os.listdir
+
+        def reversed_listdir(path):
+            return list(reversed(real_listdir(path)))
+
+        with patch("javsp_web.fnos_bridge.runner.os.listdir", side_effect=reversed_listdir):
+            summary = run_once(self.settings, lambda _: None, mode="full")
+
+        self.assertEqual(summary["updated"], 2)
+        entries = sync_state.entries()
+        self.assertEqual({Path(row["video_path"]).name for row in entries}, {"ABC-123.mkv"})
+        titles = self.titles()
+        self.assertEqual(titles["guid-same1mkv"], "同名多文件一")
+        self.assertEqual(titles["guid-same2mkv"], "同名多文件二")
+        self.assertEqual(titles["guid-same1mp4"], "旧 same1")
+        self.assertEqual(titles["guid-same2mp4"], "旧 same2")
+
+    def test_ambiguous_folder_is_skipped_with_a_reason_and_no_write(self):
+        folder = self.media / "ambiguous"
+        folder.mkdir()
+        (folder / "ABC-123.mp4").write_bytes(b"a")
+        (folder / "XYZ-789.mp4").write_bytes(b"b")
+        self.write_nfo(folder, "movie.nfo", "通用资料", "ABC-123")
+        self.add_item_row("guid-a", "/host/ambiguous/ABC-123.mp4", "旧 a")
+        self.add_item_row("guid-b", "/host/ambiguous/XYZ-789.mp4", "旧 b")
+
+        summary = run_once(self.settings, lambda _: None, mode="full")
+
+        self.assertEqual((summary["updated"], summary["skipped"]), (0, 1))
+        self.assertIn("多部影片", summary["results"][0]["detail"])
+        self.assertEqual(self.titles(), {"guid-a": "旧 a", "guid-b": "旧 b"})
+        self.assertEqual(self.only_entry()["video_path"], "")
+
+    def test_unreadable_folder_fails_then_recovers_without_duplicates(self):
+        self.add_movie("A")
+        self.baseline()
+        folder, video, nfo = self.movies["A"]
+        before_item = self.full_item_row("A")
+        before_counts = dict(self.fetch(
+            "SELECT (SELECT COUNT(*) FROM person) AS people,"
+            " (SELECT COUNT(*) FROM item_person) AS links")[0])
+        real_listdir = os.listdir
+        real_iterdir = Path.iterdir
+
+        def denied_listdir(path):
+            if os.path.normcase(str(path)) == os.path.normcase(str(folder)):
+                raise PermissionError(13, "Permission denied")
+            return real_listdir(path)
+
+        def denied_iterdir(entry):
+            if os.path.normcase(str(entry)) == os.path.normcase(str(folder)):
+                raise PermissionError(13, "Permission denied")
+            return real_iterdir(entry)
+
+        with patch("javsp_web.fnos_bridge.runner.os.listdir", side_effect=denied_listdir), \
+             patch.object(Path, "iterdir", autospec=True, side_effect=denied_iterdir):
+            failed = run_once(self.settings, lambda _: None, mode="manual")
+
+        self.assertEqual((failed["failed"], failed["updated"]), (1, 0))
+        self.assertEqual(sync_state.pending_count(), 1)
+        self.assertEqual(sync_state.stats()["known"], 1)
+        self.assertEqual(self.full_item_row("A"), before_item)
+
+        recovered = run_once(self.settings, lambda _: None, mode="manual")
+        self.assertEqual((recovered["updated"], recovered["failed"]), (1, 0))
+        self.assertEqual(sync_state.pending_count(), 0)
+        self.assertEqual(self.titles()["guid-A"], "标题 A")
+        self.assertEqual(dict(self.fetch(
+            "SELECT (SELECT COUNT(*) FROM person) AS people,"
+            " (SELECT COUNT(*) FROM item_person) AS links")[0]), before_counts)
+        self.assertEqual(sync_state.entries()[0]["video_path"], str(video.absolute()))
+
+    def test_partial_unmount_keeps_entries_and_restore_does_not_rewrite(self):
+        self.add_movie("A")
+        second = self.root / "media2"
+        second.mkdir()
+        self.settings.media_dirs = [str(self.media), str(second)]
+        self.settings.path_map = {str(self.media): "/host", str(second): "/host2"}
+        folder = second / "B"
+        folder.mkdir()
+        (folder / "B.mp4").write_bytes(b"b")
+        self.write_nfo(folder, "B.nfo", "标题 B", "BBB-000")
+        self.add_item_row("guid-B", "/host2/B/B.mp4", "旧 B")
+        self.baseline()
+        self.assertEqual(sync_state.stats()["known"], 2)
+        a_before = self.full_item_row("A")
+        b_before = self.full_item_row("B")
+
+        offline = second.with_name(second.name + "-offline")
+        second.rename(offline)
+        try:
+            summary = run_once(self.settings, lambda _: None, mode="manual")
+        finally:
+            offline.rename(second)
+
+        self.assertEqual((summary["scope"], summary["updated"], summary["failed"]),
+                         ("incremental", 0, 1))
+        self.assertIn("媒体目录不可达", summary["results"][0]["detail"])
+        self.assertEqual(sync_state.stats()["known"], 2)
+        self.assertEqual(self.full_item_row("A"), a_before)
+        self.assertEqual(self.full_item_row("B"), b_before)
+
+        restored = run_once(self.settings, lambda _: None, mode="manual")
+        self.assertEqual((restored["found"], restored["unchanged"], restored["failed"]),
+                         (0, 2, 0))
+        self.assertEqual(self.full_item_row("A"), a_before)
+        self.assertEqual(self.full_item_row("B"), b_before)
+
+    def test_empty_folder_and_nfo_only_directory_keep_their_rules(self):
+        (self.media / "empty").mkdir()
+        folder = self.media / "nfo-only"
+        folder.mkdir()
+        self.write_nfo(folder, "movie.nfo", "仅目录条目", "ABC-123")
+        self.add_item_row("guid-dir", "/host/nfo-only", "旧目录", kind="Directory")
+
+        summary = run_once(self.settings, lambda _: None, mode="full")
+
+        self.assertEqual((summary["found"], summary["updated"]), (1, 1))
+        self.assertEqual(self.titles()["guid-dir"], "仅目录条目")
 
 
 if __name__ == "__main__":

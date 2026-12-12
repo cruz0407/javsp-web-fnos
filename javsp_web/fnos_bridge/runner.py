@@ -13,7 +13,8 @@ from . import nfo as nfo_parser
 from . import state as sync_state
 from .config import BridgeSettings
 from .trimdb import TrimDB
-from ..scrape_status import movie_file_key, internal_media_path
+from .video_match import AMBIGUOUS, folder_mixed, match_video
+from ..scrape_status import internal_media_path
 from ..storage import VENDOR_DIR
 
 LogFn = Callable[[str], None]
@@ -127,29 +128,12 @@ def _log_lines(log: LogFn, message: str, level: str = "INFO") -> None:
     log(f"[{level}] {message}")
 
 
-def find_videos(directory: str, base_name: str, media_exts: list[str],
-                entries: list[str] | None = None) -> list[str]:
-    """在目录里找 NFO 对应的正片文件（可复用同目录已读取的名录）。"""
-    if entries is None:
-        try:
-            entries = os.listdir(directory)
-        except OSError:
-            return []
-
-    for entry in entries:
-        if entry == base_name:
-            continue
-        stem, ext = os.path.splitext(entry)
-        if stem == base_name and ext.lower() in media_exts:
-            return [os.path.join(directory, entry)]
-
-    candidates = []
-    for entry in entries:
-        stem, ext = os.path.splitext(entry)
-        full = os.path.join(directory, entry)
-        if ext.lower() in media_exts and os.path.isfile(full):
-            candidates.append(full)
-    return candidates if len({movie_file_key(path) for path in candidates}) == 1 else []
+def _video_candidates(directory: str, media_exts: list[str],
+                      entries: list[str]) -> list[tuple[str, bool]]:
+    """视频扩展名的候选及其是否真实文件；每个候选最多一次 stat，不额外查库或联网。"""
+    extensions = {str(item).lower() for item in media_exts}
+    return [(name, os.path.isfile(os.path.join(directory, name)))
+            for name in entries if os.path.splitext(name)[1].lower() in extensions]
 
 
 def collect_nfo_files(media_dirs: list[str], media_exts: list[str]) -> list[str]:
@@ -209,11 +193,12 @@ def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: Bridg
     # One directory read serves the video match, the mixed-folder test and the artwork lookup.
     entries = os.listdir(directory)
     names = frozenset(entries)
-    videos = find_videos(directory, base_name, media_exts, entries)
-    candidates = [name for name in entries if os.path.splitext(name)[1].lower() in media_exts]
-    mixed = len({movie_file_key(name) for name in candidates}) > 1
-    if not videos and mixed:
-        return "跳过", "目录内有多部影片，无法确定此 NFO 的对应视频；请使用同名 NFO 或每部影片独立目录", "", ""
+    candidates = _video_candidates(directory, media_exts, entries)
+    match = match_video(base_name, candidates)
+    videos = [os.path.join(directory, name) for name in match.videos]
+    mixed = folder_mixed(candidates)
+    if match.kind == AMBIGUOUS:
+        return "跳过", match.reason, "", ""
     item = None
     matched_video = videos[0] if len(videos) == 1 else ""
     for video in videos:

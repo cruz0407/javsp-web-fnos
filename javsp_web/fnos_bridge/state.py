@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterable
 
+from .video_match import EXACT, SINGLE, match_video
 from ..scrape_status import VIDEO_EXTENSIONS, internal_media_path, nfo_for_video
 
 STATE_FILE_NAME = "fnos_sync_state.db"
@@ -170,24 +171,16 @@ def enqueue(paths: Iterable, reason: str = "scrape") -> int:
 
 
 def _video_for_nfo(nfo_path: str, media_exts: Iterable[str]) -> str:
+    """唯一代表：与 runner 同一匹配规则的排序首片；歧义/无片时留空。"""
     directory = Path(nfo_path).parent
-    base = Path(nfo_path).stem
     extensions = {str(item).lower() for item in media_exts}
-    videos: list[Path] = []
     try:
-        for entry in directory.iterdir():
-            if entry.is_file() and entry.suffix.lower() in extensions:
-                videos.append(entry)
+        candidates = [(str(entry), True) for entry in directory.iterdir()
+                      if entry.suffix.lower() in extensions and entry.is_file()]
     except OSError:
         return ""
-    for video in videos:
-        if video.stem.casefold() == base.casefold():
-            return str(video.absolute())
-    from ..scrape_status import movie_file_key
-
-    if len({movie_file_key(video) for video in videos}) == 1 and videos:
-        return str(sorted(videos, key=lambda item: item.name.casefold())[0].absolute())
-    return ""
+    representative = match_video(Path(nfo_path).stem, candidates).representative
+    return str(Path(representative).absolute()) if representative else ""
 
 
 def _marker(path: Path, relative_to: Path) -> list:
@@ -242,6 +235,10 @@ def signature(nfo_path: str, media_exts: Iterable[str], cache: dict | None = Non
                     pass
         except OSError:
             continue
+    match = match_video(nfo.stem, [(str(video), True) for video in videos])
+    if match.kind in (EXACT, SINGLE):
+        owned = set(match.videos)
+        videos = [video for video in videos if str(video) in owned]
     stems = {video.stem.casefold() for video in videos} or {nfo.stem.casefold()}
     subtitles = [item for item in subtitles
                  if item.stem.casefold() in stems or any(item.stem.casefold().startswith(stem + ".") for stem in stems)]
