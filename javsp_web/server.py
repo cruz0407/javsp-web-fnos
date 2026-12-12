@@ -957,7 +957,7 @@ def _crawler_names_in_use() -> set[str]:
             collect(yaml.safe_load(preset.get('content') or '') or {})
         except yaml.YAMLError:
             continue
-    return names
+    return {RETIRED_CRAWLERS.get(name, name) for name in names}
 
 
 def _crawler_decisions_context() -> tuple[dict, dict, set, set, dict]:

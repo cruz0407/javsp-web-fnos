@@ -320,7 +320,7 @@ def mark_same_name_migration() -> None:
 def effective_crawler_selection(config: dict) -> tuple[dict, list[str]]:
     from .crawler_resolution import (decisions_from_settings, ensure_same_name_decisions,
                                      migration_warnings, source_choice_map)
-    from .crawler_sources import built_in_paths, custom_paths, migrate_selection
+    from .crawler_sources import RETIRED_CRAWLERS, built_in_paths, custom_paths, migrate_selection
 
     crawler = config.get('crawler')
     selection = crawler.get('selection') if isinstance(crawler, dict) else None
@@ -335,6 +335,7 @@ def effective_crawler_selection(config: dict) -> tuple[dict, list[str]]:
     copy_value = copywriting.get('copy_crawlers') if isinstance(copywriting, dict) else None
     if isinstance(copy_value, list):
         names.extend(str(value).strip() for value in copy_value if str(value).strip())
+    names = [RETIRED_CRAWLERS.get(name, name) for name in names]
     in_use = set(names)
     warnings = ensure_same_name_decisions(built_ins, custom, disabled, in_use=in_use)
     decisions = decisions_from_settings()

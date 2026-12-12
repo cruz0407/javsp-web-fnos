@@ -1931,6 +1931,9 @@ def _crawler_choice_env(config_data: dict, extra_names: Iterable[str] = ()) -> d
         names.extend(str(value).strip() for values in selection.values() if isinstance(values, list)
                      for value in values if str(value).strip())
     names.extend(str(name).strip() for name in extra_names if str(name).strip())
+    from .crawler_sources import RETIRED_CRAWLERS
+
+    names = [RETIRED_CRAWLERS.get(name, name) for name in names]
     in_use = set(names)
     ensure_same_name_decisions(built_ins, custom, disabled, in_use=in_use)
     return source_choice_map(names, built_ins, custom, disabled,
