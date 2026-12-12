@@ -135,14 +135,19 @@ export function ScrapeQueue({ submission, restore }: { submission?: ScanSubmissi
   if (status) params.set('status', status);
   if (search) params.set('query', search);
   const listPath = `/api/tasks?${params}`;
-  const query = useApi<ScrapeTasks>(listPath, data => data?.metrics.executing || data?.metrics.queued ? 2500 : 10000);
+  // Poll fast while work runs, 10s when idle; an idle response that did not
+  // change backs off to 30s (useApi resets it as soon as anything moves).
+  const query = useApi<ScrapeTasks>(listPath, data => data?.metrics.executing || data?.metrics.queued ? 2500 : 10000, 3);
   const page = query.data;
   const paging = page && scrapeTaskPage(page);
   const stopping = Boolean(submission?.response.stopping);
   const reused = Boolean(submission?.response.reused);
   const focus = stopping ? undefined : submission?.response.tasks[0];
-  const focusQuery = useTask(focus?.id);
-  const focusTask = focusQuery.data ?? focus;
+  // The submitted task is polled on its own only while it is pinned outside the
+  // current page; once the list contains it, that page poll already covers it.
+  const focusInPage = Boolean(focus && page?.items.some(task => task.id === focus.id));
+  const focusQuery = useTask(focusInPage ? undefined : focus?.id);
+  const focusTask = focusInPage ? undefined : focusQuery.data ?? focus;
   const pinned = focusTask && !page?.items.some(task => task.id === focusTask.id) ? focusTask : undefined;
   const rows = page?.items.map(task => focusTask?.id === task.id ? focusTask : task) ?? [];
   const taskMap = new Map<string, Task>([...(pinned ? [pinned] : []), ...rows].map(task => [task.id, task]));
@@ -347,7 +352,7 @@ export function ScrapeQueue({ submission, restore }: { submission?: ScanSubmissi
   return <section className="panel scrape-queue" aria-label="任务与进度">
     <div className="scrape-heading"><div>
       <div className="scrape-title-row"><h2>任务与进度</h2>
-        <Button disabled={query.isFetching} onClick={() => void query.refetch()} aria-label="刷新任务"><RefreshCw size={16} aria-hidden />刷新</Button>
+        <Button disabled={query.isFetching} onClick={() => void query.refetch({ cancelRefetch: false })} aria-label="刷新任务"><RefreshCw size={16} aria-hidden />刷新</Button>
       </div>
       <p>手动、定时和下载联动任务；点任务卡进入详情，查看实时日志、封面、来源与剧照。</p>
     </div></div>
@@ -389,10 +394,10 @@ export function ScrapeQueue({ submission, restore }: { submission?: ScanSubmissi
       {!page.items.length && !pinned ? <State title={status || search ? '没有符合条件的任务' : '暂无刮削任务'}
         detail={status || search ? '更改筛选条件后再查看。' : '提交刮削后，任务会显示在这里。'} /> : <>
         <ul className="scrape-tasks" ref={list}>
-          {pinned && <ScrapeTaskRow key={pinned.id} task={pinned} focused pinned
+          {pinned && <ScrapeTaskRow key={pinned.id} task={pinned} focused={focus?.id === pinned.id} pinned
             checked={selected.has(pinned.id)} busy={actionBusy !== ''} onOpen={openTask}
             onToggle={toggleSelected} onAction={(id, action) => void taskAction(id, action)} onRetryImages={id => void retryImages(id)} />}
-          {rows.map(task => <ScrapeTaskRow key={task.id} task={task} focused={focusTask?.id === task.id}
+          {rows.map(task => <ScrapeTaskRow key={task.id} task={task} focused={focus?.id === task.id}
             checked={selected.has(task.id)} busy={actionBusy !== ''} onOpen={openTask}
             onToggle={toggleSelected} onAction={(id, action) => void taskAction(id, action)} onRetryImages={id => void retryImages(id)} />)}
         </ul>

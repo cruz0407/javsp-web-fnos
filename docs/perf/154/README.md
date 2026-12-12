@@ -192,27 +192,58 @@ changed 场景 CPU 降低 29%、stills CPU 降低 58%，不涉及 CPU 上升。
 为基，合并 `cruz0407/javsp-performance-154`。合并无文本冲突；`task_store.py` 同时保留
 #153 的任务列表分页与 #154 的 `library_revision_v1`/`catalog_metrics`/批量索引写入，
 `tasks.py` 同时保留 #153 的批量选择与 #154 的扫描预载/合批。后端相关测试在该分支上通过；
-前端 `frontend/` 无 `node_modules`，typecheck/vitest 与浏览器双视口未在本轮运行。
+合并时 `frontend/` 无 `node_modules`，typecheck/单测与浏览器双视口未在该轮运行；后续批次已补齐，
+见下节。
+
+## 工作台前端轮询（项 2，后续批次）
+
+工作台列表是唯一常驻轮询点；`TaskInspector`/`TaskLogPanel`/详情页按任务状态轮询，快照型页面不轮询。
+本批次不改 `task_store.py` 与列表分页/筛选/批量选择/清除语义，只改前端取数方式：
+
+- `useApi` 显式 `refetchIntervalInBackground: false`（标签不可见时轮询不发请求），并只为轮询查询打开
+  `refetchOnWindowFocus`：回到标签立即补拉一次，代替等下一次 tick（全局默认仍是关闭）。
+- 新增乐观退避：同一查询连续返回结构相同的数据（结构共享后引用不变）时把空闲间隔 ×2、×4…封顶 ×3，
+  任何数据变化或回焦补拉立即复位；目前只用于工作台列表（2.5 s 执行中 / 10 s 空闲 / 30 s 空闲上限）。
+- 去重：提交后的单个任务轮询在该任务已出现在列表页时停用（列表轮询已覆盖同一任务）；手动“刷新”
+  用 `refetch({ cancelRefetch: false })` 搭上在途请求，而不是取消后重发。
+
+实测（构建产物 + `scripts/next_preview.py` 夹具，桌面 1440×900，Playwright 统计 `/api/tasks` GET）：
+
+| 场景 | 修前 | 修后 |
+| --- | --- | --- |
+| 加载后 65 s 空闲请求数 | 6（旧代码固定 10 s，按代码推算，非实测） | **3**（实测 t=9.7/19.8/39.8 s） |
+| 稳定空闲每分钟 | 6 | **2**（30 s 上限） |
+| 标签不可见 35 s 请求数 | 未采集 | **0** |
+| 回到可见后 3 s 内补拉 | 等下一次 tick（空闲≤10 s） | **1 次立即请求** |
+
+不可见/回焦用 Playwright 覆盖 `Document.prototype.visibilityState` 并派发冒泡的 `visibilitychange`
+模拟，不是真实后台标签节流；移动端未做网络节流或真机测量，双视口只验证布局与交互。
+
+回归：`npm run typecheck` 通过；`npm test` 96/96 通过；`npm run build` 通过；
+`tests/next_workbench_split_browser.cjs` 桌面（1440×900）与手机（390×844）全部通过，
+覆盖工作台提交/高亮、筛选、分页、批量选择与清除、任务详情与日志、移动端堆叠与横向溢出。
 
 ## 覆盖清单与未测
 
 已做：影片库/详情集合复用（项 1）、媒体服务器锁（项 1.2）、预览与剧照抽帧批处理（项 4）、
 扫描目录一次枚举与索引合批（项 3 本地扫描）、图片校验有界索引（项 3）、搜图查询去重与
-artwork 缓存（项 3 搜图）、缩略图按 key 单飞（项 4 灯箱）、#153 临时整合分支。
+artwork 缓存（项 3 搜图）、缩略图按 key 单飞（项 4 灯箱）、#153 临时整合分支、工作台前端轮询（项 2 前端部分）。
 
 未做/未测（明确不宣称收益）：
 
-- 项 2 工作台前端 `Scrape.tsx`/`TaskInspector`/`task_store` 任务列表批量与筛选：仍未改动，
-  #153 已在临时整合分支合入并跑后端测试；空闲轮询与前端请求数未采集。
+- 项 2 工作台前端轮询已按上节处理；`task_store.py` 的列表/批量/写入语义仍未改动，
+  空闲轮询只降低了请求次数，未做服务端列表负载基准。
 - 项 3 飞牛同步（`fnos_bridge/runner.py`、`state.py`、`trimdb.py`）：只做了只读定位
   （`handle_nfo` 同一目录两次 `os.listdir`、`state.enqueue` 按输出路径重复遍历），本轮未改、未测，
   历史 SMB 数据不可作容器内对照。
 - 项 4 硬解（VAAPI/QSV）路径：本机无硬件解码设备，未测；软解数据见上表。
 - 项 5 其余模块（下载快照、订阅、榜单、爬虫探活、AI 翻译、插件、启动阶段）：未测。
-- 前端 `npm run typecheck`/`vitest`/浏览器双视口（1440×900、390×844）：两棵工作树都没有
-  `node_modules`，本轮未运行；留待同 SHA Docker 与前端回归批次。
+- 前端 `npm run typecheck`/`npm test`/`npm run build` 与浏览器双视口（1440×900、390×844）已在
+  后续批次补跑并通过；未经 Docker 镜像内复跑，未做真实移动设备与网络节流。
 
 ## 回退
 
 每个提交独立：撤销 `perf(library)` 回到逐请求重算；撤销 `perf(media)` 回到全局锁内网络读取；
-撤销 `perf(preview)` 回到逐帧独立 FFmpeg（`_FRAME_BATCH` 批次路径删除即可）。基准脚本与数据只增不改。
+撤销 `perf(preview)` 回到逐帧独立 FFmpeg（`_FRAME_BATCH` 批次路径删除即可）；撤销工作台前端轮询提交
+回到固定 10 s 空闲轮询与无回焦补拉。基准脚本与数据只增不改。
+
