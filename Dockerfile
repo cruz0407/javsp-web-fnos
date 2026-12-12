@@ -18,8 +18,10 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 JAVSP_WEB_HOST=0.0.0.0 JAVSP_WE
 # and the Python packages.
 COPY requirements.txt ./
 # FastAPI serves the noVNC client and forwards its WebSocket to x11vnc.
+# intel-media-va-driver is the VAAPI driver FFmpeg needs for Intel Gen8+ (iHD);
+# without it -hwaccel vaapi fails even when /dev/dri is passed through.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates chromium chromium-driver ffmpeg fonts-noto-cjk libseccomp2 x11vnc xvfb \
+    && apt-get install -y --no-install-recommends ca-certificates chromium chromium-driver ffmpeg fonts-noto-cjk intel-media-va-driver libseccomp2 x11vnc xvfb \
     && ffmpeg -version >/dev/null && ffprobe -version >/dev/null \
     && novnc_tmp="$(mktemp -d)" \
     && (cd "$novnc_tmp" && apt-get download novnc && dpkg-deb -x novnc_*.deb .) \

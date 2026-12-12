@@ -26,3 +26,7 @@ services:
       - /usr/local/apps/@appdata/trim.media/database:/trim/db
       # 飞牛影视真正读取的图片目录（注意是 trim.media，不是 @appmeta/trim.media）
       - /vol2/trim.media/img:/trim/img
+    # Intel 核显硬解（可选）：宿主存在 /dev/dri/renderD128 时取消注释，
+    # 镜像已内置 intel-media-va-driver（iHD），可直接在「系统设置 → FFmpeg 视频处理」验证硬解。
+    # devices:
+    #   - /dev/dri/renderD128
