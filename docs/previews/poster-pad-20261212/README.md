@@ -47,7 +47,7 @@
 - 前端：`npm run typecheck` 通过；`npm test` 96 项通过；`npm run build` 通过。
 - 浏览器：`PYTHON=<python> node tests/next_cover_edit_browser.cjs` 在桌面 1440×900 与手机 390×844 通过，覆盖 DMM 800×438 补边画布、378×538 默认裁剪框、保存后上下黑边、主体保留、fanart 字节不变、恢复原图；同时回归旋转、自由裁剪、标准 800×538、1280×720、FC2 侧置、坏图与隐私。
 - 样例生成：仅使用合成夹具，不读取生产海报。
-- 代码提交后分支为 `cruz0407/javsp-poster-pad`；回传的代码 SHA 见 worker_done。
+- 远端 feature 分支：`feat/snos017-poster-pad-standard-crop`；代码 SHA 见 worker_done。
 
 ## 未验证 / 边界
 
