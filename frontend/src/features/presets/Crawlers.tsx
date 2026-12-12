@@ -49,6 +49,7 @@ export function Crawlers({ canManage }: { canManage: boolean }) {
     request<Source>(`/api/crawler-config/${encodeURIComponent(selected)}`).then(value => {
       if (!active) return;
       setName(value.name); setOriginal(value.name); setKind(value.kind); setSource(value.source);
+      if (value.available === false) setMessage(value.reason || '当前选择的版本不可用');
     }).catch(error => { if (active) setMessage(errorMessage(error)); })
       .finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
