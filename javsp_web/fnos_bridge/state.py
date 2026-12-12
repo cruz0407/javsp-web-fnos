@@ -410,11 +410,12 @@ def recover_interrupted() -> dict | None:
 
 def stats() -> dict:
     with connection() as conn:
-        counts = {
-            "known": int(conn.execute("SELECT COUNT(*) FROM entries").fetchone()[0]),
-            "pending": int(conn.execute("SELECT COUNT(*) FROM pending").fetchone()[0]),
-            "retry": int(conn.execute("SELECT COUNT(*) FROM pending WHERE attempts > 0").fetchone()[0]),
-        }
+        counts = conn.execute(
+            "SELECT (SELECT COUNT(*) FROM entries) AS known, "
+            "(SELECT COUNT(*) FROM pending) AS pending, "
+            "(SELECT COUNT(*) FROM pending WHERE attempts > 0) AS retry"
+        ).fetchone()
+        counts = {name: int(counts[name]) for name in ("known", "pending", "retry")}
         batch = conn.execute("SELECT * FROM batches ORDER BY started_at DESC LIMIT 1").fetchone()
         try:
             baseline = float(_read_meta(conn, "baseline_at") or 0)

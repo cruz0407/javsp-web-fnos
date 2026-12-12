@@ -511,6 +511,46 @@ class IncrementalSyncTests(unittest.TestCase):
         self.assertEqual(summary["plot_backfilled"], 0)
         self.assertIsNone(self.overview("A"))
 
+    def test_disconnected_media_root_keeps_entries_and_resumes_after_restore(self):
+        self.add_movie("A")
+        self.baseline()
+        self.assertEqual(sync_state.stats()["known"], 1)
+        moved = self.media.with_name(self.media.name + "-offline")
+        self.media.rename(moved)
+        logs = []
+        try:
+            summary = run_once(self.settings, logs.append, mode="manual")
+            self.assertEqual(summary["failed"], 1)
+            self.assertIn("媒体目录不可达", summary["error"])
+            self.assertEqual(sync_state.stats()["known"], 1)
+            self.assertEqual(len(sync_state.entries()), 1)
+            self.assertEqual(sync_state.entries()[0]["nfo_path"], str(self.movies["A"][2].absolute()))
+        finally:
+            moved.rename(self.media)
+        self.assertTrue(any("保留增量记录" in line for line in logs))
+
+        restored = run_once(self.settings, lambda _: None, mode="manual")
+        self.assertEqual(restored["scope"], "incremental")
+        self.assertEqual(restored["found"], 0)
+        self.assertEqual(restored["unchanged"], 1)
+        self.assertEqual(restored["failed"], 0)
+        self.assertEqual(sync_state.stats()["known"], 1)
+
+    def test_full_sync_on_disconnected_root_keeps_baseline(self):
+        self.add_movie("A")
+        self.baseline()
+        moved = self.media.with_name(self.media.name + "-offline")
+        self.media.rename(moved)
+        try:
+            summary = run_once(self.settings, lambda _: None, mode="full")
+        finally:
+            moved.rename(self.media)
+        self.assertEqual(summary["found"], 0)
+        self.assertIn("媒体目录不可达", summary["error"])
+        stats = sync_state.stats()
+        self.assertEqual(stats["known"], 1)
+        self.assertEqual(stats["baseline_entries"], 1)
+
     def test_notify_queues_paths_even_when_auto_sync_is_disabled(self):
         self.add_movie("A")
         self.baseline()

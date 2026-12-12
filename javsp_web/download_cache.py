@@ -30,13 +30,13 @@ def _refresh(key, settings):
 
 def snapshots(settings_list):
     with _lock:
-        keys = {_key(settings) for settings in settings_list}
+        keyed = [(settings, _key(settings)) for settings in settings_list]
+        keys = {key for _, key in keyed}
         for key in list(_entries):
             if key not in keys:
                 del _entries[key]
         result = []
-        for settings in settings_list:
-            key = _key(settings)
+        for settings, key in keyed:
             entry = _entries.setdefault(key, dict(items=[], error=None, updated_at=None, checked=0, refreshing=False))
             if not entry['refreshing'] and (not entry['checked'] or time.monotonic() - entry['checked'] >= 5):
                 entry['refreshing'] = True
