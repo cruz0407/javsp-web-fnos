@@ -737,22 +737,16 @@ def RunNormalMode(all_movies, backfill=None):
         groups = rank_groups(getattr(info, 'preview_pic_groups', None) or [])
         if not groups:
             groups = rank_groups([{'urls': info.preview_pics or []}])
-        originals = list(groups[0]['urls']) if groups else []
         gallery = Path(directory) / 'extrafanart'
-        existing = {index for index in range(len(originals)) if valid_artwork(gallery / f'{index}.png')}
-        for index in sorted(existing):
-            seen.add(gallery / f'{index}.png')
         from_artwork = False
-        if not originals and artwork is not None and not any(
+        if not groups and artwork is not None and not any(
                 valid_artwork(path) for path in gallery.glob('*') if path.is_file()):
-            originals = list(artwork.urls('stills'))
-            groups = [{'source': 'AVMOO', 'urls': originals}]
+            groups = [{'source': 'AVMOO', 'urls': list(artwork.urls('stills'))}]
             from_artwork = True
-        history = list(originals)
-        total = len(originals)
+        history = []
+        total = 0
         done = 0
-        tried = set(originals)
-        missing = []
+        tried = set()
         interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
 
         def event(index, status, **extra):
@@ -783,34 +777,76 @@ def RunNormalMode(all_movies, backfill=None):
                 time.sleep(interval)
             return error if error is not None else (None if accepted else '')
 
-        for index, url in enumerate(originals):
-            if index in existing:
-                done += 1
-                event(index, 'completed', path=str(gallery / f'{index}.png'))
-                continue
-            error = publish(index, url)
-            if error:
-                missing.append((index, error))
-            elif error == '':
-                event(index, 'duplicate')
-        def fallback_stills():
-            for group in groups[1:]:
-                yield from group['urls']
-            if artwork is not None and not from_artwork:
-                yield from artwork.urls('stills')
+        def fill_missing(missing, start):
+            """Fill failed positions from later groups; a clean shorter group ends the scan."""
+            nonlocal done
+            for group in groups[start + 1:]:
+                clean = True
+                for url in group['urls']:
+                    if not missing:
+                        return missing
+                    if url in tried:
+                        continue
+                    tried.add(url)
+                    index, failure = missing[0]
+                    result = publish(index, url)
+                    if result is None:
+                        missing.pop(0)
+                    elif result == '':
+                        continue
+                    else:
+                        clean = False
+                        missing[0] = (index, str(result))
+                if missing and clean:
+                    return missing
+            if missing and artwork is not None and not from_artwork:
+                for url in artwork.urls('stills'):
+                    if not missing:
+                        return missing
+                    if url in tried:
+                        continue
+                    tried.add(url)
+                    index, failure = missing[0]
+                    result = publish(index, url)
+                    if result is None:
+                        missing.pop(0)
+                    elif result == '':
+                        continue
+                    else:
+                        missing[0] = (index, str(result))
+            return missing
 
-        for index, error in missing:
-            fallback = fallback_stills()
-            for url in fallback:
-                if url in tried:
+        selected = 0
+        missing = []
+        while selected < len(groups):
+            originals = list(groups[selected]['urls'])
+            history = list(originals)
+            total = len(originals)
+            existing = {index for index in range(total) if valid_artwork(gallery / f'{index}.png')}
+            for index in sorted(existing):
+                seen.add(gallery / f'{index}.png')
+            done = len(existing)
+            tried.update(originals)
+            missing = []
+            attempts = failures = 0
+            for index, url in enumerate(originals):
+                if index in existing:
+                    event(index, 'completed', path=str(gallery / f'{index}.png'))
                     continue
-                tried.add(url)
-                result = publish(index, url)
-                if result is None:
-                    break
-                error = result or error
-            else:
-                event(index, 'failed', error=error)
+                error = publish(index, url)
+                attempts += 1
+                if error:
+                    failures += 1
+                    missing.append((index, error))
+                elif error == '':
+                    event(index, 'duplicate')
+            if done or failures < attempts or not attempts:
+                missing = fill_missing(missing, selected)
+                break
+            # The whole group is unusable: switch to the next source without scanning the rest.
+            selected += 1
+        for index, failure in missing:
+            event(index, 'failed', error=failure)
         info.preview_pics = history
         check_step(True)
         return done
@@ -949,15 +985,24 @@ def RunNormalMode(all_movies, backfill=None):
                     movie.info.big_cover = None
                     movie.info.covers = [cover]
                     movie.info.big_covers = []
-            def publish_image_sources():
+            def publish_image_sources(selected=None):
+                from javsp.stills_select import public_groups, rank_groups
+
                 cover_urls = list(movie.info.big_covers or []) + list(movie.info.covers or [])
-                stills = list(movie.info.preview_pics or [])
+                groups = rank_groups(getattr(movie.info, 'preview_pic_groups', None) or [])
+                if not groups:
+                    groups = rank_groups([{'urls': movie.info.preview_pics or []}])
                 if plugin_stage is not None:
                     from javsp_web.sakura_scrape import public_images
 
                     cover_urls = public_images(cover_urls, plugin_stage)
-                    stills = public_images(stills, plugin_stage)
-                groups = list(getattr(movie.info, 'preview_pic_groups', None) or [])
+                    groups = public_groups(groups, lambda urls: public_images(urls, plugin_stage))
+                if selected is None:
+                    stills = list(groups[0]['urls']) if groups else []
+                else:
+                    stills = list(selected)
+                    if plugin_stage is not None:
+                        stills = public_images(stills, plugin_stage)
                 fanart_source = None
                 try:
                     from javsp.fanart_select import describe
@@ -1077,7 +1122,7 @@ def RunNormalMode(all_movies, backfill=None):
                         check_step(True)
 
                 fanart_done = fetch_stills(movie.info, transaction.final_path(movie.save_dir), transaction.tx, artwork)
-                publish_image_sources()
+                publish_image_sources(movie.info.preview_pics if Cfg().summarizer.extra_fanarts.enabled else None)
                 if subtitle_enabled:
                     subtitle_messages = subtitles.result()
 

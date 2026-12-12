@@ -179,7 +179,7 @@ class CoverProgressTests(unittest.TestCase):
             self.assertTrue(Path(movie.fanart_file).is_file())
 
     def run_scraper(self, folder, extension, poster_error=False, move_files=False, preview_pics=None, manual_fanart=False,
-                    preview_pic_groups=None, stills_fetcher=None):
+                    preview_pic_groups=None, stills_fetcher=None, plugin_stage=None):
         from javsp.datatype import Movie
         (folder / 'TEST-001.mp4').write_bytes(b'video')
         if manual_fanart:
@@ -202,9 +202,9 @@ class CoverProgressTests(unittest.TestCase):
         movie.organization_paths=lambda:Movie.organization_paths(movie)
         movie.organization_conflicts=lambda dst:Movie.organization_conflicts(movie,dst)
         config = SimpleNamespace(translator=SimpleNamespace(engine=None),
-                                 summarizer=SimpleNamespace(cover=SimpleNamespace(highres=False),
-                                     extra_fanarts=SimpleNamespace(enabled=bool(preview_pics), scrap_interval=SimpleNamespace(total_seconds=lambda: 0)), move_files=move_files, existing_file_policy='never',
-                                     path=SimpleNamespace(hard_link=False)),
+                                summarizer=SimpleNamespace(cover=SimpleNamespace(highres=False),
+                                    extra_fanarts=SimpleNamespace(enabled=bool(preview_pics), scrap_interval=SimpleNamespace(total_seconds=lambda: 0)), move_files=move_files, existing_file_policy='never',
+                                    path=SimpleNamespace(hard_link=False), download_subtitles=False),
                                  crawler=SimpleNamespace(selection={'normal': []}))
         events = []
         def download_cover(urls, target, *, transaction, **kwargs):
@@ -246,7 +246,12 @@ class CoverProgressTests(unittest.TestCase):
         tree = ast.parse((ROOT / 'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
         function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'RunNormalMode')
         exec(compile(ast.Module(body=[function], type_ignores=[]), 'RunNormalMode', 'exec'), namespace)
-        self.assertEqual(namespace['RunNormalMode']([movie]), [movie])
+        if plugin_stage is None:
+            self.assertEqual(namespace['RunNormalMode']([movie]), [movie])
+        else:
+            with patch.dict(os.environ, {'JAVSP_WEB_DATA_DIR': str(Path(plugin_stage).parent)}), \
+                    patch('javsp_web.sakura_scrape.collect', return_value=(None, Path(plugin_stage))):
+                self.assertEqual(namespace['RunNormalMode']([movie]), [movie])
         return events
 
     def test_manual_fanart_marker_preserves_bytes_and_skips_download(self):
@@ -412,6 +417,9 @@ class CoverProgressTests(unittest.TestCase):
         totals = {event.get('total') for stage, event in events
                   if stage == 'images' and event.get('kind') == 'fanart'}
         self.assertEqual(totals, {20})
+        first_sources = next(event for stage, event in events if stage == 'image_sources')
+        self.assertEqual(first_sources['preview_pics'], bus)
+        self.assertEqual([len(group['urls']) for group in first_sources['preview_pic_groups']], [20, 20, 20])
         import json
         record = {}
         for stage, event in events:
@@ -419,6 +427,41 @@ class CoverProgressTests(unittest.TestCase):
         self.assertEqual(len(record['image_sources']['preview_pics']), 20)
         self.assertEqual([len(group['urls']) for group in record['image_sources']['preview_pic_groups']],
                          [20, 20, 20])
+
+    def test_shorter_second_group_success_stops_before_the_third(self):
+        with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryDirectory() as sources:
+            broken = [str(Path(sources) / f'missing{index}.jpg') for index in range(5)]
+            second = self.make_stills(sources, ('b1.jpg', (32, 48), 'blue'), ('b2.jpg', (33, 48), 'green'),
+                                      ('b3.jpg', (34, 48), 'yellow'))
+            third = self.make_stills(sources, ('c1.jpg', (35, 48), 'cyan'), ('c2.jpg', (36, 48), 'magenta'),
+                                     ('c3.jpg', (37, 48), 'orange'))
+            folder = Path(temporary)
+            events = self.run_scraper(folder, '.png', preview_pics=broken + second + third, preview_pic_groups=[
+                {'source': 'first', 'urls': broken}, {'source': 'second', 'urls': second},
+                {'source': 'third', 'urls': third}])
+            self.assertEqual(self.stills_calls, broken + second)
+            self.assertEqual(len(list((folder / 'extrafanart').glob('*'))), 3)
+            last = [event for stage, event in events if stage == 'image_sources'][-1]
+            self.assertEqual(last['preview_pics'], second)
+            self.assertEqual([len(group['urls']) for group in last['preview_pic_groups']], [5, 3, 3])
+
+    def test_first_event_uses_the_first_group_and_filters_plugin_images(self):
+        with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryDirectory() as sources:
+            stage = Path(sources) / 'stage'
+            stage.mkdir()
+            secret = stage / 'secret.jpg'
+            Image.new('RGB', (32, 48), 'white').save(secret, format='JPEG')
+            public = self.make_stills(sources, ('a1.jpg', (32, 48), 'red'), ('b1.jpg', (33, 48), 'blue'),
+                                      ('b2.jpg', (34, 48), 'green'))
+            groups = [{'source': 'plugin', 'urls': [str(secret), public[0]]},
+                      {'source': 'backup', 'urls': public[1:]}]
+            events = self.run_scraper(Path(temporary), '.png', preview_pics=[str(secret), *public],
+                                      preview_pic_groups=groups, plugin_stage=stage)
+            first = next(event for stage, event in events if stage == 'image_sources')
+            self.assertEqual(first['preview_pics'], [public[0]])
+            self.assertEqual(first['preview_pic_groups'], [
+                {'source': 'plugin', 'urls': [public[0]]},
+                {'source': 'backup', 'urls': public[1:]}])
 
     def test_image_source_groups_survive_progress_capture(self):
         import json

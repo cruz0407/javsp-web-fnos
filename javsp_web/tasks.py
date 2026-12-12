@@ -383,6 +383,15 @@ def _image_source_groups(value) -> list[dict]:
     return groups
 
 
+def _retry_still_selection(preview_pics: list[str], groups: list[dict]) -> list[str]:
+    """Ignore an unselected flat candidate list once crawler groups are known."""
+    if not preview_pics or not groups:
+        return preview_pics
+    if set(preview_pics) == {url for group in groups for url in group['urls']}:
+        return list(groups[0]['urls'])
+    return preview_pics
+
+
 def _record_fanart_result(images: dict, event: dict) -> None:
     status = event.get('status')
     current = event.get('current')
@@ -3900,6 +3909,7 @@ def _retry_task_images(task: dict, progress: dict) -> None:
         for still in existing:
             if valid_artwork(still):
                 seen.add(still)
+        preview_pics = _retry_still_selection(preview_pics, source_groups)
         if stills_enabled and not preview_pics and source_groups:
             preview_pics = list(source_groups[0]['urls'])
         if stills_enabled and artwork is not None and not preview_pics and not seen.digests:
@@ -3941,25 +3951,48 @@ def _retry_task_images(task: dict, progress: dict) -> None:
                 missing.append((index, failure))
             elif failure == '':
                 event(index, 'duplicate')
-        def fallback_stills():
+        def fill_missing(missing):
+            """Fill failed positions from later groups; a clean shorter group ends the scan."""
             for group in source_groups[1:]:
-                yield from group['urls']
+                clean = True
+                for url in group['urls']:
+                    if not missing:
+                        return missing
+                    if url in tried:
+                        continue
+                    tried.add(url)
+                    index, failure = missing[0]
+                    result = publish(index, url)
+                    if result is None:
+                        missing.pop(0)
+                    elif result == '':
+                        continue
+                    else:
+                        clean = False
+                        missing[0] = (index, str(result))
+                if missing and clean:
+                    return missing
             if artwork is not None:
-                yield from artwork.urls('stills')
+                for url in artwork.urls('stills'):
+                    if not missing:
+                        return missing
+                    if url in tried:
+                        continue
+                    tried.add(url)
+                    index, failure = missing[0]
+                    result = publish(index, url)
+                    if result is None:
+                        missing.pop(0)
+                    elif result == '':
+                        continue
+                    else:
+                        missing[0] = (index, str(result))
+            return missing
 
-        for index, failure in missing:
-            for url in fallback_stills():
-                if url in tried:
-                    continue
-                tried.add(url)
-                result = publish(index, url)
-                if result is None:
-                    break
-                failure = result or failure
-            else:
-                event(index, 'failed', error=failure)
-                if not done and not seen.digests:
-                    errors.append(f'剧照：{failure}')
+        for index, failure in fill_missing(missing):
+            event(index, 'failed', error=failure)
+            if not done and not seen.digests:
+                errors.append(f'剧照：{failure}')
         _append_task_event(task, 'image_sources', cover_urls=cover_urls,
                            preview_pics=preview_pics if stills_enabled else sources.get('preview_pics', []),
                            preview_pic_groups=source_groups,

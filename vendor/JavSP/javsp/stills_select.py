@@ -27,3 +27,13 @@ def rank_groups(groups):
         if urls:
             cleaned.append({'source': str(group.get('source') or ''), 'urls': urls})
     return sorted(cleaned, key=lambda group: -len(group['urls']))
+
+
+def public_groups(groups, public_images):
+    """Apply the event-side visibility filter to every source group."""
+    visible = []
+    for group in groups:
+        urls = list(public_images(group['urls']))
+        if urls:
+            visible.append({'source': group['source'], 'urls': urls})
+    return visible
