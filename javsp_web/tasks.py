@@ -384,15 +384,6 @@ def _image_source_groups(value) -> list[dict]:
     return groups
 
 
-def _retry_still_selection(preview_pics: list[str], groups: list[dict]) -> list[str]:
-    """Ignore an unselected flat candidate list once crawler groups are known."""
-    if not preview_pics or not groups:
-        return preview_pics
-    if set(preview_pics) == {url for group in groups for url in group['urls']}:
-        return list(groups[0]['urls'])
-    return preview_pics
-
-
 def _record_fanart_result(images: dict, event: dict) -> None:
     status = event.get('status')
     current = event.get('current')
@@ -3840,11 +3831,25 @@ def _retry_task_images(task: dict, progress: dict) -> None:
     fanart_file = Path(output["fanart_file"])
     poster_file = Path(output.get("poster_file") or fanart_file.with_name("poster" + fanart_file.suffix))
     save_dir = Path(output.get("save_dir") or fanart_file.parent)
-    from javsp.stills_select import rank_groups
+    from javsp.stills_select import (FILL_ADOPT, FILL_NEXT, fill_verdict, primary_selection,
+                                     rank_groups, untried_urls)
     source_groups = rank_groups(sources.get('preview_pic_groups') or [])
     try:
         artwork, proxies, stills_enabled = _task_artwork_fallback(task, progress)
-        _append_task_event(task, 'image_retry', status='running', total=len(preview_pics))
+        fanart_dir = save_dir / 'extrafanart'
+        existing = _fanart_paths(task.get('input_directory', ''), output)
+        seen = StillDuplicates()
+        for still in existing:
+            if valid_artwork(still):
+                seen.add(still)
+        primary, backups = primary_selection(preview_pics, source_groups) if stills_enabled else ([], [])
+        from_artwork = not stills_enabled
+        if stills_enabled and not primary and artwork is not None and not seen.digests:
+            primary = list(artwork.urls('stills'))
+            from_artwork = True
+        preview_pics = list(primary)
+        total = len(preview_pics)
+        _append_task_event(task, 'image_retry', status='running', total=total)
         if cover_urls or artwork is not None:
             from javsp.fanart_select import describe
             from javsp.organization import manual_fanart_protected, manual_poster_preserved
@@ -3894,23 +3899,9 @@ def _retry_task_images(task: dict, progress: dict) -> None:
                 errors.append(error)
                 _append_task_event(task, 'images', kind='cover', done=0, total=1, status='failed', error=error)
 
-        fanart_dir = save_dir / 'extrafanart'
-        existing = _fanart_paths(task.get('input_directory', ''), output)
-        seen = StillDuplicates()
-        for still in existing:
-            if valid_artwork(still):
-                seen.add(still)
-        preview_pics = _retry_still_selection(preview_pics, source_groups)
-        if stills_enabled and not preview_pics and source_groups:
-            preview_pics = list(source_groups[0]['urls'])
-        if stills_enabled and artwork is not None and not preview_pics and not seen.digests:
-            preview_pics = list(artwork.urls('stills'))
-        if not stills_enabled:
-            preview_pics = []
         done = 0
-        total = len(preview_pics)
         missing = []
-        tried = set(preview_pics)
+        tried = set()
 
         def event(index, status, **details):
             _append_task_event(task, 'images', kind='fanart', done=done, total=total, status=status,
@@ -3931,66 +3922,52 @@ def _retry_task_images(task: dict, progress: dict) -> None:
             _persist(task)
             return None
 
+        existing_indexes = {index for index in range(total) if valid_artwork(fanart_dir / f'{index}.png')}
+        done = len(existing_indexes)
+        for index in sorted(existing_indexes):
+            event(index, 'completed', path=str(fanart_dir / f'{index}.png'))
+        tried.update(preview_pics)
         for index, url in enumerate(preview_pics):
-            target = fanart_dir / f'{index}.png'
-            if valid_artwork(target):
-                done += 1
-                event(index, 'completed', path=str(target))
+            if index in existing_indexes:
                 continue
             failure = publish(index, url)
             if failure:
                 missing.append((index, failure))
             elif failure == '':
                 event(index, 'duplicate')
+
+        def fill_group(urls, missing):
+            started_with = done
+            attempted = failures = 0
+            used = []
+            for _, url in untried_urls(urls, tried):
+                if not missing:
+                    break
+                tried.add(url)
+                attempted += 1
+                index, failure = missing[0]
+                result = publish(index, url)
+                if result is None:
+                    missing.pop(0)
+                    used.append(url)
+                elif result == '':
+                    continue
+                else:
+                    failures += 1
+                    missing[0] = (index, str(result))
+            return fill_verdict(missing, attempted, failures, started_with, used), used
+
         def fill_missing(missing):
-            """Fill gaps from later groups; skip groups with nothing new to try."""
-            for group in source_groups[1:]:
-                started_with = done
-                attempted = failures = 0
-                used = []
-                for url in group['urls']:
-                    if not missing:
-                        break
-                    if url in tried:
-                        continue
-                    tried.add(url)
-                    attempted += 1
-                    index, failure = missing[0]
-                    result = publish(index, url)
-                    if result is None:
-                        missing.pop(0)
-                        used.append(url)
-                    elif result == '':
-                        continue
-                    else:
-                        failures += 1
-                        missing[0] = (index, str(result))
-                if attempted and not failures:
-                    if missing and started_with == 0:
-                        return [], used
+            """Fill failures from the remaining source groups, then from the artwork page."""
+            for group in backups:
+                verdict, used = fill_group(group['urls'], missing)
+                if verdict == FILL_ADOPT:
+                    return [], used
+                if verdict != FILL_NEXT:
                     return missing, None
-            if artwork is not None:
-                started_with = done
-                attempted = failures = 0
-                used = []
-                for url in artwork.urls('stills'):
-                    if not missing:
-                        break
-                    if url in tried:
-                        continue
-                    tried.add(url)
-                    attempted += 1
-                    index, failure = missing[0]
-                    result = publish(index, url)
-                    if result is None:
-                        missing.pop(0)
-                        used.append(url)
-                    elif result == '':
-                        continue
-                    else:
-                        failures += 1
-                        missing[0] = (index, str(result))
-                if attempted and not failures and missing and started_with == 0:
+            if missing and artwork is not None and not from_artwork:
+                verdict, used = fill_group(list(artwork.urls('stills')), missing)
+                if verdict == FILL_ADOPT:
                     return [], used
             return missing, None
 
