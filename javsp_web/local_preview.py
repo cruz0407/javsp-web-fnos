@@ -26,10 +26,11 @@ import threading
 import time
 import uuid
 
-from PIL import Image, ImageDraw, ImageFont, ImageStat
+from PIL import Image, ImageDraw, ImageFont
 
 from . import ffmpeg_hwaccel
 from .artwork_validation import StillDuplicates
+from .frame_quality import black_frame
 from .scrape_status import VIDEO_EXTENSIONS
 from .storage import DATA_DIR
 from .timeutils import now_iso
@@ -53,8 +54,6 @@ DEFAULT_BUDGET_SECONDS = 300.0
 STATE_VERSION = 1
 _CACHE_DIR_NAME = 'preview-cache'
 _STATE_DIR_NAME = 'state'
-_BLACK_MEAN = 12.0
-_BLACK_FLAT_MEAN = 28.0
 _CANVAS_COLOR = (18, 18, 18)
 _HEADER_COLOR = (14, 14, 14)
 _HEADER_TEXT = (238, 238, 238)
@@ -428,7 +427,7 @@ def _extract_frame(video: Path, timestamp: float, target: Path, *, timeout: floa
 
 def _accept_frame(candidate: Path, timestamp: float, seen, accepted: list) -> bool:
     """Keep a frame only when it is not black and not a near duplicate of a kept one."""
-    if _black_frame(candidate):
+    if black_frame(candidate):
         candidate.unlink(missing_ok=True)
         return False
     try:
@@ -440,18 +439,6 @@ def _accept_frame(candidate: Path, timestamp: float, seen, accepted: list) -> bo
         return False
     accepted.append((candidate, timestamp))
     return True
-
-
-def _black_frame(path: Path) -> bool:
-    try:
-        with Image.open(path) as image:
-            gray = image.convert('L')
-    except (OSError, ValueError):
-        return True
-    stats = ImageStat.Stat(gray)
-    mean = float(stats.mean[0]) if stats.mean else 0.0
-    deviation = float(stats.stddev[0]) if stats.stddev else 0.0
-    return mean <= _BLACK_MEAN or (deviation <= 3.0 and mean <= _BLACK_FLAT_MEAN)
 
 
 # ---------------------------------------------------------------------------

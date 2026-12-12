@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -435,13 +436,30 @@ class FrameQualityTests(unittest.TestCase):
         for name, build, expected in self.cases():
             with self.subTest(case=name):
                 path = build(self.folder)
-                self.assertEqual(preview._black_frame(path), expected)
-                self.assertEqual(self.stills._black_frame(path), expected)
+                self.assertEqual(preview.black_frame(path), expected)
+                self.assertEqual(self.stills.black_frame(path), expected)
 
     def test_missing_frame_counts_as_black_on_both_paths(self):
         missing = self.folder / 'missing.png'
-        self.assertTrue(preview._black_frame(missing))
-        self.assertTrue(self.stills._black_frame(missing))
+        self.assertTrue(preview.black_frame(missing))
+        self.assertTrue(self.stills.black_frame(missing))
+
+    def test_both_paths_share_one_frame_quality_implementation(self):
+        from javsp_web import frame_quality
+
+        self.assertIs(preview.black_frame, frame_quality.black_frame)
+        self.assertIs(self.stills.black_frame, frame_quality.black_frame)
+
+    def test_frame_quality_import_does_not_initialise_ffmpeg(self):
+        code = ('import sys, javsp_web.frame_quality as quality; '
+                "assert 'javsp_web.ffmpeg_hwaccel' not in sys.modules, sorted(sys.modules); "
+                "assert 'javsp_web.local_preview' not in sys.modules; "
+                "assert 'javsp_web.local_stills' not in sys.modules; "
+                'assert quality.black_frame')
+        result = subprocess.run([sys.executable, '-c', code],
+                                cwd=str(Path(__file__).resolve().parents[1]),
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_accept_frame_keeps_the_same_segments_on_both_paths(self):
         from javsp_web.artwork_validation import StillDuplicates
