@@ -1,11 +1,9 @@
 """Administrator-only browser-service readiness diagnostic."""
-import sys
-
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from .auth import require_admin
-from .storage import VENDOR_DIR
+from .vendor_access import ensure_vendor_path
 
 router = APIRouter(prefix='/api/presets/network')
 
@@ -16,8 +14,7 @@ class BrowserServiceTest(BaseModel):
 
 @router.post('/flaresolverr-test')
 def test_browser_service(body: BrowserServiceTest, _: dict = Depends(require_admin)):
-    if str(VENDOR_DIR) not in sys.path:
-        sys.path.insert(0, str(VENDOR_DIR))
+    ensure_vendor_path()
     from javsp.flaresolverr import health, service_url
     from javsp.web.exceptions import WebsiteError
     try:

@@ -1,5 +1,4 @@
 """Worker capability endpoint and administrator-only interactive desktop."""
-import sys
 from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, WebSocket
 from pydantic import BaseModel, Field
@@ -7,7 +6,7 @@ from pydantic import BaseModel, Field
 from .auth import current_user_for, require_admin
 from .browser_manager import manager
 from .login_security import origin_allowed
-from .storage import VENDOR_DIR
+from .vendor_access import ensure_vendor_path
 from .vnc_proxy import forward_vnc
 
 router = APIRouter(prefix='/api/manual-browser')
@@ -30,7 +29,7 @@ def internal_access(request: Request, token):
 @router.post('/internal/fetch')
 def fetch(body: BrowserFetch, request: Request, x_javsp_browser_token: str = Header(default='')):
     internal_access(request, x_javsp_browser_token)
-    if str(VENDOR_DIR) not in sys.path: sys.path.insert(0, str(VENDOR_DIR))
+    ensure_vendor_path()
     from javsp.flaresolverr import browser_proxy_url
     parsed = urlsplit(body.url)
     if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username is not None:

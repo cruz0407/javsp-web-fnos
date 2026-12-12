@@ -23,6 +23,7 @@ from pathlib import Path
 import yaml
 
 from . import storage
+from .vendor_access import ensure_vendor_path
 
 logger = logging.getLogger(__name__)
 
@@ -62,9 +63,7 @@ _scheduler_stop = threading.Event()
 
 
 def _health_rules():
-    vendor = str(storage.VENDOR_DIR)
-    if vendor not in sys.path:
-        sys.path.insert(0, vendor)
+    ensure_vendor_path()
     from javsp.web import health as rules
 
     return rules
@@ -573,9 +572,7 @@ def _probe_deadline(config_data: dict | None, timeout: float) -> float:
     network = (config_data or {}).get('network') if isinstance(config_data, dict) else None
     if not isinstance(network, dict) or network.get('flaresolverr_enabled') is not True:
         return deadline
-    vendor = str(storage.VENDOR_DIR)
-    if vendor not in sys.path:
-        sys.path.insert(0, vendor)
+    ensure_vendor_path()
     from javsp.flaresolverr import MAX_WAIT_SECONDS, SERVICE_OVERHEAD_SECONDS
 
     try:

@@ -1,10 +1,10 @@
 """Ordered Google → MyMemory translation for DMM copy and scrape enrichment."""
 from __future__ import annotations
 
-import sys
 from types import SimpleNamespace
 
-from . import ai, storage
+from . import ai
+from .vendor_access import ensure_vendor_path
 
 DEFAULT_ENGINES = [{"name": "google"}, {"name": "mymemory"}]
 _ENGINE_NAMES = {"google", "mymemory", "bing", "baidu", "claude", "openai"}
@@ -62,9 +62,7 @@ def engines_for_item(item: dict | None) -> list[dict]:
 
 
 def _vendor_translate():
-    vendor = str(storage.VENDOR_DIR)
-    if vendor not in sys.path:
-        sys.path.insert(0, vendor)
+    ensure_vendor_path()
     from javsp.web.translate import translate_with_engines
 
     return translate_with_engines

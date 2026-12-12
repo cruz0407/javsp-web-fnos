@@ -9,7 +9,6 @@ import argparse
 import hashlib
 import json
 import os
-import sys
 import time
 from pathlib import Path
 
@@ -33,11 +32,11 @@ def _emit(payload: dict) -> None:
 
 
 def _ensure_vendor_path() -> Path:
-    root = Path(__file__).resolve().parent.parent
-    vendor = Path(os.environ.get('JAVSP_VENDOR_DIR', root / 'vendor' / 'JavSP'))
-    if str(vendor) not in sys.path:
-        sys.path.insert(0, str(vendor))
-    return vendor
+    # The probe process computes this itself; it never reads the parent's
+    # sys.path.  Only the normalisation rule is shared with the Web process.
+    from .vendor_access import ensure_vendor_path
+
+    return ensure_vendor_path()
 
 
 def _apply_source_choice(source: str) -> None:

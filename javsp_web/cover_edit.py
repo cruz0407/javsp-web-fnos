@@ -12,7 +12,6 @@ import io
 import json
 import os
 import shutil
-import sys
 import tempfile
 import threading
 import uuid
@@ -21,12 +20,11 @@ from typing import Any
 
 from PIL import Image, ImageOps
 
-from .storage import DATA_DIR, VENDOR_DIR
+from .storage import DATA_DIR
 from .timeutils import now_iso
+from .vendor_access import ensure_vendor_path
 
-_vendor_path = str(VENDOR_DIR)
-if _vendor_path not in sys.path:
-    sys.path.insert(0, _vendor_path)
+ensure_vendor_path()
 from javsp.poster_crop import poster_canvas_size, poster_policy, poster_size, prepare_poster
 
 MANUAL_MARKER = '.javsp-manual-cover.json'

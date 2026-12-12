@@ -12,7 +12,6 @@ import json
 import os
 import re
 import shutil
-import sys
 import tempfile
 import threading
 import uuid
@@ -22,13 +21,12 @@ from urllib.parse import quote
 import requests
 from PIL import Image
 
-from .storage import DATA_DIR, VENDOR_DIR
-
-_vendor_path = str(VENDOR_DIR)
-if _vendor_path not in sys.path:
-    sys.path.insert(0, _vendor_path)
-from javsp import fanart_select
+from .storage import DATA_DIR
 from .timeutils import now_iso
+from .vendor_access import ensure_vendor_path
+
+ensure_vendor_path()
+from javsp import fanart_select
 from . import cover_edit
 
 MANUAL_MARKER = '.javsp-manual-fanart.json'
