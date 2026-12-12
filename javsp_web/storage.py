@@ -314,7 +314,7 @@ def save_same_name_choice(name: str, value: dict | None) -> None:
 
 
 def mark_same_name_migration() -> None:
-    _update_crawler_settings(same_name_migration_version=1)
+    _update_crawler_settings(same_name_migration_version=2)
 
 
 def effective_crawler_selection(config: dict) -> tuple[dict, list[str]]:
@@ -336,16 +336,15 @@ def effective_crawler_selection(config: dict) -> tuple[dict, list[str]]:
     if isinstance(copy_value, list):
         names.extend(str(value).strip() for value in copy_value if str(value).strip())
     names = [RETIRED_CRAWLERS.get(name, name) for name in names]
-    in_use = set(names)
-    warnings = ensure_same_name_decisions(built_ins, custom, disabled, in_use=in_use)
+    warnings = ensure_same_name_decisions(built_ins, custom, disabled)
     decisions = decisions_from_settings()
     choices = source_choice_map(names, built_ins, custom, disabled,
-                                decisions=decisions, in_use=in_use)
+                                decisions=decisions)
     filtered, migrate_messages = migrate_selection(selection, built_ins, custom, disabled,
                                                    choices=choices)
     warnings.extend(migrate_messages)
     warnings.extend(migration_warnings(selection, names, built_ins, custom, disabled,
-                                       decisions=decisions, in_use=in_use))
+                                       decisions=decisions))
     warnings = list(dict.fromkeys(warnings))
     if filtered == selection:
         return config, warnings

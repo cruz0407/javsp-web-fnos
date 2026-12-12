@@ -67,7 +67,7 @@ class ConfigAccessTests(unittest.TestCase):
         # Inherited global config secrets are masked as well.
         self.assertEqual(presets['yaml-secret']['form_values']['network']['proxy_server'], 'socks5://********@127.0.0.1:1080')
 
-    def test_custom_fix_survives_data_initialization_and_is_discoverable(self):
+    def test_custom_fix_is_discoverable_and_switchable_with_built_in_default(self):
         self.as_role('admin')
         source = 'def parse_data(movie):\n    movie.title = "Custom title"\n'
         with patch.object(server, 'CUSTOM_CRAWLERS_DIR', storage.CUSTOM_CRAWLERS_DIR):
@@ -77,21 +77,22 @@ class ConfigAccessTests(unittest.TestCase):
             storage.ensure_seed_data()
             names = self.client.get('/api/crawler-config/names').json()['crawlers']
             entry = next(item for item in names if item['name'] == 'javdbfix')
-            self.assertEqual(entry['kind'], 'custom')
+            self.assertEqual(entry['kind'], 'built_in')
             self.assertTrue(entry['conflict'])
             self.assertTrue(entry['custom']['exists'])
             self.assertEqual(sum(item['name'] == 'javdbfix' for item in names), 1)
             response = self.client.get('/api/crawler-config/javdbfix')
             self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.json()['source'], source)
-            switched = self.client.put('/api/crawler-config/javdbfix/version', json={'choice': 'built_in'})
-            self.assertEqual(switched.status_code, 200)
-            response = self.client.get('/api/crawler-config/javdbfix')
             self.assertNotEqual(response.json()['source'], source)
             self.assertEqual(response.json()['effective'], 'built_in')
             switched = self.client.put('/api/crawler-config/javdbfix/version', json={'choice': 'custom'})
             self.assertEqual(switched.status_code, 200)
             self.assertEqual(self.client.get('/api/crawler-config/javdbfix').json()['source'], source)
+            switched = self.client.put('/api/crawler-config/javdbfix/version', json={'choice': 'auto'})
+            self.assertEqual(switched.status_code, 200)
+            response = self.client.get('/api/crawler-config/javdbfix')
+            self.assertNotEqual(response.json()['source'], source)
+            self.assertEqual(response.json()['effective'], 'built_in')
 
     def test_legacy_preset_migrates_in_order_without_changing_saved_yaml(self):
         self.as_role('admin')

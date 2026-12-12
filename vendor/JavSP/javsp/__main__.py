@@ -942,7 +942,7 @@ def RunNormalMode(all_movies, backfill=None):
                     from javsp.artwork_validation import valid_artwork
                     from javsp.organization import manual_fanart_protected
 
-                    if valid_artwork(movie.fanart_file):
+                    if movie.fanart_file and valid_artwork(movie.fanart_file):
                         fanart_source = describe(movie.info.cover, movie.fanart_file,
                                                  manual=manual_fanart_protected(Path(movie.fanart_file).parent))
                 except (OSError, ValueError):

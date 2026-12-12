@@ -933,51 +933,20 @@ def _built_in_crawler_paths() -> dict[str, Path]:
     return built_in_paths(VENDOR_DIR / 'javsp' / 'web')
 
 
-def _crawler_names_in_use() -> set[str]:
-    """Names referenced by the runtime config or any preset, for safe migration."""
-    names: set[str] = set()
-
-    def collect(config: object) -> None:
-        if not isinstance(config, dict):
-            return
-        selection = (config.get('crawler') or {}).get('selection')
-        if isinstance(selection, dict):
-            for values in selection.values():
-                if isinstance(values, list):
-                    names.update(str(value).strip() for value in values if str(value).strip())
-        copywriting = config.get('copywriting')
-        if isinstance(copywriting, dict) and isinstance(copywriting.get('copy_crawlers'), list):
-            names.update(str(value).strip() for value in copywriting['copy_crawlers'] if str(value).strip())
-
-    try:
-        collect(yaml.safe_load(read_config()) or {})
-    except (OSError, yaml.YAMLError):
-        pass
-    for preset in list_presets():
-        collect(preset.get('form_values'))
-        collect(preset.get('form'))
-        try:
-            collect(yaml.safe_load(preset.get('content') or '') or {})
-        except yaml.YAMLError:
-            continue
-    return {RETIRED_CRAWLERS.get(name, name) for name in names}
-
-
-def _crawler_decisions_context() -> tuple[dict, dict, set, set, dict]:
+def _crawler_decisions_context() -> tuple[dict, dict, set, dict]:
     built_ins = _built_in_crawler_paths()
     custom = custom_paths(CUSTOM_CRAWLERS_DIR)
     disabled = get_disabled_built_in_crawlers()
-    in_use = _crawler_names_in_use()
-    ensure_same_name_decisions(built_ins, custom, disabled, in_use=in_use)
-    return built_ins, custom, disabled, in_use, get_same_name_choices()
+    ensure_same_name_decisions(built_ins, custom, disabled)
+    return built_ins, custom, disabled, get_same_name_choices()
 
 
 def _crawler_catalog() -> list[dict]:
-    built_ins, custom, disabled, in_use, decisions = _crawler_decisions_context()
+    built_ins, custom, disabled, decisions = _crawler_decisions_context()
     sources: list[dict] = []
     for name in sorted((set(built_ins) - disabled) | set(custom)):
         status = source_status(name, built_ins, custom, disabled,
-                               decision=decisions.get(name), in_use=name in in_use)
+                               decision=decisions.get(name))
         sources.append({
             "name": name,
             "kind": "custom" if status["choice"] == "custom" else "built_in",
@@ -993,18 +962,18 @@ def _available_crawler_names() -> set[str]:
 
 
 def _copy_crawler_sources() -> list[dict]:
-    built_ins, custom, disabled, in_use, decisions = _crawler_decisions_context()
-    return list_copy_sources(built_ins, custom, disabled, decisions=decisions, in_use=in_use)
+    built_ins, custom, disabled, decisions = _crawler_decisions_context()
+    return list_copy_sources(built_ins, custom, disabled, decisions=decisions)
 
 
 def _crawler_source(name: str) -> dict | None:
     if name in RETIRED_CRAWLERS or not re.fullmatch(r"[a-z][a-z0-9_]*", name):
         return None
-    built_ins, custom, disabled, in_use, decisions = _crawler_decisions_context()
+    built_ins, custom, disabled, decisions = _crawler_decisions_context()
     if name not in built_ins and name not in custom:
         return None
     status = source_status(name, built_ins, custom, disabled,
-                           decision=decisions.get(name), in_use=name in in_use)
+                           decision=decisions.get(name))
     if not status["available"]:
         return {
             "name": name, "kind": "custom" if status["choice"] == "custom" else "built_in",
@@ -1100,7 +1069,7 @@ def _public_preset(preset: dict) -> dict:
     result["form_values"], result["crawler_warnings"] = effective_crawler_selection(_deep_merge(base, parsed))
     copywriting = result["form_values"].get('copywriting') if isinstance(result["form_values"], dict) else None
     copy_value = copywriting.get('copy_crawlers') if isinstance(copywriting, dict) else None
-    built_ins, custom, disabled, _, decisions = _crawler_decisions_context()
+    built_ins, custom, disabled, decisions = _crawler_decisions_context()
     description = describe_copy_sources(copy_value, built_ins, custom, disabled, decisions=decisions)
     result["copy_crawler_details"] = description["details"]
     result["copy_crawler_all_unavailable"] = description["all_unavailable"]
@@ -1440,7 +1409,9 @@ def switch_crawler_version(name: str, body: SourceVersionBody, _: dict = Depends
             raise HTTPException(status_code=409, detail="所选内置版本已停用，请先恢复内置爬虫")
         save_same_name_choice(name, {
             "choice": choice, "explicit": True, "origin": "explicit",
+            "built_in_sha256": file_sha256(built_ins.get(name)),
             "custom_sha256": file_sha256(custom.get(name)),
+            "effective_sha256": file_sha256(path),
             "warning": "",
         })
     else:
@@ -1483,9 +1454,13 @@ def save_custom_crawler(body: CustomCrawlerBody, _: dict = Depends(require_admin
     if old_path:
         old_path.unlink()
     if body.name in _built_in_crawler_paths():
+        built_path = _built_in_crawler_paths().get(body.name)
         save_same_name_choice(body.name, {
             "choice": "custom", "explicit": True, "origin": "explicit",
-            "custom_sha256": file_sha256(path), "warning": "",
+            "built_in_sha256": file_sha256(built_path),
+            "custom_sha256": file_sha256(path),
+            "effective_sha256": file_sha256(path),
+            "warning": "",
         })
     return {"ok": True, "name": body.name}
 

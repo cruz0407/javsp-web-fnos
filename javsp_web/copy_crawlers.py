@@ -172,8 +172,7 @@ def summarize_attempts(attempts: object) -> dict:
 
 
 def list_copy_sources(built_ins: dict[str, Path], custom: dict[str, Path],
-                      disabled: Iterable[str], *, decisions: dict[str, dict] | None = None,
-                      in_use: Iterable[str] = ()) -> list[dict]:
+                      disabled: Iterable[str], *, decisions: dict[str, dict] | None = None) -> list[dict]:
     """Return every selectable source plus unavailable entries with a reason.
 
     A same-name built-in/custom pair stays one entry: the UI shows both
@@ -184,7 +183,6 @@ def list_copy_sources(built_ins: dict[str, Path], custom: dict[str, Path],
 
     disabled = set(disabled)
     decisions = decisions or {}
-    in_use = set(in_use)
     entries: list[dict] = []
     seen: set[str] = set()
 
@@ -204,7 +202,7 @@ def list_copy_sources(built_ins: dict[str, Path], custom: dict[str, Path],
         if name in _LEGACY:
             continue
         resolution = resolve_source(name, built_ins, custom, disabled,
-                                    decision=decisions.get(name), in_use=name in in_use)
+                                    decision=decisions.get(name))
         versions = {"built_in": dict(resolution["built_in"]), "custom": dict(resolution["custom"])}
         effective = resolution["choice"]
         copy_capable = True if effective == "legacy" else bool(
@@ -239,7 +237,7 @@ def describe_copy_sources(value: object, built_ins: dict[str, Path], custom: dic
                             "reason": "", "warning": "", "short_sha256": "", "conflict": False})
             continue
         resolution = resolve_source(name, built_ins, custom, disabled,
-                                    decision=decisions.get(name), in_use=True)
+                                    decision=decisions.get(name))
         versions = {"built_in": resolution["built_in"], "custom": resolution["custom"]}
         effective = resolution["choice"]
         copy_capable = bool(versions.get(effective, {}).get("copy_capable"))

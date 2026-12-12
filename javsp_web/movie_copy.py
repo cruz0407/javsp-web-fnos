@@ -468,7 +468,7 @@ def _crawler_copy(name: str, code: str, network: dict, config: dict | None) -> d
         with _scoped_crawler_config(config):
             module = load_effective_crawler(
                 name, built_in, custom, get_disabled_built_in_crawlers(),
-                decision=decisions_from_settings().get(name), in_use=True)
+                decision=decisions_from_settings().get(name))
             request = getattr(module, "request", None)
             if request is not None:
                 request.proxies = _proxies(network)
@@ -530,7 +530,7 @@ def _source_version(name: str) -> dict:
         resolution = resolve_source(
             name, built_in_paths(VENDOR_DIR / "javsp" / "web"), custom_paths(CUSTOM_CRAWLERS_DIR),
             get_disabled_built_in_crawlers(),
-            decision=decisions_from_settings().get(name), in_use=True)
+            decision=decisions_from_settings().get(name))
         version = resolution["built_in"] if resolution["choice"] == "built_in" else resolution["custom"]
         return {"choice": resolution["choice"], "short_sha256": version.get("short_sha256", "")}
     except Exception:  # noqa: BLE001 - the attempt log must survive a bad settings file

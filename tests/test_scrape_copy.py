@@ -134,7 +134,8 @@ class CopyPipelineTests(unittest.TestCase):
         )
         info = NS(dvdid='TEST-001', cid=None, title='旧标题', plot='旧简介', actress=[], director=None,
                   producer=None, publisher=None, publish_date=None, big_covers=[], covers=[], preview_pics=[])
-        movie = NS(files=[], dvdid='TEST-001', cid=None, data_src='normal', info=info)
+        movie = NS(files=[], dvdid='TEST-001', cid=None, data_src='normal', info=info,
+                   fanart_file=None, poster_file=None)
         events = []
         output = Mock(side_effect=OSError('stop at output boundary'))
         namespace = dict(

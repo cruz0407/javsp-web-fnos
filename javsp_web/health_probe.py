@@ -53,9 +53,9 @@ def _apply_source_choice(source: str) -> None:
         built_ins = built_in_paths(VENDOR_DIR / 'javsp' / 'web')
         custom = custom_paths(storage.CUSTOM_CRAWLERS_DIR)
         disabled = storage.get_disabled_built_in_crawlers()
-        ensure_same_name_decisions(built_ins, custom, disabled, in_use={source})
+        ensure_same_name_decisions(built_ins, custom, disabled)
         choices = source_choice_map([source], built_ins, custom, disabled,
-                                    decisions=decisions_from_settings(), in_use={source})
+                                    decisions=decisions_from_settings())
         os.environ['JAVSP_WEB_SOURCE_CHOICES'] = json.dumps(choices, ensure_ascii=False, sort_keys=True)
     except Exception:  # noqa: BLE001 - probe keeps its legacy loader on resolution failure
         pass

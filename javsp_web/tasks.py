@@ -1945,10 +1945,9 @@ def _crawler_choice_env(config_data: dict, extra_names: Iterable[str] = ()) -> d
     from .crawler_sources import RETIRED_CRAWLERS
 
     names = [RETIRED_CRAWLERS.get(name, name) for name in names]
-    in_use = set(names)
-    ensure_same_name_decisions(built_ins, custom, disabled, in_use=in_use)
+    ensure_same_name_decisions(built_ins, custom, disabled)
     return source_choice_map(names, built_ins, custom, disabled,
-                             decisions=decisions_from_settings(), in_use=in_use)
+                             decisions=decisions_from_settings())
 
 
 def _smart_plan_fields(decision: dict, config_data: dict) -> dict:

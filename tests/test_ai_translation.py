@@ -344,7 +344,8 @@ class TranslationPipelineTests(unittest.TestCase):
                                  summarizer=SimpleNamespace(extra_fanarts=SimpleNamespace(enabled=False)))
         info = SimpleNamespace(dvdid='TEST-001', cid=None, title='Original', actress=[], director=None,
                                producer=None, publisher=None, publish_date=None, big_covers=[], covers=[], preview_pics=[])
-        movie = SimpleNamespace(files=[], dvdid='TEST-001', cid=None, data_src='normal', info=info)
+        movie = SimpleNamespace(files=[], dvdid='TEST-001', cid=None, data_src='normal', info=info,
+                                fanart_file=None, poster_file=None)
         def fail_translation(candidate):
             candidate.title = 'Partial translation'
             raise ValueError('AI 翻译失败：译文缺少字段，未应用结果')

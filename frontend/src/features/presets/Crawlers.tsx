@@ -93,7 +93,7 @@ export function Crawlers({ canManage }: { canManage: boolean }) {
       await catalog.refetch();
       setSelected('');
       setSelected(name);
-      setMessage(choice === 'auto' ? '已恢复自动解析版本。' : '已保存版本选择，新任务立即生效。');
+      setMessage(choice === 'auto' ? '已恢复自动解析：同名冲突默认使用镜像内置版本。' : '已保存版本选择，新任务立即生效。');
     } catch (error) { setMessage(errorMessage(error)); }
     finally { setBusy(false); }
   }
@@ -143,7 +143,7 @@ export function Crawlers({ canManage }: { canManage: boolean }) {
               {canManage && info?.exists && info.available !== false && !active && <Button disabled={busy} onClick={() => void switchVersion(original, version)}>切换到此版本</Button>}
             </div>;
           })}
-          {canManage && <Button disabled={busy} onClick={() => void switchVersion(original, 'auto')}>恢复自动解析</Button>}
+          {canManage && <Button disabled={busy} onClick={() => void switchVersion(original, 'auto')}>恢复自动（默认内置）</Button>}
           {catalog.data?.crawlers.find(item => item.name === original)?.warning && <p className="notice">{catalog.data?.crawlers.find(item => item.name === original)?.warning}</p>}
         </div>}
         <label>爬虫名称<input value={name} readOnly={!canManage || Boolean(original)} maxLength={64} onChange={event => setName(event.target.value)} /></label>
