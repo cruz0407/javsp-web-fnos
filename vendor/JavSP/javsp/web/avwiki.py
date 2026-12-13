@@ -37,8 +37,6 @@ def parse_data(movie: MovieInfo):
     body = html.xpath("//section[@class='article-body']")[0]
     title = body.xpath("div/p/text()")[0]
     title = title.replace(f"【{movie.dvdid}】", '')
-    cite_url = body.xpath("div/cite/a/@href")[0]
-    cite_url = cite_url.split('?aff=')[0]
     info = body.xpath("dl[@class='dltable']")[0]
     dt_txt_ls, dd_tags = info.xpath("dt/text()"), info.xpath("dd")
     data = {}

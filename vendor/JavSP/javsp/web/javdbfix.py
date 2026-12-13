@@ -281,10 +281,20 @@ def parse_data(movie: MovieInfo):
     movie.actress = []
     actors = field_node(info, ('演員', '演员'))
     if actors is not None:
-        for actor in actors.xpath('.//a'):
+        entries = actors.xpath('.//a')
+        has_gender = False
+        for actor in entries:
             gender = actor.getnext()
             # 性别只关联当前演员，不按两个独立列表的下标配对。
-            if gender is not None and gender.tag == 'strong' and '♀' in text(gender):
+            if gender is not None and gender.tag == 'strong' and text(gender):
+                has_gender = True
+                if '♀' in text(gender):
+                    name = text(actor)
+                    if name and name not in movie.actress:
+                        movie.actress.append(name)
+        if entries and not has_gender:
+            # 部分页面整体不输出性别标记，此时仍应保留演员列表
+            for actor in entries:
                 name = text(actor)
                 if name and name not in movie.actress:
                     movie.actress.append(name)

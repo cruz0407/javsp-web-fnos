@@ -182,10 +182,18 @@ def parse_data(movie: MovieInfo):
         subsite = pre_id.split('?')[0]
         movie.uncensored = {'uncensored': True, 'tags':False}.get(subsite)
     # JavDB目前同时提供男女优信息，根据用来标识性别的符号筛选出女优
-    actors_tag = info.xpath("//strong[text()='演員:']/../span")[0]
-    all_actors = actors_tag.xpath("a/text()")
-    genders = actors_tag.xpath("strong/text()")
-    actress = [i for i in all_actors if genders[all_actors.index(i)] == '♀']
+    # 部分影片没有演员信息（如仅男优或素人合集），该字段整体缺失
+    actress = []
+    actors_tag = info.xpath("//strong[text()='演員:']/../span")
+    if actors_tag:
+        all_actors = actors_tag[0].xpath("a/text()")
+        genders = actors_tag[0].xpath("strong/text()")
+        if genders:
+            # 按位置配对，避免个别演员缺少性别标记时按下标错位
+            actress = [name for name, gender in zip(all_actors, genders) if gender == '♀']
+        else:
+            # 部分页面整体不输出性别标记，此时仍应保留演员列表
+            actress = all_actors
     magnet = container.xpath("//div[@class='magnet-name column is-four-fifths']/a/@href")
 
     movie.dvdid = dvdid
@@ -197,7 +205,8 @@ def parse_data(movie: MovieInfo):
     movie.duration = duration
     movie.genre = genre
     movie.genre_id = genre_id
-    movie.actress = actress
+    if actress:
+        movie.actress = actress
     movie.magnet = [i.replace('[javdb.com]','') for i in magnet]
 
 
