@@ -36,11 +36,11 @@ PROBE = ROOT / 'scripts' / 'image_audit_probe.sh'
 BUILD_CONTEXT_EXCLUDES = ('.git',)
 NO_BROWSER_TARGET = 'release-nobrowser'
 
-BROWSER_CHECKS = {'chromium', 'chromium_headless', 'chromedriver'}
+BROWSER_CHECKS = {'chromium', 'chromium_headless', 'chromedriver', 'chromium_headed', 'chromium_cjk_render'}
 REQUIRED_CHECKS = {
     'os_release', 'python', 'entrypoint_present', 'extension_manifest', 'vendor_config',
     'pip_check', 'https', 'ffmpeg', 'ffmpeg_hwaccels', 'iHD_drv_video',
-    'cjk_regular', 'cjk_bold',
+    'cjk_regular', 'cjk_bold', 'chromium_headed', 'chromium_cjk_render',
 }
 TARGET_OPTIONAL_CHECKS = {'sakura_python', 'sakura_imports', 'sakura_plugin_assets'}
 

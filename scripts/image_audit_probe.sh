@@ -177,8 +177,10 @@ printf '#LIST x11vnc_tk %s %s\n' "$(ldd /usr/bin/x11vnc 2>/dev/null | grep -cE '
 printf '#LIST ffmpeg_sdl %s %s\n' "$(ldd /usr/bin/ffmpeg 2>/dev/null | grep -c 'libSDL')" \
     "$(ldd /usr/bin/ffmpeg 2>/dev/null | grep 'libSDL' | tr -s ' ' | tr '\n' ' ')"
 
-# The manual browser is the feature that needs the whole X11 + GL stack: render a
-# Chinese page through Xvfb exactly like docker-entrypoint.sh starts it.
+# The manual browser is the feature that needs the whole X11 + GL stack. Start
+# Chromium on the Xvfb display like docker-entrypoint.sh does, then render Chinese
+# text through Chromium's own pipeline (--screenshot is a headless flag; the headed
+# run only has to survive on the display).
 if command -v Xvfb >/dev/null 2>&1 && command -v chromium >/dev/null 2>&1; then
     Xvfb :99 -screen 0 800x600x24 -ac >/tmp/xvfb.log 2>&1 &
     xvfb_pid=$!
@@ -186,24 +188,34 @@ if command -v Xvfb >/dev/null 2>&1 && command -v chromium >/dev/null 2>&1; then
         [ -e /tmp/.X11-unix/X99 ] && break
         sleep 0.2
     done
-    rm -f /tmp/audit.png
-    DISPLAY=:99 timeout 90 chromium --no-sandbox --disable-dev-shm-usage \
-        --user-data-dir=/tmp/audit-profile --window-size=800,600 \
-        --screenshot=/tmp/audit.png \
-        'data:text/html,<body style="margin:0"><div style="font:48px sans-serif;color:%23000">中文字幕测试</div></body>' \
-        >/tmp/chromium-headed.log 2>&1
+    timeout 30 env DISPLAY=:99 chromium --no-sandbox --disable-dev-shm-usage \
+        --user-data-dir=/tmp/audit-headed about:blank >/tmp/chromium-headed.log 2>&1 &
+    headed_pid=$!
+    sleep 8
+    if kill -0 "$headed_pid" 2>/dev/null; then
+        printf '#CHECK chromium_headed ok alive-on-Xvfb\n'
+    else
+        printf '#CHECK chromium_headed fail %s\n' "$(tail -2 /tmp/chromium-headed.log | tr '\n' ' ')"
+    fi
+    kill "$headed_pid" 2>/dev/null
     kill "$xvfb_pid" 2>/dev/null
+    rm -f /tmp/audit.png
+    timeout 60 chromium --headless=new --no-sandbox --disable-dev-shm-usage \
+        --user-data-dir=/tmp/audit-headless --window-size=800,300 --screenshot=/tmp/audit.png \
+        'data:text/html,<body style="margin:0"><div style="font:48px sans-serif;color:%23000">中文字幕测试</div></body>' \
+        >/tmp/chromium-shot.log 2>&1
     python - <<'PY'
 from PIL import Image
 try:
     image = Image.open('/tmp/audit.png').convert('L')
     ink = sum(1 for pixel in image.getdata() if pixel < 128)
-    print('#CHECK chromium_headed %s %dx%d ink=%d' % ('ok' if ink > 2000 else 'fail', image.width, image.height, ink))
+    print('#CHECK chromium_cjk_render %s %dx%d ink=%d' % ('ok' if ink > 2000 else 'fail', image.width, image.height, ink))
 except Exception as exc:  # noqa: BLE001
-    print('#CHECK chromium_headed fail %s' % exc)
+    print('#CHECK chromium_cjk_render fail %s' % exc)
 PY
 else
     printf '#CHECK chromium_headed absent no-x-stack\n'
+    printf '#CHECK chromium_cjk_render absent no-browser\n'
 fi
 printf '#CHECK x11vnc %s %s\n' "$(command -v x11vnc >/dev/null 2>&1 && echo ok || echo absent)" \
     "$(x11vnc -version 2>&1 | head -1)"
