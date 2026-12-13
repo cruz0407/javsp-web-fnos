@@ -67,9 +67,16 @@ def _find_local_fanart(directory: str, names: frozenset | None = None) -> str:
     return ""
 
 
-def _artwork_relative(guid: str, kind: str) -> str:
+def _artwork_relative(guid: str, kind: str, version: str = "") -> str:
+    """Target path for one artwork; a content version changes the path.
+
+    fnOS and browsers cache thumbnails by relative path, so two different
+    posters must never share ``poster-<guid>.webp``. Omitting the version keeps
+    the legacy shape only for a source whose bytes cannot be read.
+    """
     digest = hashlib.md5(guid.encode("utf-8")).hexdigest()
-    return "/%s/%s/%s-%s.webp" % (digest[0:2], digest[2:4], kind, guid)
+    suffix = "-%s" % version if version else ""
+    return "/%s/%s/%s-%s%s.webp" % (digest[0:2], digest[2:4], kind, guid, suffix)
 
 
 def _file_marker(path: str) -> list | None:
@@ -136,6 +143,47 @@ def _artwork_reference(db: TrimDB, guid: str, kind: str, relative: str) -> bool:
     return bool(row) and str(row[0] or "") == relative
 
 
+def _artwork_in_use(db: TrimDB, kind: str, relative: str) -> bool:
+    """True while any item row still displays this exact artwork path."""
+    column = ARTWORK_COLUMNS[kind]
+    if not db.has_column("item", column):
+        return False
+    row = db.conn.execute("SELECT 1 FROM item WHERE %s = ? LIMIT 1" % column,
+                          (relative,)).fetchone()
+    return row is not None
+
+
+def _prune_artwork_versions(db: TrimDB, img_root: str, guid: str, kind: str,
+                            keep: str) -> None:
+    """Delete this item's older WebP files once no row references them.
+
+    Versioned names are what makes fnOS reload a changed poster, but every
+    re-scrape would otherwise leave one file behind forever. Only the exact
+    ``<kind>-<guid>`` family is touched, and only after the rows point at
+    ``keep``; files still referenced by any row are retained.
+    """
+    if db.dry_run or not keep:
+        return
+    directory = os.path.dirname(_artwork_target(img_root, keep))
+    prefix = "%s-%s" % (kind, guid)
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return
+    head = keep[:keep.rfind("/") + 1]
+    for name in names:
+        if not name.endswith(".webp") or not (
+                name == prefix + ".webp" or name.startswith(prefix + "-")):
+            continue
+        relative = head + name
+        if relative == keep or _artwork_in_use(db, kind, relative):
+            continue
+        try:
+            os.remove(os.path.join(directory, name))
+        except OSError:
+            continue
+
+
 def sync_artwork(db: TrimDB, item_guid: str, directory: str, settings: BridgeSettings, log: LogFn,
                  names: frozenset | None = None, previous: dict | None = None,
                  verify: bool = False) -> tuple[int, dict, list[str]]:
@@ -165,22 +213,28 @@ def sync_artwork(db: TrimDB, item_guid: str, directory: str, settings: BridgeSet
     for kind, source, quality in (("poster", poster, 90), ("fanart", fanart, 88)):
         if not source:
             continue
-        relative = _artwork_relative(item_guid, kind)
         marker = _file_marker(source)
         if marker is None:
             errors.append(kind)
             continue
         stored = previous.get(kind)
         stored = stored if isinstance(stored, dict) else {}
-        target_marker = _artwork_target_marker(settings.trim_img_dir, relative)
-        if stored.get("src") == marker and not verify:
-            digest = str(stored.get("hash") or "")
+        if stored.get("src") == marker and not verify and stored.get("hash"):
+            digest = str(stored["hash"])
         else:
             digest = _file_digest(source)
-        if (stored.get("rel") == relative and digest and stored.get("hash") == digest
+        if not digest:
+            # Without a content version two different posters would share one
+            # target path again; leave the row pending instead.
+            errors.append(kind)
+            continue
+        version = digest[:12]
+        relative = _artwork_relative(item_guid, kind, version)
+        target_marker = _artwork_target_marker(settings.trim_img_dir, relative)
+        if (stored.get("rel") == relative and stored.get("hash") == digest
                 and stored.get("tgt") == target_marker
                 and stored.get("w") and stored.get("h")):
-            stamps[kind] = {**stored, "src": marker}
+            stamps[kind] = {**stored, "src": marker, "ver": version}
             infos[kind] = (relative, int(stored["w"]), int(stored["h"]))
             continue
         size = _write_webp(source, settings.trim_img_dir, relative, quality=quality)
@@ -188,7 +242,7 @@ def sync_artwork(db: TrimDB, item_guid: str, directory: str, settings: BridgeSet
             errors.append(kind)
             continue
         info = {"rel": relative, "w": int(size[0]), "h": int(size[1]), "src": marker,
-                "hash": digest or _file_digest(source),
+                "hash": digest, "ver": version,
                 "tgt": _artwork_target_marker(settings.trim_img_dir, relative)}
         stamps[kind] = info
         infos[kind] = (relative, info["w"], info["h"])
@@ -213,6 +267,8 @@ def sync_artwork(db: TrimDB, item_guid: str, directory: str, settings: BridgeSet
             db.update_artwork(reference, poster=poster_info, fanart=fanart_info)
     for stamp in stamps.values():
         stamp["refs"] = list(references)
+    for kind, info in infos.items():
+        _prune_artwork_versions(db, settings.trim_img_dir, item_guid, kind, info[0])
     return written, stamps, errors
 
 
@@ -619,6 +675,11 @@ def _artwork_changed(settings: BridgeSettings, entry: dict, nfo_path: str) -> bo
         relative = str(stamp.get("rel") or "")
         if not relative or _artwork_target_marker(settings.trim_img_dir, relative) != stamp.get("tgt"):
             return True
+        guid = str(entry.get("item_guid") or "")
+        if guid and digest and relative != _artwork_relative(guid, kind, digest[:12]):
+            # Pre-version stamps point at the fixed name; migrate once so a
+            # path-level thumbnail cache can never keep the old pixels.
+            return True
     return False
 
 
@@ -684,6 +745,9 @@ def _repair_candidates(settings: BridgeSettings, known: list[dict],
                 relative = str(stamp.get("rel") or "")
                 if not relative or not os.path.isfile(_artwork_target(settings.trim_img_dir, relative)):
                     problems.append("%s 文件缺失" % kind)
+                digest = str(stamp.get("hash") or "")
+                if guid and digest and relative != _artwork_relative(guid, kind, digest[:12]):
+                    problems.append("%s 路径版本待迁移" % kind)
                 references = stamp.get("refs") or ([guid] if guid else [])
                 for reference in references:
                     target = by_guid.get(str(reference))

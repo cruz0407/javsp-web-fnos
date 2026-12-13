@@ -1,6 +1,7 @@
 """Private conditional image responses and bounded-size cover/fanart derivatives."""
 import hashlib
 import os
+from collections.abc import Mapping
 from pathlib import Path
 import threading
 import uuid
@@ -35,8 +36,13 @@ def _derivative_box(thumbnail: bool, width: int | None) -> tuple[int, int] | Non
     return _COVER_BOX if thumbnail else None
 
 
-def _cache_key(path: Path, width: int | None, resolved: str | None = None) -> str:
+def _cache_key(path: Path, width: int | None, resolved: str | None = None,
+               version: str = '') -> str:
     key = hashlib.sha256((resolved or str(path.resolve())).encode()).hexdigest()
+    if version:
+        # A browser cache-busting token also keys the derivative, so two
+        # versions of the same path never share a thumbnail file.
+        key += '-' + hashlib.sha256(version.encode()).hexdigest()[:16]
     return f'{key}-{width}' if width is not None else key
 
 
@@ -119,11 +125,11 @@ def _write_derivative(source: Path, target: Path, marker: Path, revision: str,
 def invalidate_derivatives(path: Path) -> None:
     """Drop cached thumbnail/derivative entries after the source image changed."""
     folder = DATA_DIR / 'thumbnails'
-    key = _cache_key(Path(path), None)
-    for width in (None, *DERIVATIVE_WIDTHS):
-        name = key if width is None else f'{key}-{width}'
-        for suffix in ('.jpg', '.revision'):
-            (folder / (name + suffix)).unlink(missing_ok=True)
+    base = _cache_key(Path(path), None)
+    # Versioned derivatives (and the pre-version layout) all share this base;
+    # removing them together prevents old thumbnails from accumulating.
+    for item in folder.glob(base + '*'):
+        item.unlink(missing_ok=True)
 
 
 def image_response(path: Path, request, thumbnail: bool = False, width: int | None = None):
@@ -131,15 +137,20 @@ def image_response(path: Path, request, thumbnail: bool = False, width: int | No
     resolved = str(path.resolve())
     box = _derivative_box(thumbnail, width)
     spec = f'w{width}' if width is not None else str(thumbnail)
+    params = getattr(request, 'query_params', None)
+    version = str(params.get('v') or '') if isinstance(params, Mapping) else ''
+    # The caller's artwork version changes whenever the task that owns this
+    # image is re-scraped or edited. It must participate in the ETag and the
+    # derivative key: a replacement can preserve name, byte size and mtime.
     revision = hashlib.sha256(
-        f'{resolved}:{stat.st_mtime_ns}:{stat.st_size}:{spec}'.encode()).hexdigest()
+        f'{resolved}:{stat.st_mtime_ns}:{stat.st_size}:{spec}:{version}'.encode()).hexdigest()
     etag = '"' + revision + '"'
     headers = {'Cache-Control': 'private, no-cache', 'ETag': etag}
     if etag in request.headers.get('if-none-match', '').split(', ') or request.headers.get('if-none-match') == '*':
         return Response(status_code=304, headers=headers)
     if box is not None:
         folder = DATA_DIR / 'thumbnails'
-        key = _cache_key(path, width, resolved)
+        key = _cache_key(path, width, resolved, version)
         target = folder / (key + '.jpg')
         marker = folder / (key + '.revision')
         folder.mkdir(parents=True, exist_ok=True)

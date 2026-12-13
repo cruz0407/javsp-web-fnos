@@ -782,12 +782,19 @@ def _display_log_lines(lines: list[str]) -> list[str]:
 
 
 def _cover_paths(input_path: str, output: dict | None = None) -> list[Path]:
+    """Resolve the poster the list and detail actually show.
+
+    The recorded ``poster_file`` is authoritative only while it exists: a
+    re-scrape can leave the record pointing at a deleted or replaced file while
+    a fresh poster sits next to the video. The scan keeps the bridge's stem
+    order (poster before cover) and picks the newest file inside one group, so
+    list, detail and fnOS cannot settle on different images.
+    """
     target = Path(input_path)
-    poster_value = str((output or {}).get("poster_file") or "").strip()
+    output = output or {}
+    poster_value = str(output.get("poster_file") or "").strip()
     poster_file = Path(poster_value) if poster_value else None
-    if poster_file:
-        return [poster_file] if _existing_artwork(poster_file) else []
-    root_value = str((output or {}).get("save_dir") or "").strip()
+    root_value = str(output.get("save_dir") or "").strip()
     if not str(input_path or "").strip() and not root_value:
         return []
     configured_root = Path(root_value) if root_value else None
@@ -805,30 +812,60 @@ def _cover_paths(input_path: str, output: dict | None = None) -> list[Path]:
         own_folder = target.parent.resolve() if target.is_file() else None
     except OSError:
         own_folder = None
-    names = {stem, stem + '-poster'} if stem else set()
-    found: list[Path] = []
+    names = {stem, stem + '-poster', stem + '-cover'} if stem else set()
+    # A recorded path limits the repair scan to its own folder: a missing
+    # custom poster must never trigger a recursive walk of a mounted library.
+    scan_root = poster_file.parent if poster_file else root
+    scan_recursive = False if poster_file else recursive
+
+    def group(name: str) -> int | None:
+        # Generic names only: a stem-specific poster belongs to the film
+        # record, not to an unrelated copy/repair task in the same folder.
+        if name == 'poster':
+            return 0
+        if name == 'cover':
+            return 1
+        return None
+
+    found: dict[Path, tuple[int, float, str]] = {}
+
+    def add(item: Path) -> None:
+        rank = group(item.stem.casefold())
+        if rank is None or not item.is_file() or item.suffix.lower() not in _IMAGE_EXTENSIONS:
+            return
+        parts = item.relative_to(scan_root).parts
+        if len(parts) > 5:
+            return
+        # A shared output folder must not lend one film another film's poster.
+        if scan_recursive and stem and len(parts) > 1:
+            try:
+                in_own_folder = own_folder is not None and item.resolve().is_relative_to(own_folder)
+            except OSError:
+                in_own_folder = False
+            if not in_own_folder and not any(part.casefold() in names for part in parts[:-1]):
+                return
+        try:
+            found[item] = (rank, item.stat().st_mtime, item.name.casefold())
+        except OSError:
+            return
+
     try:
-        candidates = root.rglob("*") if recursive else root.glob("poster.*")
-        for item in candidates:
-            if item.stem.lower() != "poster" or item.suffix.lower() not in _IMAGE_EXTENSIONS or not item.is_file():
+        for item in (scan_root.rglob('*') if scan_recursive else scan_root.iterdir()):
+            if item.is_dir():
                 continue
-            parts = item.relative_to(root).parts
-            if len(parts) > 5:
-                continue
-            # A shared output folder must not lend one film another film's poster.
-            if recursive and stem and len(parts) > 1:
-                try:
-                    in_own_folder = own_folder is not None and item.resolve().is_relative_to(own_folder)
-                except OSError:
-                    in_own_folder = False
-                if not in_own_folder and not any(part.casefold() in names for part in parts[:-1]):
-                    continue
-            found.append(item)
-            if len(found) >= 24:
-                break
+            add(item)
     except OSError:
         return []
-    return sorted(found, key=lambda item: item.stat().st_mtime if item.exists() else 0, reverse=True)[:12]
+    if poster_file and _existing_artwork(poster_file):
+        try:
+            rank = group(poster_file.stem.casefold())
+            found.setdefault(poster_file, (rank if rank is not None else -1,
+                                          poster_file.stat().st_mtime,
+                                          poster_file.name.casefold()))
+        except OSError:
+            pass
+    ordered = sorted(found.items(), key=lambda pair: (pair[1][0], -pair[1][1], pair[1][2]))
+    return [path for path, _ in ordered[:12]]
 
 
 def _unique_stills(paths):
