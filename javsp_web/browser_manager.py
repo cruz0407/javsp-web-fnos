@@ -1,4 +1,5 @@
 """One visible, task-scoped browser; shares the desktop lease with Google search."""
+import hashlib
 import os
 import re
 import secrets
@@ -20,6 +21,15 @@ def page_problem(url, html):
     if not html.strip() or urlsplit(url).scheme not in ('http', 'https') or '<title>privacy error' in sample:
         return 'empty'
     return ''
+
+
+def _cookie_key(cookies):
+    """Identify an authorization context without keeping the secret values."""
+    digest = hashlib.sha256()
+    for name in sorted(cookies):
+        digest.update(name.encode('utf-8')); digest.update(b'\0')
+        digest.update(str(cookies[name]).encode('utf-8')); digest.update(b'\0')
+    return digest.digest()
 
 
 def create_driver(proxy):
@@ -59,6 +69,7 @@ class BrowserManager:
         self.owner = None
         self.lease = None
         self.idle_timer = None
+        self.desktop_session = None
 
     def register_scope(self, scope, manual_timeout=180):
         self.close_scope(scope)
@@ -86,18 +97,29 @@ class BrowserManager:
     def browser_active(self, session_id):
         with self.lock:
             item = self.requests.get(session_id)
-            return bool(item and item['status'] == 'waiting' and not item['cancel'].is_set())
+            return bool(item and item['status'] == 'waiting' and not item['cancel'].is_set()
+                        and item['expires_at'] > time.time() and item['token'] in self.scopes
+                        and item['id'] == self.desktop_session)
 
     def cancel(self, session_id):
         with self.lock:
             item = self.requests.get(session_id)
             if item: item['cancel'].set()
-            return bool(item)
+        if item: self._revoke_desktop(session_id)
+        return bool(item)
+
+    def _revoke_desktop(self, session_id=None):
+        try:
+            from .vnc_proxy import hub
+            hub.revoke(session_id)
+        except Exception:
+            pass
 
     def _close_driver(self):
         if self.idle_timer: self.idle_timer.cancel(); self.idle_timer = None
         driver, self.driver = self.driver, None
         self.owner = None
+        with self.lock: self.desktop_session = None
         try:
             if driver: driver.quit()
         except Exception: pass
@@ -112,9 +134,14 @@ class BrowserManager:
     def close_scope(self, scope):
         with self.lock:
             self.scopes = {token: value for token, value in self.scopes.items() if value['scope'] != scope}
+            affected = []
             for item in self.requests.values():
-                if item['scope'] == scope: item['cancel'].set()
+                if item['scope'] == scope:
+                    item['cancel'].set()
+                    affected.append(item['id'])
             self.jobs = {key: value for key, value in self.jobs.items() if value['scope'] != scope}
+        for session_id in affected:
+            self._revoke_desktop(session_id)
         if self.operation.acquire(blocking=False):
             try:
                 if self.owner and self.owner[0] == scope: self._close_driver()
@@ -124,6 +151,7 @@ class BrowserManager:
         with self.lock:
             self.scopes.clear()
             for item in self.requests.values(): item['cancel'].set()
+        self._revoke_desktop()
         self._expire_idle()
 
     def start(self, token, url, timeout, cookies, proxy):
@@ -167,7 +195,7 @@ class BrowserManager:
             raise ValueError('人工验证目标网址无效')
         session_id = secrets.token_urlsafe(18)
         deadline = time.monotonic() + min(float(timeout), 300)
-        item = {'id': session_id, 'scope': scope, 'host': parsed.hostname, 'status': 'queued',
+        item = {'id': session_id, 'scope': scope, 'token': token, 'host': parsed.hostname, 'status': 'queued',
                 'expires_at': time.time() + min(float(timeout), 300), 'cancel': threading.Event()}
         with self.lock: self.requests[session_id] = item
         acquired = False; success = False
@@ -180,7 +208,7 @@ class BrowserManager:
                 check(); acquired = self.operation.acquire(timeout=.1)
             check()
             if self.idle_timer: self.idle_timer.cancel(); self.idle_timer = None
-            owner = (scope, parsed.hostname, proxy)
+            owner = (scope, parsed.hostname, proxy, _cookie_key(cookies))
             fresh = self.owner != owner
             if fresh:
                 self._close_driver()
@@ -193,12 +221,13 @@ class BrowserManager:
                 item['status'] = 'opening'
                 self.driver = self.driver_factory(proxy)
                 self.owner = owner
+            with self.lock: self.desktop_session = session_id
             driver = self.driver
             from selenium.common.exceptions import TimeoutException
             try: driver.get(url)
             except TimeoutException: pass  # A challenge may still be visible and interactive.
             check()
-            if fresh and cookies and urlsplit(driver.current_url).hostname == parsed.hostname:
+            if fresh and cookies and (urlsplit(driver.current_url).hostname or '').casefold() == parsed.hostname.casefold():
                 for name, value in cookies.items():
                     if name.lower() not in ('cf_clearance', '__cf_bm', '_cfuvid') and not name.lower().startswith('__cf_chl'):
                         driver.add_cookie({'name': name, 'value': value, 'domain': parsed.hostname, 'path': '/'})
@@ -208,7 +237,9 @@ class BrowserManager:
                 check()
                 html, final_url = driver.page_source, driver.current_url
                 check()  # Selenium reads can block while cancellation/deadline changes.
-                if urlsplit(final_url).hostname != parsed.hostname:
+                final = urlsplit(final_url)
+                if ((final.hostname or '').casefold() != parsed.hostname.casefold()
+                        or final.username is not None or final.password is not None):
                     raise ValueError('验证页面跳转到其他网站，已停止以隔离登录 Cookie')
                 problem = page_problem(final_url, html)
                 if not problem:
@@ -221,7 +252,10 @@ class BrowserManager:
         except Exception:
             raise ValueError('人工验证浏览器启动或操作失败，请检查容器浏览器环境') from None
         finally:
-            with self.lock: self.requests.pop(session_id, None)
+            with self.lock:
+                self.requests.pop(session_id, None)
+                if self.desktop_session == session_id: self.desktop_session = None
+            self._revoke_desktop(session_id)
             if acquired:
                 if not success or token not in self.scopes: self._close_driver()
                 else:
