@@ -791,19 +791,29 @@ class IncrementalSyncTests(unittest.TestCase):
             "SELECT (SELECT COUNT(*) FROM person) AS people,"
             " (SELECT COUNT(*) FROM item_person) AS links")[0])
         real_listdir = os.listdir
+        real_scandir = os.scandir
         real_iterdir = Path.iterdir
 
+        def denied(path):
+            return os.path.normcase(str(path)) == os.path.normcase(str(folder))
+
         def denied_listdir(path):
-            if os.path.normcase(str(path)) == os.path.normcase(str(folder)):
+            if denied(path):
                 raise PermissionError(13, "Permission denied")
             return real_listdir(path)
 
+        def denied_scandir(path):
+            if denied(path):
+                raise PermissionError(13, "Permission denied")
+            return real_scandir(path)
+
         def denied_iterdir(entry):
-            if os.path.normcase(str(entry)) == os.path.normcase(str(folder)):
+            if denied(entry):
                 raise PermissionError(13, "Permission denied")
             return real_iterdir(entry)
 
-        with patch("javsp_web.fnos_bridge.runner.os.listdir", side_effect=denied_listdir), \
+        with patch("os.scandir", side_effect=denied_scandir), \
+             patch("javsp_web.fnos_bridge.runner.os.listdir", side_effect=denied_listdir), \
              patch.object(Path, "iterdir", autospec=True, side_effect=denied_iterdir):
             failed = run_once(self.settings, lambda _: None, mode="manual")
 
