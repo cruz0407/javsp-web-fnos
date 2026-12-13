@@ -16,8 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterable
 
-from .video_match import EXACT, SINGLE, match_video
-from ..scrape_status import VIDEO_EXTENSIONS, internal_media_path, nfo_for_video
+from ..scrape_status import VIDEO_EXTENSIONS, internal_media_path, movie_file_key, nfo_for_video
 
 STATE_FILE_NAME = "fnos_sync_state.db"
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
@@ -125,6 +124,56 @@ def record_baseline(count: int) -> None:
         conn.execute("INSERT OR REPLACE INTO meta VALUES('baseline_entries',?)", (str(int(count)),))
 
 
+def _read_directory(directory: Path) -> tuple[tuple[str, bool, bool], ...] | None:
+    """Read names and file kind once; no per-entry stat is needed for matching."""
+    try:
+        with os.scandir(directory) as iterator:
+            entries = []
+            for entry in iterator:
+                try:
+                    entries.append((entry.name, entry.is_file(), entry.is_dir()))
+                except OSError:
+                    continue
+    except OSError:
+        return None
+    entries.sort(key=lambda item: item[0])
+    return tuple(entries)
+
+
+def _directory_snapshot(directory, cache: dict | None):
+    path = Path(str(directory))
+    entry_key = ("dir", key(path))
+    if cache is None:
+        entries = _read_directory(path)
+        return None if entries is None else (None, entries)
+    try:
+        stat = path.stat()
+    except OSError:
+        cache.pop(entry_key, None)
+        return None
+    identity = (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    hit = cache.get(entry_key)
+    if hit is not None and hit[0] == identity:
+        return hit
+    entries = _read_directory(path)
+    if entries is None:
+        cache.pop(entry_key, None)
+        return None
+    cache[entry_key] = (identity, entries)
+    return identity, entries
+
+
+def directory_entries(directory, cache: dict | None = None) -> tuple[tuple[str, bool, bool], ...] | None:
+    """One-run directory snapshot shared by signature, matching and reverse lookup.
+
+    ``cache`` is owned by a single caller round (``run_once``) and never persists
+    between runs. A changed directory identity or mtime invalidates it, and an
+    unreadable directory is never cached, so a remount is rescanned.
+    """
+    snapshot = _directory_snapshot(directory, cache)
+    return None if snapshot is None else snapshot[1]
+
+
 def _nfos_for_directory(directory: Path) -> list[Path]:
     found: list[Path] = []
     for current, dirs, files in os.walk(directory):
@@ -137,121 +186,189 @@ def _nfos_for_directory(directory: Path) -> list[Path]:
     return found
 
 
-def _nfos_for_path(path) -> list[Path]:
+def _nfos_for_path(path, cache: dict | None = None) -> list[Path]:
     target = Path(str(path))
     if target.suffix.lower() == ".nfo" and target.is_file():
         return [target]
     if target.is_file() and target.suffix.lower() in VIDEO_EXTENSIONS:
-        nfo = nfo_for_video(target)
+        entries = directory_entries(target.parent, cache)
+        try:
+            files = [target.parent / name for name, is_file, _ in entries if is_file] if entries is not None else None
+            nfo = nfo_for_video(target, files)
+        except OSError:
+            return []
         return [Path(nfo)] if nfo else []
     if target.is_dir() and not internal_media_path(target):
         return _nfos_for_directory(target)
     return []
 
 
-def enqueue(paths: Iterable, reason: str = "scrape") -> int:
-    """Queue every NFO reachable from task output paths; returns new/changed rows."""
-    nfos: dict[str, Path] = {}
+def _nfos_for_paths(paths: Iterable, cache: dict | None = None):
+    """Canonical-path batch dedupe: a walked directory covers all paths inside it."""
+    seen: set[str] = set()
+    walked: list[str] = []
     for path in paths or ():
-        for nfo in _nfos_for_path(path):
-            nfos[key(nfo)] = nfo
+        target = Path(str(path))
+        path_key = key(target)
+        if path_key in seen:
+            continue
+        seen.add(path_key)
+        if any(path_key == base or path_key.startswith(base + os.sep) for base in walked):
+            continue
+        yield from _nfos_for_path(target, cache)
+        if target.is_dir() and not internal_media_path(target):
+            walked.append(path_key)
+
+
+def enqueue(paths: Iterable, reason: str = "scrape", cache: dict | None = None) -> int:
+    """Queue every NFO reachable from task output paths; returns newly queued rows.
+
+    Re-queuing an unchanged NFO keeps its original ``reason`` and ``added_at`` so
+    retry order and the reason it entered the queue are not rewritten.
+    """
+    cache = {} if cache is None else cache
+    nfos: dict[str, Path] = {}
+    for nfo in _nfos_for_paths(paths, cache):
+        nfos[key(nfo)] = nfo
     if not nfos:
         return 0
     now = time.time()
     with connection() as conn:
-        before = conn.execute("SELECT COUNT(*) FROM pending").fetchone()[0]
-        for entry_key, nfo in nfos.items():
-            conn.execute(
-                "INSERT INTO pending(key,nfo_path,reason,added_at) VALUES(?,?,?,?) "
-                "ON CONFLICT(key) DO UPDATE SET nfo_path=excluded.nfo_path, reason=excluded.reason, added_at=excluded.added_at",
-                (entry_key, str(nfo.absolute()), reason, now),
-            )
-        after = conn.execute("SELECT COUNT(*) FROM pending").fetchone()[0]
-        return int(after - before)
+        existing = {row[0] for row in conn.execute("SELECT key FROM pending")}
+        rows = [(entry_key, str(nfo.absolute()), reason, now)
+                for entry_key, nfo in nfos.items() if entry_key not in existing]
+        if not rows:
+            return 0
+        before = conn.total_changes
+        # OR IGNORE still wins a race with another enqueue without touching the row.
+        conn.executemany(
+            "INSERT OR IGNORE INTO pending(key,nfo_path,reason,added_at) VALUES(?,?,?,?)", rows)
+        return int(conn.total_changes - before)
 
 
-def _video_for_nfo(nfo_path: str, media_exts: Iterable[str]) -> str:
+def _directory_info(directory, extensions: set[str], cache: dict | None) -> dict | None:
+    """Derived per-directory index: one pass serves every sibling NFO and the reverse lookup."""
+    snapshot = _directory_snapshot(directory, cache)
+    if snapshot is None:
+        return None
+    identity, entries = snapshot
+    info_key = ("info", key(directory), tuple(sorted(extensions)))
+    if cache is not None and identity is not None:
+        hit = cache.get(info_key)
+        if hit is not None and hit[0] == identity:
+            return hit[1]
+    videos: list[str] = []
+    images: list[str] = []
+    subtitles: list[str] = []
+    by_stem: dict[str, list[str]] = {}
+    video_keys: set[str] = set()
+    for name, is_file, is_dir in entries:
+        stem, suffix = os.path.splitext(name)
+        suffix = suffix.lower()
+        if is_file:
+            if suffix in extensions:
+                videos.append(name)
+                by_stem.setdefault(stem.casefold(), []).append(name)
+                video_keys.add(movie_file_key(name))
+            elif suffix in IMAGE_SUFFIXES and stem.casefold() in IMAGE_STEMS:
+                images.append(name)
+            elif suffix in SUBTITLE_SUFFIXES:
+                subtitles.append(name)
+        elif is_dir and name.casefold() in IMAGE_DIRS:
+            children = directory_entries(Path(str(directory)) / name, cache)
+            if children:
+                images.extend(name + "/" + child for child, child_file, _ in children
+                              if child_file and os.path.splitext(child)[1].lower() in IMAGE_SUFFIXES)
+    order = lambda item: (item.casefold(), item)
+    info = {
+        "videos": tuple(sorted(videos, key=order)),
+        "by_stem": {stem: tuple(sorted(names, key=order)) for stem, names in by_stem.items()},
+        "keys": video_keys,
+        "images": tuple(images),
+        "subtitles": tuple(subtitles),
+    }
+    if cache is not None and identity is not None:
+        cache[info_key] = (identity, info)
+    return info
+
+
+def _video_for_nfo(nfo_path: str, media_exts: Iterable[str], cache: dict | None = None) -> str:
     """唯一代表：与 runner 同一匹配规则的排序首片；歧义/无片时留空。"""
     directory = Path(nfo_path).parent
     extensions = {str(item).lower() for item in media_exts}
+    info = _directory_info(directory, extensions, cache)
+    if info is None:
+        return ""
+    exact = info["by_stem"].get(Path(nfo_path).stem.casefold())
+    if exact:
+        representative = exact[0]
+    elif len(info["keys"]) == 1:
+        representative = info["videos"][0]
+    else:
+        return ""
+    return str((directory / representative).absolute()) if representative else ""
+
+
+def _marker(directory: Path, name: str) -> list:
     try:
-        candidates = [(str(entry), True) for entry in directory.iterdir()
-                      if entry.suffix.lower() in extensions and entry.is_file()]
+        stat = os.stat(os.path.join(str(directory), name))
+    except OSError:
+        return [name, None]
+    return [name, stat.st_size, stat.st_mtime_ns]
+
+
+def _nfo_hash(nfo: Path, cache: dict | None) -> str:
+    """Hash the NFO once per run while its own stat is unchanged; a gone NFO is not cached."""
+    key_name = ("nfo", str(nfo))
+    try:
+        stat = nfo.stat()
+    except OSError:
+        if cache is not None:
+            cache.pop(key_name, None)
+        return ""
+    hit = cache.get(key_name) if cache is not None else None
+    if hit is not None and hit[:3] == (stat.st_size, stat.st_mtime_ns, stat.st_ino):
+        return hit[3]
+    try:
+        digest = hashlib.sha256(nfo.read_bytes()).hexdigest()
     except OSError:
         return ""
-    representative = match_video(Path(nfo_path).stem, candidates).representative
-    return str(Path(representative).absolute()) if representative else ""
-
-
-def _marker(path: Path, relative_to: Path) -> list:
-    try:
-        stat = path.stat()
-    except OSError:
-        return [path.relative_to(relative_to).as_posix(), None]
-    return [path.relative_to(relative_to).as_posix(), stat.st_size, stat.st_mtime_ns]
+    if cache is not None:
+        cache[key_name] = (stat.st_size, stat.st_mtime_ns, stat.st_ino, digest)
+    return digest
 
 
 def signature(nfo_path: str, media_exts: Iterable[str], cache: dict | None = None) -> str:
     """Stable change signature: NFO content hash + relevant sibling filesystem state.
 
-    ``cache`` deduplicates the value inside one run: the scan and the post-write record
-    need the same evidence, and re-reading every NFO twice per film dominated a full sync.
+    ``cache`` is owned by one caller round. The directory snapshot is reused across
+    sibling NFOs, but it is validated against the directory stat on every call, the
+    NFO hash against the NFO stat, and sibling markers are stat'ed afresh, so a
+    modification, deletion or remount inside the same cache is never hidden.
     """
-    if cache is not None and nfo_path in cache:
-        return cache[nfo_path]
     nfo = Path(nfo_path)
-    try:
-        nfo_bytes = nfo.read_bytes()
-        nfo_hash = hashlib.sha256(nfo_bytes).hexdigest()
-    except OSError:
+    nfo_hash = _nfo_hash(nfo, cache)
+    if not nfo_hash:
         return ""
     directory = nfo.parent
     extensions = {str(item).lower() for item in media_exts}
-    videos: list[Path] = []
-    images: list[Path] = []
-    subtitles: list[Path] = []
-    try:
-        entries = list(directory.iterdir())
-    except OSError:
-        value = hashlib.sha256(json.dumps([nfo.name, nfo_hash], ensure_ascii=False).encode()).hexdigest()
-        if cache is not None:
-            cache[nfo_path] = value
-        return value
-    for entry in entries:
-        try:
-            if entry.is_file():
-                suffix = entry.suffix.lower()
-                if suffix in extensions:
-                    videos.append(entry)
-                elif suffix in IMAGE_SUFFIXES and entry.stem.casefold() in IMAGE_STEMS:
-                    images.append(entry)
-                elif suffix in SUBTITLE_SUFFIXES:
-                    subtitles.append(entry)
-            elif entry.is_dir() and entry.name.casefold() in IMAGE_DIRS:
-                try:
-                    images.extend(item for item in entry.iterdir()
-                                  if item.is_file() and item.suffix.lower() in IMAGE_SUFFIXES)
-                except OSError:
-                    pass
-        except OSError:
-            continue
-    match = match_video(nfo.stem, [(str(video), True) for video in videos])
-    if match.kind in (EXACT, SINGLE):
-        owned = set(match.videos)
-        videos = [video for video in videos if str(video) in owned]
-    stems = {video.stem.casefold() for video in videos} or {nfo.stem.casefold()}
-    subtitles = [item for item in subtitles
-                 if item.stem.casefold() in stems or any(item.stem.casefold().startswith(stem + ".") for stem in stems)]
+    info = _directory_info(directory, extensions, cache)
+    if info is None:
+        return hashlib.sha256(json.dumps([nfo.name, nfo_hash], ensure_ascii=False).encode()).hexdigest()
+    videos = info["by_stem"].get(nfo.stem.casefold()) or info["videos"]
+    stems = {os.path.splitext(name)[0].casefold() for name in videos} or {nfo.stem.casefold()}
+    subtitles = [name for name in info["subtitles"]
+                 if os.path.splitext(name)[0].casefold() in stems
+                 or any(os.path.splitext(name)[0].casefold().startswith(stem + ".")
+                        for stem in stems)]
+    images = info["images"]
     payload = {
         "nfo": [nfo.name, nfo_hash],
-        "videos": sorted(_marker(item, directory) for item in videos),
-        "images": sorted(_marker(item, directory) for item in images),
-        "subtitles": sorted(_marker(item, directory) for item in subtitles),
+        "videos": sorted(_marker(directory, name) for name in videos),
+        "images": sorted(_marker(directory, name) for name in images),
+        "subtitles": sorted(_marker(directory, name) for name in subtitles),
     }
-    value = hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    if cache is not None:
-        cache[nfo_path] = value
-    return value
+    return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def pending_entries() -> list[dict]:
@@ -278,20 +395,21 @@ def scan_entries(media_exts: Iterable[str], cache: dict | None = None) -> list[d
     return rows
 
 
-def for_paths(paths: Iterable, media_exts: Iterable[str], reason: str = "scrape") -> list[dict]:
+def for_paths(paths: Iterable, media_exts: Iterable[str], reason: str = "scrape",
+              cache: dict | None = None) -> list[dict]:
     """Resolve explicit scrape-batch paths for this run only."""
+    cache = {} if cache is None else cache
     resolved: dict[str, dict] = {}
-    for path in paths or ():
-        for nfo in _nfos_for_path(path):
-            entry_key = key(nfo)
-            resolved[entry_key] = {
-                "key": entry_key,
-                "nfo_path": str(nfo.absolute()),
-                "video_path": _video_for_nfo(str(nfo), media_exts),
-                "reason": reason,
-                "attempts": 0,
-                "last_error": "",
-            }
+    for nfo in _nfos_for_paths(paths, cache):
+        entry_key = key(nfo)
+        resolved[entry_key] = {
+            "key": entry_key,
+            "nfo_path": str(nfo.absolute()),
+            "video_path": _video_for_nfo(str(nfo), media_exts, cache),
+            "reason": reason,
+            "attempts": 0,
+            "last_error": "",
+        }
     return list(resolved.values())
 
 

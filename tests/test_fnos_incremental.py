@@ -6,7 +6,7 @@ import sqlite3
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -226,6 +226,42 @@ class IncrementalSyncTests(unittest.TestCase):
         real = run_once(self.settings, lambda _: None, mode="scrape-batch", paths=[str(nfo)])
         self.assertEqual(real["updated"], 1)
         self.assertEqual(self.fetch("SELECT title FROM item WHERE guid='guid-A'")[0]["title"], "试运行资料")
+        self.assertEqual(sync_state.pending_count(), 0)
+
+    def trace_state_writes(self):
+        writes = []
+        real_connection = sync_state.connection
+        write_words = {"INSERT", "UPDATE", "DELETE", "REPLACE", "CREATE", "DROP", "ALTER"}
+
+        @contextmanager
+        def traced():
+            with real_connection() as conn:
+                def record(statement):
+                    text = " ".join(str(statement).split())
+                    if text and text.split(" ", 1)[0].upper() in write_words:
+                        writes.append(text)
+
+                conn.set_trace_callback(record)
+                yield conn
+
+        return writes, patch.object(sync_state, "connection", traced)
+
+    def test_unchanged_incremental_and_dry_run_write_no_state(self):
+        self.add_movie("A")
+        self.baseline()
+        writes, traced = self.trace_state_writes()
+        with traced:
+            summary = run_once(self.settings, lambda _: None, mode="manual")
+        self.assertEqual((summary["found"], summary["updated"], summary["unchanged"]), (0, 0, 1))
+        self.assertEqual(writes, [])
+
+        _, _, nfo = self.movies["A"]
+        nfo.write_text(nfo.read_text(encoding="utf-8").replace("标题 A", "试运行资料"), encoding="utf-8")
+        writes, traced = self.trace_state_writes()
+        with traced:
+            dry = run_once(self.settings, lambda _: None, dry_run=True, mode="manual")
+        self.assertEqual((dry["found"], dry["updated"]), (1, 1))
+        self.assertEqual(writes, [])
         self.assertEqual(sync_state.pending_count(), 0)
 
     def test_dry_run_keeps_stale_queue_for_the_real_run(self):
@@ -791,19 +827,29 @@ class IncrementalSyncTests(unittest.TestCase):
             "SELECT (SELECT COUNT(*) FROM person) AS people,"
             " (SELECT COUNT(*) FROM item_person) AS links")[0])
         real_listdir = os.listdir
+        real_scandir = os.scandir
         real_iterdir = Path.iterdir
 
+        def denied(path):
+            return os.path.normcase(str(path)) == os.path.normcase(str(folder))
+
         def denied_listdir(path):
-            if os.path.normcase(str(path)) == os.path.normcase(str(folder)):
+            if denied(path):
                 raise PermissionError(13, "Permission denied")
             return real_listdir(path)
 
+        def denied_scandir(path):
+            if denied(path):
+                raise PermissionError(13, "Permission denied")
+            return real_scandir(path)
+
         def denied_iterdir(entry):
-            if os.path.normcase(str(entry)) == os.path.normcase(str(folder)):
+            if denied(entry):
                 raise PermissionError(13, "Permission denied")
             return real_iterdir(entry)
 
-        with patch("javsp_web.fnos_bridge.runner.os.listdir", side_effect=denied_listdir), \
+        with patch("os.scandir", side_effect=denied_scandir), \
+             patch("javsp_web.fnos_bridge.runner.os.listdir", side_effect=denied_listdir), \
              patch.object(Path, "iterdir", autospec=True, side_effect=denied_iterdir):
             failed = run_once(self.settings, lambda _: None, mode="manual")
 
