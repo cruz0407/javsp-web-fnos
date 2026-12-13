@@ -1,0 +1,252 @@
+{
+  "checks": [
+    {
+      "name": "desktop: month options newest first",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "desktop: default month is 2026-11",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "desktop: 11月 shows 100",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "desktop: 11月 source link",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "desktop: update time visible",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "desktop: codes match API",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "desktop: no horizontal overflow",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "desktop: 10月 shows 92",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "desktop: 10月 source link",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "desktop: 10月 codes match API",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "desktop: refresh hits 2026-10",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "desktop: refresh keeps 10月",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "desktop: refresh keeps source link",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "desktop: switch settles on last month",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "desktop: rendered month matches its own request history",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "desktop: no mixed codes",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "desktop: weekly source still renders 250",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "desktop: subscriptions tab independent of month",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "mobile: month options newest first",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "mobile: default month is 2026-11",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "mobile: 11月 shows 100",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "mobile: 11月 source link",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "mobile: update time visible",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "mobile: codes match API",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "mobile: no horizontal overflow",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "mobile: 10月 shows 92",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "mobile: 10月 source link",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "mobile: 10月 codes match API",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "mobile: refresh hits 2026-10",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "mobile: refresh keeps 10月",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "mobile: refresh keeps source link",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "mobile: switch settles on last month",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "mobile: rendered month matches its own request history",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "mobile: no mixed codes",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "mobile: weekly source still renders 250",
+      "ok": true,
+      "value": true
+    },
+    {
+      "name": "mobile: subscriptions tab independent of month",
+      "ok": true,
+      "value": true
+    }
+  ],
+  "requests": {
+    "desktop": [
+      {
+        "source": "javdb",
+        "period": "daily",
+        "refresh": null
+      },
+      {
+        "source": "javranking_dmm_monthly",
+        "period": "2026-11",
+        "refresh": null
+      },
+      {
+        "source": "javranking_dmm_monthly",
+        "period": "2026-10",
+        "refresh": null
+      },
+      {
+        "source": "javranking_dmm_monthly",
+        "period": "2026-10",
+        "refresh": "true"
+      },
+      {
+        "source": "javranking_weekly_hot",
+        "period": "all",
+        "refresh": null
+      }
+    ],
+    "mobile": [
+      {
+        "source": "javdb",
+        "period": "daily",
+        "refresh": null
+      },
+      {
+        "source": "javranking_dmm_monthly",
+        "period": "2026-11",
+        "refresh": null
+      },
+      {
+        "source": "javranking_dmm_monthly",
+        "period": "2026-10",
+        "refresh": null
+      },
+      {
+        "source": "javranking_dmm_monthly",
+        "period": "2026-10",
+        "refresh": "true"
+      },
+      {
+        "source": "javranking_weekly_hot",
+        "period": "all",
+        "refresh": null
+      }
+    ]
+  },
+  "shots": [
+    "desktop-default.png",
+    "desktop-october.png",
+    "desktop-switched-back.png",
+    "desktop-weekly.png",
+    "desktop-subscriptions.png",
+    "mobile-default.png",
+    "mobile-october.png",
+    "mobile-switched-back.png",
+    "mobile-weekly.png",
+    "mobile-subscriptions.png"
+  ]
+}
