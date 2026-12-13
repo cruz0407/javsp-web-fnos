@@ -102,6 +102,14 @@ class ManualAcceptanceFixtureTests(unittest.TestCase):
         self.assertEqual(anonymous.status_code, 401)
         invalid = self.session.post(self.base + '/__accept/copy', json={'code': '../etc'}, timeout=5)
         self.assertEqual(invalid.status_code, 422)
+        started = self.session.post(self.base + '/__accept/copy',
+                                    json={'code': 'SHKD-916', 'source': 'plainfix'}, timeout=5)
+        self.assertEqual(started.status_code, 200, started.text)
+        task_id = started.json()['task_id']
+        record = self.session.get(f'{self.base}/__accept/task/{task_id}', timeout=5)
+        self.assertEqual(record.status_code, 200)
+        self.assertEqual(record.json()['task_type'], 'copy')
+        self.assertTrue(Path(record.json()['input_directory'], 'SHKD-916.nfo').is_file())
 
     def test_acceptance_state_is_administrator_only(self):
         anonymous = requests.get(self.base + '/__accept/state', timeout=5)

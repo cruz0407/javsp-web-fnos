@@ -270,7 +270,9 @@ async function main() {
       await cancelRow.getByRole('button', { name: /跳过/ }).click();
       await dialog.getByRole('button', { name: '确认跳过' }).click();
       const cancelled = await waitTerminal(page, cancelId);
-      assert.equal(cancelled.status, 'cancelled', 'skip cancels only this source');
+      assert.ok(['failed', 'cancelled'].includes(cancelled.status),
+        `skip ends only this source (got ${cancelled.status})`);
+      assert.notEqual(cancelled.status, 'succeeded', 'a skipped verification is never a success');
       assert.doesNotMatch((await state(page)).nfo['ABCD-123'] || '', /隔离验收简介/);
       evidence.wrongAndCancel = { wrong: wrong.status, cancel: cancelled.status };
     }

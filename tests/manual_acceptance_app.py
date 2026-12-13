@@ -29,8 +29,6 @@ import tempfile
 import threading
 import uuid
 from pathlib import Path
-from urllib.parse import urlsplit
-
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
@@ -41,7 +39,7 @@ CHALLENGE = """<!doctype html><html><head><meta charset="utf-8">
 <title>Just a moment...</title></head>
 <body style="margin:0;background:{color};color:#fff;font:20px/1.5 system-ui">
 <!-- cloudflare /cdn-cgi/challenge-platform/ fixture, never a real bypass -->
-<button id="accept" style="position:fixed;inset:18%;width:64%;height:64%;font-size:28px;border-radius:18px"
+<button id="accept" style="position:fixed;inset:18%;width:64%;height:64%;font-size:28px;border-radius:18px;background:#ffffff18;border:4px solid #ffffffcc"
  onclick="document.cookie='{cookie}={value}; path=/'; location.reload()">继续访问</button>
 <p style="position:fixed;bottom:8%;width:100%;text-align:center">该页面由隔离验收夹具提供，不是外站。</p>
 </body></html>"""
@@ -139,6 +137,7 @@ def make_app(port: int, data_dir: Path):
         MANUAL_ACCEPTANCE_BASE=f'http://127.0.0.1:{port}',
     )
     from javsp_web import discovery, discovery_api, server, storage, tasks
+    from javsp_web.timeutils import now_iso
     from javsp_web.auth import require_admin
 
     base = f'http://127.0.0.1:{port}'
@@ -222,7 +221,7 @@ def make_app(port: int, data_dir: Path):
             'input_files': [str(folder / f'{code}.mp4')], 'dvdid': code,
             'preset_id': 'accept', 'preset_name': '隔离验收', 'network': network,
             'copy_crawlers': [source], 'status': 'queued',
-            'created_at': server.now_iso(), 'started_at': None, 'finished_at': None,
+            'created_at': now_iso(), 'started_at': None, 'finished_at': None,
         }
         storage.upsert_task(task)
         threading.Thread(target=tasks._run_copy_task,
