@@ -230,6 +230,7 @@ def probe_image(tag: str) -> dict:
     fonts: list[dict] = []
     big_files: list[dict] = []
     lists: dict[str, dict] = {}
+    libs: dict[str, list[dict]] = {}
     for line in proc.stdout.splitlines():
         if not line.startswith('#'):
             continue
@@ -258,9 +259,17 @@ def probe_image(tag: str) -> dict:
             name, _, tail = rest.partition(' ')
             count, _, detail = tail.partition(' ')
             lists.setdefault(name, {'items': []})['items'].append(detail.strip() or count)
+        elif kind == 'LIB':
+            name, _, tail = rest.partition(' ')
+            size, _, tail = tail.partition(' ')
+            package, _, path = tail.partition(' ')
+            libs.setdefault(name, []).append(
+                {'path': path.strip(), 'bytes': int(size or 0), 'package': package})
     packages.sort(key=lambda p: p['installed_kb'], reverse=True)
     site_packages.sort(key=lambda p: p['bytes'], reverse=True)
     big_files.sort(key=lambda p: p['bytes'], reverse=True)
+    for items in libs.values():
+        items.sort(key=lambda item: item['bytes'], reverse=True)
     return {
         'exit_code': proc.returncode,
         'checks': checks,
@@ -272,6 +281,7 @@ def probe_image(tag: str) -> dict:
         'site_packages_kb_total': sum(p['bytes'] for p in site_packages) // 1024,
         'fonts': fonts,
         'big_files': big_files[:30],
+        'libs': libs,
         'lists': lists,
         'tail': proc.stdout[-4000:],
     }

@@ -29,7 +29,8 @@ for dir in /usr/lib/chromium /usr/local/lib/python3.12 /usr/local/lib/python3.12
            /usr/local/lib/python3.12/ensurepip /var/lib/dpkg /usr/share/common-licenses \
            /usr/lib/tcl8.6 /usr/share/tcltk /usr/share/perl /usr/share/X11 /usr/share/icons \
            /usr/share/chromium /usr/lib/x86_64-linux-gnu/chromium \
-           /usr/lib/x86_64-linux-gnu/libavcodec.so.61; do
+           /usr/lib/x86_64-linux-gnu/libavcodec.so.61 /usr/lib/x86_64-linux-gnu \
+           /usr/lib/chromium/locales; do
     size=$(du_bytes "$dir")
     [ -n "$size" ] && printf '#DIR %s %s\n' "$size" "$dir"
 done
@@ -80,6 +81,12 @@ if command -v fc-match >/dev/null 2>&1; then
     done
     printf '#LIST zh_fonts %s %s\n' "$(fc-list :lang=zh 2>/dev/null | wc -l)" \
         "$(fc-match -f '%{file}' 'sans-serif:lang=zh-cn' 2>/dev/null)"
+    if ls /usr/share/fonts/opentype/noto/NotoSerifCJK-*.ttc >/dev/null 2>&1; then
+        printf '#CHECK cjk_serif_fonts ok present %s\n' \
+            "$(du -sb /usr/share/fonts/opentype/noto/NotoSerifCJK-*.ttc 2>/dev/null | awk '{s+=$1} END {print s+0}')"
+    else
+        printf '#CHECK cjk_serif_fonts ok absent 0\n'
+    fi
     python - <<'PY'
 import subprocess
 from PIL import Image, ImageDraw, ImageFont
@@ -89,7 +96,8 @@ def resolve(spec):
     return out.stdout.strip()
 
 for weight, spec in (('regular', 'sans-serif:lang=zh-cn'),
-                     ('bold', 'sans-serif:bold:lang=zh-cn')):
+                     ('bold', 'sans-serif:bold:lang=zh-cn'),
+                     ('serif_fallback', 'serif:lang=zh-cn')):
     font_path = resolve(spec)
     try:
         font = ImageFont.truetype(font_path, 24)
@@ -174,8 +182,58 @@ find / -xdev -type f -size +3M -printf '%s %p\n' 2>/dev/null | sort -rn | head -
 # Shared-library questions behind the "prune upstream data" decisions.
 printf '#LIST x11vnc_tk %s %s\n' "$(ldd /usr/bin/x11vnc 2>/dev/null | grep -cE 'libtk|libtcl')" \
     "$(ldd /usr/bin/x11vnc 2>/dev/null | grep -E 'libtk|libtcl' | tr -s ' ' | tr '\n' ' ')"
-printf '#LIST ffmpeg_sdl %s %s\n' "$(ldd /usr/bin/ffmpeg 2>/dev/null | grep -c 'libSDL')" \
-    "$(ldd /usr/bin/ffmpeg 2>/dev/null | grep 'libSDL' | tr -s ' ' | tr '\n' ' ')"
+ printf '#LIST ffmpeg_sdl %s %s\n' "$(ldd /usr/bin/ffmpeg 2>/dev/null | grep -c 'libSDL')" \
+     "$(ldd /usr/bin/ffmpeg 2>/dev/null | grep 'libSDL' | tr -s ' ' | tr '\n' ' ')"
+
+# Shared-library closure of the four runtime surfaces that decide which system
+# packages must stay: the browser, its driver, FFmpeg and the VAAPI driver. Every
+# resolved dependency is one #LIB record with its own size and owning package, so
+# the report can attribute the /usr/lib/x86_64-linux-gnu footprint without a
+# second SSH session.
+dump_libs() {
+    name=$1
+    target=$2
+    if [ ! -e "$target" ]; then
+        printf '#CHECK %s_libs absent %s\n' "$name" "$target"
+        return
+    fi
+    ldd "$target" 2>/dev/null \
+        | awk '/=> \// {print $3} /^[[:space:]]*\/.*\.so/ {print $1}' \
+        | sort -u > "/tmp/libs.$$"
+    total=0
+    count=0
+    while IFS= read -r lib; do
+        [ -f "$lib" ] || continue
+        size=$(stat -c %s "$lib" 2>/dev/null || echo 0)
+        pkg=$(dpkg-query -S "$lib" 2>/dev/null | head -n 1 | cut -d: -f1)
+        pkg=${pkg%%,*}
+        printf '#LIB %s %s %s %s\n' "$name" "$size" "${pkg:-unknown}" "$lib"
+        total=$((total + size))
+        count=$((count + 1))
+    done < "/tmp/libs.$$"
+    rm -f "/tmp/libs.$$"
+    printf '#CHECK %s_libs ok %s bytes in %s libs\n' "$name" "$total" "$count"
+}
+
+if [ -d /usr/lib/chromium/locales ]; then
+    printf '#CHECK chromium_locales ok %s files %s\n' \
+        "$(find /usr/lib/chromium/locales -maxdepth 1 -name '*.pak' 2>/dev/null | wc -l)" \
+        "$(du_bytes /usr/lib/chromium/locales)"
+else
+    printf '#CHECK chromium_locales absent not-in-target\n'
+fi
+
+libva_version=$(dpkg-query -W -f='${Version}' libva2 2>/dev/null)
+printf '#CHECK libva %s %s\n' "$([ -n "$libva_version" ] && echo ok || echo fail)" "${libva_version:-missing}"
+ihd_driver=/usr/lib/x86_64-linux-gnu/dri/iHD_drv_video.so
+printf '#CHECK ihd_libva %s %s\n' \
+    "$([ -e "$ihd_driver" ] && ldd "$ihd_driver" 2>/dev/null | grep -q 'libva\.so' && echo ok || echo fail)" \
+    "$(ldd "$ihd_driver" 2>/dev/null | grep 'libva\.so' | tr -s ' ' | tr '\n' ';')"
+
+dump_libs chromium /usr/lib/chromium/chromium
+dump_libs chromedriver /usr/lib/chromium/chromedriver
+dump_libs ffmpeg /usr/bin/ffmpeg
+dump_libs ihd "$ihd_driver"
 
 # The manual browser is the feature that needs the whole X11 + GL stack. Start
 # Chromium on the Xvfb display like docker-entrypoint.sh does, then render Chinese
