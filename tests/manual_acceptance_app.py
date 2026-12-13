@@ -174,8 +174,12 @@ def make_app(port: int, data_dir: Path):
     def passed(request: Request, value: str) -> bool:
         return request.cookies.get('accept_ok') == value
 
+    hits = {'rankings': [], 'film': []}
+
     @router.get('/__verify/rankings')
     def fixture_rankings(request: Request, p: str = 'monthly'):
+        hits['rankings'].append({'passed': passed(request, 'rankings'), 'p': p,
+                                 'cookie': bool(request.cookies.get('accept_ok'))})
         if not passed(request, 'rankings'):
             return HTMLResponse(challenge('accept_ok', 'rankings'), status_code=403,
                                 headers={'cf-mitigated': 'challenge'})
@@ -183,6 +187,7 @@ def make_app(port: int, data_dir: Path):
 
     @router.get('/__verify/film/{code}')
     def fixture_film(code: str, request: Request, wrong: int = 0):
+        hits['film'].append({'code': code, 'passed': passed(request, 'film')})
         if not passed(request, 'film'):
             return HTMLResponse(challenge('accept_ok', 'film', tone(code)), status_code=403,
                                 headers={'cf-mitigated': 'challenge'})
@@ -239,6 +244,13 @@ def make_app(port: int, data_dir: Path):
         for path in sorted((data_dir / 'media').glob('*/*.nfo')):
             found[path.stem] = path.read_text(encoding='utf-8')
         rows['nfo'] = found
+        rows['hits'] = {key: value[-12:] for key, value in hits.items()}
+        from javsp_web import discovery_api
+        with discovery_api._ranking_verification_lock:
+            rows['verification'] = [
+                {'source': record['source'], 'period': record['period'], 'state': record['state'],
+                 'error': record['error'], 'error_code': record['error_code']}
+                for record in discovery_api._ranking_verifications.values()]
         return JSONResponse(rows)
 
     @router.get('/__accept/task/{task_id}')
