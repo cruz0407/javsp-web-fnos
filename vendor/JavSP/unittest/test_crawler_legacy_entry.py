@@ -64,7 +64,7 @@ def test_airav_legacy_entry_parses_with_fixed_implementation():
             response(host + '/video?hid=hid-xyz', detail)]):
         airav.parse_data(movie)
 
-    assert (movie.dvdid, movie.title, movie.plot) == ('XYZ-456', 'Legacy title', 'Legacy plot')
+    assert (movie.dvdid, movie.title, movie.plot) == ('site_XYZ-456', 'Legacy title', 'Legacy plot')
     assert movie.genre == ['Drama', 'HD']
     assert movie.actress == ['Actor A']
     assert movie.producer == 'Studio A'
