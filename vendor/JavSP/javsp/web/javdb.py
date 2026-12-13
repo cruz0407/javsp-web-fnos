@@ -2,6 +2,7 @@
 import os
 import re
 import logging
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from javsp.web.base import Request, resp2html
 from javsp.web.exceptions import *
@@ -24,6 +25,21 @@ if Cfg().network.proxy_server is not None:
     base_url = permanent_url
 else:
     base_url = str(Cfg().network.proxy_free[CrawlerID.javdb])
+
+
+def canonical_movie_url(url):
+    """把搜索卡片/镜像域名上的详情页地址规整为永久域名。
+
+    搜索页的 href 既有绝对地址（javdb.com），也有相对地址（部分镜像站），
+    调用方先用 urljoin 解析。base_url 来自配置里的 Url 类型，可能带结尾斜杠，
+    直接 replace 会拼出 ``javdb.comv/...``，这里按 host 比较后重建。
+    """
+    parsed = urlsplit(url)
+    base = urlsplit(base_url)
+    canonical = urlsplit(permanent_url)
+    if parsed.netloc and parsed.netloc not in (base.netloc, canonical.netloc):
+        return url
+    return urlunsplit((canonical.scheme, canonical.netloc, parsed.path, parsed.query, ''))
 
 
 def get_html_wrapper(url):
@@ -109,7 +125,8 @@ def parse_data(movie: MovieInfo):
         movie (MovieInfo): 要解析的影片信息，解析后的信息直接更新到此变量内
     """
     # JavDB搜索番号时会有多个搜索结果，从中查找匹配番号的那个
-    html = get_html_wrapper(f'{base_url.rstrip("/")}/search?q={movie.dvdid}')
+    search_url = f'{base_url.rstrip("/")}/search?q={movie.dvdid}'
+    html = get_html_wrapper(search_url)
     ids = list(map(str.lower, html.xpath("//div[@class='video-title']/strong/text()")))
     movie_urls = html.xpath("//a[@class='box']/@href")
     match_count = len([i for i in ids if i == movie.dvdid.lower()])
@@ -117,7 +134,8 @@ def parse_data(movie: MovieInfo):
         raise MovieNotFoundError(__name__, movie.dvdid, ids)
     elif match_count == 1:
         index = ids.index(movie.dvdid.lower())
-        new_url = movie_urls[index]
+        # 镜像站的 href 可能是相对地址，先以搜索页为基准补全
+        new_url = urljoin(search_url, movie_urls[index])
         try:
             html2 = get_html_wrapper(new_url)
         except (SitePermissionError, CredentialError):
@@ -197,7 +215,7 @@ def parse_data(movie: MovieInfo):
     magnet = container.xpath("//div[@class='magnet-name column is-four-fifths']/a/@href")
 
     movie.dvdid = dvdid
-    movie.url = new_url.replace(base_url, permanent_url)
+    movie.url = canonical_movie_url(new_url)
     movie.title = title.replace(dvdid, '').strip()
     movie.cover = cover
     movie.preview_pics = preview_pics

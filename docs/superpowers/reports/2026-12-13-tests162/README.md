@@ -71,11 +71,27 @@ FC2-1899973 (javmenu)    FC2-2764073 (javmenu)
 FC2-718323 (javmenu)     IPX-177 (javmenu)
 ```
 
-其余 5 个（`FC2-3189680`、`FC2-985469`、`ION-020`、`IPX-177`、`STARS-256`，
-均 javdb）未恢复，仍是历史空夹具；本次全量运行中 `ION-020`、`IPX-177`、
-`STARS-256` 因 javdb 登录页被部分解析而新增失败，见第 6 节。各路线证据
+其余 5 个历史空 javdb 夹具的补验结论（2026-12-13 第二次实跑）：
+
+| 空夹具 | 结论 | 依据 |
+| --- | --- | --- |
+| `ION-020` | **已恢复** | `javdb581.com` 搜索 200/51507/`eab863184e6e`，详情 200/81424/`e7a05bc4127f`；详情页含完整标题/封面/分类 |
+| `IPX-177` | **已恢复** | 搜索 200/58974/`49a0c29dee19`，详情 200/128478/`410d5659d022` |
+| `STARS-256` | **已恢复** | 搜索 200/58541/`7874266780f2`，详情 200/106721/`4cd9911d1089` |
+| `FC2-3189680` | 阻塞，保留空夹具 | `javdb.com` 与 `javdb581.com` 搜索均 302 → `/login`；镜像 302 空响应 `e3b0c44298fc`，登录页 200/36197 |
+| `FC2-985469` | 阻塞，保留空夹具 | 同上；镜像 302 空响应 `e3b0c44298fc`，登录页 200/36197 |
+
+3 条已恢复夹具均由真实响应的离线回放生成，URL 统一为永久域名
+`https://javdb.com/v/{code}`，封面来自 `c0.jdbstatic.com`。离线比对本机通过
+（10 条离线契约，见第 7 节）。
+
+空夹具确实会伪装外站失败：`compare()` 捕获 `CrawlerError`/`SiteBlocked` 后
+继续比较，空夹具与空在线对象相等，于是登录/302/TLS 也会显示 pass。
+`ION-020`/`IPX-177`/`STARS-256` 此前既被这样伪装成 pass，又在详情页偶然可解析时
+暴露为畸形 URL；`FC2-3189680`/`FC2-985469` 未能取得任何真实数据，这两个 pass
+只代表“被登录页阻塞”，不代表抓到数据。各路线证据
 （`tests/fixtures/site-adapt/*`、`test_offline_contract.py`、
-`test_other_site_crawlers.py`）未改动。
+`test_other_site_crawlers.py`）已按补验更新。
 
 ### 3.4 按真实响应更新的夹具
 
@@ -178,58 +194,127 @@ python -m pytest -q vendor/JavSP/unittest/test_avid.py::test_cid_valid \
 `test_exe.py` 单独运行：`built JavSP-Web.exe in 74s (95285695 bytes)`，
 `3 passed in 91.37s`。
 
-## 6. 33 条之外的当前外站失败
+## 6. 3 条额外 javdb 畸形 URL 与基线差异
 
-全量运行比 33 名单多 3 条 javdb 失败，均由登录页/部分解析引起，不属于本次
-收口范围，但必须记录：
+### 6.1 复现证据
 
-| 用例 | 现象 | 真实响应 |
-| --- | --- | --- |
-| `ION-020: javdb` | 解析出畸形 URL `https://javdb.comv/9qvxw` | 302 → `/login` |
-| `IPX-177: javdb` | 解析出畸形 URL `https://javdb.comv/0ez7k` | 302 → `/login` |
-| `STARS-256: javdb` | 解析出畸形 URL `https://javdb.comv/eDZBr` | 302 → `/login` |
+2026-12-13 候选全量运行中的 3 条额外失败，逐条用真实响应复现（`javdb.com`
+直连，搜索成功、详情页 200）：
 
-`FC2-3189680`、`FC2-985469` 本次未出现部分解析，仍按空夹具通过；它们与上表
-三例都属于第 3.3 节未恢复的 5 个历史空夹具。畸形 URL 的根因在
-`javdb.py` 的 `base_url + url` 拼接（缺少 `/`），需要单独立项，本次未改实现。
+| 用例 | 搜索 URL / href 形态 | 搜索 状态/字节/SHA12 | 详情 URL | 详情 状态/字节/SHA12 | 解析结果 |
+| --- | --- | --- | --- | --- | --- |
+| `ION-020: javdb` | `/search?q=ION-020`；href 绝对 `https://javdb.com/v/9qvxw` | 200/51871/`642abf943fc9` | `https://javdb.com/v/9qvxw` | 200/81788/`c0b495438b40` | `movie.url` = `https://javdb.comv/9qvxw` |
+| `IPX-177: javdb` | `/search?q=IPX-177`；href 绝对 `https://javdb.com/v/0ez7k` | 200/59338/`37c84f4f3464` | `https://javdb.com/v/0ez7k` | 200/128842/`99d7d66f6406` | `movie.url` = `https://javdb.comv/0ez7k` |
+| `STARS-256: javdb` | `/search?q=STARS-256`；href 绝对 `https://javdb.com/v/eDZBr` | 200/58905/`7e26b3f90811` | `https://javdb.com/v/eDZBr` | 200/107085/`000ff8dafd10` | `movie.url` = `https://javdb.comv/eDZBr` |
+
+解析本身没有抛异常：`parse_data()` 成功返回，随后 `compare()` 在 `url`
+键上断言失败。2026-12-13 晚间全量重跑时 `javdb.com` 改为 TLS/登录拦截（3 条
+均为 `requests.exceptions.SSLError: SSLEOFError`），因此复现改用当次成功响应，
+并在镜像 `javdb581.com` 上复核；镜像搜索 href 变为相对地址 `/v/{code}`，
+原实现会把 `/v/9qvxw` 原样传给请求层（`MissingSchema`）。
+
+### 6.2 根因
+
+1. 搜索卡片 href 既可能是绝对地址（`javdb.com`），也可能是相对地址
+   （镜像站）。`javdb.py` 原先把 href 直接传给 `get_html_wrapper()`。
+2. `movie.url = new_url.replace(base_url, permanent_url)`。配置里的 `Url`
+   类型字符串是 `https://javdb.com/`（带结尾 `/`），于是
+   `https://javdb.com/v/9qvxw` 被替换成 `https://javdb.comv/9qvxw`。
+   旧说明写的“`base_url + url` 缺少 `/`”不准确，实际是**结尾斜杠被替换吞掉**。
+
+### 6.3 与基线 `f3bc5c32` 的差异
+
+- `git diff f3bc5c32..HEAD -- vendor/JavSP/javsp/web/javdb.py` 只包含演员缺失/
+   性别标记容错，URL 拼接两行在基线已存在，缺陷不是 A/B/C/D 合并引入。
+- 基线 `--only javdb` 实跑 `2 failed, 9 passed`：这 3 条当时是 pass，但原因是
+  空夹具 + 登录页 `SiteBlocked`/`CrawlerError` 被 `compare()` 吞掉，不是解析正确。
+- 用同一份 `javdb581.com` 真实响应在基线工作树离线回放：相对 href 原样传入
+  请求层（`/v/9qvxw`），随后在基线已有的演员下标逻辑处 `IndexError`；
+  绝对 href + 带斜杠 `base_url` 的替换结果为 `https://javdb.comv/...`。
+  因此基线同样存在该解析缺陷，候选只是在详情页可解析、夹具恢复后暴露了它。
+
+### 6.4 修复与回归
+
+- `parse_data()` 先用 `urljoin(search_url, href)` 补全相对地址。
+- 新增 `canonical_movie_url()`：按 host 判断，只把 `base_url`/永久域名上的
+  地址重建为 `permanent_url` 的 scheme/host/path/query，不再做字符串替换。
+- 离线回归（`tests/test_other_site_crawlers.py`，10 条全部通过）：
+  相对 href、绝对 href + 带斜杠 `base_url`、以及真实抓取的
+  `ION-020` 搜索页/详情页回放（`tests/fixtures/site-adapt/javdb-*.html`，
+  SHA256 见 3.3）。
+- 当前实跑：`javdb.com` TLS `SSLEOF`、`javdb581.com` 302 → `/login`，3 条实时
+  用例仍是外部失败；但失败形态已是 TLS/凭据，不再产出畸形 URL。
 
 ## 7. 验证汇总
 
+### 7.1 原有 8 条失败分布（2026-12-13 首次全量）
+
+`8 failed` 全部在 `vendor/JavSP/unittest/test_crawlers.py` 的实时外站参数化：
+
+| 类别 | 条数 | 用例 | 真实原因 |
+| --- | --- | --- | --- |
+| 名单内 javdb | 4 | `082713-417`、`130614-KEIKO`、`AGEMIX-175`、`FC2-2735981` | 搜索/详情 302 → `/login`；夹具恢复后空在线对象与有数据夹具不等 |
+| 名单内 airav | 1 | `SKYHD-012` | 搜索 200 但无匹配结果 |
+| 名单外 javdb | 3 | `ION-020`、`IPX-177`、`STARS-256` | 详情 200 后畸形 URL（第 6 节缺陷） |
+
+其中 3 条畸形 URL 为解析缺陷，已修复并恢复夹具；其余 5 条保留为外站阻塞。
+
+### 7.2 补验后的实跑
+
+2026-12-13 晚间全量重跑（修复前代码 `e49c9e2f`）：
+
 ```
-python -m pytest -q vendor/JavSP/unittest/test_crawlers.py
-6 failed, 72 passed in 110.59s
-
-python -m pytest -q vendor/JavSP/unittest/test_avid.py \
-  vendor/JavSP/unittest/test_file.py tests/test_multipart.py \
-  tests/test_other_site_crawlers.py \
-  vendor/JavSP/unittest/test_crawler_legacy_entry.py \
-  vendor/JavSP/unittest/test_offline_contract.py
-64 passed, 28 subtests passed in 6.49s
-
-PYTHONPATH=".;vendor/JavSP" python -m pytest -q --tb=no
-8 failed, 1677 passed, 10 skipped, 1 warning, 429 subtests passed in 503.23s
+PYTHONPATH=".;vendor/JavSP" python -m pytest -q --tb=short
+14 failed, 1671 passed, 10 skipped, 1 warning, 429 subtests passed in 581.55s
 ```
 
-全量 8 条失败全部在 `vendor/JavSP/unittest/test_crawlers.py` 的实时外站
-参数化：4 条名单内 javdb、`SKYHD-012: airav`、以及第 6 节的 3 条 javdb。
-`tests/` 为 0 失败，6 条确定性 vendor 全部转绿。
+多出的 6 条是这一时段 `javdb.com`/`video.dmm.co.jp`/`jav321` 的
+`SSLEOFError`、`ConnectionReset`，以及 `test_proxyfree.py::test_get_url` 的
+javdb 入口实时断言；同一批 javdb 用例在 2 分钟内由 200 变为 TLS/302，
+属于外站可用性波动。`AGEMIX-175: javdb` 此轮仍产出
+`https://javdb.comv/B88K9`，直接证明第 6 节缺陷。
+
+修复后的定向验证：
+
+```
+python -m pytest -q tests/test_other_site_crawlers.py
+10 passed in 0.65s
+
+python -m pytest -q vendor/JavSP/unittest/test_crawlers.py --only javdb \
+  -k "ION-020 or IPX-177 or STARS-256"
+3 failed in 2.35s   # 均为 requests.exceptions.SSLError: SSLEOFError
+```
+
+3 条实时用例仍红，原因是当前网络到 `javdb.com` 的 TLS 握手被中断
+（完整栈见本次运行日志），不是解析回归；离线回放与恢复夹具均通过。
+
+原有确定性组合（`test_avid.py`、`test_file.py`、`test_multipart.py`、
+`test_other_site_crawlers.py`、`test_crawler_legacy_entry.py`、
+`test_offline_contract.py`、`tests/test_crawler_offline_contract.py`）在补验
+提交上重跑：`73 passed, 28 subtests passed in 2.41s`。
 
 前端无源码改动，未重新构建；B 的构建产物仅用于跑 `test_exe`，未提交。
 
 ## 8. 候选 CI
 
-- 候选代码 SHA：`1af4a3c20def6bbcca2a13f79b4628a14fa1ba11`
+- 补验前候选代码 SHA：`1af4a3c20def6bbcca2a13f79b4628a14fa1ba11`
+- 补验前 workflow run：`49107428296`（success）
+- 补验提交（javdb URL 修复 + 3 个夹具 + 离线回放）与同 SHA CI 结果：
+  见本节后续提交记录。
 - 分支：`fix/tests162-integration`
-- workflow run：`49107428296`（`https://github.com/cruz0407/javsp-web-fnos/actions/runs/49107428296`）
-- 状态：**success**，`build` job 成功；构建、容器 smoke、Sakura Host API、
-  升级/回滚、兼容 API、源健康/爬虫版本/复制/封面检查全部通过。
-- 未推 `main`/`latest`，未部署。
+- 未推 `main`/`latest`，未更新 `latest` 镜像，未部署。
 
 ## 9. 未验证 / 限制
 
-- javdb 的挑战/登录重定向需要人工浏览器，自动测试只能记录 302/403，不能收口。
-- 实时外站集合每次运行会变化；第 6 节的 3 条是本次运行新增，下一次可能不同。
-- 5 个历史空夹具未在本次恢复；其中 3 个已暴露为部分解析失败。
+- javdb 的挑战/登录重定向需要人工浏览器，自动测试只能记录 302/403/TLS，不能收口。
+- 实时外站集合每次运行会变化；2026-12-13 晚间 `javdb.com` 已从可解析变为
+  TLS `SSLEOF` + 302 `/login`，3 条实时用例因此保留失败。
+- 5 个历史空夹具已处理 3 个；`FC2-3189680`、`FC2-985469` 仍阻塞于登录页，
+  空夹具的 pass 不代表有数据。
+- `compare()` 对空夹具仍会把 `SiteBlocked`/`CrawlerError` 当作 pass；本补验
+  未改动这一通用语义，只在报告中把这类用例标记为“外站阻塞/伪装 pass”。
+- 修复只覆盖 `javsp.web.javdb`（测试入口）；生产选择器使用的
+  `javsp.web.javdbfix` 已在此前用 `urljoin` + 固定 host 处理同类问题。
 - 未在本机复跑 Docker/容器；CI 使用同 SHA 构建与验收。
 - `GANA-2156`、`ABC-000` 的“pass”是空夹具的找不到番号语义，不是抓到数据。
 

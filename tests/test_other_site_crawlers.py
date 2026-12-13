@@ -77,11 +77,15 @@ class AvWikiTests(unittest.TestCase):
         self.assertIsNone(movie.publish_date)
 
 
-def javdb_search(avid='ABC-123'):
+FIXTURES = Path(__file__).resolve().parent / 'fixtures' / 'site-adapt'
+
+
+def javdb_search(avid='ABC-123', href=None):
+    href = href or f'/v/{avid.lower()}'
     return (
         '<html><body><div class="movie-list">'
         f'<div class="video-title"><strong>{avid}</strong></div>'
-        f'<a class="box" href="/v/{avid.lower()}"></a>'
+        f'<a class="box" href="{href}"></a>'
         '</div></body></html>'
     )
 
@@ -101,29 +105,62 @@ def javdb_detail(actor_row, avid='ABC-123'):
 
 
 class JavDbLegacyTests(unittest.TestCase):
-    def parse(self, detail):
+    def parse(self, detail, search=None, base_url='https://javdb.test'):
         movie = MovieInfo('ABC-123')
-        with patch.object(javdb, 'base_url', 'https://javdb.test'), \
+        with patch.object(javdb, 'base_url', base_url), \
                 patch.object(javdb, 'get_html_wrapper',
-                             side_effect=[lxml_html.fromstring(javdb_search()), lxml_html.fromstring(detail)]):
+                             side_effect=[lxml_html.fromstring(search or javdb_search()),
+                                          lxml_html.fromstring(detail)]) as fetch:
             javdb.parse_data(movie)
-        return movie
+        return movie, fetch
+
+    def parse_movie(self, detail):
+        return self.parse(detail)[0]
 
     def test_actor_list_without_gender_markers_is_kept(self):
-        movie = self.parse(javdb_detail('<div><strong>演員:</strong><span><a>Actor A</a><a>Actor B</a></span></div>'))
+        movie = self.parse_movie(javdb_detail('<div><strong>演員:</strong><span><a>Actor A</a><a>Actor B</a></span></div>'))
         self.assertEqual(movie.actress, ['Actor A', 'Actor B'])
         self.assertEqual((movie.title, movie.duration, movie.producer), ('Sample title', '120', 'Maker'))
 
     def test_gender_markers_pair_with_the_actor_that_follows(self):
-        movie = self.parse(javdb_detail(
+        movie = self.parse_movie(javdb_detail(
             '<div><strong>演員:</strong><span><a>Actor A</a><strong>♀</strong>'
             '<a>Actor B</a><strong>♂</strong></span></div>'))
         self.assertEqual(movie.actress, ['Actor A'])
 
     def test_missing_actor_field_is_optional(self):
-        movie = self.parse(javdb_detail(''))
+        movie = self.parse_movie(javdb_detail(''))
         self.assertIsNone(movie.actress)
         self.assertEqual(movie.title, 'Sample title')
+
+    def test_relative_detail_href_is_resolved_against_the_search_host(self):
+        movie, fetch = self.parse(javdb_detail(''), search=javdb_search(href='/v/abc-123'))
+        self.assertEqual(fetch.call_args_list[1].args[0], 'https://javdb.test/v/abc-123')
+        self.assertEqual(movie.url, 'https://javdb.com/v/abc-123')
+
+    def test_absolute_detail_href_is_not_mangled_by_a_trailing_slash_base(self):
+        movie, _ = self.parse(
+            javdb_detail(''),
+            search=javdb_search(href='https://javdb.test/v/abc-123'),
+            base_url='https://javdb.test/',
+        )
+        self.assertEqual(movie.url, 'https://javdb.com/v/abc-123')
+
+    def test_captured_ion_020_responses_replay_offline(self):
+        search = lxml_html.fromstring(
+            (FIXTURES / 'javdb-search-ION-020.html').read_text(encoding='utf-8'))
+        detail = lxml_html.fromstring(
+            (FIXTURES / 'javdb-detail-ION-020.html').read_text(encoding='utf-8'))
+        movie = MovieInfo('ION-020')
+        with patch.object(javdb, 'base_url', 'https://javdb581.com/'), \
+                patch.object(javdb, 'get_html_wrapper',
+                             side_effect=[search, detail]) as fetch:
+            javdb.parse_data(movie)
+        self.assertEqual(fetch.call_args_list[1].args[0], 'https://javdb581.com/v/9qvxw')
+        self.assertEqual(movie.url, 'https://javdb.com/v/9qvxw')
+        self.assertEqual(movie.dvdid, 'ION-020')
+        self.assertEqual(movie.title, '萌')
+        self.assertEqual(movie.cover, 'https://c0.jdbstatic.com/covers/9q/9qvxw.jpg')
 
 
 JDBFIX_SEARCH = (
