@@ -235,7 +235,15 @@ class BrowserManager:
                 except TimeoutException: pass
             while True:
                 check()
-                html, final_url = driver.page_source, driver.current_url
+                try:
+                    html, final_url = driver.page_source, driver.current_url
+                except Exception:
+                    # A manual click often navigates the page; one transient
+                    # read failure during that navigation must not abort the
+                    # session. check() still enforces cancel and the deadline.
+                    item['status'] = 'waiting'
+                    item['cancel'].wait(.25)
+                    continue
                 check()  # Selenium reads can block while cancellation/deadline changes.
                 final = urlsplit(final_url)
                 if ((final.hostname or '').casefold() != parsed.hostname.casefold()
