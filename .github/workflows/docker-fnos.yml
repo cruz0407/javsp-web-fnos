@@ -201,6 +201,7 @@ jobs:
         env:
           ACCEPTANCE_URL: http://127.0.0.1:8090
           ACCEPTANCE_SHOTS: ${{ runner.temp }}/manual-verification-shots
+          ACCEPTANCE_CONTAINER: manual-accept
         run: node tests/manual_acceptance_browser.cjs
 
       - name: Record acceptance container logs

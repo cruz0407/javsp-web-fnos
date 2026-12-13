@@ -12,12 +12,15 @@
  *   ACCEPTANCE_SHOTS      optional screenshot directory
  */
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const { mkdir, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '../frontend/node_modules/playwright');
 
 const base = (process.env.ACCEPTANCE_URL || 'http://127.0.0.1:8090').replace(/\/$/, '');
 const shots = process.env.ACCEPTANCE_SHOTS;
+const container = process.env.ACCEPTANCE_CONTAINER;
+const desktopTimings = [];
 
 const socketLog = [];
 const admin = { username: 'accept-admin', password: 'accept-pass' };
@@ -118,7 +121,32 @@ async function openTaskDesktop(page, dialog, taskId) {
   return desktopFrame(dialog);
 }
 
+async function desktopMemory() {
+  if (!container) return null;
+  const script = [
+    'for p in Xvfb x11vnc; do',
+    '  for c in /proc/[0-9]*/comm; do',
+    '    [ "$(cat "$c")" = "$p" ] || continue',
+    '    pid=${c#/proc/}; pid=${pid%/comm}',
+    '    awk -v n="$p" \'/^Rss:/{r=$2}/^Pss:/{s=$2}END{print n, r+0, s+0}\' "/proc/$pid/smaps_rollup"',
+    '    break',
+    '  done',
+    'done',
+  ].join('\n');
+  try {
+    const output = execFileSync('docker', ['exec', container, 'sh', '-c', script],
+      { encoding: 'utf8', timeout: 15_000 });
+    return Object.fromEntries(output.trim().split('\n').filter(Boolean).map(line => {
+      const [name, rss, pss] = line.split(/\s+/);
+      return [name, { rss: Number(rss), pss: Number(pss) }];
+    }));
+  } catch {
+    return null;
+  }
+}
+
 async function desktopFrame(dialog) {
+  const started = Date.now();
   const iframe = dialog.locator('iframe');
   try {
     await iframe.waitFor({ state: 'attached', timeout: 25_000 });
@@ -140,6 +168,13 @@ async function desktopFrame(dialog) {
       animations: 'disabled' }).catch(() => {});
     throw Error(`noVNC canvas missing: ${JSON.stringify({ src, body })}`);
   }
+  let painted = null;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    painted = await sampleCenter(frame);
+    if (painted) break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  desktopTimings.push({ ms: Date.now() - started, painted: Boolean(painted) });
   return frame;
 }
 
@@ -197,6 +232,16 @@ async function solveUntil(page, frame, done, snapshotName) {
   return { before, after, solved };
 }
 
+async function dockerPorts() {
+  if (!container) return null;
+  try {
+    return execFileSync('docker', ['port', container], { encoding: 'utf8', timeout: 10_000 })
+      .trim().split('\n').filter(Boolean);
+  } catch {
+    return null;
+  }
+}
+
 async function chartRecovered(page) {
   const chart = await page.request.get(`${base}/api/discovery/rankings?source=javdb&period=daily`)
     .then(response => response.json());
@@ -211,6 +256,7 @@ async function main() {
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
+    evidence.desktop = { idle: await desktopMemory(), opens: desktopTimings };
     const pageErrors = [];
     page.on('pageerror', error => pageErrors.push(error));
     page.on('websocket', socket => {
@@ -436,6 +482,8 @@ async function main() {
       assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth), 390, 'no horizontal overflow');
       const frame = await desktopFrame(dialog);
       await shot(mobile, 'mobile-desktop.png');
+      evidence.desktop.memory = await desktopMemory();
+      evidence.desktop.ports = await dockerPorts();
       await mobile.request.delete(`${base}/api/manual-browser/${encodeURIComponent(
         (await state(mobile)).sessions.find(row => row.scope === taskId).id)}`);
       await waitTerminal(mobile, taskId);
