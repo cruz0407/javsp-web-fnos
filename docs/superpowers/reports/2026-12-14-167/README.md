@@ -163,6 +163,17 @@ labels          org.opencontainers.image.revision=99fac39aec2889178265c9069ebe01
 
 - `latest` 与 `sha-99fac39` 指向同一 manifest；每次向 main 推送（含本报告的文档提交）
   都会重打这两个 tag，digest 随提交变更，代码内容不变。
+- 记录上述 CI 的文档提交 `d41ed6fe`（run `49141829864`）同样 **success**，
+  关键步骤与 `99fac39` 一致（真实桌面验收、升级回滚、`Push verified container`）；
+  该提交 `verify` 489099674 字节、`sakura-verify` 509038223 字节（仅标签长度差 7 字节），
+  镜像：
+
+```
+latest          sha256:2bd11b5fff85e6d2d78a06113ca2d70e7daf04f8d6f09a7c80a1f6679512921b
+sha-d41ed6f     sha256:2bd11b5fff85e6d2d78a06113ca2d70e7daf04f8d6f09a7c80a1f6679512921b
+labels          org.opencontainers.image.revision=d41ed6fe4d051905cb7098383e8bd6cc4fbc3206
+```
+
 - 未部署 NAS：没有触发 NAS compose、没有改 NAS 变量。
 
 ## 8. 未验证
