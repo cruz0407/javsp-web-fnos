@@ -8,10 +8,12 @@ import os
 import shutil
 import tempfile
 import threading
+import time
 import unittest
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 from javsp_web import browser_manager
 from javsp_web.browser_manager import page_problem
 
@@ -152,6 +154,41 @@ PAGES = {
 <button type="submit">Sign in</button></form></div></div>
 </body></html>''',
     'empty.html': '<!doctype html><html><head><title>Loading…</title></head><body></body></html>',
+    'spinner.html': '''<!doctype html><html><head><meta charset="utf-8">
+<title>Just a moment...</title></head><body>
+<div class="main-wrapper"><h1>www.site.test</h1>
+<h2>Performing security verification</h2>
+<p>This website uses a security service to protect against malicious bots.</p>
+<input type="hidden" name="cf-turnstile-response">
+<a href="https://www.cloudflare.com/privacypolicy/">Privacy</a></div>
+</body></html>''',
+    'spinner_normal_after.html': '''<!doctype html><html><head><meta charset="utf-8">
+<title>Just a moment...</title></head><body>
+<h2>Performing security verification</h2>
+<input type="hidden" name="cf-turnstile-response">
+<script>
+setTimeout(() => {
+  document.title = 'Daily ranking';
+  document.body.innerHTML = '<h3 class="main-title">Daily Ranking</h3>' +
+    '<div class="movie-list"><div class="item"><a href="/v/ABCD-001">ABCD-001</a></div></div>';
+}, 400);
+</script></body></html>''',
+    'spinner_interactive_after.html': '''<!doctype html><html><head><meta charset="utf-8">
+<title>Just a moment...</title></head><body>
+<h2>Performing security verification</h2>
+<input type="hidden" name="cf-turnstile-response">
+<script>
+setTimeout(() => {
+  const button = document.createElement('button');
+  button.textContent = 'Verify you are human';
+  document.body.appendChild(button);
+}, 400);
+setTimeout(() => {
+  document.title = 'Daily ranking';
+  document.body.innerHTML = '<h3 class="main-title">Daily Ranking</h3>' +
+    '<div class="movie-list"><div class="item"><a href="/v/ABCD-001">ABCD-001</a></div></div>';
+}, 2500);
+</script></body></html>''',
 }
 
 
@@ -224,6 +261,133 @@ class PageProblemChromiumTests(unittest.TestCase):
         self._open('open_modal.html')
         self.assertTrue(browser_manager.has_visible_password(self.driver))
 
+    def _browser_manager(self):
+        driver = _create_driver()
+        manager = browser_manager.BrowserManager(driver_factory=lambda proxy: driver,
+                                                 desktop_lock=threading.Lock())
+        self.addCleanup(manager.shutdown)
+        env = manager.register_scope('desktop-spinner')
+        self.addCleanup(manager.close_scope, 'desktop-spinner')
+        return manager, env['JAVSP_MANUAL_BROWSER_TOKEN'], driver
+
+    def test_stalled_spinner_fails_clearly_and_releases_desktop(self):
+        manager, token, driver = self._browser_manager()
+        with patch.object(browser_manager, 'SPINNER_STILL_AFTER', .4), \
+             patch.object(browser_manager, 'SPINNER_MAX_WAIT', 2):
+            with self.assertRaisesRegex(ValueError, 'Performing security verification.*重试或跳过'):
+                manager.fetch(token, self.base + 'spinner.html', 6, {}, '')
+        self.assertIsNone(manager.driver)
+        self.assertEqual(manager.status(), [])
+        self.assertTrue(manager.operation.acquire(blocking=False)); manager.operation.release()
+        self.assertTrue(manager.desktop_lock.acquire(blocking=False)); manager.desktop_lock.release()
+
+    def test_spinner_that_turns_normal_is_not_reported_as_interaction(self):
+        manager, token, _ = self._browser_manager()
+        with patch.object(browser_manager, 'SPINNER_STILL_AFTER', 1.2), \
+             patch.object(browser_manager, 'SPINNER_MAX_WAIT', 4):
+            result = manager.fetch(token, self.base + 'spinner_normal_after.html', 6, {}, '')
+        self.assertIn('movie-list', result['response'])
+
+    def test_spinner_that_turns_interactive_exposes_desktop_then_succeeds(self):
+        manager, token, _ = self._browser_manager()
+        results, errors = [], []
+        def fetch():
+            try:
+                results.append(manager.fetch(token, self.base + 'spinner_interactive_after.html', 8, {}, ''))
+            except ValueError as exc:
+                errors.append(str(exc))
+        worker = threading.Thread(target=fetch)
+        with patch.object(browser_manager, 'SPINNER_STILL_AFTER', 1.0), \
+             patch.object(browser_manager, 'SPINNER_MAX_WAIT', 5):
+            worker.start()
+            try:
+                deadline = time.monotonic() + 5
+                waiting = None
+                while time.monotonic() < deadline and waiting is None:
+                    waiting = next((item for item in manager.status() if item['status'] == 'waiting'), None)
+                    if waiting is None:
+                        time.sleep(.02)
+                self.assertIsNotNone(waiting)
+                self.assertTrue(manager.browser_active(waiting['id']))
+                worker.join(8)
+                self.assertFalse(worker.is_alive())
+                self.assertEqual(errors, [])
+                self.assertIn('movie-list', results[0]['response'])
+            finally:
+                manager.close_scope('desktop-spinner')
+                worker.join(8)
+        self.assertIsNone(manager.driver)
+
+    def test_spinner_timeout_and_cancel_release_the_desktop(self):
+        manager, token, _ = self._browser_manager()
+        with patch.object(browser_manager, 'SPINNER_STILL_AFTER', 5), \
+             patch.object(browser_manager, 'SPINNER_MAX_WAIT', 10):
+            with self.assertRaisesRegex(ValueError, '超时'):
+                manager.fetch(token, self.base + 'spinner.html', .5, {}, '')
+        self.assertIsNone(manager.driver)
+
+        manager2, token2, _ = self._browser_manager()
+        errors = []
+        def fetch():
+            try:
+                manager2.fetch(token2, self.base + 'spinner.html', 8, {}, '')
+            except ValueError as exc:
+                errors.append(str(exc))
+        worker = threading.Thread(target=fetch)
+        with patch.object(browser_manager, 'SPINNER_STILL_AFTER', 5), \
+             patch.object(browser_manager, 'SPINNER_MAX_WAIT', 10):
+            worker.start()
+            try:
+                deadline = time.monotonic() + 5
+                session = None
+                while time.monotonic() < deadline and session is None:
+                    session = next((item for item in manager2.status() if item['status'] == 'opening'), None)
+                    if session is None:
+                        time.sleep(.02)
+                self.assertIsNotNone(session)
+                manager2.cancel(session['id'])
+                worker.join(5)
+                self.assertFalse(worker.is_alive())
+                self.assertIn('已取消', errors[0])
+            finally:
+                manager2.close_scope('desktop-spinner')
+                worker.join(5)
+        self.assertIsNone(manager2.driver)
+        self.assertTrue(manager2.operation.acquire(blocking=False)); manager2.operation.release()
+
+
+class PageWatchTests(unittest.TestCase):
+    spinner = {'ready': 'complete', 'title': 'Just a moment...',
+               'text': 'Performing security verification', 'resources': 3, 'interactive': False}
+
+    def test_static_spinner_is_loading_then_stalled(self):
+        watch = browser_manager._PageWatch()
+        with patch.object(browser_manager, 'SPINNER_STILL_AFTER', .5):
+            self.assertEqual(watch.observe('challenge', self.spinner, 0), 'loading')
+            self.assertEqual(watch.observe('challenge', self.spinner, .4), 'loading')
+            self.assertEqual(watch.observe('challenge', self.spinner, .6), 'stalled')
+
+    def test_spinner_that_keeps_changing_is_loading_until_the_cap(self):
+        watch = browser_manager._PageWatch()
+        with patch.object(browser_manager, 'SPINNER_STILL_AFTER', .5), \
+             patch.object(browser_manager, 'SPINNER_MAX_WAIT', 2):
+            for tick, resources in ((0, 1), (.4, 2), (1.2, 3), (2.0, 4)):
+                state = dict(self.spinner, resources=resources)
+                self.assertEqual(watch.observe('challenge', state, tick), 'loading')
+            self.assertEqual(watch.observe('challenge', dict(self.spinner, resources=5), 2.1), 'stalled')
+
+    def test_visible_control_is_interaction_and_no_probe_keeps_waiting(self):
+        watch = browser_manager._PageWatch()
+        self.assertEqual(watch.observe('challenge', dict(self.spinner, interactive=True), 0), 'interactive')
+        self.assertEqual(watch.observe('challenge', None, 0), 'interactive')
+
+    def test_empty_page_loading_then_stalled(self):
+        watch = browser_manager._PageWatch()
+        with patch.object(browser_manager, 'EMPTY_STALL_AFTER', .5):
+            self.assertEqual(watch.observe('empty', {'ready': 'loading'}, 0), 'loading')
+            self.assertEqual(watch.observe('empty', None, 0), 'loading')
+            self.assertEqual(watch.observe('empty', None, .6), 'empty-stalled')
+
 
 class Driver:
     def __init__(self, page_source):
@@ -245,12 +409,15 @@ class _LiveDriver(Driver):
 
 
 class BrowserFetchPageProblemTests(unittest.TestCase):
-    def _fetch(self, driver, timeout=2):
+    def _manager(self, driver):
         manager = browser_manager.BrowserManager(driver_factory=lambda proxy: driver,
                                                  desktop_lock=threading.Lock())
         self.addCleanup(manager.shutdown)
-        env = manager.register_scope('page-problem')
-        token = env['JAVSP_MANUAL_BROWSER_TOKEN']
+        token = manager.register_scope('page-problem')['JAVSP_MANUAL_BROWSER_TOKEN']
+        return manager, token
+
+    def _fetch(self, driver, timeout=2):
+        manager, token = self._manager(driver)
         return manager, manager.fetch(token, 'https://site.test/rankings', timeout, {}, '')
 
     def test_fetch_accepts_rankings_page_with_hidden_login_form(self):
@@ -264,9 +431,37 @@ class BrowserFetchPageProblemTests(unittest.TestCase):
         html = ('<html><title>Rankings</title><body>'
                 '<form><input type="password" name="password"></form></body></html>')
         driver = _LiveDriver(html, visible=True)
+        manager, token = self._manager(driver)
         with self.assertRaisesRegex(ValueError, '超时'):
-            self._fetch(driver, timeout=0.3)
+            manager.fetch(token, 'https://site.test/rankings', 0.3, {}, '')
         self.assertTrue(driver.closed)
+
+    def test_persistent_page_read_failure_is_a_connection_error(self):
+        class BrokenRead(Driver):
+            @property
+            def page_source(self):
+                raise RuntimeError('no such window')
+            @page_source.setter
+            def page_source(self, value):
+                pass
+        driver = BrokenRead('<html></html>')
+        manager, token = self._manager(driver)
+        with patch.object(browser_manager, 'READ_FAILURE_GRACE', .2):
+            with self.assertRaisesRegex(ValueError, '连接'):
+                manager.fetch(token, 'https://site.test/rankings', 2, {}, '')
+        self.assertTrue(driver.closed)
+        self.assertEqual(manager.status(), [])
+
+    def test_initial_navigation_failure_is_reported_as_connection_error(self):
+        class BrokenGet(Driver):
+            def get(self, url):
+                raise RuntimeError('net::ERR_NAME_NOT_RESOLVED')
+        driver = BrokenGet('<html></html>')
+        manager, token = self._manager(driver)
+        with self.assertRaisesRegex(ValueError, '连接异常'):
+            manager.fetch(token, 'https://site.test/rankings', 2, {}, '')
+        self.assertTrue(driver.closed)
+        self.assertEqual(manager.status(), [])
 
 
 if __name__ == '__main__':
