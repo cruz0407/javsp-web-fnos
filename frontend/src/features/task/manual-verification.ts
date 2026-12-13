@@ -39,7 +39,7 @@ export function countdown(seconds: number) {
 /** noVNC is mounted by server.py at /google-browser; the session id is the only variable part. */
 export function desktopUrl(sessionId: string) {
   if (!/^[A-Za-z0-9_-]+$/.test(sessionId)) throw Error('验证会话无效');
-  return `/google-browser/vnc.html?autoconnect=true&resize=scale&path=${encodeURIComponent(`api/manual-browser/${sessionId}/desktop`)}`;
+  return `/google-browser/vnc.html?autoconnect=true&resize=scale&path=${encodeURIComponent(`/api/manual-browser/${sessionId}/desktop`)}`;
 }
 
 export function skipPath(sessionId: string) {

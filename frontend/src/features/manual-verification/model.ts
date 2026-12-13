@@ -130,13 +130,13 @@ export function pollInterval(sessions: readonly ManualSession[], visible: boolea
 }
 
 export function desktopPath(id: string) {
-  return validSessionId(id) ? `api/manual-browser/${id}/desktop` : null;
+  return validSessionId(id) ? `/api/manual-browser/${id}/desktop` : null;
 }
 
 /**
- * noVNC is served from /google-browser and builds ws:// or wss:// from the page
- * location. The path stays relative (no leading slash); noVNC prepends the
- * origin, so the same-origin session cookie is sent over the upgraded socket.
+ * noVNC is served from /google-browser and joins a relative path to its own
+ * document URL, which would produce /google-browser/api/... . The path must be
+ * absolute so the upgraded socket hits the session route on this origin.
  */
 export function desktopUrl(id: string) {
   const path = desktopPath(id);
