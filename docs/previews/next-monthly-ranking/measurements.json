@@ -1,0 +1,106 @@
+[
+  {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "monthOptions": [
+      "2026年11月",
+      "2026年10月",
+      "2026年2月",
+      "2025年12月"
+    ],
+    "requests": [
+      {
+        "source": "javranking_dmm_monthly",
+        "period": "2026-11",
+        "refresh": false
+      },
+      {
+        "source": "javranking_dmm_weekly",
+        "period": "all",
+        "refresh": false
+      },
+      {
+        "source": "javranking_dmm_monthly",
+        "period": "2026-02",
+        "refresh": false
+      },
+      {
+        "source": "javranking_dmm_monthly",
+        "period": "2026-10",
+        "refresh": false
+      },
+      {
+        "source": "javranking_dmm_monthly",
+        "period": "2025-12",
+        "refresh": false
+      },
+      {
+        "source": "javranking_dmm_monthly",
+        "period": "2026-10",
+        "refresh": true
+      },
+      {
+        "source": "javranking_dmm_monthly",
+        "period": "2026-10",
+        "refresh": true
+      }
+    ],
+    "abortedRequests": [
+      "http://127.0.0.1:56870/api/discovery/rankings/first-page?source=javranking_dmm_monthly&period=2026-02"
+    ]
+  },
+  {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "monthOptions": [
+      "2026年11月",
+      "2026年10月",
+      "2026年2月",
+      "2025年12月"
+    ],
+    "requests": [
+      {
+        "source": "javranking_dmm_monthly",
+        "period": "2026-11",
+        "refresh": false
+      },
+      {
+        "source": "javranking_dmm_weekly",
+        "period": "all",
+        "refresh": false
+      },
+      {
+        "source": "javranking_dmm_monthly",
+        "period": "2026-02",
+        "refresh": false
+      },
+      {
+        "source": "javranking_dmm_monthly",
+        "period": "2026-10",
+        "refresh": false
+      },
+      {
+        "source": "javranking_dmm_monthly",
+        "period": "2025-12",
+        "refresh": false
+      },
+      {
+        "source": "javranking_dmm_monthly",
+        "period": "2026-10",
+        "refresh": true
+      },
+      {
+        "source": "javranking_dmm_monthly",
+        "period": "2026-10",
+        "refresh": true
+      }
+    ],
+    "abortedRequests": [
+      "http://127.0.0.1:56870/api/discovery/rankings/first-page?source=javranking_dmm_monthly&period=2026-02"
+    ]
+  }
+]
