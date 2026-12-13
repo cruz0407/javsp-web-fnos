@@ -142,12 +142,23 @@ async function desktopFrame(dialog) {
 }
 
 async function sampleCenter(frame) {
+  // A 5x5 grid, not one centre pixel: the fixture challenge puts its button at
+  // the exact centre, so a single sample can be the same white glyph on two
+  // pages. The grid sees the page background that differs per fixture code.
   return frame.locator('canvas').evaluate(canvas => {
     if (!canvas.width || !canvas.height) return null;
     const context = canvas.getContext('2d');
     if (!context) return null;
-    const data = context.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data;
-    return [data[0], data[1], data[2]];
+    const points = [];
+    for (const y of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+      for (const x of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+        const data = context.getImageData(
+          Math.min(canvas.width - 1, Math.floor(canvas.width * x)),
+          Math.min(canvas.height - 1, Math.floor(canvas.height * y)), 1, 1).data;
+        points.push([data[0], data[1], data[2]]);
+      }
+    }
+    return points;
   }).catch(() => null);
 }
 
@@ -358,7 +369,9 @@ async function main() {
       assert.equal(wrong.status, 'failed', 'a different film is not written');
       assert.match(String(wrong.error || ''), /不同|番号|code/i);
 
-      const cancelId = await copyTask(page, 'ABCD-123', 'challengefix');
+      // ABCD-123 already got a plot from the concurrent second source; cancel
+      // and timeout need a code whose NFO must stay plotless.
+      const cancelId = await copyTask(page, 'EFGH-321', 'challengefix');
       await waitSession(page, item => item.scope === cancelId, 'cancel source waits');
       const cancelDialog = await openCenter(page);
       const cancelRow = rowFor(cancelDialog, cancelId);
@@ -369,17 +382,17 @@ async function main() {
       assert.ok(['failed', 'cancelled'].includes(cancelled.status),
         `skip ends only this source (got ${cancelled.status})`);
       assert.notEqual(cancelled.status, 'succeeded', 'a skipped verification is never a success');
-      assert.doesNotMatch((await state(page)).nfo['ABCD-123'] || '', /隔离验收简介/);
+      assert.doesNotMatch((await state(page)).nfo['EFGH-321'] || '', /隔离验收简介/);
       evidence.wrongAndCancel = { wrong: wrong.status, cancel: cancelled.status };
     }
 
     // 7. Timeout: the wait expires, the task fails and the NFO keeps no plot.
     {
-      const timeoutId = await copyTask(page, 'ABCD-123', 'challengefix');
+      const timeoutId = await copyTask(page, 'IJKL-654', 'challengefix');
       await waitSession(page, row => row.scope === timeoutId, 'timeout source waits');
       const expired = await waitTerminal(page, timeoutId, 90_000);
       assert.equal(expired.status, 'failed', 'a timeout is a failure, never a success');
-      assert.doesNotMatch((await state(page)).nfo['ABCD-123'] || '', /隔离验收简介/);
+      assert.doesNotMatch((await state(page)).nfo['IJKL-654'] || '', /隔离验收简介/);
       evidence.timeout = expired.status;
     }
 

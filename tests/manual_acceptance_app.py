@@ -67,10 +67,10 @@ def tone(code: str) -> str:
 
 CRAWLER = '''"""Isolated acceptance crawler: the only external hop is the local fixture."""
 import re
-from types import SimpleNamespace
 
 import requests
 
+from javsp.config import Cfg
 from javsp.flaresolverr import fallback
 
 
@@ -78,10 +78,8 @@ def parse_data(movie):
     base = __import__('os').environ.get('MANUAL_ACCEPTANCE_BASE', 'http://127.0.0.1:8090')
     url = f'{base}/__verify/film/{movie.dvdid}'
     response = requests.get(url, timeout=8, allow_redirects=False)
-    network = SimpleNamespace(manual_browser_enabled=True, manual_browser_timeout=120,
-                              flaresolverr_enabled=False, flaresolverr_url='',
-                              flaresolverr_timeout=30, flaresolverr_proxy='')
-    page = fallback(response, url, network, {})
+    # The task-side Cfg scope carries the preset's manual timeout.
+    page = fallback(response, url, Cfg().network, {})
     match = re.search(r'<div id="accept-plot" data-code="([^"]+)">([^<]+)</div>', page.text)
     if not match:
         raise ValueError('fixture page did not return a plot')
@@ -111,10 +109,15 @@ import re
 
 import requests
 
+from javsp.config import Cfg
+from javsp.flaresolverr import fallback
+
 
 def parse_data(movie):
     base = __import__('os').environ.get('MANUAL_ACCEPTANCE_BASE', 'http://127.0.0.1:8090')
-    page = requests.get(f'{base}/__verify/film/{movie.dvdid}?wrong=1', timeout=8)
+    url = f'{base}/__verify/film/{movie.dvdid}?wrong=1'
+    response = requests.get(url, timeout=8, allow_redirects=False)
+    page = fallback(response, url, Cfg().network, {})
     match = re.search(r'<div id="accept-plot" data-code="([^"]+)">([^<]+)</div>', page.text)
     if not match:
         raise ValueError('fixture page did not return a plot')
@@ -152,7 +155,7 @@ def make_app(port: int, data_dir: Path):
     storage.save_preset({
         'id': 'accept', 'name': '隔离验收', 'mode': 'form',
         'form': {
-            'network': {'manual_browser_enabled': True, 'manual_browser_timeout': 60},
+            'network': {'manual_browser_enabled': True, 'manual_browser_timeout': 40},
             'copywriting': {'copy_crawlers': ['challengefix']},
         },
     })
