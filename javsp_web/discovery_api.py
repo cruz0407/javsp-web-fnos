@@ -14,9 +14,11 @@ from starlette.concurrency import run_in_threadpool
 
 from . import javranking, library, sakura_install, storage
 from .auth import current_user, require_admin, session_token_for
+from .browser_manager import manager as manual_manager
 from .discovery import (ACTOR_ID, JAVDB, JAVLIBRARY_BOARDS, JAVLIBRARY_HOSTS, JAVLIBRARY_MODES,
-                        Inventory, RankingCache, RankingSelectionError, SourceError, WebCatalog,
-                        _safe_url, normalize_code, ranking_page_url, utc_time)
+                        Inventory, RANKING_SOURCE_PERIODS, RankingCache, RankingSelectionError, SourceError,
+                        WebCatalog, _cookiecloud_cookies, _safe_url, normalize_code, ranking_page_url,
+                        utc_time)
 from .extension_package import ExtensionPackageError, build_extension_zip
 from .sakura_contracts import KEY_PATTERN
 from .sakura_host import (PluginError, REQUIRED_FILES, RevisionConflict,
@@ -82,6 +84,18 @@ class RankingImportBody(BaseModel):
 class RankingImportCancel(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     token: str = Field(min_length=20, max_length=200)
+
+
+class RankingVerificationBody(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    source: str = Field(min_length=1, max_length=200)
+    period: str = Field(min_length=1, max_length=32)
+
+
+RANKING_VERIFICATION_TTL = 300
+_RANKING_VERIFICATION_TERMINAL = ('done', 'expired', 'cancelled', 'failed')
+_ranking_verifications: dict[str, dict[str, Any]] = {}
+_ranking_verification_lock = threading.Lock()
 
 
 RANKING_IMPORT_TTL = 300
@@ -661,6 +675,151 @@ def ranking_first_page(source: str = Query(default='javdb', max_length=200),
     return {'snapshot': mark(snapshot), 'complete': mark(complete)}
 
 
+def _verification_available(source, period):
+    if source not in RANKING_SOURCE_PERIODS or period not in RANKING_SOURCE_PERIODS[source]:
+        return None
+    url = ranking_page_url(source, period)
+    if not url:
+        return None
+    return {'available': True, 'source': source, 'period': period,
+            'host': urlsplit(url).hostname or '', 'url': url}
+
+
+def _attach_verification(chart):
+    if chart.get('error_code') == 'challenge':
+        available = _verification_available(chart.get('source', ''), chart.get('period'))
+        if available:
+            chart = {**chart, 'verification': available}
+    return chart
+
+
+def _verification_public(record):
+    return {'id': record['id'], 'state': record['state'], 'source': record['source'],
+            'period': record['period'], 'host': record['host'], 'session_id': record['session_id'],
+            'expires_at': utc_time(record['expires_at']), 'error': record['error'],
+            'error_code': record['error_code']}
+
+
+def _finish_verification(record, state, error='', error_code=''):
+    with _ranking_verification_lock:
+        if record['state'] in _RANKING_VERIFICATION_TERMINAL:
+            return
+        record.update(state=state, error=error, error_code=error_code)
+    try:
+        manual_manager.close_scope(record['scope'])
+    except Exception:
+        pass
+
+
+def _run_verification(record):
+    deadline = time.monotonic() + RANKING_VERIFICATION_TTL + 20
+    while time.monotonic() < deadline:
+        if record['cancel'].is_set():
+            _finish_verification(record, 'cancelled', '人工验证已取消', 'cancelled')
+            return
+        try:
+            for session in manual_manager.status():
+                if session.get('scope') == record['scope']:
+                    with _ranking_verification_lock:
+                        record['session_id'] = session.get('id') or record['session_id']
+                        if record['state'] == 'starting':
+                            record['state'] = 'waiting'
+                    break
+        except Exception:
+            pass
+        try:
+            result = manual_manager.result(record['token'], record['job_id'])
+        except ValueError as exc:
+            state = 'expired' if '过期' in str(exc) else 'failed'
+            _finish_verification(record, state, str(exc), state)
+            return
+        state = result.get('state')
+        if state == 'done':
+            payload = result.get('result') or {}
+            try:
+                rankings.import_verified(record['source'], record['period'], payload.get('response', ''),
+                                         url=payload.get('url', ''), page=1)
+            except SourceError as exc:
+                _finish_verification(record, 'failed', str(exc), exc.code or 'verify_failed')
+            except RankingSelectionError as exc:
+                _finish_verification(record, 'failed', str(exc), 'unsupported')
+            else:
+                _finish_verification(record, 'done')
+            return
+        if state == 'error':
+            _finish_verification(record, 'failed', str(result.get('error') or '人工验证失败'),
+                                 'verify_failed')
+            return
+        with _ranking_verification_lock:
+            if record['state'] in ('starting', 'waiting'):
+                record['state'] = 'verifying' if record['session_id'] else 'waiting'
+        time.sleep(.4)
+    _finish_verification(record, 'expired', '人工验证等待超时', 'expired')
+
+
+@router.post('/api/discovery/rankings/verification', status_code=202,
+             dependencies=[Depends(require_admin)])
+def start_ranking_verification(body: RankingVerificationBody):
+    if body.source not in RANKING_SOURCE_PERIODS or body.period not in RANKING_SOURCE_PERIODS[body.source]:
+        raise HTTPException(422, '该来源不支持人工验证')
+    url = ranking_page_url(body.source, body.period)
+    if not url:
+        raise HTTPException(422, '该来源没有可验证的榜单地址')
+    with _ranking_verification_lock:
+        shared = next((value for value in _ranking_verifications.values()
+                       if value['source'] == body.source and value['period'] == body.period
+                       and value['state'] not in _RANKING_VERIFICATION_TERMINAL), None)
+    if shared is not None:
+        return _verification_public(shared)
+    host = urlsplit(url).hostname or ''
+    cookies, _ = _cookiecloud_cookies(url)
+    scope = 'discovery:' + secrets.token_urlsafe(18)
+    env = manual_manager.register_scope(scope, RANKING_VERIFICATION_TTL)
+    token = env['JAVSP_MANUAL_BROWSER_TOKEN']
+    try:
+        job = manual_manager.start(token, url, RANKING_VERIFICATION_TTL, cookies, '')
+    except ValueError as exc:
+        manual_manager.close_scope(scope)
+        raise HTTPException(409, str(exc)) from None
+    record = {'id': secrets.token_urlsafe(12), 'source': body.source, 'period': body.period,
+              'url': url, 'host': host, 'scope': scope, 'token': token, 'job_id': job['job_id'],
+              'session_id': '', 'state': 'starting', 'error': '', 'error_code': '',
+              'expires_at': time.time() + RANKING_VERIFICATION_TTL, 'cancel': threading.Event()}
+    with _ranking_verification_lock:
+        cutoff = time.time() - 3600
+        for key in [key for key, value in _ranking_verifications.items()
+                    if value['state'] in _RANKING_VERIFICATION_TERMINAL
+                    and value['expires_at'] < cutoff]:
+            _ranking_verifications.pop(key, None)
+        _ranking_verifications[record['id']] = record
+    threading.Thread(target=_run_verification, args=(record,), daemon=True).start()
+    return _verification_public(record)
+
+
+@router.get('/api/discovery/rankings/verification/{verification_id}',
+            dependencies=[Depends(require_admin)])
+def ranking_verification(verification_id: str):
+    with _ranking_verification_lock:
+        record = _ranking_verifications.get(verification_id)
+    if not record:
+        raise HTTPException(404, '人工验证请求不存在或已清理')
+    return _verification_public(record)
+
+
+@router.delete('/api/discovery/rankings/verification/{verification_id}',
+               dependencies=[Depends(require_admin)])
+def cancel_ranking_verification(verification_id: str):
+    with _ranking_verification_lock:
+        record = _ranking_verifications.get(verification_id)
+    if not record:
+        raise HTTPException(404, '人工验证请求不存在或已清理')
+    record['cancel'].set()
+    if record['session_id']:
+        manual_manager.cancel(record['session_id'])
+    _finish_verification(record, 'cancelled', '人工验证已取消', 'cancelled')
+    return _verification_public(record)
+
+
 @router.get('/api/discovery/rankings')
 def ranking(source: str = Query(default='javdb', max_length=200),
             period: str | None = Query(default=None, max_length=32), refresh: bool = False):
@@ -669,8 +828,15 @@ def ranking(source: str = Query(default='javdb', max_length=200),
     except RankingSelectionError as exc:
         raise HTTPException(422, str(exc)) from exc
     except SourceError as exc:
+        if exc.code == 'challenge' and source in RANKING_SOURCE_PERIODS:
+            resolved = period or (rankings.source_periods(source) or ('',))[0]
+            chart = {'source': source, 'period': resolved, 'source_url': rankings.chart_url(source, resolved),
+                     'error': str(exc), 'error_code': 'challenge', 'stale': False, 'fetched_at': None,
+                     'failed_at': None, 'items': [], 'is_complete': False}
+            return _attach_verification(chart)
         raise HTTPException(502, str(exc)) from exc
     owned = inventory()
+    chart = _attach_verification(chart)
     return {**chart, 'items': [owned.mark(item) for item in chart['items']]}
 
 
@@ -703,7 +869,9 @@ def discover(source: str = Query(default='javdb', max_length=200),
         if period is None:
             period = (rankings.source_periods(source) or ('',))[0]
         chart = {'source': source, 'period': period, 'source_url': rankings.chart_url(source, period),
-                 'error': str(exc), 'stale': False, 'fetched_at': None, 'failed_at': None, 'items': []}
+                 'error': str(exc), 'error_code': getattr(exc, 'code', ''), 'stale': False,
+                 'fetched_at': None, 'failed_at': None, 'items': []}
+    chart = _attach_verification(chart)
     board = {**chart, 'items': section(chart['items'])}
     return {'local': local, 'subscriptions': releases, 'ranking': board,
             'subscription_errors': [{'name': row['name'], 'error': row['last_error']} for row in active if row['last_error']]}

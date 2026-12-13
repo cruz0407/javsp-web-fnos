@@ -48,3 +48,21 @@
   width: 14px;
   height: 14px;
 }
+
+/* Challenge hand-off: the discovery page owns the notice only; the shared
+   manual-verification center owns the remote desktop and its controls. */
+.verification-notice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.verification-notice > div {
+  display: grid;
+  gap: 7px;
+}
+.verification-notice p {
+  margin: 0;
+}
+.verification-notice .button {
+  justify-self: start;
+}
