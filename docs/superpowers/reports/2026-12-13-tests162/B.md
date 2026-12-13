@@ -91,7 +91,7 @@ ffmpeg）。本任务要求验证的是“按当前打包配置构建的 exe 能
   Node v24.16.0 / npm 11.17.0。
 - 先构建前端（spec 打包 `javsp_web/web`，缺 `assets/next` 会打出没有前端的包）：
   `npm --prefix frontend ci && npm --prefix frontend run build`（输出 `javsp_web/web/assets/next`）。
-- 再执行上面的 PyInstaller 命令。本次产物：`dist/JavSP-Web.exe`，95,147,574 字节；
+- 再执行上面的 PyInstaller 命令。本次产物：`dist/JavSP-Web.exe`，95,148,003 字节；
   CArchive 条目 8,225 个。
 - 备注：`frontend/node_modules`、`javsp_web/web/assets/next`、`build/`、`dist/` 均被
   `.gitignore` 忽略，未进入提交。
@@ -103,10 +103,18 @@ $ python -m pytest vendor/JavSP/unittest/test_proxyfree.py -q
 10 passed in 11.76s
 
 $ python -m pytest vendor/JavSP/unittest/test_exe.py -q -s
-built JavSP-Web.exe in 76s (95147574 bytes)
+built JavSP-Web.exe in 71s (95148003 bytes)
 ...
-3 passed in 93.67s (0:01:33)
+3 passed in 87.86s (0:01:27)
+
+# 第二次运行，exe 未过期，直接复用构建产物
+$ python -m pytest vendor/JavSP/unittest/test_exe.py -q -s
+reusing .../dist/JavSP-Web.exe (95148003 bytes)
+3 passed in 18.17s
 ```
+
+测试文件修改时间只触发一次重建；`__pycache__`、`.pytest_cache`、`*.pyc` 被排除在过期判断之外，
+避免每次导入后重复构建。
 
 实测 `get_proxy_free_url('javlib') == 'https://www.e100k.com'`，
 `get_proxy_free_url('javdb') == 'https://javdb581.com/'`（候选列表
