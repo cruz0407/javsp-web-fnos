@@ -157,17 +157,18 @@ async function main() {
 
     // 1. Discovery: explicit challenge, operator-free recovery of the original page.
     {
-      await page.getByText('来源站要求人机验证').waitFor({ timeout: 30_000 });
+      const notice = page.locator('.verification-notice');
+      await notice.waitFor({ timeout: 30_000 });
       await page.getByRole('button', { name: '人工接管验证' }).click();
-      await page.getByText('验证窗口已就绪').waitFor({ timeout: 30_000 });
-      await page.getByRole('button', { name: '在验证中心打开' }).click();
+      await page.getByText('验证窗口已就绪').first().waitFor({ timeout: 30_000 });
+      await page.getByRole('button', { name: '在验证中心打开' }).first().click();
       const dialog = await openCenter(page);
       const frame = await desktopFrame(dialog);
       await shot(page, 'discovery-challenge.png');
       const pixels = await solveChallenge(page, frame, 'discovery-recovered.png');
       assert.notDeepEqual(pixels.before, pixels.after, 'the remote page repainted after the operator click');
-      await page.getByText('恢复后的榜单条目').waitFor({ timeout: 60_000 });
-      assert.equal(await page.getByText('来源站要求人机验证').count(), 0, 'the notice clears after recovery');
+      await page.getByText('恢复后的榜单条目').first().waitFor({ timeout: 60_000 });
+      assert.equal(await page.locator('.verification-notice').count(), 0, 'the notice clears after recovery');
       await waitFor(async () => (await state(page)).sessions.every(row => !row.scope.startsWith('discovery:')),
         'discovery session released', 30_000);
       evidence.discovery = pixels;
@@ -227,25 +228,41 @@ async function main() {
     //    repaints the new page (no cross-session screen).
     {
       const firstId = await copyTask(page, 'SHKD-916', 'challengefix', 120);
-      const secondId = await copyTask(page, 'ABCD-123', 'challengefix', 120);
-      const first = await waitSession(page, row => row.scope === firstId, 'first switch session');
-      const second = await waitSession(page, row => row.scope === secondId, 'second switch session');
+      const first = await waitSession(page, row => row.scope === firstId && row.status === 'waiting',
+        'first switch session');
       const dialog = await openCenter(page);
       await openTaskDesktop(page, dialog, firstId);
       await waitFor(async () => (await state(page)).desktop === first.id, 'first desktop viewer');
       const firstFrame = await desktopFrame(dialog);
       await page.waitForTimeout(1200);
       const firstPixel = await sampleCenter(firstFrame);
+
+      // A second waiting session is queued behind the one browser. Selecting it
+      // must not attach a second desktop or show the first session's screen.
+      const secondId = await copyTask(page, 'ABCD-123', 'challengefix', 120);
+      const queued = await waitSession(page, row => row.scope === secondId, 'queued second session');
+      assert.notEqual(queued.status, 'waiting', 'one browser serves one waiting session');
+      const secondRow = rowFor(dialog, secondId);
+      await secondRow.waitFor({ timeout: 30_000 });
+      await secondRow.getByRole('button').first().click();
+      await page.waitForTimeout(1500);
+      assert.equal(await dialog.locator('iframe').count(), 0,
+        'a queued session never gets a desktop connection');
+      assert.equal((await state(page)).desktop, first.id, 'the active viewer stays on the waiting session');
+
+      // Releasing the first session hands the single desktop to the queued one,
+      // whose screen must be its own page.
+      await page.request.delete(`${base}/api/manual-browser/${encodeURIComponent(first.id)}`);
+      const second = await waitSession(page, row => row.scope === secondId && row.status === 'waiting',
+        'queued session becomes waiting', 40_000);
       await openTaskDesktop(page, dialog, secondId);
       await waitFor(async () => (await state(page)).desktop === second.id, 'second desktop viewer');
       const secondFrame = await desktopFrame(dialog);
       await page.waitForTimeout(1200);
       const secondPixel = await sampleCenter(secondFrame);
-      assert.notDeepEqual(firstPixel, secondPixel, 'the switched desktop shows the other page, not the old screen');
+      assert.notDeepEqual(firstPixel, secondPixel, 'the new desktop shows its own page, not the old screen');
       await shot(page, 'desktop-switch.png');
-      for (const id of [first.id, second.id]) {
-        await page.request.delete(`${base}/api/manual-browser/${encodeURIComponent(id)}`);
-      }
+      await page.request.delete(`${base}/api/manual-browser/${encodeURIComponent(second.id)}`);
       await waitTerminal(page, firstId);
       await waitTerminal(page, secondId);
       evidence.screens = { firstPixel, secondPixel, first: firstId, second: secondId };
