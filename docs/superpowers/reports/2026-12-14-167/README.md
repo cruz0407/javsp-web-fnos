@@ -131,8 +131,39 @@ node tests/monthly-ranking.browser.cjs   # desktop/mobile 均 passed（B 的 moc
 
 ## 7. 候选同 SHA CI 与合并 main
 
-（合并与 CI 完成后补记：候选 run、合并 main 的 SHA/run、`Real desktop acceptance`、
-`Push verified container`、`latest` 与 `sha-<7位>` digest。）
+- 候选：`feat/167-integration` = `11bad1d96cf345c56a2833a3ee10e6f94b91f62e`
+  （含全部验证证据与报告初稿）。
+- 候选 CI：run `49139151907`（`workflow_dispatch` on `feat/167-integration`）**success**，
+  18 个步骤全绿，含 `Real desktop acceptance (Chromium/Xvfb/x11vnc/noVNC)`、
+  `Manual verification regression in the built container`、容器内前端 typecheck/单测；
+  分支非 main，`Push verified container` 按设计 **skipped**。
+- 合并 main：`git fetch origin main` 仍为 `cc4b3a6d`，普通双父合并
+  （tree 与候选相同，`HEAD^{tree}` = `0eae53dadfe634598a230935246bde336dfcf4a6`），
+  main = `99fac39aec2889178265c9069ebe01aacddd4209`。
+- 同 SHA main Actions：run `49140436966`（push main，`99fac39`）**success**，关键步骤：
+
+| 步骤 | 结论 |
+| --- | --- |
+| Frontend typecheck and unit tests | success |
+| Manual verification regression in the built container | success |
+| Real desktop acceptance (Chromium/Xvfb/x11vnc/noVNC) | success（`manual verification container acceptance passed`） |
+| Rehearse isolated upgrade and rollback | success（`upgrade/restart/rollback passed`，delta 65650 字节） |
+| Push verified container | success |
+| Compare last published image size | skipped（无上一发布基线可比） |
+
+- 镜像大小：`javsp-web-fnos:verify` **489099667** 字节（上次发布 489090818，+8849）；
+  `javsp-web-fnos:sakura-verify` **509038218** 字节（上次 509029396，+8822）。
+- 标签与 digest（`ghcr.io/cruz0407/javsp-web-fnos`，匿名 manifest 核对）：
+
+```
+latest          sha256:e46be15299b6d78624a461fb7326aa8137c6f5542954d75b295f8ef0aa1d0a96
+sha-99fac39     sha256:e46be15299b6d78624a461fb7326aa8137c6f5542954d75b295f8ef0aa1d0a96
+labels          org.opencontainers.image.revision=99fac39aec2889178265c9069ebe01aacddd4209
+```
+
+- `latest` 与 `sha-99fac39` 指向同一 manifest；每次向 main 推送（含本报告的文档提交）
+  都会重打这两个 tag，digest 随提交变更，代码内容不变。
+- 未部署 NAS：没有触发 NAS compose、没有改 NAS 变量。
 
 ## 8. 未验证
 
