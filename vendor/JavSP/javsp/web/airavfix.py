@@ -51,6 +51,17 @@ def _norm_id(value):
     return (value or '').strip().upper().replace('_', '-')
 
 
+def _id_matches(candidate, target):
+    """番号可能是站内别名（如 site_ABC-123）。
+
+    沿用旧 API 的包含匹配：规范化后目标番号出现在站内番号中即视为同片，
+    避免把带厂牌前缀的结果误判为未收录。
+    """
+    normalized = _norm_id(candidate)
+    wanted = _norm_id(target)
+    return bool(normalized and wanted and wanted in normalized)
+
+
 def _pick_dvdid(html, target=None):
     """从详情页取番号，并校验是否与目标一致。"""
     structured = html.xpath("//div[contains(@class, 'info-list')]//li/span/text()")
@@ -58,15 +69,15 @@ def _pick_dvdid(html, target=None):
         match = _DVDID_RE.search(unescape(text or '').strip())
         if match:
             dvdid = match.group(0)
-            if target and _norm_id(dvdid) != _norm_id(target):
-                return ''
+            if target and not _id_matches(dvdid, target):
+                continue
             return dvdid
     for text in html.xpath("//div[contains(@class, 'video-title')]/h1/text()"):
         match = _DVDID_RE.search(unescape(text or '').strip())
         if not match:
             continue
         dvdid = match.group(0)
-        if target and _norm_id(dvdid) != _norm_id(target):
+        if target and not _id_matches(dvdid, target):
             continue
         return dvdid
     return ''
@@ -95,7 +106,7 @@ def search_movie(dvdid):
             continue
         href = urljoin(base_url, href)
         card_id = _card_dvdid(card)
-        if card_id and _norm_id(card_id) == _norm_id(query):
+        if card_id and _id_matches(card_id, query):
             return href, card_id, None
         if href not in candidates:
             candidates.append(href)
