@@ -65,17 +65,24 @@ def layer_table(candidate: dict) -> None:
 
 
 def shared_layers(baseline: dict, candidate: dict, optional: dict | None) -> None:
+    """Compare compressed blobs: that is what a registry or a pull deduplicates."""
+    def blobs(data: dict) -> dict[str, int]:
+        return {layer['digest']: layer['compressed_bytes'] for layer in data.get('oci', {}).get('layers', [])}
+
     base = set(baseline['image']['layer_digests'])
     cand = set(candidate['image']['layer_digests'])
-    print(f'- baseline ∩ candidate: {len(base & cand)} layers shared of {len(base)} / {len(cand)}')
-    print(f'- candidate-only: {len(cand - base)} layers, baseline-only: {len(base - cand)} layers')
+    print(f'- baseline ∩ candidate (image config diff ids): {len(base & cand)} of {len(base)} / {len(cand)} layers')
+    base_blobs = blobs(baseline)
+    cand_blobs = blobs(candidate)
+    shared = set(base_blobs) & set(cand_blobs)
+    print(f'- baseline ∩ candidate (compressed blobs): {len(shared)} of {len(base_blobs)} / {len(cand_blobs)}, '
+          f'{sum(cand_blobs[d] for d in shared) / 1e6:.1f} MB')
     if optional:
-        opt = set(optional['image']['layer_digests'])
-        print(f'- candidate ∩ optional: {len(cand & opt)} layers shared; the optional image adds '
-              f'{len(opt - cand)} and skips {len(cand - opt)}')
-        shared_bytes = sum(layer['compressed_bytes'] for layer in candidate.get('oci', {}).get('layers', [])
-                           if layer['digest'] in opt)
-        print(f'- shared compressed payload between default and optional: {shared_bytes / 1e6:.1f} MB')
+        opt_blobs = blobs(optional)
+        shared_opt = set(cand_blobs) & set(opt_blobs)
+        print(f'- candidate ∩ optional (compressed blobs): {len(shared_opt)} layers, '
+              f'{sum(cand_blobs[d] for d in shared_opt) / 1e6:.1f} MB shared; the optional image adds '
+              f'{len(set(opt_blobs) - set(cand_blobs))} layers and skips {len(set(cand_blobs) - set(opt_blobs))}')
 
 
 def checks_table(documents: dict[str, dict]) -> None:
