@@ -183,6 +183,13 @@ jobs:
           ACCEPTANCE_SHOTS: ${{ runner.temp }}/manual-verification-shots
         run: node tests/manual_acceptance_browser.cjs
 
+      - name: Record acceptance container logs
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/manual-verification-shots"
+          docker logs manual-accept > "$RUNNER_TEMP/manual-verification-shots/container.log" 2>&1 || true
+          tail -200 "$RUNNER_TEMP/manual-verification-shots/container.log" || true
+
       - name: Collect desktop acceptance evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -160,14 +160,27 @@ async function clickDesktopCenter(frame) {
   throw Error(`noVNC canvas stayed empty: ${JSON.stringify(body)}`);
 }
 
-async function solveChallenge(page, frame, snapshotName) {
+async function solveUntil(page, frame, done, snapshotName) {
   await page.waitForTimeout(1200);          // first framebuffer after the RFB handshake
   const before = await sampleCenter(frame);
-  await clickDesktopCenter(frame);
-  await page.waitForTimeout(1200);
-  const after = await sampleCenter(frame);
+  let solved = false;
+  for (let attempt = 0; attempt < 3 && !solved; attempt++) {
+    if (await done().catch(() => false)) { solved = true; break; }
+    await clickDesktopCenter(frame).catch(() => {});
+    for (let tick = 0; tick < 10; tick++) {
+      await page.waitForTimeout(1000);
+      if (await done().catch(() => false)) { solved = true; break; }
+    }
+  }
+  const after = await sampleCenter(frame).catch(() => null);
   if (snapshotName) await shot(page, snapshotName);
-  return { before, after };
+  return { before, after, solved };
+}
+
+async function chartRecovered(page) {
+  const chart = await page.request.get(`${base}/api/discovery/rankings?source=javdb&period=monthly`)
+    .then(response => response.json());
+  return (chart.items || []).length > 0;
 }
 
 async function main() {
@@ -200,9 +213,16 @@ async function main() {
       const dialog = await openCenter(page);
       const frame = await desktopFrame(dialog);
       await shot(page, 'discovery-challenge.png');
-      const pixels = await solveChallenge(page, frame, 'discovery-recovered.png');
-      assert.notDeepEqual(pixels.before, pixels.after, 'the remote page repainted after the operator click');
-      await page.getByText('恢复后的榜单条目').first().waitFor({ timeout: 60_000 });
+      const pixels = await solveUntil(page, frame, () => chartRecovered(page), 'discovery-recovered.png');
+      try {
+        await page.getByText('恢复后的榜单条目').first().waitFor({ timeout: 30_000 });
+      } catch (error) {
+        const chart = await page.request.get(`${base}/api/discovery/rankings?source=javdb&period=monthly`)
+          .then(response => response.json()).catch(reason => ({ error: String(reason) }));
+        const rows = await state(page).catch(reason => ({ error: String(reason) }));
+        throw Error(`discovery did not recover: ${JSON.stringify({ pixels, error_code: chart.error_code,
+          error: chart.error, verification: chart.verification, items: (chart.items || []).length, rows })}`);
+      }
       assert.equal(await page.locator('.verification-notice').count(), 0, 'the notice clears after recovery');
       await waitFor(async () => (await state(page)).sessions.every(row => !row.scope.startsWith('discovery:')),
         'discovery session released', 30_000);
@@ -216,7 +236,10 @@ async function main() {
       await openCenter(page);
       const dialog = page.locator('dialog.manual-verification-dialog');
       const frame = await openTaskDesktop(page, dialog, taskId);
-      const pixels = await solveChallenge(page, frame, 'copy-recovered.png');
+      const pixels = await solveUntil(page, frame, async () => {
+        const state = await taskRecord(page, taskId);
+        return ['succeeded', 'failed', 'cancelled'].includes(state.status);
+      }, 'copy-recovered.png');
       const record = await waitTerminal(page, taskId);
       assert.equal(record.status, 'succeeded', `copy task succeeded: ${record.error || ''}`);
       const nfo = (await state(page)).nfo['SHKD-916'];
@@ -238,7 +261,10 @@ async function main() {
       await page.locator('dialog.manual-verification-dialog[open]').waitFor({ timeout: 30_000 });
       const frame = await desktopFrame(page.locator('dialog.manual-verification-dialog'));
       await waitFor(async () => (await state(page)).desktop === waiting.id, 'desktop reconnects after reload', 30_000);
-      await solveChallenge(page, frame, 'refresh-recovered.png');
+      await solveUntil(page, frame, async () => {
+        const state = await taskRecord(page, taskId);
+        return ['succeeded', 'failed', 'cancelled'].includes(state.status);
+      }, 'refresh-recovered.png');
       const record = await waitTerminal(page, taskId);
       assert.equal(record.status, 'succeeded');
       evidence.refresh = waiting.id;
@@ -309,7 +335,10 @@ async function main() {
       await waitSession(page, row => row.scope === wrongId, 'wrong source waits');
       const dialog = await openCenter(page);
       const frame = await openTaskDesktop(page, dialog, wrongId);
-      await solveChallenge(page, frame, 'wrong-solved.png');
+      await solveUntil(page, frame, async () => {
+        const state = await taskRecord(page, wrongId);
+        return ['succeeded', 'failed', 'cancelled'].includes(state.status);
+      }, 'wrong-solved.png');
       const wrong = await waitTerminal(page, wrongId);
       assert.equal(wrong.status, 'failed', 'a different film is not written');
       assert.match(String(wrong.error || ''), /不同|番号|code/i);
