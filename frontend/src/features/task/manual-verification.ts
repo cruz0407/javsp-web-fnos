@@ -65,3 +65,8 @@ export function sessionOutcome(status: string) {
     ? '页面消失或会话结束不代表刮削成功，任务会按实际同片解析与写入继续判定。'
     : '';
 }
+
+/** Refresh the task once when its scoped wait disappears, never on first mount. */
+export function sessionEnded(previousId: string | null, currentId: string | null) {
+  return Boolean(previousId && !currentId);
+}
