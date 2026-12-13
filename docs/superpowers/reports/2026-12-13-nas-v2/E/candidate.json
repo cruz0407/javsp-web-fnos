@@ -1,0 +1,2870 @@
+{
+  "desktop": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "role": "admin",
+    "nav": [
+      "影片库",
+      "发现",
+      "图搜",
+      "整理与刮削",
+      "飞牛同步",
+      "下载管理",
+      "AI 助手",
+      "系统设置"
+    ],
+    "cold": {
+      "state": {
+        "title": "影片库 · JavSP WEB",
+        "heading": "影片库",
+        "statuses": [
+          "62 部影片 已显示 12 部"
+        ],
+        "alerts": [],
+        "cards": 12,
+        "scrollY": 0,
+        "overflow": 0,
+        "nav": [
+          "影片库",
+          "发现",
+          "图搜",
+          "整理与刮削",
+          "飞牛同步",
+          "下载管理",
+          "AI 助手",
+          "系统设置"
+        ],
+        "longTasks": [],
+        "lcp": {
+          "start": 568,
+          "size": 71326
+        }
+      },
+      "chunks": {
+        "js": [
+          {
+            "name": "app.js",
+            "transfer": 106551,
+            "duration": 42
+          },
+          {
+            "name": "Library-CA5lsgAA.js",
+            "transfer": 5709,
+            "duration": 13
+          },
+          {
+            "name": "library-url-IaQv54Fv.js",
+            "transfer": 1263,
+            "duration": 15
+          },
+          {
+            "name": "folder-DhPXFe7c.js",
+            "transfer": 519,
+            "duration": 16
+          }
+        ],
+        "css": [
+          {
+            "name": "app.css",
+            "transfer": 16781,
+            "duration": 27
+          }
+        ],
+        "jsBytes": 114042,
+        "cssBytes": 16781
+      },
+      "waterfall": [
+        {
+          "name": "app.js",
+          "start": 175,
+          "duration": 42,
+          "transfer": 106551,
+          "type": "script"
+        },
+        {
+          "name": "assets/Library-CA5lsgAA.js",
+          "start": 248,
+          "duration": 13,
+          "transfer": 5709,
+          "type": "script"
+        },
+        {
+          "name": "assets/library-url-IaQv54Fv.js",
+          "start": 248,
+          "duration": 15,
+          "transfer": 1263,
+          "type": "script"
+        },
+        {
+          "name": "assets/folder-DhPXFe7c.js",
+          "start": 248,
+          "duration": 16,
+          "transfer": 519,
+          "type": "script"
+        },
+        {
+          "name": "http://127.0.0.1:8393/api/auth/me",
+          "start": 273,
+          "duration": 7,
+          "transfer": 343,
+          "type": "fetch"
+        },
+        {
+          "name": "http://127.0.0.1:8393/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+          "start": 343,
+          "duration": 122,
+          "transfer": 3031,
+          "type": "fetch"
+        }
+      ]
+    },
+    "first": {
+      "library": {
+        "route": "/library",
+        "wallMs": 620,
+        "resources": [],
+        "heading": "影片库",
+        "title": "影片库 · JavSP WEB",
+        "statuses": [
+          "62 部影片 已显示 12 部"
+        ],
+        "alerts": [],
+        "cards": 12,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 568,
+          "size": 71326
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      },
+      "discover": {
+        "route": "/discover",
+        "wallMs": 607,
+        "resources": [
+          {
+            "name": "Discover-D4eVnDL5.js",
+            "start": 1885,
+            "duration": 5,
+            "transfer": 5983,
+            "type": "script"
+          },
+          {
+            "name": "sources",
+            "start": 1904,
+            "duration": 8,
+            "transfer": 1294,
+            "type": "fetch"
+          },
+          {
+            "name": "first-page?source=javdb&period=daily",
+            "start": 1918,
+            "duration": 22,
+            "transfer": 1114,
+            "type": "fetch"
+          },
+          {
+            "name": "rankings?source=javdb&period=daily",
+            "start": 1963,
+            "duration": 32,
+            "transfer": 1149,
+            "type": "fetch"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1977,
+            "duration": 51,
+            "transfer": 13893,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1977,
+            "duration": 113,
+            "transfer": 9227,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1977,
+            "duration": 101,
+            "transfer": 8518,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1977,
+            "duration": 90,
+            "transfer": 8973,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1977,
+            "duration": 109,
+            "transfer": 9831,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1977,
+            "duration": 103,
+            "transfer": 8962,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1977,
+            "duration": 115,
+            "transfer": 9831,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1977,
+            "duration": 134,
+            "transfer": 9055,
+            "type": "img"
+          }
+        ],
+        "heading": "发现",
+        "title": "发现 · JavSP WEB",
+        "statuses": [],
+        "alerts": [],
+        "cards": 12,
+        "overflow": 0,
+        "chunks": {
+          "js": [
+            {
+              "name": "Discover-D4eVnDL5.js",
+              "transfer": 5983,
+              "duration": 5
+            }
+          ],
+          "css": [],
+          "jsBytes": 5983,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 2064,
+          "size": 81841
+        },
+        "requests": 11,
+        "api": [
+          "GET /api/discovery/sources",
+          "GET /api/discovery/rankings/first-page?source=javdb&period=daily",
+          "GET /api/discovery/rankings?source=javdb&period=daily",
+          "GET /api/tasks/preview-001/backdrop?width=480",
+          "GET /api/tasks/preview-027/backdrop?width=480",
+          "GET /api/tasks/preview-028/backdrop?width=480",
+          "GET /api/tasks/preview-030/backdrop?width=480",
+          "GET /api/tasks/preview-031/backdrop?width=480",
+          "GET /api/tasks/preview-033/backdrop?width=480",
+          "GET /api/tasks/preview-034/backdrop?width=480",
+          "GET /api/tasks/preview-036/backdrop?width=480"
+        ],
+        "duplicates": []
+      },
+      "image-search": {
+        "route": "/image-search",
+        "wallMs": 526,
+        "resources": [
+          {
+            "name": "ImageSearch-C_HaIQ--.js",
+            "start": 2493,
+            "duration": 8,
+            "transfer": 2608,
+            "type": "script"
+          },
+          {
+            "name": "status",
+            "start": 2508,
+            "duration": 7,
+            "transfer": 497,
+            "type": "fetch"
+          }
+        ],
+        "heading": "图搜",
+        "title": "图搜 · JavSP WEB",
+        "statuses": [
+          "正在建立索引"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [
+            {
+              "name": "ImageSearch-C_HaIQ--.js",
+              "transfer": 2608,
+              "duration": 8
+            }
+          ],
+          "css": [],
+          "jsBytes": 2608,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 2064,
+          "size": 81841
+        },
+        "requests": 1,
+        "api": [
+          "GET /api/image-search/status"
+        ],
+        "duplicates": []
+      },
+      "workbench": {
+        "route": "/scrape",
+        "wallMs": 947,
+        "resources": [
+          {
+            "name": "ScrapeChrome-D2w3bD3A.js",
+            "start": 3017,
+            "duration": 9,
+            "transfer": 933,
+            "type": "script"
+          },
+          {
+            "name": "scrape-tabs-BFxVQRPM.js",
+            "start": 3017,
+            "duration": 8,
+            "transfer": 1112,
+            "type": "script"
+          },
+          {
+            "name": "Workbench-CB2kuM0_.js",
+            "start": 3030,
+            "duration": 21,
+            "transfer": 16346,
+            "type": "script"
+          },
+          {
+            "name": "arrow-up-qGeULrpW.js",
+            "start": 3030,
+            "duration": 27,
+            "transfer": 453,
+            "type": "script"
+          },
+          {
+            "name": "model-5eJYKk5b.js",
+            "start": 3030,
+            "duration": 15,
+            "transfer": 1593,
+            "type": "script"
+          },
+          {
+            "name": "controls-y7S9S6sl.js",
+            "start": 3030,
+            "duration": 15,
+            "transfer": 1401,
+            "type": "script"
+          },
+          {
+            "name": "play-BUQnf8ZR.js",
+            "start": 3030,
+            "duration": 18,
+            "transfer": 481,
+            "type": "script"
+          },
+          {
+            "name": "save-BNoA9KY7.js",
+            "start": 3030,
+            "duration": 25,
+            "transfer": 723,
+            "type": "script"
+          },
+          {
+            "name": "trash-2-CRpCTmRl.js",
+            "start": 3031,
+            "duration": 32,
+            "transfer": 619,
+            "type": "script"
+          },
+          {
+            "name": "rotate-ccw-CsCmOm7X.js",
+            "start": 3031,
+            "duration": 34,
+            "transfer": 491,
+            "type": "script"
+          },
+          {
+            "name": "presets",
+            "start": 3073,
+            "duration": 384,
+            "transfer": 7971,
+            "type": "fetch"
+          },
+          {
+            "name": "runtime",
+            "start": 3074,
+            "duration": 39,
+            "transfer": 426,
+            "type": "fetch"
+          },
+          {
+            "name": "auto-scrape-schedules",
+            "start": 3074,
+            "duration": 41,
+            "transfer": 302,
+            "type": "fetch"
+          },
+          {
+            "name": "tasks?view=all&limit=12&offset=0",
+            "start": 3075,
+            "duration": 105,
+            "transfer": 4335,
+            "type": "fetch"
+          }
+        ],
+        "heading": "整理与刮削",
+        "title": "整理与刮削 · JavSP WEB",
+        "statuses": [
+          "正在检查影片 2/7；网络挂载盘读取较慢",
+          "扫描完成，已创建 2 个处理任务（分 P 已合并），跳过 1 个已在队列中的影片；新增 44，已有资料 22，待检查 17，分 P 合并 1"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [
+            {
+              "name": "ScrapeChrome-D2w3bD3A.js",
+              "transfer": 933,
+              "duration": 9
+            },
+            {
+              "name": "scrape-tabs-BFxVQRPM.js",
+              "transfer": 1112,
+              "duration": 8
+            },
+            {
+              "name": "Workbench-CB2kuM0_.js",
+              "transfer": 16346,
+              "duration": 21
+            },
+            {
+              "name": "arrow-up-qGeULrpW.js",
+              "transfer": 453,
+              "duration": 27
+            },
+            {
+              "name": "model-5eJYKk5b.js",
+              "transfer": 1593,
+              "duration": 15
+            },
+            {
+              "name": "controls-y7S9S6sl.js",
+              "transfer": 1401,
+              "duration": 15
+            },
+            {
+              "name": "play-BUQnf8ZR.js",
+              "transfer": 481,
+              "duration": 18
+            },
+            {
+              "name": "save-BNoA9KY7.js",
+              "transfer": 723,
+              "duration": 25
+            },
+            {
+              "name": "trash-2-CRpCTmRl.js",
+              "transfer": 619,
+              "duration": 32
+            },
+            {
+              "name": "rotate-ccw-CsCmOm7X.js",
+              "transfer": 491,
+              "duration": 34
+            }
+          ],
+          "css": [],
+          "jsBytes": 24152,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 2064,
+          "size": 81841
+        },
+        "requests": 4,
+        "api": [
+          "GET /api/presets",
+          "GET /api/runtime",
+          "GET /api/auto-scrape-schedules",
+          "GET /api/tasks?view=all&limit=12&offset=0"
+        ],
+        "duplicates": []
+      },
+      "fnos": {
+        "route": "/fnos-bridge",
+        "wallMs": 612,
+        "resources": [
+          {
+            "name": "FnosBridge-Dsbu3I94.js",
+            "start": 3965,
+            "duration": 7,
+            "transfer": 11474,
+            "type": "script"
+          },
+          {
+            "name": "status",
+            "start": 3991,
+            "duration": 18,
+            "transfer": 924,
+            "type": "fetch"
+          },
+          {
+            "name": "history",
+            "start": 4016,
+            "duration": 5,
+            "transfer": 311,
+            "type": "fetch"
+          }
+        ],
+        "heading": "飞牛同步",
+        "title": "飞牛同步 · JavSP WEB",
+        "statuses": [
+          "暂不能启动 · 尚未配置媒体目录。请先在同步设置或容器挂载中修复。"
+        ],
+        "alerts": [
+          "尚未配置媒体目录全库同步需要至少一个媒体目录。"
+        ],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [
+            {
+              "name": "FnosBridge-Dsbu3I94.js",
+              "transfer": 11474,
+              "duration": 7
+            }
+          ],
+          "css": [],
+          "jsBytes": 11474,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 2064,
+          "size": 81841
+        },
+        "requests": 2,
+        "api": [
+          "GET /api/fnos-bridge/status",
+          "GET /api/fnos-bridge/history"
+        ],
+        "duplicates": []
+      },
+      "downloads": {
+        "route": "/downloads",
+        "wallMs": 509,
+        "resources": [
+          {
+            "name": "Downloads-DdHYZy8C.js",
+            "start": 4579,
+            "duration": 6,
+            "transfer": 6676,
+            "type": "script"
+          },
+          {
+            "name": "downloads",
+            "start": 4591,
+            "duration": 12,
+            "transfer": 343,
+            "type": "fetch"
+          }
+        ],
+        "heading": "下载管理",
+        "title": "下载管理 · JavSP WEB",
+        "statuses": [
+          "尚未添加下载器连接 qBittorrent 后可在这里查看任务。配置下载器"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [
+            {
+              "name": "Downloads-DdHYZy8C.js",
+              "transfer": 6676,
+              "duration": 6
+            }
+          ],
+          "css": [],
+          "jsBytes": 6676,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 2064,
+          "size": 81841
+        },
+        "requests": 1,
+        "api": [
+          "GET /api/downloads"
+        ],
+        "duplicates": []
+      },
+      "settings": {
+        "route": "/settings",
+        "wallMs": 536,
+        "resources": [
+          {
+            "name": "Settings-CLOsxfN5.js",
+            "start": 5085,
+            "duration": 7,
+            "transfer": 12825,
+            "type": "script"
+          },
+          {
+            "name": "media-servers",
+            "start": 5099,
+            "duration": 10,
+            "transfer": 302,
+            "type": "fetch"
+          },
+          {
+            "name": "cookiecloud",
+            "start": 5099,
+            "duration": 14,
+            "transfer": 534,
+            "type": "fetch"
+          }
+        ],
+        "heading": "系统设置",
+        "title": "系统设置 · JavSP WEB",
+        "statuses": [
+          "还没有媒体服务器",
+          "最近同步：尚未同步 · 下次：已停用"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [
+            {
+              "name": "Settings-CLOsxfN5.js",
+              "transfer": 12825,
+              "duration": 7
+            }
+          ],
+          "css": [],
+          "jsBytes": 12825,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 2064,
+          "size": 81841
+        },
+        "requests": 2,
+        "api": [
+          "GET /api/media-servers",
+          "GET /api/cookiecloud"
+        ],
+        "duplicates": []
+      }
+    },
+    "second": {
+      "library": {
+        "route": "/library",
+        "wallMs": 456,
+        "resources": [
+          {
+            "name": "tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+            "start": 5879,
+            "duration": 24,
+            "transfer": 300,
+            "type": "fetch"
+          }
+        ],
+        "heading": "影片库",
+        "title": "影片库 · JavSP WEB",
+        "statuses": [
+          "62 部影片 已显示 12 部"
+        ],
+        "alerts": [],
+        "cards": 12,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 2064,
+          "size": 81841
+        },
+        "requests": 1,
+        "api": [
+          "GET /api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc"
+        ],
+        "duplicates": []
+      },
+      "discover": {
+        "route": "/discover",
+        "wallMs": 441,
+        "resources": [],
+        "heading": "发现",
+        "title": "发现 · JavSP WEB",
+        "statuses": [],
+        "alerts": [],
+        "cards": 12,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 2064,
+          "size": 81841
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      },
+      "image-search": {
+        "route": "/image-search",
+        "wallMs": 429,
+        "resources": [],
+        "heading": "图搜",
+        "title": "图搜 · JavSP WEB",
+        "statuses": [
+          "正在建立索引"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 2064,
+          "size": 81841
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      },
+      "workbench": {
+        "route": "/scrape",
+        "wallMs": 437,
+        "resources": [],
+        "heading": "整理与刮削",
+        "title": "整理与刮削 · JavSP WEB",
+        "statuses": [
+          "正在检查影片 2/7；网络挂载盘读取较慢",
+          "扫描完成，已创建 2 个处理任务（分 P 已合并），跳过 1 个已在队列中的影片；新增 44，已有资料 22，待检查 17，分 P 合并 1"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 2064,
+          "size": 81841
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      },
+      "fnos": {
+        "route": "/fnos-bridge",
+        "wallMs": 428,
+        "resources": [],
+        "heading": "飞牛同步",
+        "title": "飞牛同步 · JavSP WEB",
+        "statuses": [
+          "暂不能启动 · 尚未配置媒体目录。请先在同步设置或容器挂载中修复。"
+        ],
+        "alerts": [
+          "尚未配置媒体目录全库同步需要至少一个媒体目录。"
+        ],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 2064,
+          "size": 81841
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      },
+      "downloads": {
+        "route": "/downloads",
+        "wallMs": 429,
+        "resources": [],
+        "heading": "下载管理",
+        "title": "下载管理 · JavSP WEB",
+        "statuses": [
+          "尚未添加下载器连接 qBittorrent 后可在这里查看任务。配置下载器"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 2064,
+          "size": 81841
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      },
+      "settings": {
+        "route": "/settings",
+        "wallMs": 438,
+        "resources": [],
+        "heading": "系统设置",
+        "title": "系统设置 · JavSP WEB",
+        "statuses": [
+          "还没有媒体服务器",
+          "最近同步：尚未同步 · 下次：已停用"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 2064,
+          "size": 81841
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      }
+    },
+    "reload": {
+      "wallMs": 876,
+      "state": {
+        "title": "系统设置 · JavSP WEB",
+        "heading": "系统设置",
+        "statuses": [
+          "还没有媒体服务器",
+          "最近同步：尚未同步 · 下次：已停用"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "scrollY": 0,
+        "overflow": 0,
+        "nav": [
+          "影片库",
+          "发现",
+          "图搜",
+          "整理与刮削",
+          "飞牛同步",
+          "下载管理",
+          "AI 助手",
+          "系统设置"
+        ],
+        "longTasks": [],
+        "lcp": {
+          "start": 384,
+          "size": 11556
+        }
+      },
+      "chunks": {
+        "js": [
+          {
+            "name": "app.js",
+            "transfer": 300,
+            "duration": 5
+          },
+          {
+            "name": "Settings-CLOsxfN5.js",
+            "transfer": 300,
+            "duration": 5
+          },
+          {
+            "name": "controls-y7S9S6sl.js",
+            "transfer": 300,
+            "duration": 5
+          }
+        ],
+        "css": [
+          {
+            "name": "app.css",
+            "transfer": 300,
+            "duration": 5
+          }
+        ],
+        "jsBytes": 900,
+        "cssBytes": 300
+      }
+    }
+  },
+  "mobile": {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "role": "admin",
+    "nav": [
+      "影片库",
+      "发现",
+      "图搜",
+      "整理与刮削",
+      "飞牛同步",
+      "下载管理",
+      "AI 助手",
+      "系统设置"
+    ],
+    "cold": {
+      "state": {
+        "title": "影片库 · JavSP WEB",
+        "heading": "影片库",
+        "statuses": [
+          "62 部影片 已显示 12 部"
+        ],
+        "alerts": [],
+        "cards": 12,
+        "scrollY": 0,
+        "overflow": 0,
+        "nav": [
+          "影片库",
+          "发现",
+          "图搜",
+          "整理与刮削",
+          "飞牛同步",
+          "下载管理",
+          "AI 助手",
+          "系统设置"
+        ],
+        "longTasks": [],
+        "lcp": {
+          "start": 240,
+          "size": 44781
+        }
+      },
+      "chunks": {
+        "js": [
+          {
+            "name": "app.js",
+            "transfer": 106551,
+            "duration": 43
+          },
+          {
+            "name": "Library-CA5lsgAA.js",
+            "transfer": 5709,
+            "duration": 23
+          },
+          {
+            "name": "library-url-IaQv54Fv.js",
+            "transfer": 1263,
+            "duration": 23
+          },
+          {
+            "name": "folder-DhPXFe7c.js",
+            "transfer": 519,
+            "duration": 23
+          }
+        ],
+        "css": [
+          {
+            "name": "app.css",
+            "transfer": 16781,
+            "duration": 23
+          }
+        ],
+        "jsBytes": 114042,
+        "cssBytes": 16781
+      },
+      "waterfall": [
+        {
+          "name": "app.js",
+          "start": 10,
+          "duration": 43,
+          "transfer": 106551,
+          "type": "script"
+        },
+        {
+          "name": "assets/Library-CA5lsgAA.js",
+          "start": 81,
+          "duration": 23,
+          "transfer": 5709,
+          "type": "script"
+        },
+        {
+          "name": "assets/library-url-IaQv54Fv.js",
+          "start": 82,
+          "duration": 23,
+          "transfer": 1263,
+          "type": "script"
+        },
+        {
+          "name": "assets/folder-DhPXFe7c.js",
+          "start": 82,
+          "duration": 23,
+          "transfer": 519,
+          "type": "script"
+        },
+        {
+          "name": "http://127.0.0.1:8393/api/auth/me",
+          "start": 101,
+          "duration": 10,
+          "transfer": 343,
+          "type": "fetch"
+        },
+        {
+          "name": "http://127.0.0.1:8393/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+          "start": 152,
+          "duration": 21,
+          "transfer": 3031,
+          "type": "fetch"
+        }
+      ]
+    },
+    "first": {
+      "library": {
+        "route": "/library",
+        "wallMs": 456,
+        "resources": [],
+        "heading": "影片库",
+        "title": "影片库 · JavSP WEB",
+        "statuses": [
+          "62 部影片 已显示 12 部"
+        ],
+        "alerts": [],
+        "cards": 12,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 240,
+          "size": 44781
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      },
+      "discover": {
+        "route": "/discover",
+        "wallMs": 497,
+        "resources": [
+          {
+            "name": "Discover-D4eVnDL5.js",
+            "start": 1522,
+            "duration": 4,
+            "transfer": 5983,
+            "type": "script"
+          },
+          {
+            "name": "sources",
+            "start": 1530,
+            "duration": 3,
+            "transfer": 1294,
+            "type": "fetch"
+          },
+          {
+            "name": "first-page?source=javdb&period=daily",
+            "start": 1536,
+            "duration": 12,
+            "transfer": 1114,
+            "type": "fetch"
+          },
+          {
+            "name": "rankings?source=javdb&period=daily",
+            "start": 1563,
+            "duration": 11,
+            "transfer": 1149,
+            "type": "fetch"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1574,
+            "duration": 16,
+            "transfer": 13893,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1574,
+            "duration": 26,
+            "transfer": 9227,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1574,
+            "duration": 39,
+            "transfer": 8518,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1575,
+            "duration": 22,
+            "transfer": 8973,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1575,
+            "duration": 25,
+            "transfer": 8962,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1575,
+            "duration": 26,
+            "transfer": 9831,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1575,
+            "duration": 32,
+            "transfer": 9831,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1575,
+            "duration": 37,
+            "transfer": 9055,
+            "type": "img"
+          }
+        ],
+        "heading": "发现",
+        "title": "发现 · JavSP WEB",
+        "statuses": [],
+        "alerts": [],
+        "cards": 12,
+        "overflow": 0,
+        "chunks": {
+          "js": [
+            {
+              "name": "Discover-D4eVnDL5.js",
+              "transfer": 5983,
+              "duration": 4
+            }
+          ],
+          "css": [],
+          "jsBytes": 5983,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1608,
+          "size": 74620
+        },
+        "requests": 11,
+        "api": [
+          "GET /api/discovery/sources",
+          "GET /api/discovery/rankings/first-page?source=javdb&period=daily",
+          "GET /api/discovery/rankings?source=javdb&period=daily",
+          "GET /api/tasks/preview-001/backdrop?width=480",
+          "GET /api/tasks/preview-027/backdrop?width=480",
+          "GET /api/tasks/preview-028/backdrop?width=480",
+          "GET /api/tasks/preview-030/backdrop?width=480",
+          "GET /api/tasks/preview-031/backdrop?width=480",
+          "GET /api/tasks/preview-033/backdrop?width=480",
+          "GET /api/tasks/preview-034/backdrop?width=480",
+          "GET /api/tasks/preview-036/backdrop?width=480"
+        ],
+        "duplicates": []
+      },
+      "image-search": {
+        "route": "/image-search",
+        "wallMs": 492,
+        "resources": [
+          {
+            "name": "ImageSearch-C_HaIQ--.js",
+            "start": 2021,
+            "duration": 5,
+            "transfer": 2608,
+            "type": "script"
+          },
+          {
+            "name": "status",
+            "start": 2032,
+            "duration": 5,
+            "transfer": 519,
+            "type": "fetch"
+          }
+        ],
+        "heading": "图搜",
+        "title": "图搜 · JavSP WEB",
+        "statuses": [
+          "索引就绪"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [
+            {
+              "name": "ImageSearch-C_HaIQ--.js",
+              "transfer": 2608,
+              "duration": 5
+            }
+          ],
+          "css": [],
+          "jsBytes": 2608,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1608,
+          "size": 74620
+        },
+        "requests": 1,
+        "api": [
+          "GET /api/image-search/status"
+        ],
+        "duplicates": []
+      },
+      "workbench": {
+        "route": "/scrape",
+        "wallMs": 907,
+        "resources": [
+          {
+            "name": "ScrapeChrome-D2w3bD3A.js",
+            "start": 2512,
+            "duration": 22,
+            "transfer": 933,
+            "type": "script"
+          },
+          {
+            "name": "scrape-tabs-BFxVQRPM.js",
+            "start": 2512,
+            "duration": 22,
+            "transfer": 1112,
+            "type": "script"
+          },
+          {
+            "name": "Workbench-CB2kuM0_.js",
+            "start": 2537,
+            "duration": 33,
+            "transfer": 16346,
+            "type": "script"
+          },
+          {
+            "name": "model-5eJYKk5b.js",
+            "start": 2537,
+            "duration": 27,
+            "transfer": 1593,
+            "type": "script"
+          },
+          {
+            "name": "arrow-up-qGeULrpW.js",
+            "start": 2537,
+            "duration": 27,
+            "transfer": 453,
+            "type": "script"
+          },
+          {
+            "name": "save-BNoA9KY7.js",
+            "start": 2538,
+            "duration": 27,
+            "transfer": 723,
+            "type": "script"
+          },
+          {
+            "name": "controls-y7S9S6sl.js",
+            "start": 2538,
+            "duration": 27,
+            "transfer": 1401,
+            "type": "script"
+          },
+          {
+            "name": "play-BUQnf8ZR.js",
+            "start": 2538,
+            "duration": 27,
+            "transfer": 481,
+            "type": "script"
+          },
+          {
+            "name": "trash-2-CRpCTmRl.js",
+            "start": 2538,
+            "duration": 40,
+            "transfer": 619,
+            "type": "script"
+          },
+          {
+            "name": "rotate-ccw-CsCmOm7X.js",
+            "start": 2538,
+            "duration": 40,
+            "transfer": 491,
+            "type": "script"
+          },
+          {
+            "name": "presets",
+            "start": 2584,
+            "duration": 362,
+            "transfer": 7971,
+            "type": "fetch"
+          },
+          {
+            "name": "runtime",
+            "start": 2585,
+            "duration": 16,
+            "transfer": 426,
+            "type": "fetch"
+          },
+          {
+            "name": "auto-scrape-schedules",
+            "start": 2585,
+            "duration": 17,
+            "transfer": 302,
+            "type": "fetch"
+          },
+          {
+            "name": "tasks?view=all&limit=12&offset=0",
+            "start": 2586,
+            "duration": 71,
+            "transfer": 4335,
+            "type": "fetch"
+          }
+        ],
+        "heading": "整理与刮削",
+        "title": "整理与刮削 · JavSP WEB",
+        "statuses": [
+          "正在检查影片 2/7；网络挂载盘读取较慢",
+          "扫描完成，已创建 2 个处理任务（分 P 已合并），跳过 1 个已在队列中的影片；新增 44，已有资料 22，待检查 17，分 P 合并 1"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [
+            {
+              "name": "ScrapeChrome-D2w3bD3A.js",
+              "transfer": 933,
+              "duration": 22
+            },
+            {
+              "name": "scrape-tabs-BFxVQRPM.js",
+              "transfer": 1112,
+              "duration": 22
+            },
+            {
+              "name": "Workbench-CB2kuM0_.js",
+              "transfer": 16346,
+              "duration": 33
+            },
+            {
+              "name": "model-5eJYKk5b.js",
+              "transfer": 1593,
+              "duration": 27
+            },
+            {
+              "name": "arrow-up-qGeULrpW.js",
+              "transfer": 453,
+              "duration": 27
+            },
+            {
+              "name": "save-BNoA9KY7.js",
+              "transfer": 723,
+              "duration": 27
+            },
+            {
+              "name": "controls-y7S9S6sl.js",
+              "transfer": 1401,
+              "duration": 27
+            },
+            {
+              "name": "play-BUQnf8ZR.js",
+              "transfer": 481,
+              "duration": 27
+            },
+            {
+              "name": "trash-2-CRpCTmRl.js",
+              "transfer": 619,
+              "duration": 40
+            },
+            {
+              "name": "rotate-ccw-CsCmOm7X.js",
+              "transfer": 491,
+              "duration": 40
+            }
+          ],
+          "css": [],
+          "jsBytes": 24152,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1608,
+          "size": 74620
+        },
+        "requests": 4,
+        "api": [
+          "GET /api/presets",
+          "GET /api/runtime",
+          "GET /api/auto-scrape-schedules",
+          "GET /api/tasks?view=all&limit=12&offset=0"
+        ],
+        "duplicates": []
+      },
+      "fnos": {
+        "route": "/fnos-bridge",
+        "wallMs": 545,
+        "resources": [
+          {
+            "name": "FnosBridge-Dsbu3I94.js",
+            "start": 3422,
+            "duration": 6,
+            "transfer": 11474,
+            "type": "script"
+          },
+          {
+            "name": "status",
+            "start": 3435,
+            "duration": 14,
+            "transfer": 924,
+            "type": "fetch"
+          },
+          {
+            "name": "history",
+            "start": 3455,
+            "duration": 6,
+            "transfer": 311,
+            "type": "fetch"
+          }
+        ],
+        "heading": "飞牛同步",
+        "title": "飞牛同步 · JavSP WEB",
+        "statuses": [
+          "暂不能启动 · 尚未配置媒体目录。请先在同步设置或容器挂载中修复。"
+        ],
+        "alerts": [
+          "尚未配置媒体目录全库同步需要至少一个媒体目录。"
+        ],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [
+            {
+              "name": "FnosBridge-Dsbu3I94.js",
+              "transfer": 11474,
+              "duration": 6
+            }
+          ],
+          "css": [],
+          "jsBytes": 11474,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1608,
+          "size": 74620
+        },
+        "requests": 2,
+        "api": [
+          "GET /api/fnos-bridge/status",
+          "GET /api/fnos-bridge/history"
+        ],
+        "duplicates": []
+      },
+      "downloads": {
+        "route": "/downloads",
+        "wallMs": 481,
+        "resources": [
+          {
+            "name": "Downloads-DdHYZy8C.js",
+            "start": 3964,
+            "duration": 6,
+            "transfer": 6676,
+            "type": "script"
+          },
+          {
+            "name": "downloads",
+            "start": 3975,
+            "duration": 10,
+            "transfer": 343,
+            "type": "fetch"
+          }
+        ],
+        "heading": "下载管理",
+        "title": "下载管理 · JavSP WEB",
+        "statuses": [
+          "尚未添加下载器连接 qBittorrent 后可在这里查看任务。配置下载器"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [
+            {
+              "name": "Downloads-DdHYZy8C.js",
+              "transfer": 6676,
+              "duration": 6
+            }
+          ],
+          "css": [],
+          "jsBytes": 6676,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1608,
+          "size": 74620
+        },
+        "requests": 1,
+        "api": [
+          "GET /api/downloads"
+        ],
+        "duplicates": []
+      },
+      "settings": {
+        "route": "/settings",
+        "wallMs": 504,
+        "resources": [
+          {
+            "name": "Settings-CLOsxfN5.js",
+            "start": 4446,
+            "duration": 6,
+            "transfer": 12825,
+            "type": "script"
+          },
+          {
+            "name": "media-servers",
+            "start": 4457,
+            "duration": 10,
+            "transfer": 302,
+            "type": "fetch"
+          },
+          {
+            "name": "cookiecloud",
+            "start": 4458,
+            "duration": 14,
+            "transfer": 534,
+            "type": "fetch"
+          }
+        ],
+        "heading": "系统设置",
+        "title": "系统设置 · JavSP WEB",
+        "statuses": [
+          "还没有媒体服务器",
+          "最近同步：尚未同步 · 下次：已停用"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [
+            {
+              "name": "Settings-CLOsxfN5.js",
+              "transfer": 12825,
+              "duration": 6
+            }
+          ],
+          "css": [],
+          "jsBytes": 12825,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1608,
+          "size": 74620
+        },
+        "requests": 2,
+        "api": [
+          "GET /api/media-servers",
+          "GET /api/cookiecloud"
+        ],
+        "duplicates": []
+      }
+    },
+    "second": {
+      "library": {
+        "route": "/library",
+        "wallMs": 458,
+        "resources": [
+          {
+            "name": "tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+            "start": 5214,
+            "duration": 17,
+            "transfer": 300,
+            "type": "fetch"
+          }
+        ],
+        "heading": "影片库",
+        "title": "影片库 · JavSP WEB",
+        "statuses": [
+          "62 部影片 已显示 12 部"
+        ],
+        "alerts": [],
+        "cards": 12,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1608,
+          "size": 74620
+        },
+        "requests": 1,
+        "api": [
+          "GET /api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc"
+        ],
+        "duplicates": []
+      },
+      "discover": {
+        "route": "/discover",
+        "wallMs": 444,
+        "resources": [],
+        "heading": "发现",
+        "title": "发现 · JavSP WEB",
+        "statuses": [],
+        "alerts": [],
+        "cards": 12,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1608,
+          "size": 74620
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      },
+      "image-search": {
+        "route": "/image-search",
+        "wallMs": 425,
+        "resources": [],
+        "heading": "图搜",
+        "title": "图搜 · JavSP WEB",
+        "statuses": [
+          "索引就绪"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1608,
+          "size": 74620
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      },
+      "workbench": {
+        "route": "/scrape",
+        "wallMs": 441,
+        "resources": [],
+        "heading": "整理与刮削",
+        "title": "整理与刮削 · JavSP WEB",
+        "statuses": [
+          "正在检查影片 2/7；网络挂载盘读取较慢",
+          "扫描完成，已创建 2 个处理任务（分 P 已合并），跳过 1 个已在队列中的影片；新增 44，已有资料 22，待检查 17，分 P 合并 1"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1608,
+          "size": 74620
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      },
+      "fnos": {
+        "route": "/fnos-bridge",
+        "wallMs": 425,
+        "resources": [],
+        "heading": "飞牛同步",
+        "title": "飞牛同步 · JavSP WEB",
+        "statuses": [
+          "暂不能启动 · 尚未配置媒体目录。请先在同步设置或容器挂载中修复。"
+        ],
+        "alerts": [
+          "尚未配置媒体目录全库同步需要至少一个媒体目录。"
+        ],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1608,
+          "size": 74620
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      },
+      "downloads": {
+        "route": "/downloads",
+        "wallMs": 427,
+        "resources": [],
+        "heading": "下载管理",
+        "title": "下载管理 · JavSP WEB",
+        "statuses": [
+          "尚未添加下载器连接 qBittorrent 后可在这里查看任务。配置下载器"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1608,
+          "size": 74620
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      },
+      "settings": {
+        "route": "/settings",
+        "wallMs": 437,
+        "resources": [],
+        "heading": "系统设置",
+        "title": "系统设置 · JavSP WEB",
+        "statuses": [
+          "还没有媒体服务器",
+          "最近同步：尚未同步 · 下次：已停用"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1608,
+          "size": 74620
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      }
+    },
+    "reload": {
+      "wallMs": 877,
+      "state": {
+        "title": "系统设置 · JavSP WEB",
+        "heading": "系统设置",
+        "statuses": [
+          "还没有媒体服务器",
+          "最近同步：尚未同步 · 下次：已停用"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "scrollY": 0,
+        "overflow": 0,
+        "nav": [
+          "影片库",
+          "发现",
+          "图搜",
+          "整理与刮削",
+          "飞牛同步",
+          "下载管理",
+          "AI 助手",
+          "系统设置"
+        ],
+        "longTasks": [],
+        "lcp": {
+          "start": 376,
+          "size": 13065
+        }
+      },
+      "chunks": {
+        "js": [
+          {
+            "name": "app.js",
+            "transfer": 300,
+            "duration": 6
+          },
+          {
+            "name": "Settings-CLOsxfN5.js",
+            "transfer": 300,
+            "duration": 5
+          },
+          {
+            "name": "controls-y7S9S6sl.js",
+            "transfer": 300,
+            "duration": 5
+          }
+        ],
+        "css": [
+          {
+            "name": "app.css",
+            "transfer": 300,
+            "duration": 5
+          }
+        ],
+        "jsBytes": 900,
+        "cssBytes": 300
+      }
+    }
+  },
+  "narrow": {
+    "viewport": {
+      "width": 320,
+      "height": 640
+    },
+    "role": "admin",
+    "nav": [
+      "影片库",
+      "发现",
+      "图搜",
+      "整理与刮削",
+      "飞牛同步",
+      "下载管理",
+      "AI 助手",
+      "系统设置"
+    ],
+    "cold": {
+      "state": {
+        "title": "影片库 · JavSP WEB",
+        "heading": "影片库",
+        "statuses": [
+          "62 部影片 已显示 12 部"
+        ],
+        "alerts": [],
+        "cards": 12,
+        "scrollY": 0,
+        "overflow": 0,
+        "nav": [
+          "影片库",
+          "发现",
+          "图搜",
+          "整理与刮削",
+          "飞牛同步",
+          "下载管理",
+          "AI 助手",
+          "系统设置"
+        ],
+        "longTasks": [],
+        "lcp": {
+          "start": 264,
+          "size": 28826
+        }
+      },
+      "chunks": {
+        "js": [
+          {
+            "name": "app.js",
+            "transfer": 106551,
+            "duration": 47
+          },
+          {
+            "name": "Library-CA5lsgAA.js",
+            "transfer": 5709,
+            "duration": 14
+          },
+          {
+            "name": "library-url-IaQv54Fv.js",
+            "transfer": 1263,
+            "duration": 9
+          },
+          {
+            "name": "folder-DhPXFe7c.js",
+            "transfer": 519,
+            "duration": 12
+          }
+        ],
+        "css": [
+          {
+            "name": "app.css",
+            "transfer": 16781,
+            "duration": 28
+          }
+        ],
+        "jsBytes": 114042,
+        "cssBytes": 16781
+      },
+      "waterfall": [
+        {
+          "name": "app.js",
+          "start": 11,
+          "duration": 47,
+          "transfer": 106551,
+          "type": "script"
+        },
+        {
+          "name": "assets/Library-CA5lsgAA.js",
+          "start": 87,
+          "duration": 14,
+          "transfer": 5709,
+          "type": "script"
+        },
+        {
+          "name": "assets/library-url-IaQv54Fv.js",
+          "start": 88,
+          "duration": 9,
+          "transfer": 1263,
+          "type": "script"
+        },
+        {
+          "name": "assets/folder-DhPXFe7c.js",
+          "start": 88,
+          "duration": 12,
+          "transfer": 519,
+          "type": "script"
+        },
+        {
+          "name": "http://127.0.0.1:8393/api/auth/me",
+          "start": 106,
+          "duration": 7,
+          "transfer": 343,
+          "type": "fetch"
+        },
+        {
+          "name": "http://127.0.0.1:8393/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+          "start": 166,
+          "duration": 25,
+          "transfer": 3031,
+          "type": "fetch"
+        }
+      ]
+    },
+    "first": {
+      "library": {
+        "route": "/library",
+        "wallMs": 466,
+        "resources": [],
+        "heading": "影片库",
+        "title": "影片库 · JavSP WEB",
+        "statuses": [
+          "62 部影片 已显示 12 部"
+        ],
+        "alerts": [],
+        "cards": 12,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 264,
+          "size": 28826
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      },
+      "discover": {
+        "route": "/discover",
+        "wallMs": 547,
+        "resources": [
+          {
+            "name": "Discover-D4eVnDL5.js",
+            "start": 1542,
+            "duration": 6,
+            "transfer": 5983,
+            "type": "script"
+          },
+          {
+            "name": "sources",
+            "start": 1556,
+            "duration": 10,
+            "transfer": 1294,
+            "type": "fetch"
+          },
+          {
+            "name": "first-page?source=javdb&period=daily",
+            "start": 1572,
+            "duration": 27,
+            "transfer": 1114,
+            "type": "fetch"
+          },
+          {
+            "name": "rankings?source=javdb&period=daily",
+            "start": 1623,
+            "duration": 27,
+            "transfer": 1149,
+            "type": "fetch"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1638,
+            "duration": 36,
+            "transfer": 13893,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1638,
+            "duration": 36,
+            "transfer": 9227,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1638,
+            "duration": 27,
+            "transfer": 9831,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1638,
+            "duration": 47,
+            "transfer": 8518,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1638,
+            "duration": 48,
+            "transfer": 8973,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1638,
+            "duration": 44,
+            "transfer": 8962,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1639,
+            "duration": 65,
+            "transfer": 9831,
+            "type": "img"
+          },
+          {
+            "name": "backdrop?width=480",
+            "start": 1639,
+            "duration": 81,
+            "transfer": 9055,
+            "type": "img"
+          }
+        ],
+        "heading": "发现",
+        "title": "发现 · JavSP WEB",
+        "statuses": [],
+        "alerts": [],
+        "cards": 12,
+        "overflow": 0,
+        "chunks": {
+          "js": [
+            {
+              "name": "Discover-D4eVnDL5.js",
+              "transfer": 5983,
+              "duration": 6
+            }
+          ],
+          "css": [],
+          "jsBytes": 5983,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1696,
+          "size": 48804
+        },
+        "requests": 11,
+        "api": [
+          "GET /api/discovery/sources",
+          "GET /api/discovery/rankings/first-page?source=javdb&period=daily",
+          "GET /api/discovery/rankings?source=javdb&period=daily",
+          "GET /api/tasks/preview-001/backdrop?width=480",
+          "GET /api/tasks/preview-027/backdrop?width=480",
+          "GET /api/tasks/preview-028/backdrop?width=480",
+          "GET /api/tasks/preview-030/backdrop?width=480",
+          "GET /api/tasks/preview-031/backdrop?width=480",
+          "GET /api/tasks/preview-033/backdrop?width=480",
+          "GET /api/tasks/preview-034/backdrop?width=480",
+          "GET /api/tasks/preview-036/backdrop?width=480"
+        ],
+        "duplicates": []
+      },
+      "image-search": {
+        "route": "/image-search",
+        "wallMs": 511,
+        "resources": [
+          {
+            "name": "ImageSearch-C_HaIQ--.js",
+            "start": 2092,
+            "duration": 8,
+            "transfer": 2608,
+            "type": "script"
+          },
+          {
+            "name": "status",
+            "start": 2123,
+            "duration": 5,
+            "transfer": 519,
+            "type": "fetch"
+          }
+        ],
+        "heading": "图搜",
+        "title": "图搜 · JavSP WEB",
+        "statuses": [
+          "索引就绪"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [
+            {
+              "name": "ImageSearch-C_HaIQ--.js",
+              "transfer": 2608,
+              "duration": 8
+            }
+          ],
+          "css": [],
+          "jsBytes": 2608,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1696,
+          "size": 48804
+        },
+        "requests": 1,
+        "api": [
+          "GET /api/image-search/status"
+        ],
+        "duplicates": []
+      },
+      "workbench": {
+        "route": "/scrape",
+        "wallMs": 947,
+        "resources": [
+          {
+            "name": "ScrapeChrome-D2w3bD3A.js",
+            "start": 2601,
+            "duration": 7,
+            "transfer": 933,
+            "type": "script"
+          },
+          {
+            "name": "scrape-tabs-BFxVQRPM.js",
+            "start": 2601,
+            "duration": 7,
+            "transfer": 1112,
+            "type": "script"
+          },
+          {
+            "name": "Workbench-CB2kuM0_.js",
+            "start": 2613,
+            "duration": 22,
+            "transfer": 16346,
+            "type": "script"
+          },
+          {
+            "name": "arrow-up-qGeULrpW.js",
+            "start": 2613,
+            "duration": 28,
+            "transfer": 453,
+            "type": "script"
+          },
+          {
+            "name": "model-5eJYKk5b.js",
+            "start": 2613,
+            "duration": 16,
+            "transfer": 1593,
+            "type": "script"
+          },
+          {
+            "name": "save-BNoA9KY7.js",
+            "start": 2613,
+            "duration": 23,
+            "transfer": 723,
+            "type": "script"
+          },
+          {
+            "name": "controls-y7S9S6sl.js",
+            "start": 2613,
+            "duration": 23,
+            "transfer": 1401,
+            "type": "script"
+          },
+          {
+            "name": "play-BUQnf8ZR.js",
+            "start": 2614,
+            "duration": 27,
+            "transfer": 481,
+            "type": "script"
+          },
+          {
+            "name": "trash-2-CRpCTmRl.js",
+            "start": 2614,
+            "duration": 33,
+            "transfer": 619,
+            "type": "script"
+          },
+          {
+            "name": "rotate-ccw-CsCmOm7X.js",
+            "start": 2614,
+            "duration": 34,
+            "transfer": 491,
+            "type": "script"
+          },
+          {
+            "name": "presets",
+            "start": 2657,
+            "duration": 446,
+            "transfer": 7971,
+            "type": "fetch"
+          },
+          {
+            "name": "runtime",
+            "start": 2657,
+            "duration": 11,
+            "transfer": 426,
+            "type": "fetch"
+          },
+          {
+            "name": "auto-scrape-schedules",
+            "start": 2658,
+            "duration": 67,
+            "transfer": 302,
+            "type": "fetch"
+          },
+          {
+            "name": "tasks?view=all&limit=12&offset=0",
+            "start": 2658,
+            "duration": 94,
+            "transfer": 4335,
+            "type": "fetch"
+          }
+        ],
+        "heading": "整理与刮削",
+        "title": "整理与刮削 · JavSP WEB",
+        "statuses": [
+          "正在检查影片 2/7；网络挂载盘读取较慢",
+          "扫描完成，已创建 2 个处理任务（分 P 已合并），跳过 1 个已在队列中的影片；新增 44，已有资料 22，待检查 17，分 P 合并 1"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [
+            {
+              "name": "ScrapeChrome-D2w3bD3A.js",
+              "transfer": 933,
+              "duration": 7
+            },
+            {
+              "name": "scrape-tabs-BFxVQRPM.js",
+              "transfer": 1112,
+              "duration": 7
+            },
+            {
+              "name": "Workbench-CB2kuM0_.js",
+              "transfer": 16346,
+              "duration": 22
+            },
+            {
+              "name": "arrow-up-qGeULrpW.js",
+              "transfer": 453,
+              "duration": 28
+            },
+            {
+              "name": "model-5eJYKk5b.js",
+              "transfer": 1593,
+              "duration": 16
+            },
+            {
+              "name": "save-BNoA9KY7.js",
+              "transfer": 723,
+              "duration": 23
+            },
+            {
+              "name": "controls-y7S9S6sl.js",
+              "transfer": 1401,
+              "duration": 23
+            },
+            {
+              "name": "play-BUQnf8ZR.js",
+              "transfer": 481,
+              "duration": 27
+            },
+            {
+              "name": "trash-2-CRpCTmRl.js",
+              "transfer": 619,
+              "duration": 33
+            },
+            {
+              "name": "rotate-ccw-CsCmOm7X.js",
+              "transfer": 491,
+              "duration": 34
+            }
+          ],
+          "css": [],
+          "jsBytes": 24152,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1696,
+          "size": 48804
+        },
+        "requests": 4,
+        "api": [
+          "GET /api/presets",
+          "GET /api/runtime",
+          "GET /api/auto-scrape-schedules",
+          "GET /api/tasks?view=all&limit=12&offset=0"
+        ],
+        "duplicates": []
+      },
+      "fnos": {
+        "route": "/fnos-bridge",
+        "wallMs": 553,
+        "resources": [
+          {
+            "name": "FnosBridge-Dsbu3I94.js",
+            "start": 3550,
+            "duration": 9,
+            "transfer": 11474,
+            "type": "script"
+          },
+          {
+            "name": "status",
+            "start": 3565,
+            "duration": 11,
+            "transfer": 924,
+            "type": "fetch"
+          },
+          {
+            "name": "history",
+            "start": 3588,
+            "duration": 5,
+            "transfer": 311,
+            "type": "fetch"
+          }
+        ],
+        "heading": "飞牛同步",
+        "title": "飞牛同步 · JavSP WEB",
+        "statuses": [
+          "暂不能启动 · 尚未配置媒体目录。请先在同步设置或容器挂载中修复。"
+        ],
+        "alerts": [
+          "尚未配置媒体目录全库同步需要至少一个媒体目录。"
+        ],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [
+            {
+              "name": "FnosBridge-Dsbu3I94.js",
+              "transfer": 11474,
+              "duration": 9
+            }
+          ],
+          "css": [],
+          "jsBytes": 11474,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1696,
+          "size": 48804
+        },
+        "requests": 2,
+        "api": [
+          "GET /api/fnos-bridge/status",
+          "GET /api/fnos-bridge/history"
+        ],
+        "duplicates": []
+      },
+      "downloads": {
+        "route": "/downloads",
+        "wallMs": 479,
+        "resources": [
+          {
+            "name": "Downloads-DdHYZy8C.js",
+            "start": 4099,
+            "duration": 7,
+            "transfer": 6676,
+            "type": "script"
+          },
+          {
+            "name": "downloads",
+            "start": 4110,
+            "duration": 9,
+            "transfer": 343,
+            "type": "fetch"
+          }
+        ],
+        "heading": "下载管理",
+        "title": "下载管理 · JavSP WEB",
+        "statuses": [
+          "尚未添加下载器连接 qBittorrent 后可在这里查看任务。配置下载器"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [
+            {
+              "name": "Downloads-DdHYZy8C.js",
+              "transfer": 6676,
+              "duration": 7
+            }
+          ],
+          "css": [],
+          "jsBytes": 6676,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1696,
+          "size": 48804
+        },
+        "requests": 1,
+        "api": [
+          "GET /api/downloads"
+        ],
+        "duplicates": []
+      },
+      "settings": {
+        "route": "/settings",
+        "wallMs": 502,
+        "resources": [
+          {
+            "name": "Settings-CLOsxfN5.js",
+            "start": 4578,
+            "duration": 6,
+            "transfer": 12825,
+            "type": "script"
+          },
+          {
+            "name": "media-servers",
+            "start": 4600,
+            "duration": 9,
+            "transfer": 302,
+            "type": "fetch"
+          },
+          {
+            "name": "cookiecloud",
+            "start": 4600,
+            "duration": 11,
+            "transfer": 534,
+            "type": "fetch"
+          }
+        ],
+        "heading": "系统设置",
+        "title": "系统设置 · JavSP WEB",
+        "statuses": [
+          "还没有媒体服务器",
+          "最近同步：尚未同步 · 下次：已停用"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [
+            {
+              "name": "Settings-CLOsxfN5.js",
+              "transfer": 12825,
+              "duration": 6
+            }
+          ],
+          "css": [],
+          "jsBytes": 12825,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1696,
+          "size": 48804
+        },
+        "requests": 2,
+        "api": [
+          "GET /api/media-servers",
+          "GET /api/cookiecloud"
+        ],
+        "duplicates": []
+      }
+    },
+    "second": {
+      "library": {
+        "route": "/library",
+        "wallMs": 469,
+        "resources": [
+          {
+            "name": "tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+            "start": 5338,
+            "duration": 20,
+            "transfer": 300,
+            "type": "fetch"
+          }
+        ],
+        "heading": "影片库",
+        "title": "影片库 · JavSP WEB",
+        "statuses": [
+          "62 部影片 已显示 12 部"
+        ],
+        "alerts": [],
+        "cards": 12,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1696,
+          "size": 48804
+        },
+        "requests": 1,
+        "api": [
+          "GET /api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc"
+        ],
+        "duplicates": []
+      },
+      "discover": {
+        "route": "/discover",
+        "wallMs": 448,
+        "resources": [],
+        "heading": "发现",
+        "title": "发现 · JavSP WEB",
+        "statuses": [],
+        "alerts": [],
+        "cards": 12,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1696,
+          "size": 48804
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      },
+      "image-search": {
+        "route": "/image-search",
+        "wallMs": 436,
+        "resources": [],
+        "heading": "图搜",
+        "title": "图搜 · JavSP WEB",
+        "statuses": [
+          "索引就绪"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1696,
+          "size": 48804
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      },
+      "workbench": {
+        "route": "/scrape",
+        "wallMs": 437,
+        "resources": [],
+        "heading": "整理与刮削",
+        "title": "整理与刮削 · JavSP WEB",
+        "statuses": [
+          "正在检查影片 2/7；网络挂载盘读取较慢",
+          "扫描完成，已创建 2 个处理任务（分 P 已合并），跳过 1 个已在队列中的影片；新增 44，已有资料 22，待检查 17，分 P 合并 1"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1696,
+          "size": 48804
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      },
+      "fnos": {
+        "route": "/fnos-bridge",
+        "wallMs": 440,
+        "resources": [],
+        "heading": "飞牛同步",
+        "title": "飞牛同步 · JavSP WEB",
+        "statuses": [
+          "暂不能启动 · 尚未配置媒体目录。请先在同步设置或容器挂载中修复。"
+        ],
+        "alerts": [
+          "尚未配置媒体目录全库同步需要至少一个媒体目录。"
+        ],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1696,
+          "size": 48804
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      },
+      "downloads": {
+        "route": "/downloads",
+        "wallMs": 442,
+        "resources": [],
+        "heading": "下载管理",
+        "title": "下载管理 · JavSP WEB",
+        "statuses": [
+          "尚未添加下载器连接 qBittorrent 后可在这里查看任务。配置下载器"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1696,
+          "size": 48804
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      },
+      "settings": {
+        "route": "/settings",
+        "wallMs": 440,
+        "resources": [],
+        "heading": "系统设置",
+        "title": "系统设置 · JavSP WEB",
+        "statuses": [
+          "还没有媒体服务器",
+          "最近同步：尚未同步 · 下次：已停用"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "overflow": 0,
+        "chunks": {
+          "js": [],
+          "css": [],
+          "jsBytes": 0,
+          "cssBytes": 0
+        },
+        "longTasks": [],
+        "longTaskMs": 0,
+        "lcp": {
+          "start": 1696,
+          "size": 48804
+        },
+        "requests": 0,
+        "api": [],
+        "duplicates": []
+      }
+    },
+    "reload": {
+      "wallMs": 922,
+      "state": {
+        "title": "系统设置 · JavSP WEB",
+        "heading": "系统设置",
+        "statuses": [
+          "还没有媒体服务器",
+          "最近同步：尚未同步 · 下次：已停用"
+        ],
+        "alerts": [],
+        "cards": 0,
+        "scrollY": 0,
+        "overflow": 0,
+        "nav": [
+          "影片库",
+          "发现",
+          "图搜",
+          "整理与刮削",
+          "飞牛同步",
+          "下载管理",
+          "AI 助手",
+          "系统设置"
+        ],
+        "longTasks": [],
+        "lcp": {
+          "start": 404,
+          "size": 10640
+        }
+      },
+      "chunks": {
+        "js": [
+          {
+            "name": "app.js",
+            "transfer": 300,
+            "duration": 13
+          },
+          {
+            "name": "Settings-CLOsxfN5.js",
+            "transfer": 300,
+            "duration": 8
+          },
+          {
+            "name": "controls-y7S9S6sl.js",
+            "transfer": 300,
+            "duration": 10
+          }
+        ],
+        "css": [
+          {
+            "name": "app.css",
+            "transfer": 300,
+            "duration": 10
+          }
+        ],
+        "jsBytes": 900,
+        "cssBytes": 300
+      }
+    }
+  }
+}

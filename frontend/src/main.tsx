@@ -1,5 +1,5 @@
-import { StrictMode, Suspense, lazy, useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import { Component, StrictMode, Suspense, lazy, useEffect, useRef, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useMatch } from 'react-router-dom';
 import { QueryClientProvider, useMutation, useQuery } from '@tanstack/react-query';
@@ -9,21 +9,58 @@ import { client } from './query';
 import { Button, Failure, State } from './ui';
 import type { User } from './types';
 import { PrivacyToggle } from './privacy';
+import { clearChunkRetry, isChunkLoadError, markChunkRetry } from './chunk-recovery';
 import './style.css';
 
-const Library = lazy(() => import('./pages/Library'));
-const Film = lazy(() => import('./pages/Film'));
-const Organize = lazy(() => import('./pages/Organize'));
-const Workbench = lazy(() => import('./pages/Workbench'));
-const ScrapeChrome = lazy(() => import('./pages/ScrapeChrome'));
-const Presets = lazy(() => import('./pages/Presets'));
-const Sources = lazy(() => import('./pages/Sources'));
-const Discover = lazy(() => import('./pages/Discover'));
-const ImageSearch = lazy(() => import('./pages/ImageSearch'));
-const Downloads = lazy(() => import('./pages/Downloads'));
-const Assistant = lazy(() => import('./pages/Assistant'));
-const Settings = lazy(() => import('./pages/Settings'));
-const FnosBridge = lazy(() => import('./pages/FnosBridge'));
+// One table serves lazy routes and prefetching. Hashed chunks disappear on a
+// deploy, so a failed import reloads once; a broken build shows a retry card.
+const routeModules = {
+  library: () => import('./pages/Library'),
+  film: () => import('./pages/Film'),
+  organize: () => import('./pages/Organize'),
+  scrape: () => import('./pages/Workbench'),
+  'scrape-chrome': () => import('./pages/ScrapeChrome'),
+  presets: () => import('./pages/Presets'),
+  crawlers: () => import('./pages/Sources'),
+  task: () => import('./pages/Organize'),
+  discover: () => import('./pages/Discover'),
+  'image-search': () => import('./pages/ImageSearch'),
+  downloads: () => import('./pages/Downloads'),
+  'ai-scrape': () => import('./pages/Assistant'),
+  settings: () => import('./pages/Settings'),
+  'fnos-bridge': () => import('./pages/FnosBridge'),
+};
+type RouteName = keyof typeof routeModules;
+
+function loadRoute<T>(name: RouteName, load: () => Promise<T>): Promise<T> {
+  return load().then(module => { clearChunkRetry(sessionStorage, name); return module; }, error => {
+    if (!isChunkLoadError(error) || !markChunkRetry(sessionStorage, name)) throw error;
+    window.location.reload();
+    return new Promise<T>(() => {});
+  });
+}
+
+// Start the current route's chunk while /api/auth/me is still in flight, and
+// warm a chunk on link intent instead of waiting for its first render.
+function prefetchRoute(path: string) {
+  const name = path.replace(/^#?\/?/, '').split(/[?/]/)[0] || 'library';
+  const load = (routeModules as Record<string, (() => Promise<unknown>) | undefined>)[name];
+  if (load) void load().then(() => clearChunkRetry(sessionStorage, name as RouteName), () => {});
+}
+
+const Library = lazy(() => loadRoute('library', routeModules.library));
+const Film = lazy(() => loadRoute('film', routeModules.film));
+const Organize = lazy(() => loadRoute('organize', routeModules.organize));
+const Workbench = lazy(() => loadRoute('scrape', routeModules.scrape));
+const ScrapeChrome = lazy(() => loadRoute('scrape-chrome', routeModules['scrape-chrome']));
+const Presets = lazy(() => loadRoute('presets', routeModules.presets));
+const Sources = lazy(() => loadRoute('crawlers', routeModules.crawlers));
+const Discover = lazy(() => loadRoute('discover', routeModules.discover));
+const ImageSearch = lazy(() => loadRoute('image-search', routeModules['image-search']));
+const Downloads = lazy(() => loadRoute('downloads', routeModules.downloads));
+const Assistant = lazy(() => loadRoute('ai-scrape', routeModules['ai-scrape']));
+const Settings = lazy(() => loadRoute('settings', routeModules.settings));
+const FnosBridge = lazy(() => loadRoute('fnos-bridge', routeModules['fnos-bridge']));
 const sessionKey = ['session'];
 const links = [
   { to: '/library', name: '影片库', Icon: Clapperboard, primary: true },
@@ -35,6 +72,22 @@ const links = [
   { to: '/ai-scrape', name: 'AI 助手', Icon: Sparkles, admin: true },
   { to: '/settings', name: '系统设置', Icon: SettingsIcon, admin: true },
 ];
+
+prefetchRoute(window.location.hash);
+
+/** Catches a chunk that still fails after the one-shot reload, keeping the shell visible. */
+class RouteBoundary extends Component<{ children: ReactNode; resetKey: string }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidUpdate(previous: { resetKey: string }) {
+    if (this.state.failed && previous.resetKey !== this.props.resetKey) this.setState({ failed: false });
+  }
+  render() {
+    return this.state.failed
+      ? <State mode="error" title="页面加载失败" detail="页面资源可能已更新，请刷新后重试。"><Button onClick={() => window.location.reload()}>刷新页面</Button></State>
+      : this.props.children;
+  }
+}
 
 function LegacyDiscovery({ tab }: { tab: 'rankings' | 'subscriptions' }) {
   const { search } = useLocation();
@@ -106,7 +159,7 @@ function Layout({ user, signOut }: { user: User; signOut: () => void }) {
   function navigation(className?: string, onlyPrimary = false) {
     return <nav className={className} aria-label="主导航">{(onlyPrimary ? accessible.filter(link => link.primary) : accessible).map(({ to, name, Icon }) =>
       <Link key={to} to={to} aria-current={active === to ? 'page' : undefined} className={active === to ? 'current' : ''}
-        onClick={() => setMenu(false)}><Icon size={18} aria-hidden /><span>{name}</span></Link>)}</nav>;
+        onMouseEnter={() => prefetchRoute(to)} onFocus={() => prefetchRoute(to)} onClick={() => setMenu(false)}><Icon size={18} aria-hidden /><span>{name}</span></Link>)}</nav>;
   }
 
   const account = <div className="account">
@@ -125,7 +178,7 @@ function Layout({ user, signOut }: { user: User; signOut: () => void }) {
         {navigation()}{account}</div>
     </dialog>}
     <main id="main-content" ref={content} tabIndex={-1}>
-      <Suspense fallback={<State title="正在加载页面" mode="loading" />}><Outlet /></Suspense>
+      <RouteBoundary resetKey={location.key}><Suspense fallback={<State title="正在加载页面" mode="loading" />}><Outlet /></Suspense></RouteBoundary>
     </main>
     <footer className="bottom-nav" inert={menu}>{navigation(undefined, true)}</footer>
   </>;
