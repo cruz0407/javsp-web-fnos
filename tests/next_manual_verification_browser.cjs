@@ -145,7 +145,11 @@ async function main() {
       await panel.getByText('设置 → 预设 → 网络').waitFor();
       assert.equal(await panel.getByRole('button', { name: '打开验证窗口' }).count(), 0);
       assert.equal(await panel.locator('a[href="/presets"]').count(), 1);
-      assert.equal(state.sessionReads, 0, 'a disabled preset never subscribes to the session list');
+      // The shared center owns the single session poller after integration; this
+      // disabled task still exposes no entry and the queue is empty.
+      assert.equal(await page.locator('.manual-verification-badge').count(), 0,
+        'a disabled preset adds nothing to the verification queue');
+      assert.equal(state.sessions.length, 0, 'the fixture returns no sessions');
       await shot(page, 'manual-verify-desktop-disabled.png');
       await context.close();
     }

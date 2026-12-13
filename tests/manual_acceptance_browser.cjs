@@ -1,0 +1,344 @@
+/**
+ * Real-desktop acceptance for the manual verification wiring.
+ *
+ * Runs against `tests/manual_acceptance_app.py` inside the application image:
+ * Chromium, Xvfb, x11vnc and noVNC are the container's own components, and the
+ * remote page is a controllable local challenge fixture. The operator solves
+ * that challenge by clicking inside the noVNC canvas through Playwright, so the
+ * proof is a real desktop interaction, not a mocked browser.
+ *
+ * Environment:
+ *   ACCEPTANCE_URL        default http://127.0.0.1:8090
+ *   ACCEPTANCE_SHOTS      optional screenshot directory
+ */
+const assert = require('node:assert/strict');
+const { mkdir, writeFile } = require('node:fs/promises');
+const path = require('node:path');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '../frontend/node_modules/playwright');
+
+const base = (process.env.ACCEPTANCE_URL || 'http://127.0.0.1:8090').replace(/\/$/, '');
+const shots = process.env.ACCEPTANCE_SHOTS;
+
+const admin = { username: 'accept-admin', password: 'accept-pass' };
+const operator = { username: 'accept-operator', password: 'accept-pass' };
+
+async function waitFor(check, label, timeout = 60_000, interval = 250) {
+  const end = Date.now() + timeout;
+  let last;
+  while (Date.now() < end) {
+    try {
+      last = await check();
+      if (last) return last;
+    } catch (error) {
+      last = error;
+    }
+    await new Promise(resolve => setTimeout(resolve, interval));
+  }
+  throw Error(`${label} timed out (last: ${last instanceof Error ? last.message : JSON.stringify(last)})`);
+}
+
+async function session(page) {
+  const response = await page.request.post(`${base}/api/auth/login`, { data: admin });
+  assert.equal(response.status(), 200, 'admin login');
+}
+
+async function openApp(page) {
+  await page.goto(`${base}/next#/discover`, { waitUntil: 'domcontentloaded' });
+  await page.locator('a.brand').first().waitFor();
+}
+
+async function state(page) {
+  const response = await page.request.get(`${base}/__accept/state`);
+  assert.equal(response.status(), 200, 'acceptance state');
+  return response.json();
+}
+
+async function shot(page, name) {
+  if (!shots) return;
+  await mkdir(shots, { recursive: true });
+  await page.screenshot({ path: path.join(shots, name), animations: 'disabled' });
+}
+
+async function copyTask(page, code, source = 'challengefix', timeout = 35) {
+  const response = await page.request.post(`${base}/__accept/copy`, { data: { code, source, timeout } });
+  assert.equal(response.status(), 200, `copy task ${code}`);
+  return (await response.json()).task_id;
+}
+
+async function taskRecord(page, id) {
+  const response = await page.request.get(`${base}/__accept/task/${encodeURIComponent(id)}`);
+  assert.equal(response.status(), 200, 'fixture task');
+  return response.json();
+}
+
+async function waitTerminal(page, id, timeout = 75_000) {
+  return waitFor(async () => {
+    const record = await taskRecord(page, id);
+    return ['succeeded', 'failed', 'cancelled'].includes(record.status) ? record : null;
+  }, `task ${id} terminal`, timeout);
+}
+
+async function waitSession(page, predicate, label, timeout = 45_000) {
+  return waitFor(async () => {
+    const rows = (await state(page)).sessions;
+    const found = rows.find(predicate);
+    return found || null;
+  }, label, timeout);
+}
+
+async function openCenter(page) {
+  const dialog = page.locator('dialog.manual-verification-dialog');
+  if (!(await dialog.isVisible().catch(() => false))) {
+    const badge = page.locator('.manual-verification-badge');
+    await badge.waitFor({ state: 'visible' });
+    await badge.click();
+  }
+  await dialog.waitFor({ state: 'visible' });
+  return dialog;
+}
+
+function rowFor(dialog, taskId) {
+  return dialog.locator('.manual-verification-row').filter({ hasText: taskId.slice(-10) }).first();
+}
+
+async function openTaskDesktop(page, dialog, taskId) {
+  const row = rowFor(dialog, taskId);
+  await row.waitFor({ timeout: 45_000 });
+  await row.getByRole('button').first().click();
+  return desktopFrame(dialog);
+}
+
+async function desktopFrame(dialog) {
+  const frame = dialog.frameLocator('iframe');
+  await frame.locator('canvas').waitFor({ state: 'attached', timeout: 30_000 });
+  return frame;
+}
+
+async function sampleCenter(frame) {
+  return frame.evaluate(() => {
+    const canvas = document.querySelector('canvas');
+    if (!canvas || !canvas.width || !canvas.height) return null;
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    const data = context.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data;
+    return [data[0], data[1], data[2]];
+  });
+}
+
+async function clickDesktopCenter(frame) {
+  const canvas = frame.locator('canvas');
+  const box = await canvas.boundingBox();
+  assert.ok(box && box.width > 50 && box.height > 50, 'noVNC canvas is visible');
+  await canvas.click({ position: { x: box.width / 2, y: box.height / 2 } });
+}
+
+async function solveChallenge(page, frame, snapshotName) {
+  await page.waitForTimeout(1200);          // first framebuffer after the RFB handshake
+  const before = await sampleCenter(frame);
+  await clickDesktopCenter(frame);
+  await page.waitForTimeout(1200);
+  const after = await sampleCenter(frame);
+  if (snapshotName) await shot(page, snapshotName);
+  return { before, after };
+}
+
+async function main() {
+  await waitFor(() => fetch(`${base}/health`).then(response => response.ok).catch(() => false),
+    'acceptance server health', 90_000);
+  const browser = await chromium.launch();
+  const evidence = {};
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.on('pageerror', error => pageErrors.push(error));
+    await session(page);
+    await openApp(page);
+
+    // 1. Discovery: explicit challenge, operator-free recovery of the original page.
+    {
+      await page.getByText('来源站要求人机验证').waitFor({ timeout: 30_000 });
+      await page.getByRole('button', { name: '人工接管验证' }).click();
+      await page.getByText('验证窗口已就绪').waitFor({ timeout: 30_000 });
+      await page.getByRole('button', { name: '在验证中心打开' }).click();
+      const dialog = await openCenter(page);
+      const frame = await desktopFrame(dialog);
+      await shot(page, 'discovery-challenge.png');
+      const pixels = await solveChallenge(page, frame, 'discovery-recovered.png');
+      assert.notDeepEqual(pixels.before, pixels.after, 'the remote page repainted after the operator click');
+      await page.getByText('恢复后的榜单条目').waitFor({ timeout: 60_000 });
+      assert.equal(await page.getByText('来源站要求人机验证').count(), 0, 'the notice clears after recovery');
+      await waitFor(async () => (await state(page)).sessions.every(row => !row.scope.startsWith('discovery:')),
+        'discovery session released', 30_000);
+      evidence.discovery = pixels;
+    }
+
+    // 2. Copy: same-film plot write only after the operator solved the challenge.
+    {
+      const taskId = await copyTask(page, 'SHKD-916');
+      await waitSession(page, row => row.scope === taskId, 'copy source waits');
+      await openCenter(page);
+      const dialog = page.locator('dialog.manual-verification-dialog');
+      const frame = await openTaskDesktop(page, dialog, taskId);
+      const pixels = await solveChallenge(page, frame, 'copy-recovered.png');
+      const record = await waitTerminal(page, taskId);
+      assert.equal(record.status, 'succeeded', `copy task succeeded: ${record.error || ''}`);
+      const nfo = (await state(page)).nfo['SHKD-916'];
+      assert.match(nfo, /隔离验收简介：SHKD-916 的同步简介。/, 'the recovered same-film plot was written');
+      assert.match(nfo, /保留标题 SHKD-916/, 'the existing title stays untouched');
+      evidence.copy = { pixels, status: record.status };
+      await shot(page, 'copy-written.png');
+    }
+
+    // 3. Refresh recovery: a waiting session is found again and reconnects.
+    {
+      const taskId = await copyTask(page, 'SHKD-916');
+      const waiting = await waitSession(page, row => row.scope === taskId, 'refresh source waits');
+      await openCenter(page);
+      await openTaskDesktop(page, page.locator('dialog.manual-verification-dialog'), taskId);
+      await waitFor(async () => (await state(page)).desktop === waiting.id, 'desktop connects before reload');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.locator('.manual-verification-badge').waitFor({ timeout: 30_000 });
+      await page.locator('dialog.manual-verification-dialog[open]').waitFor({ timeout: 30_000 });
+      const frame = await desktopFrame(page.locator('dialog.manual-verification-dialog'));
+      await waitFor(async () => (await state(page)).desktop === waiting.id, 'desktop reconnects after reload', 30_000);
+      await solveChallenge(page, frame, 'refresh-recovered.png');
+      const record = await waitTerminal(page, taskId);
+      assert.equal(record.status, 'succeeded');
+      evidence.refresh = waiting.id;
+    }
+
+    // 4. A second source is not blocked while the first waits for the operator.
+    {
+      const waitingId = await copyTask(page, 'SHKD-916');
+      await waitSession(page, row => row.scope === waitingId, 'first source is waiting');
+      const plainId = await copyTask(page, 'ABCD-123', 'plainfix');
+      const plain = await waitTerminal(page, plainId, 20_000);
+      assert.equal(plain.status, 'succeeded', 'the second source finishes without a browser');
+      const stillWaiting = (await state(page)).sessions.some(row => row.scope === waitingId);
+      assert.ok(stillWaiting, 'the first source keeps its wait; the second was not charged to it');
+      await page.request.delete(`${base}/api/manual-browser/${encodeURIComponent(
+        (await state(page)).sessions.find(row => row.scope === waitingId).id)}`);
+      await waitTerminal(page, waitingId);
+      evidence.secondSource = { plain: plain.status, stillWaiting };
+    }
+
+    // 5. One desktop at a time: switching sessions closes the previous viewer and
+    //    repaints the new page (no cross-session screen).
+    {
+      const firstId = await copyTask(page, 'SHKD-916', 'challengefix', 120);
+      const secondId = await copyTask(page, 'ABCD-123', 'challengefix', 120);
+      const first = await waitSession(page, row => row.scope === firstId, 'first switch session');
+      const second = await waitSession(page, row => row.scope === secondId, 'second switch session');
+      const dialog = await openCenter(page);
+      await openTaskDesktop(page, dialog, firstId);
+      await waitFor(async () => (await state(page)).desktop === first.id, 'first desktop viewer');
+      const firstFrame = await desktopFrame(dialog);
+      await page.waitForTimeout(1200);
+      const firstPixel = await sampleCenter(firstFrame);
+      await openTaskDesktop(page, dialog, secondId);
+      await waitFor(async () => (await state(page)).desktop === second.id, 'second desktop viewer');
+      const secondFrame = await desktopFrame(dialog);
+      await page.waitForTimeout(1200);
+      const secondPixel = await sampleCenter(secondFrame);
+      assert.notDeepEqual(firstPixel, secondPixel, 'the switched desktop shows the other page, not the old screen');
+      await shot(page, 'desktop-switch.png');
+      for (const id of [first.id, second.id]) {
+        await page.request.delete(`${base}/api/manual-browser/${encodeURIComponent(id)}`);
+      }
+      await waitTerminal(page, firstId);
+      await waitTerminal(page, secondId);
+      evidence.screens = { firstPixel, secondPixel, first: firstId, second: secondId };
+    }
+
+    // 6. Wrong-film source never writes; skipping one source ends only that wait.
+    {
+      const wrongId = await copyTask(page, 'SHKD-916', 'wrongfix');
+      await waitSession(page, row => row.scope === wrongId, 'wrong source waits');
+      const dialog = await openCenter(page);
+      const frame = await openTaskDesktop(page, dialog, wrongId);
+      await solveChallenge(page, frame, 'wrong-solved.png');
+      const wrong = await waitTerminal(page, wrongId);
+      assert.equal(wrong.status, 'failed', 'a different film is not written');
+      assert.match(String(wrong.error || ''), /不同|番号|code/i);
+
+      const cancelId = await copyTask(page, 'ABCD-123', 'challengefix');
+      await waitSession(page, item => item.scope === cancelId, 'cancel source waits');
+      const cancelDialog = await openCenter(page);
+      const cancelRow = rowFor(cancelDialog, cancelId);
+      await cancelRow.waitFor({ timeout: 45_000 });
+      await cancelRow.getByRole('button', { name: /跳过/ }).click();
+      await dialog.getByRole('button', { name: '确认跳过' }).click();
+      const cancelled = await waitTerminal(page, cancelId);
+      assert.equal(cancelled.status, 'cancelled', 'skip cancels only this source');
+      assert.doesNotMatch((await state(page)).nfo['ABCD-123'] || '', /隔离验收简介/);
+      evidence.wrongAndCancel = { wrong: wrong.status, cancel: cancelled.status };
+    }
+
+    // 7. Timeout: the wait expires, the task fails and the NFO keeps no plot.
+    {
+      const timeoutId = await copyTask(page, 'ABCD-123', 'challengefix');
+      await waitSession(page, row => row.scope === timeoutId, 'timeout source waits');
+      const expired = await waitTerminal(page, timeoutId, 90_000);
+      assert.equal(expired.status, 'failed', 'a timeout is a failure, never a success');
+      assert.doesNotMatch((await state(page)).nfo['ABCD-123'] || '', /隔离验收简介/);
+      evidence.timeout = expired.status;
+    }
+
+    assert.deepEqual(pageErrors, [], 'no page errors in the admin session');
+    await context.close();
+
+    // 8. An operator sees no entry and cannot call the session endpoints.
+    {
+      const operatorContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const operatorPage = await operatorContext.newPage();
+      const reads = [];
+      operatorPage.on('request', request => {
+        if (request.url().includes('/api/manual-browser')) reads.push(request.url());
+      });
+      const login = await operatorPage.request.post(`${base}/api/auth/login`, { data: operator });
+      assert.equal(login.status(), 200, 'operator login');
+      await operatorPage.goto(`${base}/next#/discover`, { waitUntil: 'domcontentloaded' });
+      await operatorPage.locator('a.brand').first().waitFor();
+      await operatorPage.waitForTimeout(2500);
+      assert.equal(await operatorPage.locator('.manual-verification-badge').count(), 0, 'no badge for operators');
+      assert.deepEqual(reads, [], 'operators never query the session endpoint');
+      const forbidden = await operatorPage.request.get(`${base}/api/manual-browser`);
+      assert.equal(forbidden.status(), 403, 'session listing stays administrator-only');
+      await operatorPage.screenshot({ path: shots ? path.join(shots, 'operator-mobile.png') : undefined });
+      await operatorContext.close();
+    }
+
+    // 9. Mobile: the panel is a full-screen dialog with a loaded desktop.
+    {
+      const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const mobile = await mobileContext.newPage();
+      await session(mobile);
+      await openApp(mobile);
+      const taskId = await copyTask(mobile, 'SHKD-916');
+      await waitSession(mobile, row => row.scope === taskId, 'mobile source waits');
+      const dialog = await openCenter(mobile);
+      const box = await dialog.boundingBox();
+      assert.ok(box.width >= 380, 'mobile dialog uses the full width');
+      assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth), 390, 'no horizontal overflow');
+      const frame = await desktopFrame(dialog);
+      await shot(mobile, 'mobile-desktop.png');
+      await mobile.request.delete(`${base}/api/manual-browser/${encodeURIComponent(
+        (await state(mobile)).sessions.find(row => row.scope === taskId).id)}`);
+      await waitTerminal(mobile, taskId);
+      assert.ok(frame, 'mobile desktop iframe is mounted');
+      await mobileContext.close();
+    }
+
+    if (shots) {
+      await mkdir(shots, { recursive: true });
+      await writeFile(path.join(shots, 'evidence.json'), JSON.stringify(evidence, null, 2));
+    }
+    console.log('manual verification container acceptance passed');
+    console.log(JSON.stringify(evidence));
+  } finally {
+    await browser.close();
+  }
+}
+
+main().catch(error => { console.error(error); process.exit(1); });
