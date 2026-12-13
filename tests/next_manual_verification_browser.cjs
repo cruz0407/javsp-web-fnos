@@ -90,7 +90,7 @@ async function main() {
       const dialog = page.locator('dialog.manual-verify-dialog');
       await dialog.waitFor({ state: 'visible' });
       const src = await dialog.locator('iframe').getAttribute('src');
-      assert.match(src, /\/google-browser\/vnc\.html\?.*path=api%2Fmanual-browser%2Fsess-1%2Fdesktop/);
+      assert.match(src, /\/google-browser\/vnc\.html\?.*path=%2Fapi%2Fmanual-browser%2Fsess-1%2Fdesktop/);
       await shot(page, 'manual-verify-desktop-dialog.png');
       await dialog.getByRole('button', { name: '关闭窗口' }).click();
       await dialog.waitFor({ state: 'hidden' });
