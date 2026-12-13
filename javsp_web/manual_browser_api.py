@@ -1,4 +1,5 @@
 """Worker capability endpoint and administrator-only interactive desktop."""
+import re
 from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, WebSocket
 from pydantic import BaseModel, Field
@@ -59,7 +60,11 @@ def cancel(session_id: str, _: dict = Depends(require_admin)):
 @router.websocket('/{session_id}/desktop')
 async def desktop(session_id: str, websocket: WebSocket):
     def allowed():
-        if not origin_allowed(websocket.headers.get('origin'), websocket.headers.get('host')): return False
+        origin = websocket.headers.get('origin')
+        if not origin or not origin_allowed(origin, websocket.headers.get('host')): return False
         try: return current_user_for(websocket).get('role') == 'admin' and manager.browser_active(session_id)
         except HTTPException: return False
-    await forward_vnc(websocket, allowed)
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', session_id) or not allowed():
+        await websocket.close(code=1008)
+        return
+    await forward_vnc(websocket, allowed, session_id)
