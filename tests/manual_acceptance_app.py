@@ -229,8 +229,17 @@ def make_app(port: int, data_dir: Path):
             'created_at': now_iso(), 'started_at': None, 'finished_at': None,
         }
         storage.upsert_task(task)
-        threading.Thread(target=tasks._run_copy_task,
-                         args=(dict(task),), daemon=True).start()
+
+        def run():
+            try:
+                tasks._run_copy_task(dict(task))
+            except Exception as exc:  # keep a crashed fixture thread visible
+                record = storage.get_task_record(task_id, logs=True) or dict(task)
+                record.update(status='failed', error=f'fixture thread crashed: {type(exc).__name__}: {exc}',
+                              finished_at=now_iso())
+                storage.upsert_task(record)
+
+        threading.Thread(target=run, daemon=True).start()
         return {'task_id': task_id}
 
     @router.get('/__accept/state')
@@ -255,7 +264,7 @@ def make_app(port: int, data_dir: Path):
 
     @router.get('/__accept/task/{task_id}')
     def acceptance_task(task_id: str, _: dict = Depends(require_admin)):
-        record = storage.get_task_record(task_id, logs=False)
+        record = storage.get_task_record(task_id, logs=True)
         if not record:
             raise HTTPException(404, 'fixture task 不存在')
         return record
