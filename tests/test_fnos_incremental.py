@@ -6,7 +6,7 @@ import sqlite3
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -226,6 +226,42 @@ class IncrementalSyncTests(unittest.TestCase):
         real = run_once(self.settings, lambda _: None, mode="scrape-batch", paths=[str(nfo)])
         self.assertEqual(real["updated"], 1)
         self.assertEqual(self.fetch("SELECT title FROM item WHERE guid='guid-A'")[0]["title"], "试运行资料")
+        self.assertEqual(sync_state.pending_count(), 0)
+
+    def trace_state_writes(self):
+        writes = []
+        real_connection = sync_state.connection
+        write_words = {"INSERT", "UPDATE", "DELETE", "REPLACE", "CREATE", "DROP", "ALTER"}
+
+        @contextmanager
+        def traced():
+            with real_connection() as conn:
+                def record(statement):
+                    text = " ".join(str(statement).split())
+                    if text and text.split(" ", 1)[0].upper() in write_words:
+                        writes.append(text)
+
+                conn.set_trace_callback(record)
+                yield conn
+
+        return writes, patch.object(sync_state, "connection", traced)
+
+    def test_unchanged_incremental_and_dry_run_write_no_state(self):
+        self.add_movie("A")
+        self.baseline()
+        writes, traced = self.trace_state_writes()
+        with traced:
+            summary = run_once(self.settings, lambda _: None, mode="manual")
+        self.assertEqual((summary["found"], summary["updated"], summary["unchanged"]), (0, 0, 1))
+        self.assertEqual(writes, [])
+
+        _, _, nfo = self.movies["A"]
+        nfo.write_text(nfo.read_text(encoding="utf-8").replace("标题 A", "试运行资料"), encoding="utf-8")
+        writes, traced = self.trace_state_writes()
+        with traced:
+            dry = run_once(self.settings, lambda _: None, dry_run=True, mode="manual")
+        self.assertEqual((dry["found"], dry["updated"]), (1, 1))
+        self.assertEqual(writes, [])
         self.assertEqual(sync_state.pending_count(), 0)
 
     def test_dry_run_keeps_stale_queue_for_the_real_run(self):
