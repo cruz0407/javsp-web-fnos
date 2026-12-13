@@ -441,8 +441,14 @@ def _source_error_status(name: str, exc: CopyError) -> str:
     return str(getattr(exc, "status", "") or "failed")
 
 
-def _crawler_copy(name: str, code: str, network: dict, config: dict | None) -> dict:
-    """Run one registered crawler's own parser and keep only a matching plot."""
+def _crawler_copy(name: str, code: str, network: dict, config: dict | None,
+                  manual: dict | None = None) -> dict:
+    """Run one registered crawler's own parser and keep only a matching plot.
+
+    ``manual`` is this copy task's registered browser capability.  It is scoped
+    to the call through ``use_manual_browser`` so concurrent copy tasks never
+    share ``os.environ`` tokens or each other's desktop.
+    """
     from .crawler_resolution import (CrawlerUnavailable, decisions_from_settings,
                                      load_effective_crawler)
     from .crawler_sources import RETIRED_CRAWLERS, built_in_paths, custom_paths
@@ -471,7 +477,13 @@ def _crawler_copy(name: str, code: str, network: dict, config: dict | None) -> d
             from javsp.datatype import MovieInfo
 
             movie = MovieInfo(code)
-            module.parse_data(movie)
+            if manual:
+                from javsp.flaresolverr import use_manual_browser
+
+                with use_manual_browser(manual):
+                    module.parse_data(movie)
+            else:
+                module.parse_data(movie)
     except CopyError:
         raise
     except CrawlerUnavailable as exc:
@@ -538,7 +550,8 @@ def _attempt_row(source: str, label: str, result: str, reason: str,
 
 
 def fetch_copy(code: str, preset_id: str = "default", network: dict | None = None,
-               crawlers: list[str] | None = None, config: dict | None = None) -> dict:
+               crawlers: list[str] | None = None, config: dict | None = None,
+               manual: dict | None = None) -> dict:
     """Try the preset's copy sources in order until a matching plot is found."""
     from .copy_crawlers import DEFAULT_COPY_CRAWLERS, resolve_copy_crawlers, source_label
 
@@ -572,7 +585,7 @@ def fetch_copy(code: str, preset_id: str = "default", network: dict | None = Non
                     errors.append(NOT_FOUND)
                     continue
             else:
-                fetched = _crawler_copy(name, normalized, network, config)
+                fetched = _crawler_copy(name, normalized, network, config, manual)
         except CopyError as exc:
             reason = str(exc)
             result = _source_error_status(name, exc)

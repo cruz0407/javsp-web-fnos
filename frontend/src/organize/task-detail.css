@@ -94,6 +94,18 @@
   .task-children li .button, .task-children li a.button { grid-column: 2; }
 }
 
+.manual-verify { display: grid; gap: 8px; }
+.manual-verify code { overflow-wrap: anywhere; }
+.manual-verify-dialog {
+  width: min(1440px, 96vw); max-width: 96vw; max-height: 96dvh; padding: 14px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text);
+}
+.manual-verify-dialog::backdrop { background: #000b; }
+.manual-verify-dialog iframe { display: block; width: 100%; height: min(70dvh, 900px); margin-top: 10px; border: 0; background: #111; }
+@media (max-width: 700px) {
+  .manual-verify-dialog { width: calc(100vw - 12px); padding: 10px; }
+  .manual-verify-dialog iframe { height: 62dvh; }
+}
 .decision-chips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
 .decision-chips .chip { flex: none; }
 .decision-gaps { color: var(--accent); }

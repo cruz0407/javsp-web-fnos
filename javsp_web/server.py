@@ -279,6 +279,10 @@ class CrawlerTestBody(BaseModel):
     name: str = Field(min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
     input_value: str = Field(min_length=1, max_length=256)
     preset_id: str = Field(default='default', min_length=1, max_length=80)
+    # The browser generates the id so it can open the same task while this
+    # synchronous request waits for a manual verification.
+    task_id: str | None = Field(default=None, min_length=1, max_length=64,
+                                pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class TaskBody(BaseModel):
@@ -1502,7 +1506,12 @@ def test_crawler(body: CrawlerTestBody, _: dict = Depends(require_admin)) -> dic
     config_path = None
     cookiecloud_path = None
     cookiecloud_warning = ""
-    browser_scope = 'crawler-test-' + uuid.uuid4().hex
+    task_id = body.task_id or 'crawler-test-' + uuid.uuid4().hex[:12]
+    from .storage import delete_task_record, get_task_record, upsert_task
+
+    if get_task_record(task_id, logs=False):
+        raise HTTPException(status_code=409, detail="测试任务编号已被占用")
+    browser_scope = task_id
     manual_network = test_config.get('network') or {}
     manual_enabled = manual_network.get('manual_browser_enabled') is True
     solver_enabled = manual_network.get('flaresolverr_enabled') is True
@@ -1512,6 +1521,19 @@ def test_crawler(body: CrawlerTestBody, _: dict = Depends(require_admin)) -> dic
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".yml", delete=False) as config_file:
             config_file.write(yaml.safe_dump(test_config, allow_unicode=True, sort_keys=False))
             config_path = config_file.name
+        # One session-scoped task record: the inspector can open it by id while
+        # this request waits, and its scope is exactly this task.
+        upsert_task({
+            "id": task_id, "task_type": "crawler_test",
+            "name": f"单源测试：{body.name}", "file_name": value,
+            "input_directory": "", "size_bytes": 0, "status": "running",
+            "created_at": now_iso(), "started_at": now_iso(), "finished_at": None,
+            "error": None, "source": "crawler_test",
+            "preset_id": body.preset_id, "preset_name": preset.get("name") or body.preset_id,
+            "config_path": config_path, "network": manual_network,
+            "log_tail": [f"单源测试已开始：{body.name} 测试 {value}"],
+            "crawler_test": {"crawler": body.name, "input_value": value, "preset_id": body.preset_id},
+        })
         env = os.environ.copy()
         if manual_enabled:
             from .browser_manager import manager as browser_manager
@@ -1547,20 +1569,25 @@ def test_crawler(body: CrawlerTestBody, _: dict = Depends(require_admin)) -> dic
         output = completed.stdout.decode("utf-8", errors="replace")
         result_line = next((line for line in reversed(output.splitlines()) if line.startswith(_CRAWLER_TEST_MARKER)), "")
         if not result_line:
-            return {"crawler": body.name, "input_value": value, "data": {}, "error": "爬虫测试未返回结果", "output": output[-40_000:]}
+            return {"crawler": body.name, "input_value": value, "task_id": task_id,
+                    "data": {}, "error": "爬虫测试未返回结果", "output": output[-40_000:]}
         result = json.loads(result_line[len(_CRAWLER_TEST_MARKER):])
+        result["task_id"] = task_id
         result["output"] = output.replace(result_line, "").strip()[-40_000:]
         if cookiecloud_warning:
             result["output"] = (cookiecloud_warning + "\n" + result["output"]).strip()
         return result
     except subprocess.TimeoutExpired:
-        return {"crawler": body.name, "input_value": value, "data": {}, "error": f"爬虫测试超时（{test_timeout} 秒）", "output": ""}
+        return {"crawler": body.name, "input_value": value, "task_id": task_id,
+                "data": {}, "error": f"爬虫测试超时（{test_timeout} 秒）", "output": ""}
     except (OSError, ValueError, json.JSONDecodeError) as exc:
-        return {"crawler": body.name, "input_value": value, "data": {}, "error": str(exc) or exc.__class__.__name__, "output": ""}
+        return {"crawler": body.name, "input_value": value, "task_id": task_id,
+                "data": {}, "error": str(exc) or exc.__class__.__name__, "output": ""}
     finally:
         if manual_enabled:
             from .browser_manager import manager as browser_manager
             browser_manager.close_scope(browser_scope)
+        delete_task_record(task_id)
         if config_path:
             try:
                 Path(config_path).unlink(missing_ok=True)

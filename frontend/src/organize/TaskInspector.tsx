@@ -11,6 +11,7 @@ import { FilmStills } from '../features/film/FilmStills';
 import { FilmPreview } from '../features/film/FilmPreview';
 import { artworkCount } from '../features/film/stills';
 import { gapPlanLabel, imageLabel } from '../features/scrape/model';
+import { ManualVerificationPanel } from '../features/task/ManualVerification';
 import { copyAttemptLabel, copyAttemptSummaryLabel, copyProgressVisible, copyStatusLabel, copyStatusWarning } from './task-copy';
 import { copySourceLabel } from '../features/film/film-copy';
 import './task-detail.css';
@@ -472,6 +473,7 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
           ['片名', metadata(task).title], ['番号', code], ['源路径', task.input_directory], ['预设', task.preset_name || task.preset_id],
           ['当前阶段', scan?.message || (task.status === 'running' ? '正在执行' : undefined)], ['实际整理目录', task.progress?.output?.save_dir],
         ]} />
+        <ManualVerificationPanel task={task} refresh={refresh} />
         {task.error && <p className="error-text" role="alert">{task.error}</p>}
         {task.task_type === 'copy' && task.linked_film_status === 'missing' &&
           <p className="notice">关联影片记录已不存在，无法显示已有海报与剧照。</p>}
