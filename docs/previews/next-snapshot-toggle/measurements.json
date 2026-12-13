@@ -1,0 +1,84 @@
+[
+  {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "stored": {
+      "javlibrary_top:monthly": true,
+      "javlibrary_top:all": false
+    },
+    "requests": [
+      {
+        "source": "javlibrary_top",
+        "period": "monthly",
+        "refresh": false
+      },
+      {
+        "source": "javlibrary_top",
+        "period": "all",
+        "refresh": false
+      },
+      {
+        "source": "javlibrary_top",
+        "period": "monthly",
+        "refresh": false
+      },
+      {
+        "source": "javlibrary_top",
+        "period": "monthly",
+        "refresh": false
+      }
+    ],
+    "firstPageRequests": [
+      "javlibrary_top:monthly",
+      "javlibrary_top:all",
+      "javlibrary_wanted:monthly",
+      "javlibrary_top:monthly",
+      "javlibrary_top:monthly",
+      "javlibrary_wanted:monthly",
+      "javlibrary_wanted:all"
+    ]
+  },
+  {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "stored": {
+      "javlibrary_top:monthly": true,
+      "javlibrary_top:all": false
+    },
+    "requests": [
+      {
+        "source": "javlibrary_top",
+        "period": "monthly",
+        "refresh": false
+      },
+      {
+        "source": "javlibrary_top",
+        "period": "all",
+        "refresh": false
+      },
+      {
+        "source": "javlibrary_top",
+        "period": "monthly",
+        "refresh": false
+      },
+      {
+        "source": "javlibrary_top",
+        "period": "monthly",
+        "refresh": false
+      }
+    ],
+    "firstPageRequests": [
+      "javlibrary_top:monthly",
+      "javlibrary_top:all",
+      "javlibrary_wanted:monthly",
+      "javlibrary_top:monthly",
+      "javlibrary_top:monthly",
+      "javlibrary_wanted:monthly",
+      "javlibrary_wanted:all"
+    ]
+  }
+]
