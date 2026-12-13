@@ -1,0 +1,53 @@
+{
+  "route": "K",
+  "kind": "crawler-resolution-duplicate-work",
+  "captured_at": "2026-12-13",
+  "candidate_commit": "21dd72612a91033c95e6f9b2ff3718113120a331",
+  "test_commit": "ec532c1155c0b0e506c10e7ed2861c9ae48a5646",
+  "baseline_commit": "a39484325a7ad2dd65b9e63481904b411d3de157",
+  "environment": {
+    "os": "Windows 10.0.26300",
+    "python": "3.12.10",
+    "command": "python tests/bench_crawler_resolution.py --conflicts 8 --tasks 3 --json (5 processes)"
+  },
+  "unit": "one task snapshot = ensure_same_name_decisions + source_choice_map",
+  "scenario": {
+    "conflicts": 8,
+    "unique_files": 16,
+    "synthetic_sources": "byte-identical copies of vendor/JavSP/javsp/web/avsox.py plus a custom comment"
+  },
+  "result": {
+    "cached_resolution_available": true,
+    "cold_ms_samples": [85.88, 66.33, 91.77, 68.40, 79.07],
+    "cold_ms_median": 79.07,
+    "warm_ms_samples": [[4.91, 6.92], [6.32, 5.17], [3.75, 4.73], [4.46, 5.57], [5.74, 5.98]],
+    "rows": [
+      {"task": 0, "cold": true, "choices": 8, "file_reads": 16, "hash_bytes": 47128, "ast_scans": 16, "unique_files": 16, "duplicate_reads": 0, "ms": 85.88},
+      {"task": 1, "cold": false, "choices": 8, "file_reads": 0, "hash_bytes": 0, "ast_scans": 0, "unique_files": 16, "duplicate_reads": 0, "ms": 4.91},
+      {"task": 2, "cold": false, "choices": 8, "file_reads": 0, "hash_bytes": 0, "ast_scans": 0, "unique_files": 16, "duplicate_reads": 0, "ms": 6.92}
+    ]
+  },
+  "disk_reads": {
+    "definition": "one _version_source call = one open plus one full read of the file; its bytes feed both the SHA-256 and the AST copy scan",
+    "cold_task": "16 reads for 16 unique files (one per file), 47128 bytes hashed, 16 AST parses",
+    "warm_task": "0 content reads, 0 hashed bytes, 0 AST parses",
+    "baseline_task": "32 file_sha256 calls + 32 _copy_capable calls, i.e. 64 full reads for the same 16 files (each file hashed and AST-scanned twice per resolution pass, twice per task)"
+  },
+  "correctness": [
+    "tests/test_crawler_resolution_cache.py locks: one content read per file per task, reuse across tasks, re-hash after a time-preserving replace (same size and mtime, new inode) and after a same-length in-place rewrite, explicit invalidate_version() refresh, defensive copies and concurrent snapshots.",
+    "tests/test_crawler_resolution.py and tests/test_vendor_loading.py choice/origin/explicit/availability assertions are unchanged and pass.",
+    "The loaded custom module carries the resolved digest; after a time-preserving replace load_effective_crawler returns the new source and the loader drops the stale bytecode cache.",
+    "A slow read of one file does not block resolution of another file: content reads and AST parsing happen outside the shared lock, per-file single-flight only.",
+    "A missing file is never cached as missing; a file that appears later is resolved on the next call."
+  ],
+  "notes": [
+    "The identity is (device, inode, size, mtime_ns, change time), never mtime+size alone. On POSIX the change time is st_ctime_ns; on Windows st_ctime_ns is the creation time, so the NTFS ChangeTime is read through GetFileInformationByHandleEx. When no change marker is available the file is not cached at all.",
+    "Warm resolution is slightly slower than the a1e9530d mtime+size shortcut (2.6-3.2 ms) because each lookup probes the change time: Windows needs one attribute handle per file per resolution pass. Content reads stay at zero; cold and warm are still about 20x faster than baseline.",
+    "Baseline was measured on a3948432 before the cache existed; its rows were 693.49/109.37/97.83 ms with 32 hash reads and 32 AST scans per task."
+  ],
+  "unverified": [
+    "Linux/POSIX ctime invalidation path was not executed on this Windows host.",
+    "SMB/NAS mounts that report coarse or missing change times were not tested; the no-change-marker path (no caching) is the fallback.",
+    "Concurrent writers that rewrite a file while it is being read are resolved by the next lookup, not by a lock."
+  ]
+}
