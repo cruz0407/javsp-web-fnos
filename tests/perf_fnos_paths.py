@@ -117,17 +117,24 @@ def timed(call, reps=3):
 def build_media(root: Path) -> Path:
     media = root / "media"
     media.mkdir()
+    stamp = 1_700_000_000_000_000_000
     for folder_index in range(FILMS // PER_DIR):
         folder = media / ("flat-%02d" % folder_index)
         folder.mkdir()
-        (folder / "poster.jpg").write_bytes(b"poster")
+        created = [folder / "poster.jpg"]
+        created[0].write_bytes(b"poster")
         for offset in range(PER_DIR):
             code = "FILM-%04d" % (folder_index * PER_DIR + offset + 1)
-            (folder / f"{code}.mp4").write_bytes(b"video-" + code.encode())
-            (folder / f"{code}.nfo").write_text(
-                NFO.format(title="标题 " + code, code=code), encoding="utf-8")
-            (folder / f"{code}.srt").write_text(
-                "1\n00:00:01,000 --> 00:00:02,000\n字幕\n", encoding="utf-8")
+            video = folder / f"{code}.mp4"
+            video.write_bytes(b"video-" + code.encode())
+            nfo = folder / f"{code}.nfo"
+            nfo.write_text(NFO.format(title="标题 " + code, code=code), encoding="utf-8")
+            subtitle = folder / f"{code}.srt"
+            subtitle.write_text("1\n00:00:01,000 --> 00:00:02,000\n字幕\n", encoding="utf-8")
+            created.extend((video, nfo, subtitle))
+        # Fixed metadata keeps the signature fingerprint comparable between runs.
+        for step, path in enumerate(created):
+            os.utime(path, ns=(stamp + step, stamp + step))
     return media
 
 
