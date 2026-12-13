@@ -314,9 +314,9 @@ Debian 的 `ffmpeg` 直接依赖 `libsdl2-2.0-0`，SDL2 依赖 `libgbm1`，`libg
 - `docker-fnos.yml`（`workflow_dispatch`，ref=`perf/nasv2-F-image`）：run 49077758223 ✔
   默认镜像构建、`Record image size`、浏览器/媒体 smoke、Sakura 18 与 live 插件校验、
   容器内 5 组 pytest 全通过。后续提交只改探针/报告，镜像内容未变。
-- `docker-image-audit.yml`：最终 run 49079538533（`a9d30ff`，release + release-nobrowser
-  两 target）✔；本轮候选 JSON 即取自该 run。此前 run 49078383098（候选）、
-  49078389078（基线）同样通过。
+- `docker-image-audit.yml`：产生本轮 JSON 的 run 49079538533（`a9d30ff`，release +
+  release-nobrowser 两 target）✔；探针注释变更后的 run 49080193480（`5a652f08`）两 target
+  重建同样 ✔。此前 run 49078383098（候选）、49078389078（基线）同样通过。
 
 ## 8. latest / 生产风险
 
