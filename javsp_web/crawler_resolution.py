@@ -21,7 +21,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sys
+import threading
+from collections import OrderedDict
 from pathlib import Path
+from stat import S_ISREG
 from typing import Iterable, Mapping
 
 CHOICE_BUILT_IN = "built_in"
@@ -42,6 +46,225 @@ LEGACY_DISTRIBUTION_SHA256: dict[str, frozenset[str]] = {
 }
 
 _shadow_warned: set[str] = set()
+
+# One identity-validated result per version file.  A task resolves the same
+# built-in/custom pair in ensure_same_name_decisions and again in
+# source_choice_map; without this each file is read four times (hashed and
+# AST-scanned, twice each).  The identity is the file itself, never mtime and
+# size alone: a staged file renamed over the target keeps both values, so the
+# signature also carries the device, inode and a change marker that a write
+# bumps even when the caller restores the old mtime.
+_VERSION_CACHE: OrderedDict[str, tuple[tuple[int, ...], dict]] = OrderedDict()
+_VERSION_CACHE_LOCK = threading.RLock()
+_VERSION_INFLIGHT: dict[str, threading.Lock] = {}
+_VERSION_CACHE_LIMIT = 256
+_WINDOWS_FILE_INFO = None
+
+_FILE_READ_ATTRIBUTES = 0x0080
+_FILE_SHARE_ALL = 0x0007
+_OPEN_EXISTING = 3
+
+
+def reset_version_cache() -> None:
+    """Drop cached version facts (tests and explicit reloads only)."""
+    with _VERSION_CACHE_LOCK:
+        _VERSION_CACHE.clear()
+        _VERSION_INFLIGHT.clear()
+
+
+def invalidate_version(path: Path | None) -> None:
+    """Force the next lookup of ``path`` to read and hash it again."""
+    if path is None:
+        return
+    key = _version_key(Path(path))
+    with _VERSION_CACHE_LOCK:
+        _VERSION_CACHE.pop(key, None)
+
+
+def _version_key(path: Path) -> str:
+    return os.path.normcase(os.path.abspath(str(path)))
+
+
+def _windows_api():
+    """Lazily bind the one API that exposes NTFS change time."""
+    global _WINDOWS_FILE_INFO
+    if _WINDOWS_FILE_INFO is None:
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            class _BasicInfo(ctypes.Structure):
+                _fields_ = [
+                    ("creation", ctypes.c_longlong),
+                    ("access", ctypes.c_longlong),
+                    ("write", ctypes.c_longlong),
+                    ("change", ctypes.c_longlong),
+                    ("attributes", wintypes.DWORD),
+                ]
+            kernel32.GetFileInformationByHandleEx.argtypes = [
+                wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+            kernel32.GetFileInformationByHandleEx.restype = wintypes.BOOL
+            kernel32.CreateFileW.restype = wintypes.HANDLE
+            kernel32.CreateFileW.argtypes = [
+                wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+            _WINDOWS_FILE_INFO = (ctypes, wintypes, kernel32, _BasicInfo)
+        except (ImportError, AttributeError, OSError):
+            _WINDOWS_FILE_INFO = False
+    return _WINDOWS_FILE_INFO or None
+
+
+def _change_time(handle: int | None = None, path: Path | None = None) -> int | None:
+    """Return the NTFS change time, which a write bumps even if mtime is restored.
+
+    ``st_ctime_ns`` on Windows is the creation time, so it cannot prove freshness
+    by itself.  If the API or the filesystem does not provide change time the
+    caller must not cache anything.
+    """
+    if os.name != "nt":
+        return None
+    api = _windows_api()
+    if api is None:
+        return None
+    ctypes, wintypes, kernel32, basic_info = api
+    close = False
+    if handle is None:
+        handle = kernel32.CreateFileW(str(path), _FILE_READ_ATTRIBUTES, _FILE_SHARE_ALL,
+                                      None, _OPEN_EXISTING, 0, None)
+        if not handle or ctypes.c_void_p(handle).value == ctypes.c_void_p(-1).value:
+            return None
+        close = True
+    try:
+        info = basic_info()
+        if not kernel32.GetFileInformationByHandleEx(
+                handle, 0, ctypes.byref(info), ctypes.sizeof(info)):
+            return None
+        return int(info.change) or None
+    finally:
+        if close:
+            kernel32.CloseHandle(handle)
+
+
+def _version_identity(path: Path) -> tuple[str, tuple[int, ...] | None] | None:
+    """Return the cache key and the identity that validates any cached facts."""
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    if not S_ISREG(info.st_mode):
+        return None
+    if os.name == "nt":
+        change = _change_time(path=path)
+    else:
+        change = int(info.st_ctime_ns)
+    signature = None
+    if change is not None:
+        signature = (int(info.st_dev), int(info.st_ino), int(info.st_size),
+                     int(info.st_mtime_ns), change)
+    return _version_key(path), signature
+
+
+def _version_source(path: Path) -> tuple[tuple[int, ...] | None, bytes] | None:
+    """Read one regular file once; the same bytes feed the hash and the AST scan."""
+    try:
+        with Path(path).open("rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not S_ISREG(info.st_mode):
+                return None
+            if os.name == "nt":
+                import msvcrt
+
+                change = _change_time(handle=msvcrt.get_osfhandle(stream.fileno()))
+            else:
+                change = int(info.st_ctime_ns)
+            data = stream.read()
+    except OSError:
+        return None
+    signature = None
+    if change is not None:
+        signature = (int(info.st_dev), int(info.st_ino), int(info.st_size),
+                     int(info.st_mtime_ns), change)
+    return signature, data
+
+
+def _cache_lookup(key: str, signature: tuple[int, ...] | None) -> dict | None:
+    if signature is None:
+        return None
+    with _VERSION_CACHE_LOCK:
+        entry = _VERSION_CACHE.get(key)
+        if entry is None or entry[0] != signature:
+            return None
+        _VERSION_CACHE.move_to_end(key)
+        return dict(entry[1])
+
+
+def _cache_store(key: str, signature: tuple[int, ...] | None, facts: dict) -> None:
+    if signature is None:
+        return
+    with _VERSION_CACHE_LOCK:
+        _VERSION_CACHE[key] = (signature, dict(facts))
+        _VERSION_CACHE.move_to_end(key)
+        while len(_VERSION_CACHE) > _VERSION_CACHE_LIMIT:
+            _VERSION_CACHE.popitem(last=False)
+
+
+def _flight_lock(key: str) -> threading.Lock:
+    with _VERSION_CACHE_LOCK:
+        flight = _VERSION_INFLIGHT.get(key)
+        if flight is None:
+            flight = threading.Lock()
+            _VERSION_INFLIGHT[key] = flight
+        return flight
+
+
+def _finish_flight(key: str, flight: threading.Lock) -> None:
+    with _VERSION_CACHE_LOCK:
+        if _VERSION_INFLIGHT.get(key) is flight:
+            del _VERSION_INFLIGHT[key]
+    flight.release()
+
+
+def _file_version(path: Path) -> dict | None:
+    """Hash and copy-scan one regular file, reusing facts while its identity holds."""
+    identity = _version_identity(path)
+    if identity is None:
+        return None
+    key, signature = identity
+    cached = _cache_lookup(key, signature)
+    if cached is not None:
+        return cached
+    flight = _flight_lock(key)
+    if not flight.acquire(blocking=False):
+        # Another thread is already reading this file; wait for it, then use
+        # its result.  Unrelated files never wait on this.
+        flight.acquire()
+        flight.release()
+        cached = _cache_lookup(key, signature)
+        if cached is not None:
+            return cached
+        return _read_version(path, key)
+    try:
+        return _read_version(path, key)
+    finally:
+        _finish_flight(key, flight)
+
+
+def _read_version(path: Path, key: str) -> dict | None:
+    source = _version_source(path)
+    if source is None:
+        return None
+    signature, data = source
+    digest = hashlib.sha256(data).hexdigest()
+    facts = {
+        "exists": True,
+        "copy_capable": _copy_capable(path, data),
+        "sha256": digest,
+        "short_sha256": digest[:12],
+    }
+    _cache_store(key, signature, facts)
+    return dict(facts)
 
 
 class CrawlerUnavailable(ValueError):
@@ -70,30 +293,31 @@ def is_legacy_distribution(name: str, digest: str) -> bool:
 
 
 def _version(name: str, path: Path | None, *, built_in: bool, disabled: Iterable[str]) -> dict:
-    exists = bool(path and Path(path).is_file())
-    digest = file_sha256(path) if exists else ""
+    details = _file_version(Path(path)) if path is not None else None
+    exists = details is not None
     unavailable = built_in and name in set(disabled)
     reason = ""
     if not exists:
         reason = "文件不存在"
     elif unavailable:
         reason = "内置版本已在资料来源中停用"
-    return {
-        "exists": exists,
-        "available": exists and not unavailable,
-        "copy_capable": _copy_capable(path) if exists else False,
-        "sha256": digest,
-        "short_sha256": short_sha256(digest),
-        "reason": reason,
+    result = details or {
+        "exists": False,
+        "copy_capable": False,
+        "sha256": "",
+        "short_sha256": "",
     }
+    result["available"] = exists and not unavailable
+    result["reason"] = reason
+    return result
 
 
-def _copy_capable(path: Path | None) -> bool:
+def _copy_capable(path: Path | None, raw: bytes | None = None) -> bool:
     if path is None:
         return False
     from .copy_crawlers import source_supports_copy
 
-    return source_supports_copy(Path(path))
+    return source_supports_copy(Path(path), raw)
 
 
 def _normalize_decision(decision: Mapping | None) -> dict:
@@ -352,10 +576,19 @@ def load_effective_crawler(name: str, built_ins: Mapping[str, Path], custom: Map
     from javsp.crawler_sources import load_crawler
 
     custom_path = Path(resolution["effective_path"]) if resolution["choice"] == CHOICE_CUSTOM else None
-    module = load_crawler(name, custom_path)
     version = resolution["built_in"] if resolution["choice"] == CHOICE_BUILT_IN else resolution["custom"]
+    digest = version.get("sha256", "")
+    if custom_path is not None:
+        module = sys.modules.get(name)
+        if (module is not None and getattr(module, "__file__", None) == str(custom_path)
+                and getattr(module, "__javsp_source_sha256__", None) != digest):
+            # The loader stamps a custom module with mtime and size, which a
+            # same-stamp rewrite does not change.  The resolved digest is the
+            # authority, so drop the stale module and let the loader execute it.
+            sys.modules.pop(name, None)
+    module = load_crawler(name, custom_path)
     module.__javsp_source_choice__ = resolution["choice"]
-    module.__javsp_source_sha256__ = version.get("sha256", "")
+    module.__javsp_source_sha256__ = digest
     return module
 
 

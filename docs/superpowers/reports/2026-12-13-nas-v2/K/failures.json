@@ -1,0 +1,63 @@
+{
+  "route": "K",
+  "kind": "full-suite-failure-classification",
+  "captured_at": "2026-12-13",
+  "command": "python -m pytest -q --tb=no",
+  "root": "C:/Users/CRUZ/orca/workspaces/javsp-web-fnos/nasv2-K",
+  "environment": {
+    "os": "Windows 10.0.26300",
+    "python": "3.12.10"
+  },
+  "candidate_commit": "21dd72612a91033c95e6f9b2ff3718113120a331",
+  "test_commit": "ec532c1155c0b0e506c10e7ed2861c9ae48a5646",
+  "baseline_commit": "a39484325a7ad2dd65b9e63481904b411d3de157",
+  "totals": {
+    "failed": 43,
+    "passed": 1460,
+    "skipped": 6,
+    "subtests_passed": 378,
+    "duration_s": 764.59
+  },
+  "groups": [
+    {
+      "name": "live_external",
+      "count": 37,
+      "note": "vendor/JavSP/unittest/test_crawlers.py parametrised cases; each run contacts public sites, so the exact set varies between runs. Nothing in this group imports the changed modules."
+    },
+    {
+      "name": "vendor_deterministic",
+      "count": 6,
+      "note": "Same six cases fail on baseline a3948432 in a clean archive of the tree; no code in this route changes them."
+    }
+  ],
+  "live_external": {
+    "airav_521": 10,
+    "javbus_empty_document": 10,
+    "javbus_tls": 1,
+    "javdb_empty_document": 1,
+    "javdb_cover_tls": 1,
+    "javdb_expectation": 1,
+    "javmenu_expectation": 4,
+    "gyutto_title_expectation": 1,
+    "avwiki_empty_result": 2,
+    "fanza_tls": 3,
+    "fanza_connection_reset": 1,
+    "prestige_tls": 1,
+    "fc2_connection_reset": 1
+  },
+  "vendor_deterministic": [
+    {"id": "vendor/JavSP/unittest/test_avid.py::test_cid_valid", "error": "assert '123_0456' == ''", "baseline": "fails"},
+    {"id": "vendor/JavSP/unittest/test_avid.py::test_from_file", "error": "assert '229SCUTE-1014' == 'SCUTE-1014'", "baseline": "fails"},
+    {"id": "vendor/JavSP/unittest/test_exe.py::test_javsp_exe", "error": "vendor/JavSP/dist missing (packaged exe not built)", "baseline": "fails"},
+    {"id": "vendor/JavSP/unittest/test_file.py::test_scan_movies__not_consecutive[files0]", "error": "scan_movies groups the fixture as one movie, expected none", "baseline": "fails"},
+    {"id": "vendor/JavSP/unittest/test_file.py::test_scan_movies__wrong_initial_id[files0]", "error": "scan_movies groups the fixture as one movie, expected none", "baseline": "fails"},
+    {"id": "vendor/JavSP/unittest/test_proxyfree.py::test_get_url", "error": "get_proxy_free_url('javlib') is empty (no proxy list available)", "baseline": "fails"}
+  ],
+  "historical_44": {
+    "source": "docs/superpowers/reports/2026-12-13-integration/README.md (route #159 final tree)",
+    "composition": "40 live external + 4 vendor (missing dist, two scan_movies differences, empty proxyfree)",
+    "difference_now": "43 = 37 live external + 6 vendor; the live composition changes per run, and this branch's base also fails the two test_avid cases, which reproduce unchanged on a3948432",
+    "deterministic_new_failures_from_this_route": 0
+  },
+  "conclusion": "No failure lives in tests/ or in the changed modules; every deterministic vendor failure reproduces on the baseline tree."
+}

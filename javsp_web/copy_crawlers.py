@@ -40,16 +40,19 @@ def _kind(name: str, kind: str) -> str:
     return "fix" if name.endswith("fix") or name == "jabusfix" else "built_in"
 
 
-def source_supports_copy(path: Path) -> bool:
+def source_supports_copy(path: Path, raw: bytes | None = None) -> bool:
     """Read registrations without executing user code.
 
     Custom crawlers commonly assign ``movie.plot`` directly or through a
     ``setattr(movie, 'plot', ...)`` tuple/loop.  Both appear as an attribute or
-    a string constant in the module AST.
+    a string constant in the module AST.  ``raw`` lets a caller that already
+    read the file hand over the same bytes instead of reading it again.
     """
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-    except (OSError, SyntaxError, UnicodeDecodeError):
+        if raw is None:
+            raw = Path(path).read_bytes()
+        tree = ast.parse(raw.decode("utf-8"))
+    except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
         return False
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and node.attr == "plot":
