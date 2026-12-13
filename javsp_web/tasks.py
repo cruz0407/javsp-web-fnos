@@ -1083,6 +1083,10 @@ def get_task(task_id: str) -> dict | None:
         from .task_store import catalog_detail
 
         task = catalog_detail(task_id)
+    if task is not None:
+        from .manual_verification_task import describe as manual_verification_state
+
+        task["manual_verification"] = manual_verification_state(task)
     if task and task.get("task_type") == "copy":
         _linked_copy_artwork(task)
     if task and task.get("google_cover_candidates"):
