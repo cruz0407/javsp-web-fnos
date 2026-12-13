@@ -160,15 +160,16 @@ def _artwork_version(guid: str, kind: str, digest: str, stored: dict) -> int:
     and a full sync must not drag it back. A matching stored stamp survives a
     state file that lost the registry; changed content always advances.
     """
-    stored_version = pins.version_of(guid, kind, str(stored.get("rel") or "")) or 0
+    stored_rel = str(stored.get("rel") or "")
+    stored_version = pins.version_of(guid, kind, stored_rel) or 0
     pin = pins.entry(guid, kind)
     pin_version = pins.version_of(guid, kind, str(pin.get("rel") or "")) or 0
     pin_digest = str(pin.get("source_sha256") or "")
+    if stored_version and pins.pinned(guid, kind, stored_rel, digest):
+        # A newer stamp that the registry missed (failed registry write)
+        # still wins; never regress a live URL.
+        return max(pin_version, stored_version)
     if pin_version and (not pin_digest or pin_digest == digest):
-        if stored_version and stored.get("hash") == digest:
-            # A newer stamp that the registry missed (failed registry write)
-            # still wins; never regress a live URL.
-            return max(pin_version, stored_version)
         return pin_version
     if stored_version and stored.get("hash") == digest:
         return stored_version
