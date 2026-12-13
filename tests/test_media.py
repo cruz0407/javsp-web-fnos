@@ -182,6 +182,79 @@ class MediaTests(unittest.TestCase):
             result = media.media_sessions({'progress': {'output': {'save_dir': '/media/movies/ABC-123'}, 'metadata': {'dvdid': 'ABC-123'}}})
         self.assertEqual([item['session_id'] for item in result], ['web-1'])
 
+    def playback_task(self, folder='/media/movies/ABC-123'):
+        return {'progress': {'output': {'save_dir': folder}, 'metadata': {'dvdid': 'ABC-123'}}}
+
+    def test_repeat_playback_reads_reuse_the_cached_library_list(self):
+        libraries = [{'id': 'movies', 'name': 'Movies', 'locations': ['/media/movies']}]
+        items = self.response({'Items': [{'Id': 'movie-123', 'Path': '/media/movies/ABC-123/video.mkv'}]})
+        info = self.response({'Id': 'server-id'})
+        with patch.object(media, 'list_media_servers', return_value=[self.server]), \
+             patch.object(media, 'list_path_mappings', return_value=[]), \
+             patch.object(media, 'list_media_libraries', return_value=libraries) as lookup, \
+             patch.object(media.requests, 'get', side_effect=[items, info]) as get:
+            first = media.playback_links(self.playback_task())
+            second = media.playback_links(self.playback_task())
+        self.assertEqual(first, second)
+        lookup.assert_called_once()
+        # One item search plus one server identity read for both opens.
+        self.assertEqual(get.call_count, 2)
+
+    def test_playback_cache_clears_with_the_catalog_cache(self):
+        libraries = [{'id': 'movies', 'name': 'Movies', 'locations': ['/media/movies']}]
+        item = self.response({'Items': [{'Id': 'movie-123', 'Path': '/media/movies/ABC-123/video.mkv'}]})
+        info = self.response({'Id': 'server-id'})
+        with patch.object(media, 'list_media_servers', return_value=[self.server]), \
+             patch.object(media, 'list_path_mappings', return_value=[]), \
+             patch.object(media, 'list_media_libraries', return_value=libraries), \
+             patch.object(media.requests, 'get', side_effect=[item, info, item, info]) as get:
+            media.playback_links(self.playback_task())
+            media.clear_catalog_cache()
+            media.playback_links(self.playback_task())
+        self.assertEqual(get.call_count, 4)
+
+    def test_playback_cache_is_scoped_to_one_folder(self):
+        libraries = [{'id': 'movies', 'name': 'Movies', 'locations': ['/media/movies']}]
+        first = self.response({'Items': [{'Id': 'movie-123', 'Path': '/media/movies/ABC-123/video.mkv'}]})
+        second = self.response({'Items': [{'Id': 'movie-456', 'Path': '/media/movies/ABC-456/video.mkv'}]})
+        info = self.response({'Id': 'server-id'})
+        with patch.object(media, 'list_media_servers', return_value=[self.server]), \
+             patch.object(media, 'list_path_mappings', return_value=[]), \
+             patch.object(media, 'list_media_libraries', return_value=libraries), \
+             patch.object(media.requests, 'get', side_effect=[first, info, second]) as get:
+            links = [media.playback_links(self.playback_task(f'/media/movies/{code}'))[0]['url']
+                     for code in ('ABC-123', 'ABC-456')]
+        self.assertIn('id=movie-123', links[0])
+        self.assertIn('id=movie-456', links[1])
+        # The second film still searches the library instead of reusing the first match.
+        self.assertEqual(get.call_count, 3)
+
+    def test_unreachable_server_keeps_the_last_good_playback_link(self):
+        libraries = [{'id': 'movies', 'name': 'Movies', 'locations': ['/media/movies']}]
+        item = self.response({'Items': [{'Id': 'movie-123', 'Path': '/media/movies/ABC-123/video.mkv'}]})
+        info = self.response({'Id': 'server-id'})
+        with patch.object(media, 'list_media_servers', return_value=[self.server]), \
+             patch.object(media, 'list_path_mappings', return_value=[]), \
+             patch.object(media, 'list_media_libraries', return_value=libraries), \
+             patch.object(media.requests, 'get', side_effect=[item, info]):
+            first = media.playback_links(self.playback_task())
+        with patch.object(media, 'list_media_servers', return_value=[self.server]), \
+             patch.object(media, 'list_path_mappings', return_value=[]), \
+             patch.object(media, 'list_media_libraries', side_effect=requests.ConnectionError('down')) as lookup:
+            second = media.playback_links(self.playback_task())
+        self.assertEqual(first, second)
+        lookup.assert_not_called()
+
+    def test_failed_library_read_is_not_retried_inside_the_failure_window(self):
+        with patch.object(media, 'list_media_servers', return_value=[self.server]), \
+             patch.object(media, 'list_path_mappings', return_value=[]), \
+             patch.object(media, 'list_media_libraries', side_effect=requests.ConnectionError('down')) as lookup:
+            for _ in range(2):
+                with self.assertRaises(requests.ConnectionError):
+                    media.playback_links(self.playback_task())
+        # The second open reports the same failure without waiting on the server again.
+        lookup.assert_called_once()
+
     def test_seek_media_uses_jellyfin_start_position_ticks_and_session_guard(self):
         libraries = [{'id': 'movies', 'name': 'Movies', 'locations': ['/media/movies']}]
         item_response = self.response({'Items': [{'Id': 'movie-123', 'Path': '/media/movies/ABC-123/video.mkv'}]})
@@ -190,9 +263,12 @@ class MediaTests(unittest.TestCase):
                                              'Capabilities': {'SupportsMediaControl': True, 'PlayableMediaTypes': ['Video']}}])
         post = self.response({}, 204)
         with patch.object(media, 'list_media_servers', return_value=[self.server]), patch.object(media, 'list_path_mappings', return_value=[]), \
-             patch.object(media, 'list_media_libraries', return_value=libraries), patch.object(media.requests, 'get', side_effect=[item_response, info_response, item_response, info_response, sessions_response]), \
+             patch.object(media, 'list_media_libraries', return_value=libraries), \
+             patch.object(media.requests, 'get', side_effect=[item_response, info_response, sessions_response]) as get, \
              patch.object(media.requests, 'post', return_value=post) as send:
             media.seek_media({'progress': {'output': {'save_dir': '/media/movies/ABC-123'}, 'metadata': {'dvdid': 'ABC-123'}}}, 'local-config-id', 'web-1', 1815)
+        # Seek resolves the item once, then reads the sessions of that same item.
+        self.assertEqual(get.call_count, 3)
         self.assertEqual(send.call_args.kwargs['params']['startPositionTicks'], 1815 * 10_000_000)
         self.assertEqual(send.call_args.kwargs['params']['playCommand'], 'PlayNow')
 

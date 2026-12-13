@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { RefreshCw, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { errorMessage, post, taskUrl } from '../../api';
-import { useApi } from '../../query';
+import { client, useApi } from '../../query';
 import type { Task } from '../../types';
 import { Button } from '../../ui';
 import {
@@ -15,6 +15,7 @@ import './film-preview.css';
 
 const GENERATE_LABELS = { missing: '生成预览', failed: '重新生成', ready: '重新生成' } as const;
 const FIT_VIEW = { scale: previewScaleMin, pan: { x: 0, y: 0 } };
+const EMPTY_SIZE: PreviewSize = { width: 0, height: 0 };
 
 export function FilmPreview({ task, refresh, compact = false }: {
   task: Task; refresh?: () => unknown; compact?: boolean;
@@ -25,6 +26,7 @@ export function FilmPreview({ task, refresh, compact = false }: {
   const drag = useRef<{ pointerId: number; x: number; y: number; pan: PreviewPoint } | null>(null);
   const pinch = useRef<{ distance: number; mid: PreviewPoint; scale: number; pan: PreviewPoint } | null>(null);
   const lastPhase = useRef<string | undefined>(undefined);
+  const lastStatus = useRef<PreviewStatus | undefined>(undefined);
   const [version, setVersion] = useState(0);
   const [view, setView] = useState(FIT_VIEW);
   const [stageSize, setStageSize] = useState<PreviewSize>({ width: 0, height: 0 });
@@ -32,9 +34,20 @@ export function FilmPreview({ task, refresh, compact = false }: {
   const [imageLoading, setImageLoading] = useState(true);
   const [imageFailed, setImageFailed] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const status = useApi<PreviewStatus>(`${taskUrl(task.id)}/preview/status`,
+  const [tracking, setTracking] = useState(false);
+  // The film detail payload already carries the server-validated preview state,
+  // so a second status read is only needed while a job runs or the state is
+  // unknown. The compact task inspector stays a live view: a job may have been
+  // queued from another surface after its payload was read.
+  const pollsStatus = compact || tracking || task.preview_status === undefined
+    || previewPhase(task.preview_status) === 'running';
+  const statusUrl = `${taskUrl(task.id)}/preview/status`;
+  const status = useApi<PreviewStatus>(pollsStatus ? statusUrl : null,
     data => previewPhase(data?.status) === 'running' ? 1500 : false);
-  const current: PreviewStatus = status.data ?? {
+  // Stopping the poll must not blank the section back to the task payload's
+  // older snapshot: the last answered status keeps the finished job visible.
+  if (status.data) lastStatus.current = status.data;
+  const current: PreviewStatus = status.data ?? lastStatus.current ?? {
     status: task.preview_status, frames_done: task.frames_done, frames_total: task.frames_total,
     columns: task.preview_columns, error: task.preview_error, stage: task.preview_stage,
   };
@@ -48,9 +61,35 @@ export function FilmPreview({ task, refresh, compact = false }: {
       setImageFailed(false);
       setImageLoading(true);
       setVersion(value => value + 1);
-      void status.refetch();
+      // Invalidate rather than refetch: it reads the queued job state now when
+      // the status query is live, and the just-enabled query fetches on mount
+      // instead of serving its cached "missing" answer under staleTime.
+      setTracking(true);
+      void client.invalidateQueries({ queryKey: [statusUrl] });
     },
   });
+
+  // Stop polling once the tracked job settled. Only the query's own answer
+  // counts: the fallback status still describes the state before the click.
+  useEffect(() => {
+    if (!tracking || generate.isPending || !status.dataUpdatedAt) return;
+    // A cached answer from before the click still describes the old state.
+    if (status.dataUpdatedAt <= generate.submittedAt) return;
+    if (previewPhase(status.data?.status) !== 'running') setTracking(false);
+  }, [tracking, generate.isPending, status.data, status.dataUpdatedAt, generate.submittedAt]);
+
+  // Switching films must not keep the previous film's geometry, bitmap or job.
+  useEffect(() => {
+    lastPhase.current = undefined;
+    lastStatus.current = undefined;
+    setView(FIT_VIEW);
+    setNatural(EMPTY_SIZE);
+    setStageSize(EMPTY_SIZE);
+    setImageFailed(false);
+    setImageLoading(true);
+    setVersion(0);
+    setTracking(false);
+  }, [task.id]);
 
   // Polling is the only observable completion signal: refresh the task once,
   // then reload the image with a fresh cache key.
@@ -275,7 +314,9 @@ export function FilmPreview({ task, refresh, compact = false }: {
         onPointerDown={onPointerDown} onPointerMove={onPointerMove}
         onPointerUp={endPointer} onPointerCancel={endPointer} onDoubleClick={toggleZoom}>
         {imageLoading && <span className="film-preview-loading" role="status">正在加载预览…</span>}
-        <img src={imageUrl} alt={`${task.name || task.title || '影片'} 40 帧预览拼图`} draggable={false}
+        <img key={`${task.id}-${version}`} src={imageUrl} draggable={false}
+          loading="lazy" decoding="async" fetchPriority="low"
+          alt={`${task.name || task.title || '影片'} 40 帧预览拼图`}
           style={{
             ...(imageSize ?? {}),
             transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${scale})`,
