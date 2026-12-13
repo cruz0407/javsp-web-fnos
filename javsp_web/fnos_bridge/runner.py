@@ -128,18 +128,25 @@ def _log_lines(log: LogFn, message: str, level: str = "INFO") -> None:
     log(f"[{level}] {message}")
 
 
-def _video_candidates(directory: str, media_exts: list[str],
-                      entries: list[str]) -> list[tuple[str, bool]]:
-    """视频扩展名的候选及其是否真实文件；每个候选最多一次 stat，不额外查库或联网。"""
+def _video_candidates(media_exts: list[str],
+                      entries: list[tuple[str, bool, bool]]) -> list[tuple[str, bool]]:
+    """视频扩展名的候选及其是否真实文件；目录快照已给出文件类型，不再逐个 stat。"""
     extensions = {str(item).lower() for item in media_exts}
-    return [(name, os.path.isfile(os.path.join(directory, name)))
-            for name in entries if os.path.splitext(name)[1].lower() in extensions]
+    return [(name, True) for name, is_file, _ in entries
+            if is_file and os.path.splitext(name)[1].lower() in extensions]
 
 
 def collect_nfo_files(media_dirs: list[str], media_exts: list[str]) -> list[str]:
-    """Collect matched sidecars, including multiple movies in a flat folder."""
-    from ..scrape_status import nfo_for_video
+    """Collect matched sidecars, including multiple movies in a flat folder.
 
+    Mirrors ``nfo_for_video`` per directory but folds the reverse lookup into one
+    pass: exact stems are checked once, and the movie.nfo fallback only needs the
+    group of video keys, not a fresh full-file scan per video.
+    """
+    from ..scrape_status import VIDEO_EXTENSIONS
+    from ..scrape_status import movie_file_key
+
+    extensions = {str(item).lower() for item in media_exts}
     selected: set[str] = set()
     for root_dir in media_dirs:
         if not os.path.isdir(root_dir):
@@ -150,17 +157,38 @@ def collect_nfo_files(media_dirs: list[str], media_exts: list[str]) -> list[str]
             dirs[:] = [name for name in dirs if not name.startswith('.')]
             if os.path.basename(current).startswith('.'):
                 continue
-            nfos = [name for name in files if name.lower().endswith('.nfo')]
+            nfos = sorted((name for name in files if name.lower().endswith('.nfo')), key=str.casefold)
             if not nfos:
                 continue
-            entries = [Path(current) / name for name in files]
+            file_set = set(files)
+            video_names = [name for name in files if os.path.splitext(name)[1].lower() in VIDEO_EXTENSIONS]
+            video_keys = {movie_file_key(name) for name in video_names}
+            extra_keys: dict[str, set] = {}
+            movie_nfo = next((name for name in nfos if name.casefold() == 'movie.nfo'), nfos[0])
+            by_stem = {}
+            for name in nfos:
+                by_stem.setdefault(os.path.splitext(name)[0].casefold(), name)
             matches = set()
-            for entry in entries:
-                if entry.suffix.lower() not in media_exts:
+            for name in files:
+                suffix = os.path.splitext(name)[1].lower()
+                if suffix not in extensions:
                     continue
-                nfo = nfo_for_video(entry, entries)
-                if nfo:
-                    matches.add(str(nfo))
+                exact_name = os.path.splitext(name)[0] + '.nfo'
+                if exact_name in file_set or os.path.isfile(os.path.join(current, exact_name)):
+                    matches.add(os.path.join(current, exact_name))
+                    continue
+                fallback = by_stem.get(os.path.splitext(name)[0].casefold())
+                if fallback is None:
+                    keys = video_keys
+                    if suffix not in VIDEO_EXTENSIONS:
+                        if suffix not in extra_keys:
+                            extra_keys[suffix] = {movie_file_key(other) for other in files
+                                                  if os.path.splitext(other)[1].lower() == suffix}
+                        keys = video_keys | extra_keys[suffix]
+                    if len(keys) == 1:
+                        fallback = movie_nfo
+                if fallback:
+                    matches.add(os.path.join(current, fallback))
             # Keep ambiguous/unmatched NFOs visible as skipped results.
             selected.update(matches or {os.path.join(current, name) for name in nfos})
     return sorted(selected)
@@ -183,17 +211,22 @@ def _inside_root(path: str, roots: list[str]) -> bool:
     return False
 
 
-def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: BridgeSettings | None = None, log: LogFn | None = None) -> tuple[str, str, str, str]:
+def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: BridgeSettings | None = None,
+               log: LogFn | None = None, cache: dict | None = None) -> tuple[str, str, str, str]:
     meta = nfo_parser.parse(nfo_path)
     if not meta:
         return "解析失败", "NFO 解析失败", "", ""
 
     directory = os.path.dirname(nfo_path)
     base_name = os.path.splitext(os.path.basename(nfo_path))[0]
-    # One directory read serves the video match, the mixed-folder test and the artwork lookup.
-    entries = os.listdir(directory)
-    names = frozenset(entries)
-    candidates = _video_candidates(directory, media_exts, entries)
+    # One directory snapshot serves the video match, the mixed-folder test and the artwork lookup.
+    entries = sync_state.directory_entries(directory, cache)
+    if entries is None:
+        entries = [(name, os.path.isfile(os.path.join(directory, name)),
+                    os.path.isdir(os.path.join(directory, name)))
+                   for name in os.listdir(directory)]
+    names = frozenset(name for name, _, _ in entries)
+    candidates = _video_candidates(media_exts, entries)
     match = match_video(base_name, candidates)
     videos = [os.path.join(directory, name) for name in match.videos]
     mixed = folder_mixed(candidates)
@@ -264,7 +297,7 @@ def _candidates(settings: BridgeSettings, mode: str, scope: str, paths, log: Log
 
     if scope == "batch":
         if paths:
-            rows = sync_state.for_paths(paths, extensions, "scrape-batch")
+            rows = sync_state.for_paths(paths, extensions, "scrape-batch", signatures)
         else:
             rows = [{**row, "video_path": row.get("video_path", "")} for row in sync_state.pending_entries()]
         known = {row["key"]: row for row in sync_state.entries()}
@@ -644,7 +677,7 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
                     summary["results"].append({"name": name, "status": "跳过", "detail": detail})
                 continue
             try:
-                status, detail, video, item_guid = handle_nfo(db, nfo_path, extensions, settings, log)
+                status, detail, video, item_guid = handle_nfo(db, nfo_path, extensions, settings, log, signatures)
             except Exception as exc:  # noqa: BLE001
                 summary["failed"] += 1
                 if overview_backfill:
