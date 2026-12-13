@@ -19,6 +19,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '../frontend/node_
 const base = (process.env.ACCEPTANCE_URL || 'http://127.0.0.1:8090').replace(/\/$/, '');
 const shots = process.env.ACCEPTANCE_SHOTS;
 
+const socketLog = [];
 const admin = { username: 'accept-admin', password: 'accept-pass' };
 const operator = { username: 'accept-operator', password: 'accept-pass' };
 
@@ -145,9 +146,18 @@ async function sampleCenter(frame) {
 
 async function clickDesktopCenter(frame) {
   const canvas = frame.locator('canvas');
-  const box = await canvas.boundingBox();
-  assert.ok(box && box.width > 50 && box.height > 50, 'noVNC canvas is visible');
-  await canvas.click({ position: { x: box.width / 2, y: box.height / 2 } });
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const box = await canvas.boundingBox().catch(() => null);
+    if (box && box.width > 50 && box.height > 50) {
+      await canvas.click({ position: { x: box.width / 2, y: box.height / 2 } });
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  const body = await frame.locator('body').evaluate(element => ({
+    text: element.innerText.slice(0, 800), html: element.innerHTML.slice(0, 1000),
+  })).catch(reason => ({ error: String(reason) }));
+  throw Error(`noVNC canvas stayed empty: ${JSON.stringify(body)}`);
 }
 
 async function solveChallenge(page, frame, snapshotName) {
@@ -170,6 +180,13 @@ async function main() {
     const page = await context.newPage();
     const pageErrors = [];
     page.on('pageerror', error => pageErrors.push(error));
+    page.on('websocket', socket => {
+      const entry = { url: socket.url(), frames: 0, closed: false, error: '' };
+      socketLog.push(entry);
+      socket.on('framereceived', () => { entry.frames += 1; });
+      socket.on('close', () => { entry.closed = true; });
+      socket.on('socketerror', error => { entry.error = String(error); });
+    });
     await session(page);
     await openApp(page);
 
@@ -378,4 +395,8 @@ async function main() {
   }
 }
 
-main().catch(error => { console.error(error); process.exit(1); });
+main().catch(error => {
+  console.error(error);
+  console.error('websockets:', JSON.stringify(socketLog));
+  process.exit(1);
+});

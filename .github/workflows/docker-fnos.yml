@@ -156,6 +156,7 @@ jobs:
             -v "$PWD/tests:/app/tests:ro" --entrypoint sh "$IMAGE" -ec '
               export DISPLAY=:99 JAVSP_GOOGLE_BROWSER_VNC=1 JAVSP_WEB_PORT=8090
               Xvfb :99 -screen 0 1440x900x24 -ac +extension GLX +render -noreset &
+              sleep 2
               x11vnc -display :99 -localhost -forever -shared -nopw -rfbport 5900 &
               exec python /app/tests/manual_acceptance_app.py --port 8090 --host 0.0.0.0
             '
