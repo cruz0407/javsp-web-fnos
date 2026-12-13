@@ -1,0 +1,98 @@
+name: Docker image audit (fnos bridge, route F)
+
+# Measurement run for the image-size work: same platform as the release build,
+# builds the image, exports the OCI layout for exact compressed layer sizes, probes
+# the running image, and rebuilds after a source-only edit. Nothing is pushed to a
+# registry and no release tag is touched.
+
+on:
+  push:
+    branches: [perf/nasv2-F-image]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - requirements.txt
+      - scripts/image_audit.py
+      - scripts/image_audit_probe.sh
+      - .github/workflows/docker-image-audit.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-audit-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [release, release-nobrowser]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Report disk before build
+        run: df -h / | tail -1
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build, measure and probe ${{ matrix.target }}
+        env:
+          TARGET: ${{ matrix.target }}
+          LABEL: ${{ github.sha }}
+        run: |
+          if ! grep -q "^FROM javsp AS ${TARGET}\$" Dockerfile; then
+            echo "target ${TARGET} is not defined in this Dockerfile - skipping" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          mkdir -p out
+          python3 scripts/image_audit.py build \
+            --target "$TARGET" \
+            --label "$LABEL" \
+            --out "out/${TARGET}.json" \
+            --strict
+
+      - name: Publish sizes to the run summary
+        if: always()
+        run: |
+          for file in out/*.json; do
+            [ -f "$file" ] || continue
+            python3 - "$file" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          oci = data.get('oci', {})
+          image = data['image']
+          inc = data.get('incremental', {})
+          print(f"### `{data['target']}` @ `{data['commit'][:12]}`")
+          print()
+          print('| metric | value |')
+          print('| --- | --- |')
+          print(f"| uncompressed image | {image['uncompressed_bytes']/1e6:.1f} MB |")
+          print(f"| layers | {image['layer_count']} |")
+          if 'compressed_total' in oci:
+              print(f"| compressed OCI sum | {oci['compressed_total']/1e6:.1f} MB |")
+          print(f"| full build | {data['build']['first_build_seconds']:.0f} s |")
+          if inc:
+              print(f"| source-only rebuild | {inc['build_seconds']:.0f} s, +{inc.get('new_layer_compressed_bytes',0)/1e6:.2f} MB, {inc['shared_layer_count']} shared layers |")
+          print(f"| build context | {data['context']['bytes']/1e6:.1f} MB / {data['context']['files']} files |")
+          failed = data['verification']['required_failed']
+          print(f"| required checks | {'PASS' if not failed else 'FAIL: ' + '; '.join(failed)} |")
+          print()
+          print('| layer | compressed | instruction |')
+          print('| --- | --- | --- |')
+          for i, layer in enumerate(oci.get('layers', [])):
+              print(f"| {i} | {layer['compressed_bytes']/1e6:.2f} MB | {layer.get('created_by','')[:150].replace('|','\\|')} |")
+          PY
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: image-audit-${{ github.sha }}-${{ matrix.target }}
+          path: out/
+          retention-days: 14
+          if-no-files-found: ignore

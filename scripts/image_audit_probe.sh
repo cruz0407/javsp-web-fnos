@@ -1,0 +1,166 @@
+#!/bin/sh
+# Runs *inside* the built image and prints machine-readable measurements and
+# functional checks for the image audit. Every line is one record:
+#   #DIR <bytes> <path>      directory size
+#   #PKG <installed_kb> <pkg> <version>
+#   #SP <bytes> <path>       site-packages entry size
+#   #CHECK <name> <ok|fail> <detail>
+#   #FONT <bytes> <path>
+#   #LIST <name> <count> <detail>
+# Collected by scripts/image_audit.py; never mutates the image.
+
+set -u
+
+du_bytes() {
+    du -sbx "$1" 2>/dev/null | cut -f1
+}
+
+printf '#CHECK os_release ok %s\n' "$( (. /etc/os-release 2>/dev/null && printf '%s %s' "$ID" "$VERSION_ID") || echo unknown)"
+printf '#CHECK python ok %s\n' "$(python -V 2>&1)"
+printf '#CHECK entrypoint_present %s %s\n' \
+    "$([ -x /app/docker-entrypoint.sh ] && echo ok || echo fail)" \
+    "$(ls -l /app/docker-entrypoint.sh 2>/dev/null | awk '{print $1}')"
+
+printf '#DIR %s /\n' "$(du_bytes /)"
+for dir in /usr/lib/chromium /usr/local/lib/python3.12 /usr/local/lib/python3.12/site-packages \
+           /app /app/vendor/JavSP /app/javsp_web /app/scripts /app/extension \
+           /usr/share/fonts /usr/share/doc /usr/share/man /usr/share/locale \
+           /usr/share/zoneinfo /usr/share/novnc /usr/lib/x86_64-linux-gnu/dri \
+           /usr/local/lib/python3.12/ensurepip /var/lib/dpkg /usr/share/common-licenses; do
+    size=$(du_bytes "$dir")
+    [ -n "$size" ] && printf '#DIR %s %s\n' "$size" "$dir"
+done
+
+# dpkg footprint of what apt actually installed.
+if command -v dpkg-query >/dev/null 2>&1; then
+    dpkg-query -W -f '${Installed-Size}\t${Package}\t${Version}\n' 2>/dev/null \
+        | awk -F'\t' '$1 ~ /^[0-9]+$/ {printf "#PKG %s %s %s\n", $1, $2, $3}'
+fi
+
+# Python dependency footprint.
+for entry in /usr/local/lib/python3.12/site-packages/*; do
+    [ -e "$entry" ] || continue
+    size=$(du -sb "$entry" 2>/dev/null | cut -f1)
+    [ -n "$size" ] && printf '#SP %s %s\n' "$size" "$entry"
+done
+
+# Selenium ships drivers for platforms this image never runs.
+printf '#CHECK pip_check %s %s\n' \
+    "$(python -m pip check >/dev/null 2>&1 && echo ok || echo fail)" \
+    "$(python -m pip check 2>&1 | head -3 | tr '\n' ';')"
+for plat in macos windows linux-arm64; do
+    dir="/usr/local/lib/python3.12/site-packages/selenium/webdriver/common/$plat"
+    if [ -d "$dir" ]; then
+        printf '#LIST selenium_%s present %s\n' "$plat" "$(du_bytes "$dir")"
+    else
+        printf '#LIST selenium_%s absent 0\n' "$plat"
+    fi
+done
+
+# Dead weight that must not leak into the runtime image.
+for path in /app/tests /app/docs /app/requirements-dev.txt /app/vendor/JavSP/image/JavSP.svg \
+            /app/vendor/JavSP/unittest /app/vendor/JavSP/docker /app/vendor/JavSP/.github \
+            /app/Dockerfile /usr/lib/chromium/libVkLayer_khronos_validation.so; do
+    if [ -e "$path" ]; then
+        printf '#LIST leak_present %s %s\n' "$path" "$(du_bytes "$path")"
+    else
+        printf '#LIST leak_absent %s 0\n' "$path"
+    fi
+done
+printf '#LIST pycache %s %s\n' "$(find /app -name '__pycache__' -type d 2>/dev/null | wc -l)" \
+    "$(find /app -name '*.pyc' -type f 2>/dev/null | wc -l)"
+
+# Fonts: what a Chinese UI actually resolves, and whether both weights render.
+if command -v fc-match >/dev/null 2>&1; then
+    for f in /usr/share/fonts/opentype/noto/*.ttc; do
+        [ -f "$f" ] && printf '#FONT %s %s\n' "$(stat -c %s "$f" 2>/dev/null)" "$f"
+    done
+    printf '#LIST zh_fonts %s %s\n' "$(fc-list :lang=zh 2>/dev/null | wc -l)" \
+        "$(fc-match -f '%{file}' 'sans-serif:lang=zh-cn' 2>/dev/null)"
+    python - <<'PY'
+import subprocess
+from PIL import Image, ImageDraw, ImageFont
+
+def resolve(spec):
+    out = subprocess.run(['fc-match', '-f', '%{file}', spec], capture_output=True, text=True)
+    return out.stdout.strip()
+
+for weight, spec in (('regular', 'sans-serif:lang=zh-cn'),
+                     ('bold', 'sans-serif:bold:lang=zh-cn')):
+    font_path = resolve(spec)
+    try:
+        font = ImageFont.truetype(font_path, 24)
+        img = Image.new('L', (240, 44), 255)
+        ImageDraw.Draw(img).text((2, 2), '中文字幕测试', font=font, fill=0)
+        box = img.getbbox()
+        ink = sum(1 for pixel in img.getdata() if pixel < 128)
+        ok = 'ok' if box and ink > 200 else 'fail'
+        print('#CHECK cjk_%s %s %s ink=%d' % (weight, ok, font_path, ink))
+    except Exception as exc:  # noqa: BLE001 - report, never crash the probe
+        print('#CHECK cjk_%s fail %s' % (weight, exc))
+PY
+else
+    printf '#CHECK fc_match fail fc-match missing\n'
+fi
+
+# HTTPS with the image trust store.
+python - <<'PY'
+import os
+import ssl
+import urllib.request
+try:
+    ctx = ssl.create_default_context()
+    with urllib.request.urlopen('https://api.github.com/zen', timeout=30, context=ctx) as resp:
+        resp.read(1)
+    print('#CHECK https ok %s' % os.environ.get('REQUESTS_CA_BUNDLE', 'default-store'))
+except Exception as exc:  # noqa: BLE001
+    print('#CHECK https fail %s' % exc)
+PY
+
+# Browser, driver, FFmpeg, VAAPI driver.
+if command -v chromium >/dev/null 2>&1; then
+    printf '#CHECK chromium %s %s\n' ok "$(chromium --version 2>&1)"
+    printf '#CHECK chromium_headless %s %s\n' \
+        "$(timeout 60 chromium --headless=new --no-sandbox --disable-dev-shm-usage --dump-dom about:blank 2>/dev/null | grep -q '<html' && echo ok || echo fail)" ''
+else
+    printf '#CHECK chromium fail missing\n'
+fi
+if command -v chromedriver >/dev/null 2>&1; then
+    printf '#CHECK chromedriver ok %s\n' "$(chromedriver --version 2>&1 | head -1)"
+else
+    printf '#CHECK chromedriver fail missing\n'
+fi
+if command -v ffmpeg >/dev/null 2>&1; then
+    printf '#CHECK ffmpeg ok %s\n' "$(ffmpeg -version 2>/dev/null | head -1)"
+    printf '#CHECK ffmpeg_hwaccels %s %s\n' \
+        "$(ffmpeg -hide_banner -hwaccels 2>/dev/null | grep -q vaapi && echo ok || echo fail)" \
+        "$(ffmpeg -hide_banner -hwaccels 2>/dev/null | tr '\n' ',')"
+else
+    printf '#CHECK ffmpeg fail missing\n'
+fi
+for drv in /usr/lib/x86_64-linux-gnu/dri/iHD_drv_video.so /usr/lib/x86_64-linux-gnu/dri/i965_drv_video.so; do
+    printf '#CHECK %s %s %s\n' "$(basename "$drv" .so)" \
+        "$([ -e "$drv" ] && echo ok || echo fail)" "$(stat -c %s "$drv" 2>/dev/null || echo 0)"
+done
+
+# Runtime surfaces: extension package, Sakura sidecar runtime, static web bundle.
+printf '#CHECK extension_manifest %s %s\n' \
+    "$([ -s /app/extension/manifest.json ] && echo ok || echo fail)" \
+    "$(stat -c %s /app/extension/manifest.json 2>/dev/null || echo 0)"
+printf '#LIST next_assets %s %s\n' \
+    "$(find /app/javsp_web/web/assets/next -type f 2>/dev/null | wc -l)" \
+    "$(du_bytes /app/javsp_web/web/assets/next)"
+if [ -x /opt/sakura/bin/python3.10 ]; then
+    printf '#CHECK sakura_python ok %s\n' "$(/opt/sakura/bin/python3.10 -V 2>&1)"
+    printf '#CHECK sakura_imports %s %s\n' \
+        "$(/opt/sakura/bin/python3.10 -c 'import pydantic, httpx, loguru; print("ok")' 2>&1 | tail -1)" \
+        "$(/opt/sakura/bin/python3.10 -c 'import pydantic; print(pydantic.VERSION)' 2>&1)"
+else
+    printf '#CHECK sakura_python absent not-in-target\n'
+fi
+printf '#CHECK sakura_plugin_assets %s %s\n' \
+    "$(ls /app/javsp_web/sakura_*.py >/dev/null 2>&1 && echo ok || echo fail)" \
+    "$(ls /app/javsp_web/sakura_*.py 2>/dev/null | wc -l)"
+printf '#CHECK vendor_config %s %s\n' \
+    "$([ -s /app/vendor/JavSP/config.yml ] && echo ok || echo fail)" \
+    "$(stat -c %s /app/vendor/JavSP/config.yml 2>/dev/null || echo 0)"
