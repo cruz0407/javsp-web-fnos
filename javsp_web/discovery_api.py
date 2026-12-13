@@ -1,4 +1,5 @@
 """Authenticated next-workspace discovery and subscription endpoints."""
+from datetime import datetime
 import hashlib
 import re
 import secrets
@@ -693,6 +694,51 @@ def _attach_verification(chart):
     return chart
 
 
+# A manual browser reports failures as text. Keep login, empty, timeout,
+# permission and cancellation distinct instead of collapsing every restore
+# error into one opaque "verification failed" state.
+_VERIFICATION_FAILURES = (
+    ('cancelled', 'cancelled', ('取消',)),
+    ('expired', 'timeout', ('超时',)),
+    ('expired', 'expired', ('过期', '失效', '不存在')),
+    ('failed', 'login', ('登录',)),
+    ('failed', 'empty', ('空页面', '空白', '没有内容')),
+    ('failed', 'permission', ('权限', '订阅', '付费')),
+    ('failed', 'redirect', ('跳转', '其他网站')),
+)
+
+
+def _verification_failure(message):
+    text = str(message or '')
+    for state, code, words in _VERIFICATION_FAILURES:
+        if any(word in text for word in words):
+            return state, code
+    return 'failed', 'verify_failed'
+
+
+def _supersede_verifications(source, period, chart):
+    """A newer normal page wins over a waiting manual verification."""
+    if not source or not period or chart.get('stale') or chart.get('error'):
+        return
+    try:
+        fetched = datetime.fromisoformat(str(chart.get('fetched_at') or '')).timestamp()
+    except ValueError:
+        return
+    with _ranking_verification_lock:
+        records = [record for record in _ranking_verifications.values()
+                   if record['source'] == source and record['period'] == period
+                   and record['state'] not in _RANKING_VERIFICATION_TERMINAL
+                   and record.get('started_clock', 0) < fetched]
+    for record in records:
+        record['cancel'].set()
+        if record['session_id']:
+            try:
+                manual_manager.cancel(record['session_id'])
+            except Exception:
+                pass
+        _finish_verification(record, 'done')
+
+
 def _verification_public(record):
     return {'id': record['id'], 'state': record['state'], 'source': record['source'],
             'period': record['period'], 'host': record['host'], 'session_id': record['session_id'],
@@ -711,50 +757,76 @@ def _finish_verification(record, state, error='', error_code=''):
         pass
 
 
-def _run_verification(record):
-    deadline = time.monotonic() + RANKING_VERIFICATION_TTL + 20
-    while time.monotonic() < deadline:
-        if record['cancel'].is_set():
-            _finish_verification(record, 'cancelled', '人工验证已取消', 'cancelled')
+def _complete_verification(record, payload):
+    """Import the verified page once unless a newer normal read already won."""
+    with _ranking_verification_lock:
+        if record['state'] in _RANKING_VERIFICATION_TERMINAL:
             return
-        try:
-            for session in manual_manager.status():
-                if session.get('scope') == record['scope']:
-                    with _ranking_verification_lock:
-                        record['session_id'] = session.get('id') or record['session_id']
-                        if record['state'] == 'starting':
-                            record['state'] = 'waiting'
-                    break
-        except Exception:
-            pass
-        try:
-            result = manual_manager.result(record['token'], record['job_id'])
-        except ValueError as exc:
-            state = 'expired' if '过期' in str(exc) else 'failed'
-            _finish_verification(record, state, str(exc), state)
-            return
-        state = result.get('state')
-        if state == 'done':
-            payload = result.get('result') or {}
+        newest = rankings.stored_timestamp(record['source'], record['period'])
+        if newest is not None and newest > record.get('started_clock', 0):
+            record.update(state='done', error='', error_code='')
+        else:
             try:
                 rankings.import_verified(record['source'], record['period'], payload.get('response', ''),
                                          url=payload.get('url', ''), page=1)
             except SourceError as exc:
-                _finish_verification(record, 'failed', str(exc), exc.code or 'verify_failed')
+                record.update(state='failed', error=str(exc), error_code=exc.code or 'verify_failed')
             except RankingSelectionError as exc:
-                _finish_verification(record, 'failed', str(exc), 'unsupported')
+                record.update(state='failed', error=str(exc), error_code='unsupported')
+            except Exception:
+                record.update(state='failed', error='人工验证页面写入失败，请重试', error_code='verify_failed')
             else:
-                _finish_verification(record, 'done')
-            return
-        if state == 'error':
-            _finish_verification(record, 'failed', str(result.get('error') or '人工验证失败'),
-                                 'verify_failed')
-            return
+                record.update(state='done', error='', error_code='')
+    try:
+        manual_manager.close_scope(record['scope'])
+    except Exception:
+        pass
+
+
+def _run_verification(record):
+    try:
+        deadline = time.monotonic() + RANKING_VERIFICATION_TTL + 20
+        while time.monotonic() < deadline:
+            if record['cancel'].is_set():
+                _finish_verification(record, 'cancelled', '人工验证已取消', 'cancelled')
+                return
+            try:
+                for session in manual_manager.status():
+                    if session.get('scope') == record['scope']:
+                        with _ranking_verification_lock:
+                            record['session_id'] = session.get('id') or record['session_id']
+                            if record['state'] == 'starting':
+                                record['state'] = 'waiting'
+                        break
+            except Exception:
+                pass
+            try:
+                result = manual_manager.result(record['token'], record['job_id'])
+            except ValueError as exc:
+                state, code = _verification_failure(str(exc))
+                _finish_verification(record, state, str(exc), code)
+                return
+            state = result.get('state')
+            if state == 'done':
+                _complete_verification(record, result.get('result') or {})
+                return
+            if state == 'error':
+                message = str(result.get('error') or '人工验证失败')
+                state, code = _verification_failure(message)
+                _finish_verification(record, state, message, code)
+                return
+            with _ranking_verification_lock:
+                if record['state'] in ('starting', 'waiting'):
+                    record['state'] = 'verifying' if record['session_id'] else 'waiting'
+            time.sleep(.4)
+        _finish_verification(record, 'expired', '人工验证等待超时', 'timeout')
+    except Exception:
+        _finish_verification(record, 'failed', '人工验证恢复失败，请重试', 'verify_failed')
+    finally:
         with _ranking_verification_lock:
-            if record['state'] in ('starting', 'waiting'):
-                record['state'] = 'verifying' if record['session_id'] else 'waiting'
-        time.sleep(.4)
-    _finish_verification(record, 'expired', '人工验证等待超时', 'expired')
+            finished = record['state'] in _RANKING_VERIFICATION_TERMINAL
+        if not finished:
+            _finish_verification(record, 'failed', '人工验证未完成，请重试', 'verify_failed')
 
 
 @router.post('/api/discovery/rankings/verification', status_code=202,
@@ -765,33 +837,45 @@ def start_ranking_verification(body: RankingVerificationBody):
     url = ranking_page_url(body.source, body.period)
     if not url:
         raise HTTPException(422, '该来源没有可验证的榜单地址')
+    host = urlsplit(url).hostname or ''
+    now = time.time()
+    record = {'id': secrets.token_urlsafe(12), 'source': body.source, 'period': body.period,
+              'url': url, 'host': host, 'scope': '', 'token': '', 'job_id': '',
+              'session_id': '', 'state': 'starting', 'error': '', 'error_code': '',
+              'created_at': now, 'started_clock': rankings.clock(),
+              'expires_at': now + RANKING_VERIFICATION_TTL, 'cancel': threading.Event()}
+    # Reserve the source/period before touching the browser so two concurrent
+    # starts cannot open two desktops for the same board.
     with _ranking_verification_lock:
         shared = next((value for value in _ranking_verifications.values()
                        if value['source'] == body.source and value['period'] == body.period
                        and value['state'] not in _RANKING_VERIFICATION_TERMINAL), None)
-    if shared is not None:
-        return _verification_public(shared)
-    host = urlsplit(url).hostname or ''
-    cookies, _ = _cookiecloud_cookies(url)
-    scope = 'discovery:' + secrets.token_urlsafe(18)
-    env = manual_manager.register_scope(scope, RANKING_VERIFICATION_TTL)
-    token = env['JAVSP_MANUAL_BROWSER_TOKEN']
-    try:
-        job = manual_manager.start(token, url, RANKING_VERIFICATION_TTL, cookies, '')
-    except ValueError as exc:
-        manual_manager.close_scope(scope)
-        raise HTTPException(409, str(exc)) from None
-    record = {'id': secrets.token_urlsafe(12), 'source': body.source, 'period': body.period,
-              'url': url, 'host': host, 'scope': scope, 'token': token, 'job_id': job['job_id'],
-              'session_id': '', 'state': 'starting', 'error': '', 'error_code': '',
-              'expires_at': time.time() + RANKING_VERIFICATION_TTL, 'cancel': threading.Event()}
-    with _ranking_verification_lock:
-        cutoff = time.time() - 3600
+        if shared is not None:
+            return _verification_public(shared)
+        cutoff = now - 3600
         for key in [key for key, value in _ranking_verifications.items()
                     if value['state'] in _RANKING_VERIFICATION_TERMINAL
                     and value['expires_at'] < cutoff]:
             _ranking_verifications.pop(key, None)
         _ranking_verifications[record['id']] = record
+    scope = ''
+    try:
+        cookies, _ = _cookiecloud_cookies(url)
+        scope = 'discovery:' + secrets.token_urlsafe(18)
+        env = manual_manager.register_scope(scope, RANKING_VERIFICATION_TTL)
+        token = env['JAVSP_MANUAL_BROWSER_TOKEN']
+        job = manual_manager.start(token, url, RANKING_VERIFICATION_TTL, cookies, '')
+    except Exception as exc:
+        with _ranking_verification_lock:
+            _ranking_verifications.pop(record['id'], None)
+        if scope:
+            try:
+                manual_manager.close_scope(scope)
+            except Exception:
+                pass
+        raise HTTPException(409, str(exc) or '人工验证浏览器无法启动') from None
+    with _ranking_verification_lock:
+        record.update(scope=scope, token=token, job_id=job['job_id'])
     threading.Thread(target=_run_verification, args=(record,), daemon=True).start()
     return _verification_public(record)
 
@@ -811,8 +895,10 @@ def ranking_verification(verification_id: str):
 def cancel_ranking_verification(verification_id: str):
     with _ranking_verification_lock:
         record = _ranking_verifications.get(verification_id)
-    if not record:
-        raise HTTPException(404, '人工验证请求不存在或已清理')
+        if not record:
+            raise HTTPException(404, '人工验证请求不存在或已清理')
+        if record['state'] in _RANKING_VERIFICATION_TERMINAL:
+            return _verification_public(record)
     record['cancel'].set()
     if record['session_id']:
         manual_manager.cancel(record['session_id'])
@@ -832,9 +918,10 @@ def ranking(source: str = Query(default='javdb', max_length=200),
             resolved = period or (rankings.source_periods(source) or ('',))[0]
             chart = {'source': source, 'period': resolved, 'source_url': rankings.chart_url(source, resolved),
                      'error': str(exc), 'error_code': 'challenge', 'stale': False, 'fetched_at': None,
-                     'failed_at': None, 'items': [], 'is_complete': False}
+                     'failed_at': utc_time(time.time()), 'items': [], 'is_complete': False}
             return _attach_verification(chart)
         raise HTTPException(502, str(exc)) from exc
+    _supersede_verifications(chart.get('source', ''), chart.get('period', ''), chart)
     owned = inventory()
     chart = _attach_verification(chart)
     return {**chart, 'items': [owned.mark(item) for item in chart['items']]}
@@ -870,7 +957,9 @@ def discover(source: str = Query(default='javdb', max_length=200),
             period = (rankings.source_periods(source) or ('',))[0]
         chart = {'source': source, 'period': period, 'source_url': rankings.chart_url(source, period),
                  'error': str(exc), 'error_code': getattr(exc, 'code', ''), 'stale': False,
-                 'fetched_at': None, 'failed_at': None, 'items': []}
+                 'fetched_at': None, 'failed_at': utc_time(time.time()), 'items': []}
+    else:
+        _supersede_verifications(chart.get('source', ''), chart.get('period', ''), chart)
     chart = _attach_verification(chart)
     board = {**chart, 'items': section(chart['items'])}
     return {'local': local, 'subscriptions': releases, 'ranking': board,
