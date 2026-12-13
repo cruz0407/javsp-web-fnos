@@ -227,3 +227,28 @@ G（内核加载）与 #161 的 `browser_manager`/`vnc_proxy` 改动范围重叠
 未隔离的加载顺序与 VNC 代理行为变化。本分支不包含 G，也未包含 #161；G 需在独立
 工作树/分支上单独验证后再决定。当前候选的浏览器能力仍来自基线
 `browser_manager`/`vnc_proxy` 与 F 的镜像内容。
+
+## 8. 附录：本次全量运行的 42 条实时外站失败
+
+全部为 `vendor/JavSP/unittest/test_crawlers.py` 参数化用例，逐条如下：
+
+```
+[012717_472: airav]      [080719-976: airav]      [082713-417: airav]
+[082713-417: javbus]     [082713-417: javdb]      [130614-KEIKO: javbus]
+[130614-KEIKO: javdb]    [145dmn000007: fanza]    [1stars931r: fanza]
+[300MIUM-1001: avwiki]   [ABP-647: airav]         [AGEMIX-175: javbus]
+[AGEMIX-175: javdb]      [CND-037: airav]         [FC2-1899973: javmenu]
+[FC2-2735981: javdb]     [FC2-2764073: javmenu]   [FC2-3189680: javdb]
+[FC2-718323: fc2]        [FC2-718323: javmenu]    [FC2-985469: javdb]
+[GANA-2156: javbus]      [GETCHU-4016932: dl_getchu] [GYUTTO-266923: gyutto]
+[ION-020: javdb]         [IPX-177: airav]         [IPX-177: javbus]
+[IPX-177: javdb]         [IPX-177: javmenu]       [IPZ-037: javbus]
+[KING-048: javbus]       [MTF-020: javbus]        [NANP-030: javbus]
+[RED-096: airav]         [SKYHD-012: airav]       [SQTE-148: airav]
+[SQTE-148: javbus]       [SSIS-698: avwiki]       [STAR-299: airav]
+[STAR-676: javbus]       [STARS-256: javdb]       [sqte00300: fanza]
+```
+
+按站点计数：javbus 11、airav 10、javdb 9、javmenu 4、fanza 3、avwiki 2、
+gyutto 1、fc2 1、dl_getchu 1。失败原因为外站 HTTP 5xx/空文档/TLS/连接中断与
+期望值变化；同一次运行中没有落在 `tests/` 或本次改动模块的失败。
