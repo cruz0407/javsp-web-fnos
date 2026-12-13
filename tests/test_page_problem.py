@@ -99,6 +99,20 @@ class PageProblemHtmlTests(unittest.TestCase):
         loading = '<html><title>Loading…</title><body><div class="skeleton"></div></body></html>'
         self.assertEqual(page_problem(URL, loading), '')
 
+    def test_localized_challenge_document_is_still_a_challenge(self):
+        # f101w serves the same interstitial with a Chinese title, so title
+        # text cannot be the only signal; the document markers must decide.
+        localized = ('<html><head><title>请稍候…</title></head><body>'
+                     '<script>window._cf_chl_opt={cvId:"3"};</script>'
+                     '<div id="challenge-stage">正在验证…</div></body></html>')
+        self.assertEqual(page_problem('https://www.f101w.com/cn/vl_bestrated.php?mode=1&page=1', localized),
+                         'challenge')
+        normal = ('<html><head><title>Daily censored movies ranking</title>'
+                  '<script>var u="/cdn-cgi/challenge-platform/scripts/jsd/main.js";'
+                  'document.head.appendChild(document.createElement("script")).src=u;</script>'
+                  '</head><body><h3 class="main-title">Rankings</h3></body></html>')
+        self.assertEqual(page_problem('https://javdb.com/rankings/movies', normal), '')
+
     def test_login_paths_still_require_interaction(self):
         for path in ('/login', '/signin', '/sign_in', '/users/sign_in', '/doc/driver-verify', '/pay', '/subscribe'):
             with self.subTest(path):

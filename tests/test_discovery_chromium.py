@@ -33,6 +33,11 @@ CHALLENGE = ('<html><head><title>Just a moment...</title>'
              '<div id="challenge-stage">Checking your browser</div></body></html>')
 LOCKED = ('<html><head><title>Just a moment...</title></head><body>'
           '<div id="challenge-stage">Checking your browser</div></body></html>')
+# A challenge that still exposes a real control keeps the session `waiting`
+# (route A: only visible interaction counts); a bare spinner is stalled.
+INTERACTIVE = ('<html><head><title>Just a moment...</title></head><body>'
+               '<div id="challenge-stage">Checking your browser</div>'
+               '<button type="button" id="verify">Verify</button></body></html>')
 LOGIN = ('<html><head><title>Sign in</title></head><body>'
          '<form><input type="password" name="password"></form></body></html>')
 # A real board can carry a collapsed login modal; the board itself is already
@@ -64,6 +69,8 @@ class Site:
                     body = CHALLENGE if site.challenge_left > 0 else board(movie('ABC-001', 'First', 'first'))
                 elif path == '/locked':
                     body = LOCKED
+                elif path == '/interactive':
+                    body = INTERACTIVE
                 elif path == '/login':
                     body = LOGIN
                 elif path == '/displayed':
@@ -168,7 +175,7 @@ class ChromiumVerificationTest(unittest.TestCase):
         self.assertEqual(browser_manager.page_problem('https://javdb.com/', board()), '')
 
     def test_cancelling_releases_the_visible_session(self):
-        job = self.start('/locked', timeout=15)
+        job = self.start('/interactive', timeout=15)
         deadline = time.monotonic() + 15
         sessions = []
         while time.monotonic() < deadline:
