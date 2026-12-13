@@ -306,7 +306,9 @@ async function main() {
       const firstPixel = await sampleCenter(firstFrame);
 
       // A second waiting session is queued behind the one browser. Selecting it
-      // must not attach a second desktop or show the first session's screen.
+      // must not attach a second desktop or show the first session's screen; the
+      // panel falls back to the queued hint and drops the previous viewer, while
+      // the waiting session keeps its place and the single browser.
       const secondId = await copyTask(page, 'ABCD-123', 'challengefix', 120);
       const queued = await waitSession(page, row => row.scope === secondId, 'queued second session');
       assert.notEqual(queued.status, 'waiting', 'one browser serves one waiting session');
@@ -316,7 +318,13 @@ async function main() {
       await page.waitForTimeout(1500);
       assert.equal(await dialog.locator('iframe').count(), 0,
         'a queued session never gets a desktop connection');
-      assert.equal((await state(page)).desktop, first.id, 'the active viewer stays on the waiting session');
+      const afterQueuedSelect = await state(page);
+      assert.equal(afterQueuedSelect.desktop, '',
+        'switching to a queued session closes the previous viewer instead of sharing its screen');
+      assert.ok(afterQueuedSelect.sessions.some(row => row.id === first.id && row.status === 'waiting'),
+        'the waiting session keeps its place and the single browser');
+      assert.ok(!socketLog.some(entry => entry.url.includes(`/${secondId}/desktop`)),
+        'the queued session never opens a desktop socket');
 
       // Releasing the first session hands the single desktop to the queued one,
       // whose screen must be its own page.
