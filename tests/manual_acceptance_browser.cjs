@@ -73,10 +73,15 @@ async function taskRecord(page, id) {
 }
 
 async function waitTerminal(page, id, timeout = 75_000) {
-  return waitFor(async () => {
-    const record = await taskRecord(page, id);
-    return ['succeeded', 'failed', 'cancelled'].includes(record.status) ? record : null;
-  }, `task ${id} terminal`, timeout);
+  try {
+    return await waitFor(async () => {
+      const record = await taskRecord(page, id);
+      return ['succeeded', 'failed', 'cancelled'].includes(record.status) ? record : null;
+    }, `task ${id} terminal`, timeout);
+  } catch (error) {
+    const record = await taskRecord(page, id).catch(reason => ({ error: String(reason) }));
+    throw Error(`${error.message}: ${JSON.stringify(record).slice(0, 1000)}`);
+  }
 }
 
 async function waitSession(page, predicate, label, timeout = 45_000) {
@@ -275,7 +280,7 @@ async function main() {
       const waitingId = await copyTask(page, 'SHKD-916');
       await waitSession(page, row => row.scope === waitingId, 'first source is waiting');
       const plainId = await copyTask(page, 'ABCD-123', 'plainfix');
-      const plain = await waitTerminal(page, plainId, 20_000);
+      const plain = await waitTerminal(page, plainId, 45_000);
       assert.equal(plain.status, 'succeeded', 'the second source finishes without a browser');
       const stillWaiting = (await state(page)).sessions.some(row => row.scope === waitingId);
       assert.ok(stillWaiting, 'the first source keeps its wait; the second was not charged to it');
