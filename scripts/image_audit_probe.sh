@@ -26,7 +26,10 @@ for dir in /usr/lib/chromium /usr/local/lib/python3.12 /usr/local/lib/python3.12
            /app /app/vendor/JavSP /app/javsp_web /app/scripts /app/extension \
            /usr/share/fonts /usr/share/doc /usr/share/man /usr/share/locale \
            /usr/share/zoneinfo /usr/share/novnc /usr/lib/x86_64-linux-gnu/dri \
-           /usr/local/lib/python3.12/ensurepip /var/lib/dpkg /usr/share/common-licenses; do
+           /usr/local/lib/python3.12/ensurepip /var/lib/dpkg /usr/share/common-licenses \
+           /usr/lib/tcl8.6 /usr/share/tcltk /usr/share/perl /usr/share/X11 /usr/share/icons \
+           /usr/share/chromium /usr/lib/x86_64-linux-gnu/chromium \
+           /usr/lib/x86_64-linux-gnu/libavcodec.so.61; do
     size=$(du_bytes "$dir")
     [ -n "$size" ] && printf '#DIR %s %s\n' "$size" "$dir"
 done
@@ -164,3 +167,12 @@ printf '#CHECK sakura_plugin_assets %s %s\n' \
 printf '#CHECK vendor_config %s %s\n' \
     "$([ -s /app/vendor/JavSP/config.yml ] && echo ok || echo fail)" \
     "$(stat -c %s /app/vendor/JavSP/config.yml 2>/dev/null || echo 0)"
+# What actually occupies the image, largest first: the basis for every exclusion.
+find / -xdev -type f -size +3M -printf '%s %p\n' 2>/dev/null | sort -rn | head -45 \
+    | while read -r size path; do printf '#BIG %s %s\n' "$size" "$path"; done
+
+# Shared-library questions behind the "prune upstream data" decisions.
+printf '#LIST x11vnc_tk %s %s\n' "$(ldd /usr/bin/x11vnc 2>/dev/null | grep -cE 'libtk|libtcl')" \
+    "$(ldd /usr/bin/x11vnc 2>/dev/null | grep -E 'libtk|libtcl' | tr -s ' ' | tr '\n' ' ')"
+printf '#LIST ffmpeg_sdl %s %s\n' "$(ldd /usr/bin/ffmpeg 2>/dev/null | grep -c 'libSDL')" \
+    "$(ldd /usr/bin/ffmpeg 2>/dev/null | grep 'libSDL' | tr -s ' ' | tr '\n' ' ')"
