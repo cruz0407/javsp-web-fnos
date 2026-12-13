@@ -29,6 +29,8 @@ def next_run_timestamp(cron: str, now: float | None = None) -> float:
 class BridgeManager:
     def __init__(self) -> None:
         self._lock = threading.RLock()
+        self._start_lock = threading.Lock()
+        self._started = False
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -105,12 +107,16 @@ class BridgeManager:
             return []
 
     def _state_stats(self) -> dict[str, Any]:
+        empty = {"known": 0, "pending": 0, "retry": 0, "baseline_at": 0,
+                 "baseline_entries": 0, "last_batch": None}
         try:
+            # A status poll must not create (or write) the state file.
+            if not sync_state.state_path().exists():
+                return empty
             return sync_state.stats()
         except Exception as exc:  # noqa: BLE001 - status must stay readable
             self.log("[WARN] 增量状态读取失败：%s" % exc)
-            return {"known": 0, "pending": 0, "retry": 0, "baseline_at": 0,
-                    "baseline_entries": 0, "last_batch": None}
+            return empty
 
     def status(self) -> dict[str, Any]:
         if self._last_run is None:
@@ -158,25 +164,37 @@ class BridgeManager:
     # ---------- 调度 ----------
 
     def start(self) -> None:
-        interrupted = None
-        try:
-            interrupted = sync_state.recover_interrupted()
-        except Exception as exc:  # noqa: BLE001 - scheduler still starts without state
-            self.log("[WARN] 增量状态恢复检查失败：%s" % exc)
-        with self._lock:
-            if interrupted:
-                self._resume_scope = str(interrupted.get("scope") or "incremental")
-                self._resume_due = time.time() + 5
-            if self._thread and self._thread.is_alive():
-                self._wake.set()
-                return
-            self._stop.clear()
-            self._thread = threading.Thread(target=self._loop, name="fnos-bridge-scheduler", daemon=True)
-            self._thread.start()
-        self.log("[INFO] 飞牛同步调度器已启动")
-        if interrupted:
-            self.log("[INFO] 检测到未完成的同步批次，5 秒后自动恢复（范围：%s）" % self._resume_scope)
-        if os.environ.get("JAVSP_FNOS_RUN_ON_START", "").strip().lower() in ("1", "true", "yes", "on"):
+        """Start the scheduler and recover an interrupted batch exactly once.
+
+        Every status poll used to call this, so it marked the live batch
+        interrupted and queued another resume five seconds later. Recovery is a
+        process-start action now: later calls only keep the scheduler alive.
+        """
+        with self._start_lock:
+            first = not self._started
+            self._started = True
+            interrupted = None
+            if first:
+                try:
+                    interrupted = sync_state.recover_interrupted()
+                except Exception as exc:  # noqa: BLE001 - scheduler still starts without state
+                    self.log("[WARN] 增量状态恢复检查失败：%s" % exc)
+                if interrupted:
+                    with self._lock:
+                        self._resume_scope = str(interrupted.get("scope") or "incremental")
+                        self._resume_due = time.time() + 5
+            with self._lock:
+                if self._thread and self._thread.is_alive():
+                    self._wake.set()
+                    return
+                self._stop.clear()
+                self._thread = threading.Thread(target=self._loop, name="fnos-bridge-scheduler", daemon=True)
+                self._thread.start()
+            if first:
+                self.log("[INFO] 飞牛同步调度器已启动")
+                if interrupted:
+                    self.log("[INFO] 检测到未完成的同步批次，5 秒后自动恢复（范围：%s）" % self._resume_scope)
+        if first and os.environ.get("JAVSP_FNOS_RUN_ON_START", "").strip().lower() in ("1", "true", "yes", "on"):
             self.log("[INFO] 容器启动后先执行一次同步")
             self.run_now()
 

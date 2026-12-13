@@ -17,6 +17,19 @@ from .config import to_host_path
 log = logging.getLogger("trimdb")
 
 
+def _same_value(existing, desired) -> bool:
+    """Compare a SQLite value with the value the bridge is about to write.
+
+    SQLite hands back TEXT for the fixture/legacy schemas while the bridge writes
+    ints, so compare string forms; that is enough for every column written here.
+    """
+    if existing is None:
+        return False
+    if isinstance(existing, (int, float)) and isinstance(desired, (int, float)):
+        return existing == desired
+    return str(existing) == str(desired)
+
+
 class TrimDB:
     def __init__(self, path, img_root, dry_run=False, backup=True, proxy="",
                  overwrite=True, download_images=True, http_timeout=25,
@@ -215,6 +228,14 @@ class TrimDB:
 
         if not payload:
             return 0
+        # Diff against the live row: an unchanged film must not bump update_time
+        # (fnOS treats that as new content) or rewrite identical columns.
+        row = self.conn.execute("SELECT * FROM item WHERE guid = ?", (guid,)).fetchone()
+        if row is not None:
+            payload = {column: value for column, value in payload.items()
+                       if not _same_value(row[column], value)}
+        if not payload:
+            return 0
 
         if self.dry_run:
             log.info("[dry-run] 将更新 %s：%s", guid[:8], ", ".join(sorted(payload)))
@@ -381,6 +402,26 @@ class TrimDB:
         return self.conn.execute(
             "SELECT guid, type, path FROM item WHERE path = ? LIMIT 1", (host_directory,)
         ).fetchone()
+
+    def items_for_directory(self, host_directory):
+        """The directory row plus the film rows directly inside it.
+
+        Artwork used to be written to the single directory row, leaving a film
+        row (older name, fnOS re-created entry) pointing at the previous image.
+        LIKE wildcards in the folder name are escaped, and only direct children
+        are returned so a parent poster never lands on nested films.
+        """
+        if not self.has_column("item", "path"):
+            return []
+        prefix = host_directory.rstrip("/\\") + "/"
+        escaped = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        rows = self.conn.execute(
+            "SELECT guid, type, path FROM item WHERE path = ? OR path LIKE ? ESCAPE '\\'",
+            (host_directory, escaped + "%"),
+        ).fetchall()
+        return [row for row in rows
+                if str(row["path"]) == host_directory
+                or "/" not in str(row["path"])[len(prefix):].rstrip("/")]
 
     def link_person(self, item_guid, person_guid, order=0):
         exists = self.conn.execute(

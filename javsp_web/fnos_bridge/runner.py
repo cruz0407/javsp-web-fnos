@@ -72,56 +72,148 @@ def _artwork_relative(guid: str, kind: str) -> str:
     return "/%s/%s/%s-%s.webp" % (digest[0:2], digest[2:4], kind, guid)
 
 
+def _file_marker(path: str) -> list | None:
+    """Cheap identity for a source/target file: size and nanosecond mtime."""
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+    return [int(stat.st_size), int(stat.st_mtime_ns)]
+
+
+def _file_digest(path: str) -> str:
+    digest = hashlib.sha256()
+    try:
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+    except OSError:
+        return ""
+    return digest.hexdigest()
+
+
+def _artwork_target(img_root: str, relative: str) -> str:
+    return os.path.join(img_root, relative.lstrip("/\\"))
+
+
+def _artwork_target_marker(img_root: str, relative: str) -> list | None:
+    return _file_marker(_artwork_target(img_root, relative))
+
+
 def _write_webp(source: str, img_root: str, relative: str, quality: int = 90) -> tuple[int, int] | None:
     try:
         from PIL import Image
     except ImportError:
         return None
-    target = os.path.join(img_root, relative.lstrip("/"))
+    target = _artwork_target(img_root, relative)
+    temporary = "%s.%d.tmp" % (target, os.getpid())
     try:
         os.makedirs(os.path.dirname(target), exist_ok=True)
         with Image.open(source) as image:
             image = image.convert("RGB")
-            image.save(target, "WEBP", quality=quality, method=4)
-            return image.size
-    except Exception:  # noqa: BLE001 - 单张图片失败不能影响整体同步
+            image.save(temporary, "WEBP", quality=quality, method=4)
+            size = image.size
+        # A failed/partial encode must never leave a file that looks like a valid poster.
+        os.replace(temporary, target)
+        return size
+    except Exception:  # noqa: BLE001 - 单张图片失败由调用方记录并重试
+        try:
+            os.remove(temporary)
+        except OSError:
+            pass
         return None
 
 
+ARTWORK_COLUMNS = {"poster": "posters", "fanart": "backdrops"}
+
+
+def _artwork_reference(db: TrimDB, guid: str, kind: str, relative: str) -> bool:
+    """True while the item row still points at the exact WebP file we wrote."""
+    column = ARTWORK_COLUMNS[kind]
+    if not db.has_column("item", column):
+        return True
+    row = db.conn.execute("SELECT %s FROM item WHERE guid = ?" % column, (guid,)).fetchone()
+    return bool(row) and str(row[0] or "") == relative
+
+
 def sync_artwork(db: TrimDB, item_guid: str, directory: str, settings: BridgeSettings, log: LogFn,
-                 names: frozenset | None = None) -> int:
-    """把目录里的 poster/fanart 写进飞牛影视图片目录并更新数据库（返回写入数量）。"""
+                 names: frozenset | None = None, previous: dict | None = None,
+                 verify: bool = False) -> tuple[int, dict, list[str]]:
+    """把目录里的 poster/fanart 写进飞牛影视图片目录并更新数据库。
+
+    Returns ``(written, stamps, errors)``. ``stamps`` records what the DB now
+    references (source hash, target marker, item/directory refs) so a later run
+    can prove it is unchanged without encoding or copying the image again.
+    ``errors`` names kinds that could not be written; the caller must not mark
+    the film as succeeded, otherwise a transient failure would never retry.
+    """
     if not settings.sync_artwork:
-        return 0
+        return 0, {}, []
     poster = _find_local_image(directory, ["poster", "cover"], names)
     fanart = _find_local_fanart(directory, names)
     if not poster and not fanart:
-        return 0
+        return 0, {}, []
     if db.dry_run:
         _log_lines(log, "[dry-run] %s 将写入封面/背景" % os.path.basename(directory))
-        return 1 if (poster or fanart) else 0
+        return (1 if (poster or fanart) else 0), {}, []
+    previous = previous if isinstance(previous, dict) else {}
+    stamps: dict[str, dict] = {}
+    infos: dict[str, tuple] = {}
+    rewritten: set[str] = set()
+    errors: list[str] = []
     written = 0
-    poster_info = fanart_info = None
-    if poster:
-        relative = _artwork_relative(item_guid, "poster")
-        size = _write_webp(poster, settings.trim_img_dir, relative, quality=90)
-        if size:
-            poster_info = (relative, size[0], size[1])
-            written += 1
-    if fanart:
-        relative = _artwork_relative(item_guid, "fanart")
-        size = _write_webp(fanart, settings.trim_img_dir, relative, quality=88)
-        if size:
-            fanart_info = (relative, size[0], size[1])
-            written += 1
-    if not poster_info and not fanart_info:
-        return 0
-    db.update_artwork(item_guid, poster=poster_info, fanart=fanart_info)
-    host_directory = db.to_host_path(directory)
-    directory_item = db.find_directory_item(host_directory)
-    if directory_item and directory_item["guid"] != item_guid:
-        db.update_artwork(directory_item["guid"], poster=poster_info, fanart=fanart_info)
-    return written
+    for kind, source, quality in (("poster", poster, 90), ("fanart", fanart, 88)):
+        if not source:
+            continue
+        relative = _artwork_relative(item_guid, kind)
+        marker = _file_marker(source)
+        if marker is None:
+            errors.append(kind)
+            continue
+        stored = previous.get(kind)
+        stored = stored if isinstance(stored, dict) else {}
+        target_marker = _artwork_target_marker(settings.trim_img_dir, relative)
+        if stored.get("src") == marker and not verify:
+            digest = str(stored.get("hash") or "")
+        else:
+            digest = _file_digest(source)
+        if (stored.get("rel") == relative and digest and stored.get("hash") == digest
+                and stored.get("tgt") == target_marker
+                and stored.get("w") and stored.get("h")):
+            stamps[kind] = {**stored, "src": marker}
+            infos[kind] = (relative, int(stored["w"]), int(stored["h"]))
+            continue
+        size = _write_webp(source, settings.trim_img_dir, relative, quality=quality)
+        if not size:
+            errors.append(kind)
+            continue
+        info = {"rel": relative, "w": int(size[0]), "h": int(size[1]), "src": marker,
+                "hash": digest or _file_digest(source),
+                "tgt": _artwork_target_marker(settings.trim_img_dir, relative)}
+        stamps[kind] = info
+        infos[kind] = (relative, info["w"], info["h"])
+        rewritten.add(kind)
+        written += 1
+    if not infos:
+        return written, stamps, errors
+    references = [item_guid]
+    for member in db.items_for_directory(db.to_host_path(directory)):
+        if member["guid"] not in references:
+            references.append(member["guid"])
+    for reference in references:
+        poster_info = infos.get("poster")
+        if poster_info and "poster" not in rewritten \
+                and _artwork_reference(db, reference, "poster", poster_info[0]):
+            poster_info = None
+        fanart_info = infos.get("fanart")
+        if fanart_info and "fanart" not in rewritten \
+                and _artwork_reference(db, reference, "fanart", fanart_info[0]):
+            fanart_info = None
+        if poster_info or fanart_info:
+            db.update_artwork(reference, poster=poster_info, fanart=fanart_info)
+    for stamp in stamps.values():
+        stamp["refs"] = list(references)
+    return written, stamps, errors
 
 
 def _log_lines(log: LogFn, message: str, level: str = "INFO") -> None:
@@ -212,10 +304,11 @@ def _inside_root(path: str, roots: list[str]) -> bool:
 
 
 def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: BridgeSettings | None = None,
-               log: LogFn | None = None, cache: dict | None = None) -> tuple[str, str, str, str]:
+               log: LogFn | None = None, cache: dict | None = None, previous_artwork: dict | None = None,
+               verify_artwork: bool = False) -> tuple[str, str, str, str, dict]:
     meta = nfo_parser.parse(nfo_path)
     if not meta:
-        return "解析失败", "NFO 解析失败", "", ""
+        return "解析失败", "NFO 解析失败", "", "", {}
 
     directory = os.path.dirname(nfo_path)
     base_name = os.path.splitext(os.path.basename(nfo_path))[0]
@@ -231,7 +324,7 @@ def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: Bridg
     videos = [os.path.join(directory, name) for name in match.videos]
     mixed = folder_mixed(candidates)
     if match.kind == AMBIGUOUS:
-        return "跳过", match.reason, "", ""
+        return "跳过", match.reason, "", "", {}
     item = None
     matched_video = videos[0] if len(videos) == 1 else ""
     for video in videos:
@@ -242,7 +335,7 @@ def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: Bridg
     if not item and not mixed:
         item = db.find_item_any_by_dir(directory)
     if not item:
-        return "跳过", "飞牛影视里还没有这个条目", matched_video, ""
+        return "跳过", "飞牛影视里还没有这个条目", matched_video, "", {}
 
     meta["nfo_path"] = nfo_path
     cast = {}
@@ -266,15 +359,26 @@ def handle_nfo(db: TrimDB, nfo_path: str, media_exts: list[str], settings: Bridg
                 linked.add(person_guid)
         tags = db.set_tags(item["guid"], meta["genres"])
     artwork = 0
+    artwork_stamp: dict = {}
+    artwork_errors: list[str] = []
     if settings is not None and log is not None and not mixed:
         try:
-            artwork = sync_artwork(db, item["guid"], directory, settings, log, names)
+            artwork, artwork_stamp, artwork_errors = sync_artwork(
+                db, item["guid"], directory, settings, log, names,
+                previous=previous_artwork, verify=verify_artwork)
         except Exception as exc:  # noqa: BLE001
+            artwork_errors = [str(exc)]
             _log_lines(log, "封面同步失败（%s）：%s" % (os.path.basename(directory), exc), "WARN")
+    if artwork_errors:
+        detail = "字段 %d，演员 %d，标签 %d，图片写入失败：%s" % (
+            changed, len(linked), tags, "、".join(artwork_errors))
+        if mixed:
+            detail += "（多影片目录，跳过无法对应的通用封面/背景图）"
+        return "失败", detail, matched_video, item["guid"], {}
     detail = "字段 %d，演员 %d，标签 %d，图片 %d" % (changed, len(linked), tags, artwork)
     if mixed:
         detail += "（多影片目录，跳过无法对应的通用封面/背景图）"
-    return "完成", detail, matched_video, item["guid"]
+    return "完成", detail, matched_video, item["guid"], artwork_stamp
 
 
 MODE_LABELS = {
@@ -308,12 +412,17 @@ def _candidates(settings: BridgeSettings, mode: str, scope: str, paths, log: Log
             if stored and stored["status"] != "failed":
                 current = sync_state.signature(row["nfo_path"], extensions, signatures)
                 if current and current == stored["signature"]:
-                    if mutate:
-                        sync_state.clear_pending(row["key"])
-                    unchanged += 1
-                    continue
+                    if not _artwork_changed(settings, stored, row["nfo_path"]):
+                        if mutate:
+                            sync_state.clear_pending(row["key"])
+                        unchanged += 1
+                        continue
+                    # Content changed under an unchanged signature: force a real
+                    # write instead of trusting the stored artwork stamp.
+                    row = {**row, "reason": "artwork", "verify_artwork": True}
             candidates.append(row)
-        return candidates, 0, unchanged, []
+        batch_known = {row["key"]: known[row["key"]] for row in rows if row["key"] in known}
+        return candidates, 0, unchanged, list(batch_known.values())
 
     known = sync_state.scan_entries(extensions, signatures)
     changed = [row for row in known if row["current_signature"] != row["signature"]]
@@ -323,14 +432,19 @@ def _candidates(settings: BridgeSettings, mode: str, scope: str, paths, log: Log
     known_by_key = {row["key"]: row for row in known}
     for row in pending:
         stored = known_by_key.get(row["key"])
+        verify_artwork = False
         if stored and stored["status"] != "failed":
             current = stored["current_signature"]
             if current and current == stored["signature"]:
-                if mutate:
-                    sync_state.clear_pending(row["key"])
-                unchanged += 1
-                continue
-        candidates[row["key"]] = {**row, "nfo_path": row["nfo_path"], "reason": row.get("reason") or "retry"}
+                if not _artwork_changed(settings, stored, row["nfo_path"]):
+                    if mutate:
+                        sync_state.clear_pending(row["key"])
+                    unchanged += 1
+                    continue
+                verify_artwork = True
+        candidates[row["key"]] = {**row, "nfo_path": row["nfo_path"],
+                                  "reason": row.get("reason") or "retry",
+                                  "verify_artwork": verify_artwork}
     for row in changed:
         if row["key"] not in candidates:
             candidates[row["key"]] = {**row, "nfo_path": row["nfo_path"],
@@ -464,6 +578,131 @@ def _overview_missing_targets(settings: BridgeSettings, known: list[dict],
     return targets, missing
 
 
+def _stored_artwork(entry: dict) -> dict:
+    try:
+        value = json.loads(entry.get("artwork") or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _artwork_changed(settings: BridgeSettings, entry: dict, nfo_path: str) -> bool:
+    """True when the written WebP no longer matches the artwork source.
+
+    An explicit rescrape can rewrite a poster with the same name, size and
+    mtime (copy2/rsync/timestamp-preserving tools), so the media signature stays
+    equal while the pixels differ. Compare content hashes instead of trusting
+    the signature; the stamp records the hash and target marker of the run that
+    actually wrote the file, so an untouched image stays a no-op.
+    """
+    if not settings.sync_artwork:
+        return False
+    stored = _stored_artwork(entry)
+    directory = os.path.dirname(nfo_path)
+    sources = (("poster", _find_local_image(directory, ["poster", "cover"])),
+               ("fanart", _find_local_fanart(directory)))
+    for kind, source in sources:
+        if not source:
+            continue
+        stamp = stored.get(kind)
+        if not isinstance(stamp, dict):
+            # No record of what was written (entries from before artwork stamps,
+            # or artwork sync was off): the target cannot be proven current.
+            return True
+        marker = _file_marker(source)
+        if marker is None or marker != stamp.get("src"):
+            # Signature would have caught a stat change; nothing to add here.
+            continue
+        digest = _file_digest(source)
+        if digest and digest != stamp.get("hash"):
+            return True
+        relative = str(stamp.get("rel") or "")
+        if not relative or _artwork_target_marker(settings.trim_img_dir, relative) != stamp.get("tgt"):
+            return True
+    return False
+
+
+def _same_path(left: str, right: str) -> bool:
+    return os.path.normcase(str(left)) == os.path.normcase(str(right))
+
+
+def _repair_candidates(settings: BridgeSettings, known: list[dict],
+                       processed: set[str]) -> list[dict]:
+    """Unchanged rows whose fnOS target or artwork drifted out of date.
+
+    A signature only describes the NFO and its siblings. The DB target can be
+    re-created by fnOS (new guid), the image file can be pruned, and the item
+    columns can point at an older image while the signature stays identical.
+    Those rows must be re-synced instead of being skipped.
+    """
+    rows = [row for row in known
+            if row.get("key") not in processed and row.get("status") == "succeeded"]
+    if not rows:
+        return []
+    db = _overview_probe(settings)
+    if db is None:
+        return []
+    wanted = ["guid", "path"] + [column for column in ("posters", "backdrops")
+                                 if db.has_column("item", column)]
+    by_guid: dict[str, dict] = {}
+    try:
+        guids = {str(row.get("item_guid") or "") for row in rows if row.get("item_guid")}
+        for row in rows:
+            for stamp in _stored_artwork(row).values():
+                if isinstance(stamp, dict):
+                    guids.update(str(ref) for ref in (stamp.get("refs") or ()) if ref)
+        guids = sorted(guids)
+        for start in range(0, len(guids), 400):
+            chunk = guids[start:start + 400]
+            for item in db.conn.execute(
+                    "SELECT %s FROM item WHERE guid IN (%s)"
+                    % (", ".join('"%s"' % column for column in wanted),
+                       ",".join("?" for _ in chunk)), tuple(chunk)):
+                by_guid[str(item["guid"])] = dict(item)
+    except Exception:  # noqa: BLE001 - repair probing must not break the sync
+        db.close()
+        return []
+    repairs: list[dict] = []
+    try:
+        for row in rows:
+            problems: list[str] = []
+            guid = str(row.get("item_guid") or "")
+            item = by_guid.get(guid) if guid else None
+            if guid and item is None:
+                problems.append("条目已变更")
+            elif item is not None:
+                nfo_path = str(row.get("nfo_path") or "")
+                candidates = [str(row.get("video_path") or "")]
+                if nfo_path:
+                    candidates.append(os.path.dirname(nfo_path))
+                expected = [db.to_host_path(path) for path in candidates if path]
+                if expected and not any(_same_path(item.get("path"), path) for path in expected):
+                    problems.append("目标路径变化")
+            for kind, stamp in _stored_artwork(row).items():
+                if not isinstance(stamp, dict) or kind not in ARTWORK_COLUMNS:
+                    continue
+                relative = str(stamp.get("rel") or "")
+                if not relative or not os.path.isfile(_artwork_target(settings.trim_img_dir, relative)):
+                    problems.append("%s 文件缺失" % kind)
+                references = stamp.get("refs") or ([guid] if guid else [])
+                for reference in references:
+                    target = by_guid.get(str(reference))
+                    if target is None:
+                        problems.append("%s 引用目标缺失" % kind)
+                        break
+                    if not _artwork_reference(db, str(reference), kind, relative):
+                        problems.append("%s 引用不符" % kind)
+                        break
+            if problems:
+                repairs.append({**row, "reason": "repair", "repair": "、".join(problems)})
+    finally:
+        try:
+            db.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return repairs
+
+
 def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
              mode: str = "full", scope: str | None = None, paths=None, resumed: bool = False) -> dict:
     """执行一次同步；mode=manual/scheduled/scrape-batch/full，返回结构化结果。"""
@@ -556,6 +795,12 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
         _log_lines(log, "[失败] %s：NFO 已不存在，已移出增量队列" % name, "ERROR")
         summary["results"].append({"name": name, "status": "失败", "detail": "NFO 已不存在，已移出增量队列"})
 
+    stored_entries = {row["key"]: row for row in sync_state.entries()}
+    repairs = _repair_candidates(settings, known, {row["key"] for row in candidates})
+    if repairs:
+        _log_lines(log, "检测到 %d 条飞牛目标/图片漂移，加入本次修复" % len(repairs))
+        candidates.extend(repairs)
+
     overview_targets, overview_missing = _overview_missing_targets(
         settings, known, candidates) if scope == "incremental" else ([], [])
     missing_by_key = {row["key"]: row for row in overview_missing}
@@ -634,6 +879,8 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
             previous_signature = candidate.get("signature", "")
             name = os.path.basename(os.path.dirname(nfo_path)) or os.path.basename(nfo_path)
             overview_backfill = bool(candidate.get("overview_backfill"))
+            stored = stored_entries.get(entry_key, {})
+            previous_artwork = _stored_artwork(stored)
             if candidate.get("overview_only"):
                 plot = str(candidate.get("plot") or "").strip()
                 guid = str(candidate.get("overview_guid") or "")
@@ -662,7 +909,8 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
                     continue
                 current_signature = _signature_or_previous(nfo_path, extensions, previous_signature, signatures)
                 video = str(candidate.get("video_path") or "")
-                sync_state.mark_success(entry_key, nfo_path, video, guid, current_signature, mode)
+                sync_state.mark_success(entry_key, nfo_path, video, guid, current_signature, mode,
+                                        str(stored.get("artwork") or ""))
                 if written:
                     summary["updated"] += 1
                     summary["plot_backfilled"] += 1
@@ -677,7 +925,10 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
                     summary["results"].append({"name": name, "status": "跳过", "detail": detail})
                 continue
             try:
-                status, detail, video, item_guid = handle_nfo(db, nfo_path, extensions, settings, log, signatures)
+                status, detail, video, item_guid, artwork_stamp = handle_nfo(
+                    db, nfo_path, extensions, settings, log, signatures,
+                    previous_artwork=previous_artwork,
+                    verify_artwork=scope == "full" or bool(candidate.get("verify_artwork")))
             except Exception as exc:  # noqa: BLE001
                 summary["failed"] += 1
                 if overview_backfill:
@@ -698,7 +949,11 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
                     detail = str(detail) + "；已补同步飞牛影视缺失简介"
                 _log_lines(log, "[完成] %s → 已更新（%s）" % (name, detail))
                 if not dry_run:
-                    pending_success.append((entry_key, nfo_path, video, item_guid, current_signature))
+                    artwork = json.dumps(artwork_stamp, ensure_ascii=False, sort_keys=True,
+                                         separators=(",", ":")) if artwork_stamp else str(
+                        stored.get("artwork") or "")
+                    pending_success.append((entry_key, nfo_path, video, item_guid, current_signature,
+                                            artwork))
                     if len(pending_success) >= 50:
                         flush_success()
             elif status == "跳过":
