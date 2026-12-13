@@ -710,7 +710,10 @@ def orchestrate(args):
                 if args.browser:
                     command.append('--browser')
                 subprocess.run(command, check=True)
-                report[role]['runs'][str(size)].append(json.loads(output.read_text(encoding='utf-8')))
+                result = json.loads(output.read_text(encoding='utf-8'))
+                result['role'] = role
+                result['round'] = round_index
+                report[role]['runs'][str(size)].append(result)
                 report[role]['orders'].append({'size': size, 'round': round_index, 'order': order})
                 output.unlink(missing_ok=True)
         for role in roots:
@@ -740,9 +743,16 @@ def _aggregate(runs):
         if browser.get('measured'):
             for key in ('first_card_p50_ms', 'first_card_p95_ms', 'settled_p50_ms', 'settled_p95_ms'):
                 phases['browser_render'][key].append(browser[key])
-    return {name: {key: round(statistics.median(values), 2)
-                   for key, values in metrics.items() if values}
-            for name, metrics in phases.items()}
+    aggregate = {}
+    for name, metrics in phases.items():
+        entry = {key: round(statistics.median(values), 2) for key, values in metrics.items() if values}
+        for key in ('p50_ms', 'p95_ms', 'first_card_p50_ms', 'first_card_p95_ms'):
+            if metrics.get(key):
+                entry[f'{key}_min'] = round(min(metrics[key]), 2)
+                entry[f'{key}_max'] = round(max(metrics[key]), 2)
+        entry['rounds'] = len(runs)
+        aggregate[name] = entry
+    return aggregate
 
 
 def compare(baseline, candidate):
