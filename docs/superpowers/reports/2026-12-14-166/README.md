@@ -1,7 +1,7 @@
 # 166 整合候选：飞牛海报版本化与按影片强刷（2026-12-14）
 
 - 基线 `main`：`ad138b7533bf6cd6b186df6abd1cbe5c9ff11d1d`
-- 候选分支：`feat/166-integration`，代码 SHA `cff42f8d0ac9791692c0bc50662314570b22a5ec`
+- 候选分支：`feat/166-integration`，代码 SHA `09f3870eef6f0eb29c20f4455f42fea8da706e51`
 - 合并来源：
   - B `fix/166-B-poster-display` @ `707ec1a74fedf2ab06adb9ab53bbd4aa700bfdd9` → 合并 `3717f860`
   - C `feat/166-C-force-refresh` @ `239afe604c9736ce60e4384d387643d44b4f1ab6` → 合并 `3848ef42`
@@ -66,7 +66,9 @@ C 报告中的 `integrator-runner-hook.diff` 语义已应用，但未按原补�
 
 ## 五、CI 与合并
 
-- 候选同 SHA CI：`docker-fnos` run `49145643628`，head `cff42f8d0ac9791692c0bc50662314570b22a5ec`，结果见下（运行中/通过/失败以最终记录为准）。
+- 候选同 SHA CI：`docker-fnos` run [49145919280](https://github.com/cruz0407/javsp-web-fnos/actions/runs/49145919280)，
+  head `09f3870eef6f0eb29c20f4455f42fea8da706e51`，结论 **success**（Docker 构建、fnos 容器测试、前端 typecheck/152 项、桌面验收、升级回滚演练全部通过）。
+- 本报告提交只新增文档，不改变上述代码树；分支 tip 会前进一个 docs 提交。
 - 未合 `main`；等待 #168 合完后由协调者通知，再快进/合并；若 `main` 前进则 rebase 后重跑同 SHA CI。
 - 未部署 NAS，未删除 `fix/166-B-poster-display`、`feat/166-C-force-refresh` 或候选分支。
 
