@@ -688,14 +688,14 @@ class RankingCache:
                     numbers = result['numbers']
                     if numbers is None and entry:
                         return self._view(source, period, url, entry, error, code)
-                        items = []
-                        seen = set()
-                        for rank, value in enumerate(numbers or (), 1):
-                            item_code = normalize_code(value)
-                            if item_code and item_code not in seen:
-                                seen.add(item_code)
-                                items.append({'code': item_code, 'rank': rank, 'title': item_code, 'source': source,
-                                          'source_url': '', 'cover': '', 'released_at': ''})
+                    items = []
+                    seen = set()
+                    for rank, value in enumerate(numbers or (), 1):
+                        item_code = normalize_code(value)
+                        if item_code and item_code not in seen:
+                            seen.add(item_code)
+                            items.append({'code': item_code, 'rank': rank, 'title': item_code, 'source': source,
+                                      'source_url': '', 'cover': '', 'released_at': ''})
                     if not items:
                         raise PluginError('empty', plugin[0])
                 elif provider is not None:
