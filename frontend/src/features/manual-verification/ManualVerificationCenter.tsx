@@ -5,8 +5,8 @@ import { ManualDesktopFrame } from './ManualDesktopFrame';
 import { ManualSessionList } from './ManualSessionList';
 import { useAdminSession, useManualSessions, useNow, useSkipManualSession } from './hooks';
 import {
-  actionablePhase, badgeCount, firstActionable, phaseHints, phaseLabels, sessionEvents,
-  sessionPhase, sessionSnapshot, validSessionId,
+  actionablePhase, badgeCount, firstActionable, hasActionableSessions, phaseHints, phaseLabels,
+  sessionEvents, sessionPhase, sessionSnapshot, validSessionId,
 } from './model';
 import {
   addManualSessionEvents, dismissManualSessionEvent, manualVerificationOpenEvent,
@@ -39,11 +39,11 @@ export function ManualVerificationCenter({ isAdmin: adminProp, labels }: {
   const count = badgeCount(sessions, now);
   const scopeLabels = useMemo(() => ({ ...state.scopeLabels, ...labels }), [state.scopeLabels, labels]);
 
-  // Restore an open panel after a reload, but never over an empty queue.
+  // Restore an open panel after a reload only when a session waits for the operator.
   useEffect(() => {
     if (!query.isSuccess) return;
-    restoreManualVerificationPanel(sessions.length > 0);
-  }, [query.isSuccess, sessions.length]);
+    restoreManualVerificationPanel(hasActionableSessions(sessions, now));
+  }, [query.isSuccess, sessions, now]);
 
   // Classify sessions that leave the endpoint as expired, ended or skipped.
   useEffect(() => {

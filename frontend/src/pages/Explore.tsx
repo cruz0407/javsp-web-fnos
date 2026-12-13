@@ -7,6 +7,7 @@ import { useApi } from '../query';
 import type { CatalogFilm, Period, Ranking, RankingImportRequest, RankingImportStatus, RankingSnapshots, RankSource, Source } from '../types';
 import { Button, CatalogCard, Failure, State } from '../ui';
 import VerificationNotice from '../features/discovery/VerificationNotice';
+import { rankingRecovered, settleRankingVerification, verificationBlocked, verificationInline } from '../features/discovery/recovery';
 import './Explore.css';
 
 const periods: Record<string, string> = { daily: '日榜', weekly: '周榜', monthly: '月榜', all: '总榜', '': '单期' };
@@ -73,6 +74,7 @@ function RankInfo({ ranking, refresh, refreshing, onVerified }: {
   const imported = (ranking.import_origin === 'browser' || ranking.import_origin === 'verification')
     && ranking.imported_at;
   const code = ranking.error_code ? errorLabels[ranking.error_code] : '';
+  const verification = ranking.verification;
   return <>
     <div className="rank-info"><span>{ranking.import_scope === 'first_page' ? '快照导入时间' : ranking.stale ? '最后成功更新时间' : '更新时间'} {dateTime(ranking.fetched_at)}</span>
       {imported && <span className="chip">{importScopeLabel(ranking)} · {dateTime(ranking.imported_at ?? null)}</span>}
@@ -80,12 +82,16 @@ function RankInfo({ ranking, refresh, refreshing, onVerified }: {
       {ranking.stale && <span className="chip warning">旧缓存</span>}
       {code && <span className="chip">{code}</span>}
     </div>
-    {ranking.verification?.available
-      ? <VerificationNotice info={ranking.verification} onDone={onVerified}/>
-      : ranking.error && <div className="notice" role="alert">
-        <span>本次更新失败{failed && `（${failed}）`}：{ranking.error}。当前显示上次成功榜单。</span>
-        <Button onClick={refresh} disabled={refreshing}>重试榜单</Button>
-      </div>}
+    {verificationBlocked(ranking) && verification
+      ? <VerificationNotice info={verification} onDone={onVerified}/>
+      : ranking.error && <>
+        <div className="notice" role="alert">
+          <span>本次更新失败{failed && `（${failed}）`}：{ranking.error}。当前显示上次成功榜单。</span>
+          <Button onClick={refresh} disabled={refreshing}>重试榜单</Button>
+        </div>
+        {verificationInline(ranking) && verification &&
+          <VerificationNotice info={verification} onDone={onVerified} inline />}
+      </>}
   </>;
 }
 
@@ -100,9 +106,15 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
   const query = useApi<Ranking>(completePath);
   const cache = useQueryClient();
   const [view, setView] = useState<'first_page' | 'complete'>('first_page');
-  function reloadAfterVerification() {
-    void cache.invalidateQueries({ queryKey: [path] });
-    void cache.invalidateQueries({ queryKey: [firstPagePath] });
+  async function reloadAfterVerification() {
+    await Promise.all([
+      cache.cancelQueries({ queryKey: [path] }),
+      cache.cancelQueries({ queryKey: [firstPagePath] }),
+    ]);
+    await Promise.all([
+      cache.invalidateQueries({ queryKey: [path] }),
+      cache.invalidateQueries({ queryKey: [firstPagePath] }),
+    ]);
   }
   const refresh = useMutation({
     mutationFn: () => request<Ranking>(`${path}&refresh=true`),
@@ -160,6 +172,13 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
   }
 
   const active = snapshot && view === 'first_page' ? snapshot : query.data ?? (query.isError ? null : cachedComplete);
+  const recovered = rankingRecovered(active);
+  useEffect(() => {
+    if (!recovered) return;
+    void settleRankingVerification(active, id => request(
+      `/api/discovery/rankings/verification/${encodeURIComponent(id)}`, { method: 'DELETE' },
+    ));
+  }, [active, recovered]);
   const loading = firstPage.isLoading || (!active && query.isLoading);
   const failure = firstPage.isError ? firstPage.error : (!active && query.isError ? query.error : null);
   const completeSnapshot = snapshot ? cachedComplete : null;

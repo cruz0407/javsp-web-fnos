@@ -5,8 +5,8 @@ import { activeTask, useApi } from '../../query';
 import type { Task, User } from '../../types';
 import { Button } from '../../ui';
 import {
-  SESSIONS_PATH, countdown, desktopUrl, remainingSeconds, scopedSession, sessionOutcome, skipPath,
-  statusLabel, verificationNotice,
+  SESSIONS_PATH, countdown, desktopUrl, remainingSeconds, scopedSession, sessionEnded, sessionOutcome,
+  skipPath, statusLabel, verificationNotice,
 } from './manual-verification';
 import type { SessionList } from './manual-verification';
 
@@ -20,6 +20,12 @@ export function ManualVerificationPanel({ task, refresh }: { task: Task; refresh
   const session = watching ? scopedSession(sessions.data?.sessions, task.id) : null;
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const previousSession = useRef<string | null>(null);
+  useEffect(() => {
+    const current = session?.id ?? null;
+    if (sessionEnded(previousSession.current, current)) void refresh();
+    previousSession.current = current;
+  }, [refresh, session?.id]);
   const [, tick] = useState(0);
   const skip = useMutation({
     mutationFn: (id: string) => request(skipPath(id), { method: 'DELETE' }),
