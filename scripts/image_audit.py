@@ -180,33 +180,6 @@ def history(tag: str) -> list[dict]:
     return [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
 
 
-def uncompressed_layers(tag: str, workdir: Path) -> dict:
-    """Sum the uncompressed layer tars exactly as `docker save` writes them."""
-    dest = workdir / 'image.tar'
-    run(['docker', 'save', '-o', str(dest), tag])
-    layers = []
-    total = 0
-    with tarfile.open(dest) as tar:
-        for member in tar:
-            if not member.isfile():
-                continue
-            if member.name.endswith('layer.tar') or re.search(r'(^|/)blobs/sha256/[0-9a-f]{64}$', member.name):
-                if member.size > 1024:
-                    layers.append({'name': member.name.split('/')[0][:19], 'bytes': member.size})
-                    total += member.size
-    dest.unlink(missing_ok=True)
-    if not layers:
-        # Fallback for save formats that inline the layer under another name.
-        run(['docker', 'save', '-o', str(dest), tag])
-        with tarfile.open(dest) as tar:
-            for member in tar:
-                if member.isfile() and member.size > 1024 * 1024:
-                    layers.append({'name': member.name[:40], 'bytes': member.size})
-                    total += member.size
-        dest.unlink(missing_ok=True)
-    return {'uncompressed_bytes': total, 'layer_tars': layers}
-
-
 def oci_layers(target: str, workdir: Path) -> dict:
     """Export the image as an OCI layout to read exact compressed layer sizes."""
     dest = workdir / 'image.oci.tar'
@@ -221,15 +194,26 @@ def oci_layers(target: str, workdir: Path) -> dict:
         manifest = json.loads(tar.extractfile(
             'blobs/sha256/' + index['manifests'][0]['digest'].split(':')[1]).read())
         config_digest = manifest['config']['digest'].split(':')[1]
-        config_bytes = tar.getmember('blobs/sha256/' + config_digest).size
+        config_member = tar.getmember('blobs/sha256/' + config_digest)
+        config_bytes = config_member.size
+        config = json.loads(tar.extractfile(config_member).read())
         for layer in manifest['layers']:
             layers.append({
                 'digest': layer['digest'],
                 'compressed_bytes': layer['size'],
                 'media_type': layer.get('mediaType', ''),
             })
+    # The config history carries one entry per layer plus metadata-only entries
+    # (ENV/ARG/CMD/...); empty_layer marks the latter, so this is the only
+    # reliable mapping between instructions and layers.
+    history = [entry for entry in config.get('history', []) if not entry.get('empty_layer')]
+    for position, layer in enumerate(layers):
+        if position < len(history):
+            layer['created_by'] = (history[position].get('created_by') or '')[:400]
+            layer['uncompressed_bytes'] = history[position].get('size') or 0
     return {
         'manifest_layers': len(layers),
+        'uncompressed_total': sum(layer.get('uncompressed_bytes', 0) for layer in layers),
         'compressed_total': sum(layer['compressed_bytes'] for layer in layers) + config_bytes,
         'config_bytes': config_bytes,
         'layers': layers,
@@ -354,20 +338,12 @@ def measure(target: str, label: str) -> dict:
     ]
 
     with tempfile.TemporaryDirectory() as tmp:
-        uncompressed = uncompressed_layers(tag, Path(tmp))
         oci = oci_layers(target, Path(tmp))
     result['sizes'] = {
         'store_bytes': inspect['Size'],
-        'uncompressed_bytes': uncompressed['uncompressed_bytes'],
+        'uncompressed_bytes': oci.get('uncompressed_total'),
         'compressed_bytes': oci.get('compressed_total'),
-        'layer_tars': uncompressed['layer_tars'],
     }
-    if 'layers' in oci:
-        # docker history is newest first, RootFS.Layers oldest first.
-        created_by = [h.get('CreatedBy', '')[:400] for h in reversed(hist)]
-        for position, layer in enumerate(oci['layers']):
-            if position < len(created_by):
-                layer['created_by'] = created_by[position]
     result['oci'] = oci
     result['probe'] = probe_image(tag)
     result['sizes']['installed_bytes'] = result['probe']['dirs'].get('/')
