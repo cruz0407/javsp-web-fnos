@@ -1,0 +1,8 @@
+{
+  "command": "ssh -o BatchMode=yes -o ConnectTimeout=5 192.168.5.250 true",
+  "returncode": 255,
+  "stdout": "",
+  "stderr": "cruz@192.168.5.250: Permission denied (publickey,password).",
+  "seconds": 0.15,
+  "note": "No password, key or ssh config was read or changed; trim-cli remained the only sampling channel."
+}

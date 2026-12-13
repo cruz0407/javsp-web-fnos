@@ -1,0 +1,3721 @@
+{
+  "role": "baseline",
+  "environment": {
+    "python": "3.12.10",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "sqlite": "3.49.1",
+    "cpu_count": 12,
+    "cpu": "AMD64 Family 25 Model 33 Stepping 0, AuthenticAMD",
+    "memory_total_bytes": 68626796544,
+    "code_root": "C:\\Users\\CRUZ\\javsp-web-fnos",
+    "git": {
+      "revision": "a39484325a7ad2dd65b9e63481904b411d3de157",
+      "branch": "main",
+      "dirty": false
+    },
+    "script_sha256": "f1e848a3aeb015a4096bc50e44d006221d3be0d5eb50eec638902a6a5d16496d",
+    "bench_python_flags": "sys.flags(debug=0, inspect=0, interactive=0, optimize=0, dont_write_bytecode=0, no_user_site=0, no_site=0, ignore_environment=0, verbose=0, bytes_warning=0, quiet=0, hash_randomization=1, isolated=0, dev_mode=False, utf8_mode=1, warn_default_encoding=0, safe_path=False, int_max_str_digits=4300)"
+  },
+  "fixture": {
+    "sizes": {
+      "303": {
+        "films": 303,
+        "records": 310,
+        "remote_items": 106,
+        "manifest_sha256": "3cbb9a0e0e305271fff2c0f30d87bbdf5399c2c723eca5d2ad4ad9b7e4b8092b",
+        "db_sha256": "b51d871fdabb11bf01a6e8de1fca8c48a19a151c250b21105d0a3805c8ac918b",
+        "db_bytes": 1462272,
+        "media_bytes": 306
+      },
+      "1000": {
+        "films": 1000,
+        "records": 1021,
+        "remote_items": 280,
+        "manifest_sha256": "5a02253b08adb0d8dafeadad90c633ac69747504a7f656670c9836a41bb92a54",
+        "db_sha256": "8aebbd523c680b5d7aa379b5ed628f6f545e047ece0ab72f381d8b4700830ca3",
+        "db_bytes": 4665344,
+        "media_bytes": 1004
+      },
+      "10000": {
+        "films": 10000,
+        "records": 10201,
+        "remote_items": 2530,
+        "manifest_sha256": "602db36b3d63106842723e62890e72254cd8b03785c1e8cd883c59be1897bcb5",
+        "db_sha256": "65e3e601b486db2cb1da585f70186b6c886a60e20815c8da5330a8656c093d08",
+        "db_bytes": 46194688,
+        "media_bytes": 10005
+      }
+    },
+    "generated_by": "96f72a935499c97a1553c30ad799435d06a9a84e3db9251785b170b5b7850418",
+    "shared_input_sha256": "2e1c2e2c6fac2b04589ddad12d631217f194e21e591aad23bfbff09e08bbbbef"
+  },
+  "orders": [
+    {
+      "size": 303,
+      "round": 1,
+      "order": [
+        "baseline",
+        "candidate"
+      ]
+    },
+    {
+      "size": 303,
+      "round": 2,
+      "order": [
+        "baseline",
+        "candidate"
+      ]
+    },
+    {
+      "size": 303,
+      "round": 3,
+      "order": [
+        "candidate",
+        "baseline"
+      ]
+    },
+    {
+      "size": 1000,
+      "round": 1,
+      "order": [
+        "baseline",
+        "candidate"
+      ]
+    },
+    {
+      "size": 1000,
+      "round": 2,
+      "order": [
+        "baseline",
+        "candidate"
+      ]
+    },
+    {
+      "size": 1000,
+      "round": 3,
+      "order": [
+        "candidate",
+        "baseline"
+      ]
+    },
+    {
+      "size": 10000,
+      "round": 1,
+      "order": [
+        "baseline",
+        "candidate"
+      ]
+    },
+    {
+      "size": 10000,
+      "round": 2,
+      "order": [
+        "baseline",
+        "candidate"
+      ]
+    },
+    {
+      "size": 10000,
+      "round": 3,
+      "order": [
+        "candidate",
+        "baseline"
+      ]
+    }
+  ],
+  "runs": {
+    "303": [
+      {
+        "api": {
+          "scenarios": {
+            "cold_first": {
+              "requests": 1,
+              "p50_ms": 102.19,
+              "p95_ms": 102.19,
+              "bytes": 37470
+            },
+            "hot_full": {
+              "iterations": 30,
+              "p50_ms": 20.28,
+              "p95_ms": 25.73,
+              "min_ms": 18.45,
+              "max_ms": 29.29,
+              "cpu_seconds_total": 0.6094,
+              "cpu_median_ms": 15.62,
+              "rss_median_kb": 0.0,
+              "rss_peak_kb": 4.0,
+              "sql_per_call": 3.07,
+              "sql_executemany_per_call": 0.0,
+              "path_stat_per_call": 22.07,
+              "os_stat_per_call": 325.07,
+              "scandir_per_call": 0.0,
+              "open_per_call": 0.0,
+              "bytes": 37470,
+              "status": 200
+            },
+            "hot_304": {
+              "iterations": 30,
+              "p50_ms": 18.91,
+              "p95_ms": 26.27,
+              "min_ms": 16.55,
+              "max_ms": 35.93,
+              "cpu_seconds_total": 0.5625,
+              "cpu_median_ms": 15.62,
+              "rss_median_kb": 0.0,
+              "rss_peak_kb": 8.0,
+              "sql_per_call": 3.07,
+              "sql_executemany_per_call": 0.0,
+              "path_stat_per_call": 22.07,
+              "os_stat_per_call": 325.07,
+              "scandir_per_call": 0.0,
+              "open_per_call": 0.0,
+              "bytes": 0,
+              "status": 304
+            }
+          },
+          "decoded_bytes": 37470,
+          "first_request_ms": 102.19,
+          "http_requests_per_hot_call": 1
+        },
+        "concurrency": {
+          "clients_1": {
+            "requests": 173,
+            "p50_ms": 11.1,
+            "p95_ms": 14.41,
+            "max_ms": 33.03
+          },
+          "clients_5": {
+            "requests": 218,
+            "p50_ms": 44.38,
+            "p95_ms": 61.07,
+            "max_ms": 102.66
+          }
+        },
+        "lock": {
+          "clients_1": {
+            "acquires": 177,
+            "waits": 0,
+            "wait_ms": 0.0
+          },
+          "clients_5": {
+            "acquires": 218,
+            "waits": 0,
+            "wait_ms": 0.0
+          }
+        },
+        "browser": {
+          "measured": true,
+          "runs": 5,
+          "first_card_p50_ms": 932.1,
+          "first_card_p95_ms": 1024,
+          "settled_p50_ms": 943.7,
+          "settled_p95_ms": 1038.6,
+          "cards_rendered": 12,
+          "api_transfer_bytes": 2281,
+          "api_encoded_bytes": 1981,
+          "page_errors": [],
+          "raw": [
+            {
+              "first_card_ms": 1024,
+              "settled_ms": 1038.6000000238419,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:55093/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:55093/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:55093/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2281,
+                  "encodedBodySize": 1981,
+                  "decodedBodySize": 18532
+                }
+              ]
+            },
+            {
+              "first_card_ms": 926.1999999880791,
+              "settled_ms": 943.6999999880791,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:55093/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:55093/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:55093/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2288,
+                  "encodedBodySize": 1988,
+                  "decodedBodySize": 18622
+                }
+              ]
+            },
+            {
+              "first_card_ms": 932.0999999940395,
+              "settled_ms": 938.5,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:55093/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:55093/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:55093/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2288,
+                  "encodedBodySize": 1988,
+                  "decodedBodySize": 18622
+                }
+              ]
+            },
+            {
+              "first_card_ms": 904.5999999940395,
+              "settled_ms": 913,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:55093/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:55093/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:55093/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2288,
+                  "encodedBodySize": 1988,
+                  "decodedBodySize": 18622
+                }
+              ]
+            },
+            {
+              "first_card_ms": 936.4000000059605,
+              "settled_ms": 943.9000000059605,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:55093/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:55093/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:55093/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2288,
+                  "encodedBodySize": 1988,
+                  "decodedBodySize": 18622
+                }
+              ]
+            }
+          ]
+        },
+        "size": {
+          "films": 303,
+          "records": 310,
+          "remote_items": 106,
+          "db_bytes": 1499136,
+          "media_bytes": 306
+        },
+        "fixture": {
+          "media_root_name": "media-303",
+          "manifest_sha256": "3cbb9a0e0e305271fff2c0f30d87bbdf5399c2c723eca5d2ad4ad9b7e4b8092b",
+          "db_sha256": "b51d871fdabb11bf01a6e8de1fca8c48a19a151c250b21105d0a3805c8ac918b",
+          "frozen_db_present": true
+        },
+        "phases": {
+          "db_catalog": {
+            "iterations": 30,
+            "p50_ms": 13.67,
+            "p95_ms": 20.93,
+            "min_ms": 11.6,
+            "max_ms": 29.0,
+            "cpu_seconds_total": 0.375,
+            "cpu_median_ms": 15.62,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 3.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 2.0,
+            "os_stat_per_call": 2.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "file_checks": {
+            "iterations": 30,
+            "p50_ms": 10.01,
+            "p95_ms": 14.37,
+            "min_ms": 7.17,
+            "max_ms": 14.42,
+            "cpu_seconds_total": 0.2656,
+            "cpu_median_ms": 15.62,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 4.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 1.0,
+            "os_stat_per_call": 304.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "page_build_hot": {
+            "iterations": 30,
+            "p50_ms": 15.17,
+            "p95_ms": 18.93,
+            "min_ms": 12.69,
+            "max_ms": 20.41,
+            "cpu_seconds_total": 0.4219,
+            "cpu_median_ms": 15.62,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 44.0,
+            "sql_per_call": 3.07,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 12.07,
+            "os_stat_per_call": 315.07,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "page_build_cold": {
+            "iterations": 3,
+            "p50_ms": 46.04,
+            "p95_ms": 51.24,
+            "min_ms": 39.13,
+            "max_ms": 51.24,
+            "cpu_seconds_total": 0.125,
+            "cpu_median_ms": 46.88,
+            "rss_median_kb": 4.0,
+            "rss_peak_kb": 72.0,
+            "sql_per_call": 7.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 21.0,
+            "os_stat_per_call": 324.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "serialize": {
+            "iterations": 30,
+            "p50_ms": 0.45,
+            "p95_ms": 0.75,
+            "min_ms": 0.38,
+            "max_ms": 0.86,
+            "cpu_seconds_total": 0.0156,
+            "cpu_median_ms": 0.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 0.0,
+            "os_stat_per_call": 0.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0,
+            "bytes": 37470
+          },
+          "etag_sha256": {
+            "iterations": 30,
+            "p50_ms": 0.35,
+            "p95_ms": 0.63,
+            "min_ms": 0.26,
+            "max_ms": 0.76,
+            "cpu_seconds_total": 0.0,
+            "cpu_median_ms": 0.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 0.0,
+            "os_stat_per_call": 0.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          }
+        },
+        "load": {
+          "start": {
+            "cpu_percent": 75.3,
+            "memory_percent": 42.3,
+            "processes": 403
+          },
+          "end": {
+            "cpu_percent": 42.0,
+            "memory_percent": 41.2,
+            "processes": 393
+          }
+        },
+        "stat_delay_ms": 0.0,
+        "role": "baseline",
+        "round": 1
+      },
+      {
+        "api": {
+          "scenarios": {
+            "cold_first": {
+              "requests": 1,
+              "p50_ms": 108.56,
+              "p95_ms": 108.56,
+              "bytes": 37470
+            },
+            "hot_full": {
+              "iterations": 30,
+              "p50_ms": 19.53,
+              "p95_ms": 23.59,
+              "min_ms": 18.41,
+              "max_ms": 24.26,
+              "cpu_seconds_total": 0.6094,
+              "cpu_median_ms": 15.62,
+              "rss_median_kb": 0.0,
+              "rss_peak_kb": 28.0,
+              "sql_per_call": 3.07,
+              "sql_executemany_per_call": 0.0,
+              "path_stat_per_call": 22.07,
+              "os_stat_per_call": 325.07,
+              "scandir_per_call": 0.0,
+              "open_per_call": 0.0,
+              "bytes": 37470,
+              "status": 200
+            },
+            "hot_304": {
+              "iterations": 30,
+              "p50_ms": 19.78,
+              "p95_ms": 24.42,
+              "min_ms": 17.3,
+              "max_ms": 28.65,
+              "cpu_seconds_total": 0.6094,
+              "cpu_median_ms": 15.62,
+              "rss_median_kb": 0.0,
+              "rss_peak_kb": 0.0,
+              "sql_per_call": 3.07,
+              "sql_executemany_per_call": 0.0,
+              "path_stat_per_call": 22.07,
+              "os_stat_per_call": 325.07,
+              "scandir_per_call": 0.0,
+              "open_per_call": 0.0,
+              "bytes": 0,
+              "status": 304
+            }
+          },
+          "decoded_bytes": 37470,
+          "first_request_ms": 108.56,
+          "http_requests_per_hot_call": 1
+        },
+        "concurrency": {
+          "clients_1": {
+            "requests": 145,
+            "p50_ms": 13.5,
+            "p95_ms": 17.2,
+            "max_ms": 34.89
+          },
+          "clients_5": {
+            "requests": 179,
+            "p50_ms": 55.34,
+            "p95_ms": 71.98,
+            "max_ms": 121.37
+          }
+        },
+        "lock": {
+          "clients_1": {
+            "acquires": 149,
+            "waits": 0,
+            "wait_ms": 0.0
+          },
+          "clients_5": {
+            "acquires": 179,
+            "waits": 0,
+            "wait_ms": 0.0
+          }
+        },
+        "browser": {
+          "measured": true,
+          "runs": 5,
+          "first_card_p50_ms": 936.5,
+          "first_card_p95_ms": 1099.4,
+          "settled_p50_ms": 955.1,
+          "settled_p95_ms": 1111.3,
+          "cards_rendered": 12,
+          "api_transfer_bytes": 2281,
+          "api_encoded_bytes": 1981,
+          "page_errors": [],
+          "raw": [
+            {
+              "first_card_ms": 1099.3999999761581,
+              "settled_ms": 1111.2999999821186,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:53424/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:53424/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:53424/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2281,
+                  "encodedBodySize": 1981,
+                  "decodedBodySize": 18532
+                }
+              ]
+            },
+            {
+              "first_card_ms": 906.4000000059605,
+              "settled_ms": 915.5,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:53424/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:53424/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:53424/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2288,
+                  "encodedBodySize": 1988,
+                  "decodedBodySize": 18622
+                }
+              ]
+            },
+            {
+              "first_card_ms": 936.5,
+              "settled_ms": 940.8000000119209,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:53424/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:53424/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:53424/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2288,
+                  "encodedBodySize": 1988,
+                  "decodedBodySize": 18622
+                }
+              ]
+            },
+            {
+              "first_card_ms": 955.9000000059605,
+              "settled_ms": 960.7000000178814,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:53424/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:53424/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:53424/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2288,
+                  "encodedBodySize": 1988,
+                  "decodedBodySize": 18622
+                }
+              ]
+            },
+            {
+              "first_card_ms": 936.2000000178814,
+              "settled_ms": 955.0999999940395,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:53424/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:53424/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:53424/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2288,
+                  "encodedBodySize": 1988,
+                  "decodedBodySize": 18622
+                }
+              ]
+            }
+          ]
+        },
+        "size": {
+          "films": 303,
+          "records": 310,
+          "remote_items": 106,
+          "db_bytes": 1499136,
+          "media_bytes": 306
+        },
+        "fixture": {
+          "media_root_name": "media-303",
+          "manifest_sha256": "3cbb9a0e0e305271fff2c0f30d87bbdf5399c2c723eca5d2ad4ad9b7e4b8092b",
+          "db_sha256": "b51d871fdabb11bf01a6e8de1fca8c48a19a151c250b21105d0a3805c8ac918b",
+          "frozen_db_present": true
+        },
+        "phases": {
+          "db_catalog": {
+            "iterations": 30,
+            "p50_ms": 11.64,
+            "p95_ms": 15.99,
+            "min_ms": 9.43,
+            "max_ms": 27.59,
+            "cpu_seconds_total": 0.3438,
+            "cpu_median_ms": 15.62,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 3.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 2.0,
+            "os_stat_per_call": 2.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "file_checks": {
+            "iterations": 30,
+            "p50_ms": 5.92,
+            "p95_ms": 8.49,
+            "min_ms": 4.66,
+            "max_ms": 8.51,
+            "cpu_seconds_total": 0.1875,
+            "cpu_median_ms": 0.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 4.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 1.0,
+            "os_stat_per_call": 304.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "page_build_hot": {
+            "iterations": 30,
+            "p50_ms": 14.76,
+            "p95_ms": 18.1,
+            "min_ms": 10.41,
+            "max_ms": 20.68,
+            "cpu_seconds_total": 0.3906,
+            "cpu_median_ms": 15.62,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 4.0,
+            "sql_per_call": 3.07,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 12.07,
+            "os_stat_per_call": 315.07,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "page_build_cold": {
+            "iterations": 3,
+            "p50_ms": 36.33,
+            "p95_ms": 38.83,
+            "min_ms": 33.58,
+            "max_ms": 38.83,
+            "cpu_seconds_total": 0.1094,
+            "cpu_median_ms": 31.25,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 8.0,
+            "sql_per_call": 7.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 21.0,
+            "os_stat_per_call": 324.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "serialize": {
+            "iterations": 30,
+            "p50_ms": 0.26,
+            "p95_ms": 0.75,
+            "min_ms": 0.24,
+            "max_ms": 0.91,
+            "cpu_seconds_total": 0.0156,
+            "cpu_median_ms": 0.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 0.0,
+            "os_stat_per_call": 0.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0,
+            "bytes": 37470
+          },
+          "etag_sha256": {
+            "iterations": 30,
+            "p50_ms": 0.34,
+            "p95_ms": 0.64,
+            "min_ms": 0.27,
+            "max_ms": 1.04,
+            "cpu_seconds_total": 0.0156,
+            "cpu_median_ms": 0.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 0.0,
+            "os_stat_per_call": 0.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          }
+        },
+        "load": {
+          "start": {
+            "cpu_percent": 65.1,
+            "memory_percent": 41.0,
+            "processes": 387
+          },
+          "end": {
+            "cpu_percent": 92.5,
+            "memory_percent": 41.4,
+            "processes": 385
+          }
+        },
+        "stat_delay_ms": 0.0,
+        "role": "baseline",
+        "round": 2
+      },
+      {
+        "api": {
+          "scenarios": {
+            "cold_first": {
+              "requests": 1,
+              "p50_ms": 181.66,
+              "p95_ms": 181.66,
+              "bytes": 37470
+            },
+            "hot_full": {
+              "iterations": 30,
+              "p50_ms": 28.49,
+              "p95_ms": 49.32,
+              "min_ms": 24.9,
+              "max_ms": 75.05,
+              "cpu_seconds_total": 0.7656,
+              "cpu_median_ms": 31.25,
+              "rss_median_kb": 0.0,
+              "rss_peak_kb": 72.0,
+              "sql_per_call": 3.13,
+              "sql_executemany_per_call": 0.0,
+              "path_stat_per_call": 22.13,
+              "os_stat_per_call": 325.13,
+              "scandir_per_call": 0.0,
+              "open_per_call": 0.0,
+              "bytes": 37470,
+              "status": 200
+            },
+            "hot_304": {
+              "iterations": 30,
+              "p50_ms": 24.23,
+              "p95_ms": 32.41,
+              "min_ms": 22.51,
+              "max_ms": 38.58,
+              "cpu_seconds_total": 0.7031,
+              "cpu_median_ms": 23.44,
+              "rss_median_kb": 0.0,
+              "rss_peak_kb": 28.0,
+              "sql_per_call": 3.13,
+              "sql_executemany_per_call": 0.0,
+              "path_stat_per_call": 22.13,
+              "os_stat_per_call": 325.13,
+              "scandir_per_call": 0.0,
+              "open_per_call": 0.0,
+              "bytes": 0,
+              "status": 304
+            }
+          },
+          "decoded_bytes": 37470,
+          "first_request_ms": 181.66,
+          "http_requests_per_hot_call": 1
+        },
+        "concurrency": {
+          "clients_1": {
+            "requests": 126,
+            "p50_ms": 14.72,
+            "p95_ms": 21.43,
+            "max_ms": 78.7
+          },
+          "clients_5": {
+            "requests": 176,
+            "p50_ms": 57.12,
+            "p95_ms": 73.2,
+            "max_ms": 114.99
+          }
+        },
+        "lock": {
+          "clients_1": {
+            "acquires": 130,
+            "waits": 0,
+            "wait_ms": 0.0
+          },
+          "clients_5": {
+            "acquires": 176,
+            "waits": 0,
+            "wait_ms": 0.0
+          }
+        },
+        "browser": {
+          "measured": true,
+          "runs": 5,
+          "first_card_p50_ms": 933.1,
+          "first_card_p95_ms": 1116.8,
+          "settled_p50_ms": 950.9,
+          "settled_p95_ms": 1129.7,
+          "cards_rendered": 12,
+          "api_transfer_bytes": 2281,
+          "api_encoded_bytes": 1981,
+          "page_errors": [],
+          "raw": [
+            {
+              "first_card_ms": 1116.7999999821186,
+              "settled_ms": 1129.699999988079,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:52621/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:52621/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:52621/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2281,
+                  "encodedBodySize": 1981,
+                  "decodedBodySize": 18532
+                }
+              ]
+            },
+            {
+              "first_card_ms": 931,
+              "settled_ms": 947.9000000059605,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:52621/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:52621/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:52621/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2288,
+                  "encodedBodySize": 1988,
+                  "decodedBodySize": 18622
+                }
+              ]
+            },
+            {
+              "first_card_ms": 933.0999999940395,
+              "settled_ms": 950.9000000059605,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:52621/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:52621/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:52621/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2288,
+                  "encodedBodySize": 1988,
+                  "decodedBodySize": 18622
+                }
+              ]
+            },
+            {
+              "first_card_ms": 938.5999999940395,
+              "settled_ms": 958,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:52621/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:52621/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:52621/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2288,
+                  "encodedBodySize": 1988,
+                  "decodedBodySize": 18622
+                }
+              ]
+            },
+            {
+              "first_card_ms": 919.6999999880791,
+              "settled_ms": 937.7999999821186,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:52621/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:52621/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:52621/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2288,
+                  "encodedBodySize": 1988,
+                  "decodedBodySize": 18622
+                }
+              ]
+            }
+          ]
+        },
+        "size": {
+          "films": 303,
+          "records": 310,
+          "remote_items": 106,
+          "db_bytes": 1499136,
+          "media_bytes": 306
+        },
+        "fixture": {
+          "media_root_name": "media-303",
+          "manifest_sha256": "3cbb9a0e0e305271fff2c0f30d87bbdf5399c2c723eca5d2ad4ad9b7e4b8092b",
+          "db_sha256": "b51d871fdabb11bf01a6e8de1fca8c48a19a151c250b21105d0a3805c8ac918b",
+          "frozen_db_present": true
+        },
+        "phases": {
+          "db_catalog": {
+            "iterations": 30,
+            "p50_ms": 10.37,
+            "p95_ms": 14.76,
+            "min_ms": 8.06,
+            "max_ms": 24.35,
+            "cpu_seconds_total": 0.2969,
+            "cpu_median_ms": 15.62,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 4.0,
+            "sql_per_call": 3.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 2.0,
+            "os_stat_per_call": 2.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "file_checks": {
+            "iterations": 30,
+            "p50_ms": 7.38,
+            "p95_ms": 9.66,
+            "min_ms": 5.07,
+            "max_ms": 14.86,
+            "cpu_seconds_total": 0.1875,
+            "cpu_median_ms": 0.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 4.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 1.0,
+            "os_stat_per_call": 304.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "page_build_hot": {
+            "iterations": 30,
+            "p50_ms": 14.69,
+            "p95_ms": 19.29,
+            "min_ms": 12.81,
+            "max_ms": 20.62,
+            "cpu_seconds_total": 0.3906,
+            "cpu_median_ms": 15.62,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 4.0,
+            "sql_per_call": 3.07,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 12.07,
+            "os_stat_per_call": 315.07,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "page_build_cold": {
+            "iterations": 3,
+            "p50_ms": 42.07,
+            "p95_ms": 42.83,
+            "min_ms": 40.12,
+            "max_ms": 42.83,
+            "cpu_seconds_total": 0.1094,
+            "cpu_median_ms": 31.25,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 7.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 21.0,
+            "os_stat_per_call": 324.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "serialize": {
+            "iterations": 30,
+            "p50_ms": 0.48,
+            "p95_ms": 1.0,
+            "min_ms": 0.4,
+            "max_ms": 1.59,
+            "cpu_seconds_total": 0.0156,
+            "cpu_median_ms": 0.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 0.0,
+            "os_stat_per_call": 0.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0,
+            "bytes": 37470
+          },
+          "etag_sha256": {
+            "iterations": 30,
+            "p50_ms": 0.55,
+            "p95_ms": 1.41,
+            "min_ms": 0.27,
+            "max_ms": 2.2,
+            "cpu_seconds_total": 0.0312,
+            "cpu_median_ms": 0.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 0.0,
+            "os_stat_per_call": 0.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          }
+        },
+        "load": {
+          "start": {
+            "cpu_percent": 87.4,
+            "memory_percent": 40.5,
+            "processes": 393
+          },
+          "end": {
+            "cpu_percent": 54.4,
+            "memory_percent": 40.7,
+            "processes": 386
+          }
+        },
+        "stat_delay_ms": 0.0,
+        "role": "baseline",
+        "round": 3
+      }
+    ],
+    "1000": [
+      {
+        "api": {
+          "scenarios": {
+            "cold_first": {
+              "requests": 1,
+              "p50_ms": 216.82,
+              "p95_ms": 216.82,
+              "bytes": 37703
+            },
+            "hot_full": {
+              "iterations": 30,
+              "p50_ms": 58.55,
+              "p95_ms": 86.96,
+              "min_ms": 44.43,
+              "max_ms": 105.06,
+              "cpu_seconds_total": 1.3281,
+              "cpu_median_ms": 46.88,
+              "rss_median_kb": 0.0,
+              "rss_peak_kb": 40.0,
+              "sql_per_call": 3.27,
+              "sql_executemany_per_call": 0.0,
+              "path_stat_per_call": 22.27,
+              "os_stat_per_call": 1022.27,
+              "scandir_per_call": 0.0,
+              "open_per_call": 0.0,
+              "bytes": 37703,
+              "status": 200
+            },
+            "hot_304": {
+              "iterations": 30,
+              "p50_ms": 48.1,
+              "p95_ms": 98.14,
+              "min_ms": 37.1,
+              "max_ms": 107.44,
+              "cpu_seconds_total": 1.5156,
+              "cpu_median_ms": 46.88,
+              "rss_median_kb": 0.0,
+              "rss_peak_kb": 28.0,
+              "sql_per_call": 3.2,
+              "sql_executemany_per_call": 0.0,
+              "path_stat_per_call": 22.2,
+              "os_stat_per_call": 1022.2,
+              "scandir_per_call": 0.0,
+              "open_per_call": 0.0,
+              "bytes": 0,
+              "status": 304
+            }
+          },
+          "decoded_bytes": 37703,
+          "first_request_ms": 216.82,
+          "http_requests_per_hot_call": 1
+        },
+        "concurrency": {
+          "clients_1": {
+            "requests": 48,
+            "p50_ms": 38.47,
+            "p95_ms": 60.66,
+            "max_ms": 138.87
+          },
+          "clients_5": {
+            "requests": 60,
+            "p50_ms": 163.33,
+            "p95_ms": 273.02,
+            "max_ms": 326.05
+          }
+        },
+        "lock": {
+          "clients_1": {
+            "acquires": 52,
+            "waits": 0,
+            "wait_ms": 0.0
+          },
+          "clients_5": {
+            "acquires": 60,
+            "waits": 0,
+            "wait_ms": 0.0
+          }
+        },
+        "browser": {
+          "measured": true,
+          "runs": 5,
+          "first_card_p50_ms": 981.3,
+          "first_card_p95_ms": 1137.8,
+          "settled_p50_ms": 994.8,
+          "settled_p95_ms": 1156.9,
+          "cards_rendered": 12,
+          "api_transfer_bytes": 2211,
+          "api_encoded_bytes": 1911,
+          "page_errors": [],
+          "raw": [
+            {
+              "first_card_ms": 1137.7999999821186,
+              "settled_ms": 1156.9000000059605,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:64727/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:64727/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:64727/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2211,
+                  "encodedBodySize": 1911,
+                  "decodedBodySize": 18593
+                }
+              ]
+            },
+            {
+              "first_card_ms": 942.6999999880791,
+              "settled_ms": 960.5999999940395,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:64727/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:64727/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:64727/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2218,
+                  "encodedBodySize": 1918,
+                  "decodedBodySize": 18683
+                }
+              ]
+            },
+            {
+              "first_card_ms": 938.5,
+              "settled_ms": 945.8999999761581,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:64727/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:64727/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:64727/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2218,
+                  "encodedBodySize": 1918,
+                  "decodedBodySize": 18683
+                }
+              ]
+            },
+            {
+              "first_card_ms": 990.3000000119209,
+              "settled_ms": 1020.4000000059605,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:64727/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:64727/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:64727/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2218,
+                  "encodedBodySize": 1918,
+                  "decodedBodySize": 18683
+                }
+              ]
+            },
+            {
+              "first_card_ms": 981.3000000119209,
+              "settled_ms": 994.8000000119209,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:64727/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:64727/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:64727/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2218,
+                  "encodedBodySize": 1918,
+                  "decodedBodySize": 18683
+                }
+              ]
+            }
+          ]
+        },
+        "size": {
+          "films": 1000,
+          "records": 1021,
+          "remote_items": 280,
+          "db_bytes": 4702208,
+          "media_bytes": 1004
+        },
+        "fixture": {
+          "media_root_name": "media-1000",
+          "manifest_sha256": "5a02253b08adb0d8dafeadad90c633ac69747504a7f656670c9836a41bb92a54",
+          "db_sha256": "8aebbd523c680b5d7aa379b5ed628f6f545e047ece0ab72f381d8b4700830ca3",
+          "frozen_db_present": true
+        },
+        "phases": {
+          "db_catalog": {
+            "iterations": 30,
+            "p50_ms": 35.01,
+            "p95_ms": 59.28,
+            "min_ms": 27.14,
+            "max_ms": 61.18,
+            "cpu_seconds_total": 1.0781,
+            "cpu_median_ms": 31.25,
+            "rss_median_kb": 8.0,
+            "rss_peak_kb": 2352.0,
+            "sql_per_call": 3.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 2.0,
+            "os_stat_per_call": 2.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "file_checks": {
+            "iterations": 30,
+            "p50_ms": 25.51,
+            "p95_ms": 35.24,
+            "min_ms": 19.9,
+            "max_ms": 44.63,
+            "cpu_seconds_total": 0.75,
+            "cpu_median_ms": 31.25,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 4.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 1.0,
+            "os_stat_per_call": 1001.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "page_build_hot": {
+            "iterations": 30,
+            "p50_ms": 38.33,
+            "p95_ms": 82.27,
+            "min_ms": 32.17,
+            "max_ms": 146.86,
+            "cpu_seconds_total": 1.0938,
+            "cpu_median_ms": 31.25,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 88.0,
+            "sql_per_call": 3.2,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 12.2,
+            "os_stat_per_call": 1012.2,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "page_build_cold": {
+            "iterations": 3,
+            "p50_ms": 125.36,
+            "p95_ms": 147.46,
+            "min_ms": 119.73,
+            "max_ms": 147.46,
+            "cpu_seconds_total": 0.3594,
+            "cpu_median_ms": 125.0,
+            "rss_median_kb": 52.0,
+            "rss_peak_kb": 84.0,
+            "sql_per_call": 7.67,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 21.67,
+            "os_stat_per_call": 1021.67,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "serialize": {
+            "iterations": 30,
+            "p50_ms": 0.29,
+            "p95_ms": 0.4,
+            "min_ms": 0.26,
+            "max_ms": 0.46,
+            "cpu_seconds_total": 0.0156,
+            "cpu_median_ms": 0.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 0.0,
+            "os_stat_per_call": 0.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0,
+            "bytes": 37703
+          },
+          "etag_sha256": {
+            "iterations": 30,
+            "p50_ms": 0.41,
+            "p95_ms": 0.52,
+            "min_ms": 0.33,
+            "max_ms": 0.53,
+            "cpu_seconds_total": 0.0156,
+            "cpu_median_ms": 0.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 0.0,
+            "os_stat_per_call": 0.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          }
+        },
+        "load": {
+          "start": {
+            "cpu_percent": 79.2,
+            "memory_percent": 40.7,
+            "processes": 388
+          },
+          "end": {
+            "cpu_percent": 81.7,
+            "memory_percent": 37.5,
+            "processes": 373
+          }
+        },
+        "stat_delay_ms": 0.0,
+        "role": "baseline",
+        "round": 1
+      },
+      {
+        "api": {
+          "scenarios": {
+            "cold_first": {
+              "requests": 1,
+              "p50_ms": 175.63,
+              "p95_ms": 175.63,
+              "bytes": 37703
+            },
+            "hot_full": {
+              "iterations": 30,
+              "p50_ms": 40.02,
+              "p95_ms": 47.58,
+              "min_ms": 34.22,
+              "max_ms": 51.06,
+              "cpu_seconds_total": 1.2188,
+              "cpu_median_ms": 46.88,
+              "rss_median_kb": 0.0,
+              "rss_peak_kb": 64.0,
+              "sql_per_call": 3.13,
+              "sql_executemany_per_call": 0.0,
+              "path_stat_per_call": 22.13,
+              "os_stat_per_call": 1022.13,
+              "scandir_per_call": 0.0,
+              "open_per_call": 0.0,
+              "bytes": 37703,
+              "status": 200
+            },
+            "hot_304": {
+              "iterations": 30,
+              "p50_ms": 44.09,
+              "p95_ms": 60.01,
+              "min_ms": 37.86,
+              "max_ms": 115.95,
+              "cpu_seconds_total": 1.2656,
+              "cpu_median_ms": 46.88,
+              "rss_median_kb": 0.0,
+              "rss_peak_kb": 20.0,
+              "sql_per_call": 3.13,
+              "sql_executemany_per_call": 0.0,
+              "path_stat_per_call": 22.13,
+              "os_stat_per_call": 1022.13,
+              "scandir_per_call": 0.0,
+              "open_per_call": 0.0,
+              "bytes": 0,
+              "status": 304
+            }
+          },
+          "decoded_bytes": 37703,
+          "first_request_ms": 175.63,
+          "http_requests_per_hot_call": 1
+        },
+        "concurrency": {
+          "clients_1": {
+            "requests": 53,
+            "p50_ms": 33.93,
+            "p95_ms": 48.0,
+            "max_ms": 181.52
+          },
+          "clients_5": {
+            "requests": 70,
+            "p50_ms": 145.79,
+            "p95_ms": 164.75,
+            "max_ms": 174.75
+          }
+        },
+        "lock": {
+          "clients_1": {
+            "acquires": 57,
+            "waits": 0,
+            "wait_ms": 0.0
+          },
+          "clients_5": {
+            "acquires": 70,
+            "waits": 0,
+            "wait_ms": 0.0
+          }
+        },
+        "browser": {
+          "measured": true,
+          "runs": 5,
+          "first_card_p50_ms": 948.5,
+          "first_card_p95_ms": 1118.9,
+          "settled_p50_ms": 958.8,
+          "settled_p95_ms": 1133,
+          "cards_rendered": 12,
+          "api_transfer_bytes": 2210,
+          "api_encoded_bytes": 1910,
+          "page_errors": [],
+          "raw": [
+            {
+              "first_card_ms": 1118.8999999761581,
+              "settled_ms": 1133,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:53035/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:53035/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:53035/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2210,
+                  "encodedBodySize": 1910,
+                  "decodedBodySize": 18593
+                }
+              ]
+            },
+            {
+              "first_card_ms": 935.8000000119209,
+              "settled_ms": 944.3000000119209,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:53035/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:53035/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:53035/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2218,
+                  "encodedBodySize": 1918,
+                  "decodedBodySize": 18683
+                }
+              ]
+            },
+            {
+              "first_card_ms": 938.5999999940395,
+              "settled_ms": 944.9000000059605,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:53035/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:53035/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:53035/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2218,
+                  "encodedBodySize": 1918,
+                  "decodedBodySize": 18683
+                }
+              ]
+            },
+            {
+              "first_card_ms": 948.5,
+              "settled_ms": 958.8000000119209,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:53035/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:53035/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:53035/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2218,
+                  "encodedBodySize": 1918,
+                  "decodedBodySize": 18683
+                }
+              ]
+            },
+            {
+              "first_card_ms": 982.5,
+              "settled_ms": 993.2000000178814,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:53035/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:53035/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:53035/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2218,
+                  "encodedBodySize": 1918,
+                  "decodedBodySize": 18683
+                }
+              ]
+            }
+          ]
+        },
+        "size": {
+          "films": 1000,
+          "records": 1021,
+          "remote_items": 280,
+          "db_bytes": 4702208,
+          "media_bytes": 1004
+        },
+        "fixture": {
+          "media_root_name": "media-1000",
+          "manifest_sha256": "5a02253b08adb0d8dafeadad90c633ac69747504a7f656670c9836a41bb92a54",
+          "db_sha256": "8aebbd523c680b5d7aa379b5ed628f6f545e047ece0ab72f381d8b4700830ca3",
+          "frozen_db_present": true
+        },
+        "phases": {
+          "db_catalog": {
+            "iterations": 30,
+            "p50_ms": 35.3,
+            "p95_ms": 59.85,
+            "min_ms": 27.21,
+            "max_ms": 62.94,
+            "cpu_seconds_total": 1.0312,
+            "cpu_median_ms": 31.25,
+            "rss_median_kb": 8.0,
+            "rss_peak_kb": 2468.0,
+            "sql_per_call": 3.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 2.0,
+            "os_stat_per_call": 2.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "file_checks": {
+            "iterations": 30,
+            "p50_ms": 24.81,
+            "p95_ms": 30.87,
+            "min_ms": 19.27,
+            "max_ms": 31.01,
+            "cpu_seconds_total": 0.7188,
+            "cpu_median_ms": 31.25,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 4.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 1.0,
+            "os_stat_per_call": 1001.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "page_build_hot": {
+            "iterations": 30,
+            "p50_ms": 31.19,
+            "p95_ms": 35.38,
+            "min_ms": 23.5,
+            "max_ms": 35.52,
+            "cpu_seconds_total": 0.8906,
+            "cpu_median_ms": 31.25,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 96.0,
+            "sql_per_call": 3.13,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 12.13,
+            "os_stat_per_call": 1012.13,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "page_build_cold": {
+            "iterations": 3,
+            "p50_ms": 101.2,
+            "p95_ms": 119.93,
+            "min_ms": 94.29,
+            "max_ms": 119.93,
+            "cpu_seconds_total": 0.3125,
+            "cpu_median_ms": 93.75,
+            "rss_median_kb": 20.0,
+            "rss_peak_kb": 132.0,
+            "sql_per_call": 7.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 21.0,
+            "os_stat_per_call": 1021.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "serialize": {
+            "iterations": 30,
+            "p50_ms": 0.47,
+            "p95_ms": 0.52,
+            "min_ms": 0.26,
+            "max_ms": 0.57,
+            "cpu_seconds_total": 0.0156,
+            "cpu_median_ms": 0.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 0.0,
+            "os_stat_per_call": 0.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0,
+            "bytes": 37703
+          },
+          "etag_sha256": {
+            "iterations": 30,
+            "p50_ms": 0.29,
+            "p95_ms": 0.51,
+            "min_ms": 0.27,
+            "max_ms": 0.51,
+            "cpu_seconds_total": 0.0,
+            "cpu_median_ms": 0.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 0.0,
+            "os_stat_per_call": 0.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          }
+        },
+        "load": {
+          "start": {
+            "cpu_percent": 49.0,
+            "memory_percent": 41.1,
+            "processes": 385
+          },
+          "end": {
+            "cpu_percent": 75.6,
+            "memory_percent": 41.5,
+            "processes": 389
+          }
+        },
+        "stat_delay_ms": 0.0,
+        "role": "baseline",
+        "round": 2
+      },
+      {
+        "api": {
+          "scenarios": {
+            "cold_first": {
+              "requests": 1,
+              "p50_ms": 219.62,
+              "p95_ms": 219.62,
+              "bytes": 37703
+            },
+            "hot_full": {
+              "iterations": 30,
+              "p50_ms": 45.36,
+              "p95_ms": 52.26,
+              "min_ms": 39.88,
+              "max_ms": 54.01,
+              "cpu_seconds_total": 1.375,
+              "cpu_median_ms": 46.88,
+              "rss_median_kb": 0.0,
+              "rss_peak_kb": 128.0,
+              "sql_per_call": 3.2,
+              "sql_executemany_per_call": 0.0,
+              "path_stat_per_call": 22.2,
+              "os_stat_per_call": 1022.2,
+              "scandir_per_call": 0.0,
+              "open_per_call": 0.0,
+              "bytes": 37703,
+              "status": 200
+            },
+            "hot_304": {
+              "iterations": 30,
+              "p50_ms": 42.83,
+              "p95_ms": 55.1,
+              "min_ms": 35.67,
+              "max_ms": 118.19,
+              "cpu_seconds_total": 1.375,
+              "cpu_median_ms": 46.88,
+              "rss_median_kb": 0.0,
+              "rss_peak_kb": 0.0,
+              "sql_per_call": 3.2,
+              "sql_executemany_per_call": 0.0,
+              "path_stat_per_call": 22.2,
+              "os_stat_per_call": 1022.2,
+              "scandir_per_call": 0.0,
+              "open_per_call": 0.0,
+              "bytes": 0,
+              "status": 304
+            }
+          },
+          "decoded_bytes": 37703,
+          "first_request_ms": 219.62,
+          "http_requests_per_hot_call": 1
+        },
+        "concurrency": {
+          "clients_1": {
+            "requests": 60,
+            "p50_ms": 31.87,
+            "p95_ms": 37.52,
+            "max_ms": 98.39
+          },
+          "clients_5": {
+            "requests": 69,
+            "p50_ms": 144.02,
+            "p95_ms": 183.61,
+            "max_ms": 198.66
+          }
+        },
+        "lock": {
+          "clients_1": {
+            "acquires": 64,
+            "waits": 0,
+            "wait_ms": 0.0
+          },
+          "clients_5": {
+            "acquires": 69,
+            "waits": 0,
+            "wait_ms": 0.0
+          }
+        },
+        "browser": {
+          "measured": true,
+          "runs": 5,
+          "first_card_p50_ms": 958.7,
+          "first_card_p95_ms": 1079.6,
+          "settled_p50_ms": 978.4,
+          "settled_p95_ms": 1092.3,
+          "cards_rendered": 12,
+          "api_transfer_bytes": 2210,
+          "api_encoded_bytes": 1910,
+          "page_errors": [],
+          "raw": [
+            {
+              "first_card_ms": 1079.5999999940395,
+              "settled_ms": 1092.300000011921,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:49628/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:49628/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:49628/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2210,
+                  "encodedBodySize": 1910,
+                  "decodedBodySize": 18593
+                }
+              ]
+            },
+            {
+              "first_card_ms": 939.6999999880791,
+              "settled_ms": 947.2999999821186,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:49628/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:49628/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:49628/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2218,
+                  "encodedBodySize": 1918,
+                  "decodedBodySize": 18683
+                }
+              ]
+            },
+            {
+              "first_card_ms": 958.6999999880791,
+              "settled_ms": 978.4000000059605,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:49628/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:49628/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:49628/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2218,
+                  "encodedBodySize": 1918,
+                  "decodedBodySize": 18683
+                }
+              ]
+            },
+            {
+              "first_card_ms": 939.1999999880791,
+              "settled_ms": 957.9000000059605,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:49628/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:49628/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:49628/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2218,
+                  "encodedBodySize": 1918,
+                  "decodedBodySize": 18683
+                }
+              ]
+            },
+            {
+              "first_card_ms": 971.0999999940395,
+              "settled_ms": 985.6999999880791,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:49628/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:49628/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:49628/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2218,
+                  "encodedBodySize": 1918,
+                  "decodedBodySize": 18683
+                }
+              ]
+            }
+          ]
+        },
+        "size": {
+          "films": 1000,
+          "records": 1021,
+          "remote_items": 280,
+          "db_bytes": 4702208,
+          "media_bytes": 1004
+        },
+        "fixture": {
+          "media_root_name": "media-1000",
+          "manifest_sha256": "5a02253b08adb0d8dafeadad90c633ac69747504a7f656670c9836a41bb92a54",
+          "db_sha256": "8aebbd523c680b5d7aa379b5ed628f6f545e047ece0ab72f381d8b4700830ca3",
+          "frozen_db_present": true
+        },
+        "phases": {
+          "db_catalog": {
+            "iterations": 30,
+            "p50_ms": 35.94,
+            "p95_ms": 63.67,
+            "min_ms": 27.0,
+            "max_ms": 70.71,
+            "cpu_seconds_total": 1.125,
+            "cpu_median_ms": 31.25,
+            "rss_median_kb": 10.0,
+            "rss_peak_kb": 2484.0,
+            "sql_per_call": 3.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 2.0,
+            "os_stat_per_call": 2.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "file_checks": {
+            "iterations": 30,
+            "p50_ms": 25.52,
+            "p95_ms": 33.95,
+            "min_ms": 21.67,
+            "max_ms": 34.94,
+            "cpu_seconds_total": 0.75,
+            "cpu_median_ms": 31.25,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 4.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 1.0,
+            "os_stat_per_call": 1001.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "page_build_hot": {
+            "iterations": 30,
+            "p50_ms": 37.96,
+            "p95_ms": 54.09,
+            "min_ms": 31.8,
+            "max_ms": 68.81,
+            "cpu_seconds_total": 1.0469,
+            "cpu_median_ms": 31.25,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 28.0,
+            "sql_per_call": 3.13,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 12.13,
+            "os_stat_per_call": 1012.13,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "page_build_cold": {
+            "iterations": 3,
+            "p50_ms": 126.15,
+            "p95_ms": 159.24,
+            "min_ms": 114.97,
+            "max_ms": 159.24,
+            "cpu_seconds_total": 0.375,
+            "cpu_median_ms": 109.38,
+            "rss_median_kb": 8.0,
+            "rss_peak_kb": 56.0,
+            "sql_per_call": 7.67,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 21.67,
+            "os_stat_per_call": 1021.67,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "serialize": {
+            "iterations": 30,
+            "p50_ms": 0.46,
+            "p95_ms": 0.54,
+            "min_ms": 0.28,
+            "max_ms": 0.62,
+            "cpu_seconds_total": 0.0156,
+            "cpu_median_ms": 0.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 0.0,
+            "os_stat_per_call": 0.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0,
+            "bytes": 37703
+          },
+          "etag_sha256": {
+            "iterations": 30,
+            "p50_ms": 0.49,
+            "p95_ms": 0.55,
+            "min_ms": 0.26,
+            "max_ms": 0.88,
+            "cpu_seconds_total": 0.0156,
+            "cpu_median_ms": 0.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 0.0,
+            "os_stat_per_call": 0.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          }
+        },
+        "load": {
+          "start": {
+            "cpu_percent": 73.1,
+            "memory_percent": 43.2,
+            "processes": 398
+          },
+          "end": {
+            "cpu_percent": 62.6,
+            "memory_percent": 42.9,
+            "processes": 405
+          }
+        },
+        "stat_delay_ms": 0.0,
+        "role": "baseline",
+        "round": 3
+      }
+    ],
+    "10000": [
+      {
+        "api": {
+          "scenarios": {
+            "cold_first": {
+              "requests": 1,
+              "p50_ms": 2195.06,
+              "p95_ms": 2195.06,
+              "bytes": 37842
+            },
+            "hot_full": {
+              "iterations": 30,
+              "p50_ms": 407.06,
+              "p95_ms": 497.58,
+              "min_ms": 340.61,
+              "max_ms": 724.1,
+              "cpu_seconds_total": 10.4688,
+              "cpu_median_ms": 343.75,
+              "rss_median_kb": 0.0,
+              "rss_peak_kb": 44.0,
+              "sql_per_call": 4.07,
+              "sql_executemany_per_call": 0.0,
+              "path_stat_per_call": 23.07,
+              "os_stat_per_call": 10023.07,
+              "scandir_per_call": 0.0,
+              "open_per_call": 0.0,
+              "bytes": 37842,
+              "status": 200
+            },
+            "hot_304": {
+              "iterations": 30,
+              "p50_ms": 357.9,
+              "p95_ms": 420.24,
+              "min_ms": 319.32,
+              "max_ms": 425.57,
+              "cpu_seconds_total": 10.0156,
+              "cpu_median_ms": 335.94,
+              "rss_median_kb": 0.0,
+              "rss_peak_kb": 0.0,
+              "sql_per_call": 4.0,
+              "sql_executemany_per_call": 0.0,
+              "path_stat_per_call": 23.0,
+              "os_stat_per_call": 10023.0,
+              "scandir_per_call": 0.0,
+              "open_per_call": 0.0,
+              "bytes": 0,
+              "status": 304
+            }
+          },
+          "decoded_bytes": 37842,
+          "first_request_ms": 2195.06,
+          "http_requests_per_hot_call": 1
+        },
+        "concurrency": {
+          "clients_1": {
+            "requests": 3,
+            "p50_ms": 287.22,
+            "p95_ms": 1695.13,
+            "max_ms": 1695.13
+          },
+          "clients_5": {
+            "requests": 10,
+            "p50_ms": 1435.77,
+            "p95_ms": 1567.37,
+            "max_ms": 1567.37
+          }
+        },
+        "lock": {
+          "clients_1": {
+            "acquires": 7,
+            "waits": 0,
+            "wait_ms": 0.0
+          },
+          "clients_5": {
+            "acquires": 10,
+            "waits": 0,
+            "wait_ms": 0.0
+          }
+        },
+        "browser": {
+          "measured": true,
+          "runs": 5,
+          "first_card_p50_ms": 993.7,
+          "first_card_p95_ms": 2699.7,
+          "settled_p50_ms": 1026.5,
+          "settled_p95_ms": 2738,
+          "cards_rendered": 12,
+          "api_transfer_bytes": 2197,
+          "api_encoded_bytes": 1897,
+          "page_errors": [],
+          "raw": [
+            {
+              "first_card_ms": 2699.7000000178814,
+              "settled_ms": 2738,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:65002/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:65002/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:65002/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2197,
+                  "encodedBodySize": 1897,
+                  "decodedBodySize": 18654
+                }
+              ]
+            },
+            {
+              "first_card_ms": 2502.300000011921,
+              "settled_ms": 2535.800000011921,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:65002/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:65002/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:65002/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2205,
+                  "encodedBodySize": 1905,
+                  "decodedBodySize": 18744
+                }
+              ]
+            },
+            {
+              "first_card_ms": 965.7000000178814,
+              "settled_ms": 980.5,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:65002/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:65002/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:65002/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2205,
+                  "encodedBodySize": 1905,
+                  "decodedBodySize": 18744
+                }
+              ]
+            },
+            {
+              "first_card_ms": 968.6999999880791,
+              "settled_ms": 987.5,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:65002/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:65002/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:65002/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2205,
+                  "encodedBodySize": 1905,
+                  "decodedBodySize": 18744
+                }
+              ]
+            },
+            {
+              "first_card_ms": 993.6999999880791,
+              "settled_ms": 1026.5,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:65002/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:65002/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:65002/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2205,
+                  "encodedBodySize": 1905,
+                  "decodedBodySize": 18744
+                }
+              ]
+            }
+          ]
+        },
+        "size": {
+          "films": 10000,
+          "records": 10201,
+          "remote_items": 2530,
+          "db_bytes": 46231552,
+          "media_bytes": 10005
+        },
+        "fixture": {
+          "media_root_name": "media-10000",
+          "manifest_sha256": "602db36b3d63106842723e62890e72254cd8b03785c1e8cd883c59be1897bcb5",
+          "db_sha256": "65e3e601b486db2cb1da585f70186b6c886a60e20815c8da5330a8656c093d08",
+          "frozen_db_present": true
+        },
+        "phases": {
+          "db_catalog": {
+            "iterations": 3,
+            "p50_ms": 455.14,
+            "p95_ms": 469.81,
+            "min_ms": 329.73,
+            "max_ms": 469.81,
+            "cpu_seconds_total": 1.2344,
+            "cpu_median_ms": 453.12,
+            "rss_median_kb": 23568.0,
+            "rss_peak_kb": 23636.0,
+            "sql_per_call": 3.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 2.0,
+            "os_stat_per_call": 2.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "file_checks": {
+            "iterations": 3,
+            "p50_ms": 268.21,
+            "p95_ms": 316.36,
+            "min_ms": 252.41,
+            "max_ms": 316.36,
+            "cpu_seconds_total": 0.7344,
+            "cpu_median_ms": 265.62,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 4.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 1.0,
+            "os_stat_per_call": 10001.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "page_build_hot": {
+            "iterations": 3,
+            "p50_ms": 345.46,
+            "p95_ms": 364.41,
+            "min_ms": 325.13,
+            "max_ms": 364.41,
+            "cpu_seconds_total": 0.9375,
+            "cpu_median_ms": 312.5,
+            "rss_median_kb": 4.0,
+            "rss_peak_kb": 4.0,
+            "sql_per_call": 3.67,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 12.67,
+            "os_stat_per_call": 10012.67,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "page_build_cold": {
+            "iterations": 3,
+            "p50_ms": 2078.18,
+            "p95_ms": 2152.02,
+            "min_ms": 1902.42,
+            "max_ms": 2152.02,
+            "cpu_seconds_total": 5.2188,
+            "cpu_median_ms": 1750.0,
+            "rss_median_kb": 868.0,
+            "rss_peak_kb": 2196.0,
+            "sql_per_call": 9.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 23.0,
+            "os_stat_per_call": 10023.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "serialize": {
+            "iterations": 3,
+            "p50_ms": 0.48,
+            "p95_ms": 0.6,
+            "min_ms": 0.46,
+            "max_ms": 0.6,
+            "cpu_seconds_total": 0.0,
+            "cpu_median_ms": 0.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 0.0,
+            "os_stat_per_call": 0.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0,
+            "bytes": 37842
+          },
+          "etag_sha256": {
+            "iterations": 3,
+            "p50_ms": 0.55,
+            "p95_ms": 0.72,
+            "min_ms": 0.47,
+            "max_ms": 0.72,
+            "cpu_seconds_total": 0.0,
+            "cpu_median_ms": 0.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 0.0,
+            "os_stat_per_call": 0.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          }
+        },
+        "load": {
+          "start": {
+            "cpu_percent": 60.8,
+            "memory_percent": 42.7,
+            "processes": 401
+          },
+          "end": {
+            "cpu_percent": 71.2,
+            "memory_percent": 44.1,
+            "processes": 391
+          }
+        },
+        "stat_delay_ms": 0.0,
+        "role": "baseline",
+        "round": 1
+      },
+      {
+        "api": {
+          "scenarios": {
+            "cold_first": {
+              "requests": 1,
+              "p50_ms": 2114.08,
+              "p95_ms": 2114.08,
+              "bytes": 37842
+            },
+            "hot_full": {
+              "iterations": 30,
+              "p50_ms": 360.49,
+              "p95_ms": 514.75,
+              "min_ms": 286.93,
+              "max_ms": 624.37,
+              "cpu_seconds_total": 9.7344,
+              "cpu_median_ms": 328.12,
+              "rss_median_kb": 0.0,
+              "rss_peak_kb": 32.0,
+              "sql_per_call": 4.13,
+              "sql_executemany_per_call": 0.0,
+              "path_stat_per_call": 23.13,
+              "os_stat_per_call": 10023.13,
+              "scandir_per_call": 0.0,
+              "open_per_call": 0.0,
+              "bytes": 37842,
+              "status": 200
+            },
+            "hot_304": {
+              "iterations": 30,
+              "p50_ms": 414.93,
+              "p95_ms": 578.76,
+              "min_ms": 336.74,
+              "max_ms": 583.69,
+              "cpu_seconds_total": 10.5938,
+              "cpu_median_ms": 359.38,
+              "rss_median_kb": 0.0,
+              "rss_peak_kb": 36.0,
+              "sql_per_call": 4.07,
+              "sql_executemany_per_call": 0.0,
+              "path_stat_per_call": 23.07,
+              "os_stat_per_call": 10023.07,
+              "scandir_per_call": 0.0,
+              "open_per_call": 0.0,
+              "bytes": 0,
+              "status": 304
+            }
+          },
+          "decoded_bytes": 37842,
+          "first_request_ms": 2114.08,
+          "http_requests_per_hot_call": 1
+        },
+        "concurrency": {
+          "clients_1": {
+            "requests": 2,
+            "p50_ms": 321.32,
+            "p95_ms": 1922.36,
+            "max_ms": 1922.36
+          },
+          "clients_5": {
+            "requests": 10,
+            "p50_ms": 1489.25,
+            "p95_ms": 1605.92,
+            "max_ms": 1605.92
+          }
+        },
+        "lock": {
+          "clients_1": {
+            "acquires": 6,
+            "waits": 0,
+            "wait_ms": 0.0
+          },
+          "clients_5": {
+            "acquires": 10,
+            "waits": 0,
+            "wait_ms": 0.0
+          }
+        },
+        "browser": {
+          "measured": true,
+          "runs": 5,
+          "first_card_p50_ms": 948.7,
+          "first_card_p95_ms": 2648.4,
+          "settled_p50_ms": 963.8,
+          "settled_p95_ms": 2672.6,
+          "cards_rendered": 12,
+          "api_transfer_bytes": 2199,
+          "api_encoded_bytes": 1899,
+          "page_errors": [],
+          "raw": [
+            {
+              "first_card_ms": 2648.399999976158,
+              "settled_ms": 2672.5999999940395,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:57758/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:57758/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:57758/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2199,
+                  "encodedBodySize": 1899,
+                  "decodedBodySize": 18654
+                }
+              ]
+            },
+            {
+              "first_card_ms": 2465.600000023842,
+              "settled_ms": 2492.2000000178814,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:57758/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:57758/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:57758/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2206,
+                  "encodedBodySize": 1906,
+                  "decodedBodySize": 18744
+                }
+              ]
+            },
+            {
+              "first_card_ms": 948.6999999880791,
+              "settled_ms": 963.7999999821186,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:57758/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:57758/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:57758/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2206,
+                  "encodedBodySize": 1906,
+                  "decodedBodySize": 18744
+                }
+              ]
+            },
+            {
+              "first_card_ms": 943.8000000119209,
+              "settled_ms": 956,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:57758/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:57758/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:57758/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2206,
+                  "encodedBodySize": 1906,
+                  "decodedBodySize": 18744
+                }
+              ]
+            },
+            {
+              "first_card_ms": 922.5,
+              "settled_ms": 941,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:57758/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:57758/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:57758/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2206,
+                  "encodedBodySize": 1906,
+                  "decodedBodySize": 18744
+                }
+              ]
+            }
+          ]
+        },
+        "size": {
+          "films": 10000,
+          "records": 10201,
+          "remote_items": 2530,
+          "db_bytes": 46231552,
+          "media_bytes": 10005
+        },
+        "fixture": {
+          "media_root_name": "media-10000",
+          "manifest_sha256": "602db36b3d63106842723e62890e72254cd8b03785c1e8cd883c59be1897bcb5",
+          "db_sha256": "65e3e601b486db2cb1da585f70186b6c886a60e20815c8da5330a8656c093d08",
+          "frozen_db_present": true
+        },
+        "phases": {
+          "db_catalog": {
+            "iterations": 3,
+            "p50_ms": 561.17,
+            "p95_ms": 575.77,
+            "min_ms": 336.27,
+            "max_ms": 575.77,
+            "cpu_seconds_total": 1.2969,
+            "cpu_median_ms": 484.38,
+            "rss_median_kb": 23400.0,
+            "rss_peak_kb": 23616.0,
+            "sql_per_call": 3.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 2.0,
+            "os_stat_per_call": 2.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "file_checks": {
+            "iterations": 3,
+            "p50_ms": 250.32,
+            "p95_ms": 291.38,
+            "min_ms": 243.69,
+            "max_ms": 291.38,
+            "cpu_seconds_total": 0.7656,
+            "cpu_median_ms": 250.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 4.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 1.0,
+            "os_stat_per_call": 10001.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "page_build_hot": {
+            "iterations": 3,
+            "p50_ms": 263.57,
+            "p95_ms": 267.25,
+            "min_ms": 256.87,
+            "max_ms": 267.25,
+            "cpu_seconds_total": 0.7656,
+            "cpu_median_ms": 265.62,
+            "rss_median_kb": 4.0,
+            "rss_peak_kb": 4.0,
+            "sql_per_call": 3.67,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 12.67,
+            "os_stat_per_call": 10012.67,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "page_build_cold": {
+            "iterations": 3,
+            "p50_ms": 2139.73,
+            "p95_ms": 2219.14,
+            "min_ms": 1544.18,
+            "max_ms": 2219.14,
+            "cpu_seconds_total": 4.875,
+            "cpu_median_ms": 1531.25,
+            "rss_median_kb": 716.0,
+            "rss_peak_kb": 1136.0,
+            "sql_per_call": 9.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 23.0,
+            "os_stat_per_call": 10023.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "serialize": {
+            "iterations": 3,
+            "p50_ms": 0.6,
+            "p95_ms": 1.05,
+            "min_ms": 0.4,
+            "max_ms": 1.05,
+            "cpu_seconds_total": 0.0,
+            "cpu_median_ms": 0.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 0.0,
+            "os_stat_per_call": 0.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0,
+            "bytes": 37842
+          },
+          "etag_sha256": {
+            "iterations": 3,
+            "p50_ms": 0.38,
+            "p95_ms": 0.51,
+            "min_ms": 0.36,
+            "max_ms": 0.51,
+            "cpu_seconds_total": 0.0,
+            "cpu_median_ms": 0.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 0.0,
+            "os_stat_per_call": 0.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          }
+        },
+        "load": {
+          "start": {
+            "cpu_percent": 96.5,
+            "memory_percent": 42.6,
+            "processes": 392
+          },
+          "end": {
+            "cpu_percent": 57.9,
+            "memory_percent": 47.2,
+            "processes": 398
+          }
+        },
+        "stat_delay_ms": 0.0,
+        "role": "baseline",
+        "round": 2
+      },
+      {
+        "api": {
+          "scenarios": {
+            "cold_first": {
+              "requests": 1,
+              "p50_ms": 3302.44,
+              "p95_ms": 3302.44,
+              "bytes": 37842
+            },
+            "hot_full": {
+              "iterations": 30,
+              "p50_ms": 399.59,
+              "p95_ms": 504.51,
+              "min_ms": 298.4,
+              "max_ms": 524.15,
+              "cpu_seconds_total": 10.2656,
+              "cpu_median_ms": 335.94,
+              "rss_median_kb": 0.0,
+              "rss_peak_kb": 56.0,
+              "sql_per_call": 4.07,
+              "sql_executemany_per_call": 0.0,
+              "path_stat_per_call": 23.07,
+              "os_stat_per_call": 10023.07,
+              "scandir_per_call": 0.0,
+              "open_per_call": 0.0,
+              "bytes": 37842,
+              "status": 200
+            },
+            "hot_304": {
+              "iterations": 30,
+              "p50_ms": 412.08,
+              "p95_ms": 496.36,
+              "min_ms": 341.79,
+              "max_ms": 615.91,
+              "cpu_seconds_total": 10.3438,
+              "cpu_median_ms": 335.94,
+              "rss_median_kb": 0.0,
+              "rss_peak_kb": 8.0,
+              "sql_per_call": 4.13,
+              "sql_executemany_per_call": 0.0,
+              "path_stat_per_call": 23.13,
+              "os_stat_per_call": 10023.13,
+              "scandir_per_call": 0.0,
+              "open_per_call": 0.0,
+              "bytes": 0,
+              "status": 304
+            }
+          },
+          "decoded_bytes": 37842,
+          "first_request_ms": 3302.44,
+          "http_requests_per_hot_call": 1
+        },
+        "concurrency": {
+          "clients_1": {
+            "requests": 1,
+            "p50_ms": 2278.55,
+            "p95_ms": 2278.55,
+            "max_ms": 2278.55
+          },
+          "clients_5": {
+            "requests": 10,
+            "p50_ms": 1679.13,
+            "p95_ms": 1738.82,
+            "max_ms": 1738.82
+          }
+        },
+        "lock": {
+          "clients_1": {
+            "acquires": 5,
+            "waits": 0,
+            "wait_ms": 0.0
+          },
+          "clients_5": {
+            "acquires": 10,
+            "waits": 0,
+            "wait_ms": 0.0
+          }
+        },
+        "browser": {
+          "measured": true,
+          "runs": 5,
+          "first_card_p50_ms": 1045.8,
+          "first_card_p95_ms": 3240.1,
+          "settled_p50_ms": 1052.3,
+          "settled_p95_ms": 3248.3,
+          "cards_rendered": 12,
+          "api_transfer_bytes": 2199,
+          "api_encoded_bytes": 1899,
+          "page_errors": [],
+          "raw": [
+            {
+              "first_card_ms": 3240.0999999940395,
+              "settled_ms": 3248.300000011921,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:52759/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:52759/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:52759/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2199,
+                  "encodedBodySize": 1899,
+                  "decodedBodySize": 18654
+                }
+              ]
+            },
+            {
+              "first_card_ms": 2464,
+              "settled_ms": 2497,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:52759/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:52759/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:52759/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2206,
+                  "encodedBodySize": 1906,
+                  "decodedBodySize": 18744
+                }
+              ]
+            },
+            {
+              "first_card_ms": 1001.2000000178814,
+              "settled_ms": 1029.4000000059605,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:52759/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:52759/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:52759/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2206,
+                  "encodedBodySize": 1906,
+                  "decodedBodySize": 18744
+                }
+              ]
+            },
+            {
+              "first_card_ms": 1030.4000000059605,
+              "settled_ms": 1046,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:52759/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:52759/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:52759/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2206,
+                  "encodedBodySize": 1906,
+                  "decodedBodySize": 18744
+                }
+              ]
+            },
+            {
+              "first_card_ms": 1045.800000011921,
+              "settled_ms": 1052.300000011921,
+              "cards": 12,
+              "errors": [],
+              "resources": [
+                {
+                  "name": "http://127.0.0.1:52759/assets/next/app.css",
+                  "transferSize": 16781,
+                  "encodedBodySize": 16481,
+                  "decodedBodySize": 89499
+                },
+                {
+                  "name": "http://127.0.0.1:52759/assets/next/app.js",
+                  "transferSize": 105874,
+                  "encodedBodySize": 105574,
+                  "decodedBodySize": 329510
+                },
+                {
+                  "name": "http://127.0.0.1:52759/api/tasks?view=overview&limit=12&offset=0&sort=added_at&direction=desc",
+                  "transferSize": 2206,
+                  "encodedBodySize": 1906,
+                  "decodedBodySize": 18744
+                }
+              ]
+            }
+          ]
+        },
+        "size": {
+          "films": 10000,
+          "records": 10201,
+          "remote_items": 2530,
+          "db_bytes": 46231552,
+          "media_bytes": 10005
+        },
+        "fixture": {
+          "media_root_name": "media-10000",
+          "manifest_sha256": "602db36b3d63106842723e62890e72254cd8b03785c1e8cd883c59be1897bcb5",
+          "db_sha256": "65e3e601b486db2cb1da585f70186b6c886a60e20815c8da5330a8656c093d08",
+          "frozen_db_present": true
+        },
+        "phases": {
+          "db_catalog": {
+            "iterations": 3,
+            "p50_ms": 730.37,
+            "p95_ms": 998.26,
+            "min_ms": 574.76,
+            "max_ms": 998.26,
+            "cpu_seconds_total": 1.6094,
+            "cpu_median_ms": 546.88,
+            "rss_median_kb": 22400.0,
+            "rss_peak_kb": 23180.0,
+            "sql_per_call": 3.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 2.0,
+            "os_stat_per_call": 2.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "file_checks": {
+            "iterations": 3,
+            "p50_ms": 569.82,
+            "p95_ms": 683.81,
+            "min_ms": 440.67,
+            "max_ms": 683.81,
+            "cpu_seconds_total": 1.0312,
+            "cpu_median_ms": 343.75,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 4.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 1.0,
+            "os_stat_per_call": 10001.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "page_build_hot": {
+            "iterations": 3,
+            "p50_ms": 421.21,
+            "p95_ms": 457.92,
+            "min_ms": 365.66,
+            "max_ms": 457.92,
+            "cpu_seconds_total": 0.9375,
+            "cpu_median_ms": 312.5,
+            "rss_median_kb": 4.0,
+            "rss_peak_kb": 4.0,
+            "sql_per_call": 3.67,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 12.67,
+            "os_stat_per_call": 10012.67,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "page_build_cold": {
+            "iterations": 3,
+            "p50_ms": 2313.01,
+            "p95_ms": 2835.27,
+            "min_ms": 1963.86,
+            "max_ms": 2835.27,
+            "cpu_seconds_total": 5.4062,
+            "cpu_median_ms": 1812.5,
+            "rss_median_kb": 332.0,
+            "rss_peak_kb": 1140.0,
+            "sql_per_call": 9.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 23.0,
+            "os_stat_per_call": 10023.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          },
+          "serialize": {
+            "iterations": 3,
+            "p50_ms": 0.4,
+            "p95_ms": 0.4,
+            "min_ms": 0.34,
+            "max_ms": 0.4,
+            "cpu_seconds_total": 0.0,
+            "cpu_median_ms": 0.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 0.0,
+            "os_stat_per_call": 0.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0,
+            "bytes": 37842
+          },
+          "etag_sha256": {
+            "iterations": 3,
+            "p50_ms": 0.46,
+            "p95_ms": 0.47,
+            "min_ms": 0.41,
+            "max_ms": 0.47,
+            "cpu_seconds_total": 0.0,
+            "cpu_median_ms": 0.0,
+            "rss_median_kb": 0.0,
+            "rss_peak_kb": 0.0,
+            "sql_per_call": 0.0,
+            "sql_executemany_per_call": 0.0,
+            "path_stat_per_call": 0.0,
+            "os_stat_per_call": 0.0,
+            "scandir_per_call": 0.0,
+            "open_per_call": 0.0
+          }
+        },
+        "load": {
+          "start": {
+            "cpu_percent": 89.3,
+            "memory_percent": 47.8,
+            "processes": 385
+          },
+          "end": {
+            "cpu_percent": 69.4,
+            "memory_percent": 48.3,
+            "processes": 383
+          }
+        },
+        "stat_delay_ms": 0.0,
+        "role": "baseline",
+        "round": 3
+      }
+    ]
+  },
+  "aggregate": {
+    "303": {
+      "db_catalog": {
+        "p50_ms": 11.64,
+        "p95_ms": 15.99,
+        "cpu_seconds_total": 0.34,
+        "sql_per_call": 3.0,
+        "path_stat_per_call": 2.0,
+        "os_stat_per_call": 2.0,
+        "open_per_call": 0.0,
+        "p50_ms_min": 10.37,
+        "p50_ms_max": 13.67,
+        "p95_ms_min": 14.76,
+        "p95_ms_max": 20.93,
+        "rounds": 3
+      },
+      "file_checks": {
+        "p50_ms": 7.38,
+        "p95_ms": 9.66,
+        "cpu_seconds_total": 0.19,
+        "sql_per_call": 0.0,
+        "path_stat_per_call": 1.0,
+        "os_stat_per_call": 304.0,
+        "open_per_call": 0.0,
+        "p50_ms_min": 5.92,
+        "p50_ms_max": 10.01,
+        "p95_ms_min": 8.49,
+        "p95_ms_max": 14.37,
+        "rounds": 3
+      },
+      "page_build_hot": {
+        "p50_ms": 14.76,
+        "p95_ms": 18.93,
+        "cpu_seconds_total": 0.39,
+        "sql_per_call": 3.07,
+        "path_stat_per_call": 12.07,
+        "os_stat_per_call": 315.07,
+        "open_per_call": 0.0,
+        "p50_ms_min": 14.69,
+        "p50_ms_max": 15.17,
+        "p95_ms_min": 18.1,
+        "p95_ms_max": 19.29,
+        "rounds": 3
+      },
+      "page_build_cold": {
+        "p50_ms": 42.07,
+        "p95_ms": 42.83,
+        "cpu_seconds_total": 0.11,
+        "sql_per_call": 7.0,
+        "path_stat_per_call": 21.0,
+        "os_stat_per_call": 324.0,
+        "open_per_call": 0.0,
+        "p50_ms_min": 36.33,
+        "p50_ms_max": 46.04,
+        "p95_ms_min": 38.83,
+        "p95_ms_max": 51.24,
+        "rounds": 3
+      },
+      "serialize": {
+        "p50_ms": 0.45,
+        "p95_ms": 0.75,
+        "cpu_seconds_total": 0.02,
+        "sql_per_call": 0.0,
+        "path_stat_per_call": 0.0,
+        "os_stat_per_call": 0.0,
+        "open_per_call": 0.0,
+        "p50_ms_min": 0.26,
+        "p50_ms_max": 0.48,
+        "p95_ms_min": 0.75,
+        "p95_ms_max": 1.0,
+        "rounds": 3
+      },
+      "etag_sha256": {
+        "p50_ms": 0.35,
+        "p95_ms": 0.64,
+        "cpu_seconds_total": 0.02,
+        "sql_per_call": 0.0,
+        "path_stat_per_call": 0.0,
+        "os_stat_per_call": 0.0,
+        "open_per_call": 0.0,
+        "p50_ms_min": 0.34,
+        "p50_ms_max": 0.55,
+        "p95_ms_min": 0.63,
+        "p95_ms_max": 1.41,
+        "rounds": 3
+      },
+      "api_cold_first": {
+        "p50_ms": 108.56,
+        "p95_ms": 108.56,
+        "bytes": 37470,
+        "p50_ms_min": 102.19,
+        "p50_ms_max": 181.66,
+        "p95_ms_min": 102.19,
+        "p95_ms_max": 181.66,
+        "rounds": 3
+      },
+      "api_hot_full": {
+        "p50_ms": 20.28,
+        "p95_ms": 25.73,
+        "bytes": 37470,
+        "p50_ms_min": 19.53,
+        "p50_ms_max": 28.49,
+        "p95_ms_min": 23.59,
+        "p95_ms_max": 49.32,
+        "rounds": 3
+      },
+      "api_hot_304": {
+        "p50_ms": 19.78,
+        "p95_ms": 26.27,
+        "bytes": 0,
+        "p50_ms_min": 18.91,
+        "p50_ms_max": 24.23,
+        "p95_ms_min": 24.42,
+        "p95_ms_max": 32.41,
+        "rounds": 3
+      },
+      "browser_render": {
+        "first_card_p50_ms": 933.1,
+        "first_card_p95_ms": 1099.4,
+        "settled_p50_ms": 950.9,
+        "settled_p95_ms": 1111.3,
+        "first_card_p50_ms_min": 932.1,
+        "first_card_p50_ms_max": 936.5,
+        "first_card_p95_ms_min": 1024,
+        "first_card_p95_ms_max": 1116.8,
+        "rounds": 3
+      }
+    },
+    "1000": {
+      "db_catalog": {
+        "p50_ms": 35.3,
+        "p95_ms": 59.85,
+        "cpu_seconds_total": 1.08,
+        "sql_per_call": 3.0,
+        "path_stat_per_call": 2.0,
+        "os_stat_per_call": 2.0,
+        "open_per_call": 0.0,
+        "p50_ms_min": 35.01,
+        "p50_ms_max": 35.94,
+        "p95_ms_min": 59.28,
+        "p95_ms_max": 63.67,
+        "rounds": 3
+      },
+      "file_checks": {
+        "p50_ms": 25.51,
+        "p95_ms": 33.95,
+        "cpu_seconds_total": 0.75,
+        "sql_per_call": 0.0,
+        "path_stat_per_call": 1.0,
+        "os_stat_per_call": 1001.0,
+        "open_per_call": 0.0,
+        "p50_ms_min": 24.81,
+        "p50_ms_max": 25.52,
+        "p95_ms_min": 30.87,
+        "p95_ms_max": 35.24,
+        "rounds": 3
+      },
+      "page_build_hot": {
+        "p50_ms": 37.96,
+        "p95_ms": 54.09,
+        "cpu_seconds_total": 1.05,
+        "sql_per_call": 3.13,
+        "path_stat_per_call": 12.13,
+        "os_stat_per_call": 1012.13,
+        "open_per_call": 0.0,
+        "p50_ms_min": 31.19,
+        "p50_ms_max": 38.33,
+        "p95_ms_min": 35.38,
+        "p95_ms_max": 82.27,
+        "rounds": 3
+      },
+      "page_build_cold": {
+        "p50_ms": 125.36,
+        "p95_ms": 147.46,
+        "cpu_seconds_total": 0.36,
+        "sql_per_call": 7.67,
+        "path_stat_per_call": 21.67,
+        "os_stat_per_call": 1021.67,
+        "open_per_call": 0.0,
+        "p50_ms_min": 101.2,
+        "p50_ms_max": 126.15,
+        "p95_ms_min": 119.93,
+        "p95_ms_max": 159.24,
+        "rounds": 3
+      },
+      "serialize": {
+        "p50_ms": 0.46,
+        "p95_ms": 0.52,
+        "cpu_seconds_total": 0.02,
+        "sql_per_call": 0.0,
+        "path_stat_per_call": 0.0,
+        "os_stat_per_call": 0.0,
+        "open_per_call": 0.0,
+        "p50_ms_min": 0.29,
+        "p50_ms_max": 0.47,
+        "p95_ms_min": 0.4,
+        "p95_ms_max": 0.54,
+        "rounds": 3
+      },
+      "etag_sha256": {
+        "p50_ms": 0.41,
+        "p95_ms": 0.52,
+        "cpu_seconds_total": 0.02,
+        "sql_per_call": 0.0,
+        "path_stat_per_call": 0.0,
+        "os_stat_per_call": 0.0,
+        "open_per_call": 0.0,
+        "p50_ms_min": 0.29,
+        "p50_ms_max": 0.49,
+        "p95_ms_min": 0.51,
+        "p95_ms_max": 0.55,
+        "rounds": 3
+      },
+      "api_cold_first": {
+        "p50_ms": 216.82,
+        "p95_ms": 216.82,
+        "bytes": 37703,
+        "p50_ms_min": 175.63,
+        "p50_ms_max": 219.62,
+        "p95_ms_min": 175.63,
+        "p95_ms_max": 219.62,
+        "rounds": 3
+      },
+      "api_hot_full": {
+        "p50_ms": 45.36,
+        "p95_ms": 52.26,
+        "bytes": 37703,
+        "p50_ms_min": 40.02,
+        "p50_ms_max": 58.55,
+        "p95_ms_min": 47.58,
+        "p95_ms_max": 86.96,
+        "rounds": 3
+      },
+      "api_hot_304": {
+        "p50_ms": 44.09,
+        "p95_ms": 60.01,
+        "bytes": 0,
+        "p50_ms_min": 42.83,
+        "p50_ms_max": 48.1,
+        "p95_ms_min": 55.1,
+        "p95_ms_max": 98.14,
+        "rounds": 3
+      },
+      "browser_render": {
+        "first_card_p50_ms": 958.7,
+        "first_card_p95_ms": 1118.9,
+        "settled_p50_ms": 978.4,
+        "settled_p95_ms": 1133,
+        "first_card_p50_ms_min": 948.5,
+        "first_card_p50_ms_max": 981.3,
+        "first_card_p95_ms_min": 1079.6,
+        "first_card_p95_ms_max": 1137.8,
+        "rounds": 3
+      }
+    },
+    "10000": {
+      "db_catalog": {
+        "p50_ms": 561.17,
+        "p95_ms": 575.77,
+        "cpu_seconds_total": 1.3,
+        "sql_per_call": 3.0,
+        "path_stat_per_call": 2.0,
+        "os_stat_per_call": 2.0,
+        "open_per_call": 0.0,
+        "p50_ms_min": 455.14,
+        "p50_ms_max": 730.37,
+        "p95_ms_min": 469.81,
+        "p95_ms_max": 998.26,
+        "rounds": 3
+      },
+      "file_checks": {
+        "p50_ms": 268.21,
+        "p95_ms": 316.36,
+        "cpu_seconds_total": 0.77,
+        "sql_per_call": 0.0,
+        "path_stat_per_call": 1.0,
+        "os_stat_per_call": 10001.0,
+        "open_per_call": 0.0,
+        "p50_ms_min": 250.32,
+        "p50_ms_max": 569.82,
+        "p95_ms_min": 291.38,
+        "p95_ms_max": 683.81,
+        "rounds": 3
+      },
+      "page_build_hot": {
+        "p50_ms": 345.46,
+        "p95_ms": 364.41,
+        "cpu_seconds_total": 0.94,
+        "sql_per_call": 3.67,
+        "path_stat_per_call": 12.67,
+        "os_stat_per_call": 10012.67,
+        "open_per_call": 0.0,
+        "p50_ms_min": 263.57,
+        "p50_ms_max": 421.21,
+        "p95_ms_min": 267.25,
+        "p95_ms_max": 457.92,
+        "rounds": 3
+      },
+      "page_build_cold": {
+        "p50_ms": 2139.73,
+        "p95_ms": 2219.14,
+        "cpu_seconds_total": 5.22,
+        "sql_per_call": 9.0,
+        "path_stat_per_call": 23.0,
+        "os_stat_per_call": 10023.0,
+        "open_per_call": 0.0,
+        "p50_ms_min": 2078.18,
+        "p50_ms_max": 2313.01,
+        "p95_ms_min": 2152.02,
+        "p95_ms_max": 2835.27,
+        "rounds": 3
+      },
+      "serialize": {
+        "p50_ms": 0.48,
+        "p95_ms": 0.6,
+        "cpu_seconds_total": 0.0,
+        "sql_per_call": 0.0,
+        "path_stat_per_call": 0.0,
+        "os_stat_per_call": 0.0,
+        "open_per_call": 0.0,
+        "p50_ms_min": 0.4,
+        "p50_ms_max": 0.6,
+        "p95_ms_min": 0.4,
+        "p95_ms_max": 1.05,
+        "rounds": 3
+      },
+      "etag_sha256": {
+        "p50_ms": 0.46,
+        "p95_ms": 0.51,
+        "cpu_seconds_total": 0.0,
+        "sql_per_call": 0.0,
+        "path_stat_per_call": 0.0,
+        "os_stat_per_call": 0.0,
+        "open_per_call": 0.0,
+        "p50_ms_min": 0.38,
+        "p50_ms_max": 0.55,
+        "p95_ms_min": 0.47,
+        "p95_ms_max": 0.72,
+        "rounds": 3
+      },
+      "api_cold_first": {
+        "p50_ms": 2195.06,
+        "p95_ms": 2195.06,
+        "bytes": 37842,
+        "p50_ms_min": 2114.08,
+        "p50_ms_max": 3302.44,
+        "p95_ms_min": 2114.08,
+        "p95_ms_max": 3302.44,
+        "rounds": 3
+      },
+      "api_hot_full": {
+        "p50_ms": 399.59,
+        "p95_ms": 504.51,
+        "bytes": 37842,
+        "p50_ms_min": 360.49,
+        "p50_ms_max": 407.06,
+        "p95_ms_min": 497.58,
+        "p95_ms_max": 514.75,
+        "rounds": 3
+      },
+      "api_hot_304": {
+        "p50_ms": 412.08,
+        "p95_ms": 496.36,
+        "bytes": 0,
+        "p50_ms_min": 357.9,
+        "p50_ms_max": 414.93,
+        "p95_ms_min": 420.24,
+        "p95_ms_max": 578.76,
+        "rounds": 3
+      },
+      "browser_render": {
+        "first_card_p50_ms": 993.7,
+        "first_card_p95_ms": 2699.7,
+        "settled_p50_ms": 1026.5,
+        "settled_p95_ms": 2738,
+        "first_card_p50_ms_min": 948.7,
+        "first_card_p50_ms_max": 1045.8,
+        "first_card_p95_ms_min": 2648.4,
+        "first_card_p95_ms_max": 3240.1,
+        "rounds": 3
+      }
+    }
+  }
+}

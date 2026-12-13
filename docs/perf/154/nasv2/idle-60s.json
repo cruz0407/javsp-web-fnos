@@ -1,0 +1,84 @@
+{
+  "window": {
+    "start": "2026-12-13T06:04:59Z",
+    "end": "2026-12-13T06:05:59Z",
+    "seconds": 60
+  },
+  "traffic": {
+    "http_requests_during_window": 0,
+    "note": "serial HTTP probes ran after this window"
+  },
+  "host": {
+    "cpu_percent_busy": {
+      "all": 0,
+      "iowait": 0,
+      "other": 0,
+      "system": 0,
+      "user": 0
+    },
+    "loadavg": {
+      "avg15min": 0.40478515625,
+      "avg1min": 0.12939453125,
+      "avg5min": 0.28173828125
+    },
+    "mem_total": 17179869184,
+    "mem_used": 4062142464,
+    "mem_available": 12635561984,
+    "swap_used": 734838784,
+    "cores": 4,
+    "model": "Intel(R) Core(TM) i5-6400 CPU @ 2.70GHz",
+    "freq_mhz": 3300
+  },
+  "host_end": {
+    "cpu_percent_busy": {
+      "all": 0,
+      "iowait": 0,
+      "other": 0,
+      "system": 0,
+      "user": 0
+    },
+    "loadavg": {
+      "avg15min": 0.37548828125,
+      "avg1min": 0.0458984375,
+      "avg5min": 0.2275390625
+    },
+    "mem_total": 17179869184,
+    "mem_used": 4074545152,
+    "mem_available": 12623159296,
+    "swap_used": 734834688,
+    "cores": 4,
+    "model": "Intel(R) Core(TM) i5-6400 CPU @ 2.70GHz",
+    "freq_mhz": 3300
+  },
+  "container_processes": [
+    {
+      "pid": "2584857",
+      "cmd": "python -m javsp_web.app_supervisor",
+      "cpu_seconds_60s": 0.0
+    },
+    {
+      "pid": "2585751",
+      "cmd": "Xvfb :99 -screen 0 1440x900x24 -ac +extension GLX +render -noreset",
+      "cpu_seconds_60s": 0.0
+    },
+    {
+      "pid": "2585752",
+      "cmd": "x11vnc -display :99 -localhost -forever -shared -nopw -rfbport 5900",
+      "cpu_seconds_60s": 0.0
+    },
+    {
+      "pid": "2585764",
+      "cmd": "/usr/local/bin/python -m javsp_web.server",
+      "cpu_seconds_60s": 0.0
+    }
+  ],
+  "container_total_cpu_seconds_60s": 0.0,
+  "container_memory": {
+    "measured": false,
+    "reason": "trim-cli docker container stats -> appcgi.dockermgr.containerStats errno 52428800; monitor proc-info errno 100030001. No exec/read of /proc per boundary."
+  },
+  "container_identity": {
+    "name": "javsp-web-fnos",
+    "image_id": "sha256:5b317f51aaf94c3e89383d11d2faddb8ff4fe9a5db6a7ed62d8a206876e4261c"
+  }
+}
