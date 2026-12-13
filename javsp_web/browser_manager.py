@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -20,16 +21,140 @@ X_LOCK_DIR = '/tmp'
 CONTROL_SOCKET = '/tmp/javsp-xdesktop.sock'
 
 
-def page_problem(url, html):
-    path = urlsplit(url).path.lower().rstrip('/')
+LOGIN_PATHS = frozenset(('/login', '/signin', '/sign_in', '/users/sign_in', '/doc/driver-verify', '/pay', '/subscribe'))
+_VOID_TAGS = frozenset(('area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta',
+                        'param', 'source', 'track', 'wbr'))
+_SKIP_TAGS = frozenset(('script', 'style', 'template', 'noscript'))
+
+
+def _hidden_by_declaration(attributes):
+    """Hiding that the static markup already states; CSS classes need a live DOM."""
+    if 'hidden' in attributes or 'inert' in attributes:
+        return True
+    if attributes.get('aria-hidden', '').strip().lower() == 'true':
+        return True
+    style = re.sub(r'\s+', '', attributes.get('style', '').lower())
+    if any(token in style for token in ('display:none', 'visibility:hidden', 'visibility:collapse')):
+        return True
+    if re.search(r'(?:^|;)opacity:0(?:;|$)', style):
+        return True
+    zero = lambda name: re.search(r'(?:^|;)' + name + r':0(?:px|em|rem|%)?(?:;|$)', style)
+    return bool(zero('width') and zero('height'))
+
+
+class _PasswordProbe(HTMLParser):
+    """Find password inputs that the markup does not already hide.
+
+    Template/script/noscript contents are not rendered by a browser and hidden
+    ancestors or inline hiding make a field unreachable for a human.
+    """
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.found = False
+        self._skip_depth = 0
+        self._stack = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in _SKIP_TAGS:
+            self._skip_depth += 1
+            return
+        if self._skip_depth:
+            return
+        attributes = {name.lower(): (value or '') for name, value in attrs}
+        hidden = bool(self._stack and self._stack[-1][1]) or _hidden_by_declaration(attributes)
+        if tag == 'input' and not hidden and attributes.get('type', '').strip().lower() == 'password':
+            self.found = True
+        if tag not in _VOID_TAGS:
+            self._stack.append((tag, hidden))
+
+    def handle_endtag(self, tag):
+        if tag in _SKIP_TAGS:
+            self._skip_depth = max(0, self._skip_depth - 1)
+            return
+        if self._skip_depth:
+            return
+        for index in range(len(self._stack) - 1, -1, -1):
+            if self._stack[index][0] == tag:
+                del self._stack[index:]
+                break
+
+
+def _html_password_field(html):
+    probe = _PasswordProbe()
+    try:
+        probe.feed(html)
+        probe.close()
+    except Exception:
+        return False
+    return probe.found
+
+
+_PASSWORD_PROBE_JS = r"""
+return (() => {
+  const shown = (el, view) => {
+    if (!el || el.disabled || el.readOnly) return false;
+    if (el.closest('[hidden],[inert],[aria-hidden="true"]')) return false;
+    const style = view.getComputedStyle(el);
+    if (!style || style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse'
+        || parseFloat(style.opacity) === 0) return false;
+    if (el.getClientRects().length === 0) return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 1 || rect.height <= 1) return false;
+    if (rect.bottom <= 0 || rect.right <= 0 || rect.top >= view.innerHeight || rect.left >= view.innerWidth) return false;
+    for (let node = el.parentElement; node; node = node.parentElement) {
+      const parent = view.getComputedStyle(node);
+      if (parseFloat(parent.opacity) === 0 || parent.contentVisibility === 'hidden') return false;
+    }
+    return true;
+  };
+  const walk = (doc) => {
+    const view = doc.defaultView;
+    if (!view) return false;
+    for (const el of doc.querySelectorAll('input[type="password" i]')) {
+      if (shown(el, view)) return true;
+    }
+    for (const frame of doc.querySelectorAll('iframe, frame')) {
+      if (frame.getClientRects().length === 0) continue;
+      const style = view.getComputedStyle(frame);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') continue;
+      let inner = null;
+      try { inner = frame.contentDocument; } catch (error) { inner = null; }
+      if (inner && walk(inner)) return true;
+    }
+    return false;
+  };
+  return walk(document);
+})()
+"""
+
+
+def has_visible_password(driver):
+    """True only when the rendered page shows an editable password field.
+
+    The saved HTML may contain a closed login modal (JavDB keeps its auth form
+    in ``.modal`` with ``display:none``), so interaction must be judged from
+    layout in the current window, including same-origin iframes, not from the
+    markup alone.
+    """
+    return bool(driver.execute_script(_PASSWORD_PROBE_JS))
+
+
+def page_problem(url, html, login_visible=None):
+    parts = urlsplit(url)
+    path = parts.path.lower().rstrip('/')
     sample = html[:256_000].lower()
-    if path in ('/login', '/signin', '/sign_in', '/users/sign_in', '/doc/driver-verify', '/pay', '/subscribe') or re.search(r'<input[^>]+type\s*=\s*[\"\']password', sample):
+    if path in LOGIN_PATHS:
         return 'login'
     if re.search(r'<title[^>]*>\s*(just a moment|attention required)', sample):
         return 'challenge'
-    if not html.strip() or urlsplit(url).scheme not in ('http', 'https') or '<title>privacy error' in sample:
+    if not html.strip() or parts.scheme not in ('http', 'https') or '<title>privacy error' in sample:
         return 'empty'
-    return ''
+    if login_visible is not None:
+        try:
+            return 'login' if login_visible() else ''
+        except Exception:
+            return 'login'  # Unreadable DOM during navigation: keep waiting.
+    return 'login' if _html_password_field(html) else ''
 
 
 def _cookie_key(cookies):
@@ -258,7 +383,8 @@ class BrowserManager:
                 if ((final.hostname or '').casefold() != parsed.hostname.casefold()
                         or final.username is not None or final.password is not None):
                     raise ValueError('验证页面跳转到其他网站，已停止以隔离登录 Cookie')
-                problem = page_problem(final_url, html)
+                probe = (lambda: has_visible_password(driver)) if hasattr(driver, 'execute_script') else None
+                problem = page_problem(final_url, html, probe)
                 if not problem:
                     if len(html.encode('utf-8')) > 12 * 1024 * 1024: raise ValueError('浏览器页面超过大小限制')
                     success = True
