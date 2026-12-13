@@ -45,7 +45,9 @@ async function session(page) {
 
 async function openApp(page) {
   await page.goto(`${base}/next#/discover`, { waitUntil: 'domcontentloaded' });
-  await page.locator('a.brand').first().waitFor();
+  // The shell renders one brand per breakpoint (sidebar / mobile header); only
+  // one of them is visible at any width, and .first() can be the hidden one.
+  await page.locator('a.brand:visible').first().waitFor();
 }
 
 async function state(page) {
@@ -410,7 +412,7 @@ async function main() {
       const login = await operatorPage.request.post(`${base}/api/auth/login`, { data: operator });
       assert.equal(login.status(), 200, 'operator login');
       await operatorPage.goto(`${base}/next#/discover`, { waitUntil: 'domcontentloaded' });
-      await operatorPage.locator('a.brand').first().waitFor();
+      await operatorPage.locator('a.brand:visible').first().waitFor();
       await operatorPage.waitForTimeout(2500);
       assert.equal(await operatorPage.locator('.manual-verification-badge').count(), 0, 'no badge for operators');
       assert.deepEqual(reads, [], 'operators never query the session endpoint');
