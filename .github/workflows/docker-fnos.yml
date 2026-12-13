@@ -175,9 +175,14 @@ jobs:
           docker run -d --name manual-accept -p 127.0.0.1:8090:8090 \
             -v "$PWD/tests:/app/tests:ro" --entrypoint sh "$IMAGE" -ec '
               export DISPLAY=:99 JAVSP_GOOGLE_BROWSER_VNC=1 JAVSP_WEB_PORT=8090
-              Xvfb :99 -screen 0 1440x900x24 -ac +extension GLX +render -noreset &
-              sleep 2
-              x11vnc -display :99 -localhost -forever -shared -nopw -rfbport 5900 &
+              # Same desktop owner as docker-entrypoint.sh: Xvfb resident,
+              # x11vnc only when a viewer asks. The acceptance app replaces the
+              # product app, not the desktop contract.
+              python -m javsp_web.browser_manager --desktop-supervisor &
+              for attempt in $(seq 1 100); do
+                [ -e /tmp/.X11-unix/X99 ] && break
+                sleep 0.1
+              done
               exec python /app/tests/manual_acceptance_app.py --port 8090 --host 0.0.0.0
             '
           for attempt in $(seq 1 120); do
@@ -189,6 +194,13 @@ jobs:
 
       - name: Inspect the acceptance desktop assets
         run: |
+          docker exec manual-accept sh -c '
+            found=0
+            for comm in /proc/[0-9]*/comm; do
+              if [ "$(cat "$comm")" = x11vnc ]; then found=1; fi
+            done
+            test "$found" = 0
+          '
           docker exec manual-accept python - <<'PY'
           import pathlib, urllib.request
           path = pathlib.Path('/usr/share/novnc/vnc.html')
