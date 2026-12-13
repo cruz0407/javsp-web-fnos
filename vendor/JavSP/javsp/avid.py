@@ -109,7 +109,10 @@ def get_id(filepath_str: str, scanner=None) -> str:
         match = re.search(r'(IBW)[-_](\d{2,5}z)', norm, re.I)
         if match:
             return match.group(1) + '-' + match.group(2)
-        # 普通番号，优先尝试匹配带分隔符的（如ABC-123），并保留 300MIUM 这类数字前缀
+        # 普通番号，优先尝试匹配带分隔符的（如ABC-123），并保留 300MIUM 这类数字前缀；
+        # 其他 001HMNF/229SCUTE 等站点临时前缀不是番号的一部分。
+        norm = norm.lstrip('-_ .[]()')
+        norm = re.sub(r'^\d{1,4}(?!MIUM)([A-Z]{2,10})', r'\1', norm, flags=re.I)
         match = re.search(r'((?:\d{1,4})?[A-Z]{2,10})[-_](\d{2,5})', norm, re.I)
         if match:
             return match.group(1) + '-' + match.group(2)
@@ -156,6 +159,9 @@ CD_POSTFIX = re.compile(r'(?:[-_]?(?:cd|part|pt)\d+|[-_ ]p\d{1,3}|[-_](?:\d+|[a-
 def _get_legacy_cid(filepath: str) -> str:
     """Recognize a DMM Content ID without consulting the media type configuration."""
     basename = os.path.splitext(os.path.basename(filepath))[0]
+    # 纯数字_数字本身是合法 cid，不能被 CD_POSTFIX 当成 _数字 分段剥掉
+    if re.match(r'^\d{3}_\d{4,5}$', basename):
+        return basename
     # 移除末尾可能带有的分段影片序号
     possible = CD_POSTFIX.sub('', basename)
     # cid只由数字、小写字母和下划线组成

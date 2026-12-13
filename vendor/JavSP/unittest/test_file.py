@@ -178,18 +178,22 @@ def test_scan_movies__wrong_structure(prepare_files):
     assert len(movies) == 0
 
 
-# 无效：分片的起始编号不合法
+# 显式数字后缀保留原分片号：允许从 CD2 开始
 @pytest.mark.parametrize('files', [('ABC-123.CD2.mp4','ABC-123.CD3.mp4','ABC-123.CD4.mp4')])
-def test_scan_movies__wrong_initial_id(prepare_files):
+def test_scan_movies__explicit_numeric_start(prepare_files):
     movies = scan_movies(tmp_folder)
-    assert len(movies) == 0
+    assert len(movies) == 1
+    assert movies[0].dvdid == 'ABC-123'
+    assert movies[0].part_numbers == [2, 3, 4]
 
 
-# 无效：分片的编号不连续
+# 显式数字后缀保留原分片号：允许中间缺号
 @pytest.mark.parametrize('files', [('ABC-123.CD1.mp4','ABC-123.CD3.mp4','ABC-123.CD4.mp4')])
-def test_scan_movies__not_consecutive(prepare_files):
+def test_scan_movies__explicit_numeric_gap(prepare_files):
     movies = scan_movies(tmp_folder)
-    assert len(movies) == 0
+    assert len(movies) == 1
+    assert movies[0].dvdid == 'ABC-123'
+    assert movies[0].part_numbers == [1, 3, 4]
 
 
 # 无效：分片的编号重复
