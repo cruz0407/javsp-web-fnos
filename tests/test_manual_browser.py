@@ -1,3 +1,5 @@
+import asyncio
+import os
 import threading
 import time
 import unittest
@@ -154,6 +156,201 @@ class ManualBrowserTests(unittest.TestCase):
         self.manager.driver_factory=lambda proxy:CancelOnRead()
         with self.assertRaisesRegex(ValueError,'已取消'):
             self.manager.fetch(self.token,'https://site.test/',2,{},'')
+
+
+    def test_concurrent_fetches_show_queue_and_only_waiting_session_takes_desktop(self):
+        original=self.manager.driver_factory
+        def create(proxy):
+            driver=original(proxy)
+            if len(self.drivers)==1: driver.page_source='<html><title>Just a moment...</title>cloudflare</html>'
+            return driver
+        self.manager.driver_factory=create
+        results=[]
+        first=threading.Thread(target=lambda:results.append(self.manager.fetch(self.token,'https://site.test/',3,{},'')))
+        first.start()
+        try:
+            deadline=time.monotonic()+2
+            while time.monotonic()<deadline and not any(s['status']=='waiting' for s in self.manager.status()):time.sleep(.01)
+            waiting=next(s for s in self.manager.status() if s['status']=='waiting')
+            second=threading.Thread(target=lambda:results.append(self.manager.fetch(self.token,'https://site.test/',3,{},'')))
+            second.start()
+            deadline=time.monotonic()+2
+            while time.monotonic()<deadline and not any(s['status']=='queued' for s in self.manager.status()):time.sleep(.01)
+            queued=next(s for s in self.manager.status() if s['status']=='queued')
+            self.assertTrue(self.manager.browser_active(waiting['id']))
+            self.assertFalse(self.manager.browser_active(queued['id']))
+            self.drivers[0].page_source='<html><title>Film</title><body>verified</body></html>'
+            second.join(5);first.join(5)
+            self.assertFalse(first.is_alive());self.assertFalse(second.is_alive())
+            self.assertEqual(len(self.drivers),1)
+            self.assertEqual(len(results),2)
+        finally:
+            self.manager.close_scope('test');first.join(5)
+
+    def test_different_tasks_never_share_browser(self):
+        other=self.manager.register_scope('other-task')
+        self.addCleanup(self.manager.close_scope,'other-task')
+        self.manager.driver_factory=lambda proxy:self._challenge_driver(proxy)
+        first=threading.Thread(target=lambda:self._quiet_fetch(self.token))
+        first.start()
+        try:
+            deadline=time.monotonic()+2
+            while time.monotonic()<deadline and not any(s['status']=='waiting' for s in self.manager.status()):time.sleep(.01)
+            waiting=next(s for s in self.manager.status() if s['status']=='waiting')
+            errors=[]
+            def run_other():
+                try:self.manager.fetch(other['JAVSP_MANUAL_BROWSER_TOKEN'],'https://site.test/',3,{},'')
+                except ValueError as exc:errors.append(str(exc))
+            second=threading.Thread(target=run_other);second.start()
+            deadline=time.monotonic()+2
+            while time.monotonic()<deadline and not any(s['scope']=='other-task' for s in self.manager.status()):time.sleep(.01)
+            self.assertEqual(len(self.manager.status()),2)
+            self.assertTrue(self.manager.browser_active(waiting['id']))
+            self.assertFalse(any(self.manager.browser_active(s['id']) for s in self.manager.status() if s['scope']=='other-task'))
+            self.manager.cancel(waiting['id'])
+            first.join(5)
+            self.assertEqual(errors,[])
+            self.assertEqual(len(self.drivers),2)
+            self.assertTrue(self.drivers[0].closed)
+            second.join(5)
+        finally:
+            self.manager.close_scope('test');self.manager.close_scope('other-task');first.join(5)
+
+    def test_expired_or_finished_scope_session_is_not_takeable(self):
+        original=self.manager.driver_factory
+        self.manager.driver_factory=lambda proxy:self._challenge_driver(proxy)
+        worker=threading.Thread(target=lambda:self._quiet_fetch(self.token));worker.start()
+        try:
+            deadline=time.monotonic()+2
+            while time.monotonic()<deadline and not any(s['status']=='waiting' for s in self.manager.status()):time.sleep(.01)
+            item=next(s for s in self.manager.status() if s['status']=='waiting')
+            with self.manager.lock:self.manager.requests[item['id']]['expires_at']=time.time()-1
+            self.assertFalse(self.manager.browser_active(item['id']))
+            self.manager.close_scope('test')
+            self.assertFalse(self.manager.browser_active(item['id']))
+        finally:
+            self.manager.driver_factory=original;self.manager.close_scope('test');worker.join(5)
+
+    def test_shutdown_releases_desktop_and_old_tasks_cannot_reuse_it(self):
+        self.manager.driver_factory=lambda proxy:self._challenge_driver(proxy)
+        errors=[]
+        def fetch():
+            try:self.manager.fetch(self.token,'https://site.test/',3,{},'')
+            except ValueError as exc:errors.append(str(exc))
+        worker=threading.Thread(target=fetch);worker.start()
+        deadline=time.monotonic()+2
+        while time.monotonic()<deadline and not any(s['status']=='waiting' for s in self.manager.status()):time.sleep(.01)
+        self.manager.shutdown();worker.join(5)
+        self.assertFalse(worker.is_alive());self.assertTrue(errors)
+        self.assertEqual(self.manager.status(),[])
+        self.assertTrue(self.drivers[0].closed)
+        self.assertTrue(self.manager.operation.acquire(blocking=False));self.manager.operation.release()
+        with self.assertRaisesRegex(ValueError,'任务|令牌'):
+            self.manager.fetch(self.token,'https://site.test/',2,{},'')
+        fresh=self.manager.register_scope('restarted')
+        self.addCleanup(self.manager.close_scope,'restarted')
+        self.manager.driver_factory=lambda proxy:(self.drivers.append(Driver()) or self.drivers[-1])
+        self.assertIn('Film metadata',self.manager.fetch(fresh['JAVSP_MANUAL_BROWSER_TOKEN'],'https://site.test/',2,{},'')['response'])
+
+    def test_disabled_browser_environment_fails_closed_and_releases_desktop(self):
+        from javsp_web.browser_manager import BrowserManager, create_driver
+        manager=BrowserManager(driver_factory=create_driver,desktop_lock=threading.Lock())
+        self.addCleanup(manager.shutdown)
+        env=manager.register_scope('disabled')
+        with patch.dict(os.environ,{'JAVSP_GOOGLE_BROWSER_VNC':'0'}):
+            with self.assertRaisesRegex(ValueError,'人工验证'):
+                manager.fetch(env['JAVSP_MANUAL_BROWSER_TOKEN'],'https://site.test/',2,{},'')
+        self.assertEqual(manager.status(),[])
+        self.assertTrue(manager.operation.acquire(blocking=False));manager.operation.release()
+        self.assertTrue(manager.desktop_lock.acquire(blocking=False));manager.desktop_lock.release()
+
+    def _challenge_driver(self,proxy):
+        driver=Driver();driver.page_source='<html><title>Just a moment...</title>cloudflare</html>'
+        self.drivers.append(driver);return driver
+
+    def _quiet_fetch(self,token):
+        try:self.manager.fetch(token,'https://site.test/',3,{},'')
+        except ValueError:pass
+
+
+class _FakeReader:
+    def __init__(self,gate):self.gate=gate
+    async def read(self,size):
+        await self.gate.wait();return b''
+
+
+class _FakeWriter:
+    def __init__(self,events,index):self.events=events;self.index=index;self.closed=False
+    def write(self,data):self.events.append(('vnc-write',self.index,len(data)))
+    async def drain(self):pass
+    def close(self):
+        if not self.closed:self.closed=True;self.events.append(('vnc-close',self.index))
+    async def wait_closed(self):pass
+
+
+class _FakeWebSocket:
+    def __init__(self,name,events):
+        self.name=name;self.events=events;self.accepted=False;self.closed=False;self.inbox=asyncio.Queue()
+    async def accept(self):self.accepted=True;self.events.append(('accept',self.name))
+    async def close(self,code=1000):
+        if self.closed:return
+        self.closed=True;self.events.append(('close',self.name));self.inbox.put_nowait({'type':'websocket.disconnect'})
+    async def receive(self):return await self.inbox.get()
+    async def send_bytes(self,payload):self.events.append(('send',self.name,payload))
+
+
+class DesktopHubTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        from javsp_web.vnc_proxy import DesktopHub
+        self.hub=DesktopHub();self.events=[];self.gate=asyncio.Event();self.writers=[]
+    async def asyncTearDown(self):
+        self.gate.set();self.hub.revoke()
+    async def _open(self,host,port):
+        writer=_FakeWriter(self.events,len(self.writers));self.writers.append(writer)
+        self.events.append(('vnc-connect',len(self.writers)-1))
+        return _FakeReader(self.gate),writer
+    async def _until(self,condition,timeout=2):
+        deadline=time.monotonic()+timeout
+        while not condition():
+            if time.monotonic()>deadline:self.fail('condition not reached')
+            await asyncio.sleep(.01)
+    def _start(self,ws,allowed):
+        from javsp_web.vnc_proxy import forward_vnc
+        return asyncio.create_task(forward_vnc(ws,allowed,ws.name,hub=self.hub))
+
+    async def test_reconnect_and_session_switch_close_previous_stream_before_connecting(self):
+        with patch('javsp_web.vnc_proxy.asyncio.open_connection',side_effect=self._open):
+            first=_FakeWebSocket('A',self.events);first_task=self._start(first,lambda:True)
+            await self._until(lambda:first.accepted)
+            second=_FakeWebSocket('B',self.events);second_task=self._start(second,lambda:True)
+            await self._until(lambda:second.accepted)
+            self.assertTrue(first.closed)
+            self.assertLess(self.events.index(('close','A')),self.events.index(('accept','B')))
+            self.assertLess(self.events.index(('vnc-close',0)),self.events.index(('vnc-connect',1)))
+            await asyncio.wait_for(first_task,2)
+            self.gate.set();await asyncio.wait_for(second_task,2)
+            self.assertIsNone(self.hub.current)
+            self.assertTrue(self.writers[0].closed)
+
+    async def test_revoke_and_permission_loss_close_stream_with_vnc_socket(self):
+        state={'ok':True}
+        with patch('javsp_web.vnc_proxy.asyncio.open_connection',side_effect=self._open):
+            ws=_FakeWebSocket('A',self.events);task=self._start(ws,lambda:state['ok'])
+            await self._until(lambda:ws.accepted)
+            state['ok']=False
+            await self._until(lambda:ws.closed)
+            await asyncio.wait_for(task,2)
+            self.assertTrue(self.writers[0].closed)
+            self.assertIsNone(self.hub.current)
+
+            self.events.clear();self.writers.clear();state['ok']=True
+            ws=_FakeWebSocket('C',self.events);task=self._start(ws,lambda:True)
+            await self._until(lambda:ws.accepted)
+            self.hub.revoke('C')
+            await self._until(lambda:ws.closed)
+            await asyncio.wait_for(task,2)
+            self.assertTrue(self.writers[0].closed)
+            self.assertIsNone(self.hub.current)
 
 
 if __name__=='__main__':unittest.main()
