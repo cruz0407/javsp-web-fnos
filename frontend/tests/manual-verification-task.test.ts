@@ -35,7 +35,7 @@ void test('status labels distinguish queueing from waiting for the operator', ()
 });
 
 void test('desktop and skip URLs reuse the mounted noVNC proxy', () => {
-  assert.equal(desktopUrl('abc-123_XY'), '/google-browser/vnc.html?autoconnect=true&resize=scale&path=api%2Fmanual-browser%2Fabc-123_XY%2Fdesktop');
+  assert.equal(desktopUrl('abc-123_XY'), '/google-browser/vnc.html?autoconnect=true&resize=scale&path=%2Fapi%2Fmanual-browser%2Fabc-123_XY%2Fdesktop');
   assert.equal(skipPath('abc-123_XY'), '/api/manual-browser/abc-123_XY');
   assert.throws(() => desktopUrl('../escape'), /验证会话无效/);
 });

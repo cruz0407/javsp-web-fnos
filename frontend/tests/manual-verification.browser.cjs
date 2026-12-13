@@ -101,7 +101,7 @@ async function testCenter(browser, vite, api) {
     assert.match(await row('javbus.test').locator('.manual-verification-phase').innerText(), /排队中/);
     assert.equal(await row('javdb.test').first().innerText().then(text => text.includes('刮削来源 JavDB')), true, 'C/D label is shown');
     await frame.waitFor({ state: 'visible' });
-    assert.equal(await framePath(page), 'api/manual-browser/session-A/desktop');
+    assert.equal(await framePath(page), '/api/manual-browser/session-A/desktop');
     assert.equal(await page.locator('iframe').count(), 1, 'exactly one desktop at a time');
     await waitSockets(api, 1, 'one WebSocket for the selected waiting session');
     assert.equal(api.state.socketPaths.at(-1), '/api/manual-browser/session-A/desktop');
@@ -129,7 +129,7 @@ async function testCenter(browser, vite, api) {
     await dialog.waitFor({ state: 'visible' });
     await frame.waitFor({ state: 'visible' });
     await waitSockets(api, 1, 'reopening reconnects the selected session');
-    assert.equal(await framePath(page), 'api/manual-browser/session-A/desktop');
+    assert.equal(await framePath(page), '/api/manual-browser/session-A/desktop');
 
     await page.goBack();
     await dialog.waitFor({ state: 'hidden' });
@@ -143,7 +143,7 @@ async function testCenter(browser, vite, api) {
     await page.reload();
     await dialog.waitFor({ state: 'visible' });
     await page.locator('.manual-verification-screen iframe').waitFor({ state: 'visible' });
-    assert.equal(await framePath(page), 'api/manual-browser/session-A/desktop', 'reload restores the selected waiting session');
+    assert.equal(await framePath(page), '/api/manual-browser/session-A/desktop', 'reload restores the selected waiting session');
     await waitSockets(api, 1);
     assert.deepEqual(errors, []);
   } finally {
@@ -164,7 +164,7 @@ async function testSkipAndEntry(browser, vite, api) {
     await entry.click();
     await dialog.waitFor({ state: 'visible' });
     await frame.waitFor({ state: 'visible' });
-    assert.equal(await framePath(page), 'api/manual-browser/session-A/desktop', 'scope selects its own session');
+    assert.equal(await framePath(page), '/api/manual-browser/session-A/desktop', 'scope selects its own session');
     await waitSockets(api, 1);
 
     await row('javbus.test').getByRole('button', { name: /跳过/ }).click();
@@ -173,7 +173,7 @@ async function testSkipAndEntry(browser, vite, api) {
     await row('javbus.test').waitFor({ state: 'detached' });
     assert.deepEqual(api.state.deletes, ['session-B'], 'skip affects exactly one source');
     assert.equal(await row('javdb.test').count(), 1, 'other waiting session survives');
-    assert.equal(await framePath(page), 'api/manual-browser/session-A/desktop');
+    assert.equal(await framePath(page), '/api/manual-browser/session-A/desktop');
     await waitSockets(api, 1, 'skipping another session does not drop the open desktop');
 
     await page.getByRole('button', { name: '最小化' }).click();
@@ -197,14 +197,14 @@ async function testEventOpen(browser, vite, api) {
     })));
     await dialog.waitFor({ state: 'visible' });
     await frame.waitFor({ state: 'visible' });
-    assert.equal(await framePath(page), 'api/manual-browser/session-B/desktop', 'C event selects its session');
+    assert.equal(await framePath(page), '/api/manual-browser/session-B/desktop', 'C event selects its session');
     await waitSockets(api, 1);
 
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('javsp:manual-verification:open', {
       detail: { session_id: 'bad/id' },
     })));
     await page.waitForTimeout(200);
-    assert.equal(await framePath(page), 'api/manual-browser/session-B/desktop', 'invalid event ids are ignored');
+    assert.equal(await framePath(page), '/api/manual-browser/session-B/desktop', 'invalid event ids are ignored');
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

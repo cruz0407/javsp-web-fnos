@@ -24,7 +24,7 @@ function desktopPage(pathname, socketHost) {
 small{color:#bab0af;display:block;margin-top:8px}</style></head><body><main>模拟远程浏览器桌面<small>${pathname}</small></main>
 <script>const query = new URLSearchParams(location.search); const path = query.get('path') || '';
 let desktop = null;
-if (path) { const id = path.split('/')[2] || ''; desktop = new WebSocket('ws://${socketHost}/api/manual-browser/' + encodeURIComponent(id) + '/desktop'); }
+if (path) { const id = path.split('/')[3] || ''; desktop = new WebSocket('ws://${socketHost}/api/manual-browser/' + encodeURIComponent(id) + '/desktop'); }
 addEventListener('pagehide', () => { try { desktop?.close(); } catch {} });
 </script></body></html>`;
 }

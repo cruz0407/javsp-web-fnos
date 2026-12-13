@@ -79,7 +79,7 @@ void test('desktop URL reuses noVNC and keeps the socket path same-origin', () =
   assert.equal(validSessionId('session_abc-123'), true);
   assert.equal(validSessionId('a/b'), false);
   assert.equal(validSessionId(''), false);
-  assert.equal(desktopPath('session_abc-123'), 'api/manual-browser/session_abc-123/desktop');
+  assert.equal(desktopPath('session_abc-123'), '/api/manual-browser/session_abc-123/desktop');
   for (const id of ['', '../x', 'a/b', 'a b', 'x'.repeat(129)]) assert.equal(desktopPath(id), null);
   assert.equal(desktopUrl('a/b'), null);
   const url = desktopUrl('session_abc-123');
@@ -88,8 +88,8 @@ void test('desktop URL reuses noVNC and keeps the socket path same-origin', () =
   assert.equal(params.get('autoconnect'), 'true');
   assert.equal(params.get('resize'), 'scale');
   assert.equal(params.get('reconnect'), 'true');
-  assert.equal(params.get('path'), 'api/manual-browser/session_abc-123/desktop');
-  assert.ok(!params.get('path')?.startsWith('/'), 'noVNC prepends the origin itself');
+  assert.equal(params.get('path'), '/api/manual-browser/session_abc-123/desktop');
+  assert.ok(params.get('path')?.startsWith('/api/'), 'noVNC must not join the path onto /google-browser');
   for (const forbidden of ['token', 'cookie', 'http', 'ws://', 'wss://']) assert.ok(!url!.includes(forbidden), forbidden);
 });
 
