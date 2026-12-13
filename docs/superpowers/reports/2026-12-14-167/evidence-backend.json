@@ -1,0 +1,398 @@
+{
+  "base": "http://127.0.0.1:8791",
+  "sources": [
+    {
+      "id": "javdb",
+      "periods": 3,
+      "first": [
+        "daily",
+        "weekly",
+        "monthly"
+      ],
+      "default": "daily"
+    },
+    {
+      "id": "fc2",
+      "periods": 3,
+      "first": [
+        "daily",
+        "weekly",
+        "monthly"
+      ],
+      "default": "daily"
+    },
+    {
+      "id": "more_hot",
+      "periods": 3,
+      "first": [
+        "daily",
+        "weekly",
+        "monthly"
+      ],
+      "default": "daily"
+    },
+    {
+      "id": "javlibrary_top",
+      "periods": 2,
+      "first": [
+        "monthly",
+        "all"
+      ],
+      "default": "monthly"
+    },
+    {
+      "id": "javlibrary_wanted",
+      "periods": 2,
+      "first": [
+        "monthly",
+        "all"
+      ],
+      "default": "monthly"
+    },
+    {
+      "id": "javranking_dmm_weekly",
+      "periods": 1,
+      "first": [
+        "all"
+      ],
+      "default": "all"
+    },
+    {
+      "id": "javranking_weekly_hot",
+      "periods": 1,
+      "first": [
+        "all"
+      ],
+      "default": "all"
+    },
+    {
+      "id": "javranking_javlibrary",
+      "periods": 1,
+      "first": [
+        "all"
+      ],
+      "default": "all"
+    },
+    {
+      "id": "javranking_awarded",
+      "periods": 1,
+      "first": [
+        "all"
+      ],
+      "default": "all"
+    },
+    {
+      "id": "javranking_dmm_monthly",
+      "periods": 9,
+      "first": [
+        "2026-11",
+        "2026-10",
+        "2025-12",
+        "2025-11",
+        "2025-10"
+      ],
+      "default": "2026-11"
+    }
+  ],
+  "monthly": {
+    "id": "javranking_dmm_monthly",
+    "periods": 9,
+    "first": [
+      "2026-11",
+      "2026-10",
+      "2025-12",
+      "2025-11",
+      "2025-10"
+    ],
+    "default": "2026-11"
+  },
+  "boards": [
+    {
+      "period": "2026-11",
+      "status": 200,
+      "seconds": 1.45,
+      "detail": null,
+      "items": 100,
+      "is_complete": true,
+      "stale": false,
+      "fetched_at": "2026-12-13T17:12:40+00:00",
+      "source_url": "https://javranking.cc/zh-hans/rankings/dmm-monthly-2026-11/",
+      "first_codes": [
+        "SNOS-461",
+        "SNOS-421",
+        "FWAY-107",
+        "SNOS-338",
+        "SNOS-422"
+      ],
+      "missing_ranks": []
+    },
+    {
+      "period": "2026-10",
+      "status": 200,
+      "seconds": 1.44,
+      "detail": null,
+      "items": 92,
+      "is_complete": true,
+      "stale": false,
+      "fetched_at": "2026-12-13T17:12:41+00:00",
+      "source_url": "https://javranking.cc/zh-hans/rankings/dmm-monthly-2026-10/",
+      "first_codes": [
+        "FWAY-104",
+        "MIDA-812",
+        "SNOS-384",
+        "MIDA-807",
+        "IPZZ-977"
+      ],
+      "missing_ranks": [
+        6,
+        8,
+        19,
+        23,
+        30,
+        32,
+        70,
+        87
+      ]
+    },
+    {
+      "period": "2025-12",
+      "status": 200,
+      "seconds": 1.44,
+      "detail": null,
+      "items": 86,
+      "is_complete": true,
+      "stale": false,
+      "fetched_at": "2026-12-13T17:12:43+00:00",
+      "source_url": "https://javranking.cc/zh-hans/rankings/dmm-monthly-2025-12/",
+      "first_codes": [
+        "FWAY-088",
+        "SNOS-038",
+        "MIDA-459",
+        "DEAB-006",
+        "OFJE-594"
+      ],
+      "missing_ranks": [
+        3,
+        8,
+        13,
+        15,
+        16,
+        17,
+        18,
+        32,
+        35,
+        38,
+        44,
+        95
+      ]
+    }
+  ],
+  "rejected": [
+    {
+      "period": "2026-09",
+      "status": 422,
+      "seconds": 0.0,
+      "detail": "不支持的榜单周期",
+      "items": 0,
+      "is_complete": null,
+      "stale": null,
+      "fetched_at": null,
+      "source_url": null,
+      "first_codes": [],
+      "missing_ranks": []
+    },
+    {
+      "period": "2026-12",
+      "status": 422,
+      "seconds": 0.0,
+      "detail": "不支持的榜单周期",
+      "items": 0,
+      "is_complete": null,
+      "stale": null,
+      "fetched_at": null,
+      "source_url": null,
+      "first_codes": [],
+      "missing_ranks": []
+    },
+    {
+      "period": "2026-13",
+      "status": 422,
+      "seconds": 0.0,
+      "detail": "不支持的榜单周期",
+      "items": 0,
+      "is_complete": null,
+      "stale": null,
+      "fetched_at": null,
+      "source_url": null,
+      "first_codes": [],
+      "missing_ranks": []
+    },
+    {
+      "period": "2026-1",
+      "status": 422,
+      "seconds": 0.0,
+      "detail": "不支持的榜单周期",
+      "items": 0,
+      "is_complete": null,
+      "stale": null,
+      "fetched_at": null,
+      "source_url": null,
+      "first_codes": [],
+      "missing_ranks": []
+    },
+    {
+      "period": "2026/10",
+      "status": 422,
+      "seconds": 0.0,
+      "detail": "不支持的榜单周期",
+      "items": 0,
+      "is_complete": null,
+      "stale": null,
+      "fetched_at": null,
+      "source_url": null,
+      "first_codes": [],
+      "missing_ranks": []
+    },
+    {
+      "period": "1999-12",
+      "status": 422,
+      "seconds": 0.0,
+      "detail": "不支持的榜单周期",
+      "items": 0,
+      "is_complete": null,
+      "stale": null,
+      "fetched_at": null,
+      "source_url": null,
+      "first_codes": [],
+      "missing_ranks": []
+    },
+    {
+      "period": "",
+      "status": 422,
+      "seconds": 0.0,
+      "detail": "不支持的榜单周期",
+      "items": 0,
+      "is_complete": null,
+      "stale": null,
+      "fetched_at": null,
+      "source_url": null,
+      "first_codes": [],
+      "missing_ranks": []
+    }
+  ],
+  "cache": {
+    "cached_seconds": [
+      0.01,
+      0.01
+    ],
+    "repeat_same_fetched_at": true,
+    "refresh_seconds": 1.41,
+    "refresh_changed_fetched_at": true,
+    "refresh_items": 92,
+    "keys_after_run": [
+      "javranking_dmm_monthly:2026-11",
+      "javranking_dmm_monthly:2026-10",
+      "javranking_dmm_monthly:2025-12",
+      "javranking_dmm_monthly:2025-08",
+      "javranking_dmm_monthly:2025-07",
+      "javranking_dmm_monthly:2025-06",
+      "javranking_weekly_hot:all",
+      "javranking_javlibrary:all"
+    ]
+  },
+  "concurrency": {
+    "same_month": {
+      "period": "2025-08",
+      "statuses": [
+        200,
+        200,
+        200,
+        200,
+        200,
+        200
+      ],
+      "distinct_fetched_at": 1,
+      "counts": [
+        86
+      ]
+    },
+    "two_months": {
+      "2025-07": {
+        "distinct_fetched_at": 1,
+        "counts": [
+          97
+        ]
+      },
+      "2025-06": {
+        "distinct_fetched_at": 1,
+        "counts": [
+          91
+        ]
+      }
+    }
+  },
+  "old_sources": {
+    "javranking_weekly_hot": {
+      "status": 200,
+      "seconds": 1.56,
+      "items": 250,
+      "detail": null,
+      "source_url": "https://javranking.cc/zh-hans/rankings/javranking-hottest-top250-weekly/"
+    },
+    "javranking_javlibrary": {
+      "status": 200,
+      "seconds": 1.66,
+      "items": 250,
+      "detail": null,
+      "source_url": "https://javranking.cc/zh-hans/rankings/javlibrary-top250/"
+    },
+    "javranking_dmm_weekly": {
+      "status": 502,
+      "seconds": 0.69,
+      "items": 0,
+      "detail": "JavRanking 返回 HTTP 404",
+      "source_url": null
+    }
+  },
+  "subscription": {
+    "create_status": 201,
+    "list": {
+      "refreshing": false,
+      "items": [
+        {
+          "id": "844654a203a84606b595ddced3a5e6e6",
+          "kind": "film",
+          "value": "SNOS-461",
+          "name": "SNOS-461",
+          "source_url": "",
+          "paused": false,
+          "created_at": "2026-12-13T17:12:52+00:00",
+          "last_result": "unchecked",
+          "last_error": "",
+          "last_checked_at": null,
+          "refreshing": false,
+          "items": []
+        }
+      ]
+    },
+    "after_month_switch": {
+      "refreshing": false,
+      "items": [
+        {
+          "id": "844654a203a84606b595ddced3a5e6e6",
+          "kind": "film",
+          "value": "SNOS-461",
+          "name": "SNOS-461",
+          "source_url": "",
+          "paused": false,
+          "created_at": "2026-12-13T17:12:52+00:00",
+          "last_result": "unchecked",
+          "last_error": "",
+          "last_checked_at": null,
+          "refreshing": false,
+          "items": []
+        }
+      ]
+    }
+  }
+}

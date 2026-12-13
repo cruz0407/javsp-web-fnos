@@ -1,16 +1,16 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Download, Globe, RefreshCw } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { errorMessage, httpLink, post, request } from '../api';
-import { useApi } from '../query';
+import { client, useApi } from '../query';
+import { isMonthlySource, periodLabel, periodOptions, rankingPaths, resolvePeriod } from '../ranking-periods';
 import type { CatalogFilm, Period, Ranking, RankingImportRequest, RankingImportStatus, RankingSnapshots, RankSource, Source } from '../types';
 import { Button, CatalogCard, Failure, State } from '../ui';
 import VerificationNotice from '../features/discovery/VerificationNotice';
 import { rankingRecovered, settleRankingVerification, verificationBlocked, verificationInline } from '../features/discovery/recovery';
 import './Explore.css';
 
-const periods: Record<string, string> = { daily: '日榜', weekly: '周榜', monthly: '月榜', all: '总榜', '': '单期' };
 const dateTime = (value: string | null) => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '尚未更新';
 const bridgeChannel = 'javsp-ranking-extension';
 const extensionDownloadPath = '/api/discovery/ranking-extension.zip';
@@ -96,9 +96,8 @@ function RankInfo({ ranking, refresh, refreshing, onVerified }: {
 }
 
 function Rankings({ source, period, sourceName }: { source: RankSource; period: Period; sourceName: string }) {
-  const path = `/api/discovery/rankings?${new URLSearchParams({ source, period })}`;
-  const firstPagePath = `/api/discovery/rankings/first-page?${new URLSearchParams({ source, period })}`;
-  const label = Object.hasOwn(periods, period) ? periods[period] : period;
+  const { path, firstPagePath } = rankingPaths(source, period);
+  const label = periodLabel(period);
   const firstPage = useApi<RankingSnapshots>(firstPagePath);
   const snapshot = firstPage.data?.snapshot ?? null;
   const cachedComplete = firstPage.data?.complete ?? null;
@@ -106,6 +105,7 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
   const query = useApi<Ranking>(completePath);
   const cache = useQueryClient();
   const [view, setView] = useState<'first_page' | 'complete'>('first_page');
+  const refreshAbort = useRef<AbortController | null>(null);
   async function reloadAfterVerification() {
     await Promise.all([
       cache.cancelQueries({ queryKey: [path] }),
@@ -117,7 +117,12 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
     ]);
   }
   const refresh = useMutation({
-    mutationFn: () => request<Ranking>(`${path}&refresh=true`),
+    mutationFn: () => {
+      refreshAbort.current?.abort();
+      const controller = new AbortController();
+      refreshAbort.current = controller;
+      return request<Ranking>(`${path}&refresh=true`, { signal: controller.signal });
+    },
     onSuccess: value => {
       cache.setQueryData([path], value);
       void cache.invalidateQueries({ queryKey: [firstPagePath] });
@@ -155,6 +160,8 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
     setRequestId('');
     setNotice(`无法确认浏览器回传状态：${errorMessage(importStatus.error)}。旧榜单保持不变，可重新发起。`);
   }, [importStatus.error, importStatus.isError]);
+
+  useEffect(() => () => refreshAbort.current?.abort(), []);
 
   async function browserRefresh() {
     setNotice('');
@@ -224,8 +231,22 @@ export default function Explore() {
   const sources = useApi<{ sources: Source[] }>('/api/discovery/sources');
   const available = sources.data?.sources;
   const source = available?.find(item => item.id === url.get('source')) ?? available?.[0];
-  const value = url.get('period');
-  const period = source?.periods.find(item => item === value) ?? source?.default_period ?? source?.periods[0];
+  const period = source ? resolvePeriod(source, url.get('period')) : undefined;
+  const periods = source ? periodOptions(source) : [];
+  const monthly = source ? isMonthlySource(source) : false;
+  const previousPaths = useRef<string[]>([]);
+
+  // A fast month/source switch aborts the previous board and its first-page
+  // request. React Query keys already separate months, so no stale month can
+  // paint into the selected one.
+  useEffect(() => {
+    const current = new Set(source && period ? Object.values(rankingPaths(source.id, period)) : []);
+    for (const stale of previousPaths.current) {
+      if (!current.has(stale)) void client.cancelQueries({ queryKey: [stale], exact: true });
+    }
+    previousPaths.current = [...current];
+  }, [source?.id, period]);
+
   function select(next: { source: RankSource; period: Period }) {
     setUrl(current => {
       const params = new URLSearchParams(current);
@@ -234,22 +255,35 @@ export default function Explore() {
       return params;
     });
   }
+  function chooseSource(next: Source) {
+    const nextPeriod = resolvePeriod(next, period);
+    setUrl(current => {
+      const params = new URLSearchParams(current);
+      params.set('source', next.id);
+      if (nextPeriod) params.set('period', nextPeriod);
+      else params.delete('period');
+      return params;
+    });
+  }
   return <>
     {sources.isError ? <Failure title="来源加载失败" error={sources.error} retry={sources.refetch} /> : !available ? <State title="正在读取来源" mode="loading" />
-      : !source || period === undefined ? <State title="暂无榜单来源" /> : <>
+      : !source ? <State title="暂无榜单来源" /> : <>
         <div className="rank-controls" aria-label="榜单筛选">
           <label>来源<select value={source.id} onChange={event => {
             const next = available.find(item => item.id === event.target.value);
-            if (!next) return;
-            const nextPeriod = period && next.periods.includes(period) ? period
-              : next.default_period ?? next.periods[0];
-            select({ source: next.id, period: nextPeriod });
+            if (next) chooseSource(next);
           }}>
             {available.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></label>
-          <div className="segments" role="group" aria-label="周期">{source.periods.map(item => <Button key={item} aria-pressed={period === item} onClick={() => select({ source: source.id, period: item })}>{Object.hasOwn(periods, item) ? periods[item] : item}</Button>)}</div>
+          {monthly
+            ? <label>月份<select aria-label="月份" value={period ?? ''} onChange={event => select({ source: source.id, period: event.target.value })}>
+              {periods.map(item => <option key={item} value={item}>{periodLabel(item)}</option>)}
+            </select></label>
+            : <div className="segments" role="group" aria-label="周期">{periods.map(item => <Button key={item} aria-pressed={period === item} onClick={() => select({ source: source.id, period: item })}>{periodLabel(item)}</Button>)}</div>}
         </div>
-        <Rankings key={`${source.id}-${period}`} source={source.id} period={period} sourceName={source.name} />
+        {period === undefined
+          ? <State title={monthly ? '暂无可选月份' : '暂无可选周期'} detail={`${source.name} 暂无可用榜单周期，请稍后重试。`} />
+          : <Rankings key={`${source.id}-${period}`} source={source.id} period={period} sourceName={source.name} />}
       </>}
   </>;
 }

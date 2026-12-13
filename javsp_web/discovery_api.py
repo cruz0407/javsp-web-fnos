@@ -33,12 +33,17 @@ catalog = WebCatalog()
 plugin_host = configured_host()
 market = configured_market(plugin_host)
 # Shared feed seam for #112: append its JavRanking provider here and its four
-# boards join the same source list, cache keys, refresh path and UI.
-ranking_providers = (javranking.JavRankingProvider(
-    storage.DATA_DIR / 'javranking-awarded.json'),)
+# boards join the same source list, cache keys, refresh path and UI. The DMM
+# monthly source adds one period per published YYYY-MM directory.
+javranking_provider = javranking.JavRankingProvider(
+    storage.DATA_DIR / 'javranking-awarded.json',
+    months_path=storage.DATA_DIR / 'javranking-months.json',
+    months_fetch=javranking.fetch_markdown)
+ranking_providers = (javranking_provider,)
 rankings = RankingCache(storage.DATA_DIR / 'rankings-cache.json', plugin_host=plugin_host,
                         providers=ranking_providers)
-javranking_sync = javranking.JavRankingSync(storage.DATA_DIR / 'javranking-schedule.json', rankings)
+javranking_sync = javranking.JavRankingSync(storage.DATA_DIR / 'javranking-schedule.json', rankings,
+                                            monthly=javranking_provider.catalog)
 subscriptions = Subscriptions(storage.DATA_DIR / 'subscriptions.json', catalog, plugin_host=plugin_host)
 
 

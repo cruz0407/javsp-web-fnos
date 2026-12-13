@@ -30,6 +30,7 @@ from .timeutils import local_now
 
 SITE = 'https://javranking.cc/zh-hans/'
 BASE = SITE + 'rankings/'
+INDEX_URL = BASE + 'index.md'
 # Site-level Hall of Fame page: /zh-hans/most-awarded-videos (not /rankings/*).
 AWARDED = 'most-awarded-videos'
 TOP_COUNT = 100
@@ -39,6 +40,14 @@ DETAIL_DELAY = 0.35
 DETAIL_WORKERS = 6
 LIMIT = 2 * 1024 * 1024
 USER_AGENT = 'JavSP-Web-JavRanking/1.0'
+# The directory publishes one board per month as dmm-monthly-YYYY-MM.
+MONTHLY_SOURCE = 'javranking_dmm_monthly'
+MONTHLY_BOARD = 'dmm_monthly'
+MONTHLY_NAME = 'JavRanking · DMM 月度热销'
+MONTHLY_MIN_ITEMS = 80
+MONTHS_TTL = 3600
+_MONTH = re.compile(r'(\d{4})-(\d{2})', re.ASCII)
+_MONTH_LINK = re.compile(r'dmm-monthly-(\d{4})-(\d{2})\.md', re.ASCII)
 
 # Slugs, sizes and ordering come from the upstream plugin source; the source
 # IDs follow this repository's `javranking_<list>` convention.
@@ -74,7 +83,40 @@ class JavRankingError(ValueError):
 
 
 def source_id(board):
-    return f'javranking_{board["list"]}'
+    return board.get('source') or f'javranking_{board["list"]}'
+
+
+def month_period(value):
+    """Return a strict YYYY-MM period, or None for anything else."""
+    if not isinstance(value, str):
+        return None
+    match = _MONTH.fullmatch(value)
+    if not match:
+        return None
+    year, month = int(match[1]), int(match[2])
+    if not 2000 <= year <= 2100 or not 1 <= month <= 12:
+        return None
+    return f'{year:04d}-{month:02d}'
+
+
+def monthly_slug(period):
+    value = month_period(period)
+    if not value:
+        raise JavRankingError('DMM 月度榜单周期无效')
+    return f'dmm-monthly-{value}'
+
+
+def monthly_from_slug(slug):
+    prefix = 'dmm-monthly-'
+    return month_period(slug[len(prefix):]) if isinstance(slug, str) and slug.startswith(prefix) else None
+
+
+def monthly_board(period):
+    value = month_period(period)
+    if not value:
+        raise JavRankingError('DMM 月度榜单周期无效')
+    return {'list': MONTHLY_BOARD, 'source': MONTHLY_SOURCE, 'slug': f'dmm-monthly-{value}',
+            'name': MONTHLY_NAME, 'min_items': MONTHLY_MIN_ITEMS}
 
 
 def board_url(board):
@@ -86,6 +128,91 @@ def board_url(board):
 def board_page_url(board):
     prefix = SITE if board['list'] == 'awarded' else BASE
     return f'{prefix}{board["slug"]}/'
+
+
+def parse_month_index(content):
+    """Return the published YYYY-MM boards, newest first."""
+    if f'Canonical HTML: {BASE}' not in (line.strip() for line in content.splitlines()):
+        raise JavRankingError('未收到 JavRanking 榜单目录')
+    months = set()
+    for match in _MONTH_LINK.finditer(content):
+        period = month_period(f'{match[1]}-{match[2]}')
+        if period:
+            months.add(period)
+    if not months:
+        raise JavRankingError('JavRanking 目录未列出 DMM 月度榜单')
+    return tuple(sorted(months, reverse=True))
+
+
+class MonthlyCatalog:
+    """Discover the published monthly boards without breaking cached periods.
+
+    ``fetch`` is optional: it is supplied by the application, while focused
+    tests and older callers can keep the catalog offline. A successful listing
+    is persisted so a blocked directory page still advertises every month that
+    already has a cached board.
+    """
+
+    def __init__(self, path=None, *, fetch=None, clock=time.time, ttl=MONTHS_TTL):
+        self.path = Path(path) if path is not None else None
+        self.fetch = fetch
+        self.clock = clock
+        self.ttl = ttl
+        self.lock = RLock()
+        self._known = None
+        self._checked = 0.0
+
+    def _saved(self):
+        if self.path is None:
+            return (), 0.0
+        raw = storage._read_json(self.path, {})
+        if not isinstance(raw, dict) or not isinstance(raw.get('months'), list):
+            return (), 0.0
+        months = tuple(sorted({period for value in raw['months'] if (period := month_period(value))},
+                              reverse=True))
+        checked = raw.get('timestamp')
+        if not isinstance(checked, (int, float)) or isinstance(checked, bool):
+            checked = 0.0
+        return months, float(checked)
+
+    def _store(self, months, timestamp):
+        if self.path is None:
+            return
+        try:
+            storage._write_json(self.path, {'timestamp': timestamp, 'months': list(months)})
+        except OSError:
+            # A read-only data directory keeps discovery in memory only.
+            pass
+
+    def months(self, *, refresh=False):
+        with self.lock:
+            if self._known is None:
+                self._known, self._checked = self._saved()
+            now = self.clock()
+            if self.fetch is None or (not refresh and now < self._checked + self.ttl):
+                return self._known or ()
+            try:
+                found = fetch_month_index(self.fetch)
+            except JavRankingError:
+                # Do not retry a blocked directory on every ranking request.
+                self._checked = now
+                return self._known or ()
+            self._known = found
+            self._checked = now
+            self._store(found, now)
+            return found
+
+    @staticmethod
+    def latest(months, today=None):
+        """Prefer the current calendar month, else the newest published month."""
+        if not months:
+            return ''
+        current = (today or local_now()).strftime('%Y-%m')
+        return current if current in months else months[0]
+
+
+def fetch_month_index(fetch=None):
+    return parse_month_index((fetch or fetch_markdown)(INDEX_URL))
 
 
 def _read_text(url, accept):
@@ -214,7 +341,12 @@ def parse_table(content, slug):
     the number and the public board URL instead of dropping the row.
     """
     board = BOARD_BY_SLUG.get(slug)
-    source = source_id(board) if board else f'javranking_{slug}'
+    if board:
+        source = source_id(board)
+    elif monthly_from_slug(slug):
+        source = MONTHLY_SOURCE
+    else:
+        source = f'javranking_{slug}'
     lines = content.splitlines()
     canonical = f'Canonical HTML: {BASE}{slug}/'
     if canonical not in (line.strip() for line in lines):
@@ -396,8 +528,11 @@ def fetch_awarded_items(fetch_md=fetch_markdown, fetch_detail=fetch_html, cache_
     return items
 
 
-def fetch_items(source, fetch_md=fetch_markdown, fetch_detail=fetch_html, cache_path=None,
+def fetch_items(source, period=PERIOD, fetch_md=fetch_markdown, fetch_detail=fetch_html, cache_path=None,
                 cover_fetch=None):
+    if source == MONTHLY_SOURCE:
+        board = monthly_board(period)
+        return fetch_board(board, fetch_md, minimum=MONTHLY_MIN_ITEMS, cover_fetch=cover_fetch)
     board = BOARD_BY_ID[source]
     if board['list'] == 'awarded':
         return fetch_awarded_items(fetch_md, fetch_detail, cache_path)
@@ -407,22 +542,34 @@ def fetch_items(source, fetch_md=fetch_markdown, fetch_detail=fetch_html, cache_
 class JavRankingProvider:
     """Feed contract consumed by the shared RankingCache provider seam."""
 
-    def __init__(self, cache_path=None, *, fetch_md=None, fetch_detail=None, fetch_page=None):
+    def __init__(self, cache_path=None, *, fetch_md=None, fetch_detail=None, fetch_page=None,
+                 months_path=None, months_fetch=None, clock=time.time, months_ttl=MONTHS_TTL):
         self.cache_path = Path(cache_path) if cache_path is not None else None
         self.fetch_md = fetch_md or fetch_markdown
         self.fetch_detail = fetch_detail or fetch_html
         self.fetch_page = fetch_page or fetch_html
+        # ``months_fetch`` is opt-in so focused tests never touch the directory.
+        self.catalog = MonthlyCatalog(months_path, fetch=months_fetch, clock=clock, ttl=months_ttl)
 
     def sources(self):
-        return SOURCES
+        months = self.catalog.months()
+        return (*SOURCES, {'id': MONTHLY_SOURCE, 'name': MONTHLY_NAME, 'periods': months,
+                           'default_period': months[0] if months else ''})
 
     def url(self, source, period):
+        if source == MONTHLY_SOURCE:
+            return board_page_url(monthly_board(period)) if month_period(period) else ''
         board = BOARD_BY_ID.get(source)
         return board_page_url(board) if board else ''
 
     def fetch(self, source, period):
         try:
-            return fetch_items(source, self.fetch_md, self.fetch_detail, self.cache_path,
+            if source == MONTHLY_SOURCE:
+                if period not in self.catalog.months():
+                    raise JavRankingError('DMM 月度榜单没有该月份')
+                return fetch_items(source, period, self.fetch_md, self.fetch_detail, self.cache_path,
+                                   self.fetch_page)
+            return fetch_items(source, PERIOD, self.fetch_md, self.fetch_detail, self.cache_path,
                                self.fetch_page)
         except JavRankingError as exc:
             from .discovery import SourceError
@@ -432,12 +579,13 @@ class JavRankingProvider:
 class JavRankingSync:
     """Configurable weekly sync compatible with the existing scheduler thread."""
 
-    def __init__(self, path, cache, *, clock=time.time, executor=None):
+    def __init__(self, path, cache, *, clock=time.time, executor=None, monthly=None):
         self.path = Path(path)
         self.cache = cache
         self.clock = clock
         self.lock = RLock()
         self.executor = executor or ThreadPoolExecutor(max_workers=1, thread_name_prefix='javranking-sync')
+        self.monthly = monthly
         self._future = None
 
     def _read(self):
@@ -516,19 +664,27 @@ class JavRankingSync:
         return future.result(timeout) if future is not None else None
 
     def _run(self, key):
-        results = {}
+        targets = [(source_id(board), PERIOD) for board in BOARDS]
         errors = {}
-        for board in BOARDS:
-            source = source_id(board)
+        if self.monthly is not None:
+            months = self.monthly.months(refresh=True)
+            period = self.monthly.latest(months)
+            if period:
+                # The scheduler refreshes one month, never every cached month.
+                targets.append((MONTHLY_SOURCE, period))
+            else:
+                errors[MONTHLY_SOURCE] = 'JavRanking 目录未列出 DMM 月度榜单'
+        results = {}
+        for source, period in targets:
             try:
-                chart = self.cache.get(source, PERIOD, refresh=True)
+                chart = self.cache.get(source, period, refresh=True)
             except Exception as exc:  # noqa: BLE001 - one board must not stop the others
                 errors[source] = str(exc) or exc.__class__.__name__
             else:
                 results[source] = {'items': len(chart.get('items') or []),
                                    'stale': bool(chart.get('stale')),
                                    'error': chart.get('error') or ''}
-        summary = f'已刷新 {len(results)}/{len(BOARDS)} 个榜单'
+        summary = f'已刷新 {len(results)}/{len(targets)} 个榜单'
         if errors:
             summary += '；失败：' + '；'.join(f'{key}：{value}' for key, value in errors.items())
         timestamp = datetime.fromtimestamp(self.clock(), UTC).isoformat(timespec='seconds')
