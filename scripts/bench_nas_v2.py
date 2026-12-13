@@ -699,7 +699,9 @@ def orchestrate(args):
             report[role]['runs'][str(size)] = []
         for round_index, order in enumerate(alternating_orders(args.rounds, args.seed), start=1):
             for role in order:
-                output = Path(tempfile.mkstemp(suffix='.json')[1])
+                handle, output_name = tempfile.mkstemp(suffix='.json')
+                os.close(handle)
+                output = Path(output_name)
                 iterations = args.iterations if size <= 2000 else max(3, args.iterations // 10)
                 command = [sys.executable, str(Path(__file__).resolve()),
                            '--child', '--size', str(size), '--iterations', str(iterations),
@@ -811,7 +813,12 @@ def main():
         serve(args)
         return
     if args.child:
-        _child(args, role='single', round_index=0, output=args.output or Path(tempfile.mkstemp(suffix='.json')[1]))
+        if args.output:
+            _child(args, role='single', round_index=0, output=args.output)
+        else:
+            handle, output_name = tempfile.mkstemp(suffix='.json')
+            os.close(handle)
+            _child(args, role='single', round_index=0, output=Path(output_name))
         return
     if args.orchestrate:
         orchestrate(args)
