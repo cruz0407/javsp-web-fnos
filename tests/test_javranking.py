@@ -1,7 +1,9 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 import json
 from pathlib import Path
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -39,6 +41,186 @@ def board_page(covers):
     films = [{'code': code, 'coverUrl': cover} for code, cover in covers.items()]
     return (f'<html><script type="application/json" data-films-json>'
             f'{json.dumps(films, ensure_ascii=False)}</script></html>')
+
+
+def month_index(months):
+    lines = ['# 榜单目录', '', f'Canonical HTML: {javranking.BASE}', '']
+    for period in months:
+        lines.append(f'- [DMM]({javranking.BASE}dmm-monthly-{period}/) · '
+                     f'Markdown: {javranking.BASE}dmm-monthly-{period}.md')
+    return '\n'.join(lines) + '\n'
+
+
+def monthly_markdown(period, rows):
+    return markdown(f'dmm-monthly-{period}', rows)
+
+
+class JavRankingMonthlyTest(unittest.TestCase):
+    def test_directory_detects_valid_months_and_ignores_invalid_entries(self):
+        index = month_index(['2026-11', '2026-10', '2025-12', '2026-13', '2024-00', '2026-11'])
+        self.assertEqual(javranking.parse_month_index(index), ('2026-11', '2026-10', '2025-12'))
+        self.assertEqual(javranking.parse_month_index(
+            f'Canonical HTML: {javranking.BASE}\n- {javranking.BASE}dmm-monthly-2027-01.md\n'),
+            ('2027-01',))
+        with self.assertRaisesRegex(javranking.JavRankingError, '未收到'):
+            javranking.parse_month_index('- dmm-monthly-2026-11.md')
+        with self.assertRaisesRegex(javranking.JavRankingError, '未列出'):
+            javranking.parse_month_index(f'Canonical HTML: {javranking.BASE}\n')
+        for invalid in ('2026-1', '2026-13', '2026-00', '1999-12', '2101-01', '2026/11', '', None):
+            with self.subTest(value=invalid):
+                self.assertIsNone(javranking.month_period(invalid))
+
+    def test_monthly_table_uses_its_source_and_keeps_published_ranks(self):
+        body = monthly_markdown('2026-10', [
+            (1, 'MON-001', 'First', '11'),
+            (3, 'MON-003', 'Third', '12'),
+            (100, 'MON-100', 'Last', '13'),
+        ])
+        rows = javranking.parse_table(body, 'dmm-monthly-2026-10')
+        self.assertEqual([(row['rank'], row['code']) for row in rows],
+                         [(1, 'MON-001'), (3, 'MON-003'), (100, 'MON-100')])
+        self.assertEqual({row['source'] for row in rows}, {javranking.MONTHLY_SOURCE})
+        self.assertEqual(rows[1]['source_url'], f'{javranking.SITE}videos/12/')
+        with self.assertRaisesRegex(javranking.JavRankingError, '未收到该榜'):
+            javranking.parse_table(body, 'dmm-monthly-2026-11')
+
+    def test_monthly_fetch_uses_board_urls_minimum_and_covers(self):
+        body = monthly_markdown('2026-11', [
+            (1, 'MON-001', 'First', '11'), (2, 'MON-002', 'Second', '12')])
+        cover = 'https://static.javranking.cc/video/cover/12.webp'
+        requested = []
+
+        def fetch_md(url):
+            requested.append(url)
+            return body
+
+        def fetch_page(url):
+            requested.append(url)
+            return board_page({'MON-001': cover})
+
+        with patch.object(javranking, 'MONTHLY_MIN_ITEMS', 2):
+            rows = javranking.fetch_items(javranking.MONTHLY_SOURCE, '2026-11', fetch_md,
+                                          lambda _: '', None, fetch_page)
+        self.assertEqual(requested, [f'{javranking.BASE}dmm-monthly-2026-11.md',
+                                     f'{javranking.BASE}dmm-monthly-2026-11/'])
+        self.assertEqual([row['cover'] for row in rows], [cover, ''])
+        with patch.object(javranking, 'MONTHLY_MIN_ITEMS', 3), \
+                self.assertRaisesRegex(javranking.JavRankingError, '至少 3'):
+            javranking.fetch_items(javranking.MONTHLY_SOURCE, '2026-11', lambda _: body)
+        with self.assertRaisesRegex(javranking.JavRankingError, '周期无效'):
+            javranking.fetch_items(javranking.MONTHLY_SOURCE, '2026-13', lambda _: body)
+
+    def test_provider_registers_months_and_cache_keys_use_source_period(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            index = month_index(['2026-11', '2026-10'])
+            bodies = {'2026-11': monthly_markdown('2026-11', [
+                          (1, 'MON-001', 'First', '11'), (2, 'MON-002', 'Second', '12')]),
+                      '2026-10': monthly_markdown('2026-10', [(1, 'OLD-001', 'First', '13')])}
+            calls = []
+
+            def fetch_md(url):
+                calls.append(url)
+                if url.endswith('index.md'):
+                    return index
+                return bodies[url.rsplit('dmm-monthly-', 1)[-1].split('.md')[0]]
+
+            provider = javranking.JavRankingProvider(
+                fetch_md=fetch_md, fetch_page=lambda _: '', months_fetch=fetch_md,
+                months_path=root / 'months.json', clock=lambda: 10000)
+            with patch.object(javranking, 'MONTHLY_MIN_ITEMS', 1):
+                cache = discovery.RankingCache(root / 'rankings-cache.json', providers=[provider],
+                                               clock=lambda: 10000, ttl=60)
+                sources = {item['id']: item for item in cache.sources()}
+                self.assertEqual(sources[javranking.MONTHLY_SOURCE]['periods'], ('2026-11', '2026-10'))
+                self.assertEqual(sources[javranking.MONTHLY_SOURCE]['default_period'], '2026-11')
+                chart = cache.get(javranking.MONTHLY_SOURCE, None)
+                self.assertEqual((chart['period'], chart['source_url']),
+                                 ('2026-11', f'{javranking.BASE}dmm-monthly-2026-11/'))
+                self.assertEqual([(row['rank'], row['code']) for row in chart['items']],
+                                 [(1, 'MON-001'), (2, 'MON-002')])
+                stored = json.loads((root / 'rankings-cache.json').read_text(encoding='utf-8'))
+                self.assertIn('javranking_dmm_monthly:2026-11', stored)
+                self.assertEqual(stored['javranking_dmm_monthly:2026-11']['period'], '2026-11')
+                with self.assertRaises(discovery.RankingSelectionError):
+                    cache.get(javranking.MONTHLY_SOURCE, '2026-09')
+                with self.assertRaises(discovery.RankingSelectionError):
+                    cache.get(javranking.MONTHLY_SOURCE, '2026-13')
+            with self.assertRaisesRegex(discovery.SourceError, '没有该月份'):
+                provider.fetch(javranking.MONTHLY_SOURCE, '2026-09')
+            self.assertEqual(provider.url(javranking.MONTHLY_SOURCE, '2026-10'),
+                             f'{javranking.BASE}dmm-monthly-2026-10/')
+            self.assertEqual(provider.url(javranking.MONTHLY_SOURCE, '2026-13'), '')
+            self.assertIn(f'{javranking.BASE}index.md', calls)
+
+    def test_catalog_persists_months_and_caches_directory_failures(self):
+        now = [10000]
+        pages = [month_index(['2026-11', '2026-10']), javranking.JavRankingError('目录不可用')]
+        calls = []
+
+        def fetch(_):
+            calls.append(1)
+            page = pages.pop(0) if pages else javranking.JavRankingError('目录不可用')
+            if isinstance(page, Exception):
+                raise page
+            return page
+
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'months.json'
+            catalog = javranking.MonthlyCatalog(path, fetch=fetch, clock=lambda: now[0], ttl=60)
+            self.assertEqual(catalog.months(), ('2026-11', '2026-10'))
+            self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['months'],
+                             ['2026-11', '2026-10'])
+            now[0] += 61
+            self.assertEqual(catalog.months(), ('2026-11', '2026-10'))
+            self.assertEqual(len(calls), 2)
+            now[0] += 1
+            self.assertEqual(catalog.months(), ('2026-11', '2026-10'))
+            self.assertEqual(len(calls), 2)
+            # A fresh process reuses the saved listing without touching the directory.
+            restarted = javranking.MonthlyCatalog(path, fetch=lambda _: (_ for _ in ()).throw(
+                AssertionError('目录不应被请求')), clock=lambda: 10001, ttl=60)
+            self.assertEqual(restarted.months(), ('2026-11', '2026-10'))
+
+    def test_latest_month_prefers_current_and_handles_cross_year_and_gaps(self):
+        latest = javranking.MonthlyCatalog.latest
+        self.assertEqual(latest(('2027-01', '2026-12'), datetime(2027, 1, 5)), '2027-01')
+        self.assertEqual(latest(('2026-12', '2026-11'), datetime(2027, 2, 5)), '2026-12')
+        self.assertEqual(latest(('2026-10', '2026-08'), datetime(2026, 12, 5)), '2026-10')
+        self.assertEqual(latest((), datetime(2026, 12, 5)), '')
+
+    def test_concurrent_monthly_reads_fetch_the_board_once(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            index = month_index(['2026-11'])
+            body = monthly_markdown('2026-11', [(1, 'MON-001', 'First', '11')])
+            counts = {'index': 0, 'month': 0}
+
+            def fetch_md(url):
+                if url.endswith('index.md'):
+                    counts['index'] += 1
+                    return index
+                counts['month'] += 1
+                time.sleep(0.05)
+                return body
+
+            provider = javranking.JavRankingProvider(
+                fetch_md=fetch_md, fetch_page=lambda _: '', months_fetch=fetch_md,
+                months_path=root / 'months.json', clock=lambda: 10000)
+            with patch.object(javranking, 'MONTHLY_MIN_ITEMS', 1):
+                cache = discovery.RankingCache(root / 'rankings-cache.json', providers=[provider],
+                                               clock=lambda: 10000, ttl=60)
+
+                def read(_):
+                    chart = cache.get(javranking.MONTHLY_SOURCE, '2026-11')
+                    return [(row['rank'], row['code']) for row in chart['items']]
+
+                with ThreadPoolExecutor(max_workers=6) as pool:
+                    results = list(pool.map(read, range(6)))
+            self.assertEqual(results, [[(1, 'MON-001')]] * 6)
+            self.assertEqual(counts, {'index': 1, 'month': 1})
+            stored = json.loads((root / 'rankings-cache.json').read_text(encoding='utf-8'))
+            self.assertIn('javranking_dmm_monthly:2026-11', stored)
 
 
 class JavRankingParseTest(unittest.TestCase):
@@ -286,8 +468,10 @@ class JavRankingCacheTest(unittest.TestCase):
                     {'ABC-001': 'https://static.javranking.cc/video/cover/501.webp'}))
             cache = discovery.RankingCache(self.path, providers=[provider], clock=lambda: 10000)
             sources = {item['id']: item for item in cache.sources()}
-            self.assertEqual([source for source in sources if source.startswith('javranking_')],
+            self.assertEqual([source for source in sources if source.startswith('javranking_')
+                              and source != javranking.MONTHLY_SOURCE],
                              [f'javranking_{board["list"]}' for board in javranking.BOARDS])
+            self.assertEqual(sources[javranking.MONTHLY_SOURCE]['periods'], ())
             for board in javranking.BOARDS:
                 source = f'javranking_{board["list"]}'
                 self.assertEqual(sources[source]['periods'], ('all',))
@@ -360,6 +544,40 @@ class JavRankingSyncTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Cron 表达式无效'):
             sync.configure(True, '* * *')
 
+    def test_scheduler_refreshes_only_the_current_or_latest_month(self):
+        cache = self.Cache()
+        pages = [month_index(['2026-11', '2026-10'])]
+        catalog = javranking.MonthlyCatalog(None, fetch=lambda _: pages[-1], clock=lambda: 1000)
+        sync = javranking.JavRankingSync(self.path, cache, clock=lambda: 1000, monthly=catalog)
+        sync.configure(True, '20 4 * * 1')
+        with patch.object(javranking, 'local_now',
+                          return_value=datetime(2026, 12, 14, 4, 20, tzinfo=UTC)):
+            result = sync.tick(datetime(2026, 12, 14, 4, 20, tzinfo=UTC)).result(timeout=3)
+        self.assertEqual([call for call in cache.calls if call[0] == javranking.MONTHLY_SOURCE],
+                         [(javranking.MONTHLY_SOURCE, '2026-11', True)])
+        self.assertNotIn((javranking.MONTHLY_SOURCE, '2026-10', True), cache.calls)
+        self.assertEqual(len(result['results']), 5)
+        self.assertIn('已刷新 5/5', result['message'])
+
+        pages.append(month_index(['2027-01', '2026-12', '2026-11']))
+        cache.calls.clear()
+        with patch.object(javranking, 'local_now',
+                          return_value=datetime(2027, 1, 11, 4, 20, tzinfo=UTC)):
+            sync.tick(datetime(2027, 1, 11, 4, 20, tzinfo=UTC)).result(timeout=3)
+        self.assertEqual([call for call in cache.calls if call[0] == javranking.MONTHLY_SOURCE],
+                         [(javranking.MONTHLY_SOURCE, '2027-01', True)])
+
+        cache.calls.clear()
+        pages.append(month_index(['2026-10', '2026-08']))
+        held = javranking.MonthlyCatalog(None, fetch=lambda _: pages[-1], clock=lambda: 1000)
+        missing = javranking.JavRankingSync(self.path, cache, clock=lambda: 1000, monthly=held)
+        missing.configure(True, '20 4 * * 1')
+        with patch.object(javranking, 'local_now',
+                          return_value=datetime(2027, 2, 8, 4, 20, tzinfo=UTC)):
+            missing.tick(datetime(2027, 2, 8, 4, 20, tzinfo=UTC)).result(timeout=3)
+        self.assertEqual([call for call in cache.calls if call[0] == javranking.MONTHLY_SOURCE],
+                         [(javranking.MONTHLY_SOURCE, '2026-10', True)])
+
 
 class JavRankingApiTest(unittest.TestCase):
     class Rankings:
@@ -367,7 +585,9 @@ class JavRankingApiTest(unittest.TestCase):
             self.calls = []
 
         def sources(self):
-            return list(discovery.SOURCES) + list(javranking.SOURCES)
+            return list(discovery.SOURCES) + list(javranking.SOURCES) + [
+                {'id': javranking.MONTHLY_SOURCE, 'name': javranking.MONTHLY_NAME,
+                 'periods': ('2026-11', '2026-10'), 'default_period': '2026-11'}]
 
         def source_periods(self, source):
             declared = next((item for item in self.sources() if item['id'] == source), None)
@@ -378,6 +598,8 @@ class JavRankingApiTest(unittest.TestCase):
 
         def get(self, source, period, refresh=False):
             if source in javranking.BOARD_BY_ID and period not in (None, 'all'):
+                raise discovery.RankingSelectionError('不支持的榜单周期')
+            if source == javranking.MONTHLY_SOURCE and period not in (None, '2026-11', '2026-10'):
                 raise discovery.RankingSelectionError('不支持的榜单周期')
             self.calls.append((source, period, refresh))
             return {'source': source, 'period': period or 'all',
@@ -423,10 +645,22 @@ class JavRankingApiTest(unittest.TestCase):
         self.assertEqual(self.client.get('/api/discovery/sources').status_code, 401)
         self.sign_in(self.operator)
         sources = self.client.get('/api/discovery/sources').json()['sources']
-        self.assertEqual([source['id'] for source in sources if source['id'].startswith('javranking_')],
+        self.assertEqual([source['id'] for source in sources if source['id'].startswith('javranking_')
+                          and source['id'] != javranking.MONTHLY_SOURCE],
                          [f'javranking_{board["list"]}' for board in javranking.BOARDS])
         self.assertTrue(all(source['periods'] == ['all'] and source['default_period'] == 'all'
-                            for source in sources if source['id'].startswith('javranking_')))
+                            for source in sources if source['id'].startswith('javranking_')
+                            and source['id'] != javranking.MONTHLY_SOURCE))
+        monthly = next(source for source in sources if source['id'] == javranking.MONTHLY_SOURCE)
+        self.assertEqual((monthly['periods'], monthly['default_period']),
+                         (['2026-11', '2026-10'], '2026-11'))
+        self.assertEqual(self.client.get('/api/discovery/rankings',
+                                         params={'source': javranking.MONTHLY_SOURCE,
+                                                 'period': '2026-10'}).status_code, 200)
+        self.assertEqual(self.rankings.calls[-1], (javranking.MONTHLY_SOURCE, '2026-10', False))
+        self.assertEqual(self.client.get('/api/discovery/rankings',
+                                         params={'source': javranking.MONTHLY_SOURCE,
+                                                 'period': '2026-09'}).status_code, 422)
         task_store.catalog_discovery({'id': 'local', 'created_at': '2026-06-02', 'cover_count': 1,
                                       'progress': {'metadata': {'dvdid': 'abc_001'}}})
         chart = self.client.get('/api/discovery/rankings',
