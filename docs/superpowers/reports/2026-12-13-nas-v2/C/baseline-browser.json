@@ -1,0 +1,96 @@
+{
+  "film": "preview-001",
+  "sheet_bytes_on_disk": 211854,
+  "first_screen": {
+    "title_ms": 974,
+    "hero_decoded_ms": 994,
+    "resources": 19,
+    "transfer_bytes": 296102,
+    "preview_status_requests": 1,
+    "preview_sheet_requests": 1,
+    "original_still_requests": 0,
+    "playback_requests": 1,
+    "artwork_requests": 5,
+    "artwork_bytes": 64300,
+    "sheet_bytes": 212154,
+    "requests": [
+      {
+        "name": "/assets/next/app.css",
+        "bytes": 300
+      },
+      {
+        "name": "/assets/next/app.js",
+        "bytes": 300
+      },
+      {
+        "name": "/api/auth/me",
+        "bytes": 340
+      },
+      {
+        "name": "/assets/javsp-logo.png",
+        "bytes": 300
+      },
+      {
+        "name": "/assets/next/assets/Film-D4WZSp5M.js",
+        "bytes": 7003
+      },
+      {
+        "name": "/assets/next/assets/library-url-IaQv54Fv.js",
+        "bytes": 300
+      },
+      {
+        "name": "/assets/next/assets/FilmPreview-BR4pabMR.js",
+        "bytes": 7232
+      },
+      {
+        "name": "/assets/next/assets/rotate-ccw-CsCmOm7X.js",
+        "bytes": 491
+      },
+      {
+        "name": "/assets/next/assets/arrow-left-ZA6JeLvJ.js",
+        "bytes": 456
+      },
+      {
+        "name": "/assets/next/assets/play-BUQnf8ZR.js",
+        "bytes": 481
+      },
+      {
+        "name": "/api/tasks/preview-001",
+        "bytes": 1624
+      },
+      {
+        "name": "/api/tasks/preview-001/preview/status",
+        "bytes": 388
+      },
+      {
+        "name": "/api/tasks/preview-001/playback",
+        "bytes": 433
+      },
+      {
+        "name": "/api/tasks/preview-001/backdrop?v=2026-10-01T09%3A00%3A00%2B08%3A00&width=1280",
+        "bytes": 22977
+      },
+      {
+        "name": "/api/tasks/preview-001/cover/0?v=2026-10-01T09%3A00%3A00%2B08%3A00&thumbnail=true",
+        "bytes": 16401
+      },
+      {
+        "name": "/api/tasks/preview-001/preview?v=2026-10-01T09%3A00%3A00%2B08%3A00-0",
+        "bytes": 212154
+      },
+      {
+        "name": "/api/tasks/preview-001/fanart/0?v=2026-10-01T09%3A00%3A00%2B08%3A00&width=320",
+        "bytes": 8191
+      },
+      {
+        "name": "/api/tasks/preview-001/fanart/1?v=2026-10-01T09%3A00%3A00%2B08%3A00&width=320",
+        "bytes": 8279
+      },
+      {
+        "name": "/api/tasks/preview-001/fanart/2?v=2026-10-01T09%3A00%3A00%2B08%3A00&width=320",
+        "bytes": 8452
+      }
+    ]
+  },
+  "original_stills_after_lightbox": 1
+}
