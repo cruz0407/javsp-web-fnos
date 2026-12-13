@@ -9,6 +9,7 @@ import { client, useApi } from '../../query';
 import type { ImageSearchVersion, Task } from '../../types';
 import { Artwork, Button, Facts, SyncPanel, artwork, filmRoute, list, metadata, stateLabel, title } from '../../ui';
 import { FilmStills } from './FilmStills';
+import { PosterRefresh } from '../fnos/PosterRefresh';
 import { isFc2Film } from './stills';
 import { FilmCopy } from './FilmCopy';
 import { FilmPreview } from './FilmPreview';
@@ -253,6 +254,7 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
             </section>
             {playback.isError && <p className="error-text">播放诊断：{errorMessage(playback.error)}</p>}
             {managementOpen && <SyncPanel />}
+            {managementOpen && task.task_type !== 'media' && <PosterRefresh taskId={task.id} />}
           </div>
         </details>
       </div>

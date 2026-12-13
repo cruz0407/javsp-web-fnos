@@ -1,15 +1,17 @@
 """「飞牛同步」控制页与 API（把 fnos-nfo-bridge 内嵌进 JavSP WEB）。"""
 from __future__ import annotations
 
+import sqlite3
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse
 
-from .auth import current_user, require_admin
+from .auth import current_user, require_admin, require_operator
 from .fnos_bridge import manager
 from .fnos_bridge import database
 from .fnos_bridge import database_delete
+from .fnos_bridge import refresh as poster_refresh
 
 router = APIRouter()
 
@@ -88,6 +90,34 @@ def fnos_bridge_run(payload: dict[str, Any] = Body(default={}), _: dict = Depend
         raise HTTPException(status_code=409, detail=result.get("reason", "正在同步中"))
     return {"started": True, "dry_run": dry_run, "mode": run_mode,
             "scope": "full" if run_mode == "full" else "incremental"}
+
+
+def poster_refresh_action(operation):
+    try:
+        return operation()
+    except poster_refresh.RefreshError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    except sqlite3.Error as exc:
+        raise HTTPException(status_code=503, detail="飞牛数据库暂时不可用：%s" % exc) from exc
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="飞牛封面强刷失败：%s" % exc) from exc
+
+
+@router.get("/api/fnos-bridge/poster/status")
+def fnos_poster_status(task_id: str = Query(min_length=1, max_length=300),
+                       _: dict = Depends(current_user)) -> dict:
+    """Read-only view of this film's fnOS poster reference and cache boundary."""
+    return poster_refresh_action(lambda: poster_refresh.inspect(task_id))
+
+
+@router.post("/api/fnos-bridge/poster/refresh")
+def fnos_poster_refresh(payload: dict[str, Any] = Body(...),
+                        _: dict = Depends(require_operator)) -> dict:
+    """Force this one film's fnOS poster to a new versioned URL."""
+    task_id = payload.get("task_id") if isinstance(payload, dict) else None
+    if not isinstance(task_id, str) or not task_id.strip() or len(task_id) > 300:
+        raise HTTPException(status_code=400, detail="缺少有效的影片标识。")
+    return poster_refresh_action(lambda: poster_refresh.refresh(task_id.strip()))
 
 
 @router.get("/api/fnos-bridge/logs")
