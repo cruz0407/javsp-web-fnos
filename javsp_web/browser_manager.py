@@ -1,13 +1,22 @@
 """One visible, task-scoped browser; shares the desktop lease with Google search."""
+import json
 import os
 import re
 import secrets
 import shutil
+import socket
+import subprocess
+import sys
 import threading
 import time
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from .entry_tls import internal_scheme
+
+X_SOCKET_DIR = '/tmp/.X11-unix'
+X_LOCK_DIR = '/tmp'
+CONTROL_SOCKET = '/tmp/javsp-xdesktop.sock'
 
 
 def page_problem(url, html):
@@ -231,3 +240,242 @@ class BrowserManager:
 
 
 manager = BrowserManager()
+
+
+def _pid_alive(pid):
+    if pid <= 0: return False
+    if pid == os.getpid(): return True
+    if os.name == 'nt': return Path(f'/proc/{pid}').exists()
+    try: os.kill(pid, 0)
+    except ProcessLookupError: return False
+    except PermissionError: return True
+    except OSError: return Path(f'/proc/{pid}').exists()
+    return True
+
+
+class DesktopSupervisor:
+    """Single owner of the container desktop: Xvfb resident, x11vnc on demand.
+
+    Chromium runs headed whenever JAVSP_GOOGLE_BROWSER_VNC is set, so the X server
+    must exist before any crawler starts and stays up for the container lifetime.
+    Only the RFB server is optional: nothing inside the container talks to :5900
+    until an administrator opens the remote desktop, so it starts on request and
+    stops again once no viewer is connected.
+    """
+    def __init__(self, display=None, vnc_port=None, spawn=None, socket_dir=None, lock_dir=None,
+                 control_path=None, display_ready=None, port_open=None, connections=None,
+                 clock=time.monotonic, vnc_idle=600, start_timeout=8):
+        self.display = display or os.environ.get('DISPLAY') or ':99'
+        self.vnc_port = int(vnc_port or os.environ.get('JAVSP_GOOGLE_VNC_PORT') or 5900)
+        self.spawn = spawn or subprocess.Popen
+        self.number = self.display.lstrip(':').split('.')[0]
+        self.socket_dir = Path(socket_dir or os.environ.get('JAVSP_X11_SOCKET_DIR') or X_SOCKET_DIR)
+        self.lock_dir = Path(lock_dir or os.environ.get('JAVSP_X11_LOCK_DIR') or X_LOCK_DIR)
+        self.x_socket = self.socket_dir / f'X{self.number}'
+        self.x_lock = self.lock_dir / f'.X{self.number}-lock'
+        self.control_path = Path(control_path or os.environ.get('JAVSP_XDESKTOP_CONTROL') or CONTROL_SOCKET)
+        self.display_ready = display_ready or self._socket_exists
+        self.port_open = port_open or self._port_open
+        self.connections = connections or self._vnc_clients
+        self.clock = clock
+        self.vnc_idle = vnc_idle
+        self.start_timeout = start_timeout
+        self.lock = threading.RLock()
+        self.display_proc = None
+        self.vnc_proc = None
+        self.vnc_used = clock()
+        self.stopping = threading.Event()
+        self.control = None
+
+    def _socket_exists(self):
+        return self.x_socket.exists()
+
+    def _port_open(self):
+        try:
+            with socket.create_connection(('127.0.0.1', self.vnc_port), .25): return True
+        except OSError: return False
+
+    def _vnc_clients(self):
+        """True if a viewer is connected, False if none, None when /proc is unreadable."""
+        port = '%04X' % self.vnc_port
+        readable = False
+        for name in ('/proc/net/tcp', '/proc/net/tcp6'):
+            try:
+                with open(name, encoding='utf-8') as handle: lines = handle.read().splitlines()[1:]
+            except OSError: continue
+            readable = True
+            for line in lines:
+                fields = line.split()
+                if len(fields) > 3 and fields[3] == '01' and fields[1].rsplit(':', 1)[-1] == port:
+                    return True
+        return False if readable else None
+
+    def _lock_pid(self):
+        try: text = self.x_lock.read_text(errors='replace').strip()
+        except OSError: return None
+        try: return int(text.split()[0])
+        except (IndexError, ValueError): return None
+
+    def clear_stale_display(self):
+        """Drop an X lock only when its owner is provably gone: 'clean', 'cleared' or 'live'."""
+        if self.x_lock.exists():
+            if _pid_alive(self._lock_pid() or 0): return 'live'
+            try: self.x_lock.unlink()
+            except OSError: pass
+            if self.x_socket.exists():
+                try: self.x_socket.unlink()
+                except OSError: pass
+            return 'cleared'
+        if self.x_socket.exists():
+            try: self.x_socket.unlink()
+            except OSError: pass
+            return 'cleared'
+        return 'clean'
+
+    @staticmethod
+    def _wait(predicate, timeout):
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        while not predicate():
+            if time.monotonic() >= deadline: return False
+            time.sleep(.05)
+        return True
+
+    @staticmethod
+    def _stop(proc):
+        if proc is None or proc.poll() is not None: return
+        try: proc.terminate()
+        except OSError: return
+        try: proc.wait(timeout=5)
+        except Exception:
+            try: proc.kill(); proc.wait(timeout=5)
+            except Exception: pass
+
+    def ensure_display(self, timeout=10):
+        with self.lock:
+            if self.display_proc is not None and self.display_proc.poll() is None: return True
+            self.display_proc = None
+            if self.clear_stale_display() == 'live': return self._wait(self.display_ready, timeout)
+            self.display_proc = self.spawn(['Xvfb', self.display, '-screen', '0', '1440x900x24', '-ac',
+                                            '+extension', 'GLX', '+render', '-noreset'])
+            if self._wait(self.display_ready, timeout): return True
+            self._stop(self.display_proc); self.display_proc = None
+            return False
+
+    def ensure_vnc(self, timeout=None):
+        timeout = self.start_timeout if timeout is None else timeout
+        if self.stopping.is_set(): raise RuntimeError('桌面进程正在退出')
+        with self.lock:
+            if self.port_open():
+                self.vnc_used = self.clock(); return False
+            if self.vnc_proc is None or self.vnc_proc.poll() is not None:
+                self.vnc_proc = None
+                if not self.ensure_display(timeout): raise RuntimeError('X 显示不可用，远程桌面无法启动')
+                self.vnc_proc = self.spawn(['x11vnc', '-display', self.display, '-localhost', '-forever',
+                                            '-shared', '-nopw', '-rfbport', str(self.vnc_port)])
+            if self._wait(self.port_open, timeout):
+                self.vnc_used = self.clock(); return True
+            self._stop(self.vnc_proc); self.vnc_proc = None
+            raise RuntimeError('x11vnc 启动失败，远程桌面暂不可用')
+
+    def _stop_idle_vnc(self):
+        proc = self.vnc_proc
+        if proc is None: return
+        if proc.poll() is not None:
+            self.vnc_proc = None; return
+        busy = self.connections()
+        if busy is None or busy:
+            self.vnc_used = self.clock(); return
+        if self.clock() - self.vnc_used >= self.vnc_idle:
+            self._stop(proc); self.vnc_proc = None
+
+    def tick(self, display=True, vnc=True):
+        with self.lock:
+            available = self.ensure_display() if display else True
+            if vnc: self._stop_idle_vnc()
+        return available
+
+    def status(self):
+        with self.lock:
+            return {'display': self.display,
+                    'display_running': bool(self.display_proc and self.display_proc.poll() is None),
+                    'vnc_port': self.vnc_port,
+                    'vnc_started': bool(self.vnc_proc and self.vnc_proc.poll() is None)}
+
+    def serve_control(self):
+        self.control_path.parent.mkdir(parents=True, exist_ok=True)
+        try: self.control_path.unlink()
+        except FileNotFoundError: pass
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(str(self.control_path)); server.listen(8)
+        self.control = server
+        try:
+            while not self.stopping.is_set():
+                try: connection, _ = server.accept()
+                except OSError: break
+                threading.Thread(target=self._answer, args=(connection,), daemon=True).start()
+        finally:
+            self.control = None
+            try: server.close()
+            except OSError: pass
+
+    def _answer(self, connection):
+        with connection:
+            try:
+                connection.settimeout(self.start_timeout + 2)
+                command = connection.recv(64).decode().strip()
+                if command == 'vnc-start':
+                    try: self.ensure_vnc()
+                    except RuntimeError as exc: reply = f'error {exc}'
+                    else: reply = 'ok'
+                elif command == 'status': reply = json.dumps(self.status())
+                else: reply = 'error unknown command'
+                connection.sendall(reply.encode() + b'\n')
+            except OSError: pass
+
+    def stop_control(self):
+        server, self.control = self.control, None
+        if server is not None:
+            try: server.close()
+            except OSError: pass
+        try: self.control_path.unlink()
+        except OSError: pass
+
+    def supervise(self, interval=2):
+        while not self.stopping.is_set():
+            self.tick()
+            self.stopping.wait(interval)
+
+    def shutdown(self):
+        self.stopping.set()
+        with self.lock:
+            self._stop(self.vnc_proc); self.vnc_proc = None
+            self._stop(self.display_proc); self.display_proc = None
+        self.stop_control()
+
+
+def run_supervisor():
+    import fcntl
+    import signal
+    supervisor = DesktopSupervisor()
+    supervisor.control_path.parent.mkdir(parents=True, exist_ok=True)
+    guard = open(str(supervisor.control_path) + '.lock', 'a')
+    try: fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        guard.close(); return 0  # Another owner already supervises this desktop.
+    def stop(signum, frame): supervisor.stopping.set()
+    signal.signal(signal.SIGTERM, stop); signal.signal(signal.SIGINT, stop)
+    try:
+        if not supervisor.ensure_display():
+            print(f'warning: X display {supervisor.display} 不可用，人工验证浏览器将无法启动', file=sys.stderr)
+        threading.Thread(target=supervisor.serve_control, daemon=True).start()
+        supervisor.supervise()
+    finally:
+        supervisor.shutdown(); guard.close()
+    return 0
+
+
+if __name__ == '__main__':
+    if '--desktop-supervisor' not in sys.argv[1:]:
+        print('usage: python -m javsp_web.browser_manager --desktop-supervisor', file=sys.stderr)
+        raise SystemExit(2)
+    raise SystemExit(run_supervisor())
