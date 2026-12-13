@@ -9,6 +9,7 @@ import type { CatalogFilm, Period, Ranking, RankingImportRequest, RankingImportS
 import { Button, CatalogCard, Failure, State } from '../ui';
 import VerificationNotice from '../features/discovery/VerificationNotice';
 import { rankingRecovered, settleRankingVerification, verificationBlocked, verificationInline } from '../features/discovery/recovery';
+import { effectiveSnapshotPreference, readSnapshotPreference, snapshotChoice, writeSnapshotPreference } from '../features/discovery/snapshot-toggle';
 import './Explore.css';
 
 const dateTime = (value: string | null) => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '尚未更新';
@@ -101,11 +102,23 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
   const firstPage = useApi<RankingSnapshots>(firstPagePath);
   const snapshot = firstPage.data?.snapshot ?? null;
   const cachedComplete = firstPage.data?.complete ?? null;
-  const completePath = snapshot || firstPage.isLoading ? null : path;
-  const query = useApi<Ranking>(completePath);
+  const [preference, setPreference] = useState<boolean | null>(() => readSnapshotPreference(source, period));
+  const snapshotPreferred = effectiveSnapshotPreference(preference);
+  const choice = snapshotChoice({
+    preferSnapshot: snapshotPreferred, hasSnapshot: Boolean(snapshot), firstPageLoading: firstPage.isLoading,
+  });
+  const query = useApi<Ranking>(choice.fetchComplete ? path : null);
   const cache = useQueryClient();
-  const [view, setView] = useState<'first_page' | 'complete'>('first_page');
   const refreshAbort = useRef<AbortController | null>(null);
+  const wantedComplete = useRef(snapshotPreferred);
+  useEffect(() => {
+    if (!snapshotPreferred && wantedComplete.current) void query.refetch();
+    wantedComplete.current = snapshotPreferred;
+  }, [query.refetch, snapshotPreferred]);
+  function chooseSnapshot(next: boolean) {
+    writeSnapshotPreference(source, period, next);
+    setPreference(next);
+  }
   async function reloadAfterVerification() {
     await Promise.all([
       cache.cancelQueries({ queryKey: [path] }),
@@ -126,7 +139,8 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
     onSuccess: value => {
       cache.setQueryData([path], value);
       void cache.invalidateQueries({ queryKey: [firstPagePath] });
-      setView('complete');
+      wantedComplete.current = false;
+      setPreference(false);
     },
   });
   const [requestId, setRequestId] = useState('');
@@ -137,10 +151,6 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
     requestId ? `/api/discovery/rankings/import-status/${encodeURIComponent(requestId)}` : null,
     value => value?.state === 'pending' ? 3000 : false,
   );
-
-  useEffect(() => {
-    setView(snapshot ? 'first_page' : 'complete');
-  }, [Boolean(snapshot), snapshot?.imported_at, snapshot?.source, snapshot?.period]);
 
   useEffect(() => {
     if (!requestId || !importStatus.data) return;
@@ -178,7 +188,7 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
     }
   }
 
-  const active = snapshot && view === 'first_page' ? snapshot : query.data ?? (query.isError ? null : cachedComplete);
+  const active = choice.view === 'first_page' ? snapshot : query.data ?? (query.isError ? null : cachedComplete);
   const recovered = rankingRecovered(active);
   useEffect(() => {
     if (!recovered) return;
@@ -188,7 +198,7 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
   }, [active, recovered]);
   const loading = firstPage.isLoading || (!active && query.isLoading);
   const failure = firstPage.isError ? firstPage.error : (!active && query.isError ? query.error : null);
-  const completeSnapshot = snapshot ? cachedComplete : null;
+  const completeBoard = query.data ?? cachedComplete;
   const update = <Button onClick={() => refresh.mutate()} disabled={refresh.isPending}><RefreshCw size={16} aria-hidden />{refresh.isPending ? '更新中…' : '更新榜单'}</Button>;
   return <>
     <div className="actions rank-actions">{update}
@@ -202,16 +212,16 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
     {refresh.isError && <p className="error-text" role="alert">{errorMessage(refresh.error)}</p>}
     {notice && <div className="notice info" role="status"><span>{notice}</span></div>}
     {snapshot && <div className="segments" role="group" aria-label="榜单快照">
-      <Button aria-pressed={view === 'first_page'} onClick={() => setView('first_page')}>
+      <Button aria-pressed={choice.view === 'first_page'} onClick={() => chooseSnapshot(true)}>
         首页快照 · {snapshot.imported_count ?? snapshot.items.length} 条
       </Button>
-      <Button aria-pressed={view === 'complete'} disabled={!completeSnapshot} onClick={() => setView('complete')}>
-        上次完整榜单{completeSnapshot
-          ? ` · ${completeSnapshot.total_items ?? completeSnapshot.items.length} 条 · ${dateTime(completeSnapshot.imported_at ?? completeSnapshot.fetched_at)}`
-          : ' · 无缓存'}
+      <Button aria-pressed={choice.view === 'complete'} onClick={() => chooseSnapshot(false)}>
+        上次完整榜单{completeBoard
+          ? ` · ${completeBoard.total_items ?? completeBoard.items.length} 条 · ${dateTime(completeBoard.imported_at ?? completeBoard.fetched_at)}`
+          : ' · 实时读取'}
       </Button>
     </div>}
-    {snapshot && view === 'first_page' && <p className="rank-info">当前显示浏览器首页快照；上次完整榜单独立保存，可切换查看，不会混合排名。</p>}
+    {snapshot && choice.view === 'first_page' && <p className="rank-info">当前显示浏览器首页快照；上次完整榜单独立保存，可切换查看，不会混合排名。</p>}
     {!active ? (loading
       ? <State title="正在读取榜单" mode="loading" />
       : failure
@@ -221,7 +231,7 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
         : <State title="暂无榜单" />)
       : <><RankInfo ranking={active} refresh={() => refresh.mutate()} refreshing={refresh.isPending}
         onVerified={reloadAfterVerification} />
-        <Section name={`${sourceName} · ${label}${view === 'first_page' && snapshot ? ' · 首页快照' : ''}`} items={active.items} />
+        <Section name={`${sourceName} · ${label}${choice.view === 'first_page' && snapshot ? ' · 首页快照' : ''}`} items={active.items} />
       </>}
   </>;
 }
