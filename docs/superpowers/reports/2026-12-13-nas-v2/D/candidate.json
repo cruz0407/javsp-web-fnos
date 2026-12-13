@@ -1,0 +1,285 @@
+{
+  "label": "cand3",
+  "sqlite": "3.49.1",
+  "selection": {
+    "9": {
+      "ms": 2.411,
+      "total": 9,
+      "statements": [
+        {
+          "sql": "SELECT id,status, coalesce(json_extract(summary,'$.task_type'),'') AS task_type, coalesce(json_extract(summary,'$.image_retry_running'),0) AS image_retry_running, coalesce(json_extract(summary,'$.google_cover_search_running'),0) AS google_cover_search_running FROM tasks ORDER BY created_at DESC,id",
+          "plan": [
+            [
+              4,
+              0,
+              214,
+              "SCAN tasks USING COVERING INDEX tasks_selection"
+            ]
+          ]
+        }
+      ]
+    },
+    "1000": {
+      "ms": 3.749,
+      "total": 1000,
+      "statements": [
+        {
+          "sql": "SELECT id,status, coalesce(json_extract(summary,'$.task_type'),'') AS task_type, coalesce(json_extract(summary,'$.image_retry_running'),0) AS image_retry_running, coalesce(json_extract(summary,'$.google_cover_search_running'),0) AS google_cover_search_running FROM tasks ORDER BY created_at DESC,id",
+          "plan": [
+            [
+              4,
+              0,
+              214,
+              "SCAN tasks USING COVERING INDEX tasks_selection"
+            ]
+          ]
+        }
+      ]
+    },
+    "10000": {
+      "ms": 20.706,
+      "total": 10000,
+      "statements": [
+        {
+          "sql": "SELECT id,status, coalesce(json_extract(summary,'$.task_type'),'') AS task_type, coalesce(json_extract(summary,'$.image_retry_running'),0) AS image_retry_running, coalesce(json_extract(summary,'$.google_cover_search_running'),0) AS google_cover_search_running FROM tasks ORDER BY created_at DESC,id",
+          "plan": [
+            [
+              4,
+              0,
+              214,
+              "SCAN tasks USING COVERING INDEX tasks_selection"
+            ]
+          ]
+        }
+      ],
+      "summary_bytes": 11610000,
+      "payload_bytes": 14220000,
+      "status_filter_statements": [
+        {
+          "sql": "SELECT id,status, coalesce(json_extract(summary,'$.task_type'),'') AS task_type, coalesce(json_extract(summary,'$.image_retry_running'),0) AS image_retry_running, coalesce(json_extract(summary,'$.google_cover_search_running'),0) AS google_cover_search_running FROM tasks WHERE status='succeeded' ORDER BY created_at DESC,id",
+          "plan": [
+            [
+              4,
+              0,
+              62,
+              "SEARCH tasks USING INDEX tasks_status (status=?)"
+            ],
+            [
+              33,
+              0,
+              0,
+              "USE TEMP B-TREE FOR LAST TERM OF ORDER BY"
+            ]
+          ]
+        }
+      ]
+    }
+  },
+  "delete_61": {
+    "ms": 16.004,
+    "deleted": 61,
+    "payload_bytes": 86742,
+    "statements": [
+      {
+        "sql": "SELECT id,status, json_extract(summary,'$.task_type','$.image_retry_running','$.google_cover_search_running') AS flags FROM tasks WHERE id IN (SELECT value FROM json_each('[\"task-00000\",\"task-00001\",\"task-00002\",\"task-00003\",\"task-00004\",\"task-00005\",\"task-00006\",\"task-00007\",\"task-00008\",\"task-00009\",\"task-00010\",\"task-00011\",\"task-00012\",\"task-00013\",\"task-00014\",\"task-00015\",\"task-00016\",\"task-00017\",\"task-00018\",\"task-00019\",\"task-00020\",\"task-00021\",\"task-00022\",\"task-00023\",\"task-00024\",\"task-00025\",\"task-00026\",\"task-00027\",\"task-00028\",\"task-00029\",\"task-00030\",\"task-00031\",\"task-00032\",\"task-00033\",\"task-00034\",\"task-00035\",\"task-00036\",\"task-00037\",\"task-00038\",\"task-00039\",\"task-00040\",\"task-00041\",\"task-00042\",\"task-00043\",\"task-00044\",\"task-00045\",\"task-00046\",\"task-00047\",\"task-00048\",\"task-00049\",\"task-00050\",\"task-00051\",\"task-00052\",\"task-00053\",\"task-00054\",\"task-00055\",\"task-00056\",\"task-00057\",\"task-00058\",\"task-00059\",\"task-00060\"]'))",
+        "plan": [
+          [
+            3,
+            0,
+            92,
+            "SEARCH tasks USING INDEX sqlite_autoindex_tasks_1 (id=?)"
+          ],
+          [
+            7,
+            0,
+            0,
+            "LIST SUBQUERY 1"
+          ],
+          [
+            10,
+            7,
+            0,
+            "SCAN json_each VIRTUAL TABLE INDEX 1:"
+          ],
+          [
+            19,
+            7,
+            0,
+            "CREATE BLOOM FILTER"
+          ]
+        ]
+      }
+    ]
+  },
+  "active_records": {
+    "9": {
+      "ms": 2.103,
+      "returned": 9,
+      "lock_block_ms": 0.003,
+      "statements": [
+        {
+          "sql": "SELECT id FROM tasks WHERE status IN ('queued','running') UNION SELECT id FROM tasks WHERE coalesce(json_extract(summary,'$.image_retry_running'),0)=1 OR coalesce(json_extract(summary,'$.google_cover_search_running'),0)=1",
+          "plan": [
+            [
+              1,
+              0,
+              0,
+              "COMPOUND QUERY"
+            ],
+            [
+              2,
+              1,
+              0,
+              "LEFT-MOST SUBQUERY"
+            ],
+            [
+              5,
+              2,
+              65,
+              "SEARCH tasks USING COVERING INDEX tasks_status (status=?)"
+            ],
+            [
+              28,
+              1,
+              0,
+              "UNION USING TEMP B-TREE"
+            ],
+            [
+              31,
+              28,
+              214,
+              "SCAN tasks USING INDEX tasks_active_flags"
+            ]
+          ]
+        },
+        {
+          "sql": "SELECT id,status,json_extract(payload,'$.task_type','$.input_directory','$.input_files','$.gap_plan','$.preset_id','$.file_organizer.organized_files') AS parts FROM tasks WHERE id IN ('task-00000','task-00001','task-00002','task-00003','task-00004','task-00005','task-00006','task-00007','task-00008')",
+          "plan": [
+            [
+              3,
+              0,
+              78,
+              "SEARCH tasks USING INDEX sqlite_autoindex_tasks_1 (id=?)"
+            ]
+          ]
+        }
+      ]
+    },
+    "1000": {
+      "ms": 2.267,
+      "returned": 9,
+      "lock_block_ms": 0.003,
+      "statements": [
+        {
+          "sql": "SELECT id FROM tasks WHERE status IN ('queued','running') UNION SELECT id FROM tasks WHERE coalesce(json_extract(summary,'$.image_retry_running'),0)=1 OR coalesce(json_extract(summary,'$.google_cover_search_running'),0)=1",
+          "plan": [
+            [
+              1,
+              0,
+              0,
+              "COMPOUND QUERY"
+            ],
+            [
+              2,
+              1,
+              0,
+              "LEFT-MOST SUBQUERY"
+            ],
+            [
+              5,
+              2,
+              65,
+              "SEARCH tasks USING COVERING INDEX tasks_status (status=?)"
+            ],
+            [
+              28,
+              1,
+              0,
+              "UNION USING TEMP B-TREE"
+            ],
+            [
+              31,
+              28,
+              214,
+              "SCAN tasks USING INDEX tasks_active_flags"
+            ]
+          ]
+        },
+        {
+          "sql": "SELECT id,status,json_extract(payload,'$.task_type','$.input_directory','$.input_files','$.gap_plan','$.preset_id','$.file_organizer.organized_files') AS parts FROM tasks WHERE id IN ('task-00000','task-00001','task-00002','task-00003','task-00004','task-00005','task-00006','task-00007','task-00008')",
+          "plan": [
+            [
+              3,
+              0,
+              78,
+              "SEARCH tasks USING INDEX sqlite_autoindex_tasks_1 (id=?)"
+            ]
+          ]
+        }
+      ]
+    },
+    "10000": {
+      "ms": 2.637,
+      "returned": 9,
+      "lock_block_ms": 0.002,
+      "statements": [
+        {
+          "sql": "SELECT id FROM tasks WHERE status IN ('queued','running') UNION SELECT id FROM tasks WHERE coalesce(json_extract(summary,'$.image_retry_running'),0)=1 OR coalesce(json_extract(summary,'$.google_cover_search_running'),0)=1",
+          "plan": [
+            [
+              1,
+              0,
+              0,
+              "COMPOUND QUERY"
+            ],
+            [
+              2,
+              1,
+              0,
+              "LEFT-MOST SUBQUERY"
+            ],
+            [
+              5,
+              2,
+              65,
+              "SEARCH tasks USING COVERING INDEX tasks_status (status=?)"
+            ],
+            [
+              28,
+              1,
+              0,
+              "UNION USING TEMP B-TREE"
+            ],
+            [
+              31,
+              28,
+              214,
+              "SCAN tasks USING INDEX tasks_active_flags"
+            ]
+          ]
+        },
+        {
+          "sql": "SELECT id,status,json_extract(payload,'$.task_type','$.input_directory','$.input_files','$.gap_plan','$.preset_id','$.file_organizer.organized_files') AS parts FROM tasks WHERE id IN ('task-00000','task-00001','task-00002','task-00003','task-00004','task-00005','task-00006','task-00007','task-00008')",
+          "plan": [
+            [
+              3,
+              0,
+              78,
+              "SEARCH tasks USING INDEX sqlite_autoindex_tasks_1 (id=?)"
+            ]
+          ]
+        }
+      ]
+    }
+  },
+  "write_61_ms": 47.232,
+  "write_1000_ms": 546.399,
+  "indexes": [
+    "sqlite_autoindex_tasks_1",
+    "tasks_active_flags",
+    "tasks_created",
+    "tasks_selection",
+    "tasks_status"
+  ],
+  "db_bytes": 43151360
+}
