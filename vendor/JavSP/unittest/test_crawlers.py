@@ -38,8 +38,8 @@ def compare(avid, scraper, file):
         online = MovieInfo(avid)
     else:
         online = MovieInfo(cid=avid)
-    # 导入抓取器模块
-    scraper_mod = 'javsp.web.' + scraper
+    # 导入抓取器模块；退役入口名使用实际启用的 fix 实现
+    scraper_mod = 'javsp.web.' + {'javbus': 'jabusfix', 'airav': 'airavfix'}.get(scraper, scraper)
     __import__(scraper_mod)
     mod = sys.modules[scraper_mod]
     if hasattr(mod, 'parse_clean_data'):
@@ -95,8 +95,8 @@ def compare(avid, scraper, file):
             else:
                 assert v == local_vars.get(k, None)
     except AssertionError:
-        # 本地运行时更新已有的测试数据，方便利用版本控制系统检查差异项
-        if not os.getenv('GITHUB_ACTIONS'):
+        # 默认只比较；只有显式开启时才回写测试数据，避免在线响应污染夹具
+        if os.getenv('JAVSP_WRITE_CRAWLER_FIXTURES') == '1':
             online.dump(file)
         raise
     except Exception as e:
