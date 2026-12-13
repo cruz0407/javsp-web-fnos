@@ -14,6 +14,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .discovery import is_challenge_page
 from .entry_tls import internal_scheme
 
 X_SOCKET_DIR = '/tmp/.X11-unix'
@@ -150,7 +151,8 @@ EMPTY_STALL_AFTER = 6.0      # no page_source at all for this long -> stalled
 READ_FAILURE_GRACE = 4.0     # transient Selenium read during navigation
 _CHALLENGE_TEXT = re.compile(
     r'performing security verification|checking your browser|verifying you are human'
-    r'|enable javascript and cookies to continue|just a moment',
+    r'|enable javascript and cookies to continue|just a moment'
+    r'|请稍候|正在验证|人机验证',
     re.IGNORECASE,
 )
 
@@ -289,7 +291,10 @@ def page_problem(url, html, login_visible=None):
     sample = html[:256_000].lower()
     if path in LOGIN_PATHS:
         return 'login'
-    if re.search(r'<title[^>]*>\s*(just a moment|attention required)', sample):
+    # One challenge definition for HTTP and browser paths: Cloudflare serves
+    # localized titles ("请稍候…"), so title text alone cannot decide. The
+    # Cloudflare block page carries no challenge markers, only this title.
+    if is_challenge_page(html) or re.search(r'<title[^>]*>\s*attention required', sample):
         return 'challenge'
     if not html.strip() or parts.scheme not in ('http', 'https') or '<title>privacy error' in sample:
         return 'empty'
