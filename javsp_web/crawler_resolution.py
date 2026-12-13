@@ -21,7 +21,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import threading
+from collections import OrderedDict
 from pathlib import Path
+from stat import S_ISREG
 from typing import Iterable, Mapping
 
 CHOICE_BUILT_IN = "built_in"
@@ -42,6 +45,51 @@ LEGACY_DISTRIBUTION_SHA256: dict[str, frozenset[str]] = {
 }
 
 _shadow_warned: set[str] = set()
+
+# One stat-validated result per version file.  A task resolves the same
+# built-in/custom pair in ensure_same_name_decisions and again in
+# source_choice_map; without this each file is read four times (hashed and
+# AST-scanned, twice each).  Keys are (normalised path, mtime_ns, size),
+# matching load_crawler's own reload stamp: an edited file invalidates its
+# entry, and a same-stamp rewrite is treated the same way the loader already
+# treats it.
+_VERSION_CACHE: OrderedDict[tuple[str, int, int], dict] = OrderedDict()
+_VERSION_CACHE_LOCK = threading.RLock()
+_VERSION_CACHE_LIMIT = 256
+
+
+def reset_version_cache() -> None:
+    """Drop cached version facts (tests and explicit reloads only)."""
+    with _VERSION_CACHE_LOCK:
+        _VERSION_CACHE.clear()
+
+
+def _file_version(path: Path) -> dict | None:
+    """Hash and copy-scan one regular file, sharing one result per stat stamp."""
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    if not S_ISREG(info.st_mode):
+        return None
+    key = (os.path.normcase(os.path.abspath(str(path))), info.st_mtime_ns, info.st_size)
+    with _VERSION_CACHE_LOCK:
+        cached = _VERSION_CACHE.get(key)
+        if cached is not None:
+            _VERSION_CACHE.move_to_end(key)
+            return dict(cached)
+        digest = file_sha256(path)
+        value = {
+            "exists": True,
+            "copy_capable": _copy_capable(path),
+            "sha256": digest,
+            "short_sha256": short_sha256(digest),
+        }
+        if digest:
+            _VERSION_CACHE[key] = value
+            while len(_VERSION_CACHE) > _VERSION_CACHE_LIMIT:
+                _VERSION_CACHE.popitem(last=False)
+        return dict(value)
 
 
 class CrawlerUnavailable(ValueError):
@@ -70,22 +118,23 @@ def is_legacy_distribution(name: str, digest: str) -> bool:
 
 
 def _version(name: str, path: Path | None, *, built_in: bool, disabled: Iterable[str]) -> dict:
-    exists = bool(path and Path(path).is_file())
-    digest = file_sha256(path) if exists else ""
+    details = _file_version(Path(path)) if path is not None else None
+    exists = details is not None
     unavailable = built_in and name in set(disabled)
     reason = ""
     if not exists:
         reason = "文件不存在"
     elif unavailable:
         reason = "内置版本已在资料来源中停用"
-    return {
-        "exists": exists,
-        "available": exists and not unavailable,
-        "copy_capable": _copy_capable(path) if exists else False,
-        "sha256": digest,
-        "short_sha256": short_sha256(digest),
-        "reason": reason,
+    result = details or {
+        "exists": False,
+        "copy_capable": False,
+        "sha256": "",
+        "short_sha256": "",
     }
+    result["available"] = exists and not unavailable
+    result["reason"] = reason
+    return result
 
 
 def _copy_capable(path: Path | None) -> bool:
