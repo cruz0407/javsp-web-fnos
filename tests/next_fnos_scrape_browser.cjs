@@ -383,6 +383,131 @@ async function verifyStates(browser, fixture, size) {
   } finally { await page.close(); }
 }
 
+async function verifyRounds(browser, fixture, size) {
+  const page = await browser.newPage({ viewport: dimensions[size] });
+  page.setDefaultTimeout(7000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error));
+  await authenticate(page, fixture, 'preview-admin');
+  const response = await page.request.get(new URL('/api/fnos-bridge/status', fixture.url).href);
+  assert.equal(response.status(), 200);
+  const base = await response.json();
+  const settings = { ...base.settings, sync_artwork: true };
+  const now = Math.floor(Date.now() / 1000);
+  let current;
+  await page.route('**/api/fnos-bridge/status', route => route.fulfill({ json: current }));
+  await page.route('**/api/fnos-bridge/history', route =>
+    route.fulfill({ json: { runs: current.last_run ? [current.last_run] : [] } }));
+  async function load() {
+    await page.goto(`${fixture.url}#/fnos-bridge`);
+    await page.reload();
+    await page.getByRole('heading', { name: '同步状态', exact: true }).waitFor();
+  }
+  async function stateShot(name) {
+    const target = page.getByRole('heading', { name: '当前进度', exact: true });
+    await target.evaluate(element => element.scrollIntoView({ block: 'start' }));
+    await page.waitForTimeout(100);
+    if (size === 'mobile') await page.evaluate(() => scrollBy(0, -60));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), dimensions[size].width, `${size}-${name} overflows`);
+    if (screenshots) await page.screenshot({ path: path.join(screenshots, `${size}-${name}.png`), animations: 'disabled' });
+  }
+  try {
+    const results = [
+      { name: 'DEMO-002', status: '完成', detail: '字段 1，演员 1，标签 0，图片 2' },
+      { name: 'DEMO-003', status: '完成', detail: '字段 1，演员 0，标签 0，图片 0' },
+      { name: 'DEMO-004', status: '失败', detail: '封面写入失败：permission denied' },
+    ];
+    const fullRun = {
+      id: 'round-full', dry_run: false, mode: 'full', scope: 'full', auto_full: false,
+      started_at: now - 11, finished_at: now, found: 89, checked: 89, unchanged: 0,
+      updated: 89, skipped: 0, failed: 0, pending_before: 0, pending_after: 0,
+      results, results_total: 89,
+    };
+    current = { ...base, syncing: false, auto_sync_pending: false, resume_pending: false,
+      last_run: fullRun, logs_tail: [], settings, incremental: { ...base.incremental, pending: 0 } };
+    await load();
+    await page.getByText('本轮已结束 · 全库', { exact: true }).waitFor();
+    const round = page.getByLabel('本轮同步结果');
+    const roundText = await round.innerText();
+    assert.match(roundText, /本轮模式\s*全库/, 'finished full round names its mode');
+    assert.match(roundText, /范围\s*全库/, 'finished full round names its scope');
+    if (size === 'desktop') assert.match(roundText, /范围\s*全库\n遍历全部媒体目录/, 'full scope explains that it walks every media dir');
+    assert.match(roundText, /本轮计数\s*更新 89 · 跳过 0 · 失败 0 · 检查 89 · 无变化 0 · 待处理 0 → 0/, 'counts come from this round');
+    assert.match(roundText, /图片\s*封面\/背景 写入 2 · 未写入 1 · 失败 1 · 明细仅保留前 3 条，合计可能偏小/, 'artwork writes and gaps');
+    assert.match(roundText, /开始\s*\d{4}\/\d{1,2}\/\d{1,2} \d{2}:\d{2}:\d{2}/, 'start time is this round');
+    assert.match(roundText, /结束\s*\d{4}\/\d{1,2}\/\d{1,2} \d{2}:\d{2}:\d{2}/, 'end time is this round');
+    await page.getByRole('status').getByText(/2 条没有写入封面\/背景.*飞牛影视可能仍显示旧海报/).waitFor();
+    for (const secret of [settings.trim_db, settings.trim_img_dir, ...settings.media_dirs]) {
+      if (secret) assert.equal(roundText.includes(secret), false, `round block must not leak ${secret}`);
+    }
+    await stateShot('fnos-round-full');
+
+    current = { ...base, syncing: true, auto_sync_pending: false, resume_pending: false,
+      current_mode: 'scheduled', last_run: fullRun, settings,
+      incremental: { ...base.incremental, pending: 0,
+        last_batch: { id: 'batch-live', status: 'running', mode: 'scheduled', scope: 'full',
+          started_at: now - 4, total: 120, updated: 39, skipped: 0, failed: 0 } },
+      logs_tail: ['10:00:00 [INFO] 同步结束（全库）：成功 89',
+        '10:05:00 [INFO] 开始定时同步（范围：全库）',
+        '10:05:01 [INFO] 扫描媒体目录', '10:05:02 [INFO] 找到 120 个 NFO', '10:05:03 [INFO] 图片 2'] };
+    await load();
+    await page.getByText('正在同步 · 自动 · 全库', { exact: true }).waitFor();
+    const live = page.getByLabel('本轮同步结果');
+    assert.match(await live.innerText(), /本轮模式\s*自动 · 全库/, 'scheduled full round is named auto + full');
+    assert.match(await live.innerText(), /本轮计数\s*更新 39 · 跳过 0 · 失败 0 · 待处理 0 → 0/, 'live counts come from the running batch');
+    assert.match(await live.innerText(), /结束\s*进行中/);
+    const liveLogs = await page.getByLabel('当前同步日志').innerText();
+    assert.match(liveLogs, /开始定时同步（范围：全库）/);
+    assert.equal(liveLogs.includes('成功 89'), false, 'previous round log line must not show');
+    await stateShot('fnos-round-live');
+
+    current = { ...base, syncing: false, auto_sync_pending: false, resume_pending: false,
+      last_run: { id: 'round-empty', dry_run: false, mode: 'incremental', scope: 'incremental',
+        started_at: now - 2, finished_at: now, found: 0, checked: 0, unchanged: 0,
+        updated: 0, skipped: 0, failed: 0, pending_before: 0, pending_after: 0, results: [] },
+      logs_tail: [], settings, incremental: { ...base.incremental, pending: 0 } };
+    await load();
+    await page.getByText('本轮已结束 · 增量 · 无变化', { exact: true }).waitFor();
+    await page.getByText('本轮没有需要处理的变更。', { exact: false }).waitFor();
+    const emptyRound = await page.getByLabel('本轮同步结果').innerText();
+    assert.match(emptyRound, /图片\s*本轮没有处理条目/, 'empty round never invents artwork writes');
+    assert.equal(await page.getByRole('status').count(), 0, 'no stale-poster warning for an empty round');
+    await stateShot('fnos-round-empty');
+
+    current = { ...base, syncing: false, auto_sync_pending: false, resume_pending: false,
+      last_run: { id: 'round-retry', dry_run: false, mode: 'resume', scope: 'full',
+        started_at: now - 6, finished_at: now, found: 1, checked: 1, unchanged: 0,
+        updated: 1, skipped: 0, failed: 0, pending_before: 2, pending_after: 1,
+        results: [{ name: 'DEMO-002', status: '完成', detail: '字段 1，演员 1，标签 0，图片 2' }] },
+      logs_tail: [], settings, incremental: { ...base.incremental, pending: 1 } };
+    await load();
+    await page.getByText('本轮已结束 · 重试 · 全库', { exact: true }).waitFor();
+    assert.match(await page.getByLabel('本轮同步结果').innerText(), /待处理 2 → 1/, 'retry round shows the queue drain');
+
+    const runRoute = '**/api/fnos-bridge/run';
+    let posts = 0;
+    await page.route(runRoute, route => { posts += 1; return route.fulfill({ json: { started: true, dry_run: false } }); });
+    await page.getByRole('button', { name: '全库同步', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText('确认全库同步', { exact: true }).waitFor();
+    await dialog.getByRole('button', { name: '取消' }).click();
+    await page.waitForTimeout(200);
+    assert.equal(posts, 0, 'cancelling the confirmation must not POST');
+    await page.getByRole('button', { name: '全库同步', exact: true }).click();
+    await page.getByRole('dialog').getByText('确认全库同步', { exact: true }).waitFor();
+    await page.getByRole('dialog').getByRole('button', { name: '确认同步' }).evaluate(button => {
+      button.click();
+      button.click();
+    });
+    await page.getByText('已提交同步 · 全库', { exact: true }).waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(posts, 1, 'double-clicking confirm must POST once');
+    await page.unroute(runRoute);
+    assert.deepEqual(errors, []);
+    console.log(`${size} 本轮模式/范围/计数/开始结束/图片缺口/日志归属/双确认单 POST 通过`);
+  } finally { await page.close(); }
+}
+
 (async () => {
   if (screenshots) await mkdir(screenshots, { recursive: true });
   const browser = await chromium.launch();
@@ -396,6 +521,8 @@ async function verifyStates(browser, fixture, size) {
     await verifyStates(browser, fixture, 'desktop');
     await verify(browser, fixture, 'mobile');
     await verifyStates(browser, fixture, 'mobile');
+    await verifyRounds(browser, fixture, 'desktop');
+    await verifyRounds(browser, fixture, 'mobile');
   } finally {
     try { await browser.close(); }
     finally { await Promise.all([fixture?.stop(), empty?.stop()]); }

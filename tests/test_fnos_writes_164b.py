@@ -518,6 +518,24 @@ class StatusPollingTests(unittest.TestCase):
         self.assertFalse(self.bridge._started, "轮询不得触发进程级启动")
         self.assertIsNone(self.bridge._thread, "轮询不得拉起调度线程")
 
+    def test_polling_leaves_a_running_batch_running(self):
+        """A live batch must stay running while the page polls every second."""
+        batch_id = sync_state.begin_batch("full", "full", 3)
+        before = sync_state.state_path().stat().st_mtime_ns
+        with patch("javsp_web.fnos_bridge.manager.run_once",
+                   side_effect=AssertionError("轮询不得启动同步")) as run:
+            for _ in range(100):
+                response = self.client.get("/api/fnos-bridge/status")
+                self.assertEqual(response.status_code, 200)
+                payload = response.json()
+                self.assertFalse(payload["resume_pending"], "轮询不得安排恢复")
+        run.assert_not_called()
+        rows = self.batches()
+        self.assertEqual([(row["id"], row["status"]) for row in rows], [(batch_id, "running")],
+                         "轮询不得把正在运行的批次标成中断")
+        self.assertEqual(sync_state.state_path().stat().st_mtime_ns, before,
+                         "轮询不得写状态库")
+
     def test_real_interrupted_batch_recovers_once_per_process(self):
         sync_state.begin_batch("full", "full", 3)
         fresh = BridgeManager()
