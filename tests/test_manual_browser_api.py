@@ -1,8 +1,12 @@
+import asyncio
+import threading
+import time
 import unittest
 from unittest.mock import patch
 from fastapi.testclient import TestClient
 from javsp_web import server
 from javsp_web.browser_manager import manager
+from starlette.websockets import WebSocketDisconnect
 
 
 class ManualApiTests(unittest.TestCase):
@@ -53,6 +57,78 @@ class ManualApiTests(unittest.TestCase):
         self.addCleanup(manager.close_scope,'other-api-test')
         wrong=self.client.get('/api/manual-browser/internal/result/'+job,headers={'X-Javsp-Browser-Token':other['JAVSP_MANUAL_BROWSER_TOKEN']})
         self.assertEqual(wrong.status_code,404)
+
+
+    def test_status_freezes_fields_expiry_unit_and_redacts(self):
+        token=self.env['JAVSP_MANUAL_BROWSER_TOKEN']
+        item={'id':'session-1','scope':'manual-api-test','host':'site.test','status':'waiting',
+              'expires_at':time.time()+60,'cancel':threading.Event(),'token':token,
+              'url':'https://site.test/private?ticket=URLSECRET','cookies':{'session':'COOKIESECRET'},
+              'proxy':'http://proxy.test:8080','vnc_port':5900,'response':'<html>PAGESECRET</html>'}
+        with manager.lock:manager.requests[item['id']]=item
+        self.addCleanup(lambda:manager.requests.pop(item['id'],None))
+        before=time.time();reply=self.client.get('/api/manual-browser')
+        self.assertEqual(reply.status_code,200)
+        data=reply.json();self.assertEqual(set(data),{'sessions'})
+        session=next(value for value in data['sessions'] if value['id']=='session-1')
+        self.assertEqual(set(session),{'id','scope','host','status','expires_at'})
+        self.assertIsInstance(session['expires_at'],float)
+        self.assertGreaterEqual(session['expires_at'],before+55)
+        self.assertLessEqual(session['expires_at'],before+65)
+        for secret in (token,'URLSECRET','COOKIESECRET','PAGESECRET','5900','proxy.test'):
+            self.assertNotIn(secret,reply.text)
+
+    def test_cancelled_sessions_disappear_from_status(self):
+        item={'id':'cancelled-1','scope':'manual-api-test','host':'site.test','status':'waiting',
+              'expires_at':time.time()+60,'cancel':threading.Event(),'token':self.env['JAVSP_MANUAL_BROWSER_TOKEN']}
+        item['cancel'].set()
+        with manager.lock:manager.requests[item['id']]=item
+        self.addCleanup(lambda:manager.requests.pop(item['id'],None))
+        self.assertFalse(any(s['id']=='cancelled-1' for s in self.client.get('/api/manual-browser').json()['sessions']))
+
+    def test_desktop_requires_same_origin_admin_and_live_session(self):
+        with patch('javsp_web.manual_browser_api.current_user_for',return_value={'username':'admin','role':'admin'}),patch.object(manager,'browser_active',return_value=True):
+            for headers in ({},{'origin':'https://evil.test'},{'origin':'http://testserver:8443'}):
+                with self.assertRaises(WebSocketDisconnect):
+                    with self.client.websocket_connect('/api/manual-browser/live/desktop',headers=headers):pass
+        with patch('javsp_web.manual_browser_api.current_user_for',return_value={'username':'operator','role':'operator'}),patch.object(manager,'browser_active',return_value=True):
+            with self.assertRaises(WebSocketDisconnect):
+                with self.client.websocket_connect('/api/manual-browser/live/desktop',headers={'origin':'http://testserver'}):pass
+
+    def test_desktop_refuses_session_that_is_not_waiting(self):
+        with patch('javsp_web.manual_browser_api.current_user_for',return_value={'username':'admin','role':'admin'}),patch.object(manager,'browser_active',side_effect=lambda session_id:session_id=='live'):
+            with self.assertRaises(WebSocketDisconnect):
+                with self.client.websocket_connect('/api/manual-browser/other/desktop',headers={'origin':'http://testserver'}):pass
+
+    def test_desktop_accepts_same_origin_admin_and_rejects_origin_before_vnc(self):
+        gate=asyncio.Event()
+        class Reader:
+            async def read(self,size):await gate.wait();return b''
+        class Writer:
+            def close(self):pass
+            async def wait_closed(self):pass
+            def write(self,data):pass
+            async def drain(self):pass
+        calls=[]
+        async def open_vnc(host,port):calls.append((host,port));return Reader(),Writer()
+        with patch('javsp_web.manual_browser_api.current_user_for',return_value={'username':'admin','role':'admin'}),patch.object(manager,'browser_active',return_value=True),patch('javsp_web.vnc_proxy.asyncio.open_connection',side_effect=open_vnc):
+            with self.client.websocket_connect('/api/manual-browser/live/desktop',headers={'origin':'http://testserver'}) as socket:
+                socket.close()
+            self.assertEqual(len(calls),1)
+            with self.assertRaises(WebSocketDisconnect):
+                with self.client.websocket_connect('/api/manual-browser/live/desktop',headers={'origin':'https://evil.test'}):pass
+            self.assertEqual(len(calls),1)
+
+    def test_internal_endpoint_rejects_non_loopback_even_with_token(self):
+        external=TestClient(server.app,client=('203.0.113.9',5000))
+        reply=external.post('/api/manual-browser/internal/fetch',headers={'X-Javsp-Browser-Token':self.env['JAVSP_MANUAL_BROWSER_TOKEN']},json={'url':'https://site.test/'})
+        self.assertEqual(reply.status_code,403)
+        self.assertNotIn(self.env['JAVSP_MANUAL_BROWSER_TOKEN'],reply.text)
+
+    def test_internal_fetch_rejects_credential_bearing_target(self):
+        reply=self.client.post('/api/manual-browser/internal/fetch',headers={'X-Javsp-Browser-Token':self.env['JAVSP_MANUAL_BROWSER_TOKEN']},json={'url':'https://user:password@site.test/'})
+        self.assertEqual(reply.status_code,400)
+        self.assertNotIn('password',reply.text)
 
 
 if __name__=='__main__':unittest.main()
