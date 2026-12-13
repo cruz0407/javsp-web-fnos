@@ -20,7 +20,6 @@ from pathlib import Path
 import random
 import re
 import shutil
-import subprocess
 import tempfile
 import threading
 import time
@@ -296,20 +295,11 @@ def _target_path(task_id: str, item: dict, video: Path, source: dict) -> Path:
 # FFmpeg helpers
 
 
-def _creation_flags() -> int:
-    return getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-
-
 def _binary(name: str) -> str:
     path = shutil.which(name)
     if not path:
         raise PreviewError(f'未找到 {name}，请先安装 ffmpeg 后重试（Docker 镜像已内置）')
     return path
-
-
-def _run(command: list[str], *, timeout: float) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          timeout=max(1.0, timeout), creationflags=_creation_flags())
 
 
 def _parse_rate(value: object) -> float:
@@ -350,20 +340,18 @@ def _codec_label(value: object) -> str:
 
 
 def video_metadata(video: Path, timeout: float = 20.0) -> tuple[dict, bool]:
-    """Probe the header values rendered into the collage; returns (metadata, has_video)."""
+    """Probe the header values rendered into the collage; returns (metadata, has_video).
+
+    The answer is shared with the FC2 stills path for the same file revision, so
+    the post-scrape preview + stills pair spawns one FFprobe, not two.
+    """
     ffprobe = _binary('ffprobe')
     try:
-        result = _run([ffprobe, '-v', 'error', '-show_entries',
-                       'format=filename,size,duration:stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,duration',
-                       '-of', 'json', str(video)], timeout=timeout)
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise PreviewError(f'无法读取视频信息：{exc}') from exc
-    if result.returncode != 0:
-        detail = result.stderr.decode('utf-8', 'replace').strip().splitlines()
-        reason = detail[-1] if detail else '文件不可解码'
-        raise PreviewError(f'无法读取视频信息：{reason}')
+        text = ffmpeg_hwaccel.probe_text(video, ffprobe, timeout=timeout)
+    except ffmpeg_hwaccel.ProbeError as exc:
+        raise PreviewError(str(exc)) from exc
     try:
-        payload = json.loads(result.stdout.decode('utf-8', 'replace') or '{}')
+        payload = json.loads(text or '{}')
     except ValueError as exc:
         raise PreviewError('无法读取视频信息：FFprobe 返回内容无效') from exc
     streams = payload.get('streams') if isinstance(payload.get('streams'), list) else []
