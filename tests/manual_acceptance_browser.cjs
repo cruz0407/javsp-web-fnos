@@ -277,7 +277,7 @@ async function main() {
 
     // 4. A second source is not blocked while the first waits for the operator.
     {
-      const waitingId = await copyTask(page, 'SHKD-916');
+      const waitingId = await copyTask(page, 'SHKD-916', 'challengefix', 120);
       await waitSession(page, row => row.scope === waitingId, 'first source is waiting');
       const plainId = await copyTask(page, 'ABCD-123', 'plainfix');
       const plain = await waitTerminal(page, plainId, 45_000);
