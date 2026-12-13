@@ -1,0 +1,64 @@
+{
+  "route": "G",
+  "label": "baseline",
+  "baseline_commit": "a39484325a7ad2dd65b9e63481904b411d3de157",
+  "captured_at": "2026-12-13T10:20:02Z/10:21:03Z",
+  "environment": {
+    "kind": "production read-only observation",
+    "isolated": false,
+    "reason": "no isolated Linux runtime on the workstation (no docker, no WSL); values are per-process reads from the running container, not a benchmark",
+    "container": "javsp-web-fnos",
+    "image": "ghcr.io/cruz0407/javsp-web-fnos:sha-a394843",
+    "image_id": "sha256:5b317f51aaf94c3e89383d11d2faddb8ff4fe9a5db6a7ed62d8a206876e4261c",
+    "started_at": "2026-12-13T05:49:04Z",
+    "uptime_at_sample_seconds": 16140,
+    "sampler": "trim-cli monitor proc-info (host /proc), 5 samples x 15 s",
+    "load": "idle container, no crawler task and no remote desktop viewer during sampling"
+  },
+  "processes": {
+    "Xvfb": {
+      "pid": 2585751,
+      "argv": "Xvfb :99 -screen 0 1440x900x24 -ac +extension GLX +render -noreset",
+      "rss_bytes": 22069248,
+      "pss_bytes": null,
+      "cpu_seconds_since_start": 0,
+      "cpu_seconds_in_window": 0.0,
+      "cpu_percent_in_window": 0.0,
+      "samples": 5,
+      "stable": true
+    },
+    "x11vnc": {
+      "pid": 2585752,
+      "argv": "x11vnc -display :99 -localhost -forever -shared -nopw -rfbport 5900",
+      "rss_bytes": 17215488,
+      "pss_bytes": null,
+      "cpu_seconds_since_start": 21,
+      "cpu_seconds_in_window": 0.0,
+      "cpu_percent_in_window": 0.0,
+      "samples": 5,
+      "stable": true
+    }
+  },
+  "desktop_totals": {
+    "rss_bytes": 39284736,
+    "rss_mib": 37.46,
+    "cpu_percent_idle": 0.0,
+    "share_of_startup_usedmem": 0.205,
+    "startup_usedmem_bytes_reference": 191684608
+  },
+  "first_manual_verification": {
+    "x_startup_ms": null,
+    "reason": "X is already resident; the first verification only pays the Chromium launch, which this route does not change and did not measure in isolation"
+  },
+  "defects_observed_statically": [
+    "docker-entrypoint.sh:12-13 backgrounds Xvfb and x11vnc with & and never checks them; set -e cannot see a backgrounded failure, so a dead X leaves the app serving with every headed Chromium launch failing until the container is recreated",
+    "x11vnc is started in the same second as Xvfb; on a slow display start x11vnc exits with an XOpenDisplay error and noVNC is unavailable for the container lifetime",
+    "a leftover /tmp/.X99-lock (owner pid dead) makes the next Xvfb exit with 'Server is already active for display 99'; nothing removes it, so an in-place restart loses the desktop permanently"
+  ],
+  "unmeasured": [
+    "PSS (no exec access to the container; only host /proc RSS is exposed)",
+    "first desktop open latency",
+    "Xvfb/X11vnc startup cost on the target hardware"
+  ],
+  "rollback_commit": "a39484325a7ad2dd65b9e63481904b411d3de157"
+}
