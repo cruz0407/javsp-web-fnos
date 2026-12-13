@@ -308,7 +308,7 @@ class ForceRefreshTests(Fixture):
         self.assertEqual(sorted(item["poster"]["version"] for item in results), [1, 2])
         self.assertEqual(self.poster(), max(results, key=lambda item: item["poster"]["version"])["poster"]["rel"])
         registry = json.loads((self.data / poster_refresh.VERSIONS_FILE).read_text(encoding="utf-8"))
-        self.assertEqual(registry[FILM_GUID]["version"], 2)
+        self.assertEqual(registry[FILM_GUID]["poster"]["version"], 2)
         self.assertEqual(len(self.versioned_files()), 1, "只保留当前引用的版本")
 
     def test_missing_cache_mount_reports_a_detection_boundary(self):
@@ -361,7 +361,8 @@ class SyncNoRevertTests(Fixture):
     def baseline(self):
         summary = run_once(self.settings, lambda _: None, mode="full")
         self.assertEqual(summary["updated"], 1)
-        self.assertEqual(self.poster(FILM_GUID), self.legacy)
+        self.assertNotEqual(self.poster(FILM_GUID), self.legacy,
+                            "同步写入链也必须使用版本化路径")
         return summary
 
     def test_incremental_sync_keeps_the_versioned_url(self):
@@ -390,20 +391,65 @@ class SyncNoRevertTests(Fixture):
         self.assertEqual(summary["unchanged"], 1)
         self.assertEqual(self.poster(FILM_GUID), versioned)
 
-    def test_full_sync_reverts_and_status_reports_it(self):
+    def test_full_sync_keeps_the_versioned_url(self):
         self.baseline()
         result = poster_refresh.refresh("task-1")
         versioned = result["poster"]["rel"]
 
-        # 166-B's full sync rebuilds the deterministic per-guid path on purpose. The
-        # refresh keeps the pinned file and the UI can report the drift.
         run_once(self.settings, lambda _: None, mode="full")
 
-        self.assertEqual(self.poster(FILM_GUID), self.legacy)
+        self.assertEqual(self.poster(FILM_GUID), versioned,
+                         "全库同步不能把强刷 pin 改回固定/旧路径")
+        self.assertEqual(self.poster(DIR_GUID), versioned)
         status = poster_refresh.inspect("task-1")
-        self.assertTrue(status["reverted"])
+        self.assertFalse(status["reverted"])
         self.assertEqual(status["pin"]["rel"], versioned)
         self.assertTrue(self.target(versioned).is_file())
+
+    def test_source_change_after_refresh_advances_the_version(self):
+        self.baseline()
+        result = poster_refresh.refresh("task-1")
+        versioned = result["poster"]["rel"]
+
+        self.write_source((30, 200, 30))
+        run_once(self.settings, lambda _: None, mode="full")
+
+        current = self.poster(FILM_GUID)
+        self.assertNotEqual(current, versioned, "源图变化后同步也必须换 URL")
+        self.assertEqual(self.poster(DIR_GUID), current)
+        self.assertFalse(self.target(versioned).exists(), "无人引用的旧版本应清理")
+        self.assertEqual(self.versioned_files(), [current.lstrip("/")])
+        status = poster_refresh.inspect("task-1")
+        self.assertFalse(status["reverted"])
+        self.assertEqual(status["pin"]["rel"], current)
+
+    def test_full_sync_restores_the_pin_without_a_stamp(self):
+        self.baseline()
+        result = poster_refresh.refresh("task-1")
+        versioned = result["poster"]["rel"]
+        con = sqlite3.connect(sync_state.state_path())
+        con.execute("UPDATE entries SET artwork='{}'")
+        con.commit()
+        con.close()
+
+        run_once(self.settings, lambda _: None, mode="full")
+
+        self.assertEqual(self.poster(FILM_GUID), versioned,
+                         "写入戳丢失时也必须从注册表恢复强刷 pin")
+        self.assertEqual(self.poster(DIR_GUID), versioned)
+        self.assertEqual(self.versioned_files(), [versioned.lstrip("/")],
+                         "恢复 pin 不能新建版本文件")
+
+    def test_scheduled_full_sync_keeps_the_pin(self):
+        self.settings.schedule_mode = "full"
+        self.baseline()
+        result = poster_refresh.refresh("task-1")
+        versioned = result["poster"]["rel"]
+
+        run_once(self.settings, lambda _: None, mode="scheduled")
+
+        self.assertEqual(self.poster(FILM_GUID), versioned)
+        self.assertEqual(self.versioned_files(), [versioned.lstrip("/")])
 
     def test_real_http_request_serves_the_new_bytes(self):
         self.baseline()

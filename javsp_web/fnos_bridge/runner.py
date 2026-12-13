@@ -10,6 +10,7 @@ from functools import cache
 from typing import Callable
 
 from . import nfo as nfo_parser
+from . import pins
 from . import state as sync_state
 from .config import BridgeSettings
 from .trimdb import TrimDB
@@ -67,16 +68,14 @@ def _find_local_fanart(directory: str, names: frozenset | None = None) -> str:
     return ""
 
 
-def _artwork_relative(guid: str, kind: str, version: str = "") -> str:
-    """Target path for one artwork; a content version changes the path.
+def _artwork_relative(guid: str, kind: str, version: int | None = 0) -> str:
+    """Target path for one artwork; the registry version changes the path.
 
     fnOS and browsers cache thumbnails by relative path, so two different
-    posters must never share ``poster-<guid>.webp``. Omitting the version keeps
-    the legacy shape only for a source whose bytes cannot be read.
+    posters must never share ``poster-<guid>.webp``. ``version=0`` keeps the
+    legacy fixed name only long enough for the next sync to migrate it.
     """
-    digest = hashlib.md5(guid.encode("utf-8")).hexdigest()
-    suffix = "-%s" % version if version else ""
-    return "/%s/%s/%s-%s%s.webp" % (digest[0:2], digest[2:4], kind, guid, suffix)
+    return pins.relative(guid, kind, int(version or 0))
 
 
 def _file_marker(path: str) -> list | None:
@@ -153,6 +152,29 @@ def _artwork_in_use(db: TrimDB, kind: str, relative: str) -> bool:
     return row is not None
 
 
+def _artwork_version(guid: str, kind: str, digest: str, stored: dict) -> int:
+    """Pick the version to display for this source.
+
+    The registry pin wins while its recorded source digest still matches: a
+    force refresh may deliberately point at the same bytes under a newer URL,
+    and a full sync must not drag it back. A matching stored stamp survives a
+    state file that lost the registry; changed content always advances.
+    """
+    stored_version = pins.version_of(guid, kind, str(stored.get("rel") or "")) or 0
+    pin = pins.entry(guid, kind)
+    pin_version = pins.version_of(guid, kind, str(pin.get("rel") or "")) or 0
+    pin_digest = str(pin.get("source_sha256") or "")
+    if pin_version and (not pin_digest or pin_digest == digest):
+        if stored_version and stored.get("hash") == digest:
+            # A newer stamp that the registry missed (failed registry write)
+            # still wins; never regress a live URL.
+            return max(pin_version, stored_version)
+        return pin_version
+    if stored_version and stored.get("hash") == digest:
+        return stored_version
+    return pins.next_version(guid, kind, floor=max(stored_version, pin_version))
+
+
 def _prune_artwork_versions(db: TrimDB, img_root: str, guid: str, kind: str,
                             keep: str) -> None:
     """Delete this item's older WebP files once no row references them.
@@ -187,6 +209,14 @@ def _prune_artwork_versions(db: TrimDB, img_root: str, guid: str, kind: str,
 def sync_artwork(db: TrimDB, item_guid: str, directory: str, settings: BridgeSettings, log: LogFn,
                  names: frozenset | None = None, previous: dict | None = None,
                  verify: bool = False) -> tuple[int, dict, list[str]]:
+    """Write artwork under the film's version lock so refresh cannot race it."""
+    with pins.film_lock(item_guid):
+        return _sync_artwork(db, item_guid, directory, settings, log, names, previous, verify)
+
+
+def _sync_artwork(db: TrimDB, item_guid: str, directory: str, settings: BridgeSettings, log: LogFn,
+                  names: frozenset | None = None, previous: dict | None = None,
+                  verify: bool = False) -> tuple[int, dict, list[str]]:
     """把目录里的 poster/fanart 写进飞牛影视图片目录并更新数据库。
 
     Returns ``(written, stamps, errors)``. ``stamps`` records what the DB now
@@ -224,17 +254,17 @@ def sync_artwork(db: TrimDB, item_guid: str, directory: str, settings: BridgeSet
         else:
             digest = _file_digest(source)
         if not digest:
-            # Without a content version two different posters would share one
-            # target path again; leave the row pending instead.
+            # Without a content identity two different posters could be
+            # mistaken for the same source; leave the row pending instead.
             errors.append(kind)
             continue
-        version = digest[:12]
+        version = _artwork_version(item_guid, kind, digest, stored)
         relative = _artwork_relative(item_guid, kind, version)
         target_marker = _artwork_target_marker(settings.trim_img_dir, relative)
         if (stored.get("rel") == relative and stored.get("hash") == digest
                 and stored.get("tgt") == target_marker
                 and stored.get("w") and stored.get("h")):
-            stamps[kind] = {**stored, "src": marker, "ver": version}
+            stamps[kind] = {**stored, "src": marker, "ver": str(version)}
             infos[kind] = (relative, int(stored["w"]), int(stored["h"]))
             continue
         size = _write_webp(source, settings.trim_img_dir, relative, quality=quality)
@@ -242,7 +272,7 @@ def sync_artwork(db: TrimDB, item_guid: str, directory: str, settings: BridgeSet
             errors.append(kind)
             continue
         info = {"rel": relative, "w": int(size[0]), "h": int(size[1]), "src": marker,
-                "hash": digest, "ver": version,
+                "hash": digest, "ver": str(version),
                 "tgt": _artwork_target_marker(settings.trim_img_dir, relative)}
         stamps[kind] = info
         infos[kind] = (relative, info["w"], info["h"])
@@ -268,6 +298,20 @@ def sync_artwork(db: TrimDB, item_guid: str, directory: str, settings: BridgeSet
     for stamp in stamps.values():
         stamp["refs"] = list(references)
     for kind, info in infos.items():
+        stamp = stamps[kind]
+        version = int(stamp.get("ver") or 0)
+        digest = str(stamp.get("hash") or "")
+        pinned = pins.entry(item_guid, kind)
+        if (pinned.get("rel") != info[0] or pinned.get("version") != version
+                or pinned.get("source_sha256") != digest):
+            pins.remember(item_guid, kind, {
+                "rel": info[0],
+                "version": version,
+                "source_sha256": digest,
+                "width": int(info[1]),
+                "height": int(info[2]),
+                "updated_at": int(time.time()),
+            })
         _prune_artwork_versions(db, settings.trim_img_dir, item_guid, kind, info[0])
     return written, stamps, errors
 
@@ -676,10 +720,15 @@ def _artwork_changed(settings: BridgeSettings, entry: dict, nfo_path: str) -> bo
         if not relative or _artwork_target_marker(settings.trim_img_dir, relative) != stamp.get("tgt"):
             return True
         guid = str(entry.get("item_guid") or "")
-        if guid and digest and relative != _artwork_relative(guid, kind, digest[:12]):
-            # Pre-version stamps point at the fixed name; migrate once so a
-            # path-level thumbnail cache can never keep the old pixels.
-            return True
+        if guid:
+            version = pins.version_of(guid, kind, relative)
+            if version is None or version == 0:
+                # Pre-version stamps point at the fixed name; migrate once so
+                # a path-level thumbnail cache can never keep the old pixels.
+                return True
+            pin_rel = str(pins.entry(guid, kind).get("rel") or "")
+            if pin_rel and pin_rel != relative:
+                return True
     return False
 
 
@@ -745,9 +794,14 @@ def _repair_candidates(settings: BridgeSettings, known: list[dict],
                 relative = str(stamp.get("rel") or "")
                 if not relative or not os.path.isfile(_artwork_target(settings.trim_img_dir, relative)):
                     problems.append("%s 文件缺失" % kind)
-                digest = str(stamp.get("hash") or "")
-                if guid and digest and relative != _artwork_relative(guid, kind, digest[:12]):
-                    problems.append("%s 路径版本待迁移" % kind)
+                if guid:
+                    version = pins.version_of(guid, kind, relative)
+                    if version is None or version == 0:
+                        problems.append("%s 路径版本待迁移" % kind)
+                    else:
+                        pin_rel = str(pins.entry(guid, kind).get("rel") or "")
+                        if pin_rel and pin_rel != relative:
+                            problems.append("%s 与强刷版本不一致" % kind)
                 references = stamp.get("refs") or ([guid] if guid else [])
                 for reference in references:
                     target = by_guid.get(str(reference))

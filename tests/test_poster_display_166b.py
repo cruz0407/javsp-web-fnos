@@ -260,8 +260,8 @@ class FnosVersionedTargetTests(unittest.TestCase):
         entries = {str(row['nfo_path']): row for row in sync_state.entries()}
         stamp = json.loads(entries[str(self.nfo.absolute())]['artwork'])['poster']
         self.assertEqual(stamp['rel'], second)
-        self.assertEqual(stamp['ver'], Path(second).stem.rsplit('-', 1)[-1],
-                         '写入戳必须记录内容版本，供后续同步判断路径是否已是最新')
+        self.assertEqual(second, runner._artwork_relative('guid-film', 'poster', int(stamp['ver'])),
+                         '写入戳必须记录版本，供后续同步判断路径是否已是最新')
 
     def test_unchanged_sync_reuses_the_same_version_path(self):
         self.write_image('poster.png', (200, 30, 30))

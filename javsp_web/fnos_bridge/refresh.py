@@ -23,27 +23,22 @@ import json
 import os
 import re
 import tempfile
-import threading
 import time
 from pathlib import Path
 
-from .. import storage
+from . import pins
 from . import playback
 from . import state as sync_state
 from .manager import manager
 from .runner import _find_local_image
 from .trimdb import TrimDB
 
-VERSIONS_FILE = "fnos_poster_versions.json"
+VERSIONS_FILE = pins.VERSIONS_FILE
 CACHE_ENV = "JAVSP_FNOS_TRIM_CACHE_DIR"
 DEFAULT_CACHE_DIRS = ("/trim/cache",)
 # Same sidecar as cover_edit.MANUAL_MARKER (kept literal to avoid importing the editor).
 MANUAL_MARKER = ".javsp-manual-cover.json"
 _GUID = re.compile(r"(?:[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})|[0-9a-fA-F]{32}")
-
-_registry_lock = threading.Lock()
-_film_locks: dict[str, threading.Lock] = {}
-_film_locks_guard = threading.Lock()
 
 
 class RefreshError(Exception):
@@ -107,48 +102,14 @@ def _manual_marker(folder: Path) -> bool:
 
 
 def versions_path() -> Path:
-    return Path(storage.DATA_DIR) / VERSIONS_FILE
-
-
-def _read_versions() -> dict:
-    try:
-        payload = json.loads(versions_path().read_text(encoding="utf-8") or "{}")
-    except (OSError, ValueError):
-        return {}
-    return payload if isinstance(payload, dict) else {}
-
-
-def _write_versions(values: dict) -> None:
-    path = versions_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=".fnos-poster-", suffix=".tmp")
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            json.dump(values, stream, ensure_ascii=False, indent=2, sort_keys=True)
-        os.chmod(temporary, 0o600)
-        os.replace(temporary, path)
-    except OSError:
-        try:
-            os.unlink(temporary)
-        except OSError:
-            pass
-        raise
-
-
-def _film_lock(guid: str) -> threading.Lock:
-    with _film_locks_guard:
-        lock = _film_locks.get(guid)
-        if lock is None:
-            lock = _film_locks[guid] = threading.Lock()
-        return lock
+    return pins.versions_path()
 
 
 # ---------- 路径与引用 ----------
 
 
 def _chain(guid: str) -> re.Pattern:
-    stem = re.escape(guid)
-    return re.compile(r"^/[0-9A-Za-z]{2}/[0-9A-Za-z]{2}/poster-%s(?:-v(\d+))?\.webp$" % stem)
+    return pins.pattern(guid, "poster")
 
 
 def _chain_version(pattern: re.Pattern, relative: str) -> int | None:
@@ -160,8 +121,7 @@ def _chain_version(pattern: re.Pattern, relative: str) -> int | None:
 
 
 def _versioned_relative(guid: str, version: int) -> str:
-    digest = hashlib.md5(guid.encode("utf-8")).hexdigest()
-    return "/%s/%s/poster-%s-v%d.webp" % (digest[0:2], digest[2:4], guid, version)
+    return pins.relative(guid, "poster", version)
 
 
 def _target_path(img_root: str, relative: str) -> str:
@@ -442,7 +402,8 @@ def _adopt_stamp(settings, film_guid: str, folder: Path, relative: str, width: i
     except OSError:
         return 0
     stamp = {"rel": relative, "w": int(width), "h": int(height), "src": marker,
-             "hash": source_hash, "tgt": target_marker, "refs": list(references)}
+             "hash": source_hash, "ver": str(pins.version_of(film_guid, "poster", relative) or 0),
+             "tgt": target_marker, "refs": list(references)}
     folder_key = os.path.normcase(os.path.abspath(str(folder)))
     updated = 0
     for entry in sync_state.entries():
@@ -490,8 +451,7 @@ def inspect(task_id: str) -> dict:
         if directory and not current:
             current = _rows(db, [str(directory["guid"])]).get(str(directory["guid"]), "")
         version = _chain_version(chain, current) or 0
-        registry = _read_versions()
-        stored = registry.get(guid) if isinstance(registry.get(guid), dict) else {}
+        stored = pins.entry(guid, "poster")
         pinned = str(stored.get("rel") or "")
         pinned_version = (_chain_version(chain, pinned) or 0) if pinned else 0
         exists = bool(pinned) and os.path.isfile(_target_path(settings.trim_img_dir, pinned))
@@ -533,7 +493,7 @@ def refresh(task_id: str) -> dict:
     try:
         match = _match(db, task, folder, settings)
         guid = _clear_guid(match["guid"])
-        lock = _film_lock(guid)
+        lock = pins.film_lock(guid)
         with lock:
             return _refresh_locked(db, settings, task_id, match, folder, source, manual)
     finally:
@@ -561,14 +521,13 @@ def _refresh_locked(db: TrimDB, settings, task_id: str, match: dict, folder: Pat
     targets, kept, _ = _targets(db, guid, host_folder, old_relative, chain)
     if not targets:
         raise RefreshError("没有可更新的飞牛条目引用。", 409)
-    versions = _read_versions()
-    stored = versions.get(guid) if isinstance(versions.get(guid), dict) else {}
+    stored = pins.entry(guid, "poster")
     current_versions = [value for value in (
         _chain_version(chain, _rows(db, [target]).get(target, "")) for target in targets
     ) if value]
     if stored.get("rel"):
         current_versions.append(_chain_version(chain, str(stored["rel"])) or 0)
-    version = max(current_versions or [0]) + 1
+    version = pins.next_version(guid, "poster", floor=max(current_versions or [0]))
     relative = _versioned_relative(guid, version)
     target_path = _target_path(settings.trim_img_dir, relative)
     if os.path.exists(target_path):
@@ -604,22 +563,21 @@ def _refresh_locked(db: TrimDB, settings, task_id: str, match: dict, folder: Pat
     removed_old = _cleanup_versions(db, settings, chain, relative)
 
     stamped = _adopt_stamp(settings, guid, folder, relative, width, height, source_hash, source, updated)
-    versions[guid] = {
-        "rel": relative,
-        "version": version,
-        "sha256": digest,
-        "bytes": size,
-        "width": int(width),
-        "height": int(height),
-        "source": os.path.basename(source),
-        "manual": bool(manual),
-        "references": list(updated),
-        "previous": previous,
-        "updated_at": int(time.time()),
-    }
     try:
-        with _registry_lock:
-            _write_versions(versions)
+        pins.remember(guid, "poster", {
+            "rel": relative,
+            "version": version,
+            "sha256": digest,
+            "source_sha256": source_hash,
+            "bytes": size,
+            "width": int(width),
+            "height": int(height),
+            "source": os.path.basename(source),
+            "manual": bool(manual),
+            "references": list(updated),
+            "previous": previous,
+            "updated_at": int(time.time()),
+        })
     except OSError as exc:
         manager.log("[WARN] 飞牛封面版本记录保存失败：%s" % exc)
 
