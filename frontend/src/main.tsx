@@ -9,6 +9,7 @@ import { client } from './query';
 import { Button, Failure, State } from './ui';
 import type { User } from './types';
 import { PrivacyToggle } from './privacy';
+import { ManualVerificationCenter } from './features/manual-verification';
 import './style.css';
 
 const Library = lazy(() => import('./pages/Library'));
@@ -128,6 +129,7 @@ function Layout({ user, signOut }: { user: User; signOut: () => void }) {
       <Suspense fallback={<State title="正在加载页面" mode="loading" />}><Outlet /></Suspense>
     </main>
     <footer className="bottom-nav" inert={menu}>{navigation(undefined, true)}</footer>
+    <div className="manual-verification-mount"><ManualVerificationCenter /></div>
   </>;
 }
 

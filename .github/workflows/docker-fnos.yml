@@ -115,6 +115,11 @@ jobs:
       - name: Install frontend browser test dependencies
         run: npm --prefix frontend ci
 
+      - name: Frontend typecheck and unit tests
+        run: |
+          npm --prefix frontend run typecheck
+          npm --prefix frontend test
+
       - name: Install Playwright Chromium system dependencies (bounded, fallback sources)
         env:
           BROWSER_DEPS_PRIMARY: ${{ github.event.inputs.browser_deps_primary || vars.BROWSER_DEPS_PRIMARY }}
@@ -134,6 +139,50 @@ jobs:
         run: |
           docker run --rm --entrypoint sh "$IMAGE" -c '! command -v node && test ! -d /app/frontend && test -s /app/javsp_web/web/assets/next/app.js'
           NEXT_TEST_IMAGE="$IMAGE" npm --prefix frontend run test:browser
+
+      - name: Manual verification regression in the built container
+        run: |
+          docker run --rm -v "$PWD/tests:/app/tests:ro" --entrypoint sh "$IMAGE" -ec '
+            python -m pip install --quiet pytest -r /app/tests/requirements.txt
+            PYTHONPATH=/app:/app/vendor/JavSP python -m pytest -q \
+              tests/test_manual_browser.py tests/test_manual_browser_api.py \
+              tests/test_discovery_verification.py tests/test_manual_verification_task.py \
+              tests/test_manual_verification_binding.py tests/test_manual_acceptance_fixture.py
+          '
+
+      - name: Start isolated desktop acceptance container
+        run: |
+          docker run -d --name manual-accept -p 127.0.0.1:8090:8090 \
+            -v "$PWD/tests:/app/tests:ro" --entrypoint sh "$IMAGE" -ec '
+              export DISPLAY=:99 JAVSP_GOOGLE_BROWSER_VNC=1 JAVSP_WEB_PORT=8090
+              Xvfb :99 -screen 0 1440x900x24 -ac +extension GLX +render -noreset &
+              x11vnc -display :99 -localhost -forever -shared -nopw -rfbport 5900 &
+              exec python /app/tests/manual_acceptance_app.py --port 8090 --host 0.0.0.0
+            '
+          for attempt in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:8090/health >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          docker logs manual-accept
+          exit 1
+
+      - name: Real desktop acceptance (Chromium/Xvfb/x11vnc/noVNC)
+        env:
+          ACCEPTANCE_URL: http://127.0.0.1:8090
+          ACCEPTANCE_SHOTS: ${{ runner.temp }}/manual-verification-shots
+        run: node tests/manual_acceptance_browser.cjs
+
+      - name: Collect desktop acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: manual-verification-desktop
+          path: ${{ runner.temp }}/manual-verification-shots
+          if-no-files-found: warn
+
+      - name: Stop the acceptance container
+        if: always()
+        run: docker rm -f manual-accept || true
 
       - name: Log in to GHCR
         uses: docker/login-action@v3

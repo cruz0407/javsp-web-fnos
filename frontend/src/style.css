@@ -529,3 +529,9 @@ dialog::backdrop { background: #100c10b5; backdrop-filter: blur(3px); }
   .health-actions::before { align-self: center; }
   .health-settings { grid-template-columns: minmax(0, 1fr); }
 }
+/* The manual verification entry floats above page content so it stays
+   reachable from every route and both layout modes. */
+.manual-verification-mount { position: fixed; z-index: 5; right: 20px; bottom: 20px; }
+@media (max-width: 700px) {
+  .manual-verification-mount { right: 12px; bottom: calc(66px + env(safe-area-inset-bottom)); }
+}
