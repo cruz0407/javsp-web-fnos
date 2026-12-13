@@ -1,0 +1,55 @@
+# 整合者补丁（未应用）：让全库同步保留强刷版本
+
+166-C 分支不修改 166-B 的写入链，因此「全库同步」会按设计把 `posters` 重建成固定路径
+`/<dd>/<dd>/poster-<guid>.webp`，覆盖强刷的版本路径（默认增量/刮削批次不受影响）。
+下面的最小补丁可在整合时应用，使写入器在增量状态已记录版本路径时沿用该路径。
+
+## 新增 `javsp_web/fnos_bridge/pins.py`
+
+```python
+"""Read the per-film poster version pins written by the force-refresh route."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from .. import storage
+def _versions() -> dict:
+    try:
+        value = json.loads((Path(storage.DATA_DIR) / "fnos_poster_versions.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def pinned(guid: str, relative: str) -> bool:
+    if not relative:
+        return False
+    pattern = re.compile(r"^/[0-9A-Za-z]{2}/[0-9A-Za-z]{2}/poster-%s-v\d+\.webp$" % re.escape(guid))
+    if not pattern.match(relative):
+        return False
+    entry = _versions().get(guid)
+    return isinstance(entry, dict) and entry.get("rel") == relative
+```
+
+## `javsp_web/fnos_bridge/runner.py`
+
+```diff
+@@ imports
+ from . import nfo as nfo_parser
++from . import pins
+ from . import state as sync_state
+@@ sync_artwork, after the stored stamp is read
+         stored = previous.get(kind)
+         stored = stored if isinstance(stored, dict) else {}
++        pinned_rel = str(stored.get("rel") or "") if kind == "poster" else ""
++        if kind == "poster" and pins.pinned(item_guid, pinned_rel):
++            relative = pinned_rel
+         target_marker = _artwork_target_marker(settings.trim_img_dir, relative)
+```
+
+取舍：沿用版本路径后，海报源内容再次变化时写入器会重写同一个版本文件（URL 不变），
+需要用户再点一次「强刷飞牛海报」换 URL。若希望写入器自动递增版本，应把
+`refresh._versioned_relative` 与版本登记抽到共享模块，由写入器在内容变化时调用；
+这属于 166-B 写链的职责，本次不改。

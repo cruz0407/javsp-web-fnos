@@ -95,3 +95,6 @@
   .fnos-footer .actions { display: grid; grid-template-columns: minmax(0, 1fr); }
   .fnos-footer .button { width: 100%; }
 }
+
+.fnos-poster-refresh { display: grid; gap: 8px; min-width: 0; }
+.fnos-poster-refresh h3 { margin: 0; color: #e8dedc; font-size: 14px; font-weight: 700; }
