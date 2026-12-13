@@ -87,6 +87,15 @@ class ManualAcceptanceFixtureTests(unittest.TestCase):
         with self.assertRaises(discovery.SourceError):
             discovery.parse_ranking_page('javdb', 'monthly', first.text)
 
+    def test_film_fixture_matches_the_crawler_extractor(self):
+        page = requests.get(self.base + '/__verify/plain/SHKD-916', timeout=5)
+        self.assertEqual(page.status_code, 200)
+        match = __import__('re').search(
+            r'<div id="accept-plot" data-code="([^"]+)">([^<]+)</div>', page.text)
+        self.assertIsNotNone(match, 'the acceptance crawler regex must match its own fixture')
+        self.assertEqual(match.group(1), 'SHKD-916')
+        self.assertIn('同步简介', match.group(2))
+
     def test_discovery_api_offers_the_verification_entry(self):
         response = self.session.get(self.base + '/api/discovery/rankings',
                                     params={'source': 'javdb', 'period': 'monthly'}, timeout=10)

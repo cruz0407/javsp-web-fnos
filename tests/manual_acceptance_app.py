@@ -56,7 +56,7 @@ BOARD = """<!doctype html><html><head><meta charset="utf-8"><title>恢复后的�
 
 FILM = """<!doctype html><html><head><meta charset="utf-8"><title>影片资料</title></head>
 <body style="margin:0;background:{color};color:#fff;font:20px/1.5 system-ui">
-<div id="accept-plot" data-code="{code}" data-title="同片资料">隔离验收简介：{code} 的同步简介。</div>
+<div id="accept-plot" data-code="{code}">隔离验收简介：{code} 的同步简介。</div>
 </body></html>"""
 
 TONE = {'SHKD': '#12233f', 'ABCD': '#123f22', 'WRNG': '#3f2a12'}
