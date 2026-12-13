@@ -1,13 +1,11 @@
 """Read local film ownership from the existing durable catalog."""
-import collections
 from dataclasses import dataclass
 import hashlib
 import json
 import os
 from pathlib import Path
-import threading
 
-from . import media_index, storage, task_store
+from . import storage, task_store
 from .scrape_status import VIDEO_EXTENSIONS, internal_media_path, movie_file_key
 
 IMAGE_SUFFIXES = {'.jpg', '.jpeg', '.png', '.webp'}
@@ -47,27 +45,45 @@ class Film:
         root = video.parent
         if root == root.parent:
             return {}
-        siblings = list(root.iterdir())
-        names = {movie_file_key(path) for path in siblings if path.suffix.lower() in VIDEO_EXTENSIONS and path.is_file()}
-        isolated = names == {movie_file_key(video)}
-        stems = {video.stem.casefold(), movie_file_key(video)}
+        # One directory listing with cached entry state instead of a stat per sibling.
+        try:
+            with os.scandir(root) as listing:
+                entries = list(listing)
+        except OSError:
+            return {}
+        videos = {movie_file_key(entry.name) for entry in entries
+                  if _suffix(entry.name) in VIDEO_EXTENSIONS and entry.is_file()}
+        isolated = videos == {movie_file_key(video)}
+        stems = {_stem(video.name), movie_file_key(video)}
         named = {f'{stem}-{tag}': kind for stem in stems
                  for tag, kind in (('poster', 'cover'), ('cover', 'cover'), ('fanart', 'fanart'), ('thumb', 'fanart'))}
         generic = {'poster': 'cover', 'cover': 'cover', 'fanart': 'fanart', 'thumb': 'fanart'} if isolated else {}
         paths = {}
-        for path in siblings:
-            kind = named.get(path.stem.casefold()) or generic.get(path.stem.casefold())
-            if kind and kind not in self.overrides and local_artwork(path, root):
-                paths[path] = kind
+        local = set()
+        for entry in entries:
+            if not entry.is_file() or entry.is_symlink() or _suffix(entry.name) not in IMAGE_SUFFIXES:
+                continue
+            local.add(entry.name)
+            stem = _stem(entry.name)
+            kind = named.get(stem) or generic.get(stem)
+            if kind and kind not in self.overrides:
+                paths[Path(entry.path)] = kind
         for kind, path in self.explicit:
-            if (isolated or named.get(path.stem.casefold()) == kind) and local_artwork(path, root):
+            if not (isolated or named.get(_stem(path.name)) == kind):
+                continue
+            if path.parent == root:
+                if path.name in local:
+                    paths[path] = kind
+            elif local_artwork(path, root):
                 paths[path] = kind
         if 'fanart' not in self.overrides and isolated:
             gallery = root / 'extrafanart'
             if not gallery.is_symlink() and gallery.is_dir():
-                for path in gallery.iterdir():
-                    if local_artwork(path, root):
-                        paths[path] = 'fanart'
+                with os.scandir(gallery) as listing:
+                    for entry in listing:
+                        if (entry.is_file() and not entry.is_symlink()
+                                and _suffix(entry.name) in IMAGE_SUFFIXES):
+                            paths[Path(entry.path)] = 'fanart'
         if 'cover' not in self.overrides and self.id and Path(self.id).name == self.id:
             covers = storage.DATA_DIR / 'task-covers'
             fallback = covers / (self.id + '.jpg')
@@ -76,36 +92,21 @@ class Film:
         return paths
 
 
+def _suffix(name):
+    """Path.suffix for one directory entry name, without building a Path."""
+    index = name.rfind('.')
+    return name[index:].lower() if index > 0 else ''
+
+
+def _stem(name):
+    index = name.rfind('.')
+    return (name[:index] if index > 0 else name).casefold()
+
+
 def local_artwork(path, root):
     return (path.suffix.lower() in IMAGE_SUFFIXES and not path.is_symlink()
             and (path.parent == root or (path.parent.parent == root and path.parent.name.casefold() == 'extrafanart'
                                          and not path.parent.is_symlink())) and path.is_file())
-
-
-_artwork_cache: "collections.OrderedDict[tuple, tuple[int, dict]]" = collections.OrderedDict()
-_artwork_lock = threading.Lock()
-_ARTWORK_LIMIT = 256
-
-
-def artwork_for(film, video):
-    """Artwork mapping for one video; adding, removing or renaming a file changes the directory mtime."""
-    video = Path(video)
-    key = (film.id, film.revision, media_index.key(video))
-    try:
-        directory_mtime = os.stat(video.parent).st_mtime_ns
-    except OSError:
-        return film.artwork(video)
-    with _artwork_lock:
-        cached = _artwork_cache.get(key)
-        if cached is not None and cached[0] == directory_mtime:
-            _artwork_cache.move_to_end(key)
-            return cached[1]
-    mapping = film.artwork(video)
-    with _artwork_lock:
-        _artwork_cache[key] = (directory_mtime, mapping)
-        while len(_artwork_cache) > _ARTWORK_LIMIT:
-            _artwork_cache.popitem(last=False)
-    return mapping
 
 
 def films():
@@ -124,3 +125,17 @@ def film_by_id(film_id):
     with task_store.connection() as db:
         row = db.execute('SELECT id,summary,payload FROM library_films WHERE id=?', (film_id,)).fetchone()
     return Film.from_row(row) if row else None
+
+
+def films_by_ids(film_ids):
+    """Several catalog films over one connection; a search checks up to 60 at once."""
+    ids = list(dict.fromkeys(film_ids))
+    found = {}
+    for start in range(0, len(ids), 500):
+        chunk = ids[start:start + 500]
+        with task_store.connection() as db:
+            rows = db.execute('SELECT id,summary,payload FROM library_films WHERE id IN ('
+                              + ','.join('?' * len(chunk)) + ')', chunk).fetchall()
+        for row in rows:
+            found[row[0]] = Film.from_row(row)
+    return found
