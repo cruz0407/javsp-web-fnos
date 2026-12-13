@@ -25,6 +25,33 @@
 
 未采用（F6）。路径继续按 item guid 复用，靠 entries 里的内容哈希与目标标记判定是否需要重写；把内容哈希写进文件名需要旧文件清理与影片/目录行同时换引用，且飞牛按路径缓存的假设本机无法验证。等真实飞牛环境确认后再定。
 
+## 状态查询只读化（23:32–23:35 的 18 批重复写）
+
+根因（A 实测）：`GET /api/fnos-bridge/status` 每次调用都执行 `manager.start()` →
+`sync_state.recover_interrupted()`，把当时仍在运行的批次改成 `interrupted`，并安排 5 秒后
+`mode=resume`。前端 1 秒轮询，3 分 36 秒内跑出 18 批（1 full + 17 resume），每批 89 个候选、
+1602 次 `handle_nfo`、3204 个目标 WebP 写，队列始终 0。
+
+修复：
+
+- 状态端点只调用 `manager.status()`，不再 `start/recover/入队`。
+- `BridgeManager.start()` 加进程级一次性门槛（`_started` + `_start_lock`）：只有本进程第一次启动
+  （`server.py` 导入时）执行 `recover_interrupted`；run/config 端点的重复启动只保活调度线程。
+- `_state_stats` 在状态库不存在时直接返回零值，轮询不再创建或写 `fnos_sync_state.db`。
+- 恢复仍是一次性的进程启动动作；`_resume_due` 只排一次，重复启动不重排恢复时间。
+
+复现（`_status_poll_repro.py` 同一脚本分别在 HEAD 与工作区执行，先种一个 `running` 批次）：
+
+| 版本 | 100 次轮询后批次状态 | resume_pending | 到期后的 resume 启动 |
+|---|---|---|---|
+| HEAD（每轮 start） | `interrupted` | True | 1 次 `mode=resume, scope=full` |
+| 本分支 | `running` | False | 0 |
+
+生产环境的 18 批即每 5 秒窗口把仍在跑的批次判为中断并续跑一次，3.6 分钟累计 17 次；修复后同一批不再
+被轮询打断。`tests/test_fnos_writes_164b.py::StatusPollingTests` 锁定：100 次 GET 零批次、零 resume、
+不建状态库；真实 interrupted 只恢复一次（`recover_interrupted` 调用 1 次、批次行数不变）；
+5 标签 × 20 并发轮询与 8 线程并发启动均不产生重复批次。
+
 ## 验证
 
 ```bash
@@ -35,13 +62,21 @@ python -m pytest -q tests/test_fnos_bridge.py tests/test_fnos_incremental.py \
   -p no:cacheprovider
 # 89 passed
 python -m pytest -q tests/test_fnos_writes_164b.py -p no:cacheprovider
-# 10 passed
+# 13 passed（含 StatusPollingTests 3 项）
+python -m pytest -q tests/test_fnos_poster_refresh.py tests/test_fnos_bridge_api.py \
+  tests/test_fnos_writes_164b.py -p no:cacheprovider
+# 35 passed
 ```
 
-上述 7 个文件合计 111 passed；其余飞牛测试（`test_fnos_bridge_api.py`、`test_fnos_database_delete.py`、`test_fnos_path_io.py`、`test_fnos_video_match.py`）47 passed。
+上述 7 个文件合计 114 passed；其余飞牛测试（`test_fnos_bridge_api.py`、`test_fnos_database_delete.py`、
+`test_fnos_path_io.py`、`test_fnos_video_match.py`）47 passed。全部飞牛测试文件合计 161 passed。
+一次性连跑 11 个飞牛文件时出现过 1 次 Windows 临时目录清理 `WinError 145`（发生在与本次改动无关的
+既有用例收尾，重跑全绿），未再复现。
 
 ## 未验证
 
 - 未连接真实 NAS/飞牛影视库；飞牛客户端/服务端缩略图缓存（F6）未验证。
 - 未覆盖多影片目录、fanart 单独同尺寸替换、fnOS 重建条目后的缓存路径。
 - 定时同步与真实 30 秒合并窗口只由单元测试替身覆盖。
+- 未在真实浏览器里持续轮询 3 分钟验证；100 次轮询与并发轮询由进程内 TestClient 覆盖。
+- `_status_poll_repro.py` 为一次性对照脚本，未提交。
