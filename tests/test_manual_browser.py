@@ -45,6 +45,14 @@ class ManualBrowserTests(unittest.TestCase):
         self.assertEqual(len(self.drivers),2)
         self.assertTrue(self.drivers[0].closed)
 
+    def test_different_cookie_accounts_never_share_a_browser(self):
+        self.manager.fetch(self.token,'https://site.test/',2,{'session':'account-a'},'')
+        self.manager.fetch(self.token,'https://site.test/',2,{'session':'account-b'},'')
+        self.assertEqual(len(self.drivers),2)
+        self.assertTrue(self.drivers[0].closed)
+        self.assertEqual(self.drivers[0].cookies[0]['value'],'account-a')
+        self.assertEqual(self.drivers[1].cookies[0]['value'],'account-b')
+
     def test_revoked_token_cannot_request_new_browser(self):
         self.manager.close_scope('test')
         with self.assertRaisesRegex(ValueError,'任务|令牌'):
@@ -190,7 +198,11 @@ class ManualBrowserTests(unittest.TestCase):
     def test_different_tasks_never_share_browser(self):
         other=self.manager.register_scope('other-task')
         self.addCleanup(self.manager.close_scope,'other-task')
-        self.manager.driver_factory=lambda proxy:self._challenge_driver(proxy)
+        def create(proxy):
+            driver=Driver();self.drivers.append(driver)
+            if len(self.drivers)==1:driver.page_source='<html><title>Just a moment...</title>cloudflare</html>'
+            return driver
+        self.manager.driver_factory=create
         first=threading.Thread(target=lambda:self._quiet_fetch(self.token))
         first.start()
         try:
@@ -208,11 +220,11 @@ class ManualBrowserTests(unittest.TestCase):
             self.assertTrue(self.manager.browser_active(waiting['id']))
             self.assertFalse(any(self.manager.browser_active(s['id']) for s in self.manager.status() if s['scope']=='other-task'))
             self.manager.cancel(waiting['id'])
-            first.join(5)
+            first.join(5);second.join(5)
             self.assertEqual(errors,[])
             self.assertEqual(len(self.drivers),2)
             self.assertTrue(self.drivers[0].closed)
-            second.join(5)
+            self.assertFalse(self.drivers[1].closed)
         finally:
             self.manager.close_scope('test');self.manager.close_scope('other-task');first.join(5)
 
@@ -316,7 +328,7 @@ class DesktopHubTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(.01)
     def _start(self,ws,allowed):
         from javsp_web.vnc_proxy import forward_vnc
-        return asyncio.create_task(forward_vnc(ws,allowed,ws.name,hub=self.hub))
+        return asyncio.create_task(forward_vnc(ws,allowed,ws.name,desktop_hub=self.hub))
 
     async def test_reconnect_and_session_switch_close_previous_stream_before_connecting(self):
         with patch('javsp_web.vnc_proxy.asyncio.open_connection',side_effect=self._open):
@@ -331,6 +343,17 @@ class DesktopHubTests(unittest.IsolatedAsyncioTestCase):
             self.gate.set();await asyncio.wait_for(second_task,2)
             self.assertIsNone(self.hub.current)
             self.assertTrue(self.writers[0].closed)
+
+    async def test_same_session_reconnect_replaces_previous_viewer(self):
+        with patch('javsp_web.vnc_proxy.asyncio.open_connection',side_effect=self._open):
+            first=_FakeWebSocket('A',self.events);first_task=self._start(first,lambda:True)
+            await self._until(lambda:first.accepted)
+            second=_FakeWebSocket('A',self.events);second_task=self._start(second,lambda:True)
+            await self._until(lambda:second.accepted)
+            self.assertTrue(first.closed)
+            await asyncio.wait_for(first_task,2)
+            self.gate.set();await asyncio.wait_for(second_task,2)
+            self.assertIsNone(self.hub.current)
 
     async def test_revoke_and_permission_loss_close_stream_with_vnc_socket(self):
         state={'ok':True}
