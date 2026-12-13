@@ -1,6 +1,9 @@
+# Build context: only what a stage copies is worth uploading. Docs, tests and
+# tooling stay on the host; the README/Wiki images alone were 130 MB of context.
 .git
-__pycache__
-*.pyc
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
 data
 video
 dist
@@ -8,6 +11,26 @@ build
 tmp
 comments-service
 debug.log
-*.spec
+**/*.spec
 frontend/node_modules
 javsp_web/web/assets/next
+
+docs
+tests
+examples
+.github
+.openhands-workflow
+
+# vendor/JavSP ships the crawler code and data directories the runtime imports
+# (config.yml, data/genre_*.csv, data/actress_alias.json, image/sub_mark.png,
+# image/unc_mark.png). Upstream packaging leftovers, the upstream test suite and
+# the 10.8 MB README-only SVG never reach the image.
+vendor/JavSP/.github
+vendor/JavSP/docker
+vendor/JavSP/unittest
+vendor/JavSP/tools
+vendor/JavSP/poetry.lock
+vendor/JavSP/pyproject.toml
+vendor/JavSP/setup.py
+vendor/JavSP/CHANGELOG.md
+vendor/JavSP/image/JavSP.svg
