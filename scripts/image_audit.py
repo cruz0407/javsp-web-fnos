@@ -210,10 +210,8 @@ def oci_layers(target: str, workdir: Path) -> dict:
     for position, layer in enumerate(layers):
         if position < len(history):
             layer['created_by'] = (history[position].get('created_by') or '')[:400]
-            layer['uncompressed_bytes'] = history[position].get('size') or 0
     return {
         'manifest_layers': len(layers),
-        'uncompressed_total': sum(layer.get('uncompressed_bytes', 0) for layer in layers),
         'compressed_total': sum(layer['compressed_bytes'] for layer in layers) + config_bytes,
         'config_bytes': config_bytes,
         'layers': layers,
@@ -341,7 +339,6 @@ def measure(target: str, label: str) -> dict:
         oci = oci_layers(target, Path(tmp))
     result['sizes'] = {
         'store_bytes': inspect['Size'],
-        'uncompressed_bytes': oci.get('uncompressed_total'),
         'compressed_bytes': oci.get('compressed_total'),
     }
     result['oci'] = oci
@@ -388,8 +385,6 @@ def summary(result: dict) -> None:
     print()
     print(f"target={result['target']} label={result['label']} commit={result['commit'][:12]}")
     print(f"  local store         {sizes['store_bytes'] / 1e6:8.1f} MB  ({result['image']['layer_count']} layers)")
-    if sizes.get('uncompressed_bytes'):
-        print(f"  uncompressed layers {sizes['uncompressed_bytes'] / 1e6:8.1f} MB")
     if sizes.get('compressed_bytes'):
         print(f"  compressed OCI      {sizes['compressed_bytes'] / 1e6:8.1f} MB")
     if sizes.get('installed_bytes'):

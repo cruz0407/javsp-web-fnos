@@ -33,7 +33,7 @@ def pct(before, after) -> str:
 
 def sizes_table(baseline: dict, candidate: dict, optional: dict | None) -> None:
     rows = [('compressed OCI', 'compressed_bytes'), ('local store', 'store_bytes'),
-            ('uncompressed layers', 'uncompressed_bytes'), ('installed files', 'installed_bytes')]
+            ('installed files', 'installed_bytes')]
     print('| metric | baseline | candidate | delta |')
     print('| --- | --- | --- | --- |')
     for label, key in rows:
@@ -57,12 +57,11 @@ def sizes_table(baseline: dict, candidate: dict, optional: dict | None) -> None:
 
 
 def layer_table(candidate: dict) -> None:
-    print('| # | compressed | uncompressed | layer |')
-    print('| --- | --- | --- | --- |')
+    print('| # | compressed | layer |')
+    print('| --- | --- | --- |')
     for index, layer in enumerate(candidate.get('oci', {}).get('layers', [])):
         created = (layer.get('created_by') or '').replace('|', '\\|')
-        uncompressed = f"{layer.get('uncompressed_bytes', 0) / 1e6:.1f} MB"
-        print(f"| {index} | {layer['compressed_bytes'] / 1e6:.2f} MB | {uncompressed} | `{created[:140]}` |")
+        print(f"| {index} | {layer['compressed_bytes'] / 1e6:.2f} MB | `{created[:140]}` |")
 
 
 def shared_layers(baseline: dict, candidate: dict, optional: dict | None) -> None:

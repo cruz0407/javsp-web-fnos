@@ -4,10 +4,14 @@ name: Docker image audit (fnos bridge, route F)
 # builds the image, exports the OCI layout for exact compressed layer sizes, probes
 # the running image, and rebuilds after a source-only edit. Nothing is pushed to a
 # registry and no release tag is touched.
+#
+# perf/nasv2-F-image measures the candidate Dockerfile; audit/nasv2-F-baseline is a
+# scratch branch carrying only this tooling on top of the base commit, so the
+# baseline numbers are produced by the same script as the candidate.
 
 on:
   push:
-    branches: [perf/nasv2-F-image]
+    branches: [perf/nasv2-F-image, audit/nasv2-F-baseline]
     paths:
       - Dockerfile
       - .dockerignore
