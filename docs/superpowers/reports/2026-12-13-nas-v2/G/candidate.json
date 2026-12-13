@@ -1,0 +1,51 @@
+{
+  "route": "G",
+  "label": "candidate",
+  "branch": "perf/nasv2-G-idle",
+  "environment": {
+    "kind": "static verification only",
+    "isolated_run": false,
+    "reason": "the workstation has no container runtime (docker missing, WSL not installed); the candidate image was not built or run here",
+    "plan_required_command": "python bench_desktop_idle.py --label candidate --samples 5 --interval 15 --open-desktop --json candidate-idle.json"
+  },
+  "processes_idle_expected": {
+    "Xvfb": {"present": true, "rss_bytes": null, "note": "unchanged binary and argv; resident for headed Chromium (JAVSP_GOOGLE_BROWSER_VNC=1)"},
+    "x11vnc": {"present": false, "rss_bytes": null, "note": "starts only on a desktop websocket request; baseline measured 17215488 B resident"}
+  },
+  "desktop_totals_expected": {
+    "rss_bytes_saved_while_no_viewer": 17215488,
+    "rss_mib_saved_while_no_viewer": 16.42,
+    "cpu_percent_idle_delta": 0.0,
+    "note": "expectation derived from the baseline measurement; not observed on a candidate runtime"
+  },
+  "first_desktop_open": {
+    "measured_ms": null,
+    "bound": "ensure_vnc waits at most start_timeout=8 s for the RFB port; x11vnc is spawned only after the X socket exists"
+  },
+  "behaviour": {
+    "single_owner": "python -m javsp_web.browser_manager --desktop-supervisor, guarded by an flock on /tmp/javsp-xdesktop.sock.lock",
+    "xvfb_lifecycle": "kept alive for the container, restarted within one 2 s supervision tick when it exits",
+    "x11vnc_lifecycle": "started once per first concurrent request, stopped 600 s after the last established viewer is gone",
+    "stale_lock_policy": "an X lock is removed only when its recorded pid is not running; a live owner is adopted and no second Xvfb is started",
+    "failure_cleanup": "a failed x11vnc or Xvfb start terminates the child it spawned; SIGTERM stops both children and removes the control socket",
+    "control_channel": "AF_UNIX /tmp/javsp-xdesktop.sock, same container; no TCP listener, no new exposed port",
+    "vnc_binding": "x11vnc keeps -localhost and -rfbport ${JAVSP_GOOGLE_VNC_PORT:-5900}"
+  },
+  "verified_tests": {
+    "command": "python -m pytest -q tests/test_idle_desktop.py tests/test_manual_browser.py tests/test_manual_browser_api.py tests/test_auth_sessions.py tests/test_entry_tls.py tests/test_flaresolverr_api.py",
+    "result": "63 passed, 4 skipped",
+    "baseline_red": "14 failed, 1 passed, 2 skipped against a3948432 (raw/red-baseline.txt)",
+    "skipped": "control-socket and forward-ordering tests need AF_UNIX, which this Windows Python lacks; they run on the Linux test job"
+  },
+  "risks": [
+    "on-demand x11vnc is an observable latency change for an administrator opening the remote desktop (bounded by start_timeout)",
+    "x11vnc start failure is reported to the viewer as a closed websocket (1011), the same surface as before",
+    "adopting a foreign VNC server on 5900 means it is never stopped by the supervisor"
+  ],
+  "unmeasured": [
+    "candidate RSS/PSS and idle CPU in an isolated container",
+    "first desktop open latency",
+    "real noVNC page behaviour (the frontend has no remote-desktop entry point in this tree)"
+  ],
+  "rollback_commit": "a39484325a7ad2dd65b9e63481904b411d3de157"
+}
