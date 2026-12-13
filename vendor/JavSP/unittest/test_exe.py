@@ -33,6 +33,9 @@ def _latest_mtime(path: Path) -> float:
         return path.stat().st_mtime
     latest = 0.0
     for item in path.rglob('*'):
+        # Importing/testing rewrites these caches; they must not force a rebuild.
+        if item.suffix == '.pyc' or {'__pycache__', '.pytest_cache'} & set(item.parts):
+            continue
         try:
             latest = max(latest, item.stat().st_mtime)
         except OSError:
