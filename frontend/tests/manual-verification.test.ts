@@ -53,9 +53,21 @@ void test('disabled presets point at the settings location without rewriting it'
 });
 
 void test('unsupported paths state their limit instead of offering a button', () => {
-  for (const task_type of ['copy', 'preview', 'scan', 'gap', 'artwork_repair']) {
+  for (const task_type of ['preview', 'scan', 'gap', 'artwork_repair']) {
     const notice = verificationNotice({ task_type, manual_verification: { supported: false, reason: `${task_type} 不支持`, enabled: false, timeout: 180 } });
     assert.equal(notice?.text, `${task_type} 不支持`);
+  }
+});
+
+void test('plot copy and single-source tests expose the same task entry contract', () => {
+  for (const task_type of ['copy', 'crawler_test']) {
+    assert.equal(verificationNotice({ task_type, manual_verification: { supported: true, enabled: true, timeout: 180 } }), null);
+    const disabled = verificationNotice({
+      task_type,
+      manual_verification: { supported: true, enabled: false, timeout: 180, hint: '设置 → 预设 → 网络：开启“允许人工接管站点验证”。' },
+    });
+    assert.equal(disabled?.tone, 'info');
+    assert.match(disabled!.text, /设置 → 预设 → 网络/);
   }
 });
 

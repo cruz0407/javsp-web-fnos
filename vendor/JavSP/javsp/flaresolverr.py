@@ -1,4 +1,6 @@
 """Optional browser fallback for explicit Cloudflare challenges on HTML GETs."""
+import contextlib
+import contextvars
 import logging
 import os
 import re
@@ -15,6 +17,32 @@ DEFAULT_URL = 'http://flaresolverr:8191/v1'
 MAX_WAIT_SECONDS = 60
 SERVICE_OVERHEAD_SECONDS = 15
 _manual_state = threading.local()
+# In-process callers (plot copy, discovery) must pass their own task capability
+# instead of writing os.environ, which would leak one task's token to another.
+_manual_capability = contextvars.ContextVar('javsp_manual_browser', default=None)
+
+
+def manual_capability():
+    """The task-scoped capability for this call, else the worker's environment."""
+    override = _manual_capability.get()
+    if override is not None:
+        return override
+    return {'url': os.environ.get('JAVSP_MANUAL_BROWSER_URL', ''),
+            'token': os.environ.get('JAVSP_MANUAL_BROWSER_TOKEN', '')}
+
+
+@contextlib.contextmanager
+def use_manual_browser(environment):
+    """Scope one registered token to this thread's crawler call; no global state."""
+    value = None
+    if environment:
+        value = {'url': str(environment.get('JAVSP_MANUAL_BROWSER_URL') or ''),
+                 'token': str(environment.get('JAVSP_MANUAL_BROWSER_TOKEN') or '')}
+    token = _manual_capability.set(value)
+    try:
+        yield
+    finally:
+        _manual_capability.reset(token)
 
 
 def service_url(value):
@@ -158,8 +186,9 @@ def fallback(response, url, network, cookies):
 
 
 def manual_solve(url, network, cookies):
-    endpoint = os.environ.get('JAVSP_MANUAL_BROWSER_URL', '')
-    token = os.environ.get('JAVSP_MANUAL_BROWSER_TOKEN', '')
+    capability = manual_capability()
+    endpoint = capability['url']
+    token = capability['token']
     parsed = urlsplit(endpoint)
     if (not token or parsed.scheme not in ('http', 'https') or parsed.hostname != '127.0.0.1'
             or parsed.path != '/api/manual-browser/internal/fetch'):
@@ -210,7 +239,7 @@ def manual_budget(network, base):
 
 def manual_page(url, network, cookies):
     """After handoff, read subsequent pages in this crawler's same browser."""
-    key = (os.environ.get('JAVSP_MANUAL_BROWSER_TOKEN'), urlsplit(url).hostname)
+    key = (manual_capability()['token'], urlsplit(url).hostname)
     if getattr(network, 'manual_browser_enabled', False) is True and getattr(_manual_state, 'verified', None) == key:
         return manual_solve(url, network, cookies)
     return None

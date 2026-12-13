@@ -34,16 +34,24 @@ class SupportTests(unittest.TestCase):
         self.assertTrue(legacy['supported'], 'tasks without a task_type are scrape tasks')
 
     def test_unsupported_kinds_state_their_limit(self):
-        for kind in ('copy', 'preview', 'scan', 'gap', 'artwork_repair', 'unexpected'):
+        for kind in ('preview', 'scan', 'gap', 'artwork_repair', 'unexpected'):
             result = state.describe({'id': kind, 'task_type': kind})
             self.assertFalse(result['supported'], kind)
             self.assertTrue(result['reason'], kind)
             self.assertNotIn('http', result['reason'].lower(), 'the reason names no site or URL')
 
-    def test_copy_tasks_name_the_supported_alternative(self):
-        reason = state.describe({'task_type': 'copy'})['reason']
-        self.assertIn('普通刮削', reason)
-        self.assertIn('单源测试', reason)
+    def test_copy_and_single_source_test_own_a_task_scope(self):
+        for kind in ('copy', 'crawler_test'):
+            result = state.describe({'id': kind, 'task_type': kind})
+            self.assertTrue(result['supported'], kind)
+            self.assertEqual(result['reason'], '', kind)
+
+    def test_gap_children_stay_supported_while_the_batch_does_not(self):
+        child = state.describe({'id': 'child', 'task_type': 'scrape', 'gap_batch': 'batch'})
+        self.assertTrue(child['supported'], '智能补漏只创建刮削子任务，子任务各自等待验证')
+        batch = state.describe({'id': 'batch', 'task_type': 'gap', 'gap_plan': {}})
+        self.assertFalse(batch['supported'])
+        self.assertIn('子任务', batch['reason'])
 
 
 class NetworkOptionTests(unittest.TestCase):
@@ -101,11 +109,20 @@ class TaskDetailTests(unittest.TestCase):
         self.assertEqual(detail['manual_verification'],
                          {'supported': True, 'reason': '', 'enabled': True, 'timeout': 45, 'hint': ''})
 
-    def test_detail_marks_plot_copy_tasks_unsupported(self):
-        task_store.upsert(self.item('copy-a', status='running', task_type='copy'))
+    def test_detail_marks_plot_copy_tasks_supported(self):
+        task_store.upsert(self.item('copy-a', status='running', task_type='copy',
+                                     network={'manual_browser_enabled': True, 'manual_browser_timeout': 45}))
         detail = tasks.get_task('copy-a')
-        self.assertFalse(detail['manual_verification']['supported'])
-        self.assertIn('单源测试', detail['manual_verification']['reason'])
+        self.assertEqual(detail['manual_verification'],
+                         {'supported': True, 'reason': '', 'enabled': True, 'timeout': 45, 'hint': ''})
+
+    def test_detail_marks_single_source_tests_supported(self):
+        task_store.upsert(self.item('crawler-test-a', status='running', task_type='crawler_test',
+                                     network={'manual_browser_enabled': False}))
+        detail = tasks.get_task('crawler-test-a')
+        self.assertTrue(detail['manual_verification']['supported'])
+        self.assertFalse(detail['manual_verification']['enabled'])
+        self.assertIn('设置 → 预设 → 网络', detail['manual_verification']['hint'])
 
 
 class SecondSourceTests(test_core_crawler_deadline.CrawlerDeadlineTests):

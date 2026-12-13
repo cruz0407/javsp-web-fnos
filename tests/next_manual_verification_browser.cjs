@@ -150,13 +150,44 @@ async function main() {
       await context.close();
     }
 
-    // Plot copy tasks are outside the supported matrix and say so.
+    // Plot copy tasks own the same task-scoped entry.
     {
       const { context, page } = await open({
         browser,
-        task: taskPayload({ task_type: 'copy', linked_film_status: 'available', manual_verification: { supported: false, reason: '补简介在 Web 进程内直接请求来源，没有独立的人工验证任务令牌；请改用普通刮削或单源测试处理站点验证。', enabled: false, timeout: 180, hint: '' } }),
+        task: taskPayload({ task_type: 'copy', linked_film_status: 'available', manual_verification: { supported: true, enabled: true, timeout: 45, hint: '' } }),
+        sessions: [{ id: 'sess-copy', scope: taskId, expires_at: Math.floor(Date.now() / 1000) + 60 }],
       });
-      await page.locator('section[aria-label="人工验证"]').getByText('没有独立的人工验证任务令牌').waitFor();
+      const panel = page.locator('section[aria-label="人工验证"]');
+      await panel.getByText('等待人工验证').waitFor();
+      assert.equal(await panel.getByRole('button', { name: '打开验证窗口' }).count(), 1);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.locator('section[aria-label="人工验证"]').getByText('等待人工验证').waitFor();
+      await context.close();
+    }
+
+    // Single-source test tasks expose the entry and recover after a refresh.
+    {
+      const { context, page, state } = await open({
+        browser,
+        task: taskPayload({ task_type: 'crawler_test', name: '单源测试：javdbfix', manual_verification: { supported: true, enabled: true, timeout: 60, hint: '' } }),
+        sessions: [{ id: 'sess-test', scope: taskId, expires_at: Math.floor(Date.now() / 1000) + 60 }],
+      });
+      const panel = page.locator('section[aria-label="人工验证"]');
+      await panel.getByText('等待人工验证').waitFor();
+      assert.equal(await panel.getByRole('button', { name: '打开验证窗口' }).count(), 1);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.locator('section[aria-label="人工验证"]').getByText('等待人工验证').waitFor();
+      assert.ok(state.sessionReads >= 2, 'a refresh recovers the test task session too');
+      await context.close();
+    }
+
+    // Local-only tasks still state why there is no entry.
+    {
+      const { context, page } = await open({
+        browser,
+        task: taskPayload({ task_type: 'artwork_repair', manual_verification: { supported: false, reason: '补图任务不读取影片详情页，不需要人工验证。', enabled: false, timeout: 180, hint: '' } }),
+      });
+      await page.locator('section[aria-label="人工验证"]').getByText('不需要人工验证').waitFor();
       assert.equal(await page.getByRole('button', { name: '打开验证窗口' }).count(), 0);
       await context.close();
     }

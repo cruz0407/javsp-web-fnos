@@ -16,14 +16,15 @@ MIN_TIMEOUT = 30
 MAX_TIMEOUT = 300
 SETTINGS_HINT = '设置 → 预设 → 网络：开启“允许人工接管站点验证”，并设置 30–300 秒等待时间。'
 
-# Task kinds that never call a source page in a worker with its own browser token.
+# Task kinds that never call a source page with their own browser capability.
 UNSUPPORTED = {
-    'copy': '补简介在 Web 进程内直接请求来源，没有独立的人工验证任务令牌；请改用普通刮削或单源测试处理站点验证。',
     'preview': '补预览只读取本地视频，不访问来源网站。',
     'scan': '扫描只读取本地目录；刮削子任务各自等待验证。',
     'gap': '智能补漏批次本身不联网；请打开需要验证的刮削子任务。',
     'artwork_repair': '补图任务不读取影片详情页，不需要人工验证。',
 }
+# Task kinds whose own browser scope is registered by the process that calls the source.
+SUPPORTED = {'scrape', 'copy', 'crawler_test'}
 
 
 def clamp_timeout(value) -> int:
@@ -66,7 +67,7 @@ def network_options(task: dict) -> dict:
 def describe(task: dict) -> dict:
     """Pure task view: support, opt-in and timeout; no session, token, URL or cookie."""
     kind = str(task.get('task_type') or 'scrape')
-    if kind == 'scrape':
+    if kind in SUPPORTED:
         supported, reason = True, ''
     else:
         supported, reason = False, UNSUPPORTED.get(kind) or '此任务类型不访问来源网站，无法接管站点验证。'
