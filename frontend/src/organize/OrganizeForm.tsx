@@ -3,11 +3,10 @@ import type { FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { FolderSearch, RefreshCw, Sparkles } from 'lucide-react';
 import { errorMessage, post, taskUrl } from '../api';
-import { client, useApi, useTask } from '../query';
+import { client, refreshRecords, useApi, useTask } from '../query';
 import type { Preset, ScanInput, ScanResult, ScanSubmission, Task } from '../types';
 import { Button, Facts, Failure, Modal, State } from '../ui';
 import { PathBrowser } from './PathBrowser';
-import { refreshRecords } from './TaskInspector';
 import { targetPreview } from '../features/scrape/model';
 
 const policyLabels: Record<string, string> = { never: '保留已有文件', always: '允许覆盖已有文件', larger: '体积更大时覆盖', newer: '修改时间更新时覆盖' };
