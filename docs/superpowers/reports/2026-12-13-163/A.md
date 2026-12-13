@@ -110,3 +110,79 @@ page_problem(url, html, probe) = ''
 git revert --no-edit 0cda6557 77fc8a34   # 先回实现再回测试
 # 或直接删除 fix/163-A-pageproblem；未合 main/latest，未部署
 ```
+
+## 追加：持续转圈 / 交互 / 停滞 / 连接异常（f101w）
+
+- 基线：`843e8f27`（本分支上一提交）
+- 实现与回归：`0f1dee5fe8` fix(browser): classify spinner loading, interaction, stall and connection errors
+- 只改：`javsp_web/browser_manager.py`、`tests/test_page_problem.py`、本报告。
+
+### 现象与只读证据
+
+目标 URL：`https://www.f101w.com/cn/vl_bestrated.php?mode=1&page=1`。本地 Chrome
+`158.0.8127.91` headless，单次 GET，不点击、不输入、不刷新、不读取任何凭据：
+
+| 观测项 | 结果 |
+|---|---|
+| navigation entries | 始终为 1（无重复导航/刷新） |
+| title / body | `Just a moment...` / `Performing security verification` |
+| 12 秒内 readyState | 始终 `complete`；正文与资源数在约 3 秒后稳定 |
+| challenge 资源 | `chl_page` JS 200、Turnstile `api.js` 200、challenge XHR 200 |
+| Turnstile iframe 资源 | `responseStatus=0`（跨域 opaque，不是 HTTP 错误） |
+| favicon | 403（与验证无关） |
+| 可操作控件 | 无：只有 `type=hidden` 的 turnstile response、Cloudflare/Privacy 两个页脚链接；`window.frames=0` |
+
+这些证据只支持“页面停在转圈且没有可操作控件”这一结论；**没有证据**表明存在资源/网络错误或反复导航，因此不能据此推断网络故障。
+
+### 分类规则
+
+`_PageWatch.observe` 只根据实时 `page_source`、`readyState`、正文/资源变化和可见控件分类：
+
+| 实时观测 | 分类 | 会话状态 / 桌面 |
+|---|---|---|
+| 页面正常（`page_problem` 为空） | 正常 | 直接返回 200 |
+| 登录路径、可见密码框 | 确需交互 | `waiting`，可用远程桌面 |
+| challenge + 可见 checkbox/button/select/可交互 captcha iframe | 确需交互 | `waiting`，可用远程桌面 |
+| challenge + `readyState` 未完成，或正文/资源仍在变化（12 秒内，硬上限 30 秒） | 自然加载 | `opening`，不弹窗、不自动占用桌面 |
+| challenge + 已完成 + 无可见控件 + 连续 12 秒无变化，或持续变化超过 30 秒 | 停滞 | 抛出明确错误并关闭浏览器/释放桌面 |
+| 空页面 + 已完成 + 连续 6 秒无内容 | 停滞 | 明确错误并释放桌面 |
+| `page_source`/`current_url` 连续 4 秒读取失败 | 连接异常 | 明确错误并释放桌面；短暂失败（人工点击导航）保留原 `waiting` 状态，不打断桌面 |
+| `driver.get` 非超时异常 | 连接异常 | 明确错误并释放桌面 |
+
+停滞文案包含实际主机名、“一直停在 Performing security verification / 没有可操作控件”，并提示“可重试或跳过该来源”。所有失败路径都走原有 `finally`：`_close_driver()`、注销会话、释放 operation 与桌面租约，其他来源可继续。
+
+未新增 `refresh`、点击、填表、验证码识别或任何自动解题逻辑；只读取渲染状态与页面 HTML。隐藏 `input`、`aria-hidden`、零尺寸、页脚链接和不可见 iframe 不计为可操作控件；跨域 iframe 只按可见性与 `src/title` 判定，不读取其内容。
+
+### 测试
+
+隔离 Chromium（本机 Chrome headless + `127.0.0.1` 临时服务）：
+
+- 持续转圈：12 秒窗口后报停滞，驱动关闭，`status()` 为空，operation 与桌面锁均可再次获取；
+- 转圈→正常：400ms 后替换为榜单，正常返回，不进入等待；
+- 转圈→交互：出现可见按钮后状态变为 `waiting` 且 `browser_active=true`，随后页面正常并返回榜单；
+- 超时与取消：均关闭驱动、释放桌面；
+- 真实 f101w 只读运行：状态时间线只有 `opening`（`browser_active=false`），最终返回上面的停滞文案，operation/桌面锁均已释放；浏览器启动与 `driver.get` 计入总耗时，约 35 秒（等待窗口本身 12 秒）。
+
+```text
+python -m pytest -q tests/test_page_problem.py
+26 passed, 26 subtests passed in 25.73s
+
+python -m pytest -q tests/test_page_problem.py tests/test_manual_browser.py \
+  tests/test_manual_browser_api.py tests/test_entry_tls.py \
+  tests/test_flaresolverr.py tests/test_discovery_verification.py
+99 passed, 38 subtests passed in 30.61s
+```
+
+### 未验证 / 取舍
+
+- 未在容器 noVNC/有头 Chromium 中人工点开或操作真实 Turnstile；本地证据只有 headless。真实站点也从未出现可操作控件。
+- 未验证跨域 captcha iframe 内部是否真的可操作；当前只把可见的 challenge/captcha/turnstile iframe 计为交互入口。
+- 前端未改：自然加载期间沿用既有 `opening` 状态（界面显示“正在打开浏览器”，不会出现 `waiting` 弹窗或桌面）；如需“正在加载验证页”文案，由 163-C 或后续前端提交处理。
+- 未端到端跑任务级“重试/跳过”按钮；发现页 `failed` 后已有“重新验证”，跳过即取消该会话/该来源继续，行为未改。
+- 30 秒硬上限从首次识别 challenge 开始计，不含浏览器启动和 `driver.get`；最小 30 秒人工超时的任务可能先收到“等待超时”，而非停滞文案。
+
+### 回退（本次追加）
+
+```bash
+git revert --no-edit 0f1dee5fe8
+```
