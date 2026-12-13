@@ -3,7 +3,9 @@
 - 仓库：`cruz0407/javsp-web-fnos`
 - 基线：`f3bc5c32928b65703bc36ac24060bb6ab5a98e67`（交叉候选）
 - 分支：`fix/tests162-integration`
-- 候选代码 SHA：`1af4a3c20def6bbcca2a13f79b4628a14fa1ba11`
+- 前序候选代码 SHA：`1af4a3c20def6bbcca2a13f79b4628a14fa1ba11`
+- 补验候选代码 SHA：`280916a10059d8e78a8ce6a630f2924992a91a75`
+- 补验同 SHA CI：run `49115528833`，success
 - 合并顺序：A → B → C → D
 - 未推 `main`、未更新 `latest`、未部署。
 
@@ -299,10 +301,17 @@ python -m pytest -q vendor/JavSP/unittest/test_crawlers.py --only javdb \
 
 - 补验前候选代码 SHA：`1af4a3c20def6bbcca2a13f79b4628a14fa1ba11`
 - 补验前 workflow run：`49107428296`（success）
-- 补验提交（javdb URL 修复 + 3 个夹具 + 离线回放）与同 SHA CI 结果：
-  见本节后续提交记录。
-- 分支：`fix/tests162-integration`
-- 未推 `main`/`latest`，未更新 `latest` 镜像，未部署。
+- 补验代码 SHA：`280916a10059d8e78a8ce6a630f2924992a91a75`
+  （javdb URL 修复 + 3 个恢复夹具 + 离线回放 + 本文档）
+- 补验 workflow run：`49115528833`
+  （`https://github.com/cruz0407/javsp-web-fnos/actions/runs/49115528833`）
+- 状态：**success**，`build` job 11m7s；构建、容器 smoke、Sakura Host API、
+  前端 typecheck/单测、`/next` 与旧入口、手工验证回归、真实桌面验收、
+  升级/回滚、兼容 API、源健康/爬虫版本/复制/封面检查全部通过。
+- `Push verified container` 与 `Compare last published image size` 在非默认分支
+  被跳过；`manual-accept` 容器只用于验收，未部署。
+- 分支：`fix/tests162-integration`；未推 `main`/`latest`，未部署。
+- CI 触发后补记 CI 结果的 docs 提交不改变被构建的代码 SHA。
 
 ## 9. 未验证 / 限制
 
