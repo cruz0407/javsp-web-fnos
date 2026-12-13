@@ -262,6 +262,15 @@ def make_app(port: int, data_dir: Path):
                 for record in discovery_api._ranking_verifications.values()]
         return JSONResponse(rows)
 
+    @router.get('/__accept/stacks')
+    def acceptance_stacks(_: dict = Depends(require_admin)):
+        import sys
+        import traceback
+        frames = {}
+        for thread_id, frame in sys._current_frames().items():
+            frames[str(thread_id)] = ''.join(traceback.format_stack(frame)[-8:])
+        return JSONResponse(frames)
+
     @router.get('/__accept/task/{task_id}')
     def acceptance_task(task_id: str, _: dict = Depends(require_admin)):
         record = storage.get_task_record(task_id, logs=True)

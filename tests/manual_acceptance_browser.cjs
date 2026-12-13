@@ -80,7 +80,9 @@ async function waitTerminal(page, id, timeout = 75_000) {
     }, `task ${id} terminal`, timeout);
   } catch (error) {
     const record = await taskRecord(page, id).catch(reason => ({ error: String(reason) }));
-    throw Error(`${error.message}: ${JSON.stringify(record).slice(0, 1000)}`);
+    const stacks = await page.request.get(`${base}/__accept/stacks`)
+      .then(response => response.json()).catch(reason => ({ error: String(reason) }));
+    throw Error(`${error.message}: ${JSON.stringify(record).slice(0, 600)} stacks: ${JSON.stringify(stacks).slice(0, 3000)}`);
   }
 }
 
