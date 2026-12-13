@@ -15,9 +15,12 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from PIL import Image
 
-from javsp_web import storage
+from javsp_web import fnos_bridge_api, storage
+from javsp_web.auth import current_user
 from javsp_web.fnos_bridge import config as bridge_config
 from javsp_web.fnos_bridge import runner as bridge_runner
 from javsp_web.fnos_bridge import state as sync_state
@@ -454,6 +457,135 @@ class FnosWriteTests(unittest.TestCase):
             bridge.wait_idle(5)
 
         self.assertEqual(len(calls), 1, "并发点击只能启动一次同步")
+
+
+def build_status_client() -> TestClient:
+    app = FastAPI()
+    app.include_router(fnos_bridge_api.router)
+    app.dependency_overrides[current_user] = lambda: {"username": "admin", "role": "admin"}
+    return TestClient(app)
+
+
+class StatusPollingTests(unittest.TestCase):
+    """GET /status 是纯只读查询：轮询不得启动、恢复或入队任何批次。"""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.data = Path(temporary.name)
+        self.enterContext(patch.object(storage, "DATA_DIR", self.data))
+        self.settings = bridge_config.BridgeSettings(
+            enabled=True,
+            media_dirs=[],
+            path_map={},
+            trim_db=str(self.data / "trimmedia.db"),
+            trim_img_dir=str(self.data / "img"),
+            cron="5 2 * * *",
+            backup_db=False,
+        )
+        self.bridge = BridgeManager()
+        self.bridge._settings = self.settings
+        self.addCleanup(self.bridge.stop)
+        self.enterContext(patch.object(fnos_bridge_api, "manager", self.bridge))
+        self.client = build_status_client()
+
+    def poll(self, times: int = 1, *, expect_resume: bool = False) -> None:
+        for _ in range(times):
+            response = self.client.get("/api/fnos-bridge/status")
+            self.assertEqual(response.status_code, 200)
+            payload = response.json()
+            self.assertEqual(payload["resume_pending"], expect_resume, "轮询不得自行安排恢复")
+            self.assertFalse(payload["syncing"], "轮询不得启动同步")
+
+    def batches(self) -> list[dict]:
+        path = sync_state.state_path()
+        if not path.exists():
+            return []
+        connection = sqlite3.connect(path)
+        try:
+            connection.row_factory = sqlite3.Row
+            return [dict(row) for row in connection.execute("SELECT * FROM batches ORDER BY started_at")]
+        finally:
+            connection.close()
+
+    def test_hundred_status_polls_create_nothing(self):
+        with patch("javsp_web.fnos_bridge.manager.run_once",
+                   side_effect=AssertionError("轮询不得启动同步")) as run:
+            self.poll(100)
+        run.assert_not_called()
+        self.assertEqual(self.batches(), [])
+        self.assertFalse(sync_state.state_path().exists(), "轮询不应创建增量状态库")
+        self.assertFalse(self.bridge._started, "轮询不得触发进程级启动")
+        self.assertIsNone(self.bridge._thread, "轮询不得拉起调度线程")
+
+    def test_real_interrupted_batch_recovers_once_per_process(self):
+        sync_state.begin_batch("full", "full", 3)
+        fresh = BridgeManager()
+        fresh._settings = self.settings
+        self.addCleanup(fresh.stop)
+        real_recover = sync_state.recover_interrupted
+        with patch.object(sync_state, "recover_interrupted", wraps=real_recover) as recover, \
+                patch.object(fresh, "run_now", return_value={"started": False}) as run:
+            fresh.start()
+            first_due = fresh._resume_due
+            fresh.start()
+            fresh.start()
+            run.assert_not_called()
+        self.assertEqual(recover.call_count, 1, "同一进程只允许恢复一次中断批次")
+        self.assertEqual([row["status"] for row in self.batches()], ["interrupted"])
+        self.assertIsNotNone(first_due)
+        self.assertEqual(fresh._resume_due, first_due, "重复启动不得重排恢复时间")
+        with patch.object(fresh, "run_now", return_value={"started": True}) as run:
+            fresh._tick(first_due + 1)
+        run.assert_called_once_with(mode="resume", scope="full")
+        self.assertFalse(fresh.status()["resume_pending"])
+        self.assertEqual(len(self.batches()), 1, "恢复不得新建批次")
+
+    def test_concurrent_tabs_and_startup_recover_once(self):
+        errors: list[BaseException] = []
+
+        def tab() -> None:
+            try:
+                client = build_status_client()
+                deadline = 0
+                for _ in range(20):
+                    response = client.get("/api/fnos-bridge/status")
+                    deadline += response.status_code
+                if deadline != 4000:
+                    errors.append(AssertionError("状态码 %s" % deadline))
+            except BaseException as exc:  # noqa: BLE001 - 汇总到主线程断言
+                errors.append(exc)
+
+        tabs = [threading.Thread(target=tab) for _ in range(5)]
+        for thread in tabs:
+            thread.start()
+        for thread in tabs:
+            thread.join(30)
+        self.assertEqual(errors, [])
+        self.assertEqual(self.batches(), [])
+        self.assertFalse(sync_state.state_path().exists())
+        self.assertFalse(self.bridge._started)
+
+        sync_state.begin_batch("full", "full", 2)
+        fresh = BridgeManager()
+        fresh._settings = self.settings
+        self.addCleanup(fresh.stop)
+        real_recover = sync_state.recover_interrupted
+        with patch.object(sync_state, "recover_interrupted", wraps=real_recover) as recover, \
+                patch.object(fresh, "run_now", return_value={"started": True}) as run:
+            starters = [threading.Thread(target=fresh.start) for _ in range(8)]
+            for thread in starters:
+                thread.start()
+            for thread in starters:
+                thread.join(30)
+            run.assert_not_called()
+        self.assertEqual(recover.call_count, 1, "并发启动只允许恢复一次")
+        self.assertEqual([row["status"] for row in self.batches()], ["interrupted"])
+        self.assertIsNotNone(fresh._resume_due)
+
+        with patch.object(fnos_bridge_api, "manager", fresh):
+            self.poll(50, expect_resume=True)
+        self.assertEqual(len(self.batches()), 1, "多标签轮询不得新增批次")
 
 
 if __name__ == "__main__":
