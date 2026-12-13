@@ -178,7 +178,7 @@ async function solveUntil(page, frame, done, snapshotName) {
 }
 
 async function chartRecovered(page) {
-  const chart = await page.request.get(`${base}/api/discovery/rankings?source=javdb&period=monthly`)
+  const chart = await page.request.get(`${base}/api/discovery/rankings?source=javdb&period=daily`)
     .then(response => response.json());
   return (chart.items || []).length > 0;
 }
@@ -217,7 +217,7 @@ async function main() {
       try {
         await page.getByText('恢复后的榜单条目').first().waitFor({ timeout: 30_000 });
       } catch (error) {
-        const chart = await page.request.get(`${base}/api/discovery/rankings?source=javdb&period=monthly`)
+        const chart = await page.request.get(`${base}/api/discovery/rankings?source=javdb&period=daily`)
           .then(response => response.json()).catch(reason => ({ error: String(reason) }));
         const rows = await state(page).catch(reason => ({ error: String(reason) }));
         throw Error(`discovery did not recover: ${JSON.stringify({ pixels, error_code: chart.error_code,
