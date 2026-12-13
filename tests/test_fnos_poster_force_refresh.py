@@ -309,6 +309,7 @@ class ForceRefreshTests(Fixture):
         self.assertEqual(self.poster(), max(results, key=lambda item: item["poster"]["version"])["poster"]["rel"])
         registry = json.loads((self.data / poster_refresh.VERSIONS_FILE).read_text(encoding="utf-8"))
         self.assertEqual(registry[FILM_GUID]["poster"]["version"], 2)
+        self.assertEqual(registry[FILM_GUID]["version"], 2, "注册表保留扁平字段兼容读取")
         self.assertEqual(len(self.versioned_files()), 1, "只保留当前引用的版本")
 
     def test_missing_cache_mount_reports_a_detection_boundary(self):

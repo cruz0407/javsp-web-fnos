@@ -76,12 +76,20 @@ def _write(values: dict) -> None:
 
 
 def entry(guid: str, kind: str) -> dict:
-    """The current pin for one film/kind, or an empty dict."""
+    """The current pin for one film/kind, or an empty dict.
+
+    Poster fields also stay at the record's top level so the registry keeps
+    the documented flat shape; fanart is an extra key beside them.
+    """
     record = _load().get(str(guid))
     if not isinstance(record, dict):
         return {}
     value = record.get(kind)
-    return dict(value) if isinstance(value, dict) else {}
+    if isinstance(value, dict):
+        return dict(value)
+    if kind == "poster":
+        return {key: item for key, item in record.items() if key != "fanart"}
+    return {}
 
 
 def remember(guid: str, kind: str, values: dict) -> None:
@@ -89,6 +97,8 @@ def remember(guid: str, kind: str, values: dict) -> None:
     with _lock:
         data = _read_file()
         record = data.get(str(guid)) if isinstance(data.get(str(guid)), dict) else {}
+        if kind == "poster":
+            record.update(values)
         record[kind] = dict(values)
         data[str(guid)] = record
         _write(data)
