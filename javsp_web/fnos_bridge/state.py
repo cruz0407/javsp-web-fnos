@@ -51,7 +51,8 @@ def _schema(conn: sqlite3.Connection) -> None:
             status TEXT NOT NULL,
             mode TEXT NOT NULL DEFAULT '',
             updated_at REAL NOT NULL,
-            error TEXT NOT NULL DEFAULT ''
+            error TEXT NOT NULL DEFAULT '',
+            artwork TEXT NOT NULL DEFAULT ''
         );
         CREATE TABLE IF NOT EXISTS pending (
             key TEXT PRIMARY KEY,
@@ -95,6 +96,10 @@ def connection():
         # Schema once per state file: every mark/queue call used to re-run five DDL statements.
         if key not in _ready or not conn.execute("SELECT 1 FROM sqlite_master WHERE name='pending'").fetchone():
             _schema(conn)
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(entries)")}
+            if "artwork" not in columns:
+                # Pre-164 state files only knew metadata; artwork stamps are new.
+                conn.execute("ALTER TABLE entries ADD COLUMN artwork TEXT NOT NULL DEFAULT ''")
             _ready.add(key)
         yield conn
         conn.commit()
@@ -425,15 +430,15 @@ def forget(entry_key: str) -> None:
 
 
 def mark_success(entry_key: str, nfo_path: str, video_path: str, item_guid: str,
-                 signature_value: str, mode: str) -> None:
+                 signature_value: str, mode: str, artwork: str = "") -> None:
     with connection() as conn:
         conn.execute(
-            "INSERT INTO entries(key,nfo_path,video_path,item_guid,signature,status,mode,updated_at,error) "
-            "VALUES(?,?,?,?,?,'succeeded',?,?, '') "
+            "INSERT INTO entries(key,nfo_path,video_path,item_guid,signature,status,mode,updated_at,error,artwork) "
+            "VALUES(?,?,?,?,?,'succeeded',?,?,'',?) "
             "ON CONFLICT(key) DO UPDATE SET nfo_path=excluded.nfo_path, video_path=excluded.video_path, "
             "item_guid=excluded.item_guid, signature=excluded.signature, status='succeeded', "
-            "mode=excluded.mode, updated_at=excluded.updated_at, error=''",
-            (entry_key, nfo_path, video_path, item_guid, signature_value, mode, time.time()),
+            "mode=excluded.mode, updated_at=excluded.updated_at, error='', artwork=excluded.artwork",
+            (entry_key, nfo_path, video_path, item_guid, signature_value, mode, time.time(), artwork),
         )
         conn.execute("DELETE FROM pending WHERE key=?", (entry_key,))
 
@@ -443,20 +448,22 @@ def mark_success_many(rows, mode: str) -> int:
 
     A batch sync marks every film; one commit per film was pure fsync overhead.
     A crash between flushes only leaves those films in ``pending`` (retried next run).
+    Rows carry the artwork stamp from this run's actual writes so the next run can
+    prove the target files are still the ones it wrote.
     """
-    values = [(entry_key, nfo_path, video_path, item_guid, signature_value)
-              for entry_key, nfo_path, video_path, item_guid, signature_value in rows]
+    values = [(row[0], row[1], row[2], row[3], row[4], row[5] if len(row) > 5 else "")
+              for row in rows]
     if not values:
         return 0
     now = time.time()
     with connection() as conn:
         conn.executemany(
-            "INSERT INTO entries(key,nfo_path,video_path,item_guid,signature,status,mode,updated_at,error) "
-            "VALUES(?,?,?,?,?,'succeeded',?,?,'') "
+            "INSERT INTO entries(key,nfo_path,video_path,item_guid,signature,status,mode,updated_at,error,artwork) "
+            "VALUES(?,?,?,?,?,'succeeded',?,?,'',?) "
             "ON CONFLICT(key) DO UPDATE SET nfo_path=excluded.nfo_path, video_path=excluded.video_path, "
             "item_guid=excluded.item_guid, signature=excluded.signature, status='succeeded', "
-            "mode=excluded.mode, updated_at=excluded.updated_at, error=''",
-            [(*row, mode, now) for row in values],
+            "mode=excluded.mode, updated_at=excluded.updated_at, error='', artwork=excluded.artwork",
+            [(*row[:5], mode, now, row[5]) for row in values],
         )
         conn.executemany("DELETE FROM pending WHERE key=?", [(row[0],) for row in values])
     return len(values)
