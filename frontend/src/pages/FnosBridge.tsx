@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArchiveRestore, LoaderCircle, Play, RefreshCw, Settings2 } from 'lucide-react';
+import { AlertTriangle, ArchiveRestore, LoaderCircle, Play, RefreshCw, RotateCcw, Settings2 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { errorMessage, post } from '../api';
 import { bridgeHistoryPath, bridgeLogsPath, bridgeStatusPath, saveBridgeSettings } from '../features/fnos/api';
 import { BridgeResults } from '../features/fnos/History';
 import { DatabasePanel } from '../features/fnos/Database';
-import { blockingIssues, bridgeCanRun, bridgeState, bridgeTime, fnosTabs, runKey, runModeLabel, settingsDraft, settingsPayload } from '../features/fnos/model';
+import { blockingIssues, bridgeCanRun, bridgeState, bridgeTime, fnosTabs, runKey, settingsDraft, settingsPayload } from '../features/fnos/model';
 import type { BridgeIssue, BridgeSettings, BridgeStatus, FnosTab, SettingsDraft } from '../features/fnos/model';
 import { BridgeSettingsForm } from '../features/fnos/SettingsForm';
-import { statusText } from '../features/fnos/status';
+import {
+  adoptRound, pendingRound, roundCountsText, roundImageText, roundImageWarning, roundLogs, roundName, roundOf, statusText,
+} from '../features/fnos/status';
+import type { Round } from '../features/fnos/status';
 import { useApi } from '../query';
 import { Button, Facts, Failure, Header, Modal, State } from '../ui';
 import '../features/fnos/fnos.css';
@@ -46,26 +49,52 @@ function StatusSummary({ data, fetching, refresh, onSettings }: {
   </section>;
 }
 
-function CurrentProgress({ data, activeRun }: { data: BridgeStatus; activeRun?: { mode: 'incremental' | 'full'; dryRun: boolean } }) {
-  const active = data.syncing;
+function CurrentProgress({ data, round, canRetry, onRetry }: {
+  data: BridgeStatus; round: Round | null; canRetry: boolean; onRetry: () => void;
+}) {
+  const active = Boolean(data.syncing);
   const due = data.auto_sync_due_ts;
-  const mode = activeRun?.mode ?? (data.current_mode === 'full' ? 'full' : 'incremental');
-  const heading = active ? `正在${activeRun?.dryRun ? '试运行' : '同步'} · ${mode === 'full' ? '全库' : '增量'}`
-    : data.resume_pending ? '等待恢复批次' : data.auto_sync_pending ? '等待合并同步' : '当前没有同步任务';
-  const text = active ? (mode === 'full'
-    ? '服务端正在遍历媒体目录并写入飞牛影视；下面显示最近的运行日志。'
-    : '服务端只检查已知条目的变更与待重试队列，不遍历整个媒体库；下面显示最近的运行日志。')
+  const pending = Boolean(round?.key.startsWith('pending:'));
+  const heading = round?.running
+    ? pending ? `已提交${round.dryRun ? '试运行' : '同步'} · ${roundName(round)}` : `正在${round.dryRun ? '试运行' : '同步'} · ${roundName(round)}`
+    : data.resume_pending ? '等待恢复批次' : data.auto_sync_pending ? '等待合并同步'
+      : round ? `本轮已结束 · ${roundName(round)}${round.noChange ? ' · 无变化' : ''}` : '当前没有同步任务';
+  const text = round?.error ? `本轮未完成：${round.error}`
     : data.resume_pending ? '上次进程中断时仍有未完成批次；服务启动后会继续处理，也可以手动立即同步。'
       : data.auto_sync_pending ? `刮削变更已入队${due ? `，预计 ${bridgeTime(due, data.next_run_tz)} 合并执行` : ''}。`
-      : data.last_run?.error ? '上次同步失败，详情见“同步记录”。' : data.last_run?.finished_at ? `上次同步于 ${bridgeTime(data.last_run.finished_at, data.next_run_tz)} 结束 · ${runModeLabel(data.last_run)}。` : '可先试运行检查匹配关系，再执行增量同步。';
+        : pending ? '请求已提交，等待服务端开始本轮。'
+          : round?.running ? (round.scope === 'full'
+            ? '服务端正在遍历媒体目录并写入飞牛影视；下面只显示本轮日志。'
+            : round.scope === 'batch' ? '服务端正在处理本批刮削路径；下面只显示本轮日志。'
+              : '服务端只检查已知条目的变更与待重试队列，不遍历整个媒体库；下面只显示本轮日志。')
+            : round?.noChange ? `本轮没有需要处理的变更${round.pending?.after ? `，增量队列仍有 ${round.pending.after} 条待处理` : ''}。`
+              : round ? '计数、开始与结束时间均来自本次运行，不沿用上一次结果。' : '可先试运行检查匹配关系，再执行增量同步。';
+  const imageWarning = round ? roundImageWarning(round) : null;
+  const logs = roundLogs(data.logs_tail ?? []);
   return <section className="panel fnos-progress" aria-labelledby="fnos-progress-title" aria-live="polite">
     <div className="fnos-progress-head"><div><h2 id="fnos-progress-title">当前进度</h2>
       <p><strong className="fnos-progress-state">{heading}</strong> · {text}</p></div>
       {active && <LoaderCircle className="fnos-spin" size={22} aria-hidden />}</div>
-    {active && (data.logs_tail?.length ? <div className="fnos-progress-log-wrap">
-      <small>最近日志（服务端实际输出）</small>
-      <pre className="fnos-progress-log" aria-label="当前同步日志">{data.logs_tail.join('\n')}</pre>
-    </div> : <p className="fnos-note">等待服务端输出日志…</p>)}
+    {round && <dl className="fnos-stat-grid" aria-label="本轮同步结果">
+      <div><dt>本轮模式</dt><dd>{roundName(round)}</dd>
+        <small>{pending ? '等待服务端开始' : round.dryRun ? '试运行 · 不写数据库/图片' : round.running ? '进行中' : round.error ? '未完成' : round.noChange ? '无变化' : '已结束'}</small></div>
+      <div><dt>范围</dt><dd>{round.scopeLabel}</dd>
+        <small>{round.autoFull ? '无基线，自动全库一次' : round.scope === 'batch' ? '本批刮削路径' : round.scope === 'full' ? '遍历全部媒体目录' : '不遍历媒体目录'}</small></div>
+      <div><dt>本轮计数</dt><dd>{roundCountsText(round)}</dd>
+        <small>{round.images.seen ? `${round.images.seen} 条明细` : ''}</small></div>
+      <div><dt>开始</dt><dd>{round.startedAt ? bridgeTime(round.startedAt, data.next_run_tz) : pending ? '等待服务端开始' : '未记录'}</dd></div>
+      <div><dt>结束</dt><dd>{round.finishedAt ? bridgeTime(round.finishedAt, data.next_run_tz) : round.running ? '进行中' : '未记录'}</dd></div>
+      <div><dt>图片</dt><dd>{roundImageText(round)}</dd></div>
+    </dl>}
+    {imageWarning && <div className="fnos-blocker" role="status">
+      <AlertTriangle size={17} aria-hidden />
+      <div><strong>封面/背景未全部写入</strong><p>{imageWarning}</p>
+        <div className="actions"><Button disabled={!canRetry} onClick={onRetry}><RotateCcw size={15} aria-hidden />重试同步</Button></div></div>
+    </div>}
+    {active && (logs.length ? <div className="fnos-progress-log-wrap">
+      <small>本轮日志（服务端实际输出）</small>
+      <pre className="fnos-progress-log" aria-label="当前同步日志">{logs.join('\n')}</pre>
+    </div> : <p className="fnos-note">等待服务端输出本轮日志…</p>)}
     {!active && data.auto_sync_pending && <p className="fnos-note">合并窗口由服务端调度；本页不会提前写入。</p>}
   </section>;
 }
@@ -81,7 +110,7 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
   const [confirm, setConfirm] = useState<ConfirmRequest>();
   const [validation, setValidation] = useState('');
   const [notice, setNotice] = useState('');
-  const [activeRun, setActiveRun] = useState<RunRequest>();
+  const [round, setRound] = useState<Round | null>(null);
   const [launching, setLaunching] = useState(false);
   const settingsRef = useRef<HTMLDivElement>(null);
   const launchLock = useRef(false);
@@ -95,9 +124,8 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
     void client.invalidateQueries({ queryKey: [bridgeLogsPath] });
   }, [client, latestKey]);
   useEffect(() => { setNotice(''); }, [latestKey]);
-  useEffect(() => {
-    if (!data?.syncing && !launching) setActiveRun(undefined);
-  }, [data?.syncing, launching]);
+  // A response produced before the click, or one older than the shown round, never replaces it.
+  useEffect(() => { setRound(current => adoptRound(current, data ? roundOf(data) : null)); }, [data]);
   useEffect(() => {
     if (!draft) return;
     function onLeave(event: BeforeUnloadEvent) { event.preventDefault(); }
@@ -140,7 +168,7 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
     onError: async () => {
       launchLock.current = false;
       setLaunching(false);
-      setActiveRun(undefined);
+      setRound(current => (current?.key.startsWith('pending:') ? null : current));
       await refreshStatus();
     },
   });
@@ -191,10 +219,11 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
     catch (error) { setValidation(errorMessage(error)); }
   }
   function start(request: RunRequest) {
-    if (!ready || launchLock.current) return;
+    if (!ready || launchLock.current || run.isPending) return;
     launchLock.current = true;
     runBefore.current = runKey(data?.last_run);
-    setActiveRun(request);
+    const at = Date.now() / 1000;
+    setRound(current => adoptRound(current, pendingRound(request.mode, request.dryRun, at, Boolean(data?.settings.sync_artwork))));
     setLaunching(true);
     setNotice('');
     run.mutate(request);
@@ -235,7 +264,8 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
       {data && status.isError && <p className="error-text fnos-banner" role="alert">状态刷新失败 · {errorMessage(status.error)}
         <Button onClick={() => void refreshStatus()}>重试</Button></p>}
       {data && <StatusSummary data={data} fetching={status.isFetching} refresh={() => void refreshStatus()} onSettings={showSettings} />}
-      {data && <CurrentProgress data={data} activeRun={activeRun} />}
+      {data && <CurrentProgress data={data} round={round} canRetry={ready}
+        onRetry={() => setConfirm({ kind: 'run', mode: 'incremental', dryRun: false })} />}
       {data && <BridgeResults latest={data.last_run} zone={data.next_run_tz} busy={synchronizing} canRetry={ready}
         diagnosticsRequested={diagnosticsRequested} onRetry={() => setConfirm({ kind: 'run', mode: 'incremental', dryRun: false })} onSettings={showSettings} />}
       {data && <div className="fnos-settings-section" ref={settingsRef}>
