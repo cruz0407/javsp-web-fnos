@@ -246,13 +246,15 @@ class PosterRefreshTests(unittest.TestCase):
         self.target(reference).write_bytes(b"stale-old-webp")
         self.run_sync(mode="full")
         self.assert_target_matches("guid-film", poster)
+        current = self.poster_ref("guid-film")
+        self.assertNotEqual(current, reference)
 
-        self.target(reference).unlink()
+        self.target(current).unlink()
         self.run_sync(mode="full")
-        _, _, repaired = self.target_state(reference)
+        _, _, repaired = self.target_state(current)
         self.assert_target_matches("guid-film", poster)
-        self.assertNotEqual(old_hash, self.target_state(reference)[0])
-        self.assertEqual(self.poster_ref("guid-dir"), reference)
+        self.assertNotEqual(old_hash, self.target_state(current)[0])
+        self.assertEqual(self.poster_ref("guid-dir"), current)
 
     def test_artwork_repair_completion_updates_film_incrementally(self):
         self.baseline()
@@ -353,7 +355,10 @@ class PosterRefreshTests(unittest.TestCase):
         retry = self.run_sync(mode="manual")
         self.assertEqual(retry["updated"], 1)
         self.assert_target_matches("guid-film", poster)
-        self.assertNotEqual(self.target_state(reference)[0], old_hash)
+        current = self.poster_ref("guid-film")
+        self.assertNotEqual(current, reference)
+        self.assertNotEqual(self.target_state(current)[0], old_hash)
+        self.assertFalse(self.target(reference).exists(), "旧版本目标图应被清理")
 
     def test_failed_db_artwork_update_keeps_entry_retryable(self):
         """图片已写出但数据库引用写入失败时，也不能把条目记成已同步。"""

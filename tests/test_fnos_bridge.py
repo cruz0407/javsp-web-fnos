@@ -232,8 +232,8 @@ class BridgeRunnerTests(unittest.TestCase):
         self.assertEqual(len(poster_files), 1)
         self.assertEqual(len(fanart_files), 1)
         row = self.fetch("SELECT posters, backdrops, poster_width, poster_height FROM item WHERE guid = 'guid-1'")[0]
-        self.assertTrue(row["posters"].endswith("poster-guid-1.webp"))
-        self.assertTrue(row["backdrops"].endswith("fanart-guid-1.webp"))
+        self.assertTrue(row["posters"].rsplit("/", 1)[-1].startswith("poster-guid-1-"))
+        self.assertTrue(row["backdrops"].rsplit("/", 1)[-1].startswith("fanart-guid-1-"))
         self.assertEqual((int(row["poster_width"]), int(row["poster_height"])), (60, 90))
         directory = self.fetch("SELECT posters FROM item WHERE guid = 'dir-1'")[0]
         self.assertEqual(directory["posters"], row["posters"])

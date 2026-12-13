@@ -334,7 +334,7 @@ class FnosWriteTests(unittest.TestCase):
 
         self.assertEqual(summary["updated"], 1)
         row = self.item("guid-A2")
-        self.assertTrue(row["posters"].endswith("poster-guid-A2.webp"), row["posters"])
+        self.assertTrue(row["posters"].rsplit("/", 1)[-1].startswith("poster-guid-A2-"), row["posters"])
         self.assertNotEqual(row["posters"], old_poster)
         self.assertEqual(self.item("guid-dir-A")["posters"], row["posters"])
         pixel = self.webp_pixel("guid-A2")
