@@ -1,0 +1,334 @@
+import threading
+import time
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from javsp_web import discovery, discovery_api, storage, task_store
+from javsp_web.auth import SESSION_COOKIE, create_session
+
+
+def html_response(content='', status=200, extra=None):
+    class Response:
+        status_code = status
+        headers = {'Content-Type': 'text/html; charset=utf-8', **(extra or {})}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def iter_content(self, _size):
+            yield content.encode('utf-8')
+
+    return Response()
+
+
+def movie(code, title, key):
+    return (f'<div class="item"><a class="box" href="/v/{key}" title="{title}"><div class="cover">'
+            f'<img src="https://c0.jdbstatic.com/covers/{key}.jpg"></div>'
+            f'<div class="video-title"><strong>{code}</strong></div></a></div>')
+
+
+def board(*items):
+    return '<html><h3 class="main-title">Rankings</h3><div class="movie-list">' + ''.join(items) + '</div></html>'
+
+
+class FakeManager:
+    def __init__(self):
+        self.scope = ''
+        self.token = ''
+        self.url = ''
+        self.cookies = None
+        self.payload = None
+        self.error = ''
+        self.pending = False
+        self.finished = threading.Event()
+        self.cancelled = []
+        self.closed = []
+
+    def register_scope(self, scope, timeout=180):
+        self.scope = scope
+        self.token = 'worker-token'
+        return {'JAVSP_MANUAL_BROWSER_TOKEN': self.token}
+
+    def start(self, token, url, timeout, cookies, proxy):
+        self.url, self.cookies = url, cookies
+        return {'job_id': 'job-1'}
+
+    def status(self):
+        if not self.scope:
+            return []
+        return [{'id': 'session-1', 'scope': self.scope, 'host': 'javdb.com',
+                 'status': 'waiting', 'expires_at': time.time() + 300}]
+
+    def result(self, token, job_id):
+        if self.error:
+            raise ValueError(self.error)
+        if self.pending:
+            return {'state': 'pending'}
+        self.finished.set()
+        return {'state': 'done', 'result': self.payload}
+
+    def cancel(self, session_id):
+        self.cancelled.append(session_id)
+        self.finished.set()
+        return True
+
+    def close_scope(self, scope):
+        self.closed.append(scope)
+
+
+class DiscoveryVerificationTest(unittest.TestCase):
+    def test_challenge_login_rate_limit_forbidden_offline_and_unindexed_are_distinct(self):
+        cases = (
+            (html_response('', 403, {'cf-mitigated': 'challenge'}), 'challenge'),
+            (html_response('<html><title>Just a moment...</title></html>', 403), 'challenge'),
+            (html_response('<html><title>Just a moment...</title></html>', 200), 'challenge'),
+            (html_response('<html><title>Attention Required!</title></html>', 403), 'forbidden'),
+            (html_response('', 429), 'rate_limit'),
+            (html_response('', 302, {'Location': '/login'}), 'login'),
+            (html_response('', 403), 'forbidden'),
+            (html_response('', 404), 'not_indexed'),
+        )
+        with patch.object(discovery, '_cookiecloud_cookies', return_value=({}, '')), \
+                patch.object(discovery.storage, 'get_cookiecloud_settings', return_value={'enabled': False}):
+            for response, expected in cases:
+                with self.subTest(expected, status=response.status_code):
+                    with patch.object(discovery.requests, 'get', return_value=response):
+                        with self.assertRaises(discovery.SourceError) as context:
+                            discovery.fetch_html('https://javdb.com/rankings/movies?p=weekly')
+                    self.assertEqual(context.exception.code, expected)
+
+    def test_offline_is_not_reported_as_a_site_challenge(self):
+        with patch.object(discovery, '_cookiecloud_cookies', return_value=({}, '')), \
+                patch.object(discovery.requests, 'get',
+                             side_effect=discovery.requests.ConnectionError('no network')):
+            with self.assertRaises(discovery.SourceError) as context:
+                discovery.fetch_html('https://javdb.com/rankings/movies?p=weekly')
+        self.assertEqual(context.exception.code, 'offline')
+        self.assertNotIn('人机验证', str(context.exception))
+
+    def test_challenge_refresh_keeps_last_good_items_and_never_stores_the_challenge_page(self):
+        with TemporaryDirectory() as temp:
+            pages = [board(movie('ABC-001', 'First', 'first'))]
+            cache = discovery.RankingCache(Path(temp) / 'cache.json', lambda _: pages.pop(0),
+                                           clock=lambda: 10000, ttl=60)
+
+            def challenge(_):
+                raise discovery.SourceError('javdb.com 返回 HTTP 403（Cloudflare 人机验证，未自动绕过）',
+                                            403, 'challenge')
+
+            first = cache.get('javdb', 'weekly')
+            cache.fetch = challenge
+            stale = cache.get('javdb', 'weekly', refresh=True)
+            self.assertTrue(stale['stale'])
+            self.assertEqual(stale['error_code'], 'challenge')
+            self.assertEqual(stale['items'], first['items'])
+            stored = (Path(temp) / 'cache.json').read_text(encoding='utf8')
+            self.assertIn('ABC-001', stored)
+            self.assertNotIn('Just a moment', stored)
+            self.assertNotIn('challenge-platform', stored)
+
+    def test_verified_import_accepts_only_the_requested_source_period_and_page(self):
+        with TemporaryDirectory() as temp:
+            cache = discovery.RankingCache(Path(temp) / 'cache.json',
+                                           lambda _: self.fail('network must not be used'),
+                                           clock=lambda: 10000, ttl=60)
+            content = board(movie('ABC-001', 'First', 'first'))
+            chart = cache.import_verified('javdb', 'weekly', content,
+                                          url='https://javdb.com/rankings/movies?p=weekly&t=censored', page=1)
+            self.assertEqual([row['code'] for row in chart['items']], ['ABC-001'])
+            self.assertEqual(cache.get('javdb', 'weekly')['items'], chart['items'])
+            for url in ('https://other.test/rankings/movies?p=weekly',
+                        'https://javdb.com/rankings/movies?p=monthly'):
+                with self.assertRaisesRegex(discovery.SourceError, '来源、周期或页码|不一致'):
+                    cache.import_verified('javdb', 'weekly', content, url=url, page=1)
+            with self.assertRaisesRegex(discovery.SourceError, '人机验证'):
+                cache.import_verified('javdb', 'weekly', '<title>Just a moment...</title>',
+                                      url='https://javdb.com/rankings/movies?p=weekly', page=1)
+            self.assertEqual(cache.get('javdb', 'weekly')['items'], chart['items'])
+
+    def test_verified_multi_page_source_writes_a_snapshot_without_replacing_the_complete_board(self):
+        with TemporaryDirectory() as temp:
+            cache = discovery.RankingCache(Path(temp) / 'cache.json', lambda _: '', clock=lambda: 10000, ttl=60)
+            complete = {'timestamp': 9000, 'items': [{'code': 'OLD-001', 'rank': 1}],
+                        'url': 'https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=1',
+                        'source': 'javlibrary_top', 'period': 'monthly', 'is_complete': True}
+            (Path(temp) / 'cache.json').write_text(
+                '{"javlibrary_top:monthly": ' + __import__('json').dumps(complete) + '}', encoding='utf8')
+            page = ('<html><div class="videothumblist"><div class="videos"><div class="video" id="v">'
+                    '<a href="./a.html"><div class="id">NEW-001</div><img src="https://pics.dmm.co.jp/x.jpg"></a>'
+                    '</div></div></div></html>')
+            cache.import_verified('javlibrary_top', 'monthly', page,
+                                  url='https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=1', page=1)
+            self.assertEqual(cache.peek('javlibrary_top', 'monthly')['items'][0]['code'], 'OLD-001')
+            snapshot = cache.first_page('javlibrary_top', 'monthly')
+            self.assertEqual(snapshot['items'][0]['code'], 'NEW-001')
+            self.assertFalse(snapshot['is_complete'])
+            self.assertEqual(snapshot['import_origin'], 'verification')
+            with self.assertRaisesRegex(discovery.SourceError, '只支持榜单首页'):
+                cache.import_verified('javlibrary_top', 'monthly', page,
+                                      url='https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=2', page=2)
+
+    def test_slow_verified_read_does_not_hold_the_cache_lock(self):
+        with TemporaryDirectory() as temp:
+            entered = threading.Event()
+            release = threading.Event()
+
+            def slow(_):
+                entered.set()
+                release.wait(5)
+                return board(movie('ABC-001', 'First', 'first'))
+
+            cache = discovery.RankingCache(Path(temp) / 'cache.json', slow, clock=lambda: 10000, ttl=60)
+            worker = threading.Thread(target=lambda: cache.get('javdb', 'weekly'))
+            worker.start()
+            self.assertTrue(entered.wait(2))
+            started = time.monotonic()
+            self.assertIsNone(cache.peek('javdb', 'weekly'))
+            self.assertLess(time.monotonic() - started, .5)
+            release.set()
+            worker.join(3)
+            self.assertFalse(worker.is_alive())
+
+
+class VerificationApiTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        root = Path(self.temp.name)
+        for key in ('DATA_DIR', 'USERS_FILE', 'CONFIG_FILE', 'TASKS_FILE', 'TASKS_DB_FILE',
+                    'PRESETS_FILE', 'CUSTOM_CRAWLERS_DIR'):
+            value = root if key == 'DATA_DIR' else root / getattr(storage, key).name
+            handle = patch.object(storage, key, value)
+            handle.start()
+            self.addCleanup(handle.stop)
+        self.cache = discovery.RankingCache(root / 'rankings-cache.json', self.fetch,
+                                            clock=lambda: 10000, ttl=60)
+        for key, value in (('rankings', self.cache), ('_cookiecloud_cookies', lambda url: ({}, ''))):
+            handle = patch.object(discovery_api, key, value)
+            handle.start()
+            self.addCleanup(handle.stop)
+        self.manager = FakeManager()
+        handle = patch.object(discovery_api, 'manual_manager', self.manager)
+        handle.start()
+        self.addCleanup(handle.stop)
+        app = FastAPI()
+        app.include_router(discovery_api.router)
+        self.client = TestClient(app)
+        self.addCleanup(self.client.close)
+        storage.upsert_user('admin', 'fixture-only', 'admin')
+        storage.upsert_user('operator', 'fixture-only', 'operator')
+        self.admin = create_session(storage.find_user('admin'))
+        self.operator = create_session(storage.find_user('operator'))
+        task_store.catalog_discovery({'id': 'owned', 'progress': {'metadata': {'dvdid': 'ABC-001'}}})
+
+    def fetch(self, _url):
+        raise discovery.SourceError('javdb.com 返回 HTTP 403（Cloudflare 人机验证，未自动绕过）',
+                                    403, 'challenge')
+
+    def sign_in(self, token):
+        self.client.cookies.set(SESSION_COOKIE, token)
+
+    def wait_state(self, request_id, states, timeout=3):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            data = self.client.get('/api/discovery/rankings/verification/' + request_id).json()
+            if data['state'] in states:
+                return data
+            time.sleep(.01)
+        self.fail(f'verification never reached {states}: {data}')
+
+    def test_challenge_reports_a_distinct_entry_without_waiting_for_the_browser(self):
+        self.sign_in(self.admin)
+        chart = self.client.get('/api/discovery/rankings',
+                                params={'source': 'javdb', 'period': 'weekly'})
+        self.assertEqual(chart.status_code, 200)
+        body = chart.json()
+        self.assertEqual(body['error_code'], 'challenge')
+        self.assertEqual(body['verification']['host'], 'javdb.com')
+        self.assertEqual(body['verification']['url'], discovery.ranking_url('javdb', 'weekly'))
+        self.assertEqual(body['items'], [])
+
+    def test_operator_cannot_start_read_or_cancel_verification(self):
+        self.sign_in(self.operator)
+        self.assertEqual(self.client.post('/api/discovery/rankings/verification',
+                                          json={'source': 'javdb', 'period': 'weekly'}).status_code, 403)
+        self.assertEqual(self.client.get('/api/discovery/rankings/verification/anything').status_code, 403)
+        self.assertEqual(self.client.delete('/api/discovery/rankings/verification/anything').status_code, 403)
+
+    def test_unsupported_source_cannot_launch_an_arbitrary_browser_page(self):
+        self.sign_in(self.admin)
+        self.assertEqual(self.client.post('/api/discovery/rankings/verification',
+                                          json={'source': 'evil', 'period': 'weekly'}).status_code, 422)
+        self.assertEqual(self.manager.closed, [])
+
+    def test_admin_verification_parses_the_same_site_page_and_then_serves_it_from_cache(self):
+        self.sign_in(self.admin)
+        self.manager.payload = {'status': 200, 'url': discovery.ranking_url('javdb', 'weekly'),
+                                'response': board(movie('ABC-001', 'Verified', 'first'))}
+        started = self.client.post('/api/discovery/rankings/verification',
+                                   json={'source': 'javdb', 'period': 'weekly'})
+        self.assertEqual(started.status_code, 202)
+        request_id = started.json()['id']
+        self.assertEqual(self.manager.url, discovery.ranking_url('javdb', 'weekly'))
+        status = self.wait_state(request_id, ('done',))
+        self.assertEqual(status['state'], 'done')
+        self.assertEqual(status['session_id'], 'session-1')
+        self.assertIn(self.manager.scope, self.manager.closed)
+        chart = self.client.get('/api/discovery/rankings',
+                                params={'source': 'javdb', 'period': 'weekly'}).json()
+        self.assertEqual([(row['code'], row['film_id']) for row in chart['items']],
+                         [('ABC-001', 'owned')])
+        self.assertFalse(chart['stale'])
+        stored = (Path(self.temp.name) / 'rankings-cache.json').read_text(encoding='utf8')
+        self.assertIn('ABC-001', stored)
+        self.assertNotIn('challenge', stored.lower())
+
+    def test_verification_cancelled_by_admin_releases_the_scope(self):
+        self.sign_in(self.admin)
+        self.manager.pending = True
+        started = self.client.post('/api/discovery/rankings/verification',
+                                   json={'source': 'javdb', 'period': 'weekly'}).json()
+        self.client.get('/api/discovery/rankings/verification/' + started['id'])
+        reply = self.client.delete('/api/discovery/rankings/verification/' + started['id'])
+        self.assertEqual(reply.status_code, 200)
+        self.assertEqual(reply.json()['state'], 'cancelled')
+        self.assertEqual(self.manager.cancelled, ['session-1'])
+        self.assertIn(self.manager.scope, self.manager.closed)
+
+    def test_expired_verification_keeps_the_previous_board_and_reports_the_failure(self):
+        self.sign_in(self.admin)
+        (Path(self.temp.name) / 'rankings-cache.json').write_text(
+            '{"javdb:weekly": {"timestamp": 9000, "items": [{"code": "OLD-001", "rank": 1}],'
+            ' "url": "https://javdb.com/rankings/movies?p=weekly", "source": "javdb",'
+            ' "period": "weekly", "is_complete": true}}', encoding='utf8')
+        self.manager.error = '人工验证请求不存在、已过期或任务不匹配'
+        started = self.client.post('/api/discovery/rankings/verification',
+                                   json={'source': 'javdb', 'period': 'weekly'}).json()
+        status = self.wait_state(started['id'], ('expired', 'failed'))
+        self.assertIn(status['state'], ('expired', 'failed'))
+        chart = self.client.get('/api/discovery/rankings',
+                                params={'source': 'javdb', 'period': 'weekly'}).json()
+        self.assertEqual([row['code'] for row in chart['items']], ['OLD-001'])
+        self.assertTrue(chart['stale'])
+
+    def test_url_mismatch_from_the_browser_is_rejected_without_writing(self):
+        self.sign_in(self.admin)
+        self.manager.payload = {'status': 200, 'url': 'https://other.test/rankings/movies?p=weekly',
+                                'response': board(movie('ABC-001', 'Wrong site', 'first'))}
+        started = self.client.post('/api/discovery/rankings/verification',
+                                   json={'source': 'javdb', 'period': 'weekly'}).json()
+        status = self.wait_state(started['id'], ('failed',))
+        self.assertEqual(status['error_code'], 'page')
+        self.assertFalse((Path(self.temp.name) / 'rankings-cache.json').exists())
+
+
+if __name__ == '__main__':
+    unittest.main()

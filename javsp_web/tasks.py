@@ -1083,6 +1083,10 @@ def get_task(task_id: str) -> dict | None:
         from .task_store import catalog_detail
 
         task = catalog_detail(task_id)
+    if task is not None:
+        from .manual_verification_task import describe as manual_verification_state
+
+        task["manual_verification"] = manual_verification_state(task)
     if task and task.get("task_type") == "copy":
         _linked_copy_artwork(task)
     if task and task.get("google_cover_candidates"):
@@ -2603,9 +2607,18 @@ def _run_copy_task(task: dict) -> None:
         if task_id in _deleted_tasks:
             _deleted_tasks.discard(task_id)
             return
+        if task_id in _cancelled_tasks:
+            _cancelled_tasks.discard(task_id)
+            task.update(status='cancelled', error=None, finished_at=now_iso())
+            return
         task.update(status='running', started_at=now_iso())
         _persist(task)
     from . import copy_translate, movie_copy
+    from .browser_manager import manager as browser_manager
+    from .manual_verification_task import network_options
+
+    options = network_options(task)
+    manual_env = browser_manager.register_scope(task_id, options['timeout']) if options['enabled'] else None
     try:
         file_name = str(task.get('file_name') or '')
         if not file_name:
@@ -2615,17 +2628,24 @@ def _run_copy_task(task: dict) -> None:
         if not code:
             raise ValueError('影片缺少番号，无法补抓简介')
         stored_code = str(task.get('dvdid') or '').strip()
-        manual = manual_copy.get(code)
+        manual_entry = manual_copy.get(code)
         if stored_code and stored_code != code:
-            manual = manual or manual_copy.get(stored_code)
-        if manual.get('plot'):
+            manual_entry = manual_entry or manual_copy.get(stored_code)
+        if manual_entry.get('plot'):
             event('copy', status='skipped', error='人工简介已保护，未覆盖。')
             logs.append('人工简介已保护，未补抓简介')
             task.update(status='succeeded', error=None, finished_at=now_iso())
             return
-        fetched = movie_copy.fetch_copy(code, preset_id=str(task.get('preset_id') or 'default'),
-                                        network=task.get('network') or {},
-                                        crawlers=task.get('copy_crawlers'))
+        try:
+            fetched = movie_copy.fetch_copy(code, preset_id=str(task.get('preset_id') or 'default'),
+                                            network=task.get('network') or {},
+                                            crawlers=task.get('copy_crawlers'), manual=manual_env)
+        finally:
+            if manual_env:
+                browser_manager.close_scope(task_id)
+        if task_id in _cancelled_tasks or task.get('status') == 'cancelled':
+            task.update(status='cancelled', error=None, finished_at=now_iso())
+            return
         attempts = getattr(fetched, 'attempts', None) or []
         _log_copy_attempts(logs, attempts)
         original = str((fetched.get('original') or {}).get('plot') or '').strip()
@@ -2679,6 +2699,9 @@ def _run_copy_task(task: dict) -> None:
     except movie_copy.CopyError as exc:
         from .copy_crawlers import summarize_attempts
 
+        if task_id in _cancelled_tasks or task.get('status') == 'cancelled':
+            task.update(status='cancelled', error=None, finished_at=now_iso())
+            return
         attempts = getattr(exc, 'attempts', None) or []
         _log_copy_attempts(logs, attempts)
         summary = summarize_attempts(attempts)
@@ -2687,12 +2710,17 @@ def _run_copy_task(task: dict) -> None:
         task.update(status='failed', error=str(exc), finished_at=now_iso(),
                     copy_attempt_summary=summary)
     except Exception as exc:
+        if task_id in _cancelled_tasks or task.get('status') == 'cancelled':
+            task.update(status='cancelled', error=None, finished_at=now_iso())
+            return
         logging.exception('补抓简介失败')
         message = '补抓简介失败，请查看服务日志'
         event('copy', status='failed', error=message)
         logs.append(message + '：' + type(exc).__name__)
         task.update(status='failed', error=message, finished_at=now_iso())
     finally:
+        if manual_env:
+            browser_manager.close_scope(task_id)
         _queue_gap_preview(task)
         task['log_tail'] = _clean_log_lines(logs)[-_MAX_LOG_LINES:]
         task['progress'] = _task_progress(task, task['log_tail'])

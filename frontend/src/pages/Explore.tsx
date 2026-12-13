@@ -6,12 +6,18 @@ import { errorMessage, httpLink, post, request } from '../api';
 import { useApi } from '../query';
 import type { CatalogFilm, Period, Ranking, RankingImportRequest, RankingImportStatus, RankingSnapshots, RankSource, Source } from '../types';
 import { Button, CatalogCard, Failure, State } from '../ui';
+import VerificationNotice from '../features/discovery/VerificationNotice';
 import './Explore.css';
 
 const periods: Record<string, string> = { daily: '日榜', weekly: '周榜', monthly: '月榜', all: '总榜', '': '单期' };
 const dateTime = (value: string | null) => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '尚未更新';
 const bridgeChannel = 'javsp-ranking-extension';
 const extensionDownloadPath = '/api/discovery/ranking-extension.zip';
+const errorLabels: Record<string, string> = {
+  challenge: '来源站要求人机验证', login: '来源站要求登录', rate_limit: '来源站限流（429）',
+  forbidden: '来源站拒绝访问（403）', offline: '无法连接来源站', unavailable: '来源站暂不可用',
+  not_indexed: '来源站未收录', parse: '页面解析异常', page: '验证页面与页码不一致',
+};
 
 /** The token crosses only page → isolated bridge → extension background. */
 function registerWithExtension(value: RankingImportRequest) {
@@ -48,6 +54,9 @@ function Section({ name, items }: { name: string; items: CatalogFilm[] }) {
 
 function importScopeLabel(ranking: Ranking) {
   const count = ranking.imported_count ?? ranking.items.length;
+  if (ranking.import_origin === 'verification') {
+    return `${ranking.import_scope === 'first_page' ? '人工验证恢复 · 首页快照' : '人工验证恢复'}（${count} 条）`;
+  }
   if (ranking.import_scope === 'first_page') {
     if (ranking.is_complete === false) return `浏览器导入 · 第${ranking.imported_page ?? 1}页（部分，共 ${count} 条）`;
     return `浏览器导入 · 第${ranking.imported_page ?? 1}页更新（${count} 条，完整共 ${ranking.total_items ?? count} 条）`;
@@ -56,20 +65,27 @@ function importScopeLabel(ranking: Ranking) {
   return '浏览器导入';
 }
 
-function RankInfo({ ranking, refresh, refreshing }: { ranking: Ranking; refresh: () => void; refreshing: boolean }) {
+function RankInfo({ ranking, refresh, refreshing, onVerified }: {
+  ranking: Ranking; refresh: () => void; refreshing: boolean; onVerified: () => void;
+}) {
   const source = httpLink(ranking.source_url);
   const failed = ranking.failed_at ? dateTime(ranking.failed_at) : '';
-  const imported = ranking.import_origin === 'browser' && ranking.imported_at;
+  const imported = (ranking.import_origin === 'browser' || ranking.import_origin === 'verification')
+    && ranking.imported_at;
+  const code = ranking.error_code ? errorLabels[ranking.error_code] : '';
   return <>
     <div className="rank-info"><span>{ranking.import_scope === 'first_page' ? '快照导入时间' : ranking.stale ? '最后成功更新时间' : '更新时间'} {dateTime(ranking.fetched_at)}</span>
       {imported && <span className="chip">{importScopeLabel(ranking)} · {dateTime(ranking.imported_at ?? null)}</span>}
       {source && <a href={source} target="_blank" rel="noreferrer">来源页面 ↗</a>}
       {ranking.stale && <span className="chip warning">旧缓存</span>}
+      {code && <span className="chip">{code}</span>}
     </div>
-    {ranking.error && <div className="notice" role="alert">
-      <span>本次更新失败{failed && `（${failed}）`}：{ranking.error}。当前显示上次成功榜单。</span>
-      <Button onClick={refresh} disabled={refreshing}>重试榜单</Button>
-    </div>}
+    {ranking.verification?.available
+      ? <VerificationNotice info={ranking.verification} onDone={onVerified}/>
+      : ranking.error && <div className="notice" role="alert">
+        <span>本次更新失败{failed && `（${failed}）`}：{ranking.error}。当前显示上次成功榜单。</span>
+        <Button onClick={refresh} disabled={refreshing}>重试榜单</Button>
+      </div>}
   </>;
 }
 
@@ -84,6 +100,10 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
   const query = useApi<Ranking>(completePath);
   const cache = useQueryClient();
   const [view, setView] = useState<'first_page' | 'complete'>('first_page');
+  function reloadAfterVerification() {
+    void cache.invalidateQueries({ queryKey: [path] });
+    void cache.invalidateQueries({ queryKey: [firstPagePath] });
+  }
   const refresh = useMutation({
     mutationFn: () => request<Ranking>(`${path}&refresh=true`),
     onSuccess: value => {
@@ -173,7 +193,8 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
           <Button onClick={() => refresh.mutate()}>重试</Button>
         </State>
         : <State title="暂无榜单" />)
-      : <><RankInfo ranking={active} refresh={() => refresh.mutate()} refreshing={refresh.isPending} />
+      : <><RankInfo ranking={active} refresh={() => refresh.mutate()} refreshing={refresh.isPending}
+        onVerified={reloadAfterVerification} />
         <Section name={`${sourceName} · ${label}${view === 'first_page' && snapshot ? ' · 首页快照' : ''}`} items={active.items} />
       </>}
   </>;

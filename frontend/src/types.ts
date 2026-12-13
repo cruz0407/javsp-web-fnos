@@ -61,6 +61,7 @@ export type Task = {
   linked_film_id?: string; linked_film_status?: 'available' | 'missing'; linked_film_reason?: string;
   linked_cover_count?: number; linked_fanart_count?: number;
   metadata_override?: boolean; backfill?: boolean; image_retry_running?: boolean; image_retry_available?: boolean;
+  manual_verification?: { supported: boolean; reason?: string; enabled: boolean; timeout: number; hint?: string };
   copywriting_enabled?: boolean; copywriting_translate?: boolean;
   preview_status?: string; frames_done?: number; frames_total?: number;
   preview_columns?: number; preview_error?: string; preview_stage?: string;
@@ -131,13 +132,23 @@ export type CatalogFilm = {
   code: string; title: string; cover: string; source: string; owned: boolean; film_id: string | null;
   source_cover?: string; backdrop?: string; source_url?: string; released_at?: string; rank?: number;
 };
+export type RankingVerificationInfo = {
+  available: true; source: RankSource; period: Period; host: string; url: string;
+};
+export type RankingVerification = {
+  id: string; state: 'starting' | 'waiting' | 'verifying' | 'done' | 'expired' | 'cancelled' | 'failed';
+  source: RankSource; period: Period; host: string; session_id: string;
+  expires_at: string; error: string; error_code: string;
+};
 export type Ranking = {
   source: RankSource; period: Period; source_url: string; fetched_at: string | null; failed_at?: string | null;
   imported_at?: string | null; import_origin?: string;
   import_scope?: 'first_page' | 'full' | '';
   imported_page?: number | null; imported_count?: number | null; total_items?: number | null;
   is_complete?: boolean;
-  ttl_seconds?: number; stale: boolean; error: string | null; items: CatalogFilm[];
+  ttl_seconds?: number; stale: boolean; error: string | null; error_code?: string;
+  verification?: RankingVerificationInfo;
+  items: CatalogFilm[];
 };
 export type RankingSnapshots = { snapshot: Ranking | null; complete: Ranking | null };
 export type RankingImportRequest = {

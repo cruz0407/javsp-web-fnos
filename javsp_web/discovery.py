@@ -5,7 +5,7 @@ import re
 import threading
 import time
 import unicodedata
-from urllib.parse import urlencode, urljoin, urlsplit
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 from lxml import etree, html
 import requests
@@ -55,12 +55,22 @@ RANKING_MAX_PAGES = {'more_hot': 9, 'javlibrary_top': 25, 'javlibrary_wanted': 2
 RANKING_MAX_ITEMS = {'more_hot': 100}
 RANKING_BUDGET = 25.0
 TTL = 3600
+# Sources whose board is assembled from more than one page. A verified
+# challenge recovery therefore stores an independent first-page snapshot
+# instead of replacing the last complete board.
+PAGED_SOURCES = ('more_hot', 'javlibrary_top', 'javlibrary_wanted')
+CHALLENGE_MARKERS = re.compile(
+    r'<title[^>]*>\s*(?:just a moment|checking your browser|verifying you are human)'
+    r'|cdn-cgi/challenge-platform|cf_chl_opt|enable javascript and cookies to continue',
+    re.IGNORECASE,
+)
 
 
 class SourceError(ValueError):
-    def __init__(self, message, status=None):
+    def __init__(self, message, status=None, code=''):
         super().__init__(message)
         self.status = status
+        self.code = code
 
 
 class RankingSelectionError(SourceError):
@@ -133,6 +143,54 @@ def _cookiecloud_cookies(url):
     return cookies, ''
 
 
+def is_challenge_page(content):
+    return bool(CHALLENGE_MARKERS.search((content or '')[:256_000]))
+
+
+def _read_html(response, host):
+    if 'text/html' not in response.headers.get('Content-Type', '').lower():
+        raise SourceError(f'{host} 未返回 HTML', code='parse')
+    content = bytearray()
+    for part in response.iter_content(65536):
+        content.extend(part)
+        if len(content) > 2 * 1024 * 1024:
+            raise SourceError(f'{host} 响应超出限制', code='parse')
+    text = content.decode('utf-8', errors='replace')
+    if is_challenge_page(text):
+        # Some Cloudflare deployments return 200 with the challenge document.
+        raise SourceError(f'{host} 返回 Cloudflare 人机验证页（未自动绕过）', 403, 'challenge')
+    return text
+
+
+def _response_problem(response, host, hostname):
+    status = response.status_code
+    location = response.headers.get('Location', '')
+    if location in ('/login', JAVDB + '/login') or (status in (401, 302) and '/login' in location):
+        return SourceError(f'{host} 要求登录，当前无法读取公开搜索', status, 'login')
+    sample = ''
+    if status == 403:
+        try:
+            sample = b''.join(response.iter_content(65536)).decode('utf-8', errors='replace')[:256_000]
+        except Exception:
+            sample = ''
+    challenge = (response.headers.get('cf-mitigated', '').lower() == 'challenge'
+                 or (status == 403 and is_challenge_page(sample)))
+    if challenge:
+        suffix = '（Cloudflare 人机验证，未自动绕过）'
+        if _is_javlibrary(hostname):
+            suffix += '；站点要求人工完成验证后才能继续读取'
+        return SourceError(f'{host} 返回 HTTP 403{suffix}', status, 'challenge')
+    if status == 429:
+        return SourceError(f'{host} 返回 HTTP 429（来源站限流，请稍后重试）', status, 'rate_limit')
+    if status in (401, 302, 303):
+        return SourceError(f'{host} 要求登录，当前无法读取公开搜索', status, 'login')
+    if status == 404:
+        return SourceError(f'{host} 返回 HTTP 404（来源站未收录）', status, 'not_indexed')
+    if status >= 500:
+        return SourceError(f'{host} 返回 HTTP {status}（来源站暂不可用）', status, 'unavailable')
+    return SourceError(f'{host} 返回 HTTP {status}（站点拒绝访问）', status, 'forbidden')
+
+
 def fetch_html(url):
     parsed = urlsplit(url)
     hostname = parsed.hostname or ''
@@ -145,26 +203,14 @@ def fetch_html(url):
         with requests.get(url, timeout=(4, 8), allow_redirects=False, stream=True,
                           headers=headers, cookies=cookies) as response:
             if response.status_code != 200:
-                if response.headers.get('Location') in ('/login', JAVDB + '/login'):
-                    raise SourceError(f'{host} 要求登录，当前无法读取公开搜索', response.status_code)
-                challenge = (response.headers.get('cf-mitigated', '').lower() == 'challenge'
-                             or (response.status_code == 403
-                                 and response.headers.get('Server', '').lower() == 'cloudflare'))
-                suffix = '（Cloudflare 人机验证，未自动绕过）' if challenge else ''
-                if response.status_code == 403 and _is_javlibrary(hostname):
+                problem = _response_problem(response, host, hostname)
+                if problem.code == 'challenge' and _is_javlibrary(hostname):
                     hint = cookie_note or f'已携带 CookieCloud 匹配 {hostname} 的常规登录 Cookie，站点仍要求验证'
-                    suffix += f'；{hint}'
-                raise SourceError(f'{host} 返回 HTTP {response.status_code}{suffix}', response.status_code)
-            if 'text/html' not in response.headers.get('Content-Type', '').lower():
-                raise SourceError(f'{host} 未返回 HTML')
-            content = bytearray()
-            for part in response.iter_content(65536):
-                content.extend(part)
-                if len(content) > 2 * 1024 * 1024:
-                    raise SourceError(f'{host} 响应超出限制')
-            return content.decode('utf-8', errors='replace')
+                    raise SourceError(f'{problem}；{hint}', problem.status, problem.code) from None
+                raise problem
+            return _read_html(response, host)
     except requests.RequestException as exc:
-        raise SourceError(f'无法读取 {host}（{type(exc).__name__}）') from exc
+        raise SourceError(f'无法读取 {host}（{type(exc).__name__}）', code='offline') from exc
 
 
 def document(content):
@@ -385,17 +431,12 @@ def fetch_more_html(url):
                     url = urljoin(url, location)
                     continue
                 if response.status_code != 200:
-                    raise SourceError(f'MissAV 返回 HTTP {response.status_code}', response.status_code)
-                if 'text/html' not in response.headers.get('Content-Type', '').lower():
-                    raise SourceError('MissAV 未返回 HTML')
-                content = bytearray()
-                for part in response.iter_content(65536):
-                    content.extend(part)
-                    if len(content) > 2 * 1024 * 1024:
-                        raise SourceError('MissAV 响应超出限制')
-                return content.decode('utf-8', errors='replace')
+                    problem = _response_problem(response, 'MissAV', urlsplit(url).hostname or '')
+                    raise SourceError(str(problem), problem.status,
+                                      problem.code or ('forbidden' if response.status_code != 429 else 'rate_limit'))
+                return _read_html(response, 'MissAV')
         except requests.RequestException as exc:
-            raise SourceError(f'无法读取 MissAV（{type(exc).__name__}）') from exc
+            raise SourceError(f'无法读取 MissAV（{type(exc).__name__}）', code='offline') from exc
     raise SourceError('MissAV 跳转次数过多')
 
 
@@ -428,6 +469,49 @@ def _paged_ranking(source, period, fetch, parser, *, allow_partial=True):
         raise SourceError(f'{dict((item["id"], item["name"]) for item in SOURCES).get(source, source)}'
                           ' 未返回可识别的排行榜')
     return items[:RANKING_MAX_ITEMS.get(source, len(items))]
+
+
+def parse_ranking_page(source, period, content, page=1):
+    """Parse one already-fetched board page without doing any network I/O."""
+    if page < 1:
+        raise RankingSelectionError('榜单页码无效')
+    if is_challenge_page(content):
+        raise SourceError('来源返回的仍是人机验证页，未写入缓存', 403, 'challenge')
+    if source == 'javdb':
+        rows = parse_javdb(content, ranked=True)
+    elif source == 'fc2':
+        rows = parse_fc2(content)
+    elif source == 'more_hot':
+        rows = parse_more_hot(content, source, (page - 1) * RANKING_PAGE_SIZE[source])
+    elif source in JAVLIBRARY_BOARDS:
+        rows = parse_javlibrary(content, source, (page - 1) * RANKING_PAGE_SIZE[source])
+    else:
+        raise RankingSelectionError('该来源不支持人工验证恢复')
+    if not rows:
+        raise SourceError(f'{dict((item["id"], item["name"]) for item in SOURCES).get(source, source)}'
+                          ' 未返回可识别的榜单', code='not_indexed')
+    return rows
+
+
+def verified_url_matches(source, period, page, url):
+    """Only the requested source page may feed a verified cache write."""
+    parsed = urlsplit(url)
+    expected = urlsplit(ranking_page_url(source, period, page))
+    if (parsed.scheme not in ('http', 'https') or parsed.username is not None
+            or parsed.password is not None or parsed.hostname != expected.hostname):
+        return False
+    query = parse_qs(parsed.query)
+    if source == 'javdb':
+        return query.get('p', [''])[0] == period
+    if source == 'fc2':
+        return parsed.path.rstrip('/') == expected.path.rstrip('/')
+    if source == 'more_hot':
+        return parsed.path.rstrip('/') == expected.path.rstrip('/')
+    if source in JAVLIBRARY_BOARDS:
+        return (parsed.path.rstrip('/') == expected.path.rstrip('/')
+                and query.get('mode', [''])[0] == str(JAVLIBRARY_MODES[period])
+                and query.get('page', [''])[0] == str(page))
+    return False
 
 
 def fetch_ranking(source, period, fetch=fetch_html):
@@ -472,6 +556,7 @@ class RankingCache:
         self.locks = tuple(threading.Lock() for _ in range(16))
         self.file_lock = threading.Lock()
         self.failures = {}
+        self.inflight = {}
 
     def _provided(self, source):
         if source in RANKING_SOURCE_PERIODS:
@@ -572,66 +657,117 @@ class RankingCache:
         key = (source, period)
         cache_key = ':'.join(key)  # source IDs cannot contain ':'.
         url = self.chart_url(source, period)
-        with self.locks[hash(key) % len(self.locks)]:
-            with self.file_lock:
-                entry = storage._read_json(self.path, {}).get(cache_key)
-            now = self.clock()
-            failure = self.failures.get(key)
-            error = entry.get('error', '') if entry else ''
-            if not refresh and failure and now < failure[0] + 60:
-                error = failure[1]
-                if not entry:
-                    raise SourceError(error)
-            elif not refresh and entry and now < entry['timestamp'] + self.ttl:
-                pass
-            else:
-                try:
-                    if plugin:
-                        result = self.plugin_host.ranking(*plugin, period, cached=bool(entry), force=refresh)
-                        numbers = result['numbers']
-                        if numbers is None and entry:
-                            return self._view(source, period, url, entry, error)
-                        items = []
-                        seen = set()
-                        for rank, value in enumerate(numbers or (), 1):
-                            code = normalize_code(value)
-                            if code and code not in seen:
-                                seen.add(code)
-                                items.append({'code': code, 'rank': rank, 'title': code, 'source': source,
-                                              'source_url': '', 'cover': '', 'released_at': ''})
-                        if not items:
-                            raise PluginError('empty', plugin[0])
-                    elif provider is not None:
-                        result = provider.fetch(source, period)
-                        if isinstance(result, tuple) and len(result) == 2 and isinstance(result[1], str):
-                            result, url = result
-                        items = self._provider_items(result, source)
-                        if not items:
-                            raise SourceError(f"{declared.get('name') or source} 未返回可识别的排行榜")
-                    else:
-                        items = fetch_ranking(source, period, self.fetch)
-                except (SourceError, PluginError) as exc:
-                    if isinstance(exc, PluginError) and exc.code == 'invalid_period':
-                        raise RankingSelectionError(str(exc)) from exc
-                    error = str(exc)
-                    self.failures[key] = (self.clock(), error)
+        lock = self.locks[hash(key) % len(self.locks)]
+        # The network read (and any manual-verification pause) must never hold
+        # a cache lock. Only the short entry/inflight bookkeeping does.
+        while True:
+            with lock:
+                with self.file_lock:
+                    entry = storage._read_json(self.path, {}).get(cache_key)
+                now = self.clock()
+                failure = self.failures.get(key)
+                error = entry.get('error', '') if entry else ''
+                code = entry.get('error_code', '') if entry else ''
+                if not refresh and failure and now < failure[0] + 60:
+                    error = failure[1]
+                    code = failure[2]
                     if not entry:
-                        if isinstance(exc, SourceError):
-                            raise
-                        raise SourceError(error) from exc
-                    # Keep the last successful items/timestamp and record the
-                    # failed attempt beside them, so restarts and later reads
-                    # still explain why the board is stale.
-                    entry = {**entry, 'error': error, 'last_attempt': self.clock()}
-                    self._put(cache_key, entry)
+                        raise SourceError(error, code=code)
+                    return self._view(source, period, url, entry, error, code)
+                elif not refresh and entry and now < entry['timestamp'] + self.ttl:
+                    return self._view(source, period, url, entry, error)
+                waiting = self.inflight.get(key)
+                if waiting is None:
+                    waiting = self.inflight[key] = threading.Event()
+                    break
+            waiting.wait(timeout=30)
+        try:
+            try:
+                if plugin:
+                    result = self.plugin_host.ranking(*plugin, period, cached=bool(entry), force=refresh)
+                    numbers = result['numbers']
+                    if numbers is None and entry:
+                        return self._view(source, period, url, entry, error, code)
+                    items = []
+                    seen = set()
+                    for rank, value in enumerate(numbers or (), 1):
+                        item_code = normalize_code(value)
+                        if item_code and item_code not in seen:
+                            seen.add(item_code)
+                            items.append({'code': item_code, 'rank': rank, 'title': item_code, 'source': source,
+                                      'source_url': '', 'cover': '', 'released_at': ''})
+                    if not items:
+                        raise PluginError('empty', plugin[0])
+                elif provider is not None:
+                    result = provider.fetch(source, period)
+                    if isinstance(result, tuple) and len(result) == 2 and isinstance(result[1], str):
+                        result, url = result
+                    items = self._provider_items(result, source)
+                    if not items:
+                        raise SourceError(f"{declared.get('name') or source} 未返回可识别的排行榜",
+                                          code='not_indexed')
                 else:
-                    error = ''
-                    entry = {'timestamp': self.clock(), 'items': items, 'url': url,
-                             'source': source, 'period': period, 'is_complete': True}
-                    self._put(cache_key, entry)
-                    self._drop_first_page(source, period)
-                    self.failures.pop(key, None)
-            return self._view(source, period, url, entry, error)
+                    items = fetch_ranking(source, period, self.fetch)
+            except (SourceError, PluginError) as exc:
+                if isinstance(exc, PluginError) and exc.code == 'invalid_period':
+                    raise RankingSelectionError(str(exc)) from exc
+                error = str(exc)
+                code = exc.code if isinstance(exc, SourceError) else ''
+                self.failures[key] = (self.clock(), error, code)
+                if not entry:
+                    if isinstance(exc, SourceError):
+                        raise
+                    raise SourceError(error) from exc
+                # Keep the last successful items/timestamp and record the
+                # failed attempt beside them, so restarts and later reads
+                # still explain why the board is stale.
+                entry = {**entry, 'error': error, 'error_code': code, 'last_attempt': self.clock()}
+                self._put(cache_key, entry)
+            else:
+                error = ''
+                code = ''
+                entry = {'timestamp': self.clock(), 'items': items, 'url': url,
+                         'source': source, 'period': period, 'is_complete': True,
+                         'error': '', 'error_code': ''}
+                self._put(cache_key, entry)
+                self._drop_first_page(source, period)
+                self.failures.pop(key, None)
+            return self._view(source, period, url, entry, error, code)
+        finally:
+            with lock:
+                self.inflight.pop(key, None)
+                waiting.set()
+
+    def import_verified(self, source, period, content, *, url, page=1):
+        """Store what the administrator actually verified, never the challenge page.
+
+        Multi-page boards keep the last complete cache untouched and write an
+        independent first-page snapshot, mirroring the existing browser import.
+        """
+        if source not in RANKING_SOURCE_PERIODS:
+            raise RankingSelectionError('该来源不支持人工验证恢复')
+        if period not in self.source_periods(source):
+            raise RankingSelectionError('不支持的榜单周期')
+        if source in PAGED_SOURCES and page != 1:
+            raise SourceError('人工验证当前只支持榜单首页，后续页请稍后重试', code='page')
+        if not verified_url_matches(source, period, page, url):
+            raise SourceError('验证页面与请求的来源、周期或页码不一致，未写入缓存', code='page')
+        rows = parse_ranking_page(source, period, content, page)
+        now = self.clock()
+        cache_key = ':'.join((source, period))
+        entry = {'timestamp': now, 'items': rows, 'url': url, 'source': source, 'period': period,
+                 'imported_at': now, 'import_origin': 'verification', 'imported_page': page,
+                 'imported_count': len(rows), 'total_items': len(rows), 'error': '', 'error_code': ''}
+        with self.locks[hash((source, period)) % len(self.locks)]:
+            if source in PAGED_SOURCES:
+                entry.update(import_scope='first_page', is_complete=False)
+                self._put(self._first_key(source, period), entry)
+            else:
+                entry['is_complete'] = True
+                self._put(cache_key, entry)
+                self._drop_first_page(source, period)
+                self.failures.pop((source, period), None)
+        return self._view(source, period, url, entry, '')
 
     @staticmethod
     def _first_key(source, period):
@@ -705,7 +841,7 @@ class RankingCache:
             all_entries[key] = entry
             storage._write_json(self.path, all_entries)
 
-    def _view(self, source, period, url, entry, error):
+    def _view(self, source, period, url, entry, error, error_code=''):
         failed_at = utc_time(entry['last_attempt']) if error and entry.get('last_attempt') else None
         imported_at = utc_time(entry['imported_at']) if entry.get('imported_at') else None
         complete = entry.get('is_complete')
@@ -717,7 +853,8 @@ class RankingCache:
                 'import_scope': entry.get('import_scope') or '',
                 'imported_page': entry.get('imported_page'), 'imported_count': entry.get('imported_count'),
                 'total_items': entry.get('total_items', len(entry['items'])), 'is_complete': bool(complete),
-                'error': error, 'items': entry['items']}
+                'error': error, 'error_code': error_code or entry.get('error_code') or '',
+                'items': entry['items'],}
 
 
 class Inventory:

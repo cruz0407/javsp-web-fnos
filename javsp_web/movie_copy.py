@@ -214,7 +214,7 @@ def _network(preset_id: str) -> dict:
     return network if isinstance(network, dict) else {}
 
 
-_cfg_lock = threading.RLock()
+_crawler_import_lock = threading.Lock()
 
 
 @contextlib.contextmanager
@@ -222,15 +222,17 @@ def _scoped_crawler_config(config: dict | None):
     """Run one crawler with the preset's own network/crawler configuration.
 
     The bundled core reads ``Cfg()`` from module globals.  Copy-only tasks run
-    inside the web server, so scope that singleton to the preset during the
-    call.  All source calls are serialized while the scope is active.
+    inside the web server, so bind that name to the preset for this task's
+    thread only; the process-wide singleton is never swapped and no lock is
+    held while the source runs, so a second copy task keeps working while the
+    first waits for manual verification.
     """
     if not isinstance(config, dict) or not config:
         yield
         return
     from confz import EnvSource, FileSource
     from confz.config_source import FileFormat
-    from javsp.config import Cfg
+    from javsp.config import scoped_config
 
     from .config_validation import load_base_config
 
@@ -240,9 +242,8 @@ def _scoped_crawler_config(config: dict | None):
         FileSource(file=payload, format=FileFormat.YAML),
         EnvSource(prefix="JAVSP_", allow_all=True),
     ]
-    with _cfg_lock:
-        with Cfg.change_config_sources(sources):
-            yield
+    with scoped_config(sources):
+        yield
 
 
 def _timeout(network: dict) -> float:
@@ -441,8 +442,14 @@ def _source_error_status(name: str, exc: CopyError) -> str:
     return str(getattr(exc, "status", "") or "failed")
 
 
-def _crawler_copy(name: str, code: str, network: dict, config: dict | None) -> dict:
-    """Run one registered crawler's own parser and keep only a matching plot."""
+def _crawler_copy(name: str, code: str, network: dict, config: dict | None,
+                  manual: dict | None = None) -> dict:
+    """Run one registered crawler's own parser and keep only a matching plot.
+
+    ``manual`` is this copy task's registered browser capability.  It is scoped
+    to the call through ``use_manual_browser`` so concurrent copy tasks never
+    share ``os.environ`` tokens or each other's desktop.
+    """
     from .crawler_resolution import (CrawlerUnavailable, decisions_from_settings,
                                      load_effective_crawler)
     from .crawler_sources import RETIRED_CRAWLERS, built_in_paths, custom_paths
@@ -457,9 +464,12 @@ def _crawler_copy(name: str, code: str, network: dict, config: dict | None) -> d
         raise CopyError(f"来源 {name} 未注册或文件缺失", status="unavailable")
     try:
         with _scoped_crawler_config(config):
-            module = load_effective_crawler(
-                name, built_in, custom, get_disabled_built_in_crawlers(),
-                decision=decisions_from_settings().get(name))
+            # A crawler reads Cfg() while its module is imported, so serialize
+            # the import; parse_data itself stays outside the lock.
+            with _crawler_import_lock:
+                module = load_effective_crawler(
+                    name, built_in, custom, get_disabled_built_in_crawlers(),
+                    decision=decisions_from_settings().get(name))
             request = getattr(module, "request", None)
             if request is not None:
                 request.proxies = _proxies(network)
@@ -471,7 +481,13 @@ def _crawler_copy(name: str, code: str, network: dict, config: dict | None) -> d
             from javsp.datatype import MovieInfo
 
             movie = MovieInfo(code)
-            module.parse_data(movie)
+            if manual:
+                from javsp.flaresolverr import use_manual_browser
+
+                with use_manual_browser(manual):
+                    module.parse_data(movie)
+            else:
+                module.parse_data(movie)
     except CopyError:
         raise
     except CrawlerUnavailable as exc:
@@ -538,7 +554,8 @@ def _attempt_row(source: str, label: str, result: str, reason: str,
 
 
 def fetch_copy(code: str, preset_id: str = "default", network: dict | None = None,
-               crawlers: list[str] | None = None, config: dict | None = None) -> dict:
+               crawlers: list[str] | None = None, config: dict | None = None,
+               manual: dict | None = None) -> dict:
     """Try the preset's copy sources in order until a matching plot is found."""
     from .copy_crawlers import DEFAULT_COPY_CRAWLERS, resolve_copy_crawlers, source_label
 
@@ -572,7 +589,7 @@ def fetch_copy(code: str, preset_id: str = "default", network: dict | None = Non
                     errors.append(NOT_FOUND)
                     continue
             else:
-                fetched = _crawler_copy(name, normalized, network, config)
+                fetched = _crawler_copy(name, normalized, network, config, manual)
         except CopyError as exc:
             reason = str(exc)
             result = _source_error_status(name, exc)

@@ -1,4 +1,6 @@
+import contextlib
 import re
+import threading
 from argparse import ArgumentParser, RawTextHelpFormatter
 from enum import Enum
 from typing import Annotated, Dict, List, Literal, TypeAlias, Union
@@ -384,7 +386,23 @@ def get_config_source():
     sources.append(CLArgSource(prefix='o'))
     return sources
 
-class Cfg(BaseConfig):
+_scope = threading.local()
+
+
+class _ScopedCfgMetaclass(type(BaseConfig)):
+    """Return the thread's scoped ``Cfg`` instance while ``scoped_config`` is active."""
+
+    def __call__(cls, config_sources=None, **kwargs):
+        if config_sources is None and not kwargs:
+            sources = getattr(_scope, "sources", None)
+            if sources is not None:
+                if getattr(_scope, "instance", None) is None:
+                    _scope.instance = super().__call__(sources)
+                return _scope.instance
+        return super().__call__(config_sources, **kwargs)
+
+
+class Cfg(BaseConfig, metaclass=_ScopedCfgMetaclass):
     scanner: Scanner
     network: Network
     crawler: Crawler
@@ -425,3 +443,20 @@ class Cfg(BaseConfig):
         if self.copywriting.translate and not self.copywriting.fetch:
             raise ValueError("翻译影片简介前请先启用抓取 DMM/FANZA 日文简介")
         return self
+
+
+@contextlib.contextmanager
+def scoped_config(config_sources):
+    """Bind ``Cfg()`` in this thread to ``config_sources`` for the caller only.
+
+    The process-wide singleton and ``CONFIG_SOURCES`` are never swapped, so a
+    concurrent caller keeps its own configuration and is not blocked by a
+    source that is still running (for example while it waits for manual
+    verification in a browser).
+    """
+    previous = getattr(_scope, "sources", None), getattr(_scope, "instance", None)
+    _scope.sources, _scope.instance = config_sources, None
+    try:
+        yield
+    finally:
+        _scope.sources, _scope.instance = previous

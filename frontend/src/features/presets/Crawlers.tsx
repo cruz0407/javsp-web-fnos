@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { FlaskConical, Plus, Save, Trash2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { errorMessage, request } from '../../api';
-import { useApi } from '../../query';
-import { Button, Failure, State } from '../../ui';
+import { useApi, useTask } from '../../query';
+import { Button, Failure, State, taskRoute } from '../../ui';
+import { ManualVerificationPanel } from '../task/ManualVerification';
 import { Confirm } from '../settings/controls';
 
 type Crawler = {
@@ -32,6 +34,8 @@ export function Crawlers({ canManage }: { canManage: boolean }) {
   const [testValue, setTestValue] = useState('DEMO-001');
   const [presetId, setPresetId] = useState('default');
   const [result, setResult] = useState('');
+  const [testTaskId, setTestTaskId] = useState('');
+  const testTask = useTask(testTaskId || undefined);
   const [remove, setRemove] = useState<Crawler>();
   const items = catalog.data?.crawlers ?? [];
 
@@ -99,14 +103,15 @@ export function Crawlers({ canManage }: { canManage: boolean }) {
   }
 
   async function test() {
-    setBusy(true); setMessage(''); setResult('');
+    const taskId = `crawler-test-${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`;
+    setBusy(true); setMessage(''); setResult(''); setTestTaskId(taskId);
     try {
       const value = await request<unknown>('/api/crawler-config/test', {
-        method: 'POST', data: { name, input_value: testValue.trim(), preset_id: presetId },
+        method: 'POST', data: { name, input_value: testValue.trim(), preset_id: presetId, task_id: taskId },
       });
       setResult(JSON.stringify(value, null, 2));
     } catch (error) { setMessage(errorMessage(error)); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setTestTaskId(''); }
   }
 
   if (catalog.isError) return <Failure title="爬虫配置加载失败" error={catalog.error} retry={catalog.refetch} />;
@@ -154,8 +159,13 @@ export function Crawlers({ canManage }: { canManage: boolean }) {
           <label>测试预设<select value={presetId} onChange={event => setPresetId(event.target.value)}>
             {(presets.data ?? []).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></label>
-          <Button disabled={busy || !testValue.trim()} onClick={() => void test()}><FlaskConical size={15} aria-hidden />开始测试</Button>
-        </div></div>}
+           <Button disabled={busy || !testValue.trim()} onClick={() => void test()}><FlaskConical size={15} aria-hidden />开始测试</Button>
+        </div>
+          {busy && testTaskId && <p className="film-note" role="status">
+            单源测试已作为任务 <code>{testTaskId}</code> 运行。<Link to={taskRoute(testTaskId)}>在任务详情中打开</Link>，刷新后仍可继续人工验证。
+          </p>}
+          {busy && testTask.data && <ManualVerificationPanel task={testTask.data} refresh={() => testTask.refetch()} />}
+        </div>}
         {busy && <p role="status">正在读取或执行，请稍候…</p>}
         {message && <p role="alert" className={message.includes('已保存') ? '' : 'error-text'}>{message}</p>}
         {result && <pre className="crawler-result">{result}</pre>}
