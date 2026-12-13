@@ -306,7 +306,7 @@ def failed_required_checks(checks: dict, *, no_browser: bool) -> list[str]:
     failed = []
     for name, entry in checks.items():
         if no_browser and name in BROWSER_CHECKS:
-            if entry['status'] != 'fail':
+            if entry['status'] not in {'fail', 'absent'}:
                 failed.append(f'{name}: expected to be absent without the browser stack')
             continue
         if entry['status'] in {'ok', 'absent'}:
