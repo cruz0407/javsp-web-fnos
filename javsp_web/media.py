@@ -56,6 +56,11 @@ def _params(server: dict, **params: object) -> dict[str, object]:
     return dict(params)
 
 
+def normalize_path(value) -> str:
+    """Compare server and local paths without separators, trailing slashes or case."""
+    return str(value).replace("\\", "/").rstrip("/").casefold()
+
+
 def connection_error(exc: Exception) -> str:
     if isinstance(exc, requests.HTTPError) and exc.response is not None:
         status = exc.response.status_code
@@ -101,6 +106,9 @@ def list_media_libraries(server: dict) -> list[dict]:
 _LIBRARY_CACHE: dict[str, tuple[float, list[dict]]] = {}
 _LIBRARY_CACHE_SECONDS = 300
 _LIBRARY_FAILURE_SECONDS = 60
+# One failed read is remembered for the same short window: an offline server
+# must not make every detail open wait for its timeout again.
+_LIBRARY_FAILURES: dict[str, tuple[float, Exception]] = {}
 
 
 def _local_roots(root: str, mappings: list[dict]) -> list[str]:
@@ -115,6 +123,39 @@ def _local_roots(root: str, mappings: list[dict]) -> list[str]:
     return list(dict.fromkeys(roots))
 
 
+def _server_key(server: dict) -> str:
+    """Cache key for one media-server configuration; any settings change is a new key."""
+    return "|".join([str(server.get("id")), str(server.get("url")), str(server.get("api_key")),
+                     ",".join(map(str, server.get("libraries") or []))])
+
+
+def _server_libraries(server: dict) -> list[dict]:
+    """Library list for one server, cached for the overview and playback reads.
+
+    A failed refresh re-raises when nothing is cached, so the page keeps the
+    existing connection diagnostics; with a previous good list it serves that
+    list for the short failure window instead of blanking every play entry.
+    """
+    key = _server_key(server)
+    cached = _LIBRARY_CACHE.get(key)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+    failure = _LIBRARY_FAILURES.get(key)
+    if failure and failure[0] > time.monotonic():
+        raise failure[1]
+    try:
+        libraries = list_media_libraries(server)
+        _LIBRARY_CACHE[key] = (time.monotonic() + _LIBRARY_CACHE_SECONDS, libraries)
+        _LIBRARY_FAILURES.pop(key, None)
+        return libraries
+    except (OSError, ValueError, requests.RequestException) as exc:
+        _LIBRARY_FAILURES[key] = (time.monotonic() + _LIBRARY_FAILURE_SECONDS, exc)
+        if not cached:
+            raise
+        _LIBRARY_CACHE[key] = (time.monotonic() + _LIBRARY_FAILURE_SECONDS, cached[1])
+        return cached[1]
+
+
 def overview_libraries() -> list[dict]:
     """Selected media libraries with local folder roots, cached to keep overview polling cheap."""
     mappings = list_path_mappings()
@@ -122,17 +163,10 @@ def overview_libraries() -> list[dict]:
     for server in list_media_servers():
         if not server.get("url") or not server.get("api_key"):
             continue
-        cache_key = "|".join([str(server.get("id")), str(server.get("url")), str(server.get("api_key")), ",".join(map(str, server.get("libraries") or []))])
-        cached = _LIBRARY_CACHE.get(cache_key)
-        if cached and cached[0] > time.monotonic():
-            libraries = cached[1]
-        else:
-            try:
-                libraries = list_media_libraries(server)
-                _LIBRARY_CACHE[cache_key] = (time.monotonic() + _LIBRARY_CACHE_SECONDS, libraries)
-            except (OSError, ValueError, requests.RequestException):
-                libraries = cached[1] if cached else []
-                _LIBRARY_CACHE[cache_key] = (time.monotonic() + _LIBRARY_FAILURE_SECONDS, libraries)
+        try:
+            libraries = _server_libraries(server)
+        except (OSError, ValueError, requests.RequestException):
+            libraries = []
         selected = set(server.get("libraries") or [])
         for library in libraries:
             if selected and library["id"] not in selected:
@@ -142,19 +176,91 @@ def overview_libraries() -> list[dict]:
     return result
 
 
+_PLAYBACK_CACHE: dict[tuple, tuple[float, list[dict]]] = {}
+_PLAYBACK_CACHE_SECONDS = 60.0
+# A film that the library does not have yet must be searched again soon, so a
+# fresh scrape shows up without waiting for a cache expiry.
+_PLAYBACK_MISS_SECONDS = 15.0
+_PLAYBACK_CACHE_LIMIT = 512
+_SERVER_INFO_CACHE: dict[str, tuple[float, str]] = {}
+_SERVER_INFO_SECONDS = 300.0
+
+
+def _server_identity(server: dict) -> str:
+    """The media server's own id: stable until the server is reinstalled."""
+    key = _server_key(server)
+    cached = _SERVER_INFO_CACHE.get(key)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+    response = requests.get(f"{_service_url(server)}/System/Info", headers=_headers(server), timeout=20)
+    response.raise_for_status()
+    value = str(response.json().get("Id") or "")
+    _SERVER_INFO_CACHE[key] = (time.monotonic() + _SERVER_INFO_SECONDS, value)
+    return value
+
+
+def _playback_entries(server: dict, paths: list[str], identifier: str,
+                      reference: dict | None) -> list[dict]:
+    """Resolve one server's matching items; repeat detail reads reuse the answer.
+
+    The memo covers the whole per-server resolution (library list included), so a
+    second detail open of the same film makes no upstream call at all. A miss is
+    kept for a shorter window: a fresh scrape must show up without waiting for
+    the full expiry, and ``clear_catalog_cache`` drops it immediately.
+    """
+    key = (_server_key(server), tuple(paths), identifier, str((reference or {}).get('item_id') or ''))
+    cached = _PLAYBACK_CACHE.get(key)
+    if cached and cached[0] > time.monotonic():
+        return [dict(entry) for entry in cached[1]]
+    selected = set(server.get("libraries") or [])
+    libraries = _server_libraries(server)
+    matched = [library for library in libraries if (not selected or library["id"] in selected)
+               and any(path == normalize_path(root) or path.startswith(normalize_path(root) + "/")
+                       for path in paths for root in library.get("locations", []) if root)]
+    if reference:
+        matched = [library for library in libraries if library['id'] == reference.get('library_id')
+                   and (not selected or library['id'] in selected)]
+    elif not matched and identifier:
+        matched = [library for library in libraries if not selected or library['id'] in selected]
+    entries = []
+    identity = ''
+    for library in matched:
+        item_id = str((reference or {}).get('item_id') or '')
+        if not item_id:
+            response = requests.get(f"{_service_url(server)}/Items", headers=_headers(server),
+                                    params={"ParentId": library["id"], "Recursive": "true", "IncludeItemTypes": "Movie",
+                                            "SearchTerm": identifier, "Fields": "Path,ProviderIds", "Limit": 100},
+                                    timeout=20)
+            response.raise_for_status()
+            items = response.json().get("Items", [])
+            exact = [item for item in items if normalize_path(item.get("Path") or "").rsplit("/", 1)[0] in paths]
+            if not exact and identifier:
+                token = re.compile(r"(?<![a-z0-9])" + re.escape(identifier).replace(r'\-', r'[-_ ]?') + r"(?![a-z0-9])", re.I)
+                exact = [item for item in items if token.search(str(item.get("Path") or '') + ' ' + str(item.get('Name') or ''))]
+            if len(exact) != 1 or not exact[0].get("Id"):
+                continue
+            item_id = str(exact[0]["Id"])
+        identity = identity or _server_identity(server)
+        entries.append({"library_name": library["name"], "item_id": item_id, "server_info_id": identity})
+    if len(_PLAYBACK_CACHE) >= _PLAYBACK_CACHE_LIMIT:
+        _PLAYBACK_CACHE.pop(next(iter(_PLAYBACK_CACHE)))
+    _PLAYBACK_CACHE[key] = (time.monotonic() + (_PLAYBACK_CACHE_SECONDS if entries else _PLAYBACK_MISS_SECONDS),
+                            [dict(entry) for entry in entries])
+    return entries
+
+
 def playback_links(task: dict, include_targets: bool = False) -> list[dict]:
     """Match output paths to selected libraries, then resolve the server's item page."""
     output = (task.get("progress") or {}).get("output") or {}
     folder = str(output.get("save_dir") or task.get("input_directory") or "")
     identifier = str(((task.get("progress") or {}).get("metadata") or {}).get("dvdid") or "")
-    normalize = lambda value: str(value).replace("\\", "/").rstrip("/").casefold()
-    paths = [normalize(folder)]
+    paths = [normalize_path(folder)]
     for value in (task.get('file_organizer') or {}).get('organized_files') or []:
-        parent = normalize(value).rsplit('/', 1)[0]
+        parent = normalize_path(value).rsplit('/', 1)[0]
         if parent:
             paths.append(parent)
     for mapping in list_path_mappings():
-        local, remote = normalize(mapping.get("target_path")), normalize(mapping.get("source_path"))
+        local, remote = normalize_path(mapping.get("target_path")), normalize_path(mapping.get("source_path"))
         if local and (paths[0] == local or paths[0].startswith(local + "/")):
             paths.append(remote + paths[0][len(local):])
     links = []
@@ -168,43 +274,19 @@ def playback_links(task: dict, include_targets: bool = False) -> list[dict]:
                 base_path = base_path[:-len(suffix)]
                 break
         base = urlunsplit((external.scheme, external.netloc, base_path, "", ""))
-        libraries = list_media_libraries(server)
-        selected = set(server.get("libraries") or [])
-        matched = [library for library in libraries if (not selected or library["id"] in selected)
-                   and any(path == normalize(root) or path.startswith(normalize(root) + "/")
-                           for path in paths for root in library.get("locations", []) if root)]
         reference = task.get('media_reference') or {}
         if reference and reference.get('server_id') != server['id']:
             continue
-        if not matched and identifier:
-            matched = [library for library in libraries if not selected or library['id'] in selected]
-        if reference:
-            matched = [library for library in libraries if library['id'] == reference.get('library_id') and (not selected or library['id'] in selected)]
-        for library in matched:
-            if reference:
-                items = [{'Id': reference['item_id'], 'Path': folder + '/video'}]
-            else:
-                response = requests.get(f"{_service_url(server)}/Items", headers=_headers(server),
-                                    params={"ParentId": library["id"], "Recursive": "true", "IncludeItemTypes": "Movie", "SearchTerm": identifier,
-                                            "Fields": "Path,ProviderIds", "Limit": 100}, timeout=20)
-                response.raise_for_status()
-                items = response.json().get("Items", [])
-            exact = [item for item in items if normalize(item.get("Path") or "").rsplit("/", 1)[0] in paths]
-            if not exact and identifier:
-                token = re.compile(r"(?<![a-z0-9])" + re.escape(identifier).replace(r'\-', r'[-_ ]?') + r"(?![a-z0-9])", re.I)
-                exact = [item for item in items if token.search(str(item.get("Path") or '') + ' ' + str(item.get('Name') or ''))]
-            if len(exact) != 1 or not exact[0].get("Id"):
-                continue
-            info = requests.get(f"{_service_url(server)}/System/Info", headers=_headers(server), timeout=20)
-            info.raise_for_status()
-            query = urlencode({"id": exact[0]["Id"], "serverId": info.json().get("Id", "")})
+        for entry in _playback_entries(server, paths, identifier, reference):
+            query = urlencode({"id": entry["item_id"], "serverId": entry["server_info_id"]})
             if server.get("type") == "jellyfin":
                 url = base + "/web/#/details?" + query
             else:
                 url = base + "/web/index.html#!/item?" + query
-            link = {"name": server["name"] + " · " + library["name"], "url": url}
+            link = {"name": server["name"] + " · " + entry["library_name"], "url": url}
             if include_targets:
-                link.update({"server_id": server["id"], "session_server_id": info.json().get("Id", ""), "item_id": str(exact[0]["Id"]), "server": server})
+                link.update({"server_id": server["id"], "session_server_id": entry["server_info_id"],
+                             "item_id": entry["item_id"], "server": server})
             links.append(link)
     if not include_targets:
         return [{key: value for key, value in link.items() if key in {"name", "url"}} for link in links]
@@ -215,7 +297,7 @@ def media_sessions(task: dict) -> list[dict]:
     sessions = []
     seen = set()
     for target in playback_links(task, include_targets=True):
-        server = target.pop('server')
+        server = target['server']
         response = requests.get(f"{_service_url(server)}/Sessions", params={"activeWithinSeconds": 900}, headers=_headers(server), timeout=20)
         response.raise_for_status()
         for item in response.json() or []:
@@ -239,7 +321,7 @@ def seek_media(task: dict, server_id: str, session_id: str, seconds: int) -> Non
     targets = list({(target['server_id'], target['item_id']): target for target in targets}.values())
     if len(targets) != 1:
         raise ValueError('媒体库影片匹配不唯一')
-    target = targets[0]; server = target.pop('server')
+    target = targets[0]; server = target['server']
     sessions = media_sessions(task)
     if not any(item['server_id'] == server_id and item['session_id'] == session_id for item in sessions):
         raise ValueError('播放器会话不存在、已离线或无远程控制权限')
@@ -275,6 +357,9 @@ def clear_catalog_cache():
     with _FILM_LOCK:
         _FILM_CACHE.clear()
         _LIBRARY_CACHE.clear()
+        _PLAYBACK_CACHE.clear()
+        _SERVER_INFO_CACHE.clear()
+        _LIBRARY_FAILURES.clear()
         _bump_catalog_revision()
 
 
