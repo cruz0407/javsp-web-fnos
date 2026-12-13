@@ -134,14 +134,13 @@ async function desktopFrame(dialog) {
 }
 
 async function sampleCenter(frame) {
-  return frame.evaluate(() => {
-    const canvas = document.querySelector('canvas');
-    if (!canvas || !canvas.width || !canvas.height) return null;
+  return frame.locator('canvas').evaluate(canvas => {
+    if (!canvas.width || !canvas.height) return null;
     const context = canvas.getContext('2d');
     if (!context) return null;
     const data = context.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data;
     return [data[0], data[1], data[2]];
-  });
+  }).catch(() => null);
 }
 
 async function clickDesktopCenter(frame) {
