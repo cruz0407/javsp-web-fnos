@@ -3,8 +3,8 @@
 The Web worker resolves a same-name built-in/custom choice twice before a task
 starts: once in ``ensure_same_name_decisions`` and again in
 ``source_choice_map``.  This benchmark uses disposable synthetic files and
-counts file hashes and AST copy scans, so the numbers do not touch real
-crawlers or a user data directory.
+counts content reads, hashed bytes and AST copy scans separately, so the numbers
+do not touch real crawlers or a user data directory.
 
 Usage:
     python tests/bench_crawler_resolution.py --conflicts 8 --tasks 3 --json
@@ -52,21 +52,27 @@ def _reset_cache() -> None:
 
 
 def _counted(module):
-    counters = {'hash_reads': 0, 'copy_scans': 0}
-    original_hash = module.file_sha256
+    # One ``_version_source`` call is one file open plus one content read; the
+    # bytes it returns feed the hash and the AST scan, so the three counters
+    # separate real disk reads from hashing and parsing.
+    counters = {'file_reads': 0, 'hash_bytes': 0, 'ast_scans': 0}
+    original_source = module._version_source
     original_copy = module._copy_capable
 
-    def hash_counted(path):
-        counters['hash_reads'] += 1
-        return original_hash(path)
+    def source_counted(path):
+        result = original_source(path)
+        if result is not None:
+            counters['file_reads'] += 1
+            counters['hash_bytes'] += len(result[1])
+        return result
 
-    def copy_counted(path):
-        counters['copy_scans'] += 1
-        return original_copy(path)
+    def copy_counted(path, raw=None):
+        counters['ast_scans'] += 1
+        return original_copy(path, raw)
 
-    module.file_sha256 = hash_counted
+    module._version_source = source_counted
     module._copy_capable = copy_counted
-    return counters, lambda: (setattr(module, 'file_sha256', original_hash),
+    return counters, lambda: (setattr(module, '_version_source', original_source),
                               setattr(module, '_copy_capable', original_copy))
 
 
@@ -90,10 +96,11 @@ def run(conflicts: int, tasks: int) -> dict:
                 'task': task,
                 'cold': task == 0,
                 'choices': len(choices),
-                'hash_reads': counters['hash_reads'],
-                'copy_scans': counters['copy_scans'],
+                'file_reads': counters['file_reads'],
+                'hash_bytes': counters['hash_bytes'],
+                'ast_scans': counters['ast_scans'],
                 'unique_files': conflicts * 2,
-                'duplicate_hashes': max(0, counters['hash_reads'] - conflicts * 2),
+                'duplicate_reads': max(0, counters['file_reads'] - conflicts * 2),
                 'ms': round(elapsed, 2),
             })
         return {
@@ -122,9 +129,9 @@ def main() -> None:
         return
     print(f"conflicts={result['conflicts']} cached={result['cached_resolution_available']}")
     for row in result['rows']:
-        print(f"task={row['task']} cold={row['cold']} hashes={row['hash_reads']} "
-              f"duplicates={row['duplicate_hashes']} copy_scans={row['copy_scans']} "
-              f"ms={row['ms']}")
+        print(f"task={row['task']} cold={row['cold']} file_reads={row['file_reads']} "
+              f"hash_bytes={row['hash_bytes']} ast_scans={row['ast_scans']} "
+              f"duplicates={row['duplicate_reads']} ms={row['ms']}")
 
 
 if __name__ == '__main__':
