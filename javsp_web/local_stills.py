@@ -15,7 +15,6 @@ from pathlib import Path
 import random
 import re
 import shutil
-import subprocess
 import tempfile
 import threading
 import time
@@ -36,7 +35,11 @@ MANIFEST_VERSION = 1
 FRAME_ATTEMPTS = 4
 DEFAULT_BUDGET_SECONDS = 240.0
 _FC2_PATTERN = re.compile(r'FC2[-_ ]*(?:PPV[-_ ]*)?(\d{5,9})', re.IGNORECASE)
-_generation_lock = threading.Lock()
+_gallery_locks: dict[str, threading.Lock] = {}
+_gallery_locks_lock = threading.Lock()
+# One job runs eight decoders inside a single FFmpeg process; two films at a
+# time keeps that batch from starving scrapes and preview generation.
+_generation_slots = threading.Semaphore(max(1, min(2, (os.cpu_count() or 2) // 2)))
 
 
 class LocalStillsError(RuntimeError):
@@ -102,10 +105,6 @@ def settings(task: dict) -> tuple[bool, int]:
     return enabled, min(MAX_COUNT, max(1, count))
 
 
-def _creation_flags() -> int:
-    return getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-
-
 def _binary(name: str) -> str:
     path = shutil.which(name)
     if not path:
@@ -113,25 +112,15 @@ def _binary(name: str) -> str:
     return path
 
 
-def _run(command: list[str], *, timeout: float) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=max(1.0, timeout),
-                          creationflags=_creation_flags())
-
-
 def _probe(video: Path, timeout: float = 20.0) -> tuple[float, bool]:
-    """Return (duration seconds, has a video stream)."""
+    """Return (duration seconds, has a video stream); shared with the preview probe."""
     ffprobe = _binary('ffprobe')
     try:
-        result = _run([ffprobe, '-v', 'error', '-show_entries', 'format=duration:stream=codec_type',
-                       '-of', 'json', str(video)], timeout=timeout)
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise LocalStillsError(f'无法读取视频信息：{exc}') from exc
-    if result.returncode != 0:
-        detail = result.stderr.decode('utf-8', 'replace').strip().splitlines()
-        reason = detail[-1] if detail else '文件不可解码'
-        raise LocalStillsError(f'无法读取视频信息：{reason}')
+        text = ffmpeg_hwaccel.probe_text(video, ffprobe, timeout=timeout)
+    except ffmpeg_hwaccel.ProbeError as exc:
+        raise LocalStillsError(str(exc)) from exc
     try:
-        payload = json.loads(result.stdout.decode('utf-8', 'replace') or '{}')
+        payload = json.loads(text or '{}')
     except ValueError as exc:
         raise LocalStillsError('无法读取视频信息：FFprobe 返回内容无效') from exc
     streams = payload.get('streams') if isinstance(payload.get('streams'), list) else []
@@ -312,9 +301,26 @@ def _install(folder: Path, accepted: list[Path], *, video: Path, count: int, bac
 
 def generate(task: dict, count: int = DEFAULT_COUNT, *, log: Callable[[str], None] | None = None,
              rng: random.Random | None = None, budget: float = DEFAULT_BUDGET_SECONDS) -> LocalStillsResult:
-    """Serialize per-gallery extraction so two requests cannot install over each other."""
-    with _generation_lock:
+    """One request per gallery; different films run side by side under a fixed budget.
+
+    Two requests for the same ``extrafanart`` folder never install over each
+    other, and a gallery job never queues behind every other film in the process.
+    """
+    with _gallery_lock(_gallery_key(task)), _generation_slots:
         return _generate(task, count, log=log, rng=rng, budget=budget)
+
+
+def _gallery_key(task: dict) -> str:
+    """Lock identity of one gallery; an unresolvable folder still serializes per task."""
+    try:
+        return str(stills_folder(task))
+    except LocalStillsError:
+        return f'no-gallery:{task.get("id")}'
+
+
+def _gallery_lock(key: str) -> threading.Lock:
+    with _gallery_locks_lock:
+        return _gallery_locks.setdefault(key, threading.Lock())
 
 
 def _generate(task: dict, count: int, *, log: Callable[[str], None] | None,
