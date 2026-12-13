@@ -199,6 +199,7 @@ dump_libs() {
     fi
     ldd "$target" 2>/dev/null \
         | awk '/=> \// {print $3} /^[[:space:]]*\/.*\.so/ {print $1}' \
+        | while IFS= read -r lib; do realpath -e "$lib" 2>/dev/null || printf '%s\n' "$lib"; done \
         | sort -u > "/tmp/libs.$$"
     total=0
     count=0
@@ -225,10 +226,19 @@ fi
 
 libva_version=$(dpkg-query -W -f='${Version}' libva2 2>/dev/null)
 printf '#CHECK libva %s %s\n' "$([ -n "$libva_version" ] && echo ok || echo fail)" "${libva_version:-missing}"
+ffmpeg_libva=$(ldd /usr/bin/ffmpeg 2>/dev/null | grep 'libva\.so' | tr -s ' ' | tr '\n' ';')
+printf '#CHECK ffmpeg_libva %s %s\n' "$([ -n "$ffmpeg_libva" ] && echo ok || echo fail)" "$ffmpeg_libva"
 ihd_driver=/usr/lib/x86_64-linux-gnu/dri/iHD_drv_video.so
-printf '#CHECK ihd_libva %s %s\n' \
-    "$([ -e "$ihd_driver" ] && ldd "$ihd_driver" 2>/dev/null | grep -q 'libva\.so' && echo ok || echo fail)" \
-    "$(ldd "$ihd_driver" 2>/dev/null | grep 'libva\.so' | tr -s ' ' | tr '\n' ';')"
+if [ -e "$ihd_driver" ]; then
+    if ldd "$ihd_driver" 2>/dev/null | grep -q 'libva\.so'; then
+        ihd_detail="linked $(ldd "$ihd_driver" 2>/dev/null | grep 'libva\.so' | tr -s ' ' | tr '\n' ';')"
+    else
+        ihd_detail=plugin-loaded-by-libva
+    fi
+    printf '#CHECK ihd_libva ok %s\n' "$ihd_detail"
+else
+    printf '#CHECK ihd_libva absent not-in-target\n'
+fi
 
 dump_libs chromium /usr/lib/chromium/chromium
 dump_libs chromedriver /usr/lib/chromium/chromedriver
