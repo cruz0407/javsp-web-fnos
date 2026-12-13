@@ -7,6 +7,7 @@
 #   #CHECK <name> <ok|fail> <detail>
 #   #FONT <bytes> <path>
 #   #LIST <name> <count> <detail>
+#   #LIB <surface> <bytes> <package> <path>
 # Collected by scripts/image_audit.py; never mutates the image.
 
 set -u
