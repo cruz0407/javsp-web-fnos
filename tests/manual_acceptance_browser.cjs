@@ -120,8 +120,15 @@ async function desktopFrame(dialog) {
   try {
     await frame.locator('canvas').waitFor({ state: 'attached', timeout: 30_000 });
   } catch (error) {
-    const body = await frame.locator('body').innerText().catch(() => '');
-    throw Error(`noVNC canvas missing: ${body.slice(0, 600)}`);
+    const src = await iframe.getAttribute('src').catch(() => '');
+    const body = await frame.locator('body').evaluate(element => ({
+      url: location.href, title: document.title,
+      text: element.innerText.slice(0, 500), html: element.innerHTML.slice(0, 800),
+    })).catch(reason => ({ error: String(reason) }));
+    const page = dialog.page();
+    await page.screenshot({ path: shots ? path.join(shots, 'desktop-failure.png') : undefined,
+      animations: 'disabled' }).catch(() => {});
+    throw Error(`noVNC canvas missing: ${JSON.stringify({ src, body })}`);
   }
   return frame;
 }
