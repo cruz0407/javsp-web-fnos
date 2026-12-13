@@ -54,12 +54,21 @@ def _norm_id(value):
 def _id_matches(candidate, target):
     """番号可能是站内别名（如 site_ABC-123）。
 
-    沿用旧 API 的包含匹配：规范化后目标番号出现在站内番号中即视为同片，
-    避免把带厂牌前缀的结果误判为未收录。
+    沿用旧 API 的包含匹配，但要求目标前是分隔符或目标以数字开头，
+    避免把 PRED-096 误当成 RED-096 这类不同番号。
     """
     normalized = _norm_id(candidate)
     wanted = _norm_id(target)
-    return bool(normalized and wanted and wanted in normalized)
+    if not normalized or not wanted:
+        return False
+    if normalized == wanted:
+        return True
+    start = normalized.find(wanted)
+    while start != -1:
+        if start == 0 or not normalized[start - 1].isalnum() or wanted[0].isdigit():
+            return True
+        start = normalized.find(wanted, start + 1)
+    return False
 
 
 def _pick_dvdid(html, target=None):
