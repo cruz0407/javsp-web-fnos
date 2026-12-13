@@ -109,8 +109,20 @@ async function openTaskDesktop(page, dialog, taskId) {
 }
 
 async function desktopFrame(dialog) {
+  const iframe = dialog.locator('iframe');
+  try {
+    await iframe.waitFor({ state: 'attached', timeout: 25_000 });
+  } catch (error) {
+    const text = await dialog.innerText().catch(() => '');
+    throw Error(`desktop iframe missing: ${text.slice(0, 600)}`);
+  }
   const frame = dialog.frameLocator('iframe');
-  await frame.locator('canvas').waitFor({ state: 'attached', timeout: 30_000 });
+  try {
+    await frame.locator('canvas').waitFor({ state: 'attached', timeout: 30_000 });
+  } catch (error) {
+    const body = await frame.locator('body').innerText().catch(() => '');
+    throw Error(`noVNC canvas missing: ${body.slice(0, 600)}`);
+  }
   return frame;
 }
 

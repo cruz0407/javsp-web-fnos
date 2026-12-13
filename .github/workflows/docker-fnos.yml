@@ -166,6 +166,16 @@ jobs:
           docker logs manual-accept
           exit 1
 
+      - name: Inspect the acceptance desktop assets
+        run: |
+          docker exec manual-accept python - <<'PY'
+          import pathlib, urllib.request
+          path = pathlib.Path('/usr/share/novnc/vnc.html')
+          print('novnc files:', path.is_file(), path)
+          print('static HEAD:', urllib.request.urlopen(urllib.request.Request(
+              'http://127.0.0.1:8090/google-browser/vnc.html', method='HEAD')).status)
+          PY
+
       - name: Real desktop acceptance (Chromium/Xvfb/x11vnc/noVNC)
         env:
           ACCEPTANCE_URL: http://127.0.0.1:8090
