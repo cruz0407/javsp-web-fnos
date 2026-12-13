@@ -1,0 +1,2031 @@
+{
+  "environment": {
+    "cpu_count": 12,
+    "ffmpeg": "8.1.2-full_build-www.gyan.dev",
+    "fixtures": "<fixtures>",
+    "hwaccel_effective": "d3d11va",
+    "hwaccel_mode": "auto",
+    "platform": "Windows",
+    "python": "3.12.10",
+    "sample_interval_ms": 10.0
+  },
+  "scenarios": {
+    "preview_black_intro": {
+      "detail": {
+        "frame_hashes": [
+          "058377b6dde4cc56eccd285799db988dfc4b1d6e5a4e1de825331d5f2a128982",
+          "bb7332b24f3332aa06d4eff581ec8378fbd9a08eef09d3b4893553bd34b4c5db",
+          "ac9e21fb2aec48292acad98cdd33c7731989fdceef5ade93746c6160b7b4d8e9",
+          "f3ba8e350301b157df21f4ff3a32fdd99bd04f9b49231427d06f0f671cd6432f",
+          "51b8960fb18f2d0527e305cf6e8ca90290182937ca2910aa9b366ec508de7eac",
+          "06148e98ecc935cb7b39f17385d721aef25c1c8bc5e1b939fbe05b8c403e0d0a",
+          "dd8e7083307369ab4db4be86d109fb8ceb46ce6eabdfddab91ab7400bb244830",
+          "37b5bafabecc115ef8f7e4f4c499e484ffab95d0e2fcc1e3955d2c6cdc0a81b3",
+          "96a7833161e90fd80babc86275d387cc0d16a27def46719fd3b206c7bfe4a868",
+          "3d129317ed50ad479801ca20450a80e68c73e2dfa0e04334edf68443740a9512",
+          "689abf849179999300b4db923fa81f427bd23da019b1df8b1a1c351c55d048e2",
+          "fb5c0317e3deff720465843fc30083f3d044dc6733ceb966537b6d5ad73b8729",
+          "ec572704ead195dd7654950451965ff8d3f4d40a6365728baf85c50950b2cfed",
+          "9ab013732164e68377eddb78b3af2bd0c6a8d063241bfceb5a08b37298fa2a20"
+        ],
+        "output": "9d6daccff9bdbf9ea9feabf49fe0c9298ffc2b3c6a2976727d92ab380ae81be9",
+        "status": "done"
+      },
+      "metrics": {
+        "child_cpu_s": {
+          "max": 14.609,
+          "median": 14.25,
+          "min": 13.844
+        },
+        "child_peak_rss_mb": {
+          "max": 183.6,
+          "median": 179.4,
+          "min": 169.1
+        },
+        "children_seen": {
+          "max": 94,
+          "median": 94,
+          "min": 93
+        },
+        "ffmpeg_calls": {
+          "max": 46,
+          "median": 46,
+          "min": 46
+        },
+        "ffprobe_calls": {
+          "max": 1,
+          "median": 1,
+          "min": 1
+        },
+        "frames": {
+          "max": 14,
+          "median": 14,
+          "min": 14
+        },
+        "frames_total": {
+          "max": 27,
+          "median": 27,
+          "min": 27
+        },
+        "hw_init_calls": {
+          "max": 1,
+          "median": 1,
+          "min": 1
+        },
+        "peak_rss_mb": {
+          "max": 68.7,
+          "median": 68.3,
+          "min": 68.2
+        },
+        "self_cpu_s": {
+          "max": 11.609,
+          "median": 11.078,
+          "min": 8.906
+        },
+        "wall_s": {
+          "max": 25.754,
+          "median": 25.6,
+          "min": 18.122
+        }
+      },
+      "runs": [
+        {
+          "child_cpu_s": 14.25,
+          "child_peak_rss_mb": 183.6,
+          "children_seen": 93,
+          "ffmpeg_calls": 46,
+          "ffprobe_calls": 1,
+          "frame_hashes": [
+            "058377b6dde4cc56eccd285799db988dfc4b1d6e5a4e1de825331d5f2a128982",
+            "bb7332b24f3332aa06d4eff581ec8378fbd9a08eef09d3b4893553bd34b4c5db",
+            "ac9e21fb2aec48292acad98cdd33c7731989fdceef5ade93746c6160b7b4d8e9",
+            "f3ba8e350301b157df21f4ff3a32fdd99bd04f9b49231427d06f0f671cd6432f",
+            "51b8960fb18f2d0527e305cf6e8ca90290182937ca2910aa9b366ec508de7eac",
+            "06148e98ecc935cb7b39f17385d721aef25c1c8bc5e1b939fbe05b8c403e0d0a",
+            "dd8e7083307369ab4db4be86d109fb8ceb46ce6eabdfddab91ab7400bb244830",
+            "37b5bafabecc115ef8f7e4f4c499e484ffab95d0e2fcc1e3955d2c6cdc0a81b3",
+            "96a7833161e90fd80babc86275d387cc0d16a27def46719fd3b206c7bfe4a868",
+            "3d129317ed50ad479801ca20450a80e68c73e2dfa0e04334edf68443740a9512",
+            "689abf849179999300b4db923fa81f427bd23da019b1df8b1a1c351c55d048e2",
+            "fb5c0317e3deff720465843fc30083f3d044dc6733ceb966537b6d5ad73b8729",
+            "ec572704ead195dd7654950451965ff8d3f4d40a6365728baf85c50950b2cfed",
+            "9ab013732164e68377eddb78b3af2bd0c6a8d063241bfceb5a08b37298fa2a20"
+          ],
+          "frames": 14,
+          "frames_total": 27,
+          "hw_init_calls": 1,
+          "output": "9d6daccff9bdbf9ea9feabf49fe0c9298ffc2b3c6a2976727d92ab380ae81be9",
+          "peak_rss_mb": 68.7,
+          "self_cpu_s": 11.078,
+          "status": "done",
+          "wall_s": 25.6
+        },
+        {
+          "child_cpu_s": 14.609,
+          "child_peak_rss_mb": 179.4,
+          "children_seen": 94,
+          "ffmpeg_calls": 46,
+          "ffprobe_calls": 1,
+          "frame_hashes": [
+            "058377b6dde4cc56eccd285799db988dfc4b1d6e5a4e1de825331d5f2a128982",
+            "bb7332b24f3332aa06d4eff581ec8378fbd9a08eef09d3b4893553bd34b4c5db",
+            "ac9e21fb2aec48292acad98cdd33c7731989fdceef5ade93746c6160b7b4d8e9",
+            "f3ba8e350301b157df21f4ff3a32fdd99bd04f9b49231427d06f0f671cd6432f",
+            "51b8960fb18f2d0527e305cf6e8ca90290182937ca2910aa9b366ec508de7eac",
+            "06148e98ecc935cb7b39f17385d721aef25c1c8bc5e1b939fbe05b8c403e0d0a",
+            "dd8e7083307369ab4db4be86d109fb8ceb46ce6eabdfddab91ab7400bb244830",
+            "37b5bafabecc115ef8f7e4f4c499e484ffab95d0e2fcc1e3955d2c6cdc0a81b3",
+            "96a7833161e90fd80babc86275d387cc0d16a27def46719fd3b206c7bfe4a868",
+            "3d129317ed50ad479801ca20450a80e68c73e2dfa0e04334edf68443740a9512",
+            "689abf849179999300b4db923fa81f427bd23da019b1df8b1a1c351c55d048e2",
+            "fb5c0317e3deff720465843fc30083f3d044dc6733ceb966537b6d5ad73b8729",
+            "ec572704ead195dd7654950451965ff8d3f4d40a6365728baf85c50950b2cfed",
+            "9ab013732164e68377eddb78b3af2bd0c6a8d063241bfceb5a08b37298fa2a20"
+          ],
+          "frames": 14,
+          "frames_total": 27,
+          "hw_init_calls": 1,
+          "output": "9d6daccff9bdbf9ea9feabf49fe0c9298ffc2b3c6a2976727d92ab380ae81be9",
+          "peak_rss_mb": 68.3,
+          "self_cpu_s": 11.609,
+          "status": "done",
+          "wall_s": 25.754
+        },
+        {
+          "child_cpu_s": 13.844,
+          "child_peak_rss_mb": 169.1,
+          "children_seen": 94,
+          "ffmpeg_calls": 46,
+          "ffprobe_calls": 1,
+          "frame_hashes": [
+            "058377b6dde4cc56eccd285799db988dfc4b1d6e5a4e1de825331d5f2a128982",
+            "bb7332b24f3332aa06d4eff581ec8378fbd9a08eef09d3b4893553bd34b4c5db",
+            "ac9e21fb2aec48292acad98cdd33c7731989fdceef5ade93746c6160b7b4d8e9",
+            "f3ba8e350301b157df21f4ff3a32fdd99bd04f9b49231427d06f0f671cd6432f",
+            "51b8960fb18f2d0527e305cf6e8ca90290182937ca2910aa9b366ec508de7eac",
+            "06148e98ecc935cb7b39f17385d721aef25c1c8bc5e1b939fbe05b8c403e0d0a",
+            "dd8e7083307369ab4db4be86d109fb8ceb46ce6eabdfddab91ab7400bb244830",
+            "37b5bafabecc115ef8f7e4f4c499e484ffab95d0e2fcc1e3955d2c6cdc0a81b3",
+            "96a7833161e90fd80babc86275d387cc0d16a27def46719fd3b206c7bfe4a868",
+            "3d129317ed50ad479801ca20450a80e68c73e2dfa0e04334edf68443740a9512",
+            "689abf849179999300b4db923fa81f427bd23da019b1df8b1a1c351c55d048e2",
+            "fb5c0317e3deff720465843fc30083f3d044dc6733ceb966537b6d5ad73b8729",
+            "ec572704ead195dd7654950451965ff8d3f4d40a6365728baf85c50950b2cfed",
+            "9ab013732164e68377eddb78b3af2bd0c6a8d063241bfceb5a08b37298fa2a20"
+          ],
+          "frames": 14,
+          "frames_total": 27,
+          "hw_init_calls": 1,
+          "output": "9d6daccff9bdbf9ea9feabf49fe0c9298ffc2b3c6a2976727d92ab380ae81be9",
+          "peak_rss_mb": 68.2,
+          "self_cpu_s": 8.906,
+          "status": "done",
+          "wall_s": 18.122
+        }
+      ],
+      "samples": 3,
+      "stable": true
+    },
+    "preview_corrupt": {
+      "detail": {
+        "error": "无法读取视频信息：<fixtures>\\corrupt.mp4: Invalid data found when processing input",
+        "frame_hashes": [],
+        "status": "failed"
+      },
+      "metrics": {
+        "child_cpu_s": {
+          "max": 0.141,
+          "median": 0.125,
+          "min": 0.109
+        },
+        "child_peak_rss_mb": {
+          "max": 18.6,
+          "median": 18.6,
+          "min": 18.2
+        },
+        "children_seen": {
+          "max": 2,
+          "median": 2,
+          "min": 2
+        },
+        "ffmpeg_calls": {
+          "max": 0,
+          "median": 0,
+          "min": 0
+        },
+        "ffprobe_calls": {
+          "max": 1,
+          "median": 1,
+          "min": 1
+        },
+        "hw_init_calls": {
+          "max": 0,
+          "median": 0,
+          "min": 0
+        },
+        "peak_rss_mb": {
+          "max": 69.4,
+          "median": 69.3,
+          "min": 68.9
+        },
+        "self_cpu_s": {
+          "max": 0.109,
+          "median": 0.094,
+          "min": 0.078
+        },
+        "wall_s": {
+          "max": 0.187,
+          "median": 0.165,
+          "min": 0.159
+        }
+      },
+      "runs": [
+        {
+          "child_cpu_s": 0.141,
+          "child_peak_rss_mb": 18.6,
+          "children_seen": 2,
+          "error": "无法读取视频信息：<fixtures>\\corrupt.mp4: Invalid data found when processing input",
+          "ffmpeg_calls": 0,
+          "ffprobe_calls": 1,
+          "frame_hashes": [],
+          "hw_init_calls": 0,
+          "peak_rss_mb": 69.3,
+          "self_cpu_s": 0.078,
+          "status": "failed",
+          "wall_s": 0.165
+        },
+        {
+          "child_cpu_s": 0.125,
+          "child_peak_rss_mb": 18.6,
+          "children_seen": 2,
+          "error": "无法读取视频信息：<fixtures>\\corrupt.mp4: Invalid data found when processing input",
+          "ffmpeg_calls": 0,
+          "ffprobe_calls": 1,
+          "frame_hashes": [],
+          "hw_init_calls": 0,
+          "peak_rss_mb": 68.9,
+          "self_cpu_s": 0.109,
+          "status": "failed",
+          "wall_s": 0.187
+        },
+        {
+          "child_cpu_s": 0.109,
+          "child_peak_rss_mb": 18.2,
+          "children_seen": 2,
+          "error": "无法读取视频信息：<fixtures>\\corrupt.mp4: Invalid data found when processing input",
+          "ffmpeg_calls": 0,
+          "ffprobe_calls": 1,
+          "frame_hashes": [],
+          "hw_init_calls": 0,
+          "peak_rss_mb": 69.4,
+          "self_cpu_s": 0.094,
+          "status": "failed",
+          "wall_s": 0.159
+        }
+      ],
+      "samples": 3,
+      "stable": true
+    },
+    "preview_long_40": {
+      "detail": {
+        "frame_hashes": [
+          "9ed342129990db5b057c38402b60c4fb5641b69565a37eceecdc5abedfdfb194",
+          "fc7d9f5bf9dde8c85d5d70a34198e92e5e62b451b699e5ffede510eef2edb84c",
+          "15c202f6290e15823bb5f8247a6448971ba5709ce5f3ee0e71492b128cbde37a",
+          "f6a930c8c1dd25ce7114acdb1670e994d35a3fee9b6e00c839d8d1966530d7be",
+          "a4e7e2e7f9d6ece6ceb7b5b3cb2f167a4293789e0f100250e7200baa091612fe",
+          "fc55249568b0621bc5dff80ccaf5e67ea6a69f64f5db05da7d293609983523b1",
+          "3949ee37f1ae7c319dcc4d17e1dcd483c0f19e9477304817358639c93529776e",
+          "e8b49634a5d6438c6daa33b9f613c334f6ed1b3a0f7efdd092d74937bcdd5c83",
+          "6a9ab4e69020b11bc8da056794b075c6e31a802a88e27bbc2b6070e0700b40e4",
+          "3a93a826668f0a5cb172ff59f3844d87745c277441eb3588d05b8de0a4122c9e",
+          "3e12e845e04e981dcae5614cd6df9f21be51ca13f16375f768411788a6e3a9d5",
+          "187788e44e6841ccfc7f9f9d34cb01a85d367b6b3338908a9385cdfbc05733c3",
+          "0b0f8ca16dda27f520ba452ba104648c975266aa3775816188db27de7e71ad14",
+          "d21144e92bef9aefe4c94b6d5a513bb59fb18f26a678b55fb55007702152bad3",
+          "4c1f3a1c5d72e1365d147d26b50693ce70d47a362620d74f6b7f73ccf8665be9",
+          "76e47f63dc98112dc029a650c8bad27e9c242bf357820367ebe20f5d9410d811",
+          "f04435cb6411ab411ce376f54f72cd9d3a6b9e25b12c531d2f220b6287927edc",
+          "b5517a09d86e8ff4147b0c2a744f6915d8307bda2e3e52375a9ca29789cede1b",
+          "451e981777fd4c3565beff1d75f1ee3d5835ea832cd71a0608a198b3b44a81e5",
+          "a91914772ca2b6a4e45c3fff4f3e9ef81410798cf61a111ff7be441714d672c1",
+          "f214d6f10b80a6349bef7a08e8653969024107433f101c5964bcad37660ffd17",
+          "b0d9ae6a3c271243afae11fc78dfeff4eaf3b644063e5a93f11b2367c667e7a9",
+          "468f0f0f13f26d8f81c404b58abaf132c0763148e0e62ae72b0c6d4a58464c9b",
+          "ffe972d2d7820f895f19c60fcd25ff9aa14566280418d214bc9958aecf1ba3a8",
+          "3744f156fbd6b2c7f91a8949057d2952ef94c6b1238c8b9a937947f6f039840a",
+          "1746fe2b604fa8fbc14f59e96958f9780a2f00e5971f061baea5888f6a72806a",
+          "16601582f319f1e3bb6a3dbcefc271c84be9a121bf0f0d4edbfe423dac2b96a5",
+          "200eb219ccb2fa1e3027abc9409fe2cfa403b61ee94e430859c01e99dded2fd4",
+          "1fbfb021d934853eafc16e0be4fd3679e9bd86731f63a4b07af9ef477f594024",
+          "da05d6dc97fe439836cb38c50b11fcf16ddaa0d345c5b40bdf5cc8363a8e68f6",
+          "5e0d1cff0b5e44b5ff4cafa9b249a09fef1e537f4c24248aefac549da126ff62",
+          "dc9ffec345520fe748f733c535a67180d0f060a9f14722d053ef0fa18c936635",
+          "7c69f547b5aa99c1321e117d0202bc301d811b9829a1b694a352b0fdbdba63ba",
+          "9df545a7511a229e1323e7e40d0c8ce31c5ff520fe4eef7836131da2738bf534",
+          "22dd4fb294d328c32b641f7cee2c71d765cdc7c5348d3964bf3f45243db9fd9b",
+          "da1fcbee6c41de064075069f7a45b83f2f315ce68ad7015afb8d8773fffad03d",
+          "02a59aa00c4853ef4fd0219f7c9dac8c47b602f688d04bce515ee3d52ee0b3cf",
+          "647c42fc678fa0b6de0fad1d7b5765afd87315c944dcad92c8ebfa91a47d7e7b",
+          "bddf3ffa1e408cd14a7e8824f12d7f3eeb0f04fc897e9b99074ca087e8f1255e",
+          "1b7cb449fb57b05683e3bc9aa5c81e154b16f8f68e96f319adc6e2369b738a2a"
+        ],
+        "output": "642fa50ed708d9f93d5fe8e04d1521773d72e5b7a6af89c86d2977102d3e71a8",
+        "status": "done"
+      },
+      "metrics": {
+        "child_cpu_s": {
+          "max": 6.078,
+          "median": 5.484,
+          "min": 5.453
+        },
+        "child_peak_rss_mb": {
+          "max": 193.0,
+          "median": 179.0,
+          "min": 176.5
+        },
+        "children_seen": {
+          "max": 16,
+          "median": 16,
+          "min": 16
+        },
+        "ffmpeg_calls": {
+          "max": 7,
+          "median": 7,
+          "min": 7
+        },
+        "ffprobe_calls": {
+          "max": 1,
+          "median": 1,
+          "min": 1
+        },
+        "frames": {
+          "max": 40,
+          "median": 40,
+          "min": 40
+        },
+        "frames_total": {
+          "max": 40,
+          "median": 40,
+          "min": 40
+        },
+        "hw_init_calls": {
+          "max": 1,
+          "median": 1,
+          "min": 1
+        },
+        "peak_rss_mb": {
+          "max": 68.7,
+          "median": 68.3,
+          "min": 68.2
+        },
+        "self_cpu_s": {
+          "max": 4.547,
+          "median": 3.969,
+          "min": 3.703
+        },
+        "wall_s": {
+          "max": 10.164,
+          "median": 8.366,
+          "min": 6.754
+        }
+      },
+      "runs": [
+        {
+          "child_cpu_s": 5.453,
+          "child_peak_rss_mb": 193.0,
+          "children_seen": 16,
+          "ffmpeg_calls": 7,
+          "ffprobe_calls": 1,
+          "frame_hashes": [
+            "9ed342129990db5b057c38402b60c4fb5641b69565a37eceecdc5abedfdfb194",
+            "fc7d9f5bf9dde8c85d5d70a34198e92e5e62b451b699e5ffede510eef2edb84c",
+            "15c202f6290e15823bb5f8247a6448971ba5709ce5f3ee0e71492b128cbde37a",
+            "f6a930c8c1dd25ce7114acdb1670e994d35a3fee9b6e00c839d8d1966530d7be",
+            "a4e7e2e7f9d6ece6ceb7b5b3cb2f167a4293789e0f100250e7200baa091612fe",
+            "fc55249568b0621bc5dff80ccaf5e67ea6a69f64f5db05da7d293609983523b1",
+            "3949ee37f1ae7c319dcc4d17e1dcd483c0f19e9477304817358639c93529776e",
+            "e8b49634a5d6438c6daa33b9f613c334f6ed1b3a0f7efdd092d74937bcdd5c83",
+            "6a9ab4e69020b11bc8da056794b075c6e31a802a88e27bbc2b6070e0700b40e4",
+            "3a93a826668f0a5cb172ff59f3844d87745c277441eb3588d05b8de0a4122c9e",
+            "3e12e845e04e981dcae5614cd6df9f21be51ca13f16375f768411788a6e3a9d5",
+            "187788e44e6841ccfc7f9f9d34cb01a85d367b6b3338908a9385cdfbc05733c3",
+            "0b0f8ca16dda27f520ba452ba104648c975266aa3775816188db27de7e71ad14",
+            "d21144e92bef9aefe4c94b6d5a513bb59fb18f26a678b55fb55007702152bad3",
+            "4c1f3a1c5d72e1365d147d26b50693ce70d47a362620d74f6b7f73ccf8665be9",
+            "76e47f63dc98112dc029a650c8bad27e9c242bf357820367ebe20f5d9410d811",
+            "f04435cb6411ab411ce376f54f72cd9d3a6b9e25b12c531d2f220b6287927edc",
+            "b5517a09d86e8ff4147b0c2a744f6915d8307bda2e3e52375a9ca29789cede1b",
+            "451e981777fd4c3565beff1d75f1ee3d5835ea832cd71a0608a198b3b44a81e5",
+            "a91914772ca2b6a4e45c3fff4f3e9ef81410798cf61a111ff7be441714d672c1",
+            "f214d6f10b80a6349bef7a08e8653969024107433f101c5964bcad37660ffd17",
+            "b0d9ae6a3c271243afae11fc78dfeff4eaf3b644063e5a93f11b2367c667e7a9",
+            "468f0f0f13f26d8f81c404b58abaf132c0763148e0e62ae72b0c6d4a58464c9b",
+            "ffe972d2d7820f895f19c60fcd25ff9aa14566280418d214bc9958aecf1ba3a8",
+            "3744f156fbd6b2c7f91a8949057d2952ef94c6b1238c8b9a937947f6f039840a",
+            "1746fe2b604fa8fbc14f59e96958f9780a2f00e5971f061baea5888f6a72806a",
+            "16601582f319f1e3bb6a3dbcefc271c84be9a121bf0f0d4edbfe423dac2b96a5",
+            "200eb219ccb2fa1e3027abc9409fe2cfa403b61ee94e430859c01e99dded2fd4",
+            "1fbfb021d934853eafc16e0be4fd3679e9bd86731f63a4b07af9ef477f594024",
+            "da05d6dc97fe439836cb38c50b11fcf16ddaa0d345c5b40bdf5cc8363a8e68f6",
+            "5e0d1cff0b5e44b5ff4cafa9b249a09fef1e537f4c24248aefac549da126ff62",
+            "dc9ffec345520fe748f733c535a67180d0f060a9f14722d053ef0fa18c936635",
+            "7c69f547b5aa99c1321e117d0202bc301d811b9829a1b694a352b0fdbdba63ba",
+            "9df545a7511a229e1323e7e40d0c8ce31c5ff520fe4eef7836131da2738bf534",
+            "22dd4fb294d328c32b641f7cee2c71d765cdc7c5348d3964bf3f45243db9fd9b",
+            "da1fcbee6c41de064075069f7a45b83f2f315ce68ad7015afb8d8773fffad03d",
+            "02a59aa00c4853ef4fd0219f7c9dac8c47b602f688d04bce515ee3d52ee0b3cf",
+            "647c42fc678fa0b6de0fad1d7b5765afd87315c944dcad92c8ebfa91a47d7e7b",
+            "bddf3ffa1e408cd14a7e8824f12d7f3eeb0f04fc897e9b99074ca087e8f1255e",
+            "1b7cb449fb57b05683e3bc9aa5c81e154b16f8f68e96f319adc6e2369b738a2a"
+          ],
+          "frames": 40,
+          "frames_total": 40,
+          "hw_init_calls": 1,
+          "output": "642fa50ed708d9f93d5fe8e04d1521773d72e5b7a6af89c86d2977102d3e71a8",
+          "peak_rss_mb": 68.7,
+          "self_cpu_s": 4.547,
+          "status": "done",
+          "wall_s": 10.164
+        },
+        {
+          "child_cpu_s": 5.484,
+          "child_peak_rss_mb": 179.0,
+          "children_seen": 16,
+          "ffmpeg_calls": 7,
+          "ffprobe_calls": 1,
+          "frame_hashes": [
+            "9ed342129990db5b057c38402b60c4fb5641b69565a37eceecdc5abedfdfb194",
+            "fc7d9f5bf9dde8c85d5d70a34198e92e5e62b451b699e5ffede510eef2edb84c",
+            "15c202f6290e15823bb5f8247a6448971ba5709ce5f3ee0e71492b128cbde37a",
+            "f6a930c8c1dd25ce7114acdb1670e994d35a3fee9b6e00c839d8d1966530d7be",
+            "a4e7e2e7f9d6ece6ceb7b5b3cb2f167a4293789e0f100250e7200baa091612fe",
+            "fc55249568b0621bc5dff80ccaf5e67ea6a69f64f5db05da7d293609983523b1",
+            "3949ee37f1ae7c319dcc4d17e1dcd483c0f19e9477304817358639c93529776e",
+            "e8b49634a5d6438c6daa33b9f613c334f6ed1b3a0f7efdd092d74937bcdd5c83",
+            "6a9ab4e69020b11bc8da056794b075c6e31a802a88e27bbc2b6070e0700b40e4",
+            "3a93a826668f0a5cb172ff59f3844d87745c277441eb3588d05b8de0a4122c9e",
+            "3e12e845e04e981dcae5614cd6df9f21be51ca13f16375f768411788a6e3a9d5",
+            "187788e44e6841ccfc7f9f9d34cb01a85d367b6b3338908a9385cdfbc05733c3",
+            "0b0f8ca16dda27f520ba452ba104648c975266aa3775816188db27de7e71ad14",
+            "d21144e92bef9aefe4c94b6d5a513bb59fb18f26a678b55fb55007702152bad3",
+            "4c1f3a1c5d72e1365d147d26b50693ce70d47a362620d74f6b7f73ccf8665be9",
+            "76e47f63dc98112dc029a650c8bad27e9c242bf357820367ebe20f5d9410d811",
+            "f04435cb6411ab411ce376f54f72cd9d3a6b9e25b12c531d2f220b6287927edc",
+            "b5517a09d86e8ff4147b0c2a744f6915d8307bda2e3e52375a9ca29789cede1b",
+            "451e981777fd4c3565beff1d75f1ee3d5835ea832cd71a0608a198b3b44a81e5",
+            "a91914772ca2b6a4e45c3fff4f3e9ef81410798cf61a111ff7be441714d672c1",
+            "f214d6f10b80a6349bef7a08e8653969024107433f101c5964bcad37660ffd17",
+            "b0d9ae6a3c271243afae11fc78dfeff4eaf3b644063e5a93f11b2367c667e7a9",
+            "468f0f0f13f26d8f81c404b58abaf132c0763148e0e62ae72b0c6d4a58464c9b",
+            "ffe972d2d7820f895f19c60fcd25ff9aa14566280418d214bc9958aecf1ba3a8",
+            "3744f156fbd6b2c7f91a8949057d2952ef94c6b1238c8b9a937947f6f039840a",
+            "1746fe2b604fa8fbc14f59e96958f9780a2f00e5971f061baea5888f6a72806a",
+            "16601582f319f1e3bb6a3dbcefc271c84be9a121bf0f0d4edbfe423dac2b96a5",
+            "200eb219ccb2fa1e3027abc9409fe2cfa403b61ee94e430859c01e99dded2fd4",
+            "1fbfb021d934853eafc16e0be4fd3679e9bd86731f63a4b07af9ef477f594024",
+            "da05d6dc97fe439836cb38c50b11fcf16ddaa0d345c5b40bdf5cc8363a8e68f6",
+            "5e0d1cff0b5e44b5ff4cafa9b249a09fef1e537f4c24248aefac549da126ff62",
+            "dc9ffec345520fe748f733c535a67180d0f060a9f14722d053ef0fa18c936635",
+            "7c69f547b5aa99c1321e117d0202bc301d811b9829a1b694a352b0fdbdba63ba",
+            "9df545a7511a229e1323e7e40d0c8ce31c5ff520fe4eef7836131da2738bf534",
+            "22dd4fb294d328c32b641f7cee2c71d765cdc7c5348d3964bf3f45243db9fd9b",
+            "da1fcbee6c41de064075069f7a45b83f2f315ce68ad7015afb8d8773fffad03d",
+            "02a59aa00c4853ef4fd0219f7c9dac8c47b602f688d04bce515ee3d52ee0b3cf",
+            "647c42fc678fa0b6de0fad1d7b5765afd87315c944dcad92c8ebfa91a47d7e7b",
+            "bddf3ffa1e408cd14a7e8824f12d7f3eeb0f04fc897e9b99074ca087e8f1255e",
+            "1b7cb449fb57b05683e3bc9aa5c81e154b16f8f68e96f319adc6e2369b738a2a"
+          ],
+          "frames": 40,
+          "frames_total": 40,
+          "hw_init_calls": 1,
+          "output": "642fa50ed708d9f93d5fe8e04d1521773d72e5b7a6af89c86d2977102d3e71a8",
+          "peak_rss_mb": 68.3,
+          "self_cpu_s": 3.969,
+          "status": "done",
+          "wall_s": 8.366
+        },
+        {
+          "child_cpu_s": 6.078,
+          "child_peak_rss_mb": 176.5,
+          "children_seen": 16,
+          "ffmpeg_calls": 7,
+          "ffprobe_calls": 1,
+          "frame_hashes": [
+            "9ed342129990db5b057c38402b60c4fb5641b69565a37eceecdc5abedfdfb194",
+            "fc7d9f5bf9dde8c85d5d70a34198e92e5e62b451b699e5ffede510eef2edb84c",
+            "15c202f6290e15823bb5f8247a6448971ba5709ce5f3ee0e71492b128cbde37a",
+            "f6a930c8c1dd25ce7114acdb1670e994d35a3fee9b6e00c839d8d1966530d7be",
+            "a4e7e2e7f9d6ece6ceb7b5b3cb2f167a4293789e0f100250e7200baa091612fe",
+            "fc55249568b0621bc5dff80ccaf5e67ea6a69f64f5db05da7d293609983523b1",
+            "3949ee37f1ae7c319dcc4d17e1dcd483c0f19e9477304817358639c93529776e",
+            "e8b49634a5d6438c6daa33b9f613c334f6ed1b3a0f7efdd092d74937bcdd5c83",
+            "6a9ab4e69020b11bc8da056794b075c6e31a802a88e27bbc2b6070e0700b40e4",
+            "3a93a826668f0a5cb172ff59f3844d87745c277441eb3588d05b8de0a4122c9e",
+            "3e12e845e04e981dcae5614cd6df9f21be51ca13f16375f768411788a6e3a9d5",
+            "187788e44e6841ccfc7f9f9d34cb01a85d367b6b3338908a9385cdfbc05733c3",
+            "0b0f8ca16dda27f520ba452ba104648c975266aa3775816188db27de7e71ad14",
+            "d21144e92bef9aefe4c94b6d5a513bb59fb18f26a678b55fb55007702152bad3",
+            "4c1f3a1c5d72e1365d147d26b50693ce70d47a362620d74f6b7f73ccf8665be9",
+            "76e47f63dc98112dc029a650c8bad27e9c242bf357820367ebe20f5d9410d811",
+            "f04435cb6411ab411ce376f54f72cd9d3a6b9e25b12c531d2f220b6287927edc",
+            "b5517a09d86e8ff4147b0c2a744f6915d8307bda2e3e52375a9ca29789cede1b",
+            "451e981777fd4c3565beff1d75f1ee3d5835ea832cd71a0608a198b3b44a81e5",
+            "a91914772ca2b6a4e45c3fff4f3e9ef81410798cf61a111ff7be441714d672c1",
+            "f214d6f10b80a6349bef7a08e8653969024107433f101c5964bcad37660ffd17",
+            "b0d9ae6a3c271243afae11fc78dfeff4eaf3b644063e5a93f11b2367c667e7a9",
+            "468f0f0f13f26d8f81c404b58abaf132c0763148e0e62ae72b0c6d4a58464c9b",
+            "ffe972d2d7820f895f19c60fcd25ff9aa14566280418d214bc9958aecf1ba3a8",
+            "3744f156fbd6b2c7f91a8949057d2952ef94c6b1238c8b9a937947f6f039840a",
+            "1746fe2b604fa8fbc14f59e96958f9780a2f00e5971f061baea5888f6a72806a",
+            "16601582f319f1e3bb6a3dbcefc271c84be9a121bf0f0d4edbfe423dac2b96a5",
+            "200eb219ccb2fa1e3027abc9409fe2cfa403b61ee94e430859c01e99dded2fd4",
+            "1fbfb021d934853eafc16e0be4fd3679e9bd86731f63a4b07af9ef477f594024",
+            "da05d6dc97fe439836cb38c50b11fcf16ddaa0d345c5b40bdf5cc8363a8e68f6",
+            "5e0d1cff0b5e44b5ff4cafa9b249a09fef1e537f4c24248aefac549da126ff62",
+            "dc9ffec345520fe748f733c535a67180d0f060a9f14722d053ef0fa18c936635",
+            "7c69f547b5aa99c1321e117d0202bc301d811b9829a1b694a352b0fdbdba63ba",
+            "9df545a7511a229e1323e7e40d0c8ce31c5ff520fe4eef7836131da2738bf534",
+            "22dd4fb294d328c32b641f7cee2c71d765cdc7c5348d3964bf3f45243db9fd9b",
+            "da1fcbee6c41de064075069f7a45b83f2f315ce68ad7015afb8d8773fffad03d",
+            "02a59aa00c4853ef4fd0219f7c9dac8c47b602f688d04bce515ee3d52ee0b3cf",
+            "647c42fc678fa0b6de0fad1d7b5765afd87315c944dcad92c8ebfa91a47d7e7b",
+            "bddf3ffa1e408cd14a7e8824f12d7f3eeb0f04fc897e9b99074ca087e8f1255e",
+            "1b7cb449fb57b05683e3bc9aa5c81e154b16f8f68e96f319adc6e2369b738a2a"
+          ],
+          "frames": 40,
+          "frames_total": 40,
+          "hw_init_calls": 1,
+          "output": "642fa50ed708d9f93d5fe8e04d1521773d72e5b7a6af89c86d2977102d3e71a8",
+          "peak_rss_mb": 68.2,
+          "self_cpu_s": 3.703,
+          "status": "done",
+          "wall_s": 6.754
+        }
+      ],
+      "samples": 3,
+      "stable": true
+    },
+    "preview_long_gop": {
+      "detail": {
+        "frame_hashes": [
+          "c82f0f5f18d8343fbc39691c17c6efa2b982edd27afcf46d54fb6bdd11e3e4ba",
+          "9145037672b053b4bbc8177a9dd36aa6d126085eb50e4ca837e64b756bc8f077",
+          "d288d9bf6368a28f2cf8df16cb94ec15f50124ac5d6ee735ddb6ed5b09394efa",
+          "707aad7ba9283601ef2e40f3369f01f1341c079236d5ec1c907571782743fe94",
+          "1f879b459fce3a2ee2cd07fc3d2798ce63289dc0ca88b4b8f5915f0555c90d86",
+          "16efcb9d50a4d652942dbbb4872aa7ba6a6c3bb28f8375679a249dca56fcf98f",
+          "b791c846f703eca976720cfd344131aac47190ab56884270314c3df7fe2e2568",
+          "34666072747c2045aff852525b5f6f1d1a6da8b96d087b1267167f2bc9f16dbb",
+          "36a8483b9d337a2deb7be314394ef8da5350a0d4f1a9674adbdee78449ce3a0d",
+          "981d2910f3d6f7cbfd3e91569dcd29850af988e93f31b10b04a9d72e7da404a9",
+          "8a7f3a6a728eee326e3112dc31cc265073ac35a3426bf4c2a0eb0f46624ae1b4",
+          "095362978925e9e28ab3dbc60139fa8032a1b89c33cf2076bb3026993b047a68",
+          "d086dc54f8823ccaae0c97fc893d533e125150d56bbb4ed59eb9dfd228fa999d",
+          "2ed92461d4baccc2de9dac4dd8ce73c31be8c9b66b4816b0b1ecf397e934e65c",
+          "51a0cf72301bb9e464d38b4e8bd1c4dbf7e286c745c9bd00dc6a6c9ccbec717c",
+          "6ac3df32708e322dd74090a3ffd7d2c585a4d7b0268dfb0b63f1ef4878d44db2",
+          "c790c66cd3a848b1580a7d6a35bcd8dc6d1b873273b255b9739f748003013be2",
+          "627d9b7ca171300340dd2fd5ffef522c20a60652c63ba84f8ececd4d15ac399b",
+          "304ce2bf6b9fb3a0f7fc6652a24e48f981ecb74254eabf01c14628cdeb217e11",
+          "d466f742d547b13a8af22793e7160db949a49076cf307a453fb8a758dd65ac99",
+          "4d2776dbdb3c31848f80e7b32ef5f171305d69618ffa249fcdb7dadbe829862a",
+          "fb1e24e1313d76ce3020f0be77994c18a9e07f127266a912921a56f57ba49add",
+          "ea2f13b18e890ae29495a4992f724a52cfed04ec0365d04e51598d3bd156637d",
+          "d547379cfaec9af092750d3d4807f53bfc49b05a5d6867b7e352c8010a6716bf",
+          "91639d9ad88c2a213b6028726c68a7d23b9c72d0c8efda03284507cb7b3f82de",
+          "985d59ca74e839e0825463c77c98ef6e2909889b362a270de6167a5c85cc1b41",
+          "cb493b2521850fc74b89625d4a1c86c47d498d758e9a91d4efb8ec7e4a543c01",
+          "6a86d716c529ed59184737a1bdd9d8146424ada48521fcec9a112ae1902620c8",
+          "0a363a4b5fdb7146624ad47fde1391bf74985fca5e1602d8cf6b01c78d7124e2",
+          "ffb0def379788462142f8375e4995600449587ebf563098feec4c6d584c1661c",
+          "616d9dd3e9d0a226b647f793506cc9882ee574021e14a02938d44ed666f07277",
+          "640cf602799fc671124d209018e52e61c353289a8f87b89194dfc122dc439058",
+          "39ae21932159f178fe51940a0436dc23ab04b03d4088cacad5ef91ba90e7d0f9",
+          "a46c5025c51ef7561bd72ca9f66dad83b6abc96a4b0120648c3472b9aefd4069",
+          "1d2738d0515acdbdb6d43fc6230bc871cb7ec5f3628cfe7d8589b50bf3e791fd",
+          "d41963c700c05a366703bf716a974d2dda6396b4a34e4c34e14bc7ffeb56c08b",
+          "48113f94521abc73cf9ec211414b20b0bb0a68efb526abbdb4702ecd19d7c594",
+          "a5a5f60010e9c9ef6e69cdc1ddfaebcdb599fd806a619deb1c4a2b29dd6b997d",
+          "5c4be9fee9c00107dfe8d5f47f30e141a298a7bd926822fa8f9f112210331c27",
+          "a87e5f17e1b106b1ebe38224fe31e31d79d655f675af513cf3d30309ad71046f"
+        ],
+        "output": "92b39d1673b7bffb47723a286e7cb318d68289b93967d2cd60d322b780891ecd",
+        "status": "done"
+      },
+      "metrics": {
+        "child_cpu_s": {
+          "max": 5.828,
+          "median": 5.625,
+          "min": 5.516
+        },
+        "child_peak_rss_mb": {
+          "max": 187.9,
+          "median": 181.5,
+          "min": 173.7
+        },
+        "children_seen": {
+          "max": 16,
+          "median": 16,
+          "min": 16
+        },
+        "ffmpeg_calls": {
+          "max": 7,
+          "median": 7,
+          "min": 7
+        },
+        "ffprobe_calls": {
+          "max": 1,
+          "median": 1,
+          "min": 1
+        },
+        "frames": {
+          "max": 40,
+          "median": 40,
+          "min": 40
+        },
+        "frames_total": {
+          "max": 40,
+          "median": 40,
+          "min": 40
+        },
+        "hw_init_calls": {
+          "max": 1,
+          "median": 1,
+          "min": 1
+        },
+        "peak_rss_mb": {
+          "max": 69.4,
+          "median": 69.3,
+          "min": 68.9
+        },
+        "self_cpu_s": {
+          "max": 3.984,
+          "median": 3.938,
+          "min": 3.641
+        },
+        "wall_s": {
+          "max": 9.599,
+          "median": 8.44,
+          "min": 6.965
+        }
+      },
+      "runs": [
+        {
+          "child_cpu_s": 5.828,
+          "child_peak_rss_mb": 187.9,
+          "children_seen": 16,
+          "ffmpeg_calls": 7,
+          "ffprobe_calls": 1,
+          "frame_hashes": [
+            "c82f0f5f18d8343fbc39691c17c6efa2b982edd27afcf46d54fb6bdd11e3e4ba",
+            "9145037672b053b4bbc8177a9dd36aa6d126085eb50e4ca837e64b756bc8f077",
+            "d288d9bf6368a28f2cf8df16cb94ec15f50124ac5d6ee735ddb6ed5b09394efa",
+            "707aad7ba9283601ef2e40f3369f01f1341c079236d5ec1c907571782743fe94",
+            "1f879b459fce3a2ee2cd07fc3d2798ce63289dc0ca88b4b8f5915f0555c90d86",
+            "16efcb9d50a4d652942dbbb4872aa7ba6a6c3bb28f8375679a249dca56fcf98f",
+            "b791c846f703eca976720cfd344131aac47190ab56884270314c3df7fe2e2568",
+            "34666072747c2045aff852525b5f6f1d1a6da8b96d087b1267167f2bc9f16dbb",
+            "36a8483b9d337a2deb7be314394ef8da5350a0d4f1a9674adbdee78449ce3a0d",
+            "981d2910f3d6f7cbfd3e91569dcd29850af988e93f31b10b04a9d72e7da404a9",
+            "8a7f3a6a728eee326e3112dc31cc265073ac35a3426bf4c2a0eb0f46624ae1b4",
+            "095362978925e9e28ab3dbc60139fa8032a1b89c33cf2076bb3026993b047a68",
+            "d086dc54f8823ccaae0c97fc893d533e125150d56bbb4ed59eb9dfd228fa999d",
+            "2ed92461d4baccc2de9dac4dd8ce73c31be8c9b66b4816b0b1ecf397e934e65c",
+            "51a0cf72301bb9e464d38b4e8bd1c4dbf7e286c745c9bd00dc6a6c9ccbec717c",
+            "6ac3df32708e322dd74090a3ffd7d2c585a4d7b0268dfb0b63f1ef4878d44db2",
+            "c790c66cd3a848b1580a7d6a35bcd8dc6d1b873273b255b9739f748003013be2",
+            "627d9b7ca171300340dd2fd5ffef522c20a60652c63ba84f8ececd4d15ac399b",
+            "304ce2bf6b9fb3a0f7fc6652a24e48f981ecb74254eabf01c14628cdeb217e11",
+            "d466f742d547b13a8af22793e7160db949a49076cf307a453fb8a758dd65ac99",
+            "4d2776dbdb3c31848f80e7b32ef5f171305d69618ffa249fcdb7dadbe829862a",
+            "fb1e24e1313d76ce3020f0be77994c18a9e07f127266a912921a56f57ba49add",
+            "ea2f13b18e890ae29495a4992f724a52cfed04ec0365d04e51598d3bd156637d",
+            "d547379cfaec9af092750d3d4807f53bfc49b05a5d6867b7e352c8010a6716bf",
+            "91639d9ad88c2a213b6028726c68a7d23b9c72d0c8efda03284507cb7b3f82de",
+            "985d59ca74e839e0825463c77c98ef6e2909889b362a270de6167a5c85cc1b41",
+            "cb493b2521850fc74b89625d4a1c86c47d498d758e9a91d4efb8ec7e4a543c01",
+            "6a86d716c529ed59184737a1bdd9d8146424ada48521fcec9a112ae1902620c8",
+            "0a363a4b5fdb7146624ad47fde1391bf74985fca5e1602d8cf6b01c78d7124e2",
+            "ffb0def379788462142f8375e4995600449587ebf563098feec4c6d584c1661c",
+            "616d9dd3e9d0a226b647f793506cc9882ee574021e14a02938d44ed666f07277",
+            "640cf602799fc671124d209018e52e61c353289a8f87b89194dfc122dc439058",
+            "39ae21932159f178fe51940a0436dc23ab04b03d4088cacad5ef91ba90e7d0f9",
+            "a46c5025c51ef7561bd72ca9f66dad83b6abc96a4b0120648c3472b9aefd4069",
+            "1d2738d0515acdbdb6d43fc6230bc871cb7ec5f3628cfe7d8589b50bf3e791fd",
+            "d41963c700c05a366703bf716a974d2dda6396b4a34e4c34e14bc7ffeb56c08b",
+            "48113f94521abc73cf9ec211414b20b0bb0a68efb526abbdb4702ecd19d7c594",
+            "a5a5f60010e9c9ef6e69cdc1ddfaebcdb599fd806a619deb1c4a2b29dd6b997d",
+            "5c4be9fee9c00107dfe8d5f47f30e141a298a7bd926822fa8f9f112210331c27",
+            "a87e5f17e1b106b1ebe38224fe31e31d79d655f675af513cf3d30309ad71046f"
+          ],
+          "frames": 40,
+          "frames_total": 40,
+          "hw_init_calls": 1,
+          "output": "92b39d1673b7bffb47723a286e7cb318d68289b93967d2cd60d322b780891ecd",
+          "peak_rss_mb": 69.3,
+          "self_cpu_s": 3.938,
+          "status": "done",
+          "wall_s": 8.44
+        },
+        {
+          "child_cpu_s": 5.625,
+          "child_peak_rss_mb": 181.5,
+          "children_seen": 16,
+          "ffmpeg_calls": 7,
+          "ffprobe_calls": 1,
+          "frame_hashes": [
+            "c82f0f5f18d8343fbc39691c17c6efa2b982edd27afcf46d54fb6bdd11e3e4ba",
+            "9145037672b053b4bbc8177a9dd36aa6d126085eb50e4ca837e64b756bc8f077",
+            "d288d9bf6368a28f2cf8df16cb94ec15f50124ac5d6ee735ddb6ed5b09394efa",
+            "707aad7ba9283601ef2e40f3369f01f1341c079236d5ec1c907571782743fe94",
+            "1f879b459fce3a2ee2cd07fc3d2798ce63289dc0ca88b4b8f5915f0555c90d86",
+            "16efcb9d50a4d652942dbbb4872aa7ba6a6c3bb28f8375679a249dca56fcf98f",
+            "b791c846f703eca976720cfd344131aac47190ab56884270314c3df7fe2e2568",
+            "34666072747c2045aff852525b5f6f1d1a6da8b96d087b1267167f2bc9f16dbb",
+            "36a8483b9d337a2deb7be314394ef8da5350a0d4f1a9674adbdee78449ce3a0d",
+            "981d2910f3d6f7cbfd3e91569dcd29850af988e93f31b10b04a9d72e7da404a9",
+            "8a7f3a6a728eee326e3112dc31cc265073ac35a3426bf4c2a0eb0f46624ae1b4",
+            "095362978925e9e28ab3dbc60139fa8032a1b89c33cf2076bb3026993b047a68",
+            "d086dc54f8823ccaae0c97fc893d533e125150d56bbb4ed59eb9dfd228fa999d",
+            "2ed92461d4baccc2de9dac4dd8ce73c31be8c9b66b4816b0b1ecf397e934e65c",
+            "51a0cf72301bb9e464d38b4e8bd1c4dbf7e286c745c9bd00dc6a6c9ccbec717c",
+            "6ac3df32708e322dd74090a3ffd7d2c585a4d7b0268dfb0b63f1ef4878d44db2",
+            "c790c66cd3a848b1580a7d6a35bcd8dc6d1b873273b255b9739f748003013be2",
+            "627d9b7ca171300340dd2fd5ffef522c20a60652c63ba84f8ececd4d15ac399b",
+            "304ce2bf6b9fb3a0f7fc6652a24e48f981ecb74254eabf01c14628cdeb217e11",
+            "d466f742d547b13a8af22793e7160db949a49076cf307a453fb8a758dd65ac99",
+            "4d2776dbdb3c31848f80e7b32ef5f171305d69618ffa249fcdb7dadbe829862a",
+            "fb1e24e1313d76ce3020f0be77994c18a9e07f127266a912921a56f57ba49add",
+            "ea2f13b18e890ae29495a4992f724a52cfed04ec0365d04e51598d3bd156637d",
+            "d547379cfaec9af092750d3d4807f53bfc49b05a5d6867b7e352c8010a6716bf",
+            "91639d9ad88c2a213b6028726c68a7d23b9c72d0c8efda03284507cb7b3f82de",
+            "985d59ca74e839e0825463c77c98ef6e2909889b362a270de6167a5c85cc1b41",
+            "cb493b2521850fc74b89625d4a1c86c47d498d758e9a91d4efb8ec7e4a543c01",
+            "6a86d716c529ed59184737a1bdd9d8146424ada48521fcec9a112ae1902620c8",
+            "0a363a4b5fdb7146624ad47fde1391bf74985fca5e1602d8cf6b01c78d7124e2",
+            "ffb0def379788462142f8375e4995600449587ebf563098feec4c6d584c1661c",
+            "616d9dd3e9d0a226b647f793506cc9882ee574021e14a02938d44ed666f07277",
+            "640cf602799fc671124d209018e52e61c353289a8f87b89194dfc122dc439058",
+            "39ae21932159f178fe51940a0436dc23ab04b03d4088cacad5ef91ba90e7d0f9",
+            "a46c5025c51ef7561bd72ca9f66dad83b6abc96a4b0120648c3472b9aefd4069",
+            "1d2738d0515acdbdb6d43fc6230bc871cb7ec5f3628cfe7d8589b50bf3e791fd",
+            "d41963c700c05a366703bf716a974d2dda6396b4a34e4c34e14bc7ffeb56c08b",
+            "48113f94521abc73cf9ec211414b20b0bb0a68efb526abbdb4702ecd19d7c594",
+            "a5a5f60010e9c9ef6e69cdc1ddfaebcdb599fd806a619deb1c4a2b29dd6b997d",
+            "5c4be9fee9c00107dfe8d5f47f30e141a298a7bd926822fa8f9f112210331c27",
+            "a87e5f17e1b106b1ebe38224fe31e31d79d655f675af513cf3d30309ad71046f"
+          ],
+          "frames": 40,
+          "frames_total": 40,
+          "hw_init_calls": 1,
+          "output": "92b39d1673b7bffb47723a286e7cb318d68289b93967d2cd60d322b780891ecd",
+          "peak_rss_mb": 68.9,
+          "self_cpu_s": 3.984,
+          "status": "done",
+          "wall_s": 9.599
+        },
+        {
+          "child_cpu_s": 5.516,
+          "child_peak_rss_mb": 173.7,
+          "children_seen": 16,
+          "ffmpeg_calls": 7,
+          "ffprobe_calls": 1,
+          "frame_hashes": [
+            "c82f0f5f18d8343fbc39691c17c6efa2b982edd27afcf46d54fb6bdd11e3e4ba",
+            "9145037672b053b4bbc8177a9dd36aa6d126085eb50e4ca837e64b756bc8f077",
+            "d288d9bf6368a28f2cf8df16cb94ec15f50124ac5d6ee735ddb6ed5b09394efa",
+            "707aad7ba9283601ef2e40f3369f01f1341c079236d5ec1c907571782743fe94",
+            "1f879b459fce3a2ee2cd07fc3d2798ce63289dc0ca88b4b8f5915f0555c90d86",
+            "16efcb9d50a4d652942dbbb4872aa7ba6a6c3bb28f8375679a249dca56fcf98f",
+            "b791c846f703eca976720cfd344131aac47190ab56884270314c3df7fe2e2568",
+            "34666072747c2045aff852525b5f6f1d1a6da8b96d087b1267167f2bc9f16dbb",
+            "36a8483b9d337a2deb7be314394ef8da5350a0d4f1a9674adbdee78449ce3a0d",
+            "981d2910f3d6f7cbfd3e91569dcd29850af988e93f31b10b04a9d72e7da404a9",
+            "8a7f3a6a728eee326e3112dc31cc265073ac35a3426bf4c2a0eb0f46624ae1b4",
+            "095362978925e9e28ab3dbc60139fa8032a1b89c33cf2076bb3026993b047a68",
+            "d086dc54f8823ccaae0c97fc893d533e125150d56bbb4ed59eb9dfd228fa999d",
+            "2ed92461d4baccc2de9dac4dd8ce73c31be8c9b66b4816b0b1ecf397e934e65c",
+            "51a0cf72301bb9e464d38b4e8bd1c4dbf7e286c745c9bd00dc6a6c9ccbec717c",
+            "6ac3df32708e322dd74090a3ffd7d2c585a4d7b0268dfb0b63f1ef4878d44db2",
+            "c790c66cd3a848b1580a7d6a35bcd8dc6d1b873273b255b9739f748003013be2",
+            "627d9b7ca171300340dd2fd5ffef522c20a60652c63ba84f8ececd4d15ac399b",
+            "304ce2bf6b9fb3a0f7fc6652a24e48f981ecb74254eabf01c14628cdeb217e11",
+            "d466f742d547b13a8af22793e7160db949a49076cf307a453fb8a758dd65ac99",
+            "4d2776dbdb3c31848f80e7b32ef5f171305d69618ffa249fcdb7dadbe829862a",
+            "fb1e24e1313d76ce3020f0be77994c18a9e07f127266a912921a56f57ba49add",
+            "ea2f13b18e890ae29495a4992f724a52cfed04ec0365d04e51598d3bd156637d",
+            "d547379cfaec9af092750d3d4807f53bfc49b05a5d6867b7e352c8010a6716bf",
+            "91639d9ad88c2a213b6028726c68a7d23b9c72d0c8efda03284507cb7b3f82de",
+            "985d59ca74e839e0825463c77c98ef6e2909889b362a270de6167a5c85cc1b41",
+            "cb493b2521850fc74b89625d4a1c86c47d498d758e9a91d4efb8ec7e4a543c01",
+            "6a86d716c529ed59184737a1bdd9d8146424ada48521fcec9a112ae1902620c8",
+            "0a363a4b5fdb7146624ad47fde1391bf74985fca5e1602d8cf6b01c78d7124e2",
+            "ffb0def379788462142f8375e4995600449587ebf563098feec4c6d584c1661c",
+            "616d9dd3e9d0a226b647f793506cc9882ee574021e14a02938d44ed666f07277",
+            "640cf602799fc671124d209018e52e61c353289a8f87b89194dfc122dc439058",
+            "39ae21932159f178fe51940a0436dc23ab04b03d4088cacad5ef91ba90e7d0f9",
+            "a46c5025c51ef7561bd72ca9f66dad83b6abc96a4b0120648c3472b9aefd4069",
+            "1d2738d0515acdbdb6d43fc6230bc871cb7ec5f3628cfe7d8589b50bf3e791fd",
+            "d41963c700c05a366703bf716a974d2dda6396b4a34e4c34e14bc7ffeb56c08b",
+            "48113f94521abc73cf9ec211414b20b0bb0a68efb526abbdb4702ecd19d7c594",
+            "a5a5f60010e9c9ef6e69cdc1ddfaebcdb599fd806a619deb1c4a2b29dd6b997d",
+            "5c4be9fee9c00107dfe8d5f47f30e141a298a7bd926822fa8f9f112210331c27",
+            "a87e5f17e1b106b1ebe38224fe31e31d79d655f675af513cf3d30309ad71046f"
+          ],
+          "frames": 40,
+          "frames_total": 40,
+          "hw_init_calls": 1,
+          "output": "92b39d1673b7bffb47723a286e7cb318d68289b93967d2cd60d322b780891ecd",
+          "peak_rss_mb": 69.4,
+          "self_cpu_s": 3.641,
+          "status": "done",
+          "wall_s": 6.965
+        }
+      ],
+      "samples": 3,
+      "stable": true
+    },
+    "preview_plus_stills_same_file": {
+      "detail": {
+        "frame_hashes": [
+          "d9848100027cff062e6199fd5d328028f34bd2a645fd4752093943689d985d58",
+          "01e58945bc0cddac0eabdde1a5283b5d081642ef36785bad2c5eba9f0c100b4b",
+          "673cdb6ccaf59df767250408c5cd13cc8fb3cebf749a09b9d1883b78297d3bca",
+          "18044bd734c9a8c2df74543e7a70eef0dd9722dacc231e01d9b910c147b57424",
+          "b2fb030fa9da23f44c6aee131809dec45e1692df546e5b99a83a48e2eedca8db",
+          "868147222d27cce80e21a00e2f9a0e25b34f3ee3d98a62aef56ac327b487bac4",
+          "e9b6ab995c1ee9919fac58b3fb36356fe8114ee0ea15b3e300972d3898877155",
+          "d492b1b20eb75ed1ddeb94f2e74774c202a996a23eb58277ad07b438ff5593ee",
+          "0f87c37ecce5726f5394ac302180663057101274f11f86be52ca07fcb07c9345",
+          "5c705141e3f6b3f802a4c9f360c7b17cca8299e08323caff3115bc243a9bc597",
+          "eedbe5e8908d2324aa378dcb2b86670e08f4785233de4c3d66e39ad60f4567e6",
+          "a168ebf6395e7d8a0a0f461780c4a93ac75d848794eacbca54db9d94cb6defad",
+          "7d0304a95343d02bbd0039ebf07933965cb052dec6716d9068dacdc7e82cdd36",
+          "45389b793171e1ff44339be58779b293919668972daf93ff46d71b4298697e87",
+          "c4dd37dbf76baae5f4157e7146ae59337d69b239f55fa7b10414cf298a9d5353",
+          "d9b59d4dc2a062440bb35c79f503b78ef21c7e0ca6b0fc085369fd1039e7c791",
+          "bc048ce8e82a5fe39c342d5bb18298c225796c84384e05df1c5f54edaa636543",
+          "0fcd5dd5642036a0fdc78bcc07edb7b33afe88070476bf87dc3fb25ab1f52e0d",
+          "d7fdef2c418bb399539c00d32c316fc50f547c014a422eacd4bd8d183f816c7f",
+          "dd1a5b5b08d388e49f0231bf196751ad053e95ef2aa30899bd94d24b749a0c3a",
+          "c8f47a5cdbc5fd6141fe113142ff5b9a1698f7083b66892489887edc3dbdf751",
+          "18b00af213f09f68cbaa58c0f43fba3555d42eb2a416dc8bcb41a457683c497c",
+          "ac9fb45b70a7fab6b11f193b4cbb59524dca4f8cff728d002761aa17ff61a767",
+          "070d855967461cd7ccd9016dffbfdf1a29ca0cf97016f261d40e26f09ffe3a45",
+          "ca67b2d6a5f8c74cf5d253b66cb88b515acb7fe9b275a172aca54a6c6e58931b",
+          "c2d5cedeef5e4c84509cb41e413499cd9988cf3570c169e5db7a15ad0667e04c",
+          "deea5bbd35b3391164d00686c2de1920781f52d1fc30182c2f306c1b96e53a75",
+          "5efb2f6382d2338c826d03d5363e90dff5108c8ed75d49550645ba00d5c022d6",
+          "9ada0700e458fe2ca0be47ba2a8a4836ded755a141c61cd88b505c0d953f89bf",
+          "0aa5e4b492be8a571b4a3317229916f60f0227a1d8d00d45d979be5d4f71c281",
+          "55d1943419204d3175e0bc9da364a6be642b040934c6ab1a6f4600b10dbb2c97",
+          "09d856d5677fdfb83471c877d4df47a9f34e01cbeaa56a752fe9fe5ff40893f9",
+          "0bead6b79f876893e13c410633bca58791538c385eaf332d780a063184508456",
+          "2d064aa0fda5b402b5a5a407a7d9807ad2fa52d421b75e9ea9c4faeddae14e6c",
+          "ccd772ac3f90501466435ce60ee500c748a1055964d2be9441891104c43b4e76",
+          "1d794cf4cf3e2bdf0117b10e1e6a43692d920c8753cfe1d5560c708b42c9fe36",
+          "3399a6f69a09b3af051b9706efb0853c6d9ad6f719e1ebf1625cf5736de85cb4",
+          "b2758875f86cec3fb38335302dd841c41dc5401804bd19bd38addded520c5088",
+          "810b6409baf630c6887ca5d15d7e1f41530f94a399dba71a57ea72521791aeae",
+          "522a99027589ff9aa55819c5ce4ed27a65173062c460b8a5248b4d0dc321bb04"
+        ],
+        "output": "12e9ed550e63a273ca89045687c5c7ef9be6fb5aab5b8594a278b9abc0aa8806",
+        "status": "done",
+        "stills_files": [
+          "fc2local-001.jpg",
+          "fc2local-002.jpg",
+          "fc2local-003.jpg",
+          "fc2local-004.jpg",
+          "fc2local-005.jpg",
+          "fc2local-006.jpg",
+          "fc2local-007.jpg",
+          "fc2local-008.jpg"
+        ],
+        "stills_hashes": [
+          "9759d3ec774541edea2ecc8f1777f22a0386a48d9b4d3bb75f2659f611efa7c9",
+          "e92996697335aca99cda4cf6cea026c48a9b1bd7551e3345d9daa853a495433c",
+          "ccbecd7c56c1c7c84625c13cfe08743bc41365c78b67987e540197f7ff70857f",
+          "b1fdc3c237938e84ef5d2fd452d5d42fd00777781117f0520449ce1b472e3c17",
+          "029bf081ec76625dc212c708a97cbe3989de729c24e1071d75cb87628283d2f2",
+          "f048b161830cbb80e13d04ed78863c6045db6049f8adb3c33032b2c26609245c",
+          "ac10dd2d1428e2f5b3ca4f4ef39a738814f1fcaf20b71e4310d5014f40eea8f8",
+          "1693f72acfb56d72b497441edead729f66d999cc8bd8c35e0ab637e053ca492e"
+        ]
+      },
+      "metrics": {
+        "child_cpu_s": {
+          "max": 7.172,
+          "median": 6.453,
+          "min": 6.125
+        },
+        "child_peak_rss_mb": {
+          "max": 150.6,
+          "median": 148.2,
+          "min": 143.4
+        },
+        "children_seen": {
+          "max": 18,
+          "median": 18,
+          "min": 18
+        },
+        "ffmpeg_calls": {
+          "max": 8,
+          "median": 8,
+          "min": 8
+        },
+        "ffprobe_calls": {
+          "max": 1,
+          "median": 1,
+          "min": 1
+        },
+        "hw_init_calls": {
+          "max": 1,
+          "median": 1,
+          "min": 1
+        },
+        "peak_rss_mb": {
+          "max": 70.1,
+          "median": 70.1,
+          "min": 69.4
+        },
+        "self_cpu_s": {
+          "max": 4.266,
+          "median": 4.141,
+          "min": 3.969
+        },
+        "stills": {
+          "max": 8,
+          "median": 8,
+          "min": 8
+        },
+        "wall_s": {
+          "max": 8.502,
+          "median": 8.143,
+          "min": 7.651
+        }
+      },
+      "runs": [
+        {
+          "child_cpu_s": 6.125,
+          "child_peak_rss_mb": 150.6,
+          "children_seen": 18,
+          "ffmpeg_calls": 8,
+          "ffprobe_calls": 1,
+          "frame_hashes": [
+            "d9848100027cff062e6199fd5d328028f34bd2a645fd4752093943689d985d58",
+            "01e58945bc0cddac0eabdde1a5283b5d081642ef36785bad2c5eba9f0c100b4b",
+            "673cdb6ccaf59df767250408c5cd13cc8fb3cebf749a09b9d1883b78297d3bca",
+            "18044bd734c9a8c2df74543e7a70eef0dd9722dacc231e01d9b910c147b57424",
+            "b2fb030fa9da23f44c6aee131809dec45e1692df546e5b99a83a48e2eedca8db",
+            "868147222d27cce80e21a00e2f9a0e25b34f3ee3d98a62aef56ac327b487bac4",
+            "e9b6ab995c1ee9919fac58b3fb36356fe8114ee0ea15b3e300972d3898877155",
+            "d492b1b20eb75ed1ddeb94f2e74774c202a996a23eb58277ad07b438ff5593ee",
+            "0f87c37ecce5726f5394ac302180663057101274f11f86be52ca07fcb07c9345",
+            "5c705141e3f6b3f802a4c9f360c7b17cca8299e08323caff3115bc243a9bc597",
+            "eedbe5e8908d2324aa378dcb2b86670e08f4785233de4c3d66e39ad60f4567e6",
+            "a168ebf6395e7d8a0a0f461780c4a93ac75d848794eacbca54db9d94cb6defad",
+            "7d0304a95343d02bbd0039ebf07933965cb052dec6716d9068dacdc7e82cdd36",
+            "45389b793171e1ff44339be58779b293919668972daf93ff46d71b4298697e87",
+            "c4dd37dbf76baae5f4157e7146ae59337d69b239f55fa7b10414cf298a9d5353",
+            "d9b59d4dc2a062440bb35c79f503b78ef21c7e0ca6b0fc085369fd1039e7c791",
+            "bc048ce8e82a5fe39c342d5bb18298c225796c84384e05df1c5f54edaa636543",
+            "0fcd5dd5642036a0fdc78bcc07edb7b33afe88070476bf87dc3fb25ab1f52e0d",
+            "d7fdef2c418bb399539c00d32c316fc50f547c014a422eacd4bd8d183f816c7f",
+            "dd1a5b5b08d388e49f0231bf196751ad053e95ef2aa30899bd94d24b749a0c3a",
+            "c8f47a5cdbc5fd6141fe113142ff5b9a1698f7083b66892489887edc3dbdf751",
+            "18b00af213f09f68cbaa58c0f43fba3555d42eb2a416dc8bcb41a457683c497c",
+            "ac9fb45b70a7fab6b11f193b4cbb59524dca4f8cff728d002761aa17ff61a767",
+            "070d855967461cd7ccd9016dffbfdf1a29ca0cf97016f261d40e26f09ffe3a45",
+            "ca67b2d6a5f8c74cf5d253b66cb88b515acb7fe9b275a172aca54a6c6e58931b",
+            "c2d5cedeef5e4c84509cb41e413499cd9988cf3570c169e5db7a15ad0667e04c",
+            "deea5bbd35b3391164d00686c2de1920781f52d1fc30182c2f306c1b96e53a75",
+            "5efb2f6382d2338c826d03d5363e90dff5108c8ed75d49550645ba00d5c022d6",
+            "9ada0700e458fe2ca0be47ba2a8a4836ded755a141c61cd88b505c0d953f89bf",
+            "0aa5e4b492be8a571b4a3317229916f60f0227a1d8d00d45d979be5d4f71c281",
+            "55d1943419204d3175e0bc9da364a6be642b040934c6ab1a6f4600b10dbb2c97",
+            "09d856d5677fdfb83471c877d4df47a9f34e01cbeaa56a752fe9fe5ff40893f9",
+            "0bead6b79f876893e13c410633bca58791538c385eaf332d780a063184508456",
+            "2d064aa0fda5b402b5a5a407a7d9807ad2fa52d421b75e9ea9c4faeddae14e6c",
+            "ccd772ac3f90501466435ce60ee500c748a1055964d2be9441891104c43b4e76",
+            "1d794cf4cf3e2bdf0117b10e1e6a43692d920c8753cfe1d5560c708b42c9fe36",
+            "3399a6f69a09b3af051b9706efb0853c6d9ad6f719e1ebf1625cf5736de85cb4",
+            "b2758875f86cec3fb38335302dd841c41dc5401804bd19bd38addded520c5088",
+            "810b6409baf630c6887ca5d15d7e1f41530f94a399dba71a57ea72521791aeae",
+            "522a99027589ff9aa55819c5ce4ed27a65173062c460b8a5248b4d0dc321bb04"
+          ],
+          "hw_init_calls": 1,
+          "output": "12e9ed550e63a273ca89045687c5c7ef9be6fb5aab5b8594a278b9abc0aa8806",
+          "peak_rss_mb": 70.1,
+          "self_cpu_s": 4.141,
+          "status": "done",
+          "stills": 8,
+          "stills_files": [
+            "fc2local-001.jpg",
+            "fc2local-002.jpg",
+            "fc2local-003.jpg",
+            "fc2local-004.jpg",
+            "fc2local-005.jpg",
+            "fc2local-006.jpg",
+            "fc2local-007.jpg",
+            "fc2local-008.jpg"
+          ],
+          "stills_hashes": [
+            "9759d3ec774541edea2ecc8f1777f22a0386a48d9b4d3bb75f2659f611efa7c9",
+            "e92996697335aca99cda4cf6cea026c48a9b1bd7551e3345d9daa853a495433c",
+            "ccbecd7c56c1c7c84625c13cfe08743bc41365c78b67987e540197f7ff70857f",
+            "b1fdc3c237938e84ef5d2fd452d5d42fd00777781117f0520449ce1b472e3c17",
+            "029bf081ec76625dc212c708a97cbe3989de729c24e1071d75cb87628283d2f2",
+            "f048b161830cbb80e13d04ed78863c6045db6049f8adb3c33032b2c26609245c",
+            "ac10dd2d1428e2f5b3ca4f4ef39a738814f1fcaf20b71e4310d5014f40eea8f8",
+            "1693f72acfb56d72b497441edead729f66d999cc8bd8c35e0ab637e053ca492e"
+          ],
+          "wall_s": 8.502
+        },
+        {
+          "child_cpu_s": 7.172,
+          "child_peak_rss_mb": 148.2,
+          "children_seen": 18,
+          "ffmpeg_calls": 8,
+          "ffprobe_calls": 1,
+          "frame_hashes": [
+            "d9848100027cff062e6199fd5d328028f34bd2a645fd4752093943689d985d58",
+            "01e58945bc0cddac0eabdde1a5283b5d081642ef36785bad2c5eba9f0c100b4b",
+            "673cdb6ccaf59df767250408c5cd13cc8fb3cebf749a09b9d1883b78297d3bca",
+            "18044bd734c9a8c2df74543e7a70eef0dd9722dacc231e01d9b910c147b57424",
+            "b2fb030fa9da23f44c6aee131809dec45e1692df546e5b99a83a48e2eedca8db",
+            "868147222d27cce80e21a00e2f9a0e25b34f3ee3d98a62aef56ac327b487bac4",
+            "e9b6ab995c1ee9919fac58b3fb36356fe8114ee0ea15b3e300972d3898877155",
+            "d492b1b20eb75ed1ddeb94f2e74774c202a996a23eb58277ad07b438ff5593ee",
+            "0f87c37ecce5726f5394ac302180663057101274f11f86be52ca07fcb07c9345",
+            "5c705141e3f6b3f802a4c9f360c7b17cca8299e08323caff3115bc243a9bc597",
+            "eedbe5e8908d2324aa378dcb2b86670e08f4785233de4c3d66e39ad60f4567e6",
+            "a168ebf6395e7d8a0a0f461780c4a93ac75d848794eacbca54db9d94cb6defad",
+            "7d0304a95343d02bbd0039ebf07933965cb052dec6716d9068dacdc7e82cdd36",
+            "45389b793171e1ff44339be58779b293919668972daf93ff46d71b4298697e87",
+            "c4dd37dbf76baae5f4157e7146ae59337d69b239f55fa7b10414cf298a9d5353",
+            "d9b59d4dc2a062440bb35c79f503b78ef21c7e0ca6b0fc085369fd1039e7c791",
+            "bc048ce8e82a5fe39c342d5bb18298c225796c84384e05df1c5f54edaa636543",
+            "0fcd5dd5642036a0fdc78bcc07edb7b33afe88070476bf87dc3fb25ab1f52e0d",
+            "d7fdef2c418bb399539c00d32c316fc50f547c014a422eacd4bd8d183f816c7f",
+            "dd1a5b5b08d388e49f0231bf196751ad053e95ef2aa30899bd94d24b749a0c3a",
+            "c8f47a5cdbc5fd6141fe113142ff5b9a1698f7083b66892489887edc3dbdf751",
+            "18b00af213f09f68cbaa58c0f43fba3555d42eb2a416dc8bcb41a457683c497c",
+            "ac9fb45b70a7fab6b11f193b4cbb59524dca4f8cff728d002761aa17ff61a767",
+            "070d855967461cd7ccd9016dffbfdf1a29ca0cf97016f261d40e26f09ffe3a45",
+            "ca67b2d6a5f8c74cf5d253b66cb88b515acb7fe9b275a172aca54a6c6e58931b",
+            "c2d5cedeef5e4c84509cb41e413499cd9988cf3570c169e5db7a15ad0667e04c",
+            "deea5bbd35b3391164d00686c2de1920781f52d1fc30182c2f306c1b96e53a75",
+            "5efb2f6382d2338c826d03d5363e90dff5108c8ed75d49550645ba00d5c022d6",
+            "9ada0700e458fe2ca0be47ba2a8a4836ded755a141c61cd88b505c0d953f89bf",
+            "0aa5e4b492be8a571b4a3317229916f60f0227a1d8d00d45d979be5d4f71c281",
+            "55d1943419204d3175e0bc9da364a6be642b040934c6ab1a6f4600b10dbb2c97",
+            "09d856d5677fdfb83471c877d4df47a9f34e01cbeaa56a752fe9fe5ff40893f9",
+            "0bead6b79f876893e13c410633bca58791538c385eaf332d780a063184508456",
+            "2d064aa0fda5b402b5a5a407a7d9807ad2fa52d421b75e9ea9c4faeddae14e6c",
+            "ccd772ac3f90501466435ce60ee500c748a1055964d2be9441891104c43b4e76",
+            "1d794cf4cf3e2bdf0117b10e1e6a43692d920c8753cfe1d5560c708b42c9fe36",
+            "3399a6f69a09b3af051b9706efb0853c6d9ad6f719e1ebf1625cf5736de85cb4",
+            "b2758875f86cec3fb38335302dd841c41dc5401804bd19bd38addded520c5088",
+            "810b6409baf630c6887ca5d15d7e1f41530f94a399dba71a57ea72521791aeae",
+            "522a99027589ff9aa55819c5ce4ed27a65173062c460b8a5248b4d0dc321bb04"
+          ],
+          "hw_init_calls": 1,
+          "output": "12e9ed550e63a273ca89045687c5c7ef9be6fb5aab5b8594a278b9abc0aa8806",
+          "peak_rss_mb": 70.1,
+          "self_cpu_s": 4.266,
+          "status": "done",
+          "stills": 8,
+          "stills_files": [
+            "fc2local-001.jpg",
+            "fc2local-002.jpg",
+            "fc2local-003.jpg",
+            "fc2local-004.jpg",
+            "fc2local-005.jpg",
+            "fc2local-006.jpg",
+            "fc2local-007.jpg",
+            "fc2local-008.jpg"
+          ],
+          "stills_hashes": [
+            "9759d3ec774541edea2ecc8f1777f22a0386a48d9b4d3bb75f2659f611efa7c9",
+            "e92996697335aca99cda4cf6cea026c48a9b1bd7551e3345d9daa853a495433c",
+            "ccbecd7c56c1c7c84625c13cfe08743bc41365c78b67987e540197f7ff70857f",
+            "b1fdc3c237938e84ef5d2fd452d5d42fd00777781117f0520449ce1b472e3c17",
+            "029bf081ec76625dc212c708a97cbe3989de729c24e1071d75cb87628283d2f2",
+            "f048b161830cbb80e13d04ed78863c6045db6049f8adb3c33032b2c26609245c",
+            "ac10dd2d1428e2f5b3ca4f4ef39a738814f1fcaf20b71e4310d5014f40eea8f8",
+            "1693f72acfb56d72b497441edead729f66d999cc8bd8c35e0ab637e053ca492e"
+          ],
+          "wall_s": 8.143
+        },
+        {
+          "child_cpu_s": 6.453,
+          "child_peak_rss_mb": 143.4,
+          "children_seen": 18,
+          "ffmpeg_calls": 8,
+          "ffprobe_calls": 1,
+          "frame_hashes": [
+            "d9848100027cff062e6199fd5d328028f34bd2a645fd4752093943689d985d58",
+            "01e58945bc0cddac0eabdde1a5283b5d081642ef36785bad2c5eba9f0c100b4b",
+            "673cdb6ccaf59df767250408c5cd13cc8fb3cebf749a09b9d1883b78297d3bca",
+            "18044bd734c9a8c2df74543e7a70eef0dd9722dacc231e01d9b910c147b57424",
+            "b2fb030fa9da23f44c6aee131809dec45e1692df546e5b99a83a48e2eedca8db",
+            "868147222d27cce80e21a00e2f9a0e25b34f3ee3d98a62aef56ac327b487bac4",
+            "e9b6ab995c1ee9919fac58b3fb36356fe8114ee0ea15b3e300972d3898877155",
+            "d492b1b20eb75ed1ddeb94f2e74774c202a996a23eb58277ad07b438ff5593ee",
+            "0f87c37ecce5726f5394ac302180663057101274f11f86be52ca07fcb07c9345",
+            "5c705141e3f6b3f802a4c9f360c7b17cca8299e08323caff3115bc243a9bc597",
+            "eedbe5e8908d2324aa378dcb2b86670e08f4785233de4c3d66e39ad60f4567e6",
+            "a168ebf6395e7d8a0a0f461780c4a93ac75d848794eacbca54db9d94cb6defad",
+            "7d0304a95343d02bbd0039ebf07933965cb052dec6716d9068dacdc7e82cdd36",
+            "45389b793171e1ff44339be58779b293919668972daf93ff46d71b4298697e87",
+            "c4dd37dbf76baae5f4157e7146ae59337d69b239f55fa7b10414cf298a9d5353",
+            "d9b59d4dc2a062440bb35c79f503b78ef21c7e0ca6b0fc085369fd1039e7c791",
+            "bc048ce8e82a5fe39c342d5bb18298c225796c84384e05df1c5f54edaa636543",
+            "0fcd5dd5642036a0fdc78bcc07edb7b33afe88070476bf87dc3fb25ab1f52e0d",
+            "d7fdef2c418bb399539c00d32c316fc50f547c014a422eacd4bd8d183f816c7f",
+            "dd1a5b5b08d388e49f0231bf196751ad053e95ef2aa30899bd94d24b749a0c3a",
+            "c8f47a5cdbc5fd6141fe113142ff5b9a1698f7083b66892489887edc3dbdf751",
+            "18b00af213f09f68cbaa58c0f43fba3555d42eb2a416dc8bcb41a457683c497c",
+            "ac9fb45b70a7fab6b11f193b4cbb59524dca4f8cff728d002761aa17ff61a767",
+            "070d855967461cd7ccd9016dffbfdf1a29ca0cf97016f261d40e26f09ffe3a45",
+            "ca67b2d6a5f8c74cf5d253b66cb88b515acb7fe9b275a172aca54a6c6e58931b",
+            "c2d5cedeef5e4c84509cb41e413499cd9988cf3570c169e5db7a15ad0667e04c",
+            "deea5bbd35b3391164d00686c2de1920781f52d1fc30182c2f306c1b96e53a75",
+            "5efb2f6382d2338c826d03d5363e90dff5108c8ed75d49550645ba00d5c022d6",
+            "9ada0700e458fe2ca0be47ba2a8a4836ded755a141c61cd88b505c0d953f89bf",
+            "0aa5e4b492be8a571b4a3317229916f60f0227a1d8d00d45d979be5d4f71c281",
+            "55d1943419204d3175e0bc9da364a6be642b040934c6ab1a6f4600b10dbb2c97",
+            "09d856d5677fdfb83471c877d4df47a9f34e01cbeaa56a752fe9fe5ff40893f9",
+            "0bead6b79f876893e13c410633bca58791538c385eaf332d780a063184508456",
+            "2d064aa0fda5b402b5a5a407a7d9807ad2fa52d421b75e9ea9c4faeddae14e6c",
+            "ccd772ac3f90501466435ce60ee500c748a1055964d2be9441891104c43b4e76",
+            "1d794cf4cf3e2bdf0117b10e1e6a43692d920c8753cfe1d5560c708b42c9fe36",
+            "3399a6f69a09b3af051b9706efb0853c6d9ad6f719e1ebf1625cf5736de85cb4",
+            "b2758875f86cec3fb38335302dd841c41dc5401804bd19bd38addded520c5088",
+            "810b6409baf630c6887ca5d15d7e1f41530f94a399dba71a57ea72521791aeae",
+            "522a99027589ff9aa55819c5ce4ed27a65173062c460b8a5248b4d0dc321bb04"
+          ],
+          "hw_init_calls": 1,
+          "output": "12e9ed550e63a273ca89045687c5c7ef9be6fb5aab5b8594a278b9abc0aa8806",
+          "peak_rss_mb": 69.4,
+          "self_cpu_s": 3.969,
+          "status": "done",
+          "stills": 8,
+          "stills_files": [
+            "fc2local-001.jpg",
+            "fc2local-002.jpg",
+            "fc2local-003.jpg",
+            "fc2local-004.jpg",
+            "fc2local-005.jpg",
+            "fc2local-006.jpg",
+            "fc2local-007.jpg",
+            "fc2local-008.jpg"
+          ],
+          "stills_hashes": [
+            "9759d3ec774541edea2ecc8f1777f22a0386a48d9b4d3bb75f2659f611efa7c9",
+            "e92996697335aca99cda4cf6cea026c48a9b1bd7551e3345d9daa853a495433c",
+            "ccbecd7c56c1c7c84625c13cfe08743bc41365c78b67987e540197f7ff70857f",
+            "b1fdc3c237938e84ef5d2fd452d5d42fd00777781117f0520449ce1b472e3c17",
+            "029bf081ec76625dc212c708a97cbe3989de729c24e1071d75cb87628283d2f2",
+            "f048b161830cbb80e13d04ed78863c6045db6049f8adb3c33032b2c26609245c",
+            "ac10dd2d1428e2f5b3ca4f4ef39a738814f1fcaf20b71e4310d5014f40eea8f8",
+            "1693f72acfb56d72b497441edead729f66d999cc8bd8c35e0ab637e053ca492e"
+          ],
+          "wall_s": 7.651
+        }
+      ],
+      "samples": 3,
+      "stable": true
+    },
+    "preview_same_name_two_dirs": {
+      "detail": {
+        "distinct_bytes": true,
+        "distinct_paths": true,
+        "frames": [
+          13,
+          13
+        ],
+        "outputs": [
+          "fc4fc6c669a839df59f56c9fb3756bf51ba02b4b203de1c33dd5e8836820f4bc",
+          "3e7034f4a62eeee441898f1659851b202bad6f872d589c0c1e5d2a2faa657d9d"
+        ]
+      },
+      "metrics": {
+        "child_cpu_s": {
+          "max": 3.781,
+          "median": 3.578,
+          "min": 3.516
+        },
+        "child_peak_rss_mb": {
+          "max": 179.8,
+          "median": 169.3,
+          "min": 159.5
+        },
+        "children_seen": {
+          "max": 16,
+          "median": 16,
+          "min": 16
+        },
+        "ffmpeg_calls": {
+          "max": 6,
+          "median": 6,
+          "min": 6
+        },
+        "ffprobe_calls": {
+          "max": 2,
+          "median": 2,
+          "min": 2
+        },
+        "hw_init_calls": {
+          "max": 1,
+          "median": 1,
+          "min": 1
+        },
+        "peak_rss_mb": {
+          "max": 70.1,
+          "median": 70.1,
+          "min": 69.4
+        },
+        "self_cpu_s": {
+          "max": 2.578,
+          "median": 2.547,
+          "min": 2.406
+        },
+        "wall_s": {
+          "max": 5.963,
+          "median": 5.45,
+          "min": 4.637
+        }
+      },
+      "runs": [
+        {
+          "child_cpu_s": 3.578,
+          "child_peak_rss_mb": 179.8,
+          "children_seen": 16,
+          "distinct_bytes": true,
+          "distinct_paths": true,
+          "ffmpeg_calls": 6,
+          "ffprobe_calls": 2,
+          "frames": [
+            13,
+            13
+          ],
+          "hw_init_calls": 1,
+          "outputs": [
+            "fc4fc6c669a839df59f56c9fb3756bf51ba02b4b203de1c33dd5e8836820f4bc",
+            "3e7034f4a62eeee441898f1659851b202bad6f872d589c0c1e5d2a2faa657d9d"
+          ],
+          "peak_rss_mb": 70.1,
+          "self_cpu_s": 2.406,
+          "wall_s": 5.45
+        },
+        {
+          "child_cpu_s": 3.781,
+          "child_peak_rss_mb": 159.5,
+          "children_seen": 16,
+          "distinct_bytes": true,
+          "distinct_paths": true,
+          "ffmpeg_calls": 6,
+          "ffprobe_calls": 2,
+          "frames": [
+            13,
+            13
+          ],
+          "hw_init_calls": 1,
+          "outputs": [
+            "fc4fc6c669a839df59f56c9fb3756bf51ba02b4b203de1c33dd5e8836820f4bc",
+            "3e7034f4a62eeee441898f1659851b202bad6f872d589c0c1e5d2a2faa657d9d"
+          ],
+          "peak_rss_mb": 70.1,
+          "self_cpu_s": 2.578,
+          "wall_s": 5.963
+        },
+        {
+          "child_cpu_s": 3.516,
+          "child_peak_rss_mb": 169.3,
+          "children_seen": 16,
+          "distinct_bytes": true,
+          "distinct_paths": true,
+          "ffmpeg_calls": 6,
+          "ffprobe_calls": 2,
+          "frames": [
+            13,
+            13
+          ],
+          "hw_init_calls": 1,
+          "outputs": [
+            "fc4fc6c669a839df59f56c9fb3756bf51ba02b4b203de1c33dd5e8836820f4bc",
+            "3e7034f4a62eeee441898f1659851b202bad6f872d589c0c1e5d2a2faa657d9d"
+          ],
+          "peak_rss_mb": 69.4,
+          "self_cpu_s": 2.547,
+          "wall_s": 4.637
+        }
+      ],
+      "samples": 3,
+      "stable": true
+    },
+    "preview_short": {
+      "detail": {
+        "frame_hashes": [
+          "fbbe5cfd4fa9924d0c5e0b53186c759b8f40967471eb8de22494df5e5307b96b",
+          "274c8f1e249ffa28280e1c60d741ef05da9b7d1a5921e9cee2d7d60601c3ec11",
+          "edfa81d8b8ff24d4001c15b11a7c2f6d5db2e63fb678830dde1cb8dbce72bedf",
+          "614e5a071f354bfff6268a1e0c9b8489a795a5ca0339d5f04fac7a611a6249a4"
+        ],
+        "output": "148a3ba4951b61005a760e39f1ee30c98aa00a5f52176c20f266228a54421068",
+        "status": "done"
+      },
+      "metrics": {
+        "child_cpu_s": {
+          "max": 1.047,
+          "median": 1.031,
+          "min": 0.844
+        },
+        "child_peak_rss_mb": {
+          "max": 121.5,
+          "median": 119.4,
+          "min": 117.7
+        },
+        "children_seen": {
+          "max": 8,
+          "median": 8,
+          "min": 8
+        },
+        "ffmpeg_calls": {
+          "max": 3,
+          "median": 3,
+          "min": 3
+        },
+        "ffprobe_calls": {
+          "max": 1,
+          "median": 1,
+          "min": 1
+        },
+        "frames": {
+          "max": 4,
+          "median": 4,
+          "min": 4
+        },
+        "frames_total": {
+          "max": 4,
+          "median": 4,
+          "min": 4
+        },
+        "hw_init_calls": {
+          "max": 1,
+          "median": 1,
+          "min": 1
+        },
+        "peak_rss_mb": {
+          "max": 69.4,
+          "median": 69.3,
+          "min": 68.9
+        },
+        "self_cpu_s": {
+          "max": 0.734,
+          "median": 0.688,
+          "min": 0.562
+        },
+        "wall_s": {
+          "max": 1.376,
+          "median": 1.344,
+          "min": 1.163
+        }
+      },
+      "runs": [
+        {
+          "child_cpu_s": 1.047,
+          "child_peak_rss_mb": 119.4,
+          "children_seen": 8,
+          "ffmpeg_calls": 3,
+          "ffprobe_calls": 1,
+          "frame_hashes": [
+            "fbbe5cfd4fa9924d0c5e0b53186c759b8f40967471eb8de22494df5e5307b96b",
+            "274c8f1e249ffa28280e1c60d741ef05da9b7d1a5921e9cee2d7d60601c3ec11",
+            "edfa81d8b8ff24d4001c15b11a7c2f6d5db2e63fb678830dde1cb8dbce72bedf",
+            "614e5a071f354bfff6268a1e0c9b8489a795a5ca0339d5f04fac7a611a6249a4"
+          ],
+          "frames": 4,
+          "frames_total": 4,
+          "hw_init_calls": 1,
+          "output": "148a3ba4951b61005a760e39f1ee30c98aa00a5f52176c20f266228a54421068",
+          "peak_rss_mb": 69.3,
+          "self_cpu_s": 0.562,
+          "status": "done",
+          "wall_s": 1.376
+        },
+        {
+          "child_cpu_s": 1.031,
+          "child_peak_rss_mb": 117.7,
+          "children_seen": 8,
+          "ffmpeg_calls": 3,
+          "ffprobe_calls": 1,
+          "frame_hashes": [
+            "fbbe5cfd4fa9924d0c5e0b53186c759b8f40967471eb8de22494df5e5307b96b",
+            "274c8f1e249ffa28280e1c60d741ef05da9b7d1a5921e9cee2d7d60601c3ec11",
+            "edfa81d8b8ff24d4001c15b11a7c2f6d5db2e63fb678830dde1cb8dbce72bedf",
+            "614e5a071f354bfff6268a1e0c9b8489a795a5ca0339d5f04fac7a611a6249a4"
+          ],
+          "frames": 4,
+          "frames_total": 4,
+          "hw_init_calls": 1,
+          "output": "148a3ba4951b61005a760e39f1ee30c98aa00a5f52176c20f266228a54421068",
+          "peak_rss_mb": 68.9,
+          "self_cpu_s": 0.688,
+          "status": "done",
+          "wall_s": 1.344
+        },
+        {
+          "child_cpu_s": 0.844,
+          "child_peak_rss_mb": 121.5,
+          "children_seen": 8,
+          "ffmpeg_calls": 3,
+          "ffprobe_calls": 1,
+          "frame_hashes": [
+            "fbbe5cfd4fa9924d0c5e0b53186c759b8f40967471eb8de22494df5e5307b96b",
+            "274c8f1e249ffa28280e1c60d741ef05da9b7d1a5921e9cee2d7d60601c3ec11",
+            "edfa81d8b8ff24d4001c15b11a7c2f6d5db2e63fb678830dde1cb8dbce72bedf",
+            "614e5a071f354bfff6268a1e0c9b8489a795a5ca0339d5f04fac7a611a6249a4"
+          ],
+          "frames": 4,
+          "frames_total": 4,
+          "hw_init_calls": 1,
+          "output": "148a3ba4951b61005a760e39f1ee30c98aa00a5f52176c20f266228a54421068",
+          "peak_rss_mb": 69.4,
+          "self_cpu_s": 0.734,
+          "status": "done",
+          "wall_s": 1.163
+        }
+      ],
+      "samples": 3,
+      "stable": true
+    },
+    "queue_dedupe": {
+      "detail": {
+        "output": "02b227c34b0787a85c2592d88826827f3b2a0fd65d7032ddb05771dc922ce929",
+        "queued_flags": [
+          true,
+          false,
+          false
+        ]
+      },
+      "metrics": {
+        "child_cpu_s": {
+          "max": 2.0,
+          "median": 1.812,
+          "min": 1.75
+        },
+        "child_peak_rss_mb": {
+          "max": 148.5,
+          "median": 147.2,
+          "min": 142.4
+        },
+        "children_seen": {
+          "max": 10,
+          "median": 10,
+          "min": 10
+        },
+        "ffmpeg_calls": {
+          "max": 4,
+          "median": 4,
+          "min": 4
+        },
+        "ffprobe_calls": {
+          "max": 1,
+          "median": 1,
+          "min": 1
+        },
+        "generate_calls": {
+          "max": 1,
+          "median": 1,
+          "min": 1
+        },
+        "hw_init_calls": {
+          "max": 1,
+          "median": 1,
+          "min": 1
+        },
+        "peak_rss_mb": {
+          "max": 70.1,
+          "median": 70.1,
+          "min": 69.4
+        },
+        "self_cpu_s": {
+          "max": 1.812,
+          "median": 1.375,
+          "min": 1.172
+        },
+        "wall_s": {
+          "max": 3.573,
+          "median": 2.799,
+          "min": 2.499
+        }
+      },
+      "runs": [
+        {
+          "child_cpu_s": 1.75,
+          "child_peak_rss_mb": 148.5,
+          "children_seen": 10,
+          "ffmpeg_calls": 4,
+          "ffprobe_calls": 1,
+          "generate_calls": 1,
+          "hw_init_calls": 1,
+          "output": "02b227c34b0787a85c2592d88826827f3b2a0fd65d7032ddb05771dc922ce929",
+          "peak_rss_mb": 70.1,
+          "queued_flags": [
+            true,
+            false,
+            false
+          ],
+          "self_cpu_s": 1.172,
+          "wall_s": 2.799
+        },
+        {
+          "child_cpu_s": 1.812,
+          "child_peak_rss_mb": 142.4,
+          "children_seen": 10,
+          "ffmpeg_calls": 4,
+          "ffprobe_calls": 1,
+          "generate_calls": 1,
+          "hw_init_calls": 1,
+          "output": "02b227c34b0787a85c2592d88826827f3b2a0fd65d7032ddb05771dc922ce929",
+          "peak_rss_mb": 70.1,
+          "queued_flags": [
+            true,
+            false,
+            false
+          ],
+          "self_cpu_s": 1.812,
+          "wall_s": 3.573
+        },
+        {
+          "child_cpu_s": 2.0,
+          "child_peak_rss_mb": 147.2,
+          "children_seen": 10,
+          "ffmpeg_calls": 4,
+          "ffprobe_calls": 1,
+          "generate_calls": 1,
+          "hw_init_calls": 1,
+          "output": "02b227c34b0787a85c2592d88826827f3b2a0fd65d7032ddb05771dc922ce929",
+          "peak_rss_mb": 69.4,
+          "queued_flags": [
+            true,
+            false,
+            false
+          ],
+          "self_cpu_s": 1.375,
+          "wall_s": 2.499
+        }
+      ],
+      "samples": 3,
+      "stable": true
+    },
+    "stills_same_gallery_concurrent": {
+      "detail": {
+        "errors": [],
+        "files": [
+          "fc2local-001.jpg",
+          "fc2local-002.jpg",
+          "fc2local-003.jpg",
+          "fc2local-004.jpg",
+          "fc2local-005.jpg",
+          "fc2local-006.jpg",
+          "fc2local-007.jpg",
+          "fc2local-008.jpg"
+        ],
+        "generated": [
+          0,
+          0,
+          8
+        ],
+        "manifest_files": [
+          "fc2local-001.jpg",
+          "fc2local-002.jpg",
+          "fc2local-003.jpg",
+          "fc2local-004.jpg",
+          "fc2local-005.jpg",
+          "fc2local-006.jpg",
+          "fc2local-007.jpg",
+          "fc2local-008.jpg"
+        ],
+        "stills_hashes": [
+          "818589131c5cb04885be7833958ac86a5835052bbb718eb3e054d742511b9c8e",
+          "bceaa32719e67f4c1f9e7d262ce84740eeb91465a427ae9229287d597f4489f9",
+          "1945cee281913f338de155693ae7c980c7fca6d66d2afda84f3c32d5eb765953",
+          "3550df4b517b12ecc65afce10e1a5fcf437d8d6405a8614eb4d11e0fa010e67d",
+          "6828043b7d981c6b06723095b1ab913140941698cc76a6fec0d1752075472501",
+          "9f8e3d144a34607f83755819671dce25d1a69968d34c3c9fe45ffecc24db275f",
+          "6f024eabdf8f7af84d7528b645aae2070c318da67ded81fd64618f14185eaf2e",
+          "e657ddd723916170d87a89edf9f787a6f3f6a41c2588cc7ec865fec657541289"
+        ]
+      },
+      "metrics": {
+        "child_cpu_s": {
+          "max": 1.594,
+          "median": 1.203,
+          "min": 1.141
+        },
+        "child_peak_rss_mb": {
+          "max": 178.7,
+          "median": 176.7,
+          "min": 170.8
+        },
+        "children_seen": {
+          "max": 8,
+          "median": 8,
+          "min": 8
+        },
+        "ffmpeg_calls": {
+          "max": 3,
+          "median": 3,
+          "min": 3
+        },
+        "ffprobe_calls": {
+          "max": 1,
+          "median": 1,
+          "min": 1
+        },
+        "hw_init_calls": {
+          "max": 1,
+          "median": 1,
+          "min": 1
+        },
+        "manifest_count": {
+          "max": 8,
+          "median": 8,
+          "min": 8
+        },
+        "peak_rss_mb": {
+          "max": 70.1,
+          "median": 70.1,
+          "min": 69.4
+        },
+        "returned": {
+          "max": 3,
+          "median": 3,
+          "min": 3
+        },
+        "self_cpu_s": {
+          "max": 0.859,
+          "median": 0.766,
+          "min": 0.719
+        },
+        "wall_s": {
+          "max": 1.972,
+          "median": 1.641,
+          "min": 1.346
+        }
+      },
+      "runs": [
+        {
+          "child_cpu_s": 1.141,
+          "child_peak_rss_mb": 176.7,
+          "children_seen": 8,
+          "errors": [],
+          "ffmpeg_calls": 3,
+          "ffprobe_calls": 1,
+          "files": [
+            "fc2local-001.jpg",
+            "fc2local-002.jpg",
+            "fc2local-003.jpg",
+            "fc2local-004.jpg",
+            "fc2local-005.jpg",
+            "fc2local-006.jpg",
+            "fc2local-007.jpg",
+            "fc2local-008.jpg"
+          ],
+          "generated": [
+            0,
+            0,
+            8
+          ],
+          "hw_init_calls": 1,
+          "manifest_count": 8,
+          "manifest_files": [
+            "fc2local-001.jpg",
+            "fc2local-002.jpg",
+            "fc2local-003.jpg",
+            "fc2local-004.jpg",
+            "fc2local-005.jpg",
+            "fc2local-006.jpg",
+            "fc2local-007.jpg",
+            "fc2local-008.jpg"
+          ],
+          "peak_rss_mb": 70.1,
+          "returned": 3,
+          "self_cpu_s": 0.766,
+          "stills_hashes": [
+            "818589131c5cb04885be7833958ac86a5835052bbb718eb3e054d742511b9c8e",
+            "bceaa32719e67f4c1f9e7d262ce84740eeb91465a427ae9229287d597f4489f9",
+            "1945cee281913f338de155693ae7c980c7fca6d66d2afda84f3c32d5eb765953",
+            "3550df4b517b12ecc65afce10e1a5fcf437d8d6405a8614eb4d11e0fa010e67d",
+            "6828043b7d981c6b06723095b1ab913140941698cc76a6fec0d1752075472501",
+            "9f8e3d144a34607f83755819671dce25d1a69968d34c3c9fe45ffecc24db275f",
+            "6f024eabdf8f7af84d7528b645aae2070c318da67ded81fd64618f14185eaf2e",
+            "e657ddd723916170d87a89edf9f787a6f3f6a41c2588cc7ec865fec657541289"
+          ],
+          "wall_s": 1.641
+        },
+        {
+          "child_cpu_s": 1.203,
+          "child_peak_rss_mb": 170.8,
+          "children_seen": 8,
+          "errors": [],
+          "ffmpeg_calls": 3,
+          "ffprobe_calls": 1,
+          "files": [
+            "fc2local-001.jpg",
+            "fc2local-002.jpg",
+            "fc2local-003.jpg",
+            "fc2local-004.jpg",
+            "fc2local-005.jpg",
+            "fc2local-006.jpg",
+            "fc2local-007.jpg",
+            "fc2local-008.jpg"
+          ],
+          "generated": [
+            0,
+            0,
+            8
+          ],
+          "hw_init_calls": 1,
+          "manifest_count": 8,
+          "manifest_files": [
+            "fc2local-001.jpg",
+            "fc2local-002.jpg",
+            "fc2local-003.jpg",
+            "fc2local-004.jpg",
+            "fc2local-005.jpg",
+            "fc2local-006.jpg",
+            "fc2local-007.jpg",
+            "fc2local-008.jpg"
+          ],
+          "peak_rss_mb": 70.1,
+          "returned": 3,
+          "self_cpu_s": 0.859,
+          "stills_hashes": [
+            "818589131c5cb04885be7833958ac86a5835052bbb718eb3e054d742511b9c8e",
+            "bceaa32719e67f4c1f9e7d262ce84740eeb91465a427ae9229287d597f4489f9",
+            "1945cee281913f338de155693ae7c980c7fca6d66d2afda84f3c32d5eb765953",
+            "3550df4b517b12ecc65afce10e1a5fcf437d8d6405a8614eb4d11e0fa010e67d",
+            "6828043b7d981c6b06723095b1ab913140941698cc76a6fec0d1752075472501",
+            "9f8e3d144a34607f83755819671dce25d1a69968d34c3c9fe45ffecc24db275f",
+            "6f024eabdf8f7af84d7528b645aae2070c318da67ded81fd64618f14185eaf2e",
+            "e657ddd723916170d87a89edf9f787a6f3f6a41c2588cc7ec865fec657541289"
+          ],
+          "wall_s": 1.972
+        },
+        {
+          "child_cpu_s": 1.594,
+          "child_peak_rss_mb": 178.7,
+          "children_seen": 8,
+          "errors": [],
+          "ffmpeg_calls": 3,
+          "ffprobe_calls": 1,
+          "files": [
+            "fc2local-001.jpg",
+            "fc2local-002.jpg",
+            "fc2local-003.jpg",
+            "fc2local-004.jpg",
+            "fc2local-005.jpg",
+            "fc2local-006.jpg",
+            "fc2local-007.jpg",
+            "fc2local-008.jpg"
+          ],
+          "generated": [
+            0,
+            0,
+            8
+          ],
+          "hw_init_calls": 1,
+          "manifest_count": 8,
+          "manifest_files": [
+            "fc2local-001.jpg",
+            "fc2local-002.jpg",
+            "fc2local-003.jpg",
+            "fc2local-004.jpg",
+            "fc2local-005.jpg",
+            "fc2local-006.jpg",
+            "fc2local-007.jpg",
+            "fc2local-008.jpg"
+          ],
+          "peak_rss_mb": 69.4,
+          "returned": 3,
+          "self_cpu_s": 0.719,
+          "stills_hashes": [
+            "818589131c5cb04885be7833958ac86a5835052bbb718eb3e054d742511b9c8e",
+            "bceaa32719e67f4c1f9e7d262ce84740eeb91465a427ae9229287d597f4489f9",
+            "1945cee281913f338de155693ae7c980c7fca6d66d2afda84f3c32d5eb765953",
+            "3550df4b517b12ecc65afce10e1a5fcf437d8d6405a8614eb4d11e0fa010e67d",
+            "6828043b7d981c6b06723095b1ab913140941698cc76a6fec0d1752075472501",
+            "9f8e3d144a34607f83755819671dce25d1a69968d34c3c9fe45ffecc24db275f",
+            "6f024eabdf8f7af84d7528b645aae2070c318da67ded81fd64618f14185eaf2e",
+            "e657ddd723916170d87a89edf9f787a6f3f6a41c2588cc7ec865fec657541289"
+          ],
+          "wall_s": 1.346
+        }
+      ],
+      "samples": 3,
+      "stable": true
+    },
+    "stills_two_films_parallel": {
+      "detail": {
+        "errors": [],
+        "stills_files": [
+          "fc2local-001.jpg",
+          "fc2local-002.jpg",
+          "fc2local-003.jpg",
+          "fc2local-004.jpg",
+          "fc2local-005.jpg",
+          "fc2local-006.jpg",
+          "fc2local-007.jpg",
+          "fc2local-008.jpg"
+        ],
+        "stills_hashes": [
+          "b8545b1b0e68859f858bce0a1011130e7b3cc6a1ccb89d9495ff4bca12128cc3",
+          "e5310cc0929716b7e5fafc96d44e9fb52e7d87dd1f6881be387c3978f8e1c84e",
+          "cb4d185d17530dcbdf8044b093b7a29b12292994e9c3850bddef1b9725d3ca1b",
+          "31a44778075b543e2dbce42f63fcdfd5f659d95127d55f5e2a552470592dc5bc",
+          "ae65e4b6d6e91f8c908e2c86c1a52bc3f587e6e4ba904ef06a4350fddc2ed89b",
+          "fccfc1e09e084338c4d0488287d17aca6ca98f2f647f08e9232d35ba9c35c97c",
+          "26113c9b3611a74ad6ddff8358c97d1c1361de71252b52eaa41b2920673d6fda",
+          "0427d97122aad431e126a0325191a753cd3c867d46597ec8d60f23cf1a581c5a"
+        ]
+      },
+      "metrics": {
+        "child_cpu_s": {
+          "max": 2.438,
+          "median": 2.016,
+          "min": 1.984
+        },
+        "child_peak_rss_mb": {
+          "max": 147.9,
+          "median": 141.0,
+          "min": 137.3
+        },
+        "children_seen": {
+          "max": 12,
+          "median": 12,
+          "min": 12
+        },
+        "ffmpeg_calls": {
+          "max": 4,
+          "median": 4,
+          "min": 4
+        },
+        "ffprobe_calls": {
+          "max": 2,
+          "median": 2,
+          "min": 2
+        },
+        "hw_init_calls": {
+          "max": 1,
+          "median": 1,
+          "min": 1
+        },
+        "parallel_elapsed_s": {
+          "max": 2.323,
+          "median": 2.255,
+          "min": 2.19
+        },
+        "peak_rss_mb": {
+          "max": 70.1,
+          "median": 70.1,
+          "min": 69.4
+        },
+        "self_cpu_s": {
+          "max": 1.328,
+          "median": 1.234,
+          "min": 1.141
+        },
+        "stills_a": {
+          "max": 8,
+          "median": 8,
+          "min": 8
+        },
+        "stills_b": {
+          "max": 8,
+          "median": 8,
+          "min": 8
+        },
+        "wall_s": {
+          "max": 2.363,
+          "median": 2.301,
+          "min": 2.233
+        }
+      },
+      "runs": [
+        {
+          "child_cpu_s": 2.016,
+          "child_peak_rss_mb": 147.9,
+          "children_seen": 12,
+          "errors": [],
+          "ffmpeg_calls": 4,
+          "ffprobe_calls": 2,
+          "hw_init_calls": 1,
+          "parallel_elapsed_s": 2.323,
+          "peak_rss_mb": 70.1,
+          "self_cpu_s": 1.234,
+          "stills_a": 8,
+          "stills_b": 8,
+          "stills_files": [
+            "fc2local-001.jpg",
+            "fc2local-002.jpg",
+            "fc2local-003.jpg",
+            "fc2local-004.jpg",
+            "fc2local-005.jpg",
+            "fc2local-006.jpg",
+            "fc2local-007.jpg",
+            "fc2local-008.jpg"
+          ],
+          "stills_hashes": [
+            "b8545b1b0e68859f858bce0a1011130e7b3cc6a1ccb89d9495ff4bca12128cc3",
+            "e5310cc0929716b7e5fafc96d44e9fb52e7d87dd1f6881be387c3978f8e1c84e",
+            "cb4d185d17530dcbdf8044b093b7a29b12292994e9c3850bddef1b9725d3ca1b",
+            "31a44778075b543e2dbce42f63fcdfd5f659d95127d55f5e2a552470592dc5bc",
+            "ae65e4b6d6e91f8c908e2c86c1a52bc3f587e6e4ba904ef06a4350fddc2ed89b",
+            "fccfc1e09e084338c4d0488287d17aca6ca98f2f647f08e9232d35ba9c35c97c",
+            "26113c9b3611a74ad6ddff8358c97d1c1361de71252b52eaa41b2920673d6fda",
+            "0427d97122aad431e126a0325191a753cd3c867d46597ec8d60f23cf1a581c5a"
+          ],
+          "wall_s": 2.363
+        },
+        {
+          "child_cpu_s": 1.984,
+          "child_peak_rss_mb": 141.0,
+          "children_seen": 12,
+          "errors": [],
+          "ffmpeg_calls": 4,
+          "ffprobe_calls": 2,
+          "hw_init_calls": 1,
+          "parallel_elapsed_s": 2.255,
+          "peak_rss_mb": 70.1,
+          "self_cpu_s": 1.328,
+          "stills_a": 8,
+          "stills_b": 8,
+          "stills_files": [
+            "fc2local-001.jpg",
+            "fc2local-002.jpg",
+            "fc2local-003.jpg",
+            "fc2local-004.jpg",
+            "fc2local-005.jpg",
+            "fc2local-006.jpg",
+            "fc2local-007.jpg",
+            "fc2local-008.jpg"
+          ],
+          "stills_hashes": [
+            "b8545b1b0e68859f858bce0a1011130e7b3cc6a1ccb89d9495ff4bca12128cc3",
+            "e5310cc0929716b7e5fafc96d44e9fb52e7d87dd1f6881be387c3978f8e1c84e",
+            "cb4d185d17530dcbdf8044b093b7a29b12292994e9c3850bddef1b9725d3ca1b",
+            "31a44778075b543e2dbce42f63fcdfd5f659d95127d55f5e2a552470592dc5bc",
+            "ae65e4b6d6e91f8c908e2c86c1a52bc3f587e6e4ba904ef06a4350fddc2ed89b",
+            "fccfc1e09e084338c4d0488287d17aca6ca98f2f647f08e9232d35ba9c35c97c",
+            "26113c9b3611a74ad6ddff8358c97d1c1361de71252b52eaa41b2920673d6fda",
+            "0427d97122aad431e126a0325191a753cd3c867d46597ec8d60f23cf1a581c5a"
+          ],
+          "wall_s": 2.301
+        },
+        {
+          "child_cpu_s": 2.438,
+          "child_peak_rss_mb": 137.3,
+          "children_seen": 12,
+          "errors": [],
+          "ffmpeg_calls": 4,
+          "ffprobe_calls": 2,
+          "hw_init_calls": 1,
+          "parallel_elapsed_s": 2.19,
+          "peak_rss_mb": 69.4,
+          "self_cpu_s": 1.141,
+          "stills_a": 8,
+          "stills_b": 8,
+          "stills_files": [
+            "fc2local-001.jpg",
+            "fc2local-002.jpg",
+            "fc2local-003.jpg",
+            "fc2local-004.jpg",
+            "fc2local-005.jpg",
+            "fc2local-006.jpg",
+            "fc2local-007.jpg",
+            "fc2local-008.jpg"
+          ],
+          "stills_hashes": [
+            "b8545b1b0e68859f858bce0a1011130e7b3cc6a1ccb89d9495ff4bca12128cc3",
+            "e5310cc0929716b7e5fafc96d44e9fb52e7d87dd1f6881be387c3978f8e1c84e",
+            "cb4d185d17530dcbdf8044b093b7a29b12292994e9c3850bddef1b9725d3ca1b",
+            "31a44778075b543e2dbce42f63fcdfd5f659d95127d55f5e2a552470592dc5bc",
+            "ae65e4b6d6e91f8c908e2c86c1a52bc3f587e6e4ba904ef06a4350fddc2ed89b",
+            "fccfc1e09e084338c4d0488287d17aca6ca98f2f647f08e9232d35ba9c35c97c",
+            "26113c9b3611a74ad6ddff8358c97d1c1361de71252b52eaa41b2920673d6fda",
+            "0427d97122aad431e126a0325191a753cd3c867d46597ec8d60f23cf1a581c5a"
+          ],
+          "wall_s": 2.233
+        }
+      ],
+      "samples": 3,
+      "stable": true
+    }
+  },
+  "tag": "candidate"
+}
