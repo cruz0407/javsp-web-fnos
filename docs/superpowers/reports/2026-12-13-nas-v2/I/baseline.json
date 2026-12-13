@@ -1,0 +1,259 @@
+{
+  "baseline_commit": "a39484325a7ad2dd65b9e63481904b411d3de157",
+  "branch": "perf/nasv2-I-imagesearch",
+  "environment": {
+    "os": "Windows 10.0.26300 x64",
+    "python": "3.12.10",
+    "sqlite": "3.49.1",
+    "pillow": "12.3.0",
+    "cpu": "local desktop, existing load",
+    "filesystem": "local NTFS temp directory"
+  },
+  "fixture": {
+    "films": 303,
+    "images": 1212,
+    "per_image": "poster 420x600, fanart 640x360, 2 extrafanart",
+    "catalog_blob_bytes_per_row": 2673,
+    "alias_films": 20,
+    "alias_scenario": "20 films share one poster file content, distinct folders/videos"
+  },
+  "units": "milliseconds unless the key ends with _seconds or _bytes",
+  "method": "baseline worktree a3948432 and candidate worktree, same frozen fixture, alternating order, 5 pairs, medians with min-max",
+  "label": "base",
+  "index": "a39484325a7ad2dd65b9e63481904b411d3de157",
+  "media_303": {
+    "films_pass_ms": {
+      "median": 73.63,
+      "min": 60.02,
+      "max": 90.5,
+      "n": 5
+    },
+    "films_pass_connects": {
+      "median": 4,
+      "min": 4,
+      "max": 4,
+      "n": 5
+    },
+    "cold_seconds": {
+      "median": 0.687,
+      "min": 0.648,
+      "max": 0.987,
+      "n": 5
+    },
+    "warm_seconds": {
+      "median": 0.639,
+      "min": 0.584,
+      "max": 0.743,
+      "n": 5
+    },
+    "warm_artwork_ms": {
+      "median": 315.0,
+      "min": 286.6,
+      "max": 371.1,
+      "n": 5
+    },
+    "query_p50_ms": {
+      "median": 14.26,
+      "min": 12.4,
+      "max": 15.38,
+      "n": 5
+    },
+    "query_p95_ms": {
+      "median": 21.11,
+      "min": 17.28,
+      "max": 23.65,
+      "n": 5
+    },
+    "query_connects": {
+      "median": 75,
+      "min": 75,
+      "max": 75,
+      "n": 5
+    },
+    "thumb_ms": {
+      "median": 10.33,
+      "min": 9.21,
+      "max": 12.9,
+      "n": 5
+    },
+    "concurrent8_seconds": {
+      "median": 0.04,
+      "min": 0.037,
+      "max": 0.042,
+      "n": 5
+    },
+    "concurrent8_open_image": {
+      "median": 8,
+      "min": 8,
+      "max": 8,
+      "n": 5
+    },
+    "peak_rss_bytes": {
+      "median": 53915648,
+      "min": 52453376,
+      "max": 55390208,
+      "n": 5
+    }
+  },
+  "alias_20": {
+    "query_p50_ms": {
+      "median": 102.59,
+      "min": 87.38,
+      "max": 152.84,
+      "n": 5
+    },
+    "query_p95_ms": {
+      "median": 113.27,
+      "min": 92.38,
+      "max": 201.56,
+      "n": 5
+    },
+    "query_connects": {
+      "median": 315,
+      "min": 315,
+      "max": 315,
+      "n": 5
+    },
+    "query_fingerprint": {
+      "median": 180,
+      "min": 180,
+      "max": 180,
+      "n": 5
+    },
+    "query_picture_read": {
+      "median": 180,
+      "min": 180,
+      "max": 180,
+      "n": 5
+    },
+    "hits": {
+      "median": 12,
+      "min": 12,
+      "max": 12,
+      "n": 5
+    }
+  },
+  "full_build_303_5_runs": {
+    "cold_seconds": {
+      "median": 9.265,
+      "min": 8.36,
+      "max": 10.288,
+      "n": 5
+    }
+  },
+  "scale_1000_films_single_run": {
+    "cold_seconds": {
+      "median": 2.68,
+      "min": 2.68,
+      "max": 2.68,
+      "n": 1
+    },
+    "warm_seconds": {
+      "median": 2.451,
+      "min": 2.451,
+      "max": 2.451,
+      "n": 1
+    },
+    "warm_artwork_ms": {
+      "median": 1212.1,
+      "min": 1212.1,
+      "max": 1212.1,
+      "n": 1
+    },
+    "query_p50_ms": {
+      "median": 22.23,
+      "min": 22.23,
+      "max": 22.23,
+      "n": 1
+    },
+    "query_p95_ms": {
+      "median": 28.67,
+      "min": 28.67,
+      "max": 28.67,
+      "n": 1
+    }
+  },
+  "thumbnail_memory_200_distinct": {
+    "label": "base",
+    "thumbs": 200,
+    "fill_seconds": 2.182,
+    "repeat_p50_ms": 10.83,
+    "rss_start_bytes": 27062272,
+    "rss_after_bytes": 29241344,
+    "rss_delta_bytes": 2179072,
+    "peak_rss_bytes": 37875712,
+    "cache_entries": 0,
+    "cache_bytes": 0
+  },
+  "equivalence": {
+    "images": 1212,
+    "rows_sha256": "e7637ab038a57f577d953d68d7a16d633674ae1cc64fa0d7b98b91602de2d079",
+    "bindings_sha256": "b937afa16c4f6b7b3967b6b6c41088e3050dd7f134205fd98f8723ebf07d837a",
+    "first_rows": [
+      [
+        "0009faef2676af6c39354f90c99a4433bd6f1fabc6754645188da1eb4208b329",
+        "film-00156",
+        "fanart",
+        "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\tmp.IY1tRIwKku\\m303\\film-00156\\extrafanart\\1.jpg",
+        "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\tmp.IY1tRIwKku\\m303\\film-00156\\A.mp4",
+        "062562df6e2d599cb2d61548ba45db49855d5164d0bbdac3cb8c085b17f56159",
+        "68A1DEB47E029B769534C39D5C1D16A2493524A94B537C9FD4AAEBF4CA885119",
+        "1797145434678117500:1797145434678117500:24028:3393094075503927579:5348024560241241",
+        "BD0A3E26E2878E072CBA3C19263433F0F66E4A507EDC037EFF194F5C9245CD87",
+        0.5753641449035618,
+        "A49B8F8F93737355EDE1611E1CF0F3C3",
+        "89B86B89AB6F91BD6A8BC16991BC6790BE6963A8775B8D84B1616AA984678AB274657E8F6A997B599F7EB53863A94A7B86998C616C8CAA6D6BB6636475A172547F6C9B75477E844599A6639A877265B487679977B17C50877C3D6BAD8982937388AA7386BA6A74B07088A65C"
+      ],
+      [
+        "009c64d88c1a83e0d77d69dff0880f9315ac015274aac01373cd3fd9a8c91a8c",
+        "film-00162",
+        "fanart",
+        "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\tmp.IY1tRIwKku\\m303\\film-00162\\extrafanart\\1.jpg",
+        "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\tmp.IY1tRIwKku\\m303\\film-00162\\A.mp4",
+        "7746706fa8a88b2642230872e35c38c65c1449f77bc9c89571c055988ebb0fe0",
+        "C863589F5CB615E957195CE85F238CA57728108F94A261D68D20741CFAE5730D",
+        "1797145434776151300:1797145434775146100:23516:3393094075503927579:4222124653399822",
+        "DFEE9FBD990557757F1465328025C80B8DDB841CD2672CF614FCC0381F1F32D5",
+        0.5753641449035618,
+        "6E6E4E6C4C4D1A3E8027DEA400DFDF60",
+        "23A79522A8942CA3924983AE28B59C1DB58B2C979A259C9A3D8A9F6E4EC127B29824B08F289C9420A1994093914D7AA019BA8759866A40A08D429E7F9575377C845B619A89776E5B30A588639D6A6A936E38A49234A88943AB901AB18C53AC6D5297A34F749B21AA8B21B392"
+      ],
+      [
+        "00c8af91b2ea1cc4e41f54c1c9d6cad868dd57edd63396d78dea10e662eeb2f5",
+        "film-00017",
+        "fanart",
+        "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\tmp.IY1tRIwKku\\m303\\film-00017\\extrafanart\\0.jpg",
+        "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\tmp.IY1tRIwKku\\m303\\film-00017\\A.mp4",
+        "80ec91c3d42b9c160886db371558f2380b07d384608bbe7d9c6de3ac2fa6037b",
+        "9ABC1210E543C6645243E96F5C222732D6D40E3EC617DCEB8CCD59B7ED066BB7",
+        "1797145431986985800:1797145431985480300:22140:3393094075503927579:4503599630109411",
+        "97B1602B11FF3FA6911854C0463289BBDC25E0CABC440452484DBA2C07C8246F",
+        0.5753641449035618,
+        "CCC64636336323AC3F89403C3C174760",
+        "57B2CA4684BF579ADA63BADB53AFCC51B4D358B0CB4980C54C9BDA6A92D2518E8D5D94A056B2DE5EAAB154B9C87377C971677B7F6E9055B3D95783AA4AA1976793B3C23B6B7C909955B4DA5681B04DA090548AA8696BA566ADBB54ABC6509AA2679DC55F74B23996C559B4AE"
+      ]
+    ],
+    "queries": [
+      [
+        [
+          "film-00000",
+          1.0,
+          "cover",
+          "/api/image-search/images/b717e625562dd08a80445b42b2c4ab55f4ecb6d30e2f540214c8c4fb78f1d5e8"
+        ]
+      ]
+    ],
+    "thumb_sha256": "438155381d813431b366f9276f28ad524544d2709702d74367e443637fcd4cc5"
+  },
+  "stat_calls_per_warm_scan_303": {
+    "is_symlink": 4848,
+    "is_dir": 308,
+    "is_file": 2424,
+    "stat": 9705,
+    "lstat": 4848
+  },
+  "commits": {
+    "tests": "e3421371bab3bacef80b0306e5485c6c9c521d87",
+    "implementation": "47e32dfc5fb0c1675035c91e210de8d9343de5f9"
+  }
+}

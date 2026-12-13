@@ -1,5 +1,6 @@
 import io
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -248,6 +249,86 @@ def test_session_limits_status_rebuild_and_thumbnail(index, media):
             assert client.get(base + '/status').json()['images'] == 0
         finally:
             index.stop()
+
+
+def image_id_of(index, content):
+    hit, = index.search(content, 'image/png')
+    return hit['image_url'].rsplit('/', 1)[1]
+
+
+def test_concurrent_identical_thumbnails_share_one_generation(index, media, monkeypatch):
+    from javsp_web import image_search
+
+    video, poster = media
+    catalog(video)
+    index.scan()
+    image_id = image_id_of(index, poster.read_bytes())
+    real = image_search.open_image
+    opened = []
+
+    def counting(*args, **kwargs):
+        opened.append(1)
+        time.sleep(.05)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(image_search, 'open_image', counting)
+    barrier = threading.Barrier(6)
+    results = []
+
+    def work():
+        barrier.wait()
+        results.append(index.thumbnail(image_id))
+
+    threads = [threading.Thread(target=work) for _ in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(results) == 6 and results[0] and all(result == results[0] for result in results)
+    assert len(opened) == 1
+
+
+def test_thumbnail_reuse_follows_source_content(index, media):
+    video, poster = media
+    catalog(video)
+    index.scan()
+    original = poster.read_bytes()
+    image_id = image_id_of(index, original)
+    first = index.thumbnail(image_id)
+    assert first and index.thumbnail(image_id) == first
+    replacement = encoded(picture(1))
+    before = poster.stat()
+    poster.write_bytes(replacement)
+    os.utime(poster, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert index.thumbnail(image_id) is None
+    index.scan()
+    second = index.thumbnail(image_id)
+    assert second and second != first
+    poster.write_bytes(original)
+    index.scan()
+    assert index.thumbnail(image_id) == first
+
+
+def test_thumbnail_cache_is_bounded(index, media, tmp_path, monkeypatch):
+    from javsp_web import image_search
+
+    video, poster = media
+    catalog(video)
+    upload = poster.read_bytes()
+    for name in ('B', 'C'):
+        folder = tmp_path / 'media' / name
+        folder.mkdir()
+        (folder / 'A.mp4').write_bytes(b'video ' + name.encode())
+        (folder / 'poster.png').write_bytes(upload)
+        catalog(folder / 'A.mp4', 'film-' + name)
+    index.scan()
+    monkeypatch.setattr(image_search, '_THUMBNAIL_LIMIT', 2)
+    image_search._thumbnail_cache.clear()
+    image_search._thumbnail_total = 0
+    with index._connect() as db:
+        for image_id, in db.execute('SELECT id FROM images ORDER BY id'):
+            assert index.thumbnail(image_id)
+    assert len(image_search._thumbnail_cache) <= 2
 
 
 def test_damaged_index_has_readable_diagnostic(index):
