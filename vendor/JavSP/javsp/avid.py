@@ -109,10 +109,10 @@ def get_id(filepath_str: str, scanner=None) -> str:
         match = re.search(r'(IBW)[-_](\d{2,5}z)', norm, re.I)
         if match:
             return match.group(1) + '-' + match.group(2)
-        # 普通番号，优先尝试匹配带分隔符的（如ABC-123），并保留 300MIUM 这类数字前缀；
-        # 其他 001HMNF/229SCUTE 等站点临时前缀不是番号的一部分。
+        # 普通番号，优先尝试匹配带分隔符的（如ABC-123），并保留 300MIUM、200GANA、261ARA
+        # 这类本身带数字的番号；只剥离有 testdata 证据的站点临时前缀。
         norm = norm.lstrip('-_ .[]()')
-        norm = re.sub(r'^\d{1,4}(?!MIUM)([A-Z]{2,10})', r'\1', norm, flags=re.I)
+        norm = re.sub(r'(?<![A-Z\d_-])\d{1,4}(?=(?:SCUTE|HMNF|ABP|XVSR|SYBI|STARS|MIFD|IPX|KAWD)[-_]?\d{2,5})', '', norm, flags=re.I)
         match = re.search(r'((?:\d{1,4})?[A-Z]{2,10})[-_](\d{2,5})', norm, re.I)
         if match:
             return match.group(1) + '-' + match.group(2)

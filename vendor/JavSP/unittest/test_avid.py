@@ -109,3 +109,17 @@ def test_by_folder_name2(prepare_files):
 @pytest.mark.parametrize('files', [('ABC-123/CDF-456.mp4',)])
 def test_by_folder_name3(prepare_files):
     assert 'CDF-456' == get_id('ABC-123/CDF-456.mp4')
+
+
+def test_numeric_prefix_series():
+    # 有 testdata 证据的站点临时前缀：剥离
+    assert 'SCUTE-1014' == get_id('229SCUTE-1014.mp4')
+    assert 'HMNF-063' == get_id('001HMNF-063.mp4')
+    assert 'ABP-821' == get_id('0119ABP-821.mp4')
+    assert 'XVSR-060' == get_id('[Woxav.Com]0504XVSR-060.mp4')
+    # 本身带数字的番号：保留
+    assert '200GANA-123' == get_id('200GANA-123.mp4')
+    assert '261ARA-123' == get_id('261ARA-123.mp4')
+    assert '300MIUM-1436' == get_id('300MIUM-1436.mp4')
+    # 未知数字前缀：保持基线，不猜
+    assert '200XYZ-123' == get_id('200XYZ-123.mp4')

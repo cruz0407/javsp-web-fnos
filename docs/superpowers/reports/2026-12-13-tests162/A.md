@@ -10,7 +10,7 @@
 | 用例 | 前 | 后 | 根因 |
 |---|---|---|---|
 | `test_cid_valid` | fail | pass | `CD_POSTFIX` 把 `123_0456` 的 `_0456` 当分片后缀剥掉；先识别 `^\d{3}_\d{4,5}$` 为合法 CID。 |
-| `test_from_file` | fail | pass | 站点临时数字前缀被并入番号；现在仅保留 `300MIUM` 这类已知数字前缀，剥离 `001HMNF`、`229SCUTE`、`0119ABP` 等前缀。 |
+| `test_from_file` | fail | pass | 只剥离 testdata 有明确证据的站点前缀 `SCUTE/HMNF/ABP/XVSR/SYBI/STARS/MIFD/IPX/KAWD`；`200GANA`、`261ARA`、`300MIUM` 与未知数字前缀保持基线。 |
 | `test_scan_movies__wrong_initial_id` | fail | pass | 旧测试仍期待“CD2 起始无效”；现实现明确保留显式数字后缀原分片号，改为断言 1 部、`[2,3,4]`。 |
 | `test_scan_movies__not_consecutive` | fail | pass | 同上，显式数字后缀允许缺号；改为断言 1 部、`[1,3,4]`。 |
 
@@ -18,10 +18,16 @@
 
 ```text
 python -m pytest -q vendor/JavSP/unittest/test_avid.py vendor/JavSP/unittest/test_file.py --tb=line
-27 passed in 1.24s
+52 passed, 28 subtests passed in 6.47s
 ```
 
 基线四项复现命令与失败栈已核对；测试文件使用中性断言，不新增原始标题/HTML 夹具。
+
+## 验收补充
+
+- 追加 `test_numeric_prefix_series`：明确保留 `200GANA-123`、`261ARA-123`、`300MIUM-1436`，只剥离有证据的 9 个站点前缀；未知 `200XYZ-123` 保持基线。
+- 追加 `test_scan_movies__legacy_start_invalid` / `legacy_gap_invalid`：非显式数字后缀的旧式分片仍拒绝 B 起始与缺号。
+- 已跑 `test_avid.py + test_file.py + tests/test_multipart.py`，52 passed / 28 subtests。
 
 ## 说明与未验
 

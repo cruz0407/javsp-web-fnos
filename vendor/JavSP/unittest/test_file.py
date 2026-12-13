@@ -230,3 +230,17 @@ def test_scan_movies__n_video_with_ad(prepare_files):
     assert len(movies) == 2
     assert movies[0].dvdid == 'ABC-123' and movies[1].dvdid == 'DEF-456'
     assert all(len(i.files) == 1 for i in movies)
+
+
+# 非显式数字后缀的旧式分片：仍拒绝从 B 开始
+@pytest.mark.parametrize('files', [('ABC-123-B.mp4','ABC-123-C.mp4')])
+def test_scan_movies__legacy_start_invalid(prepare_files):
+    movies = scan_movies(tmp_folder)
+    assert len(movies) == 0
+
+
+# 非显式数字后缀的旧式分片：仍拒绝缺号
+@pytest.mark.parametrize('files', [('ABC-123-A.mp4','ABC-123-C.mp4')])
+def test_scan_movies__legacy_gap_invalid(prepare_files):
+    movies = scan_movies(tmp_folder)
+    assert len(movies) == 0
