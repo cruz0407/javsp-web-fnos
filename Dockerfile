@@ -66,10 +66,14 @@ RUN if [ "$JAVSP_WEB_BROWSER" = "1" ]; then \
     fi
 # Install the Python dependencies in their own layer so requirements-only updates
 # do not invalidate the system/browser layers above.
+# Selenium ships a driver manager for four platforms (21.9 MB). Both call sites
+# pass Service(executable_path=...) with the packaged chromedriver, so the manager
+# is never used; its licence notices stay.
 RUN pip install --no-cache-dir --no-compile -r requirements.txt \
     && rm -rf /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/macos \
               /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/windows \
               /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/linux-arm64 \
+              /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/linux-x86_64 \
     && find /usr/local/lib/python3.12/site-packages -name '__pycache__' -type d -prune -exec rm -rf {} +
 
 # Use the same trust store for requests, cloudscraper and system HTTPS clients.

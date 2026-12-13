@@ -66,12 +66,14 @@ jobs:
           data = json.load(open(sys.argv[1]))
           oci = data.get('oci', {})
           image = data['image']
+          sizes = data['sizes']
           inc = data.get('incremental', {})
           print(f"### `{data['target']}` @ `{data['commit'][:12]}`")
           print()
           print('| metric | value |')
           print('| --- | --- |')
-          print(f"| uncompressed image | {image['uncompressed_bytes']/1e6:.1f} MB |")
+          print(f"| local store | {sizes['store_bytes']/1e6:.1f} MB |")
+          print(f"| installed files | {(sizes.get('installed_bytes') or 0)/1e6:.1f} MB |")
           print(f"| layers | {image['layer_count']} |")
           if 'compressed_total' in oci:
               print(f"| compressed OCI sum | {oci['compressed_total']/1e6:.1f} MB |")

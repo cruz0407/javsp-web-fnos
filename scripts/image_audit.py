@@ -190,11 +190,20 @@ def uncompressed_layers(tag: str, workdir: Path) -> dict:
         for member in tar:
             if not member.isfile():
                 continue
-            if member.name.endswith('layer.tar') or re.search(r'/blobs/sha256/[0-9a-f]{64}$', member.name):
+            if member.name.endswith('layer.tar') or re.search(r'(^|/)blobs/sha256/[0-9a-f]{64}$', member.name):
                 if member.size > 1024:
                     layers.append({'name': member.name.split('/')[0][:19], 'bytes': member.size})
                     total += member.size
     dest.unlink(missing_ok=True)
+    if not layers:
+        # Fallback for save formats that inline the layer under another name.
+        run(['docker', 'save', '-o', str(dest), tag])
+        with tarfile.open(dest) as tar:
+            for member in tar:
+                if member.isfile() and member.size > 1024 * 1024:
+                    layers.append({'name': member.name[:40], 'bytes': member.size})
+                    total += member.size
+        dest.unlink(missing_ok=True)
     return {'uncompressed_bytes': total, 'layer_tars': layers}
 
 
@@ -403,7 +412,8 @@ def summary(result: dict) -> None:
     print()
     print(f"target={result['target']} label={result['label']} commit={result['commit'][:12]}")
     print(f"  local store         {sizes['store_bytes'] / 1e6:8.1f} MB  ({result['image']['layer_count']} layers)")
-    print(f"  uncompressed layers {sizes['uncompressed_bytes'] / 1e6:8.1f} MB")
+    if sizes.get('uncompressed_bytes'):
+        print(f"  uncompressed layers {sizes['uncompressed_bytes'] / 1e6:8.1f} MB")
     if sizes.get('compressed_bytes'):
         print(f"  compressed OCI      {sizes['compressed_bytes'] / 1e6:8.1f} MB")
     if sizes.get('installed_bytes'):
