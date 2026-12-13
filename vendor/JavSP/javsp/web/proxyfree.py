@@ -1,8 +1,9 @@
 """获取各个网站的免代理地址"""
 import re
 import sys
+from urllib.parse import urlsplit
 
-from javsp.web.base import is_connectable, get_html, get_resp_text, request_get
+from javsp.web.base import is_connectable, get_html
 
 
 def get_proxy_free_url(site_name: str, prefer_url=None) -> str:
@@ -31,8 +32,8 @@ def get_proxy_free_url(site_name: str, prefer_url=None) -> str:
 
 
 def _choose_one(urls) -> str:
-    for url in urls:
-        if is_connectable(url, timeout=5):
+    for url in urls or []:
+        if url and is_connectable(url, timeout=5):
             return url
     return ''
 
@@ -52,22 +53,29 @@ def _get_javbus_urls() -> list:
 
 def _get_javlib_urls() -> list:
     html = get_html('https://github.com/javlibcom')
-    text = html.xpath("//div[@class='p-note user-profile-bio mb-3 js-user-profile-bio f4']")[0].text_content()
-    match = re.search(r'[\w\.]+', text, re.A)
-    if match:
-        domain = f'https://www.{match.group(0)}.com'
-        return [domain]
+    # GitHub 会改动这个 div 上的附加 class（如 mb-3 -> tmp-mb-3），只认语义 class
+    divs = html.xpath("//div[contains(concat(' ', normalize-space(@class), ' '), ' user-profile-bio ')]")
+    if not divs:
+        return []
+    match = re.search(r'[\w\.]+', divs[0].text_content(), re.A)
+    if not match:
+        return []
+    return [f'https://www.{match.group(0)}.com']
 
 
 def _get_javdb_urls() -> list:
-    html = get_html('https://jav524.app')
-    js_links = html.xpath("//script[@src]/@src")
-    for link in js_links:
-        if '/js/index' in link:
-            text = get_resp_text(request_get(link))
-            match = re.search(r'\$officialUrl\s*=\s*"(https://(?:[\d\w][-\d\w]{1,61}[\d\w]\.){1,2}[a-z]{2,})"', text, flags=re.I | re.A)
-            if match:
-                return [match.group(1)]
+    # jav524.app 已不再提供 /js/index，改为读取官网页脚公布的「最新域名 / 永久域名」
+    html = get_html('https://javdb.com')
+    urls = []
+    for href in html.xpath("//nav[contains(@class, 'sub-header')]//a/@href"):
+        if not isinstance(href, str) or not href.startswith('https://'):
+            continue
+        host = urlsplit(href).hostname or ''
+        # 页脚同时列出 App 专用域名，它们不是网页端刮削地址
+        if host.startswith('app.') or 'javdb' not in host or href in urls:
+            continue
+        urls.append(href)
+    return urls
 
 
 if __name__ == "__main__":
