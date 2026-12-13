@@ -146,13 +146,13 @@ async function sampleCenter(frame) {
 
 async function clickDesktopCenter(frame) {
   const canvas = frame.locator('canvas');
-  for (let attempt = 0; attempt < 60; attempt++) {
-    const box = await canvas.boundingBox().catch(() => null);
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const box = await canvas.boundingBox({ timeout: 1_000 }).catch(() => null);
     if (box && box.width > 50 && box.height > 50) {
-      await canvas.click({ position: { x: box.width / 2, y: box.height / 2 } });
+      await canvas.click({ position: { x: box.width / 2, y: box.height / 2 }, timeout: 5_000 });
       return;
     }
-    await new Promise(resolve => setTimeout(resolve, 250));
+    await new Promise(resolve => setTimeout(resolve, 500));
   }
   const body = await frame.locator('body').evaluate(element => ({
     text: element.innerText.slice(0, 800), html: element.innerHTML.slice(0, 1000),
