@@ -71,10 +71,14 @@ export function registerManualScopeLabel(scope: string, label: string) {
   update({ scopeLabels: { ...state.scopeLabels, [scope]: label } });
 }
 
-/** Restore an open panel once per page load, but only when work exists. */
-export function restoreManualVerificationPanel(hasSessions: boolean) {
-  if (restored || !hasSessions) return;
+/**
+ * Restore an open panel once per page load, but only when a session actually
+ * waits for the operator. A queued or opening browser is not a prompt.
+ */
+export function restoreManualVerificationPanel(needsOperator: boolean) {
+  if (restored) return;
   restored = true;
+  if (!needsOperator) return;
   if (stored(openKey) !== '1') return;
   const selected = stored(selectedKey);
   update({ open: true, ...(selected ? { selected } : {}) });

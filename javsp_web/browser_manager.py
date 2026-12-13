@@ -10,9 +10,11 @@ import subprocess
 import sys
 import threading
 import time
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .discovery import is_challenge_page
 from .entry_tls import internal_scheme
 
 X_SOCKET_DIR = '/tmp/.X11-unix'
@@ -20,16 +22,288 @@ X_LOCK_DIR = '/tmp'
 CONTROL_SOCKET = '/tmp/javsp-xdesktop.sock'
 
 
-def page_problem(url, html):
-    path = urlsplit(url).path.lower().rstrip('/')
+LOGIN_PATHS = frozenset(('/login', '/signin', '/sign_in', '/users/sign_in', '/doc/driver-verify', '/pay', '/subscribe'))
+_VOID_TAGS = frozenset(('area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta',
+                        'param', 'source', 'track', 'wbr'))
+_SKIP_TAGS = frozenset(('script', 'style', 'template', 'noscript'))
+
+
+def _hidden_by_declaration(attributes):
+    """Hiding that the static markup already states; CSS classes need a live DOM."""
+    if 'hidden' in attributes or 'inert' in attributes:
+        return True
+    if attributes.get('aria-hidden', '').strip().lower() == 'true':
+        return True
+    style = re.sub(r'\s+', '', attributes.get('style', '').lower())
+    if any(token in style for token in ('display:none', 'visibility:hidden', 'visibility:collapse')):
+        return True
+    if re.search(r'(?:^|;)opacity:0(?:;|$)', style):
+        return True
+    zero = lambda name: re.search(r'(?:^|;)' + name + r':0(?:px|em|rem|%)?(?:;|$)', style)
+    return bool(zero('width') and zero('height'))
+
+
+class _PasswordProbe(HTMLParser):
+    """Find password inputs that the markup does not already hide.
+
+    Template/script/noscript contents are not rendered by a browser and hidden
+    ancestors or inline hiding make a field unreachable for a human.
+    """
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.found = False
+        self._skip_depth = 0
+        self._stack = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in _SKIP_TAGS:
+            self._skip_depth += 1
+            return
+        if self._skip_depth:
+            return
+        attributes = {name.lower(): (value or '') for name, value in attrs}
+        hidden = bool(self._stack and self._stack[-1][1]) or _hidden_by_declaration(attributes)
+        if tag == 'input' and not hidden and attributes.get('type', '').strip().lower() == 'password':
+            self.found = True
+        if tag not in _VOID_TAGS:
+            self._stack.append((tag, hidden))
+
+    def handle_endtag(self, tag):
+        if tag in _SKIP_TAGS:
+            self._skip_depth = max(0, self._skip_depth - 1)
+            return
+        if self._skip_depth:
+            return
+        for index in range(len(self._stack) - 1, -1, -1):
+            if self._stack[index][0] == tag:
+                del self._stack[index:]
+                break
+
+
+def _html_password_field(html):
+    probe = _PasswordProbe()
+    try:
+        probe.feed(html)
+        probe.close()
+    except Exception:
+        return False
+    return probe.found
+
+
+_PASSWORD_PROBE_JS = r"""
+return (() => {
+  const shown = (el, view) => {
+    if (!el || el.disabled || el.readOnly) return false;
+    if (el.closest('[hidden],[inert],[aria-hidden="true"]')) return false;
+    const style = view.getComputedStyle(el);
+    if (!style || style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse'
+        || parseFloat(style.opacity) === 0) return false;
+    if (el.getClientRects().length === 0) return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 1 || rect.height <= 1) return false;
+    if (rect.bottom <= 0 || rect.right <= 0 || rect.top >= view.innerHeight || rect.left >= view.innerWidth) return false;
+    for (let node = el.parentElement; node; node = node.parentElement) {
+      const parent = view.getComputedStyle(node);
+      if (parseFloat(parent.opacity) === 0 || parent.contentVisibility === 'hidden') return false;
+    }
+    return true;
+  };
+  const walk = (doc) => {
+    const view = doc.defaultView;
+    if (!view) return false;
+    for (const el of doc.querySelectorAll('input[type="password" i]')) {
+      if (shown(el, view)) return true;
+    }
+    for (const frame of doc.querySelectorAll('iframe, frame')) {
+      if (frame.getClientRects().length === 0) continue;
+      const style = view.getComputedStyle(frame);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') continue;
+      let inner = null;
+      try { inner = frame.contentDocument; } catch (error) { inner = null; }
+      if (inner && walk(inner)) return true;
+    }
+    return false;
+  };
+  return walk(document);
+})()
+"""
+
+
+def has_visible_password(driver):
+    """True only when the rendered page shows an editable password field.
+
+    The saved HTML may contain a closed login modal (JavDB keeps its auth form
+    in ``.modal`` with ``display:none``), so interaction must be judged from
+    layout in the current window, including same-origin iframes, not from the
+    markup alone.
+    """
+    return bool(driver.execute_script(_PASSWORD_PROBE_JS))
+
+
+# A Cloudflare interstitial can finish on its own ("Performing security
+# verification"), but it can also stay on a spinner with no control to click.
+# Waiting for a human must not be the default for the second case: keep natural
+# loading for a bounded window, then report a stalled page so the caller can
+# retry or skip and the desktop is released for another source.
+SPINNER_STILL_AFTER = 12.0   # unchanged spinner after ``load`` -> stalled
+SPINNER_MAX_WAIT = 30.0      # hard cap even while the challenge keeps moving
+EMPTY_STALL_AFTER = 6.0      # no page_source at all for this long -> stalled
+READ_FAILURE_GRACE = 4.0     # transient Selenium read during navigation
+_CHALLENGE_TEXT = re.compile(
+    r'performing security verification|checking your browser|verifying you are human'
+    r'|enable javascript and cookies to continue|just a moment'
+    r'|请稍候|正在验证|人机验证',
+    re.IGNORECASE,
+)
+
+
+_PAGE_STATE_JS = r"""
+return (() => {
+  const view = document.defaultView;
+  if (!view) return null;
+  const visible = (el) => {
+    if (!el || el.disabled || el.readOnly) return false;
+    if (el.closest('[hidden],[inert],[aria-hidden="true"]')) return false;
+    const style = view.getComputedStyle(el);
+    if (!style || style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse'
+        || parseFloat(style.opacity) === 0) return false;
+    if (el.getClientRects().length === 0) return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 1 || rect.height <= 1) return false;
+    return rect.bottom > 0 && rect.right > 0 && rect.top < view.innerHeight && rect.left < view.innerWidth;
+  };
+  const controls = [];
+  // Links and the Cloudflare footer are not a verification control. A real
+  // checkbox/button/password/captcha frame is what a human can operate.
+  const selector = 'input:not([type="hidden"]),button,select,textarea,[role="button"],[role="checkbox"],.cf-turnstile,iframe';
+  for (const el of document.querySelectorAll(selector)) {
+    if (el.tagName === 'IFRAME') {
+      const src = (el.src || '') + ' ' + (el.title || '');
+      if (!/challenge|captcha|turnstile|verify/i.test(src)) continue;
+    }
+    if (visible(el)) controls.push(el.tagName.toLowerCase());
+  }
+  let text = '';
+  try { text = ((document.body && document.body.innerText) || '').replace(/\s+/g, ' ').trim(); }
+  catch (error) { text = ''; }
+  let resources = 0;
+  try { resources = view.performance.getEntriesByType('resource').length; } catch (error) { resources = 0; }
+  return {
+    ready: document.readyState,
+    url: String(location.href || ''),
+    title: String(document.title || ''),
+    text: text.slice(0, 2000),
+    resources: resources,
+    interactive: controls.length > 0,
+    controls: controls.slice(0, 8)
+  };
+})()
+"""
+
+
+def _page_state(driver):
+    """Compact rendered-page facts, or ``None`` when no live probe is available.
+
+    Fake drivers used by tests have no ``execute_script``; they keep the
+    conservative markup-only path.
+    """
+    if not callable(getattr(driver, 'execute_script', None)):
+        return None
+    try:
+        state = driver.execute_script(_PAGE_STATE_JS)
+    except Exception:
+        return None
+    return state if isinstance(state, dict) else None
+
+
+class _PageWatch:
+    """Separate natural loading, required interaction and a stalled page.
+
+    A challenge page that keeps changing (resources or text) is still loading
+    up to ``SPINNER_MAX_WAIT``. A static spinner with no visible control is
+    reported as stalled after ``SPINNER_STILL_AFTER`` seconds.
+    """
+
+    def __init__(self):
+        self.challenge_since = None
+        self.empty_since = None
+        self.signature = None
+        self.changed_at = None
+        self.read_error_since = None
+
+    def read_failed(self, now):
+        if self.read_error_since is None:
+            self.read_error_since = now
+        return now - self.read_error_since >= READ_FAILURE_GRACE
+
+    def read_ok(self):
+        self.read_error_since = None
+
+    def observe(self, problem, state, now):
+        """Return ``loading``, ``interactive``, ``stalled`` or ``empty-stalled``."""
+        if state is not None:
+            signature = (state.get('ready'), state.get('title'), state.get('text'),
+                         state.get('resources'), bool(state.get('interactive')))
+            if signature != self.signature:
+                self.signature = signature
+                self.changed_at = now
+        if problem == 'login':
+            self.challenge_since = self.empty_since = None
+            return 'interactive'
+        if problem == 'challenge':
+            if self.challenge_since is None:
+                self.challenge_since = now
+            if state is None:
+                return 'interactive'  # No live probe: do not declare it stalled.
+            if state.get('interactive'):
+                return 'interactive'
+            if now - self.challenge_since > SPINNER_MAX_WAIT:
+                return 'stalled'
+            if state.get('ready') not in ('complete', 'interactive'):
+                return 'loading'
+            if self.changed_at is not None and now - self.changed_at < SPINNER_STILL_AFTER:
+                return 'loading'
+            if now - self.challenge_since < SPINNER_STILL_AFTER:
+                return 'loading'
+            return 'stalled'
+        self.challenge_since = None
+        if problem == 'empty':
+            if state is not None and state.get('ready') not in ('complete', 'interactive'):
+                return 'loading'
+            if self.empty_since is None:
+                self.empty_since = now
+            return 'empty-stalled' if now - self.empty_since >= EMPTY_STALL_AFTER else 'loading'
+        self.empty_since = None
+        return 'interactive'  # An unknown problem keeps the conservative wait.
+
+
+def _stalled_message(host, state):
+    text = f"{state.get('title', '')} {state.get('text', '')}" if state else ''
+    if _CHALLENGE_TEXT.search(text):
+        return (f'{host} 的安全验证一直停在“Performing security verification”，页面没有可操作控件。'
+                '已停止等待；可重试或跳过该来源。')
+    return f'{host} 的页面长时间没有进展，也没有可操作控件。已停止等待；可重试或跳过该来源。'
+
+
+def page_problem(url, html, login_visible=None):
+    parts = urlsplit(url)
+    path = parts.path.lower().rstrip('/')
     sample = html[:256_000].lower()
-    if path in ('/login', '/signin', '/sign_in', '/users/sign_in', '/doc/driver-verify', '/pay', '/subscribe') or re.search(r'<input[^>]+type\s*=\s*[\"\']password', sample):
+    if path in LOGIN_PATHS:
         return 'login'
-    if re.search(r'<title[^>]*>\s*(just a moment|attention required)', sample):
+    # One challenge definition for HTTP and browser paths: Cloudflare serves
+    # localized titles ("请稍候…"), so title text alone cannot decide. The
+    # Cloudflare block page carries no challenge markers, only this title.
+    if is_challenge_page(html) or re.search(r'<title[^>]*>\s*attention required', sample):
         return 'challenge'
-    if not html.strip() or urlsplit(url).scheme not in ('http', 'https') or '<title>privacy error' in sample:
+    if not html.strip() or parts.scheme not in ('http', 'https') or '<title>privacy error' in sample:
         return 'empty'
-    return ''
+    if login_visible is not None:
+        try:
+            return 'login' if login_visible() else ''
+        except Exception:
+            return 'login'  # Unreadable DOM during navigation: keep waiting.
+    return 'login' if _html_password_field(html) else ''
 
 
 def _cookie_key(cookies):
@@ -212,6 +486,7 @@ class BrowserManager:
             self._scope(token)
             if item['cancel'].is_set(): raise ValueError('人工验证已取消')
             if time.monotonic() >= deadline: raise ValueError('人工验证等待超时')
+        watch = _PageWatch()
         try:
             while not acquired:
                 check(); acquired = self.operation.acquire(timeout=.1)
@@ -235,6 +510,9 @@ class BrowserManager:
             from selenium.common.exceptions import TimeoutException
             try: driver.get(url)
             except TimeoutException: pass  # A challenge may still be visible and interactive.
+            except Exception as exc:
+                raise ValueError(f'无法打开 {parsed.hostname}，浏览器连接异常（{type(exc).__name__}）。'
+                                 '可重试或跳过该来源。') from None
             check()
             if fresh and cookies and (urlsplit(driver.current_url).hostname or '').casefold() == parsed.hostname.casefold():
                 for name, value in cookies.items():
@@ -249,21 +527,36 @@ class BrowserManager:
                 except Exception:
                     # A manual click often navigates the page; one transient
                     # read failure during that navigation must not abort the
-                    # session. check() still enforces cancel and the deadline.
-                    item['status'] = 'waiting'
+                    # session. A persistent failure is a browser/connection
+                    # error, not a reason to keep the desktop forever.
+                    check()
+                    if watch.read_failed(time.monotonic()):
+                        raise ValueError(f'无法读取 {parsed.hostname} 的浏览器页面，连接可能已中断。'
+                                         '可重试或跳过该来源。') from None
+                    if item['status'] != 'waiting':
+                        item['status'] = 'opening'
                     item['cancel'].wait(.25)
                     continue
+                watch.read_ok()
                 check()  # Selenium reads can block while cancellation/deadline changes.
                 final = urlsplit(final_url)
                 if ((final.hostname or '').casefold() != parsed.hostname.casefold()
                         or final.username is not None or final.password is not None):
                     raise ValueError('验证页面跳转到其他网站，已停止以隔离登录 Cookie')
-                problem = page_problem(final_url, html)
+                probe = (lambda: has_visible_password(driver)) if hasattr(driver, 'execute_script') else None
+                problem = page_problem(final_url, html, probe)
                 if not problem:
                     if len(html.encode('utf-8')) > 12 * 1024 * 1024: raise ValueError('浏览器页面超过大小限制')
                     success = True
                     return {'status': 200, 'url': final_url, 'response': html}
-                item['status'] = 'waiting'
+                state = _page_state(driver)
+                verdict = watch.observe(problem, state, time.monotonic())
+                if verdict == 'stalled':
+                    raise ValueError(_stalled_message(parsed.hostname, state))
+                if verdict == 'empty-stalled':
+                    raise ValueError(f'{parsed.hostname} 长时间没有返回页面内容，可能连接异常。'
+                                     '可重试或跳过该来源。')
+                item['status'] = 'waiting' if verdict == 'interactive' else 'opening'
                 item['cancel'].wait(.25)
         except ValueError: raise
         except Exception:

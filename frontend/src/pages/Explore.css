@@ -66,3 +66,24 @@
 .verification-notice .button {
   justify-self: start;
 }
+
+/* A cached board keeps its normal ranking; the takeover stays a compact
+   inline action instead of the blocking challenge notice. */
+.rank-verification-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.rank-verification-inline > span {
+  flex: 1 1 260px;
+}
+.rank-verification-inline p {
+  margin: 0;
+}
+.rank-verification-inline .button {
+  justify-self: start;
+}

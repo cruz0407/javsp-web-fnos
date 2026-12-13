@@ -70,6 +70,11 @@ export function sessionPhase(session: ManualSession, nowMs: number): SessionPhas
 
 export const actionablePhase = (phase: SessionPhase) => phase === 'waiting' || phase === 'expiring';
 
+/** Queued, opening, unknown and expired sessions do not need the operator yet. */
+export function hasActionableSessions(sessions: readonly ManualSession[], nowMs: number) {
+  return sessions.some(session => actionablePhase(sessionPhase(session, nowMs)));
+}
+
 export const phaseLabels: Record<SessionPhase, string> = {
   queued: '排队中',
   opening: '正在打开浏览器',

@@ -59,9 +59,12 @@ TTL = 3600
 # challenge recovery therefore stores an independent first-page snapshot
 # instead of replacing the last complete board.
 PAGED_SOURCES = ('more_hot', 'javlibrary_top', 'javlibrary_wanted')
+# Cloudflare injects ``cdn-cgi/challenge-platform/...`` JS detection into
+# normal pages as well; only a challenge document itself may match here.
 CHALLENGE_MARKERS = re.compile(
     r'<title[^>]*>\s*(?:just a moment|checking your browser|verifying you are human)'
-    r'|cdn-cgi/challenge-platform|cf_chl_opt|enable javascript and cookies to continue',
+    r'|\b_?cf_chl_opt\b|cf-chl-(?:browser|verify|running)'
+    r'|enable javascript and cookies to continue',
     re.IGNORECASE,
 )
 
@@ -156,6 +159,8 @@ def _read_html(response, host):
         if len(content) > 2 * 1024 * 1024:
             raise SourceError(f'{host} 响应超出限制', code='parse')
     text = content.decode('utf-8', errors='replace')
+    if not text.strip():
+        raise SourceError(f'{host} 返回空页面', code='empty')
     if is_challenge_page(text):
         # Some Cloudflare deployments return 200 with the challenge document.
         raise SourceError(f'{host} 返回 Cloudflare 人机验证页（未自动绕过）', 403, 'challenge')
@@ -674,7 +679,14 @@ class RankingCache:
                     if not entry:
                         raise SourceError(error, code=code)
                     return self._view(source, period, url, entry, error, code)
-                elif not refresh and entry and now < entry['timestamp'] + self.ttl:
+                # A stored failure keeps the old board only for the short
+                # throttle window; after that a normal request must be tried
+                # again instead of serving the old challenge for the full TTL.
+                last_attempt = entry.get('last_attempt') if error and entry else None
+                if not refresh and error and isinstance(last_attempt, (int, float)) \
+                        and not isinstance(last_attempt, bool) and now < last_attempt + 60:
+                    return self._view(source, period, url, entry, error, code)
+                elif not refresh and entry and not error and now < entry['timestamp'] + self.ttl:
                     return self._view(source, period, url, entry, error)
                 waiting = self.inflight.get(key)
                 if waiting is None:
@@ -766,12 +778,25 @@ class RankingCache:
                 entry['is_complete'] = True
                 self._put(cache_key, entry)
                 self._drop_first_page(source, period)
-                self.failures.pop((source, period), None)
+            self.failures.pop((source, period), None)
         return self._view(source, period, url, entry, '')
 
     @staticmethod
     def _first_key(source, period):
         return f'{source}:{period}:first_page'
+
+    def stored_timestamp(self, source, period):
+        """Newest board or first-page snapshot timestamp, without network I/O."""
+        with self.file_lock:
+            entries = storage._read_json(self.path, {})
+        stamps = []
+        for key in (':'.join((source, period)), self._first_key(source, period)):
+            entry = entries.get(key)
+            if isinstance(entry, dict):
+                value = entry.get('timestamp')
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    stamps.append(value)
+        return max(stamps) if stamps else None
 
     def first_page(self, source, period):
         """Return the browser first-page snapshot without touching the complete board."""
