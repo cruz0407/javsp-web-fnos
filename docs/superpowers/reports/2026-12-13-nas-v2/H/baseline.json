@@ -1,0 +1,76 @@
+{
+  "full_sync": {
+    "found": 1000,
+    "updated": 1000,
+    "failed": 0,
+    "seconds": 26.0
+  },
+  "fingerprint": {
+    "collect": "895a701fecf81e1114be3fe3b0251c4957d6c56c89fc0bd29f97ed7795689191",
+    "signatures": "47625958ac9b355ffc460e6b557a2fe3deaf21406f25d0d1c4c28cc5459c4739",
+    "for_paths": "a73a94fea399c966c2d87daefa76f9fc77503deb67df6a995e3305ede46c4912",
+    "enqueue": "3ae7d0569d7669df73517d33a479cee0bdef615c7cab3007fd75c931f2156afb"
+  },
+  "scan_1000": {
+    "median_ms": 8190.14,
+    "samples_ms": [
+      8190.14,
+      8084.19,
+      9202.32
+    ],
+    "io": {
+      "scandir": 0,
+      "listdir": 1000,
+      "walk": 0,
+      "stat": 304001,
+      "nfo_reads": 1000,
+      "sql": 4,
+      "sql_write": 0,
+      "sql_count": 0
+    }
+  },
+  "incremental_50": {
+    "found": 50,
+    "updated": 50,
+    "unchanged": 950,
+    "failed": 0,
+    "ms": 9720.49
+  },
+  "enqueue_repeat": {
+    "returns": [
+      100,
+      0,
+      0,
+      0,
+      0
+    ],
+    "pending": 100,
+    "io": {
+      "scandir": 5,
+      "listdir": 0,
+      "walk": 5,
+      "stat": 115,
+      "nfo_reads": 0,
+      "sql": 539,
+      "sql_write": 504,
+      "sql_count": 10
+    },
+    "added_at_stable": false,
+    "reason_stable": false
+  },
+  "for_paths_100": {
+    "rows": 100,
+    "with_video": 100,
+    "io": {
+      "scandir": 0,
+      "listdir": 100,
+      "walk": 0,
+      "stat": 10200,
+      "nfo_reads": 0,
+      "sql": 0,
+      "sql_write": 0,
+      "sql_count": 0
+    },
+    "ms": 506.36
+  }
+}
