@@ -176,3 +176,38 @@ printf '#LIST x11vnc_tk %s %s\n' "$(ldd /usr/bin/x11vnc 2>/dev/null | grep -cE '
     "$(ldd /usr/bin/x11vnc 2>/dev/null | grep -E 'libtk|libtcl' | tr -s ' ' | tr '\n' ' ')"
 printf '#LIST ffmpeg_sdl %s %s\n' "$(ldd /usr/bin/ffmpeg 2>/dev/null | grep -c 'libSDL')" \
     "$(ldd /usr/bin/ffmpeg 2>/dev/null | grep 'libSDL' | tr -s ' ' | tr '\n' ' ')"
+
+# The manual browser is the feature that needs the whole X11 + GL stack: render a
+# Chinese page through Xvfb exactly like docker-entrypoint.sh starts it.
+if command -v Xvfb >/dev/null 2>&1 && command -v chromium >/dev/null 2>&1; then
+    Xvfb :99 -screen 0 800x600x24 -ac >/tmp/xvfb.log 2>&1 &
+    xvfb_pid=$!
+    for _ in $(seq 1 30); do
+        [ -e /tmp/.X11-unix/X99 ] && break
+        sleep 0.2
+    done
+    rm -f /tmp/audit.png
+    DISPLAY=:99 timeout 90 chromium --no-sandbox --disable-dev-shm-usage \
+        --user-data-dir=/tmp/audit-profile --window-size=800,600 \
+        --screenshot=/tmp/audit.png \
+        'data:text/html,<body style="margin:0"><div style="font:48px sans-serif;color:%23000">中文字幕测试</div></body>' \
+        >/tmp/chromium-headed.log 2>&1
+    kill "$xvfb_pid" 2>/dev/null
+    python - <<'PY'
+from PIL import Image
+try:
+    image = Image.open('/tmp/audit.png').convert('L')
+    ink = sum(1 for pixel in image.getdata() if pixel < 128)
+    print('#CHECK chromium_headed %s %dx%d ink=%d' % ('ok' if ink > 2000 else 'fail', image.width, image.height, ink))
+except Exception as exc:  # noqa: BLE001
+    print('#CHECK chromium_headed fail %s' % exc)
+PY
+else
+    printf '#CHECK chromium_headed absent no-x-stack\n'
+fi
+printf '#CHECK x11vnc %s %s\n' "$(command -v x11vnc >/dev/null 2>&1 && echo ok || echo absent)" \
+    "$(x11vnc -version 2>&1 | head -1)"
+printf '#CHECK novnc %s %s\n' "$([ -s /usr/share/novnc/vnc.html ] && echo ok || echo absent)" \
+    "$(ls /usr/share/novnc 2>/dev/null | wc -l)"
+printf '#LIST ffmpeg_filters %s %s\n' "$(ffmpeg -hide_banner -filters 2>/dev/null | wc -l)" \
+    "$(ffmpeg -hide_banner -filters 2>/dev/null | grep -c flite)"

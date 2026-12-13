@@ -288,6 +288,17 @@ class DockerImageContract(unittest.TestCase):
                     hits.append((rel, name))
         self.assertEqual(hits, [], 'runtime code began importing pruned vendor material')
 
+    def test_selenium_never_falls_back_to_its_driver_manager(self) -> None:
+        # The image drops selenium's per-platform selenium-manager binaries
+        # (21.9 MB). Selenium only uses them when no executable_path is given.
+        for relative in ('javsp_web/browser_manager.py', 'javsp_web/tasks.py'):
+            source = (ROOT / relative).read_text(encoding='utf-8')
+            launches = source.count('webdriver.Chrome(')
+            pinned = source.count('Service(executable_path=')
+            self.assertGreater(launches, 0, f'{relative} no longer starts a browser')
+            self.assertEqual(launches, pinned,
+                             f'{relative} starts Chrome without an explicit chromedriver')
+
     def test_javsp_web_copy_lines_cover_the_package(self) -> None:
         instructions = self.dockerfile.stage('javsp')['instructions']
         sources = [
