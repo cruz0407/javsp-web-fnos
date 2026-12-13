@@ -113,7 +113,7 @@ manual verification browser checks: 6 groups passed
 - `git fetch origin main` 后 main 仍为基线 `2e402c00`，直接在基线之上普通合并，推送后 main =
   `1297c662da36ce19237ba1684e84174b7cd7d86e`；合并树与候选树相同
   （`HEAD^{tree}` = `b74656a8ee8aa905036373a046e80d8efd84067d`）。
-- run `49129573643`（push main，SHA `1297c662`）：success，全部 35 步通过，含
+- run `49129573643`（push main，SHA `1297c662`）：success，全部步骤通过，含
   - 真实桌面验收（Chromium/Xvfb/x11vnc/noVNC）：`manual verification container acceptance passed`
   - 升级回滚演练：`{"result": "upgrade/restart/rollback passed", "mode": "Docker", "upgraded_data_delta_bytes": 65650}`
   - 兼容 API 与持久历史、源健康/爬虫版本/复制/封面、容器内手动验证回归
@@ -123,13 +123,21 @@ manual verification browser checks: 6 groups passed
 - 标签与 digest（`ghcr.io/cruz0407/javsp-web-fnos`）：
 
 ```
-latest          sha256:950f3c811b9abf8d9afeaed69b90c2710677b12b6ea05b1d0dd94e08143376cc
 sha-1297c66     sha256:950f3c811b9abf8d9afeaed69b90c2710677b12b6ea05b1d0dd94e08143376cc
 labels          org.opencontainers.image.revision=1297c662da36ce19237ba1684e84174b7cd7d86e
 ```
 
-本 README 所在提交是纯文档提交；它随后会作为 main 的最后一个提交再跑一次同名工作流，
-`latest`/`sha-<新短 SHA>` 会指向那次构建（镜像内容仅多出本报告）。
+本报告随文档提交 `d135f0d734573081e2b986cd17ccfe7ca1e67758` 进入 main，
+run `49131280825` success（真实桌面验收、升级回滚、`Push verified container` 同样通过），
+该提交的镜像：
+
+```
+latest          sha256:a032258e513122094eb874ab31704f3d8b594e01755bb855e94cca9c5a94bdb0
+sha-d135f0d     sha256:a032258e513122094eb874ab31704f3d8b594e01755bb855e94cca9c5a94bdb0
+```
+
+文档提交镜像与 `1297c662` 的差异仅为本报告与 tag 元数据；`latest` 始终指向 main 最近一次
+构建（每加一个纯文档提交都会重打同名 tag，digest 随之更新）。
 
 ## 8. 未验 / 限制
 
