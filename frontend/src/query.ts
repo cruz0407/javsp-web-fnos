@@ -7,6 +7,11 @@ export const client = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: 15_000, refetchOnWindowFocus: false } },
 });
 
+/** Task writes refresh every list that can show the record, without touching other caches. */
+export const refreshRecords = () => client.invalidateQueries({
+  predicate: query => typeof query.queryKey[0] === 'string' && /^\/api\/tasks\?view=(manual|overview|all)&/.test(query.queryKey[0]),
+});
+
 /**
  * Live polling: the interval stops while the tab is hidden, and a focus return
  * refetches once instead of waiting for the next tick. `backoff` > 1 stretches

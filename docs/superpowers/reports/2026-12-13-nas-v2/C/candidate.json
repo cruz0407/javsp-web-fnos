@@ -1,0 +1,77 @@
+{
+  "label": "candidate",
+  "delay_seconds": 2.0,
+  "added_at": {
+    "perf-detail-001": {
+      "record_has_added_at": true,
+      "returned_added_at": "2026-12-12T09:05:00+08:00",
+      "eager_sql_statements": 16,
+      "explicit_sql_statements": 16,
+      "eager_redundant_added_at_reads": 1,
+      "explicit_redundant_added_at_reads": 1,
+      "note": "task row: the payload has no added_at, so both forms read it once"
+    },
+    "perf-library-001": {
+      "record_has_added_at": true,
+      "returned_added_at": "2026-12-12T09:05:00+08:00",
+      "eager_sql_statements": 19,
+      "explicit_sql_statements": 16,
+      "eager_redundant_added_at_reads": 1,
+      "explicit_redundant_added_at_reads": 0,
+      "note": "library-only record: the merged summary already carried the value"
+    }
+  },
+  "task": {
+    "id": "perf-detail-001",
+    "detail_preview_status": "done"
+  },
+  "detail_request": {
+    "runs": 20,
+    "p50_ms": 25.88,
+    "p95_ms": 33.92,
+    "min_ms": 24.38,
+    "max_ms": 93.87
+  },
+  "detail_json_bytes": 2009,
+  "preview_status_request": {
+    "runs": 20,
+    "p50_ms": 21.39,
+    "p95_ms": 26.83,
+    "min_ms": 19.94,
+    "max_ms": 55.46
+  },
+  "playback": {
+    "first_request_ms": 6036.55,
+    "first_upstream_calls": 3,
+    "hot_p95_ms": 28.83,
+    "hot_upstream_calls_per_request": 0.0,
+    "status_code": 200
+  },
+  "bytes": {
+    "detail_json": {
+      "status": 200,
+      "bytes": 2009
+    },
+    "backdrop_1280": {
+      "status": 200,
+      "bytes": 18023
+    },
+    "cover_thumbnail": {
+      "status": 200,
+      "bytes": 7182
+    },
+    "preview_status": {
+      "status": 200,
+      "bytes": 88
+    },
+    "preview_sheet": {
+      "status": 200,
+      "bytes": 139779
+    }
+  },
+  "first_screen_bytes": {
+    "without_preview_sheet": 38022,
+    "with_preview_sheet": 177801
+  },
+  "added_at_measured_in": "one run of tests/perf_route_c_detail.py --repeats 20 (server.py is unchanged by route C)"
+}

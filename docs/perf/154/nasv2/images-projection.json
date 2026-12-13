@@ -1,0 +1,165 @@
+[
+  {
+    "tags": [
+      "ghcr.io/cruz0407/javsp-web-fnos:sha-a394843"
+    ],
+    "digests": [
+      "ghcr.io/cruz0407/javsp-web-fnos@sha256:9359e8244c2a87d4050e9552343322696628684187273890903f58c11be3ae03"
+    ],
+    "id": "sha256:5b317f51aaf94c3e89383d11d2faddb8ff4fe9a5db6a7ed62d8a206876e4261c",
+    "size_bytes": 1298383074,
+    "containers": 1
+  },
+  {
+    "tags": [
+      "ghcr.io/cruz0407/javsp-web-fnos:sha-8e8f31b"
+    ],
+    "digests": [
+      "ghcr.io/cruz0407/javsp-web-fnos@sha256:079e6343f20d61801a2d6f7d97d0a51af50fb25a3c1e844b8d9922c45a2a8281"
+    ],
+    "id": "sha256:245f65a307d6446dc76ab7c660111801f7d35f47f654ee864f7b46f9ebd9897c",
+    "size_bytes": 1298379116,
+    "containers": 0
+  },
+  {
+    "tags": [
+      "ghcr.io/cruz0407/javsp-web-fnos:sha-c72e11d"
+    ],
+    "digests": [
+      "ghcr.io/cruz0407/javsp-web-fnos@sha256:1fa9c85e6968f1644b103dacaee7b294cf5626aced0ef3217bae5ba87dfed929"
+    ],
+    "id": "sha256:58cf1f464548b75d9c51b86eb32c7d62ae428925336f52443fdba39ffb7768d9",
+    "size_bytes": 1298369978,
+    "containers": 0
+  },
+  {
+    "tags": [
+      "ghcr.io/cruz0407/javsp-web-fnos:sha-c747ebb"
+    ],
+    "digests": [
+      "ghcr.io/cruz0407/javsp-web-fnos@sha256:779451cef5667519b59bbb5ccb3913bf3861681f7bc4c9d8d2e9ecc5a01ffe28"
+    ],
+    "id": "sha256:91a035d7d549c5cc86fd54c3e8951bf8a3cb8188663be4eafaff9b29202fec64",
+    "size_bytes": 1298199893,
+    "containers": 0
+  },
+  {
+    "tags": [
+      "ghcr.io/cruz0407/javsp-web-fnos:sha-7344f67"
+    ],
+    "digests": [
+      "ghcr.io/cruz0407/javsp-web-fnos@sha256:705757abbd88e664570e177110f31460b17f75bc21e7816ff5ccb282bd5a4da8"
+    ],
+    "id": "sha256:00bb313254fe2a66ecaea09147db184f633a1f34ee23d46a2fa91621eec98903",
+    "size_bytes": 1298195299,
+    "containers": 0
+  },
+  {
+    "tags": [
+      "ghcr.io/cruz0407/javsp-web-fnos:sha-f74cf4e"
+    ],
+    "digests": [
+      "ghcr.io/cruz0407/javsp-web-fnos@sha256:5729f9dd4e3227d05902653575da52ee6fd9f8c1ab259cf445545f6fb6b9e34f"
+    ],
+    "id": "sha256:88e8d8efaf83bc51daf3a21402e4e1fd8925d206d8d2b04bf5fde7e70b913acb",
+    "size_bytes": 1298195299,
+    "containers": 0
+  },
+  {
+    "tags": [
+      "ghcr.io/cruz0407/javsp-web-fnos:sha-21fd543"
+    ],
+    "digests": [
+      "ghcr.io/cruz0407/javsp-web-fnos@sha256:aa7cea5ee019633e3576cd27f4c63a519476851dcf3d1b8f6e8b89d5c9d46315"
+    ],
+    "id": "sha256:9d79098275e655e83518146622d03cce3409525c8d7d8bad813c2f7af1b938c7",
+    "size_bytes": 1298195299,
+    "containers": 0
+  },
+  {
+    "tags": [
+      "ghcr.io/cruz0407/javsp-web-fnos:sha-90a27e4"
+    ],
+    "digests": [
+      "ghcr.io/cruz0407/javsp-web-fnos@sha256:fca75dc15e4ecc5927dc293aaf19fd177bde168169a98cb5a5b8ba44b9557cd7"
+    ],
+    "id": "sha256:2b3f640c6f3fd6d14e9adfed4ce2de6b3fc2c0cc070b34d27f6734b46c8bec8f",
+    "size_bytes": 1298195299,
+    "containers": 0
+  },
+  {
+    "tags": [
+      "ghcr.io/cruz0407/javsp-web-fnos:sha-ed6742d"
+    ],
+    "digests": [
+      "ghcr.io/cruz0407/javsp-web-fnos@sha256:f8380372d1adac6341ca6168b3445f75e970e250a45b841fdc9e1505080fbbb8"
+    ],
+    "id": "sha256:049af2e38bdf14f32e69a181f5db04f7c9bcbe9300257194de9fcf87fdd00c8a",
+    "size_bytes": 1298184896,
+    "containers": 0
+  },
+  {
+    "tags": [
+      "ghcr.io/cruz0407/javsp-web-fnos:sha-6c00703"
+    ],
+    "digests": [
+      "ghcr.io/cruz0407/javsp-web-fnos@sha256:d15d7ff141b26186957645989c09c196fe8d8bee2789f0e99da0a983e3b53844"
+    ],
+    "id": "sha256:3c071fd5aee9ead5647c85a517b360ba08c603e26c7d2c0c2ca5044450dc1e04",
+    "size_bytes": 1298171340,
+    "containers": 0
+  },
+  {
+    "tags": [
+      "ghcr.io/cruz0407/javsp-web-fnos:sha-490c340"
+    ],
+    "digests": [
+      "ghcr.io/cruz0407/javsp-web-fnos@sha256:7b116a923a291525dcdfe031a13718448626054a47c0b89597d14f8ecd7fa89e"
+    ],
+    "id": "sha256:9a56d1c83cd491d9bbc9a21fb6c6997d54c33bac5b81d9ed9203122ad624a14e",
+    "size_bytes": 1298171103,
+    "containers": 0
+  },
+  {
+    "tags": [
+      "ghcr.io/cruz0407/javsp-web-fnos:sha-1be2261-vaapi146"
+    ],
+    "digests": null,
+    "id": "sha256:47505827c30268271e784e964ac6d383556a25d2ca53852b5f6837f89e59753e",
+    "size_bytes": 1300198920,
+    "containers": 0
+  },
+  {
+    "tags": [
+      "ghcr.io/cruz0407/javsp-web-fnos:sha-1be2261"
+    ],
+    "digests": [
+      "ghcr.io/cruz0407/javsp-web-fnos@sha256:a22389ff3f31f8f445a4077eeefce88559bf6c010caee6b3664ac14f00c28a40"
+    ],
+    "id": "sha256:ba8a1f2d8ede9013a94264eaf53129a094ef5838dfff9a420f59a040b261064f",
+    "size_bytes": 1279120727,
+    "containers": 0
+  },
+  {
+    "tags": [
+      "docker:cli"
+    ],
+    "digests": [
+      "docker@sha256:7033d6e9290fd5ef08d3844decb87257ec87670a62865d5be57f8fa10bbb3a08"
+    ],
+    "id": "sha256:7fab471feeab19b180c407bbc383d9a2d5237a773516a38d4d2f2ae56b78c03d",
+    "size_bytes": 163294316,
+    "containers": 0
+  },
+  {
+    "tags": [
+      "flaresolverr/flaresolverr:latest"
+    ],
+    "digests": [
+      "flaresolverr/flaresolverr@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767"
+    ],
+    "id": "sha256:cd2872fa4a3e0bb10acee4063771adeba71feb8bf75311dd481a7a1ce3c32d36",
+    "size_bytes": 735164137,
+    "containers": 1
+  }
+]

@@ -197,7 +197,8 @@ def _app_version() -> str:
 async def disable_asset_cache(request, call_next):
     response = await call_next(request)
     if request.url.path.startswith("/assets/"):
-        response.headers["Cache-Control"] = "public, max-age=31536000, immutable" if request.query_params.get("v") == ASSET_VERSION else "public, no-cache"
+        hashed = request.url.path.startswith("/assets/next/assets/")
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable" if request.query_params.get("v") == ASSET_VERSION or hashed else "public, no-cache"
     return response
 
 
@@ -1628,9 +1629,13 @@ def tasks(request: Request, limit: int | None = Query(default=None, ge=1, le=500
           _: dict = Depends(current_user)) -> Response:
     if view == 'overview':
         # created_at is the pre-fix name for the entry sort; it now means first entry.
-        return _etag_json(request, film_library.overview_page(limit or 24, offset, overview_libraries(),
-            group_by=group_by, group=group, query=query, sort='added_at' if sort == 'created_at' else sort,
-            direction=direction, collection=collection))
+        etag, payload = film_library.overview_page_json(
+            limit or 24, offset, overview_libraries(),
+            group_by=group_by, group=group, query=query,
+            sort='added_at' if sort == 'created_at' else sort,
+            direction=direction, collection=collection,
+            scope=f"{_.get('username')}:{_.get('role')}")
+        return _etag_json_parts(request, etag, payload)
     result = list_task_summaries(limit, offset, view=view, query=query, field=field, status=status,
                                size_min=size_min, size_max=size_max, date_from=date_from,
                                date_to=date_to, sort='publish_date' if sort == 'publish_date' else 'created_at',
@@ -1640,6 +1645,13 @@ def tasks(request: Request, limit: int | None = Query(default=None, ge=1, le=500
     else:
         collection_judge.enrich_items(result)
     return _etag_json(request, result)
+
+
+def _etag_json_parts(request: Request, etag: str, payload: bytes) -> Response:
+    headers = {'ETag': etag, 'Cache-Control': 'private, no-cache'}
+    if request.headers.get('if-none-match') == etag:
+        return Response(status_code=304, headers=headers)
+    return Response(payload, media_type='application/json', headers=headers)
 
 
 def _etag_json(request: Request, result: dict) -> Response:
@@ -1658,10 +1670,10 @@ def task_overview_groups(request: Request, by: Literal['all', 'library', 'actres
                          group: str = Query(default='', max_length=500),
                          _: dict = Depends(current_user)) -> Response:
     libraries = overview_libraries()
-    result = film_library.overview_groups(by, offset, limit, query.strip(), libraries, actress_scope=actress_scope,
-                                          group=group.strip())
-    result['libraries_available'] = bool(libraries)
-    return _etag_json(request, result)
+    etag, payload = film_library.overview_groups_json(
+        by, offset, limit, query.strip(), libraries, actress_scope=actress_scope,
+        group=group.strip(), scope=f"{_.get('username')}:{_.get('role')}")
+    return _etag_json_parts(request, etag, payload)
 
 
 @app.post("/api/tasks", status_code=202)
@@ -1742,8 +1754,9 @@ def _film_detail(task_id: str) -> dict | None:
         from .task_store import catalog_added_at, catalog_detail
 
         item = get_task(task_id) or catalog_detail(task_id)
-        if item is not None:
-            item.setdefault('added_at', catalog_added_at(task_id))
+        # Key present means keep it, even when empty; only a missing key falls back.
+        if item is not None and 'added_at' not in item:
+            item['added_at'] = catalog_added_at(task_id)
     return collection_judge.enrich_item(item) if item else None
 
 

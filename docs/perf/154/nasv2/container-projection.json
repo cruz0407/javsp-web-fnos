@@ -1,0 +1,53 @@
+{
+  "name": "/javsp-web-fnos",
+  "image": "ghcr.io/cruz0407/javsp-web-fnos:sha-a394843",
+  "image_id": "sha256:5b317f51aaf94c3e89383d11d2faddb8ff4fe9a5db6a7ed62d8a206876e4261c",
+  "revision": "a39484325a7ad2dd65b9e63481904b411d3de157",
+  "image_created": "2026-12-12T21:12:32.007Z",
+  "privileged": false,
+  "devices": [
+    {
+      "host": "/dev/dri/renderD128",
+      "container": "/dev/dri/renderD128",
+      "perms": "rwm"
+    },
+    {
+      "host": "/dev/fuse",
+      "container": "/dev/fuse",
+      "perms": "rwm"
+    }
+  ],
+  "device_cgroup_rules": null,
+  "cap_add": null,
+  "cap_drop": null,
+  "port_bindings": {
+    "8090/tcp": [
+      {
+        "HostIp": "",
+        "HostPort": "8090"
+      }
+    ],
+    "8091/tcp": [
+      {
+        "HostIp": "",
+        "HostPort": "8091"
+      }
+    ]
+  },
+  "mounts": {
+    "count": 5,
+    "readonly": [
+      "bind"
+    ],
+    "has_docker_sock": false
+  },
+  "restart_policy": {
+    "MaximumRetryCount": 0,
+    "Name": "unless-stopped"
+  },
+  "network_mode": "javsp-web-fnos_default",
+  "pid_mode": "",
+  "ipc_mode": "private",
+  "readonly_rootfs": false,
+  "security_opt": null
+}

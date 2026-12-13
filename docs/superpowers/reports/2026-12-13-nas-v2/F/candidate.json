@@ -1,0 +1,2759 @@
+{
+  "schema": 2,
+  "label": "a9d30ff2de8fa5fb4eee2c98a464f8708e30d518",
+  "target": "release",
+  "commit": "a9d30ff2de8fa5fb4eee2c98a464f8708e30d518",
+  "built_at": "2026-12-13T07:00:47Z",
+  "runner": "Linux 7.0.0-1020-azure",
+  "context": {
+    "files": 618,
+    "bytes": 11969180,
+    "top": {
+      "javsp_web/": 9733812,
+      "frontend/": 1009872,
+      "vendor/": 840980,
+      "scripts/": 322863,
+      "extension/": 32276,
+      "(root files)": 29377
+    }
+  },
+  "build": {
+    "first_build_seconds": 91.2,
+    "context_transfer": [
+      "#6 transferring context: 910B done",
+      "#8 transferring context: 12.01MB 0.6s done"
+    ]
+  },
+  "image": {
+    "tag": "javsp-audit:release",
+    "store_bytes": 488946245,
+    "layer_digests": [
+      "sha256:54ae9782e24f4abba5eebc5cc388f983b590abb011b69f20e0e592240bb7a698",
+      "sha256:dc8af65e94dc68431087c659ec8fe872bd0554ddbfd8c82fdab7ce035d778857",
+      "sha256:e1beed03d15a898c7106b87ab2c37ddd392bd1f69b08600b6c886b5b80bc1ae6",
+      "sha256:7283aa26293991a17d79b1cdb1da7786e3242b5caa67439cec6964ee545ff2b8",
+      "sha256:a2a455857761c9f553fd047c73749d51f285b1209995aaba50f52e1cbc9fb9af",
+      "sha256:0a1853fc1d77da42d7f0002520957180645cc2739b86f6deb626c6ea70cadb94",
+      "sha256:355307820118cd4047a69c2a6f56194265e1346e2debe838f8230c239ad38ccf",
+      "sha256:ac803164ef3b8eb4e51726a9983334276f1a4b716c520400c703e25a6459a56e",
+      "sha256:4df4296f0f850a6fa2520801ff4e81eae95048fa68f714686c5d480664a38352",
+      "sha256:d5cb6105a9a3a1cdfd2637a3b753b21ac26c5c34e015df2e5ad578693d69fe13",
+      "sha256:0508cbb9705029db48fb644229e5783d64f10bee29b9a97a605374da160a8d6f",
+      "sha256:3ea06a6a6f5133f228aabd8ab0a9b6b60024caa3d469378be555a7efbe96c278",
+      "sha256:de413bed8004609c408b36b17b591e606e2000eb0b19ef14ef991c4cba10cd09",
+      "sha256:602f6c696232d1343b0ab5686e4edaa698888c652c521bf05d57a68c3387d114",
+      "sha256:d26dcd5dbf89f2517392a3ff6f672bcce8828b93bae9d464e07ce7598d0a9353",
+      "sha256:348e6bc54ab4192aecdc853f38bf6048b7cad44113c53e8619077ee2037d56ef",
+      "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef",
+      "sha256:d7c9ce0b9bc7ac380495343ce513dfa629b84132fe7bc3ccbfda454258fa28f7",
+      "sha256:100fb95425a5f38a95258d7dc6a40cdd5c9e3828c1a67423e178ad967d423eee",
+      "sha256:112d6f8b7a37a3e5badbdf713b955b7ffe8e84afb6c086e015f5392dd02003ab",
+      "sha256:6711d0ea70ebe8a47625020444590103564a11337ac55016434de8bb8a02453a"
+    ],
+    "layer_count": 21,
+    "labels": {},
+    "env": [
+      "PATH=/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      "LANG=C.UTF-8",
+      "GPG_KEY=7169605F62C751356D054A26A821E680E5FA6305",
+      "PYTHON_VERSION=3.12.16",
+      "PYTHON_SHA256=b5796915dc45ff745cfb4e990a7e7c93d6f546328a102ce31448d69ebc37575c",
+      "PYTHONUNBUFFERED=1",
+      "PYTHONDONTWRITEBYTECODE=1",
+      "JAVSP_WEB_HOST=0.0.0.0",
+      "JAVSP_WEB_PORT=8090",
+      "JAVSP_WEB_DOCKER=1",
+      "JAVSP_WEB_TIMEZONE=Asia/Shanghai",
+      "TZ=Asia/Shanghai",
+      "REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt",
+      "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",
+      "JAVSP_WEB_RELEASE_LABEL=audit",
+      "JAVSP_WEB_RELEASE_COMMIT=a9d30ff2de8fa5fb4eee2c98a464f8708e30d518"
+    ],
+    "cmd": [
+      "/app/docker-entrypoint.sh"
+    ],
+    "entrypoint": null,
+    "exposed_ports": {
+      "8090/tcp": {},
+      "8091/tcp": {}
+    },
+    "volumes": {
+      "/app/data": {},
+      "/video": {}
+    }
+  },
+  "history_newest_first": [
+    {
+      "size": "0B",
+      "created_by": "CMD [\"/app/docker-entrypoint.sh\"]"
+    },
+    {
+      "size": "0B",
+      "created_by": "VOLUME [/app/data /video]"
+    },
+    {
+      "size": "0B",
+      "created_by": "EXPOSE 8090/tcp 8091/tcp"
+    },
+    {
+      "size": "12.3kB",
+      "created_by": "RUN |3 JAVSP_WEB_BROWSER=1 JAVSP_WEB_RELEASE_LABEL=audit JAVSP_WEB_RELEASE_COMMIT=a9d30ff2de8fa5fb4eee2c98a464f8708e30d518 /bin/sh -c mkdir -p /app/data # buildkit"
+    },
+    {
+      "size": "12.3kB",
+      "created_by": "RUN |3 JAVSP_WEB_BROWSER=1 JAVSP_WEB_RELEASE_LABEL=audit JAVSP_WEB_RELEASE_COMMIT=a9d30ff2de8fa5fb4eee2c98a464f8708e30d518 /bin/sh -c chmod 755 /app/docker-entrypoint.sh # buildkit"
+    },
+    {
+      "size": "41kB",
+      "created_by": "COPY launcher.py README.md Dockerfile docker-entrypoint.sh ./ # buildkit"
+    },
+    {
+      "size": "393kB",
+      "created_by": "COPY scripts ./scripts # buildkit"
+    },
+    {
+      "size": "4.1kB",
+      "created_by": "RUN |3 JAVSP_WEB_BROWSER=1 JAVSP_WEB_RELEASE_LABEL=audit JAVSP_WEB_RELEASE_COMMIT=a9d30ff2de8fa5fb4eee2c98a464f8708e30d518 /bin/sh -c test -s /app/extension/manifest.json # buildkit"
+    },
+    {
+      "size": "65.5kB",
+      "created_by": "COPY extension ./extension # buildkit"
+    },
+    {
+      "size": "81.9kB",
+      "created_by": "COPY javsp_web/skills ./javsp_web/skills # buildkit"
+    },
+    {
+      "size": "180kB",
+      "created_by": "COPY javsp_web/fnos_bridge ./javsp_web/fnos_bridge # buildkit"
+    },
+    {
+      "size": "1.51MB",
+      "created_by": "COPY javsp_web/*.py ./javsp_web/ # buildkit"
+    },
+    {
+      "size": "872kB",
+      "created_by": "COPY /build/javsp_web/web/assets/next ./javsp_web/web/assets/next # buildkit"
+    },
+    {
+      "size": "8.57MB",
+      "created_by": "COPY javsp_web/web ./javsp_web/web # buildkit"
+    },
+    {
+      "size": "1.04MB",
+      "created_by": "COPY vendor/JavSP ./vendor/JavSP # buildkit"
+    },
+    {
+      "size": "0B",
+      "created_by": "ENV JAVSP_WEB_RELEASE_LABEL=audit JAVSP_WEB_RELEASE_COMMIT=a9d30ff2de8fa5fb4eee2c98a464f8708e30d518"
+    },
+    {
+      "size": "0B",
+      "created_by": "ARG JAVSP_WEB_RELEASE_COMMIT=a9d30ff2de8fa5fb4eee2c98a464f8708e30d518"
+    },
+    {
+      "size": "0B",
+      "created_by": "ARG JAVSP_WEB_RELEASE_LABEL=audit"
+    },
+    {
+      "size": "0B",
+      "created_by": "ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
+    },
+    {
+      "size": "124MB",
+      "created_by": "RUN |1 JAVSP_WEB_BROWSER=1 /bin/sh -c pip install --no-cache-dir --no-compile -r requirements.txt     && rm -rf /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/macos               /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/windows               /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/linux-arm64               /usr/local/lib/python3"
+    },
+    {
+      "size": "478MB",
+      "created_by": "RUN |1 JAVSP_WEB_BROWSER=1 /bin/sh -c if [ \"$JAVSP_WEB_BROWSER\" = \"1\" ]; then         apt-get update         && apt-get install -y --no-install-recommends chromium chromium-driver x11vnc xvfb             -o \"Dpkg::Options::=--path-exclude=/usr/share/doc/*\"             -o \"Dpkg::Options::=--path-include=/usr/share/doc/*/copyright\"             -o \"Dpkg::Options::=--path-exclude=/usr/share/man/*\"    "
+    },
+    {
+      "size": "516MB",
+      "created_by": "RUN |1 JAVSP_WEB_BROWSER=1 /bin/sh -c apt-get update     && apt-get install -y --no-install-recommends         ca-certificates ffmpeg fonts-noto-cjk intel-media-va-driver libseccomp2         -o \"Dpkg::Options::=--path-exclude=/usr/share/doc/*\"         -o \"Dpkg::Options::=--path-include=/usr/share/doc/*/copyright\"         -o \"Dpkg::Options::=--path-exclude=/usr/share/man/*\"         -o \"Dpkg::Option"
+    },
+    {
+      "size": "12.3kB",
+      "created_by": "COPY requirements.txt ./ # buildkit"
+    },
+    {
+      "size": "0B",
+      "created_by": "ARG JAVSP_WEB_BROWSER=1"
+    },
+    {
+      "size": "0B",
+      "created_by": "ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 JAVSP_WEB_HOST=0.0.0.0 JAVSP_WEB_PORT=8090 JAVSP_WEB_DOCKER=1 JAVSP_WEB_TIMEZONE=Asia/Shanghai TZ=Asia/Shanghai"
+    },
+    {
+      "size": "8.19kB",
+      "created_by": "WORKDIR /app"
+    },
+    {
+      "size": "0B",
+      "created_by": "CMD [\"python3\"]"
+    },
+    {
+      "size": "16.4kB",
+      "created_by": "RUN /bin/sh -c set -eux;  for src in idle3 pip3 pydoc3 python3 python3-config; do   dst=\"$(echo \"$src\" | tr -d 3)\";   [ -s \"/usr/local/bin/$src\" ];   [ ! -e \"/usr/local/bin/$dst\" ];   ln -svT \"$src\" \"/usr/local/bin/$dst\";  done # buildkit"
+    },
+    {
+      "size": "41.4MB",
+      "created_by": "RUN /bin/sh -c set -eux;   savedAptMark=\"$(apt-mark showmanual)\";  apt-get update;  apt-get install -y --no-install-recommends   dpkg-dev   g++   gcc   gnupg   libbluetooth-dev   libbz2-dev   libc6-dev   libdb-dev   libffi-dev   libgdbm-dev   liblzma-dev   libncursesw5-dev   libreadline-dev   libsqlite3-dev   libssl-dev   make   tk-dev   uuid-dev   wget   xz-utils   zlib1g-dev  ;   wget -O python."
+    },
+    {
+      "size": "0B",
+      "created_by": "ENV PYTHON_SHA256=b5796915dc45ff745cfb4e990a7e7c93d6f546328a102ce31448d69ebc37575c"
+    },
+    {
+      "size": "0B",
+      "created_by": "ENV PYTHON_VERSION=3.12.16"
+    },
+    {
+      "size": "0B",
+      "created_by": "ENV GPG_KEY=7169605F62C751356D054A26A821E680E5FA6305"
+    },
+    {
+      "size": "4.94MB",
+      "created_by": "RUN /bin/sh -c set -eux;  apt-get update;  apt-get install -y --no-install-recommends   ca-certificates   netbase   tzdata  ;  apt-get dist-clean # buildkit"
+    },
+    {
+      "size": "0B",
+      "created_by": "ENV LANG=C.UTF-8"
+    },
+    {
+      "size": "0B",
+      "created_by": "ENV PATH=/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    },
+    {
+      "size": "87.7MB",
+      "created_by": "# debian.sh --arch 'amd64' out/ 'trixie' '@1795392000'"
+    }
+  ],
+  "sizes": {
+    "store_bytes": 488946245,
+    "compressed_bytes": 488941955,
+    "installed_bytes": 1206806688
+  },
+  "oci": {
+    "manifest_layers": 21,
+    "compressed_total": 488941955,
+    "config_bytes": 14252,
+    "layers": [
+      {
+        "digest": "sha256:40748add9f4f6f944f334cbfc286590d6e93f60fb06f6ee7ffa1b894080ad861",
+        "compressed_bytes": 29842182,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "# debian.sh --arch 'amd64' out/ 'trixie' '@1795392000'"
+      },
+      {
+        "digest": "sha256:30cf67d7101c07c55eef20970bc403fbde5f8600c2c4c38b4881a2da4fffb0b6",
+        "compressed_bytes": 1290225,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "RUN /bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tca-certificates \t\tnetbase \t\ttzdata \t; \tapt-get dist-clean # buildkit"
+      },
+      {
+        "digest": "sha256:e3e428093f5e80791498526d73a46eabf0e69575dc10897cf47aa99120e41712",
+        "compressed_bytes": 12122319,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "RUN /bin/sh -c set -eux; \t\tsavedAptMark=\"$(apt-mark showmanual)\"; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tdpkg-dev \t\tg++ \t\tgcc \t\tgnupg \t\tlibbluetooth-dev \t\tlibbz2-dev \t\tlibc6-dev \t\tlibdb-dev \t\tlibffi-dev \t\tlibgdbm-dev \t\tliblzma-dev \t\tlibncursesw5-dev \t\tlibreadline-dev \t\tlibsqlite3-dev \t\tlibssl-dev \t\tmake \t\ttk-dev \t\tuuid-dev \t\twget \t\txz-utils \t\tzlib1g-dev \t; \t\twget -O python."
+      },
+      {
+        "digest": "sha256:286d8c291daa64125703b22c3d009462bcae0b630eaa16ad5b934502c4917233",
+        "compressed_bytes": 248,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "RUN /bin/sh -c set -eux; \tfor src in idle3 pip3 pydoc3 python3 python3-config; do \t\tdst=\"$(echo \"$src\" | tr -d 3)\"; \t\t[ -s \"/usr/local/bin/$src\" ]; \t\t[ ! -e \"/usr/local/bin/$dst\" ]; \t\tln -svT \"$src\" \"/usr/local/bin/$dst\"; \tdone # buildkit"
+      },
+      {
+        "digest": "sha256:86355b69e74c8f5b2f4ae0675a7fab937bfa84e24636ff69d547522a048d06f9",
+        "compressed_bytes": 93,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "WORKDIR /app"
+      },
+      {
+        "digest": "sha256:1537dfad3fd6814bf5d3f08960b1934867bc10e6e2e15894d2e23d2a4014eb50",
+        "compressed_bytes": 509,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "COPY requirements.txt ./ # buildkit"
+      },
+      {
+        "digest": "sha256:336136b612c8d7494afee957f1fecc3732e0e01c406b01bcba74b92274980de3",
+        "compressed_bytes": 208321765,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "RUN |1 JAVSP_WEB_BROWSER=1 /bin/sh -c apt-get update     && apt-get install -y --no-install-recommends         ca-certificates ffmpeg fonts-noto-cjk intel-media-va-driver libseccomp2         -o \"Dpkg::Options::=--path-exclude=/usr/share/doc/*\"         -o \"Dpkg::Options::=--path-include=/usr/share/doc/*/copyright\"         -o \"Dpkg::Options::=--path-exclude=/usr/share/man/*\"         -o \"Dpkg::Option"
+      },
+      {
+        "digest": "sha256:9fea83d6932eda4d0be5c718050351697a489a95586e544360a1e3b0a90e6f2c",
+        "compressed_bytes": 199125484,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "RUN |1 JAVSP_WEB_BROWSER=1 /bin/sh -c if [ \"$JAVSP_WEB_BROWSER\" = \"1\" ]; then         apt-get update         && apt-get install -y --no-install-recommends chromium chromium-driver x11vnc xvfb             -o \"Dpkg::Options::=--path-exclude=/usr/share/doc/*\"             -o \"Dpkg::Options::=--path-include=/usr/share/doc/*/copyright\"             -o \"Dpkg::Options::=--path-exclude=/usr/share/man/*\"    "
+      },
+      {
+        "digest": "sha256:85b8d7d55f12fff5e0d7e15e9f463b277b8d703c7472e5ab9d76a0923da1637b",
+        "compressed_bytes": 35308536,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "RUN |1 JAVSP_WEB_BROWSER=1 /bin/sh -c pip install --no-cache-dir --no-compile -r requirements.txt     && rm -rf /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/macos               /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/windows               /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/linux-arm64               /usr/local/lib/python3"
+      },
+      {
+        "digest": "sha256:4289947926149472423a7f2888af34d072656bc3fd6b5ca89a314821070cd6c2",
+        "compressed_bytes": 230592,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "COPY vendor/JavSP ./vendor/JavSP # buildkit"
+      },
+      {
+        "digest": "sha256:2e839fa438d92eaecda509b3f4c2f9017fd29135505cae406106acc20939aa9c",
+        "compressed_bytes": 1934001,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "COPY javsp_web/web ./javsp_web/web # buildkit"
+      },
+      {
+        "digest": "sha256:6ae224b43d6d50bbdf87f100b2ab0356b8f0e073072cfe3b7bdf0bf2c425b9d6",
+        "compressed_bytes": 238254,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "COPY /build/javsp_web/web/assets/next ./javsp_web/web/assets/next # buildkit"
+      },
+      {
+        "digest": "sha256:44747495f44dc69a1e75b02fc14492d329716665de8b5e12ba01816cf35307e9",
+        "compressed_bytes": 348086,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "COPY javsp_web/*.py ./javsp_web/ # buildkit"
+      },
+      {
+        "digest": "sha256:aed4df20a17fecc8e16920d55fed4d8bb54491623876682f215c5eaa134dbd7f",
+        "compressed_bytes": 35707,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "COPY javsp_web/fnos_bridge ./javsp_web/fnos_bridge # buildkit"
+      },
+      {
+        "digest": "sha256:df309a3ff04464ad70649185cc874ffaff0a6fd9a7161d3fef0bb2407d43a087",
+        "compressed_bytes": 13596,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "COPY javsp_web/skills ./javsp_web/skills # buildkit"
+      },
+      {
+        "digest": "sha256:12d672fd5ce00d863bc91bb1746ae00c8e824e6a791dabeafcbaa012966382df",
+        "compressed_bytes": 11495,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "COPY extension ./extension # buildkit"
+      },
+      {
+        "digest": "sha256:4f4fb700ef54461cfa02571ae0db9a0dc1e0cdb5577484a6d75e68dc38e8acc1",
+        "compressed_bytes": 32,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "RUN |3 JAVSP_WEB_BROWSER=1 JAVSP_WEB_RELEASE_LABEL=audit JAVSP_WEB_RELEASE_COMMIT=a9d30ff2de8fa5fb4eee2c98a464f8708e30d518 /bin/sh -c test -s /app/extension/manifest.json # buildkit"
+      },
+      {
+        "digest": "sha256:060e97be27ba9baf4e69be7b6d17b201ca91cabeb6584e7cabb1ae384404ab41",
+        "compressed_bytes": 91975,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "COPY scripts ./scripts # buildkit"
+      },
+      {
+        "digest": "sha256:54e477cf4eb2c09831050f678166b2e6c2ae409a97036d7688e8be5ddac4c7f1",
+        "compressed_bytes": 12024,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "COPY launcher.py README.md Dockerfile docker-entrypoint.sh ./ # buildkit"
+      },
+      {
+        "digest": "sha256:65d63429d4951150d7f1b17f9b7122ddd7376670aaab9b0c4e4c6a4662905ee8",
+        "compressed_bytes": 470,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "RUN |3 JAVSP_WEB_BROWSER=1 JAVSP_WEB_RELEASE_LABEL=audit JAVSP_WEB_RELEASE_COMMIT=a9d30ff2de8fa5fb4eee2c98a464f8708e30d518 /bin/sh -c chmod 755 /app/docker-entrypoint.sh # buildkit"
+      },
+      {
+        "digest": "sha256:5c55fe068d1b170e8a4c84ac8d6c0f048668e3cfbb1cb94fda9c782f2382b05f",
+        "compressed_bytes": 110,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "RUN |3 JAVSP_WEB_BROWSER=1 JAVSP_WEB_RELEASE_LABEL=audit JAVSP_WEB_RELEASE_COMMIT=a9d30ff2de8fa5fb4eee2c98a464f8708e30d518 /bin/sh -c mkdir -p /app/data # buildkit"
+      }
+    ],
+    "oci_tar_bytes": 488967168
+  },
+  "probe": {
+    "exit_code": 0,
+    "checks": {
+      "os_release": {
+        "status": "ok",
+        "detail": "debian 13"
+      },
+      "python": {
+        "status": "ok",
+        "detail": "Python 3.12.16"
+      },
+      "entrypoint_present": {
+        "status": "ok",
+        "detail": "-rwxr-xr-x"
+      },
+      "pip_check": {
+        "status": "ok",
+        "detail": "No broken requirements found.;"
+      },
+      "cjk_serif_fonts": {
+        "status": "ok",
+        "detail": "absent 0"
+      },
+      "cjk_regular": {
+        "status": "ok",
+        "detail": "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc ink=973"
+      },
+      "cjk_bold": {
+        "status": "ok",
+        "detail": "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc ink=1501"
+      },
+      "cjk_serif_fallback": {
+        "status": "ok",
+        "detail": "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc ink=973"
+      },
+      "https": {
+        "status": "ok",
+        "detail": "/etc/ssl/certs/ca-certificates.crt"
+      },
+      "chromium": {
+        "status": "ok",
+        "detail": "Chromium 156.0.8078.149 built on Debian GNU/Linux 13 (trixie)"
+      },
+      "chromium_headless": {
+        "status": "ok",
+        "detail": ""
+      },
+      "chromedriver": {
+        "status": "ok",
+        "detail": "ChromeDriver 156.0.8078.149 (9f3bdf990179fe1c34dbeb23fef51d8b854c6410-refs/branch-heads/8078@{#2633})"
+      },
+      "ffmpeg": {
+        "status": "ok",
+        "detail": "ffmpeg version 7.1.6-0+deb13u1 Copyright (c) 2000-2026 the FFmpeg developers"
+      },
+      "ffmpeg_hwaccels": {
+        "status": "ok",
+        "detail": "Hardware acceleration methods:,vdpau,cuda,vaapi,qsv,drm,opencl,vulkan,,"
+      },
+      "iHD_drv_video": {
+        "status": "ok",
+        "detail": "18157784"
+      },
+      "i965_drv_video": {
+        "status": "fail",
+        "detail": "0"
+      },
+      "extension_manifest": {
+        "status": "ok",
+        "detail": "743"
+      },
+      "sakura_python": {
+        "status": "absent",
+        "detail": "not-in-target"
+      },
+      "sakura_plugin_assets": {
+        "status": "ok",
+        "detail": "8"
+      },
+      "vendor_config": {
+        "status": "ok",
+        "detail": "11778"
+      },
+      "chromium_locales": {
+        "status": "ok",
+        "detail": "1 files 592014"
+      },
+      "libva": {
+        "status": "ok",
+        "detail": "2.22.0-3"
+      },
+      "ffmpeg_libva": {
+        "status": "ok",
+        "detail": "libva.so.2 => /lib/x86_64-linux-gnu/libva.so.2 (0x0000785fa35e3000);"
+      },
+      "ihd_libva": {
+        "status": "ok",
+        "detail": "plugin-loaded-by-libva"
+      },
+      "chromium_libs": {
+        "status": "ok",
+        "detail": "49784152 bytes in 101 libs"
+      },
+      "chromedriver_libs": {
+        "status": "ok",
+        "detail": "11281736 bytes in 20 libs"
+      },
+      "ffmpeg_libs": {
+        "status": "ok",
+        "detail": "227929440 bytes in 211 libs"
+      },
+      "ihd_libs": {
+        "status": "ok",
+        "detail": "6740144 bytes in 6 libs"
+      },
+      "chromium_headed": {
+        "status": "ok",
+        "detail": "alive-on-Xvfb"
+      },
+      "chromium_cjk_render": {
+        "status": "ok",
+        "detail": "800x300 ink=3893"
+      },
+      "x11vnc": {
+        "status": "ok",
+        "detail": "x11vnc: 0.9.17 lastmod: 2025-04-11"
+      },
+      "novnc": {
+        "status": "ok",
+        "detail": "11"
+      }
+    },
+    "dirs": {
+      "/": 1206806688,
+      "/usr/lib/chromium": 400622411,
+      "/usr/local/lib/python3.12": 139141027,
+      "/usr/local/lib/python3.12/site-packages": 119354160,
+      "/app": 11731073,
+      "/app/vendor/JavSP": 840980,
+      "/app/javsp_web": 10509973,
+      "/app/scripts": 322863,
+      "/app/extension": 32276,
+      "/usr/share/fonts": 42927328,
+      "/usr/share/doc": 5326659,
+      "/usr/share/man": 0,
+      "/usr/share/locale": 0,
+      "/usr/share/zoneinfo": 624594,
+      "/usr/share/novnc": 1345169,
+      "/usr/lib/x86_64-linux-gnu/dri": 18266678,
+      "/usr/local/lib/python3.12/ensurepip": 1851867,
+      "/var/lib/dpkg": 7966523,
+      "/usr/share/common-licenses": 384850,
+      "/usr/share/tcltk": 0,
+      "/usr/share/X11": 4406196,
+      "/usr/share/icons": 1324175,
+      "/usr/share/chromium": 1948,
+      "/usr/lib/x86_64-linux-gnu/libavcodec.so.61": 23,
+      "/usr/lib/x86_64-linux-gnu": 523135416,
+      "/usr/lib/chromium/locales": 592014
+    },
+    "dpkg_top": [
+      {
+        "package": "chromium",
+        "installed_kb": 324138,
+        "version": "156.0.8078.149-1~deb13u1"
+      },
+      {
+        "package": "libllvm19",
+        "installed_kb": 126696,
+        "version": "1:19.1.7-3+b1"
+      },
+      {
+        "package": "fonts-noto-cjk",
+        "installed_kb": 91217,
+        "version": "1:20240730+repack1-1"
+      },
+      {
+        "package": "chromium-common",
+        "installed_kb": 66839,
+        "version": "156.0.8078.149-1~deb13u1"
+      },
+      {
+        "package": "mesa-libgallium",
+        "installed_kb": 41615,
+        "version": "25.0.7-2+deb13u1"
+      },
+      {
+        "package": "libgtk-3-common",
+        "installed_kb": 30916,
+        "version": "3.24.49-3"
+      },
+      {
+        "package": "libflite1",
+        "installed_kb": 27558,
+        "version": "2.2-7"
+      },
+      {
+        "package": "libz3-4",
+        "installed_kb": 27142,
+        "version": "4.13.3-1"
+      },
+      {
+        "package": "chromium-driver",
+        "installed_kb": 24685,
+        "version": "156.0.8078.149-1~deb13u1"
+      },
+      {
+        "package": "coreutils",
+        "installed_kb": 18457,
+        "version": "9.7-3"
+      },
+      {
+        "package": "intel-media-va-driver",
+        "installed_kb": 17751,
+        "version": "25.2.3+dfsg1-1"
+      },
+      {
+        "package": "libx265-215",
+        "installed_kb": 16788,
+        "version": "4.1-2"
+      },
+      {
+        "package": "libavcodec61",
+        "installed_kb": 16664,
+        "version": "7:7.1.6-0+deb13u1"
+      },
+      {
+        "package": "libcodec2-1.2",
+        "installed_kb": 16506,
+        "version": "1.2.0-3"
+      },
+      {
+        "package": "libavfilter10",
+        "installed_kb": 14210,
+        "version": "7:7.1.6-0+deb13u1"
+      },
+      {
+        "package": "adwaita-icon-theme",
+        "installed_kb": 13448,
+        "version": "48.1-1"
+      },
+      {
+        "package": "libc6",
+        "installed_kb": 13223,
+        "version": "2.41-12+deb13u5"
+      },
+      {
+        "package": "libgtk-3-0t64",
+        "installed_kb": 10029,
+        "version": "3.24.49-3"
+      },
+      {
+        "package": "systemd",
+        "installed_kb": 9944,
+        "version": "257.13-1~deb13u1"
+      },
+      {
+        "package": "libplacebo349",
+        "installed_kb": 9190,
+        "version": "7.349.0-3"
+      },
+      {
+        "package": "libssl3t64",
+        "installed_kb": 8125,
+        "version": "3.5.9-1~deb13u1"
+      },
+      {
+        "package": "libsvtav1enc2",
+        "installed_kb": 7839,
+        "version": "2.3.0+dfsg-1"
+      },
+      {
+        "package": "perl-base",
+        "installed_kb": 7815,
+        "version": "5.40.1-6+deb13u1"
+      },
+      {
+        "package": "liblapack3",
+        "installed_kb": 7453,
+        "version": "3.12.1-6"
+      },
+      {
+        "package": "bash",
+        "installed_kb": 7196,
+        "version": "5.2.37-2+b10"
+      },
+      {
+        "package": "xkb-data",
+        "installed_kb": 6911,
+        "version": "2.42-1"
+      },
+      {
+        "package": "libsystemd-shared",
+        "installed_kb": 6825,
+        "version": "257.13-1~deb13u1"
+      },
+      {
+        "package": "dpkg",
+        "installed_kb": 6587,
+        "version": "1.22.22"
+      },
+      {
+        "package": "librsvg2-2",
+        "installed_kb": 6160,
+        "version": "2.60.0+dfsg-1+deb13u1"
+      },
+      {
+        "package": "libaom3",
+        "installed_kb": 5579,
+        "version": "3.12.1-1+deb13u1"
+      },
+      {
+        "package": "shared-mime-info",
+        "installed_kb": 5143,
+        "version": "2.4-5+b2"
+      },
+      {
+        "package": "util-linux",
+        "installed_kb": 4986,
+        "version": "2.41.5-0+deb13u1"
+      },
+      {
+        "package": "passwd",
+        "installed_kb": 4758,
+        "version": "1:4.17.4-2"
+      },
+      {
+        "package": "libhwy1t64",
+        "installed_kb": 4747,
+        "version": "1.2.0-2+b2"
+      },
+      {
+        "package": "xvfb",
+        "installed_kb": 4525,
+        "version": "2:21.1.16-1.3+deb13u4"
+      },
+      {
+        "package": "apt",
+        "installed_kb": 4481,
+        "version": "3.0.4"
+      },
+      {
+        "package": "libnss3",
+        "installed_kb": 4479,
+        "version": "2:3.110-1+deb13u5"
+      },
+      {
+        "package": "libglib2.0-0t64",
+        "installed_kb": 4449,
+        "version": "2.84.4-3~deb13u5"
+      },
+      {
+        "package": "libtcl8.6",
+        "installed_kb": 4322,
+        "version": "8.6.16+dfsg-1"
+      },
+      {
+        "package": "libapt-pkg7.0",
+        "installed_kb": 3856,
+        "version": "3.0.4"
+      }
+    ],
+    "dpkg_count": 373,
+    "dpkg_installed_kb_total": 1219884,
+    "site_packages_top": [
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/uvloop",
+        "bytes": 16586270
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/cryptography",
+        "bytes": 14922935
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/pillow.libs",
+        "bytes": 14067594
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/Crypto",
+        "bytes": 13116955
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/lxml",
+        "bytes": 11919941
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/selenium",
+        "bytes": 6194632
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/pip",
+        "bytes": 5702675
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/PIL",
+        "bytes": 5485231
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/pydantic_core",
+        "bytes": 5272266
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/yaml",
+        "bytes": 3047971
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/httptools",
+        "bytes": 1873981
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/pydantic",
+        "bytes": 1836273
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/trio",
+        "bytes": 1773727
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/cloudscraper",
+        "bytes": 1323039
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/watchfiles",
+        "bytes": 1209282
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/slimeface",
+        "bytes": 921644
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/fastapi",
+        "bytes": 919206
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/pendulum",
+        "bytes": 875617
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/websockets",
+        "bytes": 822972
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/Xlib",
+        "bytes": 689741
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/charset_normalizer",
+        "bytes": 672495
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/anyio",
+        "bytes": 542835
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/packaging",
+        "bytes": 515991
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/tzdata",
+        "bytes": 514283
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/pyparsing",
+        "bytes": 480126
+      }
+    ],
+    "site_packages_kb_total": 116556,
+    "fonts": [
+      {
+        "path": "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+        "bytes": 20050760
+      },
+      {
+        "path": "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "bytes": 19484784
+      }
+    ],
+    "big_files": [
+      {
+        "path": "/usr/lib/chromium/chromium",
+        "bytes": 331410264
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libLLVM.so.19.1",
+        "bytes": 129673080
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libgallium-25.0.7-2+deb13u1.so",
+        "bytes": 42565904
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libz3.so.4",
+        "bytes": 27751664
+      },
+      {
+        "path": "/usr/lib/chromium/chromedriver",
+        "bytes": 24859392
+      },
+      {
+        "path": "/usr/lib/chromium/resources.pak",
+        "bytes": 20369410
+      },
+      {
+        "path": "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+        "bytes": 20050760
+      },
+      {
+        "path": "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "bytes": 19484784
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/dri/iHD_drv_video.so",
+        "bytes": 18157784
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libavcodec.so.61.19.101",
+        "bytes": 16919632
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libx265.so.215",
+        "bytes": 16888736
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libcodec2.so.1.2",
+        "bytes": 16883160
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/uvloop/loop.cpython-312-x86_64-linux-gnu.so",
+        "bytes": 16167856
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/cryptography/hazmat/bindings/_rust.abi3.so",
+        "bytes": 14434376
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libavfilter.so.10.5.100",
+        "bytes": 14411576
+      },
+      {
+        "path": "/usr/lib/chromium/icudtl.dat",
+        "bytes": 10824576
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libplacebo.so.349",
+        "bytes": 9369272
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libgtk-3.so.0.2417.32",
+        "bytes": 8358040
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libSvtAv1Enc.so.2.3.0",
+        "bytes": 7984736
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/lapack/liblapack.so.3.12.1",
+        "bytes": 7604088
+      },
+      {
+        "path": "/app/javsp_web/web/assets/avatar-catalog.json",
+        "bytes": 7380038
+      },
+      {
+        "path": "/usr/local/lib/libpython3.12.so.1.0",
+        "bytes": 6634800
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libcrypto.so.3",
+        "bytes": 6525504
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/librsvg-2.so.2.60.0",
+        "bytes": 6216160
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libaom.so.3.12.1",
+        "bytes": 5663608
+      },
+      {
+        "path": "/usr/lib/chromium/libvk_swiftshader.so",
+        "bytes": 5410144
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/lxml/etree.cpython-312-x86_64-linux-gnu.so",
+        "bytes": 5363136
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/pillow.libs/libavif-8a7f9d56.so.16.4.2",
+        "bytes": 5203513
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/pydantic_core/_pydantic_core.cpython-312-x86_64-linux-gnu.so",
+        "bytes": 5040632
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libflite_cmu_time_awb.so.2.2",
+        "bytes": 4921656
+      }
+    ],
+    "libs": {
+      "chromium": [
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libopus.so.0.10.1",
+          "bytes": 3549688,
+          "package": "libopus0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33",
+          "bytes": 2497768,
+          "package": "libstdc++6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3",
+          "bytes": 2246712,
+          "package": "libgnutls30t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgio-2.0.so.0.8400.4",
+          "bytes": 2051320,
+          "package": "libglib2.0-0t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libunistring.so.5.2.0",
+          "bytes": 1996840,
+          "package": "libunistring5"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+          "bytes": 1995216,
+          "package": "libc6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libdav1d.so.7.0.0",
+          "bytes": 1746880,
+          "package": "libdav1d7"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libp11-kit.so.0.4.1",
+          "bytes": 1705664,
+          "package": "libp11-kit0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libharfbuzz-subset.so.0.61020.0",
+          "bytes": 1497224,
+          "package": "libharfbuzz-subset0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libnss3.so",
+          "bytes": 1443248,
+          "package": "libnss3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libglib-2.0.so.0.8400.4",
+          "bytes": 1404320,
+          "package": "libglib2.0-0t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libcairo.so.2.11804.4",
+          "bytes": 1362632,
+          "package": "libcairo2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libX11.so.6.4.0",
+          "bytes": 1342984,
+          "package": "libx11-6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libharfbuzz.so.0.61020.0",
+          "bytes": 1310560,
+          "package": "libharfbuzz0b"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libasound.so.2.0.0",
+          "bytes": 1178192,
+          "package": "libasound2t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libopenh264.so.2.6.0",
+          "bytes": 1144840,
+          "package": "libopenh264-8"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libsystemd.so.0.40.0",
+          "bytes": 1131784,
+          "package": "libsystemd0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libm.so.6",
+          "bytes": 977112,
+          "package": "libc6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libkrb5.so.3.3",
+          "bytes": 883984,
+          "package": "libkrb5-3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libfreetype.so.6.20.2",
+          "bytes": 845736,
+          "package": "libfreetype6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libzstd.so.1.5.7",
+          "bytes": 825336,
+          "package": "libzstd1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libpcre2-8.so.0.14.0",
+          "bytes": 711216,
+          "package": "libpcre2-8-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libpixman-1.so.0.44.0",
+          "bytes": 706576,
+          "package": "libpixman-1-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libvorbisenc.so.2.0.12",
+          "bytes": 694248,
+          "package": "libvorbisenc2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libcups.so.2",
+          "bytes": 657360,
+          "package": "libcups2t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libjpeg.so.62.3.0",
+          "bytes": 616512,
+          "package": "libjpeg62-turbo"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libsndfile.so.1.0.37",
+          "bytes": 574640,
+          "package": "libsndfile1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgmp.so.10.5.0",
+          "bytes": 566080,
+          "package": "libgmp10"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/pulseaudio/libpulsecommon-17.0.so",
+          "bytes": 551112,
+          "package": "libpulse0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libmount.so.1.1.0",
+          "bytes": 502512,
+          "package": "libmount1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libopenjp2.so.2.5.3",
+          "bytes": 465352,
+          "package": "libopenjp2-7"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libpango-1.0.so.0.5600.3",
+          "bytes": 458368,
+          "package": "libpango-1.0-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libFLAC.so.14.0.0",
+          "bytes": 427968,
+          "package": "libflac14"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/liblcms2.so.2.0.16",
+          "bytes": 422952,
+          "package": "liblcms2-2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgobject-2.0.so.0.8400.4",
+          "bytes": 403680,
+          "package": "libglib2.0-0t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libblkid.so.1.1.0",
+          "bytes": 396256,
+          "package": "libblkid1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libmpg123.so.0.48.3",
+          "bytes": 381112,
+          "package": "libmpg123-0t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libdbus-1.so.3.38.5",
+          "bytes": 350360,
+          "package": "libdbus-1-3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgssapi_krb5.so.2.2",
+          "bytes": 346904,
+          "package": "libgssapi-krb5-2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libnettle.so.8.10",
+          "bytes": 346216,
+          "package": "libnettle8t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libpulse.so.0.24.3",
+          "bytes": 343088,
+          "package": "libpulse0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libfontconfig.so.1.12.1",
+          "bytes": 317360,
+          "package": "libfontconfig1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libhogweed.so.6.10",
+          "bytes": 305144,
+          "package": "libhogweed6t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libmp3lame.so.0.0.0",
+          "bytes": 305128,
+          "package": "libmp3lame0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libxkbcommon.so.0.0.0",
+          "bytes": 301760,
+          "package": "libxkbcommon0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libudev.so.1.7.10",
+          "bytes": 280936,
+          "package": "libudev1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libnspr4.so",
+          "bytes": 258536,
+          "package": "libnspr4"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libatspi.so.0.0.1",
+          "bytes": 252152,
+          "package": "libatspi2.0-0t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libatk-bridge-2.0.so.0.0.0",
+          "bytes": 247728,
+          "package": "libatk-bridge2.0-0t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libpng16.so.16.48.0",
+          "bytes": 231416,
+          "package": "libpng16-16t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+          "bytes": 225672,
+          "package": "libc6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libnssutil3.so",
+          "bytes": 211248,
+          "package": "libnss3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libsmime3.so",
+          "bytes": 211200,
+          "package": "libnss3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libselinux.so.1",
+          "bytes": 202984,
+          "package": "libselinux1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libidn2.so.0.4.0",
+          "bytes": 202872,
+          "package": "libidn2-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libk5crypto.so.3.1",
+          "bytes": 187144,
+          "package": "libk5crypto3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libexpat.so.1.13.0",
+          "bytes": 186528,
+          "package": "libexpat1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libvorbis.so.0.4.9",
+          "bytes": 186280,
+          "package": "libvorbis0a"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+          "bytes": 182856,
+          "package": "libgcc-s1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libxcb.so.1.1.0",
+          "bytes": 170936,
+          "package": "libxcb1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgraphite2.so.3.2.1",
+          "bytes": 166048,
+          "package": "libgraphite2-3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libatk-1.0.so.0.25611.1",
+          "bytes": 165808,
+          "package": "libatk1.0-0t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libbrotlicommon.so.1.1.0",
+          "bytes": 141496,
+          "package": "libbrotli1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libz.so.1.3.1",
+          "bytes": 125376,
+          "package": "zlib1g"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libfribidi.so.0.4.0",
+          "bytes": 121064,
+          "package": "libfribidi0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libdrm.so.2.124.0",
+          "bytes": 92880,
+          "package": "libdrm2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libdouble-conversion.so.3.1",
+          "bytes": 88072,
+          "package": "libdouble-conversion3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libtasn1.so.6.6.4",
+          "bytes": 88064,
+          "package": "libtasn1-6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXext.so.6.4.0",
+          "bytes": 81568,
+          "package": "libxext6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXi.so.6.1.0",
+          "bytes": 76160,
+          "package": "libxi6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libavahi-client.so.3.2.9",
+          "bytes": 75952,
+          "package": "libavahi-client3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libbz2.so.1.0.4",
+          "bytes": 74688,
+          "package": "libbz2-1.0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libresolv.so.2",
+          "bytes": 59840,
+          "package": "libc6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libxcb-render.so.0.0.0",
+          "bytes": 59656,
+          "package": "libxcb-render0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libminizip.so.1.0.0",
+          "bytes": 55672,
+          "package": "libminizip1t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libkrb5support.so.0.1",
+          "bytes": 52208,
+          "package": "libkrb5support0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libavahi-common.so.3.5.4",
+          "bytes": 51568,
+          "package": "libavahi-common3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libbrotlidec.so.1.1.0",
+          "bytes": 51376,
+          "package": "libbrotli1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXrender.so.1.3.0",
+          "bytes": 47608,
+          "package": "libxrender1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libffi.so.8.1.4",
+          "bytes": 47576,
+          "package": "libffi8"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXrandr.so.2.2.0",
+          "bytes": 47384,
+          "package": "libxrandr2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libcap.so.2.75",
+          "bytes": 47288,
+          "package": "libcap2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libthai.so.0.3.1",
+          "bytes": 41000,
+          "package": "libthai0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libogg.so.0.8.5",
+          "bytes": 38752,
+          "package": "libogg0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libdatrie.so.1.4.0",
+          "bytes": 34736,
+          "package": "libdatrie1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libatomic.so.1.2.0",
+          "bytes": 30848,
+          "package": "libatomic1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXdmcp.so.6.0.0",
+          "bytes": 26728,
+          "package": "libxdmcp6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXfixes.so.3.1.0",
+          "bytes": 26664,
+          "package": "libxfixes3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXNVCtrl.so.0.0.0",
+          "bytes": 26584,
+          "package": "libxnvctrl0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libplc4.so",
+          "bytes": 22632,
+          "package": "libnspr4"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgmodule-2.0.so.0.8400.4",
+          "bytes": 22584,
+          "package": "libglib2.0-0t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libkeyutils.so.1.10",
+          "bytes": 22448,
+          "package": "libkeyutils1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libasyncns.so.0.3.1",
+          "bytes": 22368,
+          "package": "libasyncns0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgbm.so.1.0.0",
+          "bytes": 18736,
+          "package": "libgbm1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libcom_err.so.2.1",
+          "bytes": 18344,
+          "package": "libcom-err2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXau.so.6.0.0",
+          "bytes": 14472,
+          "package": "libxau6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libplds4.so",
+          "bytes": 14472,
+          "package": "libnspr4"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libxcb-shm.so.0.0.0",
+          "bytes": 14392,
+          "package": "libxcb-shm0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXdamage.so.1.1.0",
+          "bytes": 14344,
+          "package": "libxdamage1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXcomposite.so.1.0.0",
+          "bytes": 14320,
+          "package": "libxcomposite1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libX11-xcb.so.1.0.0",
+          "bytes": 13944,
+          "package": "libx11-xcb1"
+        }
+      ],
+      "chromedriver": [
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33",
+          "bytes": 2497768,
+          "package": "libstdc++6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+          "bytes": 1995216,
+          "package": "libc6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libnss3.so",
+          "bytes": 1443248,
+          "package": "libnss3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libglib-2.0.so.0.8400.4",
+          "bytes": 1404320,
+          "package": "libglib2.0-0t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libm.so.6",
+          "bytes": 977112,
+          "package": "libc6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libzstd.so.1.5.7",
+          "bytes": 825336,
+          "package": "libzstd1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libpcre2-8.so.0.14.0",
+          "bytes": 711216,
+          "package": "libpcre2-8-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libnspr4.so",
+          "bytes": 258536,
+          "package": "libnspr4"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+          "bytes": 225672,
+          "package": "libc6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libnssutil3.so",
+          "bytes": 211248,
+          "package": "libnss3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+          "bytes": 182856,
+          "package": "libgcc-s1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libxcb.so.1.1.0",
+          "bytes": 170936,
+          "package": "libxcb1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libz.so.1.3.1",
+          "bytes": 125376,
+          "package": "zlib1g"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libdouble-conversion.so.3.1",
+          "bytes": 88072,
+          "package": "libdouble-conversion3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libminizip.so.1.0.0",
+          "bytes": 55672,
+          "package": "libminizip1t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libatomic.so.1.2.0",
+          "bytes": 30848,
+          "package": "libatomic1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXdmcp.so.6.0.0",
+          "bytes": 26728,
+          "package": "libxdmcp6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libplc4.so",
+          "bytes": 22632,
+          "package": "libnspr4"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXau.so.6.0.0",
+          "bytes": 14472,
+          "package": "libxau6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libplds4.so",
+          "bytes": 14472,
+          "package": "libnspr4"
+        }
+      ],
+      "ffmpeg": [
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libavcodec.so.61.19.101",
+          "bytes": 16919632,
+          "package": "libavcodec61"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libx265.so.215",
+          "bytes": 16888736,
+          "package": "libx265-215"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libcodec2.so.1.2",
+          "bytes": 16883160,
+          "package": "libcodec2-1.2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libavfilter.so.10.5.100",
+          "bytes": 14411576,
+          "package": "libavfilter10"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libplacebo.so.349",
+          "bytes": 9369272,
+          "package": "libplacebo349"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libSvtAv1Enc.so.2.3.0",
+          "bytes": 7984736,
+          "package": "libsvtav1enc2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/lapack/liblapack.so.3.12.1",
+          "bytes": 7604088,
+          "package": "liblapack3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libcrypto.so.3",
+          "bytes": 6525504,
+          "package": "libssl3t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/librsvg-2.so.2.60.0",
+          "bytes": 6216160,
+          "package": "librsvg2-2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libaom.so.3.12.1",
+          "bytes": 5663608,
+          "package": "libaom3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libflite_cmu_us_rms.so.2.2",
+          "bytes": 4823024,
+          "package": "libflite1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libflite_cmu_us_slt.so.2.2",
+          "bytes": 4159472,
+          "package": "libflite1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libflite_cmu_us_awb.so.2.2",
+          "bytes": 4151280,
+          "package": "libflite1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libflite_cmu_us_kal16.so.2.2",
+          "bytes": 4032536,
+          "package": "libflite1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libvpx.so.9.1.0",
+          "bytes": 3590216,
+          "package": "libvpx9"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libjxl.so.0.11.2",
+          "bytes": 3581944,
+          "package": "libjxl0.11"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libopus.so.0.10.1",
+          "bytes": 3549688,
+          "package": "libopus0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/librav1e.so.0.7.2",
+          "bytes": 3287296,
+          "package": "librav1e0.7"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgfortran.so.5.0.0",
+          "bytes": 3157224,
+          "package": "libgfortran5"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libavformat.so.61.7.103",
+          "bytes": 3033080,
+          "package": "libavformat61"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33",
+          "bytes": 2497768,
+          "package": "libstdc++6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libopenmpt.so.0.4.4",
+          "bytes": 2320592,
+          "package": "libopenmpt0t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libfftw3.so.3.6.10",
+          "bytes": 2258864,
+          "package": "libfftw3-double3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3",
+          "bytes": 2246712,
+          "package": "libgnutls30t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libslang.so.2.3.3",
+          "bytes": 2176864,
+          "package": "libslang2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgio-2.0.so.0.8400.4",
+          "bytes": 2051320,
+          "package": "libglib2.0-0t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libunistring.so.5.2.0",
+          "bytes": 1996840,
+          "package": "libunistring5"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libSDL2-2.0.so.0.3200.4",
+          "bytes": 1996112,
+          "package": "libsdl2-2.0-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+          "bytes": 1995216,
+          "package": "libc6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libx264.so.164",
+          "bytes": 1941624,
+          "package": "libx264-164"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libdb-5.3.so",
+          "bytes": 1864304,
+          "package": "libdb5.3t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libxml2.so.2.9.14",
+          "bytes": 1799256,
+          "package": "libxml2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libdav1d.so.7.0.0",
+          "bytes": 1746880,
+          "package": "libdav1d7"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libp11-kit.so.0.4.1",
+          "bytes": 1705664,
+          "package": "libp11-kit0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libopenal.so.1.24.2",
+          "bytes": 1547152,
+          "package": "libopenal1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libsamplerate.so.0.2.2",
+          "bytes": 1497656,
+          "package": "libsamplerate0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libflite_cmu_us_kal.so.2.2",
+          "bytes": 1460248,
+          "package": "libflite1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libglib-2.0.so.0.8400.4",
+          "bytes": 1404320,
+          "package": "libglib2.0-0t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libcairo.so.2.11804.4",
+          "bytes": 1362632,
+          "package": "libcairo2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libX11.so.6.4.0",
+          "bytes": 1342984,
+          "package": "libx11-6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libharfbuzz.so.0.61020.0",
+          "bytes": 1310560,
+          "package": "libharfbuzz0b"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libasound.so.2.0.0",
+          "bytes": 1178192,
+          "package": "libasound2t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libavutil.so.59.39.100",
+          "bytes": 1153056,
+          "package": "libavutil59"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libsystemd.so.0.40.0",
+          "bytes": 1131784,
+          "package": "libsystemd0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libssl.so.3",
+          "bytes": 1109952,
+          "package": "libssl3t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libsrt-gnutls.so.1.5.4",
+          "bytes": 994120,
+          "package": "libsrt1.5-gnutls"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libm.so.6",
+          "bytes": 977112,
+          "package": "libc6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libkrb5.so.3.3",
+          "bytes": 883984,
+          "package": "libkrb5-3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libzimg.so.2.0.0",
+          "bytes": 879416,
+          "package": "libzimg2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libfreetype.so.6.20.2",
+          "bytes": 845736,
+          "package": "libfreetype6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libzstd.so.1.5.7",
+          "bytes": 825336,
+          "package": "libzstd1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libcaca.so.0.99.20",
+          "bytes": 818904,
+          "package": "libcaca0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libzmq.so.5.2.5",
+          "bytes": 811080,
+          "package": "libzmq5"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libGLdispatch.so.0.0.0",
+          "bytes": 723248,
+          "package": "libglvnd0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libxvidcore.so.4.3",
+          "bytes": 711680,
+          "package": "libxvidcore4"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libpcre2-8.so.0.14.0",
+          "bytes": 711216,
+          "package": "libpcre2-8-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libpixman-1.so.0.44.0",
+          "bytes": 706576,
+          "package": "libpixman-1-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libswscale.so.8.3.100",
+          "bytes": 702456,
+          "package": "libswscale8"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libvorbisenc.so.2.0.12",
+          "bytes": 694248,
+          "package": "libvorbisenc2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libbrotlienc.so.1.1.0",
+          "bytes": 666280,
+          "package": "libbrotli1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libmbedcrypto.so.3.6.6",
+          "bytes": 624880,
+          "package": "libmbedcrypto16"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libjpeg.so.62.3.0",
+          "bytes": 616512,
+          "package": "libjpeg62-turbo"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libflite_cmulex.so.2.2",
+          "bytes": 612424,
+          "package": "libflite1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libzvbi.so.0.13.2",
+          "bytes": 597400,
+          "package": "libzvbi0t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libsndfile.so.1.0.37",
+          "bytes": 574640,
+          "package": "libsndfile1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgmp.so.10.5.0",
+          "bytes": 566080,
+          "package": "libgmp10"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/pulseaudio/libpulsecommon-17.0.so",
+          "bytes": 551112,
+          "package": "libpulse0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libGL.so.1.7.0",
+          "bytes": 542880,
+          "package": "libgl1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libvulkan.so.1.4.309",
+          "bytes": 535024,
+          "package": "libvulkan1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libssh.so.4.10.5",
+          "bytes": 531776,
+          "package": "libssh-4"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libwebp.so.7.1.10",
+          "bytes": 527000,
+          "package": "libwebp7"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/blas/libblas.so.3.12.1",
+          "bytes": 505696,
+          "package": "libblas3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libmount.so.1.1.0",
+          "bytes": 502512,
+          "package": "libmount1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libnorm.so.1",
+          "bytes": 493576,
+          "package": "libnorm1t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libopenjp2.so.2.5.3",
+          "bytes": 465352,
+          "package": "libopenjp2-7"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libpango-1.0.so.0.5600.3",
+          "bytes": 458368,
+          "package": "libpango-1.0-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libFLAC.so.14.0.0",
+          "bytes": 427968,
+          "package": "libflac14"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/liblcms2.so.2.0.16",
+          "bytes": 422952,
+          "package": "liblcms2-2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgobject-2.0.so.0.8400.4",
+          "bytes": 403680,
+          "package": "libglib2.0-0t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libvpl.so.2.14",
+          "bytes": 400848,
+          "package": "libvpl2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libblkid.so.1.1.0",
+          "bytes": 396256,
+          "package": "libblkid1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/librubberband.so.2.3.0",
+          "bytes": 387080,
+          "package": "librubberband2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libmpg123.so.0.48.3",
+          "bytes": 381112,
+          "package": "libmpg123-0t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libsodium.so.23.3.0",
+          "bytes": 375496,
+          "package": "libsodium23"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libdbus-1.so.3.38.5",
+          "bytes": 350360,
+          "package": "libdbus-1-3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgomp.so.1.0.0",
+          "bytes": 348056,
+          "package": "libgomp1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgssapi_krb5.so.2.2",
+          "bytes": 346904,
+          "package": "libgssapi-krb5-2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libnettle.so.8.10",
+          "bytes": 346216,
+          "package": "libnettle8t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libpulse.so.0.24.3",
+          "bytes": 343088,
+          "package": "libpulse0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libjack.so.0.1.0",
+          "bytes": 334136,
+          "package": "libjack-jackd2-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgme.so.0.6.3",
+          "bytes": 329744,
+          "package": "libgme0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libfontconfig.so.1.12.1",
+          "bytes": 317360,
+          "package": "libfontconfig1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libbluray.so.2.4.3",
+          "bytes": 314352,
+          "package": "libbluray2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libpgm-5.3.so.0.0.128",
+          "bytes": 310472,
+          "package": "libpgm-5.3-0t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libpocketsphinx.so.3.0.0",
+          "bytes": 305800,
+          "package": "libpocketsphinx3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libhogweed.so.6.10",
+          "bytes": 305144,
+          "package": "libhogweed6t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libmp3lame.so.0.0.0",
+          "bytes": 305128,
+          "package": "libmp3lame0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libxkbcommon.so.0.0.0",
+          "bytes": 301760,
+          "package": "libxkbcommon0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libudev.so.1.7.10",
+          "bytes": 280936,
+          "package": "libudev1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libsphinxbase.so.3.0.0",
+          "bytes": 276656,
+          "package": "libsphinxbase3t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libass.so.9.3.1",
+          "bytes": 260328,
+          "package": "libass9"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libflite.so.2.2",
+          "bytes": 251904,
+          "package": "libflite1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libncursesw.so.6.5",
+          "bytes": 235520,
+          "package": "libncursesw6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libtheoraenc.so.1.2.0",
+          "bytes": 235512,
+          "package": "libtheoraenc1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libdc1394.so.25.0.0",
+          "bytes": 234384,
+          "package": "libdc1394-25"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libpng16.so.16.48.0",
+          "bytes": 231416,
+          "package": "libpng16-16t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+          "bytes": 225672,
+          "package": "libc6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libsoxr.so.0.1.2",
+          "bytes": 224152,
+          "package": "libsoxr0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libva.so.2.2200.0",
+          "bytes": 223232,
+          "package": "libva2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libtinfo.so.6.5",
+          "bytes": 220464,
+          "package": "libtinfo6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libselinux.so.1",
+          "bytes": 202984,
+          "package": "libselinux1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libidn2.so.0.4.0",
+          "bytes": 202872,
+          "package": "libidn2-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libavdevice.so.61.3.100",
+          "bytes": 202744,
+          "package": "libavdevice61"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/liblzma.so.5.8.1",
+          "bytes": 198832,
+          "package": "liblzma5"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libk5crypto.so.3.1",
+          "bytes": 187144,
+          "package": "libk5crypto3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgdk_pixbuf-2.0.so.0.4200.12",
+          "bytes": 186552,
+          "package": "libgdk-pixbuf-2.0-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libexpat.so.1.13.0",
+          "bytes": 186528,
+          "package": "libexpat1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libvorbis.so.0.4.9",
+          "bytes": 186280,
+          "package": "libvorbis0a"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+          "bytes": 182856,
+          "package": "libgcc-s1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libflite_usenglish.so.2.2",
+          "bytes": 174152,
+          "package": "libflite1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libxcb.so.1.1.0",
+          "bytes": 170936,
+          "package": "libxcb1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgraphite2.so.3.2.1",
+          "bytes": 166048,
+          "package": "libgraphite2-3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/librist.so.4.4.0",
+          "bytes": 165912,
+          "package": "librist4"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libcdio.so.19.0.0",
+          "bytes": 164296,
+          "package": "libcdio19t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libGLX.so.0.0.0",
+          "bytes": 141744,
+          "package": "libglx0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libbrotlicommon.so.1.1.0",
+          "bytes": 141496,
+          "package": "libbrotli1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libswresample.so.5.3.100",
+          "bytes": 137208,
+          "package": "libswresample5"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libtwolame.so.0.0.0",
+          "bytes": 137128,
+          "package": "libtwolame0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libunibreak.so.6.0.1",
+          "bytes": 133192,
+          "package": "libunibreak6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libdvdread.so.8.0.0",
+          "bytes": 132960,
+          "package": "libdvdread8t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libusb-1.0.so.0.5.0",
+          "bytes": 129040,
+          "package": "libusb-1.0-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libz.so.1.3.1",
+          "bytes": 125376,
+          "package": "zlib1g"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libfribidi.so.0.4.0",
+          "bytes": 121064,
+          "package": "libfribidi0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libspeex.so.1.5.2",
+          "bytes": 120744,
+          "package": "libspeex1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libpangoft2-1.0.so.0.5600.3",
+          "bytes": 116656,
+          "package": "libpangoft2-1.0-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libtheoradec.so.1.1.5",
+          "bytes": 112632,
+          "package": "libtheoradec1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libdvdnav.so.4.3.0",
+          "bytes": 100264,
+          "package": "libdvdnav4"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libserd-0.so.0.32.4",
+          "bytes": 100192,
+          "package": "libserd-0-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/liblilv-0.so.0.24.26",
+          "bytes": 96168,
+          "package": "liblilv-0-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/librabbitmq.so.0.15.0",
+          "bytes": 96168,
+          "package": "librabbitmq4"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libOpenCL.so.1.0.0",
+          "bytes": 93712,
+          "package": "ocl-icd-libopencl1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libdrm.so.2.124.0",
+          "bytes": 92880,
+          "package": "libdrm2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libchromaprint.so.1.5.1",
+          "bytes": 92600,
+          "package": "libchromaprint1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libjxl_cms.so.0.11.2",
+          "bytes": 92304,
+          "package": "libjxl0.11"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libtasn1.so.6.6.4",
+          "bytes": 88064,
+          "package": "libtasn1-6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libvidstab.so.1.1",
+          "bytes": 84976,
+          "package": "libvidstab1.1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libbsd.so.0.12.2",
+          "bytes": 84904,
+          "package": "libbsd0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXext.so.6.4.0",
+          "bytes": 81568,
+          "package": "libxext6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libpostproc.so.58.3.100",
+          "bytes": 79864,
+          "package": "libpostproc58"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libwayland-client.so.0.23.1",
+          "bytes": 77192,
+          "package": "libwayland-client0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXi.so.6.1.0",
+          "bytes": 76160,
+          "package": "libxi6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libbz2.so.1.0.4",
+          "bytes": 74688,
+          "package": "libbz2-1.0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libraw1394.so.11.1.0",
+          "bytes": 64664,
+          "package": "libraw1394-11"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgsm.so.1.0.19",
+          "bytes": 63496,
+          "package": "libgsm1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libpangocairo-1.0.so.0.5600.3",
+          "bytes": 63456,
+          "package": "libpangocairo-1.0-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libmysofa.so.1.3.3",
+          "bytes": 63328,
+          "package": "libmysofa1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libresolv.so.2",
+          "bytes": 59840,
+          "package": "libc6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libxcb-render.so.0.0.0",
+          "bytes": 59656,
+          "package": "libxcb-render0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libmd.so.0.1.0",
+          "bytes": 59472,
+          "package": "libmd0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libnuma.so.1.0.0",
+          "bytes": 56440,
+          "package": "libnuma1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libzix-0.so.0.6.2",
+          "bytes": 55928,
+          "package": "libzix-0-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libwebpmux.so.3.1.1",
+          "bytes": 55592,
+          "package": "libwebpmux3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libkrb5support.so.0.1",
+          "bytes": 52208,
+          "package": "libkrb5support0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libbrotlidec.so.1.1.0",
+          "bytes": 51376,
+          "package": "libbrotli1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libiec61883.so.0.1.1",
+          "bytes": 51104,
+          "package": "libiec61883-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXcursor.so.1.0.2",
+          "bytes": 47840,
+          "package": "libxcursor1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXrender.so.1.3.0",
+          "bytes": 47608,
+          "package": "libxrender1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libffi.so.8.1.4",
+          "bytes": 47576,
+          "package": "libffi8"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libsnappy.so.1.2.2",
+          "bytes": 47496,
+          "package": "libsnappy1v5"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXrandr.so.2.2.0",
+          "bytes": 47384,
+          "package": "libxrandr2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libcap.so.2.75",
+          "bytes": 47288,
+          "package": "libcap2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libdecor-0.so.0.200.2",
+          "bytes": 43360,
+          "package": "libdecor-0-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libshine.so.3.0.1",
+          "bytes": 43112,
+          "package": "libshine3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libhwy.so.1.2.0",
+          "bytes": 43016,
+          "package": "libhwy1t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libsratom-0.so.0.6.18",
+          "bytes": 42848,
+          "package": "libsratom-0-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libcairo-gobject.so.2.11804.4",
+          "bytes": 42768,
+          "package": "libcairo-gobject2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libthai.so.0.3.1",
+          "bytes": 41000,
+          "package": "libthai0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libudfread.so.0.1.0",
+          "bytes": 38824,
+          "package": "libudfread0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libogg.so.0.8.5",
+          "bytes": 38752,
+          "package": "libogg0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libvorbisfile.so.3.3.8",
+          "bytes": 38752,
+          "package": "libvorbisfile3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libwayland-cursor.so.0.23.1",
+          "bytes": 35648,
+          "package": "libwayland-cursor0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libcdio_paranoia.so.2.0.0",
+          "bytes": 34864,
+          "package": "libcdio-paranoia2t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libxcb-xfixes.so.0.0.0",
+          "bytes": 34856,
+          "package": "libxcb-xfixes0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libcdio_cdda.so.2.0.0",
+          "bytes": 34816,
+          "package": "libcdio-cdda2t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libdatrie.so.1.4.0",
+          "bytes": 34736,
+          "package": "libdatrie1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libcjson.so.1.7.18",
+          "bytes": 34688,
+          "package": "libcjson1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libsord-0.so.0.16.18",
+          "bytes": 34656,
+          "package": "libsord-0-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libatomic.so.1.2.0",
+          "bytes": 30848,
+          "package": "libatomic1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXdmcp.so.6.0.0",
+          "bytes": 26728,
+          "package": "libxdmcp6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXfixes.so.3.1.0",
+          "bytes": 26664,
+          "package": "libxfixes3"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libsharpyuv.so.0.1.1",
+          "bytes": 26656,
+          "package": "libsharpyuv0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libva-x11.so.2.2200.0",
+          "bytes": 26656,
+          "package": "libva-x11-2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libbs2b.so.0.0.0",
+          "bytes": 26552,
+          "package": "libbs2b0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXv.so.1.0.0",
+          "bytes": 22824,
+          "package": "libxv1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libavc1394.so.0.3.0",
+          "bytes": 22720,
+          "package": "libavc1394-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libxcb-dri3.so.0.1.0",
+          "bytes": 22600,
+          "package": "libxcb-dri3-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgmodule-2.0.so.0.8400.4",
+          "bytes": 22584,
+          "package": "libglib2.0-0t64"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libkeyutils.so.1.10",
+          "bytes": 22448,
+          "package": "libkeyutils1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libasyncns.so.0.3.1",
+          "bytes": 22368,
+          "package": "libasyncns0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgbm.so.1.0.0",
+          "bytes": 18736,
+          "package": "libgbm1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libjxl_threads.so.0.11.2",
+          "bytes": 18584,
+          "package": "libjxl0.11"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/librom1394.so.0.3.0",
+          "bytes": 18544,
+          "package": "libavc1394-0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libvdpau.so.1.0.0",
+          "bytes": 18440,
+          "package": "libvdpau1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libcom_err.so.2.1",
+          "bytes": 18344,
+          "package": "libcom-err2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXss.so.1.0.0",
+          "bytes": 14496,
+          "package": "libxss1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libXau.so.6.0.0",
+          "bytes": 14472,
+          "package": "libxau6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libxcb-shm.so.0.0.0",
+          "bytes": 14392,
+          "package": "libxcb-shm0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libxcb-shape.so.0.0.0",
+          "bytes": 14376,
+          "package": "libxcb-shape0"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libva-drm.so.2.2200.0",
+          "bytes": 14248,
+          "package": "libva-drm2"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libwayland-egl.so.1.23.1",
+          "bytes": 14192,
+          "package": "libwayland-egl1"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libX11-xcb.so.1.0.0",
+          "bytes": 13944,
+          "package": "libx11-xcb1"
+        }
+      ],
+      "ihd": [
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33",
+          "bytes": 2497768,
+          "package": "libstdc++6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+          "bytes": 1995216,
+          "package": "libc6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libm.so.6",
+          "bytes": 977112,
+          "package": "libc6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libigdgmm.so.12.7.0",
+          "bytes": 861520,
+          "package": "libigdgmm12"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+          "bytes": 225672,
+          "package": "libc6"
+        },
+        {
+          "path": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+          "bytes": 182856,
+          "package": "libgcc-s1"
+        }
+      ]
+    },
+    "lists": {
+      "selenium_macos": {
+        "items": [
+          "0"
+        ]
+      },
+      "selenium_windows": {
+        "items": [
+          "0"
+        ]
+      },
+      "selenium_linux-arm64": {
+        "items": [
+          "0"
+        ]
+      },
+      "leak_absent": {
+        "items": [
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ]
+      },
+      "leak_present": {
+        "items": [
+          "7037"
+        ]
+      },
+      "pycache": {
+        "items": [
+          "0"
+        ]
+      },
+      "zh_fonts": {
+        "items": [
+          "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+        ]
+      },
+      "next_assets": {
+        "items": [
+          "776161"
+        ]
+      },
+      "x11vnc_tk": {
+        "items": [
+          "0"
+        ]
+      },
+      "ffmpeg_sdl": {
+        "items": [
+          "libSDL2-2.0.so.0 => /lib/x86_64-linux-gnu/libSDL2-2.0.so.0 (0x00007f9e6d8b4000)"
+        ]
+      },
+      "ffmpeg_filters": {
+        "items": [
+          "1"
+        ]
+      }
+    },
+    "tail": "b/x86_64-linux-gnu/libtheoraenc.so.1.2.0\n#LIB ffmpeg 220464 libtinfo6 /usr/lib/x86_64-linux-gnu/libtinfo.so.6.5\n#LIB ffmpeg 137128 libtwolame0 /usr/lib/x86_64-linux-gnu/libtwolame.so.0.0.0\n#LIB ffmpeg 280936 libudev1 /usr/lib/x86_64-linux-gnu/libudev.so.1.7.10\n#LIB ffmpeg 38824 libudfread0 /usr/lib/x86_64-linux-gnu/libudfread.so.0.1.0\n#LIB ffmpeg 133192 libunibreak6 /usr/lib/x86_64-linux-gnu/libunibreak.so.6.0.1\n#LIB ffmpeg 1996840 libunistring5 /usr/lib/x86_64-linux-gnu/libunistring.so.5.2.0\n#LIB ffmpeg 129040 libusb-1.0-0 /usr/lib/x86_64-linux-gnu/libusb-1.0.so.0.5.0\n#LIB ffmpeg 14248 libva-drm2 /usr/lib/x86_64-linux-gnu/libva-drm.so.2.2200.0\n#LIB ffmpeg 26656 libva-x11-2 /usr/lib/x86_64-linux-gnu/libva-x11.so.2.2200.0\n#LIB ffmpeg 223232 libva2 /usr/lib/x86_64-linux-gnu/libva.so.2.2200.0\n#LIB ffmpeg 18440 libvdpau1 /usr/lib/x86_64-linux-gnu/libvdpau.so.1.0.0\n#LIB ffmpeg 84976 libvidstab1.1 /usr/lib/x86_64-linux-gnu/libvidstab.so.1.1\n#LIB ffmpeg 186280 libvorbis0a /usr/lib/x86_64-linux-gnu/libvorbis.so.0.4.9\n#LIB ffmpeg 694248 libvorbisenc2 /usr/lib/x86_64-linux-gnu/libvorbisenc.so.2.0.12\n#LIB ffmpeg 38752 libvorbisfile3 /usr/lib/x86_64-linux-gnu/libvorbisfile.so.3.3.8\n#LIB ffmpeg 400848 libvpl2 /usr/lib/x86_64-linux-gnu/libvpl.so.2.14\n#LIB ffmpeg 3590216 libvpx9 /usr/lib/x86_64-linux-gnu/libvpx.so.9.1.0\n#LIB ffmpeg 535024 libvulkan1 /usr/lib/x86_64-linux-gnu/libvulkan.so.1.4.309\n#LIB ffmpeg 77192 libwayland-client0 /usr/lib/x86_64-linux-gnu/libwayland-client.so.0.23.1\n#LIB ffmpeg 35648 libwayland-cursor0 /usr/lib/x86_64-linux-gnu/libwayland-cursor.so.0.23.1\n#LIB ffmpeg 14192 libwayland-egl1 /usr/lib/x86_64-linux-gnu/libwayland-egl.so.1.23.1\n#LIB ffmpeg 527000 libwebp7 /usr/lib/x86_64-linux-gnu/libwebp.so.7.1.10\n#LIB ffmpeg 55592 libwebpmux3 /usr/lib/x86_64-linux-gnu/libwebpmux.so.3.1.1\n#LIB ffmpeg 1941624 libx264-164 /usr/lib/x86_64-linux-gnu/libx264.so.164\n#LIB ffmpeg 16888736 libx265-215 /usr/lib/x86_64-linux-gnu/libx265.so.215\n#LIB ffmpeg 22600 libxcb-dri3-0 /usr/lib/x86_64-linux-gnu/libxcb-dri3.so.0.1.0\n#LIB ffmpeg 59656 libxcb-render0 /usr/lib/x86_64-linux-gnu/libxcb-render.so.0.0.0\n#LIB ffmpeg 14376 libxcb-shape0 /usr/lib/x86_64-linux-gnu/libxcb-shape.so.0.0.0\n#LIB ffmpeg 14392 libxcb-shm0 /usr/lib/x86_64-linux-gnu/libxcb-shm.so.0.0.0\n#LIB ffmpeg 34856 libxcb-xfixes0 /usr/lib/x86_64-linux-gnu/libxcb-xfixes.so.0.0.0\n#LIB ffmpeg 170936 libxcb1 /usr/lib/x86_64-linux-gnu/libxcb.so.1.1.0\n#LIB ffmpeg 301760 libxkbcommon0 /usr/lib/x86_64-linux-gnu/libxkbcommon.so.0.0.0\n#LIB ffmpeg 1799256 libxml2 /usr/lib/x86_64-linux-gnu/libxml2.so.2.9.14\n#LIB ffmpeg 711680 libxvidcore4 /usr/lib/x86_64-linux-gnu/libxvidcore.so.4.3\n#LIB ffmpeg 125376 zlib1g /usr/lib/x86_64-linux-gnu/libz.so.1.3.1\n#LIB ffmpeg 879416 libzimg2 /usr/lib/x86_64-linux-gnu/libzimg.so.2.0.0\n#LIB ffmpeg 55928 libzix-0-0 /usr/lib/x86_64-linux-gnu/libzix-0.so.0.6.2\n#LIB ffmpeg 811080 libzmq5 /usr/lib/x86_64-linux-gnu/libzmq.so.5.2.5\n#LIB ffmpeg 825336 libzstd1 /usr/lib/x86_64-linux-gnu/libzstd.so.1.5.7\n#LIB ffmpeg 597400 libzvbi0t64 /usr/lib/x86_64-linux-gnu/libzvbi.so.0.13.2\n#LIB ffmpeg 551112 libpulse0 /usr/lib/x86_64-linux-gnu/pulseaudio/libpulsecommon-17.0.so\n#CHECK ffmpeg_libs ok 227929440 bytes in 211 libs\n#LIB ihd 225672 libc6 /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2\n#LIB ihd 1995216 libc6 /usr/lib/x86_64-linux-gnu/libc.so.6\n#LIB ihd 182856 libgcc-s1 /usr/lib/x86_64-linux-gnu/libgcc_s.so.1\n#LIB ihd 861520 libigdgmm12 /usr/lib/x86_64-linux-gnu/libigdgmm.so.12.7.0\n#LIB ihd 977112 libc6 /usr/lib/x86_64-linux-gnu/libm.so.6\n#LIB ihd 2497768 libstdc++6 /usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33\n#CHECK ihd_libs ok 6740144 bytes in 6 libs\n#CHECK chromium_headed ok alive-on-Xvfb\n<stdin>:4: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.\n#CHECK chromium_cjk_render ok 800x300 ink=3893\n#CHECK x11vnc ok x11vnc: 0.9.17 lastmod: 2025-04-11\n#CHECK novnc ok 11\n#LIST ffmpeg_filters 563 1\n"
+  },
+  "incremental": {
+    "edited": "javsp_web/server.py",
+    "build_seconds": 7.0,
+    "added_layers": [
+      "sha256:cbf2e5363e4fbd4beae1732ad2e80a1e903e3495a97e5d350a88e824989b29c3",
+      "sha256:a2f6f84b4fc2ef17a1a753d5d54c94fdf38fac1fb84a87593860ddd1c4cd3fb8",
+      "sha256:538ec828718d69ad4bec3a511095f258b477506ff065291d4ed750b914deb74d",
+      "sha256:fabaee607b45cb26fcc513f5fa5709de51bf96ab9ba922f0750bd0f5571e43da",
+      "sha256:35ec1896adf56b8c78d0f8f79fbef6cca6e9d4bf09d7ff02b5312e725845aafd",
+      "sha256:c757038ab410f4112a6eefda9913cd1cf5c7a4171475038f2e54612fd27f6f03",
+      "sha256:133b7cb8a0614b0620fa832cc9baff487a038eee95db0c59a15bf3bfd7f48f16",
+      "sha256:ddc0debf399500ea51bd8d5f31c60c1999eec4971ee30dde1ae410095a4b3df6"
+    ],
+    "shared_layer_count": 13,
+    "store_delta_bytes": 39,
+    "new_layer_compressed_bytes": 513503,
+    "new_layer_count": 8
+  },
+  "verification": {
+    "required_failed": [],
+    "checks_passed": 31,
+    "checks_total": 32
+  }
+}

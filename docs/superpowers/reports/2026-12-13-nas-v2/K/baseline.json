@@ -1,0 +1,32 @@
+{
+  "route": "K",
+  "kind": "crawler-resolution-duplicate-work",
+  "captured_at": "2026-12-13",
+  "baseline_commit": "a39484325a7ad2dd65b9e63481904b411d3de157",
+  "environment": {
+    "os": "Windows 10.0.26300",
+    "python": "3.12.10",
+    "command": "python tests/bench_crawler_resolution.py --conflicts 8 --tasks 3 --json"
+  },
+  "unit": "one task snapshot = ensure_same_name_decisions + source_choice_map",
+  "scenario": {
+    "conflicts": 8,
+    "unique_files": 16,
+    "synthetic_sources": "byte-identical copies of vendor/JavSP/javsp/web/avsox.py plus a custom comment"
+  },
+  "result": {
+    "cached_resolution_available": false,
+    "rows": [
+      {"task": 0, "cold": true, "choices": 8, "hash_reads": 32, "copy_scans": 32, "unique_files": 16, "duplicate_hashes": 16, "ms": 693.49},
+      {"task": 1, "cold": false, "choices": 8, "hash_reads": 32, "copy_scans": 32, "unique_files": 16, "duplicate_hashes": 16, "ms": 109.37},
+      {"task": 2, "cold": false, "choices": 8, "hash_reads": 32, "copy_scans": 32, "unique_files": 16, "duplicate_hashes": 16, "ms": 97.83}
+    ]
+  },
+  "counter_semantics": "At a3948432 the benchmark counted file_sha256 calls (one full read each) and _copy_capable calls (one full text read each). 32+32 = 64 full file reads per task for 16 unique files.",
+  "notes": [
+    "Each same-name file is hashed and AST-scanned four times per task: twice in ensure_same_name_decisions and twice again in source_choice_map.",
+    "A second task repeats the same full work because no version result is shared.",
+    "The benchmark uses disposable files; it does not read user settings or the real custom-crawler directory.",
+    "The benchmark script itself was added later (c2bec1a2); these numbers are that script run against the a3948432 code path."
+  ]
+}

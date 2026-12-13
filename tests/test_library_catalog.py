@@ -562,7 +562,8 @@ class GfriendsTests(unittest.TestCase):
         films = [{'id':'f1','progress':{'metadata':{'actress':['Zelda']}}}]
         catalog = {'a':{'id':'a','name':'Alice','source':'gfriends'},
                    'z':{'id':'z','name':'Zelda','source':'gfriends'}}
-        with patch.object(library, '_collection', return_value=(films, {}, [])), \
+        entry = library._Collection(films, [], (None,))
+        with patch.object(library, '_collection_entry', return_value=(entry, {})), \
              patch('javsp_web.library.avatar_directory', return_value=catalog, create=True):
             first = library.overview_groups('actress', 0, 1, '', [], actress_scope='all')
             second = library.overview_groups('actress', 1, 1, '', [], actress_scope='all')
@@ -578,7 +579,8 @@ class GfriendsTests(unittest.TestCase):
 
     def test_actress_directory_works_without_films_and_searches_before_paging(self):
         catalog = {name:{'id':name,'name':name,'source':'gfriends'} for name in ['Alice','Bea']}
-        with patch.object(library, '_collection', return_value=([], {}, [])), \
+        entry = library._Collection([], [], ())
+        with patch.object(library, '_collection_entry', return_value=(entry, {})), \
              patch('javsp_web.library.avatar_directory', return_value=catalog, create=True):
             result = library.overview_groups('actress', 0, 1, 'bea', [], actress_scope='all')
         self.assertEqual(result['total'], 1)

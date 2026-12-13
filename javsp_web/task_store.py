@@ -224,6 +224,19 @@ def connection():
                     _touch_library(db)
                 if not db.execute("SELECT 1 FROM task_store_meta WHERE key=?", (_ADDED_META,)).fetchone():
                     migrate_film_added(db)
+                # Route D covering indexes. ``selection`` only needs five scalars, and
+                # active reads are a few rows in a large archive: the first index keeps
+                # the default selection scan off the multi-KB summaries, the partial
+                # index finds image-retry rows without scanning every payload.
+                # Both are additive and reversible with DROP INDEX.
+                db.execute('''CREATE INDEX IF NOT EXISTS tasks_selection ON tasks(
+                    created_at DESC, id, status,
+                    json_extract(summary,'$.task_type'),
+                    coalesce(json_extract(summary,'$.image_retry_running'),0),
+                    coalesce(json_extract(summary,'$.google_cover_search_running'),0))''')
+                db.execute('''CREATE INDEX IF NOT EXISTS tasks_active_flags ON tasks(id)
+                    WHERE coalesce(json_extract(summary,'$.image_retry_running'),0)=1
+                    OR coalesce(json_extract(summary,'$.google_cover_search_running'),0)=1''')
                 if not db.execute("SELECT 1 FROM task_store_meta WHERE key='sources_migrated'").fetchone():
                     from .storage import list_auto_scrape_schedules, load_auto_scrape_history
                     sources = {str(task_id): 'schedule' for schedule in list_auto_scrape_schedules()
@@ -311,8 +324,12 @@ def delete_selected(ids, active_ids=()):
         return {'deleted_ids': [], 'skipped': [], 'config_paths': {}}
     active = {str(task_id) for task_id in active_ids}
     with connection() as db:
-        rows = db.execute('SELECT id,status,payload FROM tasks WHERE id IN (SELECT value FROM json_each(?))',
-                          (_dump(ids),)).fetchall()
+        # Selection writes the same task_type and retry flags into summary and payload.
+        # Read the smaller summary projection here; the DELETE below still revalidates
+        # every guard against the payload, which is the authoritative write boundary.
+        rows = db.execute("""SELECT id,status,
+            json_extract(summary,'$.task_type','$.image_retry_running','$.google_cover_search_running') AS flags
+            FROM tasks WHERE id IN (SELECT value FROM json_each(?))""", (_dump(ids),)).fetchall()
         found = {row['id']: row for row in rows}
         eligible, skipped = [], []
         for task_id in ids:
@@ -326,11 +343,12 @@ def delete_selected(ids, active_ids=()):
             if task_id in active:
                 skipped.append({'id': task_id, 'reason': '任务进程仍在退出，请稍后再清除'})
                 continue
-            payload = json.loads(row['payload'])
-            if payload.get('image_retry_running') or payload.get('google_cover_search_running'):
+            task_type, image_retry_running, google_cover_search_running = json.loads(
+                row['flags'] or '[null,null,null]')
+            if image_retry_running or google_cover_search_running:
                 skipped.append({'id': task_id, 'reason': '正在补图或搜索封面，不能清除'})
                 continue
-            if str(payload.get('task_type') or '') == 'media':
+            if str(task_type or '') == 'media':
                 skipped.append({'id': task_id, 'reason': '影片库记录需在影片页维护，不随工作台清除'})
                 continue
             if row['status'] not in ('succeeded', 'failed', 'cancelled'):
@@ -343,6 +361,7 @@ def delete_selected(ids, active_ids=()):
                 AND status IN ('succeeded','failed','cancelled')
                 AND NOT coalesce(json_extract(payload,'$.image_retry_running'),0)
                 AND NOT coalesce(json_extract(payload,'$.google_cover_search_running'),0)
+                AND coalesce(json_extract(payload,'$.task_type'),'')<>'media'
                 RETURNING id, json_extract(payload,'$.config_path')''', (_dump(eligible),)).fetchall()
             deleted = [row['id'] for row in rows]
             configs = {row['id']: row[1] for row in rows if row[1]}

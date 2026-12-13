@@ -14,7 +14,7 @@ import unicodedata
 from urllib.parse import quote
 
 from . import media_index
-from .image_search_catalog import film_by_id, films
+from .image_search_catalog import film_by_id, films, films_by_ids
 from .image_search_features import Features, InvalidImage, MAX_UPLOAD, MODEL, open_image
 from .timeutils import local_now
 
@@ -35,6 +35,50 @@ _SCHEMA = '''
 
 class ScanStopped(Exception):
     pass
+
+
+# Encoded thumbnails are pure functions of the indexed image bytes, so only a
+# proven-identical source may reuse one. Sixteen MiB keeps a warm page cheap.
+_THUMBNAIL_LIMIT = 64
+_THUMBNAIL_BYTES = 16 * 1024 * 1024
+_thumbnail_lock = threading.Lock()
+_thumbnail_cache: "collections.OrderedDict[tuple, bytes]" = collections.OrderedDict()
+_thumbnail_inflight: dict = {}
+_thumbnail_total = 0
+
+
+def _shared_thumbnail(key, produce):
+    """Run one generation per thumbnail key; concurrent callers wait for its bytes."""
+    while True:
+        with _thumbnail_lock:
+            cached = _thumbnail_cache.get(key)
+            if cached is not None:
+                _thumbnail_cache.move_to_end(key)
+                return cached
+            event = _thumbnail_inflight.get(key)
+            if event is None:
+                event = _thumbnail_inflight[key] = threading.Event()
+                break
+        event.wait()
+    content = None
+    try:
+        content = produce()
+        return content
+    finally:
+        with _thumbnail_lock:
+            _thumbnail_inflight.pop(key, None)
+            if content is not None:
+                _remember_thumbnail(key, content)
+            event.set()
+
+
+def _remember_thumbnail(key, content):
+    global _thumbnail_total
+    _thumbnail_cache[key] = content
+    _thumbnail_total += len(content)
+    while len(_thumbnail_cache) > _THUMBNAIL_LIMIT or _thumbnail_total > _THUMBNAIL_BYTES:
+        _, dropped = _thumbnail_cache.popitem(last=False)
+        _thumbnail_total -= len(dropped)
 
 
 def file_stamp(path):
@@ -200,9 +244,12 @@ class ImageIndex:
         db.executescript('''CREATE TEMP TABLE seen(id TEXT PRIMARY KEY);
             CREATE TEMP TABLE changed AS SELECT * FROM images WHERE 0;
             CREATE TEMP TABLE bindings AS SELECT * FROM video_bindings WHERE 0;''')
+        bound = collections.defaultdict(set)
+        for film_id, digest in db.execute('SELECT film_id,digest FROM video_bindings'):
+            bound[film_id].add(digest)
         for film in films():
             started = time.thread_time()
-            known = {row[0] for row in db.execute('SELECT digest FROM video_bindings WHERE film_id=?', (film.id,))}
+            known = bound.get(film.id, ())
             previous = {} if rebuild else {row['id']: row for row in db.execute(
                 'SELECT id,stamp,revision,video,video_hash FROM images WHERE film_id=?', (film.id,))}
             seen = set()
@@ -255,27 +302,42 @@ class ImageIndex:
             self.images, self.films = count, film_count
             self.detail = None
 
-    def _validated(self, row, film, *, need_content=False, checks=None):
-        if not film or row['revision'] != film.revision:
-            return None
-        path, video = Path(row['path']), Path(row['video'])
-        if video not in film.videos:
-            return None
+    def _content(self, row):
+        """The indexed image bytes, or None once the file changed. Content is never reused."""
         try:
-            file_stamp(video)
-            checks = checks or _Checks()
-            if checks.fingerprint(video) != row['video_hash'] or checks.artwork(film, video).get(path) != row['kind']:
-                return None
-            content = read_picture(path, row['stamp'])
+            content = read_picture(Path(row['path']), row['stamp'])
             if hashlib.sha256(content).digest() == row['digest']:
-                return content if need_content else True
+                return content
         except OSError:
             return None
+        self._invalidate(row)
+        return None
+
+    def _invalidate(self, row):
         with self.condition:
             self.dirty.add(row['id'])
             self.pending = True
             self.condition.notify_all()
-        return None
+
+    def _mapped(self, row, film, *, checks=None):
+        """Whether the catalog still attributes these bytes to this film and kind."""
+        if not film or row['revision'] != film.revision:
+            return False
+        video = Path(row['video'])
+        if video not in film.videos:
+            return False
+        try:
+            file_stamp(video)
+            checks = checks or _Checks()
+            return (checks.fingerprint(video) == row['video_hash']
+                    and checks.artwork(film, video).get(Path(row['path'])) == row['kind'])
+        except OSError:
+            return False
+
+    def _validated(self, row, film, *, checks=None):
+        if self._content(row) is None:
+            return None
+        return True if self._mapped(row, film, checks=checks) else None
 
     def search(self, content, mime):
         features = Features.extract(content, mime)
@@ -290,16 +352,14 @@ class ImageIndex:
                 ) ranked JOIN images USING(id) ORDER BY score DESC,id''',
                               (features.ratio - .14, features.ratio + .14, features.digest, _CANDIDATES)).fetchall()
         groups = {}
-        checked = {}
         matched = set()
         checks = _Checks()
+        checked = films_by_ids({row['film_id'] for row in rows})
         for row in rows:
             film_id = row['film_id']
             if film_id in matched:
                 continue
-            if film_id not in checked:
-                checked[film_id] = film_by_id(film_id)
-            film = checked[film_id]
+            film = checked.get(film_id)
             if not film:
                 continue
             code = _normalized_code(film.code)
@@ -328,9 +388,15 @@ class ImageIndex:
     def thumbnail(self, image_id):
         with closing(self._connect()) as db:
             row = db.execute('SELECT * FROM images WHERE id=?', (image_id,)).fetchone()
-        content = self._validated(row, film_by_id(row['film_id']), need_content=True, checks=_Checks()) if row else None
-        if content is None:
+        if row is None:
             return None
+        content = self._content(row)
+        if content is None or not self._mapped(row, film_by_id(row['film_id']), checks=_Checks()):
+            return None
+        return _shared_thumbnail((row['id'], row['digest'], row['stamp']), lambda: self._encode_thumbnail(content))
+
+    @staticmethod
+    def _encode_thumbnail(content):
         with open_image(content) as image:
             image.thumbnail((320, 320))
             out = BytesIO()

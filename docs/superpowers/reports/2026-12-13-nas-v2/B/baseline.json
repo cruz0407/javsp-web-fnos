@@ -1,0 +1,489 @@
+{
+  "label": "baseline",
+  "commit": "a39484325a7ad2dd65b9e63481904b411d3de157",
+  "python": "3.12.10",
+  "method": "warm cache-hit requests; 30 iterations after 3 warmups; every p95/p50 is the median of 3 interleaved baseline/candidate runs",
+  "303": {
+    "films": 303,
+    "cold_build_ms": 283.72,
+    "requests": {
+      "page_head": {
+        "p50_ms": 14.02,
+        "p95_ms": 21.17,
+        "max_ms": 29.82,
+        "iterations": 30,
+        "payload_bytes": 27660,
+        "etag_hash_ms": 0.03,
+        "etag": "84c52d35c98\"",
+        "work": {
+          "paths_judged": 308,
+          "stats": 308,
+          "sql_connections": 1,
+          "queries": 4
+        },
+        "total": 303,
+        "p95_runs": [
+          20.89,
+          24.0,
+          21.17
+        ]
+      },
+      "page_middle": {
+        "p50_ms": 12.68,
+        "p95_ms": 15.86,
+        "max_ms": 17.48,
+        "iterations": 30,
+        "payload_bytes": 27662,
+        "etag_hash_ms": 0.03,
+        "etag": "af65f7a9fdf\"",
+        "work": {
+          "paths_judged": 308,
+          "stats": 308,
+          "sql_connections": 1,
+          "queries": 4
+        },
+        "p95_runs": [
+          15.86,
+          14.54,
+          22.29
+        ]
+      },
+      "page_search": {
+        "p50_ms": 14.21,
+        "p95_ms": 18.41,
+        "max_ms": 21.12,
+        "iterations": 30,
+        "payload_bytes": 1369,
+        "etag_hash_ms": 0.14,
+        "etag": "5b1e4a4d55d\"",
+        "work": {
+          "paths_judged": 308,
+          "stats": 308,
+          "sql_connections": 1,
+          "queries": 4
+        },
+        "p95_runs": [
+          18.41,
+          17.02,
+          24.16
+        ]
+      },
+      "page_group": {
+        "p50_ms": 13.75,
+        "p95_ms": 20.17,
+        "max_ms": 23.53,
+        "iterations": 30,
+        "payload_bytes": 27660,
+        "etag_hash_ms": 0.03,
+        "etag": "84c52d35c98\"",
+        "work": {
+          "paths_judged": 308,
+          "stats": 308,
+          "sql_connections": 1,
+          "queries": 4
+        },
+        "p95_runs": [
+          20.17,
+          16.82,
+          26.23
+        ]
+      },
+      "groups_all": {
+        "p50_ms": 9.45,
+        "p95_ms": 12.0,
+        "max_ms": 12.09,
+        "iterations": 30,
+        "payload_bytes": 153,
+        "etag_hash_ms": 0.02,
+        "etag": "893dfcb7fcb\"",
+        "work": {
+          "paths_judged": 304,
+          "stats": 304,
+          "sql_connections": 0,
+          "queries": 0
+        },
+        "p95_runs": [
+          12.0,
+          10.64,
+          17.48
+        ]
+      },
+      "groups_actress": {
+        "p50_ms": 19.94,
+        "p95_ms": 23.17,
+        "max_ms": 23.37,
+        "iterations": 30,
+        "payload_bytes": 1693,
+        "etag_hash_ms": 0.02,
+        "etag": "5b51a83fef4\"",
+        "work": {
+          "paths_judged": 304,
+          "stats": 304,
+          "sql_connections": 0,
+          "queries": 0
+        },
+        "p95_runs": [
+          20.61,
+          23.17,
+          28.55
+        ]
+      },
+      "groups_library": {
+        "p50_ms": 10.17,
+        "p95_ms": 12.46,
+        "max_ms": 13.3,
+        "iterations": 30,
+        "payload_bytes": 218,
+        "etag_hash_ms": 0.05,
+        "etag": "c83d653d968\"",
+        "work": {
+          "paths_judged": 304,
+          "stats": 304,
+          "sql_connections": 0,
+          "queries": 0
+        },
+        "p95_runs": [
+          12.46,
+          10.96,
+          23.18
+        ]
+      }
+    },
+    "cache": {
+      "miss": 1,
+      "build": 1,
+      "hit": 231
+    },
+    "digests": {
+      "page_head": "3971da9708e28481",
+      "page_middle": "08b1eb699a1822cb",
+      "page_search": "e23cddb0ce27b57b",
+      "page_group": "3971da9708e28481",
+      "groups_all": "936e3b2a1d772f67",
+      "groups_actress": "a2ed4e1aa5ab0877",
+      "groups_library": "212a0fcebf8214e4"
+    }
+  },
+  "1000": {
+    "films": 1000,
+    "cold_build_ms": 104.62,
+    "requests": {
+      "page_head": {
+        "p50_ms": 32.51,
+        "p95_ms": 46.01,
+        "max_ms": 51.27,
+        "iterations": 30,
+        "payload_bytes": 27734,
+        "etag_hash_ms": 0.03,
+        "etag": "74b8fe118f8\"",
+        "work": {
+          "paths_judged": 1005,
+          "stats": 1005,
+          "sql_connections": 1,
+          "queries": 4
+        },
+        "total": 1000,
+        "p95_runs": [
+          46.01,
+          38.66,
+          80.69
+        ]
+      },
+      "page_middle": {
+        "p50_ms": 33.47,
+        "p95_ms": 50.46,
+        "max_ms": 60.99,
+        "iterations": 30,
+        "payload_bytes": 27736,
+        "etag_hash_ms": 0.03,
+        "etag": "acff7d7a8e8\"",
+        "work": {
+          "paths_judged": 1005,
+          "stats": 1005,
+          "sql_connections": 1,
+          "queries": 4
+        },
+        "p95_runs": [
+          50.46,
+          32.38,
+          64.7
+        ]
+      },
+      "page_search": {
+        "p50_ms": 33.39,
+        "p95_ms": 38.9,
+        "max_ms": 51.63,
+        "iterations": 30,
+        "payload_bytes": 1373,
+        "etag_hash_ms": 0.02,
+        "etag": "9d02b61cd1a\"",
+        "work": {
+          "paths_judged": 1005,
+          "stats": 1005,
+          "sql_connections": 1,
+          "queries": 4
+        },
+        "p95_runs": [
+          38.9,
+          38.36,
+          91.48
+        ]
+      },
+      "page_group": {
+        "p50_ms": 35.81,
+        "p95_ms": 38.77,
+        "max_ms": 39.3,
+        "iterations": 30,
+        "payload_bytes": 27734,
+        "etag_hash_ms": 0.03,
+        "etag": "74b8fe118f8\"",
+        "work": {
+          "paths_judged": 1005,
+          "stats": 1005,
+          "sql_connections": 1,
+          "queries": 4
+        },
+        "p95_runs": [
+          34.39,
+          38.77,
+          79.71
+        ]
+      },
+      "groups_all": {
+        "p50_ms": 27.29,
+        "p95_ms": 34.85,
+        "max_ms": 40.35,
+        "iterations": 30,
+        "payload_bytes": 155,
+        "etag_hash_ms": 0.29,
+        "etag": "99ecc2cd136\"",
+        "work": {
+          "paths_judged": 1001,
+          "stats": 1001,
+          "sql_connections": 0,
+          "queries": 0
+        },
+        "p95_runs": [
+          33.84,
+          34.85,
+          48.95
+        ]
+      },
+      "groups_actress": {
+        "p50_ms": 46.39,
+        "p95_ms": 69.4,
+        "max_ms": 79.87,
+        "iterations": 30,
+        "payload_bytes": 1695,
+        "etag_hash_ms": 0.02,
+        "etag": "99a6d3254b6\"",
+        "work": {
+          "paths_judged": 1001,
+          "stats": 1001,
+          "sql_connections": 0,
+          "queries": 0
+        },
+        "p95_runs": [
+          69.4,
+          44.32,
+          102.49
+        ]
+      },
+      "groups_library": {
+        "p50_ms": 48.98,
+        "p95_ms": 65.31,
+        "max_ms": 84.03,
+        "iterations": 30,
+        "payload_bytes": 221,
+        "etag_hash_ms": 0.02,
+        "etag": "274b74c8f18\"",
+        "work": {
+          "paths_judged": 1001,
+          "stats": 1001,
+          "sql_connections": 0,
+          "queries": 0
+        },
+        "p95_runs": [
+          65.31,
+          36.82,
+          68.91
+        ]
+      }
+    },
+    "cache": {
+      "miss": 1,
+      "build": 1,
+      "hit": 231
+    },
+    "digests": {
+      "page_head": "fb94a4b0cee969fe",
+      "page_middle": "1ef5713a29e0e352",
+      "page_search": "cd7df3281a077699",
+      "page_group": "fb94a4b0cee969fe",
+      "groups_all": "e5c36b62a2ef1d7b",
+      "groups_actress": "4c90f89670e6b8af",
+      "groups_library": "d4dbb25e038666a7"
+    }
+  },
+  "10000": {
+    "films": 10000,
+    "cold_build_ms": 858.75,
+    "requests": {
+      "page_head": {
+        "p50_ms": 323.58,
+        "p95_ms": 375.58,
+        "max_ms": 395.64,
+        "iterations": 30,
+        "payload_bytes": 27808,
+        "etag_hash_ms": 0.03,
+        "etag": "afc254183cf\"",
+        "work": {
+          "paths_judged": 10005,
+          "stats": 10005,
+          "sql_connections": 1,
+          "queries": 4
+        },
+        "total": 10000,
+        "p95_runs": [
+          375.58,
+          320.77,
+          714.15
+        ]
+      },
+      "page_middle": {
+        "p50_ms": 293.52,
+        "p95_ms": 327.74,
+        "max_ms": 352.4,
+        "iterations": 30,
+        "payload_bytes": 27811,
+        "etag_hash_ms": 0.04,
+        "etag": "78a60c963c1\"",
+        "work": {
+          "paths_judged": 10005,
+          "stats": 10005,
+          "sql_connections": 1,
+          "queries": 4
+        },
+        "p95_runs": [
+          327.74,
+          302.79,
+          523.03
+        ]
+      },
+      "page_search": {
+        "p50_ms": 505.63,
+        "p95_ms": 591.54,
+        "max_ms": 549.86,
+        "iterations": 30,
+        "payload_bytes": 1377,
+        "etag_hash_ms": 0.01,
+        "etag": "57bc273e188\"",
+        "work": {
+          "paths_judged": 10005,
+          "stats": 10005,
+          "sql_connections": 1,
+          "queries": 4
+        },
+        "p95_runs": [
+          418.41,
+          808.15,
+          591.54
+        ]
+      },
+      "page_group": {
+        "p50_ms": 388.45,
+        "p95_ms": 504.09,
+        "max_ms": 504.46,
+        "iterations": 30,
+        "payload_bytes": 27808,
+        "etag_hash_ms": 0.02,
+        "etag": "afc254183cf\"",
+        "work": {
+          "paths_judged": 10005,
+          "stats": 10005,
+          "sql_connections": 1,
+          "queries": 4
+        },
+        "p95_runs": [
+          437.6,
+          504.09,
+          672.53
+        ]
+      },
+      "groups_all": {
+        "p50_ms": 380.13,
+        "p95_ms": 470.54,
+        "max_ms": 510.4,
+        "iterations": 30,
+        "payload_bytes": 157,
+        "etag_hash_ms": 0.02,
+        "etag": "1304b90772c\"",
+        "work": {
+          "paths_judged": 10001,
+          "stats": 10001,
+          "sql_connections": 0,
+          "queries": 0
+        },
+        "p95_runs": [
+          470.54,
+          307.98,
+          638.86
+        ]
+      },
+      "groups_actress": {
+        "p50_ms": 457.28,
+        "p95_ms": 546.14,
+        "max_ms": 634.97,
+        "iterations": 30,
+        "payload_bytes": 1721,
+        "etag_hash_ms": 0.02,
+        "etag": "44c49d00aeb\"",
+        "work": {
+          "paths_judged": 10001,
+          "stats": 10001,
+          "sql_connections": 0,
+          "queries": 0
+        },
+        "p95_runs": [
+          546.14,
+          407.8,
+          647.19
+        ]
+      },
+      "groups_library": {
+        "p50_ms": 550.61,
+        "p95_ms": 672.91,
+        "max_ms": 830.11,
+        "iterations": 30,
+        "payload_bytes": 224,
+        "etag_hash_ms": 0.01,
+        "etag": "e11f9644f9c\"",
+        "work": {
+          "paths_judged": 10001,
+          "stats": 10001,
+          "sql_connections": 0,
+          "queries": 0
+        },
+        "p95_runs": [
+          672.91,
+          454.59,
+          928.76
+        ]
+      }
+    },
+    "cache": {
+      "miss": 1,
+      "build": 1,
+      "hit": 231
+    },
+    "digests": {
+      "page_head": "3df4e157a9da3526",
+      "page_middle": "ab64e937e1ca4d93",
+      "page_search": "6d4ee67d0745405f",
+      "page_group": "3df4e157a9da3526",
+      "groups_all": "8f8c60a8c55a6c34",
+      "groups_actress": "9242aa8e9416a854",
+      "groups_library": "255135fed30b4835"
+    }
+  }
+}

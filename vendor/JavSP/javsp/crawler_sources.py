@@ -111,12 +111,25 @@ def migrate_selection(selection, built_ins, custom, disabled, choices=None):
     return result, sorted(warnings)
 
 
+def _drop_bytecode(path):
+    # A source cache is keyed on the source mtime and size, the same pair a
+    # time-preserving rewrite keeps; reloading must not replay stale bytecode.
+    try:
+        import importlib.util
+
+        Path(importlib.util.cache_from_source(str(path))).unlink()
+    except (OSError, NotImplementedError, ValueError):
+        pass
+
+
 def _file_stamp(path):
+    # mtime and size alone miss a staged file renamed over the target with the
+    # old mtime restored; inode and change time identify that rewrite.
     try:
         info = path.stat()
     except OSError:
         return None
-    return info.st_mtime_ns, info.st_size
+    return (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size)
 
 
 def load_crawler(name, custom_path=None):
@@ -140,6 +153,7 @@ def load_crawler(name, custom_path=None):
         if getattr(module, '__file__', None) != str(custom_path) or getattr(module, '__javsp_stamp__', None) != stamp:
             if module is not None and getattr(module, '__file__', None) == str(custom_path):
                 del sys.modules[name]
+            _drop_bytecode(custom_path)
             spec = importlib.util.spec_from_file_location(name, custom_path)
             module = importlib.util.module_from_spec(spec)
             sys.modules[name] = module

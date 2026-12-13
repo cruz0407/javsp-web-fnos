@@ -25,16 +25,55 @@ def scope_key(task):
     return ('files',paths) if len(paths)>1 else ('path',paths[0] if paths else path_key(task.get('input_directory') or ''))
 
 
-def active_records():
-    from .task_store import connection
+# Fields active callers read. The payload projection avoids decoding whole records,
+# and the two indexes in task_store keep the id lookup independent of the archive size.
+_ACTIVE_FIELDS=('task_type','input_directory','input_files','gap_plan','preset_id','file_organizer.organized_files')
+_ACTIVE_PARTS='json_extract(payload,'+','.join("'$."+field+"'" for field in _ACTIVE_FIELDS)+')'
+
+
+def _reserved_ids():
     from . import tasks
     from .artwork_repair import running_jobs
     with tasks._lock:
-        reserved=list(set(tasks._processes)|tasks._cancelled_tasks|running_jobs)
-        extra=(' OR id IN ('+','.join('?' for _ in reserved)+')') if reserved else ''
-        with connection() as conn:
-            rows=conn.execute("SELECT payload FROM tasks WHERE (status IN ('queued','running') OR json_extract(payload,'$.image_retry_running')=1 OR json_extract(payload,'$.google_cover_search_running')=1)"+extra,reserved).fetchall()
-            return [json.loads(row['payload']) for row in rows]
+        return set(tasks._processes)|tasks._cancelled_tasks|running_jobs
+
+
+def _read_active(reserved, only_ids=False):
+    from .task_store import connection
+    ids=list(dict.fromkeys(str(task_id) for task_id in reserved))
+    clauses=[]
+    if not only_ids:
+        clauses.append("SELECT id FROM tasks WHERE status IN ('queued','running')")
+        clauses.append("""SELECT id FROM tasks WHERE coalesce(json_extract(summary,'$.image_retry_running'),0)=1
+            OR coalesce(json_extract(summary,'$.google_cover_search_running'),0)=1""")
+    if ids:
+        clauses.append('SELECT id FROM tasks WHERE id IN ('+','.join('?' for _ in ids)+')')
+    values={}
+    with connection() as conn:
+        task_ids=[row[0] for row in conn.execute(' UNION '.join(clauses), ids if ids else ())]
+        for start in range(0,len(task_ids),500):
+            chunk=task_ids[start:start+500]
+            for row in conn.execute('SELECT id,status,'+_ACTIVE_PARTS+' AS parts FROM tasks WHERE id IN ('
+                                    +','.join('?' for _ in chunk)+')',chunk):
+                parts=json.loads(row['parts'] or '[]')
+                item={'id':row['id'],'status':row['status'],**dict(zip(_ACTIVE_FIELDS,parts))}
+                organized=item.pop('file_organizer.organized_files',None)
+                item['file_organizer']={'organized_files':organized} if organized else {}
+                values[row['id']]=item
+    return values
+
+
+def active_records():
+    # Snapshot and read in the same order as before, but the database scan is no
+    # longer part of the critical section. Callers that need atomicity (scan and
+    # retry submission) already hold tasks._queue_condition around this call.
+    reserved=_reserved_ids()
+    values=_read_active(reserved)
+    late=_reserved_ids()-reserved
+    if late:
+        # A task that started or began stopping during the read still owns its path.
+        values.update(_read_active(late,only_ids=True))
+    return list(values.values())
 
 
 def filter_active_children(prepared):

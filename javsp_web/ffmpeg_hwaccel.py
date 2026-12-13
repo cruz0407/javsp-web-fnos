@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import glob
+import json
 import logging
 import os
 from pathlib import Path
@@ -58,24 +59,97 @@ _cache_lock = threading.RLock()
 
 
 _probe_cache: dict[str, tuple[float, object]] = {}
+_probe_text: dict[tuple, str] = {}
+_probe_locks: dict[tuple, threading.Lock] = {}
+_probe_slots: dict[tuple, threading.Lock] = {}
+_probe_guard = threading.Lock()
 _STATUS_TTL = 30.0
 _PROBE_TTL = 30.0
+_PROBE_CACHE_LIMIT = 16
+
+# Header fields the preview header and the FC2 stills both need; one FFprobe
+# answer serves both, so the stills path never spawns a second process.
+PROBE_ENTRIES = ('format=filename,size,duration:stream=codec_type,codec_name,width,height,'
+                 'r_frame_rate,avg_frame_rate,duration')
+
+
+class ProbeError(RuntimeError):
+    """FFprobe could not read the file; the message is user-facing."""
+
+
+def probe_text(video: Path, ffprobe: str, *, timeout: float = 20.0) -> str:
+    """FFprobe JSON for one file revision, shared by every caller in this process.
+
+    The preview collage and the FC2 stills both read the same header right after
+    a scrape; a successful answer is reused while the file keeps its size and
+    mtime, and concurrent callers wait for the in-flight process instead of
+    spawning another.  Failures are never cached, so a repaired file is probed
+    again.
+    """
+    try:
+        stat = Path(video).stat()
+    except OSError as exc:
+        raise ProbeError(f'无法读取视频信息：{exc}') from exc
+    key = (str(ffprobe), str(video), stat.st_size, stat.st_mtime_ns)
+    with _probe_guard:
+        cached = _probe_text.get(key)
+        if cached is not None:
+            return cached
+        lock = _probe_locks.setdefault(key, threading.Lock())
+    if not lock.acquire(timeout=max(1.0, float(timeout))):
+        # Our own deadline wins over the shared answer: probe without caching.
+        return _probe_once(video, ffprobe, timeout=timeout)
+    try:
+        with _probe_guard:
+            cached = _probe_text.get(key)
+        if cached is not None:
+            return cached
+        text = _probe_once(video, ffprobe, timeout=timeout)
+        with _probe_guard:
+            while len(_probe_text) >= _PROBE_CACHE_LIMIT:
+                _probe_text.pop(next(iter(_probe_text)))
+            _probe_text[key] = text
+        return text
+    finally:
+        lock.release()
+
+
+def _probe_once(video: Path, ffprobe: str, *, timeout: float) -> str:
+    try:
+        result = _run([ffprobe, '-v', 'error', '-show_entries', PROBE_ENTRIES,
+                       '-of', 'json', str(video)], timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ProbeError(f'无法读取视频信息：{exc}') from exc
+    if result.returncode != 0:
+        detail = result.stderr.decode('utf-8', 'replace').strip().splitlines()
+        raise ProbeError(f'无法读取视频信息：{detail[-1] if detail else "文件不可解码"}')
+    text = result.stdout.decode('utf-8', 'replace') or '{}'
+    try:
+        json.loads(text)
+    except ValueError as exc:
+        raise ProbeError('无法读取视频信息：FFprobe 返回内容无效') from exc
+    return text
 
 
 def _cached_probe(kind: str, binary: str, compute):
-    """Capability/status probes spawn FFmpeg; the health page polls them, so cache briefly."""
+    """Capability/status probes spawn FFmpeg; concurrent callers share one process."""
     key = (kind, binary)
-    now = time.monotonic()
-    with _cache_lock:
+    with _probe_guard:
         hit = _probe_cache.get(key)
-        if hit is not None and hit[0] > now:
+        if hit is not None and hit[0] > time.monotonic():
             return hit[1]
-    value = compute()
-    with _cache_lock:
-        _probe_cache[key] = (now + (_STATUS_TTL if kind == 'status' else _PROBE_TTL), value)
-        while len(_probe_cache) > 8:
-            _probe_cache.pop(next(iter(_probe_cache)))
-    return value
+        lock = _probe_slots.setdefault(key, threading.Lock())
+    with lock:
+        with _probe_guard:
+            hit = _probe_cache.get(key)
+            if hit is not None and hit[0] > time.monotonic():
+                return hit[1]
+        value = compute()
+        with _probe_guard:
+            _probe_cache[key] = (time.monotonic() + (_STATUS_TTL if kind == 'status' else _PROBE_TTL), value)
+            while len(_probe_cache) > 8:
+                _probe_cache.pop(next(iter(_probe_cache)))
+        return value
 
 
 def reset() -> None:
@@ -83,7 +157,11 @@ def reset() -> None:
     global _cached
     with _cache_lock:
         _cached = None
+    with _probe_guard:
         _probe_cache.clear()
+        _probe_text.clear()
+        _probe_locks.clear()
+        _probe_slots.clear()
 
 
 def normalize_mode(value: object) -> str:
@@ -104,6 +182,7 @@ def set_mode(mode: str | None) -> None:
             return
         _mode_override = value
         _cached = None
+    with _probe_guard:
         _probe_cache.clear()
 
 

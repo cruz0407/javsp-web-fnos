@@ -386,7 +386,9 @@ async function verifyFilmStates(browser, live, size, viewport, records) {
     await page.getByRole('button', { name: '生成预览', exact: true }).click();
     await page.getByText('抽帧中 12 / 40', { exact: true }).waitFor();
     assert.equal(counters.posts, 1, `${size}: generate posts once`);
-    assert.ok(counters.status >= 2, `${size}: running status is polled`);
+    // The detail payload now settles "missing", so the job poll starts with the
+    // click instead of a mount-time read; the transition below proves it keeps polling.
+    assert.ok(counters.status >= 1, `${size}: running status is polled`);
     const pendingHeight = await page.locator('.film-preview-stage').evaluate(element => element.getBoundingClientRect().height);
     assert.ok(pendingHeight >= 260, `${size}: generating state keeps the preview card height (${pendingHeight})`);
     await page.locator('.film-preview').scrollIntoViewIfNeeded();

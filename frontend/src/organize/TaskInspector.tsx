@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { ImageOff } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { errorMessage, httpLink, post, request, taskUrl } from '../api';
-import { activeTask, client, useApi, useTask } from '../query';
+import { activeTask, refreshRecords, useApi, useTask } from '../query';
 import type { ArtworkProgress, BatchRetryResult, Decision, Task } from '../types';
 import { Artwork, Button, Facts, Failure, Modal, State, artwork, filmRoute, leaf, list, metadata, stateLabel, taskRoute, title } from '../ui';
 import { FilmStills } from '../features/film/FilmStills';
@@ -20,10 +20,6 @@ const INCREMENTAL_LABELS: Record<string, string> = {
   new: '新影片', copy: '补简介', complete: '已完成', repair: '待补全', preview: '补预览',
   review: '待检查', deferred: '暂缓处理',
 };
-export function refreshRecords() {
-  return client.invalidateQueries({ predicate: query => typeof query.queryKey[0] === 'string' && /^\/api\/tasks\?view=(manual|overview|all)&/.test(query.queryKey[0]) });
-}
-
 function DecisionBody({ item }: { item: Decision }) {
   return <>
     <div className="section-heading"><strong>{item.name || leaf(item.path)}</strong>
