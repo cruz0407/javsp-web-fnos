@@ -1,0 +1,1017 @@
+{
+  "schema": 2,
+  "label": "f549b373e7e54952afaca3d5336487ee6393eb10",
+  "target": "release",
+  "commit": "f549b373e7e54952afaca3d5336487ee6393eb10",
+  "built_at": "2026-12-13T06:47:19Z",
+  "runner": "Linux 7.0.0-1020-azure",
+  "context": {
+    "files": 618,
+    "bytes": 11965374,
+    "top": {
+      "javsp_web/": 9733812,
+      "frontend/": 1009872,
+      "vendor/": 840980,
+      "scripts/": 319057,
+      "extension/": 32276,
+      "(root files)": 29377
+    }
+  },
+  "build": {
+    "first_build_seconds": 107.2,
+    "context_transfer": [
+      "#6 transferring context: 910B done",
+      "#9 transferring context: 12.01MB 0.5s done"
+    ]
+  },
+  "image": {
+    "tag": "javsp-audit:release",
+    "store_bytes": 488945680,
+    "layer_digests": [
+      "sha256:54ae9782e24f4abba5eebc5cc388f983b590abb011b69f20e0e592240bb7a698",
+      "sha256:dc8af65e94dc68431087c659ec8fe872bd0554ddbfd8c82fdab7ce035d778857",
+      "sha256:e1beed03d15a898c7106b87ab2c37ddd392bd1f69b08600b6c886b5b80bc1ae6",
+      "sha256:7283aa26293991a17d79b1cdb1da7786e3242b5caa67439cec6964ee545ff2b8",
+      "sha256:702238346aba3db04dae043320a6c69442cc5ff2bec7351e1b0e9f5e790b8934",
+      "sha256:38421f922faf619fe25d723a86e1a59fc0a6acf5c3a8331edc1eb4fcd7e0f941",
+      "sha256:061e97c93dafa9a500a72d99dabc4489ac7d8446fb90145a762ebc42277e36b9",
+      "sha256:69a103584a66b2c9905533842ad8c6136abc7257381be13785d5b54e2a39aef9",
+      "sha256:f3c3ed43707285d43391f388c7093c1d605cde5e7d26b891f368a808c772e163",
+      "sha256:ab71f912ca5952b1095a85dc34dcdd50df95ead84527bc51c94f77cb6cd8ff6e",
+      "sha256:a6141591228a1fa27e6497822a4b933793269e07d6f96a94af652c04560de978",
+      "sha256:3f45c1865240f1d5f22551af2dc4690b337046d3dec5fdd8a173482d05da4473",
+      "sha256:0674bc3b2ee61018deb11746d8d9438a368bac99124a2f0fce941402151f7c93",
+      "sha256:f4f4de5ad98f9e27a8463fb988723c8d1bb5d7c67b07dff5a7ba0efa53b5a4fe",
+      "sha256:221ee34a87716962adacdb31e136267ac6d5e195c79904cfa014972b27fca3a7",
+      "sha256:14d2ede43368514b8457e861b8b02b7d830792516c83f03dd3e2a3bb1e2fd1b8",
+      "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef",
+      "sha256:cbb4ea0aed4600b973149204f8a7f6d58da01bc50760ed15ba686c97a02ca2c7",
+      "sha256:a9814ad184329abf8db9a84a79d3190a91cd6fea700903e521124384e2de9879",
+      "sha256:6fd9033ae557fc3082473489d68a1514a109933c3ae4115e6089395b7e2d27b6",
+      "sha256:794151dd69e73ba3721664b18f8a0355d040a524c3ca934a5f5cb70e4a5707ad"
+    ],
+    "layer_count": 21,
+    "labels": {},
+    "env": [
+      "PATH=/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      "LANG=C.UTF-8",
+      "GPG_KEY=7169605F62C751356D054A26A821E680E5FA6305",
+      "PYTHON_VERSION=3.12.16",
+      "PYTHON_SHA256=b5796915dc45ff745cfb4e990a7e7c93d6f546328a102ce31448d69ebc37575c",
+      "PYTHONUNBUFFERED=1",
+      "PYTHONDONTWRITEBYTECODE=1",
+      "JAVSP_WEB_HOST=0.0.0.0",
+      "JAVSP_WEB_PORT=8090",
+      "JAVSP_WEB_DOCKER=1",
+      "JAVSP_WEB_TIMEZONE=Asia/Shanghai",
+      "TZ=Asia/Shanghai",
+      "REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt",
+      "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",
+      "JAVSP_WEB_RELEASE_LABEL=audit",
+      "JAVSP_WEB_RELEASE_COMMIT=f549b373e7e54952afaca3d5336487ee6393eb10"
+    ],
+    "cmd": [
+      "/app/docker-entrypoint.sh"
+    ],
+    "entrypoint": null,
+    "exposed_ports": {
+      "8090/tcp": {},
+      "8091/tcp": {}
+    },
+    "volumes": {
+      "/app/data": {},
+      "/video": {}
+    }
+  },
+  "history_newest_first": [
+    {
+      "size": "0B",
+      "created_by": "CMD [\"/app/docker-entrypoint.sh\"]"
+    },
+    {
+      "size": "0B",
+      "created_by": "VOLUME [/app/data /video]"
+    },
+    {
+      "size": "0B",
+      "created_by": "EXPOSE 8090/tcp 8091/tcp"
+    },
+    {
+      "size": "12.3kB",
+      "created_by": "RUN |3 JAVSP_WEB_BROWSER=1 JAVSP_WEB_RELEASE_LABEL=audit JAVSP_WEB_RELEASE_COMMIT=f549b373e7e54952afaca3d5336487ee6393eb10 /bin/sh -c mkdir -p /app/data # buildkit"
+    },
+    {
+      "size": "12.3kB",
+      "created_by": "RUN |3 JAVSP_WEB_BROWSER=1 JAVSP_WEB_RELEASE_LABEL=audit JAVSP_WEB_RELEASE_COMMIT=f549b373e7e54952afaca3d5336487ee6393eb10 /bin/sh -c chmod 755 /app/docker-entrypoint.sh # buildkit"
+    },
+    {
+      "size": "41kB",
+      "created_by": "COPY launcher.py README.md Dockerfile docker-entrypoint.sh ./ # buildkit"
+    },
+    {
+      "size": "389kB",
+      "created_by": "COPY scripts ./scripts # buildkit"
+    },
+    {
+      "size": "4.1kB",
+      "created_by": "RUN |3 JAVSP_WEB_BROWSER=1 JAVSP_WEB_RELEASE_LABEL=audit JAVSP_WEB_RELEASE_COMMIT=f549b373e7e54952afaca3d5336487ee6393eb10 /bin/sh -c test -s /app/extension/manifest.json # buildkit"
+    },
+    {
+      "size": "65.5kB",
+      "created_by": "COPY extension ./extension # buildkit"
+    },
+    {
+      "size": "81.9kB",
+      "created_by": "COPY javsp_web/skills ./javsp_web/skills # buildkit"
+    },
+    {
+      "size": "180kB",
+      "created_by": "COPY javsp_web/fnos_bridge ./javsp_web/fnos_bridge # buildkit"
+    },
+    {
+      "size": "1.51MB",
+      "created_by": "COPY javsp_web/*.py ./javsp_web/ # buildkit"
+    },
+    {
+      "size": "872kB",
+      "created_by": "COPY /build/javsp_web/web/assets/next ./javsp_web/web/assets/next # buildkit"
+    },
+    {
+      "size": "8.57MB",
+      "created_by": "COPY javsp_web/web ./javsp_web/web # buildkit"
+    },
+    {
+      "size": "1.04MB",
+      "created_by": "COPY vendor/JavSP ./vendor/JavSP # buildkit"
+    },
+    {
+      "size": "0B",
+      "created_by": "ENV JAVSP_WEB_RELEASE_LABEL=audit JAVSP_WEB_RELEASE_COMMIT=f549b373e7e54952afaca3d5336487ee6393eb10"
+    },
+    {
+      "size": "0B",
+      "created_by": "ARG JAVSP_WEB_RELEASE_COMMIT=f549b373e7e54952afaca3d5336487ee6393eb10"
+    },
+    {
+      "size": "0B",
+      "created_by": "ARG JAVSP_WEB_RELEASE_LABEL=audit"
+    },
+    {
+      "size": "0B",
+      "created_by": "ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
+    },
+    {
+      "size": "124MB",
+      "created_by": "RUN |1 JAVSP_WEB_BROWSER=1 /bin/sh -c pip install --no-cache-dir --no-compile -r requirements.txt     && rm -rf /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/macos               /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/windows               /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/linux-arm64               /usr/local/lib/python3"
+    },
+    {
+      "size": "478MB",
+      "created_by": "RUN |1 JAVSP_WEB_BROWSER=1 /bin/sh -c if [ \"$JAVSP_WEB_BROWSER\" = \"1\" ]; then         apt-get update         && apt-get install -y --no-install-recommends chromium chromium-driver x11vnc xvfb             -o \"Dpkg::Options::=--path-exclude=/usr/share/doc/*\"             -o \"Dpkg::Options::=--path-include=/usr/share/doc/*/copyright\"             -o \"Dpkg::Options::=--path-exclude=/usr/share/man/*\"    "
+    },
+    {
+      "size": "516MB",
+      "created_by": "RUN |1 JAVSP_WEB_BROWSER=1 /bin/sh -c apt-get update     && apt-get install -y --no-install-recommends         ca-certificates ffmpeg fonts-noto-cjk intel-media-va-driver libseccomp2         -o \"Dpkg::Options::=--path-exclude=/usr/share/doc/*\"         -o \"Dpkg::Options::=--path-include=/usr/share/doc/*/copyright\"         -o \"Dpkg::Options::=--path-exclude=/usr/share/man/*\"         -o \"Dpkg::Option"
+    },
+    {
+      "size": "12.3kB",
+      "created_by": "COPY requirements.txt ./ # buildkit"
+    },
+    {
+      "size": "0B",
+      "created_by": "ARG JAVSP_WEB_BROWSER=1"
+    },
+    {
+      "size": "0B",
+      "created_by": "ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 JAVSP_WEB_HOST=0.0.0.0 JAVSP_WEB_PORT=8090 JAVSP_WEB_DOCKER=1 JAVSP_WEB_TIMEZONE=Asia/Shanghai TZ=Asia/Shanghai"
+    },
+    {
+      "size": "8.19kB",
+      "created_by": "WORKDIR /app"
+    },
+    {
+      "size": "0B",
+      "created_by": "CMD [\"python3\"]"
+    },
+    {
+      "size": "16.4kB",
+      "created_by": "RUN /bin/sh -c set -eux;  for src in idle3 pip3 pydoc3 python3 python3-config; do   dst=\"$(echo \"$src\" | tr -d 3)\";   [ -s \"/usr/local/bin/$src\" ];   [ ! -e \"/usr/local/bin/$dst\" ];   ln -svT \"$src\" \"/usr/local/bin/$dst\";  done # buildkit"
+    },
+    {
+      "size": "41.4MB",
+      "created_by": "RUN /bin/sh -c set -eux;   savedAptMark=\"$(apt-mark showmanual)\";  apt-get update;  apt-get install -y --no-install-recommends   dpkg-dev   g++   gcc   gnupg   libbluetooth-dev   libbz2-dev   libc6-dev   libdb-dev   libffi-dev   libgdbm-dev   liblzma-dev   libncursesw5-dev   libreadline-dev   libsqlite3-dev   libssl-dev   make   tk-dev   uuid-dev   wget   xz-utils   zlib1g-dev  ;   wget -O python."
+    },
+    {
+      "size": "0B",
+      "created_by": "ENV PYTHON_SHA256=b5796915dc45ff745cfb4e990a7e7c93d6f546328a102ce31448d69ebc37575c"
+    },
+    {
+      "size": "0B",
+      "created_by": "ENV PYTHON_VERSION=3.12.16"
+    },
+    {
+      "size": "0B",
+      "created_by": "ENV GPG_KEY=7169605F62C751356D054A26A821E680E5FA6305"
+    },
+    {
+      "size": "4.93MB",
+      "created_by": "RUN /bin/sh -c set -eux;  apt-get update;  apt-get install -y --no-install-recommends   ca-certificates   netbase   tzdata  ;  apt-get dist-clean # buildkit"
+    },
+    {
+      "size": "0B",
+      "created_by": "ENV LANG=C.UTF-8"
+    },
+    {
+      "size": "0B",
+      "created_by": "ENV PATH=/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    },
+    {
+      "size": "87.7MB",
+      "created_by": "# debian.sh --arch 'amd64' out/ 'trixie' '@1795392000'"
+    }
+  ],
+  "sizes": {
+    "store_bytes": 488945680,
+    "compressed_bytes": 488941390,
+    "installed_bytes": 1206802882
+  },
+  "oci": {
+    "manifest_layers": 21,
+    "compressed_total": 488941390,
+    "config_bytes": 14238,
+    "layers": [
+      {
+        "digest": "sha256:40748add9f4f6f944f334cbfc286590d6e93f60fb06f6ee7ffa1b894080ad861",
+        "compressed_bytes": 29842182,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "# debian.sh --arch 'amd64' out/ 'trixie' '@1795392000'"
+      },
+      {
+        "digest": "sha256:30cf67d7101c07c55eef20970bc403fbde5f8600c2c4c38b4881a2da4fffb0b6",
+        "compressed_bytes": 1290225,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "RUN /bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tca-certificates \t\tnetbase \t\ttzdata \t; \tapt-get dist-clean # buildkit"
+      },
+      {
+        "digest": "sha256:e3e428093f5e80791498526d73a46eabf0e69575dc10897cf47aa99120e41712",
+        "compressed_bytes": 12122319,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "RUN /bin/sh -c set -eux; \t\tsavedAptMark=\"$(apt-mark showmanual)\"; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tdpkg-dev \t\tg++ \t\tgcc \t\tgnupg \t\tlibbluetooth-dev \t\tlibbz2-dev \t\tlibc6-dev \t\tlibdb-dev \t\tlibffi-dev \t\tlibgdbm-dev \t\tliblzma-dev \t\tlibncursesw5-dev \t\tlibreadline-dev \t\tlibsqlite3-dev \t\tlibssl-dev \t\tmake \t\ttk-dev \t\tuuid-dev \t\twget \t\txz-utils \t\tzlib1g-dev \t; \t\twget -O python."
+      },
+      {
+        "digest": "sha256:286d8c291daa64125703b22c3d009462bcae0b630eaa16ad5b934502c4917233",
+        "compressed_bytes": 248,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "RUN /bin/sh -c set -eux; \tfor src in idle3 pip3 pydoc3 python3 python3-config; do \t\tdst=\"$(echo \"$src\" | tr -d 3)\"; \t\t[ -s \"/usr/local/bin/$src\" ]; \t\t[ ! -e \"/usr/local/bin/$dst\" ]; \t\tln -svT \"$src\" \"/usr/local/bin/$dst\"; \tdone # buildkit"
+      },
+      {
+        "digest": "sha256:8fe7f512811f34da768b449ad7177352d6a5593b6fa58f77e5ce64f667497b75",
+        "compressed_bytes": 93,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "WORKDIR /app"
+      },
+      {
+        "digest": "sha256:190d75e4443e4bc33a574997adb15c6ac5bbdad5faf7c97b24f343cadfcae4eb",
+        "compressed_bytes": 508,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "COPY requirements.txt ./ # buildkit"
+      },
+      {
+        "digest": "sha256:7d3fdd42ad7b72ecf038ffb8865ba2cbc49a3ce6740211b0699df5c8c25e2e96",
+        "compressed_bytes": 208322206,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "RUN |1 JAVSP_WEB_BROWSER=1 /bin/sh -c apt-get update     && apt-get install -y --no-install-recommends         ca-certificates ffmpeg fonts-noto-cjk intel-media-va-driver libseccomp2         -o \"Dpkg::Options::=--path-exclude=/usr/share/doc/*\"         -o \"Dpkg::Options::=--path-include=/usr/share/doc/*/copyright\"         -o \"Dpkg::Options::=--path-exclude=/usr/share/man/*\"         -o \"Dpkg::Option"
+      },
+      {
+        "digest": "sha256:25f0bc4b80d66a44d4c963ba046520fe5d58459479159a9fd10565fe9a242dcd",
+        "compressed_bytes": 199125565,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "RUN |1 JAVSP_WEB_BROWSER=1 /bin/sh -c if [ \"$JAVSP_WEB_BROWSER\" = \"1\" ]; then         apt-get update         && apt-get install -y --no-install-recommends chromium chromium-driver x11vnc xvfb             -o \"Dpkg::Options::=--path-exclude=/usr/share/doc/*\"             -o \"Dpkg::Options::=--path-include=/usr/share/doc/*/copyright\"             -o \"Dpkg::Options::=--path-exclude=/usr/share/man/*\"    "
+      },
+      {
+        "digest": "sha256:3fd0f6da82d8fded0cd83c2e67b99c152a474a83d443769db1f28c2c1ef9d187",
+        "compressed_bytes": 35308446,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "RUN |1 JAVSP_WEB_BROWSER=1 /bin/sh -c pip install --no-cache-dir --no-compile -r requirements.txt     && rm -rf /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/macos               /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/windows               /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/linux-arm64               /usr/local/lib/python3"
+      },
+      {
+        "digest": "sha256:719acc175830ac7f7a69a24b8745784623766a598a1b538411b16bdbdd499d8d",
+        "compressed_bytes": 230594,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "COPY vendor/JavSP ./vendor/JavSP # buildkit"
+      },
+      {
+        "digest": "sha256:4547aef24f4293707856c031ea05f6717f7438146f180bf395e13261d5ed6cd9",
+        "compressed_bytes": 1934014,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "COPY javsp_web/web ./javsp_web/web # buildkit"
+      },
+      {
+        "digest": "sha256:d8bf1c70457793532d43beb630c31d5b16913f320caf1c4a23799fe94090b5ac",
+        "compressed_bytes": 238256,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "COPY /build/javsp_web/web/assets/next ./javsp_web/web/assets/next # buildkit"
+      },
+      {
+        "digest": "sha256:3277dcbbd8b19ffa4055854222cb13e0a868e201f1fbcbf11a87e9b6afc0f329",
+        "compressed_bytes": 348096,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "COPY javsp_web/*.py ./javsp_web/ # buildkit"
+      },
+      {
+        "digest": "sha256:b348bf552ee68db7e7a29f8160c415a510bdb4f2d0f700323745f8114ef53bcc",
+        "compressed_bytes": 35705,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "COPY javsp_web/fnos_bridge ./javsp_web/fnos_bridge # buildkit"
+      },
+      {
+        "digest": "sha256:49a493a9edb5e2d90cb2da112f8324b6673fc9bc7c0f1a32ddc6733da18c3fa4",
+        "compressed_bytes": 13597,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "COPY javsp_web/skills ./javsp_web/skills # buildkit"
+      },
+      {
+        "digest": "sha256:44ce67d2c7d2d03c1599932993801efcd1cf3e065a0763041fbe06e54c7647d5",
+        "compressed_bytes": 11498,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "COPY extension ./extension # buildkit"
+      },
+      {
+        "digest": "sha256:4f4fb700ef54461cfa02571ae0db9a0dc1e0cdb5577484a6d75e68dc38e8acc1",
+        "compressed_bytes": 32,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "RUN |3 JAVSP_WEB_BROWSER=1 JAVSP_WEB_RELEASE_LABEL=audit JAVSP_WEB_RELEASE_COMMIT=f549b373e7e54952afaca3d5336487ee6393eb10 /bin/sh -c test -s /app/extension/manifest.json # buildkit"
+      },
+      {
+        "digest": "sha256:2fd851134ed4ac747a45fffcec0644179dcb2c85c988ff15f8b71959a529dcd9",
+        "compressed_bytes": 90958,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "COPY scripts ./scripts # buildkit"
+      },
+      {
+        "digest": "sha256:c8b302a61d9b7f6f2aa2df2e69bbf23ff11535b404878671bd51197fa446f9b1",
+        "compressed_bytes": 12030,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "COPY launcher.py README.md Dockerfile docker-entrypoint.sh ./ # buildkit"
+      },
+      {
+        "digest": "sha256:ff9a6a7fca2e0ec47aa64db159c3911cbd52a10360935312909e532c8b798af7",
+        "compressed_bytes": 469,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "RUN |3 JAVSP_WEB_BROWSER=1 JAVSP_WEB_RELEASE_LABEL=audit JAVSP_WEB_RELEASE_COMMIT=f549b373e7e54952afaca3d5336487ee6393eb10 /bin/sh -c chmod 755 /app/docker-entrypoint.sh # buildkit"
+      },
+      {
+        "digest": "sha256:d6381194d9b77eafec53c5a1e4cbf2bab32473ecec2af8aef3b71484e81f7c6e",
+        "compressed_bytes": 111,
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "created_by": "RUN |3 JAVSP_WEB_BROWSER=1 JAVSP_WEB_RELEASE_LABEL=audit JAVSP_WEB_RELEASE_COMMIT=f549b373e7e54952afaca3d5336487ee6393eb10 /bin/sh -c mkdir -p /app/data # buildkit"
+      }
+    ],
+    "oci_tar_bytes": 488967168
+  },
+  "probe": {
+    "exit_code": 0,
+    "checks": {
+      "os_release": {
+        "status": "ok",
+        "detail": "debian 13"
+      },
+      "python": {
+        "status": "ok",
+        "detail": "Python 3.12.16"
+      },
+      "entrypoint_present": {
+        "status": "ok",
+        "detail": "-rwxr-xr-x"
+      },
+      "pip_check": {
+        "status": "ok",
+        "detail": "No broken requirements found.;"
+      },
+      "cjk_regular": {
+        "status": "ok",
+        "detail": "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc ink=973"
+      },
+      "cjk_bold": {
+        "status": "ok",
+        "detail": "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc ink=1501"
+      },
+      "https": {
+        "status": "ok",
+        "detail": "/etc/ssl/certs/ca-certificates.crt"
+      },
+      "chromium": {
+        "status": "ok",
+        "detail": "Chromium 156.0.8078.149 built on Debian GNU/Linux 13 (trixie)"
+      },
+      "chromium_headless": {
+        "status": "ok",
+        "detail": ""
+      },
+      "chromedriver": {
+        "status": "ok",
+        "detail": "ChromeDriver 156.0.8078.149 (9f3bdf990179fe1c34dbeb23fef51d8b854c6410-refs/branch-heads/8078@{#2633})"
+      },
+      "ffmpeg": {
+        "status": "ok",
+        "detail": "ffmpeg version 7.1.6-0+deb13u1 Copyright (c) 2000-2026 the FFmpeg developers"
+      },
+      "ffmpeg_hwaccels": {
+        "status": "ok",
+        "detail": "Hardware acceleration methods:,vdpau,cuda,vaapi,qsv,drm,opencl,vulkan,,"
+      },
+      "iHD_drv_video": {
+        "status": "ok",
+        "detail": "18157784"
+      },
+      "i965_drv_video": {
+        "status": "fail",
+        "detail": "0"
+      },
+      "extension_manifest": {
+        "status": "ok",
+        "detail": "743"
+      },
+      "sakura_python": {
+        "status": "absent",
+        "detail": "not-in-target"
+      },
+      "sakura_plugin_assets": {
+        "status": "ok",
+        "detail": "8"
+      },
+      "vendor_config": {
+        "status": "ok",
+        "detail": "11778"
+      },
+      "chromium_headed": {
+        "status": "ok",
+        "detail": "alive-on-Xvfb"
+      },
+      "chromium_cjk_render": {
+        "status": "ok",
+        "detail": "800x300 ink=3893"
+      },
+      "x11vnc": {
+        "status": "ok",
+        "detail": "x11vnc: 0.9.17 lastmod: 2025-04-11"
+      },
+      "novnc": {
+        "status": "ok",
+        "detail": "11"
+      }
+    },
+    "dirs": {
+      "/": 1206802882,
+      "/usr/lib/chromium": 400622411,
+      "/usr/local/lib/python3.12": 139141027,
+      "/usr/local/lib/python3.12/site-packages": 119354160,
+      "/app": 11727267,
+      "/app/vendor/JavSP": 840980,
+      "/app/javsp_web": 10509973,
+      "/app/scripts": 319057,
+      "/app/extension": 32276,
+      "/usr/share/fonts": 42927328,
+      "/usr/share/doc": 5326659,
+      "/usr/share/man": 0,
+      "/usr/share/locale": 0,
+      "/usr/share/zoneinfo": 624594,
+      "/usr/share/novnc": 1345169,
+      "/usr/lib/x86_64-linux-gnu/dri": 18266678,
+      "/usr/local/lib/python3.12/ensurepip": 1851867,
+      "/var/lib/dpkg": 7966523,
+      "/usr/share/common-licenses": 384850,
+      "/usr/share/tcltk": 0,
+      "/usr/share/X11": 4406196,
+      "/usr/share/icons": 1324175,
+      "/usr/share/chromium": 1948,
+      "/usr/lib/x86_64-linux-gnu/libavcodec.so.61": 23
+    },
+    "dpkg_top": [
+      {
+        "package": "chromium",
+        "installed_kb": 324138,
+        "version": "156.0.8078.149-1~deb13u1"
+      },
+      {
+        "package": "libllvm19",
+        "installed_kb": 126696,
+        "version": "1:19.1.7-3+b1"
+      },
+      {
+        "package": "fonts-noto-cjk",
+        "installed_kb": 91217,
+        "version": "1:20240730+repack1-1"
+      },
+      {
+        "package": "chromium-common",
+        "installed_kb": 66839,
+        "version": "156.0.8078.149-1~deb13u1"
+      },
+      {
+        "package": "mesa-libgallium",
+        "installed_kb": 41615,
+        "version": "25.0.7-2+deb13u1"
+      },
+      {
+        "package": "libgtk-3-common",
+        "installed_kb": 30916,
+        "version": "3.24.49-3"
+      },
+      {
+        "package": "libflite1",
+        "installed_kb": 27558,
+        "version": "2.2-7"
+      },
+      {
+        "package": "libz3-4",
+        "installed_kb": 27142,
+        "version": "4.13.3-1"
+      },
+      {
+        "package": "chromium-driver",
+        "installed_kb": 24685,
+        "version": "156.0.8078.149-1~deb13u1"
+      },
+      {
+        "package": "coreutils",
+        "installed_kb": 18457,
+        "version": "9.7-3"
+      },
+      {
+        "package": "intel-media-va-driver",
+        "installed_kb": 17751,
+        "version": "25.2.3+dfsg1-1"
+      },
+      {
+        "package": "libx265-215",
+        "installed_kb": 16788,
+        "version": "4.1-2"
+      },
+      {
+        "package": "libavcodec61",
+        "installed_kb": 16664,
+        "version": "7:7.1.6-0+deb13u1"
+      },
+      {
+        "package": "libcodec2-1.2",
+        "installed_kb": 16506,
+        "version": "1.2.0-3"
+      },
+      {
+        "package": "libavfilter10",
+        "installed_kb": 14210,
+        "version": "7:7.1.6-0+deb13u1"
+      },
+      {
+        "package": "adwaita-icon-theme",
+        "installed_kb": 13448,
+        "version": "48.1-1"
+      },
+      {
+        "package": "libc6",
+        "installed_kb": 13223,
+        "version": "2.41-12+deb13u5"
+      },
+      {
+        "package": "libgtk-3-0t64",
+        "installed_kb": 10029,
+        "version": "3.24.49-3"
+      },
+      {
+        "package": "systemd",
+        "installed_kb": 9944,
+        "version": "257.13-1~deb13u1"
+      },
+      {
+        "package": "libplacebo349",
+        "installed_kb": 9190,
+        "version": "7.349.0-3"
+      },
+      {
+        "package": "libssl3t64",
+        "installed_kb": 8125,
+        "version": "3.5.9-1~deb13u1"
+      },
+      {
+        "package": "libsvtav1enc2",
+        "installed_kb": 7839,
+        "version": "2.3.0+dfsg-1"
+      },
+      {
+        "package": "perl-base",
+        "installed_kb": 7815,
+        "version": "5.40.1-6+deb13u1"
+      },
+      {
+        "package": "liblapack3",
+        "installed_kb": 7453,
+        "version": "3.12.1-6"
+      },
+      {
+        "package": "bash",
+        "installed_kb": 7196,
+        "version": "5.2.37-2+b10"
+      },
+      {
+        "package": "xkb-data",
+        "installed_kb": 6911,
+        "version": "2.42-1"
+      },
+      {
+        "package": "libsystemd-shared",
+        "installed_kb": 6825,
+        "version": "257.13-1~deb13u1"
+      },
+      {
+        "package": "dpkg",
+        "installed_kb": 6587,
+        "version": "1.22.22"
+      },
+      {
+        "package": "librsvg2-2",
+        "installed_kb": 6160,
+        "version": "2.60.0+dfsg-1+deb13u1"
+      },
+      {
+        "package": "libaom3",
+        "installed_kb": 5579,
+        "version": "3.12.1-1+deb13u1"
+      },
+      {
+        "package": "shared-mime-info",
+        "installed_kb": 5143,
+        "version": "2.4-5+b2"
+      },
+      {
+        "package": "util-linux",
+        "installed_kb": 4986,
+        "version": "2.41.5-0+deb13u1"
+      },
+      {
+        "package": "passwd",
+        "installed_kb": 4758,
+        "version": "1:4.17.4-2"
+      },
+      {
+        "package": "libhwy1t64",
+        "installed_kb": 4747,
+        "version": "1.2.0-2+b2"
+      },
+      {
+        "package": "xvfb",
+        "installed_kb": 4525,
+        "version": "2:21.1.16-1.3+deb13u4"
+      },
+      {
+        "package": "apt",
+        "installed_kb": 4481,
+        "version": "3.0.4"
+      },
+      {
+        "package": "libnss3",
+        "installed_kb": 4479,
+        "version": "2:3.110-1+deb13u5"
+      },
+      {
+        "package": "libglib2.0-0t64",
+        "installed_kb": 4449,
+        "version": "2.84.4-3~deb13u5"
+      },
+      {
+        "package": "libtcl8.6",
+        "installed_kb": 4322,
+        "version": "8.6.16+dfsg-1"
+      },
+      {
+        "package": "libapt-pkg7.0",
+        "installed_kb": 3856,
+        "version": "3.0.4"
+      }
+    ],
+    "dpkg_count": 373,
+    "dpkg_installed_kb_total": 1219884,
+    "site_packages_top": [
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/uvloop",
+        "bytes": 16586270
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/cryptography",
+        "bytes": 14922935
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/pillow.libs",
+        "bytes": 14067594
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/Crypto",
+        "bytes": 13116955
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/lxml",
+        "bytes": 11919941
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/selenium",
+        "bytes": 6194632
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/pip",
+        "bytes": 5702675
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/PIL",
+        "bytes": 5485231
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/pydantic_core",
+        "bytes": 5272266
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/yaml",
+        "bytes": 3047971
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/httptools",
+        "bytes": 1873981
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/pydantic",
+        "bytes": 1836273
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/trio",
+        "bytes": 1773727
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/cloudscraper",
+        "bytes": 1323039
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/watchfiles",
+        "bytes": 1209282
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/slimeface",
+        "bytes": 921644
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/fastapi",
+        "bytes": 919206
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/pendulum",
+        "bytes": 875617
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/websockets",
+        "bytes": 822972
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/Xlib",
+        "bytes": 689741
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/charset_normalizer",
+        "bytes": 672495
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/anyio",
+        "bytes": 542835
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/packaging",
+        "bytes": 515991
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/tzdata",
+        "bytes": 514283
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/pyparsing",
+        "bytes": 480126
+      }
+    ],
+    "site_packages_kb_total": 116556,
+    "fonts": [
+      {
+        "path": "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+        "bytes": 20050760
+      },
+      {
+        "path": "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "bytes": 19484784
+      }
+    ],
+    "big_files": [
+      {
+        "path": "/usr/lib/chromium/chromium",
+        "bytes": 331410264
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libLLVM.so.19.1",
+        "bytes": 129673080
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libgallium-25.0.7-2+deb13u1.so",
+        "bytes": 42565904
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libz3.so.4",
+        "bytes": 27751664
+      },
+      {
+        "path": "/usr/lib/chromium/chromedriver",
+        "bytes": 24859392
+      },
+      {
+        "path": "/usr/lib/chromium/resources.pak",
+        "bytes": 20369410
+      },
+      {
+        "path": "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+        "bytes": 20050760
+      },
+      {
+        "path": "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "bytes": 19484784
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/dri/iHD_drv_video.so",
+        "bytes": 18157784
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libavcodec.so.61.19.101",
+        "bytes": 16919632
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libx265.so.215",
+        "bytes": 16888736
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libcodec2.so.1.2",
+        "bytes": 16883160
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/uvloop/loop.cpython-312-x86_64-linux-gnu.so",
+        "bytes": 16167856
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/cryptography/hazmat/bindings/_rust.abi3.so",
+        "bytes": 14434376
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libavfilter.so.10.5.100",
+        "bytes": 14411576
+      },
+      {
+        "path": "/usr/lib/chromium/icudtl.dat",
+        "bytes": 10824576
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libplacebo.so.349",
+        "bytes": 9369272
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libgtk-3.so.0.2417.32",
+        "bytes": 8358040
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libSvtAv1Enc.so.2.3.0",
+        "bytes": 7984736
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/lapack/liblapack.so.3.12.1",
+        "bytes": 7604088
+      },
+      {
+        "path": "/app/javsp_web/web/assets/avatar-catalog.json",
+        "bytes": 7380038
+      },
+      {
+        "path": "/usr/local/lib/libpython3.12.so.1.0",
+        "bytes": 6634800
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libcrypto.so.3",
+        "bytes": 6525504
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/librsvg-2.so.2.60.0",
+        "bytes": 6216160
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libaom.so.3.12.1",
+        "bytes": 5663608
+      },
+      {
+        "path": "/usr/lib/chromium/libvk_swiftshader.so",
+        "bytes": 5410144
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/lxml/etree.cpython-312-x86_64-linux-gnu.so",
+        "bytes": 5363136
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/pillow.libs/libavif-8a7f9d56.so.16.4.2",
+        "bytes": 5203513
+      },
+      {
+        "path": "/usr/local/lib/python3.12/site-packages/pydantic_core/_pydantic_core.cpython-312-x86_64-linux-gnu.so",
+        "bytes": 5040632
+      },
+      {
+        "path": "/usr/lib/x86_64-linux-gnu/libflite_cmu_time_awb.so.2.2",
+        "bytes": 4921656
+      }
+    ],
+    "lists": {
+      "selenium_macos": {
+        "items": [
+          "0"
+        ]
+      },
+      "selenium_windows": {
+        "items": [
+          "0"
+        ]
+      },
+      "selenium_linux-arm64": {
+        "items": [
+          "0"
+        ]
+      },
+      "leak_absent": {
+        "items": [
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0"
+        ]
+      },
+      "leak_present": {
+        "items": [
+          "7037"
+        ]
+      },
+      "pycache": {
+        "items": [
+          "0"
+        ]
+      },
+      "zh_fonts": {
+        "items": [
+          "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+        ]
+      },
+      "next_assets": {
+        "items": [
+          "776161"
+        ]
+      },
+      "x11vnc_tk": {
+        "items": [
+          "0"
+        ]
+      },
+      "ffmpeg_sdl": {
+        "items": [
+          "libSDL2-2.0.so.0 => /lib/x86_64-linux-gnu/libSDL2-2.0.so.0 (0x0000741fb4563000)"
+        ]
+      },
+      "ffmpeg_filters": {
+        "items": [
+          "1"
+        ]
+      }
+    },
+    "tail": "ld.ttc ink=1501\n#CHECK https ok /etc/ssl/certs/ca-certificates.crt\n#CHECK chromium ok Chromium 156.0.8078.149 built on Debian GNU/Linux 13 (trixie)\n#CHECK chromium_headless ok \n#CHECK chromedriver ok ChromeDriver 156.0.8078.149 (9f3bdf990179fe1c34dbeb23fef51d8b854c6410-refs/branch-heads/8078@{#2633})\n#CHECK ffmpeg ok ffmpeg version 7.1.6-0+deb13u1 Copyright (c) 2000-2026 the FFmpeg developers\n#CHECK ffmpeg_hwaccels ok Hardware acceleration methods:,vdpau,cuda,vaapi,qsv,drm,opencl,vulkan,,\n#CHECK iHD_drv_video ok 18157784\n#CHECK i965_drv_video fail 0\n#CHECK extension_manifest ok 743\n#LIST next_assets 27 776161\n#CHECK sakura_python absent not-in-target\n#CHECK sakura_plugin_assets ok 8\n#CHECK vendor_config ok 11778\n#BIG 331410264 /usr/lib/chromium/chromium\n#BIG 129673080 /usr/lib/x86_64-linux-gnu/libLLVM.so.19.1\n#BIG 42565904 /usr/lib/x86_64-linux-gnu/libgallium-25.0.7-2+deb13u1.so\n#BIG 27751664 /usr/lib/x86_64-linux-gnu/libz3.so.4\n#BIG 24859392 /usr/lib/chromium/chromedriver\n#BIG 20369410 /usr/lib/chromium/resources.pak\n#BIG 20050760 /usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc\n#BIG 19484784 /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc\n#BIG 18157784 /usr/lib/x86_64-linux-gnu/dri/iHD_drv_video.so\n#BIG 16919632 /usr/lib/x86_64-linux-gnu/libavcodec.so.61.19.101\n#BIG 16888736 /usr/lib/x86_64-linux-gnu/libx265.so.215\n#BIG 16883160 /usr/lib/x86_64-linux-gnu/libcodec2.so.1.2\n#BIG 16167856 /usr/local/lib/python3.12/site-packages/uvloop/loop.cpython-312-x86_64-linux-gnu.so\n#BIG 14434376 /usr/local/lib/python3.12/site-packages/cryptography/hazmat/bindings/_rust.abi3.so\n#BIG 14411576 /usr/lib/x86_64-linux-gnu/libavfilter.so.10.5.100\n#BIG 10824576 /usr/lib/chromium/icudtl.dat\n#BIG 9369272 /usr/lib/x86_64-linux-gnu/libplacebo.so.349\n#BIG 8358040 /usr/lib/x86_64-linux-gnu/libgtk-3.so.0.2417.32\n#BIG 7984736 /usr/lib/x86_64-linux-gnu/libSvtAv1Enc.so.2.3.0\n#BIG 7604088 /usr/lib/x86_64-linux-gnu/lapack/liblapack.so.3.12.1\n#BIG 7380038 /app/javsp_web/web/assets/avatar-catalog.json\n#BIG 6634800 /usr/local/lib/libpython3.12.so.1.0\n#BIG 6525504 /usr/lib/x86_64-linux-gnu/libcrypto.so.3\n#BIG 6216160 /usr/lib/x86_64-linux-gnu/librsvg-2.so.2.60.0\n#BIG 5663608 /usr/lib/x86_64-linux-gnu/libaom.so.3.12.1\n#BIG 5410144 /usr/lib/chromium/libvk_swiftshader.so\n#BIG 5363136 /usr/local/lib/python3.12/site-packages/lxml/etree.cpython-312-x86_64-linux-gnu.so\n#BIG 5203513 /usr/local/lib/python3.12/site-packages/pillow.libs/libavif-8a7f9d56.so.16.4.2\n#BIG 5040632 /usr/local/lib/python3.12/site-packages/pydantic_core/_pydantic_core.cpython-312-x86_64-linux-gnu.so\n#BIG 4921656 /usr/lib/x86_64-linux-gnu/libflite_cmu_time_awb.so.2.2\n#BIG 4823024 /usr/lib/x86_64-linux-gnu/libflite_cmu_us_rms.so.2.2\n#BIG 4769856 /usr/lib/x86_64-linux-gnu/libhwy_contrib.so.1.2.0\n#BIG 4451744 /usr/lib/x86_64-linux-gnu/systemd/libsystemd-shared-257.so\n#BIG 4159472 /usr/lib/x86_64-linux-gnu/libflite_cmu_us_slt.so.2.2\n#BIG 4151280 /usr/lib/x86_64-linux-gnu/libflite_cmu_us_awb.so.2.2\n#BIG 4032536 /usr/lib/x86_64-linux-gnu/libflite_cmu_us_kal16.so.2.2\n#BIG 3935376 /usr/bin/perl5.40.1\n#BIG 3935376 /usr/bin/perl\n#BIG 3590216 /usr/lib/x86_64-linux-gnu/libvpx.so.9.1.0\n#BIG 3581944 /usr/lib/x86_64-linux-gnu/libjxl.so.0.11.2\n#BIG 3549688 /usr/lib/x86_64-linux-gnu/libopus.so.0.10.1\n#BIG 3448120 /usr/lib/chromium/chrome_crashpad_handler\n#BIG 3402345 /usr/local/lib/python3.12/site-packages/PIL/_imaging.cpython-312-x86_64-linux-gnu.so\n#BIG 3287296 /usr/lib/x86_64-linux-gnu/librav1e.so.0.7.2\n#BIG 3157224 /usr/lib/x86_64-linux-gnu/libgfortran.so.5.0.0\n#LIST x11vnc_tk 0 \n#LIST ffmpeg_sdl 1 \tlibSDL2-2.0.so.0 => /lib/x86_64-linux-gnu/libSDL2-2.0.so.0 (0x0000741fb4563000) \n#CHECK chromium_headed ok alive-on-Xvfb\n<stdin>:4: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.\n#CHECK chromium_cjk_render ok 800x300 ink=3893\n#CHECK x11vnc ok x11vnc: 0.9.17 lastmod: 2025-04-11\n#CHECK novnc ok 11\n#LIST ffmpeg_filters 563 1\n"
+  },
+  "incremental": {
+    "edited": "javsp_web/server.py",
+    "build_seconds": 7.6,
+    "added_layers": [
+      "sha256:435b482139e72c63ff2c86aa7cb7301be028c5e917c0865b39b56f5731b8f7ce",
+      "sha256:6a10aeb40a91b3abad9980d27b270973e0d9cb1ae9668775e61bab5eb8f6e5f7",
+      "sha256:f71e67abc099333c16be4136257656288c6e2fab42f5e4a8ef379627ca7e8e69",
+      "sha256:eb0eaa768b53793ddebc7f7965c919e44fbf32f6aaa54121da2c7dd54dc05197",
+      "sha256:a0532e6aac8951f8d7c2576829dce039a778eebd7fda3e1c1f2cc21c9abd3a36",
+      "sha256:6f04f4e09cb9c2f773dfd92606bd7e77efd42c148daa811adacf38bb38dc51a6",
+      "sha256:40f58ad59f7a5408fa9b2c1135725435b641abdfdd78beecc52640ddeafaef3e",
+      "sha256:9490d113502a7ddf50f05e1bab4832502a0e6860186cf07b1f0c2f2edf780e6f"
+    ],
+    "shared_layer_count": 13,
+    "store_delta_bytes": 48,
+    "new_layer_compressed_bytes": 512512,
+    "new_layer_count": 8
+  },
+  "verification": {
+    "required_failed": [],
+    "checks_passed": 21,
+    "checks_total": 22
+  }
+}
