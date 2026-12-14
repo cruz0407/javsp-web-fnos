@@ -60,7 +60,7 @@ export type BridgeRunWithThumbAudit = BridgeRun & {
 };
 
 export type BridgeWithThumbAudit = BridgeStatus & {
-  thumb_audit_status?: ThumbAuditStatus | null;
+  thumb_audit_status?: ThumbAuditStatus | ThumbAuditResult | null;
 };
 
 export type ThumbAuditCounts = {

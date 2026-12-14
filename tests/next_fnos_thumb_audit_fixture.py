@@ -64,12 +64,6 @@ def main():
             payload['current_mode'] = overlay.pop('current_mode')
         if 'logs_tail' in overlay:
             payload['logs_tail'] = overlay.pop('logs_tail')
-        if 'thumb_audit_status' in overlay:
-            status_value = overlay.pop('thumb_audit_status')
-            if status_value is None:
-                payload.pop('thumb_audit_status', None)
-            else:
-                payload['thumb_audit_status'] = status_value
         return payload
 
     manager.status = scenario_status

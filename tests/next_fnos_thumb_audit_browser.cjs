@@ -143,21 +143,19 @@ async function verify(browser, fixture, size) {
     await page.getByText(/缩略图巡检随同步执行/).waitFor();
     assert.equal(await panel.getByRole('status').count(), 0, 'idle audit panel adds no live status');
     assert.equal(await panel.getByText(/本轮巡检完成|未发现旧缩略图|已刷新 [1-9]\d* 张确认旧图/).count(), 0);
+    const emptyStatus = await page.request.get(new URL('/api/fnos-bridge/status', fixture.url).href);
+    assert.equal(emptyStatus.status(), 200);
+    assert.equal((await emptyStatus.json()).thumb_audit_status, null, 'no run means no thumb_audit_status');
 
-    // Pre-run status from E wiring: no read-only cache means explicitly cannot detect.
-    await setScenario(fixture, { last_run: null, syncing: false, thumb_audit_status: { cache: unmountedCache } });
-    await open();
-    const unavailable = panel.getByRole('alert').filter({ hasText: '当前环境无法检测旧缩略图' });
-    await unavailable.waitFor();
-    const unavailableText = await unavailable.innerText();
-    assert.match(unavailableText, /当前环境无法检测旧缩略图/);
-    assert.match(unavailableText, /接口/);
-    assert.match(unavailableText, /只读缓存挂载/);
-    assert.match(unavailableText, /JAVSP_FNOS_TRIM_CACHE_DIR/);
-    assert.match(unavailableText, /\/trim\/cache/);
-    assert.match(unavailableText, /未挂载飞牛缩略图缓存目录/);
-    assert.equal(await panel.getByText(/本轮巡检完成|未发现旧缩略图|已刷新 [1-9]\d* 张确认旧图/).count(), 0);
-    await shot(page, size, 'unavailable', panel);
+    // Integrated E wiring: thumb_audit_status is read from last_run.thumb_audit, without a new endpoint.
+    const wiredRun = runBase('run-wired', {
+      thumb_audit: audit({ checked: 1, fresh: 1 }),
+    });
+    await setScenario(fixture, { last_run: wiredRun, syncing: false });
+    const wiredStatus = await (await page.request.get(new URL('/api/fnos-bridge/status', fixture.url).href)).json();
+    assert.equal(wiredStatus.thumb_audit_status?.checked, 1);
+    assert.equal(wiredStatus.thumb_audit_status?.fresh, 1);
+    assert.equal(wiredStatus.thumb_audit_status?.cache?.mounted, true);
 
     // Old-image round: counts and categories.
     const oldRun = runBase('run-old', {
@@ -297,6 +295,7 @@ async function verify(browser, fixture, size) {
     await shot(page, size, 'categories', panel);
 
     // Unmounted cache in this round's result: explicit notice, config hints, counts visible, never success.
+    const unavailable = panel.getByRole('alert').filter({ hasText: '当前环境无法检测旧缩略图' });
     const unmountedRun = runBase('run-unmounted', {
       thumb_audit: audit({
         checked: 3, unverified: 3, cache: unmountedCache,
@@ -307,6 +306,10 @@ async function verify(browser, fixture, size) {
         ],
       }),
     });
+    await setScenario(fixture, { last_run: unmountedRun, syncing: false });
+    const unmountedStatus = await (await page.request.get(new URL('/api/fnos-bridge/status', fixture.url).href)).json();
+    assert.equal(unmountedStatus.thumb_audit_status?.checked, 3);
+    assert.equal(unmountedStatus.thumb_audit_status?.cache?.mounted, false);
     await setScenario(fixture, { last_run: unmountedRun, syncing: false });
     await open();
     await unavailable.waitFor();
