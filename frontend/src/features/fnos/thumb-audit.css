@@ -1,0 +1,32 @@
+.fnos-thumb-audit { display: grid; gap: 12px; min-width: 0; }
+.fnos-thumb-audit > * { margin-top: 0; }
+.fnos-thumb-audit h2 { font-size: 17px; }
+.fnos-thumb-head p { max-width: 72ch; }
+.fnos-thumb-state.active { color: var(--accent); background: var(--selected); border-color: #6b4139; }
+.fnos-thumb-state.warning { color: #f4c7b6; background: #3e302b; border-color: #695147; }
+.fnos-thumb-state.error { color: var(--danger); background: #3e2b2b; border-color: #6b4139; }
+.fnos-thumb-blocker ul { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.fnos-thumb-needs li { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; color: #f4c7b6; font-size: 12px; overflow-wrap: anywhere; }
+.fnos-thumb-needs span { flex: none; color: #fff; font-weight: 650; }
+.fnos-thumb-running { display: flex; align-items: center; gap: 8px; color: var(--accent); font-size: 13px; }
+.fnos-thumb-counts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.fnos-thumb-counts > div, .fnos-thumb-breakdown > div {
+  min-width: 0; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--rail);
+}
+.fnos-thumb-counts dt, .fnos-thumb-breakdown dt { color: var(--muted); font-size: 12px; }
+.fnos-thumb-counts dd { margin: 4px 0 0; font-weight: 650; font-size: 20px; line-height: 1.15; }
+.fnos-thumb-breakdown { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.fnos-thumb-breakdown > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.fnos-thumb-breakdown dd { margin: 0; font-weight: 650; }
+.fnos-thumb-summary { font-size: 13px; color: var(--muted); }
+.fnos-thumb-actions { flex-wrap: wrap; }
+.fnos-thumb-items { min-width: 0; }
+@media (max-width: 900px) {
+  .fnos-thumb-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fnos-thumb-breakdown { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .fnos-thumb-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .fnos-thumb-actions .button { width: 100%; }
+  .fnos-thumb-items .fnos-result-list { max-height: none; }
+}
