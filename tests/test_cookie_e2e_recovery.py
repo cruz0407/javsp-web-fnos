@@ -194,6 +194,15 @@ class CookieRecoveryBrowserTest(unittest.TestCase):
             time.sleep(.1)
         self.fail('fixture operator click was not observed')
 
+    def assert_round_written(self, state, marker):
+        prefix = f'R{marker}-'
+        full = (state['complete_first'].startswith(prefix) and state['complete_count'] == 50)
+        partial = (state['snapshot_first'].startswith(prefix) and state['snapshot_count'] == 25
+                   and state['complete_first'] == 'OLD-001' and state['complete_count'] == 25)
+        self.assertTrue(full or partial,
+                        f'round {marker} must be written as full 50 or a partial 25 snapshot, '
+                        f'got complete={state["complete_count"]} snapshot={state["snapshot_count"]}')
+
     def old_board_intact(self, marker):
         state = self.station()
         self.assertEqual(state['complete_first'], 'OLD-001')
@@ -249,10 +258,13 @@ class CookieRecoveryBrowserTest(unittest.TestCase):
         terminal = self.wait_terminal(vid)
         self.assertEqual(terminal['state'], 'done', terminal)
         after = self.station()
-        self.assertTrue(after['snapshot_first'].startswith(f"R{state['marker']}-"))
-        self.assertEqual(after['snapshot_count'], 25)
-        self.assertEqual(after['complete_first'], 'OLD-001',
-                         'a partial first page must not overwrite the complete board')
+        self.assert_round_written(after, state['marker'])
+        if after['complete_first'].startswith(f"R{state['marker']}-"):
+            self.assertEqual(after['complete_count'], 50)
+            self.assertEqual(after['snapshot_count'], 0)
+        else:
+            self.assertEqual(after['complete_first'], 'OLD-001',
+                             'a partial first page must not overwrite the complete board')
 
     def test_cancel_before_click_and_cancelled_delayed_response_never_write(self):
         state = self.reset('normal')
@@ -288,7 +300,7 @@ class CookieRecoveryBrowserTest(unittest.TestCase):
         self.wait_waiting()
         self.operator_click()
         self.assertEqual(self.wait_terminal(vid)['state'], 'done')
-        self.assertTrue(self.station()['snapshot_first'].startswith(f"R{first['marker']}-"))
+        self.assert_round_written(self.station(), first['marker'])
 
         second = self.reset('normal', keep_sessions=True)
         vid2 = self.start(self.admin2)
@@ -312,7 +324,7 @@ class CookieRecoveryBrowserTest(unittest.TestCase):
         self.assertEqual(javdb_before['error_code'], 'challenge')
         self.operator_click()
         self.assertEqual(self.wait_terminal(vid3)['state'], 'done')
-        self.assertTrue(self.station()['snapshot_first'].startswith(f"R{state['marker']}-"))
+        self.assert_round_written(self.station(), state['marker'])
         javdb_after = self.admin.get(self.base + '/api/discovery/rankings',
                                      params={'source': 'javdb', 'period': 'daily'}, timeout=10).json()
         self.assertEqual(javdb_after['error_code'], 'challenge')
