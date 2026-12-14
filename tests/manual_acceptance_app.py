@@ -222,6 +222,7 @@ def make_app(port: int, data_dir: Path):
     _entries['javlibrary_top:monthly']['timestamp'] = stale
     _entries['javlibrary_top:monthly']['imported_at'] = stale
     discovery_api.storage._write_json(discovery_api.rankings.path, _entries)
+    old_complete_entry = json.loads(json.dumps(_entries['javlibrary_top:monthly']))
 
     app = server.app
     router = APIRouter()
@@ -317,12 +318,7 @@ def make_app(port: int, data_dir: Path):
             _entries = discovery_api.storage._read_json(discovery_api.rankings.path, {})
             if 'javlibrary_top:monthly:first_page' in _entries:
                 _entries.pop('javlibrary_top:monthly:first_page')
-            if 'javlibrary_top:monthly' in _entries:
-                _entries['javlibrary_top:monthly']['timestamp'] = stale
-                _entries['javlibrary_top:monthly']['imported_at'] = stale
-                _entries['javlibrary_top:monthly'].pop('error', None)
-                _entries['javlibrary_top:monthly'].pop('error_code', None)
-                _entries['javlibrary_top:monthly'].pop('last_attempt', None)
+            _entries['javlibrary_top:monthly'] = json.loads(json.dumps(old_complete_entry))
             discovery_api.storage._write_json(discovery_api.rankings.path, _entries)
         return {'ok': True, 'scenario': scenario, 'marker': cookie_site['marker']}
 
