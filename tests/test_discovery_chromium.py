@@ -114,6 +114,7 @@ class ChromiumVerificationTest(unittest.TestCase):
     def driver(self, proxy):
         from selenium import webdriver
         from selenium.webdriver.chrome.options import Options
+        from selenium.webdriver.chrome.service import Service
         options = Options()
         options.binary_location = chrome_binary()
         for argument in ('--headless=new', '--no-sandbox', '--disable-dev-shm-usage',
@@ -122,7 +123,12 @@ class ChromiumVerificationTest(unittest.TestCase):
         options.add_argument('--user-data-dir=' + self.profile)
         if proxy:
             options.add_argument('--proxy-server=' + proxy)
-        driver = webdriver.Chrome(options=options)
+        binary = (shutil.which('chromedriver') or shutil.which('chromium-driver')
+                  or shutil.which('chromedriver.exe'))
+        kwargs = {'options': options}
+        if binary:
+            kwargs['service'] = Service(executable_path=binary)
+        driver = webdriver.Chrome(**kwargs)
         driver.set_page_load_timeout(15)
         return driver
 
