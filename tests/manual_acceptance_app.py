@@ -179,6 +179,7 @@ def make_app(port: int, data_dir: Path):
     base = f'http://127.0.0.1:{port}'
     storage.save_update_settings({'check_enabled': False, 'auto_update': False})
     storage.upsert_user('accept-admin', 'accept-pass', 'admin')
+    storage.upsert_user('accept-admin2', 'accept-pass', 'admin')
     storage.upsert_user('accept-operator', 'accept-pass', 'operator')
     custom = storage.CUSTOM_CRAWLERS_DIR
     custom.mkdir(parents=True, exist_ok=True)
@@ -265,6 +266,8 @@ def make_app(port: int, data_dir: Path):
         if scenario == 'empty':
             cookie_event(page, state, 200, 'empty')
             return HTMLResponse(COOKIE_EMPTY.format(marker=cookie_site['marker']))
+        if scenario == 'delay' and page == 1:
+            time.sleep(1.2)
         if scenario == 'expire_after_first' and page == 2:
             cookie_event(page, 'expired', 403, 'expired_after_first')
             return HTMLResponse(COOKIE_CHALLENGE, status_code=403,
@@ -290,7 +293,9 @@ def make_app(port: int, data_dir: Path):
             cookie_site['sessions'][token] = {
                 'expires': time.time() + 300, 'expired': scenario == 'expired_cookie',
             }
-        response = RedirectResponse(cookie_url.format(page=1), status_code=303)
+        target = ('http://127.0.0.1:1/__cookie/rankings?mode=1&page=1' if scenario == 'connection_drop'
+                  else cookie_url.format(page=1))
+        response = RedirectResponse(target, status_code=303)
         response.set_cookie(cookie_site['cookie'], token, max_age=300, path='/',
                             httponly=True, samesite='lax')
         return response
@@ -299,11 +304,12 @@ def make_app(port: int, data_dir: Path):
     def fixture_cookie_scenario(body: dict = Body(...), _: dict = Depends(require_admin)):
         scenario = str(body.get('scenario') or 'normal')
         if scenario not in ('normal', 'reject_cookie', 'expired_cookie', 'still_challenge',
-                            'empty', 'expire_after_first'):
+                            'empty', 'expire_after_first', 'connection_drop', 'delay'):
             raise HTTPException(422, 'fixture scenario invalid')
         cookie_site['scenario'] = scenario
         if body.get('reset'):
-            cookie_site['sessions'].clear()
+            if not body.get('keep_sessions'):
+                cookie_site['sessions'].clear()
             cookie_site['events'].clear()
             cookie_site['clicks'] = 0
             cookie_site['sessions_issued'] = 0
