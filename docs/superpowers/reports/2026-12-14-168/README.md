@@ -125,8 +125,52 @@ mobile:  monthly picker, cancellation, same-month fallback, tabs, keyboard and p
 页签与键盘可用、隐私模式无 `localStorage` 异常，双视口均通过。`docs/previews/next-monthly-ranking`
 被重写后已恢复为 #167 提交版本。
 
-## 5. 未验证
+## 5. 候选同 SHA CI 与合并 main
+
+- 候选：`feat/168-integration` = `901c59c64f43b5da2752f46da50333e0c7c9d358`
+  （18 个文件、+1141/−17，含本报告初稿与 168 的 A/B 报告）。
+- 候选 CI：run `49144940812`（`workflow_dispatch` on `feat/168-integration`）**success**，
+  全部步骤绿；分支非 main，`Push verified container`、`Compare last published image size`
+  按设计 **skipped**。容器内 `Frontend typecheck and unit tests` 报 `tests 160 / pass 160`，
+  `Real desktop acceptance (Chromium/Xvfb/x11vnc/noVNC)` 输出
+  `manual verification container acceptance passed`，`Rehearse isolated upgrade and rollback`
+  输出 `upgrade/restart/rollback passed`，容器内兼容 API 套件 `303 passed, 1 skipped`。
+- 合并 main：`git fetch origin main` 仍为 `ad138b75`，`--no-ff` 合并
+  （合并提交 `d0f8e93e`，`HEAD^{tree}` = `5131fcc5572345152be683c8593ae1c3494669e7`
+  与候选树相同），`git push origin main-168:main` 后
+  main = `d0f8e93ec83c5cde45f9d29e4ac96a1ed4c66072`。本地 `main` 分支被另一工作区占用，
+  因此用临时分支 `main-168` 合并后推 `refs/heads/main`，未改动其他工作区。
+- 同 SHA main Actions：run `49146225762`（push main，`d0f8e93`）**success**，关键步骤：
+
+| 步骤 | 结论 |
+| --- | --- |
+| Frontend typecheck and unit tests | success（`tests 160 / pass 160`） |
+| Manual verification regression in the built container | success |
+| Real desktop acceptance (Chromium/Xvfb/x11vnc/noVNC) | success（`manual verification container acceptance passed`） |
+| Rehearse isolated upgrade and rollback | success（`upgrade/restart/rollback passed`，delta 65650 字节） |
+| Validate compatibility APIs and durable history | success（`303 passed, 1 skipped, 26 subtests passed`） |
+| Compare last published image size | success（上一发布 `ad138b75`：489099670 字节，delta **+252**） |
+| Push verified container | success |
+
+- 镜像大小：`javsp-web-fnos:verify` **489099922** 字节；
+  `javsp-web-fnos:sakura-verify` **509038499** 字节。
+- 标签与 digest（`ghcr.io/cruz0407/javsp-web-fnos`，取自 main run 的 push 输出；
+  包按私有设置，匿名 manifest 探测返回 404，`gh api` 无 `read:packages` 授权）：
+
+```text
+latest          sha256:e8c096e36a10fe61cb5c1759162cd5c8e840796cc049ff3e49cee68f5336bd90
+sha-d0f8e93     sha256:e8c096e36a10fe61cb5c1759162cd5c8e840796cc049ff3e49cee68f5336bd90
+labels          org.opencontainers.image.revision=d0f8e93ec83c5cde45f9d29e4ac96a1ed4c66072
+```
+
+- `latest` 与 `sha-d0f8e93` 指向同一 manifest（同一 digest、size 4291）。
+- 未部署 NAS：没有触发 NAS compose、没有改 NAS 变量。
+- 分支保留：`feat/168-snapshot-toggle`（`200ee127`）与 `feat/168-integration`（`901c59c6`）均未删除。
+
+## 6. 未验证
 
 - 未连真实 JavLibrary 站点做抓取（开关只影响前端视图选择；后端快照/完整榜写入由
   pytest 覆盖）。真实站点依赖浏览器扩展回传，本轮不触发。
-- 未部署 NAS。
+- 未部署 NAS（按任务书不做）。
+- 本报告的记录提交会再触发一次同 SHA 之外的 main 构建；该次构建的结果不在本文件内，
+  代码树与本文件描述的 `d0f8e93` 相同。
