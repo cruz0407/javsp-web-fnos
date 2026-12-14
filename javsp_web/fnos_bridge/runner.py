@@ -839,8 +839,9 @@ def _run_thumb_audit(settings: BridgeSettings, summary: dict, log: LogFn,
         result = {
             "scope": scope, "dry_run": bool(dry_run), "checked": 0, "fresh": 0,
             "detected": 0, "planned": 0, "refreshed": 0, "failed": 0,
-            "unverified": 0, "protected": 0, "items": [], "reasons": {},
-            "cache": {"mounted": False, "note": "展示图巡检异常"},
+            "unverified": 0, "concurrent_skip": 0, "protected": 0, "items": [], "reasons": {},
+            "cache": {"mounted": False, "unreadable": False, "config_hint": "",
+                      "note": "展示图巡检异常"},
             "duration": 0.0, "error": str(exc),
         }
         _log_lines(log, "飞牛 400px 展示图巡检失败：%s" % exc, "WARN")
@@ -849,13 +850,14 @@ def _run_thumb_audit(settings: BridgeSettings, summary: dict, log: LogFn,
     summary["thumb_refreshed"] = int(result.get("refreshed") or 0)
     summary["thumb_failed"] = int(result.get("failed") or 0)
     summary["thumb_unverified"] = int(result.get("unverified") or 0)
+    summary["thumb_concurrent_skip"] = int(result.get("concurrent_skip") or 0)
     if result.get("checked") and (
             result.get("detected") or result.get("failed") or result.get("unverified")):
-        _log_lines(log, "飞牛 400px 展示图巡检（%s）：检查 %d，检测 %d，刷新 %d，失败 %d，未能验证 %d" % (
+        _log_lines(log, "飞牛 400px 展示图巡检（%s）：检查 %d，检测 %d，刷新 %d，失败 %d，未能验证 %d，并发跳过 %d" % (
             "全库" if scope == "full" else "轮巡",
             int(result.get("checked") or 0), int(result.get("detected") or 0),
             int(result.get("refreshed") or 0), int(result.get("failed") or 0),
-            int(result.get("unverified") or 0)))
+            int(result.get("unverified") or 0), int(result.get("concurrent_skip") or 0)))
     return result
 
 
@@ -902,6 +904,7 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
         "thumb_refreshed": 0,
         "thumb_failed": 0,
         "thumb_unverified": 0,
+        "thumb_concurrent_skip": 0,
     }
     if scope != "full" and not state_stats["baseline_at"]:
         scope = "full"

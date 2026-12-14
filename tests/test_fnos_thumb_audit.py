@@ -270,6 +270,8 @@ class StaleDisplayTests(Fixture):
 
         self.assertEqual(second["thumb_audit"]["detected"], 0)
         self.assertEqual(second["thumb_audit"]["refreshed"], 0)
+        self.assertEqual(second["thumb_audit"]["fresh"], 0)
+        self.assertEqual(second["thumb_audit"]["unverified"], 1, "当前 rel 无 400px 缓存必须计未验证")
         self.assertEqual(self.poster(), current)
         self.assertEqual(self.update_time(), update_time)
         self.assertEqual(target.stat().st_mtime_ns, mtime)
@@ -412,15 +414,84 @@ class SafetyAndFailureTests(Fixture):
         self.baseline()
         with patch.dict(os.environ, {"JAVSP_FNOS_TRIM_CACHE_DIR": ""}):
             result = audit.run(self.settings, self.logs.append, scope="full")
+            status = audit.status()
         self.assertEqual(result["detected"], 0)
         self.assertEqual(result["refreshed"], 0)
+        self.assertEqual(result["fresh"], 0)
         self.assertEqual(result["unverified"], 1)
+        self.assertEqual(result["concurrent_skip"], 0)
         self.assertFalse(result["cache"]["mounted"])
+        self.assertFalse(result["cache"]["unreadable"])
+        self.assertIn("配置提示", result["cache"]["note"])
+        self.assertIn("JAVSP_FNOS_TRIM_CACHE_DIR", result["cache"]["config_hint"])
         self.assertIn("无法检测", result["items"][0]["reason"])
-        status = audit.status()
+        self.assertIn("配置提示", result["items"][0]["reason"])
         self.assertEqual(status["batch_limit"], audit.AUDIT_BATCH_LIMIT)
         self.assertEqual(status["max_attempts"], audit.MAX_REFRESH_ATTEMPTS)
         self.assertIn("fresh_mae", status["thresholds"])
+        self.assertFalse(status["cache_available"])
+        self.assertIn("JAVSP_FNOS_TRIM_CACHE_DIR", status["config_hint"])
+
+    def test_missing_cache_directory_marks_every_checked_film_unverified(self):
+        self.baseline()
+        missing = self.root / "missing-cache"
+        with patch.dict(os.environ, {"JAVSP_FNOS_TRIM_CACHE_DIR": str(missing)}):
+            result = audit.run(self.settings, self.logs.append, scope="full")
+        self.assertEqual(result["checked"], 1)
+        self.assertEqual(result["checked"], result["unverified"])
+        self.assertEqual(result["fresh"], 0)
+        self.assertEqual(result["detected"], 0)
+        self.assertEqual(result["refreshed"], 0)
+        self.assertEqual(result["failed"], 0)
+        self.assertEqual(result["concurrent_skip"], 0)
+        self.assertFalse(result["cache"]["mounted"])
+        self.assertIn("JAVSP_FNOS_TRIM_CACHE_DIR", result["cache"]["config_hint"])
+        self.assertTrue(all(item["status"] == "unverified" for item in result["items"]))
+        self.assertTrue(all("未挂载" in item["reason"] for item in result["items"]))
+        log_text = "\n".join(self.logs)
+        self.assertIn("配置提示", log_text)
+
+    def test_missing_current_rel_cache_is_unverified_not_fresh(self):
+        self.baseline()
+        poster = self.poster()
+        update_time = self.update_time()
+        files = self.versioned_poster_files()
+        self.assertEqual(list(self.cache.iterdir()), [])
+
+        result = audit.run(self.settings, self.logs.append, scope="full")
+
+        self.assertEqual(result["checked"], 1)
+        self.assertEqual(result["fresh"], 0, "没有当前 rel 的 400px 缓存不能计为正常")
+        self.assertEqual(result["unverified"], 1)
+        self.assertEqual(result["detected"], 0)
+        self.assertEqual(result["refreshed"], 0)
+        self.assertEqual(result["failed"], 0)
+        self.assertEqual(result["concurrent_skip"], 0)
+        item = result["items"][0]
+        self.assertEqual(item["status"], "unverified")
+        self.assertIn("当前 rel", item["reason"])
+        self.assertIn("400px", item["reason"])
+        self.assertEqual(self.poster(), poster)
+        self.assertEqual(self.update_time(), update_time)
+        self.assertEqual(self.versioned_poster_files(), files)
+
+    def test_readonly_cache_refreshes_without_claiming_cache_purge(self):
+        self.baseline()
+        before = self.poster()
+        display = self.write_display(make_picture((30, 200, 30)))
+        with patch.object(refresh.os, "remove", side_effect=PermissionError("read-only file system")):
+            result = audit.run(self.settings, self.logs.append, scope="full")
+        self.assertEqual(result["detected"], 1)
+        self.assertEqual(result["refreshed"], 1)
+        self.assertEqual(result["failed"], 0)
+        self.assertEqual(result["unverified"], 0)
+        self.assertEqual(result["fresh"], 0)
+        self.assertEqual(result["concurrent_skip"], 0)
+        self.assertEqual(result["items"][0]["status"], "refreshed")
+        self.assertNotEqual(self.poster(), before, "只读缓存不能阻止版本化路径刷新")
+        self.assertTrue(display.is_file(), "只读缓存里的旧文件不能被假定已删除")
+        self.assertTrue(self.target(self.poster()).is_file())
+        self.assertEqual(self.poster(), result["items"][0]["target"])
 
     def test_concurrent_audits_refresh_only_once(self):
         self.baseline()
@@ -455,6 +526,81 @@ class SafetyAndFailureTests(Fixture):
         self.assertNotEqual(self.poster(), before)
         self.assertEqual(len(self.versioned_poster_files()), 1)
         self.assertEqual(list(self.cache.glob("*%s*" % FILM_GUID)), [])
+
+    def test_concurrent_row_update_is_explicit_concurrent_skip(self):
+        self.baseline()
+        display = self.write_display(make_picture((30, 200, 30)))
+        ready = threading.Event()
+        release = threading.Event()
+
+        class GateLock:
+            def __enter__(self):
+                ready.set()
+                release.wait(5)
+                return self
+
+            def __exit__(self, *_exc):
+                return False
+
+        gate = GateLock()
+        holder: dict = {}
+
+        def worker():
+            holder["result"] = audit.run(self.settings, self.logs.append, scope="full")
+
+        with patch.object(audit.pins, "film_lock", return_value=gate):
+            thread = threading.Thread(target=worker)
+            thread.start()
+            self.assertTrue(ready.wait(5), "巡检必须在等待影片锁前读取旧引用")
+            new_rel = "/5e/ca/poster-%s-v99.webp" % FILM_GUID
+            con = sqlite3.connect(self.db)
+            con.execute("UPDATE item SET posters = ? WHERE guid = ?", (new_rel, FILM_GUID))
+            con.commit()
+            con.close()
+            release.set()
+            thread.join(10)
+
+        result = holder["result"]
+        self.assertEqual(result["checked"], 1)
+        self.assertEqual(result["concurrent_skip"], 1)
+        self.assertEqual(result["unverified"], 1)
+        self.assertEqual(result["fresh"], 0)
+        self.assertEqual(result["detected"], 0)
+        self.assertEqual(result["refreshed"], 0)
+        item = result["items"][0]
+        self.assertEqual(item["status"], "unverified")
+        self.assertTrue(item["concurrent_skip"])
+        self.assertIn("并发跳过", item["reason"])
+        self.assertEqual(item["target"], new_rel)
+        self.assertTrue(display.is_file(), "并发跳过不能删除其它任务正在处理的缓存")
+
+    def test_vanished_cache_between_scan_and_decode_is_explicit_concurrent_skip(self):
+        self.baseline()
+        poster = self.poster()
+        display = self.write_display(make_picture((30, 200, 30)))
+        original = audit._display_candidates
+
+        def vanishing(files, guid, relative):
+            found = original(files, guid, relative)
+            for entry in found:
+                os.unlink(entry["path"])
+            return found
+
+        with patch.object(audit, "_display_candidates", side_effect=vanishing):
+            result = audit.run(self.settings, self.logs.append, scope="full")
+
+        self.assertEqual(result["concurrent_skip"], 1)
+        self.assertEqual(result["unverified"], 1)
+        self.assertEqual(result["fresh"], 0)
+        self.assertEqual(result["detected"], 0)
+        self.assertEqual(result["refreshed"], 0)
+        item = result["items"][0]
+        self.assertEqual(item["status"], "unverified")
+        self.assertTrue(item["concurrent_skip"])
+        self.assertIn("并发跳过", item["reason"])
+        self.assertEqual(item["display"][0]["status"], "concurrent_skip")
+        self.assertFalse(display.exists())
+        self.assertEqual(self.poster(), poster)
 
     def test_refresh_failure_is_reported_and_retry_succeeds_later(self):
         self.baseline()

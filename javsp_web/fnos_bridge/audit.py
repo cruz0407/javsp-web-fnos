@@ -34,6 +34,12 @@ STALE_MAE = 22.0
 COMPARE_SIDE = 96
 CACHE_MAX_DEPTH = 3
 DISPLAY_EXTS = {".webp", ".jpg", ".jpeg", ".png", ".bmp"}
+CACHE_CONFIG_HINT = (
+    "配置提示：请只读挂载飞牛缩略图缓存目录（/vol2/trim.media/cache/img -> /trim/cache:ro），"
+    "或设置环境变量 JAVSP_FNOS_TRIM_CACHE_DIR 指向该缓存目录后重新巡检。"
+)
+CONCURRENT_SKIP_ROW_REASON = "无法检测：并发跳过（等待影片锁期间封面引用已被其他任务更新）"
+CONCURRENT_SKIP_FILE_REASON = "无法检测：并发跳过（展示图缓存已在扫描后被其他任务清理）"
 
 _state_lock = threading.RLock()
 
@@ -113,20 +119,46 @@ def _merge_state(cursor: str | None, failure_updates: dict[str, dict | None]) ->
 
 def cache_boundary() -> dict:
     dirs = refresh._cache_dirs()
-    checked = [{"path": path, "exists": os.path.isdir(path)} for path in dirs]
+    checked = []
+    probe_errors: list[dict] = []
+    for path in dirs:
+        item = {"path": path, "exists": os.path.isdir(path)}
+        if item["exists"]:
+            try:
+                with os.scandir(path):
+                    pass
+                item["readable"] = True
+            except PermissionError as exc:
+                item["readable"] = False
+                item["error"] = "权限不足：%s" % (str(exc) or exc.__class__.__name__)
+                probe_errors.append({"path": path, "error": item["error"]})
+            except OSError as exc:
+                item["readable"] = False
+                item["error"] = str(exc) or exc.__class__.__name__
+                probe_errors.append({"path": path, "error": item["error"]})
+        checked.append(item)
     mounted = [item["path"] for item in checked if item["exists"]]
+    unreadable = any(item["exists"] and item.get("readable") is False for item in checked)
+    if not mounted:
+        note = (
+            "未挂载飞牛缩略图缓存目录（%s），无法检测 400px 展示图，未读取或删除任何缓存。%s"
+            % ("或".join(item["path"] for item in checked) or "无候选路径", CACHE_CONFIG_HINT)
+        )
+    elif unreadable:
+        note = (
+            "飞牛缩略图缓存目录不可读：%s；无法检测 400px 展示图。%s"
+            % ("；".join(item["error"] for item in probe_errors[:3]), CACHE_CONFIG_HINT)
+        )
+    else:
+        note = "已挂载飞牛展示图缓存目录，可按需解码比对 400px 展示图。"
     return {
         "mounted": bool(mounted),
         "checked": checked,
         "files": 0,
-        "errors": [],
-        "unreadable": False,
-        "note": (
-            "已挂载飞牛展示图缓存目录，可按需解码比对 400px 展示图。"
-            if mounted else
-            "未挂载飞牛缩略图缓存目录（%s），无法检测 400px 展示图，未读取或删除任何缓存。"
-            % ("或".join(item["path"] for item in checked) or "无候选路径")
-        ),
+        "errors": probe_errors[:10],
+        "unreadable": unreadable,
+        "config_hint": "" if (mounted and not unreadable) else CACHE_CONFIG_HINT,
+        "note": note,
     }
 
 
@@ -172,8 +204,9 @@ def _scan_cache(boundary: dict) -> tuple[list[dict], dict, list[dict]]:
     boundary["errors"] = errors[:10]
     boundary["unreadable"] = bool(errors)
     if errors:
-        boundary["note"] = "部分缓存目录不可读：%s" % "；".join(
-            item["error"] for item in errors[:3])
+        boundary["config_hint"] = CACHE_CONFIG_HINT
+        boundary["note"] = "部分缓存目录不可读：%s；%s" % (
+            "；".join(item["error"] for item in errors[:3]), CACHE_CONFIG_HINT)
     return files, boundary, errors
 
 
@@ -370,8 +403,26 @@ def _load_row(db, guid: str):
         return None
 
 
+def _row_posters(row) -> str:
+    if row is None:
+        return ""
+    keys = set(row.keys())
+    return str(row["posters"] or "") if "posters" in keys else ""
+
+
+def _unverified_result(result: dict, item: dict, reason: str, *,
+                       concurrent_skip: bool = False) -> None:
+    result["unverified"] += 1
+    if concurrent_skip:
+        result["concurrent_skip"] += 1
+    item.update(status="unverified", reason=reason, concurrent_skip=bool(concurrent_skip))
+    _record_reason(result, reason)
+    _append_item(result, item)
+
+
 def _audit_locked(film: dict, settings, db, files: list[dict], result: dict,
-                  state: dict, dry_run: bool, log, scan_errors: list[dict] | None = None) -> dict | None:
+                  state: dict, dry_run: bool, log, scan_errors: list[dict] | None = None,
+                  pre_posters: str | None = None) -> dict | None:
     """One film under its version lock; returns a failure update (None clears it)."""
     from .runner import _find_local_image
 
@@ -388,22 +439,20 @@ def _audit_locked(film: dict, settings, db, files: list[dict], result: dict,
         "target": "",
         "manual": False,
         "display": [],
+        "concurrent_skip": False,
     }
     row = _load_row(db, guid)
     if row is None:
-        result["unverified"] += 1
-        item.update(status="unverified", reason="无法检测：飞牛条目不存在")
-        _record_reason(result, item["reason"])
-        _append_item(result, item)
+        _unverified_result(result, item, "无法检测：飞牛条目不存在")
         return None
     keys = set(row.keys())
     posters = str(row["posters"] or "") if "posters" in keys else ""
     item["target"] = posters
+    if pre_posters is not None and posters != pre_posters:
+        _unverified_result(result, item, CONCURRENT_SKIP_ROW_REASON, concurrent_skip=True)
+        return None
     if not posters:
-        result["unverified"] += 1
-        item.update(status="unverified", reason="无法检测：飞牛条目没有封面引用")
-        _record_reason(result, item["reason"])
-        _append_item(result, item)
+        _unverified_result(result, item, "无法检测：飞牛条目没有封面引用")
         return None
     if pins.version_of(guid, "poster", posters) is None:
         result["protected"] += 1
@@ -415,55 +464,55 @@ def _audit_locked(film: dict, settings, db, files: list[dict], result: dict,
     item["source"] = os.path.basename(source) if source else ""
     item["manual"] = refresh._manual_marker(folder)
     if not source or not os.path.isfile(source):
-        result["unverified"] += 1
-        item.update(status="unverified", reason="无法检测：源图缺失")
-        _record_reason(result, item["reason"])
-        _append_item(result, item)
+        _unverified_result(result, item, "无法检测：源图缺失")
         return None
     target_path = os.path.join(settings.trim_img_dir, posters.lstrip("/\\"))
     if not os.path.isfile(target_path):
-        result["unverified"] += 1
-        item.update(status="unverified", reason="无法检测：目标 WebP 缺失")
-        _record_reason(result, item["reason"])
-        _append_item(result, item)
+        _unverified_result(result, item, "无法检测：目标 WebP 缺失")
         return None
 
     source_image, source_error = _load_image(source, "源图")
     if source_error:
-        result["unverified"] += 1
-        item.update(status="unverified", reason=source_error)
-        _record_reason(result, source_error)
-        _append_item(result, item)
+        _unverified_result(result, item, source_error)
         return None
     target_image, target_error = _load_image(target_path, "目标 WebP")
     if target_error:
-        result["unverified"] += 1
-        item.update(status="unverified", reason=target_error)
-        _record_reason(result, target_error)
-        _append_item(result, item)
+        _unverified_result(result, item, target_error)
         return None
 
     candidates = _display_candidates(files, guid, posters)
     if not candidates:
         if scan_errors:
-            result["unverified"] += 1
             reason = "无法检测：缓存目录不可读（%s）" % "；".join(
                 str(error.get("error") or "") for error in scan_errors[:3])
-            item.update(status="unverified", reason=reason)
-            _record_reason(result, reason)
-            _append_item(result, item)
+            _unverified_result(result, item, reason)
             return None
-        result["fresh"] += 1
-        item.update(status="fresh", reason="没有 400px 展示图缓存")
-        _append_item(result, item)
+        _unverified_result(result, item, "无法检测：当前 rel 的 400px 展示图缓存不存在")
         return None
 
     stale_reason = ""
     uncertain_reason = ""
+    concurrent_reason = ""
     source_target = _best_mae(source_image, target_image)
     for candidate in candidates:
+        if not os.path.isfile(candidate["path"]):
+            concurrent_reason = concurrent_reason or CONCURRENT_SKIP_FILE_REASON
+            item["display"].append({
+                "path": candidate["relative"],
+                "status": "concurrent_skip",
+                "reason": CONCURRENT_SKIP_FILE_REASON,
+            })
+            continue
         display, display_error = _load_image(candidate["path"], "展示图")
         if display_error:
+            if not os.path.isfile(candidate["path"]):
+                concurrent_reason = concurrent_reason or CONCURRENT_SKIP_FILE_REASON
+                item["display"].append({
+                    "path": candidate["relative"],
+                    "status": "concurrent_skip",
+                    "reason": CONCURRENT_SKIP_FILE_REASON,
+                })
+                continue
             uncertain_reason = uncertain_reason or display_error
             item["display"].append({
                 "path": candidate["relative"],
@@ -482,22 +531,19 @@ def _audit_locked(film: dict, settings, db, files: list[dict], result: dict,
             uncertain_reason = reason
 
     if not stale_reason:
+        if concurrent_reason:
+            _unverified_result(result, item, concurrent_reason, concurrent_skip=True)
+            return None
         if uncertain_reason:
-            result["unverified"] += 1
-            item.update(status="unverified", reason=uncertain_reason)
-            _record_reason(result, uncertain_reason)
-            _append_item(result, item)
+            _unverified_result(result, item, uncertain_reason)
             return None
         if scan_errors:
-            result["unverified"] += 1
             reason = "无法检测：缓存目录不可读（%s）" % "；".join(
                 str(error.get("error") or "") for error in scan_errors[:3])
-            item.update(status="unverified", reason=reason)
-            _record_reason(result, reason)
-            _append_item(result, item)
+            _unverified_result(result, item, reason)
             return None
         result["fresh"] += 1
-        item.update(status="fresh", reason="展示图与当前源图/目标一致")
+        item.update(status="fresh", reason="展示图与当前源图/目标一致", concurrent_skip=False)
         _append_item(result, item)
         return None
 
@@ -583,6 +629,8 @@ def status() -> dict:
     failures = state.get("failures") if isinstance(state.get("failures"), dict) else {}
     return {
         "cache": boundary,
+        "cache_available": bool(boundary.get("mounted") and not boundary.get("unreadable")),
+        "config_hint": boundary.get("config_hint") or "",
         "cursor": str(state.get("cursor") or ""),
         "retry_failures": {
             str(guid): {
@@ -596,6 +644,29 @@ def status() -> dict:
         "max_attempts": MAX_REFRESH_ATTEMPTS,
         "thresholds": {"fresh_mae": FRESH_MAE, "stale_mae": STALE_MAE},
     }
+
+
+def _empty_item(film: dict) -> dict:
+    entry = film["entry"]
+    folder = Path(str(entry.get("nfo_path") or "")).parent
+    return {
+        "key": str(entry.get("key") or ""),
+        "guid": film["guid"],
+        "name": os.path.basename(str(folder)) or film["guid"],
+        "status": "",
+        "reason": "",
+        "source": "",
+        "target": "",
+        "manual": False,
+        "display": [],
+        "concurrent_skip": False,
+    }
+
+
+def _mark_all_unverified(result: dict, selected: list[dict], reason: str) -> None:
+    for film in selected:
+        result["checked"] += 1
+        _unverified_result(result, _empty_item(film), reason)
 
 
 # ---------- 入口 ----------
@@ -628,6 +699,7 @@ def run(settings, log=None, *, scope: str = "incremental", dry_run: bool = False
         "refreshed": 0,
         "failed": 0,
         "unverified": 0,
+        "concurrent_skip": 0,
         "protected": 0,
         "items": [],
         "reasons": {},
@@ -648,25 +720,27 @@ def run(settings, log=None, *, scope: str = "incremental", dry_run: bool = False
         result["duration"] = round(time.perf_counter() - started, 4)
         return result
 
+    if not boundary["mounted"]:
+        reason = "无法检测：未挂载飞牛缩略图缓存目录；%s" % CACHE_CONFIG_HINT
+        log("[WARN] %s" % boundary["note"])
+        _mark_all_unverified(result, selected, reason)
+        result["duration"] = round(time.perf_counter() - started, 4)
+        return result
+    if boundary.get("unreadable"):
+        reason = "无法检测：缓存目录不可读（%s）" % "；".join(
+            str(error.get("error") or "") for error in boundary.get("errors", [])[:3])
+        log("[WARN] %s" % boundary["note"])
+        _mark_all_unverified(result, selected, reason)
+        result["duration"] = round(time.perf_counter() - started, 4)
+        return result
+
     files, boundary, scan_errors = _scan_cache(boundary)
     result["cache"] = boundary
-    if not boundary["mounted"]:
-        for film in selected:
-            result["checked"] += 1
-            result["unverified"] += 1
-            reason = "无法检测：未挂载飞牛缩略图缓存目录"
-            _record_reason(result, reason)
-            _append_item(result, {
-                "key": str(film["entry"].get("key") or ""),
-                "guid": film["guid"],
-                "name": os.path.basename(str(Path(str(film["entry"].get("nfo_path") or "")).parent)) or film["guid"],
-                "status": "unverified",
-                "reason": reason,
-                "source": "",
-                "target": "",
-                "manual": False,
-                "display": [],
-            })
+    if scan_errors:
+        reason = "无法检测：缓存目录不可读（%s）" % "；".join(
+            str(error.get("error") or "") for error in scan_errors[:3])
+        log("[WARN] %s" % boundary["note"])
+        _mark_all_unverified(result, selected, reason)
         result["duration"] = round(time.perf_counter() - started, 4)
         return result
 
@@ -677,30 +751,19 @@ def run(settings, log=None, *, scope: str = "incremental", dry_run: bool = False
             db = refresh._connection(settings)
         except Exception as exc:  # noqa: BLE001 - report database boundary per item
             reason = "无法检测：飞牛数据库不可用：%s" % exc
-            for film in selected:
-                result["checked"] += 1
-                result["unverified"] += 1
-                _record_reason(result, reason)
-                _append_item(result, {
-                    "key": str(film["entry"].get("key") or ""),
-                    "guid": film["guid"],
-                    "name": os.path.basename(str(Path(str(film["entry"].get("nfo_path") or "")).parent)) or film["guid"],
-                    "status": "unverified",
-                    "reason": reason,
-                    "source": "",
-                    "target": "",
-                    "manual": False,
-                    "display": [],
-                })
+            _mark_all_unverified(result, selected, reason)
             result["duration"] = round(time.perf_counter() - started, 4)
             return result
 
         for film in selected:
             guid = film["guid"]
+            before = _load_row(db, guid)
+            pre_posters = _row_posters(before) if before is not None else None
             lock = pins.film_lock(guid)
             with lock:
                 failure_updates[guid] = _audit_locked(
-                    film, settings, db, files, result, state, dry_run, log, scan_errors)
+                    film, settings, db, files, result, state, dry_run, log, scan_errors,
+                    pre_posters=pre_posters)
             result["checked"] += 1
 
         if not dry_run:
