@@ -1,0 +1,168 @@
+{
+  "fixture": "isolated-local-cookie-station",
+  "label": "cold-1",
+  "real_site": false,
+  "redaction": "no cookie values, tokens, or page bodies recorded",
+  "steps": [
+    {
+      "step": 1,
+      "name": "人工完成",
+      "ok": true,
+      "detail": {
+        "clicks": 1,
+        "accept_ms": 237
+      }
+    },
+    {
+      "step": 2,
+      "name": "测试站确认同一浏览器后续请求带有效会话",
+      "ok": true,
+      "detail": {
+        "page1_valid": true,
+        "valid_request_ms": 244
+      }
+    },
+    {
+      "step": 3,
+      "name": "原榜单响应有效",
+      "ok": true,
+      "detail": {
+        "page1_board_200": true,
+        "verification_state": "done"
+      }
+    },
+    {
+      "step": 4,
+      "name": "解析并写入本轮数据",
+      "ok": true,
+      "detail": {
+        "snapshot_count": 25,
+        "snapshot_scope": "first_page",
+        "snapshot_marker": true,
+        "complete_count": 25,
+        "complete_marker": false
+      }
+    },
+    {
+      "step": 5,
+      "name": "发现 API 返回对应版本",
+      "ok": false,
+      "detail": {
+        "normal_marker": false,
+        "normal_error_code": "challenge",
+        "normal_items": 25,
+        "first_page_snapshot_marker": true,
+        "first_page_complete_marker": false
+      }
+    },
+    {
+      "step": 6,
+      "name": "前端列表渲染本轮标记",
+      "ok": true,
+      "detail": {
+        "marker_visible": true,
+        "page2_item_visible": false,
+        "notice_count": 0,
+        "inline_count": 0
+      }
+    }
+  ],
+  "timings": {
+    "explore_old_board_ms": 550,
+    "desktop_first_frame_ms": 13903,
+    "clicks_before_operator": 0,
+    "manual_click_at": 1797266908267,
+    "verification_done_ms": 1564,
+    "manual_click_to_new_marker_ms": 1598,
+    "warm_reload_marker_ms": 847
+  },
+  "checks": {
+    "old_board_visible": true,
+    "verification_entry_visible": true,
+    "session_waiting": true,
+    "desktop_painted": true,
+    "verification_state": "done",
+    "page2_valid_request": false,
+    "page3_end_request": false,
+    "discovery_api": {
+      "normal_items": 25,
+      "normal_marker": false,
+      "normal_error_code": "challenge",
+      "normal_stale": true,
+      "normal_import_origin": "browser",
+      "snapshot_items": 25,
+      "snapshot_marker": true,
+      "snapshot_scope": "first_page",
+      "complete_items": 25,
+      "complete_marker": false,
+      "complete_error_code": "challenge"
+    },
+    "new_marker_visible": true,
+    "page2_item_visible": false,
+    "verification_notice_cleared": true,
+    "full_two_page_closure": false,
+    "warm_reload_marker": true,
+    "after_verification_refresh_marker": false,
+    "after_verification_refresh_events": [
+      {
+        "page": 1,
+        "cookie_state": "missing",
+        "status": 403,
+        "note": ""
+      },
+      {
+        "page": 1,
+        "cookie_state": "missing",
+        "status": 403,
+        "note": ""
+      },
+      {
+        "page": 1,
+        "cookie_state": "valid",
+        "status": 200,
+        "note": "board"
+      },
+      {
+        "page": 1,
+        "cookie_state": "missing",
+        "status": 403,
+        "note": ""
+      }
+    ],
+    "page_errors": []
+  },
+  "fixture_events": [
+    {
+      "page": 1,
+      "cookie_state": "missing",
+      "status": 403,
+      "note": ""
+    },
+    {
+      "page": 1,
+      "cookie_state": "missing",
+      "status": 403,
+      "note": ""
+    },
+    {
+      "page": 1,
+      "cookie_state": "valid",
+      "status": 200,
+      "note": "board"
+    }
+  ],
+  "marker": "6F16",
+  "first_breakpoint": {
+    "step": 5,
+    "name": "发现 API 返回对应版本",
+    "detail": {
+      "normal_marker": false,
+      "normal_error_code": "challenge",
+      "normal_items": 25,
+      "first_page_snapshot_marker": true,
+      "first_page_complete_marker": false
+    }
+  },
+  "all_six_steps": false,
+  "outcome": "failed"
+}
