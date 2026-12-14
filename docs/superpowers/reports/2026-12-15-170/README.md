@@ -52,9 +52,8 @@ B、C 均直接基于基线 `bc9cce4e`，两次 `--no-ff` 合并无冲突；#166
 | `python -m unittest tests.test_fnos_bridge tests.test_fnos_bridge_api tests.test_fnos_incremental tests.test_fnos_poster_refresh tests.test_fnos_poster_force_refresh tests.test_poster_display_166b tests.test_fnos_writes_164b tests.test_fnos_path_io tests.test_fnos_automation -q` | **158 项通过**（#166 版本/强刷与飞牛同步回归） |
 | `npm --prefix frontend run typecheck` | 通过 |
 | `npm --prefix frontend test` | **170 项通过**（含 10 项缩略图巡检，新增只换地址不得报成功断言） |
-| `npm --prefix frontend run build` | 通过（`FnosBridge-*.js` 47.05 kB / gzip 14.90 kB；`app.js` 352.18 kB / gzip 113.38 kB） |
-| `PYTHON=python node tests/next_fnos_thumb_audit_browser.cjs` | 1440×900、390×844 通过（不可检测/旧图/正常压缩/分类/失败重试/进行中防重/二次无变化/隐私/键盘/无新轮询） |
-| `PYTHON=python node tests/next_fnos_scrape_browser.cjs` | 桌面/手机回归通过（空状态、未登录、失败重试、进行中、双确认单 POST、本轮计数） |
+| `npm --prefix frontend run build` | 通过（`FnosBridge-*.js` 47.44 kB / gzip 15.01 kB；`app.js` 352.18 kB / gzip 113.38 kB） |
+| 浏览器回归 | 本轮由同 SHA CI 的 `/next` 浏览器套件与真实桌面验收执行（见第四节）；本机未重复跑浏览器 |
 
 ### 要求 → 用例对照
 
@@ -86,18 +85,20 @@ B、C 均直接基于基线 `bc9cce4e`，两次 `--no-ff` 合并无冲突；#166
 
 ## 四、同 SHA CI
 
-- 候选提交：`feat/170-integration` `0f3b4e971e69009caa4fbf1d65be35d68acb5518`
-  （整合代码提交 `8573edd5dd70321381c65580c98edd970de3ad3b` + 本报告初稿）。
+- 候选提交：`feat/170-integration` `f170341a88be12b9ed8af8957ca431f3889874ef`
+  （真实缓存命名/版本链补验 + `address_changed`/`display_verified` + 文档更新）。
 - 工作流 `Docker (fnos bridge)`，`workflow_dispatch` on `feat/170-integration`：
-  run [49335021758](https://github.com/cruz0407/javsp-web-fnos/actions/runs/49335021758)，
-  head SHA `0f3b4e971e69009caa4fbf1d65be35d68acb5518`，**success**（`build` 12m11s）。
-- 关键步骤：Docker 构建（`javsp-web-fnos:verify` 489124640 bytes、`sakura-verify` 509063206 bytes）、
-  前端 typecheck/单测 `169 passed`、镜像内 `/next` 浏览器回归、manual verification 回归、真实桌面验收、
+  run [49350242967](https://github.com/cruz0407/javsp-web-fnos/actions/runs/49350242967)，
+  head SHA `f170341a88be12b9ed8af8957ca431f3889874ef`，**success**（`build` 14m22s）。
+- 关键步骤：Docker 构建（`javsp-web-fnos:verify` 489125901 bytes、`sakura-verify` 509064472 bytes）、
+  SakuraMedia 18 验证 `109 passed, 1 skipped, 21 subtests`、前端 typecheck/单测 `170 passed`、
+  镜像内 `/next` 浏览器回归、manual verification 回归 `84 passed, 8 subtests`、真实桌面验收、
   升级/回滚演练 `upgrade/restart/rollback passed`、兼容 API 容器套件 `391 passed, 1 skipped, 26 subtests`
-  （含 `tests/test_fnos_bridge_api.py` 状态接线断言）、来源/爬虫/封面回归 `225 passed`。
+  （含 `tests/test_fnos_bridge_api.py` 状态接线断言）、来源/爬虫/封面回归 `225 passed, 72 subtests`。
 - 分支非 `main`：`Push verified container` 与 `Compare last published image size` 按条件跳过；
   未推送 `latest`/镜像，未部署。
 - 记录 CI 结果的本次提交只改文档，不改变代码树；分支 tip 前进一个 docs 提交（沿用 #166 记录方式）。
+- 上一轮整合候选 `0f3b4e971e69009caa4fbf1d65be35d68acb5518` 的同 SHA CI（run `49335021758`）此前已 success；本轮在其上仅追加补验修改。
 
 ## 五、未验与边界
 
@@ -108,5 +109,5 @@ B、C 均直接基于基线 `bc9cce4e`，两次 `--no-ff` 合并无冲突；#166
 - 所有 B/C 验证使用临时目录、合成图片、临时 SQLite 与本地回环 HTTP；未在生产触发同步或刷新。
 - 本地未构建 Docker 镜像；容器构建/升级回滚/前端浏览器回归由同 SHA CI 执行（结果见第四节）。
 - 跨进程同时巡检仅靠 SQLite `BEGIN IMMEDIATE` 保证写一致；未做跨进程并发跳过压测（沿用 B 边界）。
-- 只读缓存挂载下旧缓存无法删除；若旧文件名仍匹配同一 `guid`，后续轮次可能继续命中旧缓存并提示
-  `unverified`/残留（沿用 B 边界）。
+- 只读缓存挂载下旧缓存无法删除；候选补验已按当前 rel basename 精确匹配真实缓存，旧固定名/旧版本缓存仅记
+  `legacy_display` 历史残留，新版本缓存未生成时返回 `unverified/待生成`，不会反复换版或误报成功。
