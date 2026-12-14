@@ -183,6 +183,45 @@ class TreeReaperTests(unittest.TestCase):
         self.assertEqual(tree.alive(), 0)
         self.assertEqual(tree.reaped_pids(), {main, stubborn})
 
+    def test_pending_waitpid_race_is_not_mistaken_for_an_empty_tree(self):
+        class PendingTree(FakeTree):
+            def signal_tree(self, child_pid, sig):
+                with self.lock:
+                    self.signals.append((sig, child_pid))
+                    for proc in self.procs.values():
+                        if proc['state'] == 'running':
+                            proc['state'] = 'exiting'
+            def descendants(self):
+                # Like /proc state Z before waitpid can collect the child.
+                return super().descendants()
+
+            def reap(self):
+                with self.lock:
+                    for pid, proc in self.procs.items():
+                        if proc['state'] == 'exiting':
+                            proc['state'] = 'exited'
+                            proc['status'] = int(SIGTERM)
+                            return 0, 0
+                        if proc['state'] == 'exited':
+                            proc['state'] = 'reaped'
+                            return pid, proc['status']
+                    if all(proc['state'] == 'reaped' for proc in self.procs.values()):
+                        raise ChildProcessError
+                    return 0, 0
+
+        tree = PendingTree()
+        main = tree.add()
+        reaper = tree.reaper()
+        reaper.spawn = lambda argv: SimpleNamespace(pid=main)
+        def sleep(_seconds):
+            tree.tick_sleep(_seconds)
+            reaper.stopping = True
+        reaper.sleep = sleep
+        self.assertEqual(reaper.run(['chromedriver']), 0)
+        self.assertEqual(tree.defunct(), 0)
+        self.assertEqual(tree.alive(), 0)
+        self.assertEqual(tree.reaped_pids(), {main})
+
     def test_concurrent_reapers_and_rapid_switching_leave_no_defunct(self):
         results = []
         errors = []
