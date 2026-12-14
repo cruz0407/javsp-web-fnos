@@ -1,0 +1,82 @@
+# 170 整合候选：飞牛旧缩略图巡检与定向刷新（2026-12-15）
+
+- 基线：`bc9cce4e81a14e62c819506005b4dae2c289ab7b`（`cruz0407/javsp-web-fnos` `main`，fetch 后未前进）
+- 整合分支：`feat/170-integration`（工作区 `.../workspaces/javsp-web-fnos/170-E`）
+- 合并来源：
+  - B `feat/170-B-thumb-audit` @ `046f16da9b10e262df85a9764a86c211a0488a3f` → `--no-ff` 合并 `cc0f1f71926f8dfefae7182a2f2b6d8c6f98de34`
+  - C `feat/170-C-thumb-ui` @ `d9cd9600129ec5fdbc39a7924459e6a270b25f18` → `--no-ff` 合并 `e3dc89e876fa6155b17b6fc11ba042e0169ed5ba`
+- 整合提交（接线/文档/测试适配）：`8573edd5dd70321381c65580c98edd970de3ad3b`
+- A 只读核验报告：`docs/superpowers/reports/2026-12-15-170/A.md`（从 `170-A` 工作树原样复制，SHA-256
+  `4433b8f73a2d41a5d76c5bcd7556aa2e70a59030a6dcaa53096d9417db30a3ea`）
+- 范围：只推候选分支；未合 `main`、未更新 `latest`、未部署 NAS、未改生产挂载/容器/数据库。
+
+## 一、合并与接线
+
+B、C 均直接基于基线 `bc9cce4e`，两次 `--no-ff` 合并无冲突；#166 版本/强刷、#163 权限与挑战处理、
+#167/#168 前端文件未被本轮改动，合并树原样保留。C 的截图与 B/C 报告随分支合并保留。
+
+整合补充：
+
+1. **`javsp_web/fnos_bridge_api.py` 状态接线**：按本轮要求，现有 `/api/fnos-bridge/status`
+   在 `manager.status()` 基础上返回 `thumb_audit_status = last_run.thumb_audit`（无 `last_run`/
+   `thumb_audit` 时为 `null`）。不新增端点、不新增前端轮询或查询；`GET /status` 仍是唯一读取通道。
+2. **`frontend/src/features/fnos/thumb-audit.ts`**：`thumb_audit_status` 类型允许
+   `ThumbAuditResult`（`last_run.thumb_audit` 的实际结构）与原有 `ThumbAuditStatus`。
+3. **C 浏览器夹具适配**：C 原夹具通过覆盖 `manager.status()` 直接注入 `thumb_audit_status`；整合后真实
+   API 从 `last_run.thumb_audit` 派生。夹具移除直接注入分支，浏览器脚本改为断言：无本轮结果时
+   `thumb_audit_status=null`；有 `last_run.thumb_audit` 时状态接口返回对应计数与缓存边界；未挂载
+   缓存的本轮结果仍显示「当前环境无法检测旧缩略图」。其余桌面/手机巡检断言保持不变。
+4. **文档**：README「飞牛同步」补充巡检行为、只读缓存挂载/环境变量配置与无法检测提示，并链接本报告。
+
+## 二、改动文件
+
+- 合并 B：`javsp_web/fnos_bridge/audit.py`、`javsp_web/fnos_bridge/runner.py`、
+  `tests/test_fnos_thumb_audit.py`、`docs/superpowers/reports/2026-12-15-170/B.md`
+- 合并 C：`frontend/src/features/fnos/{thumb-audit.ts,ThumbAudit.tsx,thumb-audit.css}`、
+  `frontend/src/pages/FnosBridge.tsx`、`frontend/tests/{thumb-audit.test.ts,fnos-thumb-audit-preview.*}`、
+  `tests/next_fnos_thumb_audit_browser.cjs`、`tests/next_fnos_thumb_audit_fixture.py`、
+  `docs/superpowers/reports/2026-12-15-170/{C.md,shots/*}`
+- 整合：`javsp_web/fnos_bridge_api.py`、`README.md`、`docs/superpowers/reports/2026-12-15-170/A.md`、
+  `frontend/src/features/fnos/thumb-audit.ts`（类型）、`tests/test_fnos_bridge_api.py`（接线断言）、
+  `tests/next_fnos_thumb_audit_browser.cjs`、`tests/next_fnos_thumb_audit_fixture.py`、本文件
+
+## 三、验证（本机实际执行）
+
+| 命令 | 结果 |
+| --- | --- |
+| `python -m unittest tests.test_fnos_thumb_audit -v` | **21 项通过**（B 巡检/定向刷新/并发/失败限次/性能） |
+| `python -m unittest tests.test_fnos_bridge tests.test_fnos_bridge_api tests.test_fnos_incremental tests.test_fnos_poster_refresh tests.test_fnos_poster_force_refresh tests.test_poster_display_166b tests.test_fnos_writes_164b tests.test_fnos_path_io tests.test_fnos_automation -q` | **158 项通过**（#166 版本/强刷与飞牛同步回归） |
+| `npm --prefix frontend run typecheck` | 通过 |
+| `npm --prefix frontend test` | **169 项通过**（含 9 项缩略图巡检） |
+| `npm --prefix frontend run build` | 通过（`FnosBridge-*.js` 47.05 kB / gzip 14.90 kB；`app.js` 352.18 kB / gzip 113.38 kB） |
+| `PYTHON=python node tests/next_fnos_thumb_audit_browser.cjs` | 1440×900、390×844 通过（不可检测/旧图/正常压缩/分类/失败重试/进行中防重/二次无变化/隐私/键盘/无新轮询） |
+| `PYTHON=python node tests/next_fnos_scrape_browser.cjs` | 桌面/手机回归通过（空状态、未登录、失败重试、进行中、双确认单 POST、本轮计数） |
+
+### 要求 → 用例对照
+
+| 要求 | 覆盖用例（已通过） |
+| --- | --- |
+| 无 `/trim/cache` 挂载：全部 `unverified`、提示配置、不得显示刷新成功 | `test_missing_cache_directory_marks_every_checked_film_unverified`、`test_unmounted_cache_reports_unverified_cannot_detect`、浏览器 `unmountedRun`（`当前环境无法检测旧缩略图`） |
+| 旧图才 `refreshed` | `test_unchanged_sync_detects_stale_400px_display_and_refreshes_one_film`、`test_full_scope_covers_all_existing_stock`、`test_isolated_http_thumbnail_is_actually_updated` |
+| 正常压缩不写 | `test_normal_compression_and_crop_are_fresh_with_zero_writes` |
+| 无变化零写 | `test_second_sync_same_data_zero_refresh_and_zero_content_write` |
+| 并发 `concurrent_skip` | `test_concurrent_row_update_is_explicit_concurrent_skip`、`test_vanished_cache_between_scan_and_decode_is_explicit_concurrent_skip`、`test_concurrent_audits_refresh_only_once` |
+| 失败限次 | `test_refresh_failure_is_reported_and_retry_succeeds_later`、`test_retry_limit_stops_repeated_failed_refreshes` |
+| 只读缓存可刷新且不声称清理 | `test_readonly_cache_refreshes_without_claiming_cache_purge` |
+| 状态接线从 `last_run.thumb_audit` 读取，无新端点/轮询 | `tests.test_fnos_bridge_api` 新增断言、浏览器真实 FastAPI 夹具断言、浏览器请求记录断言无 `/api/fnos-bridge/thumb-audit/*` |
+
+## 四、同 SHA CI
+
+- 候选：`feat/170-integration` 代码/整合提交 `8573edd5dd70321381c65580c98edd970de3ad3b`。
+- CI 运行记录待 `workflow_dispatch` 完成后补入；分支非 `main` 时 `Push verified container` 与
+  `Compare last published image size` 按工作流条件跳过，不推送 `latest`/镜像。
+
+## 五、未验与边界
+
+- 真实生产容器仍无 `/trim/cache` 只读挂载与媒体令牌（见 A 报告）；本轮未改生产挂载/容器/数据库，
+  未验证真实 NAS 缓存布局、飞牛媒体 200 响应、`trimmedia.db` 当前 `posters` 与生产 UI 是否显示旧图。
+- 所有 B/C 验证使用临时目录、合成图片、临时 SQLite 与本地回环 HTTP；未在生产触发同步或刷新。
+- 本地未构建 Docker 镜像；容器构建/升级回滚/前端浏览器回归由同 SHA CI 执行（结果见第四节）。
+- 跨进程同时巡检仅靠 SQLite `BEGIN IMMEDIATE` 保证写一致；未做跨进程并发跳过压测（沿用 B 边界）。
+- 只读缓存挂载下旧缓存无法删除；若旧文件名仍匹配同一 `guid`，后续轮次可能继续命中旧缓存并提示
+  `unverified`/残留（沿用 B 边界）。
