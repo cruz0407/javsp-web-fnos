@@ -360,8 +360,6 @@ class ReapingChromeService:
                 env = os.environ.copy() if self.env is os.environ else dict(self.env)
                 existing = env.get('PYTHONPATH')
                 env['PYTHONPATH'] = root + ((os.pathsep + existing) if existing else '')
-                if Path('/tmp/javsp-reaper-debug').exists():
-                    env['JAVSP_BROWSER_REAPER_TRACE'] = '/tmp/javsp-browser-reaper.trace'
                 cmd = [sys.executable, '-m', 'javsp_web.browser_reaper', '--', path,
                        *self.command_line_args()]
                 popen_kw = dict(getattr(self, 'popen_kw', {}) or {})

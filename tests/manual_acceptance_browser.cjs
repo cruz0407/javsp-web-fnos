@@ -203,14 +203,10 @@ async function desktopZombies() {
 
 async function runReaperTests() {
   if (!container) return null;
-  try {
-    const output = execFileSync('docker', ['exec', container, 'env',
-      'PYTHONPATH=/app:/app/vendor/JavSP', 'python', '/app/tests/test_browser_reaping.py'],
-      { encoding: 'utf8', timeout: 90_000 });
-    return output.trim().split('\n').filter(Boolean).slice(-4);
-  } catch (error) {
-    return [String(error.stdout || ''), String(error.stderr || ''), String(error)].join('\n').slice(0, 4000);
-  }
+  const output = execFileSync('docker', ['exec', container, 'sh', '-c',
+    'PYTHONPATH=/app:/app/vendor/JavSP python /app/tests/test_browser_reaping.py 2>&1'],
+    { encoding: 'utf8', timeout: 90_000 });
+  return output.trim().split('\n').filter(Boolean).slice(-4);
 }
 
 async function desktopFrame(dialog) {
@@ -319,12 +315,7 @@ async function chartRecovered(page) {
 async function main() {
   await waitFor(() => fetch(`${base}/health`).then(response => response.ok).catch(() => false),
     'acceptance server health', 90_000);
-  if (container) {
-    execFileSync('docker', ['exec', container, 'sh', '-c',
-      ': > /tmp/javsp-browser-reaper.trace; touch /tmp/javsp-reaper-debug'], { timeout: 10_000 });
-  }
   const reaperTests = await runReaperTests();
-  if (reaperTests) console.log('reaper tests:', JSON.stringify(reaperTests));
   const browser = await chromium.launch();
   const evidence = {};
   try {
@@ -420,12 +411,6 @@ async function main() {
       if (container) {
         const afterFirst = await desktopZombies();
         const detail = afterFirst ? await desktopZombieDetails() : [];
-        if (afterFirst) {
-          const trace = execFileSync('docker', ['exec', container, 'sh', '-c',
-            'tail -120 /tmp/javsp-browser-reaper.trace 2>/dev/null || true'],
-            { encoding: 'utf8', timeout: 10_000 });
-          console.log('reaper trace:', trace);
-        }
         assert.equal(afterFirst, 0,
           `first completed Chromium session left defunct processes: ${JSON.stringify(detail)}`);
         evidence.desktop.zombiesAfterFirstCopy = afterFirst;

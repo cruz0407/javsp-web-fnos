@@ -21,17 +21,6 @@ SIGTERM = getattr(signal, 'SIGTERM', 15)
 SIGKILL = getattr(signal, 'SIGKILL', 9)
 
 
-def _trace(event, **values):
-    path = os.environ.get('JAVSP_BROWSER_REAPER_TRACE')
-    if not path:
-        return
-    try:
-        with open(path, 'a', encoding='utf-8') as handle:
-            handle.write(f'{time.time():.3f} pid={os.getpid()} {event} {values}\n')
-    except OSError:
-        pass
-
-
 def become_subreaper():
     """Make this process collect orphaned descendants instead of PID 1."""
     if not sys.platform.startswith('linux'):
@@ -137,8 +126,6 @@ class TreeReaper:
                 pid, status = self.reap()
             except ChildProcessError:
                 self.no_children = True
-                _trace('reap-echild', child=self.child_pid, status=self.status,
-                       reaped=self.reaped)
                 break
             if not pid:
                 self.no_children = False
@@ -146,7 +133,6 @@ class TreeReaper:
             self.no_children = False
             reaped += 1
             self.reaped += 1
-            _trace('reaped', pid=pid, raw_status=status)
             if pid == self.child_pid:
                 self.status = status
         return reaped
@@ -169,23 +155,18 @@ class TreeReaper:
     def cleanup(self, force=False):
         """Stop the driver tree if needed and reap every descendant."""
         self._drain()
-        _trace('cleanup-start', force=force, child=self.child_pid,
-               alive=self._alive(), status=self.status, reaped=self.reaped)
         if not force:
             self._wait_until_empty(self.grace)
         if self._alive() or not self.no_children:
             self.signal_tree(self.child_pid, SIGTERM)
-            _trace('cleanup-term', alive=self._alive(), no_children=self.no_children)
             if not self._wait_until_empty(self.term_timeout) and (self._alive() or not self.no_children):
                 self.signal_tree(self.child_pid, SIGKILL)
-                _trace('cleanup-kill', alive=self._alive(), no_children=self.no_children)
                 self._wait_until_empty(self.kill_timeout)
         self._drain()
         if self.status is None and self.child_pid is not None:
             # The driver can exit between the alive check and the last drain;
             # always give waitpid another turn before leaving the wrapper.
             self._drain()
-        _trace('cleanup-done', alive=self._alive(), status=self.status, reaped=self.reaped)
 
     def exit_code(self):
         if self.stopping:
@@ -198,27 +179,17 @@ class TreeReaper:
         return 1
 
     def run(self, argv):
-        _trace('run-start', argv=argv)
-        try:
-            self.child = self.spawn(argv)
-        except BaseException as exc:
-            _trace('spawn-error', error=repr(exc))
-            raise
+        self.child = self.spawn(argv)
         self.child_pid = getattr(self.child, 'pid', self.child)
-        _trace('spawned', child=self.child_pid)
         try:
             while self.status is None and not self.stopping:
                 self._drain()
                 if self.status is not None or self.stopping:
                     break
                 self.sleep(0.02)
-            _trace('loop-exit', status=self.status, stopping=self.stopping)
             self.cleanup(force=self.stopping)
-            code = self.exit_code()
-            _trace('run-exit', code=code)
-            return code
-        except BaseException as exc:
-            _trace('run-error', error=repr(exc))
+            return self.exit_code()
+        except BaseException:
             self.stopping = True
             try:
                 self.cleanup(force=True)
@@ -234,8 +205,7 @@ def main(argv=None):
     if not args:
         print('usage: python -m javsp_web.browser_reaper -- <command> [args...]', file=sys.stderr)
         return 2
-    ok = become_subreaper()
-    _trace('main', subreaper=ok, args=args)
+    become_subreaper()
     reaper = TreeReaper(_spawn)
 
     def stop(signum, frame):
