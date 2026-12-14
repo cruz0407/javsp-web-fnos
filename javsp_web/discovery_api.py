@@ -986,11 +986,24 @@ def _run_verification(record, cookies=None, proxy=''):
                 return
             session = _scope_session(record)
             if session:
+                # v2 managers expose phase/viewable/needs_interaction; older
+                # managers only expose status. Normalize the legacy shape
+                # instead of reporting an interactive session as opening.
+                phase = str(session.get('phase') or '')
+                if not phase:
+                    legacy = str(session.get('status') or '')
+                    phase = legacy if legacy in (
+                        'queued', 'starting', 'opening', 'waiting', 'verifying', 'ready',
+                        'ended', 'failed') else 'opening'
+                interactive = phase in ('waiting', 'verifying')
+                viewable = session.get('viewable')
+                needs_interaction = session.get('needs_interaction')
                 with _ranking_verification_lock:
                     record['session_id'] = session.get('id') or record['session_id']
-                    record['phase'] = session.get('phase') or record.get('phase') or 'opening'
-                    record['viewable'] = bool(session.get('viewable'))
-                    record['needs_interaction'] = bool(session.get('needs_interaction'))
+                    record['phase'] = phase
+                    record['viewable'] = viewable if isinstance(viewable, bool) else interactive
+                    record['needs_interaction'] = (
+                        needs_interaction if isinstance(needs_interaction, bool) else interactive)
                     record['terminal_reason'] = str(session.get('terminal_reason') or '')
                     if record['state'] == 'starting':
                         record['state'] = 'waiting'

@@ -134,6 +134,7 @@ async function openCenter(page) {
     const openButton = page.getByRole('button', { name: '在验证中心打开' }).first();
     if (await openButton.isVisible().catch(() => false)) {
       await openButton.click({ timeout: 2_000 }).catch(() => {});
+      await page.waitForTimeout(150);
       continue;
     }
     const badge = page.locator('.manual-verification-badge');

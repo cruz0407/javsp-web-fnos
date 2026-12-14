@@ -71,6 +71,18 @@ async function reset(page, scenario = 'normal') {
 async function openBoard(page) {
   await page.goto(`${base}/next#/discover?source=javlibrary_top&period=monthly`,
     { waitUntil: 'domcontentloaded' });
+  // Each negative scenario starts from a clean client wait state; the F UI
+  // resumes stored waits across SPA/hash navigation by design.
+  await page.evaluate(() => {
+    try {
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith('javsp-web.ranking-verification')
+            || key.startsWith('javsp-web.manual-verification')
+            || key.startsWith('javsp-web.manual-viewer')) localStorage.removeItem(key);
+      }
+    } catch { /* private storage */ }
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('a.brand:visible').first().waitFor({ timeout: 15_000 });
   await page.getByText('OLD-001', { exact: true }).first().waitFor({ state: 'visible', timeout: 20_000 });
 }
@@ -103,6 +115,7 @@ async function openCenter(page) {
     const openButton = page.getByRole('button', { name: '在验证中心打开' }).first();
     if (await openButton.isVisible().catch(() => false)) {
       await openButton.click({ timeout: 2_000 }).catch(() => {});
+      await page.waitForTimeout(150);
       continue;
     }
     const badge = page.locator('.manual-verification-badge');
@@ -222,7 +235,7 @@ async function run() {
     {
       const state = await reset(page, 'normal');
       await openBoard(page);
-      await page.getByRole('button', { name: '人工接管验证' }).first().click();
+      await page.getByRole('button', { name: /人工接管验证|重新验证/ }).first().click();
       const waiting = await waitWaiting(page);
       evidence.checks.cancel_waiting = Boolean(waiting);
       const cancelled = await cancelButton(page);
@@ -244,9 +257,10 @@ async function run() {
 
     // B. Switch board while a verification waits; the late result must not paint on JavDB.
     {
+      await minimizeCenter(page);
       const state = await reset(page, 'normal');
       await openBoard(page);
-      await page.getByRole('button', { name: '人工接管验证' }).first().click();
+      await page.getByRole('button', { name: /人工接管验证|重新验证/ }).first().click();
       evidence.checks.switch_waiting = Boolean(await waitWaiting(page));
       await selectBoard(page, 'javdb');
       await page.waitForURL(/source=javdb/, { timeout: 10_000 });
@@ -274,9 +288,10 @@ async function run() {
 
     // C. Empty board fails, keeps old board and retry entry; retry succeeds.
     {
+      await minimizeCenter(page);
       const emptyState = await reset(page, 'empty');
       await openBoard(page);
-      await page.getByRole('button', { name: '人工接管验证' }).first().click();
+      await page.getByRole('button', { name: /人工接管验证|重新验证/ }).first().click();
       await waitWaiting(page);
       const dialog = await openCenter(page);
       const frame = await desktopFrame(dialog);
