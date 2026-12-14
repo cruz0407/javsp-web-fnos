@@ -105,7 +105,7 @@ void test('host redaction and operation labels never leak a URL', () => {
   assert.equal(eventLabels.cancelled, '已跳过，仅结束此来源的验证');
 });
 
-void test('vanished sessions become expired, ended or skipped events', () => {
+void test('vanished sessions become expired or skipped events, never guessed ended', () => {
   const previous = new Map([
     ['live', session({ id: 'live' })],
     ['future', session({ id: 'future', expires_at: 1_700_000_090 })],
@@ -114,7 +114,8 @@ void test('vanished sessions become expired, ended or skipped events', () => {
   ]);
   const events = sessionEvents(previous, [session({ id: 'live' })], now, new Set(['skipped']));
   const kinds = Object.fromEntries(events.map(event => [event.id, event.kind]));
-  assert.deepEqual(kinds, { future: 'ended', timedout: 'expired', skipped: 'cancelled' });
+  assert.deepEqual(kinds, { timedout: 'expired', skipped: 'cancelled' },
+    'a row disappearing before its deadline is not labelled ended');
   assert.deepEqual(sessionEvents(previous, [...previous.values()], now, new Set()), []);
 });
 
