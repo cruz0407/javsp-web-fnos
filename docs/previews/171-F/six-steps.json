@@ -2,13 +2,13 @@
   {
     "viewport": "desktop",
     "steps": {
-      "1-backend-terminal-done": 1797272516852,
+      "1-backend-terminal-done": 1797276067819,
       "2-same-browser-cookie-on-recovery": true,
-      "3-board-response-valid": 1797272517214,
-      "4-round-version-written": 1797272517214,
-      "5-api-version-matched": 1797272517214,
-      "6-new-items-rendered": 1797272517244,
-      "6-success-after-render": 1797272517246
+      "3-board-response-valid": 1797276068116,
+      "4-round-version-written": 1797276068116,
+      "5-api-version-matched": 1797276068116,
+      "6-new-items-rendered": 1797276068144,
+      "6-success-after-render": 1797276068146
     },
     "recoveryRequests": 1,
     "posts": 1
@@ -16,13 +16,13 @@
   {
     "viewport": "mobile",
     "steps": {
-      "1-backend-terminal-done": 1797272518918,
+      "1-backend-terminal-done": 1797276069804,
       "2-same-browser-cookie-on-recovery": true,
-      "3-board-response-valid": 1797272519277,
-      "4-round-version-written": 1797272519277,
-      "5-api-version-matched": 1797272519277,
-      "6-new-items-rendered": 1797272519306,
-      "6-success-after-render": 1797272519307
+      "3-board-response-valid": 1797276070162,
+      "4-round-version-written": 1797276070162,
+      "5-api-version-matched": 1797276070162,
+      "6-new-items-rendered": 1797276070194,
+      "6-success-after-render": 1797276070196
     },
     "recoveryRequests": 1,
     "posts": 1

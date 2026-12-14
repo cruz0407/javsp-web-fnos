@@ -37,6 +37,7 @@
   list-style: none; margin: 0; padding: 10px; display: grid; gap: 8px; align-content: start;
 }
 .manual-verification-body > :first-child { min-height: 0; overflow-y: auto; border-right: 1px solid var(--line); }
+.manual-verification-side { display: flex; flex-direction: column; }
 .manual-verification-row {
   display: grid; gap: 7px; padding: 11px 12px;
   border: 1px solid var(--line); border-radius: 10px; background: var(--canvas);

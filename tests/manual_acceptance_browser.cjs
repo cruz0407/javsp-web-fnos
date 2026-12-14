@@ -246,8 +246,11 @@ async function desktopFrame(dialog) {
   }
   let painted = null;
   for (let attempt = 0; attempt < 100; attempt++) {
-    painted = await sampleCenter(frame);
-    if (painted) break;
+    const sample = await sampleCenter(frame);
+    if (sample && sample.some(([red, green, blue]) => red || green || blue)) {
+      painted = sample;
+      break;
+    }
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   desktopTimings.push({ ms: Date.now() - started, painted: Boolean(painted) });
@@ -518,8 +521,13 @@ async function main() {
       await openTaskDesktop(page, dialog, secondId);
       await waitFor(async () => (await state(page)).desktop === second.id, 'second desktop viewer');
       const secondFrame = await desktopFrame(dialog);
-      await page.waitForTimeout(1200);
-      const secondPixel = await sampleCenter(secondFrame);
+      let secondPixel = null;
+      for (let attempt = 0; attempt < 60; attempt++) {
+        secondPixel = await sampleCenter(secondFrame);
+        if (secondPixel && secondPixel.some(([red, green, blue]) => red || green || blue)
+            && JSON.stringify(secondPixel) !== JSON.stringify(firstPixel)) break;
+        await page.waitForTimeout(250);
+      }
       assert.notDeepEqual(firstPixel, secondPixel, 'the new desktop shows its own page, not the old screen');
       await shot(page, 'desktop-switch.png');
       await page.request.delete(`${base}/api/manual-browser/${encodeURIComponent(second.id)}`);

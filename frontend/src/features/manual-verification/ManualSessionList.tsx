@@ -33,7 +33,7 @@ export function ManualSessionList(props: ManualSessionListProps) {
     </section>;
   }
   const ordered = sortSessions(sessions, now);
-  return <>
+  return <div className="manual-verification-side">
     {error && <p className="manual-verification-error" role="alert">{error}</p>}
     {ordered.length > 0 && <ul className="manual-verification-list" aria-label="待处理的人工验证">
       {ordered.map(session => {
@@ -82,5 +82,5 @@ export function ManualSessionList(props: ManualSessionListProps) {
         <button type="button" className="button" onClick={() => props.onDismiss(event.id)}>知道了</button>
       </li>)}
     </ul>}
-  </>;
+  </div>;
 }
