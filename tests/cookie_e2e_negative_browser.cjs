@@ -243,6 +243,8 @@ async function run() {
       await shot(page, 'cookie-e2e-empty-failed.png');
 
       // Retry against a normal station: new marker must render and old notice clear.
+      const minimize = page.getByRole('button', { name: '最小化' }).first();
+      if (await minimize.isVisible().catch(() => false)) await minimize.click();
       const normalState = await reset(page, 'normal');
       await page.getByRole('button', { name: '重新验证' }).first().click();
       await waitWaiting(page);
