@@ -141,6 +141,7 @@ class TreeReaper:
                        reaped=self.reaped)
                 break
             if not pid:
+                self.no_children = False
                 break
             self.no_children = False
             reaped += 1
@@ -157,7 +158,9 @@ class TreeReaper:
         deadline = self.clock() + max(0.0, float(timeout))
         while True:
             self._drain()
-            if not self._alive():
+            # waitpid reporting ECHILD is the proof that no direct child remains.
+            # /proc can briefly show a child as Z before waitpid can collect it.
+            if self.no_children and not self._alive():
                 return True
             if self.clock() >= deadline:
                 return False
@@ -170,12 +173,12 @@ class TreeReaper:
                alive=self._alive(), status=self.status, reaped=self.reaped)
         if not force:
             self._wait_until_empty(self.grace)
-        if self._alive():
+        if self._alive() or not self.no_children:
             self.signal_tree(self.child_pid, SIGTERM)
-            _trace('cleanup-term', alive=self._alive())
-            if not self._wait_until_empty(self.term_timeout) and self._alive():
+            _trace('cleanup-term', alive=self._alive(), no_children=self.no_children)
+            if not self._wait_until_empty(self.term_timeout) and (self._alive() or not self.no_children):
                 self.signal_tree(self.child_pid, SIGKILL)
-                _trace('cleanup-kill', alive=self._alive())
+                _trace('cleanup-kill', alive=self._alive(), no_children=self.no_children)
                 self._wait_until_empty(self.kill_timeout)
         self._drain()
         if self.status is None and self.child_pid is not None:
