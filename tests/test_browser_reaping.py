@@ -644,6 +644,8 @@ class PosixReaperIntegrationTests(unittest.TestCase):
         marker = self.marker()
         process = self.wrapper(marker, 'driver-orphan')
         try:
+            started = self.wait_marker(marker, lambda alive, zombies: alive >= 2)
+            self.assertGreaterEqual(started[0], 2, 'the driver and its grandchild started')
             state = self.wait_marker(marker, lambda alive, zombies: alive == 1 and zombies == 0)
             self.assertEqual(state, (1, 0), 'the long-lived driver stays while its orphan is reaped')
         finally:
@@ -713,7 +715,7 @@ def child(child_mode):
 if mode == 'exit':
     sys.exit(0)
 if mode == 'short':
-    time.sleep(0.15)
+    time.sleep(0.3)
     sys.exit(0)
 if mode == 'sleep':
     time.sleep(60)

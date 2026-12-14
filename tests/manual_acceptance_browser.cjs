@@ -322,7 +322,8 @@ async function main() {
           error: chart.error, verification: chart.verification, items: (chart.items || []).length, rows })}`);
       }
       assert.equal(await page.locator('.verification-notice').count(), 0, 'the notice clears after recovery');
-      await waitFor(async () => (await state(page)).sessions.every(row => !row.scope.startsWith('discovery:')),
+      await waitFor(async () => (await state(page)).sessions.every(
+        row => !row.scope.startsWith('discovery:') || ['ended', 'failed'].includes(row.phase)),
         'discovery session released', 30_000);
       evidence.discovery = pixels;
     }
@@ -372,6 +373,11 @@ async function main() {
       assert.equal(sessionTerminal.viewable, false, 'terminal record is never viewable');
       assert.ok(sessionTerminal.terminal_at > 0, 'terminal record carries terminal_at');
       evidence.terminal = { completed: sessionTerminal.terminal_reason };
+      if (container) {
+        const afterFirst = await desktopZombies();
+        assert.equal(afterFirst, 0, 'first completed Chromium session left defunct processes');
+        evidence.desktop.zombiesAfterFirstCopy = afterFirst;
+      }
       const nfo = (await state(page)).nfo['SHKD-916'];
       assert.match(nfo, /隔离验收简介：SHKD-916 的同步简介。/, 'the recovered same-film plot was written');
       assert.match(nfo, /保留标题 SHKD-916/, 'the existing title stays untouched');
@@ -566,12 +572,15 @@ async function main() {
     }
 
     if (container) {
-      const zombiesAfter = await waitFor(async () => {
-        const count = await desktopZombies();
-        return count === 0 ? 0 : null;
-      }, 'no defunct zombie processes remain in the container', 15_000);
-      evidence.desktop.zombiesAfter = zombiesAfter;
-      assert.equal(zombiesAfter, 0, 'browser sessions must not leave defunct children in PID 1');
+      const reaper = execFileSync('docker', ['exec', container, 'env',
+        'PYTHONPATH=/app:/app/vendor/JavSP', 'python', '/app/tests/test_browser_reaping.py'],
+        { encoding: 'utf8', timeout: 90_000 });
+      evidence.desktop.reaperTests = reaper.trim().split('\n').filter(Boolean).slice(-4);
+      await waitFor(async () => (await desktopZombies()) === 0,
+        'no defunct zombie processes remain in the container', 15_000);
+      evidence.desktop.zombiesAfter = await desktopZombies();
+      assert.equal(evidence.desktop.zombiesAfter, 0,
+        'browser sessions must not leave defunct children in PID 1');
     } else {
       evidence.desktop.zombiesAfter = await desktopZombies();
     }
