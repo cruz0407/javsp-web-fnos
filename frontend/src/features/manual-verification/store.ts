@@ -49,7 +49,7 @@ function update(patch: Partial<ManualVerificationState>) {
 }
 
 export function openManualVerification(sessionId?: string) {
-  update({ open: true, ...(sessionId ? { selected: sessionId } : {}) });
+  update({ open: true, selected: sessionId ?? null });
 }
 
 /** Anyone can collapse the panel; the backend session is untouched. */

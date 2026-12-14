@@ -71,7 +71,12 @@ class ManualApiTests(unittest.TestCase):
         self.assertEqual(reply.status_code,200)
         data=reply.json();self.assertEqual(set(data),{'sessions'})
         session=next(value for value in data['sessions'] if value['id']=='session-1')
-        self.assertEqual(set(session),{'id','scope','host','status','expires_at'})
+        self.assertEqual(set(session),{
+            'id','scope','host','status','expires_at','phase','viewable','needs_interaction',
+            'stage_started_at','phase_deadline','total_deadline','terminal_reason','terminal_at'})
+        self.assertEqual(session['phase'],'waiting')
+        self.assertFalse(session['viewable'])
+        self.assertFalse(session['needs_interaction'])
         self.assertIsInstance(session['expires_at'],float)
         self.assertGreaterEqual(session['expires_at'],before+55)
         self.assertLessEqual(session['expires_at'],before+65)
@@ -99,6 +104,15 @@ class ManualApiTests(unittest.TestCase):
         with patch('javsp_web.manual_browser_api.current_user_for',return_value={'username':'admin','role':'admin'}),patch.object(manager,'browser_active',side_effect=lambda session_id:session_id=='live'):
             with self.assertRaises(WebSocketDisconnect):
                 with self.client.websocket_connect('/api/manual-browser/other/desktop',headers={'origin':'http://testserver'}):pass
+        item={'id':'opening-1','scope':'manual-api-test','host':'site.test','status':'opening',
+              'phase':'opening','viewable':False,'needs_interaction':False,'expires_at':time.time()+60,
+              'cancel':threading.Event(),'token':self.env['JAVSP_MANUAL_BROWSER_TOKEN']}
+        with manager.lock:manager.requests[item['id']]=item
+        self.addCleanup(lambda:manager.requests.pop(item['id'],None))
+        self.assertFalse(manager.browser_active('opening-1'))
+        with patch('javsp_web.manual_browser_api.current_user_for',return_value={'username':'admin','role':'admin'}):
+            with self.assertRaises(WebSocketDisconnect):
+                with self.client.websocket_connect('/api/manual-browser/opening-1/desktop',headers={'origin':'http://testserver'}):pass
 
     def test_desktop_accepts_same_origin_admin_and_rejects_origin_before_vnc(self):
         gate=asyncio.Event()

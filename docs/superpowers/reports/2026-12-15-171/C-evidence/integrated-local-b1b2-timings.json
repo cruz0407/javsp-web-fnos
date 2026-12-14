@@ -1,0 +1,252 @@
+{
+  "cold": [
+    {
+      "explore_old_board_ms": 1536,
+      "manual_click_to_new_marker_ms": 5378,
+      "page2_visible": true,
+      "complete_items": 50,
+      "normal_items": 50,
+      "normal_marker": true,
+      "normal_error_code": "",
+      "events": [
+        [
+          1,
+          "missing",
+          403,
+          ""
+        ],
+        [
+          1,
+          "missing",
+          403,
+          ""
+        ],
+        [
+          1,
+          "valid",
+          200,
+          "board"
+        ],
+        [
+          2,
+          "valid",
+          200,
+          "board"
+        ],
+        [
+          3,
+          "valid",
+          200,
+          "end"
+        ]
+      ],
+      "warm_reload_marker_ms": 850,
+      "marker_visible_after_refresh": true
+    },
+    {
+      "explore_old_board_ms": 2567,
+      "manual_click_to_new_marker_ms": 5449,
+      "page2_visible": true,
+      "complete_items": 50,
+      "normal_items": 50,
+      "normal_marker": true,
+      "normal_error_code": "",
+      "events": [
+        [
+          1,
+          "missing",
+          403,
+          ""
+        ],
+        [
+          1,
+          "missing",
+          403,
+          ""
+        ],
+        [
+          1,
+          "valid",
+          200,
+          "board"
+        ],
+        [
+          2,
+          "valid",
+          200,
+          "board"
+        ],
+        [
+          3,
+          "valid",
+          200,
+          "end"
+        ]
+      ],
+      "warm_reload_marker_ms": 845,
+      "marker_visible_after_refresh": true
+    },
+    {
+      "explore_old_board_ms": 1545,
+      "manual_click_to_new_marker_ms": 5667,
+      "page2_visible": true,
+      "complete_items": 50,
+      "normal_items": 50,
+      "normal_marker": true,
+      "normal_error_code": "",
+      "events": [
+        [
+          1,
+          "missing",
+          403,
+          ""
+        ],
+        [
+          1,
+          "missing",
+          403,
+          ""
+        ],
+        [
+          1,
+          "valid",
+          200,
+          "board"
+        ],
+        [
+          2,
+          "valid",
+          200,
+          "board"
+        ],
+        [
+          3,
+          "valid",
+          200,
+          "end"
+        ]
+      ],
+      "warm_reload_marker_ms": 853,
+      "marker_visible_after_refresh": true
+    }
+  ],
+  "warm": [
+    {
+      "explore_old_board_ms": 1546,
+      "manual_click_to_new_marker_ms": 3405,
+      "page2_visible": true,
+      "complete_items": 50,
+      "normal_items": 50,
+      "normal_marker": true,
+      "normal_error_code": "",
+      "events": [
+        [
+          1,
+          "missing",
+          403,
+          ""
+        ],
+        [
+          1,
+          "missing",
+          403,
+          ""
+        ],
+        [
+          1,
+          "valid",
+          200,
+          "board"
+        ],
+        [
+          2,
+          "valid",
+          200,
+          "board"
+        ],
+        [
+          3,
+          "valid",
+          200,
+          "end"
+        ]
+      ],
+      "warm_reload_marker_ms": 864,
+      "marker_visible_after_refresh": true
+    },
+    {
+      "explore_old_board_ms": 480,
+      "manual_click_to_new_marker_ms": 5302,
+      "page2_visible": true,
+      "complete_items": 50,
+      "normal_items": 50,
+      "normal_marker": true,
+      "normal_error_code": "",
+      "events": [
+        [
+          1,
+          "missing",
+          403,
+          ""
+        ],
+        [
+          1,
+          "valid",
+          200,
+          "board"
+        ],
+        [
+          2,
+          "valid",
+          200,
+          "board"
+        ],
+        [
+          3,
+          "valid",
+          200,
+          "end"
+        ]
+      ],
+      "warm_reload_marker_ms": 850,
+      "marker_visible_after_refresh": true
+    },
+    {
+      "explore_old_board_ms": 459,
+      "manual_click_to_new_marker_ms": 5571,
+      "page2_visible": true,
+      "complete_items": 50,
+      "normal_items": 50,
+      "normal_marker": true,
+      "normal_error_code": "",
+      "events": [
+        [
+          1,
+          "missing",
+          403,
+          ""
+        ],
+        [
+          1,
+          "valid",
+          200,
+          "board"
+        ],
+        [
+          2,
+          "valid",
+          200,
+          "board"
+        ],
+        [
+          3,
+          "valid",
+          200,
+          "end"
+        ]
+      ],
+      "warm_reload_marker_ms": 853,
+      "marker_visible_after_refresh": true
+    }
+  ]
+}

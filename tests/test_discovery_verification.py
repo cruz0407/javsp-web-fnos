@@ -39,6 +39,14 @@ def board(*items):
     return '<html><h3 class="main-title">Rankings</h3><div class="movie-list">' + ''.join(items) + '</div></html>'
 
 
+def javlibrary_page(codes):
+    cards = ''.join(
+        f'<div class="video" id="{code}"><a href="./{code}.html"><div class="id">{code}</div>'
+        f'<div class="title">{code} title</div>'
+        f'<img src="https://pics.dmm.co.jp/{code}.jpg"></a></div>' for code in codes)
+    return f'<html><div class="videothumblist"><div class="videos">{cards}</div></div></html>'
+
+
 class FakeManager:
     def __init__(self):
         self.scope = ''
@@ -277,15 +285,22 @@ class VerificationApiTest(unittest.TestCase):
                                    json={'source': 'javdb', 'period': 'weekly'})
         self.assertEqual(started.status_code, 202)
         request_id = started.json()['id']
+        self.assertEqual(started.json()['operation_id'], request_id)
+        self.assertEqual(started.json()['page'], 1)
+        self.assertTrue(started.json()['started_at'])
         self.assertEqual(self.manager.url, discovery.ranking_url('javdb', 'weekly'))
         status = self.wait_state(request_id, ('done',))
         self.assertEqual(status['state'], 'done')
+        self.assertEqual(status['operation_id'], request_id)
         self.assertEqual(status['session_id'], 'session-1')
+        self.assertEqual(status['import_scope'], 'full')
         self.assertIn(self.manager.scope, self.manager.closed)
         chart = self.client.get('/api/discovery/rankings',
                                 params={'source': 'javdb', 'period': 'weekly'}).json()
         self.assertEqual([(row['code'], row['film_id']) for row in chart['items']],
                          [('ABC-001', 'owned')])
+        self.assertEqual(chart['operation_id'], request_id)
+        self.assertEqual(chart['version'], status['version'])
         self.assertFalse(chart['stale'])
         stored = (Path(self.temp.name) / 'rankings-cache.json').read_text(encoding='utf8')
         self.assertIn('ABC-001', stored)
@@ -328,6 +343,179 @@ class VerificationApiTest(unittest.TestCase):
         status = self.wait_state(started['id'], ('failed',))
         self.assertEqual(status['error_code'], 'page')
         self.assertFalse((Path(self.temp.name) / 'rankings-cache.json').exists())
+
+
+class PagedFakeManager(FakeManager):
+    """Browser jobs return one board page per URL and record each same-scope read."""
+    def __init__(self, pages, failure_page=None):
+        super().__init__()
+        self.pages = pages
+        self.failure_page = failure_page
+        self.starts = []
+        self.jobs = {}
+
+    def start(self, token, url, timeout, cookies, proxy):
+        page = 1
+        if 'page=' in url:
+            page = int(url.rsplit('page=', 1)[1].split('&', 1)[0])
+        job_id = f'job-{len(self.jobs) + 1}'
+        self.starts.append((page, url, token, dict(cookies or {}), proxy))
+        self.jobs[job_id] = page
+        return {'job_id': job_id}
+
+    def result(self, token, job_id):
+        page = self.jobs[job_id]
+        if page == self.failure_page:
+            return {'state': 'error', 'error': '后续榜单页面再次要求人工验证，已停止续取'}
+        url = discovery.ranking_page_url('javlibrary_top', 'monthly', page)
+        return {'state': 'done', 'result': {'status': 200, 'url': url,
+                                           'response': self.pages.get(page, javlibrary_page([]))}}
+
+
+class PagedVerificationTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        root = Path(self.temp.name)
+        for key in ('DATA_DIR', 'USERS_FILE', 'CONFIG_FILE', 'TASKS_FILE', 'TASKS_DB_FILE',
+                    'PRESETS_FILE', 'CUSTOM_CRAWLERS_DIR'):
+            value = root if key == 'DATA_DIR' else root / getattr(storage, key).name
+            handle = patch.object(storage, key, value)
+            handle.start()
+            self.addCleanup(handle.stop)
+        self.fetch_calls = []
+
+        def fetch(url):
+            self.fetch_calls.append(url)
+            raise discovery.SourceError('www.f101w.com 返回 HTTP 403（Cloudflare 人机验证，未自动绕过）',
+                                        403, 'challenge')
+
+        self.clock = [10000]
+        self.cache = discovery.RankingCache(root / 'rankings-cache.json', fetch,
+                                            clock=lambda: self.clock[0], ttl=3600)
+        for key, value in (('rankings', self.cache), ('_cookiecloud_cookies', lambda url: ({}, ''))):
+            handle = patch.object(discovery_api, key, value)
+            handle.start()
+            self.addCleanup(handle.stop)
+        with discovery_api._ranking_verification_lock:
+            discovery_api._ranking_verifications.clear()
+        self.addCleanup(self._clear)
+        app = FastAPI()
+        app.include_router(discovery_api.router)
+        self.client = TestClient(app)
+        self.addCleanup(self.client.close)
+        storage.upsert_user('admin', 'fixture-only', 'admin')
+        self.admin = create_session(storage.find_user('admin'))
+        task_store.catalog_discovery({'id': 'owned', 'progress': {'metadata': {'dvdid': 'NEW-001'}}})
+
+    def _clear(self):
+        with discovery_api._ranking_verification_lock:
+            for record in discovery_api._ranking_verifications.values():
+                record['cancel'].set()
+                record['state'] = 'cancelled'
+            discovery_api._ranking_verifications.clear()
+        time.sleep(.2)
+
+    def seed_old(self):
+        self.cache.import_items(
+            'javlibrary_top', 'monthly',
+            [{'code': 'OLD-001', 'rank': 1, 'title': 'Old', 'source_url': '', 'cover': ''}],
+            url=discovery.ranking_page_url('javlibrary_top', 'monthly', 1), scope='full')
+
+    def start(self, manager):
+        handle = patch.object(discovery_api, 'manual_manager', manager)
+        handle.start()
+        self.addCleanup(handle.stop)
+        self.client.cookies.set(SESSION_COOKIE, self.admin)
+        started = self.client.post('/api/discovery/rankings/verification',
+                                   json={'source': 'javlibrary_top', 'period': 'monthly'})
+        self.assertEqual(started.status_code, 202)
+        return started.json()['id']
+
+    def wait_state(self, request_id, states, timeout=3):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            data = self.client.get('/api/discovery/rankings/verification/' + request_id).json()
+            if data['state'] in states:
+                return data
+            time.sleep(.01)
+        self.fail(f'verification never reached {states}: {data}')
+
+    def test_paged_verification_continues_in_the_same_browser_and_replaces_the_complete_board(self):
+        self.seed_old()
+        first = [f'NEW-{index:03d}' for index in range(1, 26)]
+        second = [f'NEW-{index:03d}' for index in range(101, 126)]
+        manager = PagedFakeManager({1: javlibrary_page(first), 2: javlibrary_page(second)})
+        request_id = self.start(manager)
+        status = self.wait_state(request_id, ('done', 'failed', 'partial'))
+        self.assertEqual(status['state'], 'done')
+        self.assertEqual(status['error_code'], '')
+        self.assertEqual(status['import_scope'], 'full')
+        version = status['version']
+        self.assertTrue(version)
+        self.assertEqual([item[0] for item in manager.starts], [1, 2, 3])
+        self.assertEqual(len({item[2] for item in manager.starts}), 1)
+        self.assertIn(manager.scope, manager.closed)
+        chart = self.client.get('/api/discovery/rankings',
+                                params={'source': 'javlibrary_top', 'period': 'monthly'}).json()
+        self.assertEqual(chart['items'][0]['code'], 'NEW-001')
+        self.assertEqual(chart['items'][-1]['code'], 'NEW-125')
+        self.assertTrue(chart['is_complete'])
+        self.assertEqual(chart['import_origin'], 'verification')
+        self.assertEqual(chart['import_scope'], 'full')
+        self.assertEqual(chart['operation_id'], status['operation_id'])
+        self.assertEqual(chart['version'], version)
+        snapshots = self.client.get('/api/discovery/rankings/first-page',
+                                    params={'source': 'javlibrary_top', 'period': 'monthly'}).json()
+        self.assertIsNone(snapshots['snapshot'])
+        self.assertEqual(len(snapshots['complete']['items']), 50)
+        self.assertEqual(self.fetch_calls, [])
+
+    def test_incomplete_continuation_keeps_old_complete_and_serves_the_new_snapshot_without_a_second_request(self):
+        self.seed_old()
+        first = [f'NEW-{index:03d}' for index in range(1, 26)]
+        manager = PagedFakeManager({1: javlibrary_page(first)}, failure_page=2)
+        request_id = self.start(manager)
+        status = self.wait_state(request_id, ('done', 'failed'))
+        self.assertEqual(status['state'], 'done')
+        self.assertEqual(status['error_code'], 'partial')
+        self.assertEqual(status['import_scope'], 'first_page')
+        self.assertIn(manager.scope, manager.closed)
+        snapshots = self.client.get('/api/discovery/rankings/first-page',
+                                    params={'source': 'javlibrary_top', 'period': 'monthly'}).json()
+        self.assertEqual(snapshots['snapshot']['items'][0]['code'], 'NEW-001')
+        self.assertFalse(snapshots['snapshot']['is_complete'])
+        self.assertEqual(snapshots['complete']['items'][0]['code'], 'OLD-001')
+        chart = self.client.get('/api/discovery/rankings',
+                                params={'source': 'javlibrary_top', 'period': 'monthly'}).json()
+        self.assertEqual(chart['items'][0]['code'], 'OLD-001')
+        self.assertEqual(self.fetch_calls, [])
+        stored = (Path(self.temp.name) / 'rankings-cache.json').read_text(encoding='utf8')
+        self.assertIn('OLD-001', stored)
+        self.assertIn('NEW-001', stored)
+
+    def test_verified_import_rejects_other_paths_wrong_pages_and_invalid_rows(self):
+        with TemporaryDirectory() as temp:
+            cache = discovery.RankingCache(Path(temp) / 'cache.json', lambda _: '', clock=lambda: 10000, ttl=60)
+            content = board(movie('ABC-001', 'First', 'first'))
+            for url in ('https://javdb.com/other?p=weekly',
+                        'https://javdb.com/rankings/movies?p=monthly'):
+                with self.assertRaises(discovery.SourceError):
+                    cache.import_verified('javdb', 'weekly', content, url=url, page=1)
+            with self.assertRaises(discovery.SourceError):
+                cache.import_verified('javdb', 'weekly', content,
+                                      url='https://javdb.com/rankings/movies?p=weekly', page=2)
+            with self.assertRaises(discovery.SourceError):
+                cache.import_verified('javlibrary_top', 'monthly', javlibrary_page([]),
+                                      url=discovery.ranking_page_url('javlibrary_top', 'monthly', 1), page=1)
+            with self.assertRaises(discovery.SourceError):
+                cache.import_verified('javlibrary_top', 'monthly', javlibrary_page(['BAD']),
+                                      url=discovery.ranking_page_url('javlibrary_top', 'monthly', 1), page=1)
+            with self.assertRaises(discovery.SourceError):
+                cache.import_verified_board(
+                    'javlibrary_top', 'monthly',
+                    [{'code': 'X', 'source': 'javdb', 'rank': 1}],
+                    url=discovery.ranking_page_url('javlibrary_top', 'monthly', 1))
 
 
 if __name__ == '__main__':

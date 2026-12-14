@@ -88,6 +88,38 @@ class RankingCachePriorityTest(unittest.TestCase):
         self.assertEqual(context.exception.code, 'empty')
         self.assertNotIn('人机验证', str(context.exception))
 
+    def test_an_inflight_normal_failure_does_not_overwrite_a_newer_verified_board(self):
+        with TemporaryDirectory() as temp:
+            entered = threading.Event()
+            release = threading.Event()
+
+            def blocked(_):
+                entered.set()
+                release.wait(5)
+                raise discovery.SourceError('javdb.com 返回 HTTP 403（Cloudflare 人机验证，未自动绕过）',
+                                            403, 'challenge')
+
+            cache = discovery.RankingCache(Path(temp) / 'cache.json', blocked,
+                                           clock=lambda: 10000, ttl=60)
+            cache.import_items('javdb', 'daily',
+                               [{'code': 'OLD-001', 'rank': 1, 'title': 'Old', 'source_url': '', 'cover': ''}],
+                               url=discovery.ranking_page_url('javdb', 'daily'), scope='full')
+            result = []
+            worker = threading.Thread(target=lambda: result.append(cache.get('javdb', 'daily', refresh=True)))
+            worker.start()
+            self.assertTrue(entered.wait(2))
+            cache.import_verified('javdb', 'daily', normal_page(movie('NEW-001', 'New', 'new')),
+                                  url=discovery.ranking_page_url('javdb', 'daily'), page=1)
+            release.set()
+            worker.join(3)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual([row['code'] for row in result[0]['items']], ['NEW-001'])
+            self.assertFalse(result[0]['stale'])
+            stored = json.loads((Path(temp) / 'cache.json').read_text(encoding='utf8'))
+            self.assertEqual([row['code'] for row in stored['javdb:daily']['items']], ['NEW-001'])
+            self.assertEqual(stored['javdb:daily'].get('error'), '')
+            self.assertEqual(stored['javdb:daily'].get('import_origin'), 'verification')
+
     def test_a_stale_challenge_entry_retries_normal_http_before_serving_it(self):
         with TemporaryDirectory() as temp:
             clock = [1000]

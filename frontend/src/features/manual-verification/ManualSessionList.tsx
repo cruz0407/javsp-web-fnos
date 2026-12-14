@@ -1,7 +1,7 @@
 import { Clock, ExternalLink, ShieldAlert, SkipForward } from 'lucide-react';
 import {
   actionLabel, countdownText, eventLabels, operationLabel, phaseHints, phaseLabels, redactHost,
-  sessionPhase, sortSessions,
+  sessionPhase, sortSessions, terminalReasonText,
   type ManualSession, type ManualSessionEvent,
 } from './model';
 
@@ -33,7 +33,7 @@ export function ManualSessionList(props: ManualSessionListProps) {
     </section>;
   }
   const ordered = sortSessions(sessions, now);
-  return <>
+  return <div className="manual-verification-side">
     {error && <p className="manual-verification-error" role="alert">{error}</p>}
     {ordered.length > 0 && <ul className="manual-verification-list" aria-label="待处理的人工验证">
       {ordered.map(session => {
@@ -51,13 +51,14 @@ export function ManualSessionList(props: ManualSessionListProps) {
               {countdownText(session.expires_at, now)}
             </time>
           </div>
-          <p className="manual-verification-row-hint">{phaseHints[phase]}</p>
+          <p className="manual-verification-row-hint">{phase === 'failed' || phase === 'ended'
+            ? terminalReasonText(session.terminal_reason, phaseHints[phase]) : phaseHints[phase]}</p>
           <div className="manual-verification-row-actions">
             <button type="button" className={`button${expiring ? ' primary' : ''}`} disabled={phase === 'expired' || phase === 'unknown'}
               onClick={() => props.onOpen(session.id)}>
               <ExternalLink size={15} aria-hidden />{actionLabel(phase)}
             </button>
-            {phase !== 'expired' && <button type="button" className="button" disabled={busyId === session.id}
+            {phase !== 'expired' && phase !== 'unknown' && <button type="button" className="button" disabled={busyId === session.id}
               aria-label={`跳过 ${redactHost(session.host, privacy)} 的人工验证`} onClick={() => props.onSkip(session.id)}>
               <SkipForward size={15} aria-hidden />跳过此来源
             </button>}
@@ -77,9 +78,9 @@ export function ManualSessionList(props: ManualSessionListProps) {
     {events.length > 0 && <ul className="manual-verification-events" aria-label="已结束的人工验证">
       {events.map(event => <li key={event.id} className={`event-${event.kind}`}>
         <div><strong>{redactHost(event.session.host, privacy)}</strong><small>{operationLabel(event.session.scope, labels)}</small></div>
-        <span>{eventLabels[event.kind]}</span>
+        <span>{event.reason ? terminalReasonText(event.reason, eventLabels[event.kind]) : eventLabels[event.kind]}</span>
         <button type="button" className="button" onClick={() => props.onDismiss(event.id)}>知道了</button>
       </li>)}
     </ul>}
-  </>;
+  </div>;
 }

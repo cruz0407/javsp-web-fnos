@@ -48,7 +48,7 @@
       }
     ],
     "abortedRequests": [
-      "http://127.0.0.1:56870/api/discovery/rankings/first-page?source=javranking_dmm_monthly&period=2026-02"
+      "http://127.0.0.1:54536/api/discovery/rankings/first-page?source=javranking_dmm_monthly&period=2026-02"
     ]
   },
   {
@@ -100,7 +100,7 @@
       }
     ],
     "abortedRequests": [
-      "http://127.0.0.1:56870/api/discovery/rankings/first-page?source=javranking_dmm_monthly&period=2026-02"
+      "http://127.0.0.1:54536/api/discovery/rankings/first-page?source=javranking_dmm_monthly&period=2026-02"
     ]
   }
 ]

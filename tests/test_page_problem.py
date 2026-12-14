@@ -291,7 +291,7 @@ class PageProblemChromiumTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Performing security verification.*重试或跳过'):
                 manager.fetch(token, self.base + 'spinner.html', 6, {}, '')
         self.assertIsNone(manager.driver)
-        self.assertEqual(manager.status(), [])
+        self.assertEqual([item for item in manager.status() if item['phase'] not in ('ended', 'failed')], [])
         self.assertTrue(manager.operation.acquire(blocking=False)); manager.operation.release()
         self.assertTrue(manager.desktop_lock.acquire(blocking=False)); manager.desktop_lock.release()
 
@@ -464,7 +464,7 @@ class BrowserFetchPageProblemTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '连接'):
                 manager.fetch(token, 'https://site.test/rankings', 2, {}, '')
         self.assertTrue(driver.closed)
-        self.assertEqual(manager.status(), [])
+        self.assertEqual([item for item in manager.status() if item['phase'] not in ('ended', 'failed')], [])
 
     def test_initial_navigation_failure_is_reported_as_connection_error(self):
         class BrokenGet(Driver):
@@ -475,7 +475,7 @@ class BrowserFetchPageProblemTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '连接异常'):
             manager.fetch(token, 'https://site.test/rankings', 2, {}, '')
         self.assertTrue(driver.closed)
-        self.assertEqual(manager.status(), [])
+        self.assertEqual([item for item in manager.status() if item['phase'] not in ('ended', 'failed')], [])
 
 
 if __name__ == '__main__':

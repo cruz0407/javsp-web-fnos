@@ -91,6 +91,23 @@ async function waitTerminal(page, id, timeout = 75_000) {
   }
 }
 
+async function ignoreTerminalSessions(context) {
+  // B1 returns redacted ended/failed rows for 60s; consumers must ignore them
+  // when rendering active sessions. This branch predates the F frontend update.
+  await context.route('**/api/manual-browser', async route => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const payload = await response.json();
+    payload.sessions = (payload.sessions || []).filter(row =>
+      !['ended', 'failed'].includes(row.phase) && !['ended', 'failed'].includes(row.status));
+    await route.fulfill({
+      status: response.status(),
+      contentType: 'application/json',
+      body: JSON.stringify(payload),
+    });
+  });
+}
+
 async function waitSession(page, predicate, label, timeout = 45_000) {
   return waitFor(async () => {
     const rows = (await state(page)).sessions;
@@ -99,15 +116,34 @@ async function waitSession(page, predicate, label, timeout = 45_000) {
   }, label, timeout);
 }
 
+async function waitSessionRecord(page, predicate, label, timeout = 30_000) {
+  return waitFor(async () => {
+    const rows = (await state(page)).sessions;
+    return rows.find(predicate) || null;
+  }, label, timeout);
+}
+
 async function openCenter(page) {
   const dialog = page.locator('dialog.manual-verification-dialog');
-  if (!(await dialog.isVisible().catch(() => false))) {
+  const deadline = Date.now() + 25_000;
+  while (Date.now() < deadline) {
+    if (await dialog.isVisible().catch(() => false)) {
+      await dialog.waitFor({ state: 'visible' });
+      return dialog;
+    }
+    const openButton = page.getByRole('button', { name: '在验证中心打开' }).first();
+    if (await openButton.isVisible().catch(() => false)) {
+      await openButton.click({ timeout: 2_000 }).catch(() => {});
+      await page.waitForTimeout(150);
+      continue;
+    }
     const badge = page.locator('.manual-verification-badge');
-    await badge.waitFor({ state: 'visible' });
-    await badge.click();
+    if (await badge.isVisible().catch(() => false)) {
+      await badge.click({ timeout: 2_000 }).catch(() => {});
+    }
+    await page.waitForTimeout(150);
   }
-  await dialog.waitFor({ state: 'visible' });
-  return dialog;
+  throw Error('manual verification center did not open');
 }
 
 function rowFor(dialog, taskId) {
@@ -145,6 +181,46 @@ async function desktopMemory() {
   }
 }
 
+async function desktopZombieDetails() {
+  if (!container) return null;
+  const script = [
+    'import json, pathlib',
+    'rows = []',
+    'for entry in pathlib.Path("/proc").iterdir():',
+    '    if not entry.name.isdigit():',
+    '        continue',
+    '    try:',
+    '        text = (entry / "stat").read_text(encoding="utf-8", errors="replace")',
+    '        tail = text[text.rindex(")") + 2:].split()',
+    '        if tail[0] == "Z":',
+    '            comm = text[text.index("(") + 1:text.rindex(")")]',
+    '            rows.append({"pid": int(entry.name), "ppid": int(tail[1]), "comm": comm})',
+    '    except (OSError, ValueError, IndexError):',
+    '        pass',
+    'print(json.dumps(rows))',
+  ].join('\n');
+  try {
+    const output = execFileSync('docker', ['exec', container, 'python', '-c', script],
+      { encoding: 'utf8', timeout: 15_000 });
+    return JSON.parse(output.trim() || '[]');
+  } catch {
+    return null;
+  }
+}
+
+async function desktopZombies() {
+  const rows = await desktopZombieDetails();
+  return Array.isArray(rows) ? rows.length : null;
+}
+
+async function runReaperTests() {
+  if (!container) return null;
+  const output = execFileSync('docker', ['exec', container, 'sh', '-c',
+    'PYTHONPATH=/app:/app/vendor/JavSP python /app/tests/test_browser_reaping.py 2>&1'],
+    { encoding: 'utf8', timeout: 90_000 });
+  return output.trim().split('\n').filter(Boolean).slice(-4);
+}
+
 async function desktopFrame(dialog) {
   const started = Date.now();
   const iframe = dialog.locator('iframe');
@@ -170,8 +246,11 @@ async function desktopFrame(dialog) {
   }
   let painted = null;
   for (let attempt = 0; attempt < 100; attempt++) {
-    painted = await sampleCenter(frame);
-    if (painted) break;
+    const sample = await sampleCenter(frame);
+    if (sample && sample.some(([red, green, blue]) => red || green || blue)) {
+      painted = sample;
+      break;
+    }
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   desktopTimings.push({ ms: Date.now() - started, painted: Boolean(painted) });
@@ -251,12 +330,15 @@ async function chartRecovered(page) {
 async function main() {
   await waitFor(() => fetch(`${base}/health`).then(response => response.ok).catch(() => false),
     'acceptance server health', 90_000);
+  const reaperTests = await runReaperTests();
   const browser = await chromium.launch();
   const evidence = {};
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await ignoreTerminalSessions(context);
     const page = await context.newPage();
-    evidence.desktop = { idle: await desktopMemory(), opens: desktopTimings };
+    evidence.desktop = { idle: await desktopMemory(), opens: desktopTimings,
+      zombiesBefore: await desktopZombies(), reaperTests };
     const pageErrors = [];
     page.on('pageerror', error => pageErrors.push(error));
     page.on('websocket', socket => {
@@ -275,7 +357,6 @@ async function main() {
       await notice.waitFor({ timeout: 30_000 });
       await page.getByRole('button', { name: '人工接管验证' }).click();
       await page.getByText('验证窗口已就绪').first().waitFor({ timeout: 30_000 });
-      await page.getByRole('button', { name: '在验证中心打开' }).first().click();
       const dialog = await openCenter(page);
       const frame = await desktopFrame(dialog);
       await shot(page, 'discovery-challenge.png');
@@ -290,7 +371,8 @@ async function main() {
           error: chart.error, verification: chart.verification, items: (chart.items || []).length, rows })}`);
       }
       assert.equal(await page.locator('.verification-notice').count(), 0, 'the notice clears after recovery');
-      await waitFor(async () => (await state(page)).sessions.every(row => !row.scope.startsWith('discovery:')),
+      await waitFor(async () => (await state(page)).sessions.every(
+        row => !row.scope.startsWith('discovery:') || ['ended', 'failed'].includes(row.phase)),
         'discovery session released', 30_000);
       evidence.discovery = pixels;
     }
@@ -298,7 +380,33 @@ async function main() {
     // 2. Copy: same-film plot write only after the operator solved the challenge.
     {
       const taskId = await copyTask(page, 'SHKD-916');
-      await waitSession(page, row => row.scope === taskId, 'copy source waits');
+      const phases = [];
+      let waitingRow = null;
+      const phaseDeadline = Date.now() + 45_000;
+      while (Date.now() < phaseDeadline) {
+        const current = await state(page);
+        const row = current.sessions.find(item => item.scope === taskId);
+        if (row) {
+          if (!phases.length || phases[phases.length - 1].phase !== row.phase) {
+            phases.push({ phase: row.phase, viewable: row.viewable, needs: row.needs_interaction });
+          }
+          if (['queued', 'starting', 'opening'].includes(row.phase)) {
+            assert.equal(row.viewable, false, `${row.phase} session is never viewable`);
+            assert.notEqual(current.desktop, row.id, `${row.phase} session never owns the desktop viewer`);
+          }
+          if (row.phase === 'waiting') {
+            waitingRow = row;
+            break;
+          }
+        }
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      assert.ok(waitingRow, 'copy source reaches waiting for interaction');
+      assert.equal(waitingRow.viewable, true, 'waiting session owns the desktop and is viewable');
+      assert.equal(waitingRow.needs_interaction, true, 'waiting session needs interaction');
+      assert.ok(phases.some(item => item.phase === 'opening' || item.phase === 'starting'),
+        `real session passed through opening/starting: ${JSON.stringify(phases)}`);
+      evidence.opening = phases;
       await openCenter(page);
       const dialog = page.locator('dialog.manual-verification-dialog');
       const frame = await openTaskDesktop(page, dialog, taskId);
@@ -308,6 +416,19 @@ async function main() {
       }, 'copy-recovered.png');
       const record = await waitTerminal(page, taskId);
       assert.equal(record.status, 'succeeded', `copy task succeeded: ${record.error || ''}`);
+      const sessionTerminal = await waitSessionRecord(page,
+        row => row.scope === taskId && row.phase === 'ended' && row.terminal_reason === 'completed',
+        'completed session terminal record');
+      assert.equal(sessionTerminal.viewable, false, 'terminal record is never viewable');
+      assert.ok(sessionTerminal.terminal_at > 0, 'terminal record carries terminal_at');
+      evidence.terminal = { completed: sessionTerminal.terminal_reason };
+      if (container) {
+        const afterFirst = await desktopZombies();
+        const detail = afterFirst ? await desktopZombieDetails() : [];
+        assert.equal(afterFirst, 0,
+          `first completed Chromium session left defunct processes: ${JSON.stringify(detail)}`);
+        evidence.desktop.zombiesAfterFirstCopy = afterFirst;
+      }
       const nfo = (await state(page)).nfo['SHKD-916'];
       assert.match(nfo, /隔离验收简介：SHKD-916 的同步简介。/, 'the recovered same-film plot was written');
       assert.match(nfo, /保留标题 SHKD-916/, 'the existing title stays untouched');
@@ -318,7 +439,8 @@ async function main() {
     // 3. Refresh recovery: a waiting session is found again and reconnects.
     {
       const taskId = await copyTask(page, 'SHKD-916');
-      const waiting = await waitSession(page, row => row.scope === taskId, 'refresh source waits');
+      const waiting = await waitSession(page, row => row.scope === taskId && row.phase === 'waiting',
+        'refresh source waits');
       await openCenter(page);
       await openTaskDesktop(page, page.locator('dialog.manual-verification-dialog'), taskId);
       await waitFor(async () => (await state(page)).desktop === waiting.id, 'desktop connects before reload');
@@ -339,7 +461,8 @@ async function main() {
     // 4. A second source is not blocked while the first waits for the operator.
     {
       const waitingId = await copyTask(page, 'SHKD-916', 'challengefix', 120);
-      await waitSession(page, row => row.scope === waitingId, 'first source is waiting');
+      await waitSession(page, row => row.scope === waitingId && row.phase === 'waiting',
+        'first source is waiting');
       const plainId = await copyTask(page, 'ABCD-123', 'plainfix');
       const plain = await waitTerminal(page, plainId, 45_000);
       assert.equal(plain.status, 'succeeded', 'the second source finishes without a browser');
@@ -348,6 +471,11 @@ async function main() {
       await page.request.delete(`${base}/api/manual-browser/${encodeURIComponent(
         (await state(page)).sessions.find(row => row.scope === waitingId).id)}`);
       await waitTerminal(page, waitingId);
+      const cancelledSession = await waitSessionRecord(page,
+        row => row.scope === waitingId && row.phase === 'ended' && row.terminal_reason === 'cancelled',
+        'cancelled session terminal record');
+      assert.equal(cancelledSession.viewable, false, 'cancelled terminal record is never viewable');
+      evidence.terminal.cancelled = cancelledSession.terminal_reason;
       evidence.secondSource = { plain: plain.status, stillWaiting };
     }
 
@@ -393,8 +521,13 @@ async function main() {
       await openTaskDesktop(page, dialog, secondId);
       await waitFor(async () => (await state(page)).desktop === second.id, 'second desktop viewer');
       const secondFrame = await desktopFrame(dialog);
-      await page.waitForTimeout(1200);
-      const secondPixel = await sampleCenter(secondFrame);
+      let secondPixel = null;
+      for (let attempt = 0; attempt < 60; attempt++) {
+        secondPixel = await sampleCenter(secondFrame);
+        if (secondPixel && secondPixel.some(([red, green, blue]) => red || green || blue)
+            && JSON.stringify(secondPixel) !== JSON.stringify(firstPixel)) break;
+        await page.waitForTimeout(250);
+      }
       assert.notDeepEqual(firstPixel, secondPixel, 'the new desktop shows its own page, not the old screen');
       await shot(page, 'desktop-switch.png');
       await page.request.delete(`${base}/api/manual-browser/${encodeURIComponent(second.id)}`);
@@ -406,7 +539,8 @@ async function main() {
     // 6. Wrong-film source never writes; skipping one source ends only that wait.
     {
       const wrongId = await copyTask(page, 'SHKD-916', 'wrongfix');
-      await waitSession(page, row => row.scope === wrongId, 'wrong source waits');
+      await waitSession(page, row => row.scope === wrongId && row.phase === 'waiting',
+        'wrong source waits');
       const dialog = await openCenter(page);
       const frame = await openTaskDesktop(page, dialog, wrongId);
       await solveUntil(page, frame, async () => {
@@ -420,7 +554,8 @@ async function main() {
       // ABCD-123 already got a plot from the concurrent second source; cancel
       // and timeout need a code whose NFO must stay plotless.
       const cancelId = await copyTask(page, 'EFGH-321', 'challengefix');
-      await waitSession(page, item => item.scope === cancelId, 'cancel source waits');
+      await waitSession(page, item => item.scope === cancelId && item.phase === 'waiting',
+        'cancel source waits');
       const cancelDialog = await openCenter(page);
       const cancelRow = rowFor(cancelDialog, cancelId);
       await cancelRow.waitFor({ timeout: 45_000 });
@@ -437,10 +572,16 @@ async function main() {
     // 7. Timeout: the wait expires, the task fails and the NFO keeps no plot.
     {
       const timeoutId = await copyTask(page, 'IJKL-654', 'challengefix');
-      await waitSession(page, row => row.scope === timeoutId, 'timeout source waits');
+      await waitSession(page, row => row.scope === timeoutId && row.phase === 'waiting',
+        'timeout source waits');
       const expired = await waitTerminal(page, timeoutId, 90_000);
       assert.equal(expired.status, 'failed', 'a timeout is a failure, never a success');
       assert.doesNotMatch((await state(page)).nfo['IJKL-654'] || '', /隔离验收简介/);
+      const expiredSession = await waitSessionRecord(page,
+        row => row.scope === timeoutId && row.phase === 'failed' && row.terminal_reason === 'timeout',
+        'timeout session terminal record');
+      assert.equal(expiredSession.viewable, false, 'timeout terminal record is never viewable');
+      evidence.terminal.timeout = expiredSession.terminal_reason;
       evidence.timeout = expired.status;
     }
 
@@ -471,11 +612,13 @@ async function main() {
     // 9. Mobile: the panel is a full-screen dialog with a loaded desktop.
     {
       const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      await ignoreTerminalSessions(mobileContext);
       const mobile = await mobileContext.newPage();
       await session(mobile);
       await openApp(mobile);
       const taskId = await copyTask(mobile, 'SHKD-916');
-      await waitSession(mobile, row => row.scope === taskId, 'mobile source waits');
+      await waitSession(mobile, row => row.scope === taskId && row.phase === 'waiting',
+        'mobile source waits');
       const dialog = await openCenter(mobile);
       const box = await dialog.boundingBox();
       assert.ok(box.width >= 380, 'mobile dialog uses the full width');
@@ -489,6 +632,16 @@ async function main() {
       await waitTerminal(mobile, taskId);
       assert.ok(frame, 'mobile desktop iframe is mounted');
       await mobileContext.close();
+    }
+
+    if (container) {
+      await waitFor(async () => (await desktopZombies()) === 0,
+        'no defunct zombie processes remain in the container', 15_000);
+      evidence.desktop.zombiesAfter = await desktopZombies();
+      assert.equal(evidence.desktop.zombiesAfter, 0,
+        `browser sessions must not leave defunct children in PID 1: ${JSON.stringify(await desktopZombieDetails())}`);
+    } else {
+      evidence.desktop.zombiesAfter = await desktopZombies();
     }
 
     if (shots) {

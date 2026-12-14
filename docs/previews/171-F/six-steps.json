@@ -1,0 +1,30 @@
+[
+  {
+    "viewport": "desktop",
+    "steps": {
+      "1-backend-terminal-done": 1797276067819,
+      "2-same-browser-cookie-on-recovery": true,
+      "3-board-response-valid": 1797276068116,
+      "4-round-version-written": 1797276068116,
+      "5-api-version-matched": 1797276068116,
+      "6-new-items-rendered": 1797276068144,
+      "6-success-after-render": 1797276068146
+    },
+    "recoveryRequests": 1,
+    "posts": 1
+  },
+  {
+    "viewport": "mobile",
+    "steps": {
+      "1-backend-terminal-done": 1797276069804,
+      "2-same-browser-cookie-on-recovery": true,
+      "3-board-response-valid": 1797276070162,
+      "4-round-version-written": 1797276070162,
+      "5-api-version-matched": 1797276070162,
+      "6-new-items-rendered": 1797276070194,
+      "6-success-after-render": 1797276070196
+    },
+    "recoveryRequests": 1,
+    "posts": 1
+  }
+]

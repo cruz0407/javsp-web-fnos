@@ -114,13 +114,24 @@ async def forward_vnc(websocket: WebSocket, allowed, session_id='', desktop_hub=
             await websocket.close(code=1008)
             return
         await ensure_desktop()
+        # The desktop owner may have taken seconds to start x11vnc; the
+        # session can end, lose ownership or lose admin permission meanwhile.
+        if desktop_hub.superseded(viewer) or not allowed():
+            await websocket.close(code=1008)
+            return
         try:
             reader, writer = await asyncio.open_connection(os.environ.get('JAVSP_GOOGLE_VNC_HOST', '127.0.0.1'),
                                                           int(os.environ.get('JAVSP_GOOGLE_VNC_PORT', '5900')))
         except OSError:
             await websocket.close(code=1011)
             return
+        if desktop_hub.superseded(viewer) or not allowed():
+            await websocket.close(code=1008)
+            return
         await websocket.accept()
+        if desktop_hub.superseded(viewer) or not allowed():
+            await websocket.close(code=1008)
+            return
 
         def usable():
             return not desktop_hub.superseded(viewer) and allowed()
@@ -147,7 +158,7 @@ async def forward_vnc(websocket: WebSocket, allowed, session_id='', desktop_hub=
 
         async def watch():
             while True:
-                await asyncio.sleep(.2)
+                await asyncio.sleep(.1)
                 if not usable():
                     await websocket.close(code=1008)
                     return

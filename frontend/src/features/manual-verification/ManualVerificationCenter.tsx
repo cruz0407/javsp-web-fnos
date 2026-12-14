@@ -5,8 +5,9 @@ import { ManualDesktopFrame } from './ManualDesktopFrame';
 import { ManualSessionList } from './ManualSessionList';
 import { useAdminSession, useManualSessions, useNow, useSkipManualSession } from './hooks';
 import {
-  actionablePhase, badgeCount, firstActionable, hasActionableSessions, phaseHints, phaseLabels,
-  sessionEvents, sessionPhase, sessionSnapshot, validSessionId,
+  autoPromptSession, badgeCount, firstActionable, hasActionableSessions, isTerminalSession,
+  phaseHints, phaseLabels, sessionEvents, sessionPhase, sessionSnapshot, sessionViewable,
+  terminalReasonText, validSessionId,
 } from './model';
 import {
   addManualSessionEvents, dismissManualSessionEvent, manualVerificationOpenEvent,
@@ -18,7 +19,7 @@ import './manual-verification.css';
 
 /**
  * Admin-only verification center: one shared poller, one badge and a dialog
- * whose desktop iframe exists only while a waiting session is selected.
+ * whose desktop iframe exists only while a viewable session is selected.
  * Mount once in Layout; C/D add ManualVerificationButton entries.
  */
 export function ManualVerificationCenter({ isAdmin: adminProp, labels }: {
@@ -35,17 +36,28 @@ export function ManualVerificationCenter({ isAdmin: adminProp, labels }: {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const previous = useRef(sessionSnapshot([]));
+  const prompted = useRef(new Set<string>());
   const now = useNow(sessions.length ? 1_000 : 0);
   const count = badgeCount(sessions, now);
   const scopeLabels = useMemo(() => ({ ...state.scopeLabels, ...labels }), [state.scopeLabels, labels]);
 
-  // Restore an open panel after a reload only when a session waits for the operator.
+  // Restore an open panel after a reload only when a session really waits for the operator.
   useEffect(() => {
     if (!query.isSuccess) return;
     restoreManualVerificationPanel(hasActionableSessions(sessions, now));
   }, [query.isSuccess, sessions, now]);
 
-  // Classify sessions that leave the endpoint as expired, ended or skipped.
+  // Automatic popup is reserved for backend needs_interaction sessions.
+  useEffect(() => {
+    if (!query.isSuccess || state.open) return;
+    const target = autoPromptSession(sessions, now);
+    if (!target || prompted.current.has(target.id)) return;
+    prompted.current.add(target.id);
+    openManualVerification(target.id);
+  }, [query.isSuccess, sessions, state.open, now]);
+
+  // Classify backend terminal rows and explicit cancellations; disappearing rows
+  // are never guessed as ended.
   useEffect(() => {
     if (!query.isSuccess || query.isError) return;
     const fresh = sessionEvents(previous.current, sessions, Date.now(), state.cancelled);
@@ -95,10 +107,11 @@ export function ManualVerificationCenter({ isAdmin: adminProp, labels }: {
       if (!validSessionId(sessionId)) return;
       selectManualSession(sessionId);
       openManualVerification(sessionId);
+      void query.refetch();
     }
     window.addEventListener(manualVerificationOpenEvent, fromPage);
     return () => window.removeEventListener(manualVerificationOpenEvent, fromPage);
-  }, []);
+  }, [query.refetch]);
 
   useEffect(() => {
     if (!state.open) setConfirmId(null);
@@ -113,18 +126,25 @@ export function ManualVerificationCenter({ isAdmin: adminProp, labels }: {
   if (!isAdmin) return null;
   const selected = sessions.find(session => session.id === state.selected) ?? null;
   const selectedPhase = selected ? sessionPhase(selected, now) : null;
-  const desktopActive = selectedPhase ? actionablePhase(selectedPhase) : false;
+  const desktopActive = selected ? sessionViewable(selected, now) : false;
   const failure = query.isError ? `状态刷新失败：${query.error instanceof Error ? query.error.message : '请稍后重试。'}` : '';
-  const visible = count > 0 || state.open || Boolean(failure);
+  const visible = count > 0 || state.open || state.events.length > 0 || Boolean(failure);
 
   function open(id?: string) {
     setConfirmId(null);
     openManualVerification(id);
+    void query.refetch();
   }
 
   function confirmSkip(id: string) {
     skip.mutate(id, { onSuccess: () => setConfirmId(null) });
   }
+
+  const placeholderCopy = selected && selectedPhase
+    ? isTerminalSession(selected)
+      ? terminalReasonText(selected.terminal_reason, phaseHints[selectedPhase])
+      : phaseHints[selectedPhase]
+    : '只有可查看或等待手动验证的会话会连接远程桌面；没有任务时不会请求 noVNC 或 WebSocket。';
 
   return <>
     {visible && <button type="button" className={`manual-verification-badge${count ? ' active' : ''}`}
@@ -174,8 +194,7 @@ export function ManualVerificationCenter({ isAdmin: adminProp, labels }: {
             : <div className="manual-verification-placeholder">
               <ShieldAlert size={24} aria-hidden />
               <h3>{selected && selectedPhase ? phaseLabels[selectedPhase] : '选择一个等待中的会话'}</h3>
-              <p>{selected && selectedPhase ? phaseHints[selectedPhase]
-                : '只有“等待手动验证”的会话会连接远程桌面；没有任务时不会请求 noVNC 或 WebSocket。'}</p>
+              <p>{placeholderCopy}</p>
             </div>}
         </section>
       </div>
