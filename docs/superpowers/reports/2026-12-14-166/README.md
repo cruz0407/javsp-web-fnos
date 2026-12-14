@@ -1,11 +1,12 @@
-# 166 整合候选：飞牛海报版本化与按影片强刷（2026-12-14）
+# 166 收尾：飞牛海报版本化与按影片强刷（2026-12-14）
 
-- 基线 `main`：`ad138b7533bf6cd6b186df6abd1cbe5c9ff11d1d`
-- 候选分支：`feat/166-integration`，代码 SHA `09f3870eef6f0eb29c20f4455f42fea8da706e51`
+- 合并前基线 `main`：`ad138b7533bf6cd6b186df6abd1cbe5c9ff11d1d`（已含 #167 月份）
+- 候选分支：`feat/166-integration`，代码 SHA `09f3870eef6f0eb29c20f4455f42fea8da706e51`，
+  吸收 #168 后合并 SHA `553c8f9b60922ffc294ab5412fb2bd48cf10149b`
 - 合并来源：
   - B `fix/166-B-poster-display` @ `707ec1a74fedf2ab06adb9ab53bbd4aa700bfdd9` → 合并 `3717f860`
   - C `feat/166-C-force-refresh` @ `239afe604c9736ce60e4384d387643d44b4f1ab6` → 合并 `3848ef42`
-- 隔离：全部测试使用临时目录、合成图片、临时 SQLite 与进程内假接口；未连接 NAS/飞牛、未部署、未挂载缓存目录、未删除任何分支；未合 `main`。
+- 隔离：全部测试使用临时目录、合成图片、临时 SQLite 与进程内假接口；未连接 NAS/飞牛、未部署、未挂载缓存目录、未删除任何分支。
 
 ## 一、唯一版本方案
 
@@ -56,6 +57,14 @@ C 报告中的 `integrator-runner-hook.diff` 语义已应用，但未按原补�
 | `cd frontend && npm run build` | 通过 |
 | `node tests/next_fnos_poster_refresh_browser.cjs` | 1440×900 与 390×844 通过；无横向溢出；POST body `{task_id:"demo-001"}` |
 
+合并后（`553c8f9b`）本地复跑：
+
+| 命令 | 结果 |
+| --- | --- |
+| `python -m unittest tests.test_fnos_poster_force_refresh tests.test_poster_display_166b tests.test_fnos_poster_refresh tests.test_fnos_writes_164b tests.test_ranking_snapshot_toggle -q` | **68 项通过**（含 #168 快照开关） |
+| `cd frontend && npm test` | **160 项通过** |
+| `cd frontend && npm run typecheck` | 通过 |
+
 强刷行为由 `tests/test_fnos_poster_force_refresh.py` 覆盖并实际执行：
 
 - 同图强刷换 URL（`v1 → v2`），字节与 SHA-256 不变；A→B→A 最终字节回到 A、URL 为新版本。
@@ -66,18 +75,47 @@ C 报告中的 `integrator-runner-hook.diff` 语义已应用，但未按原补�
 
 ## 五、CI 与合并
 
-- 候选同 SHA CI：`docker-fnos` run [49145919280](https://github.com/cruz0407/javsp-web-fnos/actions/runs/49145919280)，
-  head `09f3870eef6f0eb29c20f4455f42fea8da706e51`，结论 **success**（Docker 构建、fnos 容器测试、前端 typecheck/152 项、桌面验收、升级回滚演练全部通过）。
-- 本报告提交只新增文档，不改变上述代码树；分支 tip 会前进一个 docs 提交。
-- 未合 `main`；等待 #168 合完后由协调者通知，再快进/合并；若 `main` 前进则 rebase 后重跑同 SHA CI。
+- 隔离基线同 SHA CI：`docker-fnos` run [49145919280](https://github.com/cruz0407/javsp-web-fnos/actions/runs/49145919280)，
+  head `09f3870eef6f0eb29c20f4455f42fea8da706e51`，结论 **success**。
+- #168 合入后（`main` 到 `d0f8e93e`，随后文档提交 `0fcffc00`），候选两次跟随 `main`：
+  `ecbc4bf6`（run [49190558472](https://github.com/cruz0407/javsp-web-fnos/actions/runs/49190558472) success）与最终
+  `553c8f9b`（run [49192056391](https://github.com/cruz0407/javsp-web-fnos/actions/runs/49192056391) **success**）。
+  两次都是 `--no-ff` 跟随合并，无冲突；#168 快照开关、#167 月份、B/C 统一 `vN` 注册表与
+  `pins.film_lock` runner hook 原样保留，代码树两者相同（仅 #168 报告文档差异）。
+- main 同 SHA Actions：run [49193372162](https://github.com/cruz0407/javsp-web-fnos/actions/runs/49193372162)
+  （push `main`，head `553c8f9b`）**success**，关键步骤：
+
+| 步骤 | 结论 |
+| --- | --- |
+| Record image size | success（`javsp-web-fnos:verify` **489111849** 字节；`sakura-verify` **509050419** 字节） |
+| Frontend typecheck and unit tests | success（`tests 160 / pass 160 / fail 0`） |
+| Real desktop acceptance (Chromium/Xvfb/x11vnc/noVNC) | success（`manual verification container acceptance passed`） |
+| Rehearse isolated upgrade and rollback | success（`upgrade/restart/rollback passed`，delta 65650 字节） |
+| Validate compatibility APIs and durable history | success（`391 passed, 1 skipped, 26 subtests passed`） |
+| Compare last published image size | success（上一发布 `0fcffc00`：489099925 字节，delta **+11924**） |
+| Push verified container | success |
+
+- 标签与 digest（`ghcr.io/cruz0407/javsp-web-fnos`；来自 main run 的 push 输出，并用匿名
+  registry manifest HEAD 复核，两 tag 一致、size 4291）：
+
+```text
+latest          sha256:c6047dd8b20c40ede85c41ad8372f14c1522bcb25cf7f25b8484a21af6be8712
+sha-553c8f9     sha256:c6047dd8b20c40ede85c41ad8372f14c1522bcb25cf7f25b8484a21af6be8712
+labels          org.opencontainers.image.revision=553c8f9b60922ffc294ab5412fb2bd48cf10149b
+```
+
+- 该次 push 为快进：`origin/main` `0fcffc00` → `553c8f9b`；本地用户主工作树
+  （`C:/Users/CRUZ/javsp-web-fnos`）在其自身 HEAD 上未动。
 - 未部署 NAS，未删除 `fix/166-B-poster-display`、`feat/166-C-force-refresh` 或候选分支。
 
 ## 六、未验证
 
 - 真实飞牛 400px 缩略图缓存：容器未挂载 `@appmeta/trim.media`，无法证明飞牛按路径还是按文件身份缓存；版本化 URL 是可验证兜底，挂载后才走定向清理。
 - 真实 NAS/飞牛实例、生产库与真实图片目录未连接；全部为合成夹具。
-- Windows 本地未构建 Docker 镜像；同 SHA 容器验证由 GitHub Actions 执行。
+- Windows 本地未构建 Docker 镜像；同 SHA 容器验证由 GitHub Actions run 49193372162 执行。
 - 手工封面与外部海报保护由合成测试覆盖；未在真实 NAS 的人工选图场景复验。
+- 本文件所在文档提交（main tip 前进一个 docs 提交）会再触发一次 main 构建；其代码树与
+  `553c8f9b` 相同，digest 会随 tag 元数据变化，不在本文件内。
 
 ## 七、截图
 
