@@ -164,6 +164,17 @@ labels          org.opencontainers.image.revision=d0f8e93ec83c5cde45f9d29e4ac96a
 ```
 
 - `latest` 与 `sha-d0f8e93` 指向同一 manifest（同一 digest、size 4291）。
+- 记录上述 CI 的文档提交 `67924a66`（run `49190394548`）同样 **success**：真实桌面验收、
+  升级回滚、`Push verified container` 均通过；`verify` 489099928 字节、`sakura-verify`
+  509038502 字节（相对 `d0f8e93` +6 / +3，仅标签长度差）。该提交重打两个 tag：
+
+```text
+latest          sha256:ce7d20a2a33e0df36cfd292a30b41f64a1287cefdc06bea5007c85db3fbf06ca
+sha-67924a6     sha256:ce7d20a2a33e0df36cfd292a30b41f64a1287cefdc06bea5007c85db3fbf06ca
+labels          org.opencontainers.image.revision=67924a66c35e08e13455c41ba050d24c5564df46
+```
+
+  镜像内容与 `d0f8e93` 相同（代码树只差本报告），digest 随 tag 元数据变更。
 - 未部署 NAS：没有触发 NAS compose、没有改 NAS 变量。
 - 分支保留：`feat/168-snapshot-toggle`（`200ee127`）与 `feat/168-integration`（`901c59c6`）均未删除。
 
@@ -172,5 +183,5 @@ labels          org.opencontainers.image.revision=d0f8e93ec83c5cde45f9d29e4ac96a
 - 未连真实 JavLibrary 站点做抓取（开关只影响前端视图选择；后端快照/完整榜写入由
   pytest 覆盖）。真实站点依赖浏览器扩展回传，本轮不触发。
 - 未部署 NAS（按任务书不做）。
-- 本报告的记录提交会再触发一次同 SHA 之外的 main 构建；该次构建的结果不在本文件内，
-  代码树与本文件描述的 `d0f8e93` 相同。
+- 本文件最后一次文档提交会再触发一次 main 构建；该次构建结果与 `67924a66` 的构建同构
+  （代码树相同），不在本文件内。
