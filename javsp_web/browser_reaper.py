@@ -21,6 +21,17 @@ SIGTERM = getattr(signal, 'SIGTERM', 15)
 SIGKILL = getattr(signal, 'SIGKILL', 9)
 
 
+def _trace(event, **values):
+    path = os.environ.get('JAVSP_BROWSER_REAPER_TRACE')
+    if not path:
+        return
+    try:
+        with open(path, 'a', encoding='utf-8') as handle:
+            handle.write(f'{time.time():.3f} pid={os.getpid()} {event} {values}\n')
+    except OSError:
+        pass
+
+
 def become_subreaper():
     """Make this process collect orphaned descendants instead of PID 1."""
     if not sys.platform.startswith('linux'):
@@ -151,14 +162,19 @@ class TreeReaper:
     def cleanup(self, force=False):
         """Stop the driver tree if needed and reap every descendant."""
         self._drain()
+        _trace('cleanup-start', force=force, child=self.child_pid,
+               alive=self._alive(), status=self.status, reaped=self.reaped)
         if not force:
             self._wait_until_empty(self.grace)
         if self._alive():
             self.signal_tree(self.child_pid, SIGTERM)
+            _trace('cleanup-term', alive=self._alive())
             if not self._wait_until_empty(self.term_timeout) and self._alive():
                 self.signal_tree(self.child_pid, SIGKILL)
+                _trace('cleanup-kill', alive=self._alive())
                 self._wait_until_empty(self.kill_timeout)
         self._drain()
+        _trace('cleanup-done', alive=self._alive(), status=self.status, reaped=self.reaped)
 
     def exit_code(self):
         if self.stopping:
@@ -171,17 +187,27 @@ class TreeReaper:
         return 1
 
     def run(self, argv):
-        self.child = self.spawn(argv)
+        _trace('run-start', argv=argv)
+        try:
+            self.child = self.spawn(argv)
+        except BaseException as exc:
+            _trace('spawn-error', error=repr(exc))
+            raise
         self.child_pid = getattr(self.child, 'pid', self.child)
+        _trace('spawned', child=self.child_pid)
         try:
             while self.status is None and not self.stopping:
                 self._drain()
                 if self.status is not None or self.stopping:
                     break
                 self.sleep(0.02)
+            _trace('loop-exit', status=self.status, stopping=self.stopping)
             self.cleanup(force=self.stopping)
-            return self.exit_code()
-        except BaseException:
+            code = self.exit_code()
+            _trace('run-exit', code=code)
+            return code
+        except BaseException as exc:
+            _trace('run-error', error=repr(exc))
             self.stopping = True
             try:
                 self.cleanup(force=True)
@@ -197,7 +223,8 @@ def main(argv=None):
     if not args:
         print('usage: python -m javsp_web.browser_reaper -- <command> [args...]', file=sys.stderr)
         return 2
-    become_subreaper()
+    ok = become_subreaper()
+    _trace('main', subreaper=ok, args=args)
     reaper = TreeReaper(_spawn)
 
     def stop(signum, frame):
