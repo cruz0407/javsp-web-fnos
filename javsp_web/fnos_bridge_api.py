@@ -74,7 +74,10 @@ def fnos_bridge_page() -> RedirectResponse:
 @router.get("/api/fnos-bridge/status")
 def fnos_bridge_status(_: dict = Depends(current_user)) -> dict:
     """Read-only: polling must never start, recover or enqueue a sync batch."""
-    return manager.status()
+    payload = manager.status()
+    last_run = payload.get("last_run") or {}
+    payload["thumb_audit_status"] = last_run.get("thumb_audit") or None
+    return payload
 
 
 @router.post("/api/fnos-bridge/run")

@@ -63,6 +63,14 @@ class BridgeApiTests(unittest.TestCase):
         self.assertIn("incremental", payload)
         self.assertFalse(payload["resume_pending"])
         self.assertEqual(payload["settings"]["schedule_mode"], "incremental")
+        original = manager.status
+        manager.status = lambda: {"last_run": {"thumb_audit": {"checked": 2, "cache": {"mounted": False}}}}
+        try:
+            wired = self.client.get("/api/fnos-bridge/status").json()
+        finally:
+            manager.status = original
+        self.assertEqual(wired["thumb_audit_status"]["checked"], 2)
+        self.assertFalse(wired["thumb_audit_status"]["cache"]["mounted"])
 
     def test_invalid_cron_rejected(self):
         response = self.client.put("/api/fnos-bridge/config", json={"settings": {"cron": "bad cron"}})
