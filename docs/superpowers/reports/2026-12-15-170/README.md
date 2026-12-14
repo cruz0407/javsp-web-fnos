@@ -67,9 +67,18 @@ B、C 均直接基于基线 `bc9cce4e`，两次 `--no-ff` 合并无冲突；#166
 
 ## 四、同 SHA CI
 
-- 候选：`feat/170-integration` 代码/整合提交 `8573edd5dd70321381c65580c98edd970de3ad3b`。
-- CI 运行记录待 `workflow_dispatch` 完成后补入；分支非 `main` 时 `Push verified container` 与
-  `Compare last published image size` 按工作流条件跳过，不推送 `latest`/镜像。
+- 候选提交：`feat/170-integration` `0f3b4e971e69009caa4fbf1d65be35d68acb5518`
+  （整合代码提交 `8573edd5dd70321381c65580c98edd970de3ad3b` + 本报告初稿）。
+- 工作流 `Docker (fnos bridge)`，`workflow_dispatch` on `feat/170-integration`：
+  run [49335021758](https://github.com/cruz0407/javsp-web-fnos/actions/runs/49335021758)，
+  head SHA `0f3b4e971e69009caa4fbf1d65be35d68acb5518`，**success**（`build` 12m11s）。
+- 关键步骤：Docker 构建（`javsp-web-fnos:verify` 489124640 bytes、`sakura-verify` 509063206 bytes）、
+  前端 typecheck/单测 `169 passed`、镜像内 `/next` 浏览器回归、manual verification 回归、真实桌面验收、
+  升级/回滚演练 `upgrade/restart/rollback passed`、兼容 API 容器套件 `391 passed, 1 skipped, 26 subtests`
+  （含 `tests/test_fnos_bridge_api.py` 状态接线断言）、来源/爬虫/封面回归 `225 passed`。
+- 分支非 `main`：`Push verified container` 与 `Compare last published image size` 按条件跳过；
+  未推送 `latest`/镜像，未部署。
+- 记录 CI 结果的本次提交只改文档，不改变代码树；分支 tip 前进一个 docs 提交（沿用 #166 记录方式）。
 
 ## 五、未验与边界
 
