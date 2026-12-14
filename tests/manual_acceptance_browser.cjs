@@ -152,28 +152,47 @@ async function desktopMemory() {
   }
 }
 
-async function desktopZombies() {
+async function desktopZombieDetails() {
   if (!container) return null;
   const script = [
-    'import pathlib',
-    'count = 0',
+    'import json, pathlib',
+    'rows = []',
     'for entry in pathlib.Path("/proc").iterdir():',
     '    if not entry.name.isdigit():',
     '        continue',
     '    try:',
     '        text = (entry / "stat").read_text(encoding="utf-8", errors="replace")',
-    '        if text[text.rindex(")") + 2:].split()[0] == "Z":',
-    '            count += 1',
+    '        tail = text[text.rindex(")") + 2:].split()',
+    '        if tail[0] == "Z":',
+    '            comm = text[text.index("(") + 1:text.rindex(")")]',
+    '            rows.append({"pid": int(entry.name), "ppid": int(tail[1]), "comm": comm})',
     '    except (OSError, ValueError, IndexError):',
     '        pass',
-    'print(count)',
+    'print(json.dumps(rows))',
   ].join('\n');
   try {
     const output = execFileSync('docker', ['exec', container, 'python', '-c', script],
       { encoding: 'utf8', timeout: 15_000 });
-    return Number(output.trim());
+    return JSON.parse(output.trim() || '[]');
   } catch {
     return null;
+  }
+}
+
+async function desktopZombies() {
+  const rows = await desktopZombieDetails();
+  return Array.isArray(rows) ? rows.length : null;
+}
+
+async function runReaperTests() {
+  if (!container) return null;
+  try {
+    const output = execFileSync('docker', ['exec', container, 'env',
+      'PYTHONPATH=/app:/app/vendor/JavSP', 'python', '/app/tests/test_browser_reaping.py'],
+      { encoding: 'utf8', timeout: 90_000 });
+    return output.trim().split('\n').filter(Boolean).slice(-4);
+  } catch (error) {
+    return [String(error.stdout || ''), String(error.stderr || ''), String(error)].join('\n').slice(0, 4000);
   }
 }
 
@@ -283,12 +302,15 @@ async function chartRecovered(page) {
 async function main() {
   await waitFor(() => fetch(`${base}/health`).then(response => response.ok).catch(() => false),
     'acceptance server health', 90_000);
+  const reaperTests = await runReaperTests();
+  if (reaperTests) console.log('reaper tests:', JSON.stringify(reaperTests));
   const browser = await chromium.launch();
   const evidence = {};
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
-    evidence.desktop = { idle: await desktopMemory(), opens: desktopTimings, zombiesBefore: await desktopZombies() };
+    evidence.desktop = { idle: await desktopMemory(), opens: desktopTimings,
+      zombiesBefore: await desktopZombies(), reaperTests };
     const pageErrors = [];
     page.on('pageerror', error => pageErrors.push(error));
     page.on('websocket', socket => {
@@ -375,7 +397,9 @@ async function main() {
       evidence.terminal = { completed: sessionTerminal.terminal_reason };
       if (container) {
         const afterFirst = await desktopZombies();
-        assert.equal(afterFirst, 0, 'first completed Chromium session left defunct processes');
+        const detail = afterFirst ? await desktopZombieDetails() : [];
+        assert.equal(afterFirst, 0,
+          `first completed Chromium session left defunct processes: ${JSON.stringify(detail)}`);
         evidence.desktop.zombiesAfterFirstCopy = afterFirst;
       }
       const nfo = (await state(page)).nfo['SHKD-916'];
@@ -578,15 +602,11 @@ async function main() {
     }
 
     if (container) {
-      const reaper = execFileSync('docker', ['exec', container, 'env',
-        'PYTHONPATH=/app:/app/vendor/JavSP', 'python', '/app/tests/test_browser_reaping.py'],
-        { encoding: 'utf8', timeout: 90_000 });
-      evidence.desktop.reaperTests = reaper.trim().split('\n').filter(Boolean).slice(-4);
       await waitFor(async () => (await desktopZombies()) === 0,
         'no defunct zombie processes remain in the container', 15_000);
       evidence.desktop.zombiesAfter = await desktopZombies();
       assert.equal(evidence.desktop.zombiesAfter, 0,
-        'browser sessions must not leave defunct children in PID 1');
+        `browser sessions must not leave defunct children in PID 1: ${JSON.stringify(await desktopZombieDetails())}`);
     } else {
       evidence.desktop.zombiesAfter = await desktopZombies();
     }
