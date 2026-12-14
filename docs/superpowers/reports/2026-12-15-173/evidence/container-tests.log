@@ -1,0 +1,129 @@
+---SUITE:170---
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /usr/local/bin/python
+cachedir: .pytest_cache
+rootdir: /app
+plugins: anyio-4.16.0
+collecting ... collected 27 items
+
+tests/test_fnos_thumb_audit.py::StaleDisplayTests::test_full_scope_covers_all_existing_stock PASSED [  3%]
+tests/test_fnos_thumb_audit.py::StaleDisplayTests::test_isolated_http_thumbnail_is_actually_updated PASSED [  7%]
+tests/test_fnos_thumb_audit.py::StaleDisplayTests::test_normal_compression_and_crop_are_fresh_with_zero_writes PASSED [ 11%]
+tests/test_fnos_thumb_audit.py::StaleDisplayTests::test_second_sync_same_data_zero_refresh_and_zero_content_write PASSED [ 14%]
+tests/test_fnos_thumb_audit.py::StaleDisplayTests::test_unchanged_sync_detects_stale_400px_display_and_refreshes_one_film PASSED [ 18%]
+tests/test_fnos_thumb_audit.py::SafetyAndFailureTests::test_concurrent_audits_refresh_only_once PASSED [ 22%]
+tests/test_fnos_thumb_audit.py::SafetyAndFailureTests::test_concurrent_row_update_is_explicit_concurrent_skip PASSED [ 25%]
+tests/test_fnos_thumb_audit.py::SafetyAndFailureTests::test_manual_external_and_shared_references_are_protected PASSED [ 29%]
+tests/test_fnos_thumb_audit.py::SafetyAndFailureTests::test_missing_cache_directory_marks_every_checked_film_unverified PASSED [ 33%]
+tests/test_fnos_thumb_audit.py::SafetyAndFailureTests::test_missing_current_rel_cache_is_unverified_not_fresh PASSED [ 37%]
+tests/test_fnos_thumb_audit.py::SafetyAndFailureTests::test_permission_error_is_unverified PASSED [ 40%]
+tests/test_fnos_thumb_audit.py::SafetyAndFailureTests::test_readonly_cache_refreshes_without_claiming_cache_purge PASSED [ 44%]
+tests/test_fnos_thumb_audit.py::SafetyAndFailureTests::test_refresh_failure_is_reported_and_retry_succeeds_later PASSED [ 48%]
+tests/test_fnos_thumb_audit.py::SafetyAndFailureTests::test_retry_limit_stops_repeated_failed_refreshes PASSED [ 51%]
+tests/test_fnos_thumb_audit.py::SafetyAndFailureTests::test_uncertain_difference_is_unverified_and_not_refreshed PASSED [ 55%]
+tests/test_fnos_thumb_audit.py::SafetyAndFailureTests::test_unmounted_cache_reports_unverified_cannot_detect PASSED [ 59%]
+tests/test_fnos_thumb_audit.py::SafetyAndFailureTests::test_unreadable_cache_directory_is_unverified_and_does_not_skip_rotation PASSED [ 62%]
+tests/test_fnos_thumb_audit.py::SafetyAndFailureTests::test_unreadable_or_uncertain_display_returns_cannot_detect_without_refresh PASSED [ 66%]
+tests/test_fnos_thumb_audit.py::SafetyAndFailureTests::test_vanished_cache_between_scan_and_decode_is_explicit_concurrent_skip PASSED [ 70%]
+tests/test_fnos_thumb_audit.py::RealCacheNamingTests::test_old_fixed_and_correct_current_v1_coexist_is_fresh_without_refresh PASSED [ 74%]
+tests/test_fnos_thumb_audit.py::RealCacheNamingTests::test_old_fixed_cache_only_is_unverified_with_zero_writes PASSED [ 77%]
+tests/test_fnos_thumb_audit.py::RealCacheNamingTests::test_real_suffix_concurrent_audits_generate_only_one_new_version PASSED [ 81%]
+tests/test_fnos_thumb_audit.py::RealCacheNamingTests::test_real_suffix_read_failure_is_unverified_with_zero_writes PASSED [ 85%]
+tests/test_fnos_thumb_audit.py::RealCacheNamingTests::test_real_suffix_same_guid_other_shard_and_other_guid_are_isolated PASSED [ 88%]
+tests/test_fnos_thumb_audit.py::RealCacheNamingTests::test_v1_stale_refreshes_to_v2_retains_old_cache_and_never_versions_again PASSED [ 92%]
+tests/test_fnos_thumb_audit.py::RotationAndBudgetTests::test_audit_performance_budget_on_bounded_batch PASSED [ 96%]
+tests/test_fnos_thumb_audit.py::RotationAndBudgetTests::test_incremental_rotation_is_bounded_and_never_misses_stale_display PASSED [100%]
+
+============================== 27 passed in 3.74s ==============================
+RC_170=0
+---SUITE:170_REGRESSION---
+........................................................................ [ 52%]
+.................................................................        [100%]
+137 passed in 7.07s
+RC_170REG=0
+---SUITE:171---
+................................................................ [ 45%]
+..........Fs.FFF.............................................................                                [100%]
+=================================== FAILURES ===================================
+_ ChromiumVerificationTest.test_a_challenge_that_solves_itself_is_not_waiting_on_the_administrator _
+
+self = <test_discovery_chromium.ChromiumVerificationTest testMethod=test_a_challenge_that_solves_itself_is_not_waiting_on_the_administrator>
+
+    def test_a_challenge_that_solves_itself_is_not_waiting_on_the_administrator(self):
+        self.site.challenge_left = 3
+        result = self.wait(self.start('/challenge'), ('done', 'error'))
+>       self.assertEqual(result['state'], 'done')
+E       AssertionError: 'error' != 'done'
+E       - error
+E       + done
+
+tests/test_discovery_chromium.py:160: AssertionError
+_ ChromiumVerificationTest.test_a_normal_page_loads_naturally_without_any_hand_off _
+
+self = <test_discovery_chromium.ChromiumVerificationTest testMethod=test_a_normal_page_loads_naturally_without_any_hand_off>
+
+    def test_a_normal_page_loads_naturally_without_any_hand_off(self):
+        result = self.wait(self.start('/normal'), ('done', 'error'))
+>       self.assertEqual(result['state'], 'done')
+E       AssertionError: 'error' != 'done'
+E       - error
+E       + done
+
+tests/test_discovery_chromium.py:144: AssertionError
+__ ChromiumVerificationTest.test_an_unresolved_challenge_times_out_on_its_own __
+
+self = <test_discovery_chromium.ChromiumVerificationTest testMethod=test_an_unresolved_challenge_times_out_on_its_own>
+
+    def test_an_unresolved_challenge_times_out_on_its_own(self):
+        job = self.start('/locked', timeout=3)
+        result = self.wait(job, ('done', 'error'), timeout=20)
+        self.assertEqual(result['state'], 'error')
+        state, code = discovery_failure(result['error'])
+>       self.assertEqual((state, code), ('expired', 'timeout'))
+E       AssertionError: Tuples differ: ('failed', 'verify_failed') != ('expired', 'timeout')
+E       
+E       First differing element 0:
+E       'failed'
+E       'expired'
+E       
+E       - ('failed', 'verify_failed')
+E       + ('expired', 'timeout')
+
+tests/test_discovery_chromium.py:169: AssertionError
+____ ChromiumVerificationTest.test_cancelling_releases_the_visible_session _____
+
+self = <test_discovery_chromium.ChromiumVerificationTest testMethod=test_cancelling_releases_the_visible_session>
+
+    def test_cancelling_releases_the_visible_session(self):
+        job = self.start('/interactive', timeout=15)
+        deadline = time.monotonic() + 15
+        sessions = []
+        while time.monotonic() < deadline:
+            sessions = self.manager.status()
+            if sessions and sessions[0]['status'] == 'waiting':
+                break
+            time.sleep(.1)
+        self.assertEqual(len(sessions), 1)
+>       self.assertEqual(sessions[0]['status'], 'waiting')
+E       AssertionError: 'failed' != 'waiting'
+E       - failed
+E       + waiting
+
+tests/test_discovery_chromium.py:187: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_discovery_chromium.py::ChromiumVerificationTest::test_a_challenge_that_solves_itself_is_not_waiting_on_the_administrator
+FAILED tests/test_discovery_chromium.py::ChromiumVerificationTest::test_a_normal_page_loads_naturally_without_any_hand_off
+FAILED tests/test_discovery_chromium.py::ChromiumVerificationTest::test_an_unresolved_challenge_times_out_on_its_own
+FAILED tests/test_discovery_chromium.py::ChromiumVerificationTest::test_cancelling_releases_the_visible_session
+4 failed, 136 passed, 1 skipped, 44 subtests passed in 43.02s
+RC_171=1
+---SUITE:171RECOVERY---
+....                                                                  [100%]
+4 passed, 3 subtests passed in 68.95s (0:01:08)
+RC_171REC=0
+
+---STDERR---
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+
+[notice] A new release of pip is available: 25.0.1 -> 26.3.1
+[notice] To update, run: pip install --upgrade pip

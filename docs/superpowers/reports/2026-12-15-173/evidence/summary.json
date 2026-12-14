@@ -1,0 +1,429 @@
+{
+  "baseline_main": "bc9cce4e81a14e62c819506005b4dae2c289ab7b",
+  "merge_170": "49d1b9c5c5508c3eac3bfef38852eea7cbde545f",
+  "merge_combined": "a9bdd7edfa5ad12e5d0cf831ac31b364bdcf10c3",
+  "merged_tips": {
+    "feat/170-integration": "44aaa37bd8878bb260cba24f991293cad10b7d3b",
+    "feat/171-integration": "e50df60812be34329e45b8ba94714a0d7d260b78"
+  },
+  "preserved_ancestors": {
+    "feat/166-integration": "bc9cce4e81a14e62c819506005b4dae2c289ab7b",
+    "feat/168-integration": "901c59c64f43b5da2752f46da50333e0c7c9d358",
+    "fix/163-integration": "3510a26b",
+    "167_merge_in_main": "99fac39a"
+  },
+  "image": {
+    "tag": "javsp-web-fnos:verify",
+    "id": "sha256:92a7ec87bd84fac03568df8da8f55a3c896fe768bfbe7a338495cf1aaa23c960",
+    "size_bytes": 1219225319,
+    "revision_label": "a9bdd7edfa5ad12e5d0cf831ac31b364bdcf10c3",
+    "old_image_tag": "javsp-web-fnos:main-bc9cce4e",
+    "old_image_id": "sha256:f182607a545a8de3d7f8ff720a8472fce20bb603b15f6c1a29f21252346ecc59",
+    "old_image_size_bytes": 1219104241,
+    "old_image_revision": "bc9cce4e81a14e62c819506005b4dae2c289ab7b"
+  },
+  "container_python": {
+    "test_fnos_thumb_audit": "27 passed",
+    "fnos_regression": "137 passed",
+    "171_suite_after_test_service_fix": "140 passed, 1 skipped, 44 subtests passed",
+    "cookie_recovery": "4 passed, 3 subtests passed",
+    "initial_171_suite_failure": "4 failed in tests/test_discovery_chromium.py (NoSuchDriverException; legacy test did not pass Service; fixed in test-only commit)"
+  },
+  "cookie_e2e_rounds": {
+    "cold-1": {
+      "outcome": "passed",
+      "steps_ok": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "explore_old_board_ms": 1970,
+      "desktop_first_frame_ms": 819,
+      "manual_click_to_new_marker_ms": 2724,
+      "verification_done_ms": 2504,
+      "warm_reload_marker_ms": 389,
+      "page1_valid_request": true,
+      "page2_valid_request": true,
+      "page3_end_request": true,
+      "complete_board_50": true,
+      "new_marker_visible": true,
+      "page2_item_visible": true,
+      "verification_notice_cleared": true,
+      "warm_reload_marker": true,
+      "after_verification_refresh_marker": true,
+      "after_verification_refresh_completed": true,
+      "cookie_not_leaked": true,
+      "accept_state_redacted": true,
+      "page_errors": []
+    },
+    "cold-2": {
+      "outcome": "passed",
+      "steps_ok": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "explore_old_board_ms": 1968,
+      "desktop_first_frame_ms": 692,
+      "manual_click_to_new_marker_ms": 2383,
+      "verification_done_ms": 2312,
+      "warm_reload_marker_ms": 865,
+      "page1_valid_request": true,
+      "page2_valid_request": true,
+      "page3_end_request": true,
+      "complete_board_50": true,
+      "new_marker_visible": true,
+      "page2_item_visible": true,
+      "verification_notice_cleared": true,
+      "warm_reload_marker": true,
+      "after_verification_refresh_marker": true,
+      "after_verification_refresh_completed": true,
+      "cookie_not_leaked": true,
+      "accept_state_redacted": true,
+      "page_errors": []
+    },
+    "cold-3": {
+      "outcome": "passed",
+      "steps_ok": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "explore_old_board_ms": 1956,
+      "desktop_first_frame_ms": 929,
+      "manual_click_to_new_marker_ms": 2126,
+      "verification_done_ms": 2018,
+      "warm_reload_marker_ms": 890,
+      "page1_valid_request": true,
+      "page2_valid_request": true,
+      "page3_end_request": true,
+      "complete_board_50": true,
+      "new_marker_visible": true,
+      "page2_item_visible": true,
+      "verification_notice_cleared": true,
+      "warm_reload_marker": true,
+      "after_verification_refresh_marker": true,
+      "after_verification_refresh_completed": true,
+      "cookie_not_leaked": true,
+      "accept_state_redacted": true,
+      "page_errors": []
+    },
+    "warm-1": {
+      "outcome": "passed",
+      "steps_ok": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "explore_old_board_ms": 1965,
+      "desktop_first_frame_ms": 933,
+      "manual_click_to_new_marker_ms": 2078,
+      "verification_done_ms": 2027,
+      "warm_reload_marker_ms": 374,
+      "page1_valid_request": true,
+      "page2_valid_request": true,
+      "page3_end_request": true,
+      "complete_board_50": true,
+      "new_marker_visible": true,
+      "page2_item_visible": true,
+      "verification_notice_cleared": true,
+      "warm_reload_marker": true,
+      "after_verification_refresh_marker": true,
+      "after_verification_refresh_completed": true,
+      "cookie_not_leaked": true,
+      "accept_state_redacted": true,
+      "page_errors": []
+    },
+    "warm-2": {
+      "outcome": "passed",
+      "steps_ok": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "explore_old_board_ms": 921,
+      "desktop_first_frame_ms": 913,
+      "manual_click_to_new_marker_ms": 2868,
+      "verification_done_ms": 2044,
+      "warm_reload_marker_ms": 877,
+      "page1_valid_request": true,
+      "page2_valid_request": true,
+      "page3_end_request": true,
+      "complete_board_50": true,
+      "new_marker_visible": true,
+      "page2_item_visible": true,
+      "verification_notice_cleared": true,
+      "warm_reload_marker": true,
+      "after_verification_refresh_marker": true,
+      "after_verification_refresh_completed": true,
+      "cookie_not_leaked": true,
+      "accept_state_redacted": true,
+      "page_errors": []
+    },
+    "warm-3": {
+      "outcome": "passed",
+      "steps_ok": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "explore_old_board_ms": 448,
+      "desktop_first_frame_ms": 815,
+      "manual_click_to_new_marker_ms": 2611,
+      "verification_done_ms": 1772,
+      "warm_reload_marker_ms": 387,
+      "page1_valid_request": true,
+      "page2_valid_request": true,
+      "page3_end_request": true,
+      "complete_board_50": true,
+      "new_marker_visible": true,
+      "page2_item_visible": true,
+      "verification_notice_cleared": true,
+      "warm_reload_marker": true,
+      "after_verification_refresh_marker": true,
+      "after_verification_refresh_completed": true,
+      "cookie_not_leaked": true,
+      "accept_state_redacted": true,
+      "page_errors": []
+    }
+  },
+  "cookie_e2e_medians": {
+    "cookie_cold_median": {
+      "explore_old_board_ms": 1968,
+      "desktop_first_frame_ms": 819,
+      "manual_click_to_new_marker_ms": 2383,
+      "verification_done_ms": 2312,
+      "warm_reload_marker_ms": 865
+    },
+    "cookie_warm_median": {
+      "explore_old_board_ms": 921,
+      "desktop_first_frame_ms": 913,
+      "manual_click_to_new_marker_ms": 2611,
+      "verification_done_ms": 2027,
+      "warm_reload_marker_ms": 387
+    }
+  },
+  "cookie_negative": {
+    "outcome": "passed",
+    "checks": {
+      "cancel_waiting": true,
+      "cancel_button_visible": true,
+      "cancel_terminal": "cancelled",
+      "cancel_old_board_visible": true,
+      "cancel_retry_entry": true,
+      "cancel_no_write": true,
+      "cancel_marker_absent": true,
+      "switch_waiting": true,
+      "switch_old_verification_state": "done",
+      "switch_javdb_challenge": true,
+      "switch_javdb_unpolluted": true,
+      "switch_javlibrary_marker_written": true,
+      "switch_current_view_not_overwritten": true,
+      "empty_failed_state": "failed:not_indexed",
+      "empty_retry_entry": true,
+      "empty_old_board_visible": true,
+      "empty_no_write": true,
+      "empty_retry_state": "done",
+      "empty_retry_marker_visible": true,
+      "empty_retry_notice_cleared": true,
+      "page_errors": []
+    },
+    "timings": {
+      "retry_to_new_marker_ms": 1966
+    }
+  },
+  "manual_acceptance": {
+    "outcome": "passed",
+    "health_ms": 2835.4,
+    "desktop_opens_ms": [
+      954,
+      826,
+      741,
+      1117,
+      714,
+      14,
+      570,
+      12,
+      665,
+      2410
+    ],
+    "desktop_opens_painted": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "zombiesBefore": 0,
+    "zombiesAfterFirstCopy": 0,
+    "zombiesAfter": 0,
+    "reaperTests": [
+      ".................",
+      "----------------------------------------------------------------------",
+      "Ran 17 tests in 8.552s",
+      "OK"
+    ],
+    "opening": [
+      {
+        "phase": "starting",
+        "viewable": false,
+        "needs": false
+      },
+      {
+        "phase": "opening",
+        "viewable": false,
+        "needs": false
+      },
+      {
+        "phase": "waiting",
+        "viewable": true,
+        "needs": true
+      }
+    ],
+    "terminal": {
+      "completed": "completed",
+      "cancelled": "cancelled",
+      "timeout": "timeout"
+    },
+    "secondSource": {
+      "plain": "succeeded",
+      "stillWaiting": true
+    },
+    "wrongAndCancel": {
+      "wrong": "failed",
+      "cancel": "failed"
+    },
+    "timeout": "failed"
+  },
+  "upgrade_rollback": {
+    "result": "upgrade/restart/rollback passed",
+    "mode": "Docker",
+    "upgraded_data_delta_bytes": 4096
+  },
+  "ancestry": {
+    "main": "bc9cce4e81a14e62c819506005b4dae2c289ab7b",
+    "branches": {
+      "feat/166-integration": {
+        "sha": "bc9cce4e81a14e62c819506005b4dae2c289ab7b",
+        "ancestor_of_main": true,
+        "open_pr": false,
+        "latest_run": "49192056391 success"
+      },
+      "feat/167-integration": {
+        "sha": "2b05b110d63caec7ea15739bca31e858afc10fe3",
+        "ancestor_of_main": false,
+        "merge_base": "11bad1d96cf345c56a2833a3ee10e6f94b91f62e",
+        "unique_docs_commits": [
+          "8c8f4e75",
+          "2b05b110"
+        ],
+        "open_pr": false,
+        "latest_run": "49139151907 success"
+      },
+      "feat/168-integration": {
+        "sha": "901c59c64f43b5da2752f46da50333e0c7c9d358",
+        "ancestor_of_main": true,
+        "open_pr": false,
+        "latest_run": "49144940812 success"
+      },
+      "feat/170-integration": {
+        "sha": "44aaa37bd8878bb260cba24f991293cad10b7d3b",
+        "ancestor_of_main": false,
+        "merge_base": "bc9cce4e81a14e62c819506005b4dae2c289ab7b",
+        "merged_into_verify": true,
+        "open_pr": false,
+        "latest_run": "49350242967 success (head f170341a)"
+      },
+      "feat/171-integration": {
+        "sha": "e50df60812be34329e45b8ba94714a0d7d260b78",
+        "ancestor_of_main": false,
+        "merge_base": "bc9cce4e81a14e62c819506005b4dae2c289ab7b",
+        "merged_into_verify": true,
+        "open_pr": false,
+        "latest_run": "49371589204 failure (head e50df608)"
+      }
+    },
+    "subbranches": {
+      "feat/166-C-force-refresh": {
+        "sha": "239afe60",
+        "ancestor_of_main": true,
+        "merged_into": "main"
+      },
+      "fix/166-B-poster-display": {
+        "sha": "707ec1a7",
+        "ancestor_of_main": true,
+        "merged_into": "main"
+      },
+      "feat/167-A-backend": {
+        "sha": "6fb26fb4",
+        "ancestor_of_main": true,
+        "merged_into": "main"
+      },
+      "feat/167-B-frontend": {
+        "sha": "58e0624f",
+        "ancestor_of_main": true,
+        "merged_into": "main"
+      },
+      "feat/168-snapshot-toggle": {
+        "sha": "200ee127",
+        "ancestor_of_main": false,
+        "merged_into": "168-integration (not main tip)"
+      },
+      "feat/170-B-thumb-audit": {
+        "sha": "046f16da",
+        "ancestor_of_main": false,
+        "merged_into": "feat/170-integration"
+      },
+      "feat/170-C-thumb-ui": {
+        "sha": "d9cd9600",
+        "ancestor_of_main": false,
+        "merged_into": "feat/170-integration"
+      },
+      "feat/171-B1-session": {
+        "sha": "8c875c78",
+        "ancestor_of_main": false,
+        "merged_into": "feat/171-integration"
+      },
+      "feat/171-B2-recovery": {
+        "sha": "a4821750",
+        "ancestor_of_main": false,
+        "merged_into": "feat/171-integration"
+      },
+      "feat/171-C-cookie-e2e": {
+        "sha": "cd26915f",
+        "ancestor_of_main": false,
+        "merged_into": "feat/171-integration"
+      },
+      "feat/171-F-ui": {
+        "sha": "8ca10bb4",
+        "ancestor_of_main": false,
+        "merged_into": "feat/171-integration"
+      }
+    },
+    "open_prs": [],
+    "active_actions_runs": []
+  }
+}

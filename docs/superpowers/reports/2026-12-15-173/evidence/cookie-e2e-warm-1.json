@@ -1,0 +1,179 @@
+{
+  "fixture": "isolated-local-cookie-station",
+  "label": "warm-1",
+  "real_site": false,
+  "redaction": "no cookie values, tokens, or page bodies recorded",
+  "steps": [
+    {
+      "step": 1,
+      "name": "人工完成",
+      "ok": true,
+      "detail": {
+        "clicks": 1,
+        "accept_ms": 175
+      }
+    },
+    {
+      "step": 2,
+      "name": "测试站确认同一浏览器后续请求带有效会话",
+      "ok": true,
+      "detail": {
+        "page1_valid": true,
+        "valid_request_ms": 179
+      }
+    },
+    {
+      "step": 3,
+      "name": "原榜单响应有效",
+      "ok": true,
+      "detail": {
+        "page1_board_200": true,
+        "verification_state": "done"
+      }
+    },
+    {
+      "step": 4,
+      "name": "解析并写入本轮数据",
+      "ok": true,
+      "detail": {
+        "snapshot_count": 0,
+        "snapshot_scope": "",
+        "snapshot_marker": false,
+        "complete_count": 50,
+        "complete_marker": true
+      }
+    },
+    {
+      "step": 5,
+      "name": "发现 API 返回对应版本",
+      "ok": true,
+      "detail": {
+        "normal_marker": true,
+        "normal_error_code": "",
+        "normal_items": 50,
+        "first_page_snapshot_marker": false,
+        "first_page_complete_marker": true
+      }
+    },
+    {
+      "step": 6,
+      "name": "前端列表渲染本轮标记",
+      "ok": true,
+      "detail": {
+        "marker_visible": true,
+        "page2_item_visible": true,
+        "notice_count": 0,
+        "inline_count": 0,
+        "success_visible": true
+      }
+    }
+  ],
+  "timings": {
+    "explore_old_board_ms": 1965,
+    "desktop_first_frame_ms": 933,
+    "clicks_before_operator": 0,
+    "manual_click_at": 1797278179118,
+    "verification_done_ms": 2027,
+    "manual_click_to_new_marker_ms": 2078,
+    "warm_reload_marker_ms": 374
+  },
+  "checks": {
+    "old_board_visible": true,
+    "verification_entry_visible": true,
+    "session_waiting": true,
+    "desktop_painted": true,
+    "page1_valid_request": true,
+    "verification_state": "done",
+    "page2_valid_request": true,
+    "page3_end_request": true,
+    "complete_board_50": true,
+    "complete_board_codes": true,
+    "discovery_api": {
+      "normal_items": 50,
+      "normal_marker": true,
+      "normal_error_code": "",
+      "normal_stale": false,
+      "normal_import_origin": "verification",
+      "snapshot_items": 0,
+      "snapshot_marker": false,
+      "snapshot_scope": "",
+      "complete_items": 50,
+      "complete_marker": true,
+      "complete_error_code": ""
+    },
+    "new_marker_visible": true,
+    "page2_item_visible": true,
+    "rank_verification_success": true,
+    "verification_notice_cleared": true,
+    "full_two_page_closure": true,
+    "http_only_same_site_cookie": true,
+    "cookie_not_leaked": true,
+    "accept_state_redacted": true,
+    "warm_reload_marker": true,
+    "after_verification_refresh_marker": true,
+    "after_verification_refresh_completed": true,
+    "after_verification_refresh_events": [
+      {
+        "page": 1,
+        "cookie_state": "valid",
+        "status": 200,
+        "note": "board"
+      },
+      {
+        "page": 2,
+        "cookie_state": "valid",
+        "status": 200,
+        "note": "board"
+      },
+      {
+        "page": 3,
+        "cookie_state": "valid",
+        "status": 200,
+        "note": "end"
+      },
+      {
+        "page": 1,
+        "cookie_state": "missing",
+        "status": 403,
+        "note": ""
+      }
+    ],
+    "page_errors": []
+  },
+  "fixture_events": [
+    {
+      "page": 1,
+      "cookie_state": "missing",
+      "status": 403,
+      "note": ""
+    },
+    {
+      "page": 1,
+      "cookie_state": "missing",
+      "status": 403,
+      "note": ""
+    },
+    {
+      "page": 1,
+      "cookie_state": "valid",
+      "status": 200,
+      "note": "board"
+    },
+    {
+      "page": 2,
+      "cookie_state": "valid",
+      "status": 200,
+      "note": "board"
+    },
+    {
+      "page": 3,
+      "cookie_state": "valid",
+      "status": 200,
+      "note": "end"
+    }
+  ],
+  "marker": "959B",
+  "first_breakpoint": null,
+  "all_six_steps": true,
+  "outcome": "passed"
+}
