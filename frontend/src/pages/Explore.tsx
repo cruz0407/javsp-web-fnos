@@ -7,14 +7,18 @@ import { client, useApi } from '../query';
 import { isMonthlySource, periodLabel, periodOptions, rankingPaths, resolvePeriod } from '../ranking-periods';
 import type { CatalogFilm, Period, Ranking, RankingImportRequest, RankingImportStatus, RankingSnapshots, RankSource, Source } from '../types';
 import { Button, CatalogCard, Failure, State } from '../ui';
-import VerificationNotice from '../features/discovery/VerificationNotice';
-import { rankingRecovered, settleRankingVerification, verificationBlocked, verificationInline } from '../features/discovery/recovery';
+import VerificationNotice, { type VerificationRecord } from '../features/discovery/VerificationNotice';
+import {
+  boardMatchesOperation, rankingRecovered, settleRankingVerification, verificationBlocked,
+  verificationInline, type VerificationOperation,
+} from '../features/discovery/recovery';
 import { effectiveSnapshotPreference, readSnapshotPreference, snapshotChoice, writeSnapshotPreference } from '../features/discovery/snapshot-toggle';
 import './Explore.css';
 
 const dateTime = (value: string | null) => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '尚未更新';
 const bridgeChannel = 'javsp-ranking-extension';
 const extensionDownloadPath = '/api/discovery/ranking-extension.zip';
+const pagedSources = new Set(['more_hot', 'javlibrary_top', 'javlibrary_wanted']);
 const errorLabels: Record<string, string> = {
   challenge: '来源站要求人机验证', login: '来源站要求登录', rate_limit: '来源站限流（429）',
   forbidden: '来源站拒绝访问（403）', offline: '无法连接来源站', unavailable: '来源站暂不可用',
@@ -68,7 +72,10 @@ function importScopeLabel(ranking: Ranking) {
 }
 
 function RankInfo({ ranking, refresh, refreshing, onVerified }: {
-  ranking: Ranking; refresh: () => void; refreshing: boolean; onVerified: () => void;
+  ranking: Ranking;
+  refresh: () => void;
+  refreshing: boolean;
+  onVerified: (operation: VerificationOperation, record?: VerificationRecord) => void;
 }) {
   const source = httpLink(ranking.source_url);
   const failed = ranking.failed_at ? dateTime(ranking.failed_at) : '';
@@ -76,11 +83,12 @@ function RankInfo({ ranking, refresh, refreshing, onVerified }: {
     && ranking.imported_at;
   const code = ranking.error_code ? errorLabels[ranking.error_code] : '';
   const verification = ranking.verification;
+  const stale = ranking.stale || (Boolean(ranking.error_code || ranking.error) && ranking.items.length > 0);
   return <>
-    <div className="rank-info"><span>{ranking.import_scope === 'first_page' ? '快照导入时间' : ranking.stale ? '最后成功更新时间' : '更新时间'} {dateTime(ranking.fetched_at)}</span>
+    <div className="rank-info"><span>{ranking.import_scope === 'first_page' ? '快照导入时间' : stale ? '最后成功更新时间' : '更新时间'} {dateTime(ranking.fetched_at)}</span>
       {imported && <span className="chip">{importScopeLabel(ranking)} · {dateTime(ranking.imported_at ?? null)}</span>}
       {source && <a href={source} target="_blank" rel="noreferrer">来源页面 ↗</a>}
-      {ranking.stale && <span className="chip warning">旧缓存</span>}
+      {stale && <span className="chip warning">旧缓存</span>}
       {code && <span className="chip">{code}</span>}
     </div>
     {verificationBlocked(ranking) && verification
@@ -94,6 +102,26 @@ function RankInfo({ ranking, refresh, refreshing, onVerified }: {
           <VerificationNotice info={verification} onDone={onVerified} inline />}
       </>}
   </>;
+}
+
+type RecoveryTarget = 'first_page' | 'complete';
+type RecoveryState = {
+  operation: VerificationOperation;
+  status: 'refreshing' | 'awaiting-render' | 'snapshot-ready' | 'rendered' | 'failed';
+  target: RecoveryTarget;
+  reason?: string;
+  record?: VerificationRecord;
+};
+
+function recoveryTarget(
+  source: RankSource, operation: VerificationOperation, record: VerificationRecord | undefined,
+  view: 'first_page' | 'complete', hasSnapshot: boolean,
+): RecoveryTarget {
+  const scope = record?.import_scope || operation.import_scope;
+  if (scope === 'first_page') return 'first_page';
+  if (scope === 'full') return view === 'complete' ? 'complete' : 'first_page';
+  if (view === 'first_page' && hasSnapshot) return 'first_page';
+  return pagedSources.has(source) ? 'first_page' : 'complete';
 }
 
 function Rankings({ source, period, sourceName }: { source: RankSource; period: Period; sourceName: string }) {
@@ -111,6 +139,31 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
   const cache = useQueryClient();
   const refreshAbort = useRef<AbortController | null>(null);
   const wantedComplete = useRef(snapshotPreferred);
+  const generation = useRef(0);
+  const mounted = useRef(true);
+  const refreshSeq = useRef(0);
+  const queryRefetch = useRef(query.refetch);
+  queryRefetch.current = query.refetch;
+  const firstPageRefetch = useRef(firstPage.refetch);
+  firstPageRefetch.current = firstPage.refetch;
+  const choiceRef = useRef(choice);
+  choiceRef.current = choice;
+  const snapshotRef = useRef(snapshot);
+  snapshotRef.current = snapshot;
+  const sectionRef = useRef<HTMLDivElement>(null);
+  const [recovery, setRecovery] = useState<RecoveryState | null>(null);
+  const recoveryRef = useRef<RecoveryState | null>(null);
+  function updateRecovery(next: RecoveryState | null) {
+    recoveryRef.current = next;
+    setRecovery(next);
+  }
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      refreshAbort.current?.abort();
+    };
+  }, []);
   useEffect(() => {
     if (!snapshotPreferred && wantedComplete.current) void query.refetch();
     wantedComplete.current = snapshotPreferred;
@@ -119,25 +172,79 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
     writeSnapshotPreference(source, period, next);
     setPreference(next);
   }
-  async function reloadAfterVerification() {
+
+  async function recoverBoard(operation: VerificationOperation, record?: VerificationRecord) {
+    if (!mounted.current || operation.source !== source || operation.period !== period) return;
+    if (operation.page !== 1) {
+      updateRecovery({ operation, status: 'failed', target: 'complete',
+        reason: '本轮验证页码与当前榜单不一致，未刷新当前视图。', record });
+      return;
+    }
+    const sequence = ++refreshSeq.current;
+    const target = recoveryTarget(source, operation, record, choiceRef.current.view, Boolean(snapshotRef.current));
+    const targetPath = target === 'first_page' ? firstPagePath : path;
+    refreshAbort.current?.abort();
+    generation.current += 1;
+    updateRecovery({ operation, status: 'refreshing', target, record });
     await Promise.all([
-      cache.cancelQueries({ queryKey: [path] }),
-      cache.cancelQueries({ queryKey: [firstPagePath] }),
+      cache.cancelQueries({ queryKey: [path], exact: true }),
+      cache.cancelQueries({ queryKey: [firstPagePath], exact: true }),
     ]);
-    await Promise.all([
-      cache.invalidateQueries({ queryKey: [path] }),
-      cache.invalidateQueries({ queryKey: [firstPagePath] }),
-    ]);
+    if (!mounted.current || sequence !== refreshSeq.current) return;
+    let error: unknown = null;
+    try {
+      if (target === 'first_page') {
+        const result = await firstPageRefetch.current({ cancelRefetch: true });
+        error = result.error;
+      } else {
+        const result = await queryRefetch.current({ cancelRefetch: true });
+        error = result.error;
+      }
+    } catch (caught) { error = caught; }
+    if (!mounted.current || sequence !== refreshSeq.current) return;
+    if (error) {
+      updateRecovery({ operation, status: 'failed', target, reason: errorMessage(error), record });
+      return;
+    }
+    const board = target === 'first_page'
+      ? cache.getQueryData<RankingSnapshots>([firstPagePath])?.snapshot ?? null
+      : cache.getQueryData<Ranking>([path]) ?? null;
+    if (!board || !boardMatchesOperation(board, operation)) {
+      const snap = cache.getQueryData<RankingSnapshots>([firstPagePath])?.snapshot ?? null;
+      if (target === 'complete' && snap && boardMatchesOperation(snap, operation)) {
+        updateRecovery({ operation, status: 'snapshot-ready', target: 'first_page', record });
+        return;
+      }
+      updateRecovery({ operation, status: 'failed', target,
+        reason: board ? '本轮验证榜单尚未确认写入，旧榜单保持不变。' : `尚未收到本轮验证榜单（${targetPath}）。`,
+        record });
+      return;
+    }
+    if (target === 'first_page' && choiceRef.current.view !== 'first_page') {
+      updateRecovery({ operation, status: 'snapshot-ready', target, record });
+      return;
+    }
+    updateRecovery({ operation, status: 'awaiting-render', target, record });
   }
+
   const refresh = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
+      const startedGeneration = generation.current;
       refreshAbort.current?.abort();
       const controller = new AbortController();
       refreshAbort.current = controller;
-      return request<Ranking>(`${path}&refresh=true`, { signal: controller.signal });
+      const value = await request<Ranking>(`${path}&refresh=true`, { signal: controller.signal });
+      return { value, startedGeneration };
     },
-    onSuccess: value => {
+    onSuccess: ({ value, startedGeneration }) => {
+      if (!mounted.current || startedGeneration !== generation.current) return;
+      if (value.source !== source || value.period !== period) return;
       cache.setQueryData([path], value);
+      const currentRecovery = recoveryRef.current;
+      if (currentRecovery && currentRecovery.status === 'failed'
+          && boardMatchesOperation(value, currentRecovery.operation)) {
+        updateRecovery({ ...currentRecovery, status: 'awaiting-render' });
+      }
       void cache.invalidateQueries({ queryKey: [firstPagePath] });
       wantedComplete.current = false;
       setPreference(false);
@@ -171,8 +278,6 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
     setNotice(`无法确认浏览器回传状态：${errorMessage(importStatus.error)}。旧榜单保持不变，可重新发起。`);
   }, [importStatus.error, importStatus.isError]);
 
-  useEffect(() => () => refreshAbort.current?.abort(), []);
-
   async function browserRefresh() {
     setNotice('');
     setOpening(true);
@@ -196,10 +301,60 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
       `/api/discovery/rankings/verification/${encodeURIComponent(id)}`, { method: 'DELETE' },
     ));
   }, [active, recovered]);
+
+  // The new round is only announced after its items are in the rendered DOM.
+  useEffect(() => {
+    const current = recoveryRef.current;
+    if (!current || current.status === 'rendered' || current.status === 'failed') return;
+    if (!active || !boardMatchesOperation(active, current.operation)) return;
+    const showingTarget = current.target === 'first_page'
+      ? choice.view === 'first_page'
+      : choice.view === 'complete';
+    if (!showingTarget) {
+      if (current.status !== 'snapshot-ready' && current.target === 'first_page') {
+        updateRecovery({ ...current, status: 'snapshot-ready' });
+      }
+      return;
+    }
+    const section = sectionRef.current;
+    if (!section || !section.querySelector('.poster-card')) return;
+    const firstCode = active.items[0]?.code;
+    if (firstCode && !section.textContent?.includes(String(firstCode))) return;
+    const sequence = refreshSeq.current;
+    const frame = requestAnimationFrame(() => {
+      if (!mounted.current || sequence !== refreshSeq.current) return;
+      const latest = recoveryRef.current;
+      if (!latest || latest.operation.operation_id !== current.operation.operation_id) return;
+      updateRecovery({ ...latest, status: 'rendered' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, choice.view, recovery]);
+
   const loading = firstPage.isLoading || (!active && query.isLoading);
   const failure = firstPage.isError ? firstPage.error : (!active && query.isError ? query.error : null);
   const completeBoard = query.data ?? cachedComplete;
   const update = <Button onClick={() => refresh.mutate()} disabled={refresh.isPending}><RefreshCw size={16} aria-hidden />{refresh.isPending ? '更新中…' : '更新榜单'}</Button>;
+  const refreshError = refresh.isError && (refresh.error as Error)?.name !== 'AbortError';
+  const recoveryNotice = recovery && recovery.operation.source === source && recovery.operation.period === period && <>
+    {(recovery.status === 'refreshing' || recovery.status === 'awaiting-render') &&
+      <div className="notice info rank-verification-recovery" role="status">
+        <span>正在恢复本轮验证榜单，旧榜单保持不变…</span>
+      </div>}
+    {recovery.status === 'snapshot-ready' &&
+      <div className="notice info rank-verification-recovery" role="status">
+        <span>本轮验证榜单已写入首页快照；当前仍显示完整榜单。</span>
+        <Button onClick={() => chooseSnapshot(true)}>查看本轮首页快照</Button>
+      </div>}
+    {recovery.status === 'failed' &&
+      <div className="notice warning rank-verification-recovery" role="alert">
+        <span>本轮验证榜单恢复未确认：{recovery.reason || '旧榜单保持不变。'}</span>
+        <Button onClick={() => void recoverBoard(recovery.operation, recovery.record)}>重试刷新</Button>
+      </div>}
+    {recovery.status === 'rendered' &&
+      <div className="notice info rank-verification-success" role="status">
+        <span>本轮验证榜单已更新并显示（操作 {recovery.operation.operation_id}）。</span>
+      </div>}
+  </>;
   return <>
     <div className="actions rank-actions">{update}
       {importable && <Button onClick={browserRefresh} disabled={opening}>
@@ -209,7 +364,7 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
         <Download size={16} aria-hidden />下载浏览器扩展
       </a>}
     </div>
-    {refresh.isError && <p className="error-text" role="alert">{errorMessage(refresh.error)}</p>}
+    {refreshError && <p className="error-text" role="alert">{errorMessage(refresh.error)}</p>}
     {notice && <div className="notice info" role="status"><span>{notice}</span></div>}
     {snapshot && <div className="segments" role="group" aria-label="榜单快照">
       <Button aria-pressed={choice.view === 'first_page'} onClick={() => chooseSnapshot(true)}>
@@ -230,8 +385,9 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
         </State>
         : <State title="暂无榜单" />)
       : <><RankInfo ranking={active} refresh={() => refresh.mutate()} refreshing={refresh.isPending}
-        onVerified={reloadAfterVerification} />
-        <Section name={`${sourceName} · ${label}${choice.view === 'first_page' && snapshot ? ' · 首页快照' : ''}`} items={active.items} />
+        onVerified={recoverBoard} />
+        {recoveryNotice}
+        <div ref={sectionRef}><Section name={`${sourceName} · ${label}${choice.view === 'first_page' && snapshot ? ' · 首页快照' : ''}`} items={active.items} /></div>
       </>}
   </>;
 }

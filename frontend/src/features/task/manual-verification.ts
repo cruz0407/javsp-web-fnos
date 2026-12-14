@@ -1,8 +1,16 @@
+import {
+  sessionNeedsInteraction, sessionViewable, type ManualSession,
+} from '../manual-verification/model.ts';
+
 /** Task-scoped manual verification: the browser session belongs to one task scope. */
 export type VerificationSession = {
   id: string; scope: string; host: string; status: 'queued' | 'opening' | 'waiting' | string;
   /** Epoch seconds, as returned by GET /api/manual-browser. */
   expires_at: number;
+  phase?: ManualSession['phase'];
+  viewable?: boolean;
+  needs_interaction?: boolean;
+  terminal_reason?: string;
 };
 export type SessionList = { sessions: VerificationSession[] };
 export type ManualVerification = {
@@ -15,15 +23,29 @@ const STATUS_RANK: Record<string, number> = { waiting: 0, opening: 1, queued: 2 
 /** One task can queue two page requests; show the one the operator can actually take over. */
 export function scopedSession(sessions: VerificationSession[] | undefined, scope: string): VerificationSession | null {
   let best: VerificationSession | null = null;
+  let bestRank = 99;
+  const now = Date.now();
   for (const session of sessions ?? []) {
     if (session.scope !== scope) continue;
-    if (!best || (STATUS_RANK[session.status] ?? 9) < (STATUS_RANK[best.status] ?? 9)) best = session;
+    const asManual = session as unknown as ManualSession;
+    const rank = sessionNeedsInteraction(asManual, now) ? 0
+      : sessionViewable(asManual, now) ? 1
+        : (STATUS_RANK[session.status] ?? 4);
+    if (!best || rank < bestRank) {
+      best = session;
+      bestRank = rank;
+    }
   }
   return best;
 }
 
 export function statusLabel(status: string) {
-  return status === 'waiting' ? '等待人工验证' : status === 'opening' ? '正在打开浏览器' : status === 'queued' ? '等待其他验证结束' : '验证状态未知';
+  return status === 'waiting' ? '等待人工验证'
+    : status === 'opening' ? '正在打开浏览器'
+      : status === 'starting' ? '正在启动浏览器'
+        : status === 'verifying' ? '正在恢复榜单'
+          : status === 'ready' ? '验证页面已就绪'
+            : status === 'queued' ? '等待其他验证结束' : '验证状态未知';
 }
 
 export function remainingSeconds(expiresAt: number, now = Date.now()) {

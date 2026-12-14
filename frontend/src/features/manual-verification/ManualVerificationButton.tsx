@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { ShieldAlert } from 'lucide-react';
 import { useAdminSession, useManualSessions } from './hooks';
-import { actionablePhase, firstActionable, sessionPhase } from './model';
+import { firstActionable, firstViewable, sessionNeedsInteraction } from './model';
 import { openManualVerification, registerManualScopeLabel, selectManualSession } from './store';
 
 /**
@@ -20,9 +20,10 @@ export function ManualVerificationButton({ scope, label, className }: {
     if (scope && label) registerManualScopeLabel(scope, label);
   }, [scope, label]);
   const matches = scope ? sessions.filter(session => session.scope === scope) : sessions;
-  const target = firstActionable(matches, Date.now()) ?? matches[0];
+  const now = Date.now();
+  const target = firstActionable(matches, now) ?? firstViewable(matches, now) ?? matches[0];
   if (!isAdmin || !target) return null;
-  const waiting = actionablePhase(sessionPhase(target, Date.now()));
+  const waiting = sessionNeedsInteraction(target, now);
   return <button type="button" className={className ? `button manual-verification-entry ${className}` : 'button manual-verification-entry'}
     onClick={() => { selectManualSession(target.id); openManualVerification(target.id); }}>
     <ShieldAlert size={16} aria-hidden />

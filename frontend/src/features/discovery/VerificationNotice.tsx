@@ -1,115 +1,344 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ShieldAlert } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, errorMessage, post, request } from '../../api';
 import { useApi } from '../../query';
 import type { RankingVerification, RankingVerificationInfo, User } from '../../types';
 import { Button } from '../../ui';
-import { forgetRankingVerification, rememberRankingVerification, storedRankingVerification } from './recovery';
+import {
+  broadcastRankingVerification, forgetRankingVerification,
+  operationFromRecord, recordMatchesOperation, rememberRankingWait,
+  startRankingVerificationOnce, storedRankingWait, subscribeRankingVerification,
+  verificationPage, type VerificationOperation,
+} from './recovery';
 
-const terminal = (state?: RankingVerification['state']) =>
-  state === 'done' || state === 'expired' || state === 'cancelled' || state === 'failed';
-
-const terminalText: Record<string, string> = {
-  done: '验证完成，正在恢复来源页面。',
-  expired: '验证等待已超时，旧榜单保持不变。',
-  cancelled: '验证已取消，旧榜单保持不变。',
-  failed: '验证未完成，旧榜单保持不变。',
+export type VerificationRecord = RankingVerification & {
+  operation_id?: string;
+  page?: number;
+  target_page?: number;
+  import_scope?: string;
+  phase?: string;
+  viewable?: boolean;
+  needs_interaction?: boolean;
+  terminal_reason?: string;
+  error_detail?: string;
+  session?: {
+    phase?: string; viewable?: boolean; needs_interaction?: boolean;
+    terminal_reason?: string; session_id?: string; id?: string;
+  };
 };
 
+type Outcome = {
+  kind: 'done' | 'cancelled' | 'expired' | 'failed' | 'unknown';
+  reason: string;
+};
+
+const terminalStates = new Set(['done', 'expired', 'cancelled', 'failed']);
+
+const failureReasons: Record<string, string> = {
+  stalled: '站点一直停在验证页，没有可操作控件，验证失败。',
+  connection: '远程浏览器连接中断，验证失败。',
+  disconnected: '远程浏览器连接中断，验证失败。',
+  timeout: '验证等待超时，旧榜单保持不变。',
+  expired: '验证等待已超时，旧榜单保持不变。',
+  login: '来源站要求登录，验证失败；旧榜单保持不变。',
+  empty: '来源站返回空页面，验证失败；旧榜单保持不变。',
+  browser_start: '远程浏览器启动失败，旧榜单保持不变。',
+  browser_error: '远程浏览器启动或操作失败，旧榜单保持不变。',
+  redirect: '验证页跳转到其他网站，已停止；旧榜单保持不变。',
+  permission: '来源站权限受限，验证失败；旧榜单保持不变。',
+  verify_failed: '验证未完成，旧榜单保持不变。',
+  cancelled: '验证已取消，旧榜单保持不变。',
+  cancel: '验证已取消，旧榜单保持不变。',
+};
+
+function textOf(value: unknown) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function recordState(record?: VerificationRecord) {
+  return textOf(record?.state);
+}
+
+function recordPhase(record?: VerificationRecord): string {
+  const explicit = textOf(record?.phase) || textOf(record?.session?.phase);
+  if (explicit) return explicit;
+  const state = recordState(record);
+  if (state === 'starting') return 'starting';
+  if (state === 'waiting') return 'waiting';
+  // Legacy records use "verifying" while the operator is still interacting;
+  // v2 records carry an explicit phase/session signal for the restore stage.
+  if (state === 'verifying') return 'waiting';
+  if (state === 'done') return 'ready';
+  if (terminalStates.has(state)) return state;
+  return 'opening';
+}
+
+function recordTerminalKind(record?: VerificationRecord): Outcome['kind'] | null {
+  const state = recordState(record);
+  const phase = textOf(record?.phase) || textOf(record?.session?.phase);
+  if (state === 'done') return 'done';
+  if (state === 'expired') return 'expired';
+  if (state === 'cancelled') return 'cancelled';
+  if (state === 'failed') return 'failed';
+  if (phase === 'failed' || phase === 'ended') {
+    const reason = textOf(record?.terminal_reason).toLowerCase();
+    if (reason.includes('cancel') || reason.includes('skip')) return 'cancelled';
+    if (reason.includes('expire') || reason.includes('timeout')) return 'expired';
+    if (reason === 'done' || reason === 'success') return 'done';
+    return 'failed';
+  }
+  return null;
+}
+
+function recordReason(record?: VerificationRecord): string {
+  const reason = textOf(record?.terminal_reason) || textOf(record?.session?.terminal_reason)
+    || textOf(record?.error_code);
+  const error = textOf(record?.error) || textOf(record?.error_detail);
+  const mapped = reason ? failureReasons[reason.toLowerCase()] : '';
+  if (mapped) return mapped;
+  if (error) return error;
+  const state = recordState(record);
+  if (state === 'expired') return '验证等待已超时，旧榜单保持不变。';
+  if (state === 'cancelled') return '验证已取消，旧榜单保持不变。';
+  if (state === 'failed') return '验证未完成，旧榜单保持不变。';
+  return '验证未完成，旧榜单保持不变。';
+}
+
+function recordViewable(record?: VerificationRecord) {
+  if (typeof record?.viewable === 'boolean') return record.viewable;
+  if (typeof record?.session?.viewable === 'boolean') return record.session.viewable;
+  const state = recordState(record);
+  return state === 'waiting' || state === 'verifying';
+}
+
+function recordNeedsInteraction(record?: VerificationRecord) {
+  if (typeof record?.needs_interaction === 'boolean') return record.needs_interaction;
+  if (typeof record?.session?.needs_interaction === 'boolean') return record.session.needs_interaction;
+  const state = recordState(record);
+  return state === 'waiting' || state === 'verifying';
+}
+
+function sessionIdOf(record?: VerificationRecord) {
+  return textOf(record?.session_id) || textOf(record?.session?.session_id) || textOf(record?.session?.id);
+}
+
+function tabId() {
+  const key = 'javsp-web.tab-id';
+  try {
+    const existing = sessionStorage.getItem(key);
+    if (existing) return existing;
+    const fresh = `tab-${Math.random().toString(36).slice(2)}`;
+    sessionStorage.setItem(key, fresh);
+    return fresh;
+  } catch { return `tab-${Math.random().toString(36).slice(2)}`; }
+}
+
 /**
- * Discovery owns only the challenge notice and the hand-off. The remote
- * desktop, countdown and open/minimize controls belong to the shared
- * manual-verification center; it receives `javsp:manual-verification:open`
- * with the session id created here.
+ * Discovery owns the challenge notice, operation correlation and the hand-off
+ * to the shared manual-verification center. Recovery succeeds only when the
+ * new round's items are actually rendered by Explore.
  */
 export default function VerificationNotice({ info, onDone, inline = false }: {
   info: RankingVerificationInfo;
-  onDone: () => void;
+  onDone: (operation: VerificationOperation, record?: VerificationRecord) => void;
   /** A cached board stays visible; only a compact takeover entry is added. */
   inline?: boolean;
 }) {
   const cache = useQueryClient();
   const user = cache.getQueryData<User>(['session']);
   const admin = user?.role === 'admin';
-  const [requestId, setRequestId] = useState(() => admin ? storedRankingVerification(info.source, info.period) : '');
+  const page = verificationPage(info as unknown as Record<string, unknown>, 1);
+  const owner = useRef(tabId()).current;
+  const cancelledRef = useRef('');
+  const handledRef = useRef(new Set<string>());
+  const [wait, setWait] = useState<VerificationOperation | null>(() =>
+    admin ? storedRankingWait(info.source, info.period, page) : null);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const waitRef = useRef<VerificationOperation | null>(wait);
+  waitRef.current = wait;
+
   const start = useMutation({
-    mutationFn: () => post<RankingVerification>('/api/discovery/rankings/verification', {
-      source: info.source, period: info.period,
-    }),
-    onSuccess: value => {
-      rememberRankingVerification(info.source, info.period, value.id);
-      setRequestId(value.id);
+    mutationFn: () => startRankingVerificationOnce(
+      info.source, info.period, page,
+      () => post<VerificationRecord>('/api/discovery/rankings/verification', {
+        source: info.source, period: info.period,
+      }),
+      owner,
+    ),
+    onSuccess: result => {
+      setOutcome(null);
+      setWait(result.wait);
+      if (result.wait.operation_id) {
+        rememberRankingWait(result.wait);
+      }
     },
   });
-  const status = useApi<RankingVerification>(
-    admin && requestId ? `/api/discovery/rankings/verification/${encodeURIComponent(requestId)}` : null,
-    value => terminal(value?.state) ? false : 2000,
+  const status = useApi<VerificationRecord>(
+    admin && wait ? `/api/discovery/rankings/verification/${encodeURIComponent(wait.id)}` : null,
+    value => recordTerminalKind(value) ? false : 500,
   );
   const cancel = useMutation({
-    mutationFn: () => request(`/api/discovery/rankings/verification/${encodeURIComponent(requestId)}`, {
-      method: 'DELETE',
-    }),
-    onSuccess: () => {
-      forgetRankingVerification(info.source, info.period, requestId);
-      setRequestId('');
+    mutationFn: () => {
+      if (!wait) return Promise.reject(new Error('没有可取消的验证'));
+      cancelledRef.current = wait.id;
+      return request<VerificationRecord>(`/api/discovery/rankings/verification/${encodeURIComponent(wait.id)}`, {
+        method: 'DELETE',
+      });
     },
+    onSuccess: () => {
+      const current = waitRef.current;
+      if (!current) return;
+      forgetRankingVerification(info.source, info.period, current.id, current.page);
+      broadcastRankingVerification('cancel', current);
+      setWait(null);
+      setOutcome({ kind: 'cancelled', reason: failureReasons.cancelled });
+    },
+    onError: () => { cancelledRef.current = ''; },
   });
-  const state = status.data?.state;
+
+  // Other tabs share the same board operation instead of creating another one.
+  useEffect(() => {
+    if (!admin) return;
+    return subscribeRankingVerification(event => {
+      const incoming = event.wait;
+      if (incoming.source !== info.source || incoming.period !== info.period || incoming.page !== page) return;
+      const current = waitRef.current;
+      if (event.type === 'wait') {
+        if (!current || current.id !== incoming.id) {
+          setWait(incoming);
+          setOutcome(null);
+        }
+        return;
+      }
+      if (!current && event.type === 'cancel') {
+        setOutcome({ kind: 'cancelled', reason: failureReasons.cancelled });
+        return;
+      }
+      if (!current || current.id !== incoming.id) return;
+      if (event.type === 'cancel') {
+        if (cancelledRef.current === current.id) {
+          setWait(null);
+          return;
+        }
+        forgetRankingVerification(info.source, info.period, current.id, current.page);
+        setWait(null);
+        setOutcome({ kind: 'cancelled', reason: failureReasons.cancelled });
+        return;
+      }
+      if (event.type === 'done') {
+        if (!finish(current, incoming, null)) return;
+      }
+    });
+  }, [admin, info.period, info.source, page, onDone]);
+
+  function finish(operation: VerificationOperation, latest: VerificationOperation, record: VerificationRecord | null) {
+    const key = `${operation.id}:${operation.operation_id}`;
+    if (handledRef.current.has(key)) return false;
+    if (cancelledRef.current === operation.id) return false;
+    handledRef.current.add(key);
+    forgetRankingVerification(info.source, info.period, operation.id, operation.page);
+    const merged: VerificationOperation = {
+      ...operation,
+      ...latest,
+      source: info.source,
+      period: info.period,
+      page,
+      started_at: operation.started_at || latest.started_at,
+      ...(record?.import_scope ? { import_scope: record.import_scope } : {}),
+      ...(latest.import_scope ? { import_scope: latest.import_scope } : {}),
+    };
+    setOutcome({ kind: 'done', reason: '验证完成，正在恢复本轮榜单…' });
+    broadcastRankingVerification('done', merged);
+    onDone(merged, record ?? undefined);
+    return true;
+  }
+
+  const record = status.data && wait && recordMatchesOperation(status.data, wait) ? status.data : undefined;
+  const terminalKind = record ? recordTerminalKind(record) : null;
 
   useEffect(() => {
-    if (!requestId || !terminal(state)) return;
-    forgetRankingVerification(info.source, info.period, requestId);
-    if (state !== 'done') return;
-    setRequestId('');
-    onDone();
-  }, [info.period, info.source, onDone, requestId, state]);
+    if (!wait || !record || !terminalKind) return;
+    if (cancelledRef.current === wait.id) return;
+    if (terminalKind === 'done') {
+      const operation = operationFromRecord(record, wait) ?? wait;
+      finish(wait, operation, record);
+      return;
+    }
+    forgetRankingVerification(info.source, info.period, wait.id, wait.page);
+    if (terminalKind === 'cancelled') broadcastRankingVerification('cancel', wait);
+    setWait(null);
+    setOutcome({ kind: terminalKind, reason: recordReason(record) });
+  }, [info.period, info.source, record, terminalKind, wait, onDone]);
 
-  // A record cleaned up by the backend must not block a fresh takeover.
+  // A cleaned-up record is unknown: never claim success or failure from it.
   useEffect(() => {
-    if (!requestId || !status.isError) return;
+    if (!wait || !status.isError) return;
     if (!(status.error instanceof ApiError) || status.error.status !== 404) return;
-    forgetRankingVerification(info.source, info.period, requestId);
-    setRequestId('');
-  }, [info.period, info.source, requestId, status.error, status.isError]);
+    if (cancelledRef.current === wait.id) return;
+    forgetRankingVerification(info.source, info.period, wait.id, wait.page);
+    setWait(null);
+    setOutcome({
+      kind: 'unknown',
+      reason: '验证记录已清理，无法确认本轮结果；请确认榜单是否已更新。',
+    });
+  }, [info.period, info.source, status.error, status.isError, wait]);
 
   function openCenter() {
-    const session = status.data?.session_id;
+    const session = sessionIdOf(record);
     if (!session) return;
     window.dispatchEvent(new CustomEvent('javsp:manual-verification:open', {
       detail: { session_id: session },
     }));
   }
 
-  function retry() {
-    setRequestId('');
+  function submit() {
+    if (start.isPending || wait) return;
+    setOutcome(null);
     start.mutate();
   }
 
-  const statusText = !requestId ? '' : state === 'starting' || !state
-    ? '正在确认验证状态…'
-    : state === 'waiting' || state === 'verifying'
-      ? '验证窗口已就绪。请在验证中心完成验证，成功后本页会自动恢复。'
-      : terminalText[state] ?? '正在确认验证状态…';
-  const waiting = state === 'waiting' || state === 'verifying';
+  const phase = recordPhase(record);
+  const terminalNow = Boolean(outcome) || Boolean(terminalKind);
+  const viewable = recordViewable(record);
+  const needsInteraction = recordNeedsInteraction(record);
+  let statusText = '';
+  if (outcome) statusText = outcome.reason;
+  else if (!wait && (start.isPending || start.isSuccess)) statusText = '正在准备验证会话…';
+  else if (wait && !record && !status.isError) statusText = '正在确认验证状态…';
+  else if (record) {
+    if (phase === 'starting') statusText = '正在启动远程浏览器，请稍候…';
+    else if (phase === 'queued') statusText = '正在排队，等待其他验证结束…';
+    else if (phase === 'opening') statusText = '正在连接远程浏览器并加载来源页面…';
+    else if (phase === 'verifying') statusText = '正在恢复本轮榜单…';
+    else if (phase === 'ready') statusText = '验证已完成，正在恢复本轮榜单…';
+    else if (phase === 'waiting') {
+      statusText = needsInteraction
+        ? '验证窗口已就绪。请在验证中心完成验证，成功后本页会自动恢复。'
+        : viewable
+          ? '站点等待中，暂不需要操作；可打开验证中心查看。'
+          : '站点等待中，暂不需要操作，页面就绪后可查看。';
+    } else statusText = '正在确认验证状态…';
+  }
+
   const controls = <>
-    {admin && !requestId && <Button onClick={() => {
-      if (start.isPending) return;
-      start.mutate();
-    }} disabled={start.isPending}>
+    {admin && !wait && !terminalNow && <Button onClick={submit} disabled={start.isPending}>
       {start.isPending ? '正在准备…' : '人工接管验证'}
     </Button>}
-    {admin && requestId && statusText && <p role="status">
+    {admin && (outcome?.kind === 'failed' || outcome?.kind === 'expired' || outcome?.kind === 'cancelled') &&
+      <Button onClick={submit} disabled={start.isPending}>{start.isPending ? '正在准备…' : '重新验证'}</Button>}
+    {admin && wait && statusText && <p role="status">
       {statusText}
-      {waiting && status.data?.expires_at && `（有效期至 ${new Date(status.data.expires_at).toLocaleTimeString('zh-CN', { hour12: false })}）`}
+      {wait && record && !terminalNow && typeof record.expires_at === 'string' && phase === 'waiting'
+        && `（有效期至 ${new Date(record.expires_at).toLocaleTimeString('zh-CN', { hour12: false })}）`}
     </p>}
-    {admin && requestId && waiting && status.data?.session_id &&
+    {admin && !wait && outcome && <p role="status">{outcome.reason}</p>}
+    {admin && wait && !terminalNow && viewable && sessionIdOf(record) &&
       <Button onClick={openCenter}>在验证中心打开</Button>}
-    {admin && requestId && !terminal(state) &&
+    {admin && wait && !terminalNow &&
       <Button onClick={() => cancel.mutate()} disabled={cancel.isPending}>取消验证</Button>}
-    {admin && requestId && (state === 'failed' || state === 'expired') &&
-      <Button onClick={retry}>重新验证</Button>}
-    {status.isError && <p className="error-text">{errorMessage(status.error)}</p>}
+    {status.isError && !(status.error instanceof ApiError && status.error.status === 404) &&
+      <p className="error-text">{errorMessage(status.error)} <Button onClick={() => void status.refetch()}>重试状态</Button></p>}
     {cancel.isError && <p className="error-text">{errorMessage(cancel.error)}</p>}
     {start.isError && <p className="error-text" role="alert">{errorMessage(start.error)}</p>}
   </>;
