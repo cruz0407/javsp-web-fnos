@@ -82,6 +82,7 @@ class CookieRecoveryBrowserTest(unittest.TestCase):
         def headless_driver(proxy):
             from selenium import webdriver
             from selenium.webdriver.chrome.options import Options
+            from selenium.webdriver.chrome.service import Service
             options = Options()
             options.binary_location = binary
             for argument in ('--headless=new', '--no-sandbox', '--disable-dev-shm-usage',
@@ -92,7 +93,12 @@ class CookieRecoveryBrowserTest(unittest.TestCase):
             options.add_argument('--user-data-dir=' + profile)
             if proxy:
                 options.add_argument('--proxy-server=' + proxy)
-            driver = webdriver.Chrome(options=options)
+            driver_binary = (shutil.which('chromedriver') or shutil.which('chromium-driver')
+                             or shutil.which('chromedriver.exe'))
+            kwargs = {'options': options}
+            if driver_binary:
+                kwargs['service'] = Service(executable_path=driver_binary)
+            driver = webdriver.Chrome(**kwargs)
             driver.set_page_load_timeout(15)
             return driver
 
@@ -152,15 +158,23 @@ class CookieRecoveryBrowserTest(unittest.TestCase):
         self.assertEqual(response.status_code, 202, response.text)
         return response.json()['id']
 
-    def wait_waiting(self, timeout=20):
+    def wait_waiting(self, verification_id=None, timeout=20):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            rows = self.admin.get(self.base + '/__accept/state', timeout=5).json().get('sessions') or []
+            state = self.admin.get(self.base + '/__accept/state', timeout=5).json()
+            rows = state.get('sessions') or []
             if any(row.get('status') == 'waiting' and str(row.get('scope', '')).startswith('discovery:')
                    for row in rows):
                 return True
+            if verification_id:
+                current = self.admin.get(self.base + '/api/discovery/rankings/verification/'
+                                         + verification_id, timeout=5).json()
+                if current.get('state') in ('failed', 'expired', 'cancelled'):
+                    self.fail(f"verification ended before waiting: {current.get('state')}:"
+                              f"{current.get('error_code')}:{str(current.get('error'))[:160]}")
             time.sleep(.1)
-        self.fail('verification session never reached waiting')
+        rows = self.admin.get(self.base + '/__accept/state', timeout=5).json().get('verification') or []
+        self.fail(f'verification session never reached waiting: {rows}')
 
     def wait_terminal(self, verification_id, timeout=25):
         deadline = time.monotonic() + timeout
