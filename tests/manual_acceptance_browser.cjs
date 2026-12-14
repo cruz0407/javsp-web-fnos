@@ -125,13 +125,24 @@ async function waitSessionRecord(page, predicate, label, timeout = 30_000) {
 
 async function openCenter(page) {
   const dialog = page.locator('dialog.manual-verification-dialog');
-  if (!(await dialog.isVisible().catch(() => false))) {
+  const deadline = Date.now() + 25_000;
+  while (Date.now() < deadline) {
+    if (await dialog.isVisible().catch(() => false)) {
+      await dialog.waitFor({ state: 'visible' });
+      return dialog;
+    }
+    const openButton = page.getByRole('button', { name: '在验证中心打开' }).first();
+    if (await openButton.isVisible().catch(() => false)) {
+      await openButton.click({ timeout: 2_000 }).catch(() => {});
+      continue;
+    }
     const badge = page.locator('.manual-verification-badge');
-    await badge.waitFor({ state: 'visible' });
-    await badge.click();
+    if (await badge.isVisible().catch(() => false)) {
+      await badge.click({ timeout: 2_000 }).catch(() => {});
+    }
+    await page.waitForTimeout(150);
   }
-  await dialog.waitFor({ state: 'visible' });
-  return dialog;
+  throw Error('manual verification center did not open');
 }
 
 function rowFor(dialog, taskId) {
@@ -351,7 +362,6 @@ async function main() {
       await notice.waitFor({ timeout: 30_000 });
       await page.getByRole('button', { name: '人工接管验证' }).click();
       await page.getByText('验证窗口已就绪').first().waitFor({ timeout: 30_000 });
-      await page.getByRole('button', { name: '在验证中心打开' }).first().click();
       const dialog = await openCenter(page);
       const frame = await desktopFrame(dialog);
       await shot(page, 'discovery-challenge.png');

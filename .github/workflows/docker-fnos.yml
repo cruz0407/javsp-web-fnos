@@ -224,12 +224,66 @@ jobs:
           ACCEPTANCE_CONTAINER: manual-accept
         run: node tests/manual_acceptance_browser.cjs
 
-      - name: Isolated cookie-challenge discovery acceptance (171-C)
+      - name: Isolated cookie-challenge discovery cold rounds (171)
         env:
-          ACCEPTANCE_URL: http://127.0.0.1:8090
           ACCEPTANCE_SHOTS: ${{ runner.temp }}/manual-verification-shots
-          COOKIE_E2E_LABEL: cold-1
-        run: node tests/cookie_e2e_browser.cjs
+        run: |
+          set -euo pipefail
+          mkdir -p "$ACCEPTANCE_SHOTS"
+          cleanup() { docker rm -f manual-cookie >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          for round in 1 2 3; do
+            cleanup
+            docker run -d --name manual-cookie -p 127.0.0.1:8091:8090 \
+              -v "$PWD/tests:/app/tests:ro" --entrypoint sh "$IMAGE" -ec '
+                export DISPLAY=:99 JAVSP_GOOGLE_BROWSER_VNC=1 JAVSP_WEB_PORT=8090
+                python -m javsp_web.browser_manager --desktop-supervisor &
+                for attempt in $(seq 1 100); do
+                  [ -e /tmp/.X11-unix/X99 ] && break
+                  sleep 0.1
+                done
+                exec python /app/tests/manual_acceptance_app.py --port 8090 --host 0.0.0.0
+              '
+            ready=0
+            for attempt in $(seq 1 120); do
+              if curl -fsS http://127.0.0.1:8091/health >/dev/null; then ready=1; break; fi
+              sleep 1
+            done
+            if [ "$ready" != 1 ]; then docker logs manual-cookie; exit 1; fi
+            ACCEPTANCE_URL=http://127.0.0.1:8091 COOKIE_E2E_LABEL="cold-$round" \
+              node tests/cookie_e2e_browser.cjs
+            docker logs manual-cookie > "$ACCEPTANCE_SHOTS/cookie-cold-$round.log" 2>&1 || true
+          done
+
+      - name: Isolated cookie-challenge discovery warm rounds (171)
+        env:
+          ACCEPTANCE_SHOTS: ${{ runner.temp }}/manual-verification-shots
+        run: |
+          set -euo pipefail
+          mkdir -p "$ACCEPTANCE_SHOTS"
+          cleanup() { docker rm -f manual-cookie >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker run -d --name manual-cookie -p 127.0.0.1:8091:8090 \
+            -v "$PWD/tests:/app/tests:ro" --entrypoint sh "$IMAGE" -ec '
+              export DISPLAY=:99 JAVSP_GOOGLE_BROWSER_VNC=1 JAVSP_WEB_PORT=8090
+              python -m javsp_web.browser_manager --desktop-supervisor &
+              for attempt in $(seq 1 100); do
+                [ -e /tmp/.X11-unix/X99 ] && break
+                sleep 0.1
+              done
+              exec python /app/tests/manual_acceptance_app.py --port 8090 --host 0.0.0.0
+            '
+          ready=0
+          for attempt in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:8091/health >/dev/null; then ready=1; break; fi
+            sleep 1
+          done
+          if [ "$ready" != 1 ]; then docker logs manual-cookie; exit 1; fi
+          for round in 1 2 3; do
+            ACCEPTANCE_URL=http://127.0.0.1:8091 COOKIE_E2E_LABEL="warm-$round" \
+              node tests/cookie_e2e_browser.cjs
+            docker logs manual-cookie > "$ACCEPTANCE_SHOTS/cookie-warm-$round.log" 2>&1 || true
+          done
 
       - name: Isolated cookie-challenge negative UI acceptance (171-C)
         if: always()
@@ -245,6 +299,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/manual-verification-shots"
           docker logs manual-accept > "$RUNNER_TEMP/manual-verification-shots/container.log" 2>&1 || true
           tail -200 "$RUNNER_TEMP/manual-verification-shots/container.log" || true
+          docker logs manual-cookie > "$RUNNER_TEMP/manual-verification-shots/cookie-container.log" 2>&1 || true
+          tail -120 "$RUNNER_TEMP/manual-verification-shots/cookie-container.log" || true
 
       - name: Collect desktop acceptance evidence
         if: always()

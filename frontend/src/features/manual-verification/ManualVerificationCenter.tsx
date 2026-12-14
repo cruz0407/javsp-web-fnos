@@ -107,10 +107,11 @@ export function ManualVerificationCenter({ isAdmin: adminProp, labels }: {
       if (!validSessionId(sessionId)) return;
       selectManualSession(sessionId);
       openManualVerification(sessionId);
+      void query.refetch();
     }
     window.addEventListener(manualVerificationOpenEvent, fromPage);
     return () => window.removeEventListener(manualVerificationOpenEvent, fromPage);
-  }, []);
+  }, [query.refetch]);
 
   useEffect(() => {
     if (!state.open) setConfirmId(null);
@@ -132,6 +133,7 @@ export function ManualVerificationCenter({ isAdmin: adminProp, labels }: {
   function open(id?: string) {
     setConfirmId(null);
     openManualVerification(id);
+    void query.refetch();
   }
 
   function confirmSkip(id: string) {

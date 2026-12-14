@@ -355,9 +355,9 @@ class BrowserSessionTests(unittest.TestCase):
             self.manager.cancel(first['id'])
             revoke.assert_called_once_with(first['id'])
         worker.join(3)
-        self._wait(lambda: next(
-            (item for item in self._active() if item['scope'] == 'second-waiting'), None))
-        current = next(item for item in self._active() if item['scope'] == 'second-waiting')
+        current = self._wait(lambda: next(
+            (item for item in self._active()
+             if item['scope'] == 'second-waiting' and item['phase'] == 'waiting'), None))
         self.assertTrue(current['viewable'])
         self.assertTrue(current['needs_interaction'])
         self.assertTrue(self.manager.browser_active(current['id']))

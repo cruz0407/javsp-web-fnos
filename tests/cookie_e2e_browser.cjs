@@ -83,13 +83,24 @@ async function acceptState(page) {
 
 async function openCenter(page) {
   const dialog = page.locator('dialog.manual-verification-dialog');
-  if (!(await dialog.isVisible().catch(() => false))) {
+  const deadline = nowMs() + 25_000;
+  while (nowMs() < deadline) {
+    if (await dialog.isVisible().catch(() => false)) {
+      await dialog.waitFor({ state: 'visible', timeout: 5_000 });
+      return dialog;
+    }
+    const openButton = page.getByRole('button', { name: '在验证中心打开' }).first();
+    if (await openButton.isVisible().catch(() => false)) {
+      await openButton.click({ timeout: 2_000 }).catch(() => {});
+      continue;
+    }
     const badge = page.locator('.manual-verification-badge');
-    await badge.waitFor({ state: 'visible', timeout: 15_000 });
-    await badge.click();
+    if (await badge.isVisible().catch(() => false)) {
+      await badge.click({ timeout: 2_000 }).catch(() => {});
+    }
+    await page.waitForTimeout(150);
   }
-  await dialog.waitFor({ state: 'visible', timeout: 15_000 });
-  return dialog;
+  throw new Error('manual verification center did not open');
 }
 
 async function sampleCenter(frame) {
@@ -200,10 +211,7 @@ async function run() {
       return row && row.status === 'waiting' ? row : null;
     }, 30_000, 200);
     evidence.checks.session_waiting = Boolean(waiting);
-    const openCenterButton = page.getByRole('button', { name: '在验证中心打开' }).first();
-    if (await openCenterButton.isVisible().catch(() => false)) await openCenterButton.click();
-    await openCenter(page);
-    const dialog = page.locator('dialog.manual-verification-dialog');
+    const dialog = await openCenter(page);
     const desktop = await desktopFrame(dialog);
     evidence.timings.desktop_first_frame_ms = desktop.ms;
     evidence.checks.desktop_painted = desktop.painted;
@@ -233,6 +241,7 @@ async function run() {
     }, 15_000, 100);
     const page1Valid = Boolean(validRequest && (validRequest.events || []).some(
       event => event.page === 1 && event.cookie_state === 'valid' && event.status === 200 && event.note === 'board'));
+    evidence.checks.page1_valid_request = page1Valid;
     addStep(2, '测试站确认同一浏览器后续请求带有效会话', page1Valid, {
       page1_valid: page1Valid,
       valid_request_ms: validRequest ? nowMs() - manualClickAt : null,
@@ -262,6 +271,9 @@ async function run() {
       event.page === 3 && event.cookie_state === 'valid' && event.status === 200 && event.note === 'end');
     evidence.checks.page2_valid_request = page2Valid;
     evidence.checks.page3_end_request = page3Ended;
+    evidence.checks.complete_board_50 = stationAfter.complete_count === 50
+      && (stationAfter.snapshot_count || 0) === 0
+      && (stationAfter.complete_first || '').startsWith(`R${marker}-`);
 
     addStep(3, '原榜单响应有效', page1Board && terminal?.state === 'done', {
       page1_board_200: page1Board,
@@ -287,6 +299,14 @@ async function run() {
     const normalMarker = hasMarker(normal.items, marker);
     const snapshotMarker = hasMarker(snapshot?.items, marker);
     const completeMarker = hasMarker(complete?.items, marker);
+    const completeItems = complete?.items || [];
+    const normalItems = normal.items || [];
+    evidence.checks.complete_board_codes = completeItems.length === 50
+      && completeItems[0]?.code === markerCode(marker, 1)
+      && completeItems[49]?.code === markerCode(marker, 50)
+      && normalItems.length === 50
+      && normalItems[0]?.code === markerCode(marker, 1)
+      && normalItems[49]?.code === markerCode(marker, 50);
     evidence.checks.discovery_api = {
       normal_items: (normal.items || []).length,
       normal_marker: normalMarker,
@@ -315,21 +335,43 @@ async function run() {
     const page2DomPresent = await safeWait(page.getByText(newPage2Last, { exact: true }).first()
       .waitFor({ state: 'visible', timeout: 3_000 }), 4_000);
     evidence.checks.page2_item_visible = page2DomPresent !== null;
+    const successPresent = await safeWait(page.locator('.rank-verification-success').first()
+      .waitFor({ state: 'visible', timeout: 10_000 }), 11_000);
     const noticeCount = await page.locator('.verification-notice').count();
     const inlineCount = await page.locator('.rank-verification-inline').count();
+    evidence.checks.rank_verification_success = successPresent !== null;
     evidence.checks.verification_notice_cleared = noticeCount === 0 && inlineCount === 0;
-    addStep(6, '前端列表渲染本轮标记', domPresent !== null && noticeCount === 0 && inlineCount === 0, {
+    addStep(6, '前端列表渲染本轮标记', domPresent !== null && page2DomPresent !== null
+      && noticeCount === 0 && inlineCount === 0, {
       marker_visible: domPresent !== null,
       page2_item_visible: page2DomPresent !== null,
       notice_count: noticeCount,
       inline_count: inlineCount,
+      success_visible: successPresent !== null,
     });
     await shot(page, 'cookie-e2e-after-verification.png');
 
-    // Complete-board closure: both pages fetched with the same valid session,
-    // and the normal discovery API/DOM reflect the full mark.
-    evidence.checks.full_two_page_closure = page2Valid && completeMarker
-      && evidence.checks.discovery_api.complete_items >= 50 && page2DomPresent !== null;
+    // Complete-board closure: both pages (and the empty page 3 terminator) were
+    // fetched with the same valid session, and the API/DOM reflect the full 50.
+    evidence.checks.full_two_page_closure = page2Valid && page3Ended && completeMarker
+      && completeItems.length === 50 && page2DomPresent !== null;
+
+    // The browser may hold the fixture's HttpOnly cookie, but no response,
+    // state snapshot or evidence file may expose its value or the page body.
+    const jar = await context.cookies(base);
+    const sessionCookie = jar.find(item => item.name === 'jv_round_session');
+    const stationSerialized = JSON.stringify(stationAfter);
+    const acceptSerialized = JSON.stringify(await acceptState(page));
+    const apiSerialized = JSON.stringify({ normal, firstPage });
+    evidence.checks.http_only_same_site_cookie = Boolean(sessionCookie
+      && sessionCookie.httpOnly && String(sessionCookie.sameSite).toLowerCase() === 'lax');
+    evidence.checks.cookie_not_leaked = Boolean(sessionCookie?.value)
+      && !stationSerialized.includes(sessionCookie.value)
+      && !acceptSerialized.includes(sessionCookie.value)
+      && !apiSerialized.includes(sessionCookie.value)
+      && !stationSerialized.includes('videothumblist')
+      && !acceptSerialized.includes('videothumblist')
+      && !JSON.stringify(evidence).includes(sessionCookie.value);
 
     // Warm reload of the discovery page must keep showing this round's marker.
     try {
@@ -350,14 +392,20 @@ async function run() {
       const minimize = page.getByRole('button', { name: '最小化' }).first();
       if (await minimize.isVisible().catch(() => false)) await minimize.click();
       const updateButton = page.getByRole('button', { name: /更新榜单/ }).first();
+      let refreshStatus = null;
       if (await updateButton.isVisible().catch(() => false)) {
+        const responseReady = page.waitForResponse(response =>
+          response.url().includes('/api/discovery/rankings?')
+          && response.url().includes('refresh=true'), { timeout: 15_000 }).catch(() => null);
         await updateButton.click({ timeout: 5_000 });
-        await page.waitForTimeout(2500);
+        const response = await responseReady;
+        refreshStatus = response ? response.status() : null;
       }
       const afterRefresh = await stationState(page);
-      const refreshSeen = await page.getByText(newMarkerText(marker)).first()
-        .isVisible().catch(() => false);
-      evidence.checks.after_verification_refresh_marker = refreshSeen;
+      const refreshSeen = await safeWait(page.getByText(newMarkerText(marker)).first()
+        .waitFor({ state: 'visible', timeout: 8_000 }), 9_000);
+      evidence.checks.after_verification_refresh_marker = refreshSeen !== null;
+      evidence.checks.after_verification_refresh_completed = refreshStatus === 200;
       evidence.checks.after_verification_refresh_events =
         (afterRefresh.events || []).slice(-4).map(event => ({
           page: event.page, cookie_state: event.cookie_state, status: event.status, note: event.note,
@@ -373,8 +421,28 @@ async function run() {
     evidence.first_breakpoint = firstBroken ? { step: firstBroken.step, name: firstBroken.name,
       detail: firstBroken.detail } : null;
     evidence.all_six_steps = !firstBroken;
-    const fullSuccess = !firstBroken && evidence.checks.full_two_page_closure
-      && evidence.checks.warm_reload_marker && evidence.checks.after_verification_refresh_marker;
+    const fullSuccess = !firstBroken
+      && evidence.checks.verification_state === 'done'
+      && !evidence.checks.verification_error_code
+      && evidence.checks.page1_valid_request === true
+      && evidence.checks.page2_valid_request === true
+      && evidence.checks.page3_end_request === true
+      && evidence.checks.complete_board_50 === true
+      && evidence.checks.complete_board_codes === true
+      && evidence.checks.discovery_api.complete_items === 50
+      && evidence.checks.discovery_api.normal_items === 50
+      && evidence.checks.discovery_api.normal_marker === true
+      && evidence.checks.discovery_api.complete_marker === true
+      && !evidence.checks.discovery_api.normal_error_code
+      && evidence.checks.full_two_page_closure === true
+      && evidence.checks.rank_verification_success === true
+      && evidence.checks.verification_notice_cleared === true
+      && evidence.checks.warm_reload_marker === true
+      && evidence.checks.after_verification_refresh_marker === true
+      && evidence.checks.after_verification_refresh_completed === true
+      && evidence.checks.http_only_same_site_cookie === true
+      && evidence.checks.cookie_not_leaked === true
+      && evidence.checks.page_errors.length === 0;
     evidence.outcome = fullSuccess ? 'passed' : 'failed';
     return { evidence, fullSuccess };
   } finally {

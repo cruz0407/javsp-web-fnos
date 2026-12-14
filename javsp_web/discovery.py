@@ -868,7 +868,7 @@ class RankingCache:
                 entry.update(import_scope='first_page', is_complete=False)
                 self._put(self._first_key(source, period), entry)
             else:
-                entry['is_complete'] = True
+                entry.update(import_scope='full', is_complete=True)
                 self._put(cache_key, entry)
                 self._drop_first_page(source, period)
             self.failures.pop((source, period), None)
@@ -888,8 +888,8 @@ class RankingCache:
         cache_key = ':'.join((source, period))
         entry = {'timestamp': now, 'items': clean, 'url': page_url or url, 'source': source,
                  'period': period, 'imported_at': now, 'import_origin': 'verification',
-                 'imported_page': 1, 'imported_count': len(clean), 'total_items': len(clean),
-                 'is_complete': True, 'error': '', 'error_code': ''}
+                 'imported_page': 1, 'import_scope': 'full', 'imported_count': len(clean),
+                 'total_items': len(clean), 'is_complete': True, 'error': '', 'error_code': ''}
         if operation_id:
             entry['operation_id'] = operation_id
         with self.locks[hash((source, period)) % len(self.locks)]:

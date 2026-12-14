@@ -748,12 +748,22 @@ def _supersede_verifications(source, period, chart):
 
 
 def _verification_public(record):
+    state = record['state']
+    terminal = state in _RANKING_VERIFICATION_TERMINAL
+    phase = record.get('phase', '')
+    if terminal:
+        phase = 'ready' if state == 'done' else ('failed' if state == 'failed' else 'ended')
+    reason = record.get('terminal_reason', '')
+    if not reason and state in ('failed', 'expired', 'cancelled'):
+        reason = record['error_code'] or state
     return {'id': record['id'], 'operation_id': record.get('operation_id') or record['id'],
-            'state': record['state'], 'source': record['source'], 'period': record['period'],
+            'state': state, 'source': record['source'], 'period': record['period'],
             'page': 1, 'host': record['host'], 'session_id': record['session_id'],
             'started_at': utc_time(record['created_at']), 'expires_at': utc_time(record['expires_at']),
-            'version': record.get('version', ''), 'error': record['error'],
-            'error_code': record['error_code']}
+            'version': record.get('version', ''), 'import_scope': record.get('import_scope', ''),
+            'phase': phase, 'viewable': False if terminal else bool(record.get('viewable', False)),
+            'needs_interaction': False if terminal else bool(record.get('needs_interaction', False)),
+            'terminal_reason': reason, 'error': record['error'], 'error_code': record['error_code']}
 
 
 def _finish_verification(record, state, error='', error_code=''):
@@ -938,7 +948,7 @@ def _complete_verification(record, payload, cookies=None, proxy=''):
         if record['cancel'].is_set():
             return
         if _normal_won(record):
-            record.update(state='done', error='', error_code='')
+            record.update(state='done', error='', error_code='', import_scope='full')
         else:
             try:
                 if complete and source in PAGED_SOURCES:
@@ -958,8 +968,9 @@ def _complete_verification(record, payload, cookies=None, proxy=''):
             except Exception:
                 record.update(state='failed', error='人工验证页面写入失败，请重试', error_code='verify_failed')
             else:
+                imported_scope = 'full' if (source not in PAGED_SOURCES or complete) else 'first_page'
                 record.update(state='done', error=note, error_code='partial' if note else '',
-                              version=(chart or {}).get('version', ''))
+                              version=(chart or {}).get('version', ''), import_scope=imported_scope)
     try:
         manual_manager.close_scope(record['scope'])
     except Exception:
@@ -977,6 +988,10 @@ def _run_verification(record, cookies=None, proxy=''):
             if session:
                 with _ranking_verification_lock:
                     record['session_id'] = session.get('id') or record['session_id']
+                    record['phase'] = session.get('phase') or record.get('phase') or 'opening'
+                    record['viewable'] = bool(session.get('viewable'))
+                    record['needs_interaction'] = bool(session.get('needs_interaction'))
+                    record['terminal_reason'] = str(session.get('terminal_reason') or '')
                     if record['state'] == 'starting':
                         record['state'] = 'waiting'
             try:

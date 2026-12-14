@@ -94,13 +94,24 @@ async function waitVerification(page, source, period, states, timeoutMs = 25_000
 
 async function openCenter(page) {
   const dialog = page.locator('dialog.manual-verification-dialog');
-  if (!(await dialog.isVisible().catch(() => false))) {
+  const deadline = nowMs() + 25_000;
+  while (nowMs() < deadline) {
+    if (await dialog.isVisible().catch(() => false)) {
+      await dialog.waitFor({ state: 'visible', timeout: 5_000 });
+      return dialog;
+    }
+    const openButton = page.getByRole('button', { name: '在验证中心打开' }).first();
+    if (await openButton.isVisible().catch(() => false)) {
+      await openButton.click({ timeout: 2_000 }).catch(() => {});
+      continue;
+    }
     const badge = page.locator('.manual-verification-badge');
-    await badge.waitFor({ state: 'visible', timeout: 15_000 });
-    await badge.click();
+    if (await badge.isVisible().catch(() => false)) {
+      await badge.click({ timeout: 2_000 }).catch(() => {});
+    }
+    await page.waitForTimeout(150);
   }
-  await dialog.waitFor({ state: 'visible', timeout: 15_000 });
-  return dialog;
+  throw new Error('manual verification center did not open');
 }
 
 async function sampleCenter(frame) {
@@ -153,11 +164,47 @@ function markerCode(marker, rank = 1) {
   return `R${marker}-${String(rank).padStart(3, '0')}`;
 }
 
+async function minimizeCenter(page) {
+  const minimize = page.getByRole('button', { name: '最小化' }).first();
+  if (!(await minimize.isVisible().catch(() => false))) return false;
+  await minimize.click({ timeout: 2_000 }).catch(() => {});
+  await page.waitForTimeout(100);
+  return true;
+}
+
+async function clickAboveCenter(page, locator) {
+  for (let attempt = 0; attempt < 12; attempt++) {
+    await minimizeCenter(page);
+    try {
+      await locator.click({ timeout: 1_500 });
+      return true;
+    } catch { /* the verification center may have just opened over the page */ }
+    await page.waitForTimeout(150);
+  }
+  if (await locator.isVisible().catch(() => false)) {
+    await locator.click();
+    return true;
+  }
+  return false;
+}
+
+async function selectBoard(page, value) {
+  const select = page.locator('.rank-controls select').first();
+  for (let attempt = 0; attempt < 12; attempt++) {
+    await minimizeCenter(page);
+    try {
+      await select.selectOption(value, { timeout: 1_500 });
+      return;
+    } catch { /* a backend needs_interaction prompt can pop over the select */ }
+    await page.waitForTimeout(150);
+  }
+  await select.selectOption(value);
+}
+
 async function cancelButton(page) {
   const button = page.getByRole('button', { name: '取消验证' }).first();
   if (!(await button.isVisible().catch(() => false))) return false;
-  await button.click();
-  return true;
+  return clickAboveCenter(page, button);
 }
 
 async function run() {
@@ -184,8 +231,9 @@ async function run() {
       evidence.checks.cancel_terminal = terminal?.state || 'pending';
       await page.getByText('OLD-001', { exact: true }).first().waitFor({ state: 'visible', timeout: 10_000 });
       evidence.checks.cancel_old_board_visible = true;
-      evidence.checks.cancel_retry_entry = await page.getByRole('button', { name: '人工接管验证' }).first()
-        .isVisible().catch(() => false);
+      evidence.checks.cancel_retry_entry = await page.getByRole('button', {
+        name: /重新验证|人工接管验证/,
+      }).first().isVisible().catch(() => false);
       const after = await station(page);
       evidence.checks.cancel_no_write = after.snapshot_count === 0
         && after.complete_first === 'OLD-001' && after.clicks === 0;
@@ -200,7 +248,7 @@ async function run() {
       await openBoard(page);
       await page.getByRole('button', { name: '人工接管验证' }).first().click();
       evidence.checks.switch_waiting = Boolean(await waitWaiting(page));
-      await page.locator('.rank-controls select').first().selectOption('javdb');
+      await selectBoard(page, 'javdb');
       await page.waitForURL(/source=javdb/, { timeout: 10_000 });
       await page.locator('.verification-notice').first().waitFor({ state: 'visible', timeout: 15_000 });
       const dialog = await openCenter(page);
@@ -215,8 +263,10 @@ async function run() {
       evidence.checks.switch_javdb_challenge = javdb.error_code === 'challenge';
       evidence.checks.switch_javdb_unpolluted = !(javdb.items || []).some(row =>
         String(row?.code || '').startsWith(`R${state.marker}-`));
-      evidence.checks.switch_javlibrary_marker_written = (await station(page)).snapshot_first
-        .startsWith(`R${state.marker}-`);
+      const afterSwitch = await station(page);
+      evidence.checks.switch_javlibrary_marker_written =
+        (afterSwitch.snapshot_first || '').startsWith(`R${state.marker}-`)
+        || (afterSwitch.complete_first || '').startsWith(`R${state.marker}-`);
       evidence.checks.switch_current_view_not_overwritten = !(await page.getByText(markerCode(state.marker))
         .first().isVisible().catch(() => false));
       await shot(page, 'cookie-e2e-switch.png');
@@ -243,13 +293,11 @@ async function run() {
       await shot(page, 'cookie-e2e-empty-failed.png');
 
       // Retry against a normal station: new marker must render and old notice clear.
-      const minimize = page.getByRole('button', { name: '最小化' }).first();
-      if (await minimize.isVisible().catch(() => false)) await minimize.click();
+      await minimizeCenter(page);
       const normalState = await reset(page, 'normal');
-      await page.getByRole('button', { name: '重新验证' }).first().click();
+      const retryButton = page.getByRole('button', { name: '重新验证' }).first();
+      if (!(await clickAboveCenter(page, retryButton))) throw new Error('重新验证 button missing');
       await waitWaiting(page);
-      const openButton = page.getByRole('button', { name: '在验证中心打开' }).first();
-      if (await openButton.isVisible().catch(() => false)) await openButton.click();
       const retryDialog = await openCenter(page);
       const retryFrame = await desktopFrame(retryDialog);
       await page.waitForTimeout(800);

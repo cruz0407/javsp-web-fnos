@@ -293,6 +293,7 @@ class VerificationApiTest(unittest.TestCase):
         self.assertEqual(status['state'], 'done')
         self.assertEqual(status['operation_id'], request_id)
         self.assertEqual(status['session_id'], 'session-1')
+        self.assertEqual(status['import_scope'], 'full')
         self.assertIn(self.manager.scope, self.manager.closed)
         chart = self.client.get('/api/discovery/rankings',
                                 params={'source': 'javdb', 'period': 'weekly'}).json()
@@ -449,6 +450,7 @@ class PagedVerificationTest(unittest.TestCase):
         status = self.wait_state(request_id, ('done', 'failed', 'partial'))
         self.assertEqual(status['state'], 'done')
         self.assertEqual(status['error_code'], '')
+        self.assertEqual(status['import_scope'], 'full')
         version = status['version']
         self.assertTrue(version)
         self.assertEqual([item[0] for item in manager.starts], [1, 2, 3])
@@ -460,6 +462,7 @@ class PagedVerificationTest(unittest.TestCase):
         self.assertEqual(chart['items'][-1]['code'], 'NEW-125')
         self.assertTrue(chart['is_complete'])
         self.assertEqual(chart['import_origin'], 'verification')
+        self.assertEqual(chart['import_scope'], 'full')
         self.assertEqual(chart['operation_id'], status['operation_id'])
         self.assertEqual(chart['version'], version)
         snapshots = self.client.get('/api/discovery/rankings/first-page',
@@ -476,6 +479,7 @@ class PagedVerificationTest(unittest.TestCase):
         status = self.wait_state(request_id, ('done', 'failed'))
         self.assertEqual(status['state'], 'done')
         self.assertEqual(status['error_code'], 'partial')
+        self.assertEqual(status['import_scope'], 'first_page')
         self.assertIn(manager.scope, manager.closed)
         snapshots = self.client.get('/api/discovery/rankings/first-page',
                                     params={'source': 'javlibrary_top', 'period': 'monthly'}).json()
