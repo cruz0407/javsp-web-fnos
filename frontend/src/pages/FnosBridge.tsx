@@ -10,6 +10,8 @@ import { DatabasePanel } from '../features/fnos/Database';
 import { blockingIssues, bridgeCanRun, bridgeState, bridgeTime, fnosTabs, runKey, settingsDraft, settingsPayload } from '../features/fnos/model';
 import type { BridgeIssue, BridgeSettings, BridgeStatus, FnosTab, SettingsDraft } from '../features/fnos/model';
 import { BridgeSettingsForm } from '../features/fnos/SettingsForm';
+import { ThumbAudit } from '../features/fnos/ThumbAudit';
+import type { BridgeWithThumbAudit } from '../features/fnos/thumb-audit';
 import {
   adoptRound, pendingRound, roundCountsText, roundImageText, roundImageWarning, roundLogs, roundName, roundOf, statusText,
 } from '../features/fnos/status';
@@ -115,7 +117,7 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
   const settingsRef = useRef<HTMLDivElement>(null);
   const launchLock = useRef(false);
   const runBefore = useRef<string | undefined>(undefined);
-  const status = useApi<BridgeStatus>(bridgeStatusPath, data => data?.syncing || data?.auto_sync_pending || data?.resume_pending || launching ? 1000 : 10000);
+  const status = useApi<BridgeWithThumbAudit>(bridgeStatusPath, data => data?.syncing || data?.auto_sync_pending || data?.resume_pending || launching ? 1000 : 10000);
   const data = status.data;
   const latestKey = runKey(data?.last_run);
   useEffect(() => {
@@ -142,7 +144,7 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
     mutationFn: saveBridgeSettings,
     onSuccess: async saved => {
       await client.cancelQueries({ queryKey: [bridgeStatusPath] });
-      client.setQueryData<BridgeStatus>([bridgeStatusPath], old => old && {
+      client.setQueryData<BridgeWithThumbAudit>([bridgeStatusPath], old => old && {
         ...old, settings: saved.settings, preflight: saved.preflight, enabled: saved.settings.enabled,
       });
       setDraft(undefined);
@@ -265,6 +267,8 @@ export default function FnosBridge({ canManage = false }: { canManage?: boolean 
         <Button onClick={() => void refreshStatus()}>重试</Button></p>}
       {data && <StatusSummary data={data} fetching={status.isFetching} refresh={() => void refreshStatus()} onSettings={showSettings} />}
       {data && <CurrentProgress data={data} round={round} canRetry={ready}
+        onRetry={() => setConfirm({ kind: 'run', mode: 'incremental', dryRun: false })} />}
+      {data && <ThumbAudit data={data} round={round} busy={synchronizing} canRetry={ready}
         onRetry={() => setConfirm({ kind: 'run', mode: 'incremental', dryRun: false })} />}
       {data && <BridgeResults latest={data.last_run} zone={data.next_run_tz} busy={synchronizing} canRetry={ready}
         diagnosticsRequested={diagnosticsRequested} onRetry={() => setConfirm({ kind: 'run', mode: 'incremental', dryRun: false })} onSettings={showSettings} />}
