@@ -388,7 +388,8 @@ async function main() {
     // 3. Refresh recovery: a waiting session is found again and reconnects.
     {
       const taskId = await copyTask(page, 'SHKD-916');
-      const waiting = await waitSession(page, row => row.scope === taskId, 'refresh source waits');
+      const waiting = await waitSession(page, row => row.scope === taskId && row.phase === 'waiting',
+        'refresh source waits');
       await openCenter(page);
       await openTaskDesktop(page, page.locator('dialog.manual-verification-dialog'), taskId);
       await waitFor(async () => (await state(page)).desktop === waiting.id, 'desktop connects before reload');
@@ -409,7 +410,8 @@ async function main() {
     // 4. A second source is not blocked while the first waits for the operator.
     {
       const waitingId = await copyTask(page, 'SHKD-916', 'challengefix', 120);
-      await waitSession(page, row => row.scope === waitingId, 'first source is waiting');
+      await waitSession(page, row => row.scope === waitingId && row.phase === 'waiting',
+        'first source is waiting');
       const plainId = await copyTask(page, 'ABCD-123', 'plainfix');
       const plain = await waitTerminal(page, plainId, 45_000);
       assert.equal(plain.status, 'succeeded', 'the second source finishes without a browser');
@@ -481,7 +483,8 @@ async function main() {
     // 6. Wrong-film source never writes; skipping one source ends only that wait.
     {
       const wrongId = await copyTask(page, 'SHKD-916', 'wrongfix');
-      await waitSession(page, row => row.scope === wrongId, 'wrong source waits');
+      await waitSession(page, row => row.scope === wrongId && row.phase === 'waiting',
+        'wrong source waits');
       const dialog = await openCenter(page);
       const frame = await openTaskDesktop(page, dialog, wrongId);
       await solveUntil(page, frame, async () => {
@@ -495,7 +498,8 @@ async function main() {
       // ABCD-123 already got a plot from the concurrent second source; cancel
       // and timeout need a code whose NFO must stay plotless.
       const cancelId = await copyTask(page, 'EFGH-321', 'challengefix');
-      await waitSession(page, item => item.scope === cancelId, 'cancel source waits');
+      await waitSession(page, item => item.scope === cancelId && item.phase === 'waiting',
+        'cancel source waits');
       const cancelDialog = await openCenter(page);
       const cancelRow = rowFor(cancelDialog, cancelId);
       await cancelRow.waitFor({ timeout: 45_000 });
@@ -512,7 +516,8 @@ async function main() {
     // 7. Timeout: the wait expires, the task fails and the NFO keeps no plot.
     {
       const timeoutId = await copyTask(page, 'IJKL-654', 'challengefix');
-      await waitSession(page, row => row.scope === timeoutId, 'timeout source waits');
+      await waitSession(page, row => row.scope === timeoutId && row.phase === 'waiting',
+        'timeout source waits');
       const expired = await waitTerminal(page, timeoutId, 90_000);
       assert.equal(expired.status, 'failed', 'a timeout is a failure, never a success');
       assert.doesNotMatch((await state(page)).nfo['IJKL-654'] || '', /隔离验收简介/);
@@ -555,7 +560,8 @@ async function main() {
       await session(mobile);
       await openApp(mobile);
       const taskId = await copyTask(mobile, 'SHKD-916');
-      await waitSession(mobile, row => row.scope === taskId, 'mobile source waits');
+      await waitSession(mobile, row => row.scope === taskId && row.phase === 'waiting',
+        'mobile source waits');
       const dialog = await openCenter(mobile);
       const box = await dialog.boundingBox();
       assert.ok(box.width >= 380, 'mobile dialog uses the full width');
