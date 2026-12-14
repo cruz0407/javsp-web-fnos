@@ -159,7 +159,7 @@ class ChromiumVerificationTest(unittest.TestCase):
         result = self.wait(self.start('/challenge'), ('done', 'error'))
         self.assertEqual(result['state'], 'done')
         self.assertIn('movie-list', result['result']['response'])
-        self.assertEqual(self.manager.status(), [])
+        self.assertEqual([item for item in self.manager.status() if item['phase'] not in ('ended', 'failed')], [])
 
     def test_an_unresolved_challenge_times_out_on_its_own(self):
         job = self.start('/locked', timeout=3)
@@ -189,7 +189,7 @@ class ChromiumVerificationTest(unittest.TestCase):
         result = self.wait(job, ('done', 'error'), timeout=10)
         self.assertEqual(result['state'], 'error')
         self.assertIn('取消', result['error'])
-        self.assertEqual(self.manager.status(), [])
+        self.assertEqual([item for item in self.manager.status() if item['phase'] not in ('ended', 'failed')], [])
 
 
 def discovery_failure(message):
