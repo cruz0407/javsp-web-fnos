@@ -57,6 +57,12 @@
 - 截图（`docs/superpowers/reports/2026-12-15-170/shots/`）：
   `desktop-unavailable.png`、`desktop-refreshed.png`、`desktop-running.png`、`desktop-new-round.png`、`desktop-normal.png`、`desktop-failure.png`、`desktop-categories.png`、`desktop-unavailable-round.png`、`desktop-privacy.png`，以及同名 `mobile-*.png`。
 
+## 候选补验更新（2026-12-15）
+
+- 后端按 SSH 只读核实的真实缓存后缀补齐：`poster-<guid>[-vN].webp.400.0.-1` 只匹配当前 `posters` rel 的 400px 缓存；旧固定名/旧版本缓存只记历史残留，当前 v1 无缓存时为 `unverified/待生成`，不会误刷新或连续换版。刷新结果显式区分 `address_changed`（已换版地址）与 `display_verified`（已读取新图验证）。
+- `frontend/src/features/fnos/thumb-audit.ts` 增加可选字段 `address_changed`/`display_verified`：当本轮结果提供 `display_verified` 且 `display_verified < refreshed` 时，状态为「地址已更换，展示图待验证」（`success=false`、可重试），不再把只换 URL 当作展示图验证成功；未提供该字段的旧夹具/旧记录行为保持兼容。
+- `frontend/tests/thumb-audit.test.ts` 新增 1 项（共 170 项前端单测）：只换地址且 `display_verified=0` 时不得报成功。
+
 ## 未验与边界
 
 - 未与 A/B/E 合并后的真实后端联调：本分支没有 B 的 `audit.py`，浏览器夹具按 `bcfd727e` 的字段契约提供真实 HTTP 响应；真实 `run_once` 巡检结果经 `/api/fnos-bridge/status` 的端到端链路待 E 合并后验证。

@@ -12,6 +12,10 @@ export type ThumbAuditItem = {
   source?: string;
   target?: string;
   manual?: boolean;
+  address_changed?: boolean;
+  display_verified?: boolean;
+  display_status?: string;
+  display_reason?: string;
   display?: { path?: string; status?: string; reason?: string }[];
 };
 
@@ -33,6 +37,8 @@ export type ThumbAuditResult = {
   detected?: number;
   planned?: number;
   refreshed?: number;
+  address_changed?: number;
+  display_verified?: number;
   failed?: number;
   unverified?: number;
   protected?: number;
@@ -250,6 +256,16 @@ function resultState(result: ThumbAuditResult, counts: ThumbAuditCounts, undetec
       return {
         label: '试运行巡检', tone: 'warning',
         headline: `试运行发现 ${counts.detected} 张确认旧图（未刷新）。`, success: false, canRetry: false,
+      };
+    }
+    const pendingDisplay = typeof result.display_verified === 'number'
+      && counts.refreshed > 0 && result.display_verified < counts.refreshed;
+    if (pendingDisplay) {
+      const changed = Number.isFinite(result.address_changed) ? Number(result.address_changed) : counts.refreshed;
+      return {
+        label: '地址已更换，展示图待验证', tone: 'warning',
+        headline: `已更换 ${changed} 张确认旧图的图片地址，新 400px 展示图尚未读取验证（待生成/未验证）；再次同步会检测新缓存。`,
+        success: false, canRetry: true,
       };
     }
     if (counts.unverified > 0) {

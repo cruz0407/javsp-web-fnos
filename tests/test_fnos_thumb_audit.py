@@ -21,7 +21,7 @@ from unittest.mock import patch
 from PIL import Image, ImageDraw
 
 from javsp_web import storage
-from javsp_web.fnos_bridge import audit, config as bridge_config, refresh
+from javsp_web.fnos_bridge import audit, config as bridge_config, pins, refresh
 from javsp_web.fnos_bridge import state as sync_state
 from javsp_web.fnos_bridge.runner import run_once
 from tests.test_fnos_bridge import NFO, create_db
@@ -145,6 +145,30 @@ class Fixture(unittest.TestCase):
     def target_pixels(self, relative):
         with Image.open(self.target(relative)) as image:
             return image.convert("RGB").getpixel((350, 100))
+
+    def write_real_cache(self, image, relative, width=400, quality=80):
+        basename = os.path.basename(relative)
+        directory = self.cache / os.path.dirname(relative).lstrip("/")
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / ("%s.%d.0.-1" % (basename, width))
+        image.save(path, "WEBP", quality=quality)
+        return path
+
+    def write_real_stale_cache(self, relative):
+        return self.write_real_cache(
+            make_picture((30, 200, 30), size=(400, 520)), relative)
+
+    def write_real_fresh_cache(self, relative):
+        image = Image.open(self.source).convert("RGB")
+        return self.write_real_cache(image, relative)
+
+    def snapshot(self, *paths):
+        values = {}
+        for path in paths:
+            path = Path(path)
+            stat = path.stat()
+            values[str(path)] = (stat.st_mtime_ns, path.read_bytes())
+        return values
 
 
 class StaleDisplayTests(Fixture):
@@ -693,6 +717,232 @@ class SafetyAndFailureTests(Fixture):
         self.assertEqual(self.poster(FILM_GUID), "/custom/manual-poster.webp")
         self.assertTrue(external_display.is_file())
         self.assertNotEqual(current, "/custom/manual-poster.webp")
+
+
+class RealCacheNamingTests(Fixture):
+    def test_old_fixed_cache_only_is_unverified_with_zero_writes(self):
+        self.baseline()
+        current = self.poster()
+        self.assertEqual(pins.version_of(FILM_GUID, "poster", current), 1)
+        fixed = self.write_real_stale_cache(pins.relative(FILM_GUID, "poster", 0))
+        # Other widths are not 400px display candidates.
+        other_width = self.write_real_cache(
+            make_picture((30, 200, 30)), current, width=540)
+        target = self.target(current)
+        before_files = self.versioned_poster_files()
+        before = self.snapshot(fixed, other_width, target)
+        update_time = self.update_time()
+
+        result = audit.run(self.settings, self.logs.append, scope="full")
+
+        self.assertEqual(result["checked"], 1)
+        self.assertEqual(result["fresh"], 0)
+        self.assertEqual(result["detected"], 0)
+        self.assertEqual(result["refreshed"], 0)
+        self.assertEqual(result["failed"], 0)
+        self.assertEqual(result["unverified"], 1)
+        self.assertEqual(result["address_changed"], 0)
+        self.assertEqual(result["display_verified"], 0)
+        item = result["items"][0]
+        self.assertEqual(item["status"], "unverified")
+        self.assertIn("当前 rel", item["reason"])
+        self.assertIn("400px", item["reason"])
+        self.assertIn("待生成", item["reason"])
+        self.assertEqual(item["display"], [])
+        self.assertEqual(len(item["legacy_display"]), 1)
+        self.assertIn("poster-%s.webp.400.0.-1" % FILM_GUID, item["legacy_display"][0])
+        self.assertEqual(self.poster(), current)
+        self.assertEqual(self.update_time(), update_time)
+        self.assertEqual(self.versioned_poster_files(), before_files)
+        self.assertEqual(self.snapshot(fixed, other_width, target), before)
+
+    def test_old_fixed_and_correct_current_v1_coexist_is_fresh_without_refresh(self):
+        self.baseline()
+        current = self.poster()
+        fixed = self.write_real_stale_cache(pins.relative(FILM_GUID, "poster", 0))
+        fresh = self.write_real_fresh_cache(current)
+        fanart = self.write_real_cache(
+            make_picture((30, 200, 30)), pins.relative(FILM_GUID, "fanart", 0))
+        target = self.target(current)
+        before_files = self.versioned_poster_files()
+        before = self.snapshot(fixed, fresh, fanart, target)
+        update_time = self.update_time()
+
+        result = audit.run(self.settings, self.logs.append, scope="full")
+
+        self.assertEqual(result["detected"], 0)
+        self.assertEqual(result["refreshed"], 0)
+        self.assertEqual(result["unverified"], 0)
+        self.assertEqual(result["fresh"], 1)
+        self.assertEqual(result["display_verified"], 1)
+        self.assertEqual(result["address_changed"], 0)
+        item = result["items"][0]
+        self.assertEqual(item["status"], "fresh")
+        self.assertTrue(item["display_verified"])
+        self.assertEqual(
+            [entry["path"] for entry in item["display"]],
+            [fresh.relative_to(self.cache).as_posix()],
+            "只比对当前 v1 的真实缓存，旧固定名与 fanart 不能参与判定",
+        )
+        self.assertEqual(len(item["legacy_display"]), 1)
+        self.assertEqual(self.poster(), current)
+        self.assertEqual(self.update_time(), update_time)
+        self.assertEqual(self.versioned_poster_files(), before_files)
+        self.assertEqual(self.snapshot(fixed, fresh, fanart, target), before)
+
+    def test_v1_stale_refreshes_to_v2_retains_old_cache_and_never_versions_again(self):
+        self.baseline()
+        v1 = self.poster()
+        v1_cache = self.write_real_stale_cache(v1)
+        cache_before = self.snapshot(v1_cache)
+
+        with patch.object(refresh.os, "remove", side_effect=PermissionError("read-only cache")):
+            first = audit.run(self.settings, self.logs.append, scope="full")
+
+        self.assertEqual(first["detected"], 1)
+        self.assertEqual(first["refreshed"], 1)
+        self.assertEqual(first["failed"], 0)
+        self.assertEqual(first["unverified"], 0)
+        self.assertEqual(first["address_changed"], 1)
+        self.assertEqual(first["display_verified"], 0)
+        item = first["items"][0]
+        self.assertEqual(item["status"], "refreshed")
+        self.assertTrue(item["address_changed"])
+        self.assertFalse(item["display_verified"])
+        self.assertEqual(item["display_status"], "unverified")
+        self.assertIn("待生成", item["display_reason"])
+        self.assertTrue(item["refresh"]["url_changed"])
+        self.assertTrue(item["refresh"]["address_changed"])
+        self.assertFalse(item["refresh"]["display_verified"])
+        v2 = self.poster()
+        self.assertNotEqual(v2, v1)
+        self.assertEqual(pins.version_of(FILM_GUID, "poster", v2), 2)
+        self.assertTrue(self.target(v2).is_file())
+        self.assertEqual(self.snapshot(v1_cache), cache_before, "只读/保留的旧缓存不能被删")
+        version_files = self.versioned_poster_files()
+
+        for _ in range(2):
+            again = audit.run(self.settings, self.logs.append, scope="full")
+            self.assertEqual(again["detected"], 0)
+            self.assertEqual(again["refreshed"], 0)
+            self.assertEqual(again["fresh"], 0)
+            self.assertEqual(again["unverified"], 1)
+            self.assertEqual(again["address_changed"], 0)
+            self.assertEqual(again["display_verified"], 0)
+            detail = again["items"][0]
+            self.assertEqual(detail["status"], "unverified")
+            self.assertFalse(detail["display_verified"])
+            self.assertEqual(detail["display_status"], "unverified")
+            self.assertIn("当前 rel", detail["reason"])
+            self.assertIn("待生成", detail["reason"])
+            self.assertIn(v1_cache.name, detail["legacy_display"][0])
+            self.assertEqual(self.poster(), v2, "旧 v1 缓存残留不能继续推动换版")
+            self.assertEqual(self.versioned_poster_files(), version_files)
+            self.assertEqual(self.snapshot(v1_cache), cache_before)
+
+        # fnOS 随后生成新版本缓存：读取验证后才算 display_verified，仍不换版。
+        v2_cache = self.write_real_fresh_cache(v2)
+        verified = audit.run(self.settings, self.logs.append, scope="full")
+        self.assertEqual(verified["detected"], 0)
+        self.assertEqual(verified["refreshed"], 0)
+        self.assertEqual(verified["fresh"], 1)
+        self.assertEqual(verified["display_verified"], 1)
+        self.assertEqual(verified["address_changed"], 0)
+        self.assertEqual(verified["unverified"], 0)
+        self.assertEqual(self.poster(), v2)
+        self.assertEqual(verified["items"][0]["display"][0]["path"],
+                         v2_cache.relative_to(self.cache).as_posix())
+
+    def test_real_suffix_read_failure_is_unverified_with_zero_writes(self):
+        self.baseline()
+        current = self.poster()
+        cache = self.write_real_stale_cache(current)
+        before = self.snapshot(cache, self.target(current))
+        update_time = self.update_time()
+        original_open = Image.open
+
+        def guarded_open(path, *args, **kwargs):
+            if Path(path) == cache:
+                raise PermissionError("permission denied")
+            return original_open(path, *args, **kwargs)
+
+        with patch.object(audit.Image, "open", side_effect=guarded_open):
+            result = audit.run(self.settings, self.logs.append, scope="full")
+
+        self.assertEqual(result["detected"], 0)
+        self.assertEqual(result["refreshed"], 0)
+        self.assertEqual(result["unverified"], 1)
+        self.assertEqual(result["address_changed"], 0)
+        self.assertEqual(result["display_verified"], 0)
+        self.assertEqual(result["items"][0]["display"][0]["status"], "unreadable")
+        self.assertIn("无法检测", result["items"][0]["reason"])
+        self.assertEqual(self.poster(), current)
+        self.assertEqual(self.update_time(), update_time)
+        self.assertEqual(self.snapshot(cache, self.target(current)), before)
+
+    def test_real_suffix_same_guid_other_shard_and_other_guid_are_isolated(self):
+        self.baseline()
+        current = self.poster()
+        stale = self.write_real_stale_cache(current)
+        other_shard_fixed = self.write_real_stale_cache(
+            "/zz/yy/poster-%s.webp" % FILM_GUID)
+        other_cache = self.write_real_stale_cache(pins.relative(OTHER_GUID, "poster", 1))
+        other_before = self.snapshot(other_shard_fixed, other_cache)
+
+        with patch.object(refresh.os, "remove", side_effect=PermissionError("read-only cache")):
+            result = audit.run(self.settings, self.logs.append, scope="full")
+
+        self.assertEqual(result["checked"], 1, "不同 GUID 的缓存不能变成额外巡检对象")
+        self.assertEqual(result["detected"], 1)
+        self.assertEqual(result["refreshed"], 1)
+        self.assertEqual(result["address_changed"], 1)
+        item = result["items"][0]
+        self.assertEqual(
+            [entry["path"] for entry in item["display"]],
+            [stale.relative_to(self.cache).as_posix()],
+            "同 GUID 其它分片的旧固定名不能参与当前 rel 判定",
+        )
+        self.assertEqual(len(item["legacy_display"]), 1)
+        self.assertIn("zz/yy/", item["legacy_display"][0])
+        self.assertEqual(pins.version_of(FILM_GUID, "poster", self.poster()), 2)
+        self.assertEqual(self.snapshot(other_shard_fixed, other_cache), other_before,
+                         "不同 GUID 与同 GUID 其它缓存都不能被本片刷新改动")
+
+    def test_real_suffix_concurrent_audits_generate_only_one_new_version(self):
+        self.baseline()
+        before = self.poster()
+        self.write_real_stale_cache(before)
+        barrier = threading.Barrier(2)
+        results: list[dict] = []
+        errors: list[BaseException] = []
+        original = refresh._encode_webp
+
+        def slow_encode(*args, **kwargs):
+            time.sleep(0.15)
+            return original(*args, **kwargs)
+
+        def worker():
+            try:
+                barrier.wait(5)
+                results.append(audit.run(self.settings, self.logs.append, scope="full"))
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        with patch.object(refresh, "_encode_webp", side_effect=slow_encode):
+            threads = [threading.Thread(target=worker) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(20)
+
+        self.assertEqual(errors, [])
+        self.assertEqual(sum(item["refreshed"] for item in results), 1)
+        self.assertEqual(sum(item["detected"] for item in results), 1)
+        self.assertEqual(sum(item["address_changed"] for item in results), 1)
+        self.assertEqual(sum(item["display_verified"] for item in results), 0)
+        self.assertNotEqual(self.poster(), before)
+        self.assertEqual(pins.version_of(FILM_GUID, "poster", self.poster()), 2)
+        self.assertEqual(len(self.versioned_poster_files()), 1)
 
 
 class RotationAndBudgetTests(Fixture):

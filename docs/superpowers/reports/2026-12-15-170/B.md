@@ -148,7 +148,30 @@
 - **只读缓存挂载的边界**：只读挂载下巡检仍可读取并检测旧图，定向刷新通过版本化路径成功且不声称删除缓存；但旧缓存文件无法删除。若旧缓存文件名仍包含同一 guid 并在后续轮次被当作当前缓存命中，可能再次判定旧图；正式挂载需按运维策略提供可读写缓存目录或在只读场景接受旧缓存残留提示。
 - **并发跳过检测**：进程内按影片锁前快照的引用变化与缓存文件存在性显式判定，同时保留 `concurrent_skip` 计数与 item 标记；跨进程同时修改的极端时序仍由 SQLite 事务保证一致，未做跨进程并发跳过压测。
 
-## 七、回退
+## 七、候选补验：真实缓存命名与版本链（2026-12-15）
+
+依据 SSH 只读核实的生产缓存布局（`/vol2/trim.media/cache/img`）：
+- `poster-<guid>.webp.400.0.-1` 171 个、`poster-<guid>-v1.webp.400.0.-1` 88 个，poster 400px 共 262 个；fanart 也有固定名/v1 同类后缀。
+- 旧 `_scan_cache` 按最后一个扩展名过滤，会把 `.webp.400.0.-1` 误判为非图片；且按 guid 子串匹配会把旧固定名、其它版本甚至同 guid fanart 都当作当前展示图候选。
+
+最小修（`javsp_web/fnos_bridge/audit.py`）：
+1. **真实后缀识别**：`_DISPLAY_NAME` 解析 `<basename>.<ext>.<width>.<...>`，识别 `.webp.400.0.-1` 并只保留 width=400（跳过 `.540`/`.1440` 等非 400 缓存），同时兼容既有 `thumb-<guid>-400.webp` 普通扩展名夹具。
+2. **当前 rel 精确匹配**：真实结构化缓存必须 `stem == basename(current posters rel)`；旧固定名、旧 `-vN` 缓存、fanart/act 均不参与当前展示图判定，旧结构化缓存记录到 `item.legacy_display`。当前 rel 无缓存时返回 `unverified`（原因含「当前 rel」「400px」「待生成/未验证」，并注明历史残留数量），零写库/零删缓存。
+3. **区分 address_changed 与 display_verified**：结果新增 `address_changed`/`display_verified` 计数，item/refresh 明细新增 `address_changed`/`display_verified`/`display_status`/`display_reason`。确认旧图刷新只代表地址已换（`address_changed=true`，`display_verified=false`，`display_status=unverified`，说明待生成/未验证）；后续轮次若只有旧缓存残留而当前 rel 无缓存，仍为 `unverified`，不会继续升版；只有读到当前 rel 的 400px 缓存且内容一致才计 `fresh` 并 `display_verified=1`。
+
+补验覆盖矩阵（`tests/test_fnos_thumb_audit.py`，21 项基础上新增 6 项 → 27 项）：
+
+| 要求 | 用例 |
+| --- | --- |
+| 只有旧固定名、当前 v1 无缓存 → unverified、零写 | `RealCacheNamingTests.test_old_fixed_cache_only_is_unverified_with_zero_writes` |
+| 旧固定名与正确 v1 共存 → 不刷新 | `RealCacheNamingTests.test_old_fixed_and_correct_current_v1_coexist_is_fresh_without_refresh` |
+| v1 确认旧图 → 升 v2、保留旧缓存；再跑两次不换版；未读新图前区分 address_changed/display_verified | `RealCacheNamingTests.test_v1_stale_refreshes_to_v2_retains_old_cache_and_never_versions_again` |
+| 真实后缀 `.webp.400.0.-1` 识别（非仅 `-v1.webp`） | 上述全部真实命名夹具；`_scan_cache` 识别旧固定名与 v1 两种后缀并跳过非 400 宽度 |
+| 真实命名读失败 | `RealCacheNamingTests.test_real_suffix_read_failure_is_unverified_with_zero_writes` |
+| 同 GUID/不同 GUID 隔离 | `RealCacheNamingTests.test_real_suffix_same_guid_other_shard_and_other_guid_are_isolated` |
+| 并发生成只升一次版本 | `RealCacheNamingTests.test_real_suffix_concurrent_audits_generate_only_one_new_version` |
+
+## 八、回退
 
 - 生产无改动。回退收口修复 `4a8f098b700138dc8626f2d4a9493e72484653dd` 可仅撤销计数语义/并发字段改动；完整回退实现提交 `bcfd727e8316a652aaa06afb564394d2973e1eea` 与测试提交 `649d1465187d417d0c85b7426e9853db78cca507` 即可恢复原同步行为；无数据库 schema 迁移。
 - 预留状态文件 `data/fnos_thumb_audit.json`（轮巡游标/失败重试计数）可直接删除，不影响源图、目标 WebP 与版本注册表。

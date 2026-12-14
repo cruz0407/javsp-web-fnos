@@ -39,20 +39,38 @@ B、C 均直接基于基线 `bc9cce4e`，两次 `--no-ff` 合并无冲突；#166
 - 整合：`javsp_web/fnos_bridge_api.py`、`README.md`、`docs/superpowers/reports/2026-12-15-170/A.md`、
   `frontend/src/features/fnos/thumb-audit.ts`（类型）、`tests/test_fnos_bridge_api.py`（接线断言）、
   `tests/next_fnos_thumb_audit_browser.cjs`、`tests/next_fnos_thumb_audit_fixture.py`、本文件
+- 候选补验：`javsp_web/fnos_bridge/audit.py`（真实缓存命名 + 当前 rel 精确匹配 + `address_changed`/`display_verified`）、
+  `tests/test_fnos_thumb_audit.py`（+6 项真实命名/隔离/并发/读失败）、
+  `frontend/src/features/fnos/thumb-audit.ts`、`frontend/tests/thumb-audit.test.ts`、根 `README.md`、
+  `B.md`、`C.md`、本文件
 
 ## 三、验证（本机实际执行）
 
 | 命令 | 结果 |
 | --- | --- |
-| `python -m unittest tests.test_fnos_thumb_audit -v` | **21 项通过**（B 巡检/定向刷新/并发/失败限次/性能） |
+| `python -m unittest tests.test_fnos_thumb_audit -v` | **27 项通过**（原 21 项 + 6 项真实缓存命名/隔离/并发/读失败/版本链） |
 | `python -m unittest tests.test_fnos_bridge tests.test_fnos_bridge_api tests.test_fnos_incremental tests.test_fnos_poster_refresh tests.test_fnos_poster_force_refresh tests.test_poster_display_166b tests.test_fnos_writes_164b tests.test_fnos_path_io tests.test_fnos_automation -q` | **158 项通过**（#166 版本/强刷与飞牛同步回归） |
 | `npm --prefix frontend run typecheck` | 通过 |
-| `npm --prefix frontend test` | **169 项通过**（含 9 项缩略图巡检） |
+| `npm --prefix frontend test` | **170 项通过**（含 10 项缩略图巡检，新增只换地址不得报成功断言） |
 | `npm --prefix frontend run build` | 通过（`FnosBridge-*.js` 47.05 kB / gzip 14.90 kB；`app.js` 352.18 kB / gzip 113.38 kB） |
 | `PYTHON=python node tests/next_fnos_thumb_audit_browser.cjs` | 1440×900、390×844 通过（不可检测/旧图/正常压缩/分类/失败重试/进行中防重/二次无变化/隐私/键盘/无新轮询） |
 | `PYTHON=python node tests/next_fnos_scrape_browser.cjs` | 桌面/手机回归通过（空状态、未登录、失败重试、进行中、双确认单 POST、本轮计数） |
 
 ### 要求 → 用例对照
+
+候选补验专项（真实缓存命名：SSH 只读核实 `/vol2/trim.media/cache/img` 同时存在旧固定名 171 与 v1 88，poster 400px 共 262）：
+
+| 要求 | 覆盖用例（已通过） |
+| --- | --- |
+| 只有旧固定名、当前 v1 无缓存 → `unverified`、零写 | `test_old_fixed_cache_only_is_unverified_with_zero_writes` |
+| 旧固定名与正确 v1 共存 → 不刷新 | `test_old_fixed_and_correct_current_v1_coexist_is_fresh_without_refresh` |
+| v1 确认旧图 → 升 v2、保留旧缓存；再跑两次不换版；未读新图前区分 `address_changed` 与 `display_verified` | `test_v1_stale_refreshes_to_v2_retains_old_cache_and_never_versions_again`、前端 `an address-only refresh never reports the unread new display as verified success` |
+| 真实后缀 `.webp.400.0.-1` 识别，非只认 `-v1.webp` | 全部真实命名夹具；`.540` 与 fanart 不参与当前 poster 判定 |
+| 同 GUID/不同 GUID 隔离 | `test_real_suffix_same_guid_other_shard_and_other_guid_are_isolated` |
+| 并发生成只升一次版本 | `test_real_suffix_concurrent_audits_generate_only_one_new_version`、`test_v1_stale_refreshes...` 后续新 v2 缓存生成 |
+| 真实命名读失败 | `test_real_suffix_read_failure_is_unverified_with_zero_writes` |
+
+原有对照：
 
 | 要求 | 覆盖用例（已通过） |
 | --- | --- |
@@ -64,6 +82,7 @@ B、C 均直接基于基线 `bc9cce4e`，两次 `--no-ff` 合并无冲突；#166
 | 失败限次 | `test_refresh_failure_is_reported_and_retry_succeeds_later`、`test_retry_limit_stops_repeated_failed_refreshes` |
 | 只读缓存可刷新且不声称清理 | `test_readonly_cache_refreshes_without_claiming_cache_purge` |
 | 状态接线从 `last_run.thumb_audit` 读取，无新端点/轮询 | `tests.test_fnos_bridge_api` 新增断言、浏览器真实 FastAPI 夹具断言、浏览器请求记录断言无 `/api/fnos-bridge/thumb-audit/*` |
+| 只换地址不冒充展示图验证成功 | 后端 `address_changed=1/display_verified=0`；前端状态「地址已更换，展示图待验证」`success=false` |
 
 ## 四、同 SHA CI
 
@@ -84,6 +103,8 @@ B、C 均直接基于基线 `bc9cce4e`，两次 `--no-ff` 合并无冲突；#166
 
 - 真实生产容器仍无 `/trim/cache` 只读挂载与媒体令牌（见 A 报告）；本轮未改生产挂载/容器/数据库，
   未验证真实 NAS 缓存布局、飞牛媒体 200 响应、`trimmedia.db` 当前 `posters` 与生产 UI 是否显示旧图。
+- 本轮仅通过 SSH 只读核实缓存命名计数（旧固定名 171、v1 88、poster 400px 262、fanart 同类后缀）；
+  未挂载真实缓存做端到端解码、未写 NAS、未改生产挂载/容器/数据库。
 - 所有 B/C 验证使用临时目录、合成图片、临时 SQLite 与本地回环 HTTP；未在生产触发同步或刷新。
 - 本地未构建 Docker 镜像；容器构建/升级回滚/前端浏览器回归由同 SHA CI 执行（结果见第四节）。
 - 跨进程同时巡检仅靠 SQLite `BEGIN IMMEDIATE` 保证写一致；未做跨进程并发跳过压测（沿用 B 边界）。

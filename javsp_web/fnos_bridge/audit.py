@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import tempfile
 import threading
 import time
@@ -34,6 +35,9 @@ STALE_MAE = 22.0
 COMPARE_SIDE = 96
 CACHE_MAX_DEPTH = 3
 DISPLAY_EXTS = {".webp", ".jpg", ".jpeg", ".png", ".bmp"}
+_DISPLAY_NAME = re.compile(
+    r"^(?P<stem>.+?\.(?:webp|jpe?g|png|bmp))(?:\.(?P<width>\d+)(?:\..*)?)?$", re.IGNORECASE)
+_NON_POSTER_PREFIXES = ("fanart-", "act-")
 CACHE_CONFIG_HINT = (
     "配置提示：请只读挂载飞牛缩略图缓存目录（/vol2/trim.media/cache/img -> /trim/cache:ro），"
     "或设置环境变量 JAVSP_FNOS_TRIM_CACHE_DIR 指向该缓存目录后重新巡检。"
@@ -189,11 +193,18 @@ def _scan_cache(boundary: dict) -> tuple[list[dict], dict, list[dict]]:
                         continue
                     if not entry.is_file(follow_symlinks=False):
                         continue
-                    if os.path.splitext(entry.name)[1].lower() not in DISPLAY_EXTS:
+                    match = _DISPLAY_NAME.match(entry.name)
+                    if not match:
+                        continue
+                    width_text = match.group("width")
+                    width = int(width_text) if width_text else None
+                    if width is not None and width != 400:
                         continue
                     files.append({
                         "path": entry.path,
                         "name": entry.name.casefold(),
+                        "stem": match.group("stem").casefold(),
+                        "width": width,
                         "relative": os.path.relpath(entry.path, root).replace(os.sep, "/"),
                     })
                 except OSError:
@@ -223,9 +234,37 @@ def _needles(guid: str, relative: str) -> set[str]:
 
 def _display_candidates(files: list[dict], guid: str, relative: str) -> list[dict]:
     needles = _needles(guid, relative)
-    if not needles:
-        return []
-    return [item for item in files if any(needle in item["name"] for needle in needles)]
+    current = os.path.basename(str(relative or "")).casefold()
+    selected: list[dict] = []
+    for item in files:
+        if item.get("width") is not None:
+            # Real fnOS cache names mirror the target basename: <basename>.<width>.<...>.
+            # Only the current version's exact basename is authoritative; legacy
+            # fixed names and other versions are historical leftovers.
+            if current and item.get("stem") == current:
+                selected.append(item)
+            continue
+        name = item["name"]
+        if name.startswith(_NON_POSTER_PREFIXES):
+            continue
+        if needles and any(needle in name for needle in needles):
+            selected.append(item)
+    return selected
+
+
+def _legacy_display_candidates(files: list[dict], guid: str, relative: str) -> list[dict]:
+    current = os.path.basename(str(relative or "")).casefold()
+    needles = _needles(guid, relative)
+    legacy: list[dict] = []
+    for item in files:
+        if item.get("width") is None:
+            continue
+        stem = item.get("stem") or ""
+        if not current or stem == current:
+            continue
+        if stem.startswith("poster-") and needles and any(needle in stem for needle in needles):
+            legacy.append(item)
+    return legacy
 
 
 # ---------- 解码与内容比对 ----------
@@ -415,7 +454,8 @@ def _unverified_result(result: dict, item: dict, reason: str, *,
     result["unverified"] += 1
     if concurrent_skip:
         result["concurrent_skip"] += 1
-    item.update(status="unverified", reason=reason, concurrent_skip=bool(concurrent_skip))
+    item.update(status="unverified", reason=reason, concurrent_skip=bool(concurrent_skip),
+                display_status="unverified", display_verified=False, display_reason=reason)
     _record_reason(result, reason)
     _append_item(result, item)
 
@@ -439,7 +479,12 @@ def _audit_locked(film: dict, settings, db, files: list[dict], result: dict,
         "target": "",
         "manual": False,
         "display": [],
+        "legacy_display": [],
         "concurrent_skip": False,
+        "address_changed": False,
+        "display_verified": False,
+        "display_status": "",
+        "display_reason": "",
     }
     row = _load_row(db, guid)
     if row is None:
@@ -481,13 +526,18 @@ def _audit_locked(film: dict, settings, db, files: list[dict], result: dict,
         return None
 
     candidates = _display_candidates(files, guid, posters)
+    legacy = _legacy_display_candidates(files, guid, posters)
+    item["legacy_display"] = [entry["relative"] for entry in legacy]
     if not candidates:
         if scan_errors:
             reason = "无法检测：缓存目录不可读（%s）" % "；".join(
                 str(error.get("error") or "") for error in scan_errors[:3])
             _unverified_result(result, item, reason)
             return None
-        _unverified_result(result, item, "无法检测：当前 rel 的 400px 展示图缓存不存在")
+        reason = "无法检测：当前 rel 的 400px 展示图缓存不存在（待生成/未验证）"
+        if legacy:
+            reason += "；仅发现 %d 个历史残留缓存" % len(legacy)
+        _unverified_result(result, item, reason)
         return None
 
     stale_reason = ""
@@ -543,7 +593,10 @@ def _audit_locked(film: dict, settings, db, files: list[dict], result: dict,
             _unverified_result(result, item, reason)
             return None
         result["fresh"] += 1
-        item.update(status="fresh", reason="展示图与当前源图/目标一致", concurrent_skip=False)
+        result["display_verified"] += 1
+        item.update(status="fresh", reason="展示图与当前源图/目标一致", concurrent_skip=False,
+                    address_changed=False, display_verified=True, display_status="verified",
+                    display_reason="")
         _append_item(result, item)
         return None
 
@@ -551,7 +604,8 @@ def _audit_locked(film: dict, settings, db, files: list[dict], result: dict,
     item["reason"] = stale_reason
     if dry_run:
         result["planned"] += 1
-        item.update(status="stale")
+        item.update(status="stale", address_changed=False, display_verified=False,
+                    display_status="unverified", display_reason="试运行未刷新")
         _append_item(result, item)
         return None
 
@@ -603,15 +657,26 @@ def _audit_locked(film: dict, settings, db, files: list[dict], result: dict,
 
     result["refreshed"] += 1
     poster = refreshed.get("poster") if isinstance(refreshed.get("poster"), dict) else {}
+    address_changed = bool(poster.get("url_changed"))
+    display_reason = "待生成/未验证：已更换新版地址，尚未读取新 400px 展示图缓存"
+    if address_changed:
+        result["address_changed"] += 1
     item.update(
         status="refreshed",
+        reason="%s；地址已更换，新 400px 展示图待生成/未验证" % stale_reason,
         target=str(poster.get("rel") or item["target"]),
+        address_changed=address_changed,
+        display_verified=False,
+        display_status="unverified",
+        display_reason=display_reason,
         refresh={
             "rel": str(poster.get("rel") or ""),
             "version": poster.get("version"),
             "width": poster.get("width"),
             "height": poster.get("height"),
-            "url_changed": bool(poster.get("url_changed")),
+            "url_changed": address_changed,
+            "address_changed": address_changed,
+            "display_verified": False,
             "old_file_removed": bool(refreshed.get("old_file_removed")),
             "references": list(refreshed.get("references") or ()),
         },
@@ -659,7 +724,12 @@ def _empty_item(film: dict) -> dict:
         "target": "",
         "manual": False,
         "display": [],
+        "legacy_display": [],
         "concurrent_skip": False,
+        "address_changed": False,
+        "display_verified": False,
+        "display_status": "",
+        "display_reason": "",
     }
 
 
@@ -697,6 +767,8 @@ def run(settings, log=None, *, scope: str = "incremental", dry_run: bool = False
         "detected": 0,
         "planned": 0,
         "refreshed": 0,
+        "address_changed": 0,
+        "display_verified": 0,
         "failed": 0,
         "unverified": 0,
         "concurrent_skip": 0,

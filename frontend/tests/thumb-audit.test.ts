@@ -90,6 +90,21 @@ void test('a refreshed stale display is success and a normal-compression round r
   assert.deepEqual(view.categories, { normal_compression: 4, permission_denied: 0, unreadable: 0, concurrent_skip: 0 });
 });
 
+void test('an address-only refresh never reports the unread new display as verified success', () => {
+  const changed = audit({
+    checked: 1, fresh: 0, detected: 1, refreshed: 1, address_changed: 1, display_verified: 0,
+    items: [{
+      ...item('refreshed', '展示图与当前源图/目标不一致（差异 45.0）；地址已更换，新 400px 展示图待生成/未验证'),
+      address_changed: true, display_verified: false, display_status: 'unverified',
+    }],
+  });
+  const view = thumbAuditView(bridgeStatus({ last_run: run({ thumb_audit: changed }) }), round(), false);
+  assert.equal(view.state.success, false);
+  assert.equal(view.state.label, '地址已更换，展示图待验证');
+  assert.match(view.state.headline, /待生成\/未验证/);
+  assert.equal(view.state.canRetry, true);
+});
+
 void test('a second unchanged round shows its own zero writes instead of the previous round', () => {
   const previous = audit({ checked: 4, fresh: 3, detected: 1, refreshed: 1 });
   const current = audit({ checked: 4, fresh: 4, detected: 0, refreshed: 0 });
