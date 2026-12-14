@@ -240,8 +240,8 @@ async function run() {
 
     const terminal = await waitFor(async () => {
       const state = await acceptState(page);
-      const row = (state.verification || []).find(item =>
-        item.source === 'javlibrary_top' && item.period === 'monthly');
+      const row = (state.verification || [])
+        .filter(item => item.source === 'javlibrary_top' && item.period === 'monthly').at(-1);
       return row && ['done', 'failed', 'expired', 'cancelled'].includes(row.state) ? row : null;
     }, 40_000, 250);
     evidence.timings.verification_done_ms = terminal ? nowMs() - manualClickAt : null;

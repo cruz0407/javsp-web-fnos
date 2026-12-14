@@ -86,7 +86,8 @@ async function waitWaiting(page) {
 async function waitVerification(page, source, period, states, timeoutMs = 25_000) {
   return waitFor(async () => {
     const state = await acceptState(page);
-    const row = (state.verification || []).find(item => item.source === source && item.period === period);
+    const row = (state.verification || [])
+      .filter(item => item.source === source && item.period === period).at(-1);
     return row && states.includes(row.state) ? row : null;
   }, timeoutMs);
 }
