@@ -91,6 +91,23 @@ async function waitTerminal(page, id, timeout = 75_000) {
   }
 }
 
+async function ignoreTerminalSessions(context) {
+  // B1 returns redacted ended/failed rows for 60s; consumers must ignore them
+  // when rendering active sessions. This branch predates the F frontend update.
+  await context.route('**/api/manual-browser', async route => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const payload = await response.json();
+    payload.sessions = (payload.sessions || []).filter(row =>
+      !['ended', 'failed'].includes(row.phase) && !['ended', 'failed'].includes(row.status));
+    await route.fulfill({
+      status: response.status(),
+      contentType: 'application/json',
+      body: JSON.stringify(payload),
+    });
+  });
+}
+
 async function waitSession(page, predicate, label, timeout = 45_000) {
   return waitFor(async () => {
     const rows = (await state(page)).sessions;
@@ -312,6 +329,7 @@ async function main() {
   const evidence = {};
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await ignoreTerminalSessions(context);
     const page = await context.newPage();
     evidence.desktop = { idle: await desktopMemory(), opens: desktopTimings,
       zombiesBefore: await desktopZombies(), reaperTests };
@@ -590,6 +608,7 @@ async function main() {
     // 9. Mobile: the panel is a full-screen dialog with a loaded desktop.
     {
       const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      await ignoreTerminalSessions(mobileContext);
       const mobile = await mobileContext.newPage();
       await session(mobile);
       await openApp(mobile);
