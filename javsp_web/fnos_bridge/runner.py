@@ -822,6 +822,43 @@ def _repair_candidates(settings: BridgeSettings, known: list[dict],
     return repairs
 
 
+def _run_thumb_audit(settings: BridgeSettings, summary: dict, log: LogFn,
+                     scope: str, dry_run: bool) -> dict:
+    """Run the display-thumbnail audit as part of every sync path.
+
+    A metadata sync can legitimately have zero candidates while a historical
+    400px display image is stale, so this phase runs even on the no-change
+    early return. Full scope audits all known films; incremental/automatic runs
+    walk a bounded persistent rotation so no film is skipped forever.
+    """
+    try:
+        from . import audit as thumb_audit
+
+        result = thumb_audit.run(settings, log, scope=scope, dry_run=dry_run)
+    except Exception as exc:  # noqa: BLE001 - audit failure must not hide metadata sync result
+        result = {
+            "scope": scope, "dry_run": bool(dry_run), "checked": 0, "fresh": 0,
+            "detected": 0, "planned": 0, "refreshed": 0, "failed": 0,
+            "unverified": 0, "protected": 0, "items": [], "reasons": {},
+            "cache": {"mounted": False, "note": "展示图巡检异常"},
+            "duration": 0.0, "error": str(exc),
+        }
+        _log_lines(log, "飞牛 400px 展示图巡检失败：%s" % exc, "WARN")
+    summary["thumb_audit"] = result
+    summary["thumb_detected"] = int(result.get("detected") or 0)
+    summary["thumb_refreshed"] = int(result.get("refreshed") or 0)
+    summary["thumb_failed"] = int(result.get("failed") or 0)
+    summary["thumb_unverified"] = int(result.get("unverified") or 0)
+    if result.get("checked") and (
+            result.get("detected") or result.get("failed") or result.get("unverified")):
+        _log_lines(log, "飞牛 400px 展示图巡检（%s）：检查 %d，检测 %d，刷新 %d，失败 %d，未能验证 %d" % (
+            "全库" if scope == "full" else "轮巡",
+            int(result.get("checked") or 0), int(result.get("detected") or 0),
+            int(result.get("refreshed") or 0), int(result.get("failed") or 0),
+            int(result.get("unverified") or 0)))
+    return result
+
+
 def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
              mode: str = "full", scope: str | None = None, paths=None, resumed: bool = False) -> dict:
     """执行一次同步；mode=manual/scheduled/scrape-batch/full，返回结构化结果。"""
@@ -860,6 +897,11 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
         "plot_backfill_samples": [],
         "results": [],
         "error": "",
+        "thumb_audit": {},
+        "thumb_detected": 0,
+        "thumb_refreshed": 0,
+        "thumb_failed": 0,
+        "thumb_unverified": 0,
     }
     if scope != "full" and not state_stats["baseline_at"]:
         scope = "full"
@@ -875,6 +917,7 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
         summary["error"] = "媒体目录不可达：%s" % "、".join(unreachable)
         summary["failed"] = int(state_stats["known"])
         _log_lines(log, summary["error"] + "；已保留增量记录，恢复挂载后重试", "ERROR")
+        _run_thumb_audit(settings, summary, log, scope, dry_run)
         summary["pending_after"] = sync_state.pending_count()
         summary["finished_at"] = time.time()
         summary["duration"] = round(time.time() - started, 2)
@@ -949,6 +992,7 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
         if scope == "full" and not dry_run:
             sync_state.record_baseline(0)
             summary["baseline_created"] = True
+        _run_thumb_audit(settings, summary, log, scope, dry_run)
         summary["pending_after"] = sync_state.pending_count()
         summary["finished_at"] = time.time()
         summary["duration"] = round(time.time() - started, 2)
@@ -977,6 +1021,7 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
         _log_lines(log, "打开数据库失败：%s" % exc, "ERROR")
         summary["error"] = "打开数据库失败：%s" % exc
         summary["failed"] += summary["found"]
+        _run_thumb_audit(settings, summary, log, scope, dry_run)
         summary["finished_at"] = time.time()
         summary["duration"] = round(time.time() - started, 2)
         if batch_id:
@@ -1100,6 +1145,8 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
             db.close()
         except Exception:  # noqa: BLE001
             pass
+
+    _run_thumb_audit(settings, summary, log, scope, dry_run)
 
     if not dry_run and settings.sync_subtitles and handled_videos:
         from ..subtitles import refresh_fnos_subtitles
