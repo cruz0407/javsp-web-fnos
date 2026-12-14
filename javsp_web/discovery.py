@@ -476,7 +476,7 @@ def _paged_ranking(source, period, fetch, parser, *, allow_partial=True):
     return items[:RANKING_MAX_ITEMS.get(source, len(items))]
 
 
-def parse_ranking_page(source, period, content, page=1):
+def parse_ranking_page(source, period, content, page=1, *, allow_empty=False):
     """Parse one already-fetched board page without doing any network I/O."""
     if page < 1:
         raise RankingSelectionError('榜单页码无效')
@@ -492,29 +492,32 @@ def parse_ranking_page(source, period, content, page=1):
         rows = parse_javlibrary(content, source, (page - 1) * RANKING_PAGE_SIZE[source])
     else:
         raise RankingSelectionError('该来源不支持人工验证恢复')
-    if not rows:
+    if not rows and not allow_empty:
         raise SourceError(f'{dict((item["id"], item["name"]) for item in SOURCES).get(source, source)}'
                           ' 未返回可识别的榜单', code='not_indexed')
     return rows
 
 
 def verified_url_matches(source, period, page, url):
-    """Only the requested source page may feed a verified cache write."""
+    """Only the requested source, period and page may feed a verified write."""
     parsed = urlsplit(url)
     expected = urlsplit(ranking_page_url(source, period, page))
     if (parsed.scheme not in ('http', 'https') or parsed.username is not None
-            or parsed.password is not None or parsed.hostname != expected.hostname):
+            or parsed.password is not None or parsed.hostname != expected.hostname
+            or parsed.path.rstrip('/') != expected.path.rstrip('/')):
         return False
-    query = parse_qs(parsed.query)
+    query = parse_qs(parsed.query, keep_blank_values=True)
     if source == 'javdb':
         return query.get('p', [''])[0] == period
     if source == 'fc2':
-        return parsed.path.rstrip('/') == expected.path.rstrip('/')
+        return True
     if source == 'more_hot':
-        return parsed.path.rstrip('/') == expected.path.rstrip('/')
+        pages = query.get('page')
+        if page == 1:
+            return not pages or pages[0] in ('', '1')
+        return pages == [str(page)]
     if source in JAVLIBRARY_BOARDS:
-        return (parsed.path.rstrip('/') == expected.path.rstrip('/')
-                and query.get('mode', [''])[0] == str(JAVLIBRARY_MODES[period])
+        return (query.get('mode', [''])[0] == str(JAVLIBRARY_MODES[period])
                 and query.get('page', [''])[0] == str(page))
     return False
 
@@ -562,6 +565,7 @@ class RankingCache:
         self.file_lock = threading.Lock()
         self.failures = {}
         self.inflight = {}
+        self.generations = {}
 
     def _provided(self, source):
         if source in RANKING_SOURCE_PERIODS:
@@ -668,7 +672,12 @@ class RankingCache:
         while True:
             with lock:
                 with self.file_lock:
-                    entry = storage._read_json(self.path, {}).get(cache_key)
+                    stored = storage._read_json(self.path, {})
+                entry = stored.get(cache_key)
+                snapshot = stored.get(self._first_key(source, period)) if source in PAGED_SOURCES else None
+                generation = self.generations.get(cache_key, 0)
+                snapshot_generation = self.generations.get(self._first_key(source, period), 0)
+                base_timestamp = entry.get('timestamp') if isinstance(entry, dict) else None
                 now = self.clock()
                 failure = self.failures.get(key)
                 error = entry.get('error', '') if entry else ''
@@ -688,11 +697,43 @@ class RankingCache:
                     return self._view(source, period, url, entry, error, code)
                 elif not refresh and entry and not error and now < entry['timestamp'] + self.ttl:
                     return self._view(source, period, url, entry, error)
+                if (not refresh and isinstance(snapshot, dict)
+                        and snapshot.get('import_origin') == 'verification'
+                        and not snapshot.get('error')
+                        and isinstance(snapshot.get('timestamp'), (int, float))
+                        and not isinstance(snapshot.get('timestamp'), bool)
+                        and now < snapshot['timestamp'] + self.ttl):
+                    # A verified first page is already the freshest available
+                    # data; do not issue a second cookie-less request while it
+                    # is valid. The previous complete board is never overwritten.
+                    if isinstance(entry, dict):
+                        return self._view(source, period, url, entry, error, code)
+                    return self._view(source, period, snapshot.get('url') or url, snapshot, '')
                 waiting = self.inflight.get(key)
                 if waiting is None:
                     waiting = self.inflight[key] = threading.Event()
                     break
             waiting.wait(timeout=30)
+        def newer_write(*, include_snapshot=False):
+            current_generation = self.generations.get(cache_key, 0)
+            with self.file_lock:
+                stored_now = storage._read_json(self.path, {})
+            current = stored_now.get(cache_key)
+            latest_snapshot = (stored_now.get(self._first_key(source, period))
+                               if source in PAGED_SOURCES else None)
+            current_timestamp = current.get('timestamp') if isinstance(current, dict) else None
+            changed = current_generation != generation
+            if (isinstance(current_timestamp, (int, float)) and not isinstance(current_timestamp, bool)
+                    and isinstance(base_timestamp, (int, float)) and not isinstance(base_timestamp, bool)
+                    and current_timestamp > base_timestamp):
+                changed = True
+            if not changed and current is not None and base_timestamp is None:
+                changed = True
+            if (include_snapshot and source in PAGED_SOURCES
+                    and self.generations.get(self._first_key(source, period), 0) != snapshot_generation):
+                changed = True
+            return (current, changed, latest_snapshot)
+
         try:
             try:
                 if plugin:
@@ -723,54 +764,106 @@ class RankingCache:
             except (SourceError, PluginError) as exc:
                 if isinstance(exc, PluginError) and exc.code == 'invalid_period':
                     raise RankingSelectionError(str(exc)) from exc
-                error = str(exc)
-                code = exc.code if isinstance(exc, SourceError) else ''
-                self.failures[key] = (self.clock(), error, code)
-                if not entry:
-                    if isinstance(exc, SourceError):
-                        raise
-                    raise SourceError(error) from exc
-                # Keep the last successful items/timestamp and record the
-                # failed attempt beside them, so restarts and later reads
-                # still explain why the board is stale.
-                entry = {**entry, 'error': error, 'error_code': code, 'last_attempt': self.clock()}
-                self._put(cache_key, entry)
+                with lock:
+                    current, changed, latest_snapshot = newer_write(include_snapshot=True)
+                    if changed and isinstance(current, dict):
+                        return self._view(source, period, current.get('url') or url, current,
+                                          current.get('error') or '', current.get('error_code') or '')
+                    if (changed and isinstance(latest_snapshot, dict)
+                            and latest_snapshot.get('import_origin') == 'verification'
+                            and not latest_snapshot.get('error')):
+                        return self._view(source, period, latest_snapshot.get('url') or url,
+                                          latest_snapshot, '')
+                    error = str(exc)
+                    code = exc.code if isinstance(exc, SourceError) else ''
+                    self.failures[key] = (self.clock(), error, code)
+                    if not isinstance(current, dict):
+                        if isinstance(exc, SourceError):
+                            raise
+                        raise SourceError(error) from exc
+                    # Keep the last successful items/timestamp and record the
+                    # failed attempt beside them, so restarts and later reads
+                    # still explain why the board is stale.
+                    entry = {**current, 'error': error, 'error_code': code, 'last_attempt': self.clock()}
+                    self._put(cache_key, entry)
+                    return self._view(source, period, url, entry, error, code)
             else:
-                error = ''
-                code = ''
-                entry = {'timestamp': self.clock(), 'items': items, 'url': url,
-                         'source': source, 'period': period, 'is_complete': True,
-                         'error': '', 'error_code': ''}
-                self._put(cache_key, entry)
-                self._drop_first_page(source, period)
-                self.failures.pop(key, None)
-            return self._view(source, period, url, entry, error, code)
+                with lock:
+                    current, changed, _ = newer_write()
+                    if changed and isinstance(current, dict):
+                        return self._view(source, period, current.get('url') or url, current,
+                                          current.get('error') or '', current.get('error_code') or '')
+                    error = ''
+                    code = ''
+                    entry = {'timestamp': self.clock(), 'items': items, 'url': url,
+                             'source': source, 'period': period, 'is_complete': True,
+                             'error': '', 'error_code': ''}
+                    self._put(cache_key, entry)
+                    self._drop_first_page(source, period)
+                    self.failures.pop(key, None)
+                    return self._view(source, period, url, entry, error, code)
         finally:
             with lock:
                 self.inflight.pop(key, None)
                 waiting.set()
 
-    def import_verified(self, source, period, content, *, url, page=1):
+    def _validated_rows(self, source, period, rows):
+        """Reject a parsed page with no usable rows or rows from another source."""
+        if not isinstance(rows, list) or not rows:
+            raise SourceError(
+                f'{dict((item["id"], item["name"]) for item in SOURCES).get(source, source)}'
+                ' 未返回可识别的榜单', code='not_indexed')
+        seen = set()
+        clean = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            code = normalize_code(row.get('code'))
+            declared = row.get('source')
+            if not code or (declared and declared != source) or code in seen:
+                continue
+            seen.add(code)
+            clean.append({**row, 'code': code})
+        if not clean:
+            raise SourceError('验证页面没有可识别的有效榜单条目，未写入缓存', code='not_indexed')
+        return clean
+
+    def verified_page_rows(self, source, period, content, *, url, page=1, allow_empty=False):
+        """Validate one page returned by the manual browser without writing it."""
+        if source not in RANKING_SOURCE_PERIODS:
+            raise RankingSelectionError('该来源不支持人工验证恢复')
+        if period not in self.source_periods(source):
+            raise RankingSelectionError('不支持的榜单周期')
+        if page < 1:
+            raise RankingSelectionError('榜单页码无效')
+        if not verified_url_matches(source, period, page, url):
+            raise SourceError('验证页面与请求的来源、周期或页码不一致，未写入缓存', code='page')
+        rows = parse_ranking_page(source, period, content, page, allow_empty=allow_empty)
+        if rows or not allow_empty:
+            return self._validated_rows(source, period, rows)
+        return []
+
+    def import_verified(self, source, period, content, *, url, page=1, not_before=None, operation_id=''):
         """Store what the administrator actually verified, never the challenge page.
 
         Multi-page boards keep the last complete cache untouched and write an
         independent first-page snapshot, mirroring the existing browser import.
         """
-        if source not in RANKING_SOURCE_PERIODS:
-            raise RankingSelectionError('该来源不支持人工验证恢复')
-        if period not in self.source_periods(source):
-            raise RankingSelectionError('不支持的榜单周期')
-        if source in PAGED_SOURCES and page != 1:
+        if page != 1:
             raise SourceError('人工验证当前只支持榜单首页，后续页请稍后重试', code='page')
-        if not verified_url_matches(source, period, page, url):
-            raise SourceError('验证页面与请求的来源、周期或页码不一致，未写入缓存', code='page')
-        rows = parse_ranking_page(source, period, content, page)
+        rows = self.verified_page_rows(source, period, content, url=url, page=page)
         now = self.clock()
         cache_key = ':'.join((source, period))
         entry = {'timestamp': now, 'items': rows, 'url': url, 'source': source, 'period': period,
                  'imported_at': now, 'import_origin': 'verification', 'imported_page': page,
                  'imported_count': len(rows), 'total_items': len(rows), 'error': '', 'error_code': ''}
+        if operation_id:
+            entry['operation_id'] = operation_id
         with self.locks[hash((source, period)) % len(self.locks)]:
+            if not_before is not None:
+                current = self._stored_timestamp_locked(source, period)
+                if current is not None and current > not_before:
+                    return self._stored_view_locked(source, period, url)
             if source in PAGED_SOURCES:
                 entry.update(import_scope='first_page', is_complete=False)
                 self._put(self._first_key(source, period), entry)
@@ -778,6 +871,34 @@ class RankingCache:
                 entry['is_complete'] = True
                 self._put(cache_key, entry)
                 self._drop_first_page(source, period)
+            self.failures.pop((source, period), None)
+        return self._view(source, period, url, entry, '')
+
+    def import_verified_board(self, source, period, rows, *, url, page_url=None, not_before=None,
+                              operation_id=''):
+        """Store a complete board assembled from verified pages in one browser."""
+        if source not in RANKING_SOURCE_PERIODS:
+            raise RankingSelectionError('该来源不支持人工验证恢复')
+        if period not in self.source_periods(source):
+            raise RankingSelectionError('不支持的榜单周期')
+        if not verified_url_matches(source, period, 1, url):
+            raise SourceError('验证页面与请求的来源、周期或页码不一致，未写入缓存', code='page')
+        clean = self._validated_rows(source, period, rows)
+        now = self.clock()
+        cache_key = ':'.join((source, period))
+        entry = {'timestamp': now, 'items': clean, 'url': page_url or url, 'source': source,
+                 'period': period, 'imported_at': now, 'import_origin': 'verification',
+                 'imported_page': 1, 'imported_count': len(clean), 'total_items': len(clean),
+                 'is_complete': True, 'error': '', 'error_code': ''}
+        if operation_id:
+            entry['operation_id'] = operation_id
+        with self.locks[hash((source, period)) % len(self.locks)]:
+            if not_before is not None:
+                current = self._stored_timestamp_locked(source, period)
+                if current is not None and current > not_before:
+                    return self._stored_view_locked(source, period, url)
+            self._put(cache_key, entry)
+            self._drop_first_page(source, period)
             self.failures.pop((source, period), None)
         return self._view(source, period, url, entry, '')
 
@@ -860,11 +981,36 @@ class RankingCache:
                 all_entries.pop(key, None)
                 storage._write_json(self.path, all_entries)
 
+    def _stored_timestamp_locked(self, source, period):
+        with self.file_lock:
+            entries = storage._read_json(self.path, {})
+        stamps = []
+        for key in (':'.join((source, period)), self._first_key(source, period)):
+            entry = entries.get(key)
+            if isinstance(entry, dict):
+                value = entry.get('timestamp')
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    stamps.append(value)
+        return max(stamps) if stamps else None
+
+    def _stored_view_locked(self, source, period, url):
+        cache_key = ':'.join((source, period))
+        with self.file_lock:
+            entries = storage._read_json(self.path, {})
+        entry = entries.get(cache_key)
+        if not isinstance(entry, dict):
+            entry = entries.get(self._first_key(source, period))
+        if not isinstance(entry, dict):
+            return None
+        return self._view(source, period, entry.get('url') or url, entry,
+                          entry.get('error') or '', entry.get('error_code') or '')
+
     def _put(self, key, entry):
         with self.file_lock:
             all_entries = storage._read_json(self.path, {})
             all_entries[key] = entry
             storage._write_json(self.path, all_entries)
+            self.generations[key] = self.generations.get(key, 0) + 1
 
     def _view(self, source, period, url, entry, error, error_code=''):
         failed_at = utc_time(entry['last_attempt']) if error and entry.get('last_attempt') else None
@@ -872,8 +1018,10 @@ class RankingCache:
         complete = entry.get('is_complete')
         if complete is None:
             complete = entry.get('import_origin') != 'browser'
+        version = imported_at or utc_time(entry['timestamp'])
         return {'source': source, 'period': period, 'source_url': entry.get('url') or url, 'stale': bool(error),
                 'fetched_at': utc_time(entry['timestamp']), 'failed_at': failed_at, 'ttl_seconds': self.ttl,
+                'version': version, 'operation_id': entry.get('operation_id') or '',
                 'imported_at': imported_at, 'import_origin': entry.get('import_origin') or '',
                 'import_scope': entry.get('import_scope') or '',
                 'imported_page': entry.get('imported_page'), 'imported_count': entry.get('imported_count'),
