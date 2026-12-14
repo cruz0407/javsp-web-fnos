@@ -99,6 +99,13 @@ async function waitSession(page, predicate, label, timeout = 45_000) {
   }, label, timeout);
 }
 
+async function waitSessionRecord(page, predicate, label, timeout = 30_000) {
+  return waitFor(async () => {
+    const rows = (await state(page)).sessions;
+    return rows.find(predicate) || null;
+  }, label, timeout);
+}
+
 async function openCenter(page) {
   const dialog = page.locator('dialog.manual-verification-dialog');
   if (!(await dialog.isVisible().catch(() => false))) {
@@ -140,6 +147,31 @@ async function desktopMemory() {
       const [name, rss, pss] = line.split(/\s+/);
       return [name, { rss: Number(rss), pss: Number(pss) }];
     }));
+  } catch {
+    return null;
+  }
+}
+
+async function desktopZombies() {
+  if (!container) return null;
+  const script = [
+    'import pathlib',
+    'count = 0',
+    'for entry in pathlib.Path("/proc").iterdir():',
+    '    if not entry.name.isdigit():',
+    '        continue',
+    '    try:',
+    '        text = (entry / "stat").read_text(encoding="utf-8", errors="replace")',
+    '        if text[text.rindex(")") + 2:].split()[0] == "Z":',
+    '            count += 1',
+    '    except (OSError, ValueError, IndexError):',
+    '        pass',
+    'print(count)',
+  ].join('\n');
+  try {
+    const output = execFileSync('docker', ['exec', container, 'python', '-c', script],
+      { encoding: 'utf8', timeout: 15_000 });
+    return Number(output.trim());
   } catch {
     return null;
   }
@@ -256,7 +288,7 @@ async function main() {
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
-    evidence.desktop = { idle: await desktopMemory(), opens: desktopTimings };
+    evidence.desktop = { idle: await desktopMemory(), opens: desktopTimings, zombiesBefore: await desktopZombies() };
     const pageErrors = [];
     page.on('pageerror', error => pageErrors.push(error));
     page.on('websocket', socket => {
@@ -298,7 +330,33 @@ async function main() {
     // 2. Copy: same-film plot write only after the operator solved the challenge.
     {
       const taskId = await copyTask(page, 'SHKD-916');
-      await waitSession(page, row => row.scope === taskId, 'copy source waits');
+      const phases = [];
+      let waitingRow = null;
+      const phaseDeadline = Date.now() + 45_000;
+      while (Date.now() < phaseDeadline) {
+        const current = await state(page);
+        const row = current.sessions.find(item => item.scope === taskId);
+        if (row) {
+          if (!phases.length || phases[phases.length - 1].phase !== row.phase) {
+            phases.push({ phase: row.phase, viewable: row.viewable, needs: row.needs_interaction });
+          }
+          if (['queued', 'starting', 'opening'].includes(row.phase)) {
+            assert.equal(row.viewable, false, `${row.phase} session is never viewable`);
+            assert.notEqual(current.desktop, row.id, `${row.phase} session never owns the desktop viewer`);
+          }
+          if (row.phase === 'waiting') {
+            waitingRow = row;
+            break;
+          }
+        }
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      assert.ok(waitingRow, 'copy source reaches waiting for interaction');
+      assert.equal(waitingRow.viewable, true, 'waiting session owns the desktop and is viewable');
+      assert.equal(waitingRow.needs_interaction, true, 'waiting session needs interaction');
+      assert.ok(phases.some(item => item.phase === 'opening' || item.phase === 'starting'),
+        `real session passed through opening/starting: ${JSON.stringify(phases)}`);
+      evidence.opening = phases;
       await openCenter(page);
       const dialog = page.locator('dialog.manual-verification-dialog');
       const frame = await openTaskDesktop(page, dialog, taskId);
@@ -308,6 +366,12 @@ async function main() {
       }, 'copy-recovered.png');
       const record = await waitTerminal(page, taskId);
       assert.equal(record.status, 'succeeded', `copy task succeeded: ${record.error || ''}`);
+      const sessionTerminal = await waitSessionRecord(page,
+        row => row.scope === taskId && row.phase === 'ended' && row.terminal_reason === 'completed',
+        'completed session terminal record');
+      assert.equal(sessionTerminal.viewable, false, 'terminal record is never viewable');
+      assert.ok(sessionTerminal.terminal_at > 0, 'terminal record carries terminal_at');
+      evidence.terminal = { completed: sessionTerminal.terminal_reason };
       const nfo = (await state(page)).nfo['SHKD-916'];
       assert.match(nfo, /隔离验收简介：SHKD-916 的同步简介。/, 'the recovered same-film plot was written');
       assert.match(nfo, /保留标题 SHKD-916/, 'the existing title stays untouched');
@@ -348,6 +412,11 @@ async function main() {
       await page.request.delete(`${base}/api/manual-browser/${encodeURIComponent(
         (await state(page)).sessions.find(row => row.scope === waitingId).id)}`);
       await waitTerminal(page, waitingId);
+      const cancelledSession = await waitSessionRecord(page,
+        row => row.scope === waitingId && row.phase === 'ended' && row.terminal_reason === 'cancelled',
+        'cancelled session terminal record');
+      assert.equal(cancelledSession.viewable, false, 'cancelled terminal record is never viewable');
+      evidence.terminal.cancelled = cancelledSession.terminal_reason;
       evidence.secondSource = { plain: plain.status, stillWaiting };
     }
 
@@ -441,6 +510,11 @@ async function main() {
       const expired = await waitTerminal(page, timeoutId, 90_000);
       assert.equal(expired.status, 'failed', 'a timeout is a failure, never a success');
       assert.doesNotMatch((await state(page)).nfo['IJKL-654'] || '', /隔离验收简介/);
+      const expiredSession = await waitSessionRecord(page,
+        row => row.scope === timeoutId && row.phase === 'failed' && row.terminal_reason === 'timeout',
+        'timeout session terminal record');
+      assert.equal(expiredSession.viewable, false, 'timeout terminal record is never viewable');
+      evidence.terminal.timeout = expiredSession.terminal_reason;
       evidence.timeout = expired.status;
     }
 
@@ -489,6 +563,17 @@ async function main() {
       await waitTerminal(mobile, taskId);
       assert.ok(frame, 'mobile desktop iframe is mounted');
       await mobileContext.close();
+    }
+
+    if (container) {
+      const zombiesAfter = await waitFor(async () => {
+        const count = await desktopZombies();
+        return count === 0 ? 0 : null;
+      }, 'no defunct zombie processes remain in the container', 15_000);
+      evidence.desktop.zombiesAfter = zombiesAfter;
+      assert.equal(zombiesAfter, 0, 'browser sessions must not leave defunct children in PID 1');
+    } else {
+      evidence.desktop.zombiesAfter = await desktopZombies();
     }
 
     if (shots) {

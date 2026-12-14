@@ -337,12 +337,74 @@ def _cookie_key(cookies):
     return digest.digest()
 
 
+def _use_reaper_service():
+    return os.name == 'posix'
+
+
+class ReapingChromeService:
+    """Selenium Chrome service that runs chromedriver inside browser_reaper.
+
+    On POSIX the wrapper is a child subreaper, so Chromium helpers that outlive
+    the browser are reaped by the wrapper instead of accumulating as zombies
+    under PID 1. On other platforms Selenium's default service is used.
+    """
+
+    def __new__(cls, executable_path=None, **kwargs):
+        from selenium.webdriver.chrome.service import Service
+
+        class _Service(Service):
+            def _start_process(self, path):
+                if not _use_reaper_service():
+                    return super()._start_process(path)
+                root = str(Path(__file__).resolve().parent.parent)
+                env = os.environ.copy() if self.env is os.environ else dict(self.env)
+                existing = env.get('PYTHONPATH')
+                env['PYTHONPATH'] = root + ((os.pathsep + existing) if existing else '')
+                cmd = [sys.executable, '-m', 'javsp_web.browser_reaper', '--', path,
+                       *self.command_line_args()]
+                popen_kw = dict(getattr(self, 'popen_kw', {}) or {})
+                close_fds = popen_kw.pop('close_fds', sys.platform != 'win32')
+                self.process = subprocess.Popen(
+                    cmd, env=env, close_fds=close_fds,
+                    stdout=self.log_output, stderr=self.log_output,
+                    stdin=subprocess.PIPE,
+                    creationflags=getattr(self, 'creation_flags', 0),
+                    **popen_kw,
+                )
+
+            def stop(self):
+                if not _use_reaper_service():
+                    return super().stop()
+                if self.log_output not in {subprocess.PIPE, subprocess.DEVNULL}:
+                    if isinstance(self.log_output, int):
+                        try: os.close(self.log_output)
+                        except OSError: pass
+                    elif self.log_output is not None and getattr(self, '_owns_log_output', False):
+                        try: self.log_output.close()
+                        except OSError: pass
+                process = getattr(self, 'process', None)
+                if process is None:
+                    return
+                if process.poll() is None:
+                    try: process.terminate()
+                    except OSError: pass
+                    try:
+                        process.wait(timeout=8)
+                    except subprocess.TimeoutExpired:
+                        try: process.kill()
+                        except OSError: pass
+                        try: process.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            try: process.poll()
+                            except Exception: pass
+        return _Service(**dict({'executable_path': executable_path}, **kwargs))
+
+
 def create_driver(proxy):
     if os.environ.get('JAVSP_GOOGLE_BROWSER_VNC') != '1':
         raise ValueError('人工验证需要容器的 Chromium/noVNC 远程浏览器环境')
     from selenium import webdriver
     from selenium.webdriver.chrome.options import Options
-    from selenium.webdriver.chrome.service import Service
     binary = os.environ.get('JAVSP_GOOGLE_CHROMIUM') or shutil.which('chromium') or shutil.which('chromium-browser')
     driver_binary = os.environ.get('JAVSP_GOOGLE_CHROMEDRIVER') or shutil.which('chromedriver') or shutil.which('chromium-driver')
     if not binary or not driver_binary:
@@ -351,7 +413,7 @@ def create_driver(proxy):
     for argument in ('--no-sandbox', '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check', '--window-size=1440,900'):
         options.add_argument(argument)
     if proxy: options.add_argument('--proxy-server=' + proxy)
-    driver = webdriver.Chrome(service=Service(executable_path=driver_binary), options=options)
+    driver = webdriver.Chrome(service=ReapingChromeService(executable_path=driver_binary), options=options)
     try:
         driver.set_page_load_timeout(15)
         driver.set_window_position(0, 0); driver.set_window_size(1440, 900)
@@ -944,12 +1006,19 @@ class DesktopSupervisor:
 
     @staticmethod
     def _stop(proc):
-        if proc is None or proc.poll() is not None: return
-        try: proc.terminate()
-        except OSError: return
-        try: proc.wait(timeout=5)
-        except Exception:
-            try: proc.kill(); proc.wait(timeout=5)
+        if proc is None: return
+        try:
+            if proc.poll() is None:
+                try: proc.terminate()
+                except OSError: pass
+                try: proc.wait(timeout=5)
+                except Exception:
+                    try: proc.kill()
+                    except OSError: pass
+                    try: proc.wait(timeout=5)
+                    except Exception: pass
+        finally:
+            try: proc.poll()
             except Exception: pass
 
     def ensure_display(self, timeout=10):
