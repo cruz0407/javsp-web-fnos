@@ -1,0 +1,33 @@
+{
+  "fixture": "isolated-local-cookie-station",
+  "real_site": false,
+  "redaction": "no cookie values, tokens, or page bodies recorded",
+  "checks": {
+    "cancel_waiting": true,
+    "cancel_button_visible": true,
+    "cancel_terminal": "cancelled",
+    "cancel_old_board_visible": true,
+    "cancel_retry_entry": true,
+    "cancel_no_write": true,
+    "cancel_marker_absent": true,
+    "switch_waiting": true,
+    "switch_old_verification_state": "done",
+    "switch_javdb_challenge": true,
+    "switch_javdb_unpolluted": true,
+    "switch_javlibrary_marker_written": true,
+    "switch_current_view_not_overwritten": true,
+    "empty_failed_state": "failed:not_indexed",
+    "empty_retry_entry": true,
+    "empty_old_board_visible": true,
+    "empty_no_write": true,
+    "empty_retry_state": "done",
+    "empty_retry_marker_visible": true,
+    "empty_retry_notice_cleared": true,
+    "page_errors": []
+  },
+  "timings": {
+    "retry_to_new_marker_ms": 1829
+  },
+  "outcome": "passed",
+  "failed_checks": []
+}

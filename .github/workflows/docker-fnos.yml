@@ -167,7 +167,15 @@ jobs:
             PYTHONPATH=/app:/app/vendor/JavSP python -m pytest -q \
               tests/test_manual_browser.py tests/test_manual_browser_api.py \
               tests/test_discovery_verification.py tests/test_manual_verification_task.py \
-              tests/test_manual_verification_binding.py tests/test_manual_acceptance_fixture.py
+              tests/test_manual_verification_binding.py tests/test_manual_acceptance_fixture.py \
+              tests/test_cookie_e2e_fixture.py
+          '
+
+      - name: Isolated cookie-challenge browser recovery (171-C)
+        run: |
+          docker run --rm -v "$PWD/tests:/app/tests:ro" --entrypoint sh "$IMAGE" -ec '
+            python -m pip install --quiet pytest -r /app/tests/requirements.txt
+            PYTHONPATH=/app:/app/vendor/JavSP python -m pytest -q tests/test_cookie_e2e_recovery.py
           '
 
       - name: Start isolated desktop acceptance container
@@ -215,6 +223,21 @@ jobs:
           ACCEPTANCE_SHOTS: ${{ runner.temp }}/manual-verification-shots
           ACCEPTANCE_CONTAINER: manual-accept
         run: node tests/manual_acceptance_browser.cjs
+
+      - name: Isolated cookie-challenge discovery acceptance (171-C)
+        env:
+          ACCEPTANCE_URL: http://127.0.0.1:8090
+          ACCEPTANCE_SHOTS: ${{ runner.temp }}/manual-verification-shots
+          COOKIE_E2E_LABEL: cold-1
+        run: node tests/cookie_e2e_browser.cjs
+
+      - name: Isolated cookie-challenge negative UI acceptance (171-C)
+        if: always()
+        env:
+          ACCEPTANCE_URL: http://127.0.0.1:8090
+          ACCEPTANCE_SHOTS: ${{ runner.temp }}/manual-verification-shots
+          COOKIE_E2E_LABEL: negative
+        run: node tests/cookie_e2e_negative_browser.cjs
 
       - name: Record acceptance container logs
         if: always()
