@@ -21,6 +21,28 @@ X_SOCKET_DIR = '/tmp/.X11-unix'
 X_LOCK_DIR = '/tmp'
 CONTROL_SOCKET = '/tmp/javsp-xdesktop.sock'
 
+# A finished session keeps a bounded, redacted terminal record so the UI never
+# has to guess why a row disappeared. A successful driver is reusable for the
+# same owner only inside this idle window (and never past the scope budget).
+TERMINAL_TTL = 60.0
+TERMINAL_LIMIT = 64
+IDLE_REUSE_SECONDS = 60.0
+_PUBLIC_FIELDS = (
+    'id', 'scope', 'host', 'status', 'expires_at', 'phase', 'viewable',
+    'needs_interaction', 'stage_started_at', 'phase_deadline', 'total_deadline',
+    'terminal_reason', 'terminal_at',
+)
+_ENDED_REASONS = frozenset(('completed', 'cancelled', 'scope_closed', 'shutdown'))
+
+
+class _SessionStop(ValueError):
+    """A session-ending error carrying a stable, redaction-safe reason code."""
+
+    def __init__(self, reason, message):
+        super().__init__(message)
+        self.reason = reason
+        self.phase = 'ended' if reason in _ENDED_REASONS else 'failed'
+
 
 LOGIN_PATHS = frozenset(('/login', '/signin', '/sign_in', '/users/sign_in', '/doc/driver-verify', '/pay', '/subscribe'))
 _VOID_TAGS = frozenset(('area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta',
@@ -315,12 +337,76 @@ def _cookie_key(cookies):
     return digest.digest()
 
 
+def _use_reaper_service():
+    return os.name == 'posix'
+
+
+class ReapingChromeService:
+    """Selenium Chrome service that runs chromedriver inside browser_reaper.
+
+    On POSIX the wrapper is a child subreaper, so Chromium helpers that outlive
+    the browser are reaped by the wrapper instead of accumulating as zombies
+    under PID 1. On other platforms Selenium's default service is used.
+    """
+
+    def __new__(cls, executable_path=None, **kwargs):
+        from selenium.webdriver.chrome.service import Service
+
+        class _Service(Service):
+            def _start_process(self, path):
+                if not _use_reaper_service():
+                    return super()._start_process(path)
+                root = str(Path(__file__).resolve().parent.parent)
+                env = os.environ.copy() if self.env is os.environ else dict(self.env)
+                existing = env.get('PYTHONPATH')
+                env['PYTHONPATH'] = root + ((os.pathsep + existing) if existing else '')
+                if Path('/tmp/javsp-reaper-debug').exists():
+                    env['JAVSP_BROWSER_REAPER_TRACE'] = '/tmp/javsp-browser-reaper.trace'
+                cmd = [sys.executable, '-m', 'javsp_web.browser_reaper', '--', path,
+                       *self.command_line_args()]
+                popen_kw = dict(getattr(self, 'popen_kw', {}) or {})
+                close_fds = popen_kw.pop('close_fds', sys.platform != 'win32')
+                self.process = subprocess.Popen(
+                    cmd, env=env, close_fds=close_fds,
+                    stdout=self.log_output, stderr=self.log_output,
+                    stdin=subprocess.PIPE,
+                    creationflags=getattr(self, 'creation_flags', 0),
+                    **popen_kw,
+                )
+
+            def stop(self):
+                if not _use_reaper_service():
+                    return super().stop()
+                if self.log_output not in {subprocess.PIPE, subprocess.DEVNULL}:
+                    if isinstance(self.log_output, int):
+                        try: os.close(self.log_output)
+                        except OSError: pass
+                    elif self.log_output is not None and getattr(self, '_owns_log_output', False):
+                        try: self.log_output.close()
+                        except OSError: pass
+                process = getattr(self, 'process', None)
+                if process is None:
+                    return
+                if process.poll() is None:
+                    try: process.terminate()
+                    except OSError: pass
+                    try:
+                        process.wait(timeout=8)
+                    except subprocess.TimeoutExpired:
+                        try: process.kill()
+                        except OSError: pass
+                        try: process.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            try: process.poll()
+                            except Exception: pass
+        return _Service(**dict({'executable_path': executable_path}, **kwargs))
+
+
 def create_driver(proxy):
     if os.environ.get('JAVSP_GOOGLE_BROWSER_VNC') != '1':
         raise ValueError('人工验证需要容器的 Chromium/noVNC 远程浏览器环境')
     from selenium import webdriver
     from selenium.webdriver.chrome.options import Options
-    from selenium.webdriver.chrome.service import Service
     binary = os.environ.get('JAVSP_GOOGLE_CHROMIUM') or shutil.which('chromium') or shutil.which('chromium-browser')
     driver_binary = os.environ.get('JAVSP_GOOGLE_CHROMEDRIVER') or shutil.which('chromedriver') or shutil.which('chromium-driver')
     if not binary or not driver_binary:
@@ -329,7 +415,7 @@ def create_driver(proxy):
     for argument in ('--no-sandbox', '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check', '--window-size=1440,900'):
         options.add_argument(argument)
     if proxy: options.add_argument('--proxy-server=' + proxy)
-    driver = webdriver.Chrome(service=Service(executable_path=driver_binary), options=options)
+    driver = webdriver.Chrome(service=ReapingChromeService(executable_path=driver_binary), options=options)
     try:
         driver.set_page_load_timeout(15)
         driver.set_window_position(0, 0); driver.set_window_size(1440, 900)
@@ -348,6 +434,7 @@ class BrowserManager:
         self.scopes = {}
         self.requests = {}
         self.jobs = {}
+        self.terminals = {}
         self.driver = None
         self.owner = None
         self.lease = None
@@ -372,24 +459,126 @@ class BrowserManager:
             raise ValueError('人工验证任务令牌已失效')
         return value['scope']
 
+    def _session_live_locked(self, item):
+        token = item.get('token')
+        record = self.scopes.get(token)
+        now_mono = time.monotonic()
+        if not record or record.get('expires', 0) <= now_mono:
+            return False
+        deadline = record.get('deadline')
+        if deadline is not None and now_mono >= deadline:
+            return False
+        expires_at = item.get('expires_at')
+        if not expires_at or float(expires_at) <= time.time():
+            return False
+        return True
+
+    def _viewable_locked(self, item):
+        return bool(item.get('phase') in ('waiting', 'verifying')
+                    and self.desktop_session == item.get('id')
+                    and self.requests.get(item.get('id')) is item
+                    and not item['cancel'].is_set()
+                    and self._session_live_locked(item))
+
+    def _public_locked(self, item):
+        status = item.get('status') or 'queued'
+        phase = item.get('phase')
+        if phase not in ('queued', 'starting', 'opening', 'waiting', 'verifying', 'ready', 'ended', 'failed'):
+            phase = {'waiting': 'waiting', 'opening': 'opening', 'queued': 'queued'}.get(status, 'queued')
+        total = float(item.get('total_deadline') or item.get('expires_at') or 0.0)
+        stage = float(item.get('stage_started_at') or item.get('started_at') or total)
+        viewable = self._viewable_locked(item)
+        needs = bool(item.get('phase') == 'waiting' and not item['cancel'].is_set()
+                     and self._session_live_locked(item))
+        values = {
+            'id': item.get('id', ''),
+            'scope': item.get('scope', ''),
+            'host': item.get('host', ''),
+            'status': status,
+            'expires_at': float(item.get('expires_at') or 0.0),
+            'phase': phase,
+            'viewable': viewable,
+            'needs_interaction': needs,
+            'stage_started_at': stage,
+            'phase_deadline': float(item.get('phase_deadline') or total),
+            'total_deadline': total,
+            'terminal_reason': str(item.get('terminal_reason') or ''),
+            'terminal_at': float(item.get('terminal_at') or 0.0),
+        }
+        return {key: values[key] for key in _PUBLIC_FIELDS}
+
+    def _prune_terminals_locked(self):
+        now = time.time()
+        for session_id in [key for key, value in self.terminals.items()
+                           if now - float(value.get('terminal_at') or 0.0) > TERMINAL_TTL]:
+            self.terminals.pop(session_id, None)
+        if len(self.terminals) > TERMINAL_LIMIT:
+            ordered = sorted(self.terminals.items(), key=lambda pair: pair[1].get('terminal_at') or 0.0)
+            for session_id, _ in ordered[:len(self.terminals) - TERMINAL_LIMIT]:
+                self.terminals.pop(session_id, None)
+
+    def _terminate_locked(self, item, reason):
+        if item.get('_terminal_written'):
+            return False
+        item['_terminal_written'] = True
+        phase = 'ended' if reason in _ENDED_REASONS else 'failed'
+        if item.get('_suppress_terminal'):
+            if self.requests.get(item['id']) is item:
+                self.requests.pop(item['id'], None)
+            item.update(phase=phase, status=phase, viewable=False, needs_interaction=False,
+                        terminal_reason='', terminal_at=0.0)
+            return False
+        now = time.time()
+        total = float(item.get('total_deadline') or item.get('expires_at') or now)
+        record = {
+            'id': item.get('id', ''),
+            'scope': item.get('scope', ''),
+            'host': item.get('host', ''),
+            'status': phase,
+            'expires_at': float(item.get('expires_at') or total),
+            'phase': phase,
+            'viewable': False,
+            'needs_interaction': False,
+            'stage_started_at': float(item.get('stage_started_at') or total),
+            'phase_deadline': total,
+            'total_deadline': total,
+            'terminal_reason': reason,
+            'terminal_at': now,
+        }
+        self.terminals[item['id']] = {key: record[key] for key in _PUBLIC_FIELDS}
+        self._prune_terminals_locked()
+        if self.requests.get(item['id']) is item:
+            self.requests.pop(item['id'], None)
+        item.update(phase=phase, status=phase, viewable=False, needs_interaction=False,
+                    terminal_reason=reason, terminal_at=now)
+        return True
+
     def status(self):
         with self.lock:
-            return [{key: item[key] for key in ('id', 'scope', 'host', 'status', 'expires_at')}
-                    for item in self.requests.values() if not item['cancel'].is_set()]
+            self._prune_terminals_locked()
+            rows = [self._public_locked(item) for item in self.requests.values()
+                    if not item['cancel'].is_set()]
+            rows.extend(dict(record) for record in self.terminals.values())
+            return rows
 
     def browser_active(self, session_id):
         with self.lock:
             item = self.requests.get(session_id)
-            return bool(item and item['status'] == 'waiting' and not item['cancel'].is_set()
-                        and item['expires_at'] > time.time() and item['token'] in self.scopes
-                        and item['id'] == self.desktop_session)
+            return bool(item and self._viewable_locked(item))
 
     def cancel(self, session_id):
         with self.lock:
             item = self.requests.get(session_id)
-            if item: item['cancel'].set()
-        if item: self._revoke_desktop(session_id)
-        return bool(item)
+            if not item:
+                return False
+            item['_cancel_reason'] = item.get('_cancel_reason') or 'cancelled'
+            item['cancel'].set()
+            self._terminate_locked(item, item['_cancel_reason'])
+            owner = self.desktop_session == session_id
+        self._revoke_desktop(session_id)
+        if owner:
+            self._close_driver_if_session(session_id)
+        return True
 
     def _revoke_desktop(self, session_id=None):
         try:
@@ -398,44 +587,86 @@ class BrowserManager:
         except Exception:
             pass
 
+    def _close_driver_if_session(self, session_id):
+        with self.lock:
+            owned = self.desktop_session == session_id
+        if owned:
+            self._close_driver()
+
     def _close_driver(self):
-        if self.idle_timer: self.idle_timer.cancel(); self.idle_timer = None
-        driver, self.driver = self.driver, None
-        self.owner = None
-        with self.lock: self.desktop_session = None
+        with self.lock:
+            if self.idle_timer: self.idle_timer.cancel(); self.idle_timer = None
+            driver, self.driver = self.driver, None
+            self.owner = None
+            lease, self.lease = self.lease, None
+            self.desktop_session = None
         try:
             if driver: driver.quit()
         except Exception: pass
         finally:
-            if self.lease: self.lease.release(); self.lease = None
+            if lease:
+                try: lease.release()
+                except RuntimeError: pass
 
     def _expire_idle(self):
         if self.operation.acquire(blocking=False):
             try: self._close_driver()
             finally: self.operation.release()
+            return
+        with self.lock:
+            if self.driver is not None and self.idle_timer is not None:
+                timer = threading.Timer(.05, self._expire_idle)
+                timer.daemon = True
+                self.idle_timer = timer
+                timer.start()
+
+    def _schedule_idle(self, token):
+        with self.lock:
+            if self.idle_timer: self.idle_timer.cancel(); self.idle_timer = None
+            if self.driver is None:
+                return False
+            delay = IDLE_REUSE_SECONDS
+            record = self.scopes.get(token)
+            if record and record.get('deadline') is not None:
+                delay = min(delay, max(0.0, record['deadline'] - time.monotonic()))
+            if delay <= 0:
+                return True
+            timer = threading.Timer(delay, self._expire_idle)
+            timer.daemon = True
+            self.idle_timer = timer
+            timer.start()
+            return False
 
     def close_scope(self, scope):
         with self.lock:
+            tokens = {token for token, value in self.scopes.items() if value['scope'] == scope}
             self.scopes = {token: value for token, value in self.scopes.items() if value['scope'] != scope}
             affected = []
-            for item in self.requests.values():
+            for item in list(self.requests.values()):
                 if item['scope'] == scope:
+                    item['_cancel_reason'] = item.get('_cancel_reason') or 'scope_closed'
                     item['cancel'].set()
+                    self._terminate_locked(item, item['_cancel_reason'])
                     affected.append(item['id'])
             self.jobs = {key: value for key, value in self.jobs.items() if value['scope'] != scope}
+            owner_scope = bool(self.owner and (self.owner[0] in tokens or self.owner[1] == scope))
+            owns_desktop = self.desktop_session in affected or owner_scope
         for session_id in affected:
             self._revoke_desktop(session_id)
-        if self.operation.acquire(blocking=False):
-            try:
-                if self.owner and self.owner[0] == scope: self._close_driver()
-            finally: self.operation.release()
+        if owns_desktop:
+            self._close_driver()
 
     def shutdown(self):
         with self.lock:
             self.scopes.clear()
-            for item in self.requests.values(): item['cancel'].set()
+            for item in self.requests.values():
+                item['cancel'].set()
+                item['_suppress_terminal'] = True
+            self.requests.clear()
+            self.jobs.clear()
+            self.terminals.clear()
         self._revoke_desktop()
-        self._expire_idle()
+        self._close_driver()
 
     def start(self, token, url, timeout, cookies, proxy):
         scope = self._scope(token)
@@ -455,9 +686,19 @@ class BrowserManager:
             timeout=min(float(timeout),record['manual_timeout'],remaining-1)
             self.jobs[job_id] = {'scope': scope, 'token': token, 'state': 'pending', 'expires': min(record['expires'],now+timeout+15)}
         def run():
-            try: result = {'state': 'done', 'result': self.fetch(token, url, timeout, cookies, proxy)}
-            except ValueError as exc: result = {'state': 'error', 'error': str(exc)}
+            succeeded = False
+            try:
+                result = {'state': 'done', 'result': self.fetch(token, url, timeout, cookies, proxy)}
+                succeeded = True
+            except ValueError as exc:
+                result = {'state': 'error', 'error': str(exc)}
+            except Exception:
+                result = {'state': 'error', 'error': '人工验证失败'}
             with self.lock:
+                if succeeded:
+                    record = self.scopes.get(token)
+                    if record and record['scope'] == scope and record['attempts'] > 0:
+                        record['attempts'] -= 1
                 if job_id in self.jobs: self.jobs[job_id].update(result)
         threading.Thread(target=run, daemon=True).start()
         return {'job_id': job_id}
@@ -476,50 +717,108 @@ class BrowserManager:
         parsed = urlsplit(url)
         if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username is not None:
             raise ValueError('人工验证目标网址无效')
+        host = parsed.hostname
+        with self.lock:
+            record = self.scopes.get(token)
+            if not record:
+                raise ValueError('人工验证任务令牌已失效')
+            now_mono = time.monotonic()
+            effective = min(float(timeout), 300.0)
+            if record.get('deadline') is not None:
+                effective = min(effective, max(0.0, record['deadline'] - now_mono))
+            if effective <= 0:
+                raise ValueError('人工验证等待超时')
         session_id = secrets.token_urlsafe(18)
-        deadline = time.monotonic() + min(float(timeout), 300)
-        item = {'id': session_id, 'scope': scope, 'token': token, 'host': parsed.hostname, 'status': 'queued',
-                'expires_at': time.time() + min(float(timeout), 300), 'cancel': threading.Event()}
+        now_wall = time.time()
+        deadline = time.monotonic() + effective
+        expires_at = now_wall + effective
+        item = {
+            'id': session_id, 'scope': scope, 'token': token, 'host': host,
+            'status': 'queued', 'phase': 'queued', 'viewable': False, 'needs_interaction': False,
+            'stage_started_at': now_wall, 'phase_deadline': expires_at, 'total_deadline': expires_at,
+            'terminal_reason': '', 'terminal_at': 0.0,
+            'expires_at': expires_at, 'cancel': threading.Event(),
+        }
         with self.lock: self.requests[session_id] = item
-        acquired = False; success = False
-        def check():
-            self._scope(token)
-            if item['cancel'].is_set(): raise ValueError('人工验证已取消')
-            if time.monotonic() >= deadline: raise ValueError('人工验证等待超时')
+        acquired = False
+        touched = False
+        success = False
+        outcome_reason = 'browser_error'
         watch = _PageWatch()
+
+        def check():
+            with self.lock:
+                record = self.scopes.get(token)
+                if not record or record.get('expires', 0) <= time.monotonic():
+                    raise _SessionStop('scope_closed', '人工验证任务令牌已失效')
+                if record.get('deadline') is not None and time.monotonic() >= record['deadline']:
+                    raise _SessionStop('timeout', '人工验证等待超时')
+            if item['cancel'].is_set():
+                raise _SessionStop(item.get('_cancel_reason') or 'cancelled', '人工验证已取消')
+            if time.monotonic() >= deadline or time.time() >= item['expires_at']:
+                raise _SessionStop('timeout', '人工验证等待超时')
+
+        def set_phase(phase, status):
+            with self.lock:
+                if item.get('_terminal_written'):
+                    return
+                if item.get('phase') != phase:
+                    item['phase'] = phase
+                    item['stage_started_at'] = time.time()
+                item['status'] = status
+                item['viewable'] = False
+                item['needs_interaction'] = phase == 'waiting' and not item['cancel'].is_set()
+                item['phase_deadline'] = item['total_deadline']
+
         try:
             while not acquired:
                 check(); acquired = self.operation.acquire(timeout=.1)
             check()
-            if self.idle_timer: self.idle_timer.cancel(); self.idle_timer = None
-            owner = (scope, parsed.hostname, proxy, _cookie_key(cookies))
-            fresh = self.owner != owner
-            if fresh:
+            set_phase('starting', 'opening')
+            check()
+            owner = (token, scope, host.casefold(), proxy, _cookie_key(cookies))
+            with self.lock:
+                reuse = bool(self.driver is not None and self.lease is not None and self.owner == owner)
+            if not reuse:
+                # A different owner never waits behind another session's idle
+                # reuse window: evict it and release the shared desktop first.
                 self._close_driver()
                 if self.desktop_lock is None:
                     from .tasks import _google_browser_session_lock
                     desktop = _google_browser_session_lock
                 else: desktop = self.desktop_lock
                 while not desktop.acquire(timeout=.1): check()
-                self.lease = desktop
-                item['status'] = 'opening'
+                with self.lock: self.lease = desktop
+                touched = True
+                check()
+                set_phase('starting', 'opening')
                 self.driver = self.driver_factory(proxy)
-                self.owner = owner
-            with self.lock: self.desktop_session = session_id
+                with self.lock: self.owner = owner
+            else:
+                touched = True
+                with self.lock:
+                    if self.idle_timer: self.idle_timer.cancel(); self.idle_timer = None
+            with self.lock:
+                self.desktop_session = session_id
+            set_phase('opening', 'opening')
+            check()
             driver = self.driver
             from selenium.common.exceptions import TimeoutException
             try: driver.get(url)
             except TimeoutException: pass  # A challenge may still be visible and interactive.
             except Exception as exc:
-                raise ValueError(f'无法打开 {parsed.hostname}，浏览器连接异常（{type(exc).__name__}）。'
-                                 '可重试或跳过该来源。') from None
+                if item['cancel'].is_set(): check()
+                raise _SessionStop('navigation_failed',
+                                   f'无法打开 {host}，浏览器连接异常（{type(exc).__name__}）。'
+                                   '可重试或跳过该来源。') from None
             check()
-            if fresh and cookies and (urlsplit(driver.current_url).hostname or '').casefold() == parsed.hostname.casefold():
+            if not reuse and cookies and (urlsplit(driver.current_url).hostname or '').casefold() == host.casefold():
                 for name, value in cookies.items():
                     if name.lower() not in ('cf_clearance', '__cf_bm', '_cfuvid') and not name.lower().startswith('__cf_chl'):
-                        driver.add_cookie({'name': name, 'value': value, 'domain': parsed.hostname, 'path': '/'})
+                        driver.add_cookie({'name': name, 'value': value, 'domain': host, 'path': '/'})
                 try: driver.refresh()
                 except TimeoutException: pass
+            check()
             while True:
                 check()
                 try:
@@ -531,46 +830,78 @@ class BrowserManager:
                     # error, not a reason to keep the desktop forever.
                     check()
                     if watch.read_failed(time.monotonic()):
-                        raise ValueError(f'无法读取 {parsed.hostname} 的浏览器页面，连接可能已中断。'
-                                         '可重试或跳过该来源。') from None
-                    if item['status'] != 'waiting':
-                        item['status'] = 'opening'
+                        raise _SessionStop('connection_lost',
+                                           f'无法读取 {host} 的浏览器页面，连接可能已中断。'
+                                           '可重试或跳过该来源。') from None
+                    if item.get('phase') in ('waiting', 'verifying'):
+                        set_phase('verifying', 'opening')
+                    else:
+                        set_phase('opening', 'opening')
                     item['cancel'].wait(.25)
                     continue
                 watch.read_ok()
                 check()  # Selenium reads can block while cancellation/deadline changes.
                 final = urlsplit(final_url)
-                if ((final.hostname or '').casefold() != parsed.hostname.casefold()
+                if ((final.hostname or '').casefold() != host.casefold()
                         or final.username is not None or final.password is not None):
-                    raise ValueError('验证页面跳转到其他网站，已停止以隔离登录 Cookie')
+                    raise _SessionStop('redirect', '验证页面跳转到其他网站，已停止以隔离登录 Cookie')
                 probe = (lambda: has_visible_password(driver)) if hasattr(driver, 'execute_script') else None
                 problem = page_problem(final_url, html, probe)
                 if not problem:
-                    if len(html.encode('utf-8')) > 12 * 1024 * 1024: raise ValueError('浏览器页面超过大小限制')
+                    if len(html.encode('utf-8')) > 12 * 1024 * 1024:
+                        raise _SessionStop('page_too_large', '浏览器页面超过大小限制')
+                    set_phase('ready', 'opening')
+                    check()
                     success = True
+                    outcome_reason = 'completed'
                     return {'status': 200, 'url': final_url, 'response': html}
                 state = _page_state(driver)
                 verdict = watch.observe(problem, state, time.monotonic())
                 if verdict == 'stalled':
-                    raise ValueError(_stalled_message(parsed.hostname, state))
+                    raise _SessionStop('stalled', _stalled_message(host, state))
                 if verdict == 'empty-stalled':
-                    raise ValueError(f'{parsed.hostname} 长时间没有返回页面内容，可能连接异常。'
-                                     '可重试或跳过该来源。')
-                item['status'] = 'waiting' if verdict == 'interactive' else 'opening'
-                item['cancel'].wait(.25)
-        except ValueError: raise
+                    raise _SessionStop('empty_stalled',
+                                       f'{host} 长时间没有返回页面内容，可能连接异常。'
+                                       '可重试或跳过该来源。')
+                if verdict == 'interactive':
+                    set_phase('waiting', 'waiting')
+                elif item.get('phase') in ('waiting', 'verifying'):
+                    set_phase('verifying', 'opening')
+                else:
+                    set_phase('opening', 'opening')
+                if item['cancel'].wait(.25):
+                    check()
+        except _SessionStop as exc:
+            outcome_reason = exc.reason
+            raise ValueError(str(exc)) from None
+        except ValueError:
+            raise
         except Exception:
+            outcome_reason = 'browser_error'
             raise ValueError('人工验证浏览器启动或操作失败，请检查容器浏览器环境') from None
         finally:
+            if success:
+                reason = 'completed'
+            elif item['cancel'].is_set():
+                reason = item.get('_cancel_reason') or 'cancelled'
+            else:
+                reason = outcome_reason
             with self.lock:
-                self.requests.pop(session_id, None)
-                if self.desktop_session == session_id: self.desktop_session = None
+                self._terminate_locked(item, reason)
+                if self.desktop_session == session_id:
+                    self.desktop_session = None
             self._revoke_desktop(session_id)
             if acquired:
-                if not success or token not in self.scopes: self._close_driver()
+                if not success:
+                    if touched:
+                        self._close_driver()
                 else:
-                    self.idle_timer = threading.Timer(60, self._expire_idle)
-                    self.idle_timer.daemon = True; self.idle_timer.start()
+                    with self.lock:
+                        live = token in self.scopes
+                    if not live:
+                        self._close_driver()
+                    elif self._schedule_idle(token):
+                        self._close_driver()
                 self.operation.release()
 
 
@@ -677,12 +1008,19 @@ class DesktopSupervisor:
 
     @staticmethod
     def _stop(proc):
-        if proc is None or proc.poll() is not None: return
-        try: proc.terminate()
-        except OSError: return
-        try: proc.wait(timeout=5)
-        except Exception:
-            try: proc.kill(); proc.wait(timeout=5)
+        if proc is None: return
+        try:
+            if proc.poll() is None:
+                try: proc.terminate()
+                except OSError: pass
+                try: proc.wait(timeout=5)
+                except Exception:
+                    try: proc.kill()
+                    except OSError: pass
+                    try: proc.wait(timeout=5)
+                    except Exception: pass
+        finally:
+            try: proc.poll()
             except Exception: pass
 
     def ensure_display(self, timeout=10):

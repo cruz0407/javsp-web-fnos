@@ -3428,10 +3428,10 @@ def _google_images_with_chromium(query: str, proxies: dict[str, str], task_id: s
     try:
         from selenium import webdriver
         from selenium.webdriver.chrome.options import Options
-        from selenium.webdriver.chrome.service import Service
         from selenium.webdriver.support.ui import WebDriverWait
     except ImportError as exc:
         raise RuntimeError("浏览器搜索组件不可用") from exc
+    from .browser_manager import ReapingChromeService
 
     binary = os.environ.get("JAVSP_GOOGLE_CHROMIUM", "").strip()
     if not binary:
@@ -3475,7 +3475,7 @@ def _google_images_with_chromium(query: str, proxies: dict[str, str], task_id: s
         raise RuntimeError("Google 浏览器正在供其他任务操作，请稍后重试")
     driver = None
     try:
-        driver = webdriver.Chrome(service=Service(executable_path=driver_binary), options=options)
+        driver = webdriver.Chrome(service=ReapingChromeService(executable_path=driver_binary), options=options)
         if interactive_browser:
             driver.set_window_position(0, 0)
             driver.set_window_size(1440, 900)

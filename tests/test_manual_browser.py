@@ -106,15 +106,15 @@ class ManualBrowserTests(unittest.TestCase):
             self.assertFalse(self.manager.browser_active(session['id']))
         finally:self.manager.close_scope('test');worker.join(2)
 
-    def test_scope_limits_manual_jobs_and_expired_jobs_cannot_be_polled(self):
-        with patch.object(self.manager,'fetch',return_value={'status':200,'url':'https://site.test/','response':'ok'}):
+    def test_scope_limits_failed_manual_jobs_and_expired_jobs_cannot_be_polled(self):
+        with patch.object(self.manager,'fetch',side_effect=ValueError('站点失败')):
             first=self.manager.start(self.token,'https://site.test/',30,{},'')['job_id']
             second=self.manager.start(self.token,'https://site.test/',30,{},'')['job_id']
             with self.assertRaisesRegex(ValueError,'次数已用完'):
                 self.manager.start(self.token,'https://site.test/',30,{},'')
             for _ in range(100):
                 try:
-                    if self.manager.result(self.token,first)['state']=='done' and self.manager.result(self.token,second)['state']=='done':break
+                    if self.manager.result(self.token,first)['state']=='error' and self.manager.result(self.token,second)['state']=='error':break
                 except ValueError:pass
                 time.sleep(.005)
         with self.manager.lock:self.manager.jobs[first]['expires']=time.monotonic()-1
@@ -272,7 +272,7 @@ class ManualBrowserTests(unittest.TestCase):
         with patch.dict(os.environ,{'JAVSP_GOOGLE_BROWSER_VNC':'0'}):
             with self.assertRaisesRegex(ValueError,'人工验证'):
                 manager.fetch(env['JAVSP_MANUAL_BROWSER_TOKEN'],'https://site.test/',2,{},'')
-        self.assertEqual(manager.status(),[])
+        self.assertEqual([item for item in manager.status() if item['phase'] not in ('ended','failed')],[])
         self.assertTrue(manager.operation.acquire(blocking=False));manager.operation.release()
         self.assertTrue(manager.desktop_lock.acquire(blocking=False));manager.desktop_lock.release()
 
