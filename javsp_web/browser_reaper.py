@@ -132,16 +132,20 @@ class TreeReaper:
     def _drain(self):
         """Reap every exited child/descendant without blocking."""
         reaped = 0
-        while not self.no_children:
+        while True:
             try:
                 pid, status = self.reap()
             except ChildProcessError:
                 self.no_children = True
+                _trace('reap-echild', child=self.child_pid, status=self.status,
+                       reaped=self.reaped)
                 break
             if not pid:
                 break
+            self.no_children = False
             reaped += 1
             self.reaped += 1
+            _trace('reaped', pid=pid, raw_status=status)
             if pid == self.child_pid:
                 self.status = status
         return reaped
@@ -174,6 +178,10 @@ class TreeReaper:
                 _trace('cleanup-kill', alive=self._alive())
                 self._wait_until_empty(self.kill_timeout)
         self._drain()
+        if self.status is None and self.child_pid is not None:
+            # The driver can exit between the alive check and the last drain;
+            # always give waitpid another turn before leaving the wrapper.
+            self._drain()
         _trace('cleanup-done', alive=self._alive(), status=self.status, reaped=self.reaped)
 
     def exit_code(self):
