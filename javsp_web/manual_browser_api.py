@@ -1,5 +1,6 @@
 """Worker capability endpoint and administrator-only interactive desktop."""
 import re
+from typing import Any
 from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, WebSocket
 from pydantic import BaseModel, Field
@@ -16,7 +17,7 @@ router = APIRouter(prefix='/api/manual-browser')
 class BrowserFetch(BaseModel):
     url: str = Field(min_length=1, max_length=4096)
     timeout: float = Field(default=180, ge=1, le=300)
-    cookies: dict[str, str] = Field(default_factory=dict, max_length=100)
+    cookies: dict[str, Any] = Field(default_factory=dict, max_length=100)
     proxy: str = Field(default='', max_length=2048)
 
 

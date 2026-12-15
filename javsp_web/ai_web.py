@@ -17,7 +17,7 @@ import requests
 from requests.adapters import HTTPAdapter
 
 from . import ai, storage
-from .cookiecloud import CookieCloudError, get_synced_cookies
+from .cookiecloud import CookieCloudError, cookie_value, get_synced_cookies
 
 MAX_BYTES = 1_500_000
 CRAWLER_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36'
@@ -169,7 +169,7 @@ def _matching_cookies(collection, url):
     result = {}
     for domain, values in sorted(collection.items(), key=lambda item: len(item[0])):
         if host == domain or host.endswith('.' + domain):
-            result.update(values)
+            result.update({name: cookie_value(entry) for name, entry in values.items()})
     return result
 
 

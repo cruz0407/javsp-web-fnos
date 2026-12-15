@@ -1,5 +1,6 @@
 from pathlib import Path
 import json
+import os
 import tempfile
 import unittest
 import time
@@ -338,9 +339,15 @@ class DiscoveryRankingTest(unittest.TestCase):
             calls.append((url, kwargs))
             return html_response('<html></html>')
 
+        clearance = {'value': 'challenge-value', 'domain': '.f101w.com', 'path': '/',
+                     'expires': 1893456000, 'secure': True, 'httpOnly': True,
+                     'sameSite': 'no_restriction'}
+        bot = {'value': 'bot-value', 'domain': '.f101w.com', 'path': '/',
+               'expires': 1893456000, 'secure': True, 'httpOnly': True, 'sameSite': 'no_restriction'}
         collection = {
             'f101w.com': {'session': 'secret-value', 'theme': 'dark',
-                          'cf_clearance': 'challenge-value', '__cf_bm': 'bot-value',
+                          'cf_clearance': clearance, '__cf_bm': bot,
+                          '_cfuvid': {'value': 'tracking', 'domain': '.f101w.com', 'path': '/'},
                           '__cf_chl_2': 'challenge-state'},
             'www.f101w.com': {'uid': 'specific-value'},
             'evilf101w.com': {'wrong': 'must-not-send'},
@@ -352,15 +359,34 @@ class DiscoveryRankingTest(unittest.TestCase):
                 patch.object(discovery.requests, 'get', side_effect=get):
             discovery.fetch_html('https://www.f101w.com/cn/vl_bestrated.php?mode=1&page=1')
             discovery.fetch_html('https://www.javlibrary.com/cn/vl_mostwanted.php?mode=2&page=1')
+            cookies, note = discovery._cookiecloud_cookies(
+                'https://www.f101w.com/cn/vl_bestrated.php?mode=1&page=1')
 
         mirror_headers = calls[0][1]['headers']
         self.assertEqual(calls[0][1]['cookies'],
-                         {'session': 'secret-value', 'theme': 'dark', 'uid': 'specific-value'})
+                         {'session': 'secret-value', 'theme': 'dark', 'uid': 'specific-value',
+                          'cf_clearance': 'challenge-value', '__cf_bm': 'bot-value'})
+        self.assertEqual(cookies['cf_clearance']['domain'], '.f101w.com')
+        self.assertEqual(cookies['cf_clearance']['path'], '/')
+        self.assertEqual(cookies['cf_clearance']['expires'], 1893456000)
+        self.assertIs(cookies['cf_clearance']['secure'], True)
+        self.assertIs(cookies['cf_clearance']['httpOnly'], True)
+        self.assertEqual(cookies['cf_clearance']['sameSite'], 'no_restriction')
+        self.assertEqual(note, '')
         self.assertEqual(mirror_headers['User-Agent'], discovery.BROWSER_USER_AGENT)
         self.assertEqual(mirror_headers['Accept-Language'], 'zh-CN,zh;q=0.9,en;q=0.8')
         self.assertEqual(mirror_headers['Referer'], 'https://www.f101w.com/cn/')
         self.assertEqual(calls[1][1]['cookies'], {'official': 'other-site'})
         self.assertEqual(calls[1][1]['headers']['Referer'], 'https://www.javlibrary.com/cn/')
+
+        with patch.dict(os.environ, {'JAVSP_CF_COOKIE_PASSTHROUGH': '0'}), \
+                patch.object(discovery.storage, 'get_cookiecloud_settings',
+                             return_value={'enabled': True}), \
+                patch.object(discovery, 'get_synced_cookies', return_value=collection), \
+                patch.object(discovery.requests, 'get', side_effect=get):
+            discovery.fetch_html('https://www.f101w.com/cn/vl_bestrated.php?mode=1&page=1')
+        self.assertEqual(calls[-1][1]['cookies'],
+                         {'session': 'secret-value', 'theme': 'dark', 'uid': 'specific-value'})
 
     def test_javlibrary_403_explains_cookiecloud_state_without_exposing_values(self):
         url = 'https://www.f101w.com/cn/vl_bestrated.php?mode=1&page=1'
@@ -369,8 +395,7 @@ class DiscoveryRankingTest(unittest.TestCase):
         cases = (
             ({'enabled': False}, {}, '未启用 CookieCloud'),
             ({'enabled': True}, {}, 'CookieCloud 中没有 www.f101w.com 的常规登录 Cookie'),
-            ({'enabled': True}, {'f101w.com': {'cf_clearance': 'challenge-value'}},
-             'CookieCloud 中没有 www.f101w.com 的常规登录 Cookie'),
+            ({'enabled': True}, {'f101w.com': {'cf_clearance': 'challenge-value'}}, '站点仍要求验证'),
             ({'enabled': True}, {'f101w.com': {'session': 'secret-value'}}, '站点仍要求验证'),
             ({'enabled': True}, None, 'CookieCloud 同步失败'),
         )
@@ -389,6 +414,15 @@ class DiscoveryRankingTest(unittest.TestCase):
                 self.assertIn(expected, message)
                 self.assertNotIn('secret-value', message)
                 self.assertNotIn('private detail', message)
+        with patch.dict(os.environ, {'JAVSP_CF_COOKIE_PASSTHROUGH': '0'}), \
+                patch.object(discovery.storage, 'get_cookiecloud_settings', return_value={'enabled': True}), \
+                patch.object(discovery, 'get_synced_cookies',
+                             return_value={'f101w.com': {'cf_clearance': 'challenge-value'}}), \
+                patch.object(discovery.requests, 'get', return_value=challenge):
+            with self.assertRaises(discovery.SourceError) as context:
+                discovery.fetch_html(url)
+        self.assertIn('没有 www.f101w.com 的常规登录 Cookie', str(context.exception))
+        self.assertNotIn('challenge-value', str(context.exception))
 
     def test_cookiecloud_403_keeps_stale_items_without_writing_cookie_values(self):
         page = javlibrary_page(javlibrary_item('ABC-001', 'First', 'a'),

@@ -132,6 +132,36 @@ def _service_call(method, endpoint, challenge_errors=False, **kwargs):
         raise WebsiteError('FlareSolverr 连接失败、超时或响应无效；请检查配套容器、地址与 Docker 网络') from None
 
 
+def _cf_cookie_passthrough_enabled():
+    return os.environ.get('JAVSP_CF_COOKIE_PASSTHROUGH', '1').strip().lower() not in ('0', 'false', 'off', 'no')
+
+
+def _payload_cookies(url, cookies):
+    """Bind cookies to the original host; only CookieCloud metadata carries clearance."""
+    target = urlsplit(url)
+    result = []
+    for name, entry in (cookies or {}).items():
+        metadata = entry if isinstance(entry, dict) else None
+        value = str(metadata.get('value') if metadata is not None else entry)
+        lowered = str(name).lower()
+        if lowered == '_cfuvid' or lowered.startswith('__cf_chl'):
+            continue
+        if lowered in ('cf_clearance', '__cf_bm'):
+            if metadata is None or not _cf_cookie_passthrough_enabled():
+                continue
+        item = {'name': str(name), 'value': value, 'domain': target.hostname, 'path': '/'}
+        if metadata is not None:
+            domain = str(metadata.get('domain') or '').strip().lower()
+            bare = domain.lstrip('.')
+            if bare and (target.hostname == bare or target.hostname.endswith('.' + bare)):
+                item['domain'] = domain
+            path = str(metadata.get('path') or '/')
+            if path.startswith('/'):
+                item['path'] = path
+        result.append(item)
+    return result
+
+
 def solve(url, endpoint, timeout_seconds=60, browser_proxy='', cookies=None):
     endpoint = service_url(endpoint)
     proxy = browser_proxy_url(browser_proxy)
@@ -143,13 +173,9 @@ def solve(url, endpoint, timeout_seconds=60, browser_proxy='', cookies=None):
     if seconds < 1:
         raise WebsiteError('FlareSolverr 剩余抓取时间不足，已停止浏览器请求')
     payload = {'cmd': 'request.get', 'url': url, 'maxTimeout': int(seconds * 1000)}
-    # FlareSolverr navigates before adding these cookies. Bind the original
-    # host explicitly so a redirect cannot install login cookies on another host.
-    login_cookies = [{'name': name, 'value': value, 'domain': target.hostname, 'path': '/'} for name, value in (cookies or {}).items()
-                     if name.lower() not in ('cf_clearance', '__cf_bm', '_cfuvid')
-                     and not name.lower().startswith('__cf_chl')]
-    if login_cookies:
-        payload['cookies'] = login_cookies
+    browser_cookies = _payload_cookies(url, cookies)
+    if browser_cookies:
+        payload['cookies'] = browser_cookies
     if proxy:
         payload['proxy'] = {'url': proxy}
     data = _service_call('post', endpoint, challenge_errors=True, timeout=seconds + SERVICE_OVERHEAD_SECONDS, json=payload)

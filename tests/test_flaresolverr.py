@@ -57,17 +57,46 @@ class SolverTests(unittest.TestCase):
         solve.assert_not_called()
 
     def test_payload_filters_cf_cookie_and_keeps_matching_login_cookie(self):
+        import os
         payload = {'status': 'ok', 'solution': {'status': 200, 'url': self.challenge.url,
                    'response': '<html><title>Film</title></html>'}}
+        metadata = lambda value, domain='site.test', path='/': {
+            'value': value, 'domain': domain, 'path': path, 'expires': 1893456000,
+            'secure': True, 'httpOnly': True, 'sameSite': 'no_restriction'}
+        cookiecloud = {
+            'session': metadata('fake-login'),
+            'cf_clearance': metadata('old-clearance', '.site.test'),
+            '__cf_bm': metadata('old-bm', '.site.test'),
+            '_cfuvid': metadata('tracking', '.site.test'),
+            '__cf_chl_2': metadata('state', '.site.test'),
+        }
         with patch.object(self.solver, 'bounded_request', return_value=response(json.dumps(payload))) as post:
-            result = self.solver.solve(self.challenge.url, 'http://flaresolverr:8191', 20, '',
-                                       {'session': 'fake-login', 'cf_clearance': 'old-clearance', '__cf_bm': 'old-bm'})
+            result = self.solver.solve(self.challenge.url, 'http://flaresolverr:8191', 20, '', cookiecloud)
         self.assertEqual(result.status_code, 200)
         self.assertIn('Film', result.text)
-        self.assertEqual(post.call_args.kwargs['json']['cookies'], [{'name': 'session', 'value': 'fake-login', 'domain':'site.test', 'path':'/'}])
+        sent = post.call_args.kwargs['json']['cookies']
+        self.assertEqual([item['name'] for item in sent],
+                         ['session', 'cf_clearance', '__cf_bm'])
+        self.assertEqual(sent[1], {'name': 'cf_clearance', 'value': 'old-clearance',
+                                   'domain': '.site.test', 'path': '/'})
+        self.assertEqual(sent[2]['domain'], '.site.test')
         self.assertEqual(post.call_args.args[1], 'http://flaresolverr:8191/v1')
         self.assertFalse(post.call_args.args[0].__self__.trust_env)
         self.assertFalse(post.call_args.kwargs['allow_redirects'])
+
+        # Plain caller cookies are not CookieCloud clearance and stay filtered.
+        with patch.object(self.solver, 'bounded_request', return_value=response(json.dumps(payload))) as post:
+            self.solver.solve('https://site.test/other', 'http://flaresolverr:8191', 20, '',
+                              {'session': 'plain', 'cf_clearance': 'plain', '__cf_bm': 'plain'})
+        self.assertEqual(post.call_args.kwargs['json']['cookies'],
+                         [{'name': 'session', 'value': 'plain', 'domain': 'site.test', 'path': '/'}])
+
+        # The passthrough switch disables CookieCloud clearance too.
+        with patch.dict(os.environ, {'JAVSP_CF_COOKIE_PASSTHROUGH': '0'}), \
+                patch.object(self.solver, 'bounded_request', return_value=response(json.dumps(payload))) as post:
+            self.solver.solve(self.challenge.url, 'http://flaresolverr:8191', 20, '', cookiecloud)
+        self.assertEqual(post.call_args.kwargs['json']['cookies'],
+                         [{'name': 'session', 'value': 'fake-login', 'domain': 'site.test', 'path': '/'}])
 
     def test_unsolved_challenge_and_invalid_service_results_are_rejected(self):
         for payload in [{'status': 'error', 'message': 'SECRET'}, {'status': 'ok'},

@@ -10,6 +10,50 @@ _cached_mtime = None
 _cached_cookies = {}
 
 
+def _cookie_value(entry):
+    if isinstance(entry, dict):
+        value = entry.get("value")
+        return "" if value is None else str(value)
+    return "" if entry is None else str(entry)
+
+
+def _normalize_entry(domain_key, name, entry):
+    host = str(domain_key or "").strip().lstrip(".").lower()
+    if isinstance(entry, dict):
+        raw_domain = str(entry.get("domain") or domain_key or host).strip().lower()
+        raw_expires = entry.get("expires")
+        if raw_expires is None:
+            raw_expires = entry.get("expirationDate")
+        expires = None
+        if raw_expires is not None and not isinstance(raw_expires, bool):
+            try:
+                number = float(raw_expires)
+                expires = int(number) if number.is_integer() else number
+            except (TypeError, ValueError):
+                expires = None
+            if expires is not None and expires <= 0:
+                expires = None
+        same_site = entry.get("sameSite")
+        return {
+            "value": _cookie_value(entry),
+            "domain": raw_domain or host,
+            "path": str(entry.get("path") or "/"),
+            "expires": expires,
+            "secure": bool(entry.get("secure")),
+            "httpOnly": bool(entry.get("httpOnly")),
+            "sameSite": str(same_site) if same_site is not None else None,
+        }
+    return {
+        "value": str(entry),
+        "domain": str(domain_key or host),
+        "path": "/",
+        "expires": None,
+        "secure": False,
+        "httpOnly": False,
+        "sameSite": None,
+    }
+
+
 def _load_cookies():
     global _cached_path, _cached_mtime, _cached_cookies
     path_text = os.environ.get("JAVSP_COOKIECLOUD_FILE", "")
@@ -32,20 +76,29 @@ def _load_cookies():
             if not isinstance(values, dict):
                 continue
             host = str(domain).strip().lstrip(".").lower()
-            cookies = {str(name): str(value) for name, value in values.items() if str(name) and value is not None}
+            cookies = {}
+            for name, entry in values.items():
+                name = str(name)
+                if name and entry is not None:
+                    cookies[name] = _normalize_entry(domain, name, entry)
             if host and cookies:
                 normalized[host] = cookies
     _cached_path, _cached_mtime, _cached_cookies = path, mtime, normalized
     return normalized
 
 
-def cookies_for_url(url):
-    """Return CookieCloud cookies whose domain matches *url*."""
+def cookie_entries_for_url(url):
+    """Return CookieCloud cookies with metadata whose domain matches *url*."""
     host = (urlsplit(url).hostname or "").lower()
     if not host:
         return {}
     matches = [(domain, cookies) for domain, cookies in _load_cookies().items() if host == domain or host.endswith("." + domain)]
     result = {}
     for _, cookies in sorted(matches, key=lambda item: len(item[0])):
-        result.update(cookies)
+        result.update({name: dict(entry) for name, entry in cookies.items()})
     return result
+
+
+def cookies_for_url(url):
+    """Return CookieCloud cookies whose domain matches *url* as flat values."""
+    return {name: _cookie_value(entry) for name, entry in cookie_entries_for_url(url).items()}

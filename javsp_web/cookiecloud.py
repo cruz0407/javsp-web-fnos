@@ -27,18 +27,61 @@ def cookiecloud_url(server_url: str, uuid: str) -> str:
     return f"{base}/get/{quote(uuid.strip(), safe='')}"
 
 
-def _cookie_pairs(cookie_data: Any) -> dict[str, dict[str, str]]:
-    """Normalize CookieCloud's domain-keyed cookie collection for JavSP."""
-    result: dict[str, dict[str, str]] = {}
+def _cookie_expiry(item: dict[str, Any]) -> float | int | None:
+    if item.get("session") is True:
+        return None
+    raw = item.get("expires")
+    if raw is None:
+        raw = item.get("expirationDate")
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if value <= 0:
+        return None
+    return int(value) if value.is_integer() else value
+
+
+def _cookie_entry(host: str, raw_domain: Any, item: dict[str, Any], name: str, value: Any) -> dict[str, Any]:
+    domain = str(raw_domain or host or "").strip().lower() or host
+    path = str(item.get("path") or "/").strip() or "/"
+    same_site = item.get("sameSite")
+    if same_site is not None:
+        same_site = str(same_site).strip() or None
+    return {
+        "value": str(value),
+        "domain": domain,
+        "path": path,
+        "expires": _cookie_expiry(item),
+        "secure": bool(item.get("secure")),
+        "httpOnly": bool(item.get("httpOnly")),
+        "sameSite": same_site,
+    }
+
+
+def cookie_value(entry: Any) -> str:
+    """Read a cookie value from metadata entries and legacy flat strings alike."""
+    if isinstance(entry, dict):
+        value = entry.get("value")
+        return "" if value is None else str(value)
+    return "" if entry is None else str(entry)
+
+
+def _cookie_pairs(cookie_data: Any) -> dict[str, dict[str, dict[str, Any]]]:
+    """Normalize CookieCloud's domain-keyed collection and keep browser metadata."""
+    result: dict[str, dict[str, dict[str, Any]]] = {}
 
     def add(domain: Any, item: Any) -> None:
         if not isinstance(item, dict):
             return
-        host = str(item.get("domain") or domain or "").strip().lstrip(".").lower()
+        raw_domain = item.get("domain") or domain or ""
+        host = str(raw_domain).strip().lstrip(".").lower()
         name = str(item.get("name") or "").strip()
         value = item.get("value")
         if host and name and value is not None:
-            result.setdefault(host, {})[name] = str(value)
+            result.setdefault(host, {})[name] = _cookie_entry(host, raw_domain, item, name, value)
 
     if isinstance(cookie_data, dict):
         for domain, entries in cookie_data.items():
@@ -47,9 +90,12 @@ def _cookie_pairs(cookie_data: Any) -> dict[str, dict[str, str]]:
             elif isinstance(entries, dict):
                 for name, value in entries.items():
                     if isinstance(value, dict):
-                        add(domain, value)
+                        add(domain, value | {"name": value.get("name", name)} if "name" not in value else value)
                     elif value is not None:
-                        result.setdefault(str(domain).lstrip(".").lower(), {})[str(name)] = str(value)
+                        host = str(domain).strip().lstrip(".").lower()
+                        if host and str(name).strip():
+                            result.setdefault(host, {})[str(name).strip()] = _cookie_entry(
+                                host, domain, {}, str(name).strip(), value)
             elif isinstance(entries, list):
                 for entry in entries:
                     add(domain, entry)
@@ -57,6 +103,16 @@ def _cookie_pairs(cookie_data: Any) -> dict[str, dict[str, str]]:
         for entry in cookie_data:
             add("", entry)
     return {domain: cookies for domain, cookies in result.items() if cookies}
+
+
+def cookie_entry(domain: Any, name: Any, entry: Any) -> dict[str, Any]:
+    """Return a complete metadata entry from CookieCloud or legacy flat input."""
+    host = str(domain or "").strip().lstrip(".").lower()
+    if isinstance(entry, dict):
+        raw_domain = entry.get("domain") or domain or host
+        value = entry.get("value")
+        return _cookie_entry(host, raw_domain, entry, str(name), "" if value is None else value)
+    return _cookie_entry(host, domain, {}, str(name), entry)
 
 
 def _unpad_pkcs7(data: bytes) -> bytes:
@@ -120,7 +176,7 @@ def _decode_payload(response: requests.Response, uuid: str, password: str, confi
         raise CookieCloudError(f"CookieCloud {label} 解密失败，请检查 UUID、密码和加密类型") from exc
 
 
-def fetch_cookiecloud(settings: dict[str, Any], timeout: float = 15) -> dict[str, dict[str, str]]:
+def fetch_cookiecloud(settings: dict[str, Any], timeout: float = 15) -> dict[str, dict[str, dict[str, Any]]]:
     server_url = str(settings.get("server_url") or "")
     uuid = str(settings.get("uuid") or "")
     password = str(settings.get("password") or "")
@@ -156,7 +212,7 @@ def fetch_cookiecloud(settings: dict[str, Any], timeout: float = 15) -> dict[str
     return cookies
 
 
-def cookiecloud_summary(cookies: dict[str, dict[str, str]]) -> dict[str, int]:
+def cookiecloud_summary(cookies: dict[str, dict[str, Any]]) -> dict[str, int]:
     return {"domains": len(cookies), "cookies": sum(len(values) for values in cookies.values())}
 
 

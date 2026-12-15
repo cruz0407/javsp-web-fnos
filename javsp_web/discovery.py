@@ -1,6 +1,7 @@
 """Public chart adapters and strict catalog-number matching."""
 from datetime import UTC, date, datetime
 from pathlib import Path
+import os
 import re
 import threading
 import time
@@ -11,7 +12,7 @@ from lxml import etree, html
 import requests
 
 from . import storage
-from .cookiecloud import CookieCloudError, get_synced_cookies
+from .cookiecloud import CookieCloudError, cookie_entry, cookie_value, get_synced_cookies
 from .sakura_host import PluginError
 
 JAVDB = 'https://javdb.com'
@@ -113,20 +114,32 @@ def _is_javlibrary(hostname):
                for domain in JAVLIBRARY_HOSTS)
 
 
-def _login_cookie(name):
-    """Keep regular site sessions; never reuse Cloudflare challenge cookies."""
+_CF_COOKIE_NAMES = frozenset(('cf_clearance', '__cf_bm'))
+
+
+def _cf_cookie_passthrough_enabled():
+    return os.environ.get('JAVSP_CF_COOKIE_PASSTHROUGH', '1').strip().lower() not in ('0', 'false', 'off', 'no')
+
+
+def _usable_cookie(name):
+    """Cloudflare clearance is opt-out; in-progress challenge state always drops."""
     lowered = name.lower()
-    return lowered not in ('cf_clearance', '__cf_bm', '_cfuvid') and not lowered.startswith('__cf_chl')
+    if lowered == '_cfuvid' or lowered.startswith('__cf_chl'):
+        return False
+    if lowered in _CF_COOKIE_NAMES:
+        return _cf_cookie_passthrough_enabled()
+    return True
 
 
 def _cookiecloud_cookies(url):
-    """Return (domain-matched login cookies, user-facing absence reason).
+    """Return (domain-matched cookie metadata, user-facing absence reason).
 
     The shared CookieCloud snapshot is filtered by the target host, so a cookie
-    for another site is never attached to this request. Cloudflare challenge
-    cookies are excluded because they only describe the browser that solved
-    that challenge. Values are returned only for ``requests``; error text names
-    the host, never a cookie.
+    for another site is never attached to this request. With
+    ``JAVSP_CF_COOKIE_PASSTHROUGH`` enabled the CookieCloud-sourced
+    ``cf_clearance``/``__cf_bm`` pair is kept together with its browser
+    metadata; in-progress challenge cookies are always excluded. Error text
+    names the host, never a cookie value.
     """
     settings = storage.get_cookiecloud_settings(include_password=True)
     if not settings.get('enabled'):
@@ -140,7 +153,10 @@ def _cookiecloud_cookies(url):
     for domain, values in sorted(collection.items(), key=lambda item: len(item[0])):
         domain = str(domain).strip().lstrip('.').lower()
         if domain and (host == domain or host.endswith('.' + domain)):
-            cookies.update({name: value for name, value in values.items() if _login_cookie(name)})
+            for name, entry in values.items():
+                name = str(name)
+                if _usable_cookie(name):
+                    cookies[name] = cookie_entry(domain, name, entry)
     if not cookies:
         return {}, f'CookieCloud 中没有 {host} 的常规登录 Cookie'
     return cookies, ''
@@ -201,12 +217,13 @@ def fetch_html(url):
     hostname = parsed.hostname or ''
     host = parsed.netloc
     cookies, cookie_note = _cookiecloud_cookies(url)
+    request_cookies = {name: cookie_value(entry) for name, entry in cookies.items()}
     headers = dict(BROWSER_HEADERS)
     if _is_javlibrary(hostname):
         headers['Referer'] = f'{parsed.scheme}://{parsed.netloc}/cn/'
     try:
         with requests.get(url, timeout=(4, 8), allow_redirects=False, stream=True,
-                          headers=headers, cookies=cookies) as response:
+                          headers=headers, cookies=request_cookies) as response:
             if response.status_code != 200:
                 problem = _response_problem(response, host, hostname)
                 if problem.code == 'challenge' and _is_javlibrary(hostname):
