@@ -14,7 +14,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import browser_stealth
+from . import browser_stealth, browser_uc
 from .discovery import is_challenge_page
 from .entry_tls import internal_scheme
 
@@ -530,11 +530,16 @@ def create_driver(proxy):
     driver_binary = os.environ.get('JAVSP_GOOGLE_CHROMEDRIVER') or shutil.which('chromedriver') or shutil.which('chromium-driver')
     if not binary or not driver_binary:
         raise ValueError('人工验证浏览器组件不可用，请更新应用容器')
+    uc_enabled = browser_uc.enabled()
+    if uc_enabled:
+        driver_binary = browser_uc.patched_driver(driver_binary)
     options = Options(); options.binary_location = binary
     for argument in ('--no-sandbox', '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check', '--window-size=1440,900'):
         options.add_argument(argument)
     if proxy: options.add_argument('--proxy-server=' + proxy)
     stealth = browser_stealth.enabled()
+    if uc_enabled:
+        browser_uc.configure_options(options)
     if stealth:
         browser_stealth.configure_options(options, binary)
     driver = webdriver.Chrome(service=ReapingChromeService(executable_path=driver_binary), options=options)
