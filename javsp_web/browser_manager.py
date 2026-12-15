@@ -175,12 +175,13 @@ def has_visible_password(driver):
 
 
 # A Cloudflare interstitial can finish on its own ("Performing security
-# verification"), but it can also stay on a spinner with no control to click.
-# Waiting for a human must not be the default for the second case: keep natural
-# loading for a bounded window, then report a stalled page so the caller can
-# retry or skip and the desktop is released for another source.
-SPINNER_STILL_AFTER = 12.0   # unchanged spinner after ``load`` -> stalled
-SPINNER_MAX_WAIT = 30.0      # hard cap even while the challenge keeps moving
+# verification"), and a slow challenge can keep making progress for longer
+# than a fixed window. Keep natural loading while the page keeps changing;
+# only a challenge with no visible control and no progress for
+# CHALLENGE_NO_PROGRESS_WINDOW is reported as stalled. The caller's deadline
+# still caps total wait and reports timeout, releasing the desktop for another
+# source.
+CHALLENGE_NO_PROGRESS_WINDOW = 30.0  # unchanged challenge signature -> stalled
 EMPTY_STALL_AFTER = 6.0      # no page_source at all for this long -> stalled
 READ_FAILURE_GRACE = 4.0     # transient Selenium read during navigation
 _CHALLENGE_TEXT = re.compile(
@@ -253,9 +254,10 @@ def _page_state(driver):
 class _PageWatch:
     """Separate natural loading, required interaction and a stalled page.
 
-    A challenge page that keeps changing (resources or text) is still loading
-    up to ``SPINNER_MAX_WAIT``. A static spinner with no visible control is
-    reported as stalled after ``SPINNER_STILL_AFTER`` seconds.
+    A challenge page that keeps changing (resources, title or text) stays
+    loading until the caller's deadline; an unchanged challenge with no
+    visible control is reported as stalled after
+    ``CHALLENGE_NO_PROGRESS_WINDOW`` seconds.
     """
 
     def __init__(self, deadline=None):
@@ -292,20 +294,15 @@ class _PageWatch:
                 return 'interactive'  # No live probe: do not declare it stalled.
             if state.get('interactive'):
                 return 'interactive'
-            cap = SPINNER_MAX_WAIT
-            if self.deadline is not None:
-                remaining = self.deadline - now
-                # Only pull the stall cap inside a long manual wait budget; a
-                # deliberately short timeout keeps its own timeout reason.
-                if remaining > SPINNER_STILL_AFTER:
-                    cap = min(cap, max(SPINNER_STILL_AFTER, remaining - 1.0))
-            if now - self.challenge_since > cap:
-                return 'stalled'
             if state.get('ready') not in ('complete', 'interactive'):
                 return 'loading'
-            if self.changed_at is not None and now - self.changed_at < SPINNER_STILL_AFTER:
+            if self.changed_at is not None and now - self.changed_at < CHALLENGE_NO_PROGRESS_WINDOW:
                 return 'loading'
-            if now - self.challenge_since < SPINNER_STILL_AFTER:
+            if now - self.challenge_since < CHALLENGE_NO_PROGRESS_WINDOW:
+                return 'loading'
+            # A budget shorter than the no-progress window ends through the
+            # caller's timeout path instead of being classified as stalled.
+            if self.deadline is not None and self.deadline - now < CHALLENGE_NO_PROGRESS_WINDOW:
                 return 'loading'
             return 'stalled'
         self.challenge_since = None
