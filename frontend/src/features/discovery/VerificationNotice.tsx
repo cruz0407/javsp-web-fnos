@@ -37,8 +37,11 @@ const terminalStates = new Set(['done', 'expired', 'cancelled', 'failed']);
 
 const failureReasons: Record<string, string> = {
   stalled: '站点一直停在验证页，没有可操作控件，验证失败。',
+  empty_stalled: '站点长时间没有返回页面内容，可能连接异常，验证失败。',
   connection: '远程浏览器连接中断，验证失败。',
+  connection_lost: '远程浏览器连接中断，验证失败。',
   disconnected: '远程浏览器连接中断，验证失败。',
+  navigation_failed: '远程浏览器无法打开来源站点，验证失败。',
   timeout: '验证等待超时，旧榜单保持不变。',
   expired: '验证等待已超时，旧榜单保持不变。',
   login: '来源站要求登录，验证失败；旧榜单保持不变。',

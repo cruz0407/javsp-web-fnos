@@ -58,10 +58,11 @@ export function ManualSessionList(props: ManualSessionListProps) {
               onClick={() => props.onOpen(session.id)}>
               <ExternalLink size={15} aria-hidden />{actionLabel(phase)}
             </button>
-            {phase !== 'expired' && phase !== 'unknown' && <button type="button" className="button" disabled={busyId === session.id}
-              aria-label={`跳过 ${redactHost(session.host, privacy)} 的人工验证`} onClick={() => props.onSkip(session.id)}>
-              <SkipForward size={15} aria-hidden />跳过此来源
-            </button>}
+            {phase !== 'expired' && phase !== 'unknown' && phase !== 'ended' && phase !== 'failed' &&
+              <button type="button" className="button" disabled={busyId === session.id}
+                aria-label={`跳过 ${redactHost(session.host, privacy)} 的人工验证`} onClick={() => props.onSkip(session.id)}>
+                <SkipForward size={15} aria-hidden />跳过此来源
+              </button>}
           </div>
           {confirmId === session.id && <div className="manual-verification-confirm" role="alert">
             <p>跳过只结束这一个来源的人工验证，其他任务和其他来源会继续；原操作按失败继续。</p>

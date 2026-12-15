@@ -83,7 +83,7 @@ class BrowserSessionTests(unittest.TestCase):
         worker.start()
         return worker, errors
 
-    def test_slow_opening_blocks_viewer_and_other_source_is_queued(self):
+    def test_slow_opening_exposes_owned_viewer_and_other_source_is_queued(self):
         gate = threading.Event()
         entered = threading.Event()
         first = Driver(page=CHALLENGE)
@@ -112,9 +112,9 @@ class BrowserSessionTests(unittest.TestCase):
         self.assertEqual(set(opening), PUBLIC_FIELDS)
         self.assertEqual(opening['phase'], 'opening')
         self.assertEqual(opening['status'], 'opening')
-        self.assertFalse(opening['viewable'])
-        self.assertFalse(opening['needs_interaction'])
-        self.assertFalse(self.manager.browser_active(opening['id']))
+        self.assertTrue(opening['viewable'], 'the browser window can be watched while loading')
+        self.assertFalse(opening['needs_interaction'], 'slow loading never auto-prompts for input')
+        self.assertTrue(self.manager.browser_active(opening['id']))
         self.assertEqual(opening['terminal_reason'], '')
         self.assertEqual(opening['terminal_at'], 0.0)
         self.assertLessEqual(opening['stage_started_at'], opening['phase_deadline'])
@@ -215,8 +215,8 @@ class BrowserSessionTests(unittest.TestCase):
         self.assertEqual(len(active), 1)
         self.assertNotEqual(active[0]['phase'], 'queued')
         self.assertEqual(active[0]['phase'], 'opening')
-        self.assertFalse(active[0]['viewable'])
-        self.assertFalse(self.manager.browser_active(active[0]['id']))
+        self.assertTrue(active[0]['viewable'])
+        self.assertTrue(self.manager.browser_active(active[0]['id']))
         self.assertEqual(len(driver.cookies), 1)
         self.assertEqual(driver.refreshes, 1)
         gate.set()
@@ -224,6 +224,64 @@ class BrowserSessionTests(unittest.TestCase):
         self.assertFalse(worker.is_alive())
         self.assertIn('Film metadata', second_result[0]['response'])
         self.assertEqual(len(driver.gets), 2)
+
+    def test_stalled_and_desktop_jobs_expose_distinct_error_codes(self):
+        class NonInteractiveDriver(Driver):
+            def execute_script(self, script, *args):
+                return {'ready': 'complete', 'title': 'Just a moment...',
+                        'text': 'Performing security verification challenge',
+                        'resources': 3, 'interactive': False, 'controls': []}
+
+        gate = threading.Event()
+        entered = threading.Event()
+        driver = NonInteractiveDriver(page=CHALLENGE)
+        def slow_get(url):
+            entered.set()
+            gate.wait(3)
+            driver.current_url = url
+        driver.get = slow_get
+        self.manager.driver_factory = lambda proxy: driver
+        job = self.manager.start(self.token, 'https://site.test/rankings', 5, {}, '')['job_id']
+        self.assertTrue(entered.wait(2))
+        opening = self._active()[0]
+        self.assertEqual(opening['phase'], 'opening')
+        self.assertTrue(opening['viewable'])
+        self.assertTrue(self.manager.browser_active(opening['id']))
+        with patch.object(browser_manager, 'SPINNER_STILL_AFTER', .1), \
+             patch.object(browser_manager, 'SPINNER_MAX_WAIT', .2):
+            gate.set()
+            self._wait(lambda: self.manager.result(self.token, job)['state'] == 'error')
+        stalled = self.manager.result(self.token, job)
+        self.assertEqual(stalled.get('error_code'), 'stalled')
+        self.assertIn('没有可操作控件', stalled.get('error', ''))
+        terminal = next(item for item in self.manager.status() if item['id'] == opening['id'])
+        self.assertEqual(terminal['phase'], 'failed')
+        self.assertEqual(terminal['terminal_reason'], 'stalled')
+        self.assertFalse(terminal['viewable'])
+
+        class BrokenRead(NonInteractiveDriver):
+            @property
+            def page_source(self):
+                raise RuntimeError('no such window')
+            @page_source.setter
+            def page_source(self, value):
+                pass
+
+        desktop_token = self.manager.register_scope('desktop-failure')['JAVSP_MANUAL_BROWSER_TOKEN']
+        self.manager.driver_factory = lambda proxy: BrokenRead()
+        with patch.object(browser_manager, 'READ_FAILURE_GRACE', .1):
+            job2 = self.manager.start(desktop_token, 'https://site.test/rankings', 5, {}, '')['job_id']
+            self._wait(lambda: self.manager.result(desktop_token, job2)['state'] == 'error')
+        failed = self.manager.result(desktop_token, job2)
+        self.assertEqual(failed.get('error_code'), 'connection_lost')
+        self.assertIn('连接', failed.get('error', ''))
+
+        start_token = self.manager.register_scope('start-failure')['JAVSP_MANUAL_BROWSER_TOKEN']
+        self.manager.driver_factory = lambda proxy: (_ for _ in ()).throw(
+            ValueError('人工验证需要容器的 Chromium/noVNC 远程浏览器环境'))
+        job3 = self.manager.start(start_token, 'https://site.test/rankings', 5, {}, '')['job_id']
+        self._wait(lambda: self.manager.result(start_token, job3)['state'] == 'error')
+        self.assertEqual(self.manager.result(start_token, job3).get('error_code'), 'browser_start')
 
     def test_success_refunds_attempt_but_failed_attempts_are_capped(self):
         with patch.object(self.manager, 'fetch', return_value={'status': 200, 'url': 'https://site.test/', 'response': 'ok'}):

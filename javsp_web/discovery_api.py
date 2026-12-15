@@ -702,21 +702,42 @@ def _attach_verification(chart):
     return chart
 
 
-# A manual browser reports failures as text. Keep login, empty, timeout,
-# permission and cancellation distinct instead of collapsing every restore
-# error into one opaque "verification failed" state.
+# A manual browser reports failures as text or stable reason codes. Keep site
+# stalls, desktop/browser failures, login, empty, timeout, permission and
+# cancellation distinct instead of collapsing every restore error into one
+# opaque "verification failed" state.
+_BROWSER_ERROR_CODES = {
+    'stalled': ('failed', 'stalled'),
+    'empty_stalled': ('failed', 'connection'),
+    'connection_lost': ('failed', 'connection'),
+    'navigation_failed': ('failed', 'connection'),
+    'browser_start': ('failed', 'browser_start'),
+    'browser_error': ('failed', 'browser_error'),
+    'redirect': ('failed', 'redirect'),
+    'page_too_large': ('failed', 'verify_failed'),
+    'timeout': ('expired', 'timeout'),
+    'cancelled': ('cancelled', 'cancelled'),
+    'scope_closed': ('cancelled', 'cancelled'),
+}
 _VERIFICATION_FAILURES = (
     ('cancelled', 'cancelled', ('取消',)),
     ('expired', 'timeout', ('超时',)),
     ('expired', 'expired', ('过期', '失效', '不存在')),
     ('failed', 'login', ('登录',)),
+    ('failed', 'stalled', ('没有可操作控件', '页面长时间没有进展', '一直停在', '停滞')),
+    ('failed', 'connection', ('连接异常', '连接可能已中断', '没有返回页面内容', '连接中断')),
+    ('failed', 'browser_start', ('浏览器组件不可用', '需要容器的 Chromium', '人工验证需要更新后的 Web 面板', '容器缺少浏览器')),
+    ('failed', 'browser_error', ('浏览器启动或操作失败', '浏览器环境')),
     ('failed', 'empty', ('空页面', '空白', '没有内容')),
     ('failed', 'permission', ('权限', '订阅', '付费')),
     ('failed', 'redirect', ('跳转', '其他网站')),
 )
 
 
-def _verification_failure(message):
+def _verification_failure(message, code=''):
+    mapped = _BROWSER_ERROR_CODES.get(str(code or '').strip().lower())
+    if mapped:
+        return mapped
     text = str(message or '')
     for state, code, words in _VERIFICATION_FAILURES:
         if any(word in text for word in words):
@@ -771,6 +792,8 @@ def _finish_verification(record, state, error='', error_code=''):
         if record['state'] in _RANKING_VERIFICATION_TERMINAL:
             return
         record.update(state=state, error=error, error_code=error_code)
+        if state in ('failed', 'expired', 'cancelled'):
+            record['terminal_reason'] = error_code or record.get('terminal_reason') or state
     try:
         manual_manager.close_scope(record['scope'])
     except Exception:
@@ -1019,7 +1042,7 @@ def _run_verification(record, cookies=None, proxy=''):
                 return
             if state == 'error':
                 message = str(result.get('error') or '人工验证失败')
-                state, code = _verification_failure(message)
+                state, code = _verification_failure(message, result.get('error_code') or '')
                 _finish_verification(record, state, message, code)
                 return
             with _ranking_verification_lock:

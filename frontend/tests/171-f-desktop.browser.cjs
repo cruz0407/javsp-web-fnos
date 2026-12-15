@@ -236,6 +236,51 @@ async function testSharedCenterAndTaskViewer(browser, vite, api) {
   }
 }
 
+async function testDesktopFailureAndRetry(browser, vite, api) {
+  await scene(api, [session('session-opening-live', {
+    phase: 'opening', status: 'opening', viewable: true, needs_interaction: false,
+  })], { fail: true });
+  const { context, page, errors, badge, dialog, frame } = await open(browser, vite);
+  try {
+    await badge.click();
+    await dialog.waitFor({ state: 'visible' });
+    // Opening sessions that own the desktop open the viewer without waiting for
+    // a click, and an unavailable noVNC page is shown as a desktop failure.
+    await page.locator('.manual-verification-row').getByRole('button', { name: /查看|打开验证/ }).click();
+    await frame.waitFor({ state: 'visible' });
+    await page.locator('.manual-verification-desktop-failure[data-desktop-state="failed"]').waitFor();
+    assert.match(await page.locator('.manual-verification-desktop-failure').innerText(),
+      /远程桌面连接失败.*可重连/);
+    assert.deepEqual(api.state.deletes, [], 'desktop failure never cancels the session');
+    // Retrying the viewer recovers without deleting the backend session.
+    await control(api, '/__state', { fail: false });
+    await page.getByRole('button', { name: '重连桌面' }).click();
+    await frame.waitFor({ state: 'visible' });
+    await waitSockets(api, 1);
+    await waitFor(async () => await page.locator('.manual-verification-screen').getAttribute('data-desktop-state') === 'waiting-frame',
+      'viewer waits for a frame after the first reconnect');
+    // A disconnect before the first frame is a desktop failure, not a site stall.
+    await control(api, '/__state', { drop: true });
+    await page.getByRole('button', { name: '重连', exact: true }).click();
+    await page.locator('.manual-verification-desktop-failure[data-desktop-state="failed"]').waitFor();
+    assert.match(await page.locator('.manual-verification-desktop-failure').innerText(), /连接|断开/);
+    assert.deepEqual(api.state.deletes, [], 'premature close never cancels the session');
+    // The operator can retry again and reach a real painted frame.
+    await control(api, '/__state', { drop: false, draw: false });
+    await page.getByRole('button', { name: '重连桌面' }).click();
+    await frame.waitFor({ state: 'visible' });
+    await waitSockets(api, 1);
+    await waitFor(async () => await page.locator('.manual-verification-screen').getAttribute('data-desktop-state') === 'waiting-frame',
+      'viewer waits for a frame after the second reconnect');
+    await control(api, '/__state', { draw: true });
+    await waitFor(async () => await page.locator('.manual-verification-screen').getAttribute('data-desktop-state') === 'ready',
+      'viewer recovers to a real first frame after desktop failures');
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+}
+
 async function testTerminalReasonNotDisappearance(browser, vite, api) {
   await scene(api, [session('session-T', { phase: 'waiting', viewable: true, needs_interaction: true })]);
   const { context, page, errors, badge, dialog } = await open(browser, vite);
@@ -281,6 +326,7 @@ async function testTerminalReasonNotDisappearance(browser, vite, api) {
     await testFirstFrameMobile(browser, vite, api);
     await testTwoTabsSingleViewer(browser, vite, api);
     await testSharedCenterAndTaskViewer(browser, vite, api);
+    await testDesktopFailureAndRetry(browser, vite, api);
     await testTerminalReasonNotDisappearance(browser, vite, api);
     console.log('171-F desktop phases, first frame, shared viewer and terminal test passed');
   } finally {

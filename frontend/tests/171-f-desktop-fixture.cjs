@@ -18,7 +18,7 @@ function readBody(request) {
   });
 }
 
-function desktopPage(socketHost, fail) {
+function desktopPage(socketHost, fail, drop) {
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>模拟远程桌面</title>
 <style>html,body{height:100%;margin:0;background:#111;color:#f1aa9e;font:16px system-ui}
 #noVNC_screen canvas{width:100%;height:100%;display:block}small{color:#bab0af;display:block;margin-top:8px}</style></head>
@@ -33,7 +33,7 @@ const ctx = canvas.getContext('2d');
 ${fail ? `status.textContent = 'Failed: desktop unavailable';` : `
 let desktop = null; let drawn = false;
 if (path) { const id = path.split('/')[3] || ''; desktop = new WebSocket('ws://${socketHost}/api/manual-browser/' + encodeURIComponent(id) + '/desktop'); }
-if (desktop) desktop.onopen = () => { status.textContent = 'Connected'; };
+if (desktop) desktop.onopen = () => { status.textContent = 'Connected';${drop ? ` setTimeout(() => { try { desktop.close(); } catch {} }, 120);` : ''} };
 if (desktop) desktop.onclose = () => { status.textContent = 'Disconnected: connection closed'; };
 if (desktop) desktop.onerror = () => { status.textContent = 'Failed: socket error'; };
 const timer = setInterval(async () => {
@@ -54,7 +54,7 @@ addEventListener('pagehide', () => { clearInterval(timer); try { desktop?.close(
 function start() {
   return new Promise(resolve => {
     const state = {
-      sessions: [], fail: false, draw: false, requests: [], deletes: [],
+      sessions: [], fail: false, drop: false, draw: false, requests: [], deletes: [],
       vncHeads: 0, vncLoads: 0, upgrades: 0, activeSockets: 0, socketPaths: [],
     };
     const sockets = new Set();
@@ -67,6 +67,7 @@ function start() {
             const body = await readBody(request);
             if (Array.isArray(body.sessions)) state.sessions = body.sessions;
             if (typeof body.fail === 'boolean') state.fail = body.fail;
+            if (typeof body.drop === 'boolean') state.drop = body.drop;
             if (typeof body.draw === 'boolean') state.draw = body.draw;
             return send(response, 200, { ok: true });
           }
@@ -75,7 +76,7 @@ function start() {
         if (url.pathname === '/__frame') return send(response, 200, { draw: state.draw });
         if (url.pathname === '/__reset' && request.method === 'POST') {
           state.requests = []; state.deletes = []; state.vncHeads = 0; state.vncLoads = 0;
-          state.upgrades = 0; state.socketPaths = []; state.fail = false; state.draw = false;
+          state.upgrades = 0; state.socketPaths = []; state.fail = false; state.drop = false; state.draw = false;
           return send(response, 200, { ok: true });
         }
         if (url.pathname === '/api/auth/me') return send(response, 200, { username: 'preview', role: 'admin' });
@@ -104,7 +105,7 @@ function start() {
             return response.end();
           }
           state.vncLoads += 1;
-          return send(response, 200, desktopPage(socketHost, state.fail), 'text/html; charset=utf-8');
+          return send(response, 200, desktopPage(socketHost, state.fail, state.drop), 'text/html; charset=utf-8');
         }
         send(response, 404, { detail: 'not found' });
       } catch (error) {

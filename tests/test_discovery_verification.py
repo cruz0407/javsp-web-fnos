@@ -55,6 +55,7 @@ class FakeManager:
         self.cookies = None
         self.payload = None
         self.error = ''
+        self.error_code = ''
         self.pending = False
         self.finished = threading.Event()
         self.cancelled = []
@@ -77,7 +78,8 @@ class FakeManager:
 
     def result(self, token, job_id):
         if self.error:
-            raise ValueError(self.error)
+            self.finished.set()
+            return {'state': 'error', 'error': self.error, 'error_code': self.error_code}
         if self.pending:
             return {'state': 'pending'}
         self.finished.set()
@@ -333,6 +335,62 @@ class VerificationApiTest(unittest.TestCase):
                                 params={'source': 'javdb', 'period': 'weekly'}).json()
         self.assertEqual([row['code'] for row in chart['items']], ['OLD-001'])
         self.assertTrue(chart['stale'])
+
+    def test_site_stall_and_desktop_failure_reasons_stay_distinct_and_retry_succeeds(self):
+        self.sign_in(self.admin)
+        old = ('{"javdb:weekly": {"timestamp": 9000, "items": [{"code": "OLD-001", "rank": 1}],'
+               ' "url": "https://javdb.com/rankings/movies?p=weekly", "source": "javdb",'
+               ' "period": "weekly", "is_complete": true}}')
+        cases = (
+            ('stalled', '站点安全验证一直没有可操作控件', 'stalled'),
+            ('connection_lost', '无法读取浏览器页面，连接可能已中断', 'connection'),
+            ('browser_error', '人工验证浏览器启动或操作失败，请检查容器浏览器环境', 'browser_error'),
+        )
+        for raw_code, message, expected_code in cases:
+            with self.subTest(raw_code):
+                (Path(self.temp.name) / 'rankings-cache.json').write_text(old, encoding='utf8')
+                self.manager.error = message
+                self.manager.error_code = raw_code
+                started = self.client.post('/api/discovery/rankings/verification',
+                                           json={'source': 'javdb', 'period': 'weekly'}).json()
+                status = self.wait_state(started['id'], ('failed',))
+                self.assertEqual(status['state'], 'failed')
+                self.assertEqual(status['error_code'], expected_code)
+                self.assertEqual(status['terminal_reason'], expected_code)
+                self.assertTrue(status['error'])
+                chart = self.client.get('/api/discovery/rankings',
+                                        params={'source': 'javdb', 'period': 'weekly'}).json()
+                self.assertEqual([row['code'] for row in chart['items']], ['OLD-001'])
+                self.assertTrue(chart['stale'])
+        self.manager.error = ''
+        self.manager.error_code = ''
+        self.manager.payload = {'status': 200, 'url': discovery.ranking_url('javdb', 'weekly'),
+                                'response': board(movie('ABC-001', 'Verified', 'first'))}
+        retry = self.client.post('/api/discovery/rankings/verification',
+                                 json={'source': 'javdb', 'period': 'weekly'}).json()
+        status = self.wait_state(retry['id'], ('done',))
+        self.assertEqual(status['state'], 'done')
+        chart = self.client.get('/api/discovery/rankings',
+                                params={'source': 'javdb', 'period': 'weekly'}).json()
+        self.assertEqual([row['code'] for row in chart['items']], ['ABC-001'])
+        self.assertFalse(chart['stale'])
+
+    def test_opening_session_is_reported_viewable_without_needing_interaction(self):
+        self.sign_in(self.admin)
+        self.manager.pending = True
+        def status():
+            return [{'id': 'session-opening', 'scope': self.manager.scope, 'host': 'javdb.com',
+                     'status': 'opening', 'phase': 'opening', 'viewable': True,
+                     'needs_interaction': False, 'expires_at': time.time() + 300}]
+        self.manager.status = status
+        started = self.client.post('/api/discovery/rankings/verification',
+                                   json={'source': 'javdb', 'period': 'weekly'}).json()
+        status = self.wait_state(started['id'], ('verifying',))
+        self.assertEqual(status['phase'], 'opening')
+        self.assertTrue(status['viewable'])
+        self.assertFalse(status['needs_interaction'])
+        self.assertEqual(status['session_id'], 'session-opening')
+        self.client.delete('/api/discovery/rankings/verification/' + started['id'])
 
     def test_url_mismatch_from_the_browser_is_rejected_without_writing(self):
         self.sign_in(self.admin)

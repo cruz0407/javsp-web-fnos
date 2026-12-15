@@ -290,6 +290,7 @@ class PageProblemChromiumTests(unittest.TestCase):
              patch.object(browser_manager, 'SPINNER_MAX_WAIT', 2):
             with self.assertRaisesRegex(ValueError, 'Performing security verification.*重试或跳过'):
                 manager.fetch(token, self.base + 'spinner.html', 6, {}, '')
+        self.assertEqual(manager.status()[-1]['terminal_reason'], 'stalled')
         self.assertIsNone(manager.driver)
         self.assertEqual([item for item in manager.status() if item['phase'] not in ('ended', 'failed')], [])
         self.assertTrue(manager.operation.acquire(blocking=False)); manager.operation.release()
@@ -368,6 +369,14 @@ class PageProblemChromiumTests(unittest.TestCase):
                 worker.join(5)
         self.assertIsNone(manager2.driver)
         self.assertTrue(manager2.operation.acquire(blocking=False)); manager2.operation.release()
+
+    def test_stall_cap_wins_before_equal_manual_timeout(self):
+        manager, token, _ = self._browser_manager()
+        with patch.object(browser_manager, 'SPINNER_STILL_AFTER', 5), \
+             patch.object(browser_manager, 'SPINNER_MAX_WAIT', 30):
+            with self.assertRaisesRegex(ValueError, '没有可操作控件'):
+                manager.fetch(token, self.base + 'spinner.html', 4, {}, '')
+        self.assertEqual(manager.status()[-1]['terminal_reason'], 'stalled')
 
 
 class PageWatchTests(unittest.TestCase):
