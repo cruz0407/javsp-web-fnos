@@ -145,7 +145,8 @@ class StealthConfigurationTests(unittest.TestCase):
             return fake
 
         env = {'JAVSP_GOOGLE_BROWSER_VNC': '1', 'JAVSP_GOOGLE_CHROMIUM': '/fake/chromium',
-               'JAVSP_GOOGLE_CHROMEDRIVER': '/fake/chromedriver', 'JAVSP_BROWSER_STEALTH': '1'}
+               'JAVSP_GOOGLE_CHROMEDRIVER': '/fake/chromedriver', 'JAVSP_BROWSER_STEALTH': '1',
+               'JAVSP_BROWSER_UC': '0'}
         with patch.dict(os.environ, env), \
                 patch('selenium.webdriver.Chrome', side_effect=fake_chrome), \
                 patch.object(browser_manager, 'ReapingChromeService', lambda **kw: kw):

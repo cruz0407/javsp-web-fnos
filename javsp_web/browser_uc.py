@@ -1,4 +1,4 @@
-"""Optional undetected-chromedriver integration for the manual browser.
+"""Undetected-chromedriver integration for the manual browser.
 
 Instead of letting undetected-chromedriver start Chrome itself (which bypasses
 ReapingChromeService's subreaper tree), patch a private copy of chromedriver
@@ -20,8 +20,8 @@ _OBSERVED_FLAGS = ('--disable-blink-features=AutomationControlled',)
 
 
 def enabled():
-    """Off by default; explicitly enable with 1/true/on/yes."""
-    return os.environ.get(_CFG_ENV, '0').strip().lower() in ('1', 'true', 'on', 'yes')
+    """On by default; set JAVSP_BROWSER_UC to 0/false/off/no to disable."""
+    return os.environ.get(_CFG_ENV, '1').strip().lower() not in ('0', 'false', 'off', 'no')
 
 
 def configure_options(options):

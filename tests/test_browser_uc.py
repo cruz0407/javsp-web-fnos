@@ -32,13 +32,17 @@ def chrome_driver_binary():
 
 
 class BrowserUcConfigTests(unittest.TestCase):
-    def test_uc_switch_defaults_off_and_configures_automation_flags(self):
+    def test_uc_switch_defaults_on_and_configures_automation_flags(self):
         from selenium.webdriver.chrome.options import Options
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop('JAVSP_BROWSER_UC', None)
-            self.assertFalse(browser_uc.enabled())
-        with patch.dict(os.environ, {'JAVSP_BROWSER_UC': '1'}):
             self.assertTrue(browser_uc.enabled())
+        for value in ('0', 'false', 'off', 'no', 'FALSE'):
+            with patch.dict(os.environ, {'JAVSP_BROWSER_UC': value}):
+                self.assertFalse(browser_uc.enabled(), value)
+        for value in ('1', 'true', 'on', 'yes'):
+            with patch.dict(os.environ, {'JAVSP_BROWSER_UC': value}):
+                self.assertTrue(browser_uc.enabled(), value)
         options = Options()
         browser_uc.configure_options(options)
         self.assertEqual(options.experimental_options.get('excludeSwitches'), ['enable-automation'])
@@ -85,10 +89,11 @@ class BrowserUcConfigTests(unittest.TestCase):
         self.assertEqual(captured[0]['service']['executable_path'], '/fake/chromedriver')
 
         captured.clear()
-        with patch.dict(os.environ, base_env | {'JAVSP_BROWSER_UC': '1'}), \
+        with patch.dict(os.environ, base_env), \
                 patch('selenium.webdriver.Chrome', side_effect=fake_chrome), \
                 patch.object(browser_manager, 'ReapingChromeService', lambda **kw: kw), \
                 patch.object(browser_uc, 'patched_driver', return_value='/cache/patched-chromedriver') as patched:
+            os.environ.pop('JAVSP_BROWSER_UC', None)
             browser_manager.create_driver('')
         patched.assert_called_once_with('/fake/chromedriver')
         self.assertEqual(captured[0]['service']['executable_path'], '/cache/patched-chromedriver')
