@@ -1,6 +1,6 @@
 """网页抓取相关的异常"""
 __all__ = ['CrawlerError', 'MovieNotFoundError', 'MovieDuplicateError', 'SiteBlocked', 'BrowserChallengeError',
-           'SitePermissionError', 'CredentialError', 'WebsiteError', 'OtherError']
+           'ManualVerificationDeferred', 'SitePermissionError', 'CredentialError', 'WebsiteError', 'OtherError']
 
 
 class CrawlerError(Exception):
@@ -34,6 +34,10 @@ class SiteBlocked(CrawlerError):
 
 class BrowserChallengeError(SiteBlocked):
     """浏览器服务未通过站点挑战，可尝试其他入口继续读取页面"""
+
+
+class ManualVerificationDeferred(CrawlerError):
+    """其他来源已成功或本轮已结束，JavLibrary 人工验证未创建或已跳过"""
 
 
 class SitePermissionError(CrawlerError):
