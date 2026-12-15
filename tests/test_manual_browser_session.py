@@ -200,7 +200,7 @@ class BrowserSessionTests(unittest.TestCase):
         first = self.manager.fetch(self.token, 'https://site.test/search', 2, {'session': 'acct'}, '')
         self.assertIn('Film metadata', first['response'])
         self.assertEqual(len(driver.cookies), 1)
-        self.assertEqual(driver.refreshes, 1)
+        self.assertEqual(driver.refreshes, 0)
         second_result = []
         def second_fetch():
             try:
@@ -218,7 +218,7 @@ class BrowserSessionTests(unittest.TestCase):
         self.assertTrue(active[0]['viewable'])
         self.assertTrue(self.manager.browser_active(active[0]['id']))
         self.assertEqual(len(driver.cookies), 1)
-        self.assertEqual(driver.refreshes, 1)
+        self.assertEqual(driver.refreshes, 0)
         gate.set()
         worker.join(3)
         self.assertFalse(worker.is_alive())

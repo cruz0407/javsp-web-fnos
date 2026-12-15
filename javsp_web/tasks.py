@@ -34,7 +34,7 @@ from .config_validation import load_base_config, migrate_translation_engines, va
 from .crawler_sources import RETIRED_CRAWLERS
 from .scrape_status import is_scraped
 from . import source_health
-from .cookiecloud import CookieCloudError, cookiecloud_summary, get_synced_cookies
+from .cookiecloud import CookieCloudError, cookie_value, cookiecloud_summary, get_synced_cookies
 from .timeutils import now_iso
 from .vendor_access import ensure_vendor_path
 from .nfo_copy import replace_text as _replace_nfo_text, write_copy_nfo
@@ -3301,7 +3301,7 @@ def _image_cookiecloud_cookies(url: str) -> dict[str, str]:
     for domain, cookies in synced.items():
         normalized = str(domain).strip().lstrip(".").lower()
         if host == normalized or host.endswith("." + normalized):
-            result.update({str(name): str(value) for name, value in cookies.items()})
+            result.update({str(name): cookie_value(value) for name, value in cookies.items()})
     return result
 
 

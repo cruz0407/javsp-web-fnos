@@ -14,6 +14,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import browser_stealth, browser_uc
 from .discovery import is_challenge_page
 from .entry_tls import internal_scheme
 
@@ -362,13 +363,99 @@ def page_problem(url, html, login_visible=None):
     return 'login' if _html_password_field(html) else ''
 
 
+def _cookie_value(entry):
+    if isinstance(entry, dict):
+        value = entry.get('value')
+        return '' if value is None else str(value)
+    return '' if entry is None else str(entry)
+
+
 def _cookie_key(cookies):
     """Identify an authorization context without keeping the secret values."""
     digest = hashlib.sha256()
     for name in sorted(cookies):
-        digest.update(name.encode('utf-8')); digest.update(b'\0')
-        digest.update(str(cookies[name]).encode('utf-8')); digest.update(b'\0')
+        digest.update(str(name).encode('utf-8')); digest.update(b'\0')
+        entry = cookies[name]
+        digest.update(_cookie_value(entry).encode('utf-8')); digest.update(b'\0')
+        if isinstance(entry, dict):
+            metadata = json.dumps({key: value for key, value in entry.items() if key != 'value'},
+                                  ensure_ascii=False, sort_keys=True, default=str)
+            digest.update(metadata.encode('utf-8')); digest.update(b'\0')
     return digest.digest()
+
+
+_CF_COOKIE_NAMES = frozenset(('cf_clearance', '__cf_bm'))
+
+
+def _cf_cookie_passthrough_enabled():
+    return os.environ.get('JAVSP_CF_COOKIE_PASSTHROUGH', '1').strip().lower() not in ('0', 'false', 'off', 'no')
+
+
+def _browser_cookie_allowed(name, entry):
+    lowered = str(name).lower()
+    if lowered == '_cfuvid' or lowered.startswith('__cf_chl'):
+        return False
+    if lowered in _CF_COOKIE_NAMES:
+        # Only CookieCloud metadata entries are trusted clearance carriers;
+        # plain caller cookies keep the old conservative filtering.
+        return _cf_cookie_passthrough_enabled() and isinstance(entry, dict)
+    return True
+
+
+def _cdp_same_site(value):
+    lowered = str(value or '').strip().lower()
+    return {'strict': 'Strict', 'lax': 'Lax', 'none': 'None', 'no_restriction': 'None'}.get(lowered)
+
+
+def _cdp_cookie_params(name, entry, host):
+    target = host.casefold()
+    if isinstance(entry, dict):
+        value = _cookie_value(entry)
+        domain = str(entry.get('domain') or host).strip().lower() or host
+        bare = domain.lstrip('.')
+        if not (target == bare or target.endswith('.' + bare)):
+            domain = host
+        path = str(entry.get('path') or '/').strip() or '/'
+        if not path.startswith('/'):
+            path = '/'
+        params = {
+            'name': str(name), 'value': value, 'domain': domain, 'path': path,
+            'secure': bool(entry.get('secure')), 'httpOnly': bool(entry.get('httpOnly')),
+        }
+        raw_expires = entry.get('expires')
+        if raw_expires is None:
+            raw_expires = entry.get('expirationDate')
+        if raw_expires is not None and not isinstance(raw_expires, bool):
+            try:
+                expires = float(raw_expires)
+            except (TypeError, ValueError):
+                expires = 0.0
+            if expires > 0:
+                params['expires'] = int(expires) if expires.is_integer() else expires
+        same_site = _cdp_same_site(entry.get('sameSite'))
+        if same_site:
+            params['sameSite'] = same_site
+        return params
+    return {'name': str(name), 'value': _cookie_value(entry), 'domain': host, 'path': '/'}
+
+
+def _inject_browser_cookies(driver, host, cookies):
+    """Install allowed cookies before the first navigation (CDP when available)."""
+    allowed = [(str(name), entry) for name, entry in (cookies or {}).items()
+               if _browser_cookie_allowed(name, entry)]
+    if not allowed:
+        return
+    cdp = getattr(driver, 'execute_cdp_cmd', None)
+    for name, entry in allowed:
+        params = _cdp_cookie_params(name, entry, host)
+        if callable(cdp):
+            try:
+                cdp('Network.setCookie', params)
+                continue
+            except Exception:
+                pass
+        simple = {'name': name, 'value': params['value'], 'domain': host, 'path': params.get('path', '/')}
+        driver.add_cookie(simple)
 
 
 def _use_reaper_service():
@@ -443,12 +530,22 @@ def create_driver(proxy):
     driver_binary = os.environ.get('JAVSP_GOOGLE_CHROMEDRIVER') or shutil.which('chromedriver') or shutil.which('chromium-driver')
     if not binary or not driver_binary:
         raise ValueError('人工验证浏览器组件不可用，请更新应用容器')
+    uc_enabled = browser_uc.enabled()
+    if uc_enabled:
+        driver_binary = browser_uc.patched_driver(driver_binary)
     options = Options(); options.binary_location = binary
     for argument in ('--no-sandbox', '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check', '--window-size=1440,900'):
         options.add_argument(argument)
     if proxy: options.add_argument('--proxy-server=' + proxy)
+    stealth = browser_stealth.enabled()
+    if uc_enabled:
+        browser_uc.configure_options(options)
+    if stealth:
+        browser_stealth.configure_options(options, binary)
     driver = webdriver.Chrome(service=ReapingChromeService(executable_path=driver_binary), options=options)
     try:
+        if stealth:
+            browser_stealth.install(driver, binary)
         driver.set_page_load_timeout(15)
         driver.set_window_position(0, 0); driver.set_window_size(1440, 900)
         return driver
@@ -900,6 +997,9 @@ class BrowserManager:
             check()
             driver = self.driver
             from selenium.common.exceptions import TimeoutException
+            if not reuse:
+                _inject_browser_cookies(driver, host, cookies)
+            check()
             try: driver.get(url)
             except TimeoutException: pass  # A challenge may still be visible and interactive.
             except Exception as exc:
@@ -907,13 +1007,6 @@ class BrowserManager:
                 raise _SessionStop('navigation_failed',
                                    f'无法打开 {host}，浏览器连接异常（{type(exc).__name__}）。'
                                    '可重试或跳过该来源。') from None
-            check()
-            if not reuse and cookies and (urlsplit(driver.current_url).hostname or '').casefold() == host.casefold():
-                for name, value in cookies.items():
-                    if name.lower() not in ('cf_clearance', '__cf_bm', '_cfuvid') and not name.lower().startswith('__cf_chl'):
-                        driver.add_cookie({'name': name, 'value': value, 'domain': host, 'path': '/'})
-                try: driver.refresh()
-                except TimeoutException: pass
             check()
             while True:
                 check()

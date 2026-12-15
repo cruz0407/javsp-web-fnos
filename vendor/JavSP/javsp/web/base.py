@@ -16,7 +16,7 @@ from requests.models import Response
 
 from javsp.config import Cfg
 from javsp.artwork_validation import validate_image, check_response_artwork
-from javsp.cookiecloud import cookies_for_url
+from javsp.cookiecloud import cookie_entries_for_url, cookies_for_url
 from javsp.flaresolverr import fallback as browser_fallback, manual_page
 from javsp.progress import enabled as progress_enabled
 from javsp.network_budget import bounded_request, network_deadline, check_deadline, request_timeout, response_chunks
@@ -31,6 +31,17 @@ headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 logger = logging.getLogger(__name__)
 # 删除js脚本相关的tag，避免网页检测到没有js运行环境时强行跳转，影响调试
 cleaner = Cleaner(kill_tags=['script', 'noscript'])
+
+def _browser_cookies(url, extra=None):
+    """Browser fallback/worker payload: CookieCloud metadata plus explicit cookies."""
+    entries = cookie_entries_for_url(url)
+    for name, value in cookies_for_url(url).items():
+        if name not in entries:
+            entries[name] = value
+    for name, value in (extra or {}).items():
+        entries[str(name)] = value
+    return entries
+
 
 def read_proxy():
     if Cfg().network.proxy_server is None:
@@ -81,14 +92,15 @@ class Request():
 
     def get(self, url, delay_raise=False):
         cookies = {**cookies_for_url(url), **self.cookies}
-        manual = manual_page(url, Cfg().network, cookies)
+        browser_cookies = _browser_cookies(url, self.cookies)
+        manual = manual_page(url, Cfg().network, browser_cookies)
         if manual is not None: return manual
         r = bounded_request(self.__get, url,
                       headers=self.headers,
                       proxies=self.proxies,
                       cookies=cookies,
                       timeout=self.timeout)
-        r = browser_fallback(r, url, Cfg().network, cookies)
+        r = browser_fallback(r, url, Cfg().network, browser_cookies)
         if not delay_raise:
             r.raise_for_status()
         return r
@@ -133,11 +145,12 @@ def request_get(url, cookies={}, timeout=None, delay_raise=False):
     """获取指定url的原始请求"""
     if timeout is None:
         timeout = Cfg().network.timeout.total_seconds()
-    manual = manual_page(url, Cfg().network, {**cookies_for_url(url), **cookies})
+    browser_cookies = _browser_cookies(url, cookies)
+    manual = manual_page(url, Cfg().network, browser_cookies)
     if manual is not None: return manual
     
     r = bounded_request(requests.get, url, headers=headers, proxies=read_proxy(), cookies={**cookies_for_url(url), **cookies}, timeout=timeout)
-    r = browser_fallback(r, url, Cfg().network, {**cookies_for_url(url), **cookies})
+    r = browser_fallback(r, url, Cfg().network, browser_cookies)
     if not delay_raise:
         if r.status_code == 403 and b'>Just a moment...<' in r.content:
             raise SiteBlocked(f"403 Forbidden: 无法通过CloudFlare检测: {url}")

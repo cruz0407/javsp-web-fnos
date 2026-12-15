@@ -22,3 +22,6 @@ pendulum>=3.3,<4
 slimeface>=2024.9.27
 croniter>=6.2,<7
 tzdata>=2026.5
+undetected-chromedriver>=3.5.5,<4
+# undetected-chromedriver 3.5.x imports distutils.version on Python 3.12.
+setuptools>=75,<85
