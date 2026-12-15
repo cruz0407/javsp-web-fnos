@@ -60,16 +60,18 @@ NAS 只读检查（`trim-cli docker container ls/inspect/image inspect/compose l
    - `discovery_api` 按原因码与文本映射为 `stalled`、`connection`、`browser_start`、`browser_error`、`login`、`empty`、`permission`、`redirect`、`timeout`、`cancelled` 等，并在终态写入 `terminal_reason`；失败不写缓存，旧榜保持且可“重新验证”。
    - 前端失败原因文案区分“站点停顿无可操作控件”与“远程浏览器连接/启动/操作失败”；验证中心补充原始终态码（`connection_lost`/`navigation_failed`/`empty_stalled` 等）的中文映射，终态行不再显示无效的“跳过”按钮。
 3. **停滞上限与人工等待预算对齐**
-   - `_PageWatch` 接受会话单调截止时间：停滞硬上限取 `min(SPINNER_MAX_WAIT, max(1s, deadline - now - 1s))`，避免最小人工等待 30s 时通用超时先于停滞原因触发。
+   - `_PageWatch` 接受会话单调截止时间：仅当剩余预算大于 `SPINNER_STILL_AFTER` 时，停滞硬上限取 `min(SPINNER_MAX_WAIT, max(SPINNER_STILL_AFTER, remaining - 1s))`，避免最小人工等待 30s 时通用超时先于停滞原因触发，同时保留短超时（如 3s）的 `timeout` 分类。
 4. **noVNC 无首帧/断线/过早关闭**
-   - `ManualDesktopFrame` 状态文本同时检查 `#noVNC_status` 与 `#noVNC_fallback_errormsg`，补充 `disconnect/connection lost/not connected/unable to connect/连接已关闭` 等匹配；失败/缺失态带 `data-desktop-state` 且提供重连，不取消后端会话。
-   - 测试覆盖：无首帧等待、noVNC 加载失败、首帧前断线、重连恢复到真实绘制帧，且全程不发送会话 DELETE。
+   - 桌面 URL 关闭 noVNC 自动重连（`reconnect=false`），使断开/首帧前关闭明确进入失败态，由操作员显式“重连桌面”恢复；`ManualDesktopFrame` 在已就绪后仍持续监测 noVNC 状态，主动断线会切换为 `failed`，不发送会话 DELETE。
+   - 状态文本同时检查 `#noVNC_status` 与 `#noVNC_fallback_errormsg`，补充 `disconnect/connection lost/not connected/unable to connect/连接已关闭` 等匹配；失败/缺失态带 `data-desktop-state` 且提供重连，不取消后端会话。
+   - 测试覆盖：无首帧等待、noVNC 加载失败、首帧前断线、首帧后断线、重连恢复到真实绘制帧，且全程不发送会话 DELETE。
 
 ## 五、修改文件
 
 - 后端：`javsp_web/browser_manager.py`、`javsp_web/discovery_api.py`
 - 前端：`frontend/src/features/discovery/VerificationNotice.tsx`、`frontend/src/features/manual-verification/{model.ts,ManualVerificationCenter.tsx,ManualSessionList.tsx,ManualDesktopFrame.tsx}`
 - 测试：`tests/test_manual_browser_session.py`、`tests/test_manual_browser_api.py`、`tests/test_page_problem.py`、`tests/test_discovery_verification.py`、`tests/manual_acceptance_browser.cjs`、`frontend/tests/171-f-desktop-fixture.cjs`、`frontend/tests/171-f-desktop.browser.cjs`、`frontend/tests/171-f-discovery.browser.cjs`、`frontend/tests/171-f-discovery.test.ts`
+- 容器复验追加（提交 `e16ca1620e6b7c851ede7b55421b4d338e8bad1d`）：`frontend/src/features/manual-verification/{model.ts,ManualDesktopFrame.tsx}`、`javsp_web/browser_manager.py`、`tests/manual_acceptance_app.py`、`tests/opening_stall_browser.cjs`（新增）、`tests/next_manual_verification_browser.cjs`、`tests/test_cookie_e2e_fixture.py`、`tests/test_page_problem.py`、`frontend/tests/{171-f-desktop-fixture.cjs,171-f-desktop.browser.cjs,manual-verification.test.ts}`
 
 ## 六、验证结果（最后一次修改后）
 
@@ -90,6 +92,63 @@ NAS 只读检查（`trim-cli docker container ls/inspect/image inspect/compose l
 ## 七、未验与边界
 
 - **真实外站人工完成**：真实 Cloudflare/验证页需本人在浏览器完成；未绕过、未读取/导出真实 Cookie、令牌、页面正文或榜单正文，真实外站成功闭环未验。
-- **本地无 Docker 守护进程**：未在本机重跑容器内 `tests/manual_acceptance_browser.cjs` / `tests/cookie_e2e_browser.cjs`；已更新其中 opening 可见性断言，并以真实 noVNC 静态客户端 + 本地 RFB-over-WS + 真实 Chromium 做隔离冒烟。真实容器/CI 内 noVNC 与 Xvfb/x11vnc 全链路留待同分支 CI 或人工复核。
+- **容器全链路**：本机无 Docker 守护进程，追加阶段已使用隔离 VM `docker-test-171` 的 Boot2Docker 19.03.12 完成真实容器复验（见第八节）；本机仅保留隔离夹具与真实 noVNC/RFB 冒烟。
 - **未部署 NAS、未改 compose、未动其他容器、未合并 main、未推 latest**。
-- 既有无关测试 `tests/next_manual_verification_browser.cjs` 在本地因等待旧文案“等待人工验证”而超时（当前验证中心模型使用“等待手动验证”），该文件未在本次修改范围内。
+- `tests/next_manual_verification_browser.cjs` 旧文案超时根因已在追加阶段查清并修复（见第八节），本机构建产物路径实际跑通。
+
+## 八、追加：隔离 VM 真实容器复验
+
+### 8.1 VM 与镜像
+
+- 复用既有 VMware Workstation 隔离 VM `docker-test-171`（Boot2Docker 19.03.12，Linux 4.19.130），无 WSL/Docker Desktop、无 GitHub Actions、未触碰 NAS。
+- VM 内临时 Dockerfile 截去可选 `release-nobrowser` 阶段并启用 allow-all seccomp profile；因 VM 对外下载偶发空包/慢速，VM 构建时临时使用 USTC apt 镜像与 Aliyun pip 镜像。仓库 `Dockerfile`/产品依赖清单未改。
+- 镜像来源：先构建 `cf780037` 源码镜像做容器复现；该基线镜像已验证 opening viewer 首帧可用，但真实 noVNC 断线自动重连隐藏失败、短超时分类回归后，追加小修复提交 `e16ca1620e6b7c851ede7b55421b4d338e8bad1d` 并重建最终镜像：
+  - 标签：`javsp-web-fnos:verify-r171-final`；镜像 ID `sha256:d3fd8410fb7b84d3ce1c93c676f59bb0ef75304d0846e064014752bd0977aae0`
+  - revision label：`e16ca1620e6b7c851ede7b55421b4d338e8bad1d`
+  - 与最终容器套件所测镜像（`sha256:d52d6a690601…`）的产品文件哈希一致；最终镜像重跑 opening/断线容器检查通过。
+
+### 8.2 真实容器发现页入口（opening 无控件慢页 + 断线重连 + 停滞失败）
+
+`tests/opening_stall_browser.cjs`（本地夹具 scenario=`stall_no_control`，无可见可操作控件；真实 Chromium/Xvfb/x11vnc/noVNC）在最终镜像上 `outcome=passed`：
+
+| 事件 | 实测耗时（自点击“人工接管验证”） |
+| --- | ---: |
+| opening 阶段出现 `viewable=true`（`needs_interaction=false`） | 1,269 ms |
+| 点击“在验证中心打开”到 iframe 挂载 | 3 ms |
+| iframe 挂载到 canvas 出现 | 882 ms |
+| canvas 到真实非空首帧 | 19 ms |
+| 首帧总耗时（自点击验证） | **2,570 ms** |
+| 主动关闭桌面 WS（fixture `hub.revoke`）到桌面失败态显示 | **96 ms** |
+| 点击“重连桌面”到恢复真实首帧 | **456 ms** |
+| 站点停滞终止（`error_code=stalled`、会话 `terminal_reason=stalled`） | 13,784 ms（首帧后 11,214 ms） |
+| 失败后“重新验证”到 waiting | 1,031 ms |
+| 重试 viewer 真实首帧 | 2,256 ms |
+| 重试后人工点击到发现页自动显示新标记（无刷新/无再次点击） | 4,572 ms |
+| 页面重载后本轮标记可见 | 384 ms |
+
+- 阶段序列：`starting(viewable=false, needs_interaction=false)` → `opening(viewable=true, needs_interaction=false)`；桌面失败与站点停滞原因分别显示；失败旧榜 `OLD-001` 保留且“重新验证”可见，无假成功；桌面断线/重连全程 `DELETE /api/manual-browser/...` 次数为 0。
+- 重试人工完成：测试站记录 page1/page2/page3 三次有效请求与完整 50 条本轮标记；提示清除、`.rank-verification-success` 在渲染后出现，刷新与测试站第二页请求均通过。
+- 追加根因修复：`cf780037` 容器实测已能显示 opening viewer 与首帧，但首帧后主动断线时 noVNC 自动重连掩盖失败（且 `ManualDesktopFrame` 在 ready 后停止轮询）；已改为 `reconnect=false` 并在 ready 后继续监测状态。另修正停滞上限逻辑，避免短人工超时被归类成 stalled（容器内 `test_an_unresolved_challenge_times_out_on_its_own` 已回归通过）。
+
+### 8.3 容器内其余实测与回归
+
+| 检查 | 结果与关键脱敏数据 |
+| --- | --- |
+| `tests/cookie_e2e_browser.cjs` 冷/暖（最终镜像） | 均 `passed`；冷启动首帧 715ms、人工点击→新标记 2,331ms、done 2,304ms、重载 883ms；暖启动首帧 454ms、点击→新标记 2,096ms、done 1,755ms、重载 389ms；每轮 50 条两页+空页终止、提示清除、验证后刷新与 reload 标记保留 |
+| `tests/cookie_e2e_negative_browser.cjs`（最终镜像） | `passed`；取消/切榜/空页失败保留旧榜并可重试，重试到新标记 7,022ms |
+| `tests/manual_acceptance_browser.cjs`（最终镜像，未设 `ACCEPTANCE_CONTAINER`） | `passed`；阶段 `starting(false)→opening(true)→waiting(true,true)`；completed/cancelled/timeout 终态明确；真实桌面 10 次打开均绘制（16–2,076ms）；第二来源在等待期间完成；容器内 docker-exec 僵尸/reaper 子断言因无 host Docker 为 null，`test_browser_reaping.py` 已由容器 pytest 覆盖 |
+| 容器 pytest（manual browser/api/session、page_problem、discovery verification/priority/chromium、manual/cookie fixture、manual binding/task、browser reaping） | **160 passed, 13 skipped, 66 subtests passed in 47.84s** |
+| 容器 `tests/test_cookie_e2e_recovery.py`（独立进程真实无头 Chromium） | **4 passed, 3 subtests passed in 120.02s** |
+| 前端（本机 host，真实 Chromium + 构建产物） | `typecheck` 通过；178 单测通过；`build` 通过；`171-f-desktop.browser.cjs`、`171-f-discovery.browser.cjs`、`manual-verification.browser.cjs` 通过 |
+| `tests/next_manual_verification_browser.cjs`（本机 host + 构建产物 + noVNC HEAD 静态夹具） | **passed**（容器镜像无 Node，未在容器内运行） |
+
+### 8.4 `next_manual_verification_browser.cjs` 旧文案超时根因与修复
+
+- 根因是测试断言过期，不是产品回归：#171-F 合入共享 `model.ts` 后，任务面板统一使用 `phaseLabels.waiting = 等待手动验证`；旧测试仍断言 `等待人工验证`。另外短寿会话夹具设为 `expires_at=now+1s`，页面尚未渲染就可能已过期，且临近 15s 阈值时显示 `即将过期` 而非 waiting；catch 分支还引用了未定义的 `state`。
+- 修复：断言改为 `等待手动验证`；短寿会话改为 `+5s` 并先断言 `即将过期`、再断言过期后 `等待任务收回`；移除无效 catch 调试代码。有效验收未删弱，本机实际跑通。
+
+### 8.5 未验（追加阶段）
+
+- 真实外站（真实 Cloudflare/f101w/JavLibrary）人工闭环：**未验**，需本人在真实浏览器操作；未绕过验证、未读取/导出真实 Cookie、令牌或页面正文。
+- 未部署 NAS、未合并 main、未推 latest；VM 仅作临时验证环境，未改动仓库 Dockerfile 或产品依赖清单。
+- 真实容器复验使用 VM 内临时 apt/pip 镜像与 legacy Docker 19.03；未在 GitHub Actions 重跑。
