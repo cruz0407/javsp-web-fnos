@@ -196,7 +196,9 @@ class RealStealthTests(RealChromiumMixin, unittest.TestCase):
         self.assertTrue(result['chromeRuntime'])
         self.assertIn('ANGLE (Intel', result['renderer'])
         self.assertIn('X11; Linux x86_64', result['userAgent'])
-        self.assertIn('Chrome/158.0.0.0', result['userAgent'])
+        major = str(driver.capabilities.get('browserVersion') or '').split('.')[0]
+        self.assertTrue(major)
+        self.assertIn(f'Chrome/{major}.0.0.0', result['userAgent'])
         self.assertNotIn('Headless', result['userAgent'])
         permission = driver.execute_script(
             "return navigator.permissions.query({name:'notifications'}).then(r => r.state);")
