@@ -306,7 +306,7 @@ export function desktopUrl(id: string) {
   const path = desktopPath(id);
   if (!path) return null;
   const params = new URLSearchParams({
-    autoconnect: 'true', resize: 'scale', reconnect: 'true', reconnect_delay: '1500',
+    autoconnect: 'true', resize: 'scale', reconnect: 'false',
     show_dot: 'false', path,
   });
   return `${manualDesktopDocument}?${params.toString()}`;

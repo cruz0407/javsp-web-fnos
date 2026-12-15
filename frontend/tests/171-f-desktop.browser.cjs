@@ -275,6 +275,17 @@ async function testDesktopFailureAndRetry(browser, vite, api) {
     await control(api, '/__state', { draw: true });
     await waitFor(async () => await page.locator('.manual-verification-screen').getAttribute('data-desktop-state') === 'ready',
       'viewer recovers to a real first frame after desktop failures');
+    // A live disconnect after the first frame still surfaces as a failure and
+    // can reconnect without cancelling the backend session.
+    await control(api, '/__state', { killSockets: true });
+    await page.locator('.manual-verification-desktop-failure[data-desktop-state="failed"]').waitFor();
+    assert.deepEqual(api.state.deletes, [], 'disconnect after ready never cancels the session');
+    await control(api, '/__state', { draw: true });
+    await page.getByRole('button', { name: '重连桌面' }).click();
+    await frame.waitFor({ state: 'visible' });
+    await waitSockets(api, 1);
+    await waitFor(async () => await page.locator('.manual-verification-screen').getAttribute('data-desktop-state') === 'ready',
+      'viewer recovers after a post-frame disconnect');
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

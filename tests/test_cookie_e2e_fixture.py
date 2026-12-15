@@ -91,6 +91,19 @@ class CookieFixtureTests(unittest.TestCase):
                             for event in state['events']),
                         'the initial read must hit the station without a cookie')
 
+    def test_stall_no_control_scenario_is_a_challenge_without_actionable_controls(self):
+        response = self.admin.post(self.base + '/__cookie/scenario',
+                                   json={'scenario': 'stall_no_control', 'reset': True}, timeout=5)
+        self.assertEqual(response.status_code, 200, response.text)
+        page = self.admin.get(self.base + '/__cookie/rankings?mode=1&page=1', timeout=5)
+        self.assertEqual(page.status_code, 403)
+        self.assertEqual(page.headers.get('cf-mitigated'), 'challenge')
+        self.assertTrue(discovery.is_challenge_page(page.text))
+        for marker in ('<button', '<form', 'type="password"', '<select', '<textarea'):
+            self.assertNotIn(marker, page.text.lower())
+        state = self.station()
+        self.assertEqual(state['events'][-1]['note'], 'stall_no_control')
+
     def test_only_the_operator_click_issues_an_httponly_same_site_cookie(self):
         session = requests.Session()
         challenge = session.get(self.base + '/__cookie/rankings?mode=1&page=1', timeout=5)

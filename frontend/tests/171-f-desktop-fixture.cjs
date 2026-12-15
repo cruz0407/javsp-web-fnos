@@ -58,6 +58,7 @@ function start() {
       vncHeads: 0, vncLoads: 0, upgrades: 0, activeSockets: 0, socketPaths: [],
     };
     const sockets = new Set();
+    const wsSockets = new Set();
     let socketHost = '';
     const server = http.createServer(async (request, response) => {
       const url = new URL(request.url, 'http://preview.test');
@@ -69,6 +70,9 @@ function start() {
             if (typeof body.fail === 'boolean') state.fail = body.fail;
             if (typeof body.drop === 'boolean') state.drop = body.drop;
             if (typeof body.draw === 'boolean') state.draw = body.draw;
+            if (body.killSockets === true) {
+              for (const socket of [...wsSockets]) socket.destroy();
+            }
             return send(response, 200, { ok: true });
           }
           return send(response, 200, state);
@@ -125,7 +129,11 @@ function start() {
       state.socketPaths.push(url.pathname);
       socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
       socket.on('data', chunk => { if ((chunk[0] & 0x0f) === 0x8) socket.destroy(); });
-      socket.on('close', () => { state.activeSockets = Math.max(0, state.activeSockets - 1); });
+      wsSockets.add(socket);
+      socket.on('close', () => {
+        wsSockets.delete(socket);
+        state.activeSockets = Math.max(0, state.activeSockets - 1);
+      });
       socket.on('error', () => {});
     });
     server.listen(0, '127.0.0.1', () => {

@@ -294,7 +294,11 @@ class _PageWatch:
                 return 'interactive'
             cap = SPINNER_MAX_WAIT
             if self.deadline is not None:
-                cap = min(cap, max(1.0, self.deadline - now - 1.0))
+                remaining = self.deadline - now
+                # Only pull the stall cap inside a long manual wait budget; a
+                # deliberately short timeout keeps its own timeout reason.
+                if remaining > SPINNER_STILL_AFTER:
+                    cap = min(cap, max(SPINNER_STILL_AFTER, remaining - 1.0))
             if now - self.challenge_since > cap:
                 return 'stalled'
             if state.get('ready') not in ('complete', 'interactive'):

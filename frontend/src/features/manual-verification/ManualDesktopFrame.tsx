@@ -76,7 +76,7 @@ export function ManualDesktopFrame({ sessionId, active, reconnectToken = 0, time
 
   useEffect(() => {
     if (!active || !slot.owner || !loaded) return;
-    if (state === 'ready' || state === 'missing' || state === 'failed') return;
+    if (state === 'missing' || state === 'failed') return;
     const timer = window.setInterval(() => {
       const document = frame.current?.contentDocument;
       if (!document) return;
@@ -86,6 +86,7 @@ export function ManualDesktopFrame({ sessionId, active, reconnectToken = 0, time
         setState('failed');
         return;
       }
+      if (state === 'ready') return;
       const canvas = document.querySelector('canvas') as HTMLCanvasElement | null;
       if (canvas && canvas.tagName === 'CANVAS' && canvas.width > 0 && canvas.height > 0 && canvasPainted(canvas)) {
         setState('ready');

@@ -87,7 +87,8 @@ void test('desktop URL reuses noVNC and keeps the socket path same-origin', () =
   const params = new URL(url!, 'https://example.test').searchParams;
   assert.equal(params.get('autoconnect'), 'true');
   assert.equal(params.get('resize'), 'scale');
-  assert.equal(params.get('reconnect'), 'true');
+  assert.equal(params.get('reconnect'), 'false',
+    'disconnects surface through the viewer failure state and explicit reconnect');
   assert.equal(params.get('path'), '/api/manual-browser/session_abc-123/desktop');
   assert.ok(params.get('path')?.startsWith('/api/'), 'noVNC must not join the path onto /google-browser');
   for (const forbidden of ['token', 'cookie', 'http', 'ws://', 'wss://']) assert.ok(!url!.includes(forbidden), forbidden);
