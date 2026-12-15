@@ -1,7 +1,7 @@
-import { Clock, ExternalLink, ShieldAlert, SkipForward } from 'lucide-react';
+import { Clock, ExternalLink, RefreshCw, ShieldAlert, SkipForward } from 'lucide-react';
 import {
   actionLabel, countdownText, eventLabels, operationLabel, phaseHints, phaseLabels, redactHost,
-  sessionPhase, sortSessions, terminalReasonText,
+  sessionControllable, sessionPhase, sortSessions, terminalReasonText,
   type ManualSession, type ManualSessionEvent,
 } from './model';
 
@@ -13,9 +13,13 @@ export type ManualSessionListProps = {
   privacy: boolean;
   labels?: Readonly<Record<string, string>>;
   busyId?: string | null;
+  refreshingId?: string | null;
+  extendingId?: string | null;
   confirmId?: string | null;
   error?: string;
   onOpen: (id: string) => void;
+  onRefresh: (id: string) => void;
+  onExtend: (id: string) => void;
   onSkip: (id: string) => void;
   onConfirmSkip: (id: string) => void;
   onCancelSkip: () => void;
@@ -24,7 +28,8 @@ export type ManualSessionListProps = {
 
 /** Presentational list shared by the center and component tests. */
 export function ManualSessionList(props: ManualSessionListProps) {
-  const { sessions, events, now, selected, privacy, labels, busyId, confirmId, error } = props;
+  const { sessions, events, now, selected, privacy, labels, busyId, refreshingId, extendingId,
+    confirmId, error } = props;
   if (!sessions.length && !events.length) {
     return <section className="manual-verification-empty" role="status">
       <ShieldAlert size={22} aria-hidden />
@@ -58,6 +63,16 @@ export function ManualSessionList(props: ManualSessionListProps) {
               onClick={() => props.onOpen(session.id)}>
               <ExternalLink size={15} aria-hidden />{actionLabel(phase)}
             </button>
+            {sessionControllable(session, now) && <>
+              <button type="button" className="button" disabled={busyId === session.id || refreshingId === session.id}
+                onClick={() => props.onRefresh(session.id)}>
+                <RefreshCw size={15} aria-hidden />{refreshingId === session.id ? '刷新中…' : '刷新页面'}
+              </button>
+              <button type="button" className="button" disabled={busyId === session.id || extendingId === session.id}
+                onClick={() => props.onExtend(session.id)}>
+                <Clock size={15} aria-hidden />{extendingId === session.id ? '延长中…' : '继续等待'}
+              </button>
+            </>}
             {phase !== 'expired' && phase !== 'unknown' && phase !== 'ended' && phase !== 'failed' &&
               <button type="button" className="button" disabled={busyId === session.id}
                 aria-label={`跳过 ${redactHost(session.host, privacy)} 的人工验证`} onClick={() => props.onSkip(session.id)}>

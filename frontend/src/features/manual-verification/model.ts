@@ -160,6 +160,17 @@ export function sessionAutoPrompt(session: ManualSession, nowMs: number): boolea
   return session.auto_prompt === true && sessionNeedsInteraction(session, nowMs);
 }
 
+/** Explicit operator controls are offered only while a session is still active. */
+export function sessionControllable(session: ManualSession, nowMs: number): boolean {
+  const phaseValue = sessionPhase(session, nowMs);
+  return phaseValue === 'opening' || phaseValue === 'waiting'
+    || phaseValue === 'verifying' || phaseValue === 'expiring';
+}
+
+export function sessionControlPath(id: string, action: 'refresh' | 'extend'): string | null {
+  return validSessionId(id) ? `${manualSessionsPath}/${id}/${action}` : null;
+}
+
 export function sessionPhase(session: ManualSession, nowMs: number): SessionPhase {
   const phaseValue = effectivePhase(session);
   if (phaseValue === 'failed') return 'failed';
@@ -202,7 +213,7 @@ export const phaseHints: Record<SessionPhase, string> = {
   queued: '等待空闲桌面，轮到后自动开始，不会占用其他会话的画面。',
   starting: '远程浏览器正在启动，就绪后可查看。',
   opening: '正在加载来源页面；可主动打开验证中心查看远程浏览器。',
-  waiting: '在远程浏览器中完成验证，原操作会自动继续。',
+  waiting: '可在远程浏览器中完成验证，或刷新页面、继续等待；原操作会自动继续。',
   verifying: '正在校验并恢复本轮榜单，完成后页面会自动更新。',
   ready: '验证页面已返回，正在恢复原操作。',
   ended: '本次验证已结束，具体结果以原操作日志为准。',

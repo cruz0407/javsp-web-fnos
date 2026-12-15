@@ -1,6 +1,7 @@
 import threading
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -374,6 +375,37 @@ class VerificationApiTest(unittest.TestCase):
                                 params={'source': 'javdb', 'period': 'weekly'}).json()
         self.assertEqual([row['code'] for row in chart['items']], ['ABC-001'])
         self.assertFalse(chart['stale'])
+
+    def test_continue_wait_updates_verification_expiry_from_session(self):
+        self.sign_in(self.admin)
+        self.manager.pending = True
+        expires = [time.time() + 60]
+
+        def status():
+            return [{'id': 'session-ext', 'scope': self.manager.scope, 'host': 'javdb.com',
+                     'status': 'waiting', 'phase': 'waiting', 'viewable': True,
+                     'needs_interaction': True, 'expires_at': expires[0]}]
+
+        self.manager.status = status
+        started = self.client.post('/api/discovery/rankings/verification',
+                                   json={'source': 'javdb', 'period': 'weekly'})
+        self.assertEqual(started.status_code, 202)
+        request_id = started.json()['id']
+        first = self.wait_state(request_id, ('verifying',))
+        before = datetime.fromisoformat(first['expires_at']).timestamp()
+        expires[0] = time.time() + 400
+        updated = None
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            data = self.client.get('/api/discovery/rankings/verification/' + request_id).json()
+            if datetime.fromisoformat(data['expires_at']).timestamp() > before + 50:
+                updated = data
+                break
+            time.sleep(.02)
+        self.assertIsNotNone(updated)
+        self.assertTrue(updated['needs_interaction'])
+        self.assertEqual(updated['session_id'], 'session-ext')
+        self.client.delete('/api/discovery/rankings/verification/' + request_id)
 
     def test_opening_session_is_reported_viewable_without_needing_interaction(self):
         self.sign_in(self.admin)

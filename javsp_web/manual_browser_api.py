@@ -57,6 +57,22 @@ def cancel(session_id: str, _: dict = Depends(require_admin)):
     return {'ok': True}
 
 
+@router.post('/{session_id}/refresh')
+def refresh(session_id: str, _: dict = Depends(require_admin)):
+    try: session = manager.refresh(session_id)
+    except ValueError as exc: raise HTTPException(status_code=409, detail=str(exc)) from None
+    if not session: raise HTTPException(status_code=404, detail='验证会话已结束或不可操作')
+    return {'ok': True, 'session': session}
+
+
+@router.post('/{session_id}/extend')
+def extend(session_id: str, _: dict = Depends(require_admin)):
+    try: session = manager.extend(session_id)
+    except ValueError as exc: raise HTTPException(status_code=409, detail=str(exc)) from None
+    if not session: raise HTTPException(status_code=404, detail='验证会话已结束或不可操作')
+    return {'ok': True, 'session': session}
+
+
 @router.websocket('/{session_id}/desktop')
 async def desktop(session_id: str, websocket: WebSocket):
     def allowed():

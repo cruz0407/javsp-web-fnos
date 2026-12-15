@@ -1021,6 +1021,10 @@ def _run_verification(record, cookies=None, proxy=''):
                 interactive = phase in ('waiting', 'verifying')
                 viewable = session.get('viewable')
                 needs_interaction = session.get('needs_interaction')
+                try:
+                    session_expires = float(session.get('expires_at') or 0.0)
+                except (TypeError, ValueError):
+                    session_expires = 0.0
                 with _ranking_verification_lock:
                     record['session_id'] = session.get('id') or record['session_id']
                     record['phase'] = phase
@@ -1030,6 +1034,10 @@ def _run_verification(record, cookies=None, proxy=''):
                     record['terminal_reason'] = str(session.get('terminal_reason') or '')
                     if record['state'] == 'starting':
                         record['state'] = 'waiting'
+                    if session_expires > float(record.get('expires_at') or 0.0):
+                        record['expires_at'] = session_expires
+                if session_expires > time.time():
+                    deadline = max(deadline, time.monotonic() + session_expires - time.time() + 20)
             try:
                 result = manual_manager.result(record['token'], record['job_id'])
             except ValueError as exc:
