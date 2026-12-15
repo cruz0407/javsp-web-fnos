@@ -247,8 +247,7 @@ class BrowserSessionTests(unittest.TestCase):
         self.assertEqual(opening['phase'], 'opening')
         self.assertTrue(opening['viewable'])
         self.assertTrue(self.manager.browser_active(opening['id']))
-        with patch.object(browser_manager, 'SPINNER_STILL_AFTER', .1), \
-             patch.object(browser_manager, 'SPINNER_MAX_WAIT', .2):
+        with patch.object(browser_manager, 'CHALLENGE_NO_PROGRESS_WINDOW', .1):
             gate.set()
             self._wait(lambda: self.manager.result(self.token, job)['state'] == 'error')
         stalled = self.manager.result(self.token, job)

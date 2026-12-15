@@ -203,6 +203,23 @@ setTimeout(() => {
     '<div class="movie-list"><div class="item"><a href="/v/ABCD-001">ABCD-001</a></div></div>';
 }, 2500);
 </script></body></html>''',
+    'spinner_changing.html': '''<!doctype html><html><head><meta charset="utf-8">
+<title>Just a moment...</title></head><body>
+<h2 id="progress">Performing security verification 0</h2>
+<p>This website uses a security service to protect against malicious bots.</p>
+<input type="hidden" name="cf-turnstile-response">
+<script>
+let tick = 0;
+setInterval(() => {
+  tick += 1;
+  document.getElementById('progress').textContent = 'Performing security verification ' + tick;
+}, 500);
+setTimeout(() => {
+  document.title = 'Daily ranking';
+  document.body.innerHTML = '<h3 class="main-title">Daily Ranking</h3>' +
+    '<div class="movie-list"><div class="item"><a href="/v/ABCD-001">ABCD-001</a></div></div>';
+}, 32000);
+</script></body></html>''',
 }
 
 
@@ -286,8 +303,7 @@ class PageProblemChromiumTests(unittest.TestCase):
 
     def test_stalled_spinner_fails_clearly_and_releases_desktop(self):
         manager, token, driver = self._browser_manager()
-        with patch.object(browser_manager, 'SPINNER_STILL_AFTER', .4), \
-             patch.object(browser_manager, 'SPINNER_MAX_WAIT', 2):
+        with patch.object(browser_manager, 'CHALLENGE_NO_PROGRESS_WINDOW', .4):
             with self.assertRaisesRegex(ValueError, 'Performing security verification.*重试或跳过'):
                 manager.fetch(token, self.base + 'spinner.html', 6, {}, '')
         self.assertEqual(manager.status()[-1]['terminal_reason'], 'stalled')
@@ -298,8 +314,7 @@ class PageProblemChromiumTests(unittest.TestCase):
 
     def test_spinner_that_turns_normal_is_not_reported_as_interaction(self):
         manager, token, _ = self._browser_manager()
-        with patch.object(browser_manager, 'SPINNER_STILL_AFTER', 1.2), \
-             patch.object(browser_manager, 'SPINNER_MAX_WAIT', 4):
+        with patch.object(browser_manager, 'CHALLENGE_NO_PROGRESS_WINDOW', 1.2):
             result = manager.fetch(token, self.base + 'spinner_normal_after.html', 6, {}, '')
         self.assertIn('movie-list', result['response'])
 
@@ -312,8 +327,7 @@ class PageProblemChromiumTests(unittest.TestCase):
             except ValueError as exc:
                 errors.append(str(exc))
         worker = threading.Thread(target=fetch)
-        with patch.object(browser_manager, 'SPINNER_STILL_AFTER', 1.0), \
-             patch.object(browser_manager, 'SPINNER_MAX_WAIT', 5):
+        with patch.object(browser_manager, 'CHALLENGE_NO_PROGRESS_WINDOW', 1.0):
             worker.start()
             try:
                 deadline = time.monotonic() + 5
@@ -335,8 +349,7 @@ class PageProblemChromiumTests(unittest.TestCase):
 
     def test_spinner_timeout_and_cancel_release_the_desktop(self):
         manager, token, _ = self._browser_manager()
-        with patch.object(browser_manager, 'SPINNER_STILL_AFTER', 5), \
-             patch.object(browser_manager, 'SPINNER_MAX_WAIT', 10):
+        with patch.object(browser_manager, 'CHALLENGE_NO_PROGRESS_WINDOW', 5):
             with self.assertRaisesRegex(ValueError, '超时'):
                 manager.fetch(token, self.base + 'spinner.html', .5, {}, '')
         self.assertIsNone(manager.driver)
@@ -349,8 +362,7 @@ class PageProblemChromiumTests(unittest.TestCase):
             except ValueError as exc:
                 errors.append(str(exc))
         worker = threading.Thread(target=fetch)
-        with patch.object(browser_manager, 'SPINNER_STILL_AFTER', 5), \
-             patch.object(browser_manager, 'SPINNER_MAX_WAIT', 10):
+        with patch.object(browser_manager, 'CHALLENGE_NO_PROGRESS_WINDOW', 5):
             worker.start()
             try:
                 deadline = time.monotonic() + 5
@@ -370,34 +382,52 @@ class PageProblemChromiumTests(unittest.TestCase):
         self.assertIsNone(manager2.driver)
         self.assertTrue(manager2.operation.acquire(blocking=False)); manager2.operation.release()
 
-    def test_stall_cap_wins_before_equal_manual_timeout(self):
+    def test_static_challenge_stalls_before_a_longer_manual_timeout(self):
         manager, token, _ = self._browser_manager()
-        with patch.object(browser_manager, 'SPINNER_STILL_AFTER', 1), \
-             patch.object(browser_manager, 'SPINNER_MAX_WAIT', 30):
+        with patch.object(browser_manager, 'CHALLENGE_NO_PROGRESS_WINDOW', 1):
             with self.assertRaisesRegex(ValueError, '没有可操作控件'):
                 manager.fetch(token, self.base + 'spinner.html', 5, {}, '')
         self.assertEqual(manager.status()[-1]['terminal_reason'], 'stalled')
+
+    def test_changing_challenge_survives_past_thirty_seconds_until_it_finishes(self):
+        manager, token, _ = self._browser_manager()
+        started = time.monotonic()
+        result = manager.fetch(token, self.base + 'spinner_changing.html', 300, {}, '')
+        self.assertGreaterEqual(time.monotonic() - started, 30.0)
+        self.assertEqual(result['status'], 200)
+        self.assertIn('movie-list', result['response'])
+
+    def test_short_budget_times_out_instead_of_stalling(self):
+        manager, token, _ = self._browser_manager()
+        started = time.monotonic()
+        with self.assertRaisesRegex(ValueError, '超时'):
+            manager.fetch(token, self.base + 'spinner.html', .6, {}, '')
+        self.assertLess(time.monotonic() - started, 3)
+        self.assertEqual(manager.status()[-1]['terminal_reason'], 'timeout')
 
 
 class PageWatchTests(unittest.TestCase):
     spinner = {'ready': 'complete', 'title': 'Just a moment...',
                'text': 'Performing security verification', 'resources': 3, 'interactive': False}
 
-    def test_static_spinner_is_loading_then_stalled(self):
+    def test_static_spinner_stalls_after_the_no_progress_window(self):
         watch = browser_manager._PageWatch()
-        with patch.object(browser_manager, 'SPINNER_STILL_AFTER', .5):
-            self.assertEqual(watch.observe('challenge', self.spinner, 0), 'loading')
-            self.assertEqual(watch.observe('challenge', self.spinner, .4), 'loading')
-            self.assertEqual(watch.observe('challenge', self.spinner, .6), 'stalled')
+        self.assertEqual(watch.observe('challenge', self.spinner, 0), 'loading')
+        self.assertEqual(watch.observe('challenge', self.spinner, 12.5), 'loading')
+        self.assertEqual(watch.observe('challenge', self.spinner, 29.9), 'loading')
+        self.assertEqual(watch.observe('challenge', self.spinner, 30.1), 'stalled')
 
-    def test_spinner_that_keeps_changing_is_loading_until_the_cap(self):
+    def test_challenge_with_ongoing_progress_has_no_fixed_cap(self):
+        watch = browser_manager._PageWatch(deadline=300.0)
+        for tick in range(40):
+            state = dict(self.spinner, resources=tick + 1)
+            self.assertEqual(watch.observe('challenge', state, float(tick)), 'loading')
+
+    def test_challenge_with_loading_document_stays_loading(self):
         watch = browser_manager._PageWatch()
-        with patch.object(browser_manager, 'SPINNER_STILL_AFTER', .5), \
-             patch.object(browser_manager, 'SPINNER_MAX_WAIT', 2):
-            for tick, resources in ((0, 1), (.4, 2), (1.2, 3), (2.0, 4)):
-                state = dict(self.spinner, resources=resources)
-                self.assertEqual(watch.observe('challenge', state, tick), 'loading')
-            self.assertEqual(watch.observe('challenge', dict(self.spinner, resources=5), 2.1), 'stalled')
+        state = dict(self.spinner, ready='loading')
+        self.assertEqual(watch.observe('challenge', state, 0), 'loading')
+        self.assertEqual(watch.observe('challenge', state, 40), 'loading')
 
     def test_visible_control_is_interaction_and_no_probe_keeps_waiting(self):
         watch = browser_manager._PageWatch()
