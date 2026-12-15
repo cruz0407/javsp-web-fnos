@@ -100,7 +100,7 @@ class ManualApiTests(unittest.TestCase):
             with self.assertRaises(WebSocketDisconnect):
                 with self.client.websocket_connect('/api/manual-browser/live/desktop',headers={'origin':'http://testserver'}):pass
 
-    def test_desktop_refuses_session_that_is_not_waiting(self):
+    def test_desktop_refuses_session_that_does_not_own_the_desktop_and_accepts_owned_opening(self):
         with patch('javsp_web.manual_browser_api.current_user_for',return_value={'username':'admin','role':'admin'}),patch.object(manager,'browser_active',side_effect=lambda session_id:session_id=='live'):
             with self.assertRaises(WebSocketDisconnect):
                 with self.client.websocket_connect('/api/manual-browser/other/desktop',headers={'origin':'http://testserver'}):pass
@@ -113,6 +113,21 @@ class ManualApiTests(unittest.TestCase):
         with patch('javsp_web.manual_browser_api.current_user_for',return_value={'username':'admin','role':'admin'}):
             with self.assertRaises(WebSocketDisconnect):
                 with self.client.websocket_connect('/api/manual-browser/opening-1/desktop',headers={'origin':'http://testserver'}):pass
+        with manager.lock:manager.desktop_session='opening-1'
+        self.addCleanup(lambda:setattr(manager,'desktop_session',None))
+        self.assertTrue(manager.browser_active('opening-1'))
+        gate=asyncio.Event()
+        class Reader:
+            async def read(self,size):await gate.wait();return b''
+        class Writer:
+            def close(self):pass
+            async def wait_closed(self):pass
+            def write(self,data):pass
+            async def drain(self):pass
+        async def open_vnc(host,port):return Reader(),Writer()
+        with patch('javsp_web.manual_browser_api.current_user_for',return_value={'username':'admin','role':'admin'}),patch('javsp_web.vnc_proxy.asyncio.open_connection',side_effect=open_vnc):
+            with self.client.websocket_connect('/api/manual-browser/opening-1/desktop',headers={'origin':'http://testserver'}) as socket:
+                socket.close()
 
     def test_desktop_accepts_same_origin_admin_and_rejects_origin_before_vnc(self):
         gate=asyncio.Event()

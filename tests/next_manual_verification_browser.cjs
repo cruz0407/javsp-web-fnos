@@ -78,7 +78,7 @@ async function main() {
         browser, sessions: [{ id: 'sess-1', scope: taskId, expires_at: Math.floor(Date.now() / 1000) + 120 }],
       });
       const panel = page.locator('section[aria-label="人工验证"]');
-      await panel.getByText('等待人工验证').waitFor();
+      await panel.getByText('等待手动验证').waitFor();
       const first = await panel.locator('p.notice').textContent();
       await page.waitForTimeout(1300);
       const second = await panel.locator('p.notice').textContent();
@@ -98,7 +98,7 @@ async function main() {
       assert.equal(state.sessions.length, 1, 'closing the dialog does not cancel the session');
 
       await page.reload({ waitUntil: 'domcontentloaded' });
-      await page.locator('section[aria-label="人工验证"]').getByText('等待人工验证').waitFor();
+      await page.locator('section[aria-label="人工验证"]').getByText('等待手动验证').waitFor();
       assert.ok(state.sessionReads >= 2, 'a refresh recovers the pending session from the server');
       await context.close();
     }
@@ -116,23 +116,15 @@ async function main() {
       await context.close();
     }
 
-    // Expired session: the panel says the task takes the session back, no success claim.
+    // Expired session: a short-lived session first shows expiring, then says the
+    // task takes it back after its explicit deadline passes.
     {
       const { context, page } = await open({
-        browser, sessions: [{ id: 'sess-old', scope: taskId, expires_at: Math.floor(Date.now() / 1000) + 1 }],
+        browser, sessions: [{ id: 'sess-old', scope: taskId, expires_at: Math.floor(Date.now() / 1000) + 5 }],
       });
       const panel = page.locator('section[aria-label="人工验证"]');
-      try { await panel.getByText('等待人工验证').waitFor({ timeout: 8000 }); }
-      catch (error) {
-        console.log('DEBUG url', page.url(), 'reads', state.sessionReads, 'panels', await panel.count());
-        console.log('DEBUG body', (await page.locator('body').innerText()).slice(0, 1500));
-        console.log('DEBUG err', await page.locator('.error-text').allInnerTexts());
-        const direct = await page.evaluate(async () => { const r = await fetch('/api/tasks/preview-running-cover'); return [r.status, (await r.text()).slice(0, 200)]; });
-        console.log('DEBUG direct', JSON.stringify(direct));
-        console.log('DEBUG me', JSON.stringify(await (await page.request.get(base + '/api/auth/me')).json()));
-        throw error;
-      }
-      await panel.getByText('等待任务收回').waitFor({ timeout: 5000 });
+      await panel.getByText('即将过期').waitFor({ timeout: 8000 });
+      await panel.getByText('等待任务收回').waitFor({ timeout: 12000 });
       await context.close();
     }
 
@@ -162,10 +154,10 @@ async function main() {
         sessions: [{ id: 'sess-copy', scope: taskId, expires_at: Math.floor(Date.now() / 1000) + 60 }],
       });
       const panel = page.locator('section[aria-label="人工验证"]');
-      await panel.getByText('等待人工验证').waitFor();
+      await panel.getByText('等待手动验证').waitFor();
       assert.equal(await panel.getByRole('button', { name: '打开验证窗口' }).count(), 1);
       await page.reload({ waitUntil: 'domcontentloaded' });
-      await page.locator('section[aria-label="人工验证"]').getByText('等待人工验证').waitFor();
+      await page.locator('section[aria-label="人工验证"]').getByText('等待手动验证').waitFor();
       await context.close();
     }
 
@@ -177,10 +169,10 @@ async function main() {
         sessions: [{ id: 'sess-test', scope: taskId, expires_at: Math.floor(Date.now() / 1000) + 60 }],
       });
       const panel = page.locator('section[aria-label="人工验证"]');
-      await panel.getByText('等待人工验证').waitFor();
+      await panel.getByText('等待手动验证').waitFor();
       assert.equal(await panel.getByRole('button', { name: '打开验证窗口' }).count(), 1);
       await page.reload({ waitUntil: 'domcontentloaded' });
-      await page.locator('section[aria-label="人工验证"]').getByText('等待人工验证').waitFor();
+      await page.locator('section[aria-label="人工验证"]').getByText('等待手动验证').waitFor();
       assert.ok(state.sessionReads >= 2, 'a refresh recovers the test task session too');
       await context.close();
     }
@@ -212,7 +204,7 @@ async function main() {
       const { context, page } = await open({
         browser, viewport: { width: 390, height: 844 }, sessions: [{ id: 'sess-mobile', scope: taskId, expires_at: Math.floor(Date.now() / 1000) + 90 }],
       });
-      await page.locator('section[aria-label="人工验证"]').getByText('等待人工验证').waitFor();
+      await page.locator('section[aria-label="人工验证"]').getByText('等待手动验证').waitFor();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
       await page.locator('section[aria-label="人工验证"]').getByRole('button', { name: '打开验证窗口' }).click();
       const dialog = page.locator('dialog.manual-verify-dialog');

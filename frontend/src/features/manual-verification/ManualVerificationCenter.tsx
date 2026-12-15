@@ -5,7 +5,7 @@ import { ManualDesktopFrame } from './ManualDesktopFrame';
 import { ManualSessionList } from './ManualSessionList';
 import { useAdminSession, useManualSessions, useNow, useSkipManualSession } from './hooks';
 import {
-  autoPromptSession, badgeCount, firstActionable, hasActionableSessions, isTerminalSession,
+  autoPromptSession, badgeCount, firstActionable, firstViewable, hasActionableSessions, isTerminalSession,
   phaseHints, phaseLabels, sessionEvents, sessionPhase, sessionSnapshot, sessionViewable,
   terminalReasonText, validSessionId,
 } from './model';
@@ -119,7 +119,7 @@ export function ManualVerificationCenter({ isAdmin: adminProp, labels }: {
 
   useEffect(() => {
     if (!state.open || state.selected) return;
-    const next = firstActionable(sessions, now);
+    const next = firstActionable(sessions, now) ?? firstViewable(sessions, now);
     if (next) selectManualSession(next.id);
   }, [state.open, state.selected, sessions, now]);
 
@@ -148,7 +148,7 @@ export function ManualVerificationCenter({ isAdmin: adminProp, labels }: {
 
   return <>
     {visible && <button type="button" className={`manual-verification-badge${count ? ' active' : ''}`}
-      aria-haspopup="dialog" aria-expanded={state.open} onClick={() => open(firstActionable(sessions, now)?.id ?? undefined)}>
+      aria-haspopup="dialog" aria-expanded={state.open} onClick={() => open((firstActionable(sessions, now) ?? firstViewable(sessions, now))?.id ?? undefined)}>
       <ShieldAlert size={17} aria-hidden />
       <span>人工验证</span>
       <strong aria-label={count ? `${count} 项待处理` : '没有待处理项'}>{failure ? '!' : count}</strong>

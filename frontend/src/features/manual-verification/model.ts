@@ -201,7 +201,7 @@ export const phaseLabels: Record<SessionPhase, string> = {
 export const phaseHints: Record<SessionPhase, string> = {
   queued: '等待空闲桌面，轮到后自动开始，不会占用其他会话的画面。',
   starting: '远程浏览器正在启动，就绪后可查看。',
-  opening: '正在加载来源页面；站点可看后即可主动查看。',
+  opening: '正在加载来源页面；可主动打开验证中心查看远程浏览器。',
   waiting: '在远程浏览器中完成验证，原操作会自动继续。',
   verifying: '正在校验并恢复本轮榜单，完成后页面会自动更新。',
   ready: '验证页面已返回，正在恢复原操作。',
@@ -222,10 +222,15 @@ export const terminalReasonLabels: Record<string, string> = {
   timeout: '等待超时，原操作按超时处理',
   stalled: '站点长时间停在验证页且没有可操作控件，验证失败',
   empty: '来源站返回空页面，验证失败',
+  empty_stalled: '站点长时间没有返回页面内容，可能连接异常，验证失败',
   connection: '远程浏览器连接中断，验证失败',
+  connection_lost: '远程浏览器连接中断，验证失败',
   disconnected: '远程浏览器连接中断，验证失败',
+  navigation_failed: '远程浏览器无法打开来源站点，验证失败',
   browser_start: '远程浏览器启动失败，验证失败',
   browser_error: '远程浏览器启动或操作失败，验证失败',
+  scope_closed: '任务已结束，本次验证已关闭',
+  page_too_large: '来源页面过大，验证已停止',
   login: '来源站要求登录，验证失败',
   permission: '来源站权限受限，验证失败',
   redirect: '验证页跳转到其他网站，已停止',
@@ -301,7 +306,7 @@ export function desktopUrl(id: string) {
   const path = desktopPath(id);
   if (!path) return null;
   const params = new URLSearchParams({
-    autoconnect: 'true', resize: 'scale', reconnect: 'true', reconnect_delay: '1500',
+    autoconnect: 'true', resize: 'scale', reconnect: 'false',
     show_dot: 'false', path,
   });
   return `${manualDesktopDocument}?${params.toString()}`;

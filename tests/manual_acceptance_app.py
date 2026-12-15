@@ -74,6 +74,19 @@ COOKIE_CHALLENGE = """<!doctype html><html><head><meta charset="utf-8">
 <p style="position:fixed;bottom:8%;width:100%;text-align:center">该页面由隔离验收夹具提供，不是外站；点击后由服务端下发同站 HttpOnly Cookie。</p>
 </body></html>"""
 
+COOKIE_STALL = """<!doctype html><html><head><meta charset="utf-8">
+<title>Just a moment...</title>
+<script>window._cf_chl_opt = {cvId: "3"};</script></head>
+<body style="margin:0;background:#12233f;color:#fff;font:20px/1.5 system-ui">
+<!-- isolated Cloudflare-shaped fixture, never a real bypass; no actionable controls -->
+<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column">
+<div style="width:64px;height:64px;border:8px solid #ffffff33;border-top-color:#ffffff;border-radius:50%"></div>
+<h2>Performing security verification</h2>
+<p>This website uses a security service to protect against malicious bots.</p>
+<input type="hidden" name="cf-turnstile-response">
+</div>
+</body></html>"""
+
 COOKIE_BOARD = """<!doctype html><html><head><meta charset="utf-8"><title>JavLibrary 榜单</title></head>
 <body><h1>本轮 {marker} · 第 {page} 页</h1>
 <div class="videothumblist"><div class="videos">{cards}</div></div>
@@ -259,6 +272,10 @@ def make_app(port: int, data_dir: Path):
         if mode != 1 or page < 1 or page > 9:
             cookie_event(page, state, 404, 'bad_page')
             raise HTTPException(404, 'fixture page invalid')
+        if scenario == 'stall_no_control':
+            cookie_event(page, state, 403, 'stall_no_control')
+            return HTMLResponse(COOKIE_STALL, status_code=403,
+                                headers={'cf-mitigated': 'challenge'})
         if scenario in ('still_challenge', 'reject_cookie') or not ok:
             status = 403
             cookie_event(page, state, status, scenario if ok and scenario != 'normal' else '')
@@ -305,7 +322,8 @@ def make_app(port: int, data_dir: Path):
     def fixture_cookie_scenario(body: dict = Body(...), _: dict = Depends(require_admin)):
         scenario = str(body.get('scenario') or 'normal')
         if scenario not in ('normal', 'reject_cookie', 'expired_cookie', 'still_challenge',
-                            'empty', 'expire_after_first', 'connection_drop', 'delay'):
+                            'empty', 'expire_after_first', 'connection_drop', 'delay',
+                            'stall_no_control'):
             raise HTTPException(422, 'fixture scenario invalid')
         cookie_site['scenario'] = scenario
         if body.get('reset'):
@@ -430,6 +448,12 @@ def make_app(port: int, data_dir: Path):
                  'error': record['error'], 'error_code': record['error_code']}
                 for record in discovery_api._ranking_verifications.values()]
         return JSONResponse(rows)
+
+    @router.post('/__accept/desktop/drop')
+    def drop_desktop(_: dict = Depends(require_admin)):
+        from javsp_web.vnc_proxy import hub
+        hub.revoke()
+        return {'ok': True}
 
     @router.get('/__accept/stacks')
     def acceptance_stacks(_: dict = Depends(require_admin)):

@@ -390,9 +390,13 @@ async function main() {
           if (!phases.length || phases[phases.length - 1].phase !== row.phase) {
             phases.push({ phase: row.phase, viewable: row.viewable, needs: row.needs_interaction });
           }
-          if (['queued', 'starting', 'opening'].includes(row.phase)) {
+          if (['queued', 'starting'].includes(row.phase)) {
             assert.equal(row.viewable, false, `${row.phase} session is never viewable`);
             assert.notEqual(current.desktop, row.id, `${row.phase} session never owns the desktop viewer`);
+          }
+          if (row.phase === 'opening') {
+            assert.equal(row.viewable, true, 'opening session that owns the browser desktop is viewable');
+            assert.equal(row.needs_interaction, false, 'slow loading does not require interaction');
           }
           if (row.phase === 'waiting') {
             waitingRow = row;

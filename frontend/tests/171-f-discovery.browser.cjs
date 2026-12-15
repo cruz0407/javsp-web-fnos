@@ -93,6 +93,7 @@ function mockBackend(serverUrl) {
     recoveryBoard: null,
     oldRefreshGate: null,
     failRefreshOnce: false,
+    postOpening: false,
     steps: {},
   };
   const key = (source, period) => `${source}:${period}`;
@@ -168,9 +169,9 @@ function mockBackend(serverUrl) {
       };
       state.operation = op;
       if (state.postGate) await state.postGate.promise;
-      state.operation = {
-        ...op, state: 'waiting', phase: 'waiting', viewable: true, needs_interaction: true,
-      };
+      state.operation = state.postOpening
+        ? { ...op, state: 'waiting', phase: 'opening', viewable: true, needs_interaction: false }
+        : { ...op, state: 'waiting', phase: 'waiting', viewable: true, needs_interaction: true };
       return route.fulfill({ status: 202, contentType: 'application/json',
         body: JSON.stringify(recordFor(op.source, op.period)) });
     });
@@ -451,6 +452,86 @@ async function testCancelIgnoresLateDone(browser, server) {
   }
 }
 
+async function testOpeningViewableOffersViewer(browser, server) {
+  const backend = mockBackend(server.url);
+  const context = await browser.newContext({ viewport: viewports.desktop });
+  await backend.configureContext(context);
+  await context.route('**/google-browser/vnc.html*', route => route.fulfill({
+    status: 200, contentType: 'text/html; charset=utf-8',
+    body: '<!doctype html><html><body><div id="noVNC_status">Connecting</div><canvas width="640" height="480"></canvas></body></html>',
+  }));
+  backend.setChallenge(SOURCE, 'daily');
+  backend.state.postOpening = true;
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  try {
+    await login(page, server, `source=${SOURCE}&period=daily`);
+    await page.getByRole('button', { name: '人工接管验证' }).click();
+    await page.getByText('正在连接远程浏览器并加载来源页面').waitFor();
+    assert.equal(await page.locator('dialog.manual-verification-dialog').isVisible().catch(() => false), false,
+      'slow loading does not auto-open a modal');
+    const openCenter = page.getByRole('button', { name: '在验证中心打开' });
+    await openCenter.waitFor();
+    await openCenter.click();
+    await page.locator('dialog.manual-verification-dialog').waitFor({ state: 'visible' });
+    const frame = page.locator('dialog.manual-verification-dialog iframe');
+    await frame.waitFor({ state: 'visible' });
+    assert.match(await frame.getAttribute('src'), /path=%2Fapi%2Fmanual-browser%2Fsession-171%2Fdesktop/,
+      'the discovery entry opens the session desktop while the site is still loading');
+  } finally {
+    await context.close();
+  }
+}
+
+async function testFailureReasonsAndRetry(browser, server) {
+  const backend = mockBackend(server.url);
+  const context = await browser.newContext({ viewport: viewports.desktop });
+  await backend.configureContext(context);
+  backend.setChallenge(SOURCE, 'daily', 'OLD-FAIL');
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    await login(page, server, `source=${SOURCE}&period=daily`);
+    await page.getByText('OLD-FAIL', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '人工接管验证' }).click();
+    await page.getByText('验证窗口已就绪').waitFor();
+    let op = backend.state.operation;
+    backend.state.operation = {
+      ...op, state: 'failed', phase: 'failed', viewable: false, needs_interaction: false,
+      terminal_reason: 'stalled', error_code: 'stalled', error: '站点安全验证一直没有可操作控件',
+    };
+    await page.getByText(/站点一直停在验证页/).waitFor();
+    assert.equal(await page.getByText('OLD-FAIL', { exact: true }).count(), 1,
+      'site stall keeps the previous board visible');
+    await page.getByRole('button', { name: '重新验证' }).click();
+    await waitFor(() => backend.state.posts === 2, 'retry posts a new verification');
+    op = backend.state.operation;
+    backend.state.operation = {
+      ...op, state: 'failed', phase: 'failed', viewable: false, needs_interaction: false,
+      terminal_reason: 'connection_lost', error_code: 'connection_lost', error: '远程浏览器连接中断',
+    };
+    await page.getByText(/远程浏览器连接中断/).waitFor();
+    assert.equal(await page.getByText('OLD-FAIL', { exact: true }).count(), 1,
+      'desktop failure keeps the previous board visible');
+    await page.getByRole('button', { name: '重新验证' }).click();
+    await waitFor(() => backend.state.posts === 3, 'second retry posts a new verification');
+    op = backend.state.operation;
+    const next = { ...op, state: 'done', phase: 'ready', terminal_reason: 'done', import_scope: 'full' };
+    backend.state.recoveryBoard = board(SOURCE, 'daily', 'ROUND-RETRY', { operationId: op.operation_id });
+    backend.state.operation = next;
+    await page.getByText('ROUND-RETRY', { exact: true }).waitFor();
+    await page.locator('.rank-verification-success').waitFor();
+    assert.equal(await page.getByText('OLD-FAIL', { exact: true }).count(), 0);
+    assert.equal(await page.locator('.verification-notice').count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    if (backend.state.recoveryGate) backend.state.recoveryGate.resolve();
+    await context.close();
+  }
+}
+
 async function testTwoTabsSubmitOnce(browser, server) {
   const backend = mockBackend(server.url);
   const context = await browser.newContext({ viewport: viewports.desktop });
@@ -500,6 +581,8 @@ async function testTwoTabsSubmitOnce(browser, server) {
     await testOldResponseDoesNotClaimSuccess(browser, server);
     await testSwitchBoardLateResult(browser, server);
     await testCancelIgnoresLateDone(browser, server);
+    await testOpeningViewableOffersViewer(browser, server);
+    await testFailureReasonsAndRetry(browser, server);
     await testTwoTabsSubmitOnce(browser, server);
     await writeFile(path.join(shots, 'six-steps.json'), JSON.stringify(evidence, null, 2) + '\n');
     console.log('171-F discovery verification browser test passed');

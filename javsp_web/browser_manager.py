@@ -44,6 +44,18 @@ class _SessionStop(ValueError):
         self.phase = 'ended' if reason in _ENDED_REASONS else 'failed'
 
 
+def _value_error_code(exc):
+    """Map setup/validation ValueErrors that are not _SessionStop to safe codes."""
+    message = str(exc)
+    for code, words in (
+        ('browser_start', ('人工验证需要容器的 Chromium', '浏览器组件不可用', '人工验证需要更新后的 Web 面板')),
+        ('browser_error', ('人工验证浏览器启动或操作失败',)),
+    ):
+        if any(word in message for word in words):
+            return code
+    return ''
+
+
 LOGIN_PATHS = frozenset(('/login', '/signin', '/sign_in', '/users/sign_in', '/doc/driver-verify', '/pay', '/subscribe'))
 _VOID_TAGS = frozenset(('area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta',
                         'param', 'source', 'track', 'wbr'))
@@ -246,7 +258,8 @@ class _PageWatch:
     reported as stalled after ``SPINNER_STILL_AFTER`` seconds.
     """
 
-    def __init__(self):
+    def __init__(self, deadline=None):
+        self.deadline = deadline
         self.challenge_since = None
         self.empty_since = None
         self.signature = None
@@ -279,7 +292,14 @@ class _PageWatch:
                 return 'interactive'  # No live probe: do not declare it stalled.
             if state.get('interactive'):
                 return 'interactive'
-            if now - self.challenge_since > SPINNER_MAX_WAIT:
+            cap = SPINNER_MAX_WAIT
+            if self.deadline is not None:
+                remaining = self.deadline - now
+                # Only pull the stall cap inside a long manual wait budget; a
+                # deliberately short timeout keeps its own timeout reason.
+                if remaining > SPINNER_STILL_AFTER:
+                    cap = min(cap, max(SPINNER_STILL_AFTER, remaining - 1.0))
+            if now - self.challenge_since > cap:
                 return 'stalled'
             if state.get('ready') not in ('complete', 'interactive'):
                 return 'loading'
@@ -472,7 +492,10 @@ class BrowserManager:
         return True
 
     def _viewable_locked(self, item):
-        return bool(item.get('phase') in ('waiting', 'verifying')
+        # Once this session owns the desktop its browser window can be watched
+        # while loading (opening) as well as while waiting for a click. Viewer
+        # websocket authorization still rechecks session ownership and expiry.
+        return bool(item.get('phase') in ('opening', 'waiting', 'verifying')
                     and self.desktop_session == item.get('id')
                     and self.requests.get(item.get('id')) is item
                     and not item['cancel'].is_set()
@@ -688,10 +711,12 @@ class BrowserManager:
             try:
                 result = {'state': 'done', 'result': self.fetch(token, url, timeout, cookies, proxy)}
                 succeeded = True
+            except _SessionStop as exc:
+                result = {'state': 'error', 'error': str(exc), 'error_code': exc.reason}
             except ValueError as exc:
-                result = {'state': 'error', 'error': str(exc)}
+                result = {'state': 'error', 'error': str(exc), 'error_code': _value_error_code(exc)}
             except Exception:
-                result = {'state': 'error', 'error': '人工验证失败'}
+                result = {'state': 'error', 'error': '人工验证失败', 'error_code': 'browser_error'}
             with self.lock:
                 if succeeded:
                     record = self.scopes.get(token)
@@ -708,7 +733,7 @@ class BrowserManager:
             if not item or item['token'] != token or item['expires'] <= time.monotonic():
                 if item and item['token'] == token: self.jobs.pop(job_id,None)
                 raise ValueError('人工验证请求不存在、已过期或任务不匹配')
-            return {key: value for key, value in item.items() if key in ('state', 'result', 'error')}
+            return {key: value for key, value in item.items() if key in ('state', 'result', 'error', 'error_code')}
 
     def fetch(self, token, url, timeout, cookies, proxy):
         scope = self._scope(token)
@@ -742,7 +767,7 @@ class BrowserManager:
         touched = False
         success = False
         outcome_reason = 'browser_error'
-        watch = _PageWatch()
+        watch = _PageWatch(deadline)
 
         def check():
             with self.lock:
@@ -871,12 +896,14 @@ class BrowserManager:
                     check()
         except _SessionStop as exc:
             outcome_reason = exc.reason
-            raise ValueError(str(exc)) from None
-        except ValueError:
+            raise
+        except ValueError as exc:
+            outcome_reason = _value_error_code(exc) or outcome_reason
             raise
         except Exception:
             outcome_reason = 'browser_error'
-            raise ValueError('人工验证浏览器启动或操作失败，请检查容器浏览器环境') from None
+            raise _SessionStop('browser_error',
+                               '人工验证浏览器启动或操作失败，请检查容器浏览器环境') from None
         finally:
             if success:
                 reason = 'completed'

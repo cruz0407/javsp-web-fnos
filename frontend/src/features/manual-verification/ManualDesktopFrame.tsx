@@ -28,8 +28,9 @@ function canvasPainted(canvas: HTMLCanvasElement): boolean {
 }
 
 function noVNCStatusText(document: Document): string {
-  const element = document.querySelector('#noVNC_status, .noVNC_status, [data-novnc-status]');
-  return element?.textContent?.trim() || '';
+  const elements = document.querySelectorAll(
+    '#noVNC_status, .noVNC_status, [data-novnc-status], #noVNC_fallback_errormsg');
+  return [...elements].map(element => element.textContent?.trim() || '').filter(Boolean).join(' ');
 }
 
 /**
@@ -75,16 +76,17 @@ export function ManualDesktopFrame({ sessionId, active, reconnectToken = 0, time
 
   useEffect(() => {
     if (!active || !slot.owner || !loaded) return;
-    if (state === 'ready' || state === 'missing' || state === 'failed') return;
+    if (state === 'missing' || state === 'failed') return;
     const timer = window.setInterval(() => {
       const document = frame.current?.contentDocument;
       if (!document) return;
       const status = noVNCStatusText(document);
-      if (/failed|error|disconnected|connection closed|unavailable|refused|失败|断开/i.test(status)) {
+      if (/failed|error|disconnect|connection closed|connection lost|not connected|unable to connect|unavailable|refused|失败|断开|连接已关闭/i.test(status)) {
         setFailure(status);
         setState('failed');
         return;
       }
+      if (state === 'ready') return;
       const canvas = document.querySelector('canvas') as HTMLCanvasElement | null;
       if (canvas && canvas.tagName === 'CANVAS' && canvas.width > 0 && canvas.height > 0 && canvasPainted(canvas)) {
         setState('ready');
@@ -131,13 +133,13 @@ export function ManualDesktopFrame({ sessionId, active, reconnectToken = 0, time
     </div>;
   }
   if (state === 'missing') {
-    return <div className="manual-verification-desktop-failure" role="alert">
+    return <div className="manual-verification-desktop-failure" data-desktop-state="missing" role="alert">
       <p>远程浏览器组件不可用：容器缺少 noVNC 静态资源，或反向代理未转发 /google-browser。</p>
       {onReconnect && <button type="button" className="button" onClick={onReconnect}><RefreshCw size={15} aria-hidden />重试</button>}
     </div>;
   }
   if (state === 'failed') {
-    return <div className="manual-verification-desktop-failure" role="alert">
+    return <div className="manual-verification-desktop-failure" data-desktop-state="failed" role="alert">
       <p>远程桌面连接失败：{failure || 'noVNC 未建立连接'}。可重连查看器；会话不会被取消。</p>
       {onReconnect && <button type="button" className="button" onClick={onReconnect}><RefreshCw size={15} aria-hidden />重连桌面</button>}
     </div>;

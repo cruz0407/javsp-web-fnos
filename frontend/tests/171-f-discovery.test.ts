@@ -15,12 +15,14 @@ import {
 } from '../src/features/discovery/recovery.ts';
 import {
   actionLabel,
+  firstViewable,
   hasActionableSessions,
   parseSessions,
   sessionEvents,
   sessionNeedsInteraction,
   sessionPhase,
   sessionViewable,
+  terminalReasonText,
   type ManualSession,
 } from '../src/features/manual-verification/model.ts';
 
@@ -180,6 +182,11 @@ void test('auto prompts only use needs_interaction while explicit viewing uses v
     'an explicit viewer follows viewable even before interaction is needed');
   assert.equal(sessionViewable(openingHidden, now), false);
   assert.equal(actionLabel('opening'), '查看进度');
+  assert.equal(firstViewable([openingViewable], now)?.id, 'session_view-ab',
+    'opening sessions that expose the owned desktop are explicitly viewable');
+  assert.match(terminalReasonText('stalled'), /站点长时间停在验证页/);
+  assert.match(terminalReasonText('connection_lost'), /远程浏览器连接中断/);
+  assert.notEqual(terminalReasonText('stalled'), terminalReasonText('connection_lost'));
 });
 
 void test('terminal events come from backend reason, never from a session disappearing', () => {
