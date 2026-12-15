@@ -32,8 +32,8 @@ addEventListener('pagehide', () => { try { desktop?.close(); } catch {} });
 function start() {
   return new Promise(resolve => {
     const state = {
-      sessions: [], fail: false, requests: [], deletes: [], vncHeads: 0, vncLoads: 0,
-      upgrades: 0, activeSockets: 0, socketPaths: [],
+      sessions: [], fail: false, requests: [], deletes: [], refreshes: [], extends: [],
+      vncHeads: 0, vncLoads: 0, upgrades: 0, activeSockets: 0, socketPaths: [],
     };
     const sockets = new Set();
     let socketHost = '';
@@ -50,7 +50,8 @@ function start() {
           return send(response, 200, state);
         }
         if (url.pathname === '/__reset' && request.method === 'POST') {
-          state.requests = []; state.deletes = []; state.vncHeads = 0; state.vncLoads = 0;
+          state.requests = []; state.deletes = []; state.refreshes = []; state.extends = [];
+          state.vncHeads = 0; state.vncLoads = 0;
           state.upgrades = 0; state.socketPaths = [];
           return send(response, 200, { ok: true });
         }
@@ -66,6 +67,24 @@ function start() {
           state.deletes.push(id);
           state.sessions = state.sessions.filter(session => session.id !== id);
           return send(response, 200, { ok: true });
+        }
+        if (url.pathname.startsWith('/api/manual-browser/') && request.method === 'POST') {
+          const parts = url.pathname.split('/');
+          const id = decodeURIComponent(parts[3] || '');
+          const action = parts[4] || '';
+          state.requests.push({ method: request.method, path: url.pathname });
+          const session = state.sessions.find(item => item.id === id);
+          if (!session || !['refresh', 'extend'].includes(action)) {
+            return send(response, 404, { detail: '验证会话已结束或不可操作' });
+          }
+          if (action === 'refresh') {
+            await new Promise(resolve => setTimeout(resolve, 150));
+            state.refreshes.push(id);
+          } else {
+            session.expires_at = Number(session.expires_at) + 120;
+            state.extends.push(id);
+          }
+          return send(response, 200, { ok: true, session });
         }
         if (url.pathname === '/google-browser/vnc.html') {
           if (request.method === 'HEAD') { state.vncHeads += 1; response.writeHead(200, { 'Content-Type': 'text/html' }); return response.end(); }

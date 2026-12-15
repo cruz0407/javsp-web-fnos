@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import {
   actionLabel, badgeCount, countdownText, desktopPath, desktopUrl, eventLabels, firstActionable,
   mergeSessionEvents, operationLabel, parseSessions, phaseLabels, pollInterval, redactHost,
-  sessionEvents, sessionPhase, sortSessions, validSessionId, type ManualSession,
+  sessionAutoPrompt, sessionControllable, sessionControlPath, sessionEvents, sessionNeedsInteraction,
+  sessionPhase, sessionViewable, sortSessions, validSessionId, type ManualSession,
 } from '../src/features/manual-verification/model.ts';
 
 const session = (overrides: Partial<ManualSession> = {}): ManualSession => ({
@@ -118,6 +119,39 @@ void test('vanished sessions become expired or skipped events, never guessed end
   assert.deepEqual(kinds, { timedout: 'expired', skipped: 'cancelled' },
     'a row disappearing before its deadline is not labelled ended');
   assert.deepEqual(sessionEvents(previous, [...previous.values()], now, new Set()), []);
+});
+
+void test('operator controls are available only for active phases and never terminal rows', () => {
+  for (const phase of ['opening', 'waiting', 'verifying'] as const) {
+    assert.equal(sessionControllable(session({ phase, status: phase === 'opening' ? 'opening' : 'waiting' }), now), true, phase);
+  }
+  assert.equal(sessionControllable(session({ phase: 'waiting', expires_at: now / 1000 + 10 }), now), true,
+    'expiring manual wait still accepts controls');
+  for (const phase of ['queued', 'starting', 'ready', 'ended', 'failed'] as const) {
+    assert.equal(sessionControllable(session({ phase }), now), false, phase);
+  }
+  assert.equal(sessionControllable(session({ phase: 'waiting', terminal_reason: 'stalled' }), now), false,
+    'terminal reason hides controls even if a stale phase remains');
+  assert.equal(sessionControllable(session({ expires_at: now / 1000 - 1 }), now), false);
+  assert.equal(sessionControlPath('session_abc-123', 'refresh'), '/api/manual-browser/session_abc-123/refresh');
+  assert.equal(sessionControlPath('session_abc-123', 'extend'), '/api/manual-browser/session_abc-123/extend');
+  assert.equal(sessionControlPath('bad/id', 'refresh'), null);
+});
+
+void test('sustained challenge exposes manual waiting while quick challenge stays opening', () => {
+  const [sustained, quick] = parseSessions({ sessions: [
+    { id: 'sustained', scope: 'discovery:one', host: 'f101w.test', status: 'waiting',
+      phase: 'waiting', viewable: true, needs_interaction: true, expires_at: now / 1000 + 90 },
+    { id: 'quick', scope: 'discovery:one', host: 'f101w.test', status: 'opening',
+      phase: 'opening', viewable: true, needs_interaction: false, expires_at: now / 1000 + 90 },
+  ] });
+  assert.equal(sessionPhase(sustained, now), 'waiting');
+  assert.equal(sessionNeedsInteraction(sustained, now), true);
+  assert.equal(sessionViewable(sustained, now), true);
+  assert.equal(sessionAutoPrompt(sustained, now), true);
+  assert.equal(sessionPhase(quick, now), 'opening');
+  assert.equal(sessionNeedsInteraction(quick, now), false);
+  assert.equal(sessionAutoPrompt(quick, now), false, 'quick auto-resolving challenges do not prompt');
 });
 
 void test('terminal events merge by id and expire after a minute', () => {

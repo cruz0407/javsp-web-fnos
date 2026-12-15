@@ -30,6 +30,36 @@ class ManualApiTests(unittest.TestCase):
         server.app.dependency_overrides[server.current_user]=lambda:{'username':'operator','role':'operator'}
         self.assertEqual(self.client.get('/api/manual-browser').status_code,403)
         self.assertEqual(self.client.delete('/api/manual-browser/fake').status_code,403)
+        self.assertEqual(self.client.post('/api/manual-browser/fake/refresh').status_code,403)
+        self.assertEqual(self.client.post('/api/manual-browser/fake/extend').status_code,403)
+
+    def test_refresh_and_extend_return_updated_session_for_admin_only(self):
+        server.app.dependency_overrides[server.current_user]=lambda:{'username':'operator','role':'operator'}
+        self.assertEqual(self.client.post('/api/manual-browser/live/refresh').status_code,403)
+        self.assertEqual(self.client.post('/api/manual-browser/live/extend').status_code,403)
+        server.app.dependency_overrides[server.current_user]=lambda:{'username':'admin','role':'admin'}
+        live={'id':'live','scope':'manual-api-test','host':'site.test','status':'waiting',
+              'phase':'waiting','expires_at':time.time()+60,'cancel':threading.Event(),
+              'refresh':threading.Event(),'extended_seconds':0.0,'_watch_epoch':0,
+              '_deadline_mono':time.monotonic()+60,'token':self.env['JAVSP_MANUAL_BROWSER_TOKEN']}
+        with manager.lock:manager.requests['live']=live
+        self.addCleanup(lambda:manager.requests.pop('live',None))
+        before=live['expires_at']
+        reply=self.client.post('/api/manual-browser/live/refresh')
+        self.assertEqual(reply.status_code,200)
+        self.assertTrue(reply.json()['ok'])
+        self.assertEqual(reply.json()['session']['id'],'live')
+        self.assertTrue(live['refresh'].is_set())
+        reply=self.client.post('/api/manual-browser/live/extend')
+        self.assertEqual(reply.status_code,200)
+        self.assertTrue(reply.json()['ok'])
+        self.assertAlmostEqual(reply.json()['session']['expires_at']-before,120.0,delta=.01)
+        self.assertEqual(self.client.post('/api/manual-browser/ended/refresh').status_code,404)
+        self.assertEqual(self.client.post('/api/manual-browser/ended/extend').status_code,404)
+        self.client.post('/api/manual-browser/live/extend')
+        self.client.post('/api/manual-browser/live/extend')
+        capped=self.client.post('/api/manual-browser/live/extend')
+        self.assertEqual(capped.status_code,409)
 
     def test_admin_status_does_not_expose_tokens_or_page_html(self):
         result=self.client.get('/api/manual-browser')

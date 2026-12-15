@@ -252,6 +252,64 @@ async function testExpiryFailureAndIdle(browser, vite, api) {
   }
 }
 
+async function testManualControls(browser, vite, api) {
+  const now = Math.floor(Date.now() / 1000);
+  await scene(api, [{ id: 'session-O', scope: 'task-a', host: 'javdb.test', status: 'opening',
+    phase: 'opening', viewable: true, needs_interaction: false, expires_at: now + 80 }]);
+  const { page, errors, badge, dialog, frame, row } = await open(browser, vite, 'desktop');
+  try {
+    await page.waitForTimeout(500);
+    assert.equal(await dialog.isVisible().catch(() => false), false,
+      'a quick auto-resolving challenge stays opening and never auto-prompts');
+    await badge.click();
+    await dialog.waitFor({ state: 'visible' });
+    const openingRow = row('javdb.test').first();
+    await openingRow.getByRole('button', { name: '刷新页面' }).waitFor();
+    await openingRow.getByRole('button', { name: '继续等待' }).waitFor();
+    await openingRow.getByRole('button', { name: /跳过/ }).waitFor();
+
+    await scene(api, [
+      { id: 'session-W', scope: 'task-a', host: 'f101w.test', status: 'waiting', phase: 'waiting',
+        viewable: true, needs_interaction: true, expires_at: now + 90 },
+      { id: 'session-Q', scope: 'task-b', host: 'javdb.test', status: 'opening', phase: 'opening',
+        viewable: true, needs_interaction: false, expires_at: now + 80 },
+      { id: 'session-F', scope: 'task-c', host: 'javbus.test', status: 'failed', phase: 'failed',
+        terminal_reason: 'stalled', viewable: false, needs_interaction: false, expires_at: now + 60 },
+    ]);
+    await page.reload();
+    await page.getByText('来源页面占位').waitFor();
+    await dialog.waitFor({ state: 'visible' });
+    const sustained = row('f101w.test');
+    assert.match(await sustained.locator('.manual-verification-phase').innerText(), /等待手动验证/,
+      'sustained challenge is presented as explicit manual verification');
+    await frame.waitFor({ state: 'visible' });
+    await waitSockets(api, 1, 'sustained challenge exposes the live desktop');
+    assert.equal(await row('javbus.test').getByRole('button', { name: /刷新页面|继续等待|跳过/ }).count(), 0,
+      'terminal sessions never show operator controls');
+
+    await sustained.getByRole('button', { name: '刷新页面' }).click();
+    await sustained.getByRole('button', { name: '刷新中…' }).waitFor();
+    await waitFor(() => api.state.refreshes.includes('session-W'), 'refresh posts for the chosen session');
+    await page.getByRole('status').filter({ hasText: '已请求刷新' }).waitFor();
+
+    const before = await sustained.locator('time').innerText();
+    await sustained.getByRole('button', { name: '继续等待' }).click();
+    await waitFor(() => api.state.extends.includes('session-W'), 'extend posts for the chosen session');
+    await page.getByRole('status').filter({ hasText: /已延长.*当前剩余/ }).waitFor();
+    const after = await sustained.locator('time').innerText();
+    assert.notEqual(after, before, 'extend refreshes the remaining budget');
+
+    await sustained.getByRole('button', { name: /跳过/ }).click();
+    await sustained.getByRole('button', { name: '确认跳过' }).click();
+    await waitFor(() => api.state.deletes.includes('session-W'), 'skip deletes the chosen session');
+    await row('f101w.test').waitFor({ state: 'detached' });
+    await page.getByRole('status').filter({ hasText: '已跳过' }).waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
 async function testNonAdmin(browser, vite, api) {
   await scene(api, [session('session-A', 'task-a', 'javdb.test', 'waiting', 90)]);
   const { page, errors, badge, frame } = await open(browser, vite, 'desktop', 'operator');
@@ -302,9 +360,10 @@ async function main() {
     await testSkipAndEntry(browser, vite, api);
     await testEventOpen(browser, vite, api);
     await testExpiryFailureAndIdle(browser, vite, api);
+    await testManualControls(browser, vite, api);
     await testNonAdmin(browser, vite, api);
     await testMobile(browser, vite, api);
-    console.log('manual verification browser checks: 6 groups passed');
+    console.log('manual verification browser checks: 7 groups passed');
   } finally {
     await browser.close();
     await vite.close();

@@ -225,6 +225,175 @@ class BrowserSessionTests(unittest.TestCase):
         self.assertIn('Film metadata', second_result[0]['response'])
         self.assertEqual(len(driver.gets), 2)
 
+    def test_sustained_challenge_enters_manual_waiting_without_visible_controls(self):
+        class ChallengeDriver(Driver):
+            def execute_script(self, script, *args):
+                return {'ready': 'complete', 'title': 'Just a moment...',
+                        'text': 'Performing security verification', 'resources': 3,
+                        'interactive': False, 'controls': []}
+
+        driver = ChallengeDriver(page=CHALLENGE)
+        self.manager.driver_factory = lambda proxy: driver
+        with patch.object(browser_manager, 'CHALLENGE_MANUAL_AFTER', .15), \
+             patch.object(browser_manager, 'CHALLENGE_NO_PROGRESS_WINDOW', 5):
+            worker, errors = self._fetch_error(self.token, 'https://site.test/', 4)
+            session = self._wait(lambda: next(
+                (item for item in self._active() if item['phase'] == 'waiting'), None))
+            self.assertTrue(session['needs_interaction'])
+            self.assertTrue(session['viewable'])
+            self.assertTrue(self.manager.browser_active(session['id']))
+            self.manager.cancel(session['id'])
+            worker.join(3)
+        self.assertFalse(worker.is_alive())
+        self.assertTrue(errors)
+
+    def test_quick_auto_challenge_never_enters_manual_waiting(self):
+        class QuickDriver(Driver):
+            def __init__(self):
+                super().__init__(page=CHALLENGE)
+                self.normal_at = time.monotonic() + .15
+
+            @property
+            def page_source(self):
+                return NORMAL if time.monotonic() >= self.normal_at else CHALLENGE
+
+            @page_source.setter
+            def page_source(self, value):
+                pass
+
+            def execute_script(self, script, *args):
+                if 'performance' not in script:
+                    return False
+                return {'ready': 'complete', 'title': 'Just a moment...',
+                        'text': 'Performing security verification', 'resources': 3,
+                        'interactive': False, 'controls': []}
+
+        self.manager.driver_factory = lambda proxy: QuickDriver()
+        phases, results = [], []
+
+        def fetch():
+            results.append(self.manager.fetch(self.token, 'https://site.test/', 3, {}, ''))
+
+        with patch.object(browser_manager, 'CHALLENGE_MANUAL_AFTER', .8), \
+             patch.object(browser_manager, 'CHALLENGE_NO_PROGRESS_WINDOW', 5):
+            worker = threading.Thread(target=fetch, daemon=True)
+            worker.start()
+            deadline = time.monotonic() + 3
+            while worker.is_alive() and time.monotonic() < deadline:
+                phases.extend(item['phase'] for item in self._active())
+                time.sleep(.02)
+            worker.join(3)
+        self.assertFalse(worker.is_alive())
+        self.assertIn('Film metadata', results[0]['response'])
+        self.assertNotIn('waiting', phases)
+
+    def test_refresh_restarts_progress_window_and_recovers(self):
+        class RefreshDriver(Driver):
+            def __init__(self):
+                super().__init__(page=CHALLENGE)
+                self.normal_at = None
+
+            @property
+            def page_source(self):
+                return NORMAL if self.normal_at and time.monotonic() >= self.normal_at else CHALLENGE
+
+            @page_source.setter
+            def page_source(self, value):
+                pass
+
+            def execute_script(self, script, *args):
+                if 'performance' not in script:
+                    return False
+                return {'ready': 'complete', 'title': 'Just a moment...',
+                        'text': 'Performing security verification', 'resources': 3,
+                        'interactive': False, 'controls': []}
+
+            def refresh(self):
+                super().refresh()
+                self.normal_at = time.monotonic() + .65
+
+        driver = RefreshDriver()
+        self.manager.driver_factory = lambda proxy: driver
+        with patch.object(browser_manager, 'CHALLENGE_NO_PROGRESS_WINDOW', 1.0), \
+             patch.object(browser_manager, 'CHALLENGE_MANUAL_AFTER', 10):
+            job = self.manager.start(self.token, 'https://site.test/', 4, {}, '')['job_id']
+            opening = self._wait(lambda: next(
+                (item for item in self._active() if item['phase'] == 'opening'), None))
+            time.sleep(.4)
+            refreshed = self.manager.refresh(opening['id'])
+            self.assertEqual(refreshed['id'], opening['id'])
+            self._wait(lambda: self.manager.result(self.token, job)['state'] == 'done', timeout=4)
+        state = self.manager.result(self.token, job)
+        self.assertEqual(state['state'], 'done')
+        self.assertEqual(driver.refreshes, 1)
+        self.assertIn('Film metadata', state['result']['response'])
+
+    def test_continue_wait_extends_deadline_and_restarts_progress_window(self):
+        class ExtendDriver(Driver):
+            def __init__(self):
+                super().__init__(page=CHALLENGE)
+                self.normal_at = None
+
+            @property
+            def page_source(self):
+                return NORMAL if self.normal_at and time.monotonic() >= self.normal_at else CHALLENGE
+
+            @page_source.setter
+            def page_source(self, value):
+                pass
+
+            def execute_script(self, script, *args):
+                if 'performance' not in script:
+                    return False
+                return {'ready': 'complete', 'title': 'Just a moment...',
+                        'text': 'Performing security verification', 'resources': 3,
+                        'interactive': False, 'controls': []}
+
+        driver = ExtendDriver()
+        self.manager.driver_factory = lambda proxy: driver
+        with patch.object(browser_manager, 'CHALLENGE_NO_PROGRESS_WINDOW', .7), \
+             patch.object(browser_manager, 'CHALLENGE_MANUAL_AFTER', 10):
+            job = self.manager.start(self.token, 'https://site.test/', .8, {}, '')['job_id']
+            opening = self._wait(lambda: next(
+                (item for item in self._active() if item['phase'] == 'opening'), None))
+            before_expires = opening['expires_at']
+            before_total = opening['total_deadline']
+            time.sleep(.3)
+            driver.normal_at = time.monotonic() + .6
+            extended = self.manager.extend(opening['id'])
+            self.assertAlmostEqual(extended['expires_at'] - before_expires, 120.0, delta=.01)
+            self.assertAlmostEqual(extended['total_deadline'] - before_total, 120.0, delta=.01)
+            self._wait(lambda: self.manager.result(self.token, job)['state'] == 'done', timeout=4)
+        state = self.manager.result(self.token, job)
+        self.assertEqual(state['state'], 'done')
+        self.assertIn('Film metadata', state['result']['response'])
+
+    def test_continue_wait_is_bounded_per_session(self):
+        class ChallengeDriver(Driver):
+            def execute_script(self, script, *args):
+                return {'ready': 'complete', 'title': 'Just a moment...',
+                        'text': 'Performing security verification', 'resources': 3,
+                        'interactive': False, 'controls': []}
+
+        self.manager.driver_factory = lambda proxy: ChallengeDriver(page=CHALLENGE)
+        with patch.object(browser_manager, 'CHALLENGE_MANUAL_AFTER', 10), \
+             patch.object(browser_manager, 'CHALLENGE_NO_PROGRESS_WINDOW', 5):
+            job = self.manager.start(self.token, 'https://site.test/', 30, {}, '')['job_id']
+            opening = self._wait(lambda: next(
+                (item for item in self._active() if item['phase'] == 'opening'), None))
+            start = opening['expires_at']
+            first = self.manager.extend(opening['id'])
+            second = self.manager.extend(opening['id'])
+            self.assertAlmostEqual(first['expires_at'] - start, 120.0, delta=.01)
+            self.assertAlmostEqual(second['expires_at'] - start, 240.0, delta=.01)
+            with self.assertRaisesRegex(ValueError, '最长|上限'):
+                self.manager.extend(opening['id'])
+            self.assertIsNone(self.manager.refresh('missing-session'))
+            self.assertIsNone(self.manager.extend('missing-session'))
+            self.manager.cancel(opening['id'])
+            self._wait(lambda: self.manager.result(self.token, job)['state'] == 'error')
+        self.assertEqual(self.manager.result(self.token, job)['error_code'], 'cancelled')
+
     def test_stalled_and_desktop_jobs_expose_distinct_error_codes(self):
         class NonInteractiveDriver(Driver):
             def execute_script(self, script, *args):

@@ -4,7 +4,7 @@ import { request } from '../../api';
 import type { User } from '../../types';
 import {
   badgeCount, firstActionable, manualSessionsPath, parseSessions, pollInterval,
-  type ManualSession,
+  sessionControlPath, type ManualSession,
 } from './model';
 import { markManualSessionCancelled } from './store';
 
@@ -52,6 +52,28 @@ export function useSkipManualSession() {
       void client.invalidateQueries({ queryKey: manualSessionsQueryKey });
     },
   });
+}
+
+export type ManualSessionControlResult = { ok?: boolean; session?: unknown };
+
+function useManualSessionControl(action: 'refresh' | 'extend') {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => {
+      const path = sessionControlPath(id, action);
+      if (!path) return Promise.reject(new Error('验证会话无效'));
+      return request<ManualSessionControlResult>(path, { method: 'POST' });
+    },
+    onSuccess: () => { void client.invalidateQueries({ queryKey: manualSessionsQueryKey }); },
+  });
+}
+
+export function useRefreshManualSession() {
+  return useManualSessionControl('refresh');
+}
+
+export function useExtendManualSession() {
+  return useManualSessionControl('extend');
 }
 
 /** Second counter used for countdowns; 0 disables the interval. */

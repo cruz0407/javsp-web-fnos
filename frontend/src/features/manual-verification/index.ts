@@ -6,8 +6,8 @@ export type { ManualSessionListProps } from './ManualSessionList';
 export {
   badgeCount, countdownText, desktopPath, desktopUrl, eventLabels, firstActionable, manualDesktopDocument,
   manualSessionsPath, operationLabel, parseSessions, phaseHints, phaseLabels, pollInterval, redactHost,
-  sessionEvents, sessionNeedsInteraction, sessionPhase, sessionViewable, sortSessions, terminalReasonText,
-  validSessionId,
+  sessionControllable, sessionControlPath, sessionEvents, sessionNeedsInteraction, sessionPhase,
+  sessionViewable, sortSessions, terminalReasonText, validSessionId,
   type ManualSession, type ManualSessionEvent, type SessionPhase,
 } from './model';
 export {

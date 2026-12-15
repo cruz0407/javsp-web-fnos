@@ -3,11 +3,14 @@ import { AlertTriangle, RefreshCw, ShieldAlert, X } from 'lucide-react';
 import { usePrivacyMode } from '../../privacy';
 import { ManualDesktopFrame } from './ManualDesktopFrame';
 import { ManualSessionList } from './ManualSessionList';
-import { useAdminSession, useManualSessions, useNow, useSkipManualSession } from './hooks';
 import {
-  autoPromptSession, badgeCount, firstActionable, firstViewable, hasActionableSessions, isTerminalSession,
-  phaseHints, phaseLabels, sessionEvents, sessionPhase, sessionSnapshot, sessionViewable,
-  terminalReasonText, validSessionId,
+  useAdminSession, useExtendManualSession, useManualSessions, useNow, useRefreshManualSession,
+  useSkipManualSession,
+} from './hooks';
+import {
+  autoPromptSession, badgeCount, countdownText, firstActionable, firstViewable, hasActionableSessions,
+  isTerminalSession, parseSessions, phaseHints, phaseLabels, redactHost, sessionEvents, sessionPhase,
+  sessionSnapshot, sessionViewable, terminalReasonText, validSessionId,
 } from './model';
 import {
   addManualSessionEvents, dismissManualSessionEvent, manualVerificationOpenEvent,
@@ -33,7 +36,10 @@ export function ManualVerificationCenter({ isAdmin: adminProp, labels }: {
   const state = useManualVerificationState();
   const [privacy] = usePrivacyMode();
   const skip = useSkipManualSession();
+  const refresh = useRefreshManualSession();
+  const extend = useExtendManualSession();
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
   const previous = useRef(sessionSnapshot([]));
   const prompted = useRef(new Set<string>());
@@ -114,7 +120,10 @@ export function ManualVerificationCenter({ isAdmin: adminProp, labels }: {
   }, [query.refetch]);
 
   useEffect(() => {
-    if (!state.open) setConfirmId(null);
+    if (!state.open) {
+      setConfirmId(null);
+      setFeedback('');
+    }
   }, [state.open]);
 
   useEffect(() => {
@@ -136,9 +145,58 @@ export function ManualVerificationCenter({ isAdmin: adminProp, labels }: {
     void query.refetch();
   }
 
-  function confirmSkip(id: string) {
-    skip.mutate(id, { onSuccess: () => setConfirmId(null) });
+  function hostOf(id: string, fallbackSession?: { host?: string } | null) {
+    const session = fallbackSession ?? sessions.find(item => item.id === id);
+    return redactHost(session?.host || '', privacy);
   }
+
+  function updatedSession(result: { session?: unknown } | undefined, id: string) {
+    return parseSessions({ sessions: result?.session ? [result.session] : [] })[0]
+      ?? sessions.find(item => item.id === id) ?? null;
+  }
+
+  function refreshSession(id: string) {
+    setFeedback('');
+    refresh.mutate(id, {
+      onSuccess: (result, sessionId) => {
+        setFeedback(`已请求刷新 ${hostOf(sessionId, updatedSession(result, sessionId))} 的验证页面，正在重新加载。`);
+      },
+    });
+  }
+
+  function extendSession(id: string) {
+    setFeedback('');
+    extend.mutate(id, {
+      onSuccess: (result, sessionId) => {
+        const updated = updatedSession(result, sessionId);
+        const host = hostOf(sessionId, updated);
+        const remaining = updated ? countdownText(updated.expires_at, Date.now()) : '';
+        setFeedback(remaining
+          ? `已延长 ${host} 的等待时间，当前剩余 ${remaining}。`
+          : `已延长 ${host} 的等待时间。`);
+      },
+    });
+  }
+
+  function confirmSkip(id: string) {
+    skip.mutate(id, {
+      onSuccess: () => {
+        setConfirmId(null);
+        setFeedback(`已跳过 ${hostOf(id)} 的人工验证。`);
+      },
+    });
+  }
+
+  const controlError = refresh.isError
+    ? `刷新失败：${refresh.error instanceof Error ? refresh.error.message : '请稍后重试。'}`
+    : extend.isError
+      ? `延长失败：${extend.error instanceof Error ? extend.error.message : '请稍后重试。'}`
+      : skip.isError
+        ? `跳过失败：${skip.error instanceof Error ? skip.error.message : '请稍后重试。'}`
+        : '';
+  const busyId = skip.isPending ? skip.variables
+    : refresh.isPending ? refresh.variables
+      : extend.isPending ? extend.variables : null;
 
   const placeholderCopy = selected && selectedPhase
     ? isTerminalSession(selected)
@@ -176,11 +234,15 @@ export function ManualVerificationCenter({ isAdmin: adminProp, labels }: {
         <span>{failure}</span>
         <button type="button" className="button" onClick={() => void query.refetch()} disabled={query.isFetching}>重试</button>
       </div>}
+      {feedback && <p className="manual-verification-feedback" role="status">{feedback}</p>}
       <div className="manual-verification-body">
         <ManualSessionList
           sessions={sessions} events={state.events} now={now} selected={state.selected} privacy={privacy}
-          labels={scopeLabels} busyId={skip.isPending ? skip.variables : null} confirmId={confirmId}
-          error={skip.isError ? `跳过失败：${skip.error instanceof Error ? skip.error.message : '请稍后重试。'}` : ''}
+          labels={scopeLabels} busyId={busyId} confirmId={confirmId} error={controlError}
+          refreshingId={refresh.isPending ? refresh.variables : null}
+          extendingId={extend.isPending ? extend.variables : null}
+          onRefresh={refreshSession}
+          onExtend={extendSession}
           onOpen={id => { selectManualSession(id); open(id); }}
           onSkip={setConfirmId}
           onConfirmSkip={confirmSkip}

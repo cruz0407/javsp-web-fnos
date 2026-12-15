@@ -177,13 +177,17 @@ def has_visible_password(driver):
 # A Cloudflare interstitial can finish on its own ("Performing security
 # verification"), and a slow challenge can keep making progress for longer
 # than a fixed window. Keep natural loading while the page keeps changing;
-# only a challenge with no visible control and no progress for
-# CHALLENGE_NO_PROGRESS_WINDOW is reported as stalled. The caller's deadline
-# still caps total wait and reports timeout, releasing the desktop for another
-# source.
+# a sustained challenge becomes an explicit manual verification state even
+# without visible controls so the operator can refresh, extend or skip it.
+# Only a challenge with no progress for CHALLENGE_NO_PROGRESS_WINDOW is
+# reported as stalled. The caller's deadline still caps total wait and reports
+# timeout, releasing the desktop for another source.
+CHALLENGE_MANUAL_AFTER = 10.0        # sustained challenge -> manual waiting state
 CHALLENGE_NO_PROGRESS_WINDOW = 30.0  # unchanged challenge signature -> stalled
 EMPTY_STALL_AFTER = 6.0      # no page_source at all for this long -> stalled
 READ_FAILURE_GRACE = 4.0     # transient Selenium read during navigation
+SESSION_EXTENSION_SECONDS = 120.0        # explicit "continue waiting" step
+SESSION_EXTENSION_LIMIT_SECONDS = 240.0  # total extension cap per session
 _CHALLENGE_TEXT = re.compile(
     r'performing security verification|checking your browser|verifying you are human'
     r'|enable javascript and cookies to continue|just a moment'
@@ -255,14 +259,24 @@ class _PageWatch:
     """Separate natural loading, required interaction and a stalled page.
 
     A challenge page that keeps changing (resources, title or text) stays
-    loading until the caller's deadline; an unchanged challenge with no
-    visible control is reported as stalled after
-    ``CHALLENGE_NO_PROGRESS_WINDOW`` seconds.
+    loading until the caller's deadline; after ``CHALLENGE_MANUAL_AFTER``
+    seconds a sustained challenge becomes ``manual`` so the operator can act
+    even without visible controls. An unchanged challenge with no progress for
+    ``CHALLENGE_NO_PROGRESS_WINDOW`` seconds is reported as stalled.
     """
 
     def __init__(self, deadline=None):
         self.deadline = deadline
         self.challenge_since = None
+        self.empty_since = None
+        self.signature = None
+        self.changed_at = None
+        self.read_error_since = None
+
+    def reset(self, keep_challenge=False):
+        """Restart progress detection after the operator refreshes or extends."""
+        if not keep_challenge:
+            self.challenge_since = None
         self.empty_since = None
         self.signature = None
         self.changed_at = None
@@ -277,7 +291,7 @@ class _PageWatch:
         self.read_error_since = None
 
     def observe(self, problem, state, now):
-        """Return ``loading``, ``interactive``, ``stalled`` or ``empty-stalled``."""
+        """Return ``loading``, ``interactive``, ``manual``, ``stalled`` or ``empty-stalled``."""
         if state is not None:
             signature = (state.get('ready'), state.get('title'), state.get('text'),
                          state.get('resources'), bool(state.get('interactive')))
@@ -296,15 +310,18 @@ class _PageWatch:
                 return 'interactive'
             if state.get('ready') not in ('complete', 'interactive'):
                 return 'loading'
-            if self.changed_at is not None and now - self.changed_at < CHALLENGE_NO_PROGRESS_WINDOW:
-                return 'loading'
-            if now - self.challenge_since < CHALLENGE_NO_PROGRESS_WINDOW:
-                return 'loading'
-            # A budget shorter than the no-progress window ends through the
-            # caller's timeout path instead of being classified as stalled.
-            if self.deadline is not None and self.deadline - now < CHALLENGE_NO_PROGRESS_WINDOW:
-                return 'loading'
-            return 'stalled'
+            progressing = (
+                (self.changed_at is not None and now - self.changed_at < CHALLENGE_NO_PROGRESS_WINDOW)
+                or now - self.challenge_since < CHALLENGE_NO_PROGRESS_WINDOW
+                # A budget shorter than the no-progress window ends through the
+                # caller's timeout path instead of being classified as stalled.
+                or (self.deadline is not None and self.deadline - now < CHALLENGE_NO_PROGRESS_WINDOW)
+            )
+            if not progressing:
+                return 'stalled'
+            if now - self.challenge_since >= CHALLENGE_MANUAL_AFTER:
+                return 'manual'
+            return 'loading'
         self.challenge_since = None
         if problem == 'empty':
             if state is not None and state.get('ready') not in ('complete', 'interactive'):
@@ -498,6 +515,19 @@ class BrowserManager:
                     and not item['cancel'].is_set()
                     and self._session_live_locked(item))
 
+    def _control_item_locked(self, session_id):
+        """An active, live session that accepts explicit operator controls."""
+        item = self.requests.get(session_id)
+        if not item or item.get('_terminal_written') or item['cancel'].is_set():
+            return None
+        if not self._session_live_locked(item):
+            return None
+        phase = item.get('phase') or {'waiting': 'waiting', 'opening': 'opening'}.get(
+            item.get('status') or '', 'queued')
+        if phase not in ('opening', 'waiting', 'verifying'):
+            return None
+        return item
+
     def _public_locked(self, item):
         status = item.get('status') or 'queued'
         phase = item.get('phase')
@@ -597,6 +627,49 @@ class BrowserManager:
         if owner:
             self._close_driver_if_session(session_id)
         return True
+
+    def refresh(self, session_id):
+        """Ask the active session to reload its page and restart progress timing."""
+        with self.lock:
+            item = self._control_item_locked(session_id)
+            if not item:
+                return None
+            refresh = item.get('refresh')
+            if refresh is None:
+                refresh = item['refresh'] = threading.Event()
+            refresh.set()
+            return self._public_locked(item)
+
+    def extend(self, session_id):
+        """Extend an active session by one bounded step and restart its progress window."""
+        with self.lock:
+            item = self._control_item_locked(session_id)
+            if not item:
+                return None
+            extra = float(item.get('extended_seconds') or 0.0)
+            remaining_extra = SESSION_EXTENSION_LIMIT_SECONDS - extra
+            if remaining_extra <= 0:
+                raise ValueError('本次验证已达到最长延长等待时间')
+            grant = min(SESSION_EXTENSION_SECONDS, remaining_extra)
+            old_expires = float(item.get('expires_at') or 0.0)
+            old_total = float(item.get('total_deadline') or old_expires)
+            old_mono = item.get('_deadline_mono')
+            if old_mono is None:
+                old_mono = time.monotonic() + max(0.0, old_expires - time.time())
+            new_expires = old_expires + grant
+            item['expires_at'] = new_expires
+            item['total_deadline'] = old_total + grant
+            item['phase_deadline'] = item['total_deadline']
+            item['_deadline_mono'] = float(old_mono) + grant
+            item['extended_seconds'] = extra + grant
+            item['_watch_epoch'] = int(item.get('_watch_epoch') or 0) + 1
+            record = self.scopes.get(item.get('token'))
+            if record and record.get('deadline') is not None:
+                record['deadline'] = float(record['deadline']) + grant
+            job = self.jobs.get(item.get('job_id'))
+            if job and job.get('scope') == item.get('scope'):
+                job['expires'] = float(job.get('expires') or 0.0) + grant
+            return self._public_locked(item)
 
     def _revoke_desktop(self, session_id=None):
         try:
@@ -706,7 +779,7 @@ class BrowserManager:
         def run():
             succeeded = False
             try:
-                result = {'state': 'done', 'result': self.fetch(token, url, timeout, cookies, proxy)}
+                result = {'state': 'done', 'result': self.fetch(token, url, timeout, cookies, proxy, job_id)}
                 succeeded = True
             except _SessionStop as exc:
                 result = {'state': 'error', 'error': str(exc), 'error_code': exc.reason}
@@ -732,7 +805,7 @@ class BrowserManager:
                 raise ValueError('人工验证请求不存在、已过期或任务不匹配')
             return {key: value for key, value in item.items() if key in ('state', 'result', 'error', 'error_code')}
 
-    def fetch(self, token, url, timeout, cookies, proxy):
+    def fetch(self, token, url, timeout, cookies, proxy, job_id=''):
         scope = self._scope(token)
         parsed = urlsplit(url)
         if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username is not None:
@@ -757,7 +830,8 @@ class BrowserManager:
             'status': 'queued', 'phase': 'queued', 'viewable': False, 'needs_interaction': False,
             'stage_started_at': now_wall, 'phase_deadline': expires_at, 'total_deadline': expires_at,
             'terminal_reason': '', 'terminal_at': 0.0,
-            'expires_at': expires_at, 'cancel': threading.Event(),
+            'expires_at': expires_at, 'cancel': threading.Event(), 'refresh': threading.Event(),
+            'job_id': job_id, '_deadline_mono': deadline, '_watch_epoch': 0, 'extended_seconds': 0.0,
         }
         with self.lock: self.requests[session_id] = item
         acquired = False
@@ -765,6 +839,7 @@ class BrowserManager:
         success = False
         outcome_reason = 'browser_error'
         watch = _PageWatch(deadline)
+        watch_epoch = 0
 
         def check():
             with self.lock:
@@ -775,7 +850,8 @@ class BrowserManager:
                     raise _SessionStop('timeout', '人工验证等待超时')
             if item['cancel'].is_set():
                 raise _SessionStop(item.get('_cancel_reason') or 'cancelled', '人工验证已取消')
-            if time.monotonic() >= deadline or time.time() >= item['expires_at']:
+            if (time.monotonic() >= float(item.get('_deadline_mono') or deadline)
+                    or time.time() >= item['expires_at']):
                 raise _SessionStop('timeout', '人工验证等待超时')
 
         def set_phase(phase, status):
@@ -841,6 +917,32 @@ class BrowserManager:
             check()
             while True:
                 check()
+                with self.lock:
+                    refresh_requested = item['refresh'].is_set()
+                    if refresh_requested:
+                        item['refresh'].clear()
+                    epoch = int(item.get('_watch_epoch') or 0)
+                    watch_deadline = float(item.get('_deadline_mono') or deadline)
+                if epoch != watch_epoch:
+                    watch_epoch = epoch
+                    watch.reset(keep_challenge=True)
+                    watch.deadline = watch_deadline
+                if refresh_requested:
+                    set_phase('opening', 'opening')
+                    check()
+                    try:
+                        driver.refresh()
+                    except TimeoutException:
+                        pass
+                    except Exception as exc:
+                        if item['cancel'].is_set(): check()
+                        raise _SessionStop('connection_lost',
+                                           f'无法刷新 {host} 的浏览器页面，连接可能已中断（{type(exc).__name__}）。'
+                                           '可重试或跳过该来源。') from None
+                    watch.reset()
+                    watch.deadline = watch_deadline
+                    check()
+                    continue
                 try:
                     html, final_url = driver.page_source, driver.current_url
                 except Exception:
@@ -883,7 +985,7 @@ class BrowserManager:
                     raise _SessionStop('empty_stalled',
                                        f'{host} 长时间没有返回页面内容，可能连接异常。'
                                        '可重试或跳过该来源。')
-                if verdict == 'interactive':
+                if verdict in ('interactive', 'manual'):
                     set_phase('waiting', 'waiting')
                 elif item.get('phase') in ('waiting', 'verifying'):
                     set_phase('verifying', 'opening')
