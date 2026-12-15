@@ -20,6 +20,9 @@ _manual_state = threading.local()
 # In-process callers (plot copy, discovery) must pass their own task capability
 # instead of writing os.environ, which would leak one task's token to another.
 _manual_capability = contextvars.ContextVar('javsp_manual_browser', default=None)
+# Scrape aggregation may defer a JavLibrary manual session until every other
+# enabled source has failed; the gate is scoped to that crawler thread/round.
+_manual_deferral = contextvars.ContextVar('javsp_manual_deferral', default=None)
 
 
 def manual_capability():
@@ -43,6 +46,16 @@ def use_manual_browser(environment):
         yield
     finally:
         _manual_capability.reset(token)
+
+
+@contextlib.contextmanager
+def defer_manual_verification(gate):
+    """Ask ``gate()`` before creating a manual browser session."""
+    token = _manual_deferral.set(gate)
+    try:
+        yield
+    finally:
+        _manual_deferral.reset(token)
 
 
 def service_url(value):
@@ -186,6 +199,9 @@ def fallback(response, url, network, cookies):
 
 
 def manual_solve(url, network, cookies):
+    gate = _manual_deferral.get()
+    if gate is not None:
+        gate()
     capability = manual_capability()
     endpoint = capability['url']
     token = capability['token']

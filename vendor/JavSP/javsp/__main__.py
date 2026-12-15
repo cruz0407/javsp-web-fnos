@@ -133,6 +133,7 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
 
     def wrapper(parser, info: MovieInfo, retry, key):
         """对抓取器函数进行包装，便于更新提示信息和自动重试"""
+        from javsp.web.exceptions import ManualVerificationDeferred
         from javsp.web.health import classify_exception as _classify_health
         crawler_name = threading.current_thread().name
         task_info = f'Crawler: {crawler_name}: {info.dvdid}'
@@ -165,6 +166,10 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
             except MovieDuplicateError as e:
                 logger.log(logging.DEBUG if progress_enabled() else logging.ERROR, str(e), exc_info=True)
                 progress_event('crawler', name=crawler_name, status='duplicate', reason=str(e))
+                break
+            except ManualVerificationDeferred as e:
+                logger.debug(str(e))
+                progress_event('crawler', name=crawler_name, status='skipped', reason=str(e))
                 break
             except (SiteBlocked, SitePermissionError, CredentialError, WebsiteError) as e:
                 logger.log(logging.DEBUG if progress_enabled() else logging.ERROR, str(e), exc_info=True)
@@ -200,13 +205,20 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
         mark_crawler_complete(key)
 
     def run_worker(parser, info, retry, key):
-        with event_scope.bind():
+        from contextlib import nullcontext
+        from javsp.flaresolverr import defer_manual_verification
+        gate = defer_manual_verification(authorize_manual) if key in javlib_keys else nullcontext()
+        with event_scope.bind(), gate:
             try:
                 with network_deadline(max(0.0, deadline - time.monotonic())):
                     wrapper(parser, info, retry, key)
             except requests.exceptions.Timeout:
                 # The round owner reports timeouts after closing publication.
                 pass
+            finally:
+                with progress_lock:
+                    succeeded = key in completed_info
+                finish_other_source(key, succeeded)
 
     # 根据影片的数据源获取对应的抓取器
     fallback_source = fallback_media_type_id()
@@ -232,6 +244,37 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
     crawler_total = len(all_info)
     thread_pool = []
     custom = custom_paths(custom_directory())
+    # JavLibrary manual verification waits until every other enabled source
+    # has finished without a usable result. The gate belongs to this round.
+    javlib_keys = {key for key in all_info if crawler_site(key) == 'javlib'}
+    other_pending = {key for key in all_info if key not in javlib_keys}
+    other_success = False
+    manual_condition = threading.Condition()
+
+    def finish_other_source(key, success):
+        nonlocal other_success
+        with manual_condition:
+            if key not in other_pending:
+                return
+            other_pending.discard(key)
+            if success:
+                other_success = True
+            manual_condition.notify_all()
+
+    def authorize_manual():
+        from javsp.web.exceptions import ManualVerificationDeferred
+        with manual_condition:
+            while True:
+                if other_success:
+                    raise ManualVerificationDeferred('其他来源已成功，未创建 JavLibrary 人工验证')
+                if not other_pending:
+                    return
+                if not event_scope.accepting():
+                    raise ManualVerificationDeferred('抓取时间已用完，未创建 JavLibrary 人工验证')
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise ManualVerificationDeferred('抓取时间已用完，未创建 JavLibrary 人工验证')
+                manual_condition.wait(min(remaining, 0.25))
     try:
         skip_sources = set(_json.loads(_os.environ.get('JAVSP_WEB_SKIP_SOURCES', '[]')))
     except (TypeError, ValueError):
@@ -258,8 +301,10 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
                            reason=str(skip_reasons.get(mod_partial)
                                       or '渠道熔断或不可用，本次刮削已跳过'))
             mark_crawler_complete(mod_partial)
+            finish_other_source(mod_partial, False)
             continue
         if mod not in sys.modules:
+            finish_other_source(mod_partial, False)
             continue
         parser = getattr(sys.modules[mod], 'parse_data')
         # Workers receive private objects and publish snapshots only on completion.
@@ -276,6 +321,8 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
         th.join(timeout=max(0.0, deadline - time.monotonic()))
     with progress_lock:
         event_scope.close()
+        with manual_condition:
+            manual_condition.notify_all()
         # Preserve configured priority, independent of worker completion order.
         all_info = {key: completed_info[key] for key in all_info if key in completed_info}
         unfinished = [(key, th) for key, th in thread_pool if key not in finished_crawlers]
