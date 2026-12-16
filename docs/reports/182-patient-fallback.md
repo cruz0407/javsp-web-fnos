@@ -11,7 +11,7 @@
 - `javsp_web/browser_manager.py`
   - 移除 `CHALLENGE_MANUAL_AFTER = 10s` 的「挑战持续 10 秒即进入人工态」触发。
   - 挑战推进期间（`resources`/`title`/`text`/`ready` 签名仍在变化）`_PageWatch` 持续返回 `loading`，会话保持 `opening`、`needs_interaction=false`，不弹验证中心；无固定时长上限，只受调用方 deadline 约束。
-  - 真正卡死：`CHALLENGE_NO_PROGRESS_WINDOW` 90 秒无任何进展 → `stalled` → 会话转入 `waiting`（`needs_interaction=true`、`viewable=true`），弹出验证中心（noVNC 实时桌面 + 刷新页面/继续等待/跳过此来源）。不再像旧 A/C 那样直接判失败。
+  - 真正卡死：`CHALLENGE_NO_PROGRESS_WINDOW` 90 秒无任何进展（后续自动更新修复按 UC ~2min 提升为 150s，见 `182-discovery-auto-uc.md`） → `stalled` → 会话转入 `waiting`（`needs_interaction=true`、`viewable=true`），弹出验证中心（noVNC 实时桌面 + 刷新页面/继续等待/跳过此来源）。不再像旧 A/C 那样直接判失败。
   - 预算耗尽：自动等待预算用完（`effective >= MANUAL_FALLBACK_MIN_BUDGET = 30s`）仍停在挑战页 → 授予一次 `MANUAL_FALLBACK_SECONDS = 120s` 的人工兜底窗口，`needs_interaction=true` 弹出验证中心；兜底窗口结束仍无人操作则按 `timeout` 结束，保留 deadline 封顶。
   - 保留 `refresh()`（重置进度检测并重新加载）、`extend()`（继续等待，+120s、总计上限 +240s）与 `cancel()`（跳过）控制；保留 `deadline` 封顶。短预算（< 30s）不走人工兜底，仍直接 `timeout`，避免测试/极短任务被延长。
 - `frontend/src/features/manual-verification/*`（验证中心）保留 noVNC 实时桌面与刷新/继续等待/跳过按钮，未删；`needs_interaction` 只在真正卡死/预算耗尽/需要可见操作时置真，前端 auto-prompt 才会打开验证中心。

@@ -58,6 +58,7 @@ class FakeManager:
         self.error = ''
         self.error_code = ''
         self.pending = False
+        self.starts = 0
         self.finished = threading.Event()
         self.cancelled = []
         self.closed = []
@@ -68,6 +69,7 @@ class FakeManager:
         return {'JAVSP_MANUAL_BROWSER_TOKEN': self.token}
 
     def start(self, token, url, timeout, cookies, proxy):
+        self.starts += 1
         self.url, self.cookies = url, cookies
         return {'job_id': 'job-1'}
 
@@ -265,7 +267,76 @@ class VerificationApiTest(unittest.TestCase):
         self.assertEqual(body['error_code'], 'challenge')
         self.assertEqual(body['verification']['host'], 'javdb.com')
         self.assertEqual(body['verification']['url'], discovery.ranking_url('javdb', 'weekly'))
+        self.assertNotIn('auto', body['verification'])
+        self.assertNotIn('id', body['verification'])
+        self.assertEqual(self.manager.starts, 0, 'a plain read never starts the browser')
         self.assertEqual(body['items'], [])
+
+    def test_auto_refresh_challenge_starts_patient_browser_with_cookiecloud_cookies(self):
+        self.sign_in(self.admin)
+        cookies = {'cf_clearance': {'value': 'fixture-clearance', 'domain': '.f101w.com', 'path': '/'}}
+        self.manager.payload = {'status': 200, 'url': discovery.ranking_url('javdb', 'weekly'),
+                                'response': board(movie('ABC-001', 'Verified', 'first'))}
+        with patch.object(discovery_api, '_cookiecloud_cookies', return_value=(cookies, '')):
+            response = self.client.get('/api/discovery/rankings',
+                                       params={'source': 'javdb', 'period': 'weekly', 'refresh': 'true'})
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body['error_code'], 'challenge')
+        verification = body['verification']
+        self.assertTrue(verification['available'])
+        self.assertTrue(verification['auto'])
+        self.assertTrue(verification['id'])
+        self.assertEqual(self.manager.starts, 1)
+        self.assertEqual(self.manager.url, discovery.ranking_url('javdb', 'weekly'))
+        self.assertEqual(self.manager.cookies, cookies)
+        status = self.wait_state(verification['id'], ('done',))
+        self.assertEqual(status['state'], 'done')
+        chart = self.client.get('/api/discovery/rankings',
+                                params={'source': 'javdb', 'period': 'weekly'}).json()
+        self.assertEqual([row['code'] for row in chart['items']], ['ABC-001'])
+
+    def test_auto_refresh_keeps_the_cached_board_and_reuses_one_verification_record(self):
+        self.sign_in(self.admin)
+        self.cache.import_items(
+            'javdb', 'weekly',
+            [{'rank': 1, 'code': 'OLD-001', 'title': 'Old', 'source_url': '', 'cover': ''}],
+            url=discovery.ranking_url('javdb', 'weekly'), scope='full')
+        self.manager.pending = True
+        first = self.client.get('/api/discovery/rankings',
+                                params={'source': 'javdb', 'period': 'weekly', 'refresh': 'true'}).json()
+        self.assertTrue(first['stale'])
+        self.assertEqual([row['code'] for row in first['items']], ['OLD-001'])
+        self.assertTrue(first['verification']['auto'])
+        second = self.client.get('/api/discovery/rankings',
+                                 params={'source': 'javdb', 'period': 'weekly', 'refresh': 'true'}).json()
+        self.assertEqual(second['verification']['id'], first['verification']['id'])
+        self.assertEqual(self.manager.starts, 1, 'a repeated refresh joins the active browser session')
+        self.client.delete('/api/discovery/rankings/verification/' + first['verification']['id'])
+
+    def test_operator_refresh_challenge_does_not_start_a_browser(self):
+        self.sign_in(self.operator)
+        response = self.client.get('/api/discovery/rankings',
+                                   params={'source': 'javdb', 'period': 'weekly', 'refresh': 'true'})
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body['error_code'], 'challenge')
+        self.assertNotIn('auto', body.get('verification', {}))
+        self.assertNotIn('id', body.get('verification', {}))
+        self.assertEqual(self.manager.scope, '')
+        self.assertEqual(self.manager.starts, 0)
+
+    def test_auto_start_failure_keeps_the_challenge_entry_and_manual_fallback(self):
+        self.sign_in(self.admin)
+        with patch.object(self.manager, 'start', side_effect=RuntimeError('browser unavailable')):
+            response = self.client.get('/api/discovery/rankings',
+                                       params={'source': 'javdb', 'period': 'weekly', 'refresh': 'true'})
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body['error_code'], 'challenge')
+        self.assertTrue(body['verification']['available'])
+        self.assertNotIn('auto', body['verification'])
+        self.assertNotIn('id', body['verification'])
 
     def test_operator_cannot_start_read_or_cancel_verification(self):
         self.sign_in(self.operator)

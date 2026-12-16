@@ -184,7 +184,7 @@ def has_visible_password(driver):
 # operator can refresh, extend or skip it. The caller's deadline still caps
 # automatic waiting; the manual fallback adds one bounded window for the
 # operator before the session times out.
-CHALLENGE_NO_PROGRESS_WINDOW = 90.0  # unchanged challenge signature -> manual state
+CHALLENGE_NO_PROGRESS_WINDOW = 150.0  # unchanged signature for ~2min UC auto-solving -> manual state
 EMPTY_STALL_AFTER = 6.0      # no page_source at all for this long -> stalled
 READ_FAILURE_GRACE = 4.0     # transient Selenium read during navigation
 SESSION_EXTENSION_SECONDS = 120.0        # explicit "continue waiting" step

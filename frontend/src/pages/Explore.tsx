@@ -56,6 +56,7 @@ function RankInfo({ ranking, refresh, refreshing, onVerified }: {
     && ranking.imported_at;
   const code = ranking.error_code ? errorLabels[ranking.error_code] : '';
   const verification = ranking.verification;
+  const autoVerification = Boolean(verification?.auto);
   const stale = ranking.stale || (Boolean(ranking.error_code || ranking.error) && ranking.items.length > 0);
   return <>
     <div className="rank-info"><span>{ranking.import_scope === 'first_page' ? '快照导入时间' : stale ? '最后成功更新时间' : '更新时间'} {dateTime(ranking.fetched_at)}</span>
@@ -66,11 +67,11 @@ function RankInfo({ ranking, refresh, refreshing, onVerified }: {
     </div>
     {verificationBlocked(ranking) && verification
       ? <VerificationNotice info={verification} onDone={onVerified}/>
-      : ranking.error && <>
-        <div className="notice" role="alert">
+      : <>
+        {ranking.error && !autoVerification && <div className="notice" role="alert">
           <span>本次更新失败{failed && `（${failed}）`}：{ranking.error}。当前显示上次成功榜单。</span>
           <Button onClick={refresh} disabled={refreshing}>重试榜单</Button>
-        </div>
+        </div>}
         {verificationInline(ranking) && verification &&
           <VerificationNotice info={verification} onDone={onVerified} inline />}
       </>}

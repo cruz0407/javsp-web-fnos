@@ -570,8 +570,10 @@ class PageWatchTests(unittest.TestCase):
         self.assertEqual(watch.observe('challenge', self.spinner, 0), 'loading')
         self.assertEqual(watch.observe('challenge', self.spinner, 10.1), 'loading',
                          'elapsed challenge time alone never prompts the operator')
-        self.assertEqual(watch.observe('challenge', self.spinner, 89.9), 'loading')
-        self.assertEqual(watch.observe('challenge', self.spinner, 90.1), 'stalled')
+        self.assertEqual(watch.observe('challenge', self.spinner, 119.9), 'loading',
+                         'UC auto-solving needs roughly two minutes of patience')
+        self.assertEqual(watch.observe('challenge', self.spinner, 149.9), 'loading')
+        self.assertEqual(watch.observe('challenge', self.spinner, 150.1), 'stalled')
 
     def test_challenge_with_ongoing_progress_has_no_fixed_cap(self):
         watch = browser_manager._PageWatch(deadline=300.0)

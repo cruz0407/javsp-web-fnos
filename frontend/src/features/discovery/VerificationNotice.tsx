@@ -137,6 +137,11 @@ function tabId() {
   } catch { return `tab-${Math.random().toString(36).slice(2)}`; }
 }
 
+function verificationInfoRecord(info: RankingVerificationInfo): Record<string, unknown> {
+  // SAFETY: RankingVerificationInfo is a plain JSON object from the discovery API.
+  return info as unknown as Record<string, unknown>;
+}
+
 /**
  * Discovery owns the challenge notice, operation correlation and the hand-off
  * to the shared manual-verification center. Recovery succeeds only when the
@@ -151,15 +156,36 @@ export default function VerificationNotice({ info, onDone, inline = false }: {
   const cache = useQueryClient();
   const user = cache.getQueryData<User>(['session']);
   const admin = user?.role === 'admin';
-  const page = verificationPage(info as unknown as Record<string, unknown>, 1);
+  const infoRecord = verificationInfoRecord(info);
+  const page = verificationPage(infoRecord, 1);
+  const auto = Boolean(info.auto);
+  const infoId = textOf(infoRecord.id);
   const owner = useRef(tabId()).current;
   const cancelledRef = useRef('');
   const handledRef = useRef(new Set<string>());
-  const [wait, setWait] = useState<VerificationOperation | null>(() =>
-    admin ? storedRankingWait(info.source, info.period, page) : null);
+  const [wait, setWait] = useState<VerificationOperation | null>(() => {
+    if (!admin) return null;
+    const adopted = operationFromRecord(infoRecord, { source: info.source, period: info.period, page });
+    return adopted ?? storedRankingWait(info.source, info.period, page);
+  });
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const waitRef = useRef<VerificationOperation | null>(wait);
   waitRef.current = wait;
+
+  // An automatic refresh already started (or joined) the patient UC session;
+  // adopt it when this tab had no local wait yet, and remember it for reloads.
+  useEffect(() => {
+    if (!admin || !infoId || waitRef.current) return;
+    const adopted = operationFromRecord(infoRecord, { source: info.source, period: info.period, page });
+    if (!adopted || adopted.id !== infoId) return;
+    setOutcome(null);
+    setWait(adopted);
+  }, [admin, infoId, info.source, info.period, page]);
+
+  useEffect(() => {
+    if (!admin || !wait) return;
+    rememberRankingWait(wait);
+  }, [admin, wait]);
 
   const start = useMutation({
     mutationFn: () => startRankingVerificationOnce(
@@ -312,7 +338,9 @@ export default function VerificationNotice({ info, onDone, inline = false }: {
   else if (record) {
     if (phase === 'starting') statusText = '正在启动远程浏览器，请稍候…';
     else if (phase === 'queued') statusText = '正在排队，等待其他验证结束…';
-    else if (phase === 'opening') statusText = '正在连接远程浏览器并加载来源页面…';
+    else if (phase === 'opening') statusText = auto
+      ? '正在自动验证来源站挑战，请耐心等待浏览器自动通过（约 1–2 分钟）…'
+      : '正在连接远程浏览器并加载来源页面…';
     else if (phase === 'verifying') statusText = '正在恢复本轮榜单…';
     else if (phase === 'ready') statusText = '验证已完成，正在恢复本轮榜单…';
     else if (phase === 'waiting') {
@@ -349,7 +377,9 @@ export default function VerificationNotice({ info, onDone, inline = false }: {
   if (inline) {
     if (!admin) return null;
     return <div className="rank-verification-inline">
-      <span>来源站要求人机验证；当前显示上次成功更新的榜单，验证只针对当前来源站点。</span>
+      <span>{auto
+        ? '来源站要求人机验证；正在自动尝试通过，旧榜单保持不变，卡住时才需要人工操作。'
+        : '来源站要求人机验证；当前显示上次成功更新的榜单，验证只针对当前来源站点。'}</span>
       {controls}
     </div>;
   }
@@ -359,6 +389,7 @@ export default function VerificationNotice({ info, onDone, inline = false }: {
     <div>
       <strong>来源站要求人机验证</strong>
       <p>{info.host} 返回了明确的 Cloudflare 验证页，不是登录、限流或断网；旧榜单与筛选保持不变。验证只针对当前来源站点。</p>
+      {auto && <p role="status">正在自动验证来源站挑战，请耐心等待浏览器自动通过（约 1–2 分钟）；卡住时会自动转到人工验证。</p>}
       {!admin && <p>需要管理员在验证中心人工接管；操作员不会看到验证入口。</p>}
       {controls}
     </div>

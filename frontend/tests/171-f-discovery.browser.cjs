@@ -94,6 +94,7 @@ function mockBackend(serverUrl) {
     oldRefreshGate: null,
     failRefreshOnce: false,
     postOpening: false,
+    autoVerification: false,
     steps: {},
   };
   const key = (source, period) => `${source}:${period}`;
@@ -214,6 +215,19 @@ function mockBackend(serverUrl) {
           return await route.fulfill({ status: 200, contentType: 'application/json',
             body: JSON.stringify(board(source, period, 'OLD-LATE', { challenge: true })) });
         } catch { return undefined; }
+      }
+      if (refresh && state.autoVerification) {
+        const op = state.operation;
+        const challenge = board(source, period, 'OLD-AUTO', { challenge: true });
+        challenge.verification = {
+          ...challenge.verification,
+          auto: true, id: op.id, operation_id: op.operation_id,
+          state: op.state, phase: op.phase, page: 1,
+          viewable: op.viewable === true, needs_interaction: op.needs_interaction === true,
+          started_at: new Date(op.started_at).toISOString(),
+          expires_at: new Date(Date.now() + 300_000).toISOString(),
+        };
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(challenge) });
       }
       if (!refresh && state.failRefreshOnce) {
         state.failRefreshOnce = false;
@@ -535,6 +549,55 @@ async function testFailureReasonsAndRetry(browser, server) {
   }
 }
 
+async function testAutoRefreshAdoptsPatientBrowser(browser, server) {
+  const backend = mockBackend(server.url);
+  const context = await browser.newContext({ viewport: viewports.desktop });
+  await backend.configureContext(context);
+  backend.setChallenge(SOURCE, 'daily', 'OLD-AUTO');
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    await login(page, server, `source=${SOURCE}&period=daily`);
+    await page.getByText('OLD-AUTO', { exact: true }).waitFor();
+    await page.locator('.rank-verification-inline').waitFor();
+    const started = Date.now();
+    const op = {
+      id: 'verification-auto-1', operation_id: 'op-auto-1', source: SOURCE, period: 'daily', page: 1,
+      state: 'waiting', phase: 'opening', viewable: true, needs_interaction: false, started_at: started,
+    };
+    backend.state.operation = op;
+    backend.state.autoVerification = true;
+    await page.getByRole('button', { name: /更新榜单/ }).click();
+    await page.getByText('正在自动验证来源站挑战').waitFor();
+    assert.equal(await page.getByText('本次更新失败', { exact: false }).count(), 0,
+      'the automatic UC attempt replaces the premature failure banner');
+    assert.equal(await page.locator('dialog.manual-verification-dialog').isVisible().catch(() => false), false,
+      'a progressing challenge never pops the manual center');
+    assert.equal(await page.getByRole('button', { name: '人工接管验证' }).count(), 0,
+      'the server-started verification is adopted without a manual click');
+    assert.equal(backend.state.posts, 0, 'adoption never duplicates the verification POST');
+    backend.state.recoveryGate = Promise.withResolvers();
+    backend.state.recoveryBoard = board(SOURCE, 'daily', 'ROUND-AUTO', { operationId: op.operation_id });
+    backend.state.operation = {
+      ...op, state: 'done', phase: 'ready', terminal_reason: 'done', import_scope: 'full',
+    };
+    await waitFor(() => backend.state.rankingRequests.some(request => !request.refresh && request.at > op.started_at),
+      'recovery refresh requested');
+    backend.state.recoveryGate.resolve();
+    await page.getByText('ROUND-AUTO', { exact: true }).waitFor();
+    assert.equal(await page.getByText('OLD-AUTO', { exact: true }).count(), 0,
+      'the verified board replaces the old board after the patient browser succeeds');
+    assert.equal(await page.locator('.verification-notice').count(), 0);
+    assert.equal(await page.locator('.rank-verification-inline').count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    if (backend.state.recoveryGate) backend.state.recoveryGate.resolve();
+    await context.close();
+  }
+}
+
 async function testTwoTabsSubmitOnce(browser, server) {
   const backend = mockBackend(server.url);
   const context = await browser.newContext({ viewport: viewports.desktop });
@@ -586,6 +649,7 @@ async function testTwoTabsSubmitOnce(browser, server) {
     await testCancelIgnoresLateDone(browser, server);
     await testOpeningViewableOffersViewer(browser, server);
     await testFailureReasonsAndRetry(browser, server);
+    await testAutoRefreshAdoptsPatientBrowser(browser, server);
     await testTwoTabsSubmitOnce(browser, server);
     await writeFile(path.join(shots, 'six-steps.json'), JSON.stringify(evidence, null, 2) + '\n');
     console.log('171-F discovery verification browser test passed');
