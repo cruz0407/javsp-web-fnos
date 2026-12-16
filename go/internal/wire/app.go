@@ -12,11 +12,13 @@ import (
 	"time"
 
 	"javsp-go/internal/contracts"
+	"javsp-go/internal/crawlerconfig"
 	"javsp-go/internal/discovery"
 	"javsp-go/internal/fnos"
 	"javsp-go/internal/httpsrv"
 	"javsp-go/internal/sidecar"
 	"javsp-go/internal/tasks"
+	"javsp-go/internal/verif"
 )
 
 // App is the assembled Go web/orchestration process: A1 httpsrv wired with the
@@ -44,11 +46,21 @@ type App struct {
 	CookieStore    *sidecar.CookieCloudStore
 	CookieSync     *sidecar.CookieCloudSync
 
-	// A4 discovery collaborators. VerificationRegistry is not wired: it needs a
-	// BrowserManager-shaped backend (register scope / start job / result) that
-	// the Go sidecar only exposes through ScopeManager's task-scoped API.
+	// A4 discovery collaborators. The VerificationRegistry is owned by the B2
+	// verif.Service (its BrowserAdapter bridges ScopeManager to the
+	// BrowserManager-shaped backend A4 expects).
 	Rankings      *discovery.RankingCache
 	Subscriptions *discovery.Subscriptions
+
+	// B2 collaborators: crawler source management (crawlerconfig) and the
+	// verification center / javranking schedule / retired Sakura routes (verif).
+	CrawlerConfig *crawlerconfig.Service
+	Verif         *verif.Service
+
+	// browserBackend is the manual-browser bridge (nil when the Python loopback
+	// bridge URL is not configured); ScopeManager, ControlHandler, DesktopHandler
+	// and verif.BrowserAdapter share it.
+	browserBackend sidecar.BrowserBackend
 
 	// A3 fnos collaborators.
 	Fnos          *fnos.BridgeManager
@@ -119,11 +131,11 @@ func New(opts Options) (*App, error) {
 		Owned:  app.ownedIdentifiers,
 	}
 	app.Desktop = sidecar.NewDesktopHub()
-	var backend sidecar.BrowserBackend
 	bridgeURL := strings.TrimSpace(os.Getenv("JAVSP_MANUAL_BROWSER_URL"))
 	if bridgeURL != "" {
-		backend = &sidecar.HTTPBrowserBackend{BaseURL: bridgeURL}
+		app.browserBackend = &sidecar.HTTPBrowserBackend{BaseURL: bridgeURL}
 	}
+	backend := app.browserBackend
 	app.Scopes = sidecar.NewScopeManager(app.listenPort(), app.listenScheme(), backend)
 	app.Control = &sidecar.ControlHandler{Manager: app.Scopes, Backend: backend}
 	app.DesktopHandler = &sidecar.DesktopHandler{Hub: app.Desktop, Backend: backend, Authorized: app.desktopAuthorized}
@@ -137,6 +149,34 @@ func New(opts Options) (*App, error) {
 		return client.FetchMoreHTML(url)
 	}
 	app.Subscriptions = discovery.NewSubscriptions(opts.dataFile(fileSubscriptions), subscriptionCatalog{})
+
+	// B2 verif: verification center (A4 VerificationRegistry + ScopeManager
+	// adapter, ranking cache as importer) + javranking schedule + retired Sakura.
+	app.Verif = verif.New(verif.Deps{
+		DataDir:     opts.DataDir,
+		Data:        app.Data,
+		Guard:       app.guard,
+		Scopes:      app.Scopes,
+		Backend:     app.browserBackend,
+		CookieStore: app.CookieStore,
+		CookieSync:  app.CookieSync,
+		Rankings:    app.Rankings,
+	})
+
+	// B2 crawlerconfig: source registry/versions/custom crawlers/copy chain and
+	// the single-source Python test (needs the A4 scope + CookieCloud + tasks).
+	app.CrawlerConfig = crawlerconfig.New(crawlerconfig.Deps{
+		DataDir:      opts.DataDir,
+		VendorDir:    opts.VendorDir,
+		Data:         app.Data,
+		Guard:        app.guard,
+		ResetBreaker: func(name string) { app.Health.ResetSource(name) },
+		PythonPath:   opts.PythonPath,
+		Scopes:       app.Scopes,
+		CookieStore:  app.CookieStore,
+		CookieSync:   app.CookieSync,
+		TaskStore:    app.Tasks,
+	})
 
 	// A3 fnos bridge state + A2 fnos deadline scheduler.
 	app.Fnos = fnos.NewManager()
@@ -222,14 +262,9 @@ func (a *App) Close() {
 // Listeners returns the frozen listener plan (plain / TLS / dual TLS).
 func (a *App) Listeners() (httpsrv.ListenerPlan, error) { return httpsrv.PlanListeners() }
 
-// Start serves HTTP(S) on the planned listeners until ctx is cancelled.
-func (a *App) Start(ctx context.Context) error {
-	plan, err := a.Listeners()
-	if err != nil {
-		return err
-	}
-	return a.Server.Serve(ctx, plan)
-}
+// Start serves the assembled app (wire routes in front of httpsrv) on the
+// planned listeners until ctx is cancelled.
+func (a *App) Start(ctx context.Context) error { return a.Serve(ctx) }
 
 // aiEnabled reports whether an AI provider is configured for /api/runtime.
 func (a *App) aiEnabled() bool {
@@ -414,7 +449,12 @@ func (a *App) buildScheduler() {
 			_, err := a.Subscriptions.Enqueue(true)
 			return err
 		},
-		nil, // javranking award sync: Sakura/javranking provider not ported
+		func(ctx context.Context) error {
+			if a.Verif != nil && a.Verif.JavRanking != nil {
+				a.Verif.JavRanking.Tick(time.Now())
+			}
+			return nil
+		},
 	)
 	scheduler.Add(tasks.ScheduledJob{
 		Name:     "fnos-bridge-tick",
@@ -445,7 +485,14 @@ func (a *App) startBackground(ctx context.Context) {
 func (a *App) guard(method, path string, next http.Handler) http.Handler {
 	route, ok := a.routes[method+" "+path]
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if ok {
+		if !ok {
+			// Unknown route: deny rather than pass through, so a path that drifts
+			// from the frozen table can never skip the auth level (crawlerconfig
+			// and verif rely on Guard for every route they mount).
+			httpsrv.WriteHTTPError(w, httpsrv.ErrHTTP(http.StatusForbidden, "该接口未在冻结路由表中登记鉴权级别"))
+			return
+		}
+		{
 			switch route.Auth {
 			case httpsrv.AuthUser:
 				if _, authErr := a.Server.CurrentUser(r); authErr != nil {

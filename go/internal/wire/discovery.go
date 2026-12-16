@@ -19,12 +19,17 @@ type discoverySource struct {
 	app *App
 }
 
-// Sources mirrors discovery_api.list_sources: the frozen source table plus the
-// provider feeds (Sakura/javranking providers are not ported, so only the
-// built-in sources are listed).
+// Sources mirrors discovery_api.list_sources: the frozen source table plus any
+// provider feed registered on the A4 RankingCache (discovery.RegisterProvider).
+// No provider is registered yet: the javranking markdown/HTML parser is still
+// a gap, so only the built-in sources are listed today.
 func (d *discoverySource) Sources() (*httpsrv.OrderedMap, *httpsrv.HTTPError) {
-	list := make([]any, 0, len(discovery.SourceInfos))
-	for _, info := range discovery.SourceInfos {
+	infos := discovery.SourceInfos
+	if d.app.Rankings != nil {
+		infos = d.app.Rankings.Sources()
+	}
+	list := make([]any, 0, len(infos))
+	for _, info := range infos {
 		list = append(list, orderedDiscoveryMap(info))
 	}
 	return httpsrv.NewOrderedMap().Set("sources", list), nil
@@ -32,17 +37,61 @@ func (d *discoverySource) Sources() (*httpsrv.OrderedMap, *httpsrv.HTTPError) {
 
 // Rankings mirrors discovery_api.ranking: chart read, challenge/verification
 // payload enrichment, 422 selection errors and 502 source errors.
+//
+// A challenge fetch failure becomes a challenge chart (not a 502) with the
+// verification entry attached; an admin refresh additionally runs the patient
+// auto-verification (verif.MaybeAutoVerify) so the UC browser tries first while
+// a browser failure keeps the ordinary challenge entry for manual retry.
 func (d *discoverySource) Rankings(source string, period *string, refresh bool, user *httpsrv.User) (*httpsrv.OrderedMap, *httpsrv.HTTPError) {
+	admin := user != nil && user.Role == "admin"
 	chart, err := d.app.Rankings.Get(source, period, refresh)
 	if err != nil {
+		if challenge, ok := d.challengeChart(source, period, err); ok {
+			challenge = d.app.Verif.Attach(challenge)
+			if refresh && admin {
+				challenge = d.app.Verif.MaybeAutoVerify(challenge)
+			}
+			return orderedDiscoveryMap(challenge), nil
+		}
 		return nil, discoveryHTTPError(err)
 	}
-	discovery.SupersedeVerifications(chart, nil)
-	chart = d.markChart(chart)
-	if refresh && user != nil && user.Role == "admin" {
-		chart = discovery.AutoVerificationPayload(chart)
+	// A newer normal page wins over a verification session waiting on the same
+	// (source, period) board.
+	discovery.SupersedeVerifications(chart, d.app.Verif.Supersede)
+	chart = d.app.Verif.Attach(d.markChart(chart))
+	if refresh && admin {
+		chart = d.app.Verif.MaybeAutoVerify(chart)
 	}
 	return orderedDiscoveryMap(chart), nil
+}
+
+// challengeChart builds the challenge chart discovery_api.ranking returns when
+// the ranking fetch is blocked by an anti-bot challenge: only the challenge
+// code (and only for a known ranking source) takes this branch, every other
+// source error stays a 502.
+func (d *discoverySource) challengeChart(source string, period *string, err error) (map[string]any, bool) {
+	var sourceErr *discovery.SourceError
+	if !errors.As(err, &sourceErr) || sourceErr.Code != "challenge" {
+		return nil, false
+	}
+	if _, known := discovery.RankingSourcePeriods[source]; !known {
+		return nil, false
+	}
+	resolved := ""
+	if period != nil {
+		resolved = *period
+	}
+	if resolved == "" {
+		if periods := d.app.Rankings.SourcePeriods(source); len(periods) > 0 {
+			resolved = periods[0]
+		}
+	}
+	return map[string]any{
+		"source": source, "period": resolved, "source_url": d.app.Rankings.ChartURL(source, resolved),
+		"error": sourceErr.Error(), "error_code": "challenge", "stale": false,
+		"fetched_at": nil, "failed_at": discovery.UtcTime(nowSeconds()),
+		"items": []any{}, "is_complete": false,
+	}, true
 }
 
 // FirstPage mirrors discovery_api.ranking_first_page: the stored first-page
@@ -152,19 +201,17 @@ func (d *discoverySource) Discover(source string, period *string, refresh bool, 
 			"error": err.Error(), "error_code": code, "stale": false, "fetched_at": nil,
 			"failed_at": discovery.UtcTime(nowSeconds()), "items": []any{},
 		}
-		board := rankingBoard(discovery.AutoVerificationPayload(failed))
+		// discovery_api.discover attaches the verification entry (for the
+		// challenge code) but never starts the auto-verification.
+		board := rankingBoard(d.app.Verif.Attach(failed))
 		return httpsrv.NewOrderedMap().
 			Set("local", local).
 			Set("subscriptions", releases).
 			Set("ranking", board).
 			Set("subscription_errors", subscriptionErrors), nil
 	default:
-		discovery.SupersedeVerifications(chart, nil)
-		chart = d.markChart(chart)
-		if refresh && user != nil && user.Role == "admin" {
-			chart = discovery.AutoVerificationPayload(chart)
-		}
-		board := rankingBoard(chart)
+		discovery.SupersedeVerifications(chart, d.app.Verif.Supersede)
+		board := rankingBoard(d.app.Verif.Attach(d.markChart(chart)))
 		return httpsrv.NewOrderedMap().
 			Set("local", local).
 			Set("subscriptions", releases).

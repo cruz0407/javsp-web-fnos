@@ -5,15 +5,19 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"javsp-go/internal/contracts"
 	"javsp-go/internal/contracts/pyjson"
+	"javsp-go/internal/discovery"
 	"javsp-go/internal/httpsrv"
 	"javsp-go/internal/tasks"
 )
@@ -133,6 +137,12 @@ func TestWiredAppServesCoreSurface(t *testing.T) {
 		{"GET", "/api/fnos-bridge/status", nil},
 		{"GET", "/api/fnos-bridge/logs", nil},
 		{"POST", "/api/extension/owned", map[string]any{"ids": []string{"ABC-123"}}},
+		// B2 (crawlerconfig + verif) routes.
+		{"GET", "/api/crawler-config", nil},
+		{"GET", "/api/crawlers", nil},
+		{"GET", "/api/crawler-config/names", nil},
+		{"GET", "/api/copy-crawlers", nil},
+		{"GET", "/api/discovery/javranking/schedule", nil},
 	}
 	for _, c := range ok {
 		resp, payload := client.do(t, c.method, c.path, c.body)
@@ -156,8 +166,8 @@ func TestWiredAppServesCoreSurface(t *testing.T) {
 		{"POST", "/api/tasks", map[string]any{"input_directory": "/tmp"}},
 		{"POST", "/api/tasks/plan", map[string]any{"input_directory": "/tmp"}},
 		{"GET", "/api/update", nil},
-		{"GET", "/api/sakura/market", nil},
 		{"GET", "/api/path/options", nil},
+		{"GET", "/api/discovery/plugins", nil},
 	}
 	for _, c := range stubs {
 		resp, payload := client.do(t, c.method, c.path, c.body)
@@ -167,6 +177,34 @@ func TestWiredAppServesCoreSurface(t *testing.T) {
 		}
 		if resp.Header.Get("X-JavSP-Stub") != "1" {
 			t.Errorf("%s %s missing X-JavSP-Stub header", c.method, c.path)
+		}
+	}
+
+	// The retired Sakura plugin surface answers 410 Gone + X-JavSP-Retired
+	// (B2 decision) instead of the 501 stub, at its frozen auth level.
+	sakura := []struct {
+		method string
+		path   string
+	}{
+		{"GET", "/api/sakura/market"},
+		{"POST", "/api/sakura/plugins/install/preflight"},
+		{"GET", "/api/sakura/plugins"},
+		{"GET", "/api/sakura/plugins/demo"},
+	}
+	for _, c := range sakura {
+		resp, payload := client.do(t, c.method, c.path, nil)
+		if resp.StatusCode != http.StatusGone {
+			t.Errorf("%s %s status=%d want 410 body=%s", c.method, c.path, resp.StatusCode, truncate(string(payload), 120))
+			continue
+		}
+		if resp.Header.Get("X-JavSP-Retired") != "sakura" {
+			t.Errorf("%s %s missing X-JavSP-Retired: sakura", c.method, c.path)
+		}
+		if resp.Header.Get("X-JavSP-Stub") == "1" {
+			t.Errorf("%s %s still carries X-JavSP-Stub", c.method, c.path)
+		}
+		if !strings.Contains(string(payload), "Sakura 插件功能已下线") {
+			t.Errorf("%s %s detail=%s", c.method, c.path, truncate(string(payload), 120))
 		}
 	}
 
@@ -190,6 +228,14 @@ func TestWiredAppServesCoreSurface(t *testing.T) {
 	resp, _ = anon.do(t, "GET", "/api/ai/settings", nil)
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("anonymous GET /api/ai/settings status=%d want 401", resp.StatusCode)
+	}
+	resp, _ = anon.do(t, "GET", "/api/crawler-config", nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("anonymous GET /api/crawler-config status=%d want 401", resp.StatusCode)
+	}
+	resp, _ = anon.do(t, "GET", "/api/discovery/javranking/schedule", nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("anonymous GET javranking schedule status=%d want 401", resp.StatusCode)
 	}
 	// Internal manual-browser callback without a token is rejected by A4.
 	resp, payload := anon.do(t, "POST", "/api/manual-browser/internal/fetch", map[string]any{})
@@ -740,4 +786,353 @@ func truncate(value string, limit int) string {
 		return value
 	}
 	return value[:limit] + "…"
+}
+
+// newTestAppWithVendor boots the wiring against the repository's vendored
+// JavSP checkout (real crawler sources for crawlerconfig routes).
+func newTestAppWithVendor(t *testing.T) *App {
+	t.Helper()
+	vendorDir := filepath.Join("..", "..", "..", "vendor", "JavSP")
+	if _, err := os.Stat(filepath.Join(vendorDir, "javsp", "web")); err != nil {
+		t.Skipf("vendor crawlers not available: %v", err)
+	}
+	app, err := New(Options{
+		DataDir:          t.TempDir(),
+		WebDir:           t.TempDir(),
+		VendorDir:        vendorDir,
+		NoVncDir:         t.TempDir(),
+		DisableScheduler: true,
+		DisableManager:   true,
+	})
+	if err != nil {
+		t.Fatalf("wire.New: %v", err)
+	}
+	t.Cleanup(app.Close)
+	return app
+}
+
+// TestCrawlerConfigWired covers the B2 crawler management surface mounted by
+// wire: catalog/source detail read, built-in disable+restore round trip and the
+// frozen auth levels.
+func TestCrawlerConfigWired(t *testing.T) {
+	app := newTestAppWithVendor(t)
+	server := httptest.NewServer(app.Handler)
+	defer server.Close()
+	client := login(t, server.URL)
+
+	resp, payload := client.do(t, "GET", "/api/crawler-config", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/crawler-config status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
+	}
+	var catalog map[string]any
+	if err := json.Unmarshal(payload, &catalog); err != nil {
+		t.Fatalf("decode catalog: %v", err)
+	}
+	crawlers, _ := catalog["crawlers"].([]any)
+	if len(crawlers) == 0 {
+		t.Fatalf("crawler catalog empty: %s", truncate(string(payload), 200))
+	}
+	// GET /api/crawlers is the same payload (alias route).
+	respAlias, aliasPayload := client.do(t, "GET", "/api/crawlers", nil)
+	if respAlias.StatusCode != http.StatusOK || string(aliasPayload) != string(payload) {
+		t.Fatalf("alias route differs: status=%d body=%s", respAlias.StatusCode, truncate(string(aliasPayload), 120))
+	}
+
+	resp, payload = client.do(t, "GET", "/api/crawler-config/avsox", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET source status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
+	}
+	var detail map[string]any
+	if err := json.Unmarshal(payload, &detail); err != nil {
+		t.Fatalf("decode source: %v", err)
+	}
+	if detail["versions"] == nil || detail["name"] == nil {
+		t.Fatalf("source detail missing fields: %s", truncate(string(payload), 200))
+	}
+
+	// Disable then restore a built-in (data/crawler-settings.json single writer).
+	resp, payload = client.do(t, "DELETE", "/api/crawler-config/built-in/avsox", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("disable built-in status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
+	}
+	resp, payload = client.do(t, "POST", "/api/crawler-config/built-in/avsox/restore", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("restore built-in status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
+	}
+
+	// Unknown source keeps the frozen Chinese detail.
+	resp, payload = client.do(t, "GET", "/api/crawler-config/definitely_missing", nil)
+	if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("missing source status=%d body=%s", resp.StatusCode, truncate(string(payload), 120))
+	}
+	if !strings.Contains(string(payload), "爬虫") {
+		t.Fatalf("missing source detail=%s", truncate(string(payload), 120))
+	}
+
+	// GET /api/copy-crawlers lists the copy sources.
+	resp, payload = client.do(t, "GET", "/api/copy-crawlers", nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(payload), "sources") {
+		t.Fatalf("copy crawlers status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
+	}
+
+	// The single-source test never runs without Python on a non-admin session:
+	// anonymous is rejected by the frozen admin level.
+	anon := &testClient{t: t, base: server.URL}
+	resp, _ = anon.do(t, "POST", "/api/crawler-config/test", map[string]any{"crawler": "avsox", "input_value": "ABC-123"})
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("anonymous crawler test status=%d want 401", resp.StatusCode)
+	}
+}
+
+// TestVerificationCenterAndJavrankingWired covers the B2 verification center
+// routes and the javranking schedule/refresh surface mounted by wire.
+func TestVerificationCenterAndJavrankingWired(t *testing.T) {
+	app := newTestApp(t)
+	server := httptest.NewServer(app.Handler)
+	defer server.Close()
+	client := login(t, server.URL)
+
+	// Unknown verification id: frozen 404 detail.
+	resp, payload := client.do(t, "GET", "/api/discovery/rankings/verification/missing-id", nil)
+	if resp.StatusCode != http.StatusNotFound || !strings.Contains(string(payload), "人工验证请求不存在或已清理") {
+		t.Fatalf("unknown verification status=%d body=%s", resp.StatusCode, payload)
+	}
+	resp, payload = client.do(t, "DELETE", "/api/discovery/rankings/verification/missing-id", nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("cancel unknown verification status=%d body=%s", resp.StatusCode, payload)
+	}
+
+	// Without the Python browser bridge (JAVSP_MANUAL_BROWSER_URL unset) the
+	// start request fails loudly instead of pretending a browser exists.
+	resp, payload = client.do(t, "POST", "/api/discovery/rankings/verification", map[string]any{"source": "javdb", "period": "daily"})
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("start verification status=%d want 409 body=%s", resp.StatusCode, truncate(string(payload), 200))
+	}
+	if !strings.Contains(string(payload), "人工验证浏览器无法启动") {
+		t.Fatalf("start verification detail=%s", payload)
+	}
+
+	// Unsupported source/period pair is a selection error (422).
+	resp, payload = client.do(t, "POST", "/api/discovery/rankings/verification", map[string]any{"source": "javdb", "period": "all"})
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("unsupported period status=%d want 422 body=%s", resp.StatusCode, payload)
+	}
+
+	// javranking schedule: GET default, PUT invalid cron 400, PUT valid 200.
+	resp, payload = client.do(t, "GET", "/api/discovery/javranking/schedule", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET javranking schedule status=%d body=%s", resp.StatusCode, payload)
+	}
+	resp, payload = client.do(t, "PUT", "/api/discovery/javranking/schedule", map[string]any{"enabled": true, "cron": "not a cron"})
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(payload), "Cron 表达式无效") {
+		t.Fatalf("PUT invalid cron status=%d body=%s", resp.StatusCode, payload)
+	}
+	resp, payload = client.do(t, "PUT", "/api/discovery/javranking/schedule", map[string]any{"enabled": true, "cron": "20 4 * * 1"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT valid cron status=%d body=%s", resp.StatusCode, payload)
+	}
+	var settings map[string]any
+	if err := json.Unmarshal(payload, &settings); err != nil {
+		t.Fatalf("decode schedule: %v", err)
+	}
+	if settings["enabled"] != true || settings["cron"] != "20 4 * * 1" {
+		t.Fatalf("schedule=%v", settings)
+	}
+	if _, ok := settings["next_run_at"]; !ok {
+		t.Fatalf("schedule missing next_run_at: %s", payload)
+	}
+
+	// Refresh is accepted asynchronously (202) and the javranking boards stay
+	// unregistered (provider parser gap), so it reports started=false.
+	resp, payload = client.do(t, "POST", "/api/discovery/javranking/refresh", nil)
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("javranking refresh status=%d body=%s", resp.StatusCode, payload)
+	}
+	var refreshed map[string]any
+	if err := json.Unmarshal(payload, &refreshed); err != nil {
+		t.Fatalf("decode refresh: %v", err)
+	}
+	if _, ok := refreshed["refreshing"]; !ok {
+		t.Fatalf("refresh payload=%s", payload)
+	}
+}
+
+// TestDiscoveryChallengeChartDegradesToVerification locks the A5 bug fix: an
+// admin refresh on a challenge-blocked board returns the challenge chart with
+// the verification entry attached (and the patient auto-verification attempt),
+// never a 502 and never a bare verification payload replacing the chart.
+func TestDiscoveryChallengeChartDegradesToVerification(t *testing.T) {
+	app := newTestApp(t)
+	// Force the ranking fetch to fail with an anti-bot challenge.
+	app.Rankings.Fetch = func(url string) (string, error) {
+		return "", discovery.NewSourceError("站点要求人机验证，请稍后重试", 403, "challenge")
+	}
+	app.Rankings.FetchMore = app.Rankings.Fetch
+	server := httptest.NewServer(app.Handler)
+	defer server.Close()
+	client := login(t, server.URL)
+
+	resp, payload := client.do(t, "GET", "/api/discovery/rankings?source=javdb&period=daily&refresh=true", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("challenge chart status=%d want 200 body=%s", resp.StatusCode, truncate(string(payload), 300))
+	}
+	if resp.Header.Get("X-JavSP-Stub") == "1" {
+		t.Fatal("challenge chart still stubbed")
+	}
+	var chart map[string]any
+	if err := json.Unmarshal(payload, &chart); err != nil {
+		t.Fatalf("decode chart: %v", err)
+	}
+	// The chart must still be a chart: source/period/error_code + empty items.
+	if chart["source"] != "javdb" || chart["period"] != "daily" {
+		t.Fatalf("challenge chart lost its identity: %s", truncate(string(payload), 300))
+	}
+	if chart["error_code"] != "challenge" {
+		t.Fatalf("error_code=%v want challenge", chart["error_code"])
+	}
+	if items, ok := chart["items"].([]any); !ok || len(items) != 0 {
+		t.Fatalf("challenge chart items=%v", chart["items"])
+	}
+	verification, ok := chart["verification"].(map[string]any)
+	if !ok {
+		t.Fatalf("challenge chart missing verification entry: %s", truncate(string(payload), 300))
+	}
+	if verification["available"] != true || verification["source"] != "javdb" || verification["period"] != "daily" {
+		t.Fatalf("verification entry=%v", verification)
+	}
+	if host, _ := verification["host"].(string); !strings.Contains(host, "javdb") {
+		t.Fatalf("verification host=%v", verification["host"])
+	}
+
+	// A non-challenge source error stays a 502 with the upstream message.
+	app.Rankings.Fetch = func(url string) (string, error) {
+		return "", discovery.NewSourceError("上游站点异常", 500, "unavailable")
+	}
+	app.Rankings.FetchMore = app.Rankings.Fetch
+	resp, payload = client.do(t, "GET", "/api/discovery/rankings?source=fc2&period=daily&refresh=true", nil)
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("source error status=%d want 502 body=%s", resp.StatusCode, truncate(string(payload), 200))
+	}
+	if !strings.Contains(string(payload), "上游站点异常") {
+		t.Fatalf("source error detail=%s", truncate(string(payload), 200))
+	}
+
+	// The discovery aggregate keeps the same challenge semantics (attach only,
+	// no auto verification) and never 502s on a challenge.
+	app.Rankings.Fetch = func(url string) (string, error) {
+		return "", discovery.NewSourceError("站点要求人机验证，请稍后重试", 403, "challenge")
+	}
+	app.Rankings.FetchMore = app.Rankings.Fetch
+	resp, payload = client.do(t, "GET", "/api/discovery?source=more_hot&period=weekly&refresh=true", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("discover challenge status=%d want 200 body=%s", resp.StatusCode, truncate(string(payload), 300))
+	}
+	var aggregate map[string]any
+	if err := json.Unmarshal(payload, &aggregate); err != nil {
+		t.Fatalf("decode discover: %v", err)
+	}
+	ranking, _ := aggregate["ranking"].(map[string]any)
+	if ranking == nil {
+		t.Fatalf("discover missing ranking block: %s", truncate(string(payload), 300))
+	}
+	if _, ok := ranking["verification"].(map[string]any); !ok {
+		t.Fatalf("discover ranking missing verification entry: %s", truncate(string(payload), 300))
+	}
+	// Discover never starts the auto verification (Python parity): no
+	// auto_verification block on the entry.
+	if verification, _ := ranking["verification"].(map[string]any); verification["auto_verification"] != nil {
+		t.Fatalf("discover unexpectedly started auto verification: %v", verification)
+	}
+}
+
+// freePort reserves an ephemeral loopback port and releases it for the real
+// listener test.
+func freePort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserve port: %v", err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	if err := ln.Close(); err != nil {
+		t.Fatalf("release port: %v", err)
+	}
+	return port
+}
+
+// TestServePlanServesWiredRoutes is the real-listener regression guard: the
+// assembled app must serve App.Handler (wire routes in front of httpsrv), not
+// httpsrv's own mux (which would 501 every wire route).
+func TestServePlanServesWiredRoutes(t *testing.T) {
+	app := newTestApp(t)
+	port := freePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- app.ServePlan(ctx, httpsrv.ListenerPlan{Host: "127.0.0.1", HTTPPort: port})
+	}()
+	defer func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("ServePlan returned %v", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("ServePlan did not shut down")
+		}
+	}()
+
+	base := "http://127.0.0.1:" + strconv.Itoa(port)
+	// Wait for the listener to accept connections.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		resp, err := http.Get(base + "/health")
+		if err == nil {
+			resp.Body.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("listener never became ready: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	client := login(t, base)
+	wired := []struct {
+		method string
+		path   string
+		want   int
+	}{
+		{"GET", "/health", http.StatusOK},
+		{"GET", "/api/tasks?view=overview", http.StatusOK},
+		{"GET", "/api/crawler-config", http.StatusOK},
+		{"GET", "/api/crawlers", http.StatusOK},
+		{"GET", "/api/copy-crawlers", http.StatusOK},
+		{"GET", "/api/discovery/javranking/schedule", http.StatusOK},
+		{"GET", "/api/channel-health", http.StatusOK},
+		{"GET", "/api/cookiecloud", http.StatusOK},
+		{"GET", "/api/fnos-bridge/config", http.StatusOK},
+		{"GET", "/api/sakura/market", http.StatusGone},
+	}
+	for _, c := range wired {
+		resp, payload := client.do(t, c.method, c.path, nil)
+		if resp.StatusCode != c.want {
+			t.Errorf("%s %s status=%d want %d body=%s", c.method, c.path, resp.StatusCode, c.want, truncate(string(payload), 160))
+		}
+		if resp.Header.Get("X-JavSP-Stub") == "1" {
+			t.Errorf("%s %s served the httpsrv 501 stub instead of the wire route", c.method, c.path)
+		}
+	}
+	// The frozen stub surface still answers 501 through the real listener.
+	resp, payload := client.do(t, "GET", "/api/path/options", nil)
+	if resp.StatusCode != http.StatusNotImplemented || resp.Header.Get("X-JavSP-Stub") != "1" {
+		t.Errorf("stub route through listener status=%d body=%s", resp.StatusCode, truncate(string(payload), 120))
+	}
+	// Auth still applies through the real listener.
+	anon := &testClient{t: t, base: base}
+	resp, _ = anon.do(t, "GET", "/api/crawler-config", nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("anonymous crawler-config through listener status=%d want 401", resp.StatusCode)
+	}
 }

@@ -76,6 +76,15 @@ func (a *App) registerWiredRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/tasks/failed/clear", a.guard("POST", "/api/tasks/failed/clear", http.HandlerFunc(a.clearFailedHandler)))
 	mux.Handle("POST /api/tasks/clear-batch", a.guard("POST", "/api/tasks/clear-batch", http.HandlerFunc(a.clearBatchHandler)))
 
+	// B2 crawler source management (11 routes: /api/crawler-config*, /api/crawlers,
+	// /api/copy-crawlers). The package applies the frozen auth level through
+	// Deps.Guard (wire's guard).
+	a.CrawlerConfig.RegisterRoutes(mux)
+
+	// B2 verification center (3 routes), javranking schedule/refresh (3 routes)
+	// and the retired Sakura plugin routes (7 routes, 410 Gone + X-JavSP-Retired).
+	a.Verif.RegisterRoutes(mux)
+
 	// A3 fnos bridge read/write surface.
 	mux.Handle("GET /api/fnos-bridge/config", a.guard("GET", "/api/fnos-bridge/config", http.HandlerFunc(a.fnosConfigHandler)))
 	mux.Handle("PUT /api/fnos-bridge/config", a.guard("PUT", "/api/fnos-bridge/config", http.HandlerFunc(a.fnosSaveConfigHandler)))

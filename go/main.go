@@ -69,7 +69,9 @@ func main() {
 		log.Fatalf("javsp-go: %v", err)
 	}
 	log.Printf("javsp-go: 启动监听 %s", describePlan(plan))
-	if err := app.Server.Serve(ctx, plan); err != nil {
+	// ServePlan serves App.Handler (the wire routes mounted in front of
+	// httpsrv's mux); httpsrv.Server.Serve would only serve its own mux.
+	if err := app.ServePlan(ctx, plan); err != nil {
 		log.Fatalf("javsp-go: 服务异常退出: %v", err)
 	}
 }

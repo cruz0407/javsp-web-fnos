@@ -1,7 +1,7 @@
 # 阶段A·整合 A5（item 189）交付报告：main.go wiring + 契约收敛 + stub 补齐 + 组合验证
 
-- 分支：`cruz0407/189-a5-integrate`（基线 `cruz0407/189-go-dev@75e69914`，含 A1 httpsrv / A2 tasks（含缺口补齐：YAML task-config、gb18030/cp932、全 Unicode casefold）/ A3 fnos+imaging / A4 sidecar+discovery（含 x/net/html DOM 升级））
-- 只改：`go/main.go`、`go/internal/contracts/`（新增 `pyjson` 子包）、新增 `go/internal/wire/`、`go/go.mod`+`go/go.sum`（tidy）、`.gitattributes`（testdata 行尾修复）；`httpsrv` / `tasks` 仅做 `contracts/pyjson` 的 **import/别名替换**（不改逻辑）；`httpsrv/library.go` 删除一行 `rawJSON` 类型声明（改为 `pyjson.RawJSON` 别名）；A2/A3/A4 其余包内部一律未改。
+- 分支：`cruz0407/189-a5-integrate`（基线 `cruz0407/189-go-dev@44b1f505`：A5 已合入 dev `0274f36b`，本轮再合 B2 `fc768483`（crawlerconfig + verif））
+- 只改：`go/main.go`、`go/internal/contracts/`（新增 `pyjson` 子包）、新增 `go/internal/wire/`、`go/go.mod`+`go/go.sum`（tidy）、`.gitattributes`（testdata 行尾修复）；第二轮 B2 wiring 另改：`go/internal/wire/{app,routes,discovery,app_test}.go`、新增 `go/internal/wire/serve.go`（真实监听 bug 修复，见 §3.6）、`go/main.go`（改调 `ServePlan`）、`go/internal/discovery/ranking.go`（新增 `RegisterProvider`/`Sources` seam + `provider_seam_test.go`）；`httpsrv` / `tasks` 仅做 `contracts/pyjson` 的 **import/别名替换**（不改逻辑）；`httpsrv/library.go` 删除一行 `rawJSON` 类型声明（改为 `pyjson.RawJSON` 别名）；A1/A2/A3/A4 与 B1/B3 其余包内部一律未改。
 - 工具链：Go 1.22.12 (windows/amd64)，`GOOS=linux CGO_ENABLED=0` 交叉编译。
 
 ---
@@ -70,7 +70,7 @@
 | `TaskStore` | `tasks.OpenTaskStore(dataDir)` | `httpsrv` 三个适配器的数据源；`Close` 挂 `App.Close` |
 | `DataStore` | `tasks.NewDataStore(dataDir)` | `collection-rules.json` 写、`presets.json` 读、auto-scrape schedules 读 |
 | `Manager` | `tasks.NewManager(ManagerConfig{Store, DataDir, VendorDir, PythonPath, Workers, EnvBuilder: wire.sidecarEnv, OnFinish: wire.onTaskFinish})` | `EnvBuilder` 注入 browser scope token/URL、CookieCloud 快照文件、健康跳过文件/理由、ffmpeg hwaccel；`OnFinish` 成功后 `FnosScheduler.QueueAutoSync(outputPaths)` |
-| `Scheduler` | `tasks.NewScheduler()` + `AddDefaultJobs(...)` + `Add(fnos tick 5s)` + `Add(auto-scrape tick 10s)` | CookieCloud tick → `CookieCloudSync.SchedulerTick()`；subscription tick → `Subscriptions.Enqueue(dueOnly=true)`；source-health tick → 见 §4 缺口（当前仅 `SkipDetails()`）；updater / javranking tick = nil（Python-only）；fnos tick → `FnosScheduler.Tick(ctx)`（A3 `RunNow` 回调 = `fnos.RunOnce`） |
+| `Scheduler` | `tasks.NewScheduler()` + `AddDefaultJobs(...)` + `Add(fnos tick 5s)` + `Add(auto-scrape tick 10s)` | CookieCloud tick → `CookieCloudSync.SchedulerTick()`；subscription tick → `Subscriptions.Enqueue(dueOnly=true)`；source-health tick → 见 §4 缺口（当前仅 `SkipDetails()`）；**javranking tick（周期 `tasks.JavrankingInterval`）→ `verif.JavRanking.Tick(time.Now())`（B2 第二轮接入）**；updater tick = nil（Python-only）；fnos tick → `FnosScheduler.Tick(ctx)`（A3 `RunNow` 回调 = `fnos.RunOnce`） |
 | `FnosScheduler` | `tasks.NewFnosScheduler(dataStore, app.runFnosNow)` | `runFnosNow` 以 goroutine 跑 A3 `fnos.RunOnce(settings, logFn, RunOptions{Mode, Paths})` 并等待 ctx |
 
 ### 3.4 A3 fnos 装配
@@ -82,11 +82,31 @@
 | 入口 | `fnos.RunOnce`（`POST /api/fnos-bridge/run` 异步 + `FnosScheduler` tick）、`fnos.SaveSettings` / `Settings`（`GET/PUT /api/fnos-bridge/config`）、`Logs`（`GET /logs`） |
 | 未接 | `fnos.RefreshPoster`（需整合层 film 解析：task_store/playback/path_map → A3 报告 §3.3 明确留给整合，本次未实现 → poster status/refresh 保留 501）；`fnos.RefreshSubtitles` 钩子未注入（`subtitles.py` 未移植）；`imaging` 派生/WebP 路径未挂 `/artwork`（A1 的 artwork 路由仍是 stub） |
 
+### 3.5 B2（crawlerconfig + verif）装配（第二轮）
+
+| 组件 | 构造 / 注入 | 说明 |
+|---|---|---|
+| `CrawlerConfig` | `crawlerconfig.New(crawlerconfig.Deps{DataDir, VendorDir, Data: app.Data, Guard: app.guard, ResetBreaker: func(name){ app.Health.ResetSource(name) }, PythonPath: opts.PythonPath, Scopes: app.Scopes, CookieStore: app.CookieStore, CookieSync: app.CookieSync, TaskStore: app.Tasks})` | 11 条路由：catalog/names/copy-crawlers、source 详情、版本切换、自定义爬虫增删、内置禁用/恢复、单源测试（`python -c` + 临时 YAML + 可选 task 记录）；`ResetBreaker` 让版本切换后该源熔断立即复位；`TestRunner` 未注入（走真实子进程） |
+| `Verif` | `verif.New(verif.Deps{DataDir, Data: app.Data, Guard: app.guard, Scopes: app.Scopes, Backend: app.browserBackend, CookieStore: app.CookieStore, CookieSync: app.CookieSync, Rankings: app.Rankings})` | 13 条路由：验证中心（`verif.BrowserAdapter` 把 `ScopeManager` 适配成 A4 `discovery.VerificationBackend`，`Rankings` 同时作为 `Importer`）、javranking schedule/refresh、Sakura 410 下线；`MonthlyIndexFetch` 未注入（月度榜 disabled，同 B2 报告 §4.1）；`RefreshChart` 用默认 `Rankings.Get(source, period, true)` |
+| `browserBackend` | `App.browserBackend`（`$JAVSP_MANUAL_BROWSER_URL` 存在则 `&sidecar.HTTPBrowserBackend{BaseURL}`，否则 nil） | 提为字段，供 `ScopeManager`/`ControlHandler`/`DesktopHandler`/`verif.BrowserAdapter` 共用；nil 时验证启动返回 409 `人工验证浏览器无法启动`、`MaybeAutoVerify` 保留普通挑战入口 |
+| 路由挂载 | `wire.registerWiredRoutes` 末尾 `app.CrawlerConfig.RegisterRoutes(mux)`、`app.Verif.RegisterRoutes(mux)` | 两包的 `Deps.Guard` 直接用 `wire.App.guard`；`guard` 现在对**冻结路由表里查不到的 path 直接 403**（不再放行），避免路径漂移绕过鉴权 |
+| discovery hook（修 A5 两处 bug） | `wire/discovery.go` | ① admin refresh 不再误调 1 参 `discovery.AutoVerificationPayload(chart)` → 改为 `verif.Attach` + `verif.MaybeAutoVerify`；② `discovery.SupersedeVerifications(chart, nil)` → 传 `app.Verif.Supersede`；③ 新增 challenge 分支：`SourceError.Code=="challenge"` 且 source 在 `RankingSourcePeriods` 时返回挑战 chart（`error_code/challenge` + 空 items + `is_complete:false`）并 `Attach`/（admin refresh）`MaybeAutoVerify`，其余 source error 仍 502；④ `/api/discovery` 聚合只在 challenge 时 `Attach`，**不**启动自动验证（Python `discover` 无 `_maybe_auto_verify`）；⑤ `/api/discovery/sources` 改读 `Rankings.Sources()`（含 `RegisterProvider` 注册的 provider 源） |
+| javranking provider seam | `discovery.RankingCache.RegisterProvider(RankingProvider)` + `Sources()`（`provider_seam_test.go`） | 新增导出 seam：provider 源进入 `Sources()/SourcePeriods()/ChartURL()/Get()`，与 Python `RankingCache(providers=...)` 对齐；**provider 本体（`javranking.py` markdown/HTML 解析 ~690 行）仍未移植**，因此没有调用 `RegisterProvider`，`javranking_*` 榜单仍 422、`POST /api/discovery/javranking/refresh` 如实把 selection error 记进结果（见 §4.2/§4.3） |
+
+### 3.6 真实监听修复：`wire.App.ServePlan`（第二轮发现的 A5 真 bug）
+
+- 现象：`main.go` 原先把 `httpsrv.ListenerPlan` 交给 `httpsrv.Server.Serve(ctx, plan)`，而后者内部固定用 `Server.Handler()`（**httpsrv 自己的 mux**）监听——wire 挂在外层 mux 上的全部路由（A2/A3/A4 + B2）在真实二进制里根本收不到请求，admin 实测 `/api/crawler-config`、`/api/cookiecloud`、`/api/fnos-bridge/config` 全是 501 stub；A5 单测走 `httptest.NewServer(app.Handler)` 因此没暴露。
+- 修复（只改 wire + main.go，不动 httpsrv）：新增 `go/internal/wire/serve.go`
+  - `App.Serve(ctx)`：`httpsrv.PlanListeners()` → `ServePlan`；`App.Start` 委托 `Serve`。
+  - `App.ServePlan(ctx, plan)`：按冻结计划绑定 plain / 单 TLS / 双监听（第二 TLS 端口），两个监听共用 `App.Handler`（同一 `SessionStore`），TLS 配置/错误文案（`HTTPS 证书或私钥无效：…`、`HTTP 无法监听 host:port：…`、`设置 JAVSP_WEB_TLS_PORT 时必须同时设置 …`）与 `httpsrv.Serve` 对齐，`30s` 优雅 Shutdown。
+  - `main.go` 改调 `app.ServePlan(ctx, plan)`。
+- 回归锁：`TestServePlanServesWiredRoutes` 起真实 loopback 监听，断言 10 条 wired 路由（含 crawler-config/copy-crawlers/javranking schedule/channel-health/cookiecloud/fnos-bridge/overview）不是 501 且无 `X-JavSP-Stub`、`/api/sakura/market` = 410、`/api/path/options` 仍 501+stub、匿名 `/api/crawler-config` = 401。
+
 ## 4. stub 补齐结果
 
-命中方式：`wire` 在外层 `http.ServeMux` 注册已实现路由 + `guard()`（按 `httpsrv.Routes()` 的冻结 `Auth` 级别做 user/admin/op/internal 校验，401/403 文案与 httpsrv stub 一致），再把 `httpsrv` 完整 handler 作为 `"/"` 兜底，因此**未命中的路由仍返回原 501 + `X-JavSP-Stub: 1`**；`httpsrv` 内部一行未改。
+命中方式：`wire` 在外层 `http.ServeMux` 注册已实现路由 + `guard()`（按 `httpsrv.Routes()` 的冻结 `Auth` 级别做 user/admin/op/internal 校验，401/403 文案与 httpsrv stub 一致；查不到冻结路由 → 403），再把 `httpsrv` 完整 handler 作为 `"/"` 兜底，因此**未命中的路由仍返回原 501 + `X-JavSP-Stub: 1`**；`httpsrv` 内部一行未改。B2 两包自带 `RegisterRoutes`，以同一 `guard` 挂载。
 
-### 4.1 已 wire 的 42 条（原 501 stub → 实现）
+### 4.1 已 wire 的 66 条（42 条 A2/A3/A4 + 24 条 B2；原 501 stub → 实现/410）
 
 | 路由 | 处理器 | 提供方 |
 |---|---|---|
@@ -100,34 +120,37 @@
 | `POST /api/tasks/{task_id}/cancel`、`DELETE /api/tasks/{task_id}`、`POST /api/tasks/{completed,failed}/clear` | `wire` → `Manager.Cancel` / `TaskStore.Delete` / `DeleteIdle` | A2 |
 | `POST /api/tasks/clear-batch` | `wire` → `TaskStore.DeleteSelected`（含 running 保护） | A2 |
 | `GET/PUT /api/fnos-bridge/config`、`GET /status`、`POST /run`、`GET /logs`、`GET /history` | `wire` → `fnos` BridgeManager/RunOnce | A3 |
+| `GET /api/crawler-config`、`GET /api/crawlers`、`GET /api/crawler-config/names`、`GET /api/copy-crawlers` | `crawlerconfig` `RegisterRoutes` | B2（user） |
+| `GET /api/crawler-config/{name}`、`PUT /api/crawler-config/{name}/version`、`PUT /api/crawler-config/custom`、`DELETE /api/crawler-config/custom/{name}`、`DELETE /api/crawler-config/built-in/{name}`、`POST /api/crawler-config/built-in/{name}/restore`、`POST /api/crawler-config/test` | `crawlerconfig` `RegisterRoutes` | B2（admin） |
+| `POST /api/discovery/rankings/verification`、`GET/DELETE /api/discovery/rankings/verification/{verification_id}` | `verif` `RegisterRoutes`（`BrowserAdapter` + A4 `VerificationRegistry`） | B2（admin） |
+| `GET/PUT /api/discovery/javranking/schedule`、`POST /api/discovery/javranking/refresh` | `verif` `RegisterRoutes` + `JavRankingSync` | B2（admin/user） |
+| `GET /api/sakura/market`、`POST /api/sakura/market/install/preflight`、`GET /api/sakura/plugins`、`POST /api/sakura/plugins/install/{confirm,preflight}`、`GET/PUT /api/sakura/plugins/{plugin_id}` | `verif` `RegisterRoutes` → **410 Gone** + `X-JavSP-Retired: sakura` | B2 下线 |
 
-计：231（冻结路由）= 38（A1 已实现）+ 42（本次 wire）+ 151（仍 501 stub）。
+计：231（冻结路由）= 38（A1 已实现）+ 66（wire 挂载：42 A2/A3/A4 + 24 B2）+ 127（仍 501 stub）。
 
-### 4.2 仍为 501 stub 的 151 条（按缺口归因）
+### 4.2 仍为 501 stub 的 127 条（按缺口归因）
 
 | 族 | 条数 | 缺口原因（无 Go 实现者 / 依赖未移植模块） |
 |---|---:|---|
-| `/api/ai/chat|conversations*|skills*|test-search` | 13 | A4 只做了 settings/test/models；对话/技能/工具调用循环（`ai.py`/`ai_router.py`/`ai_skills.py`）未移植 |
-| `/api/auto-scrape-schedules*`、`GET /api/download-auto-scrape-runs` | 7 | A2 有 `DataStore` CRUD 原语但 `create_tasks`/`subscription_tick` 回调依赖 `task_scans.submit_scan` + `PrepareTasks` 编排，未接线（`autoScrapeTick` 目前只跑列表） |
-| `/api/crawler-config*`、`/api/crawlers`、`/api/copy-crawlers` | 11 | `crawler_resolution.py`/`crawler_sources.py`（含版本哈希/遮蔽校验、自定义爬虫 AST 扫描）未移植 |
-| `/api/discovery/javranking/*`、`/api/discovery/plugins`、`/api/discovery/rankings/verification*` | 7 | Shakura/javranking provider、plugin_host 未移植；`VerificationRegistry` 需要 `BrowserManager` 形状后端（`RegisterScope(scope, float64)(token,err)` / `Start` / `Result` / `Status` / `Cancel`），Go `ScopeManager` 是任务作用域 API，需一层适配（本次未做） |
+| `/api/tasks/{id}/...`（artwork/cover*/fanart/backdrop/copy*/images/retry/metadata/playback*/preview*/restore/stills/collection 写） | 46 | 封面/剧照编辑管线（`cover_edit.py`/`fanart_edit.py`/`google cover`/`local_preview.py`/`local_stills.py`/`playback`/`artwork_repair.py`）与 A3 派生图未接线 |
 | `/api/downloaders*`、`/api/downloads*`、`/api/qbittorrent*` | 14 | 下载器/qBittorrent 管理（`qbittorrent.py` 等）未移植 |
-| `/api/ffmpeg/*` | 3 | `ffmpeg_hwaccel.py` 探测未移植 |
+| `/api/ai/chat`、`/api/ai/conversations*`、`/api/ai/skills*`、`/api/ai/test-search` | 13 | A4 只做了 settings/test/models；对话/技能/工具调用循环（`ai.py`/`ai_router.py`/`ai_skills.py`）未移植 |
 | `/api/fnos-bridge/database/*`、`poster/{status,refresh}` | 8 | A3 明确未包含 `database.py`/`database_delete.py` 管理端；`poster` 需整合层 film 解析（见 §3.4） |
-| `/api/image-search/{rebuild,pause}` | 2 | A3 未移植 `ImageIndex`（索引 sqlite + 后台线程） |
-| `/api/library/{delete,repair}` | 2 | `task_actions.py`/`library.py` 删改链路未移植 |
-| `/api/media-servers*` | 6 | 媒体服务器（Emby/Jellyfin）客户端未移植（同时导致 `LibrarySources.MediaCatalog/Libraries` 为空） |
 | `/api/path/*`、`/api/path-history`、`/api/path-mappings` | 8 | `path_browse.py`/`path_history_api.py` 未移植（`path-mappings.json` 只做只读消费） |
+| `/api/auto-scrape-schedules*`、`GET /api/download-auto-scrape-runs` | 7 | A2 有 `DataStore` CRUD 原语但 `create_tasks` 回调依赖 `task_scans.submit_scan` + `PrepareTasks` 编排，未接线（`autoScrapeTick` 目前只跑列表） |
+| `/api/media-servers*` | 6 | 媒体服务器（Emby/Jellyfin）客户端未移植（同时导致 `LibrarySources.MediaCatalog/Libraries` 为空） |
 | `/api/presets`（GET/PUT/DELETE/network tests） | 5 | preset 仓储 + 代理/FlareSolverr 连通性测试未移植（A4 有 `ConfigStore` 落盘原语） |
 | `/api/profile*` | 4 | 用户 profile/community session（`storage.py` profile）未移植 |
-| `/api/sakura/*` | 7 | Sakura 插件宿主/市场按决策下线，未移植 |
-| `/api/scrape-status` | 1 | `scrape_status.py` 状态聚合未移植 |
-| `POST /api/tasks`、`POST /api/tasks/plan`、`POST /api/tasks/retry-batch` | 3 | 需 `task_scans.submit_scan` / `create_gap_plan` / `task_actions.retry_batch`（智能计划/资料回填/重试编排）未移植；`PrepareTasks`/`Inspector` 可用但缺 config 快照与 scan 任务语义 |
-| `/api/tasks/{id}/...`（artwork/cover*/fanart/backdrop/copy*/images/retry/metadata/playback*/preview*/restore/stills/collection 写） | 46 | 封面/剧照编辑管线（`cover_edit.py`/`fanart_edit.py`/`google cover`/`local_preview.py`/`local_stills.py`/`playback`/`artwork_repair.py`）与 A3 派生图未接线 |
 | `/api/update*` | 4 | `app_update.py` 未移植（scheduler updater tick = nil） |
-| 合计 | 151 | |
+| `/api/ffmpeg/*` | 3 | `ffmpeg_hwaccel.py` 探测未移植 |
+| `POST /api/tasks`、`POST /api/tasks/plan`、`POST /api/tasks/retry-batch` | 3 | 需 `task_scans.submit_scan` / `create_gap_plan` / `task_actions.retry_batch`（智能计划/资料回填/重试编排）未移植；`PrepareTasks`/`Inspector` 可用但缺 config 快照与 scan 任务语义 |
+| `/api/image-search/{rebuild,pause}` | 2 | A3 未移植 `ImageIndex`（索引 sqlite + 后台线程）；读路径同一原因返回 503 |
+| `/api/library/{delete,repair}` | 2 | `task_actions.py`/`library.py` 删改链路未移植 |
+| `GET /api/discovery/plugins` | 1 | Sakura 插件诊断宿主已下线；B2 报告建议随后按 410 与 `/api/sakura/*` 一并处理，当前仍是 501 stub |
+| `POST /api/scrape-status` | 1 | `scrape_status.py` 状态聚合未移植 |
+| 合计 | 127 | |
 
-（按族聚合条数合计 151 = 46+14+13+11+8+8+7+7+7+6+5+4+4+3+3+2+2+1，与附录 A 逐条清单一致。）
+（按族聚合条数合计 127 = 46+14+13+8+8+7+6+5+4+4+3+3+2+2+1+1，与附录 A 逐条清单一致。B2 覆盖掉的 24 条已从本表移出：crawler-config 11、sakura 7、javranking/verification 6。）
 
 ### 4.3 已知偏差 / 诚实限制
 
@@ -143,6 +166,11 @@
 10. **`/api/subscriptions` POST actor 与 `/actors`** 返回 502（需要 JavDB `WebCatalog` 在线目录，未移植）；film 订阅创建/列表/暂停/删除/刷新排队均已实现，刷新结果因同一原因记录 `last_error`。
 11. **`/api/manual-browser` 控制面在未设置 `JAVSP_MANUAL_BROWSER_URL` 时 backend 为 nil**：sessions 返回空列表，extend/refresh/cancel 返回 A4 的不可用响应；deploy 时需由 Python 侧 loopback bridge 提供该地址（A4 报告 §3 已说明浏览器会话仍由 Python 持有）。
 12. **A3 `WebP` golden 在本机 SKIP**（Windows 无 cgo/libwebp），阶段 B CI 跑 `CGO_ENABLED=1` + `libwebp-dev 1.6.0`。
+13. **javranking 4 板 + 月度 provider 未移植**（B2 报告 §4.1 同缺口）：`discovery.RankingCache` 已导出 `RegisterProvider`/`Sources` seam 并有单测，但 `javranking.py` 的 markdown 表解析、封面/受赏 id/详情页解析与月度目录抓取本体未移植，wire 未注册任何 provider；因此 `GET /api/discovery/rankings?source=javranking_*` 仍 422，`/api/discovery/javranking/schedule` 可读写、`POST /refresh` 会如实记录 selection error，`MonthlyIndexFetch` 未注入（月度榜 disabled）。
+14. **`/api/discovery/rankings` 的 challenge 语义改为 Python 对齐**（第二轮修正）：challenge 码不再 502，而是 200 + 挑战 chart（`error_code:"challenge"`、空 `items`、`is_complete:false`）+ `verification{available,source,period,host,url}`；admin+refresh 才触发 `MaybeAutoVerify`（耐心 UC 自动验证，浏览器/装配失败回落普通挑战入口）；新正常页经 `SupersedeVerifications(chart, verif.Supersede)` 取代等待中的验证。`/api/discovery` 聚合仅 `Attach` 不自动验证（Python 同）。`verification` 块内的 `auto_verification` 等字段由 A4 `VerificationRegistry.AutoVerificationPayload` 产生，键序随排序（§4.3#2 的既有偏差）。
+15. **验证会话仍依赖 Python 浏览器桥**：`JAVSP_MANUAL_BROWSER_URL` 未设置时 `POST /api/discovery/rankings/verification` 返回 409 `人工验证浏览器无法启动`，`MaybeAutoVerify` 不启动（测试覆盖）；真实 UC 会话需 Python loopback bridge 提供 `/internal/browser/*`（同 §4.3#11）。
+16. **`/api/crawler-config/test` 单源测试需 Python**：wire 已注入 `PythonPath`（flag/env）、`Scopes`、`CookieStore`/`CookieSync`、`TaskStore`；无 Python 解释器时该路由返回 200 + 错误字段（B2 语义），不是 501。
+17. **`GET /api/discovery/plugins`** 仍 501（Sakura 宿主已下线；是否改 410 留给后续，B2 报告 §4.6 建议按 410 处理）。
 
 ## 5. 组合验证输出
 
@@ -152,14 +180,16 @@
 $ go test -count=1 ./...
 ?   	javsp-go	[no test files]
 ?   	javsp-go/internal/contracts	[no test files]
-ok  	javsp-go/internal/contracts/pyjson	0.084s
-ok  	javsp-go/internal/discovery	0.512s
-ok  	javsp-go/internal/fnos	14.250s
-ok  	javsp-go/internal/httpsrv	2.976s
-ok  	javsp-go/internal/imaging	0.337s
-ok  	javsp-go/internal/sidecar	1.156s
-ok  	javsp-go/internal/tasks	4.958s
-ok  	javsp-go/internal/wire	2.321s
+ok  	javsp-go/internal/contracts/pyjson	0.067s
+ok  	javsp-go/internal/crawlerconfig	1.047s
+ok  	javsp-go/internal/discovery	0.732s
+ok  	javsp-go/internal/fnos	17.462s
+ok  	javsp-go/internal/httpsrv	3.665s
+ok  	javsp-go/internal/imaging	0.537s
+ok  	javsp-go/internal/sidecar	1.382s
+ok  	javsp-go/internal/tasks	5.695s
+ok  	javsp-go/internal/verif	0.375s
+ok  	javsp-go/internal/wire	3.413s
 
 $ go vet ./...
 （无输出）
@@ -171,7 +201,7 @@ $ go build ./...
 （无输出，exit 0）
 
 $ go mod tidy
-（go.mod 无变化；go.sum 去掉未用的 golang.org/x/sys v0.22.0 hashes，保留 v0.28.0）
+（go.mod / go.sum 无变化）
 
 $ gofmt -l  <LF 归一后的内部副本>    # Windows core.autocrlf=true 会把 CRLF 检出当作未格式化
 （无输出）
@@ -180,13 +210,20 @@ $ go test -count=1 ./internal/imaging -run TestWebPGolden -v
 --- SKIP: TestWebPGoldenDigest (0.00s)   # 本机无 cgo/libwebp，阶段B CI 跑
 ```
 
-真实二进制冒烟（`main.go` 全链路）：
+真实二进制冒烟（`main.go` 全链路，修复 ServePlan 之后复测）：
 
 ```
-$ go build -o javsp-go . && JAVSP_WEB_PORT=18099 ./javsp-go -data-dir /tmp/a5data -web-dir ../javsp_web/web -vendor-dir ../vendor/JavSP
-2026/12/17 03:27:55 javsp-go: 启动监听 http://127.0.0.1:18099 (map[])
-health=200 {"status":"ok","version":"1.1.43"}
-/login=200   /api/tasks?view=all(anon)=401   /api/fnos-bridge/config(anon)=401
+$ go build -o javsp-go . && JAVSP_WEB_PORT=18105 ./javsp-go -data-dir /tmp/a5data4 -web-dir ../javsp_web/web -vendor-dir ../vendor/JavSP -no-scheduler -no-task-workers
+health=200  crawler_anon=401  login=200
+/api/crawler-config            -> 200 {"crawlers":[{"name":"airavfix","kind":"built_in","conflict":false,…
+/api/copy-crawlers             -> 200 {"sources":[{"name":"dmm","label":"DMM/FANZA","kind":"legacy",…
+/api/discovery/javranking/schedule -> 200 {"enabled":false,"cron":"20 4 * * 1","refreshing":false,…
+/api/channel-health            -> 200 {"generated_at":"…","settings":{"auto_probe_enabled":…}}
+/api/cookiecloud               -> 200 {"enabled":false,"server_url":"","uuid":"","crypto_type":"auto",…
+/api/fnos-bridge/config        -> 200 {"settings":{"enabled":true,"auto_sync_after_scrape":true,…
+/api/sakura/market             -> 410 {"detail":"Sakura 插件功能已下线"}
+/api/path/options              -> 501 {"detail":"该接口尚未在 Go 版本实现：GET /api/path/options…"}
+/api/media-servers             -> 501 {"detail":"该接口尚未在 Go 版本实现：GET /api/media-servers…"}
 ```
 
 `go/internal/wire/app_test.go` 覆盖的组合面：
@@ -205,6 +242,12 @@ health=200 {"status":"ok","version":"1.1.43"}
 | `TestExtensionDraftAndOwnedWired` | 已登录 `POST /api/extension/owned` 200；匿名 401 |
 | `TestAppInventoryMarksOwnedFilms` | `library_films` → `LibrarySources.Catalog` 保序 + `_video_paths/_original_paths`；inventory `owned/film_id/backdrop/source_fanart` 标记；未拥有片 `owned=false` |
 | `TestActiveSourcesReadsVendorCrawlerSelection` | 真实 `vendor/JavSP/config.yml` 的 `crawler.selection` → active sources 含 `jabusfix/javdbfix/fc2`；5s 缓存生效 |
+| `TestCrawlerConfigWired`（B2） | 真实 vendor 爬虫树：`GET /api/crawler-config` 与别名 `/api/crawlers` 同载荷且非空、`GET /api/crawler-config/avsox` 详情、内置禁用→恢复往返、缺失源中文详情、`/api/copy-crawlers` 含 `sources`、匿名 `POST /api/crawler-config/test` → 401 |
+| `TestVerificationCenterAndJavrankingWired`（B2） | 未知/取消验证 id → 404 `人工验证请求不存在或已清理`；backend=nil 时 `POST verification` → 409 `人工验证浏览器无法启动`；非法 source/period → 422；javranking schedule GET 默认、PUT 非法 cron → 400 `Cron 表达式无效`、PUT 合法 → 200 且含 `next_run_at`；`POST /refresh` → 202 含 `refreshing` |
+| `TestDiscoveryChallengeChartDegradesToVerification`（B2 修正） | 注入 challenge 抓取失败：admin `refresh=true` 的 `/api/discovery/rankings` → 200 且仍是 chart（`source/period/error_code=challenge`、空 `items`）+ `verification{available,source,period,host}`（不再 502、不再被 payload 替换）；非 challenge 源错 → 502 且带上游文案；`/api/discovery` 聚合 challenge → 200 + `ranking.verification` 且无 `auto_verification`（不自动验证） |
+| `TestWiredAppServesCoreSurface`（更新） | 新增 B2 路由 200 非 stub（crawler-config/crawlers/names/copy-crawlers/javranking schedule）；Sakura 4 条 → 410 + `X-JavSP-Retired: sakura` 且无 `X-JavSP-Stub`；`/api/discovery/plugins` 仍 501 stub；匿名访问 crawler-config/javranking schedule → 401 |
+| `TestServePlanServesWiredRoutes`（真实监听回归） | `ServePlan` 起 loopback 监听：10 条 wired 路由 200/410 且无 `X-JavSP-Stub`、stub 路由仍 501+stub、匿名 crawler-config 401、取消 ctx 后优雅退出 |
+| `TestRegisterProviderJoinsRankingReads`（discovery seam） | 注册 provider 后 `Sources()` 追加并去重、`SourcePeriods/ChartURL` 走 provider、`Get` 用 provider 抓取并入缓存、非法周期为 selection error、空结果 `未返回可识别`、provider 失败保留 `SourceError` |
 
 ## 6. 复跑方式
 
@@ -216,7 +259,7 @@ GOOS=linux CGO_ENABLED=0 go build ./...
 go build -o javsp-go . && ./javsp-go -data-dir ./data -web-dir ../javsp_web/web -vendor-dir ../vendor/JavSP
 ```
 
-## 附录 A：仍为 501 stub 的 151 条清单
+## 附录 A：仍为 501 stub 的 127 条清单
 
 ```
 POST /api/ai/chat
@@ -238,24 +281,7 @@ DELETE /api/auto-scrape-schedules/{schedule_id}
 PUT /api/auto-scrape-schedules/{schedule_id}
 POST /api/auto-scrape-schedules/{schedule_id}/run
 DELETE /api/auto-scrape-schedules/{schedule_id}/runs/{run_id}
-GET /api/copy-crawlers
-GET /api/crawler-config
-DELETE /api/crawler-config/built-in/{name}
-POST /api/crawler-config/built-in/{name}/restore
-PUT /api/crawler-config/custom
-DELETE /api/crawler-config/custom/{name}
-GET /api/crawler-config/names
-POST /api/crawler-config/test
-GET /api/crawler-config/{name}
-PUT /api/crawler-config/{name}/version
-GET /api/crawlers
-POST /api/discovery/javranking/refresh
-GET /api/discovery/javranking/schedule
-PUT /api/discovery/javranking/schedule
 GET /api/discovery/plugins
-POST /api/discovery/rankings/verification
-DELETE /api/discovery/rankings/verification/{verification_id}
-GET /api/discovery/rankings/verification/{verification_id}
 GET /api/download-auto-scrape-runs
 GET /api/downloaders
 POST /api/downloaders
@@ -309,13 +335,6 @@ PUT /api/profile/community
 GET /api/qbittorrent/settings
 PUT /api/qbittorrent/settings
 POST /api/qbittorrent/test
-GET /api/sakura/market
-POST /api/sakura/market/install/preflight
-GET /api/sakura/plugins
-POST /api/sakura/plugins/install/confirm
-POST /api/sakura/plugins/install/preflight
-GET /api/sakura/plugins/{plugin_id}
-PUT /api/sakura/plugins/{plugin_id}
 POST /api/scrape-status
 POST /api/tasks
 POST /api/tasks/plan
@@ -372,4 +391,4 @@ POST /api/update/check
 PUT /api/update/settings
 ```
 
-（`WEBSOCKET /api/manual-browser/{session_id}/desktop` 已由 wire 以 `GET` 注册并指向 A4 `DesktopHandler`，因此不在上表。）
+（`WEBSOCKET /api/manual-browser/{session_id}/desktop` 已由 wire 以 `GET` 注册并指向 A4 `DesktopHandler`，因此不在上表；B2 的 24 条已实现/410 路由亦不在上表。）
