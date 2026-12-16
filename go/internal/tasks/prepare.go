@@ -1,0 +1,467 @@
+package tasks
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// PrepareOptions configures PrepareTasks (mirrors tasks._prepare_tasks).
+type PrepareOptions struct {
+	InputDirectory string
+	PresetID       string
+	PresetName     string
+	BatchID        string
+	Source         string
+	ScheduleID     string
+	InputFiles     []string
+	SkipScraped    bool
+	ReviewGuard    bool
+	PlanOnly       bool
+	Concurrency    int
+	Config         map[string]any
+	Media          *MediaIndex
+	Tasks          *TaskStore
+	ManualRecords  map[string]map[string]any
+	OnDecision     func(Decision)
+}
+
+// PrepareResult holds prepared child tasks and per-film decisions.
+type PrepareResult struct {
+	Prepared  []Task
+	Decisions []Decision
+}
+
+func newTaskID() string {
+	buf := make([]byte, 6)
+	if _, err := rand.Read(buf); err == nil {
+		return hex.EncodeToString(buf)
+	}
+	return fmt.Sprintf("%012x", time.Now().UnixNano()&0xffffffffffff)
+}
+
+func taskName(inputPath string) string {
+	info, err := os.Stat(inputPath)
+	if err == nil && !info.IsDir() {
+		return strings.TrimSuffix(filepath.Base(inputPath), filepath.Ext(inputPath))
+	}
+	if err == nil && info.IsDir() {
+		videos := make([]string, 0)
+		filepath.WalkDir(inputPath, func(p string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			if VideoExtensions[strings.ToLower(filepath.Ext(p))] {
+				videos = append(videos, p)
+			}
+			return nil
+		})
+		if len(videos) > 0 {
+			sort.Slice(videos, func(a, b int) bool { return strings.ToLower(videos[a]) < strings.ToLower(videos[b]) })
+			return strings.TrimSuffix(filepath.Base(videos[0]), filepath.Ext(videos[0]))
+		}
+	}
+	ext := strings.ToLower(filepath.Ext(inputPath))
+	if VideoExtensions[ext] {
+		return strings.TrimSuffix(filepath.Base(inputPath), filepath.Ext(inputPath))
+	}
+	if base := filepath.Base(inputPath); base != "" && base != "." {
+		return base
+	}
+	return inputPath
+}
+
+func fileSize(inputPath string) int64 {
+	info, err := os.Stat(inputPath)
+	if err != nil || info.IsDir() {
+		return 0
+	}
+	return info.Size()
+}
+
+func configCopywriting(config map[string]any) map[string]any {
+	if config == nil {
+		return nil
+	}
+	return MapValue(config["copywriting"])
+}
+
+func configTranslatorEngines(config map[string]any) []any {
+	if config == nil {
+		return []any{}
+	}
+	translator := MapValue(config["translator"])
+	if translator == nil {
+		return []any{}
+	}
+	if engines, ok := translator["translation_engines"]; ok && engines != nil {
+		if list, ok := engines.([]any); ok && len(list) > 0 {
+			return list
+		}
+		if list, ok := engines.([]string); ok && len(list) > 0 {
+			out := make([]any, len(list))
+			for i, v := range list {
+				out[i] = v
+			}
+			return out
+		}
+	}
+	if engine := MapValue(translator["engine"]); engine != nil && rawString(engine, "name") != "" {
+		return []any{engine}
+	}
+	return []any{}
+}
+
+func newScrapeTask(paths []string, opts PrepareOptions, concurrency int, recheckNew bool) Task {
+	video := paths[0]
+	fileName := taskName(video)
+	id := newTaskID()
+	batch := opts.BatchID
+	if batch == "" {
+		batch = id
+	}
+	source := opts.Source
+	if source == "" {
+		source = "manual"
+	}
+	var inputFiles any
+	files := make([]any, 0, len(paths))
+	for _, p := range paths {
+		files = append(files, p)
+	}
+	inputFiles = files
+	size := int64(0)
+	for _, p := range paths {
+		size += fileSize(p)
+	}
+	task := Task{
+		"id": id, "name": fileName, "file_name": fileName, "size_bytes": size,
+		"input_directory": video, "input_files": inputFiles,
+		"status": TaskQueued, "created_at": NowISO(), "started_at": nil, "finished_at": nil,
+		"return_code": nil, "error": nil,
+		"batch_id": batch, "task_concurrency": concurrency,
+		"source": source, "schedule_id": nullableString(opts.ScheduleID),
+		"preset_id": opts.PresetID, "preset_name": opts.PresetName,
+		"log_tail": []any{"任务已排队: " + video},
+	}
+	if task["schedule_id"] == "" {
+		task["schedule_id"] = nil
+	}
+	copywriting := configCopywriting(opts.Config)
+	fetch := copywriting != nil && ToBool(copywriting["fetch"])
+	crawlers := CopyCrawlerNames(opts.Config)
+	task["copywriting_enabled"] = fetch && len(crawlers) > 0
+	task["copywriting_translate"] = copywriting != nil && ToBool(copywriting["translate"])
+	task["copy_crawlers"] = interfaceSlice(crawlers)
+	if recheckNew {
+		task["incremental_check"] = true
+	}
+	return task
+}
+
+func nullableString(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
+}
+
+func newCopyTask(paths []string, decision Decision, opts PrepareOptions) Task {
+	video := paths[0]
+	fileName := filepath.Base(video)
+	id := newTaskID()
+	batch := opts.BatchID
+	if batch == "" {
+		batch = id
+	}
+	source := opts.Source
+	if source == "" {
+		source = "manual"
+	}
+	size := int64(0)
+	files := interfaceSlice(paths)
+	for _, p := range paths {
+		size += fileSize(p)
+	}
+	copywriting := configCopywriting(opts.Config)
+	nfoNumber := rawString(map[string]any(decision), "nfo_number")
+	identityValue := rawString(map[string]any(decision), "identity")
+	dvdid := CopyCodeFor(nfoNumber, fileName)
+	if dvdid == "" {
+		dvdid = CopyCodeFor(identityValue, fileName)
+	}
+	task := Task{
+		"id": id, "task_type": "copy", "name": "补简介：" + fileName, "file_name": fileName,
+		"size_bytes": size, "input_directory": video, "input_files": files,
+		"status": TaskQueued, "created_at": NowISO(), "started_at": nil, "finished_at": nil,
+		"error": nil, "batch_id": batch, "task_concurrency": 1,
+		"source": source, "schedule_id": nullableString(opts.ScheduleID),
+		"preset_id": opts.PresetID, "preset_name": opts.PresetName,
+		"copywriting_enabled":   true,
+		"copywriting_translate": copywriting != nil && ToBool(copywriting["translate"]),
+		"copy_crawlers":         interfaceSlice(CopyCrawlerNames(opts.Config)),
+		"translation_engines":   configTranslatorEngines(opts.Config),
+		"network":               valueOrEmptyMap(opts.Config["network"]),
+		"nfo_file":              rawString(map[string]any(decision), "nfo"),
+		"dvdid":                 dvdid, "title": rawString(map[string]any(decision), "nfo_title"),
+		"library_id":     DiscoveryID(video),
+		"preview_gap":    ToBool(decision["preview_missing"]),
+		"preview_reason": rawString(map[string]any(decision), "preview_reason"),
+		"log_tail":       []any{"任务已排队：补抓简介 " + fileName + "：" + CopySourceSummary(opts.Config)},
+	}
+	return task
+}
+
+func newPreviewTask(paths []string, decision Decision, opts PrepareOptions) Task {
+	video := paths[0]
+	fileName := filepath.Base(video)
+	id := newTaskID()
+	batch := opts.BatchID
+	if batch == "" {
+		batch = id
+	}
+	source := opts.Source
+	if source == "" {
+		source = "manual"
+	}
+	size := int64(0)
+	for _, p := range paths {
+		size += fileSize(p)
+	}
+	reason := DecisionReason(decision)
+	if strings.TrimSpace(reason) == "" {
+		reason = "缺少 preview.jpg"
+	}
+	return Task{
+		"id": id, "task_type": "preview", "name": "补预览：" + fileName, "file_name": fileName,
+		"size_bytes": size, "input_directory": video, "input_files": interfaceSlice(paths),
+		"status": TaskQueued, "created_at": NowISO(), "started_at": nil, "finished_at": nil,
+		"error": nil, "batch_id": batch, "task_concurrency": 1,
+		"source": source, "schedule_id": nullableString(opts.ScheduleID),
+		"preset_id": opts.PresetID, "preset_name": opts.PresetName,
+		"incremental_reason": reason, "preview_gap": true,
+		"preview_reason": rawString(map[string]any(decision), "preview_reason"),
+		"log_tail":       []any{"任务已排队：本地生成预览（不联网）：" + reason},
+	}
+}
+
+func newRepairTask(paths []string, decision Decision, opts PrepareOptions) Task {
+	video := paths[0]
+	fileName := filepath.Base(video)
+	id := newTaskID()
+	batch := opts.BatchID
+	if batch == "" {
+		batch = id
+	}
+	source := opts.Source
+	if source == "" {
+		source = "manual"
+	}
+	artwork := MapValue(decision["artwork"])
+	output := map[string]any{
+		"fanart_file": rawString(artwork, "fanart_file"),
+		"poster_file": rawString(artwork, "poster_file"),
+		"save_dir":    filepath.Dir(video),
+	}
+	reason := DecisionReason(decision)
+	extraEnabled := extraFanartsEnabled(opts.Config)
+	task := Task{
+		"id": id, "task_type": "artwork_repair", "name": "补图：" + fileName, "file_name": fileName,
+		"input_directory": video, "input_files": interfaceSlice(paths),
+		"preset_id": opts.PresetID, "preset_name": opts.PresetName,
+		"image_output": output, "batch_id": batch, "task_concurrency": 1,
+		"source": source, "status": TaskQueued, "created_at": NowISO(),
+		"log_tail": []any{reason}, "incremental_reason": reason, "size_bytes": 0,
+		"incremental_config": map[string]any{"summarizer": map[string]any{"extra_fanarts": map[string]any{"enabled": extraEnabled}}},
+		"preview_gap":        ToBool(decision["preview_missing"]),
+		"preview_reason":     rawString(map[string]any(decision), "preview_reason"),
+	}
+	if opts.ScheduleID != "" {
+		task["schedule_id"] = opts.ScheduleID
+	}
+	if ToBool(decision["copy_needed"]) {
+		copyTask := newCopyTask(paths, decision, opts)
+		for _, key := range []string{"nfo_file", "dvdid", "title", "copywriting_enabled", "copywriting_translate", "copy_crawlers", "translation_engines", "network", "library_id", "preset_id", "preset_name"} {
+			task[key] = copyTask[key]
+		}
+		task["copy_gap"] = true
+		logs := ToStrings(task["log_tail"])
+		logs = append(logs, "补图后按预设补抓简介")
+		task["log_tail"] = interfaceSlice(logs)
+	}
+	return task
+}
+
+// PrepareTasks mirrors tasks._prepare_tasks: discovery, multipart grouping,
+// minimum-size filtering, whole-batch review_guard, incremental decisions,
+// copy-plot decisions and child task preparation. plan_only returns decisions
+// without writing indexes/configs/tasks.
+func PrepareTasks(ctx context.Context, opts PrepareOptions) (*PrepareResult, error) {
+	result := &PrepareResult{Prepared: []Task{}, Decisions: []Decision{}}
+	if opts.PresetID == "" {
+		opts.PresetID = "default"
+	}
+	if opts.PresetName == "" {
+		opts.PresetName = opts.PresetID
+	}
+	if opts.Concurrency <= 0 {
+		opts.Concurrency = 1
+	}
+	if opts.Config == nil {
+		opts.Config = map[string]any{}
+	}
+	inputPath := AbsPath(opts.InputDirectory)
+	if InternalMediaPath(inputPath) {
+		return nil, errors.New("整理事务/恢复目录不能作为影片输入，请先恢复对应任务")
+	}
+	for _, p := range opts.InputFiles {
+		if InternalMediaPath(p) {
+			return nil, errors.New("整理事务/恢复目录不能作为影片输入，请先恢复对应任务")
+		}
+	}
+	if opts.InputFiles == nil {
+		if _, err := os.Stat(inputPath); err != nil {
+			return nil, errors.New("输入路径不存在")
+		}
+	}
+	minimumSize, err := MinSizeBytes(opts.Config)
+	if err != nil {
+		return nil, err
+	}
+	// Discover with threshold 0 so a short final part stays attached to a
+	// group whose other part passes the minimum size.
+	videos, err := DiscoverVideos(inputPath, opts.InputFiles, 0)
+	if err != nil {
+		return nil, err
+	}
+	if len(videos) == 0 {
+		return nil, &NoScrapeTasksError{Message: "输入目录中未找到符合预设最小匹配文件大小的影片文件"}
+	}
+	groups, ambiguous := GroupVideos(videos)
+	if !opts.SkipScraped && len(ambiguous) > 0 {
+		return nil, errors.New(DecisionReason(ambiguous[0]))
+	}
+	eligible := make([][]string, 0, len(groups))
+	for _, group := range groups {
+		for _, p := range group {
+			if PassesMinimumSize(p, minimumSize, opts.Config) {
+				eligible = append(eligible, group)
+				break
+			}
+		}
+	}
+	groups = eligible
+	if opts.SkipScraped {
+		result.Decisions = append(result.Decisions, ambiguous...)
+		for _, decision := range ambiguous {
+			if opts.OnDecision != nil {
+				opts.OnDecision(decision)
+			}
+		}
+	}
+	if len(groups) == 0 {
+		if opts.PlanOnly {
+			if len(result.Decisions) > 0 {
+				return result, nil
+			}
+			return result, &NoScrapeTasksError{Message: "输入目录中未找到符合预设最小匹配文件大小的影片文件"}
+		}
+		if opts.SkipScraped && len(ambiguous) > 0 {
+			return nil, &AllScrapedError{Message: fmt.Sprintf("智能检查完成，%d 组影片的分 P / 同番号副本有歧义，未自动处理，请查看原因。", len(ambiguous))}
+		}
+		return nil, &NoScrapeTasksError{Message: "输入目录中未找到符合预设最小匹配文件大小的影片文件"}
+	}
+
+	var inspector *Inspector
+	needsInspector := opts.SkipScraped || opts.ReviewGuard
+	if needsInspector {
+		discovered := map[string]map[string]any{}
+		if opts.Tasks != nil {
+			ids := make([]string, 0, len(groups))
+			for _, group := range groups {
+				ids = append(ids, DiscoveryID(group[0]))
+			}
+			if loaded, err := opts.Tasks.CatalogArtworkRecords(ctx, ids); err == nil {
+				discovered = loaded
+			}
+		}
+		inspector = NewInspector(InspectorConfig{
+			Config: opts.Config, ExcludeActive: true, Media: opts.Media, Tasks: opts.Tasks,
+			Discovered: discovered, BatchIndex: !opts.PlanOnly, BatchValidations: !opts.PlanOnly,
+		})
+	}
+	if opts.ReviewGuard && !opts.SkipScraped {
+		if err := inspector.GuardGroups(ctx, groups); err != nil {
+			return nil, err
+		}
+	}
+	for _, paths := range groups {
+		if !opts.SkipScraped {
+			// Forced rescans bypass incremental classification but keep the
+			// pre-check above; every group becomes a scrape task.
+			if opts.PlanOnly {
+				continue
+			}
+			task := newScrapeTask(paths, opts, opts.Concurrency, false)
+			result.Prepared = append(result.Prepared, task)
+			continue
+		}
+		decision, err := inspector.ClassifyGroup(ctx, paths, !opts.PlanOnly, !opts.PlanOnly)
+		if err != nil {
+			return nil, err
+		}
+		decision = CopyPlotDecision(decision, opts.Config, opts.ManualRecords)
+		result.Decisions = append(result.Decisions, decision)
+		if opts.OnDecision != nil {
+			opts.OnDecision(decision)
+		}
+		if opts.PlanOnly {
+			continue
+		}
+		state := DecisionState(decision)
+		switch state {
+		case "new":
+			result.Prepared = append(result.Prepared, newScrapeTask(paths, opts, opts.Concurrency, true))
+		case "copy":
+			result.Prepared = append(result.Prepared, newCopyTask(paths, decision, opts))
+		case "repair":
+			result.Prepared = append(result.Prepared, newRepairTask(paths, decision, opts))
+		case "preview":
+			result.Prepared = append(result.Prepared, newPreviewTask(paths, decision, opts))
+		}
+	}
+	if inspector != nil && !opts.PlanOnly {
+		_, _ = inspector.FlushIndex(ctx)
+		_, _ = inspector.FlushValidations(ctx)
+	}
+	if opts.PlanOnly {
+		return result, nil
+	}
+	if len(result.Prepared) == 0 && len(result.Decisions) > 0 {
+		counts := map[string]int{}
+		order := make([]string, 0)
+		for _, decision := range result.Decisions {
+			label := DecisionLabel(decision)
+			if label == "" {
+				label = DecisionState(decision)
+			}
+			if _, exists := counts[label]; !exists {
+				order = append(order, label)
+			}
+			counts[label]++
+		}
+		parts := make([]string, 0, len(order))
+		for _, label := range order {
+			parts = append(parts, fmt.Sprintf("%s %d", label, counts[label]))
+		}
+		return nil, &AllScrapedError{Message: "智能检查完成，没有需要自动处理的影片：" + strings.Join(parts, "，") + "。待检查项请查看原因；不会自动覆盖。"}
+	}
+	return result, nil
+}

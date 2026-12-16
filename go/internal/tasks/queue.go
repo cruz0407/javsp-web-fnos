@@ -1,0 +1,992 @@
+package tasks
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"javsp-go/internal/contracts"
+)
+
+// Store is the persistence surface the queue needs. TaskStore implements it.
+type Store interface {
+	Upsert(ctx context.Context, task Task) error
+	UpsertMany(ctx context.Context, tasks []Task) error
+	Record(ctx context.Context, id string, logs bool) (Task, error)
+	Load(ctx context.Context, ids []string, logs bool) ([]Task, error)
+	Recoverable(ctx context.Context) ([]Task, error)
+	Delete(ctx context.Context, id string) (bool, error)
+	StoreKey() string
+}
+
+// TaskHandler runs a non-scrape task type (copy/preview/scan/gap/artwork_repair).
+type TaskHandler func(ctx context.Context, m *Manager, task Task) error
+
+// ManagerConfig configures a Manager. Zero values mirror the Python defaults.
+type ManagerConfig struct {
+	Store      Store
+	DataDir    string
+	VendorDir  string
+	PythonPath string
+	Workers    int
+
+	// CommandBuilder overrides command construction (tests / bundled sidecars).
+	CommandBuilder func(task Task) (string, []string, error)
+	// EnvBuilder adds/overrides environment variables for the sidecar process.
+	EnvBuilder func(task Task) (map[string]string, error)
+	// Classifier is used for incremental_check tasks before spawning Python.
+	Classifier func(task Task) (Decision, error)
+	// OnEvent receives parsed JAVSP_PROGRESS events.
+	OnEvent func(task Task, event contracts.IPCEvent)
+	// OnEnqueue observes accepted queue entries (mirrors _enqueue_task patching).
+	OnEnqueue func(task Task)
+	// OnFinish runs after the task is persisted in a terminal state.
+	OnFinish func(task Task)
+	// Handlers register non-scrape task_type handlers.
+	Handlers map[string]TaskHandler
+
+	PersistInterval time.Duration
+	CancelGrace     time.Duration
+	Now             func() time.Time
+	// DisableWorkerStart prevents lazy goroutine creation (queue tests).
+	DisableWorkerStart bool
+}
+
+// Manager owns the fixed worker pool, per-batch concurrency limiter, lazy start,
+// process table, cancellation markers and restart recovery (plan §7.2).
+type Manager struct {
+	cfg ManagerConfig
+
+	mu             sync.Mutex
+	cond           *sync.Cond
+	stopping       bool
+	workersStarted bool
+	workerCount    int
+	pending        []Task
+	workerBatches  map[string]int
+	processes      map[string]*os.Process
+	logs           map[string][]string
+	cancelled      map[string]bool
+	deleted        map[string]bool
+	handlers       map[string]TaskHandler
+	wg             sync.WaitGroup
+}
+
+// recoveredOnce mirrors tasks._recovered_once scoped by (TASKS_DB path, task id).
+var recoveredOnce sync.Map
+
+// NewManager builds a task manager. It does not start worker goroutines; they
+// start lazily on the first Enqueue.
+func NewManager(cfg ManagerConfig) (*Manager, error) {
+	if cfg.Store == nil {
+		return nil, errors.New("tasks: Store is required")
+	}
+	if cfg.Workers <= 0 {
+		cfg.Workers = WorkersFromEnv()
+	}
+	cfg.Workers = ClampInt(cfg.Workers, MinWorkers, MaxWorkers)
+	if cfg.PersistInterval <= 0 {
+		cfg.PersistInterval = 500 * time.Millisecond
+	}
+	if cfg.CancelGrace <= 0 {
+		cfg.CancelGrace = 5 * time.Second
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	if strings.TrimSpace(cfg.DataDir) == "" {
+		cfg.DataDir = "data"
+	}
+	if strings.TrimSpace(cfg.PythonPath) == "" {
+		cfg.PythonPath = os.Getenv("JAVSP_PYTHON")
+		if cfg.PythonPath == "" {
+			cfg.PythonPath = "python"
+		}
+	}
+	m := &Manager{
+		cfg:           cfg,
+		workerBatches: map[string]int{},
+		processes:     map[string]*os.Process{},
+		logs:          map[string][]string{},
+		cancelled:     map[string]bool{},
+		deleted:       map[string]bool{},
+		handlers:      map[string]TaskHandler{},
+	}
+	m.cond = sync.NewCond(&m.mu)
+	for name, handler := range cfg.Handlers {
+		if handler != nil {
+			m.handlers[name] = handler
+		}
+	}
+	return m, nil
+}
+
+// RegisterHandler registers a non-scrape task handler.
+func (m *Manager) RegisterHandler(taskType string, handler TaskHandler) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if handler == nil {
+		delete(m.handlers, taskType)
+		return
+	}
+	m.handlers[taskType] = handler
+}
+
+// Workers returns the configured global worker limit.
+func (m *Manager) Workers() int { return m.cfg.Workers }
+
+// StartedWorkers returns how many worker goroutines were lazily started.
+func (m *Manager) StartedWorkers() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.workerCount
+}
+
+func (m *Manager) now() time.Time { return m.cfg.Now() }
+func (m *Manager) nowISO() string { return FormatISO(m.now()) }
+
+// takePendingLocked mirrors tasks._take_pending_task.
+func (m *Manager) takePendingLocked() (Task, string, bool) {
+	for index, task := range m.pending {
+		batch := task.String("batch_id")
+		if batch == "" {
+			batch = task.ID()
+		}
+		limit := 1
+		if raw, ok := task.Int("task_concurrency"); ok && raw > 0 {
+			limit = ClampInt(raw, 1, MaxWorkers)
+		}
+		if m.workerBatches[batch] < limit {
+			m.pending = append(m.pending[:index], m.pending[index+1:]...)
+			m.workerBatches[batch]++
+			return task, batch, true
+		}
+	}
+	return nil, "", false
+}
+
+// TakePending removes the next eligible pending task (test seam).
+func (m *Manager) TakePending() (Task, string, bool) {
+	m.cond.L.Lock()
+	defer m.cond.L.Unlock()
+	return m.takePendingLocked()
+}
+
+// PendingCount returns the queue length.
+func (m *Manager) PendingCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.pending)
+}
+
+// Enqueue appends a task and lazily starts the fixed worker pool.
+func (m *Manager) Enqueue(task Task) {
+	m.cond.L.Lock()
+	m.pending = append(m.pending, task)
+	if !m.workersStarted && !m.cfg.DisableWorkerStart {
+		m.workersStarted = true
+		for index := 0; index < m.cfg.Workers; index++ {
+			m.workerCount++
+			m.wg.Add(1)
+			go m.taskWorker(index)
+		}
+	}
+	m.cond.Broadcast()
+	m.cond.L.Unlock()
+	if m.cfg.OnEnqueue != nil {
+		m.cfg.OnEnqueue(task)
+	}
+}
+
+func (m *Manager) logAppendLocked(id, line string) {
+	if id == "" || line == "" {
+		return
+	}
+	m.logs[id] = AppendLogLine(m.logs[id], line)
+}
+
+func (m *Manager) logsSnapshot(id string) []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.logs[id]...)
+}
+
+func (m *Manager) setProcess(id string, p *os.Process) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if p == nil {
+		delete(m.processes, id)
+	} else {
+		m.processes[id] = p
+	}
+}
+
+func (m *Manager) getProcess(id string) *os.Process {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.processes[id]
+}
+
+// Logs returns a snapshot of the live log ring for task id.
+func (m *Manager) Logs(id string) []string { return m.logsSnapshot(id) }
+
+func (m *Manager) taskWorker(index int) {
+	defer m.wg.Done()
+	for {
+		m.cond.L.Lock()
+		selected, batch, ok := m.takePendingLocked()
+		for !ok {
+			if m.stopping {
+				m.cond.L.Unlock()
+				return
+			}
+			m.cond.Wait()
+			selected, batch, ok = m.takePendingLocked()
+		}
+		m.cond.L.Unlock()
+
+		func() {
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					// Python catches Exception (not BaseException) and marks failed.
+					selected["status"] = TaskFailed
+					selected["error"] = fmt.Sprint(recovered)
+					selected["finished_at"] = m.nowISO()
+					_ = m.persistTask(context.Background(), selected)
+				}
+				m.mu.Lock()
+				delete(m.logs, selected.ID())
+				m.workerBatches[batch]--
+				if m.workerBatches[batch] == 0 {
+					delete(m.workerBatches, batch)
+				}
+				m.cond.Broadcast()
+				m.mu.Unlock()
+			}()
+			if err := m.RunTask(context.Background(), selected); err != nil {
+				selected["status"] = TaskFailed
+				selected["error"] = err.Error()
+				selected["finished_at"] = m.nowISO()
+				_ = m.persistTask(context.Background(), selected)
+			}
+		}()
+	}
+}
+
+func (m *Manager) persistTask(ctx context.Context, task Task) error {
+	task["updated_at"] = m.nowISO()
+	return m.cfg.Store.Upsert(ctx, task)
+}
+
+// Wait blocks until the pending queue and all batch reservations are empty.
+func (m *Manager) Wait() {
+	m.cond.L.Lock()
+	defer m.cond.L.Unlock()
+	for len(m.pending) > 0 || m.batchReservationsLocked() > 0 {
+		m.cond.Wait()
+	}
+}
+
+func (m *Manager) batchReservationsLocked() int {
+	total := 0
+	for _, count := range m.workerBatches {
+		total += count
+	}
+	return total
+}
+
+// Close stops the worker goroutines after idle.
+func (m *Manager) Close() {
+	m.cond.L.Lock()
+	m.stopping = true
+	m.cond.Broadcast()
+	m.cond.L.Unlock()
+	m.wg.Wait()
+}
+
+// Cancel mirrors tasks.cancel_task: mark cancelled, terminate the process and
+// persist the cancelled state. A second goroutine kills it after CancelGrace.
+func (m *Manager) Cancel(ctx context.Context, taskID string) (bool, error) {
+	m.cond.L.Lock()
+	defer m.cond.L.Unlock()
+	task, err := m.cfg.Store.Record(ctx, taskID, true)
+	if err != nil {
+		return false, err
+	}
+	if task == nil {
+		return false, nil
+	}
+	status := task.Status()
+	if status != TaskQueued && status != TaskPending && status != TaskRunning {
+		return false, nil
+	}
+	m.cancelled[taskID] = true
+	if _, ok := m.logs[taskID]; !ok {
+		m.logs[taskID] = append([]string(nil), task.Strings("log_tail")...)
+	}
+	logs := m.logs[taskID]
+	if len(logs) == 0 || logs[len(logs)-1] != "任务已停止" {
+		logs = append(logs, "任务已停止")
+	}
+	m.logs[taskID] = logs
+	if process := m.processes[taskID]; process != nil {
+		_ = terminateProcess(process)
+		grace := m.cfg.CancelGrace
+		go func(id string, p *os.Process) {
+			timer := time.NewTimer(grace)
+			defer timer.Stop()
+			<-timer.C
+			m.mu.Lock()
+			current := m.processes[id]
+			m.mu.Unlock()
+			if current == p && processAlive(p) {
+				_ = p.Kill()
+			}
+		}(taskID, process)
+	}
+	task["status"] = TaskCancelled
+	task["finished_at"] = m.nowISO()
+	task["error"] = nil
+	if task.String("task_type") == "gap" {
+		if plan, ok := task["gap_plan"].(map[string]any); ok {
+			plan["phase"] = "done"
+			plan["message"] = "已取消，未创建修复子任务"
+		}
+	}
+	cleaned := CleanLogLines(m.logs[taskID])
+	task["log_tail"] = TailLogs(cleaned, MaxLogLines)
+	if err := m.persistTask(ctx, task); err != nil {
+		return true, err
+	}
+	m.cond.Broadcast()
+	return true, nil
+}
+
+// defaultCommand builds [python, -m, javsp, -c, config_path].
+func (m *Manager) defaultCommand(task Task) (string, []string, error) {
+	if m.cfg.CommandBuilder != nil {
+		return m.cfg.CommandBuilder(task)
+	}
+	configPath := task.String("config_path")
+	if configPath == "" {
+		return "", nil, errors.New("任务缺少 config_path")
+	}
+	return m.cfg.PythonPath, []string{"-m", "javsp", "-c", configPath}, nil
+}
+
+// defaultEnv builds the frozen sidecar environment (task env subset from
+// inventory §5.2) plus an integration EnvBuilder hook.
+func (m *Manager) buildEnv(task Task) ([]string, error) {
+	env := map[string]string{}
+	for _, entry := range os.Environ() {
+		if idx := strings.Index(entry, "="); idx >= 0 {
+			env[entry[:idx]] = entry[idx+1:]
+		}
+	}
+	dataDirAbs := AbsPath(m.cfg.DataDir)
+	customCrawlers := filepath.Join(dataDirAbs, DirCrawlers)
+	vendorAbs := AbsPath(m.cfg.VendorDir)
+	pythonPath := []string{customCrawlers, vendorAbs, filepath.Dir(vendorAbs)}
+	if existing := env["PYTHONPATH"]; existing != "" {
+		pythonPath = append(pythonPath, existing)
+	}
+	env["PYTHONPATH"] = strings.Join(pythonPath, string(os.PathListSeparator))
+	env["JAVSP_WEB_DATA_DIR"] = dataDirAbs
+	env["JAVSP_WEB_CUSTOM_CRAWLERS_DIR"] = AbsPath(customCrawlers)
+	disabled := []string{}
+	store := NewDataStore(dataDirAbs)
+	if raw := asRawMap(store.ReadJSONFallback(FileCrawlerSettings, map[string]any{})); raw != nil {
+		disabled = ToStrings(raw["disabled_built_ins"])
+	}
+	sort.Strings(disabled)
+	disabledJSON, _ := DumpJSON(disabled)
+	env["JAVSP_WEB_DISABLED_BUILT_INS"] = disabledJSON
+	env["JAVSP_WEB_SOURCE_CHOICES"] = "{}"
+	env["JAVSP_PROGRESS"] = "1"
+	env["JAVSP_WEB_SKIP_SOURCES"] = "[]"
+	env["JAVSP_WEB_SKIP_REASONS"] = "{}"
+	env["JAVSP_WEB_SKIP_FILE"] = filepath.Join(dataDirAbs, FileChannelHealthSkip)
+	if backfill, ok := task["backfill"]; ok && backfill != nil {
+		if encoded, err := DumpJSON(backfill); err == nil {
+			env["JAVSP_BACKFILL"] = encoded
+		}
+	}
+	logsDir := filepath.Join(dataDirAbs, DirTaskLogs)
+	if err := os.MkdirAll(logsDir, 0o755); err != nil {
+		return nil, err
+	}
+	env["JAVSP_DIAGNOSTIC_LOG"] = filepath.Join(logsDir, task.ID()+".log")
+	if m.cfg.EnvBuilder != nil {
+		extra, err := m.cfg.EnvBuilder(task)
+		if err != nil {
+			return nil, err
+		}
+		for k, v := range extra {
+			env[k] = v
+		}
+	}
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, k+"="+env[k])
+	}
+	return out, nil
+}
+
+// RunTask mirrors tasks._run_task for the scrape path (plus handler dispatch and
+// incremental_check preflight).
+func (m *Manager) RunTask(ctx context.Context, task Task) error {
+	taskID := task.ID()
+	if taskType := task.String("task_type"); taskType != "" && taskType != "scrape" {
+		if handler := m.getHandler(taskType); handler != nil {
+			return handler(ctx, m, task)
+		}
+		if taskType == "copy" || taskType == "preview" || taskType == "scan" || taskType == "gap" || taskType == "artwork_repair" {
+			return m.failTask(ctx, task, fmt.Sprintf("任务类型未注册处理器: %s", taskType), true)
+		}
+	}
+
+	if task.Bool("incremental_check") && m.cfg.Classifier != nil {
+		decision, err := m.cfg.Classifier(task)
+		if err != nil {
+			return m.failTask(ctx, task, err.Error(), true)
+		}
+		if DecisionState(decision) != "new" {
+			m.mu.Lock()
+			if m.deleted[taskID] {
+				delete(m.deleted, taskID)
+				m.mu.Unlock()
+				return nil
+			}
+			status := TaskSucceeded
+			if m.cancelled[taskID] {
+				status = TaskCancelled
+			}
+			task["status"] = status
+			task["finished_at"] = m.nowISO()
+			task["error"] = nil
+			logs := task.Strings("log_tail")
+			logs = append(logs, "执行前重新检查，未启动刮削："+DecisionReason(decision))
+			task["log_tail"] = logs
+			task["incremental_outcome"] = DecisionState(decision)
+			task["incremental_reason"] = DecisionReason(decision)
+			pErr := m.persistTask(ctx, task)
+			delete(m.cancelled, taskID)
+			m.mu.Unlock()
+			return pErr
+		}
+	}
+
+	m.mu.Lock()
+	if m.deleted[taskID] {
+		delete(m.deleted, taskID)
+		m.mu.Unlock()
+		return nil
+	}
+	if m.cancelled[taskID] {
+		delete(m.cancelled, taskID)
+		m.mu.Unlock()
+		return nil
+	}
+	m.mu.Unlock()
+
+	task["status"] = TaskRunning
+	task["started_at"] = m.nowISO()
+	if err := m.persistTask(ctx, task); err != nil {
+		return err
+	}
+
+	command, args, err := m.defaultCommand(task)
+	if err != nil {
+		return m.failTask(ctx, task, "启动失败: "+err.Error(), false)
+	}
+	env, err := m.buildEnv(task)
+	if err != nil {
+		return m.failTask(ctx, task, "启动失败: "+err.Error(), false)
+	}
+	cmd := exec.Command(command, args...)
+	cmd.Dir = AbsPath(m.cfg.VendorDir)
+	cmd.Env = env
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		return m.failTask(ctx, task, "启动失败: "+err.Error(), false)
+	}
+	cmd.Stdout = writer
+	cmd.Stderr = writer
+
+	m.mu.Lock()
+	if m.cancelled[taskID] {
+		m.mu.Unlock()
+		_ = reader.Close()
+		_ = writer.Close()
+		return nil
+	}
+	if err := cmd.Start(); err != nil {
+		m.mu.Unlock()
+		_ = reader.Close()
+		_ = writer.Close()
+		return m.failTask(ctx, task, "启动失败: "+err.Error(), false)
+	}
+	m.processes[taskID] = cmd.Process
+	m.mu.Unlock()
+	_ = writer.Close()
+
+	lastPersist := m.now()
+	readErr := m.consumeOutput(ctx, task, reader, &lastPersist)
+	_ = reader.Close()
+	waitErr := cmd.Wait()
+	_ = waitErr
+	code := 0
+	if cmd.ProcessState != nil {
+		code = cmd.ProcessState.ExitCode()
+	}
+	task["return_code"] = code
+
+	m.mu.Lock()
+	cancelled := m.cancelled[taskID] || task.Status() == TaskCancelled
+	m.mu.Unlock()
+
+	runErr := readErr
+	if runErr == nil {
+		if cancelled {
+			task["status"] = TaskCancelled
+			task["error"] = nil
+			m.mu.Lock()
+			m.logAppendLocked(taskID, "任务已停止")
+			m.mu.Unlock()
+		} else if code == 0 {
+			task["status"] = TaskSucceeded
+			m.mu.Lock()
+			m.logAppendLocked(taskID, "JavSP 执行完成")
+			m.mu.Unlock()
+		} else {
+			task["status"] = TaskFailed
+			logs := m.logsSnapshot(taskID)
+			noResult := false
+			for _, line := range logs {
+				if strings.Contains(line, "个抓取器均未获取到影片信息") {
+					noResult = true
+					break
+				}
+			}
+			reason := ProcessFailureReason(logs)
+			var message string
+			switch {
+			case noResult:
+				message = "抓取器均未获取到影片信息"
+			case reason != "":
+				message = reason
+			default:
+				message = fmt.Sprintf("JavSP 执行失败（退出码: %d）", code)
+			}
+			task["error"] = message
+			m.mu.Lock()
+			m.logAppendLocked(taskID, message)
+			m.mu.Unlock()
+		}
+	} else {
+		if process := m.getProcess(taskID); process != nil {
+			_ = terminateProcess(process)
+			go func(p *os.Process) {
+				timer := time.NewTimer(5 * time.Second)
+				defer timer.Stop()
+				<-timer.C
+				_ = p.Kill()
+			}(process)
+		}
+		task["status"] = TaskFailed
+		task["error"] = runErr.Error()
+		m.mu.Lock()
+		m.logAppendLocked(taskID, "启动失败: "+runErr.Error())
+		m.mu.Unlock()
+	}
+
+	m.mu.Lock()
+	logs := append([]string(nil), m.logs[taskID]...)
+	delete(m.processes, taskID)
+	delete(m.cancelled, taskID)
+	m.mu.Unlock()
+
+	task["finished_at"] = m.nowISO()
+	cleaned := CleanLogLines(logs)
+	task["log_tail"] = TailLogs(cleaned, MaxLogLines)
+	delete(task, "live_artwork")
+	task["progress"] = TaskProgress(task, task.Strings("log_tail"))
+
+	if m.cfg.OnFinish != nil {
+		m.cfg.OnFinish(task)
+	}
+	persistErr := m.persistTask(ctx, task)
+	m.mu.Lock()
+	delete(m.logs, taskID)
+	m.mu.Unlock()
+	if persistErr != nil {
+		return persistErr
+	}
+	return nil
+}
+
+func (m *Manager) getHandler(taskType string) TaskHandler {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.handlers[taskType]
+}
+
+// failTask sets a failed status, appends a log line and persists.
+func (m *Manager) failTask(ctx context.Context, task Task, message string, appendLog bool) error {
+	task["status"] = TaskFailed
+	task["error"] = message
+	task["finished_at"] = m.nowISO()
+	if appendLog {
+		logs := append([]string(nil), task.Strings("log_tail")...)
+		logs = append(logs, message)
+		task["log_tail"] = TailLogs(CleanLogLines(logs), MaxLogLines)
+	}
+	return m.persistTask(ctx, task)
+}
+
+func (m *Manager) consumeOutput(ctx context.Context, task Task, reader io.Reader, lastPersist *time.Time) error {
+	taskID := task.ID()
+	buf := bufio.NewReaderSize(reader, 64*1024)
+	for {
+		raw, readErr := buf.ReadBytes('\n')
+		if len(raw) > 0 {
+			line := FoldLine(raw)
+			if line != "" {
+				m.mu.Lock()
+				m.logAppendLocked(taskID, line)
+				m.mu.Unlock()
+				changed := false
+				if event, ok := ParseProgressMarker(line); ok {
+					changed = applyTaskEvent(task, event)
+					if m.cfg.OnEvent != nil {
+						m.cfg.OnEvent(task, event)
+					}
+				}
+				now := m.now()
+				if changed || now.Sub(*lastPersist) >= m.cfg.PersistInterval {
+					m.mu.Lock()
+					logs := append([]string(nil), m.logs[taskID]...)
+					m.mu.Unlock()
+					task["log_tail"] = append([]string(nil), logs...)
+					task["progress"] = TaskProgress(task, logs)
+					if err := m.persistTask(ctx, task); err != nil {
+						return err
+					}
+					*lastPersist = now
+				}
+			}
+		}
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				return nil
+			}
+			return readErr
+		}
+	}
+}
+
+// applyTaskEvent mirrors _capture_task_artwork_event for the fields the task
+// summary/storage cares about. Returns true when the event changed task state.
+func applyTaskEvent(task Task, event contracts.IPCEvent) bool {
+	stage := event.Stage
+	payload := event.Raw
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	status := eventString(event, "status")
+	switch stage {
+	case "image_retry":
+		if status == "running" {
+			task["fanart_attempt"] = map[string]any{"total": payload["total"], "done": 0}
+			return true
+		}
+	case "images":
+		kind := eventString(event, "kind")
+		if kind == "fanart" {
+			attempt, _ := task["fanart_attempt"].(map[string]any)
+			if attempt == nil {
+				attempt = map[string]any{}
+				task["fanart_attempt"] = attempt
+			}
+			attempt["total"] = payload["total"]
+			attempt["done"] = payload["done"]
+			recordFanartResult(attempt, payload)
+			if status != "completed" || eventString(event, "path") == "" {
+				return status == "completed" || status == "duplicate" || status == "failed"
+			}
+		}
+		if status == "completed" && eventString(event, "path") != "" && (kind == "cover" || kind == "fanart") {
+			artwork, _ := task["live_artwork"].(map[string]any)
+			if artwork == nil {
+				artwork = map[string]any{}
+				task["live_artwork"] = artwork
+			}
+			if kind == "cover" {
+				artwork["cover"] = []any{eventString(event, "path")}
+			} else {
+				existing := ToStrings(artwork["fanart"])
+				existing = append(existing, eventString(event, "path"))
+				artwork["fanart"] = interfaceSlice(existing)
+			}
+			return true
+		}
+	case "images_rollback":
+		if attempt, ok := task["fanart_attempt"].(map[string]any); ok {
+			attempt["done"] = 0
+			rollbackFanartResults(attempt)
+		}
+		delete(task, "live_artwork")
+		return true
+	case "movie":
+		if status == "failed" && task.Has("live_artwork") {
+			if attempt, ok := task["fanart_attempt"].(map[string]any); ok {
+				attempt["done"] = 0
+				rollbackFanartResults(attempt)
+			}
+			delete(task, "live_artwork")
+			return true
+		}
+		if status == "running" || status == "completed" || status == "failed" {
+			if task.Has("live_artwork") {
+				delete(task, "live_artwork")
+				return true
+			}
+		}
+	case "image_sources":
+		previous, _ := task["image_sources"].(map[string]any)
+		next := map[string]any{
+			"cover_urls":   interfaceSlice(filterNonEmpty(StringSliceValue(payload["cover_urls"]))),
+			"preview_pics": interfaceSlice(filterNonEmpty(StringSliceValue(payload["preview_pics"]))),
+		}
+		if groups := imageSourceGroups(payload["preview_pic_groups"]); len(groups) > 0 {
+			next["preview_pic_groups"] = groups
+		}
+		if source, ok := payload["fanart_source"].(map[string]any); ok {
+			next["fanart_source"] = DeepCopyValue(source)
+		} else if previous != nil {
+			if source, ok := previous["fanart_source"].(map[string]any); ok {
+				next["fanart_source"] = DeepCopyValue(source)
+			}
+		}
+		task["image_sources"] = next
+		return true
+	case "output":
+		output := map[string]any{}
+		for _, key := range []string{"save_dir", "fanart_file", "poster_file"} {
+			output[key] = eventString(event, key)
+		}
+		task["image_output"] = output
+		if ToBool(payload["live_images"]) {
+			task["live_artwork"] = map[string]any{"cover": []any{}, "fanart": []any{}}
+		}
+		return true
+	case "file_organizer":
+		task["file_organizer"] = map[string]any{
+			"original_files":     interfaceSlice(filterNonEmpty(StringSliceValue(payload["original_files"]))),
+			"organized_files":    interfaceSlice(filterNonEmpty(StringSliceValue(payload["organized_files"]))),
+			"generated_files":    interfaceSlice(filterNonEmpty(StringSliceValue(payload["generated_files"]))),
+			"preexisting_output": ToBool(payload["preexisting_output"]),
+			"replaced_existing":  ToBool(payload["replaced_existing"]),
+		}
+		return true
+	}
+	return false
+}
+
+func interfaceSlice(values []string) []any {
+	out := make([]any, len(values))
+	for i, v := range values {
+		out[i] = v
+	}
+	return out
+}
+
+func filterNonEmpty(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		if v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func imageSourceGroups(value any) []any {
+	list, ok := value.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]any, 0)
+	for _, entry := range list {
+		group, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		urls := filterNonEmpty(StringSliceValue(group["urls"]))
+		if len(urls) == 0 {
+			continue
+		}
+		out = append(out, map[string]any{"source": rawString(group, "source"), "urls": interfaceSlice(urls)})
+	}
+	return out
+}
+
+func recordFanartResult(images map[string]any, event map[string]any) {
+	status := rawString(event, "status")
+	current := rawString(event, "current")
+	if current == "" || (status != "downloading" && status != "completed" && status != "duplicate" && status != "failed") {
+		return
+	}
+	results, _ := images["fanart_results"].(map[string]any)
+	if results == nil {
+		results = map[string]any{}
+		images["fanart_results"] = results
+	}
+	result := map[string]any{"status": status}
+	if status == "failed" {
+		errText := rawString(event, "error")
+		if errText == "" {
+			errText = "图片下载失败"
+		}
+		result["error"] = errText
+	}
+	results[current] = result
+}
+
+func rollbackFanartResults(attempt map[string]any) {
+	results, _ := attempt["fanart_results"].(map[string]any)
+	for _, value := range results {
+		if result, ok := value.(map[string]any); ok && rawString(result, "status") == "completed" {
+			result["status"] = "rolled_back"
+		}
+	}
+}
+
+// RecoverInterruptedTasks mirrors tasks.recover_interrupted_tasks. Recovery is
+// idempotent per process and per tasks.db path via recoveredOnce.
+func (m *Manager) RecoverInterruptedTasks(ctx context.Context) (int, error) {
+	m.cond.L.Lock()
+	tasks, err := m.cfg.Store.Recoverable(ctx)
+	if err != nil {
+		m.cond.L.Unlock()
+		return 0, err
+	}
+	changed := 0
+	toResume := make([]Task, 0)
+	storeKey := m.cfg.Store.StoreKey()
+	for _, task := range tasks {
+		taskID := task.ID()
+		status := task.Status()
+		imageRetry := task.Bool("image_retry_running")
+		googleRunning := task.Bool("google_cover_search_running")
+		if status != TaskQueued && status != TaskPending && status != TaskRunning && !imageRetry && !googleRunning {
+			continue
+		}
+		// m.cond.L is &m.mu; the whole recovery pass holds it.
+		localStart := changed
+		logs := append([]string(nil), m.logs[taskID]...)
+		if len(logs) == 0 {
+			logs = append([]string(nil), task.Strings("log_tail")...)
+		}
+		if imageRetry {
+			task["image_retry_running"] = false
+			logs = append(logs, "服务重启，图片下载已中止，可重新下载")
+			changed++
+		}
+		if status == TaskQueued || status == TaskPending || status == TaskRunning {
+			wasRunning := status == TaskRunning
+			recoveryKey := storeKey + "\x00" + taskID
+			if taskID != "" {
+				if _, seen := recoveredOnce.Load(recoveryKey); seen {
+					// Still persist this task's earlier flag changes if any.
+					if changed > localStart {
+						task["log_tail"] = TailLogs(CleanLogLines(logs), MaxLogLines)
+					}
+					continue
+				}
+			}
+			recoveryCount := 0
+			if value, ok := task.Int("recovery_count"); ok && value > 0 {
+				recoveryCount = value
+			}
+			task["status"] = TaskQueued
+			task["started_at"] = nil
+			task["finished_at"] = nil
+			task["return_code"] = nil
+			task["error"] = nil
+			task["recovery_count"] = recoveryCount + 1
+			task["recovered_at"] = m.nowISO()
+			if taskID != "" {
+				recoveredOnce.Store(recoveryKey, struct{}{})
+			}
+			if wasRunning {
+				logs = append(logs, "服务重启，正在重新排队并恢复刮削任务")
+			} else {
+				logs = append(logs, "服务重启，已恢复排队中的刮削任务")
+			}
+			toResume = append(toResume, task)
+			changed++
+		}
+		if googleRunning {
+			task["google_cover_search_running"] = false
+			task["google_cover_search_status"] = "failed"
+			task["google_cover_search_error"] = "服务重启后搜索已中止，请重试"
+			logs = append(logs, "爬虫封面搜索已因服务重启中止，请重试")
+			changed++
+		}
+		task["log_tail"] = TailLogs(CleanLogLines(logs), MaxLogLines)
+		m.logs[taskID] = append([]string(nil), logs...)
+	}
+	if changed > 0 {
+		if err := m.cfg.Store.UpsertMany(ctx, tasks); err != nil {
+			m.cond.L.Unlock()
+			return changed, err
+		}
+		m.cond.Broadcast()
+	}
+	m.cond.L.Unlock()
+	for _, task := range toResume {
+		m.Enqueue(task)
+	}
+	return changed, nil
+}
+
+// MarshalJSONEnv is a small helper used by tests/integration to encode task env.
+func MarshalJSONEnv(value any, sorted bool) string {
+	if sorted {
+		if m, ok := value.(map[string]any); ok {
+			keys := make([]string, 0, len(m))
+			for k := range m {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			ordered := make([]any, 0, len(keys)*2)
+			for _, k := range keys {
+				ordered = append(ordered, k, m[k])
+			}
+			b, _ := json.Marshal(ordered)
+			return string(b)
+		}
+	}
+	b, _ := json.Marshal(value)
+	return string(b)
+}
+
+// unused guard for strconv import in some build paths.
+var _ = strconv.Itoa
