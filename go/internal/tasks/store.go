@@ -45,11 +45,11 @@ func init() {
 		}
 		switch v := args[0].(type) {
 		case string:
-			return strings.ToLower(v), nil
+			return Casefold(v), nil
 		case []byte:
-			return strings.ToLower(string(v)), nil
+			return Casefold(string(v)), nil
 		default:
-			return strings.ToLower(fmt.Sprint(v)), nil
+			return Casefold(fmt.Sprint(v)), nil
 		}
 	})
 }
@@ -1740,7 +1740,7 @@ func taskConditions(f TaskFilters) ([]string, []any) {
 			}
 		}
 		conditions = append(conditions, fmt.Sprintf("instr(casefold(%s),?)>0", strings.Join(expressions, " || ' ' || ")))
-		params = append(params, strings.ToLower(f.Query))
+		params = append(params, Casefold(f.Query))
 	}
 	if f.SizeMin != nil {
 		conditions = append(conditions, "coalesce(json_extract(summary,'$.size_bytes'),0)>=?")
@@ -2211,18 +2211,18 @@ func (s *TaskStore) OverviewGroups(ctx context.Context, groupBy string, offset, 
 			if ci != cj {
 				return ci > cj
 			}
-			ni, nj := strings.ToLower(rawString(items[i], "name")), strings.ToLower(rawString(items[j], "name"))
+			ni, nj := Casefold(rawString(items[i], "name")), Casefold(rawString(items[j], "name"))
 			if ni != nj {
 				return ni < nj
 			}
-			return strings.ToLower(rawString(items[i], "producer")) < strings.ToLower(rawString(items[j], "producer"))
+			return Casefold(rawString(items[i], "producer")) < Casefold(rawString(items[j], "producer"))
 		})
 	}
 	if query != "" {
-		needle := strings.ToLower(query)
+		needle := Casefold(query)
 		filtered := make([]map[string]any, 0, len(items))
 		for _, item := range items {
-			if strings.Contains(strings.ToLower(rawString(item, "name")), needle) {
+			if strings.Contains(Casefold(rawString(item, "name")), needle) {
 				filtered = append(filtered, item)
 			}
 		}

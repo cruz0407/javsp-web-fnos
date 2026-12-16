@@ -72,6 +72,9 @@ func (m *MediaIndex) Close() error {
 
 func (m *MediaIndex) DB() *sql.DB { return m.db }
 
+// DataDir returns the data directory backing this index.
+func (m *MediaIndex) DataDir() string { return m.dataDir }
+
 func (m *MediaIndex) initSchema(ctx context.Context) error {
 	conn, err := m.db.Conn(ctx)
 	if err != nil {

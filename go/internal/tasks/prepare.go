@@ -27,10 +27,15 @@ type PrepareOptions struct {
 	PlanOnly       bool
 	Concurrency    int
 	Config         map[string]any
-	Media          *MediaIndex
-	Tasks          *TaskStore
-	ManualRecords  map[string]map[string]any
-	OnDecision     func(Decision)
+	// DataDir/VendorDir gate data/task-config/<id>.yml generation and preset
+	// config resolution (defaults: Media.DataDir / env / data, vendor/JavSP).
+	DataDir       string
+	VendorDir     string
+	Snapshot      *PresetSnapshot
+	Media         *MediaIndex
+	Tasks         *TaskStore
+	ManualRecords map[string]map[string]any
+	OnDecision    func(Decision)
 }
 
 // PrepareResult holds prepared child tasks and per-film decisions.
@@ -119,7 +124,7 @@ func configTranslatorEngines(config map[string]any) []any {
 	return []any{}
 }
 
-func newScrapeTask(paths []string, opts PrepareOptions, concurrency int, recheckNew bool) Task {
+func newScrapeTask(paths []string, opts PrepareOptions, concurrency int, recheckNew bool) (Task, error) {
 	video := paths[0]
 	fileName := taskName(video)
 	id := newTaskID()
@@ -131,19 +136,17 @@ func newScrapeTask(paths []string, opts PrepareOptions, concurrency int, recheck
 	if source == "" {
 		source = "manual"
 	}
-	var inputFiles any
 	files := make([]any, 0, len(paths))
 	for _, p := range paths {
 		files = append(files, p)
 	}
-	inputFiles = files
 	size := int64(0)
 	for _, p := range paths {
 		size += fileSize(p)
 	}
 	task := Task{
 		"id": id, "name": fileName, "file_name": fileName, "size_bytes": size,
-		"input_directory": video, "input_files": inputFiles,
+		"input_directory": video, "input_files": files,
 		"status": TaskQueued, "created_at": NowISO(), "started_at": nil, "finished_at": nil,
 		"return_code": nil, "error": nil,
 		"batch_id": batch, "task_concurrency": concurrency,
@@ -151,8 +154,21 @@ func newScrapeTask(paths []string, opts PrepareOptions, concurrency int, recheck
 		"preset_id": opts.PresetID, "preset_name": opts.PresetName,
 		"log_tail": []any{"任务已排队: " + video},
 	}
-	if task["schedule_id"] == "" {
-		task["schedule_id"] = nil
+	configPath, presetName, err := BuildTaskConfigFromSnapshot(opts.DataDir, id, video, paths, opts.Snapshot, opts.PresetID, opts.PresetName)
+	if err != nil {
+		return nil, err
+	}
+	task["config_path"] = configPath
+	if presetName != "" {
+		task["preset_name"] = presetName
+	}
+	if opts.Snapshot != nil {
+		for _, warning := range opts.Snapshot.Warnings {
+			if warning != "" {
+				logs := task["log_tail"].([]any)
+				task["log_tail"] = append(logs, warning)
+			}
+		}
 	}
 	copywriting := configCopywriting(opts.Config)
 	fetch := copywriting != nil && ToBool(copywriting["fetch"])
@@ -163,7 +179,7 @@ func newScrapeTask(paths []string, opts PrepareOptions, concurrency int, recheck
 	if recheckNew {
 		task["incremental_check"] = true
 	}
-	return task
+	return task, nil
 }
 
 func nullableString(value string) any {
@@ -308,15 +324,47 @@ func PrepareTasks(ctx context.Context, opts PrepareOptions) (*PrepareResult, err
 	if opts.PresetID == "" {
 		opts.PresetID = "default"
 	}
+	if opts.DataDir == "" && opts.Media != nil {
+		opts.DataDir = opts.Media.DataDir()
+	}
+	var snapshot *PresetSnapshot
+	if opts.Snapshot != nil {
+		snapshot = opts.Snapshot
+		if opts.Config == nil {
+			opts.Config = snapshot.Config
+		}
+		if opts.PresetName == "" {
+			opts.PresetName = snapshot.PresetName(opts.PresetID)
+		}
+	} else if opts.Config == nil {
+		loaded, err := LoadPresetConfigData(opts.DataDir, opts.VendorDir, opts.PresetID)
+		if err != nil {
+			return nil, err
+		}
+		snapshot = loaded
+		opts.Config = loaded.Config
+		if opts.PresetName == "" {
+			opts.PresetName = loaded.PresetName(opts.PresetID)
+		}
+	}
 	if opts.PresetName == "" {
 		opts.PresetName = opts.PresetID
-	}
-	if opts.Concurrency <= 0 {
-		opts.Concurrency = 1
 	}
 	if opts.Config == nil {
 		opts.Config = map[string]any{}
 	}
+	if snapshot == nil {
+		snapshot = &PresetSnapshot{
+			Config: opts.Config,
+			Preset: map[string]any{"id": opts.PresetID, "name": opts.PresetName},
+		}
+	}
+	opts.Snapshot = snapshot
+	if opts.Concurrency <= 0 {
+		opts.Concurrency = snapshot.TaskConcurrency()
+	}
+	opts.Concurrency = ClampInt(opts.Concurrency, MinWorkers, MaxWorkers)
+	opts.DataDir = DataDirOrDefault(opts.DataDir)
 	inputPath := AbsPath(opts.InputDirectory)
 	if InternalMediaPath(inputPath) {
 		return nil, errors.New("整理事务/恢复目录不能作为影片输入，请先恢复对应任务")
@@ -409,12 +457,17 @@ func PrepareTasks(ctx context.Context, opts PrepareOptions) (*PrepareResult, err
 			if opts.PlanOnly {
 				continue
 			}
-			task := newScrapeTask(paths, opts, opts.Concurrency, false)
+			task, err := newScrapeTask(paths, opts, opts.Concurrency, false)
+			if err != nil {
+				DiscardPrepared(result.Prepared, opts.DataDir)
+				return nil, err
+			}
 			result.Prepared = append(result.Prepared, task)
 			continue
 		}
 		decision, err := inspector.ClassifyGroup(ctx, paths, !opts.PlanOnly, !opts.PlanOnly)
 		if err != nil {
+			DiscardPrepared(result.Prepared, opts.DataDir)
 			return nil, err
 		}
 		decision = CopyPlotDecision(decision, opts.Config, opts.ManualRecords)
@@ -428,7 +481,12 @@ func PrepareTasks(ctx context.Context, opts PrepareOptions) (*PrepareResult, err
 		state := DecisionState(decision)
 		switch state {
 		case "new":
-			result.Prepared = append(result.Prepared, newScrapeTask(paths, opts, opts.Concurrency, true))
+			task, err := newScrapeTask(paths, opts, opts.Concurrency, true)
+			if err != nil {
+				DiscardPrepared(result.Prepared, opts.DataDir)
+				return nil, err
+			}
+			result.Prepared = append(result.Prepared, task)
 		case "copy":
 			result.Prepared = append(result.Prepared, newCopyTask(paths, decision, opts))
 		case "repair":

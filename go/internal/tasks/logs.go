@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"golang.org/x/text/encoding/japanese"
+	"golang.org/x/text/encoding/simplifiedchinese"
 	"javsp-go/internal/contracts"
 )
 
@@ -18,15 +20,151 @@ var (
 	imageTransferRe = regexp.MustCompile(`(?i)^(?:Downloading extrafanart \d+ from url:|[^\s:]+\.(?:jpg|jpeg|png|webp):\s*\d+(?:\.\d+)?[KMGT]?i?B)`)
 )
 
-// DecodeOutput mirrors tasks._decode_output: UTF-8 first, otherwise a
-// replacement-decoding pass. Python additionally tries gb18030/cp932; the Go
-// scaffold uses UTF-8 with U+FFFD replacement (plan §7.2).
+// decodeStrict decodes with an x/text encoding only when the result contains
+// no replacement rune (x/text decoders substitute U+FFFD for malformed bytes,
+// while Python decode() raises UnicodeDecodeError and falls through).
+func decodeStrict(raw []byte, decode func([]byte) ([]byte, error)) (string, bool) {
+	decoded, err := decode(raw)
+	if err != nil {
+		return "", false
+	}
+	text := string(decoded)
+	if strings.ContainsRune(text, utf8.RuneError) {
+		return "", false
+	}
+	return text, true
+}
+
+// decodeUTF8Replace mirrors bytes.decode("utf-8", errors="replace"): each
+// invalid byte becomes one U+FFFD (Go's ToValidUTF8 collapses runs).
+func decodeUTF8Replace(raw []byte) string {
+	var b strings.Builder
+	b.Grow(len(raw))
+	for len(raw) > 0 {
+		r, size := utf8.DecodeRune(raw)
+		if r == utf8.RuneError && size == 1 {
+			b.WriteRune(utf8.RuneError)
+			raw = raw[1:]
+			continue
+		}
+		b.Write(raw[:size])
+		raw = raw[size:]
+	}
+	return b.String()
+}
+
+// decodeCP932Strict mirrors Python cp932 strict decoding: Windows-31J double
+// bytes plus the single-byte mappings 0x80, 0xA0, 0xFD..0xFF that CP932 accepts
+// (and which x/text's WHATWG ShiftJIS decoder replaces with U+FFFD).
+func decodeCP932Strict(raw []byte) (string, bool) {
+	var b strings.Builder
+	b.Grow(len(raw))
+	decodeSingle := func(seq []byte) (string, bool) {
+		if utf8.Valid(seq) {
+			return string(seq), true
+		}
+		decoded, err := japanese.ShiftJIS.NewDecoder().Bytes(seq)
+		if err != nil {
+			return "", false
+		}
+		text := string(decoded)
+		if strings.ContainsRune(text, utf8.RuneError) {
+			return "", false
+		}
+		return text, true
+	}
+	for i := 0; i < len(raw); {
+		c := raw[i]
+		switch {
+		case c <= 0x7F:
+			b.WriteByte(c)
+			i++
+		case c == 0x80:
+			b.WriteRune(0x0080)
+			i++
+		case c == 0xA0:
+			b.WriteRune(0xF8F0)
+			i++
+		case c >= 0xFD:
+			b.WriteRune(0xF8F0 + rune(c-0xFC)) // FD->F8F1, FE->F8F2, FF->F8F3
+			i++
+		case c >= 0xA1 && c <= 0xDF:
+			text, ok := decodeSingle(raw[i : i+1])
+			if !ok {
+				return "", false
+			}
+			b.WriteString(text)
+			i++
+		case (c >= 0x81 && c <= 0x9F) || (c >= 0xE0 && c <= 0xFC):
+			if i+1 >= len(raw) {
+				return "", false
+			}
+			text, ok := decodeSingle(raw[i : i+2])
+			if !ok {
+				return "", false
+			}
+			b.WriteString(text)
+			i += 2
+		default:
+			return "", false
+		}
+	}
+	return b.String(), true
+}
+
+// validateGB18030 checks strict GB18030 byte structure like Python's codec
+// (ASCII; 2-byte lead 0x81..0xFE + trail 0x40..0xFE excluding 0x7F; or 4-byte
+// lead + 0x30..0x39 + 0x81..0xFE + 0x30..0x39). x/text's WHATWG decoder accepts
+// some byte sequences (e.g. 0xFF-leading) that Python rejects.
+func validateGB18030(raw []byte) bool {
+	for i := 0; i < len(raw); {
+		c := raw[i]
+		if c <= 0x7F {
+			i++
+			continue
+		}
+		if c < 0x81 || c > 0xFE || i+1 >= len(raw) {
+			return false
+		}
+		b2 := raw[i+1]
+		if (b2 >= 0x40 && b2 <= 0x7E) || (b2 >= 0x80 && b2 <= 0xFE) {
+			i += 2
+			continue
+		}
+		if b2 >= 0x30 && b2 <= 0x39 {
+			if i+3 >= len(raw) {
+				return false
+			}
+			b3, b4 := raw[i+2], raw[i+3]
+			if b3 >= 0x81 && b3 <= 0xFE && b4 >= 0x30 && b4 <= 0x39 {
+				i += 4
+				continue
+			}
+			return false
+		}
+		return false
+	}
+	return true
+}
+
+// DecodeOutput mirrors tasks._decode_output: try strict UTF-8, then strict
+// GB18030, then strict CP932 (Shift_JIS/Windows-31J), finally UTF-8 with
+// per-byte U+FFFD replacement. Trailing newline handling is done by FoldLine.
 func DecodeOutput(raw []byte) string {
-	raw = []byte(strings.TrimSuffix(string(raw), "\n"))
 	if utf8.Valid(raw) {
 		return string(raw)
 	}
-	return strings.ToValidUTF8(string(raw), "\uFFFD")
+	if validateGB18030(raw) {
+		if text, ok := decodeStrict(raw, func(b []byte) ([]byte, error) {
+			return simplifiedchinese.GB18030.NewDecoder().Bytes(b)
+		}); ok {
+			return text
+		}
+	}
+	if text, ok := decodeCP932Strict(raw); ok {
+		return text
+	}
+	return decodeUTF8Replace(raw)
 }
 
 // FoldLine mirrors the per-line \r folding in _run_task:
