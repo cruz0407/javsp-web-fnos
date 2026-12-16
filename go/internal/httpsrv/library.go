@@ -1395,9 +1395,6 @@ func sortedDumpJSON(v any) string {
 	}
 }
 
-// rawJSON embeds an already-serialised JSON fragment in DumpJSON output.
-type rawJSON string
-
 func (l *LibraryService) metricsKey(metrics *OrderedMap) string {
 	if metrics == nil || metrics.Len() == 0 {
 		return "{}"
