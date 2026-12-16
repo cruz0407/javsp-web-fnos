@@ -84,12 +84,12 @@ var (
 func Identity(value string) string {
 	value = fmt.Sprint(value)
 	if match := identityRe.FindString(value); match != "" {
-		compact := nonAlnumLower(match)
+		compact := nonAlnumCasefold(match)
 		compact = strings.ReplaceAll(compact, "fc2ppv", "fc2")
 		return stripMakerPrefix(compact)
 	}
 	if identityFull.MatchString(strings.TrimSpace(value)) {
-		compact := strings.ToLower(strings.TrimSpace(value))
+		compact := Casefold(strings.TrimSpace(value))
 		return stripMakerPrefix(compact)
 	}
 	return ""
@@ -107,9 +107,9 @@ func stripMakerPrefix(s string) string {
 	return s
 }
 
-func nonAlnumLower(s string) string {
+func nonAlnumCasefold(s string) string {
 	var b strings.Builder
-	for _, r := range strings.ToLower(s) {
+	for _, r := range Casefold(s) {
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
 			b.WriteRune(r)
 		}
@@ -121,7 +121,7 @@ func nonAlnumLower(s string) string {
 func MovieFileKey(filePath string) string {
 	stem := strings.TrimSuffix(filepath.Base(filePath), filepath.Ext(filePath))
 	stem = moviePartRe.ReplaceAllString(stem, "")
-	return strings.ToLower(stem)
+	return Casefold(stem)
 }
 
 // InternalMediaPath mirrors scrape_status.internal_media_path.
@@ -271,7 +271,7 @@ func parseNFO(p string) (*nfoMeta, error) {
 	title := strings.TrimSpace(movie.Title)
 	number := ""
 	for _, unique := range movie.Unique {
-		kind := strings.ToLower(strings.TrimSpace(unique.Type))
+		kind := Casefold(strings.TrimSpace(unique.Type))
 		if kind == "num" || kind == "cid" {
 			if value := strings.TrimSpace(unique.Value); value != "" {
 				number = value

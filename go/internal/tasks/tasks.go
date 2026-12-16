@@ -321,11 +321,11 @@ func ParseTimestamp(value string) (float64, bool) {
 }
 
 // NormalizePath mirrors task_store.normalize_path: backslashes -> '/', strip
-// trailing '/', casefold (approximated with Unicode lower-case).
+// trailing '/', full Unicode casefold (Python str.casefold).
 func NormalizePath(value string) string {
 	s := strings.ReplaceAll(value, "\\", "/")
 	s = strings.TrimRight(s, "/")
-	return strings.ToLower(s)
+	return Casefold(s)
 }
 
 // AbsPath mirrors os.path.abspath(os.path.expanduser(value.strip())).
