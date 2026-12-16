@@ -1004,7 +1004,7 @@ func (s *TaskStore) Recoverable(ctx context.Context) ([]Task, error) {
 	var out []Task
 	err := s.withRead(ctx, func(conn *sql.Conn) error {
 		rows, err := conn.QueryContext(ctx, `SELECT t.payload,l.lines FROM tasks t LEFT JOIN task_logs l ON l.id=t.id
-			WHERE t.status IN ('queued','running','pending') OR json_extract(t.payload,'$.image_retry_running')=1
+			WHERE t.status IN ('queued','running') OR json_extract(t.payload,'$.image_retry_running')=1
 			OR json_extract(t.payload,'$.google_cover_search_running')=1 ORDER BY t.created_at,t.id`)
 		if err != nil {
 			return err
@@ -1168,7 +1168,7 @@ func (s *TaskStore) DeleteSelected(ctx context.Context, ids []string, activeIDs 
 				outcome.Skipped = append(outcome.Skipped, SkippedRecord{ID: id, Reason: "记录不存在或已被清除"})
 				continue
 			}
-			if row.status == TaskQueued || row.status == TaskPending || row.status == TaskRunning {
+			if row.status == TaskQueued || row.status == TaskRunning {
 				outcome.Skipped = append(outcome.Skipped, SkippedRecord{ID: id, Reason: "任务执行中或排队中，不能清除"})
 				continue
 			}
@@ -1573,9 +1573,9 @@ func (s *TaskStore) CatalogRevision(ctx context.Context) (string, int, error) {
 func (s *TaskStore) metricsTx(ctx context.Context, conn *sql.Conn) (map[string]any, error) {
 	var total, running, executing, queued, failed, cancelled, succeeded int
 	err := conn.QueryRowContext(ctx, `SELECT count(*) AS total,
-		coalesce(sum(status IN ('queued','running','pending')),0) AS running,
+		coalesce(sum(status IN ('queued','running')),0) AS running,
 		coalesce(sum(status='running'),0) AS executing,
-		coalesce(sum(status IN ('queued','pending')),0) AS queued,
+		coalesce(sum(status='queued'),0) AS queued,
 		coalesce(sum(status='failed'),0) AS failed,
 		coalesce(sum(status='cancelled'),0) AS cancelled,
 		coalesce(sum(status='succeeded'),0) AS succeeded
@@ -1897,7 +1897,7 @@ func (s *TaskStore) Page(ctx context.Context, f TaskFilters) (map[string]any, er
 			} else {
 				offset = 0
 			}
-			order := " ORDER BY (status IN ('queued','running','pending')) DESC, CASE WHEN status IN ('queued','running','pending') THEN created_at END ASC, created_at DESC,id"
+			order := " ORDER BY (status IN ('queued','running')) DESC, CASE WHEN status IN ('queued','running') THEN created_at END ASC, created_at DESC,id"
 			queryParams := append(append([]any{}, params...), limit, offset)
 			rows, err := conn.QueryContext(ctx, "SELECT summary FROM tasks"+where+order+" LIMIT ? OFFSET ?", queryParams...)
 			if err != nil {
@@ -2265,7 +2265,7 @@ func (s *TaskStore) ActiveRecords(ctx context.Context, reservedIDs []string) ([]
 	ids := make([]string, 0)
 	if err := s.withRead(ctx, func(conn *sql.Conn) error {
 		clauses := []string{
-			"SELECT id FROM tasks WHERE status IN ('queued','running','pending')",
+			"SELECT id FROM tasks WHERE status IN ('queued','running')",
 			"SELECT id FROM tasks WHERE coalesce(json_extract(summary,'$.image_retry_running'),0)=1 OR coalesce(json_extract(summary,'$.google_cover_search_running'),0)=1",
 		}
 		params := []any{}

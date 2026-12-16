@@ -71,7 +71,7 @@ func (m *memStore) Recoverable(ctx context.Context) ([]Task, error) {
 	out := []Task{}
 	for _, task := range m.tasks {
 		status := task.Status()
-		if status == TaskQueued || status == TaskPending || status == TaskRunning ||
+		if status == TaskQueued || status == TaskRunning ||
 			task.Bool("image_retry_running") || task.Bool("google_cover_search_running") {
 			out = append(out, task.Clone())
 		}

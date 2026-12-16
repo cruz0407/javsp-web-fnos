@@ -1,7 +1,6 @@
 package tasks
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -198,15 +197,11 @@ func (s *DataStore) WriteJSON(name string, payload any) error {
 }
 
 func (s *DataStore) writeJSONLocked(name string, payload any) error {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(payload); err != nil {
+	text, err := DumpJSONPretty(payload)
+	if err != nil {
 		return err
 	}
-	data := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
-	return AtomicWriteFile(s.Path(name), data, 0o644)
+	return AtomicWriteFile(s.Path(name), []byte(text), 0o644)
 }
 
 // ReadJSON reads and decodes a JSON file. Missing returns (nil, os.ErrNotExist).
