@@ -15,6 +15,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"golang.org/x/text/encoding/japanese"
+	"golang.org/x/text/encoding/simplifiedchinese"
+	"golang.org/x/text/transform"
+
 	"javsp-go/internal/contracts"
 )
 
@@ -41,14 +45,35 @@ var (
 	failureLinePrefix = "影片刮削失败:"
 )
 
-// DecodeOutput mirrors tasks._decode_output: strict UTF-8 first; invalid bytes
-// are replaced with U+FFFD. (Python additionally tries gb18030/cp932; full
-// legacy-codepage decoding requires golang.org/x/text which is not in go.mod.)
+// DecodeOutput mirrors tasks._decode_output: strict UTF-8 first, then GB18030,
+// then CP932/Shift_JIS, and finally UTF-8 with invalid bytes replaced by
+// U+FFFD. The legacy fallbacks use golang.org/x/text decoders.
 func DecodeOutput(raw []byte) string {
 	if utf8.Valid(raw) {
 		return string(raw)
 	}
+	if decoded, ok := decodeStrict(simplifiedchinese.GB18030.NewDecoder(), raw); ok {
+		return decoded
+	}
+	if decoded, ok := decodeStrict(japanese.ShiftJIS.NewDecoder(), raw); ok {
+		return decoded
+	}
 	return strings.ToValidUTF8(string(raw), "\uFFFD")
+}
+
+func decodeStrict(t transform.Transformer, raw []byte) (string, bool) {
+	out, _, err := transform.Bytes(t, raw)
+	if err != nil {
+		return "", false
+	}
+	decoded := string(out)
+	if strings.ContainsRune(decoded, utf8.RuneError) {
+		// x/text decoders substitute U+FFFD instead of failing on some invalid
+		// sequences; Python's strict decoders raise, so reject and try the next
+		// encoding (final fallback still performs replacement).
+		return "", false
+	}
+	return decoded, true
 }
 
 // StreamLine extracts the visible line from one raw stdout chunk the way
