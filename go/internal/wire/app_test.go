@@ -169,7 +169,9 @@ func TestWiredAppServesCoreSurface(t *testing.T) {
 		{"GET", "/api/media-servers", nil},
 		{"GET", "/api/path/options", nil},
 		{"GET", "/api/discovery/plugins", nil},
-		{"POST", "/api/library/delete", map[string]any{"ids": []string{"x"}}},
+		{"GET", "/api/downloaders", nil},
+		{"GET", "/api/qbittorrent/settings", nil},
+		{"GET", "/api/ai/skills", nil},
 	}
 	for _, c := range stubs {
 		resp, payload := client.do(t, c.method, c.path, c.body)
@@ -210,15 +212,26 @@ func TestWiredAppServesCoreSurface(t *testing.T) {
 		}
 	}
 
-	// /api/image-search/* answers 503 "索引未就绪" because A3 ports feature
-	// extraction but not the ImageIndex sqlite worker (documented gap), which is
-	// the Python pre-startup contract rather than the 501 stub.
+	// /api/image-search/* read paths are served by the B3 ImageIndex assigned to
+	// httpsrv.Deps.ImageSearch: 200 with the Python status shape (state/ready/
+	// images/films/.../model), never the 501 stub.
 	respImage, payloadImage := client.do(t, "GET", "/api/image-search/status", nil)
-	if respImage.StatusCode != http.StatusServiceUnavailable {
-		t.Errorf("image-search status=%d want 503 body=%s", respImage.StatusCode, payloadImage)
+	if respImage.StatusCode != http.StatusOK {
+		t.Errorf("image-search status=%d want 200 body=%s", respImage.StatusCode, payloadImage)
 	}
 	if respImage.Header.Get("X-JavSP-Stub") == "1" {
 		t.Errorf("image-search status still stubbed")
+	}
+	var indexStatus map[string]any
+	if err := json.Unmarshal(payloadImage, &indexStatus); err != nil {
+		t.Fatalf("decode image-search status: %v", err)
+	}
+	if indexStatus["model"] == nil || indexStatus["state"] == nil {
+		t.Fatalf("image-search status=%s", truncate(string(payloadImage), 200))
+	}
+	model, _ := indexStatus["model"].(map[string]any)
+	if model["id"] != "pixel-hash-v2" {
+		t.Fatalf("image-search model=%v want pixel-hash-v2", indexStatus["model"])
 	}
 
 	// Auth is enforced on wired routes exactly like the frozen route table.
@@ -1125,6 +1138,8 @@ func TestServePlanServesWiredRoutes(t *testing.T) {
 		{"GET", "/api/fnos-bridge/config", http.StatusOK},
 		{"GET", "/api/auto-scrape-schedules", http.StatusOK},
 		{"GET", "/api/update", http.StatusOK},
+		{"GET", "/api/ffmpeg/settings", http.StatusOK},
+		{"GET", "/api/image-search/status", http.StatusOK},
 		{"GET", "/api/sakura/market", http.StatusGone},
 	}
 	for _, c := range wired {
@@ -1443,5 +1458,190 @@ func TestScanTaskListedDecorated(t *testing.T) {
 	}
 	if item["cover_count"] != float64(0) || item["restore_available"] != false {
 		t.Fatalf("scan task fields=%v", item)
+	}
+}
+
+// TestArtworkServiceWired covers the B3 artwork surface mounted by wire: the
+// cover/image/backdrop read routes, the edit/metadata/preview/playback routes,
+// ffmpeg settings and library delete/repair all answer with the package's own
+// Chinese errors instead of the httpsrv 501 stub.
+func TestArtworkServiceWired(t *testing.T) {
+	app := newTestApp(t)
+	server := httptest.NewServer(app.Handler)
+	defer server.Close()
+	client := login(t, server.URL)
+	insertCatalogFilm(t, app, "F-1", `{"id":"F-1","created_at":"2026-12-01T00:00:00+00:00","title":"ABC-123",
+		"progress":{"metadata":{"dvdid":"ABC-123","title":"ABC-123"},"output":{"save_dir":"/library/ABC-123"}}}`)
+
+	// Image reads: the film exists in the catalog but has no artwork on disk.
+	for _, path := range []string{
+		"/api/tasks/F-1/cover/0",
+		"/api/tasks/F-1/fanart/0",
+		"/api/tasks/F-1/backdrop",
+	} {
+		resp, payload := client.do(t, "GET", path, nil)
+		if resp.StatusCode == http.StatusNotImplemented || resp.Header.Get("X-JavSP-Stub") == "1" {
+			t.Fatalf("GET %s still routes to the 501 stub (body=%s)", path, truncate(string(payload), 160))
+		}
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("GET %s status=%d want 404 (no artwork on disk) body=%s", path, resp.StatusCode, truncate(string(payload), 160))
+		}
+	}
+
+	// Operator/admin routes: cover edit info, fanart info, ffmpeg settings.
+	wired := []struct {
+		method string
+		path   string
+		body   any
+	}{
+		{"GET", "/api/tasks/F-1/cover/edit", nil},
+		{"GET", "/api/tasks/F-1/cover/edit/fanart", nil},
+		{"GET", "/api/tasks/F-1/preview/status", nil},
+		{"GET", "/api/tasks/F-1/playback", nil},
+		{"GET", "/api/tasks/F-1/playback/sessions", nil},
+		{"GET", "/api/ffmpeg/settings", nil},
+		{"PATCH", "/api/tasks/F-1/metadata", map[string]any{"title": "新标题"}},
+		{"POST", "/api/library/delete", map[string]any{"ids": []string{"F-1"}}},
+		{"POST", "/api/library/repair", map[string]any{"ids": []string{"F-1"}}},
+	}
+	for _, c := range wired {
+		resp, payload := client.do(t, c.method, c.path, c.body)
+		if resp.StatusCode == http.StatusNotImplemented || resp.Header.Get("X-JavSP-Stub") == "1" {
+			t.Errorf("%s %s still routes to the 501 stub (status=%d body=%s)", c.method, c.path, resp.StatusCode, truncate(string(payload), 160))
+			continue
+		}
+		if resp.StatusCode >= 500 {
+			t.Errorf("%s %s status=%d body=%s", c.method, c.path, resp.StatusCode, truncate(string(payload), 160))
+		}
+	}
+
+	// /api/ffmpeg/settings is admin-only in the frozen table.
+	anon := &testClient{t: t, base: server.URL}
+	resp, _ := anon.do(t, "GET", "/api/ffmpeg/settings", nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("anonymous ffmpeg settings status=%d want 401", resp.StatusCode)
+	}
+	// /api/tasks/{id}/metadata keeps the frozen user level (anonymous -> 401).
+	resp, _ = anon.do(t, "PATCH", "/api/tasks/F-1/metadata", map[string]any{"title": "x"})
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("anonymous metadata patch status=%d want 401", resp.StatusCode)
+	}
+	// The cover browser WebSocket route is registered but answers 503 without a
+	// CoverBrowser collaborator (Python-degraded parity, not a 501 stub).
+	resp, _ = client.do(t, "GET", "/api/tasks/F-1/cover/browser", nil)
+	if resp.StatusCode == http.StatusNotImplemented || resp.Header.Get("X-JavSP-Stub") == "1" {
+		t.Errorf("cover browser WS still routes to the 501 stub (status=%d)", resp.StatusCode)
+	}
+	// Keep the reserved parameter exercised so the helper stays referenced.
+	_ = app.Options.DataDir
+}
+
+// TestImageSearchIndexReadyWired covers the B3 image-search wiring: the index
+// is assigned to httpsrv.Deps.ImageSearch and started, so the read paths leave
+// the 503 "starting" fallback and the rebuild/pause admin routes are mounted.
+func TestImageSearchIndexReadyWired(t *testing.T) {
+	app := newTestApp(t)
+	server := httptest.NewServer(app.Handler)
+	defer server.Close()
+	client := login(t, server.URL)
+
+	// The background scanner finishes its first pass quickly on an empty
+	// catalogue; poll for the ready state (Python lifespan index.start()).
+	ready := false
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		resp, payload := client.do(t, "GET", "/api/image-search/status", nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("image-search status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
+		}
+		var status map[string]any
+		if err := json.Unmarshal(payload, &status); err != nil {
+			t.Fatalf("decode status: %v", err)
+		}
+		if status["ready"] == true {
+			ready = true
+			if model, _ := status["model"].(map[string]any); model["id"] != "pixel-hash-v2" {
+				t.Fatalf("model=%v want pixel-hash-v2", status["model"])
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("image index never became ready: %s", truncate(string(payload), 200))
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !ready {
+		t.Fatal("image index not ready")
+	}
+
+	// Query with non-image bytes: the real index answers the frozen 422 detail
+	// (previously the read path was the 503 "starting" fallback).
+	resp, payload := client.do(t, "POST", "/api/image-search/query", []byte("not-an-image"))
+	if resp.StatusCode == http.StatusServiceUnavailable {
+		t.Fatalf("query still answering the 503 starting fallback: %s", truncate(string(payload), 200))
+	}
+	if resp.StatusCode != http.StatusUnprocessableEntity && resp.StatusCode != http.StatusUnsupportedMediaType {
+		t.Fatalf("query invalid body status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
+	}
+	// Unsupported media type is rejected by httpsrv's MIME check (415).
+	req, err := http.NewRequest("POST", server.URL+"/api/image-search/query", strings.NewReader("x"))
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Content-Type", "text/plain")
+	req.AddCookie(client.cookie)
+	respText, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("query text/plain: %v", err)
+	}
+	respText.Body.Close()
+	if respText.StatusCode != http.StatusUnsupportedMediaType {
+		t.Fatalf("query text/plain status=%d want 415", respText.StatusCode)
+	}
+
+	// A well-formed (64 hex) but unknown image id keeps the frozen 404 detail
+	// from the real index; a malformed id stays the httpsrv 422.
+	resp, payload = client.do(t, "GET", "/api/image-search/images/"+strings.Repeat("ab", 32), nil)
+	if resp.StatusCode != http.StatusNotFound || !strings.Contains(string(payload), "匹配图片已失效") {
+		t.Fatalf("missing image status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
+	}
+	resp, payload = client.do(t, "GET", "/api/image-search/images/not-hex", nil)
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(string(payload), "图片 ID 无效") {
+		t.Fatalf("malformed image id status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
+	}
+
+	// Admin pause/rebuild routes (previously 501 stubs).
+	resp, payload = client.do(t, "POST", "/api/image-search/pause", map[string]any{"paused": true})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("pause status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
+	}
+	if resp.Header.Get("X-JavSP-Stub") == "1" {
+		t.Fatal("pause still stubbed")
+	}
+	resp, payload = client.do(t, "POST", "/api/image-search/pause", map[string]any{"paused": "yes"})
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(string(payload), "请求参数无效：paused") {
+		t.Fatalf("pause invalid body status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
+	}
+	resp, payload = client.do(t, "POST", "/api/image-search/rebuild", nil)
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("rebuild status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
+	}
+	// Resume so the background scanner is not left paused.
+	resp, payload = client.do(t, "POST", "/api/image-search/pause", map[string]any{"paused": false})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("resume status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
+	}
+	// Both admin routes enforce the frozen admin level.
+	anon := &testClient{t: t, base: server.URL}
+	resp, _ = anon.do(t, "POST", "/api/image-search/rebuild", nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("anonymous rebuild status=%d want 401", resp.StatusCode)
+	}
+	resp, _ = anon.do(t, "POST", "/api/image-search/pause", map[string]any{"paused": true})
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("anonymous pause status=%d want 401", resp.StatusCode)
+	}
+	if app.ImageSearch == nil {
+		t.Fatal("image search index not stored on App")
 	}
 }

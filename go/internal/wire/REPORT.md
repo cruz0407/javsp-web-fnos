@@ -1,7 +1,7 @@
 # 阶段A·整合 A5（item 189）交付报告：main.go wiring + 契约收敛 + stub 补齐 + 组合验证
 
-- 分支：`cruz0407/189-a5-integrate`（基线 `cruz0407/189-go-dev@2b798efb`：A5 已合入 dev `0274f36b`、B2 `fc768483`、本轮再合 B1 `42c06fd2`（taskscan））
-- 只改：`go/main.go`、`go/internal/contracts/`（新增 `pyjson` 子包）、新增 `go/internal/wire/`、`go/go.mod`+`go/go.sum`（tidy）、`.gitattributes`（testdata 行尾修复）；第二轮 B2 wiring 另改：`go/internal/wire/{app,routes,discovery,app_test}.go`、新增 `go/internal/wire/serve.go`（真实监听 bug 修复，见 §3.6）、`go/main.go`（改调 `ServePlan`）、`go/internal/discovery/ranking.go`（新增 `RegisterProvider`/`Sources` seam + `provider_seam_test.go`）；第三轮 B1 wiring 只改 `go/internal/wire/{app,routes,adapters,app_test}.go`（未改 taskscan / main.go / go.mod）；`httpsrv` / `tasks` 仅做 `contracts/pyjson` 的 **import/别名替换**（不改逻辑）；`httpsrv/library.go` 删除一行 `rawJSON` 类型声明（改为 `pyjson.RawJSON` 别名）；A1/A2/A3/A4 与 B1/B3 其余包内部一律未改。
+- 分支：`cruz0407/189-a5-integrate`（基线 `cruz0407/189-go-dev@7c0bc0c3`：A5 已合入 dev `0274f36b`、B2 `fc768483`、B1 `42c06fd2`（taskscan）、本轮再合 B3 `241fa362`（artwork + imagesearch））
+- 只改：`go/main.go`、`go/internal/contracts/`（新增 `pyjson` 子包）、新增 `go/internal/wire/`、`go/go.mod`+`go/go.sum`（tidy）、`.gitattributes`（testdata 行尾修复）；第二轮 B2 wiring 另改：`go/internal/wire/{app,routes,discovery,app_test}.go`、新增 `go/internal/wire/serve.go`（真实监听 bug 修复，见 §3.6）、`go/main.go`（改调 `ServePlan`）、`go/internal/discovery/ranking.go`（新增 `RegisterProvider`/`Sources` seam + `provider_seam_test.go`）；第三轮 B1 wiring 只改 `go/internal/wire/{app,routes,adapters,app_test}.go`；第四轮 B3 wiring 改 `go/internal/wire/{app,app_test}.go` **+ 一个 A2 真 bug 修复**：`go/internal/tasks/queue.go`（`Manager.Enqueue` 深拷贝任务，见 §3.9）与新增 `go/internal/tasks/enqueue_copy_test.go`（未改 artwork / imagesearch / httpsrv / main.go / go.mod）；`httpsrv` / `tasks` 仅做 `contracts/pyjson` 的 **import/别名替换**（不改逻辑）；`httpsrv/library.go` 删除一行 `rawJSON` 类型声明（改为 `pyjson.RawJSON` 别名）；A1/A2/A3/A4 与 B1/B3 其余包内部一律未改。
 - 工具链：Go 1.22.12 (windows/amd64)，`GOOS=linux CGO_ENABLED=0` 交叉编译。
 
 ---
@@ -114,11 +114,30 @@
 | `App.Close` | 先 `Scheduler.Stop()`，再 `TaskScan.Close()`，最后按逆序执行 closers（`Manager.Close` / `TaskStore.Close`） | 释放 media_index.db 后再关任务库 |
 | 任务列表装饰（B1 §6.5） | `wire/adapters.go: decorateTaskListed` | `/api/tasks?view=all|manual` 的 `task_type=="scan"|"gap"` 行按 `tasks._decorate_task` 清空 `title/cover_count/fanart_count/image_retry_available/restore_available`，`progress={}`、`log_entries=[]`（等价 `task_scans.decorate_scan`） |
 
+### 3.8 B3（artwork + imagesearch）装配（第四轮）
+
+| 组件 | 构造 / 注入 | 说明 |
+|---|---|---|
+| `ImageSearch` | `imagesearch.NewIndex(imagesearch.IndexDeps{DataDir, DB: app.Tasks.DB(), Tasks: app.Tasks})` → `App.ImageSearch` → **`httpsrv.Deps.ImageSearch = app.ImageSearch`**（构建 `httpsrv.Server` 之前赋值） | 读路径（`GET /api/image-search/status`、`POST /query`、`GET /images/{id}`）从 A5 的 503「图片索引正在启动」转为就绪语义（`state/ready/images/films/skipped/scanned_films/last_finished_at/detail/model`，`model=pixel-hash-v2`）；`New()` 末尾 `app.ImageSearch.Start()`（Python lifespan `index.start()`），`App.Close` 先 `Stop()` 再关任务库；索引文件 `data/image-search.sqlite3` |
+| imagesearch 路由 | `app.ImageSearch.RegisterRoutes(outer, app.guard)` | `POST /api/image-search/rebuild`（202 + status）、`POST /api/image-search/pause`（严格 `paused:bool`，非 bool → 422 `请求参数无效：paused`）；两条均 admin（冻结表） |
+| `Artwork` | `artwork.New(artwork.Deps{DataDir, Tasks: app.Tasks, DB: app.Tasks.DB(), Collection: collectionStore, Guard: app.guard, IsDocker: &dockerFlag, DisabledCrawlers: func() map[string]bool {…}})` → `App.Artwork`；`app.Artwork.RegisterRoutes(outer)` + `app.Artwork.StartPreviewRecovery()` | 51 条路由：cover/fanart/backdrop 图读、cover edit 8 条、fanart edit/candidates/select/save 10 条、google/cover 候选+缩略图+搜索+选择+上传 9 条、`/cover/browser`(WS，按 GET 注册)、artwork PUT/DELETE、images/retry、metadata、copy 2 条、preview 3 条、restore、stills/generate、collection 2 条、playback 3 条、ffmpeg 3 条、library delete/repair |
+| `Collection` | 同一个 `*sqliteCollection` 实例同时赋给 `httpsrv.Deps.Collection` 与 `artwork.Deps.Collection` | `PUT /api/tasks/{id}/collection`、`POST .../collection/recompute` 走 wire 的 SQLite `film_collection` 存储（与 overview 同一份判定） |
+| `IsDocker` | `&dockerFlag`（`JAVSP_WEB_DOCKER=1` 或 `/.dockerenv`） | `/api/ffmpeg/settings` 的能力文案与 httpsrv 同一判定 |
+| `DisabledCrawlers` | `crawlerconfig.NewStore(dataDir, data).DisabledBuiltIns() ∪ crawlerconfig.RetiredCrawlers` | google 封面候选过滤等价 Python `get_disabled_built_in_crawlers() | RETIRED_CRAWLERS` |
+| 可选协作者（按报告留 nil，Python 一致降级） | `Search`（封面爬虫桥）、`Copy`（movie_copy 桥）、`Translate`、`Playback`（媒体服务器）、`Media`（`media-*` 图片）、`CoverBrowser`（A4 桌面 WS） | `Search=nil` → 搜索后台任务按 Python 失败路径写 `google_cover_search_status=failed` + 固定中文错误，候选列表/缩略图/选择/上传仍可用；`Playback/Media=nil` → 飞牛兜底/`media-*` 走 404/400 中文错误；`CoverBrowser=nil` → `/cover/browser` 已注册但答 503（**不是** 501 stub） |
+
+### 3.9 真 bug 修复：`Manager.Enqueue` 深拷贝任务（B1/B3 组合暴露的 fatal race）
+
+- 现象：`go test -count=1 ./internal/wire` 约 1/6 概率 **fatal error: concurrent map read and map write**（栈：`taskscan.handleStartTask` → `taskscan.writeJSON` → `pyjson.Dump` 读任务 map，另一 goroutine 是 `tasks.(*Manager).Enqueue` 起的 worker 在写同一张 map）。生产上对应 `POST /api/tasks` / `POST /api/tasks/plan` 把刚入队的任务 map 直接序列化进 202 响应，而 Manager worker 同时在改它（status/started_at/progress/logs）——**整个进程会被打崩**，且 B3 之前的 wire 组合测试里没有真跑 Manager 的用例，所以前几轮没暴露。
+- 根因：`taskscan.submitScanLocked`/`createGapPlanLocked`/`retryBatch`/`AutoScrapeTick` 都是「先 `Manager.Enqueue(task)`，再把同一个 task map 返回给 HTTP 层」；A2 `Manager` 没有约定所有权，worker 直接改这张 map。
+- 修复（单点，2 行语义）：`internal/tasks/queue.go` 的 `Manager.Enqueue` 在入队前用既有 `tasks.DeepCopyValue` 深拷贝 `Task`（含嵌套 map/slice），worker 拥有副本，调用方保留自己的快照；`OnEnqueue` 也收到队列内那份副本。这样 `scan`/`gap`/`retry`/auto-scrape 所有调用点一次性修复，无需逐处改 taskscan。
+- 回归锁：`internal/tasks/enqueue_copy_test.go::TestEnqueueCopiesTaskForWorkerOwnership`（handler 跑时改 status/progress/嵌套 map，调用方快照必须保持 queued 且不含 worker 键；持久化记录仍是 worker 的终态）；`internal/wire` 连续 8 次 `go test -count=1 ./internal/wire` 全绿（此前 6 次内必现崩溃），全量 `go test -count=1 ./...` 连续 3 次全绿。
+
 ## 4. stub 补齐结果
 
 命中方式：`wire` 在外层 `http.ServeMux` 注册已实现路由 + `guard()`（按 `httpsrv.Routes()` 的冻结 `Auth` 级别做 user/admin/op/internal 校验，401/403 文案与 httpsrv stub 一致；查不到冻结路由 → 403），再把 `httpsrv` 完整 handler 作为 `"/"` 兜底，因此**未命中的路由仍返回原 501 + `X-JavSP-Stub: 1`**；`httpsrv` 内部一行未改。B2 两包自带 `RegisterRoutes`，以同一 `guard` 挂载。
 
-### 4.1 已 wire 的 81 条（42 条 A2/A3/A4 + 24 条 B2 + 15 条 B1；原 501 stub → 实现/410）
+### 4.1 已 wire 的 134 条（42 条 A2/A3/A4 + 24 条 B2 + 15 条 B1 + 2 条 imagesearch + 51 条 artwork；原 501 stub → 实现/410）
 
 | 路由 | 处理器 | 提供方 |
 |---|---|---|
@@ -140,28 +159,27 @@
 | `POST /api/tasks`、`POST /api/tasks/plan`、`POST /api/tasks/retry-batch`、`POST /api/scrape-status` | `taskscan` `RegisterRoutes`（`submitScan` / `createGapPlan` / `retryBatch` / `scrape_status.inspect`） | B1（user/op） |
 | `GET/POST /api/auto-scrape-schedules`、`PUT/DELETE /api/auto-scrape-schedules/{schedule_id}`、`POST /api/auto-scrape-schedules/{schedule_id}/run`、`DELETE /api/auto-scrape-schedules/{schedule_id}/runs/{run_id}`、`GET /api/download-auto-scrape-runs` | `taskscan` `RegisterRoutes`（A2 `AutoScrapeScheduler` + `auto-scrape-history.json`） | B1（admin） |
 | `GET /api/update`、`POST /api/update/check`、`POST /api/update/apply`、`PUT /api/update/settings` | `taskscan` `RegisterRoutes`（`updater` + `app_update`） | B1（user/admin） |
+| `POST /api/image-search/rebuild`、`POST /api/image-search/pause` | `imagesearch.ImageIndex.RegisterRoutes`（`app.guard`） | B3（admin）；读路径 `status/query/images/{id}` 由 `httpsrv.Deps.ImageSearch` 提供 |
+| `/api/tasks/{id}/` 封面/横图/背景图读 + cover edit 8 + fanart edit 10 + google/cover 候选·搜索·选择·上传 9 + `/cover/browser`(WS) + artwork PUT/DELETE + images/retry + metadata + copy 2 + preview 3 + restore + stills/generate + collection 2 + playback 3（共 46） | `artwork.Service.RegisterRoutes`（`app.guard`） | B3（user/op/ws） |
+| `GET/PUT /api/ffmpeg/settings`、`POST /api/ffmpeg/verify`、`POST /api/library/delete`、`POST /api/library/repair` | `artwork.Service.RegisterRoutes` | B3（admin/user） |
 
-计：231（冻结路由）= 38（A1 已实现）+ 81（wire 挂载：42 A2/A3/A4 + 24 B2 + 15 B1）+ 112（仍 501 stub）。
+计：231（冻结路由）= 38（A1 已实现）+ 134（wire 挂载：42 A2/A3/A4 + 24 B2 + 15 B1 + 2 imagesearch + 51 artwork）+ 59（仍 501 stub）。实现合计 172/231 ≈ 74.5%。
 
-### 4.2 仍为 501 stub 的 112 条（按缺口归因）
+### 4.2 仍为 501 stub 的 59 条（按缺口归因，全部属 B4 可选族）
 
-| 族 | 条数 | 缺口原因（无 Go 实现者 / 依赖未移植模块） |
+| 族 | 条数 | 缺口原因 |
 |---|---:|---|
-| `/api/tasks/{id}/...`（artwork/cover*/fanart/backdrop/copy*/images/retry/metadata/playback*/preview*/restore/stills/collection 写） | 46 | 封面/剧照编辑管线（`cover_edit.py`/`fanart_edit.py`/`google cover`/`local_preview.py`/`local_stills.py`/`playback`/`artwork_repair.py`）与 A3 派生图未接线 |
 | `/api/downloaders*`、`/api/downloads*`、`/api/qbittorrent*` | 14 | 下载器/qBittorrent 管理（`qbittorrent.py` 等）未移植 |
-| `/api/ai/chat`、`/api/ai/conversations*`、`/api/ai/skills*`、`/api/ai/test-search` | 13 | A4 只做了 settings/test/models；对话/技能/工具调用循环（`ai.py`/`ai_router.py`/`ai_skills.py`）未移植 |
+| `/api/ai/chat`、`/api/ai/conversations*`、`/api/ai/skills*`、`/api/ai/test-search` | 13 | 对话/技能/工具调用循环（`ai.py`/`ai_router.py`/`ai_skills.py`）未移植 |
 | `/api/fnos-bridge/database/*`、`poster/{status,refresh}` | 8 | A3 明确未包含 `database.py`/`database_delete.py` 管理端；`poster` 需整合层 film 解析（见 §3.4） |
 | `/api/path/*`、`/api/path-history`、`/api/path-mappings` | 8 | `path_browse.py`/`path_history_api.py` 未移植（`path-mappings.json` 只做只读消费） |
-| `/api/media-servers*` | 6 | 媒体服务器（Emby/Jellyfin）客户端未移植（同时导致 `LibrarySources.MediaCatalog/Libraries` 为空） |
-| `/api/presets`（GET/PUT/DELETE/network tests） | 5 | preset 仓储 + 代理/FlareSolverr 连通性测试未移植（A4 有 `ConfigStore` 落盘原语；taskscan/PrepareTasks 已能读 `presets.json`） |
+| `/api/media-servers*` | 6 | 媒体服务器（Emby/Jellyfin）客户端未移植（同时使 `LibrarySources.MediaCatalog/Libraries` 为空、`artwork.Deps.{Playback,Media}` 为 nil） |
+| `/api/presets`（GET/PUT/DELETE/network tests） | 5 | preset 仓储 + 代理/FlareSolverr 连通性测试未移植（读路径已由 taskscan/PrepareTasks 支持） |
 | `/api/profile*` | 4 | 用户 profile/community session（`storage.py` profile）未移植 |
-| `/api/ffmpeg/*` | 3 | `ffmpeg_hwaccel.py` 探测未移植 |
-| `/api/image-search/{rebuild,pause}` | 2 | A3 未移植 `ImageIndex`（索引 sqlite + 后台线程）；读路径同一原因返回 503 |
-| `/api/library/{delete,repair}` | 2 | `task_actions.py`/`library.py` 删改链路未移植 |
-| `GET /api/discovery/plugins` | 1 | Sakura 插件诊断宿主已下线；B2 报告建议随后按 410 与 `/api/sakura/*` 一并处理，当前仍是 501 stub |
-| 合计 | 112 | |
+| `GET /api/discovery/plugins` | 1 | Sakura 插件诊断宿主已下线；B2 报告建议随后按 410 与 `/api/sakura/*` 一并处理 |
+| 合计 | 59 | |
 
-（按族聚合条数合计 112 = 46+14+13+8+8+6+5+4+3+2+2+1，与附录 A 逐条清单一致。B1 覆盖掉的 15 条已从本表移出：`POST /api/tasks` 三件套 + auto-scrape 7 + update 4 + scrape-status 1。）
+（按族聚合条数合计 59 = 14+13+8+8+6+5+4+1，与附录 A 逐条清单一致。B3 覆盖掉的 53 条已从本表移出：artwork 51 条（含 ffmpeg 3、library delete/repair 2）+ imagesearch rebuild/pause 2。）
 
 ### 4.3 已知偏差 / 诚实限制
 
@@ -186,7 +204,12 @@
 19. **`Deps.Media` 未注入**：taskscan 自己惰性打开 `data/media_index.db`（`App.Close` 已调 `TaskScan.Close()` 释放），wire 不持有 `MediaIndex`；若后续 wire/A2 统一持有可改为注入共用。
 20. **`ReservedIDs` 为时间窗近似**：wire 用 `cancelling` map + 5s 宽限（= `Manager` 的 SIGTERM 宽限）记录 API 取消的任务；A2 `Manager` 未导出进程/取消标记集合，故"进程仍在跑但状态已 cancelled"的窗口由该 5s 近似（与 Python `_cancelled_tasks` 在 worker 回收时 discard 的语义一致，只是按时间而非事件关闭）。运行中（queued/running）任务仍由 taskscan 的 tasks.db 行查询精确覆盖。
 21. **updater tick 会在启用时联网**：`taskscan.UpdaterTick` 按 `check_enabled` + `check_interval_hours` 访问 Docker Hub / GitHub（`app_update` 自动更新同理，需 `auto_update`+活动任务为空）；默认设置 `check_enabled=true`，因此**生产启动后首个 tick 会做一次检查**（Python 行为一致）。测试与本次真机冒烟用 `-no-scheduler` 关闭。
-22. **`DecorateScan` 仅作用于列表**：`/api/tasks?view=all|manual` 的 scan/gap 行按 `tasks._decorate_task` 清空展示字段；单条 `/api/tasks/{id}` 与 overview 管线不装饰（与 Python `_film_detail` 一致）。
+22. **image-search 读路径已就绪，但历史 v1 索引需重建**：`data/image-search.sqlite3` 由 B3 `ImageIndex` 后台线程扫描（首轮 `ScanDelay` 2s，周期 300s）；`model=pixel-hash-v2`，旧 v1 索引需 `POST /api/image-search/rebuild`。空库首轮 1s 内可 `ready=true`（真机冒烟与 `TestImageSearchIndexReadyWired` 已测）。
+23. **artwork 可选协作者全部留 nil（按 B3 报告 §4 的 Python 降级语义）**：`Search`（封面爬虫桥）、`Copy`/`Translate`（movie_copy 桥）、`Playback`/`Media`（媒体服务器，未移植）、`CoverBrowser`（A4 桌面 WS）。表现：封面搜索后台任务写 `google_cover_search_status=failed` + 固定中文错误（候选列表/缩略图/选择/上传可用）；`/playback` 走飞牛兜底、`media-*` 图片 404/400 中文错误；`/cover/browser` 已注册但答 503（不是 501）。
+24. **`/api/library/delete`、`/api/library/repair` 已实现**（artwork 包）：请求体校验失败按 Python 422 `请求参数无效：…`；真实删除/修复会改 tasks.db + 文件（`TestArtworkServiceWired` 只做非 501/非 5xx 冒烟，真实语义由 artwork 包测试覆盖）。
+25. **artwork 的 `StartPreviewRecovery()`** 在 `wire.New` 末尾启动（Python `server.py` 导入即调 `local_preview.start_recovery()`），中断的预览任务会在重启后恢复；测试目录无状态文件时为空转。
+26. **`DecorateScan` 仅作用于列表**：`/api/tasks?view=all|manual` 的 scan/gap 行按 `tasks._decorate_task` 清空展示字段；单条 `/api/tasks/{id}` 与 overview 管线不装饰（与 Python `_film_detail` 一致）。
+27. **A2 `Manager.Enqueue` 现为深拷贝语义**（§3.9）：调用方 `Enqueue(task)` 之后再改自己的 task map 不会影响执行中的 worker，worker 的终态也不会回写到调用方的 map（一律以 `tasks.db` 为准）。这是对 Python「共享 dict + `_lock`」的 Go 等价取舍，已加回归测试。
 
 ## 5. 组合验证输出
 
@@ -196,17 +219,19 @@
 $ go test -count=1 ./...
 ?   	javsp-go	[no test files]
 ?   	javsp-go/internal/contracts	[no test files]
-ok  	javsp-go/internal/contracts/pyjson	0.040s
-ok  	javsp-go/internal/crawlerconfig	1.199s
-ok  	javsp-go/internal/discovery	0.801s
-ok  	javsp-go/internal/fnos	15.894s
-ok  	javsp-go/internal/httpsrv	3.275s
-ok  	javsp-go/internal/imaging	0.697s
-ok  	javsp-go/internal/sidecar	1.523s
-ok  	javsp-go/internal/tasks	5.924s
-ok  	javsp-go/internal/taskscan	5.245s
-ok  	javsp-go/internal/verif	0.256s
-ok  	javsp-go/internal/wire	3.903s
+ok  	javsp-go/internal/artwork	12.275s
+ok  	javsp-go/internal/contracts/pyjson	0.033s
+ok  	javsp-go/internal/crawlerconfig	1.071s
+ok  	javsp-go/internal/discovery	0.608s
+ok  	javsp-go/internal/fnos	16.344s
+ok  	javsp-go/internal/httpsrv	3.319s
+ok  	javsp-go/internal/imagesearch	1.764s
+ok  	javsp-go/internal/imaging	0.450s
+ok  	javsp-go/internal/sidecar	1.423s
+ok  	javsp-go/internal/tasks	6.071s
+ok  	javsp-go/internal/taskscan	5.960s
+ok  	javsp-go/internal/verif	0.367s
+ok  	javsp-go/internal/wire	5.959s
 
 $ go vet ./...
 （无输出）
@@ -225,27 +250,28 @@ $ gofmt -l  <LF 归一后的内部副本>    # Windows core.autocrlf=true 会把
 
 $ go test -count=1 ./internal/imaging -run TestWebPGolden -v
 --- SKIP: TestWebPGoldenDigest (0.00s)   # 本机无 cgo/libwebp，阶段B CI 跑
+
+# 稳定性复跑（§3.9 race 修复后）：go test -count=1 ./... 连续 3 次 0 FAIL；
+# go test -count=1 ./internal/wire 连续 8 次全 ok（修复前 6 次内必现 fatal concurrent map read/write）
 ```
 
-真实二进制冒烟（`main.go` 全链路 + B1 wiring，`-no-scheduler` 避免 updater 首次联网）：
+真实二进制冒烟（`main.go` 全链路 + B1/B2/B3 wiring，`-no-scheduler` 避免 updater 首次联网）：
 
 ```
-$ go build -o javsp-go . && JAVSP_WEB_PORT=18107 ./javsp-go -data-dir /tmp/a5data5 -web-dir ../javsp_web/web -vendor-dir ../vendor/JavSP -no-scheduler
-health=200  update_anon=401  login=200
-GET  /api/update                     -> 200 {"settings":{"check_enabled":true,"auto_update":false,"experience_program":false…
-GET  /api/auto-scrape-schedules      -> 200 []
-GET  /api/download-auto-scrape-runs  -> 200 []
-GET  /api/crawler-config             -> 200 {"crawlers":[{"name":"airavfix","kind":"built_in","conflict":false,…
-GET  /api/cookiecloud                -> 200 {"enabled":false,"server_url":"","uuid":"","crypto_type":"auto",…
-POST /api/scrape-status              -> 200 {"algorithm":"smart-incremental-v1",…,"error":"路径不存在",…}
-GET  /api/scrape-status              -> 404   （冻结表只有 POST）
-POST /api/tasks                      -> 202 {"tasks":[{"batch_id":"904f46e837be","task_type":"scan",…
-GET  /api/tasks?view=all             -> 200 … "error":"扫描失败：输入路径不存在"   （Manager 的 scan handler 真实执行）
-GET  /api/sakura/market              -> 410 {"detail":"Sakura 插件功能已下线"}
-GET  /api/path/options               -> 501 {"detail":"该接口尚未在 Go 版本实现：GET /api/path/options…"}
+$ go build -o javsp-go . && JAVSP_WEB_PORT=18109 ./javsp-go -data-dir /tmp/a5data6 -web-dir ../javsp_web/web -vendor-dir ../vendor/JavSP -no-scheduler
+login=200
+GET  /api/image-search/status   -> 200 {"state":"ready","ready":true,"images":0,"films":0,…,"model":{"id":"pixel-hash-v2",…}}
+GET  /api/ffmpeg/settings       -> 200 {"mode":"auto","source":"default","env_mode":"","modes":[…],"effective":{…}}
+POST /api/image-search/pause    -> 200 {"state":"paused","ready":true,…}
+POST /api/image-search/rebuild  -> 202 {"state":"paused","ready":true,…}
+GET  /api/tasks/nope/cover/0    -> 404 {"detail":"封面不存在"}
+POST /api/library/delete        -> 422 {"detail":"请求参数无效：ids"}
+GET  /api/downloaders           -> 501 {"detail":"该接口尚未在 Go 版本实现：GET /api/downloaders…"}
+GET  /api/presets               -> 501 …   GET /api/path/options -> 501 …   GET /api/media-servers -> 501 …
+data/ 新建 image-search.sqlite3（B3 索引）
 ```
 
-（`POST /api/tasks` 指向 Windows 不存在的 `/tmp/a5scan` 路径，故 scan 任务以 `扫描失败：输入路径不存在` 收尾——正好证明 `Manager` 上的 `scan` handler 已被 taskscan 注册并在真实进程里跑通。）
+（此前轮次的冒烟结论仍成立：`/api/crawler-config`、`/api/copy-crawlers`、`/api/channel-health`、`/api/cookiecloud`、`/api/fnos-bridge/config`、`/api/update`、`/api/auto-scrape-schedules`、`/api/scrape-status`(POST) 均 200，`/api/sakura/market` 410，`/api/tasks`(POST) 202 且 Manager 的 scan handler 真实执行。）
 
 `go/internal/wire/app_test.go` 覆盖的组合面：
 
@@ -272,6 +298,9 @@ GET  /api/path/options               -> 501 {"detail":"该接口尚未在 Go 版
 | `TestScrapeStatusPlanRetryAutoScrapeAndUpdaterWired`（B1） | `POST /api/scrape-status` 200（`algorithm=smart-incremental-v1`、1 项），GET 非 200；空 path → 400 `请先选择要检查的路径`；`POST /api/tasks/plan` → 202 `plan/plan_id`；`POST /api/tasks/retry-batch` 缺记录 → `记录不存在`；auto-scrape 创建(含 `next_run_at`)/列表/删除 + 非法 cron 400；`GET /api/download-auto-scrape-runs` 200；`GET /api/update` 200（`channel=stable`）、`PUT /api/update/settings` 200 且持久化、非法 interval 422 |
 | `TestReservedCancelledTaskBlocksRetry`（B1 钩子） | `markCancelling` 后 `reservedTaskIDs` 命中；`POST /api/tasks/retry-batch` 对 cancelled 任务返回 `任务正在停止，请等待进程退出` |
 | `TestScanTaskListedDecorated`（B1 §6.5） | `/api/tasks?view=all` 的 scan 行 `title=""`、`progress={}`、`cover_count=0`、`restore_available=false`（`tasks._decorate_task` 等价） |
+| `TestArtworkServiceWired`（B3） | 目录内影片的 `GET /api/tasks/F-1/{cover/0,fanart/0,backdrop}` → 404 中文详情（非 501、非 stub）；cover edit / fanart edit / preview status / playback / playback sessions / ffmpeg settings / metadata PATCH / library delete·repair 均非 501 且 <500；`/cover/browser` 注册但 503（非 501）；匿名 ffmpeg settings → 401、匿名 metadata → 401 |
+| `TestImageSearchIndexReadyWired`（B3） | `App.ImageSearch` 已赋值并 `Start()`：轮询 `GET /api/image-search/status` 到 `ready=true` 且 `model.id=pixel-hash-v2`；`POST /query` 非图片 → 422（不再是 503 启动回落）、`text/plain` → 415；64-hex 未知 id → 404 `匹配图片已失效`、非法 id → 422 `图片 ID 无效`；`pause` 200 / 非 bool → 422 `请求参数无效：paused` / `rebuild` 202；匿名 pause/rebuild → 401 |
+| `TestEnqueueCopiesTaskForWorkerOwnership`（tasks，§3.9） | `Manager.Enqueue` 后 handler 在 worker 里改 status/progress/嵌套 map 并持久化失败终态；调用方快照保持 `queued`、无 worker 键、嵌套 map 未变；存储记录为 `failed` |
 | `TestRegisterProviderJoinsRankingReads`（discovery seam） | 注册 provider 后 `Sources()` 追加并去重、`SourcePeriods/ChartURL` 走 provider、`Get` 用 provider 抓取并入缓存、非法周期为 selection error、空结果 `未返回可识别`、provider 失败保留 `SourceError` |
 
 ## 6. 复跑方式
@@ -284,7 +313,7 @@ GOOS=linux CGO_ENABLED=0 go build ./...
 go build -o javsp-go . && ./javsp-go -data-dir ./data -web-dir ../javsp_web/web -vendor-dir ../vendor/JavSP
 ```
 
-## 附录 A：仍为 501 stub 的 112 条清单
+## 附录 A：仍为 501 stub 的 59 条清单
 
 ```
 POST /api/ai/chat
@@ -312,9 +341,6 @@ POST /api/downloads/auto-scrape/path-check
 GET /api/downloads/settings
 PUT /api/downloads/settings
 DELETE /api/downloads/{downloader_id}/{torrent_hash}
-GET /api/ffmpeg/settings
-PUT /api/ffmpeg/settings
-POST /api/ffmpeg/verify
 GET /api/fnos-bridge/database/delete-preview
 DELETE /api/fnos-bridge/database/record
 GET /api/fnos-bridge/database/record
@@ -323,10 +349,6 @@ GET /api/fnos-bridge/database/rows
 GET /api/fnos-bridge/database/tables
 POST /api/fnos-bridge/poster/refresh
 GET /api/fnos-bridge/poster/status
-POST /api/image-search/pause
-POST /api/image-search/rebuild
-POST /api/library/delete
-POST /api/library/repair
 GET /api/media-servers
 POST /api/media-servers
 POST /api/media-servers/libraries
@@ -353,52 +375,6 @@ PUT /api/profile/community
 GET /api/qbittorrent/settings
 PUT /api/qbittorrent/settings
 POST /api/qbittorrent/test
-DELETE /api/tasks/{task_id}/artwork/{kind}/{index}
-PUT /api/tasks/{task_id}/artwork/{kind}/{index}
-GET /api/tasks/{task_id}/backdrop
-PUT /api/tasks/{task_id}/collection
-POST /api/tasks/{task_id}/collection/recompute
-PUT /api/tasks/{task_id}/copy
-POST /api/tasks/{task_id}/copy/fetch
-WEBSOCKET /api/tasks/{task_id}/cover/browser
-GET /api/tasks/{task_id}/cover/candidates
-GET /api/tasks/{task_id}/cover/candidates/{candidate_id}/thumbnail
-GET /api/tasks/{task_id}/cover/edit
-POST /api/tasks/{task_id}/cover/edit/crop
-GET /api/tasks/{task_id}/cover/edit/fanart
-GET /api/tasks/{task_id}/cover/edit/fanart/candidates
-POST /api/tasks/{task_id}/cover/edit/fanart/crop
-POST /api/tasks/{task_id}/cover/edit/fanart/deselect
-GET /api/tasks/{task_id}/cover/edit/fanart/original
-POST /api/tasks/{task_id}/cover/edit/fanart/restore
-POST /api/tasks/{task_id}/cover/edit/fanart/rotate
-POST /api/tasks/{task_id}/cover/edit/fanart/save
-POST /api/tasks/{task_id}/cover/edit/fanart/select
-GET /api/tasks/{task_id}/cover/edit/fanart/selected
-GET /api/tasks/{task_id}/cover/edit/original
-GET /api/tasks/{task_id}/cover/edit/prepared
-POST /api/tasks/{task_id}/cover/edit/reset
-POST /api/tasks/{task_id}/cover/edit/restore
-POST /api/tasks/{task_id}/cover/edit/rotate
-POST /api/tasks/{task_id}/cover/edit/save
-GET /api/tasks/{task_id}/cover/google-candidates
-POST /api/tasks/{task_id}/cover/google-search
-POST /api/tasks/{task_id}/cover/google-select
-POST /api/tasks/{task_id}/cover/search
-POST /api/tasks/{task_id}/cover/select
-POST /api/tasks/{task_id}/cover/upload
-GET /api/tasks/{task_id}/cover/{index:int}
-GET /api/tasks/{task_id}/fanart/{index:int}
-POST /api/tasks/{task_id}/images/retry
-PATCH /api/tasks/{task_id}/metadata
-GET /api/tasks/{task_id}/playback
-POST /api/tasks/{task_id}/playback/seek
-GET /api/tasks/{task_id}/playback/sessions
-GET /api/tasks/{task_id}/preview
-POST /api/tasks/{task_id}/preview
-GET /api/tasks/{task_id}/preview/status
-POST /api/tasks/{task_id}/restore
-POST /api/tasks/{task_id}/stills/generate
 ```
 
-（`WEBSOCKET /api/manual-browser/{session_id}/desktop` 已由 wire 以 `GET` 注册并指向 A4 `DesktopHandler`，因此不在上表；B1 的 15 条与 B2 的 24 条已实现/410 路由亦不在上表。）
+（`WEBSOCKET /api/manual-browser/{session_id}/desktop` 已由 wire 以 `GET` 注册并指向 A4 `DesktopHandler`，`WEBSOCKET /api/tasks/{task_id}/cover/browser` 已由 artwork 以 `GET` 注册（无 CoverBrowser 协作者时答 503），二者都不在上表；B1 15 条、B2 24 条、B3 53 条已实现/410 路由亦不在上表。）

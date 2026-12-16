@@ -11,11 +11,13 @@ import (
 	"sync"
 	"time"
 
+	"javsp-go/internal/artwork"
 	"javsp-go/internal/contracts"
 	"javsp-go/internal/crawlerconfig"
 	"javsp-go/internal/discovery"
 	"javsp-go/internal/fnos"
 	"javsp-go/internal/httpsrv"
+	"javsp-go/internal/imagesearch"
 	"javsp-go/internal/sidecar"
 	"javsp-go/internal/tasks"
 	"javsp-go/internal/taskscan"
@@ -62,6 +64,11 @@ type App struct {
 	// auto-scrape schedules / scrape status / app updater. It also owns the
 	// "scan" and "gap" task handlers registered on Manager.
 	TaskScan *taskscan.Service
+
+	// B3 collaborators: the artwork/cover/stills/ffmpeg/library service and the
+	// image-search index (also assigned to httpsrv.Deps.ImageSearch).
+	Artwork     *artwork.Service
+	ImageSearch *imagesearch.ImageIndex
 
 	// browserBackend is the manual-browser bridge (nil when the Python loopback
 	// bridge URL is not configured); ScopeManager, ControlHandler, DesktopHandler
@@ -214,8 +221,18 @@ func New(opts Options) (*App, error) {
 		app.closers = append(app.closers, manager.Close)
 	}
 
+	// B3 image-search index: started before the server so /api/image-search/*
+	// read paths move from the 503 "starting" fallback to ready semantics. The
+	// index implements httpsrv.ImageSearchSource (Status/Query/Thumbnail).
+	app.ImageSearch = imagesearch.NewIndex(imagesearch.IndexDeps{
+		DataDir: opts.DataDir,
+		DB:      app.Tasks.DB(),
+		Tasks:   app.Tasks,
+	})
+
 	// A1 httpsrv with the wiring adapters.
 	sources := &librarySources{app: app}
+	collectionStore := &sqliteCollection{app: app}
 	server := httpsrv.New(httpsrv.Deps{
 		DataDir:          opts.DataDir,
 		WebDir:           opts.WebDir,
@@ -227,14 +244,31 @@ func New(opts Options) (*App, error) {
 		AIEnabled:        app.aiEnabled,
 		LibrarySources:   sources,
 		TaskSource:       &taskQuery{app: app},
-		Collection:       &sqliteCollection{app: app},
+		Collection:       collectionStore,
 		MediaRoots:       app.mediaRoots,
 		DiscoverySource:  &discoverySource{app: app},
-		// ImageSearch stays nil: A3 ports feature extraction/scoring but not the
-		// ImageIndex sqlite worker, so /api/image-search/* keep the Python
-		// "index not ready" 503 contract (documented gap in REPORT.md).
+		ImageSearch:      app.ImageSearch,
 	})
 	app.Server = server
+
+	// B3 artwork: cover/fanart/backdrop images, cover+fanart editing, copy,
+	// preview/stills, playback links, metadata, collection writes, artwork
+	// retry/upload, ffmpeg settings and library delete/repair (51 routes).
+	// Optional collaborators stay nil (Python parity): Search (cover crawler
+	// bridge) -> candidates/search report the frozen failure text; Copy /
+	// Translate -> Python movie_copy bridge; Playback / Media -> media servers
+	// not ported (fnOS fallback / media-* 404); CoverBrowser -> desktop WS 503.
+	crawlerStore := crawlerconfig.NewStore(opts.DataDir, app.Data)
+	dockerFlag := detectDocker()
+	app.Artwork = artwork.New(artwork.Deps{
+		DataDir:          opts.DataDir,
+		Tasks:            app.Tasks,
+		DB:               app.Tasks.DB(),
+		Collection:       collectionStore,
+		Guard:            app.guard,
+		IsDocker:         &dockerFlag,
+		DisabledCrawlers: func() map[string]bool { return disabledCrawlers(crawlerStore) },
+	})
 
 	// Outer mux: wired A4/A2/A3 routes first, then the complete httpsrv handler
 	// (its own mux with 501 stubs + SPA fallback) as the catch-all.
@@ -261,9 +295,18 @@ func New(opts Options) (*App, error) {
 		ReservedIDs:    app.reservedTaskIDs,
 		ValidateConfig: app.validateConfigMap,
 	})
+	// B3 artwork + imagesearch routes on the outer mux (both wrap handlers with
+	// app.guard using the frozen route-table patterns).
+	app.Artwork.RegisterRoutes(outer)
+	app.ImageSearch.RegisterRoutes(outer, app.guard)
 	outer.Handle("/", server.Handler())
 	app.mux = outer
 	app.Handler = outer
+
+	// Start the image index background scanner (Python lifespan: index.start())
+	// and recover interrupted preview jobs (Python local_preview.start_recovery).
+	app.ImageSearch.Start()
+	app.Artwork.StartPreviewRecovery()
 
 	app.buildScheduler()
 	if !opts.DisableScheduler {
@@ -282,6 +325,9 @@ func (a *App) Close() {
 	}
 	if a.Scheduler != nil {
 		a.Scheduler.Stop()
+	}
+	if a.ImageSearch != nil {
+		a.ImageSearch.Stop()
 	}
 	if a.TaskScan != nil {
 		a.TaskScan.Close()
@@ -640,4 +686,31 @@ func (a *App) validateConfigMap(values map[string]any) error {
 		return nil
 	}
 	return httpsrv.ValidateConfigData(converted)
+}
+
+// disabledCrawlers mirrors artwork's get_disabled_built_in_crawlers | RETIRED_CRAWLERS
+// input for the google cover candidate filter.
+func disabledCrawlers(store *crawlerconfig.Store) map[string]bool {
+	out := map[string]bool{}
+	if store != nil {
+		for name := range store.DisabledBuiltIns() {
+			out[name] = true
+		}
+	}
+	for name := range crawlerconfig.RetiredCrawlers {
+		out[name] = true
+	}
+	return out
+}
+
+// detectDocker mirrors httpsrv's IsDocker default (/.dockerenv or
+// JAVSP_WEB_DOCKER=1) for artwork's /api/ffmpeg/settings capability text.
+func detectDocker() bool {
+	if os.Getenv("JAVSP_WEB_DOCKER") == "1" {
+		return true
+	}
+	if _, err := os.Stat("/.dockerenv"); err == nil {
+		return true
+	}
+	return false
 }

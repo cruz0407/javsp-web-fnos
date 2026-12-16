@@ -191,9 +191,21 @@ func (m *Manager) PendingCount() int {
 }
 
 // Enqueue appends a task and lazily starts the fixed worker pool.
+// Enqueue hands the task to the worker pool. The worker owns and mutates the
+// task map while it runs (status/started_at/progress/logs), so Enqueue stores a
+// deep copy and the caller keeps its own snapshot. Without the copy, a caller
+// that serialises the enqueued task straight into an HTTP response (taskscan's
+// POST /api/tasks and POST /api/tasks/plan return the task they enqueue) races
+// the worker with a fatal "concurrent map read and map write".
 func (m *Manager) Enqueue(task Task) {
+	queued := task
+	if task != nil {
+		if copied, ok := DeepCopyValue(task).(map[string]any); ok {
+			queued = Task(copied)
+		}
+	}
 	m.cond.L.Lock()
-	m.pending = append(m.pending, task)
+	m.pending = append(m.pending, queued)
 	if !m.workersStarted && !m.cfg.DisableWorkerStart {
 		m.workersStarted = true
 		for index := 0; index < m.cfg.Workers; index++ {
@@ -205,7 +217,7 @@ func (m *Manager) Enqueue(task Task) {
 	m.cond.Broadcast()
 	m.cond.L.Unlock()
 	if m.cfg.OnEnqueue != nil {
-		m.cfg.OnEnqueue(task)
+		m.cfg.OnEnqueue(queued)
 	}
 }
 
