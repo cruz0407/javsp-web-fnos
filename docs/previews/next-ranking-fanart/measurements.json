@@ -17,6 +17,7 @@
       "javranking_javlibrary",
       "javranking_awarded",
       "/api/tasks/preview-001/cover/0",
+      "/api/tasks/preview-001/cover/0",
       "/api/tasks/preview-001/cover/0"
     ],
     "backdrops": [
@@ -28,7 +29,7 @@
       "?width=480",
       "?width=480",
       "?width=480",
-      "?v=&width=1280"
+      "?v=2026-10-01T09%3A00%3A00%2B08%3A00&width=1280"
     ]
   },
   {
@@ -43,11 +44,12 @@
       "javranking_awarded"
     ],
     "requested": [
-      "javdb",
       "javranking_dmm_weekly",
       "javranking_weekly_hot",
       "javranking_javlibrary",
       "javranking_awarded",
+      "/api/tasks/preview-001/cover/0",
+      "/api/tasks/preview-001/cover/0",
       "/api/tasks/preview-001/cover/0",
       "/api/tasks/preview-001/cover/0"
     ],
@@ -60,7 +62,7 @@
       "?width=480",
       "?width=480",
       "?width=480",
-      "?v=&width=768"
+      "?v=2026-10-01T09%3A00%3A00%2B08%3A00&width=768"
     ]
   }
 ]

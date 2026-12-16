@@ -64,6 +64,8 @@ async function verify(browser, server, name, viewport, fixtureArtwork) {
   page.on('pageerror', error => errors.push(error));
   const external = `${server.url}/ranking-cover/external.svg`;
   const sourceFallback = `${server.url}/ranking-cover/source.svg`;
+  const wideFanart = `${server.url}/ranking-cover/wide.svg`;
+  const portraitPoster = `${server.url}/ranking-cover/poster.svg`;
   const broken = `${server.url}/ranking-cover/broken.svg`;
   const localPoster = '/api/tasks/preview-001/cover/0?thumbnail=true';
   await page.route('**/ranking-cover/external.svg', route => route.fulfill({
@@ -71,6 +73,12 @@ async function verify(browser, server, name, viewport, fixtureArtwork) {
   }));
   await page.route('**/ranking-cover/source.svg', route => route.fulfill({
     status: 200, contentType: 'image/svg+xml', body: coverSvg(800, 600, '来源图 800×600', '#4a2c52'),
+  }));
+  await page.route('**/ranking-cover/wide.svg', route => route.fulfill({
+    status: 200, contentType: 'image/svg+xml', body: coverSvg(800, 538, '横版 fanart 800×538', '#20404a'),
+  }));
+  await page.route('**/ranking-cover/poster.svg', route => route.fulfill({
+    status: 200, contentType: 'image/svg+xml', body: coverSvg(147, 200, '竖版 poster 147×200', '#4a2c2c'),
   }));
   await page.route('**/ranking-cover/broken.svg', route => route.fulfill({ status: 404, body: '' }));
   const requested = [];
@@ -111,6 +119,12 @@ async function verify(browser, server, name, viewport, fixtureArtwork) {
       { ...base, rank: 4, code: 'COVER-004', title: '来源图失败', cover: broken, source_cover: broken, owned: false, film_id: null },
       { ...base, rank: 5, code: 'COVER-005', title: '全部失败', cover: '', source_cover: broken,
         owned: true, film_id: 'preview-conflict', backdrop: '/api/tasks/preview-conflict/backdrop' },
+      // JavLibrary's ranking feed only carries the portrait DMM poster; the
+      // server derives the wide sibling jacket and the wide card shows it.
+      { ...base, rank: 6, code: 'COVER-006', title: '未入库横版 fanart', cover: portraitPoster,
+        source_cover: portraitPoster, source_fanart: wideFanart, owned: false, film_id: null },
+      { ...base, rank: 7, code: 'COVER-007', title: '横版失败回退竖版来源图', cover: portraitPoster,
+        source_cover: portraitPoster, source_fanart: broken, owned: false, film_id: null },
     ];
     await route.fulfill({ response, json });
   });
@@ -126,7 +140,7 @@ async function verify(browser, server, name, viewport, fixtureArtwork) {
       await page.getByText('COVER-001', { exact: true }).waitFor();
       await page.waitForFunction(() => {
         const cards = [...document.querySelectorAll('.ranking-grid .poster-card')];
-        return cards.length === 5
+        return cards.length === 7
           && cards.every(card => card.querySelector('.artwork-missing') || [...card.querySelectorAll('img')]
             .every(image => image.complete && image.naturalWidth > 0));
       });
@@ -143,7 +157,7 @@ async function verify(browser, server, name, viewport, fixtureArtwork) {
           card: { width: box.width, height: box.height, ratio: box.width / box.height },
         };
       }));
-      assert.equal(cards.length, 5, `${name} ${source} renders five cards`);
+      assert.equal(cards.length, 7, `${name} ${source} renders seven cards`);
       assert.equal(cards[0].src, external);
       assert.equal(cards[0].natural[0], 800, `${name} ${source} keeps the upstream ranking image`);
       assert.equal(cards[0].lazy, 'lazy', `${name} ${source} defers off-screen covers`);
@@ -161,6 +175,10 @@ async function verify(browser, server, name, viewport, fixtureArtwork) {
       assert.equal(cards[3].missing, true, `${name} ${source} shows the placeholder for a failed source image`);
       assert.equal(cards[3].missingText, '暂无封面');
       assert.equal(cards[4].missing, true, `${name} ${source} shows the placeholder when fanart and source fail`);
+      assert.equal(cards[5].src, wideFanart, `${name} ${source} unowned wide card shows the derived wide fanart`);
+      assert.deepEqual(cards[5].natural, [800, 538], `${name} ${source} keeps the wide fanart image`);
+      assert.equal(cards[6].src, portraitPoster, `${name} ${source} falls back to the portrait source poster when wide fanart fails`);
+      assert.deepEqual(cards[6].natural, [147, 200], `${name} ${source} paints the real source poster after the fallback`);
 
       for (const card of cards) assert.ok(Math.abs(card.card.ratio - 1.5) < 0.02, `${name} ${source} keeps the 3:2 frame`);
       const grid = await page.evaluate(() => ({

@@ -6,7 +6,7 @@ import re
 import threading
 import time
 import unicodedata
-from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit, urlunsplit
 
 from lxml import etree, html
 import requests
@@ -264,6 +264,36 @@ def _safe_url(base, value, domains):
 
 def _safe_cover(base, value, domain):
     return _safe_url(base, value, domain)
+
+
+_POSTER_NAME = re.compile(r'(.+)ps\.jpg$', re.IGNORECASE)
+
+
+def wide_cover_source(url):
+    """Return the wide sibling of a portrait ``ps.jpg`` source poster.
+
+    JavLibrary's ranking cards carry DMM's small portrait ``<id>ps.jpg``
+    package image, while the site's wide cards show the ``<id>pl.jpg`` jacket
+    next to it: the same transform the laosiji userscript applies (``ps.jpg``
+    at the end of the path, query and hash preserved, case-insensitive).  Only
+    the same-directory pair is derivable: the legacy ``<id>ps/<id>ps.jpg``
+    layout redirects to a no-image stub, and any other scheme, credentialed
+    URL or name is left untouched (empty).
+    """
+    if not url:
+        return ''
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return ''
+    if parts.scheme != 'https' or parts.username or parts.password:
+        return ''
+    folder, _, name = parts.path.rpartition('/')
+    match = _POSTER_NAME.fullmatch(name)
+    if not match or folder.rsplit('/', 1)[-1].casefold() == name.rsplit('.', 1)[0].casefold():
+        return ''
+    wide = match[1] + 'pl.jpg'
+    return urlunsplit((parts.scheme, parts.netloc, f'{folder}/{wide}', parts.query, parts.fragment))
 
 
 def _unique(rows):
@@ -1076,7 +1106,11 @@ class Inventory:
         source_cover = item.get('cover') or ''
         cover = self.covers.get(item['code']) or source_cover
         backdrop = f'/api/tasks/{film_id}/backdrop' if film_id else ''
-        return {**item, 'cover': cover, 'source_cover': source_cover, 'backdrop': backdrop,
+        # The wide ranking card shows the feed's own wide fanart when the
+        # source poster has a derivable sibling; the portrait poster stays as
+        # `source_cover` for the fallback and for every portrait card.
+        return {**item, 'cover': cover, 'source_cover': source_cover,
+                'source_fanart': wide_cover_source(source_cover), 'backdrop': backdrop,
                 'film_id': film_id, 'owned': bool(film_id)}
 
 

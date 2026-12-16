@@ -130,7 +130,7 @@ export type RankSource = string;
 export type Source = { id: RankSource; name: string; periods: Period[]; default_period?: Period };
 export type CatalogFilm = {
   code: string; title: string; cover: string; source: string; owned: boolean; film_id: string | null;
-  source_cover?: string; backdrop?: string; source_url?: string; released_at?: string; rank?: number;
+  source_cover?: string; source_fanart?: string; backdrop?: string; source_url?: string; released_at?: string; rank?: number;
 };
 export type RankingVerificationInfo = {
   available: true; source: RankSource; period: Period; host: string; url: string;
