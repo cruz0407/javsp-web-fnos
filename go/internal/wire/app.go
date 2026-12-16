@@ -1,0 +1,511 @@
+package wire
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"javsp-go/internal/contracts"
+	"javsp-go/internal/discovery"
+	"javsp-go/internal/fnos"
+	"javsp-go/internal/httpsrv"
+	"javsp-go/internal/sidecar"
+	"javsp-go/internal/tasks"
+)
+
+// App is the assembled Go web/orchestration process: A1 httpsrv wired with the
+// A2/A3/A4 collaborators plus the extra routes those workstreams implement.
+type App struct {
+	Options Options
+
+	Data    *tasks.DataStore
+	Tasks   *tasks.TaskStore
+	Manager *tasks.Manager
+	Server  *httpsrv.Server
+	Handler http.Handler
+
+	// A4 sidecar collaborators.
+	Config         *sidecar.ConfigStore
+	ConfigHandlers *sidecar.ConfigHandlers
+	AISettings     *sidecar.AISettingsStore
+	AI             *sidecar.AIHost
+	Extension      *sidecar.ExtensionAPI
+	Scopes         *sidecar.ScopeManager
+	Control        *sidecar.ControlHandler
+	Desktop        *sidecar.DesktopHub
+	DesktopHandler *sidecar.DesktopHandler
+	Health         *sidecar.HealthService
+	CookieStore    *sidecar.CookieCloudStore
+	CookieSync     *sidecar.CookieCloudSync
+
+	// A4 discovery collaborators. VerificationRegistry is not wired: it needs a
+	// BrowserManager-shaped backend (register scope / start job / result) that
+	// the Go sidecar only exposes through ScopeManager's task-scoped API.
+	Rankings      *discovery.RankingCache
+	Subscriptions *discovery.Subscriptions
+
+	// A3 fnos collaborators.
+	Fnos          *fnos.BridgeManager
+	FnosScheduler *tasks.FnosScheduler
+
+	// A2 scheduler.
+	Scheduler   *tasks.Scheduler
+	schedulerOK bool
+
+	// fnos run state (single in-process bridge run, like BridgeManager).
+	fnosMu          sync.Mutex
+	fnosRunning     bool
+	fnosLastSummary *fnos.Summary
+
+	// channel-health active source cache (5s, like source_health._active_cache).
+	activeMu      sync.Mutex
+	activeCache   []string
+	activeCacheAt time.Time
+
+	mux     *http.ServeMux
+	routes  map[string]httpsrv.Route
+	closers []func()
+	cancel  context.CancelFunc
+}
+
+// New assembles the application: opens the A2 stores, builds the A1 server with
+// wire's dependency adapters, registers the A4/A2/A3 routes in front of the 501
+// stubs and wires the A2 scheduler ticks. No listener is opened yet; call
+// Handler()/Listeners() or Start().
+func New(opts Options) (*App, error) {
+	if err := opts.resolve(); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(opts.DataDir, 0o755); err != nil {
+		return nil, fmt.Errorf("create data dir: %w", err)
+	}
+	// A3 fnos globals (settings + vendor alias file locations).
+	fnos.SetDataDir(opts.DataDir)
+	fnos.VendorDir = opts.VendorDir
+
+	app := &App{Options: opts}
+	app.Data = tasks.NewDataStore(opts.DataDir)
+
+	store, err := tasks.OpenTaskStore(opts.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("open tasks.db: %w", err)
+	}
+	app.Tasks = store
+	app.closers = append(app.closers, func() { _ = store.Close() })
+
+	// A4 sidecar state: config store + seed data, cookiecloud, channel health,
+	// AI settings, extension drafts, manual-browser scopes/desktop hub.
+	app.Config = sidecar.NewConfigStore(opts.DataDir, opts.VendorDir)
+	if err := app.Config.SeedData(); err != nil {
+		return nil, fmt.Errorf("seed data dir: %w", err)
+	}
+	app.ConfigHandlers = &sidecar.ConfigHandlers{Store: app.Config}
+	app.CookieStore = sidecar.NewCookieCloudStore(opts.DataDir)
+	app.CookieSync = sidecar.NewCookieCloudSync(opts.DataDir, func() sidecar.CookieCloudSettings {
+		return app.CookieStore.Settings(true)
+	})
+	app.Health = sidecar.NewHealthService(opts.DataDir)
+	app.AISettings = sidecar.NewAISettingsStore(opts.DataDir)
+	app.AI = &sidecar.AIHost{Store: app.AISettings}
+	app.Extension = &sidecar.ExtensionAPI{
+		Drafts: sidecar.NewDraftStore(),
+		Auth:   app.extensionAuth,
+		Owned:  app.ownedIdentifiers,
+	}
+	app.Desktop = sidecar.NewDesktopHub()
+	var backend sidecar.BrowserBackend
+	bridgeURL := strings.TrimSpace(os.Getenv("JAVSP_MANUAL_BROWSER_URL"))
+	if bridgeURL != "" {
+		backend = &sidecar.HTTPBrowserBackend{BaseURL: bridgeURL}
+	}
+	app.Scopes = sidecar.NewScopeManager(app.listenPort(), app.listenScheme(), backend)
+	app.Control = &sidecar.ControlHandler{Manager: app.Scopes, Backend: backend}
+	app.DesktopHandler = &sidecar.DesktopHandler{Hub: app.Desktop, Backend: backend, Authorized: app.desktopAuthorized}
+
+	// A4 discovery: ranking cache + verification registry + subscriptions.
+	client := discovery.NewClient(discovery.ClientConfig{TrustEnv: true})
+	app.Rankings = discovery.NewRankingCache(opts.dataFile(fileRankingsCache), func(url string) (string, error) {
+		return client.FetchHTML(url)
+	})
+	app.Rankings.FetchMore = func(url string) (string, error) {
+		return client.FetchMoreHTML(url)
+	}
+	app.Subscriptions = discovery.NewSubscriptions(opts.dataFile(fileSubscriptions), subscriptionCatalog{})
+
+	// A3 fnos bridge state + A2 fnos deadline scheduler.
+	app.Fnos = fnos.NewManager()
+	app.FnosScheduler = tasks.NewFnosScheduler(app.Data, app.runFnosNow)
+	app.FnosScheduler.Store = app.Data
+
+	// A2 task queue (worker pool + subprocess supervision + restart recovery).
+	if !opts.DisableManager {
+		manager, err := tasks.NewManager(tasks.ManagerConfig{
+			Store:      app.Tasks,
+			DataDir:    opts.DataDir,
+			VendorDir:  opts.VendorDir,
+			PythonPath: opts.PythonPath,
+			Workers:    opts.Workers,
+			EnvBuilder: app.sidecarEnv,
+			OnFinish:   app.onTaskFinish,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("task manager: %w", err)
+		}
+		app.Manager = manager
+		app.closers = append(app.closers, manager.Close)
+	}
+
+	// A1 httpsrv with the wiring adapters.
+	sources := &librarySources{app: app}
+	server := httpsrv.New(httpsrv.Deps{
+		DataDir:          opts.DataDir,
+		WebDir:           opts.WebDir,
+		NoVncDir:         opts.NoVncDir,
+		Version:          opts.Version,
+		ReleaseLabel:     opts.ReleaseLabel,
+		Deployment:       opts.Deployment,
+		VendorConfigPath: filepath.Join(opts.VendorDir, "config.yml"),
+		AIEnabled:        app.aiEnabled,
+		LibrarySources:   sources,
+		TaskSource:       &taskQuery{app: app},
+		Collection:       &sqliteCollection{app: app},
+		MediaRoots:       app.mediaRoots,
+		DiscoverySource:  &discoverySource{app: app},
+		// ImageSearch stays nil: A3 ports feature extraction/scoring but not the
+		// ImageIndex sqlite worker, so /api/image-search/* keep the Python
+		// "index not ready" 503 contract (documented gap in REPORT.md).
+	})
+	app.Server = server
+
+	// Outer mux: wired A4/A2/A3 routes first, then the complete httpsrv handler
+	// (its own mux with 501 stubs + SPA fallback) as the catch-all.
+	app.routes = map[string]httpsrv.Route{}
+	for _, route := range httpsrv.Routes() {
+		app.routes[route.Method+" "+route.Path] = route
+	}
+	outer := http.NewServeMux()
+	app.registerWiredRoutes(outer)
+	outer.Handle("/", server.Handler())
+	app.mux = outer
+	app.Handler = outer
+
+	app.buildScheduler()
+	if !opts.DisableScheduler {
+		ctx, cancel := context.WithCancel(context.Background())
+		app.cancel = cancel
+		app.startBackground(ctx)
+	}
+	return app, nil
+}
+
+// Close stops background work and releases the stores.
+func (a *App) Close() {
+	if a.cancel != nil {
+		a.cancel()
+		a.cancel = nil
+	}
+	if a.Scheduler != nil {
+		a.Scheduler.Stop()
+	}
+	for i := len(a.closers) - 1; i >= 0; i-- {
+		a.closers[i]()
+	}
+	a.closers = nil
+}
+
+// Listeners returns the frozen listener plan (plain / TLS / dual TLS).
+func (a *App) Listeners() (httpsrv.ListenerPlan, error) { return httpsrv.PlanListeners() }
+
+// Start serves HTTP(S) on the planned listeners until ctx is cancelled.
+func (a *App) Start(ctx context.Context) error {
+	plan, err := a.Listeners()
+	if err != nil {
+		return err
+	}
+	return a.Server.Serve(ctx, plan)
+}
+
+// aiEnabled reports whether an AI provider is configured for /api/runtime.
+func (a *App) aiEnabled() bool {
+	if a.AISettings == nil {
+		return false
+	}
+	settings, err := a.AISettings.LoadAISettings()
+	if err != nil {
+		return false
+	}
+	apiKey := ""
+	if settings.APIKey != nil {
+		apiKey = strings.TrimSpace(*settings.APIKey)
+	}
+	return apiKey != "" || strings.TrimSpace(settings.BaseURL) != ""
+}
+
+// listenPort / listenScheme derive the loopback bridge URL advertised to the
+// Python sidecar (manual browser internal fetch + desktop).
+func (a *App) listenPort() int {
+	host := strings.TrimSpace(os.Getenv("JAVSP_WEB_PORT"))
+	if host == "" {
+		return 8090
+	}
+	port := 0
+	for _, ch := range host {
+		if ch < '0' || ch > '9' {
+			return 8090
+		}
+		port = port*10 + int(ch-'0')
+	}
+	if port <= 0 {
+		return 8090
+	}
+	return port
+}
+
+func (a *App) listenScheme() string {
+	if strings.TrimSpace(os.Getenv("JAVSP_WEB_TLS_CERTFILE")) != "" {
+		return "https"
+	}
+	return "http"
+}
+
+// sidecarEnv supplies the per-task env additions tasks.Manager cannot know:
+// the manual-browser scope token/URL (A4 ScopeManager), the CookieCloud
+// snapshot file when CookieCloud is enabled (A4 CookieCloudSync), the
+// channel-health skip files/values and the ffmpeg hwaccel passthrough.
+func (a *App) sidecarEnv(task tasks.Task) (map[string]string, error) {
+	env := map[string]string{}
+	taskID := task.ID()
+	if taskID != "" {
+		manualTimeout := 180
+		if network := taskNetwork(task); network != nil {
+			if enabled, _ := network["manual_browser_enabled"].(bool); enabled {
+				manualTimeout = int(sidecar.ManualBrowserTimeout(network))
+			}
+		}
+		for key, value := range a.Scopes.RegisterScope(taskID, manualTimeout) {
+			env[key] = value
+		}
+	}
+	settings := a.CookieStore.Settings(true)
+	if settings.Enabled && taskID != "" {
+		cookies, err := a.CookieSync.SyncedCookies(settings, false, 15*time.Second)
+		if err == nil {
+			if path, err := sidecar.WriteCookieCloudSnapshot(a.Options.DataDir, taskID, cookies); err == nil {
+				env[contracts.EnvCookieCloudFile] = path
+			}
+		}
+	}
+	healthEnv := a.Health.Env()
+	if healthEnv.SkipFile != "" {
+		env[contracts.EnvSkipFile] = healthEnv.SkipFile
+	}
+	if len(healthEnv.SkipSources) > 0 {
+		env["JAVSP_WEB_SKIP_SOURCES"] = tasks.MarshalJSONEnv(healthEnv.SkipSources, false)
+	}
+	if len(healthEnv.SkipReasons) > 0 {
+		env["JAVSP_WEB_SKIP_REASONS"] = tasks.MarshalJSONEnv(healthEnv.SkipReasons, false)
+	}
+	if value := strings.TrimSpace(os.Getenv("JAVSP_FFMPEG_HWACCEL")); value != "" {
+		env["JAVSP_FFMPEG_HWACCEL"] = value
+	}
+	return env, nil
+}
+
+// taskNetwork extracts the task's network section from its config snapshot
+// (tasks carry it under config/network depending on the creator).
+func taskNetwork(task tasks.Task) map[string]any {
+	if network := tasks.MapValue(task["network"]); network != nil {
+		return network
+	}
+	if config := tasks.MapValue(task["config"]); config != nil {
+		if network := tasks.MapValue(config["network"]); network != nil {
+			return network
+		}
+	}
+	return nil
+}
+
+// onTaskFinish runs the post-success hooks A2 exposes: fnos auto-sync queueing
+// (A3) and channel-health observation (A4).
+func (a *App) onTaskFinish(task tasks.Task) {
+	if task.String("status") != string(contracts.TaskSucceeded) {
+		return
+	}
+	if a.FnosScheduler != nil {
+		paths := outputPaths(task)
+		if len(paths) > 0 {
+			a.FnosScheduler.QueueAutoSync(paths)
+		}
+	}
+}
+
+// outputPaths mirrors the save_dir/organized_files extraction used by the fnos
+// bridge notification hook.
+func outputPaths(task tasks.Task) []string {
+	out := []string{}
+	if progress := tasks.MapValue(task["progress"]); progress != nil {
+		if output := tasks.MapValue(progress["output"]); output != nil {
+			if saveDir := strings.TrimSpace(plainString(output["save_dir"])); saveDir != "" {
+				out = append(out, saveDir)
+			}
+		}
+	}
+	if organizer := tasks.MapValue(task["file_organizer"]); organizer != nil {
+		for _, item := range tasks.StringSliceValue(organizer["organized_files"]) {
+			if strings.TrimSpace(item) != "" {
+				out = append(out, item)
+			}
+		}
+	}
+	return out
+}
+
+// plainString returns a trimmed string for JSON-ish values.
+func plainString(v any) string {
+	if text, ok := v.(string); ok {
+		return strings.TrimSpace(text)
+	}
+	return ""
+}
+
+// runFnosNow is the A2 FnosScheduler RunNow hook backed by A3's fnos.RunOnce.
+func (a *App) runFnosNow(ctx context.Context, mode string, paths []string) (bool, error) {
+	settings := a.Fnos.Settings()
+	if !settings.Enabled {
+		return false, nil
+	}
+	done := make(chan *fnos.Summary, 1)
+	go func() {
+		summary := fnos.RunOnce(settings, func(message string) { a.Fnos.Log(message) }, fnos.RunOptions{
+			Mode:  mode,
+			Paths: paths,
+		})
+		done <- summary
+	}()
+	select {
+	case summary := <-done:
+		if summary == nil {
+			return false, nil
+		}
+		return summary.Failed == 0, nil
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+}
+
+// buildScheduler registers the default periodic jobs: A4 own logic for
+// CookieCloud / channel health / subscriptions, plus the A3 fnos tick.
+func (a *App) buildScheduler() {
+	scheduler := tasks.NewScheduler()
+	scheduler.AddDefaultJobs(
+		func(ctx context.Context) error {
+			a.CookieSync.SchedulerTick()
+			return nil
+		},
+		nil, // updater check: Python-only (app_update.py not ported)
+		func(ctx context.Context) error { return a.sourceHealthTick(ctx) },
+		func(ctx context.Context) error {
+			_, err := a.Subscriptions.Enqueue(true)
+			return err
+		},
+		nil, // javranking award sync: Sakura/javranking provider not ported
+	)
+	scheduler.Add(tasks.ScheduledJob{
+		Name:     "fnos-bridge-tick",
+		Interval: 5 * time.Second,
+		Tick: func(ctx context.Context) error {
+			a.FnosScheduler.Tick(ctx)
+			return nil
+		},
+	})
+	scheduler.Add(tasks.ScheduledJob{
+		Name:         "auto-scrape-schedules",
+		Interval:     tasks.AutoScrapeInterval,
+		InitialDelay: tasks.AutoScrapeInterval,
+		Tick: func(ctx context.Context) error {
+			return a.autoScrapeTick(ctx)
+		},
+	})
+	a.Scheduler = scheduler
+	a.schedulerOK = true
+}
+
+func (a *App) startBackground(ctx context.Context) {
+	a.Scheduler.Start(ctx)
+}
+
+// guard applies the frozen route auth level before a wired handler runs. The
+// 401/403 bodies are httpsrv's (identical to the stub routes).
+func (a *App) guard(method, path string, next http.Handler) http.Handler {
+	route, ok := a.routes[method+" "+path]
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ok {
+			switch route.Auth {
+			case httpsrv.AuthUser:
+				if _, authErr := a.Server.CurrentUser(r); authErr != nil {
+					httpsrv.WriteHTTPError(w, authErr)
+					return
+				}
+			case httpsrv.AuthAdmin:
+				if _, authErr := a.Server.RequireAdmin(r); authErr != nil {
+					httpsrv.WriteHTTPError(w, authErr)
+					return
+				}
+			case httpsrv.AuthOperator:
+				if _, authErr := a.Server.RequireOperator(r); authErr != nil {
+					httpsrv.WriteHTTPError(w, authErr)
+					return
+				}
+			case httpsrv.AuthInternal:
+				host, _, err := net.SplitHostPort(r.RemoteAddr)
+				if err != nil {
+					host = r.RemoteAddr
+				}
+				if host != "127.0.0.1" && host != "::1" && host != "testclient" {
+					httpsrv.WriteHTTPError(w, httpsrv.ErrHTTP(http.StatusForbidden, "人工验证内部接口仅供本机任务调用"))
+					return
+				}
+			case httpsrv.AuthWS:
+				// WebSocket handlers authenticate themselves (DesktopHandler
+				// checks the admin session cookie + same-origin).
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// sessionToken extracts the current session token from the request cookies,
+// preferring the cookie name matching the connection scheme like
+// httpsrv.session_token_for.
+func (a *App) sessionToken(r *http.Request) (string, bool) {
+	cookies := map[string]string{}
+	for _, cookie := range r.Cookies() {
+		cookies[cookie.Name] = cookie.Value
+	}
+	secure := r.TLS != nil
+	token := httpsrv.SessionToken(cookies, secure)
+	if token == "" {
+		return "", false
+	}
+	if _, ok := a.Server.Sessions.Lookup(token); !ok {
+		return "", false
+	}
+	return token, true
+}
+
+// extensionAuth satisfies sidecar.ExtensionAPI.Auth (session cookie required).
+func (a *App) extensionAuth(r *http.Request) (string, bool) { return a.sessionToken(r) }
+
+// desktopAuthorized satisfies sidecar.DesktopHandler.Authorized (admin only).
+func (a *App) desktopAuthorized(r *http.Request) bool {
+	if _, authErr := a.Server.RequireAdmin(r); authErr != nil {
+		return false
+	}
+	return true
+}

@@ -1,0 +1,478 @@
+package wire
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"javsp-go/internal/contracts/pyjson"
+	"javsp-go/internal/httpsrv"
+	"javsp-go/internal/tasks"
+)
+
+// readTimeout bounds a single adapter read (the httpsrv interfaces take no
+// context; every call is a short SQLite read or file stat).
+const readTimeout = 20 * time.Second
+
+func readCtx() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), readTimeout)
+}
+
+// ---------------------------------------------------------------------------
+// A2 -> httpsrv.LibrarySources
+// ---------------------------------------------------------------------------
+
+// librarySources adapts A2's tasks.db catalog (library_films), its revision /
+// metrics and the data/path-mappings.json file onto httpsrv.LibrarySources.
+//
+// The catalog items are re-parsed from the stored summary JSON text with the
+// canonical ordered codec so the serialised overview payload keeps Python's
+// key order byte-for-byte (TasksStore.Catalog returns Go maps, which lose it).
+type librarySources struct {
+	app *App
+}
+
+func (s *librarySources) store() *tasks.TaskStore { return s.app.Tasks }
+
+// Catalog mirrors task_store.catalog: every library_films summary plus the
+// _video_paths/_original_paths helper fields.
+func (s *librarySources) Catalog() ([]*httpsrv.OrderedMap, error) {
+	ctx, cancel := readCtx()
+	defer cancel()
+	db := s.store().DB()
+	if db == nil {
+		return nil, errors.New("tasks.db 不可用")
+	}
+	rows, err := db.QueryContext(ctx, `SELECT summary,
+		coalesce(json_extract(payload,'$.file_organizer.organized_files'), '[]'),
+		coalesce(json_extract(payload,'$.input_files'), '[]'),
+		coalesce(json_extract(payload,'$.file_organizer.original_files'), '[]')
+		FROM library_films`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]*httpsrv.OrderedMap, 0)
+	for rows.Next() {
+		var summaryText, organizedText, inputsText, originalsText string
+		if err := rows.Scan(&summaryText, &organizedText, &inputsText, &originalsText); err != nil {
+			return nil, err
+		}
+		item, err := orderedObject(summaryText)
+		if err != nil {
+			return nil, err
+		}
+		organized := decodeJSONList(organizedText)
+		inputs := decodeJSONList(inputsText)
+		originals := decodeJSONList(originalsText)
+		videoPaths := organized
+		if len(videoPaths) == 0 {
+			videoPaths = inputs
+		}
+		if len(videoPaths) == 0 {
+			if inputDir, ok := item.Get("input_directory"); ok {
+				videoPaths = []any{inputDir}
+			} else {
+				videoPaths = []any{nil}
+			}
+		}
+		item.Set("_video_paths", videoPaths)
+		item.Set("_original_paths", originals)
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+// DeleteCatalogEntries mirrors task_store.delete_catalog_entries and returns
+// the number of removed films.
+func (s *librarySources) DeleteCatalogEntries(ids []string) int {
+	if len(ids) == 0 {
+		return 0
+	}
+	ctx, cancel := readCtx()
+	defer cancel()
+	removed, err := s.store().DeleteCatalogEntries(ctx, ids)
+	if err != nil {
+		return 0
+	}
+	return removed
+}
+
+// CatalogRevision mirrors task_store.catalog_revision: a per-request direct
+// read of task_store_meta.library_revision_v1 (no TTL, so a write by any
+// process invalidates the overview caches on the next request).
+func (s *librarySources) CatalogRevision() string {
+	ctx, cancel := readCtx()
+	defer cancel()
+	path, rev, err := s.store().CatalogRevision(ctx)
+	if err != nil {
+		return path + ":-1"
+	}
+	return path + ":" + strconv.Itoa(rev)
+}
+
+// CatalogMetrics mirrors task_store.catalog_metrics (0.5s coalesced) with the
+// Python SELECT key order preserved for the overview payload bytes.
+func (s *librarySources) CatalogMetrics() *httpsrv.OrderedMap {
+	ctx, cancel := readCtx()
+	defer cancel()
+	metrics, err := s.store().CatalogMetrics(ctx)
+	if err != nil || metrics == nil {
+		return httpsrv.NewOrderedMap()
+	}
+	return orderedMetrics(metrics)
+}
+
+// MediaCatalog mirrors media.catalog_movies: remote media-server films. The Go
+// port has no media-server client yet, so the remote half is empty and the
+// overview merges only the local catalog (documented gap).
+func (s *librarySources) MediaCatalog() ([]*httpsrv.OrderedMap, []string) { return nil, nil }
+
+// MediaRevision mirrors media.catalog_revision (in-memory bump counter; 0 while
+// no media server catalog is cached).
+func (s *librarySources) MediaRevision() string { return "0" }
+
+// ListPathMappings mirrors storage.list_path_mappings (data/path-mappings.json).
+func (s *librarySources) ListPathMappings() []httpsrv.PathMapping {
+	return s.app.Options.pathMappings()
+}
+
+// Libraries mirrors media.overview_libraries: the selected media-server
+// libraries with their local roots. Without a media-server client this is empty.
+func (s *librarySources) Libraries() []httpsrv.Library { return nil }
+
+// Stat reports whether a media path exists (per-request availability pass).
+func (s *librarySources) Stat(path string) error {
+	_, err := os.Stat(path)
+	return err
+}
+
+// orderedObject parses JSON text into an ordered object.
+func orderedObject(text string) (*httpsrv.OrderedMap, error) {
+	parsed, err := pyjson.ParseJSON([]byte(text))
+	if err != nil {
+		return nil, err
+	}
+	obj, ok := parsed.(*pyjson.OrderedMap)
+	if !ok {
+		return nil, fmt.Errorf("JSON 对象格式无效")
+	}
+	return obj, nil
+}
+
+// decodeJSONList parses a JSON array column into ordered values.
+func decodeJSONList(text string) []any {
+	if strings.TrimSpace(text) == "" {
+		return []any{}
+	}
+	parsed, err := pyjson.ParseJSON([]byte(text))
+	if err != nil {
+		return []any{}
+	}
+	list, ok := parsed.([]any)
+	if !ok {
+		return []any{}
+	}
+	return list
+}
+
+// ---------------------------------------------------------------------------
+// A2 -> httpsrv.TaskQuerySource
+// ---------------------------------------------------------------------------
+
+// taskQuery adapts A2's TaskStore page/selection/children/detail projections.
+type taskQuery struct {
+	app *App
+}
+
+func (q *taskQuery) store() *tasks.TaskStore { return q.app.Tasks }
+
+func (q *taskQuery) filters(query httpsrv.TaskListQuery) tasks.TaskFilters {
+	filters := tasks.TaskFilters{
+		View:      query.View,
+		Query:     query.Query,
+		Field:     query.Field,
+		Status:    query.Status,
+		DateFrom:  query.DateFrom,
+		DateTo:    query.DateTo,
+		Sort:      query.Sort,
+		Direction: query.Direction,
+		GroupBy:   query.GroupBy,
+		Group:     query.Group,
+		Offset:    query.Offset,
+	}
+	if query.Limit != nil {
+		filters.Limit = *query.Limit
+	}
+	if query.SizeMin != nil {
+		value := int(*query.SizeMin)
+		filters.SizeMin = &value
+	}
+	if query.SizeMax != nil {
+		value := int(*query.SizeMax)
+		filters.SizeMax = &value
+	}
+	return filters
+}
+
+// ListTaskSummaries mirrors task_store.page (view=all|manual).
+func (q *taskQuery) ListTaskSummaries(query httpsrv.TaskListQuery) (*httpsrv.OrderedMap, error) {
+	ctx, cancel := readCtx()
+	defer cancel()
+	result, err := q.store().Page(ctx, q.filters(query))
+	if err != nil {
+		return nil, err
+	}
+	return q.orderedPage(ctx, result)
+}
+
+// orderedPage rebuilds the page result with Python's key order
+// (items/total/limit/offset/metrics) and the stored summary key order for each
+// item, so ETag payloads stay byte-stable across JSON writers.
+func (q *taskQuery) orderedPage(ctx context.Context, result map[string]any) (*httpsrv.OrderedMap, error) {
+	rawItems, _ := result["items"].([]map[string]any)
+	ordered, err := q.orderedTasks(ctx, mapsToIDs(rawItems))
+	if err != nil {
+		return nil, err
+	}
+	items := make([]any, len(rawItems))
+	for i, item := range rawItems {
+		if obj := ordered[rawID(item)]; obj != nil {
+			items[i] = obj
+			continue
+		}
+		items[i] = orderedValue(item)
+	}
+	out := httpsrv.NewOrderedMap().Set("items", items)
+	for _, key := range []string{"total", "limit", "offset"} {
+		if value, ok := result[key]; ok {
+			out.Set(key, value)
+		}
+	}
+	if metrics, ok := result["metrics"].(map[string]any); ok {
+		out.Set("metrics", orderedMetrics(metrics))
+	} else if value, ok := result["metrics"]; ok {
+		out.Set("metrics", orderedValue(value))
+	}
+	return out, nil
+}
+
+// orderedTasks re-reads task summaries by id and parses them with the ordered
+// codec (the TaskStore projections are unordered Go maps).
+func (q *taskQuery) orderedTasks(ctx context.Context, ids []string) (map[string]*httpsrv.OrderedMap, error) {
+	out := map[string]*httpsrv.OrderedMap{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	db := q.store().DB()
+	if db == nil {
+		return out, nil
+	}
+	placeholders := make([]string, len(ids))
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+	rows, err := db.QueryContext(ctx, "SELECT id, summary FROM tasks WHERE id IN ("+strings.Join(placeholders, ",")+")", args...)
+	if err != nil {
+		return out, nil
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, summaryText string
+		if err := rows.Scan(&id, &summaryText); err != nil {
+			continue
+		}
+		if obj, err := orderedObject(summaryText); err == nil {
+			out[id] = obj
+			continue
+		}
+		// Legacy payloads may not be objects; fall back to the generic decode.
+		if parsed, err := pyjson.ParseJSON([]byte(summaryText)); err == nil {
+			if obj, ok := parsed.(*pyjson.OrderedMap); ok {
+				out[id] = obj
+			}
+		}
+	}
+	return out, nil
+}
+
+// TaskSelection mirrors task_store.selection.
+func (q *taskQuery) TaskSelection(query httpsrv.TaskListQuery) (*httpsrv.OrderedMap, error) {
+	ctx, cancel := readCtx()
+	defer cancel()
+	result, err := q.store().Selection(ctx, query.View, query.Query, query.Field, query.Status)
+	if err != nil {
+		return nil, err
+	}
+	out := httpsrv.NewOrderedMap()
+	if items, ok := result["items"]; ok {
+		out.Set("items", orderedValue(items))
+	} else {
+		out.Set("items", []any{})
+	}
+	if total, ok := result["total"]; ok {
+		out.Set("total", total)
+	} else {
+		out.Set("total", 0)
+	}
+	return out, nil
+}
+
+// TaskChildren mirrors task_store.children (ordered by created_at,id).
+func (q *taskQuery) TaskChildren(taskID string) ([]*httpsrv.OrderedMap, error) {
+	ctx, cancel := readCtx()
+	defer cancel()
+	items, err := q.store().Children(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	ordered, _ := q.orderedTasks(ctx, mapsToIDs(items))
+	out := make([]*httpsrv.OrderedMap, 0, len(items))
+	for _, item := range items {
+		if obj := ordered[rawID(item)]; obj != nil {
+			out = append(out, obj)
+			continue
+		}
+		converted, _ := orderedValue(item).(*httpsrv.OrderedMap)
+		if converted == nil {
+			converted = httpsrv.NewOrderedMap()
+		}
+		out = append(out, converted)
+	}
+	return out, nil
+}
+
+// TaskDetail mirrors server._film_detail: the task record (payload | summary)
+// or the catalog detail, with added_at backfilled from the catalog summary.
+func (q *taskQuery) TaskDetail(taskID string) (*httpsrv.OrderedMap, bool) {
+	if strings.HasPrefix(taskID, "media-") {
+		// media.catalog_task needs the media-server client (not ported).
+		return nil, false
+	}
+	ctx, cancel := readCtx()
+	defer cancel()
+	item, ok := q.taskRecord(ctx, taskID)
+	if !ok {
+		item, ok = q.catalogDetail(ctx, taskID)
+	}
+	if !ok || item == nil {
+		return nil, false
+	}
+	if !item.Has("added_at") {
+		item.Set("added_at", q.catalogAddedAt(ctx, taskID))
+	}
+	return item, true
+}
+
+// taskRecord returns tasks.payload merged with tasks.summary in Python's
+// payload | summary order (existing keys keep their payload position).
+func (q *taskQuery) taskRecord(ctx context.Context, taskID string) (*httpsrv.OrderedMap, bool) {
+	db := q.store().DB()
+	if db == nil {
+		return nil, false
+	}
+	var payloadText, summaryText sql.NullString
+	err := db.QueryRowContext(ctx, "SELECT payload, summary FROM tasks WHERE id=?", taskID).Scan(&payloadText, &summaryText)
+	if err != nil {
+		return nil, false
+	}
+	out := httpsrv.NewOrderedMap()
+	for _, text := range []string{payloadText.String, summaryText.String} {
+		if strings.TrimSpace(text) == "" {
+			continue
+		}
+		parsed, err := pyjson.ParseJSON([]byte(text))
+		if err != nil {
+			continue
+		}
+		obj, ok := parsed.(*pyjson.OrderedMap)
+		if !ok {
+			continue
+		}
+		for _, key := range obj.Keys() {
+			value, _ := obj.Get(key)
+			out.Set(key, value)
+		}
+	}
+	if out.Len() == 0 {
+		return nil, false
+	}
+	return out, true
+}
+
+// catalogDetail mirrors task_store.catalog_detail (payload | summary).
+func (q *taskQuery) catalogDetail(ctx context.Context, taskID string) (*httpsrv.OrderedMap, bool) {
+	db := q.store().DB()
+	if db == nil {
+		return nil, false
+	}
+	var summaryText, payloadText string
+	err := db.QueryRowContext(ctx, "SELECT summary, payload FROM library_films WHERE id=?", taskID).Scan(&summaryText, &payloadText)
+	if err != nil {
+		return nil, false
+	}
+	out := httpsrv.NewOrderedMap()
+	for _, text := range []string{payloadText, summaryText} {
+		parsed, err := pyjson.ParseJSON([]byte(text))
+		if err != nil {
+			continue
+		}
+		obj, ok := parsed.(*pyjson.OrderedMap)
+		if !ok {
+			continue
+		}
+		for _, key := range obj.Keys() {
+			value, _ := obj.Get(key)
+			out.Set(key, value)
+		}
+	}
+	if out.Len() == 0 {
+		return nil, false
+	}
+	return out, true
+}
+
+// catalogAddedAt mirrors task_store.catalog_added_at.
+func (q *taskQuery) catalogAddedAt(ctx context.Context, taskID string) string {
+	db := q.store().DB()
+	if db == nil {
+		return ""
+	}
+	var summaryText string
+	if err := db.QueryRowContext(ctx, "SELECT summary FROM library_films WHERE id=?", taskID).Scan(&summaryText); err != nil {
+		return ""
+	}
+	obj, err := orderedObject(summaryText)
+	if err != nil {
+		return ""
+	}
+	return obj.String("added_at")
+}
+
+func mapsToIDs(items []map[string]any) []string {
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		if id := rawID(item); id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func rawID(item map[string]any) string {
+	value, ok := item["id"]
+	if !ok || value == nil {
+		return ""
+	}
+	return strings.TrimSpace(fmt.Sprint(value))
+}
