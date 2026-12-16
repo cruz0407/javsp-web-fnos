@@ -1,0 +1,536 @@
+{
+ "scope_cases": [
+  {
+   "files": [
+    "/movies/ABC-123-CD1.mp4"
+   ],
+   "dir": null,
+   "kind": "files",
+   "val": [
+    "c:\\movies\\abc-123-cd1.mp4"
+   ]
+  },
+  {
+   "files": [
+    "/movies/ABC-123-CD1.mp4",
+    "/movies/ABC-123-CD2.mp4"
+   ],
+   "dir": null,
+   "kind": "files",
+   "val": [
+    "c:\\movies\\abc-123-cd1.mp4",
+    "c:\\movies\\abc-123-cd2.mp4"
+   ]
+  },
+  {
+   "files": null,
+   "dir": "/movies/abc-123",
+   "kind": "path",
+   "val": "c:\\movies\\abc-123"
+  },
+  {
+   "files": [
+    "/movies/abc.mp4"
+   ],
+   "dir": null,
+   "kind": "path",
+   "val": "c:\\movies\\abc.mp4"
+  },
+  {
+   "files": [
+    "/movies/abc-123-part2.mp4"
+   ],
+   "dir": null,
+   "kind": "files",
+   "val": [
+    "c:\\movies\\abc-123-part2.mp4"
+   ]
+  },
+  {
+   "files": [
+    "/movies/abc-123-2.mp4"
+   ],
+   "dir": null,
+   "kind": "files",
+   "val": [
+    "c:\\movies\\abc-123-2.mp4"
+   ]
+  },
+  {
+   "files": [
+    "/movies/movie.mp4"
+   ],
+   "dir": null,
+   "kind": "path",
+   "val": "c:\\movies\\movie.mp4"
+  },
+  {
+   "files": [
+    "/movies/abc-123-cd1.mp4"
+   ],
+   "dir": "/movies/other",
+   "kind": "files",
+   "val": [
+    "c:\\movies\\abc-123-cd1.mp4"
+   ]
+  },
+  {
+   "files": [
+    "/movies/abc-123-cd1.mp4",
+    "/movies/abc-123.mp4"
+   ],
+   "dir": null,
+   "kind": "files",
+   "val": [
+    "c:\\movies\\abc-123-cd1.mp4",
+    "c:\\movies\\abc-123.mp4"
+   ]
+  },
+  {
+   "files": [
+    "/movies/abc-123.mp4"
+   ],
+   "dir": null,
+   "kind": "path",
+   "val": "c:\\movies\\abc-123.mp4"
+  }
+ ],
+ "identifiers": [
+  {
+   "in": "abc-123",
+   "out": "ABC-123"
+  },
+  {
+   "in": "FC2-PPV-1234567",
+   "out": "FC2-1234567"
+  },
+  {
+   "in": "fc2_12345",
+   "out": "FC2-12345"
+  },
+  {
+   "in": "ABC_123",
+   "out": "ABC_123"
+  },
+  {
+   "in": "123",
+   "err": "番号格式无效，请核对并修正，例如 ABC-123"
+  },
+  {
+   "in": "",
+   "err": "番号格式无效，请核对并修正，例如 ABC-123"
+  },
+  {
+   "in": "ABCD-123-456",
+   "out": "ABCD-123-456"
+  },
+  {
+   "in": " abc-123 ",
+   "out": "ABC-123"
+  }
+ ],
+ "copy_codes": [
+  {
+   "nfo": "ABC-123",
+   "name": "ABC-123-cd1.mp4",
+   "out": "ABC-123"
+  },
+  {
+   "nfo": "123456",
+   "name": "300MIUM-456.mp4",
+   "out": "123456"
+  },
+  {
+   "nfo": "",
+   "name": "ABC-123.mp4",
+   "out": "ABC-123"
+  },
+  {
+   "nfo": "XYZ-999",
+   "name": "OTHER-1.mp4",
+   "out": "XYZ-999"
+  }
+ ],
+ "blob_shas": [
+  {
+   "content": "",
+   "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+  },
+  {
+   "content": "abc",
+   "sha": "f2ba8f84ab5c1bce84a7b441cb1959cfc7093b7f"
+  },
+  {
+   "content": "hello world\n",
+   "sha": "3b18e512dba79e4c8300dd08aeb37f8e728b8dad"
+  }
+ ],
+ "decisions": [
+  {
+   "path": "/movies/ABC-123/ABC-123.mp4",
+   "name": "ABC-123.mp4",
+   "state": "new",
+   "label": "新影片",
+   "reason": "没有对应 NFO，准备获取影片资料",
+   "files": [
+    "/movies/ABC-123/ABC-123.mp4"
+   ],
+   "gaps": [
+    "poster",
+    "fanart"
+   ],
+   "actions": [
+    "将刮削资料"
+   ],
+   "missing_kinds": [
+    "poster"
+   ],
+   "availability": {
+    "nfo": false,
+    "preview": true
+   },
+   "preview_missing": false,
+   "preview_reason": "",
+   "readonly": false,
+   "manual_plot": false,
+   "manual_title": false,
+   "identity": "abc123",
+   "nfo_number": "",
+   "nfo_title": ""
+  },
+  {
+   "path": "/movies/DEF-456/DEF-456.mp4",
+   "name": "DEF-456.mp4",
+   "state": "review",
+   "label": "待检查",
+   "reason": "资料有效，但缺少或损坏 1 张图片；没有可信图片来源，请检查或强制重刮",
+   "files": [
+    "/movies/DEF-456/DEF-456.mp4"
+   ],
+   "gaps": [
+    "fanart"
+   ],
+   "actions": [
+    "请人工确认"
+   ],
+   "missing_kinds": [
+    "fanart"
+   ],
+   "availability": {
+    "nfo": true,
+    "title": true,
+    "plot": true,
+    "poster": true,
+    "fanart": false,
+    "stills": 0,
+    "preview": false
+   },
+   "preview_missing": true,
+   "preview_reason": "missing",
+   "readonly": false,
+   "manual_plot": true,
+   "manual_title": true
+  },
+  {
+   "path": "/movies/GHI-789/GHI-789.mp4",
+   "name": "GHI-789.mp4",
+   "state": "complete",
+   "label": "已完成",
+   "reason": "NFO 有效且对应影片，所需图片完整，跳过",
+   "files": [
+    "/movies/GHI-789/GHI-789.mp4"
+   ],
+   "gaps": [],
+   "actions": [],
+   "availability": {
+    "nfo": true,
+    "preview": true
+   },
+   "preview_missing": false
+  },
+  {
+   "path": "/movies/JKL-321/JKL-321.mp4",
+   "name": "JKL-321.mp4",
+   "state": "deferred",
+   "label": "暂缓处理",
+   "reason": "影片正在排队、处理或补图，暂不重复操作",
+   "files": [
+    "/movies/JKL-321/JKL-321.mp4"
+   ],
+   "gaps": [],
+   "actions": [],
+   "availability": {
+    "nfo": true,
+    "preview": true
+   },
+   "preview_missing": false
+  }
+ ],
+ "plan_items_3": [
+  {
+   "path": "/movies/ABC-123/ABC-123.mp4",
+   "name": "ABC-123.mp4",
+   "files": [
+    "/movies/ABC-123/ABC-123.mp4"
+   ],
+   "state": "new",
+   "label": "新影片",
+   "reason": "没有对应 NFO，准备获取影片资料",
+   "gaps": [
+    "poster",
+    "fanart"
+   ],
+   "actions": [
+    "将刮削资料"
+   ],
+   "missing_kinds": [
+    "poster"
+   ],
+   "availability": {
+    "nfo": false,
+    "preview": true
+   },
+   "preview_missing": false,
+   "preview_reason": "",
+   "readonly": false,
+   "manual_plot": false,
+   "manual_title": false,
+   "submit": true
+  },
+  {
+   "path": "/movies/DEF-456/DEF-456.mp4",
+   "name": "DEF-456.mp4",
+   "files": [
+    "/movies/DEF-456/DEF-456.mp4"
+   ],
+   "state": "review",
+   "label": "待检查",
+   "reason": "资料有效，但缺少或损坏 1 张图片；没有可信图片来源，请检查或强制重刮",
+   "gaps": [
+    "fanart"
+   ],
+   "actions": [
+    "请人工确认"
+   ],
+   "missing_kinds": [
+    "fanart"
+   ],
+   "availability": {
+    "nfo": true,
+    "title": true,
+    "plot": true,
+    "poster": true,
+    "fanart": false,
+    "stills": 0,
+    "preview": false
+   },
+   "preview_missing": true,
+   "preview_reason": "missing",
+   "readonly": false,
+   "manual_plot": true,
+   "manual_title": true,
+   "submit": false
+  },
+  {
+   "path": "/movies/GHI-789/GHI-789.mp4",
+   "name": "GHI-789.mp4",
+   "files": [
+    "/movies/GHI-789/GHI-789.mp4"
+   ],
+   "state": "complete",
+   "label": "已完成",
+   "reason": "NFO 有效且对应影片，所需图片完整，跳过",
+   "gaps": [],
+   "actions": [],
+   "missing_kinds": [],
+   "availability": {
+    "nfo": true,
+    "preview": true
+   },
+   "preview_missing": false,
+   "preview_reason": "",
+   "readonly": false,
+   "manual_plot": false,
+   "manual_title": false,
+   "submit": false
+  }
+ ],
+ "plan_summary": {
+  "checked": 4,
+  "items_total": 4,
+  "items": [
+   {
+    "path": "/movies/ABC-123/ABC-123.mp4",
+    "name": "ABC-123.mp4",
+    "files": [
+     "/movies/ABC-123/ABC-123.mp4"
+    ],
+    "state": "new",
+    "label": "新影片",
+    "reason": "没有对应 NFO，准备获取影片资料",
+    "gaps": [
+     "poster",
+     "fanart"
+    ],
+    "actions": [
+     "将刮削资料"
+    ],
+    "missing_kinds": [
+     "poster"
+    ],
+    "availability": {
+     "nfo": false,
+     "preview": true
+    },
+    "preview_missing": false,
+    "preview_reason": "",
+    "readonly": false,
+    "manual_plot": false,
+    "manual_title": false,
+    "submit": true
+   },
+   {
+    "path": "/movies/DEF-456/DEF-456.mp4",
+    "name": "DEF-456.mp4",
+    "files": [
+     "/movies/DEF-456/DEF-456.mp4"
+    ],
+    "state": "review",
+    "label": "待检查",
+    "reason": "资料有效，但缺少或损坏 1 张图片；没有可信图片来源，请检查或强制重刮",
+    "gaps": [
+     "fanart"
+    ],
+    "actions": [
+     "请人工确认"
+    ],
+    "missing_kinds": [
+     "fanart"
+    ],
+    "availability": {
+     "nfo": true,
+     "title": true,
+     "plot": true,
+     "poster": true,
+     "fanart": false,
+     "stills": 0,
+     "preview": false
+    },
+    "preview_missing": true,
+    "preview_reason": "missing",
+    "readonly": false,
+    "manual_plot": true,
+    "manual_title": true,
+    "submit": false
+   },
+   {
+    "path": "/movies/GHI-789/GHI-789.mp4",
+    "name": "GHI-789.mp4",
+    "files": [
+     "/movies/GHI-789/GHI-789.mp4"
+    ],
+    "state": "complete",
+    "label": "已完成",
+    "reason": "NFO 有效且对应影片，所需图片完整，跳过",
+    "gaps": [],
+    "actions": [],
+    "missing_kinds": [],
+    "availability": {
+     "nfo": true,
+     "preview": true
+    },
+    "preview_missing": false,
+    "preview_reason": "",
+    "readonly": false,
+    "manual_plot": false,
+    "manual_title": false,
+    "submit": false
+   },
+   {
+    "path": "/movies/JKL-321/JKL-321.mp4",
+    "name": "JKL-321.mp4",
+    "files": [
+     "/movies/JKL-321/JKL-321.mp4"
+    ],
+    "state": "deferred",
+    "label": "暂缓处理",
+    "reason": "影片正在排队、处理或补图，暂不重复操作",
+    "gaps": [],
+    "actions": [],
+    "missing_kinds": [],
+    "availability": {
+     "nfo": true,
+     "preview": true
+    },
+    "preview_missing": false,
+    "preview_reason": "",
+    "readonly": false,
+    "manual_plot": false,
+    "manual_title": false,
+    "submit": false
+   }
+  ],
+  "counts": {
+   "new": 1,
+   "review": 1,
+   "complete": 1,
+   "deferred": 1
+  },
+  "gap_counts": {
+   "poster": 1,
+   "fanart": 2
+  },
+  "gap_total": 3,
+  "skipped_complete": 1,
+  "skipped_attention": 2
+ },
+ "gap_payload": {
+  "total_films": 4,
+  "gap_total": 3,
+  "gap_counts": {
+   "poster": 1,
+   "fanart": 2
+  },
+  "created_tasks": 2,
+  "skipped_complete": 1,
+  "skipped_attention": 2,
+  "skipped_active": 1,
+  "failed": 1,
+  "failures": [
+   {
+    "name": "BAD-1.mp4",
+    "reason": "影片文件已不可访问，请重新检查"
+   }
+  ],
+  "message": "本地缺口计划完成：检查 4 部，发现 3 项缺口；直接创建 2 个修复子任务，跳过完整片 1 部。另有 2 部需人工检查，未创建任务。跳过 1 个正在处理的影片。 1 项无法创建任务。"
+ },
+ "gap_payload_clean": {
+  "total_films": 1,
+  "gap_total": 0,
+  "gap_counts": {},
+  "created_tasks": 0,
+  "skipped_complete": 1,
+  "skipped_attention": 0,
+  "skipped_active": 0,
+  "failed": 0,
+  "failures": [],
+  "message": "本地缺口计划完成：检查 1 部，发现 0 项缺口；直接创建 0 个修复子任务，跳过完整片 1 部。"
+ },
+ "cron_cases": [
+  {
+   "cron": "0 2 * * *",
+   "from": "2026-12-17T03:27:00+08:00",
+   "next": "2026-12-18T02:00+08:00"
+  },
+  {
+   "cron": "20 4 * * 1",
+   "from": "2026-12-17T03:27:00+08:00",
+   "next": "2026-12-21T04:20+08:00"
+  },
+  {
+   "cron": "*/15 * * * *",
+   "from": "2026-12-17T03:27:00+08:00",
+   "next": "2026-12-17T03:30+08:00"
+  }
+ ]
+}
