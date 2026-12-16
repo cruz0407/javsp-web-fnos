@@ -2,102 +2,215 @@ package discovery
 
 import (
 	"fmt"
-	"html"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
+
+	"golang.org/x/net/html"
 )
 
-// This file ports the discovery.py ranking parsers. The Python implementation
-// uses lxml xpath; golang.org/x/net/html is not in go.mod, so this is a
-// regex/segment parser covering the frozen page structures (JavDB movie-list
-// cards, FC2 ranklist, MissAV thumbnail cards, JavLibrary video cards). Full
-// lxml parity for future site markup changes should swap in x/net/html
-// (reported as a dependency request).
+// This file ports the discovery.py ranking parsers onto golang.org/x/net/html.
+// The Python implementation uses lxml xpath; every helper below mirrors the
+// xpath axes used there (descendant `.//`, direct child `./`, class-token
+// predicate, normalize-space, string(@attr), attribute presence predicates,
+// text()/normalize-space(.)). Parsing structure instead of splitting raw HTML
+// keeps the adapters robust to site markup changes (nested wrappers, attribute
+// reordering, entity encoding, whitespace/comment noise).
 
-func classAttrRE(className string) *regexp.Regexp {
-	return regexp.MustCompile(`(?i)class\s*=\s*["'][^"']*\b` + regexp.QuoteMeta(className) + `\b[^"']*["']`)
+func parseDocument(content string) (*html.Node, error) {
+	doc, err := html.Parse(strings.NewReader(content))
+	if err != nil {
+		return nil, NewSourceError("来源没有返回可解析的页面", 0, "")
+	}
+	return doc, nil
 }
 
-func splitByClass(content, className string) []string {
-	re := classAttrRE(className)
-	indexes := re.FindAllStringIndex(content, -1)
-	if len(indexes) == 0 {
+func nodeAttr(n *html.Node, name string) string {
+	if n == nil {
+		return ""
+	}
+	for _, attr := range n.Attr {
+		if strings.EqualFold(attr.Key, name) {
+			return attr.Val
+		}
+	}
+	return ""
+}
+
+func hasAttr(n *html.Node, name string) bool {
+	if n == nil {
+		return false
+	}
+	for _, attr := range n.Attr {
+		if strings.EqualFold(attr.Key, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasClass mirrors the xpath predicate contains(concat(" ", normalize-space(@class), " "), " name ").
+func hasClass(n *html.Node, className string) bool {
+	if n == nil || n.Type != html.ElementNode {
+		return false
+	}
+	value := nodeAttr(n, "class")
+	if value == "" {
+		return false
+	}
+	for _, token := range strings.Fields(value) {
+		if token == className {
+			return true
+		}
+	}
+	return false
+}
+
+// classAttrContains mirrors xpath contains(@class, "sub").
+func classAttrContains(n *html.Node, substring string) bool {
+	if n == nil || n.Type != html.ElementNode {
+		return false
+	}
+	return strings.Contains(nodeAttr(n, "class"), substring)
+}
+
+func childElements(n *html.Node) []*html.Node {
+	if n == nil {
 		return nil
 	}
-	out := make([]string, 0, len(indexes))
-	for i, idx := range indexes {
-		end := len(content)
-		if i+1 < len(indexes) {
-			end = indexes[i+1][0]
+	children := []*html.Node{}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.ElementNode {
+			children = append(children, c)
 		}
-		start := idx[0]
-		// Include the opening tag for attribute inspection.
-		if tagStart := strings.LastIndexByte(content[:start], '<'); tagStart >= 0 && start-tagStart < 2 {
-			start = tagStart
-		}
-		out = append(out, content[start:end])
 	}
+	return children
+}
+
+// descendants returns all element descendants of root in document order
+// (equivalent to xpath `.//*` / `.//tag`).
+func descendants(root *html.Node, match func(*html.Node) bool) []*html.Node {
+	out := []*html.Node{}
+	if root == nil {
+		return out
+	}
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			if c.Type == html.ElementNode {
+				if match(c) {
+					out = append(out, c)
+				}
+				walk(c)
+			}
+		}
+	}
+	walk(root)
 	return out
 }
 
-func attrValue(segment, name string) string {
-	re := regexp.MustCompile(`(?is)\b` + regexp.QuoteMeta(name) + `\s*=\s*["']([^"']*)["']`)
-	m := re.FindStringSubmatch(segment)
-	if m == nil {
+func firstDescendant(root *html.Node, match func(*html.Node) bool) *html.Node {
+	nodes := descendants(root, match)
+	if len(nodes) == 0 {
+		return nil
+	}
+	return nodes[0]
+}
+
+func tagIs(name string) func(*html.Node) bool {
+	return func(n *html.Node) bool {
+		return strings.EqualFold(n.Data, name)
+	}
+}
+
+// rawText concatenates all descendant text nodes in document order
+// (equivalent to xpath string(.) / normalize-space(.) with no inserted spaces).
+func rawText(n *html.Node) string {
+	if n == nil {
 		return ""
 	}
-	return html.UnescapeString(m[1])
-}
-
-func hasClassAttr(segment, className string) bool {
-	return classAttrRE(className).MatchString(segment)
-}
-
-var tagStripRE = regexp.MustCompile(`(?s)<[^>]*>`)
-
-func elementText(segment, className string) string {
-	re := regexp.MustCompile(`(?is)<([a-zA-Z0-9]+)[^>]*class\s*=\s*["'][^"']*\b` + regexp.QuoteMeta(className) + `\b[^"']*["'][^>]*>(.*?)</([a-zA-Z0-9]+)>`)
-	m := re.FindStringSubmatch(segment)
-	if m == nil {
-		// Fallback: attribute then text until next tag.
-		attr := classAttrRE(className)
-		idx := attr.FindStringIndex(segment)
-		if idx == nil {
-			return ""
+	var b strings.Builder
+	var walk func(*html.Node)
+	walk = func(node *html.Node) {
+		if node.Type == html.TextNode {
+			b.WriteString(node.Data)
+			return
 		}
-		rest := segment[idx[1]:]
-		if pos := strings.IndexByte(rest, '>'); pos >= 0 {
-			rest = rest[pos+1:]
-		}
-		rest = tagStripRE.ReplaceAllString(rest, " ")
-		rest = html.UnescapeString(rest)
-		return strings.Join(strings.Fields(rest), " ")
-	}
-	inner := tagStripRE.ReplaceAllString(m[2], " ")
-	return strings.Join(strings.Fields(html.UnescapeString(inner)), " ")
-}
-
-func firstAnchorTag(segment string) string {
-	re := regexp.MustCompile(`(?is)<a\b[^>]*>`)
-	return re.FindString(segment)
-}
-
-func imgSrcIn(segment, classHint string) string {
-	scope := segment
-	if classHint != "" {
-		re := regexp.MustCompile(`(?is)<([a-zA-Z0-9]+)[^>]*class\s*=\s*["'][^"']*\b` + regexp.QuoteMeta(classHint) + `\b[^"']*["'][^>]*>(.*?)</([a-zA-Z0-9]+)>`)
-		if m := re.FindStringSubmatch(segment); m != nil {
-			scope = m[2]
+		for c := node.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
 		}
 	}
-	re := regexp.MustCompile(`(?is)<img\b[^>]*>`)
-	img := re.FindString(scope)
-	if img == "" {
+	walk(n)
+	return b.String()
+}
+
+// normalizeSpace mirrors xpath normalize-space(): collapse XML whitespace
+// (space, tab, CR, LF) sequences and trim. Non-breaking spaces stay intact
+// like in libxml2.
+func normalizeSpace(value string) string {
+	fields := strings.FieldsFunc(value, func(r rune) bool {
+		return r == ' ' || r == '\t' || r == '\n' || r == '\r'
+	})
+	return strings.Join(fields, " ")
+}
+
+func normalizedText(n *html.Node) string {
+	return normalizeSpace(rawText(n))
+}
+
+// firstDescendantWithClassText mirrors normalize-space(.//*[has_class(cls)]).
+func firstDescendantWithClassText(root *html.Node, className string) string {
+	node := firstDescendant(root, func(n *html.Node) bool { return hasClass(n, className) })
+	if node == nil {
 		return ""
 	}
-	return attrValue(img, "src")
+	return normalizedText(node)
+}
+
+func firstDescendantWithClassContainsText(root *html.Node, substring string) string {
+	node := firstDescendant(root, func(n *html.Node) bool { return classAttrContains(n, substring) })
+	if node == nil {
+		return ""
+	}
+	return normalizedText(node)
+}
+
+// firstImgAttr mirrors string(.//img/@attr): the first img descendant that
+// actually carries the attribute (xpath attribute nodes only exist when set).
+func firstImgAttr(root *html.Node, attrName string) string {
+	if root == nil {
+		return ""
+	}
+	node := firstDescendant(root, func(n *html.Node) bool {
+		return strings.EqualFold(n.Data, "img") && hasAttr(n, attrName)
+	})
+	if node == nil {
+		return ""
+	}
+	return nodeAttr(node, attrName)
+}
+
+// imgAttrWithinClass mirrors string(.//*[has_class(cls)]//img/@attr).
+func imgAttrWithinClass(root *html.Node, className, attrName string) string {
+	container := firstDescendant(root, func(n *html.Node) bool { return hasClass(n, className) })
+	if container == nil {
+		return ""
+	}
+	return firstImgAttr(container, attrName)
+}
+
+// firstDirectChild returns the first direct child element matching match.
+func firstDirectChild(n *html.Node, match func(*html.Node) bool) *html.Node {
+	if n == nil {
+		return nil
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.ElementNode && match(c) {
+			return c
+		}
+	}
+	return nil
 }
 
 func uniqueRows(rows []map[string]any) []map[string]any {
@@ -114,8 +227,10 @@ func uniqueRows(rows []map[string]any) []map[string]any {
 	return out
 }
 
+var datePatternRE = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+
 func sourceDate(value string) string {
-	if !regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`).MatchString(value) {
+	if !datePatternRE.MatchString(value) {
 		return ""
 	}
 	if _, err := time.Parse("2006-01-02", value); err != nil {
@@ -126,103 +241,138 @@ func sourceDate(value string) string {
 
 var hrefVideoRE = regexp.MustCompile(`^/v/[A-Za-z0-9]+$`)
 
-// ParseJavDB mirrors parse_javdb.
+// cardsInClassList mirrors //*[has_class(container)]/*[has_class(card)]:
+// direct card children of every container with the given class, document order.
+func cardsInClassList(doc *html.Node, containerClass, cardClass string) []*html.Node {
+	containers := descendants(doc, func(n *html.Node) bool { return hasClass(n, containerClass) })
+	cards := []*html.Node{}
+	for _, container := range containers {
+		for _, child := range childElements(container) {
+			if hasClass(child, cardClass) {
+				cards = append(cards, child)
+			}
+		}
+	}
+	return cards
+}
+
+// ParseJavDB mirrors parse_javdb / _javdb_movies.
 func ParseJavDB(content string, ranked bool) ([]map[string]any, error) {
-	if ranked && !regexp.MustCompile(`(?is)<h3[^>]*class\s*=\s*["'][^"']*\bmain-title\b[^"']*["']`).MatchString(content) {
-		return nil, NewSourceError("JavDB 未返回排行榜页面", 0, "")
+	doc, err := parseDocument(content)
+	if err != nil {
+		return nil, err
+	}
+	if ranked {
+		mainTitle := firstDescendant(doc, func(n *html.Node) bool {
+			return strings.EqualFold(n.Data, "h3") && hasClass(n, "main-title")
+		})
+		if mainTitle == nil {
+			return nil, NewSourceError("JavDB 未返回排行榜页面", 0, "")
+		}
 	}
 	rows := []map[string]any{}
 	position := 0
-	for _, card := range splitByClass(content, "item") {
+	for _, card := range cardsInClassList(doc, "movie-list", "item") {
 		position++
-		anchor := firstAnchorTag(card)
-		if anchor == "" {
+		link := firstDirectChild(card, tagIs("a"))
+		if link == nil {
 			continue
 		}
-		href := attrValue(anchor, "href")
-		title := strings.TrimSpace(attrValue(anchor, "title"))
-		codeRaw := elementText(card, "video-title")
-		if strong := regexp.MustCompile(`(?is)<strong[^>]*>(.*?)</strong>`).FindStringSubmatch(codeRaw); strong != nil {
-			codeRaw = tagStripRE.ReplaceAllString(strong[1], "")
+		href := nodeAttr(link, "href")
+		title := strings.TrimSpace(nodeAttr(link, "title"))
+		codeText := ""
+		if videoTitle := firstDescendant(link, func(n *html.Node) bool { return hasClass(n, "video-title") }); videoTitle != nil {
+			if strong := firstDescendant(videoTitle, tagIs("strong")); strong != nil {
+				codeText = normalizedText(strong)
+			}
 		}
-		code, ok := NormalizeCode(strings.TrimSpace(codeRaw))
+		code, ok := NormalizeCode(codeText)
 		if !ok || title == "" || !hrefVideoRE.MatchString(href) {
 			continue
 		}
 		row := map[string]any{
 			"code": code, "title": title, "source": "javdb",
 			"source_url":  JavDB + href,
-			"cover":       SafeURL(JavDB, imgSrcIn(card, "cover"), []string{"jdbstatic.com"}),
-			"released_at": sourceDate(elementText(card, "meta")),
+			"cover":       SafeURL(JavDB, imgAttrWithinClass(link, "cover", "src"), []string{"jdbstatic.com"}),
+			"released_at": sourceDate(firstDescendantWithClassText(link, "meta")),
 		}
 		if ranked {
 			row["rank"] = position
 		}
 		rows = append(rows, row)
 	}
-	if len(rows) == 0 && !classAttrRE("empty-message").MatchString(content) {
-		return nil, NewSourceError("JavDB 页面结构改变或没有可识别的影片", 0, "")
+	if len(rows) == 0 {
+		empty := firstDescendant(doc, func(n *html.Node) bool { return hasClass(n, "empty-message") })
+		if empty == nil {
+			return nil, NewSourceError("JavDB 页面结构改变或没有可识别的影片", 0, "")
+		}
 	}
 	return uniqueRows(rows), nil
 }
 
+var (
+	fc2HrefRE    = regexp.MustCompile(`^/article_search\.php\?id=(\d{5,8})$`)
+	fc2RankLabel = regexp.MustCompile(`^[0-9]+$`)
+)
+
 // ParseFC2 mirrors parse_fc2.
 func ParseFC2(content string) ([]map[string]any, error) {
+	doc, err := parseDocument(content)
+	if err != nil {
+		return nil, err
+	}
 	rows := []map[string]any{}
-	hrefRE := regexp.MustCompile(`^/article_search\.php\?id=(\d{5,8})$`)
-	for _, card := range splitByClass(content, "c-ranklist-110") {
-		position := strings.TrimSpace(elementText(card, "c-ranklabel-120"))
+	cards := descendants(doc, func(n *html.Node) bool { return hasClass(n, "c-ranklist-110") })
+	for _, card := range cards {
+		position := firstDescendantWithClassText(card, "c-ranklabel-120")
 		if position == "" {
-			position = strings.TrimSpace(elementText(card, "c-ranklabel-121"))
+			position = firstDescendantWithClassText(card, "c-ranklabel-121")
 		}
-		if position == "" || strings.Trim(position, "0123456789") != "" {
+		if !fc2RankLabel.MatchString(position) {
 			continue
 		}
-		rank := 0
-		for _, r := range position {
-			rank = rank*10 + int(r-'0')
+		rank, err := parsePositiveInt(position)
+		if err != nil || rank < 1 {
+			continue
 		}
-		// Cover link: anchor containing an img inside the thumbnail cell.
-		tmb := splitByClass(card, "c-ranklist-110_tmb")
-		scope := card
-		if len(tmb) > 0 {
-			scope = tmb[0]
-		}
-		anchorRe := regexp.MustCompile(`(?is)<a\b[^>]*>(.*?)</a>`)
-		var href string
-		var coverSrc string
-		for _, m := range anchorRe.FindAllStringSubmatch(scope, -1) {
-			inner := m[1]
-			full := m[0]
-			if strings.Contains(strings.ToLower(inner), "<img") {
-				href = attrValue(full, "href")
-				img := regexp.MustCompile(`(?is)<img\b[^>]*>`).FindString(inner)
-				if img != "" {
-					coverSrc = attrValue(img, "src")
-				}
+		// xpath .//*[has_class("c-ranklist-110_tmb")]/a[img]
+		var coverLink *html.Node
+		for _, container := range descendants(card, func(n *html.Node) bool { return hasClass(n, "c-ranklist-110_tmb") }) {
+			candidate := firstDirectChild(container, func(n *html.Node) bool {
+				return strings.EqualFold(n.Data, "a") && firstDirectChild(n, tagIs("img")) != nil
+			})
+			if candidate != nil {
+				coverLink = candidate
 				break
 			}
 		}
-		match := hrefRE.FindStringSubmatch(href)
-		if match == nil || rank < 1 {
+		if coverLink == nil {
+			continue
+		}
+		href := nodeAttr(coverLink, "href")
+		match := fc2HrefRE.FindStringSubmatch(href)
+		if match == nil {
 			continue
 		}
 		title := ""
-		for _, m := range anchorRe.FindAllStringSubmatch(card, -1) {
-			if attrValue(m[0], "href") != href {
+		for _, link := range descendants(card, tagIs("a")) {
+			if nodeAttr(link, "href") != href {
 				continue
 			}
-			if strings.Contains(strings.ToLower(m[1]), "<img") {
+			if firstDirectChild(link, tagIs("img")) != nil {
 				continue
 			}
-			text := strings.Join(strings.Fields(html.UnescapeString(tagStripRE.ReplaceAllString(m[1], " "))), " ")
-			if text != "" {
+			if text := normalizedText(link); text != "" {
 				title = text
 				break
 			}
 		}
 		if title == "" {
 			continue
+		}
+		coverSrc := ""
+		if img := firstDirectChild(coverLink, tagIs("img")); img != nil {
+			coverSrc = nodeAttr(img, "src")
 		}
 		rows = append(rows, map[string]any{
 			"rank": rank, "code": "FC2-" + match[1], "title": title, "source": "fc2",
@@ -239,33 +389,58 @@ func ParseFC2(content string) ([]map[string]any, error) {
 	return uniqueRows(rows), nil
 }
 
+func parsePositiveInt(value string) (int, error) {
+	result := 0
+	for _, r := range value {
+		if r < '0' || r > '9' {
+			return 0, fmt.Errorf("invalid integer")
+		}
+		result = result*10 + int(r-'0')
+	}
+	if result <= 0 {
+		return 0, fmt.Errorf("non-positive integer")
+	}
+	return result, nil
+}
+
 // ParseJavLibrary mirrors parse_javlibrary / _javlibrary_movies.
 func ParseJavLibrary(content, source string, offset int) []map[string]any {
+	doc, err := parseDocument(content)
+	if err != nil {
+		return []map[string]any{}
+	}
+	// cards = //*[has_class("videos")]/*[has_class("video")], falling back to
+	// //*[has_class("videothumblist")]//*[has_class("video")].
+	cards := cardsInClassList(doc, "videos", "video")
+	if len(cards) == 0 {
+		for _, container := range descendants(doc, func(n *html.Node) bool { return hasClass(n, "videothumblist") }) {
+			cards = append(cards, descendants(container, func(n *html.Node) bool { return hasClass(n, "video") })...)
+		}
+	}
 	rows := []map[string]any{}
-	cards := splitByClass(content, "video")
 	position := 0
 	for _, card := range cards {
 		position++
-		code, ok := NormalizeCode(elementText(card, "id"))
+		code, ok := NormalizeCode(firstDescendantWithClassText(card, "id"))
 		if !ok {
 			continue
 		}
-		href := ""
-		if anchor := firstAnchorTag(card); anchor != "" {
-			href = attrValue(anchor, "href")
+		link := firstDirectChild(card, tagIs("a"))
+		if link == nil {
+			link = firstDescendant(card, tagIs("a"))
 		}
-		title := elementText(card, "title")
+		href := ""
+		if link != nil {
+			href = nodeAttr(link, "href")
+		}
+		title := firstDescendantWithClassText(card, "title")
 		if title == "" {
 			title = code
-		}
-		coverSrc := ""
-		if img := regexp.MustCompile(`(?is)<img\b[^>]*>`).FindString(card); img != "" {
-			coverSrc = attrValue(img, "src")
 		}
 		rows = append(rows, map[string]any{
 			"rank": offset + position, "code": code, "title": title, "source": source,
 			"source_url":  SafeURL(JavLibrary+"/cn/", href, []string{"f101w.com"}),
-			"cover":       SafeURL(JavLibrary+"/cn/", coverSrc, []string{"f101w.com", "dmm.co.jp"}),
+			"cover":       SafeURL(JavLibrary+"/cn/", firstImgAttr(card, "src"), []string{"f101w.com", "dmm.co.jp"}),
 			"released_at": "",
 		})
 	}
@@ -274,48 +449,52 @@ func ParseJavLibrary(content, source string, offset int) []map[string]any {
 
 // ParseMoreHot mirrors parse_more_hot / _missav_movies.
 func ParseMoreHot(content, source string, offset int) []map[string]any {
+	doc, err := parseDocument(content)
+	if err != nil {
+		return []map[string]any{}
+	}
+	cards := descendants(doc, func(n *html.Node) bool {
+		return hasClass(n, "thumbnail") && hasClass(n, "group")
+	})
 	rows := []map[string]any{}
 	position := 0
-	for _, card := range splitByClass(content, "thumbnail") {
-		if !hasClassAttr(card, "group") {
-			continue
-		}
+	for _, card := range cards {
 		position++
-		anchorRE := regexp.MustCompile(`(?is)<a\b[^>]*>`)
+		links := descendants(card, func(n *html.Node) bool {
+			return strings.EqualFold(n.Data, "a") && hasAttr(n, "alt")
+		})
 		code := ""
-		href := ""
-		for _, anchor := range anchorRE.FindAllString(card, -1) {
-			alt := attrValue(anchor, "alt")
-			if value, ok := NormalizeCode(alt); ok {
-				if code == "" {
-					code = value
-					href = attrValue(anchor, "href")
-				} else if value == code {
-					href = attrValue(anchor, "href")
-				}
+		for _, link := range links {
+			if value, ok := NormalizeCode(nodeAttr(link, "alt")); ok {
+				code = value
+				break
 			}
 		}
 		if code == "" {
 			continue
 		}
-		title := elementText(card, "text-secondary")
+		href := ""
+		for _, link := range links {
+			if value, ok := NormalizeCode(nodeAttr(link, "alt")); ok && value == code {
+				href = nodeAttr(link, "href")
+				break
+			}
+		}
+		title := firstDescendantWithClassText(card, "text-secondary")
 		if title == "" {
-			title = elementText(card, "truncate")
+			title = firstDescendantWithClassContainsText(card, "truncate")
 		}
 		if title == "" {
-			if img := regexp.MustCompile(`(?is)<img\b[^>]*>`).FindString(card); img != "" {
-				title = attrValue(img, "alt")
+			if img := firstDescendant(card, func(n *html.Node) bool { return strings.EqualFold(n.Data, "img") && hasAttr(n, "alt") }); img != nil {
+				title = normalizeSpace(nodeAttr(img, "alt"))
 			}
 		}
 		if title == "" {
 			title = code
 		}
-		cover := ""
-		if img := regexp.MustCompile(`(?is)<img\b[^>]*>`).FindString(card); img != "" {
-			cover = attrValue(img, "data-src")
-			if cover == "" {
-				cover = attrValue(img, "src")
-			}
+		cover := firstImgAttr(card, "data-src")
+		if cover == "" {
+			cover = firstImgAttr(card, "src")
 		}
 		rows = append(rows, map[string]any{
 			"rank": offset + position, "code": code, "title": title, "source": source,

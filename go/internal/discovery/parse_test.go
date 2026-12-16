@@ -143,3 +143,128 @@ func TestParseRankingPageChallengeAndSelection(t *testing.T) {
 		t.Fatalf("empty board error = %v", err)
 	}
 }
+
+func TestParseJavDBDOMRobustness(t *testing.T) {
+	// Attribute order shuffled, single quotes, nested wrappers, comments and
+	// HTML entities must parse like lxml DOM traversal.
+	content := `<html><body>
+<div class="rankings-wrapper">
+  <h3 class="main-title"><span>Rankings</span></h3>
+  <div class="movie-list">
+    <!-- comment between cards -->
+    <section class="item featured">
+      <a title='A &amp; B "quoted"' href='/v/abc123' class="box">
+        <div class="cover-wrap"><div class="cover"><img alt="x" src="//c0.jdbstatic.com/covers/abc.jpg"></div></div>
+        <div class="meta"> 2024-02-03 </div>
+        <div class="video-title"><span><strong>
+          abc-123
+        </strong></span></div>
+      </a>
+    </section>
+    <div class="item">
+      <a href="/v/def456" title="Second"><div class="video-title"><strong>DEF-456</strong></div></div>
+      <a href="/other" title="Not a video link"><strong>IGNORED-001</strong></a>
+    </div>
+  </div>
+</div>
+</body></html>`
+	rows, err := ParseJavDB(content, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("rows = %#v", rows)
+	}
+	first := rows[0]
+	if first["code"] != "ABC-123" || first["title"] != `A & B "quoted"` || first["rank"] != 1 ||
+		first["source_url"] != "https://javdb.com/v/abc123" ||
+		first["cover"] != "https://c0.jdbstatic.com/covers/abc.jpg" ||
+		first["released_at"] != "2024-02-03" {
+		t.Fatalf("first row = %#v", first)
+	}
+	// The second item has no cover/meta and only its direct child anchor is used.
+	second := rows[1]
+	if second["code"] != "DEF-456" || second["rank"] != 2 || second["cover"] != "" || second["released_at"] != "" {
+		t.Fatalf("second row = %#v", second)
+	}
+	// Non-ranked mode does not require the main-title heading.
+	if rows, err := ParseJavDB(`<div class="movie-list"><div class="item"><a href="/v/x1" title="X"><div class="video-title"><strong>XYZ-001</strong></div></a></div></div>`, false); err != nil || len(rows) != 1 || rows[0]["rank"] != nil {
+		t.Fatalf("non-ranked rows = %#v, %v", rows, err)
+	}
+}
+
+func TestParseJavLibraryFallbackNestedCards(t *testing.T) {
+	content := `<html><body><div class="videothumblist"><div class="row"><div class="video">
+		<a href="./ABC-001.html"><div class="id">ABC-001</div><div class="title">First <b>Title</b></div>
+		<figure><img data-src="ignored" src="https://pics.dmm.co.jp/ABC-001.jpg"></figure></a>
+	</div></div><div class="video"><a href="./ABC-002.html"><div class="id">abc-002</div></a></div></div></body></html>`
+	rows := ParseJavLibrary(content, "javlibrary_top", 25)
+	if len(rows) != 2 {
+		t.Fatalf("rows = %#v", rows)
+	}
+	if rows[0]["code"] != "ABC-001" || rows[0]["rank"] != 26 || rows[0]["title"] != "First Title" ||
+		rows[0]["cover"] != "https://pics.dmm.co.jp/ABC-001.jpg" ||
+		rows[0]["source_url"] != "https://www.f101w.com/cn/ABC-001.html" {
+		t.Fatalf("row0 = %#v", rows[0])
+	}
+	if rows[1]["code"] != "ABC-002" || rows[1]["rank"] != 27 || rows[1]["title"] != "ABC-002" {
+		t.Fatalf("row1 = %#v", rows[1])
+	}
+}
+
+func TestParseFC2DOMRobustness(t *testing.T) {
+	content := `<html><body>
+	<section class="c-ranklist-110 card">
+		<div class="c-ranklabel-120"><span> 2 </span></div>
+		<div class="c-ranklist-110_tmb"><a href="/article_search.php?id=2222222"><img alt="cover" src="https://contents.fc2.com/2.jpg"></a></div>
+		<a href="/article_search.php?id=2222222"><img src="https://contents.fc2.com/thumb.jpg"></a>
+		<div class="title"><a href="/article_search.php?id=2222222">  Second &amp; Title </a></div>
+	</section>
+	<section class="c-ranklist-110 card">
+		<div class="c-ranklabel-121">1</div>
+		<div class="c-ranklist-110_tmb"><a href="/article_search.php?id=1111111"><img src="https://contents.fc2.com/1.jpg"></a></div>
+		<a href="/article_search.php?id=1111111">First</a>
+	</section>
+	<section class="c-ranklist-110"><div class="c-ranklabel-120">not-a-number</div></section>
+	</body></html>`
+	rows, err := ParseFC2(content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("rows = %#v", rows)
+	}
+	if rows[0]["rank"] != 1 || rows[0]["code"] != "FC2-1111111" || rows[0]["title"] != "First" {
+		t.Fatalf("row0 = %#v", rows[0])
+	}
+	if rows[1]["rank"] != 2 || rows[1]["code"] != "FC2-2222222" || rows[1]["title"] != "Second & Title" ||
+		rows[1]["cover"] != "https://contents.fc2.com/2.jpg" {
+		t.Fatalf("row1 = %#v", rows[1])
+	}
+}
+
+func TestParseMoreHotDOMRobustness(t *testing.T) {
+	content := `<html><body>
+	<article class="group thumbnail">
+		<a href="/en/abc-123" alt="ABC-123"><figure><img src="https://missav.live/a.jpg"></figure></a>
+		<div class="info"><div class="text-secondary"><span>Title</span> One</div></div>
+	</article>
+	<article class="thumbnail group">
+		<div class="badge"><a href="/en/xyz-009" alt="xyz-009"><img data-src="https://cdn.surrit.com/b.jpg" alt="fallback alt"></a></div>
+		<div class="truncate"><b>Title Two</b></div>
+	</article>
+	<article class="thumbnail"><a href="/en/no-001" alt="NO-001"><img src="https://missav.live/c.jpg"></a></article>
+	</body></html>`
+	rows := ParseMoreHot(content, "more_hot", 12)
+	if len(rows) != 2 {
+		t.Fatalf("rows = %#v", rows)
+	}
+	if rows[0]["code"] != "ABC-123" || rows[0]["rank"] != 13 || rows[0]["title"] != "Title One" ||
+		rows[0]["cover"] != "https://missav.live/a.jpg" {
+		t.Fatalf("row0 = %#v", rows[0])
+	}
+	if rows[1]["code"] != "XYZ-009" || rows[1]["rank"] != 14 || rows[1]["title"] != "Title Two" ||
+		rows[1]["cover"] != "https://cdn.surrit.com/b.jpg" {
+		t.Fatalf("row1 = %#v", rows[1])
+	}
+}

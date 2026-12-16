@@ -209,7 +209,7 @@ func ClassifyReason(reason string, statusCode int, exceptionType string) string 
 	return "other"
 }
 
-// EventStatus resolves one terminal worker event to a health status (''=ignore).
+// EventStatus resolves one terminal worker event to a health status (”=ignore).
 func EventStatus(status, reason, healthStatus string) string {
 	if status == "running" || status == "retrying" || status == "start" {
 		return ""

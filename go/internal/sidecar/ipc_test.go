@@ -20,6 +20,23 @@ func TestDecodeOutputHandlesInvalidUTF8(t *testing.T) {
 	}
 }
 
+func TestDecodeOutputLegacyFallbacks(t *testing.T) {
+	// GB18030 bytes for "中文测试" (Python tries gb18030 before cp932).
+	gb := []byte{0xd6, 0xd0, 0xce, 0xc4, 0xb2, 0xe2, 0xca, 0xd4}
+	if got := DecodeOutput(gb); got != "中文测试" {
+		t.Fatalf("gb18030 decode = %q", got)
+	}
+	// CP932-only single byte 0x80 is rejected by GB18030; x/text ShiftJIS
+	// (CP932) fallback must decode it instead of leaving U+FFFD.
+	if got := DecodeOutput([]byte{0x80}); got == "\uFFFD" || strings.ContainsRune(got, '\uFFFD') {
+		t.Fatalf("cp932 fallback returned replacement: %q", got)
+	}
+	// Bytes invalid in every encoding end with UTF-8 replacement.
+	if got := DecodeOutput([]byte{0xff, 0xfe, 'a'}); !strings.ContainsRune(got, '\uFFFD') || !strings.Contains(got, "a") {
+		t.Fatalf("final replacement = %q", got)
+	}
+}
+
 func TestStreamLineUsesLastCarriageReturnSegment(t *testing.T) {
 	raw := []byte("progress 10%\rprogress 55%\rfinal line\n")
 	if got := StreamLine(raw); got != "final line" {

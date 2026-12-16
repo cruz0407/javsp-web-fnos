@@ -23,13 +23,13 @@
 - `ranking.go`：`RankingCache` 复刻（store vs store_first_page、`import_verified`/`import_verified_board`、first_page 快照不覆盖完整榜、TTL/60s 失败节流/inflight 单飞/generations/not_before/paged partial 规则、60s 失败保留上次 items 与 error_code、verified first-page 无 fetch 直读）；`SupersedeVerifications`。
 - `verification.go`：`_BROWSER_ERROR_CODES`/`_VERIFICATION_FAILURES` 映射；预算常量冻结（FlareSolverr 2*(timeout+15)、manual_budget、150/6/4/120/240/120/30、TTL300、continue 25、page 15）；`VerificationRegistry`（内存态、按 source/period 去重共享、催耐心自动会话、轮询、续页、first-page snapshot vs 完整榜、取消/失败终态、`Supersede`、`MaybeAutoVerify`/`AttachVerification`/`AutoVerificationPayload`）。
 - `subscriptions.go`：`data/subscriptions.json` CRUD、6h due 检查、刷新结果合并/排序/ok|error|empty/`；` 错误连接、`PublicSubscriptionRow`。
-- `parse.go`：JavDB/FC2/MissAV/JavLibrary 榜单页解析（当前为分段正则实现）。
+- `parse.go`：JavDB/FC2/MissAV/JavLibrary 榜单页解析已升级为 `golang.org/x/net/html` 结构 DOM 解析（mirror lxml xpath 语义：`.//` 后代 / `./` 直接子节点 / class token 断言 / `normalize-space` / `string(@attr)` / 属性存在断言 / `text()`），可抗嵌套包装、属性乱序、单引号、注释与实体转义；保留 challenge/页码/结构错误契约。
 
 ## 测试
 `go test ./...` 全绿（sidecar + discovery，含 fake python 子进程 IPC/取消/健康探活、Python 生成的 CookieCloud 密文夹具、AES-ECB/CBC、熔断状态机、internal fetch/result、extension 草稿、AI SSE/Anthropic/HTTP、config YAML 锚点/顺序/中文报错、noVNC WS 代理端到端+SOCKS5 代理端到端、榜单缓存 store/first_page/verified/supersede、订阅、挑战映射）。
 
 ## 需协调者补充（contracts / deps / wiring）
-1. **deps（可选但建议）**：`golang.org/x/net/html`（把 discovery 正则解析升级为 lxml parity）；`golang.org/x/text`（`DecodeOutput` 的 gb18030/cp932 回退，目前非法 UTF-8 替换为 U+FFFD）；`gopkg.in/yaml.v3`（当前 `yaml.go` 为 stdlib 子集解析器，必要时替换为 yaml.v3 锚点/报错完全 parity）；websocket/SOCKS5 已用 stdlib 实现，无需额外依赖。若不加 deps，现有实现可编译可测。
+1. **deps 现状**：已使用 dev go.mod 中的 `golang.org/x/net v0.33.0`（discovery DOM 解析）与 `golang.org/x/text v0.21.0`（sidecar `DecodeOutput` gb18030→cp932→U+FFFD 回退）。因 x/net 要求，`go mod download` 把 go.mod 的 indirect `golang.org/x/sys` 由 v0.22.0 提升到 v0.28.0，并补齐 go.sum 的 x/net、yaml.v3、x/sys v0.28.0 条目（未改任何直接依赖）。`gopkg.in/yaml.v3` 仍可选用于替换 `yaml.go` 子集解析器；websocket/SOCKS5 保持 stdlib 实现。
 2. **contracts 可新增（非必须，现有 const 已够用）**：`HeaderBrowserToken` 可移入 contracts；跨包共享的 sidecar/browser 常量（预算/头名）可按需提升；`contracts.ParseIPCLine` 当前在 `JAVSP_PROGRESS {json}` 前缀下工作，A4 已在调用侧兼容行内 marker，无需修改。
 3. **wiring**：`ScopeManager.RegisterInternalRoutes`（manual-browser internal）、`ExtensionAPI.RegisterExtensionRoutes`、`AIHost.RegisterAIRoutes`、`ConfigHandlers`、`ControlHandler`、`DesktopHandler`、`HealthService`、`CookieCloudSync`、`RankingCache`/`VerificationRegistry`/`Subscriptions` 由 `main.go`/httpsrv 挂载与注入 deps（auth、library owned、media/目录、config Validate hook、Python browser bridge base URL、health active sources list）。Python 侧 browser session bridge 的 loopback HTTP 契约见 `HTTPBrowserBackend`（路径 `/internal/browser/*`）；本包假设浏览器会话仍由 Python 进程持有，Go 仅代理+授权+预算换算。
 
