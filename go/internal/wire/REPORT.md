@@ -1,7 +1,7 @@
 # 阶段A·整合 A5（item 189）交付报告：main.go wiring + 契约收敛 + stub 补齐 + 组合验证
 
-- 分支：`cruz0407/189-a5-integrate`（基线 `cruz0407/189-go-dev@44b1f505`：A5 已合入 dev `0274f36b`，本轮再合 B2 `fc768483`（crawlerconfig + verif））
-- 只改：`go/main.go`、`go/internal/contracts/`（新增 `pyjson` 子包）、新增 `go/internal/wire/`、`go/go.mod`+`go/go.sum`（tidy）、`.gitattributes`（testdata 行尾修复）；第二轮 B2 wiring 另改：`go/internal/wire/{app,routes,discovery,app_test}.go`、新增 `go/internal/wire/serve.go`（真实监听 bug 修复，见 §3.6）、`go/main.go`（改调 `ServePlan`）、`go/internal/discovery/ranking.go`（新增 `RegisterProvider`/`Sources` seam + `provider_seam_test.go`）；`httpsrv` / `tasks` 仅做 `contracts/pyjson` 的 **import/别名替换**（不改逻辑）；`httpsrv/library.go` 删除一行 `rawJSON` 类型声明（改为 `pyjson.RawJSON` 别名）；A1/A2/A3/A4 与 B1/B3 其余包内部一律未改。
+- 分支：`cruz0407/189-a5-integrate`（基线 `cruz0407/189-go-dev@2b798efb`：A5 已合入 dev `0274f36b`、B2 `fc768483`、本轮再合 B1 `42c06fd2`（taskscan））
+- 只改：`go/main.go`、`go/internal/contracts/`（新增 `pyjson` 子包）、新增 `go/internal/wire/`、`go/go.mod`+`go/go.sum`（tidy）、`.gitattributes`（testdata 行尾修复）；第二轮 B2 wiring 另改：`go/internal/wire/{app,routes,discovery,app_test}.go`、新增 `go/internal/wire/serve.go`（真实监听 bug 修复，见 §3.6）、`go/main.go`（改调 `ServePlan`）、`go/internal/discovery/ranking.go`（新增 `RegisterProvider`/`Sources` seam + `provider_seam_test.go`）；第三轮 B1 wiring 只改 `go/internal/wire/{app,routes,adapters,app_test}.go`（未改 taskscan / main.go / go.mod）；`httpsrv` / `tasks` 仅做 `contracts/pyjson` 的 **import/别名替换**（不改逻辑）；`httpsrv/library.go` 删除一行 `rawJSON` 类型声明（改为 `pyjson.RawJSON` 别名）；A1/A2/A3/A4 与 B1/B3 其余包内部一律未改。
 - 工具链：Go 1.22.12 (windows/amd64)，`GOOS=linux CGO_ENABLED=0` 交叉编译。
 
 ---
@@ -70,7 +70,7 @@
 | `TaskStore` | `tasks.OpenTaskStore(dataDir)` | `httpsrv` 三个适配器的数据源；`Close` 挂 `App.Close` |
 | `DataStore` | `tasks.NewDataStore(dataDir)` | `collection-rules.json` 写、`presets.json` 读、auto-scrape schedules 读 |
 | `Manager` | `tasks.NewManager(ManagerConfig{Store, DataDir, VendorDir, PythonPath, Workers, EnvBuilder: wire.sidecarEnv, OnFinish: wire.onTaskFinish})` | `EnvBuilder` 注入 browser scope token/URL、CookieCloud 快照文件、健康跳过文件/理由、ffmpeg hwaccel；`OnFinish` 成功后 `FnosScheduler.QueueAutoSync(outputPaths)` |
-| `Scheduler` | `tasks.NewScheduler()` + `AddDefaultJobs(...)` + `Add(fnos tick 5s)` + `Add(auto-scrape tick 10s)` | CookieCloud tick → `CookieCloudSync.SchedulerTick()`；subscription tick → `Subscriptions.Enqueue(dueOnly=true)`；source-health tick → 见 §4 缺口（当前仅 `SkipDetails()`）；**javranking tick（周期 `tasks.JavrankingInterval`）→ `verif.JavRanking.Tick(time.Now())`（B2 第二轮接入）**；updater tick = nil（Python-only）；fnos tick → `FnosScheduler.Tick(ctx)`（A3 `RunNow` 回调 = `fnos.RunOnce`） |
+| `Scheduler` | `tasks.NewScheduler()` + `AddDefaultJobs(...)` + `Add(fnos tick 5s)` + `Add(auto-scrape tick 10s)` | CookieCloud tick → `CookieCloudSync.SchedulerTick()`；subscription tick → `Subscriptions.Enqueue(dueOnly=true)`；**auto-scrape tick → `app.autoScrapeTick` → `taskscan.Service.AutoScrapeTick(ctx)`（B1：真正按 cron claim + `PrepareTasks` 建任务 + 入队，替代 A5 的"只列 schedules"）**；source-health tick → 见 §4 缺口（当前仅 `SkipDetails()`）；**javranking tick（周期 `tasks.JavrankingInterval`）→ `verif.JavRanking.Tick(time.Now())`（B2 第二轮接入）**；**updater tick（`tasks.UpdaterInterval`，InitialDelay 同）→ `app.updaterTick` → `taskscan.Service.UpdaterTick(ctx)`（B1 第三轮接入）**；fnos tick → `FnosScheduler.Tick(ctx)`（A3 `RunNow` 回调 = `fnos.RunOnce`） |
 | `FnosScheduler` | `tasks.NewFnosScheduler(dataStore, app.runFnosNow)` | `runFnosNow` 以 goroutine 跑 A3 `fnos.RunOnce(settings, logFn, RunOptions{Mode, Paths})` 并等待 ctx |
 
 ### 3.4 A3 fnos 装配
@@ -102,11 +102,23 @@
   - `main.go` 改调 `app.ServePlan(ctx, plan)`。
 - 回归锁：`TestServePlanServesWiredRoutes` 起真实 loopback 监听，断言 10 条 wired 路由（含 crawler-config/copy-crawlers/javranking schedule/channel-health/cookiecloud/fnos-bridge/overview）不是 501 且无 `X-JavSP-Stub`、`/api/sakura/market` = 410、`/api/path/options` 仍 501+stub、匿名 `/api/crawler-config` = 401。
 
+### 3.7 B1（taskscan）装配（第三轮）
+
+| 组件 | 构造 / 注入 | 说明 |
+|---|---|---|
+| `TaskScan` | `taskscan.RegisterRoutes(outer, taskscan.Deps{DataDir, VendorDir, Version: opts.Version, ReleaseLabel: opts.ReleaseLabel, Data: app.Data, Tasks: app.Tasks, Manager: app.Manager, Guard: app.guard, ReservedIDs: app.reservedTaskIDs, ValidateConfig: app.validateConfigMap})` | 15 条路由（`POST /api/tasks`、`POST /api/tasks/plan`、`POST /api/tasks/retry-batch`、`POST /api/scrape-status`、auto-scrape schedules CRUD+run+run-delete、`GET /api/download-auto-scrape-runs`、`GET /api/update`、`POST /api/update/{check,apply}`、`PUT /api/update/settings`）；`Deps.Manager != nil` 时**自动** `Manager.RegisterHandler("scan", runScan)` / `("gap", runGapPlan)`；返回 `*Service` 存到 `App.TaskScan` |
+| `Guard` | `app.guard` | 与其它 wire 路由同一冻结表鉴权包装（查不到表项 → 403）；`/api/scrape-status` 按冻结表为 **POST**（任务书写的 GET 与冻结表/Python 不一致，按冻结表实现；实测 GET 落到 404，不是 501） |
+| `ReservedIDs`（可选钩子） | `app.reservedTaskIDs` ← `App.cancelling` map | `POST /api/tasks/{id}/cancel` 成功后 `markCancelling(id)`；`ReservedIDs` 返回 `cancelGraceWindow=5s` 内的 id（等价 `Manager` 的 SIGTERM 宽限，之后子进程已退出即可重试），补齐 `task_actions._reserved_ids` 的 `_cancelled_tasks` 窗口；运行中进程本身由 taskscan 的 queued/running 行查询覆盖 |
+| `ValidateConfig`（可选钩子） | `app.validateConfigMap` → `httpsrv.ValidateConfigData` | 把 A1 的配置校验子集适配成 `func(map[string]any) error`（`map[string]any` → `httpsrv.OrderedMap`），使 `scrape-status`/`PrepareTasks` 取预设配置时按冻结中文文案校验 |
+| `Media`（可选钩子） | **不注入** | taskscan 自己惰性打开 `data/media_index.db`，`App.Close` 调 `TaskScan.Close()` 释放；wire 目前不持有 `MediaIndex`，避免两个连接 |
+| `App.Close` | 先 `Scheduler.Stop()`，再 `TaskScan.Close()`，最后按逆序执行 closers（`Manager.Close` / `TaskStore.Close`） | 释放 media_index.db 后再关任务库 |
+| 任务列表装饰（B1 §6.5） | `wire/adapters.go: decorateTaskListed` | `/api/tasks?view=all|manual` 的 `task_type=="scan"|"gap"` 行按 `tasks._decorate_task` 清空 `title/cover_count/fanart_count/image_retry_available/restore_available`，`progress={}`、`log_entries=[]`（等价 `task_scans.decorate_scan`） |
+
 ## 4. stub 补齐结果
 
 命中方式：`wire` 在外层 `http.ServeMux` 注册已实现路由 + `guard()`（按 `httpsrv.Routes()` 的冻结 `Auth` 级别做 user/admin/op/internal 校验，401/403 文案与 httpsrv stub 一致；查不到冻结路由 → 403），再把 `httpsrv` 完整 handler 作为 `"/"` 兜底，因此**未命中的路由仍返回原 501 + `X-JavSP-Stub: 1`**；`httpsrv` 内部一行未改。B2 两包自带 `RegisterRoutes`，以同一 `guard` 挂载。
 
-### 4.1 已 wire 的 66 条（42 条 A2/A3/A4 + 24 条 B2；原 501 stub → 实现/410）
+### 4.1 已 wire 的 81 条（42 条 A2/A3/A4 + 24 条 B2 + 15 条 B1；原 501 stub → 实现/410）
 
 | 路由 | 处理器 | 提供方 |
 |---|---|---|
@@ -125,10 +137,13 @@
 | `POST /api/discovery/rankings/verification`、`GET/DELETE /api/discovery/rankings/verification/{verification_id}` | `verif` `RegisterRoutes`（`BrowserAdapter` + A4 `VerificationRegistry`） | B2（admin） |
 | `GET/PUT /api/discovery/javranking/schedule`、`POST /api/discovery/javranking/refresh` | `verif` `RegisterRoutes` + `JavRankingSync` | B2（admin/user） |
 | `GET /api/sakura/market`、`POST /api/sakura/market/install/preflight`、`GET /api/sakura/plugins`、`POST /api/sakura/plugins/install/{confirm,preflight}`、`GET/PUT /api/sakura/plugins/{plugin_id}` | `verif` `RegisterRoutes` → **410 Gone** + `X-JavSP-Retired: sakura` | B2 下线 |
+| `POST /api/tasks`、`POST /api/tasks/plan`、`POST /api/tasks/retry-batch`、`POST /api/scrape-status` | `taskscan` `RegisterRoutes`（`submitScan` / `createGapPlan` / `retryBatch` / `scrape_status.inspect`） | B1（user/op） |
+| `GET/POST /api/auto-scrape-schedules`、`PUT/DELETE /api/auto-scrape-schedules/{schedule_id}`、`POST /api/auto-scrape-schedules/{schedule_id}/run`、`DELETE /api/auto-scrape-schedules/{schedule_id}/runs/{run_id}`、`GET /api/download-auto-scrape-runs` | `taskscan` `RegisterRoutes`（A2 `AutoScrapeScheduler` + `auto-scrape-history.json`） | B1（admin） |
+| `GET /api/update`、`POST /api/update/check`、`POST /api/update/apply`、`PUT /api/update/settings` | `taskscan` `RegisterRoutes`（`updater` + `app_update`） | B1（user/admin） |
 
-计：231（冻结路由）= 38（A1 已实现）+ 66（wire 挂载：42 A2/A3/A4 + 24 B2）+ 127（仍 501 stub）。
+计：231（冻结路由）= 38（A1 已实现）+ 81（wire 挂载：42 A2/A3/A4 + 24 B2 + 15 B1）+ 112（仍 501 stub）。
 
-### 4.2 仍为 501 stub 的 127 条（按缺口归因）
+### 4.2 仍为 501 stub 的 112 条（按缺口归因）
 
 | 族 | 条数 | 缺口原因（无 Go 实现者 / 依赖未移植模块） |
 |---|---:|---|
@@ -137,20 +152,16 @@
 | `/api/ai/chat`、`/api/ai/conversations*`、`/api/ai/skills*`、`/api/ai/test-search` | 13 | A4 只做了 settings/test/models；对话/技能/工具调用循环（`ai.py`/`ai_router.py`/`ai_skills.py`）未移植 |
 | `/api/fnos-bridge/database/*`、`poster/{status,refresh}` | 8 | A3 明确未包含 `database.py`/`database_delete.py` 管理端；`poster` 需整合层 film 解析（见 §3.4） |
 | `/api/path/*`、`/api/path-history`、`/api/path-mappings` | 8 | `path_browse.py`/`path_history_api.py` 未移植（`path-mappings.json` 只做只读消费） |
-| `/api/auto-scrape-schedules*`、`GET /api/download-auto-scrape-runs` | 7 | A2 有 `DataStore` CRUD 原语但 `create_tasks` 回调依赖 `task_scans.submit_scan` + `PrepareTasks` 编排，未接线（`autoScrapeTick` 目前只跑列表） |
 | `/api/media-servers*` | 6 | 媒体服务器（Emby/Jellyfin）客户端未移植（同时导致 `LibrarySources.MediaCatalog/Libraries` 为空） |
-| `/api/presets`（GET/PUT/DELETE/network tests） | 5 | preset 仓储 + 代理/FlareSolverr 连通性测试未移植（A4 有 `ConfigStore` 落盘原语） |
+| `/api/presets`（GET/PUT/DELETE/network tests） | 5 | preset 仓储 + 代理/FlareSolverr 连通性测试未移植（A4 有 `ConfigStore` 落盘原语；taskscan/PrepareTasks 已能读 `presets.json`） |
 | `/api/profile*` | 4 | 用户 profile/community session（`storage.py` profile）未移植 |
-| `/api/update*` | 4 | `app_update.py` 未移植（scheduler updater tick = nil） |
 | `/api/ffmpeg/*` | 3 | `ffmpeg_hwaccel.py` 探测未移植 |
-| `POST /api/tasks`、`POST /api/tasks/plan`、`POST /api/tasks/retry-batch` | 3 | 需 `task_scans.submit_scan` / `create_gap_plan` / `task_actions.retry_batch`（智能计划/资料回填/重试编排）未移植；`PrepareTasks`/`Inspector` 可用但缺 config 快照与 scan 任务语义 |
 | `/api/image-search/{rebuild,pause}` | 2 | A3 未移植 `ImageIndex`（索引 sqlite + 后台线程）；读路径同一原因返回 503 |
 | `/api/library/{delete,repair}` | 2 | `task_actions.py`/`library.py` 删改链路未移植 |
 | `GET /api/discovery/plugins` | 1 | Sakura 插件诊断宿主已下线；B2 报告建议随后按 410 与 `/api/sakura/*` 一并处理，当前仍是 501 stub |
-| `POST /api/scrape-status` | 1 | `scrape_status.py` 状态聚合未移植 |
-| 合计 | 127 | |
+| 合计 | 112 | |
 
-（按族聚合条数合计 127 = 46+14+13+8+8+7+6+5+4+4+3+3+2+2+1+1，与附录 A 逐条清单一致。B2 覆盖掉的 24 条已从本表移出：crawler-config 11、sakura 7、javranking/verification 6。）
+（按族聚合条数合计 112 = 46+14+13+8+8+6+5+4+3+2+2+1，与附录 A 逐条清单一致。B1 覆盖掉的 15 条已从本表移出：`POST /api/tasks` 三件套 + auto-scrape 7 + update 4 + scrape-status 1。）
 
 ### 4.3 已知偏差 / 诚实限制
 
@@ -171,6 +182,11 @@
 15. **验证会话仍依赖 Python 浏览器桥**：`JAVSP_MANUAL_BROWSER_URL` 未设置时 `POST /api/discovery/rankings/verification` 返回 409 `人工验证浏览器无法启动`，`MaybeAutoVerify` 不启动（测试覆盖）；真实 UC 会话需 Python loopback bridge 提供 `/internal/browser/*`（同 §4.3#11）。
 16. **`/api/crawler-config/test` 单源测试需 Python**：wire 已注入 `PythonPath`（flag/env）、`Scopes`、`CookieStore`/`CookieSync`、`TaskStore`；无 Python 解释器时该路由返回 200 + 错误字段（B2 语义），不是 501。
 17. **`GET /api/discovery/plugins`** 仍 501（Sakura 宿主已下线；是否改 410 留给后续，B2 报告 §4.6 建议按 410 处理）。
+18. **`/api/scrape-status` 只注册 POST**（冻结表 `httpsrv/routes_table.go` 与 Python `scrape_status_api.py` 均为 POST，任务书写 GET 有误）：实测 `GET /api/scrape-status` 落到 404（SPA/未注册），不是 501；若要同时支持 GET 需改冻结表（不在 B1 范围）。
+19. **`Deps.Media` 未注入**：taskscan 自己惰性打开 `data/media_index.db`（`App.Close` 已调 `TaskScan.Close()` 释放），wire 不持有 `MediaIndex`；若后续 wire/A2 统一持有可改为注入共用。
+20. **`ReservedIDs` 为时间窗近似**：wire 用 `cancelling` map + 5s 宽限（= `Manager` 的 SIGTERM 宽限）记录 API 取消的任务；A2 `Manager` 未导出进程/取消标记集合，故"进程仍在跑但状态已 cancelled"的窗口由该 5s 近似（与 Python `_cancelled_tasks` 在 worker 回收时 discard 的语义一致，只是按时间而非事件关闭）。运行中（queued/running）任务仍由 taskscan 的 tasks.db 行查询精确覆盖。
+21. **updater tick 会在启用时联网**：`taskscan.UpdaterTick` 按 `check_enabled` + `check_interval_hours` 访问 Docker Hub / GitHub（`app_update` 自动更新同理，需 `auto_update`+活动任务为空）；默认设置 `check_enabled=true`，因此**生产启动后首个 tick 会做一次检查**（Python 行为一致）。测试与本次真机冒烟用 `-no-scheduler` 关闭。
+22. **`DecorateScan` 仅作用于列表**：`/api/tasks?view=all|manual` 的 scan/gap 行按 `tasks._decorate_task` 清空展示字段；单条 `/api/tasks/{id}` 与 overview 管线不装饰（与 Python `_film_detail` 一致）。
 
 ## 5. 组合验证输出
 
@@ -180,16 +196,17 @@
 $ go test -count=1 ./...
 ?   	javsp-go	[no test files]
 ?   	javsp-go/internal/contracts	[no test files]
-ok  	javsp-go/internal/contracts/pyjson	0.067s
-ok  	javsp-go/internal/crawlerconfig	1.047s
-ok  	javsp-go/internal/discovery	0.732s
-ok  	javsp-go/internal/fnos	17.462s
-ok  	javsp-go/internal/httpsrv	3.665s
-ok  	javsp-go/internal/imaging	0.537s
-ok  	javsp-go/internal/sidecar	1.382s
-ok  	javsp-go/internal/tasks	5.695s
-ok  	javsp-go/internal/verif	0.375s
-ok  	javsp-go/internal/wire	3.413s
+ok  	javsp-go/internal/contracts/pyjson	0.040s
+ok  	javsp-go/internal/crawlerconfig	1.199s
+ok  	javsp-go/internal/discovery	0.801s
+ok  	javsp-go/internal/fnos	15.894s
+ok  	javsp-go/internal/httpsrv	3.275s
+ok  	javsp-go/internal/imaging	0.697s
+ok  	javsp-go/internal/sidecar	1.523s
+ok  	javsp-go/internal/tasks	5.924s
+ok  	javsp-go/internal/taskscan	5.245s
+ok  	javsp-go/internal/verif	0.256s
+ok  	javsp-go/internal/wire	3.903s
 
 $ go vet ./...
 （无输出）
@@ -210,21 +227,25 @@ $ go test -count=1 ./internal/imaging -run TestWebPGolden -v
 --- SKIP: TestWebPGoldenDigest (0.00s)   # 本机无 cgo/libwebp，阶段B CI 跑
 ```
 
-真实二进制冒烟（`main.go` 全链路，修复 ServePlan 之后复测）：
+真实二进制冒烟（`main.go` 全链路 + B1 wiring，`-no-scheduler` 避免 updater 首次联网）：
 
 ```
-$ go build -o javsp-go . && JAVSP_WEB_PORT=18105 ./javsp-go -data-dir /tmp/a5data4 -web-dir ../javsp_web/web -vendor-dir ../vendor/JavSP -no-scheduler -no-task-workers
-health=200  crawler_anon=401  login=200
-/api/crawler-config            -> 200 {"crawlers":[{"name":"airavfix","kind":"built_in","conflict":false,…
-/api/copy-crawlers             -> 200 {"sources":[{"name":"dmm","label":"DMM/FANZA","kind":"legacy",…
-/api/discovery/javranking/schedule -> 200 {"enabled":false,"cron":"20 4 * * 1","refreshing":false,…
-/api/channel-health            -> 200 {"generated_at":"…","settings":{"auto_probe_enabled":…}}
-/api/cookiecloud               -> 200 {"enabled":false,"server_url":"","uuid":"","crypto_type":"auto",…
-/api/fnos-bridge/config        -> 200 {"settings":{"enabled":true,"auto_sync_after_scrape":true,…
-/api/sakura/market             -> 410 {"detail":"Sakura 插件功能已下线"}
-/api/path/options              -> 501 {"detail":"该接口尚未在 Go 版本实现：GET /api/path/options…"}
-/api/media-servers             -> 501 {"detail":"该接口尚未在 Go 版本实现：GET /api/media-servers…"}
+$ go build -o javsp-go . && JAVSP_WEB_PORT=18107 ./javsp-go -data-dir /tmp/a5data5 -web-dir ../javsp_web/web -vendor-dir ../vendor/JavSP -no-scheduler
+health=200  update_anon=401  login=200
+GET  /api/update                     -> 200 {"settings":{"check_enabled":true,"auto_update":false,"experience_program":false…
+GET  /api/auto-scrape-schedules      -> 200 []
+GET  /api/download-auto-scrape-runs  -> 200 []
+GET  /api/crawler-config             -> 200 {"crawlers":[{"name":"airavfix","kind":"built_in","conflict":false,…
+GET  /api/cookiecloud                -> 200 {"enabled":false,"server_url":"","uuid":"","crypto_type":"auto",…
+POST /api/scrape-status              -> 200 {"algorithm":"smart-incremental-v1",…,"error":"路径不存在",…}
+GET  /api/scrape-status              -> 404   （冻结表只有 POST）
+POST /api/tasks                      -> 202 {"tasks":[{"batch_id":"904f46e837be","task_type":"scan",…
+GET  /api/tasks?view=all             -> 200 … "error":"扫描失败：输入路径不存在"   （Manager 的 scan handler 真实执行）
+GET  /api/sakura/market              -> 410 {"detail":"Sakura 插件功能已下线"}
+GET  /api/path/options               -> 501 {"detail":"该接口尚未在 Go 版本实现：GET /api/path/options…"}
 ```
+
+（`POST /api/tasks` 指向 Windows 不存在的 `/tmp/a5scan` 路径，故 scan 任务以 `扫描失败：输入路径不存在` 收尾——正好证明 `Manager` 上的 `scan` handler 已被 taskscan 注册并在真实进程里跑通。）
 
 `go/internal/wire/app_test.go` 覆盖的组合面：
 
@@ -247,6 +268,10 @@ health=200  crawler_anon=401  login=200
 | `TestDiscoveryChallengeChartDegradesToVerification`（B2 修正） | 注入 challenge 抓取失败：admin `refresh=true` 的 `/api/discovery/rankings` → 200 且仍是 chart（`source/period/error_code=challenge`、空 `items`）+ `verification{available,source,period,host}`（不再 502、不再被 payload 替换）；非 challenge 源错 → 502 且带上游文案；`/api/discovery` 聚合 challenge → 200 + `ranking.verification` 且无 `auto_verification`（不自动验证） |
 | `TestWiredAppServesCoreSurface`（更新） | 新增 B2 路由 200 非 stub（crawler-config/crawlers/names/copy-crawlers/javranking schedule）；Sakura 4 条 → 410 + `X-JavSP-Retired: sakura` 且无 `X-JavSP-Stub`；`/api/discovery/plugins` 仍 501 stub；匿名访问 crawler-config/javranking schedule → 401 |
 | `TestServePlanServesWiredRoutes`（真实监听回归） | `ServePlan` 起 loopback 监听：10 条 wired 路由 200/410 且无 `X-JavSP-Stub`、stub 路由仍 501+stub、匿名 crawler-config 401、取消 ctx 后优雅退出 |
+| `TestScrapeTriggerWiredAndRunsScanHandler`（B1，真实 Manager） | `DisableManager=false` 启动：`POST /api/tasks` → 202 + `scan` 任务；Manager 的 `scan` handler 在进程内跑完空目录 → `status=failed` + `error` 含 `扫描失败` |
+| `TestScrapeStatusPlanRetryAutoScrapeAndUpdaterWired`（B1） | `POST /api/scrape-status` 200（`algorithm=smart-incremental-v1`、1 项），GET 非 200；空 path → 400 `请先选择要检查的路径`；`POST /api/tasks/plan` → 202 `plan/plan_id`；`POST /api/tasks/retry-batch` 缺记录 → `记录不存在`；auto-scrape 创建(含 `next_run_at`)/列表/删除 + 非法 cron 400；`GET /api/download-auto-scrape-runs` 200；`GET /api/update` 200（`channel=stable`）、`PUT /api/update/settings` 200 且持久化、非法 interval 422 |
+| `TestReservedCancelledTaskBlocksRetry`（B1 钩子） | `markCancelling` 后 `reservedTaskIDs` 命中；`POST /api/tasks/retry-batch` 对 cancelled 任务返回 `任务正在停止，请等待进程退出` |
+| `TestScanTaskListedDecorated`（B1 §6.5） | `/api/tasks?view=all` 的 scan 行 `title=""`、`progress={}`、`cover_count=0`、`restore_available=false`（`tasks._decorate_task` 等价） |
 | `TestRegisterProviderJoinsRankingReads`（discovery seam） | 注册 provider 后 `Sources()` 追加并去重、`SourcePeriods/ChartURL` 走 provider、`Get` 用 provider 抓取并入缓存、非法周期为 selection error、空结果 `未返回可识别`、provider 失败保留 `SourceError` |
 
 ## 6. 复跑方式
@@ -259,7 +284,7 @@ GOOS=linux CGO_ENABLED=0 go build ./...
 go build -o javsp-go . && ./javsp-go -data-dir ./data -web-dir ../javsp_web/web -vendor-dir ../vendor/JavSP
 ```
 
-## 附录 A：仍为 501 stub 的 127 条清单
+## 附录 A：仍为 501 stub 的 112 条清单
 
 ```
 POST /api/ai/chat
@@ -275,14 +300,7 @@ POST /api/ai/skills/restore-defaults
 DELETE /api/ai/skills/{name}
 GET /api/ai/skills/{name}
 POST /api/ai/test-search
-GET /api/auto-scrape-schedules
-POST /api/auto-scrape-schedules
-DELETE /api/auto-scrape-schedules/{schedule_id}
-PUT /api/auto-scrape-schedules/{schedule_id}
-POST /api/auto-scrape-schedules/{schedule_id}/run
-DELETE /api/auto-scrape-schedules/{schedule_id}/runs/{run_id}
 GET /api/discovery/plugins
-GET /api/download-auto-scrape-runs
 GET /api/downloaders
 POST /api/downloaders
 POST /api/downloaders/test
@@ -335,10 +353,6 @@ PUT /api/profile/community
 GET /api/qbittorrent/settings
 PUT /api/qbittorrent/settings
 POST /api/qbittorrent/test
-POST /api/scrape-status
-POST /api/tasks
-POST /api/tasks/plan
-POST /api/tasks/retry-batch
 DELETE /api/tasks/{task_id}/artwork/{kind}/{index}
 PUT /api/tasks/{task_id}/artwork/{kind}/{index}
 GET /api/tasks/{task_id}/backdrop
@@ -385,10 +399,6 @@ POST /api/tasks/{task_id}/preview
 GET /api/tasks/{task_id}/preview/status
 POST /api/tasks/{task_id}/restore
 POST /api/tasks/{task_id}/stills/generate
-GET /api/update
-POST /api/update/apply
-POST /api/update/check
-PUT /api/update/settings
 ```
 
-（`WEBSOCKET /api/manual-browser/{session_id}/desktop` 已由 wire 以 `GET` 注册并指向 A4 `DesktopHandler`，因此不在上表；B2 的 24 条已实现/410 路由亦不在上表。）
+（`WEBSOCKET /api/manual-browser/{session_id}/desktop` 已由 wire 以 `GET` 注册并指向 A4 `DesktopHandler`，因此不在上表；B1 的 15 条与 B2 的 24 条已实现/410 路由亦不在上表。）

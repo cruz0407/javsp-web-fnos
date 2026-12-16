@@ -245,11 +245,16 @@ func (q *taskQuery) orderedPage(ctx context.Context, result map[string]any) (*ht
 	}
 	items := make([]any, len(rawItems))
 	for i, item := range rawItems {
-		if obj := ordered[rawID(item)]; obj != nil {
-			items[i] = obj
-			continue
+		var obj *httpsrv.OrderedMap
+		if cached := ordered[rawID(item)]; cached != nil {
+			obj = cached
+		} else if converted, ok := orderedValue(item).(*httpsrv.OrderedMap); ok {
+			obj = converted
 		}
-		items[i] = orderedValue(item)
+		if obj != nil {
+			decorateTaskListed(obj)
+		}
+		items[i] = obj
 	}
 	out := httpsrv.NewOrderedMap().Set("items", items)
 	for _, key := range []string{"total", "limit", "offset"} {
@@ -263,6 +268,25 @@ func (q *taskQuery) orderedPage(ctx context.Context, result map[string]any) (*ht
 		out.Set("metrics", orderedValue(value))
 	}
 	return out, nil
+}
+
+// decorateTaskListed mirrors tasks._decorate_task for the /api/tasks list views:
+// scan and gap rows are batch containers, so the per-film presentation fields
+// are cleared (task_scans.decorate_scan) and polling never stats the scanned
+// path. `progress` becomes an empty object so the frontend shows no film
+// progress for a container.
+func decorateTaskListed(item *httpsrv.OrderedMap) {
+	taskType := item.String("task_type")
+	if taskType != "scan" && taskType != "gap" {
+		return
+	}
+	item.Set("title", "")
+	item.Set("cover_count", 0)
+	item.Set("fanart_count", 0)
+	item.Set("image_retry_available", false)
+	item.Set("restore_available", false)
+	item.Set("progress", httpsrv.NewOrderedMap())
+	item.Set("log_entries", []any{})
 }
 
 // orderedTasks re-reads task summaries by id and parses them with the ordered

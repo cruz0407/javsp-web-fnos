@@ -18,6 +18,7 @@ import (
 	"javsp-go/internal/httpsrv"
 	"javsp-go/internal/sidecar"
 	"javsp-go/internal/tasks"
+	"javsp-go/internal/taskscan"
 	"javsp-go/internal/verif"
 )
 
@@ -57,6 +58,11 @@ type App struct {
 	CrawlerConfig *crawlerconfig.Service
 	Verif         *verif.Service
 
+	// B1 collaborator: scrape triggering / smart plan / batch retry /
+	// auto-scrape schedules / scrape status / app updater. It also owns the
+	// "scan" and "gap" task handlers registered on Manager.
+	TaskScan *taskscan.Service
+
 	// browserBackend is the manual-browser bridge (nil when the Python loopback
 	// bridge URL is not configured); ScopeManager, ControlHandler, DesktopHandler
 	// and verif.BrowserAdapter share it.
@@ -79,6 +85,13 @@ type App struct {
 	activeMu      sync.Mutex
 	activeCache   []string
 	activeCacheAt time.Time
+
+	// cancelling marks tasks cancelled through the API whose subprocess may
+	// still be exiting (task_actions._cancelled_tasks); taskscan's ReservedIDs
+	// hook reads it so a retry during that window is refused with the frozen
+	// "任务正在停止，请等待进程退出" reason.
+	cancellingMu sync.Mutex
+	cancelling   map[string]time.Time
 
 	mux     *http.ServeMux
 	routes  map[string]httpsrv.Route
@@ -231,6 +244,23 @@ func New(opts Options) (*App, error) {
 	}
 	outer := http.NewServeMux()
 	app.registerWiredRoutes(outer)
+
+	// B1 taskscan: 15 routes (scrape trigger/plan/retry/auto-scrape/scrape-status/
+	// update) + the scan/gap task handlers on the A2 Manager. Guard is the frozen
+	// route-table wrapper. ValidateConfig adapts A1's subset validator so preset
+	// config data is checked like config_validation.validate_config_data.
+	app.TaskScan = taskscan.RegisterRoutes(outer, taskscan.Deps{
+		DataDir:        opts.DataDir,
+		VendorDir:      opts.VendorDir,
+		Version:        opts.Version,
+		ReleaseLabel:   opts.ReleaseLabel,
+		Data:           app.Data,
+		Tasks:          app.Tasks,
+		Manager:        app.Manager,
+		Guard:          app.guard,
+		ReservedIDs:    app.reservedTaskIDs,
+		ValidateConfig: app.validateConfigMap,
+	})
 	outer.Handle("/", server.Handler())
 	app.mux = outer
 	app.Handler = outer
@@ -252,6 +282,9 @@ func (a *App) Close() {
 	}
 	if a.Scheduler != nil {
 		a.Scheduler.Stop()
+	}
+	if a.TaskScan != nil {
+		a.TaskScan.Close()
 	}
 	for i := len(a.closers) - 1; i >= 0; i-- {
 		a.closers[i]()
@@ -443,7 +476,7 @@ func (a *App) buildScheduler() {
 			a.CookieSync.SchedulerTick()
 			return nil
 		},
-		nil, // updater check: Python-only (app_update.py not ported)
+		a.updaterTick,
 		func(ctx context.Context) error { return a.sourceHealthTick(ctx) },
 		func(ctx context.Context) error {
 			_, err := a.Subscriptions.Enqueue(true)
@@ -468,9 +501,7 @@ func (a *App) buildScheduler() {
 		Name:         "auto-scrape-schedules",
 		Interval:     tasks.AutoScrapeInterval,
 		InitialDelay: tasks.AutoScrapeInterval,
-		Tick: func(ctx context.Context) error {
-			return a.autoScrapeTick(ctx)
-		},
+		Tick:         a.autoScrapeTick,
 	})
 	a.Scheduler = scheduler
 	a.schedulerOK = true
@@ -555,4 +586,58 @@ func (a *App) desktopAuthorized(r *http.Request) bool {
 		return false
 	}
 	return true
+}
+
+// reservedTaskIDs satisfies taskscan.Deps.ReservedIDs (task_actions._reserved_ids:
+// in-process cancel markers). Manager's running processes are already covered by
+// taskscan's queued/running row query; this covers the short window between
+// Manager.Cancel persisting status=cancelled and the subprocess exiting.
+func (a *App) reservedTaskIDs() []string {
+	a.cancellingMu.Lock()
+	defer a.cancellingMu.Unlock()
+	if len(a.cancelling) == 0 {
+		return nil
+	}
+	now := time.Now()
+	out := make([]string, 0, len(a.cancelling))
+	for id, at := range a.cancelling {
+		if now.Sub(at) > cancelGraceWindow {
+			delete(a.cancelling, id)
+			continue
+		}
+		out = append(out, id)
+	}
+	return out
+}
+
+// cancelGraceWindow mirrors tasks.Manager's SIGTERM grace before SIGKILL: after
+// it the cancelled subprocess is gone and a retry is allowed again.
+const cancelGraceWindow = 5 * time.Second
+
+// markCancelling records a task id cancelled through POST /api/tasks/{id}/cancel.
+func (a *App) markCancelling(taskID string) {
+	if taskID == "" {
+		return
+	}
+	a.cancellingMu.Lock()
+	if a.cancelling == nil {
+		a.cancelling = map[string]time.Time{}
+	}
+	a.cancelling[taskID] = time.Now()
+	a.cancellingMu.Unlock()
+}
+
+// validateConfigMap adapts A1's config validator to taskscan.Deps.ValidateConfig
+// (map[string]any -> httpsrv.OrderedMap). It is the same subset validator the
+// A1 /api/config PUT uses, so preset config data is rejected with the frozen
+// Chinese messages instead of silently accepted.
+func (a *App) validateConfigMap(values map[string]any) error {
+	if values == nil {
+		return nil
+	}
+	converted, _ := orderedValue(values).(*httpsrv.OrderedMap)
+	if converted == nil {
+		return nil
+	}
+	return httpsrv.ValidateConfigData(converted)
 }

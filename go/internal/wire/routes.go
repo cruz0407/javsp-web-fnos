@@ -635,6 +635,7 @@ func (a *App) taskCancelHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.Scopes.CloseScope(r.PathValue("task_id"))
+	a.markCancelling(r.PathValue("task_id"))
 	httpsrv.WriteJSON(w, http.StatusOK, httpsrv.NewOrderedMap().Set("ok", true))
 }
 
@@ -995,15 +996,24 @@ func intValue(v any) (int, bool) {
 	return 0, false
 }
 
-// autoScrapeTick runs the A2 auto-scrape scheduler once. Creating scrape tasks
-// needs task_scans/PrepareTasks wiring that is not part of this integration, so
-// the tick only advances due schedules whose creation callback is absent.
+// autoScrapeTick runs the B1 auto-scrape scheduler (taskscan.Service owns the
+// claim + PrepareTasks task creation); it degrades to a plain schedule listing
+// when the B1 service is not wired.
 func (a *App) autoScrapeTick(ctx context.Context) error {
-	_, err := a.Data.ListAutoScrapeSchedules()
-	if err != nil {
-		return err
+	if a.TaskScan != nil {
+		return a.TaskScan.AutoScrapeTick(ctx)
 	}
-	return nil
+	_, err := a.Data.ListAutoScrapeSchedules()
+	return err
+}
+
+// updaterTick runs the B1 application-update checker (taskscan.UpdaterTick:
+// check_enabled + interval + auto_update). Nil-safe when B1 is not wired.
+func (a *App) updaterTick(ctx context.Context) error {
+	if a.TaskScan == nil {
+		return nil
+	}
+	return a.TaskScan.UpdaterTick(ctx)
 }
 
 // sourceHealthTick carries the A4 channel-health periodic observation: expired
