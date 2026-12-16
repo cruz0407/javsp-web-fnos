@@ -1,0 +1,996 @@
+package artwork
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"math"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"javsp-go/internal/httpsrv"
+	"javsp-go/internal/imaging"
+)
+
+// local_preview.py constants.
+const (
+	previewMaxFrames     = imaging.MaxFrames
+	previewFrameColumns  = imaging.FrameColumns
+	previewFrameWidth    = imaging.FrameWidth
+	previewFrameHeight   = imaging.FrameHeight
+	previewHeaderHeight  = imaging.HeaderHeight
+	previewName          = "preview.jpg"
+	previewJPEGQuality   = imaging.JPEGQuality
+	previewMinSpacing    = 2.0
+	previewFrameBatch    = 8
+	previewFrameAttempts = 4
+	previewDefaultBudget = 300.0
+	previewStateVersion  = 1
+	previewCacheDirName  = "preview-cache"
+	previewStateDirName  = "state"
+	previewFilter        = "scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2:color=black"
+)
+
+var previewSafeIDRe = regexp.MustCompile(`[^A-Za-z0-9_.-]+`)
+
+// PreviewError is a user-facing preview failure.
+type PreviewError struct{ Message string }
+
+func (e *PreviewError) Error() string { return e.Message }
+
+// PreviewResult mirrors local_preview.PreviewResult.
+type PreviewResult struct {
+	Status      string
+	FramesDone  int
+	FramesTotal int
+	Path        string
+	Reused      bool
+	Error       string
+	Columns     int
+}
+
+func (s *Service) previewCacheRoot() string { return s.dataPath(previewCacheDirName) }
+func (s *Service) previewStateRoot() string {
+	return filepath.Join(s.previewCacheRoot(), previewStateDirName)
+}
+
+func previewSafeID(taskID string) string {
+	name := previewSafeIDRe.ReplaceAllString(taskID, "_")
+	runes := []rune(name)
+	if len(runes) > 80 {
+		runes = runes[:80]
+	}
+	name = strings.Trim(string(runes), "._")
+	if name == "" {
+		name = "task"
+	}
+	sum := sha256.Sum256([]byte(taskID))
+	return name + "-" + hex.EncodeToString(sum[:])[:12]
+}
+
+func (s *Service) previewStatePath(taskID string) string {
+	return filepath.Join(s.previewStateRoot(), previewSafeID(taskID)+".json")
+}
+
+func (s *Service) loadPreviewState(taskID string) map[string]any {
+	payload := readJSONMap(s.previewStatePath(taskID))
+	if payload == nil {
+		return map[string]any{}
+	}
+	if intOf(payload["version"], 0) != previewStateVersion {
+		return map[string]any{}
+	}
+	return payload
+}
+
+func (s *Service) writePreviewState(taskID string, payload map[string]any) {
+	record := deepCopyMap(payload)
+	if record == nil {
+		record = map[string]any{}
+	}
+	record["version"] = previewStateVersion
+	record["task_id"] = taskID
+	record["updated_at"] = nowISOAt(s.now)
+	_ = os.MkdirAll(s.previewStateRoot(), 0o755)
+	_ = writeJSONPretty(s.previewStatePath(taskID), record, ".preview-", false)
+}
+
+func previewSourceRecord(video string) (map[string]any, error) {
+	info, err := os.Stat(video)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"path": video, "size": info.Size(), "mtime_ns": info.ModTime().UnixNano()}, nil
+}
+
+func samePreviewSource(left, right map[string]any) bool {
+	if left == nil || right == nil {
+		return false
+	}
+	return stringOf(left["path"]) == stringOf(right["path"]) &&
+		int64Of(left["size"], -1) == int64Of(right["size"], -2) &&
+		int64Of(left["mtime_ns"], -1) == int64Of(right["mtime_ns"], -2)
+}
+
+func previewTaskFingerprint(item map[string]any) string {
+	organizer := mapValue(item, "file_organizer")
+	progress := mapValue(item, "progress")
+	output := mapValue(progress, "output")
+	inputFiles := []any{}
+	for _, value := range asList(item["input_files"]) {
+		if pythonTruthy(value) {
+			inputFiles = append(inputFiles, stringOf(value))
+		}
+	}
+	organized := []any{}
+	if organizer != nil {
+		for _, value := range asList(organizer["organized_files"]) {
+			if pythonTruthy(value) {
+				organized = append(organized, stringOf(value))
+			}
+		}
+	}
+	saveDir := ""
+	if output != nil {
+		saveDir = trimmed(output["save_dir"])
+	}
+	if saveDir == "" {
+		saveDir = trimmed(item["save_dir"])
+	}
+	payload := map[string]any{
+		"id":              stringOf(item["id"]),
+		"task_type":       stringOf(item["task_type"]),
+		"input_directory": stringOf(item["input_directory"]),
+		"input_files":     inputFiles,
+		"organized_files": organized,
+		"save_dir":        saveDir,
+	}
+	sum := sha256.Sum256([]byte(canonicalJSON(payload)))
+	return hex.EncodeToString(sum[:])[:16]
+}
+
+// pathMappings reads data/path-mappings.json (the read-only view media.py uses
+// when resolving local roots).
+func (s *Service) pathMappings() []map[string]any {
+	raw := readJSONMap(filepath.Join(s.dataDir, "path-mappings.json"))
+	if raw == nil {
+		return nil
+	}
+	var source []any
+	if mappings, ok := raw["mappings"]; ok {
+		source = asList(mappings)
+	} else {
+		// The file may itself be a list; readJSONMap only handles objects, so
+		// fall back to parsing the file directly.
+		data, err := os.ReadFile(filepath.Join(s.dataDir, "path-mappings.json"))
+		if err == nil {
+			var list []any
+			if json.Unmarshal(data, &list) == nil {
+				source = list
+			}
+		}
+	}
+	var out []map[string]any
+	for _, item := range source {
+		m := asMap(item)
+		if m == nil {
+			continue
+		}
+		if trimmed(m["source_path"]) != "" && trimmed(m["target_path"]) != "" {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func previewMappedCandidates(value string, mappings []map[string]any) []string {
+	text := strings.TrimSpace(value)
+	if text == "" {
+		return nil
+	}
+	candidates := []string{text}
+	normalize := func(v string) string { return strings.TrimRight(strings.ReplaceAll(v, "\\", "/"), "/") }
+	root := normalize(text)
+	for _, mapping := range mappings {
+		remote := normalize(stringOf(mapping["source_path"]))
+		local := normalize(stringOf(mapping["target_path"]))
+		if remote == "" || local == "" {
+			continue
+		}
+		lowRoot := strings.ToLower(root)
+		lowRemote := strings.ToLower(remote)
+		if lowRoot == lowRemote || strings.HasPrefix(lowRoot, lowRemote+"/") {
+			candidate := local + root[len(remote):]
+			if !containsString(candidates, candidate) {
+				candidates = append(candidates, candidate)
+			}
+		}
+	}
+	return candidates
+}
+
+func (s *Service) previewResolveVideo(item map[string]any) string {
+	if item == nil {
+		return ""
+	}
+	mappings := s.pathMappings()
+	var values []string
+	addValue := func(value any) {
+		text := stringOf(value)
+		if strings.TrimSpace(text) == "" {
+			return
+		}
+		for _, candidate := range previewMappedCandidates(text, mappings) {
+			if !containsString(values, candidate) {
+				values = append(values, candidate)
+			}
+		}
+	}
+	if organizer := mapValue(item, "file_organizer"); organizer != nil {
+		for _, value := range asList(organizer["organized_files"]) {
+			addValue(value)
+		}
+	}
+	for _, value := range asList(item["input_files"]) {
+		addValue(value)
+	}
+	addValue(item["input_directory"])
+	for _, value := range asList(item["_video_paths"]) {
+		addValue(value)
+	}
+	for _, value := range values {
+		if fileExists(value) && videoExtensions[suffixOf(value)] {
+			return value
+		}
+	}
+	return ""
+}
+
+func previewWritable(folder string) bool {
+	ok, _ := folderWritable(folder)
+	return ok
+}
+
+func previewSharedFolder(folder string) bool {
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return true
+	}
+	keys := map[string]bool{}
+	for _, entry := range entries {
+		if entry.IsDir() || !videoExtensions[suffixOf(entry.Name())] {
+			continue
+		}
+		keys[movieFileKey(entry.Name())] = true
+	}
+	return len(keys) > 1
+}
+
+func (s *Service) previewOutputDirectory(item map[string]any, video string) string {
+	if item == nil {
+		return ""
+	}
+	if strings.HasPrefix(stringOf(item["id"]), "media-") || stringOf(item["task_type"]) == "media" {
+		return ""
+	}
+	var folders []string
+	if progress := mapValue(item, "progress"); progress != nil {
+		if output := mapValue(progress, "output"); output != nil {
+			if value := trimmed(output["save_dir"]); value != "" {
+				folders = append(folders, value)
+			}
+		}
+	}
+	if value := trimmed(item["save_dir"]); value != "" {
+		folders = append(folders, value)
+	}
+	if video != "" {
+		folders = append(folders, filepath.Dir(video))
+	}
+	for _, folder := range folders {
+		if isDir(folder) && previewWritable(folder) && !previewSharedFolder(folder) {
+			return folder
+		}
+	}
+	return ""
+}
+
+func (s *Service) previewCacheFile(taskID string, source map[string]any) string {
+	sum := sha256.Sum256([]byte(canonicalJSON(source)))
+	revision := hex.EncodeToString(sum[:])[:16]
+	return filepath.Join(s.previewCacheRoot(), previewSafeID(taskID)+"-"+revision+"."+"jpg")
+}
+
+func fileDigestHex(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func previewOwned(state map[string]any, target string) bool {
+	if len(state) == 0 || stringOf(state["owner"]) != "generated" || stringOf(state["target"]) != target {
+		return false
+	}
+	expected := stringOf(state["output_digest"])
+	if expected == "" || !fileExists(target) {
+		return false
+	}
+	return fileDigestHex(target) == expected
+}
+
+func (s *Service) previewTargetPath(taskID string, item map[string]any, video string, source map[string]any) string {
+	folder := s.previewOutputDirectory(item, video)
+	if folder != "" {
+		target := filepath.Join(folder, previewName)
+		if !fileExists(target) || previewOwned(s.loadPreviewState(taskID), target) {
+			return target
+		}
+	}
+	return s.previewCacheFile(taskID, source)
+}
+
+func (s *Service) previewStateCurrent(state map[string]any, item map[string]any, video string) bool {
+	if len(state) == 0 || intOf(state["version"], 0) != previewStateVersion {
+		return false
+	}
+	if video == "" {
+		return false
+	}
+	source, err := previewSourceRecord(video)
+	if err != nil {
+		return false
+	}
+	stateSource := asMap(state["source"])
+	if !samePreviewSource(source, stateSource) {
+		return false
+	}
+	if previewTaskFingerprint(item) != stringOf(state["task_fingerprint"]) {
+		return false
+	}
+	target := stringOf(state["target"])
+	return target != "" && fileExists(target)
+}
+
+func (s *Service) previewManualPreview(item map[string]any, video string, state map[string]any) string {
+	folder := s.previewOutputDirectory(item, video)
+	if folder == "" {
+		return ""
+	}
+	target := filepath.Join(folder, previewName)
+	if fileExists(target) && !previewOwned(state, target) {
+		return target
+	}
+	return ""
+}
+
+// previewPublicStatus mirrors local_preview.public_status.
+func (s *Service) previewPublicStatus(taskID string, item map[string]any) *httpsrv.OrderedMap {
+	state := s.loadPreviewState(taskID)
+	framesDone := intOf(state["frames_done"], 0)
+	framesTotal := intOf(state["frames_total"], 0)
+	errText := stringOf(state["error"])
+	stage := stringOf(state["stage"])
+	status := stringOf(state["status"])
+	if status == "" {
+		status = "pending"
+	}
+	columns := intOf(state["columns"], previewFrameColumns)
+	if columns < 1 || columns > previewMaxFrames {
+		columns = previewFrameColumns
+	}
+	video := ""
+	if item != nil {
+		video = s.previewResolveVideo(item)
+	}
+	activeJob := len(state) > 0 && (status == "pending" || status == "running")
+	if !activeJob && item != nil && s.previewManualPreview(item, video, state) != "" {
+		return httpsrv.NewOrderedMap().
+			Set("status", "done").Set("frames_done", 0).Set("frames_total", 0).
+			Set("columns", columns).Set("error", "").Set("stage", "done")
+	}
+	if status == "done" && item != nil && s.previewStateCurrent(state, item, video) {
+		if stage == "" {
+			stage = "done"
+		}
+		return httpsrv.NewOrderedMap().
+			Set("status", "done").Set("frames_done", framesDone).Set("frames_total", framesTotal).
+			Set("columns", columns).Set("error", errText).Set("stage", stage)
+	}
+	if status == "done" || (len(state) > 0 && status != "pending" && status != "running" && status != "failed") {
+		return httpsrv.NewOrderedMap().
+			Set("status", "missing").Set("frames_done", 0).Set("frames_total", 0).
+			Set("columns", columns).Set("error", "").Set("stage", "missing")
+	}
+	if len(state) == 0 {
+		return httpsrv.NewOrderedMap().
+			Set("status", "missing").Set("frames_done", 0).Set("frames_total", 0).
+			Set("columns", columns).Set("error", "").Set("stage", "missing")
+	}
+	return httpsrv.NewOrderedMap().
+		Set("status", status).Set("frames_done", framesDone).Set("frames_total", framesTotal).
+		Set("columns", columns).Set("error", errText).Set("stage", stage)
+}
+
+func (s *Service) previewPath(taskID string, item map[string]any) string {
+	state := s.loadPreviewState(taskID)
+	video := s.previewResolveVideo(item)
+	if s.previewStateCurrent(state, item, video) {
+		return stringOf(state["target"])
+	}
+	return s.previewManualPreview(item, video, state)
+}
+
+func (s *Service) previewRecordFailure(taskID, message string, source map[string]any, fingerprint, target string) {
+	state := s.loadPreviewState(taskID)
+	owner := stringOf(state["owner"])
+	if owner == "" && target != "" {
+		owner = "generated"
+	}
+	record := map[string]any{
+		"status": "failed", "stage": "failed", "error": message,
+		"frames_done": intOf(state["frames_done"], 0), "frames_total": intOf(state["frames_total"], 0),
+		"source": source, "task_fingerprint": fingerprint,
+		"target": target, "owner": owner, "output_digest": stringOf(state["output_digest"]),
+	}
+	if source == nil {
+		record["source"] = asMap(state["source"])
+		if record["source"] == nil {
+			record["source"] = map[string]any{}
+		}
+	}
+	if fingerprint == "" {
+		record["task_fingerprint"] = stringOf(state["task_fingerprint"])
+	}
+	if target == "" {
+		record["target"] = stringOf(state["target"])
+	}
+	s.writePreviewState(taskID, record)
+}
+
+func (s *Service) previewTaskLock(taskID string) *sync.Mutex {
+	s.previewMu.Lock()
+	defer s.previewMu.Unlock()
+	lock := s.previewLocks[taskID]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		s.previewLocks[taskID] = lock
+	}
+	return lock
+}
+
+func previewFrameTotal(duration float64) int {
+	if duration <= 0 {
+		return 1
+	}
+	margin := math.Max(2.0, math.Min(60.0, duration*0.05))
+	effective := duration - margin*2
+	if effective <= 0 {
+		margin = duration * 0.1
+		effective = duration - margin*2
+	}
+	if effective <= 0 {
+		return 1
+	}
+	total := int(math.Floor(effective / previewMinSpacing))
+	if total < 1 {
+		total = 1
+	}
+	if total > previewMaxFrames {
+		total = previewMaxFrames
+	}
+	return total
+}
+
+func previewRange(duration float64) (float64, float64) {
+	margin := math.Max(2.0, math.Min(60.0, duration*0.05))
+	start, end := margin, duration-margin
+	if end <= start {
+		start, end = duration*0.1, duration*0.9
+	}
+	if end <= start {
+		start = 0
+		end = math.Max(0.1, duration)
+	}
+	return start, end
+}
+
+func previewPickPoints(start, end float64, index, total int, rng *rand.Rand) []float64 {
+	width := (end - start) / float64(maxIntVal(1, total))
+	left := start + float64(index)*width
+	right := start + float64(index+1)*width
+	inset := math.Min(width*0.2, 1.0)
+	low, high := left+inset, right-inset
+	if high <= low {
+		low, high = left, right
+	}
+	if high <= low {
+		return []float64{low}
+	}
+	points := make([]float64, previewFrameAttempts)
+	for i := range points {
+		points[i] = low + rng.Float64()*(high-low)
+	}
+	return points
+}
+
+func previewAcceptFrame(candidate string, timestamp float64, seen *stillDuplicates, accepted *[]FrameSpec) bool {
+	if imaging.BlackFrame(candidate) {
+		_ = os.Remove(candidate)
+		return false
+	}
+	distinct, err := seen.Add(candidate)
+	if err != nil {
+		distinct = false
+	}
+	if !distinct {
+		_ = os.Remove(candidate)
+		return false
+	}
+	*accepted = append(*accepted, FrameSpec{Timestamp: timestamp, Target: candidate})
+	return true
+}
+
+func (s *Service) ffmpegBinary(name string) (string, error) {
+	path, err := s.ffmpeg.deps.LookPath(name)
+	if err != nil || path == "" {
+		if name == "ffprobe" {
+			return "", &PreviewError{Message: "未找到 ffprobe，请先安装 ffmpeg 后重试（Docker 镜像已内置）"}
+		}
+		return "", &PreviewError{Message: fmt.Sprintf("未找到 %s，请先安装 ffmpeg 后重试（Docker 镜像已内置）", name)}
+	}
+	return path, nil
+}
+
+func parseRate(value any) float64 {
+	text := strings.TrimSpace(stringOf(value))
+	if text == "" {
+		return 0
+	}
+	if strings.Contains(text, "/") {
+		parts := strings.SplitN(text, "/", 2)
+		numerator, e1 := strconv.ParseFloat(strings.TrimSpace(parts[0]), 64)
+		denominator, e2 := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
+		if e1 != nil || e2 != nil || denominator == 0 {
+			return 0
+		}
+		return numerator / denominator
+	}
+	parsed, err := strconv.ParseFloat(text, 64)
+	if err != nil {
+		return 0
+	}
+	return parsed
+}
+
+func codecLabel(value any) string {
+	text := strings.TrimSpace(stringOf(value))
+	if text == "" {
+		return "无"
+	}
+	labels := map[string]string{
+		"h264": "H.264", "hevc": "H.265", "h265": "H.265", "mpeg4": "MPEG-4",
+		"aac": "AAC", "mp3": "MP3", "opus": "Opus", "flac": "FLAC",
+		"ac3": "AC-3", "eac3": "E-AC-3", "dts": "DTS",
+	}
+	if label, ok := labels[strings.ToLower(text)]; ok {
+		return label
+	}
+	return text
+}
+
+func roundN(value float64, digits int) float64 {
+	pow := math.Pow(10, float64(digits))
+	return math.RoundToEven(value*pow) / pow
+}
+
+func (s *Service) previewVideoMetadata(ctx context.Context, video string) (map[string]any, bool, error) {
+	ffprobe, err := s.ffmpegBinary("ffprobe")
+	if err != nil {
+		return nil, false, err
+	}
+	text, err := s.ffmpeg.ProbeText(ctx, video, ffprobe, 20)
+	if err != nil {
+		return nil, false, &PreviewError{Message: err.Error()}
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(text), &payload); err != nil {
+		return nil, false, &PreviewError{Message: "无法读取视频信息：FFprobe 返回内容无效"}
+	}
+	var videoStream, audioStream map[string]any
+	for _, item := range asList(payload["streams"]) {
+		stream := asMap(item)
+		if stream == nil {
+			continue
+		}
+		switch stringOf(stream["codec_type"]) {
+		case "video":
+			if videoStream == nil {
+				videoStream = stream
+			}
+		case "audio":
+			if audioStream == nil {
+				audioStream = stream
+			}
+		}
+	}
+	hasVideo := videoStream != nil
+	format := mapValue(payload, "format")
+	duration := floatOf(format["duration"], 0)
+	if duration <= 0 && videoStream != nil {
+		duration = floatOf(videoStream["duration"], 0)
+	}
+	size := int64Of(format["size"], 0)
+	if size <= 0 {
+		if info, err := os.Stat(video); err == nil {
+			size = info.Size()
+		}
+	}
+	width, height := 0, 0
+	if videoStream != nil {
+		width = intOf(videoStream["width"], 0)
+		height = intOf(videoStream["height"], 0)
+	}
+	frameRate := parseRate(videoStream["r_frame_rate"])
+	if frameRate == 0 {
+		frameRate = parseRate(videoStream["avg_frame_rate"])
+	}
+	rawName := stringOf(format["filename"])
+	if rawName == "" {
+		rawName = filepath.Base(video)
+	}
+	parts := strings.FieldsFunc(rawName, func(r rune) bool { return r == '/' || r == '\\' })
+	filename := filepath.Base(video)
+	if len(parts) > 0 && parts[len(parts)-1] != "" {
+		filename = parts[len(parts)-1]
+	}
+	resolution := "未知"
+	if width != 0 && height != 0 {
+		resolution = fmt.Sprintf("%dx%d", width, height)
+	}
+	meta := httpsrv.NewOrderedMap().
+		Set("filename", filename).
+		Set("size", size).
+		Set("size_label", imaging.SizeLabel(size)).
+		Set("width", width).
+		Set("height", height).
+		Set("resolution", resolution).
+		Set("frame_rate", roundN(frameRate, 3)).
+		Set("fps_label", FormatFPSLabel(frameRate)).
+		Set("video_codec", codecLabel(videoStream["codec_name"])).
+		Set("audio_codec", codecLabel(audioStream["codec_name"])).
+		Set("duration", roundN(duration, 3)).
+		Set("duration_label", imaging.DurationLabel(duration))
+	return asMap(meta), hasVideo, nil
+}
+
+func previewSeed(taskID string, source map[string]any) int64 {
+	digest := sha256.Sum256([]byte(taskID + canonicalJSON(source)))
+	hexText := hex.EncodeToString(digest[:])
+	value, _ := strconv.ParseUint(hexText[:16], 16, 64)
+	return int64(value)
+}
+
+// generatePreview mirrors local_preview.generate.
+func (s *Service) generatePreview(taskID string, item map[string]any, force bool, columns int, budget float64, logf func(string)) (PreviewResult, error) {
+	if logf == nil {
+		logf = func(string) {}
+	}
+	if item == nil {
+		return PreviewResult{}, &PreviewError{Message: "任务不存在或已失效"}
+	}
+	columns = clampInt(columns, 1, previewMaxFrames)
+	if columns <= 0 {
+		columns = previewFrameColumns
+	}
+	if budget <= 0 {
+		budget = previewDefaultBudget
+	}
+	lock := s.previewTaskLock(taskID)
+	lock.Lock()
+	defer lock.Unlock()
+	video := s.previewResolveVideo(item)
+	if video == "" {
+		message := "未找到可用的本地视频文件，请确认影片未移走且当前环境可以访问该目录"
+		s.previewRecordFailure(taskID, message, nil, "", "")
+		return PreviewResult{}, &PreviewError{Message: message}
+	}
+	source, err := previewSourceRecord(video)
+	if err != nil {
+		message := "无法读取视频文件：" + err.Error()
+		s.previewRecordFailure(taskID, message, nil, "", "")
+		return PreviewResult{}, &PreviewError{Message: message}
+	}
+	fingerprint := previewTaskFingerprint(item)
+	state := s.loadPreviewState(taskID)
+	if !force && s.previewStateCurrent(state, item, video) {
+		return PreviewResult{
+			Status: "done", FramesDone: intOf(state["frames_done"], 0),
+			FramesTotal: intOf(state["frames_total"], 0), Path: stringOf(state["target"]),
+			Reused: true, Columns: columns,
+		}, nil
+	}
+	target := s.previewTargetPath(taskID, item, video, source)
+	startedAt := trimmedOr(state["started_at"], nowISOAt(s.now))
+	s.writePreviewState(taskID, map[string]any{
+		"status": "running", "stage": "probe", "error": "",
+		"frames_done": 0, "frames_total": 0,
+		"source": source, "task_fingerprint": fingerprint, "columns": columns,
+		"target": target, "owner": "generated",
+		"output_digest": stringOf(state["output_digest"]), "started_at": nowISOAt(s.now),
+	})
+	ctx := context.Background()
+	metadata, hasVideo, metaErr := s.previewVideoMetadata(ctx, video)
+	if metaErr != nil {
+		message := metaErr.Error()
+		s.previewRecordFailure(taskID, message, source, fingerprint, target)
+		logf("影片预览图生成失败：" + message)
+		return PreviewResult{}, &PreviewError{Message: message}
+	}
+	if !hasVideo {
+		message := "视频不含画面轨道，无法生成预览图"
+		s.previewRecordFailure(taskID, message, source, fingerprint, target)
+		logf("影片预览图生成失败：" + message)
+		return PreviewResult{}, &PreviewError{Message: message}
+	}
+	duration := floatOf(metadata["duration"], 0)
+	if duration <= 0 {
+		message := "无法读取视频时长，文件可能尚未下载完成或不可解码"
+		s.previewRecordFailure(taskID, message, source, fingerprint, target)
+		logf("影片预览图生成失败：" + message)
+		return PreviewResult{}, &PreviewError{Message: message}
+	}
+	total := previewFrameTotal(duration)
+	start, end := previewRange(duration)
+	s.writePreviewState(taskID, map[string]any{
+		"status": "running", "stage": "extract", "error": "",
+		"frames_done": 0, "frames_total": total,
+		"source": source, "task_fingerprint": fingerprint, "metadata": metadata,
+		"columns": columns, "target": target, "owner": "generated", "started_at": startedAt,
+	})
+	logf(fmt.Sprintf("正在生成影片预览图：0/%d 帧", total))
+	rng := rand.New(rand.NewSource(previewSeed(taskID, source)))
+	tmpRoot := filepath.Join(s.previewCacheRoot(), "tmp")
+	_ = os.MkdirAll(tmpRoot, 0o755)
+	temp, err := os.MkdirTemp(tmpRoot, ".preview-")
+	if err != nil {
+		message := "影片预览图生成失败：" + err.Error()
+		s.previewRecordFailure(taskID, message, source, fingerprint, target)
+		return PreviewResult{}, &PreviewError{Message: message}
+	}
+	defer os.RemoveAll(temp)
+	deadline := time.Now().Add(time.Duration(math.Max(10.0, budget) * float64(time.Second)))
+	seen := newStillDuplicates()
+	var accepted []FrameSpec
+	skipped := 0
+	points := make([][]float64, total)
+	for index := 0; index < total; index++ {
+		points[index] = previewPickPoints(start, end, index, total, rng)
+	}
+	ffmpegPath, binErr := s.ffmpegBinary("ffmpeg")
+	if binErr != nil {
+		message := binErr.Error()
+		s.previewRecordFailure(taskID, message, source, fingerprint, target)
+		return PreviewResult{}, &PreviewError{Message: message}
+	}
+	expired := false
+	for first := 0; first < total; first += previewFrameBatch {
+		if time.Now().After(deadline) {
+			logf("影片预览图：抽帧耗时超限，已保留已生成的画面")
+			break
+		}
+		last := first + previewFrameBatch
+		if last > total {
+			last = total
+		}
+		remaining := math.Min(20.0, time.Until(deadline).Seconds())
+		var batch []FrameSpec
+		var indexes []int
+		for index := first; index < last; index++ {
+			batch = append(batch, FrameSpec{
+				Timestamp: points[index][0],
+				Target:    filepath.Join(temp, fmt.Sprintf("%03d-0.jpg", index+1)),
+			})
+			indexes = append(indexes, index)
+		}
+		var settled []bool
+		if remaining > 1.0 {
+			settled = s.ffmpeg.ExtractFrames(ctx, ffmpegPath, video, batch, previewFilter, remaining, "3", nil)
+		} else {
+			settled = make([]bool, len(batch))
+		}
+		for i, done := range settled {
+			index := indexes[i]
+			if time.Now().After(deadline) {
+				logf("影片预览图：抽帧耗时超限，已保留已生成的画面")
+				expired = true
+				break
+			}
+			picked := false
+			candidate := filepath.Join(temp, fmt.Sprintf("%03d-0.jpg", index+1))
+			if done && previewAcceptFrame(candidate, points[index][0], seen, &accepted) {
+				picked = true
+			} else {
+				for attempt := 1; attempt < len(points[index]); attempt++ {
+					remaining = math.Min(20.0, time.Until(deadline).Seconds())
+					if remaining <= 1.0 {
+						break
+					}
+					candidate = filepath.Join(temp, fmt.Sprintf("%03d-%d.jpg", index+1, attempt))
+					if !s.ffmpeg.ExtractFrame(ctx, ffmpegPath, video, points[index][attempt], candidate, previewFilter, remaining, "3", nil) {
+						continue
+					}
+					if previewAcceptFrame(candidate, points[index][attempt], seen, &accepted) {
+						picked = true
+						break
+					}
+				}
+			}
+			if !picked {
+				skipped++
+			}
+			s.writePreviewState(taskID, map[string]any{
+				"status": "running", "stage": "extract", "error": "",
+				"frames_done": len(accepted), "frames_total": total,
+				"source": source, "task_fingerprint": fingerprint, "metadata": metadata,
+				"columns": columns, "target": target, "owner": "generated", "started_at": nowISOAt(s.now),
+			})
+			if len(accepted) > 0 && len(accepted)%10 == 0 {
+				logf(fmt.Sprintf("正在生成影片预览图：%d/%d 帧", len(accepted), total))
+			}
+		}
+		if expired {
+			break
+		}
+	}
+	if len(accepted) == 0 {
+		message := "未能从视频中提取有效画面（可能全黑、近似重复或无法解码）"
+		s.previewRecordFailure(taskID, message, source, fingerprint, target)
+		return PreviewResult{}, &PreviewError{Message: message}
+	}
+	s.writePreviewState(taskID, map[string]any{
+		"status": "running", "stage": "compose", "error": "",
+		"frames_done": len(accepted), "frames_total": total,
+		"source": source, "task_fingerprint": fingerprint, "metadata": metadata,
+		"columns": columns, "target": target, "owner": "generated", "started_at": nowISOAt(s.now),
+	})
+	collageFrames := make([]imaging.CollageFrame, len(accepted))
+	for i, frame := range accepted {
+		collageFrames[i] = imaging.CollageFrame{Path: frame.Target, Timestamp: frame.Timestamp}
+	}
+	header := imaging.HeaderMeta{
+		Filename: stringOf(metadata["filename"]), SizeLabel: stringOf(metadata["size_label"]),
+		Resolution: stringOf(metadata["resolution"]), FPSLabel: stringOf(metadata["fps_label"]),
+		VideoCodec: stringOf(metadata["video_codec"]), AudioCodec: stringOf(metadata["audio_codec"]),
+		DurationLabel: stringOf(metadata["duration_label"]),
+	}
+	if err := imaging.Compose(collageFrames, header, target, columns); err != nil {
+		message := "影片预览图生成失败：" + err.Error()
+		s.previewRecordFailure(taskID, message, source, fingerprint, target)
+		logf(message)
+		return PreviewResult{}, &PreviewError{Message: message}
+	}
+	s.writePreviewState(taskID, map[string]any{
+		"status": "done", "stage": "done", "error": "",
+		"frames_done": len(accepted), "frames_total": total,
+		"source": source, "task_fingerprint": fingerprint, "metadata": metadata,
+		"columns": columns, "target": target, "owner": "generated",
+		"output_digest": fileDigestHex(target),
+		"started_at":    startedAt, "finished_at": nowISOAt(s.now),
+	})
+	message := fmt.Sprintf("影片预览图已生成：%d/%d 帧", len(accepted), total)
+	if skipped > 0 {
+		message += fmt.Sprintf("，%d 段跳过", skipped)
+	}
+	logf(message)
+	return PreviewResult{Status: "done", FramesDone: len(accepted), FramesTotal: total, Path: target, Columns: columns}, nil
+}
+
+// queuePreview mirrors local_preview.queue.
+func (s *Service) queuePreview(taskID string, item map[string]any, force bool, columns int, logf func(string)) bool {
+	if item == nil {
+		return false
+	}
+	s.previewMu.Lock()
+	if s.previewActive[taskID] {
+		s.previewMu.Unlock()
+		return false
+	}
+	state := s.loadPreviewState(taskID)
+	if columns <= 0 {
+		columns = intOf(state["columns"], previewFrameColumns)
+	}
+	columns = clampInt(columns, 1, previewMaxFrames)
+	s.previewActive[taskID] = true
+	s.previewMu.Unlock()
+	source := asMap(state["source"])
+	if source == nil {
+		source = map[string]any{}
+	}
+	s.writePreviewState(taskID, map[string]any{
+		"status": "pending", "stage": "queued", "error": "",
+		"frames_done": 0, "frames_total": 0, "columns": columns,
+		"source": source, "task_fingerprint": previewTaskFingerprint(item),
+		"target": stringOf(state["target"]), "owner": stringOf(state["owner"]),
+		"output_digest": stringOf(state["output_digest"]),
+	})
+	go func() {
+		s.previewSlots <- struct{}{}
+		defer func() { <-s.previewSlots }()
+		defer func() {
+			s.previewMu.Lock()
+			delete(s.previewActive, taskID)
+			s.previewMu.Unlock()
+		}()
+		_, err := s.generatePreview(taskID, item, force, columns, previewDefaultBudget, logf)
+		if err != nil {
+			if logf != nil {
+				logf("影片预览图生成失败：" + err.Error())
+			}
+		}
+	}()
+	return true
+}
+
+// StartPreviewRecovery mirrors local_preview.start_recovery: resume jobs
+// interrupted by a restart.
+func (s *Service) StartPreviewRecovery() {
+	go func() {
+		root := s.previewStateRoot()
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			return
+		}
+		names := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".json") {
+				names = append(names, entry.Name())
+			}
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			s.recoverPreviewState(filepath.Join(root, name))
+		}
+	}()
+}
+
+func (s *Service) recoverPreviewState(path string) {
+	state := readJSONMap(path)
+	if state == nil || intOf(state["version"], 0) != previewStateVersion {
+		return
+	}
+	status := stringOf(state["status"])
+	if status != "pending" && status != "running" {
+		return
+	}
+	taskID := stringOf(state["task_id"])
+	if taskID == "" {
+		return
+	}
+	item := s.getFilmDetail(context.Background(), taskID)
+	if item == nil {
+		s.previewRecordFailure(taskID, "服务重启后无法找到该影片，请重新生成预览图", nil, "", "")
+		return
+	}
+	video := s.previewResolveVideo(item)
+	if video != "" && s.previewStateCurrent(state, item, video) {
+		updated := deepCopyMap(state)
+		updated["status"] = "done"
+		updated["stage"] = "done"
+		updated["error"] = ""
+		s.writePreviewState(taskID, updated)
+		return
+	}
+	s.queuePreview(taskID, item, false, intOf(state["columns"], previewFrameColumns), nil)
+}
