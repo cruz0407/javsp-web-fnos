@@ -60,3 +60,10 @@
   - `python -m pytest tests/test_manual_browser_session.py -q` → `23 passed`
   - `python -m pytest tests/test_discovery_chromium.py tests/test_page_problem.py tests/test_discovery_verification.py tests/test_browser_return_removed.py -q` → `62 passed, 1 skipped, 37 subtests passed`
 - 环境限制：本机为 Windows，无法运行 `manual_acceptance_browser.cjs` 所需的容器真实桌面（Chromium/Xvfb/x11vnc/noVNC），已用隔离夹具覆盖同一状态机回归；真实桌面验收需 CI 复验。
+
+
+## CI run 49819212492 workflow 清理（candidate `cruz0407/182-ci-workflow-fix`）
+
+- 失败原因：`.github/workflows/docker-fnos.yml` 的「Validate compatibility APIs and durable history in the built container」pytest 列表仍硬编码 `tests/test_extension_download.py`（182 已删除），pytest exit 4。
+- 修复：仅从该列表移除 `tests/test_extension_download.py`；保留 `tests/test_extension_api.py`（JavDB 未拥有/回填扩展 API，文件仍在）。
+- 扫描结论：对 `.github/workflows/docker-fnos.yml` 与 `.github/workflows/docker-image-audit.yml` 全部 55 处仓库路径引用（tests/、scripts/、frontend/、Dockerfile 等）逐一检查存在性，无其它缺失；两个 YAML 均可正常解析；workflows/scripts/packaging 中无对已移除的 `ranking-extension.zip` / `import-requests|import|import-status|import-cancel` / `extension_package` / `test_ranking_import` / `javlibrary-browser-refresh*` / `javlibrary-extension-content` 的残留引用。`frontend/package.json` 的 `test:browser` 指向 `tests/next_preview_browser.cjs` 也存在。
