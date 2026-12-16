@@ -221,10 +221,10 @@ func containsString(values []string, target string) bool {
 	return false
 }
 
-// mediaRootsNow mirrors the fnos bridge settings media_dirs list used by the
-// overview availability pass. The settings file is re-read when its mtime or
-// size changes so edits apply without a restart (Python media_dirs come from
-// the same file through the bridge settings cache).
+// mediaRoots returns the fnos bridge settings media_dirs list used by the
+// overview availability pass. fnos.LoadSettings re-reads data/fnos_bridge.json
+// (a small JSON file) and merges the env defaults, so a settings edit applies
+// on the next request without a restart.
 func (a *App) mediaRoots() []string {
 	settings := fnos.LoadSettings()
 	if len(settings.MediaDirs) == 0 {
