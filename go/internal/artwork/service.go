@@ -1,0 +1,108 @@
+package artwork
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sync"
+	"time"
+)
+
+// Service owns one artwork surface instance: shared caches/locks, the ffmpeg
+// helper and the collaborators supplied through Deps.
+type Service struct {
+	deps    Deps
+	dataDir string
+	now     func() time.Time
+	ffmpeg  *FFmpeg
+
+	// Derivative single-flight and pruning (artwork._flights/_prune_lock).
+	flightMu sync.Mutex
+	flights  map[string]chan struct{}
+	pruneMu  sync.Mutex
+
+	// cover_edit._lock / fanart_edit._lock.
+	coverMu  sync.Mutex
+	fanartMu sync.Mutex
+	// tasks._lock equivalent for metadata/copy/artwork/restore mutations.
+	taskMu sync.Mutex
+	// manual_copy._lock.
+	manualCopyMu sync.Mutex
+
+	// local_preview state.
+	previewMu     sync.Mutex
+	previewActive map[string]bool
+	previewLocks  map[string]*sync.Mutex
+	previewSlots  chan struct{}
+
+	// local_stills state.
+	stillsMu    sync.Mutex
+	stillsLocks map[string]*sync.Mutex
+	stillsSlots chan struct{}
+
+	// Google/crawler cover search bookkeeping.
+	coverSearchMu sync.Mutex
+	coverSearches map[string]bool
+
+	// image retry bookkeeping.
+	retryMu      sync.Mutex
+	retryRunning map[string]bool
+}
+
+// New builds a Service from Deps, filling defaults for optional fields.
+func New(deps Deps) *Service {
+	dataDir := deps.DataDir
+	if dataDir == "" {
+		dataDir = os.Getenv("JAVSP_WEB_DATA_DIR")
+	}
+	if dataDir == "" {
+		dataDir = "data"
+	}
+	if abs, err := filepath.Abs(dataDir); err == nil {
+		dataDir = abs
+	}
+	clock := deps.Clock
+	if clock == nil {
+		clock = time.Now
+	}
+	s := &Service{
+		deps:          deps,
+		dataDir:       dataDir,
+		now:           clock,
+		flights:       map[string]chan struct{}{},
+		previewActive: map[string]bool{},
+		previewLocks:  map[string]*sync.Mutex{},
+		previewSlots:  make(chan struct{}, clampInt(runtime.NumCPU(), 1, 4)),
+		stillsLocks:   map[string]*sync.Mutex{},
+		stillsSlots:   make(chan struct{}, clampInt(runtime.NumCPU()/2, 1, 2)),
+		coverSearches: map[string]bool{},
+		retryRunning:  map[string]bool{},
+	}
+	if deps.FFmpeg != nil {
+		s.ffmpeg = deps.FFmpeg
+	} else {
+		s.ffmpeg = NewFFmpeg(FFmpegDeps{Env: os.Getenv})
+	}
+	return s
+}
+
+// DataDir returns the resolved data directory.
+func (s *Service) DataDir() string { return s.dataDir }
+
+func (s *Service) dataPath(parts ...string) string {
+	all := append([]string{s.dataDir}, parts...)
+	return filepath.Join(all...)
+}
+
+func clampInt(value, low, high int) int {
+	if value < low {
+		return low
+	}
+	if value > high {
+		return high
+	}
+	return value
+}
+
+func (s *Service) ctx() context.Context { return context.Background() }
