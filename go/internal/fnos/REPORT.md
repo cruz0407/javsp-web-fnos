@@ -100,3 +100,16 @@ cd go
 go test -count=1 ./...            # 需要先按 §3.1 把依赖写进 go.mod（或 go mod tidy）
 UPDATE_GOLDEN=1 go test ./internal/fnos -run TestConsistencyTable   # 仅需更新一致性表基线时运行
 ```
+
+## 5. 复验（合入最新 dev e78d1090 后；sqlite 统一 v1.34.5）
+
+协调者已将 A3 合入 dev 并在 dev 预置 `go.mod`（`golang.org/x/image v0.15.0`、`modernc.org/sqlite v1.34.5`、`golang.org/x/text v0.21.0`、`gopkg.in/yaml.v3 v3.0.1`、`github.com/robfig/cron/v3`）。本分支 `fetch` 后与 `origin/cruz0407/189-go-dev@e78d1090` **fast-forward 对齐**，未改 `go.mod` 直接依赖（`git diff e78d1090 -- go/go.mod` 为空）。
+
+- **依赖**：`go.sum` 由 `go mod tidy` 补齐（原 dev `go.sum` 缺 `golang.org/x/image v0.15.0`、`golang.org/x/text v0.21.0` 等校验和，导致 `go build` 失败）。注意：合并树中 `gopkg.in/yaml.v3` 与 `golang.org/x/text` 尚无包直接 import，`go mod tidy` 会尝试把两者从直接 require 移除/降为 indirect；按协调者要求**保留 dev 的 go.mod 不变**（仅提交 `go.sum` 增量），待 A4 等包接线后 tidy 自会稳定。
+- **命令结果（Windows, Go 1.22.12, CGO_ENABLED=0）**：
+  - `go vet ./...` → 0 告警
+  - `GOOS=linux CGO_ENABLED=0 go build ./...` → OK（`webp_stub.go` 路径）
+  - `go test -count=1 ./...` → `fnos ok 14.0s`、`imaging ok`、`httpsrv ok`、`tasks ok`（A3 全部用例通过，sqlite v1.34.5 + x/image v0.15.0）
+  - `gofmt -l internal/fnos internal/imaging` → 空
+  - `TestWebPGoldenDigest` → 本机无 cgo/libwebp，按预期 SKIP（真实 WebP digest 验证留阶段B CI：`CGO_ENABLED=1` + `libwebp-dev 1.6.0`）
+- **接线边界不变**：`fnos.RefreshSubtitles` 钩子、`RefreshPoster` 的 film resolution 由协调者在整合时接 A4/A2；`contracts/`、`main.go`、`go.mod` 未由 A3 修改。
