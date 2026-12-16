@@ -1,0 +1,441 @@
+package imaging
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/basicfont"
+	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/math/fixed"
+)
+
+// Preview collage constants copied from javsp_web/local_preview.py.
+const (
+	MaxFrames     = 40
+	FrameColumns  = 4
+	FrameWidth    = 320
+	FrameHeight   = 180
+	HeaderHeight  = 132
+	CollageWidth  = FrameColumns * FrameWidth
+	CollageHeight = HeaderHeight + ((MaxFrames+FrameColumns-1)/FrameColumns)*FrameHeight
+	JPEGQuality   = 85
+)
+
+var (
+	canvasColor    = color.NRGBA{R: 18, G: 18, B: 18, A: 255}
+	headerColor    = color.NRGBA{R: 14, G: 14, B: 14, A: 255}
+	headerText     = color.NRGBA{R: 238, G: 238, B: 238, A: 255}
+	headerMeta     = color.NRGBA{R: 185, G: 185, B: 185, A: 255}
+	frameText      = color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+	strokeColor    = color.NRGBA{R: 0, G: 0, B: 0, A: 255}
+	fontCandidates = []string{
+		"/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+		"/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+		"/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+		"/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
+		"/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+		"/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+		"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+		"C:/Windows/Fonts/msyh.ttc",
+		"C:/Windows/Fonts/msyhbd.ttc",
+		"C:/Windows/Fonts/simhei.ttf",
+		"C:/Windows/Fonts/arial.ttf",
+	}
+)
+
+// previewFontCandidates is overridable for tests / custom environments.
+var previewFontCandidates = append([]string(nil), fontCandidates...)
+
+// HeaderMeta is the metadata rendered into the collage header.
+type HeaderMeta struct {
+	Filename      string
+	SizeLabel     string
+	Resolution    string
+	FPSLabel      string
+	VideoCodec    string
+	AudioCodec    string
+	DurationLabel string
+}
+
+// CollageFrame is one extracted frame and its timestamp (seconds).
+type CollageFrame struct {
+	Path      string
+	Timestamp float64
+}
+
+// CollageSize mirrors local_preview.collage_size: (width, height, columns, rows).
+func CollageSize(columns, frameCount int) (int, int, int, int) {
+	if columns < 1 {
+		columns = 1
+	}
+	if columns > MaxFrames {
+		columns = MaxFrames
+	}
+	if frameCount < 1 {
+		frameCount = 1
+	}
+	if frameCount > MaxFrames {
+		frameCount = MaxFrames
+	}
+	rows := (frameCount + columns - 1) / columns
+	return columns * FrameWidth, HeaderHeight + rows*FrameHeight, columns, rows
+}
+
+// DurationLabel mirrors _duration_label: HH:MM:SS with round().
+func DurationLabel(seconds float64) string {
+	total := PyIntRound(seconds)
+	if total < 0 {
+		total = 0
+	}
+	hours := total / 3600
+	rest := total % 3600
+	return fmt.Sprintf("%02d:%02d:%02d", hours, rest/60, rest%60)
+}
+
+// timestampText mirrors _timestamp -> _duration_label.
+func timestampText(seconds float64) string { return DurationLabel(seconds) }
+
+// SizeLabel mirrors local_preview._size_label.
+func SizeLabel(size int64) string {
+	if size < 0 {
+		size = 0
+	}
+	value := float64(size)
+	for _, unit := range []string{"B", "KB", "MB", "GB", "TB"} {
+		if value < 1024 || unit == "TB" {
+			switch unit {
+			case "B":
+				return fmt.Sprintf("%d B", int64(value))
+			case "MB", "GB":
+				return fmt.Sprintf("%.2f %s", value, unit)
+			default:
+				return fmt.Sprintf("%.1f %s", value, unit)
+			}
+		}
+		value /= 1024
+	}
+	return fmt.Sprintf("%d B", size)
+}
+
+// ---------- fonts ----------
+
+var (
+	fontMu    sync.Mutex
+	fontCache = map[int]font.Face{}
+	fontData  []byte
+	fontTried bool
+	fontErr   error
+)
+
+func loadFontData() ([]byte, error) {
+	fontMu.Lock()
+	defer fontMu.Unlock()
+	if fontTried {
+		return fontData, fontErr
+	}
+	fontTried = true
+	candidates := previewFontCandidates
+	if env := os.Getenv("JAVSP_PREVIEW_FONT"); env != "" {
+		candidates = append([]string{env}, candidates...)
+	}
+	for _, candidate := range candidates {
+		data, err := os.ReadFile(candidate)
+		if err == nil && len(data) > 0 {
+			fontData = data
+			return fontData, nil
+		}
+	}
+	fontErr = fmt.Errorf("no usable preview font found")
+	return nil, fontErr
+}
+
+// resetFontCacheForTests clears the cached face (test helper).
+func resetFontCacheForTests() {
+	fontMu.Lock()
+	defer fontMu.Unlock()
+	fontCache = map[int]font.Face{}
+	fontData = nil
+	fontTried = false
+	fontErr = nil
+}
+
+func faceForSize(size int) font.Face {
+	if size < 1 {
+		size = 1
+	}
+	fontMu.Lock()
+	if face, ok := fontCache[size]; ok {
+		fontMu.Unlock()
+		return face
+	}
+	fontMu.Unlock()
+	data, err := loadFontData()
+	var face font.Face
+	if err == nil {
+		face = parseFace(data, size)
+	}
+	if face == nil {
+		face = basicfont.Face7x13
+	}
+	fontMu.Lock()
+	fontCache[size] = face
+	fontMu.Unlock()
+	return face
+}
+
+func parseFace(data []byte, size int) font.Face {
+	parsed, err := parseFontData(data)
+	if err != nil || parsed == nil {
+		return nil
+	}
+	face, err := opentype.NewFace(parsed, &opentype.FaceOptions{
+		Size:    float64(size),
+		DPI:     72,
+		Hinting: font.HintingNone,
+	})
+	if err != nil {
+		return nil
+	}
+	return face
+}
+
+func parseFontData(data []byte) (*opentype.Font, error) {
+	// TTC (CJK collections such as NotoSansCJK) must be parsed as a collection.
+	if len(data) >= 4 && string(data[:4]) == "ttcf" {
+		collection, err := opentype.ParseCollection(data)
+		if err != nil {
+			return nil, err
+		}
+		if collection.NumFonts() == 0 {
+			return nil, fmt.Errorf("empty font collection")
+		}
+		return collection.Font(0)
+	}
+	return opentype.Parse(data)
+}
+
+// ---------- text drawing ----------
+
+// textWidth measures text with the given face.
+func textWidth(text string, face font.Face) float64 {
+	advance := font.MeasureString(face, text)
+	return float64(advance) / 64.0
+}
+
+// ellipsize mirrors local_preview._ellipsize with binary search.
+func ellipsize(text string, face font.Face, width int) string {
+	if textWidth(text, face) <= float64(width) {
+		return text
+	}
+	const suffix = "…"
+	runes := []rune(text)
+	low, high := 0, len(runes)
+	for low < high {
+		middle := (low + high + 1) / 2
+		if textWidth(string(runes[:middle])+suffix, face) <= float64(width) {
+			low = middle
+		} else {
+			high = middle - 1
+		}
+	}
+	return string(runes[:low]) + suffix
+}
+
+// drawText draws text with its top-left at (x, y) (Pillow's draw.text anchor
+// semantics approximated through the font ascent).
+func drawText(dst *image.NRGBA, x, y int, text string, face font.Face, fill color.NRGBA) {
+	if text == "" {
+		return
+	}
+	metrics := face.Metrics()
+	baseline := y + metrics.Ascent.Ceil()
+	drawer := &font.Drawer{
+		Dst:  dst,
+		Src:  image.NewUniform(fill),
+		Face: face,
+		Dot:  fixed.P(x, baseline),
+	}
+	drawer.DrawString(text)
+}
+
+// drawTextStroke draws text with an outline (Pillow stroke_width=2).
+func drawTextStroke(dst *image.NRGBA, x, y int, text string, face font.Face, fill, stroke color.NRGBA, width int) {
+	if width < 1 {
+		width = 1
+	}
+	for dy := -width; dy <= width; dy++ {
+		for dx := -width; dx <= width; dx++ {
+			if dx == 0 && dy == 0 {
+				continue
+			}
+			drawText(dst, x+dx, y+dy, text, face, stroke)
+		}
+	}
+	drawText(dst, x, y, text, face, fill)
+}
+
+// textBounds approximates PIL draw.textbbox width/height for placement.
+func textBounds(text string, face font.Face) (int, int) {
+	advance := font.MeasureString(face, text)
+	metrics := face.Metrics()
+	ascent := metrics.Ascent.Ceil()
+	descent := metrics.Descent.Ceil()
+	return int(advance.Ceil()), ascent + descent
+}
+
+func drawHeader(dst *image.NRGBA, meta HeaderMeta, width int) {
+	const margin = 20
+	titleFace := faceForSize(26)
+	metaFace := faceForSize(20)
+	filename := meta.Filename
+	if filename == "" {
+		filename = "未知文件"
+	}
+	title := ellipsize("档案名称: "+filename, titleFace, width-margin*2)
+	drawText(dst, margin, 12, title, titleFace, headerText)
+
+	size := meta.SizeLabel
+	if size == "" {
+		size = "未知"
+	}
+	resolution := meta.Resolution
+	if resolution == "" {
+		resolution = "未知"
+	}
+	fps := meta.FPSLabel
+	if fps == "" {
+		fps = "未知"
+	}
+	lineOne := fmt.Sprintf("档案大小: %s    解析度: %s    帧率: %s fps", size, resolution, fps)
+	videoCodec := meta.VideoCodec
+	if videoCodec == "" {
+		videoCodec = "未知"
+	}
+	audioCodec := meta.AudioCodec
+	if audioCodec == "" {
+		audioCodec = "未知"
+	}
+	duration := meta.DurationLabel
+	if duration == "" {
+		duration = "00:00:00"
+	}
+	lineTwo := fmt.Sprintf("视频编码: %s    音频编码: %s    时间长度: %s", videoCodec, audioCodec, duration)
+	drawText(dst, margin, 52, ellipsize(lineOne, metaFace, width-margin*2), metaFace, headerMeta)
+	drawText(dst, margin, 84, ellipsize(lineTwo, metaFace, width-margin*2), metaFace, headerMeta)
+}
+
+func drawTimestamp(dst *image.NRGBA, x, y int, timestamp float64) {
+	face := faceForSize(19)
+	label := timestampText(timestamp)
+	tw, th := textBounds(label, face)
+	const stroke = 2
+	drawTextStroke(dst, x+FrameWidth-7-tw, y+FrameHeight-7-th, label, face, frameText, strokeColor, stroke)
+}
+
+// Compose mirrors local_preview._compose: build the collage canvas, paste each
+// frame into its cell (resizing to 320x180 when needed), draw timestamps, and
+// write an atomic JPEG q85.
+func Compose(frames []CollageFrame, meta HeaderMeta, target string, columns int) error {
+	frameCount := len(frames)
+	if frameCount == 0 {
+		frameCount = 1
+	}
+	width, height, cols, _ := CollageSize(columns, frameCount)
+	canvas := Fill(width, height, canvasColor)
+	fillRect(canvas, 0, 0, width, HeaderHeight, headerColor)
+	drawHeader(canvas, meta, width)
+	if len(frames) > MaxFrames {
+		frames = frames[:MaxFrames]
+	}
+	for index, frame := range frames {
+		x := (index % cols) * FrameWidth
+		y := HeaderHeight + (index/cols)*FrameHeight
+		img, err := DecodeFile(frame.Path)
+		if err != nil {
+			return fmt.Errorf("预览拼图帧无法读取 %s: %w", frame.Path, err)
+		}
+		picture := ToRGB(img)
+		if picture.Bounds().Dx() != FrameWidth || picture.Bounds().Dy() != FrameHeight {
+			picture = Resize(picture, FrameWidth, FrameHeight)
+		}
+		pasteNRGBA(canvas, x, y, picture)
+		drawTimestamp(canvas, x, y, frame.Timestamp)
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
+	}
+	tmp := target + "." + randomHex(8) + ".tmp"
+	f, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	encodeErr := jpeg.Encode(f, canvas, &jpeg.Options{Quality: JPEGQuality})
+	closeErr := f.Close()
+	if encodeErr != nil {
+		_ = os.Remove(tmp)
+		return encodeErr
+	}
+	if closeErr != nil {
+		_ = os.Remove(tmp)
+		return closeErr
+	}
+	if info, err := os.Stat(tmp); err != nil || info.Size() <= 0 {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("预览图写入失败：JPEG 为空")
+	}
+	return os.Rename(tmp, target)
+}
+
+func fillRect(dst *image.NRGBA, x0, y0, x1, y1 int, fill color.NRGBA) {
+	for y := maxInt(y0, 0); y < minInt(y1, dst.Bounds().Dy()); y++ {
+		for x := maxInt(x0, 0); x < minInt(x1, dst.Bounds().Dx()); x++ {
+			dst.SetNRGBA(x, y, fill)
+		}
+	}
+}
+
+func pasteNRGBA(dst *image.NRGBA, x, y int, src *image.NRGBA) {
+	b := src.Bounds()
+	for sy := 0; sy < b.Dy(); sy++ {
+		dy := y + sy
+		if dy < 0 || dy >= dst.Bounds().Dy() {
+			continue
+		}
+		for sx := 0; sx < b.Dx(); sx++ {
+			dx := x + sx
+			if dx < 0 || dx >= dst.Bounds().Dx() {
+				continue
+			}
+			c := src.NRGBAAt(sx, sy)
+			if c.A == 255 {
+				dst.SetNRGBA(dx, dy, c)
+				continue
+			}
+			a := float64(c.A) / 255.0
+			base := dst.NRGBAAt(dx, dy)
+			dst.SetNRGBA(dx, dy, color.NRGBA{
+				R: uint8(float64(c.R)*a + float64(base.R)*(1-a) + 0.5),
+				G: uint8(float64(c.G)*a + float64(base.G)*(1-a) + 0.5),
+				B: uint8(float64(c.B)*a + float64(base.B)*(1-a) + 0.5),
+				A: 255,
+			})
+		}
+	}
+}
+
+func randomHex(n int) string {
+	buf := make([]byte, (n+1)/2)
+	if _, err := rand.Read(buf); err != nil {
+		return strings.Repeat("0", n)
+	}
+	return hex.EncodeToString(buf)[:n]
+}

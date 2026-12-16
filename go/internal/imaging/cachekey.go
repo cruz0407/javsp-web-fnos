@@ -1,0 +1,110 @@
+package imaging
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"path/filepath"
+	"strconv"
+)
+
+// DerivativeWidths is the accepted set of explicit derivative widths
+// (artwork.DERIVATIVE_WIDTHS).
+var DerivativeWidths = map[int]bool{320: true, 480: true, 768: true, 1280: true}
+
+// CoverBox is the poster cover derivative box (artwork._COVER_BOX).
+var CoverBox = [2]int{360, 540}
+
+// Derivative cache constants (artwork.py). The file/byte budgets live in
+// derivative.go as variables so tests can exercise pruning.
+const (
+	MaxSourcePixels = 60_000_000
+	DerivativeJPEGQ = 82
+)
+
+// SHA256Hex is the lowercase hex sha256 used by every cache key/digest here.
+func SHA256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// AbsolutePath resolves path the way Python's Path(path).resolve() does, but
+// without following symlinks that may not exist yet. For cache keys the source
+// path is an existing file, so filepath.Abs is equivalent for our purposes.
+func AbsolutePath(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		return abs
+	}
+	return path
+}
+
+// CacheKey replicates artwork._cache_key:
+//
+//	key = sha256(resolved or path.resolve())
+//	if version != "": key += "-" + sha256(version)[:16]
+//	if width != nil: key += "-" + strconv(width)
+//
+// Width 0 stands for "no explicit width" (the poster/cover box case), mirroring
+// the Python optional int.
+func CacheKey(path string, width int, resolved, version string) string {
+	base := resolved
+	if base == "" {
+		base = AbsolutePath(path)
+	}
+	key := SHA256Hex([]byte(base))
+	if version != "" {
+		key += "-" + SHA256Hex([]byte(version))[:16]
+	}
+	if width != 0 {
+		key += "-" + strconv.Itoa(width)
+	}
+	return key
+}
+
+// DerivativeBox mirrors artwork._derivative_box. Width 0 means "not given".
+// Returns (width, height, ok); ok=false means no derivative (raw passthrough).
+// An unsupported explicit width returns ok=false, err != nil.
+func DerivativeBox(thumbnail bool, width int) (int, int, error) {
+	if width != 0 {
+		if !DerivativeWidths[width] {
+			return 0, 0, fmt.Errorf("unsupported derivative width")
+		}
+		return width, width, nil
+	}
+	if thumbnail {
+		return CoverBox[0], CoverBox[1], nil
+	}
+	return 0, 0, nil
+}
+
+// Revision replicates artwork.image_response's revision hash:
+//
+//	sha256("{resolved}:{mtime_ns}:{size}:{spec}:{version}")
+//
+// spec is "w<width>" when an explicit width is used, otherwise "true"/"false"
+// (str(thumbnail)). The returned etag is the quoted revision.
+func Revision(resolved string, mtimeNs, size int64, spec, version string) (revision, etag string) {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s:%d:%d:%s:%s", resolved, mtimeNs, size, spec, version)))
+	revision = hex.EncodeToString(sum[:])
+	return revision, `"` + revision + `"`
+}
+
+// DerivativeSpec mirrors `f'w{width}' if width is not None else str(thumbnail)`.
+func DerivativeSpec(thumbnail bool, width int) string {
+	if width != 0 {
+		return "w" + strconv.Itoa(width)
+	}
+	if thumbnail {
+		return "True"
+	}
+	return "False"
+}
+
+// PruneDerivatives mirrors artwork._prune: once the cache folder exceeds its
+// file/byte budgets the oldest *.jpg derivatives are dropped (never keep).
+// It lives here so the key/budget contract is testable without the HTTP layer.
+type CacheFileInfo struct {
+	Path    string
+	ModTime float64 // seconds, like st_mtime
+	Size    int64
+}

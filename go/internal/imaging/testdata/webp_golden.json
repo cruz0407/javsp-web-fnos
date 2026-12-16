@@ -1,0 +1,23 @@
+{
+  "fanart_q88": {
+    "bytes": 110,
+    "method": 4,
+    "quality": 88,
+    "sha256": "37c5958559675a1bafd846749b585a9c302dbd4038264ed3a6e9c383e5a323fa",
+    "source": "fanart.png"
+  },
+  "poster_q88": {
+    "bytes": 1846,
+    "method": 4,
+    "quality": 88,
+    "sha256": "2a3c083d309a572870605804279046f6430de5114afbeb9e28f34035ad57a294",
+    "source": "poster.png"
+  },
+  "poster_q90": {
+    "bytes": 2006,
+    "method": 4,
+    "quality": 90,
+    "sha256": "5830de6891a2d9051bd71097a58547ebf67bfe5eb197f0335faf7a7ac35ef9b0",
+    "source": "poster.png"
+  }
+}
