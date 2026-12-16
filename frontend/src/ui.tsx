@@ -3,6 +3,7 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { AlertTriangle, BadgeCheck, Film, ImageOff, Layers, LoaderCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { errorMessage, httpLink, taskUrl } from './api';
+import { catalogArtwork } from './catalog-artwork';
 import { bridgeStatusPath } from './features/fnos/api';
 import type { BridgeStatus } from './features/fnos/model';
 import { bridgeSummary, summaryText } from './features/fnos/status';
@@ -107,28 +108,8 @@ export function PosterCard({ task }: { task: Task }) {
   </Link></article>;
 }
 
-// Discovery ranking's owned cards use the wide backdrop endpoint (bounded
-// derivatives, private session cookie) and fall back to the ranking's own image.
-const backdropTier = (base: string, width: number) => `${base}${base.includes('?') ? '&' : '?'}width=${width}`;
-
-const catalogPoster = (item: CatalogFilm) => item.film_id && item.cover.startsWith(`/api/tasks/${encodeURIComponent(item.film_id)}/`)
-  ? item.cover : httpLink(item.cover);
-
-// Only the discovery ranking's wide cards ask for fanart. Subscription cards
-// and every other portrait context keep the owned local poster.
-function catalogArtwork(item: CatalogFilm, fanart: boolean) {
-  if (!fanart || !item.owned || !item.film_id) return { src: catalogPoster(item) };
-  const backdrop = item.backdrop || `${taskUrl(item.film_id)}/backdrop`;
-  return {
-    src: backdropTier(backdrop, 480),
-    srcSet: `${backdropTier(backdrop, 480)} 480w, ${backdropTier(backdrop, 768)} 768w`,
-    sizes: '(min-width: 1280px) 384px, (min-width: 720px) 45vw, 92vw',
-    // Ranking cards fall back to the upstream image; local discovery cards
-    // keep their own local cover instead of turning into a placeholder.
-    fallbackSrc: httpLink(item.source_cover) || (item.source === 'local' ? catalogPoster(item) : undefined),
-  };
-}
-
+// Discovery ranking cards ask for wide fanart; catalog-artwork.ts owns that
+// selection, and every other portrait context keeps the local poster.
 export function CatalogCard({ item, organize = false, fanart = false }: { item: CatalogFilm; organize?: boolean; fanart?: boolean }) {
   const content = <PosterContent {...catalogArtwork(item, fanart)}
     code={item.code} name={item.title || item.code} summary={item.released_at} rank={item.rank}

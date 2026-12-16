@@ -176,6 +176,37 @@ class DiscoveryRankingTest(unittest.TestCase):
         self.assertEqual(discovery.parse_javlibrary(javlibrary_page(javlibrary_item('SNOS-145', 'Top', 'a')),
                                                      'javlibrary_top', offset=25)[0]['rank'], 26)
 
+    def test_ranking_cards_derive_wide_dmm_jacket_for_portrait_posters(self):
+        poster = 'https://pics.dmm.co.jp/mono/movie/adult/h_068mxgs1459/h_068mxgs1459ps.jpg'
+        wide = 'https://pics.dmm.co.jp/mono/movie/adult/h_068mxgs1459/h_068mxgs1459pl.jpg'
+        self.assertEqual(discovery.wide_cover_source(poster), wide)
+        self.assertEqual(discovery.wide_cover_source(poster + '?1750000000'), wide + '?1750000000')
+        self.assertEqual(discovery.wide_cover_source(poster + '?1750000000#top'), wide + '?1750000000#top')
+        self.assertEqual(discovery.wide_cover_source(poster.replace('ps.jpg', 'PS.JPG')), wide)
+        self.assertEqual(discovery.wide_cover_source('https://pics.dmm.co.jp/digital/video/snos00017/snos00017ps.jpg'),
+                         'https://pics.dmm.co.jp/digital/video/snos00017/snos00017pl.jpg')
+        self.assertEqual(discovery.wide_cover_source('https://www.f101w.com/cn/h_068mxgs1459ps.jpg'),
+                         'https://www.f101w.com/cn/h_068mxgs1459pl.jpg')
+        self.assertEqual(discovery.wide_cover_source(wide), '')
+        self.assertEqual(discovery.wide_cover_source('http://pics.dmm.co.jp/mono/movie/adult/h_068mxgs1459/h_068mxgs1459ps.jpg'), '')
+        self.assertEqual(discovery.wide_cover_source(
+            'https://pics.dmm.co.jp/mono/movie/adult/h_068mxgs1459ps/h_068mxgs1459ps.jpg'), '')
+        self.assertEqual(discovery.wide_cover_source('https://user:secret@pics.dmm.co.jp/h_068mxgs1459ps.jpg'), '')
+        self.assertEqual(discovery.wide_cover_source('https://c0.jdbstatic.com/covers/first.jpg'), '')
+        self.assertEqual(discovery.wide_cover_source('https://static.javranking.cc/video/cover/9.webp'), '')
+        self.assertEqual(discovery.wide_cover_source(''), '')
+        inventory = discovery.Inventory([{'id': 'owned-1', 'cover_count': 1,
+                                         'progress': {'metadata': {'dvdid': 'ABC-001'}}}])
+        unowned = inventory.mark({'rank': 1, 'code': 'ABC-002', 'cover': poster, 'source': 'javlibrary_top'})
+        self.assertEqual((unowned['cover'], unowned['source_cover'], unowned['source_fanart']),
+                         (poster, poster, wide))
+        owned = inventory.mark({'rank': 1, 'code': 'ABC-001', 'cover': poster, 'source': 'javlibrary_top'})
+        self.assertEqual((owned['cover'], owned['source_cover'], owned['source_fanart'], owned['backdrop']),
+                         ('/api/tasks/owned-1/cover/0?thumbnail=true', poster, wide,
+                          '/api/tasks/owned-1/backdrop'))
+        already_wide = inventory.mark({'rank': 1, 'code': 'ABC-003', 'cover': wide, 'source': 'javlibrary_top'})
+        self.assertEqual((already_wide['source_cover'], already_wide['source_fanart']), (wide, ''))
+
     def test_shared_provider_seam_uses_same_sources_periods_and_cache(self):
         class Feed(discovery.RankingProvider):
             def sources(self):
@@ -607,6 +638,21 @@ class SubscriptionApiTest(unittest.TestCase):
                          'owned-more')
         self.assertEqual(self.client.get('/api/discovery/rankings',
                                          params={'source': 'javlibrary_top', 'period': 'daily'}).status_code, 422)
+
+    def test_javlibrary_ranking_api_exposes_wide_source_fanart(self):
+        self.sign_in()
+        poster = 'https://pics.dmm.co.jp/mono/movie/adult/h_068mxgs1459/h_068mxgs1459ps.jpg'
+        cache_file = Path(self.temp.name) / 'rankings-cache.json'
+        cache_file.write_text(json.dumps({'javlibrary_top:monthly': {'timestamp': time.time(), 'items': [
+            {'rank': 1, 'code': 'MXGS-1459', 'title': 'Top', 'source': 'javlibrary_top',
+             'source_url': 'https://www.f101w.com/cn/a.html', 'cover': poster, 'released_at': ''}]}}),
+            encoding='utf8')
+        item = self.client.get('/api/discovery/rankings',
+                               params={'source': 'javlibrary_top', 'period': 'monthly'}).json()['items'][0]
+        self.assertEqual(item['cover'], poster)
+        self.assertEqual(item['source_cover'], poster)
+        self.assertEqual(item['source_fanart'],
+                         'https://pics.dmm.co.jp/mono/movie/adult/h_068mxgs1459/h_068mxgs1459pl.jpg')
 
     def test_javlibrary_403_returns_stale_month_and_explicit_missing_total(self):
         self.sign_in()

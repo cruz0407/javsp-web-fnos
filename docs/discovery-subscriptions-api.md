@@ -11,7 +11,7 @@
 | `GET /api/discovery` | 参数同榜单。返回 `{local, subscriptions, ranking, subscription_errors}`。前三部分按番号跨区去重，优先放入本地近期入库、订阅发现、榜单。每区最多 12 项。`subscription_errors` 为 `{name, error}` 数组。 |
 | `GET /api/discovery/plugins` | 管理员访问。返回登记结果、兼容能力和脱敏诊断。配置方法见 [SakuraMedia 插件兼容层](sakuramedia-plugins.md)。 |
 
-卡片字段为 `{code, title, cover, source, owned, film_id}`。来源可能为 `local`、`javdb`、`fc2` 或 `javdatabase`。外部卡片还提供 `source_url` 和 `released_at`，榜单卡片提供原始 `rank`，本地卡片提供 `added_at`。缺封面或日期时返回空字符串。`film_id` 为本地馆藏 ID 或 `null`，可用来进入影片详情。`source_cover` 保留榜单来源图，`backdrop` 为已入库影片的 `/api/tasks/{film_id}/backdrop` 基址（未入库为空字符串）；发现榜单的已入库横卡优先用该端点按卡片尺寸请求横版 fanart 派生档，失败后使用 `source_cover`，最后显示占位。订阅页和其他竖卡继续使用本地 poster，不请求 fanart。库存取自本机 JavSP 馆藏。番号做全角、大小写、分隔符和 FC2 前缀规范化，保留数字前导零，只用明确的影片番号字段进行匹配。
+卡片字段为 `{code, title, cover, source, owned, film_id}`。来源可能为 `local`、`javdb`、`fc2` 或 `javdatabase`。外部卡片还提供 `source_url` 和 `released_at`，榜单卡片提供原始 `rank`，本地卡片提供 `added_at`。缺封面或日期时返回空字符串。`film_id` 为本地馆藏 ID 或 `null`，可用来进入影片详情。`source_cover` 保留榜单来源图，`source_fanart` 为由 `ps.jpg` 竖版来源图推导的同目录横版地址（`ps.jpg`→`pl.jpg`，无此结尾时为空字符串），`backdrop` 为已入库影片的 `/api/tasks/{film_id}/backdrop` 基址（未入库为空字符串）；发现榜单的已入库横卡优先用该端点按卡片尺寸请求横版 fanart 派生档，失败后使用 `source_cover`，最后显示占位。发现榜单的未入库横卡优先使用 `source_fanart`（JavLibrary 榜单原生只给竖版 `ps.jpg` poster），加载失败回退 `source_cover` 的来源图，再回退占位。订阅页和其他竖卡继续使用本地 poster，不请求 fanart。库存取自本机 JavSP 馆藏。番号做全角、大小写、分隔符和 FC2 前缀规范化，保留数字前导零，只用明确的影片番号字段进行匹配。
 
 榜单缓存记录实际抓取完成时间，TTL 为一小时。未发布上游更新时间时展示 `fetched_at`。过期后源站读取失败，有历史缓存时返回 `stale: true`、原抓取时间及 `error`。无缓存时榜单接口返回 `502`，发现接口会保留独立的本地及订阅数据，并在 `ranking.error` 报告失败。普通读取对失败结果退避 60 秒，主动重试可提前尝试。
 
