@@ -143,6 +143,10 @@ func TestWiredAppServesCoreSurface(t *testing.T) {
 		{"GET", "/api/crawler-config/names", nil},
 		{"GET", "/api/copy-crawlers", nil},
 		{"GET", "/api/discovery/javranking/schedule", nil},
+		// B1 taskscan routes.
+		{"GET", "/api/auto-scrape-schedules", nil},
+		{"GET", "/api/download-auto-scrape-runs", nil},
+		{"GET", "/api/update", nil},
 	}
 	for _, c := range ok {
 		resp, payload := client.do(t, c.method, c.path, c.body)
@@ -163,11 +167,9 @@ func TestWiredAppServesCoreSurface(t *testing.T) {
 	}{
 		{"GET", "/api/presets", nil},
 		{"GET", "/api/media-servers", nil},
-		{"POST", "/api/tasks", map[string]any{"input_directory": "/tmp"}},
-		{"POST", "/api/tasks/plan", map[string]any{"input_directory": "/tmp"}},
-		{"GET", "/api/update", nil},
 		{"GET", "/api/path/options", nil},
 		{"GET", "/api/discovery/plugins", nil},
+		{"POST", "/api/library/delete", map[string]any{"ids": []string{"x"}}},
 	}
 	for _, c := range stubs {
 		resp, payload := client.do(t, c.method, c.path, c.body)
@@ -224,6 +226,14 @@ func TestWiredAppServesCoreSurface(t *testing.T) {
 	resp, _ := anon.do(t, "POST", "/api/tasks", map[string]any{"input_directory": "/tmp"})
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("anonymous POST /api/tasks status=%d want 401", resp.StatusCode)
+	}
+	resp, _ = anon.do(t, "GET", "/api/auto-scrape-schedules", nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("anonymous GET auto-scrape-schedules status=%d want 401", resp.StatusCode)
+	}
+	resp, _ = anon.do(t, "GET", "/api/update", nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("anonymous GET /api/update status=%d want 401", resp.StatusCode)
 	}
 	resp, _ = anon.do(t, "GET", "/api/ai/settings", nil)
 	if resp.StatusCode != http.StatusUnauthorized {
@@ -1113,6 +1123,8 @@ func TestServePlanServesWiredRoutes(t *testing.T) {
 		{"GET", "/api/channel-health", http.StatusOK},
 		{"GET", "/api/cookiecloud", http.StatusOK},
 		{"GET", "/api/fnos-bridge/config", http.StatusOK},
+		{"GET", "/api/auto-scrape-schedules", http.StatusOK},
+		{"GET", "/api/update", http.StatusOK},
 		{"GET", "/api/sakura/market", http.StatusGone},
 	}
 	for _, c := range wired {
@@ -1134,5 +1146,302 @@ func TestServePlanServesWiredRoutes(t *testing.T) {
 	resp, _ = anon.do(t, "GET", "/api/crawler-config", nil)
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("anonymous crawler-config through listener status=%d want 401", resp.StatusCode)
+	}
+}
+
+// newTestAppWithManager boots the wiring with the A2 worker pool enabled so
+// taskscan's scan/gap handlers can actually run.
+func newTestAppWithManager(t *testing.T) *App {
+	t.Helper()
+	app, err := New(Options{
+		DataDir:          t.TempDir(),
+		WebDir:           t.TempDir(),
+		VendorDir:        filepath.Join("..", "..", "..", "vendor", "JavSP"),
+		NoVncDir:         t.TempDir(),
+		DisableScheduler: true,
+	})
+	if err != nil {
+		t.Fatalf("wire.New: %v", err)
+	}
+	t.Cleanup(app.Close)
+	if app.Manager == nil {
+		t.Fatal("task manager not wired")
+	}
+	return app
+}
+
+// TestScrapeTriggerWiredAndRunsScanHandler covers the B1 scrape-trigger route
+// end to end: POST /api/tasks creates a scan task and the Manager's registered
+// "scan" handler executes it (empty directory -> 扫描失败 terminal state).
+func TestScrapeTriggerWiredAndRunsScanHandler(t *testing.T) {
+	app := newTestAppWithManager(t)
+	server := httptest.NewServer(app.Handler)
+	defer server.Close()
+	client := login(t, server.URL)
+	empty := t.TempDir()
+
+	resp, payload := client.do(t, "POST", "/api/tasks", map[string]any{
+		"input_directory": empty, "preset_id": "default",
+	})
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("POST /api/tasks status=%d want 202 body=%s", resp.StatusCode, truncate(string(payload), 300))
+	}
+	var started map[string]any
+	if err := json.Unmarshal(payload, &started); err != nil {
+		t.Fatalf("decode start response: %v", err)
+	}
+	tasksList, _ := started["tasks"].([]any)
+	if len(tasksList) != 1 {
+		t.Fatalf("start response tasks=%v payload=%s", started["tasks"], payload)
+	}
+	taskMap, _ := tasksList[0].(map[string]any)
+	taskID, _ := taskMap["id"].(string)
+	if taskID == "" || taskMap["task_type"] != "scan" {
+		t.Fatalf("task=%v", taskMap)
+	}
+	if started["scan"] != true {
+		t.Fatalf("start response scan=%v want true", started["scan"])
+	}
+
+	// The scan handler runs in-process: poll tasks.db until it reaches a
+	// terminal state. An empty directory has nothing to scrape -> failed with
+	// the frozen 扫描失败 prefix (Python run_scan behaviour).
+	deadline := time.Now().Add(15 * time.Second)
+	var final tasks.Task
+	for {
+		record, err := app.Tasks.Record(context.Background(), taskID, false)
+		if err != nil {
+			t.Fatalf("record: %v", err)
+		}
+		if record != nil {
+			status := record.String("status")
+			if status == string(contracts.TaskFailed) || status == string(contracts.TaskSucceeded) || status == string(contracts.TaskCancelled) {
+				final = record
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("scan task did not finish: %v", record)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if final.String("status") != string(contracts.TaskFailed) {
+		t.Fatalf("empty dir scan status=%v want failed (task=%v)", final.String("status"), final)
+	}
+	if errText := final.String("error"); !strings.Contains(errText, "扫描失败") {
+		t.Fatalf("empty dir scan error=%q want 扫描失败 prefix", errText)
+	}
+}
+
+// TestScrapeStatusPlanRetryAutoScrapeAndUpdaterWired covers the remaining B1
+// routes mounted by wire: scrape-status (POST), smart plan, batch retry,
+// auto-scrape schedule CRUD and the updater settings/status surface.
+func TestScrapeStatusPlanRetryAutoScrapeAndUpdaterWired(t *testing.T) {
+	app := newTestApp(t)
+	server := httptest.NewServer(app.Handler)
+	defer server.Close()
+	client := login(t, server.URL)
+	dir := t.TempDir()
+	// One video file so scrape-status reports a concrete item.
+	video := filepath.Join(dir, "ABC-123.mp4")
+	if err := os.WriteFile(video, []byte("not-a-real-video"), 0o644); err != nil {
+		t.Fatalf("write video: %v", err)
+	}
+
+	// POST /api/scrape-status (frozen table is POST, not GET).
+	resp, payload := client.do(t, "POST", "/api/scrape-status", map[string]any{"path": dir})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/scrape-status status=%d body=%s", resp.StatusCode, truncate(string(payload), 300))
+	}
+	var status map[string]any
+	if err := json.Unmarshal(payload, &status); err != nil {
+		t.Fatalf("decode scrape-status: %v", err)
+	}
+	if status["algorithm"] != "smart-incremental-v1" || status["total"] != float64(1) {
+		t.Fatalf("scrape-status=%s", truncate(string(payload), 300))
+	}
+	// The frozen table has no GET route: a GET falls to the httpsrv stub/405 path.
+	if respGet, _ := client.do(t, "GET", "/api/scrape-status", nil); respGet.StatusCode == http.StatusOK {
+		t.Fatalf("GET /api/scrape-status unexpectedly implemented (frozen table is POST)")
+	}
+	// Empty path keeps the Python 400 detail.
+	resp, payload = client.do(t, "POST", "/api/scrape-status", map[string]any{"path": "  "})
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(payload), "请先选择要检查的路径") {
+		t.Fatalf("empty path status=%d body=%s", resp.StatusCode, payload)
+	}
+
+	// Smart plan: POST /api/tasks/plan creates a "gap" task (202).
+	resp, payload = client.do(t, "POST", "/api/tasks/plan", map[string]any{"input_directory": dir, "preset_id": "default"})
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("POST /api/tasks/plan status=%d body=%s", resp.StatusCode, truncate(string(payload), 300))
+	}
+	var plan map[string]any
+	if err := json.Unmarshal(payload, &plan); err != nil {
+		t.Fatalf("decode plan: %v", err)
+	}
+	if plan["plan"] != true || plan["plan_id"] == nil {
+		t.Fatalf("plan response=%s", truncate(string(payload), 300))
+	}
+
+	// Batch retry: a missing id is skipped with the frozen Chinese reason.
+	resp, payload = client.do(t, "POST", "/api/tasks/retry-batch", map[string]any{"ids": []string{"missing-id"}})
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("POST /api/tasks/retry-batch status=%d body=%s", resp.StatusCode, truncate(string(payload), 300))
+	}
+	if !strings.Contains(string(payload), "记录不存在") {
+		t.Fatalf("retry-batch payload=%s", truncate(string(payload), 300))
+	}
+
+	// Auto-scrape schedules: create -> list -> delete.
+	resp, payload = client.do(t, "POST", "/api/auto-scrape-schedules", map[string]any{
+		"name": "夜间自动刮削", "enabled": true, "cron": "0 2 * * *",
+		"input_directory": dir, "preset_id": "default",
+	})
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create schedule status=%d body=%s", resp.StatusCode, truncate(string(payload), 300))
+	}
+	var schedule map[string]any
+	if err := json.Unmarshal(payload, &schedule); err != nil {
+		t.Fatalf("decode schedule: %v", err)
+	}
+	scheduleID, _ := schedule["id"].(string)
+	if scheduleID == "" || schedule["next_run_at"] == nil {
+		t.Fatalf("created schedule=%s", truncate(string(payload), 300))
+	}
+	resp, payload = client.do(t, "GET", "/api/auto-scrape-schedules", nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(payload), scheduleID) {
+		t.Fatalf("list schedules status=%d body=%s", resp.StatusCode, truncate(string(payload), 300))
+	}
+	// Invalid cron keeps the frozen 400 message.
+	resp, payload = client.do(t, "POST", "/api/auto-scrape-schedules", map[string]any{
+		"name": "bad", "enabled": true, "cron": "nope", "input_directory": dir, "preset_id": "default",
+	})
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(payload), "Cron 表达式无效") {
+		t.Fatalf("bad cron status=%d body=%s", resp.StatusCode, payload)
+	}
+	resp, payload = client.do(t, "DELETE", "/api/auto-scrape-schedules/"+scheduleID, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete schedule status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
+	}
+	// History download endpoint answers with a list-shaped payload.
+	resp, payload = client.do(t, "GET", "/api/download-auto-scrape-runs", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("download-auto-scrape-runs status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
+	}
+
+	// Updater status + settings (same experience_program value -> no channel
+	// switch, so no network activation is attempted).
+	resp, payload = client.do(t, "GET", "/api/update", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/update status=%d body=%s", resp.StatusCode, truncate(string(payload), 300))
+	}
+	var updateStatus map[string]any
+	if err := json.Unmarshal(payload, &updateStatus); err != nil {
+		t.Fatalf("decode update status: %v", err)
+	}
+	if updateStatus["channel"] != "stable" || updateStatus["settings"] == nil {
+		t.Fatalf("update status=%s", truncate(string(payload), 300))
+	}
+	resp, payload = client.do(t, "PUT", "/api/update/settings", map[string]any{
+		"check_enabled": true, "auto_update": false, "experience_program": false, "check_interval_hours": 24,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT /api/update/settings status=%d body=%s", resp.StatusCode, truncate(string(payload), 300))
+	}
+	if !strings.Contains(string(payload), `"check_enabled":true`) {
+		t.Fatalf("update settings payload=%s", truncate(string(payload), 300))
+	}
+	// Invalid interval keeps the 422 contract.
+	resp, payload = client.do(t, "PUT", "/api/update/settings", map[string]any{
+		"check_enabled": true, "auto_update": false, "experience_program": false, "check_interval_hours": 999,
+	})
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("bad interval status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
+	}
+}
+
+// TestReservedCancelledTaskBlocksRetry covers the optional ReservedIDs hook:
+// a task cancelled through the API stays "stopping" for the grace window, so
+// POST /api/tasks/retry-batch refuses it with the frozen reason.
+func TestReservedCancelledTaskBlocksRetry(t *testing.T) {
+	app := newTestApp(t)
+	server := httptest.NewServer(app.Handler)
+	defer server.Close()
+	client := login(t, server.URL)
+	ctx := context.Background()
+
+	// A cancelled task whose subprocess may still be exiting: retryable in
+	// principle, but refused while the cancel marker is live.
+	task := tasks.Task{
+		"id":              "RUN-1",
+		"status":          string(contracts.TaskCancelled),
+		"created_at":      "2026-12-01T00:00:00+00:00",
+		"updated_at":      "2026-12-01T00:00:05+00:00",
+		"finished_at":     "2026-12-01T00:00:05+00:00",
+		"task_type":       "scrape",
+		"input_directory": t.TempDir(),
+		"preset_id":       "default",
+	}
+	if err := app.Tasks.Upsert(ctx, task); err != nil {
+		t.Fatalf("upsert: %v", err)
+	}
+	// Manager is disabled in this app: cancel via the handler would fail, so
+	// seed the marker directly the way taskCancelHandler does.
+	app.markCancelling("RUN-1")
+	if ids := app.reservedTaskIDs(); len(ids) != 1 || ids[0] != "RUN-1" {
+		t.Fatalf("reservedTaskIDs=%v want [RUN-1]", ids)
+	}
+	resp, payload := client.do(t, "POST", "/api/tasks/retry-batch", map[string]any{"ids": []string{"RUN-1"}})
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("retry-batch status=%d body=%s", resp.StatusCode, truncate(string(payload), 300))
+	}
+	if !strings.Contains(string(payload), "任务正在停止，请等待进程退出") {
+		t.Fatalf("retry-batch payload=%s want stopping reason", truncate(string(payload), 300))
+	}
+}
+
+// TestScanTaskListedDecorated covers taskscan.DecorateScan parity on the
+// /api/tasks list: scan/gap rows are batch containers whose per-film fields are
+// cleared (tasks._decorate_task).
+func TestScanTaskListedDecorated(t *testing.T) {
+	app := newTestApp(t)
+	server := httptest.NewServer(app.Handler)
+	defer server.Close()
+	client := login(t, server.URL)
+	ctx := context.Background()
+
+	scan := tasks.Task{
+		"id":         "SCAN-1",
+		"status":     string(contracts.TaskSucceeded),
+		"created_at": "2026-12-01T00:00:00+00:00",
+		"updated_at": "2026-12-01T00:01:00+00:00",
+		"task_type":  "scan",
+		"title":      "扫描任务标题",
+		"progress":   map[string]any{"output": map[string]any{"save_dir": "/library/X"}},
+	}
+	if err := app.Tasks.Upsert(ctx, scan); err != nil {
+		t.Fatalf("upsert: %v", err)
+	}
+	resp, payload := client.do(t, "GET", "/api/tasks?view=all", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/tasks?view=all status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
+	}
+	var page map[string]any
+	if err := json.Unmarshal(payload, &page); err != nil {
+		t.Fatalf("decode page: %v", err)
+	}
+	items, _ := page["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("items=%d want 1", len(items))
+	}
+	item, _ := items[0].(map[string]any)
+	if item["title"] != "" {
+		t.Fatalf("scan task title=%v want empty", item["title"])
+	}
+	if progress, ok := item["progress"].(map[string]any); !ok || len(progress) != 0 {
+		t.Fatalf("scan task progress=%v want empty object", item["progress"])
+	}
+	if item["cover_count"] != float64(0) || item["restore_available"] != false {
+		t.Fatalf("scan task fields=%v", item)
 	}
 }
