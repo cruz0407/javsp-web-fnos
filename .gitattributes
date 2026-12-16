@@ -1,1 +1,7 @@
 *.sh text eol=lf
+# Golden/fixture files are compared byte-for-byte by Go tests: text goldens
+# always check out with LF (identical to CI) even under core.autocrlf=true,
+# while binary fixtures must never be converted.
+go/**/testdata/** -text
+go/**/testdata/*.md text eol=lf
+go/**/testdata/*.json text eol=lf
