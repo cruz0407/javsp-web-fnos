@@ -1,0 +1,387 @@
+package discovery
+
+import (
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type vJob struct {
+	token     string
+	state     string
+	result    map[string]any
+	errMsg    string
+	errorCode string
+}
+
+type fakeVerifyBackend struct {
+	mu        sync.Mutex
+	tokens    map[string]string // token -> scope
+	jobs      map[string]*vJob
+	started   []map[string]any
+	cancelled []string
+	closed    []string
+	sessions  []map[string]any
+	pending   bool
+	startErr  error
+	respond   func(url string) (state string, result map[string]any, errMsg string, errorCode string)
+}
+
+func newFakeVerifyBackend() *fakeVerifyBackend {
+	return &fakeVerifyBackend{tokens: map[string]string{}, jobs: map[string]*vJob{}}
+}
+
+func (f *fakeVerifyBackend) RegisterScope(scope string, manualTimeout float64) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	token := "tok-" + scope
+	f.tokens[token] = scope
+	f.sessions = append(f.sessions, map[string]any{
+		"id": "session-1", "scope": scope, "status": "waiting", "phase": "waiting",
+		"viewable": true, "needs_interaction": false, "expires_at": float64(time.Now().UnixNano())/1e9 + 300,
+	})
+	return token, nil
+}
+
+func (f *fakeVerifyBackend) Start(token, targetURL string, timeout float64, cookies map[string]any) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.startErr != nil {
+		return "", f.startErr
+	}
+	f.started = append(f.started, map[string]any{"url": targetURL, "timeout": timeout})
+	id := "job-" + itoa(len(f.jobs)+1)
+	job := &vJob{token: token}
+	if f.respond != nil {
+		state, result, errMsg, code := f.respond(targetURL)
+		job.state, job.result, job.errMsg, job.errorCode = state, result, errMsg, code
+	} else if f.pending {
+		job.state = "pending"
+	} else {
+		job.state = "pending"
+	}
+	f.jobs[id] = job
+	return id, nil
+}
+
+func (f *fakeVerifyBackend) Result(token, jobID string) map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	job := f.jobs[jobID]
+	if job == nil || job.token != token {
+		return map[string]any{"state": "error", "error": "人工验证请求不存在、已过期或任务不匹配"}
+	}
+	out := map[string]any{"state": job.state}
+	if job.result != nil {
+		out["result"] = job.result
+	}
+	if job.errMsg != "" {
+		out["error"] = job.errMsg
+	}
+	if job.errorCode != "" {
+		out["error_code"] = job.errorCode
+	}
+	return out
+}
+
+func (f *fakeVerifyBackend) Status() []map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]map[string]any(nil), f.sessions...)
+}
+
+func (f *fakeVerifyBackend) Cancel(sessionID string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cancelled = append(f.cancelled, sessionID)
+	return true
+}
+
+func (f *fakeVerifyBackend) CloseScope(scope string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closed = append(f.closed, scope)
+	return nil
+}
+
+func waitFor(t *testing.T, timeout time.Duration, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("condition not reached before timeout")
+}
+
+func TestVerificationFailureMapping(t *testing.T) {
+	cases := []struct {
+		message, code string
+		state, want   string
+	}{
+		{"anything", "stalled", "failed", "stalled"},
+		{"anything", "empty_stalled", "failed", "connection"},
+		{"anything", "connection_lost", "failed", "connection"},
+		{"anything", "navigation_failed", "failed", "connection"},
+		{"anything", "browser_start", "failed", "browser_start"},
+		{"anything", "browser_error", "failed", "browser_error"},
+		{"anything", "redirect", "failed", "redirect"},
+		{"anything", "page_too_large", "failed", "verify_failed"},
+		{"anything", "timeout", "expired", "timeout"},
+		{"anything", "cancelled", "cancelled", "cancelled"},
+		{"anything", "scope_closed", "cancelled", "cancelled"},
+		{"人工验证已取消", "", "cancelled", "cancelled"},
+		{"人工验证等待超时", "", "expired", "timeout"},
+		{"请求不存在或已过期", "", "expired", "expired"},
+		{"需要登录后继续", "", "failed", "login"},
+		{"页面长时间没有进展", "", "failed", "stalled"},
+		{"连接异常，连接可能已中断", "", "failed", "connection"},
+		{"浏览器组件不可用", "", "failed", "browser_start"},
+		{"浏览器环境异常", "", "failed", "browser_error"},
+		{"空页面", "", "failed", "empty"},
+		{"没有权限访问", "", "failed", "permission"},
+		{"跳转到其他网站", "", "failed", "redirect"},
+		{"未知错误", "", "failed", "verify_failed"},
+		{"", "", "failed", "verify_failed"},
+	}
+	for _, tc := range cases {
+		state, code := VerificationFailure(tc.message, tc.code)
+		if state != tc.state || code != tc.want {
+			t.Errorf("VerificationFailure(%q,%q) = %s/%s, want %s/%s", tc.message, tc.code, state, code, tc.state, tc.want)
+		}
+	}
+}
+
+func TestVerificationBudgetConstants(t *testing.T) {
+	if FlareSolverrTimeoutBudget(60) != 150 {
+		t.Fatalf("FlareSolverr timeout budget = %v", FlareSolverrTimeoutBudget(60))
+	}
+	if got := ManualBudget(25, map[string]any{"manual_browser_enabled": true, "manual_browser_timeout": 180}); got != 25+370 {
+		t.Fatalf("ManualBudget = %v", got)
+	}
+	if RankingVerificationContinueSeconds != 25 || RankingVerificationPageSeconds != 15 ||
+		ChallengeNoProgressWindow != 150 || ManualFallbackSeconds != 120 ||
+		SessionExtensionSeconds != 120 || SessionExtensionLimit != 240 ||
+		EmptyStallAfter != 6 || ReadFailureGrace != 4 || ManualFallbackMinBudget != 30 {
+		t.Fatal("budget constants drifted from frozen semantics")
+	}
+}
+
+func TestAttachVerificationAndAutoPayload(t *testing.T) {
+	chart := map[string]any{"source": "javdb", "period": "daily", "error_code": "challenge"}
+	attached := AttachVerification(chart)
+	ver, ok := attached["verification"].(map[string]any)
+	if !ok || ver["available"] != true || ver["host"] != "javdb.com" ||
+		ver["url"] != "https://javdb.com/rankings/movies?p=daily&t=censored&locale=en" {
+		t.Fatalf("attached = %#v", attached)
+	}
+	nonChallenge := map[string]any{"source": "javdb", "period": "daily", "error_code": "rate_limit"}
+	if out := AttachVerification(nonChallenge); out["verification"] != nil {
+		t.Fatalf("non-challenge must not attach verification: %#v", out)
+	}
+	public := map[string]any{
+		"id": "id1", "state": "waiting", "phase": "waiting", "viewable": true,
+		"needs_interaction": false, "session_id": "s1", "started_at": "t0", "expires_at": "t1",
+		"version": "", "import_scope": "", "terminal_reason": "", "error": "", "error_code": "",
+	}
+	payload := AutoVerificationPayload(public)
+	if payload["auto"] != true || payload["id"] != "id1" || payload["operation_id"] != "id1" || payload["page"] != 1 {
+		t.Fatalf("payload = %#v", payload)
+	}
+}
+
+func TestMaybeAutoVerifyStartsAndDedupesPatientSession(t *testing.T) {
+	backend := newFakeVerifyBackend()
+	backend.pending = true
+	registry := NewVerificationRegistry(backend)
+	chart := AttachVerification(map[string]any{"source": "javdb", "period": "daily", "error_code": "challenge"})
+	out := registry.MaybeAutoVerify(chart)
+	ver, _ := out["verification"].(map[string]any)
+	if ver["auto"] != true || ver["available"] != true || ver["id"] == "" {
+		t.Fatalf("auto verification payload = %#v", ver)
+	}
+	id := ver["id"].(string)
+	// A second refresh joins the same active session instead of opening another desktop.
+	out2 := registry.MaybeAutoVerify(chart)
+	ver2, _ := out2["verification"].(map[string]any)
+	if ver2["id"] != id {
+		t.Fatalf("expected shared verification session, got %v vs %v", ver2["id"], id)
+	}
+	backend.mu.Lock()
+	startCount := len(backend.started)
+	backend.mu.Unlock()
+	if startCount != 1 {
+		t.Fatalf("browser starts = %d, want 1", startCount)
+	}
+	// Non-challenge charts are returned unchanged.
+	same := map[string]any{"source": "javdb", "period": "daily", "error_code": "rate_limit"}
+	if got := registry.MaybeAutoVerify(same); got["verification"] != nil {
+		t.Fatalf("rate_limit must not auto verify: %#v", got)
+	}
+	// Cancel terminal state.
+	if public, ok := registry.Cancel(id); !ok || public["state"] != "cancelled" || public["terminal_reason"] != "cancelled" {
+		t.Fatalf("cancel = %#v, %v", public, ok)
+	}
+	if _, ok := registry.Cancel("missing"); ok {
+		t.Fatal("cancel unknown id must fail")
+	}
+	// Browser unavailable keeps the ordinary challenge entry.
+	failing := newFakeVerifyBackend()
+	failing.startErr = &SourceError{Message: "browser unavailable"}
+	registry2 := NewVerificationRegistry(failing)
+	bare := AttachVerification(map[string]any{"source": "javdb", "period": "daily", "error_code": "challenge"})
+	out3 := registry2.MaybeAutoVerify(bare)
+	ver3, _ := out3["verification"].(map[string]any)
+	if _, hasAuto := ver3["auto"]; hasAuto {
+		t.Fatalf("failed auto verify must keep normal challenge entry: %#v", out3)
+	}
+	if _, _, err := registry2.Begin("javdb", "daily"); err == nil {
+		t.Fatal("begin with failing backend must error")
+	}
+	if _, _, err := registry.Begin("unknown", "daily"); err == nil || !IsSelectionError(err) {
+		t.Fatalf("unknown source begin error = %v", err)
+	}
+}
+
+func TestSupersedeCancelsOlderVerifications(t *testing.T) {
+	backend := newFakeVerifyBackend()
+	backend.pending = true
+	registry := NewVerificationRegistry(backend)
+	registry.Clock = func() float64 { return 1000 }
+	record, _, err := registry.Begin("javdb", "daily")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 2*time.Second, func() bool {
+		return registry.Find(record.ID)["session_id"] == "session-1"
+	})
+	// Newer page fetched before the verification started does not win.
+	registry.Supersede("javdb", "daily", 500)
+	if rec := registry.Find(record.ID); rec["state"] == "done" {
+		t.Fatal("older fetched page must not supersede a newer verification")
+	}
+	registry.Supersede("javdb", "daily", 2000)
+	rec := registry.Find(record.ID)
+	if rec["state"] != "done" {
+		t.Fatalf("newer page must supersede waiting verification: %#v", rec)
+	}
+	if !record.CancelRequested() {
+		t.Fatal("superseded record cancel flag not set")
+	}
+	backend.mu.Lock()
+	cancelledSessions := append([]string(nil), backend.cancelled...)
+	closedScopes := append([]string(nil), backend.closed...)
+	backend.mu.Unlock()
+	if len(cancelledSessions) == 0 || cancelledSessions[0] != "session-1" {
+		t.Fatalf("browser cancel not called: %v", cancelledSessions)
+	}
+	if len(closedScopes) == 0 {
+		t.Fatal("scope not closed after supersede")
+	}
+}
+
+func TestVerificationCompleteImportsVerifiedBoard(t *testing.T) {
+	path := t.TempDir() + "/cache.json"
+	cacheNow := 5000.0
+	cache := NewRankingCache(path, func(string) (string, error) { return "", NewSourceError("no network", 0, "offline") })
+	cache.Clock = func() float64 { return cacheNow }
+	cache.TTL = 3600
+	backend := newFakeVerifyBackend()
+	pageURL := RankingPageURL("javdb", "weekly", 1)
+	backend.respond = func(url string) (string, map[string]any, string, string) {
+		return "done", map[string]any{
+			"status": 200, "url": pageURL,
+			"response": javdbBoard(movieCard("ABC-001", "First", "first")),
+		}, "", ""
+	}
+	registry := NewVerificationRegistry(backend)
+	registry.Clock = func() float64 { return 4000 }
+	registry.Importer = cache
+	record, _, err := registry.Begin("javdb", "weekly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 3*time.Second, func() bool {
+		public := registry.Find(record.ID)
+		state, _ := public["state"].(string)
+		return state == "done" || state == "failed"
+	})
+	public := registry.Find(record.ID)
+	if public["state"] != "done" || public["import_scope"] != "full" || public["version"] == "" || public["error_code"] != "" {
+		t.Fatalf("public = %#v", public)
+	}
+	chart := cache.Peek("javdb", "weekly")
+	if chart == nil || chart["import_origin"] != "verification" || chart["is_complete"] != true {
+		t.Fatalf("cache chart = %#v", chart)
+	}
+	if chart["items"].([]any)[0].(map[string]any)["code"] != "ABC-001" {
+		t.Fatalf("items = %#v", chart["items"])
+	}
+}
+
+func TestVerificationPagedPartialKeepsCompleteBoard(t *testing.T) {
+	path := t.TempDir() + "/cache.json"
+	cacheNow := 100.0
+	cache := NewRankingCache(path, func(string) (string, error) { return "", NewSourceError("no network", 0, "offline") })
+	cache.Clock = func() float64 { return cacheNow }
+	cache.TTL = 3600
+	// Seed a complete board older than the verification start.
+	if _, err := cache.ImportItems("javlibrary_top", "monthly", makeRows("OLD", 5), pageURL("javlibrary_top", "monthly", 1), "", "full", 1); err != nil {
+		t.Fatal(err)
+	}
+	codes := make([]string, 0, 25)
+	for i := 1; i <= 25; i++ {
+		codes = append(codes, "NEW-"+pad3(i))
+	}
+	backend := newFakeVerifyBackend()
+	backend.respond = func(url string) (string, map[string]any, string, string) {
+		if strings.Contains(url, "page=2") {
+			return "error", nil, "后续榜单页面再次要求人工验证，已停止续取", "stalled"
+		}
+		return "done", map[string]any{
+			"status": 200, "url": pageURL("javlibrary_top", "monthly", 1),
+			"response": javlibraryPage(codes),
+		}, "", ""
+	}
+	cacheNow = 300
+	backend.mu.Lock()
+	for _, session := range backend.sessions {
+		session["needs_interaction"] = false
+	}
+	backend.mu.Unlock()
+	sessionsPatched := false
+	registry := NewVerificationRegistry(backend)
+	registry.Clock = func() float64 { return 200 }
+	registry.Importer = cache
+	// Patch fake backend RegisterScope to not flag interaction on page 2 check:
+	// continueVerification cancels when scope session needs_interaction; default false is fine.
+	record, _, err := registry.Begin("javlibrary_top", "monthly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = sessionsPatched
+	waitFor(t, 4*time.Second, func() bool {
+		public := registry.Find(record.ID)
+		state, _ := public["state"].(string)
+		return state == "done" || state == "failed"
+	})
+	public := registry.Find(record.ID)
+	if public["state"] != "done" || public["import_scope"] != "first_page" || public["error_code"] != "partial" {
+		t.Fatalf("public = %#v", public)
+	}
+	if !strings.Contains(public["error"].(string), "仅恢复首页") {
+		t.Fatalf("partial note = %v", public["error"])
+	}
+	// Complete board untouched; independent first-page snapshot written.
+	complete := cache.Peek("javlibrary_top", "monthly")
+	if complete["items"].([]any)[0].(map[string]any)["code"] != "OLD-001" {
+		t.Fatalf("complete board overwritten: %#v", complete)
+	}
+	snapshot := cache.FirstPage("javlibrary_top", "monthly")
+	if snapshot == nil || snapshot["import_origin"] != "verification" || snapshot["items"].([]any)[0].(map[string]any)["code"] != "NEW-001" {
+		t.Fatalf("first page snapshot = %#v", snapshot)
+	}
+}
