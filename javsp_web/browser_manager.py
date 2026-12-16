@@ -928,6 +928,7 @@ class BrowserManager:
         watch_epoch = 0
         manual_fallback_used = False
         manual_fallback_eligible = effective >= MANUAL_FALLBACK_MIN_BUDGET
+        operator_prompted = False
         last_problem = ''
 
         def grant_manual_fallback():
@@ -966,6 +967,7 @@ class BrowserManager:
                 raise _SessionStop('timeout', '人工验证等待超时')
 
         def set_phase(phase, status):
+            nonlocal operator_prompted
             with self.lock:
                 if item.get('_terminal_written'):
                     return
@@ -976,6 +978,8 @@ class BrowserManager:
                 item['viewable'] = False
                 item['needs_interaction'] = phase == 'waiting' and not item['cancel'].is_set()
                 item['phase_deadline'] = item['total_deadline']
+                if phase == 'waiting':
+                    operator_prompted = True
 
         try:
             while not acquired:
@@ -1024,11 +1028,13 @@ class BrowserManager:
             check()
             while True:
                 if (last_problem == 'challenge' and manual_fallback_eligible
-                        and not manual_fallback_used
+                        and not manual_fallback_used and not operator_prompted
                         and (time.monotonic() >= float(item.get('_deadline_mono') or deadline)
                              or time.time() >= float(item['expires_at']))):
-                    # Automatic budget is spent while still on a challenge:
-                    # hand over to the operator instead of failing silently.
+                    # Automatic budget is spent while the challenge is still
+                    # auto-solving (never prompted): hand over to the operator
+                    # once. A wait already shown to the operator keeps its
+                    # configured timeout instead of being silently extended.
                     grant_manual_fallback()
                     set_phase('waiting', 'waiting')
                 check()
@@ -1096,7 +1102,7 @@ class BrowserManager:
                 state = _page_state(driver)
                 verdict = watch.observe(problem, state, time.monotonic())
                 if verdict == 'manual':
-                    if not manual_fallback_eligible:
+                    if not manual_fallback_eligible or operator_prompted:
                         raise _SessionStop('timeout', '人工验证等待超时')
                     if not manual_fallback_used:
                         grant_manual_fallback()
