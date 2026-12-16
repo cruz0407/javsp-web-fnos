@@ -74,8 +74,7 @@ RUN pip install --no-cache-dir --no-compile -r requirements.txt \
               /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/windows \
               /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/linux-arm64 \
               /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/linux-x86_64 \
-    && find /usr/local/lib/python3.12/site-packages -name '__pycache__' -type d -prune -exec rm -rf {} + \
-    && pip uninstall -y pystray
+    && find /usr/local/lib/python3.12/site-packages -name '__pycache__' -type d -prune -exec rm -rf {} +
 
 # Use the same trust store for requests, cloudscraper and system HTTPS clients.
 ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
