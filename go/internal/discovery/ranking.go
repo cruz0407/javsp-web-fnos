@@ -39,6 +39,7 @@ type RankingCache struct {
 	failures    map[[2]string]rankingFailure
 	inflight    map[[2]string]chan struct{}
 	generations map[string]int
+	providerMu  sync.Mutex
 	providers   []RankingProvider
 }
 
@@ -74,7 +75,10 @@ func (c *RankingCache) provided(source string) (RankingProvider, map[string]any)
 	if _, ok := RankingSourcePeriods[source]; ok {
 		return nil, nil
 	}
-	for _, provider := range c.providers {
+	c.providerMu.Lock()
+	providers := append([]RankingProvider(nil), c.providers...)
+	c.providerMu.Unlock()
+	for _, provider := range providers {
 		for _, item := range provider.Sources() {
 			if fmt.Sprint(item["id"]) == source {
 				return provider, item
@@ -82,6 +86,45 @@ func (c *RankingCache) provided(source string) (RankingProvider, map[string]any)
 		}
 	}
 	return nil, nil
+}
+
+// RegisterProvider appends an extra ranking feed (javranking boards, plugin
+// boards). Its sources then join SourcePeriods/Get/ChartURL and the
+// /api/discovery/sources list, mirroring discovery.RankingCache(providers=...)
+// in discovery_api. Registration is intended for process wiring before the
+// first request; it is safe to call concurrently with reads.
+func (c *RankingCache) RegisterProvider(provider RankingProvider) {
+	if provider == nil {
+		return
+	}
+	c.providerMu.Lock()
+	c.providers = append(c.providers, provider)
+	c.providerMu.Unlock()
+}
+
+// Sources mirrors discovery.RankingCache.sources: the frozen SOURCES list plus
+// every registered provider's declared sources, deduplicated by id.
+func (c *RankingCache) Sources() []map[string]any {
+	out := make([]map[string]any, 0, len(SourceInfos))
+	seen := map[string]bool{}
+	for _, info := range SourceInfos {
+		out = append(out, info)
+		seen[fmt.Sprint(info["id"])] = true
+	}
+	c.providerMu.Lock()
+	providers := append([]RankingProvider(nil), c.providers...)
+	c.providerMu.Unlock()
+	for _, provider := range providers {
+		for _, item := range provider.Sources() {
+			id := fmt.Sprint(item["id"])
+			if id == "" || id == "<nil>" || seen[id] {
+				continue
+			}
+			seen[id] = true
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 // SourcePeriods returns provider-declared periods or built-in periods.
