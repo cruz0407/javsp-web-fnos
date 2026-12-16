@@ -12,7 +12,11 @@ import (
 type TaskState string
 
 const (
-	TaskPending   TaskState = "pending"
+	// Python tasks.db / tasks.py use "queued" for the not-yet-running state
+	// (task_store.py:277/340/934). Wire/DB value MUST be "queued"; TaskPending
+	// kept as identifier for compatibility, TaskQueued is the canonical name.
+	TaskPending   TaskState = "queued"
+	TaskQueued    TaskState = "queued"
 	TaskRunning   TaskState = "running"
 	TaskSucceeded TaskState = "succeeded"
 	TaskFailed    TaskState = "failed"
