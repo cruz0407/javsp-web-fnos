@@ -176,25 +176,21 @@ def has_visible_password(driver):
 
 
 # A Cloudflare interstitial can finish on its own ("Performing security
-# verification"), and a slow challenge can keep making progress for longer
-# than a fixed window. Keep natural loading while the page keeps changing;
-# a sustained challenge becomes an explicit manual verification state even
-# without visible controls so the operator can refresh, extend or skip it.
-# Only a challenge with no progress for CHALLENGE_NO_PROGRESS_WINDOW is
-# reported as stalled. The caller's deadline still caps total wait and reports
-# timeout, releasing the desktop for another source.
-CHALLENGE_MANUAL_AFTER = 10.0        # sustained challenge -> manual waiting state
-CHALLENGE_NO_PROGRESS_WINDOW = 30.0  # unchanged challenge signature -> stalled
+# verification"), and undetected-chromedriver can keep solving it for a while
+# even when the rendered page looks unchanged. Wait patiently while the
+# challenge keeps progressing and never prompt during automatic solving.
+# Only a challenge with no progress for CHALLENGE_NO_PROGRESS_WINDOW, or an
+# exhausted budget, becomes an explicit manual verification state so the
+# operator can refresh, extend or skip it. The caller's deadline still caps
+# automatic waiting; the manual fallback adds one bounded window for the
+# operator before the session times out.
+CHALLENGE_NO_PROGRESS_WINDOW = 90.0  # unchanged challenge signature -> manual state
 EMPTY_STALL_AFTER = 6.0      # no page_source at all for this long -> stalled
 READ_FAILURE_GRACE = 4.0     # transient Selenium read during navigation
 SESSION_EXTENSION_SECONDS = 120.0        # explicit "continue waiting" step
 SESSION_EXTENSION_LIMIT_SECONDS = 240.0  # total extension cap per session
-_CHALLENGE_TEXT = re.compile(
-    r'performing security verification|checking your browser|verifying you are human'
-    r'|enable javascript and cookies to continue|just a moment'
-    r'|请稍候|正在验证|人机验证',
-    re.IGNORECASE,
-)
+MANUAL_FALLBACK_SECONDS = 120.0  # one bounded operator window after budget exhaustion
+MANUAL_FALLBACK_MIN_BUDGET = 30.0  # only real waits hand over; tiny deadlines still time out
 
 
 _PAGE_STATE_JS = r"""
@@ -257,13 +253,14 @@ def _page_state(driver):
 
 
 class _PageWatch:
-    """Separate natural loading, required interaction and a stalled page.
+    """Separate natural loading, required interaction and a stuck challenge.
 
     A challenge page that keeps changing (resources, title or text) stays
-    loading until the caller's deadline; after ``CHALLENGE_MANUAL_AFTER``
-    seconds a sustained challenge becomes ``manual`` so the operator can act
-    even without visible controls. An unchanged challenge with no progress for
-    ``CHALLENGE_NO_PROGRESS_WINDOW`` seconds is reported as stalled.
+    loading with no fixed cap, bounded only by the caller's deadline, so
+    automatic solving never prompts the operator. A challenge with no progress
+    for ``CHALLENGE_NO_PROGRESS_WINDOW`` is reported as stalled and an
+    exhausted budget as manual; the caller turns both into the explicit manual
+    verification state without killing the session.
     """
 
     def __init__(self, deadline=None):
@@ -311,17 +308,17 @@ class _PageWatch:
                 return 'interactive'
             if state.get('ready') not in ('complete', 'interactive'):
                 return 'loading'
+            if self.deadline is not None and now >= self.deadline:
+                return 'manual'  # Automatic budget spent -> operator fallback.
             progressing = (
                 (self.changed_at is not None and now - self.changed_at < CHALLENGE_NO_PROGRESS_WINDOW)
                 or now - self.challenge_since < CHALLENGE_NO_PROGRESS_WINDOW
                 # A budget shorter than the no-progress window ends through the
-                # caller's timeout path instead of being classified as stalled.
+                # caller's deadline/fallback instead of being classified stalled.
                 or (self.deadline is not None and self.deadline - now < CHALLENGE_NO_PROGRESS_WINDOW)
             )
             if not progressing:
                 return 'stalled'
-            if now - self.challenge_since >= CHALLENGE_MANUAL_AFTER:
-                return 'manual'
             return 'loading'
         self.challenge_since = None
         if problem == 'empty':
@@ -332,14 +329,6 @@ class _PageWatch:
             return 'empty-stalled' if now - self.empty_since >= EMPTY_STALL_AFTER else 'loading'
         self.empty_since = None
         return 'interactive'  # An unknown problem keeps the conservative wait.
-
-
-def _stalled_message(host, state):
-    text = f"{state.get('title', '')} {state.get('text', '')}" if state else ''
-    if _CHALLENGE_TEXT.search(text):
-        return (f'{host} 的安全验证一直停在“Performing security verification”，页面没有可操作控件。'
-                '已停止等待；可重试或跳过该来源。')
-    return f'{host} 的页面长时间没有进展，也没有可操作控件。已停止等待；可重试或跳过该来源。'
 
 
 def page_problem(url, html, login_visible=None):
@@ -937,6 +926,31 @@ class BrowserManager:
         outcome_reason = 'browser_error'
         watch = _PageWatch(deadline)
         watch_epoch = 0
+        manual_fallback_used = False
+        manual_fallback_eligible = effective >= MANUAL_FALLBACK_MIN_BUDGET
+        last_problem = ''
+
+        def grant_manual_fallback():
+            """Give the operator one bounded window after automatic budget is spent."""
+            nonlocal deadline, manual_fallback_used
+            manual_fallback_used = True
+            grant = float(MANUAL_FALLBACK_SECONDS)
+            with self.lock:
+                old_expires = float(item.get('expires_at') or 0.0)
+                old_total = float(item.get('total_deadline') or old_expires)
+                old_mono = float(item.get('_deadline_mono') or deadline)
+                item['expires_at'] = old_expires + grant
+                item['total_deadline'] = old_total + grant
+                item['phase_deadline'] = item['total_deadline']
+                item['_deadline_mono'] = old_mono + grant
+                record = self.scopes.get(token)
+                if record and record.get('deadline') is not None:
+                    record['deadline'] = float(record['deadline']) + grant
+                job = self.jobs.get(item.get('job_id'))
+                if job and job.get('scope') == item.get('scope'):
+                    job['expires'] = float(job.get('expires') or 0.0) + grant
+                deadline = old_mono + grant
+            watch.deadline = deadline
 
         def check():
             with self.lock:
@@ -1009,6 +1023,14 @@ class BrowserManager:
                                    '可重试或跳过该来源。') from None
             check()
             while True:
+                if (last_problem == 'challenge' and manual_fallback_eligible
+                        and not manual_fallback_used
+                        and (time.monotonic() >= float(item.get('_deadline_mono') or deadline)
+                             or time.time() >= float(item['expires_at']))):
+                    # Automatic budget is spent while still on a challenge:
+                    # hand over to the operator instead of failing silently.
+                    grant_manual_fallback()
+                    set_phase('waiting', 'waiting')
                 check()
                 with self.lock:
                     refresh_requested = item['refresh'].is_set()
@@ -1062,6 +1084,7 @@ class BrowserManager:
                     raise _SessionStop('redirect', '验证页面跳转到其他网站，已停止以隔离登录 Cookie')
                 probe = (lambda: has_visible_password(driver)) if hasattr(driver, 'execute_script') else None
                 problem = page_problem(final_url, html, probe)
+                last_problem = problem
                 if not problem:
                     if len(html.encode('utf-8')) > 12 * 1024 * 1024:
                         raise _SessionStop('page_too_large', '浏览器页面超过大小限制')
@@ -1072,13 +1095,20 @@ class BrowserManager:
                     return {'status': 200, 'url': final_url, 'response': html}
                 state = _page_state(driver)
                 verdict = watch.observe(problem, state, time.monotonic())
-                if verdict == 'stalled':
-                    raise _SessionStop('stalled', _stalled_message(host, state))
+                if verdict == 'manual':
+                    if not manual_fallback_eligible:
+                        raise _SessionStop('timeout', '人工验证等待超时')
+                    if not manual_fallback_used:
+                        grant_manual_fallback()
                 if verdict == 'empty-stalled':
                     raise _SessionStop('empty_stalled',
                                        f'{host} 长时间没有返回页面内容，可能连接异常。'
                                        '可重试或跳过该来源。')
-                if verdict in ('interactive', 'manual'):
+                if verdict in ('interactive', 'manual', 'stalled'):
+                    # A visible control, a truly stuck challenge or an exhausted
+                    # budget is the only time the operator is prompted.
+                    set_phase('waiting', 'waiting')
+                elif manual_fallback_used and problem == 'challenge':
                     set_phase('waiting', 'waiting')
                 elif item.get('phase') in ('waiting', 'verifying'):
                     set_phase('verifying', 'opening')

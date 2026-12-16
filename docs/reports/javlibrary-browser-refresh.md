@@ -1,3 +1,5 @@
+> **已移除（item 182）**：发现页浏览器刷新 / 浏览器扩展回传流程已按业主决策整体移除，改由容器内 UC 自动过验证 + noVNC 人工验证兜底。见 `docs/reports/182-patient-fallback.md`。
+
 # JavLibrary 月榜 / 总榜浏览器刷新
 
 - 分支：`feat/javlibrary-browser-refresh`

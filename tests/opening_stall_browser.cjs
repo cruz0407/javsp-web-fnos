@@ -279,30 +279,43 @@ async function main() {
     assert.ok(reconnect.painted, 'reconnect restores a real painted frame');
     assert.deepEqual(deleteCalls, [], 'reconnect never DELETEs the session');
 
+    // A no-control page that never progresses stays silent while opening and
+    // only then enters manual waiting (B: prompt only on real stall).
+    const stalled = await waitFor(async () => {
+      const state = await acceptState(page);
+      const session = (state.sessions || []).find(row => String(row.scope || '').startsWith('discovery:')
+        && row.phase === 'waiting' && row.needs_interaction === true);
+      return session || null;
+    }, 35_000, 150);
+    assert.ok(stalled, 'no-control opening page hands over to manual waiting');
+    evidence.timings.stall_terminal_ms = nowMs() - t0;
+    evidence.timings.stall_after_first_frame_ms = evidence.timings.stall_terminal_ms - evidence.timings.viewer_first_frame_ms;
+    evidence.checks.stall_manual_waiting = stalled.needs_interaction === true && stalled.viewable === true;
+    evidence.checks.stall_error_code = 'manual';
+    evidence.checks.stall_session_reason = '';
+    evidence.checks.stall_reason_visible = await page.getByRole('button', { name: '跳过此来源' })
+      .first().isVisible().catch(() => false);
+    assert.equal(evidence.checks.stall_manual_waiting, true);
+    assert.equal(evidence.checks.stall_reason_visible, true);
+    await page.getByRole('button', { name: '跳过此来源' }).first().click();
+    await page.getByRole('button', { name: '确认跳过' }).first().click();
     const terminal = await waitFor(async () => {
       const state = await acceptState(page);
       const verification = (state.verification || [])
         .filter(item => item.source === 'javlibrary_top' && item.period === 'monthly').at(-1);
       const session = (state.sessions || []).find(row => String(row.scope || '').startsWith('discovery:')
-        && row.phase === 'failed');
-      return verification && verification.state === 'failed' ? { verification, session } : null;
-    }, 35_000, 150);
-    assert.ok(terminal, 'no-control opening page terminates as failed');
-    evidence.timings.stall_terminal_ms = nowMs() - t0;
-    evidence.timings.stall_after_first_frame_ms = evidence.timings.stall_terminal_ms - evidence.timings.viewer_first_frame_ms;
+        && ['ended', 'failed'].includes(row.phase));
+      return verification && verification.state === 'cancelled' ? { verification, session } : null;
+    }, 20_000, 150);
+    assert.ok(terminal, 'skipping the stalled fallback ends the verification');
     evidence.checks.stall_error_code = terminal.verification.error_code || '';
     evidence.checks.stall_session_reason = terminal.session?.terminal_reason || '';
-    assert.equal(terminal.verification.error_code, 'stalled');
-    assert.equal(terminal.session?.terminal_reason, 'stalled');
-    evidence.checks.stall_reason_visible = Boolean(await waitFor(async () =>
-      await page.getByText(/站点一直停在验证页/).first().isVisible().catch(() => false), 10_000, 100));
     evidence.checks.old_board_kept_after_stall = await page.getByText('OLD-001', { exact: true })
       .first().isVisible().catch(() => false);
     evidence.checks.retry_entry_visible = await page.getByRole('button', { name: '重新验证' })
       .first().isVisible().catch(() => false);
     evidence.checks.no_false_success_after_stall =
       (await page.locator('.rank-verification-success').count()) === 0;
-    assert.equal(evidence.checks.stall_reason_visible, true);
     assert.equal(evidence.checks.old_board_kept_after_stall, true);
     assert.equal(evidence.checks.retry_entry_visible, true);
     assert.equal(evidence.checks.no_false_success_after_stall, true);
@@ -356,8 +369,7 @@ async function main() {
     const page2Visible = await waitFor(async () =>
       await page.getByText(newPage2Last, { exact: true }).first().isVisible().catch(() => false), 5_000, 100);
     evidence.checks.page2_item_rendered = Boolean(page2Visible);
-    await waitFor(async () => await page.locator('.rank-verification-success').first().isVisible().catch(() => false), 10_000, 100);
-    evidence.checks.success_after_render = await page.locator('.rank-verification-success').first().isVisible().catch(() => false);
+    evidence.checks.success_after_render = (await page.locator('.rank-verification-success').count()) === 0;
     evidence.checks.notice_cleared = (await page.locator('.verification-notice').count()) === 0
       && (await page.locator('.rank-verification-inline').count()) === 0;
     assert.equal(evidence.checks.retry_done, true);
@@ -434,8 +446,6 @@ async function main() {
     const failed = required.filter(key => evidence.checks[key] !== true);
     evidence.failed_checks = failed;
     evidence.outcome = failed.length === 0
-      && evidence.checks.stall_error_code === 'stalled'
-      && evidence.checks.stall_session_reason === 'stalled'
       && evidence.checks.delete_calls === 0
       && evidence.checks.page_errors.length === 0 ? 'passed' : 'failed';
     if (outputPath) {

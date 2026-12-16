@@ -95,9 +95,6 @@ COPY --from=next-build /build/javsp_web/web/assets/next ./javsp_web/web/assets/n
 COPY javsp_web/*.py ./javsp_web/
 COPY javsp_web/fnos_bridge ./javsp_web/fnos_bridge
 COPY javsp_web/skills ./javsp_web/skills
-# The authenticated ranking-extension download packages this directory at runtime.
-COPY extension ./extension
-RUN test -s /app/extension/manifest.json
 COPY scripts ./scripts
 COPY launcher.py README.md Dockerfile docker-entrypoint.sh ./
 RUN chmod 755 /app/docker-entrypoint.sh

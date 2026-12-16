@@ -151,14 +151,6 @@ export type Ranking = {
   items: CatalogFilm[];
 };
 export type RankingSnapshots = { snapshot: Ranking | null; complete: Ranking | null };
-export type RankingImportRequest = {
-  token: string; request_id: string; source: RankSource; period: Period; source_url: string;
-  expires_at: string; ttl_seconds: number;
-};
-export type RankingImportStatus = {
-  request_id: string; state: 'pending' | 'used' | 'expired'; source: RankSource; period: Period;
-  expires_at: string; count: number; imported_at: string | null;
-};
 export type Subscription = {
   id: string; kind: 'film' | 'actor'; value: string; name: string; source_url: string; paused: boolean;
   last_checked_at: string | null; last_result: 'unchecked' | 'ok' | 'empty' | 'error'; last_error: string;

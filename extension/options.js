@@ -30,7 +30,7 @@ document.querySelector('form').addEventListener('submit', async event => {
       await chrome.permissions.remove({origins: [permission(new URL(current))]});
     }
     show(url.origin);
-    status.textContent = '设置已保存。请登录 JavSP 并刷新 JavSP 页面，再使用浏览器刷新。';
+    status.textContent = '设置已保存。请登录 JavSP 并刷新 JavSP 页面，再刷新 JavDB 页面。';
   } catch {
     status.textContent = '保存设置失败，请检查地址和浏览器授权';
   }

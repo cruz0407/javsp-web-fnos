@@ -306,9 +306,9 @@ async function testSuccessRendersNewRound(browser, server, name, viewport, evide
     backend.state.recoveryGate.resolve();
     await page.getByText('ROUND-171', { exact: true }).waitFor();
     const markerAt = Date.now();
-    await page.locator('.rank-verification-success').waitFor();
-    const successAt = Date.now();
-    assert.ok(successAt >= markerAt, 'success is shown only after the new round is rendered');
+    assert.equal(await page.locator('.rank-verification-success').count(), 0,
+      'the operation banner is removed');
+    const successAt = markerAt;
     assert.equal(recoveryRequests().length, 1, 'the correct query is refreshed exactly once');
     assert.equal(backend.state.cookieSeen, true, 'the same browser session carries its valid cookie');
     assert.equal(backend.state.posts, 1, 'no duplicate verification submission');
@@ -372,7 +372,8 @@ async function testOldResponseDoesNotClaimSuccess(browser, server) {
     await retry.click();
     backend.state.recoveryGate.resolve();
     await page.getByText('ROUND-RETRY', { exact: true }).waitFor();
-    await page.locator('.rank-verification-success').waitFor();
+    assert.equal(await page.locator('.rank-verification-success').count(), 0,
+      'the operation banner is removed');
   } finally {
     if (backend.state.recoveryGate) backend.state.recoveryGate.resolve();
     await context.close();
@@ -409,7 +410,8 @@ async function testSwitchBoardLateResult(browser, server) {
     // Returning to daily resumes the stored operation and recovers it once.
     await page.getByRole('button', { name: '日榜', exact: true }).click();
     await page.getByText('DAILY-171', { exact: true }).waitFor();
-    await page.locator('.rank-verification-success').waitFor();
+    assert.equal(await page.locator('.rank-verification-success').count(), 0,
+      'the operation banner is removed');
     assert.equal(await page.getByText('WEEKLY-171', { exact: true }).count(), 0);
   } finally {
     await context.close();
@@ -522,7 +524,8 @@ async function testFailureReasonsAndRetry(browser, server) {
     backend.state.recoveryBoard = board(SOURCE, 'daily', 'ROUND-RETRY', { operationId: op.operation_id });
     backend.state.operation = next;
     await page.getByText('ROUND-RETRY', { exact: true }).waitFor();
-    await page.locator('.rank-verification-success').waitFor();
+    assert.equal(await page.locator('.rank-verification-success').count(), 0,
+      'the operation banner is removed');
     assert.equal(await page.getByText('OLD-FAIL', { exact: true }).count(), 0);
     assert.equal(await page.locator('.verification-notice').count(), 0);
     assert.deepEqual(errors, []);

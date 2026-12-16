@@ -1,11 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Download, Globe, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { errorMessage, httpLink, post, request } from '../api';
+import { errorMessage, httpLink, request } from '../api';
 import { client, useApi } from '../query';
 import { isMonthlySource, periodLabel, periodOptions, rankingPaths, resolvePeriod } from '../ranking-periods';
-import type { CatalogFilm, Period, Ranking, RankingImportRequest, RankingImportStatus, RankingSnapshots, RankSource, Source } from '../types';
+import type { CatalogFilm, Period, Ranking, RankingSnapshots, RankSource, Source } from '../types';
 import { Button, CatalogCard, Failure, State } from '../ui';
 import VerificationNotice, { type VerificationRecord } from '../features/discovery/VerificationNotice';
 import {
@@ -16,39 +16,12 @@ import { effectiveSnapshotPreference, readSnapshotPreference, snapshotChoice, wr
 import './Explore.css';
 
 const dateTime = (value: string | null) => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '尚未更新';
-const bridgeChannel = 'javsp-ranking-extension';
-const extensionDownloadPath = '/api/discovery/ranking-extension.zip';
 const pagedSources = new Set(['more_hot', 'javlibrary_top', 'javlibrary_wanted']);
 const errorLabels: Record<string, string> = {
   challenge: '来源站要求人机验证', login: '来源站要求登录', rate_limit: '来源站限流（429）',
   forbidden: '来源站拒绝访问（403）', offline: '无法连接来源站', unavailable: '来源站暂不可用',
   not_indexed: '来源站未收录', parse: '页面解析异常', page: '验证页面与页码不一致',
 };
-
-/** The token crosses only page → isolated bridge → extension background. */
-function registerWithExtension(value: RankingImportRequest) {
-  return new Promise<void>((resolve, reject) => {
-    const id = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
-    const timer = window.setTimeout(() => {
-      window.removeEventListener('message', listener);
-      reject(new Error('未检测到 JavSP 浏览器扩展。请点击上方「下载浏览器扩展」并解压；Chrome 打开 chrome://extensions（Edge 打开 edge://extensions），开启「开发者模式」，选择「加载已解压的扩展程序」，选中解压后的 javsp-ranking-extension 文件夹，然后刷新本页并在扩展选项中保存 NAS 地址。'));
-    }, 5000);
-    function listener(event: MessageEvent) {
-      if (event.source !== window || event.origin !== location.origin) return;
-      const data = event.data as { channel?: string; type?: string; id?: string; ok?: boolean; error?: string };
-      if (!data || data.channel !== bridgeChannel || data.type !== 'ack' || data.id !== id) return;
-      clearTimeout(timer);
-      window.removeEventListener('message', listener);
-      if (data.ok) resolve();
-      else reject(new Error(data.error || '扩展未能打开来源站榜单页'));
-    }
-    window.addEventListener('message', listener);
-    window.postMessage({
-      channel: bridgeChannel, type: 'register', id,
-      request: { token: value.token, source: value.source, period: value.period, expires_at: value.expires_at },
-    }, location.origin);
-  });
-}
 
 function Section({ name, items }: { name: string; items: CatalogFilm[] }) {
   const cards = items.map(item => <CatalogCard key={item.code} item={item} fanart />);
@@ -64,11 +37,11 @@ function importScopeLabel(ranking: Ranking) {
     return `${ranking.import_scope === 'first_page' ? '人工验证恢复 · 首页快照' : '人工验证恢复'}（${count} 条）`;
   }
   if (ranking.import_scope === 'first_page') {
-    if (ranking.is_complete === false) return `浏览器导入 · 第${ranking.imported_page ?? 1}页（部分，共 ${count} 条）`;
-    return `浏览器导入 · 第${ranking.imported_page ?? 1}页更新（${count} 条，完整共 ${ranking.total_items ?? count} 条）`;
+    if (ranking.is_complete === false) return `榜单导入 · 第${ranking.imported_page ?? 1}页（部分，共 ${count} 条）`;
+    return `榜单导入 · 第${ranking.imported_page ?? 1}页更新（${count} 条，完整共 ${ranking.total_items ?? count} 条）`;
   }
-  if (ranking.import_scope === 'full') return `浏览器导入 · 完整（${ranking.imported_count ?? count} 条）`;
-  return '浏览器导入';
+  if (ranking.import_scope === 'full') return `榜单导入 · 完整（${ranking.imported_count ?? count} 条）`;
+  return '榜单导入';
 }
 
 function RankInfo({ ranking, refresh, refreshing, onVerified }: {
@@ -250,49 +223,6 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
       setPreference(false);
     },
   });
-  const [requestId, setRequestId] = useState('');
-  const [opening, setOpening] = useState(false);
-  const [notice, setNotice] = useState('');
-  const importable = source.startsWith('javlibrary_') && ['monthly', 'all'].includes(period);
-  const importStatus = useApi<RankingImportStatus>(
-    requestId ? `/api/discovery/rankings/import-status/${encodeURIComponent(requestId)}` : null,
-    value => value?.state === 'pending' ? 3000 : false,
-  );
-
-  useEffect(() => {
-    if (!requestId || !importStatus.data) return;
-    if (importStatus.data.state === 'used') {
-      setRequestId('');
-      setNotice(`浏览器回传成功，已生成 ${sourceName} · ${label} 首页快照。`);
-      void cache.invalidateQueries({ queryKey: [firstPagePath] });
-      void cache.invalidateQueries({ queryKey: [path] });
-    } else if (importStatus.data.state === 'expired') {
-      setRequestId('');
-      setNotice('浏览器回传请求已过期，旧榜单与快照保持不变。请重新点击「浏览器刷新」。');
-    }
-  }, [cache, firstPagePath, importStatus.data, label, path, requestId, sourceName]);
-
-  useEffect(() => {
-    if (!importStatus.isError) return;
-    setRequestId('');
-    setNotice(`无法确认浏览器回传状态：${errorMessage(importStatus.error)}。旧榜单保持不变，可重新发起。`);
-  }, [importStatus.error, importStatus.isError]);
-
-  async function browserRefresh() {
-    setNotice('');
-    setOpening(true);
-    try {
-      const value = await post<RankingImportRequest>('/api/discovery/rankings/import-requests', { source, period });
-      await registerWithExtension(value);
-      setRequestId(value.request_id);
-      setNotice('扩展已打开来源站榜单页。请在新页面完成人机验证，再点击右下角「回传当前榜单到 JavSP」；回到本页会自动刷新。');
-    } catch (error) {
-      setNotice(errorMessage(error));
-    } finally {
-      setOpening(false);
-    }
-  }
-
   const active = choice.view === 'first_page' ? snapshot : query.data ?? (query.isError ? null : cachedComplete);
   const recovered = rankingRecovered(active);
   useEffect(() => {
@@ -350,22 +280,10 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
         <span>本轮验证榜单恢复未确认：{recovery.reason || '旧榜单保持不变。'}</span>
         <Button onClick={() => void recoverBoard(recovery.operation, recovery.record)}>重试刷新</Button>
       </div>}
-    {recovery.status === 'rendered' &&
-      <div className="notice info rank-verification-success" role="status">
-        <span>本轮验证榜单已更新并显示（操作 {recovery.operation.operation_id}）。</span>
-      </div>}
   </>;
   return <>
-    <div className="actions rank-actions">{update}
-      {importable && <Button onClick={browserRefresh} disabled={opening}>
-        <Globe size={16} aria-hidden />{opening ? '准备中…' : requestId ? '重新打开榜单' : '浏览器刷新'}
-      </Button>}
-      {importable && <a className="button" href={extensionDownloadPath}>
-        <Download size={16} aria-hidden />下载浏览器扩展
-      </a>}
-    </div>
+    <div className="actions rank-actions">{update}</div>
     {refreshError && <p className="error-text" role="alert">{errorMessage(refresh.error)}</p>}
-    {notice && <div className="notice info" role="status"><span>{notice}</span></div>}
     {snapshot && <div className="segments" role="group" aria-label="榜单快照">
       <Button aria-pressed={choice.view === 'first_page'} onClick={() => chooseSnapshot(true)}>
         首页快照 · {snapshot.imported_count ?? snapshot.items.length} 条
@@ -376,7 +294,7 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
           : ' · 实时读取'}
       </Button>
     </div>}
-    {snapshot && choice.view === 'first_page' && <p className="rank-info">当前显示浏览器首页快照；上次完整榜单独立保存，可切换查看，不会混合排名。</p>}
+    {snapshot && choice.view === 'first_page' && <p className="rank-info">当前显示首页快照；上次完整榜单独立保存，可切换查看，不会混合排名。</p>}
     {!active ? (loading
       ? <State title="正在读取榜单" mode="loading" />
       : failure
