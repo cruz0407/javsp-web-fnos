@@ -4,9 +4,3 @@
 .javsp-detail button:disabled, .javsp-options button:disabled { opacity: .65; cursor: wait; }
 .javsp-options { min-width: 19rem; color: CanvasText; background: Canvas; color-scheme: light dark; padding: .75rem; font: .9rem system-ui; }
 .javsp-options input { display: block; box-sizing: border-box; width: 100%; margin: .4rem 0; padding: .4rem; }
-.javsp-ranking { position: fixed; right: 1rem; bottom: 1rem; z-index: 2147483647; display: grid; gap: .5rem; box-sizing: border-box; width: min(23rem, calc(100vw - 2rem)); padding: .9rem 1rem; border: 1px solid #6d7fb8; border-radius: 10px; background: #1c2440; color: #eef2ff; box-shadow: 0 8px 30px #0008; font: .85rem/1.45 system-ui; }
-.javsp-ranking h3 { margin: 0; font-size: 1rem; }
-.javsp-ranking p { margin: 0; }
-.javsp-ranking button { border: 0; border-radius: .5rem; padding: .5rem .75rem; background: #5d7be0; color: white; font: inherit; cursor: pointer; }
-.javsp-ranking button:disabled { opacity: .65; cursor: wait; }
-.javsp-ranking-feedback { color: #c9d6ff; }

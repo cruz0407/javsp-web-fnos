@@ -100,10 +100,10 @@ async function verify(browser, server, name, viewport) {
     await page.getByText(reason, { exact: false }).waitFor();
     await page.getByText('当前显示上次成功榜单', { exact: false }).waitFor();
     assert.equal(await page.locator('.ranking-grid .poster-card').count(), 1, `${name} keeps the cached board`);
-    assert.equal(await page.getByRole('button', { name: '浏览器刷新', exact: true }).count(), 1,
-      `${name} keeps the browser fallback entry beside the 403 failure`);
-    assert.equal(await page.getByRole('link', { name: '下载浏览器扩展', exact: true }).count(), 1,
-      `${name} keeps the extension download beside the 403 failure`);
+    assert.equal(await page.getByRole('button', { name: '浏览器刷新', exact: true }).count(), 0,
+      `${name} removes the browser refresh entry`);
+    assert.equal(await page.getByRole('link', { name: '下载浏览器扩展', exact: true }).count(), 0,
+      `${name} removes the extension download entry`);
     const ownedLink = page.locator('.ranking-grid .poster-card a').first();
     assert.match(await ownedLink.getAttribute('href'), /#\/film\/preview-001$/, `${name} keeps the owned jump`);
     await ownedLink.click();

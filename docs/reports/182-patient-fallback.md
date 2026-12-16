@@ -1,0 +1,48 @@
+# item 182 续作：人工验证耐心化（平时不弹、真正卡死才弹）+ 移除发现页浏览器扩展回传
+
+- 候选分支：`cruz0407/182-patient-fallback`
+- 基线 main：`4402aaec`
+- 范围：只改「人工验证触发耐心化」与「发现页浏览器扩展回传移除」；未改排行榜卡片选图逻辑（item 186）。
+
+## 决策落地
+
+### B：兜底保留，但自动过期间绝不弹
+
+- `javsp_web/browser_manager.py`
+  - 移除 `CHALLENGE_MANUAL_AFTER = 10s` 的「挑战持续 10 秒即进入人工态」触发。
+  - 挑战推进期间（`resources`/`title`/`text`/`ready` 签名仍在变化）`_PageWatch` 持续返回 `loading`，会话保持 `opening`、`needs_interaction=false`，不弹验证中心；无固定时长上限，只受调用方 deadline 约束。
+  - 真正卡死：`CHALLENGE_NO_PROGRESS_WINDOW` 90 秒无任何进展 → `stalled` → 会话转入 `waiting`（`needs_interaction=true`、`viewable=true`），弹出验证中心（noVNC 实时桌面 + 刷新页面/继续等待/跳过此来源）。不再像旧 A/C 那样直接判失败。
+  - 预算耗尽：自动等待预算用完（`effective >= MANUAL_FALLBACK_MIN_BUDGET = 30s`）仍停在挑战页 → 授予一次 `MANUAL_FALLBACK_SECONDS = 120s` 的人工兜底窗口，`needs_interaction=true` 弹出验证中心；兜底窗口结束仍无人操作则按 `timeout` 结束，保留 deadline 封顶。
+  - 保留 `refresh()`（重置进度检测并重新加载）、`extend()`（继续等待，+120s、总计上限 +240s）与 `cancel()`（跳过）控制；保留 `deadline` 封顶。短预算（< 30s）不走人工兜底，仍直接 `timeout`，避免测试/极短任务被延长。
+- `frontend/src/features/manual-verification/*`（验证中心）保留 noVNC 实时桌面与刷新/继续等待/跳过按钮，未删；`needs_interaction` 只在真正卡死/预算耗尽/需要可见操作时置真，前端 auto-prompt 才会打开验证中心。
+
+### 移除发现页浏览器扩展回传（不含 noVNC 验证中心）
+
+- 前端 `frontend/src/pages/Explore.tsx`
+  - 删除「浏览器刷新」「下载浏览器扩展」按钮、扩展桥接握手 `registerWithExtension`、`import-requests`/`import-status` 轮询与回传提示、`RankingImportRequest`/`RankingImportStatus` 类型。
+  - 删除「本轮验证榜单已更新并显示（操作 …）」操作横幅（`.rank-verification-success`）；保留验证恢复的失败/首页快照提示与 noVNC 人工验证入口。
+  - 文案「浏览器首页快照 / 浏览器导入」改为中性「首页快照 / 榜单导入」。
+- 后端
+  - `javsp_web/discovery_api.py`：移除 `/api/discovery/ranking-extension.zip`、`/api/discovery/rankings/import-requests`、`/api/discovery/rankings/import-cancel`、`/api/discovery/rankings/import-status/{request_id}`、`/api/discovery/rankings/import` 及 `RankingImport*` 模型、内存令牌状态、校验/页面导入 helper；保留 `/api/discovery/rankings/first-page` 与 `/api/discovery/rankings/verification*`（noVNC 兜底/恢复流程不变）。
+  - 删除 `javsp_web/extension_package.py`；`Dockerfile`、`JavSPWeb.spec` 不再打包该扩展下载目录。
+- 扩展源码 `extension/`：移除 JavLibrary 榜单回传相关（删除 `bridge.js`；`background.js`/`content.js`/`manifest.json`/`style.css`/`README.md` 去掉 JavLibrary 榜单回传与 JavSP 桥接），保留既有 JavDB 已拥有/回填及 `/api/extension/*` 接口（非发现页回传，未删除）。
+- 测试移除/更新：删除 `tests/test_ranking_import.py`、`tests/test_extension_download.py`、`frontend/tests/javlibrary-browser-refresh*.cjs`、`frontend/tests/javlibrary-extension-content.browser.cjs`；新增 `tests/test_browser_return_removed.py` 断言回传/下载端点已移除且 noVNC 人工验证路由保留；更新 `tests/test_page_problem.py`、`tests/test_manual_browser_session.py`、`frontend/tests/171-f-discovery.browser.cjs`、`frontend/tests/javlibrary-fallback.browser.cjs`、`tests/cookie_e2e_browser.cjs`、`tests/opening_stall_browser.cjs`。
+
+## 验证证据（本机隔离夹具）
+
+- `python -m pytest tests/test_discovery_chromium.py tests/test_page_problem.py -q` → `41 passed, 1 skipped, 26 subtests passed`
+- `python -m pytest tests/test_manual_browser_session.py tests/test_manual_browser_api.py tests/test_manual_browser.py tests/test_discovery_verification.py tests/test_browser_return_removed.py tests/test_extension_api.py tests/test_ranking_snapshot_toggle.py -q` → `83 passed, 11 subtests passed`
+- `cd frontend && npm test` → `180 pass / 0 fail`；`npm run typecheck` 通过；`npm run build` 通过
+- 前端隔离浏览器夹具：
+  - `node tests/discovery-verification.browser.cjs` → passed
+  - `node tests/manual-verification.browser.cjs` → 7 groups passed
+  - `node tests/171-f-discovery.browser.cjs` → passed
+  - `node tests/javlibrary-fallback.browser.cjs` → passed（已断言浏览器刷新/扩展下载按钮不存在）
+  - `node tests/ranking-snapshot-toggle.browser.cjs` → passed
+- 备注：Windows 上全量 pytest 有与本改动无关的既有失败/超时（如 `test_ai_translation.py`、`test_channel_probe_budget.py` 控制台编码）；本次涉及模块已单独全绿。
+
+## 需真实外站复验（用户 NAS/VM）
+
+- 容器内 UC 自动通过 f101w Cloudflare 期间 `needs_interaction=false`、不弹验证中心，直到自动完成；真正长时间无进展/预算耗尽后才弹 noVNC 验证中心并可刷新/继续等待/跳过。
+- 发现页不再出现「浏览器刷新」「下载浏览器扩展」按钮与操作横幅；404 扩展下载/回传端点。
+- 真实外站闭环由用户部署 NAS/VM 后复验。

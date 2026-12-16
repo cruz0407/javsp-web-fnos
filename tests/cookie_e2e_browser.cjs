@@ -336,11 +336,10 @@ async function run() {
     const page2DomPresent = await safeWait(page.getByText(newPage2Last, { exact: true }).first()
       .waitFor({ state: 'visible', timeout: 3_000 }), 4_000);
     evidence.checks.page2_item_visible = page2DomPresent !== null;
-    const successPresent = await safeWait(page.locator('.rank-verification-success').first()
-      .waitFor({ state: 'visible', timeout: 10_000 }), 11_000);
+    const successBannerCount = await page.locator('.rank-verification-success').count();
     const noticeCount = await page.locator('.verification-notice').count();
     const inlineCount = await page.locator('.rank-verification-inline').count();
-    evidence.checks.rank_verification_success = successPresent !== null;
+    evidence.checks.rank_verification_success = successBannerCount === 0;
     evidence.checks.verification_notice_cleared = noticeCount === 0 && inlineCount === 0;
     addStep(6, '前端列表渲染本轮标记', domPresent !== null && page2DomPresent !== null
       && noticeCount === 0 && inlineCount === 0, {
@@ -348,7 +347,6 @@ async function run() {
       page2_item_visible: page2DomPresent !== null,
       notice_count: noticeCount,
       inline_count: inlineCount,
-      success_visible: successPresent !== null,
     });
     await shot(page, 'cookie-e2e-after-verification.png');
 
