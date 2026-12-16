@@ -46,3 +46,17 @@
 - 容器内 UC 自动通过 f101w Cloudflare 期间 `needs_interaction=false`、不弹验证中心，直到自动完成；真正长时间无进展/预算耗尽后才弹 noVNC 验证中心并可刷新/继续等待/跳过。
 - 发现页不再出现「浏览器刷新」「下载浏览器扩展」按钮与操作横幅；404 扩展下载/回传端点。
 - 真实外站闭环由用户部署 NAS/VM 后复验。
+
+
+## CI 合并 run 49812924036 修复（candidate `cruz0407/182-desktop-acceptance-fix`）
+
+- 失败步骤：`Real desktop acceptance (Chromium/Xvfb/x11vnc/noVNC)`，`tests/manual_acceptance_browser.cjs:584`（场景 7：`IJKL-654` 可见按钮挑战 + `manual_browser_timeout=35s`）等待 `phase=failed && terminal_reason=timeout` 的会话终态记录超时（`last: null`）。
+- 根因判定：**(b) 182 真实回归**（非验收脚本时序缺口）。`browser_manager.fetch()` 的「预算耗尽 → 120s 人工兜底」条件只检查 `last_problem == 'challenge'`，没有区分会话是否已经因为可见控件/无进展进入 `waiting` 并提示过用户。场景 7 的挑战页有可见按钮，会话 0 秒即进入 `waiting`（`needs_interaction=true`）；35s 预算耗尽时仍被 `grant_manual_fallback()` 追加 120s 并延长 scope/job deadline。任务侧 `flaresolverr.manual_solve` 的固定 `network_deadline(seconds + 5)` 在 40s 先超时，`_run_copy_task` finally `close_scope()` 把会话终态写成 `phase=ended, terminal_reason=scope_closed`，因此验收等待的 `failed/timeout` 记录永远不出现，且 websocket 会话被提前关闭（frames 少）。
+- 修复：`javsp_web/browser_manager.py` 记录 `operator_prompted`（`set_phase('waiting', ...)` 时置真）；预算耗尽兜底只在「从未提示过操作者、仍在自动解挑战」的会话上触发一次。已进入 `waiting`（可见控件/无进展）的会话在预算耗尽时保持原 timeout 语义，由 `check()` 产出 `failed/timeout` 终态记录。`_PageWatch` 耗尽预算返回 `manual` 的分支同样检查 `operator_prompted`。
+- 新增回归测试（先写失败再修复）：
+  - `tests/test_manual_browser_session.py::BrowserSessionTests::test_prompted_challenge_timeout_is_not_extended_by_auto_fallback`（修复前 elapsed=2.125s 失败；修复后通过，终态 `failed/timeout`）
+  - `tests/test_manual_browser_session.py::BrowserSessionTests::test_stalled_wait_timeout_is_not_extended_by_auto_fallback`
+- 验证输出：
+  - `python -m pytest tests/test_manual_browser_session.py -q` → `23 passed`
+  - `python -m pytest tests/test_discovery_chromium.py tests/test_page_problem.py tests/test_discovery_verification.py tests/test_browser_return_removed.py -q` → `62 passed, 1 skipped, 37 subtests passed`
+- 环境限制：本机为 Windows，无法运行 `manual_acceptance_browser.cjs` 所需的容器真实桌面（Chromium/Xvfb/x11vnc/noVNC），已用隔离夹具覆盖同一状态机回归；真实桌面验收需 CI 复验。

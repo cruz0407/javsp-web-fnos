@@ -358,6 +358,62 @@ class BrowserSessionTests(unittest.TestCase):
         terminal = next(item for item in self.manager.status() if item['id'] == session['id'])
         self.assertEqual(terminal['terminal_reason'], 'timeout')
 
+    def test_prompted_challenge_timeout_is_not_extended_by_auto_fallback(self):
+        class InteractiveDriver(Driver):
+            def execute_script(self, script, *args):
+                if 'performance' not in script:
+                    return False
+                return {'ready': 'complete', 'title': 'Just a moment...',
+                        'text': 'Performing security verification',
+                        'resources': 3, 'interactive': True, 'controls': ['button']}
+
+        self.manager.driver_factory = lambda proxy: InteractiveDriver(page=CHALLENGE)
+        with patch.object(browser_manager, 'CHALLENGE_NO_PROGRESS_WINDOW', 5), \
+             patch.object(browser_manager, 'MANUAL_FALLBACK_SECONDS', 1.2), \
+             patch.object(browser_manager, 'MANUAL_FALLBACK_MIN_BUDGET', 0.0):
+            started = time.monotonic()
+            worker, errors = self._fetch_error(self.token, 'https://site.test/', .4)
+            session = self._wait(lambda: next(
+                (item for item in self._active() if item['phase'] == 'waiting'), None))
+            self.assertTrue(session['needs_interaction'])
+            worker.join(3)
+            elapsed = time.monotonic() - started
+        self.assertFalse(worker.is_alive())
+        self.assertTrue(errors and '超时' in errors[0])
+        self.assertLess(elapsed, 1.0,
+                        'a wait already shown to the operator must time out, not get an extra 120s fallback')
+        terminal = next(item for item in self.manager.status() if item['id'] == session['id'])
+        self.assertEqual(terminal['phase'], 'failed')
+        self.assertEqual(terminal['terminal_reason'], 'timeout')
+
+    def test_stalled_wait_timeout_is_not_extended_by_auto_fallback(self):
+        class StuckDriver(Driver):
+            def execute_script(self, script, *args):
+                if 'performance' not in script:
+                    return False
+                return {'ready': 'complete', 'title': 'Just a moment...',
+                        'text': 'Performing security verification',
+                        'resources': 3, 'interactive': False, 'controls': []}
+
+        self.manager.driver_factory = lambda proxy: StuckDriver(page=CHALLENGE)
+        with patch.object(browser_manager, 'CHALLENGE_NO_PROGRESS_WINDOW', .1), \
+             patch.object(browser_manager, 'MANUAL_FALLBACK_SECONDS', 1.2), \
+             patch.object(browser_manager, 'MANUAL_FALLBACK_MIN_BUDGET', 0.0):
+            started = time.monotonic()
+            worker, errors = self._fetch_error(self.token, 'https://site.test/', .4)
+            session = self._wait(lambda: next(
+                (item for item in self._active() if item['phase'] == 'waiting'), None))
+            self.assertTrue(session['needs_interaction'])
+            worker.join(3)
+            elapsed = time.monotonic() - started
+        self.assertFalse(worker.is_alive())
+        self.assertTrue(errors and '超时' in errors[0])
+        self.assertLess(elapsed, 1.0,
+                        'a stalled wait already shown to the operator keeps its deadline')
+        terminal = next(item for item in self.manager.status() if item['id'] == session['id'])
+        self.assertEqual(terminal['phase'], 'failed')
+        self.assertEqual(terminal['terminal_reason'], 'timeout')
+
     def test_refresh_restarts_progress_window_and_recovers(self):
         class RefreshDriver(Driver):
             def __init__(self):
