@@ -134,6 +134,11 @@ export type CatalogFilm = {
 };
 export type RankingVerificationInfo = {
   available: true; source: RankSource; period: Period; host: string; url: string;
+  /** Present when an automatic refresh already started the patient browser session. */
+  auto?: boolean; id?: string; operation_id?: string; state?: string; phase?: string;
+  page?: number; session_id?: string; viewable?: boolean; needs_interaction?: boolean;
+  started_at?: string; expires_at?: string; version?: string; import_scope?: string;
+  terminal_reason?: string; error?: string; error_code?: string;
 };
 export type RankingVerification = {
   id: string; state: 'starting' | 'waiting' | 'verifying' | 'done' | 'expired' | 'cancelled' | 'failed';

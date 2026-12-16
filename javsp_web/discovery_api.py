@@ -840,18 +840,23 @@ def _run_verification(record, cookies=None, proxy=''):
             _finish_verification(record, 'failed', '人工验证未完成，请重试', 'verify_failed')
 
 
-@router.post('/api/discovery/rankings/verification', status_code=202,
-             dependencies=[Depends(require_admin)])
-def start_ranking_verification(body: RankingVerificationBody):
-    if body.source not in RANKING_SOURCE_PERIODS or body.period not in RANKING_SOURCE_PERIODS[body.source]:
+def _begin_ranking_verification(source, period):
+    """Start (or join) the patient UC browser session for one board.
+
+    The same session serves both the automatic refresh fallback and the explicit
+    operator takeover: it carries CookieCloud cookies, waits patiently while
+    the challenge is progressing, and only asks for interaction once the
+    browser manager reports a stall or an exhausted budget.
+    """
+    if source not in RANKING_SOURCE_PERIODS or period not in RANKING_SOURCE_PERIODS[source]:
         raise HTTPException(422, '该来源不支持人工验证')
-    url = ranking_page_url(body.source, body.period)
+    url = ranking_page_url(source, period)
     if not url:
         raise HTTPException(422, '该来源没有可验证的榜单地址')
     host = urlsplit(url).hostname or ''
     now = time.time()
     request_id = secrets.token_urlsafe(12)
-    record = {'id': request_id, 'operation_id': request_id, 'source': body.source, 'period': body.period,
+    record = {'id': request_id, 'operation_id': request_id, 'source': source, 'period': period,
               'url': url, 'host': host, 'scope': '', 'token': '', 'job_id': '',
               'session_id': '', 'state': 'starting', 'error': '', 'error_code': '',
               'version': '', 'created_at': now, 'started_clock': rankings.clock(),
@@ -860,7 +865,7 @@ def start_ranking_verification(body: RankingVerificationBody):
     # starts cannot open two desktops for the same board.
     with _ranking_verification_lock:
         shared = next((value for value in _ranking_verifications.values()
-                       if value['source'] == body.source and value['period'] == body.period
+                       if value['source'] == source and value['period'] == period
                        and value['state'] not in _RANKING_VERIFICATION_TERMINAL), None)
         if shared is not None:
             return _verification_public(shared)
@@ -892,6 +897,40 @@ def start_ranking_verification(body: RankingVerificationBody):
     return _verification_public(record)
 
 
+@router.post('/api/discovery/rankings/verification', status_code=202,
+             dependencies=[Depends(require_admin)])
+def start_ranking_verification(body: RankingVerificationBody):
+    return _begin_ranking_verification(body.source, body.period)
+
+
+def _auto_verification_payload(public):
+    """Session pointer embedded in a challenge chart for an auto refresh."""
+    return {'auto': True, 'id': public['id'], 'operation_id': public.get('operation_id') or public['id'],
+            'state': public.get('state') or '', 'phase': public.get('phase') or '',
+            'page': public.get('page') or 1, 'session_id': public.get('session_id') or '',
+            'viewable': bool(public.get('viewable')), 'needs_interaction': bool(public.get('needs_interaction')),
+            'started_at': public.get('started_at') or '', 'expires_at': public.get('expires_at') or '',
+            'version': public.get('version') or '', 'import_scope': public.get('import_scope') or '',
+            'terminal_reason': public.get('terminal_reason') or '',
+            'error': public.get('error') or '', 'error_code': public.get('error_code') or ''}
+
+
+def _maybe_auto_verify(chart):
+    """On an explicit refresh challenge, let the patient UC browser try first."""
+    if chart.get('error_code') != 'challenge':
+        return chart
+    available = chart.get('verification')
+    if not isinstance(available, dict) or not available.get('available'):
+        return chart
+    try:
+        public = _begin_ranking_verification(chart['source'], chart['period'])
+    except HTTPException:
+        # Browser unavailable or busy: keep the normal challenge entry so the
+        # operator can still retry from the verification center.
+        return chart
+    return {**chart, 'verification': {**available, **_auto_verification_payload(public)}}
+
+
 @router.get('/api/discovery/rankings/verification/{verification_id}',
             dependencies=[Depends(require_admin)])
 def ranking_verification(verification_id: str):
@@ -920,7 +959,8 @@ def cancel_ranking_verification(verification_id: str):
 
 @router.get('/api/discovery/rankings')
 def ranking(source: str = Query(default='javdb', max_length=200),
-            period: str | None = Query(default=None, max_length=32), refresh: bool = False):
+            period: str | None = Query(default=None, max_length=32), refresh: bool = False,
+            user: dict = Depends(current_user)):
     try:
         chart = rankings.get(source, period, refresh=refresh)
     except RankingSelectionError as exc:
@@ -931,11 +971,16 @@ def ranking(source: str = Query(default='javdb', max_length=200),
             chart = {'source': source, 'period': resolved, 'source_url': rankings.chart_url(source, resolved),
                      'error': str(exc), 'error_code': 'challenge', 'stale': False, 'fetched_at': None,
                      'failed_at': utc_time(time.time()), 'items': [], 'is_complete': False}
-            return _attach_verification(chart)
+            chart = _attach_verification(chart)
+            if refresh and user.get('role') == 'admin':
+                chart = _maybe_auto_verify(chart)
+            return chart
         raise HTTPException(502, str(exc)) from exc
     _supersede_verifications(chart.get('source', ''), chart.get('period', ''), chart)
     owned = inventory()
     chart = _attach_verification(chart)
+    if refresh and user.get('role') == 'admin':
+        chart = _maybe_auto_verify(chart)
     return {**chart, 'items': [owned.mark(item) for item in chart['items']]}
 
 
