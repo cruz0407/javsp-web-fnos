@@ -3,11 +3,10 @@
 // incremental decision state machine (plan §7.2/§7.3/§10/§21).
 //
 // Parity notes (mirrored from Python javsp_web):
-//   - Python task statuses are "queued" (not "pending"). The frozen contracts
-//     package names TaskPending = "pending"; this package keeps "queued" for
-//     DB compatibility and accepts both "queued"/"pending" during recovery.
+//   - Task statuses use the frozen contracts constants; both contracts.TaskQueued
+//     and contracts.TaskPending are "queued" to match Python tasks.db.
 //   - Task payloads are JSON maps so unknown fields from older task records are
-//     preserved byte-for-byte across Go writes.
+//     preserved across Go writes.
 package tasks
 
 import (
@@ -21,16 +20,18 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"javsp-go/internal/contracts"
 )
 
-// Task states. Python uses "queued"; see package comment.
+// Task states alias the frozen contracts constants (Python uses "queued").
 const (
-	TaskQueued    = "queued"
-	TaskPending   = "pending"
-	TaskRunning   = "running"
-	TaskSucceeded = "succeeded"
-	TaskFailed    = "failed"
-	TaskCancelled = "cancelled"
+	TaskQueued    = string(contracts.TaskQueued)
+	TaskPending   = string(contracts.TaskPending)
+	TaskRunning   = string(contracts.TaskRunning)
+	TaskSucceeded = string(contracts.TaskSucceeded)
+	TaskFailed    = string(contracts.TaskFailed)
+	TaskCancelled = string(contracts.TaskCancelled)
 )
 
 // Constants frozen from Python tasks.py / plan §7.
@@ -358,27 +359,6 @@ func normCase(path string) string {
 		return strings.ToLower(strings.ReplaceAll(path, "/", "\\"))
 	}
 	return path
-}
-
-// DumpJSON encodes compact JSON with UTF-8 preserved (ensure_ascii=False,
-// separators=(',',':')).
-func DumpJSON(value any) (string, error) {
-	var sb strings.Builder
-	enc := json.NewEncoder(&sb)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(value); err != nil {
-		return "", err
-	}
-	return strings.TrimSuffix(sb.String(), "\n"), nil
-}
-
-// MustBytes encodes compact JSON bytes.
-func DumpBytes(value any) ([]byte, error) {
-	s, err := DumpJSON(value)
-	if err != nil {
-		return nil, err
-	}
-	return []byte(s), nil
 }
 
 // DeepCopyMap clones a generic map through JSON-like recursion.

@@ -328,7 +328,7 @@ func (m *Manager) Cancel(ctx context.Context, taskID string) (bool, error) {
 		return false, nil
 	}
 	status := task.Status()
-	if status != TaskQueued && status != TaskPending && status != TaskRunning {
+	if status != TaskQueued && status != TaskRunning {
 		return false, nil
 	}
 	m.cancelled[taskID] = true
@@ -895,7 +895,7 @@ func (m *Manager) RecoverInterruptedTasks(ctx context.Context) (int, error) {
 		status := task.Status()
 		imageRetry := task.Bool("image_retry_running")
 		googleRunning := task.Bool("google_cover_search_running")
-		if status != TaskQueued && status != TaskPending && status != TaskRunning && !imageRetry && !googleRunning {
+		if status != TaskQueued && status != TaskRunning && !imageRetry && !googleRunning {
 			continue
 		}
 		// m.cond.L is &m.mu; the whole recovery pass holds it.
@@ -909,7 +909,7 @@ func (m *Manager) RecoverInterruptedTasks(ctx context.Context) (int, error) {
 			logs = append(logs, "服务重启，图片下载已中止，可重新下载")
 			changed++
 		}
-		if status == TaskQueued || status == TaskPending || status == TaskRunning {
+		if status == TaskQueued || status == TaskRunning {
 			wasRunning := status == TaskRunning
 			recoveryKey := storeKey + "\x00" + taskID
 			if taskID != "" {
