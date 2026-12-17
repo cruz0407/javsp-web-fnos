@@ -2,6 +2,7 @@ package imaging
 
 import (
 	"image"
+	"image/color"
 	"math"
 )
 
@@ -118,17 +119,55 @@ func pillowClamp8(v int64) uint8 {
 func pillowResampleH(src []uint8, sw, sh, dw, bands int) []uint8 {
 	taps := pillowCoeffs(sw, dw)
 	dst := make([]uint8, dw*sh*bands)
-	for y := 0; y < sh; y++ {
-		row := src[y*sw*bands : (y+1)*sw*bands]
-		outRow := dst[y*dw*bands : (y+1)*dw*bands]
-		for xx := 0; xx < dw; xx++ {
-			tap := taps[xx]
-			for b := 0; b < bands; b++ {
-				acc := pillowPrecHalf
-				for i, c := range tap.coef {
-					acc += c * int64(row[(tap.start+i)*bands+b])
+	switch bands {
+	case 3:
+		for y := 0; y < sh; y++ {
+			row := src[y*sw*3 : (y+1)*sw*3]
+			outRow := dst[y*dw*3 : (y+1)*dw*3]
+			for xx := 0; xx < dw; xx++ {
+				tap := taps[xx]
+				acc0, acc1, acc2 := pillowPrecHalf, pillowPrecHalf, pillowPrecHalf
+				idx := tap.start * 3
+				for _, c := range tap.coef {
+					acc0 += c * int64(row[idx])
+					acc1 += c * int64(row[idx+1])
+					acc2 += c * int64(row[idx+2])
+					idx += 3
 				}
-				outRow[xx*bands+b] = pillowClamp8(acc >> pillowPrecBits)
+				o := xx * 3
+				outRow[o] = pillowClamp8(acc0 >> pillowPrecBits)
+				outRow[o+1] = pillowClamp8(acc1 >> pillowPrecBits)
+				outRow[o+2] = pillowClamp8(acc2 >> pillowPrecBits)
+			}
+		}
+	case 1:
+		for y := 0; y < sh; y++ {
+			row := src[y*sw : (y+1)*sw]
+			outRow := dst[y*dw : (y+1)*dw]
+			for xx := 0; xx < dw; xx++ {
+				tap := taps[xx]
+				acc := int64(pillowPrecHalf)
+				idx := tap.start
+				for _, c := range tap.coef {
+					acc += c * int64(row[idx])
+					idx++
+				}
+				outRow[xx] = pillowClamp8(acc >> pillowPrecBits)
+			}
+		}
+	default:
+		for y := 0; y < sh; y++ {
+			row := src[y*sw*bands : (y+1)*sw*bands]
+			outRow := dst[y*dw*bands : (y+1)*dw*bands]
+			for xx := 0; xx < dw; xx++ {
+				tap := taps[xx]
+				for b := 0; b < bands; b++ {
+					acc := int64(pillowPrecHalf)
+					for i, c := range tap.coef {
+						acc += c * int64(row[(tap.start+i)*bands+b])
+					}
+					outRow[xx*bands+b] = pillowClamp8(acc >> pillowPrecBits)
+				}
 			}
 		}
 	}
@@ -139,16 +178,51 @@ func pillowResampleH(src []uint8, sw, sh, dw, bands int) []uint8 {
 func pillowResampleV(src []uint8, sw, sh, dh, bands int) []uint8 {
 	taps := pillowCoeffs(sh, dh)
 	dst := make([]uint8, sw*dh*bands)
-	for yy := 0; yy < dh; yy++ {
-		tap := taps[yy]
-		outRow := dst[yy*sw*bands : (yy+1)*sw*bands]
-		for x := 0; x < sw; x++ {
-			for b := 0; b < bands; b++ {
-				acc := pillowPrecHalf
+	switch bands {
+	case 3:
+		for yy := 0; yy < dh; yy++ {
+			tap := taps[yy]
+			outRow := dst[yy*sw*3 : (yy+1)*sw*3]
+			for x := 0; x < sw; x++ {
+				acc0, acc1, acc2 := pillowPrecHalf, pillowPrecHalf, pillowPrecHalf
+				base := tap.start*sw*3 + x*3
 				for i, c := range tap.coef {
-					acc += c * int64(src[((tap.start+i)*sw+x)*bands+b])
+					idx := base + i*sw*3
+					acc0 += c * int64(src[idx])
+					acc1 += c * int64(src[idx+1])
+					acc2 += c * int64(src[idx+2])
 				}
-				outRow[x*bands+b] = pillowClamp8(acc >> pillowPrecBits)
+				o := x * 3
+				outRow[o] = pillowClamp8(acc0 >> pillowPrecBits)
+				outRow[o+1] = pillowClamp8(acc1 >> pillowPrecBits)
+				outRow[o+2] = pillowClamp8(acc2 >> pillowPrecBits)
+			}
+		}
+	case 1:
+		for yy := 0; yy < dh; yy++ {
+			tap := taps[yy]
+			outRow := dst[yy*sw : (yy+1)*sw]
+			for x := 0; x < sw; x++ {
+				acc := int64(pillowPrecHalf)
+				base := tap.start*sw + x
+				for i, c := range tap.coef {
+					acc += c * int64(src[base+i*sw])
+				}
+				outRow[x] = pillowClamp8(acc >> pillowPrecBits)
+			}
+		}
+	default:
+		for yy := 0; yy < dh; yy++ {
+			tap := taps[yy]
+			outRow := dst[yy*sw*bands : (yy+1)*sw*bands]
+			for x := 0; x < sw; x++ {
+				for b := 0; b < bands; b++ {
+					acc := int64(pillowPrecHalf)
+					for i, c := range tap.coef {
+						acc += c * int64(src[((tap.start+i)*sw+x)*bands+b])
+					}
+					outRow[x*bands+b] = pillowClamp8(acc >> pillowPrecBits)
+				}
 			}
 		}
 	}
@@ -161,10 +235,61 @@ func pillowRGBBytes(src image.Image) ([]uint8, int, int) {
 	if src == nil {
 		return nil, 0, 0
 	}
-	rgb := ToRGB(src)
-	b := rgb.Bounds()
+	b := src.Bounds()
 	w, h := b.Dx(), b.Dy()
 	out := make([]uint8, 0, w*h*3)
+	switch img := src.(type) {
+	case *image.NRGBA:
+		for y := 0; y < h; y++ {
+			off := (b.Min.Y+y-img.Rect.Min.Y)*img.Stride + (b.Min.X-img.Rect.Min.X)*4
+			row := img.Pix[off : off+w*4]
+			for x := 0; x < w; x++ {
+				p := row[x*4:]
+				out = append(out, p[0], p[1], p[2])
+			}
+		}
+		return out, w, h
+	case *image.RGBA:
+		for y := 0; y < h; y++ {
+			off := (b.Min.Y+y-img.Rect.Min.Y)*img.Stride + (b.Min.X-img.Rect.Min.X)*4
+			row := img.Pix[off : off+w*4]
+			for x := 0; x < w; x++ {
+				p := row[x*4:]
+				a := uint32(p[3])
+				if a == 255 {
+					out = append(out, p[0], p[1], p[2])
+				} else if a == 0 {
+					out = append(out, 0, 0, 0)
+				} else {
+					out = append(out,
+						uint8(((uint32(p[0])*0xffff)/a)>>8),
+						uint8(((uint32(p[1])*0xffff)/a)>>8),
+						uint8(((uint32(p[2])*0xffff)/a)>>8))
+				}
+			}
+		}
+		return out, w, h
+	case *image.YCbCr:
+		for y := 0; y < h; y++ {
+			sy := b.Min.Y + y
+			for x := 0; x < w; x++ {
+				sx := b.Min.X + x
+				r, g, bl := color.YCbCrToRGB(img.Y[img.YOffset(sx, sy)], img.Cb[img.COffset(sx, sy)], img.Cr[img.COffset(sx, sy)])
+				out = append(out, r, g, bl)
+			}
+		}
+		return out, w, h
+	case *image.Gray:
+		for y := 0; y < h; y++ {
+			off := (b.Min.Y+y-img.Rect.Min.Y)*img.Stride + (b.Min.X - img.Rect.Min.X)
+			row := img.Pix[off : off+w]
+			for x := 0; x < w; x++ {
+				out = append(out, row[x], row[x], row[x])
+			}
+		}
+		return out, w, h
+	}
+	rgb := ToRGB(src)
 	for y := 0; y < h; y++ {
 		row := rgb.Pix[y*rgb.Stride : y*rgb.Stride+w*4]
 		for x := 0; x < w; x++ {

@@ -68,6 +68,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -95,6 +96,11 @@ COLD_FACTOR = 1.5
 # (library became empty, so detail and the artwork routes answered 404).
 P14_ARTWORK_ENDPOINTS = (("stills", "/fanart/0"), ("backdrop", "/backdrop"),
                          ("cover", "/cover/0"), ("preview", "/preview"))
+# 189·P15: a cold GO process must serve a derivative that the Python stack
+# wrote into data/thumbnails/<cache_key>.jpg(+.revision) in milliseconds, and
+# Python must read a derivative GO wrote (mutual cache recognition).
+CROSS_CACHE_BUDGET_MS = 50.0
+CROSS_CACHE_VERSION = "p15-cross-v1"
 # The per-file suffixes incremental.Inspector._SIGNATURE_SUFFIXES hashes into a
 # directory signature (video + nfo + image extensions).
 SIGNATURE_SUFFIXES = {
@@ -1075,6 +1081,233 @@ class Gate:
                                  "failures": failures[:10]})
         return passed
 
+    # -- 189·P15 cross-stack derivative cache -------------------------------
+    def _cross_env(self, data_dir: Path, port: int) -> dict:
+        h = self.h
+        values = {key: value for key, value in os.environ.items()
+                  if not key.startswith(("JAVSP_", "PYTHONPATH"))}
+        values.update({
+            "JAVSP_WEB_DATA_DIR": str(data_dir),
+            "JAVSP_WEB_PORT": str(port),
+            "JAVSP_WEB_HOST": "127.0.0.1",
+            "JAVSP_VENDOR_DIR": str(h.repo / "vendor" / "JavSP"),
+            "JAVSP_FNOS_BRIDGE_ENABLED": "0",
+            "JAVSP_FNOS_AUTO_SYNC_AFTER_SCRAPE": "0",
+            "JAVSP_FNOS_RUN_ON_START": "0",
+            "JAVSP_WEB_DOCKER": "0",
+            "PYTHONUTF8": "1",
+        })
+        values.update(h.extra_env)
+        return values
+
+    def _start_cross_server(self, kind: str, data_dir: Path, work: Path, tag: str):
+        h = self.h
+        port = sc.free_port()
+        log_path = work / f"{kind}-{tag}.log"
+        out = log_path.open("wb")
+        env = self._cross_env(data_dir, port)
+        if kind == "go":
+            version = (h.repo / "VERSION").read_text(encoding="utf-8").strip()
+            cmd = [str(h.go_binary), "-data-dir", str(data_dir),
+                   "-web-dir", str(h.repo / "javsp_web" / "web"),
+                   "-vendor-dir", str(h.repo / "vendor" / "JavSP"),
+                   "-novnc-dir", str(h.root / "novnc"),
+                   "-version", version, "-no-scheduler", "-no-task-workers"]
+        else:
+            cmd = [h.python, "-m", "uvicorn", "javsp_web.server:app",
+                   "--host", "127.0.0.1", "--port", str(port)]
+        proc = subprocess.Popen(cmd, cwd=h.repo, env=env, stdout=out, stderr=subprocess.STDOUT)
+        client = sc.Client(port)
+        deadline = time.monotonic() + 90
+        last = ""
+        try:
+            while time.monotonic() < deadline and proc.poll() is None:
+                try:
+                    response = client.request("GET", "/health")
+                    if response.status == 200:
+                        break
+                    last = f"health={response.status} {response.body[:160]!r}"
+                except Exception as error:  # noqa: BLE001 - booting
+                    last = repr(error)
+                time.sleep(0.15)
+            else:
+                raise RuntimeError(f"{kind} cross server did not become healthy: {last}")
+            response = client.login()
+            if response.status != 200:
+                raise RuntimeError(f"{kind} cross login failed: {response.status}")
+            # Stop the background image-index scan before timing the first
+            # artwork hit so CPU contention cannot masquerade as cache work.
+            with contextlib.suppress(Exception):
+                client.request("POST", "/api/image-search/pause", body={"paused": True})
+        except BaseException:
+            self._stop_cross_proc(proc, out)
+            raise
+        return proc, out, client
+
+    @staticmethod
+    def _stop_cross_proc(proc, out):
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=10)
+            if proc.poll() is None:
+                proc.kill()
+                with contextlib.suppress(Exception):
+                    proc.wait(timeout=5)
+        if out is not None:
+            with contextlib.suppress(Exception):
+                out.close()
+
+    @staticmethod
+    def _thumbnail_snapshot(data_dir: Path) -> dict:
+        folder = data_dir / "thumbnails"
+        if not folder.is_dir():
+            return {}
+        return {child.name: (child.stat().st_size, child.stat().st_mtime_ns)
+                for child in folder.iterdir() if child.is_file()}
+
+    def cross_cache_gate(self):
+        """PY writes a derivative, GO reads it (cold, <=50ms), and vice versa."""
+        h = self.h
+        work = h.root / "cross-cache"
+        if work.exists():
+            with contextlib.suppress(OSError):
+                shutil.rmtree(work)
+        work.mkdir(parents=True, exist_ok=True)
+        film = next((entry for entry in self.catalog if entry.get("stills", 0) > 0), None)
+        if film is None:
+            self.report.add("byte", "P15 cross-cache derivative recognition", False,
+                            gating=True, details={"reason": "fixture has no film with stills"})
+            return {"passed": False}
+        film_id = film["id"]
+        version_q = quote(CROSS_CACHE_VERSION, safe="")
+        fanart_path = f"/api/tasks/{film_id}/fanart/0?width=320&v={version_q}"
+        backdrop_path = f"/api/tasks/{film_id}/backdrop?width=768&v={version_q}"
+        cover_path = f"/api/tasks/{film_id}/cover/0?thumbnail=true&v={version_q}"
+        reverse_path = f"/api/tasks/{film_id}/fanart/0?width=480&v={version_q}"
+        py_proc = py_out = go_proc = go_out = py_proc2 = py_out2 = None
+        summary = {"budget_ms": CROSS_CACHE_BUDGET_MS, "film": film["code"]}
+        try:
+            # Phase 1: the Python stack writes its derivative cache.
+            py_data = work / "py-data"
+            shutil.copytree(h.root / "fixture" / "data", py_data)
+            py_proc, py_out, py_client = self._start_cross_server("py", py_data, work, "write")
+            py_responses = {}
+            for name, path in (("fanart", fanart_path), ("backdrop", backdrop_path),
+                               ("cover", cover_path)):
+                response = py_client.request("GET", path)
+                py_responses[name] = response
+            py_files = self._thumbnail_snapshot(py_data)
+            py_generated = (all(response.status == 200 for response in py_responses.values())
+                            and sum(1 for name in py_files if name.endswith(".jpg")) >= 3)
+            self._stop_cross_proc(py_proc, py_out)
+            py_proc = py_out = None
+
+            # Phase 2: copy the PY data dir and start a COLD GO process on it.
+            go_data = work / "go-data"
+            shutil.copytree(py_data, go_data)
+            before = self._thumbnail_snapshot(go_data)
+            go_proc, go_out, go_client = self._start_cross_server("go", go_data, work, "read")
+            # Warm only the server's task-store/library connection with a list
+            # call (no artwork route, no gallery decode); the fanart request
+            # below is still the first touch of the PY-written derivative cache.
+            with contextlib.suppress(Exception):
+                go_client.request("GET", "/api/tasks?limit=1")
+            fanart = py_responses["fanart"]
+            start = time.perf_counter()
+            first = go_client.request("GET", fanart_path)
+            first_ms = (time.perf_counter() - start) * 1000
+            after = self._thumbnail_snapshot(go_data)
+            bytes_ok = first.status == 200 and first.body == fanart.body
+            etag_ok = first.header("etag") == fanart.header("etag")
+            untouched = before == after
+            budget_ok = first_ms <= CROSS_CACHE_BUDGET_MS
+            details = {
+                "endpoint": fanart_path, "status": first.status,
+                "first_hit_ms": round(first_ms, 2), "budget_ms": CROSS_CACHE_BUDGET_MS,
+                "bytes": {"go": len(first.body), "py": len(fanart.body)},
+                "sha256": {"go": sc.sha256_hex(first.body), "py": sc.sha256_hex(fanart.body)},
+                "etag": {"go": first.header("etag"), "py": fanart.header("etag")},
+                "py_derivatives": len(py_files), "go_left_cache_untouched": untouched,
+                "py_generated": py_generated,
+            }
+            passed = (py_generated and bytes_ok and etag_ok and untouched and budget_ok)
+            self.report.add("byte",
+                            f"P15 cross-cache PY->GO first hit <= {CROSS_CACHE_BUDGET_MS:.0f}ms "
+                            "(fanart/0 w320 served from PY derivative)",
+                            passed, gating=True, details=details)
+            # Backdrop width + cover thumbnail also come back byte-identical
+            # from the same PY-written cache (one check each, same cold process).
+            extra_ok = True
+            extra_details = {}
+            for name, path in (("backdrop", backdrop_path), ("cover", cover_path)):
+                response = go_client.request("GET", path)
+                expected = py_responses[name]
+                ok = (response.status == 200 and response.body == expected.body
+                      and response.header("etag") == expected.header("etag"))
+                extra_details[name] = {
+                    "status": response.status,
+                    "bytes": {"go": len(response.body), "py": len(expected.body)},
+                    "etag_equal": response.header("etag") == expected.header("etag"),
+                }
+                extra_ok = extra_ok and ok
+            self.report.add("byte",
+                            "P15 cross-cache PY->GO reads backdrop w768 + cover thumbnail derivatives",
+                            extra_ok, gating=True, details=extra_details)
+
+            # Phase 3: GO writes a derivative the Python stack never saw.
+            go_written = go_client.request("GET", reverse_path)
+            after_write = self._thumbnail_snapshot(go_data)
+            go_wrote = go_written.status == 200 and after_write != after
+            self._stop_cross_proc(go_proc, go_out)
+            go_proc = go_out = None
+
+            py_data2 = work / "py-data-reverse"
+            shutil.copytree(go_data, py_data2)
+            py_proc2, py_out2, py_client2 = self._start_cross_server(
+                "py", py_data2, work, "reverse")
+            reverse = py_client2.request("GET", reverse_path)
+            reverse_ok = (go_wrote and reverse.status == 200
+                          and reverse.body == go_written.body
+                          and reverse.header("etag") == go_written.header("etag"))
+            self.report.add("byte",
+                            "P15 cross-cache GO-written derivative readable by PY "
+                            "(fanart/0 w480 byte-identical, not regenerated)",
+                            reverse_ok, gating=True,
+                            details={
+                                "endpoint": reverse_path,
+                                "go_status": go_written.status, "py_status": reverse.status,
+                                "bytes": {"go": len(go_written.body), "py": len(reverse.body)},
+                                "sha256": {"go": sc.sha256_hex(go_written.body),
+                                           "py": sc.sha256_hex(reverse.body)},
+                                "go_wrote_new_cache": go_wrote,
+                                "etag": {"go": go_written.header("etag"),
+                                         "py": reverse.header("etag")},
+                            })
+            self._stop_cross_proc(py_proc2, py_out2)
+            py_proc2 = py_out2 = None
+            summary.update({
+                "passed": bool(passed and extra_ok and reverse_ok),
+                "first_hit_ms": round(first_ms, 2),
+                "py_derivatives": len(py_files),
+                "go_left_cache_untouched": untouched,
+                "bytes_ok": bytes_ok,
+                "etag_ok": etag_ok,
+                "extra_ok": extra_ok,
+                "reverse_ok": reverse_ok,
+                "go_wrote_new_cache": go_wrote,
+            })
+        except BaseException as error:  # noqa: BLE001 - record as a gating failure
+            summary.update({"passed": False, "error": repr(error)})
+            self.report.add("byte", "P15 cross-cache derivative recognition", False,
+                            gating=True, details={"reason": repr(error)})
+        finally:
+            for proc, out in ((py_proc, py_out), (go_proc, go_out),
+                              (py_proc2, py_out2)):
+                self._stop_cross_proc(proc, out)
+        self.cross_summary = summary
+        return summary
+
     def timing_gates(self):
         summary = {}
         for endpoint in ENDPOINTS:
@@ -1220,6 +1453,8 @@ def main(argv=None) -> int:
             gate.mixed_concurrency()
         gate_summary = gate.timing_gates()
         harness.stop()
+        cross_summary = gate.cross_cache_gate()
+        gate_summary["cross_cache"] = cross_summary
     except BaseException as error:  # noqa: BLE001
         report.note(f"gate aborted: {error!r}")
         if harness is not None:
@@ -1247,6 +1482,7 @@ def main(argv=None) -> int:
         "films": len(catalog),
         "skip_timing": args.skip_timing,
         "timing": gate_summary,
+        "cross_cache": getattr(gate, "cross_summary", None) if gate else None,
         "parity_failures": gate.parity_failures if gate else [],
         "notes": report.notes,
         "summary": report.summary(),
@@ -1265,7 +1501,8 @@ def main(argv=None) -> int:
         except (ValueError, TypeError) as error:
             print(f"timing summary render failed: {error!r}", file=sys.stderr)
     if not (args.work_dir or keep):
-        shutil.rmtree(root, ignore_errors=True)
+        with contextlib.suppress(OSError):
+            shutil.rmtree(root)
     else:
         print(f"Workspace kept: {root}", file=sys.stderr)
     return report.exit_code()

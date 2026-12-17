@@ -351,8 +351,10 @@ func splitPathParts(rel string) []string {
 	return strings.FieldsFunc(filepath.ToSlash(rel), func(r rune) bool { return r == '/' })
 }
 
-// fanartPaths mirrors tasks._fanart_paths.
-func (s *Service) fanartPaths(inputPath string, output map[string]any, includePlaceholders bool) []string {
+// fanartCandidates collects the ordered extrafanart candidate list that
+// tasks._fanart_paths filters: one stat per gallery file, sorted by the
+// case-folded base name then full path.
+func (s *Service) fanartGalleryCandidates(inputPath string, output map[string]any) []galleryCandidate {
 	target := inputPath
 	rootValue := trimmed(output["save_dir"])
 	var root string
@@ -423,6 +425,12 @@ func (s *Service) fanartPaths(inputPath string, output map[string]any, includePl
 		}
 		return candidates[i].path < candidates[j].path
 	})
+	return candidates
+}
+
+// fanartPaths mirrors tasks._fanart_paths.
+func (s *Service) fanartPaths(inputPath string, output map[string]any, includePlaceholders bool) []string {
+	candidates := s.fanartGalleryCandidates(inputPath, output)
 	if includePlaceholders {
 		out := make([]string, 0, len(candidates))
 		for _, candidate := range candidates {
@@ -433,6 +441,53 @@ func (s *Service) fanartPaths(inputPath string, output map[string]any, includePl
 	// Placeholder filter + dedup, answered from the stat-vector-keyed gallery
 	// cache; a warm revalidation never re-enters the decode/signature path.
 	return decideGallery("fanart", candidates)
+}
+
+// fanartPathZero returns tasks._fanart_paths(input, output)[0] without
+// decoding every still in the gallery (189·P15).
+//
+// The first non-placeholder candidate is always still index 0: StillDuplicates
+// starts empty, so its first add can never be rejected as a duplicate. Python's
+// is_placeholder only samples pixels when the raw aspect is within 0.015 of
+// 90/122 (the DMM NOW PRINTING shape), and validate_image failures are treated
+// as "not a placeholder"; checking the image header aspect plus readability
+// therefore yields the exact same first still while skipping the pure-Go
+// decode + 32x32 LANCZOS signature of every other file. A cold GO process
+// serving a PY-written derivative cache hit (the NAS 4.35s fanart/0 first hit)
+// pays one readdir + one header/read instead of decoding the whole gallery.
+func (s *Service) fanartPathZero(inputPath string, output map[string]any) string {
+	for _, candidate := range s.fanartGalleryCandidates(inputPath, output) {
+		if !candidate.ok {
+			continue
+		}
+		if cached, hit := placeholderCache.get(candidate.key); hit {
+			if cached.(bool) {
+				continue
+			}
+			if signatureCache.has(candidate.key) {
+				return candidate.path
+			}
+			f, err := os.Open(candidate.key.path)
+			if err != nil {
+				continue
+			}
+			_ = f.Close()
+			return candidate.path
+		}
+		content, err := os.ReadFile(candidate.key.path)
+		if err != nil {
+			// Python: is_placeholder catches OSError -> False, then
+			// StillDuplicates.add raises OSError and tasks._unique_stills skips it.
+			continue
+		}
+		placeholder := placeholderFromContent(content)
+		placeholderCache.put(candidate.key, placeholder)
+		if placeholder {
+			continue
+		}
+		return candidate.path
+	}
+	return ""
 }
 
 // uniqueStills mirrors tasks._unique_stills using StillDuplicates.
@@ -621,6 +676,12 @@ func (s *Service) getFanartPath(ctx context.Context, taskID string, index int) (
 			legacy = record
 		}
 		output = mapValue(legacyProgress(legacy), "output")
+	}
+	if index == 0 {
+		if path := s.fanartPathZero(taskInputDirectory(task), output); path != "" {
+			return path, nil
+		}
+		return "", nil
 	}
 	paths := s.fanartPaths(taskInputDirectory(task), output, false)
 	if index < len(paths) {

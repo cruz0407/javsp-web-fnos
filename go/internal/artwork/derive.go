@@ -48,7 +48,7 @@ func (s *Service) imageResponseInfo(w http.ResponseWriter, r *http.Request, sour
 		return errUnsupportedWidth
 	}
 	spec := imaging.DerivativeSpec(thumbnail, width)
-	version := strings.TrimSpace(queryString(r, "v"))
+	version := queryString(r, "v")
 	revision, etag := imaging.Revision(resolved, info.ModTime().UnixNano(), info.Size(), spec, version)
 	headers := map[string]string{
 		"Cache-Control": "private, no-cache",
