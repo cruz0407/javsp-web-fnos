@@ -2,7 +2,7 @@ name: Docker (fnos bridge)
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -20,7 +20,96 @@ permissions:
   packages: write
 
 jobs:
+  go:
+    name: Go tests (cgo libwebp)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: go
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: true
+          cache-dependency-path: go/go.sum
+
+      - name: Install libwebp-dev (1.6.0 or recorded distro default)
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          dev_pkg=libwebp-dev
+          if apt-cache madison "$dev_pkg" | grep -q '1\.6\.0'; then
+            version=$(apt-cache madison "$dev_pkg" |
+              awk '/1\.6\.0/{print $3; exit}')
+            sudo apt-get install -y --no-install-recommends \
+              "libwebp-dev=$version" pkg-config
+          else
+            echo '::notice::libwebp-dev 1.6.0 unavailable; using distro default'
+            sudo apt-get install -y --no-install-recommends \
+              libwebp-dev pkg-config
+          fi
+          {
+            echo '### Go stage: libwebp version'
+            echo
+            echo "pkg-config libwebp: $(pkg-config --modversion libwebp)"
+            dpkg-query -W -f='- ${Package} ${Version}\n' \
+              libwebp-dev libwebp7 libwebp7t64 2>/dev/null || true
+            echo
+            echo 'Golden source: Pillow 12.3.0 / libwebp 1.6.0'
+            echo 'A different distro libwebp is recorded here.'
+            echo 'TestWebPGoldenDigest reports any digest drift.'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: go vet (CGO_ENABLED=1)
+        env:
+          CGO_ENABLED: '1'
+        run: go vet ./...
+
+      - name: go test ./... (CGO_ENABLED=1; runs TestWebPGoldenDigest)
+        env:
+          CGO_ENABLED: '1'
+        run: go test -count=1 ./...
+
+      - name: Record WebP golden digest output
+        if: always()
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          set +e
+          golden_log="$RUNNER_TEMP/webp-golden.log"
+          go test -count=1 -run TestWebPGoldenDigest -v \
+            ./internal/imaging 2>&1 | tee "$golden_log"
+          status=${PIPESTATUS[0]}
+          set -e
+          webp_version=$(pkg-config --modversion libwebp)
+          {
+            echo '### WebP golden digest (libwebp byte parity)'
+            echo
+            echo "exit status ${status} (libwebp ${webp_version})"
+            echo '```'
+            tail -100 "$RUNNER_TEMP/webp-golden.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      - name: GOOS=linux build (CGO_ENABLED=1)
+        env:
+          CGO_ENABLED: '1'
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          go build -trimpath -o "$RUNNER_TEMP/javsp-go-linux-amd64" .
+          ls -lh "$RUNNER_TEMP/javsp-go-linux-amd64"
+          file "$RUNNER_TEMP/javsp-go-linux-amd64" || true
+
   build:
+    # dev pushes run the Go stage only; main/tags/manual keep the full Python
+    # acceptance and image build/publish path unchanged.
+    if: >-
+      github.ref != 'refs/heads/dev' ||
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     env:
       IMAGE: javsp-web-fnos:verify
