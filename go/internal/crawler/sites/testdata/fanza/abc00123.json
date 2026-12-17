@@ -1,0 +1,41 @@
+{
+  "dvdid": null,
+  "cid": "abc00123",
+  "url": "https://video.dmm.co.jp/av/content/?id=abc00123",
+  "plot": "テスト説明文",
+  "cover": "https://pics.dmm.co.jp/digital/video/abc00123/abc00123ps.jpg",
+  "big_cover": "https://pics.dmm.co.jp/digital/video/abc00123/abc00123pl.jpg",
+  "genre": [
+    "ジャンル1",
+    "ジャンル2"
+  ],
+  "genre_id": [
+    "100",
+    "300"
+  ],
+  "genre_norm": null,
+  "score": null,
+  "title": "テスト作品 タイトル",
+  "ori_title": null,
+  "magnet": null,
+  "serial": "シリーズA",
+  "actress": [
+    "女優A",
+    "女優B"
+  ],
+  "actress_pics": null,
+  "director": "監督A",
+  "duration": "62",
+  "producer": "メーカーA",
+  "publisher": "レーベルA",
+  "uncensored": false,
+  "publish_date": "2021-01-03",
+  "preview_pics": [
+    "https://awsimgsrc.dmm.co.jp/pics_dig/digital/video/abc00123/abc00123jp-1.jpg?w=800",
+    "https://awsimgsrc.dmm.co.jp/pics_dig/digital/video/abc00123/abc00123jp-1.jpg",
+    "https://awsimgsrc.dmm.co.jp/pics_dig/digital/video/abc00123/abc00123jp-2.jpg",
+    "https://example.com/sample.jpg"
+  ],
+  "preview_pic_groups": null,
+  "preview_video": null
+}
