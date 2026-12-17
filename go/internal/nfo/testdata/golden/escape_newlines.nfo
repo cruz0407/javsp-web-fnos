@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<movie>
+  <title>Newlines</title>
+  <plot>line1
+line2&#13;
+line3&#13;last	end</plot>
+  <originalplot>ori
+line&#13;
+x</originalplot>
+  <mpaa>NC-17</mpaa>
+  <uniqueid type="num" default="true">NL-013</uniqueid>
+  <genre></genre>
+  <genre>无码</genre>
+  <tag></tag>
+  <tag>无码</tag>
+  <country>日本</country>
+</movie>

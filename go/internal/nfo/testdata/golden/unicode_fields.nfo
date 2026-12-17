@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<movie>
+  <title>日本語タイトル 中文标题 😀</title>
+  <plot>プロット 🎬</plot>
+  <mpaa>NC-17</mpaa>
+  <uniqueid type="num" default="true">UNI-015</uniqueid>
+  <genre>日本語ジャンル</genre>
+  <genre>日本語ジャンル,中文分类</genre>
+  <genre>中文分类</genre>
+  <genre>无码</genre>
+  <tag>日本語ジャンル,中文分类</tag>
+  <tag>无码</tag>
+  <country>日本</country>
+  <set>
+    <name>シリーズ</name>
+  </set>
+  <actor>
+    <name>女優名</name>
+  </actor>
+</movie>

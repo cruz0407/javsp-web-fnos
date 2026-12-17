@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<movie>
+  <title>Custom Templates</title>
+  <rating>6.00</rating>
+  <mpaa>NC-17</mpaa>
+  <uniqueid type="num" default="true">CT-017</uniqueid>
+  <genre>CT-017</genre>
+  <genre>Base G</genre>
+  <genre>2021</genre>
+  <genre>Maker M</genre>
+  <genre>CT</genre>
+  <tag>2021-03-04</tag>
+  <tag>6.00</tag>
+  <tag>无码</tag>
+  <tag>A1,A2</tag>
+  <country>日本</country>
+  <premiered>2021-03-04</premiered>
+  <studio>Maker M</studio>
+  <actor>
+    <name>A1</name>
+  </actor>
+  <actor>
+    <name>A2</name>
+  </actor>
+</movie>

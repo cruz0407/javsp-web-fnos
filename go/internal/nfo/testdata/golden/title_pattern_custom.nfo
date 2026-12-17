@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<movie>
+  <title>Pattern Title</title>
+  <mpaa>NC-17</mpaa>
+  <uniqueid type="num" default="true">TP-027</uniqueid>
+  <genre></genre>
+  <genre>无码</genre>
+  <tag></tag>
+  <tag>无码</tag>
+  <country>日本</country>
+  <studio>Studio Z</studio>
+</movie>

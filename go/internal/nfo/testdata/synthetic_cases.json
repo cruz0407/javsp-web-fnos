@@ -1,0 +1,234 @@
+[
+  {
+    "id": "minimal_dvdid",
+    "info": {"dvdid": "ABC-001"},
+    "nfo_title": "ABC-001 Minimal Title"
+  },
+  {
+    "id": "minimal_cid",
+    "info": {"cid": "abc00123"},
+    "nfo_title": "abc00123 Minimal Title"
+  },
+  {
+    "id": "full_fields",
+    "info": {
+      "dvdid": "TEST-001", "cid": "test00001",
+      "url": "https://example.invalid/movie/TEST-001",
+      "plot": "Plot line one.",
+      "cover": "https://example.invalid/cover.jpg",
+      "big_cover": "https://example.invalid/big_cover.jpg",
+      "genre": ["Genre A", "Genre B"],
+      "genre_id": ["g1", "g2"],
+      "genre_norm": ["Norm A", "Norm B"],
+      "score": "8.50",
+      "title": "Processed Title",
+      "ori_title": "Original Title",
+      "serial": "Series S",
+      "actress": ["Actress A", "Actress B", "Actress C"],
+      "actress_pics": {"Actress A": "https://example.invalid/a.jpg", "Actress C": "https://example.invalid/c.jpg"},
+      "director": "Director D",
+      "duration": "120",
+      "producer": "Producer P",
+      "publisher": "Publisher L",
+      "uncensored": true,
+      "publish_date": "2020-01-02",
+      "preview_pics": ["https://example.invalid/p1.jpg"],
+      "preview_video": "https://example.invalid/trailer.mp4"
+    },
+    "nfo_title": null,
+    "ori_plot": "Original plot text."
+  },
+  {
+    "id": "genre_fallback",
+    "info": {"dvdid": "FB-002", "title": "Fallback Title", "genre_norm": null, "genre": ["Fallback G1", "Fallback G2"]},
+    "nfo_title": null
+  },
+  {
+    "id": "genre_norm_empty_list",
+    "info": {"dvdid": "FB-003", "title": "Norm Empty", "genre_norm": [], "genre": ["From Genre"]},
+    "nfo_title": null
+  },
+  {
+    "id": "genre_both_empty",
+    "info": {"dvdid": "EG-004", "title": "Empty Genre", "genre": null, "genre_norm": null},
+    "nfo_title": null
+  },
+  {
+    "id": "genre_dedup",
+    "info": {"dvdid": "DD-005", "title": "Dedup", "genre": ["Dup", "Dup", "Unique"]},
+    "nfo_title": null
+  },
+  {
+    "id": "genre_norm_empty_item",
+    "info": {"dvdid": "EI-006", "title": "Empty Item", "genre_norm": ["", "Keep"]},
+    "nfo_title": null
+  },
+  {
+    "id": "uncensored_true",
+    "info": {"dvdid": "UC-007", "title": "U True", "uncensored": true},
+    "nfo_title": null
+  },
+  {
+    "id": "uncensored_false",
+    "info": {"dvdid": "UC-008", "title": "U False", "uncensored": false},
+    "nfo_title": null
+  },
+  {
+    "id": "uncensored_null",
+    "info": {"dvdid": "UC-009", "title": "U Null", "uncensored": null},
+    "nfo_title": null
+  },
+  {
+    "id": "score_zero_duration_zero",
+    "info": {"dvdid": "ZZ-010", "title": "Zero Strings", "score": "0", "duration": "0"},
+    "nfo_title": null
+  },
+  {
+    "id": "empty_strings",
+    "info": {
+      "dvdid": "ES-011", "title": "", "plot": "", "ori_title": "", "score": "",
+      "duration": "", "serial": "", "director": "", "producer": "", "publisher": "",
+      "publish_date": "", "preview_video": ""
+    },
+    "nfo_title": "ES-011 Explicit"
+  },
+  {
+    "id": "escape_text",
+    "info": {
+      "dvdid": "ESC-012",
+      "title": "A&B<C>D\"E'F",
+      "plot": "p1 & p2 < p3 > p4 \"q\" 'r'",
+      "serial": "S&<>\"",
+      "director": "D&<>",
+      "producer": "P\"Q",
+      "genre": ["G&<>\"'"],
+      "actress": ["N&<>"]
+    },
+    "nfo_title": null
+  },
+  {
+    "id": "escape_newlines",
+    "info": {"dvdid": "NL-013", "title": "Newlines", "plot": "line1\nline2\r\nline3\rlast\tend"},
+    "nfo_title": null,
+    "ori_plot": "ori\nline\r\nx"
+  },
+  {
+    "id": "attr_specials",
+    "info": {
+      "dvdid": "AT\"TR-014", "cid": "cid&<>\"x",
+      "title": "Attr Specials",
+      "preview_video": "https://example.invalid/v.mp4?a=1&b=2\"q",
+      "actress": ["Attr Actress"],
+      "actress_pics": {"Attr Actress": "https://example.invalid/p.jpg?x=1&y=2\"z"}
+    },
+    "nfo_title": null
+  },
+  {
+    "id": "unicode_fields",
+    "info": {
+      "dvdid": "UNI-015",
+      "title": "日本語タイトル 中文标题 😀",
+      "plot": "プロット 🎬",
+      "genre": ["日本語ジャンル", "中文分类"],
+      "actress": ["女優名"],
+      "serial": "シリーズ"
+    },
+    "nfo_title": null
+  },
+  {
+    "id": "custom_fields_empty",
+    "info": {"dvdid": "CF-016", "title": "Custom Empty", "genre": ["Only G"]},
+    "nfo_title": null,
+    "config": {"summarizer": {"nfo": {"custom_genres_fields": [], "custom_tags_fields": []}}}
+  },
+  {
+    "id": "custom_fields_templates",
+    "info": {
+      "dvdid": "CT-017", "title": "Custom Templates", "genre": ["Base G"],
+      "producer": "Maker M", "publish_date": "2021-03-04", "score": "6.00",
+      "actress": ["A1", "A2"]
+    },
+    "nfo_title": null,
+    "config": {"summarizer": {"nfo": {
+      "custom_genres_fields": ["{producer}", "{year}", "{label}", "{num}"],
+      "custom_tags_fields": ["{actress}", "{date}", "{score}", "{censor}"]
+    }}}
+  },
+  {
+    "id": "custom_field_missing_key",
+    "info": {"dvdid": "MK-018", "title": "Missing Key"},
+    "nfo_title": null,
+    "config": {"summarizer": {"nfo": {"custom_genres_fields": ["{nonexistent}"]}}},
+    "expect_error": "KeyError"
+  },
+  {
+    "id": "invalid_control_nul",
+    "info": {"dvdid": "IC-019", "title": "Control NUL", "plot": "a\u0000b"},
+    "nfo_title": null,
+    "expect_error": "ValueError"
+  },
+  {
+    "id": "invalid_control_vt",
+    "info": {"dvdid": "IC-020", "title": "a\u000bb"},
+    "nfo_title": "",
+    "expect_error": "ValueError"
+  },
+  {
+    "id": "title_none_no_nfo_title",
+    "info": {"dvdid": "TN-021"},
+    "nfo_title": "",
+    "expect_error": "TypeError"
+  },
+  {
+    "id": "actress_pics_partial_empty_url",
+    "info": {
+      "dvdid": "AP-022", "title": "Pics Partial",
+      "actress": ["P1", "P2"],
+      "actress_pics": {"P1": "", "P2": "https://example.invalid/p2.jpg"}
+    },
+    "nfo_title": null
+  },
+  {
+    "id": "actress_empty_list",
+    "info": {"dvdid": "AE-023", "title": "No Actress", "actress": []},
+    "nfo_title": null
+  },
+  {
+    "id": "ori_plot_only",
+    "info": {"dvdid": "OP-024", "title": "Ori Plot Only", "plot": null},
+    "nfo_title": null,
+    "ori_plot": "Only original plot."
+  },
+  {
+    "id": "whitespace_title",
+    "info": {"dvdid": "WS-025", "title": "  "},
+    "nfo_title": ""
+  },
+  {
+    "id": "long_multiline_plot",
+    "info": {"dvdid": "LM-026", "title": "Multiline", "plot": "  first\nsecond\n\nthird  \n"},
+    "nfo_title": null
+  },
+  {
+    "id": "title_pattern_custom",
+    "info": {"dvdid": "TP-027", "title": "Pattern Title", "producer": "Studio Z"},
+    "nfo_title": null,
+    "config": {"summarizer": {"nfo": {"title_pattern": "{num} [{producer}] {title}"}}}
+  },
+  {
+    "id": "custom_genre_join_dedup",
+    "info": {"dvdid": "CJ-028", "title": "Join Dedup", "genre": ["A,B", "A", "B"]},
+    "nfo_title": null
+  },
+  {
+    "id": "invalid_noncharacter",
+    "info": {"dvdid": "NC-029", "title": "Noncharacter", "plot": "a\ufffeb"},
+    "nfo_title": null,
+    "expect_error": "ValueError"
+  },
+  {
+    "id": "genre_with_newline",
+    "info": {"dvdid": "GN-030", "title": "Genre Newline", "genre": ["G\nH"]},
+    "nfo_title": null
+  }
+]

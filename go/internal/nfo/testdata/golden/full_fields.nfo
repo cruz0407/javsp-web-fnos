@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<movie>
+  <title>Processed Title</title>
+  <originaltitle>Original Title</originaltitle>
+  <rating>8.50</rating>
+  <plot>Plot line one.</plot>
+  <originalplot>Original plot text.</originalplot>
+  <runtime>120</runtime>
+  <mpaa>NC-17</mpaa>
+  <uniqueid type="num" default="true">TEST-001</uniqueid>
+  <uniqueid type="cid">test00001</uniqueid>
+  <genre>Norm A</genre>
+  <genre>Norm B</genre>
+  <genre>Norm A,Norm B</genre>
+  <genre>有码</genre>
+  <tag>有码</tag>
+  <tag>Norm A,Norm B</tag>
+  <country>日本</country>
+  <set>
+    <name>Series S</name>
+  </set>
+  <director>Director D</director>
+  <premiered>2020-01-02</premiered>
+  <studio>Producer P</studio>
+  <trailer>https://example.invalid/trailer.mp4</trailer>
+  <actor>
+    <name>Actress A</name>
+    <thumb>https://example.invalid/a.jpg</thumb>
+  </actor>
+  <actor>
+    <name>Actress B</name>
+  </actor>
+  <actor>
+    <name>Actress C</name>
+    <thumb>https://example.invalid/c.jpg</thumb>
+  </actor>
+</movie>
