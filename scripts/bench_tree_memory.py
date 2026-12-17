@@ -978,6 +978,17 @@ def measure_stack(stack: str, *,
     media_dir = fixtures_root / fixtures_manifest_entry['media_dir']
     data_dir = run_root / 'data'
     perf.copy_data(fixture_data, data_dir)
+    # Seed the crawler settings file Python itself writes (disabling nothing)
+    # so both stacks start from the same app-produced state.  Without the key,
+    # the current Go task queue forwards JAVSP_WEB_DISABLED_BUILT_INS=null and
+    # `python -m javsp` fails at json.loads/set(); Python's own env builder
+    # always emits `[]`.  Finding recorded in the report (§10) - this item does
+    # not change Go/Python application logic.
+    crawler_settings = data_dir / 'crawler-settings.json'
+    if not crawler_settings.exists():
+        crawler_settings.write_text(
+            json.dumps({'disabled_built_ins': []}, ensure_ascii=False) + '\n',
+            encoding='utf-8')
     load_dir = run_root / 'load' / VIDEO_CODE
     load_dir.mkdir(parents=True, exist_ok=True)
     video = load_dir / f'{VIDEO_CODE}.mp4'
@@ -1504,6 +1515,9 @@ def run_benchmark(args) -> tuple[dict, int]:
                 '空闲 = 启动到 /health 200 + 登录 + 暂停图搜 + /proc CPU 静默 + 静默 5s 后 3 次采样的中位数；高峰 = 负载窗口内树合计最大采样。',
                 '负载：① 1000 部夹具 scan（已刮削，0 子任务）；② 1 部 FC2 影片 scrape（mock 站点挑战 → 人工验证浏览器会话 → 正常影片页）；③ stills/generate（ffmpeg 抽帧）；④ /preview（ffmpeg 拼图并轮询到 done）。',
                 '两栈浏览器环境一致：有头 Chromium 跑在 Xvfb 上（JAVSP_GOOGLE_BROWSER_VNC=1），JAVSP_BROWSER_UC=0；二进制路径/版本记录在环境段。',
+                ('夹具数据副本额外写入 app 自身会生成的 `crawler-settings.json`'
+                 '（`{"disabled_built_ins": []}`，两栈相同），使 1000 部夹具扫描与 scrape 子任务在 Go 栈也能正常入队执行；'
+                 '详见报告 §10 记录的 Go 任务环境变量 parity 缺陷。'),
             ],
         },
         'results': results,
