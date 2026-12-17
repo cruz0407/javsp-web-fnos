@@ -133,9 +133,9 @@ func mergeConfig(base, override *pyjson.OrderedMap) *pyjson.OrderedMap {
 }
 
 // dumpYAML mirrors `yaml.safe_dump(value or {}, allow_unicode=True,
-// sort_keys=False)`. Documented deviation: httpsrv.DumpYAML indents sequence
-// items two spaces under their key while PyYAML keeps them at the parent
-// indent, so multi-line list sections differ in whitespace only.
+// sort_keys=False)`. httpsrv.DumpYAML is a faithful port of the PyYAML block
+// emitter (D3): indentless sequences, resolver-aware scalar quoting and
+// width-80 folding, so form_text byte-matches Python.
 func dumpYAML(value any) string {
 	if !pyjson.Truthy(value) {
 		return "{}\n"

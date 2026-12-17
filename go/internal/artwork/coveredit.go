@@ -351,7 +351,10 @@ func (s *Service) editURLs(filmID, updatedAt, source string) *httpsrv.OrderedMap
 		cover = "/api/tasks/" + encoded + "/cover/0"
 		original = "/api/tasks/" + encoded + "/cover/edit/original"
 	}
-	thumbnail := cover + suffix
+	// cover_edit._urls: thumbnail is built from the bare cover path (no v
+	// suffix), then thumbnail=true, then a single v parameter (D6 fix: the
+	// previous code prepended ?v= and appended &v= again, duplicating v).
+	thumbnail := cover
 	if strings.Contains(thumbnail, "?") {
 		thumbnail += "&"
 	} else {

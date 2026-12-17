@@ -114,6 +114,31 @@ func (s *Service) createGapPlanLocked(ctx context.Context, inputDirectory, prese
 	return out, nil
 }
 
+// normalizeGapPlanCounts keeps the gap_plan counters as ints (D5). A reused
+// plan is read back from tasks.db where JSON numbers arrive as float64; Python
+// keeps these counters as ints, so whole floats are narrowed back to int before
+// the response is serialised (otherwise pyjson renders 0.0 instead of 0).
+func normalizeGapPlanCounts(task tasks.Task) {
+	plan, ok := task["gap_plan"].(map[string]any)
+	if !ok {
+		return
+	}
+	for _, key := range []string{"checked", "total", "items_total", "gap_total", "created", "skipped_complete", "skipped_attention", "skipped_active", "failed"} {
+		if f, ok := plan[key].(float64); ok && f == float64(int64(f)) {
+			plan[key] = int(f)
+		}
+	}
+	for _, key := range []string{"counts", "gap_counts"} {
+		if counts, ok := plan[key].(map[string]any); ok {
+			for name, value := range counts {
+				if f, ok := value.(float64); ok && f == float64(int64(f)) {
+					counts[name] = int(f)
+				}
+			}
+		}
+	}
+}
+
 // planItems mirrors tasks._plan_items.
 func planItems(decisions []tasks.Decision) []any {
 	items := make([]any, 0, len(decisions))

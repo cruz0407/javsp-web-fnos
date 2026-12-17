@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -101,6 +102,11 @@ func guessMediaType(filename string) string {
 	case ".svg":
 		return "image/svg+xml"
 	case ".ico":
+		// Python mimetypes.guess_type reads the Windows registry (image/x-icon)
+		// but the built-in table on Linux (image/vnd.microsoft.icon). D8.
+		if runtime.GOOS == "windows" {
+			return "image/x-icon"
+		}
 		return "image/vnd.microsoft.icon"
 	case ".png":
 		return "image/png"

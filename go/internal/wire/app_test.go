@@ -722,21 +722,21 @@ func TestAppInventoryMarksOwnedFilms(t *testing.T) {
 	}
 
 	inv := app.inventory()
-	marked := inv.mark(map[string]any{"code": "ABC-123", "cover": "https://example.invalid/p.jpg"})
-	if marked["owned"] != true {
-		t.Fatalf("owned=%v want true (item=%v)", marked["owned"], marked)
+	marked := inv.markOrdered(pyjson.NewOrderedMap().Set("code", "ABC-123").Set("cover", "https://example.invalid/p.jpg"))
+	if marked.String("owned") != "true" {
+		t.Fatalf("owned=%v want true (item=%v)", marked.String("owned"), marked)
 	}
-	if marked["film_id"] != "F-1" {
-		t.Fatalf("film_id=%v", marked["film_id"])
+	if marked.String("film_id") != "F-1" {
+		t.Fatalf("film_id=%v", marked.String("film_id"))
 	}
-	if marked["backdrop"] != "/api/tasks/F-1/backdrop" {
-		t.Fatalf("backdrop=%v", marked["backdrop"])
+	if marked.String("backdrop") != "/api/tasks/F-1/backdrop" {
+		t.Fatalf("backdrop=%v", marked.String("backdrop"))
 	}
-	if marked["source_fanart"] != "https://example.invalid/p_fanart.jpg" {
-		t.Fatalf("source_fanart=%v", marked["source_fanart"])
+	if marked.String("source_fanart") != "https://example.invalid/p_fanart.jpg" {
+		t.Fatalf("source_fanart=%v", marked.String("source_fanart"))
 	}
-	foreign := inv.mark(map[string]any{"code": "ZZZ-999"})
-	if foreign["owned"] != false || foreign["film_id"] != "" {
+	foreign := inv.markOrdered(pyjson.NewOrderedMap().Set("code", "ZZZ-999"))
+	if foreign.String("owned") != "false" || foreign.String("film_id") != "" {
 		t.Fatalf("foreign=%v", foreign)
 	}
 	if _, err := app.ownedIdentifiers(); err != nil {

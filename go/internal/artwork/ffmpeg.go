@@ -106,6 +106,22 @@ type ffmpegTextKey struct {
 }
 
 // NewFFmpeg builds the hwaccel helper with real defaults.
+// sysPlatform mirrors Python sys.platform (ffmpeg_hwaccel settings 'platform'):
+// Windows reports win32, Linux linux, macOS darwin (D7: runtime.GOOS alone
+// reports "windows" which diverged from the Python label on Windows previews).
+func sysPlatform() string {
+	switch runtime.GOOS {
+	case "windows":
+		return "win32"
+	case "linux":
+		return "linux"
+	case "darwin":
+		return "darwin"
+	default:
+		return runtime.GOOS
+	}
+}
+
 func NewFFmpeg(deps FFmpegDeps) *FFmpeg {
 	if deps.Env == nil {
 		deps.Env = os.Getenv
@@ -133,7 +149,7 @@ func NewFFmpeg(deps FFmpegDeps) *FFmpeg {
 		}
 	}
 	if deps.Platform == "" {
-		deps.Platform = runtime.GOOS
+		deps.Platform = sysPlatform()
 	}
 	if deps.OSName == "" {
 		deps.OSName = runtime.GOOS
