@@ -93,7 +93,7 @@ func TestInconclusiveProbeIsNeutral(t *testing.T) {
 	elapsed := 0
 	row, err := svc.ProbeSource("avsox", 20, func(string, float64) ProbeResult {
 		return ProbeResult{Status: "inconclusive", Reason: "探活预算不足，未判定", ElapsedMS: &elapsed}
-	}, true)
+	}, true, "manual")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestInconclusiveProbeIsNeutral(t *testing.T) {
 	svc.mu.Unlock()
 	row, err = svc.ProbeSource("avsox", 20, func(string, float64) ProbeResult {
 		return ProbeResult{Status: "inconclusive", Reason: "探活预算不足，未判定", ElapsedMS: &elapsed}
-	}, true)
+	}, true, "manual")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestCooldownTrialSuccessClosesBreaker(t *testing.T) {
 	row, err := svc.ProbeSource("avsox", 20, func(source string, timeout float64) ProbeResult {
 		calls = append(calls, source)
 		return ProbeResult{Status: "ok", StatusCode: 200, ElapsedMS: &elapsed}
-	}, false)
+	}, false, "probe")
 	if err != nil {
 		t.Fatal(err)
 	}

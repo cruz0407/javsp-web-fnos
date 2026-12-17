@@ -290,11 +290,20 @@ func pythonishErrorName(err error) string {
 	if err == nil {
 		return ""
 	}
+	lower := strings.ToLower(err.Error())
+	// requests raises ProxyError when the configured proxy cannot be reached
+	// (D10: the blackhole/proxy failure mode names ProxyError, not the generic
+	// ConnectionError). Go's transport wraps these as "proxyconnect tcp: ...".
+	if strings.Contains(lower, "proxyconnect") || strings.Contains(lower, "proxy connection") {
+		return "ProxyError"
+	}
 	var netErr net.Error
 	if errors.As(err, &netErr) && netErr.Timeout() {
+		if strings.Contains(lower, "dial") {
+			return "ConnectTimeout"
+		}
 		return "ReadTimeout"
 	}
-	lower := strings.ToLower(err.Error())
 	switch {
 	case strings.Contains(lower, "certificate") || strings.Contains(lower, "tls"):
 		return "SSLError"

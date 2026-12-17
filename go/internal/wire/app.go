@@ -64,6 +64,7 @@ type App struct {
 	// BrowserManager-shaped backend A4 expects).
 	Rankings      *discovery.RankingCache
 	Subscriptions *discovery.Subscriptions
+	Catalog       *discovery.WebCatalog
 
 	// B2 collaborators: crawler source management (crawlerconfig) and the
 	// verification center / javranking schedule / retired Sakura routes (verif).
@@ -131,6 +132,9 @@ type App struct {
 	activeMu      sync.Mutex
 	activeCache   []string
 	activeCacheAt time.Time
+	// healthLastProbe is the source_health._scheduler_loop last_probe clock
+	// (0 => the first tick after the initial delay runs the active trial).
+	healthLastProbe float64
 
 	// cancelling marks tasks cancelled through the API whose subprocess may
 	// still be exiting (task_actions._cancelled_tasks); taskscan's ReservedIDs
@@ -228,7 +232,10 @@ func New(opts Options) (*App, error) {
 	app.Rankings.FetchMore = func(url string) (string, error) {
 		return client.FetchMoreHTML(url)
 	}
-	app.Subscriptions = discovery.NewSubscriptions(opts.dataFile(fileSubscriptions), subscriptionCatalog{})
+	// G5: the JavDB online catalog (discovery.WebCatalog) backs subscription
+	// film/actor refresh, actor search and actor subscription creation.
+	app.Catalog = discovery.NewWebCatalog(client.FetchHTML, filepath.Join(opts.VendorDir, "data", "actress_alias.json"))
+	app.Subscriptions = discovery.NewSubscriptions(opts.dataFile(fileSubscriptions), app.Catalog)
 
 	// B2 verif: verification center (A4 VerificationRegistry + ScopeManager
 	// adapter, ranking cache as importer) + javranking schedule + retired Sakura.
@@ -454,9 +461,12 @@ func New(opts Options) (*App, error) {
 	app.PathBrowse.RegisterRoutes(outer)
 	app.Presets.RegisterRoutes(outer)
 	app.JavRanking.RegisterRoutes(outer)
-	outer.Handle("/", server.Handler())
+	outer.Handle("/", server.RawHandler())
 	app.mux = outer
-	app.Handler = outer
+	// D13: the whole outer mux (wired routes + httpsrv fallback) gets the
+	// frozen middleware chain once, so GZip/asset-cache/panic recovery cover
+	// every route exactly like Python's app-level middleware.
+	app.Handler = server.WithMiddleware(outer)
 
 	// Start the image index background scanner (Python lifespan: index.start())
 	// and recover interrupted preview jobs (Python local_preview.start_recovery).
@@ -724,13 +734,19 @@ func (a *App) runFnosNow(ctx context.Context, mode string, paths []string) (bool
 // CookieCloud / channel health / subscriptions, plus the A3 fnos tick.
 func (a *App) buildScheduler() {
 	scheduler := tasks.NewScheduler()
+	// source_health.start_scheduler's env gate: when auto-probe is disabled
+	// the Python scheduler thread never starts, so the job is not registered.
+	var healthTick func(ctx context.Context) error
+	if healthAutoProbeEnabled() {
+		healthTick = func(ctx context.Context) error { return a.sourceHealthTick(ctx) }
+	}
 	scheduler.AddDefaultJobs(
 		func(ctx context.Context) error {
 			a.CookieSync.SchedulerTick()
 			return nil
 		},
 		a.updaterTick,
-		func(ctx context.Context) error { return a.sourceHealthTick(ctx) },
+		healthTick,
 		func(ctx context.Context) error {
 			_, err := a.Subscriptions.Enqueue(true)
 			return err

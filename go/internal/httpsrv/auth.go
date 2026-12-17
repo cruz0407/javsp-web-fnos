@@ -561,6 +561,54 @@ func (s *FileUserStore) ListUsers() []*User {
 	return out
 }
 
+// userPublicKeys is storage.list_users' membership filter; keys keep the
+// stored item's insertion order and empty values are preserved (D9).
+var userPublicKeys = map[string]bool{
+	"username": true, "role": true, "created_at": true,
+	"display_name": true, "avatar_id": true,
+}
+
+// ListUsersPublic mirrors storage.list_users exactly: each stored account is
+// filtered to the public keys in file order, keeping keys whose value is ""
+// (Python keeps every present key; the previous struct-based list dropped
+// empty avatar_id/display_name/created_at and reordered keys).
+func (s *FileUserStore) ListUsersPublic() []*OrderedMap {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.ensureSeedLocked(); err != nil {
+		return nil
+	}
+	raw, err := os.ReadFile(s.Path)
+	if err != nil {
+		return nil
+	}
+	parsed, err := ParseJSON(raw)
+	if err != nil {
+		return nil
+	}
+	list, ok := parsed.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]*OrderedMap, 0, len(list))
+	for _, entry := range list {
+		item, ok := entry.(*OrderedMap)
+		if !ok || item == nil {
+			continue
+		}
+		public := NewOrderedMap()
+		for _, key := range item.Keys() {
+			if !userPublicKeys[key] {
+				continue
+			}
+			value, _ := item.Get(key)
+			public.Set(key, value)
+		}
+		out = append(out, public)
+	}
+	return out
+}
+
 // UpsertUser implements UserStore.
 func (s *FileUserStore) UpsertUser(username, password, role string) (*User, error) {
 	return s.UpsertUserWith(baseUserUpsert{Username: username, Password: password, Role: role})
@@ -1106,6 +1154,16 @@ func (s *Server) MeHandler(w http.ResponseWriter, r *http.Request) {
 func (s *Server) UsersListHandler(w http.ResponseWriter, r *http.Request) {
 	if _, authErr := s.RequireAdmin(r); authErr != nil {
 		WriteHTTPError(w, authErr)
+		return
+	}
+	// File-backed stores expose the exact storage.list_users projection (file
+	// key order, empty values kept). Memory stores fall back to the struct view.
+	if public, ok := s.Users.(interface{ ListUsersPublic() []*OrderedMap }); ok {
+		items := make([]any, 0)
+		for _, item := range public.ListUsersPublic() {
+			items = append(items, item)
+		}
+		WriteJSON(w, http.StatusOK, items)
 		return
 	}
 	items := []any{}

@@ -13,11 +13,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
+
+	"javsp-go/internal/contracts/pyjson"
 )
 
 // AIError is the user-facing AI host error (ai.AIError).
@@ -234,6 +237,66 @@ func (s *AISettingsStore) settingsLocked(includeKey bool) (map[string]any, error
 		result["default_system_prompt"] = DefaultSystemPrompt
 	}
 	return result, nil
+}
+
+// aiSettingsPublicOrder is ai.settings()'s dict order: AISettings field order
+// minus clear_api_key/translation_enabled/api_key, then has_api_key and
+// default_system_prompt (D1).
+var aiSettingsPublicOrder = []string{
+	"enabled", "provider", "base_url", "model", "timeout", "system_prompt",
+	"context_tokens", "max_output_tokens", "history_messages", "temperature",
+	"max_rounds", "max_tool_calls", "search_enabled", "search_provider",
+	"search_url", "search_results", "search_pages", "search_page_chars",
+	"search_timeout", "has_api_key", "default_system_prompt",
+}
+
+var aiSettingsIntFields = map[string]bool{
+	"timeout": true, "context_tokens": true, "max_output_tokens": true,
+	"history_messages": true, "max_rounds": true, "max_tool_calls": true,
+	"search_results": true, "search_pages": true, "search_page_chars": true,
+	"search_timeout": true,
+}
+
+// orderAISettings renders the public AI settings in Python's dict order with
+// int counters kept as ints (D5: the base defaults round-trip through JSON as
+// float64, which would otherwise render 65536.0).
+func orderAISettings(m map[string]any) *pyjson.OrderedMap {
+	out := pyjson.NewOrderedMap()
+	render := func(key string, value any) {
+		if aiSettingsIntFields[key] {
+			switch n := value.(type) {
+			case float64:
+				if n == float64(int64(n)) {
+					value = int(n)
+				}
+			case pyjson.Number:
+				if i, err := strconv.ParseInt(string(n), 10, 64); err == nil {
+					value = int(i)
+				}
+			}
+		}
+		out.Set(key, value)
+	}
+	for _, key := range aiSettingsPublicOrder {
+		if value, ok := m[key]; ok {
+			render(key, value)
+		}
+	}
+	for _, key := range sortedSettingsKeys(m) {
+		if !out.Has(key) {
+			render(key, m[key])
+		}
+	}
+	return out
+}
+
+func sortedSettingsKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // MergeSettings mirrors ai.merge_settings: body overrides current values,
@@ -1131,7 +1194,7 @@ func (h *AIHost) SettingsHandler() http.HandlerFunc {
 				writeError(w, http.StatusInternalServerError, "读取 AI 设置失败")
 				return
 			}
-			writeJSON(w, http.StatusOK, payload)
+			writeJSON(w, http.StatusOK, orderAISettings(payload))
 		case http.MethodPut:
 			body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 			if err != nil {
@@ -1156,7 +1219,7 @@ func (h *AIHost) SettingsHandler() http.HandlerFunc {
 				writeError(w, http.StatusBadRequest, err.Error())
 				return
 			}
-			writeJSON(w, http.StatusOK, saved)
+			writeJSON(w, http.StatusOK, orderAISettings(saved))
 		default:
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		}

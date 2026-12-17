@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 )
 
@@ -148,11 +147,36 @@ func (s *Server) PresetConvertHandler(w http.ResponseWriter, r *http.Request) *H
 	if authErr != nil {
 		return authErr
 	}
-	body, err := jsonBody(r)
-	if err != nil {
-		return ErrHTTP(http.StatusUnprocessableEntity, "请求内容格式无效")
+	body, items, ok := DecodeBodyOrdered(r)
+	if !ok {
+		WriteValidationErrors(w, items)
+		return nil
 	}
-	mode := mustGet(body, "mode")
+	// PresetConvertBody: mode Literal['yaml','form'] (required), content
+	// str|None, form dict (default {}). Errors collect in field order.
+	errs := []ValidationErrorItem{}
+	mode := ""
+	if raw, exists := body.Get("mode"); !exists {
+		errs = append(errs, ErrMissing([]any{"body", "mode"}, body))
+	} else if text, isStr := raw.(string); !isStr || (text != "yaml" && text != "form") {
+		errs = append(errs, ErrLiteral([]any{"body", "mode"}, raw, "'yaml' or 'form'"))
+	} else {
+		mode = text
+	}
+	if raw, exists := body.Get("content"); exists && raw != nil {
+		if _, isStr := raw.(string); !isStr {
+			errs = append(errs, ErrStringType([]any{"body", "content"}, raw))
+		}
+	}
+	if raw, exists := body.Get("form"); exists && raw != nil {
+		if _, isObj := raw.(*OrderedMap); !isObj {
+			errs = append(errs, ErrDictField([]any{"body", "form"}, raw))
+		}
+	}
+	if len(errs) > 0 {
+		WriteValidationErrors(w, errs)
+		return nil
+	}
 	base := s.baseConfig()
 	var overrides *OrderedMap
 	contentValue, hasContent := body.Get("content")
@@ -170,18 +194,16 @@ func (s *Server) PresetConvertHandler(w http.ResponseWriter, r *http.Request) *H
 			return ErrHTTP(http.StatusBadRequest, "配置文件最外层应按“配置项: 内容”填写，不能是列表或一段普通文字")
 		}
 		overrides = obj
-	} else if mode == "form" {
-		form, ok := mustGet(body, "form").(*OrderedMap)
-		if !ok {
-			return ErrHTTP(http.StatusUnprocessableEntity, "请求内容格式无效")
+	} else {
+		form, _ := mustGet(body, "form").(*OrderedMap)
+		if form == nil {
+			form = NewOrderedMap()
 		}
 		normalized, formErr := normalizeForm(form, base)
 		if formErr != nil {
 			return formErr
 		}
 		overrides = normalized
-	} else {
-		return ErrHTTP(http.StatusUnprocessableEntity, "请求参数无效：mode")
 	}
 	merged := MigrateTranslationEngines(MergeConfig(base, overrides))
 	if err := ValidateConfigData(merged); err != nil {
@@ -340,124 +362,6 @@ func redactConfigValue(value any) any {
 		return out
 	default:
 		return value
-	}
-}
-
-// DumpYAML renders a simple block-style YAML document for preset conversion.
-func DumpYAML(value any) string {
-	var b strings.Builder
-	dumpYAMLValue(&b, value, 0)
-	return b.String()
-}
-
-func dumpYAMLValue(b *strings.Builder, value any, indent int) {
-	pad := strings.Repeat(" ", indent)
-	switch t := value.(type) {
-	case *OrderedMap:
-		if t == nil || t.Len() == 0 {
-			b.WriteString("{}\n")
-			return
-		}
-		for _, key := range t.Keys() {
-			item := mustGet(t, key)
-			switch child := item.(type) {
-			case *OrderedMap:
-				if child.Len() == 0 {
-					fmt.Fprintf(b, "%s%s: {}\n", pad, yamlKey(key))
-				} else {
-					fmt.Fprintf(b, "%s%s:\n", pad, yamlKey(key))
-					dumpYAMLValue(b, child, indent+2)
-				}
-			case []any:
-				if len(child) == 0 {
-					fmt.Fprintf(b, "%s%s: []\n", pad, yamlKey(key))
-				} else {
-					fmt.Fprintf(b, "%s%s:\n", pad, yamlKey(key))
-					dumpYAMLValue(b, child, indent+2)
-				}
-			default:
-				fmt.Fprintf(b, "%s%s: %s\n", pad, yamlKey(key), yamlScalar(item))
-			}
-		}
-	case []any:
-		for _, item := range t {
-			switch child := item.(type) {
-			case *OrderedMap:
-				if child.Len() == 0 {
-					fmt.Fprintf(b, "%s- {}\n", pad)
-					continue
-				}
-				keys := child.Keys()
-				first := keys[0]
-				firstValue := mustGet(child, first)
-				if sub, ok := firstValue.(*OrderedMap); ok && sub.Len() > 0 {
-					fmt.Fprintf(b, "%s- %s:\n", pad, yamlKey(first))
-					dumpYAMLValue(b, sub, indent+4)
-				} else if list, ok := firstValue.([]any); ok && len(list) > 0 {
-					fmt.Fprintf(b, "%s- %s:\n", pad, yamlKey(first))
-					dumpYAMLValue(b, list, indent+4)
-				} else {
-					fmt.Fprintf(b, "%s- %s: %s\n", pad, yamlKey(first), yamlScalar(firstValue))
-				}
-				for _, key := range keys[1:] {
-					item := mustGet(child, key)
-					if sub, ok := item.(*OrderedMap); ok && sub.Len() > 0 {
-						fmt.Fprintf(b, "%s  %s:\n", pad, yamlKey(key))
-						dumpYAMLValue(b, sub, indent+4)
-					} else if list, ok := item.([]any); ok && len(list) > 0 {
-						fmt.Fprintf(b, "%s  %s:\n", pad, yamlKey(key))
-						dumpYAMLValue(b, list, indent+4)
-					} else {
-						fmt.Fprintf(b, "%s  %s: %s\n", pad, yamlKey(key), yamlScalar(item))
-					}
-				}
-			default:
-				fmt.Fprintf(b, "%s- %s\n", pad, yamlScalar(child))
-			}
-		}
-	default:
-		fmt.Fprintf(b, "%s%s\n", pad, yamlScalar(value))
-	}
-}
-
-func yamlKey(key string) string {
-	if key == "" || strings.ContainsAny(key, ":#{}[],&*?|-<>=!%@`\"' \t") {
-		return "'" + strings.ReplaceAll(key, "'", "''") + "'"
-	}
-	return key
-}
-
-func yamlScalar(value any) string {
-	switch t := value.(type) {
-	case nil:
-		return "null"
-	case bool:
-		if t {
-			return "true"
-		}
-		return "false"
-	case int:
-		return strconv.Itoa(t)
-	case int64:
-		return strconv.FormatInt(t, 10)
-	case float64:
-		return pythonFloatStr(t)
-	case string:
-		if t == "" {
-			return "''"
-		}
-		lower := strings.ToLower(t)
-		needsQuote := strings.ContainsAny(t, ":#{}[],&*?|-<>=!%@`\"'\n\t") ||
-			strings.TrimSpace(t) != t || lower == "true" || lower == "false" || lower == "null" ||
-			lower == "yes" || lower == "no" || lower == "on" || lower == "off" || lower == "~" ||
-			yamlIntRE.MatchString(t) || yamlFloatRE.MatchString(t)
-		if needsQuote {
-			escaped := strings.ReplaceAll(t, "'", "''")
-			return "'" + escaped + "'"
-		}
-		return t
-	default:
-		return yamlScalar(fmt.Sprint(t))
 	}
 }
 

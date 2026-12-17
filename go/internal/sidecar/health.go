@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"javsp-go/internal/contracts/pyjson"
 )
 
 // Channel health circuit breaker constants (source_health.py + vendor health).
@@ -330,13 +332,13 @@ type HealthService struct {
 	dataDir   string
 	now       func() float64
 	mono      func() float64
-	probing   map[string]bool
+	probing   map[string]chan struct{}
 	trialDone map[string]float64
 }
 
 func NewHealthService(dataDir string) *HealthService {
 	svc := &HealthService{dataDir: dataDir, now: func() float64 { return float64(time.Now().UnixNano()) / 1e9 }, mono: func() float64 { return float64(time.Now().UnixNano()) / 1e9 }}
-	svc.probing = map[string]bool{}
+	svc.probing = map[string]chan struct{}{}
 	svc.trialDone = map[string]float64{}
 	return svc
 }
@@ -664,6 +666,9 @@ func normalizeSourceName(name string) string {
 	return value
 }
 
+// NormalizeSourceName is the exported source_health._normalize_source.
+func NormalizeSourceName(name string) string { return normalizeSourceName(name) }
+
 func (s *HealthService) getLocked(source string) *healthRecord {
 	state := s.ensureLocked()
 	record := state.Sources[source]
@@ -838,7 +843,7 @@ type HealthView struct {
 	Threshold           int     `json:"threshold"`
 }
 
-func (s *HealthService) decorateLocked(record *healthRecord, settings HealthSettings) HealthView {
+func (s *HealthService) decorateLocked(record *healthRecord, settings HealthSettings, activeSet map[string]bool) HealthView {
 	view := HealthView{
 		Source: record.Source, Status: record.Status, Reason: record.Reason,
 		StatusCode: record.StatusCode, Breaker: record.Breaker,
@@ -863,6 +868,7 @@ func (s *HealthService) decorateLocked(record *healthRecord, settings HealthSett
 		Skipped:           HealthPermanentUnusable[record.Status] || record.Breaker == BreakerOpen || record.Breaker == BreakerHalfOpen,
 		Threshold:         FailureThreshold,
 	}
+	view.Active = activeSet != nil && activeSet[record.Source]
 	if record.ScrapeSamples > 0 {
 		rate := int(math.Round(float64(record.ScrapeSuccess) / float64(record.ScrapeSamples) * 100))
 		view.HitRate = &rate
@@ -900,60 +906,163 @@ func (s *HealthService) HealthOverview(sources []string) []HealthView {
 			continue
 		}
 		seen[name] = true
-		rows = append(rows, s.decorateLocked(s.getLocked(name), state.Settings))
+		rows = append(rows, s.decorateLocked(s.getLocked(name), state.Settings, nil))
 	}
+	sortHealthViews(rows)
+	return rows
+}
+
+func sortHealthViews(rows []HealthView) {
 	sort.SliceStable(rows, func(i, j int) bool {
 		if rows[i].Severity != rows[j].Severity {
 			return rows[i].Severity < rows[j].Severity
 		}
 		return rows[i].Source < rows[j].Source
 	})
+}
+
+// StateSources returns the sorted source names already recorded in the state
+// file (one input of source_health.known_sources).
+func (s *HealthService) StateSources() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.ensureLocked()
+	names := make([]string, 0, len(state.Sources))
+	for name := range state.Sources {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// HealthSummary mirrors source_health.summary() key order. total counts the
+// full known registry; every other counter covers the active rows only.
+type HealthSummary struct {
+	Total        int      `json:"total"`
+	Active       int      `json:"active"`
+	OK           int      `json:"ok"`
+	Tripped      int      `json:"tripped"`
+	HalfOpen     int      `json:"half_open"`
+	Unusable     int      `json:"unusable"`
+	Unchecked    int      `json:"unchecked"`
+	SkippedNames []string `json:"skipped_names"`
+}
+
+// overviewLocked mirrors source_health.overview: decorate the requested names
+// (creating unchecked records on demand), mark the active flag and sort by
+// (severity, source). includeInactive=false keeps only active rows.
+func (s *HealthService) overviewLocked(names []string, activeSet map[string]bool, includeInactive bool) []HealthView {
+	state := s.ensureLocked()
+	seen := map[string]bool{}
+	rows := make([]HealthView, 0, len(names))
+	for _, name := range names {
+		if seen[name] || !healthSourceNameRE.MatchString(name) {
+			continue
+		}
+		seen[name] = true
+		row := s.decorateLocked(s.getLocked(name), state.Settings, activeSet)
+		if !includeInactive && !row.Active {
+			continue
+		}
+		rows = append(rows, row)
+	}
+	sortHealthViews(rows)
 	return rows
 }
 
-// HealthSnapshot returns the API snapshot payload.
-func (s *HealthService) HealthSnapshot(sources []string) map[string]any {
-	rows := s.HealthOverview(sources)
-	s.mu.Lock()
-	settings := s.ensureLocked().Settings
-	generatedAt := s.isoLocked(s.now())
-	s.mu.Unlock()
-	summary := map[string]any{
-		"total": len(sources), "active": len(sources),
-		"ok": 0, "tripped": 0, "half_open": 0, "unusable": 0, "unchecked": 0,
-		"skipped_names": []string{},
-	}
-	skipped := []string{}
+func summarizeRows(rows []HealthView, total int) HealthSummary {
+	summary := HealthSummary{Total: total, Active: len(rows), SkippedNames: []string{}}
 	for _, row := range rows {
-		switch {
-		case row.Status == "ok":
-			summary["ok"] = summary["ok"].(int) + 1
+		if row.Status == "ok" {
+			summary.OK++
 		}
 		if row.Breaker == BreakerOpen {
-			summary["tripped"] = summary["tripped"].(int) + 1
+			summary.Tripped++
 		}
 		if row.Breaker == BreakerHalfOpen {
-			summary["half_open"] = summary["half_open"].(int) + 1
+			summary.HalfOpen++
 		}
 		if !row.Usable {
-			summary["unusable"] = summary["unusable"].(int) + 1
+			summary.Unusable++
 		}
 		if row.Status == "unchecked" {
-			summary["unchecked"] = summary["unchecked"].(int) + 1
+			summary.Unchecked++
 		}
 		if row.Skipped {
-			skipped = append(skipped, row.Source)
+			summary.SkippedNames = append(summary.SkippedNames, row.Source)
 		}
 	}
-	summary["skipped_names"] = skipped
-	return map[string]any{
-		"sources": rows, "summary": summary, "settings": settings,
-		"threshold": FailureThreshold, "generated_at": generatedAt,
+	return summary
+}
+
+// HealthSnapshot returns the API snapshot payload (source_health.snapshot).
+// known is the full registry (known_sources: state + built-in + custom),
+// active the enabled crawler selection. includeInactive selects whether the
+// sources list covers the full registry or only the active rows; the summary
+// always counts total=known and the remaining fields over active rows.
+// The returned ordered map keeps the Python dict insertion order (sources,
+// summary, settings, threshold, generated_at) and the row/summary/settings
+// field order, so the payload byte-matches FastAPI's JSONResponse.
+func (s *HealthService) HealthSnapshot(known, active []string, includeInactive bool) *pyjson.OrderedMap {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.ensureLocked()
+	activeSet := make(map[string]bool, len(active))
+	for _, name := range active {
+		activeSet[name] = true
+	}
+	names := known
+	if !includeInactive {
+		names = append([]string(nil), active...)
+		sort.Strings(names)
+	}
+	rows := s.overviewLocked(names, activeSet, includeInactive)
+	activeRows := s.overviewLocked(sortedCopy(active), activeSet, false)
+	summary := summarizeRows(activeRows, len(known))
+	generatedAt := s.isoLocked(s.now())
+	rowValues := make([]any, len(rows))
+	for i, row := range rows {
+		rowValues[i] = row
+	}
+	return pyjson.NewOrderedMap().
+		Set("sources", rowValues).
+		Set("summary", summary).
+		Set("settings", state.Settings).
+		Set("threshold", FailureThreshold).
+		Set("generated_at", generatedAt)
+}
+
+func sortedCopy(values []string) []string {
+	out := append([]string(nil), values...)
+	sort.Strings(out)
+	return out
+}
+
+// ResetAll mirrors source_health.reset_all: drop the state and skip files and
+// forget the in-memory state so the next read rebuilds defaults (settings back
+// to DEFAULT_SETTINGS, every source unchecked).
+func (s *HealthService) ResetAll() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state = nil
+	s.probing = map[string]chan struct{}{}
+	s.trialDone = map[string]float64{}
+	for _, path := range []string{s.stateFile(), s.skipFile()} {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			// Python logs and continues; the reload below still resets memory.
+			continue
+		}
 	}
 }
 
 // ResetSource resets one source record and persists.
 func (s *HealthService) ResetSource(source string) *HealthView {
+	return s.ResetSourceActive(source, nil)
+}
+
+// ResetSourceActive is ResetSource with the active selection so the returned
+// row carries the same active flag as source_health.reset_source's _decorate.
+func (s *HealthService) ResetSourceActive(source string, active []string) *HealthView {
 	source = normalizeSourceName(source)
 	if source == "" {
 		return nil
@@ -964,7 +1073,11 @@ func (s *HealthService) ResetSource(source string) *HealthView {
 	state.Sources[source] = newHealthRecord(source)
 	delete(s.trialDone, source)
 	_ = s.persistLocked()
-	view := s.decorateLocked(state.Sources[source], state.Settings)
+	activeSet := make(map[string]bool, len(active))
+	for _, name := range active {
+		activeSet[name] = true
+	}
+	view := s.decorateLocked(state.Sources[source], state.Settings, activeSet)
 	return &view
 }
 
@@ -1012,11 +1125,19 @@ type ProbeResult struct {
 
 // ProbeSource runs one diagnostic probe with cooldown/half-open/reuse rules.
 // Runner may be nil; without a runner the probe records an inconclusive
-// config-stage result instead of inventing a channel failure.
-func (s *HealthService) ProbeSource(source string, timeout float64, runner func(string, float64) ProbeResult, force bool) (*HealthView, error) {
+// config-stage result instead of inventing a channel failure. origin mirrors
+// source_health.probe_source(origin=...) ("manual" for API calls, "probe" for
+// the background scheduler). A concurrent caller for the same source waits
+// for the owner's committed result instead of probing again (Python's
+// threading.Event waiter); the wait budget covers the largest possible
+// flaresolverr-extended deadline plus Python's +20s margin.
+func (s *HealthService) ProbeSource(source string, timeout float64, runner func(string, float64) ProbeResult, force bool, origin string) (*HealthView, error) {
 	source = normalizeSourceName(source)
 	if source == "" {
 		return nil, fmt.Errorf("无效的渠道名称")
+	}
+	if origin == "" {
+		origin = "manual"
 	}
 	s.mu.Lock()
 	state := s.ensureLocked()
@@ -1025,25 +1146,33 @@ func (s *HealthService) ProbeSource(source string, timeout float64, runner func(
 	}
 	record := s.getLocked(source)
 	if !force && record.Breaker == BreakerOpen && s.cooldownRemaining(record, state.Settings) > 0 {
-		view := s.decorateLocked(record, state.Settings)
+		view := s.decorateLocked(record, state.Settings, nil)
 		s.mu.Unlock()
 		return &view, nil
 	}
 	if !force {
 		if done, ok := s.trialDone[source]; ok && s.mono()-done < TrialReuseSeconds {
-			view := s.decorateLocked(record, state.Settings)
+			view := s.decorateLocked(record, state.Settings, nil)
 			s.mu.Unlock()
 			return &view, nil
 		}
 	}
-	if s.probing[source] {
+	if waiter, probing := s.probing[source]; probing {
 		s.mu.Unlock()
-		return nil, fmt.Errorf("探活在执行中")
+		select {
+		case <-waiter:
+		case <-time.After(time.Duration((timeout + 170) * float64(time.Second))):
+		}
+		s.mu.Lock()
+		view := s.decorateLocked(s.getLocked(source), s.ensureLocked().Settings, nil)
+		s.mu.Unlock()
+		return &view, nil
 	}
 	if record.Breaker == BreakerOpen {
 		record.Breaker = BreakerHalfOpen
 	}
-	s.probing[source] = true
+	waiter := make(chan struct{})
+	s.probing[source] = waiter
 	_ = s.persistLocked()
 	s.mu.Unlock()
 	started := s.mono()
@@ -1069,6 +1198,7 @@ func (s *HealthService) ProbeSource(source string, timeout float64, runner func(
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.probing, source)
+	close(waiter)
 	s.trialDone[source] = s.mono()
 	record = s.getLocked(source)
 	record.ProbeSamples++
@@ -1082,10 +1212,33 @@ func (s *HealthService) ProbeSource(source string, timeout float64, runner func(
 	record.Sample = result.Sample
 	record.ModulePath = result.ModulePath
 	record.ModuleSHA256 = result.ModuleSHA256
-	s.applyStatusLocked(record, result.Status, result.Reason, result.StatusCode, "manual", result.ElapsedMS, result.Stage)
+	s.applyStatusLocked(record, result.Status, result.Reason, result.StatusCode, origin, result.ElapsedMS, result.Stage)
 	_ = s.persistLocked()
-	view := s.decorateLocked(record, s.ensureLocked().Settings)
+	view := s.decorateLocked(record, s.ensureLocked().Settings, nil)
 	return &view, nil
+}
+
+// SchedulerDue mirrors source_health._scheduler_due: open breakers past their
+// cooldown, excluding permanently unusable sources, sorted by name.
+func (s *HealthService) SchedulerDue(settings HealthSettings) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.ensureLocked()
+	now := s.now()
+	due := []string{}
+	for source, record := range state.Sources {
+		if record.Breaker != BreakerOpen {
+			continue
+		}
+		if HealthPermanentUnusable[record.Status] {
+			continue
+		}
+		if now-record.OpenedAt >= s.cooldownFor(record, settings) {
+			due = append(due, source)
+		}
+	}
+	sort.Strings(due)
+	return due
 }
 
 // MarshalJSON keeps healthRecord fields exact for tests inspecting JSON files.

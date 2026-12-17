@@ -159,7 +159,7 @@ func (s *Service) handleStartTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeJSON(w, http.StatusAccepted, httpsrv.NewOrderedMap().
-		Set("tasks", []any{task}).
+		Set("tasks", []any{orderedCreatedTask(task, "reused", "stopping")}).
 		Set("count", 1).
 		Set("scan", true).
 		Set("reused", tasks.ToBool(task["reused"])).
@@ -205,8 +205,9 @@ func (s *Service) handlePlanTask(w http.ResponseWriter, r *http.Request) {
 		writeDetail(w, http.StatusBadRequest, planErr.Error())
 		return
 	}
+	normalizeGapPlanCounts(task)
 	s.writeJSON(w, http.StatusAccepted, httpsrv.NewOrderedMap().
-		Set("tasks", []any{task}).
+		Set("tasks", []any{orderedCreatedTask(task, "reused")}).
 		Set("count", 0).
 		Set("scan", false).
 		Set("plan", true).
@@ -214,35 +215,15 @@ func (s *Service) handlePlanTask(w http.ResponseWriter, r *http.Request) {
 		Set("reused", tasks.ToBool(task["reused"])))
 }
 
-func parseBatchIDs(body map[string]any) ([]string, bool) {
-	raw, ok := body["ids"]
-	if !ok || raw == nil {
-		return nil, false
-	}
-	list, isList := raw.([]any)
-	if !isList || len(list) < 1 || len(list) > maxRetryBatch {
-		return nil, false
-	}
-	ids := make([]string, 0, len(list))
-	for _, item := range list {
-		text, isStr := item.(string)
-		if !isStr {
-			return nil, false
-		}
-		ids = append(ids, text)
-	}
-	return ids, true
-}
-
 func (s *Service) handleRetryBatch(w http.ResponseWriter, r *http.Request) {
-	body, err := decodeBodyObject(r)
-	if err != nil {
-		writeDetail(w, http.StatusUnprocessableEntity, "请求内容格式无效")
+	body, items, ok := httpsrv.DecodeBodyOrdered(r)
+	if !ok {
+		httpsrv.WriteValidationErrors(w, items)
 		return
 	}
-	ids, valid := parseBatchIDs(body)
-	if !valid {
-		writeDetail(w, http.StatusUnprocessableEntity, "请求内容格式无效")
+	ids, errs := httpsrv.ValidateBatchIDs(body)
+	if len(errs) > 0 {
+		httpsrv.WriteValidationErrors(w, errs)
 		return
 	}
 	ctx, cancel := readCtx()
