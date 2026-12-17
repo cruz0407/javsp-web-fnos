@@ -28,6 +28,7 @@ import argparse
 import hashlib
 import io
 import json
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -38,6 +39,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SIZES = (1000, 10000)
 MEDIA_MARKER = '.perf-media-v1'
+# Item 189 B10: second media layout, 100 films per directory.
+GROUPED_PER_DIR = 100
 
 
 def file_sha256(path: Path) -> str:
@@ -107,6 +110,128 @@ def write_media_files(media_root: Path, size: int, force: bool) -> None:
     marker.write_text(str(size) + '\n', encoding='utf-8')
 
 
+def write_grouped_media(media_root: Path, size: int, force: bool) -> Path:
+    """Second layout for the item-189 B10 availability-cache benchmark.
+
+    One folder per film (``media-<N>/ABC-00001/ABC-00001.mp4``) is the JavSP
+    default, and there a directory-level availability cache cannot save a
+    syscall per film. A library that groups films in shared directories
+    (``media-grouped-<N>/g000/ABC-00001.mp4``, 100 films per folder) is the
+    layout the directory snapshot actually serves, so the NAS-style stat
+    latency scenario measures both.
+    """
+    grouped_root = media_root.parent / f'media-grouped-{size}'
+    marker = grouped_root / MEDIA_MARKER
+    if not force and marker.is_file() and marker.read_text(encoding='utf-8').strip() == str(size):
+        return grouped_root
+    poster, fanart = artwork_bytes()
+    for index in range(size):
+        code = f'ABC-{index:05}'
+        folder = grouped_root / grouped_folder(code)
+        folder.mkdir(parents=True, exist_ok=True)
+        video = folder / f'{code}.mp4'
+        if not video.exists():
+            video.write_bytes(b'x')
+        (folder / f'{code}.nfo').write_text(nfo_text(index, code), encoding='utf-8')
+        if index % GROUPED_PER_DIR == 0:
+            (folder / 'poster.jpg').write_bytes(poster)
+            (folder / 'fanart.jpg').write_bytes(fanart)
+    marker.write_text(str(size) + '\n', encoding='utf-8')
+    return grouped_root
+
+
+def grouped_folder(code: str) -> str:
+    return f'g{int(code.split("-")[1]) // GROUPED_PER_DIR:03d}'
+
+
+def grouped_base_map(old_base: str, new_base: str) -> dict[str, str]:
+    """Every stored spelling of the fixture base path -> its grouped spelling.
+
+    Paths appear plain (config JSON after parsing), JSON-escaped (summary and
+    payload text) and slash-normalised (``film_added.film_key`` keeps forward
+    slashes even on Windows), so all three forms are rewritten.
+    """
+    mapping = {old_base: new_base}
+    if '\\' in old_base:
+        mapping[old_base.replace('\\', '\\\\')] = new_base.replace('\\', '\\\\')
+        mapping[old_base.replace('\\', '/')] = new_base.replace('\\', '/')
+    return mapping
+
+
+def rewrite_grouped_text(text: str, bases: dict[str, str]) -> str:
+    """Repoint every ``<media base><sep>ABC-<nnnnn>`` path at the grouped layout.
+
+    Works on stored JSON text as well as plain columns, so it covers
+    ``library_films.summary/payload``, ``tasks.summary/payload/group_key`` and
+    ``film_added.film_key`` (the latter stores forward slashes, ``tasks.group_key``
+    stores a lowercased path) in one pass.
+    """
+    if not text or ('ABC-' not in text and 'abc-' not in text):
+        return text
+    variants = sorted(bases, key=len, reverse=True)
+    lookup = {key.lower(): value for key, value in bases.items()}
+    pattern = re.compile('(' + '|'.join(re.escape(base) for base in variants) + r')([\\/\\\\]+)ABC-(\d{5})',
+                         re.IGNORECASE)
+
+    def repl(match: re.Match) -> str:
+        matched_base = str(match.group(1))
+        separator = str(match.group(2))
+        base = bases.get(matched_base, lookup.get(matched_base.lower(), matched_base))
+        folder = f'g{int(str(match.group(3))) // GROUPED_PER_DIR:03d}'
+        if matched_base.islower():
+            base = base.lower()
+        return f'{base}{separator}{folder}'
+
+    return pattern.sub(repl, text)
+
+
+def rewrite_grouped_data(source_data: Path, target_data: Path, media_root: Path, grouped_root: Path) -> None:
+    """Copy the per-film data dir and repoint every stored path at the grouped layout."""
+    if target_data.exists():
+        shutil.rmtree(target_data)
+    target_data.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(source_data, target_data)
+    bases = grouped_base_map(str(media_root), str(grouped_root))
+    connection = sqlite3.connect(target_data / 'tasks.db')
+    try:
+        jobs = (
+            ('SELECT rowid, summary, payload FROM library_films',
+             'UPDATE library_films SET summary = ?, payload = ? WHERE rowid = ?'),
+            ('SELECT rowid, summary, payload, group_key FROM tasks',
+             'UPDATE tasks SET summary = ?, payload = ?, group_key = ? WHERE rowid = ?'),
+            ('SELECT rowid, film_key FROM film_added',
+             'UPDATE film_added SET film_key = ? WHERE rowid = ?'),
+        )
+        for select_sql, update_sql in jobs:
+            updates = []
+            for row in connection.execute(select_sql).fetchall():
+                values = [rewrite_grouped_text(value, bases) for value in row[1:]]
+                if values != list(row[1:]):
+                    updates.append((*values, row[0]))
+            if updates:
+                connection.executemany(update_sql, updates)
+        connection.commit()
+    finally:
+        connection.close()
+    bridge_path = target_data / 'fnos_bridge.json'
+    if bridge_path.is_file():
+        try:
+            bridge = json.loads(bridge_path.read_text(encoding='utf-8'))
+        except ValueError:
+            bridge = None
+        if isinstance(bridge, dict) and isinstance(bridge.get('media_dirs'), list):
+            bridge['media_dirs'] = [rewrite_grouped_base(str(item), bases) for item in bridge['media_dirs']]
+            bridge_path.write_text(json.dumps(bridge, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+
+
+def rewrite_grouped_base(value: str, bases: dict[str, str]) -> str:
+    """Repoint a plain config path (fnos_bridge media_dirs) at the grouped root."""
+    for old, new in sorted(bases.items(), key=lambda item: len(item[0]), reverse=True):
+        if len(value) >= len(old) and value[:len(old)].lower() == old.lower():
+            return new + value[len(old):]
+    return value
+
+
 def prepare_one(size: int, output: Path, meta_file: Path, force: bool) -> dict:
     """Child mode: build one fixture size in a fresh process."""
     output = Path(output).resolve()
@@ -164,9 +289,19 @@ def prepare_one(size: int, output: Path, meta_file: Path, force: bool) -> dict:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(data_dir, target)
 
+        # Item 189 B10: grouped media layout + its own data copy, so the
+        # NAS-style stat latency scenario measures a shared-directory library
+        # next to the one-folder-per-film default.
+        grouped_root = write_grouped_media(media_root, size, force)
+        grouped_target = output / f'size-grouped-{size}' / 'data'
+        rewrite_grouped_data(target, grouped_target, media_root, grouped_root)
+
         media_files, media_bytes, media_sha = tree_digest(media_root)
         data_files, data_bytes, data_sha = tree_digest(target)
         database = target / 'tasks.db'
+        grouped_files, grouped_bytes, grouped_sha = tree_digest(grouped_root)
+        grouped_data_files, grouped_data_bytes, grouped_data_sha = tree_digest(grouped_target)
+        grouped_db = grouped_target / 'tasks.db'
         summaries = fixture['summaries']
         meta = {
             'films': size,
@@ -181,6 +316,19 @@ def prepare_one(size: int, output: Path, meta_file: Path, force: bool) -> dict:
             'tasks_db_sha256': file_sha256(database),
             'media_dir': f'media-{size}',
             'data_dir': f'size-{size}/data',
+            'grouped': {
+                'per_dir': GROUPED_PER_DIR,
+                'media_dir': f'media-grouped-{size}',
+                'data_dir': f'size-grouped-{size}/data',
+                'media_files': grouped_files,
+                'media_bytes': grouped_bytes,
+                'media_tree_sha256': grouped_sha,
+                'data_files': grouped_data_files,
+                'data_bytes': grouped_data_bytes,
+                'data_tree_sha256': grouped_data_sha,
+                'tasks_db_bytes': grouped_db.stat().st_size,
+                'tasks_db_sha256': file_sha256(grouped_db),
+            },
             'generation_seconds': round(time.time() - started, 2),
         }
         Path(meta_file).write_text(json.dumps(meta, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')

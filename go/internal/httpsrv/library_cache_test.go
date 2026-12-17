@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -17,12 +18,44 @@ type statSources struct {
 	items           []*OrderedMap
 	revision        int
 	deleted         []string
-	statCalls       int64
+	statCalls       int64 // per-path probes (Deps.Stat)
+	infoCalls       int64 // directory probes (Deps.StatInfo)
 	statDelay       time.Duration
 	stat            func(string) error
+	info            func(string) (os.FileInfo, error)
+	statLog         []string
+	infoLog         []string
 	libs            []Library
 	roots           []string
 	catalogRevCalls int64
+}
+
+func (s *statSources) recordStat(path string) {
+	s.mu.Lock()
+	s.statLog = append(s.statLog, path)
+	s.mu.Unlock()
+}
+
+func (s *statSources) recordInfo(path string) {
+	s.mu.Lock()
+	s.infoLog = append(s.infoLog, path)
+	s.mu.Unlock()
+}
+
+// resetProbes clears the probe logs and counters between assertions.
+func (s *statSources) resetProbes() {
+	atomic.StoreInt64(&s.statCalls, 0)
+	atomic.StoreInt64(&s.infoCalls, 0)
+	s.mu.Lock()
+	s.statLog = nil
+	s.infoLog = nil
+	s.mu.Unlock()
+}
+
+func (s *statSources) probeLog() (paths []string, dirs []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string{}, s.statLog...), append([]string{}, s.infoLog...)
 }
 
 func (s *statSources) Catalog() ([]*OrderedMap, error) {
@@ -61,6 +94,7 @@ func (s *statSources) ListPathMappings() []PathMapping         { return nil }
 func (s *statSources) Libraries() []Library                    { return s.libs }
 func (s *statSources) Stat(path string) error {
 	atomic.AddInt64(&s.statCalls, 1)
+	s.recordStat(path)
 	if s.statDelay > 0 {
 		time.Sleep(s.statDelay)
 	}
@@ -69,6 +103,19 @@ func (s *statSources) Stat(path string) error {
 	}
 	_, err := os.Stat(path)
 	return err
+}
+
+// StatInfo is the directory-level probe of the availability cache.
+func (s *statSources) StatInfo(path string) (os.FileInfo, error) {
+	atomic.AddInt64(&s.infoCalls, 1)
+	s.recordInfo(path)
+	if s.statDelay > 0 {
+		time.Sleep(s.statDelay)
+	}
+	if s.info != nil {
+		return s.info(path)
+	}
+	return os.Stat(path)
 }
 
 func statFilm(id, video string) *OrderedMap {
@@ -120,46 +167,69 @@ func newStatFixtureServer(t *testing.T) (*Server, *statSources, string) {
 		LibrarySources: src, Collection: col,
 		MediaRoots:     func() []string { return []string{root} },
 		Stat:           src.Stat,
+		StatInfo:       src.StatInfo,
 		TrustedProxies: map[string]bool{},
 		Clock:          func() time.Time { return clock },
 	}
 	return New(deps), src, root
 }
 
-func TestPerRequestStatSemanticsAndExternalDeletion(t *testing.T) {
+// TestStatCacheHitAndExternalDeletion replaces the pre-B10 per-request stat
+// parity assertion with the cache contract: a warm overview answers from the
+// directory snapshot (no per-path stat), and an external deletion is still
+// noticed on the very next request without a TTL.
+func TestStatCacheHitAndExternalDeletion(t *testing.T) {
 	srv, src, root := newStatFixtureServer(t)
 	libs := src.libs
 	etag1, payload1 := srv.lib.OverviewPageJSON(24, 0, libs, OverviewOptions{})
 	if len(payload1) == 0 {
 		t.Fatal("empty payload")
 	}
-	firstCalls := atomic.LoadInt64(&src.statCalls)
-	// Build stats each path once, then the availability pass stats again.
-	if firstCalls < 3 {
-		t.Fatalf("expected per-request stat calls, got %d", firstCalls)
+	// Cold build: all three films live in one directory, so the build probes
+	// the directory once and each film path once.
+	if calls := atomic.LoadInt64(&src.statCalls); calls != 3 {
+		t.Fatalf("cold build path probes = %d, want 3", calls)
 	}
-	atomic.StoreInt64(&src.statCalls, 0)
+	if dirs := atomic.LoadInt64(&src.infoCalls); dirs != 1 {
+		t.Fatalf("cold build directory probes = %d, want 1", dirs)
+	}
+
+	// Warm request: the directory snapshot answers every path, so the only
+	// filesystem probe is the directory signature itself.
+	src.resetProbes()
 	etag2, _ := srv.lib.OverviewPageJSON(24, 0, libs, OverviewOptions{})
 	if etag2 != etag1 {
 		t.Fatal("unchanged request etag differs")
 	}
-	secondCalls := atomic.LoadInt64(&src.statCalls)
-	if secondCalls < 3 {
-		t.Fatalf("cache hit must still stat every film path, got %d calls", secondCalls)
+	if calls := atomic.LoadInt64(&src.statCalls); calls != 0 {
+		t.Fatalf("cache hit probed %d film paths, want 0", calls)
+	}
+	if dirs := atomic.LoadInt64(&src.infoCalls); dirs != 1 {
+		t.Fatalf("cache hit directory probes = %d, want 1", dirs)
+	}
+	stats := srv.lib.LibraryCacheStats()
+	if stats["stat_reuse"] < 3 {
+		t.Fatalf("expected 3 reused verdicts, got %v", stats)
 	}
 
 	// External deletion is noticed on the very next request, without a TTL.
 	if err := os.Remove(filepath.Join(root, "A-0002.mp4")); err != nil {
 		t.Fatal(err)
 	}
+	src.resetProbes()
 	etag3, payload3 := srv.lib.OverviewPageJSON(24, 0, libs, OverviewOptions{})
-	if etag3 == etag1 {
+	if etag3 == etag2 {
 		t.Fatal("deletion did not change the etag")
 	}
 	parsed, _ := ParseJSON(payload3)
 	obj := parsed.(*OrderedMap)
 	if total, _ := toFloat(mustGet(obj, "total")); total != 2 {
 		t.Fatalf("expected 2 films after deletion, got %v", total)
+	}
+	// Only the moved directory was refreshed: its three known paths were
+	// re-probed, nothing else.
+	if calls := atomic.LoadInt64(&src.statCalls); calls != 3 {
+		t.Fatalf("directory refresh path probes = %d, want 3", calls)
 	}
 	src.mu.Lock()
 	deleted := append([]string{}, src.deleted...)
@@ -168,28 +238,237 @@ func TestPerRequestStatSemanticsAndExternalDeletion(t *testing.T) {
 		t.Fatalf("deleted catalog entries %v", deleted)
 	}
 
+	// The deletion bumped the catalog revision, so the next request rebuilds
+	// the collection from the remaining two films (one probe each), and the
+	// request after that is a pure directory-signature hit again.
+	src.resetProbes()
+	etag4, _ := srv.lib.OverviewPageJSON(24, 0, libs, OverviewOptions{})
+	if etag4 != etag3 {
+		t.Fatal("post-deletion etag is unstable")
+	}
+	if calls := atomic.LoadInt64(&src.statCalls); calls != 2 {
+		t.Fatalf("post-deletion rebuild probed %d paths, want 2", calls)
+	}
+	src.resetProbes()
+	etag5, _ := srv.lib.OverviewPageJSON(24, 0, libs, OverviewOptions{})
+	if etag5 != etag3 {
+		t.Fatal("post-deletion etag is unstable")
+	}
+	if calls := atomic.LoadInt64(&src.statCalls); calls != 0 {
+		t.Fatalf("post-deletion cache hit probed %d paths, want 0", calls)
+	}
+	if dirs := atomic.LoadInt64(&src.infoCalls); dirs != 1 {
+		t.Fatalf("post-deletion cache hit directory probes = %d, want 1", dirs)
+	}
+
 	// A file that is not missing under the root is kept (stat error is not a deletion).
 	src2 := &statSources{roots: []string{root}}
 	src2.libs = libs
 	src2.items = []*OrderedMap{statFilm("B-0001", filepath.Join(root, "B-0001.mp4"))}
 	src2.stat = func(string) error { return os.ErrPermission }
 	srv2 := New(Deps{Users: NewMemoryUserStore(), WebDir: t.TempDir(), DataDir: t.TempDir(),
-		LibrarySources: src2, MediaRoots: func() []string { return []string{root} }, Stat: src2.Stat,
-		TrustedProxies: map[string]bool{}})
+		LibrarySources: src2, MediaRoots: func() []string { return []string{root} },
+		Stat: src2.Stat, StatInfo: src2.StatInfo, TrustedProxies: map[string]bool{}})
 	_, payload := srv2.lib.OverviewPageJSON(24, 0, libs, OverviewOptions{})
 	parsed, _ = ParseJSON(payload)
 	if total, _ := toFloat(mustGet(parsed.(*OrderedMap), "total")); total != 1 {
 		t.Fatalf("non-ENOENT stat error dropped a film: %v", total)
 	}
+	// An unreadable directory (non-ENOENT) falls back to per-path probes and
+	// still never deletes a film.
+	src3 := &statSources{roots: []string{root}}
+	src3.libs = libs
+	src3.items = []*OrderedMap{statFilm("C-0001", filepath.Join(root, "C-0001.mp4"))}
+	src3.info = func(string) (os.FileInfo, error) { return nil, os.ErrPermission }
+	src3.stat = func(string) error { return os.ErrPermission }
+	srv3 := New(Deps{Users: NewMemoryUserStore(), WebDir: t.TempDir(), DataDir: t.TempDir(),
+		LibrarySources: src3, MediaRoots: func() []string { return []string{root} },
+		Stat: src3.Stat, StatInfo: src3.StatInfo, TrustedProxies: map[string]bool{}})
+	_, payload = srv3.lib.OverviewPageJSON(24, 0, libs, OverviewOptions{})
+	parsed, _ = ParseJSON(payload)
+	if total, _ := toFloat(mustGet(parsed.(*OrderedMap), "total")); total != 1 {
+		t.Fatalf("unreadable directory dropped a film: %v", total)
+	}
+}
+
+// TestStatCacheIncrementalInvalidation covers the invalidation matrix: a moved
+// directory is refreshed on its own, an unchanged one keeps its snapshot, a
+// catalog revision bump re-probes everything, and a vanished directory still
+// drops its films.
+func TestStatCacheIncrementalInvalidation(t *testing.T) {
+	root := t.TempDir()
+	dirA := filepath.Join(root, "A")
+	dirB := filepath.Join(root, "B")
+	for _, dir := range []string{dirA, dirB} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	paths := []string{
+		filepath.Join(dirA, "A-0001.mp4"), filepath.Join(dirA, "A-0002.mp4"), filepath.Join(dirA, "A-0003.mp4"),
+		filepath.Join(dirB, "B-0001.mp4"), filepath.Join(dirB, "B-0002.mp4"), filepath.Join(dirB, "B-0003.mp4"),
+	}
+	for _, p := range paths {
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := &statSources{roots: []string{root}}
+	src.libs = []Library{{Key: "local:movies", Name: "Local", Roots: []string{root}}}
+	for i, p := range paths {
+		src.items = append(src.items, statFilm(fmt.Sprintf("F-%04d", i+1), p))
+	}
+	srv := New(Deps{Users: NewMemoryUserStore(), WebDir: t.TempDir(), DataDir: t.TempDir(),
+		LibrarySources: src, MediaRoots: func() []string { return []string{root} },
+		Stat: src.Stat, StatInfo: src.StatInfo, TrustedProxies: map[string]bool{}})
+	_, payload := srv.lib.OverviewPageJSON(24, 0, src.libs, OverviewOptions{})
+	if total, _ := toFloat(mustGet(mustParse(t, payload), "total")); total != 6 {
+		t.Fatalf("cold total = %v, want 6", total)
+	}
+	if calls, dirs := atomic.LoadInt64(&src.statCalls), atomic.LoadInt64(&src.infoCalls); calls != 6 || dirs != 2 {
+		t.Fatalf("cold probes = %d paths / %d dirs, want 6/2", calls, dirs)
+	}
+
+	// Warm: two directory signatures only.
+	src.resetProbes()
+	srv.lib.OverviewPageJSON(24, 0, src.libs, OverviewOptions{})
+	if calls, dirs := atomic.LoadInt64(&src.statCalls), atomic.LoadInt64(&src.infoCalls); calls != 0 || dirs != 2 {
+		t.Fatalf("warm probes = %d paths / %d dirs, want 0/2", calls, dirs)
+	}
+
+	// A change inside dir A refreshes dir A only; dir B keeps its snapshot.
+	if err := os.Remove(filepath.Join(dirA, "A-0002.mp4")); err != nil {
+		t.Fatal(err)
+	}
+	src.resetProbes()
+	_, payload = srv.lib.OverviewPageJSON(24, 0, src.libs, OverviewOptions{})
+	if total, _ := toFloat(mustGet(mustParse(t, payload), "total")); total != 5 {
+		t.Fatalf("total after in-dir deletion = %v, want 5", total)
+	}
+	probedPaths, probedDirs := src.probeLog()
+	dirBNorm := osNormCase(dirB) + string(os.PathSeparator)
+	for _, p := range probedPaths {
+		if strings.HasPrefix(osNormCase(p), dirBNorm) {
+			t.Fatalf("unchanged directory was re-probed: %s", p)
+		}
+	}
+	if len(probedPaths) != 3 {
+		t.Fatalf("refreshed %d paths, want the 3 known paths of dir A: %v", len(probedPaths), probedPaths)
+	}
+	// Each directory is validated once per pass; the deletion request runs the
+	// availability pass and then the collection rebuild, so two passes at most.
+	dirCounts := map[string]int{}
+	for _, dir := range probedDirs {
+		dirCounts[osNormCase(dir)]++
+	}
+	if len(dirCounts) != 2 || dirCounts[osNormCase(dirA)] == 0 || dirCounts[osNormCase(dirB)] == 0 {
+		t.Fatalf("unexpected directory signature probes: %v", probedDirs)
+	}
+	for dir, count := range dirCounts {
+		if count > 2 {
+			t.Fatalf("directory %s signature probed %d times in one request", dir, count)
+		}
+	}
+
+	// A catalog revision bump drops every snapshot and re-probes all paths.
+	src.mu.Lock()
+	src.revision++
+	src.mu.Unlock()
+	src.resetProbes()
+	srv.lib.OverviewPageJSON(24, 0, src.libs, OverviewOptions{})
+	if calls := atomic.LoadInt64(&src.statCalls); calls == 0 {
+		t.Fatalf("revision bump did not re-probe paths (stats=%v)", srv.lib.LibraryCacheStats())
+	}
+	// The rebuilt snapshot is cached again.
+	src.resetProbes()
+	srv.lib.OverviewPageJSON(24, 0, src.libs, OverviewOptions{})
+	if calls := atomic.LoadInt64(&src.statCalls); calls != 0 {
+		t.Fatalf("post-revision warm request probed %d paths, want 0", calls)
+	}
+
+	// A vanished film folder is still a deletion: the directory cannot be
+	// stat'ed, so the pass falls back to per-path probes and drops it.
+	if err := os.RemoveAll(dirB); err != nil {
+		t.Fatal(err)
+	}
+	src.mu.Lock()
+	src.deleted = nil
+	src.mu.Unlock()
+	src.resetProbes()
+	_, payload = srv.lib.OverviewPageJSON(24, 0, src.libs, OverviewOptions{})
+	if total, _ := toFloat(mustGet(mustParse(t, payload), "total")); total != 2 {
+		t.Fatalf("total after folder removal = %v, want 2 (A-0001, A-0003)", total)
+	}
+	src.mu.Lock()
+	deleted := append([]string{}, src.deleted...)
+	src.mu.Unlock()
+	if len(deleted) != 3 {
+		t.Fatalf("deleted catalog entries = %v, want the 3 dir B films", deleted)
+	}
+}
+
+// TestStatCachePerFilmDirectoryKeepsOneProbePerFilm pins the layout rule: when
+// every film has its own directory the snapshot would add a syscall, so the
+// plain per-path probe stays (Python parity, no regression).
+func TestStatCachePerFilmDirectoryKeepsOneProbePerFilm(t *testing.T) {
+	root := t.TempDir()
+	src := &statSources{roots: []string{root}}
+	src.libs = []Library{{Key: "local:movies", Name: "Local", Roots: []string{root}}}
+	for index := 0; index < 4; index++ {
+		code := fmt.Sprintf("P-%04d", index+1)
+		dir := filepath.Join(root, code)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		video := filepath.Join(dir, code+".mp4")
+		if err := os.WriteFile(video, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		src.items = append(src.items, statFilm(code, video))
+	}
+	srv := New(Deps{Users: NewMemoryUserStore(), WebDir: t.TempDir(), DataDir: t.TempDir(),
+		LibrarySources: src, MediaRoots: func() []string { return []string{root} },
+		Stat: src.Stat, StatInfo: src.StatInfo, TrustedProxies: map[string]bool{}})
+	_, payload := srv.lib.OverviewPageJSON(24, 0, src.libs, OverviewOptions{})
+	if total, _ := toFloat(mustGet(mustParse(t, payload), "total")); total != 4 {
+		t.Fatalf("total = %v, want 4", total)
+	}
+	if calls, dirs := atomic.LoadInt64(&src.statCalls), atomic.LoadInt64(&src.infoCalls); calls != 4 || dirs != 0 {
+		t.Fatalf("one-film directories: %d path probes / %d dir probes, want 4/0", calls, dirs)
+	}
+	// Warm requests cost exactly the same one probe per film as Python.
+	src.resetProbes()
+	srv.lib.OverviewPageJSON(24, 0, src.libs, OverviewOptions{})
+	if calls, dirs := atomic.LoadInt64(&src.statCalls), atomic.LoadInt64(&src.infoCalls); calls != 4 || dirs != 0 {
+		t.Fatalf("warm one-film directories: %d path probes / %d dir probes, want 4/0", calls, dirs)
+	}
+	// The deletion is still immediate.
+	if err := os.Remove(filepath.Join(root, "P-0002", "P-0002.mp4")); err != nil {
+		t.Fatal(err)
+	}
+	_, payload = srv.lib.OverviewPageJSON(24, 0, src.libs, OverviewOptions{})
+	if total, _ := toFloat(mustGet(mustParse(t, payload), "total")); total != 3 {
+		t.Fatalf("total after deletion = %v, want 3", total)
+	}
+}
+
+func mustParse(t *testing.T, payload []byte) *OrderedMap {
+	t.Helper()
+	parsed, _ := ParseJSON(payload)
+	obj, ok := parsed.(*OrderedMap)
+	if !ok {
+		t.Fatalf("payload is not an object")
+	}
+	return obj
 }
 
 func TestConcurrentIdenticalRequestsShareOneStatPass(t *testing.T) {
 	srv, src, _ := newStatFixtureServer(t)
 	libs := src.libs
-	// Warm the collection cache (not the availability pass).
+	// Warm the collection and directory snapshot caches.
 	srv.lib.OverviewPageJSON(24, 0, libs, OverviewOptions{})
 	srv.lib.ResetLibraryCacheStats()
-	atomic.StoreInt64(&src.statCalls, 0)
+	src.resetProbes()
 	src.statDelay = 60 * time.Millisecond
 
 	var wg sync.WaitGroup
@@ -214,9 +493,48 @@ func TestConcurrentIdenticalRequestsShareOneStatPass(t *testing.T) {
 	if len(etags) != 3 || etags[0] != etags[1] || etags[1] != etags[2] {
 		t.Fatalf("concurrent etags differ: %v", etags)
 	}
-	calls := atomic.LoadInt64(&src.statCalls)
-	if calls != 3 {
-		t.Fatalf("expected one shared stat pass (3 calls), got %d", calls)
+	// The single-flight availability pass is shared: one directory signature
+	// probe and no per-path probes for the three concurrent requests.
+	if dirs := atomic.LoadInt64(&src.infoCalls); dirs != 1 {
+		t.Fatalf("expected one shared directory probe, got %d", dirs)
+	}
+	if calls := atomic.LoadInt64(&src.statCalls); calls != 0 {
+		t.Fatalf("expected no per-path probes on a warm snapshot, got %d", calls)
+	}
+	stats := srv.lib.LibraryCacheStats()
+	if stats["check_reuse"] < 2 {
+		t.Fatalf("expected check_reuse>=2, got %v", stats)
+	}
+}
+
+// TestConcurrentIdenticalRequestsShareOneColdStatPass keeps the pre-B10
+// single-flight contract for a cold pass: concurrent identical requests run
+// the availability pass once.
+func TestConcurrentIdenticalRequestsShareOneColdStatPass(t *testing.T) {
+	srv, src, _ := newStatFixtureServer(t)
+	libs := src.libs
+	// Build the collection first, then drop only the snapshot cache so the
+	// availability pass runs cold (three per-path probes, one directory probe).
+	srv.lib.OverviewPageJSON(24, 0, libs, OverviewOptions{})
+	srv.lib.stat.reset()
+	srv.lib.ResetLibraryCacheStats()
+	src.resetProbes()
+	src.statDelay = 60 * time.Millisecond
+
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < 3; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			srv.lib.OverviewPageJSON(24, 0, libs, OverviewOptions{Query: ""})
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if calls := atomic.LoadInt64(&src.statCalls); calls != 3 {
+		t.Fatalf("expected one shared cold stat pass (3 path probes), got %d", calls)
 	}
 	stats := srv.lib.LibraryCacheStats()
 	if stats["check_reuse"] < 2 {

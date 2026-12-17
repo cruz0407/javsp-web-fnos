@@ -399,8 +399,10 @@ def server_environment(data_dir: Path, port: int, repo: Path) -> dict:
 
 def spawn_server(stack: str, *, repo: Path, go_binary: Path | None, python: str,
                  data_dir: Path, port: int, work_dir: Path, version: str,
-                 log_path: Path):
+                 log_path: Path, env_extra: dict | None = None):
     env = server_environment(data_dir, port, repo)
+    if env_extra:
+        env.update({key: str(value) for key, value in env_extra.items()})
     log_path.parent.mkdir(parents=True, exist_ok=True)
     handle = log_path.open('wb')
     if stack == 'go':
@@ -462,14 +464,15 @@ def wait_health(port: int, proc, log_path: Path, started_at: float, timeout: flo
 
 def start_and_prepare(stack: str, *, repo: Path, go_binary, python: str, fixture_data: Path,
                       run_root: Path, work_dir: Path, logs_dir: Path, log_name: str,
-                      port: int, version: str, start_timeout: float):
+                      port: int, version: str, start_timeout: float,
+                      env_extra: dict | None = None):
     data_dir = run_root / 'data'
     copy_data(fixture_data, data_dir)
     log_path = logs_dir / log_name
     started_at = time.perf_counter()
     proc, handle = spawn_server(stack, repo=repo, go_binary=go_binary, python=python,
                                 data_dir=data_dir, port=port, work_dir=work_dir,
-                                version=version, log_path=log_path)
+                                version=version, log_path=log_path, env_extra=env_extra)
     try:
         start_ms = wait_health(port, proc, log_path, started_at, start_timeout)
         client = Client(port)
@@ -716,6 +719,92 @@ def measure_stack(stack: str, size: int, fixture_data: Path, work_dir: Path, log
         'cold_runs': cold_runs,
         'main': main,
     }
+
+
+# --------------------------------------------------------------------------- NAS stat latency
+
+def nas_stat_run(size: int, fixture_data: Path, work_dir: Path, logs_dir: Path, options: dict,
+                 layout: str, cache_mode: str) -> dict:
+    """Item 189 B10: overview under a NAS-style per-stat latency.
+
+    The Go binary exposes two diagnostics-only switches (defaults reproduce
+    production): JAVSP_LIBRARY_STAT_LATENCY_MS sleeps before every availability
+    stat, and JAVSP_LIBRARY_STAT_CACHE=off restores the pre-B10 per-request stat
+    semantics. Both variants therefore run in the same run, on the same runner
+    and fixture, so the cache-on/cache-off delta is a real A/B.
+    """
+    tag = f'{layout}-{cache_mode}-{size}'
+    run_root = work_dir / f'go-nas-{tag}'
+    log_name = f'go-nas-{tag}.log'
+    env_extra = {
+        'JAVSP_LIBRARY_STAT_LATENCY_MS': options['nas_stat_latency_ms'],
+        'JAVSP_LIBRARY_STAT_CACHE': 'on' if cache_mode == 'on' else 'off',
+    }
+    try:
+        proc, handle, client, log_path, info = start_and_prepare(
+            'go', repo=options['repo'], go_binary=options['go_binary'], python=options['python'],
+            fixture_data=fixture_data, run_root=run_root, work_dir=work_dir, logs_dir=logs_dir,
+            log_name=log_name, port=options['port'], version=options['version'],
+            start_timeout=options['start_timeout'], env_extra=env_extra)
+        try:
+            cold = client.request('GET', VIEW_ROUTE)
+            if cold.status != 200:
+                raise RuntimeError(f'cold overview failed: {cold.status} {cold.body[:200]!r}')
+            warm = []
+            for _ in range(options['nas_warm_requests']):
+                response = client.request('GET', VIEW_ROUTE)
+                if response.status != 200:
+                    raise RuntimeError(f'warm overview failed: {response.status}')
+                warm.append(round(response.elapsed_ms, 2))
+            return {
+                'layout': layout,
+                'cache': cache_mode,
+                'size': size,
+                'stat_latency_ms': options['nas_stat_latency_ms'],
+                'cold_ms': round(cold.elapsed_ms, 2),
+                'cold_status': cold.status,
+                'cold_bytes': len(cold.body),
+                'etag': cold.etag,
+                'warm_runs_ms': warm,
+                'warm_median_ms': round_or_none(statistics.median(warm)) if warm else None,
+                'warm_p95_ms': round_or_none(percentile(warm, 95)) if warm else None,
+                'start_ms': info['start_ms'],
+                'log': str(log_path),
+            }
+        finally:
+            client.close()
+            stop_process(proc, handle)
+    finally:
+        wait_port_closed(options['port'])
+        if not options['keep_work']:
+            shutil.rmtree(run_root, ignore_errors=True)
+
+
+def measure_nas_stat(sizes: list[int], fixtures: Path, selected: dict, work_dir: Path,
+                     logs_dir: Path, options: dict) -> dict:
+    """Run the NAS stat-latency A/B per size and media layout."""
+    document = {}
+    layouts = (('film', lambda size: Path(selected[str(size)]['data_path'])),
+               ('grouped', lambda size: fixtures / f'size-grouped-{size}' / 'data'))
+    for size in sizes:
+        entry = {}
+        for layout, resolver in layouts:
+            data_dir = resolver(size)
+            if not data_dir.is_dir():
+                entry[layout] = {'skipped': f'fixture data missing: {data_dir}'}
+                continue
+            variants = {}
+            for cache_mode in ('off', 'on'):
+                try:
+                    variants[cache_mode] = nas_stat_run(size, data_dir, work_dir, logs_dir, options,
+                                                        layout, cache_mode)
+                except Exception as exc:  # noqa: BLE001 - reported in the table
+                    variants[cache_mode] = {'error': f'{type(exc).__name__}: {exc}'}
+                print(f'[perf] nas-stat size={size} layout={layout} cache={cache_mode} done',
+                      file=sys.stderr, flush=True)
+            entry[layout] = variants
+        document[str(size)] = entry
+    return document
 
 
 # --------------------------------------------------------------------------- fixture metadata
@@ -1197,7 +1286,44 @@ def render_markdown(document: dict) -> str:
     add('> 体积口径：Go 镜像是在 Python 基础运行时之上替换 web 层（去掉 fastapi/uvicorn/pystray 等，加入 Go 二进制），'
         'Chromium/ffmpeg/字体等公共层两镜像相同；本表同时给出“语言产物”与“整镜像”两种口径。')
     add('')
-    add('## 5. 峰值内存与边界说明')
+    nas_stat = document.get('nas_stat')
+    if isinstance(nas_stat, dict) and 'error' not in nas_stat:
+        add('## 5. NAS 模拟 stat 延迟（item 189 B10 可用性缓存 A/B）')
+        add('')
+        latency = None
+        for size_entry in nas_stat.values():
+            for layout_entry in (size_entry or {}).values():
+                if isinstance(layout_entry, dict):
+                    for variant in layout_entry.values():
+                        if isinstance(variant, dict) and variant.get('stat_latency_ms'):
+                            latency = variant['stat_latency_ms']
+        add(f'- 口径：Go 二进制在每次可用性 stat 前按 `JAVSP_LIBRARY_STAT_LATENCY_MS={latency}` ms 休眠，'
+            '模拟 NAS 上每次 stat 的往返开销；`JAVSP_LIBRARY_STAT_CACHE=off` 还原 B10 前的逐请求 stat 语义，'
+            '`on`（默认）为目录级快照缓存。两个开关都是诊断用，默认值即生产行为。')
+        add('- 布局：`film` = 每片独立目录（`media-N/<code>/<code>.mp4`，JavSP 默认，夹具 `size-N/data`）；'
+            '`grouped` = 每 100 片共享一个目录（`media-grouped-N/gNNN/<code>.mp4`，夹具 `size-grouped-N/data`）。')
+        add('')
+        add('| 规模 | 布局 | 缓存 | 首请求（ms） | 热请求中位（ms） | 热请求 p95（ms） | 置信 | 说明 |')
+        add('| ---: | --- | --- | ---: | ---: | ---: | --- | --- |')
+        for size in sorted(nas_stat, key=lambda value: int(value)):
+            size_entry = nas_stat[size] or {}
+            for layout in ('film', 'grouped'):
+                layout_entry = size_entry.get(layout) or {}
+                for cache_mode in ('off', 'on'):
+                    variant = layout_entry.get(cache_mode)
+                    if not isinstance(variant, dict) or variant.get('error'):
+                        error = (variant or {}).get('error') if isinstance(variant, dict) else 'missing'
+                        add(f'| {size} | {layout} | {cache_mode} | — | — | — | 失败 | {_cell(error)} |')
+                        continue
+                    add(f"| {size} | {layout} | {cache_mode} | {fmt_ms(variant.get('cold_ms'))} | "
+                        f"{fmt_ms(variant.get('warm_median_ms'))} | {fmt_ms(variant.get('warm_p95_ms'))} | 实测 | "
+                        f"首请求 bytes={variant.get('cold_bytes')}；热请求样本 {len(variant.get('warm_runs_ms') or [])} 次 |")
+        add('')
+        add('> `film` 布局下每片独占一个目录，逐请求至少需要每片一次 stat 才能保证「外部删除下一请求即时生效」；'
+            '`grouped` 布局下同目录多片共享一次目录签名 stat，是 B10 目录快照的直接收益口径。')
+        add('')
+
+    add('## 6. 峰值内存与边界说明')
     add('')
     add('- Chromium（浏览器抓取）、ffmpeg 抽帧/转码、`python -m javsp` 爬虫子进程在两栈完全相同，'
         '且本基准不触发任务执行，因此不计入语言差异；表中只计主进程 `/proc/<pid>/status` 的 VmRSS / VmHWM。')
@@ -1264,6 +1390,8 @@ def run_comparison(args) -> tuple[dict, int]:
         'idle_settle': args.idle_settle_seconds,
         'start_timeout': args.start_timeout,
         'keep_work': args.keep_work,
+        'nas_stat_latency_ms': args.nas_stat_latency_ms,
+        'nas_warm_requests': args.nas_warm_requests,
     }
     results = {}
     failed = False
@@ -1282,6 +1410,14 @@ def run_comparison(args) -> tuple[dict, int]:
                 print(f'[perf] {stack} {size} failed: {exc}', file=sys.stderr, flush=True)
             print(f'[perf] finished {stack} size={size}', file=sys.stderr, flush=True)
         results[str(size)] = entry
+    nas_stat = None
+    if args.nas_stat_latency_ms and args.nas_stat_latency_ms > 0 and 'go' in stacks:
+        print(f'[perf] nas-stat scenario: latency={args.nas_stat_latency_ms}ms', file=sys.stderr, flush=True)
+        try:
+            nas_stat = measure_nas_stat(args.sizes, fixtures, selected, work_dir, logs_dir, options)
+        except Exception as exc:  # noqa: BLE001 - reported in the artifact
+            nas_stat = {'error': f'{type(exc).__name__}: {exc}'}
+            print(f'[perf] nas-stat scenario failed: {exc}', file=sys.stderr, flush=True)
     artifact_sizes = None
     if args.sizes_json and args.sizes_json.is_file():
         try:
@@ -1318,6 +1454,7 @@ def run_comparison(args) -> tuple[dict, int]:
             ],
         },
         'artifact_sizes': artifact_sizes,
+        'nas_stat': nas_stat,
         'results': results,
         'command': ' '.join(sys.argv),
     }
@@ -1355,6 +1492,10 @@ def main(argv=None) -> int:
     parser.add_argument('--clients', type=int, default=5)
     parser.add_argument('--per-client-requests', type=int, default=40)
     parser.add_argument('--idle-settle-seconds', type=float, default=1.0)
+    parser.add_argument('--nas-stat-latency-ms', type=float, default=0.2,
+                        help='item 189 B10: simulated per-stat latency for the NAS availability scenario (0 disables)')
+    parser.add_argument('--nas-warm-requests', type=int, default=5,
+                        help='item 189 B10: warm overview samples per NAS stat-latency variant')
     parser.add_argument('--start-timeout', type=float, default=180.0)
     parser.add_argument('--keep-work', action='store_true')
     parser.add_argument('--collect-sizes', type=Path, metavar='OUT', help='measure artifact/image sizes and exit')
