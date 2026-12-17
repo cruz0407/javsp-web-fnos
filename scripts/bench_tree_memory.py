@@ -644,13 +644,6 @@ def stack_environment(*, repo: Path, data_dir: Path, port: int, display: str,
         if key.lower() in ('http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'):
             env.pop(key, None)
     env.update({
-        # Python's task runner puts the repository root on the scraper's
-        # PYTHONPATH (javsp imports javsp_web for manual copy/overrides); the
-        # current Go task queue builds vendor/JavSP + vendor only, so without
-        # this inherited entry the Go scrape child fails with
-        # "No module named 'javsp_web'" after a successful crawl (recorded in
-        # the report §10; this item does not change application logic).
-        'PYTHONPATH': str(repo),
         'DISPLAY': display,
         'JAVSP_GOOGLE_BROWSER_VNC': '1',
         # The benchmark runs the stock Ubuntu ChromeDriver; the binary patcher in
@@ -993,17 +986,6 @@ def measure_stack(stack: str, *,
     media_dir = fixtures_root / fixtures_manifest_entry['media_dir']
     data_dir = run_root / 'data'
     perf.copy_data(fixture_data, data_dir)
-    # Seed the crawler settings file Python itself writes (disabling nothing)
-    # so both stacks start from the same app-produced state.  Without the key,
-    # the current Go task queue forwards JAVSP_WEB_DISABLED_BUILT_INS=null and
-    # `python -m javsp` fails at json.loads/set(); Python's own env builder
-    # always emits `[]`.  Finding recorded in the report (§10) - this item does
-    # not change Go/Python application logic.
-    crawler_settings = data_dir / 'crawler-settings.json'
-    if not crawler_settings.exists():
-        crawler_settings.write_text(
-            json.dumps({'disabled_built_ins': []}, ensure_ascii=False) + '\n',
-            encoding='utf-8')
     load_dir = run_root / 'load' / VIDEO_CODE
     load_dir.mkdir(parents=True, exist_ok=True)
     video = load_dir / f'{VIDEO_CODE}.mp4'
@@ -1534,9 +1516,11 @@ def run_benchmark(args) -> tuple[dict, int]:
                  '高峰 = 负载窗口内树合计最大采样（0.2s 间隔，stills/preview 的 ffmpeg 阶段提速到 0.05s）。'),
                 '负载：① 1000 部夹具 scan（已刮削，0 子任务）；② 1 部 FC2 影片 scrape（mock 站点挑战 → 人工验证浏览器会话 → 正常影片页）；③ stills/generate（ffmpeg 抽帧）；④ /preview（ffmpeg 拼图并轮询到 done）。',
                 '两栈浏览器环境一致：有头 Chromium 跑在 Xvfb 上（JAVSP_GOOGLE_BROWSER_VNC=1），JAVSP_BROWSER_UC=0；二进制路径/版本记录在环境段。',
-                ('夹具数据副本额外写入 app 自身会生成的 `crawler-settings.json`'
-                 '（`{"disabled_built_ins": []}`，两栈相同）并继承 `PYTHONPATH=<repo>`，'
-                 '使 scrape 子进程在 Go 栈也能正常执行；详见报告 §10 记录的 Go 任务环境变量 parity 缺陷。'),
+                ('本轮 Go 构建包含 go/internal/tasks/queue.go 的 sidecar env parity 修复（缺键时 JAVSP_WEB_DISABLED_BUILT_INS 恒为 JSON 数组、'
+                 'PYTHONPATH 含仓库根）；夹具不再写 `crawler-settings.json` 种子、栈环境不再注入 `PYTHONPATH`，'
+                 '两栈按默认状态执行（修复前后对照见报告 §10）。'),
+                ('B10（目录级 stat 快照缓存 + 抽帧任务级 VAAPI 批量）已在本轮 Go 构建内；本夹具为每片独立目录（JavSP 默认布局），'
+                 '每片仍需一次新鲜度 stat，stat 缓存收益主要体现在共享目录大库布局；本表按布局说明，不把跨布局收益计入。'),
             ],
         },
         'results': results,

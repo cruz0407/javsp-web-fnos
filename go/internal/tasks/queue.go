@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -397,6 +398,54 @@ func (m *Manager) defaultCommand(task Task) (string, []string, error) {
 	return m.cfg.PythonPath, []string{"-m", "javsp", "-c", configPath}, nil
 }
 
+// SidecarRepoRoot mirrors the repository-root entry Python's task runner puts
+// on the scraper PYTHONPATH (javsp_web/tasks.py: Path(__file__).parent.parent).
+// `python -m javsp` imports javsp_web from this root after a successful crawl
+// (manual copy / plot overrides), so the child env must carry it too. The
+// bundled layout is <root>/vendor/JavSP; when the layout differs a candidate
+// that actually contains javsp_web/ wins, otherwise the derived parent is kept.
+func SidecarRepoRoot(vendorDir string) string {
+	vendorAbs := AbsPath(vendorDir)
+	parent := filepath.Dir(vendorAbs)
+	candidates := []string{parent}
+	if strings.EqualFold(filepath.Base(parent), "vendor") {
+		candidates = append([]string{filepath.Dir(parent)}, candidates...)
+	}
+	for _, candidate := range candidates {
+		if candidate == "" || candidate == string(filepath.Separator) {
+			continue
+		}
+		if info, err := os.Stat(filepath.Join(candidate, "javsp_web")); err == nil && info.IsDir() {
+			return candidate
+		}
+	}
+	if len(candidates) > 0 {
+		return candidates[0]
+	}
+	return parent
+}
+
+// disabledBuiltInsJSON mirrors tasks.py's
+// json.dumps(sorted(get_disabled_built_in_crawlers())): a missing settings file
+// or a settings object without the disabled_built_ins key is an empty list, and
+// the value is always a JSON array (never null) because javsp parses it with
+// set(json.loads(os.environ['JAVSP_WEB_DISABLED_BUILT_INS'])).
+func disabledBuiltInsJSON(dataDir string) string {
+	disabled := []string{}
+	store := NewDataStore(dataDir)
+	if raw := asRawMap(store.ReadJSONFallback(FileCrawlerSettings, map[string]any{})); raw != nil {
+		if parsed := ToStrings(raw["disabled_built_ins"]); parsed != nil {
+			disabled = parsed
+		}
+	}
+	sort.Strings(disabled)
+	encoded, err := DumpJSON(disabled)
+	if err != nil || strings.TrimSpace(encoded) == "" || strings.TrimSpace(encoded) == "null" {
+		return "[]"
+	}
+	return encoded
+}
+
 // defaultEnv builds the frozen sidecar environment (task env subset from
 // inventory §5.2) plus an integration EnvBuilder hook.
 func (m *Manager) buildEnv(task Task) ([]string, error) {
@@ -409,21 +458,18 @@ func (m *Manager) buildEnv(task Task) ([]string, error) {
 	dataDirAbs := AbsPath(m.cfg.DataDir)
 	customCrawlers := filepath.Join(dataDirAbs, DirCrawlers)
 	vendorAbs := AbsPath(m.cfg.VendorDir)
+	repoRoot := SidecarRepoRoot(vendorAbs)
 	pythonPath := []string{customCrawlers, vendorAbs, filepath.Dir(vendorAbs)}
+	if repoRoot != "" && !slices.Contains(pythonPath, repoRoot) {
+		pythonPath = append(pythonPath, repoRoot)
+	}
 	if existing := env["PYTHONPATH"]; existing != "" {
 		pythonPath = append(pythonPath, existing)
 	}
 	env["PYTHONPATH"] = strings.Join(pythonPath, string(os.PathListSeparator))
 	env["JAVSP_WEB_DATA_DIR"] = dataDirAbs
 	env["JAVSP_WEB_CUSTOM_CRAWLERS_DIR"] = AbsPath(customCrawlers)
-	disabled := []string{}
-	store := NewDataStore(dataDirAbs)
-	if raw := asRawMap(store.ReadJSONFallback(FileCrawlerSettings, map[string]any{})); raw != nil {
-		disabled = ToStrings(raw["disabled_built_ins"])
-	}
-	sort.Strings(disabled)
-	disabledJSON, _ := DumpJSON(disabled)
-	env["JAVSP_WEB_DISABLED_BUILT_INS"] = disabledJSON
+	env["JAVSP_WEB_DISABLED_BUILT_INS"] = disabledBuiltInsJSON(dataDirAbs)
 	env["JAVSP_WEB_SOURCE_CHOICES"] = "{}"
 	env["JAVSP_PROGRESS"] = "1"
 	env["JAVSP_WEB_SKIP_SOURCES"] = "[]"
