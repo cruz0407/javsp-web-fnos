@@ -1,0 +1,1146 @@
+{
+ "parse_table": [
+  {
+   "name": "dmm_weekly_sample",
+   "slug": "dmm-weekly",
+   "content": "# 榜单\n\nCanonical HTML: https://javranking.cc/zh-hans/rankings/dmm-weekly/\n更新于: 2026-01-02T03:04:05.000Z\n\n## 完整榜单\n\n| Rank | Code | Title | Video |\n| ---: | --- | --- | --- |\n| 1 | ABC-001 | First | [查看榜单](https://javranking.cc/zh-hans/videos/1/) |\n| 3 | DEF-002 | Second | [查看榜单](https://javranking.cc/zh-hans/videos/2/) |\n",
+   "error": "",
+   "rows": [
+    {
+     "rank": 1,
+     "code": "ABC-001",
+     "title": "First",
+     "source": "javranking_dmm_weekly",
+     "source_url": "https://javranking.cc/zh-hans/videos/1/",
+     "cover": "",
+     "released_at": ""
+    },
+    {
+     "rank": 3,
+     "code": "DEF-002",
+     "title": "Second",
+     "source": "javranking_dmm_weekly",
+     "source_url": "https://javranking.cc/zh-hans/videos/2/",
+     "cover": "",
+     "released_at": ""
+    }
+   ]
+  },
+  {
+   "name": "weekly_hot_sample",
+   "slug": "javranking-hottest-top250-weekly",
+   "content": "# 榜单\n\nCanonical HTML: https://javranking.cc/zh-hans/rankings/javranking-hottest-top250-weekly/\n更新于: 2026-01-02T03:04:05.000Z\n\n## 完整榜单\n\n| Rank | Code | Title | Video |\n| ---: | --- | --- | --- |\n| 1 | GHI-003 | Hot | [查看榜单](https://javranking.cc/zh-hans/videos/3/) |\n",
+   "error": "",
+   "rows": [
+    {
+     "rank": 1,
+     "code": "GHI-003",
+     "title": "Hot",
+     "source": "javranking_weekly_hot",
+     "source_url": "https://javranking.cc/zh-hans/videos/3/",
+     "cover": "",
+     "released_at": ""
+    }
+   ]
+  },
+  {
+   "name": "javlibrary_sample",
+   "slug": "javlibrary-top250",
+   "content": "# 榜单\n\nCanonical HTML: https://javranking.cc/zh-hans/rankings/javlibrary-top250/\n更新于: 2026-01-02T03:04:05.000Z\n\n## 完整榜单\n\n| Rank | Code | Title | Video |\n| ---: | --- | --- | --- |\n| 1 | JKL-004 | Rated | [查看榜单](https://javranking.cc/zh-hans/videos/4/) |\n",
+   "error": "",
+   "rows": [
+    {
+     "rank": 1,
+     "code": "JKL-004",
+     "title": "Rated",
+     "source": "javranking_javlibrary",
+     "source_url": "https://javranking.cc/zh-hans/videos/4/",
+     "cover": "",
+     "released_at": ""
+    }
+   ]
+  },
+  {
+   "name": "full_width_dedup",
+   "slug": "dmm-weekly",
+   "content": "# 榜单\n\nCanonical HTML: https://javranking.cc/zh-hans/rankings/dmm-weekly/\n更新于: 2026-01-02T03:04:05.000Z\n\n## 完整榜单\n\n| Rank | Code | Title | Video |\n| ---: | --- | --- | --- |\n| 1 | ＡＢＣ＿００１ | Full width | [查看榜单](https://javranking.cc/zh-hans/videos/10/) |\n| 3 | ABC001 | Duplicate | [查看榜单](https://javranking.cc/zh-hans/videos/11/) |\n| 4 | XYZ-9 |  |  |\n| 7 | DEF-2 | Second | [查看榜单](https://javranking.cc/zh-hans/videos/12/) |\n",
+   "error": "",
+   "rows": [
+    {
+     "rank": 1,
+     "code": "ABC-001",
+     "title": "Full width",
+     "source": "javranking_dmm_weekly",
+     "source_url": "https://javranking.cc/zh-hans/videos/10/",
+     "cover": "",
+     "released_at": ""
+    },
+    {
+     "rank": 4,
+     "code": "XYZ-9",
+     "title": "XYZ-9",
+     "source": "javranking_dmm_weekly",
+     "source_url": "https://javranking.cc/zh-hans/rankings/dmm-weekly/",
+     "cover": "",
+     "released_at": ""
+    },
+    {
+     "rank": 7,
+     "code": "DEF-2",
+     "title": "Second",
+     "source": "javranking_dmm_weekly",
+     "source_url": "https://javranking.cc/zh-hans/videos/12/",
+     "cover": "",
+     "released_at": ""
+    }
+   ]
+  },
+  {
+   "name": "monthly_gaps",
+   "slug": "dmm-monthly-2026-10",
+   "content": "# 榜单\n\nCanonical HTML: https://javranking.cc/zh-hans/rankings/dmm-monthly-2026-10/\n更新于: 2026-01-02T03:04:05.000Z\n\n## 完整榜单\n\n| Rank | Code | Title | Video |\n| ---: | --- | --- | --- |\n| 1 | MON-001 | First | [查看榜单](https://javranking.cc/zh-hans/videos/11/) |\n| 3 | MON-003 | Third | [查看榜单](https://javranking.cc/zh-hans/videos/12/) |\n| 100 | MON-100 | Last | [查看榜单](https://javranking.cc/zh-hans/videos/13/) |\n",
+   "error": "",
+   "rows": [
+    {
+     "rank": 1,
+     "code": "MON-001",
+     "title": "First",
+     "source": "javranking_dmm_monthly",
+     "source_url": "https://javranking.cc/zh-hans/videos/11/",
+     "cover": "",
+     "released_at": ""
+    },
+    {
+     "rank": 3,
+     "code": "MON-003",
+     "title": "Third",
+     "source": "javranking_dmm_monthly",
+     "source_url": "https://javranking.cc/zh-hans/videos/12/",
+     "cover": "",
+     "released_at": ""
+    },
+    {
+     "rank": 100,
+     "code": "MON-100",
+     "title": "Last",
+     "source": "javranking_dmm_monthly",
+     "source_url": "https://javranking.cc/zh-hans/videos/13/",
+     "cover": "",
+     "released_at": ""
+    }
+   ]
+  },
+  {
+   "name": "monthly_slug_mismatch",
+   "slug": "dmm-monthly-2026-11",
+   "content": "# 榜单\n\nCanonical HTML: https://javranking.cc/zh-hans/rankings/dmm-monthly-2026-10/\n更新于: 2026-01-02T03:04:05.000Z\n\n## 完整榜单\n\n| Rank | Code | Title | Video |\n| ---: | --- | --- | --- |\n| 1 | MON-001 | First | [查看榜单](https://javranking.cc/zh-hans/videos/11/) |\n",
+   "error": "dmm-monthly-2026-11: 未收到该榜的 Markdown 页面",
+   "rows": []
+  },
+  {
+   "name": "unknown_slug_source",
+   "slug": "custom-board",
+   "content": "# 榜单\n\nCanonical HTML: https://javranking.cc/zh-hans/rankings/custom-board/\n更新于: 2026-01-02T03:04:05.000Z\n\n## 完整榜单\n\n| Rank | Code | Title | Video |\n| ---: | --- | --- | --- |\n| 1 | ABC-001 | First | [查看榜单](https://javranking.cc/zh-hans/videos/1/) |\n",
+   "error": "",
+   "rows": [
+    {
+     "rank": 1,
+     "code": "ABC-001",
+     "title": "First",
+     "source": "javranking_custom-board",
+     "source_url": "https://javranking.cc/zh-hans/videos/1/",
+     "cover": "",
+     "released_at": ""
+    }
+   ]
+  },
+  {
+   "name": "no_canonical",
+   "slug": "dmm-weekly",
+   "content": "| Rank | Code |\n| --- | --- |",
+   "error": "dmm-weekly: 未收到该榜的 Markdown 页面",
+   "rows": []
+  },
+  {
+   "name": "no_header",
+   "slug": "dmm-weekly",
+   "content": "Canonical HTML: https://javranking.cc/zh-hans/rankings/dmm-weekly/\n",
+   "error": "dmm-weekly: 未找到 Rank / Code 榜单表",
+   "rows": []
+  },
+  {
+   "name": "empty_table",
+   "slug": "dmm-weekly",
+   "content": "Canonical HTML: https://javranking.cc/zh-hans/rankings/dmm-weekly/\n| Rank | Code | Title | Video |\n| --- | --- | --- | --- |\n",
+   "error": "dmm-weekly: 榜单为空，取消更新",
+   "rows": []
+  },
+  {
+   "name": "too_many_invalid",
+   "slug": "dmm-weekly",
+   "content": "Canonical HTML: https://javranking.cc/zh-hans/rankings/dmm-weekly/\n| Rank | Code | Title | Video |\n| --- | --- | --- | --- |\n| 1 | ABC-001 | Ok | |\n| 2 | invalid | Bad | |\n",
+   "error": "dmm-weekly: 无效番号超过一成，取消更新",
+   "rows": []
+  },
+  {
+   "name": "rank_zero",
+   "slug": "dmm-weekly",
+   "content": "Canonical HTML: https://javranking.cc/zh-hans/rankings/dmm-weekly/\n| Rank | Code | Title | Video |\n| --- | --- | --- | --- |\n| 0 | ABC-001 | Ok | |\n",
+   "error": "dmm-weekly: 非法名次",
+   "rows": []
+  },
+  {
+   "name": "rank_negative",
+   "slug": "dmm-weekly",
+   "content": "Canonical HTML: https://javranking.cc/zh-hans/rankings/dmm-weekly/\n| Rank | Code | Title | Video |\n| --- | --- | --- | --- |\n| -1 | ABC-001 | Ok | |\n",
+   "error": "dmm-weekly: 榜单行格式变化",
+   "rows": []
+  },
+  {
+   "name": "rank_nonnumeric",
+   "slug": "dmm-weekly",
+   "content": "Canonical HTML: https://javranking.cc/zh-hans/rankings/dmm-weekly/\n| Rank | Code | Title | Video |\n| --- | --- | --- | --- |\n| x | ABC-001 | Ok | |\n",
+   "error": "dmm-weekly: 榜单行格式变化",
+   "rows": []
+  },
+  {
+   "name": "out_of_order",
+   "slug": "dmm-weekly",
+   "content": "Canonical HTML: https://javranking.cc/zh-hans/rankings/dmm-weekly/\n| Rank | Code | Title | Video |\n| --- | --- | --- | --- |\n| 3 | ABC-003 | A | |\n| 1 | ABC-001 | B | |\n| 2 | ABC-002 | C | |\n",
+   "error": "",
+   "rows": [
+    {
+     "rank": 1,
+     "code": "ABC-001",
+     "title": "B",
+     "source": "javranking_dmm_weekly",
+     "source_url": "https://javranking.cc/zh-hans/rankings/dmm-weekly/",
+     "cover": "",
+     "released_at": ""
+    },
+    {
+     "rank": 2,
+     "code": "ABC-002",
+     "title": "C",
+     "source": "javranking_dmm_weekly",
+     "source_url": "https://javranking.cc/zh-hans/rankings/dmm-weekly/",
+     "cover": "",
+     "released_at": ""
+    },
+    {
+     "rank": 3,
+     "code": "ABC-003",
+     "title": "A",
+     "source": "javranking_dmm_weekly",
+     "source_url": "https://javranking.cc/zh-hans/rankings/dmm-weekly/",
+     "cover": "",
+     "released_at": ""
+    }
+   ]
+  },
+  {
+   "name": "dup_codes",
+   "slug": "dmm-weekly",
+   "content": "Canonical HTML: https://javranking.cc/zh-hans/rankings/dmm-weekly/\n| Rank | Code | Title | Video |\n| --- | --- | --- | --- |\n| 3 | ABC-003 | A | |\n| 1 | ABC-003 | B | |\n| 2 | abc003 | C | |\n",
+   "error": "",
+   "rows": [
+    {
+     "rank": 1,
+     "code": "ABC-003",
+     "title": "B",
+     "source": "javranking_dmm_weekly",
+     "source_url": "https://javranking.cc/zh-hans/rankings/dmm-weekly/",
+     "cover": "",
+     "released_at": ""
+    }
+   ]
+  },
+  {
+   "name": "two_cells",
+   "slug": "dmm-weekly",
+   "content": "Canonical HTML: https://javranking.cc/zh-hans/rankings/dmm-weekly/\n| Rank | Code | Title | Video |\n| --- | --- | --- | --- |\n| 2 | ABC-001 |\n",
+   "error": "",
+   "rows": [
+    {
+     "rank": 2,
+     "code": "ABC-001",
+     "title": "ABC-001",
+     "source": "javranking_dmm_weekly",
+     "source_url": "https://javranking.cc/zh-hans/rankings/dmm-weekly/",
+     "cover": "",
+     "released_at": ""
+    }
+   ]
+  },
+  {
+   "name": "leading_double_pipe",
+   "slug": "dmm-weekly",
+   "content": "Canonical HTML: https://javranking.cc/zh-hans/rankings/dmm-weekly/\n| Rank | Code | Title | Video |\n| --- | --- | --- | --- |\n|| 1 | ABC-001 | Ok | |\n",
+   "error": "",
+   "rows": [
+    {
+     "rank": 1,
+     "code": "ABC-001",
+     "title": "Ok",
+     "source": "javranking_dmm_weekly",
+     "source_url": "https://javranking.cc/zh-hans/rankings/dmm-weekly/",
+     "cover": "",
+     "released_at": ""
+    }
+   ]
+  },
+  {
+   "name": "separator_alt",
+   "slug": "dmm-weekly",
+   "content": "Canonical HTML: https://javranking.cc/zh-hans/rankings/dmm-weekly/\n| Rank | Code | Title | Video |\n|:--|--:|---|---|\n| 1 | ABC-001 | Ok | |\n",
+   "error": "",
+   "rows": [
+    {
+     "rank": 1,
+     "code": "ABC-001",
+     "title": "Ok",
+     "source": "javranking_dmm_weekly",
+     "source_url": "https://javranking.cc/zh-hans/rankings/dmm-weekly/",
+     "cover": "",
+     "released_at": ""
+    }
+   ]
+  },
+  {
+   "name": "blank_line_stops",
+   "slug": "dmm-weekly",
+   "content": "Canonical HTML: https://javranking.cc/zh-hans/rankings/dmm-weekly/\n| Rank | Code | Title | Video |\n| --- | --- | --- | --- |\n| 2 | ABC-002 | A | |\n\n| 1 | ABC-001 | B | |\n",
+   "error": "",
+   "rows": [
+    {
+     "rank": 2,
+     "code": "ABC-002",
+     "title": "A",
+     "source": "javranking_dmm_weekly",
+     "source_url": "https://javranking.cc/zh-hans/rankings/dmm-weekly/",
+     "cover": "",
+     "released_at": ""
+    }
+   ]
+  }
+ ],
+ "month_period": [
+  {
+   "value": "2026-11",
+   "period": "2026-11"
+  },
+  {
+   "value": "2026-1",
+   "period": null
+  },
+  {
+   "value": "2026-13",
+   "period": null
+  },
+  {
+   "value": "2026-00",
+   "period": null
+  },
+  {
+   "value": "1999-12",
+   "period": null
+  },
+  {
+   "value": "2101-01",
+   "period": null
+  },
+  {
+   "value": "2026/11",
+   "period": null
+  },
+  {
+   "value": "",
+   "period": null
+  },
+  {
+   "value": null,
+   "period": null
+  },
+  {
+   "value": 202611,
+   "period": null
+  }
+ ],
+ "parse_month_index": [
+  {
+   "name": "valid_and_invalid",
+   "content": "# 榜单目录\n\nCanonical HTML: https://javranking.cc/zh-hans/rankings/\n\n- [DMM](https://javranking.cc/zh-hans/rankings/dmm-monthly-2026-11/) · Markdown: https://javranking.cc/zh-hans/rankings/dmm-monthly-2026-11.md\n- [DMM](https://javranking.cc/zh-hans/rankings/dmm-monthly-2026-10/) · Markdown: https://javranking.cc/zh-hans/rankings/dmm-monthly-2026-10.md\n- [DMM](https://javranking.cc/zh-hans/rankings/dmm-monthly-2025-12/) · Markdown: https://javranking.cc/zh-hans/rankings/dmm-monthly-2025-12.md\n- [DMM](https://javranking.cc/zh-hans/rankings/dmm-monthly-2026-13/) · Markdown: https://javranking.cc/zh-hans/rankings/dmm-monthly-2026-13.md\n- [DMM](https://javranking.cc/zh-hans/rankings/dmm-monthly-2024-00/) · Markdown: https://javranking.cc/zh-hans/rankings/dmm-monthly-2024-00.md\n- [DMM](https://javranking.cc/zh-hans/rankings/dmm-monthly-2026-11/) · Markdown: https://javranking.cc/zh-hans/rankings/dmm-monthly-2026-11.md\n",
+   "months": [
+    "2026-11",
+    "2026-10",
+    "2025-12"
+   ],
+   "error": ""
+  },
+  {
+   "name": "single",
+   "content": "Canonical HTML: https://javranking.cc/zh-hans/rankings/\n- https://javranking.cc/zh-hans/rankings/dmm-monthly-2027-01.md\n",
+   "months": [
+    "2027-01"
+   ],
+   "error": ""
+  },
+  {
+   "name": "no_canonical",
+   "content": "- dmm-monthly-2026-11.md",
+   "months": [],
+   "error": "未收到 JavRanking 榜单目录"
+  },
+  {
+   "name": "no_links",
+   "content": "Canonical HTML: https://javranking.cc/zh-hans/rankings/\n",
+   "months": [],
+   "error": "JavRanking 目录未列出 DMM 月度榜单"
+  },
+  {
+   "name": "trimmed_canonical",
+   "content": "  Canonical HTML: https://javranking.cc/zh-hans/rankings/  \n",
+   "months": [],
+   "error": "JavRanking 目录未列出 DMM 月度榜单"
+  }
+ ],
+ "normalize_number": [
+  {
+   "value": "ＡＢＣ＿００１",
+   "valid_code": false,
+   "normalize": "ABC-001"
+  },
+  {
+   "value": "abc-001",
+   "valid_code": false,
+   "normalize": "ABC-001"
+  },
+  {
+   "value": " FC2-PPV-1234567 ",
+   "valid_code": false,
+   "normalize": "FC2-1234567"
+  },
+  {
+   "value": "abc001",
+   "valid_code": false,
+   "normalize": "ABC-001"
+  },
+  {
+   "value": "XYZ-9",
+   "valid_code": true,
+   "normalize": "XYZ-9"
+  },
+  {
+   "value": "DEF-2",
+   "valid_code": true,
+   "normalize": "DEF-2"
+  },
+  {
+   "value": "123456",
+   "valid_code": true,
+   "normalize": "123456"
+  },
+  {
+   "value": "Heydouga_1234",
+   "valid_code": false,
+   "normalize": "HEYDOUGA-1234"
+  },
+  {
+   "value": "ｆｃ２　ｐｐｖ　１２３４５６７",
+   "valid_code": false,
+   "normalize": "FC2-1234567"
+  },
+  {
+   "value": "ABC-001\n",
+   "valid_code": false,
+   "normalize": "ABC-001"
+  },
+  {
+   "value": "ABC 001",
+   "valid_code": true,
+   "normalize": "ABC-001"
+  },
+  {
+   "value": "ABC_001",
+   "valid_code": true,
+   "normalize": "ABC-001"
+  },
+  {
+   "value": "ABC+001",
+   "valid_code": true,
+   "normalize": "ABC+001"
+  },
+  {
+   "value": "ABC.001",
+   "valid_code": true,
+   "normalize": "ABC.001"
+  },
+  {
+   "value": "",
+   "valid_code": false,
+   "normalize": null
+  },
+  {
+   "value": null,
+   "valid_code": null,
+   "normalize": null
+  }
+ ],
+ "cover_url": [
+  {
+   "value": "https://static.javranking.cc/video/cover/12.webp",
+   "url": "https://static.javranking.cc/video/cover/12.webp"
+  },
+  {
+   "value": "https://static.javranking.cc/video/cover/1.jpg",
+   "url": "https://static.javranking.cc/video/cover/1.jpg"
+  },
+  {
+   "value": "https://static.javranking.cc/video/cover/1.jpeg",
+   "url": "https://static.javranking.cc/video/cover/1.jpeg"
+  },
+  {
+   "value": "https://static.javranking.cc/video/cover/1.png",
+   "url": "https://static.javranking.cc/video/cover/1.png"
+  },
+  {
+   "value": "https://static.javranking.cc/video/cover/1.gif",
+   "url": ""
+  },
+  {
+   "value": "https://static.javranking.cc/video/cover/1234567890123.webp",
+   "url": ""
+  },
+  {
+   "value": "https://c0.jdbstatic.com/covers/x8/X8N5.jpg",
+   "url": "https://c0.jdbstatic.com/covers/x8/X8N5.jpg"
+  },
+  {
+   "value": "https://jdbstatic.com/covers/x8/X8N5.jpg",
+   "url": "https://jdbstatic.com/covers/x8/X8N5.jpg"
+  },
+  {
+   "value": "https://evil.javranking.cc/video/cover/1.webp",
+   "url": ""
+  },
+  {
+   "value": "http://static.javranking.cc/video/cover/1.webp",
+   "url": ""
+  },
+  {
+   "value": "https://user:pass@static.javranking.cc/video/cover/1.webp",
+   "url": ""
+  },
+  {
+   "value": "https://user@static.javranking.cc/video/cover/1.webp",
+   "url": ""
+  },
+  {
+   "value": "https://@static.javranking.cc/video/cover/1.webp",
+   "url": "https://@static.javranking.cc/video/cover/1.webp"
+  },
+  {
+   "value": "https://STATIC.JAVRANKING.CC/video/cover/1.webp",
+   "url": "https://STATIC.JAVRANKING.CC/video/cover/1.webp"
+  },
+  {
+   "value": "https://static.javranking.cc/video/cover/1.webp?x=1",
+   "url": "https://static.javranking.cc/video/cover/1.webp?x=1"
+  },
+  {
+   "value": "https://static.javranking.cc/video/cover/01.webp#frag",
+   "url": "https://static.javranking.cc/video/cover/01.webp#frag"
+  },
+  {
+   "value": "https://jdbstatic.com/covers/X8N5.webp",
+   "url": "https://jdbstatic.com/covers/X8N5.webp"
+  },
+  {
+   "value": "https://jdbstatic.com/covers/a/b-c_d.jpg",
+   "url": "https://jdbstatic.com/covers/a/b-c_d.jpg"
+  },
+  {
+   "value": "https://jdbstatic.com/covers/.webp",
+   "url": ""
+  },
+  {
+   "value": "notaurl",
+   "url": ""
+  },
+  {
+   "value": "",
+   "url": ""
+  },
+  {
+   "value": null,
+   "url": ""
+  },
+  {
+   "value": "https://static.javranking.cc:443/video/cover/1.webp",
+   "url": "https://static.javranking.cc:443/video/cover/1.webp"
+  }
+ ],
+ "parse_board_covers": [
+  {
+   "name": "empty",
+   "content": "<html></html>",
+   "covers": {}
+  },
+  {
+   "name": "broken_json",
+   "content": "<html><script data-films-json>[</script></html>",
+   "covers": {}
+  },
+  {
+   "name": "http_cover",
+   "content": "<script data-films-json>[{\"code\":\"ABC-001\",\"coverUrl\":\"http://static.javranking.cc/video/cover/1.webp\"}]</script>",
+   "covers": {}
+  },
+  {
+   "name": "wrong_path",
+   "content": "<script data-films-json>[{\"code\":\"ABC-001\",\"coverUrl\":\"https://static.javranking.cc/video/other/x.webp\"}]</script>",
+   "covers": {}
+  },
+  {
+   "name": "jdb_both_keys",
+   "content": "<script data-films-json>[{\"videoId\":928,\"code\":\"MEK-008\",\"coverUrl\":\"https://c0.jdbstatic.com/covers/x8/X8N5.jpg\"}]</script>",
+   "covers": {
+    "928": "https://c0.jdbstatic.com/covers/x8/X8N5.jpg",
+    "MEK-008": "https://c0.jdbstatic.com/covers/x8/X8N5.jpg"
+   }
+  },
+  {
+   "name": "jdb_bool_id",
+   "content": "<script data-films-json>[{\"videoId\":true,\"code\":\"MEK-008\",\"coverUrl\":\"https://c0.jdbstatic.com/covers/x8/X8N5.jpg\"}]</script>",
+   "covers": {
+    "MEK-008": "https://c0.jdbstatic.com/covers/x8/X8N5.jpg"
+   }
+  },
+  {
+   "name": "jdb_zero_id",
+   "content": "<script data-films-json>[{\"videoId\":0,\"code\":\"MEK-008\",\"coverUrl\":\"https://c0.jdbstatic.com/covers/x8/X8N5.jpg\"}]</script>",
+   "covers": {
+    "MEK-008": "https://c0.jdbstatic.com/covers/x8/X8N5.jpg"
+   }
+  },
+  {
+   "name": "jdb_float_id",
+   "content": "<script data-films-json>[{\"videoId\":928.0,\"code\":\"MEK-008\",\"coverUrl\":\"https://c0.jdbstatic.com/covers/x8/X8N5.jpg\"}]</script>",
+   "covers": {
+    "MEK-008": "https://c0.jdbstatic.com/covers/x8/X8N5.jpg"
+   }
+  },
+  {
+   "name": "override_cover",
+   "content": "<script data-films-json>[{\"videoId\":928,\"code\":\"MEK-008\",\"coverUrl\":\"https://c0.jdbstatic.com/covers/x8/X8N5.jpg\"},{\"videoId\":928,\"code\":\"\",\"coverUrl\":\"https://static.javranking.cc/video/cover/2.webp\"}]</script>",
+   "covers": {
+    "928": "https://static.javranking.cc/video/cover/2.webp",
+    "MEK-008": "https://c0.jdbstatic.com/covers/x8/X8N5.jpg"
+   }
+  },
+  {
+   "name": "not_list",
+   "content": "<script data-films-json>{\"a\":1}</script>",
+   "covers": {}
+  },
+  {
+   "name": "mixed_list",
+   "content": "<script data-films-json>[1,\"x\",null,{\"code\":\"\",\"coverUrl\":\"\"}]</script>",
+   "covers": {}
+  },
+  {
+   "name": "typed_script",
+   "content": "<script type=\"application/json\" data-films-json>[{\"code\":\"ABC-001\",\"coverUrl\":\"https://static.javranking.cc/video/cover/1.webp\"}]</script>",
+   "covers": {
+    "ABC-001": "https://static.javranking.cc/video/cover/1.webp"
+   }
+  },
+  {
+   "name": "two_scripts",
+   "content": "<script data-films-json>[{\"code\":\"ABC-001\",\"coverUrl\":\"https://static.javranking.cc/video/cover/1.webp\"}]</script><script data-films-json>[{\"code\":\"ZZZ-001\",\"coverUrl\":\"https://static.javranking.cc/video/cover/9.webp\"}]</script>",
+   "covers": {
+    "ABC-001": "https://static.javranking.cc/video/cover/1.webp"
+   }
+  }
+ ],
+ "parse_video_detail": [
+  {
+   "name": "basic",
+   "content": "<html><p class=\"video-code\">abc-001</p></html>",
+   "code": "ABC-001",
+   "cover": "",
+   "error": ""
+  },
+  {
+   "name": "trim",
+   "content": "<html><p class=\"video-code\">  ABC-001  </p></html>",
+   "code": "ABC-001",
+   "cover": "",
+   "error": ""
+  },
+  {
+   "name": "class_tokens",
+   "content": "<html><p class=\"a video-code b\">ABC-001</p></html>",
+   "code": "ABC-001",
+   "cover": "",
+   "error": ""
+  },
+  {
+   "name": "comment_inside",
+   "content": "<html><p class=\"video-code\">ABC-0<!-- x -->01</p></html>",
+   "code": "ABC-001",
+   "cover": "",
+   "error": ""
+  },
+  {
+   "name": "two_codes",
+   "content": "<html><p class=\"video-code\">ABC-001</p><p class=\"video-code\">DEF-002</p></html>",
+   "code": "",
+   "cover": "",
+   "error": "神作榜影片详情缺少唯一有效番号，保留旧榜"
+  },
+  {
+   "name": "empty",
+   "content": "<html><p class=\"video-code\"></p></html>",
+   "code": "",
+   "cover": "",
+   "error": "神作榜影片详情缺少唯一有效番号，保留旧榜"
+  },
+  {
+   "name": "invalid",
+   "content": "<html><p class=\"video-code\">invalid</p></html>",
+   "code": "",
+   "cover": "",
+   "error": "神作榜影片详情缺少唯一有效番号，保留旧榜"
+  },
+  {
+   "name": "entity",
+   "content": "<html><p class=\"video-code\">ABC&#45;001</p></html>",
+   "code": "ABC-001",
+   "cover": "",
+   "error": ""
+  },
+  {
+   "name": "single_quote",
+   "content": "<html><p class='video-code'>ABC-001</p></html>",
+   "code": "ABC-001",
+   "cover": "",
+   "error": ""
+  },
+  {
+   "name": "unclosed",
+   "content": "<p class=\"video-code\">ABC-001",
+   "code": "",
+   "cover": "",
+   "error": "神作榜影片详情缺少唯一有效番号，保留旧榜"
+  },
+  {
+   "name": "self_closing",
+   "content": "<p class=\"video-code\"/>ABC-001",
+   "code": "",
+   "cover": "",
+   "error": "神作榜影片详情缺少唯一有效番号，保留旧榜"
+  },
+  {
+   "name": "upper_tag",
+   "content": "<P CLASS=video-code>ABC-001</P>",
+   "code": "ABC-001",
+   "cover": "",
+   "error": ""
+  },
+  {
+   "name": "tab_class",
+   "content": "<p class=\"video-code\tx\">ABC-001</p>",
+   "code": "ABC-001",
+   "cover": "",
+   "error": ""
+  },
+  {
+   "name": "nested_tag",
+   "content": "<p class=\"video-code\">ABC-0<b>01</b></p>",
+   "code": "ABC-001",
+   "cover": "",
+   "error": ""
+  },
+  {
+   "name": "duplicate_class_win",
+   "content": "<p class=\"x\" class=\"video-code\">ABC-001</p>",
+   "code": "ABC-001",
+   "cover": "",
+   "error": ""
+  },
+  {
+   "name": "duplicate_class_lose",
+   "content": "<p class=\"video-code\" class=\"x\">ABC-001</p>",
+   "code": "",
+   "cover": "",
+   "error": "神作榜影片详情缺少唯一有效番号，保留旧榜"
+  },
+  {
+   "name": "wrong_tag",
+   "content": "<div class=\"video-code\">ABC-001</div>",
+   "code": "",
+   "cover": "",
+   "error": "神作榜影片详情缺少唯一有效番号，保留旧榜"
+  },
+  {
+   "name": "escaped_lt",
+   "content": "<p class=\"video-code\">&lt;ABC-001&gt;</p>",
+   "code": "",
+   "cover": "",
+   "error": "神作榜影片详情缺少唯一有效番号，保留旧榜"
+  },
+  {
+   "name": "numeric_entity",
+   "content": "<p class=\"video-code\">&#65;BC-001</p>",
+   "code": "ABC-001",
+   "cover": "",
+   "error": ""
+  },
+  {
+   "name": "hex_entity",
+   "content": "<p class=\"video-code\">ABC&#x2d;001</p>",
+   "code": "ABC-001",
+   "cover": "",
+   "error": ""
+  },
+  {
+   "name": "ld_cover",
+   "content": "<script type=\"application/ld+json\">{\"@type\":\"Movie\",\"image\":\"https://static.javranking.cc/video/cover/5.webp\"}</script><p class=\"video-code\">ABC-001</p>",
+   "code": "ABC-001",
+   "cover": "https://static.javranking.cc/video/cover/5.webp",
+   "error": ""
+  },
+  {
+   "name": "ld_cover_obj",
+   "content": "<script TYPE=\"application/ld+json\">{\"image\":{\"url\":\"https://static.javranking.cc/video/cover/6.webp\"}}</script><p class=\"video-code\">ABC-001</p>",
+   "code": "ABC-001",
+   "cover": "https://static.javranking.cc/video/cover/6.webp",
+   "error": ""
+  },
+  {
+   "name": "ld_bad_then_good",
+   "content": "<script type=\"application/ld+json\">{bad json}</script><script type=\"application/ld+json\">{\"image\":\"https://static.javranking.cc/video/cover/7.webp\"}</script><p class=\"video-code\">ABC-001</p>",
+   "code": "ABC-001",
+   "cover": "https://static.javranking.cc/video/cover/7.webp",
+   "error": ""
+  },
+  {
+   "name": "ld_list",
+   "content": "<script type=\"application/ld+json\">[{\"a\":{\"b\":1}},{\"image\":\"https://static.javranking.cc/video/cover/8.webp\"}]</script><p class=\"video-code\">ABC-001</p>",
+   "code": "ABC-001",
+   "cover": "https://static.javranking.cc/video/cover/8.webp",
+   "error": ""
+  },
+  {
+   "name": "ld_evil",
+   "content": "<script type=\"application/ld+json\">{\"image\":\"https://evil.example/x.webp\"}</script><p class=\"video-code\">ABC-001</p>",
+   "code": "ABC-001",
+   "cover": "",
+   "error": ""
+  }
+ ],
+ "parse_awarded_ids": [
+  {
+   "name": "ok",
+   "content": "# 全站神作总榜 TOP 100\n\nCanonical HTML: https://javranking.cc/zh-hans/most-awarded-videos/\n\n- [算法](https://javranking.cc/zh-hans/algorithm.md)\n- [作品](https://javranking.cc/zh-hans/videos/1/)\n- [作品](https://javranking.cc/zh-hans/videos/2/)\n- [作品](https://javranking.cc/zh-hans/videos/3/)\n- [作品](https://javranking.cc/zh-hans/videos/4/)\n- [作品](https://javranking.cc/zh-hans/videos/5/)\n- [作品](https://javranking.cc/zh-hans/videos/6/)\n- [作品](https://javranking.cc/zh-hans/videos/7/)\n- [作品](https://javranking.cc/zh-hans/videos/8/)\n- [作品](https://javranking.cc/zh-hans/videos/9/)\n- [作品](https://javranking.cc/zh-hans/videos/10/)\n- [作品](https://javranking.cc/zh-hans/videos/11/)\n- [作品](https://javranking.cc/zh-hans/videos/12/)\n- [作品](https://javranking.cc/zh-hans/videos/13/)\n- [作品](https://javranking.cc/zh-hans/videos/14/)\n- [作品](https://javranking.cc/zh-hans/videos/15/)\n- [作品](https://javranking.cc/zh-hans/videos/16/)\n- [作品](https://javranking.cc/zh-hans/videos/17/)\n- [作品](https://javranking.cc/zh-hans/videos/18/)\n- [作品](https://javranking.cc/zh-hans/videos/19/)\n- [作品](https://javranking.cc/zh-hans/videos/20/)\n- [作品](https://javranking.cc/zh-hans/videos/21/)\n- [作品](https://javranking.cc/zh-hans/videos/22/)\n- [作品](https://javranking.cc/zh-hans/videos/23/)\n- [作品](https://javranking.cc/zh-hans/videos/24/)\n- [作品](https://javranking.cc/zh-hans/videos/25/)\n- [作品](https://javranking.cc/zh-hans/videos/26/)\n- [作品](https://javranking.cc/zh-hans/videos/27/)\n- [作品](https://javranking.cc/zh-hans/videos/28/)\n- [作品](https://javranking.cc/zh-hans/videos/29/)\n- [作品](https://javranking.cc/zh-hans/videos/30/)\n- [作品](https://javranking.cc/zh-hans/videos/31/)\n- [作品](https://javranking.cc/zh-hans/videos/32/)\n- [作品](https://javranking.cc/zh-hans/videos/33/)\n- [作品](https://javranking.cc/zh-hans/videos/34/)\n- [作品](https://javranking.cc/zh-hans/videos/35/)\n- [作品](https://javranking.cc/zh-hans/videos/36/)\n- [作品](https://javranking.cc/zh-hans/videos/37/)\n- [作品](https://javranking.cc/zh-hans/videos/38/)\n- [作品](https://javranking.cc/zh-hans/videos/39/)\n- [作品](https://javranking.cc/zh-hans/videos/40/)\n- [作品](https://javranking.cc/zh-hans/videos/41/)\n- [作品](https://javranking.cc/zh-hans/videos/42/)\n- [作品](https://javranking.cc/zh-hans/videos/43/)\n- [作品](https://javranking.cc/zh-hans/videos/44/)\n- [作品](https://javranking.cc/zh-hans/videos/45/)\n- [作品](https://javranking.cc/zh-hans/videos/46/)\n- [作品](https://javranking.cc/zh-hans/videos/47/)\n- [作品](https://javranking.cc/zh-hans/videos/48/)\n- [作品](https://javranking.cc/zh-hans/videos/49/)\n- [作品](https://javranking.cc/zh-hans/videos/50/)\n- [作品](https://javranking.cc/zh-hans/videos/51/)\n- [作品](https://javranking.cc/zh-hans/videos/52/)\n- [作品](https://javranking.cc/zh-hans/videos/53/)\n- [作品](https://javranking.cc/zh-hans/videos/54/)\n- [作品](https://javranking.cc/zh-hans/videos/55/)\n- [作品](https://javranking.cc/zh-hans/videos/56/)\n- [作品](https://javranking.cc/zh-hans/videos/57/)\n- [作品](https://javranking.cc/zh-hans/videos/58/)\n- [作品](https://javranking.cc/zh-hans/videos/59/)\n- [作品](https://javranking.cc/zh-hans/videos/60/)\n- [作品](https://javranking.cc/zh-hans/videos/61/)\n- [作品](https://javranking.cc/zh-hans/videos/62/)\n- [作品](https://javranking.cc/zh-hans/videos/63/)\n- [作品](https://javranking.cc/zh-hans/videos/64/)\n- [作品](https://javranking.cc/zh-hans/videos/65/)\n- [作品](https://javranking.cc/zh-hans/videos/66/)\n- [作品](https://javranking.cc/zh-hans/videos/67/)\n- [作品](https://javranking.cc/zh-hans/videos/68/)\n- [作品](https://javranking.cc/zh-hans/videos/69/)\n- [作品](https://javranking.cc/zh-hans/videos/70/)\n- [作品](https://javranking.cc/zh-hans/videos/71/)\n- [作品](https://javranking.cc/zh-hans/videos/72/)\n- [作品](https://javranking.cc/zh-hans/videos/73/)\n- [作品](https://javranking.cc/zh-hans/videos/74/)\n- [作品](https://javranking.cc/zh-hans/videos/75/)\n- [作品](https://javranking.cc/zh-hans/videos/76/)\n- [作品](https://javranking.cc/zh-hans/videos/77/)\n- [作品](https://javranking.cc/zh-hans/videos/78/)\n- [作品](https://javranking.cc/zh-hans/videos/79/)\n- [作品](https://javranking.cc/zh-hans/videos/80/)\n- [作品](https://javranking.cc/zh-hans/videos/81/)\n- [作品](https://javranking.cc/zh-hans/videos/82/)\n- [作品](https://javranking.cc/zh-hans/videos/83/)\n- [作品](https://javranking.cc/zh-hans/videos/84/)\n- [作品](https://javranking.cc/zh-hans/videos/85/)\n- [作品](https://javranking.cc/zh-hans/videos/86/)\n- [作品](https://javranking.cc/zh-hans/videos/87/)\n- [作品](https://javranking.cc/zh-hans/videos/88/)\n- [作品](https://javranking.cc/zh-hans/videos/89/)\n- [作品](https://javranking.cc/zh-hans/videos/90/)\n- [作品](https://javranking.cc/zh-hans/videos/91/)\n- [作品](https://javranking.cc/zh-hans/videos/92/)\n- [作品](https://javranking.cc/zh-hans/videos/93/)\n- [作品](https://javranking.cc/zh-hans/videos/94/)\n- [作品](https://javranking.cc/zh-hans/videos/95/)\n- [作品](https://javranking.cc/zh-hans/videos/96/)\n- [作品](https://javranking.cc/zh-hans/videos/97/)\n- [作品](https://javranking.cc/zh-hans/videos/98/)\n- [作品](https://javranking.cc/zh-hans/videos/99/)\n- [作品](https://javranking.cc/zh-hans/videos/100/)\n",
+   "ids": [
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
+    "10",
+    "11",
+    "12",
+    "13",
+    "14",
+    "15",
+    "16",
+    "17",
+    "18",
+    "19",
+    "20",
+    "21",
+    "22",
+    "23",
+    "24",
+    "25",
+    "26",
+    "27",
+    "28",
+    "29",
+    "30",
+    "31",
+    "32",
+    "33",
+    "34",
+    "35",
+    "36",
+    "37",
+    "38",
+    "39",
+    "40",
+    "41",
+    "42",
+    "43",
+    "44",
+    "45",
+    "46",
+    "47",
+    "48",
+    "49",
+    "50",
+    "51",
+    "52",
+    "53",
+    "54",
+    "55",
+    "56",
+    "57",
+    "58",
+    "59",
+    "60",
+    "61",
+    "62",
+    "63",
+    "64",
+    "65",
+    "66",
+    "67",
+    "68",
+    "69",
+    "70",
+    "71",
+    "72",
+    "73",
+    "74",
+    "75",
+    "76",
+    "77",
+    "78",
+    "79",
+    "80",
+    "81",
+    "82",
+    "83",
+    "84",
+    "85",
+    "86",
+    "87",
+    "88",
+    "89",
+    "90",
+    "91",
+    "92",
+    "93",
+    "94",
+    "95",
+    "96",
+    "97",
+    "98",
+    "99",
+    "100"
+   ],
+   "error": ""
+  },
+  {
+   "name": "too_few",
+   "content": "# 全站神作总榜 TOP 100\n\nCanonical HTML: https://javranking.cc/zh-hans/most-awarded-videos/\n\n- [算法](https://javranking.cc/zh-hans/algorithm.md)\n- [作品](https://javranking.cc/zh-hans/videos/1/)\n- [作品](https://javranking.cc/zh-hans/videos/2/)\n- [作品](https://javranking.cc/zh-hans/videos/3/)\n- [作品](https://javranking.cc/zh-hans/videos/4/)\n- [作品](https://javranking.cc/zh-hans/videos/5/)\n- [作品](https://javranking.cc/zh-hans/videos/6/)\n- [作品](https://javranking.cc/zh-hans/videos/7/)\n- [作品](https://javranking.cc/zh-hans/videos/8/)\n- [作品](https://javranking.cc/zh-hans/videos/9/)\n- [作品](https://javranking.cc/zh-hans/videos/10/)\n- [作品](https://javranking.cc/zh-hans/videos/11/)\n- [作品](https://javranking.cc/zh-hans/videos/12/)\n- [作品](https://javranking.cc/zh-hans/videos/13/)\n- [作品](https://javranking.cc/zh-hans/videos/14/)\n- [作品](https://javranking.cc/zh-hans/videos/15/)\n- [作品](https://javranking.cc/zh-hans/videos/16/)\n- [作品](https://javranking.cc/zh-hans/videos/17/)\n- [作品](https://javranking.cc/zh-hans/videos/18/)\n- [作品](https://javranking.cc/zh-hans/videos/19/)\n- [作品](https://javranking.cc/zh-hans/videos/20/)\n- [作品](https://javranking.cc/zh-hans/videos/21/)\n- [作品](https://javranking.cc/zh-hans/videos/22/)\n- [作品](https://javranking.cc/zh-hans/videos/23/)\n- [作品](https://javranking.cc/zh-hans/videos/24/)\n- [作品](https://javranking.cc/zh-hans/videos/25/)\n- [作品](https://javranking.cc/zh-hans/videos/26/)\n- [作品](https://javranking.cc/zh-hans/videos/27/)\n- [作品](https://javranking.cc/zh-hans/videos/28/)\n- [作品](https://javranking.cc/zh-hans/videos/29/)\n- [作品](https://javranking.cc/zh-hans/videos/30/)\n- [作品](https://javranking.cc/zh-hans/videos/31/)\n- [作品](https://javranking.cc/zh-hans/videos/32/)\n- [作品](https://javranking.cc/zh-hans/videos/33/)\n- [作品](https://javranking.cc/zh-hans/videos/34/)\n- [作品](https://javranking.cc/zh-hans/videos/35/)\n- [作品](https://javranking.cc/zh-hans/videos/36/)\n- [作品](https://javranking.cc/zh-hans/videos/37/)\n- [作品](https://javranking.cc/zh-hans/videos/38/)\n- [作品](https://javranking.cc/zh-hans/videos/39/)\n- [作品](https://javranking.cc/zh-hans/videos/40/)\n- [作品](https://javranking.cc/zh-hans/videos/41/)\n- [作品](https://javranking.cc/zh-hans/videos/42/)\n- [作品](https://javranking.cc/zh-hans/videos/43/)\n- [作品](https://javranking.cc/zh-hans/videos/44/)\n- [作品](https://javranking.cc/zh-hans/videos/45/)\n- [作品](https://javranking.cc/zh-hans/videos/46/)\n- [作品](https://javranking.cc/zh-hans/videos/47/)\n- [作品](https://javranking.cc/zh-hans/videos/48/)\n- [作品](https://javranking.cc/zh-hans/videos/49/)\n- [作品](https://javranking.cc/zh-hans/videos/50/)\n- [作品](https://javranking.cc/zh-hans/videos/51/)\n- [作品](https://javranking.cc/zh-hans/videos/52/)\n- [作品](https://javranking.cc/zh-hans/videos/53/)\n- [作品](https://javranking.cc/zh-hans/videos/54/)\n- [作品](https://javranking.cc/zh-hans/videos/55/)\n- [作品](https://javranking.cc/zh-hans/videos/56/)\n- [作品](https://javranking.cc/zh-hans/videos/57/)\n- [作品](https://javranking.cc/zh-hans/videos/58/)\n- [作品](https://javranking.cc/zh-hans/videos/59/)\n- [作品](https://javranking.cc/zh-hans/videos/60/)\n- [作品](https://javranking.cc/zh-hans/videos/61/)\n- [作品](https://javranking.cc/zh-hans/videos/62/)\n- [作品](https://javranking.cc/zh-hans/videos/63/)\n- [作品](https://javranking.cc/zh-hans/videos/64/)\n- [作品](https://javranking.cc/zh-hans/videos/65/)\n- [作品](https://javranking.cc/zh-hans/videos/66/)\n- [作品](https://javranking.cc/zh-hans/videos/67/)\n- [作品](https://javranking.cc/zh-hans/videos/68/)\n- [作品](https://javranking.cc/zh-hans/videos/69/)\n- [作品](https://javranking.cc/zh-hans/videos/70/)\n- [作品](https://javranking.cc/zh-hans/videos/71/)\n- [作品](https://javranking.cc/zh-hans/videos/72/)\n- [作品](https://javranking.cc/zh-hans/videos/73/)\n- [作品](https://javranking.cc/zh-hans/videos/74/)\n- [作品](https://javranking.cc/zh-hans/videos/75/)\n- [作品](https://javranking.cc/zh-hans/videos/76/)\n- [作品](https://javranking.cc/zh-hans/videos/77/)\n- [作品](https://javranking.cc/zh-hans/videos/78/)\n- [作品](https://javranking.cc/zh-hans/videos/79/)\n- [作品](https://javranking.cc/zh-hans/videos/80/)\n- [作品](https://javranking.cc/zh-hans/videos/81/)\n- [作品](https://javranking.cc/zh-hans/videos/82/)\n- [作品](https://javranking.cc/zh-hans/videos/83/)\n- [作品](https://javranking.cc/zh-hans/videos/84/)\n- [作品](https://javranking.cc/zh-hans/videos/85/)\n- [作品](https://javranking.cc/zh-hans/videos/86/)\n- [作品](https://javranking.cc/zh-hans/videos/87/)\n- [作品](https://javranking.cc/zh-hans/videos/88/)\n- [作品](https://javranking.cc/zh-hans/videos/89/)\n- [作品](https://javranking.cc/zh-hans/videos/90/)\n- [作品](https://javranking.cc/zh-hans/videos/91/)\n- [作品](https://javranking.cc/zh-hans/videos/92/)\n- [作品](https://javranking.cc/zh-hans/videos/93/)\n- [作品](https://javranking.cc/zh-hans/videos/94/)\n- [作品](https://javranking.cc/zh-hans/videos/95/)\n- [作品](https://javranking.cc/zh-hans/videos/96/)\n- [作品](https://javranking.cc/zh-hans/videos/97/)\n- [作品](https://javranking.cc/zh-hans/videos/98/)\n- [作品](https://javranking.cc/zh-hans/videos/99/)\n",
+   "ids": [],
+   "error": "神作榜链接数量异常（99 条），保留旧榜"
+  },
+  {
+   "name": "duplicate",
+   "content": "# 全站神作总榜 TOP 100\n\nCanonical HTML: https://javranking.cc/zh-hans/most-awarded-videos/\n\n- [算法](https://javranking.cc/zh-hans/algorithm.md)\n- [作品](https://javranking.cc/zh-hans/videos/1/)\n- [作品](https://javranking.cc/zh-hans/videos/2/)\n- [作品](https://javranking.cc/zh-hans/videos/3/)\n- [作品](https://javranking.cc/zh-hans/videos/4/)\n- [作品](https://javranking.cc/zh-hans/videos/5/)\n- [作品](https://javranking.cc/zh-hans/videos/6/)\n- [作品](https://javranking.cc/zh-hans/videos/7/)\n- [作品](https://javranking.cc/zh-hans/videos/8/)\n- [作品](https://javranking.cc/zh-hans/videos/9/)\n- [作品](https://javranking.cc/zh-hans/videos/10/)\n- [作品](https://javranking.cc/zh-hans/videos/11/)\n- [作品](https://javranking.cc/zh-hans/videos/12/)\n- [作品](https://javranking.cc/zh-hans/videos/13/)\n- [作品](https://javranking.cc/zh-hans/videos/14/)\n- [作品](https://javranking.cc/zh-hans/videos/15/)\n- [作品](https://javranking.cc/zh-hans/videos/16/)\n- [作品](https://javranking.cc/zh-hans/videos/17/)\n- [作品](https://javranking.cc/zh-hans/videos/18/)\n- [作品](https://javranking.cc/zh-hans/videos/19/)\n- [作品](https://javranking.cc/zh-hans/videos/20/)\n- [作品](https://javranking.cc/zh-hans/videos/21/)\n- [作品](https://javranking.cc/zh-hans/videos/22/)\n- [作品](https://javranking.cc/zh-hans/videos/23/)\n- [作品](https://javranking.cc/zh-hans/videos/24/)\n- [作品](https://javranking.cc/zh-hans/videos/25/)\n- [作品](https://javranking.cc/zh-hans/videos/26/)\n- [作品](https://javranking.cc/zh-hans/videos/27/)\n- [作品](https://javranking.cc/zh-hans/videos/28/)\n- [作品](https://javranking.cc/zh-hans/videos/29/)\n- [作品](https://javranking.cc/zh-hans/videos/30/)\n- [作品](https://javranking.cc/zh-hans/videos/31/)\n- [作品](https://javranking.cc/zh-hans/videos/32/)\n- [作品](https://javranking.cc/zh-hans/videos/33/)\n- [作品](https://javranking.cc/zh-hans/videos/34/)\n- [作品](https://javranking.cc/zh-hans/videos/35/)\n- [作品](https://javranking.cc/zh-hans/videos/36/)\n- [作品](https://javranking.cc/zh-hans/videos/37/)\n- [作品](https://javranking.cc/zh-hans/videos/38/)\n- [作品](https://javranking.cc/zh-hans/videos/39/)\n- [作品](https://javranking.cc/zh-hans/videos/40/)\n- [作品](https://javranking.cc/zh-hans/videos/41/)\n- [作品](https://javranking.cc/zh-hans/videos/42/)\n- [作品](https://javranking.cc/zh-hans/videos/43/)\n- [作品](https://javranking.cc/zh-hans/videos/44/)\n- [作品](https://javranking.cc/zh-hans/videos/45/)\n- [作品](https://javranking.cc/zh-hans/videos/46/)\n- [作品](https://javranking.cc/zh-hans/videos/47/)\n- [作品](https://javranking.cc/zh-hans/videos/48/)\n- [作品](https://javranking.cc/zh-hans/videos/49/)\n- [作品](https://javranking.cc/zh-hans/videos/50/)\n- [作品](https://javranking.cc/zh-hans/videos/51/)\n- [作品](https://javranking.cc/zh-hans/videos/52/)\n- [作品](https://javranking.cc/zh-hans/videos/53/)\n- [作品](https://javranking.cc/zh-hans/videos/54/)\n- [作品](https://javranking.cc/zh-hans/videos/55/)\n- [作品](https://javranking.cc/zh-hans/videos/56/)\n- [作品](https://javranking.cc/zh-hans/videos/57/)\n- [作品](https://javranking.cc/zh-hans/videos/58/)\n- [作品](https://javranking.cc/zh-hans/videos/59/)\n- [作品](https://javranking.cc/zh-hans/videos/60/)\n- [作品](https://javranking.cc/zh-hans/videos/61/)\n- [作品](https://javranking.cc/zh-hans/videos/62/)\n- [作品](https://javranking.cc/zh-hans/videos/63/)\n- [作品](https://javranking.cc/zh-hans/videos/64/)\n- [作品](https://javranking.cc/zh-hans/videos/65/)\n- [作品](https://javranking.cc/zh-hans/videos/66/)\n- [作品](https://javranking.cc/zh-hans/videos/67/)\n- [作品](https://javranking.cc/zh-hans/videos/68/)\n- [作品](https://javranking.cc/zh-hans/videos/69/)\n- [作品](https://javranking.cc/zh-hans/videos/70/)\n- [作品](https://javranking.cc/zh-hans/videos/71/)\n- [作品](https://javranking.cc/zh-hans/videos/72/)\n- [作品](https://javranking.cc/zh-hans/videos/73/)\n- [作品](https://javranking.cc/zh-hans/videos/74/)\n- [作品](https://javranking.cc/zh-hans/videos/75/)\n- [作品](https://javranking.cc/zh-hans/videos/76/)\n- [作品](https://javranking.cc/zh-hans/videos/77/)\n- [作品](https://javranking.cc/zh-hans/videos/78/)\n- [作品](https://javranking.cc/zh-hans/videos/79/)\n- [作品](https://javranking.cc/zh-hans/videos/80/)\n- [作品](https://javranking.cc/zh-hans/videos/81/)\n- [作品](https://javranking.cc/zh-hans/videos/82/)\n- [作品](https://javranking.cc/zh-hans/videos/83/)\n- [作品](https://javranking.cc/zh-hans/videos/84/)\n- [作品](https://javranking.cc/zh-hans/videos/85/)\n- [作品](https://javranking.cc/zh-hans/videos/86/)\n- [作品](https://javranking.cc/zh-hans/videos/87/)\n- [作品](https://javranking.cc/zh-hans/videos/88/)\n- [作品](https://javranking.cc/zh-hans/videos/89/)\n- [作品](https://javranking.cc/zh-hans/videos/90/)\n- [作品](https://javranking.cc/zh-hans/videos/91/)\n- [作品](https://javranking.cc/zh-hans/videos/92/)\n- [作品](https://javranking.cc/zh-hans/videos/93/)\n- [作品](https://javranking.cc/zh-hans/videos/94/)\n- [作品](https://javranking.cc/zh-hans/videos/95/)\n- [作品](https://javranking.cc/zh-hans/videos/96/)\n- [作品](https://javranking.cc/zh-hans/videos/97/)\n- [作品](https://javranking.cc/zh-hans/videos/98/)\n- [作品](https://javranking.cc/zh-hans/videos/99/)\n- [作品](https://javranking.cc/zh-hans/videos/1/)\n",
+   "ids": [],
+   "error": "神作榜链接数量异常（100 条），保留旧榜"
+  },
+  {
+   "name": "extra_text",
+   "content": "# 全站神作总榜 TOP 100\n\nCanonical HTML: https://javranking.cc/zh-hans/most-awarded-videos/\n\n- [算法](https://javranking.cc/zh-hans/algorithm.md)\n- [作品](https://javranking.cc/zh-hans/videos/1/) extra\n- [作品](https://javranking.cc/zh-hans/videos/2/)\n- [作品](https://javranking.cc/zh-hans/videos/3/)\n- [作品](https://javranking.cc/zh-hans/videos/4/)\n- [作品](https://javranking.cc/zh-hans/videos/5/)\n- [作品](https://javranking.cc/zh-hans/videos/6/)\n- [作品](https://javranking.cc/zh-hans/videos/7/)\n- [作品](https://javranking.cc/zh-hans/videos/8/)\n- [作品](https://javranking.cc/zh-hans/videos/9/)\n- [作品](https://javranking.cc/zh-hans/videos/10/)\n- [作品](https://javranking.cc/zh-hans/videos/11/)\n- [作品](https://javranking.cc/zh-hans/videos/12/)\n- [作品](https://javranking.cc/zh-hans/videos/13/)\n- [作品](https://javranking.cc/zh-hans/videos/14/)\n- [作品](https://javranking.cc/zh-hans/videos/15/)\n- [作品](https://javranking.cc/zh-hans/videos/16/)\n- [作品](https://javranking.cc/zh-hans/videos/17/)\n- [作品](https://javranking.cc/zh-hans/videos/18/)\n- [作品](https://javranking.cc/zh-hans/videos/19/)\n- [作品](https://javranking.cc/zh-hans/videos/20/)\n- [作品](https://javranking.cc/zh-hans/videos/21/)\n- [作品](https://javranking.cc/zh-hans/videos/22/)\n- [作品](https://javranking.cc/zh-hans/videos/23/)\n- [作品](https://javranking.cc/zh-hans/videos/24/)\n- [作品](https://javranking.cc/zh-hans/videos/25/)\n- [作品](https://javranking.cc/zh-hans/videos/26/)\n- [作品](https://javranking.cc/zh-hans/videos/27/)\n- [作品](https://javranking.cc/zh-hans/videos/28/)\n- [作品](https://javranking.cc/zh-hans/videos/29/)\n- [作品](https://javranking.cc/zh-hans/videos/30/)\n- [作品](https://javranking.cc/zh-hans/videos/31/)\n- [作品](https://javranking.cc/zh-hans/videos/32/)\n- [作品](https://javranking.cc/zh-hans/videos/33/)\n- [作品](https://javranking.cc/zh-hans/videos/34/)\n- [作品](https://javranking.cc/zh-hans/videos/35/)\n- [作品](https://javranking.cc/zh-hans/videos/36/)\n- [作品](https://javranking.cc/zh-hans/videos/37/)\n- [作品](https://javranking.cc/zh-hans/videos/38/)\n- [作品](https://javranking.cc/zh-hans/videos/39/)\n- [作品](https://javranking.cc/zh-hans/videos/40/)\n- [作品](https://javranking.cc/zh-hans/videos/41/)\n- [作品](https://javranking.cc/zh-hans/videos/42/)\n- [作品](https://javranking.cc/zh-hans/videos/43/)\n- [作品](https://javranking.cc/zh-hans/videos/44/)\n- [作品](https://javranking.cc/zh-hans/videos/45/)\n- [作品](https://javranking.cc/zh-hans/videos/46/)\n- [作品](https://javranking.cc/zh-hans/videos/47/)\n- [作品](https://javranking.cc/zh-hans/videos/48/)\n- [作品](https://javranking.cc/zh-hans/videos/49/)\n- [作品](https://javranking.cc/zh-hans/videos/50/)\n- [作品](https://javranking.cc/zh-hans/videos/51/)\n- [作品](https://javranking.cc/zh-hans/videos/52/)\n- [作品](https://javranking.cc/zh-hans/videos/53/)\n- [作品](https://javranking.cc/zh-hans/videos/54/)\n- [作品](https://javranking.cc/zh-hans/videos/55/)\n- [作品](https://javranking.cc/zh-hans/videos/56/)\n- [作品](https://javranking.cc/zh-hans/videos/57/)\n- [作品](https://javranking.cc/zh-hans/videos/58/)\n- [作品](https://javranking.cc/zh-hans/videos/59/)\n- [作品](https://javranking.cc/zh-hans/videos/60/)\n- [作品](https://javranking.cc/zh-hans/videos/61/)\n- [作品](https://javranking.cc/zh-hans/videos/62/)\n- [作品](https://javranking.cc/zh-hans/videos/63/)\n- [作品](https://javranking.cc/zh-hans/videos/64/)\n- [作品](https://javranking.cc/zh-hans/videos/65/)\n- [作品](https://javranking.cc/zh-hans/videos/66/)\n- [作品](https://javranking.cc/zh-hans/videos/67/)\n- [作品](https://javranking.cc/zh-hans/videos/68/)\n- [作品](https://javranking.cc/zh-hans/videos/69/)\n- [作品](https://javranking.cc/zh-hans/videos/70/)\n- [作品](https://javranking.cc/zh-hans/videos/71/)\n- [作品](https://javranking.cc/zh-hans/videos/72/)\n- [作品](https://javranking.cc/zh-hans/videos/73/)\n- [作品](https://javranking.cc/zh-hans/videos/74/)\n- [作品](https://javranking.cc/zh-hans/videos/75/)\n- [作品](https://javranking.cc/zh-hans/videos/76/)\n- [作品](https://javranking.cc/zh-hans/videos/77/)\n- [作品](https://javranking.cc/zh-hans/videos/78/)\n- [作品](https://javranking.cc/zh-hans/videos/79/)\n- [作品](https://javranking.cc/zh-hans/videos/80/)\n- [作品](https://javranking.cc/zh-hans/videos/81/)\n- [作品](https://javranking.cc/zh-hans/videos/82/)\n- [作品](https://javranking.cc/zh-hans/videos/83/)\n- [作品](https://javranking.cc/zh-hans/videos/84/)\n- [作品](https://javranking.cc/zh-hans/videos/85/)\n- [作品](https://javranking.cc/zh-hans/videos/86/)\n- [作品](https://javranking.cc/zh-hans/videos/87/)\n- [作品](https://javranking.cc/zh-hans/videos/88/)\n- [作品](https://javranking.cc/zh-hans/videos/89/)\n- [作品](https://javranking.cc/zh-hans/videos/90/)\n- [作品](https://javranking.cc/zh-hans/videos/91/)\n- [作品](https://javranking.cc/zh-hans/videos/92/)\n- [作品](https://javranking.cc/zh-hans/videos/93/)\n- [作品](https://javranking.cc/zh-hans/videos/94/)\n- [作品](https://javranking.cc/zh-hans/videos/95/)\n- [作品](https://javranking.cc/zh-hans/videos/96/)\n- [作品](https://javranking.cc/zh-hans/videos/97/)\n- [作品](https://javranking.cc/zh-hans/videos/98/)\n- [作品](https://javranking.cc/zh-hans/videos/99/)\n- [作品](https://javranking.cc/zh-hans/videos/100/)\n",
+   "ids": [],
+   "error": "神作榜链接数量异常（99 条），保留旧榜"
+  },
+  {
+   "name": "no_canonical",
+   "content": "- [作品](https://javranking.cc/zh-hans/videos/1/)\n",
+   "ids": [],
+   "error": "未收到全站神作总榜的 Markdown 页面"
+  }
+ ],
+ "schedule_settings": [
+  {
+   "name": "fresh",
+   "stored": null,
+   "settings": {
+    "enabled": false,
+    "cron": "20 4 * * 1",
+    "refreshing": false,
+    "last_run_key": "",
+    "last_run_at": null,
+    "last_result": "",
+    "last_failed": [],
+    "next_run_at": null
+   },
+   "settings_json": "{\"enabled\":false,\"cron\":\"20 4 * * 1\",\"refreshing\":false,\"last_run_key\":\"\",\"last_run_at\":null,\"last_result\":\"\",\"last_failed\":[],\"next_run_at\":null}"
+  },
+  {
+   "name": "enabled",
+   "stored": {
+    "enabled": true,
+    "cron": "20 4 * * 1",
+    "last_run_key": "k",
+    "last_run_at": "2026-12-07T04:20:05+00:00",
+    "last_result": "已刷新 4/4 个榜单",
+    "last_failed": []
+   },
+   "settings": {
+    "enabled": true,
+    "cron": "20 4 * * 1",
+    "refreshing": false,
+    "last_run_key": "k",
+    "last_run_at": "2026-12-07T04:20:05+00:00",
+    "last_result": "已刷新 4/4 个榜单",
+    "last_failed": [],
+    "next_run_at": "2026-12-21T04:20+00:00"
+   },
+   "settings_json": "{\"enabled\":true,\"cron\":\"20 4 * * 1\",\"refreshing\":false,\"last_run_key\":\"k\",\"last_run_at\":\"2026-12-07T04:20:05+00:00\",\"last_result\":\"已刷新 4/4 个榜单\",\"last_failed\":[],\"next_run_at\":\"2026-12-21T04:20+00:00\"}"
+  },
+  {
+   "name": "disabled",
+   "stored": {
+    "enabled": false,
+    "cron": "0 5 * * *"
+   },
+   "settings": {
+    "enabled": false,
+    "cron": "0 5 * * *",
+    "refreshing": false,
+    "last_run_key": "",
+    "last_run_at": null,
+    "last_result": "",
+    "last_failed": [],
+    "next_run_at": null
+   },
+   "settings_json": "{\"enabled\":false,\"cron\":\"0 5 * * *\",\"refreshing\":false,\"last_run_key\":\"\",\"last_run_at\":null,\"last_result\":\"\",\"last_failed\":[],\"next_run_at\":null}"
+  },
+  {
+   "name": "invalid_cron",
+   "stored": {
+    "enabled": true,
+    "cron": "bad"
+   },
+   "settings": {
+    "enabled": true,
+    "cron": "bad",
+    "refreshing": false,
+    "last_run_key": "",
+    "last_run_at": null,
+    "last_result": "",
+    "last_failed": [],
+    "next_run_at": null
+   },
+   "settings_json": "{\"enabled\":true,\"cron\":\"bad\",\"refreshing\":false,\"last_run_key\":\"\",\"last_run_at\":null,\"last_result\":\"\",\"last_failed\":[],\"next_run_at\":null}"
+  }
+ ],
+ "sync_run": [
+  {
+   "name": "all_four_ok",
+   "message": "已刷新 4/4 个榜单",
+   "result_sources": [
+    "javranking_dmm_weekly",
+    "javranking_weekly_hot",
+    "javranking_javlibrary",
+    "javranking_awarded"
+   ],
+   "error_sources": [],
+   "result_values": [
+    {
+     "items": 1,
+     "stale": false,
+     "error": ""
+    },
+    {
+     "items": 1,
+     "stale": false,
+     "error": ""
+    },
+    {
+     "items": 1,
+     "stale": false,
+     "error": ""
+    },
+    {
+     "items": 1,
+     "stale": false,
+     "error": ""
+    }
+   ],
+   "settings": {
+    "enabled": true,
+    "cron": "20 4 * * 1",
+    "refreshing": false,
+    "last_run_key": "",
+    "last_run_at": "1970-01-01T00:16:40+00:00",
+    "last_result": "已刷新 4/4 个榜单",
+    "last_failed": [],
+    "next_run_at": "2026-12-21T04:20+00:00"
+   },
+   "settings_json": "{\"enabled\":true,\"cron\":\"20 4 * * 1\",\"refreshing\":false,\"last_run_key\":\"\",\"last_run_at\":\"1970-01-01T00:16:40+00:00\",\"last_result\":\"已刷新 4/4 个榜单\",\"last_failed\":[],\"next_run_at\":\"2026-12-21T04:20+00:00\"}",
+   "file": "{\n  \"enabled\": true,\n  \"cron\": \"20 4 * * 1\",\n  \"last_run_at\": \"1970-01-01T00:16:40+00:00\",\n  \"last_result\": \"已刷新 4/4 个榜单\",\n  \"last_failed\": []\n}"
+  },
+  {
+   "name": "awarded_fails",
+   "message": "已刷新 3/4 个榜单；失败：javranking_awarded：来源超时",
+   "result_sources": [
+    "javranking_dmm_weekly",
+    "javranking_weekly_hot",
+    "javranking_javlibrary"
+   ],
+   "error_sources": [
+    "javranking_awarded"
+   ],
+   "result_values": [
+    {
+     "items": 1,
+     "stale": false,
+     "error": ""
+    },
+    {
+     "items": 1,
+     "stale": false,
+     "error": ""
+    },
+    {
+     "items": 1,
+     "stale": false,
+     "error": ""
+    }
+   ],
+   "settings": {
+    "enabled": true,
+    "cron": "20 4 * * 1",
+    "refreshing": false,
+    "last_run_key": "",
+    "last_run_at": "1970-01-01T00:16:40+00:00",
+    "last_result": "已刷新 3/4 个榜单；失败：javranking_awarded：来源超时",
+    "last_failed": [
+     "javranking_awarded：来源超时"
+    ],
+    "next_run_at": "2026-12-21T04:20+00:00"
+   },
+   "settings_json": "{\"enabled\":true,\"cron\":\"20 4 * * 1\",\"refreshing\":false,\"last_run_key\":\"\",\"last_run_at\":\"1970-01-01T00:16:40+00:00\",\"last_result\":\"已刷新 3/4 个榜单；失败：javranking_awarded：来源超时\",\"last_failed\":[\"javranking_awarded：来源超时\"],\"next_run_at\":\"2026-12-21T04:20+00:00\"}",
+   "file": "{\n  \"enabled\": true,\n  \"cron\": \"20 4 * * 1\",\n  \"last_run_at\": \"1970-01-01T00:16:40+00:00\",\n  \"last_result\": \"已刷新 3/4 个榜单；失败：javranking_awarded：来源超时\",\n  \"last_failed\": [\n    \"javranking_awarded：来源超时\"\n  ]\n}"
+  }
+ ],
+ "json_files": {
+  "months": "{\n  \"timestamp\": 10000.0,\n  \"months\": [\n    \"2026-11\",\n    \"2026-10\"\n  ]\n}",
+  "months_empty": "{\n  \"timestamp\": 10000.0,\n  \"months\": []\n}",
+  "schedule": "{\n  \"enabled\": true,\n  \"cron\": \"20 4 * * 1\"\n}"
+ }
+}
