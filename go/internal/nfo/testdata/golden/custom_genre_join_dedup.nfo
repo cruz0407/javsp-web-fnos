@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<movie>
+  <title>Join Dedup</title>
+  <mpaa>NC-17</mpaa>
+  <uniqueid type="num" default="true">CJ-028</uniqueid>
+  <genre>A,B</genre>
+  <genre>A</genre>
+  <genre>无码</genre>
+  <genre>B</genre>
+  <genre>A,B,A,B</genre>
+  <tag>A,B,A,B</tag>
+  <tag>无码</tag>
+  <country>日本</country>
+</movie>

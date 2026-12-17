@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<movie>
+  <title>Custom Empty</title>
+  <mpaa>NC-17</mpaa>
+  <uniqueid type="num" default="true">CF-016</uniqueid>
+  <genre>Only G</genre>
+  <country>日本</country>
+</movie>

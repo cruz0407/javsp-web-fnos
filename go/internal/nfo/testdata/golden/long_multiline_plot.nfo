@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<movie>
+  <title>Multiline</title>
+  <plot>  first
+second
+
+third  
+</plot>
+  <mpaa>NC-17</mpaa>
+  <uniqueid type="num" default="true">LM-026</uniqueid>
+  <genre></genre>
+  <genre>无码</genre>
+  <tag></tag>
+  <tag>无码</tag>
+  <country>日本</country>
+</movie>

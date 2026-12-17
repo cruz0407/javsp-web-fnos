@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<movie>
+  <title>Pics Partial</title>
+  <mpaa>NC-17</mpaa>
+  <uniqueid type="num" default="true">AP-022</uniqueid>
+  <genre></genre>
+  <genre>无码</genre>
+  <tag></tag>
+  <tag>无码</tag>
+  <country>日本</country>
+  <actor>
+    <name>P1</name>
+    <thumb></thumb>
+  </actor>
+  <actor>
+    <name>P2</name>
+    <thumb>https://example.invalid/p2.jpg</thumb>
+  </actor>
+</movie>

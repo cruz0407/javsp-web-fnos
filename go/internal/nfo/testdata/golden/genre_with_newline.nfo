@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<movie>
+  <title>Genre Newline</title>
+  <mpaa>NC-17</mpaa>
+  <uniqueid type="num" default="true">GN-030</uniqueid>
+  <genre>无码</genre>
+  <genre>G
+H</genre>
+  <tag>无码</tag>
+  <tag>G
+H</tag>
+  <country>日本</country>
+</movie>

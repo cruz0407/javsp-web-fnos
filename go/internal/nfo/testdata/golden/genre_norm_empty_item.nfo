@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<movie>
+  <title>Empty Item</title>
+  <mpaa>NC-17</mpaa>
+  <uniqueid type="num" default="true">EI-006</uniqueid>
+  <genre></genre>
+  <genre>无码</genre>
+  <genre>Keep</genre>
+  <genre>,Keep</genre>
+  <tag>无码</tag>
+  <tag>,Keep</tag>
+  <country>日本</country>
+</movie>

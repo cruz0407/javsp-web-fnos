@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<movie>
+  <title>Dedup</title>
+  <mpaa>NC-17</mpaa>
+  <uniqueid type="num" default="true">DD-005</uniqueid>
+  <genre>Dup</genre>
+  <genre>Unique</genre>
+  <genre>无码</genre>
+  <genre>Dup,Dup,Unique</genre>
+  <tag>无码</tag>
+  <tag>Dup,Dup,Unique</tag>
+  <country>日本</country>
+</movie>

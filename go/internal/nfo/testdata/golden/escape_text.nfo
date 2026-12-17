@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<movie>
+  <title>A&amp;B&lt;C&gt;D"E'F</title>
+  <plot>p1 &amp; p2 &lt; p3 &gt; p4 "q" 'r'</plot>
+  <mpaa>NC-17</mpaa>
+  <uniqueid type="num" default="true">ESC-012</uniqueid>
+  <genre>无码</genre>
+  <genre>G&amp;&lt;&gt;"'</genre>
+  <tag>无码</tag>
+  <tag>G&amp;&lt;&gt;"'</tag>
+  <country>日本</country>
+  <set>
+    <name>S&amp;&lt;&gt;"</name>
+  </set>
+  <director>D&amp;&lt;&gt;</director>
+  <studio>P"Q</studio>
+  <actor>
+    <name>N&amp;&lt;&gt;</name>
+  </actor>
+</movie>
