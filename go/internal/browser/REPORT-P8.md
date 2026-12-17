@@ -148,9 +148,17 @@ cgo libwebp golden（TestWebPGoldenDigest）由 CI go job 在 linux/cgo 下执�
 4. 对照 JavDB/FC2 不回归；`JAVSP_BROWSER_ENGINE` 置空/python 即一键回退。
 5. 诊断开关：`JAVSP_BROWSER_CONTENT_GATE=off` 可临时关闭内容兜底复现旧语义。
 
-## 6. 遗留
+## 6. 交付与 CI
+
+- 分支 `cruz0407/189-p8-discovery`（自 `origin/go@8d4cdc5f`），提交 `9850e1cb`，
+  已 push 至 origin（本机海外网络间歇性中断，重试后成功）。
+- CI：docker-fnos go job 由 push 触发，run **50086637028**（in_progress，
+  约 17min；libwebp cgo + go vet + go test -count=1 ./... + GOOS=linux build）。
+  本地等价验证已全绿（§4），CI 结果由协调者收尾确认。
+
+## 7. 遗留
 
 - NAS 真机复验（部署后由协调者执行，本 worker 无 NAS 访问）。
-- CI run 结果随 push 产生，见分支 checks；如失败按日志修复后复跑。
+- CI run 50086637028 结果待收尾确认；如失败按日志修复后复跑。
 - javlibrary 数据中心出口 CF 不过的问题（go-full P3c REPORT §6 已记录 IAD
   出口双臂 0/3）属出口 IP 信誉问题，非代码缺陷；NAS 住宅出口预期可过。
