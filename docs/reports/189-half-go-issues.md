@@ -7,7 +7,7 @@
 ## A. 功能缺口（半 Go 实测暴露）
 | # | 问题 | 根因 | 状态 | 全 Go 是否同修 |
 |---|---|---|---|---|
-| A1 | 40帧预览拼图不显示、详情图慢/走外网 | preview/stills/cover/backdrop/fanart 端点 501 stub 未移植 | 🔧 P5-artwork(go) | 是：go-full 同样缺这些端点，P5 完成后 cherry-pick/同修 |
+| A1 | 40帧预览拼图不显示、详情图慢 | **误诊更正**：artwork 51 路由 B3 已挂载(非 stub)。真根因①预览指纹 Go sha256[:16] vs Python[:32]→NAS Python 写的预览状态全失配→GET /preview 404；②派生重采样比 Pillow 慢3-5x | ✅ P5(84d08a03, go=bf942a29)：32位对齐+Pillow 同构 box预降+定点Catmull-Rom(66/74/134→37/48/97ms, MAE≤3)+媒体回落 | 是：cherry-pick P5 到 go-full |
 | A2 | 人工验证中心 noVNC「无法连接到服务器」 | docker-entrypoint-go.sh 漏 desktop-supervisor → x11vnc 不启动；bridge 无 ensure_desktop | 🔧 P6-vnc(go) | 是：go-full entrypoint 同源同漏 |
 | A3 | 发现页 MissAV/JavLibrary/JavRanking 红框源全挂（JavDB/FC2 正常） | go 缺 javranking provider + RegisterProvider seam + P3c 引擎/head-only；CF 自动验证→刷新链断 | 🔧 P8-discovery(go) | 部分：go-full 已有 javranking+seam+P3c；需核对 missav 重定向/JavLibrary CF 链与刷新链端到端 |
 | A4 | 系统设置 FFmpeg「硬解验证失败/回退软解」但设备可用 | Dockerfile.go runtime=bookworm(ffmpeg5.1.9) vs 生产 trixie(7.1.6) | 🔧 P7-imgbase(go) | 是：go-full Dockerfile.go 同源同漏 |
@@ -47,7 +47,7 @@
 | D3 | 方案讨论「做低风险部分」被误执行为改 live code（189 Dockerfile 误改已回滚） | 无明确开工指令不动 live |
 
 ## E. 全 Go 待修同步清单（go-full）
-1. A1 图片/预览/剧照/cover/fanart 端点（P5 完成后 cherry-pick 或同修）。
+1. A1 cherry-pick P5(84d08a03) 到 go-full（预览指纹32位+派生快路径+媒体回落；非端点缺失）。
 2. A2 entrypoint desktop-supervisor/x11vnc（P6 同修）。
 3. A4 Dockerfile.go 基镜像/ffmpeg/cgo 链接对齐生产（P7 同修）。
 4. A3 端到端核对：missav 重定向/JavLibrary CF/CookieCloud/镜像回退/自动验证→刷新链（go-full 已有 provider/seam/P3c，需 NAS 端到端复验红框源）。
