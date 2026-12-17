@@ -155,7 +155,7 @@ jobs:
                '/tmp/chromedriver', '/usr/local/bin/chromedriver'],
               check=True)
           print(subprocess.run(
-              ['chromedriver', '--version'],
+              ['/usr/local/bin/chromedriver', '--version'],
               capture_output=True, text=True, check=False).stdout)
           PY
       - name: Python dependencies

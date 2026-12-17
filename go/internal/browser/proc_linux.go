@@ -281,7 +281,18 @@ func startBrowserProcess(l *launcher.Launcher, bin string, timeout time.Duration
 	}()
 	select {
 	case u := <-parser.URL:
-		return p, u, nil
+		// The parser yields http://host:port only; ResolveURL queries
+		// /json/version for the real ws://.../devtools/browser/<uuid>
+		// endpoint (rod Launch parity — without it the ws handshake hits
+		// "/" and Chrome answers 404).
+		ws, err := launcher.ResolveURL(u)
+		if err != nil {
+			p.Kill()
+			p.WaitExit(5 * time.Second)
+			p.Release()
+			return nil, "", fmt.Errorf("chromium resolve DevTools URL: %w", err)
+		}
+		return p, ws, nil
 	case <-p.exited:
 		p.Release()
 		return nil, "", fmt.Errorf("chromium exited before DevTools URL: %v", p.exitErr)
