@@ -498,106 +498,10 @@ func (i *ImageIndex) scanStaged(ctx context.Context, db *sql.DB, rebuild bool, d
 	if err := rows.Err(); err != nil {
 		return 0, 0, err
 	}
-	films, err := i.loadFilms(ctx)
-	if err != nil {
+	if err := i.forEachFilm(ctx, func(film *imageIndexFilm) error {
+		return i.scanFilm(ctx, db, film, rebuild, dirty, bound)
+	}); err != nil {
 		return 0, 0, err
-	}
-	for _, film := range films {
-		started := time.Now()
-		known := bound[film.ID]
-		previous := map[string]prevRow{}
-		if !rebuild {
-			prevRows, err := db.QueryContext(ctx, "SELECT id,stamp,revision,video,video_hash FROM images WHERE film_id=?", film.ID)
-			if err != nil {
-				return 0, 0, err
-			}
-			for prevRows.Next() {
-				var id, stamp, video, videoHash string
-				var revision []byte
-				if err := prevRows.Scan(&id, &stamp, &revision, &video, &videoHash); err != nil {
-					prevRows.Close()
-					return 0, 0, err
-				}
-				previous[id] = prevRow{stamp: stamp, revision: revision, video: video, videoHash: videoHash}
-			}
-			prevRows.Close()
-			if err := prevRows.Err(); err != nil {
-				return 0, 0, err
-			}
-		}
-		seen := map[string]bool{}
-		for _, video := range film.Videos {
-			if _, err := fileStamp(video); err != nil {
-				continue
-			}
-			fingerprint, err := tasks.Fingerprint(video)
-			if err != nil {
-				continue
-			}
-			if len(known) > 0 && !known[fingerprint] {
-				i.incSkipped()
-				continue
-			}
-			if len(known) == 0 {
-				evidence := i.lookupMedia(ctx, video)
-				if evidence != nil {
-					if value, ok := evidence["fingerprint"]; ok && value != nil && strOf(value) != fingerprint {
-						i.incSkipped()
-						continue
-					}
-				}
-				if _, err := db.ExecContext(ctx, "INSERT INTO temp.bindings VALUES(?,?)", film.ID, fingerprint); err != nil {
-					return 0, 0, err
-				}
-			}
-			paths := film.artwork(video, i.dataDir)
-			for path, kind := range paths {
-				if err := i.checkpoint(started); err != nil {
-					return 0, 0, err
-				}
-				started = time.Now()
-				imageID := sha256HexText(film.ID + "\x00" + kind + "\x00" + path)
-				if seen[imageID] {
-					continue
-				}
-				stamp, err := fileStamp(path)
-				if err != nil {
-					i.incSkipped()
-					continue
-				}
-				row, hasPrev := previous[imageID]
-				unchanged := hasPrev && !dirty[imageID] && row.stamp == stamp &&
-					bytes.Equal(row.revision, film.Revision[:]) && row.video == video && row.videoHash == fingerprint
-				if !unchanged {
-					content, err := readPicture(path, stamp)
-					if err != nil {
-						i.incSkipped()
-						continue
-					}
-					features, err := imaging.ExtractFeatures(content, "")
-					if err != nil {
-						i.incSkipped()
-						continue
-					}
-					if _, err := db.ExecContext(ctx,
-						"INSERT INTO temp.changed VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-						imageID, film.ID, kind, path, video, fingerprint, film.Revision[:], stamp,
-						features.Digest[:], features.Ratio, features.Gradient, features.Colors); err != nil {
-						return 0, 0, err
-					}
-				}
-				seen[imageID] = true
-			}
-		}
-		for imageID := range seen {
-			if _, err := db.ExecContext(ctx, "INSERT INTO temp.seen VALUES(?)", imageID); err != nil {
-				return 0, 0, err
-			}
-		}
-		i.incScanned()
-		if err := i.checkpoint(started); err != nil {
-			return 0, 0, err
-		}
 	}
 	if err := i.checkpoint(time.Now()); err != nil {
 		return 0, 0, err
@@ -624,6 +528,108 @@ func (i *ImageIndex) scanStaged(ctx context.Context, db *sql.DB, rebuild bool, d
 		return 0, 0, err
 	}
 	return count, filmCount, nil
+}
+
+// scanFilm indexes one film. It mirrors one iteration of Python's
+// Python for-film-in-films loop (image_search._scan); the caller streams films
+// from forEachFilm so a paused scan does not materialise the whole catalog.
+func (i *ImageIndex) scanFilm(ctx context.Context, db *sql.DB, film *imageIndexFilm, rebuild bool, dirty map[string]bool, bound map[string]map[string]bool) error {
+	started := time.Now()
+	known := bound[film.ID]
+	previous := map[string]prevRow{}
+	if !rebuild {
+		prevRows, err := db.QueryContext(ctx, "SELECT id,stamp,revision,video,video_hash FROM images WHERE film_id=?", film.ID)
+		if err != nil {
+			return err
+		}
+		for prevRows.Next() {
+			var id, stamp, video, videoHash string
+			var revision []byte
+			if err := prevRows.Scan(&id, &stamp, &revision, &video, &videoHash); err != nil {
+				prevRows.Close()
+				return err
+			}
+			previous[id] = prevRow{stamp: stamp, revision: revision, video: video, videoHash: videoHash}
+		}
+		prevRows.Close()
+		if err := prevRows.Err(); err != nil {
+			return err
+		}
+	}
+	seen := map[string]bool{}
+	for _, video := range film.Videos {
+		if _, err := fileStamp(video); err != nil {
+			continue
+		}
+		fingerprint, err := tasks.Fingerprint(video)
+		if err != nil {
+			continue
+		}
+		if len(known) > 0 && !known[fingerprint] {
+			i.incSkipped()
+			continue
+		}
+		if len(known) == 0 {
+			evidence := i.lookupMedia(ctx, video)
+			if evidence != nil {
+				if value, ok := evidence["fingerprint"]; ok && value != nil && strOf(value) != fingerprint {
+					i.incSkipped()
+					continue
+				}
+			}
+			if _, err := db.ExecContext(ctx, "INSERT INTO temp.bindings VALUES(?,?)", film.ID, fingerprint); err != nil {
+				return err
+			}
+		}
+		paths := film.artwork(video, i.dataDir)
+		for path, kind := range paths {
+			if err := i.checkpoint(started); err != nil {
+				return err
+			}
+			started = time.Now()
+			imageID := sha256HexText(film.ID + "\x00" + kind + "\x00" + path)
+			if seen[imageID] {
+				continue
+			}
+			stamp, err := fileStamp(path)
+			if err != nil {
+				i.incSkipped()
+				continue
+			}
+			row, hasPrev := previous[imageID]
+			unchanged := hasPrev && !dirty[imageID] && row.stamp == stamp &&
+				bytes.Equal(row.revision, film.Revision[:]) && row.video == video && row.videoHash == fingerprint
+			if !unchanged {
+				content, err := readPicture(path, stamp)
+				if err != nil {
+					i.incSkipped()
+					continue
+				}
+				features, err := imaging.ExtractFeatures(content, "")
+				if err != nil {
+					i.incSkipped()
+					continue
+				}
+				if _, err := db.ExecContext(ctx,
+					"INSERT INTO temp.changed VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+					imageID, film.ID, kind, path, video, fingerprint, film.Revision[:], stamp,
+					features.Digest[:], features.Ratio, features.Gradient, features.Colors); err != nil {
+					return err
+				}
+			}
+			seen[imageID] = true
+		}
+	}
+	for imageID := range seen {
+		if _, err := db.ExecContext(ctx, "INSERT INTO temp.seen VALUES(?)", imageID); err != nil {
+			return err
+		}
+	}
+	i.incScanned()
+	if err := i.checkpoint(started); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (i *ImageIndex) incSkipped() {
@@ -673,44 +679,56 @@ func (i *ImageIndex) isStopped() bool {
 	}
 }
 
-func (i *ImageIndex) loadFilms(ctx context.Context) ([]*imageIndexFilm, error) {
+// forEachFilm streams the library catalog one film at a time, matching
+// Python's image_search_catalog.films() generator. Loading every summary and
+// payload up-front (the old loadFilms slice) put ~10k decoded maps on the heap
+// before the first checkpoint, which dominated the 10k peak RSS and kept
+// burning CPU after the benchmark paused the background scan.
+func (i *ImageIndex) forEachFilm(ctx context.Context, fn func(*imageIndexFilm) error) error {
 	if i.db != nil {
-		var out []*imageIndexFilm
 		last := ""
 		for {
 			rows, err := i.db.QueryContext(ctx, "SELECT id, summary, payload FROM library_films WHERE id>? ORDER BY id LIMIT 128", last)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			count := 0
+			var stop error
 			for rows.Next() {
 				var id, summaryText, payloadText string
 				if err := rows.Scan(&id, &summaryText, &payloadText); err != nil {
 					rows.Close()
-					return nil, err
+					return err
 				}
-				summary := decodeMap(summaryText)
-				payload := decodeMap(payloadText)
-				out = append(out, filmFromRow(id, summary, payload))
+				film := filmFromRow(id, decodeMap(summaryText), decodeMap(payloadText))
 				last = id
 				count++
+				if err := fn(film); err != nil {
+					stop = err
+					break
+				}
+			}
+			if stop == nil {
+				if err := rows.Err(); err != nil {
+					rows.Close()
+					return err
+				}
 			}
 			rows.Close()
-			if err := rows.Err(); err != nil {
-				return nil, err
+			if stop != nil {
+				return stop
 			}
 			if count < 128 {
 				break
 			}
 		}
-		return out, nil
+		return nil
 	}
 	if i.tasks != nil {
 		catalog, err := i.tasks.Catalog(ctx)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		var out []*imageIndexFilm
 		for _, raw := range listOf(catalog["items"]) {
 			item := mapOf(raw)
 			if item == nil {
@@ -722,16 +740,17 @@ func (i *ImageIndex) loadFilms(ctx context.Context) ([]*imageIndexFilm, error) {
 			}
 			detail, err := i.tasks.CatalogDetail(ctx, id)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			if detail == nil {
 				continue
 			}
-			out = append(out, filmFromRow(id, detail, detail))
+			if err := fn(filmFromRow(id, detail, detail)); err != nil {
+				return err
+			}
 		}
-		return out, nil
 	}
-	return nil, nil
+	return nil
 }
 
 func (i *ImageIndex) filmsByIDs(ctx context.Context, ids []string) (map[string]*imageIndexFilm, error) {

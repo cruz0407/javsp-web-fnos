@@ -308,3 +308,68 @@ func TestOrderedMapHelpers(t *testing.T) {
 		t.Fatalf("converted=%s", got)
 	}
 }
+
+func TestParseJSONFastParserSemantics(t *testing.T) {
+	// Strings with escapes, surrogate pairs, empty containers, whitespace and
+	// duplicate keys (CPython keeps the first position and last value).
+	src := ` { "z" : "a\nb\t\"c\"\\\/\u4e2d\uD83D\uDE00" , "dup" : 1 , "dup" : 2 ,
+		"empty_obj" : {} , "empty_arr" : [] , "n" : -12.5e-3 , "ok" : true , "nil" : null } `
+	v, err := ParseJSONString(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj, ok := v.(*OrderedMap)
+	if !ok {
+		t.Fatalf("type %T", v)
+	}
+	wantOrder := "z,dup,empty_obj,empty_arr,n,ok,nil"
+	if got := strings.Join(obj.Keys(), ","); got != wantOrder {
+		t.Fatalf("keys %v want %s", obj.Keys(), wantOrder)
+	}
+	if got := obj.String("z"); got != "a\nb\t\"c\"\\/中😀" {
+		t.Fatalf("decoded string %q", got)
+	}
+	if got := obj.String("dup"); got != "2" {
+		t.Fatalf("duplicate key value %q", got)
+	}
+	if got := obj.String("n"); got != "-12.5e-3" {
+		t.Fatalf("number literal %q", got)
+	}
+	if !obj.Map("empty_obj").Has("missing") && obj.Map("empty_obj").Len() != 0 {
+		t.Fatal("empty object shape")
+	}
+	if list := obj.List("empty_arr"); list == nil || len(list) != 0 {
+		t.Fatal("empty array must be a non-nil empty list")
+	}
+	// ParseJSON copies strings so mutating the caller buffer is safe.
+	buf := []byte(`{"k":"value"}`)
+	parsed, err := ParseJSON(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range buf {
+		buf[i] = 'x'
+	}
+	if got := parsed.(*OrderedMap).String("k"); got != "value" {
+		t.Fatalf("ParseJSON aliased input buffer: %q", got)
+	}
+	// ParseJSONString may share the input string; its content must round-trip.
+	text := `{"k":"value"}`
+	parsed, err = ParseJSONString(text)
+	if err != nil || DumpString(parsed) != text {
+		t.Fatalf("ParseJSONString roundtrip %q err=%v", DumpString(parsed), err)
+	}
+}
+
+func TestParseJSONRejectsMalformedInput(t *testing.T) {
+	bad := []string{
+		"", " ", "{", "[", `{"a":}`, `{"a":1,}`, `[1,]`, `{"a" 1}`, `"unterminated`,
+		`{"a":01}`, `{"a":+1}`, `{"a":NaN}`, `{"a":"\x"}`, `{"a":"\u12"}`,
+		"{\"a\":\"raw\ncontrol\"}", `{"a":1} trailing`, `tru`, `{"a":1}{"b":2}`,
+	}
+	for _, input := range bad {
+		if _, err := ParseJSON([]byte(input)); err == nil {
+			t.Errorf("ParseJSON(%q) accepted invalid input", input)
+		}
+	}
+}

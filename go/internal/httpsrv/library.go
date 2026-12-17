@@ -43,6 +43,13 @@ type LibrarySources interface {
 	Stat(path string) error
 }
 
+// ownedCatalogSources marks sources whose Catalog() returns freshly owned rows
+// (no caller-visible record is mutated by the collection build), letting the
+// pipeline skip a redundant top-level Clone of every film.
+type ownedCatalogSources interface {
+	OwnedCatalog() bool
+}
+
 // emptyLibrarySources keeps the standalone server usable without a database.
 type emptyLibrarySources struct{}
 
@@ -68,15 +75,26 @@ var videoExtensions = map[string]bool{
 
 var auxiliaryTaskTypes = map[string]bool{"copy": true, "preview": true, "artwork_repair": true}
 
+// pythonCasefoldReplacer holds the full-fold mappings once: building a
+// strings.Replacer compiles a trie, and pythonCasefold runs per path on every
+// collection build (millions of times at 10k films); rebuilding it each call
+// allocated hundreds of MiB and dominated the cold overview request.
+var pythonCasefoldReplacer = strings.NewReplacer(
+	"ß", "ss", "ẞ", "ss", "ς", "σ", "µ", "μ", "ſ", "s",
+	"ﬀ", "ff", "ﬁ", "fi", "ﬂ", "fl", "ﬃ", "ffi", "ﬄ", "ffl", "ﬅ", "st", "ﬆ", "st",
+)
+
 // pythonCasefold approximates CPython str.casefold. strings.ToLower covers
 // ASCII and most scripts; the extra mappings handle the common full-fold cases.
 func pythonCasefold(value string) string {
 	lowered := strings.ToLower(value)
-	replacer := strings.NewReplacer(
-		"ß", "ss", "ẞ", "ss", "ς", "σ", "µ", "μ", "ſ", "s",
-		"ﬀ", "ff", "ﬁ", "fi", "ﬂ", "fl", "ﬃ", "ffi", "ﬄ", "ffl", "ﬅ", "st", "ﬆ", "st",
-	)
-	return replacer.Replace(lowered)
+	// Fast path: pure ASCII (and most lowercased text) has no full-fold rune.
+	for i := 0; i < len(lowered); i++ {
+		if lowered[i] >= 0x80 {
+			return pythonCasefoldReplacer.Replace(lowered)
+		}
+	}
+	return lowered
 }
 
 // pythonFloatStr mirrors Python str(float) (repr) for the magnitudes used in
@@ -423,8 +441,13 @@ func fileNames(keys map[string]bool) map[string]bool {
 
 // filmMergeable mirrors library._film_mergeable.
 func filmMergeable(first, second *OrderedMap, mappings []PathMapping, sameFolder bool) bool {
-	firstFiles := fileKeys(first, mappings)
-	secondFiles := fileKeys(second, mappings)
+	return filmMergeableWith(first, second, fileKeys(first, mappings), fileKeys(second, mappings), sameFolder)
+}
+
+// filmMergeableWith is filmMergeable with precomputed file key sets: the
+// collection build derives those once per film instead of rebuilding maps and
+// re-normalising paths for every union-find probe.
+func filmMergeableWith(first, second *OrderedMap, firstFiles, secondFiles map[string]bool, sameFolder bool) bool {
 	if len(firstFiles) == 0 || len(secondFiles) == 0 || setIntersects(firstFiles, secondFiles) {
 		return true
 	}
@@ -700,16 +723,20 @@ func intFromAny(v any) int {
 
 // mediaRecord mirrors library._media_record.
 func mediaRecord(item *OrderedMap, mappings []PathMapping) bool {
+	return mediaRecordWith(item, len(fileKeys(item, mappings)) > 0, folderOf(item), identifierOf(item))
+}
+
+func mediaRecordWith(item *OrderedMap, hasFiles bool, folder, identifier string) bool {
 	if ref, ok := item.Get("media_reference"); ok && Truthy(ref) {
 		return true
 	}
-	if len(fileKeys(item, mappings)) > 0 {
+	if hasFiles {
 		return true
 	}
 	if auxiliaryTaskTypes[item.String("task_type")] {
 		return false
 	}
-	return folderOf(item) != "" || identifierOf(item) != ""
+	return folder != "" || identifier != ""
 }
 
 type unionFind struct{ parent []int }
@@ -739,31 +766,34 @@ func (u *unionFind) union(a, b int) {
 
 // localCollection mirrors library._local_collection.
 func localCollection(local []*OrderedMap, mappings []PathMapping) ([]*OrderedMap, map[string]map[string]bool) {
-	ordered := append([]*OrderedMap{}, local...)
-	sort.SliceStable(ordered, func(i, j int) bool {
-		a, b := ordered[i], ordered[j]
-		type key struct {
-			aux       bool
-			indexed   bool
-			succeeded bool
-			created   string
-			id        string
+	type localSortKey struct {
+		aux       bool
+		indexed   bool
+		succeeded bool
+		created   string
+		id        string
+	}
+	type localEntry struct {
+		item *OrderedMap
+		key  localSortKey
+	}
+	entries := make([]localEntry, len(local))
+	for i, item := range local {
+		entries[i] = localEntry{
+			item: item,
+			key: localSortKey{
+				aux:       !auxiliaryTaskTypes[item.String("task_type")],
+				indexed:   !strings.HasPrefix(toStringValue(mustGet(item, "id")), "indexed-"),
+				succeeded: item.String("status") == "succeeded",
+				created:   toStringValue(mustGet(item, "created_at")),
+				id:        toStringValue(mustGet(item, "id")),
+			},
 		}
-		ka := key{
-			aux:       !auxiliaryTaskTypes[a.String("task_type")],
-			indexed:   !strings.HasPrefix(toStringValue(mustGet(a, "id")), "indexed-"),
-			succeeded: a.String("status") == "succeeded",
-			created:   toStringValue(mustGet(a, "created_at")),
-			id:        toStringValue(mustGet(a, "id")),
-		}
-		kb := key{
-			aux:       !auxiliaryTaskTypes[b.String("task_type")],
-			indexed:   !strings.HasPrefix(toStringValue(mustGet(b, "id")), "indexed-"),
-			succeeded: b.String("status") == "succeeded",
-			created:   toStringValue(mustGet(b, "created_at")),
-			id:        toStringValue(mustGet(b, "id")),
-		}
-		// Python sorted(..., reverse=True): later tuple sorts first.
+	}
+	// Python sorted(..., reverse=True) with a stable sort: later tuple sorts
+	// first; ties keep catalog order.
+	sort.SliceStable(entries, func(i, j int) bool {
+		ka, kb := entries[i].key, entries[j].key
 		if ka.aux != kb.aux {
 			return ka.aux
 		}
@@ -778,32 +808,48 @@ func localCollection(local []*OrderedMap, mappings []PathMapping) ([]*OrderedMap
 		}
 		return ka.id > kb.id
 	})
-	uf := newUnionFind(len(ordered))
+	n := len(entries)
+	ordered := make([]*OrderedMap, n)
+	for i := range entries {
+		ordered[i] = entries[i].item
+	}
+	// Per-film derived values are computed once; the union-find scan, bucket
+	// joins and media-record filter all reuse them instead of re-normalising
+	// every video path three or four times per film.
+	filesCache := make([]map[string]bool, n)
+	folderCache := make([]string, n)
+	identCache := make([]string, n)
+	for i, item := range ordered {
+		filesCache[i] = fileKeys(item, mappings)
+		folderCache[i] = folderOf(item)
+		identCache[i] = identifierOf(item)
+	}
+	uf := newUnionFind(n)
 	files := map[string]int{}
 	folders := map[string][]int{}
 	folderOrder := []string{}
 	histories := map[string][]int{}
 	historyOrder := []string{}
-	for index, item := range ordered {
-		for key := range fileKeys(item, mappings) {
+	for index := 0; index < n; index++ {
+		for key := range filesCache[index] {
 			if existing, ok := files[key]; ok {
 				uf.union(index, existing)
 			} else {
 				files[key] = index
 			}
 		}
-		folder, identifier := folderOf(item), identifierOf(item)
+		folder, identifier := folderCache[index], identCache[index]
 		if folder != "" && identifier != "" {
 			fk := folder + "\x00" + identifier
 			if _, ok := folders[fk]; !ok {
 				folderOrder = append(folderOrder, fk)
 			}
 			folders[fk] = append(folders[fk], index)
-			source := normalizePath(mustGet(item, "input_directory"))
+			source := normalizePath(mustGet(ordered[index], "input_directory"))
 			if source != "" {
-				preset := item.String("preset_id")
+				preset := ordered[index].String("preset_id")
 				if preset == "" {
-					preset = item.String("preset_name")
+					preset = ordered[index].String("preset_name")
 				}
 				parentFolder := folder
 				if idx := strings.LastIndex(folder, "/"); idx >= 0 {
@@ -821,10 +867,10 @@ func localCollection(local []*OrderedMap, mappings []PathMapping) ([]*OrderedMap
 		anchor := -1
 		pathless := []int{}
 		for _, index := range bucket {
-			if len(fileKeys(ordered[index], mappings)) > 0 {
+			if len(filesCache[index]) > 0 {
 				if anchor < 0 {
 					anchor = index
-				} else if filmMergeable(ordered[anchor], ordered[index], mappings, sameFolder) {
+				} else if filmMergeableWith(ordered[anchor], ordered[index], filesCache[anchor], filesCache[index], sameFolder) {
 					uf.union(anchor, index)
 				}
 			} else {
@@ -848,33 +894,40 @@ func localCollection(local []*OrderedMap, mappings []PathMapping) ([]*OrderedMap
 		join(histories[key], false)
 	}
 	groupOrder := []int{}
-	groups := map[int][]*OrderedMap{}
-	for index, item := range ordered {
+	groups := map[int][]int{}
+	for index := 0; index < n; index++ {
 		root := uf.find(index)
 		if _, ok := groups[root]; !ok {
 			groupOrder = append(groupOrder, root)
 		}
-		groups[root] = append(groups[root], item)
+		groups[root] = append(groups[root], index)
 	}
 	items := []*OrderedMap{}
 	aliases := map[string]map[string]bool{}
 	for _, root := range groupOrder {
 		members := groups[root]
-		representative := members[0]
+		representative := ordered[members[0]]
 		mergeTimes(representative, representative)
-		for _, member := range members[1:] {
-			mergeFilm(representative, member)
+		for _, memberIndex := range members[1:] {
+			mergeFilm(representative, ordered[memberIndex])
 		}
 		taskIDs := append([]any{}, representative.List("task_ids")...)
-		for _, member := range members {
-			taskIDs = append(taskIDs, mustGet(member, "id"))
+		for _, memberIndex := range members {
+			taskIDs = append(taskIDs, mustGet(ordered[memberIndex], "id"))
 		}
 		representative.Set("task_ids", dedupeAny(taskIDs))
-		if mediaRecord(representative, mappings) {
+		hasFiles := false
+		for _, memberIndex := range members {
+			if len(filesCache[memberIndex]) > 0 {
+				hasFiles = true
+				break
+			}
+		}
+		if mediaRecordWith(representative, hasFiles, folderCache[members[0]], identCache[members[0]]) {
 			items = append(items, representative)
 			foldersSet := map[string]bool{}
-			for _, member := range members {
-				if folder := folderOf(member); folder != "" {
+			for _, memberIndex := range members {
+				if folder := folderCache[memberIndex]; folder != "" {
 					foldersSet[folder] = true
 				}
 			}
@@ -1503,9 +1556,16 @@ func (l *LibraryService) buildShared(libraries []Library, mappings []PathMapping
 func (l *LibraryService) buildCollection(libraries []Library, mappings []PathMapping) *collectionEntry {
 	local := l.localCatalog()
 	remote, errorsList := l.sources.MediaCatalog()
-	copied := make([]*OrderedMap, 0, len(local))
-	for _, item := range local {
-		copied = append(copied, item.Clone())
+	// The catalog ownership contract: sources that return freshly parsed rows
+	// (the SQLite adapter, which re-reads every summary) can hand them over
+	// directly; in-memory fixtures return shared pointers and keep the
+	// defensive Clone so a build never mutates a caller-owned record.
+	copied := local
+	if _, owned := l.sources.(ownedCatalogSources); !owned {
+		copied = make([]*OrderedMap, 0, len(local))
+		for _, item := range local {
+			copied = append(copied, item.Clone())
+		}
 	}
 	items, aliases := localCollection(copied, mappings)
 	items = mergeRemote(items, aliases, remote, mappings)
