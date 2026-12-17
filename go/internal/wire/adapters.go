@@ -238,15 +238,61 @@ func (q *taskQuery) filters(query httpsrv.TaskListQuery) tasks.TaskFilters {
 	return filters
 }
 
-// ListTaskSummaries mirrors task_store.page (view=all|manual).
-func (q *taskQuery) ListTaskSummaries(query httpsrv.TaskListQuery) (*httpsrv.OrderedMap, error) {
+// ListTaskSummaries mirrors tasks.list_task_summaries: with a limit it is
+// task_store.page (view=all|manual); without a limit it is task_store.summaries
+// (a bare JSON array of every stored summary, newest first, filters ignored —
+// the Python `GET /api/tasks?view=all` no-limit shape).
+func (q *taskQuery) ListTaskSummaries(query httpsrv.TaskListQuery) (any, error) {
 	ctx, cancel := readCtx()
 	defer cancel()
+	if query.Limit == nil {
+		return q.allSummaries(ctx)
+	}
 	result, err := q.store().Page(ctx, q.filters(query))
 	if err != nil {
 		return nil, err
 	}
 	return q.orderedPage(ctx, result)
+}
+
+// allSummaries mirrors task_store.summaries: every row's stored summary in
+// (created_at DESC, id) order with the stored key order preserved.
+func (q *taskQuery) allSummaries(ctx context.Context) ([]*httpsrv.OrderedMap, error) {
+	db := q.store().DB()
+	if db == nil {
+		return []*httpsrv.OrderedMap{}, nil
+	}
+	rows, err := db.QueryContext(ctx, "SELECT summary FROM tasks ORDER BY created_at DESC,id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]*httpsrv.OrderedMap, 0)
+	for rows.Next() {
+		var summaryText string
+		if err := rows.Scan(&summaryText); err != nil {
+			return nil, err
+		}
+		obj, err := orderedObject(summaryText)
+		if err != nil {
+			// Mirror json.loads(summary): a non-object row still round-trips
+			// through the generic ordered decoder rather than failing the list.
+			parsed, parseErr := pyjson.ParseJSON([]byte(summaryText))
+			if parseErr == nil {
+				if converted, ok := orderedValue(parsed).(*httpsrv.OrderedMap); ok {
+					obj = converted
+				}
+			}
+		}
+		if obj == nil {
+			obj = httpsrv.NewOrderedMap()
+		}
+		out = append(out, obj)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // orderedPage rebuilds the page result with Python's key order
@@ -345,7 +391,9 @@ func (q *taskQuery) orderedTasks(ctx context.Context, ids []string) (map[string]
 	return out, nil
 }
 
-// TaskSelection mirrors task_store.selection.
+// TaskSelection mirrors task_store.selection. The item dict is rebuilt in
+// Python's insertion order (id/status/retryable/clearable) so the response
+// bytes match; the store projection itself stays a plain Go map.
 func (q *taskQuery) TaskSelection(query httpsrv.TaskListQuery) (*httpsrv.OrderedMap, error) {
 	ctx, cancel := readCtx()
 	defer cancel()
@@ -353,18 +401,43 @@ func (q *taskQuery) TaskSelection(query httpsrv.TaskListQuery) (*httpsrv.Ordered
 	if err != nil {
 		return nil, err
 	}
-	out := httpsrv.NewOrderedMap()
-	if items, ok := result["items"]; ok {
-		out.Set("items", orderedValue(items))
-	} else {
-		out.Set("items", []any{})
+	items := make([]any, 0)
+	switch raw := result["items"].(type) {
+	case []map[string]any:
+		for _, entry := range raw {
+			items = append(items, orderedSelectionItem(entry))
+		}
+	case []any:
+		for _, entry := range raw {
+			if item, ok := entry.(map[string]any); ok {
+				items = append(items, orderedSelectionItem(item))
+				continue
+			}
+			items = append(items, orderedValue(entry))
+		}
+	default:
+		if converted, ok := orderedValue(result["items"]).([]any); ok {
+			items = converted
+		}
 	}
+	out := httpsrv.NewOrderedMap()
+	out.Set("items", items)
 	if total, ok := result["total"]; ok {
 		out.Set("total", total)
 	} else {
 		out.Set("total", 0)
 	}
 	return out, nil
+}
+
+// orderedSelectionItem rebuilds one selection row as task_store.selection's
+// dict literal: {"id", "status", "retryable", "clearable"}.
+func orderedSelectionItem(entry map[string]any) *httpsrv.OrderedMap {
+	item := httpsrv.NewOrderedMap()
+	for _, key := range []string{"id", "status", "retryable", "clearable"} {
+		item.Set(key, entry[key])
+	}
+	return item
 }
 
 // TaskChildren mirrors task_store.children (ordered by created_at,id).
@@ -389,33 +462,6 @@ func (q *taskQuery) TaskChildren(taskID string) ([]*httpsrv.OrderedMap, error) {
 		out = append(out, converted)
 	}
 	return out, nil
-}
-
-// TaskDetail mirrors server._film_detail: the task record (payload | summary)
-// or the catalog detail, with added_at backfilled from the catalog summary.
-func (q *taskQuery) TaskDetail(taskID string) (*httpsrv.OrderedMap, bool) {
-	if strings.HasPrefix(taskID, "media-") {
-		// media.catalog_task: the B4a media-server film cache.
-		if q.app.MediaServers != nil {
-			if item := q.app.MediaServers.CatalogTask(taskID); item != nil {
-				return item, true
-			}
-		}
-		return nil, false
-	}
-	ctx, cancel := readCtx()
-	defer cancel()
-	item, ok := q.taskRecord(ctx, taskID)
-	if !ok {
-		item, ok = q.catalogDetail(ctx, taskID)
-	}
-	if !ok || item == nil {
-		return nil, false
-	}
-	if !item.Has("added_at") {
-		item.Set("added_at", q.catalogAddedAt(ctx, taskID))
-	}
-	return item, true
 }
 
 // taskRecord returns tasks.payload merged with tasks.summary in Python's

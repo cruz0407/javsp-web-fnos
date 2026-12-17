@@ -30,7 +30,7 @@ func main() {
 		workers      = flag.Int("workers", 0, "task worker pool size (default $JAVSP_WEB_TASK_WORKERS)")
 		version      = flag.String("version", "", "reported version (default VERSION file or "+httpsrv.DefaultVersion+")")
 		releaseLabel = flag.String("release-label", "", "release label for /api/public-info (default $JAVSP_WEB_RELEASE_LABEL)")
-		deployment   = flag.String("deployment", "", "runtime.deployment override (docker/go)")
+		deployment   = flag.String("deployment", "", "runtime.deployment override (docker/exe; default docker when containerized else exe)")
 		noScheduler  = flag.Bool("no-scheduler", false, "disable background scheduler ticks")
 		noManager    = flag.Bool("no-task-workers", false, "do not start the task worker pool")
 	)

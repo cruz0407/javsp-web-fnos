@@ -19,6 +19,7 @@ import (
 	"javsp-go/internal/fnos"
 	"javsp-go/internal/httpsrv"
 	"javsp-go/internal/sidecar"
+	"javsp-go/internal/tasks"
 )
 
 // registerWiredRoutes mounts the routes A2/A3/A4 implement in front of the
@@ -788,21 +789,28 @@ func (a *App) fnosConfigPayload() *httpsrv.OrderedMap {
 		Set("preflight", a.fnosPreflight(settings))
 }
 
-// fnosPreflight reports the cheap host checks Python's manager.preflight runs
-// (media dirs reachable, trim database configured). The mount probe result is
-// recomputed by RunOnce itself.
+// fnosPreflight mirrors fnos_bridge.manager.preflight: per-path existence
+// blocks for media_dirs (a list of {path, exists}), trim_db (a single
+// {path, exists} file check) and trim_img_dir (a {path, exists} directory
+// check). The mount probe result is recomputed by RunOnce itself.
 func (a *App) fnosPreflight(settings fnos.BridgeSettings) *httpsrv.OrderedMap {
-	reachable := []any{}
+	dirs := make([]any, 0, len(settings.MediaDirs))
 	for _, dir := range settings.MediaDirs {
-		if info, err := os.Stat(dir); err == nil && info.IsDir() {
-			reachable = append(reachable, dir)
-		}
+		info, err := os.Stat(dir)
+		dirs = append(dirs, httpsrv.NewOrderedMap().
+			Set("path", dir).
+			Set("exists", err == nil && info.IsDir()))
 	}
+	trimDBInfo, trimDBErr := os.Stat(settings.TrimDB)
+	trimImgInfo, trimImgErr := os.Stat(settings.TrimImgDir)
 	return httpsrv.NewOrderedMap().
-		Set("media_dirs", len(settings.MediaDirs)).
-		Set("reachable_dirs", reachable).
-		Set("trim_db", settings.TrimDB != "").
-		Set("cron", fnos.CronValid(settings.Cron))
+		Set("media_dirs", dirs).
+		Set("trim_db", httpsrv.NewOrderedMap().
+			Set("path", settings.TrimDB).
+			Set("exists", trimDBErr == nil && trimDBInfo.Mode().IsRegular())).
+		Set("trim_img_dir", httpsrv.NewOrderedMap().
+			Set("path", settings.TrimImgDir).
+			Set("exists", trimImgErr == nil && trimImgInfo.IsDir()))
 }
 
 func (a *App) fnosConfigHandler(w http.ResponseWriter, r *http.Request) {
@@ -829,20 +837,111 @@ func (a *App) fnosSaveConfigHandler(w http.ResponseWriter, r *http.Request) {
 		Set("preflight", a.fnosPreflight(settings)))
 }
 
+// fnosStatusHandler mirrors fnos_bridge_api.fnos_bridge_status: the full
+// BridgeManager.status dict (running/syncing/enabled/settings/last_run/
+// next_run*/logs_tail/auto_sync_*/resume_pending/current_mode/incremental/
+// preflight) plus the appended thumb_audit_status key.
 func (a *App) fnosStatusHandler(w http.ResponseWriter, r *http.Request) {
 	a.fnosMu.Lock()
-	running := a.fnosRunning
+	syncing := a.fnosRunning
+	currentMode := a.fnosCurrentMode
 	summary := a.fnosLastSummary
 	a.fnosMu.Unlock()
-	payload := httpsrv.NewOrderedMap().
-		Set("running", running).
-		Set("settings", orderedStruct(a.Fnos.Settings())).
-		Set("logs", lastStrings(a.Fnos.Logs(50))).
-		Set("last_run", nil)
-	if summary != nil {
-		payload.Set("last_run", orderedStruct(summary))
+	settings := a.Fnos.Settings()
+	loc := tasks.BridgeLocation()
+	schedule := a.FnosScheduler.Status()
+	var nextRun any
+	var nextRunTS any
+	if schedule.NextRun != nil {
+		nextRun = time.Unix(int64(*schedule.NextRun), 0).In(loc).Format("2006-01-02 15:04:05")
+		nextRunTS = *schedule.NextRun
 	}
+	var autoDueTS any
+	if schedule.AutoDue != nil {
+		autoDueTS = *schedule.AutoDue
+	}
+	var currentModeValue any
+	if currentMode != "" {
+		currentModeValue = currentMode
+	}
+	var lastRun any
+	if summary != nil {
+		lastRun = orderedStruct(summary)
+	}
+	payload := httpsrv.NewOrderedMap().
+		Set("running", a.schedulerStarted).
+		Set("syncing", syncing).
+		Set("enabled", settings.Enabled).
+		Set("settings", orderedStruct(settings)).
+		Set("last_run", lastRun).
+		Set("next_run", nextRun).
+		Set("next_run_tz", loc.String()).
+		Set("next_run_ts", nextRunTS).
+		Set("logs_tail", lastStrings(a.Fnos.Logs(5))).
+		Set("auto_sync_pending", schedule.AutoDue != nil).
+		Set("auto_sync_due_ts", autoDueTS).
+		Set("resume_pending", false).
+		Set("current_mode", currentModeValue).
+		Set("incremental", a.fnosIncrementalStats()).
+		Set("preflight", a.fnosPreflight(settings)).
+		Set("thumb_audit_status", fnosThumbAuditStatus(summary))
 	httpsrv.WriteJSON(w, http.StatusOK, payload)
+}
+
+// fnosIncrementalStats mirrors manager._state_stats: the empty literal when no
+// state file exists (status polls must never create it), otherwise the state
+// stats projection in sync_state.stats key order.
+func (a *App) fnosIncrementalStats() *httpsrv.OrderedMap {
+	empty := func() *httpsrv.OrderedMap {
+		return httpsrv.NewOrderedMap().
+			Set("known", 0).Set("pending", 0).Set("retry", 0).
+			Set("baseline_at", 0).Set("baseline_entries", 0).
+			Set("last_batch", nil)
+	}
+	state := fnos.NewState(a.Options.DataDir)
+	if !state.StateExists() {
+		return empty()
+	}
+	stats, err := state.Stats()
+	if err != nil {
+		return empty()
+	}
+	out := httpsrv.NewOrderedMap().
+		Set("known", stats.Known).
+		Set("pending", stats.Pending).
+		Set("retry", stats.Retry).
+		Set("baseline_at", stats.BaselineAt).
+		Set("baseline_entries", stats.BaselineEntries)
+	if stats.LastBatch == nil {
+		out.Set("last_batch", nil)
+		return out
+	}
+	batch := httpsrv.NewOrderedMap()
+	for _, key := range []string{"id", "mode", "scope", "status", "started_at", "finished_at",
+		"total", "updated", "skipped", "failed", "resumed", "error"} {
+		batch.Set(key, stats.LastBatch[key])
+	}
+	out.Set("last_batch", batch)
+	return out
+}
+
+// fnosThumbAuditStatus mirrors the API's `last_run.get("thumb_audit") or None`.
+// The Go Summary always carries a zero-value AuditResult for an unrun audit,
+// which is Python's falsy {} and therefore None in the status payload.
+func fnosThumbAuditStatus(summary *fnos.Summary) any {
+	if summary == nil || summary.ThumbAudit == nil {
+		return nil
+	}
+	audit := summary.ThumbAudit
+	if audit.Scope == "" && !audit.DryRun && !audit.Disabled && audit.Checked == 0 &&
+		audit.Fresh == 0 && audit.Detected == 0 && audit.Planned == 0 && audit.Refreshed == 0 &&
+		audit.AddressChanged == 0 && audit.DisplayVerified == 0 && audit.Failed == 0 &&
+		audit.Unverified == 0 && audit.ConcurrentSkip == 0 && audit.Protected == 0 &&
+		audit.Duration == 0 && audit.Items == nil && audit.Reasons == nil &&
+		audit.Cache == nil && audit.Rotation == nil {
+		return nil
+	}
+	return orderedStruct(audit)
 }
 
 func (a *App) fnosRunHandler(w http.ResponseWriter, r *http.Request) {
@@ -871,6 +970,7 @@ func (a *App) fnosRunHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.fnosRunning = true
+	a.fnosCurrentMode = runMode
 	a.fnosMu.Unlock()
 	go func() {
 		settings := a.Fnos.Settings()
@@ -879,6 +979,7 @@ func (a *App) fnosRunHandler(w http.ResponseWriter, r *http.Request) {
 		})
 		a.fnosMu.Lock()
 		a.fnosRunning = false
+		a.fnosCurrentMode = ""
 		a.fnosLastSummary = summary
 		a.fnosMu.Unlock()
 	}()

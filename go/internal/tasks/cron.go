@@ -405,6 +405,7 @@ type FnosScheduler struct {
 	RunNow  func(ctx context.Context, mode string, paths []string) (bool, error)
 	Now     func() time.Time
 	Loc     *time.Location
+	mu      sync.Mutex
 	nextRun *float64
 	autoDue *float64
 	paths   []string
@@ -415,9 +416,34 @@ func NewFnosScheduler(store *DataStore, runNow func(ctx context.Context, mode st
 	return &FnosScheduler{Store: store, RunNow: runNow, Now: time.Now, Loc: BridgeLocation()}
 }
 
+// FnosScheduleState is the live deadline snapshot for /api/fnos-bridge/status
+// (BridgeManager.status fields next_run_ts / auto_sync_due_ts).
+type FnosScheduleState struct {
+	NextRun *float64
+	AutoDue *float64
+}
+
+// Status returns a consistent snapshot of the scheduler deadlines.
+func (f *FnosScheduler) Status() FnosScheduleState {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	state := FnosScheduleState{}
+	if f.nextRun != nil {
+		value := *f.nextRun
+		state.NextRun = &value
+	}
+	if f.autoDue != nil {
+		value := *f.autoDue
+		state.AutoDue = &value
+	}
+	return state
+}
+
 // QueueAutoSync schedules a merged auto-sync 30 seconds after a scrape batch.
 func (f *FnosScheduler) QueueAutoSync(paths []string) {
 	now := f.Now().Unix()
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.paths = append(f.paths, paths...)
 	due := float64(now + 30)
 	f.autoDue = &due
@@ -427,6 +453,7 @@ func (f *FnosScheduler) QueueAutoSync(paths []string) {
 func (f *FnosScheduler) Tick(ctx context.Context) time.Duration {
 	now := float64(f.Now().UnixNano()) / 1e9
 	settings := LoadFnosSettings(f.Store)
+	f.mu.Lock()
 	if !settings.Enabled {
 		f.nextRun = nil
 	} else if f.nextRun == nil {
@@ -439,24 +466,30 @@ func (f *FnosScheduler) Tick(ctx context.Context) time.Duration {
 	}
 	cronDue := f.nextRun != nil && *f.nextRun <= now
 	autoDue := f.autoDue != nil && *f.autoDue <= now
+	paths := append([]string(nil), f.paths...)
+	f.mu.Unlock()
 	started := false
 	if f.RunNow != nil {
 		if cronDue {
 			started, _ = f.RunNow(ctx, "scheduled", nil)
 			if started {
 				if next, ok := NextRunTimestamp(settings.Cron, now, f.Loc); ok {
+					f.mu.Lock()
 					f.nextRun = &next
+					f.mu.Unlock()
 				}
 			}
 		} else if autoDue {
-			paths := append([]string(nil), f.paths...)
 			started, _ = f.RunNow(ctx, "scrape-batch", paths)
 			if started {
+				f.mu.Lock()
 				f.autoDue = nil
 				f.paths = nil
+				f.mu.Unlock()
 			}
 		}
 	}
+	f.mu.Lock()
 	deadlines := make([]float64, 0, 2)
 	if f.nextRun != nil {
 		deadlines = append(deadlines, *f.nextRun)
@@ -464,6 +497,7 @@ func (f *FnosScheduler) Tick(ctx context.Context) time.Duration {
 	if f.autoDue != nil {
 		deadlines = append(deadlines, *f.autoDue)
 	}
+	f.mu.Unlock()
 	wait := 30.0
 	if len(deadlines) > 0 {
 		min := deadlines[0]

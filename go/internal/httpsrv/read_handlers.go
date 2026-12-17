@@ -32,8 +32,13 @@ type TaskListQuery struct {
 // TaskQuerySource is the task_store read dependency (A2). Handlers keep the
 // frozen query parsing, auth, enrichment and ETag/304 semantics; the source
 // supplies the SQL rows with task_store.page/selection/children semantics.
+//
+// ListTaskSummaries mirrors tasks.list_task_summaries: with a limit it returns
+// the page object (items/total/limit/offset/metrics); without a limit it
+// returns a bare []*OrderedMap of every stored summary, which is the shape the
+// Python handler serialises for GET /api/tasks?view=all without limit.
 type TaskQuerySource interface {
-	ListTaskSummaries(q TaskListQuery) (*OrderedMap, error)
+	ListTaskSummaries(q TaskListQuery) (any, error)
 	TaskSelection(q TaskListQuery) (*OrderedMap, error)
 	TaskChildren(taskID string) ([]*OrderedMap, error)
 	TaskDetail(taskID string) (*OrderedMap, bool)
@@ -249,15 +254,22 @@ func (s *Server) TasksHandler(w http.ResponseWriter, r *http.Request) *HTTPError
 	if err != nil {
 		return ErrHTTP(http.StatusInternalServerError, "任务列表读取失败："+err.Error())
 	}
-	if result != nil && s.Collection != nil {
-		if items := result.List("items"); items != nil {
-			page := make([]*OrderedMap, 0, len(items))
-			for _, entry := range items {
-				if obj, ok := entry.(*OrderedMap); ok {
-					page = append(page, obj)
+	if s.Collection != nil {
+		switch typed := result.(type) {
+		case *OrderedMap:
+			if typed != nil {
+				if items := typed.List("items"); items != nil {
+					page := make([]*OrderedMap, 0, len(items))
+					for _, entry := range items {
+						if obj, ok := entry.(*OrderedMap); ok {
+							page = append(page, obj)
+						}
+					}
+					_ = s.Collection.Enrich(page)
 				}
 			}
-			_ = s.Collection.Enrich(page)
+		case []*OrderedMap:
+			_ = s.Collection.Enrich(typed)
 		}
 	}
 	ETagJSON(w, r, DumpJSON(result))
@@ -344,6 +356,9 @@ func (s *Server) filmDetail(taskID string) (*OrderedMap, *HTTPError) {
 	}
 	if s.Collection != nil {
 		_ = s.Collection.Enrich([]*OrderedMap{item})
+	}
+	if s.Deps.DetailDecorator != nil {
+		s.Deps.DetailDecorator(item)
 	}
 	return item, nil
 }

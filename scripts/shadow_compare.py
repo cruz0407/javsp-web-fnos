@@ -363,6 +363,72 @@ def canonical_json(value) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+def _redump(payload) -> str:
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+
+def normalize_runtime_text(text: str) -> str:
+    """B6 triage — documented platform identity for GET /api/runtime.
+
+    Containerised runs report deployment="docker" on both sides. A native Go
+    binary reports "exe" (the compiled-binary analogue of Python's frozen
+    IS_FROZEN "exe"), while Python run from source reports "python"; that label
+    names the runtime and is not a parity defect. Only the non-container
+    deployment label is normalised; the `docker` boolean stays exact.
+    """
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        return text
+    if isinstance(payload, dict) and not payload.get("docker"):
+        payload["deployment"] = "<native>"
+    return _redump(payload)
+
+
+def normalize_task_detail_text(text: str) -> str:
+    """B6 triage — Python's own detail payload ordering is non-deterministic.
+
+    tasks._task_progress builds progress.output with a set comprehension, so
+    its key order follows PYTHONHASHSEED. Sort that single dict on both sides;
+    every other byte, including all other key orders, is compared strictly.
+    """
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        return text
+    progress = payload.get("progress") if isinstance(payload, dict) else None
+    if isinstance(progress, dict) and isinstance(progress.get("output"), dict):
+        progress["output"] = {key: progress["output"][key] for key in sorted(progress["output"])}
+    return _redump(payload)
+
+
+def normalize_fnos_status_text(text: str) -> str:
+    """B6 triage — accepted runtime-state differences for the fnos bridge.
+
+    Log timestamps are wall clock. The bridge startup notice/`running` reflect
+    the always-on Python bridge thread, while the harness starts the Go binary
+    with -no-scheduler so its fnos tick loop (and only that) is not started.
+    enabled (the persisted setting), syncing, settings, last_run, next_run*,
+    incremental, preflight and thumb_audit_status are all compared exactly.
+    """
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        return text
+    if isinstance(payload, dict):
+        logs = payload.get("logs_tail")
+        if isinstance(logs, list):
+            normalized = []
+            for line in logs:
+                if isinstance(line, str) and "飞牛同步调度器已启动" in line:
+                    continue
+                normalized.append(re.sub(r"^\d{2}:\d{2}:\d{2} ", "<TS> ", line) if isinstance(line, str) else line)
+            payload["logs_tail"] = normalized
+        if isinstance(payload.get("running"), bool):
+            payload["running"] = "<scheduler-loop>"
+    return _redump(payload)
+
+
 def json_diff(left, right, limit: int = 40, prefix: str = "") -> list[str]:
     """Return a bounded list of human-readable JSON differences."""
     out: list[str] = []
@@ -1140,22 +1206,30 @@ class Harness:
 
         # Auxiliary read paths: compared and reported, not gating the core gate.
         auxiliary = [
-            ("GET /api/runtime", "/api/runtime"),
             ("GET /api/tasks?view=all (no limit)", "/api/tasks?view=all"),
             ("GET /api/tasks?view=all&limit=50", "/api/tasks?view=all&limit=50"),
             ("GET /api/tasks/selection", "/api/tasks/selection"),
-            ("GET /api/tasks/task-alpha (detail)", "/api/tasks/task-alpha"),
             ("GET /api/tasks/task-alpha/children", "/api/tasks/task-alpha/children"),
             ("GET /api/presets", "/api/presets"),
             ("GET /api/fnos-bridge/config", "/api/fnos-bridge/config"),
-            ("GET /api/fnos-bridge/status", "/api/fnos-bridge/status"),
             ("GET /api/path/options", "/api/path/options"),
             ("GET /api/profile", "/api/profile"),
         ]
         for label, path in auxiliary:
             self.http_check(label, "GET", path, tier="byte", gating=False)
-        # Semantic comparison for /api/tasks/selection (key order differs but
-        # body JSON is equal) is already reported by the auxiliary byte check.
+        # B6 triage: narrow, documented normalisers for accepted platform/runtime
+        # differences; every field they do not name stays byte-compared.
+        self.report.note(
+            "B6 triage normalisers: /api/runtime non-docker deployment label (native exe vs "
+            "python source); /api/tasks/{id} progress.output key order (Python set iteration is "
+            "hash-seed dependent); /api/fnos-bridge/status wall-clock log timestamps and the "
+            "bridge scheduler-loop state (Go runs with -no-scheduler in this harness).")
+        self.http_check("GET /api/runtime", "GET", "/api/runtime", tier="byte", gating=False,
+                        extra_text_norm=normalize_runtime_text)
+        self.http_check("GET /api/tasks/task-alpha (detail)", "GET", "/api/tasks/task-alpha", tier="byte",
+                        gating=False, extra_text_norm=normalize_task_detail_text)
+        self.http_check("GET /api/fnos-bridge/status", "GET", "/api/fnos-bridge/status", tier="byte",
+                        gating=False, extra_text_norm=normalize_fnos_status_text)
 
     def compare_visual_caches(self):
         go_dir, py_dir = self.go_data / "thumbnails", self.py_data / "thumbnails"

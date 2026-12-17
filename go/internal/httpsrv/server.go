@@ -33,7 +33,7 @@ type Deps struct {
 	TrustedProxies   map[string]bool // nil => parse JAVSP_WEB_TRUSTED_PROXIES; non-nil wins
 	Clock            func() time.Time
 	AIEnabled        func() bool
-	Deployment       string // "" => "docker" when /.dockerenv or JAVSP_WEB_DOCKER=1 else "go"
+	Deployment       string // "" => "docker" when /.dockerenv or JAVSP_WEB_DOCKER=1 else "exe"
 	IsDocker         *bool
 	AvatarCatalog    []AvatarEntry
 	VendorConfigPath string
@@ -41,6 +41,9 @@ type Deps struct {
 	LibrarySources   LibrarySources
 	TaskSource       TaskQuerySource
 	Collection       CollectionStore
+	// DetailDecorator appends the presentation fields Python's task() adds
+	// after _film_detail's collection enrichment (local_preview.decorate).
+	DetailDecorator func(item *OrderedMap)
 	MediaRoots       func() []string
 	Stat             func(string) error
 	DiscoverySource  DiscoverySource
@@ -444,7 +447,11 @@ func (s *Server) RuntimeHandler(w http.ResponseWriter, r *http.Request) *HTTPErr
 		if docker {
 			deployment = "docker"
 		} else {
-			deployment = "go"
+			// Python: "docker" if IS_DOCKER else ("exe" if IS_FROZEN else
+			// "python"). The Go binary is always a compiled executable, so it
+			// maps to Python's frozen-app label "exe"; only running the Python
+			// sources directly reports "python". Frontend reads `docker` only.
+			deployment = "exe"
 		}
 	}
 	aiEnabled := false
