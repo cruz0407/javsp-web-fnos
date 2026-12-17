@@ -2,9 +2,10 @@ name: Docker (fnos bridge)
 
 on:
   push:
-    # cruz0407/189-go-dev runs the Go stage + go-preview image only; the
-    # production Python build job is explicitly skipped for it below.
-    branches: [main, dev, cruz0407/189-go-dev]
+    # cruz0407/189-go-dev and the P7 preview-image candidate run the Go stage +
+    # go-preview image only; the production Python build job is explicitly
+    # skipped for them below.
+    branches: [main, dev, cruz0407/189-go-dev, cruz0407/189-p7-imgbase]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -113,10 +114,32 @@ jobs:
     name: Go preview image (Dockerfile.go)
     if: >-
       github.ref == 'refs/heads/cruz0407/189-go-dev' ||
+      github.ref == 'refs/heads/cruz0407/189-p7-imgbase' ||
       github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Assert preview runtime base matches production Dockerfile
+        run: |
+          set -euo pipefail
+          prod_base=$(awk '/^FROM .* AS javsp$/{print $2}' Dockerfile)
+          preview_base=$(awk '/^FROM .* AS runtime$/{print $2}' Dockerfile.go)
+          echo "production javsp stage base: ${prod_base}"
+          echo "preview runtime stage base: ${preview_base}"
+          test -n "$prod_base"
+          test "$prod_base" = "$preview_base"
+          go_base=$(awk '/^FROM golang:/{print $2}' Dockerfile.go)
+          echo "preview go-build base: ${go_base}"
+          test -n "$go_base"
+          prod_codename=$(docker run --rm --entrypoint sh "$prod_base" -ec \
+            '. /etc/os-release && printf "%s\n" "$VERSION_CODENAME"')
+          go_codename=$(docker run --rm --entrypoint sh "$go_base" -ec \
+            '. /etc/os-release && printf "%s\n" "$VERSION_CODENAME"')
+          echo "production base codename: ${prod_codename}"
+          echo "preview go-build codename: ${go_codename}"
+          test "$go_codename" = "$prod_codename"
+          echo "PROD_CODENAME=${prod_codename}" >> "$GITHUB_ENV"
 
       - name: Compute Go preview tag
         id: tag
@@ -151,8 +174,11 @@ jobs:
             /app/javsp-go -h 2>&1 | head -5
             chromium --version
             chromedriver --version
-            ffmpeg -version >/dev/null
+            ffmpeg -version | head -1
             ffprobe -version >/dev/null
+            ffmpeg -hide_banner -hwaccels | grep -qx vaapi
+            ldd /app/javsp-go > /tmp/javsp-go-ldd.txt
+            ! grep -q "not found" /tmp/javsp-go-ldd.txt
             python3 /app/scripts/go_browser_bridge.py --self-test
             ! python3 -c "import fastapi" 2>/dev/null
           '
@@ -160,6 +186,29 @@ jobs:
             -c "import javsp_web.health_probe"
           docker run --rm --entrypoint python3 javsp-go-preview:verify \
             -c "import selenium, undetected_chromedriver"
+
+      - name: Verify preview VAAPI probe and /api/ffmpeg/verify parity
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/preview-vaapi-verify.log"
+          if [ -e /dev/dri/renderD128 ]; then
+            docker run --rm --device /dev/dri/renderD128 \
+              --entrypoint python3 javsp-go-preview:verify \
+              /app/scripts/verify_preview_vaapi.py \
+                --expected-codename "$PROD_CODENAME" \
+                --require-hardware | tee "$log"
+          else
+            docker run --rm --entrypoint python3 javsp-go-preview:verify \
+              /app/scripts/verify_preview_vaapi.py \
+                --expected-codename "$PROD_CODENAME" | tee "$log"
+          fi
+          {
+            echo '### Preview image VAAPI / FFmpeg verify parity'
+            echo
+            echo '```'
+            cat "$log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Smoke Go preview runtime (Go /health + bridge + Xvfb)
         run: |
@@ -259,7 +308,8 @@ jobs:
     # build/publish path unchanged.
     if: >-
       (github.ref != 'refs/heads/dev' &&
-       github.ref != 'refs/heads/cruz0407/189-go-dev') ||
+       github.ref != 'refs/heads/cruz0407/189-go-dev' &&
+       github.ref != 'refs/heads/cruz0407/189-p7-imgbase') ||
       github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     env:
