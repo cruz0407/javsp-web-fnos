@@ -29,11 +29,16 @@ func DecodeFile(path string) (image.Image, error) {
 	return DecodeBytes(data)
 }
 
-// DecodeBytes decodes an image from memory.
+// DecodeBytes decodes an image from memory. Lossy WebP is normalised to the
+// RGB libwebp/Pillow return (see NormalizeWebPDecode); every other format is
+// passed through untouched.
 func DecodeBytes(data []byte) (image.Image, error) {
-	img, _, err := image.Decode(bytes.NewReader(data))
+	img, format, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
+	}
+	if format == "webp" {
+		return NormalizeWebPDecode(img), nil
 	}
 	return img, nil
 }
