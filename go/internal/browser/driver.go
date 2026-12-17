@@ -9,7 +9,8 @@
 // Parity sources: javsp_web/browser_manager.py (sessions, budgets, terminals,
 // idle reuse), javsp_web/browser_stealth.py (STEALTH_JS), the P3a browserspike
 // rod driver (sanitized flags, NoDefaultDevice, zh-CN userAgentMetadata).
-// Linux/Xvfb/subreaper process hardening is deferred to P3b-linux.
+// Linux process governance (Setpgid/Pdeathsig/subreaper+wait4) lives in
+// proc_linux.go (P3b-linux).
 package browser
 
 import (

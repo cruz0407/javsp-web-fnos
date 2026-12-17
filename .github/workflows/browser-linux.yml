@@ -1,0 +1,207 @@
+name: Browser Linux (191 P3b)
+
+# 191·P3b-linux: Linux headed Xvfb verification + process governance for
+# the Go browser engine (go/internal/browser). Two jobs:
+#   unit — zero-external-network Go suite (build/vet/test/-race/linux
+#          cross build) + Python supervisor lease/desktop/reaping tests.
+#   ab   — real headed Chromium under Xvfb: gated Go real-browser tests
+#          (local httptest pages only: launch/close residue, idle-60s
+#          close, stress cycles, cancel) then the study §5.2 A/B:
+#          production Python UC BrowserManager vs Go browser.Manager
+#          (rod), 3 rounds x 3 sites, alternating arms, same runner
+#          egress, cf-ray/preflight recorded.
+# A/B pass/fail is data (datacenter egress may be "出口不可过"); the job
+# stays green when the protocol completed — numbers land in the artifact
+# and the step summary.
+#
+# The push trigger runs the candidate branch before this file reaches the
+# default branch (workflow_dispatch only registers from the default one).
+
+on:
+  push:
+    branches: [cruz0407/191-p3b-linux]
+    paths:
+      - 'go/internal/browser/**'
+      - 'go/go.mod'
+      - 'go/go.sum'
+      - '.github/workflows/browser-linux.yml'
+      - 'scripts/browser_ab.py'
+      - 'javsp_web/browser_manager.py'
+      - 'javsp_web/tasks.py'
+      - 'tests/test_desktop_lease.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Zero-network unit + race + lease
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - name: Install cgo deps (imaging libwebp; repo convention)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebp-dev pkg-config
+      - name: Build (host)
+        working-directory: go
+        run: go build ./...
+      - name: Vet
+        working-directory: go
+        run: go vet ./...
+      - name: Unit tests (zero external network)
+        working-directory: go
+        run: go test -count=1 ./...
+      - name: Linux cross build
+        working-directory: go
+        run: GOOS=linux GOARCH=amd64 go build ./...
+      - name: Race detector (browser package; gcc on runner)
+        working-directory: go
+        run: go test -race -count=1 ./internal/browser/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Python dependencies
+        run: python -m pip install -r requirements.txt pytest
+      - name: Supervisor lease / desktop / reaping tests
+        run: >-
+          python -m pytest tests/test_desktop_lease.py
+          tests/test_idle_desktop.py tests/test_browser_reaping.py -q
+
+  ab:
+    name: Xvfb headed real-browser + A/B
+    runs-on: ubuntu-latest
+    timeout-minutes: 95
+    env:
+      DISPLAY: ':99'
+      JAVSP_GOOGLE_BROWSER_VNC: '1'
+      JAVSP_GOOGLE_CHROMIUM: /usr/bin/google-chrome-stable
+      JAVSP_GOOGLE_CHROMEDRIVER: /usr/local/bin/chromedriver
+      JAVSP_XDESKTOP_CONTROL: /tmp/javsp-xdesktop.sock
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Xvfb + system Chrome (Chromium family) + tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb x11vnc wget unzip libwebp-dev pkg-config
+          CHROME_URL="https://dl.google.com/linux/direct"
+          wget -q "$CHROME_URL/google-chrome-stable_current_amd64.deb" \
+            -O /tmp/chrome.deb
+          sudo apt-get install -y /tmp/chrome.deb
+          google-chrome-stable --version
+      - name: Matching chromedriver (Chrome for Testing)
+        run: |
+          python - <<'PY'
+          import io
+          import json
+          import os
+          import re
+          import subprocess
+          import urllib.request
+          import zipfile
+          out = subprocess.run(
+              ['google-chrome-stable', '--version'],
+              capture_output=True, text=True, check=False).stdout
+          ver = re.search(r'(\d+\.\d+\.\d+\.\d+)', out).group(1)
+          data = json.load(urllib.request.urlopen(
+              'https://googlechromelabs.github.io/'
+              'chrome-for-testing/'
+              'known-good-versions-with-downloads.json',
+              timeout=60))
+
+          def drivers(v):
+              dl = v.get('downloads', {}).get('chromedriver', [])
+              return [d['url'] for d in dl
+                      if d['platform'] == 'linux64']
+
+          exact = [v for v in data['versions']
+                   if v['version'] == ver and drivers(v)]
+          if exact:
+              url = drivers(exact[-1])[0]
+          else:
+              major = ver.split('.')[0]
+              cands = [v for v in data['versions']
+                       if v['version'].startswith(major + '.')
+                       and drivers(v)]
+              if not cands:
+                  raise SystemExit(f'no chromedriver for {ver}')
+              url = drivers(cands[-1])[0]
+              print(f'NOTE: chromedriver {cands[-1]["version"]} '
+                    f'for chrome {ver} (same major)')
+          blob = urllib.request.urlopen(url, timeout=120).read()
+          with zipfile.ZipFile(io.BytesIO(blob)) as zf:
+              name = [n for n in zf.namelist()
+                      if n.rsplit('/', 1)[-1] == 'chromedriver'][0]
+              with open('/tmp/chromedriver', 'wb') as fh:
+                  fh.write(zf.read(name))
+          os.chmod('/tmp/chromedriver', 0o755)
+          subprocess.run(
+              ['sudo', 'install', '-m', '755',
+               '/tmp/chromedriver', '/usr/local/bin/chromedriver'],
+              check=True)
+          print(subprocess.run(
+              ['/usr/local/bin/chromedriver', '--version'],
+              capture_output=True, text=True, check=False).stdout)
+          PY
+      - name: Python dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Build arm-B runner
+        working-directory: go
+        run: go build -o /tmp/abrun ./internal/browser/abrun
+      - name: Start desktop supervisor (Xvfb :99 + lease socket)
+        run: |
+          nohup python -m javsp_web.browser_manager \
+            --desktop-supervisor > /tmp/supervisor.log 2>&1 &
+          for i in $(seq 1 60); do
+            [ -S "$JAVSP_XDESKTOP_CONTROL" ] && break
+            sleep 0.5
+          done
+          test -S "$JAVSP_XDESKTOP_CONTROL"
+          cat /tmp/supervisor.log
+      - name: Real-browser Go tests (local httptest; idle-60s + stress)
+        working-directory: go
+        env:
+          JAVSP_BROWSER_REAL: '1'
+          JAVSP_BROWSER_STRESS_CYCLES: '8'
+        run: >-
+          go test -count=1 -timeout 20m -run 'TestReal' -v
+          ./internal/browser/
+      - name: A/B — Python UC vs Go Manager, 3 rounds x 3 sites
+        run: >-
+          python scripts/browser_ab.py --rounds 3 --timeout 120
+          --gap 5 --abrun /tmp/abrun --out /tmp/ab-results.json
+          --html-dir /tmp/ab-html
+      - name: Residue + supervisor log
+        if: always()
+        run: |
+          echo '--- chrome/chromedriver residue ---'
+          ps -eo pid,ppid,pgid,stat,rss,args \
+            | grep -iE 'chrom|Xvfb' | grep -v grep || echo 'none'
+          echo '--- zombies ---'
+          ps -eo pid,stat,args | awk '$2 ~ /Z/' || true
+          echo '--- supervisor log ---'
+          cat /tmp/supervisor.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ab-results
+          path: |
+            /tmp/ab-results.json
+            /tmp/supervisor.log
+            /tmp/ab-html/
+          if-no-files-found: warn
