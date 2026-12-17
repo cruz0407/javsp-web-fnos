@@ -1,6 +1,7 @@
 # 191 · P3b-manager — Go 浏览器 Manager 核心
 
-基线 `origin/go-full@e14d90b5`。分支 `cruz0407/191-p3b`。模型 `ali/qwen4-max`。
+基线 `origin/go-full@e14d90b5`；已 merge `origin/go-full=9f9fcf47`（上游 W-int 基线编译修复 + provider wiring，
+merge commit `3e284e89`，无冲突）。分支 `cruz0407/191-p3b`。模型 `ali/qwen4-max`。
 范围：仅 `go/internal/browser/`（新包）+ 其测试；为引入 rod 驱动对 `go/go.mod`/`go/go.sum`
 做了最小依赖增补。**未改 wire/sidecar 内部**——本包实现 `sidecar.BrowserBackend` 接口，
 由协调者 P3 接线按 `JAVSP_BROWSER_ENGINE` 选择。Linux/Xvfb/subreaper/NAS A/B 留 P3b-linux。
@@ -75,22 +76,27 @@ stalled→waiting、progress 永不提示、人工兜底一次性 +120、小预�
 挂载 ScopeManager 不双扣、租约不支持响亮失败、工厂错误码、XDesktopLease 协议（net.Pipe）、rod flags 净化、
 UA/profile/STEALTH 渲染、本地挑战页 markup-only/auto-solving/waiting→cancel/scope-close 端到端。
 
-## 6. 验证结果（本机 Windows，go1.22.12）
+## 6. 验证结果（本机 Windows，go1.22.12；merge origin/go-full=9f9fcf47 后）
 
-- `go test ./internal/browser/`：**ok**（`-count=3` 复跑无 flake）。
-- `go vet ./internal/browser/`：干净。
-- `GOOS=linux GOARCH=amd64 go build ./internal/browser/`：绿。
+本分支已 `git fetch` + `merge origin/go-full`（merge commit `3e284e89`，无冲突），带入上游 W-int 的基线编译修复
+与 provider wiring。merge 后整模块全绿：
+
+- `go build ./...`：**绿**（exit 0）。
+- `go vet ./...`：**绿**（exit 0）。
+- `go test ./...`：**全部 ok**（含 `crawler/sites`、`crawlone`、`wire`、`browser`；exit 0）。
+- `GOOS=linux GOARCH=amd64 go build ./...`：**绿**（exit 0）。
+- `go test -count=1 ./internal/browser/`：**ok**（9.29s，无缓存复跑；此前 `-count=3` 亦无 flake）。
 - `GOOS=linux GOARCH=amd64 go vet ./internal/browser/`：绿。
-- `go test ./...`：**26 包 ok**；唯一失败为 `internal/crawler/sites`（见 §7，基线已坏，与本任务无关）。
 - `-race` 本机不可用（无 C 编译器，cgo 关闭）；竞态检测留 P3b-linux 在 Linux 跑。
 
-## 7. 基线预存缺陷（非本任务引入，需协调者裁决）
+## 7. 基线预存缺陷——已由上游 W-int 修复（本分支未越界）
 
- pristine `e14d90b5` 的 `go/internal/crawler/sites` **无法编译**：P1 合并带入的 `helpers.go` 与 P2 的 `common.go`
-重复声明 `firstDirectText/tailText/normalizeSpace/strftimeToMinutes`（xhtml.Node 版 vs goquery.Selection 版），
-且调用点签名不匹配。该缺陷在本任务开始前即存在，`crawler/sites` 未被本任务触碰。因此“整模块 `go build ./...` 绿”
-在基线上本就不成立。本任务交付的 `browser` 包及其余 26 包均绿。是否允许对 `crawler/sites` 做最小重命名修复以达成
-整模块绿，已 ask 协调者；在裁决前本分支严格保持 scope（仅 browser/ + go.mod/go.sum）。
+pristine `e14d90b5` 的 `go/internal/crawler/sites` 曾**无法编译**：P1 合并带入的 `helpers.go` 与 P2 的 `common.go`
+重复声明 `firstDirectText/tailText/normalizeSpace/strftimeToMinutes`（xhtml.Node 版 vs goquery.Selection 版）且调用点
+签名不匹配。该缺陷在本任务开始前即存在、与本任务无关。**协调者裁决：不越界修**——上游 W-int 已以零语义机械改名
+修复（`12cd1016`）并合入 `origin/go-full=9f9fcf47`。本分支据此 `fetch`+`merge origin/go-full`（`3e284e89`），
+merge 后整模块 `go build ./...`/`go test ./...` 全绿（见 §6）。本任务**未重复改名、未动 wire/sidecar/crawler**；
+相对 `origin/go-full` 的增量严格为 `go/internal/browser/`（含测试与本报告）+ `go.mod`/`go.sum` 的 rod 依赖。
 
 ## 8. 留 P3b-linux
 
