@@ -1,0 +1,259 @@
+name: Perf compare (Python vs Go)
+
+# Item 189 stage B·B8: same-runner, same-fixture comparison of the current
+# Python server and the Go runtime. Only CI tooling runs here; no Go/Python
+# application logic is changed, no production image/tag is touched, and the
+# benchmark never leaves the runner's temporary directories.
+#
+# workflow_dispatch is the intended trigger once this file exists on the
+# default branch (GitHub only registers workflow_dispatch from the default
+# branch). The push trigger lets the dev integration branch run it before that.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sizes:
+        description: "夹具影片数，空格分隔（默认 1000 10000）"
+        required: false
+        default: "1000 10000"
+        type: string
+      hot_requests:
+        description: "热请求采样次数（默认 200）"
+        required: false
+        default: "200"
+        type: string
+      pull_images:
+        description: "docker pull 镜像以测 .Size（默认 true）"
+        required: false
+        default: "true"
+        type: string
+  push:
+    branches: [dev, cruz0407/189-go-dev]
+    paths:
+      - .github/workflows/perf-compare.yml
+      - scripts/gen_perf_fixture.py
+      - scripts/bench_perf_compare.py
+      - requirements.txt
+      - go/go.mod
+      - go/go.sum
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-compare-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  perf-compare:
+    name: Python vs Go same-fixture benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Python dependencies (web + vendor)
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install --no-cache-dir -r requirements.txt
+          python - <<'PY'
+          import fastapi, PIL, uvicorn
+          print('deps ok', fastapi.__version__, uvicorn.__version__,
+                PIL.__version__)
+          PY
+
+      - name: Set up Go 1.22
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: true
+          cache-dependency-path: go/go.sum
+
+      - name: Install libwebp-dev and build javsp-go (CGO_ENABLED=1)
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebp-dev pkg-config
+          echo "pkg-config libwebp: $(pkg-config --modversion libwebp)"
+          (cd go && CGO_ENABLED=1 GOOS=linux GOARCH=amd64 \
+            go build -trimpath -buildvcs=false -ldflags='-s -w' \
+              -o ../javsp-go .)
+          ls -l javsp-go
+          file javsp-go || true
+
+      - name: Record runner specification
+        run: |
+          set -euo pipefail
+          mkdir -p .perf-out
+          python - <<'PY'
+          import json, os, platform, shutil, sqlite3, subprocess, sys, time
+          from pathlib import Path
+
+          def run(cmd):
+              try:
+                  done = subprocess.run(cmd, capture_output=True, text=True,
+                                        timeout=30, check=False)
+                  return done.stdout.strip()
+              except Exception:
+                  return ''
+
+          def cpu_model():
+              try:
+                  text = Path('/proc/cpuinfo').read_text(encoding='utf-8')
+                  for line in text.splitlines():
+                      if line.startswith('model name'):
+                          return line.split(':', 1)[1].strip()
+              except OSError:
+                  pass
+              return platform.processor() or platform.machine()
+
+          def mem_total():
+              try:
+                  text = Path('/proc/meminfo').read_text(encoding='utf-8')
+                  for line in text.splitlines():
+                      if line.startswith('MemTotal:'):
+                          return int(line.split()[1]) * 1024
+              except (OSError, ValueError):
+                  return None
+              return None
+
+          def disk_total():
+              try:
+                  return shutil.disk_usage('/').total
+              except OSError:
+                  return None
+
+          def pkg_version(name):
+              try:
+                  from importlib.metadata import version
+                  return version(name)
+              except Exception:
+                  return None
+
+          image_bits = (os.environ.get('ImageOS'),
+                        os.environ.get('ImageVersion'))
+          spec = {
+              'os': f'{platform.system()} {platform.release()}',
+              'kernel': run(['uname', '-sr']),
+              'arch': platform.machine(),
+              'cpu_model': cpu_model(),
+              'cpu_count': os.cpu_count(),
+              'memory_total_bytes': mem_total(),
+              'disk_root_bytes': disk_total(),
+              'python': sys.version.split()[0],
+              'go': run(['go', 'version']),
+              'sqlite': sqlite3.sqlite_version,
+              'runner_image': ' / '.join(v for v in image_bits if v) or None,
+              'runner_name': os.environ.get('RUNNER_NAME'),
+              'pillow': pkg_version('Pillow'),
+              'fastapi': pkg_version('fastapi'),
+              'uvicorn': pkg_version('uvicorn'),
+              'starlette': pkg_version('starlette'),
+              'pydantic': pkg_version('pydantic'),
+              'libwebp': run(['pkg-config', '--modversion', 'libwebp']),
+              'collected_at': time.strftime('%Y-%m-%dT%H:%M:%SZ',
+                                            time.gmtime()),
+          }
+          Path('.perf-out/runner-spec.json').write_text(
+              json.dumps(spec, ensure_ascii=False, indent=2) + '\n',
+              encoding='utf-8')
+          print(json.dumps(spec, ensure_ascii=False, indent=2))
+          PY
+
+      - name: Generate shared 1000/10000 film fixtures
+        env:
+          INPUT_SIZES: ${{ inputs.sizes }}
+        run: |
+          set -euo pipefail
+          sizes="${INPUT_SIZES:-1000 10000}"
+          echo "fixture sizes: $sizes"
+          python scripts/gen_perf_fixture.py \
+            --output .perf-fixtures --sizes $sizes
+          cp .perf-fixtures/manifest.json .perf-out/fixture-manifest.json
+
+      - name: Collect artifact and image sizes
+        env:
+          INPUT_PULL: ${{ inputs.pull_images }}
+        run: |
+          set -euo pipefail
+          pull_flag=""
+          if [ "${INPUT_PULL:-true}" != "false" ]; then
+            pull_flag="--pull-images"
+          fi
+          set +e
+          python scripts/bench_perf_compare.py \
+            --collect-sizes .perf-out/sizes.json \
+            --go-binary ./javsp-go --python python $pull_flag \
+            > .perf-out/sizes-raw.log 2>&1
+          status=$?
+          set -e
+          cat .perf-out/sizes-raw.log
+          if [ "$status" != 0 ] || [ ! -s .perf-out/sizes.json ]; then
+            echo "::warning::collect-sizes exited ${status}" \
+              "(benchmark runs without artifact sizes)"
+            printf '{"error":"collect-sizes exited %s"}\n' \
+              "$status" > .perf-out/sizes.json
+          fi
+
+      - name: Run Python vs Go benchmark on the same port
+        env:
+          INPUT_SIZES: ${{ inputs.sizes }}
+          INPUT_HOT: ${{ inputs.hot_requests }}
+        run: |
+          set -euo pipefail
+          sizes="${INPUT_SIZES:-1000 10000}"
+          hot="${INPUT_HOT:-200}"
+          mkdir -p .perf-out/logs
+          python scripts/bench_perf_compare.py \
+            --fixtures .perf-fixtures \
+            --go-binary ./javsp-go \
+            --python python \
+            --sizes $sizes \
+            --hot-requests "$hot" \
+            --work-dir "$RUNNER_TEMP/perf-work" \
+            --log-dir .perf-out/logs \
+            --runner-spec .perf-out/runner-spec.json \
+            --sizes-json .perf-out/sizes.json \
+            --report .perf-out/perf-compare.md \
+            --json .perf-out/perf-compare.json
+
+      - name: Publish comparison table to the run summary
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -f .perf-out/perf-compare.md ]; then
+            cat .perf-out/perf-compare.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo '### Perf compare (Python vs Go)'
+              echo
+              echo 'perf-compare.md was not produced; inspect the failed'
+              echo 'step and the uploaded artifacts.'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          for log in .perf-out/logs/*.log; do
+            [ -f "$log" ] || continue
+            echo "--- $(basename "$log") (tail) ---" \
+              >> "$GITHUB_STEP_SUMMARY"
+            tail -20 "$log" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Upload perf-compare report and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-compare
+          path: .perf-out/
+          retention-days: 14
+          if-no-files-found: warn
