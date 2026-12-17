@@ -1,0 +1,38 @@
+{
+  "cover": {
+    "source": "cover_src.jpg",
+    "py": "cover_py.jpg",
+    "size": [
+      360,
+      540
+    ],
+    "box": [
+      360,
+      540
+    ]
+  },
+  "fanart480": {
+    "source": "fanart480_src.jpg",
+    "py": "fanart480_py.jpg",
+    "size": [
+      480,
+      270
+    ],
+    "box": [
+      480,
+      480
+    ]
+  },
+  "backdrop1280": {
+    "source": "backdrop1280_src.jpg",
+    "py": "backdrop1280_py.jpg",
+    "size": [
+      1280,
+      720
+    ],
+    "box": [
+      1280,
+      1280
+    ]
+  }
+}
