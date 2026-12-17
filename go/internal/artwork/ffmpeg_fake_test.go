@@ -17,15 +17,18 @@ import (
 // fakeFFmpegCommandRunner simulates ffmpeg/ffprobe for preview, stills and
 // hwaccel tests.
 type fakeFFmpegCommandRunner struct {
-	mu            sync.Mutex
-	duration      string
-	blackAll      bool
-	blackPrefixes map[string]bool
-	verifyFail    bool
-	probeFail     bool
-	hwaccels      string
-	initDeviceOK  bool
-	calls         []string
+	mu             sync.Mutex
+	duration       string
+	blackAll       bool
+	blackPrefixes  map[string]bool
+	verifyFail     bool
+	probeFail      bool
+	hwaccels       string
+	initDeviceOK   bool
+	failExtraction bool // every frame extraction process exits 1
+	failFirstBatch bool // only the first extraction process exits 1
+	failedOnce     bool
+	calls          []string
 }
 
 func newFakeFFmpegRunner() *fakeFFmpegCommandRunner {
@@ -101,6 +104,21 @@ func (r *fakeFFmpegCommandRunner) Run(ctx context.Context, name string, args []s
 		return CommandResult{ExitCode: 0, Stderr: []byte("auto_scale_0 @ 0x1] w:320 h:180\nbecause of requested hwaccel method " + mode + "\n")}, nil
 	}
 	// Frame extraction: every argument ending in .jpg is an output target.
+	r.mu.Lock()
+	fail := r.failExtraction
+	if r.failFirstBatch && !r.failedOnce {
+		r.failedOnce = true
+		fail = true
+	}
+	r.mu.Unlock()
+	if fail {
+		for _, arg := range args {
+			if strings.HasSuffix(strings.ToLower(arg), ".jpg") {
+				_ = os.Remove(arg)
+			}
+		}
+		return CommandResult{ExitCode: 1, Stderr: []byte("Error while decoding stream: hardware failure\n")}, nil
+	}
 	frameWidth, frameHeight := 320, 180
 	if strings.Contains(joined, "min(1280,iw)") {
 		frameWidth, frameHeight = 1280, 720

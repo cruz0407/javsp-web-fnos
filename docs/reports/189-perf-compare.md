@@ -287,3 +287,110 @@ artifact 结构（`#2` 实测）：`perf-compare.md`（本报告 §4 表）、`p
 - `scripts/shadow_compare.py --go-binary <built> ...`：gating_fail=0（见 §8.5）。
 - CI `Perf compare (Python vs Go)` run `49983169586`：所有步骤 success（含夹具生成、Go CGO 构建、体积采集、基准、artifact 上传）。
 - 改动范围：仅 `go/internal/contracts/pyjson/{parse.go,pyjson.go,pyjson_test.go}`、`go/internal/httpsrv/library.go`、`go/internal/imagesearch/index.go`、`go/internal/mediaservers/cache.go`、`go/internal/wire/adapters.go` 与本报告；未改 `javsp_web/` 业务逻辑，未改 `main`，未触碰生产镜像/tag。
+
+---
+
+## 9. B10 优化后真实对照（目录级 stat 快照缓存 + 抽帧任务级 VAAPI 批量初始化）
+
+- 分支：`cruz0407/189-b10-cache`（基于 `go@7d9a2417`；**未合 `main`**）
+- 优化提交：`016799fe00c31ed853dc6f0a23da23778b49194a`（`go/` + 基准/夹具脚本；未改 `javsp_web/` 业务逻辑）；分支后续提交 `6a1e0524` 只补测试与文档（与本 run 的生产代码一致）
+- **优化后真实 CI 运行**：`Perf compare (Python vs Go)` `#5`（`workflow_dispatch --ref cruz0407/189-b10-cache`），run ID `49995714787`：
+  <https://github.com/cruz0407/javsp-web-fnos/actions/runs/49995714787>
+  - 全部步骤 success；artifact `perf-compare` 已下载核对（`perf-compare.md` / `perf-compare.json` / `sizes.json` / `runner-spec.json` / `fixture-manifest.json` / `logs/*.log`）。
+- **优化前基线（同日、同 workflow、`go@7d9a2417`）**：`Perf compare (Python vs Go)` `#4`（push `cruz0407/189-go-dev`），run ID `49990356665`：
+  <https://github.com/cruz0407/javsp-web-fnos/actions/runs/49990356665>
+- 同条件口径与 §2/§3 一致（同一 runner 规格、同一夹具生成器、同端口先后跑、3 次冷测取中位、200 次热请求、5×40 并发、ETag/304 sanity、`/proc/<pid>/status` VmRSS/VmHWM）；新增“NAS 模拟 stat 延迟”口径见 §9.3。
+
+### 9.1 本轮 Runner 与可比性说明
+
+| 项 | 基线 run `#4`（`7d9a2417`） | B10 run `#5`（`016799fe`） |
+| --- | --- | --- |
+| Runner 镜像 | ubuntu26 / 20261129.15.1 | ubuntu26 / 20261129.15.1 |
+| CPU | Intel Xeon 6975P-C（4 逻辑 CPU） | **AMD EPYC 9V74 80-Core（4 逻辑 CPU）** |
+| 内核 | Linux 7.0.0-1018-aws | Linux 7.0.0-1020-azure |
+| Go / Python | go1.22.12 / 3.12.16 | go1.22.12 / 3.12.16 |
+| 夹具 | 1000 / 10000 部（`media-N` 每片独立目录） | 同规格，另生成 `grouped` 布局夹具（每 100 片一个目录）用于 §9.3 |
+
+> **可比性**：两次 run 再次被调度到不同 CPU 型号。同 run 内 Python 自身也变化明显（1000 热 overview p50 5.55 → 11.16ms，10000 40.90 → 90.79ms；冷 overview 10000 582.3 → 1014.2ms），Go 的绝对耗时同样整体上浮（1000 热 p50 0.90 → 1.50ms，10000 4.29 → 11.63ms，冷启动 21.2 → 41.7ms），说明**跨 run 绝对值不可直接归因**。因此本节以 (a) 同 run 内 Python vs Go 对比、(b) 同 run / 同二进制 / 同夹具的 NAS 模拟 stat 延迟 A/B（§9.3，可直接归因）为主证据，(c) 跨 run 绝对值仅作方向参考（含 runner 变慢的保守口径）。
+
+### 9.2 同 run 对照：Python 现版 vs Go（B10 优化后，run `#5`）
+
+#### 1000 部影片（顺序 python → go）
+
+| 指标 | Python 现版 | Go 优化后 | 提升%（Go 相对 Python） | 置信 | 说明 |
+| --- | ---: | ---: | ---: | --- | --- |
+| 冷启动到 /health 200（中位，ms） | 660.9 | 21.3 | +96.8% | 实测 | 3 次中位 |
+| 冷 overview 首请求（中位，ms） | 108.8 | **42.3** | **+61.1%** | 实测 | Go 样本 `[228.13, 40.0, 42.33]`（第 1 次为冷 FS 离群值） |
+| 空闲常驻 RSS（MiB） | 86.2 | 29.9 | +65.3% | 实测 | VmRSS |
+| 峰值 RSS VmHWM（MiB） | 97.8 | **42.5** | +56.6% | 实测 | 完整基准阶段高水位 |
+| 热 overview p50（ms） | 11.158 | **1.502** | +86.5% | 实测 | 200 次（warmup 5） |
+| 热 overview p95（ms） | 11.538 | 2.717 | +76.5% | 实测 | 最近秩分位 |
+| 热 overview mean（ms） | 10.868 | 1.660 | +84.7% | 实测 | 同上样本 |
+| 5 并发 overview p95（ms） | 27.896 | 4.204 | +84.9% | 实测 | 5×40=200 |
+| 5 并发吞吐（req/s） | 218.5 | 1810.0 | +728.4% | 实测 | 整轮并发窗口 |
+| ETag / 304 命中率（sanity） | 100.0% (20/20) | 100.0% (20/20) | — | 实测(sanity) | 变体数 Py=1 Go=1 |
+| overview 响应字节（sanity） | 32636 | 32636 | — | 实测(sanity) | 两侧一致 |
+
+#### 10000 部影片（顺序 go → python）
+
+| 指标 | Python 现版 | Go 优化后 | 提升%（Go 相对 Python） | 置信 | 说明 |
+| --- | ---: | ---: | ---: | --- | --- |
+| 冷启动到 /health 200（中位，ms） | 682.7 | 41.7 | +93.9% | 实测 | 3 次中位 |
+| 冷 overview 首请求（中位，ms） | 1014.2 | **357.2** | **+64.8%** | 实测 | Go 样本 `[356.56, 375.34, 357.19]` |
+| 空闲常驻 RSS（MiB） | 86.3 | 29.9 | +65.3% | 实测 | VmRSS |
+| 峰值 RSS VmHWM（MiB） | 175.7 | **123.1** | +29.9% | 实测 | 仍低于 Python |
+| 热 overview p50（ms） | 90.786 | **11.628** | +87.2% | 实测 | 200 次（warmup 5） |
+| 热 overview p95（ms） | 94.195 | 23.682 | +74.9% | 实测 | 最近秩分位 |
+| 热 overview mean（ms） | 90.939 | 13.258 | +85.4% | 实测 | 同上样本 |
+| 5 并发 overview p95（ms） | 109.117 | 30.848 | +71.7% | 实测 | 5×40=200 |
+| 5 并发吞吐（req/s） | 48.3 | 291.4 | +503.3% | 实测 | 整轮并发窗口 |
+| ETag / 304 命中率（sanity） | 100.0% (20/20) | 100.0% (20/20) | — | 实测(sanity) | 变体数 Py=1 Go=1 |
+| overview 响应字节（sanity） | 32755 | 32755 | — | 实测(sanity) | 两侧一致 |
+
+- 相对本 run Python：Go 热态快 7–8 倍、并发快 3–5 倍、冷首请求快 61–65%，两规模一致；B9 已确认的冷首请求/峰值优势保持（本轮绝对值上浮由 runner CPU 变慢解释，见 §9.1）。
+
+### 9.3 NAS 模拟 stat 延迟口径（B10 直接归因证据，run `#5` 同 run 实测）
+
+- 口径：`JAVSP_LIBRARY_STAT_LATENCY_MS=0.2` 让 Go 在**每次可用性探测**（目录签名 stat 与逐路径 stat 都算）前休眠，模拟 NAS 每次 stat 的往返开销；`JAVSP_LIBRARY_STAT_CACHE=off` 还原 B10 之前的逐请求 stat 语义，`on`（默认）为目录级快照缓存。两个开关均是诊断用、默认值即生产行为，因此同一二进制、同一 runner、同一夹具上的 `off`/`on` 对照就是 B10 前后的真实 A/B。
+  - 实测单次探测有效开销 ≈ **1.1ms**（Go `time.Sleep` 定时器粒度使 0.2ms 请求实际约 1.1ms；热请求 10000 次探测 / 4 worker ≈ 2.7s 可反推），因此该口径是**保守上限**，不是 0.2ms 的理想值。
+- 布局：`film` = 每片独立目录（`media-N/<code>/<code>.mp4`，JavSP 默认，夹具 `size-N/data`）；`grouped` = 每 100 片共享一个目录（`media-grouped-N/gNNN/<code>.mp4`，夹具 `size-grouped-N/data`）。
+- 判定 probe 次数（`LibraryCacheStats` 的 `stat_path` / `stat_dir`，单元测试 `TestStatProbeCountsForGroupedAndPerFilmLayouts` 锁定）：`grouped` 冷 = 10000 路径 + 100 目录、热 = 0 路径 + 100 目录；`film` 冷/热都是 10000 路径（单片独占目录的快照只会多一次系统调用，故不缓存）。
+
+| 规模 | 布局 | 缓存 | 首请求（ms） | 热请求中位（ms） | 热请求 p95（ms） | 热请求相对 B10 前 | 置信 |
+| ---: | --- | --- | ---: | ---: | ---: | ---: | --- |
+| 1000 | film | off（B10 前） | 1115.9 | 270.4 | 271.0 | — | 实测 |
+| 1000 | film | on（B10） | 1133.7 | 270.9 | 270.9 | ±0（无收益也无回退） | 实测 |
+| 1000 | grouped | off（B10 前） | 1120.6 | 270.4 | 270.6 | — | 实测 |
+| 1000 | grouped | **on（B10）** | 1117.4 | **5.2** | 6.2 | **51.6× 更快（-98.1%）** | 实测 |
+| 10000 | film | off（B10 前） | 11057.7 | 2697.9 | 2698.6 | — | 实测 |
+| 10000 | film | on（B10） | 11244.8 | 2699.6 | 2702.0 | ±0（无收益也无回退） | 实测 |
+| 10000 | grouped | off（B10 前） | 11028.1 | 2695.7 | 2704.0 | — | 实测 |
+| 10000 | grouped | **on（B10）** | 11164.6 | **65.7** | 72.5 | **41.0× 更快（-97.6%）** | 实测 |
+
+- 热请求样本（grouped/on）：1000 `[6.18, 5.37, 5.22, 5.24, 5.23]`；10000 `[72.5, 66.5, 65.67, 64.03, 63.95]`。
+- 冷请求：目录快照必须**填满**（每片至少一次 stat），因此冷首请求在四种组合下都 ≈ 11.0–11.2s（10000）/1.1s（1000），与 B10 前一致；B10 只降低"稳态请求"的 stat 次数，不改变冷请求为取证必须做的首轮探测。
+- ETag/304 与响应字节：NAS 场景四个组合的 `If-None-Match` 均 100%，响应字节与对应布局的常规基准一致（film 32636/32755，grouped 32852/32971）；ETag 因 payload 含 `collection` 实时时间戳而在两次运行间不同（§8.5 结论不变，算法未改）。
+
+### 9.4 本轮优化内容（`go/` 相关包 + 基准脚本）
+
+| 位置 | 问题（定位证据） | 优化 |
+| --- | --- | --- |
+| `go/internal/httpsrv/library_statcache.go`（新）、`library_dirsig_{linux,other}.go`（新）、`library.go` | 可用性判定（`library.py::_available_local_items/_missing_range` 的 Go 移植）对每片每请求 `os.stat` 一次：万片库 10000 次/请求，§9.3 口径下约 2.7s/请求 | 目录级快照缓存：按目录取**签名**（Linux: mtime/ctime/size/ino/dev；其它平台 mtime/size），同目录 ≥2 条受判路径时复用已有判定，每请求每目录只 1 次 stat；签名变化时**只刷新该目录**已知路径（增量失效）；单片独占目录保持逐路径 stat（避免多一次系统调用） |
+| 同上 | 失效正确性 | ① 无 TTL：目录签名在位即视为未变，签名一变下一请求即重探（外部删除/替换下一请求生效）；② catalog/media 修订号（集合签名）变化 → 丢弃全部快照重 stat；③ 仅 `ENOENT` 判删，权限/IO 等非 ENOENT 错误永不误删；④ 目录无法 stat（被删/无权限/未挂载）→ 逐路径回落，绝不沿用旧快照；⑤ 快照签名在逐路径探测**之前**采样，任何后续变化必然推动目录签名，不会把陈旧判定永久缓存；⑥ `ClearLibraryCaches()` 一并清空；⑦ 容量上限 16384 目录 / 400000 路径，超出整体回收；⑧ 每 pass 每目录单飞（4 个分片 worker 共享一次目录校验），并发同 generation 请求仍共享一次可用性 pass。诊断计数 `stat_path/stat_dir/stat_reuse/stat_dir_refresh/stat_fallback/stat_revision_drop` |
+| `go/internal/httpsrv/server.go` | 目录级探测需要元数据视图 | `Deps.StatInfo func(string) (os.FileInfo, error)`（可选，nil → `os.Stat`），保留 `Deps.Stat` 逐路径注入点；`/health`、路由、payload 均未改 |
+| `go/internal/artwork/ffmpeg.go`、`preview.go`、`local_stills.go` | 每帧一次 VAAPI 初始化的历史问题（vaapi-146 报告：约 0.3s/进程，40 帧 ≈ 12s）；B9 时代已按 8 帧分块（5 个进程 / 5 次初始化） | `ExtractFramesBatch`：一次抽帧任务的 attempt-0 帧在**单个 ffmpeg 进程**内完成（预览 40 帧、剧照最多 24 帧 → 1 次初始化，原 5 次 / 3 次）；每帧仍保留自己的 `-ss/-i/-map/-frames:v 1/-vf/-q:v`，输出 JPEG 与分块/单帧完全一致；硬件批次失败即 `degrade()` 并回落原有 8 帧分块软解 + 单帧重试，超时预算按帧数缩放（下限 10s）；`ffmpeg_hwaccel` 探测 TTL 30s、`SetMode`/`Reset` 清缓存语义不变 |
+| `scripts/gen_perf_fixture.py` | 现有夹具每片独立目录，无法体现目录级快照收益 | 追加 `grouped` 夹具（`media-grouped-N/gNNN/<code>.mp4`，每 100 片一目录，独立 `size-grouped-N/data` 副本并把 `library_films/tasks/film_added/fnos_bridge.json` 的路径改写到该布局）；原 `media-N` / `size-N/data` 输出**逐字节不变**（§1/§2 摘要与 B8/B9 可直接对照） |
+| `scripts/bench_perf_compare.py` | 无 NAS stat 延迟口径 | 新增 `--nas-stat-latency-ms`（默认 0.2，0 关闭）/`--nas-warm-requests`（默认 5）场景与报告 §5 表格：同一二进制在 `film`/`grouped` 两布局下各跑 `cache=off/on`，输出首请求与热请求中位/p95 |
+
+### 9.5 验证（本轮）
+
+- `go test ./...`（`CGO_ENABLED=0`，Windows 本机，2026-12-17）：21 个包全部 `ok`（含新增/改写的 13 个用例）：
+  - 可用性缓存：`TestStatCacheHitAndExternalDeletion`（冷 3 路径/1 目录 → 热 0 路径/1 目录 → 外部删除下一请求生效且只重探该目录 3 路径 → 修订号变化重探 2 路径 → 再热 0 路径；非 ENOENT 不误删、目录不可读回落不误删）、`TestStatCacheIncrementalInvalidation`（同目录替换不误删、仅变更目录重探、未变目录 0 重探、修订号全量重探、整目录删除仍判定删除）、`TestStatCachePerFilmDirectoryKeepsOneProbePerFilm`、`TestStatProbeCountsForGroupedAndPerFilmLayouts`、`TestDirOfAndDirSignatureBasics`、`TestConcurrentIdenticalRequestsShareOneStatPass`（热快照 3 并发仅 1 次目录探测）、`TestConcurrentIdenticalRequestsShareOneColdStatPass`（冷 pass 单飞保留）。
+  - 抽帧批处理：`TestExtractFramesBatchUsesOneHardwareProcessPerJob`（40 帧 → 1 进程、40 个 `-map`、40 次 `-hwaccel vaapi`）、`TestExtractFramesBatchSoftwareSkipsHardwareSilently`（软解不跑硬件批次）、`TestExtractFramesBatchDegradesOnHardwareFailure`（失败即降级、不再起硬件批次、`Reset`/`SetMode` 清缓存语义）、`TestPreviewJobRunsOneHardwareProcessPerJob`（27 帧预览 1 进程）、`TestPreviewJobFallsBackToChunkedSoftwareWhenHardwareFails`（硬件失败 → 1 次失败批次 + 4 个软解分块，仍完成拼图）、`TestStillsJobRunsOneHardwareProcessPerJob`、`TestFramesCommandMatchesSingleFrameCommandsWithRealFFmpeg`（真 ffmpeg 8.1.2 软解：8 帧单进程与 8 次单帧进程输出 JPEG 逐字节相同）。
+  - 回归：`TestCollectionAndResponseCacheBoundsAndRevisionInvalidation`、`TestCollectionRulesAndManualChangesInvalidateETag`、`TestMetricsCacheHalfSecondTTL`（0.5s metrics TTL 保持）、`TestOverviewGoldenParity` 等全部通过（payload / ETag 逐字节未变）。
+- `go vet ./...`：无输出（绿，Linux 与 Windows 两套 GOOS 各跑一遍）。
+- Linux 构建：`CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags='-s -w'` 成功（20,013,218 bytes）；CI 用 `CGO_ENABLED=1` + `libwebp-dev` 的构建同样成功（run `#5` 步骤 6）。
+- `scripts/shadow_compare.py --go-binary <built>`（Windows 本机，2026-12-17）：**gating_fail = 0**，`pass 51 / fail 1（既有 B6 `/api/presets` YAML 格式差异，非 gating）/ skip 2（Windows-only revision SKIP）`，与 §8.5 完全一致（overview payload + ETag + 304 逐字节 PASS）。
+- 本机（Windows 10，ffmpeg 8.1.2 软解）新增抽帧批处理实测：40 帧 60s 720p 片段 —— 40 次单帧进程 9.2–11.4s、5×8 分块 3.4–4.6s、**1×40 单进程 3.5–4.3s**；`chunked` 与单进程输出 40/40 逐字节相同。
+- CI `Perf compare (Python vs Go)` run `49995714787`：全部步骤 success（含新增 `grouped` 夹具生成、CGO 构建、体积采集、基准、NAS 场景、artifact 上传）；`#4`（基线）同为 success。
+- 改动范围：`go/internal/httpsrv/{library.go,library_statcache.go,library_dirsig_linux.go,library_dirsig_other.go,server.go,library_cache_test.go,REPORT.md}`、`go/internal/artwork/{ffmpeg.go,preview.go,local_stills.go,ffmpeg_batch_test.go,ffmpeg_fake_test.go}`、`scripts/{gen_perf_fixture.py,bench_perf_compare.py}` 与本报告；未改 `javsp_web/`、未改 `main`、未触碰生产镜像/tag。
