@@ -1,0 +1,23 @@
+[
+  {"name": "staging_empty", "state": "staging", "setup": "staging_empty", "expect": "staging_cleanup", "recovered": 1},
+  {"name": "preparing_staged_only", "state": "preparing", "setup": "preparing_staged", "expect": "staging_cleanup", "recovered": 1},
+  {"name": "staging_active_partial", "state": "staging", "setup": "partial_only", "expect": "partial_cleanup", "recovered": 1},
+  {"name": "publishing_backup_only", "state": "publishing", "setup": "publishing_backup_only", "expect": "restore_old", "recovered": 1},
+  {"name": "publishing_published", "state": "publishing", "setup": "publishing_published", "expect": "restore_old", "recovered": 1},
+  {"name": "publishing_two_published", "state": "publishing", "setup": "publishing_two_published", "expect": "two_restore_old", "recovered": 1},
+  {"name": "publishing_external_writer", "state": "publishing", "setup": "publishing_external", "expect": "blocked_target_other", "recovered": 0},
+  {"name": "publishing_missing_removed_backup", "state": "publishing", "setup": "publishing_missing_backup", "expect": "blocked_missing_backup", "recovered": 0},
+  {"name": "publishing_changed_backup", "state": "publishing", "setup": "publishing_changed_backup", "expect": "blocked_changed_backup", "recovered": 0},
+  {"name": "publishing_active_partial", "state": "publishing", "setup": "publishing_active_partial", "expect": "image_restore_old", "recovered": 1},
+  {"name": "committed_retire_source", "state": "committed", "setup": "committed", "expect": "committed_cleanup", "recovered": 1},
+  {"name": "committed_hardlink_keep_source", "state": "committed", "setup": "committed_hardlink", "expect": "committed_hardlink", "recovered": 1},
+  {"name": "committed_same_keep_source", "state": "committed", "setup": "committed_same", "expect": "committed_same", "recovered": 1},
+  {"name": "committed_cleanup_required_retry", "state": "committed_cleanup_required", "setup": "committed", "expect": "committed_cleanup", "recovered": 1},
+  {"name": "committed_tampered_output", "state": "committed", "setup": "committed_tampered", "expect": "blocked_committed_tampered", "recovered": 0},
+  {"name": "committed_missing_output", "state": "committed", "setup": "committed_missing_output", "expect": "blocked_committed_missing_output", "recovered": 0},
+  {"name": "committed_cleanup_required_source_changed", "state": "committed_cleanup_required", "setup": "committed_source_changed", "expect": "blocked_committed_source_changed", "recovered": 0},
+  {"name": "rolled_back_retry", "state": "rolled_back", "setup": "rolled_back_restored", "expect": "restore_old", "recovered": 1},
+  {"name": "recovery_required_retry", "state": "recovery_required", "setup": "rolled_back_restored", "expect": "restore_old", "recovered": 1},
+  {"name": "image_committed_keep_output", "state": "committed", "setup": "image_committed", "expect": "image_cleanup", "recovered": 1},
+  {"name": "image_uncommitted_restore", "state": "publishing", "setup": "image_uncommitted", "expect": "image_restore_old", "recovered": 1}
+]
