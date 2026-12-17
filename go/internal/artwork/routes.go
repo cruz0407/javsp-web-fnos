@@ -321,13 +321,14 @@ func (s *Service) handleCoverImage(w http.ResponseWriter, r *http.Request) error
 		return s.mediaImageResponse(r.Context(), w, r, taskID, "cover", index, thumbnail)
 	}
 	path, _ := s.getCoverPath(r.Context(), taskID, index, scope == "library")
-	if path == "" || !fileExists(path) {
+	info, statErr := statImageFile(path)
+	if path == "" || statErr != nil {
 		if scope == "library" && s.mediaCoverForTask(r.Context(), w, r, taskID, index, thumbnail) {
 			return nil
 		}
 		return fail(404, "封面不存在")
 	}
-	return s.imageResponse(w, r, path, thumbnail, 0)
+	return s.imageResponseInfo(w, r, path, info, thumbnail, 0)
 }
 
 func (s *Service) handleFanartImage(w http.ResponseWriter, r *http.Request) error {
@@ -344,14 +345,15 @@ func (s *Service) handleFanartImage(w http.ResponseWriter, r *http.Request) erro
 		return s.mediaImageResponse(r.Context(), w, r, taskID, "fanart", index, false)
 	}
 	path, _ := s.getFanartPath(r.Context(), taskID, index)
-	if path == "" || !fileExists(path) {
+	info, statErr := statImageFile(path)
+	if path == "" || statErr != nil {
 		return fail(404, "剧照不存在")
 	}
 	widthValue := 0
 	if width != nil {
 		widthValue = *width
 	}
-	if err := s.imageResponse(w, r, path, false, widthValue); err != nil {
+	if err := s.imageResponseInfo(w, r, path, info, false, widthValue); err != nil {
 		return derivativeWidthError(err)
 	}
 	return nil

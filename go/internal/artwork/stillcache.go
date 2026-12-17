@@ -1,0 +1,341 @@
+package artwork
+
+import (
+	"container/list"
+	"crypto/sha256"
+	"image"
+	"math"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sync"
+
+	"javsp-go/internal/imaging"
+)
+
+// Stat-keyed artwork decision caches, porting the two functools.lru_cache
+// layers Python keeps in vendor/JavSP/javsp/artwork_validation.py:
+//
+//   - _cached_placeholder(path, size, mtime_ns, ctime_ns)  maxsize=2048
+//   - _still_signature(path, size, mtime_ns, ctime_ns)     maxsize=512
+//
+// Without them every detail request re-decoded and re-resized the whole still
+// gallery (the 189·P12 NAS cold/hot 40x gap): Python answers repeats from the
+// caches while Go repeated the full pure-Go decode + generic-kernel resize.
+// The key carries the resolved path plus size/mtime/ctime so a replaced or
+// edited file invalidates exactly like Python's key does.
+
+// stillStatKey mirrors the lru_cache key tuple (resolved path, size,
+// mtime_ns, ctime_ns).
+type stillStatKey struct {
+	path    string
+	size    int64
+	mtimeNs int64
+	ctimeNs int64
+}
+
+// resolvedDirs memoizes directory symlink resolution (one EvalSymlinks per
+// directory instead of one per file per call). Content freshness stays with
+// the stat key: a replaced/edited file moves size/mtime/ctime and misses, and
+// a retargeted directory link with byte-identical stat is the same inode
+// content, so the cached decision remains valid.
+var resolvedDirs sync.Map
+
+// resolveDirCached memoizes directory symlink resolution (one EvalSymlinks per
+// directory instead of one per file per call). Content freshness stays with
+// the stat key: a replaced/edited file moves size/mtime/ctime and misses, and
+// a retargeted directory link with byte-identical stat is the same inode
+// content, so the cached decision remains valid.
+func resolveDirCached(dir string) string {
+	dirKey := filepath.Clean(dir)
+	if cached, ok := resolvedDirs.Load(dirKey); ok {
+		return cached.(string)
+	}
+	resolved := dirKey
+	if real, symErr := filepath.EvalSymlinks(dirKey); symErr == nil {
+		resolved = real
+	}
+	resolvedDirs.Store(dirKey, resolved)
+	return resolved
+}
+
+// stillKey stats one path into its cache key. ok=false mirrors Python's
+// OSError boundary (missing/unreadable file -> not a placeholder / skipped).
+func stillKey(path string) (stillStatKey, bool) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return stillStatKey{}, false
+	}
+	return statKeyOf(path, info)
+}
+
+// stillLRU is a mutex-guarded LRU with the lru_cache eviction semantics
+// (hit moves to front, insert evicts the least recently used entry).
+type stillLRU struct {
+	mu       sync.Mutex
+	capacity int
+	order    *list.List
+	items    map[stillStatKey]*list.Element
+}
+
+type stillLRUEntry struct {
+	key   stillStatKey
+	value any
+}
+
+func newStillLRU(capacity int) *stillLRU {
+	return &stillLRU{
+		capacity: capacity,
+		order:    list.New(),
+		items:    make(map[stillStatKey]*list.Element),
+	}
+}
+
+func (c *stillLRU) get(key stillStatKey) (any, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if element, ok := c.items[key]; ok {
+		c.order.MoveToFront(element)
+		return element.Value.(*stillLRUEntry).value, true
+	}
+	return nil, false
+}
+
+func (c *stillLRU) has(key stillStatKey) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.items[key]
+	return ok
+}
+
+func (c *stillLRU) put(key stillStatKey, value any) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if element, ok := c.items[key]; ok {
+		element.Value.(*stillLRUEntry).value = value
+		c.order.MoveToFront(element)
+		return
+	}
+	element := c.order.PushFront(&stillLRUEntry{key: key, value: value})
+	c.items[key] = element
+	if c.order.Len() > c.capacity {
+		oldest := c.order.Back()
+		if oldest != nil {
+			c.order.Remove(oldest)
+			delete(c.items, oldest.Value.(*stillLRUEntry).key)
+		}
+	}
+}
+
+var (
+	placeholderCache = newStillLRU(2048)
+	signatureCache   = newStillLRU(512)
+)
+
+// stillSignature mirrors _still_signature's (digest, aspect, thumbnail)
+// tuple; hasThumb=false is the thumbnail=None branch (decode failure or
+// >64MP) where dedup falls back to the digest alone.
+type stillSignature struct {
+	digest   [32]byte
+	aspect   float64
+	thumb    []uint8
+	hasThumb bool
+}
+
+// placeholderFromImage is validate_image's decision on a decoded image:
+// min_side=1, the 64MP ceiling, the 90/122 aspect gate and the 16x16 DMM
+// luminance comparison.
+func placeholderFromImage(img image.Image) bool {
+	bounds := img.Bounds()
+	w, h := bounds.Dx(), bounds.Dy()
+	if w <= 0 || h <= 0 || w*h > 64_000_000 {
+		return false
+	}
+	if math.Abs(float64(w)/float64(h)-90.0/122.0) > 0.015 {
+		return false
+	}
+	sample := imaging.TryScaleExact(img, 16, 16)
+	if sample == nil {
+		sample = imaging.Resize(img, 16, 16)
+	}
+	return grayMatchesDMM(imaging.GrayPixels(sample))
+}
+
+// signatureFromImage is _still_signature's (digest, aspect, thumbnail) on a
+// decoded image; the digest-only branch mirrors thumbnail=None.
+func signatureFromImage(img image.Image, content []byte, digest [32]byte) stillSignature {
+	bounds := img.Bounds()
+	w, h := bounds.Dx(), bounds.Dy()
+	if w <= 0 || h <= 0 || w*h > 64_000_000 {
+		return stillSignature{digest: digest}
+	}
+	oriented := imaging.AutoOrient(img, content)
+	ob := oriented.Bounds()
+	outW, outH := ob.Dx(), ob.Dy()
+	if outW <= 0 || outH <= 0 {
+		return stillSignature{digest: digest}
+	}
+	sig := stillSignature{digest: digest, aspect: float64(outW) / float64(outH)}
+	thumb := imaging.TryScaleExact(oriented, 32, 32)
+	if thumb == nil {
+		// Alpha sources keep Pillow convert('RGB') semantics: drop the
+		// channel, then the pinned generic kernel.
+		thumb = imaging.Resize(imaging.ToRGB(oriented), 32, 32)
+	}
+	sig.thumb = imaging.RGBPixels(thumb)
+	sig.hasThumb = true
+	return sig
+}
+
+// computePlaceholder derives only the placeholder verdict (one read, one
+// decode), matching _cached_placeholder's work profile.
+func computePlaceholder(key stillStatKey) bool {
+	content, err := os.ReadFile(key.path)
+	if err != nil {
+		return false
+	}
+	img, err := imaging.DecodeBytes(content)
+	if err != nil {
+		return false
+	}
+	return placeholderFromImage(img)
+}
+
+// computeSignature derives only the dedup signature (one read, sha256, one
+// decode), matching _still_signature's work profile.
+func computeSignature(key stillStatKey) (stillSignature, error) {
+	content, err := os.ReadFile(key.path)
+	if err != nil {
+		return stillSignature{}, err
+	}
+	digest := sha256.Sum256(content)
+	img, err := imaging.DecodeBytes(content)
+	if err != nil {
+		return stillSignature{digest: digest}, nil
+	}
+	return signatureFromImage(img, content, digest), nil
+}
+
+// computeStill derives BOTH cached decisions from one read and one decode
+// for the parallel warm: the values are deterministic functions of the file
+// bytes, so sharing the decode is a pure speedup over Python's two independent
+// cache misses.
+func computeStill(key stillStatKey) (bool, stillSignature, error) {
+	content, err := os.ReadFile(key.path)
+	if err != nil {
+		return false, stillSignature{}, err
+	}
+	digest := sha256.Sum256(content)
+	img, err := imaging.DecodeBytes(content)
+	if err != nil {
+		return false, stillSignature{digest: digest}, nil
+	}
+	return placeholderFromImage(img), signatureFromImage(img, content, digest), nil
+}
+
+// grayMatchesDMM is _known_placeholder's mean-absolute-error test against the
+// 16x16 DMM NOW PRINTING luminance reference.
+func grayMatchesDMM(gray []uint8) bool {
+	if len(gray) != len(dmmReference) {
+		return false
+	}
+	var total int
+	for i := range gray {
+		diff := int(gray[i]) - int(dmmReference[i])
+		if diff < 0 {
+			diff = -diff
+		}
+		total += diff
+	}
+	return float64(total)/float64(len(gray)) <= 2.5
+}
+
+// cachedPlaceholder answers is_placeholder through the 2048-entry LRU.
+func cachedPlaceholder(key stillStatKey) bool {
+	if value, ok := placeholderCache.get(key); ok {
+		return value.(bool)
+	}
+	placeholder := computePlaceholder(key)
+	placeholderCache.put(key, placeholder)
+	return placeholder
+}
+
+// cachedSignature answers _still_signature through the 512-entry LRU.
+func cachedSignature(key stillStatKey) (stillSignature, error) {
+	if value, ok := signatureCache.get(key); ok {
+		return value.(stillSignature), nil
+	}
+	sig, err := computeSignature(key)
+	if err != nil {
+		return stillSignature{}, err
+	}
+	signatureCache.put(key, sig)
+	return sig, nil
+}
+
+// WarmStills precomputes the placeholder/signature caches for a gallery in
+// parallel (decode is CPU-bound and per-file independent), so the sequential
+// classification loop that follows hits warm caches. Dedup order is untouched:
+// StillDuplicates.Add still consumes paths in gallery order, exactly like
+// Python's serial loop. This is the Go concurrency answer to Pillow's C-speed
+// decode on the cold detail path.
+func WarmStills(paths []string) {
+	keys := make([]stillStatKey, 0, len(paths))
+	for _, path := range paths {
+		if key, ok := stillKey(path); ok {
+			keys = append(keys, key)
+		}
+	}
+	WarmStillKeys(keys)
+}
+
+// WarmStillKeys is WarmStills for keys the caller already resolved (the
+// gallery scan stats each file exactly once, so warming must not re-stat).
+func WarmStillKeys(keys []stillStatKey) {
+	jobs := make([]stillStatKey, 0, len(keys))
+	seen := make(map[stillStatKey]bool, len(keys))
+	for _, key := range keys {
+		if key.path == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		if placeholderCache.has(key) && signatureCache.has(key) {
+			continue
+		}
+		jobs = append(jobs, key)
+	}
+	if len(jobs) == 0 {
+		return
+	}
+	workers := runtime.GOMAXPROCS(0)
+	if workers > len(jobs) {
+		workers = len(jobs)
+	}
+	if workers > 8 {
+		workers = 8
+	}
+	if workers < 1 {
+		workers = 1
+	}
+	queue := make(chan stillStatKey)
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for key := range queue {
+				placeholder, sig, err := computeStill(key)
+				if err != nil {
+					continue
+				}
+				placeholderCache.put(key, placeholder)
+				signatureCache.put(key, sig)
+			}
+		}()
+	}
+	for _, key := range jobs {
+		queue <- key
+	}
+	close(queue)
+	wg.Wait()
+}
