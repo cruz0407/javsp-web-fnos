@@ -189,7 +189,7 @@ func TestPdeathsigOnParentDeath(t *testing.T) {
 	cmd.Env = append(os.Environ(), "GO_BROWSER_PDEATH_HELPER=1")
 	var out bytes.Buffer
 	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
+	if err := ownedCommand(cmd); err != nil {
 		t.Fatalf("helper: %v", err)
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(out.String()))

@@ -45,6 +45,11 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
+      - name: Install cgo deps (imaging libwebp; repo convention)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebp-dev pkg-config
       - name: Build (host)
         working-directory: go
         run: go build ./...
@@ -93,12 +98,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            xvfb x11vnc wget unzip
-          POOL="https://dl.google.com/linux/chrome/deb/pool/main"
-          PKG="g/google-chrome-stable"
-          DEB="google-chrome-stable_current_amd64.deb"
-          wget -q "$POOL/$PKG/$DEB"
-          sudo apt-get install -y "./$DEB"
+            xvfb x11vnc wget unzip libwebp-dev pkg-config
+          CHROME_URL="https://dl.google.com/linux/direct"
+          wget -q "$CHROME_URL/google-chrome-stable_current_amd64.deb" \
+            -O /tmp/chrome.deb
+          sudo apt-get install -y /tmp/chrome.deb
           google-chrome-stable --version
       - name: Matching chromedriver (Chrome for Testing)
         run: |
@@ -116,7 +120,7 @@ jobs:
           ver = re.search(r'(\d+\.\d+\.\d+\.\d+)', out).group(1)
           data = json.load(urllib.request.urlopen(
               'https://googlechromelabs.github.io/'
-              'chrome-for-testing-public/'
+              'chrome-for-testing/'
               'known-good-versions-with-downloads.json',
               timeout=60))
 

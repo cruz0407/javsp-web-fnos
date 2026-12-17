@@ -116,7 +116,9 @@ func reaperUnregister(pid int) {
 
 // reapLoop collects orphaned descendants without racing live cmd.Wait calls.
 // waitid(WNOWAIT) peeks at an exited child without reaping it; only pids that
-// are not owned and stay zombie for >=150ms are wait4'd.
+// are not owned and stay zombie for >=300ms are wait4'd (a live cmd.Wait
+// reaps within microseconds even under -race, so only true orphans are
+// collected).
 func reapLoop() {
 	for {
 		var info siginfoKill
@@ -142,7 +144,7 @@ func reapLoop() {
 			time.Sleep(50 * time.Millisecond)
 			continue
 		}
-		if now.Sub(seen) < 150*time.Millisecond {
+		if now.Sub(seen) < 300*time.Millisecond {
 			reaperMu.Unlock()
 			time.Sleep(50 * time.Millisecond)
 			continue
