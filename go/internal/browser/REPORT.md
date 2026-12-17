@@ -8,15 +8,16 @@ supervisor 侧桌面租约（`javsp_web/browser_manager.py` DesktopSupervisor +
 **未改 wire/sidecar 契约**（本包仍实现 `sidecar.BrowserBackend`，默认引擎仍 `python`）。
 
 **结论（TL;DR）**：进程治理（Setpgid/Pdeathsig/创建线程驻留/subreaper+waitid/wait4/组 kill 兜底）
-与 supervisor 跨进程桌面租约落地；CI ubuntu Xvfb headed 真机全链路绿（含 **-race**、
-空闲 60s 关闭、8 轮压测 RSS 16.7→16.8MB/fd 10→10/孤儿回收 74、取消收树、A/B 全轮
-残留 0/僵尸 0）。同出口 A/B（Chrome 159，出口 `52.173.237.34`/MSP/US 数据中心）：
-**javdb 对照双臂 3/3**；**javlibrary 双臂对称 0/3（240s 超时）= 出口不可过**（研究 §6
-风险行，非 Go 缺陷）；**f101w Python 3/3 vs Go 0/3——Go 臂 state=done、标题正确、
-非挑战，但结构计数 0**：rod 读取快于 selenium，Manager 在 JS 列表渲染前的首个
-page_problem-clean 页即返回（Python 同语义、慢读取恰好掩盖）；已加失败轮 HTML 取证
-（复跑 run 50038973383），P3 接线须按研究验收门 2 以解析行数兜底。NAS 家宽 A/B 与
-48h soak 留业主（§7 runbook），不阻塞本批。
+与 supervisor 跨进程桌面租约落地；**最终 CI run 50038973383 双 job 全绿**（unit：零外网
+build/vet/test/**-race**/linux cross + Python 租约/桌面/reaping 45 passed；ab：Xvfb headed
+真机测试全 PASS + 完整 A/B）。同出口 A/B（Chrome 159，数据中心出口，两个不同 runner
+MSP/SJC 复现）：**javdb 对照双臂 3/3**；**javlibrary 双臂对称 0/3（240s 超时）= 出口
+不可过**（研究 §6 风险行，非 Go 缺陷）；**f101w Python 3/3 vs Go 0/3——HTML 取证确证
+Go 臂读到 372 字节 head-only 骨架页（无 body）即 done**：rod 快读取在页面 JS 渲染前
+命中首个 page_problem-clean 页（Python 同语义、慢读取恰好掩盖）；生产侧由研究验收
+门 2（解析行数兜底）拦截，P3 接线建议见 §5。真机治理：空闲 60s 关闭 PASS、8 轮压测
+RSS 16.7→16.8MB/fd 10→10/孤儿回收 74、取消收树、A/B 全 36 轮残留 0/僵尸 0。NAS 家宽
+A/B 与 48h soak 留业主（§7 runbook），不阻塞本批。
 
 ## 1. 交付物
 
@@ -125,18 +126,20 @@ loc=US`（Azure 数据中心）；全部 preflight/轮次 cf-ray 后缀均 `-MSP
    同出口、同时段、同二进制、交替臂序下 Python UC 与 Go 完全对称——按研究 §5.2
    验收 1 如实记录为数据中心出口 IP 信誉问题，**不归因 Go/Python 实现**。UC README
    本身警告 datacenter IP。NAS 家宽出口复验见 §7。
-2. **f101w = Go 读取时序暴露的「干净页早返回」（实现层发现，非挑战失败）**：Go 臂
-   3 轮均 `state=done`、标题为真实榜单页（`最受好评的影片 - JAVLibrary`）、
-   `challenge=false`，但 `video_cards=0/class_id=0`（Python 同页 20/20）。Manager
-   语义与 Python 一致：首个 `page_problem` 干净页即 ready 返回；f101w 榜单列表由
-   JS 在 load 后渲染，rod 的 CDP 读取（~10ms 级）快于 selenium chromedriver 往返
-   （~100-300ms 级），Go 在列表物化前读到骨架页即返回，Python 的慢读取恰好等到
-   渲染完成。P3a spike 的 rod 在「等待结构标记」循环下 f101w 3/3（20 卡）佐证此时序
-   归因。**这不是挑战不过**（挑战 ~2s 即过），而是「干净页 ≠ 有内容页」的判定边界：
-   生产侧研究验收门 2（解析行数 >0 才入缓存）会兜住；P3 接线建议在 fetch 结果消费端
-   做行数校验/短重试，或后续给 Manager 增加内容稳定等待（本批不改冻结语义）。
-   失败轮全量 HTML 取证已加入两臂（`--html-dir`，artifact `ab-html/`），复跑
-   run 50038973383 补充骨架页实证。
+2. **f101w = Go 读取时序暴露的「干净页早返回」（实现层发现，非挑战失败；HTML 取证确证）**：
+   Go 臂 3 轮均 `state=done`、标题为真实榜单页（`评价最高的影片 - JAVLibrary`）、
+   `challenge=false`，但 `video_cards=0/class_id=0`（Python 同页 20/20，24587 字节）。
+   **失败轮全量 HTML 取证（run 50038973383 artifact `ab-html/f101w-go.html`）：3 轮均为
+   372 字节 head-only 骨架**——仅 `<head>`（title/meta/favicon/CSS/jQuery loader）+
+   `</head></html>`，**无 body**；页面 body 由站点 JS 在 load 后构建。Manager 语义与
+   Python 一致：首个 `page_problem` 干净页即 ready 返回（有效 title、无挑战标记、
+   非 empty）；rod 的 CDP 读取（~10ms 级）快于 selenium chromedriver 往返（~100-300ms
+   级），Go 在 body 物化前读到骨架即返回，Python 的慢读取恰好等到渲染完成。P3a spike
+   的 rod 在「等待结构标记」循环下 f101w 3/3（20 卡）佐证此时序归因。**这不是挑战
+   不过**（挑战 ~2s 即过），而是「干净页 ≠ 有内容页」的判定边界：生产侧研究验收门 2
+   （解析行数 >0 才入缓存）会兜住；P3 接线建议在 fetch 结果消费端做行数校验/短重试，
+   或后续给 Manager 增加内容稳定等待（本批不改冻结语义）。**两个不同数据中心出口
+   （MSP run 50031768549 / SJC run 50038973383）结果完全复现**。
 3. **javdb 对照双臂 3/3 且结构一致**（`main_title=1, video_title=60`），Go 更快
    （2.16s vs 2.67s）——普通 200 站无回归（研究验收 4）。
 4. **资源/治理**：Go 峰值 RSS 约为 Python 1.15–1.2×（同量级，rod 树略大）；全部
@@ -144,6 +147,22 @@ loc=US`（Azure 数据中心）；全部 preflight/轮次 cf-ray 后缀均 `-MSP
    租约）、`reaper.subreaper=true`、轮内孤儿回收计数 8；轮内瞬时僵尸（Go 峰值 6、
    Python 峰值 1）均被各自 reaper 收掉。preflight：f101w/javlibrary 403 challenge、
    javdb 200，与研究 §5.1 本机探测模式一致（边缘不同）。
+
+**最终确认 run 50038973383（双 job success）**：出口 `ip=52.159.243.169 colo=SJC
+loc=US`（另一 Azure runner），全部 cf-ray `-SJC`；数字与 MSP run 同构：
+
+| 站点 | 臂 | 通过 | 平均耗时 | 平均峰值 RSS | 轮后残留/僵尸 |
+|---|---|---|---|---|---|
+| f101w | Python UC | 3/3 | 5.53s | 1690MB | 0 / 0 |
+| f101w | Go rod | 0/3（372B 骨架，见上） | 4.49s | 1956MB | 0 / 0 |
+| javlibrary | Python UC | 0/3（timeout×3） | 240.4s | 2443MB | 0 / 0 |
+| javlibrary | Go rod | 0/3（timeout×3） | 240.4s | 2740MB | 0 / 0 |
+| javdb | Python UC | 3/3 | 2.86s | 1403MB | 0 / 0 |
+| javdb | Go rod | 3/3 | 2.47s | 1696MB | 0 / 0 |
+
+原始数据：`go/internal/browser/ci-evidence/final/ab-results.json` +
+`final/ab-html/f101w-go.html`（372B 骨架实证）。unit job 同 run 全绿（含 -race 与
+Python 45 passed，预存线程顺序竞态修复生效）。
 
 **验收门对照（研究 §5.2）**：门 1（f101w B≥A-1）本出口不成立——但 A 可过而 B
 「done-空结构」属上述时序缺陷而非挑战通过率差异，已定位并留取证/接线建议；
@@ -154,7 +173,7 @@ javlibrary 双臂同败=出口不可过。门 2（挑战页零误解析）：A/B
 
 ## 6. 验证矩阵
 
-| 检查 | 本机 Windows（go1.24.5） | CI ubuntu（run 50031768549） |
+| 检查 | 本机 Windows（go1.24.5） | CI ubuntu（最终 run 50038973383 双 job success） |
 |---|---|---|
 | `go build ./...` | 绿 | 绿（cgo libwebp-dev） |
 | `go vet ./...` | 绿 | 绿 |
@@ -180,8 +199,9 @@ CI 迭代中实测捕获并修复的真实缺陷（非假设）：
 4. 预存测试缺陷（仅 Linux 跑到）：`test_idle_desktop` 期望滞后于 9aaedc04 的
    优雅 close(1000)，且 rfb/accept 跨线程顺序不定——改顺序无关断言。
 
-证据存档：`go/internal/browser/ci-evidence/ab-results.json`、`go/internal/browser/ci-evidence/ab-job-run5.log`、
-`go/internal/browser/ci-evidence/unit-job-run5.log`、`go/internal/browser/ci-evidence/supervisor.log`。
+证据存档：`go/internal/browser/ci-evidence/`（run 50031768549：ab-results.json、
+ab-job-run5.log、unit-job-run5.log、supervisor.log）与 `ci-evidence/final/`
+（run 50038973383：ab-results.json、ab-html/f101w-go.html、supervisor.log）。
 
 ## 7. NAS 出口 A/B runbook（留业主/协调者执行，本批未阻塞）
 
