@@ -236,7 +236,7 @@ func firstDescendantAttr(root *xhtml.Node, tag, attrName string) (string, bool) 
 
 func javmenuFollowingSpanText(info *xhtml.Node, contains string) (string, bool) {
 	for _, span := range descendants(info, func(n *xhtml.Node) bool { return isElement(n, "span") }) {
-		if !strings.Contains(firstDirectText(span), contains) {
+		if !strings.Contains(nodeFirstDirectText(span), contains) {
 			continue
 		}
 		next := nextElementSibling(span)
@@ -253,7 +253,7 @@ func javmenuFollowingSpanText(info *xhtml.Node, contains string) (string, bool) 
 func javmenuProducer(info *xhtml.Node) (string, bool) {
 	for _, div := range directChildElements(info, "div") {
 		for _, span := range directChildElements(div, "span") {
-			if !strings.Contains(firstDirectText(span), "製作:") {
+			if !strings.Contains(nodeFirstDirectText(span), "製作:") {
 				continue
 			}
 			for _, sibling := range followingElementSiblings(span) {
@@ -275,7 +275,7 @@ func javmenuActress(info *xhtml.Node) []string {
 	out := []string{}
 	for _, div := range directChildElements(info, "div") {
 		for _, span := range directChildElements(div, "span") {
-			if !strings.Contains(firstDirectText(span), "女優:") {
+			if !strings.Contains(nodeFirstDirectText(span), "女優:") {
 				continue
 			}
 			for _, sibling := range followingElementSiblings(span) {

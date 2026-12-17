@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"javsp-go/internal/crawlkit"
-	"javsp-go/internal/crawlone"
 	"javsp-go/internal/crawler"
 	"javsp-go/internal/provider"
 )
@@ -392,14 +391,16 @@ func jsonEqual(a, b any) bool {
 	return bytes.Equal(ab, bb)
 }
 
-// TestRegisterAll verifies the 13 P1 providers register with correct site mapping.
+// TestRegisterAll verifies the P1 + P2 providers (16 sites) register with
+// correct site mapping (updated for the merged RegisterAll, 191-W-int).
 func TestRegisterAll(t *testing.T) {
 	reg, err := NewRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"airavfix", "arzon", "arzon_iv", "avsox", "avwiki", "dl_getchu",
-		"fc2fan", "fc2ppvdb", "gyutto", "jav321fix", "javmenu", "mgstage", "njav"}
+		"fc2fan", "fc2ppvdb", "gyutto", "jav321fix", "javmenu", "mgstage", "njav",
+		"fanza", "fc2", "prestige"}
 	names := reg.Names()
 	if len(names) != len(want) {
 		t.Fatalf("registered %d providers, want %d", len(names), len(want))
@@ -409,7 +410,7 @@ func TestRegisterAll(t *testing.T) {
 			t.Errorf("missing provider %s", n)
 		}
 	}
-	// P1 sites map to themselves (only javlibfix collapses to javlib, not in P1).
+	// P1/P2 sites map to themselves (only javlibfix collapses to javlib, P3).
 	reg.SetDeps(provider.Deps{Config: defaultReplayConfig()})
 	for _, n := range want {
 		p, err := reg.Get(n)
@@ -425,30 +426,9 @@ func TestRegisterAll(t *testing.T) {
 	}
 }
 
-// TestCrawlOneDebug verifies the read-only crawl-one command works against a P1
-// provider through an injected registry (httptest replay, zero network).
-func TestCrawlOneDebug(t *testing.T) {
-	srv := replayServer(t, []route{{path: "/IPX-177", fixture: "javmenu/ipx-177.html"}})
-	deps := replayDeps(t, srv, defaultReplayConfig())
-	reg, err := NewRegistry()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var stdout, stderr bytes.Buffer
-	code := crawlone.RunWithOptions(context.Background(),
-		[]string{"--crawler", "javmenu", "--dvdid", "IPX-177"}, &stdout, &stderr,
-		crawlone.Options{Registry: reg, Deps: deps})
-	if code != crawlone.ExitOK {
-		t.Fatalf("crawl-one exit = %d, stderr=%s", code, stderr.String())
-	}
-	var payload map[string]any
-	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
-		t.Fatalf("crawl-one output not JSON: %v", err)
-	}
-	if payload["dvdid"] != "IPX-177" {
-		t.Errorf("crawl-one dvdid = %v", payload["dvdid"])
-	}
-}
+// TestCrawlOneDebug moved to internal/crawlone (crawlone_sites_test.go) when
+// crawl-one gained the sites.RegisterAll default registry (191-W-int): the
+// sites test package importing crawlone would form an import cycle.
 
 // TestEventStreamSnapshot runs a P1 source through the runner and snapshots the
 // JAVSP_PROGRESS event sequence (success + not_found), comparing title/url with

@@ -124,7 +124,7 @@ func (p *fc2ppvdbProvider) Parse(ctx context.Context, m *provider.MovieInfo) err
 	}
 	var previewVideo *string
 	for _, link := range descendants(root, func(n *xhtml.Node) bool { return isElement(n, "a") }) {
-		if !strings.HasPrefix(firstDirectText(link), "サンプル動画") {
+		if !strings.HasPrefix(nodeFirstDirectText(link), "サンプル動画") {
 			continue
 		}
 		if href, ok := attrOK(link, "href"); ok {
@@ -135,7 +135,7 @@ func (p *fc2ppvdbProvider) Parse(ctx context.Context, m *provider.MovieInfo) err
 	if durationValue == nil {
 		return provider.InvalidResponseError(p.name, "fc2ppvdb: 缺少収録時間")
 	}
-	minutes, convErr := strftimeToMinutes(*durationValue)
+	minutes, convErr := strftimeToMinutesAtoi(*durationValue)
 	if convErr != nil {
 		return provider.InvalidResponseError(p.name, convErr.Error())
 	}
@@ -158,6 +158,6 @@ func (p *fc2ppvdbProvider) Parse(ctx context.Context, m *provider.MovieInfo) err
 // firstPrefixDiv mirrors //div[starts-with(text(), prefix)][1].
 func firstPrefixDiv(root *xhtml.Node, prefix string) *xhtml.Node {
 	return firstDesc(root, func(n *xhtml.Node) bool {
-		return isElement(n, "div") && strings.HasPrefix(firstDirectText(n), prefix)
+		return isElement(n, "div") && strings.HasPrefix(nodeFirstDirectText(n), prefix)
 	})
 }

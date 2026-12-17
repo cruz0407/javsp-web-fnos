@@ -1,6 +1,8 @@
 // Package crawlone implements the read-only `javsp-go crawl-one --crawler X
-// --dvdid Y` debug command. It never writes task records, NFOs, artwork or
-// skip files; it only runs one provider parse and prints MovieInfo JSON.
+// --dvdid Y` debug command plus the `javsp-go provider-run` scrape sidecar
+// (JAVSP_PROVIDER_ENGINE=go|shadow). crawl-one never writes task records,
+// NFOs, artwork or skip files; it only runs one provider parse and prints
+// MovieInfo JSON.
 package crawlone
 
 import (
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"javsp-go/internal/crawlkit"
+	"javsp-go/internal/crawler/sites"
 	"javsp-go/internal/provider"
 )
 
@@ -31,10 +34,20 @@ type Options struct {
 	Deps     provider.Deps
 }
 
-// Run executes crawl-one with an empty registry (P0 skeleton: sites register in
-// P1+ via provider.RegisterAll).
+// defaultRegistry builds the crawl-one registry with the P1 + P2 Go providers
+// explicitly registered (sites.RegisterAll, 16 sites; no init() side effects).
+func defaultRegistry() (*provider.Registry, error) {
+	return sites.NewRegistry()
+}
+
+// Run executes crawl-one with the P1 + P2 sites registry wired in.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	return RunWithOptions(ctx, args, stdout, stderr, Options{Registry: provider.NewRegistry()})
+	registry, err := defaultRegistry()
+	if err != nil {
+		fmt.Fprintf(stderr, "crawl-one: 注册 Go providers 失败: %v\n", err)
+		return ExitFailure
+	}
+	return RunWithOptions(ctx, args, stdout, stderr, Options{Registry: registry})
 }
 
 // RunWithOptions executes crawl-one against a supplied registry.

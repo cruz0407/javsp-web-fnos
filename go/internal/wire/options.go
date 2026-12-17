@@ -46,6 +46,12 @@ type Options struct {
 	DisableScheduler bool
 	// DisableManager keeps the worker pool from starting (tests).
 	DisableManager bool
+	// ProviderEngine overrides JAVSP_PROVIDER_ENGINE (python|go|shadow;
+	// empty resolves the env, default python).
+	ProviderEngine string
+	// ProviderExecutable overrides the self-exec sidecar binary used by the
+	// go/shadow engines (tests / bundled sidecars; empty = os.Executable()).
+	ProviderExecutable string
 }
 
 // resolve fills zero values from the environment / defaults.
