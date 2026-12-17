@@ -3,6 +3,7 @@ package wire
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -131,14 +132,23 @@ func (s *librarySources) CatalogMetrics() *httpsrv.OrderedMap {
 	return orderedMetrics(metrics)
 }
 
-// MediaCatalog mirrors media.catalog_movies: remote media-server films. The Go
-// port has no media-server client yet, so the remote half is empty and the
-// overview merges only the local catalog (documented gap).
-func (s *librarySources) MediaCatalog() ([]*httpsrv.OrderedMap, []string) { return nil, nil }
+// MediaCatalog mirrors media.catalog_movies: the B4a media-server film cache
+// (Emby/Jellyfin). Empty while no media server is configured.
+func (s *librarySources) MediaCatalog() ([]*httpsrv.OrderedMap, []string) {
+	if s.app.MediaServers == nil {
+		return nil, nil
+	}
+	return s.app.MediaServers.MediaCatalog()
+}
 
-// MediaRevision mirrors media.catalog_revision (in-memory bump counter; 0 while
-// no media server catalog is cached).
-func (s *librarySources) MediaRevision() string { return "0" }
+// MediaRevision mirrors media.catalog_revision (the media-server cache bump
+// counter; "0" without the service).
+func (s *librarySources) MediaRevision() string {
+	if s.app.MediaServers == nil {
+		return "0"
+	}
+	return s.app.MediaServers.MediaRevision()
+}
 
 // ListPathMappings mirrors storage.list_path_mappings (data/path-mappings.json).
 func (s *librarySources) ListPathMappings() []httpsrv.PathMapping {
@@ -146,8 +156,13 @@ func (s *librarySources) ListPathMappings() []httpsrv.PathMapping {
 }
 
 // Libraries mirrors media.overview_libraries: the selected media-server
-// libraries with their local roots. Without a media-server client this is empty.
-func (s *librarySources) Libraries() []httpsrv.Library { return nil }
+// libraries with their local roots (empty while no media server is configured).
+func (s *librarySources) Libraries() []httpsrv.Library {
+	if s.app.MediaServers == nil {
+		return nil
+	}
+	return s.app.MediaServers.Libraries()
+}
 
 // Stat reports whether a media path exists (per-request availability pass).
 func (s *librarySources) Stat(path string) error {
@@ -380,7 +395,12 @@ func (q *taskQuery) TaskChildren(taskID string) ([]*httpsrv.OrderedMap, error) {
 // or the catalog detail, with added_at backfilled from the catalog summary.
 func (q *taskQuery) TaskDetail(taskID string) (*httpsrv.OrderedMap, bool) {
 	if strings.HasPrefix(taskID, "media-") {
-		// media.catalog_task needs the media-server client (not ported).
+		// media.catalog_task: the B4a media-server film cache.
+		if q.app.MediaServers != nil {
+			if item := q.app.MediaServers.CatalogTask(taskID); item != nil {
+				return item, true
+			}
+		}
 		return nil, false
 	}
 	ctx, cancel := readCtx()
@@ -499,4 +519,80 @@ func rawID(item map[string]any) string {
 		return ""
 	}
 	return strings.TrimSpace(fmt.Sprint(value))
+}
+
+// ---------------------------------------------------------------------------
+// media-* task repository wrapper (B4a CatalogTask -> artwork/fnosdb)
+// ---------------------------------------------------------------------------
+
+// taskRepo is the artwork.TaskRepository / fnosdb.TaskRepository adapter: it
+// delegates to the A2 TaskStore and falls back to the media-server catalog for
+// "media-..." film ids (media.catalog_task), so cover editing, playback and the
+// fnOS poster routes resolve media-server films too.
+type taskRepo struct {
+	app *App
+}
+
+func (a *App) taskRepo() *taskRepo { return &taskRepo{app: a} }
+
+// mediaCatalogTask converts the media-server ordered record into the plain map
+// shape the artwork/fnosdb helpers read (tasks.MapValue / pyStr).
+func (t *taskRepo) mediaCatalogTask(filmID string) (map[string]any, bool) {
+	if t.app.MediaServers == nil || !strings.HasPrefix(filmID, "media-") {
+		return nil, false
+	}
+	item := t.app.MediaServers.CatalogTask(filmID)
+	if item == nil {
+		return nil, false
+	}
+	raw := pyjson.Dump(item)
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, false
+	}
+	return out, true
+}
+
+func (t *taskRepo) Record(ctx context.Context, id string, logs bool) (tasks.Task, error) {
+	if record, err := t.app.Tasks.Record(ctx, id, logs); err != nil || record != nil {
+		return record, err
+	}
+	if item, ok := t.mediaCatalogTask(id); ok {
+		return tasks.Task(item), nil
+	}
+	return nil, nil
+}
+
+func (t *taskRepo) Upsert(ctx context.Context, task tasks.Task) error {
+	return t.app.Tasks.Upsert(ctx, task)
+}
+
+func (t *taskRepo) Catalog(ctx context.Context) (map[string]any, error) {
+	return t.app.Tasks.Catalog(ctx)
+}
+
+func (t *taskRepo) CatalogDetail(ctx context.Context, filmID string) (map[string]any, error) {
+	if item, ok := t.mediaCatalogTask(filmID); ok {
+		return item, nil
+	}
+	return t.app.Tasks.CatalogDetail(ctx, filmID)
+}
+
+func (t *taskRepo) CatalogArtworkRecord(ctx context.Context, filmID string) (map[string]any, error) {
+	if item, ok := t.mediaCatalogTask(filmID); ok {
+		return item, nil
+	}
+	return t.app.Tasks.CatalogArtworkRecord(ctx, filmID)
+}
+
+func (t *taskRepo) CatalogDiscoveryMany(ctx context.Context, items []map[string]any) (int, error) {
+	return t.app.Tasks.CatalogDiscoveryMany(ctx, items)
+}
+
+func (t *taskRepo) UpdateFanartCount(ctx context.Context, filmID string, count int) error {
+	return t.app.Tasks.UpdateFanartCount(ctx, filmID, count)
+}
+
+func (t *taskRepo) DeleteCatalogEntries(ctx context.Context, ids []string) (int, error) {
+	return t.app.Tasks.DeleteCatalogEntries(ctx, ids)
 }

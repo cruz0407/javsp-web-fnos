@@ -2,6 +2,7 @@ package wire
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -11,13 +12,21 @@ import (
 	"sync"
 	"time"
 
+	"javsp-go/internal/aichat"
 	"javsp-go/internal/artwork"
 	"javsp-go/internal/contracts"
 	"javsp-go/internal/crawlerconfig"
 	"javsp-go/internal/discovery"
+	"javsp-go/internal/downloaders"
 	"javsp-go/internal/fnos"
+	"javsp-go/internal/fnosdb"
 	"javsp-go/internal/httpsrv"
 	"javsp-go/internal/imagesearch"
+	"javsp-go/internal/javranking"
+	"javsp-go/internal/mediaservers"
+	"javsp-go/internal/pathbrowse"
+	"javsp-go/internal/presets"
+	"javsp-go/internal/profile"
 	"javsp-go/internal/sidecar"
 	"javsp-go/internal/tasks"
 	"javsp-go/internal/taskscan"
@@ -69,6 +78,18 @@ type App struct {
 	// image-search index (also assigned to httpsrv.Deps.ImageSearch).
 	Artwork     *artwork.Service
 	ImageSearch *imagesearch.ImageIndex
+
+	// B4 collaborators: downloaders/qBittorrent, media servers (Emby/Jellyfin),
+	// AI chat, profile, fnos database/poster, path browser, presets and the
+	// javranking provider boards.
+	Downloaders  *downloaders.Service
+	MediaServers *mediaservers.Service
+	AIChat       *aichat.Service
+	Profile      *profile.Service
+	FnosDB       *fnosdb.Service
+	PathBrowse   *pathbrowse.Service
+	Presets      *presets.Service
+	JavRanking   *javranking.Service
 
 	// browserBackend is the manual-browser bridge (nil when the Python loopback
 	// bridge URL is not configured); ScopeManager, ControlHandler, DesktopHandler
@@ -181,6 +202,79 @@ func New(opts Options) (*App, error) {
 		CookieStore: app.CookieStore,
 		CookieSync:  app.CookieSync,
 		Rankings:    app.Rankings,
+		// Monthly board refresh target (javranking.cc index.md); without it the
+		// verif sync skipped the DMM monthly board (B4c gap).
+		MonthlyIndexFetch: javranking.FetchMarkdown,
+	})
+
+	// B4a downloaders/qBittorrent + media servers (Emby/Jellyfin). The media
+	// server service also serves httpsrv.LibrarySources
+	// (MediaCatalog/MediaRevision/Libraries) and artwork's Media/Playback seams,
+	// so it is built before the server and artwork.
+	dockerFlag := detectDocker()
+	app.Downloaders = downloaders.New(downloaders.Deps{
+		DataDir:   opts.DataDir,
+		VendorDir: opts.VendorDir,
+		Data:      app.Data,
+		Guard:     app.guard,
+	})
+	app.MediaServers = mediaservers.New(mediaservers.Deps{
+		DataDir:  opts.DataDir,
+		Data:     app.Data,
+		Guard:    app.guard,
+		IsDocker: &dockerFlag,
+	})
+
+	// B4b AI chat + profile.
+	app.AIChat = aichat.New(aichat.Deps{
+		DataDir:     opts.DataDir,
+		VendorDir:   opts.VendorDir,
+		WebDir:      opts.WebDir,
+		AI:          app.AI,
+		Guard:       app.guard,
+		CurrentUser: app.usernameForRequest,
+		Tasks:       app.Tasks,
+		CookieStore: app.CookieStore,
+		CookieSync:  app.CookieSync,
+	})
+	app.Profile = profile.New(profile.Deps{
+		DataDir:     opts.DataDir,
+		WebDir:      opts.WebDir,
+		Guard:       app.guard,
+		CurrentUser: app.usernameForRequest,
+	})
+
+	// B4c fnos database/poster, path browser and presets.
+	app.FnosDB = fnosdb.New(fnosdb.Deps{
+		DataDir:     opts.DataDir,
+		Manager:     app.Fnos,
+		Guard:       app.guard,
+		Tasks:       app.taskRepo(),
+		CurrentUser: app.fnosDBUser,
+		Syncing:     app.fnosSyncing,
+		// SubtitlesHook stays nil: subtitles.py is not ported in phase A, so
+		// A3's fnos.RunOnce skips the subtitle phase (honest gap).
+	})
+	app.PathBrowse = pathbrowse.New(pathbrowse.Deps{
+		DataDir:     opts.DataDir,
+		Guard:       app.guard,
+		CurrentUser: app.pathBrowseUser,
+		Docker:      &dockerFlag,
+	})
+	app.Presets = presets.New(presets.Deps{
+		DataDir:      opts.DataDir,
+		VendorDir:    opts.VendorDir,
+		Guard:        app.guard,
+		CurrentUser:  app.presetsUser,
+		ResetBreaker: func(name string) { app.Health.ResetSource(name) },
+	})
+
+	// B4d javranking provider boards: registering on the A4 RankingCache adds
+	// the five javranking_* sources to Sources()/Get()/ChartURL().
+	app.JavRanking = javranking.New(javranking.Deps{
+		DataDir:  opts.DataDir,
+		Guard:    app.guard,
+		Rankings: app.Rankings,
 	})
 
 	// B2 crawlerconfig: source registry/versions/custom crawlers/copy chain and
@@ -259,15 +353,19 @@ func New(opts Options) (*App, error) {
 	// Translate -> Python movie_copy bridge; Playback / Media -> media servers
 	// not ported (fnOS fallback / media-* 404); CoverBrowser -> desktop WS 503.
 	crawlerStore := crawlerconfig.NewStore(opts.DataDir, app.Data)
-	dockerFlag := detectDocker()
 	app.Artwork = artwork.New(artwork.Deps{
 		DataDir:          opts.DataDir,
-		Tasks:            app.Tasks,
+		Tasks:            app.taskRepo(),
 		DB:               app.Tasks.DB(),
 		Collection:       collectionStore,
 		Guard:            app.guard,
 		IsDocker:         &dockerFlag,
 		DisabledCrawlers: func() map[string]bool { return disabledCrawlers(crawlerStore) },
+		// B4a media servers: media-* films get playback links/sessions/seek and
+		// cover/fanart images from the Emby/Jellyfin cache; nil-safe when no
+		// media server is configured (fnOS fallback / 404 media detail).
+		Playback: app.MediaServers,
+		Media:    app.MediaServers,
 	})
 
 	// Outer mux: wired A4/A2/A3 routes first, then the complete httpsrv handler
@@ -299,6 +397,19 @@ func New(opts Options) (*App, error) {
 	// app.guard using the frozen route-table patterns).
 	app.Artwork.RegisterRoutes(outer)
 	app.ImageSearch.RegisterRoutes(outer, app.guard)
+
+	// B4 route families (all before the httpsrv "/" fallback so they replace the
+	// 501 stubs). javranking goes last: verif already owns schedule/refresh on
+	// this mux, so javranking only attaches its provider + the retired
+	// /api/discovery/plugins 410.
+	app.Downloaders.RegisterRoutes(outer)
+	app.MediaServers.RegisterRoutes(outer)
+	app.AIChat.RegisterRoutes(outer)
+	app.Profile.RegisterRoutes(outer)
+	app.FnosDB.RegisterRoutes(outer)
+	app.PathBrowse.RegisterRoutes(outer)
+	app.Presets.RegisterRoutes(outer)
+	app.JavRanking.RegisterRoutes(outer)
 	outer.Handle("/", server.Handler())
 	app.mux = outer
 	app.Handler = outer
@@ -713,4 +824,57 @@ func detectDocker() bool {
 		return true
 	}
 	return false
+}
+
+// ---------------------------------------------------------------------------
+// httpsrv user adapters for the B4 packages (their User types are local)
+// ---------------------------------------------------------------------------
+
+// currentUserSnapshot resolves the logged-in account for a request.
+func (a *App) currentUserSnapshot(r *http.Request) (string, string, bool) {
+	if a.Server == nil || r == nil {
+		return "", "", false
+	}
+	user, herr := a.Server.CurrentUser(r)
+	if herr != nil || user == nil {
+		return "", "", false
+	}
+	return user.Username, user.Role, true
+}
+
+// usernameForRequest satisfies aichat/profile CurrentUserFunc (string, error).
+func (a *App) usernameForRequest(r *http.Request) (string, error) {
+	user, herr := a.Server.CurrentUser(r)
+	if herr != nil {
+		return "", errors.New(herr.Detail)
+	}
+	if user == nil {
+		return "", errors.New("未登录")
+	}
+	return user.Username, nil
+}
+
+// fnosDBUser / pathBrowseUser / presetsUser adapt the snapshot to each
+// package's local User struct.
+func (a *App) fnosDBUser(r *http.Request) (fnosdb.User, bool) {
+	name, role, ok := a.currentUserSnapshot(r)
+	return fnosdb.User{Username: name, Role: role}, ok
+}
+
+func (a *App) pathBrowseUser(r *http.Request) (pathbrowse.User, bool) {
+	name, role, ok := a.currentUserSnapshot(r)
+	return pathbrowse.User{Username: name, Role: role}, ok
+}
+
+func (a *App) presetsUser(r *http.Request) (presets.User, bool) {
+	name, role, ok := a.currentUserSnapshot(r)
+	return presets.User{Username: name, Role: role}, ok
+}
+
+// fnosSyncing mirrors BridgeManager._syncing: a manual fnOS database edit is
+// refused with 409 while a sync batch runs in this process.
+func (a *App) fnosSyncing() bool {
+	a.fnosMu.Lock()
+	defer a.fnosMu.Unlock()
+	return a.fnosRunning
 }

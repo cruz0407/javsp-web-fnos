@@ -641,6 +641,19 @@ func validateConfigCollect(data *OrderedMap) []ValidationError {
 		c.boolField(other, "check_update", loc("other"), true)
 		c.boolField(other, "auto_update", loc("other"), true)
 	}
+	// copywriting: vendor/JavSP/javsp/config.py:443 rejects translating the plot
+	// before the DMM/FANZA Japanese plot fetch is enabled. The message travels as
+	// a root-level value_error so FormatValidationErrors renders the same
+	// "配置校验失败: 配置：…" text the presets package used to add by hand.
+	if value, present := data.Get("copywriting"); present && value != nil {
+		if copywriting, ok := value.(*OrderedMap); ok && copywriting != nil {
+			translate, _ := copywriting.Get("translate")
+			fetch, _ := copywriting.Get("fetch")
+			if Truthy(translate) && !Truthy(fetch) {
+				c.add("value_error", loc(), "Value error, 翻译影片简介前请先启用抓取 DMM/FANZA 日文简介", nil)
+			}
+		}
+	}
 	return c.errors
 }
 
