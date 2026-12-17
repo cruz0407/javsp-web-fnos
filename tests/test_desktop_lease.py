@@ -16,6 +16,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -195,7 +196,8 @@ class LeaseEndToEndTests(unittest.TestCase):
         self.assertEqual(read_line(raw), 'error desktop busy')
         raw.close()
         first.release()
-        helper = acquire_desktop_lease(timeout=1)
+        with patch.dict(os.environ, {'JAVSP_XDESKTOP_CONTROL': str(self.control)}):
+            helper = acquire_desktop_lease(timeout=1)
         self.assertIsNotNone(helper)
         helper.release()
 

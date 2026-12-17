@@ -57,6 +57,17 @@ func waitNoBrowserProcs(t *testing.T, d time.Duration) {
 	}
 }
 
+// waitNoResidue additionally waits for the async subreaper to collect the
+// orphaned Chromium helpers (zombies keep no cmdline, so BrowserProcs cannot
+// see them; the reaper needs its ~300ms persistence window per zombie).
+func waitNoResidue(t *testing.T, zombiesBaseline int, d time.Duration) {
+	t.Helper()
+	waitNoBrowserProcs(t, d)
+	if !waitUntil(t, d, func() bool { return len(ZombieProcs()) <= zombiesBaseline }) {
+		t.Fatalf("zombies not reaped: baseline %d, now %d", zombiesBaseline, len(ZombieProcs()))
+	}
+}
+
 func selfRSSMB(t *testing.T) float64 {
 	t.Helper()
 	raw, err := os.ReadFile("/proc/self/status")
@@ -112,12 +123,9 @@ func TestRealLaunchCloseNoResidue(t *testing.T) {
 	if err := sess.Close(); err != nil {
 		t.Logf("close returned: %v", err)
 	}
-	waitNoBrowserProcs(t, 8*time.Second)
+	waitNoResidue(t, zombiesBefore, 10*time.Second)
 	if _, err := os.Stat(profileDir); !os.IsNotExist(err) {
 		t.Fatalf("profile dir not removed: %v", err)
-	}
-	if z := len(ZombieProcs()); z > zombiesBefore {
-		t.Fatalf("zombies grew %d -> %d", zombiesBefore, z)
 	}
 	if !ReaperStats().Subreaper {
 		t.Fatal("subreaper must be enabled after a real launch")
@@ -168,9 +176,15 @@ func TestRealIdleClose60s(t *testing.T) {
 	if alive {
 		t.Fatal("idle driver must close after the 60s reuse window")
 	}
-	waitNoBrowserProcs(t, 8*time.Second)
-	entries, _ := os.ReadDir(profileRoot)
-	if len(entries) != 0 {
+	// closeDriver drops the slot before driver.Close finishes; poll for the
+	// full cleanup (process tree, zombies, profile dirs).
+	zombiesBefore := len(ZombieProcs())
+	waitNoResidue(t, zombiesBefore, 10*time.Second)
+	if !waitUntil(t, 5*time.Second, func() bool {
+		entries, _ := os.ReadDir(profileRoot)
+		return len(entries) == 0
+	}) {
+		entries, _ := os.ReadDir(profileRoot)
 		t.Fatalf("idle close left profile dirs: %d", len(entries))
 	}
 	m.Shutdown()
@@ -226,10 +240,7 @@ func TestRealStressCycles(t *testing.T) {
 			t.Fatalf("cycle %d profile not removed", i)
 		}
 	}
-	waitNoBrowserProcs(t, 8*time.Second)
-	if z := len(ZombieProcs()); z > zombiesBefore {
-		t.Fatalf("zombies grew %d -> %d over %d cycles", zombiesBefore, z, cycles)
-	}
+	waitNoResidue(t, zombiesBefore, 15*time.Second)
 	entries, _ := os.ReadDir(profileRoot)
 	if len(entries) != 0 {
 		t.Fatalf("stress left %d profile dirs", len(entries))
@@ -245,12 +256,18 @@ func TestRealStressCycles(t *testing.T) {
 	}
 }
 
-// TestRealCancelClosesTree: an unresolved local challenge keeps the browser
-// viewable; Cancel must take the whole Chromium tree down promptly.
+// TestRealCancelClosesTree: an unresolved local challenge with a visible
+// control keeps the browser viewable (interactive -> waiting); Cancel must
+// take the whole Chromium tree down promptly.
 func TestRealCancelClosesTree(t *testing.T) {
 	bin := realBrowserBinary(t)
 	t.Setenv("JAVSP_GOOGLE_BROWSER_VNC", "1")
-	server := localPage(t, challengeHTML)
+	// A visible button makes the live PageState probe report interactive,
+	// exactly like a Turnstile-style control the operator can act on.
+	server := localPage(t, `<html><head><title>Just a moment...</title></head>`+
+		`<body><script>window._cf_chl_opt={};</script>`+
+		`<button type="button">Verify you are human</button></body></html>`)
+	zombiesBefore := len(ZombieProcs())
 	m := New(Config{
 		Driver: NewRodDriver(), ChromiumPath: bin, ProfileRoot: t.TempDir(),
 		Lease: NewLocalLease(),
@@ -267,6 +284,6 @@ func TestRealCancelClosesTree(t *testing.T) {
 	if ok, err := m.Cancel(context.Background(), id); err != nil || !ok {
 		t.Fatalf("cancel = %v/%v", ok, err)
 	}
-	waitNoBrowserProcs(t, 8*time.Second)
+	waitNoResidue(t, zombiesBefore, 10*time.Second)
 	m.Shutdown()
 }
