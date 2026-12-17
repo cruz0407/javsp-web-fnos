@@ -6,7 +6,7 @@
 
 ## 0. 结论与边界（TL;DR）
 
-1. **全 Go ≠ 无 Python**：L1 内置 20 站 Go 化 + Go 浏览器控制面 + Go HTTP 快路径；**L2 保留 Python 桥接**（自定义 .py / Sakura / 未迁移站 / 人工 UC+noVNC 兜底）；NFO/组织/事务/翻译 = P4 另立项（先留 Python）。普通用户（全内置）不再起 Python 抓取进程。
+1. **爬虫纯 Go（业主决策：去掉 L2 Python 桥接）**：L1 内置 20 站 Go 化 + Go 浏览器控制面 + Go HTTP 快路径；**不再支持自定义 .py 刮削器**（破坏性变更，文档化；未来可选 L3 声明式 recipe）；Sakura 已下线；NFO/组织/事务/翻译 = P4 另立项（先留 Python）。爬虫路径零 Python 子进程。浏览器 Python UC/noVNC 仅作过渡兜底（Go 浏览器验收后可去）。
 2. **关键实测结论（R2）**：f101w/javlibrary 现为 Cloudflare **非交互挑战**，requests/cloudscraper/curl_cffi 三臂全 403 cf-mitigated → **TLS 指纹模拟替代不了浏览器**。故反爬 Go 化 = **自研 Go 浏览器控制面（rod/chromedp 可换 Driver）**，utls/tls-client/curl-go 仅作可选被动指纹实验（默认 off）。
 3. **不自动解题/不打码/不跨站搬 cf_clearance/挑战页不进解析器/普通403/429/登录页不触发浏览器/noVNC 人工始终可用/单桌面互斥/日志不泄凭据**——沿用现有不变量。
 4. **默认安全可回退**：`JAVSP_BROWSER_ENGINE=python` 默认、`JAVSP_ANTIBOT_HTTP=off` 默认、`JAVSP_PROVIDER_ENGINE=python|go|shadow` 灰度；FlareSolverr + `go_browser_bridge.py` + Python UC/noVNC 保留作回退；vendor/JavSP 不删。
@@ -20,7 +20,7 @@ go/internal/crawlkit/      # 通用抓取基础(无站点知识): client工厂(t
 go/internal/provider/      # 契约: MovieInfo(struct+ToMap+显式动态键) / Provider/MovieParser/Searcher/URLProvider/CopySupport/Prober
                            # errors(Kind*+CrawlError) / registry(显式RegisterAll) / aggregate(info_summary等价) / resolve(薄封装crawlerconfig)
 go/internal/crawler/       # 运行器(parallel_crawler等价): runner(每源goroutine/重试/发布快照/deadline/cid_with_dvdid/javlib门控)
-                           # events(JAVSP_PROGRESS逐行parity) / health(复用sidecar.health) / python_bridge(L2一次性子进程JSON往返)
+                           # events(JAVSP_PROGRESS逐行parity) / health(复用sidecar.health)  [无 python_bridge：业主决策纯 Go]
 go/internal/crawler/sites/ # 20站每站一文件+一夹具+一错误语义测试; register.go 显式RegisterAll
 go/internal/browser/       # Go浏览器控制面: Manager(实现BrowserBackend)/PageWatch/page_problem/password probe/cookie CDP/reaper/noVNC回调/跨进程桌面租约
 go/internal/antibot/       # 可选被动TLS指纹实验(默认off; 需Go升级前置, 独立决策)
@@ -51,16 +51,16 @@ go/internal/antibot/       # 可选被动TLS指纹实验(默认off; 需Go升级�
 - 过渡共存：FlareSolverr + Python UC + go_browser_bridge.py 保留；开 Go 浏览器时默认不并行 FlareSolverr（共享 ScopeManager 预算/单桌面）。
 - 回退：`JAVSP_BROWSER_ENGINE=python` 一键回退，noVNC/Xvfb/DB/前端零改动。
 
-## 4. 兼容策略（三层）
+## 4. 兼容策略（纯 Go，业主决策去掉 L2）
 
-- L1 内置 20 站 → Go sites；SOURCE_CHOICES built_in 指 Go。
-- L2 自定义 .py / 同名 custom / Sakura / 未迁移站 → `python_bridge` **一次性子进程**（`python -m javsp_web.crawler_bridge --crawler --dvdid --config` → 单行 JSON MovieInfo/error）；复用 load_crawler/crawler_resolution/CookieCloud/JAVSP_* env；超时/取消杀进程；**不在 Go 里 exec Python AST**；不删 data/crawlers。
-- L3 声明式 recipe（未来，YAML+goquery/XPath 子集），不替代 L2。
-- 迁移顺序：L1 全 20 站+NAS 验收后切 built_in 优先；custom 同名始终 L2。
+- L1 内置 20 站 → Go sites；SOURCE_CHOICES built_in 指 Go；crawlerconfig 清单管理保留。
+- **L2 去掉**：不再支持 `data/crawlers/*.py` 自定义刮削器与同名 custom 覆盖（**破坏性变更**，发布说明文档化；现有自定义用户需迁 Go 或等 L3）。Sakura 已下线。过渡期未迁移站走旧 Python 引擎开关（ProviderEngine=python），P3 完成后全 Go。
+- L3 声明式 recipe（未来可选，YAML+goquery/XPath 子集）给用户「不改代码加站」，替代原自定义 .py 生态。
+- 不在 Go 里 exec Python AST；不删 vendor/JavSP（回退用）。
 
 ## 5. 协调者裁决（R1 六个开放问题）
 
-1. L2 进程模型=**一次性子进程**（自定义使用量低）；常驻池另立。
+1. **L2 去掉**（业主决策纯 Go）：不支持自定义 .py；无 python_bridge；未来 L3 recipe 可选。
 2. MovieInfo=**struct+ToMap+显式动态键**。
 3. resolve_alias 别名表=engine init 时从 vendor data/actress_alias.json 经 deps 注入（只读共享），对齐 Python 注入源（实现时 grep 确认 Web 侧写入点）。
 4. P4=**另立项**（NFO/组织/事务/翻译 Go 化），不阻塞 191；provider 只保证 MovieInfo 完整可序列化。
@@ -77,7 +77,7 @@ go/internal/antibot/       # 可选被动TLS指纹实验(默认off; 需Go升级�
 
 ## 8. 实施拆单（审过后派 worker，go-full）
 
-- W-P0 契约骨架+crawl-one；W-P1 13 静态站；W-P2 3 cookie/API；W-P3a 浏览器 spike(rod vs chromedp 真实对照)；W-P3b Go browser 层；W-P3c wire 接入+4 CF 站；P4 另立项。每批 parity+NAS+灰度 shadow→go。
+- W-P0 契约骨架+crawl-one；W-P1 13 静态站；W-P2 3 cookie/API；W-P3a 浏览器 spike(rod vs chromedp 真实对照)；W-P3b Go browser 层；W-P3c wire 接入+4 CF 站；P4 另立项。**无 python_bridge worker**（纯 Go）；可选 W-L3 recipe/自定义迁移工具另立。每批 parity+NAS+灰度 shadow→go。
 - 前置独立决策：Go 工具链升级与否（默认不升；rod 不需升）；浏览器引擎默认（python 默认，验收后 go）。
 
 ## 9. 分支与冻结关系
