@@ -36,8 +36,15 @@ type yamlLine struct {
 // (block maps/lists, flow lists/maps, quoted scalars, comments) without an
 // external dependency (go.mod is coordinator-owned). Errors carry 1-based line
 // and column coordinates.
+//
+// PyYAML's safe_dump writes block sequences at the SAME indentation as their
+// parent key ("key:\n- item"), which the parser accepts after
+// normalizeYAMLSequences re-indents those runs by two spaces. Line numbers are
+// preserved one-to-one, so error coordinates still point at the original lines.
 func ParseYAML(content string) (any, *YAMLError) {
-	rawLines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
+	normalized := strings.ReplaceAll(content, "\r\n", "\n")
+	normalized = normalizeYAMLSequences(normalized)
+	rawLines := strings.Split(normalized, "\n")
 	lines := make([]yamlLine, 0, len(rawLines))
 	for index, raw := range rawLines {
 		lineNo := index + 1
@@ -70,6 +77,70 @@ func ParseYAML(content string) (any, *YAMLError) {
 
 // stripYAMLComment removes a trailing YAML comment outside quotes. '#' starts
 // a comment at line start or after whitespace, like PyYAML.
+// normalizeYAMLSequences re-indents PyYAML-style block sequences whose items
+// sit at the same column as the mapping key that introduces them
+// ("key:\n- item"). Each pass fixes one nesting level (nested maps inside list
+// items can introduce another such run), so the pass repeats until stable.
+// Line count is never changed.
+func normalizeYAMLSequences(content string) string {
+	for pass := 0; pass < 8; pass++ {
+		next := normalizeYAMLSequencePass(content)
+		if next == content {
+			return content
+		}
+		content = next
+	}
+	return content
+}
+
+func normalizeYAMLSequencePass(content string) string {
+	lines := strings.Split(content, "\n")
+	out := make([]string, 0, len(lines))
+	inRun := false
+	base := 0
+	prevIndent := -1
+	prevTrimmed := ""
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			out = append(out, line)
+			continue
+		}
+		indent := len(line) - len(strings.TrimLeft(line, " "))
+		isSeq := trimmed == "-" || strings.HasPrefix(trimmed, "- ")
+		if inRun {
+			if indent > base || (indent == base && isSeq) {
+				out = append(out, strings.Repeat(" ", indent+2)+trimmed)
+				prevIndent, prevTrimmed = indent, trimmed
+				continue
+			}
+			inRun = false
+		}
+		if isSeq && prevIndent == indent && yamlMappingKeyLine(prevTrimmed) {
+			inRun = true
+			base = indent
+			out = append(out, strings.Repeat(" ", indent+2)+trimmed)
+			prevIndent, prevTrimmed = indent, trimmed
+			continue
+		}
+		out = append(out, line)
+		prevIndent, prevTrimmed = indent, trimmed
+	}
+	return strings.Join(out, "\n")
+}
+
+// yamlMappingKeyLine reports whether a trimmed line opens a mapping key whose
+// value starts on the next line ("key:" or "key: # comment").
+func yamlMappingKeyLine(trimmed string) bool {
+	if trimmed == "" || strings.HasPrefix(trimmed, "- ") || trimmed == "-" || strings.HasPrefix(trimmed, "#") {
+		return false
+	}
+	if !strings.HasSuffix(trimmed, ":") {
+		return false
+	}
+	return strings.Contains(trimmed, ":")
+}
+
 func stripYAMLComment(line string) string {
 	inSingle, inDouble := false, false
 	for i := 0; i < len(line); i++ {
