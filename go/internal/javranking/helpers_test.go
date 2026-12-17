@@ -154,3 +154,46 @@ func readRaw(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	return string(data), err
 }
+
+// waitForSyncIdle blocks until any in-flight async refresh of sync finishes.
+// t.Cleanup functions run LIFO, so a cleanup registered after t.TempDir()
+// waits here before RemoveAll runs: this keeps a background _run goroutine
+// from writing schedule JSON into the temp directory while it is being
+// removed (CI Linux: "directory not empty").
+func waitForSyncIdle(t *testing.T, sync *JavRankingSync) {
+	t.Helper()
+	if sync == nil {
+		return
+	}
+	if sync.Wait(10*time.Second) != nil {
+		return
+	}
+	sync.mu.Lock()
+	running := sync.running
+	sync.mu.Unlock()
+	if running {
+		t.Errorf("javranking sync still running at test cleanup")
+	}
+}
+
+// newTestSync builds a JavRankingSync and guarantees the test waits for any
+// async refresh it starts before the test's temp directories are removed.
+func newTestSync(t *testing.T, path string, cache RankingCacheReader, clock func() float64, monthly *MonthlyCatalog) *JavRankingSync {
+	t.Helper()
+	sync := NewJavRankingSync(path, cache, clock, monthly)
+	t.Cleanup(func() { waitForSyncIdle(t, sync) })
+	return sync
+}
+
+// trackServiceSync registers a cleanup that waits for service.Sync at test
+// end. The field is resolved during cleanup, so tests may replace
+// service.Sync after New(...) and still get the wait.
+func trackServiceSync(t *testing.T, service *Service) {
+	t.Helper()
+	t.Cleanup(func() {
+		if service == nil {
+			return
+		}
+		waitForSyncIdle(t, service.Sync)
+	})
+}

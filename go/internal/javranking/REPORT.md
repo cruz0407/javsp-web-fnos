@@ -176,3 +176,27 @@ wrote .../go/internal/javranking/testdata/python_golden.json 54674
 | `testdata/gen_python_golden.py` | CPython golden 生成器（相对路径定位仓库根，输出 LF/UTF-8，UTF 时钟注入，Windows CRLF 归一化） |
 | `testdata/python_golden.json` | 54674 字节 golden（LF；sha256 见 §2.1） |
 | `REPORT.md` | 本报告 |
+
+## 7. CI 修复（task_cc4d3b13854e）：测试卫生，消除 TempDir cleanup 竞态
+
+- 基线：fetch + merge `origin/go@c6ccc267`（含本包 B4d 已入 dev 的 `cbe70e34` 与 B5–B8 变更）；本分支 `cruz0407/189-b4d` 现基于 `c6ccc267`。**只改了 `go/internal/javranking/*_test.go` + 本报告**（生产代码零改动；其余包未动）。
+- CI run 49972188132 Go/cgo stage 唯一失败：`internal/javranking TestRefreshEndpointAndRetiredPluginsRoute` → `testing.go:1231: TempDir RemoveAll cleanup: unlinkat /tmp/TestRefresh.../001: directory not empty`。
+- 根因：该测试末尾 `state.role = "operator"` 的 `POST /api/discovery/javranking/refresh` 通过 AuthUser 冻结守卫进入 handler → `RefreshAll()` 启动 `JavRankingSync._run` goroutine，向 `DataDir`（`t.TempDir()`）写 `javranking-schedule.json`（`last_run_at/last_result/last_failed`）；测试未等这次刷新就返回，`t.TempDir()` cleanup 的 `RemoveAll` 与 goroutine 的 `WriteFileAtomic`（临时文件 + rename + 目录 fsync）竞态 → 目录非空。
+- 修复（确定性等待，不靠时间/重试）：
+  - `helpers_test.go` 新增 `waitForSyncIdle(t, sync)`（`sync.Wait(10s)`；超时且仍 `running` → `t.Errorf`）、`newTestSync(t, ...)`（构造即注册 `t.Cleanup` 等待）、`trackServiceSync(t, service)`（cleanup 时解析 `service.Sync`，支持测试中途替换 Sync）。`t.Cleanup` 为 LIFO，且在 `t.TempDir()` 之后注册 → 等待先于 `RemoveAll` 执行。
+  - `routes_test.go`：全部 `New(...)`/`RegisterRoutes(...)` 服务挂 `trackServiceSync`；`TestRefreshEndpointAndRetiredPluginsRoute` 的 operator refresh 改为精确断言 `202 {"refreshing":true,"started":true}` 后显式 `Wait(3s)`，并断言落盘 schedule 已含 `last_result`/`已刷新 4/4`（证明第二次异步写在测试体内完成）；cleanup 作兜底。
+  - `sync_test.go` / `python_golden_test.go` / `routes_test.go` 全部 `NewJavRankingSync` 调用改走 `newTestSync(t, ...)`。
+  - `JavRankingSync.Wait` 返回时 `run` 的 `writeLocked`（完整 `sidecar.WriteFileAtomic`）已完成且 `done` 已关闭，故等待之后不再存在对 TempDir 的写。
+- 验证（本机 Windows 沙箱；无 WSL/Docker/gcc，无法真正执行 Linux `CGO_ENABLED=1 go test`）：
+  ```text
+  $ gofmt -l ./internal/javranking            # 无输出
+  $ go vet ./...                              # 无输出
+  $ go test -count=200 -run 'TestRefreshEndpointAndRetiredPluginsRoute|TestManualRefreshKeepsOtherBoardsWhenOneFails|TestCronClaimRunsFourBoardsOncePerMinute|TestSchedulerRefreshesOnlyCurrentOrLatestMonth|TestRefreshAllRejectsConcurrentRun|TestSyncRunParityWithPython' ./internal/javranking
+  ok  javsp-go/internal/javranking  18.474s
+  $ go test -count=10 ./internal/javranking   # ok 11.202s（10 轮全绿）
+  $ go test -count=1 ./...                    # 全部包 ok（含 origin/go 新增 aichat/downloaders/fnosdb/mediaservers/pathbrowse/presets/profile）
+  $ GOOS=linux CGO_ENABLED=0 go build ./...   # exit 0
+  $ GOOS=linux CGO_ENABLED=0 go test -c -o /tmp/jr.test ./internal/javranking  # exit 0
+  ```
+  `-race` 与 Linux cgo 实跑留给 CI 复跑确认（修复不依赖调度时序：测试结束前已无任何在跑 sync goroutine）。
+- 本轮改动文件：`go/internal/javranking/helpers_test.go`、`routes_test.go`、`sync_test.go`、`python_golden_test.go`、`REPORT.md`。

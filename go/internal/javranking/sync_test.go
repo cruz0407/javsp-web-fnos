@@ -66,7 +66,7 @@ func utc(year int, month time.Month, day, hour, minute int) time.Time {
 
 func TestDisabledAndNonMatchingCronSubmitNothing(t *testing.T) {
 	cache := &fakeCache{}
-	sync := NewJavRankingSync(t.TempDir()+"/schedule.json", cache, func() float64 { return 1000 }, nil)
+	sync := newTestSync(t, t.TempDir()+"/schedule.json", cache, func() float64 { return 1000 }, nil)
 	if _, err := sync.Configure(false, "20 4 * * 1"); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestDisabledAndNonMatchingCronSubmitNothing(t *testing.T) {
 func TestCronClaimRunsFourBoardsOncePerMinute(t *testing.T) {
 	cache := &fakeCache{}
 	path := t.TempDir() + "/schedule.json"
-	sync := NewJavRankingSync(path, cache, func() float64 { return 1000 }, nil)
+	sync := newTestSync(t, path, cache, func() float64 { return 1000 }, nil)
 	sync.Now = func() time.Time { return utc(2026, 12, 7, 4, 20) }
 	if _, err := sync.Configure(true, "20 4 * * 1"); err != nil {
 		t.Fatalf("Configure: %v", err)
@@ -132,7 +132,7 @@ func TestCronClaimRunsFourBoardsOncePerMinute(t *testing.T) {
 
 func TestManualRefreshKeepsOtherBoardsWhenOneFails(t *testing.T) {
 	cache := &fakeCache{fail: map[string]bool{"javranking_awarded": true}}
-	sync := NewJavRankingSync(t.TempDir()+"/schedule.json", cache, func() float64 { return 1000 }, nil)
+	sync := newTestSync(t, t.TempDir()+"/schedule.json", cache, func() float64 { return 1000 }, nil)
 	if !sync.RefreshAll() {
 		t.Fatal("RefreshAll did not start")
 	}
@@ -164,7 +164,7 @@ func TestManualRefreshKeepsOtherBoardsWhenOneFails(t *testing.T) {
 
 func TestRefreshAllRejectsConcurrentRun(t *testing.T) {
 	cache := &fakeCache{started: make(chan struct{}, 1), block: make(chan struct{})}
-	sync := NewJavRankingSync(t.TempDir()+"/schedule.json", cache, func() float64 { return 1000 }, nil)
+	sync := newTestSync(t, t.TempDir()+"/schedule.json", cache, func() float64 { return 1000 }, nil)
 	if !sync.RefreshAll() {
 		t.Fatal("first RefreshAll refused")
 	}
@@ -189,7 +189,7 @@ func TestRefreshAllRejectsConcurrentRun(t *testing.T) {
 }
 
 func TestInvalidCronIsRejected(t *testing.T) {
-	sync := NewJavRankingSync(t.TempDir()+"/schedule.json", &fakeCache{}, nil, nil)
+	sync := newTestSync(t, t.TempDir()+"/schedule.json", &fakeCache{}, nil, nil)
 	_, err := sync.Configure(true, "* * *")
 	if err == nil || !strings.Contains(err.Error(), "Cron 表达式无效") {
 		t.Fatalf("invalid cron err = %v", err)
@@ -198,7 +198,7 @@ func TestInvalidCronIsRejected(t *testing.T) {
 
 func TestConfigureEmptyCronFallsBackAndWhitespaceIsInvalid(t *testing.T) {
 	path := t.TempDir() + "/schedule.json"
-	sync := NewJavRankingSync(path, &fakeCache{}, nil, nil)
+	sync := newTestSync(t, path, &fakeCache{}, nil, nil)
 	settings, err := sync.Configure(true, "")
 	if err != nil || settings.Cron != DefaultCron {
 		t.Fatalf("empty cron = %v %v", settings, err)
@@ -215,7 +215,7 @@ func TestConfigurePreservesExistingKeysInOrder(t *testing.T) {
 	if err := writeRaw(path, seed); err != nil {
 		t.Fatalf("write seed: %v", err)
 	}
-	sync := NewJavRankingSync(path, &fakeCache{}, nil, nil)
+	sync := newTestSync(t, path, &fakeCache{}, nil, nil)
 	if _, err := sync.Configure(true, "0 5 * * *"); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
@@ -236,7 +236,7 @@ func TestSchedulerRefreshesOnlyCurrentOrLatestMonth(t *testing.T) {
 	catalog := NewMonthlyCatalog("", func(string) (string, error) {
 		return pages[len(pages)-1], nil
 	}, func() float64 { return 1000 }, 3600)
-	sync := NewJavRankingSync(path, cache, func() float64 { return 1000 }, catalog)
+	sync := newTestSync(t, path, cache, func() float64 { return 1000 }, catalog)
 	sync.Now = func() time.Time { return utc(2026, 12, 14, 4, 20) }
 	if _, err := sync.Configure(true, "20 4 * * 1"); err != nil {
 		t.Fatalf("Configure: %v", err)
@@ -273,7 +273,7 @@ func TestSchedulerRefreshesOnlyCurrentOrLatestMonth(t *testing.T) {
 	held := NewMonthlyCatalog("", func(string) (string, error) {
 		return pages[len(pages)-1], nil
 	}, func() float64 { return 1000 }, 3600)
-	missing := NewJavRankingSync(path, cache, func() float64 { return 1000 }, held)
+	missing := newTestSync(t, path, cache, func() float64 { return 1000 }, held)
 	missing.Now = func() time.Time { return utc(2027, 2, 8, 4, 20) }
 	if _, err := missing.Configure(true, "20 4 * * 1"); err != nil {
 		t.Fatalf("Configure missing: %v", err)
@@ -302,7 +302,7 @@ func filterCalls(calls []cacheCall, source string) []cacheCall {
 
 func TestTickWithoutMonthlySkipsMonthlySource(t *testing.T) {
 	cache := &fakeCache{}
-	sync := NewJavRankingSync(t.TempDir()+"/schedule.json", cache, func() float64 { return 1000 }, nil)
+	sync := newTestSync(t, t.TempDir()+"/schedule.json", cache, func() float64 { return 1000 }, nil)
 	if _, err := sync.Configure(true, DefaultCron); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
@@ -326,7 +326,7 @@ func TestRunReportsMonthlyCatalogMissingAsError(t *testing.T) {
 	catalog := NewMonthlyCatalog("", func(string) (string, error) {
 		return "Canonical HTML: " + Base + "\n", nil
 	}, func() float64 { return 1000 }, 3600)
-	sync := NewJavRankingSync(t.TempDir()+"/schedule.json", cache, func() float64 { return 1000 }, catalog)
+	sync := newTestSync(t, t.TempDir()+"/schedule.json", cache, func() float64 { return 1000 }, catalog)
 	if !sync.RefreshAll() {
 		t.Fatal("RefreshAll did not start")
 	}
