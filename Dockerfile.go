@@ -1,0 +1,133 @@
+# Go runtime preview image (item 189 · B7). Production keeps the Python image
+# built from ./Dockerfile; this file publishes ghcr.io/cruz0407/javsp-web-fnos
+# :go-preview-<shortsha> only. The Go binary is the web/orchestration process;
+# Python stays in the image as the scraper sidecar, the channel health probe
+# and the manual-browser session bridge (UC/selenium + Xvfb/x11vnc/noVNC).
+
+FROM node:22-bookworm-slim AS next-build
+WORKDIR /build/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+# Go stage: CGO_ENABLED=1 + libwebp-dev keeps the same libwebp encoder family
+# the Python image gets through Pillow 12.3.0 (go/internal/imaging golden).
+# golang:1.22-bookworm already carries gcc/pkg-config; libwebp-dev is the only
+# extra library the WebP cgo bridge links (webp_cgo.go: #cgo pkg-config: libwebp).
+FROM golang:1.22-bookworm AS go-build
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libwebp-dev pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /build/go
+COPY go/go.mod go/go.sum ./
+RUN go mod download
+COPY go/ ./
+RUN CGO_ENABLED=1 GOOS=linux GOARCH=amd64 \
+    go build -trimpath -buildvcs=false -ldflags='-s -w' -o /out/javsp-go . \
+    && pkg-config --modversion libwebp \
+    && ls -lh /out/javsp-go
+
+# Runtime base matches the Python image's apt layers; python:3.12-slim-bookworm
+# is the same Debian release python:3.12-slim currently resolves to, pinned so
+# the browser/VAAPI package set below stays byte-identical to ./Dockerfile.
+FROM python:3.12-slim-bookworm AS runtime
+
+WORKDIR /app
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
+    JAVSP_WEB_HOST=0.0.0.0 JAVSP_WEB_PORT=8090 JAVSP_WEB_DOCKER=1 \
+    JAVSP_WEB_TIMEZONE=Asia/Shanghai TZ=Asia/Shanghai \
+    JAVSP_WEB_DATA_DIR=/app/data JAVSP_VENDOR_DIR=/app/vendor/JavSP \
+    JAVSP_PYTHON=/usr/local/bin/python3 \
+    JAVSP_BROWSER_BRIDGE_PORT=8095 \
+    PYTHONPATH=/app
+
+# Same browser switch as ./Dockerfile: default 1 keeps Chromium/chromedriver/X11.
+ARG JAVSP_WEB_BROWSER=1
+
+COPY requirements.txt ./
+# Runtime libraries every target needs (copied semantics from ./Dockerfile):
+# docs/man-pages/serif-CJK/Adwaita cursors are dropped; copyright files and
+# the Flite voice libraries ffmpeg links directly stay.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates ffmpeg fonts-noto-cjk intel-media-va-driver libseccomp2 \
+        -o "Dpkg::Options::=--path-exclude=/usr/share/doc/*" \
+        -o "Dpkg::Options::=--path-include=/usr/share/doc/*/copyright" \
+        -o "Dpkg::Options::=--path-exclude=/usr/share/man/*" \
+        -o "Dpkg::Options::=--path-exclude=/usr/share/icons/Adwaita/cursors/*" \
+        -o "Dpkg::Options::=--path-exclude=/usr/share/fonts/opentype/noto/NotoSerifCJK-*.ttc" \
+    && ffmpeg -version >/dev/null && ffprobe -version >/dev/null \
+    && update-ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+# Browser and X stack for crawling and the manual-browser viewer (same layer as
+# ./Dockerfile): Chromium + chromedriver drive UC/selenium in the Python
+# bridge, Xvfb/x11vnc own the desktop, noVNC is served by Go from
+# /usr/share/novnc, and intel-media-va-driver enables VAAPI for FFmpeg.
+RUN if [ "$JAVSP_WEB_BROWSER" = "1" ]; then \
+        apt-get update \
+        && apt-get install -y --no-install-recommends chromium chromium-driver x11vnc xvfb \
+            -o "Dpkg::Options::=--path-exclude=/usr/share/doc/*" \
+            -o "Dpkg::Options::=--path-include=/usr/share/doc/*/copyright" \
+            -o "Dpkg::Options::=--path-exclude=/usr/share/man/*" \
+            -o "Dpkg::Options::=--path-exclude=/usr/share/icons/Adwaita/cursors/*" \
+            -o "Dpkg::Options::=--path-exclude=/usr/share/tcltk/*" \
+        && novnc_tmp="$(mktemp -d)" \
+        && (cd "$novnc_tmp" && apt-get download novnc && dpkg-deb -x novnc_*.deb .) \
+        && cp -a "$novnc_tmp/usr/share/novnc" /usr/share/novnc \
+        && cp -a "$novnc_tmp/usr/share/doc/novnc" /usr/share/doc/novnc \
+        && rm -rf "$novnc_tmp" \
+        && rm -f /usr/lib/chromium/libVkLayer_khronos_validation.so \
+        && rm -rf /var/lib/apt/lists/* ; \
+    else \
+        echo "JAVSP_WEB_BROWSER=0: building without Chromium, chromedriver, Xvfb and x11vnc" ; \
+    fi
+# Python sidecar dependencies: requirements.txt minus the web-only server stack
+# FastAPI/uvicorn serve in the Python image; the Go binary serves HTTP here, so
+# fastapi, uvicorn, pystray and their FastAPI-only satellites
+# (opentelemetry-api, python-multipart) are filtered out at build time. The
+# Python sidecar still gets Selenium/undetected-chromedriver, Pillow, lxml,
+# requests/cloudscraper, PyYAML, pydantic (also pulled by confz and
+# pydantic-extra-types) for the browser bridge, health probe and scraper.
+RUN grep -Ev '^(fastapi|uvicorn|pystray|opentelemetry-api|python-multipart)([<>=!~\[;]|$)' \
+        requirements.txt > /tmp/requirements-sidecar.txt \
+    && pip install --no-cache-dir --no-compile -r /tmp/requirements-sidecar.txt \
+    && rm -f /tmp/requirements-sidecar.txt \
+    && rm -rf /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/macos \
+              /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/windows \
+              /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/linux-arm64 \
+              /usr/local/lib/python3.12/site-packages/selenium/webdriver/common/linux-x86_64 \
+    && find /usr/local/lib/python3.12/site-packages -name '__pycache__' -type d -prune -exec rm -rf {} +
+
+# Use the same trust store for requests, cloudscraper and system HTTPS clients.
+ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+
+# Release identifiers belong to image metadata, not to dependency inputs.
+ARG JAVSP_WEB_RELEASE_LABEL=""
+ARG JAVSP_WEB_RELEASE_COMMIT=""
+ENV JAVSP_WEB_RELEASE_LABEL=${JAVSP_WEB_RELEASE_LABEL} JAVSP_WEB_RELEASE_COMMIT=${JAVSP_WEB_RELEASE_COMMIT}
+
+# Application layers, ordered by how often they change (same layout as the
+# Python image so data/ and vendor paths stay identical for NAS parity).
+COPY vendor/JavSP ./vendor/JavSP
+COPY javsp_web/web ./javsp_web/web
+COPY --from=next-build /build/javsp_web/web/assets/next ./javsp_web/web/assets/next
+COPY javsp_web/*.py ./javsp_web/
+COPY javsp_web/fnos_bridge ./javsp_web/fnos_bridge
+COPY javsp_web/skills ./javsp_web/skills
+COPY scripts ./scripts
+COPY VERSION README.md requirements.txt Dockerfile Dockerfile.go ./
+COPY docker-entrypoint-go.sh ./
+COPY --from=go-build /out/javsp-go /app/javsp-go
+RUN chmod 755 /app/docker-entrypoint-go.sh /app/javsp-go \
+    && mkdir -p /app/data
+
+EXPOSE 8090 8091
+VOLUME ["/app/data", "/video"]
+
+# Probe the Go listener and the browser bridge on loopback; both are required
+# for the preview image (manual verification is unavailable without the bridge).
+HEALTHCHECK --interval=30s --timeout=6s --start-period=60s --retries=3 \
+    CMD ["python3", "-c", "import json,os,sys,urllib.request; port=os.environ.get('JAVSP_WEB_PORT','8090'); bridge=os.environ.get('JAVSP_BROWSER_BRIDGE_PORT','8095'); ok=lambda u: json.loads(urllib.request.urlopen(u, timeout=2).read() or b'{}').get('status')=='ok'; sys.exit(0 if ok('http://127.0.0.1:'+port+'/health') and ok('http://127.0.0.1:'+bridge+'/health') else 1)"]
+
+CMD ["/app/docker-entrypoint-go.sh"]
