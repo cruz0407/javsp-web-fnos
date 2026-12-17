@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/launcher"
@@ -18,7 +19,8 @@ import (
 // userAgentMetadata and the ported STEALTH_JS installed before navigation.
 //
 // Headed only: the container Xvfb DISPLAY is inherited from the environment.
-// Linux process hardening (Setpgid/Pdeathsig/subreaper) is P3b-linux scope.
+// Linux process hardening (Setpgid/Pdeathsig/subreaper+wait4, group-kill
+// backstop on Close) lives in proc_linux.go (P3b-linux).
 type rodDriver struct{}
 
 // NewRodDriver returns the default rod-backed Driver.
@@ -30,6 +32,7 @@ type rodSession struct {
 	cancel     context.CancelFunc
 	profileDir string
 	args       []string
+	proc       browserProcess
 }
 
 // LaunchArgs exposes the sanitized command line for diagnostics/tests.
@@ -98,15 +101,21 @@ func (d *rodDriver) Launch(ctx context.Context, cfg LaunchConfig) (Session, erro
 	l := buildLauncher(cfg)
 	args := l.FormatArgs()
 
-	u, err := l.Launch()
+	proc, u, err := startBrowserProcess(l, cfg.Binary, 30*time.Second)
 	if err != nil {
 		_ = os.RemoveAll(cfg.ProfileDir)
 		return nil, fmt.Errorf("rod launch: %w", err)
+	}
+	killProc := func() {
+		proc.Kill()
+		proc.WaitExit(5 * time.Second)
+		proc.Release()
 	}
 	baseCtx, cancel := context.WithCancel(context.Background())
 	b := rod.New().ControlURL(u).Context(baseCtx).NoDefaultDevice()
 	if err := b.Connect(); err != nil {
 		cancel()
+		killProc()
 		_ = os.RemoveAll(cfg.ProfileDir)
 		return nil, fmt.Errorf("rod connect: %w", err)
 	}
@@ -114,10 +123,11 @@ func (d *rodDriver) Launch(ctx context.Context, cfg LaunchConfig) (Session, erro
 	if err != nil {
 		_ = b.Close()
 		cancel()
+		killProc()
 		_ = os.RemoveAll(cfg.ProfileDir)
 		return nil, fmt.Errorf("rod new page: %w", err)
 	}
-	sess := &rodSession{browser: b, page: page, cancel: cancel, profileDir: cfg.ProfileDir, args: args}
+	sess := &rodSession{browser: b, page: page, cancel: cancel, profileDir: cfg.ProfileDir, args: args, proc: proc}
 
 	ua, meta, err := sess.resolveUA(cfg)
 	if err != nil {
@@ -259,9 +269,10 @@ func (s *rodSession) Eval(ctx context.Context, expression string) (any, error) {
 	return obj.Value.Val(), nil
 }
 
-// Close releases the CDP session, lets Chromium exit (Browser.close) and
-// removes the temp profile. It deliberately does not force-kill the process
-// tree; the Linux reaper/pgid hardening lands with P3b-linux.
+// Close releases the CDP session, asks Chromium to exit (Browser.close),
+// waits a bounded window for the process tree and then kills the whole
+// process group as a backstop (Linux pgid; a hung CDP connection can never
+// keep the browser alive). The temp profile is removed afterwards.
 func (s *rodSession) Close() error {
 	var firstErr error
 	if s.page != nil {
@@ -275,6 +286,14 @@ func (s *rodSession) Close() error {
 			firstErr = err
 		}
 		s.browser = nil
+	}
+	if s.proc != nil {
+		if !s.proc.WaitExit(5 * time.Second) {
+			s.proc.Kill()
+			s.proc.WaitExit(5 * time.Second)
+		}
+		s.proc.Release()
+		s.proc = nil
 	}
 	if s.cancel != nil {
 		s.cancel()
