@@ -1,0 +1,4 @@
+JAVSP_PROGRESS {"stage":"crawler","name":"javsp.web.demo","status":"running","attempt":0,"total":2}
+JAVSP_PROGRESS {"stage":"crawler","name":"javsp.web.demo","status":"retrying","attempt":1,"total":1,"reason":"temporary network failure"}
+JAVSP_PROGRESS {"stage":"crawler","name":"javsp.web.demo","status":"failed","reason":"temporary network failure","health_status":"network_error"}
+JAVSP_PROGRESS {"stage":"concurrent","done":1,"total":1}

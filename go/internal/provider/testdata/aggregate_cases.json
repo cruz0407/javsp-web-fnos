@@ -1,0 +1,753 @@
+{
+  "generated_by": "record_python_aggregate.py",
+  "cases": [
+    {
+      "name": "field_priority_javdb_genre_cover_groups",
+      "dvdid": "BASE-001",
+      "cid": null,
+      "hard_sub": false,
+      "uncensored": false,
+      "config": {
+        "use_javdb_cover": "fallback",
+        "required_keys": [
+          "cover",
+          "title"
+        ]
+      },
+      "aliases": {},
+      "artwork": null,
+      "sources": [
+        {
+          "name": "javdbfix",
+          "info": {
+            "dvdid": "BASE-001",
+            "title": "JavDB Title",
+            "cover": "https://javdb.test/cover.jpg",
+            "genre": [
+              "JavDB Genre",
+              "Shared"
+            ],
+            "genre_id": [
+              "g1",
+              "g2"
+            ],
+            "preview_pics": [
+              "https://img.test/p1.jpg",
+              "https://img.test/now_printing.jpg"
+            ],
+            "actress": [
+              "Actor A"
+            ],
+            "score": "8.50"
+          }
+        },
+        {
+          "name": "javlibfix",
+          "info": {
+            "dvdid": "BASE-001",
+            "title": "JavLib Title",
+            "cover": "https://javlib.test/cover.jpg",
+            "big_cover": "https://javlib.test/big.jpg",
+            "genre": [
+              "JavLib Genre"
+            ],
+            "preview_pics": [
+              "https://img.test/p2.jpg",
+              "https://img.test/p1.jpg"
+            ],
+            "url": "https://javlib.test/BASE-001",
+            "uncensored": false
+          }
+        },
+        {
+          "name": "airavfix",
+          "info": {
+            "dvdid": "BASE-001",
+            "title": "Airav Title",
+            "cover": "https://airav.test/cover.jpg",
+            "preview_pics": [
+              "https://img.test/p3.jpg"
+            ],
+            "duration": "120",
+            "score": "7.00",
+            "uncensored": true,
+            "actress": [
+              "Actor B"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "dvdid": "BASE-001",
+        "cid": null,
+        "url": "https://javlib.test/BASE-001",
+        "plot": null,
+        "cover": "https://javlib.test/cover.jpg",
+        "big_cover": "https://javlib.test/big.jpg",
+        "genre": [
+          "JavDB Genre",
+          "Shared"
+        ],
+        "genre_id": [
+          "g1",
+          "g2"
+        ],
+        "genre_norm": null,
+        "score": "8.50",
+        "title": "JavDB Title",
+        "ori_title": null,
+        "magnet": null,
+        "serial": null,
+        "actress": [
+          "Actor A"
+        ],
+        "actress_pics": null,
+        "director": null,
+        "duration": "120",
+        "producer": null,
+        "publisher": null,
+        "uncensored": false,
+        "publish_date": null,
+        "preview_pics": [
+          "https://img.test/p1.jpg",
+          "https://img.test/p2.jpg",
+          "https://img.test/p3.jpg"
+        ],
+        "preview_pic_groups": [
+          {
+            "source": "javdbfix",
+            "urls": [
+              "https://img.test/p1.jpg"
+            ]
+          },
+          {
+            "source": "javlibfix",
+            "urls": [
+              "https://img.test/p2.jpg",
+              "https://img.test/p1.jpg"
+            ]
+          },
+          {
+            "source": "airavfix",
+            "urls": [
+              "https://img.test/p3.jpg"
+            ]
+          }
+        ],
+        "preview_video": null,
+        "covers": [
+          "https://javlib.test/cover.jpg",
+          "https://airav.test/cover.jpg",
+          "https://javdb.test/cover.jpg"
+        ],
+        "big_covers": [
+          "https://javlib.test/big.jpg"
+        ],
+        "field_sources": {
+          "genre": [
+            "javdbfix"
+          ],
+          "actress": [
+            "javdbfix"
+          ],
+          "cover": [
+            "javdbfix",
+            "javlibfix",
+            "airavfix"
+          ],
+          "genre_id": [
+            "javdbfix"
+          ],
+          "preview_pics": [
+            "javdbfix",
+            "javlibfix",
+            "airavfix"
+          ],
+          "score": [
+            "javdbfix"
+          ],
+          "title": [
+            "javdbfix"
+          ],
+          "big_cover": [
+            "javlibfix"
+          ],
+          "uncensored": [
+            "javlibfix"
+          ],
+          "url": [
+            "javlibfix"
+          ],
+          "duration": [
+            "airavfix"
+          ]
+        }
+      },
+      "error": null
+    },
+    {
+      "name": "use_javdb_cover_no_and_title_trailing_actor",
+      "dvdid": "BASE-002",
+      "cid": null,
+      "hard_sub": false,
+      "uncensored": false,
+      "config": {
+        "use_javdb_cover": "no",
+        "remove_trailing_actor_name": true,
+        "required_keys": [
+          "cover",
+          "title"
+        ]
+      },
+      "aliases": {},
+      "artwork": null,
+      "sources": [
+        {
+          "name": "javdbfix",
+          "info": {
+            "dvdid": "BASE-002",
+            "title": "Title A - Actor One",
+            "cover": "https://javdb.test/cover.jpg",
+            "actress": [
+              "Actor One"
+            ]
+          }
+        },
+        {
+          "name": "other",
+          "info": {
+            "dvdid": "BASE-002",
+            "title": "Other Title",
+            "cover": "https://other.test/cover.jpg",
+            "actress": [
+              "Actor One"
+            ],
+            "publisher": "Pub"
+          }
+        }
+      ],
+      "result": {
+        "dvdid": "BASE-002",
+        "cid": null,
+        "url": null,
+        "plot": null,
+        "cover": "https://other.test/cover.jpg",
+        "big_cover": null,
+        "genre": [],
+        "genre_id": null,
+        "genre_norm": null,
+        "score": null,
+        "title": "Title A",
+        "ori_title": null,
+        "magnet": null,
+        "serial": null,
+        "actress": [
+          "Actor One"
+        ],
+        "actress_pics": null,
+        "director": null,
+        "duration": null,
+        "producer": null,
+        "publisher": "Pub",
+        "uncensored": null,
+        "publish_date": null,
+        "preview_pics": [],
+        "preview_pic_groups": [],
+        "preview_video": null,
+        "covers": [
+          "https://other.test/cover.jpg"
+        ],
+        "big_covers": [],
+        "field_sources": {
+          "actress": [
+            "javdbfix"
+          ],
+          "cover": [
+            "javdbfix",
+            "other"
+          ],
+          "title": [
+            "javdbfix"
+          ],
+          "publisher": [
+            "other"
+          ]
+        }
+      },
+      "error": null
+    },
+    {
+      "name": "use_javdb_cover_yes_keeps_order",
+      "dvdid": "BASE-003",
+      "cid": null,
+      "hard_sub": false,
+      "uncensored": false,
+      "config": {
+        "use_javdb_cover": "yes",
+        "required_keys": []
+      },
+      "aliases": {},
+      "artwork": null,
+      "sources": [
+        {
+          "name": "javdbfix",
+          "info": {
+            "dvdid": "BASE-003",
+            "title": "T",
+            "cover": "https://javdb.test/cover.jpg"
+          }
+        },
+        {
+          "name": "other",
+          "info": {
+            "dvdid": "BASE-003",
+            "title": "T2",
+            "cover": "https://other.test/cover.jpg"
+          }
+        }
+      ],
+      "result": {
+        "dvdid": "BASE-003",
+        "cid": null,
+        "url": null,
+        "plot": null,
+        "cover": "https://javdb.test/cover.jpg",
+        "big_cover": null,
+        "genre": [],
+        "genre_id": null,
+        "genre_norm": null,
+        "score": null,
+        "title": "T",
+        "ori_title": null,
+        "magnet": null,
+        "serial": null,
+        "actress": null,
+        "actress_pics": null,
+        "director": null,
+        "duration": null,
+        "producer": null,
+        "publisher": null,
+        "uncensored": null,
+        "publish_date": null,
+        "preview_pics": [],
+        "preview_pic_groups": [],
+        "preview_video": null,
+        "covers": [
+          "https://javdb.test/cover.jpg",
+          "https://other.test/cover.jpg"
+        ],
+        "big_covers": [],
+        "field_sources": {
+          "cover": [
+            "javdbfix",
+            "other"
+          ],
+          "title": [
+            "javdbfix"
+          ]
+        }
+      },
+      "error": null
+    },
+    {
+      "name": "respect_site_avid_majority_and_uncensored_tristate",
+      "dvdid": null,
+      "cid": "abc001",
+      "hard_sub": false,
+      "uncensored": false,
+      "config": {
+        "respect_site_avid": true,
+        "required_keys": [
+          "cid",
+          "title"
+        ]
+      },
+      "aliases": {},
+      "artwork": null,
+      "sources": [
+        {
+          "name": "a",
+          "info": {
+            "cid": "abc001",
+            "title": "T1",
+            "uncensored": false,
+            "cover": "https://a.test/c.jpg"
+          }
+        },
+        {
+          "name": "b",
+          "info": {
+            "cid": "ABC-001",
+            "title": "T2",
+            "uncensored": null,
+            "cover": "https://b.test/c.jpg"
+          }
+        },
+        {
+          "name": "c",
+          "info": {
+            "cid": "ABC-001",
+            "title": "T3",
+            "uncensored": true
+          }
+        }
+      ],
+      "result": {
+        "dvdid": null,
+        "cid": "ABC-001",
+        "url": null,
+        "plot": null,
+        "cover": "https://a.test/c.jpg",
+        "big_cover": null,
+        "genre": [],
+        "genre_id": null,
+        "genre_norm": null,
+        "score": null,
+        "title": "T1",
+        "ori_title": null,
+        "magnet": null,
+        "serial": null,
+        "actress": null,
+        "actress_pics": null,
+        "director": null,
+        "duration": null,
+        "producer": null,
+        "publisher": null,
+        "uncensored": false,
+        "publish_date": null,
+        "preview_pics": [],
+        "preview_pic_groups": [],
+        "preview_video": null,
+        "covers": [
+          "https://a.test/c.jpg",
+          "https://b.test/c.jpg"
+        ],
+        "big_covers": [],
+        "field_sources": {
+          "cover": [
+            "a",
+            "b"
+          ],
+          "title": [
+            "a"
+          ],
+          "uncensored": [
+            "a"
+          ],
+          "cid": [
+            "b",
+            "c"
+          ]
+        }
+      },
+      "error": null
+    },
+    {
+      "name": "normalize_actress_and_hard_sub_uncensored_genres",
+      "dvdid": "BASE-005",
+      "cid": null,
+      "hard_sub": true,
+      "uncensored": true,
+      "config": {
+        "normalize_actress_name": true,
+        "required_keys": []
+      },
+      "aliases": {
+        "Fixed One": [
+          "Alias One"
+        ],
+        "Fixed Two": [
+          "Alias Two"
+        ]
+      },
+      "artwork": null,
+      "sources": [
+        {
+          "name": "a",
+          "info": {
+            "dvdid": "BASE-005",
+            "title": "T",
+            "cover": "https://a.test/c.jpg",
+            "genre": null,
+            "actress": [
+              "Alias One",
+              "Alias Two",
+              "Fixed One",
+              "Alias One"
+            ],
+            "actress_pics": {
+              "Alias One": "https://a.test/1.jpg",
+              "Fixed One": "https://a.test/2.jpg",
+              "Alias Two": "https://a.test/3.jpg"
+            }
+          }
+        }
+      ],
+      "result": {
+        "dvdid": "BASE-005",
+        "cid": null,
+        "url": null,
+        "plot": null,
+        "cover": "https://a.test/c.jpg",
+        "big_cover": null,
+        "genre": [
+          "内嵌字幕",
+          "无码流出/破解"
+        ],
+        "genre_id": null,
+        "genre_norm": null,
+        "score": null,
+        "title": "T",
+        "ori_title": null,
+        "magnet": null,
+        "serial": null,
+        "actress": [
+          "Fixed One",
+          "Fixed Two"
+        ],
+        "actress_pics": {
+          "Fixed One": "https://a.test/1.jpg",
+          "Fixed Two": "https://a.test/3.jpg"
+        },
+        "director": null,
+        "duration": null,
+        "producer": null,
+        "publisher": null,
+        "uncensored": null,
+        "publish_date": null,
+        "preview_pics": [],
+        "preview_pic_groups": [],
+        "preview_video": null,
+        "covers": [
+          "https://a.test/c.jpg"
+        ],
+        "big_covers": [],
+        "field_sources": {
+          "actress": [
+            "a"
+          ],
+          "actress_pics": [
+            "a"
+          ],
+          "cover": [
+            "a"
+          ],
+          "title": [
+            "a"
+          ]
+        }
+      },
+      "error": null
+    },
+    {
+      "name": "required_keys_missing_chinese_error",
+      "dvdid": "BASE-006",
+      "cid": null,
+      "hard_sub": false,
+      "uncensored": false,
+      "config": {
+        "required_keys": [
+          "cover",
+          "big_cover",
+          "title",
+          "plot"
+        ]
+      },
+      "aliases": {},
+      "artwork": null,
+      "sources": [
+        {
+          "name": "a",
+          "info": {
+            "dvdid": "BASE-006",
+            "title": "Only Title"
+          }
+        }
+      ],
+      "result": null,
+      "error": "资料汇总失败：所有数据源均未取得必需字段：封面、高清封面、剧情。请检查数据源及预设中的“抓取成功必需字段”"
+    },
+    {
+      "name": "artwork_fallback_for_required_cover_stills",
+      "dvdid": "BASE-007",
+      "cid": null,
+      "hard_sub": false,
+      "uncensored": false,
+      "config": {
+        "required_keys": [
+          "cover",
+          "big_cover",
+          "preview_pics"
+        ]
+      },
+      "aliases": {},
+      "artwork": {
+        "cover": [
+          "https://avmoo.test/cover.jpg"
+        ],
+        "stills": [
+          "https://avmoo.test/s1.jpg"
+        ]
+      },
+      "sources": [
+        {
+          "name": "a",
+          "info": {
+            "dvdid": "BASE-007",
+            "title": "T"
+          }
+        }
+      ],
+      "result": {
+        "dvdid": "BASE-007",
+        "cid": null,
+        "url": null,
+        "plot": null,
+        "cover": "https://avmoo.test/cover.jpg",
+        "big_cover": "https://avmoo.test/cover.jpg",
+        "genre": [],
+        "genre_id": null,
+        "genre_norm": null,
+        "score": null,
+        "title": "T",
+        "ori_title": null,
+        "magnet": null,
+        "serial": null,
+        "actress": null,
+        "actress_pics": null,
+        "director": null,
+        "duration": null,
+        "producer": null,
+        "publisher": null,
+        "uncensored": null,
+        "publish_date": null,
+        "preview_pics": [
+          "https://avmoo.test/s1.jpg"
+        ],
+        "preview_pic_groups": [],
+        "preview_video": null,
+        "covers": [],
+        "big_covers": [],
+        "field_sources": {
+          "title": [
+            "a"
+          ],
+          "cover": [
+            "AVMOO"
+          ],
+          "big_cover": [
+            "AVMOO"
+          ],
+          "preview_pics": [
+            "AVMOO"
+          ]
+        }
+      },
+      "error": null
+    },
+    {
+      "name": "preview_pics_candidate_normalization_and_groups",
+      "dvdid": "BASE-008",
+      "cid": null,
+      "hard_sub": false,
+      "uncensored": false,
+      "config": {
+        "required_keys": []
+      },
+      "aliases": {},
+      "artwork": null,
+      "sources": [
+        {
+          "name": "a",
+          "info": {
+            "dvdid": "BASE-008",
+            "title": "T",
+            "cover": "https://a.test/c.jpg",
+            "preview_pics": [
+              "//img.test/p?x=1",
+              "https://img.test/now-printing.jpg",
+              "http://pics.dmm.co.jp/a//b.jpg",
+              "https://img.test/p?x=1"
+            ]
+          }
+        },
+        {
+          "name": "b",
+          "info": {
+            "dvdid": "BASE-008",
+            "title": "T2",
+            "preview_pics": [
+              "https://img.test/p?x=1",
+              "https://img.test/q.jpg"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "dvdid": "BASE-008",
+        "cid": null,
+        "url": null,
+        "plot": null,
+        "cover": "https://a.test/c.jpg",
+        "big_cover": null,
+        "genre": [],
+        "genre_id": null,
+        "genre_norm": null,
+        "score": null,
+        "title": "T",
+        "ori_title": null,
+        "magnet": null,
+        "serial": null,
+        "actress": null,
+        "actress_pics": null,
+        "director": null,
+        "duration": null,
+        "producer": null,
+        "publisher": null,
+        "uncensored": null,
+        "publish_date": null,
+        "preview_pics": [
+          "//img.test/p?x=1",
+          "https://pics.dmm.co.jp/a/b.jpg",
+          "https://img.test/p?x=1",
+          "https://img.test/q.jpg"
+        ],
+        "preview_pic_groups": [
+          {
+            "source": "a",
+            "urls": [
+              "//img.test/p?x=1",
+              "https://pics.dmm.co.jp/a/b.jpg",
+              "https://img.test/p?x=1"
+            ]
+          },
+          {
+            "source": "b",
+            "urls": [
+              "https://img.test/p?x=1",
+              "https://img.test/q.jpg"
+            ]
+          }
+        ],
+        "preview_video": null,
+        "covers": [
+          "https://a.test/c.jpg"
+        ],
+        "big_covers": [],
+        "field_sources": {
+          "cover": [
+            "a"
+          ],
+          "preview_pics": [
+            "a",
+            "b"
+          ],
+          "title": [
+            "a"
+          ]
+        }
+      },
+      "error": null
+    }
+  ]
+}

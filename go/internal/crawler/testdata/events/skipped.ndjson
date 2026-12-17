@@ -1,0 +1,2 @@
+JAVSP_PROGRESS {"stage":"crawler","name":"javsp.web.demo","status":"skipped","reason":"渠道熔断或不可用，本次刮削已跳过"}
+JAVSP_PROGRESS {"stage":"concurrent","done":1,"total":1}

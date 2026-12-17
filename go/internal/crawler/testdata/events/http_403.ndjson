@@ -1,0 +1,3 @@
+JAVSP_PROGRESS {"stage":"crawler","name":"javsp.web.demo","status":"running","attempt":0,"total":3}
+JAVSP_PROGRESS {"stage":"crawler","name":"javsp.web.demo","status":"failed","reason":"站点拒绝访问（403），请检查代理出口及该域名的 CookieCloud 登录状态","health_status":"blocked"}
+JAVSP_PROGRESS {"stage":"concurrent","done":1,"total":1}

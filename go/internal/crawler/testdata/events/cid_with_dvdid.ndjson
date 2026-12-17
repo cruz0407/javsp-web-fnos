@@ -1,0 +1,6 @@
+JAVSP_PROGRESS {"stage":"crawler","name":"javsp.web.cid_site","status":"running","attempt":0,"total":1}
+JAVSP_PROGRESS {"stage":"crawler","name":"javsp.web.cid_site","status":"success","dvdid":"TEST-001","title":"示例标题","url":"https://example.test/TEST-001"}
+JAVSP_PROGRESS {"stage":"concurrent","done":1,"total":2}
+JAVSP_PROGRESS {"stage":"crawler","name":"javsp.web.fallback","status":"running","attempt":0,"total":1}
+JAVSP_PROGRESS {"stage":"crawler","name":"javsp.web.fallback","status":"success","dvdid":"TEST-001","title":"fallback success","url":null}
+JAVSP_PROGRESS {"stage":"concurrent","done":2,"total":2}

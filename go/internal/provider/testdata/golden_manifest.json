@@ -1,0 +1,744 @@
+{
+  "generated_by": "go/internal/provider/testdata/record_python_goldens.py",
+  "vendor_baseline": "vendor/JavSP current working tree",
+  "count": 81,
+  "ok": 37,
+  "results": [
+    {
+      "file": "012717_472 (airav).json",
+      "crawler": "airav",
+      "module": "airavfix",
+      "avid": "012717_472",
+      "ok": true,
+      "elapsed": 3.94
+    },
+    {
+      "file": "080719-976 (airav).json",
+      "crawler": "airav",
+      "module": "airavfix",
+      "avid": "080719-976",
+      "ok": true,
+      "elapsed": 3.63
+    },
+    {
+      "file": "082713-417 (airav).json",
+      "crawler": "airav",
+      "module": "airavfix",
+      "avid": "082713-417",
+      "ok": true,
+      "elapsed": 3.58
+    },
+    {
+      "file": "082713-417 (avsox).json",
+      "crawler": "avsox",
+      "module": "avsox",
+      "avid": "082713-417",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.avsox: 未找到影片: '082713-417'",
+      "elapsed": 3.31
+    },
+    {
+      "file": "082713-417 (javbus).json",
+      "crawler": "javbus",
+      "module": "jabusfix",
+      "avid": "082713-417",
+      "ok": true,
+      "elapsed": 1.7
+    },
+    {
+      "file": "082713-417 (javdb).json",
+      "crawler": "javdb",
+      "module": "javdb",
+      "avid": "082713-417",
+      "ok": false,
+      "error_kind": "ValueError",
+      "error": "爬虫 javdb 已退役",
+      "elapsed": 0.0
+    },
+    {
+      "file": "130614-KEIKO (avsox).json",
+      "crawler": "avsox",
+      "module": "avsox",
+      "avid": "130614-KEIKO",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.avsox: 未找到影片: '130614-KEIKO'",
+      "elapsed": 2.81
+    },
+    {
+      "file": "130614-KEIKO (javbus).json",
+      "crawler": "javbus",
+      "module": "jabusfix",
+      "avid": "130614-KEIKO",
+      "ok": true,
+      "elapsed": 0.49
+    },
+    {
+      "file": "130614-KEIKO (javdb).json",
+      "crawler": "javdb",
+      "module": "javdb",
+      "avid": "130614-KEIKO",
+      "ok": false,
+      "error_kind": "ValueError",
+      "error": "爬虫 javdb 已退役",
+      "elapsed": 0.0
+    },
+    {
+      "file": "145dmn000007 (fanza).json",
+      "crawler": "fanza",
+      "module": "fanza",
+      "avid": "145dmn000007",
+      "ok": true,
+      "elapsed": 3.4
+    },
+    {
+      "file": "145tb017 (fanza).json",
+      "crawler": "fanza",
+      "module": "fanza",
+      "avid": "145tb017",
+      "ok": true,
+      "elapsed": 3.48
+    },
+    {
+      "file": "1stars931r (fanza).json",
+      "crawler": "fanza",
+      "module": "fanza",
+      "avid": "1stars931r",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.fanza: 未找到影片: '1stars931r'",
+      "elapsed": 3.59
+    },
+    {
+      "file": "259LUXU-593 (avwiki).json",
+      "crawler": "avwiki",
+      "module": "avwiki",
+      "avid": "259LUXU-593",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.avwiki: 未找到影片: '259LUXU-593'",
+      "elapsed": 1.73
+    },
+    {
+      "file": "300MIUM-1001 (avwiki).json",
+      "crawler": "avwiki",
+      "module": "avwiki",
+      "avid": "300MIUM-1001",
+      "ok": true,
+      "elapsed": 1.41
+    },
+    {
+      "file": "62knbm009 (fanza).json",
+      "crawler": "fanza",
+      "module": "fanza",
+      "avid": "62knbm009",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.fanza: 未找到影片: '62knbm009'",
+      "elapsed": 3.84
+    },
+    {
+      "file": "ABC-000 (prestige).json",
+      "crawler": "prestige",
+      "module": "prestige",
+      "avid": "ABC-000",
+      "ok": false,
+      "error_kind": "SiteBlocked",
+      "error": "prestige不允许从当前IP所在地区访问，请尝试更换为日本地区代理",
+      "elapsed": 0.96
+    },
+    {
+      "file": "ABP-647 (airav).json",
+      "crawler": "airav",
+      "module": "airavfix",
+      "avid": "ABP-647",
+      "ok": true,
+      "elapsed": 2.75
+    },
+    {
+      "file": "ABP-647 (mgstage).json",
+      "crawler": "mgstage",
+      "module": "mgstage",
+      "avid": "ABP-647",
+      "ok": false,
+      "error_kind": "SiteBlocked",
+      "error": "mgstage不允许从当前IP所在地区访问，请尝试更换为日本地区代理",
+      "elapsed": 1.02
+    },
+    {
+      "file": "ABP-647 (prestige).json",
+      "crawler": "prestige",
+      "module": "prestige",
+      "avid": "ABP-647",
+      "ok": false,
+      "error_kind": "SiteBlocked",
+      "error": "prestige不允许从当前IP所在地区访问，请尝试更换为日本地区代理",
+      "elapsed": 0.95
+    },
+    {
+      "file": "AGEMIX-175 (javbus).json",
+      "crawler": "javbus",
+      "module": "jabusfix",
+      "avid": "AGEMIX-175",
+      "ok": true,
+      "elapsed": 0.46
+    },
+    {
+      "file": "AGEMIX-175 (javdb).json",
+      "crawler": "javdb",
+      "module": "javdb",
+      "avid": "AGEMIX-175",
+      "ok": false,
+      "error_kind": "ValueError",
+      "error": "爬虫 javdb 已退役",
+      "elapsed": 0.0
+    },
+    {
+      "file": "AGEMIX-175 (javlib).json",
+      "crawler": "javlib",
+      "module": "javlib",
+      "avid": "AGEMIX-175",
+      "ok": false,
+      "error_kind": "WebsiteError",
+      "error": "JavLibrary: 页面缺少搜索结果和影片区域",
+      "elapsed": 4.5
+    },
+    {
+      "file": "AbW-001 (javlib).json",
+      "crawler": "javlib",
+      "module": "javlib",
+      "avid": "AbW-001",
+      "ok": false,
+      "error_kind": "WebsiteError",
+      "error": "JavLibrary: 页面缺少搜索结果和影片区域",
+      "elapsed": 4.65
+    },
+    {
+      "file": "CND-037 (airav).json",
+      "crawler": "airav",
+      "module": "airavfix",
+      "avid": "CND-037",
+      "ok": true,
+      "elapsed": 3.14
+    },
+    {
+      "file": "CSCT-011 (arzon).json",
+      "crawler": "arzon",
+      "module": "arzon",
+      "avid": "CSCT-011",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.arzon: 未找到影片: 'CSCT-011'",
+      "elapsed": 2.16
+    },
+    {
+      "file": "DCV-137 (jav321).json",
+      "crawler": "jav321",
+      "module": "jav321fix",
+      "avid": "DCV-137",
+      "ok": true,
+      "elapsed": 1.35
+    },
+    {
+      "file": "FC2-10000 (fc2).json",
+      "crawler": "fc2",
+      "module": "fc2",
+      "avid": "FC2-10000",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.fc2: 未找到影片: 'FC2-10000'",
+      "elapsed": 1.24
+    },
+    {
+      "file": "FC2-10000 (javdb).json",
+      "crawler": "javdb",
+      "module": "javdb",
+      "avid": "FC2-10000",
+      "ok": false,
+      "error_kind": "ValueError",
+      "error": "爬虫 javdb 已退役",
+      "elapsed": 0.0
+    },
+    {
+      "file": "FC2-10000 (javmenu).json",
+      "crawler": "javmenu",
+      "module": "javmenu",
+      "avid": "FC2-10000",
+      "ok": false,
+      "error_kind": "WebsiteError",
+      "error": "javmenu: 页面缺少影片信息区域，可能是页面结构变化或返回了异常页",
+      "elapsed": 1.22
+    },
+    {
+      "file": "FC2-1899973 (javmenu).json",
+      "crawler": "javmenu",
+      "module": "javmenu",
+      "avid": "FC2-1899973",
+      "ok": true,
+      "elapsed": 1.42
+    },
+    {
+      "file": "FC2-238629 (avsox).json",
+      "crawler": "avsox",
+      "module": "avsox",
+      "avid": "FC2-238629",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.avsox: 未找到影片: 'FC2-238629'",
+      "elapsed": 3.84
+    },
+    {
+      "file": "FC2-2735981 (javdb).json",
+      "crawler": "javdb",
+      "module": "javdb",
+      "avid": "FC2-2735981",
+      "ok": false,
+      "error_kind": "ValueError",
+      "error": "爬虫 javdb 已退役",
+      "elapsed": 0.0
+    },
+    {
+      "file": "FC2-2764073 (javmenu).json",
+      "crawler": "javmenu",
+      "module": "javmenu",
+      "avid": "FC2-2764073",
+      "ok": true,
+      "elapsed": 1.31
+    },
+    {
+      "file": "FC2-3189680 (javdb).json",
+      "crawler": "javdb",
+      "module": "javdb",
+      "avid": "FC2-3189680",
+      "ok": false,
+      "error_kind": "ValueError",
+      "error": "爬虫 javdb 已退役",
+      "elapsed": 0.0
+    },
+    {
+      "file": "FC2-718323 (avsox).json",
+      "crawler": "avsox",
+      "module": "avsox",
+      "avid": "FC2-718323",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.avsox: 未找到影片: 'FC2-718323'",
+      "elapsed": 4.18
+    },
+    {
+      "file": "FC2-718323 (fc2).json",
+      "crawler": "fc2",
+      "module": "fc2",
+      "avid": "FC2-718323",
+      "ok": true,
+      "elapsed": 3.82
+    },
+    {
+      "file": "FC2-718323 (javmenu).json",
+      "crawler": "javmenu",
+      "module": "javmenu",
+      "avid": "FC2-718323",
+      "ok": true,
+      "elapsed": 1.22
+    },
+    {
+      "file": "FC2-985469 (avsox).json",
+      "crawler": "avsox",
+      "module": "avsox",
+      "avid": "FC2-985469",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.avsox: 未找到影片: 'FC2-985469'",
+      "elapsed": 3.28
+    },
+    {
+      "file": "FC2-985469 (javdb).json",
+      "crawler": "javdb",
+      "module": "javdb",
+      "avid": "FC2-985469",
+      "ok": false,
+      "error_kind": "ValueError",
+      "error": "爬虫 javdb 已退役",
+      "elapsed": 0.0
+    },
+    {
+      "file": "GANA-2156 (javbus).json",
+      "crawler": "javbus",
+      "module": "jabusfix",
+      "avid": "GANA-2156",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.jabusfix: 未找到影片: 'GANA-2156'",
+      "elapsed": 0.89
+    },
+    {
+      "file": "GETCHU-4016932 (dl_getchu).json",
+      "crawler": "dl_getchu",
+      "module": "dl_getchu",
+      "avid": "GETCHU-4016932",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.dl_getchu: 未找到影片: 'GETCHU-4016932'",
+      "elapsed": 1.45
+    },
+    {
+      "file": "GETCHU-4041026 (dl_getchu).json",
+      "crawler": "dl_getchu",
+      "module": "dl_getchu",
+      "avid": "GETCHU-4041026",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.dl_getchu: 未找到影片: 'GETCHU-4041026'",
+      "elapsed": 1.33
+    },
+    {
+      "file": "GETCHU-4049233 (dl_getchu).json",
+      "crawler": "dl_getchu",
+      "module": "dl_getchu",
+      "avid": "GETCHU-4049233",
+      "ok": true,
+      "elapsed": 1.39
+    },
+    {
+      "file": "GETCHU-4052694 (dl_getchu).json",
+      "crawler": "dl_getchu",
+      "module": "dl_getchu",
+      "avid": "GETCHU-4052694",
+      "ok": true,
+      "elapsed": 1.5
+    },
+    {
+      "file": "GYUTTO-242158  (gyutto).json",
+      "crawler": "gyutto",
+      "module": "gyutto",
+      "avid": "GYUTTO-242158 ",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.gyutto: 未找到影片: 'GYUTTO-242158 '",
+      "elapsed": 0.29
+    },
+    {
+      "file": "GYUTTO-266923 (gyutto).json",
+      "crawler": "gyutto",
+      "module": "gyutto",
+      "avid": "GYUTTO-266923",
+      "ok": true,
+      "elapsed": 1.03
+    },
+    {
+      "file": "ION-020 (javdb).json",
+      "crawler": "javdb",
+      "module": "javdb",
+      "avid": "ION-020",
+      "ok": false,
+      "error_kind": "ValueError",
+      "error": "爬虫 javdb 已退役",
+      "elapsed": 0.0
+    },
+    {
+      "file": "IPX-177 (airav).json",
+      "crawler": "airav",
+      "module": "airavfix",
+      "avid": "IPX-177",
+      "ok": true,
+      "elapsed": 2.47
+    },
+    {
+      "file": "IPX-177 (jav321).json",
+      "crawler": "jav321",
+      "module": "jav321fix",
+      "avid": "IPX-177",
+      "ok": true,
+      "elapsed": 1.32
+    },
+    {
+      "file": "IPX-177 (javbus).json",
+      "crawler": "javbus",
+      "module": "jabusfix",
+      "avid": "IPX-177",
+      "ok": true,
+      "elapsed": 0.47
+    },
+    {
+      "file": "IPX-177 (javdb).json",
+      "crawler": "javdb",
+      "module": "javdb",
+      "avid": "IPX-177",
+      "ok": false,
+      "error_kind": "ValueError",
+      "error": "爬虫 javdb 已退役",
+      "elapsed": 0.0
+    },
+    {
+      "file": "IPX-177 (javlib).json",
+      "crawler": "javlib",
+      "module": "javlib",
+      "avid": "IPX-177",
+      "ok": false,
+      "error_kind": "WebsiteError",
+      "error": "JavLibrary: 页面缺少搜索结果和影片区域",
+      "elapsed": 0.35
+    },
+    {
+      "file": "IPX-177 (javmenu).json",
+      "crawler": "javmenu",
+      "module": "javmenu",
+      "avid": "IPX-177",
+      "ok": true,
+      "elapsed": 1.7
+    },
+    {
+      "file": "IPZ-037 (javbus).json",
+      "crawler": "javbus",
+      "module": "jabusfix",
+      "avid": "IPZ-037",
+      "ok": true,
+      "elapsed": 0.45
+    },
+    {
+      "file": "KIDM-1137B (arzon_iv).json",
+      "crawler": "arzon_iv",
+      "module": "arzon_iv",
+      "avid": "KIDM-1137B",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.arzon_iv: 未找到影片: 'KIDM-1137B'",
+      "elapsed": 2.11
+    },
+    {
+      "file": "KING-048 (javbus).json",
+      "crawler": "javbus",
+      "module": "jabusfix",
+      "avid": "KING-048",
+      "ok": true,
+      "elapsed": 1.35
+    },
+    {
+      "file": "MTF-020 (javbus).json",
+      "crawler": "javbus",
+      "module": "jabusfix",
+      "avid": "MTF-020",
+      "ok": true,
+      "elapsed": 0.49
+    },
+    {
+      "file": "NANP-030 (javbus).json",
+      "crawler": "javbus",
+      "module": "jabusfix",
+      "avid": "NANP-030",
+      "ok": true,
+      "elapsed": 0.45
+    },
+    {
+      "file": "OPCYN-174 (jav321).json",
+      "crawler": "jav321",
+      "module": "jav321fix",
+      "avid": "OPCYN-174",
+      "ok": true,
+      "elapsed": 1.19
+    },
+    {
+      "file": "RED-096 (airav).json",
+      "crawler": "airav",
+      "module": "airavfix",
+      "avid": "RED-096",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.airavfix: 未找到影片: 'RED-096'",
+      "elapsed": 4.95
+    },
+    {
+      "file": "SCUTE-1177 (jav321).json",
+      "crawler": "jav321",
+      "module": "jav321fix",
+      "avid": "SCUTE-1177",
+      "ok": true,
+      "elapsed": 1.41
+    },
+    {
+      "file": "SHMO-031  (arzon_iv).json",
+      "crawler": "arzon_iv",
+      "module": "arzon_iv",
+      "avid": "SHMO-031 ",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.arzon_iv: 未找到影片: 'SHMO-031 '",
+      "elapsed": 2.16
+    },
+    {
+      "file": "SIRO-4718 (mgstage).json",
+      "crawler": "mgstage",
+      "module": "mgstage",
+      "avid": "SIRO-4718",
+      "ok": false,
+      "error_kind": "SiteBlocked",
+      "error": "mgstage不允许从当前IP所在地区访问，请尝试更换为日本地区代理",
+      "elapsed": 0.99
+    },
+    {
+      "file": "SKY-247 (jav321).json",
+      "crawler": "jav321",
+      "module": "jav321fix",
+      "avid": "SKY-247",
+      "ok": true,
+      "elapsed": 1.24
+    },
+    {
+      "file": "SKYHD-012 (airav).json",
+      "crawler": "airav",
+      "module": "airavfix",
+      "avid": "SKYHD-012",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.airavfix: 未找到影片: 'SKYHD-012'",
+      "elapsed": 1.78
+    },
+    {
+      "file": "SONE-273  (arzon).json",
+      "crawler": "arzon",
+      "module": "arzon",
+      "avid": "SONE-273 ",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.arzon: 未找到影片: 'SONE-273 '",
+      "elapsed": 2.07
+    },
+    {
+      "file": "SQTE-148 (airav).json",
+      "crawler": "airav",
+      "module": "airavfix",
+      "avid": "SQTE-148",
+      "ok": true,
+      "elapsed": 2.85
+    },
+    {
+      "file": "SQTE-148 (javbus).json",
+      "crawler": "javbus",
+      "module": "jabusfix",
+      "avid": "SQTE-148",
+      "ok": true,
+      "elapsed": 0.45
+    },
+    {
+      "file": "SSIS-698 (avwiki).json",
+      "crawler": "avwiki",
+      "module": "avwiki",
+      "avid": "SSIS-698",
+      "ok": true,
+      "elapsed": 1.57
+    },
+    {
+      "file": "SSNI-589 (javlib).json",
+      "crawler": "javlib",
+      "module": "javlib",
+      "avid": "SSNI-589",
+      "ok": false,
+      "error_kind": "WebsiteError",
+      "error": "JavLibrary: 页面缺少搜索结果和影片区域",
+      "elapsed": 0.35
+    },
+    {
+      "file": "STAR-299 (airav).json",
+      "crawler": "airav",
+      "module": "airavfix",
+      "avid": "STAR-299",
+      "ok": true,
+      "elapsed": 3.14
+    },
+    {
+      "file": "STAR-676 (javbus).json",
+      "crawler": "javbus",
+      "module": "jabusfix",
+      "avid": "STAR-676",
+      "ok": true,
+      "elapsed": 0.45
+    },
+    {
+      "file": "STARS-213 (javlib).json",
+      "crawler": "javlib",
+      "module": "javlib",
+      "avid": "STARS-213",
+      "ok": false,
+      "error_kind": "WebsiteError",
+      "error": "JavLibrary: 页面缺少搜索结果和影片区域",
+      "elapsed": 0.34
+    },
+    {
+      "file": "STARS-256 (javdb).json",
+      "crawler": "javdb",
+      "module": "javdb",
+      "avid": "STARS-256",
+      "ok": false,
+      "error_kind": "ValueError",
+      "error": "爬虫 javdb 已退役",
+      "elapsed": 0.0
+    },
+    {
+      "file": "d_aisoft3356 (fanza).json",
+      "crawler": "fanza",
+      "module": "fanza",
+      "avid": "d_aisoft3356",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.fanza: 未找到影片: 'd_aisoft3356'",
+      "elapsed": 3.69
+    },
+    {
+      "file": "hjmo00214 (fanza).json",
+      "crawler": "fanza",
+      "module": "fanza",
+      "avid": "hjmo00214",
+      "ok": true,
+      "elapsed": 3.27
+    },
+    {
+      "file": "ipx-001 (javlib).json",
+      "crawler": "javlib",
+      "module": "javlib",
+      "avid": "ipx-001",
+      "ok": false,
+      "error_kind": "WebsiteError",
+      "error": "JavLibrary: 页面缺少搜索结果和影片区域",
+      "elapsed": 0.36
+    },
+    {
+      "file": "midv-001 (javdb).json",
+      "crawler": "javdb",
+      "module": "javdb",
+      "avid": "midv-001",
+      "ok": false,
+      "error_kind": "ValueError",
+      "error": "爬虫 javdb 已退役",
+      "elapsed": 0.0
+    },
+    {
+      "file": "midv-001 (javlib).json",
+      "crawler": "javlib",
+      "module": "javlib",
+      "avid": "midv-001",
+      "ok": false,
+      "error_kind": "WebsiteError",
+      "error": "JavLibrary: 页面缺少搜索结果和影片区域",
+      "elapsed": 0.38
+    },
+    {
+      "file": "parathd03639 (fanza).json",
+      "crawler": "fanza",
+      "module": "fanza",
+      "avid": "parathd03639",
+      "ok": true,
+      "elapsed": 4.42
+    },
+    {
+      "file": "sqte00300 (fanza).json",
+      "crawler": "fanza",
+      "module": "fanza",
+      "avid": "sqte00300",
+      "ok": false,
+      "error_kind": "MovieNotFoundError",
+      "error": "javsp.web.fanza: 未找到影片: 'sqte00300'",
+      "elapsed": 3.95
+    }
+  ]
+}
