@@ -49,20 +49,49 @@ func TestPlaceholderDetectsDMMReference(t *testing.T) {
 	if !isPlaceholder(path) {
 		t.Fatalf("the DMM reference artwork must be detected as a placeholder")
 	}
-	// The fast 16x16 path and the pinned generic kernel must agree.
-	img, err := imaging.DecodeFile(path)
+}
+
+// TestPlaceholderDetectsRealDMMArtwork is the 189·P13 regression: the real
+// 90x122 DMM NOW PRINTING JPEG a media library stores in extrafanart must be a
+// placeholder. Go's earlier transcriptions (a one-byte shift in dmmReference,
+// and a CatmullRom/TryScaleExact 16x16 sample in 189·P12) pushed the sample
+// MAE to ~4.9, above the 2.5 gate, so the placeholder stayed in the fanart
+// list and shifted every index against Python.
+func TestPlaceholderDetectsRealDMMArtwork(t *testing.T) {
+	content, err := os.ReadFile("testdata/dmm_placeholder.jpg")
 	if err != nil {
 		t.Fatal(err)
 	}
-	fast := imaging.TryScaleExact(img, 16, 16)
-	if fast == nil {
-		t.Fatal("opaque JPEG must take the fast scale path")
+	img, err := imaging.DecodeBytes(content)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !grayMatchesDMM(imaging.GrayPixels(fast)) {
-		t.Errorf("fast 16x16 sample lost the DMM match")
+	sample := imaging.PillowLanczosGray16(img)
+	if len(sample) != len(dmmReference) {
+		t.Fatalf("sample length %d", len(sample))
 	}
-	if !grayMatchesDMM(imaging.GrayPixels(imaging.Resize(img, 16, 16))) {
-		t.Errorf("generic 16x16 sample lost the DMM match")
+	total := 0
+	for i := range sample {
+		diff := int(sample[i]) - int(dmmReference[i])
+		if diff < 0 {
+			diff = -diff
+		}
+		total += diff
+	}
+	mae := float64(total) / float64(len(sample))
+	if mae > 1.0 {
+		t.Fatalf("real DMM artwork sample MAE %.3f exceeds 1.0 (Pillow yields 0.0)", mae)
+	}
+	if !placeholderFromImage(img) {
+		t.Fatal("the real DMM NOW PRINTING artwork must be a placeholder")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "now-printing.jpg")
+	if err := os.WriteFile(path, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !isPlaceholder(path) {
+		t.Fatal("isPlaceholder must reject the real DMM artwork")
 	}
 }
 
@@ -196,7 +225,7 @@ func TestWarmStillsConcurrent(t *testing.T) {
 // TestFastScaleDecisionParity guards the resampler switch: placeholder and
 // dedup decisions must not flip between the fast fixed-point path and the
 // pinned generic kernel on representative content.
-func TestFastScaleDecisionParity(t *testing.T) {
+func TestPlaceholderDecisionMatchesPillowLanczos(t *testing.T) {
 	dir := t.TempDir()
 	solid := solidNRGBA(240, 135, color.NRGBA{R: 90, G: 140, B: 200, A: 255})
 	gradient := image.NewNRGBA(image.Rect(0, 0, 240, 135))
@@ -222,17 +251,15 @@ func TestFastScaleDecisionParity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		fast := imaging.TryScaleExact(img, 16, 16)
-		if fast == nil {
-			t.Fatalf("%s: expected fast path", tc.name)
+		if got := placeholderFromImage(img); got != tc.want {
+			t.Errorf("%s: placeholder=%v want=%v", tc.name, got, tc.want)
 		}
-		fastVerdict := grayMatchesDMM(imaging.GrayPixels(fast))
-		genericVerdict := grayMatchesDMM(imaging.GrayPixels(imaging.Resize(img, 16, 16)))
-		if fastVerdict != genericVerdict || fastVerdict != tc.want {
-			t.Errorf("%s: fast=%v generic=%v want=%v", tc.name, fastVerdict, genericVerdict, tc.want)
+		if got := isPlaceholder(path); got != tc.want {
+			t.Errorf("%s: isPlaceholder=%v want=%v", tc.name, got, tc.want)
 		}
 	}
-	// Dedup: a re-encode of the same content stays a duplicate on both paths.
+	// Dedup: a re-encode of the same content stays a duplicate under the
+	// Pillow LANCZOS thumbnail signature.
 	a := filepath.Join(dir, "q92.jpg")
 	b := filepath.Join(dir, "q80.jpg")
 	writeImageFile(t, a, gradient, 92)
@@ -242,6 +269,6 @@ func TestFastScaleDecisionParity(t *testing.T) {
 		t.Fatalf("first add: %v %v", distinct, err)
 	}
 	if distinct, err := seen.Add(b); err != nil || distinct {
-		t.Errorf("re-encode must dedup on the fast thumbnail path: %v %v", distinct, err)
+		t.Errorf("re-encode must dedup on the thumbnail signature: %v %v", distinct, err)
 	}
 }

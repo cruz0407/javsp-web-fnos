@@ -679,6 +679,9 @@ class Harness:
         self.go_data_dirs = [self.go_data]
         self.py_data_dirs = [self.py_data]
         self.baseline = {}
+        # Per-gate environment overrides merged on top of the base env for
+        # both stacks (e.g. detail_gate's NAS-shaped JAVSP_FNOS_TRIM_* paths).
+        self.extra_env = {}
 
     # -- normalize per side ------------------------------------------------
     def normalize_http_text(self, side: str, text: str, extra=None) -> str:
@@ -712,6 +715,7 @@ class Harness:
                 "JAVSP_WEB_DOCKER": "0",
                 "PYTHONUTF8": "1",
             })
+            values.update(self.extra_env)
             return values
 
         version = (self.repo / "VERSION").read_text(encoding="utf-8").strip()
