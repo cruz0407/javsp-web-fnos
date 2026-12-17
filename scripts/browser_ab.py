@@ -197,7 +197,7 @@ def residue_check(kill=True):
             'leftover_killed': killed}
 
 
-def run_arm_a(site, url, timeout, rnd):
+def run_arm_a(site, url, timeout, rnd, html_dir=''):
     """Production Python BrowserManager (UC + stealth), in-process."""
     from javsp_web import browser_manager as bm
     manager = bm.BrowserManager(desktop_lock=threading.Lock())
@@ -223,6 +223,12 @@ def run_arm_a(site, url, timeout, rnd):
                     ok, counts = verify(site, html)
                     res['counts'] = counts
                     res['passed'] = ok and not res['challenge']
+                    res['html_len'] = len(html)
+                    res['html_head'] = html[:400]
+                    res['html_tail'] = html[-400:] if len(html) > 400 else ''
+                    if not res['passed'] and html_dir:
+                        Path(html_dir).mkdir(parents=True, exist_ok=True)
+                        Path(html_dir, f'{site}-python.html').write_text(html, encoding='utf-8')
                 break
             time.sleep(.25)
         else:
@@ -243,9 +249,10 @@ def run_arm_a(site, url, timeout, rnd):
     return res
 
 
-def run_arm_b(abrun, site, url, timeout, binary, control, profile_root):
+def run_arm_b(abrun, site, url, timeout, binary, control, profile_root, html_dir=''):
     cmd = [abrun, '-url', url, '-site', site, '-timeout', str(timeout),
-           '-binary', binary, '-control', control, '-profile-root', str(profile_root)]
+           '-binary', binary, '-control', control, '-profile-root', str(profile_root),
+           '-html-dir', html_dir]
     res = {'arm': 'go', 'site': site, 'url': url, 'state': 'error', 'passed': False}
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 220, check=False)
@@ -307,6 +314,8 @@ def main():
     parser.add_argument('--control', default=os.environ.get(
         'JAVSP_XDESKTOP_CONTROL', os.path.join(tempfile.gettempdir(), 'javsp-xdesktop.sock')))
     parser.add_argument('--out', default='ab-results.json')
+    parser.add_argument('--html-dir', default=os.path.join(tempfile.gettempdir(), 'ab-html'),
+                        help='dump full HTML of failed-verification rounds here')
     parser.add_argument('--arms', default='python,go')
     args = parser.parse_args()
 
@@ -347,10 +356,10 @@ def main():
                 profile_root = Path(tempfile.gettempdir()) / f'javsp-ab-{arm}-{site}-{rnd}-{os.getpid()}'
                 profile_root.mkdir(parents=True, exist_ok=True)
                 if arm == 'python':
-                    res = run_arm_a(site, url, args.timeout, rnd)
+                    res = run_arm_a(site, url, args.timeout, rnd, args.html_dir)
                 else:
                     res = run_arm_b(args.abrun, site, url, args.timeout, args.binary,
-                                    args.control, profile_root)
+                                    args.control, profile_root, args.html_dir)
                 res.update(sampler.finish())
                 res.update(residue_check())
                 res['round'] = rnd

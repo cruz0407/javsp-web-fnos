@@ -16,6 +16,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -36,6 +37,9 @@ type roundResult struct {
 	Title           string         `json:"title"`
 	Challenge       bool           `json:"challenge"`
 	Counts          map[string]int `json:"counts"`
+	HTMLLen         int            `json:"html_len,omitempty"`
+	HTMLHead        string         `json:"html_head,omitempty"`
+	HTMLTail        string         `json:"html_tail,omitempty"`
 	CfRayChallenge  string         `json:"cf_ray_challenge,omitempty"`
 	PeakRSSMB       float64        `json:"peak_rss_mb"`
 	PeakProcs       int            `json:"peak_procs"`
@@ -102,6 +106,7 @@ func main() {
 	binary := flag.String("binary", "", "Chromium/Chrome binary")
 	control := flag.String("control", "", "xdesktop control socket (empty = env/default)")
 	profileRoot := flag.String("profile-root", "", "fresh profile root for this round")
+	htmlDir := flag.String("html-dir", "", "dump full HTML of failed-verification rounds here")
 	flag.Parse()
 	if *url == "" {
 		fmt.Fprintln(os.Stderr, "abrun: -url required")
@@ -178,6 +183,17 @@ func main() {
 			var ok bool
 			ok, res.Counts = verify(*site, html)
 			res.Passed = ok && !res.Challenge
+			res.HTMLLen = len(html)
+			if len(html) > 400 {
+				res.HTMLHead = html[:400]
+				res.HTMLTail = html[len(html)-400:]
+			} else {
+				res.HTMLHead = html
+			}
+			if !res.Passed && *htmlDir != "" {
+				_ = os.MkdirAll(*htmlDir, 0o755)
+				_ = os.WriteFile(filepath.Join(*htmlDir, *site+"-go.html"), []byte(html), 0o644)
+			}
 			if mm := cRayRE.FindStringSubmatch(html); len(mm) >= 2 {
 				res.CfRayChallenge = mm[1]
 			}

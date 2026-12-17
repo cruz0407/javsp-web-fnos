@@ -185,6 +185,7 @@ jobs:
         run: >-
           python scripts/browser_ab.py --rounds 3 --timeout 120
           --gap 5 --abrun /tmp/abrun --out /tmp/ab-results.json
+          --html-dir /tmp/ab-html
       - name: Residue + supervisor log
         if: always()
         run: |
@@ -202,4 +203,5 @@ jobs:
           path: |
             /tmp/ab-results.json
             /tmp/supervisor.log
+            /tmp/ab-html/
           if-no-files-found: warn

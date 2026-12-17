@@ -318,8 +318,12 @@ class VncProxyDesktopTests(unittest.TestCase):
             asyncio.run(self.vnc_proxy.forward_vnc(self.fake_websocket(), lambda: True))
         listener.close()
         # forward_vnc's finally closes the viewer WebSocket gracefully (1000)
-        # since 9aaedc04 (single-viewer desktop); the event is expected.
-        self.assertEqual(self.events, ['vnc-start', 'rfb', 'accept', 'close:1000'])
+        # since 9aaedc04 (single-viewer desktop). 'rfb' (server thread) and
+        # 'accept' (client coroutine) race across threads: assert the ordered
+        # ends and the unordered middle.
+        self.assertEqual(self.events[0], 'vnc-start')
+        self.assertEqual(self.events[-1], 'close:1000')
+        self.assertEqual(sorted(self.events[1:-1]), ['accept', 'rfb'])
 
     def test_missing_owner_is_not_an_error_for_an_existing_vnc_server(self):
         with patch.dict(os.environ, {'JAVSP_XDESKTOP_CONTROL': str(self.tmp / 'absent.sock')}):
