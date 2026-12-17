@@ -370,6 +370,29 @@ func TestStatCacheIncrementalInvalidation(t *testing.T) {
 		}
 	}
 
+	// A file replaced (delete + recreate with the same name) moves the
+	// directory signature but must not drop the film: the entry is still there.
+	if err := os.Remove(filepath.Join(dirA, "A-0003.mp4")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dirA, "A-0003.mp4"), []byte("xy"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src.mu.Lock()
+	src.deleted = nil
+	src.mu.Unlock()
+	src.resetProbes()
+	_, payload = srv.lib.OverviewPageJSON(24, 0, src.libs, OverviewOptions{})
+	if total, _ := toFloat(mustGet(mustParse(t, payload), "total")); total != 5 {
+		t.Fatalf("total after in-place replacement = %v, want 5", total)
+	}
+	src.mu.Lock()
+	replaced := append([]string{}, src.deleted...)
+	src.mu.Unlock()
+	if len(replaced) != 0 {
+		t.Fatalf("replaced file was treated as a deletion: %v", replaced)
+	}
+
 	// A catalog revision bump drops every snapshot and re-probes all paths.
 	src.mu.Lock()
 	src.revision++
@@ -404,6 +427,45 @@ func TestStatCacheIncrementalInvalidation(t *testing.T) {
 	src.mu.Unlock()
 	if len(deleted) != 3 {
 		t.Fatalf("deleted catalog entries = %v, want the 3 dir B films", deleted)
+	}
+}
+
+func TestDirOfAndDirSignatureBasics(t *testing.T) {
+	cases := map[string]string{
+		"/media/A-1/A-1.mp4":   "/media/A-1",
+		"/media/ABC-123.mp4":   "/media",
+		"/A-1.mp4":             "/",
+		`C:\media\A-1\A-1.mp4`: `C:\media\A-1`,
+		`C:\A-1.mp4`:           `C:\`,
+		"relative/A-1.mp4":     "relative",
+	}
+	for input, want := range cases {
+		if got := dirOf(input); got != want {
+			t.Errorf("dirOf(%q) = %q, want %q", input, got, want)
+		}
+	}
+	dir := t.TempDir()
+	before, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "A-1.mp4"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dirSignatureOf(before) == dirSignatureOf(after) {
+		t.Fatal("adding a file inside the directory must move its signature")
+	}
+	// An unchanged directory keeps its signature.
+	same, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dirSignatureOf(after) != dirSignatureOf(same) {
+		t.Fatal("unchanged directory signature moved")
 	}
 }
 
@@ -733,3 +795,61 @@ func (c *captureTaskSource) TaskSelection(TaskListQuery) (*OrderedMap, error) {
 }
 func (c *captureTaskSource) TaskChildren(string) ([]*OrderedMap, error) { return nil, nil }
 func (c *captureTaskSource) TaskDetail(string) (*OrderedMap, bool)      { return nil, false }
+
+// TestStatProbeCountsForGroupedAndPerFilmLayouts pins the syscall budget that
+// item 189 B10 reports: a shared directory costs one directory probe per
+// request, a one-folder-per-film library keeps one probe per film.
+func TestStatProbeCountsForGroupedAndPerFilmLayouts(t *testing.T) {
+	const films = 120
+	const perDir = 60
+	for _, grouped := range []bool{true, false} {
+		root := t.TempDir()
+		src := &statSources{roots: []string{root}}
+		src.libs = []Library{{Key: "local:movies", Name: "Local", Roots: []string{root}}}
+		for index := 0; index < films; index++ {
+			code := fmt.Sprintf("G-%05d", index)
+			dir := filepath.Join(root, fmt.Sprintf("g%03d", index/perDir))
+			if !grouped {
+				dir = filepath.Join(root, code)
+			}
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			video := filepath.Join(dir, code+".mp4")
+			if err := os.WriteFile(video, []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			src.items = append(src.items, statFilm(code, video))
+		}
+		srv := New(Deps{Users: NewMemoryUserStore(), WebDir: t.TempDir(), DataDir: t.TempDir(),
+			LibrarySources: src, MediaRoots: func() []string { return []string{root} },
+			Stat: src.Stat, StatInfo: src.StatInfo, TrustedProxies: map[string]bool{}})
+		_, payload := srv.lib.OverviewPageJSON(24, 0, src.libs, OverviewOptions{})
+		if total, _ := toFloat(mustGet(mustParse(t, payload), "total")); total != films {
+			t.Fatalf("grouped=%v cold total = %v, want %d", grouped, total, films)
+		}
+		cold := srv.lib.LibraryCacheStats()
+		coldPaths, coldDirs := cold["stat_path"], cold["stat_dir"]
+		srv.lib.ResetLibraryCacheStats()
+		_, payload = srv.lib.OverviewPageJSON(24, 0, src.libs, OverviewOptions{})
+		if total, _ := toFloat(mustGet(mustParse(t, payload), "total")); total != films {
+			t.Fatalf("grouped=%v warm total = %v, want %d", grouped, total, films)
+		}
+		warm := srv.lib.LibraryCacheStats()
+		if grouped {
+			if coldDirs != 2 || coldPaths != films {
+				t.Fatalf("grouped cold probes = %d paths / %d dirs, want %d/2", coldPaths, coldDirs, films)
+			}
+			if warm["stat_path"] != 0 || warm["stat_dir"] != 2 {
+				t.Fatalf("grouped warm probes = %d paths / %d dirs, want 0/2", warm["stat_path"], warm["stat_dir"])
+			}
+		} else {
+			if coldDirs != 0 || coldPaths != films {
+				t.Fatalf("per-film cold probes = %d paths / %d dirs, want %d/0", coldPaths, coldDirs, films)
+			}
+			if warm["stat_path"] != films || warm["stat_dir"] != 0 {
+				t.Fatalf("per-film warm probes = %d paths / %d dirs, want %d/0", warm["stat_path"], warm["stat_dir"], films)
+			}
+		}
+	}
+}
