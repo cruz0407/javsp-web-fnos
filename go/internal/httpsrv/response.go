@@ -195,6 +195,12 @@ func gzipMiddleware(next http.Handler) http.Handler {
 // /assets/ are immutable only when ?v=<ASSET_VERSION> or a Vite hashed path.
 func assetCacheMiddleware(next http.Handler, assetVersion func() string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Only /assets/ responses are rewritten; everything else streams
+		// through untouched (no buffering, so SSE/hijack keep working).
+		if !strings.HasPrefix(r.URL.Path, "/assets/") {
+			next.ServeHTTP(w, r)
+			return
+		}
 		rec := newStatusRecorder()
 		next.ServeHTTP(rec, r)
 		status := rec.status

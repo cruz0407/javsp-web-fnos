@@ -4,17 +4,22 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"javsp-go/internal/contracts/pyjson"
+	"javsp-go/internal/crawlerconfig"
 	"javsp-go/internal/discovery"
 	"javsp-go/internal/fnos"
 	"javsp-go/internal/httpsrv"
@@ -128,132 +133,387 @@ func writeDetail(w http.ResponseWriter, status int, detail string) {
 // channel health (A4 HealthService)
 // ---------------------------------------------------------------------------
 
+// knownSources mirrors source_health.known_sources: the union of the state
+// file's sources, the vendor built-in crawler registry and the custom crawler
+// directory, sorted. The health dashboard lists every registered source, not
+// only the enabled selection (G1).
+func (a *App) knownSources() []string {
+	names := map[string]bool{}
+	for _, name := range a.Health.StateSources() {
+		names[name] = true
+	}
+	for name := range crawlerconfig.BuiltInPaths(filepath.Join(a.Options.VendorDir, "javsp", "web")) {
+		names[name] = true
+	}
+	for name := range crawlerconfig.CustomPaths(a.crawlerStore.CustomCrawlersDir()) {
+		names[name] = true
+	}
+	out := make([]string, 0, len(names))
+	for name := range names {
+		out = append(out, name)
+	}
+	sortStrings(out)
+	return out
+}
+
 func (a *App) channelHealthHandler(w http.ResponseWriter, r *http.Request) {
-	snapshot := a.Health.HealthSnapshot(a.activeSources())
-	httpsrv.WriteJSON(w, http.StatusOK, orderedDiscoveryMap(snapshot))
+	includeInactive := true
+	if r.URL.Query().Has("include_inactive") {
+		raw := r.URL.Query().Get("include_inactive")
+		parsed, ok := httpsrv.ParsePyBool(raw)
+		if !ok {
+			httpsrv.WriteValidationErrors(w, []httpsrv.ValidationErrorItem{
+				httpsrv.ErrBoolParsing(nil, raw).WithLoc([]any{"query", "include_inactive"}),
+			})
+			return
+		}
+		includeInactive = parsed
+	}
+	httpsrv.WriteJSON(w, http.StatusOK, a.Health.HealthSnapshot(a.knownSources(), a.activeSources(), includeInactive))
 }
 
 func (a *App) healthSummary() any {
-	value, _ := a.Health.HealthSnapshot(a.activeSources())["summary"]
-	return orderedValue(value)
+	snapshot := a.Health.HealthSnapshot(a.knownSources(), a.activeSources(), true)
+	value, _ := snapshot.Get("summary")
+	return value
 }
 
-func (a *App) probeRunner(source string, timeout float64) sidecar.ProbeResult {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeout+15)*time.Second)
-	defer cancel()
-	python := a.Options.PythonPath
-	if strings.TrimSpace(python) == "" {
-		python = strings.TrimSpace(os.Getenv("JAVSP_PYTHON"))
+// probeRunnerWith builds the source_health._default_runner subprocess runner.
+// RootDir is the repository root (tasks.SidecarRepoRoot, the same entry the
+// task env carries): `python -m javsp_web.health_probe` imports javsp_web from
+// there. G2 fixed the previous dirname(VendorDir)=vendor/ value that made every
+// probe exit with module-not-found. configPath/budget carry the shared probe
+// config and its flaresolverr-extended deadline (0/"" = per-source defaults).
+func (a *App) probeRunnerWith(configPath string, budget float64) func(string, float64) sidecar.ProbeResult {
+	return func(source string, timeout float64) sidecar.ProbeResult {
+		deadline := budget
+		if deadline <= 0 {
+			deadline = timeout
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Duration((deadline+15)*float64(time.Second)))
+		defer cancel()
+		python := a.Options.PythonPath
+		if strings.TrimSpace(python) == "" {
+			python = strings.TrimSpace(os.Getenv("JAVSP_PYTHON"))
+		}
+		if python == "" {
+			python = "python"
+		}
+		paths := sidecar.TaskPaths{
+			RootDir:     tasks.SidecarRepoRoot(a.Options.VendorDir),
+			DataDir:     a.Options.DataDir,
+			VendorDir:   a.Options.VendorDir,
+			CrawlersDir: a.Data.Path("crawlers"),
+		}
+		if strings.TrimSpace(configPath) == "" {
+			configPath = a.Config.ConfigFile()
+		}
+		disabled := make([]string, 0)
+		for name := range a.crawlerStore.DisabledBuiltIns() {
+			disabled = append(disabled, name)
+		}
+		sort.Strings(disabled)
+		return sidecar.RunHealthProbe(ctx, sidecar.HealthProbeConfig{
+			Python:           python,
+			Paths:            paths,
+			ConfigPath:       configPath,
+			Source:           source,
+			Timeout:          timeout,
+			Budget:           deadline,
+			DisabledBuiltIns: disabled,
+		})
 	}
-	if python == "" {
-		python = "python"
-	}
-	paths := sidecar.TaskPaths{
-		RootDir:     filepathDir(a.Options.VendorDir),
-		DataDir:     a.Options.DataDir,
-		VendorDir:   a.Options.VendorDir,
-		CrawlersDir: a.Data.Path("crawlers"),
-	}
-	return sidecar.RunHealthProbe(ctx, sidecar.HealthProbeConfig{
-		Python:     python,
-		Paths:      paths,
-		ConfigPath: a.Config.ConfigFile(),
-		Source:     source,
-		Timeout:    timeout,
-		Budget:     timeout,
-	})
 }
 
-func (a *App) probeChannelsHandler(w http.ResponseWriter, r *http.Request) {
-	body, err := decodeBodyMap(r)
+// probeConfig mirrors source_health._probe_config_data + _probe_deadline +
+// _write_probe_config: the preset config (default preset when unset, base
+// config fallback), the probe overrides (network timeout/retry, no scraping
+// sleep, manual browser off) and a temp probe.yml under the data directory.
+func (a *App) probeConfig(presetID string, timeout float64) (string, float64, func(), error) {
+	var data map[string]any
+	if snapshot, err := tasks.LoadPresetConfigData(a.Options.DataDir, a.Options.VendorDir, presetID); err == nil && snapshot != nil {
+		data = snapshot.Config
+	}
+	if data == nil {
+		data = tasks.LoadBaseConfig(a.Options.DataDir, a.Options.VendorDir)
+	}
+	network, _ := data["network"].(map[string]any)
+	if network == nil {
+		network = map[string]any{}
+		data["network"] = network
+	}
+	if timeout > 0 {
+		network["timeout"] = fmt.Sprintf("PT%dS", int(timeout))
+		network["retry"] = 1
+	}
+	crawler, _ := data["crawler"].(map[string]any)
+	if crawler == nil {
+		crawler = map[string]any{}
+		data["crawler"] = crawler
+	}
+	crawler["sleep_after_scraping"] = "PT0S"
+	network["manual_browser_enabled"] = false
+	deadline := probeDeadline(data, timeout)
+	if err := os.MkdirAll(a.Options.DataDir, 0o755); err != nil {
+		return "", deadline, nil, err
+	}
+	dir, err := os.MkdirTemp(a.Options.DataDir, "channel-health-")
 	if err != nil {
-		writeDetail(w, http.StatusUnprocessableEntity, "请求内容格式无效")
-		return
+		return "", deadline, nil, err
 	}
-	sources := a.activeSources()
-	if raw, ok := body["sources"].([]any); ok && len(raw) > 0 {
-		sources = sources[:0]
-		for _, item := range raw {
-			if name, ok := item.(string); ok && strings.TrimSpace(name) != "" {
-				sources = append(sources, strings.TrimSpace(name))
+	cleanup := func() { _ = os.RemoveAll(dir) }
+	path := filepath.Join(dir, "probe.yml")
+	content := httpsrv.DumpYAML(pyjson.ConvertToOrdered(data))
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		cleanup()
+		return "", deadline, nil, err
+	}
+	return path, deadline, cleanup, nil
+}
+
+// probeDeadline mirrors source_health._probe_deadline: a FlareSolverr-enabled
+// probe budget includes the configured challenge wait (clamped 5..60s) plus
+// service overhead, doubled, on top of the network timeout.
+func probeDeadline(data map[string]any, timeout float64) float64 {
+	deadline := timeout
+	network, _ := data["network"].(map[string]any)
+	if network == nil {
+		return deadline
+	}
+	if enabled, _ := network["flaresolverr_enabled"].(bool); !enabled {
+		return deadline
+	}
+	wait := 60 // javsp.flaresolverr.MAX_WAIT_SECONDS
+	if raw, ok := network["flaresolverr_timeout"]; ok && raw != nil {
+		switch n := raw.(type) {
+		case int:
+			wait = n
+		case int64:
+			wait = int(n)
+		case float64:
+			wait = int(n)
+		case string:
+			if parsed, err := strconv.Atoi(strings.TrimSpace(n)); err == nil && parsed != 0 {
+				wait = parsed
 			}
 		}
 	}
-	rows := make([]any, 0, len(sources))
-	for _, source := range sources {
-		view, err := a.Health.ProbeSource(source, 0, a.probeRunner, true)
-		if err != nil {
+	if wait < 5 {
+		wait = 5
+	}
+	if wait > 60 {
+		wait = 60
+	}
+	return deadline + 2*float64(wait+15) // SERVICE_OVERHEAD_SECONDS = 15
+}
+
+// probeAll mirrors source_health.probe_all: normalize+dedupe targets (default
+// the sorted active selection), share one probe config, run with the settings
+// concurrency and return rows sorted by (severity, source).
+func (a *App) probeAll(sources []string, presetID string, force bool, origin string) []sidecar.HealthView {
+	settings := a.Health.HealthSettings()
+	timeout := float64(settings.ProbeTimeoutSeconds)
+	input := sources
+	if len(input) == 0 {
+		input = a.activeSources()
+	}
+	targets := make([]string, 0, len(input))
+	seen := map[string]bool{}
+	for _, name := range input {
+		normalized := sidecar.NormalizeSourceName(name)
+		if normalized == "" || seen[normalized] {
 			continue
 		}
-		if view != nil {
-			rows = append(rows, orderedDiscoveryMap(healthViewMap(view)))
+		seen[normalized] = true
+		targets = append(targets, normalized)
+	}
+	if len(targets) == 0 {
+		return []sidecar.HealthView{}
+	}
+	configPath, deadline, cleanup, cfgErr := a.probeConfig(presetID, timeout)
+	if cleanup != nil {
+		defer cleanup()
+	}
+	activeSet := map[string]bool{}
+	for _, name := range a.activeSources() {
+		activeSet[name] = true
+	}
+	workers := settings.ProbeConcurrency
+	if workers > len(targets) {
+		workers = len(targets)
+	}
+	if workers < 1 {
+		workers = 1
+	}
+	rows := make([]sidecar.HealthView, len(targets))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, workers)
+	for i, source := range targets {
+		wg.Add(1)
+		go func(i int, source string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			runner := a.probeRunnerWith(configPath, deadline)
+			probeTimeout := timeout
+			if cfgErr != nil {
+				// The shared config could not be written: let each source rebuild
+				// its own config so a slow source still gets its real budget.
+				ownPath, ownDeadline, ownCleanup, _ := a.probeConfig(presetID, timeout)
+				if ownCleanup != nil {
+					defer ownCleanup()
+				}
+				runner = a.probeRunnerWith(ownPath, ownDeadline)
+			}
+			view, err := a.Health.ProbeSource(source, probeTimeout, runner, force, origin)
+			if err == nil && view != nil {
+				view.Active = activeSet[source]
+				rows[i] = *view
+			}
+		}(i, source)
+	}
+	wg.Wait()
+	sort.SliceStable(rows, func(i, j int) bool {
+		if rows[i].Severity != rows[j].Severity {
+			return rows[i].Severity < rows[j].Severity
+		}
+		return rows[i].Source < rows[j].Source
+	})
+	return rows
+}
+
+func (a *App) probeChannelsHandler(w http.ResponseWriter, r *http.Request) {
+	body, items, ok := decodePydanticBody(r)
+	if !ok {
+		httpsrv.WriteValidationErrors(w, items)
+		return
+	}
+	// ProbeBody: sources list[str]|None, preset_id str|None (extras ignored).
+	var sources []string
+	if raw, exists := body.Get("sources"); exists && raw != nil {
+		list, isList := raw.([]any)
+		if !isList {
+			httpsrv.WriteValidationErrors(w, []httpsrv.ValidationErrorItem{httpsrv.ErrListType([]any{"body", "sources"}, raw)})
+			return
+		}
+		for i, entry := range list {
+			text, isStr := entry.(string)
+			if !isStr {
+				httpsrv.WriteValidationErrors(w, []httpsrv.ValidationErrorItem{httpsrv.ErrStringType([]any{"body", "sources", i}, entry)})
+				return
+			}
+			sources = append(sources, text)
 		}
 	}
-	snapshot := a.Health.HealthSnapshot(a.activeSources())
+	presetID := ""
+	if raw, exists := body.Get("preset_id"); exists && raw != nil {
+		text, isStr := raw.(string)
+		if !isStr {
+			httpsrv.WriteValidationErrors(w, []httpsrv.ValidationErrorItem{httpsrv.ErrStringType([]any{"body", "preset_id"}, raw)})
+			return
+		}
+		presetID = text
+	}
+	rows := a.probeAll(sources, presetID, true, "manual")
+	rowValues := make([]any, len(rows))
+	for i, row := range rows {
+		rowValues[i] = row
+	}
 	httpsrv.WriteJSON(w, http.StatusOK, httpsrv.NewOrderedMap().
-		Set("sources", rows).
-		Set("summary", orderedValue(snapshot["summary"])).
-		Set("settings", orderedValue(snapshot["settings"])))
+		Set("sources", rowValues).
+		Set("summary", a.healthSummary()).
+		Set("settings", a.Health.HealthSettings()))
 }
 
 func (a *App) probeChannelHandler(w http.ResponseWriter, r *http.Request) {
 	source := r.PathValue("source")
-	view, err := a.Health.ProbeSource(source, 0, a.probeRunner, true)
+	settings := a.Health.HealthSettings()
+	timeout := float64(settings.ProbeTimeoutSeconds)
+	configPath, deadline, cleanup, _ := a.probeConfig("", timeout)
+	if cleanup != nil {
+		defer cleanup()
+	}
+	view, err := a.Health.ProbeSource(source, timeout, a.probeRunnerWith(configPath, deadline), true, "manual")
 	if err != nil {
 		writeDetail(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	for _, name := range a.activeSources() {
+		if name == source {
+			view.Active = true
+			break
+		}
+	}
 	httpsrv.WriteJSON(w, http.StatusOK, httpsrv.NewOrderedMap().
-		Set("source", orderedDiscoveryMap(healthViewMap(view))).
+		Set("source", *view).
 		Set("summary", a.healthSummary()))
 }
 
 func (a *App) resetChannelsHandler(w http.ResponseWriter, r *http.Request) {
-	for _, source := range a.activeSources() {
-		a.Health.ResetSource(source)
-	}
-	httpsrv.WriteJSON(w, http.StatusOK, orderedDiscoveryMap(a.Health.HealthSnapshot(a.activeSources())))
+	// source_health.reset_all drops the state/skip files and rebuilds defaults
+	// (settings included), then the snapshot lists the full registry (G3).
+	a.Health.ResetAll()
+	a.activeMu.Lock()
+	a.activeCache = nil
+	a.activeMu.Unlock()
+	httpsrv.WriteJSON(w, http.StatusOK, a.Health.HealthSnapshot(a.knownSources(), a.activeSources(), true))
 }
 
 func (a *App) resetChannelHandler(w http.ResponseWriter, r *http.Request) {
-	view := a.Health.ResetSource(r.PathValue("source"))
+	view := a.Health.ResetSourceActive(r.PathValue("source"), a.activeSources())
 	if view == nil {
 		writeDetail(w, http.StatusBadRequest, "无效的渠道名称")
 		return
 	}
 	httpsrv.WriteJSON(w, http.StatusOK, httpsrv.NewOrderedMap().
-		Set("source", orderedDiscoveryMap(healthViewMap(view))).
+		Set("source", *view).
 		Set("summary", a.healthSummary()))
 }
 
 func (a *App) updateHealthSettingsHandler(w http.ResponseWriter, r *http.Request) {
-	body, err := decodeBodyMap(r)
-	if err != nil {
-		writeDetail(w, http.StatusUnprocessableEntity, "请求内容格式无效")
+	body, items, ok := decodePydanticBody(r)
+	if !ok {
+		httpsrv.WriteValidationErrors(w, items)
 		return
 	}
+	// HealthSettingsBody: six optional fields, pydantic lax coercion, errors
+	// collected in field declaration order.
 	values := map[string]any{}
-	for key, value := range body {
-		if value != nil {
-			values[key] = value
+	errs := []httpsrv.ValidationErrorItem{}
+	if raw, exists := body.Get("auto_probe_enabled"); exists && raw != nil {
+		parsed, item, ok := httpsrv.PyBoolFromAny(raw)
+		if !ok {
+			errs = append(errs, item.WithLoc([]any{"body", "auto_probe_enabled"}))
+		} else {
+			values["auto_probe_enabled"] = parsed
 		}
 	}
+	for _, key := range []string{"probe_interval_seconds", "probe_timeout_seconds", "probe_concurrency", "cooldown_seconds", "cooldown_max_seconds"} {
+		raw, exists := body.Get(key)
+		if !exists || raw == nil {
+			continue
+		}
+		parsed, item, ok := httpsrv.PyIntFromAny(raw)
+		if !ok {
+			errs = append(errs, item.WithLoc([]any{"body", key}))
+			continue
+		}
+		values[key] = parsed
+	}
+	if len(errs) > 0 {
+		httpsrv.WriteValidationErrors(w, errs)
+		return
+	}
 	a.Health.UpdateHealthSettings(values)
-	httpsrv.WriteJSON(w, http.StatusOK, orderedDiscoveryMap(a.Health.HealthSnapshot(a.activeSources())))
+	httpsrv.WriteJSON(w, http.StatusOK, a.Health.HealthSnapshot(a.knownSources(), a.activeSources(), true))
 }
 
-// healthViewMap converts a HealthView struct into a JSON map for the payload.
-func healthViewMap(view *sidecar.HealthView) map[string]any {
-	if view == nil {
-		return map[string]any{}
-	}
-	out := map[string]any{}
-	raw, err := json.Marshal(view)
-	if err != nil {
-		return out
-	}
-	_ = json.Unmarshal(raw, &out)
-	return out
+// decodePydanticBody reads a required JSON object body with FastAPI's error
+// shapes: empty body -> missing(body), malformed JSON -> json_invalid at the
+// scanner position, non-object -> model_attributes_type. ok=false means the
+// items were already written by the caller's WriteValidationErrors path.
+func decodePydanticBody(r *http.Request) (*httpsrv.OrderedMap, []httpsrv.ValidationErrorItem, bool) {
+	return httpsrv.DecodeBodyOrdered(r)
 }
 
 func filepathDir(path string) string {
@@ -300,7 +560,21 @@ func (a *App) cookieCloudPublic(includePassword bool) *httpsrv.OrderedMap {
 }
 
 func (a *App) cookieCloudSyncStatus() *httpsrv.OrderedMap {
-	return orderedDiscoveryMap(a.CookieSync.SyncStatus())
+	// cookiecloud.sync_status order: last_sync_at, last_attempt_at,
+	// next_sync_at, last_error, then cookiecloud_summary (domains, cookies).
+	status := a.CookieSync.SyncStatus()
+	out := httpsrv.NewOrderedMap()
+	for _, key := range []string{"last_sync_at", "last_attempt_at", "next_sync_at", "last_error", "domains", "cookies"} {
+		if value, ok := status[key]; ok {
+			out.Set(key, value)
+		}
+	}
+	for _, key := range sortedKeys(status) {
+		if !out.Has(key) {
+			out.Set(key, status[key])
+		}
+	}
+	return out
 }
 
 func (a *App) cookieCloudGetHandler(w http.ResponseWriter, r *http.Request) {
@@ -464,20 +738,14 @@ func (a *App) cookieCloudTestHandler(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------------------
 
 func (a *App) subscriptionRows() ([]any, bool, error) {
-	records, pending, err := a.Subscriptions.Snapshot()
+	records, order, pending, err := a.Subscriptions.Snapshot()
 	if err != nil {
 		return nil, false, err
 	}
-	ids := make([]string, 0, len(records))
-	for id := range records {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
 	owned := a.inventory()
-	items := make([]any, 0, len(ids))
-	for _, id := range ids {
-		row := discovery.PublicSubscriptionRow(records[id], owned.mark, pending)
-		items = append(items, orderedDiscoveryMap(row))
+	items := make([]any, 0, len(order))
+	for _, id := range order {
+		items = append(items, discovery.PublicSubscriptionRow(records[id], owned.markOrdered, pending))
 	}
 	return items, len(pending) > 0, nil
 }
@@ -505,19 +773,39 @@ func (a *App) subscriptionsRefreshHandler(w http.ResponseWriter, r *http.Request
 var actorIDPattern = regexp.MustCompile(`^[A-Za-z0-9]{2,32}$`)
 
 func (a *App) subscriptionCreateHandler(w http.ResponseWriter, r *http.Request) {
-	body, err := decodeBodyMap(r)
-	if err != nil {
-		writeDetail(w, http.StatusUnprocessableEntity, "请求内容格式无效")
+	body, items, ok := decodePydanticBody(r)
+	if !ok {
+		httpsrv.WriteValidationErrors(w, items)
 		return
 	}
-	kind := strings.TrimSpace(toStringValue(body["kind"]))
-	rawValue := strings.TrimSpace(toStringValue(body["value"]))
-	if kind != "film" && kind != "actor" {
-		writeDetail(w, http.StatusUnprocessableEntity, "请求内容格式无效")
-		return
+	// CreateSubscription: kind Literal['film','actor'], value str(1..250).
+	errs := []httpsrv.ValidationErrorItem{}
+	kind := ""
+	if raw, exists := body.Get("kind"); !exists {
+		errs = append(errs, httpsrv.ErrMissing([]any{"body", "kind"}, body))
+	} else if text, isStr := raw.(string); !isStr || (text != "film" && text != "actor") {
+		errs = append(errs, httpsrv.ErrLiteral([]any{"body", "kind"}, raw, "'film' or 'actor'"))
+	} else {
+		kind = text
 	}
-	if rawValue == "" || len([]rune(rawValue)) > 250 {
-		writeDetail(w, http.StatusUnprocessableEntity, "请求内容格式无效")
+	rawValue := ""
+	if raw, exists := body.Get("value"); !exists {
+		errs = append(errs, httpsrv.ErrMissing([]any{"body", "value"}, body))
+	} else if text, isStr := raw.(string); !isStr {
+		errs = append(errs, httpsrv.ErrStringType([]any{"body", "value"}, raw))
+	} else {
+		n := utf8.RuneCountInString(text)
+		switch {
+		case n < 1:
+			errs = append(errs, httpsrv.ErrStringTooShort([]any{"body", "value"}, text, 1, n))
+		case n > 250:
+			errs = append(errs, httpsrv.ErrStringTooLong([]any{"body", "value"}, text, 250, n))
+		default:
+			rawValue = text
+		}
+	}
+	if len(errs) > 0 {
+		httpsrv.WriteValidationErrors(w, errs)
 		return
 	}
 	name := ""
@@ -531,19 +819,29 @@ func (a *App) subscriptionCreateHandler(w http.ResponseWriter, r *http.Request) 
 		name = value
 		rawValue = value
 	} else {
-		value := rawValue
+		value := strings.TrimSpace(rawValue)
 		if strings.HasPrefix(value, discovery.JavDB+"/actors/") {
-			if idx := strings.Index(value, "/actors/"); idx >= 0 {
-				value = strings.Trim(strings.TrimPrefix(value[idx:], "/actors/"), "/")
+			if parsed, parseErr := url.Parse(value); parseErr == nil {
+				value = strings.TrimRight(strings.TrimPrefix(parsed.Path, "/actors/"), "/")
 			}
 		}
 		if !actorIDPattern.MatchString(value) {
 			writeDetail(w, http.StatusUnprocessableEntity, "请选择演员搜索结果，或输入有效的 JavDB 演员链接")
 			return
 		}
-		// Resolving the actor name needs the JavDB catalog (not ported).
-		writeDetail(w, http.StatusBadGateway, "订阅刷新需要 JavDB 在线目录（WebCatalog 尚未移植到 Go 版本）")
-		return
+		actor, _, err := a.Catalog.ActorDetail(value)
+		if err != nil {
+			var sourceErr *discovery.SourceError
+			if errors.As(err, &sourceErr) && sourceErr.Status == 404 {
+				writeDetail(w, http.StatusUnprocessableEntity, "无法识别演员，请从搜索结果选择或检查演员链接")
+				return
+			}
+			writeDetail(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		name, _ = actor["name"].(string)
+		sourceURL, _ = actor["url"].(string)
+		rawValue = value
 	}
 	row, err := a.Subscriptions.Create(kind, rawValue, name, sourceURL)
 	if err != nil {
@@ -555,12 +853,12 @@ func (a *App) subscriptionCreateHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	owned := a.inventory()
-	httpsrv.WriteJSON(w, http.StatusCreated, orderedDiscoveryMap(discovery.PublicSubscriptionRow(row, owned.mark, nil)))
+	httpsrv.WriteJSON(w, http.StatusCreated, discovery.PublicSubscriptionRow(row, owned.markOrdered, nil))
 }
 
 func (a *App) subscriptionGetHandler(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("subscription_id")
-	records, pending, err := a.Subscriptions.Snapshot()
+	records, _, pending, err := a.Subscriptions.Snapshot()
 	if err != nil {
 		writeDetail(w, http.StatusInternalServerError, "订阅数据读取失败："+err.Error())
 		return
@@ -571,18 +869,24 @@ func (a *App) subscriptionGetHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owned := a.inventory()
-	httpsrv.WriteJSON(w, http.StatusOK, orderedDiscoveryMap(discovery.PublicSubscriptionRow(row, owned.mark, pending)))
+	httpsrv.WriteJSON(w, http.StatusOK, discovery.PublicSubscriptionRow(row, owned.markOrdered, pending))
 }
 
 func (a *App) subscriptionPatchHandler(w http.ResponseWriter, r *http.Request) {
-	body, err := decodeBodyMap(r)
-	if err != nil {
-		writeDetail(w, http.StatusUnprocessableEntity, "请求内容格式无效")
+	body, items, ok := decodePydanticBody(r)
+	if !ok {
+		httpsrv.WriteValidationErrors(w, items)
 		return
 	}
-	paused, ok := body["paused"].(bool)
+	// PauseSubscription: paused bool (required).
+	raw, exists := body.Get("paused")
+	if !exists {
+		httpsrv.WriteValidationErrors(w, []httpsrv.ValidationErrorItem{httpsrv.ErrMissing([]any{"body", "paused"}, body)})
+		return
+	}
+	paused, item, ok := httpsrv.PyBoolFromAny(raw)
 	if !ok {
-		writeDetail(w, http.StatusUnprocessableEntity, "请求内容格式无效")
+		httpsrv.WriteValidationErrors(w, []httpsrv.ValidationErrorItem{item.WithLoc([]any{"body", "paused"})})
 		return
 	}
 	row, err := a.Subscriptions.Modify(r.PathValue("subscription_id"), &paused)
@@ -611,12 +915,44 @@ func (a *App) subscriptionDeleteHandler(w http.ResponseWriter, r *http.Request) 
 }
 
 func (a *App) subscriptionActorsHandler(w http.ResponseWriter, r *http.Request) {
-	query := strings.TrimSpace(r.URL.Query().Get("query"))
-	if query == "" {
+	if !r.URL.Query().Has("query") {
+		httpsrv.WriteValidationErrors(w, []httpsrv.ValidationErrorItem{httpsrv.ErrMissing([]any{"query", "query"}, nil)})
+		return
+	}
+	raw := r.URL.Query().Get("query")
+	n := utf8.RuneCountInString(raw)
+	if n < 1 {
+		httpsrv.WriteValidationErrors(w, []httpsrv.ValidationErrorItem{httpsrv.ErrStringTooShort([]any{"query", "query"}, raw, 1, n)})
+		return
+	}
+	if n > 120 {
+		httpsrv.WriteValidationErrors(w, []httpsrv.ValidationErrorItem{httpsrv.ErrStringTooLong([]any{"query", "query"}, raw, 120, n)})
+		return
+	}
+	value := strings.TrimSpace(raw)
+	if value == "" {
 		writeDetail(w, http.StatusUnprocessableEntity, "请输入演员名")
 		return
 	}
-	writeDetail(w, http.StatusBadGateway, "演员搜索需要 JavDB 在线目录（WebCatalog 尚未移植到 Go 版本）")
+	items, err := a.Catalog.Actors(value)
+	if err != nil {
+		var sourceErr *discovery.SourceError
+		if errors.As(err, &sourceErr) {
+			writeDetail(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		// ValueError (e.g. an ambiguous alias) is a 422 like find_actors.
+		writeDetail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	out := make([]any, 0, len(items))
+	for _, item := range items {
+		out = append(out, httpsrv.NewOrderedMap().
+			Set("id", item["id"]).
+			Set("name", item["name"]).
+			Set("url", item["url"]))
+	}
+	httpsrv.WriteJSON(w, http.StatusOK, httpsrv.NewOrderedMap().Set("items", out))
 }
 
 // ---------------------------------------------------------------------------
@@ -731,24 +1067,18 @@ func (a *App) clearFailedHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) clearBatchHandler(w http.ResponseWriter, r *http.Request) {
-	body, err := decodeBodyMap(r)
-	if err != nil {
-		writeDetail(w, http.StatusUnprocessableEntity, "请求内容格式无效")
+	body, items, ok := decodePydanticBody(r)
+	if !ok {
+		httpsrv.WriteValidationErrors(w, items)
 		return
 	}
-	rawIDs, ok := body["ids"].([]any)
-	if !ok || len(rawIDs) < 1 || len(rawIDs) > 50 {
-		writeDetail(w, http.StatusUnprocessableEntity, "请求内容格式无效")
+	ids, errs := httpsrv.ValidateBatchIDs(body)
+	if len(errs) > 0 {
+		httpsrv.WriteValidationErrors(w, errs)
 		return
 	}
-	ids := make([]string, 0, len(rawIDs))
-	for _, item := range rawIDs {
-		text, ok := item.(string)
-		if !ok || strings.TrimSpace(text) == "" {
-			writeDetail(w, http.StatusUnprocessableEntity, "请求内容格式无效")
-			return
-		}
-		ids = append(ids, strings.TrimSpace(text))
+	for i, id := range ids {
+		ids[i] = strings.TrimSpace(id)
 	}
 	ctx, cancel := readCtx()
 	defer cancel()
@@ -1117,12 +1447,36 @@ func (a *App) updaterTick(ctx context.Context) error {
 	return a.TaskScan.UpdaterTick(ctx)
 }
 
-// sourceHealthTick carries the A4 channel-health periodic observation: expired
-// breaker windows are recomputed from the persisted state file on each
-// snapshot, so the tick only refreshes the skip env for workers.
+// sourceHealthTick carries the source_health._scheduler_loop body: when
+// auto-probe is enabled, retry open breakers whose cooldown expired (force,
+// origin=probe) and run the periodic active-source trial every
+// probe_interval_seconds (G4). The scheduler job itself runs every 5s after a
+// 20s initial delay, mirroring the Python loop cadence.
 func (a *App) sourceHealthTick(ctx context.Context) error {
-	_ = a.Health.SkipDetails()
+	settings := a.Health.HealthSettings()
+	if !settings.AutoProbeEnabled {
+		return nil
+	}
+	if due := a.Health.SchedulerDue(settings); len(due) > 0 {
+		a.probeAll(due, "", true, "probe")
+	}
+	if nowSeconds()-a.healthLastProbe >= float64(settings.ProbeIntervalSeconds) {
+		if active := a.activeSources(); len(active) > 0 {
+			a.probeAll(active, "", false, "probe")
+		}
+		a.healthLastProbe = nowSeconds()
+	}
 	return nil
+}
+
+// healthAutoProbeEnabled mirrors source_health.start_scheduler's env gate:
+// JAVSP_WEB_HEALTH_AUTO_PROBE in {0,false,no,off} keeps the scheduler off.
+func healthAutoProbeEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("JAVSP_WEB_HEALTH_AUTO_PROBE"))) {
+	case "0", "false", "no", "off":
+		return false
+	}
+	return true
 }
 
 // absPath normalises a path to an absolute, cleaned slash form (used by the

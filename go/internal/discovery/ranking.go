@@ -6,10 +6,12 @@ import (
 	"hash/fnv"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"javsp-go/internal/contracts/pyjson"
 	"javsp-go/internal/sidecar"
 )
 
@@ -178,6 +180,9 @@ func numberValue(value any) (float64, bool) {
 		return float64(v), true
 	case json.Number:
 		f, err := v.Float64()
+		return f, err == nil
+	case pyjson.Number:
+		f, err := strconv.ParseFloat(string(v), 64)
 		return f, err == nil
 	}
 	return 0, false
