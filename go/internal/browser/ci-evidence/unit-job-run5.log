@@ -1,0 +1,680 @@
+﻿2026-12-17T10:29:04.1540744Z Current runner version: '2.338.2'
+2026-12-17T10:29:04.1567727Z ##[group]Runner Image Provisioner
+2026-12-17T10:29:04.1568698Z Hosted Compute Agent
+2026-12-17T10:29:04.1569369Z Version: 20261111.635
+2026-12-17T10:29:04.1570055Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-17T10:29:04.1570815Z Build Date: 2026-11-11T01:49:01Z
+2026-12-17T10:29:04.1571504Z Worker ID: {9bce931a-e3ab-4c3a-95d9-82044482d965}
+2026-12-17T10:29:04.1572278Z Region: northcentralus
+2026-12-17T10:29:04.1572889Z Cloud: Azure
+2026-12-17T10:29:04.1573407Z ##[endgroup]
+2026-12-17T10:29:04.1574977Z ##[group]Operating System
+2026-12-17T10:29:04.1575703Z Ubuntu
+2026-12-17T10:29:04.1576301Z 26.04.1
+2026-12-17T10:29:04.1577201Z LTS
+2026-12-17T10:29:04.1577729Z ##[endgroup]
+2026-12-17T10:29:04.1578391Z ##[group]Runner Image
+2026-12-17T10:29:04.1578993Z Image: ubuntu-26.04
+2026-12-17T10:29:04.1579966Z Version: 20261129.15.1
+2026-12-17T10:29:04.1581299Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-17T10:29:04.1582935Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+2026-12-17T10:29:04.1583972Z ##[endgroup]
+2026-12-17T10:29:04.1585180Z ##[group]GITHUB_TOKEN Permissions
+2026-12-17T10:29:04.1587705Z Contents: read
+2026-12-17T10:29:04.1588398Z Metadata: read
+2026-12-17T10:29:04.1589017Z ##[endgroup]
+2026-12-17T10:29:04.1591176Z Secret source: Actions
+2026-12-17T10:29:04.1592261Z Cache mode: write
+2026-12-17T10:29:04.1592970Z Prepare workflow directory
+2026-12-17T10:29:04.1942693Z Prepare all required actions
+2026-12-17T10:29:04.2014247Z Getting action download info
+2026-12-17T10:29:04.5270007Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-17T10:29:04.6171707Z Download action repository 'actions/setup-go@v5' (SHA:40f1582b2485089dde7abd97c1529aa768e1baff)
+2026-12-17T10:29:04.9367399Z Download action repository 'actions/setup-python@v5' (SHA:a26af69be951a213d495a4c3e4e4022e16d87065)
+2026-12-17T10:29:05.1150952Z Complete job name: Zero-network unit + race + lease
+2026-12-17T10:29:05.2140724Z ##[group]Run actions/checkout@v4
+2026-12-17T10:29:05.2141727Z with:
+2026-12-17T10:29:05.2142253Z   repository: cruz0407/javsp-web-fnos
+2026-12-17T10:29:05.2146630Z   token: ***
+2026-12-17T10:29:05.2147133Z   ssh-strict: true
+2026-12-17T10:29:05.2147626Z   ssh-user: git
+2026-12-17T10:29:05.2148165Z   persist-credentials: true
+2026-12-17T10:29:05.2148712Z   clean: true
+2026-12-17T10:29:05.2149211Z   sparse-checkout-cone-mode: true
+2026-12-17T10:29:05.2149797Z   fetch-depth: 1
+2026-12-17T10:29:05.2150294Z   fetch-tags: false
+2026-12-17T10:29:05.2150822Z   show-progress: true
+2026-12-17T10:29:05.2151325Z   lfs: false
+2026-12-17T10:29:05.2151792Z   submodules: false
+2026-12-17T10:29:05.2152304Z   set-safe-directory: true
+2026-12-17T10:29:05.2152881Z   allow-unsafe-pr-checkout: false
+2026-12-17T10:29:05.2153764Z ##[endgroup]
+2026-12-17T10:29:05.5113605Z Syncing repository: cruz0407/javsp-web-fnos
+2026-12-17T10:29:05.5117920Z ##[group]Getting Git version info
+2026-12-17T10:29:05.5120125Z Working directory is '/home/runner/work/javsp-web-fnos/javsp-web-fnos'
+2026-12-17T10:29:05.5123227Z [command]/usr/bin/git version
+2026-12-17T10:29:05.5125242Z git version 2.56.1
+2026-12-17T10:29:05.5149114Z ##[endgroup]
+2026-12-17T10:29:05.5168249Z Temporarily overriding HOME='/home/runner/work/_temp/fa433e1c-3b08-4142-b4e6-cb661537c779' before making global git config changes
+2026-12-17T10:29:05.5172521Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-17T10:29:05.5176385Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/javsp-web-fnos/javsp-web-fnos
+2026-12-17T10:29:05.5255211Z Deleting the contents of '/home/runner/work/javsp-web-fnos/javsp-web-fnos'
+2026-12-17T10:29:05.5259681Z ##[group]Initializing the repository
+2026-12-17T10:29:05.5266050Z [command]/usr/bin/git init /home/runner/work/javsp-web-fnos/javsp-web-fnos
+2026-12-17T10:29:05.5380872Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-17T10:29:05.5384709Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-17T10:29:05.5388355Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-17T10:29:05.5391233Z hint: call:
+2026-12-17T10:29:05.5392853Z hint:
+2026-12-17T10:29:05.5394802Z hint: 	git config --global init.defaultBranch <name>
+2026-12-17T10:29:05.5397344Z hint:
+2026-12-17T10:29:05.5399638Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-17T10:29:05.5403286Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-17T10:29:05.5406296Z hint:
+2026-12-17T10:29:05.5408089Z hint: 	git branch -m <name>
+2026-12-17T10:29:05.5410052Z hint:
+2026-12-17T10:29:05.5412218Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-17T10:29:05.5415949Z Initialized empty Git repository in /home/runner/work/javsp-web-fnos/javsp-web-fnos/.git/
+2026-12-17T10:29:05.5423234Z [command]/usr/bin/git remote add origin https://github.com/cruz0407/javsp-web-fnos
+2026-12-17T10:29:05.5480456Z ##[endgroup]
+2026-12-17T10:29:05.5483126Z ##[group]Disabling automatic garbage collection
+2026-12-17T10:29:05.5485713Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-17T10:29:05.5576288Z ##[endgroup]
+2026-12-17T10:29:05.5589124Z ##[group]Setting up auth
+2026-12-17T10:29:05.5592410Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-17T10:29:05.5613423Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-17T10:29:05.6140282Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-17T10:29:05.6190232Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-17T10:29:05.6494964Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-17T10:29:05.6534043Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-17T10:29:05.6818039Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-17T10:29:05.6862385Z ##[endgroup]
+2026-12-17T10:29:05.6865536Z ##[group]Fetching the repository
+2026-12-17T10:29:05.6877484Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +0c273468d2b155c2d19ef78355e34b7ed8cad154:refs/remotes/origin/cruz0407/191-p3b-linux
+2026-12-17T10:29:10.5007913Z From https://github.com/cruz0407/javsp-web-fnos
+2026-12-17T10:29:10.5014299Z  * [new ref]         0c273468d2b155c2d19ef78355e34b7ed8cad154 -> origin/cruz0407/191-p3b-linux
+2026-12-17T10:29:10.5017198Z ##[endgroup]
+2026-12-17T10:29:10.5018061Z ##[group]Determining the checkout info
+2026-12-17T10:29:10.5023466Z ##[endgroup]
+2026-12-17T10:29:10.5024351Z [command]/usr/bin/git sparse-checkout disable
+2026-12-17T10:29:10.5094713Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-17T10:29:10.5134468Z ##[group]Checking out the ref
+2026-12-17T10:29:10.5135330Z [command]/usr/bin/git checkout --progress --force -B cruz0407/191-p3b-linux refs/remotes/origin/cruz0407/191-p3b-linux
+2026-12-17T10:29:11.2761677Z Switched to a new branch 'cruz0407/191-p3b-linux'
+2026-12-17T10:29:11.2765823Z branch 'cruz0407/191-p3b-linux' set up to track 'origin/cruz0407/191-p3b-linux'.
+2026-12-17T10:29:11.2800867Z ##[endgroup]
+2026-12-17T10:29:11.2858717Z [command]/usr/bin/git log -1 --format=%H
+2026-12-17T10:29:11.2889190Z 0c273468d2b155c2d19ef78355e34b7ed8cad154
+2026-12-17T10:29:11.3283154Z ##[group]Run actions/setup-go@v5
+2026-12-17T10:29:11.3283508Z with:
+2026-12-17T10:29:11.3284005Z   go-version-file: go/go.mod
+2026-12-17T10:29:11.3284275Z   cache-dependency-path: go/go.sum
+2026-12-17T10:29:11.3284555Z   check-latest: false
+2026-12-17T10:29:11.3287119Z   token: ***
+2026-12-17T10:29:11.3287334Z   cache: true
+2026-12-17T10:29:11.3287540Z ##[endgroup]
+2026-12-17T10:29:11.4719963Z Setup go version spec 1.22
+2026-12-17T10:29:11.4883444Z Attempting to download 1.22...
+2026-12-17T10:29:11.5044033Z (node:2331) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-17T10:29:11.5045521Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-17T10:29:12.1219427Z matching 1.22...
+2026-12-17T10:29:12.1285821Z Acquiring 1.22.12 from https://github.com/actions/go-versions/releases/download/1.22.12-13149489080/go-1.22.12-linux-x64.tar.gz
+2026-12-17T10:29:12.6192279Z Extracting Go...
+2026-12-17T10:29:12.6323395Z [command]/usr/bin/tar xz --warning=no-unknown-keyword --overwrite -C /home/runner/work/_temp/83de5a30-0c07-4968-9bf4-2a30d8751a1d -f /home/runner/work/_temp/77a653f8-4ae3-43bb-bec7-e973afe26c18
+2026-12-17T10:29:13.8344714Z Successfully extracted go to /home/runner/work/_temp/83de5a30-0c07-4968-9bf4-2a30d8751a1d
+2026-12-17T10:29:13.8346102Z Adding to the cache ...
+2026-12-17T10:29:18.1647237Z Successfully cached go to /opt/hostedtoolcache/go/1.22.12/x64
+2026-12-17T10:29:18.1649778Z Added go to the path
+2026-12-17T10:29:18.1652592Z Successfully set up Go version 1.22
+2026-12-17T10:29:18.1889632Z [command]/opt/hostedtoolcache/go/1.22.12/x64/bin/go env GOMODCACHE
+2026-12-17T10:29:18.1942308Z [command]/opt/hostedtoolcache/go/1.22.12/x64/bin/go env GOCACHE
+2026-12-17T10:29:18.2002315Z /home/runner/go/pkg/mod
+2026-12-17T10:29:18.2020521Z /home/runner/.cache/go-build
+2026-12-17T10:29:18.3137148Z Cache is not found
+2026-12-17T10:29:18.3160600Z go version go1.22.12 linux/amd64
+2026-12-17T10:29:18.3160875Z 
+2026-12-17T10:29:18.3161201Z ##[group]go env
+2026-12-17T10:29:19.0353092Z GO111MODULE=''
+2026-12-17T10:29:19.0353756Z GOARCH='amd64'
+2026-12-17T10:29:19.0354357Z GOBIN=''
+2026-12-17T10:29:19.0354878Z GOCACHE='/home/runner/.cache/go-build'
+2026-12-17T10:29:19.0355481Z GOENV='/home/runner/.config/go/env'
+2026-12-17T10:29:19.0356035Z GOEXE=''
+2026-12-17T10:29:19.0356820Z GOEXPERIMENT=''
+2026-12-17T10:29:19.0357363Z GOFLAGS=''
+2026-12-17T10:29:19.0357830Z GOHOSTARCH='amd64'
+2026-12-17T10:29:19.0358284Z GOHOSTOS='linux'
+2026-12-17T10:29:19.0358767Z GOINSECURE=''
+2026-12-17T10:29:19.0359215Z GOMODCACHE='/home/runner/go/pkg/mod'
+2026-12-17T10:29:19.0361078Z GONOPROXY=''
+2026-12-17T10:29:19.0361413Z GONOSUMDB=''
+2026-12-17T10:29:19.0361735Z GOOS='linux'
+2026-12-17T10:29:19.0362075Z GOPATH='/home/runner/go'
+2026-12-17T10:29:19.0362467Z GOPRIVATE=''
+2026-12-17T10:29:19.0362919Z GOPROXY='https://proxy.golang.org,direct'
+2026-12-17T10:29:19.0363520Z GOROOT='/opt/hostedtoolcache/go/1.22.12/x64'
+2026-12-17T10:29:19.0364039Z GOSUMDB='sum.golang.org'
+2026-12-17T10:29:19.0364423Z GOTMPDIR=''
+2026-12-17T10:29:19.0365026Z GOTOOLCHAIN='auto'
+2026-12-17T10:29:19.0365826Z GOTOOLDIR='/opt/hostedtoolcache/go/1.22.12/x64/pkg/tool/linux_amd64'
+2026-12-17T10:29:19.0366879Z GOVCS=''
+2026-12-17T10:29:19.0367592Z GOVERSION='go1.22.12'
+2026-12-17T10:29:19.0368284Z GCCGO='gccgo'
+2026-12-17T10:29:19.0368811Z GOAMD64='v1'
+2026-12-17T10:29:19.0369325Z AR='ar'
+2026-12-17T10:29:19.0369805Z CC='gcc'
+2026-12-17T10:29:19.0370301Z CXX='g++'
+2026-12-17T10:29:19.0370783Z CGO_ENABLED='1'
+2026-12-17T10:29:19.0371314Z GOMOD='/dev/null'
+2026-12-17T10:29:19.0371816Z GOWORK=''
+2026-12-17T10:29:19.0372462Z CGO_CFLAGS='-O2 -g'
+2026-12-17T10:29:19.0373093Z CGO_CPPFLAGS=''
+2026-12-17T10:29:19.0373749Z CGO_CXXFLAGS='-O2 -g'
+2026-12-17T10:29:19.0374318Z CGO_FFLAGS='-O2 -g'
+2026-12-17T10:29:19.0374852Z CGO_LDFLAGS='-O2 -g'
+2026-12-17T10:29:19.0375404Z PKG_CONFIG='pkg-config'
+2026-12-17T10:29:19.0377306Z GOGCCFLAGS='-fPIC -m64 -pthread -Wl,--no-gc-sections -fmessage-length=0 -ffile-prefix-map=/tmp/go-build1566700887=/tmp/go-build -gno-record-gcc-switches'
+2026-12-17T10:29:19.0378888Z 
+2026-12-17T10:29:19.0379738Z ##[endgroup]
+2026-12-17T10:29:19.0635228Z ##[group]Run sudo apt-get update
+2026-12-17T10:29:19.0635648Z [36;1msudo apt-get update[0m
+2026-12-17T10:29:19.0636016Z [36;1msudo apt-get install -y --no-install-recommends \[0m
+2026-12-17T10:29:19.0636400Z [36;1m  libwebp-dev pkg-config[0m
+2026-12-17T10:29:19.0678421Z shell: /usr/bin/bash -e {0}
+2026-12-17T10:29:19.0678729Z ##[endgroup]
+2026-12-17T10:29:19.1730801Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+2026-12-17T10:29:19.1954101Z Get:6 https://packages.microsoft.com/ubuntu/26.04/prod resolute InRelease [3964 B]
+2026-12-17T10:29:19.2099341Z Hit:2 http://azure.archive.ubuntu.com/ubuntu resolute InRelease
+2026-12-17T10:29:19.2125002Z Get:3 http://azure.archive.ubuntu.com/ubuntu resolute-updates InRelease [137 kB]
+2026-12-17T10:29:19.2183816Z Get:4 http://azure.archive.ubuntu.com/ubuntu resolute-backports InRelease [137 kB]
+2026-12-17T10:29:19.2259993Z Get:5 http://azure.archive.ubuntu.com/ubuntu resolute-security InRelease [137 kB]
+2026-12-17T10:29:19.2424814Z Get:7 https://packages.microsoft.com/ubuntu/26.04/prod resolute/main arm64 Packages [211 kB]
+2026-12-17T10:29:19.2693227Z Get:8 https://packages.microsoft.com/ubuntu/26.04/prod resolute/main amd64 Packages [225 kB]
+2026-12-17T10:29:19.2721587Z Get:9 https://packages.microsoft.com/ubuntu/26.04/prod resolute/main armhf Packages [1186 B]
+2026-12-17T10:29:19.2968124Z Get:10 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 Packages [992 kB]
+2026-12-17T10:29:19.3147968Z Get:11 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main Translation-en [220 kB]
+2026-12-17T10:29:19.3177540Z Get:12 http://azure.archive.ubuntu.com/ubuntu resolute-updates/universe amd64v3 Packages [488 kB]
+2026-12-17T10:29:19.3237461Z Get:13 http://azure.archive.ubuntu.com/ubuntu resolute-updates/universe Translation-en [164 kB]
+2026-12-17T10:29:19.3277441Z Get:14 http://azure.archive.ubuntu.com/ubuntu resolute-updates/restricted amd64v3 Packages [708 kB]
+2026-12-17T10:29:19.3382251Z Get:15 http://azure.archive.ubuntu.com/ubuntu resolute-updates/restricted Translation-en [145 kB]
+2026-12-17T10:29:19.3395936Z Get:16 http://azure.archive.ubuntu.com/ubuntu resolute-updates/multiverse amd64v3 Packages [34.5 kB]
+2026-12-17T10:29:19.3397418Z Get:17 http://azure.archive.ubuntu.com/ubuntu resolute-updates/multiverse Translation-en [6780 B]
+2026-12-17T10:29:19.3398674Z Get:18 http://azure.archive.ubuntu.com/ubuntu resolute-backports/universe amd64v3 Packages [3144 B]
+2026-12-17T10:29:19.3428269Z Get:19 http://azure.archive.ubuntu.com/ubuntu resolute-security/main amd64v3 Packages [864 kB]
+2026-12-17T10:29:19.3951507Z Get:20 http://azure.archive.ubuntu.com/ubuntu resolute-security/main Translation-en [188 kB]
+2026-12-17T10:29:19.3982829Z Get:21 http://azure.archive.ubuntu.com/ubuntu resolute-security/universe amd64v3 Packages [628 kB]
+2026-12-17T10:29:19.4007607Z Get:22 http://azure.archive.ubuntu.com/ubuntu resolute-security/universe Translation-en [127 kB]
+2026-12-17T10:29:19.4028287Z Get:23 http://azure.archive.ubuntu.com/ubuntu resolute-security/restricted amd64v3 Packages [684 kB]
+2026-12-17T10:29:19.4111051Z Get:24 http://azure.archive.ubuntu.com/ubuntu resolute-security/restricted Translation-en [142 kB]
+2026-12-17T10:29:19.4149698Z Get:25 http://azure.archive.ubuntu.com/ubuntu resolute-security/multiverse amd64v3 Packages [44.6 kB]
+2026-12-17T10:29:19.4165219Z Get:26 http://azure.archive.ubuntu.com/ubuntu resolute-security/multiverse Translation-en [8320 B]
+2026-12-17T10:29:23.3201990Z Fetched 6301 kB in 1s (10.6 MB/s)
+2026-12-17T10:29:24.1373460Z Reading package lists...
+2026-12-17T10:29:24.1740322Z Reading package lists...
+2026-12-17T10:29:24.3892829Z Building dependency tree...
+2026-12-17T10:29:24.3900603Z Reading state information...
+2026-12-17T10:29:24.4399649Z pkg-config is already the newest version (2.5.1-4).
+2026-12-17T10:29:24.5158335Z Solving dependencies...
+2026-12-17T10:29:24.6202647Z The following additional packages will be installed:
+2026-12-17T10:29:24.6209712Z   libsharpyuv-dev libwebpdecoder3
+2026-12-17T10:29:24.6447354Z The following NEW packages will be installed:
+2026-12-17T10:29:24.6449984Z   libsharpyuv-dev libwebp-dev libwebpdecoder3
+2026-12-17T10:29:24.6695946Z 0 upgraded, 3 newly installed, 0 to remove and 239 not upgraded.
+2026-12-17T10:29:24.6696822Z Need to get 574 kB of archives.
+2026-12-17T10:29:24.6697460Z After this operation, 2410 kB of additional disk space will be used.
+2026-12-17T10:29:24.6698216Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+2026-12-17T10:29:24.6906948Z Get:2 http://azure.archive.ubuntu.com/ubuntu resolute/main amd64v3 libsharpyuv-dev amd64 1.5.0-0.1build1 [19.5 kB]
+2026-12-17T10:29:24.6926159Z Get:3 http://azure.archive.ubuntu.com/ubuntu resolute/main amd64v3 libwebpdecoder3 amd64 1.5.0-0.1build1 [144 kB]
+2026-12-17T10:29:24.6961864Z Get:4 http://azure.archive.ubuntu.com/ubuntu resolute/main amd64v3 libwebp-dev amd64 1.5.0-0.1build1 [410 kB]
+2026-12-17T10:29:25.0416810Z Fetched 574 kB in 0s (13.2 MB/s)
+2026-12-17T10:29:25.0780926Z Selecting previously unselected package libsharpyuv-dev:amd64.
+2026-12-17T10:29:25.1085383Z (Reading database ... 
+2026-12-17T10:29:25.1085940Z (Reading database ... 5%
+2026-12-17T10:29:25.1086378Z (Reading database ... 10%
+2026-12-17T10:29:25.1087177Z (Reading database ... 15%
+2026-12-17T10:29:25.1087451Z (Reading database ... 20%
+2026-12-17T10:29:25.1087712Z (Reading database ... 25%
+2026-12-17T10:29:25.1088761Z (Reading database ... 30%
+2026-12-17T10:29:25.1089040Z (Reading database ... 35%
+2026-12-17T10:29:25.1089289Z (Reading database ... 40%
+2026-12-17T10:29:25.1089536Z (Reading database ... 45%
+2026-12-17T10:29:25.1089895Z (Reading database ... 50%
+2026-12-17T10:29:25.1365168Z (Reading database ... 55%
+2026-12-17T10:29:25.1834418Z (Reading database ... 60%
+2026-12-17T10:29:25.2101999Z (Reading database ... 65%
+2026-12-17T10:29:25.2398072Z (Reading database ... 70%
+2026-12-17T10:29:25.2832362Z (Reading database ... 75%
+2026-12-17T10:29:25.4266369Z (Reading database ... 80%
+2026-12-17T10:29:25.6237486Z (Reading database ... 85%
+2026-12-17T10:29:25.7890726Z (Reading database ... 90%
+2026-12-17T10:29:25.9853640Z (Reading database ... 95%
+2026-12-17T10:29:25.9854413Z (Reading database ... 100%
+2026-12-17T10:29:25.9855468Z (Reading database ... 214387 files and directories currently installed.)
+2026-12-17T10:29:25.9900737Z Preparing to unpack .../libsharpyuv-dev_1.5.0-0.1build1_amd64v3.deb ...
+2026-12-17T10:29:25.9927634Z Unpacking libsharpyuv-dev:amd64 (1.5.0-0.1build1) ...
+2026-12-17T10:29:26.0217833Z Selecting previously unselected package libwebpdecoder3:amd64.
+2026-12-17T10:29:26.0358601Z Preparing to unpack .../libwebpdecoder3_1.5.0-0.1build1_amd64v3.deb ...
+2026-12-17T10:29:26.0380521Z Unpacking libwebpdecoder3:amd64 (1.5.0-0.1build1) ...
+2026-12-17T10:29:26.0638762Z Selecting previously unselected package libwebp-dev:amd64.
+2026-12-17T10:29:26.0782593Z Preparing to unpack .../libwebp-dev_1.5.0-0.1build1_amd64v3.deb ...
+2026-12-17T10:29:26.0791548Z Unpacking libwebp-dev:amd64 (1.5.0-0.1build1) ...
+2026-12-17T10:29:26.1341751Z Setting up libwebpdecoder3:amd64 (1.5.0-0.1build1) ...
+2026-12-17T10:29:26.1378680Z Setting up libsharpyuv-dev:amd64 (1.5.0-0.1build1) ...
+2026-12-17T10:29:26.1397590Z Setting up libwebp-dev:amd64 (1.5.0-0.1build1) ...
+2026-12-17T10:29:26.1421792Z Processing triggers for libc-bin (2.43-2ubuntu2.7) ...
+2026-12-17T10:29:26.8231978Z 
+2026-12-17T10:29:26.8232547Z Running kernel seems to be up-to-date.
+2026-12-17T10:29:26.8232882Z 
+2026-12-17T10:29:26.8233020Z Restarting services...
+2026-12-17T10:29:26.8336295Z 
+2026-12-17T10:29:26.8336991Z Service restarts being deferred:
+2026-12-17T10:29:26.8339766Z  systemctl restart hosted-compute-agent.service
+2026-12-17T10:29:26.8340341Z 
+2026-12-17T10:29:26.8341391Z No containers need to be restarted.
+2026-12-17T10:29:26.8341875Z 
+2026-12-17T10:29:26.8342293Z No user sessions are running outdated binaries.
+2026-12-17T10:29:26.8342721Z 
+2026-12-17T10:29:26.8343112Z No VM guests are running outdated hypervisor (qemu) binaries on this host.
+2026-12-17T10:29:28.0427956Z ##[group]Run go build ./...
+2026-12-17T10:29:28.0428344Z [36;1mgo build ./...[0m
+2026-12-17T10:29:28.0462381Z shell: /usr/bin/bash -e {0}
+2026-12-17T10:29:28.0462656Z ##[endgroup]
+2026-12-17T10:29:28.1111038Z go: downloading github.com/go-rod/rod v0.116.2
+2026-12-17T10:29:28.1115230Z go: downloading golang.org/x/net v0.33.0
+2026-12-17T10:29:28.2203654Z go: downloading golang.org/x/sys v0.28.0
+2026-12-17T10:29:28.2834751Z go: downloading gopkg.in/yaml.v3 v3.0.1
+2026-12-17T10:29:28.3090837Z go: downloading github.com/PuerkitoBio/goquery v1.9.2
+2026-12-17T10:29:28.3110816Z go: downloading golang.org/x/text v0.21.0
+2026-12-17T10:29:28.3963220Z go: downloading modernc.org/sqlite v1.34.5
+2026-12-17T10:29:28.8864691Z go: downloading golang.org/x/image v0.15.0
+2026-12-17T10:29:29.0997746Z go: downloading github.com/robfig/cron/v3 v3.0.1
+2026-12-17T10:29:29.1056987Z go: downloading github.com/ysmood/fetchup v0.2.3
+2026-12-17T10:29:29.1064162Z go: downloading github.com/ysmood/gson v0.7.3
+2026-12-17T10:29:29.1133355Z go: downloading github.com/ysmood/leakless v0.9.0
+2026-12-17T10:29:29.1155984Z go: downloading github.com/ysmood/goob v0.4.0
+2026-12-17T10:29:29.1163645Z go: downloading github.com/ysmood/got v0.40.0
+2026-12-17T10:29:29.1560407Z go: downloading github.com/andybalholm/cascadia v1.3.2
+2026-12-17T10:29:30.6696294Z go: downloading modernc.org/libc v1.55.3
+2026-12-17T10:29:31.6596835Z go: downloading modernc.org/mathutil v1.6.0
+2026-12-17T10:29:31.6597290Z go: downloading github.com/google/uuid v1.6.0
+2026-12-17T10:29:31.6597677Z go: downloading github.com/dustin/go-humanize v1.0.1
+2026-12-17T10:29:31.6598107Z go: downloading modernc.org/memory v1.8.0
+2026-12-17T10:29:31.6894506Z go: downloading github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
+2026-12-17T10:30:05.7347433Z ##[group]Run go vet ./...
+2026-12-17T10:30:05.7347771Z [36;1mgo vet ./...[0m
+2026-12-17T10:30:05.7380357Z shell: /usr/bin/bash -e {0}
+2026-12-17T10:30:05.7380622Z ##[endgroup]
+2026-12-17T10:30:15.5842597Z ##[group]Run go test -count=1 ./...
+2026-12-17T10:30:15.5843182Z [36;1mgo test -count=1 ./...[0m
+2026-12-17T10:30:15.5891525Z shell: /usr/bin/bash -e {0}
+2026-12-17T10:30:15.5891990Z ##[endgroup]
+2026-12-17T10:30:27.2095597Z ?   	javsp-go	[no test files]
+2026-12-17T10:30:28.3150915Z ok  	javsp-go/internal/aichat	1.022s
+2026-12-17T10:30:28.4965254Z ?   	javsp-go/internal/browser/abrun	[no test files]
+2026-12-17T10:30:28.4986049Z ?   	javsp-go/internal/contracts	[no test files]
+2026-12-17T10:30:54.9623370Z ok  	javsp-go/internal/artwork	26.464s
+2026-12-17T10:30:54.9625384Z ok  	javsp-go/internal/browser	11.199s
+2026-12-17T10:30:54.9626246Z ok  	javsp-go/internal/contracts/pyjson	0.003s
+2026-12-17T10:30:54.9627491Z ok  	javsp-go/internal/crawler	0.272s
+2026-12-17T10:30:54.9628059Z ok  	javsp-go/internal/crawler/sites	0.255s
+2026-12-17T10:30:54.9628637Z ok  	javsp-go/internal/crawlerconfig	0.201s
+2026-12-17T10:30:54.9629190Z ok  	javsp-go/internal/crawlkit	1.063s
+2026-12-17T10:30:54.9629822Z ok  	javsp-go/internal/crawlone	0.023s
+2026-12-17T10:30:54.9630355Z ok  	javsp-go/internal/discovery	0.244s
+2026-12-17T10:30:54.9630896Z ok  	javsp-go/internal/downloaders	0.178s
+2026-12-17T10:30:54.9631422Z ok  	javsp-go/internal/fnos	8.632s
+2026-12-17T10:30:54.9631912Z ok  	javsp-go/internal/fnosdb	0.845s
+2026-12-17T10:30:54.9632423Z ok  	javsp-go/internal/httpsrv	5.474s
+2026-12-17T10:30:54.9632945Z ok  	javsp-go/internal/imagesearch	2.637s
+2026-12-17T10:30:54.9633486Z ok  	javsp-go/internal/imaging	0.757s
+2026-12-17T10:30:54.9634002Z ok  	javsp-go/internal/javranking	0.865s
+2026-12-17T10:30:54.9634630Z ok  	javsp-go/internal/mediaservers	0.125s
+2026-12-17T10:30:54.9635241Z ok  	javsp-go/internal/pathbrowse	0.107s
+2026-12-17T10:30:54.9635819Z ok  	javsp-go/internal/presets	0.605s
+2026-12-17T10:30:54.9636353Z ok  	javsp-go/internal/profile	0.133s
+2026-12-17T10:30:54.9637106Z ok  	javsp-go/internal/provider	0.106s
+2026-12-17T10:30:54.9637670Z ok  	javsp-go/internal/sidecar	0.782s
+2026-12-17T10:30:55.1609884Z ok  	javsp-go/internal/tasks	2.495s
+2026-12-17T10:30:55.1610451Z ok  	javsp-go/internal/taskscan	1.416s
+2026-12-17T10:30:55.1610865Z ok  	javsp-go/internal/verif	0.082s
+2026-12-17T10:30:59.4288774Z ok  	javsp-go/internal/wire	4.175s
+2026-12-17T10:30:59.5055451Z ##[group]Run GOOS=linux GOARCH=amd64 go build ./...
+2026-12-17T10:30:59.5055900Z [36;1mGOOS=linux GOARCH=amd64 go build ./...[0m
+2026-12-17T10:30:59.5090196Z shell: /usr/bin/bash -e {0}
+2026-12-17T10:30:59.5090466Z ##[endgroup]
+2026-12-17T10:31:01.6221679Z ##[group]Run go test -race -count=1 ./internal/browser/
+2026-12-17T10:31:01.6222242Z [36;1mgo test -race -count=1 ./internal/browser/[0m
+2026-12-17T10:31:01.6257663Z shell: /usr/bin/bash -e {0}
+2026-12-17T10:31:01.6257944Z ##[endgroup]
+2026-12-17T10:31:35.9606608Z ok  	javsp-go/internal/browser	13.488s
+2026-12-17T10:31:36.0352355Z ##[group]Run actions/setup-python@v5
+2026-12-17T10:31:36.0352666Z with:
+2026-12-17T10:31:36.0352875Z   python-version: 3.12
+2026-12-17T10:31:36.0353126Z   check-latest: false
+2026-12-17T10:31:36.0355433Z   token: ***
+2026-12-17T10:31:36.0355656Z   update-environment: true
+2026-12-17T10:31:36.0355916Z   allow-prereleases: false
+2026-12-17T10:31:36.0356159Z   freethreaded: false
+2026-12-17T10:31:36.0356381Z ##[endgroup]
+2026-12-17T10:31:36.1825577Z ##[group]Installed versions
+2026-12-17T10:31:36.1993921Z (node:11923) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-17T10:31:36.1994790Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-17T10:31:36.1996030Z Successfully set up CPython (3.12.16)
+2026-12-17T10:31:36.1996991Z ##[endgroup]
+2026-12-17T10:31:36.2147315Z ##[group]Run python -m pip install -r requirements.txt pytest
+2026-12-17T10:31:36.2147848Z [36;1mpython -m pip install -r requirements.txt pytest[0m
+2026-12-17T10:31:36.2191017Z shell: /usr/bin/bash -e {0}
+2026-12-17T10:31:36.2191285Z env:
+2026-12-17T10:31:36.2191570Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-17T10:31:36.2192059Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-17T10:31:36.2192512Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-17T10:31:36.2192918Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-17T10:31:36.2193328Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-17T10:31:36.2193733Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-17T10:31:36.2194072Z ##[endgroup]
+2026-12-17T10:31:37.0227562Z Collecting pytest
+2026-12-17T10:31:37.0457584Z   Downloading pytest-9.2.0-py3-none-any.whl.metadata (7.9 kB)
+2026-12-17T10:31:37.0907226Z Collecting fastapi<1,>=0.143 (from -r requirements.txt (line 1))
+2026-12-17T10:31:37.0940785Z   Downloading fastapi-0.168.1-py3-none-any.whl.metadata (27 kB)
+2026-12-17T10:31:37.1294574Z Collecting opentelemetry-api<1.46,>=1.44 (from -r requirements.txt (line 3))
+2026-12-17T10:31:37.1326113Z   Downloading opentelemetry_api-1.45.3-py3-none-any.whl.metadata (1.4 kB)
+2026-12-17T10:31:37.1547067Z Collecting uvicorn<1,>=0.54 (from uvicorn[standard]<1,>=0.54->-r requirements.txt (line 4))
+2026-12-17T10:31:37.1579331Z   Downloading uvicorn-0.58.0-py3-none-any.whl.metadata (6.8 kB)
+2026-12-17T10:31:37.2001917Z Collecting PyYAML<7,>=6.0.3 (from -r requirements.txt (line 5))
+2026-12-17T10:31:37.2036404Z   Downloading pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (2.3 kB)
+2026-12-17T10:31:37.2170393Z Collecting pystray<1,>=0.19.5 (from -r requirements.txt (line 6))
+2026-12-17T10:31:37.2202903Z   Downloading pystray-0.19.5-py2.py3-none-any.whl.metadata (9.4 kB)
+2026-12-17T10:31:37.3867618Z Collecting Pillow<13,>=12.3 (from -r requirements.txt (line 7))
+2026-12-17T10:31:37.3901663Z   Downloading pillow-12.3.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl.metadata (9.1 kB)
+2026-12-17T10:31:37.4042490Z Collecting python-multipart<1,>=0.0.32 (from -r requirements.txt (line 8))
+2026-12-17T10:31:37.4075365Z   Downloading python_multipart-0.0.35-py3-none-any.whl.metadata (6.5 kB)
+2026-12-17T10:31:37.4249249Z Collecting cloudscraper<2,>=1.2.71 (from -r requirements.txt (line 9))
+2026-12-17T10:31:37.4283354Z   Downloading cloudscraper-1.2.71-py2.py3-none-any.whl.metadata (19 kB)
+2026-12-17T10:31:37.4419033Z Collecting colorama<1,>=0.4.6 (from -r requirements.txt (line 10))
+2026-12-17T10:31:37.4450659Z   Downloading colorama-0.4.6-py2.py3-none-any.whl.metadata (17 kB)
+2026-12-17T10:31:37.4600232Z Collecting pretty-errors<2,>=1.2.25 (from -r requirements.txt (line 11))
+2026-12-17T10:31:37.4647549Z   Downloading pretty_errors-1.2.25-py3-none-any.whl.metadata (12 kB)
+2026-12-17T10:31:37.4851770Z Collecting requests<3,>=2.34 (from requests[socks]<3,>=2.34->-r requirements.txt (line 12))
+2026-12-17T10:31:37.4883550Z   Downloading requests-2.34.2-py3-none-any.whl.metadata (4.8 kB)
+2026-12-17T10:31:37.5124877Z Collecting selenium<5,>=4.51 (from -r requirements.txt (line 13))
+2026-12-17T10:31:37.5159790Z   Downloading selenium-4.55.0-py3-none-any.whl.metadata (7.5 kB)
+2026-12-17T10:31:37.5394198Z Collecting tqdm<5,>=4.70 (from -r requirements.txt (line 14))
+2026-12-17T10:31:37.5429840Z   Downloading tqdm-4.70.2-py3-none-any.whl.metadata (57 kB)
+2026-12-17T10:31:37.7236636Z Collecting cryptography<51,>=50 (from -r requirements.txt (line 15))
+2026-12-17T10:31:37.7273696Z   Downloading cryptography-50.0.2-cp311-abi3-manylinux_2_34_x86_64.whl.metadata (4.4 kB)
+2026-12-17T10:31:37.8177464Z Collecting pycryptodome<5,>=4 (from -r requirements.txt (line 16))
+2026-12-17T10:31:37.8212008Z   Downloading pycryptodome-4.8.0-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (5.4 kB)
+2026-12-17T10:31:38.0814370Z Collecting lxml<7,>=6.1 (from lxml[html-clean]<7,>=6.1->-r requirements.txt (line 17))
+2026-12-17T10:31:38.0849236Z   Downloading lxml-6.2.1-cp312-cp312-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl.metadata (4.6 kB)
+2026-12-17T10:31:38.0968277Z Collecting confz<3,>=2.1 (from -r requirements.txt (line 18))
+2026-12-17T10:31:38.1004610Z   Downloading confz-2.1.0-py3-none-any.whl.metadata (9.6 kB)
+2026-12-17T10:31:38.1122211Z Collecting pydantic-extra-types<3,>=2.11 (from -r requirements.txt (line 19))
+2026-12-17T10:31:38.1154814Z   Downloading pydantic_extra_types-2.11.1-py3-none-any.whl.metadata (4.2 kB)
+2026-12-17T10:31:38.1317926Z Collecting packaging<27,>=26 (from -r requirements.txt (line 20))
+2026-12-17T10:31:38.1348983Z   Downloading packaging-26.4-py3-none-any.whl.metadata (3.5 kB)
+2026-12-17T10:31:38.1871100Z Collecting pendulum<4,>=3.3 (from -r requirements.txt (line 21))
+2026-12-17T10:31:38.1906243Z   Downloading pendulum-3.3.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (6.8 kB)
+2026-12-17T10:31:38.2019659Z Collecting slimeface>=2024.9.27 (from -r requirements.txt (line 22))
+2026-12-17T10:31:38.2057907Z   Downloading slimeface-2024.9.27-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (2.9 kB)
+2026-12-17T10:31:38.2232636Z Collecting croniter<7,>=6.2 (from -r requirements.txt (line 23))
+2026-12-17T10:31:38.2266103Z   Downloading croniter-6.2.4-py3-none-any.whl.metadata (23 kB)
+2026-12-17T10:31:38.2400775Z Collecting tzdata>=2026.5 (from -r requirements.txt (line 24))
+2026-12-17T10:31:38.2433226Z   Downloading tzdata-2026.6-py2.py3-none-any.whl.metadata (1.4 kB)
+2026-12-17T10:31:38.2546652Z Collecting undetected-chromedriver<4,>=3.5.5 (from -r requirements.txt (line 25))
+2026-12-17T10:31:38.2580126Z   Downloading undetected-chromedriver-3.5.5.tar.gz (65 kB)
+2026-12-17T10:31:38.2694564Z   Installing build dependencies: started
+2026-12-17T10:31:38.9267414Z   Installing build dependencies: finished with status 'done'
+2026-12-17T10:31:38.9273088Z   Getting requirements to build wheel: started
+2026-12-17T10:31:39.3727137Z   Getting requirements to build wheel: finished with status 'done'
+2026-12-17T10:31:39.3738473Z   Preparing metadata (pyproject.toml): started
+2026-12-17T10:31:39.5762927Z   Preparing metadata (pyproject.toml): finished with status 'done'
+2026-12-17T10:31:39.6421432Z Collecting setuptools<85,>=75 (from -r requirements.txt (line 27))
+2026-12-17T10:31:39.6434971Z   Using cached setuptools-84.2.1-py3-none-any.whl.metadata (6.6 kB)
+2026-12-17T10:31:39.6686771Z Collecting starlette>=1.6.0 (from fastapi<1,>=0.143->-r requirements.txt (line 1))
+2026-12-17T10:31:39.6720658Z   Downloading starlette-1.10.0-py3-none-any.whl.metadata (6.6 kB)
+2026-12-17T10:31:39.6902246Z Collecting anyio>=4.1.0 (from fastapi<1,>=0.143->-r requirements.txt (line 1))
+2026-12-17T10:31:39.6936288Z   Downloading anyio-4.16.0-py3-none-any.whl.metadata (4.7 kB)
+2026-12-17T10:31:39.7952346Z Collecting pydantic>=2.9.0 (from fastapi<1,>=0.143->-r requirements.txt (line 1))
+2026-12-17T10:31:39.7989756Z   Downloading pydantic-2.14.4-py3-none-any.whl.metadata (143 kB)
+2026-12-17T10:31:39.8189934Z Collecting typing-extensions>=4.13.0 (from fastapi<1,>=0.143->-r requirements.txt (line 1))
+2026-12-17T10:31:39.8224935Z   Downloading typing_extensions-4.16.0-py3-none-any.whl.metadata (3.3 kB)
+2026-12-17T10:31:39.8329726Z Collecting typing-inspection>=0.4.2 (from fastapi<1,>=0.143->-r requirements.txt (line 1))
+2026-12-17T10:31:39.8361854Z   Downloading typing_inspection-0.4.5-py3-none-any.whl.metadata (2.6 kB)
+2026-12-17T10:31:39.8463894Z Collecting annotated-doc>=0.0.2 (from fastapi<1,>=0.143->-r requirements.txt (line 1))
+2026-12-17T10:31:39.8495191Z   Downloading annotated_doc-0.0.7-py3-none-any.whl.metadata (6.4 kB)
+2026-12-17T10:31:39.8678988Z Collecting click>=7.0 (from uvicorn<1,>=0.54->uvicorn[standard]<1,>=0.54->-r requirements.txt (line 4))
+2026-12-17T10:31:39.8709906Z   Downloading click-8.5.1-py3-none-any.whl.metadata (2.6 kB)
+2026-12-17T10:31:39.8821711Z Collecting h11>=0.8 (from uvicorn<1,>=0.54->uvicorn[standard]<1,>=0.54->-r requirements.txt (line 4))
+2026-12-17T10:31:39.8853096Z   Downloading h11-0.16.0-py3-none-any.whl.metadata (8.3 kB)
+2026-12-17T10:31:39.8990586Z Collecting six (from pystray<1,>=0.19.5->-r requirements.txt (line 6))
+2026-12-17T10:31:39.9022008Z   Downloading six-1.17.0-py2.py3-none-any.whl.metadata (1.7 kB)
+2026-12-17T10:31:39.9144193Z Collecting python-xlib>=0.17 (from pystray<1,>=0.19.5->-r requirements.txt (line 6))
+2026-12-17T10:31:39.9174997Z   Downloading python_xlib-0.33-py2.py3-none-any.whl.metadata (6.2 kB)
+2026-12-17T10:31:39.9407817Z Collecting pyparsing>=2.4.7 (from cloudscraper<2,>=1.2.71->-r requirements.txt (line 9))
+2026-12-17T10:31:39.9440449Z   Downloading pyparsing-3.3.4-py3-none-any.whl.metadata (5.8 kB)
+2026-12-17T10:31:39.9563136Z Collecting requests-toolbelt>=0.9.1 (from cloudscraper<2,>=1.2.71->-r requirements.txt (line 9))
+2026-12-17T10:31:39.9594793Z   Downloading requests_toolbelt-1.0.0-py2.py3-none-any.whl.metadata (14 kB)
+2026-12-17T10:31:40.1455890Z Collecting charset_normalizer<4,>=2 (from requests<3,>=2.34->requests[socks]<3,>=2.34->-r requirements.txt (line 12))
+2026-12-17T10:31:40.1491615Z   Downloading charset_normalizer-3.5.3-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl.metadata (43 kB)
+2026-12-17T10:31:40.1660495Z Collecting idna<4,>=2.5 (from requests<3,>=2.34->requests[socks]<3,>=2.34->-r requirements.txt (line 12))
+2026-12-17T10:31:40.1692539Z   Downloading idna-3.22-py3-none-any.whl.metadata (7.2 kB)
+2026-12-17T10:31:40.1912803Z Collecting urllib3<3,>=1.26 (from requests<3,>=2.34->requests[socks]<3,>=2.34->-r requirements.txt (line 12))
+2026-12-17T10:31:40.1948335Z   Downloading urllib3-2.8.1-py3-none-any.whl.metadata (6.9 kB)
+2026-12-17T10:31:40.2127307Z Collecting certifi>=2023.5.7 (from requests<3,>=2.34->requests[socks]<3,>=2.34->-r requirements.txt (line 12))
+2026-12-17T10:31:40.2160543Z   Downloading certifi-2026.11.20-py3-none-any.whl.metadata (2.5 kB)
+2026-12-17T10:31:40.2313048Z Collecting trio<1.0,>=0.31.0 (from selenium<5,>=4.51->-r requirements.txt (line 13))
+2026-12-17T10:31:40.2345550Z   Downloading trio-0.35.0-py3-none-any.whl.metadata (8.5 kB)
+2026-12-17T10:31:40.2480694Z Collecting trio-websocket<1.0,>=0.12.2 (from selenium<5,>=4.51->-r requirements.txt (line 13))
+2026-12-17T10:31:40.2520079Z   Downloading trio_websocket-0.12.2-py3-none-any.whl.metadata (5.1 kB)
+2026-12-17T10:31:40.2697978Z Collecting websocket-client<2.0,>=1.8.0 (from selenium<5,>=4.51->-r requirements.txt (line 13))
+2026-12-17T10:31:40.2732047Z   Downloading websocket_client-1.9.2-py3-none-any.whl.metadata (8.3 kB)
+2026-12-17T10:31:40.3758336Z Collecting cffi>=2.0.0 (from cryptography<51,>=50->-r requirements.txt (line 15))
+2026-12-17T10:31:40.3793558Z   Downloading cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (2.5 kB)
+2026-12-17T10:31:40.3988675Z Collecting python-dotenv<2.0.0,>=0.19.2 (from confz<3,>=2.1->-r requirements.txt (line 18))
+2026-12-17T10:31:40.4021875Z   Downloading python_dotenv-1.2.4-py3-none-any.whl.metadata (29 kB)
+2026-12-17T10:31:40.4141608Z Collecting toml<0.11.0,>=0.10.2 (from confz<3,>=2.1->-r requirements.txt (line 18))
+2026-12-17T10:31:40.4173299Z   Downloading toml-0.10.2-py2.py3-none-any.whl.metadata (7.1 kB)
+2026-12-17T10:31:40.4342303Z Collecting python-dateutil>=2.6 (from pendulum<4,>=3.3->-r requirements.txt (line 21))
+2026-12-17T10:31:40.4375866Z   Downloading python_dateutil-4.0.0-py3-none-any.whl.metadata (7.3 kB)
+2026-12-17T10:31:40.5660612Z Collecting websockets (from undetected-chromedriver<4,>=3.5.5->-r requirements.txt (line 25))
+2026-12-17T10:31:40.5694961Z   Downloading websockets-17.4-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl.metadata (6.3 kB)
+2026-12-17T10:31:40.5860514Z Collecting lxml_html_clean (from lxml[html-clean]<7,>=6.1->-r requirements.txt (line 17))
+2026-12-17T10:31:40.5893198Z   Downloading lxml_html_clean-0.4.7-py3-none-any.whl.metadata (2.4 kB)
+2026-12-17T10:31:40.6002665Z Collecting annotated-types>=0.6.0 (from pydantic>=2.9.0->fastapi<1,>=0.143->-r requirements.txt (line 1))
+2026-12-17T10:31:40.6033430Z   Downloading annotated_types-0.8.0-py3-none-any.whl.metadata (15 kB)
+2026-12-17T10:31:41.3318199Z Collecting pydantic-core==2.50.5 (from pydantic>=2.9.0->fastapi<1,>=0.143->-r requirements.txt (line 1))
+2026-12-17T10:31:41.3354697Z   Downloading pydantic_core-2.50.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (6.6 kB)
+2026-12-17T10:31:41.3510627Z Collecting PySocks!=1.5.7,>=1.5.6 (from requests[socks]<3,>=2.34->-r requirements.txt (line 12))
+2026-12-17T10:31:41.3545030Z   Downloading PySocks-1.7.1-py3-none-any.whl.metadata (13 kB)
+2026-12-17T10:31:41.3695353Z Collecting attrs>=23.2.0 (from trio<1.0,>=0.31.0->selenium<5,>=4.51->-r requirements.txt (line 13))
+2026-12-17T10:31:41.3728816Z   Downloading attrs-26.1.0-py3-none-any.whl.metadata (8.8 kB)
+2026-12-17T10:31:41.3858503Z Collecting sortedcontainers (from trio<1.0,>=0.31.0->selenium<5,>=4.51->-r requirements.txt (line 13))
+2026-12-17T10:31:41.3891873Z   Downloading sortedcontainers-2.4.0-py2.py3-none-any.whl.metadata (10 kB)
+2026-12-17T10:31:41.3998420Z Collecting outcome (from trio<1.0,>=0.31.0->selenium<5,>=4.51->-r requirements.txt (line 13))
+2026-12-17T10:31:41.4031159Z   Downloading outcome-1.3.0.post0-py2.py3-none-any.whl.metadata (2.6 kB)
+2026-12-17T10:31:41.4147841Z Collecting sniffio>=1.3.0 (from trio<1.0,>=0.31.0->selenium<5,>=4.51->-r requirements.txt (line 13))
+2026-12-17T10:31:41.4179425Z   Downloading sniffio-1.3.1-py3-none-any.whl.metadata (3.9 kB)
+2026-12-17T10:31:41.4308409Z Collecting wsproto>=0.14 (from trio-websocket<1.0,>=0.12.2->selenium<5,>=4.51->-r requirements.txt (line 13))
+2026-12-17T10:31:41.4362746Z   Downloading wsproto-1.3.2-py3-none-any.whl.metadata (5.2 kB)
+2026-12-17T10:31:41.4782133Z Collecting httptools>=0.8.0 (from uvicorn[standard]<1,>=0.54->-r requirements.txt (line 4))
+2026-12-17T10:31:41.4817605Z   Downloading httptools-0.9.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl.metadata (3.5 kB)
+2026-12-17T10:31:41.5240694Z Collecting uvloop>=0.15.1 (from uvicorn[standard]<1,>=0.54->-r requirements.txt (line 4))
+2026-12-17T10:31:41.5275731Z   Downloading uvloop-0.24.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (4.9 kB)
+2026-12-17T10:31:41.5997276Z Collecting watchfiles>=0.20 (from uvicorn[standard]<1,>=0.54->-r requirements.txt (line 4))
+2026-12-17T10:31:41.6031536Z   Downloading watchfiles-1.3.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (4.9 kB)
+2026-12-17T10:31:41.6166346Z Collecting iniconfig>=2 (from pytest)
+2026-12-17T10:31:41.6196353Z   Downloading iniconfig-2.3.1-py3-none-any.whl.metadata (2.8 kB)
+2026-12-17T10:31:41.6311605Z Collecting pluggy<2,>=1.6 (from pytest)
+2026-12-17T10:31:41.6342590Z   Downloading pluggy-1.7.0-py3-none-any.whl.metadata (5.0 kB)
+2026-12-17T10:31:41.6520079Z Collecting pygments>=2.15 (from pytest)
+2026-12-17T10:31:41.6550936Z   Downloading pygments-2.21.0-py3-none-any.whl.metadata (2.5 kB)
+2026-12-17T10:31:41.6725964Z Collecting pycparser (from cffi>=2.0.0->cryptography<51,>=50->-r requirements.txt (line 15))
+2026-12-17T10:31:41.6755738Z   Downloading pycparser-3.12-py3-none-any.whl.metadata (9.7 kB)
+2026-12-17T10:31:41.7027045Z Downloading fastapi-0.168.1-py3-none-any.whl (164 kB)
+2026-12-17T10:31:41.7086233Z Downloading opentelemetry_api-1.45.3-py3-none-any.whl (60 kB)
+2026-12-17T10:31:41.7133587Z Downloading uvicorn-0.58.0-py3-none-any.whl (89 kB)
+2026-12-17T10:31:41.7183163Z Downloading pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (848 kB)
+2026-12-17T10:31:41.7272700Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 848.8/848.8 kB 145.5 MB/s  0:00:00
+2026-12-17T10:31:41.7302505Z Downloading pystray-0.19.5-py2.py3-none-any.whl (49 kB)
+2026-12-17T10:31:41.7356009Z Downloading pillow-12.3.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (6.9 MB)
+2026-12-17T10:31:41.7587592Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 6.9/6.9 MB 327.4 MB/s  0:00:00
+2026-12-17T10:31:41.7620274Z Downloading python_multipart-0.0.35-py3-none-any.whl (32 kB)
+2026-12-17T10:31:41.7669045Z Downloading cloudscraper-1.2.71-py2.py3-none-any.whl (99 kB)
+2026-12-17T10:31:41.7732654Z Downloading colorama-0.4.6-py2.py3-none-any.whl (25 kB)
+2026-12-17T10:31:41.7785128Z Downloading pretty_errors-1.2.25-py3-none-any.whl (17 kB)
+2026-12-17T10:31:41.7835595Z Downloading requests-2.34.2-py3-none-any.whl (73 kB)
+2026-12-17T10:31:41.7900175Z Downloading selenium-4.55.0-py3-none-any.whl (12.3 MB)
+2026-12-17T10:31:41.8262944Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 12.3/12.3 MB 348.9 MB/s  0:00:00
+2026-12-17T10:31:41.8295610Z Downloading tqdm-4.70.2-py3-none-any.whl (80 kB)
+2026-12-17T10:31:41.8353663Z Downloading cryptography-50.0.2-cp311-abi3-manylinux_2_34_x86_64.whl (4.8 MB)
+2026-12-17T10:31:41.8504900Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4.8/4.8 MB 364.7 MB/s  0:00:00
+2026-12-17T10:31:41.8554433Z Downloading pycryptodome-4.8.0-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (3.6 MB)
+2026-12-17T10:31:41.8662447Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3.6/3.6 MB 367.0 MB/s  0:00:00
+2026-12-17T10:31:41.8701466Z Downloading lxml-6.2.1-cp312-cp312-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl (5.3 MB)
+2026-12-17T10:31:41.8871839Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 5.3/5.3 MB 346.5 MB/s  0:00:00
+2026-12-17T10:31:41.8917411Z Downloading confz-2.1.0-py3-none-any.whl (16 kB)
+2026-12-17T10:31:41.8965842Z Downloading pydantic_extra_types-2.11.1-py3-none-any.whl (79 kB)
+2026-12-17T10:31:41.9017114Z Downloading packaging-26.4-py3-none-any.whl (140 kB)
+2026-12-17T10:31:41.9071763Z Downloading pendulum-3.3.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (341 kB)
+2026-12-17T10:31:41.9128470Z Downloading croniter-6.2.4-py3-none-any.whl (46 kB)
+2026-12-17T10:31:41.9155605Z Using cached setuptools-84.2.1-py3-none-any.whl (876 kB)
+2026-12-17T10:31:41.9190890Z Downloading charset_normalizer-3.5.3-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (257 kB)
+2026-12-17T10:31:41.9243802Z Downloading idna-3.22-py3-none-any.whl (70 kB)
+2026-12-17T10:31:41.9295434Z Downloading pydantic-2.14.4-py3-none-any.whl (494 kB)
+2026-12-17T10:31:41.9364393Z Downloading pydantic_core-2.50.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (2.3 MB)
+2026-12-17T10:31:41.9457342Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2.3/2.3 MB 295.8 MB/s  0:00:00
+2026-12-17T10:31:41.9489142Z Downloading python_dotenv-1.2.4-py3-none-any.whl (23 kB)
+2026-12-17T10:31:41.9535782Z Downloading toml-0.10.2-py2.py3-none-any.whl (16 kB)
+2026-12-17T10:31:41.9583713Z Downloading trio-0.35.0-py3-none-any.whl (513 kB)
+2026-12-17T10:31:41.9640235Z Downloading trio_websocket-0.12.2-py3-none-any.whl (21 kB)
+2026-12-17T10:31:41.9685322Z Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
+2026-12-17T10:31:41.9733262Z Downloading urllib3-2.8.1-py3-none-any.whl (137 kB)
+2026-12-17T10:31:41.9781485Z Downloading PySocks-1.7.1-py3-none-any.whl (16 kB)
+2026-12-17T10:31:41.9828981Z Downloading websocket_client-1.9.2-py3-none-any.whl (95 kB)
+2026-12-17T10:31:41.9878588Z Downloading pytest-9.2.0-py3-none-any.whl (411 kB)
+2026-12-17T10:31:41.9933670Z Downloading pluggy-1.7.0-py3-none-any.whl (27 kB)
+2026-12-17T10:31:41.9995319Z Downloading slimeface-2024.9.27-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (475 kB)
+2026-12-17T10:31:42.0067942Z Downloading tzdata-2026.6-py2.py3-none-any.whl (348 kB)
+2026-12-17T10:31:42.0111532Z Downloading annotated_doc-0.0.7-py3-none-any.whl (5.3 kB)
+2026-12-17T10:31:42.0157969Z Downloading annotated_types-0.8.0-py3-none-any.whl (13 kB)
+2026-12-17T10:31:42.0204432Z Downloading anyio-4.16.0-py3-none-any.whl (134 kB)
+2026-12-17T10:31:42.0255100Z Downloading attrs-26.1.0-py3-none-any.whl (67 kB)
+2026-12-17T10:31:42.0306165Z Downloading certifi-2026.11.20-py3-none-any.whl (127 kB)
+2026-12-17T10:31:42.0359156Z Downloading cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (221 kB)
+2026-12-17T10:31:42.0410338Z Downloading click-8.5.1-py3-none-any.whl (126 kB)
+2026-12-17T10:31:42.0458455Z Downloading h11-0.16.0-py3-none-any.whl (37 kB)
+2026-12-17T10:31:42.0509465Z Downloading httptools-0.9.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (552 kB)
+2026-12-17T10:31:42.0563208Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 552.8/552.8 kB 100.1 MB/s  0:00:00
+2026-12-17T10:31:42.0592925Z Downloading iniconfig-2.3.1-py3-none-any.whl (7.6 kB)
+2026-12-17T10:31:42.0640901Z Downloading outcome-1.3.0.post0-py2.py3-none-any.whl (10 kB)
+2026-12-17T10:31:42.0689637Z Downloading pygments-2.21.0-py3-none-any.whl (1.3 MB)
+2026-12-17T10:31:42.0753560Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.3/1.3 MB 242.6 MB/s  0:00:00
+2026-12-17T10:31:42.0785442Z Downloading pyparsing-3.3.4-py3-none-any.whl (124 kB)
+2026-12-17T10:31:42.0836248Z Downloading python_dateutil-4.0.0-py3-none-any.whl (92 kB)
+2026-12-17T10:31:42.0884933Z Downloading python_xlib-0.33-py2.py3-none-any.whl (182 kB)
+2026-12-17T10:31:42.0935192Z Downloading requests_toolbelt-1.0.0-py2.py3-none-any.whl (54 kB)
+2026-12-17T10:31:42.0981301Z Downloading six-1.17.0-py2.py3-none-any.whl (11 kB)
+2026-12-17T10:31:42.1029933Z Downloading sniffio-1.3.1-py3-none-any.whl (10 kB)
+2026-12-17T10:31:42.1074020Z Downloading starlette-1.10.0-py3-none-any.whl (80 kB)
+2026-12-17T10:31:42.1121523Z Downloading typing_inspection-0.4.5-py3-none-any.whl (14 kB)
+2026-12-17T10:31:42.1168849Z Downloading uvloop-0.24.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (4.5 MB)
+2026-12-17T10:31:42.1309284Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4.5/4.5 MB 372.1 MB/s  0:00:00
+2026-12-17T10:31:42.1341893Z Downloading watchfiles-1.3.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (458 kB)
+2026-12-17T10:31:42.1400122Z Downloading websockets-17.4-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (226 kB)
+2026-12-17T10:31:42.1453037Z Downloading wsproto-1.3.2-py3-none-any.whl (24 kB)
+2026-12-17T10:31:42.1498208Z Downloading lxml_html_clean-0.4.7-py3-none-any.whl (16 kB)
+2026-12-17T10:31:42.1543208Z Downloading pycparser-3.12-py3-none-any.whl (62 kB)
+2026-12-17T10:31:42.1590343Z Downloading sortedcontainers-2.4.0-py2.py3-none-any.whl (29 kB)
+2026-12-17T10:31:42.3601734Z Building wheels for collected packages: undetected-chromedriver
+2026-12-17T10:31:42.3611637Z   Building wheel for undetected-chromedriver (pyproject.toml): started
+2026-12-17T10:31:42.6163170Z   Building wheel for undetected-chromedriver (pyproject.toml): finished with status 'done'
+2026-12-17T10:31:42.6171389Z   Created wheel for undetected-chromedriver: filename=undetected_chromedriver-3.5.5-py3-none-any.whl size=47130 sha256=62c57367f5a884df20a7ca24814626ef6f24bb02dcb3e2c1e7360b7496f8eaee
+2026-12-17T10:31:42.6173216Z   Stored in directory: /home/runner/.cache/pip/wheels/c4/f1/aa/9de6cf276210554d91e9c0526864563e850a428c5e76da4914
+2026-12-17T10:31:42.6232493Z Successfully built undetected-chromedriver
+2026-12-17T10:31:42.7545144Z Installing collected packages: sortedcontainers, slimeface, websockets, websocket-client, uvloop, urllib3, tzdata, typing-extensions, tqdm, toml, sniffio, six, setuptools, PyYAML, python-multipart, python-dotenv, PySocks, pyparsing, pygments, pycryptodome, pycparser, pluggy, Pillow, packaging, lxml, iniconfig, idna, httptools, h11, colorama, click, charset_normalizer, certifi, attrs, annotated-types, annotated-doc, wsproto, uvicorn, typing-inspection, requests, python-xlib, python-dateutil, pytest, pydantic-core, pretty-errors, outcome, opentelemetry-api, lxml_html_clean, cffi, anyio, watchfiles, trio, starlette, requests-toolbelt, pystray, pydantic, pendulum, cryptography, croniter, trio-websocket, pydantic-extra-types, fastapi, confz, cloudscraper, selenium, undetected-chromedriver
+2026-12-17T10:31:49.9564369Z 
+2026-12-17T10:31:49.9620502Z Successfully installed Pillow-12.3.0 PySocks-1.7.1 PyYAML-6.0.5 annotated-doc-0.0.7 annotated-types-0.8.0 anyio-4.16.0 attrs-26.1.0 certifi-2026.11.20 cffi-2.1.1 charset_normalizer-3.5.3 click-8.5.1 cloudscraper-1.2.71 colorama-0.4.6 confz-2.1.0 croniter-6.2.4 cryptography-50.0.2 fastapi-0.168.1 h11-0.16.0 httptools-0.9.0 idna-3.22 iniconfig-2.3.1 lxml-6.2.1 lxml_html_clean-0.4.7 opentelemetry-api-1.45.3 outcome-1.3.0.post0 packaging-26.4 pendulum-3.3.0 pluggy-1.7.0 pretty-errors-1.2.25 pycparser-3.12 pycryptodome-4.8.0 pydantic-2.14.4 pydantic-core-2.50.5 pydantic-extra-types-2.11.1 pygments-2.21.0 pyparsing-3.3.4 pystray-0.19.5 pytest-9.2.0 python-dateutil-4.0.0 python-dotenv-1.2.4 python-multipart-0.0.35 python-xlib-0.33 requests-2.34.2 requests-toolbelt-1.0.0 selenium-4.55.0 setuptools-84.2.1 six-1.17.0 slimeface-2024.9.27 sniffio-1.3.1 sortedcontainers-2.4.0 starlette-1.10.0 toml-0.10.2 tqdm-4.70.2 trio-0.35.0 trio-websocket-0.12.2 typing-extensions-4.16.0 typing-inspection-0.4.5 tzdata-2026.6 undetected-chromedriver-3.5.5 urllib3-2.8.1 uvicorn-0.58.0 uvloop-0.24.0 watchfiles-1.3.0 websocket-client-1.9.2 websockets-17.4 wsproto-1.3.2
+2026-12-17T10:31:49.9627738Z 
+2026-12-17T10:31:49.9628109Z [notice] A new release of pip is available: 26.3 -> 26.3.1
+2026-12-17T10:31:49.9628811Z [notice] To update, run: pip install --upgrade pip
+2026-12-17T10:31:50.2176173Z ##[group]Run python -m pytest tests/test_desktop_lease.py tests/test_idle_desktop.py tests/test_browser_reaping.py -q
+2026-12-17T10:31:50.2177317Z [36;1mpython -m pytest tests/test_desktop_lease.py tests/test_idle_desktop.py tests/test_browser_reaping.py -q[0m
+2026-12-17T10:31:50.2211236Z shell: /usr/bin/bash -e {0}
+2026-12-17T10:31:50.2211509Z env:
+2026-12-17T10:31:50.2211787Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-17T10:31:50.2212238Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-17T10:31:50.2212671Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-17T10:31:50.2213056Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-17T10:31:50.2213447Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-17T10:31:50.2213840Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-17T10:31:50.2214168Z ##[endgroup]
+2026-12-17T10:31:59.0990139Z .........................F.................... [100%]
+2026-12-17T10:31:59.0990874Z =================================== FAILURES ===================================
+2026-12-17T10:31:59.0992241Z _ VncProxyDesktopTests.test_forward_asks_the_owner_before_opening_the_desktop_stream _
+2026-12-17T10:31:59.0992899Z 
+2026-12-17T10:31:59.0993626Z self = <test_idle_desktop.VncProxyDesktopTests testMethod=test_forward_asks_the_owner_before_opening_the_desktop_stream>
+2026-12-17T10:31:59.0994500Z 
+2026-12-17T10:31:59.0995013Z     def test_forward_asks_the_owner_before_opening_the_desktop_stream(self):
+2026-12-17T10:31:59.0996156Z         if not hasattr(socket, 'AF_UNIX'): self.skipTest('AF_UNIX socket required')
+2026-12-17T10:31:59.0997171Z         self.start_control()
+2026-12-17T10:31:59.0997758Z         listener = socket.socket()
+2026-12-17T10:31:59.0998410Z         listener.bind(('127.0.0.1', 0))
+2026-12-17T10:31:59.0999133Z         listener.listen(1)
+2026-12-17T10:31:59.0999826Z         port = listener.getsockname()[1]
+2026-12-17T10:31:59.1000454Z         def serve():
+2026-12-17T10:31:59.1001132Z             connection, _ = listener.accept()
+2026-12-17T10:31:59.1001936Z             self.events.append('rfb')
+2026-12-17T10:31:59.1002634Z             connection.sendall(b'RFB 003.008\n')
+2026-12-17T10:31:59.1003243Z             connection.close()
+2026-12-17T10:31:59.1003910Z         threading.Thread(target=serve, daemon=True).start()
+2026-12-17T10:31:59.1005034Z         environment = {'JAVSP_GOOGLE_VNC_HOST': '127.0.0.1', 'JAVSP_GOOGLE_VNC_PORT': str(port),
+2026-12-17T10:31:59.1006291Z                        'JAVSP_XDESKTOP_CONTROL': str(self.control)}
+2026-12-17T10:31:59.1007186Z         with patch.dict(os.environ, environment):
+2026-12-17T10:31:59.1008284Z             asyncio.run(self.vnc_proxy.forward_vnc(self.fake_websocket(), lambda: True))
+2026-12-17T10:31:59.1009030Z         listener.close()
+2026-12-17T10:31:59.1009818Z         # forward_vnc's finally closes the viewer WebSocket gracefully (1000)
+2026-12-17T10:31:59.1010772Z         # since 9aaedc04 (single-viewer desktop); the event is expected.
+2026-12-17T10:31:59.1011577Z >       self.assertEqual(self.events, ['vnc-start', 'rfb', 'accept', 'close:1000'])
+2026-12-17T10:31:59.1012656Z E       AssertionError: Lists differ: ['vnc-start', 'accept', 'rfb', 'close:1000'] != ['vnc-start', 'rfb', 'accept', 'close:1000']
+2026-12-17T10:31:59.1013467Z E       
+2026-12-17T10:31:59.1013789Z E       First differing element 1:
+2026-12-17T10:31:59.1014195Z E       'accept'
+2026-12-17T10:31:59.1014512Z E       'rfb'
+2026-12-17T10:31:59.1014816Z E       
+2026-12-17T10:31:59.1015189Z E       - ['vnc-start', 'accept', 'rfb', 'close:1000']
+2026-12-17T10:31:59.1015712Z E       ?                        -------
+2026-12-17T10:31:59.1016108Z E       
+2026-12-17T10:31:59.1016641Z E       + ['vnc-start', 'rfb', 'accept', 'close:1000']
+2026-12-17T10:31:59.1017124Z E       ?               +++++++
+2026-12-17T10:31:59.1017371Z 
+2026-12-17T10:31:59.1017584Z tests/test_idle_desktop.py:322: AssertionError
+2026-12-17T10:31:59.1018666Z =========================== short test summary info ============================
+2026-12-17T10:31:59.1020399Z FAILED tests/test_idle_desktop.py::VncProxyDesktopTests::test_forward_asks_the_owner_before_opening_the_desktop_stream - AssertionError: Lists differ: ['vnc-start', 'accept', 'rfb', 'close:1000'] != ['vnc-start', 'rfb', 'accept', 'close:1000']
+2026-12-17T10:31:59.1023538Z 
+2026-12-17T10:31:59.1023725Z First differing element 1:
+2026-12-17T10:31:59.1024095Z 'accept'
+2026-12-17T10:31:59.1024371Z 'rfb'
+2026-12-17T10:31:59.1024537Z 
+2026-12-17T10:31:59.1024744Z - ['vnc-start', 'accept', 'rfb', 'close:1000']
+2026-12-17T10:31:59.1025234Z ?                        -------
+2026-12-17T10:31:59.1025487Z 
+2026-12-17T10:31:59.1025680Z + ['vnc-start', 'rfb', 'accept', 'close:1000']
+2026-12-17T10:31:59.1026124Z ?               +++++++
+2026-12-17T10:31:59.1026743Z 1 failed, 45 passed, 28 subtests passed in 8.00s
+2026-12-17T10:31:59.1891194Z ##[error]Process completed with exit code 1.
+2026-12-17T10:31:59.2011289Z Post job cleanup.
+2026-12-17T10:31:59.2911086Z [command]/usr/bin/git version
+2026-12-17T10:31:59.2961884Z git version 2.56.1
+2026-12-17T10:31:59.3002550Z Temporarily overriding HOME='/home/runner/work/_temp/869b6107-4d78-4ed9-8cf0-fa3ca7bf8b08' before making global git config changes
+2026-12-17T10:31:59.3004191Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-17T10:31:59.3008060Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/javsp-web-fnos/javsp-web-fnos
+2026-12-17T10:31:59.3051568Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-17T10:31:59.3091176Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-17T10:31:59.3450219Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-17T10:31:59.3479886Z http.https://github.com/.extraheader
+2026-12-17T10:31:59.3492248Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-17T10:31:59.3534128Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-17T10:31:59.3880605Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-17T10:31:59.3938396Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-17T10:31:59.4448267Z Cleaning up orphan processes
+2026-12-17T10:31:59.4843310Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-go@v5, actions/setup-python@v5. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
