@@ -1,0 +1,3 @@
+JAVSP_PROGRESS {"stage":"crawler","name":"javsp.web.demo","status":"running","attempt":0,"total":2}
+JAVSP_PROGRESS {"stage":"crawler","name":"javsp.web.demo","status":"failed","reason":"missing key","health_status":"invalid_response"}
+JAVSP_PROGRESS {"stage":"concurrent","done":1,"total":1}

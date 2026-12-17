@@ -1,0 +1,3 @@
+JAVSP_PROGRESS {"stage":"crawler","name":"javsp.web.demo","status":"running","attempt":0,"total":3}
+JAVSP_PROGRESS {"stage":"crawler","name":"javsp.web.demo","status":"duplicate","reason":"javsp.web.demo: 'TEST-001': 存在2个完全匹配目标番号的搜索结果"}
+JAVSP_PROGRESS {"stage":"concurrent","done":1,"total":1}

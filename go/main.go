@@ -16,11 +16,15 @@ import (
 	"strings"
 	"syscall"
 
+	"javsp-go/internal/crawlone"
 	"javsp-go/internal/httpsrv"
 	"javsp-go/internal/wire"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "crawl-one" {
+		os.Exit(crawlone.Run(context.Background(), os.Args[2:], os.Stdout, os.Stderr))
+	}
 	var (
 		dataDir      = flag.String("data-dir", "", "data directory (default $JAVSP_WEB_DATA_DIR or data)")
 		webDir       = flag.String("web-dir", "", "static frontend directory (default javsp_web/web)")

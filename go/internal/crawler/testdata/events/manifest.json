@@ -1,0 +1,80 @@
+{
+  "success": {
+    "result_keys": [
+      "demo"
+    ],
+    "lines": 3
+  },
+  "not_found": {
+    "result_keys": [],
+    "lines": 3
+  },
+  "duplicate": {
+    "result_keys": [],
+    "lines": 3
+  },
+  "manual_deferred": {
+    "result_keys": [],
+    "lines": 3
+  },
+  "blocked": {
+    "result_keys": [],
+    "lines": 3
+  },
+  "challenge": {
+    "result_keys": [],
+    "lines": 3
+  },
+  "credential": {
+    "result_keys": [],
+    "lines": 3
+  },
+  "permission": {
+    "result_keys": [],
+    "lines": 3
+  },
+  "website": {
+    "result_keys": [],
+    "lines": 3
+  },
+  "invalid_response": {
+    "result_keys": [],
+    "lines": 3
+  },
+  "retry_then_success": {
+    "result_keys": [
+      "demo"
+    ],
+    "lines": 4
+  },
+  "network_exhausted": {
+    "result_keys": [],
+    "lines": 4
+  },
+  "http_403": {
+    "result_keys": [],
+    "lines": 3
+  },
+  "http_404": {
+    "result_keys": [],
+    "lines": 3
+  },
+  "timeout": {
+    "result_keys": [],
+    "lines": 3
+  },
+  "skipped": {
+    "result_keys": [],
+    "lines": 2
+  },
+  "skipped_reason": {
+    "result_keys": [],
+    "lines": 2
+  },
+  "cid_with_dvdid": {
+    "result_keys": [
+      "cid_site"
+    ],
+    "lines": 6
+  }
+}
