@@ -14,6 +14,7 @@ import (
 
 	"javsp-go/internal/aichat"
 	"javsp-go/internal/artwork"
+	"javsp-go/internal/browser"
 	"javsp-go/internal/contracts"
 	"javsp-go/internal/crawlerconfig"
 	"javsp-go/internal/discovery"
@@ -91,10 +92,18 @@ type App struct {
 	Presets      *presets.Service
 	JavRanking   *javranking.Service
 
-	// browserBackend is the manual-browser bridge (nil when the Python loopback
-	// bridge URL is not configured); ScopeManager, ControlHandler, DesktopHandler
-	// and verif.BrowserAdapter share it.
+	// browserBackend is the manual-browser session owner shared by
+	// ScopeManager (internal fetch/result callbacks), ControlHandler,
+	// DesktopHandler and verif.BrowserAdapter (discovery verification).
+	// JAVSP_BROWSER_ENGINE=go selects the in-process Go browser.Manager
+	// (rod); the default python keeps the HTTPBrowserBackend loopback bridge
+	// (nil when JAVSP_MANUAL_BROWSER_URL is unset) — one-key rollback.
 	browserBackend sidecar.BrowserBackend
+
+	// BrowserEngine is the resolved JAVSP_BROWSER_ENGINE switch (python
+	// default / go); browserManager is non-nil only on the go path.
+	BrowserEngine  string
+	browserManager *browser.Manager
 
 	// crawlerStore holds the disabled built-in crawler set (used by the task
 	// detail google_cover_candidates filter alongside the retired crawlers).
@@ -181,12 +190,33 @@ func New(opts Options) (*App, error) {
 		Owned:  app.ownedIdentifiers,
 	}
 	app.Desktop = sidecar.NewDesktopHub()
-	bridgeURL := strings.TrimSpace(os.Getenv("JAVSP_MANUAL_BROWSER_URL"))
-	if bridgeURL != "" {
+	// 189 P8 (ported 191 P3c): the go engine owns manual-browser sessions
+	// in-process (browser.Manager implements sidecar.BrowserBackend;
+	// discovery/verif verification and the internal fetch callbacks all flow
+	// through the same backend). The cross-process desktop lease defaults to
+	// the supervisor control socket when present (DefaultDesktopLease),
+	// keeping the single-desktop mutual exclusion with the Python Google
+	// browser.
+	app.BrowserEngine = browser.EngineFromEnv()
+	if app.BrowserEngine == "go" {
+		mgr := browser.New(browser.Config{
+			Port:   app.listenPort(),
+			Scheme: app.listenScheme(),
+			Hub:    app.Desktop,
+		})
+		app.browserManager = mgr
+		app.browserBackend = mgr
+		app.closers = append(app.closers, mgr.Shutdown)
+	} else if bridgeURL := strings.TrimSpace(os.Getenv("JAVSP_MANUAL_BROWSER_URL")); bridgeURL != "" {
 		app.browserBackend = &sidecar.HTTPBrowserBackend{BaseURL: bridgeURL}
 	}
 	backend := app.browserBackend
 	app.Scopes = sidecar.NewScopeManager(app.listenPort(), app.listenScheme(), backend)
+	if app.browserManager != nil {
+		// Sidecar tokens stay authoritative: BeginJob owns budget/attempts,
+		// the attached Manager accepts them without double accounting.
+		app.browserManager.AttachScopes(app.Scopes)
+	}
 	app.Control = &sidecar.ControlHandler{Manager: app.Scopes, Backend: backend}
 	app.DesktopHandler = &sidecar.DesktopHandler{Hub: app.Desktop, Backend: backend, Authorized: app.desktopAuthorized}
 
