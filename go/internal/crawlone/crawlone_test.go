@@ -13,8 +13,9 @@ import (
 )
 
 type fakeProvider struct {
-	name string
-	err  error
+	name  string
+	err   error
+	title string // optional override; defaults to 调试标题
 }
 
 func (f *fakeProvider) Name() string { return f.name }
@@ -23,7 +24,11 @@ func (f *fakeProvider) Parse(ctx context.Context, m *provider.MovieInfo) error {
 	if f.err != nil {
 		return f.err
 	}
-	m.Title = provider.StrPtr("调试标题")
+	title := f.title
+	if title == "" {
+		title = "调试标题"
+	}
+	m.Title = provider.StrPtr(title)
 	m.Cover = provider.StrPtr("https://example.test/cover.jpg")
 	m.MarkDynamic("field_sources")
 	m.FieldSources = map[string][]string{"title": {"fake"}}
