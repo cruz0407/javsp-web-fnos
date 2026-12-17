@@ -1,0 +1,765 @@
+#!/usr/bin/env python3
+"""Item 189·P12 real-data detail regression gate (media-library shaped fixture).
+
+Cures the "synthetic-fixture fake test" gap: the fixture is a media library as
+the NAS sees it — ``media_index`` holds the films, the ``tasks`` table is empty,
+and every film lives in its own directory with an NFO, poster, fanart, preview
+and an ``extrafanart`` still gallery. The durable ``library_films`` rows are the
+``indexed-`` discovery records the incremental scan writes (same shape as
+``incremental.index_discovery``), so ``GET /api/tasks/{id}`` walks the exact
+``get_task -> catalog_detail`` cold path the NAS measured 40x slow on.
+
+For every film the gate drives three states — cold (first touch), hot (repeat)
+and If-None-Match conditional — across four endpoints (detail / preview /
+stills / backdrop) on BOTH stacks against the SAME fixture, and asserts:
+
+* status parity, byte parity and JSON key-order parity (the only accepted
+  normaliser is the documented ``progress.output`` set-comprehension sort and
+  the per-side data-dir prefix, exactly like shadow_compare);
+* repeat/conditional timings are per-film batch means (``--second-rounds``),
+  because a single Windows sample is bimodal at the 15.6ms timer tick;
+* timing gates: cold detail p50(GO) <= 1.5 x p50(PY), hot detail p50(GO) <=
+  p50(PY), 304 conditional revalidation p50(GO) <= 1.5 x p50(PY) on the image
+  endpoints, hot second-hit p50(GO) <= p50(PY), and a mixed scenario where 6
+  concurrent fanart 304 revalidations must keep the preview request's queueing
+  delay under 200ms. ``--skip-timing`` keeps the parity gate on platforms
+  without the fast (cgo libjpeg-turbo) decoder; CI runs the full gate.
+
+Usage (repository root, interpreter with requirements.txt installed)::
+
+    python scripts/detail_gate.py --films 99 --report /tmp/detail-gate.json
+    python scripts/detail_gate.py --films 24 --go-binary go/javsp-go.exe --keep
+
+The Go binary is built from ``go/`` when ``--go-binary`` is omitted.
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import math
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import shadow_compare as sc  # noqa: E402  (Harness/Client/Report reuse)
+
+ENDPOINTS = ("detail", "preview", "stills", "backdrop", "cover")
+# Image endpoints answer a conditional (If-None-Match) revalidation with 304:
+# the browser revalidates every fanart/cover URL on each detail paint, so this
+# is the path the NAS HAR showed queueing the preview request (~1s UI stall).
+IMAGE_ENDPOINTS = ("stills", "backdrop", "cover")
+COLD_FACTOR = 1.5
+# 304 revalidation (warm cache hit) budget vs Python: the same stat-keyed
+# freshness proof, so parity+50% covers Windows timer jitter.
+REVALIDATE_FACTOR = 1.5
+# Preview queueing budget under 6 concurrent fanart revalidations (HAR: six
+# fanart 304s filled the browser's connection pool and the preview waited 1s).
+MIXED_CONCURRENCY = 6
+MIXED_QUEUE_BUDGET_MS = 200.0
+MIXED_FILMS = 12
+
+
+# ---------------------------------------------------------------------------
+# Fixture seeding: media-library shape (media_index films, empty tasks table,
+# per-film directory + NFO + poster/fanart/preview + extrafanart stills).
+# ---------------------------------------------------------------------------
+
+SEED_SOURCE = r'''
+import hashlib
+import json
+import os
+import random
+import sys
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+root = Path(sys.argv[1])
+repo = Path(sys.argv[2])
+films = int(sys.argv[3])
+data = root / "data"
+media = root / "media"
+if root.exists():
+    import shutil
+    shutil.rmtree(root)
+data.mkdir(parents=True)
+media.mkdir(parents=True)
+
+os.environ["JAVSP_WEB_DATA_DIR"] = str(data)
+os.environ["JAVSP_VENDOR_DIR"] = str(repo / "vendor" / "JavSP")
+os.environ["JAVSP_FNOS_BRIDGE_ENABLED"] = "0"
+os.environ["JAVSP_FNOS_AUTO_SYNC_AFTER_SCRAPE"] = "0"
+os.environ["JAVSP_FNOS_RUN_ON_START"] = "0"
+sys.path.insert(0, str(repo))
+
+from javsp_web import media_index, storage, task_store  # noqa: E402
+
+storage.ensure_seed_data()
+config_text = (data / "config.yml").read_text(encoding="utf-8").replace("\r\n", "\n")
+(data / "config.yml").write_text(config_text, encoding="utf-8")
+
+
+def photo(path, size, seed, quality=85):
+    """Photo-like deterministic JPEG: seeded noise tile + gradients + shapes.
+
+    Flat synthetic fills decode unrealistically fast; noise and gradients keep
+    the Huffman/IDCT workload representative of real artwork. The per-pixel
+    loop only touches a 128x128 tile; the upscale is C-speed.
+    """
+    rng = random.Random(seed)
+    width, height = size
+    tile = Image.new("RGB", (128, 128))
+    pixels = tile.load()
+    base = (rng.randrange(40, 200), rng.randrange(40, 200), rng.randrange(40, 200))
+    for y in range(128):
+        for x in range(128):
+            pixels[x, y] = (
+                (base[0] + x * 60 // 128 + rng.randrange(48)) % 256,
+                (base[1] + y * 60 // 128 + rng.randrange(48)) % 256,
+                (base[2] + (x + y) * 40 // 256 + rng.randrange(48)) % 256,
+            )
+    image = tile.resize((width, height), Image.BILINEAR)
+    draw = ImageDraw.Draw(image)
+    for _ in range(6):
+        x0, y0 = rng.randrange(width), rng.randrange(height)
+        x1, y1 = rng.randrange(width), rng.randrange(height)
+        draw.ellipse((min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)),
+                     fill=(rng.randrange(256), rng.randrange(256), rng.randrange(256)))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image.save(path, format="JPEG", quality=quality)
+
+
+STILL_SIZES = [(640, 360), (960, 540), (1280, 720), (800, 538)]
+catalog = []
+records = []
+for index in range(films):
+    code = f"P12-{index:03d}"
+    folder = media / code
+    folder.mkdir(parents=True)
+    video = folder / f"{code}.mp4"
+    rng = random.Random(1000 + index)
+    video.write_bytes(bytes(rng.randrange(256) for _ in range(64 * 1024)) * 16)
+    still_count = 4 + index % 9
+    series = "" if index % 3 == 0 else f"系列 {index % 7}"
+    nfo = (
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\" ?>\n"
+        f"<movie><title>影片 {index}</title><num>{code}</num>"
+        f"<uniqueid type=\"num\" default=\"true\">{code}</uniqueid>"
+        f"<set><name>{series or f'系列 {index % 7}'}</name></set>"
+        "<actor><name>演员甲</name></actor><actor><name>演员乙</name></actor>"
+        f"<studio>片商 {index % 5}</studio><premiered>2026-01-{index % 28 + 1:02d}</premiered>"
+        f"<plot>剧情简介 {index}。</plot><runtime>120</runtime></movie>\n"
+    )
+    (folder / f"{code}.nfo").write_text(nfo, encoding="utf-8")
+    photo(folder / "poster.jpg", (600, 900), 2000 + index)
+    photo(folder / "fanart.jpg", (1280, 720), 3000 + index)
+    photo(folder / "preview.jpg", (1280, 720), 4000 + index)
+    stills = []
+    for still in range(still_count):
+        target = folder / "extrafanart" / f"{still + 1}.jpg"
+        photo(target, STILL_SIZES[(index + still) % len(STILL_SIZES)],
+              5000 + index * 32 + still)
+        stills.append(str(target))
+    if index % 4 == 0:
+        (folder / f"{code}.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\n字幕\n",
+                                            encoding="utf-8")
+    stat = video.stat()
+    fingerprint = media_index.fingerprint(video)
+    artwork = {"fanart_file": str(folder / "fanart.jpg"),
+               "poster_file": str(folder / "poster.jpg"),
+               "preview_pics": stills}
+    media_index.save({"path": media_index.key(video), "size": stat.st_size,
+                      "mtime_ns": stat.st_mtime_ns, "identity": code,
+                      "fingerprint": fingerprint, "nfo": str(folder / f"{code}.nfo"),
+                      "artwork": artwork})
+    film_id = "indexed-" + hashlib.sha256(media_index.key(video).encode()).hexdigest()[:24]
+    # Same record shape as incremental.index_discovery (no task_type, no
+    # image_output, artwork_override.cover only, progress.output.save_dir).
+    item = {
+        "id": film_id, "status": "succeeded", "input_directory": str(video),
+        "input_files": [str(video)], "title": f"影片 {index}", "cover_count": 1,
+        "fanart_count": still_count,
+        "artwork_override": {"cover": [str(folder / "poster.jpg")]},
+        "progress": {"metadata": {"dvdid": code, "title": f"影片 {index}",
+                     "actress": ["演员甲", "演员乙"], "producer": f"片商 {index % 5}",
+                     "publish_date": f"2026-01-{index % 28 + 1:02d}", "series": series},
+                     "output": {"save_dir": str(folder)}},
+    }
+    records.append(item)
+    catalog.append({"id": film_id, "code": code, "folder": str(folder),
+                    "stills": still_count, "video": str(video)})
+
+task_store.catalog_discovery_many(records)
+# Deterministic added_at: discovery stamps now_iso(); pin it so both stacks
+# compare byte-identical payloads without a <NOW> normaliser.
+fixed = "2026-12-01T00:00:00+08:00"
+with task_store.connection() as db:
+    for row in db.execute("SELECT id, summary, payload FROM library_films").fetchall():
+        summary = json.loads(row["summary"])
+        payload = json.loads(row["payload"])
+        summary["added_at"] = fixed
+        payload["added_at"] = fixed
+        db.execute("UPDATE library_films SET summary=?, payload=? WHERE id=?",
+                   (json.dumps(summary, ensure_ascii=False, separators=(",", ":")),
+                    json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+                    row["id"]))
+    db.execute("UPDATE film_added SET added_at=?", (fixed,))
+    tasks_rows = db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0]
+    assert tasks_rows == 0, "fixture must keep the tasks table empty"
+
+settings = {
+    "enabled": False, "auto_sync_after_scrape": False, "plot_backfill_enabled": False,
+    "media_dirs": [str(media)], "path_map": {}, "trim_db": str(root / "trimmedia.db"),
+    "trim_img_dir": str(root / "img"), "cron": "5 2 * * *",
+    "schedule_mode": "incremental", "overwrite": True, "backup_db": True,
+    "download_actor_images": False, "sync_artwork": False, "sync_subtitles": False,
+    "proxy": "", "http_timeout": 25, "max_img_bytes": 8388608,
+    "media_exts": [".mp4", ".mkv"],
+}
+(data / "fnos_bridge.json").write_text(json.dumps(settings, ensure_ascii=False, indent=2),
+                                       encoding="utf-8")
+(data / "path-mappings.json").write_text('{"mappings":[]}', encoding="utf-8")
+print(json.dumps({"fixture": str(root), "media": str(media),
+                  "trim_db": str(root / "trimmedia.db"), "films": catalog},
+                 ensure_ascii=False))
+'''
+
+
+def batch_mean(values):
+    """Mean of one film's repeat batch.
+
+    A single sample on Windows is bimodal: an answer that completes in ~1ms
+    still waits for the 15.6ms timer tick whenever the client's wakeup lands
+    on the wrong side of it. Both stacks pay the same penalty, but the median
+    of three samples is a coin flip between "1ms" and "16ms" modes, so the
+    repeat gates aggregate the batch mean instead (the additive penalty is
+    diluted identically on both sides).
+    """
+    return sum(values) / len(values) if values else 0.0
+
+
+def percentile(values, p):
+    ordered = sorted(values)
+    if not ordered:
+        return 0.0
+    rank = max(0, min(len(ordered) - 1, math.ceil(p / 100 * len(ordered)) - 1))
+    return ordered[rank]
+
+
+def seed_fixture(root: Path, repo: Path, python: str, films: int, reuse: bool = False):
+    fixture = root / "fixture"
+    manifest = fixture / "gate-manifest.json"
+    if reuse and manifest.is_file():
+        try:
+            payload = json.loads(manifest.read_text(encoding="utf-8"))
+            return fixture, Path(payload["media"]), Path(payload["trim_db"]), payload["films"]
+        except (OSError, ValueError, KeyError):
+            pass  # unreadable manifest: reseed below
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith(("JAVSP_", "PYTHONPATH"))}
+    env["PYTHONUTF8"] = "1"
+    try:
+        if fixture.exists():
+            shutil.rmtree(fixture)
+        result = subprocess.run(
+            [python, "-c", SEED_SOURCE, str(fixture), str(repo), str(films)],
+            cwd=repo, env=env, capture_output=True, text=True, timeout=900)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError(f"fixture seed failed: {error!r}") from error
+    if result.returncode != 0:
+        raise RuntimeError(f"fixture seed failed:\n{result.stdout}\n{result.stderr}")
+    try:
+        payload = json.loads(result.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError) as error:
+        raise RuntimeError(f"fixture seed produced no manifest: {error!r}") from error
+    with contextlib.suppress(OSError):
+        manifest.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    return fixture, Path(payload["media"]), Path(payload["trim_db"]), payload["films"]
+
+
+# ---------------------------------------------------------------------------
+# Parity helpers
+# ---------------------------------------------------------------------------
+
+def key_order(value, prefix=""):
+    """Recursive insertion-order key sequences (json.loads preserves order)."""
+    out = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            out.append(f"{prefix}.{key}")
+            out.extend(key_order(item, f"{prefix}.{key}"))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            out.extend(key_order(item, f"{prefix}[{index}]"))
+    return out
+
+
+def normalize_detail(text: str, data_dirs: list[Path]) -> str:
+    normalized = sc.text_replace_data_dirs(text, data_dirs)
+    return sc.normalize_task_detail_text(normalized)
+
+
+def normalize_now(value, now):
+    """Order-preserving <NOW> window normaliser (shadow_compare semantics).
+
+    collection.auto.updated_at stamps the wall clock of the first enrich; the
+    two stacks are requested seconds apart, so timestamps inside the run
+    window are runtime state, not a parity defect. Key order is preserved.
+    """
+    if isinstance(value, dict):
+        return {key: normalize_now(item, now) for key, item in value.items()}
+    if isinstance(value, list):
+        return [normalize_now(item, now) for item in value]
+    if isinstance(value, str) and sc.ISO_RE.match(value) and sc._within_now_window(value):
+        return "<NOW>"
+    if (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and abs(float(value) - now) <= sc.ISO_NOW_WINDOW_SECONDS):
+        return "<NOW_EPOCH>"
+    return value
+
+
+def compare_json(go_body: bytes, py_body: bytes, go_dirs, py_dirs):
+    diffs = []
+    go_text = normalize_detail(go_body.decode("utf-8"), go_dirs)
+    py_text = normalize_detail(py_body.decode("utf-8"), py_dirs)
+    if go_text != py_text:
+        try:
+            go_value, py_value = json.loads(go_text), json.loads(py_text)
+        except ValueError:
+            return ["body is not JSON on one side"], None
+        now = time.time()
+        go_value = normalize_now(go_value, now)
+        py_value = normalize_now(py_value, now)
+        go_text = json.dumps(go_value, ensure_ascii=False, separators=(",", ":"))
+        py_text = json.dumps(py_value, ensure_ascii=False, separators=(",", ":"))
+        if go_text != py_text:
+            diffs.extend(sc.json_diff(go_value, py_value, prefix="detail"))
+        go_keys, py_keys = key_order(go_value), key_order(py_value)
+        if go_keys != py_keys:
+            first = next((i for i, (a, b) in enumerate(zip(go_keys, py_keys, strict=False))
+                          if a != b), min(len(go_keys), len(py_keys)))
+            diffs.append(f"key order diverges at {first}: "
+                         f"go={go_keys[first:first + 3]} py={py_keys[first:first + 3]}")
+    return diffs, go_text
+
+
+# ---------------------------------------------------------------------------
+# Gate runner
+# ---------------------------------------------------------------------------
+
+class GateHarness(sc.Harness):
+    """shadow_compare harness with a larger image-index readiness budget.
+
+    The background index is throttled on both stacks (~1s/film); a 99-film
+    media library needs more than shadow_compare's 90s startup window.
+    """
+
+    def wait_ready(self):
+        deadline = time.monotonic() + 45
+        last = ""
+        for side, client in (("go", self.go_client), ("py", self.py_client)):
+            while True:
+                try:
+                    response = client.request("GET", "/health")
+                    if response.status == 200:
+                        break
+                    last = f"{side} health={response.status} {response.body[:200]!r}"
+                except Exception as error:  # noqa: BLE001 - booting
+                    last = f"{side} {error!r}"
+                if time.monotonic() > deadline:
+                    raise RuntimeError(f"server did not become healthy: {last}")
+                time.sleep(0.15)
+            response = client.login()
+            if response.status != 200:
+                raise RuntimeError(
+                    f"{side} login failed: {response.status} {response.body[:300]!r}")
+        deadline = time.monotonic() + 420
+        for side, client in (("go", self.go_client), ("py", self.py_client)):
+            while True:
+                response = client.request("GET", "/api/image-search/status")
+                try:
+                    payload = json.loads(response.body)
+                except (ValueError, UnicodeDecodeError):
+                    payload = {}
+                if response.status == 200 and payload.get("ready"):
+                    break
+                last = f"{side} image-search={payload or response.body[:160]!r}"
+                if time.monotonic() > deadline:
+                    raise RuntimeError(f"image index did not become ready: {last}")
+                time.sleep(0.5)
+        time.sleep(0.05)
+
+
+class Gate:
+    def __init__(self, harness: sc.Harness, catalog: list, report: sc.Report,
+                 skip_timing: bool, hot_rounds: int, second_rounds: int = 3):
+        self.h = harness
+        self.catalog = catalog
+        self.report = report
+        self.skip_timing = skip_timing
+        self.hot_rounds = hot_rounds
+        self.second_rounds = max(1, second_rounds)
+        self.timings = {endpoint: {state: {"go": [], "py": []}
+                                   for state in ("cold", "hot", "second", "conditional")}
+                        for endpoint in ENDPOINTS}
+        self.parity_failures = []
+        self.conditional_status = []
+        self.mixed_samples = []
+
+    def timed(self, client, path, headers=None):
+        start = time.perf_counter()
+        response = client.request("GET", path, headers=headers)
+        elapsed = (time.perf_counter() - start) * 1000
+        return response, elapsed
+
+    def check_pair(self, name, endpoint, state, go, py, *, is_json):
+        diffs = []
+        if go.status != py.status:
+            diffs.append(f"status go={go.status} py={py.status}")
+        if is_json:
+            json_diffs, _ = compare_json(go.body, py.body,
+                                         self.h.go_data_dirs, self.h.py_data_dirs)
+            diffs.extend(json_diffs)
+        elif go.body != py.body:
+            diffs.append(f"image bytes differ: go={len(go.body)} py={len(py.body)}")
+        go_etag, py_etag = go.header("etag"), py.header("etag")
+        if go_etag != py_etag:
+            diffs.append(f"etag go={go_etag} py={py_etag}")
+        passed = not diffs
+        if not passed:
+            self.parity_failures.append({"name": name, "diffs": diffs})
+        self.report.add("byte", name, passed, gating=True,
+                        details={"endpoint": endpoint, "state": state,
+                                 "status": {"go": go.status, "py": py.status},
+                                 "bytes": {"go": len(go.body), "py": len(py.body)},
+                                 "diffs": diffs})
+        return passed
+
+    def run_film(self, film):
+        film_id = film["id"]
+        paths = {
+            "detail": f"/api/tasks/{film_id}",
+            "preview": f"/api/tasks/{film_id}/preview",
+            "stills": f"/api/tasks/{film_id}/fanart/0",
+            "backdrop": f"/api/tasks/{film_id}/backdrop",
+            "cover": f"/api/tasks/{film_id}/cover/0",
+        }
+        for endpoint in ENDPOINTS:
+            path = paths[endpoint]
+            is_json = endpoint == "detail"
+            # Cold: first touch of this film on both freshly started stacks.
+            go, go_ms = self.timed(self.h.go_client, path)
+            py, py_ms = self.timed(self.h.py_client, path)
+            self.timings[endpoint]["cold"]["go"].append(go_ms)
+            self.timings[endpoint]["cold"]["py"].append(py_ms)
+            self.check_pair(f"{film['code']} {endpoint} cold", endpoint, "cold",
+                            go, py, is_json=is_json)
+            # Hot: repeat rounds; keep the per-film median for the gate.
+            go_hot, py_hot = [], []
+            for _ in range(self.hot_rounds):
+                go, ms = self.timed(self.h.go_client, path)
+                go_hot.append(ms)
+                py, ms = self.timed(self.h.py_client, path)
+                py_hot.append(ms)
+            self.timings[endpoint]["hot"]["go"].append(percentile(go_hot, 50))
+            self.timings[endpoint]["hot"]["py"].append(percentile(py_hot, 50))
+            self.check_pair(f"{film['code']} {endpoint} hot", endpoint, "hot",
+                            go, py, is_json=is_json)
+            # Second hit: dedicated repeats after the hot rounds.
+            self.run_second_hit(film, endpoint, path, is_json)
+            # Conditional: If-None-Match with the hot ETag (detail has no ETag
+            # and must stay 200 on both sides; image endpoints must 304).
+            # Batch mean of ``second_rounds`` pairs, like the second-hit gate:
+            # a single sample per film is dominated by Windows timer jitter.
+            etag = py.header("etag") or go.header("etag") or 'W/"gate-conditional"'
+            headers = {"If-None-Match": etag}
+            go_cond, py_cond = [], []
+            for _ in range(self.second_rounds):
+                go, go_ms = self.timed(self.h.go_client, path, headers)
+                go_cond.append(go_ms)
+                py, py_ms = self.timed(self.h.py_client, path, headers)
+                py_cond.append(py_ms)
+                if endpoint in IMAGE_ENDPOINTS:
+                    self.conditional_status.append({"film": film["code"], "endpoint": endpoint,
+                                                    "go": go.status, "py": py.status})
+            self.timings[endpoint]["conditional"]["go"].append(batch_mean(go_cond))
+            self.timings[endpoint]["conditional"]["py"].append(batch_mean(py_cond))
+            self.check_pair(f"{film['code']} {endpoint} conditional", endpoint,
+                            "conditional", go, py, is_json=is_json and go.status == 200)
+
+    def run_second_hit(self, film, endpoint, path, is_json):
+        """Dedicated repeat rounds after the hot rounds: the second-hit gate.
+
+        A warm cache must answer a repeat as fast as the first hot hit -- the
+        NAS defect was a repeat getting *slower* (re-decode/re-scan per
+        request). The median of ``second_rounds`` pairs is kept per film.
+        """
+        go_second, py_second = [], []
+        go, py = None, None
+        for _ in range(self.second_rounds):
+            go, ms = self.timed(self.h.go_client, path)
+            go_second.append(ms)
+            py, ms = self.timed(self.h.py_client, path)
+            py_second.append(ms)
+        self.timings[endpoint]["second"]["go"].append(batch_mean(go_second))
+        self.timings[endpoint]["second"]["py"].append(batch_mean(py_second))
+        self.check_pair(f"{film['code']} {endpoint} second", endpoint, "second",
+                        go, py, is_json=is_json)
+
+    def mixed_concurrency(self):
+        """6 concurrent fanart 304 revalidations must not queue the preview.
+
+        HAR root cause: the detail paint revalidates six fanart URLs at once;
+        while those six were in flight the preview request waited ~1s. The
+        gate measures the preview's queueing delay above its own unloaded
+        p50 on the Go stack and budgets 200ms.
+        """
+        films = self.catalog[:MIXED_FILMS]
+        if not films:
+            return
+        clients = []
+        for _ in range(MIXED_CONCURRENCY + 1):
+            client = sc.Client(self.h.go_client.port)
+            response = client.login()
+            if response.status != 200:
+                raise RuntimeError(f"mixed-concurrency login failed: {response.status}")
+            clients.append(client)
+        preview_client = clients[0]
+        fanart_clients = clients[1:]
+        for film in films:
+            preview_path = f"/api/tasks/{film['id']}/preview"
+            still_count = max(1, int(film.get("stills", 1)))
+            # Warm both routes plus collect the ETags the browser would send.
+            etags = []
+            for index in range(min(MIXED_CONCURRENCY, still_count)):
+                path = f"/api/tasks/{film['id']}/fanart/{index}"
+                response = fanart_clients[0].request("GET", path)
+                if response.status != 200:
+                    break
+                etags.append((path, response.header("etag") or '*'))
+            if not etags:
+                continue
+            # Unloaded preview baseline (median of 3).
+            warm = [self.timed(preview_client, preview_path)[1] for _ in range(3)]
+            baseline = percentile(warm, 50)
+            barrier = threading.Barrier(len(etags) + 1)
+            responses = {}
+
+            def revalidate(client, path, etag, gate=barrier, out=responses):
+                gate.wait()
+                out[path] = client.request("GET", path, headers={"If-None-Match": etag})
+
+            def preview(target=preview_path, gate=barrier, out=responses):
+                gate.wait()
+                out["preview"] = self.timed(preview_client, target)
+
+            threads = [threading.Thread(target=revalidate, args=(client, path, etag))
+                       for client, (path, etag) in zip(fanart_clients, etags, strict=False)]
+            threads.append(threading.Thread(target=preview))
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            loaded_response, loaded_ms = responses["preview"]
+            queue = max(0.0, loaded_ms - baseline)
+            not_modified = sum(1 for path, _ in etags
+                               if responses[path].status == 304)
+            self.mixed_samples.append({
+                "film": film["code"], "fanart_304": not_modified,
+                "fanart_requests": len(etags), "preview_status": loaded_response.status,
+                "preview_baseline_ms": round(baseline, 2),
+                "preview_loaded_ms": round(loaded_ms, 2),
+                "preview_queue_ms": round(queue, 2),
+            })
+
+    def timing_gates(self):
+        summary = {}
+        for endpoint in ENDPOINTS:
+            for state in ("cold", "hot", "second", "conditional"):
+                go = self.timings[endpoint][state]["go"]
+                py = self.timings[endpoint][state]["py"]
+                if not go and not py:
+                    continue
+                summary[f"{endpoint}_{state}"] = {
+                    "go_p50_ms": round(percentile(go, 50), 2),
+                    "go_p95_ms": round(percentile(go, 95), 2),
+                    "py_p50_ms": round(percentile(py, 50), 2),
+                    "py_p95_ms": round(percentile(py, 95), 2),
+                    "films": len(go),
+                }
+        cold = summary["detail_cold"]
+        hot = summary["detail_hot"]
+        cold_ok = cold["go_p50_ms"] <= COLD_FACTOR * cold["py_p50_ms"]
+        hot_ok = hot["go_p50_ms"] <= hot["py_p50_ms"]
+        # 304 conditional revalidation: a warm cache hit must stay within 1.5x
+        # Python (the NAS regression was 47x: 725ms GO vs 15ms PY).
+        revalidate = {endpoint: summary.get(f"{endpoint}_conditional")
+                      for endpoint in IMAGE_ENDPOINTS}
+        revalidate_ok = all(
+            entry is not None
+            and entry["go_p50_ms"] <= REVALIDATE_FACTOR * entry["py_p50_ms"]
+            for entry in revalidate.values())
+        # Hot second hit: a repeat must be no slower than Python on every route.
+        second = {endpoint: summary.get(f"{endpoint}_second") for endpoint in ENDPOINTS}
+        second_ok = all(entry is not None and entry["go_p50_ms"] <= entry["py_p50_ms"]
+                        for entry in second.values())
+        # 304 semantics: every image conditional request must answer 304.
+        missed = [sample for sample in self.conditional_status
+                  if sample["go"] != 304 or sample["py"] != 304]
+        queues = [sample["preview_queue_ms"] for sample in self.mixed_samples]
+        mixed = {
+            "films": len(self.mixed_samples),
+            "concurrent_fanart": MIXED_CONCURRENCY,
+            "fanart_304_all": sum(1 for sample in self.mixed_samples
+                                  if sample["fanart_304"] == sample["fanart_requests"]),
+            "preview_queue_p50_ms": round(percentile(queues, 50), 2),
+            "preview_queue_p95_ms": round(percentile(queues, 95), 2),
+            "preview_queue_max_ms": round(max(queues), 2) if queues else 0.0,
+            "budget_ms": MIXED_QUEUE_BUDGET_MS,
+            "samples": self.mixed_samples,
+        }
+        mixed_ok = bool(queues) and mixed["preview_queue_p50_ms"] <= MIXED_QUEUE_BUDGET_MS
+        second_only = {
+            "endpoint_second_p50_ms": second,
+            "conditional_revalidation": revalidate,
+            "conditional_status_mismatches": missed[:10],
+            "mixed_concurrency": mixed,
+        }
+        if self.skip_timing:
+            self.report.add("byte", "timing gates (--skip-timing)", True, gating=False,
+                            details={"reason": "timing not gated on this platform",
+                                     "summary": summary})
+        else:
+            self.report.add("byte", f"cold detail p50 GO<=PY*{COLD_FACTOR}", cold_ok,
+                            gating=True, details=cold)
+            self.report.add("byte", "hot detail p50 GO<=PY", hot_ok, gating=True,
+                            details=hot)
+            self.report.add("byte",
+                            f"304 revalidation p50 GO<=PY*{REVALIDATE_FACTOR} "
+                            "(fanart/backdrop/cover)",
+                            revalidate_ok, gating=True, details=revalidate)
+            self.report.add("byte", "hot second-hit p50 GO<=PY (all routes)", second_ok,
+                            gating=True, details=second)
+            self.report.add("byte", "image conditional requests answer 304 on both stacks",
+                            not missed, gating=True, details={"mismatches": missed[:10],
+                                                              "checked": len(self.conditional_status)})
+            self.report.add("byte",
+                            f"preview queueing p50 <= {MIXED_QUEUE_BUDGET_MS:.0f}ms under "
+                            f"{MIXED_CONCURRENCY} concurrent fanart 304s",
+                            mixed_ok, gating=True, details=mixed)
+        summary["gates"] = second_only
+        return summary
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--repo-root", type=Path, default=ROOT)
+    parser.add_argument("--films", type=int, default=99)
+    parser.add_argument("--hot-rounds", type=int, default=5)
+    parser.add_argument("--second-rounds", type=int, default=5,
+                        help="repeat rounds behind the second-hit/304 gates")
+    parser.add_argument("--skip-mixed", action="store_true",
+                        help="skip the 6-concurrent fanart+preview scenario")
+    parser.add_argument("--go-binary", type=Path, default=None)
+    parser.add_argument("--python", default=sys.executable)
+    parser.add_argument("--work-dir", type=Path, default=None)
+    parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--report", type=Path, default=None)
+    parser.add_argument("--skip-timing", action="store_true",
+                        help="parity-only run (platforms without the cgo fast decoder)")
+    parser.add_argument("--reuse-fixture", action="store_true",
+                        help="reuse the work-dir fixture when its manifest exists")
+    args = parser.parse_args(argv)
+    repo = args.repo_root.resolve()
+    if args.work_dir:
+        root = args.work_dir.resolve()
+        root.mkdir(parents=True, exist_ok=True)
+        keep = True
+    else:
+        root = Path(tempfile.mkdtemp(prefix="javsp-detail-gate-"))
+        keep = args.keep
+    report = sc.Report()
+    harness = None
+    gate = None
+    gate_summary = {}
+    catalog = []
+    try:
+        fixture, media, trim_db, catalog = seed_fixture(root, repo, args.python, args.films,
+                                                        reuse=args.reuse_fixture)
+        go_binary = args.go_binary.resolve() if args.go_binary else sc.build_go_binary(repo, root)
+        harness = GateHarness(root, repo, go_binary, args.python, media, trim_db, report)
+        print(f"Fixture: {fixture} ({len(catalog)} films)", file=sys.stderr)
+        print(f"Go binary: {go_binary}", file=sys.stderr)
+        harness.start()
+        gate = Gate(harness, catalog, report, args.skip_timing, args.hot_rounds,
+                    args.second_rounds)
+        for film in catalog:
+            gate.run_film(film)
+        if not args.skip_mixed:
+            gate.mixed_concurrency()
+        gate_summary = gate.timing_gates()
+        harness.stop()
+    except BaseException as error:  # noqa: BLE001
+        report.note(f"gate aborted: {error!r}")
+        if harness is not None:
+            report.note("go server log tail: " + harness.log_tail(harness.go_log, 2000))
+            report.note("python server log tail: " + harness.log_tail(harness.py_log, 2000))
+        for note in report.notes:
+            print(note[:3000], file=sys.stderr)
+        report.print_summary()
+        if harness is not None:
+            harness.stop()
+        if not (args.work_dir or keep):
+            shutil.rmtree(root, ignore_errors=True)
+        return 2
+    finally:
+        if harness is not None:
+            harness.stop()
+
+    report.print_summary()
+    payload = {
+        "tool": "scripts/detail_gate.py",
+        "generated_at": sc.iso_now(),
+        "platform": platform.platform(),
+        "repo_root": str(repo),
+        "go_binary": str(harness.go_binary) if harness else None,
+        "films": len(catalog),
+        "skip_timing": args.skip_timing,
+        "timing": gate_summary,
+        "parity_failures": gate.parity_failures if gate else [],
+        "notes": report.notes,
+        "summary": report.summary(),
+        "checks": report.checks,
+    }
+    if args.report:
+        try:
+            args.report.parent.mkdir(parents=True, exist_ok=True)
+            args.report.write_text(sc.dump_json(payload), encoding="utf-8")
+            print(f"Report written: {args.report}", file=sys.stderr)
+        except OSError as error:
+            print(f"report write failed: {error!r}", file=sys.stderr)
+    if gate:
+        try:
+            print(json.dumps(payload["timing"], ensure_ascii=False, indent=2))
+        except (ValueError, TypeError) as error:
+            print(f"timing summary render failed: {error!r}", file=sys.stderr)
+    if not (args.work_dir or keep):
+        shutil.rmtree(root, ignore_errors=True)
+    else:
+        print(f"Workspace kept: {root}", file=sys.stderr)
+    return report.exit_code()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

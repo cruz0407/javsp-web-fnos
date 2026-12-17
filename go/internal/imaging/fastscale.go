@@ -183,6 +183,23 @@ func clampByte(v int64) uint8 {
 	return uint8(v)
 }
 
+// TryScaleExact resizes to exactly w x h on the fast fixed-point path
+// (integer box pre-reduction + Catmull-Rom, the thumbnailScale machinery).
+// It returns nil when the source needs the generic alpha-compositing kernel;
+// callers that must drop alpha first (Pillow convert('RGB') semantics) fall
+// back to Resize(ToRGB(src), w, h). Decision helpers (placeholder detection,
+// still dedup) use this; feature hashes and collage geometry keep Resize's
+// pinned generic semantics.
+func TryScaleExact(src image.Image, w, h int) *image.NRGBA {
+	if w < 1 {
+		w = 1
+	}
+	if h < 1 {
+		h = 1
+	}
+	return thumbnailScale(src, w, h)
+}
+
 // ycbcrToNRGBA converts a JPEG-decoded image without per-pixel color.Color
 // interface conversions (the BT.601 full-range formula of color.YCbCrToRGB).
 // The subsample ratio is branched outside the pixel loops.

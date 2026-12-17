@@ -32,6 +32,13 @@ func (s *Service) imageResponse(w http.ResponseWriter, r *http.Request, sourcePa
 	if err != nil {
 		return fail(http.StatusNotFound, "图片不存在")
 	}
+	return s.imageResponseInfo(w, r, sourcePath, info, thumbnail, width)
+}
+
+// imageResponseInfo is imageResponse for callers that already stat'ed the
+// source (the fanart/cover handlers resolve the path with a stat-keyed gallery
+// cache; a conditional revalidation must not stat the same file twice).
+func (s *Service) imageResponseInfo(w http.ResponseWriter, r *http.Request, sourcePath string, info os.FileInfo, thumbnail bool, width int) error {
 	if info.IsDir() {
 		return fail(http.StatusNotFound, "图片不存在")
 	}
