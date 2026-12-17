@@ -95,7 +95,7 @@ jobs:
       - name: Record runner specification
         run: |
           set -euo pipefail
-          mkdir -p .perf-out
+          mkdir -p perf-out
           python - <<'PY'
           import json, os, platform, shutil, sqlite3, subprocess, sys, time
           from pathlib import Path
@@ -165,7 +165,7 @@ jobs:
               'collected_at': time.strftime('%Y-%m-%dT%H:%M:%SZ',
                                             time.gmtime()),
           }
-          Path('.perf-out/runner-spec.json').write_text(
+          Path('perf-out/runner-spec.json').write_text(
               json.dumps(spec, ensure_ascii=False, indent=2) + '\n',
               encoding='utf-8')
           print(json.dumps(spec, ensure_ascii=False, indent=2))
@@ -179,8 +179,8 @@ jobs:
           sizes="${INPUT_SIZES:-1000 10000}"
           echo "fixture sizes: $sizes"
           python scripts/gen_perf_fixture.py \
-            --output .perf-fixtures --sizes $sizes
-          cp .perf-fixtures/manifest.json .perf-out/fixture-manifest.json
+            --output perf-fixtures --sizes $sizes
+          cp perf-fixtures/manifest.json perf-out/fixture-manifest.json
 
       - name: Collect artifact and image sizes
         env:
@@ -193,17 +193,17 @@ jobs:
           fi
           set +e
           python scripts/bench_perf_compare.py \
-            --collect-sizes .perf-out/sizes.json \
+            --collect-sizes perf-out/sizes.json \
             --go-binary ./javsp-go --python python $pull_flag \
-            > .perf-out/sizes-raw.log 2>&1
+            > perf-out/sizes-raw.log 2>&1
           status=$?
           set -e
-          cat .perf-out/sizes-raw.log
-          if [ "$status" != 0 ] || [ ! -s .perf-out/sizes.json ]; then
+          cat perf-out/sizes-raw.log
+          if [ "$status" != 0 ] || [ ! -s perf-out/sizes.json ]; then
             echo "::warning::collect-sizes exited ${status}" \
               "(benchmark runs without artifact sizes)"
             printf '{"error":"collect-sizes exited %s"}\n' \
-              "$status" > .perf-out/sizes.json
+              "$status" > perf-out/sizes.json
           fi
 
       - name: Run Python vs Go benchmark on the same port
@@ -214,26 +214,26 @@ jobs:
           set -euo pipefail
           sizes="${INPUT_SIZES:-1000 10000}"
           hot="${INPUT_HOT:-200}"
-          mkdir -p .perf-out/logs
+          mkdir -p perf-out/logs
           python scripts/bench_perf_compare.py \
-            --fixtures .perf-fixtures \
+            --fixtures perf-fixtures \
             --go-binary ./javsp-go \
             --python python \
             --sizes $sizes \
             --hot-requests "$hot" \
             --work-dir "$RUNNER_TEMP/perf-work" \
-            --log-dir .perf-out/logs \
-            --runner-spec .perf-out/runner-spec.json \
-            --sizes-json .perf-out/sizes.json \
-            --report .perf-out/perf-compare.md \
-            --json .perf-out/perf-compare.json
+            --log-dir perf-out/logs \
+            --runner-spec perf-out/runner-spec.json \
+            --sizes-json perf-out/sizes.json \
+            --report perf-out/perf-compare.md \
+            --json perf-out/perf-compare.json
 
       - name: Publish comparison table to the run summary
         if: always()
         run: |
           set -euo pipefail
-          if [ -f .perf-out/perf-compare.md ]; then
-            cat .perf-out/perf-compare.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -f perf-out/perf-compare.md ]; then
+            cat perf-out/perf-compare.md >> "$GITHUB_STEP_SUMMARY"
           else
             {
               echo '### Perf compare (Python vs Go)'
@@ -242,7 +242,7 @@ jobs:
               echo 'step and the uploaded artifacts.'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
-          for log in .perf-out/logs/*.log; do
+          for log in perf-out/logs/*.log; do
             [ -f "$log" ] || continue
             echo "--- $(basename "$log") (tail) ---" \
               >> "$GITHUB_STEP_SUMMARY"
@@ -254,6 +254,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: perf-compare
-          path: .perf-out/
+          path: perf-out/
           retention-days: 14
           if-no-files-found: warn
