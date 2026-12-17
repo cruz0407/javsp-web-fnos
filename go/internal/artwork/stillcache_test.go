@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -270,5 +271,87 @@ func TestPlaceholderDecisionMatchesPillowLanczos(t *testing.T) {
 	}
 	if distinct, err := seen.Add(b); err != nil || distinct {
 		t.Errorf("re-encode must dedup on the thumbnail signature: %v %v", distinct, err)
+	}
+}
+
+// TestPlaceholderFromContentMatchesIsPlaceholder pins the header-aspect fast
+// path used by the 189·P15 cold fanart/0 resolution against the full verdict.
+func TestPlaceholderFromContentMatchesIsPlaceholder(t *testing.T) {
+	dir := t.TempDir()
+	normal := filepath.Join(dir, "normal.jpg")
+	writeJPEGFile(t, normal, 800, 450, color.NRGBA{R: 30, G: 120, B: 220, A: 255})
+	synthetic := filepath.Join(dir, "synthetic.jpg")
+	writeImageFile(t, synthetic, dmmPlaceholderImage(), 95)
+	realContent, err := os.ReadFile("testdata/dmm_placeholder.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	realPath := filepath.Join(dir, "real-dmm.jpg")
+	if err := os.WriteFile(realPath, realContent, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	corrupt := filepath.Join(dir, "corrupt.jpg")
+	if err := os.WriteFile(corrupt, []byte("not-an-image"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Right aspect (90x122) but not the DMM artwork -> decoded, not placeholder.
+	unrelated := filepath.Join(dir, "unrelated.jpg")
+	img := image.NewNRGBA(image.Rect(0, 0, 90, 122))
+	for y := 0; y < 122; y++ {
+		for x := 0; x < 90; x++ {
+			img.SetNRGBA(x, y, color.NRGBA{R: uint8(x * 2), G: uint8(y * 2), B: 200, A: 255})
+		}
+	}
+	writeImageFile(t, unrelated, img, 95)
+	for _, path := range []string{normal, synthetic, realPath, corrupt, unrelated} {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := placeholderFromContent(content)
+		key, ok := stillKey(path)
+		want := placeholderForKey(key, ok)
+		if got != want {
+			t.Errorf("%s: placeholderFromContent=%v, full=%v", filepath.Base(path), got, want)
+		}
+	}
+}
+
+// TestFanartPathZeroMatchesGalleryFirstStill covers the P15 fast path:
+// a DMM placeholder sorted before the stills is skipped, the first real still
+// is returned, and the result matches the full ordered gallery.
+func TestFanartPathZeroMatchesGalleryFirstStill(t *testing.T) {
+	f := newTestFixture(t)
+	placeholder := filepath.Join(f.saveDir, "extrafanart", "0.jpg")
+	content, err := os.ReadFile("testdata/dmm_placeholder.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(placeholder, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Add a later still too; index 0 must not depend on it (nor decode it).
+	writeJPEGFile(t, filepath.Join(f.saveDir, "extrafanart", "2.jpg"), 640, 360,
+		color.NRGBA{R: 10, G: 200, B: 30, A: 255})
+	output := map[string]any{"save_dir": f.saveDir}
+	paths := f.service.fanartPaths(f.video, output, false)
+	if len(paths) != 2 {
+		t.Fatalf("gallery = %v, want 2 stills", paths)
+	}
+	if filepath.Base(paths[0]) != "1.jpg" {
+		t.Fatalf("full gallery first still = %s, want 1.jpg", paths[0])
+	}
+	got := f.service.fanartPathZero(f.video, output)
+	if got != paths[0] {
+		t.Fatalf("fanartPathZero = %q, want %q", got, paths[0])
+	}
+	// Route parity: fanart/0 serves 1.jpg, not the placeholder 0.jpg.
+	rec := f.request(t, "GET", "/api/tasks/task-1/fanart/0", nil, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("fanart/0 status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	wantBytes := mustRead(t, filepath.Join(f.saveDir, "extrafanart", "1.jpg"))
+	if !bytes.Equal(rec.Body.Bytes(), wantBytes) {
+		t.Errorf("fanart/0 did not serve the first real still")
 	}
 }

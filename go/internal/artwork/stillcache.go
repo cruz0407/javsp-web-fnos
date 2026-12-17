@@ -194,6 +194,31 @@ func computePlaceholder(key stillStatKey) bool {
 	return placeholderFromImage(img)
 }
 
+// placeholderFromContent is is_placeholder's verdict on already-read bytes:
+// validate_image only reaches the 16x16 DMM luminance sample for images whose
+// raw aspect is within 0.015 of 90/122, and every open/verify/load failure
+// yields "not a placeholder" (the OSError/ValueError boundary caught by
+// _cached_placeholder). Checking the header aspect before decoding skips the
+// full decode + LANCZOS for ordinary 16:9/3:2 stills while keeping the exact
+// result for every case (189·P15 cold-gallery fast path).
+func placeholderFromContent(content []byte) bool {
+	cfg, _, err := imaging.DecodeConfigBytes(content)
+	if err != nil {
+		return false
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width*cfg.Height > 64_000_000 {
+		return false
+	}
+	if math.Abs(float64(cfg.Width)/float64(cfg.Height)-90.0/122.0) > 0.015 {
+		return false
+	}
+	img, err := imaging.DecodeBytes(content)
+	if err != nil {
+		return false
+	}
+	return placeholderFromImage(img)
+}
+
 // computeSignature derives only the dedup signature (one read, sha256, one
 // decode), matching _still_signature's work profile.
 func computeSignature(key stillStatKey) (stillSignature, error) {

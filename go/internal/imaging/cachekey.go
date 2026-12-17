@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 )
 
 // DerivativeWidths is the accepted set of explicit derivative widths
@@ -28,14 +30,47 @@ func SHA256Hex(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// AbsolutePath resolves path the way Python's Path(path).resolve() does, but
-// without following symlinks that may not exist yet. For cache keys the source
-// path is an existing file, so filepath.Abs is equivalent for our purposes.
-func AbsolutePath(path string) string {
-	if abs, err := filepath.Abs(path); err == nil {
-		return abs
+// resolvedCacheKeyDirs memoizes directory symlink resolution. Python's
+// Path(path).resolve() resolves every symlink component on every cache key and
+// ETag; directory components rarely change, so one EvalSymlinks per directory
+// plus a final Lstat keeps the same semantics without paying a per-component
+// lstat round trip on NAS mounts.
+var resolvedCacheKeyDirs sync.Map
+
+func resolveCacheKeyDir(dir string) string {
+	dir = filepath.Clean(dir)
+	if cached, ok := resolvedCacheKeyDirs.Load(dir); ok {
+		return cached.(string)
 	}
-	return path
+	resolved := dir
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		resolved = filepath.Clean(real)
+	}
+	resolvedCacheKeyDirs.Store(dir, resolved)
+	return resolved
+}
+
+// AbsolutePath resolves path the way Python's Path(path).resolve() does:
+// absolute, cleaned, with symlinks in the directory and the final path itself
+// resolved. Source images exist when keys are computed; a missing path falls
+// back to the absolute cleaned form like Path.resolve(strict=False).
+func AbsolutePath(path string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = filepath.Clean(path)
+	} else {
+		abs = filepath.Clean(abs)
+	}
+	dir, base := filepath.Split(abs)
+	if dir != "" {
+		abs = filepath.Join(resolveCacheKeyDir(dir), base)
+	}
+	if info, err := os.Lstat(abs); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		if real, err := filepath.EvalSymlinks(abs); err == nil {
+			return filepath.Clean(real)
+		}
+	}
+	return abs
 }
 
 // CacheKey replicates artwork._cache_key:
