@@ -97,6 +97,12 @@ type Deps struct {
 	Playback  MediaPlayback
 	Media     MediaArtwork
 
+	// MediaCatalog serves the bound media-server movie catalog for the
+	// local<->media artwork fallbacks (server._media_cover_for_task /
+	// _media_backdrop_for_task / _local_cover_for_media). Nil disables the
+	// fallbacks (Python parity with no configured media server).
+	MediaCatalog MediaCatalog
+
 	// CoverBrowser is the WebSocket proxy for /cover/browser (A4 DesktopHub).
 	// Nil keeps the route registered and answers 503.
 	CoverBrowser http.Handler
