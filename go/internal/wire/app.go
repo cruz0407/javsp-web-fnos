@@ -432,6 +432,9 @@ func New(opts Options) (*App, error) {
 		// media server is configured (fnOS fallback / 404 media detail).
 		Playback: app.MediaServers,
 		Media:    app.MediaServers,
+		// Local<->media artwork fallbacks (server._media_cover_for_task /
+		// _media_backdrop_for_task / _local_cover_for_media).
+		MediaCatalog: artworkMediaCatalog{app: app},
 	})
 
 	// Outer mux: wired A4/A2/A3 routes first, then the complete httpsrv handler
@@ -521,6 +524,35 @@ func (a *App) Listeners() (httpsrv.ListenerPlan, error) { return httpsrv.PlanLis
 // Start serves the assembled app (wire routes in front of httpsrv) on the
 // planned listeners until ctx is cancelled.
 func (a *App) Start(ctx context.Context) error { return a.Serve(ctx) }
+
+// artworkMediaCatalog adapts the B4a media-server catalog onto
+// artwork.MediaCatalog (plain maps, like taskRepo.mediaCatalogTask).
+type artworkMediaCatalog struct{ app *App }
+
+func (a artworkMediaCatalog) Movies(ctx context.Context) []map[string]any {
+	if a.app.MediaServers == nil {
+		return nil
+	}
+	rows, _ := a.app.MediaServers.MediaCatalog()
+	out := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		if item := plainItem(row); len(item) > 0 {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func (a artworkMediaCatalog) CatalogTask(ctx context.Context, taskID string) map[string]any {
+	if a.app.MediaServers == nil {
+		return nil
+	}
+	item := a.app.MediaServers.CatalogTask(taskID)
+	if item == nil {
+		return nil
+	}
+	return plainItem(item)
+}
 
 // decorateDetailPreview appends local_preview.decorate's contract fields
 // (preview_status/frames_done/frames_total/preview_columns/preview_error/

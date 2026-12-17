@@ -155,7 +155,9 @@ func previewTaskFingerprint(item map[string]any) string {
 		"save_dir":        saveDir,
 	}
 	sum := sha256.Sum256([]byte(canonicalJSON(payload)))
-	return hex.EncodeToString(sum[:])[:16]
+	// local_preview.task_fingerprint keeps 32 hex chars; a shorter digest would
+	// reject every state file written by the Python runtime (and vice versa).
+	return hex.EncodeToString(sum[:])[:32]
 }
 
 // pathMappings reads data/path-mappings.json (the read-only view media.py uses

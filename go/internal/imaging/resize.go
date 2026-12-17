@@ -31,6 +31,9 @@ func Resize(src image.Image, w, h int) *image.NRGBA {
 
 // Thumbnail mirrors PIL.Image.thumbnail((maxW, maxH)): it preserves the aspect
 // ratio, only ever shrinks, and returns the image unchanged when it fits.
+// Opaque sources take the fast fixed-point Catmull-Rom path with Pillow's
+// integer box pre-reduction (189·P5-artwork detail-image speed); sources with
+// alpha keep the generic kernel.
 func Thumbnail(src image.Image, maxW, maxH int) image.Image {
 	b := src.Bounds()
 	w, h := b.Dx(), b.Dy()
@@ -46,6 +49,9 @@ func Thumbnail(src image.Image, maxW, maxH int) image.Image {
 	if nh < 1 {
 		nh = 1
 	}
+	if fast := thumbnailScale(src, nw, nh); fast != nil {
+		return fast
+	}
 	return Resize(src, nw, nh)
 }
 
@@ -54,6 +60,20 @@ func Thumbnail(src image.Image, maxW, maxH int) image.Image {
 // (not composited). Go's draw.Draw with draw.Src would premultiply RGBA input
 // instead, so pixels are copied channel-by-channel.
 func ToRGB(src image.Image) *image.NRGBA {
+	if nrgba, ok := src.(*image.NRGBA); ok {
+		b := nrgba.Bounds()
+		dst := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+		for y := 0; y < b.Dy(); y++ {
+			srow := nrgba.Pix[y*nrgba.Stride : y*nrgba.Stride+b.Dx()*4]
+			drow := dst.Pix[y*dst.Stride : y*dst.Stride+b.Dx()*4]
+			for x := 0; x < b.Dx(); x++ {
+				p := srow[x*4:]
+				q := drow[x*4:]
+				q[0], q[1], q[2], q[3] = p[0], p[1], p[2], 255
+			}
+		}
+		return dst
+	}
 	b := src.Bounds()
 	dst := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
 	for y := 0; y < b.Dy(); y++ {
