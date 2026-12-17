@@ -163,7 +163,7 @@ qBittorrent 客户端中文错误逐条对齐：URL 非法 `qBittorrent 地址�
 
 - `go/internal/downloaders/client_test.go`：登录/头/表单顺序/失败分支、403 提示、版本/下载列表映射与四舍五入、无效 JSON、五类写操作表单、cookie 会话、旧格式与归一化。
 - `go/internal/downloaders/routes_test.go`：下载器 CRUD+test、qBittorrent 设置、下载管理设置默认/校验/规则 id/legacy 升级/预设播种、限速应用/未确认/异常/未启用、单飞快照生命周期（刷新中/缓存/TTL/错误快照）、端到端假服务快照、path-check 与路径映射、接管删除、guard 注册与 unwired 503、path-mappings 解析。
-- `go/internal/mediaservers/client_handlers_test.go`：库解析与头部（含 Jellyfin Authorization 引号剥离）、Jellyfin 401/403 回落与 Emby 不回落、同步参数/失败即停、Docker ServiceURL、6 路由 CRUD/校验错误/同步/探测、guard 注册与 unwired 503。
+- `go/internal/mediaservers/client_handlers_test.go`：库解析与头部（含 Jellyfin Authorization 引号剥离）、Jellyfin 401/403 回落与 Emby 不回落、同步参数/失败即停、Docker ServiceURL（`TestServiceURLDockerGate` 注入 `dockerGatewayProbe`，不再依赖跑器自身 `/proc/net/route`；`TestParseDockerHostGateway` 钉住 `/proc/net/route` 第一默认路由小端 hex（例：eth0 0100010A → 10.1.0.1）与无默认路由→空语义，对齐 `media._docker_host_gateway`）、6 路由 CRUD/校验错误/同步/探测、guard 注册与 unwired 503。
 - `go/internal/mediaservers/catalog_playback_test.go`：`_movie_summary` 键序/字段/番号与 FC2、分页与失败保留旧快照、revision 与 TTL/失败窗、库总览/localRoots、播放链接（Emby/Jellyfin/token 回落/media_reference）、Sessions 过滤与键序、Seek 成功/错误/多匹配/引用、Media 图片读写删与清缓存、`artwork`/`httpsrv` 接口编译期断言。
 
 验证输出（`cd go`，Go 1.22.12 windows/amd64）：

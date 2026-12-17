@@ -126,7 +126,7 @@ func (c *Client) ServiceURL(server Server) string {
 		gateway = strings.TrimSpace(c.DockerHostGateway())
 	}
 	if gateway == "" {
-		gateway = dockerHostGateway()
+		gateway = dockerGatewayProbe()
 	}
 	if gateway == "" {
 		gateway = "host.docker.internal"
@@ -152,13 +152,24 @@ func (c *Client) isDocker() bool {
 	return false
 }
 
-// dockerHostGateway mirrors media._docker_host_gateway (/proc/net/route).
+// dockerGatewayProbe resolves the container's default-route gateway without
+// a DNS alias. Overridable so tests do not depend on the runner's own
+// /proc/net/route (a CI runner usually has one, e.g. 10.1.0.1).
+var dockerGatewayProbe = dockerHostGateway
+
+// dockerHostGateway mirrors media._docker_host_gateway (/proc/net/route): the
+// first default route's gateway, rendered little-endian like Python's
+// socket.inet_ntoa(struct.pack("<L", int(hex, 16))).
 func dockerHostGateway() string {
 	data, err := os.ReadFile("/proc/net/route")
 	if err != nil {
 		return ""
 	}
-	for _, line := range strings.Split(string(data), "\n")[1:] {
+	return parseDockerHostGateway(string(data))
+}
+
+func parseDockerHostGateway(routes string) string {
+	for _, line := range strings.Split(routes, "\n")[1:] {
 		fields := strings.Fields(line)
 		if len(fields) < 3 || fields[1] != "00000000" {
 			continue

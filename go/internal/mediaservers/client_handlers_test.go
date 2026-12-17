@@ -293,13 +293,65 @@ func TestServiceURLDockerGate(t *testing.T) {
 			t.Fatalf("ServiceURL(%q) = %q want %q", input, got, want)
 		}
 	}
+	// Probe path (no injected DockerHostGateway): the runner's own
+	// /proc/net/route decides the bridge gateway, so stub the probe. A CI runner
+	// usually has a default route (e.g. 10.1.0.1) and must still resolve to the
+	// Docker host alias when no gateway can be read.
+	probe := dockerGatewayProbe
+	t.Cleanup(func() { dockerGatewayProbe = probe })
+	dockerGatewayProbe = func() string { return "" }
 	fallback := &Client{IsDocker: func() *bool { v := true; return &v }()}
 	if got := fallback.ServiceURL(Server{URL: "http://localhost:8096"}); got != "http://host.docker.internal:8096" {
 		t.Fatalf("fallback gateway %q", got)
 	}
+	dockerGatewayProbe = func() string { return "172.17.0.1" }
+	if got := fallback.ServiceURL(Server{URL: "http://127.0.0.1:8096/emby"}); got != "http://172.17.0.1:8096/emby" {
+		t.Fatalf("probed gateway %q", got)
+	}
 	plain := &Client{IsDocker: testZeroBool()}
 	if got := plain.ServiceURL(Server{URL: "http://127.0.0.1:8096/"}); got != "http://127.0.0.1:8096" {
 		t.Fatalf("outside docker %q", got)
+	}
+}
+
+// TestParseDockerHostGateway pins the /proc/net/route semantics against
+// media._docker_host_gateway: the first default route's little-endian hex
+// gateway, or empty when there is none.
+func TestParseDockerHostGateway(t *testing.T) {
+	cases := []struct {
+		name   string
+		routes string
+		want   string
+	}{
+		{
+			name: "github runner default route",
+			routes: "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n" +
+				"eth0\t00000000\t0100010A\t0003\t0\t0\t0\t00000000\t0\t0\t0\n" +
+				"eth0\t0001A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n",
+			want: "10.1.0.1",
+		},
+		{
+			name: "docker bridge default route",
+			routes: "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n" +
+				"eth0\t00000000\t010011AC\t0003\t0\t0\t0\t00000000\t0\t0\t0\n",
+			want: "172.17.0.1",
+		},
+		{
+			name: "no default route",
+			routes: "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n" +
+				"eth0\t0001A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n",
+			want: "",
+		},
+		{
+			name:   "header only",
+			routes: "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n",
+			want:   "",
+		},
+	}
+	for _, tc := range cases {
+		if got := parseDockerHostGateway(tc.routes); got != tc.want {
+			t.Errorf("%s: parseDockerHostGateway = %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }
 

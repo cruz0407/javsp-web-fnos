@@ -8,7 +8,6 @@ import (
 	"image"
 	"image/color"
 	"math"
-	"os"
 )
 
 // Black-frame thresholds copied verbatim from javsp_web/frame_quality.py.
@@ -80,12 +79,7 @@ func IsBlackStats(s GrayStats) bool {
 // BlackFrame mirrors frame_quality.black_frame: black, near-black or flat dark
 // frames count as black, and an unreadable frame also counts as black.
 func BlackFrame(path string) bool {
-	f, err := os.Open(path)
-	if err != nil {
-		return true
-	}
-	defer f.Close()
-	img, _, err := image.Decode(f)
+	img, err := DecodeFile(path)
 	if err != nil {
 		return true
 	}
@@ -94,12 +88,7 @@ func BlackFrame(path string) bool {
 
 // BlackFrameStats is the classification plus the metrics used to classify.
 func BlackFrameStats(path string) (bool, GrayStats, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return true, GrayStats{}, err
-	}
-	defer f.Close()
-	img, _, err := image.Decode(f)
+	img, err := DecodeFile(path)
 	if err != nil {
 		return true, GrayStats{}, err
 	}
