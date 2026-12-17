@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Item 189·P12 real-data detail regression gate (media-library shaped fixture).
+"""Item 189·P12/P13 real-data detail regression gate (media-library shaped fixture).
 
 Cures the "synthetic-fixture fake test" gap: the fixture is a media library as
 the NAS sees it — ``media_index`` holds the films, the ``tasks`` table is empty,
@@ -9,21 +9,32 @@ and an ``extrafanart`` still gallery. The durable ``library_films`` rows are the
 ``incremental.index_discovery``), so ``GET /api/tasks/{id}`` walks the exact
 ``get_task -> catalog_detail`` cold path the NAS measured 40x slow on.
 
-For every film the gate drives three states — cold (first touch), hot (repeat)
-and If-None-Match conditional — across four endpoints (detail / preview /
-stills / backdrop) on BOTH stacks against the SAME fixture, and asserts:
+189·P13 completes the NAS shape: the fixture also ships a trim media library
+(``trimmedia.db`` + ``img/``, exported through the same ``JAVSP_FNOS_TRIM_*``
+environment the production container carries) in which every 5th film exists
+with DIFFERENT poster/backdrop artwork. Both stacks must keep resolving
+fanart/backdrop/cover from the movie folder (local directory first) and must
+never serve the trim library's artwork for that film.
 
-* status parity, byte parity and JSON key-order parity (the only accepted
-  normaliser is the documented ``progress.output`` set-comprehension sort and
-  the per-side data-dir prefix, exactly like shadow_compare);
+For every film the gate drives four states — cold (first touch), hot (repeat),
+second hit (repeat after hot) and If-None-Match conditional — across seven
+endpoints (detail / preview / fanart/0 / fanart/0?v=1 / backdrop / cover/0 /
+cover/0?thumbnail=true) on BOTH stacks against the SAME fixture, and asserts:
+
+* status parity, byte parity and JSON key-order parity for the artwork originals
+  (fanart, versioned fanart, backdrop, cover) and the preview; the derived
+  ``cover?thumbnail=true`` JPEG carries status + ETag + decoded-dimension
+  parity because Go's stdlib encoder cannot reproduce libjpeg bytes;
 * repeat/conditional timings are per-film batch means (``--second-rounds``),
   because a single Windows sample is bimodal at the 15.6ms timer tick;
 * timing gates: cold detail p50(GO) <= 1.5 x p50(PY), hot detail p50(GO) <=
   p50(PY), 304 conditional revalidation p50(GO) <= 1.5 x p50(PY) on the image
-  endpoints, hot second-hit p50(GO) <= p50(PY), and a mixed scenario where 6
-  concurrent fanart 304 revalidations must keep the preview request's queueing
-  delay under 200ms. ``--skip-timing`` keeps the parity gate on platforms
-  without the fast (cgo libjpeg-turbo) decoder; CI runs the full gate.
+  endpoints, 304 conditional revalidation p50(GO) <= 20ms on the fanart /
+  backdrop / cover endpoints, hot second-hit p50(GO) <= p50(PY), and a mixed
+  scenario where 6 concurrent fanart 304 revalidations must keep the preview
+  request's queueing delay under 200ms. ``--skip-timing`` keeps the parity gate
+  on platforms without the fast (cgo libjpeg-turbo) decoder; CI runs the full
+  gate.
 
 Usage (repository root, interpreter with requirements.txt installed)::
 
@@ -36,6 +47,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import io
 import json
 import math
 import os
@@ -53,11 +65,22 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import shadow_compare as sc  # noqa: E402  (Harness/Client/Report reuse)
 
-ENDPOINTS = ("detail", "preview", "stills", "backdrop", "cover")
+ENDPOINTS = ("detail", "preview", "stills", "stills_v", "backdrop", "cover", "cover_thumb")
 # Image endpoints answer a conditional (If-None-Match) revalidation with 304:
 # the browser revalidates every fanart/cover URL on each detail paint, so this
 # is the path the NAS HAR showed queueing the preview request (~1s UI stall).
-IMAGE_ENDPOINTS = ("stills", "backdrop", "cover")
+IMAGE_ENDPOINTS = ("stills", "stills_v", "backdrop", "cover", "cover_thumb")
+# The three endpoints the 189·P13 NAS incident broke (fanart / backdrop /
+# cover): their 304 revalidation also carries an absolute budget, because a
+# warm stat-keyed answer must stay in the single-digit millisecond range.
+P13_IMAGE_ENDPOINTS = ("stills", "stills_v", "backdrop", "cover", "cover_thumb")
+REVALIDATE_BUDGET_MS = 20.0
+# `cover/0?thumbnail=true` is a derived JPEG: Go encodes with the stdlib JPEG
+# writer while Python uses libjpeg (quality=82, optimize=True), so the pixel
+# payload matches (same box) but the compressed bytes cannot. Its parity gate
+# compares status + ETag + decoded dimensions; the unboxed artwork endpoints
+# (stills / stills_v / backdrop / cover / preview) stay byte-exact.
+THUMBNAIL_ENDPOINTS = ("cover_thumb",)
 COLD_FACTOR = 1.5
 # 304 revalidation (warm cache hit) budget vs Python: the same stat-keyed
 # freshness proof, so parity+50% covers Windows timer jitter.
@@ -79,6 +102,7 @@ import hashlib
 import json
 import os
 import random
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -199,6 +223,67 @@ for index in range(films):
     catalog.append({"id": film_id, "code": code, "folder": str(folder),
                     "stills": still_count, "video": str(video)})
 
+# NAS-shaped trim media library (189·P13): the container mounts /trim/db with
+# trimmedia.db and /trim/img with the artwork it references. Every 5th film
+# also exists in that library with a DIFFERENT poster/backdrop, so the gate can
+# prove the local movie folder wins over the trim library (local directory
+# first).
+trim_img = root / "img"
+trim_img.mkdir(parents=True, exist_ok=True)
+(root / "trim-cache").mkdir(parents=True, exist_ok=True)
+trim_db_path = root / "trimmedia.db"
+if trim_db_path.exists():
+    trim_db_path.unlink()
+trim = sqlite3.connect(trim_db_path)
+trim.executescript("""
+CREATE TABLE `item` (`guid` text, `trim_id` text, `type` text, `title` text,
+  `posters` text, `poster_width` integer DEFAULT 0, `poster_height` integer DEFAULT 0,
+  `backdrops` text, `backdrop_width` integer DEFAULT 0, `backdrop_height` integer DEFAULT 0,
+  `path` text, `dir` text, `filename` text, `create_time` integer, `update_time` integer,
+  PRIMARY KEY (`guid`));
+CREATE TABLE `item_media` (`guid` text, `item_guid` text NOT NULL, `dir` text DEFAULT "",
+  `path` text NOT NULL, `size` integer, `can_play` integer DEFAULT 1,
+  `type` integer NOT NULL DEFAULT 1, `sort_num` integer DEFAULT 0, `mod_time` integer,
+  PRIMARY KEY (`guid`));
+""")
+trim_entries = {}
+for index, entry in enumerate(catalog):
+    if index % 5 != 0:
+        continue
+    code = entry["code"]
+    folder = Path(entry["folder"])
+    video = Path(entry["video"])
+    guid = hashlib.sha256(code.encode()).hexdigest()[:32]
+    digest = hashlib.sha256(("trim-" + code).encode()).hexdigest()
+    poster_rel = f"/{digest[:2]}/{digest[2:4]}/{digest[4:36]}.jpg"
+    backdrop_rel = f"/{digest[4:6]}/{digest[6:8]}/{digest[8:40]}.jpg"
+    trim_poster = trim_img / poster_rel.lstrip("/")
+    trim_backdrop = trim_img / backdrop_rel.lstrip("/")
+    photo(trim_poster, (500, 750), 90000 + index)
+    photo(trim_backdrop, (1600, 900), 91000 + index)
+    trim.execute(
+        "INSERT INTO item(guid, trim_id, type, title, posters, poster_width, poster_height,"
+        " backdrops, backdrop_width, backdrop_height, path, dir, filename, create_time,"
+        " update_time) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (guid, f"tm{index}", "Movie", f"影片 {index}", poster_rel, 500, 750,
+         backdrop_rel, 1600, 900, str(folder), str(folder.parent), video.name,
+         1790000000, 1790000000))
+    stat = video.stat()
+    trim.execute(
+        "INSERT INTO item_media(guid, item_guid, dir, path, size, type, mod_time)"
+        " VALUES (?,?,?,?,?,1,?)",
+        (hashlib.sha256(("media-" + code).encode()).hexdigest()[:32], guid,
+         str(folder), str(video), stat.st_size, int(stat.st_mtime)))
+    trim_entries[entry["id"]] = {"poster": str(trim_poster), "backdrop": str(trim_backdrop)}
+trim.commit()
+trim.close()
+for entry in catalog:
+    extra = trim_entries.get(entry["id"])
+    entry["poster"] = str(Path(entry["folder"]) / "poster.jpg")
+    entry["fanart"] = str(Path(entry["folder"]) / "fanart.jpg")
+    entry["trim_poster"] = extra["poster"] if extra else None
+    entry["trim_backdrop"] = extra["backdrop"] if extra else None
+
 task_store.catalog_discovery_many(records)
 # Deterministic added_at: discovery stamps now_iso(); pin it so both stacks
 # compare byte-identical payloads without a <NOW> normaliser.
@@ -230,7 +315,8 @@ settings = {
                                        encoding="utf-8")
 (data / "path-mappings.json").write_text('{"mappings":[]}', encoding="utf-8")
 print(json.dumps({"fixture": str(root), "media": str(media),
-                  "trim_db": str(root / "trimmedia.db"), "films": catalog},
+                  "trim_db": str(root / "trimmedia.db"),
+                  "trim_img_dir": str(root / "img"), "films": catalog},
                  ensure_ascii=False))
 '''
 
@@ -361,8 +447,20 @@ class GateHarness(sc.Harness):
     """shadow_compare harness with a larger image-index readiness budget.
 
     The background index is throttled on both stacks (~1s/film); a 99-film
-    media library needs more than shadow_compare's 90s startup window.
+    media library needs more than shadow_compare's 90s startup window. The NAS
+    shape is completed with the trim media library environment (JAVSP_FNOS_TRIM_*
+    pointing at the fixture's trimmedia.db / img / cache, exactly like the
+    production container).
     """
+
+    def __init__(self, root, repo, go_binary, python, media, trim_db, report):
+        super().__init__(root, repo, go_binary, python, media, trim_db, report)
+        self.extra_env = {
+            "JAVSP_FNOS_MEDIA_DIRS": str(media),
+            "JAVSP_FNOS_TRIM_DB": str(trim_db),
+            "JAVSP_FNOS_TRIM_IMG_DIR": str(trim_db.parent / "img"),
+            "JAVSP_FNOS_TRIM_CACHE_DIR": str(trim_db.parent / "trim-cache"),
+        }
 
     def wait_ready(self):
         deadline = time.monotonic() + 45
@@ -400,6 +498,16 @@ class GateHarness(sc.Harness):
         time.sleep(0.05)
 
 
+def image_dimensions(data: bytes):
+    """(width, height) of a JPEG/PNG payload, or None when it cannot decode."""
+    try:
+        from PIL import Image as _Image
+        with _Image.open(io.BytesIO(data)) as img:
+            return img.size
+    except Exception:  # noqa: BLE001 - an undecodable body is a gate failure
+        return None
+
+
 class Gate:
     def __init__(self, harness: sc.Harness, catalog: list, report: sc.Report,
                  skip_timing: bool, hot_rounds: int, second_rounds: int = 3):
@@ -422,27 +530,39 @@ class Gate:
         elapsed = (time.perf_counter() - start) * 1000
         return response, elapsed
 
-    def check_pair(self, name, endpoint, state, go, py, *, is_json):
+    def check_pair(self, name, endpoint, state, go, py, *, is_json,
+                   byte_parity=True, check_dimensions=False):
         diffs = []
+        extra = {}
         if go.status != py.status:
             diffs.append(f"status go={go.status} py={py.status}")
         if is_json:
             json_diffs, _ = compare_json(go.body, py.body,
                                          self.h.go_data_dirs, self.h.py_data_dirs)
             diffs.extend(json_diffs)
-        elif go.body != py.body:
-            diffs.append(f"image bytes differ: go={len(go.body)} py={len(py.body)}")
+        elif byte_parity:
+            if go.body != py.body:
+                diffs.append(f"image bytes differ: go={len(go.body)} py={len(py.body)}")
+        elif check_dimensions:
+            # Derived JPEGs: the encoder differs (stdlib Go vs libjpeg), so the
+            # pixel geometry is the comparable identity instead of the bytes.
+            go_dims, py_dims = image_dimensions(go.body), image_dimensions(py.body)
+            extra["dimensions"] = {"go": go_dims, "py": py_dims}
+            if go.status == 200 and (go_dims is None or py_dims is None
+                                     or go_dims != py_dims):
+                diffs.append(f"derived image dimensions go={go_dims} py={py_dims}")
         go_etag, py_etag = go.header("etag"), py.header("etag")
         if go_etag != py_etag:
             diffs.append(f"etag go={go_etag} py={py_etag}")
         passed = not diffs
         if not passed:
             self.parity_failures.append({"name": name, "diffs": diffs})
-        self.report.add("byte", name, passed, gating=True,
-                        details={"endpoint": endpoint, "state": state,
-                                 "status": {"go": go.status, "py": py.status},
-                                 "bytes": {"go": len(go.body), "py": len(py.body)},
-                                 "diffs": diffs})
+        details = {"endpoint": endpoint, "state": state,
+                   "status": {"go": go.status, "py": py.status},
+                   "bytes": {"go": len(go.body), "py": len(py.body)},
+                   "diffs": diffs}
+        details.update(extra)
+        self.report.add("byte", name, passed, gating=True, details=details)
         return passed
 
     def run_film(self, film):
@@ -451,19 +571,24 @@ class Gate:
             "detail": f"/api/tasks/{film_id}",
             "preview": f"/api/tasks/{film_id}/preview",
             "stills": f"/api/tasks/{film_id}/fanart/0",
+            "stills_v": f"/api/tasks/{film_id}/fanart/0?v=1",
             "backdrop": f"/api/tasks/{film_id}/backdrop",
             "cover": f"/api/tasks/{film_id}/cover/0",
+            "cover_thumb": f"/api/tasks/{film_id}/cover/0?thumbnail=true",
         }
         for endpoint in ENDPOINTS:
             path = paths[endpoint]
             is_json = endpoint == "detail"
+            derived = endpoint in THUMBNAIL_ENDPOINTS
+            pair = {"is_json": is_json, "byte_parity": not derived,
+                    "check_dimensions": derived}
             # Cold: first touch of this film on both freshly started stacks.
             go, go_ms = self.timed(self.h.go_client, path)
             py, py_ms = self.timed(self.h.py_client, path)
             self.timings[endpoint]["cold"]["go"].append(go_ms)
             self.timings[endpoint]["cold"]["py"].append(py_ms)
             self.check_pair(f"{film['code']} {endpoint} cold", endpoint, "cold",
-                            go, py, is_json=is_json)
+                            go, py, **pair)
             # Hot: repeat rounds; keep the per-film median for the gate.
             go_hot, py_hot = [], []
             for _ in range(self.hot_rounds):
@@ -474,7 +599,7 @@ class Gate:
             self.timings[endpoint]["hot"]["go"].append(percentile(go_hot, 50))
             self.timings[endpoint]["hot"]["py"].append(percentile(py_hot, 50))
             self.check_pair(f"{film['code']} {endpoint} hot", endpoint, "hot",
-                            go, py, is_json=is_json)
+                            go, py, **pair)
             # Second hit: dedicated repeats after the hot rounds.
             self.run_second_hit(film, endpoint, path, is_json)
             # Conditional: If-None-Match with the hot ETag (detail has no ETag
@@ -494,8 +619,10 @@ class Gate:
                                                     "go": go.status, "py": py.status})
             self.timings[endpoint]["conditional"]["go"].append(batch_mean(go_cond))
             self.timings[endpoint]["conditional"]["py"].append(batch_mean(py_cond))
+            conditional_pair = dict(pair)
+            conditional_pair["is_json"] = is_json and go.status == 200
             self.check_pair(f"{film['code']} {endpoint} conditional", endpoint,
-                            "conditional", go, py, is_json=is_json and go.status == 200)
+                            "conditional", go, py, **conditional_pair)
 
     def run_second_hit(self, film, endpoint, path, is_json):
         """Dedicated repeat rounds after the hot rounds: the second-hit gate.
@@ -513,8 +640,10 @@ class Gate:
             py_second.append(ms)
         self.timings[endpoint]["second"]["go"].append(batch_mean(go_second))
         self.timings[endpoint]["second"]["py"].append(batch_mean(py_second))
+        derived = endpoint in THUMBNAIL_ENDPOINTS
         self.check_pair(f"{film['code']} {endpoint} second", endpoint, "second",
-                        go, py, is_json=is_json)
+                        go, py, is_json=is_json, byte_parity=not derived,
+                        check_dimensions=derived)
 
     def mixed_concurrency(self):
         """6 concurrent fanart 304 revalidations must not queue the preview.
@@ -582,6 +711,59 @@ class Gate:
                 "preview_queue_ms": round(queue, 2),
             })
 
+    def local_first_checks(self):
+        """NAS shape: the local movie directory wins over the trim media library.
+
+        Every 5th fixture film also exists in the fixture's trimmedia.db (with a
+        different poster/backdrop under the trim image root). Both stacks must
+        keep resolving fanart/backdrop/cover from the movie folder and never
+        serve the trim library's artwork for the same film.
+        """
+        films = [film for film in self.catalog if film.get("trim_poster")]
+        failures = []
+        checked = 0
+        for film in films:
+            folder = Path(film["folder"])
+            local_poster = (folder / "poster.jpg").read_bytes()
+            local_fanart = (folder / "fanart.jpg").read_bytes()
+            local_still = (folder / "extrafanart" / "1.jpg").read_bytes()
+            trim_poster = Path(film["trim_poster"]).read_bytes()
+            trim_backdrop = Path(film["trim_backdrop"]).read_bytes()
+            if local_poster == trim_poster or local_fanart == trim_backdrop:
+                failures.append({"film": film["code"],
+                                 "diffs": ["fixture local and trim artwork are identical"]})
+                continue
+            requests = (
+                ("cover", f"/api/tasks/{film['id']}/cover/0", local_poster, trim_poster),
+                ("backdrop", f"/api/tasks/{film['id']}/backdrop", local_fanart, trim_backdrop),
+                ("fanart", f"/api/tasks/{film['id']}/fanart/0", local_still, None),
+            )
+            for side, client in (("go", self.h.go_client), ("py", self.h.py_client)):
+                for label, path, expect_local, expect_trim in requests:
+                    response = client.request("GET", path)
+                    diffs = []
+                    if response.status != 200:
+                        diffs.append(f"status {response.status}")
+                    elif expect_trim is not None and response.body == expect_trim:
+                        diffs.append("served trim library artwork instead of the local file")
+                    elif response.body != expect_local:
+                        diffs.append(
+                            f"bytes differ from the local file "
+                            f"({len(response.body)} vs {len(expect_local)})")
+                    checked += 1
+                    if diffs:
+                        failures.append({"film": film["code"], "side": side,
+                                         "endpoint": label, "diffs": diffs})
+        self.report.add(
+            "byte",
+            "local movie folder wins over the trim library (fanart/backdrop/cover)",
+            not failures,
+            gating=True,
+            details={"films": len(films), "requests": checked,
+                     "failures": failures[:10]},
+        )
+        return not failures
+
     def timing_gates(self):
         summary = {}
         for endpoint in ENDPOINTS:
@@ -609,6 +791,14 @@ class Gate:
             entry is not None
             and entry["go_p50_ms"] <= REVALIDATE_FACTOR * entry["py_p50_ms"]
             for entry in revalidate.values())
+        # Absolute warm-304 budget for the three endpoints 189·P13 re-verified
+        # on the NAS (fanart/backdrop/cover): a stat-keyed answer is single-digit
+        # milliseconds, so the p50 must stay under the 20ms budget.
+        p13_revalidate = {endpoint: summary.get(f"{endpoint}_conditional")
+                          for endpoint in P13_IMAGE_ENDPOINTS}
+        revalidate_budget_ok = all(
+            entry is not None and entry["go_p50_ms"] <= REVALIDATE_BUDGET_MS
+            for entry in p13_revalidate.values())
         # Hot second hit: a repeat must be no slower than Python on every route.
         second = {endpoint: summary.get(f"{endpoint}_second") for endpoint in ENDPOINTS}
         second_ok = all(entry is not None and entry["go_p50_ms"] <= entry["py_p50_ms"]
@@ -632,6 +822,8 @@ class Gate:
         second_only = {
             "endpoint_second_p50_ms": second,
             "conditional_revalidation": revalidate,
+            "conditional_revalidation_budget": p13_revalidate,
+            "conditional_budget_ms": REVALIDATE_BUDGET_MS,
             "conditional_status_mismatches": missed[:10],
             "mixed_concurrency": mixed,
         }
@@ -648,6 +840,10 @@ class Gate:
                             f"304 revalidation p50 GO<=PY*{REVALIDATE_FACTOR} "
                             "(fanart/backdrop/cover)",
                             revalidate_ok, gating=True, details=revalidate)
+            self.report.add("byte",
+                            f"304 revalidation p50 GO<={REVALIDATE_BUDGET_MS:.0f}ms "
+                            "(fanart/backdrop/cover)",
+                            revalidate_budget_ok, gating=True, details=p13_revalidate)
             self.report.add("byte", "hot second-hit p50 GO<=PY (all routes)", second_ok,
                             gating=True, details=second)
             self.report.add("byte", "image conditional requests answer 304 on both stacks",
@@ -706,6 +902,7 @@ def main(argv=None) -> int:
                     args.second_rounds)
         for film in catalog:
             gate.run_film(film)
+        gate.local_first_checks()
         if not args.skip_mixed:
             gate.mixed_concurrency()
         gate_summary = gate.timing_gates()

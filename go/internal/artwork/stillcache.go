@@ -144,7 +144,9 @@ type stillSignature struct {
 
 // placeholderFromImage is validate_image's decision on a decoded image:
 // min_side=1, the 64MP ceiling, the 90/122 aspect gate and the 16x16 DMM
-// luminance comparison.
+// luminance comparison. The 16x16 sample is Pillow's LANCZOS resample of
+// convert('L') (189·P13); CatmullRom/fast-scale samples drift past the 2.5
+// MAE gate on the real NOW PRINTING artwork and kept it as a still.
 func placeholderFromImage(img image.Image) bool {
 	bounds := img.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()
@@ -154,11 +156,7 @@ func placeholderFromImage(img image.Image) bool {
 	if math.Abs(float64(w)/float64(h)-90.0/122.0) > 0.015 {
 		return false
 	}
-	sample := imaging.TryScaleExact(img, 16, 16)
-	if sample == nil {
-		sample = imaging.Resize(img, 16, 16)
-	}
-	return grayMatchesDMM(imaging.GrayPixels(sample))
+	return grayMatchesDMM(imaging.PillowLanczosGray16(img))
 }
 
 // signatureFromImage is _still_signature's (digest, aspect, thumbnail) on a
@@ -176,13 +174,8 @@ func signatureFromImage(img image.Image, content []byte, digest [32]byte) stillS
 		return stillSignature{digest: digest}
 	}
 	sig := stillSignature{digest: digest, aspect: float64(outW) / float64(outH)}
-	thumb := imaging.TryScaleExact(oriented, 32, 32)
-	if thumb == nil {
-		// Alpha sources keep Pillow convert('RGB') semantics: drop the
-		// channel, then the pinned generic kernel.
-		thumb = imaging.Resize(imaging.ToRGB(oriented), 32, 32)
-	}
-	sig.thumb = imaging.RGBPixels(thumb)
+	// 32x32 LANCZOS RGB thumbnail, Pillow's _still_signature kernel.
+	sig.thumb = imaging.PillowLanczosRGB32(oriented)
 	sig.hasThumb = true
 	return sig
 }
