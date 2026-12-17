@@ -123,8 +123,9 @@ func reapLoop() {
 	for {
 		var info siginfoKill
 		err := unix.Waitid(unix.P_ALL, 0, (*unix.Siginfo)(unsafe.Pointer(&info)), unix.WEXITED|unix.WNOWAIT|unix.WNOHANG, nil)
-		if err != nil {
-			// ECHILD (no children) or EINTR: back off and retry.
+		if err != nil || info.Signo == 0 || info.Pid <= 0 {
+			// ECHILD/EINTR, or WNOHANG success with no exited child
+			// (siginfo zeroed): back off and retry.
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
@@ -152,7 +153,7 @@ func reapLoop() {
 		delete(reaperFirstSeen, pid)
 		reaperMu.Unlock()
 		var ws syscall.WaitStatus
-		if wpid, err := syscall.Wait4(pid, &ws, 0, nil); err == nil && wpid == pid {
+		if wpid, err := syscall.Wait4(pid, &ws, syscall.WNOHANG, nil); err == nil && wpid == pid {
 			reaperMu.Lock()
 			reaperOrphans++
 			reaperLastOrphan = pid

@@ -146,7 +146,7 @@ jobs:
           blob = urllib.request.urlopen(url, timeout=120).read()
           with zipfile.ZipFile(io.BytesIO(blob)) as zf:
               name = [n for n in zf.namelist()
-                      if n.endswith('chromedriver')][0]
+                      if n.rsplit('/', 1)[-1] == 'chromedriver'][0]
               with open('/tmp/chromedriver', 'wb') as fh:
                   fh.write(zf.read(name))
           os.chmod('/tmp/chromedriver', 0o755)
