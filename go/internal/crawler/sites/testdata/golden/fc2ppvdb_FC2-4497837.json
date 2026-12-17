@@ -1,0 +1,33 @@
+{
+  "dvdid": "FC2-4497837",
+  "cid": null,
+  "url": "https://fc2ppvdb.com/articles/4497837",
+  "plot": null,
+  "cover": "https://cdn.example.test/fc2ppvdb/4497837.jpg",
+  "big_cover": null,
+  "genre": [
+    "Tag A",
+    "Tag B"
+  ],
+  "genre_id": null,
+  "genre_norm": null,
+  "score": null,
+  "title": "FC2-4497837 Sample FC2PPVDB title",
+  "ori_title": null,
+  "magnet": null,
+  "serial": null,
+  "actress": [
+    "Actress A",
+    "Actress B"
+  ],
+  "actress_pics": null,
+  "director": null,
+  "duration": "90",
+  "producer": null,
+  "publisher": "Seller A",
+  "uncensored": true,
+  "publish_date": "2021-02-03",
+  "preview_pics": null,
+  "preview_pic_groups": null,
+  "preview_video": "https://sample.example.test/4497837_sample.mp4"
+}
