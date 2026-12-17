@@ -45,9 +45,14 @@ type Deps struct {
 	// after _film_detail's collection enrichment (local_preview.decorate).
 	DetailDecorator func(item *OrderedMap)
 	MediaRoots       func() []string
-	Stat             func(string) error
-	DiscoverySource  DiscoverySource
-	ImageSearch      ImageSearchSource
+	// Stat reports whether a media path exists (the per-path availability
+	// probe).
+	Stat func(string) error
+	// StatInfo optionally replaces os.Stat for the directory-level
+	// availability cache (tests measure/inject it); nil => os.Stat.
+	StatInfo        func(string) (os.FileInfo, error)
+	DiscoverySource DiscoverySource
+	ImageSearch     ImageSearchSource
 }
 
 // AvatarEntry is one avatar-catalog.json record.

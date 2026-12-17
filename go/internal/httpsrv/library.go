@@ -1,7 +1,6 @@
 package httpsrv
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -1168,6 +1167,7 @@ type LibraryService struct {
 	stats          map[string]int
 	collectionLock sync.Mutex
 	responseLock   sync.Mutex
+	stat           *statDirCache
 }
 
 type lruBuildWait struct{ done chan struct{} }
@@ -1203,6 +1203,7 @@ type collectionEntry struct {
 	publish    []string
 	search     []string
 	searchSet  bool
+	dirCounts  map[string]int
 }
 
 type tsValue struct {
@@ -1291,6 +1292,7 @@ func newLibraryService(srv *Server, sources LibrarySources) *LibraryService {
 		checkInflight: map[int]*lruCheck{},
 		responseCache: newLRU[*cacheResponse](64),
 		stats:         map[string]int{},
+		stat:          newStatDirCache(),
 	}
 }
 
@@ -1304,9 +1306,17 @@ func (l *LibraryService) bumpStat(name string, delta int) {
 func (l *LibraryService) LibraryCacheStats() map[string]int {
 	l.statsMu.Lock()
 	defer l.statsMu.Unlock()
-	out := make(map[string]int, len(l.stats))
+	out := make(map[string]int, len(l.stats)+8)
 	for k, v := range l.stats {
 		out[k] = v
+	}
+	if l.stat != nil {
+		out["stat_path"] = int(l.stat.pathProbes.Load())
+		out["stat_dir"] = int(l.stat.dirProbes.Load())
+		out["stat_reuse"] = int(l.stat.reuses.Load())
+		out["stat_dir_refresh"] = int(l.stat.refreshes.Load())
+		out["stat_fallback"] = int(l.stat.fallbacks.Load())
+		out["stat_revision_drop"] = int(l.stat.revisionDrops.Load())
 	}
 	return out
 }
@@ -1316,10 +1326,21 @@ func (l *LibraryService) ResetLibraryCacheStats() {
 	l.statsMu.Lock()
 	l.stats = map[string]int{}
 	l.statsMu.Unlock()
+	if l.stat != nil {
+		l.stat.pathProbes.Store(0)
+		l.stat.dirProbes.Store(0)
+		l.stat.reuses.Store(0)
+		l.stat.refreshes.Store(0)
+		l.stat.fallbacks.Store(0)
+		l.stat.revisionDrops.Store(0)
+	}
 }
 
 // ClearLibraryCaches mirrors library.clear_collection_cache.
 func (l *LibraryService) ClearLibraryCaches() {
+	if l.stat != nil {
+		l.stat.reset()
+	}
 	l.collectionLock.Lock()
 	l.mu.Lock()
 	l.collection.Clear()
@@ -1339,14 +1360,6 @@ func (l *LibraryService) ClearLibraryCaches() {
 	l.responseCache.Clear()
 	l.responseMu.Unlock()
 	l.responseLock.Unlock()
-}
-
-func (l *LibraryService) statPath(p string) error {
-	if l.srv != nil && l.srv.Deps.Stat != nil {
-		return l.srv.Deps.Stat(p)
-	}
-	_, err := os.Stat(p)
-	return err
 }
 
 func (l *LibraryService) mediaRootsNow() []string {
@@ -1370,37 +1383,31 @@ func (l *LibraryService) mediaRootsNow() []string {
 	return roots
 }
 
-func (l *LibraryService) gone(p string, seen map[string]bool) bool {
-	if cached, ok := seen[p]; ok {
-		return cached
-	}
-	missing := false
-	if err := l.statPath(p); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			missing = true
-		}
-	}
-	seen[p] = missing
-	return missing
-}
-
-func (l *LibraryService) localCatalog() []*OrderedMap {
+func (l *LibraryService) localCatalog(revision string) []*OrderedMap {
 	items, _ := l.sources.Catalog()
 	roots := l.mediaRootsNow()
-	seen := map[string]bool{}
+	// Python uses _video_paths (the raw list) for _available_local_items.
+	judged := make([][]string, len(items))
+	counts := map[string]int{}
+	for i, item := range items {
+		paths := judgedPaths(stringList(mustGet(item, "_video_paths")), roots)
+		judged[i] = paths
+		for _, p := range paths {
+			counts[dirOf(p)]++
+		}
+	}
+	pass := l.newStatPass(revision, counts)
 	out := []*OrderedMap{}
 	deletedIDs := []string{}
-	for _, item := range items {
-		// Python uses _video_paths (the raw list) for _available_local_items.
-		rawPaths := stringList(mustGet(item, "_video_paths"))
-		judged := judgedPaths(rawPaths, roots)
-		if judged == nil {
+	for i, item := range items {
+		paths := judged[i]
+		if paths == nil {
 			out = append(out, item)
 			continue
 		}
 		allMissing := true
-		for _, p := range judged {
-			if !l.gone(p, seen) {
+		for _, p := range paths {
+			if !pass.gone(p) {
 				allMissing = false
 				break
 			}
@@ -1496,7 +1503,7 @@ func (l *LibraryService) collectionEntry(libraries []Library) (*collectionEntry,
 	}
 	l.mu.Unlock()
 	if entry != nil {
-		if missing := l.missingShared(entry); len(missing) == 0 {
+		if missing := l.missingShared(entry, signature); len(missing) == 0 {
 			return entry, metrics
 		}
 		l.mu.Lock()
@@ -1532,7 +1539,7 @@ func (l *LibraryService) buildShared(libraries []Library, mappings []PathMapping
 		if ok && entry != nil {
 			return entry
 		}
-		return l.buildCollection(libraries, mappings)
+		return l.buildCollection(libraries, mappings, signature)
 	}
 	defer func() {
 		l.mu.Lock()
@@ -1542,7 +1549,7 @@ func (l *LibraryService) buildShared(libraries []Library, mappings []PathMapping
 		l.mu.Unlock()
 		close(waiting.done)
 	}()
-	entry := l.buildCollection(libraries, mappings)
+	entry := l.buildCollection(libraries, mappings, signature)
 	stored := l.signature(libraries, mappings)
 	l.mu.Lock()
 	l.collection.Put(stored, entry)
@@ -1553,8 +1560,8 @@ func (l *LibraryService) buildShared(libraries []Library, mappings []PathMapping
 	return entry
 }
 
-func (l *LibraryService) buildCollection(libraries []Library, mappings []PathMapping) *collectionEntry {
-	local := l.localCatalog()
+func (l *LibraryService) buildCollection(libraries []Library, mappings []PathMapping, signature string) *collectionEntry {
+	local := l.localCatalog(signature)
 	remote, errorsList := l.sources.MediaCatalog()
 	// The catalog ownership contract: sources that return freshly parsed rows
 	// (the SQLite adapter, which re-reads every summary) can hand them over
@@ -1662,8 +1669,7 @@ func (l *LibraryService) underIndex(entry *collectionEntry) []bool {
 	return under
 }
 
-func (l *LibraryService) missingRange(entry *collectionEntry, under []bool, start, end int) []string {
-	seen := map[string]bool{}
+func (l *LibraryService) missingRange(entry *collectionEntry, under []bool, start, end int, pass *statPass) []string {
 	goneIDs := []string{}
 	for index := start; index < end; index++ {
 		if !under[index] {
@@ -1671,7 +1677,7 @@ func (l *LibraryService) missingRange(entry *collectionEntry, under []bool, star
 		}
 		missing := true
 		for _, p := range entry.paths[index] {
-			if !l.gone(p, seen) {
+			if !pass.gone(p) {
 				missing = false
 				break
 			}
@@ -1683,14 +1689,15 @@ func (l *LibraryService) missingRange(entry *collectionEntry, under []bool, star
 	return goneIDs
 }
 
-func (l *LibraryService) missingFilms(entry *collectionEntry) []string {
+func (l *LibraryService) missingFilms(entry *collectionEntry, revision string) []string {
 	under := l.underIndex(entry)
 	if under == nil {
 		return []string{}
 	}
 	total := len(entry.items)
+	pass := l.newStatPass(revision, l.entryDirCounts(entry))
 	if total < 512 {
-		return l.missingRange(entry, under, 0, total)
+		return l.missingRange(entry, under, 0, total, pass)
 	}
 	const workers = 4
 	size := (total + workers - 1) / workers
@@ -1711,7 +1718,7 @@ func (l *LibraryService) missingFilms(entry *collectionEntry) []string {
 	results := make(chan partResult, len(ranges))
 	for i, bounds := range ranges {
 		go func(i int, bounds [2]int) {
-			results <- partResult{index: i, ids: l.missingRange(entry, under, bounds[0], bounds[1])}
+			results <- partResult{index: i, ids: l.missingRange(entry, under, bounds[0], bounds[1], pass)}
 		}(i, bounds)
 	}
 	for range ranges {
@@ -1725,7 +1732,7 @@ func (l *LibraryService) missingFilms(entry *collectionEntry) []string {
 	return result
 }
 
-func (l *LibraryService) missingShared(entry *collectionEntry) []string {
+func (l *LibraryService) missingShared(entry *collectionEntry, revision string) []string {
 	generation := entry.generation
 	l.mu.Lock()
 	check := l.checkInflight[generation]
@@ -1754,10 +1761,10 @@ func (l *LibraryService) missingShared(entry *collectionEntry) []string {
 			return result
 		}
 		l.bumpStat("check_run", 1)
-		return l.missingFilms(entry)
+		return l.missingFilms(entry, revision)
 	}
 	l.bumpStat("check_run", 1)
-	result := l.missingFilms(entry)
+	result := l.missingFilms(entry, revision)
 	l.mu.Lock()
 	check.result = result
 	close(check.done)

@@ -35,6 +35,12 @@ const (
 	ffmpegProbeEntries  = "format=filename,size,duration:stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,duration"
 )
 
+const (
+	// ffmpegHWBatchPerFrame is the per-frame allowance of a job-level hardware
+	// batch (seek + one-frame decode), floored by ffmpegHWTimeoutCap.
+	ffmpegHWBatchPerFrame = 0.25
+)
+
 var ffmpegModes = []string{"auto", "none", "vaapi", "qsv", "cuda", "d3d11va"}
 
 var ffmpegAliases = map[string]string{
@@ -647,6 +653,10 @@ func FrameCommand(ffmpegPath, video string, timestamp float64, target, videoFilt
 	return args
 }
 
+// FramesCommand builds one FFmpeg invocation for several frames of the same
+// video: each frame keeps its own -ss/-i/-map pair, so the produced JPEGs are
+// byte-identical to separate FrameCommand runs while one process (and one
+// decoder context) serves them all.
 func FramesCommand(ffmpegPath, video string, frames []FrameSpec, videoFilter string, decoder Decoder, quality string) []string {
 	if quality == "" {
 		quality = "3"
@@ -757,6 +767,57 @@ func (f *FFmpeg) ExtractFrames(ctx context.Context, ffmpegPath, video string, fr
 		for i, ok := range retried {
 			results[pendingIdx[i]] = ok
 		}
+	}
+	return results
+}
+
+// ExtractFramesBatch extracts the attempt-0 frames of one whole job inside a
+// single FFmpeg process when a hardware decoder is active.
+//
+// A hardware decoder initialises its context per process (VAAPI measured about
+// 0.3 s per process on the FNAS host, docs/reports/vaapi-intel-fnos-146.md), so
+// a 40-frame preview that is chunked into 5 hardware processes pays 5 inits
+// (~1.5 s). One process per job pays one (~0.3 s) and produces the same JPEGs
+// because every frame keeps its own -ss/-i/-map/-vf/-q:v arguments.
+//
+// Frames the batch did not settle (no hardware decoder, or the job-level pass
+// failed and the decoder was degraded) stay false: the caller's chunked path
+// runs them exactly as before, so the fallback semantics are unchanged.
+func (f *FFmpeg) ExtractFramesBatch(ctx context.Context, ffmpegPath, video string, frames []FrameSpec, videoFilter string, timeout float64, quality string) []bool {
+	results := make([]bool, len(frames))
+	if len(frames) == 0 {
+		return results
+	}
+	if quality == "" {
+		quality = "3"
+	}
+	chosen := f.Detect(ffmpegPath, false)
+	if !chosen.IsHardware() {
+		return results
+	}
+	// The per-chunk cap (10 s) still applies to a job-level batch; it scales
+	// with the frame count so a large job is not failed by the chunk budget.
+	budget := maxFloat(ffmpegHWTimeoutCap, ffmpegHWBatchPerFrame*float64(len(frames)))
+	if timeout > 0 && timeout < budget {
+		budget = timeout
+	}
+	settled := f.attemptMany(ctx, ffmpegPath, video, frames, videoFilter, chosen, maxFloat(0.5, budget), quality)
+	allOK := true
+	for _, ok := range settled {
+		if !ok {
+			allOK = false
+			break
+		}
+	}
+	if !allOK {
+		// A frame that cannot be decoded at its timestamp, or a driver that
+		// refuses the batch, must not keep hardware enabled: degrade and let
+		// the caller's chunked software path take over.
+		f.degrade(fmt.Sprintf("%s 硬件解码失败，已回退软件解码", chosen.Name))
+		return results
+	}
+	for i, ok := range settled {
+		results[i] = ok
 	}
 	return results
 }
