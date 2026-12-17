@@ -103,7 +103,7 @@ func (p *fc2fanProvider) Parse(ctx context.Context, m *provider.MovieInfo) error
 	findH5Strong := func(label string) *xhtml.Node {
 		for _, h5 := range directChildElements(container, "h5") {
 			for _, strong := range directChildElements(h5, "strong") {
-				if firstDirectText(strong) == label {
+				if nodeFirstDirectText(strong) == label {
 					return strong
 				}
 			}
@@ -114,7 +114,7 @@ func (p *fc2fanProvider) Parse(ctx context.Context, m *provider.MovieInfo) error
 	if scoreStrong == nil {
 		return provider.InvalidResponseError(p.mod(), "fc2fan: 页面缺少评分")
 	}
-	scoreStr := strings.TrimSpace(tailText(scoreStrong))
+	scoreStr := strings.TrimSpace(nodeTailText(scoreStrong))
 	if match := fc2fanScoreRE.FindString(scoreStr); match != "" {
 		if parsed, err := strconv.Atoi(match); err == nil {
 			score := float64(parsed) / 10.0
@@ -125,7 +125,7 @@ func (p *fc2fanProvider) Parse(ctx context.Context, m *provider.MovieInfo) error
 	if resourceStrong == nil {
 		return provider.InvalidResponseError(p.mod(), "fc2fan: 页面缺少资源参数")
 	}
-	resourceInfo := tailText(resourceStrong)
+	resourceInfo := nodeTailText(resourceStrong)
 	if strings.Contains(resourceInfo, "无码") {
 		m.Uncensored = boolPtr(true)
 	} else if strings.Contains(resourceInfo, "有码") {
@@ -147,7 +147,7 @@ func (p *fc2fanProvider) Parse(ctx context.Context, m *provider.MovieInfo) error
 		for _, h5 := range directChildElements(container, "h5") {
 			found := false
 			for _, strong := range directChildElements(h5, "strong") {
-				if firstDirectText(strong) == label {
+				if nodeFirstDirectText(strong) == label {
 					found = true
 					break
 				}
