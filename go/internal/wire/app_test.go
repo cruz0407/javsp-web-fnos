@@ -335,9 +335,9 @@ func TestTaskReadAndWritePaths(t *testing.T) {
 		t.Fatalf("upsert task: %v", err)
 	}
 
-	resp, payload := client.do(t, "GET", "/api/tasks?view=all", nil)
+	resp, payload := client.do(t, "GET", "/api/tasks?view=all&limit=50", nil)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /api/tasks?view=all status=%d body=%s", resp.StatusCode, payload)
+		t.Fatalf("GET /api/tasks?view=all&limit=50 status=%d body=%s", resp.StatusCode, payload)
 	}
 	var page map[string]any
 	if err := json.Unmarshal(payload, &page); err != nil {
@@ -1498,9 +1498,9 @@ func TestScanTaskListedDecorated(t *testing.T) {
 	if err := app.Tasks.Upsert(ctx, scan); err != nil {
 		t.Fatalf("upsert: %v", err)
 	}
-	resp, payload := client.do(t, "GET", "/api/tasks?view=all", nil)
+	resp, payload := client.do(t, "GET", "/api/tasks?view=all&limit=50", nil)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /api/tasks?view=all status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
+		t.Fatalf("GET /api/tasks?view=all&limit=50 status=%d body=%s", resp.StatusCode, truncate(string(payload), 200))
 	}
 	var page map[string]any
 	if err := json.Unmarshal(payload, &page); err != nil {
@@ -1815,5 +1815,271 @@ func TestAllFrozenRoutesAreNotStubbed(t *testing.T) {
 	if statuses[http.StatusInternalServerError] > 0 {
 		// Only the native file picker routes are allowed to be 500.
 		t.Logf("note: %d routes answered 500 (native picker honest gap): %v", statuses[http.StatusInternalServerError], fiveHundred)
+	}
+}
+
+// TestTasksListNoLimitArrayAndSelectionOrder covers the B6 parity fixes:
+// GET /api/tasks?view=all without limit returns a bare JSON array (Python
+// task_store.summaries) and /api/tasks/selection emits the item keys in
+// Python's insertion order (id,status,retryable,clearable).
+func TestTasksListNoLimitArrayAndSelectionOrder(t *testing.T) {
+	app := newTestApp(t)
+	server := httptest.NewServer(app.Handler)
+	defer server.Close()
+	client := login(t, server.URL)
+	ctx := context.Background()
+
+	task := tasks.Task{
+		"id":         "LIST-1",
+		"status":     string(contracts.TaskSucceeded),
+		"created_at": "2026-12-01T00:00:00+00:00",
+		"updated_at": "2026-12-01T00:05:00+00:00",
+		"task_type":  "scrape",
+		"title":      "ABC-123 测试片",
+	}
+	if err := app.Tasks.Upsert(ctx, task); err != nil {
+		t.Fatalf("upsert: %v", err)
+	}
+
+	resp, payload := client.do(t, "GET", "/api/tasks?view=all", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/tasks?view=all status=%d body=%s", resp.StatusCode, payload)
+	}
+	if payload[0] != '[' {
+		t.Fatalf("no-limit tasks list must be a JSON array, got %s", truncate(string(payload), 200))
+	}
+	var items []map[string]any
+	if err := json.Unmarshal(payload, &items); err != nil {
+		t.Fatalf("decode list: %v", err)
+	}
+	if len(items) != 1 || items[0]["id"] != "LIST-1" {
+		t.Fatalf("items=%v want LIST-1", items)
+	}
+
+	resp, payload = client.do(t, "GET", "/api/tasks/selection", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("selection status=%d body=%s", resp.StatusCode, payload)
+	}
+	want := `{"items":[{"id":"LIST-1","status":"succeeded","retryable":false,"clearable":true}],"total":1}`
+	if string(payload) != want {
+		t.Fatalf("selection bytes\n got: %s\nwant: %s", payload, want)
+	}
+}
+
+// TestFnosBridgeConfigPreflightAndStatusShape covers the B6 fnos-bridge shape
+// alignment: per-path preflight blocks and the full BridgeManager.status dict.
+func TestFnosBridgeConfigPreflightAndStatusShape(t *testing.T) {
+	app := newTestApp(t)
+	mediaDir := t.TempDir()
+	server := httptest.NewServer(app.Handler)
+	defer server.Close()
+	client := login(t, server.URL)
+
+	resp, payload := client.do(t, "PUT", "/api/fnos-bridge/config", map[string]any{
+		"settings": map[string]any{"media_dirs": []string{mediaDir}},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT fnos config status=%d body=%s", resp.StatusCode, payload)
+	}
+	preflightOf := func(body []byte) *httpsrv.OrderedMap {
+		t.Helper()
+		parsed, err := pyjson.ParseJSON(body)
+		if err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		root, ok := parsed.(*pyjson.OrderedMap)
+		if !ok {
+			t.Fatalf("payload is not an object: %s", body)
+		}
+		value, _ := root.Get("preflight")
+		preflight, ok := value.(*pyjson.OrderedMap)
+		if !ok {
+			t.Fatalf("preflight is not an object: %s", body)
+		}
+		return preflight
+	}
+	preflight := preflightOf(payload)
+	if got := preflight.Keys(); len(got) != 3 || got[0] != "media_dirs" || got[1] != "trim_db" || got[2] != "trim_img_dir" {
+		t.Fatalf("preflight keys=%v want media_dirs/trim_db/trim_img_dir", got)
+	}
+	if _, exists := preflight.Get("cron"); exists {
+		t.Fatalf("preflight must not carry the Go-only cron key")
+	}
+	if _, exists := preflight.Get("reachable_dirs"); exists {
+		t.Fatalf("preflight must not carry the Go-only reachable_dirs key")
+	}
+	dirsValue, _ := preflight.Get("media_dirs")
+	dirs, ok := dirsValue.([]any)
+	if !ok || len(dirs) != 1 {
+		t.Fatalf("preflight.media_dirs=%v want a one-element array", dirsValue)
+	}
+	first, _ := dirs[0].(*pyjson.OrderedMap)
+	if first == nil || first.String("path") != mediaDir || first.String("exists") != "true" || first.Keys()[0] != "path" || first.Keys()[1] != "exists" {
+		t.Fatalf("preflight.media_dirs[0]=%v", dirs[0])
+	}
+	trimDBValue, _ := preflight.Get("trim_db")
+	trimDB, _ := trimDBValue.(*pyjson.OrderedMap)
+	if trimDB == nil || trimDB.Keys()[0] != "path" || trimDB.Keys()[1] != "exists" {
+		t.Fatalf("preflight.trim_db=%v want {path,exists}", trimDBValue)
+	}
+
+	resp, payload = client.do(t, "GET", "/api/fnos-bridge/status", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET fnos status status=%d body=%s", resp.StatusCode, payload)
+	}
+	parsed, err := pyjson.ParseJSON(payload)
+	if err != nil {
+		t.Fatalf("decode status: %v", err)
+	}
+	status, _ := parsed.(*pyjson.OrderedMap)
+	wantKeys := []string{
+		"running", "syncing", "enabled", "settings", "last_run", "next_run",
+		"next_run_tz", "next_run_ts", "logs_tail", "auto_sync_pending",
+		"auto_sync_due_ts", "resume_pending", "current_mode", "incremental",
+		"preflight", "thumb_audit_status",
+	}
+	if len(status.Keys()) != len(wantKeys) {
+		t.Fatalf("status keys=%v want %v", status.Keys(), wantKeys)
+	}
+	for i, key := range wantKeys {
+		if status.Keys()[i] != key {
+			t.Fatalf("status keys=%v want %v", status.Keys(), wantKeys)
+		}
+	}
+	if _, exists := status.Get("logs"); exists {
+		t.Fatalf("status must use logs_tail, not the Go-only logs key")
+	}
+	incrementalValue, _ := status.Get("incremental")
+	incremental, _ := incrementalValue.(*pyjson.OrderedMap)
+	wantIncremental := []string{"known", "pending", "retry", "baseline_at", "baseline_entries", "last_batch"}
+	if incremental == nil || len(incremental.Keys()) != len(wantIncremental) {
+		t.Fatalf("incremental=%v", incrementalValue)
+	}
+	for i, key := range wantIncremental {
+		if incremental.Keys()[i] != key {
+			t.Fatalf("incremental keys=%v want %v", incremental.Keys(), wantIncremental)
+		}
+	}
+}
+
+// TestTaskDetailEnrichmentFields covers the B6 task detail parity: payload-only
+// base record (no summary-only null keys) plus the Python enrich fields.
+func TestTaskDetailEnrichmentFields(t *testing.T) {
+	app := newTestApp(t)
+	server := httptest.NewServer(app.Handler)
+	defer server.Close()
+	client := login(t, server.URL)
+	ctx := context.Background()
+
+	task := tasks.Task{
+		"id":              "DETAIL-1",
+		"task_type":       "scrape",
+		"status":          string(contracts.TaskSucceeded),
+		"created_at":      "2026-12-01T00:00:00+00:00",
+		"updated_at":      "2026-12-01T00:05:00+00:00",
+		"started_at":      "2026-12-01T00:00:01+00:00",
+		"finished_at":     "2026-12-01T00:04:00+00:00",
+		"source":          "manual",
+		"input_directory": t.TempDir(),
+		"title":           "详情测试",
+		"error":           "",
+		"return_code":     0,
+		"log_tail": []any{
+			`JAVSP_PROGRESS {"stage": "metadata", "dvdid": "ABC-123", "title": "详情测试"}`,
+			"images: 100% done",
+		},
+	}
+	if err := app.Tasks.Upsert(ctx, task); err != nil {
+		t.Fatalf("upsert: %v", err)
+	}
+
+	resp, payload := client.do(t, "GET", "/api/tasks/DETAIL-1", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET detail status=%d body=%s", resp.StatusCode, payload)
+	}
+	parsed, err := pyjson.ParseJSON(payload)
+	if err != nil {
+		t.Fatalf("decode detail: %v", err)
+	}
+	detail, _ := parsed.(*pyjson.OrderedMap)
+	if detail == nil {
+		t.Fatalf("detail is not an object: %s", payload)
+	}
+	for _, gone := range []string{"batch_id", "scan", "gap_batch", "has_artwork_sources", "task_concurrency", "schedule_id"} {
+		if detail.Has(gone) {
+			t.Fatalf("detail must be payload-only without summary key %q: %s", gone, payload)
+		}
+	}
+	for _, want := range []string{"log_tail", "log_entries", "manual_verification", "nfo_status", "subtitle_files",
+		"preview_status", "frames_done", "frames_total", "preview_columns", "preview_error", "preview_stage",
+		"added_at", "collection"} {
+		if !detail.Has(want) {
+			t.Fatalf("detail missing enrich key %q: %s", want, payload)
+		}
+	}
+	entriesValue, _ := detail.Get("log_entries")
+	entries, _ := entriesValue.([]any)
+	if len(entries) == 0 {
+		t.Fatalf("log_entries empty: %s", payload)
+	}
+	firstEntry, _ := entries[0].(*pyjson.OrderedMap)
+	if firstEntry == nil || len(firstEntry.Keys()) != 4 || firstEntry.Keys()[0] != "group" ||
+		firstEntry.Keys()[1] != "message" || firstEntry.Keys()[2] != "level" || firstEntry.Keys()[3] != "detail" {
+		t.Fatalf("log entry key order = %v want group/message/level/detail", firstEntry)
+	}
+	verificationValue, _ := detail.Get("manual_verification")
+	verification, _ := verificationValue.(*pyjson.OrderedMap)
+	if verification == nil || !verification.Has("supported") || !verification.Has("hint") {
+		t.Fatalf("manual_verification=%v", verificationValue)
+	}
+	progressValue, _ := detail.Get("progress")
+	progress, _ := progressValue.(*pyjson.OrderedMap)
+	if progress == nil || !progress.Has("copy") || !progress.Has("image_sources") || !progress.Has("output") {
+		t.Fatalf("progress missing Python keys: %v", progressValue)
+	}
+	if detail.String("preview_status") != "missing" || detail.String("frames_done") != "0" || detail.String("preview_columns") != "4" {
+		t.Fatalf("preview fields: status=%q done=%q columns=%q", detail.String("preview_status"),
+			detail.String("frames_done"), detail.String("preview_columns"))
+	}
+	// No NFO in this empty folder: "missing" with no nfo_file key.
+	if detail.String("nfo_status") != "missing" {
+		t.Fatalf("nfo_status=%q want missing", detail.String("nfo_status"))
+	}
+	if detail.Has("nfo_file") {
+		t.Fatalf("missing NFO must not add nfo_file: %s", payload)
+	}
+}
+
+// TestRuntimeDeploymentNativeLabel covers the B6 runtime.deployment decision:
+// containerised runs keep "docker" (Python parity) and a native Go binary
+// reports "exe" — the compiled-binary analogue of Python's frozen IS_FROZEN
+// "exe" (only Python run from source reports "python"). The frontend reads the
+// `docker` boolean only.
+func TestRuntimeDeploymentNativeLabel(t *testing.T) {
+	app := newTestApp(t)
+	server := httptest.NewServer(app.Handler)
+	defer server.Close()
+	client := login(t, server.URL)
+
+	resp, payload := client.do(t, "GET", "/api/runtime", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/runtime status=%d body=%s", resp.StatusCode, payload)
+	}
+	var runtime map[string]any
+	if err := json.Unmarshal(payload, &runtime); err != nil {
+		t.Fatalf("decode runtime: %v", err)
+	}
+	docker, _ := runtime["docker"].(bool)
+	want := "exe"
+	if docker {
+		want = "docker"
+	}
+	if runtime["deployment"] != want {
+		t.Fatalf("deployment=%v want %q (docker=%v)", runtime["deployment"], want, docker)
+	}
+	if docker {
+		if runtime["deployment"] != "docker" {
+			t.Fatalf("containerised deployment must be docker, got %v", runtime["deployment"])
+		}
 	}
 }

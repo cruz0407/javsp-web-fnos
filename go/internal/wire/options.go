@@ -34,7 +34,9 @@ type Options struct {
 	// Version / ReleaseLabel feed /health and /api/public-info.
 	Version      string
 	ReleaseLabel string
-	// Deployment overrides runtime.deployment ("" => httpsrv default).
+	// Deployment overrides runtime.deployment ("" => httpsrv default:
+	// "docker" when containerized, else "exe" — the compiled-binary analogue
+	// of Python's IS_FROZEN "exe"; Python run from source reports "python").
 	Deployment string
 	// PythonPath overrides the sidecar interpreter (JAVSP_PYTHON).
 	PythonPath string

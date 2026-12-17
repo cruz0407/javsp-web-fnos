@@ -96,6 +96,10 @@ type App struct {
 	// and verif.BrowserAdapter share it.
 	browserBackend sidecar.BrowserBackend
 
+	// crawlerStore holds the disabled built-in crawler set (used by the task
+	// detail google_cover_candidates filter alongside the retired crawlers).
+	crawlerStore *crawlerconfig.Store
+
 	// A3 fnos collaborators.
 	Fnos          *fnos.BridgeManager
 	FnosScheduler *tasks.FnosScheduler
@@ -107,7 +111,12 @@ type App struct {
 	// fnos run state (single in-process bridge run, like BridgeManager).
 	fnosMu          sync.Mutex
 	fnosRunning     bool
+	fnosCurrentMode string
 	fnosLastSummary *fnos.Summary
+
+	// schedulerStarted mirrors BridgeManager's live scheduler thread: true once
+	// the background tick loop is started (false under -no-scheduler).
+	schedulerStarted bool
 
 	// channel-health active source cache (5s, like source_health._active_cache).
 	activeMu      sync.Mutex
@@ -339,6 +348,7 @@ func New(opts Options) (*App, error) {
 		LibrarySources:   sources,
 		TaskSource:       &taskQuery{app: app},
 		Collection:       collectionStore,
+		DetailDecorator:  app.decorateDetailPreview,
 		MediaRoots:       app.mediaRoots,
 		DiscoverySource:  &discoverySource{app: app},
 		ImageSearch:      app.ImageSearch,
@@ -353,6 +363,7 @@ func New(opts Options) (*App, error) {
 	// Translate -> Python movie_copy bridge; Playback / Media -> media servers
 	// not ported (fnOS fallback / media-* 404); CoverBrowser -> desktop WS 503.
 	crawlerStore := crawlerconfig.NewStore(opts.DataDir, app.Data)
+	app.crawlerStore = crawlerStore
 	app.Artwork = artwork.New(artwork.Deps{
 		DataDir:          opts.DataDir,
 		Tasks:            app.taskRepo(),
@@ -455,6 +466,20 @@ func (a *App) Listeners() (httpsrv.ListenerPlan, error) { return httpsrv.PlanLis
 // Start serves the assembled app (wire routes in front of httpsrv) on the
 // planned listeners until ctx is cancelled.
 func (a *App) Start(ctx context.Context) error { return a.Serve(ctx) }
+
+// decorateDetailPreview appends local_preview.decorate's contract fields
+// (preview_status/frames_done/frames_total/preview_columns/preview_error/
+// preview_stage) after the collection enrichment, matching server.task().
+func (a *App) decorateDetailPreview(item *httpsrv.OrderedMap) {
+	if a.Artwork == nil || item == nil {
+		return
+	}
+	fields := a.Artwork.DetailPreviewFields(item.String("id"), plainItem(item))
+	for _, key := range fields.Keys() {
+		value, _ := fields.Get(key)
+		item.Set(key, value)
+	}
+}
 
 // aiEnabled reports whether an AI provider is configured for /api/runtime.
 func (a *App) aiEnabled() bool {
@@ -606,11 +631,20 @@ func (a *App) runFnosNow(ctx context.Context, mode string, paths []string) (bool
 		return false, nil
 	}
 	done := make(chan *fnos.Summary, 1)
+	a.fnosMu.Lock()
+	a.fnosRunning = true
+	a.fnosCurrentMode = mode
+	a.fnosMu.Unlock()
 	go func() {
 		summary := fnos.RunOnce(settings, func(message string) { a.Fnos.Log(message) }, fnos.RunOptions{
 			Mode:  mode,
 			Paths: paths,
 		})
+		a.fnosMu.Lock()
+		a.fnosRunning = false
+		a.fnosCurrentMode = ""
+		a.fnosLastSummary = summary
+		a.fnosMu.Unlock()
 		done <- summary
 	}()
 	select {
@@ -665,6 +699,8 @@ func (a *App) buildScheduler() {
 }
 
 func (a *App) startBackground(ctx context.Context) {
+	a.schedulerStarted = true
+	a.Fnos.Log("[INFO] 飞牛同步调度器已启动")
 	a.Scheduler.Start(ctx)
 }
 

@@ -404,7 +404,7 @@ type captureTaskSource struct {
 	onList func(TaskListQuery)
 }
 
-func (c *captureTaskSource) ListTaskSummaries(q TaskListQuery) (*OrderedMap, error) {
+func (c *captureTaskSource) ListTaskSummaries(q TaskListQuery) (any, error) {
 	if c.onList != nil {
 		c.onList(q)
 	}
