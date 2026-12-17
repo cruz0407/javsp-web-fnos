@@ -882,6 +882,7 @@ def run_workload(client, *, media_dir: Path, load_dir: Path, video: Path,
     started = time.perf_counter()
     scan_task = submit_task(client, str(media_dir), skip_scraped=True)
     scan_done = wait_task(client, scan_task['id'])
+    scan_logs = scan_done.get('log_tail') or scan_done.get('logs') or []
     phases['scan'] = {
         'task_id': scan_task['id'],
         'status': scan_done.get('status'),
@@ -889,6 +890,8 @@ def run_workload(client, *, media_dir: Path, load_dir: Path, video: Path,
         'created_tasks': ((scan_done.get('scan') or {}).get('created_tasks')),
         'discovered_files': ((scan_done.get('scan') or {}).get('discovered_files')),
         'message': ((scan_done.get('scan') or {}).get('message') or '')[:200],
+        'error': scan_done.get('error'),
+        'log_tail': [str(line) for line in list(scan_logs)[-20:]],
     }
     sampler.mark('after_scan')
 
@@ -904,15 +907,18 @@ def run_workload(client, *, media_dir: Path, load_dir: Path, video: Path,
     if scrape_child is not None:
         child_id = scrape_child.get('id')
         child_done = wait_task(client, str(child_id))
+    child_logs = (child_done or {}).get('log_tail') or (child_done or {}).get('logs') or []
     phases['scrape'] = {
         'scan_task_id': scrape_scan['id'],
         'scan_status': scrape_scan_done.get('status'),
         'child_id': child_id,
         'children': len(children),
         'status': (child_done or {}).get('status'),
+        'return_code': (child_done or {}).get('return_code'),
         'seconds': round(time.perf_counter() - started, 2),
         'message': ((scrape_scan_done.get('scan') or {}).get('message') or '')[:200],
         'error': (child_done or {}).get('error'),
+        'child_log_tail': [str(line) for line in list(child_logs)[-60:]],
     }
     sampler.mark('after_scrape')
 
@@ -1119,6 +1125,16 @@ def measure_stack(stack: str, *,
             client.close()
         if sampler is not None and sampler.is_alive():
             sampler.stop()
+        # Keep the worker's own diagnostic logs + generated task configs in
+        # the artifact so a failed child can be diagnosed from CI alone.
+        for folder_name, suffix in (('task-logs', 'tasklog'), ('task-config', 'taskconfig')):
+            folder = run_root / 'data' / folder_name
+            if not folder.is_dir():
+                continue
+            for path in sorted(folder.iterdir()):
+                if path.is_file():
+                    with contextlib.suppress(OSError):
+                        shutil.copy2(path, logs_dir / f'{stack}-{suffix}-{path.name}')
         procs.stop()
         result['finished_at'] = iso_from_epoch(time.time())
         result['elapsed_seconds'] = round(time.time() - started, 2)
