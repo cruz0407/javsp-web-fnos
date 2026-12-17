@@ -255,7 +255,7 @@ func (p *njavProvider) Parse(ctx context.Context, m *provider.MovieInfo) error {
 	if durationStr == nil {
 		return provider.InvalidResponseError(p.name, "njav: 缺少再生時間")
 	}
-	minutes, convErr := strftimeToMinutes(*durationStr)
+	minutes, convErr := strftimeToMinutesAtoi(*durationStr)
 	if convErr != nil {
 		return provider.InvalidResponseError(p.name, convErr.Error())
 	}

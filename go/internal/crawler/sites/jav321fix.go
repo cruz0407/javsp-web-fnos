@@ -99,7 +99,7 @@ func (p *jav321fixProvider) Parse(ctx context.Context, m *provider.MovieInfo) er
 			if img == nil {
 				continue
 			}
-			name := strings.TrimSpace(tailText(img))
+			name := strings.TrimSpace(nodeTailText(img))
 			if name != "" {
 				m.Actress = append(m.Actress, name)
 				m.ActressPics[name] = attr(img, "src")

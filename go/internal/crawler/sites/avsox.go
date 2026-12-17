@@ -176,8 +176,8 @@ func (p *avsoxProvider) Parse(ctx context.Context, m *provider.MovieInfo) error 
 	findTail := func(label string) (string, error) {
 		for _, pTag := range directChildElements(info, "p") {
 			for _, span := range directChildElements(pTag, "span") {
-				if firstDirectText(span) == label {
-					return tailText(span), nil
+				if nodeFirstDirectText(span) == label {
+					return nodeTailText(span), nil
 				}
 			}
 		}
@@ -196,7 +196,7 @@ func (p *avsoxProvider) Parse(ctx context.Context, m *provider.MovieInfo) error 
 
 	findNextP := func(label string) (*xhtml.Node, bool, error) {
 		for _, pTag := range directChildElements(info, "p") {
-			if firstDirectText(pTag) == label {
+			if nodeFirstDirectText(pTag) == label {
 				next := nextElementSibling(pTag)
 				if next == nil {
 					return nil, true, provider.InvalidResponseError(p.mod(), "avsox: 字段缺少后续节点 "+label)

@@ -42,7 +42,7 @@ func (p *mgstageProvider) missing(field string) error {
 func mgstageFollowingTDs(root *xhtml.Node, label string) []*xhtml.Node {
 	var out []*xhtml.Node
 	for _, th := range descendants(root, func(n *xhtml.Node) bool { return isElement(n, "th") }) {
-		if firstDirectText(th) != label {
+		if nodeFirstDirectText(th) != label {
 			continue
 		}
 		out = append(out, followingSiblingElementsByTag(th, "td")...)
@@ -190,7 +190,7 @@ func (p *mgstageProvider) Parse(ctx context.Context, m *provider.MovieInfo) erro
 	if reviewSpan == nil {
 		return p.missing("评分")
 	}
-	scoreStr := strings.TrimSpace(tailText(reviewSpan))
+	scoreStr := strings.TrimSpace(nodeTailText(reviewSpan))
 	if match := mgstageScoreRE.FindString(scoreStr); match != "" {
 		if parsed, parseErr := strconv.ParseFloat(match, 64); parseErr == nil {
 			score = strPtr(fmt.Sprintf("%.2f", parsed*2))
@@ -225,7 +225,7 @@ func (p *mgstageProvider) Parse(ctx context.Context, m *provider.MovieInfo) erro
 			if text := leadingText(child); text != "" {
 				plots = append(plots, text)
 			}
-			if tail := tailText(child); tail != "" {
+			if tail := nodeTailText(child); tail != "" {
 				plots = append(plots, tail)
 			}
 		}

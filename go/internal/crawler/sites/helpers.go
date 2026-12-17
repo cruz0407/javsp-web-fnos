@@ -402,7 +402,10 @@ func directTextNodes(n *xhtml.Node) []string {
 	return out
 }
 
-func firstDirectText(n *xhtml.Node) string {
+// nodeFirstDirectText is the P1 *html.Node variant; the goquery.Selection
+// variant in common.go keeps the firstDirectText name (191-W-int merge fix:
+// the P1/P2 merge left both private helpers with one name).
+func nodeFirstDirectText(n *xhtml.Node) string {
 	texts := directTextNodes(n)
 	if len(texts) == 0 {
 		return ""
@@ -428,8 +431,8 @@ func leadingText(n *xhtml.Node) string {
 	return buf.String()
 }
 
-// tailText mirrors lxml element.tail (text immediately after the element).
-func tailText(n *xhtml.Node) string {
+// nodeTailText mirrors lxml element.tail (text immediately after the element).
+func nodeTailText(n *xhtml.Node) string {
 	if n == nil {
 		return ""
 	}
@@ -470,10 +473,6 @@ func followingSiblingElementsByTag(n *xhtml.Node, tag string) []*xhtml.Node {
 
 func collapseSpace(value string) string {
 	return strings.Join(strings.Fields(value), " ")
-}
-
-func normalizeSpace(value string) string {
-	return strings.TrimSpace(collapseSpace(value))
 }
 
 func unescapeHTML(value string) string {
@@ -530,8 +529,10 @@ func pythonFloatString(value float64) string {
 	return text
 }
 
-// strftimeToMinutes ports javsp.lib.strftime_to_minutes (HH:MM:SS or MM:SS).
-func strftimeToMinutes(input string) (int, error) {
+// strftimeToMinutesAtoi ports javsp.lib.strftime_to_minutes (HH:MM:SS or
+// MM:SS) with strconv.Atoi part parsing (P1 variant; common.go keeps the
+// parsePythonInt variant under strftimeToMinutes).
+func strftimeToMinutesAtoi(input string) (int, error) {
 	parts := strings.Split(input, ":")
 	values := make([]int, 0, len(parts))
 	for _, part := range parts {

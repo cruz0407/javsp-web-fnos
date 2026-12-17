@@ -27,6 +27,7 @@ import (
 	"javsp-go/internal/pathbrowse"
 	"javsp-go/internal/presets"
 	"javsp-go/internal/profile"
+	"javsp-go/internal/provider"
 	"javsp-go/internal/sidecar"
 	"javsp-go/internal/tasks"
 	"javsp-go/internal/taskscan"
@@ -68,6 +69,12 @@ type App struct {
 	// verification center / javranking schedule / retired Sakura routes (verif).
 	CrawlerConfig *crawlerconfig.Service
 	Verif         *verif.Service
+
+	// ProviderEngine is the resolved JAVSP_PROVIDER_ENGINE gray-release switch
+	// (python default / go / shadow); Providers is the explicit sites registry
+	// (P1 + P2, 16 sites) shared by the engine sidecars.
+	ProviderEngine ProviderEngine
+	Providers      *provider.Registry
 
 	// B1 collaborator: scrape triggering / smart plan / batch retry /
 	// auto-scrape schedules / scrape status / app updater. It also owns the
@@ -153,6 +160,19 @@ func New(opts Options) (*App, error) {
 
 	app := &App{Options: opts}
 	app.Data = tasks.NewDataStore(opts.DataDir)
+
+	// 191 gray release: resolve the provider engine switch and register the
+	// P1 + P2 Go providers (explicit sites.RegisterAll, no init() effects).
+	engine, err := resolveProviderEngine(opts)
+	if err != nil {
+		return nil, err
+	}
+	app.ProviderEngine = engine
+	providers, err := buildProviders()
+	if err != nil {
+		return nil, err
+	}
+	app.Providers = providers
 
 	store, err := tasks.OpenTaskStore(opts.DataDir)
 	if err != nil {
@@ -307,8 +327,10 @@ func New(opts Options) (*App, error) {
 	app.FnosScheduler.Store = app.Data
 
 	// A2 task queue (worker pool + subprocess supervision + restart recovery).
+	// go/shadow engines swap the sidecar command for the self-exec provider-run
+	// wrapper; python (default) keeps the unchanged `python -m javsp` command.
 	if !opts.DisableManager {
-		manager, err := tasks.NewManager(tasks.ManagerConfig{
+		managerCfg := tasks.ManagerConfig{
 			Store:      app.Tasks,
 			DataDir:    opts.DataDir,
 			VendorDir:  opts.VendorDir,
@@ -316,7 +338,11 @@ func New(opts Options) (*App, error) {
 			Workers:    opts.Workers,
 			EnvBuilder: app.sidecarEnv,
 			OnFinish:   app.onTaskFinish,
-		})
+		}
+		if engine != ProviderEnginePython {
+			managerCfg.CommandBuilder = app.providerCommand
+		}
+		manager, err := tasks.NewManager(managerCfg)
 		if err != nil {
 			return nil, fmt.Errorf("task manager: %w", err)
 		}
@@ -530,6 +556,11 @@ func (a *App) listenScheme() string {
 // channel-health skip files/values and the ffmpeg hwaccel passthrough.
 func (a *App) sidecarEnv(task tasks.Task) (map[string]string, error) {
 	env := map[string]string{}
+	// R10 rollback visibility: every scrape task records the engine it ran
+	// with, and the sidecar inherits the switch (shadow wrapper diagnostics).
+	// sidecarEnv runs on the worker-owned task map, so the stamp is race-free.
+	task["provider_engine"] = string(a.ProviderEngine)
+	env[EnvProviderEngine] = string(a.ProviderEngine)
 	taskID := task.ID()
 	if taskID != "" {
 		manualTimeout := 180
