@@ -10,6 +10,8 @@ name: Tree memory (Python vs Go)
 # the runner's temporary directories or talks to the internet (the fixture
 # site is a loopback HTTP server started by the harness itself).
 #
+# Final numbers in docs/reports/189-perf-compare.md §10 come from the run on
+# the go@2c9b96c0 tree (B10 stat cache/VAAPI + sidecar env parity fix);
 # workflow_dispatch registers on the default branch; the push trigger lets the
 # dev integration branch and the B11 candidate branch run it before that.
 
