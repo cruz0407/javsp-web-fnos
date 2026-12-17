@@ -1,0 +1,34 @@
+{
+  "dvdid": "012023_002",
+  "cid": null,
+  "url": "https://njav.tv/ja/v/012023-002",
+  "plot": "Line one. Line two.",
+  "cover": "https://cdn.example.test/njav/poster.jpg",
+  "big_cover": null,
+  "genre": [
+    "Tag 1",
+    "Tag 2"
+  ],
+  "genre_id": null,
+  "genre_norm": null,
+  "score": null,
+  "title": "SampleNJAVTitle",
+  "ori_title": null,
+  "magnet": [
+    "magnet:?xt=urn:btih:abc&dn=uncensored-sample"
+  ],
+  "serial": "Series A",
+  "actress": [
+    "Actor A"
+  ],
+  "actress_pics": null,
+  "director": null,
+  "duration": "90",
+  "producer": "Maker A",
+  "publisher": null,
+  "uncensored": true,
+  "publish_date": "2023-01-02",
+  "preview_pics": null,
+  "preview_pic_groups": null,
+  "preview_video": null
+}

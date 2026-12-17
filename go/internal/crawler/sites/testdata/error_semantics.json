@@ -1,0 +1,508 @@
+{
+  "jav321fix": {
+    "http_404": {
+      "exc": "ValueError",
+      "message": "jav321 IPX-177 抓取失败（POST /search：HTTPError: 404 Client Error: None for url: https://www.jav321.com/search；GET /video/ipx00177：HTTPError: 404 Client Error: None for url: https://www.jav321.com/video/ipx00177；GET /video/ipx177：HTTPError: 404 Client Error: None for url: https://www.jav321.com/video/ipx177）",
+      "health": "invalid_response"
+    },
+    "http_403": {
+      "exc": "ValueError",
+      "message": "jav321 IPX-177 抓取失败（POST /search：HTTPError: 403 Client Error: None for url: https://www.jav321.com/search；GET /video/ipx00177：HTTPError: 403 Client Error: None for url: https://www.jav321.com/video/ipx00177；GET /video/ipx177：HTTPError: 403 Client Error: None for url: https://www.jav321.com/video/ipx177）",
+      "health": "invalid_response"
+    },
+    "http_429": {
+      "exc": "ValueError",
+      "message": "jav321 IPX-177 抓取失败（POST /search：HTTPError: 429 Client Error: None for url: https://www.jav321.com/search；GET /video/ipx00177：HTTPError: 429 Client Error: None for url: https://www.jav321.com/video/ipx00177；GET /video/ipx177：HTTPError: 429 Client Error: None for url: https://www.jav321.com/video/ipx177）",
+      "health": "invalid_response"
+    },
+    "http_500": {
+      "exc": "ValueError",
+      "message": "jav321 IPX-177 抓取失败（POST /search：HTTPError: 500 Server Error: None for url: https://www.jav321.com/search；GET /video/ipx00177：HTTPError: 500 Server Error: None for url: https://www.jav321.com/video/ipx00177；GET /video/ipx177：HTTPError: 500 Server Error: None for url: https://www.jav321.com/video/ipx177）",
+      "health": "invalid_response"
+    },
+    "challenge_403": {
+      "exc": "ValueError",
+      "message": "jav321 IPX-177 抓取失败（POST /search：HTTPError: 403 Client Error: None for url: https://www.jav321.com/search；GET /video/ipx00177：SiteBlocked: 403 Forbidden: 无法通过CloudFlare检测: https://www.jav321.com/video/ipx00177；GET /video/ipx177：SiteBlocked: 403 Forbidden: 无法通过CloudFlare检测: https://www.jav321.com/video/ipx177）",
+      "health": "challenge_required"
+    },
+    "empty_200": {
+      "exc": "ParserError",
+      "message": "Document is empty",
+      "health": "other"
+    },
+    "structure_200": {
+      "exc": "ValueError",
+      "message": "jav321 IPX-177 抓取失败（POST /search：ValueError: jav321 IPX-177：搜索响应中没有匹配的影片详情；GET /video/ipx00177：缺少标题或品番不匹配；GET /video/ipx177：缺少标题或品番不匹配）",
+      "health": "invalid_response"
+    }
+  },
+  "airavfix": {
+    "http_404": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.airavfix: 未找到影片: 'IPX-177'",
+      "health": "not_found"
+    },
+    "http_403": {
+      "exc": "SiteBlocked",
+      "message": "airav: 请求被拒绝，status=403, url=https://airav.io/search_result?kw=IPX-177",
+      "health": "blocked"
+    },
+    "http_429": {
+      "exc": "SiteBlocked",
+      "message": "airav: 请求被拒绝，status=429, url=https://airav.io/search_result?kw=IPX-177",
+      "health": "blocked"
+    },
+    "http_500": {
+      "exc": "WebsiteError",
+      "message": "airav: 非预期状态码 500，url=https://airav.io/search_result?kw=IPX-177",
+      "health": "http_error"
+    },
+    "challenge_403": {
+      "exc": "SiteBlocked",
+      "message": "airav: 请求被拒绝，status=403, url=https://airav.io/search_result?kw=IPX-177",
+      "health": "blocked"
+    },
+    "empty_200": {
+      "exc": "ParserError",
+      "message": "Document is empty",
+      "health": "other"
+    },
+    "structure_200": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.airavfix: 未找到影片: 'IPX-177'",
+      "health": "not_found"
+    },
+    "login_200": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.airavfix: 未找到影片: 'IPX-177'",
+      "health": "not_found"
+    }
+  },
+  "avsox": {
+    "http_404": {
+      "exc": "HTTPError",
+      "message": "404 Client Error: None for url: https://avsox.click/tw/search/082713-417",
+      "health": "not_found"
+    },
+    "http_403": {
+      "exc": "HTTPError",
+      "message": "403 Client Error: None for url: https://avsox.click/tw/search/082713-417",
+      "health": "blocked"
+    },
+    "http_429": {
+      "exc": "HTTPError",
+      "message": "429 Client Error: None for url: https://avsox.click/tw/search/082713-417",
+      "health": "http_error"
+    },
+    "http_500": {
+      "exc": "HTTPError",
+      "message": "500 Server Error: None for url: https://avsox.click/tw/search/082713-417",
+      "health": "http_error"
+    },
+    "challenge_403": {
+      "exc": "SiteBlocked",
+      "message": "403 Forbidden: 无法通过CloudFlare检测: https://avsox.click/tw/search/082713-417",
+      "health": "challenge_required"
+    },
+    "empty_200": {
+      "exc": "ParserError",
+      "message": "Document is empty",
+      "health": "other"
+    },
+    "structure_200": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.avsox: 未找到影片: '082713-417'",
+      "health": "not_found"
+    }
+  },
+  "fc2ppvdb": {
+    "http_404": {
+      "exc": "HTTPError",
+      "message": "404 Client Error: None for url: https://fc2ppvdb.com/articles/4497837",
+      "health": "not_found"
+    },
+    "http_403": {
+      "exc": "HTTPError",
+      "message": "403 Client Error: None for url: https://fc2ppvdb.com/articles/4497837",
+      "health": "blocked"
+    },
+    "http_429": {
+      "exc": "HTTPError",
+      "message": "429 Client Error: None for url: https://fc2ppvdb.com/articles/4497837",
+      "health": "http_error"
+    },
+    "http_500": {
+      "exc": "HTTPError",
+      "message": "500 Server Error: None for url: https://fc2ppvdb.com/articles/4497837",
+      "health": "http_error"
+    },
+    "challenge_403": {
+      "exc": "SiteBlocked",
+      "message": "403 Forbidden: 无法通过CloudFlare检测: https://fc2ppvdb.com/articles/4497837",
+      "health": "challenge_required"
+    },
+    "empty_200": {
+      "exc": "ParserError",
+      "message": "Document is empty",
+      "health": "other"
+    },
+    "structure_200": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.fc2ppvdb: 未找到影片: 'FC2-4497837'",
+      "health": "not_found"
+    }
+  },
+  "njav": {
+    "http_404": {
+      "exc": "HTTPError",
+      "message": "404 Client Error: None for url: https://njav.tv/ja/search?keyword=012023_002",
+      "health": "not_found"
+    },
+    "http_403": {
+      "exc": "HTTPError",
+      "message": "403 Client Error: None for url: https://njav.tv/ja/search?keyword=012023_002",
+      "health": "blocked"
+    },
+    "http_429": {
+      "exc": "HTTPError",
+      "message": "429 Client Error: None for url: https://njav.tv/ja/search?keyword=012023_002",
+      "health": "http_error"
+    },
+    "http_500": {
+      "exc": "HTTPError",
+      "message": "500 Server Error: None for url: https://njav.tv/ja/search?keyword=012023_002",
+      "health": "http_error"
+    },
+    "challenge_403": {
+      "exc": "SiteBlocked",
+      "message": "403 Forbidden: 无法通过CloudFlare检测: https://njav.tv/ja/search?keyword=012023_002",
+      "health": "challenge_required"
+    },
+    "empty_200": {
+      "exc": "ParserError",
+      "message": "Document is empty",
+      "health": "other"
+    },
+    "structure_200": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.njav: 未找到影片: '012023_002'",
+      "health": "not_found"
+    }
+  },
+  "avwiki": {
+    "http_404": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.avwiki: 未找到影片: 'SSIS-698'",
+      "health": "not_found"
+    },
+    "http_403": {
+      "exc": "IndexError",
+      "message": "list index out of range",
+      "health": "invalid_response"
+    },
+    "http_429": {
+      "exc": "IndexError",
+      "message": "list index out of range",
+      "health": "invalid_response"
+    },
+    "http_500": {
+      "exc": "IndexError",
+      "message": "list index out of range",
+      "health": "invalid_response"
+    },
+    "challenge_403": {
+      "exc": "IndexError",
+      "message": "list index out of range",
+      "health": "invalid_response"
+    },
+    "empty_200": {
+      "exc": "ParserError",
+      "message": "Document is empty",
+      "health": "other"
+    },
+    "structure_200": {
+      "exc": "IndexError",
+      "message": "list index out of range",
+      "health": "invalid_response"
+    }
+  },
+  "dl_getchu": {
+    "http_404": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.dl_getchu: 未找到影片: 'GETCHU-4049233'",
+      "health": "not_found"
+    },
+    "http_403": {
+      "exc": "AttributeError",
+      "message": "'list' object has no attribute 'xpath'",
+      "health": "invalid_response"
+    },
+    "http_429": {
+      "exc": "AttributeError",
+      "message": "'list' object has no attribute 'xpath'",
+      "health": "invalid_response"
+    },
+    "http_500": {
+      "exc": "AttributeError",
+      "message": "'list' object has no attribute 'xpath'",
+      "health": "invalid_response"
+    },
+    "challenge_403": {
+      "exc": "AttributeError",
+      "message": "'list' object has no attribute 'xpath'",
+      "health": "invalid_response"
+    },
+    "empty_200": {
+      "exc": "ParserError",
+      "message": "Document is empty",
+      "health": "other"
+    },
+    "structure_200": {
+      "exc": "AttributeError",
+      "message": "'list' object has no attribute 'xpath'",
+      "health": "invalid_response"
+    }
+  },
+  "gyutto": {
+    "http_404": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.gyutto: 未找到影片: 'GYUTTO-266923'",
+      "health": "not_found"
+    },
+    "http_403": {
+      "exc": "SiteBlocked",
+      "message": "Gyutto 拒绝请求，请检查访问地区或稍后重试",
+      "health": "blocked"
+    },
+    "http_429": {
+      "exc": "SiteBlocked",
+      "message": "Gyutto 拒绝请求，请检查访问地区或稍后重试",
+      "health": "blocked"
+    },
+    "http_500": {
+      "exc": "WebsiteError",
+      "message": "gyutto: 服务暂时不可用（HTTP 500）",
+      "health": "http_error"
+    },
+    "challenge_403": {
+      "exc": "SiteBlocked",
+      "message": "Gyutto 拒绝请求，请检查访问地区或稍后重试",
+      "health": "blocked"
+    },
+    "empty_200": {
+      "exc": "ParserError",
+      "message": "Document is empty",
+      "health": "other"
+    },
+    "structure_200": {
+      "exc": "WebsiteError",
+      "message": "gyutto: 页面缺少详情信息，可能是错误页或站点改版",
+      "health": "http_error"
+    }
+  },
+  "arzon": {
+    "http_404": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.arzon: 未找到影片: 'SONE-273'",
+      "health": "not_found"
+    },
+    "http_403": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.arzon: 未找到影片: 'SONE-273'",
+      "health": "not_found"
+    },
+    "http_429": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.arzon: 未找到影片: 'SONE-273'",
+      "health": "not_found"
+    },
+    "http_500": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.arzon: 未找到影片: 'SONE-273'",
+      "health": "not_found"
+    },
+    "challenge_403": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.arzon: 未找到影片: 'SONE-273'",
+      "health": "not_found"
+    },
+    "empty_200": {
+      "exc": "ParserError",
+      "message": "Document is empty",
+      "health": "other"
+    },
+    "structure_200": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.arzon: 未找到影片: 'SONE-273'",
+      "health": "not_found"
+    },
+    "no_results_200": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.arzon: 未找到影片: 'SONE-273'",
+      "health": "not_found"
+    }
+  },
+  "arzon_iv": {
+    "http_404": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.arzon_iv: 未找到影片: 'SHMO-031'",
+      "health": "not_found"
+    },
+    "http_403": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.arzon_iv: 未找到影片: 'SHMO-031'",
+      "health": "not_found"
+    },
+    "http_429": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.arzon_iv: 未找到影片: 'SHMO-031'",
+      "health": "not_found"
+    },
+    "http_500": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.arzon_iv: 未找到影片: 'SHMO-031'",
+      "health": "not_found"
+    },
+    "challenge_403": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.arzon_iv: 未找到影片: 'SHMO-031'",
+      "health": "not_found"
+    },
+    "empty_200": {
+      "exc": "ParserError",
+      "message": "Document is empty",
+      "health": "other"
+    },
+    "structure_200": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.arzon_iv: 未找到影片: 'SHMO-031'",
+      "health": "not_found"
+    },
+    "no_results_200": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.arzon_iv: 未找到影片: 'SHMO-031'",
+      "health": "not_found"
+    }
+  },
+  "fc2fan": {
+    "http_404": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.fc2fan: 未找到影片: 'FC2-1879420'",
+      "health": "not_found"
+    },
+    "http_403": {
+      "exc": "WebsiteError",
+      "message": "fc2fan: 站点不可用",
+      "health": "http_error"
+    },
+    "http_429": {
+      "exc": "WebsiteError",
+      "message": "fc2fan: 站点不可用",
+      "health": "http_error"
+    },
+    "http_500": {
+      "exc": "WebsiteError",
+      "message": "fc2fan: 站点不可用",
+      "health": "http_error"
+    },
+    "challenge_403": {
+      "exc": "WebsiteError",
+      "message": "fc2fan: 站点不可用",
+      "health": "http_error"
+    },
+    "empty_200": {
+      "exc": "WebsiteError",
+      "message": "fc2fan: 站点不可用 (HTTP 200): https://fc2club.top/html/FC2-1879420.html",
+      "health": "http_error"
+    },
+    "structure_200": {
+      "exc": "WebsiteError",
+      "message": "fc2fan: 站点不可用",
+      "health": "http_error"
+    }
+  },
+  "javmenu": {
+    "http_404": {
+      "exc": "HTTPError",
+      "message": "404 Client Error: None for url: https://mrzyx.xyz/IPX-177",
+      "health": "not_found"
+    },
+    "http_403": {
+      "exc": "HTTPError",
+      "message": "403 Client Error: None for url: https://mrzyx.xyz/IPX-177",
+      "health": "blocked"
+    },
+    "http_429": {
+      "exc": "HTTPError",
+      "message": "429 Client Error: None for url: https://mrzyx.xyz/IPX-177",
+      "health": "http_error"
+    },
+    "http_500": {
+      "exc": "HTTPError",
+      "message": "500 Server Error: None for url: https://mrzyx.xyz/IPX-177",
+      "health": "http_error"
+    },
+    "challenge_200": {
+      "exc": "SiteBlocked",
+      "message": "javmenu: 站点返回验证页，请检查代理出口及登录状态",
+      "health": "blocked"
+    },
+    "empty_200": {
+      "exc": "ParserError",
+      "message": "Document is empty",
+      "health": "other"
+    },
+    "structure_200": {
+      "exc": "WebsiteError",
+      "message": "javmenu: 页面缺少影片信息区域，可能是页面结构变化或返回了异常页",
+      "health": "http_error"
+    },
+    "login_200": {
+      "exc": "WebsiteError",
+      "message": "javmenu: 页面缺少影片信息区域，可能是页面结构变化或返回了异常页",
+      "health": "http_error"
+    },
+    "redirect_home": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.javmenu: 未找到影片: 'IPX-177'",
+      "health": "not_found"
+    }
+  },
+  "mgstage": {
+    "http_403": {
+      "exc": "SiteBlocked",
+      "message": "mgstage不允许从当前IP所在地区访问，请尝试更换为日本地区代理",
+      "health": "blocked"
+    },
+    "http_404": {
+      "exc": "IndexError",
+      "message": "list index out of range",
+      "health": "invalid_response"
+    },
+    "http_429": {
+      "exc": "IndexError",
+      "message": "list index out of range",
+      "health": "invalid_response"
+    },
+    "http_500": {
+      "exc": "IndexError",
+      "message": "list index out of range",
+      "health": "invalid_response"
+    },
+    "empty_200": {
+      "exc": "ParserError",
+      "message": "Document is empty",
+      "health": "other"
+    },
+    "structure_200": {
+      "exc": "IndexError",
+      "message": "list index out of range",
+      "health": "invalid_response"
+    },
+    "redirect_home": {
+      "exc": "MovieNotFoundError",
+      "message": "javsp.web.mgstage: 未找到影片: 'IPX-177'",
+      "health": "not_found"
+    }
+  }
+}

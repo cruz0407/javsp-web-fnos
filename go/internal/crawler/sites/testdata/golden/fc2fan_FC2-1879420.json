@@ -1,0 +1,36 @@
+{
+  "dvdid": "FC2-1879420",
+  "cid": null,
+  "url": null,
+  "plot": null,
+  "cover": "https://cdn.example.test/fc2fan/1.jpg",
+  "big_cover": null,
+  "genre": [
+    "Tag A",
+    "Tag B"
+  ],
+  "genre_id": null,
+  "genre_norm": null,
+  "score": "8.5",
+  "title": "FC2-1879420 Sample FC2 fan title",
+  "ori_title": null,
+  "magnet": null,
+  "serial": null,
+  "actress": [
+    "Actor A"
+  ],
+  "actress_pics": null,
+  "director": null,
+  "duration": null,
+  "producer": "Seller A",
+  "publisher": null,
+  "uncensored": true,
+  "publish_date": null,
+  "preview_pics": [
+    "https://cdn.example.test/fc2fan/1.jpg",
+    "https://cdn.example.test/fc2fan/2.jpg",
+    "https://cdn.example.test/fc2fan/3.jpg"
+  ],
+  "preview_pic_groups": null,
+  "preview_video": null
+}

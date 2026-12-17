@@ -1,0 +1,32 @@
+{
+  "dvdid": "082713-417",
+  "cid": null,
+  "url": "https://avsox.click/cn/movie/082713-417",
+  "plot": null,
+  "cover": "https://pics.example.test/avsox/cover.jpg",
+  "big_cover": null,
+  "genre": [
+    "Genre A",
+    "Genre B"
+  ],
+  "genre_id": null,
+  "genre_norm": null,
+  "score": null,
+  "title": "Sample avsox title",
+  "ori_title": null,
+  "magnet": null,
+  "serial": "Series A",
+  "actress": [
+    "Actress A"
+  ],
+  "actress_pics": null,
+  "director": null,
+  "duration": "120",
+  "producer": "Studio A",
+  "publisher": null,
+  "uncensored": null,
+  "publish_date": "2013-06-14",
+  "preview_pics": null,
+  "preview_pic_groups": null,
+  "preview_video": null
+}
