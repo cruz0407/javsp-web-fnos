@@ -1,0 +1,58 @@
+[
+  {
+    "name": "single_file",
+    "basename": "TEST-001",
+    "files": ["in/TEST-001.mp4"],
+    "part_numbers": [],
+    "want": ["TEST-001.mp4"]
+  },
+  {
+    "name": "multipart_auto",
+    "basename": "TEST-002",
+    "files": ["in/TEST-002-1.mp4", "in/TEST-002-2.mkv"],
+    "part_numbers": [],
+    "want": ["TEST-002-CD1.mp4", "TEST-002-CD2.mkv"]
+  },
+  {
+    "name": "explicit_numbers",
+    "basename": "TEST-003",
+    "files": ["in/a.mp4", "in/b.mp4", "in/c.mkv"],
+    "part_numbers": [1, 2, 10],
+    "want": ["TEST-003-CD1.mp4", "TEST-003-CD2.mp4", "TEST-003-CD10.mkv"]
+  },
+  {
+    "name": "single_retry_part",
+    "basename": "TEST-004",
+    "files": ["in/a.strm"],
+    "part_numbers": [2],
+    "want": ["TEST-004-CD2.strm"]
+  },
+  {
+    "name": "explicit_zero_number",
+    "basename": "TEST-005",
+    "files": ["in/a.mp4", "in/b.mp4"],
+    "part_numbers": [0, 2],
+    "want": ["TEST-005-CD0.mp4", "TEST-005-CD2.mp4"]
+  },
+  {
+    "name": "hidden_leading_dot_has_no_ext",
+    "basename": "TEST-006",
+    "files": ["in/.mp4", "in/b.mp4"],
+    "part_numbers": [1, 2],
+    "want": ["TEST-006-CD1", "TEST-006-CD2.mp4"]
+  },
+  {
+    "name": "zip_shorter_part_numbers",
+    "basename": "TEST-007",
+    "files": ["in/a.mp4", "in/b.mp4"],
+    "part_numbers": [3],
+    "want": ["TEST-007-CD3.mp4"]
+  },
+  {
+    "name": "empty_files",
+    "basename": "TEST-008",
+    "files": [],
+    "part_numbers": [],
+    "want": []
+  }
+]
