@@ -1077,12 +1077,18 @@ def measure_stack(stack: str, *,
             sampler.stop()
         peak_snapshot = sampler.peak['snapshot'] or {'t': time.time(), 'total': 0, 'count': 0,
                                                      'processes': [], 'roles': {}}
+        def browser_free(sample):
+            roles = sample.get('roles') or {}
+            return int(sample.get('total') or 0) - int(roles.get('chromium') or 0) - int(roles.get('chromedriver') or 0)
+        ex_browser_peak = max(sampler.samples, key=browser_free, default=None)
         result['peak'] = {
             'total': sampler.peak['total'],
             'samples': len(sampler.samples),
             'interval_seconds': SAMPLE_INTERVAL_SECONDS,
             'duration_seconds': round((sampler.finished_at or time.time()) - (sampler.started_at or time.time()), 2),
             'snapshot': peak_snapshot,
+            'excluding_browser': browser_free(ex_browser_peak) if ex_browser_peak else None,
+            'excluding_browser_snapshot': ex_browser_peak,
             'series': sampler.samples,
         }
         result['role_peaks'] = {role: rss for role, rss in sorted(
@@ -1165,6 +1171,7 @@ def compare_stacks(results: dict) -> dict:
             'idle_total': (entry.get('idle') or {}).get('median_total'),
             'idle_count': ((entry.get('idle') or {}).get('snapshot') or {}).get('count'),
             'peak_total': (entry.get('peak') or {}).get('total'),
+            'peak_ex_browser': (entry.get('peak') or {}).get('excluding_browser'),
             'peak_count': ((entry.get('peak') or {}).get('snapshot') or {}).get('count'),
             'start_ms': entry.get('start_ms'),
         }
@@ -1174,8 +1181,10 @@ def compare_stacks(results: dict) -> dict:
         comparison['delta'] = {
             'idle_pct': delta_pct(py.get('idle_total'), go.get('idle_total')),
             'peak_pct': delta_pct(py.get('peak_total'), go.get('peak_total')),
+            'peak_ex_browser_pct': delta_pct(py.get('peak_ex_browser'), go.get('peak_ex_browser')),
             'idle_bytes': (py.get('idle_total') or 0) - (go.get('idle_total') or 0),
             'peak_bytes': (py.get('peak_total') or 0) - (go.get('peak_total') or 0),
+            'peak_ex_browser_bytes': (py.get('peak_ex_browser') or 0) - (go.get('peak_ex_browser') or 0),
         }
     return comparison
 
@@ -1233,6 +1242,10 @@ def render_markdown(document: dict) -> str:
     py_ratio = f'{py_peak / py_idle:.2f}x' if py_peak and py_idle else '—'
     go_ratio = f'{go_peak / go_idle:.2f}x' if go_peak and go_idle else '—'
     add(f"| 高峰 / 空闲 倍率 | {py_ratio} | {go_ratio} | — |")
+    py_ex = (py.get('peak') or {}).get('excluding_browser')
+    go_ex = (go.get('peak') or {}).get('excluding_browser')
+    add(f"| 高峰树 RSS · 不含 Chromium/ChromeDriver（MiB） | {fmt_mib(py_ex)} | {fmt_mib(go_ex)} | "
+        f"{fmt_delta(delta.get('peak_ex_browser_pct'))}（{(delta.get('peak_ex_browser_bytes') or 0) / 1048576.0:+.1f} MiB） |")
     add(f"| 空闲进程数 | {((py.get('idle') or {}).get('snapshot') or {}).get('count', '—')} | "
         f"{((go.get('idle') or {}).get('snapshot') or {}).get('count', '—')} | — |")
     add(f"| 高峰进程数 | {((py.get('peak') or {}).get('snapshot') or {}).get('count', '—')} | "
@@ -1373,6 +1386,9 @@ def render_markdown(document: dict) -> str:
         '`download_subtitles=false` 等预设项两栈完全相同。')
     add('- **不覆盖的进程**：浏览器进程/ffmpeg 子进程在两栈是同一份实现（Python），它们的绝对内存由 Chromium/ffmpeg 版本决定；'
         '本表的价值是把"主服务 + 全部子进程"作为一个整体对比，并如实列出两栈各自因架构差异多/少的进程（Go 的浏览器桥）。')
+    add('- **高峰组成的解读**：整棵树的高峰主要来自 Chromium 子树（约 1.1–1.2 GiB，renderer/GPU/zygote 助手），两栈运行的是同一份 '
+        'Chromium + 相同页面；Chrome 自身分配的 run-to-run 波动（数十 MiB）与两栈差异同量级，因此同时给出"不含 Chromium/ChromeDriver"的'
+        '高峰合计（主服务 + 桥 + javsp 子进程 + 桌面守护/Xvfb + reaper + ffmpeg + 其它）用于隔离语言/架构差异。')
     add('- **时间窗口差异**：两栈顺序运行，Runner 上后台系统进程与页缓存状态会有抖动；结论以同 run 内相对对照 + 倍数为主。')
     add('')
     return '\n'.join(lines) + '\n'
