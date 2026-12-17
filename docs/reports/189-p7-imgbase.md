@@ -152,7 +152,7 @@ docker run --rm --device /dev/dri/renderD128 --entrypoint python3 \
 | 检查点 | 预览（修复前 bookworm） | 预览（修复后 = 生产 trixie） |
 | --- | --- | --- |
 | `/etc/os-release` | `VERSION_CODENAME=bookworm` | `VERSION_CODENAME=trixie` |
-| `ffmpeg -version` | `5.1.9-0+deb12u1` | `7.1.x`（NAS 实测生产 `7.1.6-0+deb13u1`） |
+| `ffmpeg -version` | `5.1.9-0+deb12u1` | `7.1.6-0+deb13u1`（CI 构建预览镜像实测，与 NAS 生产一致） |
 | `ffmpeg -hwaccels` | 含 `vaapi` | 含 `vaapi` |
 | `-init_hw_device vaapi=...` | 通过（设备/VAAPI 显示可用） | 通过 |
 | verbose 解码标记 `because of requested hwaccel method vaapi` | **不存在**（5.1 无此行） | **存在**（7.1 有） |
@@ -171,23 +171,46 @@ docker run --rm --device /dev/dri/renderD128 --entrypoint python3 \
 | Python `ffmpeg_hwaccel.verify('vaapi')` | 与 Go 同 `marker` 判断 | 同 Go 误报 | 同 Go 通过 |
 
 说明：上表 bookworm/trixie 行为来自 NAS 实测版本与 FFmpeg 上游源码对照（标记行在
-`n6.0`/`n7.1.6` 存在、`n5.1.9` 不存在）；实际构建镜像的精确版本与探针 stderr 由 CI 的
+`n6.0`/`n7.1.6` 存在、`n5.1.9` 不存在）；实际构建镜像的精确版本与探针输出由 CI 的
 **Verify preview VAAPI probe and /api/ffmpeg/verify parity** 步骤以 `#VAAPI` 行记录到
-Actions Step Summary。本机（Windows，无 Docker）未执行镜像构建。
+Actions Step Summary（下方 §4 为本次真实 CI 记录）。
 
-## 4. 验证状态
+## 4. 验证结果（真实 CI）
 
-- 本机已验证：`python -m py_compile scripts/verify_preview_vaapi.py` 通过；脚本内嵌 stub
-  ffmpeg 可编译；`.github/workflows/docker-fnos.yml` `yaml.safe_load` 解析通过，
-  `go-preview` 步骤顺序正确；`Dockerfile.go` diff 仅 base/注释变更。
-- CI（推送到 `cruz0407/189-p7-imgbase` 后触发）待执行：
-  1. `go` job：`go vet ./...` / `go test ./...`（Go 包零改动）；
-  2. `go-preview` job：基镜像字符串相等断言、Dockerfile.go 构建、镜像内容烟测
-     （ffmpeg 版本/hwaccels/ldd）、`verify_preview_vaapi.py` 基镜像对齐 + 不可用设备
-     语义一致 + stub 成功语义一致、启动烟测、发布 `go-preview-<shortsha>`。
-- 真实 VAAPI 硬解验收：需在带 `/dev/dri/renderD128` 的 NAS/自托管 runner 上执行 §2.3
-  的 `--require-hardware` 命令（或在 workflow_dispatch 时于带核显的 runner 运行，CI 会
-  自动检测 `/dev/dri/renderD128` 并加 `--device` 与 `--require-hardware`）。
+本机（Windows，无 Docker/Go）已验证：`python -m py_compile scripts/verify_preview_vaapi.py`
+通过、脚本内嵌 stub ffmpeg 可编译、workflow YAML `yaml.safe_load` 解析通过。
+
+推送 `cruz0407/189-p7-imgbase` @ `ff143541` 后，工作流 **Docker (fnos bridge)**
+run `50079779569` 全绿：
+
+- `go` job（ID `154397057899`）：`go vet ./...`、`go test ./...`（含 `TestWebPGoldenDigest`）、
+  `GOOS=linux` cgo 构建全部通过（Go 包零改动）。
+- `go-preview` job（ID `154397058781`，7m8s）：通过。
+  - 基镜像断言：production `python:3.12-slim` == preview runtime `python:3.12-slim`；
+    preview go-build `golang:1.24-trixie`；生产 codename `trixie` == go-build codename `trixie`。
+  - 镜像内实测：`ffmpeg version 7.1.6-0+deb13u1`、`pkg_ffmpeg 7:7.1.6-0+deb13u1`、
+    `libva2 2.22.0-3`、`intel-media-va-driver 25.2.3+dfsg1-1`、`libwebp7 1.5.0-0.1`、
+    `libc6 2.41-12+deb13u5`；`ffmpeg -hwaccels` = `vaapi,qsv,cuda`；
+    `ffmpeg` 链接 `libva.so.2`；`iHD_drv_video.so` 存在（18,157,784 bytes）；
+    `/app/javsp-go` ldd 6 个库、`unresolved=0`。
+  - `#VAAPI` 结果（GitHub-hosted runner 无 `/dev/dri`，`hardware_mode=unavailable-simulated`）：
+    - 真实 ffmpeg 不可用设备路径：Go `/api/ffmpeg/verify` 与 Python `verify('vaapi')` 均
+      `ok=false, backend=none, device="", error=未发现 /dev/dri/renderD* 设备（Docker 需要 --device /dev/dri）；已回退软件解码`，
+      `semantic_parity_unavailable ok fields identical (ignoring elapsed_ms)`；
+    - 明确标注 stub 的成功语义路径（临时 stub ffmpeg + 临时 `/dev/dri/renderD128` 普通文件）：
+      `simulated_direct_probe ok marker=yes frame_usable=True`；Go 端点与 Python verify 均返回
+      `ok=true, mode=vaapi, backend=vaapi, device=/dev/dri/renderD128, error="", message=硬件解码验证通过：vaapi, switched_to=""`，
+      `semantic_parity_simulated_success ok fields identical`；
+    - `#VAAPI result ok`。
+  - 镜像内容/启动/桥接/Xvfb 烟测通过；发布
+    `ghcr.io/cruz0407/javsp-web-fnos:go-preview-ff14354`，digest
+    `sha256:d12327ff31214caff930fe3cabb95ebf7823096bd8343788d189d00764de8da0`，
+    linux/amd64 大小 `493123756` bytes；artifact `go-preview-image` 上传成功。
+- 真实 VAAPI 硬解验收（尚需硬件宿主）：GitHub-hosted runner 无 `/dev/dri`，CI 已显式标记
+  `skipped: no /dev/dri/renderD*` 并以语义/stub 路径覆盖；真实硬解请在带
+  `/dev/dri/renderD128` 的 NAS/自托管 runner 执行 §2.3 的 `--require-hardware` 命令，
+  期望 `hardware_mode=hardware`、`real_direct_probe ok`（`marker=yes silent_fallback=False`）、
+  `go_endpoint_hardware ok`、`python_verify_hardware ok`、`semantic_parity_hardware ok`。
 
 ## 5. 回滚 / 安全
 
