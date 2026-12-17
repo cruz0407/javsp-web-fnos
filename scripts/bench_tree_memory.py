@@ -67,12 +67,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench_perf_compare as perf
 
 SAMPLE_INTERVAL_SECONDS = 0.2
+# ffmpeg runs from stills/preview are short lived; sample 4x faster while
+# those phases run so the child is observed in both trees.
+FFMPEG_SAMPLE_INTERVAL_SECONDS = 0.05
 IDLE_SETTLE_SECONDS = 5.0
 IDLE_SAMPLES = 3
 CRAWLER_NAME = 'mocklocal'
 VIDEO_CODE = 'FC2-PPV-1234567'
 VIDEO_DURATION_SECONDS = 32
-STILLS_COUNT = 4
+STILLS_COUNT = 8
 PREVIEW_COLUMNS = 4
 MAX_CMDLINE = 220
 TASK_TIMEOUT_SECONDS = 300.0
@@ -232,6 +235,8 @@ def classify_role(comm: str, cmdline: str) -> tuple[str, str]:
     if name in ('chromium', 'chromium-browser', 'chrome', 'google-chrome', 'google-chrome-stable'):
         match = re.search(r'--type=([a-z0-9_-]+)', text)
         return 'chromium', (match.group(1) if match else 'browser')
+    if name.startswith('chrome_crashpad'):
+        return 'chromium', 'crashpad'
     if name == 'ffmpeg':
         return 'ffmpeg', ''
     if name == 'ffprobe':
@@ -620,7 +625,8 @@ def browser_binaries() -> dict:
         except (OSError, subprocess.SubprocessError):
             return None
         text = (done.stdout or '') + ' ' + (done.stderr or '')
-        return ' '.join(text.split()) or None
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        return (lines[0][:120] if lines else None)
     return {
         'chrome': chrome or None, 'chrome_version': version(chrome),
         'chromedriver': driver or None, 'chromedriver_version': version(driver),
@@ -930,8 +936,9 @@ def run_workload(client, *, media_dir: Path, load_dir: Path, video: Path,
     sampler.mark('after_scrape')
 
     if child_id:
-        # ③ ffmpeg stills (synchronous request: 8 frames inside one ffmpeg run
-        # / 4 requested here to keep CI time bounded).
+        # ③ ffmpeg stills (synchronous request; one ffmpeg run extracts the
+        # requested frames).  Sampling speeds up while ffmpeg children run.
+        sampler.interval = FFMPEG_SAMPLE_INTERVAL_SECONDS
         started = time.perf_counter()
         stills_response = client.request(
             'POST', f'/api/tasks/{child_id}/stills/generate?count={STILLS_COUNT}')
@@ -962,6 +969,7 @@ def run_workload(client, *, media_dir: Path, load_dir: Path, video: Path,
             'queued': queued,
         }
         sampler.mark('after_preview')
+        sampler.interval = SAMPLE_INTERVAL_SECONDS
     else:
         phases['stills'] = {'status_code': None, 'error': 'no scrape child task'}
         phases['preview'] = {'status_code': None, 'error': 'no scrape child task'}
@@ -1217,7 +1225,7 @@ def render_markdown(document: dict) -> str:
     add('')
     add(f"- 生成时间：`{document.get('generated_at')}`；item `189-B11`；"
         f"顺序：`{' → '.join(document.get('stack_order') or [])}`（同 runner、同夹具、同端口先后跑，先退出并确认端口释放再启动下一个）")
-    add(f"- 版本：Python `{env.get('python') or '—'}`；Go `{env.get('go_binary_version') or env.get('go') or '—'}`；"
+    add(f"- 版本：Python `{env.get('python') or '—'}`；Go `{env.get('go') or '—'}`；"
         f"Chromium/Chrome：`{env.get('browser', {}).get('chrome') or '—'}`（`{env.get('browser', {}).get('chrome_version') or '—'}`）；"
         f"ChromeDriver：`{env.get('browser', {}).get('chromedriver') or '—'}`（`{env.get('browser', {}).get('chromedriver_version') or '—'}`）；"
         f"ffmpeg：`{env.get('browser', {}).get('ffmpeg_version') or '—'}`")
@@ -1247,7 +1255,7 @@ def render_markdown(document: dict) -> str:
         f"{((go.get('idle') or {}).get('snapshot') or {}).get('count', '—')} | — |")
     add(f"| 高峰进程数 | {((py.get('peak') or {}).get('snapshot') or {}).get('count', '—')} | "
         f"{((go.get('peak') or {}).get('snapshot') or {}).get('count', '—')} | — |")
-    add(f"| 高峰采样数（{SAMPLE_INTERVAL_SECONDS}s 间隔） | {(py.get('peak') or {}).get('samples', '—')} | "
+    add(f"| 高峰采样数（{SAMPLE_INTERVAL_SECONDS}s 基础间隔 + ffmpeg 阶段 {FFMPEG_SAMPLE_INTERVAL_SECONDS}s） | {(py.get('peak') or {}).get('samples', '—')} | "
         f"{(go.get('peak') or {}).get('samples', '—')} | — |")
     add(f"| 冷启动到 /health 200（ms） | {py.get('start_ms', '—')} | {go.get('start_ms', '—')} | — |")
     add('')
@@ -1365,7 +1373,7 @@ def render_markdown(document: dict) -> str:
     add('')
     add('- **进程树口径**：`/proc/<pid>/stat` + `/proc/<pid>/status` 遍历；栈成员 = 已启动的栈根进程（桌面守护 / 桥 / 主服务）'
         '+ 它们按 PGID 的进程组成员 + 所有按 PPID 的子孙进程（递归，覆盖 `browser_reaper` 用 `start_new_session` 另起的 '
-        'ChromeDriver/Chromium）；排除基准进程自身；跳过僵尸进程。每 0.2s 采样一次，取树内进程 VmRSS 之和。')
+        'ChromeDriver/Chromium）；排除基准进程自身；跳过僵尸进程。基础每 0.2s 采样一次（stills/preview 的 ffmpeg 阶段提速到 0.05s 以捕获短命子进程），取树内进程 VmRSS 之和。')
     add('- **RSS 合计会重复计入共享页**（Chromium 多进程共享库/内存、fork 后 Python 共享页）；这是"整棵树 RSS 合计"的固有口径'
         '（与 PSS 不同），绝对值偏保守；同一 run 内两栈对比可比，报告同时给出每进程 RSS 与 VmHWM 便于复核。')
     add('- **两栈进程构成如实对齐容器入口**：Python 栈 = `browser_manager --desktop-supervisor` + `uvicorn javsp_web.server:app`'
@@ -1391,17 +1399,20 @@ def render_markdown(document: dict) -> str:
 def environment_document(runner_spec_path: Path | None, browser: dict, go_version: str | None,
                          repo: Path) -> dict:
     doc = perf.environment_document(runner_spec_path)
+    runner_spec = doc.get('runner_spec') or {}
+
     def version(cmd):
         try:
             done = subprocess.run(cmd, capture_output=True, text=True, timeout=15, check=False)
         except (OSError, subprocess.SubprocessError):
             return None
-        return (done.stdout or done.stderr or '').strip().splitlines()[0] if (done.stdout or done.stderr) else None
+        lines = [line.strip() for line in (done.stdout or done.stderr or '').splitlines() if line.strip()]
+        return lines[0][:120] if lines else None
     doc.update({
         'python': sys.version.split()[0],
         'ffmpeg': version(['ffmpeg', '-version']),
         'xvfb': shutil.which('Xvfb'),
-        'go_binary_version': go_version,
+        'go': runner_spec.get('go') or go_version,
         'browser': browser,
         'browser_env': {
             'javsp_browser_uc': '0',
@@ -1519,7 +1530,8 @@ def run_benchmark(args) -> tuple[dict, int]:
             'bullets': [
                 '同一 runner 内按顺序启动两栈（同端口、先退出并确认端口释放）；两栈使用同一夹具副本与同一 loopback mock 站点，全程不访问外网。',
                 '进程树 = 桌面守护 + 桥(仅 Go) + 主服务 的进程组成员及其全部子孙进程；每 0.2s 采样 `/proc` VmRSS 求和并记录逐进程明细。',
-                '空闲 = 启动到 /health 200 + 登录 + 暂停图搜 + /proc CPU 静默 + 静默 5s 后 3 次采样的中位数；高峰 = 负载窗口内树合计最大采样。',
+                ('空闲 = 启动到 /health 200 + 登录 + 暂停图搜 + /proc CPU 静默 + 静默 5s 后 3 次采样的中位数；'
+                 '高峰 = 负载窗口内树合计最大采样（0.2s 间隔，stills/preview 的 ffmpeg 阶段提速到 0.05s）。'),
                 '负载：① 1000 部夹具 scan（已刮削，0 子任务）；② 1 部 FC2 影片 scrape（mock 站点挑战 → 人工验证浏览器会话 → 正常影片页）；③ stills/generate（ffmpeg 抽帧）；④ /preview（ffmpeg 拼图并轮询到 done）。',
                 '两栈浏览器环境一致：有头 Chromium 跑在 Xvfb 上（JAVSP_GOOGLE_BROWSER_VNC=1），JAVSP_BROWSER_UC=0；二进制路径/版本记录在环境段。',
                 ('夹具数据副本额外写入 app 自身会生成的 `crawler-settings.json`'
