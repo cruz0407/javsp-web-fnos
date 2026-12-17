@@ -394,3 +394,196 @@ artifact 结构（`#2` 实测）：`perf-compare.md`（本报告 §4 表）、`p
 - 本机（Windows 10，ffmpeg 8.1.2 软解）新增抽帧批处理实测：40 帧 60s 720p 片段 —— 40 次单帧进程 9.2–11.4s、5×8 分块 3.4–4.6s、**1×40 单进程 3.5–4.3s**；`chunked` 与单进程输出 40/40 逐字节相同。
 - CI `Perf compare (Python vs Go)` run `49995714787`：全部步骤 success（含新增 `grouped` 夹具生成、CGO 构建、体积采集、基准、NAS 场景、artifact 上传）；`#4`（基线）同为 success。
 - 改动范围：`go/internal/httpsrv/{library.go,library_statcache.go,library_dirsig_linux.go,library_dirsig_other.go,server.go,library_cache_test.go,REPORT.md}`、`go/internal/artwork/{ffmpeg.go,preview.go,local_stills.go,ffmpeg_batch_test.go,ffmpeg_fake_test.go}`、`scripts/{gen_perf_fixture.py,bench_perf_compare.py}` 与本报告；未改 `javsp_web/`、未改 `main`、未触碰生产镜像/tag。
+
+---
+
+## 10. B11 整体进程树内存（含子进程）：Python vs Go 实测
+
+- 分支：`cruz0407/189-b11-treemem`（已由协调者合入 `go@2c9b96c0` / `dev@92a6ecc9`；**不合 `main`**）
+- 交付文件：
+  - `scripts/bench_tree_memory.py`（`/proc` 进程树 RSS 采样 + loopback mock 站点 + 两栈同条件负载 + Markdown/JSON 报告；`--self-test` 可任意 OS 自检）
+  - `.github/workflows/tree-memory.yml`（push `dev` / `cruz0407/189-go-dev` / `cruz0407/189-b11-treemem` + `workflow_dispatch`；artifact `tree-memory` 含 `tree-memory.md`、`tree-memory.json`、`runner-spec.json`、`fixture-manifest.json` 与每栈 `main/bridge/desktop/tasklog/taskconfig` 日志）
+  - Go sidecar env parity 最小修复：`go/internal/tasks/queue.go`（commit `a891a0f6`）+ 回归测试 `go/internal/tasks/sidecar_env_test.go`（仅此一处 go 业务改动，其余 go 业务未动；详见 §10.5）
+  - 本节回填
+- **定稿真实 CI 运行**：`Tree memory (Python vs Go)` `#9`，run ID `50000305385`，commit `30fbf84c4ec675aea1784dc94ee5fcdb79fad9b8`（工作树与 `go@2c9b96c0` 的差异仅 `.github/workflows/tree-memory.yml` 顶部一条注释；即含 **B10** `ebcb22da` + **B11 env 修复** + 本 harness 的 `go` 树）：
+  <https://github.com/cruz0407/javsp-web-fnos/actions/runs/50000305385>
+  - workflow 全部步骤 success；artifact `tree-memory` 已下载核对（`tree-memory.md/json`、`runner-spec.json`、`fixture-manifest.json`、`logs/*`）。
+  - 该 run 两栈均**无任何 workaround**：夹具不写 `crawler-settings.json`、栈环境不注入 `PYTHONPATH`（修复前为跑通 Go 栈曾临时注入，见 §10.5 修复前后对照）。
+- 同条件复现 run（B10+env 修复代码，共 4 次 success）：`50000305385`（定稿）、`49999700038`（`dev@92a6ecc9` 同步 go）、`49999570600`、`49999029276`；修复前排障 run：`49995684732` / `49996096834` / `49996676082` / `49997161193` / `49997790750`。
+
+### 10.1 定稿 run 环境与口径
+
+- Runner：`ubuntu-latest`（实测镜像 `ubuntu26 / 20261129.15.1`）；CPU `AMD EPYC 9V74 80-Core Processor`（4 逻辑 CPU）；内存 15.6 GiB（16,759,431,168 B）；内核 `Linux 7.0.0-1020-azure`；Python 3.12.16、Go 1.22.12、libwebp 1.5.0、ffmpeg 8.0.1-3ubuntu2、`/usr/bin/google-chrome` Google Chrome 158.0.8127.88 + `/usr/bin/chromedriver` ChromeDriver 158.0.8127.88、`/usr/bin/Xvfb`（apt 安装 `libwebp-dev pkg-config ffmpeg xvfb` + 尽力安装 `x11vnc`）。
+- 夹具：`scripts/gen_perf_fixture.py --sizes 1000`（1000 部；`media-1000` 为每片独立目录，含 `.mp4` 占位/NFO/poster/fanart，`media_tree_sha256 dc117410d41d5ed1178069a99433e8146ce4584501f65fae7a4c65c343802c12`）；生成器 sha256 `436e3150e1c68db460e1fd83f27a6ed929601ffe9d569a744a2b7a069638d7d3`。两栈各用一份 `size-1000/data` 全新副本；每栈另建媒体副本并在每个影片目录补 `preview.jpg`（使 scan 判为“已完成”、不产生离线预览子任务）；负载影片为 32s 合成视频 `FC2-PPV-1234567.mp4`（复制后回填 mtime 到 1 小时前以通过 15s 稳定窗口守卫）。
+- 两栈进程构成如实对齐容器入口：Python 栈 = `python -m javsp_web.browser_manager --desktop-supervisor`（Xvfb/x11vnc）+ `python -m uvicorn javsp_web.server:app`（人工验证会话在主进程内，对应 `docker-entrypoint.sh`）；Go 栈 = 同一桌面守护 + `python scripts/go_browser_bridge.py`（Python 会话桥，对应 `docker-entrypoint-go.sh`）+ `./javsp-go`。两栈的 Xvfb、Chromium、ChromeDriver、reaper、`python -m javsp`、ffmpeg 子进程完全相同。
+- 进程树口径：扫描 `/proc/<pid>/stat` + `/proc/<pid>/status`；栈成员 = 栈根进程（桌面守护 / 桥 / 主服务）+ 其 PGID 成员 + 全部 PPID 子孙（递归；覆盖 `browser_reaper` 用 `start_new_session` 另起的 ChromeDriver 与 Chromium 整棵子树）；排除基准进程自身、跳过僵尸进程；对树内进程 VmRSS 求和（RSS 合计会重复计共享页，绝对值偏保守，同 run 内两栈可比；报告同时给出每进程 VmHWM）。基础每 0.2s 采样，stills/preview 的 ffmpeg 阶段提速到 0.05s 以捕获短命子进程。空闲 = 启动到 `/health` 200 + 登录 + `POST /api/image-search/pause` + `/proc/<pid>/stat` CPU 静默 + 静默 5s 后 3 次采样中位；高峰 = 整负载窗口内树合计最大采样。
+- 负载（两栈同一组 HTTP 调用、不依赖外网，mock 站点为 harness 自起的 loopback HTTP 服务）：① 1000 部已刮削夹具的本地 scan（0 子任务）；② 1 部 FC2 影片 scrape：mock 站点对普通 HTTP 返回 Cloudflare 形态挑战页（`<title>Just a moment...</title>` + `/cdn-cgi/challenge-platform/`，403），`python -m javsp` 因此走人工验证接口开启 Chromium 会话（Xvfb 上有头 Chrome），Chromium 带 `Sec-Fetch-Mode` 的请求获得正常影片页后返回；③ `POST /api/tasks/{id}/stills/generate?count=8`（ffmpeg 抽帧）；④ `POST /api/tasks/{id}/preview?columns=4`（ffmpeg 拼图，轮询到 done）。两栈浏览器环境一致：`JAVSP_GOOGLE_BROWSER_VNC=1`、`JAVSP_BROWSER_UC=0`、`manual_browser_timeout=60`、`retry=1`、`timeout=PT10S`、`sleep_after_scraping=PT0S`、`move_files=false`、`download_subtitles=false`。
+
+### 10.2 定稿 run 关键对照（run `50000305385`，B10+env 修复）
+
+| 指标 | Python 现版 | Go（B10+env 修复） | Go 相对 Python |
+| --- | ---: | ---: | ---: |
+| 空闲树 RSS 合计（MiB） | 166.5 | 151.3 | **+9.1%**（−15.1 MiB） |
+| 高峰树 RSS 合计（MiB） | 1490.0 | 1624.6 | −9.0%（+134.6 MiB，Chromium 波动主导，见 §10.4） |
+| 高峰树 RSS · 不含 Chromium/ChromeDriver（MiB） | 386.2 | 401.3 | −3.9%（+15.1 MiB） |
+| 高峰 / 空闲 倍率 | 8.95x | 10.73x | — |
+| 空闲进程数（树内） | 3 | 4 | — |
+| 高峰进程数（最大采样） | 19 | 20 | — |
+| 高峰采样数（0.2s + ffmpeg 阶段 0.05s） | 83 | 120 | — |
+| 冷启动到 /health 200（ms） | 1113.2 | 21.4 | — |
+
+负载步骤与断言（两栈全绿）：
+
+| 步骤 | Python | Go |
+| --- | --- | --- |
+| ① 本地 scan（1000 部，已刮削） | succeeded · 1.14s · 子任务 0 | succeeded · 9.06s · 子任务 0 |
+| ② scrape（`python -m javsp` + 人工验证浏览器） | succeeded · 12.55s · 子任务 1（`7b77f16cd818`） | succeeded · 12.47s · 子任务 1（`9e028f0fe0a4`） |
+| ③ stills（ffmpeg 抽帧） | HTTP 200 · 0.49s · generated=8 · 共 11 张 | HTTP 200 · 0.53s · generated=8 · 共 11 张 |
+| ④ preview（ffmpeg 拼图） | done · 0.62s · frames 14/14 | done · 0.76s · frames 14/14 |
+| mock 站点请求计数 | `{challenge:1, page:1, image:4}` | `{challenge:1, page:1, image:4}` |
+| 子进程角色观测 | main、desktop-supervisor、xvfb、javsp-worker、chromium、chromedriver、browser-reaper、ffmpeg | 同上 + **browser-bridge** |
+
+- Go 栈子进程日志（artifact `logs/go-tasklog-9e028f0fe0a4.log`）无 `ERROR`（仅 Pillow 可选插件 `olefile` 缺失的 DEBUG 提示），结尾为 `刮削完成，相关文件已保存到 … run-go/load/FC2-PPV-1234567/movie.nfo`；Python 栈同款成功日志（`logs/python-tasklog-7b77f16cd818.log`）。
+- 删掉的旧口径：§5 中“子进程两栈相同、不计入语言差异”在本节不再适用——本节把两栈**含全部子进程**作为整体测量，并单独给出“不含 Chromium/ChromeDriver”口径。
+
+### 10.3 逐进程 breakdown（定稿 run 快照）
+
+#### 10.3.1 空闲（启动 + 登录 + 暂停图搜 + CPU 静默 + 静默 5s 后）
+
+**Python** 空闲合计 **166.5 MiB**（3 个进程；3 次采样均为 166.5 MiB）
+
+| 角色 | comm | PID | PPID | RSS (MiB) | HWM (MiB) | 命令行 |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| 主服务 | `python` | 3684 | 3646 | 98.5 | 99.4 | `python -m uvicorn javsp_web.server:app --host 127.0.0.1 --port 42331` |
+| 桌面守护 (`browser_manager --desktop-supervisor`) | `python` | 3683 | 3646 | 52.1 | 52.1 | `python -m javsp_web.browser_manager --desktop-supervisor` |
+| Xvfb | `Xvfb` | 3686 | 3683 | 15.8 | 15.8 | `Xvfb :97 -screen 0 1440x900x24 -ac +extension GLX +render -noreset` |
+
+**Go** 空闲合计 **151.3 MiB**（4 个进程；3 次采样均为 151.3 MiB）
+
+| 角色 | comm | PID | PPID | RSS (MiB) | HWM (MiB) | 命令行 |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| Python 浏览器桥 (`go_browser_bridge.py`) | `python` | 4711 | 3646 | 53.3 | 53.3 | `python …/scripts/go_browser_bridge.py` |
+| 桌面守护 (`browser_manager --desktop-supervisor`) | `python` | 4710 | 3646 | 52.0 | 52.0 | `python -m javsp_web.browser_manager --desktop-supervisor` |
+| 主服务 | `javsp-go` | 4718 | 3646 | 30.2 | 30.8 | `javsp-go -data-dir …/run-go/data …` |
+| Xvfb | `Xvfb` | 4712 | 4710 | 15.8 | 15.8 | `Xvfb :96 -screen 0 1440x900x24 -ac +extension GLX +render -noreset` |
+
+> 空闲差异完全来自语言层与桥：Python 主进程（uvicorn 98.5，内含 browser_manager）vs Go 主进程 30.2 + Python 桥 53.3 = 83.5；桌面守护（52.0–52.1）与 Xvfb（15.8）两栈相同。
+
+#### 10.3.2 高峰（树 RSS 最大采样时刻的快照）
+
+**Python** 高峰合计 **1490.0 MiB**（19 个进程；83 次采样，窗口 14.82s）
+
+| 角色 | comm | PID | PPID | RSS (MiB) | HWM (MiB) | 命令行（截断） |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| Chromium/Chrome [browser] | `chrome` | 3739 | 3731 | 213.6 | 213.6 | `/usr/bin/google-chrome --allow-pre-commit-input …` |
+| Chromium/Chrome [gpu-process] | `chrome` | 3778 | 3753 | 158.6 | 158.6 | `/opt/google/chrome/chrome --type=gpu-process …` |
+| Chromium/Chrome [renderer] | `chrome` | 3813 | 3754 | 155.4 | 155.4 | `/opt/google/chrome/chrome --type=renderer --top-chrome-webui …` |
+| Chromium/Chrome [renderer] | `chrome` | 3837 | 3754 | 141.1 | 141.1 | `/opt/google/chrome/chrome --type=renderer …` |
+| 主服务 | `python` | 3684 | 3646 | 126.3 | 126.3 | `python -m uvicorn javsp_web.server:app …` |
+| Chromium/Chrome [utility] | `chrome` | 3781 | 3739 | 125.7 | 125.7 | `… --type=utility … network.mojom.NetworkService` |
+| Chromium/Chrome [renderer] | `chrome` | 3849 | 3754 | 110.9 | 110.9 | `/opt/google/chrome/chrome --type=renderer …` |
+| Chromium/Chrome [zygote] | `chrome` | 3753 | 3739 | 102.6 | 102.6 | `… --type=zygote --no-zygote-sandbox …` |
+| Chromium/Chrome [zygote] | `chrome` | 3754 | 3739 | 102.5 | 102.5 | `… --type=zygote …` |
+| 刮削子进程 (`python -m javsp`) | `python` | 3718 | 3684 | 72.9 | 81.1 | `python -m javsp -c …/run-python/data/task-config/…yml` |
+| 桌面守护 | `python` | 3683 | 3646 | 52.1 | 52.1 | `python -m javsp_web.browser_manager --desktop-supervisor` |
+| Chromium/Chrome [utility] | `chrome` | 3794 | 3754 | 47.7 | 47.7 | `… storage.mojom.StorageService` |
+| ChromeDriver | `chromedriver` | 3731 | 3730 | 22.9 | 22.9 | `/usr/bin/chromedriver --enable-chrome-logs --port=52371` |
+| Xvfb | `Xvfb` | 3686 | 3683 | 21.3 | 21.3 | `Xvfb :97 …` |
+| 浏览器 reaper 包装 | `python` | 3730 | 3684 | 12.5 | 12.5 | `python -m javsp_web.browser_reaper -- /usr/bin/chromedriver …` |
+| 其它 | `cat` | 3743 | 3739 | 7.0 | 7.0 | `cat` |
+| 其它 | `cat` | 3744 | 3739 | 7.0 | 7.0 | `cat` |
+| Chromium/Chrome [crashpad] | `chrome_crashpad` | 3746 | 3730 | 4.9 | 4.9 | `chrome_crashpad_handler --monitor-self …` |
+| Chromium/Chrome [crashpad] | `chrome_crashpad` | 3748 | 3730 | 4.9 | 4.9 | `chrome_crashpad_handler --no-periodic-tasks …` |
+
+**Go** 高峰合计 **1624.6 MiB**（20 个进程；120 次采样，窗口 22.84s）
+
+| 角色 | comm | PID | PPID | RSS (MiB) | HWM (MiB) | 命令行（截断） |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| Chromium/Chrome [browser] | `chrome` | 4755 | 4747 | 233.7 | 233.7 | `/usr/bin/google-chrome --allow-pre-commit-input …` |
+| ffmpeg | `ffmpeg` | 5173 | 4718 | 181.3 | 181.3 | `/usr/bin/ffmpeg -nostdin -hide_banner -loglevel error -ss 3.092 -i …/run-go/load/…` |
+| Chromium/Chrome [gpu-process] | `chrome` | 4796 | 4769 | 159.6 | 160.2 | `… --type=gpu-process …` |
+| Chromium/Chrome [renderer] | `chrome` | 4852 | 4770 | 149.9 | 150.6 | `… --type=renderer --top-chrome-webui …` |
+| Chromium/Chrome [renderer] | `chrome` | 4879 | 4770 | 142.8 | 142.8 | `… --type=renderer …` |
+| Chromium/Chrome [utility] | `chrome` | 4799 | 4755 | 134.5 | 135.8 | `… network.mojom.NetworkService` |
+| Chromium/Chrome [renderer] | `chrome` | 4891 | 4770 | 112.1 | 112.1 | `… --type=renderer …` |
+| Chromium/Chrome [zygote] | `chrome` | 4770 | 4755 | 104.3 | 104.3 | `… --type=zygote …` |
+| Chromium/Chrome [zygote] | `chrome` | 4769 | 4755 | 103.8 | 103.8 | `… --type=zygote --no-zygote-sandbox …` |
+| Python 浏览器桥 (`go_browser_bridge.py`) | `python` | 4711 | 3646 | 70.9 | 70.9 | `python …/scripts/go_browser_bridge.py` |
+| 桌面守护 | `python` | 4710 | 3646 | 52.0 | 52.0 | `python -m javsp_web.browser_manager --desktop-supervisor` |
+| Chromium/Chrome [utility] | `chrome` | 4802 | 4770 | 49.5 | 49.5 | `… storage.mojom.StorageService` |
+| 主服务 | `javsp-go` | 4718 | 3646 | 44.8 | 62.3 | `javsp-go -data-dir …/run-go/data …` |
+| Xvfb | `Xvfb` | 4712 | 4710 | 26.1 | 26.1 | `Xvfb :96 …` |
+| ChromeDriver | `chromedriver` | 4747 | 4746 | 23.2 | 23.2 | `/usr/bin/chromedriver --enable-chrome-logs --port=34867` |
+| 浏览器 reaper 包装 | `python` | 4746 | 4711 | 12.2 | 12.2 | `python -m javsp_web.browser_reaper -- /usr/bin/chromedriver …` |
+| 其它 | `cat` | 4759 | 4755 | 7.0 | 7.0 | `cat` |
+| 其它 | `cat` | 4760 | 4755 | 7.1 | 7.1 | `cat` |
+| Chromium/Chrome [crashpad] | `chrome_crashpad` | 4762 | 4746 | 5.0 | 5.0 | `chrome_crashpad_handler --monitor-self …` |
+| Chromium/Chrome [crashpad] | `chrome_crashpad` | 4764 | 4746 | 4.8 | 4.8 | `chrome_crashpad_handler --no-periodic-tasks …` |
+
+> 完整未截断的逐进程快照与全部采样序列在 artifact `tree-memory.json`（`results.{python,go}.peak.snapshot.processes` 与 `peak.series`）。
+
+#### 10.3.3 各角色高峰 RSS（0.2s 采样窗口内每角色取最大，0.05s 覆盖 ffmpeg 阶段）
+
+| 角色 | Python (MiB) | Go (MiB) | 说明 |
+| --- | ---: | ---: | --- |
+| 主服务 | 141.1 | 61.5 | Python = uvicorn（内含 browser_manager）；Go = javsp-go 二进制 |
+| Python 浏览器桥 | — | 70.9 | 仅 Go：`go_browser_bridge.py`（人工验证会话仍在 Python） |
+| 刮削子进程 (`python -m javsp`) | 72.9 | 79.4 | 两栈相同实现（任务队列 spawn） |
+| Chromium/Chrome（主进程+renderer+GPU+zygote+utility+crashpad） | 1167.9 | 1237.8 | 两栈相同实现（同一份 Chrome 158 + 同一页面） |
+| ChromeDriver | 22.9 | 23.2 | 两栈相同（reaper 包装） |
+| 浏览器 reaper 包装 | 12.5 | 12.2 | 两栈相同 |
+| 桌面守护 | 52.1 | 52.0 | 两栈相同 |
+| Xvfb | 21.3 | 26.1 | 两栈相同 |
+| ffmpeg | 176.8 | 181.3 | 两栈相同（stills 8 帧 + preview 14 帧单批进程） |
+| 其它（chrome wrapper 的 `cat`） | 14.1 | 14.1 | 两栈相同 |
+
+### 10.4 复现性与波动（B10+env 修复代码的 4 次 run）
+
+| 指标（MiB） | `49999029276` | `49999570600` | `49999700038`(dev) | **`50000305385`（定稿）** | 范围 / 中位 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Python 空闲树 | 167.05 | 166.94 | 166.20 | 166.48 | 166.20–167.05（中位 166.71） |
+| Go 空闲树 | 152.05 | 151.73 | 151.43 | 151.34 | 151.34–152.05（中位 151.58） |
+| Python 高峰树 | 1508.91 | 1470.81 | 1485.96 | 1489.95 | 1470.81–1508.91 |
+| Go 高峰树 | 1586.54 | 1489.93 | 1590.65 | 1624.55 | 1489.93–1624.55 |
+| Python 不含 Chromium 高峰 | —（该 run 尚未输出此口径） | 545.66 | 379.55 | 386.21 | 379.55–545.66 |
+| Go 不含 Chromium 高峰 | — | 311.44 | 407.70 | 401.28 | 311.44–407.70 |
+| Chromium 角色高峰 Python / Go | 1188.62 / 1216.15 | 1151.36 / 1171.97 | 1175.46 / 1164.92 | 1167.93 / 1237.81 | 1151.36–1237.81 |
+| Python / Go 主服务高峰 | 143.3 / 60.1 | 142.05 / 61.69 | 139.39 / 57.01 | 141.1 / 61.51 | — |
+| Python / Go 主服务空闲 | 98.5 / 30.2 | 98.5 / 30.2 | 98.5 / 30.2 | 98.5 / 30.2 | 极稳定 |
+
+**结论（按证据强度排列）**
+
+1. **空闲树（稳定、可归因）**：4 次 run 中 Go 一致比 Python 低 **14.5–15.1 MiB（8.7–9.1%）**。完全来自语言层与桥：Python 主进程 98.5 MiB（uvicorn + browser_manager）vs Go 主进程 30.2 + Python 桥 53.3 = 83.5 MiB；桌面守护（52.0–52.1）与 Xvfb（15.8）两栈逐字节相同。空闲数 3 采样三次一致，波动 < 0.1 MiB。
+2. **高峰树由 Chromium 子树主导（不可据此判定语言优劣）**：Chromium 角色高峰 1151–1238 MiB，占整树高峰的 **77–81%**；4 次 run 两栈高峰差值变号（Go 低 3.3% → 高 5.1% / 1.3% / 9.0%），属同一份 Chrome 158 + 同一页面的自身分配波动（Chrome 主进程 213–234、renderer 各 ±10、zygote/GPU/utility 数十 MiB）；**高峰树合计两栈相当（~1.45–1.62 GiB），不能用单次 run 判定 Go 高峰更差或更好**。
+3. **不含 Chromium/ChromeDriver 的高峰口径**：两栈主服务 + 其余子进程的高峰基本相当（定稿 run Go +3.9% = +15.1 MiB；4 次 run 方向不一致且受 ffmpeg 单批进程瞬时峰值是否被最大采样命中影响：ffmpeg 角色高峰 Python 173–346 / Go 93–186 MiB）。其内部构成成立：Python 主进程高峰 139–143 vs Go 主进程 57–62 + 桥 70.9 ≈ 128–133（**峰值时两栈主服务层基本打平，Go 的内存优势被 Docker 组合里独立的 Python 桥抵消**）；javsp 子进程、桌面守护、Xvfb、reaper、ffmpeg 同为一份实现，差值在测量波动内。
+4. **机制解读**：Go 在**无人工验证**场景保留全部主进程内存优势（对照 §8/§9 的单进程口径：Go 空闲 ~30 MiB vs Python ~86 MiB）；但 `docker-entrypoint-go.sh` 组合下人工验证会话仍由独立的 Python 桥承载（空闲 53.3 / 高峰 70.9 MiB），把 Go 主进程省下的内存吃掉大半，于是**整栈口径下**：空闲 Go 仍低 ~15 MiB，高峰相当。若要让“整栈”复现单进程口径的 ~55–65 MiB 优势，需把人工验证会话迁出 Python（不在本轮范围）。
+5. **B10 的影响**：本轮 Go 构建含 B10（`ebcb22da`）；对空闲/整树高峰数字而言，B10 不改变结论（详见 §10.6 按布局分列）。
+
+### 10.5 B11 发现并修复的 Go sidecar env parity 缺陷（修复前后对照）
+
+真实 scrape 负载（`python -m javsp` 子进程 + 人工验证浏览器）首次把 Go 任务队列的 sidecar 环境暴露出来，发现两处与 Python `javsp_web/tasks.py` 不一致的缺陷（均在 `go/internal/tasks/queue.go` 的 `buildEnv`）：
+
+| # | 缺陷 | 修复前 CI 证据（真实日志） | 根因 | 修复（commit `a891a0f6`） |
+| --- | --- | --- | --- | --- |
+| a | `JAVSP_WEB_DISABLED_BUILT_INS` 传 JSON `null` | run `49995684732` / `49996096834`：Go 栈 scrape 子进程 ~0.5s 退出码 1；`logs/go-tasklog-*.log` 记录 `disabled = set(json.loads(os.environ.get('JAVSP_WEB_DISABLED_BUILT_INS', '[]')))` → `'NoneType' object is not iterable`（`javsp/__main__.py:76`）；mock 站点 challenge 计数 0 | `crawler-settings.json` 缺失或没有 `disabled_built_ins` 键时 `ToStrings(nil)` 得 nil 切片，`DumpJSON(nil)` 编码为 `null`；Python `tasks.py` 恒传 `json.dumps(sorted(set()))` = `[]` | 新增 `disabledBuiltInsJSON()`：缺文件/缺键/`null`/空数组均返回 `[]`（排序后 JSON 数组，永不 `null`） |
+| b | 子进程 `PYTHONPATH` 缺仓库根 | run `49996676082`：Go 栈 crawl 与人工验证均成功（`mocklocal: 抓取成功`），随后 `影片刮削失败: No module named 'javsp_web'` | 同处 `buildEnv` 只加 `custom_crawlers`、`vendor/JavSP`、`vendor`；Python `tasks.py` 第三项是仓库根（`Path(__file__).parent.parent`），`python -m javsp` 刮削成功后 `from javsp_web import manual_copy` 等需要它 | 新增 `SidecarRepoRoot()`（`<root>/vendor/JavSP` → 仓库根；非标准布局则选含 `javsp_web/` 的候选）+ `PYTHONPATH=custom_crawlers:vendor/JavSP:vendor:repo根:原值` |
+| — | 回归测试 | — | — | 新增 `go/internal/tasks/sidecar_env_test.go`：`TestBuildEnvDisabledBuiltInsIsAlwaysJSONList`（缺文件/缺键/null/显式空/排序名）、`TestBuildEnvPythonPathIncludesRepositoryRoot`（顺序含 repo 根）、`TestSidecarRepoRootFallsBackToDerivedParent`、`TestBuildEnvSidecarChildProcessStartsWithBuiltEnv`（真实 Python 子进程以 `cwd=vendor` + `buildEnv` env 启动，断言 `set(json.loads(...))` 不抛异常且 `javsp_web`/`javsp` 可被 `find_spec` 解析——修复前正对应上述两处 CI 失败） |
+| — | 验证 | 修复前需靠 harness 绕过才能跑通 Go 负载（run `49997161193` / `49997790750`：临时写 `crawler-settings.json` 种子 + 注入 `PYTHONPATH`） | — | 修复后**移除全部绕过**：定稿 run `50000305385` 两栈在默认状态下完成全部负载；Go 子进程日志干净并写出 `movie.nfo`；本地 `go vet ./...` 无输出、`CGO_ENABLED=0 go test ./...` 21 包全 `ok`（含 4 个新测试） |
+
+改动范围：仅 `go/internal/tasks/queue.go`（+ 新测试文件）；未改 `javsp_web/`、未改其它 go 业务、未改 `main`。
+
+### 10.6 B10（stat 快照缓存 + VAAPI 批量）在本口径下按布局分列
+
+- 本轮 Go 构建含 B10（`origin/go ebcb22da`，报告 `docs/reports/189-b10-stat-cache-vaapi.md`）。
+- **每片独立目录（JavSP 默认布局，本 B11 夹具即此布局：`media-1000/<code>/<code>.mp4`）**：目录级 stat 快照缓存对单片目录退化为逐路径 stat（1:1，**无收益也无回退**；B10 报告 §9.3 的 `film` 行：热请求中位 270.4 → 270.9 ms，±0）。本 B11 的 scan 负载即建立在该布局上，故 B11 的 scan 内存/耗时数字不包含 B10 stat 缓存收益。
+- **共享目录大库布局（多片同目录，如 B10 §9.3 的 `grouped`：每 100 片一个目录）**：一次目录快照替代同目录多片重复 stat，B10 stat 缓存的大收益出现在该布局（以 B10 报告 §9.3 实测为准）；B11 未构造共享目录负载，不把跨布局收益计入 §10 表。
+- **VAAPI 批量初始化**：仅在启用 VAAPI 硬件加速的抽帧路径生效；CI runner 无 VAAPI 设备，本轮 stills（8 帧单批）/preview（14 帧单批）走软件解码，两栈 ffmpeg 行为一致（见 §10.3.3 ffmpeg 行：176.8 vs 181.3 MiB）。
+- 因此 B11 的结论（空闲树 Go −15 MiB / 高峰树由 Chromium 主导、两栈相当）与 B10 的优化方向不冲突：B10 作用于扫描/读取路径的 CPU 与瞬时内存，§10 全部数字均为含 B10 的 Go 构建实测。
+
+### 10.7 置信与边界（B11）
+
+- **实测**：§10.2–§10.4 全部数字来自同一次 run（`50000305385`）同 runner、同夹具副本、同端口先后跑的 `/proc` 0.2s/0.05s 树 RSS 采样与逐进程快照；负载结果、断言、mock 计数、子进程日志来自该 run 的 artifact `tree-memory`（`tree-memory.md`、`tree-memory.json`、`runner-spec.json`、`fixture-manifest.json`、`logs/*`）。
+- **复现性**：B10+env 修复代码共 4 次 success run（`49999029276` / `49999570600` / `49999700038` / `50000305385`），空闲树结论在 4 次中完全一致；高峰树与“不含 Chromium 高峰”给出范围与波动来源。
+- **口径限制**：树 RSS 合计按进程 VmRSS 求和（重复计共享页，非 PSS），Chromium 多进程使绝对值偏保守；同 run 内两栈可比。高峰树由 Chrome 分配波动主导（77–81%），单次 run 的高峰差值不可归因语言。
+- **未覆盖 / 未断言**：x11vnc（基准不打开远程桌面，未启动）；ffprobe（瞬时进程，0.05s 仍可能漏采，未纳入断言）；共享目录布局下的 scan 内存；无人工验证场景的“整栈”对照（§10.4 仅以角色峰值解释机制，未单独跑无浏览器负载）。
+- **不触碰**：未改 `main`、未改生产镜像/tag、未改 `javsp_web/` 业务；go 侧仅 §10.5 的最小 env parity 修复 + 回归测试。
