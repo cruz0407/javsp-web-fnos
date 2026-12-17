@@ -1,7 +1,7 @@
 # 189 阶段B/C 前·B10 可感速度杠杆优化：目录级 stat 快照缓存 + 抽帧任务级 VAAPI 批量初始化
 
 - 分支：`cruz0407/189-b10-cache`（自 `go@7d9a2417` 拉出；**未合 `main`，未合 `cruz0407/189-go-dev`**）
-- 提交：`016799fe`（代码 + 基准脚本）、本报告
+- 提交：`016799fe`（生产代码 + 基准脚本，CI run `#5` 即此提交）、`6a1e0524`（补测试/文档与本报告）
 - 只改 `go/` 相关包 + 测试 + 性能夹具/基准脚本 + 报告；**未改 `javsp_web/` 业务逻辑**，未改 `main`，未触碰生产镜像/tag。
 - 真实 CI：`Perf compare (Python vs Go)` `#5`（`workflow_dispatch --ref cruz0407/189-b10-cache`），run ID `49995714787`，全部步骤 success；基线 run `#4`（`go@7d9a2417`，同日）run ID `49990356665`。完整对照表与口径见 `docs/reports/189-perf-compare.md` **§9**。
 

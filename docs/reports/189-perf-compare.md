@@ -293,7 +293,7 @@ artifact 结构（`#2` 实测）：`perf-compare.md`（本报告 §4 表）、`p
 ## 9. B10 优化后真实对照（目录级 stat 快照缓存 + 抽帧任务级 VAAPI 批量初始化）
 
 - 分支：`cruz0407/189-b10-cache`（基于 `go@7d9a2417`；**未合 `main`**）
-- 优化提交：`016799fe00c31ed853dc6f0a23da23778b49194a`（`go/` + 基准/夹具脚本；未改 `javsp_web/` 业务逻辑）
+- 优化提交：`016799fe00c31ed853dc6f0a23da23778b49194a`（`go/` + 基准/夹具脚本；未改 `javsp_web/` 业务逻辑）；分支后续提交 `6a1e0524` 只补测试与文档（与本 run 的生产代码一致）
 - **优化后真实 CI 运行**：`Perf compare (Python vs Go)` `#5`（`workflow_dispatch --ref cruz0407/189-b10-cache`），run ID `49995714787`：
   <https://github.com/cruz0407/javsp-web-fnos/actions/runs/49995714787>
   - 全部步骤 success；artifact `perf-compare` 已下载核对（`perf-compare.md` / `perf-compare.json` / `sizes.json` / `runner-spec.json` / `fixture-manifest.json` / `logs/*.log`）。
