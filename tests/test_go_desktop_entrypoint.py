@@ -94,7 +94,7 @@ if not os.path.exists(os.path.join(state, 'no-control')):
         probe.settimeout(1)
         try:
             probe.connect(control)
-            probe.sendall(b'status\n')
+            probe.sendall(b'status\\n')
             if probe.recv(64):
                 sys.exit(0)
         except OSError:
