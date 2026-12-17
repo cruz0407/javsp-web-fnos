@@ -1,0 +1,820 @@
+{
+  "started_at": "2026-12-17T15:29:37",
+  "chrome": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "chromedriver": "C:\\Users\\CRUZ\\.cache\\selenium\\chromedriver\\win64\\158.0.8127.107\\chromedriver.exe",
+  "coherent_windows": false,
+  "timeout_sec": 120.0,
+  "headless": false,
+  "sites": [
+    "f101w",
+    "javlibrary",
+    "javdb"
+  ],
+  "rounds": 3,
+  "exit_before": {
+    "raw": "fl=1176f79\nh=www.cloudflare.com\nip=169.128.55.206\nts=1797492577.000\nvisit_scheme=https\nuag=Mozilla/5.0\ncolo=HKG\nsliver=050-tier1\nhttp=http/1.1\nloc=TW\ntls=TLSv1.3\nsni=plaintext\nwarp=off\ngateway=off\nrbi=off\nbext=off\nkex=X25519\n"
+  },
+  "rounds_data": [
+    {
+      "driver": "python-uc",
+      "site": "f101w",
+      "round": 1,
+      "url": "https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=1",
+      "started_at": "2026-12-17T15:29:38",
+      "headless": false,
+      "stealth": true,
+      "polls": 8,
+      "final_url": "https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=1",
+      "html_bytes": 24587,
+      "title": "评价最高的影片 - JAVLibrary",
+      "challenge_page": false,
+      "verify_counts": {
+        "videothumblist": 1,
+        "video_cards": 20,
+        "class_id": 20
+      },
+      "success": true,
+      "verify_ok": true,
+      "total_ms": 12183,
+      "proc_count_end": 10,
+      "mem_end_mb": 1166.2,
+      "proc_count_ready": 10,
+      "mem_ready_mb": 1166.2,
+      "fingerprint": {
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "platform": "Linux x86_64",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "language": "zh-CN",
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "plugins": 5,
+        "mimeTypes": 2,
+        "hardwareConcurrency": 8,
+        "deviceMemory": 8,
+        "chromeRuntime": true,
+        "userAgentData": {
+          "architecture": "",
+          "bitness": "",
+          "brands": [],
+          "fullVersionList": [],
+          "mobile": false,
+          "model": "",
+          "platform": "",
+          "platformVersion": "",
+          "uaFullVersion": "",
+          "wow64": false
+        },
+        "screen": {
+          "width": 2560,
+          "height": 1440
+        },
+        "inner": {
+          "width": 1426,
+          "height": 806
+        },
+        "webgl": {
+          "vendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6 (Core Profile) Mesa 23.2.1)",
+          "debugVendor": "Google Inc. (Intel)",
+          "debugRenderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6 (Core Profile) Mesa 23.2.1)"
+        }
+      },
+      "js_fetch": {
+        "status": 200,
+        "cfRay": "a6b438180a0c0987-HKG",
+        "cfMitigated": "",
+        "server": "cloudflare",
+        "length": 23213,
+        "challenge": false
+      },
+      "cf_ray": "a6b438180a0c0987-HKG",
+      "cf_mitigated": "",
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".f101w.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829028589,
+          "value_len": 1107
+        }
+      ],
+      "launch_args": [],
+      "leftover_count": 1,
+      "leftover_zombies": 0,
+      "leftover_pids": [
+        23964
+      ],
+      "finished_at": "2026-12-17T15:29:57"
+    },
+    {
+      "driver": "python-uc",
+      "site": "f101w",
+      "round": 2,
+      "url": "https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=1",
+      "started_at": "2026-12-17T15:29:59",
+      "headless": false,
+      "stealth": true,
+      "polls": 8,
+      "final_url": "https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=1",
+      "html_bytes": 24587,
+      "title": "评价最高的影片 - JAVLibrary",
+      "challenge_page": false,
+      "verify_counts": {
+        "videothumblist": 1,
+        "video_cards": 20,
+        "class_id": 20
+      },
+      "success": true,
+      "verify_ok": true,
+      "total_ms": 11389,
+      "proc_count_end": 10,
+      "mem_end_mb": 1164.2,
+      "proc_count_ready": 10,
+      "mem_ready_mb": 1164.2,
+      "fingerprint": {
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "platform": "Linux x86_64",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "language": "zh-CN",
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "plugins": 5,
+        "mimeTypes": 2,
+        "hardwareConcurrency": 8,
+        "deviceMemory": 8,
+        "chromeRuntime": true,
+        "userAgentData": {
+          "architecture": "",
+          "bitness": "",
+          "brands": [],
+          "fullVersionList": [],
+          "mobile": false,
+          "model": "",
+          "platform": "",
+          "platformVersion": "",
+          "uaFullVersion": "",
+          "wow64": false
+        },
+        "screen": {
+          "width": 2560,
+          "height": 1440
+        },
+        "inner": {
+          "width": 1426,
+          "height": 806
+        },
+        "webgl": {
+          "vendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6 (Core Profile) Mesa 23.2.1)",
+          "debugVendor": "Google Inc. (Intel)",
+          "debugRenderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6 (Core Profile) Mesa 23.2.1)"
+        }
+      },
+      "js_fetch": {
+        "status": 200,
+        "cfRay": "a6b438951efd09cc-HKG",
+        "cfMitigated": "",
+        "server": "cloudflare",
+        "length": 23213,
+        "challenge": false
+      },
+      "cf_ray": "a6b438951efd09cc-HKG",
+      "cf_mitigated": "",
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".f101w.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829028609,
+          "value_len": 1107
+        }
+      ],
+      "launch_args": [],
+      "leftover_count": 0,
+      "leftover_zombies": 0,
+      "leftover_pids": [],
+      "finished_at": "2026-12-17T15:30:17"
+    },
+    {
+      "driver": "python-uc",
+      "site": "f101w",
+      "round": 3,
+      "url": "https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=1",
+      "started_at": "2026-12-17T15:30:18",
+      "headless": false,
+      "stealth": true,
+      "polls": 8,
+      "final_url": "https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=1",
+      "html_bytes": 24587,
+      "title": "评价最高的影片 - JAVLibrary",
+      "challenge_page": false,
+      "verify_counts": {
+        "videothumblist": 1,
+        "video_cards": 20,
+        "class_id": 20
+      },
+      "success": true,
+      "verify_ok": true,
+      "total_ms": 12496,
+      "proc_count_end": 11,
+      "mem_end_mb": 1191.0,
+      "proc_count_ready": 11,
+      "mem_ready_mb": 1191.0,
+      "fingerprint": {
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "platform": "Linux x86_64",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "language": "zh-CN",
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "plugins": 5,
+        "mimeTypes": 2,
+        "hardwareConcurrency": 8,
+        "deviceMemory": 8,
+        "chromeRuntime": true,
+        "userAgentData": {
+          "architecture": "",
+          "bitness": "",
+          "brands": [],
+          "fullVersionList": [],
+          "mobile": false,
+          "model": "",
+          "platform": "",
+          "platformVersion": "",
+          "uaFullVersion": "",
+          "wow64": false
+        },
+        "screen": {
+          "width": 2560,
+          "height": 1440
+        },
+        "inner": {
+          "width": 1426,
+          "height": 806
+        },
+        "webgl": {
+          "vendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6 (Core Profile) Mesa 23.2.1)",
+          "debugVendor": "Google Inc. (Intel)",
+          "debugRenderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6 (Core Profile) Mesa 23.2.1)"
+        }
+      },
+      "js_fetch": {
+        "status": 200,
+        "cfRay": "a6b439145c76882e-HKG",
+        "cfMitigated": "",
+        "server": "cloudflare",
+        "length": 23213,
+        "challenge": false
+      },
+      "cf_ray": "a6b439145c76882e-HKG",
+      "cf_mitigated": "",
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".f101w.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829028629,
+          "value_len": 1107
+        }
+      ],
+      "launch_args": [],
+      "leftover_count": 0,
+      "leftover_zombies": 0,
+      "leftover_pids": [],
+      "finished_at": "2026-12-17T15:30:37"
+    },
+    {
+      "driver": "python-uc",
+      "site": "javlibrary",
+      "round": 1,
+      "url": "https://www.javlibrary.com/cn/vl_bestrated.php?&mode=1&page=1",
+      "started_at": "2026-12-17T15:30:39",
+      "headless": false,
+      "stealth": true,
+      "polls": 154,
+      "final_url": "https://www.javlibrary.com/cn/vl_bestrated.php?&mode=1&page=1",
+      "html_bytes": 44364,
+      "title": "请稍候…",
+      "challenge_page": true,
+      "timed_out": true,
+      "error": "",
+      "total_ms": 120393,
+      "proc_count_end": 9,
+      "mem_end_mb": 1602.5,
+      "fingerprint": {
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "platform": "Linux x86_64",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "language": "zh-CN",
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "plugins": 5,
+        "mimeTypes": 2,
+        "hardwareConcurrency": 8,
+        "deviceMemory": 8,
+        "chromeRuntime": true,
+        "userAgentData": {
+          "architecture": "",
+          "bitness": "",
+          "brands": [],
+          "fullVersionList": [],
+          "mobile": false,
+          "model": "",
+          "platform": "",
+          "platformVersion": "",
+          "uaFullVersion": "",
+          "wow64": false
+        },
+        "screen": {
+          "width": 2560,
+          "height": 1440
+        },
+        "inner": {
+          "width": 1426,
+          "height": 806
+        },
+        "webgl": {
+          "vendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6 (Core Profile) Mesa 23.2.1)",
+          "debugVendor": "Google Inc. (Intel)",
+          "debugRenderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6 (Core Profile) Mesa 23.2.1)"
+        }
+      },
+      "js_fetch": {
+        "status": 403,
+        "cfRay": "a6b43c35ba4a2907-HKG",
+        "cfMitigated": "challenge",
+        "server": "cloudflare",
+        "length": 5510,
+        "challenge": true
+      },
+      "cf_ray": "a6b43c35ba4a2907-HKG",
+      "cf_mitigated": "challenge",
+      "cleared_cookies": [],
+      "launch_args": [],
+      "leftover_count": 0,
+      "leftover_zombies": 0,
+      "leftover_pids": [],
+      "finished_at": "2026-12-17T15:32:45"
+    },
+    {
+      "driver": "python-uc",
+      "site": "javlibrary",
+      "round": 2,
+      "url": "https://www.javlibrary.com/cn/vl_bestrated.php?&mode=1&page=1",
+      "started_at": "2026-12-17T15:32:46",
+      "headless": false,
+      "stealth": true,
+      "polls": 154,
+      "final_url": "https://www.javlibrary.com/cn/vl_bestrated.php?&mode=1&page=1",
+      "html_bytes": 44365,
+      "title": "请稍候…",
+      "challenge_page": true,
+      "timed_out": true,
+      "error": "",
+      "total_ms": 120371,
+      "proc_count_end": 9,
+      "mem_end_mb": 1591.4,
+      "fingerprint": {
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "platform": "Linux x86_64",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "language": "zh-CN",
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "plugins": 5,
+        "mimeTypes": 2,
+        "hardwareConcurrency": 8,
+        "deviceMemory": 8,
+        "chromeRuntime": true,
+        "userAgentData": {
+          "architecture": "",
+          "bitness": "",
+          "brands": [],
+          "fullVersionList": [],
+          "mobile": false,
+          "model": "",
+          "platform": "",
+          "platformVersion": "",
+          "uaFullVersion": "",
+          "wow64": false
+        },
+        "screen": {
+          "width": 2560,
+          "height": 1440
+        },
+        "inner": {
+          "width": 1426,
+          "height": 806
+        },
+        "webgl": {
+          "vendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6 (Core Profile) Mesa 23.2.1)",
+          "debugVendor": "Google Inc. (Intel)",
+          "debugRenderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6 (Core Profile) Mesa 23.2.1)"
+        }
+      },
+      "js_fetch": {
+        "status": 403,
+        "cfRay": "a6b43f542b7906e4-HKG",
+        "cfMitigated": "challenge",
+        "server": "cloudflare",
+        "length": 5509,
+        "challenge": true
+      },
+      "cf_ray": "a6b43f542b7906e4-HKG",
+      "cf_mitigated": "challenge",
+      "cleared_cookies": [],
+      "launch_args": [],
+      "leftover_count": 0,
+      "leftover_zombies": 0,
+      "leftover_pids": [],
+      "finished_at": "2026-12-17T15:34:53"
+    },
+    {
+      "driver": "python-uc",
+      "site": "javlibrary",
+      "round": 3,
+      "url": "https://www.javlibrary.com/cn/vl_bestrated.php?&mode=1&page=1",
+      "started_at": "2026-12-17T15:34:58",
+      "headless": false,
+      "stealth": true,
+      "polls": 154,
+      "final_url": "https://www.javlibrary.com/cn/vl_bestrated.php?&mode=1&page=1",
+      "html_bytes": 44365,
+      "title": "请稍候…",
+      "challenge_page": true,
+      "timed_out": true,
+      "error": "",
+      "total_ms": 120741,
+      "proc_count_end": 9,
+      "mem_end_mb": 1569.9,
+      "fingerprint": {
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "platform": "Linux x86_64",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "language": "zh-CN",
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "plugins": 5,
+        "mimeTypes": 2,
+        "hardwareConcurrency": 8,
+        "deviceMemory": 8,
+        "chromeRuntime": true,
+        "userAgentData": {
+          "architecture": "",
+          "bitness": "",
+          "brands": [],
+          "fullVersionList": [],
+          "mobile": false,
+          "model": "",
+          "platform": "",
+          "platformVersion": "",
+          "uaFullVersion": "",
+          "wow64": false
+        },
+        "screen": {
+          "width": 2560,
+          "height": 1440
+        },
+        "inner": {
+          "width": 1426,
+          "height": 806
+        },
+        "webgl": {
+          "vendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6 (Core Profile) Mesa 23.2.1)",
+          "debugVendor": "Google Inc. (Intel)",
+          "debugRenderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6 (Core Profile) Mesa 23.2.1)"
+        }
+      },
+      "js_fetch": {
+        "status": 403,
+        "cfRay": "a6b4428d6b8d8149-HKG",
+        "cfMitigated": "challenge",
+        "server": "cloudflare",
+        "length": 5507,
+        "challenge": true
+      },
+      "cf_ray": "a6b4428d6b8d8149-HKG",
+      "cf_mitigated": "challenge",
+      "cleared_cookies": [],
+      "launch_args": [],
+      "leftover_count": 0,
+      "leftover_zombies": 0,
+      "leftover_pids": [],
+      "finished_at": "2026-12-17T15:37:05"
+    },
+    {
+      "driver": "python-uc",
+      "site": "javdb",
+      "round": 1,
+      "url": "https://javdb.com/rankings/movies?p=daily&t=censored&locale=en",
+      "started_at": "2026-12-17T15:37:06",
+      "headless": false,
+      "stealth": true,
+      "polls": 1,
+      "final_url": "https://javdb.com/rankings/movies?p=daily&t=censored&locale=en",
+      "html_bytes": 86653,
+      "title": "Daily censored movies ranking | JavDB, Online information source for adult movies",
+      "challenge_page": false,
+      "verify_counts": {
+        "main_title": 1,
+        "movie_list": 1,
+        "video_title": 60
+      },
+      "success": true,
+      "verify_ok": true,
+      "total_ms": 2011,
+      "proc_count_end": 8,
+      "mem_end_mb": 558.1,
+      "proc_count_ready": 8,
+      "mem_ready_mb": 558.1,
+      "fingerprint": {
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "platform": "Linux x86_64",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "language": "zh-CN",
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "plugins": 5,
+        "mimeTypes": 2,
+        "hardwareConcurrency": 8,
+        "deviceMemory": 8,
+        "chromeRuntime": true,
+        "userAgentData": {
+          "architecture": "",
+          "bitness": "",
+          "brands": [],
+          "fullVersionList": [],
+          "mobile": false,
+          "model": "",
+          "platform": "",
+          "platformVersion": "",
+          "uaFullVersion": "",
+          "wow64": false
+        },
+        "screen": {
+          "width": 2560,
+          "height": 1440
+        },
+        "inner": {
+          "width": 1426,
+          "height": 806
+        },
+        "webgl": {
+          "vendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6 (Core Profile) Mesa 23.2.1)",
+          "debugVendor": "Google Inc. (Intel)",
+          "debugRenderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6 (Core Profile) Mesa 23.2.1)"
+        }
+      },
+      "js_fetch": {
+        "status": 200,
+        "cfRay": "a6b442c9d8350eb6-HKG",
+        "cfMitigated": "",
+        "server": "cloudflare",
+        "length": 86146,
+        "challenge": false
+      },
+      "cf_ray": "a6b442c9d8350eb6-HKG",
+      "cf_mitigated": "",
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".javdb.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829029029,
+          "value_len": 1031
+        }
+      ],
+      "launch_args": [],
+      "leftover_count": 0,
+      "leftover_zombies": 0,
+      "leftover_pids": [],
+      "finished_at": "2026-12-17T15:37:14"
+    },
+    {
+      "driver": "python-uc",
+      "site": "javdb",
+      "round": 2,
+      "url": "https://javdb.com/rankings/movies?p=daily&t=censored&locale=en",
+      "started_at": "2026-12-17T15:37:16",
+      "headless": false,
+      "stealth": true,
+      "polls": 1,
+      "final_url": "https://javdb.com/rankings/movies?p=daily&t=censored&locale=en",
+      "html_bytes": 86611,
+      "title": "Daily censored movies ranking | JavDB, Online information source for adult movies",
+      "challenge_page": false,
+      "verify_counts": {
+        "main_title": 1,
+        "movie_list": 1,
+        "video_title": 60
+      },
+      "success": true,
+      "verify_ok": true,
+      "total_ms": 1826,
+      "proc_count_end": 8,
+      "mem_end_mb": 561.9,
+      "proc_count_ready": 8,
+      "mem_ready_mb": 561.9,
+      "fingerprint": {
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "platform": "Linux x86_64",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "language": "zh-CN",
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "plugins": 5,
+        "mimeTypes": 2,
+        "hardwareConcurrency": 8,
+        "deviceMemory": 8,
+        "chromeRuntime": true,
+        "userAgentData": {
+          "architecture": "",
+          "bitness": "",
+          "brands": [],
+          "fullVersionList": [],
+          "mobile": false,
+          "model": "",
+          "platform": "",
+          "platformVersion": "",
+          "uaFullVersion": "",
+          "wow64": false
+        },
+        "screen": {
+          "width": 2560,
+          "height": 1440
+        },
+        "inner": {
+          "width": 1426,
+          "height": 806
+        },
+        "webgl": {
+          "vendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6 (Core Profile) Mesa 23.2.1)",
+          "debugVendor": "Google Inc. (Intel)",
+          "debugRenderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6 (Core Profile) Mesa 23.2.1)"
+        }
+      },
+      "js_fetch": {
+        "status": 200,
+        "cfRay": "a6b443044bd751da-HKG",
+        "cfMitigated": "",
+        "server": "cloudflare",
+        "length": 85032,
+        "challenge": false
+      },
+      "cf_ray": "a6b443044bd751da-HKG",
+      "cf_mitigated": "",
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".javdb.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829029038,
+          "value_len": 1031
+        }
+      ],
+      "launch_args": [],
+      "leftover_count": 0,
+      "leftover_zombies": 0,
+      "leftover_pids": [],
+      "finished_at": "2026-12-17T15:37:24"
+    },
+    {
+      "driver": "python-uc",
+      "site": "javdb",
+      "round": 3,
+      "url": "https://javdb.com/rankings/movies?p=daily&t=censored&locale=en",
+      "started_at": "2026-12-17T15:37:25",
+      "headless": false,
+      "stealth": true,
+      "polls": 1,
+      "final_url": "https://javdb.com/rankings/movies?p=daily&t=censored&locale=en",
+      "html_bytes": 86653,
+      "title": "Daily censored movies ranking | JavDB, Online information source for adult movies",
+      "challenge_page": false,
+      "verify_counts": {
+        "main_title": 1,
+        "movie_list": 1,
+        "video_title": 60
+      },
+      "success": true,
+      "verify_ok": true,
+      "total_ms": 3123,
+      "proc_count_end": 8,
+      "mem_end_mb": 547.3,
+      "proc_count_ready": 8,
+      "mem_ready_mb": 547.3,
+      "fingerprint": {
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "platform": "Linux x86_64",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "language": "zh-CN",
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "plugins": 5,
+        "mimeTypes": 2,
+        "hardwareConcurrency": 8,
+        "deviceMemory": 8,
+        "chromeRuntime": true,
+        "userAgentData": {
+          "architecture": "",
+          "bitness": "",
+          "brands": [],
+          "fullVersionList": [],
+          "mobile": false,
+          "model": "",
+          "platform": "",
+          "platformVersion": "",
+          "uaFullVersion": "",
+          "wow64": false
+        },
+        "screen": {
+          "width": 2560,
+          "height": 1440
+        },
+        "inner": {
+          "width": 1426,
+          "height": 806
+        },
+        "webgl": {
+          "vendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6 (Core Profile) Mesa 23.2.1)",
+          "debugVendor": "Google Inc. (Intel)",
+          "debugRenderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6 (Core Profile) Mesa 23.2.1)"
+        }
+      },
+      "js_fetch": {
+        "status": 200,
+        "cfRay": "a6b44347bcea0703-HKG",
+        "cfMitigated": "",
+        "server": "cloudflare",
+        "length": 86146,
+        "challenge": false
+      },
+      "cf_ray": "a6b44347bcea0703-HKG",
+      "cf_mitigated": "",
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".javdb.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829029049,
+          "value_len": 1031
+        }
+      ],
+      "launch_args": [],
+      "leftover_count": 0,
+      "leftover_zombies": 0,
+      "leftover_pids": [],
+      "finished_at": "2026-12-17T15:37:34"
+    }
+  ],
+  "exit_after": {
+    "raw": "fl=583f157\nh=www.cloudflare.com\nip=169.128.55.206\nts=1797493056.000\nvisit_scheme=https\nuag=Mozilla/5.0\ncolo=HKG\nsliver=050-tier1\nhttp=http/1.1\nloc=TW\ntls=TLSv1.3\nsni=plaintext\nwarp=off\ngateway=off\nrbi=off\nbext=off\nkex=X25519\n"
+  },
+  "finished_at": "2026-12-17T15:37:36"
+}
