@@ -853,3 +853,128 @@ func TestStatProbeCountsForGroupedAndPerFilmLayouts(t *testing.T) {
 		}
 	}
 }
+
+// shiftingInfo overrides a directory's mtime so a test can move the snapshot
+// signature on demand (the Windows/Linux dirSignatureOf both key on mtime).
+type shiftingInfo struct {
+	os.FileInfo
+	mtime time.Time
+}
+
+func (s shiftingInfo) ModTime() time.Time { return s.mtime }
+
+// TestAvailabilityKeepsCatalogWhenMediaRootEmpties is the 189·P14 NAS
+// regression: /video was bound to the wrong source and appeared EMPTY, and one
+// overview request deleted every durable library_films row (305 films) from
+// the NAS data dir. Python keeps a library even when nothing is present, so a
+// media root that reports every judged film gone is an unavailable mount, not
+// a mass deletion:
+//
+//   - a cold build against an empty root keeps every record and deletes none;
+//   - a warm collection whose root empties keeps the cached films (no rebuild,
+//     no deletion) and serves them again as soon as the mount is back;
+//   - the verdict stays per root: a genuinely vanished film in a root that
+//     still shows other films is still deleted, and a second root that is empty
+//     keeps its own films.
+func TestAvailabilityKeepsCatalogWhenMediaRootEmpties(t *testing.T) {
+	// Cold build while the root reports every judged film gone.
+	srv, src, _ := newStatFixtureServer(t)
+	src.stat = func(string) error { return os.ErrNotExist }
+	_, payload := srv.lib.OverviewPageJSON(24, 0, src.libs, OverviewOptions{})
+	if total, _ := toFloat(mustGet(mustParse(t, payload), "total")); total != 3 {
+		t.Fatalf("empty-root cold total = %v, want 3 (catalog must survive)", total)
+	}
+	src.mu.Lock()
+	deleted := append([]string{}, src.deleted...)
+	src.mu.Unlock()
+	if len(deleted) != 0 {
+		t.Fatalf("empty media root deleted catalog entries %v", deleted)
+	}
+
+	// Warm collection, then the mount empties (same data dir, files gone, the
+	// directory signature moves): the availability pass must not delete.
+	srv2, src2, root2 := newStatFixtureServer(t)
+	_, payload = srv2.lib.OverviewPageJSON(24, 0, src2.libs, OverviewOptions{})
+	if total, _ := toFloat(mustGet(mustParse(t, payload), "total")); total != 3 {
+		t.Fatalf("warm baseline total = %v, want 3", total)
+	}
+	base, err := os.Stat(root2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src2.info = func(string) (os.FileInfo, error) {
+		return shiftingInfo{FileInfo: base, mtime: base.ModTime().Add(2 * time.Second)}, nil
+	}
+	src2.stat = func(string) error { return os.ErrNotExist }
+	src2.mu.Lock()
+	src2.deleted = nil
+	src2.mu.Unlock()
+	_, payload = srv2.lib.OverviewPageJSON(24, 0, src2.libs, OverviewOptions{})
+	if total, _ := toFloat(mustGet(mustParse(t, payload), "total")); total != 3 {
+		t.Fatalf("emptied-root total = %v, want 3 (catalog must survive)", total)
+	}
+	src2.mu.Lock()
+	deleted = append([]string{}, src2.deleted...)
+	src2.mu.Unlock()
+	if len(deleted) != 0 {
+		t.Fatalf("emptied media root deleted catalog entries %v", deleted)
+	}
+	// The mount returns: the very same films are served (no library wipe).
+	src2.stat = nil
+	src2.info = nil
+	src2.deleted = nil
+	_, payload = srv2.lib.OverviewPageJSON(24, 0, src2.libs, OverviewOptions{})
+	if total, _ := toFloat(mustGet(mustParse(t, payload), "total")); total != 3 {
+		t.Fatalf("restored-root total = %v, want 3", total)
+	}
+
+	// Per-root scope: root A still shows a film (one of its films is deleted),
+	// root B is empty -> only the vanished root A film is deleted.
+	rootA := t.TempDir()
+	rootB := t.TempDir()
+	a1 := filepath.Join(rootA, "A-0001.mp4")
+	a2 := filepath.Join(rootA, "A-0002.mp4")
+	b1 := filepath.Join(rootB, "B-0001.mp4")
+	b2 := filepath.Join(rootB, "B-0002.mp4")
+	for _, p := range []string{a1, a2, b1, b2} {
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src3 := &statSources{roots: []string{rootA, rootB}}
+	src3.libs = []Library{{Key: "local:movies", Name: "Local", Roots: []string{rootA, rootB}}}
+	for _, pair := range [][2]string{{"A-0001", a1}, {"A-0002", a2}, {"B-0001", b1}, {"B-0002", b2}} {
+		src3.items = append(src3.items, statFilm(pair[0], pair[1]))
+	}
+	srv3 := New(Deps{Users: NewMemoryUserStore(), WebDir: t.TempDir(), DataDir: t.TempDir(),
+		LibrarySources: src3, MediaRoots: func() []string { return []string{rootA, rootB} },
+		Stat: src3.Stat, StatInfo: src3.StatInfo, TrustedProxies: map[string]bool{}})
+	_, payload = srv3.lib.OverviewPageJSON(24, 0, src3.libs, OverviewOptions{})
+	if total, _ := toFloat(mustGet(mustParse(t, payload), "total")); total != 4 {
+		t.Fatalf("two-root cold total = %v, want 4", total)
+	}
+	// Root A loses one film, root B loses everything.
+	if err := os.Remove(a2); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(rootB); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(rootB, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// rootB is an existing but empty directory: the mount-empty shape.
+	src3.mu.Lock()
+	src3.deleted = nil
+	src3.mu.Unlock()
+	_, payload = srv3.lib.OverviewPageJSON(24, 0, src3.libs, OverviewOptions{})
+	if total, _ := toFloat(mustGet(mustParse(t, payload), "total")); total != 3 {
+		t.Fatalf("two-root total = %v, want 3 (A-0001 plus both empty-root B films)", total)
+	}
+	src3.mu.Lock()
+	deleted = append([]string{}, src3.deleted...)
+	src3.mu.Unlock()
+	if len(deleted) != 1 || deleted[0] != "A-0002" {
+		t.Fatalf("two-root deleted = %v, want only A-0002", deleted)
+	}
+}

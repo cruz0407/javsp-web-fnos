@@ -16,6 +16,14 @@ with DIFFERENT poster/backdrop artwork. Both stacks must keep resolving
 fanart/backdrop/cover from the movie folder (local directory first) and must
 never serve the trim library's artwork for that film.
 
+189·P14 adds the library-survival gates: the fixture also seeds the comparable
+``media_index.scan_cache`` verdicts a previous scan wrote (one ``complete``
+decision per film folder), and the gate asserts that a directory ctime/mtime
+change expires that cached signature while the library stays non-empty and
+detail plus the four artwork routes still answer 200 — and that an EMPTY media
+root (the NAS ``/video`` bad-bind shape) never deletes the durable
+``library_films`` rows.
+
 For every film the gate drives four states — cold (first touch), hot (repeat),
 second hit (repeat after hot) and If-None-Match conditional — across seven
 endpoints (detail / preview / fanart/0 / fanart/0?v=1 / backdrop / cover/0 /
@@ -53,6 +61,7 @@ import math
 import os
 import platform
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -82,6 +91,39 @@ REVALIDATE_BUDGET_MS = 20.0
 # (stills / stills_v / backdrop / cover / preview) stay byte-exact.
 THUMBNAIL_ENDPOINTS = ("cover_thumb",)
 COLD_FACTOR = 1.5
+# 189·P14: the endpoints the NAS incident broke when /video was mounted empty
+# (library became empty, so detail and the artwork routes answered 404).
+P14_ARTWORK_ENDPOINTS = (("stills", "/fanart/0"), ("backdrop", "/backdrop"),
+                         ("cover", "/cover/0"), ("preview", "/preview"))
+# The per-file suffixes incremental.Inspector._SIGNATURE_SUFFIXES hashes into a
+# directory signature (video + nfo + image extensions).
+SIGNATURE_SUFFIXES = {
+    ".3gp", ".avi", ".f4v", ".flv", ".iso", ".m2ts", ".m4v", ".mkv", ".mov",
+    ".mp4", ".mpeg", ".rm", ".rmvb", ".ts", ".vob", ".webm", ".wmv", ".strm",
+    ".mpg", ".nfo", ".jpg", ".jpeg", ".png", ".webp",
+}
+
+
+def directory_signature(folder: Path):
+    """The entries list incremental.Inspector.directory_signature builds."""
+    entries = []
+    for directory in (folder, folder / "extrafanart"):
+        if not directory.is_dir():
+            if directory == folder:
+                raise FileNotFoundError(str(directory))
+            continue
+        for child in directory.iterdir():
+            if not child.is_file() or child.suffix.casefold() not in SIGNATURE_SUFFIXES:
+                continue
+            stat = child.stat()
+            entries.append([str(directory), child.name, stat.st_size,
+                            stat.st_mtime_ns, stat.st_ctime_ns])
+    return sorted(entries)
+
+
+def scan_cache_signature(folder: Path) -> str:
+    """media_index.scan_cache signature (version 4, extra fanarts on)."""
+    return json.dumps([4, True, directory_signature(folder)])
 # 304 revalidation (warm cache hit) budget vs Python: the same stat-keyed
 # freshness proof, so parity+50% covers Windows timer jitter.
 REVALIDATE_FACTOR = 1.5
@@ -285,6 +327,30 @@ for entry in catalog:
     entry["trim_backdrop"] = extra["backdrop"] if extra else None
 
 task_store.catalog_discovery_many(records)
+# 189·P14 NAS shape: media_index.db already carries the scan_cache verdicts a
+# previous scan wrote (one complete decision per film folder), so a directory
+# ctime/mtime change expires a real cached signature instead of an empty table.
+from javsp_web import incremental as incremental_module  # noqa: E402
+
+scan_inspector = incremental_module.Inspector()
+for entry in catalog:
+    folder = Path(entry["folder"])
+    video = Path(entry["video"])
+    signature = json.dumps([4, True, scan_inspector.directory_signature(folder)])
+    scope = json.dumps(sorted([media_index.key(video)]))
+    decision = {
+        "path": str(video), "name": video.name, "state": "complete",
+        "label": "已完成", "reason": "NFO 有效且对应影片，所需图片完整，跳过",
+        "metadata_valid": True, "nfo": str(folder / f"{entry['code']}.nfo"),
+        "missing": [], "files": [str(video)],
+        "availability": {"nfo": True, "title": True, "plot": True, "poster": True,
+                         "fanart": True, "stills": True, "preview": True, "subtitles": 0},
+        "gaps": [], "actions": [], "readonly": True, "preview_missing": False,
+        "manual_plot": False,
+    }
+    media_index.scan_cache(scope, signature, decision)
+    entry["scan_scope"] = scope
+    entry["scan_signature"] = signature
 # Deterministic added_at: discovery stamps now_iso(); pin it so both stacks
 # compare byte-identical payloads without a <NOW> normaliser.
 fixed = "2026-12-01T00:00:00+08:00"
@@ -764,6 +830,251 @@ class Gate:
         )
         return not failures
 
+    def overview_count(self, client):
+        """Films the library serves (GET /api/tasks/overview-groups -> all.count)."""
+        response = client.request("GET", "/api/tasks/overview-groups", timeout=120)
+        if response.status != 200:
+            return None, response
+        try:
+            payload = json.loads(response.body or b"{}")
+        except (ValueError, UnicodeDecodeError):
+            payload = {}
+        node = payload.get("all") or {}
+        return int(node.get("count") or 0), response
+
+    def stored_scan_signatures(self, data_dir: Path) -> dict:
+        """scope -> signature rows of media_index.scan_cache in one data dir."""
+        db_path = data_dir / "media_index.db"
+        if not db_path.is_file():
+            return {}
+        connection = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        try:
+            rows = connection.execute("SELECT scope, signature FROM scan_cache").fetchall()
+        except sqlite3.Error:
+            return {}
+        finally:
+            connection.close()
+        return dict(rows)
+
+    def p14_library_gate(self):
+        """189·P14 NAS regression: the library must survive a media-root change.
+
+        NAS shape: media_index.db carries the scan_cache verdicts a previous scan
+        wrote (one complete decision per film folder) while the durable
+        library_films rows are the indexed- discovery records. On the NAS one
+        overview request with /video mounted empty judged every film gone and
+        deleted all 305 durable rows, so the library stayed empty even after
+        the mount was fixed.
+
+        The gate changes two film folders (a file written and removed inside the
+        folder plus an NFO touch -> directory ctime/mtime move), which expires
+        the cached directory signature, and asserts the scan_cache row is stale,
+        the library is still non-empty on both stacks with equal counts, and
+        detail plus the four artwork routes still answer 200.
+        """
+        expected = len(self.catalog)
+        films = self.catalog[:2]
+        if not films:
+            self.report.add("byte", "P14 library survives a media-root change", True,
+                            gating=False, skipped=True,
+                            details={"reason": "empty fixture"})
+            return True
+        before = {}
+        for side, client in (("go", self.h.go_client), ("py", self.h.py_client)):
+            before[side], _ = self.overview_count(client)
+        stale = {}
+        failures = []
+        for side, data_dir in (("go", self.h.go_data), ("py", self.h.py_data)):
+            stored = self.stored_scan_signatures(data_dir)
+            warm_rows = {film["scan_scope"]: film["scan_signature"] for film in films
+                         if film.get("scan_scope")}
+            if not warm_rows:
+                failures.append({"side": side, "diffs": ["fixture has no scan_cache rows"]})
+                continue
+            for scope, signature in warm_rows.items():
+                if stored.get(scope) != signature:
+                    failures.append({"side": side, "scope": scope[:48],
+                                     "diffs": ["seeded scan_cache row missing"]})
+            for film in films:
+                folder = Path(film["folder"])
+                stored_signature = stored.get(film["scan_scope"], "")
+                probe = folder / ".p14-probe"
+                probe.write_text("x", encoding="utf-8")
+                probe.unlink()
+                nfo = folder / f"{film['code']}.nfo"
+                if nfo.is_file():
+                    stamp = time.time() + 2
+                    os.utime(nfo, (stamp, stamp))
+                fresh = scan_cache_signature(folder)
+                stale[film["code"]] = fresh != stored_signature
+                if not stale[film["code"]]:
+                    failures.append({"side": side, "film": film["code"],
+                                     "diffs": ["directory ctime/mtime change did not "
+                                               "expire the cached signature"]})
+        after = {}
+        for side, client in (("go", self.h.go_client), ("py", self.h.py_client)):
+            after[side], _ = self.overview_count(client)
+        if before["go"] != expected or before["py"] != expected:
+            failures.append({"diffs": [f"library before = {before}, want {expected}"],
+                             "expected": expected, "before": before})
+        if after["go"] != before["go"] or after["py"] != before["py"]:
+            failures.append({"diffs": [f"library changed after the media-root move: "
+                                        f"before={before} after={after}"]})
+        if after["go"] in (None, 0) or after["py"] in (None, 0):
+            failures.append({"diffs": [f"library emptied after the media-root move: {after}"]})
+        film = films[0]
+        endpoints = {"detail": f"/api/tasks/{film['id']}"}
+        for label, suffix in P14_ARTWORK_ENDPOINTS:
+            endpoints[label] = f"/api/tasks/{film['id']}{suffix}"
+        for side, client in (("go", self.h.go_client), ("py", self.h.py_client)):
+            for label, path in endpoints.items():
+                response = client.request("GET", path, timeout=120)
+                if response.status != 200:
+                    failures.append({"side": side, "endpoint": label,
+                                     "status": response.status,
+                                     "diffs": [f"{label} answered {response.status} after the "
+                                               f"media-root move"]})
+        passed = not failures
+        self.report.add("byte", "P14 library survives a media-root ctime/mtime change "
+                                "(scan_cache expired, detail + artwork 200)",
+                        passed, gating=True,
+                        details={"films": expected, "touched": [f["code"] for f in films],
+                                 "scan_cache_stale": stale, "before": before, "after": after,
+                                 "failures": failures[:10]})
+        return passed
+
+    def empty_root_library_gate(self):
+        """189·P14: an empty media root (bad /video bind) must not wipe the library.
+
+        NAS incident: /video was bound to the wrong slot source, so every judged
+        path stat'ed ENOENT; one overview request deleted all 305 durable
+        library_films rows and the library stayed empty even after the mount was
+        fixed. The gate starts the Go binary on a copy of the fixture data with
+        its media root pointing at an EMPTY directory and asserts the library is
+        still served and the durable rows are still there.
+        """
+        expected = len(self.catalog)
+        work = self.h.root / "p14-empty-root"
+        empty_root = work / "video"
+        data = work / "data"
+        if work.exists():
+            try:
+                shutil.rmtree(work)
+            except OSError as error:
+                print(f"stale empty-root workspace not removed: {error!r}", file=sys.stderr)
+        empty_root.mkdir(parents=True)
+        shutil.copytree(self.h.root / "fixture" / "data", data)
+        # Rewrite the copied catalog so the films sit under the EMPTY root
+        # (NAS: library_films paths were /video/... while /video was bound to an
+        # empty source). Only the prefix inside the stored JSON text changes, so
+        # it is replaced in its JSON-escaped form (Windows separators are
+        # doubled inside a JSON string).
+        media_prefix = json.dumps(str(self.h.media))[1:-1]
+        empty_prefix = json.dumps(str(empty_root))[1:-1]
+        try:
+            connection = sqlite3.connect(str(data / "tasks.db"))
+            try:
+                rows = connection.execute(
+                    "SELECT id, summary, payload FROM library_films").fetchall()
+                for film_id, summary, payload in rows:
+                    connection.execute(
+                        "UPDATE library_films SET summary=?, payload=? WHERE id=?",
+                        (summary.replace(media_prefix, empty_prefix),
+                         payload.replace(media_prefix, empty_prefix), film_id))
+                connection.commit()
+            finally:
+                connection.close()
+        except sqlite3.Error as error:
+            failures_prefix = [{"diffs": [f"catalog rewrite failed: {error}"]}]
+        else:
+            failures_prefix = []
+        settings_path = data / "fnos_bridge.json"
+        try:
+            settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            settings = {}
+        settings["media_dirs"] = [str(empty_root)]
+        settings_path.write_text(json.dumps(settings, ensure_ascii=False, indent=2),
+                                 encoding="utf-8")
+        port = sc.free_port()
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith(("JAVSP_", "PYTHONPATH"))}
+        env.update({
+            "JAVSP_WEB_DATA_DIR": str(data),
+            "JAVSP_WEB_PORT": str(port),
+            "JAVSP_WEB_HOST": "127.0.0.1",
+            "JAVSP_VENDOR_DIR": str(self.h.repo / "vendor" / "JavSP"),
+            "JAVSP_FNOS_BRIDGE_ENABLED": "0",
+            "JAVSP_FNOS_AUTO_SYNC_AFTER_SCRAPE": "0",
+            "JAVSP_FNOS_RUN_ON_START": "0",
+            "JAVSP_WEB_DOCKER": "0",
+            "JAVSP_FNOS_MEDIA_DIRS": str(empty_root),
+            "PYTHONUTF8": "1",
+        })
+        log = work / "go-server.log"
+        version = (self.h.repo / "VERSION").read_text(encoding="utf-8").strip()
+        process = None
+        failures = list(failures_prefix)
+        served = None
+        try:
+            with log.open("wb") as out:
+                process = subprocess.Popen(
+                    [str(self.h.go_binary), "-data-dir", str(data),
+                     "-web-dir", str(self.h.repo / "javsp_web" / "web"),
+                     "-vendor-dir", str(self.h.repo / "vendor" / "JavSP"),
+                     "-novnc-dir", str(self.h.root / "novnc"),
+                     "-version", version, "-no-scheduler", "-no-task-workers"],
+                    cwd=self.h.repo, env=env, stdout=out, stderr=subprocess.STDOUT)
+            client = sc.Client(port)
+            deadline = time.monotonic() + 60
+            ready = False
+            last = ""
+            while time.monotonic() < deadline and process.poll() is None:
+                try:
+                    response = client.request("GET", "/health")
+                    if response.status == 200:
+                        ready = True
+                        break
+                    last = f"health={response.status} {response.body[:200]!r}"
+                except Exception as error:  # noqa: BLE001 - booting
+                    last = repr(error)
+                time.sleep(0.2)
+            if not ready:
+                failures.append({"diffs": [f"empty-root Go server did not become healthy: {last}"]})
+            else:
+                login = client.login()
+                if login.status != 200:
+                    failures.append({"diffs": [f"empty-root login {login.status}"]})
+                else:
+                    served, _ = self.overview_count(client)
+                    if served != expected:
+                        failures.append({"diffs": [f"empty media root served {served} films, "
+                                                   f"want {expected}"]})
+        finally:
+            if process is not None:
+                process.terminate()
+                with contextlib.suppress(Exception):
+                    process.wait(timeout=15)
+        durable = None
+        try:
+            connection = sqlite3.connect(str(data / "tasks.db"))
+            try:
+                durable = connection.execute("SELECT COUNT(*) FROM library_films").fetchone()[0]
+            finally:
+                connection.close()
+        except sqlite3.Error as error:
+            failures.append({"diffs": [f"tasks.db unreadable: {error}"]})
+        if durable != expected:
+            failures.append({"diffs": [f"empty media root deleted durable rows: "
+                                       f"{durable} of {expected}"]})
+        passed = not failures
+        self.report.add("byte", "P14 empty media root (bad /video mount) keeps the library "
+                                "(overview + durable library_films)",
+                        passed, gating=True,
+                        details={"films": expected, "served": served, "durable": durable,
+                                 "failures": failures[:10]})
+        return passed
+
     def timing_gates(self):
         summary = {}
         for endpoint in ENDPOINTS:
@@ -903,6 +1214,8 @@ def main(argv=None) -> int:
         for film in catalog:
             gate.run_film(film)
         gate.local_first_checks()
+        gate.p14_library_gate()
+        gate.empty_root_library_gate()
         if not args.skip_mixed:
             gate.mixed_concurrency()
         gate_summary = gate.timing_gates()
