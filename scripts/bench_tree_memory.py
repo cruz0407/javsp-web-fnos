@@ -638,6 +638,13 @@ def stack_environment(*, repo: Path, data_dir: Path, port: int, display: str,
         if key.lower() in ('http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'):
             env.pop(key, None)
     env.update({
+        # Python's task runner puts the repository root on the scraper's
+        # PYTHONPATH (javsp imports javsp_web for manual copy/overrides); the
+        # current Go task queue builds vendor/JavSP + vendor only, so without
+        # this inherited entry the Go scrape child fails with
+        # "No module named 'javsp_web'" after a successful crawl (recorded in
+        # the report §10; this item does not change application logic).
+        'PYTHONPATH': str(repo),
         'DISPLAY': display,
         'JAVSP_GOOGLE_BROWSER_VNC': '1',
         # The benchmark runs the stock Ubuntu ChromeDriver; the binary patcher in
@@ -1516,8 +1523,8 @@ def run_benchmark(args) -> tuple[dict, int]:
                 '负载：① 1000 部夹具 scan（已刮削，0 子任务）；② 1 部 FC2 影片 scrape（mock 站点挑战 → 人工验证浏览器会话 → 正常影片页）；③ stills/generate（ffmpeg 抽帧）；④ /preview（ffmpeg 拼图并轮询到 done）。',
                 '两栈浏览器环境一致：有头 Chromium 跑在 Xvfb 上（JAVSP_GOOGLE_BROWSER_VNC=1），JAVSP_BROWSER_UC=0；二进制路径/版本记录在环境段。',
                 ('夹具数据副本额外写入 app 自身会生成的 `crawler-settings.json`'
-                 '（`{"disabled_built_ins": []}`，两栈相同），使 1000 部夹具扫描与 scrape 子任务在 Go 栈也能正常入队执行；'
-                 '详见报告 §10 记录的 Go 任务环境变量 parity 缺陷。'),
+                 '（`{"disabled_built_ins": []}`，两栈相同）并继承 `PYTHONPATH=<repo>`，'
+                 '使 scrape 子进程在 Go 栈也能正常执行；详见报告 §10 记录的 Go 任务环境变量 parity 缺陷。'),
             ],
         },
         'results': results,
