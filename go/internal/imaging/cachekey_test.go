@@ -3,6 +3,8 @@ package imaging
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -75,5 +77,41 @@ func TestDerivativeSpec(t *testing.T) {
 	}
 	if got := DerivativeSpec(false, 0); got != "False" {
 		t.Errorf("spec = %q, want False", got)
+	}
+}
+
+// TestAbsolutePathResolvesSymlinksLikePython guards the Path.resolve()
+// contract Python's artwork._cache_key / image_response revision use: a
+// symlinked media directory keys the derivative under the resolved target, so
+// GO and PY share one cache file.
+func TestAbsolutePathResolvesSymlinksLikePython(t *testing.T) {
+	root := t.TempDir()
+	realDir := filepath.Join(root, "real")
+	if err := os.MkdirAll(realDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(realDir, "poster.jpg")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	linkDir := filepath.Join(root, "link")
+	if err := os.Symlink(realDir, linkDir); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	want := AbsolutePath(file)
+	viasymlink := AbsolutePath(filepath.Join(linkDir, "poster.jpg"))
+	if viasymlink != want {
+		t.Fatalf("symlinked directory resolved to %q, want %q", viasymlink, want)
+	}
+	if CacheKey(filepath.Join(linkDir, "poster.jpg"), 320, "", "v1") != CacheKey(file, 320, "", "v1") {
+		t.Fatal("symlinked path must share the derivative cache key")
+	}
+	// Final-component symlink resolves too.
+	linkFile := filepath.Join(root, "link-poster.jpg")
+	if err := os.Symlink(file, linkFile); err != nil {
+		t.Skipf("file symlinks unavailable: %v", err)
+	}
+	if got := AbsolutePath(linkFile); got != want {
+		t.Fatalf("symlinked file resolved to %q, want %q", got, want)
 	}
 }

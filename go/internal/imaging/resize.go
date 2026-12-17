@@ -60,16 +60,68 @@ func Thumbnail(src image.Image, maxW, maxH int) image.Image {
 // (not composited). Go's draw.Draw with draw.Src would premultiply RGBA input
 // instead, so pixels are copied channel-by-channel.
 func ToRGB(src image.Image) *image.NRGBA {
-	if nrgba, ok := src.(*image.NRGBA); ok {
-		b := nrgba.Bounds()
+	switch img := src.(type) {
+	case *image.NRGBA:
+		b := img.Bounds()
 		dst := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
 		for y := 0; y < b.Dy(); y++ {
-			srow := nrgba.Pix[y*nrgba.Stride : y*nrgba.Stride+b.Dx()*4]
+			off := (b.Min.Y+y-img.Rect.Min.Y)*img.Stride + (b.Min.X-img.Rect.Min.X)*4
+			srow := img.Pix[off : off+b.Dx()*4]
 			drow := dst.Pix[y*dst.Stride : y*dst.Stride+b.Dx()*4]
 			for x := 0; x < b.Dx(); x++ {
 				p := srow[x*4:]
 				q := drow[x*4:]
 				q[0], q[1], q[2], q[3] = p[0], p[1], p[2], 255
+			}
+		}
+		return dst
+	case *image.RGBA:
+		b := img.Bounds()
+		dst := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+		for y := 0; y < b.Dy(); y++ {
+			off := (b.Min.Y+y-img.Rect.Min.Y)*img.Stride + (b.Min.X-img.Rect.Min.X)*4
+			srow := img.Pix[off : off+b.Dx()*4]
+			drow := dst.Pix[y*dst.Stride : y*dst.Stride+b.Dx()*4]
+			for x := 0; x < b.Dx(); x++ {
+				p := srow[x*4:]
+				q := drow[x*4:]
+				a := uint32(p[3])
+				if a == 255 {
+					q[0], q[1], q[2] = p[0], p[1], p[2]
+				} else if a == 0 {
+					q[0], q[1], q[2] = 0, 0, 0
+				} else {
+					q[0] = uint8(((uint32(p[0]) * 0xffff) / a) >> 8)
+					q[1] = uint8(((uint32(p[1]) * 0xffff) / a) >> 8)
+					q[2] = uint8(((uint32(p[2]) * 0xffff) / a) >> 8)
+				}
+				q[3] = 255
+			}
+		}
+		return dst
+	case *image.YCbCr:
+		b := img.Bounds()
+		dst := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+		for y := 0; y < b.Dy(); y++ {
+			drow := dst.Pix[y*dst.Stride : y*dst.Stride+b.Dx()*4]
+			for x := 0; x < b.Dx(); x++ {
+				sx, sy := b.Min.X+x, b.Min.Y+y
+				r, g, bl := color.YCbCrToRGB(img.Y[img.YOffset(sx, sy)], img.Cb[img.COffset(sx, sy)], img.Cr[img.COffset(sx, sy)])
+				p := drow[x*4:]
+				p[0], p[1], p[2], p[3] = r, g, bl, 255
+			}
+		}
+		return dst
+	case *image.Gray:
+		b := img.Bounds()
+		dst := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+		for y := 0; y < b.Dy(); y++ {
+			off := (b.Min.Y+y-img.Rect.Min.Y)*img.Stride + (b.Min.X - img.Rect.Min.X)
+			srow := img.Pix[off : off+b.Dx()]
+			drow := dst.Pix[y*dst.Stride : y*dst.Stride+b.Dx()*4]
+			for x := 0; x < b.Dx(); x++ {
+				p := drow[x*4:]
+				p[0], p[1], p[2], p[3] = srow[x], srow[x], srow[x], 255
 			}
 		}
 		return dst
