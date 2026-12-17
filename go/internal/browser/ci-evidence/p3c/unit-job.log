@@ -1,0 +1,643 @@
+Zero-network unit + race + lease	Set up job	﻿2026-12-17T12:41:50.2234848Z Current runner version: '2.338.2'
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2254906Z ##[group]Runner Image Provisioner
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2255613Z Hosted Compute Agent
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2255989Z Version: 20261111.635
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2256418Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2256920Z Build Date: 2026-11-11T01:49:01Z
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2257344Z Worker ID: {79a84693-e0e8-48b7-acdb-c0fc6521fab0}
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2257875Z Region: southcentralus
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2258246Z Cloud: Azure
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2258618Z ##[endgroup]
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2259443Z ##[group]Operating System
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2259832Z Ubuntu
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2260251Z 26.04.1
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2260588Z LTS
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2260911Z ##[endgroup]
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2261334Z ##[group]Runner Image
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2261716Z Image: ubuntu-26.04
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2262406Z Version: 20261129.15.1
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2263311Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2264442Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2265031Z ##[endgroup]
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2265781Z ##[group]GITHUB_TOKEN Permissions
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2267294Z Contents: read
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2267723Z Metadata: read
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2268079Z ##[endgroup]
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2269470Z Secret source: Actions
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2270185Z Cache mode: write
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2270619Z Prepare workflow directory
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2524108Z Prepare all required actions
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.2579176Z Getting action download info
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.5709843Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:50.6603487Z Download action repository 'actions/setup-go@v5' (SHA:40f1582b2485089dde7abd97c1529aa768e1baff)
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:51.1381528Z Download action repository 'actions/setup-python@v5' (SHA:a26af69be951a213d495a4c3e4e4022e16d87065)
+Zero-network unit + race + lease	Set up job	2026-12-17T12:41:51.3243069Z Complete job name: Zero-network unit + race + lease
+Zero-network unit + race + lease	Run actions/checkout@v4	﻿2026-12-17T12:41:51.3850590Z ##[group]Run actions/checkout@v4
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.3851118Z with:
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.3851410Z   repository: cruz0407/javsp-web-fnos
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.3853858Z   token: ***
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.3854138Z   ssh-strict: true
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.3854421Z   ssh-user: git
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.3854709Z   persist-credentials: true
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.3855025Z   clean: true
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.3855313Z   sparse-checkout-cone-mode: true
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.3855645Z   fetch-depth: 1
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.3855927Z   fetch-tags: false
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.3856225Z   show-progress: true
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.3856530Z   lfs: false
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.3856816Z   submodules: false
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.3857111Z   set-safe-directory: true
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.3857446Z   allow-unsafe-pr-checkout: false
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.3857865Z ##[endgroup]
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.5850203Z Syncing repository: cruz0407/javsp-web-fnos
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.5851631Z ##[group]Getting Git version info
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.5852133Z Working directory is '/home/runner/work/javsp-web-fnos/javsp-web-fnos'
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.5853116Z [command]/usr/bin/git version
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.5869376Z git version 2.56.1
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.5883572Z ##[endgroup]
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.5895334Z Temporarily overriding HOME='/home/runner/work/_temp/bb662933-a79c-4dc5-b284-22b21a0ff334' before making global git config changes
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.5896936Z Adding repository directory to the temporary git global config as a safe directory
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.5899492Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/javsp-web-fnos/javsp-web-fnos
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.5955552Z Deleting the contents of '/home/runner/work/javsp-web-fnos/javsp-web-fnos'
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.5957750Z ##[group]Initializing the repository
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.5961321Z [command]/usr/bin/git init /home/runner/work/javsp-web-fnos/javsp-web-fnos
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6044256Z hint: Using 'master' as the name for the initial branch. This default branch name
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6045382Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6046422Z hint: to use in all of your new repositories, which will suppress this warning,
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6047213Z hint: call:
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6047636Z hint:
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6048193Z hint: 	git config --global init.defaultBranch <name>
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6048841Z hint:
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6049445Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6050418Z hint: 'development'. The just-created branch can be renamed via this command:
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6051186Z hint:
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6051618Z hint: 	git branch -m <name>
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6052137Z hint:
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6052782Z hint: Disable this message with "git config set advice.defaultBranchName false"
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6054187Z Initialized empty Git repository in /home/runner/work/javsp-web-fnos/javsp-web-fnos/.git/
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6062111Z [command]/usr/bin/git remote add origin https://github.com/cruz0407/javsp-web-fnos
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6118961Z ##[endgroup]
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6119852Z ##[group]Disabling automatic garbage collection
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6120570Z [command]/usr/bin/git config --local gc.auto 0
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6159224Z ##[endgroup]
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6160076Z ##[group]Setting up auth
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6165374Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6214045Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6613098Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6643711Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6882397Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.6915805Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.7157888Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.7194887Z ##[endgroup]
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.7195511Z ##[group]Fetching the repository
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:51.7201702Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +8689f2136eba4cd8fdcf30b99dcdd91c74301838:refs/remotes/origin/cruz0407/191-p3c
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:56.7874580Z From https://github.com/cruz0407/javsp-web-fnos
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:56.7875394Z  * [new ref]         8689f2136eba4cd8fdcf30b99dcdd91c74301838 -> origin/cruz0407/191-p3c
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:56.7879765Z ##[endgroup]
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:56.7880236Z ##[group]Determining the checkout info
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:56.7880965Z ##[endgroup]
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:56.7886704Z [command]/usr/bin/git sparse-checkout disable
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:56.7935630Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:56.7964591Z ##[group]Checking out the ref
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:56.7967013Z [command]/usr/bin/git checkout --progress --force -B cruz0407/191-p3c refs/remotes/origin/cruz0407/191-p3c
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:57.3477344Z Switched to a new branch 'cruz0407/191-p3c'
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:57.3479202Z branch 'cruz0407/191-p3c' set up to track 'origin/cruz0407/191-p3c'.
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:57.3512316Z ##[endgroup]
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:57.3582764Z [command]/usr/bin/git log -1 --format=%H
+Zero-network unit + race + lease	Run actions/checkout@v4	2026-12-17T12:41:57.3583653Z 8689f2136eba4cd8fdcf30b99dcdd91c74301838
+Zero-network unit + race + lease	Run actions/setup-go@v5	﻿2026-12-17T12:41:57.3861581Z ##[group]Run actions/setup-go@v5
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:41:57.3861799Z with:
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:41:57.3861928Z   go-version-file: go/go.mod
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:41:57.3862291Z   cache-dependency-path: go/go.sum
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:41:57.3862450Z   check-latest: false
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:41:57.3863955Z   token: ***
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:41:57.3864080Z   cache: true
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:41:57.3864202Z ##[endgroup]
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:41:57.4763513Z Setup go version spec 1.22
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:41:57.4890809Z Attempting to download 1.22...
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:41:57.5000820Z (node:2265) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:41:57.5001385Z (Use `node --trace-deprecation ...` to show where the warning was created)
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:41:58.2517919Z matching 1.22...
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:41:58.2544927Z Acquiring 1.22.12 from https://github.com/actions/go-versions/releases/download/1.22.12-13149489080/go-1.22.12-linux-x64.tar.gz
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:41:58.7890940Z Extracting Go...
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:41:58.7995607Z [command]/usr/bin/tar xz --warning=no-unknown-keyword --overwrite -C /home/runner/work/_temp/6698a7f3-5afd-4ce4-90b4-a0b5035fbf1b -f /home/runner/work/_temp/e59a2233-2a9f-4b15-8304-d995d1323625
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:41:59.6439434Z Successfully extracted go to /home/runner/work/_temp/6698a7f3-5afd-4ce4-90b4-a0b5035fbf1b
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:41:59.6439798Z Adding to the cache ...
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.5461316Z Successfully cached go to /opt/hostedtoolcache/go/1.22.12/x64
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.5462972Z Added go to the path
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.5465044Z Successfully set up Go version 1.22
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.5638077Z [command]/opt/hostedtoolcache/go/1.22.12/x64/bin/go env GOMODCACHE
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.5683279Z [command]/opt/hostedtoolcache/go/1.22.12/x64/bin/go env GOCACHE
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.5726025Z /home/runner/go/pkg/mod
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.5738006Z /home/runner/.cache/go-build
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.7286241Z Cache is not found
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.7306974Z go version go1.22.12 linux/amd64
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.7307168Z 
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.7307458Z ##[group]go env
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8934801Z GO111MODULE=''
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8935123Z GOARCH='amd64'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8935366Z GOBIN=''
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8935588Z GOCACHE='/home/runner/.cache/go-build'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8935874Z GOENV='/home/runner/.config/go/env'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8936113Z GOEXE=''
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8936318Z GOEXPERIMENT=''
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8936516Z GOFLAGS=''
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8936701Z GOHOSTARCH='amd64'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8936898Z GOHOSTOS='linux'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8937084Z GOINSECURE=''
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8937296Z GOMODCACHE='/home/runner/go/pkg/mod'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8937552Z GONOPROXY=''
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8937718Z GONOSUMDB=''
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8937833Z GOOS='linux'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8937963Z GOPATH='/home/runner/go'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8938097Z GOPRIVATE=''
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8938268Z GOPROXY='https://proxy.golang.org,direct'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8938505Z GOROOT='/opt/hostedtoolcache/go/1.22.12/x64'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8938694Z GOSUMDB='sum.golang.org'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8938847Z GOTMPDIR=''
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8938968Z GOTOOLCHAIN='auto'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8939163Z GOTOOLDIR='/opt/hostedtoolcache/go/1.22.12/x64/pkg/tool/linux_amd64'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8939372Z GOVCS=''
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8939491Z GOVERSION='go1.22.12'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8939621Z GCCGO='gccgo'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8939749Z GOAMD64='v1'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8939866Z AR='ar'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8939974Z CC='gcc'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8940088Z CXX='g++'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8940200Z CGO_ENABLED='1'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8940321Z GOMOD='/dev/null'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8940439Z GOWORK=''
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8940563Z CGO_CFLAGS='-O2 -g'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8940689Z CGO_CPPFLAGS=''
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8940811Z CGO_CXXFLAGS='-O2 -g'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8940938Z CGO_FFLAGS='-O2 -g'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8941063Z CGO_LDFLAGS='-O2 -g'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8941200Z PKG_CONFIG='pkg-config'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8941597Z GOGCCFLAGS='-fPIC -m64 -pthread -Wl,--no-gc-sections -fmessage-length=0 -ffile-prefix-map=/tmp/go-build19563403=/tmp/go-build -gno-record-gcc-switches'
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8942157Z 
+Zero-network unit + race + lease	Run actions/setup-go@v5	2026-12-17T12:42:02.8942566Z ##[endgroup]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	﻿2026-12-17T12:42:02.9134163Z ##[group]Run sudo apt-get update
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:02.9134442Z ^[[36;1msudo apt-get update^[[0m
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:02.9134653Z ^[[36;1msudo apt-get install -y --no-install-recommends \^[[0m
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:02.9134868Z ^[[36;1m  libwebp-dev pkg-config^[[0m
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:02.9168410Z shell: /usr/bin/bash -e {0}
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:02.9168584Z ##[endgroup]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:02.9934316Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.0324190Z Hit:2 http://azure.archive.ubuntu.com/ubuntu resolute InRelease
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.0341876Z Get:6 https://packages.microsoft.com/ubuntu/26.04/prod resolute InRelease [3964 B]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.0381512Z Get:3 http://azure.archive.ubuntu.com/ubuntu resolute-updates InRelease [137 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.0391232Z Get:4 http://azure.archive.ubuntu.com/ubuntu resolute-backports InRelease [137 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.0415436Z Get:5 http://azure.archive.ubuntu.com/ubuntu resolute-security InRelease [137 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.0595069Z Get:7 https://packages.microsoft.com/ubuntu/26.04/prod resolute/main amd64 Packages [225 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.0754308Z Get:8 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 Packages [1021 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.0758742Z Get:16 https://packages.microsoft.com/ubuntu/26.04/prod resolute/main armhf Packages [1186 B]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.0793723Z Get:9 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main Translation-en [227 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.0853787Z Get:10 http://azure.archive.ubuntu.com/ubuntu resolute-updates/universe amd64v3 Packages [822 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.0861930Z Get:11 http://azure.archive.ubuntu.com/ubuntu resolute-updates/universe Translation-en [186 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.0862800Z Get:17 https://packages.microsoft.com/ubuntu/26.04/prod resolute/main arm64 Packages [211 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.0863752Z Get:12 http://azure.archive.ubuntu.com/ubuntu resolute-updates/restricted amd64v3 Packages [708 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.0893476Z Get:13 http://azure.archive.ubuntu.com/ubuntu resolute-updates/restricted Translation-en [145 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.0900676Z Get:14 http://azure.archive.ubuntu.com/ubuntu resolute-updates/multiverse amd64v3 Packages [34.5 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.0905226Z Get:15 http://azure.archive.ubuntu.com/ubuntu resolute-updates/multiverse Translation-en [6780 B]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.0910821Z Get:18 http://azure.archive.ubuntu.com/ubuntu resolute-backports/universe amd64v3 Packages [3144 B]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.1014924Z Get:19 http://azure.archive.ubuntu.com/ubuntu resolute-security/main amd64v3 Packages [864 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.1475627Z Get:20 http://azure.archive.ubuntu.com/ubuntu resolute-security/main Translation-en [188 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.1486743Z Get:21 http://azure.archive.ubuntu.com/ubuntu resolute-security/universe amd64v3 Packages [628 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.1511160Z Get:22 http://azure.archive.ubuntu.com/ubuntu resolute-security/universe Translation-en [127 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.1522397Z Get:23 http://azure.archive.ubuntu.com/ubuntu resolute-security/restricted amd64v3 Packages [684 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.1547246Z Get:24 http://azure.archive.ubuntu.com/ubuntu resolute-security/restricted Translation-en [142 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.1555807Z Get:25 http://azure.archive.ubuntu.com/ubuntu resolute-security/multiverse amd64v3 Packages [44.6 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:03.1561170Z Get:26 http://azure.archive.ubuntu.com/ubuntu resolute-security/multiverse Translation-en [8320 B]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:05.6931899Z Fetched 6693 kB in 0s (16.8 MB/s)
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.2108993Z Reading package lists...
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.2390457Z Reading package lists...
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.3896906Z Building dependency tree...
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.3902026Z Reading state information...
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.4154946Z pkg-config is already the newest version (2.5.1-4).
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.4679001Z Solving dependencies...
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.5412458Z The following additional packages will be installed:
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.5414198Z   libsharpyuv-dev libwebpdecoder3
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.5577773Z The following NEW packages will be installed:
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.5579004Z   libsharpyuv-dev libwebp-dev libwebpdecoder3
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.5753993Z 0 upgraded, 3 newly installed, 0 to remove and 239 not upgraded.
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.5754417Z Need to get 574 kB of archives.
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.5754638Z After this operation, 2410 kB of additional disk space will be used.
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.5754888Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.5989092Z Get:2 http://azure.archive.ubuntu.com/ubuntu resolute/main amd64v3 libsharpyuv-dev amd64 1.5.0-0.1build1 [19.5 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.5999081Z Get:3 http://azure.archive.ubuntu.com/ubuntu resolute/main amd64v3 libwebpdecoder3 amd64 1.5.0-0.1build1 [144 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.6015025Z Get:4 http://azure.archive.ubuntu.com/ubuntu resolute/main amd64v3 libwebp-dev amd64 1.5.0-0.1build1 [410 kB]
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.8513478Z Fetched 574 kB in 0s (14.8 MB/s)
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.8678132Z Selecting previously unselected package libsharpyuv-dev:amd64.
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.8897102Z (Reading database ... 
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.8897369Z (Reading database ... 5%
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.8897628Z (Reading database ... 10%
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.8897847Z (Reading database ... 15%
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.8898062Z (Reading database ... 20%
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.8898280Z (Reading database ... 25%
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.8898502Z (Reading database ... 30%
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.8898715Z (Reading database ... 35%
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.8899027Z (Reading database ... 40%
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.8899339Z (Reading database ... 45%
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.8899474Z (Reading database ... 50%
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.9107104Z (Reading database ... 55%
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.9568907Z (Reading database ... 60%
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:06.9808399Z (Reading database ... 65%
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:07.0161341Z (Reading database ... 70%
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:07.0476274Z (Reading database ... 75%
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:07.1890454Z (Reading database ... 80%
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:07.3921873Z (Reading database ... 85%
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:07.5921755Z (Reading database ... 90%
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:07.7450716Z (Reading database ... 95%
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:07.7450986Z (Reading database ... 100%
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:07.7451211Z (Reading database ... 214387 files and directories currently installed.)
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:07.7489696Z Preparing to unpack .../libsharpyuv-dev_1.5.0-0.1build1_amd64v3.deb ...
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:07.7508636Z Unpacking libsharpyuv-dev:amd64 (1.5.0-0.1build1) ...
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:07.7791037Z Selecting previously unselected package libwebpdecoder3:amd64.
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:07.7901332Z Preparing to unpack .../libwebpdecoder3_1.5.0-0.1build1_amd64v3.deb ...
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:07.7916616Z Unpacking libwebpdecoder3:amd64 (1.5.0-0.1build1) ...
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:07.8134655Z Selecting previously unselected package libwebp-dev:amd64.
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:07.8246875Z Preparing to unpack .../libwebp-dev_1.5.0-0.1build1_amd64v3.deb ...
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:07.8253419Z Unpacking libwebp-dev:amd64 (1.5.0-0.1build1) ...
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:07.9067964Z Setting up libwebpdecoder3:amd64 (1.5.0-0.1build1) ...
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:07.9092319Z Setting up libsharpyuv-dev:amd64 (1.5.0-0.1build1) ...
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:07.9109680Z Setting up libwebp-dev:amd64 (1.5.0-0.1build1) ...
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:07.9129600Z Processing triggers for libc-bin (2.43-2ubuntu2.7) ...
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:08.6470746Z 
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:08.6471453Z Running kernel seems to be up-to-date.
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:08.6471944Z 
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:08.6472209Z Restarting services...
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:08.6549050Z 
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:08.6549673Z Service restarts being deferred:
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:08.6551508Z  systemctl restart hosted-compute-agent.service
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:08.6551720Z 
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:08.6552366Z No containers need to be restarted.
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:08.6552530Z 
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:08.6552645Z No user sessions are running outdated binaries.
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:08.6552833Z 
+Zero-network unit + race + lease	Install cgo deps (imaging libwebp; repo convention)	2026-12-17T12:42:08.6553145Z No VM guests are running outdated hypervisor (qemu) binaries on this host.
+Zero-network unit + race + lease	Build (host)	﻿2026-12-17T12:42:09.4827201Z ##[group]Run go build ./...
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:09.4827401Z ^[[36;1mgo build ./...^[[0m
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:09.4855851Z shell: /usr/bin/bash -e {0}
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:09.4856005Z ##[endgroup]
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:09.5310332Z go: downloading golang.org/x/net v0.33.0
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:09.5310905Z go: downloading github.com/go-rod/rod v0.116.2
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:09.7378237Z go: downloading golang.org/x/sys v0.28.0
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:09.7638535Z go: downloading gopkg.in/yaml.v3 v3.0.1
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:09.7941709Z go: downloading github.com/PuerkitoBio/goquery v1.9.2
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:09.8071984Z go: downloading golang.org/x/text v0.21.0
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:09.9025848Z go: downloading modernc.org/sqlite v1.34.5
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:10.2170461Z go: downloading golang.org/x/image v0.15.0
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:10.5154389Z go: downloading github.com/robfig/cron/v3 v3.0.1
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:10.5192330Z go: downloading github.com/ysmood/gson v0.7.3
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:10.5196574Z go: downloading github.com/ysmood/fetchup v0.2.3
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:10.5441168Z go: downloading github.com/ysmood/leakless v0.9.0
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:10.5481310Z go: downloading github.com/ysmood/goob v0.4.0
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:10.5482004Z go: downloading github.com/ysmood/got v0.40.0
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:10.5904021Z go: downloading github.com/andybalholm/cascadia v1.3.2
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:11.6167431Z go: downloading modernc.org/libc v1.55.3
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:12.3216780Z go: downloading modernc.org/mathutil v1.6.0
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:12.3217340Z go: downloading github.com/dustin/go-humanize v1.0.1
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:12.3217811Z go: downloading github.com/google/uuid v1.6.0
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:12.3218052Z go: downloading modernc.org/memory v1.8.0
+Zero-network unit + race + lease	Build (host)	2026-12-17T12:42:12.3611867Z go: downloading github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
+Zero-network unit + race + lease	Vet	﻿2026-12-17T12:42:36.0586783Z ##[group]Run go vet ./...
+Zero-network unit + race + lease	Vet	2026-12-17T12:42:36.0586975Z ^[[36;1mgo vet ./...^[[0m
+Zero-network unit + race + lease	Vet	2026-12-17T12:42:36.0614081Z shell: /usr/bin/bash -e {0}
+Zero-network unit + race + lease	Vet	2026-12-17T12:42:36.0614234Z ##[endgroup]
+Zero-network unit + race + lease	Unit tests (zero external network)	﻿2026-12-17T12:42:42.5362719Z ##[group]Run go test -count=1 ./...
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:42:42.5363301Z ^[[36;1mgo test -count=1 ./...^[[0m
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:42:42.5399990Z shell: /usr/bin/bash -e {0}
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:42:42.5400264Z ##[endgroup]
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:42:50.4578520Z ?   	javsp-go	[no test files]
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:42:51.5469658Z ok  	javsp-go/internal/aichat	1.035s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:42:51.6629541Z ?   	javsp-go/internal/browser/abrun	[no test files]
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:42:51.6630320Z ?   	javsp-go/internal/contracts	[no test files]
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:05.4854097Z ok  	javsp-go/internal/artwork	13.818s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:05.4883797Z ok  	javsp-go/internal/browser	11.729s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:05.4913703Z ok  	javsp-go/internal/contracts/pyjson	0.002s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:05.4925843Z ok  	javsp-go/internal/crawler	0.282s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:05.4926362Z ok  	javsp-go/internal/crawler/sites	0.153s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:05.4926820Z ok  	javsp-go/internal/crawlerconfig	0.162s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:05.4927208Z ok  	javsp-go/internal/crawlkit	1.052s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:05.4927614Z ok  	javsp-go/internal/crawlone	0.014s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:05.4928106Z ok  	javsp-go/internal/discovery	0.149s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:05.4928608Z ok  	javsp-go/internal/downloaders	0.629s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:05.4928979Z ok  	javsp-go/internal/fnos	5.049s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:05.4929361Z ok  	javsp-go/internal/fnosdb	0.731s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:05.4929731Z ok  	javsp-go/internal/httpsrv	2.941s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:05.4930105Z ok  	javsp-go/internal/imagesearch	1.537s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:05.4930497Z ok  	javsp-go/internal/imaging	0.359s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:05.4930863Z ok  	javsp-go/internal/javranking	0.785s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:05.8266547Z ok  	javsp-go/internal/mediaservers	0.077s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:05.9834135Z ok  	javsp-go/internal/pathbrowse	0.082s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:06.9074156Z ok  	javsp-go/internal/presets	0.636s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:06.9112127Z ok  	javsp-go/internal/profile	0.083s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:07.0354171Z ok  	javsp-go/internal/provider	0.077s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:08.1256937Z ok  	javsp-go/internal/sidecar	0.882s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:11.4393288Z ok  	javsp-go/internal/tasks	2.140s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:11.4394023Z ok  	javsp-go/internal/taskscan	0.796s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:11.4394321Z ok  	javsp-go/internal/verif	0.061s
+Zero-network unit + race + lease	Unit tests (zero external network)	2026-12-17T12:43:14.1112828Z ok  	javsp-go/internal/wire	4.048s
+Zero-network unit + race + lease	Linux cross build	﻿2026-12-17T12:43:14.1602320Z ##[group]Run GOOS=linux GOARCH=amd64 go build ./...
+Zero-network unit + race + lease	Linux cross build	2026-12-17T12:43:14.1602580Z ^[[36;1mGOOS=linux GOARCH=amd64 go build ./...^[[0m
+Zero-network unit + race + lease	Linux cross build	2026-12-17T12:43:14.1630262Z shell: /usr/bin/bash -e {0}
+Zero-network unit + race + lease	Linux cross build	2026-12-17T12:43:14.1630427Z ##[endgroup]
+Zero-network unit + race + lease	Race detector (browser package; gcc on runner)	﻿2026-12-17T12:43:15.8204430Z ##[group]Run go test -race -count=1 ./internal/browser/
+Zero-network unit + race + lease	Race detector (browser package; gcc on runner)	2026-12-17T12:43:15.8204879Z ^[[36;1mgo test -race -count=1 ./internal/browser/^[[0m
+Zero-network unit + race + lease	Race detector (browser package; gcc on runner)	2026-12-17T12:43:15.8234471Z shell: /usr/bin/bash -e {0}
+Zero-network unit + race + lease	Race detector (browser package; gcc on runner)	2026-12-17T12:43:15.8234642Z ##[endgroup]
+Zero-network unit + race + lease	Race detector (browser package; gcc on runner)	2026-12-17T12:43:44.1164423Z ok  	javsp-go/internal/browser	13.902s
+Zero-network unit + race + lease	Run actions/setup-python@v5	﻿2026-12-17T12:43:44.2043082Z ##[group]Run actions/setup-python@v5
+Zero-network unit + race + lease	Run actions/setup-python@v5	2026-12-17T12:43:44.2043393Z with:
+Zero-network unit + race + lease	Run actions/setup-python@v5	2026-12-17T12:43:44.2043585Z   python-version: 3.12
+Zero-network unit + race + lease	Run actions/setup-python@v5	2026-12-17T12:43:44.2043800Z   check-latest: false
+Zero-network unit + race + lease	Run actions/setup-python@v5	2026-12-17T12:43:44.2046129Z   token: ***
+Zero-network unit + race + lease	Run actions/setup-python@v5	2026-12-17T12:43:44.2046348Z   update-environment: true
+Zero-network unit + race + lease	Run actions/setup-python@v5	2026-12-17T12:43:44.2046590Z   allow-prereleases: false
+Zero-network unit + race + lease	Run actions/setup-python@v5	2026-12-17T12:43:44.2046816Z   freethreaded: false
+Zero-network unit + race + lease	Run actions/setup-python@v5	2026-12-17T12:43:44.2047019Z ##[endgroup]
+Zero-network unit + race + lease	Run actions/setup-python@v5	2026-12-17T12:43:44.3017243Z ##[group]Installed versions
+Zero-network unit + race + lease	Run actions/setup-python@v5	2026-12-17T12:43:44.3836822Z (node:11709) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+Zero-network unit + race + lease	Run actions/setup-python@v5	2026-12-17T12:43:44.3837354Z (Use `node --trace-deprecation ...` to show where the warning was created)
+Zero-network unit + race + lease	Run actions/setup-python@v5	2026-12-17T12:43:44.3837694Z Successfully set up CPython (3.12.16)
+Zero-network unit + race + lease	Run actions/setup-python@v5	2026-12-17T12:43:44.3838120Z ##[endgroup]
+Zero-network unit + race + lease	Python dependencies	﻿2026-12-17T12:43:44.3983627Z ##[group]Run python -m pip install -r requirements.txt pytest
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:44.3983932Z ^[[36;1mpython -m pip install -r requirements.txt pytest^[[0m
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:44.4109784Z shell: /usr/bin/bash -e {0}
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:44.4110074Z env:
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:44.4110339Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:44.4110769Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:44.4111172Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:44.4111532Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:44.4111896Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:44.4112260Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:44.4112566Z ##[endgroup]
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.1847101Z Collecting pytest
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.2374155Z   Downloading pytest-9.2.0-py3-none-any.whl.metadata (7.9 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.2824528Z Collecting fastapi<1,>=0.143 (from -r requirements.txt (line 1))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.2929393Z   Downloading fastapi-0.168.1-py3-none-any.whl.metadata (27 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.3281304Z Collecting opentelemetry-api<1.46,>=1.44 (from -r requirements.txt (line 3))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.3386576Z   Downloading opentelemetry_api-1.45.3-py3-none-any.whl.metadata (1.4 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.3627687Z Collecting uvicorn<1,>=0.54 (from uvicorn[standard]<1,>=0.54->-r requirements.txt (line 4))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.3731695Z   Downloading uvicorn-0.58.0-py3-none-any.whl.metadata (6.8 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.4070193Z Collecting PyYAML<7,>=6.0.3 (from -r requirements.txt (line 5))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.4169829Z   Downloading pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (2.3 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.4363766Z Collecting pystray<1,>=0.19.5 (from -r requirements.txt (line 6))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.4464793Z   Downloading pystray-0.19.5-py2.py3-none-any.whl.metadata (9.4 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.5531366Z Collecting Pillow<13,>=12.3 (from -r requirements.txt (line 7))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.5636333Z   Downloading pillow-12.3.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl.metadata (9.1 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.5836801Z Collecting python-multipart<1,>=0.0.32 (from -r requirements.txt (line 8))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.5941651Z   Downloading python_multipart-0.0.36-py3-none-any.whl.metadata (6.5 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.6161143Z Collecting cloudscraper<2,>=1.2.71 (from -r requirements.txt (line 9))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.6267502Z   Downloading cloudscraper-1.2.71-py2.py3-none-any.whl.metadata (19 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.6460936Z Collecting colorama<1,>=0.4.6 (from -r requirements.txt (line 10))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.6563828Z   Downloading colorama-0.4.6-py2.py3-none-any.whl.metadata (17 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.6768513Z Collecting pretty-errors<2,>=1.2.25 (from -r requirements.txt (line 11))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.6876403Z   Downloading pretty_errors-1.2.25-py3-none-any.whl.metadata (12 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.7104969Z Collecting requests<3,>=2.34 (from requests[socks]<3,>=2.34->-r requirements.txt (line 12))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.7207445Z   Downloading requests-2.34.2-py3-none-any.whl.metadata (4.8 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.7459989Z Collecting selenium<5,>=4.51 (from -r requirements.txt (line 13))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.7563825Z   Downloading selenium-4.55.0-py3-none-any.whl.metadata (7.5 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.7812053Z Collecting tqdm<5,>=4.70 (from -r requirements.txt (line 14))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.7915708Z   Downloading tqdm-4.70.2-py3-none-any.whl.metadata (57 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.9045566Z Collecting cryptography<51,>=50 (from -r requirements.txt (line 15))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.9151478Z   Downloading cryptography-50.0.2-cp311-abi3-manylinux_2_34_x86_64.whl.metadata (4.4 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.9713682Z Collecting pycryptodome<5,>=4 (from -r requirements.txt (line 16))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:47.9829971Z   Downloading pycryptodome-4.8.0-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (5.4 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:48.1421586Z Collecting lxml<7,>=6.1 (from lxml[html-clean]<7,>=6.1->-r requirements.txt (line 17))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:48.1528559Z   Downloading lxml-6.2.1-cp312-cp312-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl.metadata (4.6 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:48.1725716Z Collecting confz<3,>=2.1 (from -r requirements.txt (line 18))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:48.1838521Z   Downloading confz-2.1.0-py3-none-any.whl.metadata (9.6 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:48.2025994Z Collecting pydantic-extra-types<3,>=2.11 (from -r requirements.txt (line 19))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:48.2132518Z   Downloading pydantic_extra_types-2.11.1-py3-none-any.whl.metadata (4.2 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:48.2341534Z Collecting packaging<27,>=26 (from -r requirements.txt (line 20))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:48.2445754Z   Downloading packaging-26.4-py3-none-any.whl.metadata (3.5 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:48.2820807Z Collecting pendulum<4,>=3.3 (from -r requirements.txt (line 21))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:48.2933321Z   Downloading pendulum-3.3.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (6.8 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:48.3499550Z Collecting slimeface>=2024.9.27 (from -r requirements.txt (line 22))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:48.3635605Z   Downloading slimeface-2024.9.27-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (2.9 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:48.3849784Z Collecting croniter<7,>=6.2 (from -r requirements.txt (line 23))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:48.3957510Z   Downloading croniter-6.2.4-py3-none-any.whl.metadata (23 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:48.4147468Z Collecting tzdata>=2026.5 (from -r requirements.txt (line 24))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:48.4250478Z   Downloading tzdata-2026.6-py2.py3-none-any.whl.metadata (1.4 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:48.4424962Z Collecting undetected-chromedriver<4,>=3.5.5 (from -r requirements.txt (line 25))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:48.4528059Z   Downloading undetected-chromedriver-3.5.5.tar.gz (65 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:48.4680631Z   Installing build dependencies: started
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:49.6964430Z   Installing build dependencies: finished with status 'done'
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:49.6968878Z   Getting requirements to build wheel: started
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.0119895Z   Getting requirements to build wheel: finished with status 'done'
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.0129068Z   Preparing metadata (pyproject.toml): started
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.1484127Z   Preparing metadata (pyproject.toml): finished with status 'done'
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.1849913Z Collecting setuptools<85,>=75 (from -r requirements.txt (line 27))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.1860296Z   Using cached setuptools-84.2.1-py3-none-any.whl.metadata (6.6 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.2118661Z Collecting starlette>=1.6.0 (from fastapi<1,>=0.143->-r requirements.txt (line 1))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.2220612Z   Downloading starlette-1.10.0-py3-none-any.whl.metadata (6.6 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.2429970Z Collecting anyio>=4.1.0 (from fastapi<1,>=0.143->-r requirements.txt (line 1))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.2530657Z   Downloading anyio-4.16.0-py3-none-any.whl.metadata (4.7 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.3188138Z Collecting pydantic>=2.9.0 (from fastapi<1,>=0.143->-r requirements.txt (line 1))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.3293587Z   Downloading pydantic-2.14.4-py3-none-any.whl.metadata (143 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.3730482Z Collecting typing-extensions>=4.13.0 (from fastapi<1,>=0.143->-r requirements.txt (line 1))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.3834420Z   Downloading typing_extensions-4.16.0-py3-none-any.whl.metadata (3.3 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.4010448Z Collecting typing-inspection>=0.4.2 (from fastapi<1,>=0.143->-r requirements.txt (line 1))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.4122695Z   Downloading typing_inspection-0.4.5-py3-none-any.whl.metadata (2.6 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.4291433Z Collecting annotated-doc>=0.0.2 (from fastapi<1,>=0.143->-r requirements.txt (line 1))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.4392967Z   Downloading annotated_doc-0.0.7-py3-none-any.whl.metadata (6.4 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.4605485Z Collecting click>=7.0 (from uvicorn<1,>=0.54->uvicorn[standard]<1,>=0.54->-r requirements.txt (line 4))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.4706975Z   Downloading click-8.5.1-py3-none-any.whl.metadata (2.6 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.4886637Z Collecting h11>=0.8 (from uvicorn<1,>=0.54->uvicorn[standard]<1,>=0.54->-r requirements.txt (line 4))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.4988851Z   Downloading h11-0.16.0-py3-none-any.whl.metadata (8.3 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.5182737Z Collecting six (from pystray<1,>=0.19.5->-r requirements.txt (line 6))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.5283063Z   Downloading six-1.17.0-py2.py3-none-any.whl.metadata (1.7 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.5471802Z Collecting python-xlib>=0.17 (from pystray<1,>=0.19.5->-r requirements.txt (line 6))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.5573041Z   Downloading python_xlib-0.33-py2.py3-none-any.whl.metadata (6.2 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.5813298Z Collecting pyparsing>=2.4.7 (from cloudscraper<2,>=1.2.71->-r requirements.txt (line 9))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.5916529Z   Downloading pyparsing-3.3.4-py3-none-any.whl.metadata (5.8 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.6111672Z Collecting requests-toolbelt>=0.9.1 (from cloudscraper<2,>=1.2.71->-r requirements.txt (line 9))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.6215397Z   Downloading requests_toolbelt-1.0.0-py2.py3-none-any.whl.metadata (14 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.7390947Z Collecting charset_normalizer<4,>=2 (from requests<3,>=2.34->requests[socks]<3,>=2.34->-r requirements.txt (line 12))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.7506490Z   Downloading charset_normalizer-3.5.3-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl.metadata (43 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.7721590Z Collecting idna<4,>=2.5 (from requests<3,>=2.34->requests[socks]<3,>=2.34->-r requirements.txt (line 12))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.7827126Z   Downloading idna-3.22-py3-none-any.whl.metadata (7.2 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.8060587Z Collecting urllib3<3,>=1.26 (from requests<3,>=2.34->requests[socks]<3,>=2.34->-r requirements.txt (line 12))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.8163482Z   Downloading urllib3-2.8.1-py3-none-any.whl.metadata (6.9 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.8377354Z Collecting certifi>=2023.5.7 (from requests<3,>=2.34->requests[socks]<3,>=2.34->-r requirements.txt (line 12))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.8483978Z   Downloading certifi-2026.11.20-py3-none-any.whl.metadata (2.5 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.8690364Z Collecting trio<1.0,>=0.31.0 (from selenium<5,>=4.51->-r requirements.txt (line 13))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.8793069Z   Downloading trio-0.35.0-py3-none-any.whl.metadata (8.5 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.8983381Z Collecting trio-websocket<1.0,>=0.12.2 (from selenium<5,>=4.51->-r requirements.txt (line 13))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.9087822Z   Downloading trio_websocket-0.12.2-py3-none-any.whl.metadata (5.1 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.9308991Z Collecting websocket-client<2.0,>=1.8.0 (from selenium<5,>=4.51->-r requirements.txt (line 13))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:50.9413681Z   Downloading websocket_client-1.9.2-py3-none-any.whl.metadata (8.3 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.0105479Z Collecting cffi>=2.0.0 (from cryptography<51,>=50->-r requirements.txt (line 15))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.0217085Z   Downloading cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (2.5 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.0448793Z Collecting python-dotenv<2.0.0,>=0.19.2 (from confz<3,>=2.1->-r requirements.txt (line 18))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.0554313Z   Downloading python_dotenv-1.2.4-py3-none-any.whl.metadata (29 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.0733362Z Collecting toml<0.11.0,>=0.10.2 (from confz<3,>=2.1->-r requirements.txt (line 18))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.0837040Z   Downloading toml-0.10.2-py2.py3-none-any.whl.metadata (7.1 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.1044914Z Collecting python-dateutil>=2.6 (from pendulum<4,>=3.3->-r requirements.txt (line 21))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.1148705Z   Downloading python_dateutil-4.0.0-py3-none-any.whl.metadata (7.3 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.1972087Z Collecting websockets (from undetected-chromedriver<4,>=3.5.5->-r requirements.txt (line 25))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.2080394Z   Downloading websockets-17.4-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl.metadata (6.3 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.2273332Z Collecting lxml_html_clean (from lxml[html-clean]<7,>=6.1->-r requirements.txt (line 17))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.2375756Z   Downloading lxml_html_clean-0.4.8-py3-none-any.whl.metadata (2.4 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.2545191Z Collecting annotated-types>=0.6.0 (from pydantic>=2.9.0->fastapi<1,>=0.143->-r requirements.txt (line 1))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.2645361Z   Downloading annotated_types-0.8.0-py3-none-any.whl.metadata (15 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.7027247Z Collecting pydantic-core==2.50.5 (from pydantic>=2.9.0->fastapi<1,>=0.143->-r requirements.txt (line 1))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.7135495Z   Downloading pydantic_core-2.50.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (6.6 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.7344750Z Collecting PySocks!=1.5.7,>=1.5.6 (from requests[socks]<3,>=2.34->-r requirements.txt (line 12))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.7448797Z   Downloading PySocks-1.7.1-py3-none-any.whl.metadata (13 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.7654222Z Collecting attrs>=23.2.0 (from trio<1.0,>=0.31.0->selenium<5,>=4.51->-r requirements.txt (line 13))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.7759572Z   Downloading attrs-26.1.0-py3-none-any.whl.metadata (8.8 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.7955192Z Collecting sortedcontainers (from trio<1.0,>=0.31.0->selenium<5,>=4.51->-r requirements.txt (line 13))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.8058462Z   Downloading sortedcontainers-2.4.0-py2.py3-none-any.whl.metadata (10 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.8236462Z Collecting outcome (from trio<1.0,>=0.31.0->selenium<5,>=4.51->-r requirements.txt (line 13))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.8345275Z   Downloading outcome-1.3.0.post0-py2.py3-none-any.whl.metadata (2.6 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.8522772Z Collecting sniffio>=1.3.0 (from trio<1.0,>=0.31.0->selenium<5,>=4.51->-r requirements.txt (line 13))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.8626442Z   Downloading sniffio-1.3.1-py3-none-any.whl.metadata (3.9 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.8831615Z Collecting wsproto>=0.14 (from trio-websocket<1.0,>=0.12.2->selenium<5,>=4.51->-r requirements.txt (line 13))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.8952689Z   Downloading wsproto-1.3.2-py3-none-any.whl.metadata (5.2 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.9290748Z Collecting httptools>=0.8.0 (from uvicorn[standard]<1,>=0.54->-r requirements.txt (line 4))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.9395655Z   Downloading httptools-0.9.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl.metadata (3.5 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.9782161Z Collecting uvloop>=0.15.1 (from uvicorn[standard]<1,>=0.54->-r requirements.txt (line 4))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:51.9895675Z   Downloading uvloop-0.24.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (4.9 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.0530173Z Collecting watchfiles>=0.20 (from uvicorn[standard]<1,>=0.54->-r requirements.txt (line 4))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.0687908Z   Downloading watchfiles-1.3.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (4.9 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.1086106Z Collecting iniconfig>=2 (from pytest)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.1213636Z   Downloading iniconfig-2.3.1-py3-none-any.whl.metadata (2.8 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.1464590Z Collecting pluggy<2,>=1.6 (from pytest)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.1571341Z   Downloading pluggy-1.7.0-py3-none-any.whl.metadata (5.0 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.1808017Z Collecting pygments>=2.15 (from pytest)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.1915316Z   Downloading pygments-2.21.0-py3-none-any.whl.metadata (2.5 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.2156885Z Collecting pycparser (from cffi>=2.0.0->cryptography<51,>=50->-r requirements.txt (line 15))
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.2265388Z   Downloading pycparser-3.12-py3-none-any.whl.metadata (9.7 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.2537604Z Downloading fastapi-0.168.1-py3-none-any.whl (164 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.2698230Z Downloading opentelemetry_api-1.45.3-py3-none-any.whl (60 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.2824459Z Downloading uvicorn-0.58.0-py3-none-any.whl (89 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.2948145Z Downloading pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (848 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.3130476Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 848.8/848.8 kB 42.4 MB/s  0:00:00
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.3237805Z Downloading pystray-0.19.5-py2.py3-none-any.whl (49 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.3361352Z Downloading pillow-12.3.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (6.9 MB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.3923784Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 6.9/6.9 MB 123.3 MB/s  0:00:00
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.4029445Z Downloading python_multipart-0.0.36-py3-none-any.whl (33 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.4146671Z Downloading cloudscraper-1.2.71-py2.py3-none-any.whl (99 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.4264283Z Downloading colorama-0.4.6-py2.py3-none-any.whl (25 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.4381176Z Downloading pretty_errors-1.2.25-py3-none-any.whl (17 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.4532046Z Downloading requests-2.34.2-py3-none-any.whl (73 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.4664018Z Downloading selenium-4.55.0-py3-none-any.whl (12.3 MB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.5555161Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 12.3/12.3 MB 138.3 MB/s  0:00:00
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.5660078Z Downloading tqdm-4.70.2-py3-none-any.whl (80 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.5787047Z Downloading cryptography-50.0.2-cp311-abi3-manylinux_2_34_x86_64.whl (4.8 MB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.6127109Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4.8/4.8 MB 138.9 MB/s  0:00:00
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.6230837Z Downloading pycryptodome-4.8.0-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (3.6 MB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.6438877Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3.6/3.6 MB 176.1 MB/s  0:00:00
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.6544949Z Downloading lxml-6.2.1-cp312-cp312-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl (5.3 MB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.6839594Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 5.3/5.3 MB 181.6 MB/s  0:00:00
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.6958974Z Downloading confz-2.1.0-py3-none-any.whl (16 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.7084263Z Downloading pydantic_extra_types-2.11.1-py3-none-any.whl (79 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.7207536Z Downloading packaging-26.4-py3-none-any.whl (140 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.7330013Z Downloading pendulum-3.3.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (341 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.7459160Z Downloading croniter-6.2.4-py3-none-any.whl (46 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.7482743Z Using cached setuptools-84.2.1-py3-none-any.whl (876 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.7588173Z Downloading charset_normalizer-3.5.3-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (257 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.7711837Z Downloading idna-3.22-py3-none-any.whl (70 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.7829334Z Downloading pydantic-2.14.4-py3-none-any.whl (494 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.7956027Z Downloading pydantic_core-2.50.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (2.3 MB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.8129192Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2.3/2.3 MB 129.6 MB/s  0:00:00
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.8242383Z Downloading python_dotenv-1.2.4-py3-none-any.whl (23 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.8363155Z Downloading toml-0.10.2-py2.py3-none-any.whl (16 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.8483996Z Downloading trio-0.35.0-py3-none-any.whl (513 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.8611481Z Downloading trio_websocket-0.12.2-py3-none-any.whl (21 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.8726441Z Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.8845398Z Downloading urllib3-2.8.1-py3-none-any.whl (137 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.8962234Z Downloading PySocks-1.7.1-py3-none-any.whl (16 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.9076926Z Downloading websocket_client-1.9.2-py3-none-any.whl (95 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.9197541Z Downloading pytest-9.2.0-py3-none-any.whl (411 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.9330975Z Downloading pluggy-1.7.0-py3-none-any.whl (27 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.9472286Z Downloading slimeface-2024.9.27-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (475 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.9616537Z Downloading tzdata-2026.6-py2.py3-none-any.whl (348 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.9741312Z Downloading annotated_doc-0.0.7-py3-none-any.whl (5.3 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.9861170Z Downloading annotated_types-0.8.0-py3-none-any.whl (13 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:52.9979087Z Downloading anyio-4.16.0-py3-none-any.whl (134 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.0096631Z Downloading attrs-26.1.0-py3-none-any.whl (67 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.0213543Z Downloading certifi-2026.11.20-py3-none-any.whl (127 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.0333555Z Downloading cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (221 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.0454825Z Downloading click-8.5.1-py3-none-any.whl (126 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.0575495Z Downloading h11-0.16.0-py3-none-any.whl (37 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.0690294Z Downloading httptools-0.9.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (552 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.0732595Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 552.8/552.8 kB 117.0 MB/s  0:00:00
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.0833424Z Downloading iniconfig-2.3.1-py3-none-any.whl (7.6 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.0947545Z Downloading outcome-1.3.0.post0-py2.py3-none-any.whl (10 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.1061080Z Downloading pygments-2.21.0-py3-none-any.whl (1.3 MB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.1115640Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.3/1.3 MB 251.9 MB/s  0:00:00
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.1216553Z Downloading pyparsing-3.3.4-py3-none-any.whl (124 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.1348398Z Downloading python_dateutil-4.0.0-py3-none-any.whl (92 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.1498537Z Downloading python_xlib-0.33-py2.py3-none-any.whl (182 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.1617468Z Downloading requests_toolbelt-1.0.0-py2.py3-none-any.whl (54 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.1734068Z Downloading six-1.17.0-py2.py3-none-any.whl (11 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.1851532Z Downloading sniffio-1.3.1-py3-none-any.whl (10 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.1964304Z Downloading starlette-1.10.0-py3-none-any.whl (80 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.2083562Z Downloading typing_inspection-0.4.5-py3-none-any.whl (14 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.2200346Z Downloading uvloop-0.24.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (4.5 MB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.2489798Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4.5/4.5 MB 157.0 MB/s  0:00:00
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.2594869Z Downloading watchfiles-1.3.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (458 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.2720314Z Downloading websockets-17.4-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (226 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.2847044Z Downloading wsproto-1.3.2-py3-none-any.whl (24 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.2965150Z Downloading lxml_html_clean-0.4.8-py3-none-any.whl (20 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.3081633Z Downloading pycparser-3.12-py3-none-any.whl (62 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.3199680Z Downloading sortedcontainers-2.4.0-py2.py3-none-any.whl (29 kB)
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.4356385Z Building wheels for collected packages: undetected-chromedriver
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.4363210Z   Building wheel for undetected-chromedriver (pyproject.toml): started
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.6227839Z   Building wheel for undetected-chromedriver (pyproject.toml): finished with status 'done'
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.6232426Z   Created wheel for undetected-chromedriver: filename=undetected_chromedriver-3.5.5-py3-none-any.whl size=47130 sha256=091af36a48c47dce538eebe488bccb7167df374fbef745194ae2fd053d2888f1
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.6233371Z   Stored in directory: /home/runner/.cache/pip/wheels/c4/f1/aa/9de6cf276210554d91e9c0526864563e850a428c5e76da4914
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.6261721Z Successfully built undetected-chromedriver
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:53.6941135Z Installing collected packages: sortedcontainers, slimeface, websockets, websocket-client, uvloop, urllib3, tzdata, typing-extensions, tqdm, toml, sniffio, six, setuptools, PyYAML, python-multipart, python-dotenv, PySocks, pyparsing, pygments, pycryptodome, pycparser, pluggy, Pillow, packaging, lxml, iniconfig, idna, httptools, h11, colorama, click, charset_normalizer, certifi, attrs, annotated-types, annotated-doc, wsproto, uvicorn, typing-inspection, requests, python-xlib, python-dateutil, pytest, pydantic-core, pretty-errors, outcome, opentelemetry-api, lxml_html_clean, cffi, anyio, watchfiles, trio, starlette, requests-toolbelt, pystray, pydantic, pendulum, cryptography, croniter, trio-websocket, pydantic-extra-types, fastapi, confz, cloudscraper, selenium, undetected-chromedriver
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:58.6328300Z 
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:58.6358531Z Successfully installed Pillow-12.3.0 PySocks-1.7.1 PyYAML-6.0.5 annotated-doc-0.0.7 annotated-types-0.8.0 anyio-4.16.0 attrs-26.1.0 certifi-2026.11.20 cffi-2.1.1 charset_normalizer-3.5.3 click-8.5.1 cloudscraper-1.2.71 colorama-0.4.6 confz-2.1.0 croniter-6.2.4 cryptography-50.0.2 fastapi-0.168.1 h11-0.16.0 httptools-0.9.0 idna-3.22 iniconfig-2.3.1 lxml-6.2.1 lxml_html_clean-0.4.8 opentelemetry-api-1.45.3 outcome-1.3.0.post0 packaging-26.4 pendulum-3.3.0 pluggy-1.7.0 pretty-errors-1.2.25 pycparser-3.12 pycryptodome-4.8.0 pydantic-2.14.4 pydantic-core-2.50.5 pydantic-extra-types-2.11.1 pygments-2.21.0 pyparsing-3.3.4 pystray-0.19.5 pytest-9.2.0 python-dateutil-4.0.0 python-dotenv-1.2.4 python-multipart-0.0.36 python-xlib-0.33 requests-2.34.2 requests-toolbelt-1.0.0 selenium-4.55.0 setuptools-84.2.1 six-1.17.0 slimeface-2024.9.27 sniffio-1.3.1 sortedcontainers-2.4.0 starlette-1.10.0 toml-0.10.2 tqdm-4.70.2 trio-0.35.0 trio-websocket-0.12.2 typing-extensions-4.16.0 typing-inspection-0.4.5 tzdata-2026.6 undetected-chromedriver-3.5.5 urllib3-2.8.1 uvicorn-0.58.0 uvloop-0.24.0 watchfiles-1.3.0 websocket-client-1.9.2 websockets-17.4 wsproto-1.3.2
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:58.6365538Z 
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:58.6365729Z [notice] A new release of pip is available: 26.3 -> 26.3.1
+Zero-network unit + race + lease	Python dependencies	2026-12-17T12:43:58.6366086Z [notice] To update, run: pip install --upgrade pip
+Zero-network unit + race + lease	Supervisor lease / desktop / reaping tests	﻿2026-12-17T12:43:58.8560508Z ##[group]Run python -m pytest tests/test_desktop_lease.py tests/test_idle_desktop.py tests/test_browser_reaping.py -q
+Zero-network unit + race + lease	Supervisor lease / desktop / reaping tests	2026-12-17T12:43:58.8561025Z ^[[36;1mpython -m pytest tests/test_desktop_lease.py tests/test_idle_desktop.py tests/test_browser_reaping.py -q^[[0m
+Zero-network unit + race + lease	Supervisor lease / desktop / reaping tests	2026-12-17T12:43:58.8590061Z shell: /usr/bin/bash -e {0}
+Zero-network unit + race + lease	Supervisor lease / desktop / reaping tests	2026-12-17T12:43:58.8590232Z env:
+Zero-network unit + race + lease	Supervisor lease / desktop / reaping tests	2026-12-17T12:43:58.8590399Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+Zero-network unit + race + lease	Supervisor lease / desktop / reaping tests	2026-12-17T12:43:58.8590660Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+Zero-network unit + race + lease	Supervisor lease / desktop / reaping tests	2026-12-17T12:43:58.8590917Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Zero-network unit + race + lease	Supervisor lease / desktop / reaping tests	2026-12-17T12:43:58.8591150Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Zero-network unit + race + lease	Supervisor lease / desktop / reaping tests	2026-12-17T12:43:58.8591377Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Zero-network unit + race + lease	Supervisor lease / desktop / reaping tests	2026-12-17T12:43:58.8591609Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+Zero-network unit + race + lease	Supervisor lease / desktop / reaping tests	2026-12-17T12:43:58.8591807Z ##[endgroup]
+Zero-network unit + race + lease	Supervisor lease / desktop / reaping tests	2026-12-17T12:44:07.2039731Z .............................................. [100%]
+Zero-network unit + race + lease	Supervisor lease / desktop / reaping tests	2026-12-17T12:44:07.2040251Z 46 passed, 28 subtests passed in 7.33s
+Zero-network unit + race + lease	Post Run actions/setup-python@v5	﻿2026-12-17T12:44:07.3171709Z Post job cleanup.
+Zero-network unit + race + lease	Post Run actions/setup-python@v5	2026-12-17T12:44:07.4013019Z (node:11951) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+Zero-network unit + race + lease	Post Run actions/setup-python@v5	2026-12-17T12:44:07.4013559Z (Use `node --trace-deprecation ...` to show where the warning was created)
+Zero-network unit + race + lease	Post Run actions/setup-go@v5	﻿2026-12-17T12:44:07.4125061Z Post job cleanup.
+Zero-network unit + race + lease	Post Run actions/setup-go@v5	2026-12-17T12:44:07.5001260Z (node:11959) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+Zero-network unit + race + lease	Post Run actions/setup-go@v5	2026-12-17T12:44:07.5001743Z (Use `node --trace-deprecation ...` to show where the warning was created)
+Zero-network unit + race + lease	Post Run actions/setup-go@v5	2026-12-17T12:44:07.5062794Z [command]/opt/hostedtoolcache/go/1.22.12/x64/bin/go env GOMODCACHE
+Zero-network unit + race + lease	Post Run actions/setup-go@v5	2026-12-17T12:44:07.5102206Z [command]/opt/hostedtoolcache/go/1.22.12/x64/bin/go env GOCACHE
+Zero-network unit + race + lease	Post Run actions/setup-go@v5	2026-12-17T12:44:07.5174036Z /home/runner/go/pkg/mod
+Zero-network unit + race + lease	Post Run actions/setup-go@v5	2026-12-17T12:44:07.5174767Z /home/runner/.cache/go-build
+Zero-network unit + race + lease	Post Run actions/setup-go@v5	2026-12-17T12:44:07.5405267Z [command]/usr/bin/tar --posix -cf cache.tzst --exclude cache.tzst -P -C /home/runner/work/javsp-web-fnos/javsp-web-fnos --files-from manifest.txt --use-compress-program zstdmt
+Zero-network unit + race + lease	Post Run actions/setup-go@v5	2026-12-17T12:44:08.8797862Z (node:11959) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+Zero-network unit + race + lease	Post Run actions/setup-go@v5	2026-12-17T12:44:09.8719580Z Sent 0 of 245512986 (0.0%), 0.0 MBs/sec
+Zero-network unit + race + lease	Post Run actions/setup-go@v5	2026-12-17T12:44:10.5355682Z Sent 245512986 of 245512986 (100.0%), 140.7 MBs/sec
+Zero-network unit + race + lease	Post Run actions/setup-go@v5	2026-12-17T12:44:10.7596570Z Cache saved with the key: setup-go-Linux-x64-ubuntu26-go-1.22.12-238b91451285c3a1517f1772bc5b34eca3d46e1c9f7bb38dae25528da9adb55e
+Zero-network unit + race + lease	Post Run actions/checkout@v4	﻿2026-12-17T12:44:10.7793901Z Post job cleanup.
+Zero-network unit + race + lease	Post Run actions/checkout@v4	2026-12-17T12:44:10.8376614Z [command]/usr/bin/git version
+Zero-network unit + race + lease	Post Run actions/checkout@v4	2026-12-17T12:44:10.8413969Z git version 2.56.1
+Zero-network unit + race + lease	Post Run actions/checkout@v4	2026-12-17T12:44:10.8439574Z Temporarily overriding HOME='/home/runner/work/_temp/b4764a9d-69a8-45fa-a5cf-72f2394529d2' before making global git config changes
+Zero-network unit + race + lease	Post Run actions/checkout@v4	2026-12-17T12:44:10.8440357Z Adding repository directory to the temporary git global config as a safe directory
+Zero-network unit + race + lease	Post Run actions/checkout@v4	2026-12-17T12:44:10.8443023Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/javsp-web-fnos/javsp-web-fnos
+Zero-network unit + race + lease	Post Run actions/checkout@v4	2026-12-17T12:44:10.8483218Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+Zero-network unit + race + lease	Post Run actions/checkout@v4	2026-12-17T12:44:10.8517764Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+Zero-network unit + race + lease	Post Run actions/checkout@v4	2026-12-17T12:44:10.8843351Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+Zero-network unit + race + lease	Post Run actions/checkout@v4	2026-12-17T12:44:10.8869520Z http.https://github.com/.extraheader
+Zero-network unit + race + lease	Post Run actions/checkout@v4	2026-12-17T12:44:10.8878565Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+Zero-network unit + race + lease	Post Run actions/checkout@v4	2026-12-17T12:44:10.8911459Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+Zero-network unit + race + lease	Post Run actions/checkout@v4	2026-12-17T12:44:10.9178611Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+Zero-network unit + race + lease	Post Run actions/checkout@v4	2026-12-17T12:44:10.9208470Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+Zero-network unit + race + lease	Complete job	﻿2026-12-17T12:44:10.9573443Z Cleaning up orphan processes
+Zero-network unit + race + lease	Complete job	2026-12-17T12:44:10.9844389Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-go@v5, actions/setup-python@v5. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
