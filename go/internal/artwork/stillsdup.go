@@ -1,7 +1,6 @@
 package artwork
 
 import (
-	"crypto/sha256"
 	"math"
 	"os"
 
@@ -29,35 +28,22 @@ var dmmReference = []byte{
 	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
 }
 
-// isPlaceholder mirrors artwork_validation.is_placeholder/_known_placeholder.
+// isPlaceholder mirrors artwork_validation.is_placeholder: the stat-keyed
+// 2048-entry LRU over validate_image's placeholder verdict. A missing or
+// unreadable file answers false (Python's OSError boundary).
 func isPlaceholder(path string) bool {
-	img, err := imaging.DecodeFile(path)
-	if err != nil {
+	key, ok := stillKey(path)
+	return placeholderForKey(key, ok)
+}
+
+// placeholderForKey answers is_placeholder for a key the caller already
+// resolved (the gallery scan stats each file once). ok=false is the OSError
+// boundary: not a placeholder.
+func placeholderForKey(key stillStatKey, ok bool) bool {
+	if !ok {
 		return false
 	}
-	bounds := img.Bounds()
-	w, h := bounds.Dx(), bounds.Dy()
-	if w <= 0 || h <= 0 {
-		return false
-	}
-	ratio := float64(w) / float64(h)
-	if math.Abs(ratio-90.0/122.0) > 0.015 {
-		return false
-	}
-	sample := imaging.Resize(img, 16, 16)
-	gray := imaging.GrayPixels(sample)
-	if len(gray) != len(dmmReference) {
-		return false
-	}
-	var total int
-	for i := range gray {
-		diff := int(gray[i]) - int(dmmReference[i])
-		if diff < 0 {
-			diff = -diff
-		}
-		total += diff
-	}
-	return float64(total)/float64(len(gray)) <= 2.5
+	return cachedPlaceholder(key)
 }
 
 // validImage mirrors artwork_validation.validate_image (without the
@@ -95,48 +81,46 @@ func newStillDuplicates() *stillDuplicates {
 	return &stillDuplicates{digests: map[[32]byte]bool{}}
 }
 
-// Add returns true when the file is distinct within this gallery.
+// Add returns true when the file is distinct within this gallery. The
+// per-file signature (sha256 + oriented aspect + 32x32 thumbnail) comes from
+// the stat-keyed 512-entry LRU (_still_signature); the gallery-local digest
+// set and ordered sample comparison stay per-call, exactly like Python's
+// StillDuplicates instance.
 func (d *stillDuplicates) Add(path string) (bool, error) {
-	content, err := os.ReadFile(path)
+	key, ok := stillKey(path)
+	return d.addKey(key, ok)
+}
+
+// addKey is Add for a key the caller already resolved (one stat per gallery
+// file per request). ok=false mirrors the OSError path.
+func (d *stillDuplicates) addKey(key stillStatKey, ok bool) (bool, error) {
+	if !ok {
+		return false, os.ErrNotExist
+	}
+	sig, err := cachedSignature(key)
 	if err != nil {
 		return false, err
 	}
-	digest := sha256.Sum256(content)
-	if d.digests[digest] {
+	if d.digests[sig.digest] {
 		return false, nil
 	}
-	d.digests[digest] = true
-	img, err := imaging.DecodeFile(path)
-	if err != nil {
+	d.digests[sig.digest] = true
+	if !sig.hasThumb {
 		return true, nil
 	}
-	bounds := img.Bounds()
-	w, h := bounds.Dx(), bounds.Dy()
-	if w <= 0 || h <= 0 || w*h > 64_000_000 {
-		return true, nil
-	}
-	oriented := imaging.AutoOrient(img, content)
-	ob := oriented.Bounds()
-	outW, outH := ob.Dx(), ob.Dy()
-	if outW <= 0 || outH <= 0 {
-		return true, nil
-	}
-	aspect := float64(outW) / float64(outH)
-	thumb := imaging.Resize(imaging.ToRGB(oriented), 32, 32)
-	pixels := imaging.RGBPixels(thumb)
 	for _, sample := range d.samples {
-		if math.Abs(sample.ratio-aspect) > 0.01*math.Max(sample.ratio, aspect) {
+		if math.Abs(sample.ratio-sig.aspect) > 0.01*math.Max(sample.ratio, sig.aspect) {
 			continue
 		}
-		if len(sample.thumb) != len(pixels) {
+		if len(sample.thumb) != len(sig.thumb) {
 			continue
 		}
 		var sumSq [3]float64
 		maxDiff := 0
-		count := len(pixels) / 3
-		for i := 0; i+2 < len(pixels); i += 3 {
+		count := len(sig.thumb) / 3
+		for i := 0; i+2 < len(sig.thumb); i += 3 {
 			for c := 0; c < 3; c++ {
-				delta := int(pixels[i+c]) - int(sample.thumb[i+c])
+				delta := int(sig.thumb[i+c]) - int(sample.thumb[i+c])
 				if delta < 0 {
 					delta = -delta
 				}
@@ -159,6 +143,6 @@ func (d *stillDuplicates) Add(path string) (bool, error) {
 			return false, nil
 		}
 	}
-	d.samples = append(d.samples, stillSample{ratio: aspect, thumb: append([]uint8(nil), pixels...)})
+	d.samples = append(d.samples, stillSample{ratio: sig.aspect, thumb: append([]uint8(nil), sig.thumb...)})
 	return true, nil
 }

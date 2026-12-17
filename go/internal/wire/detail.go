@@ -486,16 +486,9 @@ func (q *taskQuery) taskDetailTail(ctx context.Context, item *httpsrv.OrderedMap
 	} else {
 		paths = artwork.FanartPaths(rawStringValue(plain["input_directory"]), output, true)
 	}
-	bad := make([]string, 0)
-	good := make([]string, 0)
-	for _, path := range paths {
-		if artwork.IsPlaceholder(path) {
-			bad = append(bad, path)
-			continue
-		}
-		good = append(good, path)
-	}
-	fanartCount := len(artwork.UniqueStills(good))
+	// Placeholder split + dedup count: one stat per still, caches warmed in
+	// parallel (cold detail) and answered from the LRUs (hot detail / 304).
+	bad, _, fanartCount := artwork.ClassifyStills(paths)
 	item.Set("fanart_count", fanartCount)
 	plain["fanart_count"] = fanartCount
 	_ = q.store().UpdateFanartCount(ctx, item.String("id"), fanartCount)

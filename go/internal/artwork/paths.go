@@ -184,11 +184,9 @@ func coverPaths(inputPath string, output map[string]any) []string {
 		recursive = false
 	}
 	stem := ""
-	if fileExists(target) {
-		stem = strings.ToLower(stemOnly(filepath.Base(target)))
-	}
 	var ownFolder string
-	if fileExists(target) {
+	if info, err := os.Stat(target); err == nil && !info.IsDir() {
+		stem = strings.ToLower(stemOnly(filepath.Base(target)))
 		if abs, err := filepath.Abs(filepath.Dir(target)); err == nil {
 			ownFolder = abs
 		}
@@ -210,6 +208,8 @@ func coverPaths(inputPath string, output map[string]any) []string {
 		rank    int
 		mtime   int64
 		nameLow string
+		key     stillStatKey
+		ok      bool
 	}
 	found := map[string]foundEntry{}
 	add := func(item string, info os.FileInfo) {
@@ -255,7 +255,8 @@ func coverPaths(inputPath string, output map[string]any) []string {
 				return
 			}
 		}
-		found[item] = foundEntry{path: item, rank: rank, mtime: info.ModTime().UnixNano(), nameLow: strings.ToLower(base)}
+		key, ok := statKeyOf(item, info)
+		found[item] = foundEntry{path: item, rank: rank, mtime: info.ModTime().UnixNano(), nameLow: strings.ToLower(base), key: key, ok: ok}
 	}
 	if scanRoot != "" && isDir(scanRoot) {
 		walk := func(path string, d fs.DirEntry, err error) error {
@@ -290,9 +291,9 @@ func coverPaths(inputPath string, output map[string]any) []string {
 			}
 		}
 	}
-	if posterValue != "" && fileExists(posterValue) {
-		if info, err := os.Stat(posterValue); err == nil {
-			if _, ok := found[posterValue]; !ok {
+	if posterValue != "" {
+		if info, err := os.Stat(posterValue); err == nil && !info.IsDir() {
+			if _, seen := found[posterValue]; !seen {
 				stemLower := strings.ToLower(stemOnly(filepath.Base(posterValue)))
 				rank := -1
 				switch stemLower {
@@ -301,31 +302,46 @@ func coverPaths(inputPath string, output map[string]any) []string {
 				case "cover":
 					rank = 1
 				}
-				found[posterValue] = foundEntry{path: posterValue, rank: rank, mtime: info.ModTime().UnixNano(), nameLow: strings.ToLower(filepath.Base(posterValue))}
+				key, ok := statKeyOf(posterValue, info)
+				found[posterValue] = foundEntry{path: posterValue, rank: rank, mtime: info.ModTime().UnixNano(), nameLow: strings.ToLower(filepath.Base(posterValue)), key: key, ok: ok}
 			}
 		}
 	}
-	list := make([]foundEntry, 0, len(found))
-	for _, entry := range found {
-		list = append(list, entry)
+	// Cover order memoized under the candidate stat vector: a warm cover
+	// revalidation (304) skips the scan's ranking/sorting.
+	candidates := make([]galleryCandidate, 0, len(found))
+	for path, entry := range found {
+		candidates = append(candidates, galleryCandidate{path: path, key: entry.key, ok: entry.ok})
 	}
-	sort.SliceStable(list, func(i, j int) bool {
-		if list[i].rank != list[j].rank {
-			return list[i].rank < list[j].rank
+	sort.Slice(candidates, func(i, j int) bool { return candidates[i].path < candidates[j].path })
+	return orderedGalleryPaths("cover", candidates, func() []string {
+		list := make([]foundEntry, 0, len(found))
+		for _, entry := range found {
+			list = append(list, entry)
 		}
-		if list[i].mtime != list[j].mtime {
-			return list[i].mtime > list[j].mtime
+		sort.SliceStable(list, func(i, j int) bool {
+			if list[i].rank != list[j].rank {
+				return list[i].rank < list[j].rank
+			}
+			if list[i].mtime != list[j].mtime {
+				return list[i].mtime > list[j].mtime
+			}
+			if list[i].nameLow != list[j].nameLow {
+				return list[i].nameLow < list[j].nameLow
+			}
+			// Deterministic tiebreak (two folders holding the same-named card
+			// with the same nanosecond mtime): Python kept the walk order.
+			return list[i].path < list[j].path
+		})
+		if len(list) > 12 {
+			list = list[:12]
 		}
-		return list[i].nameLow < list[j].nameLow
+		out := make([]string, len(list))
+		for i, entry := range list {
+			out[i] = entry.path
+		}
+		return out
 	})
-	if len(list) > 12 {
-		list = list[:12]
-	}
-	out := make([]string, len(list))
-	for i, entry := range list {
-		out[i] = entry.path
-	}
-	return out
 }
 
 func splitPathParts(rel string) []string {
@@ -351,7 +367,7 @@ func (s *Service) fanartPaths(inputPath string, output map[string]any, includePl
 		root = filepath.Dir(target)
 		recursive = false
 	}
-	var found []string
+	var candidates []galleryCandidate
 	collect := func(path string, info os.FileInfo) {
 		if info.IsDir() || !imageExtensions[suffixOf(path)] {
 			return
@@ -366,7 +382,10 @@ func (s *Service) fanartPaths(inputPath string, output map[string]any, includePl
 		if len(splitPathParts(rel)) > 6 {
 			return
 		}
-		found = append(found, path)
+		// One stat per gallery file: the key feeds the placeholder and dedup
+		// lookups below (189·P12 warm revalidation cache).
+		key, ok := statKeyOf(path, info)
+		candidates = append(candidates, galleryCandidate{path: path, key: key, ok: ok})
 	}
 	if root != "" && isDir(root) {
 		if recursive {
@@ -396,24 +415,24 @@ func (s *Service) fanartPaths(inputPath string, output map[string]any, includePl
 			}
 		}
 	}
-	sort.SliceStable(found, func(i, j int) bool {
-		ni := strings.ToLower(filepath.Base(found[i]))
-		nj := strings.ToLower(filepath.Base(found[j]))
+	sort.SliceStable(candidates, func(i, j int) bool {
+		ni := strings.ToLower(filepath.Base(candidates[i].path))
+		nj := strings.ToLower(filepath.Base(candidates[j].path))
 		if ni != nj {
 			return ni < nj
 		}
-		return found[i] < found[j]
+		return candidates[i].path < candidates[j].path
 	})
 	if includePlaceholders {
-		return found
-	}
-	filtered := make([]string, 0, len(found))
-	for _, path := range found {
-		if !isPlaceholder(path) {
-			filtered = append(filtered, path)
+		out := make([]string, 0, len(candidates))
+		for _, candidate := range candidates {
+			out = append(out, candidate.path)
 		}
+		return out
 	}
-	return uniqueStills(filtered)
+	// Placeholder filter + dedup, answered from the stat-vector-keyed gallery
+	// cache; a warm revalidation never re-enters the decode/signature path.
+	return decideGallery("fanart", candidates)
 }
 
 // uniqueStills mirrors tasks._unique_stills using StillDuplicates.
