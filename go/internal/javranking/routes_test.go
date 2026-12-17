@@ -86,6 +86,7 @@ func TestRoutesMatchFrozenTable(t *testing.T) {
 	}
 	state := &guardState{role: "admin"}
 	service := New(Deps{DataDir: t.TempDir(), Guard: state.guard, FetchMarkdown: offlineFetch, FetchHTML: offlineFetch})
+	trackServiceSync(t, service)
 	mux := http.NewServeMux()
 	service.RegisterRoutes(mux)
 	if rec := doRequest(mux, "GET", "/api/discovery/javranking/schedule", ""); rec.Code != http.StatusOK {
@@ -100,7 +101,7 @@ func TestScheduleEndpointsMatchPythonParity(t *testing.T) {
 	dir := t.TempDir()
 	state := &guardState{role: "admin"}
 	schedulePath := dir + "/javranking-schedule.json"
-	syncInstance := NewJavRankingSync(schedulePath, &fakeCache{}, func() float64 { return 1000 }, nil)
+	syncInstance := newTestSync(t, schedulePath, &fakeCache{}, func() float64 { return 1000 }, nil)
 	syncInstance.Now = func() time.Time { return time.Date(2026, 12, 14, 4, 20, 0, 0, time.UTC) }
 	service := New(Deps{
 		DataDir:       dir,
@@ -109,6 +110,7 @@ func TestScheduleEndpointsMatchPythonParity(t *testing.T) {
 		FetchHTML:     offlineFetch,
 		Sync:          syncInstance,
 	})
+	trackServiceSync(t, service)
 	mux := http.NewServeMux()
 	service.RegisterRoutes(mux)
 
@@ -188,7 +190,10 @@ func TestRefreshEndpointAndRetiredPluginsRoute(t *testing.T) {
 	state := &guardState{role: "admin"}
 	fake := &fakeCache{started: make(chan struct{}, 1), block: make(chan struct{})}
 	service := New(Deps{DataDir: dir, Guard: state.guard, FetchMarkdown: offlineFetch, FetchHTML: offlineFetch})
-	service.Sync = NewJavRankingSync(dir+"/javranking-schedule.json", fake, func() float64 { return 1000 }, nil)
+	service.Sync = newTestSync(t, dir+"/javranking-schedule.json", fake, func() float64 { return 1000 }, nil)
+	// test cleanup waits for any async refresh before t.TempDir() is removed;
+	// the operator refresh below starts a second run that must also finish.
+	trackServiceSync(t, service)
 	mux := http.NewServeMux()
 	service.RegisterRoutes(mux)
 
@@ -229,8 +234,17 @@ func TestRefreshEndpointAndRetiredPluginsRoute(t *testing.T) {
 	if rec := doRequest(mux, "GET", "/api/discovery/javranking/schedule", ""); rec.Code != http.StatusForbidden {
 		t.Fatalf("operator schedule GET status = %d", rec.Code)
 	}
-	if rec := doRequest(mux, "POST", "/api/discovery/javranking/refresh", ""); rec.Code == http.StatusUnauthorized {
-		t.Fatalf("operator refresh status = %d", rec.Code)
+	if rec := doRequest(mux, "POST", "/api/discovery/javranking/refresh", ""); rec.Code != http.StatusAccepted || rec.Body.String() != `{"refreshing":true,"started":true}` {
+		t.Fatalf("operator refresh = %d %s", rec.Code, rec.Body.String())
+	}
+	if service.Sync.Wait(3*time.Second) == nil {
+		t.Fatal("operator refresh never finished")
+	}
+	// The second async run has already persisted its summary before the test
+	// body ends, so nothing writes into dir during t.TempDir() cleanup.
+	if schedule, err := readRaw(dir + "/javranking-schedule.json"); err != nil ||
+		!strings.Contains(schedule, "last_result") || !strings.Contains(schedule, "已刷新 4/4") {
+		t.Fatalf("schedule after operator refresh = %q err=%v", schedule, err)
 	}
 	state.role = ""
 	if rec := doRequest(mux, "GET", "/api/discovery/javranking/schedule", ""); rec.Code != http.StatusUnauthorized {
@@ -246,6 +260,7 @@ func TestRefreshEndpointAndRetiredPluginsRoute(t *testing.T) {
 
 func TestUnwiredGuardDeniesAllRoutes(t *testing.T) {
 	service := New(Deps{DataDir: t.TempDir(), FetchMarkdown: offlineFetch, FetchHTML: offlineFetch})
+	trackServiceSync(t, service)
 	mux := http.NewServeMux()
 	service.RegisterRoutes(mux)
 	for _, item := range []struct{ method, path, body string }{
@@ -308,6 +323,7 @@ func TestRegisterRoutesAttachesProviderAndJoinsRankingReads(t *testing.T) {
 	if service == nil || service.Provider == nil {
 		t.Fatal("RegisterRoutes did not build the provider")
 	}
+	trackServiceSync(t, service)
 
 	sources := cache.Sources()
 	if len(sources) != len(discovery.SourceInfos)+5 {
@@ -392,6 +408,7 @@ func TestMinimalWiringProviderAttachAndRetiredRoute(t *testing.T) {
 		MonthsFetch:   offlineFetch,
 		Sleep:         noSleep,
 	})
+	trackServiceSync(t, service)
 	mux := http.NewServeMux()
 	// Simulate verif's already-registered javranking schedule pattern.
 	mux.Handle("GET /api/discovery/javranking/schedule", state.guard("GET", "/api/discovery/javranking/schedule", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -462,6 +479,7 @@ func TestRegisterRoutesComposesWithExistingVerifRegistrations(t *testing.T) {
 	if service == nil {
 		t.Fatal("RegisterRoutes returned nil")
 	}
+	trackServiceSync(t, service)
 	// Existing verif handlers keep ownership of the three javranking routes.
 	for _, item := range []struct{ method, path string }{{"GET", "/api/discovery/javranking/schedule"}, {"PUT", "/api/discovery/javranking/schedule"}, {"POST", "/api/discovery/javranking/refresh"}} {
 		rec := doRequest(mux, item.method, item.path, "")

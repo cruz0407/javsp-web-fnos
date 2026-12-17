@@ -273,7 +273,7 @@ func TestScheduleSettingsParityWithPython(t *testing.T) {
 				t.Fatalf("%s: write stored: %v", item.Name, err)
 			}
 		}
-		sync := NewJavRankingSync(path, nil, func() float64 { return 1000 }, nil)
+		sync := newTestSync(t, path, nil, func() float64 { return 1000 }, nil)
 		sync.Now = func() time.Time { return time.Date(2026, 12, 14, 4, 20, 0, 0, time.UTC) }
 		got := sync.Settings()
 		encoded := pyjson.DumpString(got)
@@ -298,7 +298,7 @@ func TestSyncRunParityWithPython(t *testing.T) {
 		}
 		cache := &fakeCache{fail: fail}
 		path := filepath.Join(t.TempDir(), "javranking-schedule.json")
-		sync := NewJavRankingSync(path, cache, func() float64 { return 1000 }, nil)
+		sync := newTestSync(t, path, cache, func() float64 { return 1000 }, nil)
 		sync.Now = func() time.Time { return time.Date(2026, 12, 14, 4, 20, 0, 0, time.UTC) }
 		if _, err := sync.Configure(true, DefaultCron); err != nil {
 			t.Fatalf("%s: Configure: %v", item.Name, err)
