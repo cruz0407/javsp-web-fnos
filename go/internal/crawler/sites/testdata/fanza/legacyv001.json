@@ -1,0 +1,39 @@
+{
+  "dvdid": null,
+  "cid": "legacyv001",
+  "url": "https://www.dmm.co.jp/digital/videoa/-/detail/=/cid=legacyv001/",
+  "plot": "テスト紹介文",
+  "cover": "https://www.dmm.co.jp/pics/cover/legacyv001.jpg",
+  "big_cover": null,
+  "genre": [
+    "ジャンル1",
+    "ジャンル2"
+  ],
+  "genre_id": [
+    "4114",
+    "2001"
+  ],
+  "genre_norm": null,
+  "score": "8.00",
+  "title": "レガシー作品タイトル",
+  "ori_title": null,
+  "magnet": null,
+  "serial": "シリーズA",
+  "actress": [
+    "女優A",
+    "女優B"
+  ],
+  "actress_pics": null,
+  "director": "監督A",
+  "duration": "120",
+  "producer": "メーカーA",
+  "publisher": null,
+  "uncensored": false,
+  "publish_date": "2020-05-06",
+  "preview_pics": [
+    "https://www.dmm.co.jp/pics/sample1.jpg",
+    "https://www.dmm.co.jp/pics/sample2.jpg?w=1"
+  ],
+  "preview_pic_groups": null,
+  "preview_video": null
+}

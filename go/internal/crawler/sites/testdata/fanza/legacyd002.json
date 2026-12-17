@@ -1,0 +1,34 @@
+{
+  "dvdid": null,
+  "cid": "legacyd002",
+  "url": "https://www.dmm.co.jp/digital/doujin/-/detail/=/cid=legacyd002/",
+  "plot": "アニメ紹介文",
+  "cover": "https://www.dmm.co.jp/pics/anime_cover.jpg",
+  "big_cover": null,
+  "genre": [
+    "アニメジャンル"
+  ],
+  "genre_id": [
+    "2001"
+  ],
+  "genre_norm": null,
+  "score": "8.00",
+  "title": "アニメタイトル",
+  "ori_title": null,
+  "magnet": null,
+  "serial": "アニメシリーズ",
+  "actress": null,
+  "actress_pics": null,
+  "director": null,
+  "duration": "95",
+  "producer": "アニメメーカー",
+  "publisher": null,
+  "uncensored": false,
+  "publish_date": "2020-07-08",
+  "preview_pics": [
+    "/pics/anime_sample1.jpg",
+    "https://example.com/anime_sample2.jpg"
+  ],
+  "preview_pic_groups": null,
+  "preview_video": null
+}

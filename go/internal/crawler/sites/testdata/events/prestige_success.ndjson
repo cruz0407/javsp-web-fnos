@@ -1,0 +1,3 @@
+JAVSP_PROGRESS {"stage":"crawler","name":"javsp.web.prestige","status":"running","attempt":0,"total":1}
+JAVSP_PROGRESS {"stage":"crawler","name":"javsp.web.prestige","status":"success","dvdid":"ABP-647","title":"絶対的鉄板シチュエーション 6","url":"https://www.prestige-av.com/goods/goods_detail.php?sku=ABP-647"}
+JAVSP_PROGRESS {"stage":"concurrent","done":1,"total":1}

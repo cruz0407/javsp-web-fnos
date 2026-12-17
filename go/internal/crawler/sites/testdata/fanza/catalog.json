@@ -1,0 +1,35 @@
+{
+  "data": {
+    "ppvContent": {
+      "id": "abc00123",
+      "title": "  テスト作品 タイトル  ",
+      "description": "テスト説明文",
+      "makerReleasedAt": "2021-01-02T20:04:05Z",
+      "duration": 3725,
+      "maker": {"name": "メーカーA"},
+      "label": {"name": "レーベルA"},
+      "series": {"name": "シリーズA"},
+      "actresses": [{"name": "女優A"}, {"name": ""}, null, {"name": "女優B"}],
+      "directors": [null, {"name": "監督A"}],
+      "genres": [
+        {"id": "100", "name": "ジャンル1"},
+        {"id": "", "name": "空ID"},
+        {"id": "200", "name": ""},
+        null,
+        {"id": "300", "name": "ジャンル2"}
+      ],
+      "packageImage": {
+        "largeUrl": "http://pics.dmm.co.jp/digital/video/abc00123/abc00123pl.jpg",
+        "mediumUrl": "https://pics.dmm.co.jp/digital/video/abc00123/abc00123ps.jpg"
+      },
+      "sampleImages": [
+        {"imageUrl": "https://awsimgsrc.dmm.co.jp/pics_dig/digital/video/abc00123/abc00123-1.jpg?w=800"},
+        {"imageUrl": "https://awsimgsrc.dmm.co.jp/pics_dig/digital/video/abc00123/abc00123-1.jpg"},
+        {"imageUrl": "https://awsimgsrc.dmm.co.jp/pics_dig/digital/video/abc00123/abc00123-2.jpg"},
+        {"imageUrl": "https://example.com/sample.jpg"},
+        {"imageUrl": ""},
+        null
+      ]
+    }
+  }
+}
