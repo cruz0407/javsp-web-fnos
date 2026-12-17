@@ -51,6 +51,12 @@ type Config struct {
 	ProfileRoot  string // temp user-data-dir root (default os.TempDir)
 	Stealth      *bool  // default JAVSP_BROWSER_STEALTH semantics (on)
 
+	// ContentGate overrides JAVSP_BROWSER_CONTENT_GATE (default on): the
+	// acceptance-gate-2 check that a page_problem-clean document has
+	// materialized body content before it is returned as done (head-only
+	// skeletons keep re-reading until content or the session deadline).
+	ContentGate *bool
+
 	NowMono func() float64 // monotonic seconds (tests inject)
 	NowWall func() float64 // wall seconds (tests inject)
 }
@@ -84,26 +90,26 @@ type ownerKey struct {
 }
 
 type session struct {
-	id              string
-	scope           string
-	token           string
-	host            string
-	status          string
-	phase           string
-	expiresAt       float64 // wall
-	stageStartedAt  float64 // wall
-	phaseDeadline   float64 // wall
-	totalDeadline   float64 // wall
-	terminalReason  string
-	terminalAt      float64 // wall
-	jobID           string
-	deadlineMono    float64
-	watchEpoch      int
-	extendedSeconds float64
-	cancel          chan struct{}
-	cancelReason    string
-	refresh         chan struct{}
-	terminalWritten bool
+	id               string
+	scope            string
+	token            string
+	host             string
+	status           string
+	phase            string
+	expiresAt        float64 // wall
+	stageStartedAt   float64 // wall
+	phaseDeadline    float64 // wall
+	totalDeadline    float64 // wall
+	terminalReason   string
+	terminalAt       float64 // wall
+	jobID            string
+	deadlineMono     float64
+	watchEpoch       int
+	extendedSeconds  float64
+	cancel           chan struct{}
+	cancelReason     string
+	refresh          chan struct{}
+	terminalWritten  bool
 	suppressTerminal bool
 }
 
@@ -126,10 +132,10 @@ type Manager struct {
 	desktopSession string
 	operation      chan struct{}
 
-	factory  func(proxy string) (Session, error)
-	nowMono  func() float64
-	nowWall  func() float64
-	hub      DesktopRevoker
+	factory   func(proxy string) (Session, error)
+	nowMono   func() float64
+	nowWall   func() float64
+	hub       DesktopRevoker
 	scopesRef *sidecar.ScopeManager
 }
 
@@ -177,6 +183,17 @@ func New(cfg Config) *Manager {
 		m.factory = m.defaultFactory()
 	}
 	return m
+}
+
+// AttachScopes binds the sidecar token registry after construction. wire
+// builds the ScopeManager with the Manager as its backend, then attaches it
+// back so Start accepts sidecar tokens without repeating BeginJob's
+// budget/attempt accounting (study §4.4; P3c wiring).
+func (m *Manager) AttachScopes(scopes *sidecar.ScopeManager) {
+	m.mu.Lock()
+	m.scopesRef = scopes
+	m.cfg.Scopes = scopes
+	m.mu.Unlock()
 }
 
 func randomToken(nbytes int) string {

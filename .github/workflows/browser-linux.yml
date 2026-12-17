@@ -1,4 +1,4 @@
-name: Browser Linux (191 P3b)
+name: Browser Linux (191 P3b/P3c)
 
 # 191·P3b-linux: Linux headed Xvfb verification + process governance for
 # the Go browser engine (go/internal/browser). Two jobs:
@@ -10,6 +10,10 @@ name: Browser Linux (191 P3b)
 #          production Python UC BrowserManager vs Go browser.Manager
 #          (rod), 3 rounds x 3 sites, alternating arms, same runner
 #          egress, cf-ray/preflight recorded.
+# 191·P3c re-runs the same A/B with the acceptance-gate-2 content fix
+# (head-only skeletons no longer returned as done) and the wire engine
+# switch (JAVSP_BROWSER_ENGINE=go -> browser.Manager); the unit job also
+# covers the new head-only/wiring tests via go test ./...
 # A/B pass/fail is data (datacenter egress may be "出口不可过"); the job
 # stays green when the protocol completed — numbers land in the artifact
 # and the step summary.
@@ -19,9 +23,12 @@ name: Browser Linux (191 P3b)
 
 on:
   push:
-    branches: [cruz0407/191-p3b-linux]
+    branches: [cruz0407/191-p3b-linux, cruz0407/191-p3c]
     paths:
       - 'go/internal/browser/**'
+      - 'go/internal/wire/**'
+      - 'go/internal/discovery/**'
+      - 'go/internal/verif/**'
       - 'go/go.mod'
       - 'go/go.sum'
       - '.github/workflows/browser-linux.yml'
