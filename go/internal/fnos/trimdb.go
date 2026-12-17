@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -27,9 +28,18 @@ type TrimDBConfig struct {
 	HTTPTimeout    int
 	MaxImgBytes    int64
 	PathMap        map[string]string
+	// ReadOnly opens the trimmedia database the way javsp_web's playback path
+	// does (fnos_bridge/database.py connect()): file: URI with mode=ro,
+	// trusted_schema=OFF, query_only=ON and a 3s busy timeout. The handle never
+	// creates the file and never writes -wal/-shm, so playback keeps reading a
+	// WAL-mode database that fnOS is writing while /trim/db is mounted ro.
+	ReadOnly bool
 	// BackupHook replaces the real VACUUM INTO backup (test seam for
 	// simulating an unwritable backup target). nil means perform the real one.
 	BackupHook func(target string) error
+	// ReadRetryHook is a test seam called before each retry of a transient
+	// read-only WAL read (attempt starts at 1). nil means a short backoff.
+	ReadRetryHook func(attempt int)
 	// Log receives lightweight progress lines (dry-run / backup notices).
 	Log func(string)
 }
@@ -67,9 +77,11 @@ type TrimDB struct {
 	MaxImgBytes    int64
 	PathMap        map[string]string
 
-	backupHook func(string) error
-	logf       func(string)
+	backupHook    func(string) error
+	readRetryHook func(int)
+	logf          func(string)
 
+	readOnly   bool
 	db         *sql.DB
 	conn       *sql.Conn
 	backedUp   bool
@@ -86,6 +98,10 @@ var ErrBackupFailed = errors.New("数据库备份失败，已停止写入")
 // OpenTrimDB mirrors TrimDB.open: timeout 30 + busy_timeout 15000, load table
 // columns. A missing database file never gets created; the error names the
 // expected fnOS mount.
+//
+// With ReadOnly the handle mirrors database.connect()'s read path instead:
+// `file:<abs>?mode=ro` (no CREATE, no write access), trusted_schema=OFF,
+// query_only=ON and sqlite3.connect(timeout=3)'s 3s busy timeout.
 func OpenTrimDB(cfg TrimDBConfig) (*TrimDB, error) {
 	if _, err := os.Stat(cfg.Path); err != nil {
 		return nil, fmt.Errorf(
@@ -111,11 +127,20 @@ func OpenTrimDB(cfg TrimDBConfig) (*TrimDB, error) {
 		HTTPTimeout:    timeout,
 		MaxImgBytes:    maxBytes,
 		PathMap:        cfg.PathMap,
+		readOnly:       cfg.ReadOnly,
 		backupHook:     cfg.BackupHook,
+		readRetryHook:  cfg.ReadRetryHook,
 		logf:           cfg.Log,
 		columns:        map[string]map[string]bool{},
 	}
-	db, err := sql.Open("sqlite", cfg.Path)
+	mode := "rw"
+	busyTimeout := "PRAGMA busy_timeout=15000"
+	if cfg.ReadOnly {
+		mode = "ro"
+		// sqlite3.connect(timeout=3) sets a 3000ms busy timeout.
+		busyTimeout = "PRAGMA busy_timeout=3000"
+	}
+	db, err := sql.Open("sqlite", sqliteFileDSN(cfg.Path, mode))
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +151,17 @@ func OpenTrimDB(cfg TrimDBConfig) (*TrimDB, error) {
 		return nil, err
 	}
 	ctx := context.Background()
-	if _, err := conn.ExecContext(ctx, "PRAGMA busy_timeout=15000"); err != nil {
+	if cfg.ReadOnly {
+		// database.connect(): trusted_schema=OFF + query_only=ON on the read path.
+		for _, pragma := range []string{"PRAGMA trusted_schema=OFF", "PRAGMA query_only=ON"} {
+			if _, err := conn.ExecContext(ctx, pragma); err != nil {
+				_ = conn.Close()
+				_ = db.Close()
+				return nil, err
+			}
+		}
+	}
+	if _, err := conn.ExecContext(ctx, busyTimeout); err != nil {
 		_ = conn.Close()
 		_ = db.Close()
 		return nil, err
@@ -138,6 +173,72 @@ func OpenTrimDB(cfg TrimDBConfig) (*TrimDB, error) {
 		return nil, err
 	}
 	return t, nil
+}
+
+// sqliteFileDSN renders the file: URI Python hands to sqlite3.connect:
+// Path(path).resolve().as_uri() + '?mode=ro|rw'. The path is absolute and
+// percent-escaped, so '?', '#' and '%' in mount names stay part of the path.
+func sqliteFileDSN(path, mode string) string {
+	if absolute, err := filepath.Abs(path); err == nil {
+		path = absolute
+	}
+	return "file:" + (&url.URL{Path: filepath.ToSlash(path)}).EscapedPath() + "?mode=" + mode
+}
+
+// SQLite result codes a read-only -shm reader can see while fnOS keeps writing
+// WAL/shm (modernc.org/sqlite v1.34.5 bundles SQLite 3.46.0).
+const (
+	sqliteBusy             = 5
+	sqliteLocked           = 6
+	sqliteReadOnly         = 8
+	sqliteReadOnlyRecovery = 264
+	sqliteReadOnlyCantLock = 520
+)
+
+// trimReadRetries bounds retries of a transient read-only WAL read. The whole
+// backoff is ~15ms; a real lock wait is already covered by busy_timeout.
+const trimReadRetries = 5
+
+// sqliteCodedError is implemented by modernc.org/sqlite's *sqlite.Error.
+type sqliteCodedError interface {
+	Code() int
+}
+
+// transientReadOnlyError reports the SQLite errors that a read-only -shm
+// reader can see when it races a writer rewriting the wal-index header: the
+// dirty header read returns a spurious SQLITE_READONLY_RECOVERY ("attempt to
+// write a readonly database") instead of waiting for the writer (fixed
+// upstream on 2026-10-23; SQLite 3.46.0 still has it). The failed statement
+// returned no rows, so the read is simply retried.
+func transientReadOnlyError(err error) bool {
+	var coded sqliteCodedError
+	if !errors.As(err, &coded) {
+		return false
+	}
+	switch coded.Code() {
+	case sqliteReadOnlyRecovery, sqliteReadOnlyCantLock, sqliteReadOnly, sqliteBusy, sqliteLocked:
+		return true
+	}
+	return false
+}
+
+// retryRead runs one read statement and retries the transient read-only WAL
+// errors on a ReadOnly handle. Write handles keep their single-attempt
+// semantics so real failures surface immediately.
+func (t *TrimDB) retryRead(fn func() error) error {
+	err := fn()
+	if err == nil || !t.readOnly {
+		return err
+	}
+	for attempt := 1; attempt <= trimReadRetries && transientReadOnlyError(err); attempt++ {
+		if t.readRetryHook != nil {
+			t.readRetryHook(attempt)
+		} else {
+			time.Sleep(time.Duration(attempt) * time.Millisecond)
+		}
+		err = fn()
+	}
+	return err
 }
 
 // Close releases the connection.
@@ -172,6 +273,10 @@ func (t *TrimDB) log(message string) {
 }
 
 func (t *TrimDB) loadColumns() error {
+	return t.retryRead(t.loadColumnsOnce)
+}
+
+func (t *TrimDB) loadColumnsOnce() error {
 	ctx := context.Background()
 	for _, table := range []string{"item", "person", "item_person", "item_tag"} {
 		rows, err := t.conn.QueryContext(ctx, "PRAGMA table_info("+table+")")
@@ -413,6 +518,22 @@ func SameValue(existing, desired any) bool {
 // QueryMaps runs a SELECT and returns generic row maps (raw SQL access for
 // runner/refresh/audit, mirroring db.conn.execute(...).fetchall()).
 func (t *TrimDB) QueryMaps(query string, args ...any) ([]map[string]any, error) {
+	var out []map[string]any
+	err := t.retryRead(func() error {
+		rows, err := t.queryMapsOnce(query, args...)
+		if err != nil {
+			return err
+		}
+		out = rows
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (t *TrimDB) queryMapsOnce(query string, args ...any) ([]map[string]any, error) {
 	rows, err := t.conn.QueryContext(context.Background(), query, args...)
 	if err != nil {
 		return nil, err
@@ -456,7 +577,14 @@ func (t *TrimDB) QueryOne(query string, args ...any) (map[string]any, error) {
 // QueryInt runs a single-value integer query.
 func (t *TrimDB) QueryInt(query string, args ...any) (int64, error) {
 	var value int64
-	err := t.conn.QueryRowContext(context.Background(), query, args...).Scan(&value)
+	err := t.retryRead(func() error {
+		var scanned int64
+		if err := t.conn.QueryRowContext(context.Background(), query, args...).Scan(&scanned); err != nil {
+			return err
+		}
+		value = scanned
+		return nil
+	})
 	return value, err
 }
 
