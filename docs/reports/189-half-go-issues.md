@@ -9,7 +9,7 @@
 |---|---|---|---|---|
 | A1 | 40帧预览拼图不显示、详情图慢 | **误诊更正**：artwork 51 路由 B3 已挂载(非 stub)。真根因①预览指纹 Go sha256[:16] vs Python[:32]→NAS Python 写的预览状态全失配→GET /preview 404；②派生重采样比 Pillow 慢3-5x | ✅ P5(84d08a03, go=bf942a29)：32位对齐+Pillow 同构 box预降+定点Catmull-Rom(66/74/134→37/48/97ms, MAE≤3)+媒体回落 | 是：cherry-pick P5 到 go-full |
 | A2 | 人工验证中心 noVNC「无法连接到服务器」 | docker-entrypoint-go.sh 漏 desktop-supervisor → x11vnc 不启动；bridge 无 ensure_desktop | 🔧 P6-vnc(go) | 是：go-full entrypoint 同源同漏 |
-| A3 | 发现页 MissAV/JavLibrary/JavRanking 红框源全挂（JavDB/FC2 正常） | go 缺 javranking provider + RegisterProvider seam + P3c 引擎/head-only；CF 自动验证→刷新链断 | 🔧 P8-discovery(go) | 部分：go-full 已有 javranking+seam+P3c；需核对 missav 重定向/JavLibrary CF 链与刷新链端到端 |
+| A3 | 发现页 MissAV/JavLibrary/JavRanking 红框源全挂（JavDB/FC2 正常） | **误诊更正**：javranking provider+seam+wire tick、MissAV 4跳、JavLibrary CF/CookieCloud/镜像链、terminal_reason 在 go 基线已存在且单测锁定；真缺口仅 P3c 引擎交换点+head-only 兜底 | ✅ P8(9850e1cb+0e2a9f7e, go=9010c29)：自 go-full 原样移植 browser 28文件+wire 接线(默认python一键回退)；24包绿+CI Go job 绿 | go-full 已含 P3c；**NAS 复验需设 JAVSP_BROWSER_ENGINE=go** 复验四红框板刷新+JavDB/FC2 不回归 |
 | A4 | 系统设置 FFmpeg「硬解验证失败/回退软解」但设备可用 | 根因细化：bookworm ffmpeg5.1.9 缺 FFmpeg6.0+ verbose 行「because of requested hwaccel method vaapi」→verify 误报静默回退；基镜像与生产不一致 | ✅ P7：runtime=python:3.12-slim(trixie,ffmpeg7.1.6)+go-build golang:1.24-trixie+verify_preview_vaapi.py+CI 基镜像/发行版相等断言+verify 语义对照；go-preview-ff14354 发布 | 是：cherry-pick P7；**NAS 真机 --require-hardware 复验待跑**(GitHub runner 无 GPU) |
 | A5 | 影片库首屏/冷启动慢 | overview 冷路径逐片 stat；每片独立目录布局下 B10 目录缓存无收益（下限每片一次 stat）；派生图冷生成 | ⏳ 优化项：inotify/事件驱动失效或布局感知缓存；首屏预热 | 是 |
 | A6 | 自定义 .py 刮削器不可用 | 业主决策纯 Go 弃 L2（破坏性变更，已文档化） | ✅ 决策非 bug；L3 recipe 未来 | 同决策 |
@@ -50,7 +50,7 @@
 1. A1 cherry-pick P5(84d08a03) 到 go-full（预览指纹32位+派生快路径+媒体回落；非端点缺失）。
 2. A2 entrypoint desktop-supervisor/x11vnc（P6 同修）。
 3. A4 cherry-pick P7 到 go-full（trixie/ffmpeg7.1.6/verify 语义）；NAS 真机 --require-hardware 复验。
-4. A3 端到端核对：missav 重定向/JavLibrary CF/CookieCloud/镜像回退/自动验证→刷新链（go-full 已有 provider/seam/P3c，需 NAS 端到端复验红框源）。
+4. A3 NAS 端到端复验红框源（设 JAVSP_BROWSER_ENGINE=go；provider/seam/P3c 已齐）。
 5. B9 Python browser_stealth userAgentMetadata（生产+半 Go+全 Go 共用，单独修）。
 6. A5 首屏/冷路径优化（inotify/布局感知缓存/预热）。
 7. C1 NAS 家宽 A/B + 48h soak（业主/代跑）。
