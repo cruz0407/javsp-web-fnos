@@ -35,7 +35,7 @@ const (
 //
 // All page I/O happens without the state mutex; cancel/deadline changes are
 // re-checked after every blocking read (check() parity).
-func (m *Manager) fetch(token, rawURL string, timeout float64, cookies map[string]any, proxy, jobID string) (map[string]any, error) {
+func (m *Manager) fetch(token, rawURL string, timeout float64, cookies map[string]any, proxy, jobID string) (result map[string]any, err error) {
 	scope, _, err := m.resolveScope(token)
 	if err != nil {
 		return nil, err
@@ -176,6 +176,15 @@ func (m *Manager) fetch(token, rawURL string, timeout float64, cookies map[strin
 			if reason == "" {
 				reason = "cancelled"
 			}
+		} else if err != nil {
+			// Python parity (fetch except arms): _SessionStop.reason /
+			// _value_error_code decide the terminal reason, not a blanket
+			// browser_error (the UI/registry surface the real frozen code).
+			if stopErr, ok := err.(*sessionStop); ok {
+				reason = stopErr.reason
+			} else if code := valueErrorCode(err.Error()); code != "" {
+				reason = code
+			}
 		}
 		m.mu.Lock()
 		m.terminateLocked(item, reason)
@@ -314,6 +323,7 @@ func (m *Manager) fetch(token, rawURL string, timeout float64, cookies map[strin
 	}
 
 	liveProbe := sessionLiveProbe(driver)
+	contentGate := contentGateEnabled(m.cfg)
 	for {
 		if lastProblem == "challenge" && manualFallbackEligible && !manualFallbackUsed && !operatorPrompted {
 			m.mu.Lock()
@@ -415,6 +425,29 @@ func (m *Manager) fetch(token, rawURL string, timeout float64, cookies map[strin
 		if problem == "" {
 			if len(pageHTML) > pageLimitBytes {
 				return nil, stop("page_too_large", errPageTooLarge)
+			}
+			if contentGate && !pageContentReady(pageHTML) {
+				// Acceptance gate 2 (study §5.2): page_problem-clean is not
+				// enough. A head-only skeleton (f101w serves a ~372-byte
+				// <head>-only document before its JS builds the body) has
+				// zero parseable rows; rod's fast reads hit it before
+				// materialization. Keep re-reading until body content
+				// appears or the session deadline ends it — never return
+				// the skeleton as done (P3b-linux f101w Go 0/3 root cause).
+				m.mu.Lock()
+				phase := item.phase
+				m.mu.Unlock()
+				if phase == "waiting" || phase == "verifying" {
+					setPhase("verifying", "opening")
+				} else {
+					setPhase("opening", "opening")
+				}
+				if waitCancel(item, pollInterval) {
+					if err := check(); err != nil {
+						return nil, err
+					}
+				}
+				continue
 			}
 			setPhase("ready", "opening")
 			if err := check(); err != nil {

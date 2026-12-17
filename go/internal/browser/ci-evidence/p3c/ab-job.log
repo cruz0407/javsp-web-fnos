@@ -1,0 +1,926 @@
+Xvfb headed real-browser + A/B	UNKNOWN STEP	﻿2026-12-17T12:41:50.0259803Z Current runner version: '2.338.2'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0295766Z ##[group]Runner Image Provisioner
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0297099Z Hosted Compute Agent
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0298188Z Version: 20261111.635
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0299514Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0301457Z Build Date: 2026-11-11T01:49:01Z
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0302825Z Worker ID: {ab317e3a-876e-4043-9fc8-f3c8f8a510e1}
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0304148Z Region: eastus
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0305113Z Cloud: Azure
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0305976Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0308470Z ##[group]Operating System
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0309783Z Ubuntu
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0310764Z 26.04.1
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0311620Z LTS
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0312633Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0313610Z ##[group]Runner Image
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0314663Z Image: ubuntu-26.04
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0315775Z Version: 20261129.15.1
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0317917Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0320905Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0322771Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0324599Z ##[group]GITHUB_TOKEN Permissions
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0327717Z Contents: read
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0328898Z Metadata: read
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0330144Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0333228Z Secret source: Actions
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0334957Z Cache mode: write
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0336465Z Prepare workflow directory
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.0934290Z Prepare all required actions
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.1039948Z Getting action download info
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.4003139Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.4906596Z Download action repository 'actions/setup-go@v5' (SHA:40f1582b2485089dde7abd97c1529aa768e1baff)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.6543280Z Download action repository 'actions/setup-python@v5' (SHA:a26af69be951a213d495a4c3e4e4022e16d87065)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.7141660Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.9011188Z Complete job name: Xvfb headed real-browser + A/B
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.9996530Z ##[group]Run actions/checkout@v4
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.9997556Z with:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:50.9998093Z   repository: cruz0407/javsp-web-fnos
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.0002590Z   token: ***
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.0003113Z   ssh-strict: true
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.0003608Z   ssh-user: git
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.0004135Z   persist-credentials: true
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.0004682Z   clean: true
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.0005180Z   sparse-checkout-cone-mode: true
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.0005766Z   fetch-depth: 1
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.0006256Z   fetch-tags: false
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.0006751Z   show-progress: true
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.0007252Z   lfs: false
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.0007716Z   submodules: false
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.0008219Z   set-safe-directory: true
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.0009049Z   allow-unsafe-pr-checkout: false
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.0010019Z env:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.0010484Z   DISPLAY: :99
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.0010985Z   JAVSP_GOOGLE_BROWSER_VNC: 1
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.0011688Z   JAVSP_GOOGLE_CHROMIUM: /usr/bin/google-chrome-stable
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.0012487Z   JAVSP_GOOGLE_CHROMEDRIVER: /usr/local/bin/chromedriver
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.0013294Z   JAVSP_XDESKTOP_CONTROL: /tmp/javsp-xdesktop.sock
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.0013961Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2692090Z Syncing repository: cruz0407/javsp-web-fnos
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2695104Z ##[group]Getting Git version info
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2696574Z Working directory is '/home/runner/work/javsp-web-fnos/javsp-web-fnos'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2698766Z [command]/usr/bin/git version
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2700055Z git version 2.56.1
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2727631Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2748104Z Temporarily overriding HOME='/home/runner/work/_temp/426986c0-51cb-4505-b7f8-6c2e48143285' before making global git config changes
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2750968Z Adding repository directory to the temporary git global config as a safe directory
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2754498Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/javsp-web-fnos/javsp-web-fnos
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2853882Z Deleting the contents of '/home/runner/work/javsp-web-fnos/javsp-web-fnos'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2857629Z ##[group]Initializing the repository
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2862308Z [command]/usr/bin/git init /home/runner/work/javsp-web-fnos/javsp-web-fnos
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2973515Z hint: Using 'master' as the name for the initial branch. This default branch name
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2974771Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2975847Z hint: to use in all of your new repositories, which will suppress this warning,
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2976712Z hint: call:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2977171Z hint:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2977799Z hint: 	git config --global init.defaultBranch <name>
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2978484Z hint:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2979831Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2980894Z hint: 'development'. The just-created branch can be renamed via this command:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2981739Z hint:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2982407Z hint: 	git branch -m <name>
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2983311Z hint:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2984499Z hint: Disable this message with "git config set advice.defaultBranchName false"
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.2996056Z Initialized empty Git repository in /home/runner/work/javsp-web-fnos/javsp-web-fnos/.git/
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.3013410Z [command]/usr/bin/git remote add origin https://github.com/cruz0407/javsp-web-fnos
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.3084934Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.3086351Z ##[group]Disabling automatic garbage collection
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.3088018Z [command]/usr/bin/git config --local gc.auto 0
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.3127927Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.3129537Z ##[group]Setting up auth
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.3136449Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.3190369Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.3694920Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.3742412Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.4041535Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.4082158Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.4374404Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.4421076Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.4422601Z ##[group]Fetching the repository
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:51.4430883Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +8689f2136eba4cd8fdcf30b99dcdd91c74301838:refs/remotes/origin/cruz0407/191-p3c
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:56.2122550Z From https://github.com/cruz0407/javsp-web-fnos
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:56.2125786Z  * [new ref]         8689f2136eba4cd8fdcf30b99dcdd91c74301838 -> origin/cruz0407/191-p3c
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:56.2133455Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:56.2135897Z ##[group]Determining the checkout info
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:56.2139029Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:56.2141001Z [command]/usr/bin/git sparse-checkout disable
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:56.2199338Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:56.2234435Z ##[group]Checking out the ref
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:56.2239044Z [command]/usr/bin/git checkout --progress --force -B cruz0407/191-p3c refs/remotes/origin/cruz0407/191-p3c
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:56.9840170Z Switched to a new branch 'cruz0407/191-p3c'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:56.9874317Z branch 'cruz0407/191-p3c' set up to track 'origin/cruz0407/191-p3c'.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:56.9879522Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:56.9939311Z [command]/usr/bin/git log -1 --format=%H
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:56.9969176Z 8689f2136eba4cd8fdcf30b99dcdd91c74301838
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:57.0248541Z ##[group]Run actions/setup-go@v5
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:57.0249207Z with:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:57.0249437Z   go-version-file: go/go.mod
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:57.0249718Z   cache-dependency-path: go/go.sum
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:57.0249996Z   check-latest: false
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:57.0252402Z   token: ***
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:57.0252613Z   cache: true
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:57.0252815Z env:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:57.0253007Z   DISPLAY: :99
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:57.0253231Z   JAVSP_GOOGLE_BROWSER_VNC: 1
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:57.0253547Z   JAVSP_GOOGLE_CHROMIUM: /usr/bin/google-chrome-stable
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:57.0253943Z   JAVSP_GOOGLE_CHROMEDRIVER: /usr/local/bin/chromedriver
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:57.0254352Z   JAVSP_XDESKTOP_CONTROL: /tmp/javsp-xdesktop.sock
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:57.0254656Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:57.1633762Z Setup go version spec 1.22
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:57.1839780Z Attempting to download 1.22...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:57.2000941Z (node:2480) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:57.2002240Z (Use `node --trace-deprecation ...` to show where the warning was created)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:57.6815729Z matching 1.22...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:57.6882342Z Acquiring 1.22.12 from https://github.com/actions/go-versions/releases/download/1.22.12-13149489080/go-1.22.12-linux-x64.tar.gz
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:58.1445689Z Extracting Go...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:58.1583165Z [command]/usr/bin/tar xz --warning=no-unknown-keyword --overwrite -C /home/runner/work/_temp/9d206224-d6f2-4c10-bafd-8eaa5bc109fe -f /home/runner/work/_temp/4d1d5ffc-b1f9-45f8-b9dc-43755968f2b5
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:59.2772821Z Successfully extracted go to /home/runner/work/_temp/9d206224-d6f2-4c10-bafd-8eaa5bc109fe
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:41:59.2773492Z Adding to the cache ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.4436212Z Successfully cached go to /opt/hostedtoolcache/go/1.22.12/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.4438080Z Added go to the path
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.4440708Z Successfully set up Go version 1.22
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.4660474Z [command]/opt/hostedtoolcache/go/1.22.12/x64/bin/go env GOMODCACHE
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.4709373Z [command]/opt/hostedtoolcache/go/1.22.12/x64/bin/go env GOCACHE
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.4759436Z /home/runner/go/pkg/mod
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.4780433Z /home/runner/.cache/go-build
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.5372270Z Cache is not found
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.5395296Z go version go1.22.12 linux/amd64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.5395532Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.5395845Z ##[group]go env
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6922094Z GO111MODULE=''
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6922518Z GOARCH='amd64'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6922876Z GOBIN=''
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6923147Z GOCACHE='/home/runner/.cache/go-build'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6923500Z GOENV='/home/runner/.config/go/env'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6923775Z GOEXE=''
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6923973Z GOEXPERIMENT=''
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6924180Z GOFLAGS=''
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6924377Z GOHOSTARCH='amd64'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6924600Z GOHOSTOS='linux'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6924812Z GOINSECURE=''
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6925056Z GOMODCACHE='/home/runner/go/pkg/mod'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6925351Z GONOPROXY=''
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6925553Z GONOSUMDB=''
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6925742Z GOOS='linux'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6926079Z GOPATH='/home/runner/go'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6926459Z GOPRIVATE=''
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6926908Z GOPROXY='https://proxy.golang.org,direct'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6927509Z GOROOT='/opt/hostedtoolcache/go/1.22.12/x64'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6928095Z GOSUMDB='sum.golang.org'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6928784Z GOTMPDIR=''
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6929080Z GOTOOLCHAIN='auto'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6929436Z GOTOOLDIR='/opt/hostedtoolcache/go/1.22.12/x64/pkg/tool/linux_amd64'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6929819Z GOVCS=''
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6930263Z GOVERSION='go1.22.12'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6930487Z GCCGO='gccgo'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6930686Z GOAMD64='v1'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6930881Z AR='ar'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6931067Z CC='gcc'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6931295Z CXX='g++'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6931484Z CGO_ENABLED='1'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6931689Z GOMOD='/dev/null'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6932231Z GOWORK=''
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6932462Z CGO_CFLAGS='-O2 -g'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6932679Z CGO_CPPFLAGS=''
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6932888Z CGO_CXXFLAGS='-O2 -g'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6933107Z CGO_FFLAGS='-O2 -g'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6933320Z CGO_LDFLAGS='-O2 -g'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6933553Z PKG_CONFIG='pkg-config'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6934263Z GOGCCFLAGS='-fPIC -m64 -pthread -Wl,--no-gc-sections -fmessage-length=0 -ffile-prefix-map=/tmp/go-build294096308=/tmp/go-build -gno-record-gcc-switches'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6934873Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.6935210Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.7178006Z ##[group]Run actions/setup-python@v5
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.7178344Z with:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.7178749Z   python-version: 3.12
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.7178998Z   check-latest: false
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.7181338Z   token: ***
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.7181564Z   update-environment: true
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.7181818Z   allow-prereleases: false
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.7182051Z   freethreaded: false
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.7182263Z env:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.7182446Z   DISPLAY: :99
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.7182661Z   JAVSP_GOOGLE_BROWSER_VNC: 1
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.7182958Z   JAVSP_GOOGLE_CHROMIUM: /usr/bin/google-chrome-stable
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.7183352Z   JAVSP_GOOGLE_CHROMEDRIVER: /usr/local/bin/chromedriver
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.7183721Z   JAVSP_XDESKTOP_CONTROL: /tmp/javsp-xdesktop.sock
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.7184028Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.8607678Z ##[group]Installed versions
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.8761962Z (node:2545) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.8763337Z (Use `node --trace-deprecation ...` to show where the warning was created)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.8764132Z Successfully set up CPython (3.12.16)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.8765066Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.8877243Z ##[group]Run sudo apt-get update
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.8877650Z ^[[36;1msudo apt-get update^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.8878010Z ^[[36;1msudo apt-get install -y --no-install-recommends \^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.8878427Z ^[[36;1m  xvfb x11vnc wget unzip libwebp-dev pkg-config^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.8879142Z ^[[36;1mCHROME_URL="https://dl.google.com/linux/direct"^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.8879608Z ^[[36;1mwget -q "$CHROME_URL/google-chrome-stable_current_amd64.deb" \^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.8880011Z ^[[36;1m  -O /tmp/chrome.deb^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.8880303Z ^[[36;1msudo apt-get install -y /tmp/chrome.deb^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.8880631Z ^[[36;1mgoogle-chrome-stable --version^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.9027363Z shell: /usr/bin/bash -e {0}
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.9027654Z env:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.9027860Z   DISPLAY: :99
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.9028089Z   JAVSP_GOOGLE_BROWSER_VNC: 1
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.9028421Z   JAVSP_GOOGLE_CHROMIUM: /usr/bin/google-chrome-stable
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.9029136Z   JAVSP_GOOGLE_CHROMEDRIVER: /usr/local/bin/chromedriver
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.9029508Z   JAVSP_XDESKTOP_CONTROL: /tmp/javsp-xdesktop.sock
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.9029884Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.9030502Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.9031082Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.9031471Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.9031864Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.9032251Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:03.9032593Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.0321551Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.0534827Z Get:6 https://packages.microsoft.com/ubuntu/26.04/prod resolute InRelease [3964 B]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.1380361Z Hit:2 http://azure.archive.ubuntu.com/ubuntu resolute InRelease
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.1404459Z Get:3 http://azure.archive.ubuntu.com/ubuntu resolute-updates InRelease [137 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.1406230Z Get:7 https://packages.microsoft.com/ubuntu/26.04/prod resolute/main armhf Packages [1186 B]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.1579548Z Get:4 http://azure.archive.ubuntu.com/ubuntu resolute-backports InRelease [137 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.1671146Z Get:5 http://azure.archive.ubuntu.com/ubuntu resolute-security InRelease [137 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.1819742Z Get:8 https://packages.microsoft.com/ubuntu/26.04/prod resolute/main arm64 Packages [211 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.1913939Z Get:9 https://packages.microsoft.com/ubuntu/26.04/prod resolute/main amd64 Packages [225 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.1932059Z Get:10 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 Packages [1021 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.1998784Z Get:11 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main Translation-en [227 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.2070273Z Get:12 http://azure.archive.ubuntu.com/ubuntu resolute-updates/universe amd64v3 Packages [822 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.2089800Z Get:13 http://azure.archive.ubuntu.com/ubuntu resolute-updates/universe Translation-en [186 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.2106802Z Get:14 http://azure.archive.ubuntu.com/ubuntu resolute-updates/restricted amd64v3 Packages [708 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.2144904Z Get:15 http://azure.archive.ubuntu.com/ubuntu resolute-updates/restricted Translation-en [145 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.2184629Z Get:16 http://azure.archive.ubuntu.com/ubuntu resolute-updates/multiverse amd64v3 Packages [34.5 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.2185920Z Get:17 http://azure.archive.ubuntu.com/ubuntu resolute-updates/multiverse Translation-en [6780 B]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.2196278Z Get:18 http://azure.archive.ubuntu.com/ubuntu resolute-backports/universe amd64v3 Packages [3144 B]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.2220138Z Get:19 http://azure.archive.ubuntu.com/ubuntu resolute-security/main amd64v3 Packages [864 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.2700532Z Get:20 http://azure.archive.ubuntu.com/ubuntu resolute-security/main Translation-en [188 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.2708741Z Get:21 http://azure.archive.ubuntu.com/ubuntu resolute-security/universe amd64v3 Packages [628 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.2744884Z Get:22 http://azure.archive.ubuntu.com/ubuntu resolute-security/universe Translation-en [127 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.2756051Z Get:23 http://azure.archive.ubuntu.com/ubuntu resolute-security/restricted amd64v3 Packages [684 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.2799858Z Get:24 http://azure.archive.ubuntu.com/ubuntu resolute-security/restricted Translation-en [142 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.2811528Z Get:25 http://azure.archive.ubuntu.com/ubuntu resolute-security/multiverse amd64v3 Packages [44.6 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:04.2820124Z Get:26 http://azure.archive.ubuntu.com/ubuntu resolute-security/multiverse Translation-en [8320 B]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:10.3950648Z Fetched 6693 kB in 1s (10.9 MB/s)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.1966956Z Reading package lists...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.2319320Z Reading package lists...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.4198261Z Building dependency tree...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.4205479Z Reading state information...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.4574785Z xvfb is already the newest version (2:21.1.22-1ubuntu1.3).
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.4575645Z unzip is already the newest version (6.0-29ubuntu1).
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.4576143Z pkg-config is already the newest version (2.5.1-4).
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.5220988Z Solving dependencies...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.6097081Z The following additional packages will be installed:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.6099301Z   libsharpyuv-dev libvncclient1 libvncserver1 libwebpdecoder3
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.6106351Z Recommended packages:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.6106782Z   x11-utils
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.6446641Z The following NEW packages will be installed:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.6449372Z   libsharpyuv-dev libvncclient1 libvncserver1 libwebp-dev libwebpdecoder3
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.6450066Z   x11vnc
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.6458958Z The following packages will be upgraded:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.6459844Z   wget
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.6670250Z 1 upgraded, 6 newly installed, 0 to remove and 238 not upgraded.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.6670936Z Need to get 1901 kB of archives.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.6671558Z After this operation, 4889 kB of additional disk space will be used.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.6672294Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.6864281Z Get:2 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 wget amd64 1.25.0-2ubuntu4.5 [354 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.6959297Z Get:3 http://azure.archive.ubuntu.com/ubuntu resolute/main amd64v3 libsharpyuv-dev amd64 1.5.0-0.1build1 [19.5 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.6972621Z Get:4 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 libvncclient1 amd64 0.9.15+dfsg-3ubuntu0.2 [78.2 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.7008360Z Get:5 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 libvncserver1 amd64 0.9.15+dfsg-3ubuntu0.2 [139 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.7093216Z Get:6 http://azure.archive.ubuntu.com/ubuntu resolute/main amd64v3 libwebpdecoder3 amd64 1.5.0-0.1build1 [144 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.7156020Z Get:7 http://azure.archive.ubuntu.com/ubuntu resolute/universe amd64v3 x11vnc amd64 0.9.17-2 [756 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:11.7587649Z Get:8 http://azure.archive.ubuntu.com/ubuntu resolute/main amd64v3 libwebp-dev amd64 1.5.0-0.1build1 [410 kB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:12.5550690Z Fetched 1901 kB in 0s (15.9 MB/s)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:12.6324491Z (Reading database ... 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:12.6324983Z (Reading database ... 5%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:12.6325415Z (Reading database ... 10%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:12.6325781Z (Reading database ... 15%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:12.6326141Z (Reading database ... 20%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:12.6326500Z (Reading database ... 25%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:12.6326788Z (Reading database ... 30%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:12.6327066Z (Reading database ... 35%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:12.6327348Z (Reading database ... 40%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:12.6327626Z (Reading database ... 45%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:12.6327910Z (Reading database ... 50%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:12.7687973Z (Reading database ... 55%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:12.9730710Z (Reading database ... 60%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:13.0599889Z (Reading database ... 65%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:13.1420084Z (Reading database ... 70%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:13.3305318Z (Reading database ... 75%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:13.8541235Z (Reading database ... 80%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:14.5702352Z (Reading database ... 85%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:15.1415413Z (Reading database ... 90%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:15.7841443Z (Reading database ... 95%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:15.7841952Z (Reading database ... 100%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:15.7842558Z (Reading database ... 214387 files and directories currently installed.)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:15.7885809Z Preparing to unpack .../0-wget_1.25.0-2ubuntu4.5_amd64v3.deb ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:15.7928436Z Unpacking wget (1.25.0-2ubuntu4.5) over (1.25.0-2ubuntu4.4) ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:15.8432770Z Selecting previously unselected package libsharpyuv-dev:amd64.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:15.8575278Z Preparing to unpack .../1-libsharpyuv-dev_1.5.0-0.1build1_amd64v3.deb ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:15.8583773Z Unpacking libsharpyuv-dev:amd64 (1.5.0-0.1build1) ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:15.8926933Z Selecting previously unselected package libvncclient1:amd64.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:15.9064871Z Preparing to unpack .../2-libvncclient1_0.9.15+dfsg-3ubuntu0.2_amd64v3.deb ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:15.9121295Z Unpacking libvncclient1:amd64 (0.9.15+dfsg-3ubuntu0.2) ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:15.9412211Z Selecting previously unselected package libvncserver1:amd64.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:15.9552499Z Preparing to unpack .../3-libvncserver1_0.9.15+dfsg-3ubuntu0.2_amd64v3.deb ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:15.9561336Z Unpacking libvncserver1:amd64 (0.9.15+dfsg-3ubuntu0.2) ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:15.9866526Z Selecting previously unselected package libwebpdecoder3:amd64.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:16.0003572Z Preparing to unpack .../4-libwebpdecoder3_1.5.0-0.1build1_amd64v3.deb ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:16.0012581Z Unpacking libwebpdecoder3:amd64 (1.5.0-0.1build1) ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:16.0259466Z Selecting previously unselected package x11vnc.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:16.0401880Z Preparing to unpack .../5-x11vnc_0.9.17-2_amd64v3.deb ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:16.0410514Z Unpacking x11vnc (0.9.17-2) ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:16.0927237Z Selecting previously unselected package libwebp-dev:amd64.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:16.1066215Z Preparing to unpack .../6-libwebp-dev_1.5.0-0.1build1_amd64v3.deb ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:16.1074641Z Unpacking libwebp-dev:amd64 (1.5.0-0.1build1) ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:16.1671256Z Setting up wget (1.25.0-2ubuntu4.5) ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:16.1711669Z Setting up libwebpdecoder3:amd64 (1.5.0-0.1build1) ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:16.1731964Z Setting up libvncserver1:amd64 (0.9.15+dfsg-3ubuntu0.2) ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:16.1753561Z Setting up libvncclient1:amd64 (0.9.15+dfsg-3ubuntu0.2) ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:16.1775944Z Setting up libsharpyuv-dev:amd64 (1.5.0-0.1build1) ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:16.1797134Z Setting up x11vnc (0.9.17-2) ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:16.1817271Z Setting up libwebp-dev:amd64 (1.5.0-0.1build1) ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:16.1841701Z Processing triggers for libc-bin (2.43-2ubuntu2.7) ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:16.2333269Z Processing triggers for man-db (2.13.1-1build1) ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:16.2403470Z Not building database; man-db/auto-update is not 'true'.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:16.2417217Z Processing triggers for install-info (7.2-5ubuntu2) ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:17.6471331Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:17.6471893Z Running kernel seems to be up-to-date.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:17.6472289Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:17.6472467Z Restarting services...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:17.6565738Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:17.6566105Z Service restarts being deferred:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:17.6569024Z  systemctl restart hosted-compute-agent.service
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:17.6569566Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:17.6569929Z No containers need to be restarted.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:17.6570251Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:17.6570504Z No user sessions are running outdated binaries.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:17.6570863Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:17.6571193Z No VM guests are running outdated hypervisor (qemu) binaries on this host.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:19.2616881Z Reading package lists...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:19.4605286Z Building dependency tree...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:19.4613425Z Reading state information...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:19.5717171Z Solving dependencies...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:19.6929816Z The following packages will be upgraded:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:19.6935175Z   google-chrome-stable
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:19.7101504Z 1 upgraded, 0 newly installed, 0 to remove and 238 not upgraded.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:19.7102185Z Need to get 0 B/151 MB of archives.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:19.7102576Z After this operation, 2733 kB disk space will be freed.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:19.7103056Z Get:1 /tmp/chrome.deb google-chrome-stable amd64 159.0.8154.107-1 [151 MB]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6052811Z (Reading database ... 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6053768Z (Reading database ... 5%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6054467Z (Reading database ... 10%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6055097Z (Reading database ... 15%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6055681Z (Reading database ... 20%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6056273Z (Reading database ... 25%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6056861Z (Reading database ... 30%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6057471Z (Reading database ... 35%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6058037Z (Reading database ... 40%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6058779Z (Reading database ... 45%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6059386Z (Reading database ... 50%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6107194Z (Reading database ... 55%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6155341Z (Reading database ... 60%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6174969Z (Reading database ... 65%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6193926Z (Reading database ... 70%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6307847Z (Reading database ... 75%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6334262Z (Reading database ... 80%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6498795Z (Reading database ... 85%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6524827Z (Reading database ... 90%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6767959Z (Reading database ... 95%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6768507Z (Reading database ... 100%
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6769319Z (Reading database ... 214461 files and directories currently installed.)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6806680Z Preparing to unpack /tmp/chrome.deb ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:20.6910039Z Unpacking google-chrome-stable (159.0.8154.107-1) over (158.0.8127.88-1) ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:26.1272130Z Setting up google-chrome-stable (159.0.8154.107-1) ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:26.3746856Z Processing triggers for man-db (2.13.1-1build1) ...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:26.3763233Z Not building database; man-db/auto-update is not 'true'.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:26.9324858Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:26.9325702Z Running kernel seems to be up-to-date.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:26.9326079Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:26.9326259Z Restarting services...
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:26.9410503Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:26.9410933Z Service restarts being deferred:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:26.9411552Z  systemctl restart hosted-compute-agent.service
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:26.9411964Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:26.9412174Z No containers need to be restarted.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:26.9412482Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:26.9412721Z No user sessions are running outdated binaries.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:26.9413078Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:26.9413446Z No VM guests are running outdated hypervisor (qemu) binaries on this host.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3537075Z Google Chrome 159.0.8154.107 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3816680Z ##[group]Run python - <<'PY'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3817085Z ^[[36;1mpython - <<'PY'^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3817333Z ^[[36;1mimport io^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3817549Z ^[[36;1mimport json^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3817763Z ^[[36;1mimport os^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3817965Z ^[[36;1mimport re^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3818186Z ^[[36;1mimport subprocess^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3818431Z ^[[36;1mimport urllib.request^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3819020Z ^[[36;1mimport zipfile^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3819279Z ^[[36;1mout = subprocess.run(^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3819575Z ^[[36;1m    ['google-chrome-stable', '--version'],^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3819966Z ^[[36;1m    capture_output=True, text=True, check=False).stdout^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3820369Z ^[[36;1mver = re.search(r'(\d+\.\d+\.\d+\.\d+)', out).group(1)^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3820738Z ^[[36;1mdata = json.load(urllib.request.urlopen(^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3821102Z ^[[36;1m    'https://googlechromelabs.github.io/'^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3821466Z ^[[36;1m    'chrome-for-testing/'^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3821787Z ^[[36;1m    'known-good-versions-with-downloads.json',^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3822108Z ^[[36;1m    timeout=60))^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3822333Z ^[[36;1m^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3822525Z ^[[36;1mdef drivers(v):^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3822818Z ^[[36;1m    dl = v.get('downloads', {}).get('chromedriver', [])^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3823169Z ^[[36;1m    return [d['url'] for d in dl^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3823474Z ^[[36;1m            if d['platform'] == 'linux64']^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3823755Z ^[[36;1m^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3823964Z ^[[36;1mexact = [v for v in data['versions']^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3824298Z ^[[36;1m         if v['version'] == ver and drivers(v)]^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3824600Z ^[[36;1mif exact:^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3824830Z ^[[36;1m    url = drivers(exact[-1])[0]^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3825093Z ^[[36;1melse:^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3825307Z ^[[36;1m    major = ver.split('.')[0]^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3825603Z ^[[36;1m    cands = [v for v in data['versions']^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3825953Z ^[[36;1m             if v['version'].startswith(major + '.')^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3826270Z ^[[36;1m             and drivers(v)]^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3826529Z ^[[36;1m    if not cands:^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3826825Z ^[[36;1m        raise SystemExit(f'no chromedriver for {ver}')^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3827161Z ^[[36;1m    url = drivers(cands[-1])[0]^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3827499Z ^[[36;1m    print(f'NOTE: chromedriver {cands[-1]["version"]} '^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3827857Z ^[[36;1m          f'for chrome {ver} (same major)')^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3828227Z ^[[36;1mblob = urllib.request.urlopen(url, timeout=120).read()^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3828879Z ^[[36;1mwith zipfile.ZipFile(io.BytesIO(blob)) as zf:^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3829246Z ^[[36;1m    name = [n for n in zf.namelist()^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3829597Z ^[[36;1m            if n.rsplit('/', 1)[-1] == 'chromedriver'][0]^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3829986Z ^[[36;1m    with open('/tmp/chromedriver', 'wb') as fh:^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3830507Z ^[[36;1m        fh.write(zf.read(name))^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3830806Z ^[[36;1mos.chmod('/tmp/chromedriver', 0o755)^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3831102Z ^[[36;1msubprocess.run(^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3831350Z ^[[36;1m    ['sudo', 'install', '-m', '755',^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3831694Z ^[[36;1m     '/tmp/chromedriver', '/usr/local/bin/chromedriver'],^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3832034Z ^[[36;1m    check=True)^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3832274Z ^[[36;1mprint(subprocess.run(^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3832573Z ^[[36;1m    ['/usr/local/bin/chromedriver', '--version'],^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3832958Z ^[[36;1m    capture_output=True, text=True, check=False).stdout)^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3833291Z ^[[36;1mPY^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3866258Z shell: /usr/bin/bash -e {0}
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3866513Z env:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3866702Z   DISPLAY: :99
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3866930Z   JAVSP_GOOGLE_BROWSER_VNC: 1
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3867241Z   JAVSP_GOOGLE_CHROMIUM: /usr/bin/google-chrome-stable
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3867819Z   JAVSP_GOOGLE_CHROMEDRIVER: /usr/local/bin/chromedriver
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3868198Z   JAVSP_XDESKTOP_CONTROL: /tmp/javsp-xdesktop.sock
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3868791Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3869309Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3869740Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3870130Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3870590Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3871004Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:28.3871336Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:29.8515829Z ChromeDriver 159.0.8154.107 (2a7b1f031fc4b877e64bbd3fd319b8ebe3d95db2-refs/branch-heads/8154@{#3288})
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:29.8517076Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:29.8821902Z ##[group]Run python -m pip install -r requirements.txt
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:29.8822366Z ^[[36;1mpython -m pip install -r requirements.txt^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:29.8855166Z shell: /usr/bin/bash -e {0}
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:29.8855416Z env:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:29.8855612Z   DISPLAY: :99
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:29.8855833Z   JAVSP_GOOGLE_BROWSER_VNC: 1
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:29.8856144Z   JAVSP_GOOGLE_CHROMIUM: /usr/bin/google-chrome-stable
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:29.8856527Z   JAVSP_GOOGLE_CHROMEDRIVER: /usr/local/bin/chromedriver
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:29.8856887Z   JAVSP_XDESKTOP_CONTROL: /tmp/javsp-xdesktop.sock
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:29.8857259Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:29.8857678Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:29.8858101Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:29.8858486Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:29.8859141Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:29.8859533Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:29.8859869Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.5564264Z Collecting fastapi<1,>=0.143 (from -r requirements.txt (line 1))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.5844869Z   Downloading fastapi-0.168.1-py3-none-any.whl.metadata (27 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.6071938Z Collecting opentelemetry-api<1.46,>=1.44 (from -r requirements.txt (line 3))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.6109571Z   Downloading opentelemetry_api-1.45.3-py3-none-any.whl.metadata (1.4 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.6433087Z Collecting uvicorn<1,>=0.54 (from uvicorn[standard]<1,>=0.54->-r requirements.txt (line 4))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.6471063Z   Downloading uvicorn-0.58.0-py3-none-any.whl.metadata (6.8 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.6895789Z Collecting PyYAML<7,>=6.0.3 (from -r requirements.txt (line 5))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.6935118Z   Downloading pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (2.3 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.7082277Z Collecting pystray<1,>=0.19.5 (from -r requirements.txt (line 6))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.7229230Z   Downloading pystray-0.19.5-py2.py3-none-any.whl.metadata (9.4 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.8881555Z Collecting Pillow<13,>=12.3 (from -r requirements.txt (line 7))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.8928533Z   Downloading pillow-12.3.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl.metadata (9.1 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.9072942Z Collecting python-multipart<1,>=0.0.32 (from -r requirements.txt (line 8))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.9109659Z   Downloading python_multipart-0.0.36-py3-none-any.whl.metadata (6.5 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.9267632Z Collecting cloudscraper<2,>=1.2.71 (from -r requirements.txt (line 9))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.9322757Z   Downloading cloudscraper-1.2.71-py2.py3-none-any.whl.metadata (19 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.9483912Z Collecting colorama<1,>=0.4.6 (from -r requirements.txt (line 10))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.9549534Z   Downloading colorama-0.4.6-py2.py3-none-any.whl.metadata (17 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.9690387Z Collecting pretty-errors<2,>=1.2.25 (from -r requirements.txt (line 11))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.9756151Z   Downloading pretty_errors-1.2.25-py3-none-any.whl.metadata (12 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.9947925Z Collecting requests<3,>=2.34 (from requests[socks]<3,>=2.34->-r requirements.txt (line 12))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:31.9986534Z   Downloading requests-2.34.2-py3-none-any.whl.metadata (4.8 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.0243619Z Collecting selenium<5,>=4.51 (from -r requirements.txt (line 13))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.0282217Z   Downloading selenium-4.55.0-py3-none-any.whl.metadata (7.5 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.0515491Z Collecting tqdm<5,>=4.70 (from -r requirements.txt (line 14))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.0564613Z   Downloading tqdm-4.70.2-py3-none-any.whl.metadata (57 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.2356639Z Collecting cryptography<51,>=50 (from -r requirements.txt (line 15))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.2452794Z   Downloading cryptography-50.0.2-cp311-abi3-manylinux_2_34_x86_64.whl.metadata (4.4 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.3394399Z Collecting pycryptodome<5,>=4 (from -r requirements.txt (line 16))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.3436132Z   Downloading pycryptodome-4.8.0-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (5.4 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.6014216Z Collecting lxml<7,>=6.1 (from lxml[html-clean]<7,>=6.1->-r requirements.txt (line 17))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.6060087Z   Downloading lxml-6.2.1-cp312-cp312-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl.metadata (4.6 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.6184709Z Collecting confz<3,>=2.1 (from -r requirements.txt (line 18))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.6248187Z   Downloading confz-2.1.0-py3-none-any.whl.metadata (9.6 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.6378136Z Collecting pydantic-extra-types<3,>=2.11 (from -r requirements.txt (line 19))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.6422749Z   Downloading pydantic_extra_types-2.11.1-py3-none-any.whl.metadata (4.2 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.6584915Z Collecting packaging<27,>=26 (from -r requirements.txt (line 20))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.6623628Z   Downloading packaging-26.4-py3-none-any.whl.metadata (3.5 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.7072553Z Collecting pendulum<4,>=3.3 (from -r requirements.txt (line 21))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.7254897Z   Downloading pendulum-3.3.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (6.8 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.8010584Z Collecting slimeface>=2024.9.27 (from -r requirements.txt (line 22))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.8058541Z   Downloading slimeface-2024.9.27-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (2.9 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.8233056Z Collecting croniter<7,>=6.2 (from -r requirements.txt (line 23))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.8266994Z   Downloading croniter-6.2.4-py3-none-any.whl.metadata (23 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.8397398Z Collecting tzdata>=2026.5 (from -r requirements.txt (line 24))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.8437652Z   Downloading tzdata-2026.6-py2.py3-none-any.whl.metadata (1.4 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.8557349Z Collecting undetected-chromedriver<4,>=3.5.5 (from -r requirements.txt (line 25))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.8595807Z   Downloading undetected-chromedriver-3.5.5.tar.gz (65 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:32.8760990Z   Installing build dependencies: started
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:33.6575033Z   Installing build dependencies: finished with status 'done'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:33.6582453Z   Getting requirements to build wheel: started
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.0888217Z   Getting requirements to build wheel: finished with status 'done'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.0900260Z   Preparing metadata (pyproject.toml): started
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.2831902Z   Preparing metadata (pyproject.toml): finished with status 'done'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.3458252Z Collecting setuptools<85,>=75 (from -r requirements.txt (line 27))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.3471433Z   Using cached setuptools-84.2.1-py3-none-any.whl.metadata (6.6 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.3724660Z Collecting starlette>=1.6.0 (from fastapi<1,>=0.143->-r requirements.txt (line 1))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.3815580Z   Downloading starlette-1.10.0-py3-none-any.whl.metadata (6.6 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.3993189Z Collecting anyio>=4.1.0 (from fastapi<1,>=0.143->-r requirements.txt (line 1))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.4031430Z   Downloading anyio-4.16.0-py3-none-any.whl.metadata (4.7 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.5019000Z Collecting pydantic>=2.9.0 (from fastapi<1,>=0.143->-r requirements.txt (line 1))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.5142752Z   Downloading pydantic-2.14.4-py3-none-any.whl.metadata (143 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.5350044Z Collecting typing-extensions>=4.13.0 (from fastapi<1,>=0.143->-r requirements.txt (line 1))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.5389777Z   Downloading typing_extensions-4.16.0-py3-none-any.whl.metadata (3.3 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.5484913Z Collecting typing-inspection>=0.4.2 (from fastapi<1,>=0.143->-r requirements.txt (line 1))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.5519570Z   Downloading typing_inspection-0.4.5-py3-none-any.whl.metadata (2.6 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.5616417Z Collecting annotated-doc>=0.0.2 (from fastapi<1,>=0.143->-r requirements.txt (line 1))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.5650632Z   Downloading annotated_doc-0.0.7-py3-none-any.whl.metadata (6.4 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.5823944Z Collecting click>=7.0 (from uvicorn<1,>=0.54->uvicorn[standard]<1,>=0.54->-r requirements.txt (line 4))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.5876825Z   Downloading click-8.5.1-py3-none-any.whl.metadata (2.6 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.5974823Z Collecting h11>=0.8 (from uvicorn<1,>=0.54->uvicorn[standard]<1,>=0.54->-r requirements.txt (line 4))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.6009532Z   Downloading h11-0.16.0-py3-none-any.whl.metadata (8.3 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.6134307Z Collecting six (from pystray<1,>=0.19.5->-r requirements.txt (line 6))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.6176667Z   Downloading six-1.17.0-py2.py3-none-any.whl.metadata (1.7 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.6294028Z Collecting python-xlib>=0.17 (from pystray<1,>=0.19.5->-r requirements.txt (line 6))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.6331061Z   Downloading python_xlib-0.33-py2.py3-none-any.whl.metadata (6.2 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.6556357Z Collecting pyparsing>=2.4.7 (from cloudscraper<2,>=1.2.71->-r requirements.txt (line 9))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.6593005Z   Downloading pyparsing-3.3.4-py3-none-any.whl.metadata (5.8 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.6707211Z Collecting requests-toolbelt>=0.9.1 (from cloudscraper<2,>=1.2.71->-r requirements.txt (line 9))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.6745912Z   Downloading requests_toolbelt-1.0.0-py2.py3-none-any.whl.metadata (14 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.8341363Z Collecting charset_normalizer<4,>=2 (from requests<3,>=2.34->requests[socks]<3,>=2.34->-r requirements.txt (line 12))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.8385232Z   Downloading charset_normalizer-3.5.3-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl.metadata (43 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.8544541Z Collecting idna<4,>=2.5 (from requests<3,>=2.34->requests[socks]<3,>=2.34->-r requirements.txt (line 12))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.8579721Z   Downloading idna-3.22-py3-none-any.whl.metadata (7.2 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.8776226Z Collecting urllib3<3,>=1.26 (from requests<3,>=2.34->requests[socks]<3,>=2.34->-r requirements.txt (line 12))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.8820211Z   Downloading urllib3-2.8.1-py3-none-any.whl.metadata (6.9 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.8989008Z Collecting certifi>=2023.5.7 (from requests<3,>=2.34->requests[socks]<3,>=2.34->-r requirements.txt (line 12))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.9025432Z   Downloading certifi-2026.11.20-py3-none-any.whl.metadata (2.5 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.9166784Z Collecting trio<1.0,>=0.31.0 (from selenium<5,>=4.51->-r requirements.txt (line 13))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.9201784Z   Downloading trio-0.35.0-py3-none-any.whl.metadata (8.5 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.9312177Z Collecting trio-websocket<1.0,>=0.12.2 (from selenium<5,>=4.51->-r requirements.txt (line 13))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.9350941Z   Downloading trio_websocket-0.12.2-py3-none-any.whl.metadata (5.1 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.9519490Z Collecting websocket-client<2.0,>=1.8.0 (from selenium<5,>=4.51->-r requirements.txt (line 13))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:34.9607792Z   Downloading websocket_client-1.9.2-py3-none-any.whl.metadata (8.3 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:35.0644246Z Collecting cffi>=2.0.0 (from cryptography<51,>=50->-r requirements.txt (line 15))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:35.0684516Z   Downloading cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (2.5 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:35.0875341Z Collecting python-dotenv<2.0.0,>=0.19.2 (from confz<3,>=2.1->-r requirements.txt (line 18))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:35.0959219Z   Downloading python_dotenv-1.2.4-py3-none-any.whl.metadata (29 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:35.1074270Z Collecting toml<0.11.0,>=0.10.2 (from confz<3,>=2.1->-r requirements.txt (line 18))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:35.1131628Z   Downloading toml-0.10.2-py2.py3-none-any.whl.metadata (7.1 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:35.1303655Z Collecting python-dateutil>=2.6 (from pendulum<4,>=3.3->-r requirements.txt (line 21))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:35.1348817Z   Downloading python_dateutil-4.0.0-py3-none-any.whl.metadata (7.3 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:35.2670317Z Collecting websockets (from undetected-chromedriver<4,>=3.5.5->-r requirements.txt (line 25))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:35.2707325Z   Downloading websockets-17.4-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl.metadata (6.3 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:35.2864682Z Collecting lxml_html_clean (from lxml[html-clean]<7,>=6.1->-r requirements.txt (line 17))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:35.2910314Z   Downloading lxml_html_clean-0.4.8-py3-none-any.whl.metadata (2.4 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:35.3030709Z Collecting annotated-types>=0.6.0 (from pydantic>=2.9.0->fastapi<1,>=0.143->-r requirements.txt (line 1))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:35.3068491Z   Downloading annotated_types-0.8.0-py3-none-any.whl.metadata (15 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.0379731Z Collecting pydantic-core==2.50.5 (from pydantic>=2.9.0->fastapi<1,>=0.143->-r requirements.txt (line 1))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.0436826Z   Downloading pydantic_core-2.50.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (6.6 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.0582933Z Collecting PySocks!=1.5.7,>=1.5.6 (from requests[socks]<3,>=2.34->-r requirements.txt (line 12))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.0627411Z   Downloading PySocks-1.7.1-py3-none-any.whl.metadata (13 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.0773125Z Collecting attrs>=23.2.0 (from trio<1.0,>=0.31.0->selenium<5,>=4.51->-r requirements.txt (line 13))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.0816632Z   Downloading attrs-26.1.0-py3-none-any.whl.metadata (8.8 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.0938250Z Collecting sortedcontainers (from trio<1.0,>=0.31.0->selenium<5,>=4.51->-r requirements.txt (line 13))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.0975581Z   Downloading sortedcontainers-2.4.0-py2.py3-none-any.whl.metadata (10 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.1084596Z Collecting outcome (from trio<1.0,>=0.31.0->selenium<5,>=4.51->-r requirements.txt (line 13))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.1146463Z   Downloading outcome-1.3.0.post0-py2.py3-none-any.whl.metadata (2.6 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.1241545Z Collecting sniffio>=1.3.0 (from trio<1.0,>=0.31.0->selenium<5,>=4.51->-r requirements.txt (line 13))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.1288388Z   Downloading sniffio-1.3.1-py3-none-any.whl.metadata (3.9 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.1414467Z Collecting wsproto>=0.14 (from trio-websocket<1.0,>=0.12.2->selenium<5,>=4.51->-r requirements.txt (line 13))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.1483864Z   Downloading wsproto-1.3.2-py3-none-any.whl.metadata (5.2 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.1873086Z Collecting httptools>=0.8.0 (from uvicorn[standard]<1,>=0.54->-r requirements.txt (line 4))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.1912702Z   Downloading httptools-0.9.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl.metadata (3.5 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.2343960Z Collecting uvloop>=0.15.1 (from uvicorn[standard]<1,>=0.54->-r requirements.txt (line 4))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.2421009Z   Downloading uvloop-0.24.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (4.9 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.3177021Z Collecting watchfiles>=0.20 (from uvicorn[standard]<1,>=0.54->-r requirements.txt (line 4))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.3216183Z   Downloading watchfiles-1.3.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (4.9 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.3412243Z Collecting pycparser (from cffi>=2.0.0->cryptography<51,>=50->-r requirements.txt (line 15))
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.3446125Z   Downloading pycparser-3.12-py3-none-any.whl.metadata (9.7 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.3695580Z Downloading fastapi-0.168.1-py3-none-any.whl (164 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.3757252Z Downloading opentelemetry_api-1.45.3-py3-none-any.whl (60 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.3813659Z Downloading uvicorn-0.58.0-py3-none-any.whl (89 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.3868930Z Downloading pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (848 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.3960865Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 848.8/848.8 kB 138.6 MB/s  0:00:00
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.4005011Z Downloading pystray-0.19.5-py2.py3-none-any.whl (49 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.4066336Z Downloading pillow-12.3.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (6.9 MB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.4298113Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 6.9/6.9 MB 326.8 MB/s  0:00:00
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.4347933Z Downloading python_multipart-0.0.36-py3-none-any.whl (33 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.4426019Z Downloading cloudscraper-1.2.71-py2.py3-none-any.whl (99 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.4483622Z Downloading colorama-0.4.6-py2.py3-none-any.whl (25 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.4553117Z Downloading pretty_errors-1.2.25-py3-none-any.whl (17 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.4615177Z Downloading requests-2.34.2-py3-none-any.whl (73 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.4684569Z Downloading selenium-4.55.0-py3-none-any.whl (12.3 MB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.5224568Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 12.3/12.3 MB 234.5 MB/s  0:00:00
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.5272382Z Downloading tqdm-4.70.2-py3-none-any.whl (80 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.5337454Z Downloading cryptography-50.0.2-cp311-abi3-manylinux_2_34_x86_64.whl (4.8 MB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.5508844Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4.8/4.8 MB 314.8 MB/s  0:00:00
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.5569851Z Downloading pycryptodome-4.8.0-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (3.6 MB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.5708992Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3.6/3.6 MB 309.3 MB/s  0:00:00
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.5764304Z Downloading lxml-6.2.1-cp312-cp312-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl (5.3 MB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.5952168Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 5.3/5.3 MB 312.9 MB/s  0:00:00
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.6040504Z Downloading confz-2.1.0-py3-none-any.whl (16 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.6110449Z Downloading pydantic_extra_types-2.11.1-py3-none-any.whl (79 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.6174089Z Downloading packaging-26.4-py3-none-any.whl (140 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.6231754Z Downloading pendulum-3.3.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (341 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.6307553Z Downloading croniter-6.2.4-py3-none-any.whl (46 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.6337200Z Using cached setuptools-84.2.1-py3-none-any.whl (876 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.6378807Z Downloading charset_normalizer-3.5.3-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (257 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.6479110Z Downloading idna-3.22-py3-none-any.whl (70 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.6537706Z Downloading pydantic-2.14.4-py3-none-any.whl (494 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.6606080Z Downloading pydantic_core-2.50.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (2.3 MB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.6701708Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2.3/2.3 MB 290.1 MB/s  0:00:00
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.6779796Z Downloading python_dotenv-1.2.4-py3-none-any.whl (23 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.6835894Z Downloading toml-0.10.2-py2.py3-none-any.whl (16 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.6893155Z Downloading trio-0.35.0-py3-none-any.whl (513 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.6957654Z Downloading trio_websocket-0.12.2-py3-none-any.whl (21 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.7009727Z Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.7063083Z Downloading urllib3-2.8.1-py3-none-any.whl (137 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.7118475Z Downloading PySocks-1.7.1-py3-none-any.whl (16 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.7170747Z Downloading websocket_client-1.9.2-py3-none-any.whl (95 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.7387456Z Downloading slimeface-2024.9.27-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (475 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.7539208Z Downloading tzdata-2026.6-py2.py3-none-any.whl (348 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.7600442Z Downloading annotated_doc-0.0.7-py3-none-any.whl (5.3 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.7651277Z Downloading annotated_types-0.8.0-py3-none-any.whl (13 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.7735969Z Downloading anyio-4.16.0-py3-none-any.whl (134 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.7792967Z Downloading attrs-26.1.0-py3-none-any.whl (67 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.7847560Z Downloading certifi-2026.11.20-py3-none-any.whl (127 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.7906974Z Downloading cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (221 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.7972984Z Downloading click-8.5.1-py3-none-any.whl (126 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.8042164Z Downloading h11-0.16.0-py3-none-any.whl (37 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.8106246Z Downloading httptools-0.9.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (552 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.8154893Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 552.8/552.8 kB 113.9 MB/s  0:00:00
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.8203425Z Downloading outcome-1.3.0.post0-py2.py3-none-any.whl (10 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.8258039Z Downloading pyparsing-3.3.4-py3-none-any.whl (124 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.8312276Z Downloading python_dateutil-4.0.0-py3-none-any.whl (92 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.8371873Z Downloading python_xlib-0.33-py2.py3-none-any.whl (182 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.8437274Z Downloading requests_toolbelt-1.0.0-py2.py3-none-any.whl (54 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.8495149Z Downloading six-1.17.0-py2.py3-none-any.whl (11 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.8554182Z Downloading sniffio-1.3.1-py3-none-any.whl (10 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.8616226Z Downloading starlette-1.10.0-py3-none-any.whl (80 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.8675245Z Downloading typing_inspection-0.4.5-py3-none-any.whl (14 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.8734719Z Downloading uvloop-0.24.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (4.5 MB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.8889639Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4.5/4.5 MB 338.4 MB/s  0:00:00
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.8933961Z Downloading watchfiles-1.3.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (458 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.9003007Z Downloading websockets-17.4-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (226 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.9071167Z Downloading wsproto-1.3.2-py3-none-any.whl (24 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.9211458Z Downloading lxml_html_clean-0.4.8-py3-none-any.whl (20 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.9273463Z Downloading pycparser-3.12-py3-none-any.whl (62 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:36.9360793Z Downloading sortedcontainers-2.4.0-py2.py3-none-any.whl (29 kB)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:37.1294032Z Building wheels for collected packages: undetected-chromedriver
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:37.1303563Z   Building wheel for undetected-chromedriver (pyproject.toml): started
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:37.3651472Z   Building wheel for undetected-chromedriver (pyproject.toml): finished with status 'done'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:37.3659282Z   Created wheel for undetected-chromedriver: filename=undetected_chromedriver-3.5.5-py3-none-any.whl size=47130 sha256=124ad98ef7c3923f8c21d3cf8706f4e9a97551238aaeb3ff61605452e96c2ce5
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:37.3661695Z   Stored in directory: /home/runner/.cache/pip/wheels/c4/f1/aa/9de6cf276210554d91e9c0526864563e850a428c5e76da4914
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:37.3705503Z Successfully built undetected-chromedriver
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:37.4885944Z Installing collected packages: sortedcontainers, slimeface, websockets, websocket-client, uvloop, urllib3, tzdata, typing-extensions, tqdm, toml, sniffio, six, setuptools, PyYAML, python-multipart, python-dotenv, PySocks, pyparsing, pycryptodome, pycparser, Pillow, packaging, lxml, idna, httptools, h11, colorama, click, charset_normalizer, certifi, attrs, annotated-types, annotated-doc, wsproto, uvicorn, typing-inspection, requests, python-xlib, python-dateutil, pydantic-core, pretty-errors, outcome, opentelemetry-api, lxml_html_clean, cffi, anyio, watchfiles, trio, starlette, requests-toolbelt, pystray, pydantic, pendulum, cryptography, croniter, trio-websocket, pydantic-extra-types, fastapi, confz, cloudscraper, selenium, undetected-chromedriver
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.5392659Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.5444480Z Successfully installed Pillow-12.3.0 PySocks-1.7.1 PyYAML-6.0.5 annotated-doc-0.0.7 annotated-types-0.8.0 anyio-4.16.0 attrs-26.1.0 certifi-2026.11.20 cffi-2.1.1 charset_normalizer-3.5.3 click-8.5.1 cloudscraper-1.2.71 colorama-0.4.6 confz-2.1.0 croniter-6.2.4 cryptography-50.0.2 fastapi-0.168.1 h11-0.16.0 httptools-0.9.0 idna-3.22 lxml-6.2.1 lxml_html_clean-0.4.8 opentelemetry-api-1.45.3 outcome-1.3.0.post0 packaging-26.4 pendulum-3.3.0 pretty-errors-1.2.25 pycparser-3.12 pycryptodome-4.8.0 pydantic-2.14.4 pydantic-core-2.50.5 pydantic-extra-types-2.11.1 pyparsing-3.3.4 pystray-0.19.5 python-dateutil-4.0.0 python-dotenv-1.2.4 python-multipart-0.0.36 python-xlib-0.33 requests-2.34.2 requests-toolbelt-1.0.0 selenium-4.55.0 setuptools-84.2.1 six-1.17.0 slimeface-2024.9.27 sniffio-1.3.1 sortedcontainers-2.4.0 starlette-1.10.0 toml-0.10.2 tqdm-4.70.2 trio-0.35.0 trio-websocket-0.12.2 typing-extensions-4.16.0 typing-inspection-0.4.5 tzdata-2026.6 undetected-chromedriver-3.5.5 urllib3-2.8.1 uvicorn-0.58.0 uvloop-0.24.0 watchfiles-1.3.0 websocket-client-1.9.2 websockets-17.4 wsproto-1.3.2
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.5452198Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.5452544Z [notice] A new release of pip is available: 26.3 -> 26.3.1
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.5453225Z [notice] To update, run: pip install --upgrade pip
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.7747184Z ##[group]Run go build -o /tmp/abrun ./internal/browser/abrun
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.7748004Z ^[[36;1mgo build -o /tmp/abrun ./internal/browser/abrun^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.7798084Z shell: /usr/bin/bash -e {0}
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.7798535Z env:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.7799092Z   DISPLAY: :99
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.7799479Z   JAVSP_GOOGLE_BROWSER_VNC: 1
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.7800027Z   JAVSP_GOOGLE_CHROMIUM: /usr/bin/google-chrome-stable
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.7800779Z   JAVSP_GOOGLE_CHROMEDRIVER: /usr/local/bin/chromedriver
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.7801433Z   JAVSP_XDESKTOP_CONTROL: /tmp/javsp-xdesktop.sock
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.7802118Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.7802917Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.7803701Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.7804424Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.7805177Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.7805902Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.7806477Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.8146870Z go: downloading github.com/go-rod/rod v0.116.2
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.8391664Z go: downloading golang.org/x/net v0.33.0
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.9452041Z go: downloading golang.org/x/sys v0.28.0
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.9748830Z go: downloading github.com/ysmood/goob v0.4.0
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.9754287Z go: downloading github.com/ysmood/got v0.40.0
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:43.9862095Z go: downloading github.com/ysmood/gson v0.7.3
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:44.0039683Z go: downloading github.com/ysmood/fetchup v0.2.3
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:44.0055305Z go: downloading github.com/ysmood/leakless v0.9.0
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:44.0211022Z go: downloading golang.org/x/text v0.21.0
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6047205Z ##[group]Run nohup python -m javsp_web.browser_manager \
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6047689Z ^[[36;1mnohup python -m javsp_web.browser_manager \^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6048084Z ^[[36;1m  --desktop-supervisor > /tmp/supervisor.log 2>&1 &^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6048443Z ^[[36;1mfor i in $(seq 1 60); do^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6049044Z ^[[36;1m  [ -S "$JAVSP_XDESKTOP_CONTROL" ] && break^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6049355Z ^[[36;1m  sleep 0.5^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6049575Z ^[[36;1mdone^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6049804Z ^[[36;1mtest -S "$JAVSP_XDESKTOP_CONTROL"^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6050101Z ^[[36;1mcat /tmp/supervisor.log^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6082706Z shell: /usr/bin/bash -e {0}
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6082967Z env:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6083163Z   DISPLAY: :99
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6083380Z   JAVSP_GOOGLE_BROWSER_VNC: 1
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6083702Z   JAVSP_GOOGLE_CHROMIUM: /usr/bin/google-chrome-stable
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6084119Z   JAVSP_GOOGLE_CHROMEDRIVER: /usr/local/bin/chromedriver
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6084525Z   JAVSP_XDESKTOP_CONTROL: /tmp/javsp-xdesktop.sock
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6084907Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6085340Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6085797Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6086192Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6086582Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6086981Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:42:59.6087314Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:00.6318283Z ##[group]Run go test -count=1 -timeout 20m -run 'TestReal' -v ./internal/browser/
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:00.6319372Z ^[[36;1mgo test -count=1 -timeout 20m -run 'TestReal' -v ./internal/browser/^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:00.6352414Z shell: /usr/bin/bash -e {0}
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:00.6352787Z env:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:00.6353072Z   DISPLAY: :99
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:00.6353469Z   JAVSP_GOOGLE_BROWSER_VNC: 1
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:00.6353906Z   JAVSP_GOOGLE_CHROMIUM: /usr/bin/google-chrome-stable
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:00.6354410Z   JAVSP_GOOGLE_CHROMEDRIVER: /usr/local/bin/chromedriver
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:00.6354879Z   JAVSP_XDESKTOP_CONTROL: /tmp/javsp-xdesktop.sock
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:00.6355353Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:00.6355918Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:00.6356477Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:00.6357113Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:00.6357651Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:00.6358201Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:00.6358879Z   JAVSP_BROWSER_REAL: 1
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:00.6359231Z   JAVSP_BROWSER_STRESS_CYCLES: 8
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:00.6359629Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:04.8151967Z === RUN   TestRealLaunchCloseNoResidue
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:09.7125223Z --- PASS: TestRealLaunchCloseNoResidue (4.90s)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:43:09.7126067Z === RUN   TestRealIdleClose60s
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:11.9203148Z --- PASS: TestRealIdleClose60s (62.21s)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:11.9204138Z === RUN   TestRealStressCycles
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:31.0385199Z     realbrowser_linux_test.go:249: stress 8 cycles: rss 16.5 -> 16.9 MB, fds 10 -> 10, orphans reaped 79
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:31.0387730Z --- PASS: TestRealStressCycles (19.12s)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:31.0388942Z === RUN   TestRealCancelClosesTree
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:33.2194544Z --- PASS: TestRealCancelClosesTree (2.18s)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:33.2195651Z PASS
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:33.2196816Z ok  	javsp-go/internal/browser	88.409s
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:33.2615880Z ##[group]Run python scripts/browser_ab.py --rounds 3 --timeout 120 --gap 5 --abrun /tmp/abrun --out /tmp/ab-results.json --html-dir /tmp/ab-html
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:33.2617229Z ^[[36;1mpython scripts/browser_ab.py --rounds 3 --timeout 120 --gap 5 --abrun /tmp/abrun --out /tmp/ab-results.json --html-dir /tmp/ab-html^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:33.2652190Z shell: /usr/bin/bash -e {0}
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:33.2652535Z env:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:33.2652927Z   DISPLAY: :99
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:33.2653243Z   JAVSP_GOOGLE_BROWSER_VNC: 1
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:33.2653605Z   JAVSP_GOOGLE_CHROMIUM: /usr/bin/google-chrome-stable
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:33.2653987Z   JAVSP_GOOGLE_CHROMEDRIVER: /usr/local/bin/chromedriver
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:33.2654349Z   JAVSP_XDESKTOP_CONTROL: /tmp/javsp-xdesktop.sock
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:33.2654727Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:33.2655171Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:33.2655654Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:33.2656043Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:33.2656438Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:33.2656827Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:33.2657152Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:42.5863152Z [ab] f101w #1 python: passed=True state=done 6.87s code= ray=a6b60514fae0d321-IAD
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:44:56.4432640Z [ab] f101w #1 go: passed=True state=done 4.634847329s code= ray=a6b6056d8bebd321-IAD
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:45:10.2160541Z [ab] f101w #2 go: passed=True state=done 4.55973669s code= ray=a6b605c42f61d321-IAD
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:45:22.8449317Z [ab] f101w #2 python: passed=True state=done 5.59s code= ray=a6b6061a3833d321-IAD
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:45:35.2712245Z [ab] f101w #3 python: passed=True state=done 5.37s code= ray=a6b606692be7d321-IAD
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:45:49.0482315Z [ab] f101w #3 go: passed=True state=done 4.558518504s code= ray=a6b606b6c9ddd321-IAD
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:49:56.5243091Z [ab] javlibrary #1 python: passed=False state=error 240.38s code=timeout ray=a6b6070d3d4ab9e3-IAD
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:54:06.0362567Z [ab] javlibrary #1 go: passed=False state=error 240.373350793s code=timeout ray=a6b60d17d9722bec-IAD
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T12:58:15.6972388Z [ab] javlibrary #2 go: passed=False state=error 240.523272482s code=timeout ray=a6b6132f2d6eb9e3-IAD
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:02:23.1542895Z [ab] javlibrary #2 python: passed=False state=error 240.38s code=timeout ray=a6b61947b8e2b9e3-IAD
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:06:30.6647032Z [ab] javlibrary #3 python: passed=False state=error 240.38s code=timeout ray=a6b61f527abd4251-EWR
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:10:40.1820119Z [ab] javlibrary #3 go: passed=False state=error 240.378436427s code=timeout ray=a6b6255d3da02bec-IAD
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:10:50.0897891Z [ab] javdb #1 python: passed=True state=done 2.62s code= ray=a6b62b752821de94-EWR
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:01.5641928Z [ab] javdb #1 go: passed=True state=done 2.056538212s code= ray=a6b62bb2d856de94-EWR
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:13.0422173Z [ab] javdb #2 go: passed=True state=done 2.072652714s code= ray=a6b62bfa8a0dde94-EWR
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:22.6763012Z [ab] javdb #2 python: passed=True state=done 2.37s code= ray=a6b62c424b48c434-EWR
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:32.5019692Z [ab] javdb #3 python: passed=True state=done 2.59s code= ray=a6b62c7e7d30c434-EWR
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:43.9603330Z [ab] javdb #3 go: passed=True state=done 2.042764256s code= ray=a6b62cbbeb80de94-EWR
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:48.9816507Z ## 191 P3b-linux A/B (CI Xvfb headed)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:48.9816896Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:48.9818800Z Egress: `{'fl': '350f248', 'h': 'www.cloudflare.com', 'ip': '172.203.253.193', 'ts': '1797511473.000', 'visit_scheme': 'https', 'uag': 'Python-urllib/3.12', 'colo': 'IAD', 'sliver': '050-tier1', 'http': 'http/1.1', 'loc': 'US', 'tls': 'TLSv1.3', 'sni': 'plaintext', 'warp': 'off', 'gateway': 'off', 'rbi': 'off', 'bext': 'off', 'kex': 'X25519MLKEM768'}`
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:48.9820464Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:48.9821190Z | site | arm | pass | avg s | avg RSS MB | leftover | zombies | codes |
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:48.9821819Z |---|---|---|---|---|---|---|---|
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:48.9822263Z | f101w | go | 3/3 | 4.58 | 1954.9 | 0 | 0 | - |
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:48.9823030Z | f101w | python | 3/3 | 5.94 | 1683.9 | 0 | 0 | - |
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:48.9823538Z | javdb | go | 3/3 | 2.06 | 1709.1 | 0 | 0 | - |
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:48.9824022Z | javdb | python | 3/3 | 2.53 | 1412.5 | 0 | 0 | - |
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:48.9824581Z | javlibrary | go | 0/3 | 240.43 | 2730.0 | 0 | 0 | {'timeout': 3} |
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:48.9825253Z | javlibrary | python | 0/3 | 240.38 | 2409.2 | 0 | 0 | {'timeout': 3} |
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:48.9825661Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:48.9825916Z Per-round cf-ray/preflight detail in the JSON artifact.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:48.9826304Z 
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0834217Z ##[group]Run echo '--- chrome/chromedriver residue ---'
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0834673Z ^[[36;1mecho '--- chrome/chromedriver residue ---'^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0835040Z ^[[36;1mps -eo pid,ppid,pgid,stat,rss,args \^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0835418Z ^[[36;1m  | grep -iE 'chrom|Xvfb' | grep -v grep || echo 'none'^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0835761Z ^[[36;1mecho '--- zombies ---'^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0836072Z ^[[36;1mps -eo pid,stat,args | awk '$2 ~ /Z/' || true^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0836398Z ^[[36;1mecho '--- supervisor log ---'^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0836684Z ^[[36;1mcat /tmp/supervisor.log || true^[[0m
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0869214Z shell: /usr/bin/bash -e {0}
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0869463Z env:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0869654Z   DISPLAY: :99
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0869874Z   JAVSP_GOOGLE_BROWSER_VNC: 1
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0870175Z   JAVSP_GOOGLE_CHROMIUM: /usr/bin/google-chrome-stable
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0870556Z   JAVSP_GOOGLE_CHROMEDRIVER: /usr/local/bin/chromedriver
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0870956Z   JAVSP_XDESKTOP_CONTROL: /tmp/javsp-xdesktop.sock
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0871325Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0871755Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0872183Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0872565Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0872957Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0873346Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0873682Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.0927476Z --- chrome/chromedriver residue ---
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1032971Z    4942    4939    2052 S    17052 Xvfb :99 -screen 0 1440x900x24 -ac +extension GLX +render -noreset
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1034498Z --- zombies ---
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1125561Z --- supervisor log ---
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1202868Z ##[group]Run actions/upload-artifact@v4
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1203178Z with:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1203382Z   name: ab-results
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1203686Z   path: /tmp/ab-results.json
+Xvfb headed real-browser + A/B	UNKNOWN STEP	/tmp/supervisor.log
+Xvfb headed real-browser + A/B	UNKNOWN STEP	/tmp/ab-html/
+Xvfb headed real-browser + A/B	UNKNOWN STEP	
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1204053Z   if-no-files-found: warn
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1204301Z   compression-level: 6
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1204529Z   overwrite: false
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1204753Z   include-hidden-files: false
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1204993Z env:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1205194Z   DISPLAY: :99
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1205400Z   JAVSP_GOOGLE_BROWSER_VNC: 1
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1205695Z   JAVSP_GOOGLE_CHROMIUM: /usr/bin/google-chrome-stable
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1206078Z   JAVSP_GOOGLE_CHROMEDRIVER: /usr/local/bin/chromedriver
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1206450Z   JAVSP_XDESKTOP_CONTROL: /tmp/javsp-xdesktop.sock
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1206831Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1207290Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1207721Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1208104Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1208489Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1209174Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.1209502Z ##[endgroup]
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.2982093Z (node:14548) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.2983955Z (Use `node --trace-deprecation ...` to show where the warning was created)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.3074804Z Multiple search paths detected. Calculating the least common ancestor of all paths
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.3078391Z The least common ancestor is /tmp. This will be the root directory of the artifact
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.3079760Z With the provided path, there will be 2 files uploaded
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.3081680Z Artifact name is valid!
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.3082586Z Root directory input is valid!
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.5656656Z Beginning upload of artifact content to blob storage
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.5925309Z (node:14548) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.6394073Z Uploaded bytes 3550
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.6577664Z Finished uploading artifact content to blob storage!
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.6579375Z SHA256 digest of uploaded artifact zip is d5458fbfdef16c8d41213d89e2cbd9a52053e3f8c8ec9a717314da07c88db6d2
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.6580890Z Finalizing artifact upload
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.9932022Z Artifact ab-results.zip successfully finalized. Artifact ID 17119936294
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.9933120Z Artifact ab-results has been successfully uploaded! Final size is 3550 bytes. Artifact ID is 17119936294
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:49.9939276Z Artifact download URL: https://github.com/cruz0407/javsp-web-fnos/actions/runs/50055303561/artifacts/17119936294
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:50.0141745Z Post job cleanup.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:50.1451910Z (node:14562) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:50.1452696Z (Use `node --trace-deprecation ...` to show where the warning was created)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:50.1591177Z Post job cleanup.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:50.2955062Z (node:14570) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:50.2955884Z (Use `node --trace-deprecation ...` to show where the warning was created)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:50.3090224Z [command]/opt/hostedtoolcache/go/1.22.12/x64/bin/go env GOMODCACHE
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:50.3141959Z [command]/opt/hostedtoolcache/go/1.22.12/x64/bin/go env GOCACHE
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:50.3181255Z /home/runner/go/pkg/mod
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:50.3206873Z /home/runner/.cache/go-build
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:50.3464908Z [command]/usr/bin/tar --posix -cf cache.tzst --exclude cache.tzst -P -C /home/runner/work/javsp-web-fnos/javsp-web-fnos --files-from manifest.txt --use-compress-program zstdmt
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:51.0356238Z Failed to save: Unable to reserve cache with key setup-go-Linux-x64-ubuntu26-go-1.22.12-238b91451285c3a1517f1772bc5b34eca3d46e1c9f7bb38dae25528da9adb55e, another job may be creating this cache.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:51.0563892Z Post job cleanup.
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:51.1491080Z [command]/usr/bin/git version
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:51.1540801Z git version 2.56.1
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:51.1587234Z Temporarily overriding HOME='/home/runner/work/_temp/4fa041ad-4ffa-4080-bfa6-a0de76aba082' before making global git config changes
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:51.1589009Z Adding repository directory to the temporary git global config as a safe directory
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:51.1594312Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/javsp-web-fnos/javsp-web-fnos
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:51.1642409Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:51.1683423Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:51.2048486Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:51.2099621Z http.https://github.com/.extraheader
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:51.2105196Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:51.2145209Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:51.2491847Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:51.2541647Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:51.2985423Z Cleaning up orphan processes
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:51.3297065Z Terminate orphan process: pid (4939) (python)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:51.3326771Z Terminate orphan process: pid (4942) (Xvfb)
+Xvfb headed real-browser + A/B	UNKNOWN STEP	2026-12-17T13:11:51.3471483Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-go@v5, actions/setup-python@v5, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

@@ -1,5 +1,8 @@
 # 191 · P3b-linux — Go 浏览器 Linux/真机验证 + 进程治理
 
+> **后续批次**：191·P3c（引擎接线 + head-only 验收门 2 兜底 + A/B 复跑）见
+> [`REPORT-P3C.md`](REPORT-P3C.md)。本文件为 P3b-linux 基线报告（A/B「前」数字出处）。
+
 基线 `origin/go-full@dffb2f91`（含 P3b-manager）。分支 `cruz0407/191-p3b-linux`。
 模型 `ali/qwen4-max`（百炼全量）。依据 `docs/reports/191-study-antibot.md` §5/§6 与
 P3b-manager REPORT §8 遗留清单。范围：`go/internal/browser/`（+`abrun` 对照 runner）、
