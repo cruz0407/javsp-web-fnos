@@ -105,7 +105,11 @@ func upgradeWebSocket(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
 	response := "HTTP/1.1 101 Switching Protocols\r\n" +
 		"Upgrade: websocket\r\n" +
 		"Connection: Upgrade\r\n" +
-		"Sec-WebSocket-Accept: " + wsAcceptKey(key) + "\r\n\r\n"
+		"Sec-WebSocket-Accept: " + wsAcceptKey(key) + "\r\n"
+	if subprotocol := wsSelectSubprotocol(r.Header.Get("Sec-WebSocket-Protocol")); subprotocol != "" {
+		response += "Sec-WebSocket-Protocol: " + subprotocol + "\r\n"
+	}
+	response += "\r\n"
 	if _, err := conn.Write([]byte(response)); err != nil {
 		_ = conn.Close()
 		return nil, err
@@ -120,6 +124,20 @@ func headerContainsToken(value, token string) bool {
 		}
 	}
 	return false
+}
+
+// wsSelectSubprotocol picks the subprotocol this proxy serves from the
+// client's offer (RFC 6455 §4.2.2). noVNC clients that require the binary
+// subprotocol fail the handshake unless the server echoes it; the shipped
+// noVNC UI offers none, and then no header is sent (Python/uvicorn parity).
+// Unsupported offers are never answered with an invented protocol.
+func wsSelectSubprotocol(offers string) string {
+	for _, part := range strings.Split(offers, ",") {
+		if strings.TrimSpace(part) == "binary" {
+			return "binary"
+		}
+	}
+	return ""
 }
 
 func (c *wsConn) readFrame() (opcode byte, masked bool, payload []byte, err error) {
