@@ -20,9 +20,7 @@ package pyjson
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"math"
 	"reflect"
 	"sort"
@@ -36,13 +34,29 @@ import (
 // serialised payload bytes produced by json.dumps(..., ensure_ascii=False,
 // separators=(",", ":")), whose key order follows dict insertion order, so Go
 // maps (which randomise order) cannot be used for these payloads.
+//
+// Keys and values live in parallel slices instead of a map: task summaries
+// are small objects (<= ~25 keys) created in the hundreds of thousands during
+// the cold overview build, and a Go map per object allocated ~5 KiB of bucket
+// overhead per 1 KiB summary. Linear scan over a contiguous key slice is
+// cache-friendly and uses an order of magnitude less memory.
 type OrderedMap struct {
 	keys []string
-	vals map[string]any
+	vals []any
 }
 
 // NewOrderedMap returns an empty ordered object.
-func NewOrderedMap() *OrderedMap { return &OrderedMap{vals: map[string]any{}} }
+func NewOrderedMap() *OrderedMap { return &OrderedMap{} }
+
+// index returns the position of key, or -1 when absent.
+func (m *OrderedMap) index(key string) int {
+	for i, existing := range m.keys {
+		if existing == key {
+			return i
+		}
+	}
+	return -1
+}
 
 // Set stores a value. Updating an existing key keeps its original position,
 // exactly like a Python dict; a new key is appended.
@@ -50,13 +64,12 @@ func (m *OrderedMap) Set(key string, value any) *OrderedMap {
 	if m == nil {
 		return m
 	}
-	if m.vals == nil {
-		m.vals = map[string]any{}
+	if i := m.index(key); i >= 0 {
+		m.vals[i] = value
+		return m
 	}
-	if _, exists := m.vals[key]; !exists {
-		m.keys = append(m.keys, key)
-	}
-	m.vals[key] = value
+	m.keys = append(m.keys, key)
+	m.vals = append(m.vals, value)
 	return m
 }
 
@@ -73,8 +86,10 @@ func (m *OrderedMap) Get(key string) (any, bool) {
 	if m == nil {
 		return nil, false
 	}
-	v, ok := m.vals[key]
-	return v, ok
+	if i := m.index(key); i >= 0 {
+		return m.vals[i], true
+	}
+	return nil, false
 }
 
 // Has reports whether the key exists.
@@ -88,16 +103,12 @@ func (m *OrderedMap) Delete(key string) {
 	if m == nil {
 		return
 	}
-	if _, ok := m.vals[key]; !ok {
+	i := m.index(key)
+	if i < 0 {
 		return
 	}
-	delete(m.vals, key)
-	for i, k := range m.keys {
-		if k == key {
-			m.keys = append(m.keys[:i], m.keys[i+1:]...)
-			break
-		}
-	}
+	m.keys = append(m.keys[:i], m.keys[i+1:]...)
+	m.vals = append(m.vals[:i], m.vals[i+1:]...)
 }
 
 // Keys returns the ordered key slice (do not mutate the returned backing array).
@@ -119,18 +130,20 @@ func (m *OrderedMap) Len() int {
 // Clone makes a shallow copy with the same key order and list values copied one
 // level deep (matching the lists the Python merge mutates).
 func (m *OrderedMap) Clone() *OrderedMap {
-	out := NewOrderedMap()
 	if m == nil {
-		return out
+		return &OrderedMap{}
 	}
-	for _, k := range m.keys {
-		v := m.vals[k]
+	out := &OrderedMap{
+		keys: append([]string(nil), m.keys...),
+		vals: make([]any, len(m.vals)),
+	}
+	for i, v := range m.vals {
 		if list, ok := v.([]any); ok {
 			cp := make([]any, len(list))
 			copy(cp, list)
 			v = cp
 		}
-		out.Set(k, v)
+		out.vals[i] = v
 	}
 	return out
 }
@@ -454,7 +467,7 @@ func (e *encoder) encodeOrderedMap(m *OrderedMap, depth int) error {
 		}
 		e.encodeString(name)
 		e.key(name)
-		if err := e.encodeValue(m.vals[name], depth+1); err != nil {
+		if err := e.encodeValue(m.vals[idx], depth+1); err != nil {
 			return err
 		}
 		if idx < len(keys)-1 {
@@ -840,76 +853,6 @@ func DumpPretty(v any) ([]byte, error) { return EncodePretty(v) }
 // ---------------------------------------------------------------------------
 // Parser
 // ---------------------------------------------------------------------------
-
-// ParseJSON decodes JSON into an order-preserving value tree. Numbers stay as
-// Number literals so serialising the tree reproduces the input spelling.
-func ParseJSON(data []byte) (any, error) {
-	dec := json.NewDecoder(strings.NewReader(string(data)))
-	dec.UseNumber()
-	v, err := parseJSONValue(dec)
-	if err != nil {
-		return nil, err
-	}
-	// Reject trailing content, like json.loads.
-	if tok, err := dec.Token(); err != io.EOF {
-		if err == nil {
-			return nil, fmt.Errorf("trailing JSON token %v", tok)
-		}
-		return nil, err
-	}
-	return v, nil
-}
-
-func parseJSONValue(dec *json.Decoder) (any, error) {
-	tok, err := dec.Token()
-	if err != nil {
-		return nil, err
-	}
-	switch t := tok.(type) {
-	case json.Delim:
-		switch t {
-		case '{':
-			obj := NewOrderedMap()
-			for dec.More() {
-				keyTok, err := dec.Token()
-				if err != nil {
-					return nil, err
-				}
-				key, ok := keyTok.(string)
-				if !ok {
-					return nil, errors.New("object key is not a string")
-				}
-				val, err := parseJSONValue(dec)
-				if err != nil {
-					return nil, err
-				}
-				obj.Set(key, val)
-			}
-			if _, err := dec.Token(); err != nil { // consume '}'
-				return nil, err
-			}
-			return obj, nil
-		case '[':
-			list := []any{}
-			for dec.More() {
-				val, err := parseJSONValue(dec)
-				if err != nil {
-					return nil, err
-				}
-				list = append(list, val)
-			}
-			if _, err := dec.Token(); err != nil { // consume ']'
-				return nil, err
-			}
-			return list, nil
-		}
-	case json.Number:
-		return Number(t.String()), nil
-	case string, bool, nil:
-		return t, nil
-	}
-	return tok, nil
-}
 
 // ConvertToOrdered deep-converts a decoded Go value tree (map[string]any /
 // []any / json.Number) into ordered values: maps become *OrderedMap with

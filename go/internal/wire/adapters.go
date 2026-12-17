@@ -40,6 +40,10 @@ type librarySources struct {
 
 func (s *librarySources) store() *tasks.TaskStore { return s.app.Tasks }
 
+// OwnedCatalog reports that Catalog returns freshly parsed rows the caller may
+// mutate (httpsrv skips its defensive Clone for these).
+func (s *librarySources) OwnedCatalog() bool { return true }
+
 // Catalog mirrors task_store.catalog: every library_films summary plus the
 // _video_paths/_original_paths helper fields.
 func (s *librarySources) Catalog() ([]*httpsrv.OrderedMap, error) {
@@ -172,7 +176,7 @@ func (s *librarySources) Stat(path string) error {
 
 // orderedObject parses JSON text into an ordered object.
 func orderedObject(text string) (*httpsrv.OrderedMap, error) {
-	parsed, err := pyjson.ParseJSON([]byte(text))
+	parsed, err := pyjson.ParseJSONString(text)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +192,7 @@ func decodeJSONList(text string) []any {
 	if strings.TrimSpace(text) == "" {
 		return []any{}
 	}
-	parsed, err := pyjson.ParseJSON([]byte(text))
+	parsed, err := pyjson.ParseJSONString(text)
 	if err != nil {
 		return []any{}
 	}

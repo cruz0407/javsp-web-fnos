@@ -88,13 +88,19 @@ func pyStrValue(value any) string {
 	return strValue(value)
 }
 
+var pythonCasefoldReplacer = strings.NewReplacer(
+	"ß", "ss", "ẞ", "ss", "ς", "σ", "µ", "μ", "ſ", "s",
+	"ﬀ", "ff", "ﬁ", "fi", "ﬂ", "fl", "ﬃ", "ffi", "ﬄ", "ffl", "ﬅ", "st", "ﬆ", "st",
+)
+
 func pythonCasefold(value string) string {
 	lowered := strings.ToLower(value)
-	replacer := strings.NewReplacer(
-		"ß", "ss", "ẞ", "ss", "ς", "σ", "µ", "μ", "ſ", "s",
-		"ﬀ", "ff", "ﬁ", "fi", "ﬂ", "fl", "ﬃ", "ffi", "ﬄ", "ffl", "ﬅ", "st", "ﬆ", "st",
-	)
-	return replacer.Replace(lowered)
+	for i := 0; i < len(lowered); i++ {
+		if lowered[i] >= 0x80 {
+			return pythonCasefoldReplacer.Replace(lowered)
+		}
+	}
+	return lowered
 }
 
 // localRoots mirrors media._local_roots.
