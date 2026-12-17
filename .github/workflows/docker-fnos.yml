@@ -2,7 +2,9 @@ name: Docker (fnos bridge)
 
 on:
   push:
-    branches: [main, dev]
+    # cruz0407/189-go-dev runs the Go stage + go-preview image only; the
+    # production Python build job is explicitly skipped for it below.
+    branches: [main, dev, cruz0407/189-go-dev]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -104,11 +106,160 @@ jobs:
           ls -lh "$RUNNER_TEMP/javsp-go-linux-amd64"
           file "$RUNNER_TEMP/javsp-go-linux-amd64" || true
 
-  build:
-    # dev pushes run the Go stage only; main/tags/manual keep the full Python
-    # acceptance and image build/publish path unchanged.
+  go-preview:
+    # Go runtime preview image (item 189 · B7). Only the dev branch push or a
+    # manual dispatch builds and publishes it, and only under the
+    # go-preview-<shortsha> tag: latest and every production tag stay untouched.
+    name: Go preview image (Dockerfile.go)
     if: >-
-      github.ref != 'refs/heads/dev' ||
+      github.ref == 'refs/heads/cruz0407/189-go-dev' ||
+      github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute Go preview tag
+        id: tag
+        run: |
+          short="${GITHUB_SHA::7}"
+          repo="${GITHUB_REPOSITORY,,}"
+          echo "short=${short}" >> "$GITHUB_OUTPUT"
+          echo "tag=ghcr.io/${repo}:go-preview-${short}" \
+            >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Go preview image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.go
+          platforms: linux/amd64
+          load: true
+          tags: javsp-go-preview:verify
+          build-args: |
+            JAVSP_WEB_RELEASE_LABEL=go-preview
+            JAVSP_WEB_RELEASE_COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=javsp-go-preview
+          cache-to: type=gha,scope=javsp-go-preview,mode=max
+
+      - name: Smoke Go preview image contents
+        run: |
+          docker run --rm --entrypoint sh javsp-go-preview:verify -ec '
+            test -x /app/javsp-go
+            /app/javsp-go -h 2>&1 | head -5
+            chromium --version
+            chromedriver --version
+            ffmpeg -version >/dev/null
+            ffprobe -version >/dev/null
+            python3 /app/scripts/go_browser_bridge.py --self-test
+            ! python3 -c "import fastapi" 2>/dev/null
+          '
+          docker run --rm --entrypoint python3 javsp-go-preview:verify \
+            -c "import javsp_web.health_probe"
+          docker run --rm --entrypoint python3 javsp-go-preview:verify \
+            -c "import selenium, undetected_chromedriver"
+
+      - name: Smoke Go preview runtime (Go /health + bridge + Xvfb)
+        run: |
+          set -euo pipefail
+          docker run -d --name go-preview-smoke \
+            -p 127.0.0.1:18090:8090 \
+            javsp-go-preview:verify
+          cleanup() { docker rm -f go-preview-smoke >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          ready=0
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:18090/health \
+              >/dev/null 2>&1; then
+              ready=1; break
+            fi
+            if ! docker ps --format '{{.Names}}' \
+              | grep -qx go-preview-smoke; then break; fi
+            sleep 1
+          done
+          if [ "$ready" != 1 ]; then
+            docker logs go-preview-smoke || true
+            exit 1
+          fi
+          {
+            echo '### Go preview startup smoke'
+            echo
+            printf 'GET /health -> '
+            curl -fsS http://127.0.0.1:18090/health
+            echo
+            printf 'GET /api/public-info -> '
+            curl -fsS http://127.0.0.1:18090/api/public-info
+            echo
+            printf 'bridge /health -> '
+            docker exec go-preview-smoke \
+              python3 /app/scripts/go_browser_bridge.py \
+                --probe 127.0.0.1:8095
+            echo
+            docker exec go-preview-smoke sh -c \
+              'test -e /tmp/.X11-unix/X99 && echo "Xvfb X99 ok"'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          docker logs go-preview-smoke | tail -40 \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push Go preview image (never latest / production tags)
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          case "$TAG" in
+            ghcr.io/*:go-preview-*) ;;
+            *) echo "refusing to push non-preview tag: $TAG" >&2; exit 1 ;;
+          esac
+          docker tag javsp-go-preview:verify "$TAG"
+          docker push "$TAG"
+
+      - name: Record Go preview digest and size
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          digest=$(docker buildx imagetools inspect "$TAG" \
+            --format '{{.Manifest.Digest}}')
+          size=$(docker image inspect javsp-go-preview:verify \
+            --format '{{.Size}}')
+          {
+            echo '### Go preview image'
+            echo
+            echo "- tag: \`${TAG}\`"
+            echo "- digest: \`${digest}\`"
+            echo "- image size (linux/amd64): ${size} bytes"
+            echo "- source commit: \`${GITHUB_SHA}\`"
+            echo
+            echo 'Per-layer history (size + created-by):'
+            docker history --no-trunc \
+              --format '{{.Size}} {{.CreatedBy}}' \
+              javsp-go-preview:verify | cut -c1-240 | sed 's/^/    /'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' "${TAG}@${digest}" > go-preview-digest.txt
+
+      - name: Upload Go preview digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-preview-image
+          path: go-preview-digest.txt
+          if-no-files-found: error
+
+  build:
+    # dev and the Go preview branch run the Go stage (and go-preview publish)
+    # only; main/tags/manual keep the full Python acceptance and image
+    # build/publish path unchanged.
+    if: >-
+      (github.ref != 'refs/heads/dev' &&
+       github.ref != 'refs/heads/cruz0407/189-go-dev') ||
       github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     env:
