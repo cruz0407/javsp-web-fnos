@@ -4,7 +4,7 @@ on:
   push:
     # cruz0407/189-go-dev runs the Go stage + go-preview image only; the
     # production Python build job is explicitly skipped for it below.
-    branches: [main, dev, cruz0407/189-go-dev]
+    branches: [main, dev, cruz0407/189-go-dev, cruz0407/189-p8-discovery]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
