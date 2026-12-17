@@ -1,0 +1,4 @@
+round javlibrary python-uc #1 success=False total=90.5s challenge=True verify=None malloc=44364 leave=0 err='' cf-ray=a6b445d41aa985c7-HKG
+round javlibrary python-uc #2 success=False total=90.4s challenge=True verify=None malloc=44405 leave=0 err='' cf-ray=a6b448514c6a4fc8-HKG
+round javlibrary python-uc #3 success=False total=90.6s challenge=True verify=None malloc=44406 leave=0 err='' cf-ray=a6b44ab9782babcb-HKG
+wrote results/python-coherent-javlibrary-3rounds.json

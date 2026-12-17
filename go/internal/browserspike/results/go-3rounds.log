@@ -1,0 +1,74 @@
+browserspike: binary=C:\Program Files\Google\Chrome\Application\chrome.exe version=158.0.8127.91 drivers=[rod chromedp] sites=[f101w javlibrary javdb] rounds=3 timeout=2m0s headless=false stealth=true
+exit before: fl=976f59
+h=www.cloudflare.com
+ip=169.128.55.206
+ts=1797492292.000
+visit_scheme=https
+uag=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36
+colo=HKG
+sliver=none
+http=http/2
+loc=TW
+tls=TLSv1.3
+sni=plaintext
+warp=off
+gateway=off
+rbi=off
+bext=off
+kex=X25519
+preflight f101w      status=403 cf-ray=a6b430ceeeba0507-HKG mitigated="challenge" title="Just a moment..." challenge=true bytes=5334
+preflight javlibrary status=403 cf-ray=a6b430d2ab65dd32-HKG mitigated="challenge" title="Just a moment..." challenge=true bytes=5267
+preflight javdb      status=200 cf-ray=a6b430d63fd08e07-HKG mitigated="" title="Daily censored movies ranking | JavDB, Online information source for adult movies" challenge=false bytes=99439
+round f101w      rod      #1 success=true total=11.7s launch=1.4s challenge=false verify=true malloc=29506 leave=0 err="" cf-ray=a6b4312aeb27e2e3-HKG
+2026/12/17 15:25:15 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+2026/12/17 15:25:17 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+2026/12/17 15:25:22 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+2026/12/17 15:25:24 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+round f101w      chromedp #1 success=true total=11.6s launch=5.1s challenge=false verify=true malloc=29506 leave=0 err="" cf-ray=a6b4319ba9a98b89-HKG
+2026/12/17 15:25:33 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+2026/12/17 15:25:35 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+2026/12/17 15:25:40 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+2026/12/17 15:25:42 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+round f101w      chromedp #2 success=true total=11.9s launch=5.3s challenge=false verify=true malloc=29506 leave=0 err="" cf-ray=a6b4320ccfde848a-HKG
+round f101w      rod      #2 success=true total=12.9s launch=1.4s challenge=false verify=true malloc=29506 leave=0 err="" cf-ray=a6b432845a6909cc-HKG
+round f101w      rod      #3 success=true total=11.4s launch=1.3s challenge=false verify=true malloc=29506 leave=0 err="" cf-ray=a6b432f25d75d76d-HKG
+2026/12/17 15:26:28 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+2026/12/17 15:26:30 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+2026/12/17 15:26:35 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+2026/12/17 15:26:37 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+round f101w      chromedp #3 success=true total=11.6s launch=5.4s challenge=false verify=true malloc=29506 leave=0 err="" cf-ray=a6b43362e9aff9ad-HKG
+round javlibrary rod      #1 success=true total=11.6s launch=1.3s challenge=false verify=true malloc=29933 leave=0 err="" cf-ray=a6b433d42bca02c2-HKG
+2026/12/17 15:27:03 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+2026/12/17 15:27:06 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+2026/12/17 15:27:12 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+2026/12/17 15:27:14 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+round javlibrary chromedp #1 success=true total=12.1s launch=5.0s challenge=false verify=true malloc=29933 leave=0 err="" cf-ray=a6b434465f2c85e0-HKG
+2026/12/17 15:27:22 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+2026/12/17 15:27:25 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+2026/12/17 15:27:30 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+2026/12/17 15:27:32 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+round javlibrary chromedp #2 success=true total=12.0s launch=5.3s challenge=false verify=true malloc=29933 leave=0 err="" cf-ray=a6b434ba888920dd-HKG
+round javlibrary rod      #2 success=true total=11.3s launch=1.5s challenge=false verify=true malloc=29933 leave=0 err="" cf-ray=a6b43527cae78b42-HKG
+round javlibrary rod      #3 success=true total=12.1s launch=1.4s challenge=false verify=true malloc=29933 leave=0 err="" cf-ray=a6b4359b6d88383f-HKG
+2026/12/17 15:28:16 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+2026/12/17 15:28:19 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+2026/12/17 15:28:24 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+2026/12/17 15:28:27 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+round javlibrary chromedp #3 success=true total=12.0s launch=4.9s challenge=false verify=true malloc=29933 leave=0 err="" cf-ray=a6b43610f894854e-HKG
+round javdb      rod      #1 success=true total=1.4s launch=1.3s challenge=false verify=true malloc=87551 leave=0 err="" cf-ray=a6b43640f8348576-HKG
+2026/12/17 15:28:44 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+round javdb      chromedp #1 success=true total=2.8s launch=2.8s challenge=false verify=true malloc=99581 leave=2 err="" cf-ray=a6b4367cdeba3947-HKG
+2026/12/17 15:28:53 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+round javdb      chromedp #2 success=true total=3.1s launch=3.0s challenge=false verify=true malloc=99581 leave=0 err="" cf-ray=a6b436b96b5184ca-HKG
+round javdb      rod      #2 success=true total=1.3s launch=1.3s challenge=false verify=true malloc=87551 leave=0 err="" cf-ray=a6b436e839e80ed0-HKG
+round javdb      rod      #3 success=true total=1.3s launch=1.3s challenge=false verify=true malloc=87551 leave=0 err="" cf-ray=a6b4371529078559-HKG
+2026/12/17 15:29:17 ERROR: unhandled page event *page.EventFrameSubtreeWillBeDetached
+round javdb      chromedp #3 success=true total=2.6s launch=2.5s challenge=false verify=true malloc=99560 leave=0 err="" cf-ray=a6b437498bb61faf-HKG
+wrote results/go-3rounds.json
+── summary ──
+javlibrary/chromedp      success=3/3 avg_total_ms=12019 timeout=0
+javdb/rod                success=3/3 avg_total_ms=1324 timeout=0
+javdb/chromedp           success=3/3 avg_total_ms=2809 timeout=0
+f101w/rod                success=3/3 avg_total_ms=11974 timeout=0
+f101w/chromedp           success=3/3 avg_total_ms=11730 timeout=0
+javlibrary/rod           success=3/3 avg_total_ms=11695 timeout=0

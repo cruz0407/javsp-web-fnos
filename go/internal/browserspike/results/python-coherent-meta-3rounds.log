@@ -1,0 +1,10 @@
+round f101w      python-uc #1 success=True total=18.1s challenge=False verify=True malloc=24587 leave=0 err=None cf-ray=a6b455c32b7ddd9d-HKG
+round f101w      python-uc #2 success=True total=11.5s challenge=False verify=True malloc=24587 leave=0 err=None cf-ray=a6b4563c7b27b929-HKG
+round f101w      python-uc #3 success=True total=12.2s challenge=False verify=True malloc=24587 leave=0 err=None cf-ray=a6b456bd4982850a-HKG
+round javlibrary python-uc #1 success=True total=13.3s challenge=False verify=True malloc=25014 leave=1 err=None cf-ray=a6b457436f7e6de5-HKG
+round javlibrary python-uc #2 success=True total=12.6s challenge=False verify=True malloc=25014 leave=0 err=None cf-ray=a6b457c41fcd856a-HKG
+round javlibrary python-uc #3 success=True total=11.8s challenge=False verify=True malloc=25014 leave=0 err=None cf-ray=a6b458420cf5983b-HKG
+round javdb      python-uc #1 success=True total=1.7s challenge=False verify=True malloc=86653 leave=0 err=None cf-ray=a6b45882cb61ef7b-HKG
+round javdb      python-uc #2 success=True total=1.9s challenge=False verify=True malloc=86611 leave=0 err=None cf-ray=a6b458bf1d3d10a0-HKG
+round javdb      python-uc #3 success=True total=2.2s challenge=False verify=True malloc=86625 leave=0 err=None cf-ray=a6b458fbda7709c8-HKG
+wrote results/python-coherent-meta-3rounds.json

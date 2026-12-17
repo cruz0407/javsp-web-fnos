@@ -1,0 +1,2980 @@
+{
+  "started_at": "2026-12-17T15:24:52+08:00",
+  "finished_at": "2026-12-17T15:29:24+08:00",
+  "go_version": "go1.22.12",
+  "os": "windows",
+  "binary": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "chrome_version": "158.0.8127.91",
+  "headless": false,
+  "stealth": true,
+  "timeout_sec": 120,
+  "drivers": [
+    "rod",
+    "chromedp"
+  ],
+  "sites": [
+    "f101w",
+    "javlibrary",
+    "javdb"
+  ],
+  "round_count": 3,
+  "exit_before": {
+    "raw": "fl=976f59\nh=www.cloudflare.com\nip=169.128.55.206\nts=1797492292.000\nvisit_scheme=https\nuag=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36\ncolo=HKG\nsliver=none\nhttp=http/2\nloc=TW\ntls=TLSv1.3\nsni=plaintext\nwarp=off\ngateway=off\nrbi=off\nbext=off\nkex=X25519"
+  },
+  "exit_after": {
+    "raw": "fl=583f281\nh=www.cloudflare.com\nip=169.128.55.206\nts=1797492564.000\nvisit_scheme=https\nuag=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36\ncolo=HKG\nsliver=none\nhttp=http/2\nloc=TW\ntls=TLSv1.3\nsni=plaintext\nwarp=off\ngateway=off\nrbi=off\nbext=off\nkex=X25519"
+  },
+  "preflights": [
+    {
+      "url": "https://www.f101w.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "status": 403,
+      "cf_ray": "a6b430ceeeba0507-HKG",
+      "cf_mitigated": "challenge",
+      "server": "cloudflare",
+      "title": "Just a moment...",
+      "bytes": 5334,
+      "challenge": true,
+      "elapsed_ms": 472
+    },
+    {
+      "url": "https://www.javlibrary.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "status": 403,
+      "cf_ray": "a6b430d2ab65dd32-HKG",
+      "cf_mitigated": "challenge",
+      "server": "cloudflare",
+      "title": "Just a moment...",
+      "bytes": 5267,
+      "challenge": true,
+      "elapsed_ms": 557
+    },
+    {
+      "url": "https://javdb.com/rankings/movies?p=daily\u0026t=censored\u0026locale=en",
+      "status": 200,
+      "cf_ray": "a6b430d63fd08e07-HKG",
+      "cf_mitigated": "",
+      "server": "cloudflare",
+      "title": "Daily censored movies ranking | JavDB, Online information source for adult movies",
+      "bytes": 99439,
+      "challenge": false,
+      "elapsed_ms": 645
+    }
+  ],
+  "rounds": [
+    {
+      "driver": "rod",
+      "site": "f101w",
+      "round": 1,
+      "url": "https://www.f101w.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "binary": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "chrome_version": "158.0.8127.91",
+      "started_at": "2026-12-17T15:24:54+08:00",
+      "launch_ms": 1393,
+      "total_ms": 11655,
+      "success": true,
+      "timed_out": false,
+      "final_url": "https://www.f101w.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "title": "评价最高的影片 - JAVLibrary",
+      "challenge_page": false,
+      "verify_ok": true,
+      "verify_counts": {
+        "class_id": 20,
+        "video_cards": 20,
+        "videothumblist": 1
+      },
+      "html_bytes": 29506,
+      "polls": 10,
+      "cf_ray": "a6b4312aeb27e2e3-HKG",
+      "cf_mitigated": "",
+      "js_fetch": {
+        "cfMitigated": "",
+        "cfRay": "a6b4312aeb27e2e3-HKG",
+        "challenge": false,
+        "length": 23213,
+        "server": "cloudflare",
+        "status": 200
+      },
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".f101w.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829028307.001076,
+          "value_len": 1183
+        }
+      ],
+      "fingerprint": {
+        "chromeRuntime": true,
+        "deviceMemory": 8,
+        "hardwareConcurrency": 8,
+        "inner": {
+          "height": 806,
+          "width": 1426
+        },
+        "language": "zh-CN",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "mimeTypes": 2,
+        "permissionsNotifications": null,
+        "platform": "Win32",
+        "plugins": 5,
+        "screen": {
+          "height": 1440,
+          "width": 2560
+        },
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "userAgentData": {
+          "architecture": "x86",
+          "bitness": "64",
+          "brands": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158"
+            }
+          ],
+          "fullVersionList": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24.0.0.0"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158.0.8127.91"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158.0.8127.91"
+            }
+          ],
+          "mobile": false,
+          "model": "",
+          "platform": "Windows",
+          "platformVersion": "10.0.0",
+          "uaFullVersion": "158.0.8127.91",
+          "wow64": false
+        },
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "webgl": {
+          "debugRenderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "debugVendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "vendor": "Google Inc. (Intel)"
+        }
+      },
+      "launch_args": [
+        "--disable-background-networking",
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-breakpad",
+        "--disable-client-side-phishing-detection",
+        "--disable-component-extensions-with-background-pages",
+        "--disable-default-apps",
+        "--disable-dev-shm-usage",
+        "--disable-features=TranslateUI",
+        "--disable-hang-monitor",
+        "--disable-ipc-flooding-protection",
+        "--disable-popup-blocking",
+        "--disable-prompt-on-repost",
+        "--disable-renderer-backgrounding",
+        "--disable-sync",
+        "--enable-features=NetworkService,NetworkServiceInProcess",
+        "--force-color-profile=srgb",
+        "--lang=zh-CN",
+        "--metrics-recording-only",
+        "--no-default-browser-check",
+        "--no-first-run",
+        "--remote-debugging-port=0",
+        "--use-mock-keychain",
+        "--user-data-dir=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-f101w-rod-691492771",
+        "--window-size=1440,900"
+      ],
+      "mem_ready_mb": 1244.4,
+      "proc_count_ready": 14,
+      "mem_end_mb": 1244.4,
+      "proc_count_end": 14,
+      "leftover_count": 0,
+      "leftover_killed": 0,
+      "leftover_zombies": 0,
+      "headless": false,
+      "stealth": true,
+      "profile_dir": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-f101w-rod-691492771",
+      "observed_pids": [
+        6440,
+        8644,
+        11824,
+        12568,
+        16080,
+        25292,
+        26200,
+        26980,
+        33016,
+        39024,
+        40700,
+        42764
+      ],
+      "finished_at": "2026-12-17T15:25:11+08:00"
+    },
+    {
+      "driver": "chromedp",
+      "site": "f101w",
+      "round": 1,
+      "url": "https://www.f101w.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "binary": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "chrome_version": "158.0.8127.91",
+      "started_at": "2026-12-17T15:25:13+08:00",
+      "launch_ms": 5096,
+      "total_ms": 11602,
+      "success": true,
+      "timed_out": false,
+      "final_url": "https://www.f101w.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "title": "评价最高的影片 - JAVLibrary",
+      "challenge_page": false,
+      "verify_ok": true,
+      "verify_counts": {
+        "class_id": 20,
+        "video_cards": 20,
+        "videothumblist": 1
+      },
+      "html_bytes": 29506,
+      "polls": 9,
+      "cf_ray": "a6b4319ba9a98b89-HKG",
+      "cf_mitigated": "",
+      "js_fetch": {
+        "cfMitigated": "",
+        "cfRay": "a6b4319ba9a98b89-HKG",
+        "challenge": false,
+        "length": 23213,
+        "server": "cloudflare",
+        "status": 200
+      },
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".f101w.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829028325.22269,
+          "value_len": 1183
+        }
+      ],
+      "fingerprint": {
+        "chromeRuntime": true,
+        "deviceMemory": 8,
+        "hardwareConcurrency": 8,
+        "inner": {
+          "height": 750,
+          "width": 1426
+        },
+        "language": "zh-CN",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "mimeTypes": 2,
+        "permissionsNotifications": null,
+        "platform": "Win32",
+        "plugins": 5,
+        "screen": {
+          "height": 1440,
+          "width": 2560
+        },
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "userAgentData": {
+          "architecture": "x86",
+          "bitness": "64",
+          "brands": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158"
+            }
+          ],
+          "fullVersionList": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24.0.0.0"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158.0.8127.91"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158.0.8127.91"
+            }
+          ],
+          "mobile": false,
+          "model": "",
+          "platform": "Windows",
+          "platformVersion": "10.0.0",
+          "uaFullVersion": "158.0.8127.91",
+          "wow64": false
+        },
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "webgl": {
+          "debugRenderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "debugVendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "vendor": "Google Inc. (Intel)"
+        }
+      },
+      "launch_args": [
+        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "--user-data-dir=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-f101w-chromedp-3070637391",
+        "--headless (stripped)",
+        "--enable-automation (stripped)",
+        "--disable-features=site-per-process (stripped -\u003e TranslateUI)",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-features=TranslateUI",
+        "--lang=zh-CN",
+        "--window-size=1440,900",
+        "--no-first-run",
+        "--no-default-browser-check"
+      ],
+      "mem_ready_mb": 1155.2,
+      "proc_count_ready": 13,
+      "mem_end_mb": 1155.2,
+      "proc_count_end": 13,
+      "leftover_count": 0,
+      "leftover_killed": 0,
+      "leftover_zombies": 0,
+      "headless": false,
+      "stealth": true,
+      "profile_dir": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-f101w-chromedp-3070637391",
+      "observed_pids": [
+        23576,
+        24700,
+        26404,
+        26676,
+        27568,
+        32128,
+        32604,
+        32776,
+        34016,
+        34576,
+        37584,
+        37796,
+        39920
+      ],
+      "finished_at": "2026-12-17T15:25:29+08:00"
+    },
+    {
+      "driver": "chromedp",
+      "site": "f101w",
+      "round": 2,
+      "url": "https://www.f101w.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "binary": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "chrome_version": "158.0.8127.91",
+      "started_at": "2026-12-17T15:25:30+08:00",
+      "launch_ms": 5276,
+      "total_ms": 11948,
+      "success": true,
+      "timed_out": false,
+      "final_url": "https://www.f101w.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "title": "评价最高的影片 - JAVLibrary",
+      "challenge_page": false,
+      "verify_ok": true,
+      "verify_counts": {
+        "class_id": 20,
+        "video_cards": 20,
+        "videothumblist": 1
+      },
+      "html_bytes": 29506,
+      "polls": 9,
+      "cf_ray": "a6b4320ccfde848a-HKG",
+      "cf_mitigated": "",
+      "js_fetch": {
+        "cfMitigated": "",
+        "cfRay": "a6b4320ccfde848a-HKG",
+        "challenge": false,
+        "length": 23213,
+        "server": "cloudflare",
+        "status": 200
+      },
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".f101w.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829028343.27725,
+          "value_len": 1183
+        }
+      ],
+      "fingerprint": {
+        "chromeRuntime": true,
+        "deviceMemory": 8,
+        "hardwareConcurrency": 8,
+        "inner": {
+          "height": 750,
+          "width": 1426
+        },
+        "language": "zh-CN",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "mimeTypes": 2,
+        "permissionsNotifications": null,
+        "platform": "Win32",
+        "plugins": 5,
+        "screen": {
+          "height": 1440,
+          "width": 2560
+        },
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "userAgentData": {
+          "architecture": "x86",
+          "bitness": "64",
+          "brands": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158"
+            }
+          ],
+          "fullVersionList": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24.0.0.0"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158.0.8127.91"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158.0.8127.91"
+            }
+          ],
+          "mobile": false,
+          "model": "",
+          "platform": "Windows",
+          "platformVersion": "10.0.0",
+          "uaFullVersion": "158.0.8127.91",
+          "wow64": false
+        },
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "webgl": {
+          "debugRenderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "debugVendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "vendor": "Google Inc. (Intel)"
+        }
+      },
+      "launch_args": [
+        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "--user-data-dir=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-f101w-chromedp-2567648276",
+        "--headless (stripped)",
+        "--enable-automation (stripped)",
+        "--disable-features=site-per-process (stripped -\u003e TranslateUI)",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-features=TranslateUI",
+        "--lang=zh-CN",
+        "--window-size=1440,900",
+        "--no-first-run",
+        "--no-default-browser-check"
+      ],
+      "mem_ready_mb": 1164.8,
+      "proc_count_ready": 13,
+      "mem_end_mb": 1164.8,
+      "proc_count_end": 13,
+      "leftover_count": 0,
+      "leftover_killed": 0,
+      "leftover_zombies": 0,
+      "headless": false,
+      "stealth": true,
+      "profile_dir": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-f101w-chromedp-2567648276",
+      "observed_pids": [
+        1356,
+        8300,
+        9948,
+        22592,
+        23964,
+        26596,
+        26632,
+        35772,
+        38356,
+        41844,
+        42392,
+        42500,
+        43324
+      ],
+      "finished_at": "2026-12-17T15:25:47+08:00"
+    },
+    {
+      "driver": "rod",
+      "site": "f101w",
+      "round": 2,
+      "url": "https://www.f101w.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "binary": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "chrome_version": "158.0.8127.91",
+      "started_at": "2026-12-17T15:25:48+08:00",
+      "launch_ms": 1358,
+      "total_ms": 12851,
+      "success": true,
+      "timed_out": false,
+      "final_url": "https://www.f101w.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "title": "评价最高的影片 - JAVLibrary",
+      "challenge_page": false,
+      "verify_ok": true,
+      "verify_counts": {
+        "class_id": 20,
+        "video_cards": 20,
+        "videothumblist": 1
+      },
+      "html_bytes": 29506,
+      "polls": 12,
+      "cf_ray": "a6b432845a6909cc-HKG",
+      "cf_mitigated": "",
+      "js_fetch": {
+        "cfMitigated": "",
+        "cfRay": "a6b432845a6909cc-HKG",
+        "challenge": false,
+        "length": 23213,
+        "server": "cloudflare",
+        "status": 200
+      },
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".f101w.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829028362.654415,
+          "value_len": 1183
+        }
+      ],
+      "fingerprint": {
+        "chromeRuntime": true,
+        "deviceMemory": 8,
+        "hardwareConcurrency": 8,
+        "inner": {
+          "height": 806,
+          "width": 1426
+        },
+        "language": "zh-CN",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "mimeTypes": 2,
+        "permissionsNotifications": null,
+        "platform": "Win32",
+        "plugins": 5,
+        "screen": {
+          "height": 1440,
+          "width": 2560
+        },
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "userAgentData": {
+          "architecture": "x86",
+          "bitness": "64",
+          "brands": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158"
+            }
+          ],
+          "fullVersionList": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24.0.0.0"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158.0.8127.91"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158.0.8127.91"
+            }
+          ],
+          "mobile": false,
+          "model": "",
+          "platform": "Windows",
+          "platformVersion": "10.0.0",
+          "uaFullVersion": "158.0.8127.91",
+          "wow64": false
+        },
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "webgl": {
+          "debugRenderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "debugVendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "vendor": "Google Inc. (Intel)"
+        }
+      },
+      "launch_args": [
+        "--disable-background-networking",
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-breakpad",
+        "--disable-client-side-phishing-detection",
+        "--disable-component-extensions-with-background-pages",
+        "--disable-default-apps",
+        "--disable-dev-shm-usage",
+        "--disable-features=TranslateUI",
+        "--disable-hang-monitor",
+        "--disable-ipc-flooding-protection",
+        "--disable-popup-blocking",
+        "--disable-prompt-on-repost",
+        "--disable-renderer-backgrounding",
+        "--disable-sync",
+        "--enable-features=NetworkService,NetworkServiceInProcess",
+        "--force-color-profile=srgb",
+        "--lang=zh-CN",
+        "--metrics-recording-only",
+        "--no-default-browser-check",
+        "--no-first-run",
+        "--remote-debugging-port=0",
+        "--use-mock-keychain",
+        "--user-data-dir=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-f101w-rod-524153059",
+        "--window-size=1440,900"
+      ],
+      "mem_ready_mb": 1256,
+      "proc_count_ready": 14,
+      "mem_end_mb": 1256,
+      "proc_count_end": 14,
+      "leftover_count": 0,
+      "leftover_killed": 0,
+      "leftover_zombies": 0,
+      "headless": false,
+      "stealth": true,
+      "profile_dir": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-f101w-rod-524153059",
+      "observed_pids": [
+        3332,
+        5180,
+        6032,
+        10212,
+        21308,
+        22732,
+        28336,
+        29280,
+        30304,
+        31936,
+        33776,
+        35924
+      ],
+      "finished_at": "2026-12-17T15:26:06+08:00"
+    },
+    {
+      "driver": "rod",
+      "site": "f101w",
+      "round": 3,
+      "url": "https://www.f101w.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "binary": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "chrome_version": "158.0.8127.91",
+      "started_at": "2026-12-17T15:26:08+08:00",
+      "launch_ms": 1312,
+      "total_ms": 11416,
+      "success": true,
+      "timed_out": false,
+      "final_url": "https://www.f101w.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "title": "评价最高的影片 - JAVLibrary",
+      "challenge_page": false,
+      "verify_ok": true,
+      "verify_counts": {
+        "class_id": 20,
+        "video_cards": 20,
+        "videothumblist": 1
+      },
+      "html_bytes": 29506,
+      "polls": 10,
+      "cf_ray": "a6b432f25d75d76d-HKG",
+      "cf_mitigated": "",
+      "js_fetch": {
+        "cfMitigated": "",
+        "cfRay": "a6b432f25d75d76d-HKG",
+        "challenge": false,
+        "length": 23213,
+        "server": "cloudflare",
+        "status": 200
+      },
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".f101w.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829028380.061996,
+          "value_len": 1183
+        }
+      ],
+      "fingerprint": {
+        "chromeRuntime": true,
+        "deviceMemory": 8,
+        "hardwareConcurrency": 8,
+        "inner": {
+          "height": 806,
+          "width": 1426
+        },
+        "language": "zh-CN",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "mimeTypes": 2,
+        "permissionsNotifications": null,
+        "platform": "Win32",
+        "plugins": 5,
+        "screen": {
+          "height": 1440,
+          "width": 2560
+        },
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "userAgentData": {
+          "architecture": "x86",
+          "bitness": "64",
+          "brands": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158"
+            }
+          ],
+          "fullVersionList": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24.0.0.0"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158.0.8127.91"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158.0.8127.91"
+            }
+          ],
+          "mobile": false,
+          "model": "",
+          "platform": "Windows",
+          "platformVersion": "10.0.0",
+          "uaFullVersion": "158.0.8127.91",
+          "wow64": false
+        },
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "webgl": {
+          "debugRenderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "debugVendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "vendor": "Google Inc. (Intel)"
+        }
+      },
+      "launch_args": [
+        "--disable-background-networking",
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-breakpad",
+        "--disable-client-side-phishing-detection",
+        "--disable-component-extensions-with-background-pages",
+        "--disable-default-apps",
+        "--disable-dev-shm-usage",
+        "--disable-features=TranslateUI",
+        "--disable-hang-monitor",
+        "--disable-ipc-flooding-protection",
+        "--disable-popup-blocking",
+        "--disable-prompt-on-repost",
+        "--disable-renderer-backgrounding",
+        "--disable-sync",
+        "--enable-features=NetworkService,NetworkServiceInProcess",
+        "--force-color-profile=srgb",
+        "--lang=zh-CN",
+        "--metrics-recording-only",
+        "--no-default-browser-check",
+        "--no-first-run",
+        "--remote-debugging-port=0",
+        "--use-mock-keychain",
+        "--user-data-dir=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-f101w-rod-3346934806",
+        "--window-size=1440,900"
+      ],
+      "mem_ready_mb": 1185.4,
+      "proc_count_ready": 12,
+      "mem_end_mb": 1185.4,
+      "proc_count_end": 12,
+      "leftover_count": 0,
+      "leftover_killed": 0,
+      "leftover_zombies": 0,
+      "headless": false,
+      "stealth": true,
+      "profile_dir": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-f101w-rod-3346934806",
+      "observed_pids": [
+        23352,
+        27720,
+        29428,
+        29804,
+        32376,
+        33696,
+        35508,
+        36356,
+        40280,
+        40536,
+        40728,
+        42980
+      ],
+      "finished_at": "2026-12-17T15:26:24+08:00"
+    },
+    {
+      "driver": "chromedp",
+      "site": "f101w",
+      "round": 3,
+      "url": "https://www.f101w.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "binary": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "chrome_version": "158.0.8127.91",
+      "started_at": "2026-12-17T15:26:25+08:00",
+      "launch_ms": 5389,
+      "total_ms": 11641,
+      "success": true,
+      "timed_out": false,
+      "final_url": "https://www.f101w.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "title": "评价最高的影片 - JAVLibrary",
+      "challenge_page": false,
+      "verify_ok": true,
+      "verify_counts": {
+        "class_id": 20,
+        "video_cards": 20,
+        "videothumblist": 1
+      },
+      "html_bytes": 29506,
+      "polls": 9,
+      "cf_ray": "a6b43362e9aff9ad-HKG",
+      "cf_mitigated": "",
+      "js_fetch": {
+        "cfMitigated": "",
+        "cfRay": "a6b43362e9aff9ad-HKG",
+        "challenge": false,
+        "length": 23213,
+        "server": "cloudflare",
+        "status": 200
+      },
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".f101w.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829028398.283853,
+          "value_len": 1183
+        }
+      ],
+      "fingerprint": {
+        "chromeRuntime": true,
+        "deviceMemory": 8,
+        "hardwareConcurrency": 8,
+        "inner": {
+          "height": 750,
+          "width": 1426
+        },
+        "language": "zh-CN",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "mimeTypes": 2,
+        "permissionsNotifications": null,
+        "platform": "Win32",
+        "plugins": 5,
+        "screen": {
+          "height": 1440,
+          "width": 2560
+        },
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "userAgentData": {
+          "architecture": "x86",
+          "bitness": "64",
+          "brands": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158"
+            }
+          ],
+          "fullVersionList": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24.0.0.0"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158.0.8127.91"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158.0.8127.91"
+            }
+          ],
+          "mobile": false,
+          "model": "",
+          "platform": "Windows",
+          "platformVersion": "10.0.0",
+          "uaFullVersion": "158.0.8127.91",
+          "wow64": false
+        },
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "webgl": {
+          "debugRenderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "debugVendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "vendor": "Google Inc. (Intel)"
+        }
+      },
+      "launch_args": [
+        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "--user-data-dir=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-f101w-chromedp-4109051207",
+        "--headless (stripped)",
+        "--enable-automation (stripped)",
+        "--disable-features=site-per-process (stripped -\u003e TranslateUI)",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-features=TranslateUI",
+        "--lang=zh-CN",
+        "--window-size=1440,900",
+        "--no-first-run",
+        "--no-default-browser-check"
+      ],
+      "mem_ready_mb": 1165.6,
+      "proc_count_ready": 13,
+      "mem_end_mb": 1165.6,
+      "proc_count_end": 13,
+      "leftover_count": 0,
+      "leftover_killed": 0,
+      "leftover_zombies": 0,
+      "headless": false,
+      "stealth": true,
+      "profile_dir": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-f101w-chromedp-4109051207",
+      "observed_pids": [
+        7512,
+        11496,
+        20172,
+        23324,
+        29824,
+        33496,
+        34576,
+        34876,
+        35532,
+        40512,
+        40548,
+        42284,
+        43188
+      ],
+      "finished_at": "2026-12-17T15:26:42+08:00"
+    },
+    {
+      "driver": "rod",
+      "site": "javlibrary",
+      "round": 1,
+      "url": "https://www.javlibrary.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "binary": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "chrome_version": "158.0.8127.91",
+      "started_at": "2026-12-17T15:26:43+08:00",
+      "launch_ms": 1287,
+      "total_ms": 11606,
+      "success": true,
+      "timed_out": false,
+      "final_url": "https://www.javlibrary.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "title": "评价最高的影片 - JAVLibrary",
+      "challenge_page": false,
+      "verify_ok": true,
+      "verify_counts": {
+        "class_id": 20,
+        "video_cards": 20,
+        "videothumblist": 1
+      },
+      "html_bytes": 29933,
+      "polls": 11,
+      "cf_ray": "a6b433d42bca02c2-HKG",
+      "cf_mitigated": "",
+      "js_fetch": {
+        "cfMitigated": "",
+        "cfRay": "a6b433d42bca02c2-HKG",
+        "challenge": false,
+        "length": 23213,
+        "server": "cloudflare",
+        "status": 200
+      },
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".javlibrary.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829028416.639137,
+          "value_len": 968
+        }
+      ],
+      "fingerprint": {
+        "chromeRuntime": true,
+        "deviceMemory": 8,
+        "hardwareConcurrency": 8,
+        "inner": {
+          "height": 806,
+          "width": 1426
+        },
+        "language": "zh-CN",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "mimeTypes": 2,
+        "permissionsNotifications": null,
+        "platform": "Win32",
+        "plugins": 5,
+        "screen": {
+          "height": 1440,
+          "width": 2560
+        },
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "userAgentData": {
+          "architecture": "x86",
+          "bitness": "64",
+          "brands": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158"
+            }
+          ],
+          "fullVersionList": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24.0.0.0"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158.0.8127.91"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158.0.8127.91"
+            }
+          ],
+          "mobile": false,
+          "model": "",
+          "platform": "Windows",
+          "platformVersion": "10.0.0",
+          "uaFullVersion": "158.0.8127.91",
+          "wow64": false
+        },
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "webgl": {
+          "debugRenderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "debugVendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "vendor": "Google Inc. (Intel)"
+        }
+      },
+      "launch_args": [
+        "--disable-background-networking",
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-breakpad",
+        "--disable-client-side-phishing-detection",
+        "--disable-component-extensions-with-background-pages",
+        "--disable-default-apps",
+        "--disable-dev-shm-usage",
+        "--disable-features=TranslateUI",
+        "--disable-hang-monitor",
+        "--disable-ipc-flooding-protection",
+        "--disable-popup-blocking",
+        "--disable-prompt-on-repost",
+        "--disable-renderer-backgrounding",
+        "--disable-sync",
+        "--enable-features=NetworkService,NetworkServiceInProcess",
+        "--force-color-profile=srgb",
+        "--lang=zh-CN",
+        "--metrics-recording-only",
+        "--no-default-browser-check",
+        "--no-first-run",
+        "--remote-debugging-port=0",
+        "--use-mock-keychain",
+        "--user-data-dir=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javlibrary-rod-137859409",
+        "--window-size=1440,900"
+      ],
+      "mem_ready_mb": 1207.7,
+      "proc_count_ready": 12,
+      "mem_end_mb": 1207.7,
+      "proc_count_end": 12,
+      "leftover_count": 0,
+      "leftover_killed": 0,
+      "leftover_zombies": 0,
+      "headless": false,
+      "stealth": true,
+      "profile_dir": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javlibrary-rod-137859409",
+      "observed_pids": [
+        412,
+        4900,
+        12028,
+        21296,
+        22156,
+        22904,
+        23136,
+        24640,
+        33736,
+        33920,
+        39468,
+        41572
+      ],
+      "finished_at": "2026-12-17T15:27:00+08:00"
+    },
+    {
+      "driver": "chromedp",
+      "site": "javlibrary",
+      "round": 1,
+      "url": "https://www.javlibrary.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "binary": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "chrome_version": "158.0.8127.91",
+      "started_at": "2026-12-17T15:27:01+08:00",
+      "launch_ms": 5034,
+      "total_ms": 12062,
+      "success": true,
+      "timed_out": false,
+      "final_url": "https://www.javlibrary.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "title": "评价最高的影片 - JAVLibrary",
+      "challenge_page": false,
+      "verify_ok": true,
+      "verify_counts": {
+        "class_id": 20,
+        "video_cards": 20,
+        "videothumblist": 1
+      },
+      "html_bytes": 29933,
+      "polls": 10,
+      "cf_ray": "a6b434465f2c85e0-HKG",
+      "cf_mitigated": "",
+      "js_fetch": {
+        "cfMitigated": "",
+        "cfRay": "a6b434465f2c85e0-HKG",
+        "challenge": false,
+        "length": 23213,
+        "server": "cloudflare",
+        "status": 200
+      },
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".javlibrary.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829028434.599391,
+          "value_len": 968
+        }
+      ],
+      "fingerprint": {
+        "chromeRuntime": true,
+        "deviceMemory": 8,
+        "hardwareConcurrency": 8,
+        "inner": {
+          "height": 750,
+          "width": 1426
+        },
+        "language": "zh-CN",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "mimeTypes": 2,
+        "permissionsNotifications": null,
+        "platform": "Win32",
+        "plugins": 5,
+        "screen": {
+          "height": 1440,
+          "width": 2560
+        },
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "userAgentData": {
+          "architecture": "x86",
+          "bitness": "64",
+          "brands": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158"
+            }
+          ],
+          "fullVersionList": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24.0.0.0"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158.0.8127.91"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158.0.8127.91"
+            }
+          ],
+          "mobile": false,
+          "model": "",
+          "platform": "Windows",
+          "platformVersion": "10.0.0",
+          "uaFullVersion": "158.0.8127.91",
+          "wow64": false
+        },
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "webgl": {
+          "debugRenderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "debugVendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "vendor": "Google Inc. (Intel)"
+        }
+      },
+      "launch_args": [
+        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "--user-data-dir=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javlibrary-chromedp-2196236569",
+        "--headless (stripped)",
+        "--enable-automation (stripped)",
+        "--disable-features=site-per-process (stripped -\u003e TranslateUI)",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-features=TranslateUI",
+        "--lang=zh-CN",
+        "--window-size=1440,900",
+        "--no-first-run",
+        "--no-default-browser-check"
+      ],
+      "mem_ready_mb": 1179.8,
+      "proc_count_ready": 13,
+      "mem_end_mb": 1179.8,
+      "proc_count_end": 13,
+      "leftover_count": 0,
+      "leftover_killed": 0,
+      "leftover_zombies": 0,
+      "headless": false,
+      "stealth": true,
+      "profile_dir": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javlibrary-chromedp-2196236569",
+      "observed_pids": [
+        3432,
+        11696,
+        11716,
+        15324,
+        15792,
+        15800,
+        33872,
+        34640,
+        38192,
+        39032,
+        42428,
+        42820,
+        43392
+      ],
+      "finished_at": "2026-12-17T15:27:18+08:00"
+    },
+    {
+      "driver": "chromedp",
+      "site": "javlibrary",
+      "round": 2,
+      "url": "https://www.javlibrary.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "binary": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "chrome_version": "158.0.8127.91",
+      "started_at": "2026-12-17T15:27:20+08:00",
+      "launch_ms": 5263,
+      "total_ms": 12022,
+      "success": true,
+      "timed_out": false,
+      "final_url": "https://www.javlibrary.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "title": "评价最高的影片 - JAVLibrary",
+      "challenge_page": false,
+      "verify_ok": true,
+      "verify_counts": {
+        "class_id": 20,
+        "video_cards": 20,
+        "videothumblist": 1
+      },
+      "html_bytes": 29933,
+      "polls": 9,
+      "cf_ray": "a6b434ba888920dd-HKG",
+      "cf_mitigated": "",
+      "js_fetch": {
+        "cfMitigated": "",
+        "cfRay": "a6b434ba888920dd-HKG",
+        "challenge": false,
+        "length": 23213,
+        "server": "cloudflare",
+        "status": 200
+      },
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".javlibrary.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829028453.232578,
+          "value_len": 968
+        }
+      ],
+      "fingerprint": {
+        "chromeRuntime": true,
+        "deviceMemory": 8,
+        "hardwareConcurrency": 8,
+        "inner": {
+          "height": 750,
+          "width": 1426
+        },
+        "language": "zh-CN",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "mimeTypes": 2,
+        "permissionsNotifications": null,
+        "platform": "Win32",
+        "plugins": 5,
+        "screen": {
+          "height": 1440,
+          "width": 2560
+        },
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "userAgentData": {
+          "architecture": "x86",
+          "bitness": "64",
+          "brands": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158"
+            }
+          ],
+          "fullVersionList": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24.0.0.0"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158.0.8127.91"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158.0.8127.91"
+            }
+          ],
+          "mobile": false,
+          "model": "",
+          "platform": "Windows",
+          "platformVersion": "10.0.0",
+          "uaFullVersion": "158.0.8127.91",
+          "wow64": false
+        },
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "webgl": {
+          "debugRenderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "debugVendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "vendor": "Google Inc. (Intel)"
+        }
+      },
+      "launch_args": [
+        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "--user-data-dir=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javlibrary-chromedp-1979747945",
+        "--headless (stripped)",
+        "--enable-automation (stripped)",
+        "--disable-features=site-per-process (stripped -\u003e TranslateUI)",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-features=TranslateUI",
+        "--lang=zh-CN",
+        "--window-size=1440,900",
+        "--no-first-run",
+        "--no-default-browser-check"
+      ],
+      "mem_ready_mb": 1240.5,
+      "proc_count_ready": 15,
+      "mem_end_mb": 1240.5,
+      "proc_count_end": 15,
+      "leftover_count": 0,
+      "leftover_killed": 0,
+      "leftover_zombies": 0,
+      "headless": false,
+      "stealth": true,
+      "profile_dir": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javlibrary-chromedp-1979747945",
+      "observed_pids": [
+        8560,
+        11036,
+        23688,
+        25920,
+        27512,
+        27920,
+        30144,
+        30280,
+        30892,
+        31444,
+        33496,
+        35584,
+        36716,
+        41256
+      ],
+      "finished_at": "2026-12-17T15:27:37+08:00"
+    },
+    {
+      "driver": "rod",
+      "site": "javlibrary",
+      "round": 2,
+      "url": "https://www.javlibrary.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "binary": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "chrome_version": "158.0.8127.91",
+      "started_at": "2026-12-17T15:27:38+08:00",
+      "launch_ms": 1500,
+      "total_ms": 11331,
+      "success": true,
+      "timed_out": false,
+      "final_url": "https://www.javlibrary.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "title": "评价最高的影片 - JAVLibrary",
+      "challenge_page": false,
+      "verify_ok": true,
+      "verify_counts": {
+        "class_id": 20,
+        "video_cards": 20,
+        "videothumblist": 1
+      },
+      "html_bytes": 29933,
+      "polls": 9,
+      "cf_ray": "a6b43527cae78b42-HKG",
+      "cf_mitigated": "",
+      "js_fetch": {
+        "cfMitigated": "",
+        "cfRay": "a6b43527cae78b42-HKG",
+        "challenge": false,
+        "length": 23213,
+        "server": "cloudflare",
+        "status": 200
+      },
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".javlibrary.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829028470.721603,
+          "value_len": 968
+        }
+      ],
+      "fingerprint": {
+        "chromeRuntime": true,
+        "deviceMemory": 8,
+        "hardwareConcurrency": 8,
+        "inner": {
+          "height": 806,
+          "width": 1426
+        },
+        "language": "zh-CN",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "mimeTypes": 2,
+        "permissionsNotifications": null,
+        "platform": "Win32",
+        "plugins": 5,
+        "screen": {
+          "height": 1440,
+          "width": 2560
+        },
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "userAgentData": {
+          "architecture": "x86",
+          "bitness": "64",
+          "brands": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158"
+            }
+          ],
+          "fullVersionList": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24.0.0.0"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158.0.8127.91"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158.0.8127.91"
+            }
+          ],
+          "mobile": false,
+          "model": "",
+          "platform": "Windows",
+          "platformVersion": "10.0.0",
+          "uaFullVersion": "158.0.8127.91",
+          "wow64": false
+        },
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "webgl": {
+          "debugRenderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "debugVendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "vendor": "Google Inc. (Intel)"
+        }
+      },
+      "launch_args": [
+        "--disable-background-networking",
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-breakpad",
+        "--disable-client-side-phishing-detection",
+        "--disable-component-extensions-with-background-pages",
+        "--disable-default-apps",
+        "--disable-dev-shm-usage",
+        "--disable-features=TranslateUI",
+        "--disable-hang-monitor",
+        "--disable-ipc-flooding-protection",
+        "--disable-popup-blocking",
+        "--disable-prompt-on-repost",
+        "--disable-renderer-backgrounding",
+        "--disable-sync",
+        "--enable-features=NetworkService,NetworkServiceInProcess",
+        "--force-color-profile=srgb",
+        "--lang=zh-CN",
+        "--metrics-recording-only",
+        "--no-default-browser-check",
+        "--no-first-run",
+        "--remote-debugging-port=0",
+        "--use-mock-keychain",
+        "--user-data-dir=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javlibrary-rod-1784594298",
+        "--window-size=1440,900"
+      ],
+      "mem_ready_mb": 1199.2,
+      "proc_count_ready": 12,
+      "mem_end_mb": 1199.2,
+      "proc_count_end": 12,
+      "leftover_count": 0,
+      "leftover_killed": 0,
+      "leftover_zombies": 0,
+      "headless": false,
+      "stealth": true,
+      "profile_dir": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javlibrary-rod-1784594298",
+      "observed_pids": [
+        504,
+        9196,
+        12800,
+        15324,
+        23752,
+        24864,
+        25612,
+        27736,
+        33688,
+        34336,
+        35676,
+        36992
+      ],
+      "finished_at": "2026-12-17T15:27:54+08:00"
+    },
+    {
+      "driver": "rod",
+      "site": "javlibrary",
+      "round": 3,
+      "url": "https://www.javlibrary.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "binary": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "chrome_version": "158.0.8127.91",
+      "started_at": "2026-12-17T15:27:56+08:00",
+      "launch_ms": 1364,
+      "total_ms": 12148,
+      "success": true,
+      "timed_out": false,
+      "final_url": "https://www.javlibrary.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "title": "评价最高的影片 - JAVLibrary",
+      "challenge_page": false,
+      "verify_ok": true,
+      "verify_counts": {
+        "class_id": 20,
+        "video_cards": 20,
+        "videothumblist": 1
+      },
+      "html_bytes": 29933,
+      "polls": 11,
+      "cf_ray": "a6b4359b6d88383f-HKG",
+      "cf_mitigated": "",
+      "js_fetch": {
+        "cfMitigated": "",
+        "cfRay": "a6b4359b6d88383f-HKG",
+        "challenge": false,
+        "length": 23213,
+        "server": "cloudflare",
+        "status": 200
+      },
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".javlibrary.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829028488.97903,
+          "value_len": 968
+        }
+      ],
+      "fingerprint": {
+        "chromeRuntime": true,
+        "deviceMemory": 8,
+        "hardwareConcurrency": 8,
+        "inner": {
+          "height": 806,
+          "width": 1426
+        },
+        "language": "zh-CN",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "mimeTypes": 2,
+        "permissionsNotifications": null,
+        "platform": "Win32",
+        "plugins": 5,
+        "screen": {
+          "height": 1440,
+          "width": 2560
+        },
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "userAgentData": {
+          "architecture": "x86",
+          "bitness": "64",
+          "brands": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158"
+            }
+          ],
+          "fullVersionList": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24.0.0.0"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158.0.8127.91"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158.0.8127.91"
+            }
+          ],
+          "mobile": false,
+          "model": "",
+          "platform": "Windows",
+          "platformVersion": "10.0.0",
+          "uaFullVersion": "158.0.8127.91",
+          "wow64": false
+        },
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "webgl": {
+          "debugRenderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "debugVendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "vendor": "Google Inc. (Intel)"
+        }
+      },
+      "launch_args": [
+        "--disable-background-networking",
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-breakpad",
+        "--disable-client-side-phishing-detection",
+        "--disable-component-extensions-with-background-pages",
+        "--disable-default-apps",
+        "--disable-dev-shm-usage",
+        "--disable-features=TranslateUI",
+        "--disable-hang-monitor",
+        "--disable-ipc-flooding-protection",
+        "--disable-popup-blocking",
+        "--disable-prompt-on-repost",
+        "--disable-renderer-backgrounding",
+        "--disable-sync",
+        "--enable-features=NetworkService,NetworkServiceInProcess",
+        "--force-color-profile=srgb",
+        "--lang=zh-CN",
+        "--metrics-recording-only",
+        "--no-default-browser-check",
+        "--no-first-run",
+        "--remote-debugging-port=0",
+        "--use-mock-keychain",
+        "--user-data-dir=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javlibrary-rod-1941255675",
+        "--window-size=1440,900"
+      ],
+      "mem_ready_mb": 1217.5,
+      "proc_count_ready": 12,
+      "mem_end_mb": 1217.5,
+      "proc_count_end": 12,
+      "leftover_count": 0,
+      "leftover_killed": 0,
+      "leftover_zombies": 0,
+      "headless": false,
+      "stealth": true,
+      "profile_dir": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javlibrary-rod-1941255675",
+      "observed_pids": [
+        11900,
+        12464,
+        16700,
+        21788,
+        29872,
+        32480,
+        33524,
+        36956,
+        39568,
+        39932,
+        41008,
+        42060
+      ],
+      "finished_at": "2026-12-17T15:28:13+08:00"
+    },
+    {
+      "driver": "chromedp",
+      "site": "javlibrary",
+      "round": 3,
+      "url": "https://www.javlibrary.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "binary": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "chrome_version": "158.0.8127.91",
+      "started_at": "2026-12-17T15:28:14+08:00",
+      "launch_ms": 4859,
+      "total_ms": 11974,
+      "success": true,
+      "timed_out": false,
+      "final_url": "https://www.javlibrary.com/cn/vl_bestrated.php?\u0026mode=1\u0026page=1",
+      "title": "评价最高的影片 - JAVLibrary",
+      "challenge_page": false,
+      "verify_ok": true,
+      "verify_counts": {
+        "class_id": 20,
+        "video_cards": 20,
+        "videothumblist": 1
+      },
+      "html_bytes": 29933,
+      "polls": 10,
+      "cf_ray": "a6b43610f894854e-HKG",
+      "cf_mitigated": "",
+      "js_fetch": {
+        "cfMitigated": "",
+        "cfRay": "a6b43610f894854e-HKG",
+        "challenge": false,
+        "length": 23213,
+        "server": "cloudflare",
+        "status": 200
+      },
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".javlibrary.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829028507.684053,
+          "value_len": 968
+        }
+      ],
+      "fingerprint": {
+        "chromeRuntime": true,
+        "deviceMemory": 8,
+        "hardwareConcurrency": 8,
+        "inner": {
+          "height": 750,
+          "width": 1426
+        },
+        "language": "zh-CN",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "mimeTypes": 2,
+        "permissionsNotifications": null,
+        "platform": "Win32",
+        "plugins": 5,
+        "screen": {
+          "height": 1440,
+          "width": 2560
+        },
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "userAgentData": {
+          "architecture": "x86",
+          "bitness": "64",
+          "brands": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158"
+            }
+          ],
+          "fullVersionList": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24.0.0.0"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158.0.8127.91"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158.0.8127.91"
+            }
+          ],
+          "mobile": false,
+          "model": "",
+          "platform": "Windows",
+          "platformVersion": "10.0.0",
+          "uaFullVersion": "158.0.8127.91",
+          "wow64": false
+        },
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "webgl": {
+          "debugRenderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "debugVendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "vendor": "Google Inc. (Intel)"
+        }
+      },
+      "launch_args": [
+        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "--user-data-dir=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javlibrary-chromedp-2955251809",
+        "--headless (stripped)",
+        "--enable-automation (stripped)",
+        "--disable-features=site-per-process (stripped -\u003e TranslateUI)",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-features=TranslateUI",
+        "--lang=zh-CN",
+        "--window-size=1440,900",
+        "--no-first-run",
+        "--no-default-browser-check"
+      ],
+      "mem_ready_mb": 1230,
+      "proc_count_ready": 15,
+      "mem_end_mb": 1230,
+      "proc_count_end": 15,
+      "leftover_count": 0,
+      "leftover_killed": 0,
+      "leftover_zombies": 0,
+      "headless": false,
+      "stealth": true,
+      "profile_dir": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javlibrary-chromedp-2955251809",
+      "observed_pids": [
+        6404,
+        7872,
+        8276,
+        8644,
+        14232,
+        14892,
+        30648,
+        34948,
+        35940,
+        36728,
+        37360,
+        40672,
+        41508,
+        41696,
+        43400
+      ],
+      "finished_at": "2026-12-17T15:28:31+08:00"
+    },
+    {
+      "driver": "rod",
+      "site": "javdb",
+      "round": 1,
+      "url": "https://javdb.com/rankings/movies?p=daily\u0026t=censored\u0026locale=en",
+      "binary": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "chrome_version": "158.0.8127.91",
+      "started_at": "2026-12-17T15:28:33+08:00",
+      "launch_ms": 1264,
+      "total_ms": 1368,
+      "success": true,
+      "timed_out": false,
+      "final_url": "https://javdb.com/rankings/movies?p=daily\u0026t=censored\u0026locale=en",
+      "title": "Daily censored movies ranking | JavDB, Online information source for adult movies",
+      "challenge_page": false,
+      "verify_ok": true,
+      "verify_counts": {
+        "main_title": 1,
+        "movie_list": 1,
+        "video_title": 60
+      },
+      "html_bytes": 87551,
+      "polls": 1,
+      "cf_ray": "a6b43640f8348576-HKG",
+      "cf_mitigated": "",
+      "js_fetch": {
+        "cfMitigated": "",
+        "cfRay": "a6b43640f8348576-HKG",
+        "challenge": false,
+        "length": 86146,
+        "server": "cloudflare",
+        "status": 200
+      },
+      "fingerprint": {
+        "chromeRuntime": true,
+        "deviceMemory": 8,
+        "hardwareConcurrency": 8,
+        "inner": {
+          "height": 806,
+          "width": 1426
+        },
+        "language": "zh-CN",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "mimeTypes": 2,
+        "permissionsNotifications": null,
+        "platform": "Win32",
+        "plugins": 5,
+        "screen": {
+          "height": 1440,
+          "width": 2560
+        },
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "userAgentData": {
+          "architecture": "x86",
+          "bitness": "64",
+          "brands": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158"
+            }
+          ],
+          "fullVersionList": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24.0.0.0"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158.0.8127.91"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158.0.8127.91"
+            }
+          ],
+          "mobile": false,
+          "model": "",
+          "platform": "Windows",
+          "platformVersion": "10.0.0",
+          "uaFullVersion": "158.0.8127.91",
+          "wow64": false
+        },
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "webgl": {
+          "debugRenderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "debugVendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "vendor": "Google Inc. (Intel)"
+        }
+      },
+      "launch_args": [
+        "--disable-background-networking",
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-breakpad",
+        "--disable-client-side-phishing-detection",
+        "--disable-component-extensions-with-background-pages",
+        "--disable-default-apps",
+        "--disable-dev-shm-usage",
+        "--disable-features=TranslateUI",
+        "--disable-hang-monitor",
+        "--disable-ipc-flooding-protection",
+        "--disable-popup-blocking",
+        "--disable-prompt-on-repost",
+        "--disable-renderer-backgrounding",
+        "--disable-sync",
+        "--enable-features=NetworkService,NetworkServiceInProcess",
+        "--force-color-profile=srgb",
+        "--lang=zh-CN",
+        "--metrics-recording-only",
+        "--no-default-browser-check",
+        "--no-first-run",
+        "--remote-debugging-port=0",
+        "--use-mock-keychain",
+        "--user-data-dir=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javdb-rod-2412262986",
+        "--window-size=1440,900"
+      ],
+      "mem_ready_mb": 673.3,
+      "proc_count_ready": 10,
+      "mem_end_mb": 673.3,
+      "proc_count_end": 10,
+      "leftover_count": 0,
+      "leftover_killed": 0,
+      "leftover_zombies": 0,
+      "headless": false,
+      "stealth": true,
+      "profile_dir": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javdb-rod-2412262986",
+      "observed_pids": [
+        8168,
+        16468,
+        18252,
+        27668,
+        28344,
+        32656,
+        34376,
+        35312,
+        38368,
+        42860
+      ],
+      "finished_at": "2026-12-17T15:28:39+08:00"
+    },
+    {
+      "driver": "chromedp",
+      "site": "javdb",
+      "round": 1,
+      "url": "https://javdb.com/rankings/movies?p=daily\u0026t=censored\u0026locale=en",
+      "binary": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "chrome_version": "158.0.8127.91",
+      "started_at": "2026-12-17T15:28:41+08:00",
+      "launch_ms": 2788,
+      "total_ms": 2811,
+      "success": true,
+      "timed_out": false,
+      "final_url": "https://javdb.com/rankings/movies?p=daily\u0026t=censored\u0026locale=en",
+      "title": "Daily censored movies ranking | JavDB, Online information source for adult movies",
+      "challenge_page": false,
+      "verify_ok": true,
+      "verify_counts": {
+        "main_title": 1,
+        "movie_list": 1,
+        "video_title": 60
+      },
+      "html_bytes": 99581,
+      "polls": 1,
+      "cf_ray": "a6b4367cdeba3947-HKG",
+      "cf_mitigated": "",
+      "js_fetch": {
+        "cfMitigated": "",
+        "cfRay": "a6b4367cdeba3947-HKG",
+        "challenge": false,
+        "length": 85032,
+        "server": "cloudflare",
+        "status": 200
+      },
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".javdb.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829028524.406872,
+          "value_len": 1108
+        }
+      ],
+      "fingerprint": {
+        "chromeRuntime": true,
+        "deviceMemory": 8,
+        "hardwareConcurrency": 8,
+        "inner": {
+          "height": 750,
+          "width": 1426
+        },
+        "language": "zh-CN",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "mimeTypes": 2,
+        "permissionsNotifications": null,
+        "platform": "Win32",
+        "plugins": 5,
+        "screen": {
+          "height": 1440,
+          "width": 2560
+        },
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "userAgentData": {
+          "architecture": "x86",
+          "bitness": "64",
+          "brands": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158"
+            }
+          ],
+          "fullVersionList": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24.0.0.0"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158.0.8127.91"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158.0.8127.91"
+            }
+          ],
+          "mobile": false,
+          "model": "",
+          "platform": "Windows",
+          "platformVersion": "10.0.0",
+          "uaFullVersion": "158.0.8127.91",
+          "wow64": false
+        },
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "webgl": {
+          "debugRenderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "debugVendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "vendor": "Google Inc. (Intel)"
+        }
+      },
+      "launch_args": [
+        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "--user-data-dir=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javdb-chromedp-1867288215",
+        "--headless (stripped)",
+        "--enable-automation (stripped)",
+        "--disable-features=site-per-process (stripped -\u003e TranslateUI)",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-features=TranslateUI",
+        "--lang=zh-CN",
+        "--window-size=1440,900",
+        "--no-first-run",
+        "--no-default-browser-check"
+      ],
+      "mem_ready_mb": 683.1,
+      "proc_count_ready": 11,
+      "mem_end_mb": 683.1,
+      "proc_count_end": 11,
+      "leftover_count": 2,
+      "leftover_pids": [
+        9880,
+        26452
+      ],
+      "leftover_killed": 0,
+      "leftover_zombies": 0,
+      "headless": false,
+      "stealth": true,
+      "profile_dir": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javdb-chromedp-1867288215",
+      "observed_pids": [
+        2896,
+        7024,
+        8808,
+        26452,
+        30856,
+        32488,
+        35756,
+        37916,
+        40728,
+        41316,
+        41892
+      ],
+      "finished_at": "2026-12-17T15:28:48+08:00"
+    },
+    {
+      "driver": "chromedp",
+      "site": "javdb",
+      "round": 2,
+      "url": "https://javdb.com/rankings/movies?p=daily\u0026t=censored\u0026locale=en",
+      "binary": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "chrome_version": "158.0.8127.91",
+      "started_at": "2026-12-17T15:28:51+08:00",
+      "launch_ms": 3033,
+      "total_ms": 3057,
+      "success": true,
+      "timed_out": false,
+      "final_url": "https://javdb.com/rankings/movies?p=daily\u0026t=censored\u0026locale=en",
+      "title": "Daily censored movies ranking | JavDB, Online information source for adult movies",
+      "challenge_page": false,
+      "verify_ok": true,
+      "verify_counts": {
+        "main_title": 1,
+        "movie_list": 1,
+        "video_title": 60
+      },
+      "html_bytes": 99581,
+      "polls": 1,
+      "cf_ray": "a6b436b96b5184ca-HKG",
+      "cf_mitigated": "",
+      "js_fetch": {
+        "cfMitigated": "",
+        "cfRay": "a6b436b96b5184ca-HKG",
+        "challenge": false,
+        "length": 85032,
+        "server": "cloudflare",
+        "status": 200
+      },
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".javdb.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829028534.226811,
+          "value_len": 1108
+        }
+      ],
+      "fingerprint": {
+        "chromeRuntime": true,
+        "deviceMemory": 8,
+        "hardwareConcurrency": 8,
+        "inner": {
+          "height": 750,
+          "width": 1426
+        },
+        "language": "zh-CN",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "mimeTypes": 2,
+        "permissionsNotifications": null,
+        "platform": "Win32",
+        "plugins": 5,
+        "screen": {
+          "height": 1440,
+          "width": 2560
+        },
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "userAgentData": {
+          "architecture": "x86",
+          "bitness": "64",
+          "brands": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158"
+            }
+          ],
+          "fullVersionList": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24.0.0.0"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158.0.8127.91"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158.0.8127.91"
+            }
+          ],
+          "mobile": false,
+          "model": "",
+          "platform": "Windows",
+          "platformVersion": "10.0.0",
+          "uaFullVersion": "158.0.8127.91",
+          "wow64": false
+        },
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "webgl": {
+          "debugRenderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "debugVendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "vendor": "Google Inc. (Intel)"
+        }
+      },
+      "launch_args": [
+        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "--user-data-dir=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javdb-chromedp-4058455149",
+        "--headless (stripped)",
+        "--enable-automation (stripped)",
+        "--disable-features=site-per-process (stripped -\u003e TranslateUI)",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-features=TranslateUI",
+        "--lang=zh-CN",
+        "--window-size=1440,900",
+        "--no-first-run",
+        "--no-default-browser-check"
+      ],
+      "mem_ready_mb": 686.7,
+      "proc_count_ready": 11,
+      "mem_end_mb": 686.7,
+      "proc_count_end": 11,
+      "leftover_count": 0,
+      "leftover_killed": 0,
+      "leftover_zombies": 0,
+      "headless": false,
+      "stealth": true,
+      "profile_dir": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javdb-chromedp-4058455149",
+      "observed_pids": [
+        3172,
+        9100,
+        18028,
+        18368,
+        25896,
+        27312,
+        30892,
+        36140,
+        36196,
+        38080,
+        40712
+      ],
+      "finished_at": "2026-12-17T15:28:58+08:00"
+    },
+    {
+      "driver": "rod",
+      "site": "javdb",
+      "round": 2,
+      "url": "https://javdb.com/rankings/movies?p=daily\u0026t=censored\u0026locale=en",
+      "binary": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "chrome_version": "158.0.8127.91",
+      "started_at": "2026-12-17T15:29:00+08:00",
+      "launch_ms": 1271,
+      "total_ms": 1306,
+      "success": true,
+      "timed_out": false,
+      "final_url": "https://javdb.com/rankings/movies?p=daily\u0026t=censored\u0026locale=en",
+      "title": "Daily censored movies ranking | JavDB, Online information source for adult movies",
+      "challenge_page": false,
+      "verify_ok": true,
+      "verify_counts": {
+        "main_title": 1,
+        "movie_list": 1,
+        "video_title": 60
+      },
+      "html_bytes": 87551,
+      "polls": 1,
+      "cf_ray": "a6b436e839e80ed0-HKG",
+      "cf_mitigated": "",
+      "js_fetch": {
+        "cfMitigated": "",
+        "cfRay": "a6b436e839e80ed0-HKG",
+        "challenge": false,
+        "length": 86146,
+        "server": "cloudflare",
+        "status": 200
+      },
+      "fingerprint": {
+        "chromeRuntime": true,
+        "deviceMemory": 8,
+        "hardwareConcurrency": 8,
+        "inner": {
+          "height": 806,
+          "width": 1426
+        },
+        "language": "zh-CN",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "mimeTypes": 2,
+        "permissionsNotifications": null,
+        "platform": "Win32",
+        "plugins": 5,
+        "screen": {
+          "height": 1440,
+          "width": 2560
+        },
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "userAgentData": {
+          "architecture": "x86",
+          "bitness": "64",
+          "brands": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158"
+            }
+          ],
+          "fullVersionList": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24.0.0.0"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158.0.8127.91"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158.0.8127.91"
+            }
+          ],
+          "mobile": false,
+          "model": "",
+          "platform": "Windows",
+          "platformVersion": "10.0.0",
+          "uaFullVersion": "158.0.8127.91",
+          "wow64": false
+        },
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "webgl": {
+          "debugRenderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "debugVendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "vendor": "Google Inc. (Intel)"
+        }
+      },
+      "launch_args": [
+        "--disable-background-networking",
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-breakpad",
+        "--disable-client-side-phishing-detection",
+        "--disable-component-extensions-with-background-pages",
+        "--disable-default-apps",
+        "--disable-dev-shm-usage",
+        "--disable-features=TranslateUI",
+        "--disable-hang-monitor",
+        "--disable-ipc-flooding-protection",
+        "--disable-popup-blocking",
+        "--disable-prompt-on-repost",
+        "--disable-renderer-backgrounding",
+        "--disable-sync",
+        "--enable-features=NetworkService,NetworkServiceInProcess",
+        "--force-color-profile=srgb",
+        "--lang=zh-CN",
+        "--metrics-recording-only",
+        "--no-default-browser-check",
+        "--no-first-run",
+        "--remote-debugging-port=0",
+        "--use-mock-keychain",
+        "--user-data-dir=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javdb-rod-1327901948",
+        "--window-size=1440,900"
+      ],
+      "mem_ready_mb": 675.4,
+      "proc_count_ready": 10,
+      "mem_end_mb": 675.4,
+      "proc_count_end": 10,
+      "leftover_count": 0,
+      "leftover_killed": 0,
+      "leftover_zombies": 0,
+      "headless": false,
+      "stealth": true,
+      "profile_dir": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javdb-rod-1327901948",
+      "observed_pids": [
+        12324,
+        21628,
+        23832,
+        24868,
+        30812,
+        32160,
+        35740,
+        40260,
+        43120,
+        43880
+      ],
+      "finished_at": "2026-12-17T15:29:06+08:00"
+    },
+    {
+      "driver": "rod",
+      "site": "javdb",
+      "round": 3,
+      "url": "https://javdb.com/rankings/movies?p=daily\u0026t=censored\u0026locale=en",
+      "binary": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "chrome_version": "158.0.8127.91",
+      "started_at": "2026-12-17T15:29:07+08:00",
+      "launch_ms": 1262,
+      "total_ms": 1298,
+      "success": true,
+      "timed_out": false,
+      "final_url": "https://javdb.com/rankings/movies?p=daily\u0026t=censored\u0026locale=en",
+      "title": "Daily censored movies ranking | JavDB, Online information source for adult movies",
+      "challenge_page": false,
+      "verify_ok": true,
+      "verify_counts": {
+        "main_title": 1,
+        "movie_list": 1,
+        "video_title": 60
+      },
+      "html_bytes": 87551,
+      "polls": 1,
+      "cf_ray": "a6b4371529078559-HKG",
+      "cf_mitigated": "",
+      "js_fetch": {
+        "cfMitigated": "",
+        "cfRay": "a6b4371529078559-HKG",
+        "challenge": false,
+        "length": 86146,
+        "server": "cloudflare",
+        "status": 200
+      },
+      "fingerprint": {
+        "chromeRuntime": true,
+        "deviceMemory": 8,
+        "hardwareConcurrency": 8,
+        "inner": {
+          "height": 806,
+          "width": 1426
+        },
+        "language": "zh-CN",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "mimeTypes": 2,
+        "permissionsNotifications": null,
+        "platform": "Win32",
+        "plugins": 5,
+        "screen": {
+          "height": 1440,
+          "width": 2560
+        },
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "userAgentData": {
+          "architecture": "x86",
+          "bitness": "64",
+          "brands": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158"
+            }
+          ],
+          "fullVersionList": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24.0.0.0"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158.0.8127.91"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158.0.8127.91"
+            }
+          ],
+          "mobile": false,
+          "model": "",
+          "platform": "Windows",
+          "platformVersion": "10.0.0",
+          "uaFullVersion": "158.0.8127.91",
+          "wow64": false
+        },
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "webgl": {
+          "debugRenderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "debugVendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "vendor": "Google Inc. (Intel)"
+        }
+      },
+      "launch_args": [
+        "--disable-background-networking",
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-breakpad",
+        "--disable-client-side-phishing-detection",
+        "--disable-component-extensions-with-background-pages",
+        "--disable-default-apps",
+        "--disable-dev-shm-usage",
+        "--disable-features=TranslateUI",
+        "--disable-hang-monitor",
+        "--disable-ipc-flooding-protection",
+        "--disable-popup-blocking",
+        "--disable-prompt-on-repost",
+        "--disable-renderer-backgrounding",
+        "--disable-sync",
+        "--enable-features=NetworkService,NetworkServiceInProcess",
+        "--force-color-profile=srgb",
+        "--lang=zh-CN",
+        "--metrics-recording-only",
+        "--no-default-browser-check",
+        "--no-first-run",
+        "--remote-debugging-port=0",
+        "--use-mock-keychain",
+        "--user-data-dir=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javdb-rod-3453217198",
+        "--window-size=1440,900"
+      ],
+      "mem_ready_mb": 683,
+      "proc_count_ready": 10,
+      "mem_end_mb": 683,
+      "proc_count_end": 10,
+      "leftover_count": 0,
+      "leftover_killed": 0,
+      "leftover_zombies": 0,
+      "headless": false,
+      "stealth": true,
+      "profile_dir": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javdb-rod-3453217198",
+      "observed_pids": [
+        15496,
+        17852,
+        18508,
+        20932,
+        26188,
+        29904,
+        37104,
+        40964,
+        42884,
+        44000
+      ],
+      "finished_at": "2026-12-17T15:29:13+08:00"
+    },
+    {
+      "driver": "chromedp",
+      "site": "javdb",
+      "round": 3,
+      "url": "https://javdb.com/rankings/movies?p=daily\u0026t=censored\u0026locale=en",
+      "binary": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "chrome_version": "158.0.8127.91",
+      "started_at": "2026-12-17T15:29:14+08:00",
+      "launch_ms": 2539,
+      "total_ms": 2560,
+      "success": true,
+      "timed_out": false,
+      "final_url": "https://javdb.com/rankings/movies?p=daily\u0026t=censored\u0026locale=en",
+      "title": "Daily censored movies ranking | JavDB, Online information source for adult movies",
+      "challenge_page": false,
+      "verify_ok": true,
+      "verify_counts": {
+        "main_title": 1,
+        "movie_list": 1,
+        "video_title": 60
+      },
+      "html_bytes": 99560,
+      "polls": 1,
+      "cf_ray": "a6b437498bb61faf-HKG",
+      "cf_mitigated": "",
+      "js_fetch": {
+        "cfMitigated": "",
+        "cfRay": "a6b437498bb61faf-HKG",
+        "challenge": false,
+        "length": 85032,
+        "server": "cloudflare",
+        "status": 200
+      },
+      "cleared_cookies": [
+        {
+          "name": "cf_clearance",
+          "domain": ".javdb.com",
+          "path": "/",
+          "secure": true,
+          "http_only": true,
+          "expires": 1829028558.07696,
+          "value_len": 1108
+        }
+      ],
+      "fingerprint": {
+        "chromeRuntime": true,
+        "deviceMemory": 8,
+        "hardwareConcurrency": 8,
+        "inner": {
+          "height": 750,
+          "width": 1426
+        },
+        "language": "zh-CN",
+        "languages": [
+          "zh-CN",
+          "zh"
+        ],
+        "mimeTypes": 2,
+        "permissionsNotifications": null,
+        "platform": "Win32",
+        "plugins": 5,
+        "screen": {
+          "height": 1440,
+          "width": 2560
+        },
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "userAgentData": {
+          "architecture": "x86",
+          "bitness": "64",
+          "brands": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158"
+            }
+          ],
+          "fullVersionList": [
+            {
+              "brand": "Not.A/Brand",
+              "version": "24.0.0.0"
+            },
+            {
+              "brand": "Chromium",
+              "version": "158.0.8127.91"
+            },
+            {
+              "brand": "Google Chrome",
+              "version": "158.0.8127.91"
+            }
+          ],
+          "mobile": false,
+          "model": "",
+          "platform": "Windows",
+          "platformVersion": "10.0.0",
+          "uaFullVersion": "158.0.8127.91",
+          "wow64": false
+        },
+        "webdriver": "undefined",
+        "webdriverIn": true,
+        "webgl": {
+          "debugRenderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "debugVendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "vendor": "Google Inc. (Intel)"
+        }
+      },
+      "launch_args": [
+        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "--user-data-dir=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javdb-chromedp-2884142257",
+        "--headless (stripped)",
+        "--enable-automation (stripped)",
+        "--disable-features=site-per-process (stripped -\u003e TranslateUI)",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-features=TranslateUI",
+        "--lang=zh-CN",
+        "--window-size=1440,900",
+        "--no-first-run",
+        "--no-default-browser-check"
+      ],
+      "mem_ready_mb": 683.7,
+      "proc_count_ready": 11,
+      "mem_end_mb": 683.7,
+      "proc_count_end": 11,
+      "leftover_count": 0,
+      "leftover_killed": 0,
+      "leftover_zombies": 0,
+      "headless": false,
+      "stealth": true,
+      "profile_dir": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\javsp-spike-javdb-chromedp-2884142257",
+      "observed_pids": [
+        11344,
+        17024,
+        18720,
+        20948,
+        22188,
+        25244,
+        30516,
+        30644,
+        30716,
+        36008,
+        43732
+      ],
+      "finished_at": "2026-12-17T15:29:21+08:00"
+    }
+  ],
+  "summary": {
+    "f101w/chromedp": {
+      "avg_total_ms": 11730,
+      "passed": 3,
+      "success_rate": "3/3",
+      "timeout": 0,
+      "total": 3,
+      "total_ms": [
+        11602,
+        11948,
+        11641
+      ]
+    },
+    "f101w/rod": {
+      "avg_total_ms": 11974,
+      "passed": 3,
+      "success_rate": "3/3",
+      "timeout": 0,
+      "total": 3,
+      "total_ms": [
+        11655,
+        12851,
+        11416
+      ]
+    },
+    "javdb/chromedp": {
+      "avg_total_ms": 2809,
+      "passed": 3,
+      "success_rate": "3/3",
+      "timeout": 0,
+      "total": 3,
+      "total_ms": [
+        2811,
+        3057,
+        2560
+      ]
+    },
+    "javdb/rod": {
+      "avg_total_ms": 1324,
+      "passed": 3,
+      "success_rate": "3/3",
+      "timeout": 0,
+      "total": 3,
+      "total_ms": [
+        1368,
+        1306,
+        1298
+      ]
+    },
+    "javlibrary/chromedp": {
+      "avg_total_ms": 12019,
+      "passed": 3,
+      "success_rate": "3/3",
+      "timeout": 0,
+      "total": 3,
+      "total_ms": [
+        12062,
+        12022,
+        11974
+      ]
+    },
+    "javlibrary/rod": {
+      "avg_total_ms": 11695,
+      "passed": 3,
+      "success_rate": "3/3",
+      "timeout": 0,
+      "total": 3,
+      "total_ms": [
+        11606,
+        11331,
+        12148
+      ]
+    }
+  }
+}
