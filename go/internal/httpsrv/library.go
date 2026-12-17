@@ -1151,6 +1151,25 @@ func pathUnderRoots(value string, roots []string, separators []string) bool {
 	return false
 }
 
+// rootOfPath returns the configured media root that holds an already
+// normalised path, or "" when no root matches.
+func rootOfPath(value string, roots []string) string {
+	sep := string(os.PathSeparator)
+	for _, root := range roots {
+		if value == root || strings.HasPrefix(value, root+sep) {
+			return root
+		}
+	}
+	return ""
+}
+
+// Availability flags for one judged film of a collection build.
+const (
+	availabilityUnconditional uint8 = iota
+	availabilityPresent
+	availabilityGone
+)
+
 // LibraryService owns the collection/response caches for the overview reads.
 type LibraryService struct {
 	srv     *Server
@@ -1397,13 +1416,19 @@ func (l *LibraryService) localCatalog(revision string) []*OrderedMap {
 		}
 	}
 	pass := l.newStatPass(revision, counts)
-	out := []*OrderedMap{}
-	deletedIDs := []string{}
-	for i, item := range items {
+	// Rank every film's verdict before deleting anything. available records the
+	// media roots that still show at least one film: a root where every judged
+	// path is gone is an unavailable mount (empty bind source, dead share,
+	// unreadable parent), not "every film was deleted". Deleting on that
+	// verdict (189·P14) emptied the whole NAS library from a single request
+	// while /video was mounted empty; the durable rows must survive so the
+	// library comes back with the mount.
+	flags := make([]uint8, len(items))
+	available := map[string]bool{}
+	for i := range items {
 		paths := judged[i]
 		if paths == nil {
-			out = append(out, item)
-			continue
+			continue // kept unconditionally (Python _available_local_items)
 		}
 		allMissing := true
 		for _, p := range paths {
@@ -1412,11 +1437,23 @@ func (l *LibraryService) localCatalog(revision string) []*OrderedMap {
 				break
 			}
 		}
-		if !allMissing {
-			out = append(out, item)
-		} else {
-			deletedIDs = append(deletedIDs, item.String("id"))
+		if allMissing {
+			flags[i] = availabilityGone
+			continue
 		}
+		flags[i] = availabilityPresent
+		if root := rootOfPath(paths[0], roots); root != "" {
+			available[root] = true
+		}
+	}
+	out := make([]*OrderedMap, 0, len(items))
+	deletedIDs := []string{}
+	for i, item := range items {
+		if flags[i] != availabilityGone || !available[rootOfPath(judged[i][0], roots)] {
+			out = append(out, item)
+			continue
+		}
+		deletedIDs = append(deletedIDs, item.String("id"))
 	}
 	if len(deletedIDs) > 0 {
 		l.sources.DeleteCatalogEntries(deletedIDs)
@@ -1669,8 +1706,11 @@ func (l *LibraryService) underIndex(entry *collectionEntry) []bool {
 	return under
 }
 
-func (l *LibraryService) missingRange(entry *collectionEntry, under []bool, start, end int, pass *statPass) []string {
-	goneIDs := []string{}
+// missingRange collects the indexes whose judged paths are all gone plus the
+// media roots that still hold at least one present film inside the range.
+func (l *LibraryService) missingRange(entry *collectionEntry, under []bool, start, end int, pass *statPass, roots []string) ([]int, []string) {
+	goneIndexes := []int{}
+	present := []string{}
 	for index := start; index < end; index++ {
 		if !under[index] {
 			continue
@@ -1683,10 +1723,14 @@ func (l *LibraryService) missingRange(entry *collectionEntry, under []bool, star
 			}
 		}
 		if missing {
-			goneIDs = append(goneIDs, entry.ids[index])
+			goneIndexes = append(goneIndexes, index)
+			continue
+		}
+		if root := rootOfPath(entry.paths[index][0], roots); root != "" {
+			present = append(present, root)
 		}
 	}
-	return goneIDs
+	return goneIndexes, present
 }
 
 func (l *LibraryService) missingFilms(entry *collectionEntry, revision string) []string {
@@ -1694,40 +1738,59 @@ func (l *LibraryService) missingFilms(entry *collectionEntry, revision string) [
 	if under == nil {
 		return []string{}
 	}
+	roots := l.mediaRootsNow()
 	total := len(entry.items)
 	pass := l.newStatPass(revision, l.entryDirCounts(entry))
+	goneIndexes := []int{}
+	available := map[string]bool{}
 	if total < 512 {
-		return l.missingRange(entry, under, 0, total, pass)
-	}
-	const workers = 4
-	size := (total + workers - 1) / workers
-	parts := make([][]string, 0, workers)
-	ranges := make([][2]int, 0, workers)
-	for start := 0; start < total; start += size {
-		end := start + size
-		if end > total {
-			end = total
+		gone, present := l.missingRange(entry, under, 0, total, pass, roots)
+		goneIndexes = gone
+		for _, root := range present {
+			available[root] = true
 		}
-		ranges = append(ranges, [2]int{start, end})
+	} else {
+		const workers = 4
+		size := (total + workers - 1) / workers
+		ranges := make([][2]int, 0, workers)
+		for start := 0; start < total; start += size {
+			end := start + size
+			if end > total {
+				end = total
+			}
+			ranges = append(ranges, [2]int{start, end})
+		}
+		type partResult struct {
+			index   int
+			gone    []int
+			present []string
+		}
+		parts := make([][]int, len(ranges))
+		results := make(chan partResult, len(ranges))
+		for i, bounds := range ranges {
+			go func(i int, bounds [2]int) {
+				gone, present := l.missingRange(entry, under, bounds[0], bounds[1], pass, roots)
+				results <- partResult{index: i, gone: gone, present: present}
+			}(i, bounds)
+		}
+		for range ranges {
+			part := <-results
+			parts[part.index] = part.gone
+			for _, root := range part.present {
+				available[root] = true
+			}
+		}
+		for _, part := range parts {
+			goneIndexes = append(goneIndexes, part...)
+		}
 	}
-	type partResult struct {
-		index int
-		ids   []string
-	}
-	parts = make([][]string, len(ranges))
-	results := make(chan partResult, len(ranges))
-	for i, bounds := range ranges {
-		go func(i int, bounds [2]int) {
-			results <- partResult{index: i, ids: l.missingRange(entry, under, bounds[0], bounds[1], pass)}
-		}(i, bounds)
-	}
-	for range ranges {
-		part := <-results
-		parts[part.index] = part.ids
-	}
-	result := []string{}
-	for _, part := range parts {
-		result = append(result, part...)
+	// The same guard as localCatalog: a media root that shows no present film
+	// at all is an unavailable mount, so its films are kept rather than deleted.
+	result := make([]string, 0, len(goneIndexes))
+	for _, index := range goneIndexes {
+		if available[rootOfPath(entry.paths[index][0], roots)] {
+			result = append(result, entry.ids[index])
+		}
 	}
 	return result
 }
