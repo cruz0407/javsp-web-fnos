@@ -173,3 +173,117 @@ artifact 结构（`#2` 实测）：`perf-compare.md`（本报告 §4 表）、`p
 - **文档**：Python 镜像历史基线 462.2 MB / 约 1.238 GiB 来自仓库既有报告，非本次运行；与本次 `latest`/`go-preview` 现场实测并列展示，不混用结论。
 - **非语言差异**：Chromium/ffmpeg/爬虫子进程两栈相同，未计入本表；`image-search` 后台首扫已在两侧同样暂停后测量；runner 的 4 vCPU/15.3 GiB 为 GitHub 托管规格，不同 runner 绝对数值会漂移，但同一 run 内两栈对比有效。
 - **数据规模**：夹具为合成 1000/10000 部（NFO+小图+视频占位；无真实 NAS、无外网抓取、无任务执行），与真实影片库在媒体文件大小/图片分辨率上不同，首页 overview 的绝对值会随真实图片解码等差异变化；结论以同 run 相对对比为准。
+---
+
+## 8. B9 优化后真实对照（冷首请求 / 10k 峰值 RSS / ETag 跨栈复核）
+
+- 分支：`cruz0407/189-b9-opt`（基于 `go@fb3df734`；**未合 `main`**）
+- 优化提交：`0aa57e806b7f815c01499d3af861789910fdcd2d`
+- **真实 CI 运行**：`Perf compare (Python vs Go)` `#3`（`workflow_dispatch --ref cruz0407/189-b9-opt`），run ID `49983169586`：
+  <https://github.com/cruz0407/javsp-web-fnos/actions/runs/49983169586>
+  - workflow 全部 25 个步骤成功；artifact `perf-compare` 已下载并核对（`perf-compare.md` / `perf-compare.json` / `sizes.json` / `runner-spec.json` / `fixture-manifest.json` / logs）。
+  - 同条件口径与 §2/§3 完全一致（同一 runner、同一夹具、同端口先后跑、3 次冷测取中位、200 次热请求、5×40 并发、ETag/304 sanity、`/proc/<pid>/status` VmRSS/VmHWM）。
+
+### 8.1 本轮 Runner 与可比性说明
+
+| 项 | B8 基线 run `#2` | B9 优化后 run `#3` |
+| --- | --- | --- |
+| Runner 镜像 | ubuntu26 / 20261129.15.1 | ubuntu26 / 20261129.15.1 |
+| CPU | Intel Xeon 6975P-C（4 逻辑 CPU） | **AMD EPYC 7763（4 逻辑 CPU）** |
+| 内核 | Linux 7.0.0-1018-aws | Linux 7.0.0-1020-azure |
+| 夹具 | 1000 / 10000 部（生成器 sha256 `472348…`） | 同一生成器与同一夹具规格（`media-1000/10000` tree sha256 与 B8 一致） |
+
+> **可比性**：两次 run 被调度到不同 CPU 型号；同一夹具下 Python 自身绝对耗时也明显变化（1000 冷 overview 74.8 → 110.2ms，10000 600.1 → 916.3ms，热 p50 5.5 → 14.2ms / 36.3 → 118.0ms），说明不能用跨 run 绝对值直接归因。下表同时给出：(a) 同一次 run 内 Python vs Go 对比；(b) Go 相对本 run Python 的比值/方向变化；(c) Go 自身跨 run 绝对值（含 runner 变慢的保守口径）；(d) 内存峰值（与 CPU 主频基本无关，可跨 run 对照）。
+
+### 8.2 冷 overview 首请求：优化前（B8）vs 优化后（B9）
+
+| 指标（中位，ms） | B8 Python | B8 Go | B9 Python（同 run 对照） | **B9 Go（优化后）** | B9 Go 相对同 run Python | B8→B9 Go 绝对值 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1000 部冷 overview 首请求 | 74.8 | 109.7（Go 慢 1.47×） | 110.2 | **51.6** | **+53.2%（Go 快 2.14×）** | 109.7 → 51.6（**-53.0%**） |
+| 10000 部冷 overview 首请求 | 600.1 | 1069.5（Go 慢 1.78×） | 916.3 | **432.1** | **+52.8%（Go 快 2.12×）** | 1069.5 → 432.1（**-59.6%**） |
+
+- 冷 overview 3 次样本（B9 Go）：1000 `[51.56, 61.02, 51.34]`；10000 `[427.13, 442.38, 432.15]`。
+- 同 run Python 样本（B9）：1000 `[110.19, 103.43, 241.02]`；10000 `[913.84, 916.29, 924.49]`。
+- 结论：**冷首请求已从"Go 比 Python 慢 46–78%"反转为"Go 比 Python 快 53% / 2.1×"**，达到并优于任务目标（持平或更好）；热态/并发优势保持。
+
+### 8.3 10k 峰值 RSS 与其余核心指标（B9 同 run 对照表）
+
+#### 1000 部影片（同 run：python → go，端口 46289）
+
+| 指标 | Python 现版 | Go 优化后 | 提升%（Go 相对 Python） | 置信 | 说明 |
+| --- | ---: | ---: | ---: | --- | --- |
+| 冷启动到 /health 200（中位，ms） | 861.8 | 21.5 | +97.5% | 实测 | 3 次中位 |
+| 冷 overview 首请求（中位，ms） | 110.2 | **51.6** | **+53.2%** | 实测 | 暂停图搜+CPU 静默后的首个 overview |
+| 空闲常驻 RSS（MiB） | 86.3 | 30.1 | +65.2% | 实测 | `/proc/<pid>/status` VmRSS |
+| 峰值 RSS VmHWM（MiB） | 97.7 | **42.5** | **+56.5%** | 实测 | B8 Go 为 48.2 MiB（-11.8%） |
+| 热 overview p50（ms） | 14.2 | 1.5 | +89.4% | 实测 | 200 次（warmup 5） |
+| 热 overview p95（ms） | 14.8 | 2.8 | +80.8% | 实测 | 最近秩分位 |
+| 热 overview mean（ms） | 14.2 | 1.7 | +88.0% | 实测 | 同上样本 |
+| 5 并发 overview p95（ms） | 37.0 | 5.2 | +86.0% | 实测 | 5×40=200 |
+| 5 并发吞吐（req/s） | 162.1 | 1539.1 | +849.5% | 实测 | 整轮并发窗口 |
+| ETag / 304 命中率（sanity） | 100.0% (20/20) | 100.0% (20/20) | — | 实测(sanity) | 变体数 Py=1 Go=1 |
+| overview 响应字节（sanity） | 32636 | 32636 | — | 实测(sanity) | 两侧一致 |
+
+#### 10000 部影片（同 run：go → python，端口 46289）
+
+| 指标 | Python 现版 | Go 优化后 | 提升%（Go 相对 Python） | 置信 | 说明 |
+| --- | ---: | ---: | ---: | --- | --- |
+| 冷启动到 /health 200（中位，ms） | 878.8 | 41.8 | +95.2% | 实测 | 3 次中位 |
+| 冷 overview 首请求（中位，ms） | 916.3 | **432.1** | **+52.8%** | 实测 | 暂停图搜+CPU 静默后的首个 overview |
+| 空闲常驻 RSS（MiB） | 86.3 | 30.5 | +64.7% | 实测 | `/proc/<pid>/status` VmRSS |
+| 峰值 RSS VmHWM（MiB） | 176.0 | **125.3** | **+28.8%** | 实测 | **B8 Go 为 209.0 MiB（-40.0%）；已不高于 Python** |
+| 热 overview p50（ms） | 118.0 | 10.3 | +91.3% | 实测 | 200 次（warmup 5） |
+| 热 overview p95（ms） | 122.3 | 20.6 | +83.2% | 实测 | 最近秩分位 |
+| 热 overview mean（ms） | 117.6 | 12.1 | +89.7% | 实测 | 同上样本 |
+| 5 并发 overview p95（ms） | 142.4 | 25.4 | +82.2% | 实测 | 5×40=200 |
+| 5 并发吞吐（req/s） | 37.2 | 329.1 | +784.7% | 实测 | 整轮并发窗口 |
+| ETag / 304 命中率（sanity） | 100.0% (20/20) | 100.0% (20/20) | — | 实测(sanity) | 变体数 Py=1 Go=1 |
+| overview 响应字节（sanity） | 32755 | 32755 | — | 实测(sanity) | 两侧一致 |
+
+- 峰值 RSS 对照汇总：10k B8 Python 175.9 / Go 209.0（Go **+18.8% 更差**）→ B9 Python 176.0 / Go **125.3**（Go **-28.8% 更优**）；1000 B8 Go 48.2 → B9 **42.5**。两规模 Go 峰值均已低于 Python，且 Go 空闲常驻仍约为 Python 的 1/3。
+- 日志：`logs/go-*.log` 主日志仍为空/极小（未新增访问日志），Python uvicorn 日志约 36 KB；两侧后台图搜均 `state=paused`，CPU 静默等待 Py 500.7ms / Go 500.7ms。
+
+### 8.4 本轮优化内容（仅 `go/`，语义与字节 parity 不变）
+
+| 位置 | 问题（定位证据） | 优化 |
+| --- | --- | --- |
+| `go/internal/contracts/pyjson/parse.go` | 冷 overview 的首要瓶颈：`librarySources.Catalog` 逐行解析 10200 条 `library_films.summary`（约 9.5 MB）+ 3 个路径数组列；原 `encoding/json.Decoder.Token()` 逐 token 分配（benchmark 29.35 MB/s、52,627 allocs/100 条，10k 冷路径约 200 MiB 分配、0.33s CPU） | 手写严格 RFC 8259 保序扫描器（保留 `Number` 原字面量、对象插入序、重复键语义、`\u` 代理对、非法 UTF-8 替换）；新增 `ParseJSONString` 零拷贝子串解析供字符串源使用。10k 摘要解析 29.35 → 101.28 MB/s，allocs 52,627 → 7,136（每 100 条） |
+| `go/internal/contracts/pyjson/pyjson.go` | 每个 JSON 对象一个 Go map + keys slice：10k 摘要约 4 万个嵌套对象，每对象 map 桶开销 ~5 KiB/KiB 摘要（冷路径主要分配源与峰值驻留） | `OrderedMap` 改为并行 `keys []string` / `vals []any` 切片（保持顺序、Set 原位更新、Delete 保序、Clone 语义不变；空对象零 map 分配）。本地单次冷 overview 请求窗口总分配 858 → 160 MiB（同 harness，含 GC 与后台图搜窗口，诊断值） |
+| `go/internal/httpsrv/library.go` | `pythonCasefold` 每次调用重建 `strings.NewReplacer`（13 对 trie），`normalizePath` 在 `fileKeys`/`folderOf`/`identifierOf` 中每片调用多次：单次冷 overview 的 replacer trie 分配约 280 MiB、CPU ~0.23s | 提升为包级 `pythonCasefoldReplacer`；纯 ASCII 快路径跳过 Replace |
+| `go/internal/httpsrv/library.go` | `localCollection` 对每片重复求值 `fileKeys` / `folderOf` / `identifierOf`（union-find 扫描、bucket join、`mediaRecord` 各算一遍），排序比较器每次比较重新读取并构键 | 预计算排序键 slice、每片 `filesCache/folderCache/identCache` 复用；`filmMergeableWith`/`mediaRecordWith` 接受预计算集合（合并后文件存在性按成员并集判断，保持语义） |
+| `go/internal/httpsrv/library.go` + `go/internal/wire/adapters.go` | `buildCollection` 对刚由 SQLite 解析出的 owned 行再做一次全量 `Clone()` | 引入 `ownedCatalogSources` 标记；SQLite 适配器声明 `OwnedCatalog() bool` 后直接移交行，内存夹具仍走防御性 Clone。省掉一次 10k 顶层次拷贝 |
+| `go/internal/imagesearch/index.go` | **10k 峰值 RSS 主因之一**：后台图搜启动即 `loadFilms` 把全部 10k 行 `summary+payload` 解码为 `[]*imageIndexFilm` 驻留堆上（Python `films()` 是生成器逐条流式），在暂停首扫前已抬高 Go 峰值并抢占冷请求 CPU | `scanStaged` 改为 `forEachFilm` 流式按行（128 行分块）解码并逐片 `scanFilm`，与 Python 生成器语义一致；暂停检查在首个 checkpoint 生效，不再物化整库 |
+| `go/internal/mediaservers/cache.go` | 同款 `pythonCasefold` 每次重建 Replacer（媒体目录合并路径，媒体库场景） | 提升为包级 `pythonCasefoldReplacer` + ASCII 快路径 |
+
+### 8.5 ETag 跨栈复核与决策（`shadow_compare.py` + 大夹具直测）
+
+**复核方法**
+
+1. `scripts/shadow_compare.py`（2 部影片确定性夹具，两栈并排运行）：
+   - `GET /api/tasks?view=overview`（payload + ETag + 304）：**PASS（byte 级）**，两栈 ETag 均为 `W/"84138d374fae01fc12273f094947636e9296d58d68585d4a5f6add89d3a027e4"`、响应 4368 B、body sha256 完全一致，`If-None-Match` 两侧均 `304` 且 304 ETag 一致；
+   - `overview-groups?by=library` / `by=actress`（payload + ETag + 304）：**PASS（byte 级）**；
+   - 汇总：`gating_fail = 0`；`pass 51`，仅 1 个非 gating 失败为既有 B6 已知 `/api/presets` YAML 文本缩进/引号格式差异（与本次改动无关），2 个 Windows-only 的 `revision` st_dev/st_ino SKIP（Linux CI 严格比较）。
+2. 大夹具（1000 / 10000，`gen_perf_fixture.py` 生成，与 perf-compare 同一夹具）跨栈直测：同夹具 `size-N/data` 各自副本、同 media、按 pending 流程登录/暂停后取首个 overview 响应：
+   - 1000：Go ETag `W/"691602…"`（bytes 32180） vs Python `W/"33f64d…"`（bytes 32180）；**两侧 ETag 均等于各自响应 body 的 sha256**（Go `sha256(body)=691602…`，Python `sha256(body)=33f64d…`）；
+   - 10000：Go `W/"567db2…"`（bytes 32299） vs Python `W/"6f7e30…"`（bytes 32299），同样各自等于 body sha256；
+   - 把两栈 body 中"当前时间窗口内的 ISO 时间戳"统一替换为 `<TS>` 后，**1000 与 10000 的 Go/Python payload 均逐字节相等（`normalized equal True`）**；差异仅是 payload 内 `collection` 自动判定写入的 `updated_at`（评估时刻生成，例如 1000：Go `2026-12-17T05:19:20+00:00` vs Py `05:19:22+00:00`；10000：Go `05:22:14+00:00` vs Py `05:22:17+00:00`，因为顺序启动相隔 2–3 秒）。
+   - 两侧 `If-None-Match` 条件请求（CI sanity 20/20）：Python 100%、Go 100%；ETag 变体数均为 1（进程内稳定）。
+
+**结论与决策**
+
+- **算法已经一致，不存在需要"对齐到 Python"的算法差异**：两栈都使用弱 ETag `W/"<exact payload UTF-8 bytes 的 SHA-256 hex>"`（Go `httpsrv.ETagForPayload`；Python `server._etag_json` / `library._json_parts`）；2 部影片同秒启动时两栈字面值完全相同（`shadow_compare` 已断言）。
+- 大夹具字面值不同的**根因是 payload 内含实时生成的时间戳**（collection 自动判定 `updated_at`），与 ETag 算法无关；且两栈顺序运行天然相差数秒，同一进程内 ETag 稳定（变体 1、304 100%）。
+- **决策：不改 ETag 算法，接受跨栈升级切换后的首次全量拉取（一次 200），随后恢复 100% 304 命中。** 理由：
+  1. ETag 算法与 Python 逐字节一致，已通过 `shadow_compare` byte 级断言；
+  2. 要让跨栈 ETag 字面值相等只能改动 payload 中的实时时间戳（例如冻结/去掉 `updated_at` 或忽略时间戳哈希），这会同时改变 Python 与 Go 的响应字节/语义，违反 parity 冻结契约，且属于越界改动 Python 业务逻辑；
+  3. 前端对 `If-None-Match`/304 的语义不受影响：切换后首个请求拿到新 ETag + 完整 payload（切换本来就需要一次最新数据），之后 304 命中率 100%（CI 两规模 20/20，Go 内部 304 仍 100%）；不存在需要跨栈缓存复用的离线场景。
+- 该决策已记录于本节；若未来产品要求"升级零全量拉取"，应作为独立需求评估"payload 时间戳可复现性"（需双栈同步设计，不在 B9 范围）。
+
+### 8.6 验证（本轮）
+
+- `go test ./...`（`CGO_ENABLED=0`，Windows 本机，2026-12-17）：全部包 `ok`（含 `internal/contracts/pyjson`、`internal/httpsrv`、`internal/imagesearch`、`internal/wire`、`internal/javranking` 等）；新增 `TestParseJSONFastParserSemantics` / `TestParseJSONRejectsMalformedInput` 覆盖快速解析器。
+- `go vet ./...`：无输出（绿）。
+- Linux 构建：`CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags='-s -w'` 成功（产物 18 MB）；CI perf-compare 第 6 步使用 `CGO_ENABLED=1` + `libwebp-dev` 的 Linux 构建成功。
+- `scripts/shadow_compare.py --go-binary <built> ...`：gating_fail=0（见 §8.5）。
+- CI `Perf compare (Python vs Go)` run `49983169586`：所有步骤 success（含夹具生成、Go CGO 构建、体积采集、基准、artifact 上传）。
+- 改动范围：仅 `go/internal/contracts/pyjson/{parse.go,pyjson.go,pyjson_test.go}`、`go/internal/httpsrv/library.go`、`go/internal/imagesearch/index.go`、`go/internal/mediaservers/cache.go`、`go/internal/wire/adapters.go` 与本报告；未改 `javsp_web/` 业务逻辑，未改 `main`，未触碰生产镜像/tag。
