@@ -3473,6 +3473,17 @@ def _google_images_with_chromium(query: str, proxies: dict[str, str], task_id: s
 
     if not _google_browser_session_lock.acquire(timeout=30):
         raise RuntimeError("Google 浏览器正在供其他任务操作，请稍后重试")
+    desktop_lease = None
+    if interactive_browser:
+        # Headed Google shares :99 with the Go manual browser: hold the
+        # cross-process desktop lease as well (study §4.7). An absent or
+        # lease-incapable supervisor keeps the legacy in-process behaviour.
+        from .browser_manager import acquire_desktop_lease
+        try:
+            desktop_lease = acquire_desktop_lease(timeout=30)
+        except Exception:
+            _google_browser_session_lock.release()
+            raise
     driver = None
     try:
         driver = webdriver.Chrome(service=ReapingChromeService(executable_path=driver_binary), options=options)
@@ -3565,6 +3576,8 @@ def _google_images_with_chromium(query: str, proxies: dict[str, str], task_id: s
                 driver.quit()
             except Exception:
                 pass
+        if desktop_lease is not None:
+            desktop_lease.release()
         _google_browser_session_lock.release()
 
 

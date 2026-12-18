@@ -1,7 +1,12 @@
 package discovery
 
 import (
+	"bytes"
+	"compress/flate"
+	"compress/gzip"
+	"compress/zlib"
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -45,6 +50,7 @@ type ClientConfig struct {
 // Client performs discovery HTTP reads (RankingCache fetch seam).
 type Client struct {
 	HTTP        *http.Client
+	MoreHTTP    *http.Client
 	Provider    CookieCloudProvider
 	Passthrough *bool
 }
@@ -112,7 +118,62 @@ func NewClient(cfg ClientConfig) *Client {
 			return http.ErrUseLastResponse
 		},
 	}
-	return &Client{HTTP: httpClient}
+	client := &Client{HTTP: httpClient}
+	if cfg.Transport != nil {
+		client.MoreHTTP = httpClient
+	} else {
+		// MissAV (fetch_more_html) mirrors Python requests closely: HTTP/1.1
+		// only (requests never negotiates h2) and the classic OpenSSL curve
+		// set without Go 1.24+'s post-quantum hybrid, which a strict
+		// Cloudflare rule can fingerprint differently from the Python arm.
+		more := transport.Clone()
+		more.ForceAttemptHTTP2 = false
+		more.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
+		tlsConfig := more.TLSClientConfig
+		if tlsConfig == nil {
+			tlsConfig = &tls.Config{}
+		} else {
+			tlsConfig = tlsConfig.Clone()
+		}
+		tlsConfig.CurvePreferences = []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384, tls.CurveP521}
+		// ALPN http/1.1 only, like urllib3/requests; a cloned transport can
+		// otherwise still advertise h2 and then mis-read the frames as HTTP/1.x.
+		tlsConfig.NextProtos = []string{"http/1.1"}
+		more.TLSClientConfig = tlsConfig
+		client.MoreHTTP = &http.Client{
+			Transport:     more,
+			CheckRedirect: httpClient.CheckRedirect,
+		}
+	}
+	return client
+}
+
+// decodeContentEncoding inflates gzip/deflate bodies when the client sets
+// Accept-Encoding explicitly (Go only auto-decodes the gzip it requested).
+func decodeContentEncoding(encoding string, body []byte) ([]byte, error) {
+	switch strings.ToLower(strings.TrimSpace(encoding)) {
+	case "", "identity":
+		return body, nil
+	case "gzip", "x-gzip":
+		reader, err := gzip.NewReader(bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		defer reader.Close()
+		return io.ReadAll(reader)
+	case "deflate":
+		if reader, err := zlib.NewReader(bytes.NewReader(body)); err == nil {
+			defer reader.Close()
+			if decoded, err := io.ReadAll(reader); err == nil {
+				return decoded, nil
+			}
+		}
+		reader := flate.NewReader(bytes.NewReader(body))
+		defer reader.Close()
+		return io.ReadAll(reader)
+	default:
+		return body, nil
+	}
 }
 
 func selectProxy(cfg ClientConfig) string {
@@ -380,21 +441,32 @@ func (c *Client) FetchMoreHTML(rawURL string) (string, error) {
 		if hostname != "missav.live" && !strings.HasSuffix(hostname, ".missav.live") {
 			return "", NewSourceError("MissAV 跳转到未知地址", 0, "")
 		}
+		// Same header set as javsp_web.fetch_more_html's requests call; the
+		// Accept-Encoding matches requests' default (gzip, deflate), decoded
+		// below because an explicit header disables Go's own inflater.
 		headers := http.Header{}
 		headers.Set("Accept", "text/html")
 		headers.Set("Accept-Language", "en,ja;q=0.8")
 		headers.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+		headers.Set("Accept-Encoding", "gzip, deflate")
 		req, err := http.NewRequest(http.MethodGet, current, nil)
 		if err != nil {
 			return "", NewSourceError("MissAV 跳转到未知地址", 0, "")
 		}
 		req.Header = headers
-		resp, err := c.HTTP.Do(req)
+		httpClient := c.MoreHTTP
+		if httpClient == nil {
+			httpClient = c.HTTP
+		}
+		resp, err := httpClient.Do(req)
 		if err != nil {
 			return "", NewSourceError(fmt.Sprintf("无法读取 MissAV（%s）", pythonishErrorName(err)), 0, "offline")
 		}
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024+1))
 		_ = resp.Body.Close()
+		if decoded, decodeErr := decodeContentEncoding(resp.Header.Get("Content-Encoding"), body); decodeErr == nil {
+			body = decoded
+		}
 		switch resp.StatusCode {
 		case 301, 302, 303, 307, 308:
 			location := resp.Header.Get("Location")

@@ -1,4 +1,5 @@
 """One visible, task-scoped browser; shares the desktop lease with Google search."""
+import contextlib
 import hashlib
 import json
 import os
@@ -1205,6 +1206,10 @@ class DesktopSupervisor:
         self.vnc_used = clock()
         self.stopping = threading.Event()
         self.control = None
+        # Cross-process desktop lease (study §4.7): (connection, owner) or None.
+        # The lease is bound to the holder's control connection: a crashed Go
+        # engine releases the desktop on EOF, never keeps :99 hostage.
+        self.browser_lease = None
 
     def _socket_exists(self):
         return self.x_socket.exists()
@@ -1325,7 +1330,8 @@ class DesktopSupervisor:
             return {'display': self.display,
                     'display_running': bool(self.display_proc and self.display_proc.poll() is None),
                     'vnc_port': self.vnc_port,
-                    'vnc_started': bool(self.vnc_proc and self.vnc_proc.poll() is None)}
+                    'vnc_started': bool(self.vnc_proc and self.vnc_proc.poll() is None),
+                    'browser_lease_owner': self.browser_lease[1] if self.browser_lease else None}
 
     def serve_control(self):
         self.control_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1348,15 +1354,59 @@ class DesktopSupervisor:
         with connection:
             try:
                 connection.settimeout(self.start_timeout + 2)
-                command = connection.recv(64).decode().strip()
+                line = connection.recv(256).decode(errors='replace').strip()
+                parts = line.split(' ', 1)
+                command = parts[0] if parts else ''
                 if command == 'vnc-start':
                     try: self.ensure_vnc()
                     except RuntimeError as exc: reply = f'error {exc}'
                     else: reply = 'ok'
                 elif command == 'status': reply = json.dumps(self.status())
-                else: reply = 'error unknown command'
+                elif command == 'browser-acquire':
+                    owner = parts[1].strip() if len(parts) > 1 else ''
+                    if not owner:
+                        connection.sendall(b'error missing owner\n')
+                        return
+                    with self.lock:
+                        if self.browser_lease is not None:
+                            reply = 'error desktop busy'
+                        else:
+                            self.browser_lease = (connection, owner)
+                            reply = 'ok'
+                    connection.sendall(reply.encode() + b'\n')
+                    if reply != 'ok':
+                        return
+                    # Lease held: keep the connection open until the holder
+                    # releases or disconnects (EOF releases automatically).
+                    connection.settimeout(None)
+                    try:
+                        while True:
+                            data = connection.recv(256)
+                            if not data:
+                                break
+                            msg = data.decode(errors='replace').strip()
+                            if msg == 'browser-release':
+                                connection.sendall(b'ok\n')
+                                break
+                            connection.sendall(b'error unknown command\n')
+                    except OSError:
+                        pass
+                    finally:
+                        with self.lock:
+                            if self.browser_lease is not None and self.browser_lease[0] is connection:
+                                self.browser_lease = None
+                    return
+                elif command == 'browser-release':
+                    with self.lock:
+                        if self.browser_lease is not None and self.browser_lease[0] is connection:
+                            self.browser_lease = None
+                    connection.sendall(b'ok\n')
+                    return
+                else:
+                    reply = 'error unknown command'
                 connection.sendall(reply.encode() + b'\n')
-            except OSError: pass
+            except OSError:
+                pass
 
     def stop_control(self):
         server, self.control = self.control, None
@@ -1376,7 +1426,108 @@ class DesktopSupervisor:
         with self.lock:
             self._stop(self.vnc_proc); self.vnc_proc = None
             self._stop(self.display_proc); self.display_proc = None
+            lease, self.browser_lease = self.browser_lease, None
+        if lease is not None:
+            # Wake the holder thread so a shutting-down supervisor never
+            # leaves a blocked lease connection behind.
+            with contextlib.suppress(OSError):
+                lease[0].shutdown(socket.SHUT_RDWR)
+            with contextlib.suppress(OSError):
+                lease[0].close()
         self.stop_control()
+
+
+class DesktopLeaseClient:
+    """Cross-process desktop lease over the supervisor control socket.
+
+    The Python Google-image browser (headed on :99) and the Go manual browser
+    must never drive the same desktop at once (study §4.7). The lease is bound
+    to this connection: closing it (or crashing) releases the desktop. Against
+    an old supervisor without browser-acquire the client reports unsupported
+    and the caller keeps the legacy in-process-only behaviour.
+    """
+
+    def __init__(self, path=None, owner=None):
+        self.path = path or os.environ.get('JAVSP_XDESKTOP_CONTROL') or CONTROL_SOCKET
+        self.owner = owner or f'python-google-{os.getpid()}'
+        self.conn = None
+
+    def _connect(self):
+        family = getattr(socket, 'AF_UNIX', None)
+        if family is None:
+            return None  # no AF_UNIX on this host: legacy behaviour
+        try:
+            conn = socket.socket(family, socket.SOCK_STREAM)
+            conn.settimeout(2.0)
+            conn.connect(self.path)
+            return conn
+        except OSError:
+            return None  # supervisor absent: legacy behaviour
+
+    def acquire(self, timeout=30.0):
+        """Hold the lease, retrying while another owner has the desktop.
+
+        Returns True when held, False when no lease-capable supervisor is
+        reachable. Raises RuntimeError when the desktop stays busy past the
+        timeout (same shape as the in-process lock's failure).
+        """
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        while True:
+            conn = self._connect()
+            if conn is None:
+                return False
+            try:
+                conn.sendall(f'browser-acquire {self.owner}\n'.encode())
+                reply = b''
+                while not reply.endswith(b'\n'):
+                    chunk = conn.recv(256)
+                    if not chunk:
+                        break
+                    reply += chunk
+                text = reply.decode(errors='replace').strip()
+            except OSError:
+                text = ''
+            if text == 'ok':
+                conn.settimeout(None)
+                self.conn = conn
+                return True
+            with contextlib.suppress(OSError):
+                conn.close()
+            if 'unknown command' in text:
+                return False
+            if time.monotonic() >= deadline:
+                raise RuntimeError('桌面正被其他浏览器任务占用，请稍后重试')
+            time.sleep(.1)
+
+    def release(self):
+        conn, self.conn = self.conn, None
+        if conn is None:
+            return
+        with contextlib.suppress(OSError):
+            conn.settimeout(2.0)
+            conn.sendall(b'browser-release\n')
+        with contextlib.suppress(OSError):
+            conn.close()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+        return False
+
+
+def acquire_desktop_lease(timeout=30.0):
+    """Acquire the shared desktop lease for a headed Python browser session.
+
+    Returns a held DesktopLeaseClient, or None when no lease-capable supervisor
+    is reachable (single-process deployments keep the in-process lock only).
+    """
+    client = DesktopLeaseClient()
+    if client.acquire(timeout=timeout):
+        return client
+    return None
 
 
 def run_supervisor():

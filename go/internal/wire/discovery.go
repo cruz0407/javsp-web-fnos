@@ -3,6 +3,8 @@ package wire
 import (
 	"errors"
 	"net/http"
+	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -370,20 +372,47 @@ func (inv *inventory) markOrdered(item *pyjson.OrderedMap) *pyjson.OrderedMap {
 // recentItems returns the local recent entries (most recent first).
 func (inv *inventory) recentItems() []*pyjson.OrderedMap { return inv.recent }
 
-// wideCoverSource mirrors discovery_api.wide_cover_source: the derivable wide
-// sibling of a source poster URL, or "" when there is none.
+// posterNameRE mirrors discovery._POSTER_NAME: only a portrait DMM/JavLibrary
+// ``<id>ps.jpg`` source poster has a derivable wide sibling (``<id>pl.jpg``).
+// A generic image URL (for example FC2's contents-thumbnail2 ``<id>.jpg``) has
+// no derivable sibling; fabricating ``_fanart`` for it yields a URL the CDN
+// answers with its 404 placeholder image.
+var posterNameRE = regexp.MustCompile(`(?i)^(.+)ps\.jpg$`)
+
+// wideCoverSource mirrors discovery.wide_cover_source exactly: the derivable
+// wide sibling of a source poster URL, or "" when there is none.
 func wideCoverSource(source string) string {
-	value := strings.TrimSpace(source)
-	if value == "" {
+	if source == "" {
 		return ""
 	}
-	base := value
-	for _, suffix := range []string{".webp", ".jpg", ".jpeg", ".png"} {
-		if strings.HasSuffix(strings.ToLower(base), suffix) {
-			return base[:len(base)-len(suffix)] + "_fanart" + suffix
-		}
+	parts, err := url.Parse(source)
+	if err != nil || parts.Scheme != "https" || parts.User != nil {
+		return ""
 	}
-	return ""
+	folder, name := "", parts.Path
+	if i := strings.LastIndex(parts.Path, "/"); i >= 0 {
+		folder, name = parts.Path[:i], parts.Path[i+1:]
+	}
+	match := posterNameRE.FindStringSubmatch(name)
+	if match == nil {
+		return ""
+	}
+	folderLast := folder
+	if i := strings.LastIndex(folder, "/"); i >= 0 {
+		folderLast = folder[i+1:]
+	}
+	base := name
+	if i := strings.LastIndex(name, "."); i >= 0 {
+		base = name[:i]
+	}
+	if strings.EqualFold(folderLast, base) {
+		return ""
+	}
+	out := url.URL{
+		Scheme: "https", Host: parts.Host, Path: folder + "/" + match[1] + "pl.jpg",
+		RawQuery: parts.RawQuery, Fragment: parts.Fragment,
+	}
+	return out.String()
 }
 
 // inventory builds the owned identifier index from the A2 catalog.

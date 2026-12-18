@@ -176,6 +176,21 @@ class DiscoveryRankingTest(unittest.TestCase):
         self.assertEqual(discovery.parse_javlibrary(javlibrary_page(javlibrary_item('SNOS-145', 'Top', 'a')),
                                                      'javlibrary_top', offset=25)[0]['rank'], 26)
 
+    def test_more_hot_url_uses_cn_locale_and_accepts_dm_mirror_prefix(self):
+        self.assertEqual(discovery.ranking_page_url('more_hot', 'weekly'), 'https://missav.live/cn/weekly-hot')
+        self.assertEqual(discovery.ranking_page_url('more_hot', 'daily', 2),
+                         'https://missav.live/cn/today-hot?page=2')
+        self.assertTrue(discovery.verified_url_matches(
+            'more_hot', 'weekly', 1, 'https://missav.live/cn/weekly-hot'))
+        self.assertTrue(discovery.verified_url_matches(
+            'more_hot', 'weekly', 1, 'https://missav.live/dm170/cn/weekly-hot'))
+        self.assertTrue(discovery.verified_url_matches(
+            'more_hot', 'weekly', 2, 'https://missav.live/dm170/cn/weekly-hot?page=2'))
+        self.assertFalse(discovery.verified_url_matches(
+            'more_hot', 'weekly', 1, 'https://missav.live/dm170/en/weekly-hot'))
+        self.assertFalse(discovery.verified_url_matches(
+            'more_hot', 'weekly', 1, 'https://missav.live/en/weekly-hot'))
+
     def test_ranking_cards_derive_wide_dmm_jacket_for_portrait_posters(self):
         poster = 'https://pics.dmm.co.jp/mono/movie/adult/h_068mxgs1459/h_068mxgs1459ps.jpg'
         wide = 'https://pics.dmm.co.jp/mono/movie/adult/h_068mxgs1459/h_068mxgs1459pl.jpg'
@@ -653,6 +668,24 @@ class SubscriptionApiTest(unittest.TestCase):
         self.assertEqual(item['source_cover'], poster)
         self.assertEqual(item['source_fanart'],
                          'https://pics.dmm.co.jp/mono/movie/adult/h_068mxgs1459/h_068mxgs1459pl.jpg')
+
+    def test_fc2_ranking_api_keeps_source_fanart_empty(self):
+        # FC2 contents-thumbnail2 covers have no derivable wide sibling; appending
+        # _fanart produces a 404 that the CDN answers with a placeholder image,
+        # so every ranking card rendered the placeholder watermark (Bug B).
+        self.sign_in()
+        cover = ('https://contents-thumbnail2.fc2.com/w356/storage202000.contents.fc2.com/'
+                 'file/286/28519270/1797564585.58.jpg')
+        cache_file = Path(self.temp.name) / 'rankings-cache.json'
+        cache_file.write_text(json.dumps({'fc2:daily': {'timestamp': time.time(), 'items': [
+            {'rank': 1, 'code': 'FC2-5025035', 'title': 'FC2 card', 'source': 'fc2',
+             'source_url': 'https://adult.contents.fc2.com/article/5025035/', 'cover': cover,
+             'released_at': ''}]}}), encoding='utf8')
+        item = self.client.get('/api/discovery/rankings',
+                               params={'source': 'fc2', 'period': 'daily'}).json()['items'][0]
+        self.assertEqual(item['cover'], cover)
+        self.assertEqual(item['source_cover'], cover)
+        self.assertEqual(item['source_fanart'], '')
 
     def test_javlibrary_403_returns_stale_month_and_explicit_missing_total(self):
         self.sign_in()

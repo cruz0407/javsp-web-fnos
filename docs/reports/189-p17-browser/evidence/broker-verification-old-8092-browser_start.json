@@ -1,0 +1,20 @@
+{
+  "id": "o7AElcxexXx206Q7",
+  "operation_id": "o7AElcxexXx206Q7",
+  "state": "failed",
+  "source": "more_hot",
+  "period": "weekly",
+  "page": 1,
+  "host": "missav.live",
+  "session_id": "HB8Lzd6MI5QNKbN3n62FaHat",
+  "started_at": "2026-12-18T16:59:43+00:00",
+  "expires_at": "2026-12-18T17:04:43+00:00",
+  "version": "",
+  "import_scope": "",
+  "phase": "failed",
+  "viewable": false,
+  "needs_interaction": false,
+  "terminal_reason": "browser_start",
+  "error": "人工验证需要更新后的 Web 面板",
+  "error_code": "browser_start"
+}

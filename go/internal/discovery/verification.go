@@ -3,9 +3,12 @@ package discovery
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"log"
 	"math"
 	urlpkg "net/url"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +31,36 @@ const (
 	ManualFallbackSeconds              = 120.0
 	ManualFallbackMinBudget            = 30.0
 )
+
+
+var (
+	verificationTitleRE = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
+	verificationTagRE   = regexp.MustCompile(`(?s)<[^>]+>`)
+	verificationSpaceRE = regexp.MustCompile(`\s+`)
+)
+
+// verificationPageDiagnostic summarizes a page that failed row parsing so a
+// server log can tell a localized Cloudflare interstitial (no English marker
+// in the title) from a JS shell or a changed layout.
+func verificationPageDiagnostic(content string) string {
+	title := ""
+	if m := verificationTitleRE.FindStringSubmatch(content); len(m) > 1 {
+		title = strings.TrimSpace(verificationSpaceRE.ReplaceAllString(verificationTagRE.ReplaceAllString(m[1], ""), " "))
+	}
+	text := strings.TrimSpace(verificationSpaceRE.ReplaceAllString(verificationTagRE.ReplaceAllString(content, " "), " "))
+	if len(title) > 120 {
+		title = title[:120]
+	}
+	if len(text) > 500 {
+		text = text[:500]
+	}
+	return "bytes=" + strconv.Itoa(len(content)) +
+		" title=" + strconv.Quote(title) +
+		" challenge_marker=" + strconv.FormatBool(IsChallengePage(content)) +
+		" videos=" + strconv.Itoa(strings.Count(content, `class="video`)) +
+		" ids=" + strconv.Itoa(strings.Count(content, `class="id`)) +
+		" text=" + strconv.Quote(text)
+}
 
 // browserErrorCodes mirrors discovery_api._BROWSER_ERROR_CODES.
 var browserErrorCodes = map[string][2]string{
@@ -395,6 +428,11 @@ func (r *VerificationRegistry) completeWithImporter(rec *VerificationRecord, con
 	}
 	pageRows, err := r.Importer.VerifiedPageRows(rec.Source, rec.Period, content, finalURL, 1, false)
 	if err != nil {
+		// Bounded diagnostic for "browser returned a page the parser cannot
+		// read" failures (JavLibrary not_indexed triage): never cookie values,
+		// only URL/title/byte count/marker flags/first body text.
+		log.Printf("[人工验证页面解析失败] source=%s period=%s url=%s %s err=%v",
+			rec.Source, rec.Period, finalURL, verificationPageDiagnostic(content), err)
 		if IsSelectionError(err) {
 			r.finish(rec, "failed", err.Error(), "unsupported")
 		} else {
