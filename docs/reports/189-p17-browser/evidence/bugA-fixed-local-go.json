@@ -1,0 +1,109 @@
+{
+  "base": "http://127.0.0.1:18193",
+  "links": [
+    {
+      "href": "#/film/preview-real",
+      "text": "REAL-001真实预览联调联调演员"
+    }
+  ],
+  "steps": [
+    {
+      "label": "entry1",
+      "hash": "#/film/preview-real",
+      "phase": "ready",
+      "loading": null,
+      "sectionY": 714,
+      "img": {
+        "complete": true,
+        "naturalWidth": 1280,
+        "naturalHeight": 1932,
+        "visibility": "visible",
+        "loading": "eager",
+        "w": 339,
+        "h": 512,
+        "y": 781,
+        "styleWidth": "339.213px",
+        "styleHeight": "512px"
+      }
+    },
+    {
+      "label": "back-to-library",
+      "hash": "#/library",
+      "phase": null,
+      "loading": null,
+      "sectionY": null,
+      "img": null
+    },
+    {
+      "label": "entry2",
+      "hash": "#/film/preview-real",
+      "phase": "ready",
+      "loading": null,
+      "sectionY": 714,
+      "img": {
+        "complete": true,
+        "naturalWidth": 1280,
+        "naturalHeight": 1932,
+        "visibility": "visible",
+        "loading": "eager",
+        "w": 339,
+        "h": 512,
+        "y": 781,
+        "styleWidth": "339.213px",
+        "styleHeight": "512px"
+      }
+    },
+    {
+      "label": "entry3",
+      "hash": "#/film/preview-real",
+      "phase": "ready",
+      "loading": null,
+      "sectionY": 714,
+      "img": {
+        "complete": true,
+        "naturalWidth": 1280,
+        "naturalHeight": 1932,
+        "visibility": "visible",
+        "loading": "eager",
+        "w": 339,
+        "h": 512,
+        "y": 781,
+        "styleWidth": "339.213px",
+        "styleHeight": "512px"
+      }
+    },
+    {
+      "label": "after-scroll",
+      "hash": "#/film/preview-real",
+      "phase": "ready",
+      "loading": null,
+      "sectionY": 133,
+      "img": {
+        "complete": true,
+        "naturalWidth": 1280,
+        "naturalHeight": 1932,
+        "visibility": "visible",
+        "loading": "eager",
+        "w": 339,
+        "h": 512,
+        "y": 200,
+        "styleWidth": "339.213px",
+        "styleHeight": "512px"
+      }
+    }
+  ],
+  "previewNet": [
+    "404 /api/tasks/preview-real/playback",
+    "200 /api/tasks/preview-real/preview/status",
+    "200 /api/tasks/preview-real",
+    "200 /api/tasks/preview-real/preview?v=2026-12-10T09%3A05%3A00%2B08%3A00-0",
+    "404 /api/tasks/preview-real/playback",
+    "404 /api/tasks/preview-real/playback",
+    "200 /api/tasks/preview-real"
+  ],
+  "console": [
+    "error: Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "error: Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "error: Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ]
+}

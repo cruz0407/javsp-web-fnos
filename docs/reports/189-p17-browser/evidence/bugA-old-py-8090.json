@@ -1,0 +1,100 @@
+{
+  "base": "http://192.168.5.250:8090",
+  "links": [
+    {
+      "href": "#/film/5fa9eaf665c4",
+      "text": "IPZZ-916高貴な美人秘書がトラブルで真夏に電車通勤 弱者の汗だく肉体労働者の立場逆転サイレント痴●レ×プに屈する三"
+    }
+  ],
+  "steps": [
+    {
+      "label": "entry1",
+      "hash": "#/film/5fa9eaf665c4",
+      "phase": "ready",
+      "loading": null,
+      "sectionY": 864,
+      "img": {
+        "complete": true,
+        "naturalWidth": 1280,
+        "naturalHeight": 1932,
+        "visibility": "visible",
+        "loading": "lazy",
+        "w": 339,
+        "h": 512,
+        "y": 930,
+        "styleWidth": "339.213px",
+        "styleHeight": "512px"
+      }
+    },
+    {
+      "label": "back-to-library",
+      "hash": "#/library",
+      "phase": null,
+      "loading": null,
+      "sectionY": null,
+      "img": null
+    },
+    {
+      "label": "entry2",
+      "hash": "#/film/5fa9eaf665c4",
+      "phase": "ready",
+      "loading": "正在加载预览…",
+      "sectionY": 864,
+      "img": {
+        "complete": true,
+        "naturalWidth": 1280,
+        "naturalHeight": 1932,
+        "visibility": "hidden",
+        "loading": "lazy",
+        "w": 339,
+        "h": 512,
+        "y": 930,
+        "styleWidth": "",
+        "styleHeight": ""
+      }
+    },
+    {
+      "label": "entry3",
+      "hash": "#/film/5fa9eaf665c4",
+      "phase": "ready",
+      "loading": "正在加载预览…",
+      "sectionY": 864,
+      "img": {
+        "complete": true,
+        "naturalWidth": 1280,
+        "naturalHeight": 1932,
+        "visibility": "hidden",
+        "loading": "lazy",
+        "w": 339,
+        "h": 512,
+        "y": 930,
+        "styleWidth": "",
+        "styleHeight": ""
+      }
+    },
+    {
+      "label": "after-scroll",
+      "hash": "#/film/5fa9eaf665c4",
+      "phase": "ready",
+      "loading": "正在加载预览…",
+      "sectionY": 134,
+      "img": {
+        "complete": true,
+        "naturalWidth": 1280,
+        "naturalHeight": 1932,
+        "visibility": "hidden",
+        "loading": "lazy",
+        "w": 339,
+        "h": 512,
+        "y": 200,
+        "styleWidth": "",
+        "styleHeight": ""
+      }
+    }
+  ],
+  "previewNet": [
+    "FAILED(net::ERR_ABORTED) /api/tasks/5fa9eaf665c4/preview/status",
+    "200 /api/tasks/5fa9eaf665c4/preview?v=2026-12-14T00%3A57%3A17.844125%2B08%3A00-0"
+  ],
+  "console": []
+}
