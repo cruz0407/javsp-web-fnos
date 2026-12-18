@@ -56,6 +56,10 @@ var (
 
 var actorIDRE = regexp.MustCompile(`^[A-Za-z0-9]{2,32}$`)
 
+// missAVMirrorPrefixRE mirrors discovery.verified_url_matches's /dm\d+ prefix
+// tolerance: MissAV serves /cn/weekly-hot as /dm170/cn/weekly-hot.
+var missAVMirrorPrefixRE = regexp.MustCompile(`^/dm\d+(/.+)$`)
+
 // SourceError mirrors discovery.SourceError with status and stable error code.
 type SourceError struct {
 	Message string
@@ -189,7 +193,9 @@ func RankingPageURL(source, period string, page int) string {
 		if page > 1 {
 			suffix = fmt.Sprintf("?page=%d", page)
 		}
-		return fmt.Sprintf("%s/en/%s%s", MissAV, slug, suffix)
+		// MissAV's Chinese locale is its default; the old en path was
+		// challenged more often from the NAS egress (owner direction).
+		return fmt.Sprintf("%s/cn/%s%s", MissAV, slug, suffix)
 	default:
 		board, ok := JavLibraryBoards[source]
 		mode, modeOK := JavLibraryModes[period]
@@ -216,7 +222,15 @@ func VerifiedURLMatches(source, period string, page int, rawURL string) bool {
 	if !strings.EqualFold(parsed.Hostname(), expected.Hostname()) {
 		return false
 	}
-	if strings.TrimRight(parsed.Path, "/") != strings.TrimRight(expected.Path, "/") {
+	actualPath := strings.TrimRight(parsed.Path, "/")
+	if source == "more_hot" {
+		// MissAV serves the board under a per-session mirror prefix
+		// (/dm170/cn/weekly-hot); that is the same page as /cn/weekly-hot.
+		if m := missAVMirrorPrefixRE.FindStringSubmatch(actualPath); m != nil {
+			actualPath = strings.TrimRight(m[1], "/")
+		}
+	}
+	if actualPath != strings.TrimRight(expected.Path, "/") {
 		return false
 	}
 	query := parsed.Query()
