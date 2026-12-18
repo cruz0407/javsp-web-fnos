@@ -65,7 +65,12 @@ PAGED_SOURCES = ('more_hot', 'javlibrary_top', 'javlibrary_wanted')
 CHALLENGE_MARKERS = re.compile(
     r'<title[^>]*>\s*(?:just a moment|checking your browser|verifying you are human)'
     r'|\b_?cf_chl_opt\b|cf-chl-(?:browser|verify|running)'
-    r'|enable javascript and cookies to continue',
+    r'|enable javascript and cookies to continue'
+    # Localized Cloudflare security-check / block interstitials (f101w NAS
+    # egress serves the Chinese wording; health.go already recognizes them)
+    # and the Turnstile control text ("Verify you are human" / 确认您是真人).
+    r'|verify you are human|确认您是真人'
+    r'|正在进行安全验证|验证您不是自动程序|安全服务防护恶意自动程序',
     re.IGNORECASE,
 )
 

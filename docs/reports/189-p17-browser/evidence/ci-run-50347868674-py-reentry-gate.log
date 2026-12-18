@@ -1,0 +1,225 @@
+build	Film preview second-entry real browser gate (Bug A)	﻿2026-12-18T17:22:01.1401232Z ##[group]Run NEXT_TEST_IMAGE="$IMAGE" npm --prefix frontend run test:browser:reentry
+NEXT_TEST_IMAGE="$IMAGE" npm --prefix frontend run test:browser:reentry
+shell: /usr/bin/bash -e {0}
+env:
+  IMAGE: javsp-web-fnos:verify
+  DOCKER_METADATA_OUTPUT_VERSION: sha-ab470a2
+  DOCKER_METADATA_OUTPUT_TAGS: ghcr.io/cruz0407/javsp-web-fnos:sha-ab470a2
+  DOCKER_METADATA_OUTPUT_TAG_NAMES: sha-ab470a2
+  DOCKER_METADATA_OUTPUT_LABELS: org.opencontainers.image.created=2026-12-18T17:19:05.478Z
+build	Film preview second-entry real browser gate (Bug A)	org.opencontainers.image.description=JavSP WEB + fnos-nfo-bridge 内嵌版：刮削后同步 NFO 到飞牛影视
+build	Film preview second-entry real browser gate (Bug A)	org.opencontainers.image.licenses=
+build	Film preview second-entry real browser gate (Bug A)	org.opencontainers.image.revision=ab470a26d64f9b1346b013a83cea52dec891b132
+build	Film preview second-entry real browser gate (Bug A)	org.opencontainers.image.source=https://github.com/cruz0407/javsp-web-fnos
+build	Film preview second-entry real browser gate (Bug A)	org.opencontainers.image.title=javsp-web-fnos
+build	Film preview second-entry real browser gate (Bug A)	org.opencontainers.image.url=https://github.com/cruz0407/javsp-web-fnos
+build	Film preview second-entry real browser gate (Bug A)	org.opencontainers.image.version=sha-ab470a2
+  DOCKER_METADATA_OUTPUT_ANNOTATIONS: manifest:org.opencontainers.image.created=2026-12-18T17:19:05.478Z
+build	Film preview second-entry real browser gate (Bug A)	manifest:org.opencontainers.image.description=JavSP WEB + fnos-nfo-bridge 内嵌版：刮削后同步 NFO 到飞牛影视
+build	Film preview second-entry real browser gate (Bug A)	manifest:org.opencontainers.image.licenses=
+build	Film preview second-entry real browser gate (Bug A)	manifest:org.opencontainers.image.revision=ab470a26d64f9b1346b013a83cea52dec891b132
+build	Film preview second-entry real browser gate (Bug A)	manifest:org.opencontainers.image.source=https://github.com/cruz0407/javsp-web-fnos
+build	Film preview second-entry real browser gate (Bug A)	manifest:org.opencontainers.image.title=javsp-web-fnos
+build	Film preview second-entry real browser gate (Bug A)	manifest:org.opencontainers.image.url=https://github.com/cruz0407/javsp-web-fnos
+build	Film preview second-entry real browser gate (Bug A)	manifest:org.opencontainers.image.version=sha-ab470a2
+  DOCKER_METADATA_OUTPUT_JSON: {"tags":["ghcr.io/cruz0407/javsp-web-fnos:sha-ab470a2"],"tag-names":["sha-ab470a2"],"labels":{"org.opencontainers.image.created":"2026-12-18T17:19:05.478Z","org.opencontainers.image.description":"JavSP WEB + fnos-nfo-bridge 内嵌版：刮削后同步 NFO 到飞牛影视","org.opencontainers.image.licenses":"","org.opencontainers.image.revision":"ab470a26d64f9b1346b013a83cea52dec891b132","org.opencontainers.image.source":"https://github.com/cruz0407/javsp-web-fnos","org.opencontainers.image.title":"javsp-web-fnos","org.opencontainers.image.url":"https://github.com/cruz0407/javsp-web-fnos","org.opencontainers.image.version":"sha-ab470a2"},"annotations":["manifest:org.opencontainers.image.created=2026-12-18T17:19:05.478Z","manifest:org.opencontainers.image.description=JavSP WEB + fnos-nfo-bridge 内嵌版：刮削后同步 NFO 到飞牛影视","manifest:org.opencontainers.image.licenses=","manifest:org.opencontainers.image.revision=ab470a26d64f9b1346b013a83cea52dec891b132","manifest:org.opencontainers.image.source=https://github.com/cruz0407/javsp-web-fnos","manifest:org.opencontainers.image.title=javsp-web-fnos","manifest:org.opencontainers.image.url=https://github.com/cruz0407/javsp-web-fnos","manifest:org.opencontainers.image.version=sha-ab470a2"]}
+  DOCKER_METADATA_OUTPUT_BAKE_FILE_TAGS: /home/runner/work/_temp/docker-actions-toolkit-kaVguI/docker-metadata-action-bake-tags.json
+  DOCKER_METADATA_OUTPUT_BAKE_FILE_LABELS: /home/runner/work/_temp/docker-actions-toolkit-kaVguI/docker-metadata-action-bake-labels.json
+  DOCKER_METADATA_OUTPUT_BAKE_FILE_ANNOTATIONS: /home/runner/work/_temp/docker-actions-toolkit-kaVguI/docker-metadata-action-bake-annotations.json
+  DOCKER_METADATA_OUTPUT_BAKE_FILE: /home/runner/work/_temp/docker-actions-toolkit-kaVguI/docker-metadata-action-bake.json
+##[endgroup]
+
+> test:browser:reentry
+> node ../tests/next_film_preview_reentry_browser.cjs
+
+INFO:     Started server process [1]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:18941 (Press CTRL+C to quit)
+[
+  {
+    "size": "desktop",
+    "first": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "339.213px",
+        "512px"
+      ],
+      "rect": [
+        339,
+        512
+      ],
+      "zoom": "适应"
+    },
+    "second": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "339.213px",
+        "512px"
+      ],
+      "rect": [
+        339,
+        512
+      ],
+      "zoom": "适应"
+    },
+    "history": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "339.213px",
+        "512px"
+      ],
+      "rect": [
+        339,
+        512
+      ],
+      "zoom": "适应"
+    },
+    "rapid": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "339.213px",
+        "512px"
+      ],
+      "rect": [
+        339,
+        512
+      ],
+      "zoom": "适应"
+    },
+    "zoomed": [
+      424,
+      640
+    ],
+    "doubleZoom": [
+      678,
+      1024
+    ],
+    "fitted": [
+      339,
+      512
+    ],
+    "zoomLabel": "适应"
+  },
+  {
+    "size": "mobile",
+    "first": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "270.973px",
+        "409px"
+      ],
+      "rect": [
+        271,
+        409
+      ],
+      "zoom": "适应"
+    },
+    "second": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "270.973px",
+        "409px"
+      ],
+      "rect": [
+        271,
+        409
+      ],
+      "zoom": "适应"
+    },
+    "history": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "270.973px",
+        "409px"
+      ],
+      "rect": [
+        271,
+        409
+      ],
+      "zoom": "适应"
+    },
+    "rapid": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "270.973px",
+        "409px"
+      ],
+      "rect": [
+        271,
+        409
+      ],
+      "zoom": "适应"
+    },
+    "zoomed": [
+      339,
+      511
+    ],
+    "doubleZoom": [
+      542,
+      817
+    ],
+    "fitted": [
+      271,
+      409
+    ],
+    "zoomLabel": "适应"
+  }
+]
+影片预览二次进入：首击/二击/历史回退/连点/缩放（按钮与双击）均出图，加载文案清除
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [1]
+build	Manual verification regression in the built container	﻿2026-12-18T17:22:08.6137890Z ##[group]Run docker run --rm -v "$PWD/tests:/app/tests:ro" --entrypoint sh "$IMAGE" -ec '
+build	Manual verification regression in the built container	2026-12-18T17:22:08.6138270Z docker run --rm -v "$PWD/tests:/app/tests:ro" --entrypoint sh "$IMAGE" -ec '
+build	Manual verification regression in the built container	2026-12-18T17:22:08.6138578Z   python -m pip install --quiet pytest -r /app/tests/requirements.txt
+build	Manual verification regression in the built container	2026-12-18T17:22:08.6149302Z   PYTHONPATH=/app:/app/vendor/JavSP python -m pytest -q \

@@ -1,0 +1,40 @@
+{
+  "missav": {
+    "hash": "#/discover?source=more_hot&period=weekly",
+    "cards": 12,
+    "codes": [
+      "DLDSS-580",
+      "HJMO-746",
+      "START-690"
+    ],
+    "failedBanner": false,
+    "staleChip": false,
+    "autoVerify": "人工验证恢复 · 首页快照（12 条） · 2026/12/19 01:48:37",
+    "rankInfo": [
+      "当前显示首页快照；上次完整榜单独立保存，可切换查看，不会混合排名。",
+      "快照导入时间 2026/12/19 01:48:37 人工验证恢复 · 首页快照（12 条） · 2026/12/19 01:48:37 来源页面 ↗"
+    ],
+    "heading": "MissAV · 热门 · 周榜 · 首页快照 12 部",
+    "snapshots": [
+      "首页快照 · 12 条",
+      "上次完整榜单 · 96 条 · 2026/12/15 20:34:40"
+    ]
+  },
+  "javlibrary": {
+    "hash": "#/discover?source=javlibrary_top&period=monthly",
+    "cards": 40,
+    "codes": [
+      "MIAB-679",
+      "SNOS-473",
+      "SNOS-477"
+    ],
+    "failedBanner": false,
+    "staleChip": false,
+    "autoVerify": "人工验证恢复（40 条） · 2026/12/19 02:00:49",
+    "rankInfo": [
+      "更新时间 2026/12/19 02:00:49 人工验证恢复（40 条） · 2026/12/19 02:00:49 来源页面 ↗"
+    ],
+    "heading": "JavLibrary · 高评价 · 月榜 40 部",
+    "snapshots": []
+  }
+}

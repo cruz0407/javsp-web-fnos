@@ -1,0 +1,35 @@
+{
+  "source": "more_hot",
+  "period": "weekly",
+  "source_url": "https://missav.live/en/weekly-hot",
+  "stale": false,
+  "fetched_at": "2026-12-18T16:59:51+00:00",
+  "failed_at": null,
+  "error": "",
+  "error_code": "",
+  "total_items": 96,
+  "is_complete": true,
+  "verification": null,
+  "items": [
+    {
+      "code": "DLDSS-580",
+      "rank": 1
+    },
+    {
+      "code": "HJMO-746",
+      "rank": 2
+    },
+    {
+      "code": "START-690",
+      "rank": 3
+    },
+    {
+      "code": "JERA-054",
+      "rank": 4
+    },
+    {
+      "code": "FNS-283",
+      "rank": 5
+    }
+  ]
+}

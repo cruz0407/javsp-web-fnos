@@ -1,0 +1,20 @@
+{
+  "id": "QauiYSLdeL4azNa2",
+  "operation_id": "QauiYSLdeL4azNa2",
+  "state": "done",
+  "source": "more_hot",
+  "period": "weekly",
+  "page": 1,
+  "host": "missav.live",
+  "session_id": "PYFAUKTCMuE-q0r9kfcqHs9_",
+  "started_at": "2026-12-18T17:43:06+00:00",
+  "expires_at": "2026-12-18T17:50:06+00:00",
+  "version": "2026-12-18T17:48:37+00:00",
+  "import_scope": "first_page",
+  "phase": "ready",
+  "viewable": false,
+  "needs_interaction": false,
+  "terminal_reason": "",
+  "error": "仅恢复首页，第 6 页续取未完成",
+  "error_code": "partial"
+}

@@ -1,0 +1,40 @@
+{
+  "source": "more_hot",
+  "period": "weekly",
+  "source_url": "https://missav.live/en/weekly-hot",
+  "stale": true,
+  "fetched_at": "2026-12-15T12:34:40+00:00",
+  "failed_at": "2026-12-18T17:43:06+00:00",
+  "error": "MissAV 返回 HTTP 403（Cloudflare 人机验证，未自动绕过）",
+  "error_code": "challenge",
+  "total_items": 96,
+  "is_complete": true,
+  "import_origin": "",
+  "import_scope": "",
+  "imported_count": null,
+  "verification": {
+    "available": true,
+    "host": "missav.live",
+    "period": "weekly",
+    "source": "more_hot",
+    "url": "https://missav.live/cn/weekly-hot"
+  },
+  "items_sample": [
+    {
+      "rank": 1,
+      "code": "DLDSS-596",
+      "source_url": "https://missav.live/en/dldss-596"
+    },
+    {
+      "rank": 2,
+      "code": "START-673",
+      "source_url": "https://missav.live/en/start-673"
+    },
+    {
+      "rank": 3,
+      "code": "SDMM-249",
+      "source_url": "https://missav.live/en/sdmm-249"
+    }
+  ],
+  "items_len": 96
+}
