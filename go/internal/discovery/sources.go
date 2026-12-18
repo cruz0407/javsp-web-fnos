@@ -103,6 +103,16 @@ func sourceErrorOf(err error) *SourceError {
 	return nil
 }
 
+// SourceErrorDetails exposes a *SourceError's status and stable code to probe
+// tools (scripts/missav_probe.py's go-utls variant); other errors return zero
+// values.
+func SourceErrorDetails(err error) (status int, code string) {
+	if src := sourceErrorOf(err); src != nil {
+		return src.Status, src.Code
+	}
+	return 0, ""
+}
+
 // nfkc implements the subset of unicode.normalize('NFKC') needed for
 // full-width ASCII digits/letters/punctuation and ideographic space.
 func nfkc(value string) string {

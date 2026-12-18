@@ -29,7 +29,10 @@ COPY go/ ./
 RUN CGO_ENABLED=1 GOOS=linux GOARCH=amd64 \
     go build -trimpath -buildvcs=false -ldflags='-s -w' -o /out/javsp-go . \
     && pkg-config --modversion libwebp \
-    && ls -lh /out/javsp-go
+    && ls -lh /out/javsp-go \
+    && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false \
+        -ldflags='-s -w' -o /out/javsp-go-cfprobe ./internal/discovery/cfprobe \
+    && ls -lh /out/javsp-go-cfprobe
 
 # Runtime base is intentionally the exact same unpinned tag as the production
 # ./Dockerfile `javsp` stage (python:3.12-slim). Both resolve to the same Debian
@@ -127,7 +130,11 @@ COPY scripts ./scripts
 COPY VERSION README.md requirements.txt Dockerfile Dockerfile.go ./
 COPY docker-entrypoint-go.sh ./
 COPY --from=go-build /out/javsp-go /app/javsp-go
-RUN chmod 755 /app/docker-entrypoint-go.sh /app/javsp-go \
+# Probe helper for scripts/missav_probe.py's go-utls variant (189 P19): it runs
+# the production discovery Cloudflare-compatible transport (uTLS ClientHello) so
+# an operator can prove the MissAV direct fast path from the container egress.
+COPY --from=go-build /out/javsp-go-cfprobe /app/javsp-go-cfprobe
+RUN chmod 755 /app/docker-entrypoint-go.sh /app/javsp-go /app/javsp-go-cfprobe \
     && mkdir -p /app/data
 
 EXPOSE 8090 8091
