@@ -1,6 +1,13 @@
 /** Shared preview states and fit-container geometry for `/api/tasks/{id}/preview`. */
 
 export const previewFrameCount = 40;
+/** Collage tile geometry mirroring local_preview.COLLAGE_* (320x180 tiles under
+ * a 132px header). The backend lays the sheet out from columns x frames, so the
+ * frontend can reserve the exact sheet box before the bitmap arrives. */
+export const previewSheetColumns = 4;
+export const previewTileWidth = 320;
+export const previewTileHeight = 180;
+export const previewHeaderHeight = 132;
 /** Relative zoom: 1 is "fit container", never the bitmap's raw pixel size. */
 export const previewScaleMin = 1;
 export const previewScaleMax = 4;
@@ -31,6 +38,22 @@ export function previewPhase(status?: string | null): PreviewPhase {
 export function previewFrameValue(value?: number | null): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
   return Math.max(0, Math.trunc(value));
+}
+
+/** Sheet size the backend renders for these status fields (collage_size
+ * parity). Used only as the layout box before onLoad reports the real
+ * naturalWidth/naturalHeight, so the image never sits at 0x0 waiting for a
+ * load event that must fit a zero-size box to fire. */
+export function previewSheetSize(columns?: number | null, frames?: number | null): PreviewSize {
+  const rawColumns = Number.isFinite(Number(columns)) ? Math.trunc(Number(columns)) : 0;
+  const rawFrames = Number.isFinite(Number(frames)) ? Math.trunc(Number(frames)) : 0;
+  const cols = Math.min(previewFrameCount, Math.max(1, rawColumns || previewSheetColumns));
+  const count = Math.min(previewFrameCount, Math.max(1, rawFrames || previewFrameCount));
+  const rows = Math.ceil(count / cols);
+  return {
+    width: cols * previewTileWidth,
+    height: previewHeaderHeight + rows * previewTileHeight,
+  };
 }
 
 /** Status text for a running preview; empty whenever no frame polling is running. */

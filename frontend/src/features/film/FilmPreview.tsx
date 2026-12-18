@@ -8,7 +8,7 @@ import { Button } from '../../ui';
 import {
   clampPreviewPan, previewCanPan, previewFitScale, previewFrameCount, previewFrameValue,
   previewPhase, previewProgress, previewScaleLabel, previewScaleMax, previewScaleMin,
-  previewScaleStep, previewWheelScale, previewZoomPan,
+  previewScaleStep, previewSheetSize, previewWheelScale, previewZoomPan,
   type PreviewPoint, type PreviewSize, type PreviewStatus,
 } from './preview';
 import './film-preview.css';
@@ -22,6 +22,7 @@ export function FilmPreview({ task, refresh, compact = false }: {
 }) {
   const headingId = useId();
   const viewport = useRef<HTMLDivElement | null>(null);
+  const imageRef = useRef<HTMLImageElement | null>(null);
   const pointers = useRef(new Map<number, PreviewPoint>());
   const drag = useRef<{ pointerId: number; x: number; y: number; pan: PreviewPoint } | null>(null);
   const pinch = useRef<{ distance: number; mid: PreviewPoint; scale: number; pan: PreviewPoint } | null>(null);
@@ -52,9 +53,19 @@ export function FilmPreview({ task, refresh, compact = false }: {
     columns: task.preview_columns, error: task.preview_error, stage: task.preview_stage,
   };
   const phase = previewPhase(current.status);
+  const total = previewFrameValue(current.frames_total) || previewFrameCount;
+  // The collage layout (columns x frames) is part of the status payload, so
+  // the sheet has a real layout box before its bitmap arrives. Waiting for
+  // onLoad before reserving a size left the <img> at 0x0 inside a
+  // visibility:hidden + loading=lazy gate: a cached bitmap could be complete
+  // without ever firing a load event (SPA re-entry), and the section stayed on
+  // “正在加载预览…” forever. `box` is the expected sheet size until the real
+  // natural size is reported, then the bitmap's own size takes over.
+  const expectedSize = previewSheetSize(current.columns, total);
+  const box = natural.width > 0 && natural.height > 0 ? natural : expectedSize;
   const { scale, pan } = view;
-  const canPan = previewCanPan(scale, stageSize, natural);
-  const fit = previewFitScale(stageSize, natural);
+  const canPan = previewCanPan(scale, stageSize, box);
+  const fit = previewFitScale(stageSize, box);
   const generate = useMutation({
     mutationFn: () => post<{ status: string }>(`${taskUrl(task.id)}/preview`),
     onSuccess: () => {
@@ -112,13 +123,26 @@ export function FilmPreview({ task, refresh, compact = false }: {
     setImageFailed(false);
   }, [phase, version]);
 
+  // A cached bitmap can already be complete before the element's load
+  // listener is attached (leaving the film page and entering it again in the
+  // same SPA session): the browser never fires onLoad for it, so hydrate the
+  // natural size from the element itself instead of waiting for the event.
+  useEffect(() => {
+    const image = imageRef.current;
+    if (!image || phase !== 'ready' || imageFailed) return;
+    if (image.complete && image.naturalWidth > 0) {
+      setNatural({ width: image.naturalWidth, height: image.naturalHeight });
+      setImageLoading(false);
+    }
+  }, [phase, version, task.id, imageFailed]);
+
   // Container resize keeps the fitted sheet fitted and the pan inside its bounds.
   useEffect(() => {
     setView(value => {
-      const next = clampPreviewPan(value.pan, value.scale, stageSize, natural);
+      const next = clampPreviewPan(value.pan, value.scale, stageSize, box);
       return next === value.pan ? value : { ...value, pan: next };
     });
-  }, [stageSize.width, stageSize.height, natural.width, natural.height, view.scale]);
+  }, [stageSize.width, stageSize.height, box.width, box.height, view.scale]);
 
   useEffect(() => {
     const element = viewport.current;
@@ -150,12 +174,12 @@ export function FilmPreview({ task, refresh, compact = false }: {
       };
       setView(value => {
         const next = previewWheelScale(value.scale, event.deltaY);
-        return { scale: next, pan: previewZoomPan(value.pan, value.scale, next, point, stageSize, natural) };
+        return { scale: next, pan: previewZoomPan(value.pan, value.scale, next, point, stageSize, box) };
       });
     }
     element.addEventListener('wheel', zoom, { passive: false });
     return () => element.removeEventListener('wheel', zoom);
-  }, [phase, imageFailed, version, stageSize.width, stageSize.height, natural.width, natural.height]);
+  }, [phase, imageFailed, version, stageSize.width, stageSize.height, box.width, box.height]);
 
   useEffect(() => () => {
     pointers.current.clear();
@@ -166,7 +190,7 @@ export function FilmPreview({ task, refresh, compact = false }: {
   function zoomBy(direction: -1 | 1) {
     setView(value => {
       const next = previewScaleStep(value.scale, direction);
-      return { scale: next, pan: previewZoomPan(value.pan, value.scale, next, { x: 0, y: 0 }, stageSize, natural) };
+      return { scale: next, pan: previewZoomPan(value.pan, value.scale, next, { x: 0, y: 0 }, stageSize, box) };
     });
   }
 
@@ -177,7 +201,7 @@ export function FilmPreview({ task, refresh, compact = false }: {
   function toggleZoom() {
     setView(value => value.scale > previewScaleMin
       ? FIT_VIEW
-      : { scale: 2, pan: previewZoomPan(value.pan, value.scale, 2, { x: 0, y: 0 }, stageSize, natural) });
+      : { scale: 2, pan: previewZoomPan(value.pan, value.scale, 2, { x: 0, y: 0 }, stageSize, box) });
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLElement>) {
@@ -240,7 +264,7 @@ export function FilmPreview({ task, refresh, compact = false }: {
       setView({
         scale: nextScale,
         pan: clampPreviewPan({ x: mid.x - image.x * nextScale, y: mid.y - image.y * nextScale },
-          nextScale, stageSize, natural),
+          nextScale, stageSize, box),
       });
       return;
     }
@@ -251,7 +275,7 @@ export function FilmPreview({ task, refresh, compact = false }: {
       pan: clampPreviewPan({
         x: moving.pan.x + event.clientX - moving.x,
         y: moving.pan.y + event.clientY - moving.y,
-      }, value.scale, stageSize, natural),
+      }, value.scale, stageSize, box),
     }));
   }
 
@@ -267,11 +291,10 @@ export function FilmPreview({ task, refresh, compact = false }: {
     }
   }
 
-  const total = previewFrameValue(current.frames_total) || previewFrameCount;
   const done = Math.min(previewFrameValue(current.frames_done), total);
   const imageUrl = `${taskUrl(task.id)}/preview?v=${encodeURIComponent(task.updated_at || task.finished_at || '')}-${version}`;
   const generateError = generate.isError ? errorMessage(generate.error) : '';
-  const imageSize = fit > 0 ? { width: fit * natural.width, height: fit * natural.height } : undefined;
+  const imageSize = fit > 0 ? { width: fit * box.width, height: fit * box.height } : undefined;
   return <section className={`film-preview${compact ? ' is-compact' : ''}`} aria-labelledby={headingId}
     data-preview-phase={phase} aria-keyshortcuts="+ - 0" onKeyDown={onKeyDown}>
     <div className="film-preview-head">
@@ -314,13 +337,12 @@ export function FilmPreview({ task, refresh, compact = false }: {
         onPointerDown={onPointerDown} onPointerMove={onPointerMove}
         onPointerUp={endPointer} onPointerCancel={endPointer} onDoubleClick={toggleZoom}>
         {imageLoading && <span className="film-preview-loading" role="status">正在加载预览…</span>}
-        <img key={`${task.id}-${version}`} src={imageUrl} draggable={false}
-          loading="lazy" decoding="async" fetchPriority="low"
+        <img ref={imageRef} key={`${task.id}-${version}`} src={imageUrl} draggable={false}
+          loading="eager" decoding="async" fetchPriority="auto"
           alt={`${task.name || task.title || '影片'} 40 帧预览拼图`}
           style={{
             ...(imageSize ?? {}),
             transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${scale})`,
-            visibility: imageSize ? 'visible' : 'hidden',
           }}
           onLoad={event => {
             setImageLoading(false);

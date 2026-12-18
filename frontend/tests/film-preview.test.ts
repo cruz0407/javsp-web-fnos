@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  clampPreviewPan, previewCanPan, previewFitScale, previewFrameValue, previewPanLimit,
-  previewPhase, previewProgress, previewScaleLabel, previewScaleStep, previewWheelScale,
-  previewZoomPan,
+  clampPreviewPan, previewCanPan, previewFitScale, previewFrameValue, previewHeaderHeight, previewPanLimit,
+  previewPhase, previewProgress, previewScaleLabel, previewScaleStep, previewSheetSize, previewTileHeight,
+  previewTileWidth, previewWheelScale, previewZoomPan,
 } from '../src/features/film/preview.ts';
 
 const stage = { width: 800, height: 450 };
@@ -42,6 +42,21 @@ void test('fit scale contains the whole sheet in both axes, upscaling small imag
   assert.equal(previewFitScale(stage, { width: 100, height: 100 }), 4.5);
   assert.equal(previewFitScale({ width: 0, height: 0 }, wide), 0);
   assert.equal(previewFitScale(stage, { width: 0, height: 0 }), 0);
+});
+
+void test('sheet size reserves the backend collage box before onLoad reports natural size', () => {
+  // local_preview.collage_size parity: columns*320 wide, 132 + rows*180 high.
+  assert.deepEqual(previewSheetSize(4, 40), { width: 1280, height: 1932 });
+  assert.deepEqual(previewSheetSize(4, 1), { width: 1280, height: 132 + 180 });
+  assert.deepEqual(previewSheetSize(2, 5), { width: 640, height: 132 + 3 * 180 });
+  assert.deepEqual(previewSheetSize(1, 40), { width: 320, height: 132 + 40 * 180 });
+  assert.deepEqual(previewSheetSize(40, 40), { width: 40 * 320, height: 132 + 180 });
+  // Missing/invalid status fields fall back to the 4-column 40-frame sheet.
+  assert.deepEqual(previewSheetSize(undefined, 0), { width: 1280, height: 1932 });
+  assert.deepEqual(previewSheetSize(null, null), { width: 1280, height: 1932 });
+  // Out-of-range values clamp exactly like the backend layout.
+  assert.deepEqual(previewSheetSize(99, 40), { width: 40 * previewTileWidth, height: previewHeaderHeight + previewTileHeight });
+  assert.deepEqual(previewSheetSize(0, 99), { width: 4 * previewTileWidth, height: 1932 });
 });
 
 void test('zoom label reports 适应 at fit instead of raw pixels, then relative percent', () => {
