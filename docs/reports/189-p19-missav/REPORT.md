@@ -86,6 +86,11 @@
 - `TestMissAVDirectSuccessIsNotVerification`：直连 200 → `stale=false`、`error=""`、`error_code=""`、`import_origin != "verification"`、`is_complete=true`、无 `verification` 键。
 - CI go job 另跑「fingerprint gate」步骤（见 §2.6），断言与 `TestCFClientHelloShape` 相同的 digest/ALPN/无混合曲线。
 
+CI（push `65f96e55`，run <https://github.com/cruz0407/javsp-web-fnos/actions/runs/50366331568>）：
+- job **Go tests (cgo libwebp)** → `success`：`go vet (CGO_ENABLED=1)`、`go test ./... (CGO_ENABLED=1; runs TestWebPGoldenDigest)`、`GOOS=linux build (CGO_ENABLED=1)`、**`MissAV uTLS ClientHello fingerprint gate + cfprobe build`** 全部 success。
+- job **Go preview image (Dockerfile.go)** → `success`：镜像 `ghcr.io/cruz0407/javsp-web-fnos:go-preview-65f96e5` 已发布（见 §7 部署）。
+- job `build`（Python 全量验收，非 Go 路径）在本分支 push 时按 P17 惯例同样触发，本报告收尾时仍在跑，不阻塞 MissAV 判定。
+
 本地验证（Windows，`/c/Users/CRUZ/go-toolchain/go/bin/go` 1.22.12，**本机无 gcc/无 libwebp，故 CGO_ENABLED=0；CGO_ENABLED=1 的 vet/test/WebP golden + GOOS=linux build 由 CI go job 跑**）：
 - `go vet ./...` → 0。
 - `go test -count=1 ./...` → 22/22 包 ok（含 `internal/discovery` 1.6 s）。注：`internal/httpsrv` 的 `TestDirOfAndDirSignatureBasics` 在 Windows 并行负载下会偶发目录 mtime 粒度抖动；**在 `origin/go@e6c3c62b` 干净 worktree 上同样 3 次里失败 1 次**（pre-existing flake，与本次改动无关），单独跑与 Linux CI 均通过。
@@ -94,7 +99,7 @@
 
 ## 7. NAS 复验（协调者代跑；需要 8092 部署 `go-preview-<shortsha>`，镜像内置 `/app/javsp-go-cfprobe`）
 
-前置：用本分支 `cruz0407/189-p19-missav` 的 `go-preview-<shortsha>` 部署 8092（binds/env 不变），容器名同前 `<CONTAINER>`。
+前置：部署已发布镜像 `ghcr.io/cruz0407/javsp-web-fnos:go-preview-65f96e5`（分支 `cruz0407/189-p19-missav` @ `65f96e55`，binds/env 不变，容器名同前 `<CONTAINER>`）。
 
 1. **部署物自检（不联网）**
    ```sh
