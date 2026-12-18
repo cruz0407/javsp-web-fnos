@@ -5,7 +5,7 @@ on:
     # cruz0407/189-go-dev and the P7/P8 preview-image candidates run the Go
     # stage + go-preview image only; the production Python build job is
     # explicitly skipped for them below.
-    branches: [main, dev, cruz0407/189-go-dev, cruz0407/189-p7-imgbase, cruz0407/189-p8-discovery, cruz0407/189-p17-browser]
+    branches: [main, dev, cruz0407/189-go-dev, cruz0407/189-p7-imgbase, cruz0407/189-p8-discovery, cruz0407/189-p17-browser, cruz0407/189-p19-missav]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -107,6 +107,38 @@ jobs:
           ls -lh "$RUNNER_TEMP/javsp-go-linux-amd64"
           file "$RUNNER_TEMP/javsp-go-linux-amd64" || true
 
+      # 189 P19: the MissAV direct fast path dials with a uTLS ClientHello
+      # (HTTP/1.1-only ALPN, classic curves, no ML-KEM hybrid) because Go
+      # crypto/tls is answered with a CF 403 there. Build the probe helper the
+      # missav_probe.py go-utls variant runs and assert the fingerprint reports
+      # deterministically — a dependency bump that silently changes the
+      # ClientHello must fail here, not in production at the NAS egress.
+      - name: MissAV uTLS ClientHello fingerprint gate + cfprobe build
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          set -euo pipefail
+          go build -trimpath -o "$RUNNER_TEMP/javsp-go-cfprobe" ./internal/discovery/cfprobe
+          report="$RUNNER_TEMP/cf-fingerprint.json"
+          "$RUNNER_TEMP/javsp-go-cfprobe" -fingerprint > "$report"
+          cat "$report"
+          python3 - "$report" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              payload = json.load(handle)
+          assert payload["ok"] is True, payload
+          tls = payload["tls"]
+          assert tls["client_hello"] == "Firefox-120", tls
+          assert tls["alpn"] == ["http/1.1"], tls
+          assert tls["fingerprint"] == "9fef75b0430808a99d1044428b36ba72", tls
+          groups = tls["groups"]
+          for hybrid in ("0x11ec", "0x6399", "0x639a"):
+              assert hybrid not in groups, tls
+          print("go-utls fingerprint OK:", tls["ja3"])
+          PY
+
   go-preview:
     # Go runtime preview image (item 189 · B7). Only the dev branch push or a
     # manual dispatch builds and publishes it, and only under the
@@ -116,6 +148,7 @@ jobs:
       github.ref == 'refs/heads/cruz0407/189-go-dev' ||
       github.ref == 'refs/heads/cruz0407/189-p7-imgbase' ||
       github.ref == 'refs/heads/cruz0407/189-p17-browser' ||
+      github.ref == 'refs/heads/cruz0407/189-p19-missav' ||
       github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:

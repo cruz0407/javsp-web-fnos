@@ -1,28 +1,45 @@
-"""MissAV egress/client fingerprint probe (189 P17, Bug C follow-up).
+"""MissAV egress/client fingerprint probe (189 P17/P19).
 
-Runs the same MissAV weekly-hot fetch chain the product uses, once with the
-exact Python `requests` shape of javsp_web.fetch_more_html and once with the
-Go client's header shape, so an operator running it inside the NAS container
-can tell whether the 403 challenge comes from the egress, from a header
-(Accept-Encoding) difference, or from the TLS/HTTP stack (Go vs OpenSSL).
+Runs the same MissAV weekly-hot fetch chain the product uses: the exact Python
+`requests` shape of javsp_web.fetch_more_html, the Go client's header shape and
+— since 189 P19 — the production Go fast-path transport itself (uTLS
+ClientHello fingerprint, HTTP/1.1 ALPN, requests headers) through the
+`javsp-go-cfprobe` helper built from go/internal/discovery/cfprobe. That lets an
+operator inside the NAS container tell whether a 403 challenge comes from the
+egress, from a header (Accept-Encoding) difference, or from the TLS stack
+(Python OpenSSL/requests vs Go crypto/tls vs the uTLS fingerprint).
 
-Pure stdlib + requests. No cookies, no repo imports, no cache writes.
+Pure stdlib + requests (plus the optional Go helper binary). No cookies, no
+repo imports, no cache writes.
 
-Usage: python3 /app/scripts/missav_probe.py
+Usage:
+    python3 /app/scripts/missav_probe.py [--url URL] [--go-probe PATH]
+
+The go-utls variant is skipped (with a note) when the helper binary is absent;
+JAVSP_GO_CFPROBE overrides the path.
 """
 from __future__ import annotations
 
+import argparse
 import gzip
 import http.client
 import json
+import os
+import shutil
 import ssl
+import subprocess
 import sys
 import time
-
-import requests
 from urllib.parse import urljoin
 
-URL = 'https://missav.live/en/weekly-hot'
+import requests
+
+# Production ranking_page_url uses the cn locale (189 P17: the site redirects
+# to /dm<id>/cn/... and the cn path is challenged less often).
+URL = 'https://missav.live/cn/weekly-hot'
+GO_PROBE_ENV = 'JAVSP_GO_CFPROBE'
+GO_PROBE_NAMES = ('javsp-go-cfprobe', 'go-cfprobe')
+GO_PROBE_DEFAULT_PATHS = ('/app/javsp-go-cfprobe', '/usr/local/bin/javsp-go-cfprobe')
 UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36')
 
@@ -103,20 +120,82 @@ def follow_http_client(url: str) -> list[dict]:
     return hops
 
 
-def main() -> int:
+def find_go_probe(explicit: str = '') -> str:
+    """Locate the javsp-go-cfprobe helper built from go/internal/discovery/cfprobe."""
+    candidates = []
+    if explicit:
+        candidates.append(explicit)
+    env_value = os.environ.get(GO_PROBE_ENV, '').strip()
+    if env_value:
+        candidates.append(env_value)
+    for name in GO_PROBE_NAMES:
+        found = shutil.which(name)
+        if found:
+            candidates.append(found)
+    candidates.extend(GO_PROBE_DEFAULT_PATHS)
+    for candidate in candidates:
+        if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return ''
+
+
+def run_go_utls(url: str, helper: str) -> list[dict]:
+    """Run the production Go transport (uTLS fingerprint) through cfprobe.
+
+    The helper builds the same discovery.Client the product uses, so a 200 here
+    means the Go fast path answers like Python requests from this egress.
+    """
+    if not helper:
+        return [{'skipped': f'{GO_PROBE_NAMES[0]} helper not found (set {GO_PROBE_ENV})'}]
+    try:
+        completed = subprocess.run(
+            [helper, '-url', url],
+            capture_output=True, timeout=60, check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return [{'error': f'cfprobe failed to run: {exc}'}]
+    stdout = completed.stdout.decode('utf-8', errors='replace').strip()
+    stderr = completed.stderr.decode('utf-8', errors='replace').strip()
+    if not stdout:
+        return [{'error': f'cfprobe exited {completed.returncode}: {stderr[:400]}'}]
+    try:
+        payload = json.loads(stdout)
+    except ValueError as exc:
+        return [{'error': f'cfprobe output is not JSON: {exc}', 'stdout': stdout[:400]}]
+    hops = payload.get('hops') or []
+    if not hops:
+        hops = [{'ok': payload.get('ok'), 'error': payload.get('error', ''),
+                 'error_code': payload.get('error_code', '')}]
+    if payload.get('error'):
+        hops[0] = dict(hops[0], ok=False, error=payload.get('error', ''),
+                       error_code=payload.get('error_code', ''))
+    return hops
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description='MissAV egress/client fingerprint probe')
+    parser.add_argument('--url', default=URL, help='MissAV ranking URL to probe')
+    parser.add_argument('--go-probe', default='', help='path to the javsp-go-cfprobe helper')
+    args = parser.parse_args(argv)
+    url = args.url
+    helper = find_go_probe(args.go_probe)
+
     py_headers = {'Accept': 'text/html', 'Accept-Language': 'en,ja;q=0.8', 'User-Agent': UA}
     go_headers = dict(py_headers)
     go_headers['Accept-Encoding'] = 'gzip'
     report = {
         'time': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        'url': url,
         'openssl': ssl.OPENSSL_VERSION,
         'requests': getattr(requests, '__version__', ''),
+        'go_probe': helper,
         'variants': {},
     }
     probes = (
-        ('requests-python-shape', lambda: follow_requests(URL, py_headers)),
-        ('requests-go-encoding', lambda: follow_requests(URL, go_headers)),
-        ('httpclient-go-headers-h1', lambda: follow_http_client(URL)),
+        ('requests-python-shape', lambda: follow_requests(url, py_headers)),
+        ('requests-go-encoding', lambda: follow_requests(url, go_headers)),
+        ('httpclient-go-headers-h1', lambda: follow_http_client(url)),
+        ('go-utls', lambda: run_go_utls(url, helper)),
     )
     for name, probe in probes:
         try:

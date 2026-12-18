@@ -1,0 +1,34 @@
+{
+  "bytes": 190368,
+  "challenge_marker": false,
+  "elapsed_s": 1.7170203000000002,
+  "hops": [
+    {
+      "bytes": 402,
+      "cf_mitigated": "",
+      "cf_ray": "a6c060e33b8e269e-HKG",
+      "content_type": "text/html; charset=utf-8",
+      "encoding": "",
+      "server": "cloudflare",
+      "status": 301,
+      "title": "\u003ctitle\u003eRedirecting to https://missav.live/dm170/cn/weekly-hot\u003c/title\u003e",
+      "url": "https://missav.live/cn/weekly-hot"
+    },
+    {
+      "bytes": 190368,
+      "cf_mitigated": "",
+      "cf_ray": "a6c060e44e1e269e-HKG",
+      "content_type": "text/html; charset=utf-8",
+      "encoding": "gzip",
+      "server": "cloudflare",
+      "status": 200,
+      "title": "\u003ctitle\u003e本週热门 AV 在线看 - MissAV | 免费高清AV在线看\u003c/title\u003e",
+      "url": "https://missav.live/dm170/cn/weekly-hot"
+    }
+  ],
+  "ok": true,
+  "time": "2026-12-18T18:54:52Z",
+  "title": "\u003ctitle\u003e本週热门 AV 在线看 - MissAV | 免费高清AV在线看\u003c/title\u003e",
+  "url": "https://missav.live/cn/weekly-hot",
+  "variant": "go-utls"
+}
