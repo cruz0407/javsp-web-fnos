@@ -117,6 +117,10 @@ func TestMoreHTTPTransportMatchesRequestsShape(t *testing.T) {
 	if transport.TLSClientConfig == nil || len(transport.TLSClientConfig.CurvePreferences) == 0 {
 		t.Fatalf("MissAV transport must pin the classic curve set")
 	}
+	if len(transport.TLSClientConfig.NextProtos) != 1 || transport.TLSClientConfig.NextProtos[0] != "http/1.1" {
+		t.Fatalf("MissAV transport ALPN = %v, want only http/1.1 (advertising h2 without an h2 codec mis-reads frames)",
+			transport.TLSClientConfig.NextProtos)
+	}
 	for _, curve := range transport.TLSClientConfig.CurvePreferences {
 		if curve == 0x11ec { // tls.X25519MLKEM768
 			t.Fatalf("MissAV transport must not offer the ML-KEM hybrid curve")
