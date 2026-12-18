@@ -732,8 +732,8 @@ func TestAppInventoryMarksOwnedFilms(t *testing.T) {
 	if marked.String("backdrop") != "/api/tasks/F-1/backdrop" {
 		t.Fatalf("backdrop=%v", marked.String("backdrop"))
 	}
-	if marked.String("source_fanart") != "https://example.invalid/p_fanart.jpg" {
-		t.Fatalf("source_fanart=%v", marked.String("source_fanart"))
+	if marked.String("source_fanart") != "" {
+		t.Fatalf("source_fanart=%v want empty (p.jpg is not a portrait ps.jpg poster)", marked.String("source_fanart"))
 	}
 	foreign := inv.markOrdered(pyjson.NewOrderedMap().Set("code", "ZZZ-999"))
 	if foreign.String("owned") != "false" || foreign.String("film_id") != "" {

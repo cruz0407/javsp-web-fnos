@@ -654,6 +654,24 @@ class SubscriptionApiTest(unittest.TestCase):
         self.assertEqual(item['source_fanart'],
                          'https://pics.dmm.co.jp/mono/movie/adult/h_068mxgs1459/h_068mxgs1459pl.jpg')
 
+    def test_fc2_ranking_api_keeps_source_fanart_empty(self):
+        # FC2 contents-thumbnail2 covers have no derivable wide sibling; appending
+        # _fanart produces a 404 that the CDN answers with a placeholder image,
+        # so every ranking card rendered the placeholder watermark (Bug B).
+        self.sign_in()
+        cover = ('https://contents-thumbnail2.fc2.com/w356/storage202000.contents.fc2.com/'
+                 'file/286/28519270/1797564585.58.jpg')
+        cache_file = Path(self.temp.name) / 'rankings-cache.json'
+        cache_file.write_text(json.dumps({'fc2:daily': {'timestamp': time.time(), 'items': [
+            {'rank': 1, 'code': 'FC2-5025035', 'title': 'FC2 card', 'source': 'fc2',
+             'source_url': 'https://adult.contents.fc2.com/article/5025035/', 'cover': cover,
+             'released_at': ''}]}}), encoding='utf8')
+        item = self.client.get('/api/discovery/rankings',
+                               params={'source': 'fc2', 'period': 'daily'}).json()['items'][0]
+        self.assertEqual(item['cover'], cover)
+        self.assertEqual(item['source_cover'], cover)
+        self.assertEqual(item['source_fanart'], '')
+
     def test_javlibrary_403_returns_stale_month_and_explicit_missing_total(self):
         self.sign_in()
         task_store.catalog_discovery({'id': 'owned-library', 'created_at': '2026-06-05',

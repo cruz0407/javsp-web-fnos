@@ -5,7 +5,7 @@ on:
     # cruz0407/189-go-dev and the P7/P8 preview-image candidates run the Go
     # stage + go-preview image only; the production Python build job is
     # explicitly skipped for them below.
-    branches: [main, dev, cruz0407/189-go-dev, cruz0407/189-p7-imgbase, cruz0407/189-p8-discovery]
+    branches: [main, dev, cruz0407/189-go-dev, cruz0407/189-p7-imgbase, cruz0407/189-p8-discovery, cruz0407/189-p17-browser]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -252,6 +252,71 @@ jobs:
           docker logs go-preview-smoke | tail -40 \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Setup Go for the browser harness (abrun)
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: true
+          cache-dependency-path: go/go.sum
+
+      - name: Setup Node + Playwright for the real-browser gate
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend browser test dependencies
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend exec -- playwright install chromium
+
+      - name: Go stack film preview re-entry + real browser start (P17 Bug A/C gates)
+        run: |
+          set -euo pipefail
+          # Build the production Manager/rod harness for the Go preview runtime.
+          (cd go && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$RUNNER_TEMP/abrun" ./internal/browser/abrun)
+          data="$RUNNER_TEMP/p17-go-data"
+          rm -rf "$data" && mkdir -p "$data"
+          docker run --rm -v "$data:/app/data" --entrypoint python3 javsp-go-preview:verify \
+            /app/scripts/next_go_preview_fixture.py /app/data
+          docker run -d --name p17-go-e2e -p 127.0.0.1:18091:8090 \
+            -v "$data:/app/data" javsp-go-preview:verify
+          cleanup() { docker rm -f p17-go-e2e >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          ready=0
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:18091/health >/dev/null 2>&1; then ready=1; break; fi
+            if ! docker ps --format '{{.Names}}' | grep -qx p17-go-e2e; then break; fi
+            sleep 1
+          done
+          if [ "$ready" != 1 ]; then docker logs p17-go-e2e || true; exit 1; fi
+          # Bug C gate: real headed Chromium through the production Go engine and
+          # the desktop supervisor's browser-acquire lease (no browser_start).
+          cat > "$RUNNER_TEMP/p17page.html" <<'HTML'
+          <!doctype html><html lang="zh"><head><meta charset="utf-8"><title>p17 local harness</title></head><body><main>
+          <div class="video"><span class="id">SNOS-145</span></div>
+          <div class="video"><span class="id">SNOS-146</span></div>
+          <div class="video"><span class="id">SNOS-147</span></div>
+          <div class="video"><span class="id">SNOS-148</span></div>
+          <div class="video"><span class="id">SNOS-149</span></div>
+          </main></body></html>
+          HTML
+          docker exec p17-go-e2e mkdir -p /tmp/p17page
+          docker cp "$RUNNER_TEMP/p17page.html" p17-go-e2e:/tmp/p17page/index.html
+          docker cp "$RUNNER_TEMP/abrun" p17-go-e2e:/tmp/abrun
+          docker exec -d p17-go-e2e python3 -m http.server 18080 --bind 127.0.0.1 --directory /tmp/p17page
+          sleep 1
+          browser_out=$(docker exec -e DISPLAY=:99 -e JAVSP_XDESKTOP_CONTROL=/tmp/javsp-xdesktop.sock \
+            -e JAVSP_GOOGLE_BROWSER_VNC=1 p17-go-e2e \
+            /tmp/abrun -url http://127.0.0.1:18080/index.html -site f101w \
+              -binary /usr/bin/chromium -timeout 60)
+          echo "$browser_out"
+          echo "$browser_out" | python3 -c 'import json,sys; r=json.load(sys.stdin); print({k: r.get(k) for k in ("state","passed","error_code","lease_kind","counts")}); assert r.get("state")=="done" and r.get("passed") is True and r.get("lease_kind")=="xdesktop" and not r.get("error_code"), r'
+          # Bug A gate on the Go stack: SPA second entry renders the real preview.
+          P17_BASE_URL=http://127.0.0.1:18091 P17_USER=admin P17_PASS=admin P17_TASK=preview-real \
+            node tests/next_film_preview_reentry_browser.cjs
+
       - name: Log in to GHCR
         uses: docker/login-action@v3
         with:
@@ -449,6 +514,9 @@ jobs:
         run: |
           docker run --rm --entrypoint sh "$IMAGE" -c '! command -v node && test ! -d /app/frontend && test -s /app/javsp_web/web/assets/next/app.js'
           NEXT_TEST_IMAGE="$IMAGE" npm --prefix frontend run test:browser
+
+      - name: Film preview second-entry real browser gate (Bug A)
+        run: NEXT_TEST_IMAGE="$IMAGE" npm --prefix frontend run test:browser:reentry
 
       - name: Manual verification regression in the built container
         run: |
