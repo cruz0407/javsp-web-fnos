@@ -136,6 +136,9 @@ func NewClient(cfg ClientConfig) *Client {
 			tlsConfig = tlsConfig.Clone()
 		}
 		tlsConfig.CurvePreferences = []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384, tls.CurveP521}
+		// ALPN http/1.1 only, like urllib3/requests; a cloned transport can
+		// otherwise still advertise h2 and then mis-read the frames as HTTP/1.x.
+		tlsConfig.NextProtos = []string{"http/1.1"}
 		more.TLSClientConfig = tlsConfig
 		client.MoreHTTP = &http.Client{
 			Transport:     more,
