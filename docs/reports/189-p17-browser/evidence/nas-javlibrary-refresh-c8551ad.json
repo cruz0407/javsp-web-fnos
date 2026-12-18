@@ -1,0 +1,33 @@
+{
+  "source": "javlibrary_top",
+  "period": "monthly",
+  "source_url": "https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=1",
+  "stale": true,
+  "fetched_at": "2026-12-16T17:14:47+00:00",
+  "failed_at": "2026-12-18T17:59:05+00:00",
+  "error": "www.f101w.com 返回 HTTP 403（Cloudflare 人机验证，未自动绕过）；站点要求人工完成验证后才能继续读取；未启用 CookieCloud，无法携带站点登录 Cookie",
+  "error_code": "challenge",
+  "verification": {
+    "auto": true,
+    "available": true,
+    "error": "",
+    "error_code": "",
+    "expires_at": "2026-12-18T18:04:05+00:00",
+    "host": "www.f101w.com",
+    "id": "G9IOq-t_wwqxXLTC",
+    "import_scope": "",
+    "needs_interaction": false,
+    "operation_id": "G9IOq-t_wwqxXLTC",
+    "page": 1,
+    "period": "monthly",
+    "phase": "",
+    "session_id": "",
+    "source": "javlibrary_top",
+    "started_at": "2026-12-18T17:59:05+00:00",
+    "state": "starting",
+    "terminal_reason": "",
+    "url": "https://www.f101w.com/cn/vl_bestrated.php?&mode=1&page=1",
+    "version": "",
+    "viewable": false
+  }
+}

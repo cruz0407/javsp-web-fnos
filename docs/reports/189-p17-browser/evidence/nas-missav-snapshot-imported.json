@@ -1,0 +1,92 @@
+{
+  "snapshot": {
+    "source_url": "https://missav.live/dm170/cn/weekly-hot",
+    "source": "more_hot",
+    "period": "weekly",
+    "stale": false,
+    "fetched_at": "2026-12-18T17:48:37+00:00",
+    "imported_at": "2026-12-18T17:48:37+00:00",
+    "import_origin": "verification",
+    "import_scope": "first_page",
+    "imported_page": 1,
+    "imported_count": 12,
+    "total_items": 12,
+    "is_complete": false,
+    "error": "",
+    "error_code": ""
+  },
+  "items": [
+    {
+      "rank": 1,
+      "code": "DLDSS-580",
+      "source_url": "https://missav.live/cn/dldss-580",
+      "cover": "https://d.surrit.com/dldss-580/cover-t.jpg"
+    },
+    {
+      "rank": 2,
+      "code": "HJMO-746",
+      "source_url": "https://missav.live/cn/hjmo-746",
+      "cover": "https://d.surrit.com/hjmo-746/cover-t.jpg"
+    },
+    {
+      "rank": 3,
+      "code": "START-690",
+      "source_url": "https://missav.live/cn/start-690",
+      "cover": "https://d.surrit.com/start-690/cover-t.jpg"
+    },
+    {
+      "rank": 4,
+      "code": "JERA-054",
+      "source_url": "https://missav.live/cn/jera-054",
+      "cover": "https://d.surrit.com/jera-054/cover-t.jpg"
+    },
+    {
+      "rank": 5,
+      "code": "FNS-283",
+      "source_url": "https://missav.live/cn/fns-283",
+      "cover": "https://d.surrit.com/fns-283/cover-t.jpg"
+    },
+    {
+      "rank": 6,
+      "code": "MIHD-016",
+      "source_url": "https://missav.live/cn/mihd-016",
+      "cover": "https://d.surrit.com/mihd-016/cover-t.jpg"
+    },
+    {
+      "rank": 7,
+      "code": "START-648",
+      "source_url": "https://missav.live/cn/start-648",
+      "cover": "https://d.surrit.com/start-648/cover-t.jpg"
+    },
+    {
+      "rank": 8,
+      "code": "DLDSS-596",
+      "source_url": "https://missav.live/cn/dldss-596",
+      "cover": "https://d.surrit.com/dldss-596/cover-t.jpg"
+    },
+    {
+      "rank": 9,
+      "code": "HAWA-391",
+      "source_url": "https://missav.live/cn/hawa-391",
+      "cover": "https://d.surrit.com/hawa-391/cover-t.jpg"
+    },
+    {
+      "rank": 10,
+      "code": "START-678",
+      "source_url": "https://missav.live/cn/start-678",
+      "cover": "https://d.surrit.com/start-678/cover-t.jpg"
+    },
+    {
+      "rank": 11,
+      "code": "MIDA-896",
+      "source_url": "https://missav.live/cn/mida-896",
+      "cover": "https://d.surrit.com/mida-896/cover-t.jpg"
+    },
+    {
+      "rank": 12,
+      "code": "MIZD-572",
+      "source_url": "https://missav.live/cn/mizd-572",
+      "cover": "https://d.surrit.com/mizd-572/cover-t.jpg"
+    }
+  ]
+}

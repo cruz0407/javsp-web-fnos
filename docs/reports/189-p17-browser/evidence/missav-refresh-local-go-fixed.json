@@ -1,0 +1,31 @@
+{
+  "source": "more_hot",
+  "period": "weekly",
+  "source_url": "https://missav.live/cn/weekly-hot",
+  "stale": false,
+  "fetched_at": "2026-12-18T17:32:01+00:00",
+  "error": "",
+  "error_code": "",
+  "total_items": 100,
+  "is_complete": true,
+  "items": [
+    {
+      "rank": 1,
+      "code": "DLDSS-580",
+      "source_url": "https://missav.live/cn/dldss-580",
+      "cover": "https://d.surrit.com/dldss-580/cover-t.jpg"
+    },
+    {
+      "rank": 2,
+      "code": "HJMO-746",
+      "source_url": "https://missav.live/cn/hjmo-746",
+      "cover": "https://d.surrit.com/hjmo-746/cover-t.jpg"
+    },
+    {
+      "rank": 3,
+      "code": "START-690",
+      "source_url": "https://missav.live/cn/start-690",
+      "cover": "https://d.surrit.com/start-690/cover-t.jpg"
+    }
+  ]
+}
