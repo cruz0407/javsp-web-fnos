@@ -53,6 +53,10 @@ type Client struct {
 	MoreHTTP    *http.Client
 	Provider    CookieCloudProvider
 	Passthrough *bool
+	// HopObserver, when set, receives every MissAV hop's URL, status,
+	// headers and decoded body before redirect handling. Diagnostic seam for
+	// scripts/missav_probe.py's go-utls variant; nil in production.
+	HopObserver func(url string, status int, header http.Header, body []byte)
 }
 
 func (c *Client) passthrough() bool {
@@ -85,6 +89,10 @@ func NewClient(cfg ClientConfig) *Client {
 		transport = nil
 	}
 	proxyURL := selectProxy(cfg)
+	// proxied records whether this client's HTTPS reads go through a proxy.
+	// net/http ignores Transport.DialTLSContext for proxied requests, so the
+	// MissAV uTLS fingerprint hook is only installed on direct connections.
+	proxied := false
 	if cfg.Transport == nil && proxyURL != "" {
 		parsed, err := url.Parse(proxyURL)
 		if err == nil {
@@ -95,18 +103,22 @@ func NewClient(cfg ClientConfig) *Client {
 					addr += ":1080"
 				}
 				transport.DialContext = socks5DialContext(dialer, addr)
+				proxied = true
 			case "socks4", "socks4a":
 				addr := parsed.Host
 				if !strings.Contains(addr, ":") {
 					addr += ":1080"
 				}
 				transport.DialContext = socks4DialContext(dialer, addr)
+				proxied = true
 			case "http", "https":
 				transport.Proxy = http.ProxyURL(parsed)
+				proxied = true
 			}
 		}
 	} else if cfg.Transport == nil && cfg.TrustEnv && len(cfg.Proxies) == 0 {
 		transport.Proxy = http.ProxyFromEnvironment
+		proxied = transportProxiesURL(transport, cfProxyProbeURL)
 	}
 	var rt http.RoundTripper = transport
 	if cfg.Transport != nil {
@@ -140,12 +152,41 @@ func NewClient(cfg ClientConfig) *Client {
 		// otherwise still advertise h2 and then mis-read the frames as HTTP/1.x.
 		tlsConfig.NextProtos = []string{"http/1.1"}
 		more.TLSClientConfig = tlsConfig
+		// uTLS ClientHello fingerprint (189 P19): Go crypto/tls is answered
+		// with a Cloudflare 403 on MissAV even with requests' exact headers,
+		// ALPN, curves and gzip shape, while Python requests returns 200 at
+		// the same moment. Direct MissAV dials therefore handshake with the
+		// pinned browser ClientHello; hosts outside cfDirectHosts (JavLibrary
+		// included) still use the classic requests-shaped TLS config, and a
+		// proxied client keeps it everywhere (net/http only honors
+		// DialTLSContext for direct connections).
+		if !proxied {
+			more.DialTLSContext = cfDialTLSContext(connect, tlsConfig, nil, nil)
+		}
 		client.MoreHTTP = &http.Client{
 			Transport:     more,
 			CheckRedirect: httpClient.CheckRedirect,
 		}
 	}
 	return client
+}
+
+// cfProxyProbeURL is the MissAV URL used to ask a transport's proxy resolver
+// (http.ProxyFromEnvironment) whether that host is proxied.
+const cfProxyProbeURL = MissAV + "/cn/weekly-hot"
+
+// transportProxiesURL reports whether the transport's proxy function routes
+// rawURL through a proxy.
+func transportProxiesURL(transport *http.Transport, rawURL string) bool {
+	if transport == nil || transport.Proxy == nil {
+		return false
+	}
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		return false
+	}
+	parsed, err := transport.Proxy(req)
+	return err == nil && parsed != nil
 }
 
 // decodeContentEncoding inflates gzip/deflate bodies when the client sets
@@ -466,6 +507,9 @@ func (c *Client) FetchMoreHTML(rawURL string) (string, error) {
 		_ = resp.Body.Close()
 		if decoded, decodeErr := decodeContentEncoding(resp.Header.Get("Content-Encoding"), body); decodeErr == nil {
 			body = decoded
+		}
+		if c.HopObserver != nil {
+			c.HopObserver(current, resp.StatusCode, resp.Header.Clone(), append([]byte(nil), body...))
 		}
 		switch resp.StatusCode {
 		case 301, 302, 303, 307, 308:
