@@ -1,8 +1,13 @@
-# Go runtime preview image (item 189 · B7). Production keeps the Python image
-# built from ./Dockerfile; this file publishes ghcr.io/cruz0407/javsp-web-fnos
-# :go-preview-<shortsha> only. The Go binary is the web/orchestration process;
-# Python stays in the image as the scraper sidecar, the channel health probe
-# and the manual-browser session bridge (UC/selenium + Xvfb/x11vnc/noVNC).
+# Go runtime production image (items 189 B7 → P20). Since item 189 P20 the
+# main branch publishes THIS file as the fnos bridge production image
+# (ghcr.io/cruz0407/javsp-web-fnos:latest + sha-<short7>, v* on a tag push);
+# the Python ./Dockerfile is kept for the py-final branch and for parity
+# assertions only. The Go binary is the web/orchestration process; Python
+# stays in the image as the scraper sidecar, the channel health probe and the
+# manual-browser session bridge (UC/selenium + Xvfb/x11vnc/noVNC). The /app
+# layout, env and the frozen data/ names are identical to ./Dockerfile, so a
+# NAS data directory written by the Python image is read as-is (the Go store
+# migrates tasks.json -> tasks.db and keeps tasks.pre-sqlite.json).
 
 FROM node:22-bookworm-slim AS next-build
 WORKDIR /build/frontend
@@ -141,7 +146,8 @@ EXPOSE 8090 8091
 VOLUME ["/app/data", "/video"]
 
 # Probe the Go listener and the browser bridge on loopback; both are required
-# for the preview image (manual verification is unavailable without the bridge).
+# for the production image (manual verification is unavailable without the
+# bridge). Same dependency set as the Python image's manual-browser viewer.
 HEALTHCHECK --interval=30s --timeout=6s --start-period=60s --retries=3 \
     CMD ["python3", "-c", "import json,os,sys,urllib.request; port=os.environ.get('JAVSP_WEB_PORT','8090'); bridge=os.environ.get('JAVSP_BROWSER_BRIDGE_PORT','8095'); ok=lambda u: json.loads(urllib.request.urlopen(u, timeout=2).read() or b'{}').get('status')=='ok'; sys.exit(0 if ok('http://127.0.0.1:'+port+'/health') and ok('http://127.0.0.1:'+bridge+'/health') else 1)"]
 

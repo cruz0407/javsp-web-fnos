@@ -2,10 +2,11 @@ name: Docker (fnos bridge)
 
 on:
   push:
-    # cruz0407/189-go-dev and the P7/P8 preview-image candidates run the Go
-    # stage + go-preview image only; the production Python build job is
-    # explicitly skipped for them below.
-    branches: [main, dev, cruz0407/189-go-dev, cruz0407/189-p7-imgbase, cruz0407/189-p8-discovery, cruz0407/189-p17-browser, cruz0407/189-p19-missav]
+    # main (and v* tags) publish the Go production image built from Dockerfile.go
+    # (item 189 P20: stage C switched main to the half-Go runtime). The preview
+    # branches run the Go stage + go-preview image only; the Python Dockerfile
+    # build job never publishes and never runs on main/tags any more.
+    branches: [main, dev, cruz0407/189-go-dev, cruz0407/189-p7-imgbase, cruz0407/189-p8-discovery, cruz0407/189-p17-browser, cruz0407/189-p19-missav, cruz0407/189-p20-main-go]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -139,17 +140,327 @@ jobs:
           print("go-utls fingerprint OK:", tls["ja3"])
           PY
 
+  go-prod:
+    # Item 189 P20: main (and v* tags) publish the Go production image built
+    # from Dockerfile.go under the historical production tag convention
+    # (latest on the default branch + sha-<short7>, plus the v* tag on a tag
+    # push). workflow_dispatch runs this same main-style pipeline from any
+    # branch: docker/metadata-action then yields sha-<short7> only, and the
+    # push step refuses latest unless the ref is refs/heads/main, so a
+    # dispatched verification build can never move the production latest.
+    name: Go production image (Dockerfile.go)
+    needs: go
+    if: >-
+      github.ref == 'refs/heads/main' ||
+      startsWith(github.ref, 'refs/tags/v') ||
+      github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: javsp-go-prod:verify
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assert Go runtime base matches production Dockerfile
+        run: |
+          set -euo pipefail
+          prod_base=$(awk '/^FROM .* AS javsp$/{print $2}' Dockerfile)
+          prod_base=$(printf '%s' "$prod_base" | tr -d '\r')
+          go_base=$(awk '/^FROM golang:/{print $2}' Dockerfile.go)
+          go_base=$(printf '%s' "$go_base" | tr -d '\r')
+          preview_base=$(awk '/^FROM .* AS runtime$/{print $2}' \
+            Dockerfile.go | tr -d '\r')
+          echo "production javsp stage base: ${prod_base}"
+          echo "go runtime stage base: ${preview_base}"
+          echo "go-build base: ${go_base}"
+          test -n "$prod_base"
+          test "$prod_base" = "$preview_base"
+          test -n "$go_base"
+          prod_codename=$(docker run --rm --entrypoint sh "$prod_base" -ec \
+            '. /etc/os-release && printf "%s\n" "$VERSION_CODENAME"')
+          go_codename=$(docker run --rm --entrypoint sh "$go_base" -ec \
+            '. /etc/os-release && printf "%s\n" "$VERSION_CODENAME"')
+          echo "production base codename: ${prod_codename}"
+          echo "go-build codename: ${go_codename}"
+          test "$go_codename" = "$prod_codename"
+          echo "PROD_CODENAME=${prod_codename}" >> "$GITHUB_ENV"
+
+      - name: Extract production image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=tag
+            type=sha
+
+      - name: Build Go production image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.go
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.IMAGE }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            JAVSP_WEB_RELEASE_LABEL=fnos-bridge
+            JAVSP_WEB_RELEASE_COMMIT=${{ github.sha }}
+          cache-from: |
+            type=gha,scope=javsp-go-prod
+            type=gha,scope=javsp-go-preview
+          cache-to: type=gha,scope=javsp-go-prod,mode=max
+
+      - name: Assert production image contents and entrypoint contract
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/assert-prod-contents.sh" <<'SH'
+          set -eu
+          test -x /app/javsp-go
+          /app/javsp-go -h 2>&1 | head -5
+          test -x /app/docker-entrypoint-go.sh
+          test "$(head -1 /app/docker-entrypoint-go.sh)" = "#!/bin/sh"
+          grep -qF 'exec "$app_dir/javsp-go"' /app/docker-entrypoint-go.sh
+          grep -qF 'go_browser_bridge.py' /app/docker-entrypoint-go.sh
+          test -x /app/javsp-go-cfprobe
+          test -s /app/javsp_web/web/assets/next/app.js
+          test ! -d /app/frontend
+          test -d /app/data
+          test -d /app/vendor/JavSP
+          test -d /app/scripts
+          test -f /app/VERSION
+          test -d /usr/share/novnc
+          chromium --version
+          chromedriver --version
+          ffmpeg -version | head -1
+          ffprobe -version >/dev/null
+          ffmpeg -hide_banner -hwaccels | grep -qx vaapi
+          ldd /app/javsp-go > /tmp/javsp-go-ldd.txt
+          ! grep -q "not found" /tmp/javsp-go-ldd.txt
+          python3 /app/scripts/go_browser_bridge.py --self-test
+          ! python3 -c "import fastapi" 2>/dev/null
+          SH
+          docker run --rm \
+            -v "$RUNNER_TEMP/assert-prod-contents.sh:/tmp/assert.sh:ro" \
+            --entrypoint sh "$IMAGE" /tmp/assert.sh
+          docker run --rm --entrypoint python3 "$IMAGE" \
+            -c "import javsp_web.health_probe"
+          docker run --rm --entrypoint python3 "$IMAGE" \
+            -c "import selenium, undetected_chromedriver"
+
+      - name: Assert production image metadata contract
+        env:
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          docker image inspect "$IMAGE" > "$RUNNER_TEMP/prod-image.json"
+          python3 - "$RUNNER_TEMP/prod-image.json" <<'PY'
+          import json, os, sys
+          data = json.load(open(sys.argv[1], encoding="utf-8"))[0]
+          config = data["Config"]
+          assert config["Cmd"] == ["/app/docker-entrypoint-go.sh"]
+          assert not config.get("Entrypoint"), config.get("Entrypoint")
+          ports = config["ExposedPorts"]
+          assert "8090/tcp" in ports and "8091/tcp" in ports, ports
+          volumes = config["Volumes"]
+          assert "/app/data" in volumes and "/video" in volumes, volumes
+          assert config.get("Healthcheck"), "HEALTHCHECK missing"
+          env = dict(e.split("=", 1) for e in config["Env"] if "=" in e)
+          assert env.get("JAVSP_WEB_DATA_DIR") == "/app/data", env
+          assert env.get("JAVSP_WEB_PORT") == "8090", env
+          assert env.get("JAVSP_BROWSER_BRIDGE_PORT") == "8095", env
+          labels = config.get("Labels") or {}
+          revision = labels.get("org.opencontainers.image.revision")
+          assert revision == os.environ["EXPECTED_COMMIT"], labels
+          print("production image metadata OK", labels.get(
+              "org.opencontainers.image.version"), revision)
+          PY
+
+      - name: Assert production image cfprobe fingerprint parity (P19 gate)
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint /app/javsp-go-cfprobe "$IMAGE" \
+            -fingerprint > "$RUNNER_TEMP/prod-cf-fingerprint.json"
+          cat "$RUNNER_TEMP/prod-cf-fingerprint.json"
+          python3 - "$RUNNER_TEMP/prod-cf-fingerprint.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              payload = json.load(handle)
+          assert payload["ok"] is True, payload
+          tls = payload["tls"]
+          assert tls["client_hello"] == "Firefox-120", tls
+          assert tls["alpn"] == ["http/1.1"], tls
+          assert tls["fingerprint"] == "9fef75b0430808a99d1044428b36ba72", tls
+          for hybrid in ("0x11ec", "0x6399", "0x639a"):
+              assert hybrid not in tls["groups"], tls
+          print("production image cfprobe fingerprint OK:", tls["ja3"])
+          PY
+
+      - name: Verify production VAAPI probe and /api/ffmpeg/verify parity
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/prod-vaapi-verify.log"
+          if [ -e /dev/dri/renderD128 ]; then
+            docker run --rm --device /dev/dri/renderD128 \
+              --entrypoint python3 "$IMAGE" \
+              /app/scripts/verify_preview_vaapi.py \
+                --expected-codename "$PROD_CODENAME" \
+                --require-hardware | tee "$log"
+          else
+            docker run --rm --entrypoint python3 "$IMAGE" \
+              /app/scripts/verify_preview_vaapi.py \
+                --expected-codename "$PROD_CODENAME" | tee "$log"
+          fi
+          {
+            echo '### Production image VAAPI / FFmpeg verify parity'
+            echo
+            echo '```'
+            cat "$log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Smoke production runtime and PY data dir compatibility
+        run: |
+          set -euo pipefail
+          data="$RUNNER_TEMP/p20-prod-data"
+          rm -rf "$data" && mkdir -p "$data"
+          # Seed a Python-production-era data dir: the frozen data/ layout
+          # (tasks.json) that the live NAS /app/data contains.
+          docker run --rm -v "$data:/app/data" --entrypoint python3 "$IMAGE" \
+            /app/scripts/next_go_preview_fixture.py /app/data
+          test -s "$data/tasks.json"
+          docker run -d --name go-prod-smoke -p 127.0.0.1:18092:8090 \
+            -v "$data:/app/data" "$IMAGE"
+          cleanup() { docker rm -f go-prod-smoke >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          ready=0
+          for attempt in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:18092/health \
+              >/dev/null 2>&1; then
+              ready=1; break
+            fi
+            if ! docker ps --format '{{.Names}}' \
+              | grep -qx go-prod-smoke; then break; fi
+            sleep 1
+          done
+          if [ "$ready" != 1 ]; then
+            docker logs go-prod-smoke || true
+            exit 1
+          fi
+          {
+            echo '### Go production startup smoke'
+            echo
+            printf 'GET /health -> '
+            curl -fsS http://127.0.0.1:18092/health
+            echo
+            printf 'GET /api/public-info -> '
+            curl -fsS http://127.0.0.1:18092/api/public-info
+            echo
+            printf 'bridge /health -> '
+            docker exec go-prod-smoke \
+              python3 /app/scripts/go_browser_bridge.py \
+                --probe 127.0.0.1:8095
+            echo
+            docker exec go-prod-smoke sh -c \
+              'test -e /tmp/.X11-unix/X99 && echo "Xvfb X99 ok"'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          docker exec -i go-prod-smoke python3 - <<'PY'
+          import json, pathlib, sqlite3
+          data = pathlib.Path('/app/data')
+          tasks = json.loads((data / 'tasks.json').read_text(encoding='utf-8'))
+          assert any(t['id'] == 'preview-real' for t in tasks), tasks
+          assert (data / 'tasks.db').is_file(), 'tasks.db not created'
+          backup = data / 'tasks.pre-sqlite.json'
+          assert backup.is_file(), 'PY tasks.json backup missing'
+          assert json.loads(backup.read_text(encoding='utf-8')) == tasks
+          con = sqlite3.connect(str(data / 'tasks.db'))
+          ids = {row[0] for row in con.execute('select id from tasks')}
+          assert 'preview-real' in ids, ids
+          print('PY data dir parity OK: tasks.json ->', sorted(ids))
+          PY
+          docker logs go-prod-smoke | tail -40 \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push Go production image
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          echo "metadata tags:"
+          echo "$TAGS"
+          test -n "$TAGS"
+          while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            case "$tag" in
+              ghcr.io/*:latest)
+                if [ "$REF" != 'refs/heads/main' ]; then
+                  echo "refusing latest from ${REF}" >&2; exit 1
+                fi ;;
+              ghcr.io/*:sha-*) ;;
+              ghcr.io/*:v*) ;;
+              *) echo "refusing unexpected tag: $tag" >&2; exit 1 ;;
+            esac
+            docker tag "$IMAGE" "$tag"
+            docker push "$tag"
+          done <<< "$TAGS"
+
+      - name: Record Go production digest and size
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          size=$(docker image inspect "$IMAGE" --format '{{.Size}}')
+          {
+            echo '### Go production image'
+            echo
+            echo "- source commit: \`${GITHUB_SHA}\`"
+            echo "- image size (linux/amd64): ${size} bytes"
+            echo
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          : > go-prod-digest.txt
+          while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            digest=$(docker buildx imagetools inspect "$tag" \
+              --format '{{.Manifest.Digest}}')
+            echo "- tag: \`${tag}\`" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "- digest: \`${digest}\`" | tee -a "$GITHUB_STEP_SUMMARY"
+            printf '%s\n' "${tag}@${digest}" >> go-prod-digest.txt
+          done <<< "$TAGS"
+          {
+            echo
+            echo 'Per-layer history (size + created-by):'
+            docker history --no-trunc --format '{{.Size}} {{.CreatedBy}}' \
+              "$IMAGE" | cut -c1-240 | sed 's/^/    /'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          cat go-prod-digest.txt
+          test -s go-prod-digest.txt
+
+      - name: Upload Go production digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-prod-image
+          path: go-prod-digest.txt
+          if-no-files-found: error
+
   go-preview:
-    # Go runtime preview image (item 189 · B7). Only the dev branch push or a
-    # manual dispatch builds and publishes it, and only under the
-    # go-preview-<shortsha> tag: latest and every production tag stay untouched.
+    # Go runtime preview image (item 189 · B7). Only the dev branch push
+    # builds and publishes it, under the go-preview-<shortsha> tag: latest and
+    # every production tag stay untouched. A manual dispatch is the main-style
+    # production verification path owned by `go-prod` above.
     name: Go preview image (Dockerfile.go)
     if: >-
       github.ref == 'refs/heads/cruz0407/189-go-dev' ||
       github.ref == 'refs/heads/cruz0407/189-p7-imgbase' ||
       github.ref == 'refs/heads/cruz0407/189-p17-browser' ||
-      github.ref == 'refs/heads/cruz0407/189-p19-missav' ||
-      github.event_name == 'workflow_dispatch'
+      github.ref == 'refs/heads/cruz0407/189-p19-missav'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -402,14 +713,18 @@ jobs:
           if-no-files-found: error
 
   build:
-    # dev and the Go preview branch run the Go stage (and go-preview publish)
-    # only; main/tags/manual keep the full Python acceptance and image
-    # build/publish path unchanged.
+    # Python Dockerfile build (regression acceptance only; item 189 P20).
+    # main and v* tags publish the Go production image in `go-prod` above and
+    # the Python image is never published from this repository's main branch
+    # any more. The py-final branch keeps its own untouched copy of this
+    # workflow, so its Python production build/publish path stays intact.
     if: >-
-      (github.ref != 'refs/heads/dev' &&
-       github.ref != 'refs/heads/cruz0407/189-go-dev' &&
-       github.ref != 'refs/heads/cruz0407/189-p7-imgbase') ||
-      github.event_name == 'workflow_dispatch'
+      github.ref != 'refs/heads/main' &&
+      !startsWith(github.ref, 'refs/tags/v') &&
+      github.ref != 'refs/heads/dev' &&
+      github.ref != 'refs/heads/cruz0407/189-go-dev' &&
+      github.ref != 'refs/heads/cruz0407/189-p7-imgbase' &&
+      github.ref != 'refs/heads/cruz0407/189-p20-main-go'
     runs-on: ubuntu-latest
     env:
       IMAGE: javsp-web-fnos:verify
@@ -702,6 +1017,9 @@ jobs:
           path: ${{ runner.temp }}/manual-verification-shots
           if-no-files-found: warn
 
+      # Item 189 P20: the Python image is no longer published. main publishes
+      # Dockerfile.go from the `go-prod` job; this job only verifies a Python
+      # build on other branches.
       - name: Stop the acceptance container
         if: always()
         run: docker rm -f manual-accept || true
@@ -766,13 +1084,3 @@ jobs:
             size=$(docker image inspect "$IMAGE" --format '{{.Size}}')
             printf 'Previously published `%s`: %s bytes, delta %+d bytes\n' "$revision" "$before" "$((size - before))" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
-
-      - name: Push verified container
-        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-        env:
-          TAGS: ${{ steps.meta.outputs.tags }}
-        run: |
-          while IFS= read -r tag; do
-            docker tag "$IMAGE" "$tag"
-            docker push "$tag"
-          done <<< "$TAGS"
