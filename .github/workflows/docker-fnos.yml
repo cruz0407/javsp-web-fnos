@@ -20,6 +20,20 @@ permissions:
   packages: write
 
 jobs:
+  desktop-entrypoint:
+    name: Desktop entrypoint contract (POSIX)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # Item 189 · P18: docker-entrypoint.sh keeps the desktop supervisor alive
+      # (bounded backoff respawn + single owner stand-down) and only warns when
+      # its control socket never answers. The suite drives the real entrypoint
+      # with a stdlib fake supervisor over AF_UNIX; stdlib only, no image build.
+      - name: POSIX entrypoint contract (respawn, single owner, warn-only gate)
+        run: python3 -m unittest tests.test_py_desktop_entrypoint -v
+
   build:
     runs-on: ubuntu-latest
     env:
