@@ -601,3 +601,152 @@ func TestRunScanBackfillAttachesMetadata(t *testing.T) {
 		t.Fatal("no backfill child created")
 	}
 }
+
+// scanCacheRows reads the (scope, signature) pairs of media_index.scan_cache.
+func scanCacheRows(t *testing.T, env *testEnv) map[string]string {
+	t.Helper()
+	index := env.svc.mediaIndex()
+	if index == nil {
+		t.Fatal("media_index.db was not opened")
+	}
+	query, err := index.DB().Query("SELECT scope, signature FROM scan_cache")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer query.Close()
+	out := map[string]string{}
+	for query.Next() {
+		var scope, signature string
+		if err := query.Scan(&scope, &signature); err != nil {
+			t.Fatal(err)
+		}
+		out[scope] = signature
+	}
+	if err := query.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// catalogFilmIDs lists the durable library_films ids (the library the overview
+// and detail routes read).
+func catalogFilmIDs(t *testing.T, env *testEnv) []string {
+	t.Helper()
+	rows, err := env.store.DB().Query("SELECT id FROM library_films ORDER BY id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return ids
+}
+
+// TestRescanAfterScanCacheInvalidationKeepsLibrary is the 189·P14 CI gate in
+// NAS shape: the input directory is a media root with one folder per film
+// (video + NFO + poster/fanart/preview + extrafanart stills, like /video on
+// the NAS), the durable catalog holds the indexed- discovery records a scan
+// writes, and scan_cache holds the per-directory "complete" decisions.
+//
+// The gate: once a film folder (and its NFO) changes ctime/mtime, the cached
+// verdict is invalidated and the rescan recomputes it. The library must stay
+// non-empty, the film record must still be readable, and the refreshed verdict
+// must be cached again under the new directory signature.
+func TestRescanAfterScanCacheInvalidationKeepsLibrary(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+	media := filepath.Join(env.root, "video")
+	folder, video := makeMovieDir(t, media, "ABC-123", "ABC-123")
+	writeCompleteMovie(t, folder)
+	stillDir := filepath.Join(folder, "extrafanart")
+	if err := os.MkdirAll(stillDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	still := filepath.Join(stillDir, "1.png")
+	writePNG(t, still)
+	makeOld(t, still)
+
+	runScan := func() {
+		t.Helper()
+		rec := env.do(http.MethodPost, "/api/tasks", map[string]any{"input_directory": media})
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("submit = %d %s", rec.Code, rec.Body.String())
+		}
+		scanID := decodeJSONMap(t, rec)["tasks"].([]any)[0].(map[string]any)["id"].(string)
+		scanTask := env.takePending()
+		if err := env.manager.RunTask(ctx, scanTask); err != nil {
+			t.Fatalf("runScan: %v", err)
+		}
+		record := env.record(scanID)
+		if record.String("status") != "succeeded" {
+			t.Fatalf("scan status=%s error=%s", record.String("status"), record.String("error"))
+		}
+	}
+
+	// First scan: the complete film is cached and indexed into the library.
+	runScan()
+	filmID := tasks.DiscoveryID(video)
+	if ids := catalogFilmIDs(t, env); len(ids) != 1 || ids[0] != filmID {
+		t.Fatalf("library after first scan = %v, want [%s]", ids, filmID)
+	}
+	before := scanCacheRows(t, env)
+	if len(before) != 1 {
+		t.Fatalf("scan_cache rows after first scan = %v, want 1", before)
+	}
+	var scope, signature string
+	for key, value := range before {
+		scope, signature = key, value
+	}
+
+	// Directory ctime/mtime move (a file written and removed inside the film
+	// folder) plus an NFO touch: the cached directory signature expires.
+	probe := filepath.Join(folder, ".p14-probe")
+	if err := os.WriteFile(probe, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(probe); err != nil {
+		t.Fatal(err)
+	}
+	touched := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(filepath.Join(folder, "movie.nfo"), touched, touched); err != nil {
+		t.Fatal(err)
+	}
+
+	// Rescan: the verdict is recomputed (never served from the stale row) and
+	// the library is still non-empty.
+	runScan()
+	if ids := catalogFilmIDs(t, env); len(ids) != 1 || ids[0] != filmID {
+		t.Fatalf("library after rescan = %v, want [%s] (empty library is the NAS regression)", ids, filmID)
+	}
+	if detail, _ := env.store.CatalogDetail(ctx, filmID); detail == nil {
+		t.Fatalf("detail record %s disappeared after rescan", filmID)
+	}
+	after := scanCacheRows(t, env)
+	if len(after) != 1 {
+		t.Fatalf("scan_cache rows after rescan = %v, want 1", after)
+	}
+	if after[scope] == signature {
+		t.Fatalf("scan_cache signature did not refresh after the directory change: %s", signature)
+	}
+	if after[scope] == "" {
+		t.Fatalf("scan_cache scope %s lost its decision", scope)
+	}
+	// A second rescan with the directory unchanged hits the refreshed row and
+	// keeps the library intact (the cache gain P12/P13 shipped).
+	runScan()
+	if ids := catalogFilmIDs(t, env); len(ids) != 1 || ids[0] != filmID {
+		t.Fatalf("library after warm rescan = %v, want [%s]", ids, filmID)
+	}
+	if stable := scanCacheRows(t, env); stable[scope] != after[scope] {
+		t.Fatalf("warm rescan rewrote a matching scan_cache row: %v", stable)
+	}
+}

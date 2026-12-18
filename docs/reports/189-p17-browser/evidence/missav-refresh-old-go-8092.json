@@ -1,0 +1,57 @@
+{
+  "source": "more_hot",
+  "period": "weekly",
+  "source_url": "https://missav.live/en/weekly-hot",
+  "stale": true,
+  "fetched_at": "2026-12-15T12:34:40+00:00",
+  "failed_at": "2026-12-18T16:59:43+00:00",
+  "error": "MissAV 返回 HTTP 403（Cloudflare 人机验证，未自动绕过）",
+  "error_code": "challenge",
+  "total_items": 96,
+  "is_complete": true,
+  "verification": {
+    "auto": true,
+    "available": true,
+    "error": "",
+    "error_code": "",
+    "expires_at": "2026-12-18T17:04:43+00:00",
+    "host": "missav.live",
+    "id": "o7AElcxexXx206Q7",
+    "import_scope": "",
+    "needs_interaction": false,
+    "operation_id": "o7AElcxexXx206Q7",
+    "page": 1,
+    "period": "weekly",
+    "phase": "",
+    "session_id": "",
+    "source": "more_hot",
+    "started_at": "2026-12-18T16:59:43+00:00",
+    "state": "starting",
+    "terminal_reason": "",
+    "url": "https://missav.live/en/weekly-hot",
+    "version": "",
+    "viewable": false
+  },
+  "items": [
+    {
+      "code": "DLDSS-596",
+      "rank": 1
+    },
+    {
+      "code": "START-673",
+      "rank": 2
+    },
+    {
+      "code": "SDMM-249",
+      "rank": 3
+    },
+    {
+      "code": "DLDSS-580",
+      "rank": 4
+    },
+    {
+      "code": "DLDSS-592",
+      "rank": 5
+    }
+  ]
+}

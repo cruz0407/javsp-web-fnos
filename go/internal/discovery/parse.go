@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -270,6 +271,12 @@ func ParseJavDB(content string, ranked bool) ([]map[string]any, error) {
 			return nil, NewSourceError("JavDB 未返回排行榜页面", 0, "")
 		}
 	}
+	return javdbMoviesFromDoc(doc, ranked)
+}
+
+// javdbMoviesFromDoc is _javdb_movies over an already parsed document (shared
+// by parse_javdb and WebCatalog's search/actor pages).
+func javdbMoviesFromDoc(doc *html.Node, ranked bool) ([]map[string]any, error) {
 	rows := []map[string]any{}
 	position := 0
 	for _, card := range cardsInClassList(doc, "movie-list", "item") {
@@ -308,6 +315,76 @@ func ParseJavDB(content string, ranked bool) ([]map[string]any, error) {
 		}
 	}
 	return uniqueRows(rows), nil
+}
+
+// ancestorOrSelfHasClass mirrors the xpath ancestor-or-self::*[has_class(c)].
+func ancestorOrSelfHasClass(n *html.Node, className string) bool {
+	for cur := n; cur != nil; cur = cur.Parent {
+		if hasClass(cur, className) {
+			return true
+		}
+	}
+	return false
+}
+
+// ParseJavDBActors mirrors parse_javdb_actors: the actor-box class wraps the
+// link; ids dedupe in first-seen order.
+func ParseJavDBActors(content string) ([]map[string]any, error) {
+	doc, err := parseDocument(content)
+	if err != nil {
+		return nil, err
+	}
+	container := firstDescendant(doc, func(n *html.Node) bool { return nodeAttr(n, "id") == "actors" })
+	if container == nil {
+		loginForm := firstDescendant(doc, func(n *html.Node) bool {
+			if !strings.EqualFold(n.Data, "form") {
+				return false
+			}
+			action := nodeAttr(n, "action")
+			return strings.Contains(action, "/login") || strings.Contains(action, "/auth")
+		})
+		challengeScript := firstDescendant(doc, func(n *html.Node) bool {
+			return strings.EqualFold(n.Data, "script") && strings.Contains(rawText(n), "challenge-platform")
+		})
+		if loginForm != nil || challengeScript != nil {
+			return nil, NewSourceError("JavDB 要求登录或浏览器验证，当前无法读取公开演员搜索", 0, "")
+		}
+		return nil, NewSourceError("JavDB 未返回演员搜索结果页面", 0, "")
+	}
+	items := []map[string]any{}
+	seen := map[string]bool{}
+	for _, link := range descendants(container, func(n *html.Node) bool {
+		return strings.EqualFold(n.Data, "a") && strings.HasPrefix(nodeAttr(n, "href"), "/actors/")
+	}) {
+		if !ancestorOrSelfHasClass(link, "actor-box") {
+			continue
+		}
+		href := nodeAttr(link, "href")
+		path := href
+		if parsed, parseErr := url.Parse(href); parseErr == nil {
+			path = parsed.Path
+		}
+		actorID := strings.Trim(strings.TrimPrefix(path, "/actors/"), "/")
+		label := ""
+		if strong := firstDescendant(link, tagIs("strong")); strong != nil {
+			label = normalizedText(strong)
+		}
+		if label == "" {
+			label = normalizedText(link)
+		}
+		if !actorIDRE.MatchString(actorID) || label == "" || seen[actorID] {
+			continue
+		}
+		seen[actorID] = true
+		items = append(items, map[string]any{"id": actorID, "name": label, "url": JavDB + path})
+	}
+	if len(items) == 0 {
+		empty := firstDescendant(container, func(n *html.Node) bool { return hasClass(n, "empty-message") })
+		if empty == nil {
+			return nil, NewSourceError("JavDB 演员搜索页面结构改变或没有可识别的演员", 0, "")
+		}
+	}
+	return items, nil
 }
 
 var (

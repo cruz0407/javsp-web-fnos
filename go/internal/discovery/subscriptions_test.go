@@ -3,6 +3,8 @@ package discovery
 import (
 	"strings"
 	"testing"
+
+	"javsp-go/internal/contracts/pyjson"
 )
 
 type fakeCatalog struct {
@@ -54,17 +56,17 @@ func TestSubscriptionsCRUDAndRefresh(t *testing.T) {
 		t.Fatalf("enqueue = %v, %v", ids, err)
 	}
 	waitFor(t, 2e9, func() bool {
-		records, pending, _ := subs.Snapshot()
+		records, _, pending, _ := subs.Snapshot()
 		checked := records[id]["last_checked"]
 		return checked != nil && !pending[id]
 	})
-	records, _, _ := subs.Snapshot()
+	records, _, _, _ := subs.Snapshot()
 	updated := records[id]
-	if updated["last_result"] != "ok" || updated["last_checked"] != now {
+	if checked, _ := numberValue(updated["last_checked"]); updated["last_result"] != "ok" || checked != now {
 		t.Fatalf("refreshed row = %#v", updated)
 	}
 	items := updated["items"].([]any)
-	if len(items) != 2 || items[0].(map[string]any)["code"] != "ABC-124" {
+	if len(items) != 2 || items[0].(*pyjson.OrderedMap).String("code") != "ABC-124" {
 		t.Fatalf("items sorted desc = %#v", items)
 	}
 	// Due-only within 6h does not re-enqueue.
@@ -75,6 +77,12 @@ func TestSubscriptionsCRUDAndRefresh(t *testing.T) {
 	if ids, err := subs.Enqueue(true); err != nil || len(ids) != 1 {
 		t.Fatalf("due enqueue = %v, %v", ids, err)
 	}
+	// Let the async refresh settle before pausing (a running refresh reports
+	// refreshing=true regardless of pause, like Python's live future).
+	waitFor(t, 2e9, func() bool {
+		_, _, pending, _ := subs.Snapshot()
+		return len(pending) == 0
+	})
 	// Pause then delete.
 	paused := true
 	if modified, err := subs.Modify(id, &paused); err != nil || modified["paused"] != true {
@@ -88,7 +96,7 @@ func TestSubscriptionsCRUDAndRefresh(t *testing.T) {
 	if modified, err := subs.Modify(id, nil); err != nil || modified == nil {
 		t.Fatalf("delete = %#v, %v", modified, err)
 	}
-	records, _, _ = subs.Snapshot()
+	records, _, _, _ = subs.Snapshot()
 	if len(records) != 0 {
 		t.Fatalf("records after delete = %#v", records)
 	}
@@ -109,7 +117,7 @@ func TestSubscriptionRefreshErrorAndEmptyResults(t *testing.T) {
 	if err := subs.Refresh(selected); err != nil {
 		t.Fatalf("refresh: %v", err)
 	}
-	records, _, _ := subs.Snapshot()
+	records, _, _, _ := subs.Snapshot()
 	updated := records[id]
 	if updated["last_result"] != "error" || updated["last_error"] != "来源不可用" {
 		t.Fatalf("error row = %#v", updated)
@@ -120,7 +128,7 @@ func TestSubscriptionRefreshErrorAndEmptyResults(t *testing.T) {
 	if err := subs.Refresh(selected); err != nil {
 		t.Fatal(err)
 	}
-	records, _, _ = subs.Snapshot()
+	records, _, _, _ = subs.Snapshot()
 	if records[id]["last_result"] != "empty" || records[id]["last_error"] != "" {
 		t.Fatalf("empty row = %#v", records[id])
 	}
@@ -136,32 +144,32 @@ func TestSubscriptionPublicRow(t *testing.T) {
 		},
 	}
 	marked := 0
-	public := PublicSubscriptionRow(row, func(item map[string]any) map[string]any {
+	public := PublicSubscriptionRow(row, func(item *pyjson.OrderedMap) *pyjson.OrderedMap {
 		marked++
-		out := map[string]any{}
-		for k, v := range item {
-			out[k] = v
-		}
-		out["owned"] = true
+		out := item.Clone()
+		out.Set("owned", true)
 		return out
 	}, map[string]bool{"sub1": true})
-	if public["last_checked_at"] != UtcTime(5000.0) || public["refreshing"] != true {
+	if public.String("last_checked_at") != UtcTime(5000.0) || public.String("refreshing") != "true" {
 		t.Fatalf("public = %#v", public)
 	}
-	if _, ok := public["plugin_actor_sync"]; ok {
+	if public.Has("plugin_actor_sync") {
 		t.Fatal("plugin_actor_sync must be stripped")
 	}
-	if _, ok := public["last_checked"]; ok {
+	if public.Has("last_checked") {
 		t.Fatal("last_checked must be stripped")
 	}
-	items := public["items"].([]any)
-	if marked != 1 || items[0].(map[string]any)["owned"] != true {
+	items := public.List("items")
+	if marked != 1 || items[0].(*pyjson.OrderedMap).String("owned") != "true" {
 		t.Fatalf("marked items = %#v", items)
 	}
 	// Never-checked record has nil last_checked_at.
 	row2 := map[string]any{"id": "s2", "last_checked": nil, "items": []any{}}
 	public2 := PublicSubscriptionRow(row2, nil, nil)
-	if public2["last_checked_at"] != nil || public2["refreshing"] != false {
+	if v, _ := public2.Get("last_checked_at"); v != nil {
+		t.Fatalf("public2 last_checked_at = %#v", v)
+	}
+	if public2.String("refreshing") != "false" {
 		t.Fatalf("public2 = %#v", public2)
 	}
 }

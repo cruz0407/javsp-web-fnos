@@ -267,8 +267,20 @@ func (s *Service) mediaImageResponse(ctx context.Context, w http.ResponseWriter,
 	}
 	content, mediaType, err := s.deps.Media.Image(ctx, taskID, kind, index, thumbnail)
 	if err != nil {
+		// Python _media_image_response(local_fallback=True): a failed cover
+		// read falls back to a locally scraped cover sharing the film folder.
+		if kind == "cover" && s.localCoverForMedia(ctx, w, r, taskID, index, thumbnail) {
+			return nil
+		}
 		return fail(404, "媒体库图片读取失败")
 	}
+	writeMediaImagePayload(w, r, content, mediaType)
+	return nil
+}
+
+// writeMediaImagePayload mirrors the success half of _media_image_response:
+// sha256(content) ETag, private no-cache, exact-match/* If-None-Match -> 304.
+func writeMediaImagePayload(w http.ResponseWriter, r *http.Request, content []byte, mediaType string) {
 	if content == nil {
 		content = []byte{}
 	}
@@ -282,10 +294,9 @@ func (s *Service) mediaImageResponse(ctx context.Context, w http.ResponseWriter,
 			w.Header().Set(k, v)
 		}
 		w.WriteHeader(http.StatusNotModified)
-		return nil
+		return
 	}
 	writeBytes(w, http.StatusOK, mediaType, content, headers)
-	return nil
 }
 
 // ---------------------------------------------------------------------------
@@ -310,10 +321,14 @@ func (s *Service) handleCoverImage(w http.ResponseWriter, r *http.Request) error
 		return s.mediaImageResponse(r.Context(), w, r, taskID, "cover", index, thumbnail)
 	}
 	path, _ := s.getCoverPath(r.Context(), taskID, index, scope == "library")
-	if path == "" || !fileExists(path) {
+	info, statErr := statImageFile(path)
+	if path == "" || statErr != nil {
+		if scope == "library" && s.mediaCoverForTask(r.Context(), w, r, taskID, index, thumbnail) {
+			return nil
+		}
 		return fail(404, "封面不存在")
 	}
-	return s.imageResponse(w, r, path, thumbnail, 0)
+	return s.imageResponseInfo(w, r, path, info, thumbnail, 0)
 }
 
 func (s *Service) handleFanartImage(w http.ResponseWriter, r *http.Request) error {
@@ -330,14 +345,15 @@ func (s *Service) handleFanartImage(w http.ResponseWriter, r *http.Request) erro
 		return s.mediaImageResponse(r.Context(), w, r, taskID, "fanart", index, false)
 	}
 	path, _ := s.getFanartPath(r.Context(), taskID, index)
-	if path == "" || !fileExists(path) {
+	info, statErr := statImageFile(path)
+	if path == "" || statErr != nil {
 		return fail(404, "剧照不存在")
 	}
 	widthValue := 0
 	if width != nil {
 		widthValue = *width
 	}
-	if err := s.imageResponse(w, r, path, false, widthValue); err != nil {
+	if err := s.imageResponseInfo(w, r, path, info, false, widthValue); err != nil {
 		return derivativeWidthError(err)
 	}
 	return nil
@@ -354,6 +370,9 @@ func (s *Service) handleBackdrop(w http.ResponseWriter, r *http.Request) error {
 	}
 	path, _ := s.getBackdropPath(r.Context(), taskID)
 	if path == "" {
+		if s.mediaBackdropForTask(r.Context(), w, r, taskID) {
+			return nil
+		}
 		return fail(404, "背景图不存在")
 	}
 	widthValue := 0

@@ -1,0 +1,463 @@
+Go preview image (Dockerfile.go)	Go stack film preview re-entry + real browser start (P17 Bug A/C gates)	﻿2026-12-18T17:22:40.8308233Z ##[group]Run set -euo pipefail
+set -euo pipefail
+# Build the production Manager/rod harness for the Go preview runtime.
+(cd go && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$RUNNER_TEMP/abrun" ./internal/browser/abrun)
+data="$RUNNER_TEMP/p17-go-data"
+rm -rf "$data" && mkdir -p "$data"
+docker run --rm -v "$data:/app/data" --entrypoint python3 javsp-go-preview:verify \
+  /app/scripts/next_go_preview_fixture.py /app/data
+docker run -d --name p17-go-e2e -p 127.0.0.1:18091:8090 \
+  -v "$data:/app/data" javsp-go-preview:verify
+cleanup() { docker rm -f p17-go-e2e >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+ready=0
+for attempt in $(seq 1 90); do
+  if curl -fsS http://127.0.0.1:18091/health >/dev/null 2>&1; then ready=1; break; fi
+  if ! docker ps --format '{{.Names}}' | grep -qx p17-go-e2e; then break; fi
+  sleep 1
+done
+if [ "$ready" != 1 ]; then docker logs p17-go-e2e || true; exit 1; fi
+# Bug C gate: real headed Chromium through the production Go engine and
+# the desktop supervisor's browser-acquire lease (no browser_start).
+cat > "$RUNNER_TEMP/p17page.html" <<'HTML'
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>p17 local harness</title></head><body><main>
+<div class="video"><span class="id">SNOS-145</span></div>
+<div class="video"><span class="id">SNOS-146</span></div>
+<div class="video"><span class="id">SNOS-147</span></div>
+<div class="video"><span class="id">SNOS-148</span></div>
+<div class="video"><span class="id">SNOS-149</span></div>
+</main></body></html>
+HTML
+docker exec p17-go-e2e mkdir -p /tmp/p17page
+docker cp "$RUNNER_TEMP/p17page.html" p17-go-e2e:/tmp/p17page/index.html
+docker cp "$RUNNER_TEMP/abrun" p17-go-e2e:/tmp/abrun
+docker exec -d p17-go-e2e python3 -m http.server 18080 --bind 127.0.0.1 --directory /tmp/p17page
+sleep 1
+browser_out=$(docker exec -e DISPLAY=:99 -e JAVSP_XDESKTOP_CONTROL=/tmp/javsp-xdesktop.sock \
+  -e JAVSP_GOOGLE_BROWSER_VNC=1 p17-go-e2e \
+  /tmp/abrun -url http://127.0.0.1:18080/index.html -site f101w \
+    -binary /usr/bin/chromium -timeout 60)
+echo "$browser_out"
+echo "$browser_out" | python3 -c 'import json,sys; r=json.load(sys.stdin); print({k: r.get(k) for k in ("state","passed","error_code","lease_kind","counts")}); assert r.get("state")=="done" and r.get("passed") is True and r.get("lease_kind")=="xdesktop" and not r.get("error_code"), r'
+# Bug A gate on the Go stack: SPA second entry renders the real preview.
+P17_BASE_URL=http://127.0.0.1:18091 P17_USER=admin P17_PASS=admin P17_TASK=preview-real \
+  node tests/next_film_preview_reentry_browser.cjs
+shell: /usr/bin/bash -e {0}
+env:
+  PROD_CODENAME: trixie
+##[endgroup]
+Go preview fixture: /app/data
+427556e70d1f6b02ce4ae90d3f180d85061a814ba90dc65a763518e9ff5a7998
+{
+  "arm": "go",
+  "site": "f101w",
+  "url": "http://127.0.0.1:18080/index.html",
+  "passed": true,
+  "state": "done",
+  "seconds": 0.783914067,
+  "title": "p17 local harness",
+  "challenge": false,
+  "counts": {
+    "class_id": 5,
+    "main_title": 0,
+    "video_cards": 5,
+    "video_title": 0
+  },
+  "html_len": 408,
+  "html_head": "\u003chtml lang=\"zh\"\u003e\u003chead\u003e\u003cmeta charset=\"utf-8\"\u003e\u003ctitle\u003ep17 local harness\u003c/title\u003e\u003c/head\u003e\u003cbody\u003e\u003cmain\u003e\n\u003cdiv class=\"video\"\u003e\u003cspan class=\"id\"\u003eSNOS-145\u003c/span\u003e\u003c/div\u003e\n\u003cdiv class=\"video\"\u003e\u003cspan class=\"id\"\u003eSNOS-146\u003c/span\u003e\u003c/div\u003e\n\u003cdiv class=\"video\"\u003e\u003cspan class=\"id\"\u003eSNOS-147\u003c/span\u003e\u003c/div\u003e\n\u003cdiv class=\"video\"\u003e\u003cspan class=\"id\"\u003eSNOS-148\u003c/span\u003e\u003c/div\u003e\n\u003cdiv class=\"video\"\u003e\u003cspan class=\"id\"\u003eSNOS-149\u003c/span\u003e\u003c/div\u003e\n\u003c/main\u003e\n\u003c/body",
+  "html_tail": "ng=\"zh\"\u003e\u003chead\u003e\u003cmeta charset=\"utf-8\"\u003e\u003ctitle\u003ep17 local harness\u003c/title\u003e\u003c/head\u003e\u003cbody\u003e\u003cmain\u003e\n\u003cdiv class=\"video\"\u003e\u003cspan class=\"id\"\u003eSNOS-145\u003c/span\u003e\u003c/div\u003e\n\u003cdiv class=\"video\"\u003e\u003cspan class=\"id\"\u003eSNOS-146\u003c/span\u003e\u003c/div\u003e\n\u003cdiv class=\"video\"\u003e\u003cspan class=\"id\"\u003eSNOS-147\u003c/span\u003e\u003c/div\u003e\n\u003cdiv class=\"video\"\u003e\u003cspan class=\"id\"\u003eSNOS-148\u003c/span\u003e\u003c/div\u003e\n\u003cdiv class=\"video\"\u003e\u003cspan class=\"id\"\u003eSNOS-149\u003c/span\u003e\u003c/div\u003e\n\u003c/main\u003e\n\u003c/body\u003e\u003c/html\u003e",
+  "peak_rss_mb": 1227.59765625,
+  "peak_procs": 14,
+  "peak_zombies": 0,
+  "leftover_procs": 1,
+  "leftover_zombies": 0,
+  "profile_leftovers": 0,
+  "lease_kind": "xdesktop",
+  "chrome_version": "156.0.8078.149",
+  "reaper": {
+    "subreaper": true,
+    "orphans_reaped": 4
+  }
+}
+{'state': 'done', 'passed': True, 'error_code': None, 'lease_kind': 'xdesktop', 'counts': {'class_id': 5, 'main_title': 0, 'video_cards': 5, 'video_title': 0}}
+[
+  {
+    "size": "desktop",
+    "first": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "339.213px",
+        "512px"
+      ],
+      "rect": [
+        339,
+        512
+      ],
+      "zoom": "适应"
+    },
+    "second": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "339.213px",
+        "512px"
+      ],
+      "rect": [
+        339,
+        512
+      ],
+      "zoom": "适应"
+    },
+    "history": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "339.213px",
+        "512px"
+      ],
+      "rect": [
+        339,
+        512
+      ],
+      "zoom": "适应"
+    },
+    "rapid": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "339.213px",
+        "512px"
+      ],
+      "rect": [
+        339,
+        512
+      ],
+      "zoom": "适应"
+    },
+    "zoomed": [
+      424,
+      640
+    ],
+    "doubleZoom": [
+      678,
+      1024
+    ],
+    "fitted": [
+      339,
+      512
+    ],
+    "zoomLabel": "适应"
+  },
+  {
+    "size": "mobile",
+    "first": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "270.973px",
+        "409px"
+      ],
+      "rect": [
+        271,
+        409
+      ],
+      "zoom": "适应"
+    },
+    "second": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "270.973px",
+        "409px"
+      ],
+      "rect": [
+        271,
+        409
+      ],
+      "zoom": "适应"
+    },
+    "history": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "270.973px",
+        "409px"
+      ],
+      "rect": [
+        271,
+        409
+      ],
+      "zoom": "适应"
+    },
+    "rapid": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "270.973px",
+        "409px"
+      ],
+      "rect": [
+        271,
+        409
+      ],
+      "zoom": "适应"
+    },
+    "zoomed": [
+      339,
+      511
+    ],
+    "doubleZoom": [
+      542,
+      817
+    ],
+    "fitted": [
+      271,
+      409
+    ],
+    "zoomLabel": "适应"
+  }
+]
+影片预览二次进入：首击/二击/历史回退/连点/缩放（按钮与双击）均出图，加载文案清除
+Go preview image (Dockerfile.go)	Log in to GHCR	﻿2026-12-18T17:23:02.7112817Z ##[group]Run docker/login-action@v3
+Go preview image (Dockerfile.go)	Log in to GHCR	2026-12-18T17:23:02.7113090Z with:
+Go preview image (Dockerfile.go)	Log in to GHCR	2026-12-18T17:23:02.7113275Z   registry: ghcr.io
+Go preview image (Dockerfile.go)	Log in to GHCR	2026-12-18T17:23:02.7113490Z   username: cruz0407
+Go preview image (Dockerfile.go)	Log in to GHCR	2026-12-18T17:23:02.7115680Z   password: ***
+Go preview image (Dockerfile.go)	Log in to GHCR	2026-12-18T17:23:02.7115894Z   logout: true
+Go preview image (Dockerfile.go)	Log in to GHCR	2026-12-18T17:23:02.7116081Z env:
+Go preview image (Dockerfile.go)	Log in to GHCR	2026-12-18T17:23:02.7116275Z   PROD_CODENAME: trixie
+Go preview image (Dockerfile.go)	Log in to GHCR	2026-12-18T17:23:02.7116490Z ##[endgroup]
+Go preview image (Dockerfile.go)	Log in to GHCR	2026-12-18T17:23:02.9532697Z Logging into ghcr.io...
+Go preview image (Dockerfile.go)	Log in to GHCR	2026-12-18T17:23:02.9549432Z (node:14811) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+Go preview image (Dockerfile.go)	Log in to GHCR	2026-12-18T17:23:02.9550156Z (Use `node --trace-deprecation ...` to show where the warning was created)
+Go preview image (Dockerfile.go)	Log in to GHCR	2026-12-18T17:23:03.3222771Z Login Succeeded!
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	﻿2026-12-18T17:23:03.3391072Z ##[group]Run set -euo pipefail
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.3391354Z set -euo pipefail
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.3391554Z case "$TAG" in
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.3391941Z   ghcr.io/*:go-preview-*) ;;
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.3392246Z   *) echo "refusing to push non-preview tag: $TAG" >&2; exit 1 ;;
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.3392537Z esac
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.3392742Z docker tag javsp-go-preview:verify "$TAG"
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.3392990Z docker push "$TAG"
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.3422673Z shell: /usr/bin/bash -e {0}
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.3422885Z env:
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.3423065Z   PROD_CODENAME: trixie
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.3423325Z   TAG: ghcr.io/cruz0407/javsp-web-fnos:go-preview-ab470a2
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.3423613Z ##[endgroup]
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.3839053Z The push refers to repository [ghcr.io/cruz0407/javsp-web-fnos]
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.4853549Z 78d2ddbc9b84: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.4854297Z d45f826c4372: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.4854965Z 2e63c66d5727: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.4855649Z 40748add9f4f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.4856282Z 30cf67d7101c: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.4856666Z 32695db5a3ca: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.4857015Z a375db8a473a: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.4857351Z ede976926b6f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.4857674Z d86b4a2e82c7: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.4857914Z bd286189aafa: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.4858213Z fd76c65a8f39: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.4858441Z 0a830c6d6c73: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.4858730Z e3e428093f5e: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.4858987Z 24fa25787dca: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.4859279Z fa7b3d4c9658: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.4859577Z 50fc92c39df0: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.4859894Z 78bfaab1ca2e: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.4860184Z 3f78b8d4d05f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.4860478Z 6f155526ba0f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.4860768Z 286d8c291daa: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.5863236Z fd76c65a8f39: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.5863611Z 0a830c6d6c73: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.5863887Z e3e428093f5e: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.5864188Z 24fa25787dca: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.5864557Z fa7b3d4c9658: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.5864804Z 50fc92c39df0: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.5865064Z 78bfaab1ca2e: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.5865460Z 3f78b8d4d05f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.5865724Z 6f155526ba0f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.5866013Z 286d8c291daa: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.5866297Z 78d2ddbc9b84: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.5866563Z d45f826c4372: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.5866840Z 2e63c66d5727: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.5867168Z 40748add9f4f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.5867469Z 30cf67d7101c: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.5867740Z 32695db5a3ca: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.5868014Z a375db8a473a: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.5868288Z ede976926b6f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.5868615Z d86b4a2e82c7: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.5868905Z bd286189aafa: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.6855833Z fd76c65a8f39: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.6856247Z 0a830c6d6c73: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.6856555Z e3e428093f5e: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.6856888Z 24fa25787dca: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.6857174Z fa7b3d4c9658: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.6857493Z 50fc92c39df0: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.6858043Z 78bfaab1ca2e: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.6858297Z 3f78b8d4d05f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.6858578Z 6f155526ba0f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.6858897Z 286d8c291daa: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.6859213Z 78d2ddbc9b84: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.6859411Z d45f826c4372: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.6859681Z 2e63c66d5727: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.6859998Z 40748add9f4f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.6860299Z 30cf67d7101c: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.6860580Z 32695db5a3ca: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.6860851Z a375db8a473a: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.6861034Z ede976926b6f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.6861261Z d86b4a2e82c7: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.6861563Z bd286189aafa: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.7859408Z e3e428093f5e: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.7859857Z 24fa25787dca: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.7860113Z fa7b3d4c9658: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.7860886Z 50fc92c39df0: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.7861185Z 78bfaab1ca2e: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.7861486Z 3f78b8d4d05f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.7861782Z 6f155526ba0f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.7862182Z 286d8c291daa: Layer already exists
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.7862562Z 78d2ddbc9b84: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.7862875Z d45f826c4372: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.7863178Z 2e63c66d5727: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.7863528Z 40748add9f4f: Layer already exists
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.7863933Z 30cf67d7101c: Layer already exists
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.7864256Z 32695db5a3ca: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.7864557Z a375db8a473a: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.7864887Z ede976926b6f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.7865170Z d86b4a2e82c7: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.7865612Z bd286189aafa: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.7865918Z fd76c65a8f39: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.7866223Z 0a830c6d6c73: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.8857292Z bd286189aafa: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.8859600Z fd76c65a8f39: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.8860345Z 0a830c6d6c73: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.8860937Z e3e428093f5e: Layer already exists
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.8861292Z 24fa25787dca: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.8861717Z fa7b3d4c9658: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.8862010Z 50fc92c39df0: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.8862312Z 78bfaab1ca2e: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.8862605Z 3f78b8d4d05f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.8862900Z 6f155526ba0f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.8863181Z 78d2ddbc9b84: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.8863469Z d45f826c4372: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.8863749Z 2e63c66d5727: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.8864047Z 32695db5a3ca: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.8864341Z a375db8a473a: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.8864635Z ede976926b6f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.8864921Z d86b4a2e82c7: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.9854812Z 0a830c6d6c73: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.9855629Z 24fa25787dca: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.9856009Z 50fc92c39df0: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.9856374Z 78bfaab1ca2e: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.9856584Z 3f78b8d4d05f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.9856927Z 6f155526ba0f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.9857218Z 78d2ddbc9b84: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.9857503Z d45f826c4372: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.9857803Z 2e63c66d5727: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.9858089Z 32695db5a3ca: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.9858422Z a375db8a473a: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.9858749Z ede976926b6f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.9859055Z d86b4a2e82c7: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:03.9859354Z bd286189aafa: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.0872486Z 6f155526ba0f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.0872937Z 78d2ddbc9b84: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.0873587Z d45f826c4372: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.0873876Z 32695db5a3ca: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.0874189Z ede976926b6f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.0874500Z d86b4a2e82c7: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.1865840Z 6f155526ba0f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.1866729Z 78d2ddbc9b84: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.1867196Z 32695db5a3ca: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.1867666Z ede976926b6f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.1868214Z d86b4a2e82c7: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.2860138Z 32695db5a3ca: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.2860595Z ede976926b6f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.2861044Z d86b4a2e82c7: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.2861440Z 6f155526ba0f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.3858251Z 6f155526ba0f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.3858719Z ede976926b6f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.3859045Z d86b4a2e82c7: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.4858455Z ede976926b6f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.4858902Z 6f155526ba0f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.5857497Z ede976926b6f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.5857956Z 6f155526ba0f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.6863154Z 6f155526ba0f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.6863685Z ede976926b6f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.7862764Z 6f155526ba0f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.8860885Z 6f155526ba0f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:04.9854607Z 6f155526ba0f: Waiting
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:05.1857176Z 0a830c6d6c73: Pushed
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:05.1858039Z fa7b3d4c9658: Pushed
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:05.1858607Z 78bfaab1ca2e: Pushed
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:05.1859150Z bd286189aafa: Pushed
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:05.2864403Z a375db8a473a: Pushed
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:05.3863246Z fd76c65a8f39: Pushed
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:05.3864077Z 3f78b8d4d05f: Pushed
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:05.4861384Z 50fc92c39df0: Pushed
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:05.4862169Z 78d2ddbc9b84: Pushed
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:05.4862639Z d45f826c4372: Pushed
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:05.5854096Z 32695db5a3ca: Pushed
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:05.6858539Z d86b4a2e82c7: Pushed
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:05.8857485Z 2e63c66d5727: Pushed
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:06.2862455Z 6f155526ba0f: Pushed
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:07.7857674Z ede976926b6f: Pushed
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:07.8858957Z 24fa25787dca: Pushed
+Go preview image (Dockerfile.go)	Push Go preview image (never latest / production tags)	2026-12-18T17:23:08.4860732Z go-preview-ab470a2: digest: sha256:4cb8879044f38215958edf8a79dadb806e32b4caa6a6380a052463867b19d362 size: 4109
+Go preview image (Dockerfile.go)	Record Go preview digest and size	﻿2026-12-18T17:23:08.4914048Z ##[group]Run set -euo pipefail
+Go preview image (Dockerfile.go)	Record Go preview digest and size	2026-12-18T17:23:08.4914335Z set -euo pipefail
+Go preview image (Dockerfile.go)	Record Go preview digest and size	2026-12-18T17:23:08.4914597Z digest=$(docker buildx imagetools inspect "$TAG" \
+Go preview image (Dockerfile.go)	Record Go preview digest and size	2026-12-18T17:23:08.4914899Z   --format '{{.Manifest.Digest}}')
+Go preview image (Dockerfile.go)	Record Go preview digest and size	2026-12-18T17:23:08.4915195Z size=$(docker image inspect javsp-go-preview:verify \
+Go preview image (Dockerfile.go)	Record Go preview digest and size	2026-12-18T17:23:08.4915726Z   --format '{{.Size}}')
+Go preview image (Dockerfile.go)	Record Go preview digest and size	2026-12-18T17:23:08.4915932Z {
+Go preview image (Dockerfile.go)	Record Go preview digest and size	2026-12-18T17:23:08.4916134Z   echo '### Go preview image'
+Go preview image (Dockerfile.go)	Record Go preview digest and size	2026-12-18T17:23:08.4916366Z   echo
+Go preview image (Dockerfile.go)	Record Go preview digest and size	2026-12-18T17:23:08.4916543Z   echo "- tag: \`${TAG}\`"
+Go preview image (Dockerfile.go)	Record Go preview digest and size	2026-12-18T17:23:08.4916771Z   echo "- digest: \`${digest}\`"
+Go preview image (Dockerfile.go)	Record Go preview digest and size	2026-12-18T17:23:08.4917032Z   echo "- image size (linux/amd64): ${size} bytes"
+Go preview image (Dockerfile.go)	Record Go preview digest and size	2026-12-18T17:23:08.4917311Z   echo "- source commit: \`${GITHUB_SHA}\`"
+Go preview image (Dockerfile.go)	Record Go preview digest and size	2026-12-18T17:23:08.4917545Z   echo
+Go preview image (Dockerfile.go)	Record Go preview digest and size	2026-12-18T17:23:08.4917753Z   echo 'Per-layer history (size + created-by):'
+Go preview image (Dockerfile.go)	Record Go preview digest and size	2026-12-18T17:23:08.4918037Z   docker history --no-trunc \
+Go preview image (Dockerfile.go)	Record Go preview digest and size	2026-12-18T17:23:08.4918280Z     --format '{{.Size}} {{.CreatedBy}}' \
+Go preview image (Dockerfile.go)	Record Go preview digest and size	2026-12-18T17:23:08.4918571Z     javsp-go-preview:verify | cut -c1-240 | sed 's/^/    /'
+Go preview image (Dockerfile.go)	Record Go preview digest and size	2026-12-18T17:23:08.4918860Z } | tee -a "$GITHUB_STEP_SUMMARY"
+Go preview image (Dockerfile.go)	Record Go preview digest and size	2026-12-18T17:23:08.4919148Z printf '%s\n' "${TAG}@${digest}" > go-preview-digest.txt

@@ -1,0 +1,20 @@
+{
+  "id": "G9IOq-t_wwqxXLTC",
+  "operation_id": "G9IOq-t_wwqxXLTC",
+  "state": "done",
+  "source": "javlibrary_top",
+  "period": "monthly",
+  "page": 1,
+  "host": "www.f101w.com",
+  "session_id": "bWzyvB9_Zd4_AF_uWGpktlJi",
+  "started_at": "2026-12-18T17:59:05+00:00",
+  "expires_at": "2026-12-18T18:04:05+00:00",
+  "version": "2026-12-18T17:59:27+00:00",
+  "import_scope": "full",
+  "phase": "ready",
+  "viewable": false,
+  "needs_interaction": false,
+  "terminal_reason": "",
+  "error": "",
+  "error_code": ""
+}

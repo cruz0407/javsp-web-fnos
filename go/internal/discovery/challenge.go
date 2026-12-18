@@ -13,8 +13,10 @@ import (
 
 // CHALLENGE_MARKERS mirrors discovery.CHALLENGE_MARKERS. Cloudflare injects
 // cdn-cgi/challenge-platform JS into normal pages, so only an actual challenge
-// document may match.
-var challengeMarkersRE = regexp.MustCompile(`(?i)<title[^>]*>\s*(?:just a moment|checking your browser|verifying you are human)|\b_?cf_chl_opt\b|cf-chl-(?:browser|verify|running)|enable javascript and cookies to continue`)
+// document may match. The localized security-check / block interstitial
+// wording (f101w from the NAS egress) and the Turnstile control text are
+// included like sidecar/health.go already does.
+var challengeMarkersRE = regexp.MustCompile(`(?i)<title[^>]*>\s*(?:just a moment|checking your browser|verifying you are human)|\b_?cf_chl_opt\b|cf-chl-(?:browser|verify|running)|enable javascript and cookies to continue|verify you are human|确认您是真人|正在进行安全验证|验证您不是自动程序|安全服务防护恶意自动程序`)
 
 var flareChallengeTitleRE = regexp.MustCompile(`(?i)<title[^>]*>\s*(?:just a moment|attention required)`)
 

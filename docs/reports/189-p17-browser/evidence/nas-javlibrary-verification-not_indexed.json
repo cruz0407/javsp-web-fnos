@@ -1,0 +1,20 @@
+{
+  "id": "kPvef7LTEjpiSfvu",
+  "operation_id": "kPvef7LTEjpiSfvu",
+  "state": "failed",
+  "source": "javlibrary_top",
+  "period": "monthly",
+  "page": 1,
+  "host": "www.f101w.com",
+  "session_id": "LmSv8qtJL7-aDhcEWmhiTrEu",
+  "started_at": "2026-12-18T17:49:15+00:00",
+  "expires_at": "2026-12-18T17:54:15+00:00",
+  "version": "",
+  "import_scope": "",
+  "phase": "failed",
+  "viewable": false,
+  "needs_interaction": false,
+  "terminal_reason": "not_indexed",
+  "error": "JavLibrary · 高评价 未返回可识别的榜单",
+  "error_code": "not_indexed"
+}

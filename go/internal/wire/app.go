@@ -65,6 +65,7 @@ type App struct {
 	// BrowserManager-shaped backend A4 expects).
 	Rankings      *discovery.RankingCache
 	Subscriptions *discovery.Subscriptions
+	Catalog       *discovery.WebCatalog
 
 	// B2 collaborators: crawler source management (crawlerconfig) and the
 	// verification center / javranking schedule / retired Sakura routes (verif).
@@ -138,6 +139,9 @@ type App struct {
 	activeMu      sync.Mutex
 	activeCache   []string
 	activeCacheAt time.Time
+	// healthLastProbe is the source_health._scheduler_loop last_probe clock
+	// (0 => the first tick after the initial delay runs the active trial).
+	healthLastProbe float64
 
 	// cancelling marks tasks cancelled through the API whose subprocess may
 	// still be exiting (task_actions._cancelled_tasks); taskscan's ReservedIDs
@@ -247,7 +251,10 @@ func New(opts Options) (*App, error) {
 	app.Rankings.FetchMore = func(url string) (string, error) {
 		return client.FetchMoreHTML(url)
 	}
-	app.Subscriptions = discovery.NewSubscriptions(opts.dataFile(fileSubscriptions), subscriptionCatalog{})
+	// G5: the JavDB online catalog (discovery.WebCatalog) backs subscription
+	// film/actor refresh, actor search and actor subscription creation.
+	app.Catalog = discovery.NewWebCatalog(client.FetchHTML, filepath.Join(opts.VendorDir, "data", "actress_alias.json"))
+	app.Subscriptions = discovery.NewSubscriptions(opts.dataFile(fileSubscriptions), app.Catalog)
 
 	// B2 verif: verification center (A4 VerificationRegistry + ScopeManager
 	// adapter, ranking cache as importer) + javranking schedule + retired Sakura.
@@ -432,6 +439,9 @@ func New(opts Options) (*App, error) {
 		// media server is configured (fnOS fallback / 404 media detail).
 		Playback: app.MediaServers,
 		Media:    app.MediaServers,
+		// Local<->media artwork fallbacks (server._media_cover_for_task /
+		// _media_backdrop_for_task / _local_cover_for_media).
+		MediaCatalog: artworkMediaCatalog{app: app},
 	})
 
 	// Outer mux: wired A4/A2/A3 routes first, then the complete httpsrv handler
@@ -476,9 +486,12 @@ func New(opts Options) (*App, error) {
 	app.PathBrowse.RegisterRoutes(outer)
 	app.Presets.RegisterRoutes(outer)
 	app.JavRanking.RegisterRoutes(outer)
-	outer.Handle("/", server.Handler())
+	outer.Handle("/", server.RawHandler())
 	app.mux = outer
-	app.Handler = outer
+	// D13: the whole outer mux (wired routes + httpsrv fallback) gets the
+	// frozen middleware chain once, so GZip/asset-cache/panic recovery cover
+	// every route exactly like Python's app-level middleware.
+	app.Handler = server.WithMiddleware(outer)
 
 	// Start the image index background scanner (Python lifespan: index.start())
 	// and recover interrupted preview jobs (Python local_preview.start_recovery).
@@ -521,6 +534,35 @@ func (a *App) Listeners() (httpsrv.ListenerPlan, error) { return httpsrv.PlanLis
 // Start serves the assembled app (wire routes in front of httpsrv) on the
 // planned listeners until ctx is cancelled.
 func (a *App) Start(ctx context.Context) error { return a.Serve(ctx) }
+
+// artworkMediaCatalog adapts the B4a media-server catalog onto
+// artwork.MediaCatalog (plain maps, like taskRepo.mediaCatalogTask).
+type artworkMediaCatalog struct{ app *App }
+
+func (a artworkMediaCatalog) Movies(ctx context.Context) []map[string]any {
+	if a.app.MediaServers == nil {
+		return nil
+	}
+	rows, _ := a.app.MediaServers.MediaCatalog()
+	out := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		if item := plainItem(row); len(item) > 0 {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func (a artworkMediaCatalog) CatalogTask(ctx context.Context, taskID string) map[string]any {
+	if a.app.MediaServers == nil {
+		return nil
+	}
+	item := a.app.MediaServers.CatalogTask(taskID)
+	if item == nil {
+		return nil
+	}
+	return plainItem(item)
+}
 
 // decorateDetailPreview appends local_preview.decorate's contract fields
 // (preview_status/frames_done/frames_total/preview_columns/preview_error/
@@ -722,13 +764,19 @@ func (a *App) runFnosNow(ctx context.Context, mode string, paths []string) (bool
 // CookieCloud / channel health / subscriptions, plus the A3 fnos tick.
 func (a *App) buildScheduler() {
 	scheduler := tasks.NewScheduler()
+	// source_health.start_scheduler's env gate: when auto-probe is disabled
+	// the Python scheduler thread never starts, so the job is not registered.
+	var healthTick func(ctx context.Context) error
+	if healthAutoProbeEnabled() {
+		healthTick = func(ctx context.Context) error { return a.sourceHealthTick(ctx) }
+	}
 	scheduler.AddDefaultJobs(
 		func(ctx context.Context) error {
 			a.CookieSync.SchedulerTick()
 			return nil
 		},
 		a.updaterTick,
-		func(ctx context.Context) error { return a.sourceHealthTick(ctx) },
+		healthTick,
 		func(ctx context.Context) error {
 			_, err := a.Subscriptions.Enqueue(true)
 			return err

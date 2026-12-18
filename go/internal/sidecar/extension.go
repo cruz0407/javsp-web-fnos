@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"javsp-go/internal/contracts/pyjson"
 )
 
 // Extension API (extension_api.py): Chrome MV3 JavDB backfill helper.
@@ -316,7 +318,7 @@ func (a *ExtensionAPI) OwnedHandler() http.HandlerFunc {
 		}
 		sort.Strings(owned)
 		owned = uniqueStrings(owned)
-		writeJSON(w, http.StatusOK, map[string]any{"owned": owned})
+		writeJSONNoStore(w, http.StatusOK, map[string]any{"owned": owned})
 	}
 }
 
@@ -372,7 +374,7 @@ func (a *ExtensionAPI) CreateDraftHandler() http.HandlerFunc {
 			writeError(w, status, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusCreated, map[string]any{"draft": key})
+		writeJSONNoStore(w, http.StatusCreated, map[string]any{"draft": key})
 	}
 }
 
@@ -401,10 +403,9 @@ func (a *ExtensionAPI) ConsumeDraftHandler() http.HandlerFunc {
 			writeError(w, http.StatusGone, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"dvdid": meta.DVDID, "title": meta.Title, "actress": meta.Actress,
-			"genre": meta.Genre, "cover": meta.Cover,
-		})
+		writeJSONNoStore(w, http.StatusOK, pyjson.NewOrderedMap().
+			Set("dvdid", meta.DVDID).Set("title", meta.Title).Set("actress", meta.Actress).
+			Set("genre", meta.Genre).Set("cover", meta.Cover))
 	}
 }
 

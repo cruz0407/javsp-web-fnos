@@ -209,8 +209,12 @@ func TestInternalFetchAndResultHandlers(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("fetch = %d %s", rec.Code, rec.Body.String())
 	}
-	if rec.Header().Get("Cache-Control") != "no-store" {
+	// FastAPI JSONResponse: plain application/json, no Cache-Control (D2).
+	if rec.Header().Get("Cache-Control") != "" {
 		t.Fatalf("Cache-Control = %q", rec.Header().Get("Cache-Control"))
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("Content-Type = %q", ct)
 	}
 	var fetchResp map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &fetchResp)

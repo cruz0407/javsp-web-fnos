@@ -45,9 +45,14 @@ type Deps struct {
 	// after _film_detail's collection enrichment (local_preview.decorate).
 	DetailDecorator func(item *OrderedMap)
 	MediaRoots       func() []string
-	Stat             func(string) error
-	DiscoverySource  DiscoverySource
-	ImageSearch      ImageSearchSource
+	// Stat reports whether a media path exists (the per-path availability
+	// probe).
+	Stat func(string) error
+	// StatInfo optionally replaces os.Stat for the directory-level
+	// availability cache (tests measure/inject it); nil => os.Stat.
+	StatInfo        func(string) (os.FileInfo, error)
+	DiscoverySource DiscoverySource
+	ImageSearch     ImageSearchSource
 }
 
 // AvatarEntry is one avatar-catalog.json record.
@@ -222,13 +227,36 @@ type HandlerFunc func(w http.ResponseWriter, r *http.Request) *HTTPError
 // Handler returns the complete middleware-wrapped HTTP handler (asset cache
 // headers, GZip, panic recovery) used by both listeners.
 func (s *Server) Handler() http.Handler {
+	return s.withMiddleware(s.RawHandler())
+}
+
+// RawHandler returns the route mux without the middleware chain. The wire
+// outer mux mounts this as its "/" fallback and applies the chain once around
+// every route (its own wired routes included), so GZip/cache headers cover the
+// whole surface without double-buffering the fallback (D13).
+func (s *Server) RawHandler() http.Handler {
 	mux := http.NewServeMux()
 	s.registerMux(mux, false)
-	return s.withMiddleware(mux)
+	return mux
+}
+
+// WithMiddleware applies the frozen middleware chain to an external handler
+// (the wire outer mux). WebSocket upgrades pass through untouched: Starlette's
+// GZipMiddleware and @app.middleware("http") only wrap http scopes, and the
+// buffering recorder would otherwise break the connection hijack.
+func (s *Server) WithMiddleware(next http.Handler) http.Handler {
+	return s.withMiddleware(next)
 }
 
 func (s *Server) withMiddleware(next http.Handler) http.Handler {
-	return recoverMiddleware(assetCacheMiddleware(gzipMiddleware(next), s.AssetVersion))
+	chain := recoverMiddleware(assetCacheMiddleware(gzipMiddleware(next), s.AssetVersion))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		chain.ServeHTTP(w, r)
+	})
 }
 
 // RegisterRoutes registers this package's routes on an external ServeMux (the

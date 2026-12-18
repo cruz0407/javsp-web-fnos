@@ -3,6 +3,8 @@ package wire
 import (
 	"errors"
 	"net/http"
+	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -14,15 +16,33 @@ import (
 
 // discoverySource adapts A4's RankingCache onto httpsrv.DiscoverySource
 // (GET /api/discovery, /api/discovery/sources, /api/discovery/rankings,
-// /api/discovery/rankings/first-page).
+// /api/discovery/rankings/first-page). Payloads are emitted in the Python dict
+// insertion order (D1): chart keys follow discovery._view, items carry the
+// owned markers in Inventory.mark order.
 type discoverySource struct {
 	app *App
 }
 
+// sourceKeyOrder is the SOURCES dict order (id, name, periods, default_period).
+var sourceKeyOrder = []string{"id", "name", "periods", "default_period"}
+
+func orderedSourceInfo(info map[string]any) *httpsrv.OrderedMap {
+	out := httpsrv.NewOrderedMap()
+	for _, key := range sourceKeyOrder {
+		if value, ok := info[key]; ok {
+			out.Set(key, orderedValue(value))
+		}
+	}
+	for _, key := range sortedKeys(info) {
+		if !out.Has(key) {
+			out.Set(key, orderedValue(info[key]))
+		}
+	}
+	return out
+}
+
 // Sources mirrors discovery_api.list_sources: the frozen source table plus any
 // provider feed registered on the A4 RankingCache (discovery.RegisterProvider).
-// No provider is registered yet: the javranking markdown/HTML parser is still
-// a gap, so only the built-in sources are listed today.
 func (d *discoverySource) Sources() (*httpsrv.OrderedMap, *httpsrv.HTTPError) {
 	infos := discovery.SourceInfos
 	if d.app.Rankings != nil {
@@ -30,18 +50,76 @@ func (d *discoverySource) Sources() (*httpsrv.OrderedMap, *httpsrv.HTTPError) {
 	}
 	list := make([]any, 0, len(infos))
 	for _, info := range infos {
-		list = append(list, orderedDiscoveryMap(info))
+		list = append(list, orderedSourceInfo(info))
 	}
 	return httpsrv.NewOrderedMap().Set("sources", list), nil
 }
 
+// chartKeyOrder is discovery.RankingCache._view's dict order (items last).
+var chartKeyOrder = []string{
+	"source", "period", "source_url", "stale", "fetched_at", "failed_at",
+	"ttl_seconds", "version", "operation_id", "imported_at", "import_origin",
+	"import_scope", "imported_page", "imported_count", "total_items",
+	"is_complete", "error", "error_code",
+}
+
+// challengeKeyOrder is the challenge chart dict order (is_complete follows items).
+var challengeKeyOrder = []string{
+	"source", "period", "source_url", "error", "error_code", "stale", "fetched_at", "failed_at",
+}
+
+// orderedChart projects a chart map onto the Python dict order: preItems keys,
+// then the (marked) items, then postItems keys, then the verification entry,
+// then any remaining keys sorted. section dedupes/caps items like discover.
+func (d *discoverySource) orderedChart(chart map[string]any, preItems, postItems []string, section bool, seen map[string]bool) *httpsrv.OrderedMap {
+	out := httpsrv.NewOrderedMap()
+	for _, key := range preItems {
+		if value, ok := chart[key]; ok {
+			out.Set(key, orderedValue(value))
+		}
+	}
+	owned := d.app.inventory()
+	rawItems, _ := chart["items"].([]any)
+	items := make([]any, 0, len(rawItems))
+	for _, raw := range rawItems {
+		item := asOrderedItem(raw)
+		if item == nil {
+			continue
+		}
+		if section {
+			code, _ := discovery.NormalizeCode(item.String("code"))
+			if strings.TrimSpace(code) == "" || seen[code] {
+				continue
+			}
+			seen[code] = true
+			items = append(items, owned.markOrdered(item))
+			if len(items) == 12 {
+				break
+			}
+			continue
+		}
+		items = append(items, owned.markOrdered(item))
+	}
+	out.Set("items", items)
+	for _, key := range postItems {
+		if value, ok := chart[key]; ok {
+			out.Set(key, orderedValue(value))
+		}
+	}
+	if value, ok := chart["verification"]; ok {
+		out.Set("verification", orderedValue(value))
+	}
+	for _, key := range sortedKeys(chart) {
+		if key == "items" || key == "verification" || out.Has(key) {
+			continue
+		}
+		out.Set(key, orderedValue(chart[key]))
+	}
+	return out
+}
+
 // Rankings mirrors discovery_api.ranking: chart read, challenge/verification
 // payload enrichment, 422 selection errors and 502 source errors.
-//
-// A challenge fetch failure becomes a challenge chart (not a 502) with the
-// verification entry attached; an admin refresh additionally runs the patient
-// auto-verification (verif.MaybeAutoVerify) so the UC browser tries first while
-// a browser failure keeps the ordinary challenge entry for manual retry.
 func (d *discoverySource) Rankings(source string, period *string, refresh bool, user *httpsrv.User) (*httpsrv.OrderedMap, *httpsrv.HTTPError) {
 	admin := user != nil && user.Role == "admin"
 	chart, err := d.app.Rankings.Get(source, period, refresh)
@@ -51,24 +129,20 @@ func (d *discoverySource) Rankings(source string, period *string, refresh bool, 
 			if refresh && admin {
 				challenge = d.app.Verif.MaybeAutoVerify(challenge)
 			}
-			return orderedDiscoveryMap(challenge), nil
+			return d.orderedChart(challenge, challengeKeyOrder, []string{"is_complete"}, false, nil), nil
 		}
 		return nil, discoveryHTTPError(err)
 	}
-	// A newer normal page wins over a verification session waiting on the same
-	// (source, period) board.
 	discovery.SupersedeVerifications(chart, d.app.Verif.Supersede)
-	chart = d.app.Verif.Attach(d.markChart(chart))
+	chart = d.app.Verif.Attach(chart)
 	if refresh && admin {
 		chart = d.app.Verif.MaybeAutoVerify(chart)
 	}
-	return orderedDiscoveryMap(chart), nil
+	return d.orderedChart(chart, chartKeyOrder, nil, false, nil), nil
 }
 
 // challengeChart builds the challenge chart discovery_api.ranking returns when
-// the ranking fetch is blocked by an anti-bot challenge: only the challenge
-// code (and only for a known ranking source) takes this branch, every other
-// source error stays a 502.
+// the ranking fetch is blocked by an anti-bot challenge.
 func (d *discoverySource) challengeChart(source string, period *string, err error) (map[string]any, bool) {
 	var sourceErr *discovery.SourceError
 	if !errors.As(err, &sourceErr) || sourceErr.Code != "challenge" {
@@ -109,29 +183,15 @@ func (d *discoverySource) FirstPage(source, period string) (*httpsrv.OrderedMap,
 func (d *discoverySource) Discover(source string, period *string, refresh bool, user *httpsrv.User) (*httpsrv.OrderedMap, *httpsrv.HTTPError) {
 	owned := d.app.inventory()
 	seen := map[string]bool{}
-	section := func(items []map[string]any) []any {
-		out := make([]any, 0, 12)
-		for _, item := range items {
-			code, _ := discovery.NormalizeCode(item["code"])
-			if strings.TrimSpace(code) == "" || seen[code] {
-				continue
-			}
-			seen[code] = true
-			out = append(out, owned.mark(item))
-			if len(out) == 12 {
-				break
-			}
-		}
-		return out
-	}
-	local := section(owned.recentItems())
-	records, _, err := d.app.Subscriptions.Snapshot()
+	local := d.sectionOrdered(owned.recentItems(), owned, seen)
+	records, order, _, err := d.app.Subscriptions.Snapshot()
 	if err != nil {
 		return nil, httpsrv.ErrHTTP(http.StatusInternalServerError, "订阅数据读取失败："+err.Error())
 	}
-	activeReleases := []map[string]any{}
+	activeReleases := []*pyjson.OrderedMap{}
 	subscriptionErrors := []any{}
-	for _, row := range records {
+	for _, id := range order {
+		row := records[id]
 		if paused, _ := row["paused"].(bool); paused {
 			continue
 		}
@@ -140,41 +200,15 @@ func (d *discoverySource) Discover(source string, period *string, refresh bool, 
 			subscriptionErrors = append(subscriptionErrors, httpsrv.NewOrderedMap().Set("name", name).Set("error", message))
 		}
 		if items, ok := row["items"].([]any); ok {
-			for _, item := range items {
-				if entry, ok := item.(map[string]any); ok {
+			for _, raw := range items {
+				if entry := asOrderedItem(raw); entry != nil {
 					activeReleases = append(activeReleases, entry)
 				}
 			}
 		}
 	}
-	sort.SliceStable(activeReleases, func(i, j int) bool {
-		left, right := releaseSortKey(activeReleases[i]), releaseSortKey(activeReleases[j])
-		if left != right {
-			return left > right
-		}
-		leftCode, _ := activeReleases[i]["code"].(string)
-		rightCode, _ := activeReleases[j]["code"].(string)
-		return leftCode > rightCode
-	})
-	releases := section(activeReleases)
-
-	rankingBoard := func(chart map[string]any) *httpsrv.OrderedMap {
-		items := []map[string]any{}
-		if raw, ok := chart["items"].([]any); ok {
-			for _, item := range raw {
-				if entry, ok := item.(map[string]any); ok {
-					items = append(items, entry)
-				}
-			}
-		}
-		marked := section(items)
-		boardCopy := map[string]any{}
-		for k, v := range chart {
-			boardCopy[k] = v
-		}
-		boardCopy["items"] = marked
-		return orderedDiscoveryMap(boardCopy)
-	}
+	discovery.SortOrderedItemsDesc(activeReleases)
+	releases := d.sectionOrdered(activeReleases, owned, seen)
 
 	chart, err := d.app.Rankings.Get(source, period, refresh)
 	switch {
@@ -201,9 +235,7 @@ func (d *discoverySource) Discover(source string, period *string, refresh bool, 
 			"error": err.Error(), "error_code": code, "stale": false, "fetched_at": nil,
 			"failed_at": discovery.UtcTime(nowSeconds()), "items": []any{},
 		}
-		// discovery_api.discover attaches the verification entry (for the
-		// challenge code) but never starts the auto-verification.
-		board := rankingBoard(d.app.Verif.Attach(failed))
+		board := d.orderedChart(d.app.Verif.Attach(failed), challengeKeyOrder, nil, true, seen)
 		return httpsrv.NewOrderedMap().
 			Set("local", local).
 			Set("subscriptions", releases).
@@ -211,7 +243,7 @@ func (d *discoverySource) Discover(source string, period *string, refresh bool, 
 			Set("subscription_errors", subscriptionErrors), nil
 	default:
 		discovery.SupersedeVerifications(chart, d.app.Verif.Supersede)
-		board := rankingBoard(d.app.Verif.Attach(d.markChart(chart)))
+		board := d.orderedChart(d.app.Verif.Attach(chart), chartKeyOrder, nil, true, seen)
 		return httpsrv.NewOrderedMap().
 			Set("local", local).
 			Set("subscriptions", releases).
@@ -220,38 +252,32 @@ func (d *discoverySource) Discover(source string, period *string, refresh bool, 
 	}
 }
 
-// nowSeconds mirrors time.time() for the failed_at field.
-func nowSeconds() float64 { return float64(time.Now().UnixNano()) / 1e9 }
-
-// markChart attaches owned markers to every chart item.
-func (d *discoverySource) markChart(chart map[string]any) map[string]any {
-	if chart == nil {
-		return nil
-	}
-	owned := d.app.inventory()
-	marked := make(map[string]any, len(chart))
-	for k, v := range chart {
-		marked[k] = v
-	}
-	items := []any{}
-	if raw, ok := chart["items"].([]any); ok {
-		for _, item := range raw {
-			if entry, ok := item.(map[string]any); ok {
-				items = append(items, owned.mark(entry))
-				continue
-			}
-			items = append(items, item)
+// sectionOrdered mirrors discover.section: mark, dedupe by normalized code and
+// cap at 12, sharing the seen set across local/releases/ranking.
+func (d *discoverySource) sectionOrdered(items []*pyjson.OrderedMap, owned *inventory, seen map[string]bool) []any {
+	out := make([]any, 0, 12)
+	for _, item := range items {
+		code, _ := discovery.NormalizeCode(item.String("code"))
+		if strings.TrimSpace(code) == "" || seen[code] {
+			continue
+		}
+		seen[code] = true
+		out = append(out, owned.markOrdered(item))
+		if len(out) == 12 {
+			break
 		}
 	}
-	marked["items"] = items
-	return marked
+	return out
 }
+
+// nowSeconds mirrors time.time() for the failed_at field.
+func nowSeconds() float64 { return float64(time.Now().UnixNano()) / 1e9 }
 
 func (d *discoverySource) markOptional(chart map[string]any) any {
 	if chart == nil {
 		return nil
 	}
-	return orderedDiscoveryMap(d.markChart(chart))
+	return d.orderedChart(chart, chartKeyOrder, nil, false, nil)
 }
 
 // discoveryHTTPError maps discovery errors onto the FastAPI statuses/details
@@ -264,14 +290,25 @@ func discoveryHTTPError(err error) *httpsrv.HTTPError {
 }
 
 // orderedDiscoveryMap converts an A4 payload map into an OrderedMap (sorted
-// keys: A4 returns Go maps, whose insertion order is unrecoverable). Discovery
-// responses carry no ETag contract, so key order is presentation-only.
+// keys). Used by payloads without a frozen Python dict order; the discovery
+// family uses the explicit ordered projections above instead.
 func orderedDiscoveryMap(payload map[string]any) *httpsrv.OrderedMap {
 	converted, _ := pyjson.ConvertToOrdered(payload).(*pyjson.OrderedMap)
 	if converted == nil {
 		return httpsrv.NewOrderedMap()
 	}
 	return converted
+}
+
+// asOrderedItem views a catalog item (ordered map or plain map) as ordered.
+func asOrderedItem(raw any) *pyjson.OrderedMap {
+	switch item := raw.(type) {
+	case *pyjson.OrderedMap:
+		return item
+	case map[string]any:
+		return discovery.OrderedCatalogItem(item)
+	}
+	return nil
 }
 
 func releaseSortKey(item map[string]any) string {
@@ -292,7 +329,7 @@ func toString(v any) string {
 }
 
 // ---------------------------------------------------------------------------
-// Owned inventory (discovery.Inventory parity, simplified)
+// Owned inventory (discovery.Inventory parity)
 // ---------------------------------------------------------------------------
 
 // inventoryEntry maps a normalized film code to its catalog film id.
@@ -303,18 +340,16 @@ type inventoryEntry struct {
 
 type inventory struct {
 	entries map[string]inventoryEntry
-	recent  []map[string]any
+	recent  []*pyjson.OrderedMap
 }
 
-// mark mirrors discovery.Inventory.mark: owned/cover/backdrop/film_id flags.
-func (inv *inventory) mark(item map[string]any) map[string]any {
-	out := make(map[string]any, len(item)+6)
-	for k, v := range item {
-		out[k] = v
-	}
-	code, _ := discovery.NormalizeCode(item["code"])
+// markOrdered mirrors discovery.Inventory.mark: {**item, cover, source_cover,
+// source_fanart, backdrop, film_id, owned}, preserving the item key order.
+func (inv *inventory) markOrdered(item *pyjson.OrderedMap) *pyjson.OrderedMap {
+	out := item.Clone()
+	code, _ := discovery.NormalizeCode(item.String("code"))
 	entry, owned := inv.entries[code]
-	sourceCover, _ := item["cover"].(string)
+	sourceCover := item.String("cover")
 	cover := sourceCover
 	if owned && entry.cover != "" {
 		cover = entry.cover
@@ -325,37 +360,64 @@ func (inv *inventory) mark(item map[string]any) map[string]any {
 		filmID = entry.filmID
 		backdrop = "/api/tasks/" + filmID + "/backdrop"
 	}
-	out["cover"] = cover
-	out["source_cover"] = sourceCover
-	out["source_fanart"] = wideCoverSource(sourceCover)
-	out["backdrop"] = backdrop
-	out["film_id"] = filmID
-	out["owned"] = owned
+	out.Set("cover", cover)
+	out.Set("source_cover", sourceCover)
+	out.Set("source_fanart", wideCoverSource(sourceCover))
+	out.Set("backdrop", backdrop)
+	out.Set("film_id", filmID)
+	out.Set("owned", owned)
 	return out
 }
 
 // recentItems returns the local recent entries (most recent first).
-func (inv *inventory) recentItems() []map[string]any { return inv.recent }
+func (inv *inventory) recentItems() []*pyjson.OrderedMap { return inv.recent }
 
-// wideCoverSource mirrors discovery_api.wide_cover_source: the derivable wide
-// sibling of a source poster URL, or "" when there is none.
+// posterNameRE mirrors discovery._POSTER_NAME: only a portrait DMM/JavLibrary
+// ``<id>ps.jpg`` source poster has a derivable wide sibling (``<id>pl.jpg``).
+// A generic image URL (for example FC2's contents-thumbnail2 ``<id>.jpg``) has
+// no derivable sibling; fabricating ``_fanart`` for it yields a URL the CDN
+// answers with its 404 placeholder image.
+var posterNameRE = regexp.MustCompile(`(?i)^(.+)ps\.jpg$`)
+
+// wideCoverSource mirrors discovery.wide_cover_source exactly: the derivable
+// wide sibling of a source poster URL, or "" when there is none.
 func wideCoverSource(source string) string {
-	value := strings.TrimSpace(source)
-	if value == "" {
+	if source == "" {
 		return ""
 	}
-	base := value
-	for _, suffix := range []string{".webp", ".jpg", ".jpeg", ".png"} {
-		if strings.HasSuffix(strings.ToLower(base), suffix) {
-			return base[:len(base)-len(suffix)] + "_fanart" + suffix
-		}
+	parts, err := url.Parse(source)
+	if err != nil || parts.Scheme != "https" || parts.User != nil {
+		return ""
 	}
-	return ""
+	folder, name := "", parts.Path
+	if i := strings.LastIndex(parts.Path, "/"); i >= 0 {
+		folder, name = parts.Path[:i], parts.Path[i+1:]
+	}
+	match := posterNameRE.FindStringSubmatch(name)
+	if match == nil {
+		return ""
+	}
+	folderLast := folder
+	if i := strings.LastIndex(folder, "/"); i >= 0 {
+		folderLast = folder[i+1:]
+	}
+	base := name
+	if i := strings.LastIndex(name, "."); i >= 0 {
+		base = name[:i]
+	}
+	if strings.EqualFold(folderLast, base) {
+		return ""
+	}
+	out := url.URL{
+		Scheme: "https", Host: parts.Host, Path: folder + "/" + match[1] + "pl.jpg",
+		RawQuery: parts.RawQuery, Fragment: parts.Fragment,
+	}
+	return out.String()
 }
 
 // inventory builds the owned identifier index from the A2 catalog.
 func (a *App) inventory() *inventory {
-	inv := &inventory{entries: map[string]inventoryEntry{}, recent: []map[string]any{}}
+	inv := &inventory{entries: map[string]inventoryEntry{}, recent: []*pyjson.OrderedMap{}}
 	items, err := (&librarySources{app: a}).Catalog()
 	if err != nil {
 		return inv
@@ -399,10 +461,13 @@ func (a *App) inventory() *inventory {
 		if strings.TrimSpace(title) == "" {
 			title = code
 		}
-		inv.recent = append(inv.recent, inv.mark(map[string]any{
-			"code": code, "title": title, "cover": cover, "source": "local",
-			"added_at": item.String("created_at"),
-		}))
+		recent := pyjson.NewOrderedMap().
+			Set("code", code).
+			Set("title", title).
+			Set("cover", cover).
+			Set("source", "local").
+			Set("added_at", item.String("created_at"))
+		inv.recent = append(inv.recent, inv.markOrdered(recent))
 	}
 	return inv
 }
@@ -423,19 +488,6 @@ func (a *App) ownedIdentifiers() ([]string, error) {
 		return nil, err
 	}
 	return ownedIdentifiersFromCatalog(items), nil
-}
-
-// subscriptionCatalog satisfies discovery.SubscriptionCatalog. Resolving film
-// and actor feeds needs the JavDB WebCatalog scraper, which is not ported yet;
-// subscription rows are stored/listed but refreshes record a clear error.
-type subscriptionCatalog struct{}
-
-func (subscriptionCatalog) Actor(value string) ([]map[string]any, error) {
-	return nil, errors.New("订阅刷新需要 JavDB 在线目录（WebCatalog 尚未移植到 Go 版本）")
-}
-
-func (subscriptionCatalog) Film(value string) ([]map[string]any, error) {
-	return nil, errors.New("订阅刷新需要 JavDB 在线目录（WebCatalog 尚未移植到 Go 版本）")
 }
 
 // ensure discoverySource satisfies the httpsrv contract at compile time.

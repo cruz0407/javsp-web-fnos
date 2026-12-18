@@ -227,7 +227,7 @@ func (s *Service) fnosPlaybackLink(item map[string]any, requestHost string) (*ht
 	if metadata == nil {
 		metadata = map[string]any{}
 	}
-	db, err := fnos.OpenTrimDB(fnos.TrimDBConfig{Path: settings.TrimDB, ImgRoot: settings.TrimImgDir, PathMap: settings.PathMap})
+	db, err := fnos.OpenTrimDB(fnos.TrimDBConfig{Path: settings.TrimDB, ImgRoot: settings.TrimImgDir, PathMap: settings.PathMap, ReadOnly: true})
 	if err != nil {
 		return nil, &fnosPlaybackError{Message: "无法读取飞牛影视数据库，请检查飞牛同步设置和数据库挂载。"}
 	}

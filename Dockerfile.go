@@ -13,9 +13,12 @@ RUN npm run build
 
 # Go stage: CGO_ENABLED=1 + libwebp-dev keeps the same libwebp encoder family
 # the Python image gets through Pillow 12.3.0 (go/internal/imaging golden).
-# golang:1.22-bookworm already carries gcc/pkg-config; libwebp-dev is the only
-# extra library the WebP cgo bridge links (webp_cgo.go: #cgo pkg-config: libwebp).
-FROM golang:1.22-bookworm AS go-build
+# The build stage must share the runtime's Debian release: cgo links the
+# dynamic libwebp.so.7 and glibc from this stage, so building on bookworm
+# against a trixie runtime is an ABI mismatch. Upstream publishes no
+# golang:1.23-trixie tag; golang:1.24-trixie is the closest trixie-based Go
+# image and builds this go 1.22 module unchanged.
+FROM golang:1.24-trixie AS go-build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libwebp-dev pkg-config \
     && rm -rf /var/lib/apt/lists/*
@@ -26,12 +29,20 @@ COPY go/ ./
 RUN CGO_ENABLED=1 GOOS=linux GOARCH=amd64 \
     go build -trimpath -buildvcs=false -ldflags='-s -w' -o /out/javsp-go . \
     && pkg-config --modversion libwebp \
-    && ls -lh /out/javsp-go
+    && ls -lh /out/javsp-go \
+    && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false \
+        -ldflags='-s -w' -o /out/javsp-go-cfprobe ./internal/discovery/cfprobe \
+    && ls -lh /out/javsp-go-cfprobe
 
-# Runtime base matches the Python image's apt layers; python:3.12-slim-bookworm
-# is the same Debian release python:3.12-slim currently resolves to, pinned so
-# the browser/VAAPI package set below stays byte-identical to ./Dockerfile.
-FROM python:3.12-slim-bookworm AS runtime
+# Runtime base is intentionally the exact same unpinned tag as the production
+# ./Dockerfile `javsp` stage (python:3.12-slim). Both resolve to the same Debian
+# release (currently trixie) and therefore the same apt ffmpeg (7.1.x) and
+# libva/intel-media-va-driver stack. Do not pin this back to -bookworm: Debian
+# bookworm ships ffmpeg 5.1.9, whose verbose log predates the
+# "Selecting decoder ... because of requested hwaccel method" line introduced
+# in ffmpeg 6.0, so /api/ffmpeg/verify rejects a working VAAPI setup as
+# "FFmpeg 未实际启用 vaapi（可能已静默回退软解）".
+FROM python:3.12-slim AS runtime
 
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
@@ -119,7 +130,11 @@ COPY scripts ./scripts
 COPY VERSION README.md requirements.txt Dockerfile Dockerfile.go ./
 COPY docker-entrypoint-go.sh ./
 COPY --from=go-build /out/javsp-go /app/javsp-go
-RUN chmod 755 /app/docker-entrypoint-go.sh /app/javsp-go \
+# Probe helper for scripts/missav_probe.py's go-utls variant (189 P19): it runs
+# the production discovery Cloudflare-compatible transport (uTLS ClientHello) so
+# an operator can prove the MissAV direct fast path from the container egress.
+COPY --from=go-build /out/javsp-go-cfprobe /app/javsp-go-cfprobe
+RUN chmod 755 /app/docker-entrypoint-go.sh /app/javsp-go /app/javsp-go-cfprobe \
     && mkdir -p /app/data
 
 EXPOSE 8090 8091

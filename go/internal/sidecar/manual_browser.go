@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"javsp-go/internal/contracts"
+	"javsp-go/internal/contracts/pyjson"
 )
 
 // Manual browser budget constants frozen from browser_manager.py / flaresolverr.py
@@ -393,17 +394,23 @@ func isLoopbackRemote(remoteAddr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// writeJSON writes a JSON response with no-store (internal capability endpoints
-// must never be cached).
+// writeJSON writes a FastAPI JSONResponse-compatible payload: plain
+// application/json (no charset) and no Cache-Control. D2: the previous
+// charset=utf-8 + no-store pair diverged from Python's JSONResponse on the
+// AI/manual-browser/extension routes; only the extension success paths add
+// no-store (extension_api sets it explicitly).
 func writeJSON(w http.ResponseWriter, status int, payload any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
+	data := pyjson.Dump(payload)
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.WriteHeader(status)
-	data, err := encodeJSONCompact(payload)
-	if err != nil {
-		return
-	}
 	_, _ = w.Write(data)
+}
+
+// writeJSONNoStore is writeJSON plus the extension API's explicit no-store.
+func writeJSONNoStore(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, status, payload)
 }
 
 func writeError(w http.ResponseWriter, status int, detail string) {
@@ -672,7 +679,14 @@ func (h *ControlHandler) SessionActionHandler(action string) http.HandlerFunc {
 			sessionID = sessionID[:idx]
 		}
 		if sessionID == "" || h.Backend == nil {
-			writeError(w, http.StatusNotFound, "验证会话已结束")
+			// D11: cancel reports the closed-session text; refresh/extend report
+			// the not-operable text (manual_browser_api 404 details), even when
+			// no browser backend is configured.
+			if action == "refresh" || action == "extend" {
+				writeError(w, http.StatusNotFound, "验证会话已结束或不可操作")
+			} else {
+				writeError(w, http.StatusNotFound, "验证会话已结束")
+			}
 			return
 		}
 		switch action {

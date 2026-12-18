@@ -32,6 +32,13 @@ func (s *Service) imageResponse(w http.ResponseWriter, r *http.Request, sourcePa
 	if err != nil {
 		return fail(http.StatusNotFound, "图片不存在")
 	}
+	return s.imageResponseInfo(w, r, sourcePath, info, thumbnail, width)
+}
+
+// imageResponseInfo is imageResponse for callers that already stat'ed the
+// source (the fanart/cover handlers resolve the path with a stat-keyed gallery
+// cache; a conditional revalidation must not stat the same file twice).
+func (s *Service) imageResponseInfo(w http.ResponseWriter, r *http.Request, sourcePath string, info os.FileInfo, thumbnail bool, width int) error {
 	if info.IsDir() {
 		return fail(http.StatusNotFound, "图片不存在")
 	}
@@ -41,7 +48,7 @@ func (s *Service) imageResponse(w http.ResponseWriter, r *http.Request, sourcePa
 		return errUnsupportedWidth
 	}
 	spec := imaging.DerivativeSpec(thumbnail, width)
-	version := strings.TrimSpace(queryString(r, "v"))
+	version := queryString(r, "v")
 	revision, etag := imaging.Revision(resolved, info.ModTime().UnixNano(), info.Size(), spec, version)
 	headers := map[string]string{
 		"Cache-Control": "private, no-cache",

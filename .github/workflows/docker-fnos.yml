@@ -2,9 +2,10 @@ name: Docker (fnos bridge)
 
 on:
   push:
-    # cruz0407/189-go-dev runs the Go stage + go-preview image only; the
-    # production Python build job is explicitly skipped for it below.
-    branches: [main, dev, cruz0407/189-go-dev]
+    # cruz0407/189-go-dev and the P7/P8 preview-image candidates run the Go
+    # stage + go-preview image only; the production Python build job is
+    # explicitly skipped for them below.
+    branches: [main, dev, cruz0407/189-go-dev, cruz0407/189-p7-imgbase, cruz0407/189-p8-discovery, cruz0407/189-p17-browser, cruz0407/189-p19-missav, cruz0407/192-gofull-sync]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -106,6 +107,38 @@ jobs:
           ls -lh "$RUNNER_TEMP/javsp-go-linux-amd64"
           file "$RUNNER_TEMP/javsp-go-linux-amd64" || true
 
+      # 189 P19: the MissAV direct fast path dials with a uTLS ClientHello
+      # (HTTP/1.1-only ALPN, classic curves, no ML-KEM hybrid) because Go
+      # crypto/tls is answered with a CF 403 there. Build the probe helper the
+      # missav_probe.py go-utls variant runs and assert the fingerprint reports
+      # deterministically — a dependency bump that silently changes the
+      # ClientHello must fail here, not in production at the NAS egress.
+      - name: MissAV uTLS ClientHello fingerprint gate + cfprobe build
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          set -euo pipefail
+          go build -trimpath -o "$RUNNER_TEMP/javsp-go-cfprobe" ./internal/discovery/cfprobe
+          report="$RUNNER_TEMP/cf-fingerprint.json"
+          "$RUNNER_TEMP/javsp-go-cfprobe" -fingerprint > "$report"
+          cat "$report"
+          python3 - "$report" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              payload = json.load(handle)
+          assert payload["ok"] is True, payload
+          tls = payload["tls"]
+          assert tls["client_hello"] == "Firefox-120", tls
+          assert tls["alpn"] == ["http/1.1"], tls
+          assert tls["fingerprint"] == "9fef75b0430808a99d1044428b36ba72", tls
+          groups = tls["groups"]
+          for hybrid in ("0x11ec", "0x6399", "0x639a"):
+              assert hybrid not in groups, tls
+          print("go-utls fingerprint OK:", tls["ja3"])
+          PY
+
   go-preview:
     # Go runtime preview image (item 189 · B7). Only the dev branch push or a
     # manual dispatch builds and publishes it, and only under the
@@ -113,10 +146,35 @@ jobs:
     name: Go preview image (Dockerfile.go)
     if: >-
       github.ref == 'refs/heads/cruz0407/189-go-dev' ||
+      github.ref == 'refs/heads/cruz0407/189-p7-imgbase' ||
+      github.ref == 'refs/heads/cruz0407/189-p17-browser' ||
+      github.ref == 'refs/heads/cruz0407/189-p19-missav' ||
+      github.ref == 'refs/heads/cruz0407/192-gofull-sync' ||
       github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Assert preview runtime base matches production Dockerfile
+        run: |
+          set -euo pipefail
+          prod_base=$(awk '/^FROM .* AS javsp$/{print $2}' Dockerfile)
+          preview_base=$(awk '/^FROM .* AS runtime$/{print $2}' Dockerfile.go)
+          echo "production javsp stage base: ${prod_base}"
+          echo "preview runtime stage base: ${preview_base}"
+          test -n "$prod_base"
+          test "$prod_base" = "$preview_base"
+          go_base=$(awk '/^FROM golang:/{print $2}' Dockerfile.go)
+          echo "preview go-build base: ${go_base}"
+          test -n "$go_base"
+          prod_codename=$(docker run --rm --entrypoint sh "$prod_base" -ec \
+            '. /etc/os-release && printf "%s\n" "$VERSION_CODENAME"')
+          go_codename=$(docker run --rm --entrypoint sh "$go_base" -ec \
+            '. /etc/os-release && printf "%s\n" "$VERSION_CODENAME"')
+          echo "production base codename: ${prod_codename}"
+          echo "preview go-build codename: ${go_codename}"
+          test "$go_codename" = "$prod_codename"
+          echo "PROD_CODENAME=${prod_codename}" >> "$GITHUB_ENV"
 
       - name: Compute Go preview tag
         id: tag
@@ -151,8 +209,11 @@ jobs:
             /app/javsp-go -h 2>&1 | head -5
             chromium --version
             chromedriver --version
-            ffmpeg -version >/dev/null
+            ffmpeg -version | head -1
             ffprobe -version >/dev/null
+            ffmpeg -hide_banner -hwaccels | grep -qx vaapi
+            ldd /app/javsp-go > /tmp/javsp-go-ldd.txt
+            ! grep -q "not found" /tmp/javsp-go-ldd.txt
             python3 /app/scripts/go_browser_bridge.py --self-test
             ! python3 -c "import fastapi" 2>/dev/null
           '
@@ -160,6 +221,29 @@ jobs:
             -c "import javsp_web.health_probe"
           docker run --rm --entrypoint python3 javsp-go-preview:verify \
             -c "import selenium, undetected_chromedriver"
+
+      - name: Verify preview VAAPI probe and /api/ffmpeg/verify parity
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/preview-vaapi-verify.log"
+          if [ -e /dev/dri/renderD128 ]; then
+            docker run --rm --device /dev/dri/renderD128 \
+              --entrypoint python3 javsp-go-preview:verify \
+              /app/scripts/verify_preview_vaapi.py \
+                --expected-codename "$PROD_CODENAME" \
+                --require-hardware | tee "$log"
+          else
+            docker run --rm --entrypoint python3 javsp-go-preview:verify \
+              /app/scripts/verify_preview_vaapi.py \
+                --expected-codename "$PROD_CODENAME" | tee "$log"
+          fi
+          {
+            echo '### Preview image VAAPI / FFmpeg verify parity'
+            echo
+            echo '```'
+            cat "$log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Smoke Go preview runtime (Go /health + bridge + Xvfb)
         run: |
@@ -202,6 +286,71 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
           docker logs go-preview-smoke | tail -40 \
             | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Setup Go for the browser harness (abrun)
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: true
+          cache-dependency-path: go/go.sum
+
+      - name: Setup Node + Playwright for the real-browser gate
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend browser test dependencies
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend exec -- playwright install chromium
+
+      - name: Go stack film preview re-entry + real browser start (P17 Bug A/C gates)
+        run: |
+          set -euo pipefail
+          # Build the production Manager/rod harness for the Go preview runtime.
+          (cd go && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$RUNNER_TEMP/abrun" ./internal/browser/abrun)
+          data="$RUNNER_TEMP/p17-go-data"
+          rm -rf "$data" && mkdir -p "$data"
+          docker run --rm -v "$data:/app/data" --entrypoint python3 javsp-go-preview:verify \
+            /app/scripts/next_go_preview_fixture.py /app/data
+          docker run -d --name p17-go-e2e -p 127.0.0.1:18091:8090 \
+            -v "$data:/app/data" javsp-go-preview:verify
+          cleanup() { docker rm -f p17-go-e2e >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          ready=0
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:18091/health >/dev/null 2>&1; then ready=1; break; fi
+            if ! docker ps --format '{{.Names}}' | grep -qx p17-go-e2e; then break; fi
+            sleep 1
+          done
+          if [ "$ready" != 1 ]; then docker logs p17-go-e2e || true; exit 1; fi
+          # Bug C gate: real headed Chromium through the production Go engine and
+          # the desktop supervisor's browser-acquire lease (no browser_start).
+          cat > "$RUNNER_TEMP/p17page.html" <<'HTML'
+          <!doctype html><html lang="zh"><head><meta charset="utf-8"><title>p17 local harness</title></head><body><main>
+          <div class="video"><span class="id">SNOS-145</span></div>
+          <div class="video"><span class="id">SNOS-146</span></div>
+          <div class="video"><span class="id">SNOS-147</span></div>
+          <div class="video"><span class="id">SNOS-148</span></div>
+          <div class="video"><span class="id">SNOS-149</span></div>
+          </main></body></html>
+          HTML
+          docker exec p17-go-e2e mkdir -p /tmp/p17page
+          docker cp "$RUNNER_TEMP/p17page.html" p17-go-e2e:/tmp/p17page/index.html
+          docker cp "$RUNNER_TEMP/abrun" p17-go-e2e:/tmp/abrun
+          docker exec -d p17-go-e2e python3 -m http.server 18080 --bind 127.0.0.1 --directory /tmp/p17page
+          sleep 1
+          browser_out=$(docker exec -e DISPLAY=:99 -e JAVSP_XDESKTOP_CONTROL=/tmp/javsp-xdesktop.sock \
+            -e JAVSP_GOOGLE_BROWSER_VNC=1 p17-go-e2e \
+            /tmp/abrun -url http://127.0.0.1:18080/index.html -site f101w \
+              -binary /usr/bin/chromium -timeout 60)
+          echo "$browser_out"
+          echo "$browser_out" | python3 -c 'import json,sys; r=json.load(sys.stdin); print({k: r.get(k) for k in ("state","passed","error_code","lease_kind","counts")}); assert r.get("state")=="done" and r.get("passed") is True and r.get("lease_kind")=="xdesktop" and not r.get("error_code"), r'
+          # Bug A gate on the Go stack: SPA second entry renders the real preview.
+          P17_BASE_URL=http://127.0.0.1:18091 P17_USER=admin P17_PASS=admin P17_TASK=preview-real \
+            node tests/next_film_preview_reentry_browser.cjs
 
       - name: Log in to GHCR
         uses: docker/login-action@v3
@@ -253,13 +402,29 @@ jobs:
           path: go-preview-digest.txt
           if-no-files-found: error
 
+  desktop-entrypoint:
+    name: Desktop entrypoint contract (POSIX)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # Item 189 · P18: docker-entrypoint.sh keeps the desktop supervisor alive
+      # (bounded backoff respawn + single owner stand-down) and only warns when
+      # its control socket never answers. The suite drives the real entrypoint
+      # with a stdlib fake supervisor over AF_UNIX; stdlib only, no image build.
+      - name: POSIX entrypoint contract (respawn, single owner, warn-only gate)
+        run: python3 -m unittest tests.test_py_desktop_entrypoint -v
+
   build:
     # dev and the Go preview branch run the Go stage (and go-preview publish)
     # only; main/tags/manual keep the full Python acceptance and image
     # build/publish path unchanged.
     if: >-
       (github.ref != 'refs/heads/dev' &&
-       github.ref != 'refs/heads/cruz0407/189-go-dev') ||
+       github.ref != 'refs/heads/cruz0407/189-go-dev' &&
+       github.ref != 'refs/heads/cruz0407/189-p7-imgbase' &&
+       github.ref != 'refs/heads/cruz0407/192-gofull-sync') ||
       github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     env:
@@ -399,6 +564,9 @@ jobs:
         run: |
           docker run --rm --entrypoint sh "$IMAGE" -c '! command -v node && test ! -d /app/frontend && test -s /app/javsp_web/web/assets/next/app.js'
           NEXT_TEST_IMAGE="$IMAGE" npm --prefix frontend run test:browser
+
+      - name: Film preview second-entry real browser gate (Bug A)
+        run: NEXT_TEST_IMAGE="$IMAGE" npm --prefix frontend run test:browser:reentry
 
       - name: Manual verification regression in the built container
         run: |

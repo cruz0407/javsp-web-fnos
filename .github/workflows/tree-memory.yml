@@ -1,0 +1,264 @@
+name: Tree memory (Python vs Go)
+
+# Item 189 stage B·B11: same-runner, same-fixture comparison of the **whole
+# process-tree** idle/peak memory of the current Python server and the Go
+# runtime, including every child process both stacks spawn: Xvfb/x11vnc,
+# `python -m javsp` scrape workers, the manual-browser session
+# (Chromium + ChromeDriver + reaper), ffmpeg/ffprobe, and (Go only) the Python
+# browser bridge.  Only CI tooling runs here; no Go/Python application logic is
+# changed, no production image/tag is touched, and the benchmark never leaves
+# the runner's temporary directories or talks to the internet (the fixture
+# site is a loopback HTTP server started by the harness itself).
+#
+# workflow_dispatch registers on the default branch; the push trigger lets the
+# dev integration branch and the B11 candidate branch run it before that.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sizes:
+        description: "夹具影片数（默认 1000；控时）"
+        required: false
+        default: "1000"
+        type: string
+  push:
+    branches: [dev, cruz0407/189-go-dev, cruz0407/189-b11-treemem]
+    paths:
+      - .github/workflows/tree-memory.yml
+      - scripts/bench_tree_memory.py
+      - scripts/bench_perf_compare.py
+      - scripts/gen_perf_fixture.py
+      - scripts/go_browser_bridge.py
+      - javsp_web/browser_manager.py
+      - javsp_web/browser_reaper.py
+      - javsp_web/local_stills.py
+      - javsp_web/local_preview.py
+      - requirements.txt
+      - go/go.mod
+      - go/go.sum
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tree-memory-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tree-memory:
+    name: Python vs Go process-tree memory (idle + peak)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Python dependencies (web + vendor)
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install --no-cache-dir -r requirements.txt
+          python - <<'PY'
+          import fastapi, PIL, uvicorn
+          import selenium, undetected_chromedriver
+          print('deps ok', fastapi.__version__, uvicorn.__version__,
+                PIL.__version__)
+          PY
+
+      - name: Set up Go 1.22
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: true
+          cache-dependency-path: go/go.sum
+
+      - name: Install runtime packages (libwebp-dev, ffmpeg, Xvfb, x11vnc)
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get install -y --no-install-recommends \
+            libwebp-dev pkg-config ffmpeg xvfb
+          # x11vnc is only used by the interactive VNC viewer (never opened
+          # by the benchmark); keep it best-effort so a mirror hiccup cannot
+          # fail the memory run.
+          sudo apt-get install -y --no-install-recommends x11vnc \
+            || echo "::warning::x11vnc unavailable; benchmark does not need it"
+          echo "pkg-config libwebp: $(pkg-config --modversion libwebp)"
+          ffmpeg -version | head -2
+          Xvfb -help 2>&1 | head -1 || true
+          command -v x11vnc || true
+
+      - name: Resolve Chromium/Chrome and ChromeDriver for the manual browser
+        run: |
+          set -euo pipefail
+          chrome="$(command -v google-chrome \
+            || command -v google-chrome-stable \
+            || command -v chromium \
+            || command -v chromium-browser || true)"
+          driver="$(command -v chromedriver || true)"
+          if [ -z "$driver" ] && [ -n "${CHROMEWEBDRIVER:-}" ] \
+             && [ -x "$CHROMEWEBDRIVER/chromedriver" ]; then
+            driver="$CHROMEWEBDRIVER/chromedriver"
+          fi
+          if [ -z "$chrome" ] || [ -z "$driver" ]; then
+            echo "::error::no Chrome/Chromium + ChromeDriver on the runner"
+            ls -l /usr/bin/google-chrome* /usr/bin/chromium* 2>/dev/null || true
+            ls -l "${CHROMEWEBDRIVER:-/nonexistent}" 2>/dev/null || true
+            exit 1
+          fi
+          echo "JAVSP_GOOGLE_CHROMIUM=$chrome" >> "$GITHUB_ENV"
+          echo "JAVSP_GOOGLE_CHROMEDRIVER=$driver" >> "$GITHUB_ENV"
+          chrome_version="$("$chrome" --version 2>&1 | head -1)"
+          driver_version="$("$driver" --version 2>&1 | head -1)"
+          {
+            echo '### Manual-browser binaries'
+            echo
+            echo "- chrome: \`$chrome\` — $chrome_version"
+            echo "- chromedriver: \`$driver\` — $driver_version"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Build javsp-go (CGO_ENABLED=1, libwebp)
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          set -euo pipefail
+          (cd go && CGO_ENABLED=1 GOOS=linux GOARCH=amd64 \
+            go build -trimpath -buildvcs=false -ldflags='-s -w' \
+              -o ../javsp-go .)
+          ls -l javsp-go
+          file javsp-go || true
+
+      - name: Record runner specification
+        env:
+          CHROME_BIN: ${{ env.JAVSP_GOOGLE_CHROMIUM }}
+          DRIVER_BIN: ${{ env.JAVSP_GOOGLE_CHROMEDRIVER }}
+        run: |
+          set -euo pipefail
+          mkdir -p tree-out/logs
+          python - <<'PY'
+          import json, os, platform, shutil, subprocess, sys, time
+          from pathlib import Path
+
+          def run(cmd):
+              try:
+                  done = subprocess.run(cmd, capture_output=True, text=True,
+                                        timeout=30, check=False)
+                  text = (done.stdout or done.stderr or '').strip()
+                  lines = text.splitlines()
+                  return lines[0] if lines else ''
+              except Exception:
+                  return ''
+
+          def proc_value(marker):
+              try:
+                  text = Path('/proc/cpuinfo').read_text(encoding='utf-8')
+                  if marker == 'MemTotal:':
+                      text = Path('/proc/meminfo').read_text(encoding='utf-8')
+                  for line in text.splitlines():
+                      if line.startswith(marker):
+                          return line.split(':', 1)[1].strip()
+              except OSError:
+                  pass
+              return None
+
+          def mem_total():
+              raw = proc_value('MemTotal:')
+              try:
+                  return int(raw.split()[0]) * 1024 if raw else None
+              except (ValueError, IndexError):
+                  return None
+
+          chrome_bin = os.environ.get('CHROME_BIN') or ''
+          driver_bin = os.environ.get('DRIVER_BIN') or ''
+          image_bits = (os.environ.get('ImageOS'),
+                        os.environ.get('ImageVersion'))
+          spec = {
+              'os': f'{platform.system()} {platform.release()}',
+              'kernel': run(['uname', '-sr']),
+              'arch': platform.machine(),
+              'cpu_model': proc_value('model name') or platform.processor(),
+              'cpu_count': os.cpu_count(),
+              'memory_total_bytes': mem_total(),
+              'python': sys.version.split()[0],
+              'go': run(['go', 'version']),
+              'runner_image': ' / '.join(v for v in image_bits if v) or None,
+              'runner_name': os.environ.get('RUNNER_NAME'),
+              'libwebp': run(['pkg-config', '--modversion', 'libwebp']),
+              'ffmpeg': run(['ffmpeg', '-version']),
+              'chrome_binary': chrome_bin or None,
+              'chrome_version': run([chrome_bin or 'false', '--version']),
+              'chromedriver_binary': driver_bin or None,
+              'chromedriver_version': run([driver_bin or 'false', '--version']),
+              'xvfb': shutil.which('Xvfb'),
+              'collected_at': time.strftime('%Y-%m-%dT%H:%M:%SZ',
+                                            time.gmtime()),
+          }
+          Path('tree-out/runner-spec.json').write_text(
+              json.dumps(spec, ensure_ascii=False, indent=2) + '\n',
+              encoding='utf-8')
+          print(json.dumps(spec, ensure_ascii=False, indent=2))
+          PY
+
+      - name: Generate shared 1000-film fixture
+        env:
+          INPUT_SIZES: ${{ inputs.sizes }}
+        run: |
+          set -euo pipefail
+          sizes="${INPUT_SIZES:-1000}"
+          echo "fixture sizes: $sizes"
+          python scripts/gen_perf_fixture.py \
+            --output perf-fixtures --sizes $sizes
+          cp perf-fixtures/manifest.json tree-out/fixture-manifest.json
+
+      - name: Run Python vs Go process-tree memory benchmark
+        env:
+          INPUT_SIZES: ${{ inputs.sizes }}
+        run: |
+          set -euo pipefail
+          sizes="${INPUT_SIZES:-1000}"
+          python scripts/bench_tree_memory.py \
+            --fixtures perf-fixtures \
+            --go-binary ./javsp-go \
+            --python python \
+            --sizes $sizes \
+            --work-dir "$RUNNER_TEMP/tree-work" \
+            --log-dir tree-out/logs \
+            --runner-spec tree-out/runner-spec.json \
+            --report tree-out/tree-memory.md \
+            --json tree-out/tree-memory.json
+
+      - name: Publish comparison table to the run summary
+        if: always()
+        run: |
+          set -uo pipefail
+          if [ -f tree-out/tree-memory.md ]; then
+            cat tree-out/tree-memory.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo '### Tree memory (Python vs Go)'
+              echo
+              echo 'tree-memory.md was not produced; inspect the failed step'
+              echo 'and the uploaded artifacts.'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          for log in tree-out/logs/*.log; do
+            [ -f "$log" ] || continue
+            echo "--- $(basename "$log") (tail) ---" \
+              >> "$GITHUB_STEP_SUMMARY"
+            tail -25 "$log" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Upload tree-memory report and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tree-memory
+          path: tree-out/
+          retention-days: 14
+          if-no-files-found: warn

@@ -155,3 +155,26 @@ func TestImageResponseIfNoneMatchSplitAndWildcard(t *testing.T) {
 		t.Errorf("If-None-Match * status = %d", got.Code)
 	}
 }
+
+// TestDerivativeCacheVersionKeepsWhitespaceMatchesPython: artwork.image_response
+// uses str(params.get('v') or ”) without trimming, so GO must key both the
+// derivative and revision on the raw value or a PY-written cache with a
+// padded token would miss and be regenerated.
+func TestDerivativeCacheVersionKeepsWhitespaceMatchesPython(t *testing.T) {
+	f := newTestFixture(t)
+	rec := f.request(t, "GET", "/api/tasks/task-1/cover/0?thumbnail=true&v=%20rev1%20", nil, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	info, _ := os.Stat(f.poster)
+	version := " rev1 "
+	resolved := imaging.AbsolutePath(f.poster)
+	_, etag := imaging.Revision(resolved, info.ModTime().UnixNano(), info.Size(), "True", version)
+	if got := rec.Header().Get("ETag"); got != etag {
+		t.Errorf("ETag = %q, want %q (version must not be trimmed)", got, etag)
+	}
+	key := imaging.CacheKey(f.poster, 0, resolved, version)
+	if !fileExists(filepath.Join(f.dataDir, "thumbnails", key+".revision")) {
+		t.Errorf("derivative marker missing for raw padded version key %s", key)
+	}
+}
