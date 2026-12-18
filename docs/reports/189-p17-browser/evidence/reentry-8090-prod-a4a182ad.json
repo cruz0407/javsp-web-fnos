@@ -1,0 +1,178 @@
+[
+  {
+    "size": "desktop",
+    "first": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "339.213px",
+        "512px"
+      ],
+      "rect": [
+        339,
+        512
+      ],
+      "zoom": "适应"
+    },
+    "second": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "339.213px",
+        "512px"
+      ],
+      "rect": [
+        339,
+        512
+      ],
+      "zoom": "适应"
+    },
+    "history": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "339.213px",
+        "512px"
+      ],
+      "rect": [
+        339,
+        512
+      ],
+      "zoom": "适应"
+    },
+    "rapid": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "339.213px",
+        "512px"
+      ],
+      "rect": [
+        339,
+        512
+      ],
+      "zoom": "适应"
+    },
+    "zoomed": [
+      424,
+      640
+    ],
+    "doubleZoom": [
+      678,
+      1024
+    ],
+    "fitted": [
+      339,
+      512
+    ],
+    "zoomLabel": "适应"
+  },
+  {
+    "size": "mobile",
+    "first": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "270.973px",
+        "409px"
+      ],
+      "rect": [
+        271,
+        409
+      ],
+      "zoom": "适应"
+    },
+    "second": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "270.973px",
+        "409px"
+      ],
+      "rect": [
+        271,
+        409
+      ],
+      "zoom": "适应"
+    },
+    "history": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "270.973px",
+        "409px"
+      ],
+      "rect": [
+        271,
+        409
+      ],
+      "zoom": "适应"
+    },
+    "rapid": {
+      "phase": "ready",
+      "loading": null,
+      "natural": [
+        1280,
+        1932
+      ],
+      "visibility": "visible",
+      "style": [
+        "270.973px",
+        "409px"
+      ],
+      "rect": [
+        271,
+        409
+      ],
+      "zoom": "适应"
+    },
+    "zoomed": [
+      339,
+      511
+    ],
+    "doubleZoom": [
+      542,
+      817
+    ],
+    "fitted": [
+      271,
+      409
+    ],
+    "zoomLabel": "适应"
+  }
+]
