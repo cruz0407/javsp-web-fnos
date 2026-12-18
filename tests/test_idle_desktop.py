@@ -228,10 +228,14 @@ class DesktopEntrypointTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, True)
         log = tmp / 'calls.log'
         (tmp / 'x11').mkdir()
-        for name in ('python', 'Xvfb', 'x11vnc', 'id', 'sleep', 'update-ca-certificates'):
+        for name in ('python', 'Xvfb', 'x11vnc', 'id', 'sleep', 'date', 'update-ca-certificates'):
             binary = tmp / name
             binary.write_text('#!/bin/sh\necho "%s $*" >> "%s"\n' % (name, log))
             binary.chmod(0o755)
+        # The respawn wrapper measures supervisor uptime with `date +%s`; a
+        # constant epoch keeps the backoff arithmetic well defined.
+        (tmp / 'date').write_text(f'#!/bin/sh\necho "date $*" >> "{log}"\necho 1000\n')
+        (tmp / 'date').chmod(0o755)
         (tmp / 'python').write_text(
             '#!/bin/sh\necho "python $*" >> "%s"\n'
             'case "$*" in *desktop-supervisor*) : > "%s/x11/X97";; esac\n' % (log, tmp))
