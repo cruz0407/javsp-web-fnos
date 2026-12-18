@@ -176,6 +176,21 @@ class DiscoveryRankingTest(unittest.TestCase):
         self.assertEqual(discovery.parse_javlibrary(javlibrary_page(javlibrary_item('SNOS-145', 'Top', 'a')),
                                                      'javlibrary_top', offset=25)[0]['rank'], 26)
 
+    def test_more_hot_url_uses_cn_locale_and_accepts_dm_mirror_prefix(self):
+        self.assertEqual(discovery.ranking_page_url('more_hot', 'weekly'), 'https://missav.live/cn/weekly-hot')
+        self.assertEqual(discovery.ranking_page_url('more_hot', 'daily', 2),
+                         'https://missav.live/cn/today-hot?page=2')
+        self.assertTrue(discovery.verified_url_matches(
+            'more_hot', 'weekly', 1, 'https://missav.live/cn/weekly-hot'))
+        self.assertTrue(discovery.verified_url_matches(
+            'more_hot', 'weekly', 1, 'https://missav.live/dm170/cn/weekly-hot'))
+        self.assertTrue(discovery.verified_url_matches(
+            'more_hot', 'weekly', 2, 'https://missav.live/dm170/cn/weekly-hot?page=2'))
+        self.assertFalse(discovery.verified_url_matches(
+            'more_hot', 'weekly', 1, 'https://missav.live/dm170/en/weekly-hot'))
+        self.assertFalse(discovery.verified_url_matches(
+            'more_hot', 'weekly', 1, 'https://missav.live/en/weekly-hot'))
+
     def test_ranking_cards_derive_wide_dmm_jacket_for_portrait_posters(self):
         poster = 'https://pics.dmm.co.jp/mono/movie/adult/h_068mxgs1459/h_068mxgs1459ps.jpg'
         wide = 'https://pics.dmm.co.jp/mono/movie/adult/h_068mxgs1459/h_068mxgs1459pl.jpg'

@@ -115,6 +115,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/cruz0407/189-go-dev' ||
       github.ref == 'refs/heads/cruz0407/189-p7-imgbase' ||
+      github.ref == 'refs/heads/cruz0407/189-p17-browser' ||
       github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:

@@ -452,7 +452,9 @@ def ranking_page_url(source, period, page=1):
     if source == 'fc2':
         return f'{FC2}/ranking/article/{period}'
     if source == 'more_hot' and period in MISSAV_HOT:
-        return f'{MISSAV}/en/{MISSAV_HOT[period]}' + (f'?page={page}' if page > 1 else '')
+        # MissAV's Chinese locale is its default (the site redirects to
+        # /dm<id>/cn/...); the previous en locale was challenged more often.
+        return f'{MISSAV}/cn/{MISSAV_HOT[period]}' + (f'?page={page}' if page > 1 else '')
     if source in JAVLIBRARY_BOARDS and period in JAVLIBRARY_MODES:
         return f'{JAVLIBRARY}/cn/{JAVLIBRARY_BOARDS[source]}?&mode={JAVLIBRARY_MODES[period]}&page={page}'
     return ''
@@ -550,8 +552,16 @@ def verified_url_matches(source, period, page, url):
     parsed = urlsplit(url)
     expected = urlsplit(ranking_page_url(source, period, page))
     if (parsed.scheme not in ('http', 'https') or parsed.username is not None
-            or parsed.password is not None or parsed.hostname != expected.hostname
-            or parsed.path.rstrip('/') != expected.path.rstrip('/')):
+            or parsed.password is not None or parsed.hostname != expected.hostname):
+        return False
+    actual_path = parsed.path.rstrip('/')
+    if source == 'more_hot':
+        # MissAV serves the board under a per-session mirror prefix
+        # (/dm170/cn/weekly-hot); that is the same page as /cn/weekly-hot.
+        prefix = re.fullmatch(r'/dm\d+(/.+)', actual_path)
+        if prefix:
+            actual_path = prefix.group(1).rstrip('/')
+    if actual_path != expected.path.rstrip('/'):
         return False
     query = parse_qs(parsed.query, keep_blank_values=True)
     if source == 'javdb':
