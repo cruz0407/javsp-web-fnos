@@ -1,11 +1,14 @@
 #!/bin/sh
 set -eu
 
-# Go runtime preview entrypoint (item 189 · B7). Same process ownership as
-# docker-entrypoint.sh: one desktop supervisor owns Xvfb/x11vnc, one browser
-# session bridge keeps manual verification in Python (UC/selenium), and the Go
-# binary is the web/orchestration process. The Python bridge exposes the frozen
-# /internal/browser/* loopback contract that Go proxies to.
+# Go runtime production entrypoint (items 189 B7 → P20; published as
+# ghcr.io/cruz0407/javsp-web-fnos:latest from main since item 189 P20). Same
+# process ownership as docker-entrypoint.sh: one desktop supervisor owns
+# Xvfb/x11vnc, one browser session bridge keeps manual verification in Python
+# (UC/selenium), and the Go binary is the web/orchestration process. The Python
+# bridge exposes the frozen /internal/browser/* loopback contract that Go
+# proxies to. The data directory contract (JAVSP_WEB_DATA_DIR=/app/data and
+# the frozen data/ file names) is identical to the Python image.
 
 # Include administrator-mounted proxy / enterprise CAs in the trusted bundle.
 if [ "$(id -u)" = "0" ]; then
