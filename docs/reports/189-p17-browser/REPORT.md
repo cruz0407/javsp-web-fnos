@@ -146,7 +146,7 @@
 - Python 容器测试（build job）：`tests/test_discovery_subscriptions.py` 新增 FC2 `source_fanart==''` 与 more_hot cn/dm 前缀 URL 断言（随现有容器 pytest 套件运行）。
 - go-preview job：`abrun` 真机浏览器启动门（C）+ Go 栈预览二击 e2e（A）。
 
-### 4.4 NAS 部署与复验结果（go-preview-c1db96d，8092）
+### 4.4 NAS 部署与复验结果（8092；c1db96d → c8551ad → 最终 0079325）
 
 协调者将 `ghcr.io/cruz0407/javsp-web-fnos:go-preview-c1db96d` 部署到 8092（NAS ghcr EOF，经 Windows 中转逐层 sha256 校验；binds/env 按 A4 保留，`JAVSP_BROWSER_ENGINE=go`、`/vol1/1000/javsp/go-preview-data:/app/data`、`8090->8092`）。
 
@@ -186,6 +186,14 @@
 - **MissAV 直连快路径仍 403**（同刻 PY requests 探针和本机 GO 新传输均测 200）：NAS 出口下 Go 客户端（crypto/tls）与 Python OpenSSL 仍有指纹差异（已较正 h1/去 ML-KEM/headers/gzip），但已由自动浏览器接管。不是出口不可过（PY 同刻成功，D2 三变体均 200），也不是 B9 stealth 缺陷（Go rod 带 userAgentMetadata 的浏览器真实过了 CF）；B9（PY browser_stealth 缺 userAgentMetadata）仅作档记录。
 - **JavLibrary**：修好启动后不再 403 持续失败；首次 not_indexed 归因为本地化 CF 拦截页未识别（已补标记），重试自动过 CF 写入 40 条完整榜单。
 
+### 4.6 生产 8090 复验（sha-a4a182ad，2026-12-19 02:25–02:26 本地）
+
+生产已升级为 `sha-a4a182ad`（含本次摘入 main 的前端预览修复、PY 桌面租约、MissAV/tasks 修复；app.js 含 `eager`/`.complete`，count 91，preview 200/459120 B）。用本任务 e2e 脚本对 `http://192.168.5.250:8090`（admin）复验：
+
+- **影片预览二击/连点/缩放**（`tests/next_film_preview_reentry_browser.cjs`，task `5fa9eaf665c4`）：退出 0。desktop：首击 natural `[1280,1932]` rect `[339,512]`；二击（SPA 缓存图）无 loading、visibility visible、style `339.213px/512px`、rect `[339,512]`；历史回退/连点均同；放大 125% `[424,640]`、双击 200% `[678,1024]`、双击回适应 `[339,512]`。mobile：`[271,409]` → 放大 `[339,511]` → 200% `[542,817]` → 适应 `[271,409]`。证据 `evidence/reentry-8090-prod-a4a182ad.json`。
+- **发现页 FC2 内容市场日榜封面抽查**（真浏览器）：20 卡均真实外部封面（natural 356×356 / 356×627 / 356×201 等），20/20 个外链响应 **200**，无 `.artwork-missing`、`non200=[]`、`console=[]`；rankings API 20 条 `source_fanart` 全为空串（`source_fanart_nonempty=0`，`cover==source_cover`）。证据 `evidence/prod-8090-fc2-browser.json`、`prod-8090-fc2.jpg`、`prod-8090-fc2-ranking-api.json`。
+- **观察（非 Bug B 回归）**：复验期间对 8090 读取 FC2 日榜时恰逢 TTL 过期触发刷新，PY 直连 `adult.contents.fc2.com` 报 `SSLError`（缓存保留旧 20 条、`stale=true`），属该容器当时对外网络/TLS 的瞬时失败（FC2 抓取代码本次未改）；展示与封面加载不受影响，且 8092 GO 侧 FC2 刷新与 20 卡封面均正常。
+
 ## 5. 验证汇总
 
 | 命令 | 结果 |
@@ -203,11 +211,15 @@
 | GitHub Actions run 50345840701 (f5877aa9) | ✓ 全绿（go、go-preview、build） |
 | GitHub Actions run 50347868674 (ab470a26) | ✓ 全绿（go、go-preview、build；含双边二击 e2e 与 Go 真机浏览器启动门） |
 | GitHub Actions run 50350267180 (c1db96d) | ✓ 全绿（15m21s） |
-| GitHub Actions run 50354121218 (c8551ad) | go ✓ go-preview ✓ build 进行中/终态见最新 push 的 CI |
+| GitHub Actions run 50354121218 (c8551ad) | ✓ 全绿（go、go-preview、build） |
+| GitHub Actions run 50356662704 (0079325，最终代码 tip) | ✓ 全绿（go 57s、go-preview 3m23s、build 14m59s；含双边二击 e2e 与 Go 真机浏览器启动门） |
+| 最终部署 | `go-preview-0079325` 已由协调者中转部署到 8092（binds/env 不变，烟测就绪）；生产 8090 由协调者独立流程（main 已摘入 P17 前端+租约+MissAV/任务修复 `a4a182ad`） |
 | NAS 8092 真浏览器 e2e（二击/连点/缩放） | 退出 0（`reentry-8092-c1db96d.json`） |
 | NAS 8092 发现页 FC2 日榜（真浏览器） | 20 卡真封面，0×404，0 console error |
 | NAS 8092 MissAV weekly「更新榜单」 | 自动浏览器过 CF，done，首页快照 12 条（stale=false）；UI 无失败横幅/旧缓存 |
 | NAS 8092 JavLibrary monthly「更新榜单」 | 自动浏览器过 CF，done/full，完整榜单 40 条（stale=false）；UI 无失败横幅/旧缓存 |
+| 生产 8090 (sha-a4a182ad) 真浏览器二击/连点/缩放 e2e | 退出 0（desktop+mobile，`reentry-8090-prod-a4a182ad.json`） |
+| 生产 8090 FC2 日榜封面抽查（真浏览器） | 20 卡真封面，20/20 响应 200，0 console error，`source_fanart` 全空 |
 
 ## 6. 已知边界 / 未做 / 留档
 

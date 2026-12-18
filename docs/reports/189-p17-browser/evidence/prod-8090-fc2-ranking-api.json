@@ -1,0 +1,32 @@
+{
+  "source": "fc2",
+  "period": "daily",
+  "source_url": "https://adult.contents.fc2.com/ranking/article/daily",
+  "stale": true,
+  "fetched_at": "2026-12-18T16:13:04+00:00",
+  "total_items": 20,
+  "is_complete": true,
+  "error": "无法读取 adult.contents.fc2.com（SSLError）",
+  "error_code": "offline",
+  "items_first3": [
+    {
+      "code": "FC2-5025035",
+      "cover": "https://contents-thumbnail2.fc2.com/w356/storage202000.contents.fc2.com/file/286/28519270/1797564585.58.jpg",
+      "source_cover": "https://contents-thumbnail2.fc2.com/w356/storage202000.contents.fc2.com/file/286/28519270/1797564585.58.jpg",
+      "source_fanart": ""
+    },
+    {
+      "code": "FC2-5022622",
+      "cover": "https://contents-thumbnail2.fc2.com/w356/storage202000.contents.fc2.com/file/385/38454154/1796977218.15.png",
+      "source_cover": "https://contents-thumbnail2.fc2.com/w356/storage202000.contents.fc2.com/file/385/38454154/1796977218.15.png",
+      "source_fanart": ""
+    },
+    {
+      "code": "FC2-5025281",
+      "cover": "https://contents-thumbnail2.fc2.com/w356/storage201000.contents.fc2.com/file/359/35808353/1797474706.27.png",
+      "source_cover": "https://contents-thumbnail2.fc2.com/w356/storage201000.contents.fc2.com/file/359/35808353/1797474706.27.png",
+      "source_fanart": ""
+    }
+  ],
+  "source_fanart_nonempty": 0
+}
