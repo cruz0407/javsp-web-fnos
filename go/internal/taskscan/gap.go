@@ -386,15 +386,18 @@ func (s *Service) makePreviewTask(paths []string, decision tasks.Decision, prese
 	}
 }
 
-// makeParallelPreviewTask builds the preview child that runs alongside a "new"
-// film's scrape child (207): the local preview is ffmpeg frame extraction that
-// does not depend on the scrape result, so the plan starts both at once. The
-// child is linked to its scrape task through parallel_preview_of so the
-// active-child filter treats the pair as one film instead of a duplicate; its
-// task_concurrency is concurrency+1 because the Manager's batch slot cap reads
-// the pending task's own task_concurrency — with the preset value (often 1)
-// the preview would otherwise sit behind its scrape task in the same batch.
-func (s *Service) makeParallelPreviewTask(paths []string, decision tasks.Decision, presetID string, snapshot *tasks.PresetSnapshot, batchID, scrapeID string, concurrency int) tasks.Task {
+// makeParallelPreviewTask builds the preview child that runs alongside a
+// film's primary repair child (207): a "new" film's scrape child, a copy
+// state's copy child or a repair state's artwork_repair child. The local
+// preview is ffmpeg frame extraction that does not depend on the scrape,
+// copy or artwork result, so the plan starts both at once and the preview
+// still finishes when the copy/repair task fails. The child is linked to its
+// primary task through parallel_preview_of so the active-child filter treats
+// the pair as one film instead of a duplicate; its task_concurrency is
+// concurrency+1 because the Manager's batch slot cap reads the pending task's
+// own task_concurrency — with the preset value (often 1) the preview would
+// otherwise sit behind its primary task in the same batch.
+func (s *Service) makeParallelPreviewTask(paths []string, decision tasks.Decision, presetID string, snapshot *tasks.PresetSnapshot, batchID, primaryID string, concurrency int) tasks.Task {
 	task := s.makePreviewTask(paths, decision, presetID, snapshot, batchID)
 	reason := rawString(map[string]any(decision), "preview_reason")
 	if strings.TrimSpace(reason) == "" {
@@ -403,7 +406,7 @@ func (s *Service) makeParallelPreviewTask(paths []string, decision tasks.Decisio
 	task["incremental_reason"] = reason
 	task["preview_reason"] = reason
 	task["log_tail"] = []string{"任务已排队：本地生成预览（不联网）：" + reason}
-	task["parallel_preview_of"] = scrapeID
+	task["parallel_preview_of"] = primaryID
 	task["task_concurrency"] = tasks.ClampInt(concurrency+1, 2, tasks.MaxWorkers)
 	return task
 }
@@ -451,11 +454,23 @@ func (s *Service) makeRepairTask(paths []string, decision tasks.Decision, preset
 // is always false for smart-plan children).
 func (s *Service) childTasksForDecision(ctx context.Context, paths []string, decision tasks.Decision, presetID string, snapshot *tasks.PresetSnapshot, batchID string, concurrency int) ([]tasks.Task, error) {
 	state := tasks.DecisionState(decision)
+	previewMissing := tasks.ToBool(map[string]any(decision)["preview_missing"])
+	// pairPreview appends the paired preview child when the film's preview.jpg
+	// is missing: the local preview does not depend on the primary child's
+	// scrape/copy/artwork result, so it runs in parallel and survives a failed
+	// primary task (207 rework: copy/repair states, not only new).
+	pairPreview := func(primary tasks.Task) []tasks.Task {
+		children := []tasks.Task{primary}
+		if previewMissing {
+			children = append(children, s.makeParallelPreviewTask(paths, decision, presetID, snapshot, batchID, primary.ID(), concurrency))
+		}
+		return children
+	}
 	switch state {
 	case "copy":
-		return []tasks.Task{s.makeCopyTask(paths, decision, presetID, snapshot, batchID)}, nil
+		return pairPreview(s.makeCopyTask(paths, decision, presetID, snapshot, batchID)), nil
 	case "repair":
-		return []tasks.Task{s.makeRepairTask(paths, decision, presetID, snapshot, batchID)}, nil
+		return pairPreview(s.makeRepairTask(paths, decision, presetID, snapshot, batchID)), nil
 	case "preview":
 		return []tasks.Task{s.makePreviewTask(paths, decision, presetID, snapshot, batchID)}, nil
 	case "new":
@@ -467,13 +482,7 @@ func (s *Service) childTasksForDecision(ctx context.Context, paths []string, dec
 		if err != nil {
 			return nil, err
 		}
-		children := []tasks.Task{task}
-		// 207: a new film whose preview.jpg is missing gets its local preview
-		// generation scheduled right away, in parallel with the scrape.
-		if tasks.ToBool(map[string]any(decision)["preview_missing"]) {
-			children = append(children, s.makeParallelPreviewTask(paths, decision, presetID, snapshot, batchID, task.ID(), concurrency))
-		}
-		return children, nil
+		return pairPreview(task), nil
 	}
 	return nil, nil
 }

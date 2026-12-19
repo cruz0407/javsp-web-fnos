@@ -256,6 +256,27 @@ func (e *testEnv) seedPresets() {
 	}
 }
 
+// enableCopywritingPreset flips the vendor config's copywriting.fetch to true
+// before seeding presets, so a film with an NFO but no plot classifies as
+// state=copy (the FC2-PPV-2526023 shape) instead of the "预设未开启简介抓取"
+// preview fallback.
+func (e *testEnv) enableCopywritingPreset() {
+	e.t.Helper()
+	configPath := filepath.Join(e.vendorDir, tasks.FileConfig)
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	updated := strings.Replace(string(raw), "fetch: false", "fetch: true", 1)
+	if updated == string(raw) {
+		e.t.Fatalf("test vendor config has no copywriting.fetch: false: %s", raw)
+	}
+	if err := os.WriteFile(configPath, []byte(updated), 0o644); err != nil {
+		e.t.Fatal(err)
+	}
+	e.seedPresets()
+}
+
 func readTestdata(t *testing.T, name string) []byte {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("testdata", name))

@@ -762,3 +762,81 @@ func TestRescanAfterScanCacheInvalidationKeepsLibrary(t *testing.T) {
 		t.Fatalf("warm rescan rewrote a matching scan_cache row: %v", stable)
 	}
 }
+
+// TestRunScanCopyStateCreatesParallelPreviewChild is the 207 rework on the
+// skip_scraped smart-scan path: a state=copy film with a missing preview.jpg
+// gets the copy child plus its paired preview child (209-style pair), both
+// counted as created tasks while the discovered file is counted once.
+func TestRunScanCopyStateCreatesParallelPreviewChild(t *testing.T) {
+	env := newTestEnv(t)
+	env.enableCopywritingPreset()
+	movieDir, _ := makeMovieDir(t, env.root, "movies", "ABC-123")
+	nfo := filepath.Join(movieDir, "movie.nfo")
+	if err := os.WriteFile(nfo, []byte(testDefaultNFO), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	poster := filepath.Join(movieDir, "poster.jpg")
+	fanart := filepath.Join(movieDir, "fanart.jpg")
+	writePNG(t, poster)
+	writePNG(t, fanart)
+	makeOld(t, nfo, poster, fanart)
+	ctx := context.Background()
+
+	rec := env.do(http.MethodPost, "/api/tasks", map[string]any{"input_directory": movieDir})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("submit = %d %s", rec.Code, rec.Body.String())
+	}
+	scanID := decodeJSONMap(t, rec)["tasks"].([]any)[0].(map[string]any)["id"].(string)
+	if err := env.manager.RunTask(ctx, env.takePending()); err != nil {
+		t.Fatalf("runScan: %v", err)
+	}
+	record := env.record(scanID)
+	if record.String("status") != tasks.TaskSucceeded {
+		t.Fatalf("scan status=%s error=%s", record.String("status"), record.String("error"))
+	}
+	scan := tasks.MapValue(record["scan"])
+	if scan["created_tasks"].(float64) != 2 || scan["discovered_files"].(float64) != 1 || scan["decisions_total"].(float64) != 1 {
+		t.Fatalf("scan counters=%v", scan)
+	}
+	if scan["message"] != "扫描完成，已创建 2 个处理任务（分 P 已合并），跳过 0 个已在队列中的影片；补简介 1" {
+		t.Fatalf("scan message=%q", scan["message"])
+	}
+	decision := scan["decisions"].([]any)[0].(map[string]any)
+	if decision["state"] != "copy" {
+		t.Fatalf("decision=%v", decision)
+	}
+	gaps := decision["gaps"].([]any)
+	if len(gaps) != 2 || gaps[0] != "简介" || gaps[1] != "预览" {
+		t.Fatalf("decision gaps=%v", gaps)
+	}
+	gapCounts := scan["gap_counts"].(map[string]any)
+	if gapCounts["简介"].(float64) != 1 || gapCounts["预览"].(float64) != 1 {
+		t.Fatalf("scan gap_counts=%v", gapCounts)
+	}
+
+	var copyChild, previewChild tasks.Task
+	for _, id := range env.taskIDs() {
+		if id == scanID {
+			continue
+		}
+		child := env.record(id)
+		if child.String("task_type") == "preview" {
+			previewChild = child
+			continue
+		}
+		copyChild = child
+	}
+	if copyChild == nil || copyChild.String("task_type") != "copy" || copyChild.String("batch_id") != scanID {
+		t.Fatalf("copy child=%v", copyChild)
+	}
+	if previewChild == nil || previewChild.String("batch_id") != scanID ||
+		previewChild.String("parallel_preview_of") != copyChild.ID() || !previewChild.Bool("preview_gap") {
+		t.Fatalf("paired preview child=%v (copy=%v)", previewChild, copyChild)
+	}
+	if value, ok := previewChild.Int("task_concurrency"); !ok || value != 2 {
+		t.Fatalf("paired preview task_concurrency=%v (%v)", value, ok)
+	}
+	if env.manager.PendingCount() != 2 {
+		t.Fatalf("children not enqueued: pending=%d", env.manager.PendingCount())
+	}
+}
