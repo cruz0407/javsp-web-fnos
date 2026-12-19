@@ -297,3 +297,129 @@ func TestPrepareTasksPlanOnlyNewFilmWithPreviewGapCreatesNoPreviewChild(t *testi
 		t.Fatalf("plan_only wrote task configs: %v", entries)
 	}
 }
+
+// TestPrepareTasksSkipScrapedCopyAndRepairGetPairedPreviewChild is the 207
+// rework for the shared smart-scan / auto-scrape child builder: state=copy and
+// state=repair films with a missing preview.jpg get a paired preview child
+// running in parallel with the copy / artwork_repair child, linked through
+// parallel_preview_of with task_concurrency = concurrency+1.
+func TestPrepareTasksSkipScrapedCopyAndRepairGetPairedPreviewChild(t *testing.T) {
+	ctx := context.Background()
+	dataDir := filepath.Join(t.TempDir(), "state")
+	media, _ := OpenMediaIndex(dataDir)
+	defer media.Close()
+	store, _ := OpenTaskStore(dataDir)
+	defer store.Close()
+	media.Tasks = store
+	root := t.TempDir()
+	// copy: NFO without plot, poster + fanart present, preview.jpg missing.
+	copyVideo := makePrepareMovie(t, root, "CPY-001", `<movie><title>Copy</title><uniqueid type="num">CPY-001</uniqueid></movie>`, false)
+	writeMovieImage(t, filepath.Join(filepath.Dir(copyVideo), "poster.jpg"))
+	writeMovieImage(t, filepath.Join(filepath.Dir(copyVideo), "fanart.jpg"))
+	// repair: NFO with plot, trusted artwork, poster removed, preview.jpg missing.
+	repairVideo := makePrepareMovie(t, root, "REP-002", `<movie><title>Repair</title><plot>已有简介</plot><uniqueid type="num">REP-002</uniqueid></movie>`, false)
+	repairFanart := filepath.Join(filepath.Dir(repairVideo), "fanart.jpg")
+	repairPoster := filepath.Join(filepath.Dir(repairVideo), "poster.jpg")
+	writeMovieImage(t, repairFanart)
+	writeMovieImage(t, repairPoster)
+	makeOld(t, filepath.Join(filepath.Dir(copyVideo), "poster.jpg"), filepath.Join(filepath.Dir(copyVideo), "fanart.jpg"), repairFanart, repairPoster)
+	// Seed the media index record the way the production inspector learns it,
+	// then attach trusted artwork and remove the poster (state=repair).
+	if d := decideNew(media, nil, repairVideo); DecisionState(d) != "preview" {
+		t.Fatalf("repair seed state=%s reason=%s", DecisionState(d), DecisionReason(d))
+	}
+	row, _ := media.Lookup(ctx, repairVideo)
+	row["artwork"] = map[string]any{
+		"cover_urls": []any{"https://example.test/cover"}, "preview_pics": []any{},
+		"fanart_file": repairFanart, "poster_file": repairPoster,
+		"save_dir": filepath.Dir(repairVideo),
+	}
+	if err := media.Save(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(repairPoster); err != nil {
+		t.Fatal(err)
+	}
+	config := map[string]any{
+		"scanner":     map[string]any{"minimum_size": "10B"},
+		"copywriting": map[string]any{"fetch": true, "translate": false, "copy_crawlers": []any{"dmm"}},
+	}
+
+	// Dry-run (plan_only) stays read-only while naming the 预览 gap for both.
+	plan, err := PrepareTasks(ctx, PrepareOptions{
+		InputDirectory: root, PresetID: "default", SkipScraped: true, PlanOnly: true,
+		Config: config, Media: media, Tasks: store,
+	})
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	if len(plan.Prepared) != 0 {
+		t.Fatalf("plan_only must not prepare children: %+v", plan.Prepared)
+	}
+	states := map[string][]string{}
+	for _, decision := range plan.Decisions {
+		states[DecisionState(decision)] = ToStrings(decision["gaps"])
+	}
+	if gaps := states["copy"]; len(gaps) != 2 || gaps[0] != "简介" || gaps[1] != "预览" {
+		t.Fatalf("copy gaps=%v (states=%v)", gaps, states)
+	}
+	if gaps := states["repair"]; len(gaps) != 2 || gaps[0] != "海报" || gaps[1] != "预览" {
+		t.Fatalf("repair gaps=%v (states=%v)", gaps, states)
+	}
+
+	result, err := PrepareTasks(ctx, PrepareOptions{
+		InputDirectory: root, PresetID: "default", SkipScraped: true, BatchID: "batch-207",
+		Config: config, Media: media, Tasks: store,
+	})
+	if err != nil {
+		t.Fatalf("PrepareTasks: %v", err)
+	}
+	if len(result.Prepared) != 4 {
+		t.Fatalf("prepared=%d want 4 (copy+preview, repair+preview): %+v", len(result.Prepared), result.Prepared)
+	}
+	byType := map[string][]Task{}
+	for _, task := range result.Prepared {
+		byType[task.String("task_type")] = append(byType[task.String("task_type")], task)
+	}
+	if len(byType["copy"]) != 1 || len(byType["artwork_repair"]) != 1 || len(byType["preview"]) != 2 {
+		t.Fatalf("child types=%v", byType)
+	}
+	copyTask := byType["copy"][0]
+	repairTask := byType["artwork_repair"][0]
+	paired := map[string]Task{}
+	for _, task := range byType["preview"] {
+		paired[task.String("parallel_preview_of")] = task
+	}
+	for _, primary := range []Task{copyTask, repairTask} {
+		previewTask, ok := paired[primary.ID()]
+		if !ok {
+			t.Fatalf("%s has no paired preview child: %v", primary.String("task_type"), paired)
+		}
+		if previewTask.String("batch_id") != "batch-207" || primary.String("batch_id") != "batch-207" {
+			t.Fatalf("batch mismatch: primary=%q preview=%q", primary.String("batch_id"), previewTask.String("batch_id"))
+		}
+		if !primary.Bool("preview_gap") || !previewTask.Bool("preview_gap") {
+			t.Fatalf("preview_gap missing: primary=%v preview=%v", primary, previewTask)
+		}
+		want := "缺少 preview.jpg"
+		if !strings.HasPrefix(previewTask.Strings("input_files")[0], filepath.Dir(root)) ||
+			previewTask.String("incremental_reason") != want || previewTask.String("preview_reason") != want {
+			t.Fatalf("paired preview=%v", previewTask)
+		}
+		if logs := previewTask.Strings("log_tail"); len(logs) != 1 || logs[0] != "任务已排队：本地生成预览（不联网）："+want {
+			t.Fatalf("paired preview log=%v", logs)
+		}
+		if value, ok := previewTask.Int("task_concurrency"); !ok || value != 2 {
+			t.Fatalf("paired preview task_concurrency=%v (%v)", value, ok)
+		}
+		if value, ok := primary.Int("task_concurrency"); !ok || value != 1 {
+			t.Fatalf("primary %s task_concurrency=%v (%v)", primary.String("task_type"), value, ok)
+		}
+	}
+	if paired[copyTask.ID()].Strings("input_files")[0] != copyVideo {
+		t.Fatalf("copy paired preview video=%v want %s", paired[copyTask.ID()].Strings("input_files"), copyVideo)
+	}
+	if paired[repairTask.ID()].Strings("input_files")[0] != repairVideo {
+		t.Fatalf("repair paired preview video=%v want %s", paired[repairTask.ID()].Strings("input_files"), repairVideo)
+	}
+}

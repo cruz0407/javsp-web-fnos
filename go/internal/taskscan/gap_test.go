@@ -2,8 +2,10 @@ package taskscan
 
 import (
 	"context"
+	"image/color"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -498,6 +500,218 @@ func TestGapPlanParallelPreviewChildIsNotBlockedByBatchConcurrency(t *testing.T)
 	}
 	if preview.String("parallel_preview_of") != scrape.ID() || preview.String("batch_id") != scrape.String("batch_id") {
 		t.Fatalf("preview child not paired in the plan batch: %v scrape=%v", preview, scrape)
+	}
+	if env.manager.PendingCount() != 2 {
+		t.Fatalf("pending=%d", env.manager.PendingCount())
+	}
+}
+
+// TestGapPlanCopyStateGetsParallelPreviewChild is the 207 rework for the
+// owner's FC2-PPV-2526023 case: state=copy with a missing preview.jpg used to
+// create only the copy child, so a failed copy left the preview ungenerated.
+// Now the film gets a paired preview child that runs in parallel; the two gaps
+// (简介 + 预览) match the two created children, and a second plan while both
+// are active creates nothing.
+func TestGapPlanCopyStateGetsParallelPreviewChild(t *testing.T) {
+	env := newTestEnv(t)
+	env.enableCopywritingPreset()
+	movieDir, video := makeMovieDir(t, env.root, "movies", "ABC-123")
+	nfo := filepath.Join(movieDir, "movie.nfo")
+	if err := os.WriteFile(nfo, []byte(testDefaultNFO), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	poster := filepath.Join(movieDir, "poster.jpg")
+	fanart := filepath.Join(movieDir, "fanart.jpg")
+	writePNG(t, poster)
+	writePNG(t, fanart)
+	makeOld(t, nfo, poster, fanart)
+	ctx := context.Background()
+
+	rec := env.do(http.MethodPost, "/api/tasks/plan", map[string]any{"input_directory": movieDir})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("plan = %d %s", rec.Code, rec.Body.String())
+	}
+	firstID := decodeJSONMap(t, rec)["plan_id"].(string)
+	if err := env.manager.RunTask(ctx, env.takePending()); err != nil {
+		t.Fatalf("runGapPlan: %v", err)
+	}
+	record := env.record(firstID)
+	if record.String("status") != tasks.TaskSucceeded {
+		t.Fatalf("status=%s error=%s", record.String("status"), record.String("error"))
+	}
+	plan := tasks.MapValue(record["gap_plan"])
+	if plan["message"] != "本地缺口计划完成：检查 1 部，发现 2 项缺口；直接创建 2 个修复子任务，跳过完整片 0 部。" {
+		t.Fatalf("message=%q", plan["message"])
+	}
+	item := plan["items"].([]any)[0].(map[string]any)
+	if item["state"] != "copy" {
+		t.Fatalf("item=%v", item)
+	}
+	gaps := item["gaps"].([]any)
+	if len(gaps) != 2 || gaps[0] != "简介" || gaps[1] != "预览" {
+		t.Fatalf("gaps=%v", gaps)
+	}
+	actions := item["actions"].([]any)
+	if len(actions) != 2 || !strings.HasPrefix(actions[0].(string), "补抓简介（") || actions[1] != "本地生成预览（不联网）" {
+		t.Fatalf("actions=%v", actions)
+	}
+	batch := tasks.MapValue(record["gap_batch"])
+	if batch["gap_total"].(float64) != 2 || batch["created_tasks"].(float64) != 2 ||
+		batch["skipped_active"].(float64) != 0 || batch["message"] != plan["message"] {
+		t.Fatalf("gap_batch=%v", batch)
+	}
+	gapCounts := batch["gap_counts"].(map[string]any)
+	if gapCounts["简介"].(float64) != 1 || gapCounts["预览"].(float64) != 1 {
+		t.Fatalf("gap_counts=%v", gapCounts)
+	}
+
+	ids := env.taskIDs()
+	if len(ids) != 3 {
+		t.Fatalf("task ids=%v", ids)
+	}
+	var copyChild, previewChild tasks.Task
+	for _, id := range ids {
+		if id == firstID {
+			continue
+		}
+		child := env.record(id)
+		if child.String("task_type") == "preview" {
+			previewChild = child
+			continue
+		}
+		copyChild = child
+	}
+	if copyChild == nil || copyChild.String("task_type") != "copy" || copyChild.String("batch_id") != firstID {
+		t.Fatalf("copy child=%v", copyChild)
+	}
+	// The copy task keeps preview_gap as the fallback when the paired preview
+	// child fails, and its own batch slot stays at the preset concurrency.
+	if !copyChild.Bool("preview_gap") {
+		t.Fatalf("copy child must keep preview_gap: %v", copyChild)
+	}
+	if value, ok := copyChild.Int("task_concurrency"); !ok || value != 1 {
+		t.Fatalf("copy task_concurrency=%v (%v)", value, ok)
+	}
+	if previewChild == nil || previewChild.String("batch_id") != firstID ||
+		previewChild.String("parallel_preview_of") != copyChild.ID() ||
+		previewChild.String("input_directory") != video || !previewChild.Bool("preview_gap") {
+		t.Fatalf("preview child=%v copy=%v", previewChild, copyChild)
+	}
+	if value, ok := previewChild.Int("task_concurrency"); !ok || value != 2 {
+		t.Fatalf("paired preview task_concurrency=%v (%v)", value, ok)
+	}
+	if logs := previewChild.Strings("log_tail"); len(logs) != 1 || logs[0] != "任务已排队：本地生成预览（不联网）：缺少 preview.jpg" {
+		t.Fatalf("preview child log=%v", logs)
+	}
+	if env.manager.PendingCount() != 2 {
+		t.Fatalf("children not enqueued: pending=%d", env.manager.PendingCount())
+	}
+
+	// Idempotency: while the copy + preview pair is active, another plan for
+	// the same folder creates no child (skipped counts the film once).
+	secondRec := env.do(http.MethodPost, "/api/tasks/plan", map[string]any{"input_directory": movieDir})
+	secondID := decodeJSONMap(t, secondRec)["plan_id"].(string)
+	var secondTask tasks.Task
+	for i := 0; i < 4 && secondTask == nil; i++ {
+		taken := env.takePending()
+		if taken.ID() == secondID {
+			secondTask = taken
+		}
+	}
+	if secondTask == nil {
+		t.Fatal("second plan task was never pending")
+	}
+	if err := env.manager.RunTask(ctx, secondTask); err != nil {
+		t.Fatalf("second runGapPlan: %v", err)
+	}
+	second := env.record(secondID)
+	if second.String("status") != tasks.TaskSucceeded {
+		t.Fatalf("second plan status=%s error=%s", second.String("status"), second.String("error"))
+	}
+	secondPlan := tasks.MapValue(second["gap_plan"])
+	if secondPlan["created"].(float64) != 0 || secondPlan["skipped_active"].(float64) != 1 {
+		t.Fatalf("second plan counters=%v", secondPlan)
+	}
+	if got := env.taskIDs(); len(got) != 4 { // plan + copy + preview + second plan only
+		t.Fatalf("second plan created children: %v", got)
+	}
+}
+
+// TestGapPlanRepairStateGetsParallelPreviewChild covers state=repair with a
+// missing preview.jpg: the repair child and a paired preview child run in
+// parallel, so a failed artwork repair no longer blocks the local preview.
+func TestGapPlanRepairStateGetsParallelPreviewChild(t *testing.T) {
+	env := newTestEnv(t)
+	env.seedPresets()
+	movieDir, video := makeMovieDir(t, env.root, "movies", "ABC-123")
+	nfo := filepath.Join(movieDir, "movie.nfo")
+	if err := os.WriteFile(nfo, []byte(testPlotNFO), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fanart := filepath.Join(movieDir, "fanart.jpg")
+	poster := filepath.Join(movieDir, "poster.jpg")
+	writeTestJPEG(t, fanart, 640, 360, color.NRGBA{R: 90, G: 120, B: 160, A: 255})
+	makeOld(t, nfo, fanart)
+	seedArtworkRecord(t, env, seededMovie{folder: movieDir, video: video, nfo: nfo}, map[string]any{
+		"fanart_file": fanart, "poster_file": poster, "cover_urls": []any{}, "preview_pics": []any{},
+	})
+	ctx := context.Background()
+
+	rec := env.do(http.MethodPost, "/api/tasks/plan", map[string]any{"input_directory": movieDir})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("plan = %d %s", rec.Code, rec.Body.String())
+	}
+	planID := decodeJSONMap(t, rec)["plan_id"].(string)
+	if err := env.manager.RunTask(ctx, env.takePending()); err != nil {
+		t.Fatalf("runGapPlan: %v", err)
+	}
+	record := env.record(planID)
+	if record.String("status") != tasks.TaskSucceeded {
+		t.Fatalf("status=%s error=%s", record.String("status"), record.String("error"))
+	}
+	plan := tasks.MapValue(record["gap_plan"])
+	if plan["message"] != "本地缺口计划完成：检查 1 部，发现 2 项缺口；直接创建 2 个修复子任务，跳过完整片 0 部。" {
+		t.Fatalf("message=%q", plan["message"])
+	}
+	item := plan["items"].([]any)[0].(map[string]any)
+	if item["state"] != "repair" {
+		t.Fatalf("item=%v", item)
+	}
+	gaps := item["gaps"].([]any)
+	if len(gaps) != 2 || gaps[0] != "海报" || gaps[1] != "预览" {
+		t.Fatalf("gaps=%v", gaps)
+	}
+
+	ids := env.taskIDs()
+	if len(ids) != 3 {
+		t.Fatalf("task ids=%v", ids)
+	}
+	var repairChild, previewChild tasks.Task
+	for _, id := range ids {
+		if id == planID {
+			continue
+		}
+		child := env.record(id)
+		if child.String("task_type") == "preview" {
+			previewChild = child
+			continue
+		}
+		repairChild = child
+	}
+	if repairChild == nil || repairChild.String("task_type") != "artwork_repair" ||
+		repairChild.String("batch_id") != planID || !repairChild.Bool("preview_gap") || repairChild.Bool("copy_gap") {
+		t.Fatalf("repair child=%v", repairChild)
+	}
+	if value, ok := repairChild.Int("task_concurrency"); !ok || value != 1 {
+		t.Fatalf("repair task_concurrency=%v (%v)", value, ok)
+	}
+	if previewChild == nil || previewChild.String("batch_id") != planID ||
+		previewChild.String("parallel_preview_of") != repairChild.ID() ||
+		previewChild.String("input_directory") != video {
+		t.Fatalf("preview child=%v repair=%v", previewChild, repairChild)
+	}
+	if value, ok := previewChild.Int("task_concurrency"); !ok || value != 2 {
+		t.Fatalf("paired preview task_concurrency=%v (%v)", value, ok)
 	}
 	if env.manager.PendingCount() != 2 {
 		t.Fatalf("pending=%d", env.manager.PendingCount())

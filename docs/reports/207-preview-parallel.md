@@ -12,7 +12,7 @@
    `artwork.QueueScrapePreview(task)`：`preview_gap` 缺失时 `queuePreview(taskID, item, force=false)`，
    入队成功在 `log_tail` 追加 **「影片预览图已加入后台生成队列」**；失败/异常只记日志行，
    **不改 status/error/progress**（与 PY `tasks._queue_local_preview` 一致，OnFinish 在 Manager `persistTask` 之前调用，日志行随任务一起落库）。
-2. **并行解耦（业主诉求 a/b）**：对 `state=new && preview_missing=true` 的影片，**gap plan、智能扫描（`skip_scraped` 扫描）和自动刮削定时任务**在创建 scrape 子任务的同时
+2. **并行解耦（业主诉求 a/b）**：对 `state=new && preview_missing=true` 的影片（**返工 §7 起同样覆盖 `state=copy` / `state=repair`**），**gap plan、智能扫描（`skip_scraped` 扫描）和自动刮削定时任务**在创建 scrape/copy/artwork_repair 子任务的同时
    **再创建一个 `task_type=preview` 的子任务**，两者同一批同时入队，预览走现有 preview handler（本地 ffmpeg，不联网），
    **不再等刮削完成**。选这个方案而不是「scrape 入队时进程内起预览」的理由见 §2。
 3. **幂等去重**（三层，见 §3）：`preview_gap` 预检（已有 preview.jpg 永不排队/不建子任务）、
@@ -107,6 +107,7 @@
 | scrape 成功但找不到本地视频 | 仍 queue，后台生成失败（只在服务日志里） | `log_tail` 追加「预览图未生成：未找到本地视频文件」，不排队 | 与 Go 既有 `queueGapPreview` 文案/行为一致，任务日志可查 |
 | 排队失败/已在该影片生成中 | 仅失败时 `logging.exception`，不写 log_tail；已在跑时 `queue` 返回 False 且不记日志 | 追加「影片预览图已在生成中，未重复排队」/ recover 兜底「影片预览图排队失败，已保留刮削结果」 | 可观测；不改任务状态（与 PY 相同） |
 | `state=new && preview_missing` 的 gap plan / smart scan / 定时刮削 | 只建 scrape 子任务，gaps 不含「预览」 | 同时建 paired preview 子任务；`gaps` 含「预览」、`actions` 含「本地生成预览（不联网）」 | 业主诉求：预览不依赖刮削、并行；缺口计数与创建任务数自洽 |
+| `state=copy` / `state=repair` 且 `preview_missing`（**返工 §7 起**） | 只建 copy / artwork_repair 子任务，预览靠成功后 `_queue_gap_preview` | 同时建 paired preview 子任务（`parallel_preview_of` 指向 copy/repair 子任务） | 业主截图：copy 失败（Jav321 解析失败）导致预览永不生成；预览是本地抽帧，不应依赖文案/补图结果 |
 | 智能扫描「已创建 N 个处理任务」「discovered_files」「跳过 N 个已在队列中的影片」 | 1 部新片 = 1 个任务 / 1 个文件 / 1 部跳过 | 1 部新片（缺预览）= **2 个任务**（scrape+preview），`discovered_files` 仍 1，跳过仍按 1 部计 | 反映真实创建的任务数，同时不把文件数/影片数翻倍 |
 | 自动刮削定时运行记录 `count` / `message` | 1 部新片 = count 1 /「已创建 1 个任务」 | count 2 /「已创建 2 个任务」（scrape+preview，都带 `source=schedule`、`schedule_id`） | 同上；run 的 `counts.total/queued` 也按真实任务数 |
 | 预览生成并发键 | `_active[task_id]`（按任务 id）+ `_task_locks[task_id]` | 在 `previewActive[task_id]` 之外新增**按视频文件**的 single-flight（`previewFilms`） | paired preview 子任务与 scrape 自动排队是两个任务 id，必须跨 id 去重 |
@@ -144,3 +145,56 @@ GOOS=linux GOARCH=amd64 go build ./... && go vet ./... => LINUX_OK
 - **`-race` 未跑**：本机没有 gcc（`CGO_ENABLED=1 go test -race` 不可用）。涉并发的新代码只有 `previewFilms`（全部在既有 `previewMu` 下）与 `filterActiveChildren`（纯本地 map），请协调者在有 cgo 的环境/CI 补跑一次 `-race ./internal/artwork/ ./internal/taskscan/ ./internal/tasks/ ./internal/wire/`。
 - **`task_concurrency = 并发+1` 是批槽位语义的唯一“技巧”**：Manager 读的是**待取任务自身**的 `task_concurrency`，paired preview 因此最多让同批总并发 = preset+1（=1 个额外 preview 槽）；若以后 Manager 批槽位改成读 batch 级配置，需要同步调整此处。
 - **NAS 8092 复验未做**（由协调者执行）：无 NFO 新片跑 gap plan → 应看到 scrape+preview 两个子任务、preview 不等刮削即生成 preview.jpg、刮削成功后 task 日志出现预览行（「已加入后台生成队列」/「已存在，跳过生成」/「已在生成中，未重复排队」三者之一）。
+## 7. 返工（业主截图 FC2-PPV-2526023：state=copy 缺文案+缺预览，copy 失败 → 预览一直「尚未生成预览」）
+
+**根因**：第一轮只在 `state=new` 建 paired preview 子任务；`state=copy` / `state=repair` 仍只建 copy / artwork_repair 子任务，
+其预览依赖成功后 `queueGapPreview` 排队 → copy（Jav321 页面无法解析）或补图失败时预览永远不生成。
+
+**修复（同 207 精神：预览是本地 ffmpeg 抽帧，不依赖文案/补图结果）**：
+
+- `go/internal/taskscan/gap.go` `childTasksForDecision`：新增局部 `pairPreview(primary)`，`preview_missing=true` 时对
+  `new` / `copy` / `repair` 三种状态都追加 paired preview 子任务（`parallel_preview_of = primary.ID()`、
+  `task_concurrency = 并发+1`、同 `batch_id`、`preview_gap=true`、`preview_reason` 用影片的 preview_reason）；
+  `state=preview` 仍只建 preview 子任务；`copy`/`repair` 主任务保留 `preview_gap=true` 作为 paired 子任务失败时的兜底。
+- `go/internal/tasks/prepare.go` `PrepareTasks`（`SkipScraped` 分支，**同时服务 skip_scraped 智能扫描与 auto-scrape 定时任务**）：
+  `new` / `copy` / `repair` 三种状态的 `preview_missing=true` 都在主任务之后追加 `newParallelPreviewTask`；`PlanOnly` 早退不建任何子任务。
+- 无需改 `filterActiveChildren`：配对豁免按 `parallel_preview_of == 占位任务 id` 判定，对 copy/repair 同样生效（配对子任务与主任务同 `batch_id` 且可同时被 Manager 取走）。
+- 幂等沿用第一轮三层：paired 子任务先跑完 → copy/补图成功后 `queueGapPreview` 的 `TaskPreviewGap` 预检 → 只记「预览图已存在，跳过生成」；
+  反之主任务先成功排队（后台生成中）→ paired preview handler 进 `GenerateTaskPreview` 加入同一影片的 single-flight，等对方产出后 `Reused=true`；
+  copy/补图失败 → `queueGapPreview` 因 `status != succeeded` 直接返回，不排队、不删已有 preview。
+- gaps/计数：`state=copy` + 缺文案 + 缺预览 = `gaps ['简介','预览']`（2）→ `created_tasks 2`（copy + paired preview），
+  message「发现 2 项缺口；直接创建 2 个修复子任务」；`state=repair` + 缺海报 + 缺预览 = `gaps ['海报','预览']`（2）→ 2 个子任务；
+  `repair` 且 `copy_needed` 时仍把文案合并进 repair 子任务（多缺口聚合 1 个修复任务，原规则不变）。
+
+**与 PY 行为差异（新增）**：Python `_child_tasks_for_decision` 在 `copy`/`repair` 仍只建 1 个子任务（预览靠成功后 `_queue_gap_preview`）；
+Go 现在为 `copy`/`repair` + `preview_missing` 额外建 paired preview 子任务（gap plan、智能扫描、定时刮削三处一致）。
+副作用：`copy/repair` 的缺口数本就含「预览」（`SmartPlanFields`），第一轮以前是「2 缺口 1 子任务」，现在是「2 缺口 2 子任务」，文案与计数自洽。
+
+**返工新增 6 个 Go 测试**：
+
+- `taskscan/gap_test.go`（2）：`TestGapPlanCopyStateGetsParallelPreviewChild`（state=copy + 缺预览 → copy + paired preview，2 缺口=2 子任务，
+  paired 子任务 `parallel_preview_of`/`task_concurrency=2`/同批，二次 plan created=0 且 skipped_active=1 按影片计）；
+  `TestGapPlanRepairStateGetsParallelPreviewChild`（state=repair + 缺海报 + 缺预览 → artwork_repair + paired preview，gaps `[海报, 预览]`）。
+- `taskscan/taskhandlers_test.go`（1）：`TestGapPlanCopyFailureDoesNotBlockParallelPreview` —— FC2 形状：paired preview 子任务在 copy 仍 queued 时
+  生成 preview.jpg；copy 子任务用失败 sidecar（Jav321 `parse_error`）跑成 failed 且日志无预览行、preview 子任务仍 succeeded、preview.jpg 字节不变；
+  之后同片 copy 成功 → 末行「预览图已存在，跳过生成」且 preview.jpg 字节不变（不重复生成）。
+- `tasks/prepare_test.go`（1）：`TestPrepareTasksSkipScrapedCopyAndRepairGetPairedPreviewChild` —— 共享的 smart-scan/定时任务子任务构建：
+  copy 片与 repair 片都得到 paired preview 子任务（同 batch、`task_concurrency=2`、主任务=1、log/reason 文案），`PlanOnly` 只读且 decisions 的 gaps 含「预览」。
+- `taskscan/scan_test.go`（1）：`TestRunScanCopyStateCreatesParallelPreviewChild`（skip_scraped 扫描：created_tasks 2、discovered_files 1、
+  message「…；补简介 1」、gap_counts `{简介:1, 预览:1}`、copy+paired preview 同扫描 batch）。
+- `taskscan/schedules_test.go`（1）：`TestAutoScrapeScheduleCopyStateCreatesParallelPreview`（定时任务手动运行：count 2/「已创建 2 个任务」，
+  copy 与 paired preview 均带 `source=schedule`、`schedule_id`，paired preview 指向 copy id）。
+- `artwork/preview_scrape_queue_test.go`（顺手稳定化）：`TestAcquirePreviewFilmReleasedOnFailure` 改用 `probeFail` 让后台生成快速失败
+  （原 blackAll 需抽 27 帧 × 重试，全量并发跑时接近 5s 超时），waitFor 放宽到 30s。
+
+**验证（返工后）**：
+
+```
+go vet ./...                                    => 无输出
+go test ./... -count=1                          => all ok（无 FAIL；3m41s）
+go test ./internal/taskscan/ ./internal/tasks/ -count=1 -v => 159 PASS（含新增）
+GOOS=linux GOARCH=amd64 go build ./... && go vet ./... => LINUX_OK
+```
+
+**仍待协调者**：NAS 8092 复验 FC2 形状影片（state=copy/repair 缺预览）：gap plan 应见 copy/补图 + 「补预览」两个子任务，预览不等文案/补图即生成 preview.jpg；
+copy 失败时预览仍生成；copy 成功后日志为「预览图已存在，跳过生成」；`-race` 仍受本机无 gcc 限制未跑。

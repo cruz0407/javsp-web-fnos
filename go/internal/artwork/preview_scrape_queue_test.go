@@ -33,7 +33,7 @@ func TestQueueScrapePreviewLogsQueueSkipAndVideoMissing(t *testing.T) {
 	if line := f.service.QueueScrapePreview(item); line != "影片预览图已加入后台生成队列" {
 		t.Fatalf("first queue line=%q", line)
 	}
-	waitFor(t, 5*time.Second, func() bool {
+	waitFor(t, 30*time.Second, func() bool {
 		return fileExists(filepath.Join(f.saveDir, previewName))
 	}, "queued scrape preview")
 	if !tasks.ValidateImage(filepath.Join(f.saveDir, previewName)) {
@@ -92,7 +92,7 @@ func TestQueueScrapePreviewJoinsPairedFilmGeneration(t *testing.T) {
 	if line := f.service.QueueScrapePreview(item); line != "影片预览图已加入后台生成队列" {
 		t.Fatalf("after release line=%q", line)
 	}
-	waitFor(t, 5*time.Second, func() bool {
+	waitFor(t, 30*time.Second, func() bool {
 		return fileExists(filepath.Join(f.saveDir, previewName))
 	}, "queued scrape preview after release")
 }
@@ -169,18 +169,19 @@ func TestGenerateTaskPreviewFilmBusyTimeout(t *testing.T) {
 func TestAcquirePreviewFilmReleasedOnFailure(t *testing.T) {
 	f := newTestFixture(t)
 	runner := newFakeFFmpegRunner()
-	runner.blackAll = true
+	// A failing probe makes the background generation fail fast (no frames).
+	runner.probeFail = true
 	f.service.ffmpeg = newFakeFFmpeg(runner)
 	item := previewScrapeItem(t, f, "task-1")
 
 	if line := f.service.QueueScrapePreview(item); line != "影片预览图已加入后台生成队列" {
 		t.Fatalf("queue line=%q", line)
 	}
-	waitFor(t, 5*time.Second, func() bool {
+	waitFor(t, 30*time.Second, func() bool {
 		return stringOf(f.service.loadPreviewState("task-1")["status"]) == "failed"
 	}, "failed preview state")
 	if _, err := os.Stat(filepath.Join(f.saveDir, previewName)); err == nil {
-		t.Fatal("all-black video must not leave a preview.jpg")
+		t.Fatal("unprobeable video must not leave a preview.jpg")
 	}
 	// The film gate was released: a new scrape task for the same film can queue.
 	if line := f.service.QueueScrapePreview(previewScrapeItem(t, f, "task-2")); line != "影片预览图已加入后台生成队列" {

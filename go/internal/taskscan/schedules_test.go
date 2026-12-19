@@ -423,3 +423,66 @@ func TestDownloadAutoScrapeRunsEmpty(t *testing.T) {
 		t.Fatalf("malformed runs=%d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// TestAutoScrapeScheduleCopyStateCreatesParallelPreview covers the scheduled
+// auto-scrape path (shared tasks.PrepareTasks child build): a state=copy film
+// with a missing preview.jpg produces the copy task plus its paired preview
+// task, both tagged with the schedule source.
+func TestAutoScrapeScheduleCopyStateCreatesParallelPreview(t *testing.T) {
+	env := newTestEnv(t)
+	env.enableCopywritingPreset()
+	movieDir, _ := makeMovieDir(t, env.root, "movies", "ABC-123")
+	nfo := filepath.Join(movieDir, "movie.nfo")
+	if err := os.WriteFile(nfo, []byte(testDefaultNFO), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	poster := filepath.Join(movieDir, "poster.jpg")
+	fanart := filepath.Join(movieDir, "fanart.jpg")
+	writePNG(t, poster)
+	writePNG(t, fanart)
+	makeOld(t, nfo, poster, fanart)
+
+	rec := env.do(http.MethodPost, "/api/auto-scrape-schedules", map[string]any{
+		"cron": "0 2 * * *", "input_directory": movieDir,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create = %d %s", rec.Code, rec.Body.String())
+	}
+	id := decodeJSONMap(t, rec)["id"].(string)
+	rec = env.do(http.MethodPost, "/api/auto-scrape-schedules/"+id+"/run", nil)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("manual run = %d %s", rec.Code, rec.Body.String())
+	}
+	run := decodeJSONMap(t, rec)
+	if run["count"].(float64) != 2 || run["message"] != "已创建 2 个任务" {
+		t.Fatalf("run response=%v", run)
+	}
+	taskIDs := run["task_ids"].([]any)
+	if len(taskIDs) != 2 {
+		t.Fatalf("task_ids=%v", taskIDs)
+	}
+	var copyChild, previewChild tasks.Task
+	for _, rawID := range taskIDs {
+		child := env.record(rawID.(string))
+		if child.String("source") != "schedule" || child.String("schedule_id") != id {
+			t.Fatalf("scheduled child source/schedule=%q/%q", child.String("source"), child.String("schedule_id"))
+		}
+		if child.String("task_type") == "preview" {
+			previewChild = child
+			continue
+		}
+		copyChild = child
+	}
+	if copyChild == nil || copyChild.String("task_type") != "copy" {
+		t.Fatalf("copy child=%v", copyChild)
+	}
+	if previewChild == nil || previewChild.String("parallel_preview_of") != copyChild.ID() || !previewChild.Bool("preview_gap") {
+		t.Fatalf("paired preview child=%v (copy=%v)", previewChild, copyChild)
+	}
+	if value, ok := previewChild.Int("task_concurrency"); !ok || value != 2 {
+		t.Fatalf("paired preview task_concurrency=%v (%v)", value, ok)
+	}
+	if env.manager.PendingCount() != 2 {
+		t.Fatalf("children not enqueued: pending=%d", env.manager.PendingCount())
+	}
+}
