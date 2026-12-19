@@ -61,6 +61,7 @@ REAP_INTERVAL_SECONDS = 30.0
 DEFAULT_PORT = 8095
 DEFAULT_HOST = '127.0.0.1'
 PROBE_JOB_ID = '__bridge_probe__'
+PARENT_CHECK_SECONDS = 1.0
 
 
 def _bridge_port() -> int:
@@ -199,6 +200,52 @@ def _reaper(stop_event: threading.Event) -> None:
             close_scope('')
         except Exception as exc:  # noqa: BLE001 - a reaper must keep running
             print(f'go_browser_bridge: reaper 异常: {exc}', file=sys.stderr, flush=True)
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if pid == os.getpid():
+        return True
+    if os.name == 'nt':
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x1000, False, int(pid))
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return False
+            return code.value == 259
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _parent_watch(parent_pid: int, stop_event: threading.Event,
+                  stop_server) -> None:
+    """Exit when the launcher that spawned this bridge is gone.
+
+    The launcher owns the bridge lifetime; without this probe a hard-killed
+    launcher would leave a resident Python bridge (and an idle cost) behind.
+    ``JAVSP_PARENT_PID`` is only set by the on-demand launcher, so a manually
+    started bridge keeps its original behaviour.
+    """
+    while not stop_event.wait(PARENT_CHECK_SECONDS):
+        if os.getppid() != parent_pid or not _pid_alive(parent_pid):
+            print('go_browser_bridge: 父进程已退出，桥接退出', file=sys.stderr, flush=True)
+            stop_event.set()
+            threading.Thread(target=stop_server, daemon=True).start()
+            return
 
 
 def _coerce_timeout(value) -> float:
@@ -449,19 +496,71 @@ def _self_test() -> int:
         thread.join(timeout=5)
 
 
+def _parse_options(argv):
+    """Extract ``--port N`` / ``--parent-pid N``; return (port, parent, rest).
+
+    ``--port`` lets the on-demand launcher bind the bridge on a private
+    loopback port (the frozen 8095 port stays owned by the gateway); ``0``
+    asks the kernel for a free port. Absent options keep the original
+    environment-driven behaviour byte-for-byte.
+    """
+    port = None
+    parent = None
+    rest = []
+    index = 0
+    while index < len(argv):
+        item = argv[index]
+        if item == '--port' and index + 1 < len(argv):
+            raw = argv[index + 1]
+            try:
+                value = int(raw)
+            except (TypeError, ValueError):
+                raise ValueError(f'无效端口 {raw!r}') from None
+            if not 0 <= value <= 65535:
+                raise ValueError(f'无效端口 {raw!r}')
+            port = value
+            index += 2
+            continue
+        if item == '--parent-pid' and index + 1 < len(argv):
+            raw = argv[index + 1]
+            try:
+                parent = int(raw)
+            except (TypeError, ValueError):
+                raise ValueError(f'无效父进程号 {raw!r}') from None
+            index += 2
+            continue
+        rest.append(item)
+        index += 1
+    if parent is None:
+        raw = (os.environ.get('JAVSP_PARENT_PID') or '').strip()
+        if raw:
+            try:
+                parent = int(raw)
+            except ValueError:
+                parent = None
+    return port, parent, rest
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if '--self-test' in argv:
         return _self_test()
     if len(argv) >= 2 and argv[0] == '--probe':
         return _probe(argv[1])
+    try:
+        explicit_port, parent_pid, _rest = _parse_options(argv)
+    except ValueError as exc:
+        print(f'go_browser_bridge: {exc}', file=sys.stderr)
+        return 2
 
     host = (os.environ.get('JAVSP_BROWSER_BRIDGE_HOST') or DEFAULT_HOST).strip() or DEFAULT_HOST
     if host not in ('127.0.0.1', '::1', 'localhost'):
         print(f'go_browser_bridge: bridge 仅允许本机回环地址，拒绝 {host!r}', file=sys.stderr)
         return 2
-    port = _bridge_port()
-    server = make_server('127.0.0.1' if host == 'localhost' else host, port)
+    port = _bridge_port() if explicit_port is None else explicit_port
+    bind_host = '127.0.0.1' if host == 'localhost' else host
+    server = make_server(bind_host, port)
+    actual_port = _coerce_port(server.server_address[1])
     stop_event = threading.Event()
 
     def request_stop(signum, frame):  # noqa: ARG001 - signal handler signature
@@ -471,7 +570,11 @@ def main(argv=None) -> int:
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
     threading.Thread(target=_reaper, args=(stop_event,), daemon=True).start()
-    print(f'go_browser_bridge: listening on http://127.0.0.1:{port} '
+    if parent_pid and parent_pid > 0:
+        threading.Thread(target=_parent_watch,
+                         args=(parent_pid, stop_event, server.shutdown),
+                         daemon=True).start()
+    print(f'go_browser_bridge: listening on http://127.0.0.1:{actual_port} '
           f'(desktop={os.environ.get("DISPLAY", ":99")})', file=sys.stderr, flush=True)
     try:
         server.serve_forever(poll_interval=0.2)

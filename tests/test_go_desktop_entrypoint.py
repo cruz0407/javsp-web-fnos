@@ -149,16 +149,44 @@ if server is not None:
 FAKE_BRIDGE = """
 import json, os, signal, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-state, port = sys.argv[1], int(sys.argv[2])
+_argv = sys.argv[1:]
+if '--port' in _argv:
+    port = int(_argv[_argv.index('--port') + 1])
+    state = os.environ.get('STATE') or os.environ.get('FAKE_STATE')
+else:
+    state, port = _argv[0], int(_argv[1])
+with open(os.path.join(state, 'fake_bridge_spawns.log'), 'a') as handle:
+    handle.write(str(os.getpid()) + '\\n')
 class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        body = json.dumps({'status': 'ok', 'service': 'javsp-browser-bridge',
-                           'sessions': 0}).encode()
-        self.send_response(200)
+    def _json(self, status, payload):
+        body = json.dumps(payload).encode()
+        self.send_response(status)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+    def do_GET(self):
+        if self.path == '/health':
+            self._json(200, {'status': 'ok', 'service': 'javsp-browser-bridge',
+                             'sessions': 0})
+        elif self.path == '/internal/browser/sessions':
+            self._json(200, {'sessions': []})
+        elif self.path.startswith('/internal/browser/result/'):
+            self._json(200, {'state': 'pending'})
+        else:
+            self._json(404, {'detail': 'not found'})
+    def do_POST(self):
+        length = int(self.headers.get('Content-Length') or '0')
+        if length:
+            self.rfile.read(length)
+        if self.path == '/internal/browser/fetch':
+            with open(os.path.join(state, 'fake_bridge_fetches.log'), 'a') as handle:
+                handle.write('fetch\\n')
+            self._json(200, {'job_id': 'lazy-job'})
+        elif self.path == '/internal/browser/scopes/close':
+            self._json(200, {'ok': True})
+        else:
+            self._json(404, {'detail': 'not found'})
     def log_message(self, *args):
         pass
 server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
@@ -174,6 +202,16 @@ def _free_port() -> int:
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', 0))
         return probe.getsockname()[1]
+
+
+def _wait_until(predicate, timeout: float, interval: float = 0.05):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        value = predicate()
+        if value:
+            return value
+        time.sleep(interval)
+    return predicate()
 
 
 def _pid_alive(pid: int) -> bool:
@@ -216,6 +254,8 @@ class GoDesktopEntrypointTests(unittest.TestCase):
         (self.app_dir / 'javsp-go').write_text(
             '#!/bin/sh\nprintf "javsp-go %s\\n" "$*" >> "$STATE/go.log"\n'
             'printf "JAVSP_MANUAL_BROWSER_URL=%s\\n" "$JAVSP_MANUAL_BROWSER_URL" >> "$STATE/go.log"\n'
+            'printf "JAVSP_BRIDGE_LAZY=%s\\nJAVSP_BROWSER_BRIDGE_SCRIPT=%s\\nJAVSP_BROWSER_BRIDGE_PORT=%s\\n" '
+            '"$JAVSP_BRIDGE_LAZY" "$JAVSP_BROWSER_BRIDGE_SCRIPT" "$JAVSP_BROWSER_BRIDGE_PORT" >> "$STATE/go.env.log"\n'
             .replace('$STATE', str(self.state)))
         (fakebin / 'id').write_text('#!/bin/sh\necho 1000\n')
         (fakebin / 'update-ca-certificates').write_text('#!/bin/sh\nexit 0\n')
@@ -236,6 +276,11 @@ class GoDesktopEntrypointTests(unittest.TestCase):
             'JAVSP_XDESKTOP_CONTROL': str(self.control),
             'JAVSP_BROWSER_BRIDGE_PORT': str(self.port),
             'JAVSP_WEB_PORT': '8090',
+            'JAVSP_PYTHON': real_python,
+            # Existing P6 contract tests pin the resident layout
+            # (JAVSP_BRIDGE_LAZY=0 default); the Go-managed lazy entrypoint
+            # contract has its own test below.
+            'JAVSP_BRIDGE_LAZY': '0',
         }
         self.env.pop('JAVSP_MANUAL_BROWSER_URL', None)
         self._owned_control = None
@@ -442,6 +487,35 @@ class GoDesktopEntrypointTests(unittest.TestCase):
         go_log = (self.state / 'go.log').read_text().splitlines()
         self.assertEqual(len(go_log), 2, go_log)
         self.assertEqual(go_log[1], f'JAVSP_MANUAL_BROWSER_URL=http://127.0.0.1:{self.port}')
+
+    def test_lazy_bridge_is_managed_by_go_and_entrypoint_spawns_no_python_gateway(self):
+        # Go-managed opt-in mode: the entrypoint keeps the necessary desktop
+        # supervision, does NOT spawn the bridge or a Python gateway, skips the
+        # pre-Go 8095 readiness gate (Go binds 8095 in-process after exec), and
+        # hands JAVSP_BRIDGE_LAZY / bridge script / URL to javsp-go.
+        self.env.update({
+            'JAVSP_BRIDGE_LAZY': '1',
+            'JAVSP_BROWSER_BRIDGE_SCRIPT': str(self.state / 'fake_bridge.py'),
+        })
+        result, _, stderr = self.run_entrypoint()
+        self.assertEqual(result.returncode, 0, stderr)
+        self.assertEqual(len(self.supervisor_calls()), 1, self.calls())
+        self.assertEqual(self.spawn_log().count('Xvfb'), 1)
+        self.assertIn('managed on demand by javsp-go', stderr)
+        self.assertNotIn('browser bridge 127.0.0.1', stderr)
+        # Neither the bridge nor any Python gateway is started by the entrypoint.
+        python_calls = self.calls()
+        self.assertFalse(any('go_browser_bridge.py' in line for line in python_calls), python_calls)
+        self.assertFalse(any('gateway' in line for line in python_calls), python_calls)
+        self.assertFalse((self.state / 'fake_bridge_spawns.log').exists())
+        go_log = (self.state / 'go.log').read_text().splitlines()
+        self.assertEqual(len(go_log), 2, go_log)
+        self.assertIn('--deployment docker', go_log[0])
+        self.assertEqual(go_log[1], f'JAVSP_MANUAL_BROWSER_URL=http://127.0.0.1:{self.port}')
+        env_log = (self.state / 'go.env.log').read_text().splitlines()
+        self.assertIn('JAVSP_BRIDGE_LAZY=1', env_log)
+        self.assertIn(f'JAVSP_BROWSER_BRIDGE_SCRIPT={self.state / "fake_bridge.py"}', env_log)
+        self.assertIn(f'JAVSP_BROWSER_BRIDGE_PORT={self.port}', env_log)
 
 
 if __name__ == '__main__':

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -105,6 +106,12 @@ type App struct {
 	// default / go); browserManager is non-nil only on the go path.
 	BrowserEngine  string
 	browserManager *browser.Manager
+
+	// BridgeManager owns the on-demand Python bridge lifecycle when
+	// JAVSP_BRIDGE_LAZY=1 (python engine only; nil otherwise). It keeps the
+	// frozen loopback bridge contract on 127.0.0.1:JAVSP_BROWSER_BRIDGE_PORT
+	// in-process and spawns go_browser_bridge.py only for real sessions.
+	BridgeManager *sidecar.BridgeManager
 
 	// crawlerStore holds the disabled built-in crawler set (used by the task
 	// detail google_cover_candidates filter alongside the retired crawlers).
@@ -212,6 +219,22 @@ func New(opts Options) (*App, error) {
 		app.browserManager = mgr
 		app.browserBackend = mgr
 		app.closers = append(app.closers, mgr.Shutdown)
+	} else if sidecar.BridgeLazyEnabled() {
+		// Item 212 (Go-side): the Go service owns the bridge lifecycle on
+		// 127.0.0.1:JAVSP_BROWSER_BRIDGE_PORT and spawns go_browser_bridge.py
+		// on demand, so an idle stack has no Python gateway or bridge child.
+		// Binding failure only degrades to an external bridge on that port.
+		manager, managerErr := sidecar.NewBridgeManager(sidecar.BridgeManagerConfigFromEnv(opts.PythonPath))
+		if managerErr != nil {
+			log.Printf("javsp-go: 浏览器桥按需管理启动失败: %v（回退到该端口上已存在的桥）", managerErr)
+			if bridgeURL := strings.TrimSpace(os.Getenv("JAVSP_MANUAL_BROWSER_URL")); bridgeURL != "" {
+				app.browserBackend = &sidecar.HTTPBrowserBackend{BaseURL: bridgeURL}
+			}
+		} else {
+			app.BridgeManager = manager
+			app.closers = append(app.closers, manager.Close)
+			app.browserBackend = &sidecar.HTTPBrowserBackend{BaseURL: manager.BaseURL()}
+		}
 	} else if bridgeURL := strings.TrimSpace(os.Getenv("JAVSP_MANUAL_BROWSER_URL")); bridgeURL != "" {
 		app.browserBackend = &sidecar.HTTPBrowserBackend{BaseURL: bridgeURL}
 	}
