@@ -8,15 +8,21 @@ import (
 	"javsp-go/internal/tasks"
 )
 
-// RegisterHandlers installs the scan/gap task handlers on the A2 manager. It is
-// called by RegisterRoutes when Deps.Manager is set; a coordinator that built
-// the Manager separately can call it directly instead.
+// RegisterHandlers installs the scan/gap/copy/preview/artwork_repair task
+// handlers on the A2 manager. It is called by RegisterRoutes when
+// Deps.Manager is set; a coordinator that built the Manager separately can
+// call it directly instead.
 func (s *Service) RegisterHandlers(manager *tasks.Manager) {
 	if manager == nil {
 		return
 	}
 	manager.RegisterHandler("scan", s.runScan)
 	manager.RegisterHandler("gap", s.runGapPlan)
+	// Smart-plan children and retries (tasks._run_task): copy plots, local
+	// preview.jpg, and missing-artwork repair.
+	manager.RegisterHandler("copy", s.runCopyTask)
+	manager.RegisterHandler("preview", s.runPreviewTask)
+	manager.RegisterHandler("artwork_repair", s.runArtworkRepairTask)
 }
 
 // RegisterRoutes mounts the B1 routes on mux and registers the scan/gap task

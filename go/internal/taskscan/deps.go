@@ -29,6 +29,7 @@ import (
 	"sync"
 	"time"
 
+	"javsp-go/internal/artwork"
 	"javsp-go/internal/httpsrv"
 	"javsp-go/internal/tasks"
 )
@@ -42,8 +43,26 @@ type Deps struct {
 
 	Data    *tasks.DataStore  // nil -> tasks.NewDataStore(DataDir)
 	Tasks   *tasks.TaskStore  // required for scan/gap/retry/scrape-status/update ticks
-	Manager *tasks.Manager    // task queue (scan/gap handlers + enqueue)
+	Manager *tasks.Manager    // task queue (scan/gap/copy/preview/artwork_repair handlers + enqueue)
 	Media   *tasks.MediaIndex // optional media_index.db (lazily opened when nil)
+
+	// Artwork is the B3 artwork service the copy/preview/artwork_repair task
+	// handlers reuse (local preview generation, NFO copy writes, cover/still
+	// retry downloads, catalog copy). Nil -> New builds one on DataDir/Tasks so
+	// the handlers share the preview cache/locks of that instance; the
+	// coordinator passes wire's app.Artwork.
+	Artwork *artwork.Service
+	// PythonPath locates the interpreter for the copy task's movie_copy +
+	// copy_translate sidecar bridge (default: env JAVSP_PYTHON or "python").
+	PythonPath string
+	// ManualScopes mirrors browser_manager.register_scope/close_scope for the
+	// copy task's optional manual site verification. Optional; nil leaves the
+	// EnvBuilder-provided scope open until the token expires.
+	ManualScopes ManualScopeRegistry
+	// OnFinish mirrors ManagerConfig.OnFinish (tasks._notify_fnos_after_scrape)
+	// for handler-owned tasks; the manager only calls it on the Python worker
+	// path, so handlers invoke the coordinator's hook themselves.
+	OnFinish func(tasks.Task)
 
 	// Guard wraps a handler with the frozen route auth level (wire.App.guard:
 	// method+pattern lookup in httpsrv.Routes()). Nil registers open handlers,
@@ -98,6 +117,16 @@ type Service struct {
 	mediaOnce sync.Once
 	media     *tasks.MediaIndex
 
+	artwork   *artwork.Service
+	pythonBin string
+	// copySidecar runs the copy task's Python sidecar (tests replace it).
+	copySidecar copySidecarRunner
+
+	// artworkJobs mirrors artwork_repair.running_jobs (task ids whose repair
+	// handler is live in this process); merged into reservedIDs.
+	artworkMu   sync.Mutex
+	artworkJobs map[string]bool
+
 	autoScrape *tasks.AutoScrapeScheduler
 }
 
@@ -145,6 +174,7 @@ func New(deps Deps) *Service {
 	if strings.TrimSpace(d.GitHubAPIURL) == "" {
 		d.GitHubAPIURL = appUpdateAPI
 	}
+	pythonBin := defaultPythonBin(d)
 	s := &Service{
 		deps: d, data: d.Data, store: d.Tasks, manager: d.Manager,
 		now: d.Now, env: d.Env, client: d.HTTPClient, base: d.BaseRoot,
@@ -152,7 +182,10 @@ func New(deps Deps) *Service {
 		authURL: strings.TrimRight(d.DockerAuthURL, "/"),
 		regURL:  strings.TrimRight(d.DockerRegistryURL, "/"),
 		ghURL:   strings.TrimRight(d.GitHubAPIURL, "/"),
+		artwork: defaultArtworkService(d), pythonBin: pythonBin,
+		artworkJobs: map[string]bool{},
 	}
+	s.copySidecar = s.execCopySidecar
 	s.autoScrape = tasks.NewAutoScrapeScheduler(tasks.AutoScrapeDeps{
 		Store:                 s.data,
 		ActiveScheduleTaskIDs: s.activeScheduleTaskIDs,
@@ -160,6 +193,31 @@ func New(deps Deps) *Service {
 		Now:                   s.now,
 	})
 	return s
+}
+
+// defaultPythonBin mirrors the sidecar default interpreter selection.
+func defaultPythonBin(d Deps) string {
+	if value := strings.TrimSpace(d.PythonPath); value != "" {
+		return value
+	}
+	if value := strings.TrimSpace(d.Env("JAVSP_PYTHON")); value != "" {
+		return value
+	}
+	return "python"
+}
+
+// defaultArtworkService reuses the coordinator's artwork service (shared
+// preview cache/locks and tasks.db catalog writer); without one a DataDir-only
+// instance keeps the handlers working in package tests.
+func defaultArtworkService(d Deps) *artwork.Service {
+	if d.Artwork != nil {
+		return d.Artwork
+	}
+	artworkDeps := artwork.Deps{DataDir: d.DataDir}
+	if d.Tasks != nil {
+		artworkDeps.Tasks = d.Tasks
+	}
+	return artwork.New(artworkDeps)
 }
 
 // Close releases the lazily opened media index (if any).
