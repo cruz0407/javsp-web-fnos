@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { AlertTriangle, BadgeCheck, Film, ImageOff, Layers, LoaderCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { errorMessage, httpLink, taskUrl } from './api';
+import { errorMessage, httpLink } from './api';
+import { artwork, backdrop, posterCoverSizes, posterCoverSrcSet } from './artwork';
 import { catalogArtwork } from './catalog-artwork';
 import { bridgeStatusPath } from './features/fnos/api';
 import type { BridgeStatus } from './features/fnos/model';
@@ -18,28 +19,7 @@ export const filmRoute = (id: string) => `/film/${encodeURIComponent(id)}`;
 export const taskRoute = (id: string) => `/task/${encodeURIComponent(id)}`;
 const taskStates: Record<string, string> = { queued: '排队中', running: '处理中', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
 export const stateLabel = (status: string) => taskStates[status] || '未记录';
-export const artworkId = (task: Pick<Task, 'id' | 'task_type' | 'linked_film_id'>) =>
-  // Plot-only copy tasks have no artwork of their own; the stable association ID
-  // serves the film record's existing poster/stills instead.
-  task.task_type === 'copy' && task.linked_film_id ? task.linked_film_id : task.id;
-export const artwork = (task: Task, kind: 'cover' | 'fanart', index = 0, thumbnail = false, width?: number, scope?: 'task') => {
-  const params = new URLSearchParams({ v: task.updated_at || task.finished_at || '' });
-  if (thumbnail) params.set('thumbnail', 'true');
-  if (width) params.set('width', String(width));
-  if (scope) params.set('scope', scope);
-  return `${taskUrl(artworkId(task))}/${kind}/${index}?${params}`;
-};
-
-/** Wide fanart/backdrop; library cards crop it into their portrait frame. */
-export const backdrop = (task: Task, width = 480) => {
-  const params = new URLSearchParams({ v: task.updated_at || task.finished_at || '' });
-  params.set('width', String(width));
-  return `${taskUrl(artworkId(task))}/backdrop?${params}`;
-};
-
-/** Source-set for the server's bounded derivative widths; never upscales the source. */
-export const artworkSrcSet = (task: Task, kind: 'cover' | 'fanart', index: number, widths: readonly number[]) =>
-  widths.map(width => `${artwork(task, kind, index, false, width)} ${width}w`).join(', ');
+export { artwork, artworkId, artworkSrcSet, backdrop } from './artwork';
 
 export function Header({ title, description, children }: { title: string; description?: string; children?: ReactNode }) {
   return <header className="page-heading"><div><h1>{title}</h1>{description && <p>{description}</p>}</div>{children}</header>;
@@ -104,7 +84,8 @@ export function PosterCard({ task }: { task: Task }) {
   // Try the poster first even when the stored count is stale, then the wide
   // backdrop, then the stable placeholder. A failed image never leaves a blank card.
   return <article className="poster-card"><Link to={filmRoute(task.id)} state={{ film: task }} aria-label={`${name}${meta.dvdid ? ` · ${meta.dvdid}` : ''}${collection ? ` · ${collection}` : ''}`}>
-    <PosterContent src={artwork(task, 'cover', 0, true)} fallbackSrc={backdrop(task)} code={meta.dvdid} name={name} summary={summary} label={collection} />
+    <PosterContent src={artwork(task, 'cover', 0, true)} srcSet={posterCoverSrcSet(task)} sizes={posterCoverSizes}
+      fallbackSrc={backdrop(task)} code={meta.dvdid} name={name} summary={summary} label={collection} />
   </Link></article>;
 }
 

@@ -100,9 +100,23 @@ func CacheKey(path string, width int, resolved, version string) string {
 // Returns (width, height, ok); ok=false means no derivative (raw passthrough).
 // An unsupported explicit width returns ok=false, err != nil.
 func DerivativeBox(thumbnail bool, width int) (int, int, error) {
+	return derivativeBox(thumbnail, width, false)
+}
+
+// PortraitDerivativeBox mirrors _derivative_box(..., portrait=True): a poster
+// cover requested with an explicit width keeps that width as the output width
+// by allowing a taller box (height = 1.5x width) instead of a square bound.
+func PortraitDerivativeBox(thumbnail bool, width int) (int, int, error) {
+	return derivativeBox(thumbnail, width, true)
+}
+
+func derivativeBox(thumbnail bool, width int, portrait bool) (int, int, error) {
 	if width != 0 {
 		if !DerivativeWidths[width] {
 			return 0, 0, fmt.Errorf("unsupported derivative width")
+		}
+		if portrait {
+			return width, width * 3 / 2, nil
 		}
 		return width, width, nil
 	}

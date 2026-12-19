@@ -868,6 +868,21 @@ class TaskStoreTests(unittest.TestCase):
         self.assertNotIn('immutable', client.get('/assets/javsp-logo.png?v=wrong').headers['cache-control'])
         self.assertIn('/assets/next/app.css', client.get('/login').text)
 
+    def test_cover_width_derivative_keeps_requested_width(self):
+        client = self.client()
+        from PIL import Image
+        import io
+        path = self.folder / 'poster.jpg'
+        Image.new('RGB', (800, 1200), 'red').save(path)
+        storage.upsert_task(self.item(image_output={'poster_file': str(path), 'fanart_file': str(path), 'save_dir': str(self.folder)}))
+        wide = client.get('/api/tasks/one/cover/0?width=480')
+        self.assertEqual(wide.status_code, 200)
+        with Image.open(io.BytesIO(wide.content)) as image:
+            self.assertEqual((image.width, image.height), (480, 720))
+        bad = client.get('/api/tasks/one/cover/0?width=333')
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(bad.json()['detail'], '图片尺寸无效')
+
     def test_pending_dispatch_respects_batch_and_uses_fixed_workers(self):
         records = [self.item('a', status='queued', batch_id='batch1', task_concurrency=1),
                    self.item('b', status='queued', batch_id='batch1', task_concurrency=1),

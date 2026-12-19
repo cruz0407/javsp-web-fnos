@@ -66,6 +66,17 @@ func TestDerivativeBox(t *testing.T) {
 	if _, _, err := DerivativeBox(false, 333); err == nil {
 		t.Error("unsupported width must be rejected")
 	}
+	pw, ph, err := PortraitDerivativeBox(false, 480)
+	if err != nil || pw != 480 || ph != 720 {
+		t.Errorf("portrait width box = (%d,%d,%v), want (480,720,nil)", pw, ph, err)
+	}
+	pw, ph, err = PortraitDerivativeBox(true, 0)
+	if err != nil || pw != 360 || ph != 540 {
+		t.Errorf("portrait cover box = (%d,%d,%v), want (360,540,nil)", pw, ph, err)
+	}
+	if _, _, err := PortraitDerivativeBox(false, 333); err == nil {
+		t.Error("portrait unsupported width must be rejected")
+	}
 }
 
 func TestDerivativeSpec(t *testing.T) {
