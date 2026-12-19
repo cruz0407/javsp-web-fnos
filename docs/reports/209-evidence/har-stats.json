@@ -3,7 +3,7 @@
  "entries": 426,
  "span_s": 84.51,
  "hosts": {
-  "192.168.5.250": 408,
+  "<lan-host>": 408,
   "c0.jdbstatic.com": 18
  },
  "resource_types": {

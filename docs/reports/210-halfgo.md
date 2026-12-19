@@ -8,7 +8,7 @@
 `frontend/src/{ui.tsx,features/film/{stills.ts,FilmStills.tsx,FilmDetail.tsx}}`、`frontend/tests/film-stills.test.ts`、
 `scripts/bench_cold_detail.py`（新，测量脚本）、本报告。
 
-**本地限制（先记）**：`go` 不在 PATH，实测用 `C:/Users/CRUZ/go-sdk/go/bin/go.exe`（go1.22.12 windows/amd64）；
+**本地限制（先记）**：`go` 不在 PATH，实测用 `<go-sdk>/go/bin/go.exe`（go1.22.12 windows/amd64）；
 `frontend/node_modules` 缺失 → 无法 `npm run typecheck` / `vite build`（JSX 类型报错全部来自缺 react 类型，与本次改动无关），
 前端只跑了 `node --experimental-strip-types --test`；主机在测量期间长期 100% 负载（其它组/桌面进程），
 **墙钟 p50/p95 不可用于 A/B，本报告改用「服务端 CPU 时间/页 + 解码次数 + HAR 事实」作为判据**（详见 §3.3）；本机无 gcc → `-race` 未跑。
@@ -43,7 +43,7 @@
 
 ---
 
-## 1. 卡顿 HAR（只读 `C:/Users/CRUZ/Downloads/卡顿.har`，只输出脱敏统计）
+## 1. 卡顿 HAR（只读 `<本地 HAR>`，只输出脱敏统计）
 
 426 条请求 / 84.5 s / 21 部影片（同一浏览器会话，库页 + 连续打开影片详情）。统计脚本见 §7。
 
@@ -246,7 +246,7 @@ playback + 6 切片，6 槽连接池）期间的 CPU 时间；对主机负载不
 
 ## 4. 测试与验证
 
-**Go（`C:/Users/CRUZ/go-sdk/go/bin/go.exe`，go1.22.12 windows/amd64）**
+**Go（`<go-sdk>/go/bin/go.exe`，go1.22.12 windows/amd64）**
 - `go vet ./...` → 干净。
 - `go test ./... -count=1` → 全绿，其中两条偶发超时单独复跑通过：
   `TestPreviewGenerateQueueAndServe`（artwork，负载下 13.9 s 超时 → 单独 2.6 s 通过）、
@@ -305,7 +305,7 @@ playback + 6 切片，6 槽连接池）期间的 CPU 时间；对主机负载不
 
 ```bash
 # 构建
-cd go && C:/Users/CRUZ/go-sdk/go/bin/go.exe build -o /tmp/javsp-go.exe .
+cd go && <go-sdk>/go/bin/go.exe build -o /tmp/javsp-go.exe .
 # 冷详情基准（--diverge N 复刻 HAR 的版本翻转；--sched all|priority 是组 B 的调度 A/B）
 python scripts/bench_cold_detail.py --films 5 --rounds 4 --stills 17 \
   --width 1920 --height 1080 --diverge 3 --gomaxprocs 4 --sched all \
@@ -345,7 +345,7 @@ HAR 统计口径（只读、脱敏；不落盘原始 URL/响应体/标题）：�
 
 ### 9.1 前端 typecheck / build（此前因缺依赖未验 → 已补齐）
 
-从同仓库另一工作区 `C:/Users/CRUZ/javsp-web-fnos/frontend/node_modules`（`package.json` / `package-lock.json` 与本分支逐字节相同）
+从同仓库另一工作区 `<workspace>/frontend/node_modules`（`package.json` / `package-lock.json` 与本分支逐字节相同）
 复制到 `frontend/node_modules`（146 MB，`.gitignore` 已忽略，不进提交），然后：
 
 | 命令 | 结果 |

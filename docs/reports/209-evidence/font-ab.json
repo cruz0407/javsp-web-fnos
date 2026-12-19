@@ -2,7 +2,7 @@
  "meta": {
   "generated_utc": "2026-12-19T16:50:37Z",
   "platform": "nt / python 3.12.10",
-  "variants": "baseline=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\halfgo209-tools\\javsp-go-209-baseline.exe,release=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\halfgo209-tools\\javsp-go-209-release.exe",
+  "variants": "baseline=<TEMP>\\halfgo209-tools\\javsp-go-209-baseline.exe,release=<TEMP>\\halfgo209-tools\\javsp-go-209-release.exe",
   "font_idle": 15,
   "idle_points": [
    10,
@@ -19,7 +19,7 @@
  "variants": {
   "baseline": {
    "label": "baseline",
-   "binary": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\halfgo209-tools\\javsp-go-209-baseline.exe",
+   "binary": "<TEMP>\\halfgo209-tools\\javsp-go-209-baseline.exe",
    "binary_sha256": "2d48fddf024da4818050d9048e951cfa0c354319dc12f09cfb814fef7a1c539a",
    "font_idle_env": 15,
    "health_ms": 527.9,
@@ -806,7 +806,7 @@
   },
   "release": {
    "label": "release",
-   "binary": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\halfgo209-tools\\javsp-go-209-release.exe",
+   "binary": "<TEMP>\\halfgo209-tools\\javsp-go-209-release.exe",
    "binary_sha256": "c41a89a783c476310df40c82d3be11cc90ceef75e47f077a0d168cc79631b54c",
    "font_idle_env": 15,
    "health_ms": 505.5,

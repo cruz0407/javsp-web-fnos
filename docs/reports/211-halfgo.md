@@ -9,7 +9,7 @@
 - **实施状态（本分支后续提交）**：D1（普通任务启动恢复）、D2（飞牛中断批次自动续跑）、D3（历史/last_run 持久化恢复）、D4（手动/定时/续跑统一互斥）已实施并通过真实强杀/二次重启/受控锁/旧库兼容回归；D5（G6–G11 降级）、D6（预览释放顺序）、D7（浏览器桥 scope）不在本次修复范围，保留原审计结论。实现细节、验收结果与证据见 §10 与 `docs/reports/211-fix-evidence.txt`。
 - 环境与限制：
   - Windows 10.0.26300 / Python 3.12.10 / Node 24.16.0；无系统 `go`、无 Docker、无 WSL、无 NAS、无真实 Chromium/X11 桌面、无可用外网爬虫侧。
-  - Go 使用模块缓存内的工具链 `C:/Users/CRUZ/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.windows-amd64`（`GOTOOLCHAIN=local GOPROXY=off`），可离线构建与跑单测。
+  - Go 使用模块缓存内的工具链 `<GOMODCACHE>/golang.org/toolchain@v0.0.1-go1.26.12.windows-amd64`（`GOTOOLCHAIN=local GOPROXY=off`），可离线构建与跑单测。
   - py-final 以 `git archive origin/py-final` 解包到临时目录运行，不切换/改动任何分支。
   - 所有验证均在临时目录克隆数据（独立 `go`/`py` data 副本 + 媒体树），外网统一经黑洞代理 `127.0.0.1:9` 快速失败。
   - 未验证项已在 §5 单列；无法在本机验收的项目保持"未验证"，不当作通过。
@@ -159,7 +159,7 @@ G 码沿用 `docs/reports/189-full-route-audit.md`。当前基线逐项复核：
 运行命令（首次会自动解包 `origin/py-final` 并构建 Go 二进制约 30s）：
 
 ```sh
-export JAVSP_211_HAR="C:/Users/CRUZ/Downloads/卡顿.har"   # 可选，仅脱敏统计断言
+export JAVSP_211_HAR="<本地 HAR>"   # 可选，仅脱敏统计断言
 python -m pytest -q tests/test_211_halfgo_stability.py
 ```
 
@@ -186,7 +186,7 @@ python -m pytest -q tests/test_211_halfgo_stability.py
 ### 4.2 既有 Go 单测
 
 ```sh
-export GOROOT="C:/Users/CRUZ/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.windows-amd64"
+export GOROOT="<GOMODCACHE>/golang.org/toolchain@v0.0.1-go1.26.12.windows-amd64"
 export GOTOOLCHAIN=local GOPROXY=off GOFLAGS=-mod=mod
 cd go && "$GOROOT/bin/go.exe" test ./... -count=1
 ```
@@ -276,7 +276,7 @@ PATH="$GOROOT/bin:$PATH" python scripts/shadow_compare.py \
 - 新增测试：`tests/test_211_halfgo_stability.py`（隔离、可跳过、失败红测为预期）
 - 报告：`docs/reports/211-halfgo.md`
 - 关键命令：
-  - Go 工具链（模块缓存）：`export GOROOT="C:/Users/CRUZ/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.windows-amd64" GOTOOLCHAIN=local GOPROXY=off GOFLAGS=-mod=mod; PATH="$GOROOT/bin:$PATH"`
+  - Go 工具链（模块缓存）：`export GOROOT="<GOMODCACHE>/golang.org/toolchain@v0.0.1-go1.26.12.windows-amd64" GOTOOLCHAIN=local GOPROXY=off GOFLAGS=-mod=mod; PATH="$GOROOT/bin:$PATH"`
   - 隔离差分：`python -m pytest -q tests/test_211_halfgo_stability.py`
   - Go 全量：`cd go && "$GOROOT/bin/go.exe" test ./... -count=1`
   - Python 选定套件：见 §4.3

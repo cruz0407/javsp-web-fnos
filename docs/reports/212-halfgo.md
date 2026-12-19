@@ -97,7 +97,7 @@
 
 ## 3. 复测与结果（本机 Windows 11 / Python 3.12.10 / Go 1.22.12）
 
-### 3.1 Go（`/c/Users/CRUZ/go-toolchain/go/bin/go` = go1.22.12，与 `go.mod`/CI 一致；`CGO_ENABLED=0`）
+### 3.1 Go（`<go-toolchain>/go/bin/go` = go1.22.12，与 `go.mod`/CI 一致；`CGO_ENABLED=0`）
 
 | 命令 | 结果 |
 | --- | --- |
@@ -164,7 +164,7 @@ fake 桥：冷启动延迟 0.8 s、会话 0.2 s 后完成；判据 = `GET /inter
 5. 三候选对照脚本（Linux 读取 `/proc/<pid>/smaps_rollup` 的 Pss + VmRSS，含 fake 与真实桥首次真正可用，断言 PSS 字段存在）；
 6. 可选 Docker（`SKIP_DOCKER=1` 跳过）：本地 tag 构建；容器内脚本检查；默认模式冒烟（Go `/health`、bridge probe、X99）；`-e JAVSP_BRIDGE_LAZY=1` 容器检查：8095 `/health` 由 Go 应答（`lazy:true, state:stopped, sessions:0`）、`/proc` 无 `go_browser_bridge.py`/`go_sidecar_gateway.py`、X99 仍在（桌面监督保留）；随后用 `ftp://invalid/` 冷 fetch 触发按需 spawn，确认 `/proc` 出现 `go_browser_bridge.py` 且 result 到终态，再清理容器。
 
-本机干跑：`PATH=<python3 shim>:/c/Users/CRUZ/go-toolchain/go/bin:$PATH ALLOW_NON_LINUX=1 SKIP_DOCKER=1 sh scripts/verify_sidecar_linux.sh` → **退出 0**（PSS 缺失在 Windows 只 WARN）。**正式 Linux 运行未执行**。
+本机干跑：`PATH=<python3 shim>:<go-toolchain>/go/bin:$PATH ALLOW_NON_LINUX=1 SKIP_DOCKER=1 sh scripts/verify_sidecar_linux.sh` → **退出 0**（PSS 缺失在 Windows 只 WARN）。**正式 Linux 运行未执行**。
 
 阻塞：
 - 本机无 Linux/WSL（`wsl` 仅有未安装桩）、无 Docker（`which docker` 空）；

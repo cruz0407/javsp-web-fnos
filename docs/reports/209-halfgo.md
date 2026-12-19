@@ -440,7 +440,7 @@ go tool pprof -top -inuse_space -diff_base=<work>/pprof/go-mixed-r1-baseline.ppr
 | `TestComposeCollageBytesStableAcrossFontRelease` | 释放→重载前后同一输入生成的 collage **JPEG 字节完全相同**（像素/文本一致性） |
 
 - `go test ./internal/imaging/ -run 'TestCompose|TestPreviewFont' -count=1`：全部 PASS。
-- **race（可用环境）**：本机 `C:/Users/CRUZ/.cache/w64/w64devkit/bin/gcc.exe`（GCC 16.2.0）作 `CC`、`CGO_ENABLED=1`，执行 `go test -race ./internal/imaging/ -run 'TestCompose|TestPreviewFont' -count=1`：**PASS**（17.386s；`TestComposeConcurrentFacesAreIsolated` 11.08s、`TestComposeCollageBytesStableAcrossFontRelease` 2.29s），无 data race 报告。
+- **race（可用环境）**：本机 `<w64devkit>/bin/gcc.exe`（GCC 16.2.0）作 `CC`、`CGO_ENABLED=1`，执行 `go test -race ./internal/imaging/ -run 'TestCompose|TestPreviewFont' -count=1`：**PASS**（17.386s；`TestComposeConcurrentFacesAreIsolated` 11.08s、`TestComposeCollageBytesStableAcrossFontRelease` 2.29s），无 data race 报告。
 - 冷重开字体代价（进程内实测，6 次迭代）：冷 `acquirePreviewFont()`（读 ~19MB 字体 + 解析）= **4.3–10.8 ms**（中位 ~6.6 ms）；`Compose` 冷−热差 1.2–22.5 ms（中位 ~8 ms）；对照预览生成整体 0.65–0.9 s。
 
 ### 14.3 A/B 实验（`scripts/bench_preview_font.py`，证据 `209-evidence/font-ab.md|json`）

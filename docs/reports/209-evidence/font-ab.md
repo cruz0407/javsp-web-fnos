@@ -1,7 +1,7 @@
 # 209 后续：预览字体短空闲释放 A/B 实验
 
 - 生成（UTC）：`2026-12-19T16:50:37Z` · 平台 `nt / python 3.12.10`
-- 变体：`baseline=C:\Users\CRUZ\AppData\Local\Temp\halfgo209-tools\javsp-go-209-baseline.exe,release=C:\Users\CRUZ\AppData\Local\Temp\halfgo209-tools\javsp-go-209-release.exe`；字体空闲 TTL env=`15` s；空闲检查点 `[10, 30, 60, 120, 300]` s
+- 变体：`baseline=<TEMP>\halfgo209-tools\javsp-go-209-baseline.exe,release=<TEMP>\halfgo209-tools\javsp-go-209-release.exe`；字体空闲 TTL env=`15` s；空闲检查点 `[10, 30, 60, 120, 300]` s
 - 夹具：24 部影片（10 部带真实 6s mp4 作为预览目标）
 
 ## 1. 分阶段对照（同一夹具/请求序列，各自全新进程与 data 副本）

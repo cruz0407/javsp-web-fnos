@@ -15,7 +15,7 @@ func TestLoopbackDiagAddr(t *testing.T) {
 			t.Fatalf("loopbackDiagAddr(%q) = %v, want nil", good, err)
 		}
 	}
-	for _, bad := range []string{"0.0.0.0:9000", ":9000", "192.168.1.10:9000", "127.0.0.1", "not-an-addr"} {
+	for _, bad := range []string{"0.0.0.0:9000", ":9000", "203.0.113.10:9000", "127.0.0.1", "not-an-addr"} {
 		if err := loopbackDiagAddr(bad); err == nil {
 			t.Fatalf("loopbackDiagAddr(%q) = nil, want error", bad)
 		}
