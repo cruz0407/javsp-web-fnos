@@ -1,282 +1,201 @@
-# 212 · 半 Go 常驻进程生命周期（桥接按需网关：显式开关、默认关闭）
+# 212 · 半 Go 常驻进程生命周期（Go 服务内置按需桥接；a8a5a142 保留作对照）
 
 - 基线：`origin/main` = `6d84604dce9b45226d434b1a9f84daaf1e5c90b7`（对照 `py-final`）。
-- 分支：`cruz0407/halfgo-212`。未合并主线、未推送、未发布镜像、未碰 NAS、未改 go-full、未动 8090 Python 入口 `docker-entrypoint.sh`、未改 `go/` 与 `.github/workflows`。
-- 交付提交：`94eaf5a9`（第一轮：按需网关）→ 本报告对应第二轮提交（默认关闭开关、Go 超时预算修复、E2E/恢复测试、Dockerfile/HEALTHCHECK 路径核对、Go 工具链验证、Linux 验证脚本）。
-- 改动面：
-  - `scripts/go_sidecar_gateway.py`（新增；按需 sidecar 网关：桥接默认懒启动 + 冷启动异步 job 交接；`JAVSP_DESKTOP_LAZY=1` 时接管桌面控制 socket）；
-  - `docker-entrypoint-go.sh`（`JAVSP_BRIDGE_LAZY` 默认 **0**：默认保持原常驻桥 + P6 桌面 respawn 包装；`=1` 才启用网关；`JAVSP_DESKTOP_LAZY` 默认 0）；
-  - `scripts/go_browser_bridge.py`（`--port`/`--parent-pid`、输出实际端口、父进程消失自退）；
-  - `javsp_web/browser_manager.py`（`run_supervisor` 可选 `JAVSP_PARENT_PID` 监视）；
-  - `scripts/bench_sidecar_lifecycle.py`（Linux PSS / Windows RSS / 首用预算测量，含原桥 vs 候选延迟对照）；
-  - `scripts/verify_sidecar_linux.sh`（新增：Linux PSS/AF_UNIX/入口/镜像冒烟的隔离可执行验证）；
-  - `tests/test_sidecar_gateway.py`（19 用例）、`tests/test_sidecar_entrypoint_e2e.py`（新增：真实入口 + 硬杀网关恢复 E2E）、`tests/test_go_desktop_entrypoint.py`（原 4 个 P6 用例 + 1 个延迟网关用例 + 网关 respawn 循环清理）。
+- 分支：`cruz0407/halfgo-212`。未合并主线、未推送、未发布镜像、未碰 NAS/线上、未改 `go-full`、未动 8090 Python 入口 `docker-entrypoint.sh`、未改 `.github/workflows`。
+- 提交：
+  - `94eaf5a9` / `a8a5a142`：**Python 网关候选**（a8a5a142 保留在分支历史中作对照；其脚本与测试已从当前树移除，可经 `git show a8a5a142:...` 复现/测量）。
+  - **`55505b8a`（本候选）**：最低限度桥接生命周期管理移入现有 Go 服务（`go/internal/sidecar`），按需模式空闲时**没有 Python 网关、也没有 Python 桥**；默认关闭（显式 `JAVSP_BRIDGE_LAZY=1` 开启），默认路径与基线一致。
+  - 本报告（紧随代码提交的文档提交）。
+- 与 a8a5a142 相比活跃树的差异：
+  - 删除 `scripts/go_sidecar_gateway.py`、`tests/test_sidecar_gateway.py`、`tests/test_sidecar_entrypoint_e2e.py`（仅作为 a8a5a142 对照保留在历史中）；
+  - 回退 `javsp_web/browser_manager.py` 的 `JAVSP_PARENT_PID` 监视（桌面不再走 Python 网关的桌面休眠候选，恢复基线）；
+  - 入口 `JAVSP_DESKTOP_LAZY` 分支移除（桌面监督在两种模式下都常驻、沿用原 P6 respawn 包装）；
+  - 新增 Go 实现 + Go/Python 测试 + 新对照脚本 + 新 Linux 验证脚本。
 
 ## 0. 结论摘要
 
-1. **按需模式默认关闭**：`JAVSP_BRIDGE_LAZY` 默认 `0`，入口恢复基线逐字节路径（常驻桥 + 桌面 respawn 包装）；只有显式 `JAVSP_BRIDGE_LAZY=1` 才启动网关。Linux 的 PSS/AF_UNIX/镜像验证通过前不启用，满足本轮协调要求。
-2. **候选仍引入一个常驻 Python 网关（如实记录）**：显式开启后，常驻桥（含 Selenium/UC；Linux 基线空闲 RSS 53.3 MiB）被一个仅用标准库的网关进程替代（本机 Windows 空闲 RSS 26.5–27.9 MiB，无子进程；Linux PSS 未实测）。它并不消除空闲期的 Python 常驻进程，只是从"重桥"降为"轻网关"；若要求空闲零 Python，需要把按需启动逻辑上移到 Go（`HTTPBrowserBackend`/`EnsureDesktop`），属 Go 改动，本轮未做，列为后续决策项（§9）。桌面守护 52.0 MiB + Xvfb 15.8 MiB 的休眠（`JAVSP_DESKTOP_LAZY=1`）同样默认关闭，等 Linux PSS 实测决定。
-3. **Go 首次调用超时预算核对与修复**：爬虫侧 POST `/api/manual-browser/internal/fetch` 的超时只有 **5 s**（`vendor/JavSP/javsp/flaresolverr.py:246`），Go `HTTPBrowserBackend` 客户端 30 s（`go/internal/sidecar/manual_browser.go:541`）。原同步方案在慢冷启动/桌面懒启动时会超过 5 s 并留下无人轮询的孤立会话。已改为**冷启动异步交接**：冷 `fetch` 立即返回合成 `pending-*` job id（本机 16–47 ms），spawn+转发在后台进行，结果轮询返回 `pending` → 映射到桥真实 job（或启动失败返回 `state=error`）；热桥保持原同步 `job_id` 形状（0–16 ms）。并发首用仍只 1 次 spawn，`scopes/close` 取消启动中的 pending job。
-4. **端到端恢复已验证（本机 Git Bash 真实入口）**：新增 `tests/test_sidecar_entrypoint_e2e.py` 驱动真实 `docker-entrypoint-go.sh` + 真实网关：无使用不唤醒、冷 fetch 立即受理、活动会话 `sessions` 原样可见、轮询不续命、**硬杀网关后由入口 respawn 循环自动恢复、下次 fetch 成功、无第二实例、每个网关生命周期只 spawn 1 个桥、旧桥自退无孤儿**。原 `tests/test_sidecar_gateway.py` 扩展到 19 用例（含进程级硬杀恢复、真实 sessions 透传、pending 映射与取消）。
-5. **Go 工具链已找到并验证**：`/c/Users/CRUZ/go-toolchain/go/bin/go`（go1.22.12，与 `go.mod`/CI 版本一致）、`/c/tmp/gotool/go/bin/go`（go1.24.5）。以 go1.22.12 `CGO_ENABLED=0` 运行 `go vet ./...` 干净、`go test -count=1 ./...` **21 个有测试的包全部 ok**（本改动未触碰任何 Go 文件）。CGO 路径（libwebp golden、`-race`）未在本机跑，见 §11。
-6. **Dockerfile/入口/HEALTHCHECK 路径核对通过**：`Dockerfile.go` 的 `COPY scripts ./scripts` 自动包含新脚本；入口 `/app/docker-entrypoint-go.sh` → `/app/scripts/go_sidecar_gateway.py`（默认关闭不会用到）与 `/app/scripts/go_browser_bridge.py`；`HEALTHCHECK`（30 s）探测 Go `127.0.0.1:${JAVSP_WEB_PORT:-8090}/health` 与 `127.0.0.1:${JAVSP_BROWSER_BRIDGE_PORT:-8095}/health`，在开关开启时由网关本地应答（不唤醒桥）。静态断言已加入单测。
-7. **Linux 隔离验证已准备但本机无法执行**：`scripts/verify_sidecar_linux.sh`（PSS/AF_UNIX/入口/Go/本地镜像冒烟，全程不登录 registry、不推送、只在本地打 tag）；本机在 Git Bash 以 `ALLOW_NON_LINUX=1 SKIP_DOCKER=1` 做了脚本干跑通过；无 Docker/WSL/Linux，`gh auth status` 超时未登录，且现有 workflow 只有会推镜像的 `docker-fnos.yml` 可覆盖入口，故未跑远端 CI，阻塞与命令见 §11。
+1. **最低限度生命周期放入现有 Go 服务**：新增 `sidecar.BridgeManager`（`go/internal/sidecar/bridge_manager.go` + 平台进程终止文件）。在 `JAVSP_BRIDGE_LAZY=1` 时由 `javsp-go` 自己监听 `127.0.0.1:JAVSP_BROWSER_BRIDGE_PORT`（默认 8095，**仅本地回环**），冻结的 `/health` 与 `/internal/browser/*` 契约直接由 Go 进程应答；只有 `POST /internal/browser/fetch` 才 spawn `scripts/go_browser_bridge.py --port <临时回环端口>`，无会话且空闲超过 `JAVSP_BRIDGE_IDLE_SECONDS`（默认 300 s）后停止子进程。**按需路径空闲时整棵变体进程树里只有 Go 进程**（本机实测 48.3 MiB RSS，1 个进程；无 Python 网关/桥）。
+2. **默认常驻回退不变**：`JAVSP_BRIDGE_LAZY` 默认 `0`，入口仍逐字启动常驻桥与桌面 respawn 包装；只有显式 `=1` 才把 8095 交给 Go 进程。桌面监督（Xvfb/x11vnc 的 P6 respawn 包装）在两种模式下都常驻保留（「沿用必要桌面监督」）。
+3. **5 s 爬虫预算保持修复**：沿用 a8a5a142 验证过的冷启动异步交接——冷 `fetch` 由 Go 立即返回合成 `pending-*` job id（本机 0–31 ms），后台 goroutine 完成 spawn+转发；结果轮询返回 `pending` → 映射到桥真实 job（或启动失败 `state=error`）；`scopes/close` 取消启动中的 pending 且不转发 fetch；热路径保持同步真实 `job_id`。
+4. **全部 8095 直连调用者已核对，启动无死锁**：入口在 `JAVSP_BRIDGE_LAZY=1` 时跳过“Go exec 前等待 8095 `/health`”的门（否则 Go 尚未启动必死锁），Go 在 `wire.New` 内即绑定回环 8095；`HEALTHCHECK`、CI `--probe`、Go `HTTPBrowserBackend` 继续打 8095 契约（由 Go 应答）。端口被外部桥占用时 Go 不失败，打日志并回退使用该端口上已有桥（单测覆盖）。
+5. **复测**：Go 单测覆盖并发首用共享启动、pending 取消不遗留会话、活动会话 sessions 原样可见与保活、轮询不续命、子进程崩溃换代、停止中请求等下一代、Close 释放端口无孤儿、端口冲突回退、真实桥脚本集成；真实 `javsp-go` 二进制 E2E 覆盖空闲无 Python、冷 fetch 映射、会话保活/空闲停止、子进程崩溃恢复、**硬杀 Go 后桥子进程自退无孤儿**；`go vet ./...` 干净、`go test -count=1 ./...` 21 个有测试包全 ok；Python 组合 53 用例 OK（7 个既有 POSIX 跳过）。
+6. **三候选对照（本机 Windows，RSS；桌面监督各栈相同已排除）**：
+   - 整树空闲内存：基线 98.3 MiB（go 48.8 + 常驻桥 49.5）→ a8a5a142 Python 网关 76.4 MiB（go 48.6 + 网关 27.8）→ **Go 内置 48.3 MiB（仅 go）**；相对基线省 50.0 MiB、相对 Python 网关省 28.1 MiB。
+   - 首次真正可用（fake 桥：0.8 s 冷启动 + 0.2 s 完成；以“会话可见且 result=done”为准）：基线 0.234 s；Python 网关 1.391 s；Go 内置 1.516 s（同一冷启动成本；受理 ack 仅 0–31 ms 不作判据）。
+   - 首次真正可用（真实桥脚本、无效 scheme：spawn + 终态 error）：基线 0.016 s；Python 网关 1.156 s；Go 内置 1.047 s。
+7. **Linux 验证仍未执行（阻塞未变）**：`scripts/verify_sidecar_linux.sh` 已更新为 Go 路径（Go vet/测试/构建、POSIX 入口/生命周期测试、真实二进制 E2E、三候选 PSS 对照、本地镜像冒烟），本机在 Git Bash 以 `ALLOW_NON_LINUX=1 SKIP_DOCKER=1` 干跑通过；本机无 Linux/Docker（`gh auth status` 超时未登录），且 `docker-fnos.yml` 的 dispatch 会推镜像（不符合“不发镜像”），故未跑远端 CI。Linux PSS/AF_UNIX/真实 Xvfb/镜像冒烟保持未验收。
 
-## 1. 真实调用链（入口脚本追踪）
+## 1. 8095 直连调用者与启动顺序核对
 
-### 1.1 入口 `docker-entrypoint-go.sh`
+### 1.1 全部直连 8095 的调用者（`grep 8095|JAVSP_BROWSER_BRIDGE_PORT|JAVSP_MANUAL_BROWSER_URL`）
 
-1. 导出 `JAVSP_BROWSER_BRIDGE_PORT=8095`、`JAVSP_XDESKTOP_CONTROL=/tmp/javsp-xdesktop.sock`、`JAVSP_BRIDGE_LAZY=0`（默认）、`JAVSP_DESKTOP_LAZY=0`、`JAVSP_BROWSER_BRIDGE_SCRIPT=$app_dir/scripts/go_browser_bridge.py`、`JAVSP_MANUAL_BROWSER_URL=http://127.0.0.1:8095`。
-2. 默认：后台常驻起桌面 respawn 包装（P6）与 `python3 $app_dir/scripts/go_browser_bridge.py &`（与基线逐字节相同）。
-3. 显式 `JAVSP_BRIDGE_LAZY=1`：后台起 `python3 $app_dir/scripts/go_sidecar_gateway.py` 的退避 respawn 循环（1 s→30 s，退出码 75 或 `--owner-check` 认领到另一 owner 时让位）；`JAVSP_DESKTOP_LAZY=1` 时跳过常驻桌面包装与 X 就绪等待，由网关按需拉起并监督 supervisor。
-4. 就绪门不变（X socket 等待（桌面常驻时）、控制 socket `status`、bridge `/health`）→ `export JAVSP_MANUAL_BROWSER_URL` → `exec javsp-go`（Go 为 PID1）。
-
-### 1.2 桥 `go_browser_bridge.py` 的生产调用者
-
-| 调用者 | 契约 | 触发时机 |
+| 调用者 | 用途 | 在 Go 内置模式下 |
 | --- | --- | --- |
-| Go `HTTPBrowserBackend.Start` ← `POST /api/manual-browser/internal/fetch`（`ScopeManager.InternalFetchHandler`） | `POST /internal/browser/fetch` | 爬虫遇挑战真正发起人工验证时；**爬虫侧 POST 超时 5 s** |
-| `HTTPBrowserBackend.Result` ← `InternalResultHandler` | `GET /internal/browser/result/{job}` | 人工验证任务进行中轮询（爬虫侧每次 poll 超时 5 s，`manual_solve` 循环间隔 0.5 s） |
-| `HTTPBrowserBackend.Status` ← `ControlHandler.SessionsHandler`（`GET /api/manual-browser`） | `GET /internal/browser/sessions` | 管理端前端轮询：空闲 15 s、有会话 2–3 s、隐藏页停止（`frontend/src/features/manual-verification/model.ts:298`） |
-| `HTTPBrowserBackend.BrowserActive`（调 `Status`）← `DesktopHandler` 的 `allowed()`（`go/internal/sidecar/novnc.go:583`、`usable()` 每 100 ms） | `GET /internal/browser/sessions` | 有 noVNC 查看器连接期间 |
-| `discovery.VerificationRegistry.scopeSession`（`go/internal/discovery/verification.go:376`） | `GET /internal/browser/sessions` | 仅验证记录等待/轮询期间，每 400 ms |
-| 桥自身 reaper（`scripts/go_browser_bridge.py` `_reaper`） | 每 30 s 调 `close_scope('')`；无 scope 时不访问网络；不会自行退出 | 常驻周期 |
-| 入口就绪门 / CI `--probe` | `GET /health` | 入口启动一次、CI 两处 |
-| 镜像 `HEALTHCHECK`（`Dockerfile.go:145`，`--interval=30s`） | Go `/health` + bridge `/health` | **运行期每 30 s** |
+| Go `sidecar.HTTPBrowserBackend`（`wire.New` 用 `JAVSP_MANUAL_BROWSER_URL=http://127.0.0.1:8095` 构造；`JAVSP_BRIDGE_LAZY=1` 时改用 `manager.BaseURL()`） | `/internal/browser/{fetch,result,sessions,sessions/*,scopes/close}` | 由 Go 自己的回环监听应答/代理 |
+| `docker-entrypoint-go.sh` 启动就绪门 | exec Go 前 GET `/health` 等就绪 | **lazy=1 时跳过**（Go 尚未启动，等待必死锁）；默认 lazy=0 保留原门 |
+| `Dockerfile.go` HEALTHCHECK（30 s，`Dockerfile.go:152`） | GET Go 8090 `/health` + 8095 `/health` | Go 进程本地应答（即使桥在休眠） |
+| CI 烟测 `python3 /app/scripts/go_browser_bridge.py --probe 127.0.0.1:8095`（`.github/workflows/docker-fnos.yml` 两处） | GET 8095 `/health` | Go 应答（`status=ok`、`service=javsp-browser-bridge`） |
+| Go `ScopeManager` 交给爬虫的 `JAVSP_MANUAL_BROWSER_URL` | 指向 Go 8090 `/api/manual-browser/internal/fetch` | 不变（不是 8095） |
+| 桥自身 reaper `_go_probe_target` | 探测 Go `JAVSP_WEB_PORT`（8090）result 端点 | 不变 |
+| Python `browser_manager.register_scope` | URL 用 `JAVSP_WEB_PORT`（8090） | 不变 |
+| `scripts/bench_tree_memory.py` | 自选 `bridge_port` 直接起桥（不经 8095 常量） | 不冲突；未改（属 209 测量工具） |
+| 前端 | 无直连 8095（只经 8090 `/api/manual-browser`） | 不变 |
+| `tests/test_go_desktop_entrypoint.py` | fake 环境只记录 `JAVSP_MANUAL_BROWSER_URL` | 已按新契约更新 |
 
-`JAVSP_BROWSER_BRIDGE_PORT` 无其他调用者（`docker-compose*.yml` 无 healthcheck；`scripts/bench_tree_memory.py` 直接起桥，不经入口，未改）。
+其他 `JAVSP_MANUAL_BROWSER_URL` 引用（`vendor/JavSP/javsp/flaresolverr.py`、`tests/test_*`、`go/internal/sidecar/env_config_test.go` 等）均为 8090 的 Go internal 端点或测试夹具，不是 8095。
 
-### 1.3 桌面 `browser_manager --desktop-supervisor` 的调用者
+### 1.2 启动顺序与就绪死锁分析
 
-- 入口 P6 respawn 包装 + 控制 socket 就绪门（默认常驻路径）；
-- Go `sidecar.EnsureDesktop`（`go/internal/sidecar/novnc.go:379`）发 `vnc-start`（打开 noVNC 时）；
-- `browser-acquire <owner>` / `browser-release` 租约：Go 原生引擎（`JAVSP_BROWSER_ENGINE=go`，非默认）与 Python 应用内 Google 图搜（`javsp_web/tasks.py:3483`）；
-- 默认 python 引擎的桥内 Chromium 只用 `DISPLAY=:99`，不直接访问控制 socket；无人会话/无查看器时没有运行期调用者。
+- 基线顺序：入口起桌面 supervisor（常驻、P6 respawn）→ 起常驻桥 → 等 X socket → 等控制 socket `status` → 等桥 `/health` → `exec javsp-go`。因为 Go 不拥有 8095，所以该顺序无死锁。
+- Go 内置按需模式（`JAVSP_BRIDGE_LAZY=1`）顺序：
+  1. 入口起桌面 supervisor（保留必要监督）→ **不启动桥、不启动任何 Python 网关**；
+  2. 等 X socket、等控制 socket `status`（桌面就绪门保留）；
+  3. **跳过 8095 就绪门**，打印提示 `browser bridge ... is managed on demand by javsp-go (JAVSP_BRIDGE_LAZY=1)`，导出 `JAVSP_MANUAL_BROWSER_URL`，`exec javsp-go`；
+  4. `javsp-go` 在 `wire.New` 中创建 `sidecar.BridgeManager` 并绑定 `127.0.0.1:8095`（`net.Listen("tcp4","127.0.0.1:<port>")`，仅回环），随后开始服务 8090；因此 Go 一旦开始对外服务，8095 契约就已可用（`/health` 返回 `lazy:true, bridge_state:stopped, bridge_running:false`）；
+  5. Docker HEALTHCHECK 有 `--start-period=60s`，CI 先等 Go `/health` 再探 8095，均不会在 Go 绑定前命中。
+- 端口冲突：若 8095 已被外部桥占用，`NewBridgeManager` 返回错误，`wire.New` 只打日志并回退到 `JAVSP_MANUAL_BROWSER_URL` 指向的该端口（不阻止 Go 启动）；`TestBridgeLazyWiringFallsBackWhenPortTaken` 覆盖。
+- 仅本地监听：`BridgeManager` 固定绑定 `tcp4 127.0.0.1:<port>`，无 0.0.0.0/外网监听；HTTP handler 仍校验 `isLoopbackRemote`。
+- 桌面监督：不移动、不关闭——入口 P6 respawn 包装、supervisor 单 owner flock、按需 x11vnc 全部原样；Go 的 `EnsureDesktop`/租约路径未改（本候选不包含桌面休眠）。
 
-## 2. 证伪依据（健康检查/轮询是否误唤醒）
+## 2. 实现（限定在 `go/internal/sidecar` 的 Go 侧生命周期）
 
-1. **HEALTHCHECK 每 30 s**（`Dockerfile.go`，本轮核对真实路径）：网关 `/health` 本地应答（`lazy:true`、`bridge_running`、`bridge_state`、`sessions`），不 spawn、不刷新空闲计时；`test_unused_gateway_answers_probes_without_starting_children` 与 `test_polling_after_idle_does_not_pin_the_bridge` 覆盖。
-2. **`/internal/browser/sessions` 轮询**（15 s / 100 ms / 400 ms）：只做代际内直通或空列表兜底，不 spawn、不刷新 `last_activity`；E2E 测试在会话结束后持续健康+会话轮询，桥仍按 1 s 空闲窗口退出（`test_hard_kill_gateway_recovers_through_entrypoint`）。
-3. **`/internal/browser/result`**：pending 合成 job 直接返回 `{"state":"pending"}`（不等待）；未命中且桥未运行时返回 404 固定文案，不拉起桥。
-4. **`refresh/extend/cancel`、`scopes/close`**：桥未运行时返回与桥/Go 一致的“无会话”响应；`scopes/close` 还会取消启动中的 pending job（`test_pending_fetch_cancelled_by_scope_close`）。
-5. **reaper**：桥自身 reaper 无 scope 时不发请求也不退出；空闲退出由网关按“当前代际+无在途+无会话”判定。
-6. **会话存活**：桥 `sessions` 含活跃会话与 60 s 终端记录（`TERMINAL_TTL=60`），有效空闲下限 = max(配置, 60 s)，默认 300 s 满足；`test_session_keeps_bridge_while_idle_window_elapses` 验证有会话跨越空闲窗口不退出。
-7. **桌面无人使用**：`status` 本地应答不启动桌面；`vnc-start`/`browser-acquire` 才按需启动（`test_desktop_status_does_not_wake_and_vnc_start_does`）。
+### 2.1 `sidecar.BridgeManager`（`go/internal/sidecar/bridge_manager.go`）
 
-## 3. 方案与实现
+- **配置（环境变量，与 a8a5a142 兼容）**：`JAVSP_BRIDGE_LAZY`（`=1` 启用 Go 内置管理）、`JAVSP_BROWSER_BRIDGE_PORT`（默认 8095）、`JAVSP_BROWSER_BRIDGE_SCRIPT`（默认 `scripts/go_browser_bridge.py`）、`JAVSP_BRIDGE_IDLE_SECONDS`（默认 300，负数禁用空闲退出）、`JAVSP_BRIDGE_START_TIMEOUT`（25）、`JAVSP_BRIDGE_STOP_TIMEOUT`（8）、`JAVSP_BRIDGE_FORWARD_TIMEOUT`（30）、`JAVSP_SIDECAR_TICK_SECONDS`（2）、`JAVSP_PENDING_TTL_SECONDS`（900）；Python 取 `opts.PythonPath`→`JAVSP_PYTHON`→`python3`。
+- **四态与并发**：`stopped → starting → ready → stopping → stopped`（`sync.Mutex/Cond` + `generation`）。并发首用共享同一次启动：首个请求置 `starting` 并在锁外 spawn+健康探测；其他调用者等待同一代际结果（成功共享 ready，失败共享同一 `startErr`）；`stopping` 中到达的请求等待旧代结束再启动下一代；空闲扫描在锁内捕获 `(generation, port)` 后二次校验，只停止自己那一代。
+- **租约/在途与空闲互斥**：`inflight` 由 `beginActive/beginPassive` 递增、`endActive/endPassive` 递减；空闲停止需 `state=ready && inflight=0 && now-lastActivity>=idle && 桥 /sessions 列表为空`。读探针（`/health`、`/sessions`、`/result`）不 spawn、不刷新 `lastActivity`，所以 HEALTHCHECK（30 s）、管理端（15 s）、noVNC 授权（100 ms）、验证等待（400 ms）不会把桥钉住。桥自身 `sessions` 含 60 s 终端记录 → 有效空闲下限 = max(配置, 60 s)，默认 300 s 满足。
+- **冷启动异步交接（保持 5 s POST 预算）**：
+  - 热路径（桥 `ready`）：同步转发 `/internal/browser/fetch`，返回桥真实 `job_id`（与基线同形状）。
+  - 冷路径：校验 JSON 后立即返回 `{"job_id":"pending-<random>"}`；`pendingWorker` goroutine 调 `beginActive(deadline)` 共享启动 → 转发 fetch 获取真实 job id → `starting → ready`；失败（超时/提前退出/非 200/无 job id）→ `state=error, error_code=browser_start`。
+  - `GET /internal/browser/result/pending-*`：`starting` → `200 {"state":"pending"}`（不阻塞）；`error` → `200 {"state":"error","error":...,"error_code":...}`；`ready` → 带原 query（token）转发桥 `/result/<realJob>`。
+  - `POST /internal/browser/scopes/close`：把 `starting` 的 pending 标为 `error/scope_closed` 并取消（后台线程不再转发 fetch），再按桥是否就绪转发或返回 `{"ok":true}`。pending 表按 TTL（900 s）与 128 上限清理。
+- **其余契约**：`/health` 本地应答（`status/service/sessions/lazy/bridge_running/bridge_state`，就绪时向桥取真实 sessions 数，失败不报错、不唤醒）；`/sessions` 就绪直通原文、否则 `{"sessions":[]}`；`refresh/extend` 未就绪 `null`、`cancel` 未就绪 `{"ok":false}`、`result` 未命中 404 固定文案；未知路径 404 `{"detail":"not found"}`；非回环 403；请求体上限 1 MiB（`请求内容过大` / `请求内容格式无效`）。
+- **子进程与清理**：
+  - spawn `python python scripts/go_browser_bridge.py --port <临时回环端口>`，环境注入 `JAVSP_BROWSER_BRIDGE_HOST=127.0.0.1`、`JAVSP_PARENT_PID=<javsp-go pid>`；
+  - `bridge_proc_unix.go`：`Setpgid` 新进程组，停止时 `SIGTERM` 整组 → 超时 `SIGKILL` 整组；`bridge_proc_windows.go`：`Process.Kill`；
+  - 子进程退出由 `cmd.Wait()` goroutine 关闭 `exited` channel 通知；监视 tick 发现异常退出转 `stopped`，下次 fetch 起新代；
+  - `Close()`（App closer）幂等：置 `closing`、`server.Shutdown`、终止当前子进程/等待在途启动退出、释放 8095 监听；桥脚本保留 `JAVSP_PARENT_PID` 监视（94eaf5a9 加入），Go 被硬杀时子进程约 1 s 内自退。
+- **测试专用接缝（同包未导出字段）**：`BridgeManagerConfig.spawn` / `terminate` 供单测用测试二进制充当 fake 桥、确定性阻塞 stop 窗口；不暴露到生产配置。
+- **未改 Go 其他逻辑**：`HTTPBrowserBackend`、`ScopeManager`、`ControlHandler`、`DesktopHandler`、`verif`、`discovery` 全部复用现有接口；`wire.New` 仍用 `HTTPBrowserBackend` 指向 Go 自己的回环 8095。
 
-### 3.1 开关（本轮改为默认关闭）
+### 2.2 共享文件集成点（尽量限定 sidecar 包）
 
-| 开关（默认） | 行为 |
-| --- | --- |
-| `JAVSP_BRIDGE_LAZY=0`（**默认**） | 基线：常驻 `go_browser_bridge.py` + 常驻桌面 respawn 包装（回退/默认路径） |
-| `JAVSP_BRIDGE_LAZY=1` | 入口起受监督网关：桥按需启动/空闲退出；桌面默认仍常驻 |
-| `JAVSP_DESKTOP_LAZY=1`（默认 0，需同时 `JAVSP_BRIDGE_LAZY=1`） | 网关额外接管桌面控制 socket：按需启动桌面、租约/查看器保护、崩溃退避重启、空闲退出 |
-
-其他可调（默认值）：`JAVSP_BRIDGE_IDLE_SECONDS=300`、`JAVSP_DESKTOP_IDLE_SECONDS=300`、`JAVSP_BRIDGE_START_TIMEOUT=25`、`JAVSP_DESKTOP_START_TIMEOUT=25`、`JAVSP_BRIDGE_STOP_TIMEOUT=8`、`JAVSP_DESKTOP_STOP_TIMEOUT=8`、`JAVSP_SIDECAR_TICK_SECONDS=2`、`JAVSP_DESKTOP_RESPAWN_GRACE=60`、`JAVSP_PENDING_TTL_SECONDS=900`、`JAVSP_SIDECAR_LOCK`、`JAVSP_SIDECAR_PID_FILE`。
-
-### 3.2 四态、并发、租约与代际（`BridgeManager` / `DesktopManager`）
-
-- 状态 `stopped → starting → ready → stopping → stopped`（Condition + `generation`）。
-- 并发首用共享同一次启动与结果；`inflight` 在 `begin_active/begin_passive` 递增、结束时递减；空闲扫描要求 `ready && inflight=0 && now-last_activity>=idle && 会话空`。
-- 桌面侧另有 `leases`（`browser-acquire` 代理连接持有到释放/EOF）、桥活跃、查看器探测（`vnc_started` + `/proc/net/tcp`，不可读保守视为有查看器）。
-- 旧扫描按代际 `(generation, port)` 校验；停止完成只更新自己那一代；`stopping` 中到达的请求等待旧代结束后启动新一代并共享结果（`test_request_during_stop_waits_for_next_generation`）。
-- 单实例：网关 `JAVSP_SIDECAR_LOCK` 非阻塞文件锁 + `--owner-check`；外部控制 socket owner 不被抢占；外部桥占用 8095 返回退出码 75 让位。
-- 异常重启：桥崩→监视转 `stopped`，下次 `fetch` 起新代；桌面在仍被需要时 1 s→30 s 退避重启，不需要时清理遗留 Xvfb（POSIX，按 X lock pid + 命令行校验）。
-- 容器退出/无孤儿：POSIX 子进程 `start_new_session=True`，停止 `SIGTERM` 整组→超时 `SIGKILL`；桥与 supervisor 带 `JAVSP_PARENT_PID` 监视，网关被硬杀后子进程约 1 s 内自退；入口对网关保持 1 s→30 s 退避 respawn（原 P6 监督语义上移一层）。
-
-### 3.3 冷启动异步 job 交接（本轮新增，修复 5 s POST 预算）
-
-- **热路径**（桥已 `ready`）：`POST /internal/browser/fetch` 直接同步转发，返回桥真实 `job_id`（与基线同形状，延迟约 0–47 ms）。
-- **冷路径**（桥未运行/刚退出）：校验 JSON 后立即返回 `{"job_id":"pending-<token>"}`（本机 16–47 ms），后台线程：
-  1. `JAVSP_DESKTOP_LAZY=1` 且有头模式先 `desktop.ensure(deadline)`；
-  2. `bridge.begin_active(deadline)` 共享启动（并发首用仍只 1 次 spawn）；
-  3. 转发原 fetch 到桥，记录桥真实 job id，状态 `starting → ready`；失败（超时/提前退出/HTTP 非 200）置 `state=error` + `error_code=browser_start`。
-- **结果轮询** `GET /internal/browser/result/pending-*`：`starting` → `200 {"state":"pending"}`（不阻塞，远低于爬虫 5 s poll 超时）；`error` → `200 {"state":"error","error":...,"error_code":...}`（爬虫按 `SiteBlocked` 报错，不悬挂）；`ready` → 用原 query（token）转发桥真实 job result。
-- **取消**：`POST /internal/browser/scopes/close` 将 `starting` 的 pending job 标为 `error/scope_closed`，后台线程不再转发 fetch（`test_pending_fetch_cancelled_by_scope_close` 断言桥未收到 fetch）；pending 表按 TTL（默认 900 s）与 128 条上限清理。
-- **兼容性**：Go `browserJobIDRE=^[\w-]+$` 接受 `pending-...`；Go `InternalResultHandler` 只透传 `state/result/error/error_code`；`ScopeManager` 自己的 job/budget 记账不变。
-
-## 4. Go 首次调用超时预算与延迟对照
-
-### 4.1 预算表（代码位置）
-
-| 环节 | 值 | 位置 |
-| --- | ---: | --- |
-| 爬虫 POST `/api/manual-browser/internal/fetch` | **5 s** | `vendor/JavSP/javsp/flaresolverr.py:246`（`_service_call('post', endpoint, timeout=5, ...)`） |
-| 爬虫本次人工验证整体 deadline | `network_deadline(seconds + 5)`，`seconds = min(manual_browser_timeout, 310-5)` | `flaresolverr.py:245` |
-| 爬虫 result poll | 每次 5 s，循环间隔 0.5 s | `flaresolverr.py:253, 261` |
-| Go `HTTPBrowserBackend` HTTP 客户端 | 30 s | `go/internal/sidecar/manual_browser.go:541` |
-| 网关桥启动超时（冷路径后台） | 25 s（共享给桌面 ensure 的同一 deadline） | `JAVSP_BRIDGE_START_TIMEOUT` |
-| 网关热/被动转发超时 | fetch 30 s、被动读 4 s、健康 1.5 s | `JAVSP_BRIDGE_FORWARD_TIMEOUT` / 常量 |
-| 桥内 `browser_manager.start` 返回 | 立即（仅创建 job 线程） | `javsp_web/browser_manager.py:849` |
-
-**发现的问题**：同步实现把“桥冷启动 + 桌面启动”放在 POST 响应路径上。本机实测桥冷启动 0.59–2.33 s（Windows）；若叠加 `JAVSP_DESKTOP_LAZY=1` 的真实 supervisor/Xvfb 启动（Linux 未实测）或 NAS 慢盘/慢 CPU，POST 可能超过 5 s：爬虫报连接/超时错误，而 Go 已 `BeginJob` 并创建了无人轮询的会话。**修复**：§3.3 的异步交接，使 POST 不再依赖 spawn 耗时。
-
-### 4.2 实测延迟对照（本机 Windows 11、Python 3.12.10、真实 `scripts/go_browser_bridge.py`，无效 scheme `ftp://invalid/` 触发真实导入但不启动 Chromium）
-
-| 指标 | 数值 | 来源 |
-| --- | ---: | --- |
-| 原桥（常驻）直接 `POST /fetch` | 0.03–0.17 s | `bench_sidecar_lifecycle.py` / 预算脚本（含首请求波动） |
-| 候选冷 `/fetch` POST ack（合成 job id） | **0.016–0.047 s** | `bench_sidecar_lifecycle.py` |
-| 候选冷启动到桥 ready | **0.625–1.844 s**（另两次手工 1.14 s / 2.33 s 冷缓存） | 同上 |
-| 候选冷 job 首次非 pending result（桥 ready 后即映射） | < 0.05 s（ready 前轮询返回 `pending`） | 同上 |
-| 候选热 `/fetch`（桥已 ready） | 0.000–0.016 s，返回桥真实 `job_id` | 同上 |
-| `JAVSP_DESKTOP_LAZY=1` 额外桌面启动 | fake supervisor 路径 < 0.6 s；真实 Xvfb/x11vnc Linux 未实测 | 单测与 E2E |
-
-结论：POST 预算从“可能超 5 s”变为恒定为毫秒级；冷启动的秒级成本落在人工验证预算（30–300 s）与后台 pending 阶段内。热路径延迟与原常驻桥同量级。
-
-## 5. 改动点明细
-
-### 5.1 `scripts/go_sidecar_gateway.py`
-
-- HTTP 网关：`/health` 本地应答；`/sessions` 就绪直通/否则空列表；`/fetch` 热同步、冷异步 pending 交接；`/result/pending-*` 状态机映射；`/scopes/close` 取消 starting pending；`refresh/extend/cancel` 未就绪返回一致“无会话”响应；非回环 403。
-- `BridgeManager`：四态/代际/共享启动/空闲扫描/进程组终止/父进程存活。
-- `DesktopManager` + `ControlGateway`（`JAVSP_DESKTOP_LAZY=1`）：冻结控制 socket 代理、外部 owner 让位、租约透传与断开释放、崩溃退避重启、空闲停止、孤儿 Xvfb 清理。
-- 运维/测试：单实例锁、`--owner-check`、`--print-config`、`--self-test`、`JAVSP_SIDECAR_PID_FILE`；`JAVSP_SIDECAR_TEST_TRANSPORT=1` 允许控制路径 `tcp://`（仅测试用，生产默认 unix socket）。
-- Windows 父进程存活用 `OpenProcess/GetExitCodeProcess`（`os.kill(pid, 0)` 对已退出进程不报错）；`allow_reuse_address` 在 Windows 关闭以便正确识别端口被占用。
-
-### 5.2 `docker-entrypoint-go.sh`
-
-- `JAVSP_BRIDGE_LAZY` 默认改为 **0**（本轮），`JAVSP_DESKTOP_LAZY` 默认 0。
-- `start_desktop_supervisor()`（原 P6 respawn 包装）与 `start_sidecar_gateway()`（同样退避监督、退出码 75/owner-check 让位）按开关选择；默认路径与基线一致。
-- 保留 `JAVSP_BROWSER_BRIDGE_SCRIPT` 默认 `$app_dir/scripts/go_browser_bridge.py`、桥 `/health` 与控制 socket 就绪门、`JAVSP_MANUAL_BROWSER_URL` 导出与 `exec "$app_dir/javsp-go"`。
-
-### 5.3 其他
-
-- `scripts/go_browser_bridge.py`：`--port`/`--parent-pid`、实际端口输出、父进程监视；`--self-test`/`--probe` 不变。
-- `javsp_web/browser_manager.py`：`run_supervisor()` 仅在 `JAVSP_PARENT_PID` 存在时监视父进程。
-- `scripts/bench_sidecar_lifecycle.py`：增加常驻桥 `/fetch` 延迟、冷 POST ack、冷到 ready、冷首次非 pending、热 `/fetch` 指标；Linux 读 `smaps_rollup` Pss，非 Linux 回退 psutil RSS。
-- `scripts/verify_sidecar_linux.sh`：§11 的隔离 Linux 验证入口（默认仅本地操作，不推送）。
-
-## 6. Dockerfile / 入口 / HEALTHCHECK 真实路径核对
-
-| 项 | 真实值 | 核对方式 |
+| 文件 | 性质 | 改动 |
 | --- | --- | --- |
-| 脚本进入镜像 | `Dockerfile.go` `COPY scripts ./scripts`（含 `go_sidecar_gateway.py`、`go_browser_bridge.py`、`bench_sidecar_lifecycle.py`、`verify_sidecar_linux.sh`） | 静态单测 `test_dockerfile_entrypoint_and_healthcheck_real_paths` |
-| 入口路径 | `COPY docker-entrypoint-go.sh ./` | 同上 |
-| `CMD` | `["/app/docker-entrypoint-go.sh"]` | 同上 |
-| `WORKDIR` | `/app` | 同上 |
-| 网关路径 | `python3 "$app_dir/scripts/go_sidecar_gateway.py"`，`app_dir` 默认 `/app` → `/app/scripts/go_sidecar_gateway.py` | 同上 |
-| 桥脚本路径 | `JAVSP_BROWSER_BRIDGE_SCRIPT` 默认 `$app_dir/scripts/go_browser_bridge.py` | 同上 |
-| 轮询 `python3` | 入口用 PATH 的 `python3`（镜像 `/usr/local/bin/python3`）；网关拉起子进程用 `JAVSP_PYTHON`（入口默认 `/usr/local/bin/python3`） | 同上 |
-| HEALTHCHECK | `Dockerfile.go:145` 每 30 s 探测 `127.0.0.1:${JAVSP_WEB_PORT:-8090}/health` 与 `127.0.0.1:${JAVSP_BROWSER_BRIDGE_PORT:-8095}/health`；`ENV` 固定 `JAVSP_WEB_PORT=8090`、`JAVSP_BROWSER_BRIDGE_PORT=8095` | 同上 + 脚本 §2 |
-| 默认模式 | `JAVSP_BRIDGE_LAZY:-0`，默认常驻桥 + 桌面 respawn 包装（镜像冒烟中原有 `Xvfb X99` 与 bridge probe 断言继续成立） | 同上 |
+| `go/internal/sidecar/bridge_manager.go`、`bridge_proc_unix.go`、`bridge_proc_windows.go` | 新增（sidecar 包内） | 生命周期管理器 + 平台进程终止 |
+| `go/internal/sidecar/bridge_manager_test.go` | 新增（sidecar 包内） | 11 个生命周期/契约/真实脚本测试 + helper 进程 |
+| `go/internal/wire/app.go` | **共享文件（唯一改动的非 sidecar Go 文件）** | `log` import；`App.BridgeManager` 字段；`New` 中 `JAVSP_BRIDGE_LAZY=1` 分支（启动 manager、注册 closer、backend 指向 `manager.BaseURL()`，绑定失败回退）；共 23 行 |
+| `go/internal/wire/bridge_lazy_test.go` | 新增测试 | 3 个集成测试：lazy 启动 manager + 空闲 health、端口占用回退、默认关闭保持常驻 backend |
+| `docker-entrypoint-go.sh` | 共享文件 | 默认 `JAVSP_BRIDGE_LAZY=0`；lazy=1 时不起桥/不起网关、跳过 8095 预就绪门并提示由 javsp-go 管理；桌面 supervision 与其它就绪门保持；删除 `JAVSP_DESKTOP_LAZY`/`start_sidecar_gateway` |
+| `scripts/go_browser_bridge.py` | 共享文件（94eaf5a9 已改，本提交沿用） | `--port`/`--parent-pid`/`JAVSP_PARENT_PID` 监视、实际端口输出；Go 管理器依赖这些参数 |
+| `javsp_web/browser_manager.py` | 共享文件 | **回退到基线**（a8a5a142 的父进程监视仅服务 Python 网关桌面休眠；本候选不管理桌面） |
+| `scripts/bench_sidecar_lifecycle.py` | 新增对照脚本 | 三候选整树空闲内存 + 首次真正可用对照（见 §5） |
+| `scripts/verify_sidecar_linux.sh` | 新增 Linux 验证脚本 | 见 §6 |
+| `tests/test_bridge_lazy_go_e2e.py` | 新增 E2E 测试 | 真实 `javsp-go` 二进制 + fake 桥子进程全生命周期（含硬杀清理） |
+| `tests/test_go_desktop_entrypoint.py` | 共享测试 | 原 P6 4 用例固定 `JAVSP_BRIDGE_LAZY=0` 走常驻路径；新增 lazy=1 入口契约用例（桌面监督保留、入口不 spawn 桥/网关、跳过 8095 门、把 `JAVSP_BRIDGE_LAZY`/脚本/URL 交给 Go） |
+| 删除：`scripts/go_sidecar_gateway.py`、`tests/test_sidecar_gateway.py`、`tests/test_sidecar_entrypoint_e2e.py` | a8a5a142 对照物 | 仅保留在 a8a5a142 历史中，不在当前树/镜像中 |
 
-未改 `.github/workflows`（CI 现有断言 `grep go_browser_bridge.py /app/docker-entrypoint-go.sh`、bridge `--self-test`、`--probe`、`test -e /tmp/.X11-unix/X99` 在默认模式下均成立）。
+## 3. 复测与结果（本机 Windows 11 / Python 3.12.10 / Go 1.22.12）
 
-## 7. 测试与验证（本机 Windows 11 / Python 3.12.10）
-
-| 命令 | 结果 |
-| --- | --- |
-| `python -m unittest tests.test_sidecar_gateway` | **19 tests OK**（含：无使用不唤醒、冷 POST 立即返回/结果映射、并发首用共享 1 次启动、启动失败经 result 报错并重试、pending 被 scope close 取消、活动会话 sessions 原样透传、会话中空闲不退出、轮询不续命、桥崩溃换代、硬杀无孤儿、**硬杀后下次 fetch 恢复+单实例+sessions+轮询**、停止中请求等下一代、单实例/owner-check、外部桥/桌面 owner 不被抢、桌面租约/崩溃重启、Dockerfile/入口/HEALTHCHECK 路径） |
-| `python -m unittest tests.test_sidecar_entrypoint_e2e` | **1 test OK**（真实 `docker-entrypoint-go.sh` 经 `sh`：硬杀网关 → 入口 respawn → 下次 fetch 成功 → 无重复实例 → sessions 可见 → 轮询不续命 → 停网关无孤儿） |
-| `python -m unittest tests.test_go_desktop_entrypoint` | 5 tests skipped（Windows 无 AF_UNIX；新增延迟网关用例与清理逻辑需 Linux CI 运行） |
-| `python -m unittest tests.test_idle_desktop tests.test_manual_browser tests.test_browser_uc tests.test_desktop_lease` | **52 tests OK（skipped=7）** |
-| 合并运行 `tests.test_sidecar_gateway + test_sidecar_entrypoint_e2e + idle_desktop + manual_browser + browser_uc + desktop_lease` | **72 tests OK（skipped=7）** |
-| `python scripts/go_sidecar_gateway.py --self-test` / `python scripts/go_browser_bridge.py --self-test` | 两者 `self-test ok` |
-| `python -m ruff check scripts/go_sidecar_gateway.py scripts/bench_sidecar_lifecycle.py tests/test_sidecar_gateway.py tests/test_sidecar_entrypoint_e2e.py tests/test_go_desktop_entrypoint.py` | All checks passed |
-| `bash -n docker-entrypoint-go.sh` / `sh -n scripts/verify_sidecar_linux.sh` | 语法通过 |
-| `PATH=<python3 shim> ALLOW_NON_LINUX=1 SKIP_DOCKER=1 sh scripts/verify_sidecar_linux.sh` | **干跑通过**（Git Bash；Linux PSS 分支提示仅 RSS、Go/Docker 步骤按条件跳过；脚本退出 0） |
-
-Go（`/c/Users/CRUZ/go-toolchain/go/bin/go` = go1.22.12，与 `go.mod`/CI go1.22 一致；`CGO_ENABLED=0`）：
+### 3.1 Go（`/c/Users/CRUZ/go-toolchain/go/bin/go` = go1.22.12，与 `go.mod`/CI 一致；`CGO_ENABLED=0`）
 
 | 命令 | 结果 |
 | --- | --- |
 | `go vet ./...` | 干净（退出 0） |
-| `go test -count=1 ./...` | **21 个有测试的包全部 ok**：aichat / artwork / browser / contracts/pyjson / crawlerconfig / discovery / downloaders / fnos / fnosdb / httpsrv / imagesearch / imaging / javranking / mediaservers / pathbrowse / presets / profile / sidecar / tasks / taskscan / verif / wire（另 4 个无测试包）；耗时约 6–109 s/包 |
+| `go test -count=1 ./...` | **21 个有测试的包全部 ok**（sidecar 25.1 s、wire 44.5 s，含本提交新测试；另 4 个无测试包） |
+| `go test -count=1 -run TestBridgeManager -v ./internal/sidecar` | 全部通过：`IdleProbesDoNotSpawn`、`ConcurrentFirstUseSharesStart`、`ColdFetchMapsResult`、`PendingCancelledByScopeClose`、`StartFailureReportedAndRetried`、`SessionsVisibleAndKeepalive`、`ChildCrashRecovery`、`RequestDuringStopWaitsForNextGeneration`、`CloseStopsChildAndFreesListener`、`PortConflictReturnsError`、`RealBridgeScriptIntegration` |
+| `go test -count=1 -run TestBridgeLazy -v ./internal/wire` | 3 个通过：`StartsLoopbackManager`、`FallsBackWhenPortTaken`、`OffKeepsResidentBackend` |
+| `go build -trimpath -buildvcs=false -ldflags='-s -w' -o javsp-go.exe .` | 成功（24 MB，本地用于 E2E/bench） |
 
-`/c/tmp/gotool/go/bin/go` = go1.24.5 可用但未用于本轮（CI/`go.mod` 以 1.22 为准）；本改动未改 `go/` 任何文件。
+复测覆盖：并发首用（8 并发 fetch 共享 1 次 spawn、全部 200 `pending-*`、转发 8 次、热 fetch 返回 `job-*`）、取消 pending（`scopes/close` 后 result=`state=error,error_code=scope_closed` 且桥从未收到 fetch）、会话可见与保活（2 条 session 原样透传、`health.sessions=2`、有会话跨越空闲窗不退出、清空后密集 health/sessions 轮询仍停止且 spawns 仍 1）、子进程崩溃（杀掉子进程 → 检测 stopped → 下次 fetch 新 pid、spawns=2）、退出清理（`Close` 停子进程、释放 8095、重复 Close 安全）、停止中请求（terminate 阻塞期间 accept pending 并等待，释放后第 2 代启动，spawns=2、旧代已死）、端口冲突、真实桥脚本（真实 `go_browser_bridge.py` 经 Go 管理器 spawn，`ftp://invalid/` fetch → pending → 终态 error，health 显示 bridge_running）。
 
-## 8. 内存与首次调用成本
+### 3.2 Python / E2E / 静态
 
-### 8.1 本机实测（Windows，RSS 口径；PSS 不可得）
+| 命令 | 结果 |
+| --- | --- |
+| `JAVSP_GO=... python -m unittest tests.test_bridge_lazy_go_e2e -v` | **OK**（构建真实 `javsp-go` 二进制 + fake 桥：空闲探针不 spawn；冷 fetch ack<0.5 s、session 可见、result 映射 done；保活与轮询不续命；杀子进程恢复新代；**硬杀 Go 后子进程经 `JAVSP_PARENT_PID` 自退、端口释放、零孤儿**） |
+| `JAVSP_GO_BINARY=<built> python -m unittest tests.test_bridge_lazy_go_e2e tests.test_idle_desktop tests.test_manual_browser tests.test_browser_uc tests.test_desktop_lease` | **53 tests OK（skipped=7：Windows 无 AF_UNIX 的既有 POSIX 用例）** |
+| `python -m unittest tests.test_go_desktop_entrypoint` | 5 tests skipped（POSIX-only；新增 lazy 入口契约用例在 Linux 运行） |
+| `python scripts/go_browser_bridge.py --self-test` | ok |
+| `ruff check scripts/bench_sidecar_lifecycle.py tests/test_bridge_lazy_go_e2e.py tests/test_go_desktop_entrypoint.py` | All checks passed |
+| `bash -n docker-entrypoint-go.sh`、`sh -n scripts/verify_sidecar_linux.sh` | 语法通过 |
+| `ALLOW_NON_LINUX=1 SKIP_DOCKER=1 sh scripts/verify_sidecar_linux.sh`（Git Bash + go + python3 shim） | 退出 0：静态契约、bridge self-test、`go vet`+sidecar/wire tests+构建、Python 回归（含真实 Go E2E）、三候选 bench 全跑通（Windows 上 PSS 缺失仅 WARN）、Docker 跳过 |
 
-`python scripts/bench_sidecar_lifecycle.py`（最新一次输出）：
+## 4. 三候选对照（整树空闲内存 + 首次真正可用）
 
-```text
-- resident bridge (idle): RSS 49.6 MiB
-- lazy gateway only (idle): RSS 27.9 MiB, children=0
-- resident bridge /fetch latency: 0.172 s
-- candidate cold /fetch POST ack: 0.047 s (synthetic=True); bridge ready after 1.844 s; first non-pending result after 0.0 s (state=error)
-- candidate warm /fetch latency: 0.016 s
-- bridge child after first call: 1 process(es): RSS 49.8 MiB
-- orphans after gateway SIGKILL: 0 (child exit within 0.67 s)
-- note: idle stop after a session is bounded below by the bridge terminal-record TTL (60s) plus the idle window
-```
+`python scripts/bench_sidecar_lifecycle.py --go-binary <built javsp-go>`（本机 Windows 11，RSS 口径；桌面 supervisor/Xvfb 各栈完全相同，未纳入受影响树，Linux 基线 52.0+15.8=67.8 MiB 见 189 B11）：
 
-多次循环波动：常驻桥 49.6–50.9 MiB，网关 26.5–29.2 MiB（空闲节省 20.4–23.2 MiB；Windows 口径）；硬杀后桥自退 0.67–0.94 s。
+### 4.1 整树空闲内存（Go 进程树 + 该候选的旁路进程树）
 
-### 8.2 Linux 基线与未实测项
+| 候选 | 整树 RSS | 组成 | 与基线差 |
+| --- | ---: | --- | ---: |
+| baseline（常驻桥，`JAVSP_BRIDGE_LAZY=0`） | **98.3 MiB** | go 48.8 + 真实 `go_browser_bridge.py` 49.5（2 进程） | — |
+| a8a5a142 Python 网关 | **76.4 MiB** | go 48.6 + Python 网关 27.8（2 进程） | −21.9 MiB |
+| **本候选 Go 内置**（`JAVSP_BRIDGE_LAZY=1`） | **48.3 MiB** | go 48.3（**1 进程，无 Python 网关/桥**） | **−50.0 MiB（−50.9%）** |
 
-- 189 B11（`docs/reports/189-perf-compare.md` §10.3.1，run `50000305385`，RSS 合计非 PSS）：Go 栈空闲 **151.3 MiB** = Python 桥 **53.3** + 桌面守护 **52.0** + Xvfb **15.8** + `javsp-go` **30.2**；Python 栈 166.5 MiB。
-- 显式开启后预期 Linux 空闲 = 141.3 + 网关自身；**网关 Linux PSS/RSS 未实测**（本机无 Linux/Docker/WSL），不编造数值；`scripts/bench_sidecar_lifecycle.py` 在 Linux 用 `smaps_rollup` 的 Pss 精测。
-- 桌面休眠候选（`JAVSP_DESKTOP_LAZY=1`）另可省桌面守护 52.0 + Xvfb 15.8（Linux 空闲 RSS），按协调要求等 Linux PSS 实测后决定；默认关闭。
+### 4.2 首次真正可用时间（不以受理时间为判据）
 
-## 9. 关于"候选仍引入常驻 Python 网关"
+fake 桥：冷启动延迟 0.8 s、会话 0.2 s 后完成；判据 = `GET /internal/browser/sessions` 出现 `sess-bench` **且** result 轮询返回 `state=done`。
 
-- 事实：显式 `JAVSP_BRIDGE_LAZY=1` 时，进程树里仍有 1 个常驻 Python 网关（无 Selenium/UC，仅标准库；Windows 空闲 RSS 26.5–29.2 MiB，Linux PSS 待测）。它替代了更重的常驻桥（Linux 基线 RSS 53.3 MiB），但没有实现"空闲零 Python"。
-- 已做：按协调要求**默认关闭**（`JAVSP_BRIDGE_LAZY=0`），保留显式开关与回退；桌面休眠同样默认关闭。
-- 可选后续（需协调者决策，本轮未做）：把网关职责上移到 Go 进程（`HTTPBrowserBackend` 在 `fetch` 时直接 spawn 桥并等待/异步映射；`EnsureDesktop` 按需 spawn supervisor），可消除空闲 Python 网关；代价是改 `go/internal/sidecar` 与 Go 侧生命周期/权限逻辑，且需 Go 构建与 CI 验证。当前候选在 Linux 验证通过前不默认启用。
+| 候选 | POST 受理 ack（仅参考） | **首次真正可用** |
+| --- | ---: | ---: |
+| baseline（桥已常驻） | 0.031 s | **0.234 s** |
+| a8a5a142 Python 网关 | 0.016 s | **1.391 s** |
+| 本候选 Go 内置 | 0.016 s | **1.516 s** |
 
-## 10. Linux 验证：可执行脚本、已完成部分与阻塞
+真实 `scripts/go_browser_bridge.py`（无效 scheme `ftp://invalid/`：完整 Selenium 导入但不启动 Chromium；判据 = result 首次非 `pending`）：
 
-### 10.1 已准备的可执行隔离验证（`scripts/verify_sidecar_linux.sh`）
+| 候选 | POST 受理 ack（仅参考） | **首次终态结果** |
+| --- | ---: | ---: |
+| baseline（桥已常驻） | 0.000 s | **0.016 s**（state=error） |
+| a8a5a142 Python 网关 | 0.000 s | **1.156 s**（state=error） |
+| 本候选 Go 内置 | 0.031 s | **1.047 s**（state=error） |
 
-脚本内容（全部隔离、安全，不登录 registry、不推送、不改 git）：
+结论：冷启动成本由 Python 桥导入决定（约 1 s，Windows 缓存波动 0.6–2.3 s），Go 内置与 Python 网关在该项相当（Go 略快）；受理 ack 两者都是毫秒级（异步交接），不能代表可用；**主要收益是空闲内存/进程数**：Go 内置空闲时变体树只剩 1 个 Go 进程。桌面 supervisor/Xvfb（各栈相同，Linux 基线约 67.8 MiB RSS）未在本机测（Windows 无 AF_UNIX/Xvfb），在完整容器空闲口径下三栈都应加上这一常量（实际 Linux 数值由 verify 脚本的 PSS 对照验证）。
 
-1. 网关/桥 `--self-test`；
-2. 入口/Dockerfile/HEALTHCHECK 静态契约（`JAVSP_BRIDGE_LAZY:-0` 默认、网关/桥脚本路径、`COPY scripts`、`CMD`、HEALTHCHECK 8090/8095、`sh -n`）；
-3. Linux 真 AF_UNIX：`test_sidecar_gateway`、`test_sidecar_entrypoint_e2e`、`test_go_desktop_entrypoint`、`test_idle_desktop`、`test_desktop_lease`（有 selenium 时追加 `test_manual_browser`、`test_browser_uc`）；
-4. Linux PSS：`bench_sidecar_lifecycle.py --json` 断言 PSS 字段存在并再跑一次确认退出码 0（常驻桥 vs 网关 + 首用延迟对照，无 Chromium）；
-5. 若安装 Go：`go vet ./...` + `go test -count=1 ./...`；
-6. 若安装 Docker：`docker build -f Dockerfile.go -t javsp-sidecar-verify:local .`（仅本地 tag）→ 容器内脚本存在/自测 → 默认模式起容器断言 Go `/health`、bridge probe、`X99`；显式 `JAVSP_BRIDGE_LAZY=1` 起容器断言网关 `/health`（`lazy:true`、`bridge_state:stopped`）、bridge probe、`/proc` 无 `go_browser_bridge.py` 常驻、默认桌面 `X99` 仍在；结束强制删除容器（trap）。
+## 5. Linux 验证脚本、命令与阻塞
 
-本机干跑：`ALLOW_NON_LINUX=1 SKIP_DOCKER=1`（Git Bash + python3 shim）退出 0，完成步骤 1–4（步骤 4 仅 RSS），步骤 5 因 PATH 无 go 跳过。**正式 Linux 运行未执行**。
+`scripts/verify_sidecar_linux.sh`（全程隔离，不登录 registry、不推镜像、不改 git；只在本地打 tag）：
 
-### 10.2 为什么本机不能跑远端 CI（阻塞）
+1. 静态契约：默认 `JAVSP_BRIDGE_LAZY:-0`、入口保留常驻桥、不出现 `go_sidecar_gateway.py`、Dockerfile `COPY scripts`/`CMD`/HEALTHCHECK 8090+8095；
+2. `go_browser_bridge.py --self-test`；
+3. Go：`go vet ./...`、`go test ./internal/sidecar/... ./internal/wire/...`（`FULL_GO_TESTS=1` 跑全量）、构建 `javsp-go`；
+4. Python：`tests.test_go_desktop_entrypoint`（含 P6 4 用例 + Go 内置 lazy 入口契约）、`tests.test_bridge_lazy_go_e2e`（真实 Go 二进制）、桌面/手动/UC/租约回归（有 selenium 时）；
+5. 三候选对照脚本（Linux 读取 `/proc/<pid>/smaps_rollup` 的 Pss + VmRSS，含 fake 与真实桥首次真正可用，断言 PSS 字段存在）；
+6. 可选 Docker（`SKIP_DOCKER=1` 跳过）：本地 tag 构建；容器内脚本检查；默认模式冒烟（Go `/health`、bridge probe、X99）；`-e JAVSP_BRIDGE_LAZY=1` 容器检查：8095 `/health` 由 Go 应答（`lazy:true, state:stopped, sessions:0`）、`/proc` 无 `go_browser_bridge.py`/`go_sidecar_gateway.py`、X99 仍在（桌面监督保留）；随后用 `ftp://invalid/` 冷 fetch 触发按需 spawn，确认 `/proc` 出现 `go_browser_bridge.py` 且 result 到终态，再清理容器。
 
-| 需要项 | 本机状态 | 阻塞 |
-| --- | --- | --- |
-| Linux / WSL | `wsl` 仅存根桩（未安装发行版） | 无 Linux 内核（AF_UNIX 在 Windows Python 不存在、无 `/proc/*/smaps_rollup` PSS） |
-| Docker | `which docker` 无结果 | 不能构建/起镜像冒烟 |
-| GitHub 认证 | `gh auth status` → `X Timeout trying to log in to github.com account cruz0407 (keyring)` | 不能 push 分支或 `workflow_dispatch` |
-| 现有 workflow | `docker-fnos.yml` 触发分支不含本分支，`workflow_dispatch` 的 go-prod/go-preview job 会 `docker push` 预览/生产镜像；`tree-memory.yml`/`perf-compare.yml` 不推镜像但只跑内存基准、不覆盖入口/AF_UNIX/PSS 对照 | 无"非发布且覆盖本验证"的现成可跑 CI；按"不发镜像、不改线上/CI"不执行 |
+本机干跑：`PATH=<python3 shim>:/c/Users/CRUZ/go-toolchain/go/bin:$PATH ALLOW_NON_LINUX=1 SKIP_DOCKER=1 sh scripts/verify_sidecar_linux.sh` → **退出 0**（PSS 缺失在 Windows 只 WARN）。**正式 Linux 运行未执行**。
 
-### 10.3 给协调者的执行命令（Linux/CI runner，按顺序）
+阻塞：
+- 本机无 Linux/WSL（`wsl` 仅有未安装桩）、无 Docker（`which docker` 空）；
+- `gh auth status` 报 `X Timeout trying to log in to github.com account cruz0407 (keyring)` → 无法推送分支或 dispatch workflow；
+- 现有 `docker-fnos.yml` 触发分支不含本分支，`workflow_dispatch` 的 go-prod/go-preview 会 `docker push` 镜像，不满足“不发镜像”；`tree-memory.yml`/`perf-compare.yml` 不推镜像但不覆盖本验证且需 dispatch 认证。
+
+给协调者的命令（Linux runner / 有 docker 的机器）：
 
 ```sh
-# 1) 完整隔离验证（本地镜像 tag，不推送；约需 Go+Docker）
-sh scripts/verify_sidecar_linux.sh
-
-# 2) 无 Docker 的 Linux runner（AF_UNIX 测试 + PSS + Go）
-SKIP_DOCKER=1 sh scripts/verify_sidecar_linux.sh
-
-# 3) 单独看 Linux PSS / 首用延迟 JSON
-python3 scripts/bench_sidecar_lifecycle.py --json
-
-# 4) 单独跑 POSIX-only 入口用例（含 P6 4 个 + 延迟网关 1 个）
-python3 -m unittest tests.test_go_desktop_entrypoint -v
-
-# 5) 若需 CI：把分支推到允许的非发布分支后手动 workflow_dispatch，
-#    并确认 workflow 不执行 docker push（当前 docker-fnos.yml 会推预览镜像，
-#    不满足“不发镜像”，需协调者决定是否单独加非发布验证 job）
+sh scripts/verify_sidecar_linux.sh                 # 全套（含本地镜像冒烟，不推送）
+SKIP_DOCKER=1 sh scripts/verify_sidecar_linux.sh    # 无 docker：Go+Python+真实二进制 E2E+Linux PSS 对照
+FULL_GO_TESTS=1 sh scripts/verify_sidecar_linux.sh  # 另跑全量 go test ./...
+python3 scripts/bench_sidecar_lifecycle.py --json --go-binary <built javsp-go>  # 单独取三候选 PSS/RSS/首用
 ```
 
-## 11. 未验证项（保持未验收）
+## 6. 未验证项（保持未验收）
 
-1. **Linux PSS 未实测**：只有 Windows RSS（网关 26.5–29.2 MiB vs 桥 49.6–50.9 MiB）；`bench_sidecar_lifecycle.py` 的 Pss 分支未在 Linux 运行。桌面休眠的 PSS 取舍同样未测。
-2. **POSIX-only `tests/test_go_desktop_entrypoint.py` 本机全部 skip**：含既有 P6 4 个与新增延迟网关用例（以及本轮新增的网关 respawn 清理逻辑），需 Linux runner 执行（`scripts/verify_sidecar_linux.sh` 已包含）。
-3. **真实 AF_UNIX 控制 socket 路径**（网关代理 `status`/`vnc-start`/`browser-acquire`/`browser-release` 经 unix socket）本机用 `tcp://` 测试接缝验证；unix 分支未在本机运行。
-4. **真实 Xvfb/x11vnc/X11 与桌面休眠**：`JAVSP_DESKTOP_LAZY=1` 用 fake supervisor 验证；真实 Xvfb 启动耗时、崩溃后新 supervisor 接管旧 Xvfb 的会话连续性、孤儿 Xvfb 清理（`cleanup_orphan_display` 的 `/proc` 探测）需 Linux 实测。
-5. **镜像构建与容器冒烟未跑**：`Dockerfile.go` 未构建；默认模式保留既有 CI 断言，但未经 CI 实跑。
-6. **Go CGO/`-race`**：本机 `CGO_ENABLED=0`；`libwebp` golden（`internal/imaging` cgo）与 `-race` 未跑（CI Linux 用 `CGO_ENABLED=1`）。本改动未改 Go 代码。
-7. **真实爬虫 + 真 Chromium 的人工验证全链路未在本机跑**：冷 fetch 用真实桥 + 无效 scheme 测量了预算路径；完整挑战→人工窗口→完成链路需 Linux/浏览器环境。
-8. **`bench_tree_memory.py` / `tree-memory.yml` 未改**（属 209 测量与共享 CI）：仍 eager 起桥，不反映延迟模式；如需树内存对照，需由协调者指定人更新进程构图并识别 `go_sidecar_gateway.py`。
-9. **极端清理**：桥被强制 `SIGKILL` 且 Chromium 由 `browser_reaper` 新会话另起时，reaper 子树不在桥进程组（既有行为）；默认空闲只在无会话（driver 已关闭）时停止，不触发该路径。
+1. **Linux PSS 未实测**：只有 Windows RSS；`bench_sidecar_lifecycle.py` 的 `/proc/.../smaps_rollup` PSS 分支与 `verify_sidecar_linux.sh` 的 Linux 断言未在 Linux 运行（本机干跑仅 RSS 并 WARN）。
+2. **POSIX-only `tests/test_go_desktop_entrypoint.py` 在本机全部 skip**（含新增 Go 内置 lazy 入口契约用例与既有 P6 4 用例），需 Linux runner 运行。
+3. **真实 AF_UNIX 控制 socket/桌面监督/真实 Xvfb+x11vnc**：本候选未改桌面路径；真实 Xvfb 与 noVNC 会话连续性、`EnsureDesktop` 对实际 supervisor 的调用未在本机运行（既有 POSIX 测试 + 镜像冒烟覆盖）。
+4. **真实镜像构建/容器冒烟**：`Dockerfile.go` 未构建；`verify_sidecar_linux.sh` 的 Docker 段未执行；默认模式原有 CI 断言未在 CI 实跑。
+5. **真实人工验证 + Chromium 全链路**：未在 Windows 运行浏览器会话；冷启动预算用真实桥脚本 + 无效 scheme 验证了 spawn/映射/终态，真实挑战→人工窗口→完成链路需 Linux/浏览器环境（a8a5a142 亦未端到端跑真实 Chromium）。
+6. **Go CGO/`-race`**：本机 `CGO_ENABLED=0`；`internal/imaging` libwebp golden 与 `-race` 未跑（CI Linux 用 CGO）。
+7. **`bench_tree_memory.py` / tree-memory.yml 未改**（属 209 测量与共享 CI）：若要整树 1000 部对照，需协调者指定人把 Go 按需模式进程图（Go 自持 8095、按需桥子进程）纳入。
 
-## 12. 回退与集成注意
+## 7. 回退、集成与取舍
 
-- 默认即基线：不改任何环境变量即为原常驻布局；如需验证候选，运维显式 `-e JAVSP_BRIDGE_LAZY=1`（桌面休眠再加 `-e JAVSP_DESKTOP_LAZY=1`）。
-- 共享文件：`docker-entrypoint-go.sh`、`javsp_web/browser_manager.py`、`scripts/go_browser_bridge.py`、`tests/test_go_desktop_entrypoint.py` 由协调者指定整合人合入；新增 `scripts/go_sidecar_gateway.py`、`scripts/bench_sidecar_lifecycle.py`、`scripts/verify_sidecar_linux.sh`、`tests/test_sidecar_gateway.py`、`tests/test_sidecar_entrypoint_e2e.py`、本报告无冲突。
-- 镜像：`COPY scripts ./scripts` 已覆盖新脚本，无需改 `Dockerfile.go`；默认模式保持 `HEALTHCHECK` 与既有 CI 断言；建议协调者在 Linux 验证通过后再决定是否默认开启或上移网关到 Go。
-- 8090 Python 入口未改；8092 未部署。
+- 默认即基线：`JAVSP_BRIDGE_LAZY` 默认 `0`，不改任何环境变量就是原常驻桥 + 桌面 respawn 包装；显式 `-e JAVSP_BRIDGE_LAZY=1` 才启用 Go 内置按需生命周期；再回退只需去掉该变量（无需改镜像）。
+- 取舍说明：
+  - Go 内置方案避免了“为休眠 Python 再常驻 Python 网关”，空闲无 Python；代价是 Go 进程常驻内存增加极小（Go 本身已常驻，8095 回环监听 + 状态机，本机 Go RSS 48.3 vs 基线 48.8，在波动内），实现落在 `go/internal/sidecar` 与 `wire/app.go` 一个分支。
+  - 非 lazy 模式不启动 `BridgeManager`（`wire.New` 不建监听），对现有测试/行为零影响。
+  - 若最终决定继续保留 Python 网关候选，可检出 `a8a5a142` 对照；本分支最新提交为 Go 内置候选。
+- 共享文件集成点：`go/internal/wire/app.go`（唯一非 sidecar Go 改动，23 行）、`docker-entrypoint-go.sh`、`scripts/go_browser_bridge.py`（94eaf5a9 的 `--port`/`--parent-pid` 改动沿用）、`tests/test_go_desktop_entrypoint.py`；新增文件全部独立，无冲突。
+- 8090 Python 入口未改；8092 未部署；未发镜像、未合主线。
