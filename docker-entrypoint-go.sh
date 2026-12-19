@@ -37,6 +37,21 @@ export JAVSP_XDESKTOP_CONTROL="${JAVSP_XDESKTOP_CONTROL:-/tmp/javsp-xdesktop.soc
 # runs Python subprocesses (scraper, health_probe, bridge) from vendor/JavSP.
 export PYTHONPATH="$app_dir${PYTHONPATH:+:$PYTHONPATH}"
 
+# Sidecar lifecycle (item 212). The Python browser bridge imports Selenium and
+# costs ~53 MiB RSS even when nobody runs manual verification, while the
+# container HEALTHCHECK (30s), the admin UI poller (15s idle) and the noVNC
+# authorization tick only ever read /health or /internal/browser/sessions.
+# The loopback gateway answers those reads itself and starts the real bridge on
+# the first /internal/browser/fetch, then stops it again once it has no session
+# and has been idle past JAVSP_BRIDGE_IDLE_SECONDS (default 300).
+# JAVSP_BRIDGE_LAZY=0 restores the original eager bridge + desktop layout
+# byte-for-byte (rollback switch). JAVSP_DESKTOP_LAZY=1 additionally moves the
+# desktop supervisor behind the same gateway; it stays opt-in until PSS is
+# measured on the target host.
+export JAVSP_BRIDGE_LAZY="${JAVSP_BRIDGE_LAZY:-1}"
+export JAVSP_DESKTOP_LAZY="${JAVSP_DESKTOP_LAZY:-0}"
+export JAVSP_BROWSER_BRIDGE_SCRIPT="${JAVSP_BROWSER_BRIDGE_SCRIPT:-$app_dir/scripts/go_browser_bridge.py}"
+
 # One process owns the desktop: Xvfb stays up for headed Chromium, x11vnc is
 # started when a viewer asks for it (same contract as the Python image). The
 # supervisor is respawned if it dies (crash / OOM kill): a stale control
@@ -44,15 +59,17 @@ export PYTHONPATH="$app_dir${PYTHONPATH:+:$PYTHONPATH}"
 # the rest of the container's life. Single ownership is unchanged — the
 # supervisor itself holds the desktop flock, and when another owner already
 # answers on the control socket this loop stands down instead of competing.
-(
-    trap 'exit 0' TERM INT
-    delay=1
-    while :; do
-        started=$(date +%s)
-        # A non-zero exit is exactly the case this loop exists for (crash /
-        # OOM kill); it must not trip set -e and abort the respawn loop.
-        python3 -m javsp_web.browser_manager --desktop-supervisor || true
-        if python3 - "$JAVSP_XDESKTOP_CONTROL" <<'PY'
+# With JAVSP_DESKTOP_LAZY=1 the gateway owns this supervision instead.
+start_desktop_supervisor() {
+    (
+        trap 'exit 0' TERM INT
+        delay=1
+        while :; do
+            started=$(date +%s)
+            # A non-zero exit is exactly the case this loop exists for (crash /
+            # OOM kill); it must not trip set -e and abort the respawn loop.
+            python3 -m javsp_web.browser_manager --desktop-supervisor || true
+            if python3 - "$JAVSP_XDESKTOP_CONTROL" <<'PY'
 import socket, sys
 try:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
@@ -63,33 +80,72 @@ try:
 except OSError:
     raise SystemExit(1)
 PY
-        then
-            exit 0  # Another owner already supervises this desktop.
-        fi
-        now=$(date +%s)
-        if [ "$((now - started))" -ge 30 ]; then delay=1; fi
-        sleep "$delay"
-        delay=$((delay * 2))
-        if [ "$delay" -gt 30 ]; then delay=30; fi
-    done
-) &
+            then
+                exit 0  # Another owner already supervises this desktop.
+            fi
+            now=$(date +%s)
+            if [ "$((now - started))" -ge 30 ]; then delay=1; fi
+            sleep "$delay"
+            delay=$((delay * 2))
+            if [ "$delay" -gt 30 ]; then delay=30; fi
+        done
+    ) &
+}
 
-# Python browser-session bridge: Go's HTTPBrowserBackend calls
-# /internal/browser/{fetch,result,sessions,scopes/close} here.
-python3 "$app_dir/scripts/go_browser_bridge.py" &
+# Supervised loopback gateway: it answers the bridge contract on
+# JAVSP_BROWSER_BRIDGE_PORT (and, with JAVSP_DESKTOP_LAZY=1, the desktop
+# control socket). A crash is respawned with the same 1s..30s backoff; the
+# gateway's own lock decides whether another owner already supervises the
+# sidecars, and exit code 75 means an external bridge owns the port.
+start_sidecar_gateway() {
+    (
+        trap 'exit 0' TERM INT
+        delay=1
+        while :; do
+            started=$(date +%s)
+            rc=0
+            python3 "$app_dir/scripts/go_sidecar_gateway.py" || rc=$?
+            if [ "$rc" -eq 75 ]; then
+                exit 0
+            fi
+            if python3 "$app_dir/scripts/go_sidecar_gateway.py" --owner-check; then
+                exit 0  # Another gateway already owns the sidecars.
+            fi
+            now=$(date +%s)
+            if [ "$((now - started))" -ge 30 ]; then delay=1; fi
+            sleep "$delay"
+            delay=$((delay * 2))
+            if [ "$delay" -gt 30 ]; then delay=30; fi
+        done
+    ) &
+}
+
+if [ "$JAVSP_BRIDGE_LAZY" = "1" ]; then
+    if [ "$JAVSP_DESKTOP_LAZY" != "1" ]; then
+        start_desktop_supervisor
+    fi
+    start_sidecar_gateway
+else
+    start_desktop_supervisor
+    # Python browser-session bridge: Go's HTTPBrowserBackend calls
+    # /internal/browser/{fetch,result,sessions,scopes/close} here.
+    python3 "$JAVSP_BROWSER_BRIDGE_SCRIPT" &
+fi
 
 display_number="${DISPLAY#:}"
 display_number="${display_number%%.*}"
 display_path="${JAVSP_X11_SOCKET_DIR:-/tmp/.X11-unix}/X${display_number}"
-attempt=0
-while [ ! -e "$display_path" ]; do
-    attempt=$((attempt + 1))
-    if [ "$attempt" -ge 100 ]; then
-        echo "warning: X display ${DISPLAY} did not become ready" >&2
-        break
-    fi
-    sleep 0.1
-done
+if [ "$JAVSP_BRIDGE_LAZY" != "1" ] || [ "$JAVSP_DESKTOP_LAZY" != "1" ]; then
+    attempt=0
+    while [ ! -e "$display_path" ]; do
+        attempt=$((attempt + 1))
+        if [ "$attempt" -ge 100 ]; then
+            echo "warning: X display ${DISPLAY} did not become ready" >&2
+            break
+        fi
+        sleep 0.1
+    done
+fi
 
 # Wait for the desktop owner's control socket before serving: Go's
 # EnsureDesktop asks it to start x11vnc when a viewer connects. A missing

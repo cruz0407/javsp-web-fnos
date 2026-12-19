@@ -1541,6 +1541,20 @@ def run_supervisor():
         guard.close(); return 0  # Another owner already supervises this desktop.
     def stop(signum, frame): supervisor.stopping.set()
     signal.signal(signal.SIGTERM, stop); signal.signal(signal.SIGINT, stop)
+    # An on-demand launcher (item 212) sets JAVSP_PARENT_PID: the desktop owner
+    # must never outlive the gateway that spawned it. Without the variable
+    # (docker-entrypoint.sh, manual start) the supervisor stays unchanged.
+    parent_pid = 0
+    try: parent_pid = int((os.environ.get('JAVSP_PARENT_PID') or '').strip() or '0')
+    except ValueError: parent_pid = 0
+    if parent_pid > 0:
+        def watch_parent():
+            while not supervisor.stopping.wait(1.0):
+                if os.getppid() != parent_pid or not _pid_alive(parent_pid):
+                    print('browser_manager: 父进程已退出，桌面守护退出', file=sys.stderr, flush=True)
+                    supervisor.stopping.set()
+                    return
+        threading.Thread(target=watch_parent, daemon=True).start()
     try:
         if not supervisor.ensure_display():
             print(f'warning: X display {supervisor.display} 不可用，人工验证浏览器将无法启动', file=sys.stderr)

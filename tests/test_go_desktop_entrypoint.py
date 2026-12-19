@@ -18,6 +18,7 @@ POSIX-only (sh + AF_UNIX + signals); skipped on other platforms. No third-party
 imports: the fakes speak the frozen control protocol with the standard library.
 """
 import contextlib
+import http.client
 import json
 import os
 import shutil
@@ -45,6 +46,9 @@ case "$*" in
     ;;
   *go_browser_bridge.py*)
     exec "$REAL_PYTHON" "$STATE/fake_bridge.py" "$STATE" "$BRIDGE_PORT"
+    ;;
+  *go_sidecar_gateway.py*)
+    exec "$REAL_PYTHON" "$@"
     ;;
   "- "*)
     exec "$REAL_PYTHON" "$@"
@@ -150,15 +154,34 @@ FAKE_BRIDGE = """
 import json, os, signal, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 state, port = sys.argv[1], int(sys.argv[2])
+with open(os.path.join(state, 'fake_bridge_spawns.log'), 'a') as handle:
+    handle.write(str(os.getpid()) + '\\n')
 class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        body = json.dumps({'status': 'ok', 'service': 'javsp-browser-bridge',
-                           'sessions': 0}).encode()
-        self.send_response(200)
+    def _json(self, status, payload):
+        body = json.dumps(payload).encode()
+        self.send_response(status)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+    def do_GET(self):
+        if self.path == '/health':
+            self._json(200, {'status': 'ok', 'service': 'javsp-browser-bridge',
+                             'sessions': 0})
+        elif self.path == '/internal/browser/sessions':
+            self._json(200, {'sessions': []})
+        else:
+            self._json(404, {'detail': 'not found'})
+    def do_POST(self):
+        length = int(self.headers.get('Content-Length') or '0')
+        if length:
+            self.rfile.read(length)
+        if self.path == '/internal/browser/fetch':
+            self._json(200, {'job_id': 'lazy-job'})
+        elif self.path == '/internal/browser/scopes/close':
+            self._json(200, {'ok': True})
+        else:
+            self._json(404, {'detail': 'not found'})
     def log_message(self, *args):
         pass
 server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
@@ -236,6 +259,11 @@ class GoDesktopEntrypointTests(unittest.TestCase):
             'JAVSP_XDESKTOP_CONTROL': str(self.control),
             'JAVSP_BROWSER_BRIDGE_PORT': str(self.port),
             'JAVSP_WEB_PORT': '8090',
+            'JAVSP_PYTHON': real_python,
+            # Existing P6 contract tests pin the original resident layout
+            # (JAVSP_BRIDGE_LAZY=0 rollback switch); the lazy gateway has its
+            # own test below.
+            'JAVSP_BRIDGE_LAZY': '0',
         }
         self.env.pop('JAVSP_MANUAL_BROWSER_URL', None)
         self._owned_control = None
@@ -368,6 +396,19 @@ class GoDesktopEntrypointTests(unittest.TestCase):
                         os.kill(pid, SIGKILL)
                 except (ValueError, OSError):
                     pass
+        gateway_pid = self.tmp / 'gateway.pid'
+        if gateway_pid.exists():
+            try:
+                pid = int(gateway_pid.read_text().strip())
+                if _pid_alive(pid):
+                    os.kill(pid, signal.SIGTERM)
+                    deadline = time.monotonic() + 5
+                    while _pid_alive(pid) and time.monotonic() < deadline:
+                        time.sleep(0.1)
+                    if _pid_alive(pid):
+                        os.kill(pid, SIGKILL)
+            except (ValueError, OSError):
+                pass
         if self._owned_control is not None:
             self._owned_control.close()
             self._owned_control = None
@@ -442,6 +483,71 @@ class GoDesktopEntrypointTests(unittest.TestCase):
         go_log = (self.state / 'go.log').read_text().splitlines()
         self.assertEqual(len(go_log), 2, go_log)
         self.assertEqual(go_log[1], f'JAVSP_MANUAL_BROWSER_URL=http://127.0.0.1:{self.port}')
+
+    def _gateway_json(self, method, path, payload=None, timeout=15):
+        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=timeout)
+        try:
+            body = None
+            headers = {}
+            if payload is not None:
+                body = json.dumps(payload).encode()
+                headers['Content-Type'] = 'application/json'
+            connection.request(method, path, body=body, headers=headers)
+            response = connection.getresponse()
+            raw = response.read()
+            decoded = json.loads(raw) if raw else {}
+            return response.status, decoded if isinstance(decoded, dict) else {}
+        finally:
+            connection.close()
+
+    def test_lazy_bridge_gateway_answers_probes_and_starts_bridge_on_fetch(self):
+        shutil.copy(ROOT / 'scripts' / 'go_sidecar_gateway.py',
+                    self.app_dir / 'scripts' / 'go_sidecar_gateway.py')
+        self.env.update({
+            'JAVSP_BRIDGE_LAZY': '1',
+            'JAVSP_DESKTOP_LAZY': '0',
+            'JAVSP_BROWSER_BRIDGE_SCRIPT': str(self.state / 'fake_bridge.py'),
+            'JAVSP_BRIDGE_IDLE_SECONDS': '1',
+            'JAVSP_SIDECAR_TICK_SECONDS': '0.2',
+            'JAVSP_SIDECAR_LOCK': str(self.tmp / 'gateway.lock'),
+            'JAVSP_SIDECAR_PID_FILE': str(self.tmp / 'gateway.pid'),
+        })
+        result, _, stderr = self.run_entrypoint()
+        self.assertEqual(result.returncode, 0, stderr)
+        self.assertNotIn('did not become ready', stderr)
+        self.assertEqual(len(self.supervisor_calls()), 1)
+        self.assertEqual(self.spawn_log().count('Xvfb'), 1)
+        # The entrypoint must not spawn the bridge itself in lazy mode.
+        startup_bridge_calls = [line for line in self.calls() if 'go_browser_bridge.py' in line]
+        self.assertEqual(startup_bridge_calls, [], self.calls())
+        spawns = self.state / 'fake_bridge_spawns.log'
+        self.assertFalse(spawns.exists() and spawns.read_text().strip())
+        status, health = self._gateway_json('GET', '/health', timeout=3)
+        self.assertEqual(status, 200)
+        self.assertEqual(health['status'], 'ok')
+        self.assertEqual(health['service'], 'javsp-browser-bridge')
+        self.assertFalse(health['bridge_running'])
+        self.assertEqual(health['bridge_state'], 'stopped')
+        status, payload = self._gateway_json(
+            'POST', '/internal/browser/fetch',
+            {'token': 't', 'url': 'http://127.0.0.1/', 'timeout': 30}, timeout=10)
+        self.assertEqual(status, 200)
+        self.assertEqual(payload.get('job_id'), 'lazy-job')
+        self.assertTrue(_pid_alive(int(spawns.read_text().strip())))
+        # No session and the 1 s idle window passed -> the bridge stops again.
+        stopped = False
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
+            try:
+                _, health = self._gateway_json('GET', '/health', timeout=2)
+                if health.get('bridge_state') == 'stopped':
+                    stopped = True
+                    break
+            except OSError:
+                pass
+            time.sleep(0.2)
+        self.assertTrue(stopped, 'lazy bridge did not stop after the idle window')
+        self.assertEqual(len(spawns.read_text().splitlines()), 1)
 
 
 if __name__ == '__main__':
