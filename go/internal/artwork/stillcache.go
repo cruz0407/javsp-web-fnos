@@ -1,6 +1,7 @@
 package artwork
 
 import (
+	"bufio"
 	"container/list"
 	"crypto/sha256"
 	"image"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 
 	"javsp-go/internal/imaging"
 )
@@ -219,26 +221,17 @@ func placeholderFromContent(content []byte) bool {
 	return placeholderFromImage(img)
 }
 
-// computeSignature derives only the dedup signature (one read, sha256, one
-// decode), matching _still_signature's work profile.
-func computeSignature(key stillStatKey) (stillSignature, error) {
-	content, err := os.ReadFile(key.path)
-	if err != nil {
-		return stillSignature{}, err
-	}
-	digest := sha256.Sum256(content)
-	img, err := imaging.DecodeBytes(content)
-	if err != nil {
-		return stillSignature{digest: digest}, nil
-	}
-	return signatureFromImage(img, content, digest), nil
-}
+// stillDecodeCount counts computeStill calls so tests (and the cold-first
+// gate) can assert a gallery is decoded once per still instead of once per
+// concurrent request.
+var stillDecodeCount atomic.Int64
 
 // computeStill derives BOTH cached decisions from one read and one decode
 // for the parallel warm: the values are deterministic functions of the file
 // bytes, so sharing the decode is a pure speedup over Python's two independent
 // cache misses.
 func computeStill(key stillStatKey) (bool, stillSignature, error) {
+	stillDecodeCount.Add(1)
 	content, err := os.ReadFile(key.path)
 	if err != nil {
 		return false, stillSignature{}, err
@@ -249,6 +242,108 @@ func computeStill(key stillStatKey) (bool, stillSignature, error) {
 		return false, stillSignature{digest: digest}, nil
 	}
 	return placeholderFromImage(img), signatureFromImage(img, content, digest), nil
+}
+
+// stillFlight is one in-flight computeStill for a stat key.
+type stillFlight struct {
+	done        chan struct{}
+	placeholder bool
+	sig         stillSignature
+	err         error
+}
+
+// stillFlights coalesces concurrent decodes of the same still. The cold NAS
+// detail paint decodes the whole gallery on the detail request and again on
+// each concurrent fanart/{index>0} request (six requests, 17 stills each = 102
+// pure-Go decodes on the 189·193 cold first paint); one shared computation per
+// stat key turns that into 17.
+var stillFlights = struct {
+	mu sync.Mutex
+	m  map[stillStatKey]*stillFlight
+}{m: map[stillStatKey]*stillFlight{}}
+
+// computeStillShared returns the placeholder verdict and dedup signature for
+// one stat key, running computeStill at most once across concurrent callers
+// and caching both decisions. Memory of the result belongs to the caller: the
+// LRUs carry the freshness key.
+func computeStillShared(key stillStatKey) (bool, stillSignature, error) {
+	if placeholder, ok := placeholderCache.get(key); ok {
+		if sig, okSig := signatureCache.get(key); okSig {
+			return placeholder.(bool), sig.(stillSignature), nil
+		}
+	}
+	stillFlights.mu.Lock()
+	if flight, ok := stillFlights.m[key]; ok {
+		stillFlights.mu.Unlock()
+		<-flight.done
+		return flight.placeholder, flight.sig, flight.err
+	}
+	// Re-check under the flight lock: a flight that just finished wrote both
+	// caches before removing itself, so a caller that missed the caches above
+	// while that flight was ending must not start a second decode.
+	if cachedPlaceholder, ok := placeholderCache.get(key); ok {
+		if cachedSig, okSig := signatureCache.get(key); okSig {
+			stillFlights.mu.Unlock()
+			return cachedPlaceholder.(bool), cachedSig.(stillSignature), nil
+		}
+	}
+	flight := &stillFlight{done: make(chan struct{})}
+	stillFlights.m[key] = flight
+	stillFlights.mu.Unlock()
+	flight.placeholder, flight.sig, flight.err = computeStill(key)
+	if flight.err == nil {
+		placeholderCache.put(key, flight.placeholder)
+		signatureCache.put(key, flight.sig)
+	}
+	stillFlights.mu.Lock()
+	if stillFlights.m[key] == flight {
+		delete(stillFlights.m, key)
+	}
+	stillFlights.mu.Unlock()
+	close(flight.done)
+	return flight.placeholder, flight.sig, flight.err
+}
+
+// headerPlaceholder answers is_placeholder from the image header alone. The
+// DMM NOW PRINTING gate is an aspect test (90/122 +/- 0.015), so a still whose
+// header aspect lies elsewhere cannot be a placeholder: Python's
+// validate_image decodes fully but returns False for every non-DMM aspect, so
+// the header verdict is the same answer without the pure-Go decode (the P15
+// fanart/0 fast path, generalised to every gallery candidate). Only the rare
+// DMM-shaped file is decoded.
+func headerPlaceholder(key stillStatKey) bool {
+	file, err := os.Open(key.path)
+	if err != nil {
+		return false
+	}
+	cfg, _, err := imaging.DecodeConfigReader(bufio.NewReaderSize(file, 32*1024))
+	_ = file.Close()
+	if err != nil {
+		return false
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width*cfg.Height > 64_000_000 {
+		return false
+	}
+	if math.Abs(float64(cfg.Width)/float64(cfg.Height)-90.0/122.0) > 0.015 {
+		return false
+	}
+	content, err := os.ReadFile(key.path)
+	if err != nil {
+		return false
+	}
+	return placeholderFromContent(content)
+}
+
+// candidatePlaceholder answers is_placeholder for a gallery candidate, header
+// first and memoized in the stat-keyed 2048-entry LRU (same key as Python's
+// lru_cache).
+func candidatePlaceholder(key stillStatKey) bool {
+	if value, ok := placeholderCache.get(key); ok {
+		return value.(bool)
+	}
+	placeholder := headerPlaceholder(key)
+	placeholderCache.put(key, placeholder)
+	return placeholder
 }
 
 // grayMatchesDMM is _known_placeholder's mean-absolute-error test against the
@@ -278,16 +373,18 @@ func cachedPlaceholder(key stillStatKey) bool {
 	return placeholder
 }
 
-// cachedSignature answers _still_signature through the 512-entry LRU.
+// cachedSignature answers _still_signature through the 512-entry LRU. A miss
+// shares the gallery decode with a concurrent warm (computeStillShared) and
+// also fills the placeholder verdict that computeStill derives from the same
+// decoded frame.
 func cachedSignature(key stillStatKey) (stillSignature, error) {
 	if value, ok := signatureCache.get(key); ok {
 		return value.(stillSignature), nil
 	}
-	sig, err := computeSignature(key)
+	_, sig, err := computeStillShared(key)
 	if err != nil {
 		return stillSignature{}, err
 	}
-	signatureCache.put(key, sig)
 	return sig, nil
 }
 
@@ -342,12 +439,9 @@ func WarmStillKeys(keys []stillStatKey) {
 		go func() {
 			defer wg.Done()
 			for key := range queue {
-				placeholder, sig, err := computeStill(key)
-				if err != nil {
-					continue
-				}
-				placeholderCache.put(key, placeholder)
-				signatureCache.put(key, sig)
+				// computeStillShared coalesces with a concurrent request's
+				// warm of the same still (detail + fanart/1..N).
+				_, _, _ = computeStillShared(key)
 			}
 		}()
 	}

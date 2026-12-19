@@ -44,6 +44,12 @@ cover/0?thumbnail=true) on BOTH stacks against the SAME fixture, and asserts:
   on platforms without the fast (cgo libjpeg-turbo) decoder; CI runs the full
   gate.
 
+189·193 adds the cold-process first-paint gate (``cold_first_gate``): fresh GO
+and Python processes on identical data copies with no derivative cache fire
+detail + fanart/0..5?width=320 at the same instant (the detail view's cold
+burst) and assert Go wall <= PY * 1.2 with every single Go request <= 250ms,
+plus status / detail-JSON / ETag / dimension parity.
+
 Usage (repository root, interpreter with requirements.txt installed)::
 
     python scripts/detail_gate.py --films 99 --report /tmp/detail-gate.json
@@ -101,6 +107,15 @@ P14_ARTWORK_ENDPOINTS = (("stills", "/fanart/0"), ("backdrop", "/backdrop"),
 # Python must read a derivative GO wrote (mutual cache recognition).
 CROSS_CACHE_BUDGET_MS = 50.0
 CROSS_CACHE_VERSION = "p15-cross-v1"
+# 189·193: cold-process first paint. The detail view asks detail + fanart/0..5
+# (width=320) at the same instant on a process that has decoded nothing yet;
+# the NAS HAR measured Go detail 1089ms and fanart/0..5 496 / 1060-1112ms
+# against ~0.76s for the whole burst on Python. Gate: Go wall <= PY * 1.2 and
+# every single Go request <= 250ms.
+COLD_FIRST_FACTOR = 1.2
+COLD_FIRST_CONCURRENCY = 6
+COLD_FIRST_SINGLE_BUDGET_MS = 250.0
+COLD_FIRST_SETTLE_SECONDS = 0.3
 # The per-file suffixes incremental.Inspector._SIGNATURE_SUFFIXES hashes into a
 # directory signature (video + nfo + image extensions).
 SIGNATURE_SUFFIXES = {
@@ -1308,6 +1323,160 @@ class Gate:
         self.cross_summary = summary
         return summary
 
+    # -- 189·193 cold-process first paint -----------------------------------
+    def _cold_first_burst(self, port: int, film_id: str, count: int) -> dict:
+        """Fire detail + fanart/0..count-1?width=320 together from a barrier.
+
+        One client (own cookie jar) per request: the browser opens one
+        connection per URL, so all seven requests must hit the server at the
+        same instant. Returns the per-path (response, elapsed_ms) pairs and the
+        wall time from the barrier release to the last response.
+        """
+        paths = [f"/api/tasks/{film_id}"]
+        paths += [f"/api/tasks/{film_id}/fanart/{index}?width=320"
+                  for index in range(count)]
+        clients = []
+        for _ in paths:
+            client = sc.Client(port)
+            if client.login().status != 200:
+                raise RuntimeError(f"cold-first login failed on port {port}")
+            clients.append(client)
+        outcomes: dict[str, tuple] = {}
+        barrier = threading.Barrier(len(paths) + 1)
+
+        def fire(path, client, gate=barrier, out=outcomes):
+            gate.wait()
+            start = time.perf_counter()
+            response = client.request("GET", path, timeout=120)
+            out[path] = (response, (time.perf_counter() - start) * 1000)
+
+        threads = [threading.Thread(target=fire, args=(path, client))
+                   for path, client in zip(paths, clients, strict=False)]
+        for thread in threads:
+            thread.start()
+        wall_start = time.perf_counter()
+        barrier.wait()
+        for thread in threads:
+            thread.join()
+        wall_ms = (time.perf_counter() - wall_start) * 1000
+        return {"paths": paths, "outcomes": outcomes, "wall_ms": wall_ms}
+
+    def cold_first_gate(self):
+        """189·193: cold process first paint (detail + 6 fanart w320) at once.
+
+        The NAS HAR showed a cold Go process answering detail in 1089ms and
+        fanart/0..5 in 496ms / 1060-1112ms where Python answered the same burst
+        in ~0.76s. Root cause: the detail classify and EVERY fanart/{index>0}
+        request decoded the whole still gallery (6 requests x 17 stills = 102
+        pure-Go decodes). This gate starts a fresh Go process and a fresh
+        Python process on identical data copies without a derivative cache,
+        fires the same seven requests at the same instant on each stack, and
+        asserts:
+
+        * Go wall <= PY wall * 1.2;
+        * every single Go request <= 250ms;
+        * status 200 on all seven routes, detail JSON parity, and ETag +
+          decoded-dimension parity for the derived fanart JPEGs (Go's stdlib
+          encoder differs from libjpeg, the pixels do not).
+        """
+        h = self.h
+        film = max(self.catalog, key=lambda entry: entry.get("stills", 0))
+        count = min(COLD_FIRST_CONCURRENCY, int(film.get("stills", 0)))
+        name = ("cold process first paint (detail + 6 fanart w320 concurrent, "
+                "GO<=PY*1.2, single<=250ms)")
+        summary = {"film": film["code"], "concurrency": count,
+                   "stills": int(film.get("stills", 0)),
+                   "factor": COLD_FIRST_FACTOR,
+                   "single_budget_ms": COLD_FIRST_SINGLE_BUDGET_MS}
+        if self.skip_timing:
+            self.report.add("byte", name, True, gating=False, skipped=True,
+                            details={"reason": "--skip-timing", "summary": summary})
+            summary.update({"passed": True, "skipped": True})
+            self.cold_first_summary = summary
+            return summary
+        if count < 2:
+            self.report.add("byte", name, False, gating=True,
+                            details={"reason": "fixture has no film with >= 2 stills"})
+            summary.update({"passed": False, "error": "no film with stills"})
+            self.cold_first_summary = summary
+            return summary
+        work = h.root / "cold-first-paint"
+        if work.exists():
+            with contextlib.suppress(OSError):
+                shutil.rmtree(work)
+        work.mkdir(parents=True, exist_ok=True)
+        bursts = {}
+        current = None
+        try:
+            for kind in ("go", "py"):
+                data = work / f"{kind}-data"
+                shutil.copytree(h.root / "fixture" / "data", data)
+                proc, out, client = self._start_cross_server(kind, data, work, "coldfirst")
+                current = (proc, out)
+                time.sleep(COLD_FIRST_SETTLE_SECONDS)
+                bursts[kind] = self._cold_first_burst(client.port, film["id"], count)
+                self._stop_cross_proc(proc, out)
+                current = None
+            go, py = bursts["go"], bursts["py"]
+            failures = []
+            for path in go["paths"]:
+                go_response, _ = go["outcomes"][path]
+                py_response, _ = py["outcomes"][path]
+                if go_response.status != py_response.status or go_response.status != 200:
+                    failures.append(f"{path}: status go={go_response.status} "
+                                    f"py={py_response.status}")
+            detail_path = go["paths"][0]
+            detail_diffs, _ = compare_json(go["outcomes"][detail_path][0].body,
+                                           py["outcomes"][detail_path][0].body,
+                                           [work / "go-data"], [work / "py-data"])
+            failures.extend(f"detail: {diff}" for diff in detail_diffs)
+            for path in go["paths"][1:]:
+                go_response, _ = go["outcomes"][path]
+                py_response, _ = py["outcomes"][path]
+                if go_response.header("etag") != py_response.header("etag"):
+                    failures.append(f"{path}: etag go={go_response.header('etag')} "
+                                    f"py={py_response.header('etag')}")
+                go_dims, py_dims = (image_dimensions(go_response.body),
+                                    image_dimensions(py_response.body))
+                if go_dims is None or go_dims != py_dims:
+                    failures.append(f"{path}: derived dims go={go_dims} py={py_dims}")
+            go_times = [go["outcomes"][path][1] for path in go["paths"]]
+            py_times = [py["outcomes"][path][1] for path in py["paths"]]
+            wall_ok = go["wall_ms"] <= py["wall_ms"] * COLD_FIRST_FACTOR
+            single_ok = max(go_times) <= COLD_FIRST_SINGLE_BUDGET_MS
+            if not wall_ok:
+                failures.append(f"wall go={go['wall_ms']:.1f}ms > "
+                                f"py={py['wall_ms']:.1f}ms * {COLD_FIRST_FACTOR}")
+            if not single_ok:
+                failures.append(f"slowest go request {max(go_times):.1f}ms > "
+                                f"{COLD_FIRST_SINGLE_BUDGET_MS:.0f}ms")
+            summary.update({
+                "passed": not failures,
+                "failures": failures[:10],
+                "wall_ok": wall_ok,
+                "single_ok": single_ok,
+                "go_wall_ms": round(go["wall_ms"], 2),
+                "py_wall_ms": round(py["wall_ms"], 2),
+                "go_detail_ms": round(go["outcomes"][detail_path][1], 2),
+                "go_fanart_ms": [round(go["outcomes"][path][1], 2)
+                                 for path in go["paths"][1:]],
+                "go_slowest_ms": round(max(go_times), 2),
+                "py_detail_ms": round(py["outcomes"][detail_path][1], 2),
+                "py_fanart_ms": [round(py["outcomes"][path][1], 2)
+                                 for path in py["paths"][1:]],
+                "py_slowest_ms": round(max(py_times), 2),
+            })
+            self.report.add("byte", name, not failures, gating=True, details=summary)
+        except BaseException as error:  # noqa: BLE001 - record as a gating failure
+            summary.update({"passed": False, "error": repr(error)})
+            self.report.add("byte", name, False, gating=True,
+                            details={"reason": repr(error)})
+        finally:
+            if current is not None:
+                self._stop_cross_proc(*current)
+        self.cold_first_summary = summary
+        return summary
+
     def timing_gates(self):
         summary = {}
         for endpoint in ENDPOINTS:
@@ -1455,6 +1624,8 @@ def main(argv=None) -> int:
         harness.stop()
         cross_summary = gate.cross_cache_gate()
         gate_summary["cross_cache"] = cross_summary
+        cold_first_summary = gate.cold_first_gate()
+        gate_summary["cold_first"] = cold_first_summary
     except BaseException as error:  # noqa: BLE001
         report.note(f"gate aborted: {error!r}")
         if harness is not None:
@@ -1483,6 +1654,7 @@ def main(argv=None) -> int:
         "skip_timing": args.skip_timing,
         "timing": gate_summary,
         "cross_cache": getattr(gate, "cross_summary", None) if gate else None,
+        "cold_first": getattr(gate, "cold_first_summary", None) if gate else None,
         "parity_failures": gate.parity_failures if gate else [],
         "notes": report.notes,
         "summary": report.summary(),

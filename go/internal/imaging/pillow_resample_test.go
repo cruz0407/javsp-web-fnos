@@ -2,6 +2,7 @@ package imaging
 
 import (
 	"image"
+	"image/color"
 	"testing"
 )
 
@@ -207,6 +208,53 @@ func TestPillowLanczosRGB32MatchesPillow(t *testing.T) {
 		}
 		t.Fatalf("32x32 RGB LANCZOS thumbnail diverges from Pillow at byte %d: got %d want %d",
 			first, got[first], pillowGoldenRGB32[first])
+	}
+}
+
+// TestPillowRGBBytesYCbCrMatchesReference pins the sub-sampled YCbCr fast
+// path (4:2:0 / 4:2:2 chroma indexing) to the per-pixel YCbCr.COffset +
+// color.YCbCrToRGB reference it replaced, for every subsample ratio and for
+// an even-origin sub-image.
+func TestPillowRGBBytesYCbCrMatchesReference(t *testing.T) {
+	reference := func(img *image.YCbCr) []uint8 {
+		b := img.Bounds()
+		out := make([]uint8, b.Dx()*b.Dy()*3)
+		for y := 0; y < b.Dy(); y++ {
+			for x := 0; x < b.Dx(); x++ {
+				sx, sy := b.Min.X+x, b.Min.Y+y
+				r, g, bl := color.YCbCrToRGB(img.Y[img.YOffset(sx, sy)],
+					img.Cb[img.COffset(sx, sy)], img.Cr[img.COffset(sx, sy)])
+				i := (y*b.Dx() + x) * 3
+				out[i], out[i+1], out[i+2] = r, g, bl
+			}
+		}
+		return out
+	}
+	for _, ratio := range []image.YCbCrSubsampleRatio{
+		image.YCbCrSubsampleRatio420, image.YCbCrSubsampleRatio422,
+		image.YCbCrSubsampleRatio444, image.YCbCrSubsampleRatio440,
+	} {
+		for _, offset := range []int{0, 2} {
+			rect := image.Rect(offset, offset, offset+18, offset+10)
+			img := image.NewYCbCr(rect, ratio)
+			for i := range img.Y {
+				img.Y[i] = uint8((i*37 + 11) % 256)
+			}
+			for i := range img.Cb {
+				img.Cb[i] = uint8((i*53 + 7) % 256)
+			}
+			for i := range img.Cr {
+				img.Cr[i] = uint8((i*29 + 19) % 256)
+			}
+			got, w, h := pillowRGBBytes(img)
+			want := reference(img)
+			if w != rect.Dx() || h != rect.Dy() {
+				t.Fatalf("ratio %v offset %d dims = %dx%d", ratio, offset, w, h)
+			}
+			if string(got) != string(want) {
+				t.Fatalf("ratio %v offset %d RGB bytes differ from the per-pixel reference", ratio, offset)
+			}
+		}
 	}
 }
 

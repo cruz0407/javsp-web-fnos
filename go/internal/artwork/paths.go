@@ -460,32 +460,84 @@ func (s *Service) fanartPathZero(inputPath string, output map[string]any) string
 		if !candidate.ok {
 			continue
 		}
-		if cached, hit := placeholderCache.get(candidate.key); hit {
-			if cached.(bool) {
-				continue
-			}
-			if signatureCache.has(candidate.key) {
-				return candidate.path
-			}
-			f, err := os.Open(candidate.key.path)
-			if err != nil {
-				continue
-			}
-			_ = f.Close()
-			return candidate.path
-		}
-		content, err := os.ReadFile(candidate.key.path)
-		if err != nil {
-			// Python: is_placeholder catches OSError -> False, then
-			// StillDuplicates.add raises OSError and tasks._unique_stills skips it.
+		// Header-only placeholder verdict (candidatePlaceholder): shared with
+		// the signature cache when the gallery is decoded for another index.
+		if candidatePlaceholder(candidate.key) {
 			continue
 		}
-		placeholder := placeholderFromContent(content)
-		placeholderCache.put(candidate.key, placeholder)
-		if placeholder {
+		// Python: StillDuplicates.add raises OSError on an unreadable file and
+		// tasks._unique_stills skips it.
+		if file, err := os.Open(candidate.key.path); err != nil {
 			continue
+		} else {
+			_ = file.Close()
 		}
 		return candidate.path
+	}
+	return ""
+}
+
+// fanartPathAt returns tasks._fanart_paths(input, output)[index] for index > 0
+// with a lazy prefix decision (189·193): the cold detail paint requests
+// fanart/1..5 at once, and each of those used to decode the WHOLE gallery
+// (placeholder verdict + 32x32 LANCZOS dedup signature for every still) even
+// though index N is decided by the first N+1 distinct stills.
+//
+// Semantics are decideGallery's exactly: candidates in gallery order, header
+// placeholder filter (candidatePlaceholder), then StillDuplicates (exact
+// digest + near-duplicate thumbnail) in the same order. Only the prefix needed
+// to reach index+1 kept stills is decoded (one batch, warmed in parallel and
+// shared with any concurrent detail/other fanart request through
+// computeStillShared). If the gallery's decided order is already memoized the
+// index is answered from the digest cache without any decode.
+func (s *Service) fanartPathAt(inputPath string, output map[string]any, index int) string {
+	candidates := s.fanartGalleryCandidates(inputPath, output)
+	if cached, ok := galleryOrders.get(galleryDigest("fanart", candidates)); ok {
+		if index >= 0 && index < len(cached) {
+			return cached[index]
+		}
+		return ""
+	}
+	duplicates := newStillDuplicates()
+	kept := 0
+	scanned := 0
+	var batch []galleryCandidate
+	for scanned < len(candidates) {
+		// Collect just enough non-placeholder candidates to cover the remaining
+		// positions; a duplicate inside the batch extends the loop by one.
+		batch = batch[:0]
+		need := index + 1 - kept
+		for scanned < len(candidates) && len(batch) < need {
+			candidate := candidates[scanned]
+			scanned++
+			if !candidate.ok || candidatePlaceholder(candidate.key) {
+				continue
+			}
+			batch = append(batch, candidate)
+		}
+		if len(batch) == 0 {
+			break
+		}
+		keys := make([]stillStatKey, 0, len(batch))
+		for _, candidate := range batch {
+			keys = append(keys, candidate.key)
+		}
+		// Parallel decode of the prefix batch; coalesced per key with the
+		// concurrent detail ClassifyStills warm and the other fanart requests.
+		WarmStillKeys(keys)
+		for _, candidate := range batch {
+			if placeholderForKey(candidate.key, candidate.ok) {
+				continue
+			}
+			distinct, err := duplicates.addKey(candidate.key, candidate.ok)
+			if err != nil || !distinct {
+				continue
+			}
+			if kept == index {
+				return candidate.path
+			}
+			kept++
+		}
 	}
 	return ""
 }
@@ -683,11 +735,7 @@ func (s *Service) getFanartPath(ctx context.Context, taskID string, index int) (
 		}
 		return "", nil
 	}
-	paths := s.fanartPaths(taskInputDirectory(task), output, false)
-	if index < len(paths) {
-		return paths[index], nil
-	}
-	return "", nil
+	return s.fanartPathAt(taskInputDirectory(task), output, index), nil
 }
 
 // getBackdropPath mirrors tasks.get_backdrop_path.
