@@ -158,11 +158,11 @@ func PartNumber(filePath string) (int, bool) {
 
 // ValidateImage mirrors incremental.valid_image: non-empty and decodable image.
 func ValidateImage(p string) bool {
-	info, err := os.Stat(p)
+	info, err := statPath(p)
 	if err != nil || info.IsDir() || info.Size() == 0 {
 		return false
 	}
-	f, err := os.Open(p)
+	f, err := openPath(p)
 	if err != nil {
 		return false
 	}
@@ -243,14 +243,14 @@ func decodeTextBytes(raw []byte) string {
 }
 
 func parseNFO(p string) (*nfoMeta, error) {
-	info, err := os.Stat(p)
+	info, err := statPath(p)
 	if err != nil {
 		return nil, errors.New("NFO 文件不存在")
 	}
 	if info.Size() > 2*1024*1024 {
 		return nil, errors.New("NFO 超过 2MiB，未自动处理")
 	}
-	raw, err := os.ReadFile(p)
+	raw, err := readFileBytes(p)
 	if err != nil {
 		return nil, err
 	}
@@ -444,7 +444,7 @@ func (i *Inspector) listing(folder string) ([]string, []listingRecord, error) {
 		return append([]string(nil), paths...), append([]listingRecord(nil), records...), nil
 	}
 	i.mu.Unlock()
-	entries, err := os.ReadDir(folder)
+	entries, err := readDirPath(folder)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -542,7 +542,7 @@ func (i *Inspector) stat(p string) *FileStat {
 		return &copyValue
 	}
 	i.mu.Unlock()
-	info, err := os.Stat(p)
+	info, err := statPath(p)
 	var value *FileStat
 	if err == nil && !info.IsDir() {
 		value = &FileStat{Size: info.Size(), MtimeNS: info.ModTime().UnixNano(), CtimeNS: fileCtimeNs(info)}
@@ -868,7 +868,7 @@ func (i *Inspector) previewGap(video string, shared *bool, writable *bool, prese
 	} else {
 		hasPresent = false
 		if !isShared {
-			if info, err := os.Stat(target); err == nil && !info.IsDir() {
+			if info, err := statPath(target); err == nil && !info.IsDir() {
 				hasPresent = ValidateImage(target)
 			}
 		}
@@ -958,7 +958,7 @@ func (i *Inspector) Classify(ctx context.Context, videoPath string, learn bool) 
 	present := false
 	if !shared {
 		target := filepath.Join(folder, "preview.jpg")
-		if info, err := os.Stat(target); err == nil && !info.IsDir() {
+		if info, err := statPath(target); err == nil && !info.IsDir() {
 			present = ValidateImage(target)
 		}
 	}
@@ -1218,7 +1218,7 @@ func (i *Inspector) Classify(ctx context.Context, videoPath string, learn bool) 
 			}
 			sample = fp
 		}
-		if after, err := os.Stat(video); err != nil || after.Size() != stat.Size || after.ModTime().UnixNano() != stat.MtimeNS {
+		if after, err := statPath(video); err != nil || after.Size() != stat.Size || after.ModTime().UnixNano() != stat.MtimeNS {
 			return finish("deferred", "文件在检查时发生变化，稍后重新检查")
 		}
 		if i.media != nil {
@@ -1754,7 +1754,7 @@ func DiscoverVideos(inputPath string, inputFiles []string, minSize int64) ([]str
 			if InternalMediaPath(item) {
 				continue
 			}
-			info, err := os.Stat(item)
+			info, err := statPath(item)
 			if err != nil || info.IsDir() || !VideoExtensions[strings.ToLower(filepath.Ext(item))] {
 				return nil, fmt.Errorf("所选视频文件不存在或格式不支持: %s", item)
 			}
@@ -1766,14 +1766,14 @@ func DiscoverVideos(inputPath string, inputFiles []string, minSize int64) ([]str
 		return videos, nil
 	}
 	root := AbsPath(inputPath)
-	if _, err := os.Stat(root); err != nil {
+	if _, err := statPath(root); err != nil {
 		return nil, fmt.Errorf("无法读取输入目录: %v", err)
 	}
 	stack := []string{root}
 	for len(stack) > 0 {
 		folder := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		entries, err := os.ReadDir(folder)
+		entries, err := readDirPath(folder)
 		if err != nil {
 			if folder == root {
 				return nil, fmt.Errorf("无法读取输入目录: %v", err)
@@ -1919,7 +1919,7 @@ func PassesMinimumSize(p string, minimumSize int64, config map[string]any) bool 
 			return true
 		}
 	}
-	info, err := os.Stat(p)
+	info, err := statPath(p)
 	if err != nil {
 		return false
 	}

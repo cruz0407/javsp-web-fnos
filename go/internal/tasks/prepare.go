@@ -53,7 +53,7 @@ func newTaskID() string {
 }
 
 func taskName(inputPath string) string {
-	info, err := os.Stat(inputPath)
+	info, err := statPath(inputPath)
 	if err == nil && !info.IsDir() {
 		return strings.TrimSuffix(filepath.Base(inputPath), filepath.Ext(inputPath))
 	}
@@ -84,7 +84,7 @@ func taskName(inputPath string) string {
 }
 
 func fileSize(inputPath string) int64 {
-	info, err := os.Stat(inputPath)
+	info, err := statPath(inputPath)
 	if err != nil || info.IsDir() {
 		return 0
 	}
@@ -375,7 +375,7 @@ func PrepareTasks(ctx context.Context, opts PrepareOptions) (*PrepareResult, err
 		}
 	}
 	if opts.InputFiles == nil {
-		if _, err := os.Stat(inputPath); err != nil {
+		if _, err := statPath(inputPath); err != nil {
 			return nil, errors.New("输入路径不存在")
 		}
 	}

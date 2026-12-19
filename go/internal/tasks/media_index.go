@@ -434,7 +434,7 @@ func toInt64(v any) (int64, bool) {
 // Fingerprint mirrors media_index.fingerprint: sha256 over size + three blocks
 // with a before/after stat consistency check.
 func Fingerprint(path string) (string, error) {
-	before, err := os.Stat(path)
+	before, err := statPath(path)
 	if err != nil {
 		return "", err
 	}
@@ -450,7 +450,7 @@ func Fingerprint(path string) (string, error) {
 		offsets = append(offsets, offset)
 	}
 	sort.Slice(offsets, func(i, j int) bool { return offsets[i] < offsets[j] })
-	f, err := os.Open(path)
+	f, err := openPath(path)
 	if err != nil {
 		return "", err
 	}
@@ -467,7 +467,7 @@ func Fingerprint(path string) (string, error) {
 		digest.Write([]byte(strconv.FormatInt(offset, 10)))
 		digest.Write(buf[:n])
 	}
-	after, err := os.Stat(path)
+	after, err := statPath(path)
 	if err != nil {
 		return "", err
 	}
@@ -610,7 +610,7 @@ func (m *MediaIndex) RememberTask(ctx context.Context, task Task) error {
 		if p == "" {
 			continue
 		}
-		info, statErr := os.Stat(p)
+		info, statErr := statPath(p)
 		if statErr != nil || info.IsDir() {
 			continue
 		}
