@@ -384,8 +384,10 @@ func PrepareTasks(ctx context.Context, opts PrepareOptions) (*PrepareResult, err
 		return nil, err
 	}
 	// Discover with threshold 0 so a short final part stays attached to a
-	// group whose other part passes the minimum size.
-	videos, err := DiscoverVideos(inputPath, opts.InputFiles, 0)
+	// group whose other part passes the minimum size. The per-video stat
+	// snapshot it returns feeds the size filter below and seeds the Inspector
+	// stat cache, so a video is stat'ed once per scan instead of three times.
+	videos, videoStats, err := discoverVideosDetailed(inputPath, opts.InputFiles, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -399,7 +401,7 @@ func PrepareTasks(ctx context.Context, opts PrepareOptions) (*PrepareResult, err
 	eligible := make([][]string, 0, len(groups))
 	for _, group := range groups {
 		for _, p := range group {
-			if PassesMinimumSize(p, minimumSize, opts.Config) {
+			if passesMinimumSizeKnown(p, minimumSize, opts.Config, videoStats[p]) {
 				eligible = append(eligible, group)
 				break
 			}
@@ -443,6 +445,7 @@ func PrepareTasks(ctx context.Context, opts PrepareOptions) (*PrepareResult, err
 		inspector = NewInspector(InspectorConfig{
 			Config: opts.Config, ExcludeActive: true, Media: opts.Media, Tasks: opts.Tasks,
 			Discovered: discovered, BatchIndex: !opts.PlanOnly, BatchValidations: !opts.PlanOnly,
+			StatCache: videoStats,
 		})
 	}
 	if opts.ReviewGuard && !opts.SkipScraped {
@@ -450,49 +453,81 @@ func PrepareTasks(ctx context.Context, opts PrepareOptions) (*PrepareResult, err
 			return nil, err
 		}
 	}
-	for _, paths := range groups {
-		if !opts.SkipScraped {
-			// Forced rescans bypass incremental classification but keep the
-			// pre-check above; every group becomes a scrape task.
+	// Group work runs on a bounded worker pool (min(8, GOMAXPROCS*2)) so the
+	// per-film stat/NFO/image probes overlap on a FUSE/NAS media mount. Results
+	// are delivered strictly in group order (runIndexed), so decisions, gap
+	// counts, OnDecision progress order, messages and prepared child tasks are
+	// identical to the serial scan.
+	workers := scanWorkerLimit()
+	switch {
+	case !opts.SkipScraped && !opts.PlanOnly:
+		// Forced rescans bypass incremental classification but keep the
+		// pre-check above; every group becomes a scrape task.
+		outTasks := make([]Task, len(groups))
+		outErrs := make([]error, len(groups))
+		var failErr error
+		runIndexed(len(groups), workers, func(idx int) {
+			outTasks[idx], outErrs[idx] = newScrapeTask(groups[idx], opts, opts.Concurrency, false)
+		}, func(idx int) bool {
+			if outErrs[idx] != nil {
+				failErr = outErrs[idx]
+				discard := append([]Task{}, result.Prepared...)
+				for later := idx; later < len(groups); later++ {
+					if outTasks[later] != nil {
+						discard = append(discard, outTasks[later])
+					}
+				}
+				DiscardPrepared(discard, opts.DataDir)
+				return false
+			}
+			result.Prepared = append(result.Prepared, outTasks[idx])
+			return true
+		})
+		if failErr != nil {
+			return nil, failErr
+		}
+	case opts.SkipScraped:
+		outDecisions := make([]Decision, len(groups))
+		outErrs := make([]error, len(groups))
+		var failErr error
+		runIndexed(len(groups), workers, func(idx int) {
+			outDecisions[idx], outErrs[idx] = inspector.ClassifyGroup(ctx, groups[idx], !opts.PlanOnly, !opts.PlanOnly)
+		}, func(idx int) bool {
+			paths := groups[idx]
+			if outErrs[idx] != nil {
+				failErr = outErrs[idx]
+				DiscardPrepared(result.Prepared, opts.DataDir)
+				return false
+			}
+			decision := CopyPlotDecision(outDecisions[idx], opts.Config, opts.ManualRecords)
+			result.Decisions = append(result.Decisions, decision)
+			if opts.OnDecision != nil {
+				opts.OnDecision(decision)
+			}
 			if opts.PlanOnly {
-				continue
+				return true
 			}
-			task, err := newScrapeTask(paths, opts, opts.Concurrency, false)
-			if err != nil {
-				DiscardPrepared(result.Prepared, opts.DataDir)
-				return nil, err
+			state := DecisionState(decision)
+			switch state {
+			case "new":
+				task, err := newScrapeTask(paths, opts, opts.Concurrency, true)
+				if err != nil {
+					failErr = err
+					DiscardPrepared(result.Prepared, opts.DataDir)
+					return false
+				}
+				result.Prepared = append(result.Prepared, task)
+			case "copy":
+				result.Prepared = append(result.Prepared, newCopyTask(paths, decision, opts))
+			case "repair":
+				result.Prepared = append(result.Prepared, newRepairTask(paths, decision, opts))
+			case "preview":
+				result.Prepared = append(result.Prepared, newPreviewTask(paths, decision, opts))
 			}
-			result.Prepared = append(result.Prepared, task)
-			continue
-		}
-		decision, err := inspector.ClassifyGroup(ctx, paths, !opts.PlanOnly, !opts.PlanOnly)
-		if err != nil {
-			DiscardPrepared(result.Prepared, opts.DataDir)
-			return nil, err
-		}
-		decision = CopyPlotDecision(decision, opts.Config, opts.ManualRecords)
-		result.Decisions = append(result.Decisions, decision)
-		if opts.OnDecision != nil {
-			opts.OnDecision(decision)
-		}
-		if opts.PlanOnly {
-			continue
-		}
-		state := DecisionState(decision)
-		switch state {
-		case "new":
-			task, err := newScrapeTask(paths, opts, opts.Concurrency, true)
-			if err != nil {
-				DiscardPrepared(result.Prepared, opts.DataDir)
-				return nil, err
-			}
-			result.Prepared = append(result.Prepared, task)
-		case "copy":
-			result.Prepared = append(result.Prepared, newCopyTask(paths, decision, opts))
-		case "repair":
-			result.Prepared = append(result.Prepared, newRepairTask(paths, decision, opts))
-		case "preview":
-			result.Prepared = append(result.Prepared, newPreviewTask(paths, decision, opts))
+			return true
+		})
+		if failErr != nil {
+			return nil, failErr
 		}
 	}
 	if inspector != nil && !opts.PlanOnly {

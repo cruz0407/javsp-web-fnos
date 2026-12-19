@@ -7,8 +7,6 @@ import (
 	"syscall"
 )
 
-func isWritableDir(path string) bool { return dirWritable(path, false) }
-
 // dirWritable checks write permission (W_OK). knownDir skips the stat probe
 // when a successful ReadDir of the same path already proved it is a directory.
 func dirWritable(path string, knownDir bool) bool {

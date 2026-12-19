@@ -7,8 +7,6 @@ import (
 	"syscall"
 )
 
-func isWritableDir(path string) bool { return dirWritable(path, false) }
-
 // dirWritable checks the write permission bit; knownDir is accepted for the
 // shared signature (Windows still needs the FileInfo for the mode bits).
 func dirWritable(path string, knownDir bool) bool {

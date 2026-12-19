@@ -173,6 +173,21 @@ func (s *Service) Close() {
 // Data returns the data/ single-writer store the service uses.
 func (s *Service) Data() *tasks.DataStore { return s.data }
 
+// WarmScanCache is the post-startup warmup for the scan pipeline (198): it
+// opens media_index.db (schema + WAL pragmas) and parses the default preset
+// snapshot once in the background, so the first smart plan / scan request does
+// not pay that first-hit cost on its scan path. It never blocks a request, runs
+// at most once per process through mediaIndex's sync.Once, ignores failures and
+// changes no decision: without it callers degrade exactly as before.
+//
+// Directory prefetch is deliberately not done here: the input directory is only
+// known when a request arrives, and both smart plan (gap task) and scan already
+// run in the background.
+func (s *Service) WarmScanCache() {
+	_ = s.mediaIndex()
+	_, _ = tasks.LoadPresetConfigData(s.deps.DataDir, s.deps.VendorDir, "default")
+}
+
 // mediaIndex opens data/media_index.db lazily; failures degrade to a nil index
 // (Inspector then reads the filesystem directly, decisions stay correct).
 func (s *Service) mediaIndex() *tasks.MediaIndex {
