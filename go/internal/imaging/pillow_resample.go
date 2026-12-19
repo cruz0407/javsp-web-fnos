@@ -126,13 +126,17 @@ func pillowResampleH(src []uint8, sw, sh, dw, bands int) []uint8 {
 			outRow := dst[y*dw*3 : (y+1)*dw*3]
 			for xx := 0; xx < dw; xx++ {
 				tap := taps[xx]
+				coef := tap.coef
+				// Reslice to the exact tap window: the coefficient count is
+				// the length, so the inner loop's three loads stay in bounds.
+				window := row[tap.start*3 : tap.start*3+len(coef)*3]
 				acc0, acc1, acc2 := pillowPrecHalf, pillowPrecHalf, pillowPrecHalf
-				idx := tap.start * 3
-				for _, c := range tap.coef {
-					acc0 += c * int64(row[idx])
-					acc1 += c * int64(row[idx+1])
-					acc2 += c * int64(row[idx+2])
-					idx += 3
+				for i := 0; i < len(coef); i++ {
+					c := coef[i]
+					j := i * 3
+					acc0 += c * int64(window[j])
+					acc1 += c * int64(window[j+1])
+					acc2 += c * int64(window[j+2])
 				}
 				o := xx * 3
 				outRow[o] = pillowClamp8(acc0 >> pillowPrecBits)
@@ -146,11 +150,11 @@ func pillowResampleH(src []uint8, sw, sh, dw, bands int) []uint8 {
 			outRow := dst[y*dw : (y+1)*dw]
 			for xx := 0; xx < dw; xx++ {
 				tap := taps[xx]
+				coef := tap.coef
+				window := row[tap.start : tap.start+len(coef)]
 				acc := int64(pillowPrecHalf)
-				idx := tap.start
-				for _, c := range tap.coef {
-					acc += c * int64(row[idx])
-					idx++
+				for i := 0; i < len(coef); i++ {
+					acc += coef[i] * int64(window[i])
 				}
 				outRow[xx] = pillowClamp8(acc >> pillowPrecBits)
 			}
@@ -230,41 +234,55 @@ func pillowResampleV(src []uint8, sw, sh, dh, bands int) []uint8 {
 }
 
 // pillowRGBBytes returns src as interleaved RGB (Pillow convert('RGB'): drop
-// alpha, keep the colour channels) plus its dimensions.
+// alpha, keep the colour channels) plus its dimensions. The buffer is sized up
+// front and filled by index: an append-per-pixel loop allocated and grew the
+// whole frame on every still of a gallery scan.
 func pillowRGBBytes(src image.Image) ([]uint8, int, int) {
 	if src == nil {
 		return nil, 0, 0
 	}
 	b := src.Bounds()
 	w, h := b.Dx(), b.Dy()
-	out := make([]uint8, 0, w*h*3)
+	if w <= 0 || h <= 0 {
+		return []uint8{}, w, h
+	}
+	out := make([]uint8, w*h*3)
 	switch img := src.(type) {
 	case *image.NRGBA:
 		for y := 0; y < h; y++ {
-			off := (b.Min.Y+y-img.Rect.Min.Y)*img.Stride + (b.Min.X-img.Rect.Min.X)*4
+			off := img.PixOffset(b.Min.X, b.Min.Y+y)
 			row := img.Pix[off : off+w*4]
+			dst := out[y*w*3 : (y+1)*w*3]
 			for x := 0; x < w; x++ {
-				p := row[x*4:]
-				out = append(out, p[0], p[1], p[2])
+				p := row[x*4 : x*4+4 : x*4+4]
+				di := x * 3
+				dst[di] = p[0]
+				dst[di+1] = p[1]
+				dst[di+2] = p[2]
 			}
 		}
 		return out, w, h
 	case *image.RGBA:
 		for y := 0; y < h; y++ {
-			off := (b.Min.Y+y-img.Rect.Min.Y)*img.Stride + (b.Min.X-img.Rect.Min.X)*4
+			off := img.PixOffset(b.Min.X, b.Min.Y+y)
 			row := img.Pix[off : off+w*4]
+			dst := out[y*w*3 : (y+1)*w*3]
 			for x := 0; x < w; x++ {
-				p := row[x*4:]
+				p := row[x*4 : x*4+4 : x*4+4]
+				di := x * 3
 				a := uint32(p[3])
 				if a == 255 {
-					out = append(out, p[0], p[1], p[2])
+					dst[di] = p[0]
+					dst[di+1] = p[1]
+					dst[di+2] = p[2]
 				} else if a == 0 {
-					out = append(out, 0, 0, 0)
+					dst[di] = 0
+					dst[di+1] = 0
+					dst[di+2] = 0
 				} else {
-					out = append(out,
-						uint8(((uint32(p[0])*0xffff)/a)>>8),
-						uint8(((uint32(p[1])*0xffff)/a)>>8),
-						uint8(((uint32(p[2])*0xffff)/a)>>8))
+					dst[di] = uint8(((uint32(p[0]) * 0xffff) / a) >> 8)
+					dst[di+1] = uint8(((uint32(p[1]) * 0xffff) / a) >> 8)
+					dst[di+2] = uint8(((uint32(p[2]) * 0xffff) / a) >> 8)
 				}
 			}
 		}
@@ -272,19 +290,49 @@ func pillowRGBBytes(src image.Image) ([]uint8, int, int) {
 	case *image.YCbCr:
 		for y := 0; y < h; y++ {
 			sy := b.Min.Y + y
+			dst := out[y*w*3 : (y+1)*w*3]
+			yBase := img.YOffset(b.Min.X, sy)
+			cBase := img.COffset(b.Min.X, sy)
+			// Fast path when the chroma sample of x+0/x+1 stays on the
+			// same offsets YCbCr.COffset yields (horizontal step of the
+			// subsample ratio); verified by parity tests against the
+			// per-pixel COffset form.
+			hSub := img.SubsampleRatio == image.YCbCrSubsampleRatio420 ||
+				img.SubsampleRatio == image.YCbCrSubsampleRatio422
+			if hSub && b.Min.X%2 == 0 {
+				for x := 0; x < w; x++ {
+					yv := img.Y[yBase+x]
+					cb := img.Cb[cBase+x/2]
+					cr := img.Cr[cBase+x/2]
+					r, g, bl := color.YCbCrToRGB(yv, cb, cr)
+					di := x * 3
+					dst[di] = r
+					dst[di+1] = g
+					dst[di+2] = bl
+				}
+				continue
+			}
 			for x := 0; x < w; x++ {
 				sx := b.Min.X + x
 				r, g, bl := color.YCbCrToRGB(img.Y[img.YOffset(sx, sy)], img.Cb[img.COffset(sx, sy)], img.Cr[img.COffset(sx, sy)])
-				out = append(out, r, g, bl)
+				di := x * 3
+				dst[di] = r
+				dst[di+1] = g
+				dst[di+2] = bl
 			}
 		}
 		return out, w, h
 	case *image.Gray:
 		for y := 0; y < h; y++ {
-			off := (b.Min.Y+y-img.Rect.Min.Y)*img.Stride + (b.Min.X - img.Rect.Min.X)
+			off := img.PixOffset(b.Min.X, b.Min.Y+y)
 			row := img.Pix[off : off+w]
+			dst := out[y*w*3 : (y+1)*w*3]
 			for x := 0; x < w; x++ {
-				out = append(out, row[x], row[x], row[x])
+				v := row[x]
+				di := x * 3
+				dst[di] = v
+				dst[di+1] = v
+				dst[di+2] = v
 			}
 		}
 		return out, w, h
@@ -292,9 +340,13 @@ func pillowRGBBytes(src image.Image) ([]uint8, int, int) {
 	rgb := ToRGB(src)
 	for y := 0; y < h; y++ {
 		row := rgb.Pix[y*rgb.Stride : y*rgb.Stride+w*4]
+		dst := out[y*w*3 : (y+1)*w*3]
 		for x := 0; x < w; x++ {
-			p := row[x*4:]
-			out = append(out, p[0], p[1], p[2])
+			p := row[x*4 : x*4+4 : x*4+4]
+			di := x * 3
+			dst[di] = p[0]
+			dst[di+1] = p[1]
+			dst[di+2] = p[2]
 		}
 	}
 	return out, w, h

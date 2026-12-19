@@ -104,12 +104,19 @@ func (d *stillDuplicates) addKey(key stillStatKey, ok bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	return d.addSignature(sig), nil
+}
+
+// addSignature is StillDuplicates.add for a signature the caller already
+// resolved (the lazy fanart index path decodes each candidate once and shares
+// the result with the caches).
+func (d *stillDuplicates) addSignature(sig stillSignature) bool {
 	if d.digests[sig.digest] {
-		return false, nil
+		return false
 	}
 	d.digests[sig.digest] = true
 	if !sig.hasThumb {
-		return true, nil
+		return true
 	}
 	for _, sample := range d.samples {
 		if math.Abs(sample.ratio-sig.aspect) > 0.01*math.Max(sample.ratio, sig.aspect) {
@@ -143,9 +150,9 @@ func (d *stillDuplicates) addKey(key stillStatKey, ok bool) (bool, error) {
 			}
 		}
 		if maxRMS <= 3 && maxDiff <= 24 {
-			return false, nil
+			return false
 		}
 	}
 	d.samples = append(d.samples, stillSample{ratio: sig.aspect, thumb: append([]uint8(nil), sig.thumb...)})
-	return true, nil
+	return true
 }

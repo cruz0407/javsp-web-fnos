@@ -48,6 +48,14 @@ func DecodeConfigBytes(data []byte) (image.Config, string, error) {
 	return image.DecodeConfig(bytes.NewReader(data))
 }
 
+// DecodeConfigReader returns format and dimensions from a stream without
+// decoding pixels: image.DecodeConfig stops at the image header (the JPEG SOF
+// marker), so a gallery scan can read one file's aspect without loading the
+// whole still into memory.
+func DecodeConfigReader(r io.Reader) (image.Config, string, error) {
+	return image.DecodeConfig(r)
+}
+
 // jpegOrientation extracts the EXIF orientation tag (1..8) from a JPEG byte
 // stream. 0 means "not present" and is treated as orientation 1.
 func jpegOrientation(data []byte) int {
