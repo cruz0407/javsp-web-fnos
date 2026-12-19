@@ -387,7 +387,6 @@ func TestVerificationPagedPartialKeepsCompleteBoard(t *testing.T) {
 	}
 }
 
-<<<<<<< HEAD
 // TestVerificationJavLibraryWantedShellRetry is the 195 regression: the first
 // verified page is the clean 5.6KB navigation/login shell (zero list markers)
 // -> VerifiedPageRows returns not_indexed -> the registry re-navigates page 1
@@ -434,57 +433,6 @@ func TestVerificationJavLibraryWantedShellRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 4*time.Second, func() bool {
-=======
-// A single transient continuation failure must not downgrade a restored board
-// to a first-page snapshot: the same verified browser is asked once more, and
-// the finished board is imported as the complete board.
-func TestVerificationContinuationRetriesOnceAndImportsCompleteBoard(t *testing.T) {
-	pageOne := make([]string, 0, 20)
-	pageTwo := make([]string, 0, 20)
-	for i := 1; i <= 20; i++ {
-		pageOne = append(pageOne, "P1-"+pad3(i))
-		pageTwo = append(pageTwo, "P2-"+pad3(i))
-	}
-	path := t.TempDir() + "/cache.json"
-	cache := NewRankingCache(path, func(string) (string, error) {
-		return "", NewSourceError("no network", 0, "offline")
-	})
-	cache.Clock = func() float64 { return 500 }
-	cache.TTL = 3600
-	backend := newFakeVerifyBackend()
-	var mu sync.Mutex
-	attempts := 0
-	backend.respond = func(url string) (string, map[string]any, string, string) {
-		if strings.Contains(url, "page=2") {
-			mu.Lock()
-			attempts++
-			seen := attempts
-			mu.Unlock()
-			if seen == 1 {
-				return "error", nil, "后续榜单页面读取失败", "stalled"
-			}
-			return "done", map[string]any{"status": 200, "url": pageURL("javlibrary_top", "monthly", 2),
-				"response": javlibraryPage(pageTwo)}, "", ""
-		}
-		return "done", map[string]any{"status": 200, "url": pageURL("javlibrary_top", "monthly", 1),
-			"response": javlibraryPage(pageOne)}, "", ""
-	}
-	registry := NewVerificationRegistry(backend)
-	registry.Clock = func() float64 { return 400 }
-	registry.Importer = cache
-	record, _, err := registry.Begin("javlibrary_top", "monthly")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The administrator already cleared the challenge: the session is not
-	// asking for interaction while the continuation pages are read.
-	backend.mu.Lock()
-	for _, session := range backend.sessions {
-		session["status"], session["phase"], session["needs_interaction"] = "ready", "ready", false
-	}
-	backend.mu.Unlock()
-	waitFor(t, 5*time.Second, func() bool {
->>>>>>> origin/cruz0407/196-snapshot
 		public := registry.Find(record.ID)
 		state, _ := public["state"].(string)
 		return state == "done" || state == "failed"
@@ -493,7 +441,6 @@ func TestVerificationContinuationRetriesOnceAndImportsCompleteBoard(t *testing.T
 	if public["state"] != "done" || public["import_scope"] != "full" || public["error_code"] != "" {
 		t.Fatalf("public = %#v", public)
 	}
-<<<<<<< HEAD
 	if len(startedURLs) != 3 || !strings.Contains(startedURLs[0], "page=1") ||
 		!strings.Contains(startedURLs[1], "page=1") || !strings.Contains(startedURLs[2], "page=2") {
 		t.Fatalf("started URLs = %v, want page1, page1(retry), page2", startedURLs)
@@ -548,7 +495,63 @@ func TestVerificationShellRetryIsBoundedOnce(t *testing.T) {
 	}
 	if chart := cache.Peek("javlibrary_wanted", "monthly"); chart != nil {
 		t.Fatalf("shell must not write cache: %#v", chart)
-=======
+	}
+}
+
+func TestVerificationContinuationRetriesOnceAndImportsCompleteBoard(t *testing.T) {
+	pageOne := make([]string, 0, 20)
+	pageTwo := make([]string, 0, 20)
+	for i := 1; i <= 20; i++ {
+		pageOne = append(pageOne, "P1-"+pad3(i))
+		pageTwo = append(pageTwo, "P2-"+pad3(i))
+	}
+	path := t.TempDir() + "/cache.json"
+	cache := NewRankingCache(path, func(string) (string, error) {
+		return "", NewSourceError("no network", 0, "offline")
+	})
+	cache.Clock = func() float64 { return 500 }
+	cache.TTL = 3600
+	backend := newFakeVerifyBackend()
+	var mu sync.Mutex
+	attempts := 0
+	backend.respond = func(url string) (string, map[string]any, string, string) {
+		if strings.Contains(url, "page=2") {
+			mu.Lock()
+			attempts++
+			seen := attempts
+			mu.Unlock()
+			if seen == 1 {
+				return "error", nil, "后续榜单页面读取失败", "stalled"
+			}
+			return "done", map[string]any{"status": 200, "url": pageURL("javlibrary_top", "monthly", 2),
+				"response": javlibraryPage(pageTwo)}, "", ""
+		}
+		return "done", map[string]any{"status": 200, "url": pageURL("javlibrary_top", "monthly", 1),
+			"response": javlibraryPage(pageOne)}, "", ""
+	}
+	registry := NewVerificationRegistry(backend)
+	registry.Clock = func() float64 { return 400 }
+	registry.Importer = cache
+	record, _, err := registry.Begin("javlibrary_top", "monthly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The administrator already cleared the challenge: the session is not
+	// asking for interaction while the continuation pages are read.
+	backend.mu.Lock()
+	for _, session := range backend.sessions {
+		session["status"], session["phase"], session["needs_interaction"] = "ready", "ready", false
+	}
+	backend.mu.Unlock()
+	waitFor(t, 5*time.Second, func() bool {
+		public := registry.Find(record.ID)
+		state, _ := public["state"].(string)
+		return state == "done" || state == "failed"
+	})
+	public := registry.Find(record.ID)
+	if public["state"] != "done" || public["import_scope"] != "full" || public["error_code"] != "" {
+		t.Fatalf("public = %#v", public)
+	}
 	complete := cache.Peek("javlibrary_top", "monthly")
 	if complete == nil || complete["is_complete"] != true || len(complete["items"].([]any)) != 40 {
 		t.Fatalf("complete board = %#v", complete)
@@ -609,6 +612,5 @@ func TestImportVerifiedClearsOnlySupersededCompleteFailure(t *testing.T) {
 				t.Fatalf("superseded failure stayed on the restored board: %#v", complete)
 			}
 		})
->>>>>>> origin/cruz0407/196-snapshot
 	}
 }
