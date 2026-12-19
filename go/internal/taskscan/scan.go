@@ -106,12 +106,15 @@ func taskInputFiles(task tasks.Task) []string {
 	return files
 }
 
-// reservedIDs mirrors task_actions._reserved_ids.
+// reservedIDs mirrors task_actions._reserved_ids: the coordinator's in-process
+// cancel markers plus live artwork_repair handlers (artwork_repair.running_jobs).
 func (s *Service) reservedIDs() []string {
-	if s.deps.ReservedIDs == nil {
-		return nil
+	out := make([]string, 0)
+	if s.deps.ReservedIDs != nil {
+		out = append(out, s.deps.ReservedIDs()...)
 	}
-	return s.deps.ReservedIDs()
+	out = append(out, s.artworkJobIDs()...)
+	return out
 }
 
 // activeRecords mirrors task_actions.active_records.

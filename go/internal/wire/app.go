@@ -429,9 +429,13 @@ func New(opts Options) (*App, error) {
 	app.registerWiredRoutes(outer)
 
 	// B1 taskscan: 15 routes (scrape trigger/plan/retry/auto-scrape/scrape-status/
-	// update) + the scan/gap task handlers on the A2 Manager. Guard is the frozen
-	// route-table wrapper. ValidateConfig adapts A1's subset validator so preset
-	// config data is checked like config_validation.validate_config_data.
+	// update) + the scan/gap/copy/preview/artwork_repair task handlers on the A2
+	// Manager. Guard is the frozen route-table wrapper. ValidateConfig adapts A1's
+	// subset validator so preset config data is checked like
+	// config_validation.validate_config_data. Artwork reuses the B3 service
+	// (shared preview cache/locks, NFO copy writes, cover/still retries);
+	// PythonPath + ManualScopes feed the copy task's movie_copy sidecar bridge;
+	// OnFinish mirrors tasks._notify_fnos_after_scrape for handler-owned tasks.
 	app.TaskScan = taskscan.RegisterRoutes(outer, taskscan.Deps{
 		DataDir:        opts.DataDir,
 		VendorDir:      opts.VendorDir,
@@ -440,6 +444,10 @@ func New(opts Options) (*App, error) {
 		Data:           app.Data,
 		Tasks:          app.Tasks,
 		Manager:        app.Manager,
+		Artwork:        app.Artwork,
+		PythonPath:     opts.PythonPath,
+		ManualScopes:   app.Scopes,
+		OnFinish:       app.onTaskFinish,
 		Guard:          app.guard,
 		ReservedIDs:    app.reservedTaskIDs,
 		ValidateConfig: app.validateConfigMap,

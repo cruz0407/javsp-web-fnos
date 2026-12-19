@@ -446,6 +446,16 @@ func disabledBuiltInsJSON(dataDir string) string {
 	return encoded
 }
 
+// WorkerEnv returns the frozen sidecar environment a worker subprocess gets
+// for task (buildEnv). In-process handlers that run a Python sidecar one-shot
+// script (the copy task's movie_copy/copy_translate bridge) reuse it so the
+// PYTHONPATH, data/custom-crawler paths and the coordinator's EnvBuilder
+// (manual-browser scope, CookieCloud snapshot, health skip file) match the
+// scrape worker exactly.
+func (m *Manager) WorkerEnv(task Task) ([]string, error) {
+	return m.buildEnv(task)
+}
+
 // defaultEnv builds the frozen sidecar environment (task env subset from
 // inventory §5.2) plus an integration EnvBuilder hook.
 func (m *Manager) buildEnv(task Task) ([]string, error) {
