@@ -380,24 +380,58 @@ func localArtwork(path, root string) bool {
 	return grand == root && strings.ToLower(filepath.Base(parent)) == "extrafanart" && !isSymlink(parent)
 }
 
+// dirEntryInfo is one directory entry with its lstat-backed metadata sampled
+// once. Python's os.scandir DirEntry caches the stat result per entry; Go's
+// entry.Info() calls lstat on every invocation, so artwork() caches it here
+// instead of stat'ing every sibling two or three times (previous behaviour
+// was 2-3 lstats per entry on FUSE).
+type dirEntryInfo struct {
+	name    string
+	isDir   bool
+	symlink bool
+}
+
+// readDirInfos lists a directory and samples each entry's metadata once.
+// Entries whose stat fails are kept with isDir=false/symlink=false only when
+// the caller previously skipped them; they are omitted here because every
+// consumer in artwork() skipped stat errors.
+func readDirInfos(root string) []dirEntryInfo {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil
+	}
+	infos := make([]dirEntryInfo, 0, len(entries))
+	for _, entry := range entries {
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		infos = append(infos, dirEntryInfo{
+			name:    entry.Name(),
+			isDir:   info.IsDir(),
+			symlink: info.Mode()&os.ModeSymlink != 0,
+		})
+	}
+	return infos
+}
+
 // artwork mirrors image_search_catalog.Film.artwork(video).
 func (f *imageIndexFilm) artwork(video, dataDir string) map[string]string {
 	root := filepath.Dir(video)
 	if root == filepath.Dir(root) {
 		return map[string]string{}
 	}
-	entries, err := os.ReadDir(root)
-	if err != nil {
+	entries := readDirInfos(root)
+	if entries == nil {
 		return map[string]string{}
 	}
 	videos := map[string]bool{}
 	for _, entry := range entries {
-		info, err := entry.Info()
-		if err != nil || info.IsDir() {
+		if entry.isDir {
 			continue
 		}
-		if videoExtensions[suffixLower(entry.Name())] {
-			videos[movieFileKey(entry.Name())] = true
+		if videoExtensions[suffixLower(entry.name)] {
+			videos[movieFileKey(entry.name)] = true
 		}
 	}
 	videoKey := movieFileKey(filepath.Base(video))
@@ -417,9 +451,8 @@ func (f *imageIndexFilm) artwork(video, dataDir string) map[string]string {
 	paths := map[string]string{}
 	local := map[string]bool{}
 	for _, entry := range entries {
-		name := entry.Name()
-		info, err := entry.Info()
-		if err != nil || info.IsDir() || isSymlink(filepath.Join(root, name)) || !imageSuffixes[suffixLower(name)] {
+		name := entry.name
+		if entry.isDir || entry.symlink || !imageSuffixes[suffixLower(name)] {
 			continue
 		}
 		local[name] = true
@@ -448,15 +481,11 @@ func (f *imageIndexFilm) artwork(video, dataDir string) map[string]string {
 	if !f.Overrides["fanart"] && isolated {
 		gallery := filepath.Join(root, "extrafanart")
 		if !isSymlink(gallery) {
-			if entries, err := os.ReadDir(gallery); err == nil {
-				for _, entry := range entries {
-					name := entry.Name()
-					info, err := entry.Info()
-					if err != nil || info.IsDir() || isSymlink(filepath.Join(gallery, name)) || !imageSuffixes[suffixLower(name)] {
-						continue
-					}
-					paths[filepath.Join(gallery, name)] = "fanart"
+			for _, entry := range readDirInfos(gallery) {
+				if entry.isDir || entry.symlink || !imageSuffixes[suffixLower(entry.name)] {
+					continue
 				}
+				paths[filepath.Join(gallery, entry.name)] = "fanart"
 			}
 		}
 	}

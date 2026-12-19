@@ -1524,6 +1524,28 @@ func (l *LibraryService) signature(libraries []Library, mappings []PathMapping) 
 	})
 }
 
+// WarmOverview pre-builds the overview collection cache so the first overview
+// request after a process restart finds the catalog read, availability pass
+// and group snapshots already done. It runs in a background goroutine started
+// by the wire layer after the listener is bound; HTTP readiness never waits
+// for it. Failures degrade to the normal cold build on the first request.
+func (l *LibraryService) WarmOverview(libraries []Library) {
+	if l == nil || l.sources == nil {
+		return
+	}
+	entry, _ := l.collectionEntry(libraries)
+	// The second call hits the collection cache and runs the per-request
+	// availability check (missingShared), populating the directory snapshots
+	// the first user request will validate against.
+	l.collectionEntry(libraries)
+	if entry == nil {
+		return
+	}
+	for _, by := range []string{"all", "actress", "producer", "year", "series", "library"} {
+		l.groupSnapshot(entry, by, libraries)
+	}
+}
+
 func (l *LibraryService) collectionEntry(libraries []Library) (*collectionEntry, *OrderedMap) {
 	mappings := l.sources.ListPathMappings()
 	metrics := l.sources.CatalogMetrics()
