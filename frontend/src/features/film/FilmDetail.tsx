@@ -38,14 +38,16 @@ function FilmBackdrop({ task, alt = '' }: { task: Task; alt?: string }) {
   const [failed, setFailed] = useState(false);
   if (failed) return null;
   const { src, srcSet } = backdropSources(task);
+  // The hero is the first-screen image: keep it ahead of the below-the-fold
+  // still slices, which load two at a time at low priority (FilmStills).
   return <img data-artwork src={src} srcSet={srcSet} sizes="100vw" alt={alt} loading="eager"
-    decoding="async" onError={() => setFailed(true)} />;
+    fetchPriority={alt ? 'high' : 'low'} decoding="async" onError={() => setFailed(true)} />;
 }
 
 /** Vertical poster stays a bounded thumbnail; the wide fanart keeps the hero. */
 function FilmPoster({ task }: { task: Task }) {
   return <div className="film-poster-thumb" aria-label="竖版海报">
-    <Artwork src={artwork(task, 'cover', 0, true)} alt={`${title(task)} 海报`} lazy={false} />
+    <Artwork src={artwork(task, 'cover', 0, true)} alt={`${title(task)} 海报`} lazy={false} fetchPriority="high" />
   </div>;
 }
 

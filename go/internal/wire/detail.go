@@ -48,10 +48,57 @@ func (q *taskQuery) TaskDetail(taskID string) (*httpsrv.OrderedMap, bool) {
 		q.decorateTaskRecord(ctx, item, logs)
 	}
 	q.taskDetailTail(ctx, item)
+	q.unifyArtworkVersion(ctx, taskID, item)
 	if !item.Has("added_at") {
 		item.Set("added_at", q.catalogAddedAt(ctx, taskID))
 	}
 	return item, true
+}
+
+// unifyArtworkVersion keeps the detail's `updated_at` at or above the library
+// catalog's, because the overview list and this detail read different rows.
+//
+// GET /api/tasks?view=overview renders `library_films.summary` (library
+// service catalog), while this path loads `tasks.payload` first. The frontend
+// uses `updated_at` as the artwork cache-buster (frontend/src/artwork.ts: `v`),
+// so a write that refreshes only the catalog row — a manual title/plot edit
+// updates `library_films` (task_store.set_metadata_override) and leaves
+// `tasks.payload` at its old timestamp — made the list version newer than the
+// detail version. Opening such a film then re-downloaded every artwork URL with
+// a second `v`: the 2026-12-19 卡顿 HAR recorded 7 of 18 films flipping from
+// 2026-12-12 back to their 2026-11-29 payload stamp, re-fetching nine identical
+// images per film (91 duplicate 200 responses, all byte-identical).
+//
+// Taking the newer of the two keeps overview and detail on one artwork version.
+// Replacement still invalidates: artwork writes go through TaskStore.Upsert,
+// which rewrites `tasks` and `library_films` together, so both move forward.
+func (q *taskQuery) unifyArtworkVersion(ctx context.Context, taskID string, item *httpsrv.OrderedMap) {
+	catalog := q.catalogSummaryUpdatedAt(ctx, taskID)
+	if catalog == "" {
+		return
+	}
+	current := item.String("updated_at")
+	catalogTime, catalogOK := tasks.ParseTimestamp(catalog)
+	currentTime, currentOK := tasks.ParseTimestamp(current)
+	if !catalogOK || (currentOK && catalogTime <= currentTime) {
+		return
+	}
+	item.Set("updated_at", catalog)
+}
+
+// catalogSummaryUpdatedAt reads `library_films.summary.updated_at` — the stamp
+// the overview list reports for this film — without parsing the payload.
+func (q *taskQuery) catalogSummaryUpdatedAt(ctx context.Context, taskID string) string {
+	db := q.store().DB()
+	if db == nil {
+		return ""
+	}
+	var value sql.NullString
+	if err := db.QueryRowContext(ctx,
+		`SELECT json_extract(summary,'$.updated_at') FROM library_films WHERE id=?`, taskID).Scan(&value); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(value.String)
 }
 
 // detailRecord loads the task payload + log lines (tasks.load) or falls back
@@ -298,7 +345,7 @@ func (q *taskQuery) decorateTaskRecord(ctx context.Context, item *httpsrv.Ordere
 			}
 		}
 	}
-	if (status == "succeeded" || retryRunning) && pyTruthy(output["save_dir"]) {
+	if (status == "succeeded" || retryRunning) && pyTruthy(output["save_dir"]) && !detailTailClassifies(status, retryRunning) {
 		images.Set("fanart_done", len(artwork.FanartPaths(plain.String("input_directory"), output, false)))
 	}
 	fanartDone, _ := images.Get("fanart_done")
@@ -405,6 +452,15 @@ func (q *taskQuery) detailArtworkAvailability(task map[string]any, output map[st
 	return q.app.Artwork.DetailArtworkAvailability(task, output)
 }
 
+// detailTailClassifies reports whether taskDetailTail will run its own
+// placeholder + dedup pass over the gallery. When it does (every terminal
+// record that is not an image retry), the decorate-time count would be a
+// second directory read plus a second stat per still for a value the tail
+// immediately overwrites: the 210 detail path now classifies once.
+func detailTailClassifies(status string, retryRunning bool) bool {
+	return status != "queued" && status != "running" && !retryRunning
+}
+
 // taskDetailTail mirrors the tasks.get_task tail after the record lookup:
 // manual_verification, copy task artwork link, cover-candidate filtering and
 // the terminal (succeeded/failed/cancelled) NFO/subtitle/artwork enrichment.
@@ -476,19 +532,22 @@ func (q *taskQuery) taskDetailTail(ctx context.Context, item *httpsrv.OrderedMap
 		output = map[string]any{}
 	}
 	overrides := plainChildMap(plain, "artwork_override")
-	var paths []string
+	var bad, good []string
+	var fanartCount int
 	if rawFanart, hasFanart := overrides["fanart"]; hasFanart {
+		paths := make([]string, 0)
 		for _, path := range tasks.ToStrings(rawFanart) {
 			if info, err := os.Stat(path); err == nil && !info.IsDir() {
 				paths = append(paths, path)
 			}
 		}
+		bad, good, fanartCount = artwork.ClassifyStills(paths)
 	} else {
-		paths = artwork.FanartPaths(rawStringValue(plain["input_directory"]), output, true)
+		// Placeholder split + dedup count: one directory scan, one stat per
+		// still, caches warmed in parallel (cold detail) and answered from
+		// the LRUs (hot detail / 304).
+		bad, good, fanartCount = artwork.ClassifyGalleryStills(rawStringValue(plain["input_directory"]), output)
 	}
-	// Placeholder split + dedup count: one stat per still, caches warmed in
-	// parallel (cold detail) and answered from the LRUs (hot detail / 304).
-	bad, _, fanartCount := artwork.ClassifyStills(paths)
 	item.Set("fanart_count", fanartCount)
 	plain["fanart_count"] = fanartCount
 	_ = q.store().UpdateFanartCount(ctx, item.String("id"), fanartCount)
@@ -516,7 +575,9 @@ func (q *taskQuery) taskDetailTail(ctx context.Context, item *httpsrv.OrderedMap
 		coverDone, _ := images.Get("cover_done")
 		fanartTotal, _ := images.Get("fanart_total")
 		done := omIntValue(coverDone) + fanartCount
-		total := 1 + maxIntValue(omIntValue(fanartTotal), len(paths))
+		// len(bad)+len(good) is the old placeholder-inclusive candidate count
+		// (every stat'ed gallery path is either a placeholder or kept).
+		total := 1 + maxIntValue(omIntValue(fanartTotal), len(bad)+len(good))
 		percent := 0
 		if total != 0 {
 			percent = int(math.Round(float64(done) / float64(total) * 100))

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 )
 
 // Cache budgets (artwork.py). Variables so tests can exercise pruning without
@@ -28,6 +30,7 @@ func WriteDerivative(source, target, marker, revision string, boxW, boxH int) (b
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return false, err
 	}
+	sourceInfo, _ := os.Stat(source)
 	data, err := os.ReadFile(source)
 	if err != nil {
 		return false, err
@@ -39,7 +42,10 @@ func WriteDerivative(source, target, marker, revision string, boxW, boxH int) (b
 	if cfg.Width*cfg.Height > MaxSourcePixels {
 		return false, nil
 	}
-	img, err := DecodeBytes(data)
+	// Share the decode with a concurrent still-signature pass over the same
+	// file (210): the cold detail page decodes its visible stills once for the
+	// dedup signature and again for these width=320 derivatives.
+	img, err := SharedDecode(DecodeShareKey(source, sourceInfo), data)
 	if err != nil {
 		return false, err
 	}
@@ -67,10 +73,32 @@ func WriteDerivative(source, target, marker, revision string, boxW, boxH int) (b
 	if err := writeAtomicText(marker, revision); err != nil {
 		return false, err
 	}
-	if err := PruneCache(folder, target); err != nil {
+	if err := pruneCacheThrottled(folder, target); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+// cachePruneInterval throttles PruneCache. WriteDerivative used to walk the
+// whole derivative folder after every write (one os.ReadDir plus a stat per
+// cached .jpg): 18ms per slice at the 4096-file budget, six times per detail
+// page, on the same disk the still gallery is being read from. Pruning at most
+// once per interval keeps the documented file/byte budgets with a bounded
+// overshoot instead of a directory walk per derivative.
+var (
+	cachePruneInterval = 30 * time.Second
+	cachePruneLast     sync.Map // folder -> int64 unix nanos of the last prune
+)
+
+func pruneCacheThrottled(folder, keep string) error {
+	now := time.Now().UnixNano()
+	if last, ok := cachePruneLast.Load(folder); ok {
+		if elapsed := now - last.(int64); elapsed >= 0 && elapsed < int64(cachePruneInterval) {
+			return nil
+		}
+	}
+	cachePruneLast.Store(folder, now)
+	return PruneCache(folder, keep)
 }
 
 // PruneCache mirrors artwork._prune: once a folder holds more than

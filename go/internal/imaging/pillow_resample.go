@@ -40,6 +40,10 @@ const (
 type pillowTap struct {
 	start int
 	coef  []int64
+	// coef32 is the same coefficient vector as int32 (Pillow stores
+	// normalize_coeffs_8bpc as INT32); the hot horizontal pass loads 4-byte
+	// coefficients instead of 8-byte ones. Values are identical.
+	coef32 []int32
 }
 
 func pillowSinc(x float64) float64 {
@@ -92,14 +96,17 @@ func pillowCoeffs(inSize, outSize int) []pillowTap {
 			total += w
 		}
 		coef := make([]int64, count)
+		coef32 := make([]int32, count)
 		for x := 0; x < count; x++ {
 			v := weights[x]
 			if total != 0 {
 				v /= total
 			}
-			coef[x] = int64(math.Round(v * float64(pillowPrec)))
+			value := int64(math.Round(v * float64(pillowPrec)))
+			coef[x] = value
+			coef32[x] = int32(value)
 		}
-		taps[xx] = pillowTap{start: xmin, coef: coef}
+		taps[xx] = pillowTap{start: xmin, coef: coef, coef32: coef32}
 	}
 	return taps
 }
@@ -126,13 +133,32 @@ func pillowResampleH(src []uint8, sw, sh, dw, bands int) []uint8 {
 			outRow := dst[y*dw*3 : (y+1)*dw*3]
 			for xx := 0; xx < dw; xx++ {
 				tap := taps[xx]
-				coef := tap.coef
+				coef := tap.coef32
 				// Reslice to the exact tap window: the coefficient count is
-				// the length, so the inner loop's three loads stay in bounds.
+				// the length, so the inner loop's loads stay in bounds.
 				window := row[tap.start*3 : tap.start*3+len(coef)*3]
 				acc0, acc1, acc2 := pillowPrecHalf, pillowPrecHalf, pillowPrecHalf
-				for i := 0; i < len(coef); i++ {
-					c := coef[i]
+				// Unrolled by two taps per channel: halves the loop
+				// bookkeeping of the 60x-downscale window (~360 taps per
+				// output column on a 1080p still) and keeps the three
+				// channel accumulators independent.
+				i := 0
+				for ; i+3 < len(coef); i += 4 {
+					c0, c1, c2, c3 := int64(coef[i]), int64(coef[i+1]), int64(coef[i+2]), int64(coef[i+3])
+					j := i * 3
+					acc0 += c0*int64(window[j]) + c1*int64(window[j+3]) + c2*int64(window[j+6]) + c3*int64(window[j+9])
+					acc1 += c0*int64(window[j+1]) + c1*int64(window[j+4]) + c2*int64(window[j+7]) + c3*int64(window[j+10])
+					acc2 += c0*int64(window[j+2]) + c1*int64(window[j+5]) + c2*int64(window[j+8]) + c3*int64(window[j+11])
+				}
+				for ; i+1 < len(coef); i += 2 {
+					c0, c1 := int64(coef[i]), int64(coef[i+1])
+					j := i * 3
+					acc0 += c0*int64(window[j]) + c1*int64(window[j+3])
+					acc1 += c0*int64(window[j+1]) + c1*int64(window[j+4])
+					acc2 += c0*int64(window[j+2]) + c1*int64(window[j+5])
+				}
+				for ; i < len(coef); i++ {
+					c := int64(coef[i])
 					j := i * 3
 					acc0 += c * int64(window[j])
 					acc1 += c * int64(window[j+1])
@@ -299,12 +325,56 @@ func pillowRGBBytes(src image.Image) ([]uint8, int, int) {
 			// per-pixel COffset form.
 			hSub := img.SubsampleRatio == image.YCbCrSubsampleRatio420 ||
 				img.SubsampleRatio == image.YCbCrSubsampleRatio422
-			if hSub && b.Min.X%2 == 0 {
-				for x := 0; x < w; x++ {
-					yv := img.Y[yBase+x]
-					cb := img.Cb[cBase+x/2]
-					cr := img.Cr[cBase+x/2]
-					r, g, bl := color.YCbCrToRGB(yv, cb, cr)
+			if hSub && b.Min.X%2 == 0 && w >= 2 {
+				// Two pixels share one chroma sample, so the YCbCr->RGB
+				// coefficients are computed once per pair and the three
+				// row slices keep every load in bounds without a
+				// per-pixel COffset/YOffset call (210: this conversion
+				// was 39ms of an 84ms 1080p signature). The integer math
+				// is color.YCbCrToRGB's, bit for bit.
+				yRow := img.Y[yBase : yBase+w]
+				chroma := (w + 1) / 2
+				cbRow := img.Cb[cBase : cBase+chroma]
+				crRow := img.Cr[cBase : cBase+chroma]
+				pairs := w / 2
+				for pair := 0; pair < pairs; pair++ {
+					cb1 := int32(cbRow[pair]) - 128
+					cr1 := int32(crRow[pair]) - 128
+					rAdd := 91881 * cr1
+					gAdd := -22554*cb1 - 46802*cr1
+					bAdd := 116130 * cb1
+					x := pair * 2
+					for k := 0; k < 2; k++ {
+						yy1 := int32(yRow[x+k]) * 0x10101
+						r := yy1 + rAdd
+						if uint32(r)&0xff000000 == 0 {
+							r >>= 16
+						} else {
+							r = ^(r >> 31)
+						}
+						g := yy1 + gAdd
+						if uint32(g)&0xff000000 == 0 {
+							g >>= 16
+						} else {
+							g = ^(g >> 31)
+						}
+						bl := yy1 + bAdd
+						if uint32(bl)&0xff000000 == 0 {
+							bl >>= 16
+						} else {
+							bl = ^(bl >> 31)
+						}
+						di := (x + k) * 3
+						dst[di] = uint8(r)
+						dst[di+1] = uint8(g)
+						dst[di+2] = uint8(bl)
+					}
+				}
+				if w%2 == 1 {
+					// Odd width: the last pixel has no partner and keeps the
+					// reference conversion.
+					x := w - 1
+					r, g, bl := color.YCbCrToRGB(yRow[x], cbRow[x/2], crRow[x/2])
 					di := x * 3
 					dst[di] = r
 					dst[di+1] = g

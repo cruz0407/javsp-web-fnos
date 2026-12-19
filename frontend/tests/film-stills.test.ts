@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { artworkCount, isFc2Film, stillCount, stillPreviewLimit, stillTitle, stepStill, visibleStillCount } from '../src/features/film/stills.ts';
+import { admitStillSlices, artworkCount, isFc2Film, stillCount, stillPreviewLimit, stillSliceConcurrency, stillTitle, stepStill, visibleStillCount } from '../src/features/film/stills.ts';
 
 void test('still count ignores missing and invalid values', () => {
   assert.equal(stillCount({ fanart_count: 3 }), 3);
@@ -49,4 +49,22 @@ void test('FC2 detection drives the local-stills entry and rejects other codes',
   assert.equal(isFc2Film({ input_files: ['/media/FC2-998877.mp4'] }), true);
   assert.equal(isFc2Film({ title: 'FC2 平台介绍' }), false);
   assert.equal(isFc2Film({ title: 'ABC-123', progress: { metadata: { dvdid: 'ABC-123' } } }), false);
+});
+
+void test('still slices load two at a time, lowest index first', () => {
+  assert.equal(stillSliceConcurrency, 2);
+  const none = new Set<number>();
+  // The detail page's visible batch of six enters the queue two at a time.
+  assert.deepEqual(admitStillSlices([0, 1, 2, 3, 4, 5], none, none), [0, 1]);
+  // One slice still loading leaves room for exactly one more, in index order.
+  assert.deepEqual(admitStillSlices([0, 1, 2, 3, 4, 5], new Set([0]), new Set([1])), [2]);
+  // Both slots busy: nothing else is admitted (the next page's detail request
+  // keeps a free connection).
+  assert.deepEqual(admitStillSlices([0, 1, 2, 3, 4, 5], new Set([0, 1]), new Set([0, 1])), []);
+  // Requested slices are never admitted twice, and indexes outside the count
+  // are ignored.
+  assert.deepEqual(admitStillSlices([0, 1, 9], new Set([0, 1]), new Set(), 2, 6), []);
+  assert.deepEqual(admitStillSlices([3, 1, 1, 9], new Set([0]), new Set(), 2, 6), [1, 3]);
+  // A limit of zero (or a negative one) admits nothing.
+  assert.deepEqual(admitStillSlices([0, 1], new Set(), new Set(), 0), []);
 });

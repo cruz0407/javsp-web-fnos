@@ -235,24 +235,67 @@ func TestPillowRGBBytesYCbCrMatchesReference(t *testing.T) {
 		image.YCbCrSubsampleRatio444, image.YCbCrSubsampleRatio440,
 	} {
 		for _, offset := range []int{0, 2} {
-			rect := image.Rect(offset, offset, offset+18, offset+10)
-			img := image.NewYCbCr(rect, ratio)
-			for i := range img.Y {
-				img.Y[i] = uint8((i*37 + 11) % 256)
+			// Even and odd widths: the pair loop needs the trailing odd
+			// pixel on the reference conversion.
+			for _, width := range []int{18, 19, 17, 7} {
+				rect := image.Rect(offset, offset, offset+width, offset+10)
+				img := image.NewYCbCr(rect, ratio)
+				for i := range img.Y {
+					img.Y[i] = uint8((i*37 + 11) % 256)
+				}
+				for i := range img.Cb {
+					img.Cb[i] = uint8((i*53 + 7) % 256)
+				}
+				for i := range img.Cr {
+					img.Cr[i] = uint8((i*29 + 19) % 256)
+				}
+				got, w, h := pillowRGBBytes(img)
+				want := reference(img)
+				if w != rect.Dx() || h != rect.Dy() {
+					t.Fatalf("ratio %v offset %d width %d dims = %dx%d", ratio, offset, width, w, h)
+				}
+				if string(got) != string(want) {
+					t.Fatalf("ratio %v offset %d width %d RGB bytes differ from the per-pixel reference", ratio, offset, width)
+				}
 			}
-			for i := range img.Cb {
-				img.Cb[i] = uint8((i*53 + 7) % 256)
+		}
+	}
+}
+
+// TestPillowResampleHMatchesNaiveLoop pins the unrolled horizontal pass (the
+// 210 speed-up of the 32x32 still signature) to the straightforward
+// coefficient loop it replaced, for both channel counts.
+func TestPillowResampleHMatchesNaiveLoop(t *testing.T) {
+	naive := func(src []uint8, sw, sh, dw, bands int) []uint8 {
+		taps := pillowCoeffs(sw, dw)
+		dst := make([]uint8, dw*sh*bands)
+		for y := 0; y < sh; y++ {
+			for xx := 0; xx < dw; xx++ {
+				tap := taps[xx]
+				for b := 0; b < bands; b++ {
+					acc := int64(pillowPrecHalf)
+					for i, c := range tap.coef {
+						acc += c * int64(src[(y*sw+tap.start+i)*bands+b])
+					}
+					dst[(y*dw+xx)*bands+b] = pillowClamp8(acc >> pillowPrecBits)
+				}
 			}
-			for i := range img.Cr {
-				img.Cr[i] = uint8((i*29 + 19) % 256)
+		}
+		return dst
+	}
+	for _, bands := range []int{1, 3} {
+		for _, dims := range [][2]int{{1900, 7}, {320, 5}, {64, 9}, {7, 3}} {
+			sw, sh := dims[0], dims[1]
+			src := make([]uint8, sw*sh*bands)
+			for i := range src {
+				src[i] = uint8((i*61 + 13) % 256)
 			}
-			got, w, h := pillowRGBBytes(img)
-			want := reference(img)
-			if w != rect.Dx() || h != rect.Dy() {
-				t.Fatalf("ratio %v offset %d dims = %dx%d", ratio, offset, w, h)
-			}
-			if string(got) != string(want) {
-				t.Fatalf("ratio %v offset %d RGB bytes differ from the per-pixel reference", ratio, offset)
+			for _, dw := range []int{32, 16, 7, 1} {
+				got := pillowResampleH(src, sw, sh, dw, bands)
+				want := naive(src, sw, sh, dw, bands)
+				if string(got) != string(want) {
+					t.Fatalf("bands %d sw=%d sh=%d dw=%d differ from the naive coefficient loop", bands, sw, sh, dw)
+				}
 			}
 		}
 	}

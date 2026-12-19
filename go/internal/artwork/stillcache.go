@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"container/list"
 	"crypto/sha256"
+	"fmt"
 	"image"
 	"math"
 	"os"
@@ -182,6 +183,13 @@ func signatureFromImage(img image.Image, content []byte, digest [32]byte) stillS
 	return sig
 }
 
+// stillDecodeShareKey is the decode-share key of a still stat key: the same
+// stat vector the freshness cache uses (resolved path, size, mtime), which is
+// exactly imaging.DecodeShareKey(path, info) for the file it describes.
+func stillDecodeShareKey(key stillStatKey) string {
+	return fmt.Sprintf("%s|%d|%d", key.path, key.size, key.mtimeNs)
+}
+
 // computePlaceholder derives only the placeholder verdict (one read, one
 // decode), matching _cached_placeholder's work profile.
 func computePlaceholder(key stillStatKey) bool {
@@ -237,7 +245,10 @@ func computeStill(key stillStatKey) (bool, stillSignature, error) {
 		return false, stillSignature{}, err
 	}
 	digest := sha256.Sum256(content)
-	img, err := imaging.DecodeBytes(content)
+	// Share this decode with a concurrent fanart slice derivative for the same
+	// still (210): the detail page's signature pass and its width=320 slice
+	// requests both decode the file within milliseconds.
+	img, err := imaging.SharedDecode(stillDecodeShareKey(key), content)
 	if err != nil {
 		return false, stillSignature{digest: digest}, nil
 	}
