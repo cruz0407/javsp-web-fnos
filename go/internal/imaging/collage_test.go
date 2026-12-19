@@ -5,6 +5,7 @@ import (
 	"image/jpeg"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -163,4 +164,50 @@ func itoaSmall(n int) string {
 		n /= 10
 	}
 	return string(out)
+}
+
+// Item 209 regression: opentype.Face owns reusable rasterizer/mask/sfnt
+// buffers, so a cached Face shared by concurrent Compose goroutines (two-way
+// preview generation) raced inside x/image/vector and panicked with
+// "slice bounds out of range". faceForSize must hand every caller its own
+// Face while sharing only the immutable parsed font.
+func TestComposeConcurrentFacesAreIsolated(t *testing.T) {
+	if _, err := loadParsedFont(); err != nil {
+		t.Skipf("no usable preview font: %v", err)
+	}
+	if a, b := faceForSize(19), faceForSize(19); a == b {
+		t.Fatal("faceForSize returned the same font.Face instance to two callers; " +
+			"opentype.Face is not concurrency-safe")
+	}
+	dir := t.TempDir()
+	frames := []CollageFrame{}
+	for i := 0; i < 8; i++ {
+		path := writePNG(t, dir, "cf-"+itoaSmall(i)+".png",
+			Fill(FrameWidth, FrameHeight, color.NRGBA{R: uint8(40 + i*20), G: 90, B: 160, A: 255}))
+		frames = append(frames, CollageFrame{Path: path, Timestamp: float64(i * 7)})
+	}
+	meta := HeaderMeta{
+		Filename: "并发预览.mp4", SizeLabel: "1.00 MB", Resolution: "1920x1080",
+		FPSLabel: "29.97", VideoCodec: "H.264", AudioCodec: "AAC", DurationLabel: "00:10:05",
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, 16)
+	for worker := 0; worker < 8; worker++ {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			for pass := 0; pass < 3; pass++ {
+				target := filepath.Join(dir, "concurrent-"+itoaSmall(worker)+"-"+itoaSmall(pass)+".jpg")
+				if err := Compose(frames, meta, target, FrameColumns); err != nil {
+					errs <- err
+					return
+				}
+			}
+		}(worker)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent Compose failed: %v", err)
+	}
 }

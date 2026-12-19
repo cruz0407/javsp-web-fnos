@@ -130,15 +130,22 @@ func SizeLabel(size int64) string {
 
 var (
 	fontMu    sync.Mutex
-	fontCache = map[int]font.Face{}
 	fontData  []byte
 	fontTried bool
 	fontErr   error
+	// parsedFont caches the parsed *opentype.Font (immutable, safe to share).
+	// The font.Face itself is NOT shareable: opentype.Face owns reusable
+	// rasterizer/mask/sfnt buffers, so handing the same Face to concurrent
+	// Compose goroutines races and can panic inside x/image/vector (observed
+	// under the item-209 two-way preview load). faceForSize therefore returns
+	// a fresh Face per caller; only the parse is cached.
+	parsedFont  *opentype.Font
+	parsedTried bool
+	parsedErr   error
 )
 
-func loadFontData() ([]byte, error) {
-	fontMu.Lock()
-	defer fontMu.Unlock()
+// loadFontDataLocked must be called with fontMu held.
+func loadFontDataLocked() ([]byte, error) {
 	if fontTried {
 		return fontData, fontErr
 	}
@@ -158,52 +165,56 @@ func loadFontData() ([]byte, error) {
 	return nil, fontErr
 }
 
-// resetFontCacheForTests clears the cached face (test helper).
+// loadParsedFont parses the font data once; the resulting *opentype.Font is
+// immutable and shared by every Face.
+func loadParsedFont() (*opentype.Font, error) {
+	fontMu.Lock()
+	defer fontMu.Unlock()
+	if parsedTried {
+		return parsedFont, parsedErr
+	}
+	parsedTried = true
+	data, err := loadFontDataLocked()
+	if err != nil {
+		parsedErr = err
+		return nil, err
+	}
+	parsed, parseErr := parseFontData(data)
+	if parseErr != nil {
+		parsedErr = parseErr
+		return nil, parseErr
+	}
+	parsedFont = parsed
+	return parsedFont, nil
+}
+
+// resetFontCacheForTests clears the cached font state (test helper).
 func resetFontCacheForTests() {
 	fontMu.Lock()
 	defer fontMu.Unlock()
-	fontCache = map[int]font.Face{}
 	fontData = nil
 	fontTried = false
 	fontErr = nil
+	parsedFont = nil
+	parsedTried = false
+	parsedErr = nil
 }
 
 func faceForSize(size int) font.Face {
 	if size < 1 {
-		size = 1
+		return basicfont.Face7x13
 	}
-	fontMu.Lock()
-	if face, ok := fontCache[size]; ok {
-		fontMu.Unlock()
-		return face
-	}
-	fontMu.Unlock()
-	data, err := loadFontData()
-	var face font.Face
-	if err == nil {
-		face = parseFace(data, size)
-	}
-	if face == nil {
-		face = basicfont.Face7x13
-	}
-	fontMu.Lock()
-	fontCache[size] = face
-	fontMu.Unlock()
-	return face
-}
-
-func parseFace(data []byte, size int) font.Face {
-	parsed, err := parseFontData(data)
+	parsed, err := loadParsedFont()
 	if err != nil || parsed == nil {
-		return nil
+		return basicfont.Face7x13
 	}
 	face, err := opentype.NewFace(parsed, &opentype.FaceOptions{
 		Size:    float64(size),
 		DPI:     72,
 		Hinting: font.HintingNone,
 	})
-	if err != nil {
-		return nil
+	if err != nil || face == nil {
+		return basicfont.Face7x13
 	}
 	return face
 }
