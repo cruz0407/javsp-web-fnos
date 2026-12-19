@@ -245,14 +245,23 @@ class FnosWriteTests(unittest.TestCase):
         self.assertEqual(len(self.fetch("SELECT * FROM item_tag")), 1)
         self.assertEqual(len(self.fetch("SELECT * FROM item_person")), 1)
 
-    def test_incremental_after_full_is_a_no_op_and_never_walks(self):
+    def test_incremental_after_full_is_a_no_op_and_rewrites_nothing(self):
         self.add_movie("A")
         self.baseline()
-        with patch.object(bridge_runner, "collect_nfo_files",
-                          side_effect=AssertionError("incremental must not walk")):
+        real_collect = bridge_runner.collect_nfo_files
+        walked: list[int] = []
+
+        def collect(*args, **kwargs):
+            result = real_collect(*args, **kwargs)
+            walked.append(len(result))
+            return result
+
+        with patch.object(bridge_runner, "collect_nfo_files", side_effect=collect):
             summary = self.assert_zero_writes(mode="manual")
-        self.assertEqual((summary["scope"], summary["found"], summary["updated"]),
-                         ("incremental", 0, 0))
+        self.assertEqual(walked, [1], "增量只做一次轻量发现，不重复处理已登记条目")
+        self.assertEqual(
+            (summary["scope"], summary["found"], summary["updated"], summary["discovered"]),
+            ("incremental", 0, 0, 0))
 
     def test_single_movie_change_touches_only_that_movie(self):
         self.add_movie("A")

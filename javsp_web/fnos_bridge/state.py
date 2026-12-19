@@ -1,8 +1,9 @@
 """飞牛同步的增量游标与待处理队列（独立 SQLite，不写生产影视库）。
 
 稳定身份使用绝对 NFO 路径；变更签名覆盖 NFO 内容哈希、正片/封面/背景/字幕的
-大小与纳秒时间戳。增量运行只 stat 已知条目，不遍历媒体目录，因此新增条目必须
-由刮削/补图完成事件入队，或由显式全库同步重建基线。
+大小与纳秒时间戳。增量运行 stat 已知条目，并做一次轻量目录发现，找出磁盘上已有
+但不在 entries/pending 的新 NFO（有界分批并记游标）；已知条目仍只按签名判断。
+刮削/补图完成事件仍会立即入队，显式全库同步仍用于重建基线与修复漂移。
 """
 from __future__ import annotations
 
@@ -127,6 +128,23 @@ def record_baseline(count: int) -> None:
     with connection() as conn:
         conn.execute("INSERT OR REPLACE INTO meta VALUES('baseline_at',?)", (str(time.time()),))
         conn.execute("INSERT OR REPLACE INTO meta VALUES('baseline_entries',?)", (str(int(count)),))
+
+
+DISCOVERY_CURSOR_META = "discover_cursor"
+
+
+def discovery_cursor() -> str:
+    """Persisted rotation cursor for bounded new-NFO discovery (empty = covered)."""
+    if not state_path().exists():
+        return ""
+    with connection() as conn:
+        return _read_meta(conn, DISCOVERY_CURSOR_META)
+
+
+def set_discovery_cursor(value: str) -> None:
+    with connection() as conn:
+        conn.execute("INSERT OR REPLACE INTO meta VALUES(?,?)",
+                     (DISCOVERY_CURSOR_META, str(value or "")))
 
 
 def _read_directory(directory: Path) -> tuple[tuple[str, bool, bool], ...] | None:

@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from javsp_web import storage
 from javsp_web.fnos_bridge import config as bridge_config
+from javsp_web.fnos_bridge import runner as runner_module
 from javsp_web.fnos_bridge import state as sync_state
 from javsp_web.fnos_bridge.manager import BridgeManager
 from javsp_web.fnos_bridge.runner import run_once
@@ -122,7 +123,7 @@ class IncrementalSyncTests(unittest.TestCase):
         finally:
             con.close()
 
-    def test_first_incremental_builds_baseline_then_unchanged_never_walks(self):
+    def test_first_incremental_builds_baseline_then_unchanged_does_not_resync(self):
         self.add_movie("A")
         first = run_once(self.settings, lambda _: None, mode="manual")
         self.assertTrue(first["auto_full"])
@@ -131,11 +132,21 @@ class IncrementalSyncTests(unittest.TestCase):
         self.assertEqual(first["updated"], 1)
         self.assertGreater(sync_state.baseline_at(), 0)
 
-        with patch("javsp_web.fnos_bridge.runner.collect_nfo_files", side_effect=AssertionError("incremental must not walk")):
+        walked: list[int] = []
+        real_collect = runner_module.collect_nfo_files
+
+        def collect(*args, **kwargs):
+            result = real_collect(*args, **kwargs)
+            walked.append(len(result))
+            return result
+
+        with patch("javsp_web.fnos_bridge.runner.collect_nfo_files", side_effect=collect):
             second = run_once(self.settings, lambda _: None, mode="manual")
+        self.assertEqual(walked, [1], "增量轻量发现遍历一次媒体目录，但不重复处理已登记条目")
         self.assertEqual(second["scope"], "incremental")
         self.assertEqual(second["found"], 0)
         self.assertEqual(second["updated"], 0)
+        self.assertEqual(second["discovered"], 0)
         self.assertEqual(second["checked"], 1)
         self.assertEqual(second["unchanged"], 1)
         self.assertEqual(second["mode"], "manual")
@@ -975,6 +986,181 @@ class IncrementalSyncTests(unittest.TestCase):
         self.assertEqual(self.titles(),
                          {"guid-plain": "旧 plain", "guid-multi": "旧 multi"})
         self.assertEqual(self.only_entry()["video_path"], "")
+
+
+    # ---------- 增量发现：磁盘上有 NFO 但不在 entries/pending ----------
+
+    def reset_item_to_raw_video(self, name: str) -> None:
+        con = sqlite3.connect(self.db)
+        con.execute(
+            "UPDATE item SET type='Video', fetch_status='3', status='', posters=NULL,"
+            " backdrops=NULL, title=?, overview='', nfo_path=NULL WHERE guid=?",
+            (f"原始 Video {name}", f"guid-{name}"))
+        con.commit()
+        con.close()
+
+    def test_incremental_discovers_unregistered_nfo_and_corrects_raw_video_row(self):
+        """FPRE-131 形状：movie.nfo + 单视频已在磁盘，state 没记录，飞牛行仍是 Video。"""
+        from PIL import Image
+
+        self.add_movie("FPRE-131")
+        self.baseline()
+        self.assertEqual(sync_state.stats()["known"], 1)
+        folder, video, nfo = self.movies["FPRE-131"]
+        sync_state.forget(sync_state.key(str(nfo.absolute())))
+        self.assertEqual(sync_state.stats()["known"], 0)
+        self.reset_item_to_raw_video("FPRE-131")
+        Image.new("RGB", (60, 90), (200, 30, 30)).save(folder / "poster.jpg", "JPEG")
+        Image.new("RGB", (120, 60), (30, 200, 30)).save(folder / "fanart.jpg", "JPEG")
+        logs = []
+
+        summary = run_once(self.settings, logs.append, mode="manual")
+
+        self.assertEqual(summary["scope"], "incremental")
+        self.assertEqual((summary["discovered"], summary["found"], summary["updated"],
+                          summary["skipped"], summary["failed"]), (1, 1, 1, 0, 0))
+        row = self.full_item_row("FPRE-131")
+        self.assertEqual(row["type"], "Movie")
+        self.assertEqual(str(row["fetch_status"]), "1")
+        self.assertEqual(str(row["status"]), "Released")
+        self.assertEqual(row["title"], "标题 FPRE-131")
+        self.assertTrue(row["posters"].endswith(".webp"))
+        self.assertTrue(row["backdrops"].endswith(".webp"))
+        self.assertEqual(len(list(self.img.rglob("poster-*.webp"))), 1)
+        self.assertEqual(len(list(self.img.rglob("fanart-*.webp"))), 1)
+        entries = sync_state.entries()
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["nfo_path"], str(nfo.absolute()))
+        self.assertEqual(entries[0]["status"], "succeeded")
+        self.assertEqual(entries[0]["video_path"], str(video.absolute()))
+        self.assertTrue(any("发现 1 条未登记的新 NFO" in line for line in logs))
+        self.assertTrue(any("新发现的未登记 NFO" in item["detail"]
+                            for item in summary["results"]))
+
+        again = run_once(self.settings, lambda _: None, mode="manual")
+        self.assertEqual((again["discovered"], again["found"], again["updated"]), (0, 0, 0))
+        self.assertEqual(self.full_item_row("FPRE-131"), row)
+        self.assertEqual(len(sync_state.entries()), 1)
+
+    def test_incremental_discovery_is_bounded_and_rotates_with_cursor(self):
+        self.add_movie("A")
+        self.baseline()
+        for name in ("N1", "N2", "N3"):
+            self.add_movie(name)
+        self.assertEqual(sync_state.stats()["known"], 1)
+
+        with patch.object(runner_module, "DISCOVERY_LIMIT", 2):
+            first = run_once(self.settings, lambda _: None, mode="manual")
+            self.assertEqual((first["scope"], first["discovered"], first["updated"]),
+                             ("incremental", 2, 2))
+            self.assertEqual(len(first["results"]), 2)
+            self.assertTrue(sync_state.discovery_cursor(), "剩余新条目应留游标供后续轮次")
+            self.assertEqual(sync_state.stats()["known"], 3)
+
+            second = run_once(self.settings, lambda _: None, mode="manual")
+            self.assertEqual((second["discovered"], second["updated"]), (1, 1))
+            self.assertEqual(sync_state.discovery_cursor(), "")
+            self.assertEqual(sync_state.stats()["known"], 4)
+
+            third = run_once(self.settings, lambda _: None, mode="manual")
+            self.assertEqual((third["discovered"], third["found"], third["updated"]),
+                             (0, 0, 0))
+
+        processed = sorted({item["name"] for item in first["results"]}
+                           | {item["name"] for item in second["results"]})
+        self.assertEqual(processed, ["N1", "N2", "N3"])
+        entries = {Path(row["nfo_path"]).parent.name for row in sync_state.entries()}
+        self.assertEqual(entries, {"A", "N1", "N2", "N3"})
+        self.assertEqual(self.titles()["guid-N3"], "标题 N3")
+
+    def test_scrape_batch_does_not_process_unregistered_nfo(self):
+        self.add_movie("A")
+        self.baseline()
+        self.add_movie("B")
+
+        summary = run_once(self.settings, lambda _: None, mode="scrape-batch",
+                           paths=[str(self.movies["A"][2])])
+
+        self.assertEqual((summary["scope"], summary["discovered"], summary["found"]),
+                         ("batch", 0, 0))
+        self.assertEqual(self.titles()["guid-B"], "旧 B")
+        self.assertEqual(sync_state.stats()["known"], 1)
+
+        full = run_once(self.settings, lambda _: None, mode="full")
+        self.assertEqual((full["scope"], full["found"], full["updated"]), ("full", 2, 2))
+        self.assertEqual(self.titles()["guid-B"], "标题 B")
+
+    def test_discovered_nfo_without_fnos_item_is_skipped_and_not_marked_succeeded(self):
+        self.add_movie("A")
+        self.baseline()
+        folder = self.media / "GHOST"
+        folder.mkdir()
+        (folder / "GHOST.mp4").write_bytes(b"video-ghost")
+        self.write_nfo(folder, "movie.nfo", "无飞牛条目", "GHOST-001")
+        logs = []
+
+        summary = run_once(self.settings, logs.append, mode="manual")
+
+        self.assertEqual((summary["discovered"], summary["found"], summary["updated"],
+                          summary["skipped"], summary["failed"]), (1, 1, 0, 1, 0))
+        skipped = [row for row in sync_state.entries()
+                   if row["nfo_path"] == str((folder / "movie.nfo").absolute())]
+        self.assertEqual(len(skipped), 1)
+        self.assertEqual(skipped[0]["status"], "skipped")
+        self.assertIn("飞牛影视里还没有这个条目", summary["results"][0]["detail"])
+        self.assertTrue(any("[跳过] GHOST" in line for line in logs))
+        self.assertTrue(any("新发现的未登记 NFO" in item["detail"]
+                            for item in summary["results"]))
+
+        again = run_once(self.settings, lambda _: None, mode="manual")
+        self.assertEqual((again["discovered"], again["found"], again["updated"]), (0, 0, 0))
+
+    def test_discovered_broken_nfo_marks_failure_and_retries_from_pending(self):
+        self.add_movie("A")
+        self.baseline()
+        folder = self.media / "BROKEN"
+        folder.mkdir()
+        (folder / "BROKEN.mp4").write_bytes(b"video-broken")
+        nfo = folder / "movie.nfo"
+        nfo.write_text("<movie><title>坏", encoding="utf-8")
+        add_item(self.db, "guid-broken", "/host/BROKEN/BROKEN.mp4", "旧 broken")
+
+        failed = run_once(self.settings, lambda _: None, mode="manual")
+
+        self.assertEqual((failed["discovered"], failed["found"], failed["updated"],
+                          failed["failed"]), (1, 1, 0, 1))
+        broken = [row for row in sync_state.entries()
+                  if row["nfo_path"] == str(nfo.absolute())]
+        self.assertEqual(len(broken), 1)
+        self.assertEqual(broken[0]["status"], "failed")
+        self.assertEqual(sync_state.pending_count(), 1)
+        self.assertEqual(sync_state.stats()["retry"], 1)
+
+        nfo.write_text(NFO.replace("测试标题", "修好后").replace("ABC-000", "BROKEN-001"),
+                       encoding="utf-8")
+        fixed = run_once(self.settings, lambda _: None, mode="manual")
+
+        self.assertEqual((fixed["discovered"], fixed["found"], fixed["updated"],
+                          fixed["failed"]), (0, 1, 1, 0))
+        self.assertEqual(
+            self.fetch("SELECT title FROM item WHERE guid='guid-broken'")[0]["title"], "修好后")
+        self.assertEqual(sync_state.pending_count(), 0)
+
+    def test_dry_run_discovers_unregistered_nfo_without_state_or_db_writes(self):
+        self.add_movie("A")
+        self.baseline()
+        self.add_movie("B")
+        writes, traced = self.trace_state_writes()
+
+        with traced:
+            dry = run_once(self.settings, lambda _: None, dry_run=True, mode="manual")
+
+        self.assertTrue(dry["dry_run"])
+        self.assertEqual((dry["discovered"], dry["found"], dry["updated"]), (1, 1, 1))
+        self.assertEqual(writes, [])
+        self.assertEqual(sync_state.discovery_cursor(), "")
+        self.assertEqual(self.titles()["guid-B"], "旧 B")
+        self.assertEqual(len(sync_state.entries()), 1)
 
 
 if __name__ == "__main__":

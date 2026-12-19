@@ -1,6 +1,7 @@
 """同步执行：扫描 NFO → 写入飞牛影视数据库。"""
 from __future__ import annotations
 
+import bisect
 import hashlib
 import json
 import os
@@ -20,6 +21,9 @@ from ..storage import VENDOR_DIR
 
 LogFn = Callable[[str], None]
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
+# Upper bound on newly discovered (unregistered) NFOs handled in one incremental
+# round; a persisted cursor rotates through any larger backlog across rounds.
+DISCOVERY_LIMIT = 50
 
 
 @cache
@@ -491,9 +495,69 @@ MODE_LABELS = {
 }
 
 
+def _rotate_discovery(keys: list[str], cursor: str, limit: int) -> tuple[list[str], str]:
+    """Pick at most ``limit`` new keys after the stored cursor, wrapping once.
+
+    Returns ``(selected, next_cursor)``; an empty next cursor means this round
+    covered the remaining new keys. Rotation keeps a large unregistered backlog
+    from making one incremental round arbitrarily long.
+    """
+    ordered = sorted(keys)
+    if limit <= 0 or len(ordered) <= limit:
+        return ordered, ""
+    start = 0
+    if cursor:
+        start = bisect.bisect_right(ordered, cursor)
+        if start >= len(ordered):
+            start = 0
+    selected = ordered[start:start + limit]
+    if len(selected) < limit:
+        selected = selected + ordered[:limit - len(selected)]
+    return selected, selected[-1]
+
+
+def _discover_new(settings: BridgeSettings, extensions: list[str], known_keys: set[str],
+                  pending_keys: set[str], mutate: bool) -> tuple[list[dict], int]:
+    """Find NFOs on disk that are absent from entries and pending.
+
+    Incremental used to trust recorded entries only, so an NFO written by another
+    tool (or one whose state row was lost) stayed a raw fnOS Video until a manual
+    full sync. ``collect_nfo_files`` is the same matcher full mode uses (exact
+    stem, movie.nfo fallback, mixed-folder rules), so a discovered entry resolves
+    to the same video and result as full mode. Already registered entries are
+    excluded, and a bounded cursor caps how many new entries one round handles.
+    """
+    media_dirs = [item for item in settings.media_dirs if item]
+    if not media_dirs:
+        return [], 0
+    fresh: dict[str, str] = {}
+    for path in collect_nfo_files(media_dirs, extensions):
+        entry_key = sync_state.key(path)
+        if entry_key in known_keys or entry_key in pending_keys:
+            continue
+        fresh[entry_key] = path
+    cursor = sync_state.discovery_cursor()
+    if not fresh:
+        if mutate and cursor:
+            # A previous round left a backlog cursor; the backlog is gone now.
+            sync_state.set_discovery_cursor("")
+        return [], 0
+    selected, next_cursor = _rotate_discovery(list(fresh), cursor, DISCOVERY_LIMIT)
+    if mutate and next_cursor != cursor:
+        sync_state.set_discovery_cursor(next_cursor)
+    rows = [{"key": entry_key, "nfo_path": fresh[entry_key], "video_path": "",
+             "reason": "discovered", "discovered": True}
+            for entry_key in selected]
+    return rows, max(0, len(fresh) - len(rows))
+
+
 def _candidates(settings: BridgeSettings, mode: str, scope: str, paths, log: LogFn,
                 mutate: bool = True, signatures: dict | None = None) -> tuple[list[dict], int, int, list[dict]]:
-    """Resolve this run's NFO set. Incremental never walks media directories."""
+    """Resolve this run's NFO set.
+
+    Incremental stats known entries and runs one bounded directory discovery for
+    unregistered NFOs; full walks everything; batch stays on its explicit paths.
+    """
     extensions = [item.lower() for item in settings.media_exts]
     if scope == "full":
         nfo_files = collect_nfo_files([item for item in settings.media_dirs if item], extensions)
@@ -550,6 +614,14 @@ def _candidates(settings: BridgeSettings, mode: str, scope: str, paths, log: Log
         if row["key"] not in candidates:
             candidates[row["key"]] = {**row, "nfo_path": row["nfo_path"],
                                       "video_path": row.get("video_path", ""), "reason": "changed"}
+    discovered, discovered_remaining = _discover_new(
+        settings, extensions, set(known_by_key), {row["key"] for row in pending}, mutate)
+    for row in discovered:
+        candidates.setdefault(row["key"], row)
+    if discovered:
+        _log_lines(log, "发现 %d 条未登记的新 NFO（不在增量记录/待处理队列），本次处理 %d 条%s" % (
+            len(discovered) + discovered_remaining, len(discovered),
+            "，其余 %d 条留待后续轮次" % discovered_remaining if discovered_remaining else ""))
     if changed:
         _log_lines(log, "检测到 %d 条已知条目变更，%d 条待重试/待处理" % (len(changed), len(pending)))
     return list(candidates.values()), len(known), unchanged, known
@@ -891,6 +963,7 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
         "updated": 0,
         "skipped": 0,
         "failed": 0,
+        "discovered": 0,
         "plot_backfill_total": 0,
         "plot_backfill_planned": 0,
         "plot_backfilled": 0,
@@ -961,13 +1034,17 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
         summary["results"].append({"name": name, "status": "失败", "detail": "NFO 已不存在，已移出增量队列"})
 
     stored_entries = {row["key"]: row for row in sync_state.entries()}
+    summary["discovered"] = sum(1 for row in candidates if row.get("discovered"))
     repairs = _repair_candidates(settings, known, {row["key"] for row in candidates})
     if repairs:
         _log_lines(log, "检测到 %d 条飞牛目标/图片漂移，加入本次修复" % len(repairs))
         candidates.extend(repairs)
 
+    # A discovered entry gets the full handle_nfo path (including plot), so it
+    # never needs the overview-only backfill pass (that would parse it twice).
     overview_targets, overview_missing = _overview_missing_targets(
-        settings, known, candidates) if scope == "incremental" else ([], [])
+        settings, known, [row for row in candidates if not row.get("discovered")]
+    ) if scope == "incremental" else ([], [])
     missing_by_key = {row["key"]: row for row in overview_missing}
     changed_keys = {row["key"] for row in known
                     if row.get("current_signature") != row.get("signature")}
@@ -1046,6 +1123,7 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
             previous_signature = candidate.get("signature", "")
             name = os.path.basename(os.path.dirname(nfo_path)) or os.path.basename(nfo_path)
             overview_backfill = bool(candidate.get("overview_backfill"))
+            discovered = bool(candidate.get("discovered"))
             stored = stored_entries.get(entry_key, {})
             previous_artwork = _stored_artwork(stored)
             if candidate.get("overview_only"):
@@ -1112,6 +1190,8 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
                     summary["plot_backfilled"] += 1
                 if video:
                     handled_videos[video] = video
+                if discovered:
+                    detail = str(detail) + "；新发现的未登记 NFO"
                 if overview_backfill:
                     detail = str(detail) + "；已补同步飞牛影视缺失简介"
                 _log_lines(log, "[完成] %s → 已更新（%s）" % (name, detail))
@@ -1127,6 +1207,8 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
                 summary["skipped"] += 1
                 if overview_backfill:
                     summary["plot_backfill_skipped"] += 1
+                if discovered:
+                    detail = str(detail) + "；新发现的未登记 NFO"
                 _log_lines(log, "[跳过] %s → %s" % (name, detail))
                 if not dry_run:
                     sync_state.mark_skipped(entry_key, nfo_path, video, current_signature, mode)
@@ -1134,6 +1216,8 @@ def run_once(settings: BridgeSettings, log: LogFn, dry_run: bool = False, *,
                 summary["failed"] += 1
                 if overview_backfill:
                     summary["plot_backfill_failed"] += 1
+                if discovered:
+                    detail = str(detail) + "；新发现的未登记 NFO"
                 _log_lines(log, "[失败] %s：%s" % (name, detail), "ERROR")
                 if not dry_run:
                     sync_state.mark_failure(entry_key, nfo_path, detail)
