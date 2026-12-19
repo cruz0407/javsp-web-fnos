@@ -1,0 +1,1839 @@
+{
+ "meta": {
+  "generated_utc": "2026-12-19T16:50:37Z",
+  "platform": "nt / python 3.12.10",
+  "variants": "baseline=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\halfgo209-tools\\javsp-go-209-baseline.exe,release=C:\\Users\\CRUZ\\AppData\\Local\\Temp\\halfgo209-tools\\javsp-go-209-release.exe",
+  "font_idle": 15,
+  "idle_points": [
+   10,
+   30,
+   60,
+   120,
+   300
+  ],
+  "films": 24,
+  "preview_targets": 10,
+  "preview_video_sha256": "5b4fd63ccd912d092fb0218ffdc10582e762ca1e22e9b1391142ac906249aae4",
+  "duration_s": 611.6
+ },
+ "variants": {
+  "baseline": {
+   "label": "baseline",
+   "binary": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\halfgo209-tools\\javsp-go-209-baseline.exe",
+   "binary_sha256": "2d48fddf024da4818050d9048e951cfa0c354319dc12f09cfb814fef7a1c539a",
+   "font_idle_env": 15,
+   "health_ms": 527.9,
+   "pause": {
+    "status": 200,
+    "state": "paused"
+   },
+   "startup_wall_s": 1.62,
+   "baseline": {
+    "wall": 1797698427.355,
+    "heap_alloc": 22227048,
+    "heap_inuse": 24928256,
+    "heap_idle": 29138944,
+    "heap_released": 6053888,
+    "heap_sys": 54067200,
+    "num_gc": 7,
+    "total_alloc": 76556768,
+    "goroutines": 17,
+    "wset": 67747840,
+    "private": 67973120,
+    "proc_count": 1,
+    "peak_wset": 67760128,
+    "cpu_main_s": 0.375,
+    "cpu_tree_s": 0.375,
+    "cgroup": null
+   },
+   "phases": {
+    "P1": {
+     "tag": "P1_two_way_cold",
+     "films": [
+      "P12-000",
+      "P12-001"
+     ],
+     "queued": {
+      "P12-000": 202,
+      "P12-001": 202
+     },
+     "wall_s": 0.853,
+     "cpu_main_s": 0.297,
+     "cpu_tree_s": 0.297,
+     "statuses": {
+      "P12-000": {
+       "status": "done",
+       "frames_done": 1,
+       "frames_total": 1,
+       "error": "",
+       "stage": "done"
+      },
+      "P12-001": {
+       "status": "done",
+       "frames_done": 1,
+       "frames_total": 1,
+       "error": "",
+       "stage": "done"
+      }
+     },
+     "images": {
+      "P12-000": {
+       "http_status": 200,
+       "bytes": 30214,
+       "frames_done": 1,
+       "frames_total": 1,
+       "status": "done",
+       "sha256": "73b5f274889d64cee714764c396f421e6fd2e98130effc4824a4cac55a52078d",
+       "file_bytes": 30214
+      },
+      "P12-001": {
+       "http_status": 200,
+       "bytes": 30038,
+       "frames_done": 1,
+       "frames_total": 1,
+       "status": "done",
+       "sha256": "ad55af54f1618e8ad572143bdc26a0b3a386aff77575741718990cfa9982665a",
+       "file_bytes": 30038
+      }
+     },
+     "mem_before": {
+      "wall": 1797698427.378,
+      "heap_alloc": 22248592,
+      "heap_inuse": 24928256,
+      "heap_idle": 29171712,
+      "heap_released": 6053888,
+      "heap_sys": 54099968,
+      "num_gc": 7,
+      "total_alloc": 76578312,
+      "goroutines": 17,
+      "wset": 67747840,
+      "private": 67973120,
+      "proc_count": 1,
+      "peak_wset": 67760128,
+      "cpu_main_s": 0.375,
+      "cpu_tree_s": 0.375,
+      "cgroup": null
+     },
+     "mem_after": {
+      "wall": 1797698428.286,
+      "heap_alloc": 40603088,
+      "heap_inuse": 43737088,
+      "heap_idle": 30613504,
+      "heap_released": 13369344,
+      "heap_sys": 74350592,
+      "num_gc": 8,
+      "total_alloc": 110556224,
+      "goroutines": 17,
+      "wset": 82989056,
+      "private": 82423808,
+      "proc_count": 1,
+      "peak_wset": 82989056,
+      "cpu_main_s": 0.671875,
+      "cpu_tree_s": 0.671875,
+      "cgroup": null
+     }
+    },
+    "R1": {
+     "tag": "R1_two_way_after_idle",
+     "films": [
+      "P12-002",
+      "P12-003"
+     ],
+     "queued": {
+      "P12-002": 202,
+      "P12-003": 202
+     },
+     "wall_s": 0.745,
+     "cpu_main_s": 0.312,
+     "cpu_tree_s": 0.312,
+     "statuses": {
+      "P12-002": {
+       "status": "done",
+       "frames_done": 1,
+       "frames_total": 1,
+       "error": "",
+       "stage": "done"
+      },
+      "P12-003": {
+       "status": "done",
+       "frames_done": 1,
+       "frames_total": 1,
+       "error": "",
+       "stage": "done"
+      }
+     },
+     "images": {
+      "P12-002": {
+       "http_status": 200,
+       "bytes": 30158,
+       "frames_done": 1,
+       "frames_total": 1,
+       "status": "done",
+       "sha256": "5a52f1b705d24dd227a7155ee5fc7adab743f31994fa2e9ab0eba9365b56fc4e",
+       "file_bytes": 30158
+      },
+      "P12-003": {
+       "http_status": 200,
+       "bytes": 30221,
+       "frames_done": 1,
+       "frames_total": 1,
+       "status": "done",
+       "sha256": "57868b51f0695e8ddd6fbaf312dbd670dbe71101fdb51b359a9e0cdf0fff44ae",
+       "file_bytes": 30221
+      }
+     },
+     "mem_before": {
+      "wall": 1797698728.372,
+      "heap_alloc": 31019784,
+      "heap_inuse": 33775616,
+      "heap_idle": 40673280,
+      "heap_released": 37093376,
+      "heap_sys": 74448896,
+      "num_gc": 10,
+      "total_alloc": 112079432,
+      "goroutines": 17,
+      "wset": 65769472,
+      "private": 60067840,
+      "proc_count": 1,
+      "peak_wset": 89313280,
+      "cpu_main_s": 0.890625,
+      "cpu_tree_s": 0.890625,
+      "cgroup": null
+     },
+     "mem_after": {
+      "wall": 1797698729.177,
+      "heap_alloc": 44584152,
+      "heap_inuse": 47923200,
+      "heap_idle": 26001408,
+      "heap_released": 25509888,
+      "heap_sys": 73924608,
+      "num_gc": 10,
+      "total_alloc": 125643800,
+      "goroutines": 17,
+      "wset": 77193216,
+      "private": 71696384,
+      "proc_count": 1,
+      "peak_wset": 89313280,
+      "cpu_main_s": 1.203125,
+      "cpu_tree_s": 1.203125,
+      "cgroup": null
+     }
+    },
+    "R2": {
+     "tag": "R2_two_way_warm",
+     "films": [
+      "P12-004",
+      "P12-005"
+     ],
+     "queued": {
+      "P12-004": 202,
+      "P12-005": 202
+     },
+     "wall_s": 0.646,
+     "cpu_main_s": 0.359,
+     "cpu_tree_s": 0.359,
+     "statuses": {
+      "P12-004": {
+       "status": "done",
+       "frames_done": 1,
+       "frames_total": 1,
+       "error": "",
+       "stage": "done"
+      },
+      "P12-005": {
+       "status": "done",
+       "frames_done": 1,
+       "frames_total": 1,
+       "error": "",
+       "stage": "done"
+      }
+     },
+     "images": {
+      "P12-004": {
+       "http_status": 200,
+       "bytes": 30155,
+       "frames_done": 1,
+       "frames_total": 1,
+       "status": "done",
+       "sha256": "5cc10a5594376f658780e58df1b26b2642c7a62245e54bea9f436ddd9c47ed0b",
+       "file_bytes": 30155
+      },
+      "P12-005": {
+       "http_status": 200,
+       "bytes": 30217,
+       "frames_done": 1,
+       "frames_total": 1,
+       "status": "done",
+       "sha256": "828c3a7468544a2d52ab540ea4ce63feacf0ecfb02ceed9e2c09b631ed6f066f",
+       "file_bytes": 30217
+      }
+     },
+     "mem_before": {
+      "wall": 1797698729.217,
+      "heap_alloc": 44589232,
+      "heap_inuse": 47923200,
+      "heap_idle": 26001408,
+      "heap_released": 25509888,
+      "heap_sys": 73924608,
+      "num_gc": 10,
+      "total_alloc": 125648880,
+      "goroutines": 17,
+      "wset": 77193216,
+      "private": 71696384,
+      "proc_count": 1,
+      "peak_wset": 89313280,
+      "cpu_main_s": 1.203125,
+      "cpu_tree_s": 1.203125,
+      "cgroup": null
+     },
+     "mem_after": {
+      "wall": 1797698729.89,
+      "heap_alloc": 57499072,
+      "heap_inuse": 60375040,
+      "heap_idle": 13352960,
+      "heap_released": 13303808,
+      "heap_sys": 73728000,
+      "num_gc": 10,
+      "total_alloc": 138558720,
+      "goroutines": 17,
+      "wset": 89501696,
+      "private": 83988480,
+      "proc_count": 1,
+      "peak_wset": 89501696,
+      "cpu_main_s": 1.5625,
+      "cpu_tree_s": 1.5625,
+      "cgroup": null
+     }
+    },
+    "C1": {
+     "tag": "C1_four_way_concurrent",
+     "films": [
+      "P12-006",
+      "P12-007",
+      "P12-008",
+      "P12-009"
+     ],
+     "queued": {
+      "P12-006": 202,
+      "P12-007": 202,
+      "P12-008": 202,
+      "P12-009": 202
+     },
+     "wall_s": 0.834,
+     "cpu_main_s": 0.688,
+     "cpu_tree_s": 0.688,
+     "statuses": {
+      "P12-006": {
+       "status": "done",
+       "frames_done": 1,
+       "frames_total": 1,
+       "error": "",
+       "stage": "done"
+      },
+      "P12-007": {
+       "status": "done",
+       "frames_done": 1,
+       "frames_total": 1,
+       "error": "",
+       "stage": "done"
+      },
+      "P12-008": {
+       "status": "done",
+       "frames_done": 1,
+       "frames_total": 1,
+       "error": "",
+       "stage": "done"
+      },
+      "P12-009": {
+       "status": "done",
+       "frames_done": 1,
+       "frames_total": 1,
+       "error": "",
+       "stage": "done"
+      }
+     },
+     "images": {
+      "P12-006": {
+       "http_status": 200,
+       "bytes": 30233,
+       "frames_done": 1,
+       "frames_total": 1,
+       "status": "done",
+       "sha256": "e2b37245d257021ec02e6aff2d4fde87c29fa6e04ab93587413f14e241478b12",
+       "file_bytes": 30233
+      },
+      "P12-007": {
+       "http_status": 200,
+       "bytes": 30115,
+       "frames_done": 1,
+       "frames_total": 1,
+       "status": "done",
+       "sha256": "728e4ffa4e2c77dd1fbea5316eff66c89d04f0a8189542801bac6828d2b0e81d",
+       "file_bytes": 30115
+      },
+      "P12-008": {
+       "http_status": 200,
+       "bytes": 30244,
+       "frames_done": 1,
+       "frames_total": 1,
+       "status": "done",
+       "sha256": "9aa6c5bd1dbac07330a603b1ee5e48a765c6128da059c3c971c0d85d80249279",
+       "file_bytes": 30244
+      },
+      "P12-009": {
+       "http_status": 200,
+       "bytes": 30230,
+       "frames_done": 1,
+       "frames_total": 1,
+       "status": "done",
+       "sha256": "4868c46d9ff23127ff16196000d2c418bc3f571c4a630bb243e8c41cd3ea6a7e",
+       "file_bytes": 30230
+      }
+     },
+     "mem_before": {
+      "wall": 1797698729.93,
+      "heap_alloc": 57503480,
+      "heap_inuse": 60375040,
+      "heap_idle": 13352960,
+      "heap_released": 13303808,
+      "heap_sys": 73728000,
+      "num_gc": 10,
+      "total_alloc": 138563128,
+      "goroutines": 17,
+      "wset": 89509888,
+      "private": 83988480,
+      "proc_count": 1,
+      "peak_wset": 89509888,
+      "cpu_main_s": 1.5625,
+      "cpu_tree_s": 1.5625,
+      "cgroup": null
+     },
+     "mem_after": {
+      "wall": 1797698730.83,
+      "heap_alloc": 56277304,
+      "heap_inuse": 60006400,
+      "heap_idle": 13197312,
+      "heap_released": 10854400,
+      "heap_sys": 73203712,
+      "num_gc": 11,
+      "total_alloc": 164796520,
+      "goroutines": 17,
+      "wset": 92549120,
+      "private": 86831104,
+      "proc_count": 1,
+      "peak_wset": 92549120,
+      "cpu_main_s": 2.25,
+      "cpu_tree_s": 2.25,
+      "cgroup": null
+     }
+    }
+   },
+   "idle_points": [
+    {
+     "wall": 1797698438.316,
+     "heap_alloc": 40620864,
+     "heap_inuse": 43737088,
+     "heap_idle": 30613504,
+     "heap_released": 13369344,
+     "heap_sys": 74350592,
+     "num_gc": 8,
+     "total_alloc": 110574000,
+     "goroutines": 17,
+     "wset": 82993152,
+     "private": 82423808,
+     "proc_count": 1,
+     "peak_wset": 82993152,
+     "cpu_main_s": 0.671875,
+     "cpu_tree_s": 0.671875,
+     "cgroup": null,
+     "at_s": 10.0,
+     "actual_s": 10.03
+    },
+    {
+     "wall": 1797698458.316,
+     "heap_alloc": 40654520,
+     "heap_inuse": 43737088,
+     "heap_idle": 30613504,
+     "heap_released": 13369344,
+     "heap_sys": 74350592,
+     "num_gc": 8,
+     "total_alloc": 110607656,
+     "goroutines": 17,
+     "wset": 83001344,
+     "private": 82423808,
+     "proc_count": 1,
+     "peak_wset": 83001344,
+     "cpu_main_s": 0.703125,
+     "cpu_tree_s": 0.703125,
+     "cgroup": null,
+     "at_s": 30.0,
+     "actual_s": 30.03
+    },
+    {
+     "wall": 1797698488.403,
+     "heap_alloc": 41290256,
+     "heap_inuse": 44072960,
+     "heap_idle": 30310400,
+     "heap_released": 13369344,
+     "heap_sys": 74383360,
+     "num_gc": 8,
+     "total_alloc": 111243392,
+     "goroutines": 21,
+     "wset": 89141248,
+     "private": 83791872,
+     "proc_count": 1,
+     "peak_wset": 89141248,
+     "cpu_main_s": 0.796875,
+     "cpu_tree_s": 0.796875,
+     "cgroup": null,
+     "at_s": 60.0,
+     "actual_s": 60.12
+    },
+    {
+     "wall": 1797698548.455,
+     "heap_alloc": 41798320,
+     "heap_inuse": 44326912,
+     "heap_idle": 30089216,
+     "heap_released": 13369344,
+     "heap_sys": 74416128,
+     "num_gc": 8,
+     "total_alloc": 111751456,
+     "goroutines": 18,
+     "wset": 89231360,
+     "private": 83824640,
+     "proc_count": 1,
+     "peak_wset": 89272320,
+     "cpu_main_s": 0.828125,
+     "cpu_tree_s": 0.828125,
+     "cgroup": null,
+     "at_s": 120.0,
+     "actual_s": 120.17
+    },
+    {
+     "wall": 1797698728.314,
+     "heap_alloc": 31002280,
+     "heap_inuse": 33767424,
+     "heap_idle": 40681472,
+     "heap_released": 37093376,
+     "heap_sys": 74448896,
+     "num_gc": 10,
+     "total_alloc": 112061928,
+     "goroutines": 17,
+     "wset": 65769472,
+     "private": 60067840,
+     "proc_count": 1,
+     "peak_wset": 89313280,
+     "cpu_main_s": 0.890625,
+     "cpu_tree_s": 0.890625,
+     "cgroup": null,
+     "at_s": 300.0,
+     "actual_s": 300.03
+    }
+   ],
+   "image_search_state_after_load": "paused",
+   "diagnostics": {
+    "gc": {
+     "heap_alloc": 31535824,
+     "heap_inuse": 35168256,
+     "heap_idle": 37904384,
+     "heap_released": 10821632,
+     "heap_sys": 73072640,
+     "heap_objects": 137958,
+     "stack_inuse": 2260992,
+     "next_gc": 63916984,
+     "total_alloc": 164819544,
+     "sys": 83052792,
+     "num_gc": 12,
+     "num_forced_gc": 1,
+     "pause_total_ns": 70560000,
+     "gc_cpu_fraction": 0.00025576461353946274,
+     "goroutines": 17,
+     "gogc": 100,
+     "memory_limit": 9223372036854775807,
+     "uptime_seconds": 305.1073222
+    },
+    "post_gc": {
+     "wall": 1797698730.895,
+     "heap_alloc": 31551776,
+     "heap_inuse": 35168256,
+     "heap_idle": 38068224,
+     "heap_released": 10821632,
+     "heap_sys": 73236480,
+     "num_gc": 12,
+     "total_alloc": 164835496,
+     "goroutines": 17,
+     "wset": 92594176,
+     "private": 86994944,
+     "proc_count": 1,
+     "peak_wset": 92594176,
+     "cpu_main_s": 2.25,
+     "cpu_tree_s": 2.25,
+     "cgroup": null
+    },
+    "free": {
+     "heap_alloc": 31019872,
+     "heap_inuse": 34365440,
+     "heap_idle": 38871040,
+     "heap_released": 38871040,
+     "heap_sys": 73236480,
+     "heap_objects": 137791,
+     "stack_inuse": 2260992,
+     "next_gc": 62885264,
+     "total_alloc": 164839824,
+     "sys": 83052792,
+     "num_gc": 13,
+     "num_forced_gc": 2,
+     "pause_total_ns": 70560000,
+     "gc_cpu_fraction": 0.00025631028721538975,
+     "goroutines": 17,
+     "gogc": 100,
+     "memory_limit": 9223372036854775807,
+     "uptime_seconds": 305.152579
+    },
+    "post_free": {
+     "wall": 1797698730.958,
+     "heap_alloc": 31046728,
+     "heap_inuse": 34365440,
+     "heap_idle": 38838272,
+     "heap_released": 38838272,
+     "heap_sys": 73203712,
+     "num_gc": 13,
+     "total_alloc": 164866680,
+     "goroutines": 17,
+     "wset": 64946176,
+     "private": 58966016,
+     "proc_count": 1,
+     "peak_wset": 92663808,
+     "cpu_main_s": 2.265625,
+     "cpu_tree_s": 2.265625,
+     "cgroup": null
+    }
+   },
+   "gctrace": {
+    "gc": [
+     {
+      "num": 1,
+      "at_s": 0.03,
+      "heap_before_mb": 3.0,
+      "heap_end_mb": 4.0,
+      "live_after_mb": 1.0,
+      "goal_mb": 4.0
+     },
+     {
+      "num": 2,
+      "at_s": 0.073,
+      "heap_before_mb": 3.0,
+      "heap_end_mb": 3.0,
+      "live_after_mb": 1.0,
+      "goal_mb": 4.0
+     },
+     {
+      "num": 3,
+      "at_s": 0.08,
+      "heap_before_mb": 10.0,
+      "heap_end_mb": 10.0,
+      "live_after_mb": 9.0,
+      "goal_mb": 10.0
+     },
+     {
+      "num": 4,
+      "at_s": 0.133,
+      "heap_before_mb": 18.0,
+      "heap_end_mb": 19.0,
+      "live_after_mb": 16.0,
+      "goal_mb": 18.0
+     },
+     {
+      "num": 5,
+      "at_s": 0.214,
+      "heap_before_mb": 33.0,
+      "heap_end_mb": 34.0,
+      "live_after_mb": 11.0,
+      "goal_mb": 34.0
+     },
+     {
+      "num": 6,
+      "at_s": 0.237,
+      "heap_before_mb": 24.0,
+      "heap_end_mb": 24.0,
+      "live_after_mb": 17.0,
+      "goal_mb": 24.0
+     },
+     {
+      "num": 7,
+      "at_s": 0.539,
+      "heap_before_mb": 37.0,
+      "heap_end_mb": 37.0,
+      "live_after_mb": 18.0,
+      "goal_mb": 37.0
+     },
+     {
+      "num": 8,
+      "at_s": 2.387,
+      "heap_before_mb": 47.0,
+      "heap_end_mb": 47.0,
+      "live_after_mb": 30.0,
+      "goal_mb": 47.0
+     },
+     {
+      "num": 9,
+      "at_s": 122.641,
+      "heap_before_mb": 39.0,
+      "heap_end_mb": 40.0,
+      "live_after_mb": 29.0,
+      "goal_mb": 62.0
+     },
+     {
+      "num": 10,
+      "at_s": 245.682,
+      "heap_before_mb": 30.0,
+      "heap_end_mb": 30.0,
+      "live_after_mb": 29.0,
+      "goal_mb": 60.0
+     },
+     {
+      "num": 11,
+      "at_s": 304.263,
+      "heap_before_mb": 58.0,
+      "heap_end_mb": 58.0,
+      "live_after_mb": 30.0,
+      "goal_mb": 59.0
+     },
+     {
+      "num": 12,
+      "at_s": 305.126,
+      "heap_before_mb": 54.0,
+      "heap_end_mb": 54.0,
+      "live_after_mb": 30.0,
+      "goal_mb": 61.0
+     },
+     {
+      "num": 13,
+      "at_s": 305.169,
+      "heap_before_mb": 30.0,
+      "heap_end_mb": 30.0,
+      "live_after_mb": 29.0,
+      "goal_mb": 60.0
+     }
+    ],
+    "scav": [
+     {
+      "bg_work_bytes": 0,
+      "eager_work_bytes": 0,
+      "now_bytes": 3244032,
+      "util_percent": 85.0
+     },
+     {
+      "bg_work_bytes": 0,
+      "eager_work_bytes": 0,
+      "now_bytes": 2105344,
+      "util_percent": 83.0
+     },
+     {
+      "bg_work_bytes": 0,
+      "eager_work_bytes": 0,
+      "now_bytes": 2744320,
+      "util_percent": 91.0
+     },
+     {
+      "bg_work_bytes": 0,
+      "eager_work_bytes": 0,
+      "now_bytes": 1318912,
+      "util_percent": 89.0
+     },
+     {
+      "bg_work_bytes": 0,
+      "eager_work_bytes": 0,
+      "now_bytes": 1941504,
+      "util_percent": 58.0
+     },
+     {
+      "bg_work_bytes": 0,
+      "eager_work_bytes": 0,
+      "now_bytes": 1966080,
+      "util_percent": 48.0
+     },
+     {
+      "bg_work_bytes": 0,
+      "eager_work_bytes": 0,
+      "now_bytes": 5595136,
+      "util_percent": 45.0
+     },
+     {
+      "bg_work_bytes": 1900544,
+      "eager_work_bytes": 4612096,
+      "now_bytes": 13369344,
+      "util_percent": 58.0
+     },
+     {
+      "bg_work_bytes": 0,
+      "eager_work_bytes": 0,
+      "now_bytes": 13369344,
+      "util_percent": 56.0
+     },
+     {
+      "bg_work_bytes": 13959168,
+      "eager_work_bytes": 0,
+      "now_bytes": 27328512,
+      "util_percent": 71.0
+     },
+     {
+      "bg_work_bytes": 9764864,
+      "eager_work_bytes": 0,
+      "now_bytes": 11321344,
+      "util_percent": 57.0
+     },
+     {
+      "bg_work_bytes": 0,
+      "eager_work_bytes": 0,
+      "now_bytes": 10821632,
+      "util_percent": 56.0
+     },
+     {
+      "bg_work_bytes": 0,
+      "eager_work_bytes": 0,
+      "now_bytes": 10788864,
+      "util_percent": 55.0
+     },
+     {
+      "bg_work_bytes": 0,
+      "eager_work_bytes": 27623424,
+      "now_bytes": 38871040,
+      "util_percent": 100.0
+     }
+    ]
+   }
+  },
+  "release": {
+   "label": "release",
+   "binary": "C:\\Users\\CRUZ\\AppData\\Local\\Temp\\halfgo209-tools\\javsp-go-209-release.exe",
+   "binary_sha256": "c41a89a783c476310df40c82d3be11cc90ceef75e47f077a0d168cc79631b54c",
+   "font_idle_env": 15,
+   "health_ms": 505.5,
+   "pause": {
+    "status": 200,
+    "state": "paused"
+   },
+   "startup_wall_s": 1.61,
+   "baseline": {
+    "wall": 1797698732.641,
+    "heap_alloc": 18978176,
+    "heap_inuse": 21569536,
+    "heap_idle": 28303360,
+    "heap_released": 11624448,
+    "heap_sys": 49872896,
+    "num_gc": 6,
+    "total_alloc": 75384632,
+    "goroutines": 17,
+    "wset": 58052608,
+    "private": 58552320,
+    "proc_count": 1,
+    "peak_wset": 63754240,
+    "cpu_main_s": 0.328125,
+    "cpu_tree_s": 0.328125,
+    "cgroup": null
+   },
+   "phases": {
+    "P1": {
+     "tag": "P1_two_way_cold",
+     "films": [
+      "P12-000",
+      "P12-001"
+     ],
+     "queued": {
+      "P12-000": 202,
+      "P12-001": 202
+     },
+     "wall_s": 0.892,
+     "cpu_main_s": 0.25,
+     "cpu_tree_s": 0.25,
+     "statuses": {
+      "P12-000": {
+       "status": "done",
+       "frames_done": 1,
+       "frames_total": 1,
+       "error": "",
+       "stage": "done"
+      },
+      "P12-001": {
+       "status": "done",
+       "frames_done": 1,
+       "frames_total": 1,
+       "error": "",
+       "stage": "done"
+      }
+     },
+     "images": {
+      "P12-000": {
+       "http_status": 200,
+       "bytes": 30214,
+       "frames_done": 1,
+       "frames_total": 1,
+       "status": "done",
+       "sha256": "73b5f274889d64cee714764c396f421e6fd2e98130effc4824a4cac55a52078d",
+       "file_bytes": 30214
+      },
+      "P12-001": {
+       "http_status": 200,
+       "bytes": 30038,
+       "frames_done": 1,
+       "frames_total": 1,
+       "status": "done",
+       "sha256": "ad55af54f1618e8ad572143bdc26a0b3a386aff77575741718990cfa9982665a",
+       "file_bytes": 30038
+      }
+     },
+     "mem_before": {
+      "wall": 1797698732.686,
+      "heap_alloc": 19008024,
+      "heap_inuse": 21577728,
+      "heap_idle": 28262400,
+      "heap_released": 11624448,
+      "heap_sys": 49840128,
+      "num_gc": 6,
+      "total_alloc": 75414480,
+      "goroutines": 17,
+      "wset": 58052608,
+      "private": 58552320,
+      "proc_count": 1,
+      "peak_wset": 63754240,
+      "cpu_main_s": 0.328125,
+      "cpu_tree_s": 0.328125,
+      "cgroup": null
+     },
+     "mem_after": {
+      "wall": 1797698733.615,
+      "heap_alloc": 39113152,
+      "heap_inuse": 42090496,
+      "heap_idle": 28262400,
+      "heap_released": 20234240,
+      "heap_sys": 70352896,
+      "num_gc": 7,
+      "total_alloc": 109236048,
+      "goroutines": 17,
+      "wset": 71647232,
+      "private": 71151616,
+      "proc_count": 1,
+      "peak_wset": 71647232,
+      "cpu_main_s": 0.578125,
+      "cpu_tree_s": 0.578125,
+      "cgroup": null
+     }
+    },
+    "R1": {
+     "tag": "R1_two_way_after_idle",
+     "films": [
+      "P12-002",
+      "P12-003"
+     ],
+     "queued": {
+      "P12-002": 202,
+      "P12-003": 202
+     },
+     "wall_s": 0.666,
+     "cpu_main_s": 0.359,
+     "cpu_tree_s": 0.359,
+     "statuses": {
+      "P12-002": {
+       "status": "done",
+       "frames_done": 1,
+       "frames_total": 1,
+       "error": "",
+       "stage": "done"
+      },
+      "P12-003": {
+       "status": "done",
+       "frames_done": 1,
+       "frames_total": 1,
+       "error": "",
+       "stage": "done"
+      }
+     },
+     "images": {
+      "P12-002": {
+       "http_status": 200,
+       "bytes": 30158,
+       "frames_done": 1,
+       "frames_total": 1,
+       "status": "done",
+       "sha256": "5a52f1b705d24dd227a7155ee5fc7adab743f31994fa2e9ab0eba9365b56fc4e",
+       "file_bytes": 30158
+      },
+      "P12-003": {
+       "http_status": 200,
+       "bytes": 30221,
+       "frames_done": 1,
+       "frames_total": 1,
+       "status": "done",
+       "sha256": "57868b51f0695e8ddd6fbaf312dbd670dbe71101fdb51b359a9e0cdf0fff44ae",
+       "file_bytes": 30221
+      }
+     },
+     "mem_before": {
+      "wall": 1797699033.659,
+      "heap_alloc": 11160736,
+      "heap_inuse": 13934592,
+      "heap_idle": 56418304,
+      "heap_released": 54796288,
+      "heap_sys": 70352896,
+      "num_gc": 9,
+      "total_alloc": 110785072,
+      "goroutines": 17,
+      "wset": 43433984,
+      "private": 37953536,
+      "proc_count": 1,
+      "peak_wset": 77873152,
+      "cpu_main_s": 0.78125,
+      "cpu_tree_s": 0.78125,
+      "cgroup": null
+     },
+     "mem_after": {
+      "wall": 1797699034.376,
+      "heap_alloc": 40796544,
+      "heap_inuse": 43728896,
+      "heap_idle": 26427392,
+      "heap_released": 26345472,
+      "heap_sys": 70156288,
+      "num_gc": 10,
+      "total_alloc": 144021672,
+      "goroutines": 17,
+      "wset": 71999488,
+      "private": 66453504,
+      "proc_count": 1,
+      "peak_wset": 77873152,
+      "cpu_main_s": 1.140625,
+      "cpu_tree_s": 1.140625,
+      "cgroup": null
+     }
+    },
+    "R2": {
+     "tag": "R2_two_way_warm",
+     "films": [
+      "P12-004",
+      "P12-005"
+     ],
+     "queued": {
+      "P12-004": 202,
+      "P12-005": 202
+     },
+     "wall_s": 0.736,
+     "cpu_main_s": 0.219,
+     "cpu_tree_s": 0.219,
+     "statuses": {
+      "P12-004": {
+       "status": "done",
+       "frames_done": 1,
+       "frames_total": 1,
+       "error": "",
+       "stage": "done"
+      },
+      "P12-005": {
+       "status": "done",
+       "frames_done": 1,
+       "frames_total": 1,
+       "error": "",
+       "stage": "done"
+      }
+     },
+     "images": {
+      "P12-004": {
+       "http_status": 200,
+       "bytes": 30155,
+       "frames_done": 1,
+       "frames_total": 1,
+       "status": "done",
+       "sha256": "5cc10a5594376f658780e58df1b26b2642c7a62245e54bea9f436ddd9c47ed0b",
+       "file_bytes": 30155
+      },
+      "P12-005": {
+       "http_status": 200,
+       "bytes": 30217,
+       "frames_done": 1,
+       "frames_total": 1,
+       "status": "done",
+       "sha256": "828c3a7468544a2d52ab540ea4ce63feacf0ecfb02ceed9e2c09b631ed6f066f",
+       "file_bytes": 30217
+      }
+     },
+     "mem_before": {
+      "wall": 1797699034.418,
+      "heap_alloc": 40803304,
+      "heap_inuse": 43728896,
+      "heap_idle": 26427392,
+      "heap_released": 26345472,
+      "heap_sys": 70156288,
+      "num_gc": 10,
+      "total_alloc": 144028432,
+      "goroutines": 17,
+      "wset": 71999488,
+      "private": 66453504,
+      "proc_count": 1,
+      "peak_wset": 77873152,
+      "cpu_main_s": 1.140625,
+      "cpu_tree_s": 1.140625,
+      "cgroup": null
+     },
+     "mem_after": {
+      "wall": 1797699035.277,
+      "heap_alloc": 54180112,
+      "heap_inuse": 57237504,
+      "heap_idle": 12623872,
+      "heap_released": 12509184,
+      "heap_sys": 69861376,
+      "num_gc": 10,
+      "total_alloc": 157405240,
+      "goroutines": 17,
+      "wset": 85626880,
+      "private": 80551936,
+      "proc_count": 1,
+      "peak_wset": 85626880,
+      "cpu_main_s": 1.359375,
+      "cpu_tree_s": 1.359375,
+      "cgroup": null
+     }
+    },
+    "C1": {
+     "tag": "C1_four_way_concurrent",
+     "films": [
+      "P12-006",
+      "P12-007",
+      "P12-008",
+      "P12-009"
+     ],
+     "queued": {
+      "P12-006": 202,
+      "P12-007": 202,
+      "P12-008": 202,
+      "P12-009": 202
+     },
+     "wall_s": 1.616,
+     "cpu_main_s": 0.891,
+     "cpu_tree_s": 0.891,
+     "statuses": {
+      "P12-006": {
+       "status": "done",
+       "frames_done": 1,
+       "frames_total": 1,
+       "error": "",
+       "stage": "done"
+      },
+      "P12-007": {
+       "status": "done",
+       "frames_done": 1,
+       "frames_total": 1,
+       "error": "",
+       "stage": "done"
+      },
+      "P12-008": {
+       "status": "done",
+       "frames_done": 1,
+       "frames_total": 1,
+       "error": "",
+       "stage": "done"
+      },
+      "P12-009": {
+       "status": "done",
+       "frames_done": 1,
+       "frames_total": 1,
+       "error": "",
+       "stage": "done"
+      }
+     },
+     "images": {
+      "P12-006": {
+       "http_status": 200,
+       "bytes": 30233,
+       "frames_done": 1,
+       "frames_total": 1,
+       "status": "done",
+       "sha256": "e2b37245d257021ec02e6aff2d4fde87c29fa6e04ab93587413f14e241478b12",
+       "file_bytes": 30233
+      },
+      "P12-007": {
+       "http_status": 200,
+       "bytes": 30115,
+       "frames_done": 1,
+       "frames_total": 1,
+       "status": "done",
+       "sha256": "728e4ffa4e2c77dd1fbea5316eff66c89d04f0a8189542801bac6828d2b0e81d",
+       "file_bytes": 30115
+      },
+      "P12-008": {
+       "http_status": 200,
+       "bytes": 30244,
+       "frames_done": 1,
+       "frames_total": 1,
+       "status": "done",
+       "sha256": "9aa6c5bd1dbac07330a603b1ee5e48a765c6128da059c3c971c0d85d80249279",
+       "file_bytes": 30244
+      },
+      "P12-009": {
+       "http_status": 200,
+       "bytes": 30230,
+       "frames_done": 1,
+       "frames_total": 1,
+       "status": "done",
+       "sha256": "4868c46d9ff23127ff16196000d2c418bc3f571c4a630bb243e8c41cd3ea6a7e",
+       "file_bytes": 30230
+      }
+     },
+     "mem_before": {
+      "wall": 1797699035.307,
+      "heap_alloc": 54184408,
+      "heap_inuse": 57237504,
+      "heap_idle": 12623872,
+      "heap_released": 12509184,
+      "heap_sys": 69861376,
+      "num_gc": 10,
+      "total_alloc": 157409536,
+      "goroutines": 17,
+      "wset": 85626880,
+      "private": 80551936,
+      "proc_count": 1,
+      "peak_wset": 85626880,
+      "cpu_main_s": 1.359375,
+      "cpu_tree_s": 1.359375,
+      "cgroup": null
+     },
+     "mem_after": {
+      "wall": 1797699036.999,
+      "heap_alloc": 54679232,
+      "heap_inuse": 58638336,
+      "heap_idle": 10960896,
+      "heap_released": 6012928,
+      "heap_sys": 69599232,
+      "num_gc": 11,
+      "total_alloc": 185136696,
+      "goroutines": 17,
+      "wset": 92749824,
+      "private": 87728128,
+      "proc_count": 1,
+      "peak_wset": 92749824,
+      "cpu_main_s": 2.25,
+      "cpu_tree_s": 2.25,
+      "cgroup": null
+     }
+    }
+   },
+   "idle_points": [
+    {
+     "wall": 1797698743.647,
+     "heap_alloc": 39140144,
+     "heap_inuse": 42098688,
+     "heap_idle": 28254208,
+     "heap_released": 20234240,
+     "heap_sys": 70352896,
+     "num_gc": 7,
+     "total_alloc": 109263040,
+     "goroutines": 17,
+     "wset": 71655424,
+     "private": 71151616,
+     "proc_count": 1,
+     "peak_wset": 71655424,
+     "cpu_main_s": 0.578125,
+     "cpu_tree_s": 0.578125,
+     "cgroup": null,
+     "at_s": 10.0,
+     "actual_s": 10.03
+    },
+    {
+     "wall": 1797698763.655,
+     "heap_alloc": 39180472,
+     "heap_inuse": 42106880,
+     "heap_idle": 28213248,
+     "heap_released": 20234240,
+     "heap_sys": 70320128,
+     "num_gc": 7,
+     "total_alloc": 109303368,
+     "goroutines": 17,
+     "wset": 71626752,
+     "private": 71090176,
+     "proc_count": 1,
+     "peak_wset": 71655424,
+     "cpu_main_s": 0.625,
+     "cpu_tree_s": 0.625,
+     "cgroup": null,
+     "at_s": 30.0,
+     "actual_s": 30.04
+    },
+    {
+     "wall": 1797698793.659,
+     "heap_alloc": 39756176,
+     "heap_inuse": 42491904,
+     "heap_idle": 27762688,
+     "heap_released": 20234240,
+     "heap_sys": 70254592,
+     "num_gc": 7,
+     "total_alloc": 109879072,
+     "goroutines": 19,
+     "wset": 77713408,
+     "private": 72450048,
+     "proc_count": 1,
+     "peak_wset": 77713408,
+     "cpu_main_s": 0.703125,
+     "cpu_tree_s": 0.703125,
+     "cgroup": null,
+     "at_s": 60.0,
+     "actual_s": 60.04
+    },
+    {
+     "wall": 1797698853.634,
+     "heap_alloc": 40349968,
+     "heap_inuse": 43073536,
+     "heap_idle": 27115520,
+     "heap_released": 20234240,
+     "heap_sys": 70189056,
+     "num_gc": 7,
+     "total_alloc": 110472864,
+     "goroutines": 20,
+     "wset": 77819904,
+     "private": 72556544,
+     "proc_count": 1,
+     "peak_wset": 77873152,
+     "cpu_main_s": 0.71875,
+     "cpu_tree_s": 0.71875,
+     "cgroup": null,
+     "at_s": 120.0,
+     "actual_s": 120.02
+    },
+    {
+     "wall": 1797699033.632,
+     "heap_alloc": 11154632,
+     "heap_inuse": 13934592,
+     "heap_idle": 56418304,
+     "heap_released": 54796288,
+     "heap_sys": 70352896,
+     "num_gc": 9,
+     "total_alloc": 110778968,
+     "goroutines": 17,
+     "wset": 43433984,
+     "private": 37953536,
+     "proc_count": 1,
+     "peak_wset": 77873152,
+     "cpu_main_s": 0.78125,
+     "cpu_tree_s": 0.78125,
+     "cgroup": null,
+     "at_s": 300.0,
+     "actual_s": 300.02
+    }
+   ],
+   "image_search_state_after_load": "paused",
+   "diagnostics": {
+    "gc": {
+     "heap_alloc": 31633304,
+     "heap_inuse": 35332096,
+     "heap_idle": 34332672,
+     "heap_released": 6012928,
+     "heap_sys": 69664768,
+     "heap_objects": 137833,
+     "stack_inuse": 1638400,
+     "next_gc": 64111960,
+     "total_alloc": 185156768,
+     "sys": 79120632,
+     "num_gc": 12,
+     "num_forced_gc": 1,
+     "pause_total_ns": 2506900,
+     "gc_cpu_fraction": 2.5922150394277195e-05,
+     "goroutines": 17,
+     "gogc": 100,
+     "memory_limit": 9223372036854775807,
+     "uptime_seconds": 305.9902935
+    },
+    "post_gc": {
+     "wall": 1797699037.074,
+     "heap_alloc": 31648488,
+     "heap_inuse": 35332096,
+     "heap_idle": 34299904,
+     "heap_released": 6209536,
+     "heap_sys": 69632000,
+     "num_gc": 12,
+     "total_alloc": 185171952,
+     "goroutines": 17,
+     "wset": 92590080,
+     "private": 87662592,
+     "proc_count": 1,
+     "peak_wset": 92778496,
+     "cpu_main_s": 2.25,
+     "cpu_tree_s": 2.25,
+     "cgroup": null
+    },
+    "free": {
+     "heap_alloc": 30980808,
+     "heap_inuse": 34267136,
+     "heap_idle": 35397632,
+     "heap_released": 35225600,
+     "heap_sys": 69664768,
+     "heap_objects": 137679,
+     "stack_inuse": 1638400,
+     "next_gc": 62806336,
+     "total_alloc": 185178744,
+     "sys": 79120632,
+     "num_gc": 13,
+     "num_forced_gc": 2,
+     "pause_total_ns": 12422400,
+     "gc_cpu_fraction": 6.429595635776548e-05,
+     "goroutines": 17,
+     "gogc": 100,
+     "memory_limit": 9223372036854775807,
+     "uptime_seconds": 306.1339263
+    },
+    "post_free": {
+     "wall": 1797699037.25,
+     "heap_alloc": 30999264,
+     "heap_inuse": 34267136,
+     "heap_idle": 35364864,
+     "heap_released": 35192832,
+     "heap_sys": 69632000,
+     "num_gc": 13,
+     "total_alloc": 185197200,
+     "goroutines": 17,
+     "wset": 64163840,
+     "private": 58679296,
+     "proc_count": 1,
+     "peak_wset": 92778496,
+     "cpu_main_s": 2.265625,
+     "cpu_tree_s": 2.265625,
+     "cgroup": null
+    }
+   },
+   "gctrace": {
+    "gc": [
+     {
+      "num": 1,
+      "at_s": 0.017,
+      "heap_before_mb": 3.0,
+      "heap_end_mb": 3.0,
+      "live_after_mb": 1.0,
+      "goal_mb": 4.0
+     },
+     {
+      "num": 2,
+      "at_s": 0.044,
+      "heap_before_mb": 10.0,
+      "heap_end_mb": 10.0,
+      "live_after_mb": 8.0,
+      "goal_mb": 10.0
+     },
+     {
+      "num": 3,
+      "at_s": 0.056,
+      "heap_before_mb": 18.0,
+      "heap_end_mb": 18.0,
+      "live_after_mb": 16.0,
+      "goal_mb": 18.0
+     },
+     {
+      "num": 4,
+      "at_s": 0.105,
+      "heap_before_mb": 34.0,
+      "heap_end_mb": 34.0,
+      "live_after_mb": 18.0,
+      "goal_mb": 34.0
+     },
+     {
+      "num": 5,
+      "at_s": 0.377,
+      "heap_before_mb": 37.0,
+      "heap_end_mb": 37.0,
+      "live_after_mb": 12.0,
+      "goal_mb": 37.0
+     },
+     {
+      "num": 6,
+      "at_s": 0.521,
+      "heap_before_mb": 26.0,
+      "heap_end_mb": 26.0,
+      "live_after_mb": 15.0,
+      "goal_mb": 26.0
+     },
+     {
+      "num": 7,
+      "at_s": 2.465,
+      "heap_before_mb": 44.0,
+      "heap_end_mb": 44.0,
+      "live_after_mb": 29.0,
+      "goal_mb": 44.0
+     },
+     {
+      "num": 8,
+      "at_s": 122.614,
+      "heap_before_mb": 39.0,
+      "heap_end_mb": 38.0,
+      "live_after_mb": 11.0,
+      "goal_mb": 8532210231531.0
+     },
+     {
+      "num": 9,
+      "at_s": 245.415,
+      "heap_before_mb": 11.0,
+      "heap_end_mb": 11.0,
+      "live_after_mb": 10.0,
+      "goal_mb": 22.0
+     },
+     {
+      "num": 10,
+      "at_s": 303.196,
+      "heap_before_mb": 34.0,
+      "heap_end_mb": 34.0,
+      "live_after_mb": 29.0,
+      "goal_mb": 34.0
+     },
+     {
+      "num": 11,
+      "at_s": 305.173,
+      "heap_before_mb": 58.0,
+      "heap_end_mb": 59.0,
+      "live_after_mb": 30.0,
+      "goal_mb": 60.0
+     },
+     {
+      "num": 12,
+      "at_s": 305.998,
+      "heap_before_mb": 52.0,
+      "heap_end_mb": 52.0,
+      "live_after_mb": 30.0,
+      "goal_mb": 62.0
+     },
+     {
+      "num": 13,
+      "at_s": 306.072,
+      "heap_before_mb": 30.0,
+      "heap_end_mb": 30.0,
+      "live_after_mb": 29.0,
+      "goal_mb": 61.0
+     }
+    ],
+    "scav": [
+     {
+      "bg_work_bytes": 0,
+      "eager_work_bytes": 0,
+      "now_bytes": 3555328,
+      "util_percent": 81.0
+     },
+     {
+      "bg_work_bytes": 0,
+      "eager_work_bytes": 0,
+      "now_bytes": 3407872,
+      "util_percent": 94.0
+     },
+     {
+      "bg_work_bytes": 0,
+      "eager_work_bytes": 0,
+      "now_bytes": 2924544,
+      "util_percent": 92.0
+     },
+     {
+      "bg_work_bytes": 0,
+      "eager_work_bytes": 0,
+      "now_bytes": 2678784,
+      "util_percent": 55.0
+     },
+     {
+      "bg_work_bytes": 0,
+      "eager_work_bytes": 0,
+      "now_bytes": 5529600,
+      "util_percent": 35.0
+     },
+     {
+      "bg_work_bytes": 917504,
+      "eager_work_bytes": 0,
+      "now_bytes": 6447104,
+      "util_percent": 42.0
+     },
+     {
+      "bg_work_bytes": 5177344,
+      "eager_work_bytes": 6086656,
+      "now_bytes": 20234240,
+      "util_percent": 67.0
+     },
+     {
+      "bg_work_bytes": 0,
+      "eager_work_bytes": 0,
+      "now_bytes": 20234240,
+      "util_percent": 29.0
+     },
+     {
+      "bg_work_bytes": 7036928,
+      "eager_work_bytes": 0,
+      "now_bytes": 27271168,
+      "util_percent": 32.0
+     },
+     {
+      "bg_work_bytes": 27525120,
+      "eager_work_bytes": 0,
+      "now_bytes": 32145408,
+      "util_percent": 90.0
+     },
+     {
+      "bg_work_bytes": 0,
+      "eager_work_bytes": 0,
+      "now_bytes": 6619136,
+      "util_percent": 58.0
+     },
+     {
+      "bg_work_bytes": 0,
+      "eager_work_bytes": 0,
+      "now_bytes": 6012928,
+      "util_percent": 55.0
+     },
+     {
+      "bg_work_bytes": 196608,
+      "eager_work_bytes": 0,
+      "now_bytes": 6209536,
+      "util_percent": 54.0
+     },
+     {
+      "bg_work_bytes": 0,
+      "eager_work_bytes": 28557312,
+      "now_bytes": 35225600,
+      "util_percent": 99.0
+     }
+    ]
+   }
+  }
+ },
+ "comparison": {
+  "labels": [
+   "baseline",
+   "release"
+  ],
+  "pixel_mismatches": [],
+  "phases": {
+   "P1": {
+    "baseline": {
+     "wall_s": 0.853,
+     "cpu_main_s": 0.297,
+     "cpu_tree_s": 0.297,
+     "errors": 0,
+     "frames": {
+      "P12-000": 1,
+      "P12-001": 1
+     }
+    },
+    "release": {
+     "wall_s": 0.892,
+     "cpu_main_s": 0.25,
+     "cpu_tree_s": 0.25,
+     "errors": 0,
+     "frames": {
+      "P12-000": 1,
+      "P12-001": 1
+     }
+    }
+   },
+   "R1": {
+    "baseline": {
+     "wall_s": 0.745,
+     "cpu_main_s": 0.312,
+     "cpu_tree_s": 0.312,
+     "errors": 0,
+     "frames": {
+      "P12-002": 1,
+      "P12-003": 1
+     }
+    },
+    "release": {
+     "wall_s": 0.666,
+     "cpu_main_s": 0.359,
+     "cpu_tree_s": 0.359,
+     "errors": 0,
+     "frames": {
+      "P12-002": 1,
+      "P12-003": 1
+     }
+    }
+   },
+   "R2": {
+    "baseline": {
+     "wall_s": 0.646,
+     "cpu_main_s": 0.359,
+     "cpu_tree_s": 0.359,
+     "errors": 0,
+     "frames": {
+      "P12-004": 1,
+      "P12-005": 1
+     }
+    },
+    "release": {
+     "wall_s": 0.736,
+     "cpu_main_s": 0.219,
+     "cpu_tree_s": 0.219,
+     "errors": 0,
+     "frames": {
+      "P12-004": 1,
+      "P12-005": 1
+     }
+    }
+   },
+   "C1": {
+    "baseline": {
+     "wall_s": 0.834,
+     "cpu_main_s": 0.688,
+     "cpu_tree_s": 0.688,
+     "errors": 0,
+     "frames": {
+      "P12-006": 1,
+      "P12-007": 1,
+      "P12-008": 1,
+      "P12-009": 1
+     }
+    },
+    "release": {
+     "wall_s": 1.616,
+     "cpu_main_s": 0.891,
+     "cpu_tree_s": 0.891,
+     "errors": 0,
+     "frames": {
+      "P12-006": 1,
+      "P12-007": 1,
+      "P12-008": 1,
+      "P12-009": 1
+     }
+    }
+   }
+  },
+  "idle": [
+   {
+    "index": 0,
+    "baseline": {
+     "at_s": 10.0,
+     "actual_s": 10.03,
+     "heap_alloc": 40620864,
+     "heap_idle": 30613504,
+     "heap_released": 13369344,
+     "heap_sys": 74350592,
+     "wset": 82993152,
+     "wset_private": 82423808,
+     "num_gc": 8
+    },
+    "release": {
+     "at_s": 10.0,
+     "actual_s": 10.03,
+     "heap_alloc": 39140144,
+     "heap_idle": 28254208,
+     "heap_released": 20234240,
+     "heap_sys": 70352896,
+     "wset": 71655424,
+     "wset_private": 71151616,
+     "num_gc": 7
+    }
+   },
+   {
+    "index": 1,
+    "baseline": {
+     "at_s": 30.0,
+     "actual_s": 30.03,
+     "heap_alloc": 40654520,
+     "heap_idle": 30613504,
+     "heap_released": 13369344,
+     "heap_sys": 74350592,
+     "wset": 83001344,
+     "wset_private": 82423808,
+     "num_gc": 8
+    },
+    "release": {
+     "at_s": 30.0,
+     "actual_s": 30.04,
+     "heap_alloc": 39180472,
+     "heap_idle": 28213248,
+     "heap_released": 20234240,
+     "heap_sys": 70320128,
+     "wset": 71626752,
+     "wset_private": 71090176,
+     "num_gc": 7
+    }
+   },
+   {
+    "index": 2,
+    "baseline": {
+     "at_s": 60.0,
+     "actual_s": 60.12,
+     "heap_alloc": 41290256,
+     "heap_idle": 30310400,
+     "heap_released": 13369344,
+     "heap_sys": 74383360,
+     "wset": 89141248,
+     "wset_private": 83791872,
+     "num_gc": 8
+    },
+    "release": {
+     "at_s": 60.0,
+     "actual_s": 60.04,
+     "heap_alloc": 39756176,
+     "heap_idle": 27762688,
+     "heap_released": 20234240,
+     "heap_sys": 70254592,
+     "wset": 77713408,
+     "wset_private": 72450048,
+     "num_gc": 7
+    }
+   },
+   {
+    "index": 3,
+    "baseline": {
+     "at_s": 120.0,
+     "actual_s": 120.17,
+     "heap_alloc": 41798320,
+     "heap_idle": 30089216,
+     "heap_released": 13369344,
+     "heap_sys": 74416128,
+     "wset": 89231360,
+     "wset_private": 83824640,
+     "num_gc": 8
+    },
+    "release": {
+     "at_s": 120.0,
+     "actual_s": 120.02,
+     "heap_alloc": 40349968,
+     "heap_idle": 27115520,
+     "heap_released": 20234240,
+     "heap_sys": 70189056,
+     "wset": 77819904,
+     "wset_private": 72556544,
+     "num_gc": 7
+    }
+   },
+   {
+    "index": 4,
+    "baseline": {
+     "at_s": 300.0,
+     "actual_s": 300.03,
+     "heap_alloc": 31002280,
+     "heap_idle": 40681472,
+     "heap_released": 37093376,
+     "heap_sys": 74448896,
+     "wset": 65769472,
+     "wset_private": 60067840,
+     "num_gc": 10
+    },
+    "release": {
+     "at_s": 300.0,
+     "actual_s": 300.02,
+     "heap_alloc": 11154632,
+     "heap_idle": 56418304,
+     "heap_released": 54796288,
+     "heap_sys": 70352896,
+     "wset": 43433984,
+     "wset_private": 37953536,
+     "num_gc": 9
+    }
+   }
+  ],
+  "pixel_checked": 10,
+  "reopen_overhead": {
+   "baseline": {
+    "wall_r1_minus_r2_s": 0.099,
+    "cpu_r1_minus_r2_s": -0.047
+   },
+   "release": {
+    "wall_r1_minus_r2_s": -0.07,
+    "cpu_r1_minus_r2_s": 0.14
+   }
+  }
+ },
+ "verdict": [
+  "最后一个空闲点（300.0s）：HeapAlloc baseline 29.57 MiB vs release 10.64 MiB（释放方案少 18.93 MiB）；树 Working Set 62.72 vs 41.42 MiB。",
+  "重开代价（R1 重开 − R2 热态）：wall -0.07 s vs baseline 0.099 s；主进程 CPU 0.14 s vs -0.047 s。",
+  "四路并发 + 跨阶段/跨变体拼图 sha256：10 部影片，不一致 0 项。"
+ ]
+}

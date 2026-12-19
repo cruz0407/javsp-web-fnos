@@ -528,6 +528,12 @@ func New(opts Options) (*App, error) {
 		app.cancel = cancel
 		app.startBackground(ctx)
 	}
+	// 209 memory diagnostics: loopback-only, opt-in via JAVSP_GO_DIAG_ADDR; a
+	// no-op when unset (default).
+	if err := app.startMemDiag(); err != nil {
+		app.Close()
+		return nil, err
+	}
 	return app, nil
 }
 

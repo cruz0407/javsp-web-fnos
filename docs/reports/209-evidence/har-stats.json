@@ -1,0 +1,1666 @@
+{
+ "note": "Desensitized aggregate statistics only; no HAR raw text, URLs, titles or credentials.",
+ "entries": 426,
+ "span_s": 84.51,
+ "hosts": {
+  "192.168.5.250": 408,
+  "c0.jdbstatic.com": 18
+ },
+ "resource_types": {
+  "fetch": 162,
+  "image": 252,
+  "script": 12
+ },
+ "statuses": {
+  "304": 75,
+  "200": 345,
+  "0": 5,
+  "404": 1
+ },
+ "status0": [
+  {
+   "t": 11.539,
+   "fam": "/api/tasks/{h}",
+   "dur": 1181.8119999952614,
+   "blocked": 1181.8119999952614,
+   "wait": 0,
+   "status": 0,
+   "q": {}
+  },
+  {
+   "t": 13.743,
+   "fam": "/api/discovery/rankings/first-page",
+   "dur": 431.37399997795,
+   "blocked": 431.37399997795,
+   "wait": 0,
+   "status": 0,
+   "q": {
+    "source": "javdb",
+    "period": "daily"
+   }
+  },
+  {
+   "t": 13.744,
+   "fam": "/api/discovery/rankings",
+   "dur": 430.60999998124316,
+   "blocked": 430.60999998124316,
+   "wait": 0,
+   "status": 0,
+   "q": {
+    "source": "javdb",
+    "period": "daily"
+   }
+  },
+  {
+   "t": 21.037,
+   "fam": "/api/tasks/{h}",
+   "dur": 1153.8580000051297,
+   "blocked": 1153.8580000051297,
+   "wait": 0,
+   "status": 0,
+   "q": {}
+  },
+  {
+   "t": 38.055,
+   "fam": "/api/tasks/{h}",
+   "dur": 759.9640000262298,
+   "blocked": 759.9640000262298,
+   "wait": 0,
+   "status": 0,
+   "q": {}
+  }
+ ],
+ "status404": [
+  {
+   "t": 61.783,
+   "fam": "/api/tasks/{h}/playback",
+   "dur": 84.22499999869615,
+   "wait": 70.39000002889335,
+   "status": 404
+  }
+ ],
+ "not_modified": {
+  "count": 75,
+  "families": {
+   "/api/tasks": 73,
+   "/api/tasks/{h}/cover/{n}": 2
+  },
+  "wait": {
+   "n": 75,
+   "p50": 13.6,
+   "p95": 28.3,
+   "max": 965.0,
+   "mean": 26.8
+  },
+  "dur": {
+   "n": 75,
+   "p50": 24.3,
+   "p95": 57.6,
+   "max": 978.4,
+   "mean": 40.4
+  },
+  "wait_over_200ms": [
+   {
+    "t": 14.165,
+    "fam": "/api/tasks",
+    "dur": 978.4,
+    "wait": 965.0,
+    "blocked": 11.3
+   }
+  ]
+ },
+ "api_families": {
+  "/api/tasks/{h}/fanart/{n}": {
+   "count": 156,
+   "statuses": {
+    "200": 156
+   },
+   "dur": {
+    "n": 156,
+    "p50": 228.9,
+    "p95": 465.1,
+    "max": 1215.8,
+    "mean": 257.9
+   },
+   "wait": {
+    "n": 156,
+    "p50": 144.2,
+    "p95": 325.5,
+    "max": 781.3,
+    "mean": 170.9
+   },
+   "blocked": {
+    "n": 156,
+    "p50": 32.4,
+    "p95": 291.6,
+    "max": 611.2,
+    "mean": 82.1
+   },
+   "response_bytes": 2251027
+  },
+  "/api/tasks": {
+   "count": 75,
+   "statuses": {
+    "304": 73,
+    "200": 2
+   },
+   "dur": {
+    "n": 75,
+    "p50": 24.3,
+    "p95": 65.7,
+    "max": 978.4,
+    "mean": 41.0
+   },
+   "wait": {
+    "n": 75,
+    "p50": 13.9,
+    "p95": 34.6,
+    "max": 965.0,
+    "mean": 27.7
+   },
+   "blocked": {
+    "n": 75,
+    "p50": 6.6,
+    "p95": 26.0,
+    "max": 67.2,
+    "mean": 9.8
+   },
+   "response_bytes": 5175880
+  },
+  "/api/tasks/{h}/backdrop": {
+   "count": 26,
+   "statuses": {
+    "200": 26
+   },
+   "dur": {
+    "n": 26,
+    "p50": 182.8,
+    "p95": 356.0,
+    "max": 487.5,
+    "mean": 195.3
+   },
+   "wait": {
+    "n": 26,
+    "p50": 156.8,
+    "p95": 323.2,
+    "max": 463.0,
+    "mean": 170.7
+   },
+   "blocked": {
+    "n": 26,
+    "p50": 9.1,
+    "p95": 16.2,
+    "max": 17.6,
+    "mean": 8.9
+   },
+   "response_bytes": 3020163
+  },
+  "/api/tasks/{h}/cover/{n}": {
+   "count": 26,
+   "statuses": {
+    "304": 2,
+    "200": 24
+   },
+   "dur": {
+    "n": 26,
+    "p50": 68.4,
+    "p95": 204.7,
+    "max": 440.9,
+    "mean": 102.0
+   },
+   "wait": {
+    "n": 26,
+    "p50": 56.6,
+    "p95": 163.1,
+    "max": 435.0,
+    "mean": 84.3
+   },
+   "blocked": {
+    "n": 26,
+    "p50": 9.8,
+    "p95": 17.7,
+    "max": 18.3,
+    "mean": 9.4
+   },
+   "response_bytes": 1156873
+  },
+  "/api/tasks/{h}/preview": {
+   "count": 26,
+   "statuses": {
+    "200": 26
+   },
+   "dur": {
+    "n": 26,
+    "p50": 147.8,
+    "p95": 364.9,
+    "max": 762.9,
+    "mean": 191.4
+   },
+   "wait": {
+    "n": 26,
+    "p50": 32.4,
+    "p95": 268.8,
+    "max": 519.6,
+    "mean": 68.8
+   },
+   "blocked": {
+    "n": 26,
+    "p50": 80.3,
+    "p95": 209.0,
+    "max": 244.6,
+    "mean": 92.9
+   },
+   "response_bytes": 10935548
+  },
+  "/api/tasks/{h}/playback": {
+   "count": 21,
+   "statuses": {
+    "200": 20,
+    "404": 1
+   },
+   "dur": {
+    "n": 21,
+    "p50": 30.6,
+    "p95": 71.0,
+    "max": 84.2,
+    "mean": 36.3
+   },
+   "wait": {
+    "n": 21,
+    "p50": 17.1,
+    "p95": 41.8,
+    "max": 70.4,
+    "mean": 20.6
+   },
+   "blocked": {
+    "n": 21,
+    "p50": 10.5,
+    "p95": 21.1,
+    "max": 29.7,
+    "mean": 11.8
+   },
+   "response_bytes": 5655
+  },
+  "/api/tasks/{h}": {
+   "count": 21,
+   "statuses": {
+    "200": 18,
+    "0": 3
+   },
+   "dur": {
+    "n": 21,
+    "p50": 475.3,
+    "p95": 1153.9,
+    "max": 1181.8,
+    "mean": 509.0
+   },
+   "wait": {
+    "n": 21,
+    "p50": 392.2,
+    "p95": 680.4,
+    "max": 933.7,
+    "mean": 349.2
+   },
+   "blocked": {
+    "n": 21,
+    "p50": 11.8,
+    "p95": 1153.9,
+    "max": 1181.8,
+    "mean": 157.9
+   },
+   "response_bytes": 171947
+  },
+  "/api/tasks/{h}/preview/status": {
+   "count": 19,
+   "statuses": {
+    "200": 19
+   },
+   "dur": {
+    "n": 19,
+    "p50": 71.3,
+    "p95": 300.1,
+    "max": 300.1,
+    "mean": 83.2
+   },
+   "wait": {
+    "n": 19,
+    "p50": 42.0,
+    "p95": 274.9,
+    "max": 274.9,
+    "mean": 66.6
+   },
+   "blocked": {
+    "n": 19,
+    "p50": 10.3,
+    "p95": 30.6,
+    "max": 30.6,
+    "mean": 11.6
+   },
+   "response_bytes": 1684
+  },
+  "/api/manual-browser": {
+   "count": 6,
+   "statuses": {
+    "200": 6
+   },
+   "dur": {
+    "n": 6,
+    "p50": 15.7,
+    "p95": 86.8,
+    "max": 86.8,
+    "mean": 28.5
+   },
+   "wait": {
+    "n": 6,
+    "p50": 4.8,
+    "p95": 9.5,
+    "max": 9.5,
+    "mean": 6.5
+   },
+   "blocked": {
+    "n": 6,
+    "p50": 9.3,
+    "p95": 75.4,
+    "max": 75.4,
+    "mean": 19.9
+   },
+   "response_bytes": 90
+  },
+  "/api/discovery/rankings/first-page": {
+   "count": 3,
+   "statuses": {
+    "0": 1,
+    "200": 2
+   },
+   "dur": {
+    "n": 3,
+    "p50": 104.7,
+    "p95": 431.4,
+    "max": 431.4,
+    "mean": 196.5
+   },
+   "wait": {
+    "n": 3,
+    "p50": 45.8,
+    "p95": 94.0,
+    "max": 94.0,
+    "mean": 46.6
+   },
+   "blocked": {
+    "n": 3,
+    "p50": 4.8,
+    "p95": 431.4,
+    "max": 431.4,
+    "mean": 146.8
+   },
+   "response_bytes": 59058
+  },
+  "/api/discovery/rankings": {
+   "count": 3,
+   "statuses": {
+    "0": 1,
+    "200": 2
+   },
+   "dur": {
+    "n": 3,
+    "p50": 74.2,
+    "p95": 430.6,
+    "max": 430.6,
+    "mean": 191.0
+   },
+   "wait": {
+    "n": 3,
+    "p50": 35.3,
+    "p95": 67.3,
+    "max": 67.3,
+    "mean": 34.2
+   },
+   "blocked": {
+    "n": 3,
+    "p50": 29.1,
+    "p95": 430.6,
+    "max": 430.6,
+    "mean": 154.7
+   },
+   "response_bytes": 59000
+  },
+  "/api/discovery/sources": {
+   "count": 3,
+   "statuses": {
+    "200": 3
+   },
+   "dur": {
+    "n": 3,
+    "p50": 33.8,
+    "p95": 39.2,
+    "max": 39.2,
+    "mean": 30.6
+   },
+   "wait": {
+    "n": 3,
+    "p50": 7.5,
+    "p95": 13.3,
+    "max": 13.3,
+    "mean": 9.3
+   },
+   "blocked": {
+    "n": 3,
+    "p50": 17.3,
+    "p95": 29.3,
+    "max": 29.3,
+    "mean": 18.8
+   },
+   "response_bytes": 3585
+  },
+  "/api/media-servers": {
+   "count": 2,
+   "statuses": {
+    "200": 2
+   },
+   "dur": {
+    "n": 2,
+    "p50": 24.7,
+    "p95": 25.0,
+    "max": 25.0,
+    "mean": 24.8
+   },
+   "wait": {
+    "n": 2,
+    "p50": 11.2,
+    "p95": 14.2,
+    "max": 14.2,
+    "mean": 12.7
+   },
+   "blocked": {
+    "n": 2,
+    "p50": 6.2,
+    "p95": 10.0,
+    "max": 10.0,
+    "mean": 8.1
+   },
+   "response_bytes": 4
+  },
+  "/api/cookiecloud": {
+   "count": 2,
+   "statuses": {
+    "200": 2
+   },
+   "dur": {
+    "n": 2,
+    "p50": 23.5,
+    "p95": 23.5,
+    "max": 23.5,
+    "mean": 23.5
+   },
+   "wait": {
+    "n": 2,
+    "p50": 9.3,
+    "p95": 14.0,
+    "max": 14.0,
+    "mean": 11.6
+   },
+   "blocked": {
+    "n": 2,
+    "p50": 5.3,
+    "p95": 10.8,
+    "max": 10.8,
+    "mean": 8.0
+   },
+   "response_bytes": 746
+  },
+  "/api/image-search/status": {
+   "count": 1,
+   "statuses": {
+    "200": 1
+   },
+   "dur": {
+    "n": 1,
+    "p50": 11.3,
+    "p95": 11.3,
+    "max": 11.3,
+    "mean": 11.3
+   },
+   "wait": {
+    "n": 1,
+    "p50": 4.3,
+    "p95": 4.3,
+    "max": 4.3,
+    "mean": 4.3
+   },
+   "blocked": {
+    "n": 1,
+    "p50": 5.8,
+    "p95": 5.8,
+    "max": 5.8,
+    "mean": 5.8
+   },
+   "response_bytes": 222
+  },
+  "/api/presets": {
+   "count": 1,
+   "statuses": {
+    "200": 1
+   },
+   "dur": {
+    "n": 1,
+    "p50": 116.4,
+    "p95": 116.4,
+    "max": 116.4,
+    "mean": 116.4
+   },
+   "wait": {
+    "n": 1,
+    "p50": 105.7,
+    "p95": 105.7,
+    "max": 105.7,
+    "mean": 105.7
+   },
+   "blocked": {
+    "n": 1,
+    "p50": 9.0,
+    "p95": 9.0,
+    "max": 9.0,
+    "mean": 9.0
+   },
+   "response_bytes": 11817
+  },
+  "/api/runtime": {
+   "count": 1,
+   "statuses": {
+    "200": 1
+   },
+   "dur": {
+    "n": 1,
+    "p50": 42.9,
+    "p95": 42.9,
+    "max": 42.9,
+    "mean": 42.9
+   },
+   "wait": {
+    "n": 1,
+    "p50": 28.2,
+    "p95": 28.2,
+    "max": 28.2,
+    "mean": 28.2
+   },
+   "blocked": {
+    "n": 1,
+    "p50": 9.2,
+    "p95": 9.2,
+    "max": 9.2,
+    "mean": 9.2
+   },
+   "response_bytes": 130
+  },
+  "/api/auto-scrape-schedules": {
+   "count": 1,
+   "statuses": {
+    "200": 1
+   },
+   "dur": {
+    "n": 1,
+    "p50": 41.8,
+    "p95": 41.8,
+    "max": 41.8,
+    "mean": 41.8
+   },
+   "wait": {
+    "n": 1,
+    "p50": 27.2,
+    "p95": 27.2,
+    "max": 27.2,
+    "mean": 27.2
+   },
+   "blocked": {
+    "n": 1,
+    "p50": 9.0,
+    "p95": 9.0,
+    "max": 9.0,
+    "mean": 9.0
+   },
+   "response_bytes": 2
+  },
+  "/api/fnos-bridge/status": {
+   "count": 1,
+   "statuses": {
+    "200": 1
+   },
+   "dur": {
+    "n": 1,
+    "p50": 129.2,
+    "p95": 129.2,
+    "max": 129.2,
+    "mean": 129.2
+   },
+   "wait": {
+    "n": 1,
+    "p50": 114.8,
+    "p95": 114.8,
+    "max": 114.8,
+    "mean": 114.8
+   },
+   "blocked": {
+    "n": 1,
+    "p50": 11.0,
+    "p95": 11.0,
+    "max": 11.0,
+    "mean": 11.0
+   },
+   "response_bytes": 1412
+  },
+  "/api/fnos-bridge/history": {
+   "count": 1,
+   "statuses": {
+    "200": 1
+   },
+   "dur": {
+    "n": 1,
+    "p50": 8.9,
+    "p95": 8.9,
+    "max": 8.9,
+    "mean": 8.9
+   },
+   "wait": {
+    "n": 1,
+    "p50": 4.4,
+    "p95": 4.4,
+    "max": 4.4,
+    "mean": 4.4
+   },
+   "blocked": {
+    "n": 1,
+    "p50": 3.2,
+    "p95": 3.2,
+    "max": 3.2,
+    "mean": 3.2
+   },
+   "response_bytes": 11
+  },
+  "/api/downloads": {
+   "count": 1,
+   "statuses": {
+    "200": 1
+   },
+   "dur": {
+    "n": 1,
+    "p50": 18.4,
+    "p95": 18.4,
+    "max": 18.4,
+    "mean": 18.4
+   },
+   "wait": {
+    "n": 1,
+    "p50": 6.4,
+    "p95": 6.4,
+    "max": 6.4,
+    "mean": 6.4
+   },
+   "blocked": {
+    "n": 1,
+    "p50": 10.7,
+    "p95": 10.7,
+    "max": 10.7,
+    "mean": 10.7
+   },
+   "response_bytes": 42
+  }
+ },
+ "tasks_overview": {
+  "count": 75,
+  "statuses": {
+   "304": 73,
+   "200": 2
+  },
+  "dur": {
+   "n": 75,
+   "p50": 24.3,
+   "p95": 65.7,
+   "max": 978.4,
+   "mean": 41.0
+  },
+  "wait": {
+   "n": 75,
+   "p50": 13.9,
+   "p95": 34.6,
+   "max": 965.0,
+   "mean": 27.7
+  },
+  "blocked": {
+   "n": 75,
+   "p50": 6.6,
+   "p95": 26.0,
+   "max": 67.2,
+   "mean": 9.8
+  },
+  "slow_over_500ms": [
+   {
+    "t": 14.165,
+    "status": 304,
+    "dur": 978.4,
+    "wait": 965.0,
+    "blocked": 11.3,
+    "view": "overview",
+    "limit": "12"
+   }
+  ]
+ },
+ "fanart": {
+  "count": 156,
+  "statuses": {
+   "200": 156
+  },
+  "dur": {
+   "n": 156,
+   "p50": 228.9,
+   "p95": 465.1,
+   "max": 1215.8,
+   "mean": 257.9
+  },
+  "wait": {
+   "n": 156,
+   "p50": 144.2,
+   "p95": 325.5,
+   "max": 781.3,
+   "mean": 170.9
+  },
+  "blocked": {
+   "n": 156,
+   "p50": 32.4,
+   "p95": 291.6,
+   "max": 611.2,
+   "mean": 82.1
+  },
+  "unique_content_keys": 26,
+  "widths": {
+   "320": 156
+  },
+  "content_bytes_total": 2251027
+ },
+ "duplicate_version_groups": {
+  "films": 7,
+  "extra_requests": 63,
+  "common_resource_pairs": 63,
+  "same_content_size_pairs": 56,
+  "differing_pairs": 7,
+  "differing_resource": "cover/0?thumbnail=true",
+  "extra_batch_bytes": 4505876,
+  "note": "7 films each requested the same 9-resource set (6 fanart + backdrop + cover/0?thumbnail + preview) under two different v values; fanart/backdrop/preview content sizes identical in all 56 pairs, only the derived thumbnail cover/0 differs in bytes/size."
+ },
+ "film_1b170a1e3d04": [
+  {
+   "t": 46.592,
+   "fam": "/api/tasks/{h}/backdrop",
+   "status": 200,
+   "dur": 202.4,
+   "wait": 174.7,
+   "blocked": 15.6,
+   "recv": 11.8,
+   "v": "2026-12-12",
+   "width": "768",
+   "size": 139981
+  },
+  {
+   "t": 46.593,
+   "fam": "/api/tasks/{h}/cover/{n}",
+   "status": 200,
+   "dur": 60.3,
+   "wait": 35.7,
+   "blocked": 15.7,
+   "recv": 8.7,
+   "v": "2026-12-12",
+   "width": null,
+   "size": 56957
+  },
+  {
+   "t": 46.599,
+   "fam": "/api/tasks/{h}/preview/status",
+   "status": 200,
+   "dur": 21.8,
+   "wait": 10.6,
+   "blocked": 9.6,
+   "recv": 1.5,
+   "v": "",
+   "width": null,
+   "size": 88
+  },
+  {
+   "t": 46.6,
+   "fam": "/api/tasks/{h}/playback",
+   "status": 200,
+   "dur": 29.5,
+   "wait": 13.4,
+   "blocked": 13.1,
+   "recv": 2.7,
+   "v": "",
+   "width": null,
+   "size": 135
+  },
+  {
+   "t": 46.601,
+   "fam": "/api/tasks/{h}",
+   "status": 200,
+   "dur": 948.3,
+   "wait": 933.7,
+   "blocked": 12.8,
+   "recv": 1.6,
+   "v": "",
+   "width": null,
+   "size": 6654
+  },
+  {
+   "t": 46.612,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 199.1,
+   "wait": 187.6,
+   "blocked": 7.7,
+   "recv": 3.6,
+   "v": "2026-12-12",
+   "width": "320",
+   "size": 18801
+  },
+  {
+   "t": 46.612,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 296.4,
+   "wait": 278.7,
+   "blocked": 14.3,
+   "recv": 3.3,
+   "v": "2026-12-12",
+   "width": "320",
+   "size": 19371
+  },
+  {
+   "t": 46.612,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 275.3,
+   "wait": 254.9,
+   "blocked": 17.4,
+   "recv": 2.8,
+   "v": "2026-12-12",
+   "width": "320",
+   "size": 16523
+  },
+  {
+   "t": 46.612,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 264.7,
+   "wait": 221.3,
+   "blocked": 40.9,
+   "recv": 2.3,
+   "v": "2026-12-12",
+   "width": "320",
+   "size": 14270
+  },
+  {
+   "t": 46.612,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 344.0,
+   "wait": 134.3,
+   "blocked": 207.6,
+   "recv": 1.8,
+   "v": "2026-12-12",
+   "width": "320",
+   "size": 13656
+  },
+  {
+   "t": 46.612,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 344.2,
+   "wait": 79.5,
+   "blocked": 262.4,
+   "recv": 2.1,
+   "v": "2026-12-12",
+   "width": "320",
+   "size": 14521
+  },
+  {
+   "t": 46.625,
+   "fam": "/api/tasks/{h}/preview",
+   "status": 200,
+   "dur": 247.5,
+   "wait": 67.2,
+   "blocked": 169.7,
+   "recv": 10.4,
+   "v": "2026-12-12",
+   "width": null,
+   "size": 200452
+  },
+  {
+   "t": 47.555,
+   "fam": "/api/tasks/{h}/backdrop",
+   "status": 200,
+   "dur": 143.0,
+   "wait": 112.9,
+   "blocked": 9.1,
+   "recv": 20.5,
+   "v": "2026-11-29",
+   "width": "768",
+   "size": 139981
+  },
+  {
+   "t": 47.556,
+   "fam": "/api/tasks/{h}/cover/{n}",
+   "status": 200,
+   "dur": 111.4,
+   "wait": 87.0,
+   "blocked": 11.4,
+   "recv": 12.9,
+   "v": "2026-11-29",
+   "width": null,
+   "size": 58693
+  },
+  {
+   "t": 47.556,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 122.1,
+   "wait": 107.9,
+   "blocked": 11.5,
+   "recv": 2.6,
+   "v": "2026-11-29",
+   "width": "320",
+   "size": 18801
+  },
+  {
+   "t": 47.556,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 118.9,
+   "wait": 98.9,
+   "blocked": 11.5,
+   "recv": 8.3,
+   "v": "2026-11-29",
+   "width": "320",
+   "size": 19371
+  },
+  {
+   "t": 47.556,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 111.3,
+   "wait": 86.4,
+   "blocked": 11.6,
+   "recv": 13.1,
+   "v": "2026-11-29",
+   "width": "320",
+   "size": 16523
+  },
+  {
+   "t": 47.556,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 118.9,
+   "wait": 99.9,
+   "blocked": 11.7,
+   "recv": 7.1,
+   "v": "2026-11-29",
+   "width": "320",
+   "size": 14270
+  },
+  {
+   "t": 47.556,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 183.0,
+   "wait": 62.6,
+   "blocked": 118.3,
+   "recv": 1.9,
+   "v": "2026-11-29",
+   "width": "320",
+   "size": 13656
+  },
+  {
+   "t": 47.556,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 183.2,
+   "wait": 59.8,
+   "blocked": 121.2,
+   "recv": 2.1,
+   "v": "2026-11-29",
+   "width": "320",
+   "size": 14521
+  },
+  {
+   "t": 47.557,
+   "fam": "/api/tasks/{h}/preview",
+   "status": 200,
+   "dur": 134.7,
+   "wait": 8.8,
+   "blocked": 111.0,
+   "recv": 14.7,
+   "v": "2026-11-29",
+   "width": null,
+   "size": 200452
+  }
+ ],
+ "film_39223f1fbeb6": [
+  {
+   "t": 11.528,
+   "fam": "/api/tasks/{h}/backdrop",
+   "status": 200,
+   "dur": 340.8,
+   "wait": 323.2,
+   "blocked": 3.0,
+   "recv": 14.3,
+   "v": "2026-12-12",
+   "width": "768",
+   "size": 106568
+  },
+  {
+   "t": 11.528,
+   "fam": "/api/tasks/{h}/cover/{n}",
+   "status": 200,
+   "dur": 440.9,
+   "wait": 435.0,
+   "blocked": 3.9,
+   "recv": 1.8,
+   "v": "2026-12-12",
+   "width": null,
+   "size": 38166
+  },
+  {
+   "t": 11.538,
+   "fam": "/api/tasks/{h}/preview/status",
+   "status": 200,
+   "dur": 300.1,
+   "wait": 274.9,
+   "blocked": 11.2,
+   "recv": 13.7,
+   "v": "",
+   "width": null,
+   "size": 88
+  },
+  {
+   "t": 11.539,
+   "fam": "/api/tasks/{h}/playback",
+   "status": 200,
+   "dur": 22.7,
+   "wait": 10.1,
+   "blocked": 10.9,
+   "recv": 1.6,
+   "v": "",
+   "width": null,
+   "size": 255
+  },
+  {
+   "t": 11.539,
+   "fam": "/api/tasks/{h}",
+   "status": 0,
+   "dur": 1181.8,
+   "wait": 0,
+   "blocked": 1181.8,
+   "recv": 0,
+   "v": "",
+   "width": null,
+   "size": 0
+  },
+  {
+   "t": 11.547,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 291.4,
+   "wait": 269.9,
+   "blocked": 7.2,
+   "recv": 14.1,
+   "v": "2026-12-12",
+   "width": "320",
+   "size": 16287
+  },
+  {
+   "t": 11.547,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 619.1,
+   "wait": 599.1,
+   "blocked": 16.6,
+   "recv": 3.2,
+   "v": "2026-12-12",
+   "width": "320",
+   "size": 15658
+  },
+  {
+   "t": 11.547,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 1031.9,
+   "wait": 737.5,
+   "blocked": 291.4,
+   "recv": 2.8,
+   "v": "2026-12-12",
+   "width": "320",
+   "size": 14104
+  },
+  {
+   "t": 11.547,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 1031.5,
+   "wait": 737.5,
+   "blocked": 291.6,
+   "recv": 2.4,
+   "v": "2026-12-12",
+   "width": "320",
+   "size": 16988
+  },
+  {
+   "t": 11.547,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 1215.8,
+   "wait": 781.3,
+   "blocked": 423.5,
+   "recv": 10.8,
+   "v": "2026-12-12",
+   "width": "320",
+   "size": 16638
+  },
+  {
+   "t": 11.547,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 1201.0,
+   "wait": 587.6,
+   "blocked": 611.2,
+   "recv": 2.0,
+   "v": "2026-12-12",
+   "width": "320",
+   "size": 18194
+  },
+  {
+   "t": 11.844,
+   "fam": "/api/tasks/{h}/preview",
+   "status": 200,
+   "dur": 311.7,
+   "wait": 268.8,
+   "blocked": 24.3,
+   "recv": 18.4,
+   "v": "2026-12-12",
+   "width": null,
+   "size": 567261
+  }
+ ],
+ "film_10c9d5673353": [
+  {
+   "t": 0.973,
+   "fam": "/api/tasks/{h}/backdrop",
+   "status": 200,
+   "dur": 125.1,
+   "wait": 107.9,
+   "blocked": 8.0,
+   "recv": 9.0,
+   "v": "2026-12-12",
+   "width": "768",
+   "size": 66740
+  },
+  {
+   "t": 0.973,
+   "fam": "/api/tasks/{h}/cover/{n}",
+   "status": 304,
+   "dur": 29.4,
+   "wait": 13.0,
+   "blocked": 11.2,
+   "recv": 5.0,
+   "v": "2026-12-12",
+   "width": null,
+   "size": 30770
+  },
+  {
+   "t": 0.99,
+   "fam": "/api/tasks/{h}/preview/status",
+   "status": 200,
+   "dur": 25.1,
+   "wait": 12.0,
+   "blocked": 10.9,
+   "recv": 2.0,
+   "v": "",
+   "width": null,
+   "size": 88
+  },
+  {
+   "t": 0.991,
+   "fam": "/api/tasks/{h}/playback",
+   "status": 200,
+   "dur": 36.2,
+   "wait": 22.0,
+   "blocked": 11.4,
+   "recv": 2.7,
+   "v": "",
+   "width": null,
+   "size": 655
+  },
+  {
+   "t": 0.992,
+   "fam": "/api/tasks/{h}",
+   "status": 200,
+   "dur": 430.2,
+   "wait": 414.7,
+   "blocked": 14.1,
+   "recv": 1.2,
+   "v": "",
+   "width": null,
+   "size": 8817
+  },
+  {
+   "t": 1.01,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 112.9,
+   "wait": 97.8,
+   "blocked": 11.4,
+   "recv": 3.3,
+   "v": "2026-12-12",
+   "width": "320",
+   "size": 17574
+  },
+  {
+   "t": 1.01,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 157.5,
+   "wait": 144.2,
+   "blocked": 12.0,
+   "recv": 1.2,
+   "v": "2026-12-12",
+   "width": "320",
+   "size": 16866
+  },
+  {
+   "t": 1.011,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 215.1,
+   "wait": 200.4,
+   "blocked": 12.4,
+   "recv": 2.0,
+   "v": "2026-12-12",
+   "width": "320",
+   "size": 9580
+  },
+  {
+   "t": 1.011,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 224.0,
+   "wait": 199.6,
+   "blocked": 21.6,
+   "recv": 2.6,
+   "v": "2026-12-12",
+   "width": "320",
+   "size": 11727
+  },
+  {
+   "t": 1.011,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 215.2,
+   "wait": 98.3,
+   "blocked": 114.4,
+   "recv": 2.3,
+   "v": "2026-12-12",
+   "width": "320",
+   "size": 12369
+  },
+  {
+   "t": 1.011,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 261.5,
+   "wait": 98.4,
+   "blocked": 159.8,
+   "recv": 3.2,
+   "v": "2026-12-12",
+   "width": "320",
+   "size": 12979
+  },
+  {
+   "t": 1.027,
+   "fam": "/api/tasks/{h}/preview",
+   "status": 200,
+   "dur": 169.9,
+   "wait": 85.7,
+   "blocked": 71.3,
+   "recv": 12.7,
+   "v": "2026-12-12",
+   "width": null,
+   "size": 376188
+  },
+  {
+   "t": 1.429,
+   "fam": "/api/tasks/{h}/backdrop",
+   "status": 200,
+   "dur": 186.4,
+   "wait": 165.7,
+   "blocked": 10.2,
+   "recv": 10.3,
+   "v": "2026-12-09",
+   "width": "768",
+   "size": 66740
+  },
+  {
+   "t": 1.429,
+   "fam": "/api/tasks/{h}/cover/{n}",
+   "status": 200,
+   "dur": 145.9,
+   "wait": 129.9,
+   "blocked": 10.9,
+   "recv": 4.9,
+   "v": "2026-12-09",
+   "width": null,
+   "size": 32199
+  },
+  {
+   "t": 1.43,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 173.6,
+   "wait": 147.6,
+   "blocked": 11.0,
+   "recv": 15.0,
+   "v": "2026-12-09",
+   "width": "320",
+   "size": 17574
+  },
+  {
+   "t": 1.43,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 175.4,
+   "wait": 147.7,
+   "blocked": 11.0,
+   "recv": 16.4,
+   "v": "2026-12-09",
+   "width": "320",
+   "size": 16866
+  },
+  {
+   "t": 1.43,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 161.2,
+   "wait": 147.5,
+   "blocked": 11.2,
+   "recv": 2.3,
+   "v": "2026-12-09",
+   "width": "320",
+   "size": 9580
+  },
+  {
+   "t": 1.43,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 144.9,
+   "wait": 128.9,
+   "blocked": 11.2,
+   "recv": 4.6,
+   "v": "2026-12-09",
+   "width": "320",
+   "size": 11727
+  },
+  {
+   "t": 1.43,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 198.5,
+   "wait": 46.4,
+   "blocked": 150.4,
+   "recv": 1.2,
+   "v": "2026-12-09",
+   "width": "320",
+   "size": 12369
+  },
+  {
+   "t": 1.431,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 208.0,
+   "wait": 44.7,
+   "blocked": 161.8,
+   "recv": 1.2,
+   "v": "2026-12-09",
+   "width": "320",
+   "size": 12979
+  },
+  {
+   "t": 1.431,
+   "fam": "/api/tasks/{h}/preview",
+   "status": 200,
+   "dur": 190.3,
+   "wait": 12.6,
+   "blocked": 144.9,
+   "recv": 32.7,
+   "v": "2026-12-09",
+   "width": null,
+   "size": 376188
+  }
+ ],
+ "external": {
+  "count": 18,
+  "hosts": {
+   "c0.jdbstatic.com": 18
+  },
+  "statuses": {
+   "200": 18
+  },
+  "dur": {
+   "n": 18,
+   "p50": 12.1,
+   "p95": 22.2,
+   "max": 22.2,
+   "mean": 14.4
+  },
+  "bytes": 3152634,
+  "types": {
+   "image": 18
+  }
+ },
+ "bytes_by_type": {
+  "fetch": {
+   "count": 162,
+   "content_bytes": 5491285,
+   "body_bytes": 113023,
+   "statuses": {
+    "304": 73,
+    "200": 83,
+    "0": 5,
+    "404": 1
+   }
+  },
+  "image": {
+   "count": 252,
+   "content_bytes": 20516245,
+   "body_bytes": 17288574,
+   "statuses": {
+    "200": 250,
+    "304": 2
+   }
+  },
+  "script": {
+   "count": 12,
+   "content_bytes": 180967,
+   "body_bytes": 63146,
+   "statuses": {
+    "200": 12
+   }
+  }
+ },
+ "preview": {
+  "count": 45,
+  "statuses": {
+   "200": 45
+  },
+  "dur": {
+   "n": 45,
+   "p50": 116.2,
+   "p95": 339.0,
+   "max": 762.9,
+   "mean": 145.7
+  },
+  "wait": {
+   "n": 45,
+   "p50": 39.1,
+   "p95": 268.8,
+   "max": 519.6,
+   "mean": 67.9
+  },
+  "blocked": {
+   "n": 45,
+   "p50": 30.6,
+   "p95": 198.7,
+   "max": 244.6,
+   "mean": 58.5
+  }
+ },
+ "requests_over_500ms": [
+  {
+   "t": 5.908,
+   "fam": "/api/tasks/{h}",
+   "status": 200,
+   "dur": 527.2,
+   "wait": 517.4,
+   "blocked": 8.4,
+   "size": 6042
+  },
+  {
+   "t": 11.539,
+   "fam": "/api/tasks/{h}",
+   "status": 0,
+   "dur": 1181.8,
+   "wait": 0,
+   "blocked": 1181.8,
+   "size": 0
+  },
+  {
+   "t": 11.547,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 619.1,
+   "wait": 599.1,
+   "blocked": 16.6,
+   "size": 15658
+  },
+  {
+   "t": 11.547,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 1031.9,
+   "wait": 737.5,
+   "blocked": 291.4,
+   "size": 14104
+  },
+  {
+   "t": 11.547,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 1031.5,
+   "wait": 737.5,
+   "blocked": 291.6,
+   "size": 16988
+  },
+  {
+   "t": 11.547,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 1215.8,
+   "wait": 781.3,
+   "blocked": 423.5,
+   "size": 16638
+  },
+  {
+   "t": 11.547,
+   "fam": "/api/tasks/{h}/fanart/{n}",
+   "status": 200,
+   "dur": 1201.0,
+   "wait": 587.6,
+   "blocked": 611.2,
+   "size": 18194
+  },
+  {
+   "t": 14.165,
+   "fam": "/api/tasks",
+   "status": 304,
+   "dur": 978.4,
+   "wait": 965.0,
+   "blocked": 11.3,
+   "size": 77017
+  },
+  {
+   "t": 21.037,
+   "fam": "/api/tasks/{h}",
+   "status": 0,
+   "dur": 1153.9,
+   "wait": 0,
+   "blocked": 1153.9,
+   "size": 0
+  },
+  {
+   "t": 21.058,
+   "fam": "/api/tasks/{h}/preview",
+   "status": 200,
+   "dur": 762.9,
+   "wait": 519.6,
+   "blocked": 209.0,
+   "size": 389296
+  },
+  {
+   "t": 26.451,
+   "fam": "/api/tasks/{h}",
+   "status": 200,
+   "dur": 593.8,
+   "wait": 584.7,
+   "blocked": 7.2,
+   "size": 7508
+  },
+  {
+   "t": 29.332,
+   "fam": "/api/tasks/{h}",
+   "status": 200,
+   "dur": 690.9,
+   "wait": 680.4,
+   "blocked": 9.2,
+   "size": 13319
+  },
+  {
+   "t": 38.055,
+   "fam": "/api/tasks/{h}",
+   "status": 0,
+   "dur": 760.0,
+   "wait": 0,
+   "blocked": 760.0,
+   "size": 0
+  },
+  {
+   "t": 46.601,
+   "fam": "/api/tasks/{h}",
+   "status": 200,
+   "dur": 948.3,
+   "wait": 933.7,
+   "blocked": 12.8,
+   "size": 6654
+  },
+  {
+   "t": 58.132,
+   "fam": "/api/tasks/{h}",
+   "status": 200,
+   "dur": 519.4,
+   "wait": 488.7,
+   "blocked": 29.4,
+   "size": 9153
+  },
+  {
+   "t": 72.071,
+   "fam": "/api/tasks/{h}",
+   "status": 200,
+   "dur": 516.5,
+   "wait": 506.0,
+   "blocked": 8.7,
+   "size": 14638
+  }
+ ]
+}
