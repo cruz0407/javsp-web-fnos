@@ -1082,6 +1082,9 @@ func (a *App) clearBatchHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := readCtx()
 	defer cancel()
+	// tasks.clear_selected_tasks passes active = _processes | running_jobs |
+	// _cancelled_tasks so a row whose subprocess is still exiting is reported as
+	// "任务进程仍在退出" instead of being deleted.
 	active := []string{}
 	if a.Manager != nil {
 		for _, id := range ids {
@@ -1089,6 +1092,7 @@ func (a *App) clearBatchHandler(w http.ResponseWriter, r *http.Request) {
 				active = append(active, id)
 			}
 		}
+		active = append(active, a.reservedTaskIDs()...)
 	}
 	outcome, err := a.Tasks.DeleteSelected(ctx, ids, active)
 	if err != nil {
@@ -1102,10 +1106,18 @@ func (a *App) clearBatchHandler(w http.ResponseWriter, r *http.Request) {
 	for _, id := range outcome.DeletedIDs {
 		deleted = append(deleted, id)
 	}
+	// task_store.delete_selected reports skipped as [{id, reason}]; the frontend
+	// spreads it into an array, so the count must never be emitted here.
+	skipped := make([]any, 0, len(outcome.Skipped))
+	for _, item := range outcome.Skipped {
+		skipped = append(skipped, httpsrv.NewOrderedMap().
+			Set("id", item.ID).
+			Set("reason", item.Reason))
+	}
 	httpsrv.WriteJSON(w, http.StatusOK, httpsrv.NewOrderedMap().
 		Set("deleted", len(deleted)).
 		Set("deleted_ids", deleted).
-		Set("skipped", len(outcome.Skipped)))
+		Set("skipped", skipped))
 }
 
 // ---------------------------------------------------------------------------

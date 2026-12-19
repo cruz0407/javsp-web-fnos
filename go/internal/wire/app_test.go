@@ -2083,3 +2083,57 @@ func TestRuntimeDeploymentNativeLabel(t *testing.T) {
 		}
 	}
 }
+
+// TestTasksClearBatchSkippedArrayShape pins POST /api/tasks/clear-batch to
+// javsp_web/tasks.py clear_selected_tasks: skipped is an array of {id, reason}
+// entries (task_store.delete_selected), never the skipped count. The frontend
+// spreads result.skipped into an array, so a number raised
+// "Spread syntax requires ...iterable[Symbol.iterator] to be a function".
+func TestTasksClearBatchSkippedArrayShape(t *testing.T) {
+	app := newTestApp(t)
+	server := httptest.NewServer(app.Handler)
+	defer server.Close()
+	client := login(t, server.URL)
+	ctx := context.Background()
+
+	seed := []tasks.Task{
+		{"id": "clear-me", "status": "cancelled", "created_at": "2026-12-01T00:00:00+00:00", "task_type": "scrape"},
+		{"id": "running", "status": "running", "created_at": "2026-12-01T00:01:00+00:00", "task_type": "scrape"},
+		{"id": "queued", "status": "queued", "created_at": "2026-12-01T00:02:00+00:00", "task_type": "scrape"},
+		{"id": "busy", "status": "failed", "created_at": "2026-12-01T00:03:00+00:00", "task_type": "scrape", "image_retry_running": true},
+		{"id": "media", "status": "failed", "created_at": "2026-12-01T00:04:00+00:00", "task_type": "media"},
+	}
+	if err := app.Tasks.UpsertMany(ctx, seed); err != nil {
+		t.Fatalf("upsert tasks: %v", err)
+	}
+
+	resp, payload := client.do(t, "POST", "/api/tasks/clear-batch", map[string]any{
+		"ids": []string{"clear-me", "missing", "running", "busy", "media", "queued"},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("clear-batch status=%d body=%s", resp.StatusCode, payload)
+	}
+	want := `{"deleted":1,"deleted_ids":["clear-me"],"skipped":[` +
+		`{"id":"missing","reason":"记录不存在或已被清除"},` +
+		`{"id":"running","reason":"任务执行中或排队中，不能清除"},` +
+		`{"id":"busy","reason":"正在补图或搜索封面，不能清除"},` +
+		`{"id":"media","reason":"影片库记录需在影片页维护，不随工作台清除"},` +
+		`{"id":"queued","reason":"任务执行中或排队中，不能清除"}]}`
+	if string(payload) != want {
+		t.Fatalf("clear-batch bytes\n got: %s\nwant: %s", payload, want)
+	}
+
+	// No skipped row: the field stays an empty array, not null/0.
+	if err := app.Tasks.Upsert(ctx, tasks.Task{
+		"id": "clear-two", "status": "succeeded", "created_at": "2026-12-01T00:05:00+00:00", "task_type": "scrape",
+	}); err != nil {
+		t.Fatalf("upsert clear-two: %v", err)
+	}
+	resp, payload = client.do(t, "POST", "/api/tasks/clear-batch", map[string]any{"ids": []string{"clear-two"}})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("clear-batch second status=%d body=%s", resp.StatusCode, payload)
+	}
+	if want := `{"deleted":1,"deleted_ids":["clear-two"],"skipped":[]}`; string(payload) != want {
+		t.Fatalf("clear-batch second bytes\n got: %s\nwant: %s", payload, want)
+	}
+}
