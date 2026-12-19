@@ -385,3 +385,123 @@ func TestVerificationPagedPartialKeepsCompleteBoard(t *testing.T) {
 		t.Fatalf("first page snapshot = %#v", snapshot)
 	}
 }
+
+// A single transient continuation failure must not downgrade a restored board
+// to a first-page snapshot: the same verified browser is asked once more, and
+// the finished board is imported as the complete board.
+func TestVerificationContinuationRetriesOnceAndImportsCompleteBoard(t *testing.T) {
+	pageOne := make([]string, 0, 20)
+	pageTwo := make([]string, 0, 20)
+	for i := 1; i <= 20; i++ {
+		pageOne = append(pageOne, "P1-"+pad3(i))
+		pageTwo = append(pageTwo, "P2-"+pad3(i))
+	}
+	path := t.TempDir() + "/cache.json"
+	cache := NewRankingCache(path, func(string) (string, error) {
+		return "", NewSourceError("no network", 0, "offline")
+	})
+	cache.Clock = func() float64 { return 500 }
+	cache.TTL = 3600
+	backend := newFakeVerifyBackend()
+	var mu sync.Mutex
+	attempts := 0
+	backend.respond = func(url string) (string, map[string]any, string, string) {
+		if strings.Contains(url, "page=2") {
+			mu.Lock()
+			attempts++
+			seen := attempts
+			mu.Unlock()
+			if seen == 1 {
+				return "error", nil, "后续榜单页面读取失败", "stalled"
+			}
+			return "done", map[string]any{"status": 200, "url": pageURL("javlibrary_top", "monthly", 2),
+				"response": javlibraryPage(pageTwo)}, "", ""
+		}
+		return "done", map[string]any{"status": 200, "url": pageURL("javlibrary_top", "monthly", 1),
+			"response": javlibraryPage(pageOne)}, "", ""
+	}
+	registry := NewVerificationRegistry(backend)
+	registry.Clock = func() float64 { return 400 }
+	registry.Importer = cache
+	record, _, err := registry.Begin("javlibrary_top", "monthly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The administrator already cleared the challenge: the session is not
+	// asking for interaction while the continuation pages are read.
+	backend.mu.Lock()
+	for _, session := range backend.sessions {
+		session["status"], session["phase"], session["needs_interaction"] = "ready", "ready", false
+	}
+	backend.mu.Unlock()
+	waitFor(t, 5*time.Second, func() bool {
+		public := registry.Find(record.ID)
+		state, _ := public["state"].(string)
+		return state == "done" || state == "failed"
+	})
+	public := registry.Find(record.ID)
+	if public["state"] != "done" || public["import_scope"] != "full" || public["error_code"] != "" {
+		t.Fatalf("public = %#v", public)
+	}
+	complete := cache.Peek("javlibrary_top", "monthly")
+	if complete == nil || complete["is_complete"] != true || len(complete["items"].([]any)) != 40 {
+		t.Fatalf("complete board = %#v", complete)
+	}
+	if complete["stale"] != false {
+		t.Fatalf("restored board is stale: %#v", complete)
+	}
+	if snapshot := cache.FirstPage("javlibrary_top", "monthly"); snapshot != nil {
+		t.Fatalf("complete import must drop the first-page snapshot: %#v", snapshot)
+	}
+	mu.Lock()
+	seen := attempts
+	mu.Unlock()
+	if seen != 2 {
+		t.Fatalf("continuation attempts = %d, want 2 (one retry)", seen)
+	}
+}
+
+// A successful verification supersedes a refresh failure recorded before it
+// started, because the administrator just proved the source answers again.
+func TestImportVerifiedClearsOnlySupersededCompleteFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		notBefore float64
+		wantError bool
+	}{
+		{name: "failure before the verification", notBefore: 200, wantError: false},
+		{name: "failure after the verification started", notBefore: 120, wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := t.TempDir() + "/cache.json"
+			now := 100.0
+			cache := NewRankingCache(path, func(string) (string, error) {
+				return "", NewSourceError("www.f101w.com 返回 HTTP 403：Cloudflare 人机验证", 0, "challenge")
+			})
+			cache.Clock = func() float64 { return now }
+			cache.TTL = 3600
+			seedComplete(t, cache, "javlibrary_top", "monthly", "OLD", 40)
+			now = 150
+			if _, err := cache.Get("javlibrary_top", strPtr("monthly"), true); err != nil {
+				t.Fatalf("failed refresh: %v", err)
+			}
+			now = 300
+			before := tc.notBefore
+			if _, err := cache.ImportVerified("javlibrary_top", "monthly", javlibraryPage([]string{"NEW-001"}),
+				pageURL("javlibrary_top", "monthly", 1), 1, &before, "op-1"); err != nil {
+				t.Fatalf("ImportVerified: %v", err)
+			}
+			complete := cache.Peek("javlibrary_top", "monthly")
+			if len(complete["items"].([]any)) != 40 {
+				t.Fatalf("complete board = %#v", complete)
+			}
+			cleared := complete["error"] == "" && complete["error_code"] == "" && complete["stale"] == false
+			if tc.wantError && cleared {
+				t.Fatalf("current failure was cleared: %#v", complete)
+			}
+			if !tc.wantError && !cleared {
+				t.Fatalf("superseded failure stayed on the restored board: %#v", complete)
+			}
+		})
+	}
+}

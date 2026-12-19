@@ -646,6 +646,7 @@ func (c *RankingCache) ImportVerified(source, period, content, rawURL string, pa
 		entry["import_scope"] = "first_page"
 		entry["is_complete"] = false
 		c.put(firstPageKey(source, period), entry)
+		c.clearSupersededFailure(source, period, notBefore)
 	} else {
 		entry["import_scope"] = "full"
 		entry["is_complete"] = true
@@ -811,6 +812,35 @@ func (c *RankingCache) ImportItems(source, period string, items any, rawURL, imp
 		delete(c.failures, [2]string{source, period})
 	}
 	return c.view(source, period, rawURL, entry, "", ""), nil
+}
+
+// clearSupersededFailure drops the refresh failure recorded on the complete
+// board when that failure predates the verification that just succeeded: the
+// administrator proved the source answers again, so a partial restore must not
+// leave the complete board labelled with the old challenge state. A failure
+// recorded after the verification started is still current and stays.
+func (c *RankingCache) clearSupersededFailure(source, period string, notBefore *float64) {
+	key := cacheKey(source, period)
+	entry := asMap(c.readStored()[key])
+	if entry == nil {
+		return
+	}
+	errMsg, _ := entry["error"].(string)
+	errCode, _ := entry["error_code"].(string)
+	if errMsg == "" && errCode == "" {
+		return
+	}
+	if lastAttempt, ok := numberValue(entry["last_attempt"]); ok && notBefore != nil && lastAttempt > *notBefore {
+		return
+	}
+	updated := map[string]any{}
+	for k, v := range entry {
+		updated[k] = v
+	}
+	updated["error"] = ""
+	updated["error_code"] = ""
+	delete(updated, "last_attempt")
+	c.put(key, updated)
 }
 
 func (c *RankingCache) dropFirstPage(source, period string) {
