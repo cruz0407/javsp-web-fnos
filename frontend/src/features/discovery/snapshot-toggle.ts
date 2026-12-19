@@ -2,6 +2,20 @@ export type SnapshotView = 'first_page' | 'complete';
 export type SnapshotStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 export type SnapshotChoice = { view: SnapshotView; fetchComplete: boolean };
 
+/** Structural slice of a ranking board; keeps this module free of UI types. */
+export type RankingBoard = {
+  is_complete?: boolean;
+  import_scope?: string;
+  stale?: boolean;
+  error?: string | null;
+  error_code?: string;
+  fetched_at?: string | null;
+  imported_at?: string | null;
+  items?: readonly unknown[];
+  total_items?: number | null;
+  imported_count?: number | null;
+} | null | undefined;
+
 export const SNAPSHOT_STORAGE_KEY = 'javsp-web.ranking-snapshot';
 
 export function snapshotKey(source: string, period: string) {
@@ -51,24 +65,66 @@ export function clearSnapshotPreference(
   } catch { /* private mode */ }
 }
 
-/** No stored choice means the existing behaviour: prefer the first-page snapshot. */
-export function effectiveSnapshotPreference(stored: boolean | null): boolean {
-  return stored ?? true;
+/**
+ * A complete board that reports itself whole outranks any first-page snapshot:
+ * after a manual verification restored the board, the owner must see the whole
+ * board instead of a 20-row first page.
+ */
+export function completeIsWhole(complete: RankingBoard): boolean {
+  if (!complete) return false;
+  if (complete.is_complete === false) return false;
+  return complete.import_scope !== 'first_page';
 }
 
-export function snapshotView(preferSnapshot: boolean, hasSnapshot: boolean): SnapshotView {
-  return preferSnapshot && hasSnapshot ? 'first_page' : 'complete';
+function boardTime(board: RankingBoard): number | null {
+  if (!board) return null;
+  const stamp = board.imported_at ?? board.fetched_at ?? null;
+  if (!stamp) return null;
+  const parsed = Date.parse(stamp);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
-export function snapshotChoice(input: {
-  preferSnapshot: boolean; hasSnapshot: boolean; firstPageLoading: boolean;
-}): SnapshotChoice {
-  const view = snapshotView(input.preferSnapshot, input.hasSnapshot);
+/**
+ * The switch only earns its place when the snapshot says something the complete
+ * board cannot: it exists, and it is newer than a whole complete board. A
+ * snapshot older than a whole complete board is redundant, so no tabs render.
+ */
+export function snapshotSwitchNeeded(snapshot: RankingBoard, complete: RankingBoard): boolean {
+  if (!snapshot) return false;
+  if (!completeIsWhole(complete)) return true;
+  const snapshotAt = boardTime(snapshot);
+  const completeAt = boardTime(complete);
+  if (snapshotAt === null || completeAt === null) return true;
+  return snapshotAt > completeAt;
+}
+
+export type SnapshotChoiceInput = {
+  /** Stored user choice: true snapshot, false complete, null never chosen. */
+  stored: boolean | null;
+  hasSnapshot: boolean;
+  completeWhole: boolean;
+  firstPageLoading: boolean;
+};
+
+/**
+ * Without an explicit choice the whole complete board is the default and the
+ * snapshot is only a fallback for a missing or partial complete board. The
+ * snapshot never becomes the default just because a row of it exists.
+ */
+export function snapshotView(input: SnapshotChoiceInput): SnapshotView {
+  if (input.stored === true) return input.hasSnapshot ? 'first_page' : 'complete';
+  if (input.stored === false) return 'complete';
+  if (input.completeWhole) return 'complete';
+  return input.hasSnapshot ? 'first_page' : 'complete';
+}
+
+export function snapshotChoice(input: SnapshotChoiceInput): SnapshotChoice {
+  const view = snapshotView(input);
   return {
     view,
-    // Turning snapshots off requests the live board immediately; while they are
-    // preferred, an absent snapshot only exists once the probe has finished.
-    fetchComplete: view === 'complete' && (!input.firstPageLoading || !input.preferSnapshot),
+    // An explicit "complete" choice requests the live board at once; while a
+    // snapshot might still win the probe, the complete request waits for it.
+    fetchComplete: view === 'complete' && (!input.firstPageLoading || input.stored === false),
   };
 }
 

@@ -1,4 +1,6 @@
 // Verifies the persisted ranking snapshot switch against mock JavLibrary boards.
+// The switch only exists while a first-page snapshot is newer than a whole
+// complete board; without an explicit choice the complete board is the default.
 // Run from frontend/: node tests/ranking-snapshot-toggle.browser.cjs
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -51,12 +53,13 @@ const labels = { top: { monthly: 'TOP-M', all: 'TOP-A' }, wanted: { monthly: 'WA
 function board(key, period, scope, origin, importOrigin = 'browser') {
   const tag = labels[key][period];
   const snapshot = scope === 'first_page';
-  const imported = snapshot ? '2026-12-01T08:00:00+00:00' : '2026-12-02T08:00:00+00:00';
+  // A verified first page is always the newest data: only then is the switch useful.
+  const imported = snapshot ? '2026-12-03T08:00:00+00:00' : '2026-12-02T08:00:00+00:00';
   return {
     source: boards[key], period,
     source_url: `https://example.test/${key}/${period}`,
-    fetched_at: '2026-12-02T08:00:00+00:00',
-    failed_at: null, ttl_seconds: 3600, stale: false, error: null,
+    fetched_at: imported,
+    failed_at: null, ttl_seconds: 3600, stale: false, error: null, error_code: '',
     imported_at: imported, import_origin: importOrigin, import_scope: scope,
     imported_page: snapshot ? 1 : null, imported_count: 1, total_items: 1, is_complete: !snapshot,
     items: [{
@@ -134,7 +137,7 @@ async function verify(browser, server, name, viewport) {
   const heading = title => page.getByRole('heading', { name: title, exact: true }).first();
   const code = text => page.getByText(text, { exact: true });
   const snapshotButton = () => page.getByRole('button', { name: /首页快照/ });
-  const completeButton = () => page.getByRole('button', { name: /上次完整榜单/ });
+  const completeButton = () => page.getByRole('button', { name: /^完整榜单 ·/ });
   const sourceSelect = () => page.getByRole('combobox', { name: '来源' });
   const stored = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}'), STORAGE_KEY);
   const hashParams = () => new URLSearchParams(new URL(page.url()).hash.split('?')[1] || '');
@@ -158,32 +161,43 @@ async function verify(browser, server, name, viewport) {
     await page.goto(`${server.url}/next#/discover?source=${boards.top}&period=monthly`);
     await heading('发现').waitFor();
 
-    // Default behaviour: an old snapshot wins and no live board is requested.
-    await code('SNAP-TOP-M').waitFor();
-    assert.equal(await code('FULL-TOP-M').count(), 0);
-    assert.equal(await snapshotButton().getAttribute('aria-pressed'), 'true');
-    assert.equal(await completeButton().getAttribute('aria-pressed'), 'false');
-    assert.deepEqual(requests, [], 'the default view does not fetch the live board');
+    // Default: the whole complete board paints; the newer snapshot only offers a switch.
+    await code('FULL-TOP-M').waitFor();
+    assert.equal(await code('SNAP-TOP-M').count(), 0, 'the snapshot never becomes the default view');
+    assert.equal(await completeButton().getAttribute('aria-pressed'), 'true');
+    assert.equal(await snapshotButton().getAttribute('aria-pressed'), 'false');
+    assert.equal(await snapshotButton().innerText(), '首页快照 · 1 条');
+    assert.match(await completeButton().innerText(), /^完整榜单 · 1 条/, 'a fresh whole board is not 「上次」');
+    assert.deepEqual(urls(), ['monthly'], 'one immediate non-refresh live request');
     assert.deepEqual(await stored(), {});
-    await shot('snapshot-on');
+    await shot('complete-default');
 
-    // Turning the switch off reads the live complete board at once, without a refresh request.
+    // Choosing the snapshot is an explicit choice and paints the old first page.
+    await snapshotButton().click();
+    await code('SNAP-TOP-M').waitFor();
+    assert.equal(await code('FULL-TOP-M').count(), 0, 'the board never mixes the two captures');
+    assert.equal(await snapshotButton().getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(urls(), ['monthly'], 'the snapshot needs no extra live request');
+    assert.deepEqual(await stored(), { 'javlibrary_top:monthly': true });
+    await page.getByText(/当前显示首页快照；完整榜单独立保存/).waitFor();
+    await shot('snapshot-chosen');
+
+    // Switching back to the complete board keeps the stored choice.
     await completeButton().click();
     await code('FULL-TOP-M').waitFor();
-    assert.equal(await code('SNAP-TOP-M').count(), 0, 'the old snapshot no longer paints');
+    assert.equal(await code('SNAP-TOP-M').count(), 0, 'the snapshot no longer paints');
     assert.equal(await completeButton().getAttribute('aria-pressed'), 'true');
-    assert.deepEqual(urls(), ['monthly'], 'one immediate non-refresh live request');
     assert.deepEqual(await stored(), { 'javlibrary_top:monthly': false });
-    await shot('snapshot-off');
+    await shot('complete-chosen');
 
-    // The other period keeps its own state until it is switched too.
+    // The other period keeps its own default until it is switched too.
     await page.getByRole('button', { name: '总榜', exact: true }).click();
-    await code('SNAP-TOP-A').waitFor();
-    assert.equal(await snapshotButton().getAttribute('aria-pressed'), 'true');
-    assert.deepEqual(urls(), ['monthly'], 'the total board still shows its snapshot');
-    await completeButton().click();
     await code('FULL-TOP-A').waitFor();
-    assert.deepEqual(await stored(), { 'javlibrary_top:monthly': false, 'javlibrary_top:all': false });
+    assert.equal(await snapshotButton().getAttribute('aria-pressed'), 'false');
+    assert.deepEqual(await stored(), { 'javlibrary_top:monthly': false });
+    await snapshotButton().click();
+    await code('SNAP-TOP-A').waitFor();
+    assert.deepEqual(await stored(), { 'javlibrary_top:monthly': false, 'javlibrary_top:all': true });
 
     // Returning to monthly honours the stored choice and keeps the fetched board.
     await page.getByRole('button', { name: '月榜', exact: true }).click();
@@ -191,17 +205,10 @@ async function verify(browser, server, name, viewport) {
     assert.equal(await completeButton().getAttribute('aria-pressed'), 'true');
     assert.equal(await code('SNAP-TOP-M').count(), 0);
 
-    // Re-opening the snapshot shows the untouched old rows, then the complete board is still there.
-    await snapshotButton().click();
-    await code('SNAP-TOP-M').waitFor();
-    assert.equal((await stored())[`${boards.top}:monthly`], true);
-    await completeButton().click();
-    await code('FULL-TOP-M').waitFor();
-
-    // The other JavLibrary board has its own switch, defaulting to its snapshot.
+    // The other JavLibrary board has its own switch, defaulting to its complete board.
     await sourceSelect().selectOption(boards.wanted);
-    await code('SNAP-WANT-M').waitFor();
-    assert.equal(await snapshotButton().getAttribute('aria-pressed'), 'true');
+    await code('FULL-WANT-M').waitFor();
+    assert.equal(await completeButton().getAttribute('aria-pressed'), 'true');
     assert.equal(await stored()[`${boards.wanted}:monthly`], undefined);
     await shot('second-board');
 
@@ -220,26 +227,24 @@ async function verify(browser, server, name, viewport) {
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.equal(await code('SNAP-TOP-M').count(), 0, 'the late probe never steals the view back');
     assert.equal(await completeButton().getAttribute('aria-pressed'), 'true');
-    assert.deepEqual(await stored(), { 'javlibrary_top:monthly': false, 'javlibrary_top:all': false });
+    assert.deepEqual(await stored(), { 'javlibrary_top:monthly': false, 'javlibrary_top:all': true });
     await shot('reload-complete');
 
-    // The same late data is still available: switching on paints it again.
-    await snapshotButton().click();
-    await code('SNAP-TOP-M').waitFor();
-    assert.equal(await completeButton().getAttribute('aria-pressed'), 'false');
-    await shot('reopen-snapshot');
-
-    // A verification snapshot belongs to its own board and period only.
+    // The verified snapshot is still reachable on its own board, and only there.
     state.verified.add(`${boards.top}:monthly`);
     await page.reload();
+    await code('FULL-TOP-M').waitFor();
+    assert.equal(await page.getByText(/人工验证恢复 · 首页快照/).count(), 0,
+      'the default complete view never advertises a snapshot chip');
+    await snapshotButton().click();
     await code('SNAP-TOP-M').waitFor();
     await page.getByText(/人工验证恢复 · 首页快照/).waitFor();
     await sourceSelect().selectOption(boards.wanted);
-    await code('SNAP-WANT-M').waitFor();
+    await code('FULL-WANT-M').waitFor();
     assert.equal(await page.getByText(/人工验证恢复 · 首页快照/).count(), 0,
       'the verified snapshot never appears on another JavLibrary board');
     await page.getByRole('button', { name: '总榜', exact: true }).click();
-    await code('SNAP-WANT-A').waitFor();
+    await code('FULL-WANT-A').waitFor();
     assert.equal(await page.getByText(/人工验证恢复 · 首页快照/).count(), 0,
       'the verified snapshot never appears on another period');
 
@@ -258,7 +263,7 @@ async function verify(browser, server, name, viewport) {
     const report = [];
     for (const [name, viewport] of Object.entries(viewports)) {
       report.push(await verify(browser, server, name, viewport));
-      console.log(`${name}: snapshot default, instant live board, per-board persistence, reload and late probe passed`);
+      console.log(`${name}: complete board default, explicit snapshot switch, per-board persistence, reload and late probe passed`);
     }
     await writeFile(path.join(shots, 'measurements.json'), JSON.stringify(report, null, 2) + '\n');
   } finally {

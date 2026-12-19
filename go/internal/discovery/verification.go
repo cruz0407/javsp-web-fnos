@@ -573,23 +573,21 @@ func (r *VerificationRegistry) continueVerification(rec *VerificationRecord, fir
 			break
 		}
 		remaining := time.Until(deadline).Seconds()
-		timeout := math.Max(1.0, math.Min(RankingVerificationPageSeconds, remaining))
-		url := RankingPageURL(rec.Source, rec.Period, page)
-		jobID, err := r.Backend.Start(rec.Token, url, timeout, map[string]any{})
-		if err != nil {
-			note = "仅恢复首页，第 " + itoa(page) + " 页续取未完成"
+		if remaining < 1 {
+			note = "仅恢复首页，第 " + itoa(page) + " 页续取超出时间预算"
 			break
 		}
-		state := r.waitPage(rec, jobID, timeout)
-		if state.err != nil {
-			if strings.Contains(state.err.Error(), "取消") {
+		payload, err := r.continuationPage(rec, page, deadline)
+		if err != nil {
+			if strings.Contains(err.Error(), "取消") {
 				note = "人工验证已取消"
+			} else if strings.Contains(err.Error(), "时间预算") {
+				note = "仅恢复首页，第 " + itoa(page) + " 页续取超出时间预算"
 			} else {
 				note = "仅恢复首页，第 " + itoa(page) + " 页续取未完成"
 			}
 			break
 		}
-		payload := state.payload
 		resp, _ := payload["response"].(string)
 		pageURL, _ := payload["url"].(string)
 		pageRows, err := r.Importer.VerifiedPageRows(rec.Source, rec.Period, resp, pageURL, page, true)
@@ -628,6 +626,49 @@ func (r *VerificationRegistry) continueVerification(rec *VerificationRecord, fir
 type pageWaitResult struct {
 	payload map[string]any
 	err     error
+}
+
+// continuationAttempts bounds how often one continuation page is requested in
+// the verified browser. A single transient navigation failure must not
+// downgrade a restored board to a first-page snapshot.
+const continuationAttempts = 2
+
+// continuationPage reads one more board page in the browser session the
+// administrator just verified. Every attempt stays inside the same
+// continuation budget and its bounded reason is logged: the public record only
+// keeps the frozen "续取未完成" note, so the log is the only place that tells a
+// challenge apart from a browser or budget failure.
+func (r *VerificationRegistry) continuationPage(rec *VerificationRecord, page int, deadline time.Time) (map[string]any, error) {
+	url := RankingPageURL(rec.Source, rec.Period, page)
+	var lastErr error
+	for attempt := 1; attempt <= continuationAttempts; attempt++ {
+		if rec.CancelRequested() || isVerificationTerminal(rec.State) {
+			return nil, newVerificationError("人工验证已取消")
+		}
+		remaining := time.Until(deadline).Seconds()
+		if remaining < 1 {
+			return nil, newVerificationError("后续榜单页面续取超出时间预算")
+		}
+		timeout := math.Max(1.0, math.Min(RankingVerificationPageSeconds, remaining))
+		jobID, err := r.Backend.Start(rec.Token, url, timeout, map[string]any{})
+		if err == nil {
+			state := r.waitPage(rec, jobID, timeout)
+			if state.err == nil {
+				return state.payload, nil
+			}
+			err = state.err
+		}
+		lastErr = err
+		if strings.Contains(err.Error(), "取消") {
+			return nil, err
+		}
+		log.Printf("[人工验证续取失败] source=%s period=%s page=%d attempt=%d err=%v",
+			rec.Source, rec.Period, page, attempt, err)
+	}
+	if lastErr == nil {
+		lastErr = newVerificationError("后续榜单页面读取失败")
+	}
+	return nil, lastErr
 }
 
 func (r *VerificationRegistry) waitPage(rec *VerificationRecord, jobID string, timeout float64) pageWaitResult {

@@ -1,0 +1,18 @@
+[
+  {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "rows": 40,
+    "snapshotRows": 20
+  },
+  {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "rows": 40,
+    "snapshotRows": 20
+  }
+]

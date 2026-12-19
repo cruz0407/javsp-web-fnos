@@ -12,7 +12,12 @@ import {
   boardMatchesOperation, rankingRecovered, settleRankingVerification, verificationBlocked,
   verificationInline, type VerificationOperation,
 } from '../features/discovery/recovery';
-import { effectiveSnapshotPreference, readSnapshotPreference, snapshotChoice, writeSnapshotPreference } from '../features/discovery/snapshot-toggle';
+import {
+  completeIsWhole, readSnapshotPreference, snapshotChoice, snapshotSwitchNeeded, writeSnapshotPreference,
+} from '../features/discovery/snapshot-toggle';
+import {
+  boardHeading, completeTabLabel, rankInfoView, showsImportChip, snapshotTabLabel,
+} from '../features/discovery/ranking-view';
 import './Explore.css';
 
 const dateTime = (value: string | null) => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '尚未更新';
@@ -31,19 +36,6 @@ function Section({ name, items }: { name: string; items: CatalogFilm[] }) {
   </section>;
 }
 
-function importScopeLabel(ranking: Ranking) {
-  const count = ranking.imported_count ?? ranking.items.length;
-  if (ranking.import_origin === 'verification') {
-    return `${ranking.import_scope === 'first_page' ? '人工验证恢复 · 首页快照' : '人工验证恢复'}（${count} 条）`;
-  }
-  if (ranking.import_scope === 'first_page') {
-    if (ranking.is_complete === false) return `榜单导入 · 第${ranking.imported_page ?? 1}页（部分，共 ${count} 条）`;
-    return `榜单导入 · 第${ranking.imported_page ?? 1}页更新（${count} 条，完整共 ${ranking.total_items ?? count} 条）`;
-  }
-  if (ranking.import_scope === 'full') return `榜单导入 · 完整（${ranking.imported_count ?? count} 条）`;
-  return '榜单导入';
-}
-
 function RankInfo({ ranking, refresh, refreshing, onVerified }: {
   ranking: Ranking;
   refresh: () => void;
@@ -52,23 +44,21 @@ function RankInfo({ ranking, refresh, refreshing, onVerified }: {
 }) {
   const source = httpLink(ranking.source_url);
   const failed = ranking.failed_at ? dateTime(ranking.failed_at) : '';
-  const imported = (ranking.import_origin === 'browser' || ranking.import_origin === 'verification')
-    && ranking.imported_at;
-  const code = ranking.error_code ? errorLabels[ranking.error_code] : '';
+  const imported = showsImportChip(ranking);
+  const info = rankInfoView(ranking);
+  const code = info.showCode && ranking.error_code ? errorLabels[ranking.error_code] : '';
   const verification = ranking.verification;
-  const autoVerification = Boolean(verification?.auto);
-  const stale = ranking.stale || (Boolean(ranking.error_code || ranking.error) && ranking.items.length > 0);
   return <>
-    <div className="rank-info"><span>{ranking.import_scope === 'first_page' ? '快照导入时间' : stale ? '最后成功更新时间' : '更新时间'} {dateTime(ranking.fetched_at)}</span>
-      {imported && <span className="chip">{importScopeLabel(ranking)} · {dateTime(ranking.imported_at ?? null)}</span>}
+    <div className="rank-info"><span>{info.timeLabel} {dateTime(ranking.fetched_at)}</span>
+      {imported && <span className="chip">{info.importLabel} · {dateTime(ranking.imported_at ?? null)}</span>}
       {source && <a href={source} target="_blank" rel="noreferrer">来源页面 ↗</a>}
-      {stale && <span className="chip warning">旧缓存</span>}
+      {info.stale && <span className="chip warning">旧缓存</span>}
       {code && <span className="chip">{code}</span>}
     </div>
     {verificationBlocked(ranking) && verification
       ? <VerificationNotice info={verification} onDone={onVerified}/>
       : <>
-        {ranking.error && !autoVerification && <div className="notice" role="alert">
+        {info.showNotice && <div className="notice" role="alert">
           <span>本次更新失败{failed && `（${failed}）`}：{ranking.error}。当前显示上次成功榜单。</span>
           <Button onClick={refresh} disabled={refreshing}>重试榜单</Button>
         </div>}
@@ -105,14 +95,16 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
   const snapshot = firstPage.data?.snapshot ?? null;
   const cachedComplete = firstPage.data?.complete ?? null;
   const [preference, setPreference] = useState<boolean | null>(() => readSnapshotPreference(source, period));
-  const snapshotPreferred = effectiveSnapshotPreference(preference);
+  const completeWhole = completeIsWhole(cachedComplete);
+  const switchNeeded = snapshotSwitchNeeded(snapshot, cachedComplete);
   const choice = snapshotChoice({
-    preferSnapshot: snapshotPreferred, hasSnapshot: Boolean(snapshot), firstPageLoading: firstPage.isLoading,
+    stored: preference, hasSnapshot: Boolean(snapshot) && switchNeeded,
+    completeWhole, firstPageLoading: firstPage.isLoading,
   });
   const query = useApi<Ranking>(choice.fetchComplete ? path : null);
   const cache = useQueryClient();
   const refreshAbort = useRef<AbortController | null>(null);
-  const wantedComplete = useRef(snapshotPreferred);
+  const wantedComplete = useRef(choice.view === 'complete');
   const generation = useRef(0);
   const mounted = useRef(true);
   const refreshSeq = useRef(0);
@@ -139,9 +131,10 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
     };
   }, []);
   useEffect(() => {
-    if (!snapshotPreferred && wantedComplete.current) void query.refetch();
-    wantedComplete.current = snapshotPreferred;
-  }, [query.refetch, snapshotPreferred]);
+    const showingComplete = choice.view === 'complete';
+    if (showingComplete && !wantedComplete.current) void query.refetch();
+    wantedComplete.current = showingComplete;
+  }, [query.refetch, choice.view]);
   function chooseSnapshot(next: boolean) {
     writeSnapshotPreference(source, period, next);
     setPreference(next);
@@ -264,6 +257,7 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
   const loading = firstPage.isLoading || (!active && query.isLoading);
   const failure = firstPage.isError ? firstPage.error : (!active && query.isError ? query.error : null);
   const completeBoard = query.data ?? cachedComplete;
+  const wholeComplete = completeIsWhole(completeBoard);
   const update = <Button onClick={() => refresh.mutate()} disabled={refresh.isPending}><RefreshCw size={16} aria-hidden />{refresh.isPending ? '更新中…' : '更新榜单'}</Button>;
   const refreshError = refresh.isError && (refresh.error as Error)?.name !== 'AbortError';
   const recoveryNotice = recovery && recovery.operation.source === source && recovery.operation.period === period && <>
@@ -285,17 +279,16 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
   return <>
     <div className="actions rank-actions">{update}</div>
     {refreshError && <p className="error-text" role="alert">{errorMessage(refresh.error)}</p>}
-    {snapshot && <div className="segments" role="group" aria-label="榜单快照">
+    {switchNeeded && snapshot && <div className="segments" role="group" aria-label="榜单快照">
       <Button aria-pressed={choice.view === 'first_page'} onClick={() => chooseSnapshot(true)}>
-        首页快照 · {snapshot.imported_count ?? snapshot.items.length} 条
+        {snapshotTabLabel(snapshot)}
       </Button>
       <Button aria-pressed={choice.view === 'complete'} onClick={() => chooseSnapshot(false)}>
-        上次完整榜单{completeBoard
-          ? ` · ${completeBoard.total_items ?? completeBoard.items.length} 条 · ${dateTime(completeBoard.imported_at ?? completeBoard.fetched_at)}`
-          : ' · 实时读取'}
+        {completeTabLabel(completeBoard, wholeComplete)}
+        {completeBoard && ` · ${dateTime(completeBoard.imported_at ?? completeBoard.fetched_at)}`}
       </Button>
     </div>}
-    {snapshot && choice.view === 'first_page' && <p className="rank-info">当前显示首页快照；上次完整榜单独立保存，可切换查看，不会混合排名。</p>}
+    {snapshot && choice.view === 'first_page' && <p className="rank-info">当前显示首页快照；完整榜单独立保存，可切换查看，不会混合排名。</p>}
     {!active ? (loading
       ? <State title="正在读取榜单" mode="loading" />
       : failure
@@ -306,7 +299,7 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
       : <><RankInfo ranking={active} refresh={() => refresh.mutate()} refreshing={refresh.isPending}
         onVerified={recoverBoard} />
         {recoveryNotice}
-        <div ref={sectionRef}><Section name={`${sourceName} · ${label}${choice.view === 'first_page' && snapshot ? ' · 首页快照' : ''}`} items={active.items} /></div>
+        <div ref={sectionRef}><Section name={boardHeading(sourceName, label, choice.view === 'first_page' && Boolean(snapshot))} items={active.items} /></div>
       </>}
   </>;
 }

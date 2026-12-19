@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"sync"
 	"time"
 
 	"javsp-go/internal/contracts/pyjson"
@@ -68,7 +69,25 @@ type BrowserAdapter struct {
 	// Context builds the request context for backend RPCs (defaults to
 	// context.Background).
 	Context func() context.Context
+
+	// The browser owner keys its driver-reuse decision on the cookie values
+	// it was handed, so a verification round must send every job of its token
+	// the exact same payload. Python resolves the cookies once in
+	// _begin_ranking_verification and reuses that dict for each continuation
+	// page; Go resolves them per Start unless they are remembered here.
+	jobMu   sync.Mutex
+	jobCook map[string]cachedCookies
+	jobSeq  []string
 }
+
+// cachedCookies is the payload handed to the browser for one token's first job.
+type cachedCookies struct {
+	cookies map[string]any
+}
+
+// maxCachedCookieTokens bounds the per-token payload memory of long-lived
+// adapters; a verification scope is one token, so this only drops leftovers.
+const maxCachedCookieTokens = 64
 
 // NewBrowserAdapter builds the adapter. Backend may be nil: verification
 // sessions then fail loudly with the frozen Chinese message instead of
@@ -109,6 +128,12 @@ func (b *BrowserAdapter) RegisterScope(scope string, manualTimeout float64) (str
 // returns the effective timeout, then the Python browser owner is asked to
 // start the session. Empty cookies are filled from the shared CookieCloud
 // snapshot so the cf_clearance/__cf_bm pairing matches the challenge logic.
+//
+// The first job of a token resolves the payload and later jobs of the same
+// token (the verification continuation pages) reuse it, mirroring Python's
+// single _cookiecloud_cookies() call per verification round. Re-resolving
+// mid-round would change the browser owner's cookie key, discard the solved
+// browser and challenge the next page again.
 func (b *BrowserAdapter) Start(token, targetURL string, timeout float64, cookies map[string]any) (string, error) {
 	if b.Scopes == nil {
 		return "", errors.New("人工验证浏览器无法启动")
@@ -120,17 +145,97 @@ func (b *BrowserAdapter) Start(token, targetURL string, timeout float64, cookies
 	if b.Backend == nil {
 		return "", errors.New("人工验证浏览器无法启动")
 	}
-	payload := cookies
-	if len(payload) == 0 && b.Cookies != nil {
-		paired, _ := discovery.CookieCloudCookies(targetURL, b.Cookies, discovery.CFCookiePassthroughEnabled())
-		payload = cookieEntriesToMap(paired)
-	}
+	payload := b.sessionCookies(token, targetURL, cookies)
 	jobID, err := b.Backend.Start(b.ctx(), token, targetURL, effective, payload, "")
 	if err != nil {
 		return "", err
 	}
 	b.Scopes.Succeeded(token)
 	return jobID, nil
+}
+
+// sessionCookies returns the payload every job of this token shares.
+func (b *BrowserAdapter) sessionCookies(token, targetURL string, cookies map[string]any) map[string]any {
+	if len(cookies) > 0 {
+		b.rememberCookies(token, cookies)
+		return cookies
+	}
+	if b.Scopes != nil {
+		if _, err := b.Scopes.ValidateToken(token); err != nil {
+			b.forgetCookies(token)
+			return map[string]any{}
+		}
+	}
+	if cached, ok := b.cachedCookies(token); ok {
+		return cached
+	}
+	payload := map[string]any{}
+	if b.Cookies != nil {
+		paired, _ := discovery.CookieCloudCookies(targetURL, b.Cookies, discovery.CFCookiePassthroughEnabled())
+		payload = cookieEntriesToMap(paired)
+	}
+	b.rememberCookies(token, payload)
+	return payload
+}
+
+func (b *BrowserAdapter) cachedCookies(token string) (map[string]any, bool) {
+	b.jobMu.Lock()
+	defer b.jobMu.Unlock()
+	entry, ok := b.jobCook[token]
+	if !ok {
+		return nil, false
+	}
+	return entry.cookies, true
+}
+
+func (b *BrowserAdapter) rememberCookies(token string, payload map[string]any) {
+	b.jobMu.Lock()
+	defer b.jobMu.Unlock()
+	if b.jobCook == nil {
+		b.jobCook = map[string]cachedCookies{}
+	}
+	if _, seen := b.jobCook[token]; !seen {
+		b.jobSeq = append(b.jobSeq, token)
+	}
+	b.jobCook[token] = cachedCookies{cookies: payload}
+	for len(b.jobSeq) > maxCachedCookieTokens {
+		oldest := b.jobSeq[0]
+		b.jobSeq = b.jobSeq[1:]
+		delete(b.jobCook, oldest)
+	}
+}
+
+func (b *BrowserAdapter) forgetCookies(token string) {
+	b.jobMu.Lock()
+	defer b.jobMu.Unlock()
+	if _, ok := b.jobCook[token]; !ok {
+		return
+	}
+	delete(b.jobCook, token)
+	for i, item := range b.jobSeq {
+		if item == token {
+			b.jobSeq = append(b.jobSeq[:i], b.jobSeq[i+1:]...)
+			break
+		}
+	}
+}
+
+// forgetScopeCookies drops the payloads of tokens this scope invalidated.
+func (b *BrowserAdapter) forgetScopeCookies(scope string) {
+	if b.Scopes == nil {
+		return
+	}
+	b.jobMu.Lock()
+	tokens := make([]string, 0, len(b.jobCook))
+	for token := range b.jobCook {
+		tokens = append(tokens, token)
+	}
+	b.jobMu.Unlock()
+	for _, token := range tokens {
+		if current, err := b.Scopes.ValidateToken(token); err == nil && current == scope {
+			b.forgetCookies(token)
+		}
+	}
 }
 
 // Result mirrors manual_manager.result: the frozen token/expiry validation
@@ -196,6 +301,7 @@ func (b *BrowserAdapter) CloseScope(scope string) error {
 	if b.Scopes == nil {
 		return nil
 	}
+	b.forgetScopeCookies(scope)
 	return b.Scopes.CloseScope(scope)
 }
 

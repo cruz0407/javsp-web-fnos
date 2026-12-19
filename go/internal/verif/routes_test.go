@@ -3,6 +3,7 @@ package verif
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -385,6 +386,96 @@ func TestAdapterRegisterScopeStartBudgetAndCookies(t *testing.T) {
 	if _, hasCode := stale["error_code"]; hasCode {
 		t.Fatalf("stale result must not carry an error_code: %v", stale)
 	}
+}
+
+// The browser owner keys its driver-reuse decision on the cookie payload, so a
+// verification round must send every continuation job the same cookies the
+// first page used. Python resolves them once per round; Go re-resolved them per
+// Start, which discarded the solved browser between page 1 and page 2.
+func TestAdapterReusesFirstJobCookiesForContinuationPages(t *testing.T) {
+	backend := newFakeBrowser()
+	scopes := sidecar.NewScopeManager(18099, "http", backend)
+	provider := &rotatingCookies{value: "first-clearance"}
+	adapter := NewBrowserAdapter(scopes, backend, provider)
+	token, err := adapter.RegisterScope("discovery:round", 300)
+	if err != nil {
+		t.Fatalf("RegisterScope: %v", err)
+	}
+	pageOne := discovery.RankingPageURL("javlibrary_top", "monthly", 1)
+	pageTwo := discovery.RankingPageURL("javlibrary_top", "monthly", 2)
+	if _, err := adapter.Start(token, pageOne, 15, map[string]any{}); err != nil {
+		t.Fatalf("page 1 start: %v", err)
+	}
+	// A CookieCloud sync lands between the two pages.
+	provider.value = "second-clearance"
+	if _, err := adapter.Start(token, pageTwo, 15, map[string]any{}); err != nil {
+		t.Fatalf("page 2 start: %v", err)
+	}
+	first := cookieValueOf(t, backend.starts[0].cookies, "cf_clearance")
+	second := cookieValueOf(t, backend.starts[1].cookies, "cf_clearance")
+	if first != "first-clearance" || second != first {
+		t.Fatalf("continuation cookies = %q, %q; want both %q", first, second, "first-clearance")
+	}
+	// A new verification round (new token) resolves fresh cookies again.
+	next, err := adapter.RegisterScope("discovery:next", 300)
+	if err != nil {
+		t.Fatalf("RegisterScope next: %v", err)
+	}
+	if _, err := adapter.Start(next, pageOne, 15, map[string]any{}); err != nil {
+		t.Fatalf("next round start: %v", err)
+	}
+	if got := cookieValueOf(t, backend.starts[2].cookies, "cf_clearance"); got != "second-clearance" {
+		t.Fatalf("next round cookie = %q, want the fresh snapshot", got)
+	}
+	// Explicit caller cookies stay authoritative and are remembered for the token.
+	if _, err := adapter.Start(token, pageTwo, 15, map[string]any{
+		"session": map[string]any{"value": "explicit", "domain": "www.f101w.com", "path": "/"},
+	}); err != nil {
+		t.Fatalf("explicit start: %v", err)
+	}
+	if _, err := adapter.Start(token, pageTwo, 15, map[string]any{}); err != nil {
+		t.Fatalf("explicit continuation start: %v", err)
+	}
+	if got := cookieValueOf(t, backend.starts[4].cookies, "session"); got != "explicit" {
+		t.Fatalf("remembered explicit cookie = %q", got)
+	}
+	// Closing the scope forgets the payload.
+	if err := adapter.CloseScope("discovery:round"); err != nil {
+		t.Fatalf("CloseScope: %v", err)
+	}
+	if _, ok := adapter.cachedCookies(token); ok {
+		t.Fatalf("cookies for a closed scope are still cached")
+	}
+}
+
+func cookieValueOf(t *testing.T, cookies map[string]any, name string) string {
+	t.Helper()
+	entry, ok := cookies[name]
+	if !ok {
+		t.Fatalf("cookie %s missing: %v", name, cookies)
+	}
+	switch value := entry.(type) {
+	case *pyjson.OrderedMap:
+		raw, _ := value.Get("value")
+		return fmt.Sprint(raw)
+	case map[string]any:
+		return fmt.Sprint(value["value"])
+	}
+	return fmt.Sprint(entry)
+}
+
+// rotatingCookies returns a fresh cf_clearance value on every read, like a
+// CookieCloud snapshot that syncs while a verification round is running.
+type rotatingCookies struct{ value string }
+
+func (r *rotatingCookies) Enabled() bool { return true }
+
+func (r *rotatingCookies) SyncedCookies() (sidecar.Cookies, error) {
+	return sidecar.Cookies{
+		"www.f101w.com": {
+			"cf_clearance": {Value: r.value, Domain: ".f101w.com", Path: "/", Secure: true},
+		},
+	}, nil
 }
 
 func TestAdapterWithoutBrowserFailsLoudly(t *testing.T) {
