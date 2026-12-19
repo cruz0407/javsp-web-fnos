@@ -37,18 +37,17 @@ export JAVSP_XDESKTOP_CONTROL="${JAVSP_XDESKTOP_CONTROL:-/tmp/javsp-xdesktop.soc
 # runs Python subprocesses (scraper, health_probe, bridge) from vendor/JavSP.
 export PYTHONPATH="$app_dir${PYTHONPATH:+:$PYTHONPATH}"
 
-# Sidecar lifecycle (item 212). The Python browser bridge imports Selenium and
-# costs ~53 MiB RSS even when nobody runs manual verification, while the
-# container HEALTHCHECK (30s), the admin UI poller (15s idle) and the noVNC
-# authorization tick only ever read /health or /internal/browser/sessions.
-# The loopback gateway answers those reads itself and starts the real bridge on
-# the first /internal/browser/fetch, then stops it again once it has no session
-# and has been idle past JAVSP_BRIDGE_IDLE_SECONDS (default 300).
-# JAVSP_BRIDGE_LAZY=0 restores the original eager bridge + desktop layout
-# byte-for-byte (rollback switch). JAVSP_DESKTOP_LAZY=1 additionally moves the
-# desktop supervisor behind the same gateway; it stays opt-in until PSS is
-# measured on the target host.
-export JAVSP_BRIDGE_LAZY="${JAVSP_BRIDGE_LAZY:-1}"
+# Sidecar lifecycle (item 212, opt-in). The Python browser bridge imports
+# Selenium and costs ~53 MiB RSS even when nobody runs manual verification,
+# while the container HEALTHCHECK (30s), the admin UI poller (15s idle) and the
+# noVNC authorization tick only ever read /health or /internal/browser/sessions.
+# With JAVSP_BRIDGE_LAZY=1 the loopback gateway answers those reads itself,
+# starts the real bridge on the first /internal/browser/fetch, and stops it
+# again once it has no session and has been idle past
+# JAVSP_BRIDGE_IDLE_SECONDS (default 300).  It stays OFF by default until the
+# Linux PSS/AF_UNIX/image verification passes; JAVSP_DESKTOP_LAZY=1 moves the
+# desktop supervisor behind the same gateway as a separate candidate.
+export JAVSP_BRIDGE_LAZY="${JAVSP_BRIDGE_LAZY:-0}"
 export JAVSP_DESKTOP_LAZY="${JAVSP_DESKTOP_LAZY:-0}"
 export JAVSP_BROWSER_BRIDGE_SCRIPT="${JAVSP_BROWSER_BRIDGE_SCRIPT:-$app_dir/scripts/go_browser_bridge.py}"
 

@@ -162,6 +162,14 @@ def run() -> dict:
             raise RuntimeError('resident bridge did not become ready')
         time.sleep(0.5)
         result['resident_bridge_kib'] = _memory(resident.pid)
+        started = time.monotonic()
+        status, body = _http(
+            bridge_port, 'POST', '/internal/browser/fetch',
+            {'token': 'measure-token', 'url': 'ftp://invalid/', 'timeout': 5}, timeout=20)
+        result['resident_fetch_seconds'] = round(time.monotonic() - started, 3)
+        result['resident_fetch_status'] = status
+        result['resident_fetch_job'] = bool(
+            isinstance(body, dict) and body.get('job_id'))
         _stop(resident)
         resident = None
 
@@ -177,16 +185,42 @@ def run() -> dict:
         _, health = _http(port, 'GET', '/health')
         result['gateway_idle_health'] = health
 
-        # 3. First-call cost: invalid scheme makes the real bridge spawn (full
-        #    Selenium import) while its session thread fails before Chromium.
+        # 3. Cold first call: the invalid scheme makes the real bridge spawn
+        #    (full Selenium import) while its session thread fails before any
+        #    Chromium launch. The POST only acks a synthetic job id; the spawn
+        #    cost is visible on the result poll.
+        payload = {'token': 'measure-token', 'url': 'ftp://invalid/', 'timeout': 5}
         started = time.monotonic()
-        status, payload = _http(
-            port, 'POST', '/internal/browser/fetch',
-            {'token': 'measure-token', 'url': 'ftp://invalid/', 'timeout': 5}, timeout=40)
-        first_call = time.monotonic() - started
-        result['first_call_seconds'] = round(first_call, 3)
+        status, body = _http(port, 'POST', '/internal/browser/fetch', payload, timeout=20)
+        result['first_call_seconds'] = round(time.monotonic() - started, 3)
         result['first_call_status'] = status
-        result['first_call_job'] = bool(isinstance(payload, dict) and payload.get('job_id'))
+        job_id = body.get('job_id', '') if isinstance(body, dict) else ''
+        result['first_call_job'] = bool(job_id)
+        result['first_call_synthetic'] = job_id.startswith('pending-')
+        started = time.monotonic()
+        ready = _wait(lambda: _health_ok(port) and bool(
+            (_http(port, 'GET', '/health')[1] or {}).get('bridge_running')), 30)
+        result['cold_to_bridge_ready_seconds'] = round(time.monotonic() - started, 3)
+        result['cold_bridge_ready'] = bool(ready)
+        started = time.monotonic()
+        final_state = None
+        if job_id:
+            for _ in range(400):
+                rstatus, payload_body = _http(
+                    port, 'GET', f'/internal/browser/result/{job_id}?token=measure-token',
+                    timeout=3)
+                if rstatus == 200 and isinstance(payload_body, dict):
+                    final_state = payload_body.get('state')
+                    if final_state and final_state != 'pending':
+                        break
+                time.sleep(0.05)
+        result['cold_first_result_seconds'] = round(time.monotonic() - started, 3)
+        result['cold_final_state'] = final_state
+        started = time.monotonic()
+        status, warm = _http(port, 'POST', '/internal/browser/fetch', payload, timeout=20)
+        result['warm_fetch_seconds'] = round(time.monotonic() - started, 3)
+        result['warm_fetch_status'] = status
+        result['warm_fetch_job'] = isinstance(warm, dict) and bool(warm.get('job_id'))
         time.sleep(0.5)
         children = _child_pids(gateway.pid)
         result['bridge_child_kib'] = [_memory(pid) for pid in children]
@@ -258,8 +292,12 @@ def _format(result: dict) -> str:
         f"- resident bridge (idle): {mem(result.get('resident_bridge_kib'))}",
         (f"- lazy gateway only (idle): {mem(result.get('gateway_idle_kib'))}, "
          f"children={result.get('gateway_idle_children')}"),
-        (f"- first /internal/browser/fetch: {result.get('first_call_seconds')} s "
-         f"(status={result.get('first_call_status')}, job={result.get('first_call_job')})"),
+        (f"- resident bridge /fetch latency: {result.get('resident_fetch_seconds')} s"),
+        (f"- candidate cold /fetch POST ack: {result.get('first_call_seconds')} s "
+         f"(synthetic={result.get('first_call_synthetic')}); bridge ready after "
+         f"{result.get('cold_to_bridge_ready_seconds')} s; first non-pending result after "
+         f"{result.get('cold_first_result_seconds')} s (state={result.get('cold_final_state')})"),
+        (f"- candidate warm /fetch latency: {result.get('warm_fetch_seconds')} s"),
         f"- bridge child after first call: {result.get('bridge_child_count')} process(es): "
         + ', '.join(mem(item) for item in result.get('bridge_child_kib', [])),
         (f"- orphans after gateway SIGKILL: {result.get('orphans_after_kill')} "

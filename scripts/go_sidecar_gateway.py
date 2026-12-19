@@ -43,6 +43,7 @@ import contextlib
 import http.client
 import json
 import os
+import secrets
 import signal
 import socket
 import subprocess
@@ -51,7 +52,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 SERVICE = 'javsp-browser-bridge'
 DEFAULT_BRIDGE_HOST = '127.0.0.1'
@@ -1295,7 +1296,8 @@ class SidecarGateway:
 
     def __init__(self, *, bridge: BridgeManager, desktop: DesktopManager | None,
                  control: ControlGateway | None, host: str, port: int,
-                 desktop_lazy: bool, tick_seconds: float, headed: bool):
+                 desktop_lazy: bool, tick_seconds: float, headed: bool,
+                 pending_ttl: float = 900.0):
         self.bridge = bridge
         self.desktop = desktop
         self.control = control
@@ -1304,11 +1306,14 @@ class SidecarGateway:
         self.desktop_lazy = desktop_lazy
         self.tick_seconds = float(tick_seconds)
         self.headed = headed
+        self.pending_ttl = float(pending_ttl)
         self.stop_event = threading.Event()
         self.http_server = None
         self._http_thread = None
         self._control_thread = None
         self._monitor_thread = None
+        self._pending_lock = threading.Lock()
+        self._pending: dict[str, dict] = {}
 
     def _bridge_active(self) -> bool:
         return self.bridge.state in (STARTING, READY)
@@ -1369,10 +1374,15 @@ class SidecarGateway:
         if method == 'POST' and path == '/internal/browser/fetch':
             return self._fetch(raw_path, body)
         if method == 'GET' and path.startswith('/internal/browser/result/'):
+            entry_id = unquote(path[len('/internal/browser/result/'):])
+            entry = self._pending_lookup(entry_id)
+            if entry is not None:
+                return self._pending_result(entry, raw_path)
             return self._forward_passive(
                 'GET', raw_path,
                 lambda: self._json(404, {'detail': RESULT_MISSING}))
         if method == 'POST' and path == '/internal/browser/scopes/close':
+            self._pending_cancel_starting()
             return self._forward_passive(
                 'POST', raw_path, lambda: self._json(200, {'ok': True})) \
                 if self.bridge.ready_port() else self._json(200, {'ok': True})
@@ -1421,29 +1431,163 @@ class SidecarGateway:
         })
 
     def _fetch(self, raw_path: str, body: bytes):
-        deadline = time.monotonic() + self.bridge.start_timeout
-        if self.desktop_lazy and self.desktop is not None and self.headed:
-            if not self.desktop.ensure(deadline):
-                # Baseline behaviour when X is unavailable: still let the
-                # bridge attempt the session so the caller sees the browser
-                # error instead of a gateway-specific one.
-                _log('desktop supervisor unavailable; bridge session may fail')
-            elif self.desktop is not None:
-                self.desktop.touch()
-        for attempt in (0, 1):
-            if not self.bridge.begin_active(deadline):
-                return self._json(503, {
-                    'detail': self.bridge.start_error or BRIDGE_UNAVAILABLE})
+        """Start one manual-browser session without exceeding the worker budget.
+
+        Warm path: a ready bridge answers /fetch in milliseconds exactly like
+        the resident bridge.  Cold path: spawning the bridge imports
+        Selenium/UC and can take seconds, while the crawler's POST timeout is
+        only 5 s (vendor/JavSP/javsp/flaresolverr.py manual_solve).  A cold
+        fetch therefore returns a synthetic job id immediately; the spawn and
+        forward run in a worker thread and the frozen result-poll contract
+        reports pending -> bridge result (or state=error on start failure).
+        """
+        if self.bridge.ready_port() and self.bridge.begin_active(time.monotonic() + 1.0):
             try:
                 port = self.bridge.ready_port()
                 if port:
-                    return self._forward(port, 'POST', raw_path, body)
-            except (OSError, http.client.HTTPException):
-                if attempt == 1:
-                    break
+                    try:
+                        return self._forward(port, 'POST', raw_path, body)
+                    except (OSError, http.client.HTTPException):
+                        pass
             finally:
                 self.bridge.end_active(touch=True)
-        return self._json(503, {'detail': BRIDGE_UNAVAILABLE})
+        return self._pending_new(raw_path, body)
+
+    # -- cold-start pending fetch handoff ---------------------------------
+    def _prune_pending_locked(self, now: float) -> None:
+        ttl = self.pending_ttl
+        if ttl > 0:
+            for key in [key for key, entry in self._pending.items()
+                        if now - entry['created'] > ttl]:
+                self._pending.pop(key, None)
+        if len(self._pending) > 128:
+            ordered = sorted(self._pending.items(), key=lambda pair: pair[1]['created'])
+            for key, _entry in ordered[:len(self._pending) - 128]:
+                self._pending.pop(key, None)
+
+    def _pending_new(self, raw_path: str, body: bytes):
+        try:
+            decoded = json.loads(body.decode('utf-8')) if body else {}
+        except (UnicodeDecodeError, ValueError):
+            return self._json(400, {'detail': '请求内容格式无效'})
+        if not isinstance(decoded, dict):
+            return self._json(400, {'detail': '请求内容格式无效'})
+        job_id = 'pending-' + secrets.token_urlsafe(12)
+        entry = {
+            'id': job_id,
+            'path': raw_path,
+            'body': body,
+            'state': 'starting',
+            'real_job': '',
+            'error': '',
+            'error_code': '',
+            'cancelled': False,
+            'created': time.monotonic(),
+        }
+        with self._pending_lock:
+            self._prune_pending_locked(time.monotonic())
+            self._pending[job_id] = entry
+        threading.Thread(target=self._pending_worker, args=(entry,),
+                         name='pending-fetch', daemon=True).start()
+        return self._json(200, {'job_id': job_id})
+
+    def _pending_lookup(self, entry_id: str):
+        with self._pending_lock:
+            return self._pending.get(entry_id)
+
+    def _pending_fail(self, entry: dict, error: str, code: str) -> None:
+        with self._pending_lock:
+            if entry['state'] == 'ready':
+                return
+            entry['state'] = 'error'
+            entry['error'] = error or BRIDGE_UNAVAILABLE
+            entry['error_code'] = code
+            entry['body'] = b''
+
+    def _pending_cancel_starting(self, error: str = '人工验证任务令牌已失效',
+                                 code: str = 'scope_closed') -> None:
+        with self._pending_lock:
+            for entry in self._pending.values():
+                if entry['state'] == 'starting':
+                    entry['cancelled'] = True
+                    entry['state'] = 'error'
+                    entry['error'] = error
+                    entry['error_code'] = code
+                    entry['body'] = b''
+
+    def _pending_worker(self, entry: dict) -> None:
+        deadline = time.monotonic() + self.bridge.start_timeout
+        try:
+            with self._pending_lock:
+                if entry['cancelled']:
+                    return
+            if self.desktop_lazy and self.desktop is not None and self.headed:
+                if not self.desktop.ensure(deadline):
+                    # Baseline behaviour when X is unavailable: still let the
+                    # bridge attempt the session so the poller sees the browser
+                    # error instead of a gateway-specific one.
+                    _log('desktop supervisor unavailable; bridge session may fail')
+                else:
+                    self.desktop.touch()
+            if not self.bridge.begin_active(deadline):
+                self._pending_fail(entry, self.bridge.start_error or BRIDGE_UNAVAILABLE,
+                                   'browser_start')
+                return
+            try:
+                with self._pending_lock:
+                    if entry['cancelled']:
+                        return
+                port = self.bridge.ready_port()
+                if not port:
+                    self._pending_fail(entry, BRIDGE_UNAVAILABLE, 'browser_start')
+                    return
+                status, _ctype, data = self._forward(
+                    port, 'POST', entry['path'], entry['body'])
+                try:
+                    payload = json.loads(data.decode('utf-8', 'replace')) if data else None
+                except (UnicodeDecodeError, ValueError):
+                    payload = None
+                if status != 200:
+                    detail = ''
+                    if isinstance(payload, dict) and isinstance(payload.get('detail'), str):
+                        detail = payload['detail']
+                    self._pending_fail(entry, detail or BRIDGE_UNAVAILABLE, 'browser_start')
+                    return
+                job = payload.get('job_id') if isinstance(payload, dict) else ''
+                if not isinstance(job, str) or not job:
+                    self._pending_fail(entry, '人工验证服务未返回请求编号', 'browser_start')
+                    return
+                with self._pending_lock:
+                    entry['real_job'] = job
+                    entry['body'] = b''
+                    if entry['cancelled']:
+                        entry['state'] = 'error'
+                        entry['error'] = entry['error'] or '人工验证任务令牌已失效'
+                        entry['error_code'] = 'scope_closed'
+                        return
+                    entry['state'] = 'ready'
+            finally:
+                self.bridge.end_active(touch=True)
+        except Exception as exc:  # noqa: BLE001 - failure must reach the poller
+            _log(f'pending fetch worker 异常: {exc!r}')
+            self._pending_fail(entry, BRIDGE_UNAVAILABLE, 'browser_start')
+
+    def _pending_result(self, entry: dict, raw_path: str):
+        with self._pending_lock:
+            state = entry['state']
+            real_job = entry['real_job']
+            error = entry['error']
+            error_code = entry['error_code']
+        if state == 'starting':
+            return self._json(200, {'state': 'pending'})
+        if state == 'error':
+            return self._json(200, {'state': 'error', 'error': error,
+                                    'error_code': error_code})
+        query = urlsplit(raw_path).query
+        target = '/internal/browser/result/' + real_job + (('?' + query) if query else '')
+        return self._forward_passive(
+            'GET', target,
+            lambda: self._json(404, {'detail': RESULT_MISSING}))
 
     # -- lifecycle ---------------------------------------------------------
     def start(self) -> None:
@@ -1473,6 +1617,8 @@ class SidecarGateway:
                 self.bridge.tick(now)
                 if self.desktop is not None and self.desktop_lazy:
                     self.desktop.tick(now)
+                with self._pending_lock:
+                    self._prune_pending_locked(now)
             except Exception as exc:  # noqa: BLE001 - monitor must keep running
                 _log(f'monitor 异常: {exc!r}')
 
@@ -1557,6 +1703,7 @@ def _build_gateway() -> SidecarGateway:
         desktop_lazy=desktop_lazy,
         tick_seconds=_env_float('JAVSP_SIDECAR_TICK_SECONDS', 2.0),
         headed=(os.environ.get('JAVSP_GOOGLE_BROWSER_VNC') or '') == '1',
+        pending_ttl=_env_float('JAVSP_PENDING_TTL_SECONDS', 900.0),
     )
 
 
@@ -1603,6 +1750,8 @@ def _self_test() -> int:
             "            self._json(200, {'status': 'ok', 'service': 'javsp-browser-bridge', 'sessions': 0})\n"
             "        elif self.path == '/internal/browser/sessions':\n"
             "            self._json(200, {'sessions': []})\n"
+            "        elif self.path.startswith('/internal/browser/result/'):\n"
+            "            self._json(200, {'state': 'pending'})\n"
             "        else:\n"
             "            self._json(404, {'detail': 'not found'})\n"
             "    def do_POST(self):\n"
@@ -1662,8 +1811,29 @@ def _self_test() -> int:
             response = connection.getresponse()
             body = json.loads(response.read() or b'{}')
             connection.close()
-            if response.status != 200 or body.get('job_id') != 'self-test-job':
+            job_id = body.get('job_id') if isinstance(body, dict) else ''
+            if response.status != 200 or not isinstance(job_id, str) \
+                    or not job_id.startswith('pending-'):
                 print(f'self-test: unexpected fetch {response.status} {body!r}', file=sys.stderr)
+                return 1
+            # The cold fetch returned immediately; the result poll maps the
+            # pending job to the bridge once it is ready.
+            mapped = None
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                try:
+                    status, payload = _http_json(
+                        '127.0.0.1', port, 'GET',
+                        f'/internal/browser/result/{job_id}?token=t', 1.0)
+                except (OSError, http.client.HTTPException):
+                    time.sleep(0.1)
+                    continue
+                if status == 200 and isinstance(payload, dict) and payload.get('state') == 'pending':
+                    mapped = payload
+                    break
+                time.sleep(0.2)
+            if mapped is None:
+                print('self-test: pending job never mapped to the bridge', file=sys.stderr)
                 return 1
             # Wait for idle exit: no sessions + 1 s idle + 0.2 s tick.
             stopped = False

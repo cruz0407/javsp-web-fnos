@@ -19,6 +19,7 @@ imports: the fakes speak the frozen control protocol with the standard library.
 """
 import contextlib
 import http.client
+import importlib
 import json
 import os
 import shutil
@@ -31,6 +32,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 ENTRYPOINT = ROOT / 'docker-entrypoint-go.sh'
@@ -153,7 +155,12 @@ if server is not None:
 FAKE_BRIDGE = """
 import json, os, signal, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-state, port = sys.argv[1], int(sys.argv[2])
+_argv = sys.argv[1:]
+if '--port' in _argv:
+    port = int(_argv[_argv.index('--port') + 1])
+    state = os.environ.get('STATE') or os.environ.get('FAKE_STATE')
+else:
+    state, port = _argv[0], int(_argv[1])
 with open(os.path.join(state, 'fake_bridge_spawns.log'), 'a') as handle:
     handle.write(str(os.getpid()) + '\\n')
 class Handler(BaseHTTPRequestHandler):
@@ -170,6 +177,8 @@ class Handler(BaseHTTPRequestHandler):
                              'sessions': 0})
         elif self.path == '/internal/browser/sessions':
             self._json(200, {'sessions': []})
+        elif self.path.startswith('/internal/browser/result/'):
+            self._json(200, {'state': 'pending'})
         else:
             self._json(404, {'detail': 'not found'})
     def do_POST(self):
@@ -177,6 +186,8 @@ class Handler(BaseHTTPRequestHandler):
         if length:
             self.rfile.read(length)
         if self.path == '/internal/browser/fetch':
+            with open(os.path.join(state, 'fake_bridge_fetches.log'), 'a') as handle:
+                handle.write('fetch\\n')
             self._json(200, {'job_id': 'lazy-job'})
         elif self.path == '/internal/browser/scopes/close':
             self._json(200, {'ok': True})
@@ -197,6 +208,16 @@ def _free_port() -> int:
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', 0))
         return probe.getsockname()[1]
+
+
+def _wait_until(predicate, timeout: float, interval: float = 0.05):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        value = predicate()
+        if value:
+            return value
+        time.sleep(interval)
+    return predicate()
 
 
 def _pid_alive(pid: int) -> bool:
@@ -409,6 +430,51 @@ class GoDesktopEntrypointTests(unittest.TestCase):
                         os.kill(pid, SIGKILL)
             except (ValueError, OSError):
                 pass
+        # Stop the entrypoint's gateway respawn loop: hold the gateway lock so
+        # its --owner-check sees another owner and exits instead of respawning.
+        lock_path = self.tmp / 'gateway.lock'
+        lock_handle = None
+        if lock_path.exists():
+            fcntl: Any = None
+            try:
+                fcntl = importlib.import_module('fcntl')
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline:
+                    if gateway_pid.exists():
+                        try:
+                            pid = int(gateway_pid.read_text().strip())
+                            if _pid_alive(pid):
+                                os.kill(pid, signal.SIGTERM)
+                                time.sleep(0.2)
+                        except (ValueError, OSError):
+                            pass
+                    handle = open(lock_path, 'a')  # noqa: SIM115 - held flock handle
+                    try:
+                        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except OSError:
+                        handle.close()
+                        time.sleep(0.2)
+                        continue
+                    lock_handle = handle
+                    break
+                if lock_handle is not None:
+                    time.sleep(2.5)
+                    if gateway_pid.exists():
+                        try:
+                            pid = int(gateway_pid.read_text().strip())
+                            if _pid_alive(pid):
+                                os.kill(pid, SIGKILL)
+                        except (ValueError, OSError):
+                            pass
+            except ImportError:
+                pass
+            finally:
+                if lock_handle is not None:
+                    if fcntl is not None:
+                        with contextlib.suppress(OSError):
+                            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
+                    with contextlib.suppress(OSError):
+                        lock_handle.close()
         if self._owned_control is not None:
             self._owned_control.close()
             self._owned_control = None
@@ -532,7 +598,17 @@ class GoDesktopEntrypointTests(unittest.TestCase):
             'POST', '/internal/browser/fetch',
             {'token': 't', 'url': 'http://127.0.0.1/', 'timeout': 30}, timeout=10)
         self.assertEqual(status, 200)
-        self.assertEqual(payload.get('job_id'), 'lazy-job')
+        # A cold fetch returns a synthetic job id immediately (the crawler POST
+        # budget is 5 s); the bridge receives the forwarded fetch once ready.
+        self.assertRegex(payload.get('job_id', ''), r'^[\w-]+$')
+        fetches = self.state / 'fake_bridge_fetches.log'
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not (
+                fetches.exists() and fetches.read_text().strip()):
+            time.sleep(0.1)
+        self.assertTrue(fetches.exists() and fetches.read_text().strip(),
+                        'gateway never forwarded the fetch to the bridge')
+        self.assertTrue(_wait_until(lambda: spawns.exists() and spawns.read_text().strip(), 5))
         self.assertTrue(_pid_alive(int(spawns.read_text().strip())))
         # No session and the 1 s idle window passed -> the bridge stops again.
         stopped = False
