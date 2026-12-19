@@ -1,0 +1,111 @@
+211 修复证据（只读隔离验证，无凭据/无 HAR 原文/无媒体标题）
+
+基线提交：origin/main 6d84604d（分支 cruz0407/halfgo-211 起点）
+审计提交：f8b9567d（D1/D2/D3 红测 + D4 特征化）
+实施提交：本分支后续提交（四个修复 + 测试/报告）
+
+1) D4 要求"无重叠"的测试基线失败（修复前）
+命令：
+  python -m pytest -q tests/test_211_halfgo_stability.py -k d4 --tb=short
+输出摘要（基线 6d84604d，预期失败）：
+  FAILED StabilityAuditTests::test_red_d4_manual_and_scheduled_do_not_overlap
+  E AssertionError: 'scheduled' != 'manual'
+  E : {'go_mode': 'scheduled',
+       'go_batches': [('manual', 'running'), ('scheduled', 'running')],
+       'py_mode': 'manual', 'py_batches': [('manual', 'running')]}
+  (1 failed, 8 deselected)
+
+2) 两项原有红测基线失败（修复前，commit f8b9567d）
+命令：
+  python -m pytest -q tests/test_211_halfgo_stability.py -k red_ --tb=short
+输出摘要：2 failed, 7 deselected in 54.09s
+- 任务恢复 (D1) Go 侧断言失败清单：
+  * gap task not recovered: status=running recovery_count=None
+  * missing recovery_count=1: None / missing recovered_at
+  * image_retry_running flag not cleared on restart
+  * google_cover_search_running flag not cleared on restart
+  * stuck running row cannot be deleted/cleared:
+    delete=400 "任务不存在或仍在运行，请先停止任务";
+    clear-batch deleted=0 skipped "任务执行中或排队中，不能清除"
+- 飞牛恢复/历史 (D2/D3) Go 侧断言失败清单：
+  * status.resume_pending is false after an interrupted batch
+  * interrupted batch not recovered/resumed: [["manual","running",0]]
+  * no resumed batch after restart
+  * item row not corrected after resume: type=Video
+  * entries not succeeded: []
+  * history is empty after crash/restart/resume
+  * status.last_run missing resume record: None
+
+3) 修复后隔离套件全量（真实入口：Go 二进制等价 docker-entrypoint-go.sh；
+   Python python -m javsp_web.server；强杀/受控 SQLite 排他锁/旧库/二次重启）
+命令：
+  python -m pytest -q tests/test_211_halfgo_stability.py
+结果：10 passed in 248.13s (0:04:08)
+覆盖：
+  - clear_batch_skipped_array_matches_py_final
+  - cancel_and_delete_queued_task_matches_py_final
+  - empty_mount_keeps_library_go_enhancement_not_rolled_back
+  - red_restart_recovers_interrupted_tasks_go（真实强杀 + 重启#1/#2 + 标志/子任务）
+  - red_fnos_bridge_recovers_interrupted_batch_and_keeps_history
+    （受控锁强杀 + 重启恢复/续跑/历史 + 第三次重启 last_run 持久化恢复）
+  - red_d4_manual_and_scheduled_do_not_overlap（受控锁 + 分钟边界 cron；要求无重叠）
+  - fn_incr_discover_matches_py_final
+  - old_db_compatibility_recovery（旧 tasks.db 3 列 / 旧 fnos state 无 artwork 列）
+  - route_surfaces_and_browser_bridge_characterization
+  - har_redacted_stats_when_requested
+
+4) 修复后关键观测（来自上述用例）
+- 任务强杀重启：
+  Go 与 py-final 均 succeeded；recovery_count=1；recovered_at；task_logs 含
+  "服务重启…"；任务总数保持 7（无重复子任务）；image_retry_running 与
+  google_cover_search_running 清为 false；cancelled/succeeded 保护行不变；
+  API GET /api/tasks/{id} status=succeeded；第二次重启后 recovery_count 仍为 1。
+- 飞牛强杀重启：
+  重启后两侧 resume_pending=true、旧批次 [('manual','interrupted',0)]；
+  5s 后自动续跑 mode=resume, resumed=1, status=completed；item
+  type=Movie/status=Released/fetch_status=1；entries=['succeeded']；
+  batches 恰 2 条（interrupted + resume completed）；history 恰 1 条且字段顺序与
+  py-final 一致（... results, error, thumb_audit, ..., thumb_*, id, results_total）；
+  第三次重启 last_run 从 history 恢复（mode=resume）且不重跑、batches 仍 2。
+- D4 受控重叠：
+  阻塞期间 Go 与 py-final 均只有 ('manual','running')、current_mode=manual；
+  释放后两侧 manual completed 后 scheduled completed，scheduled.started_at >=
+  manual.finished_at（无重叠）；Go scheduled 批次未丢（schedule_mode=full 夹具）。
+- 旧库兼容：
+  旧 tasks.db（仅 id/created_at/payload）启动后自动补 summary/status/group_key；
+  old-running recovery_count 2→3，old-queued 0→1，日志含服务重启；
+  old-cancelled/succeeded 不变；old-image 标志清除。
+  旧 fnos state（entries 无 artwork 列、batches 有 running）自动补 artwork 列；
+  old-batch → interrupted；resume 仅执行一次（history=1）；entry key 唯一无重复。
+
+5) Go 相关测试/vet/build/gofmt
+命令与结果：
+- go vet ./...                                   → exit 0
+- go build ./...                                 → exit 0
+- GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./... → exit 0
+- gofmt -l <changed go files>                    → 空
+- go test ./internal/fnos ./internal/tasks ./internal/wire ./internal/taskscan -count=1：
+  ok javsp-go/internal/fnos     137.227s
+  ok javsp-go/internal/tasks     58.332s
+  ok javsp-go/internal/wire      95.937s
+  ok javsp-go/internal/taskscan  99.798s
+- 新增 Go 单测：
+  TestFnosSchedulerResumePriorityAndRetry  PASS（tasks）
+  TestHistoryAppendLoadLimitsAndShape       PASS（fnos）
+  TestHistoryLoadMissingAndCorrupt          PASS（fnos）
+- 全量 go test ./... -count=1（Windows 本机）：
+  21 包 ok + 4 无测试包；2 个失败均为既有/环境问题，不在本次改动包：
+  * internal/artwork::TestAcquirePreviewFilmReleasedOnFailure：TempDir 清理失败
+    （测试体 PASS；基线即存在的 D6 Windows 清理竞态，未在本次修复范围）
+  * internal/tasks::TestScanPlanParallelSpeedup：并发负载下 1.11s vs 1.35s
+    未达 2x；单独复跑 serial=925ms parallel=253ms speedup=3.7x PASS。
+  受影响包重跑全部 ok（见上）。
+
+6) shadow_compare 回归（修复后）
+命令：PATH=<go toolchain>/bin:$PATH python scripts/shadow_compare.py --work-dir <tmp>
+结果：{"pass": 52, "fail": 0, "skip": 2, "gating_fail": 0, "gating_skip": 2}
+（2 skip 仍为 Windows st_dev/st_ino revision 差异；fnos status 对照 PASS）
+
+7) 说明
+- 未改 Python 产品代码；未改 NAS/线上；未合并主线；未部署。
+- 本证据只含聚合/断言结果；控制台 GBK 乱码不作为原始输出粘贴。

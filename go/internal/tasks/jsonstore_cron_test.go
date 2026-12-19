@@ -534,3 +534,73 @@ func TestFnosSchedulerTickDeadlines(t *testing.T) {
 		t.Fatalf("nextRun should clear when disabled: %v", *scheduler.nextRun)
 	}
 }
+
+func TestFnosSchedulerResumePriorityAndRetry(t *testing.T) {
+	store := NewDataStore(t.TempDir())
+	loc := time.FixedZone("CST", 8*3600)
+	now := time.Date(2026, 1, 1, 2, 0, 55, 0, loc)
+	if err := store.WriteJSON(FileFnosBridge, map[string]any{
+		"enabled": true, "auto_sync_after_scrape": false, "cron": "* * * * *",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	calls := []string{}
+	resumeOK := false
+	scheduler := NewFnosScheduler(store, func(ctx context.Context, mode string, paths []string) (bool, error) {
+		calls = append(calls, mode)
+		return true, nil
+	})
+	scheduler.RunResume = func(ctx context.Context, scope string) (bool, error) {
+		calls = append(calls, "resume:"+scope)
+		return resumeOK, nil
+	}
+	scheduler.Now = func() time.Time { return now }
+	scheduler.Loc = loc
+	due := float64(now.Add(5*time.Second).UnixNano()) / 1e9
+	scheduler.ScheduleResume("full", due)
+	if state := scheduler.Status(); state.ResumeDue == nil {
+		t.Fatal("ResumeDue should be pending before it is started")
+	}
+	// First tick before the deadline initialises cron next_run=02:01 and reports
+	// the resume deadline as the nearest heartbeat (5s).
+	if wait := scheduler.Tick(context.Background()); wait != 5*time.Second {
+		t.Fatalf("wait=%v want 5s", wait)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("not due yet but called: %v", calls)
+	}
+	// Tick at the deadline: resume is due and cron is also due; resume must run
+	// first, and a not-started resume keeps resume_pending (no cron fallback).
+	now = time.Date(2026, 1, 1, 2, 1, 0, 0, loc)
+	if wait := scheduler.Tick(context.Background()); wait < time.Second || wait > 30*time.Second {
+		t.Fatalf("wait=%v out of range", wait)
+	}
+	if len(calls) != 1 || calls[0] != "resume:full" {
+		t.Fatalf("resume not-started calls=%v want resume first", calls)
+	}
+	if state := scheduler.Status(); state.ResumeDue == nil {
+		t.Fatal("ResumeDue must stay pending while run is busy")
+	}
+	// A later tick while still busy: resume is retried, cron still not run.
+	scheduler.Tick(context.Background())
+	if len(calls) != 2 || calls[1] != "resume:full" {
+		t.Fatalf("resume retry calls=%v", calls)
+	}
+	// Once accepted, resume_pending clears; the due cron run is still pending and
+	// executes on the next tick instead of being swallowed.
+	resumeOK = true
+	scheduler.Tick(context.Background())
+	if len(calls) != 3 || calls[2] != "resume:full" {
+		t.Fatalf("resume accept calls=%v", calls)
+	}
+	if state := scheduler.Status(); state.ResumeDue != nil {
+		t.Fatalf("ResumeDue should clear after start: %v", *state.ResumeDue)
+	}
+	scheduler.Tick(context.Background())
+	if len(calls) != 4 || calls[3] != "scheduled" {
+		t.Fatalf("cron after resume calls=%v want scheduled", calls)
+	}
+	if state := scheduler.Status(); state.ResumeDue != nil {
+		t.Fatal("ResumeDue must stay cleared")
+	}
+}

@@ -401,14 +401,20 @@ func LoadFnosSettings(store *DataStore) FnosSettings {
 
 // FnosScheduler mirrors BridgeManager._tick deadline computation.
 type FnosScheduler struct {
-	Store   *DataStore
-	RunNow  func(ctx context.Context, mode string, paths []string) (bool, error)
-	Now     func() time.Time
-	Loc     *time.Location
-	mu      sync.Mutex
-	nextRun *float64
-	autoDue *float64
-	paths   []string
+	Store  *DataStore
+	RunNow func(ctx context.Context, mode string, paths []string) (bool, error)
+	// RunResume is the optional wakeup for an interrupted batch recovered at
+	// process start (mirrors BridgeManager._tick's resume_due branch). When nil
+	// Tick falls back to RunNow(ctx, "resume", nil).
+	RunResume   func(ctx context.Context, scope string) (bool, error)
+	Now         func() time.Time
+	Loc         *time.Location
+	mu          sync.Mutex
+	nextRun     *float64
+	autoDue     *float64
+	paths       []string
+	resumeDue   *float64
+	resumeScope string
 }
 
 // NewFnosScheduler builds the fnos bridge scheduler.
@@ -419,8 +425,9 @@ func NewFnosScheduler(store *DataStore, runNow func(ctx context.Context, mode st
 // FnosScheduleState is the live deadline snapshot for /api/fnos-bridge/status
 // (BridgeManager.status fields next_run_ts / auto_sync_due_ts).
 type FnosScheduleState struct {
-	NextRun *float64
-	AutoDue *float64
+	NextRun   *float64
+	AutoDue   *float64
+	ResumeDue *float64
 }
 
 // Status returns a consistent snapshot of the scheduler deadlines.
@@ -436,7 +443,25 @@ func (f *FnosScheduler) Status() FnosScheduleState {
 		value := *f.autoDue
 		state.AutoDue = &value
 	}
+	if f.resumeDue != nil {
+		value := *f.resumeDue
+		state.ResumeDue = &value
+	}
 	return state
+}
+
+// ScheduleResume mirrors BridgeManager._resume_due/_resume_scope: an
+// interrupted batch recovered at process start is resumed after delay seconds
+// (Python uses time.time()+5). A second call overwrites the pending resume.
+func (f *FnosScheduler) ScheduleResume(scope string, due float64) {
+	if scope == "" {
+		scope = "incremental"
+	}
+	f.mu.Lock()
+	f.resumeScope = scope
+	value := due
+	f.resumeDue = &value
+	f.mu.Unlock()
 }
 
 // QueueAutoSync schedules a merged auto-sync 30 seconds after a scrape batch.
@@ -466,10 +491,27 @@ func (f *FnosScheduler) Tick(ctx context.Context) time.Duration {
 	}
 	cronDue := f.nextRun != nil && *f.nextRun <= now
 	autoDue := f.autoDue != nil && *f.autoDue <= now
+	// Python manager._tick checks resume_due first and does not gate it on
+	// settings.enabled; an interrupted batch recovered at startup must still
+	// resume (manual/auto run_now has no enabled check either).
+	resumeDue := f.resumeDue != nil && *f.resumeDue <= now
+	resumeScope := f.resumeScope
 	paths := append([]string(nil), f.paths...)
 	f.mu.Unlock()
 	started := false
-	if f.RunNow != nil {
+	if resumeDue {
+		if f.RunResume != nil {
+			started, _ = f.RunResume(ctx, resumeScope)
+		} else if f.RunNow != nil {
+			started, _ = f.RunNow(ctx, "resume", nil)
+		}
+		if started {
+			f.mu.Lock()
+			f.resumeDue = nil
+			f.resumeScope = ""
+			f.mu.Unlock()
+		}
+	} else if f.RunNow != nil {
 		if cronDue {
 			started, _ = f.RunNow(ctx, "scheduled", nil)
 			if started {
@@ -490,12 +532,15 @@ func (f *FnosScheduler) Tick(ctx context.Context) time.Duration {
 		}
 	}
 	f.mu.Lock()
-	deadlines := make([]float64, 0, 2)
+	deadlines := make([]float64, 0, 3)
 	if f.nextRun != nil {
 		deadlines = append(deadlines, *f.nextRun)
 	}
 	if f.autoDue != nil {
 		deadlines = append(deadlines, *f.autoDue)
+	}
+	if f.resumeDue != nil {
+		deadlines = append(deadlines, *f.resumeDue)
 	}
 	f.mu.Unlock()
 	wait := 30.0
