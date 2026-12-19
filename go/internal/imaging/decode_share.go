@@ -98,15 +98,32 @@ func SharedDecode(key string, content []byte) (image.Image, error) {
 	decodeShare.flights[key] = flight
 	decodeShare.mu.Unlock()
 
+	// The owner always publishes its outcome and wakes waiters, even if the
+	// decode panics: a waiter blocked on ready would otherwise never return
+	// (a cancelled/aborted request must not leave the next one hanging).
+	finished := false
+	finish := func(img image.Image, err error) {
+		if finished {
+			return
+		}
+		finished = true
+		decodeShare.mu.Lock()
+		flight.img, flight.err, flight.at, flight.finished = img, err, time.Now(), true
+		decodeShareEvictLocked(key)
+		decodeShare.mu.Unlock()
+		close(flight.ready)
+		time.AfterFunc(decodeShareTTL, func() { dropSharedDecode(key, flight) })
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			finish(nil, fmt.Errorf("decode panic: %v", recovered))
+			panic(recovered)
+		}
+	}()
+
 	sharedDecodeDecodes.Add(1)
 	img, err := DecodeBytes(content)
-
-	decodeShare.mu.Lock()
-	flight.img, flight.err, flight.at, flight.finished = img, err, time.Now(), true
-	decodeShareEvictLocked(key)
-	decodeShare.mu.Unlock()
-	close(flight.ready)
-	time.AfterFunc(decodeShareTTL, func() { dropSharedDecode(key, flight) })
+	finish(img, err)
 	return img, err
 }
 

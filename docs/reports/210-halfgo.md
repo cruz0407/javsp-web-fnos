@@ -337,3 +337,93 @@ HAR 统计口径（只读、脱敏；不落盘原始 URL/响应体/标题）：�
   `wire/detail.go` 的 tail 分类调用（回到 `FanartPaths(true)+ClassifyStills`）。
 
 若集成复测发现热路径 p95 回退 >10% 或图片字节/ETag/顺序/占位过滤任一回归，按上表逐组回退；组 A 与组 B 无服务端副作用，优先保留。
+---
+
+## 9. 第二轮复测（类型检查/构建 + 真实浏览器 6 连接 + 限核 + 共享解码核对）
+
+**提交**：`cruz0407/halfgo-210` = `35163be5`（第一轮）+ 本轮增量（测量脚本、浏览器验收脚本、共享解码纠正性/内存测试、本报告）。
+
+### 9.1 前端 typecheck / build（此前因缺依赖未验 → 已补齐）
+
+从同仓库另一工作区 `C:/Users/CRUZ/javsp-web-fnos/frontend/node_modules`（`package.json` / `package-lock.json` 与本分支逐字节相同）
+复制到 `frontend/node_modules`（146 MB，`.gitignore` 已忽略，不进提交），然后：
+
+| 命令 | 结果 |
+| --- | --- |
+| `npx tsc --noEmit` | **exit 0**（无输出） |
+| `npm run build`（vite → `javsp_web/web/assets/next/`，该目录亦被 `.gitignore` 忽略） | **✓ built in 2.97 s**，`app.js` 366.31 kB / `app.css` 100.5 kB |
+| `node --experimental-strip-types --test tests/*.test.ts` | 203 pass / 0 fail |
+
+（上一轮报告里“JSX 类型报错”整批消失，确认只是缺 `node_modules`。）
+
+### 9.2 真实浏览器 6 连接实测（Playwright/Chromium，限核 4 核）
+
+新增 `scripts/cold_detail_browser.cjs`（Chromium 驱动 + Resource Timing 采集）与
+`scripts/bench_cold_detail_browser.py`（复刻 HAR 形态夹具、起冷 Go 进程、限核、调 Node）。
+`scripts/bench_cold_detail.py` 增加 `--cores N`：用 `SetProcessAffinityMask` 把被测服务端钉在本机最后 N 个逻辑 CPU
+（本次 `cores=4`，`mask=3840` = 逻辑核 8–11），使复测在共享主机上可比。
+
+场景与 HAR 一致：影片库网格（列表 summary）→ 点卡片进详情（冷）→ 整页刷新（304 复验）→ SPA 返回再点（热二击）。
+每个请求拆成 **排队 = `requestStart - fetchStart`**（Chrome 的 blocked）、**服务端首字节 = `responseStart - requestStart`**、
+**内容下载 = `responseEnd - responseStart`**，并记录状态码与字节数。3 部影片、12 张 1280×720 剧照、`diverge=2`（复刻版本翻转）：
+
+| 场景 | 详情 TTFB (ms) | 详情排队 stalled (ms) | 切片 n | 切片 TTFB p50 / p95 (ms) | API 请求数 | 状态 | API 字节 |
+| --- | --- | --- | ---: | --- | ---: | --- | ---: |
+| 冷（首次打开） | 205 / 237 / 182（p50 205，p95 237） | 2.0 / 1.1 / 0.3（**p95 2.0**） | 12 | 42 / 47 / 32（p95 163 / 147 / 120） | 18 | 200×17, 404×1 | 394 / 362 / 346 KB |
+| 刷新（304 复验） | 5.1 / 5.1 / 13.0 | 0.5 / 1.2 / 0.7 | 12 | 2.2 / 2.9 / 3.2（p95 4.9 / 9.5 / 12.7） | 20 | 图片 0 字节（304/内存缓存） | **1.46 KB** |
+| 热二击（SPA 返回重进） | 0 | 0 | 0 | — | 1（preview/status 404） | — | 0.2 KB |
+
+结论（浏览器口径，限核 4 核，Go 为交付版）：
+- **排队已不再是瓶颈**：HAR 中 detail 被切成 `blocked 760–1182 ms` 的中止，现在 detail `stalled ≤ 2.0 ms`；
+  切片最多 2 个并发在途（`stillSliceConcurrency=2`），页面 API 请求 18 个（6 + 12 切片），无连接池排队。
+- **首字节由服务端剧照签名 pass 决定**：205–237 ms（12×1280×720、4 核）——与 §3.2 的 CPU 拆分一致（签名 pass ≈ 78%）。
+- **热二击为 0 网络**（内存缓存），**刷新重置为 1.46 KB / 20 请求**（图片全部 0 字节，304）。
+- 附注：仪器里的 `peak_concurrency` / `first_screen_ms` 两个派生字段本轮渲染为 0（汇总器 bug，未影响上面的四个原始口径），
+  以 `stalled` 与 `api_requests` 为准。
+- 浏览器实测只在本机 fixture + 4 核限制下做过；**NAS 4 核实测与 8092 部署仍未做**（任务约束）。
+
+### 9.3 共享解码（2s TTL）正确性 / 内存 / 派生图干扰核对
+
+代码改动：`imaging.SharedDecode` 现在即使 owner 解码 panic 也会先 `finish(nil, err)` + `close(ready)` 再重新 panic，
+**等待者不会因为一个被取消/异常的上游请求永久挂住**。
+
+新增 `go/internal/imaging/decode_share_test.go`（4 例，全过）：
+
+| 用例 | 证明 |
+| --- | --- |
+| `TestSharedDecodeCoalescesConcurrentCallers` | 6 个并发调用同 key → **1 次真实解码**、≥5 次 join |
+| `TestSharedDecodeKeyTracksSourceChanges` | **原图已修改/被替换**：同路径 touch（mtime 变）→ key 变、不复用；写入不同尺寸内容 → 新 key 解码出 320 宽（旧解码不串用）；同路径**不同版本串**（仅 `v` 不同、文件未变）→ 同 key 复用同一 image 对象 |
+| `TestSharedDecodeDropsAfterTTL` | TTL 到期后条目被定时器删除；再次请求重新解码（不常驻、不复用过期结果） |
+| `TestSharedDecodeBoundedHeapAfterTTL` | 1080p 共享解码在 TTL 到期 + GC 后堆回落（本次日志：共享中 +1.04 MB，到期后 −2.1 MB 相对基线）；断言以条目计数为准（确定性），堆仅记录（共享主机噪声） |
+
+**对 209 的影响评估（定量）**：
+- 条目上限 4 条、每条 1080p 4:2:0 解码帧 ≈ 3.1 MB（4:4:4 最多 6.2 MB）→ **峰值 +12～25 MB，持续 ≤ 2 s**，
+  由 `time.AfterFunc` 到期删除，不常驻、不进启动常驻集；空闲后 `HeapAlloc` 回落（用例日志）。
+- 与派生图释放无交叉：`SharedDecode` 只读共享解码帧；`WriteDerivative` 仍用 `os.ReadFile` + 原子写 + `.revision` 标记，
+  `pruneCacheThrottled` 只节流 prune 时机（预算在下一次 prune 强制生效），不改变派生图字节/命名/ETag（本分支 `detail_gate` 字节/ETag 门全过）。
+- **建议给协调者**：若 209 的稳态/峰值预算吃紧，把 `decodeShareMaxEntries` 降到 2（≈6 MB 峰值）或 `decodeShareTTL` 降到 1 s，
+  两者都是单行常量（`imaging/decode_share.go`），不影响正确性（只是少复用）。
+
+### 9.4 限核（`--cores`）与「剩余瓶颈」分组数据
+
+复测统一口径：`GOMAXPROCS=4` + 服务端钉在逻辑核 8–11（`mask=3840`）；主机本身长期 100% 负载（其它组/桌面），
+所以**不引用无约束墙钟做 A/B**，改用「服务端 CPU 时间/页 + 解码次数 + 浏览器分区时长」。
+本轮未再跑新的 A/B 组合（协调者要求停止扩展），沿用第一轮的限核可比数据：
+
+| 分组（服务端 CPU/冷详情页，取最小，GOMAXPROCS=4） | ms |
+| --- | ---: |
+| 基线 `6d84604d` | 1750.0 |
+| 交付版（组 A + 组 C：pillow 展开、单次扫描、prune 节流、共享解码） | **1484–1578** |
+
+剩余瓶颈（由 §9.2 浏览器分区 + §3.2 分段支撑）：**服务端「整库剧照签名 pass」= 冷详情页 CPU 的 ~78%**
+（12–17 张 1080p：`decode ≈ 45 ms/张`（纯 Go `image/jpeg`，镜像构建无 cgo libjpeg）+ `32×32 LANCZOS ≈ 26 ms/张`）；
+浏览器侧排队 < 2 ms，热二击与 304 已为 0 字节 / 1.5 KB 级别，不再有可压空间。
+
+### 9.5 本轮未做/未验（按要求收敛，不冒充）
+
+1. **惰性持久结论缓存未实现**（协调者本轮指示停止扩展；§6 已写明它是唯一能按时到 −30% 的方案，需另行授权）。
+2. 冷首屏 p95 −30% 目标**仍未证实**（交付口径：服务端 CPU/页 −15.2%；浏览器冷详情 TTFB 205 ms @12 张 720p / 4 核）。
+3. NAS 8092 复测、真实 4 核 NAS 上 6 连接/304/二次打开：**未做**（任务约束）。
+4. `-race`：**未跑**（本机无 gcc；新增并发点为 `decodeShare`（mutex+channel+AfterFunc）与 `pruneCacheThrottled`（sync.Map））。
+5. 浏览器验收脚本依赖 `frontend/node_modules`（本机从同仓工作区复制，未入库）与 Playwright 浏览器（本机已有 chromium-1255）；
+  CI 若要跑需 `npm ci` + `playwright install chromium`。
