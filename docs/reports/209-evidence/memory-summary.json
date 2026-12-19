@@ -46,7 +46,18 @@
    "preview_video_sha256": "5b4fd63ccd912d092fb0218ffdc10582e762ca1e22e9b1391142ac906249aae4",
    "seed_seconds": 19.02
   },
-  "capabilities": "cgroup=no PSS=no (Windows: Working Set + Private Bytes + Peak Working Set only)"
+  "capabilities": "cgroup=no PSS=no (Windows: Working Set + Private Bytes + Peak Working Set only)",
+  "sampling": {
+   "interval_s": 0.5,
+   "steady": "last explicit idle checkpoint (idle_900s when present, else last idle point)",
+   "peak_sampled": "max over samples in load window [before_load, after_load]; 0.5s grid; includes descendants",
+   "main_peak": "per-process lifetime high-water mark (Windows peak_wset / Linux VmHWM), includes startup",
+   "drop_from_peak": "peak_sampled - steady (same metric)",
+   "idle_growth_per_min": "(last idle - first idle) / minutes; negative = still dropping",
+   "idle_checkpoint": "per stack: load_end + configured seconds; actual elapsed in idle_elapsed_s",
+   "tree": "server root pid + recursive descendants; excludes PGID-only kin, reparented orphans and desktop/browser/bridge stack",
+   "idle_elapsed_verified": "mixed rounds: 60.0-60.1 / 300.0-300.2 / 900.0-900.2 s for both stacks"
+  }
  },
  "fixture": {
   "films": 24,
@@ -57,12 +68,17 @@
   "preview_video_sha256": "5b4fd63ccd912d092fb0218ffdc10582e762ca1e22e9b1391142ac906249aae4",
   "seed_seconds": 19.02
  },
- "note": "Trimmed evidence for docs/reports/209-halfgo.md: process-tree Working Set/Private/Peak (Windows), Go heap memstats, Python diag, latency summary (raw_ms removed), gctrace summary. Windows has no cgroup/PSS.",
+ "note": "Trimmed evidence for docs/reports/209-halfgo.md: process-tree Working Set/Private/Peak (Windows), Go heap memstats, Python diag, latency summary (raw_ms removed), gctrace summary, sampling definitions. Windows has no cgroup/PSS; cgroup/PSS summary fields are null.",
  "summaries": [
   {
    "stack": "go",
    "group": "mixed",
    "round": 1,
+   "idle_elapsed_s": {
+    "idle_60s": 60.1,
+    "idle_300s": 300.0,
+    "idle_900s": 900.0
+   },
    "health_ms": 507.9,
    "image_ready_s": 75.31,
    "requests": 101,
@@ -88,6 +104,24 @@
    },
    "drop_from_peak": 96690176,
    "drop_ratio": 0.574,
+   "baseline_cgroup_ws": null,
+   "after_load_cgroup_ws": null,
+   "idle_cgroup_ws": {
+    "idle_60s": null,
+    "idle_300s": null,
+    "idle_900s": null
+   },
+   "steady_cgroup_ws": null,
+   "baseline_pss": null,
+   "after_load_pss": null,
+   "idle_pss": {
+    "idle_60s": null,
+    "idle_300s": null,
+    "idle_900s": null
+   },
+   "steady_pss": null,
+   "peak_cgroup_ws": null,
+   "peak_pss_sampled": null,
    "idle_growth": -27074560,
    "idle_growth_per_min": -1933897.1,
    "post_gc_rss": 71905280,
@@ -158,6 +192,11 @@
    "stack": "python",
    "group": "mixed",
    "round": 1,
+   "idle_elapsed_s": {
+    "idle_60s": 60.0,
+    "idle_300s": 300.0,
+    "idle_900s": 900.1
+   },
    "health_ms": 5334.3,
    "image_ready_s": 15.32,
    "requests": 101,
@@ -183,6 +222,24 @@
    },
    "drop_from_peak": 123105280,
    "drop_ratio": 0.557,
+   "baseline_cgroup_ws": null,
+   "after_load_cgroup_ws": null,
+   "idle_cgroup_ws": {
+    "idle_60s": null,
+    "idle_300s": null,
+    "idle_900s": null
+   },
+   "steady_cgroup_ws": null,
+   "baseline_pss": null,
+   "after_load_pss": null,
+   "idle_pss": {
+    "idle_60s": null,
+    "idle_300s": null,
+    "idle_900s": null
+   },
+   "steady_pss": null,
+   "peak_cgroup_ws": null,
+   "peak_pss_sampled": null,
    "idle_growth": 61440,
    "idle_growth_per_min": 4388.6,
    "post_gc_rss": 92258304,
@@ -205,6 +262,11 @@
    "stack": "go",
    "group": "mixed",
    "round": 2,
+   "idle_elapsed_s": {
+    "idle_60s": 60.0,
+    "idle_300s": 300.1,
+    "idle_900s": 900.1
+   },
    "health_ms": 512.6,
    "image_ready_s": 58.2,
    "requests": 101,
@@ -230,6 +292,24 @@
    },
    "drop_from_peak": 117010432,
    "drop_ratio": 0.615,
+   "baseline_cgroup_ws": null,
+   "after_load_cgroup_ws": null,
+   "idle_cgroup_ws": {
+    "idle_60s": null,
+    "idle_300s": null,
+    "idle_900s": null
+   },
+   "steady_cgroup_ws": null,
+   "baseline_pss": null,
+   "after_load_pss": null,
+   "idle_pss": {
+    "idle_60s": null,
+    "idle_300s": null,
+    "idle_900s": null
+   },
+   "steady_pss": null,
+   "peak_cgroup_ws": null,
+   "peak_pss_sampled": null,
    "idle_growth": -34426880,
    "idle_growth_per_min": -2459062.9,
    "post_gc_rss": 73408512,
@@ -300,6 +380,11 @@
    "stack": "python",
    "group": "mixed",
    "round": 2,
+   "idle_elapsed_s": {
+    "idle_60s": 60.0,
+    "idle_300s": 300.0,
+    "idle_900s": 900.2
+   },
    "health_ms": 2126.9,
    "image_ready_s": 12.23,
    "requests": 101,
@@ -325,6 +410,24 @@
    },
    "drop_from_peak": 67428352,
    "drop_ratio": 0.407,
+   "baseline_cgroup_ws": null,
+   "after_load_cgroup_ws": null,
+   "idle_cgroup_ws": {
+    "idle_60s": null,
+    "idle_300s": null,
+    "idle_900s": null
+   },
+   "steady_cgroup_ws": null,
+   "baseline_pss": null,
+   "after_load_pss": null,
+   "idle_pss": {
+    "idle_60s": null,
+    "idle_300s": null,
+    "idle_900s": null
+   },
+   "steady_pss": null,
+   "peak_cgroup_ws": null,
+   "peak_pss_sampled": null,
    "idle_growth": 450560,
    "idle_growth_per_min": 32182.9,
    "post_gc_rss": 96301056,
@@ -347,6 +450,11 @@
    "stack": "go",
    "group": "mixed",
    "round": 3,
+   "idle_elapsed_s": {
+    "idle_60s": 60.1,
+    "idle_300s": 300.1,
+    "idle_900s": 900.1
+   },
    "health_ms": 1545.8,
    "image_ready_s": 177.86,
    "requests": 101,
@@ -372,6 +480,24 @@
    },
    "drop_from_peak": 160370688,
    "drop_ratio": 0.702,
+   "baseline_cgroup_ws": null,
+   "after_load_cgroup_ws": null,
+   "idle_cgroup_ws": {
+    "idle_60s": null,
+    "idle_300s": null,
+    "idle_900s": null
+   },
+   "steady_cgroup_ws": null,
+   "baseline_pss": null,
+   "after_load_pss": null,
+   "idle_pss": {
+    "idle_60s": null,
+    "idle_300s": null,
+    "idle_900s": null
+   },
+   "steady_pss": null,
+   "peak_cgroup_ws": null,
+   "peak_pss_sampled": null,
    "idle_growth": -40775680,
    "idle_growth_per_min": -2912548.6,
    "post_gc_rss": 67989504,
@@ -442,6 +568,11 @@
    "stack": "python",
    "group": "mixed",
    "round": 3,
+   "idle_elapsed_s": {
+    "idle_60s": 60.0,
+    "idle_300s": 300.2,
+    "idle_900s": 900.1
+   },
    "health_ms": 5779.2,
    "image_ready_s": 14.06,
    "requests": 101,
@@ -467,6 +598,24 @@
    },
    "drop_from_peak": 125337600,
    "drop_ratio": 0.564,
+   "baseline_cgroup_ws": null,
+   "after_load_cgroup_ws": null,
+   "idle_cgroup_ws": {
+    "idle_60s": null,
+    "idle_300s": null,
+    "idle_900s": null
+   },
+   "steady_cgroup_ws": null,
+   "baseline_pss": null,
+   "after_load_pss": null,
+   "idle_pss": {
+    "idle_60s": null,
+    "idle_300s": null,
+    "idle_900s": null
+   },
+   "steady_pss": null,
+   "peak_cgroup_ws": null,
+   "peak_pss_sampled": null,
    "idle_growth": 454656,
    "idle_growth_per_min": 32475.4,
    "post_gc_rss": 95182848,
@@ -489,6 +638,9 @@
    "stack": "go",
    "group": "browse",
    "round": 1,
+   "idle_elapsed_s": {
+    "idle_60s": 60.1
+   },
    "health_ms": 2399.4,
    "image_ready_s": 116.75,
    "requests": 97,
@@ -510,6 +662,20 @@
    },
    "drop_from_peak": 26468352,
    "drop_ratio": 0.235,
+   "baseline_cgroup_ws": null,
+   "after_load_cgroup_ws": null,
+   "idle_cgroup_ws": {
+    "idle_60s": null
+   },
+   "steady_cgroup_ws": null,
+   "baseline_pss": null,
+   "after_load_pss": null,
+   "idle_pss": {
+    "idle_60s": null
+   },
+   "steady_pss": null,
+   "peak_cgroup_ws": null,
+   "peak_pss_sampled": null,
    "post_gc_rss": 59445248,
    "post_free_rss": 52535296,
    "post_gc_go": {
@@ -562,6 +728,9 @@
    "stack": "python",
    "group": "browse",
    "round": 1,
+   "idle_elapsed_s": {
+    "idle_60s": 60.3
+   },
    "health_ms": 8940.2,
    "image_ready_s": 16.46,
    "requests": 97,
@@ -583,6 +752,20 @@
    },
    "drop_from_peak": 12763136,
    "drop_ratio": 0.12,
+   "baseline_cgroup_ws": null,
+   "after_load_cgroup_ws": null,
+   "idle_cgroup_ws": {
+    "idle_60s": null
+   },
+   "steady_cgroup_ws": null,
+   "baseline_pss": null,
+   "after_load_pss": null,
+   "idle_pss": {
+    "idle_60s": null
+   },
+   "steady_pss": null,
+   "peak_cgroup_ws": null,
+   "peak_pss_sampled": null,
    "post_gc_rss": 91418624,
    "post_free_rss": 91414528,
    "cpu_s": {
@@ -601,6 +784,9 @@
    "stack": "go",
    "group": "preview",
    "round": 1,
+   "idle_elapsed_s": {
+    "idle_60s": 60.0
+   },
    "health_ms": 6164.0,
    "image_ready_s": 89.63,
    "requests": 4,
@@ -622,6 +808,20 @@
    },
    "drop_from_peak": 71307264,
    "drop_ratio": 0.467,
+   "baseline_cgroup_ws": null,
+   "after_load_cgroup_ws": null,
+   "idle_cgroup_ws": {
+    "idle_60s": null
+   },
+   "steady_cgroup_ws": null,
+   "baseline_pss": null,
+   "after_load_pss": null,
+   "idle_pss": {
+    "idle_60s": null
+   },
+   "steady_pss": null,
+   "peak_cgroup_ws": null,
+   "peak_pss_sampled": null,
    "post_gc_rss": 74989568,
    "post_free_rss": 63676416,
    "post_gc_go": {
@@ -674,6 +874,9 @@
    "stack": "python",
    "group": "preview",
    "round": 1,
+   "idle_elapsed_s": {
+    "idle_60s": 60.2
+   },
    "health_ms": 2105.6,
    "image_ready_s": 12.9,
    "requests": 4,
@@ -695,6 +898,20 @@
    },
    "drop_from_peak": 89673728,
    "drop_ratio": 0.492,
+   "baseline_cgroup_ws": null,
+   "after_load_cgroup_ws": null,
+   "idle_cgroup_ws": {
+    "idle_60s": null
+   },
+   "steady_cgroup_ws": null,
+   "baseline_pss": null,
+   "after_load_pss": null,
+   "idle_pss": {
+    "idle_60s": null
+   },
+   "steady_pss": null,
+   "peak_cgroup_ws": null,
+   "peak_pss_sampled": null,
    "post_gc_rss": 92565504,
    "post_free_rss": 92577792,
    "cpu_s": {
@@ -713,6 +930,9 @@
    "stack": "go",
    "group": "repeat",
    "round": 1,
+   "idle_elapsed_s": {
+    "idle_60s": 60.1
+   },
    "health_ms": 1602.0,
    "image_ready_s": 295.84,
    "requests": 240,
@@ -734,6 +954,20 @@
    },
    "drop_from_peak": 102739968,
    "drop_ratio": 0.527,
+   "baseline_cgroup_ws": null,
+   "after_load_cgroup_ws": null,
+   "idle_cgroup_ws": {
+    "idle_60s": null
+   },
+   "steady_cgroup_ws": null,
+   "baseline_pss": null,
+   "after_load_pss": null,
+   "idle_pss": {
+    "idle_60s": null
+   },
+   "steady_pss": null,
+   "peak_cgroup_ws": null,
+   "peak_pss_sampled": null,
    "post_gc_rss": 72511488,
    "post_free_rss": 47656960,
    "post_gc_go": {
@@ -786,6 +1020,9 @@
    "stack": "python",
    "group": "repeat",
    "round": 1,
+   "idle_elapsed_s": {
+    "idle_60s": 60.4
+   },
    "health_ms": 4229.0,
    "image_ready_s": 16.28,
    "requests": 240,
@@ -807,6 +1044,20 @@
    },
    "drop_from_peak": 13000704,
    "drop_ratio": 0.121,
+   "baseline_cgroup_ws": null,
+   "after_load_cgroup_ws": null,
+   "idle_cgroup_ws": {
+    "idle_60s": null
+   },
+   "steady_cgroup_ws": null,
+   "baseline_pss": null,
+   "after_load_pss": null,
+   "idle_pss": {
+    "idle_60s": null
+   },
+   "steady_pss": null,
+   "peak_cgroup_ws": null,
+   "peak_pss_sampled": null,
    "post_gc_rss": 90120192,
    "post_free_rss": 90132480,
    "cpu_s": {

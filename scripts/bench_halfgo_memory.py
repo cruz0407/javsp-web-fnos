@@ -778,7 +778,13 @@ class Sampler(threading.Thread):
         self._stop_event.set()
         self.join(timeout=5)
 
-    def peak(self, key: str, start_t=None, end_t=None):
+    def peak(self, key: str, start_t=None, end_t=None, section: str = 'tree'):
+        """Max sampled value of one metric in [start_t, end_t].
+
+        section='tree' reads sample['tree']['aggregate'][key]; section='cgroup'
+        reads sample['cgroup'][key] (Linux only). The value is the sample grid
+        (0.5 s by default) maximum, not a per-process lifetime high-water mark.
+        """
         best = None
         with self._lock:
             samples = list(self.samples)
@@ -787,7 +793,10 @@ class Sampler(threading.Thread):
                 continue
             if end_t is not None and sample['t'] > end_t:
                 continue
-            value = sample['tree']['aggregate'].get(key)
+            if section == 'cgroup':
+                value = (sample.get('cgroup') or {}).get(key)
+            else:
+                value = sample['tree']['aggregate'].get(key)
             if value is None:
                 continue
             if best is None or value > best['value']:
@@ -1384,6 +1393,7 @@ def run_round(plan: dict, round_index: int, cfg, fixture: dict) -> list:
                 'tree_rss': sampler.peak('rss', start_t, end_t),
                 'tree_private': sampler.peak('private', start_t, end_t),
                 'tree_pss': sampler.peak('pss', start_t, end_t),
+                'cgroup_working_set': sampler.peak('working_set', start_t, end_t, section='cgroup'),
                 'whole_run_tree_rss': sampler.peak('rss'),
                 'whole_run_tree_private': sampler.peak('private'),
             }
@@ -1439,6 +1449,7 @@ def summarize_record(record: dict) -> dict:
     peak = record['peak'].get('tree_rss') or {}
     summary = {
         'stack': record['stack'], 'group': record['group'], 'round': record['round'],
+        'idle_elapsed_s': record.get('idle_elapsed_s'),
         'health_ms': record['startup']['health_ms'],
         'image_ready_s': record['startup']['image_search_ready_s'],
         'requests': (record.get('group_result') or {}).get('requests'),
@@ -1463,6 +1474,38 @@ def summarize_record(record: dict) -> dict:
     steady = summary['steady_rss']
     summary['drop_from_peak'] = (peak_value - steady) if (peak_value is not None and steady is not None) else None
     summary['drop_ratio'] = round(summary['drop_from_peak'] / peak_value, 3) if summary['drop_from_peak'] and peak_value else None
+    # cgroup working_set / PSS counterparts (Linux): the plan aligns cgroup
+    # working set + PSS, so the summary must carry them explicitly instead of
+    # only the Windows-proxy tree Working Set. They stay None on Windows.
+    def cgroup_ws_of(point):
+        return ((point or {}).get('cgroup') or {}).get('working_set')
+
+    def pss_of(point):
+        return ((point or {}).get('tree') or {}).get('pss')
+
+    summary['baseline_cgroup_ws'] = cgroup_ws_of(baseline)
+    summary['after_load_cgroup_ws'] = cgroup_ws_of(after_load)
+    summary['idle_cgroup_ws'] = {
+        tag: cgroup_ws_of(points[tag]) for tag in idle_rss
+    }
+    summary['steady_cgroup_ws'] = summary['idle_cgroup_ws'].get(
+        sorted(idle_rss, key=lambda t: int(t.split('_')[1].rstrip('s')))[-1]) if idle_rss else summary['after_load_cgroup_ws']
+    summary['baseline_pss'] = pss_of(baseline)
+    summary['after_load_pss'] = pss_of(after_load)
+    summary['idle_pss'] = {tag: pss_of(points[tag]) for tag in idle_rss}
+    summary['steady_pss'] = summary['idle_pss'].get(
+        sorted(idle_rss, key=lambda t: int(t.split('_')[1].rstrip('s')))[-1]) if idle_rss else summary['after_load_pss']
+    peak = record['peak']
+    peak_cgroup_ws = (peak.get('cgroup_working_set') or {}).get('value')
+    peak_pss_sampled = (peak.get('tree_pss') or {}).get('value')
+    steady_cgroup_ws = summary.get('steady_cgroup_ws')
+    steady_pss = summary.get('steady_pss')
+    summary['peak_cgroup_ws'] = peak_cgroup_ws
+    summary['peak_pss_sampled'] = peak_pss_sampled
+    if isinstance(peak_cgroup_ws, (int, float)) and isinstance(steady_cgroup_ws, (int, float)):
+        summary['drop_cgroup_ws'] = peak_cgroup_ws - steady_cgroup_ws
+    if isinstance(peak_pss_sampled, (int, float)) and isinstance(steady_pss, (int, float)):
+        summary['drop_pss'] = peak_pss_sampled - steady_pss
     # continuous growth: change across idle checkpoints beyond the first
     ordered = sorted(idle_rss, key=lambda t: int(t.split('_')[1].rstrip('s')))
     if len(ordered) >= 2:
@@ -1656,7 +1699,10 @@ def render_markdown(doc: dict) -> str:
 
         for label, field, conv in (
             ('稳态树 RSS (MiB)', 'steady_rss', lambda v: mib(v)),
+            ('稳态 cgroup working_set (MiB, Linux)', 'steady_cgroup_ws', lambda v: mib(v)),
+            ('稳态进程 PSS 合计 (MiB, Linux)', 'steady_pss', lambda v: mib(v)),
             ('负载峰值树 RSS (MiB)', 'peak_rss', lambda v: mib(v)),
+            ('负载峰值 cgroup working_set (MiB, Linux)', 'peak_cgroup_ws', lambda v: mib(v)),
             ('主进程高水位 (MiB)', 'main_peak_rss', lambda v: mib(v)),
             ('负载后树 RSS (MiB)', 'after_load_rss', lambda v: mib(v)),
             ('峰值回落 (MiB)', 'drop_from_peak', lambda v: mib(v)),
@@ -2013,6 +2059,16 @@ def main(argv=None) -> int:
                                                        'seed_seconds')},
         'capabilities': ('cgroup=yes PSS=yes' if os.name != 'nt' else
                          'cgroup=no PSS=no (Windows: Working Set + Private Bytes + Peak Working Set only)'),
+        'sampling': {
+            'interval_s': args.sample_interval,
+            'steady': 'last explicit idle checkpoint (idle_900s when present, otherwise the last idle point)',
+            'peak_sampled': 'max over samples in the load window [before_load, after_load]; 0.5 s grid, includes descendants',
+            'main_peak': 'per-process lifetime high-water mark (Windows peak_wset / Linux VmHWM), includes startup',
+            'drop_from_peak': 'peak_sampled - steady (same metric)',
+            'idle_growth_per_min': '(last idle point - first idle point) / minutes; negative = still dropping',
+            'idle_checkpoint': 'per stack: load_end + configured seconds; actual elapsed recorded in idle_elapsed_s',
+            'tree': 'server root pid + recursive descendants (psutil children / /proc ppid walk); excludes PGID-only kin, reparented orphans and the desktop/browser/bridge stack (not started by this harness)',
+        },
     }
 
     narrative = {}

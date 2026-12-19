@@ -411,3 +411,165 @@ go tool pprof -top -inuse_space -diff_base=<work>/pprof/go-mixed-r1-baseline.ppr
 - Python 栈 Linux `malloc_trim(0)` 后驻留、PSS 未测（Windows `heapmin` 无效）。
 - 210：本报告 §11 只是只读统计与交接线索，不构成 210 的实现与验收；本组未修改详情、剧照或前端调度代码。
 - 合并提示：`go/internal/imaging/collage.go` 的并发 Face 修复与 207/210 无文件重叠（207 改 `preview.go/service.go/taskops.go`）；若后续有人升级 `golang.org/x/image`，仍需保留“Face 不可跨 goroutine 共享”的约束与该回归测试。
+
+---
+
+# 后续轮（原分支继续）
+
+> 本节接第二轮任务：① 验证预览字体按短空闲期安全释放（并发租约/复用、不逐次强制 GC），对比原候选与释放方案的自然回落、重开代价、并发压力与拼图像素一致性；② 定位图搜启动瞬态分配热点并给最低风险有界化方案（不动详情/扫描逻辑）；③ 核实稳态/回落采样定义与 Windows 进程树覆盖；④ 补 Linux 两容器同时只读采样命令；⑤ 有 race 环境时跑字体并发用例。
+
+## 14. 预览字体短空闲释放：实现、单测与 A/B 结果
+
+### 14.1 方案（`go/internal/imaging/collage.go`）
+
+- **租约 + 引用计数**：`acquirePreviewFont()` 在 `fontMu` 下加载/复用不可变 `*opentype.Font` 并 `fontRefs++`；`previewFontLease.face(size)` 从租约字体新建 `font.Face`（延续上一轮“Face 不可共享”修复）；`Compose` 持有**一个**租约覆盖整个拼图（header + timestamps），`defer lease.release()`。
+- **最后一个拼图结束后才短空闲释放**：`release()` 仅在 `fontRefs` 归零时按 `previewFontIdleTTL`（默认 **30s**；env `JAVSP_PREVIEW_FONT_IDLE_SECONDS` 可覆盖，`0` = 关闭释放恢复原“永久缓存”候选）启动 `time.AfterFunc`。定时器回调持 `fontMu`，仅当 `epoch == fontEpoch && fontRefs == 0` 才 `dropPreviewFontLocked()`（同时清 `fontData` 与 `parsedFont`/解析状态，二者共享同一底层字体字节数组）。`acquire` 会递增 `epoch` 并 `Stop` 旧定时器：**旧定时器不能杀新租约/新加载**（与 212 的租约/代际不变量一致；有专门测试覆盖）。
+- **不逐次强制 GC**：释放只是让字体对象不可达；由 Go 常规 GC/scavenger（含运行时 2 分钟 `forcegcperiod`）回收，无 `runtime.GC()`、无逐请求 GC、未设 `GOGC`/`GOMEMLIMIT`。
+- 并发安全：首次加载在 `fontMu` 下串行化，并发 `acquire` 复用同一解析结果；`-race` 下通过（见 14.2）。
+
+### 14.2 单测与 race
+
+新增/更新的测试（`go/internal/imaging/collage_test.go`）：
+
+| 测试 | 验证点 |
+| --- | --- |
+| `TestComposeConcurrentFacesAreIsolated`（保留并适配租约） | 8 goroutine × 3 轮并发 Compose；两次 `faceForSize(19)` 非同一实例 |
+| `TestPreviewFontLeaseSharedReuseAndIdleRelease` | 两个并发租约共享同一 `parsed`、`fontRefs==2`、只有一个加载；释放其一时不启定时器、超过 TTL 仍不释放；最后一个释放后按 TTL 释放（`fontData` 也置空）并可重载；持有租约跨过旧定时器不会字体被丢 |
+| `TestPreviewFontIdleTimerCancelledByNewLease` | 空闲定时器挂起期间新租约到达：取消旧定时器、复用同一字体、无重载、租约期间不释放 |
+| `TestPreviewFontReleaseDisabledByEnv` | `JAVSP_PREVIEW_FONT_IDLE_SECONDS=0` 时不释放（回退原候选） |
+| `TestComposeCollageBytesStableAcrossFontRelease` | 释放→重载前后同一输入生成的 collage **JPEG 字节完全相同**（像素/文本一致性） |
+
+- `go test ./internal/imaging/ -run 'TestCompose|TestPreviewFont' -count=1`：全部 PASS。
+- **race（可用环境）**：本机 `C:/Users/CRUZ/.cache/w64/w64devkit/bin/gcc.exe`（GCC 16.2.0）作 `CC`、`CGO_ENABLED=1`，执行 `go test -race ./internal/imaging/ -run 'TestCompose|TestPreviewFont' -count=1`：**PASS**（17.386s；`TestComposeConcurrentFacesAreIsolated` 11.08s、`TestComposeCollageBytesStableAcrossFontRelease` 2.29s），无 data race 报告。
+- 冷重开字体代价（进程内实测，6 次迭代）：冷 `acquirePreviewFont()`（读 ~19MB 字体 + 解析）= **4.3–10.8 ms**（中位 ~6.6 ms）；`Compose` 冷−热差 1.2–22.5 ms（中位 ~8 ms）；对照预览生成整体 0.65–0.9 s。
+
+### 14.3 A/B 实验（`scripts/bench_preview_font.py`，证据 `209-evidence/font-ab.md|json`）
+
+同一夹具（24 部、10 部真实 6s mp4 作预览目标）、各自全新进程与 data 副本；登录后暂停图搜扫描（避免扫描干扰）；请求序列：`P1` 两路冷预览 → 空闲 10/30/60/120/300s（无强制 GC）→ `R1` 两路重开 → `R2` 两路热态 → `C1` 四路并发 → 诊断 GC/free。release 变体 `JAVSP_PREVIEW_FONT_IDLE_SECONDS=15`；baseline = 上一轮候选（1381d74c，同源构建 sha256 `2d48fddf…`，release `c41a89a7…`）。
+
+| 指标（同一请求序列） | baseline（原候选） | release（短空闲释放） | 结论 |
+| --- | ---: | ---: | --- |
+| 空闲 10/30/60/120s HeapAlloc | 38.7–39.9 MiB | 37.3–38.5 MiB | 释放后未发生 GC 前仍计入活堆（不可达但未清扫），两栈差 1–2 MiB |
+| 空闲 10/30/60/120s 树 Working Set | 79.2–85.1 MiB | 68.3–74.2 MiB | release 已略低（分布器/清扫噪声，非主证据） |
+| **空闲 300s HeapAlloc** | **29.57 MiB** | **10.64 MiB** | **release 少 18.93 MiB**（≈19.25MB 字体被 2 分钟 `forcegc` 回收） |
+| **空闲 300s 树 Working Set** | **62.72 MiB** | **41.42 MiB** | **release 少 21.30 MiB（−34%）** |
+| 空闲 300s HeapIdle / HeapReleased | 38.80 / 35.38 MiB | 53.80 / 52.26 MiB | 回收后空闲页被 scavenger 归还（释放页更多） |
+| 重开代价（端到端 R1−R2） | wall +0.099s / CPU −0.047s | wall −0.070s / CPU +0.140s | 端到端噪声主导；进程内冷加载仅 ~7–15ms，远小于预览阶段 0.65–0.9s |
+| 四路并发 `C1` | 4/4 done，wall 0.834s，CPU 0.688s | 4/4 done，wall 1.616s，CPU 0.891s | 单次 wall 有噪声（quick 预跑 release 1.632 vs baseline 1.876），全部成功、无竞态 |
+| 拼图字节/像素一致性 | 10 部预览图 sha256 | 同左 | **10/10 部影片跨变体、跨阶段 sha256 全部一致（0 不一致）** |
+
+**取舍结论：保留释放方案。** 理由：稳态收益明确（300s 空闲活堆 −18.93 MiB、Working Set −21.30 MiB ≈ −34%），代价仅为每个空闲窗口后首次拼图一次 ~7–15 ms 的字体重读/重解析（相对预览生成 ~0.7–0.9s 可忽略），并发/像素一致性/race 全部通过；默认 TTL=30s（远小于 2 分钟强制 GC 窗口，正常连续预览批次内不会抖动；30–120s 内已释放的字体要等下一次自然 GC 才体现为堆下降，这是“不逐次强制 GC”的必然结果，文档已明确）。`JAVSP_PREVIEW_FONT_IDLE_SECONDS=0` 可一键回退原候选。
+
+## 15. 图搜启动瞬态分配热点与最低风险有界化方案
+
+证据：`209-evidence/startup-alloc-hotspot.json`（pprof alloc_space + 独立启动探针 + 全量测量 gctrace + GC 环境变量探针）。**未改详情、扫描逻辑或图搜代码。**
+
+### 15.1 现象与证伪
+
+- 全量测量中看到的启动期堆尖峰（`heap_end ≥100MB` 或 `live_after ≥60MB`）只出现在 GC mark 被共享机器其他负载饿死的轮次（`mixed r1 @22.8s/44.9s`、`mixed r3 @47.6–160.9s`、`repeat r1 @291.2s`）：例如 `gc37 @47.63s` mark 620ms+2275ms 收尾（CPU 27.3s）、`gc87 @131.72s` mark 6482ms 且 heap `30→127→107MB`；下一次 GC 立刻回落到 18–20MB 活对象 → 属**短命垃圾 + 慢 mark 期间的分配堆积**，不是常驻增长或泄漏。
+- 同夹具独立探针（无 CPU 饥饿，24 部/218 图）：`ready` 44.85s / 62.68s，启动扫描 `max heap_alloc` 36.4 / 53.8 MB、`max heap_sys` 51.5 / 67.5 MB；没有 100MB+ 尖峰。进一步复跑 GO-only harness（mixed 1 轮）同样只有 load 阶段尖峰（105MB），扫描期无尖峰。
+- 因此：**热点不是某个无界缓存或全库物化**（189·B9 已流式），而是扫描期每张图 `ExtractFeatures` 的短命分配叠加默认 GOGC=100 的 2× 堆目标，在慢 mark 条件下被放大。
+
+### 15.2 分配热点（`go tool pprof -top -alloc_space`，ready 时抓取，24 部/218 图）
+
+总分配 1867.21 MB，其中 `imagesearch.(*ImageIndex).scanFilm` 累计 **1825.31 MB（97.76%）≈ 8.37 MB/图**；扫描本身是顺序的（一次一图）。Top：
+
+| 分配点 | flat | 占比 | 路径 |
+| --- | ---: | ---: | --- |
+| `image.NewNRGBA` | 787.62 MB | 42.18% | 缩略图/缩放目标缓冲（`Thumbnail`/`fastScaleNRGBA`/`Resize`） |
+| `imaging.fastScaleNRGBA` | 443.36 MB（cum 552.70MB） | 23.74% | 绘图缩放 |
+| `image.NewYCbCr` + `image/jpeg.Decode` | 178.77 MB / 182.31 MB cum | 9.57% | JPEG 解码（640 缩略前） |
+| `image.(*NRGBA).At` | 162.00 MB | 8.68% | 逐像素 color 接口装箱 |
+| `io.ReadAll` | 72.98 MB | 3.91% | `readPicture` 读入图片字节 |
+| `image.(*YCbCr).At` | 69.00 MB | 3.70% | 逐像素 color 接口装箱 |
+| `x/image/draw` Kernel/临时缓冲/权重 | 41.0+35.58+11.10 MB | ~4.7% | 缩放核 |
+| `image/color.nrgbaModel` | 11.00 MB | 0.59% | 同上装箱 |
+
+结论：热点是 `imaging.ExtractFeatures → OpenFeatureImage`（`DecodeBytes` → `Thumbnail(640)` → `FlattenAlpha`）的每图解码/缩放/逐像素装箱分配（~8.4MB/图），属“瞬态垃圾大”，不是持有者增长。
+
+### 15.3 最低风险有界化方案（建议，未落地）
+
+1. **主方案（仅运行时配置、不碰扫描/详情逻辑）**：只在图搜**启动扫描进行中**把 `debug.SetGCPercent(50)`（原 100），在扫描进入 ready/paused/stopped（及启动失败）时恢复原值。同负载（14 部/135 图；4 变体并行同条件）实测：默认 `max heap_alloc 37.3MB / heap_sys 59.5MB / GC 85 次 / CPU 5.97s` → **GOGC=50：25.3MB（−32%）/ 43.5MB（−27%）/ 161 次 / 6.13s（+2.6%）**；ready 时间 21.8→22.8s（并行争用下）。直接降低慢 mark 前的堆目标，从而压低尖峰。
+2. **次选护栏（同窗口软上限，需再验证）**：仅扫描构建期 `debug.SetMemoryLimit(128–192MiB)`，结束后恢复；可阻止 GOGC=100 的堆目标在慢 mark 后 ratchet 到 278MB（本次观测到的最大 goal）。常规扫描堆仅 ≤54MB，不会触发，无常规代价。**不采用全局 128MiB 常驻限制**（与第二轮要求一致）。本机常态探针里 96/160MiB 软上限未触发（`max heap_alloc 33.7–34.3MB`），故其收益仅在饥饿场景才有意义，**该场景未在本机复现验证**。
+3. 不在本轮范围：削减 ~8.4MB/图 的分配本身（缓冲复用/去掉 `At()` 装箱等）会改成像/扫描逻辑，交后续责任组；可参考 §15.2 的精确占比。
+
+## 16. 稳态/回落采样定义核验与 Windows 进程树覆盖
+
+### 16.1 定义（已固化进 `scripts/bench_halfgo_memory.py` 的 `meta.sampling` 与 `docs/reports/209-evidence/memory-summary.json`）
+
+| 名称 | 定义 |
+| --- | --- |
+| 采样网格 | 默认 0.5s（`--sample-interval`），基线前 0.8s 起采样；空闲期持续 0.5s 采样（只读进程树；堆 memstats 只在显式检查点取，避免扰动） |
+| 稳态 `steady_*` | 最后一个显式空闲检查点（有 `idle_900s` 用 900s，否则最后一档，如单轮分组的 `idle_60s`）；同时给出树 RSS、`steady_cgroup_ws`（Linux cgroup working_set）、`steady_pss`（Linux ΣPSS） |
+| 采样峰值 `peak_*` | 负载窗口 `[before_load, after_load]` 内采样最大值（树 RSS/Private/PSS、cgroup working_set）；0.5s 网格，可能漏 <0.5s 瞬时峰，故同时报告主进程生命周期高水位 |
+| 主进程高水位 `main_peak_rss` | 进程生命周期高水位（Windows `peak_wset`；Linux `VmHWM`），**包含启动/图搜扫描阶段**，不是负载窗口峰值 |
+| 回落 `drop_from_peak` | `peak_sampled − steady`（同一指标）；`drop_cgroup_ws`/`drop_pss` 为 Linux 对应项（缺失为 null） |
+| 空闲增长 `idle_growth(_per_min)` | 首个→最后一个空闲检查点的差值/分钟；**负值表示仍在回落**（Go 1→15 分钟为负，不是增长） |
+| 空闲检查点 | 每栈从**各自 `load_end`** 起算配置秒数，实际耗时记录在 `idle_elapsed_s` |
+| 负载后 `after_load` | `execute_group` 返回后立即取点（含 `/debug/memstats` 与 `/debug/pprof/heap`） |
+
+核验结果（上一轮全量 `report.json`）：mixed 3 轮两栈实际空闲耗时 `idle_60s` 60.0–60.1s、`idle_300s` 300.0–300.2s、`idle_900s` 900.0–900.2s；`load_window` 起止与请求计时一致（Go r1 `[26.239s, 74.074s]` 相对 sampler 启动，等于 47.84s 负载）；`peak` 仅在窗口内取样。**发现并修复的缺口**：原 summary 只有树 RSS（Windows 代理），Linux 上 cgroup working_set/PSS 未进入稳态/回落字段——已补 `baseline/after_load/idle/steady/peak/drop` 的 cgroup working_set 与 PSS 字段、报告行与 `sampling` 定义元数据，并重算了 `209-evidence/memory-summary.json`（本机 Windows cgroup/PSS 仍为 null）。脚本 `--self-test` 通过。
+
+### 16.2 Windows 进程树覆盖
+
+- 口径：`tree_pids(root)` = 服务器主进程 + `psutil.Process.children(recursive=True)`（Linux 下无 psutil 时用 `/proc/*/stat` ppid 走查）；每 0.5s 对树内全部进程分别取 `wset/private/peak_wset/cpu/threads` 后求和；`peak_wset` 为各进程生命周期高水位（不求和，`tree_sum_proc_peak_rss` 另存）。
+- 实测验证（合成父子孙进程，不依赖服务器）：父 python 派生孙 python，`sample_tree(parent)` 返回 **2 个进程（main + child，含孙）**，合计 rss/private/threads 均含孙 → 递归后代覆盖成立；没有额外混入 conhost 等无关进程。
+- 预览阶段的 ffmpeg/ffprobe 是服务器进程的直接子进程 → 在树内（故 `preview` 组采样峰值含子进程；主进程 `peak_wset` 与树峰值分别报告）。
+- 不覆盖（已在定义中声明）：仅同 PGID 非后代、已退出后被重新挂父的孤儿、其他服务/容器进程；本 harness **不启动**桌面 supervisor/Xvfb/browser bridge/Chromium（那是 212 的整树口径，209 只测服务器主进程树，与规划“209 不改进程管理”一致）。
+- 限制：<0.5s 的瞬时子进程（如极短 ffmpeg）可能落在采样缝隙，靠每进程高水位补齐主进程视角；Windows 无 cgroup/PSS/anonymous-file 拆分。
+
+## 17. Linux 两容器同时只读采样命令（未在 NAS 实跑）
+
+新增（均不向容器/仓库写数据、不发布）：
+
+| 文件 | 作用 |
+| --- | --- |
+| `scripts/container_cgroup_snapshot.sh` | **容器内** POSIX sh+awk 只读采样：`/sys/fs/cgroup`（v2 `memory.current/peak/stat/events`，v1 回退）与 root pid 递归后代 `/proc/<pid>/{stat,status,smaps_rollup}`：Rss/VmHWM/RssAnon/RssFile/Pss/Pss_Anon/Pss_File/Private_Dirty/Private_Clean/Shared_Dirty/Threads/CPU ticks，输出 key=value + `tree` 汇总。不依赖 python。 |
+| `scripts/snapshot_two_containers.sh` | **宿主机** 包装：并行 `docker exec -i <container> sh -s` 把同一采样器同时送进 Python/Go 两个容器（同刻起跑），只把 stdout 写入宿主机输出目录；自动按 cmdline 模式找主进程 pid（`PY_PROC_PATTERN` 默认 `javsp_web.server`，`GO_PROC_PATTERN` 默认 `javsp-go`；也可传 `PY_PID/GO_PID`）；可多轮 `samples`/`interval`。 |
+| `scripts/reconcile_container_snapshots.py` | 解析两份快照并打印同刻对账：`working_set = anon + file + kernel + sock + 残差`、`ΣRSS = ΣPSS + 共享页重复计数`、`ΣPrivate_Dirty`、Δ(Go−Py)，保留未解释残差；`--json` 输出；`--self-test` 通过。 |
+
+示例（在运行 Docker 的 Linux 宿主机、仓库根目录；容器名按现场替换；只读、无发布）：
+
+```sh
+# 一次并行同刻采样（3 个样本，间隔 10s），自动输出对账表并保存 JSON
+sh scripts/snapshot_two_containers.sh javsp-web javsp-go /tmp/halfgo209-snap 3 10
+
+# 等价的手工命令（同刻起跑；采样器经 stdin 传入，容器内不落盘）
+docker exec -i javsp-web env ROOT_PID=1 sh -s -- 1 python:javsp-web < scripts/container_cgroup_snapshot.sh > /tmp/py-1.txt &
+docker exec -i javsp-go  env ROOT_PID=1 sh -s -- 1 go:javsp-go       < scripts/container_cgroup_snapshot.sh > /tmp/go-1.txt &
+wait
+python3 scripts/reconcile_container_snapshots.py /tmp/py-1.txt /tmp/go-1.txt --json /tmp/reconcile.json
+
+# 备选（仅当容器内已有 python3 且仓库脚本可见时；一条命令直接出含 cgroup+PSS 的 JSON）
+docker exec javsp-go python3 /app/scripts/bench_halfgo_memory.py --snapshot-pid <pid> --snapshot-seconds 30 --json /dev/stdout
+```
+
+本机已做：`sh -n` 两个 shell 脚本通过；采样器在无 `/proc` 的 git-bash 下优雅输出 `error=root_pid_not_found`（不崩溃）；reconciler `--self-test` 通过（含缺字段降级）。**未对真实容器/NAS 执行** → 36.36MB 对账仍属未验收（不碰 NAS），残差保留。
+
+## 18. 本轮验证、文件变更与未验证
+
+### 18.1 验证记录
+
+| 检查 | 命令 | 结果 |
+| --- | --- | --- |
+| Go vet 全包 | `cd go && go vet ./...` | 无输出，退出码 0 |
+| Go 全量单测 | `cd go && go test ./... -count=1` | 22 个含测试包全部 `ok`（含 `internal/imaging` 4.65s、`internal/wire` 23.81s） |
+| **race（字体并发/租约/字节一致性）** | `CC=<w64devkit>/gcc.exe CGO_ENABLED=1 go test -race ./internal/imaging/ -run 'TestCompose\|TestPreviewFont' -count=1` | **PASS**（17.386s，无 race 报告） |
+| 字体 A/B 实验 | `python scripts/bench_preview_font.py --fixture-manifest … --variants baseline=…,release=… --font-idle 15 --idle 10,30,60,120,300` | 完成（611.6s）：300s 稳态 release 少 18.93 MiB 活堆 / 21.30 MiB WS；10/10 图 sha256 一致；4 路并发全 done |
+| 图搜分配热点探针 | `startup_scan_probe` / `spike_probe` / `gcprobe`（4 变体并行）+ pprof alloc_space | 见 §15 与 `209-evidence/startup-alloc-hotspot.json` |
+| 脚本自测 | `bench_halfgo_memory.py --self-test`、`bench_preview_font.py --self-test`、`reconcile_container_snapshots.py --self-test` | 全部 `SELF-TEST OK` |
+| Shell 语法 | `sh -n scripts/container_cgroup_snapshot.sh`、`sh -n scripts/snapshot_two_containers.sh` | 通过 |
+
+### 18.2 本轮文件变更
+
+- 改：`go/internal/imaging/collage.go`（字体租约/空闲释放；默认 TTL 30s；env 覆盖；不逐次 GC）、`go/internal/imaging/collage_test.go`（4 个新测试 + 并发测试适配）、`scripts/bench_halfgo_memory.py`（采样定义字段、cgroup/PSS 稳态/回落字段、cgroup 峰值、`meta.sampling`）、`docs/reports/209-halfgo.md`、`docs/reports/209-evidence/memory-summary.json`（补新字段）。
+- 新增：`scripts/bench_preview_font.py`、`scripts/container_cgroup_snapshot.sh`、`scripts/snapshot_two_containers.sh`、`scripts/reconcile_container_snapshots.py`、`docs/reports/209-evidence/font-ab.md`、`docs/reports/209-evidence/font-ab.json`、`docs/reports/209-evidence/startup-alloc-hotspot.json`。
+- 未改：Python 栈、详情/剧照算法、图搜扫描逻辑、进程管理、go-full、CI workflow、线上环境与 NAS。
+
+### 18.3 未验证 / 交接
+
+- Linux cgroup working_set/memory.stat 拆分、PSS/Private_Dirty：本轮仍只在 Windows 代理口径实测；cgroup/PSS 字段与 Linux 采集路径已补进 summary/脚本但未在 Linux 跑 → 未验收。
+- 两容器同时只读采样脚本未在真实 8090/8092 容器运行（不碰 NAS）；36.36MB 残差仍未解释。
+- 图搜启动有界化方案仅给方案与常态探针证据；**CPU 饥饿下 GOGC=50/软上限的实际峰值上限未复现验证**（需 Linux 负载或 CI 复测）；本轮未落地任何图搜/详情代码改动。
+- 10k 大库 collection/response 缓存、长视频多帧预览（本夹具 6s→1 帧）、全仓库 `-race`（仅 imaging 包跑了 race）、Python 侧 Linux `malloc_trim` 仍未测。
+

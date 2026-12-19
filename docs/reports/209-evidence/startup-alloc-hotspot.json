@@ -1,0 +1,314 @@
+{
+ "note": "Item 209 follow-up: image-search startup transient allocation hotspot evidence. No detail/scan logic was changed.",
+ "standalone_scan_probes": {
+  "full_24_films_218_images": {
+   "samples": 80,
+   "ready_t": 44.85,
+   "max_heap_alloc_mb": 36.4,
+   "max_heap_sys_mb": 51.5,
+   "last_scanned": 24,
+   "num_gc_last": 133
+  },
+  "second_probe_24_films": {
+   "samples": 365,
+   "ready_t": 62.68,
+   "max_heap_alloc_mb": 53.8,
+   "max_heap_sys_mb": 67.5,
+   "last_scanned": 24,
+   "num_gc_last": null
+  }
+ },
+ "alloc_space_pprof_at_ready": {
+  "profile": "heap-ready.pprof (go tool pprof -top -alloc_space), 24 films / 218 images, scanFilm cumulative 1825.31MB of 1867.21MB total (97.76%)",
+  "per_image_alloc_mb": 8.37,
+  "top": [
+   "787.62MB 42.18% 42.18%   787.62MB 42.18%  image.NewNRGBA",
+   "443.36MB 23.74% 65.93%   552.70MB 29.60%  javsp-go/internal/imaging.fastScaleNRGBA",
+   "178.77MB  9.57% 75.50%   178.77MB  9.57%  image.NewYCbCr",
+   "162MB  8.68% 84.18%      162MB  8.68%  image.(*NRGBA).At",
+   "72.98MB  3.91% 88.08%    72.98MB  3.91%  io.ReadAll",
+   "69MB  3.70% 91.78%       69MB  3.70%  image.(*YCbCr).At",
+   "41MB  2.20% 93.98%       41MB  2.20%  golang.org/x/image/draw.(*kernelScaler).makeTmpBuf (inline)",
+   "35.58MB  1.91% 95.88%    35.58MB  1.91%  golang.org/x/image/draw.newDistrib",
+   "11.10MB  0.59% 96.48%    11.10MB  0.59%  javsp-go/internal/imaging.makeScaleWeights",
+   "11MB  0.59% 97.06%       11MB  0.59%  image/color.nrgbaModel",
+   "10.28MB  0.55% 97.62%    10.28MB  0.55%  reflect.growslice",
+   "6.43MB  0.34% 97.96%    27.75MB  1.49%  javsp-go/internal/httpsrv.(*LibraryService).portraits"
+  ]
+ },
+ "gc_env_probe": {
+  "note": "4 concurrent fresh servers on identical 14-film/135-image workload (10 preview-target films skipped due to replaced videos in the temp font fixture); relative comparison only",
+  "variants": [
+   {
+    "variant": "default",
+    "extra": {},
+    "ready": true,
+    "ready_t": 21.77,
+    "cpu_s": 5.96875,
+    "images": 135,
+    "films": 14,
+    "max_heap_alloc_mb": 37.3,
+    "max_heap_sys_mb": 59.5,
+    "last_heap_released_mb": 18.4,
+    "last_num_gc": 85,
+    "gogc_reported": 100,
+    "memory_limit_reported": 9223372036854775807,
+    "sample_count": 64
+   },
+   {
+    "variant": "gogc50",
+    "extra": {
+     "GOGC": "50"
+    },
+    "ready": true,
+    "ready_t": 22.84,
+    "cpu_s": 6.125,
+    "images": 135,
+    "films": 14,
+    "max_heap_alloc_mb": 25.3,
+    "max_heap_sys_mb": 43.5,
+    "last_heap_released_mb": 10.9,
+    "last_num_gc": 161,
+    "gogc_reported": 50,
+    "memory_limit_reported": 9223372036854775807,
+    "sample_count": 68
+   },
+   {
+    "variant": "memlimit160m",
+    "extra": {
+     "GOMEMLIMIT": "167772160"
+    },
+    "ready": true,
+    "ready_t": 21.7,
+    "cpu_s": 5.875,
+    "images": 135,
+    "films": 14,
+    "max_heap_alloc_mb": 33.7,
+    "max_heap_sys_mb": 55.5,
+    "last_heap_released_mb": 27.4,
+    "last_num_gc": 88,
+    "gogc_reported": 100,
+    "memory_limit_reported": 167772160,
+    "sample_count": 64
+   },
+   {
+    "variant": "memlimit96m",
+    "extra": {
+     "GOMEMLIMIT": "100663296"
+    },
+    "ready": true,
+    "ready_t": 21.39,
+    "cpu_s": 5.546875,
+    "images": 135,
+    "films": 14,
+    "max_heap_alloc_mb": 34.3,
+    "max_heap_sys_mb": 51.5,
+    "last_heap_released_mb": 20.9,
+    "last_num_gc": 84,
+    "gogc_reported": 100,
+    "memory_limit_reported": 100663296,
+    "sample_count": 63
+   }
+  ]
+ },
+ "hotspot_conclusion": [
+  "The scan itself is sequential (one film/image at a time); steady state heap stays ~20-54MB with normal GC pacing (standalone probes: max heap_alloc 53.8-54MB, heap_sys <=67.5MB).",
+  "Per-image feature extraction allocates ~8.4MB: jpeg decode to YCbCr (178.8MB NewYCbCr) + resize to 640 (image.NewNRGBA 787.6MB, fastScaleNRGBA 552.7MB cum, x/image/draw Kernel.Scale 76.6MB) + per-pixel color interface boxing (NRGBA.At 162MB, YCbCr.At 69MB) + io.ReadAll 73MB (218 images total 1825MB allocations).",
+  "The observed 100-240MB startup heap peaks in the full measurement run happened only when GC mark phases were starved by other workloads on the shared machine (e.g. mixed r3 gc41 @70.4s: 4189ms mark; gc87 @131.7s: 6482ms mark with heap 30->127->107MB), which raised the GOGC=100 goal (up to 278MB); the next GC returned to 18-20MB live -> transient garbage, not retained growth or a leak. Standalone probes on the same fixture without CPU starvation stayed at <=54MB heap_alloc."
+ ],
+ "lowest_risk_bounded_plan": [
+  "Primary (runtime config only, no scan/detail logic): scope debug.SetGCPercent(50) to the image-search startup scan; restore the previous GOGC when the scan reaches ready/paused/stopped (and on Start failure). Measured normal-case effect on the identical 14-film workload: max heap_alloc 37.3->25.3MB (-32%), heap_sys 59.5->43.5MB (-27%), GC cycles 85->161, scan CPU +0.16s (+2.6%).",
+  "Secondary guard for the starved-mark case (projected, not verified under reproduced CPU starvation): a soft debug.SetMemoryLimit (128-192MiB) only while the scan is building, restored afterwards; prevents the GOGC=100 heap goal from ratcheting up to ~278MB when mark phases run seconds long. Normal scans never approach the limit, so it costs nothing in the common case.",
+  "Not proposed/in scope: changing scan logic, warm-up, detail paths, or per-request GC; larger win but higher risk is reducing the ~8.4MB/image allocation itself (reuse buffers or avoid image.At boxing in the scan-only feature path) - separate change for the scan/imaging owner."
+ ],
+ "startup_phase_gc_events": {
+  "note": "GC events with heap_end>=100MB or live_after>=60MB while image_search_ready_s had not elapsed (i.e. during the throttled startup scan); only seen in runs whose GC mark was CPU-starved by other workloads on the shared machine",
+  "runs": [
+   {
+    "group": "mixed",
+    "round": 1,
+    "ready_s": 75.31,
+    "event": {
+     "at_s": 22.8,
+     "gc_num": 72,
+     "clock_ms": "0+3242+241",
+     "cpu_ms": "0+8.1/43/0+2900",
+     "heap_before_mb": 24,
+     "heap_end_mb": 150,
+     "live_after_mb": 139,
+     "goal_mb": 28
+    }
+   },
+   {
+    "group": "mixed",
+    "round": 1,
+    "ready_s": 75.31,
+    "event": {
+     "at_s": 44.94,
+     "gc_num": 73,
+     "clock_ms": "28+192+0",
+     "cpu_ms": "342+1.0/276/0+0",
+     "heap_before_mb": 238,
+     "heap_end_mb": 240,
+     "live_after_mb": 18,
+     "goal_mb": 278
+    }
+   },
+   {
+    "group": "mixed",
+    "round": 3,
+    "ready_s": 177.86,
+    "event": {
+     "at_s": 47.63,
+     "gc_num": 37,
+     "clock_ms": "51+620+2275",
+     "cpu_ms": "619+0/5.0/0+27304",
+     "heap_before_mb": 100,
+     "heap_end_mb": 100,
+     "live_after_mb": 18,
+     "goal_mb": 117
+    }
+   },
+   {
+    "group": "mixed",
+    "round": 3,
+    "ready_s": 177.86,
+    "event": {
+     "at_s": 70.36,
+     "gc_num": 41,
+     "clock_ms": "114+4189+0",
+     "cpu_ms": "1369+0/3728/0+0",
+     "heap_before_mb": 36,
+     "heap_end_mb": 81,
+     "live_after_mb": 61,
+     "goal_mb": 41
+    }
+   },
+   {
+    "group": "mixed",
+    "round": 3,
+    "ready_s": 177.86,
+    "event": {
+     "at_s": 81.17,
+     "gc_num": 42,
+     "clock_ms": "0+547+1428",
+     "cpu_ms": "0+0/155/0+17146",
+     "heap_before_mb": 109,
+     "heap_end_mb": 109,
+     "live_after_mb": 17,
+     "goal_mb": 124
+    }
+   },
+   {
+    "group": "mixed",
+    "round": 3,
+    "ready_s": 177.86,
+    "event": {
+     "at_s": 131.72,
+     "gc_num": 87,
+     "clock_ms": "0+6482+191",
+     "cpu_ms": "0+2.0/4648/0+2301",
+     "heap_before_mb": 30,
+     "heap_end_mb": 127,
+     "live_after_mb": 107,
+     "goal_mb": 35
+    }
+   },
+   {
+    "group": "mixed",
+    "round": 3,
+    "ready_s": 177.86,
+    "event": {
+     "at_s": 160.85,
+     "gc_num": 88,
+     "clock_ms": "0+946+1.0",
+     "cpu_ms": "0+0/556/0+12",
+     "heap_before_mb": 187,
+     "heap_end_mb": 189,
+     "live_after_mb": 20,
+     "goal_mb": 216
+    }
+   },
+   {
+    "group": "repeat",
+    "round": 1,
+    "ready_s": 295.84,
+    "event": {
+     "at_s": 291.16,
+     "gc_num": 120,
+     "clock_ms": "83+4983+182",
+     "cpu_ms": "1003+0/3851/0+2189",
+     "heap_before_mb": 36,
+     "heap_end_mb": 110,
+     "live_after_mb": 85,
+     "goal_mb": 41
+    }
+   }
+  ]
+ },
+ "after_startup_gc_events": {
+  "note": "same threshold after the startup scan; these are detail/preview load or post-load events (covered by the main measurement)",
+  "runs": [
+   {
+    "group": "mixed",
+    "round": 1,
+    "ready_s": 75.31,
+    "event": {
+     "at_s": 134.09,
+     "gc_num": 131,
+     "clock_ms": "126+1677+0",
+     "cpu_ms": "1513+3.0/1504/0+0",
+     "heap_before_mb": 69,
+     "heap_end_mb": 101,
+     "live_after_mb": 47,
+     "goal_mb": 80
+    }
+   },
+   {
+    "group": "mixed",
+    "round": 2,
+    "ready_s": 58.2,
+    "event": {
+     "at_s": 76.65,
+     "gc_num": 150,
+     "clock_ms": "0.57+36+0",
+     "cpu_ms": "6.8+2.5/47/0+0",
+     "heap_before_mb": 106,
+     "heap_end_mb": 115,
+     "live_after_mb": 46,
+     "goal_mb": 120
+    }
+   },
+   {
+    "group": "repeat",
+    "round": 1,
+    "ready_s": 295.84,
+    "event": {
+     "at_s": 320.33,
+     "gc_num": 121,
+     "clock_ms": "38+92+0",
+     "cpu_ms": "460+1.5/123/0+0",
+     "heap_before_mb": 146,
+     "heap_end_mb": 155,
+     "live_after_mb": 44,
+     "goal_mb": 172
+    }
+   },
+   {
+    "group": "repeat",
+    "round": 1,
+    "ready_s": 295.84,
+    "event": {
+     "at_s": 322.81,
+     "gc_num": 122,
+     "clock_ms": "17+233+3.0",
+     "cpu_ms": "207+6.5/116/0+36",
+     "heap_before_mb": 77,
+     "heap_end_mb": 100,
+     "live_after_mb": 43,
+     "goal_mb": 90
+    }
+   }
+  ]
+ }
+}

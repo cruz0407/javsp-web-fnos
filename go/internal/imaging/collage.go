@@ -9,8 +9,10 @@ import (
 	"image/jpeg"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/basicfont"
@@ -128,21 +130,136 @@ func SizeLabel(size int64) string {
 
 // ---------- fonts ----------
 
+// Preview font retention (item 209 follow-up).
+//
+// Compose only needs the CJK font while it draws the header and timestamps;
+// the parsed *opentype.Font keeps the whole font file (~19 MB for the
+// candidates on NAS/Windows) alive for the rest of the process. Without
+// release that buffer is the single largest steady-state holder after the
+// first preview (pprof post_gc: os.ReadFile 19248kB).
+//
+// previewFontIdleTTL releases the font after a short idle period measured from
+// the LAST finished collage. Concurrent Compose calls share one lease
+// (refcount); a new lease cancels the idle timer and a stale timer can never
+// drop a newer load (generation check, the same invariant as item 212's
+// process lease). Nothing forces a GC per request: the font pages simply
+// become unreachable and the ordinary GC/scavenger returns them in its usual
+// cycle.
+//
+// JAVSP_PREVIEW_FONT_IDLE_SECONDS overrides the idle period at runtime (0
+// disables release and keeps the previous keep-forever behaviour).
+const previewFontIdleEnv = "JAVSP_PREVIEW_FONT_IDLE_SECONDS"
+
 var (
 	fontMu    sync.Mutex
 	fontData  []byte
 	fontTried bool
 	fontErr   error
-	// parsedFont caches the parsed *opentype.Font (immutable, safe to share).
-	// The font.Face itself is NOT shareable: opentype.Face owns reusable
-	// rasterizer/mask/sfnt buffers, so handing the same Face to concurrent
-	// Compose goroutines races and can panic inside x/image/vector (observed
-	// under the item-209 two-way preview load). faceForSize therefore returns
-	// a fresh Face per caller; only the parse is cached.
+	// parsedFont is the shared immutable *opentype.Font. The font.Face itself
+	// is NOT shareable: opentype.Face owns reusable rasterizer/mask/sfnt
+	// buffers, so every Compose gets its own Face from the leased parsed font.
 	parsedFont  *opentype.Font
 	parsedTried bool
 	parsedErr   error
+
+	// Lease state, guarded by fontMu.
+	fontRefs  int
+	fontTimer *time.Timer
+	fontEpoch uint64
+	fontLoads int
+	fontDrops int
+
+	// previewFontIdleTTL is the short idle period after the last collage.
+	previewFontIdleTTL = 30 * time.Second
 )
+
+// previewFontIdleSetting resolves the idle period (environment override wins).
+func previewFontIdleSetting() time.Duration {
+	if raw := strings.TrimSpace(os.Getenv(previewFontIdleEnv)); raw != "" {
+		if seconds, err := strconv.Atoi(raw); err == nil && seconds >= 0 {
+			return time.Duration(seconds) * time.Second
+		}
+	}
+	return previewFontIdleTTL
+}
+
+// previewFontLease is one shared hold on the parsed preview font. Obtain it
+// with acquirePreviewFont and always release it.
+type previewFontLease struct {
+	parsed *opentype.Font
+}
+
+// face returns a fresh font.Face for size from the leased parsed font (the
+// bitmap fallback when no usable font exists).
+func (l *previewFontLease) face(size int) font.Face {
+	if l == nil || l.parsed == nil || size < 1 {
+		return basicfont.Face7x13
+	}
+	face, err := opentype.NewFace(l.parsed, &opentype.FaceOptions{
+		Size:    float64(size),
+		DPI:     72,
+		Hinting: font.HintingNone,
+	})
+	if err != nil || face == nil {
+		return basicfont.Face7x13
+	}
+	return face
+}
+
+// release drops this hold; when the last hold ends the idle timer is armed.
+func (l *previewFontLease) release() {
+	if l == nil {
+		return
+	}
+	fontMu.Lock()
+	defer fontMu.Unlock()
+	if fontRefs > 0 {
+		fontRefs--
+	}
+	if fontRefs != 0 {
+		return
+	}
+	ttl := previewFontIdleSetting()
+	if ttl <= 0 {
+		return
+	}
+	fontEpoch++
+	epoch := fontEpoch
+	if fontTimer != nil {
+		fontTimer.Stop()
+	}
+	// The idle callback runs with fontMu held and drops the font only when no
+	// newer lease or timer has moved the epoch in the meantime.
+	fontTimer = time.AfterFunc(ttl, func() {
+		fontMu.Lock()
+		defer fontMu.Unlock()
+		if epoch != fontEpoch || fontRefs != 0 {
+			return
+		}
+		dropPreviewFontLocked()
+		fontTimer = nil
+		fontDrops++
+	})
+}
+
+// acquirePreviewFont loads (or reuses) the parsed font and takes a lease.
+// Concurrent callers share one load: the mutex serialises the first load and
+// every later caller only increments the refcount.
+func acquirePreviewFont() *previewFontLease {
+	fontMu.Lock()
+	defer fontMu.Unlock()
+	if fontTimer != nil {
+		fontTimer.Stop()
+		fontTimer = nil
+	}
+	fontEpoch++ // invalidates callbacks captured before this lease
+	parsed, err := loadParsedFontLocked()
+	if err != nil {
+		parsed = nil
+	}
+	fontRefs++
+	return &previewFontLease{parsed: parsed}
+}
 
 // loadFontDataLocked must be called with fontMu held.
 func loadFontDataLocked() ([]byte, error) {
@@ -165,11 +282,10 @@ func loadFontDataLocked() ([]byte, error) {
 	return nil, fontErr
 }
 
-// loadParsedFont parses the font data once; the resulting *opentype.Font is
-// immutable and shared by every Face.
-func loadParsedFont() (*opentype.Font, error) {
-	fontMu.Lock()
-	defer fontMu.Unlock()
+// loadParsedFontLocked parses the font data once; the resulting
+// *opentype.Font is immutable and shared by every Face. Must be called with
+// fontMu held.
+func loadParsedFontLocked() (*opentype.Font, error) {
 	if parsedTried {
 		return parsedFont, parsedErr
 	}
@@ -185,13 +301,15 @@ func loadParsedFont() (*opentype.Font, error) {
 		return nil, parseErr
 	}
 	parsedFont = parsed
+	fontLoads++
 	return parsedFont, nil
 }
 
-// resetFontCacheForTests clears the cached font state (test helper).
-func resetFontCacheForTests() {
-	fontMu.Lock()
-	defer fontMu.Unlock()
+// dropPreviewFontLocked forgets the font bytes and the parsed font so the next
+// GC/scavenger can return them to the OS. fontData and the font's internal
+// source slice share one backing array, so both references must go. Must be
+// called with fontMu held.
+func dropPreviewFontLocked() {
 	fontData = nil
 	fontTried = false
 	fontErr = nil
@@ -200,23 +318,28 @@ func resetFontCacheForTests() {
 	parsedErr = nil
 }
 
+// resetFontCacheForTests clears cached font state and the idle timer.
+func resetFontCacheForTests() {
+	fontMu.Lock()
+	defer fontMu.Unlock()
+	if fontTimer != nil {
+		fontTimer.Stop()
+		fontTimer = nil
+	}
+	fontEpoch++
+	fontRefs = 0
+	fontLoads = 0
+	fontDrops = 0
+	dropPreviewFontLocked()
+}
+
+// faceForSize returns a fresh Face from the shared parsed font (a short-lived
+// lease kept only for the call; Compose holds one lease for the whole collage
+// and builds its faces from it directly).
 func faceForSize(size int) font.Face {
-	if size < 1 {
-		return basicfont.Face7x13
-	}
-	parsed, err := loadParsedFont()
-	if err != nil || parsed == nil {
-		return basicfont.Face7x13
-	}
-	face, err := opentype.NewFace(parsed, &opentype.FaceOptions{
-		Size:    float64(size),
-		DPI:     72,
-		Hinting: font.HintingNone,
-	})
-	if err != nil || face == nil {
-		return basicfont.Face7x13
-	}
-	return face
+	lease := acquirePreviewFont()
+	defer lease.release()
+	return lease.face(size)
 }
 
 func parseFontData(data []byte) (*opentype.Font, error) {
@@ -303,10 +426,8 @@ func textBounds(text string, face font.Face) (int, int) {
 	return int(advance.Ceil()), ascent + descent
 }
 
-func drawHeader(dst *image.NRGBA, meta HeaderMeta, width int) {
+func drawHeader(dst *image.NRGBA, meta HeaderMeta, width int, titleFace, metaFace font.Face) {
 	const margin = 20
-	titleFace := faceForSize(26)
-	metaFace := faceForSize(20)
 	filename := meta.Filename
 	if filename == "" {
 		filename = "未知文件"
@@ -344,8 +465,7 @@ func drawHeader(dst *image.NRGBA, meta HeaderMeta, width int) {
 	drawText(dst, margin, 84, ellipsize(lineTwo, metaFace, width-margin*2), metaFace, headerMeta)
 }
 
-func drawTimestamp(dst *image.NRGBA, x, y int, timestamp float64) {
-	face := faceForSize(19)
+func drawTimestamp(dst *image.NRGBA, x, y int, timestamp float64, face font.Face) {
 	label := timestampText(timestamp)
 	tw, th := textBounds(label, face)
 	const stroke = 2
@@ -360,10 +480,17 @@ func Compose(frames []CollageFrame, meta HeaderMeta, target string, columns int)
 	if frameCount == 0 {
 		frameCount = 1
 	}
+	// One shared lease for the whole collage; the idle timer only starts after
+	// the last Compose finished (release).
+	lease := acquirePreviewFont()
+	defer lease.release()
+	titleFace := lease.face(26)
+	metaFace := lease.face(20)
+	timestampFace := lease.face(19)
 	width, height, cols, _ := CollageSize(columns, frameCount)
 	canvas := Fill(width, height, canvasColor)
 	fillRect(canvas, 0, 0, width, HeaderHeight, headerColor)
-	drawHeader(canvas, meta, width)
+	drawHeader(canvas, meta, width, titleFace, metaFace)
 	if len(frames) > MaxFrames {
 		frames = frames[:MaxFrames]
 	}
@@ -379,7 +506,7 @@ func Compose(frames []CollageFrame, meta HeaderMeta, target string, columns int)
 			picture = Resize(picture, FrameWidth, FrameHeight)
 		}
 		pasteNRGBA(canvas, x, y, picture)
-		drawTimestamp(canvas, x, y, frame.Timestamp)
+		drawTimestamp(canvas, x, y, frame.Timestamp, timestampFace)
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return err
