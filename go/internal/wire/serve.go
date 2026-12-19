@@ -80,6 +80,19 @@ func (a *App) ServePlan(ctx context.Context, plan httpsrv.ListenerPlan) error {
 	}
 	wg.Add(1)
 	go serveOn(servers[0], httpListener)
+	// 194: warm the overview collection cache in the background once the
+	// listener is bound. The first overview request after a restart then
+	// finds the catalog/availability snapshots ready; the warmup never delays
+	// HTTP readiness and never blocks a request (the first request shares the
+	// single-flight build if it arrives before the warmup finishes).
+	go func() {
+		select {
+		case <-ctx.Done():
+			return
+		default:
+		}
+		a.Server.WarmOverview()
+	}()
 	if tlsListener != nil {
 		servers = append(servers, &http.Server{Handler: handler})
 		wg.Add(1)

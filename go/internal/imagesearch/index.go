@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,11 @@ import (
 	"javsp-go/internal/imaging"
 	"javsp-go/internal/tasks"
 )
+
+// scanLatencyEnv is a diagnostics-only switch: it sleeps on the background
+// scan goroutine once per film to simulate slow FUSE media I/O on a fast
+// runner. The default (unset) adds no delay, i.e. production behaviour.
+const scanLatencyEnv = "JAVSP_IMAGESEARCH_SCAN_LATENCY_MS"
 
 const (
 	indexInterval      = 300 * time.Second
@@ -74,6 +80,15 @@ type IndexDeps struct {
 	ScanDelay  float64       // 0 => default 2 (Python scan_delay)
 	Interval   time.Duration // 0 => 300s
 	Clock      func() time.Time
+	// CPUClock replaces the checkpoint CPU-time source (tests); nil =>
+	// processCPUSeconds. It mirrors Python's time.thread_time() so a blocking
+	// FUSE read does not count as work and inflate the scan_delay sleep.
+	CPUClock func() float64
+	// ScanLatency simulates slow per-film media I/O (env
+	// JAVSP_IMAGESEARCH_SCAN_LATENCY_MS): CI gates use it to keep the
+	// background scan running while they assert the first overview is not
+	// blocked by it. Zero (default) adds no delay.
+	ScanLatency time.Duration
 }
 
 type prevRow struct {
@@ -111,6 +126,8 @@ type ImageIndex struct {
 	scanDelay   float64
 	interval    time.Duration
 	clock       func() time.Time
+	cpu         func() float64
+	scanLatency time.Duration
 
 	mu          sync.Mutex
 	notifyCh    chan struct{}
@@ -173,6 +190,16 @@ func NewIndex(deps IndexDeps) *ImageIndex {
 	if scanDelay == 0 {
 		scanDelay = 2
 	}
+	cpuClock := deps.CPUClock
+	if cpuClock == nil {
+		cpuClock = processCPUSeconds
+	}
+	scanLatency := deps.ScanLatency
+	if raw := strings.TrimSpace(os.Getenv(scanLatencyEnv)); raw != "" {
+		if ms, err := strconv.ParseFloat(raw, 64); err == nil && ms > 0 {
+			scanLatency = time.Duration(ms * float64(time.Millisecond))
+		}
+	}
 	idx := &ImageIndex{
 		path:          filepath.Join(dataDir, "image-search.sqlite3"),
 		dataDir:       dataDir,
@@ -182,6 +209,8 @@ func NewIndex(deps IndexDeps) *ImageIndex {
 		scanDelay:     scanDelay,
 		interval:      interval,
 		clock:         clock,
+		cpu:           cpuClock,
+		scanLatency:   scanLatency,
 		notifyCh:      make(chan struct{}, 1),
 		stopCh:        make(chan struct{}),
 		pending:       true,
@@ -503,7 +532,7 @@ func (i *ImageIndex) scanStaged(ctx context.Context, db *sql.DB, rebuild bool, d
 	}); err != nil {
 		return 0, 0, err
 	}
-	if err := i.checkpoint(time.Now()); err != nil {
+	if err := i.checkpoint(i.cpu()); err != nil {
 		return 0, 0, err
 	}
 	tx, err := db.BeginTx(ctx, nil)
@@ -534,7 +563,12 @@ func (i *ImageIndex) scanStaged(ctx context.Context, db *sql.DB, rebuild bool, d
 // Python for-film-in-films loop (image_search._scan); the caller streams films
 // from forEachFilm so a paused scan does not materialise the whole catalog.
 func (i *ImageIndex) scanFilm(ctx context.Context, db *sql.DB, film *imageIndexFilm, rebuild bool, dirty map[string]bool, bound map[string]map[string]bool) error {
-	started := time.Now()
+	if i.scanLatency > 0 {
+		// Simulated media I/O latency (CI gate): wall-clock blocking time, not
+		// CPU work, so the checkpoint below still measures CPU only.
+		time.Sleep(i.scanLatency)
+	}
+	started := i.cpu()
 	known := bound[film.ID]
 	previous := map[string]prevRow{}
 	if !rebuild {
@@ -586,7 +620,7 @@ func (i *ImageIndex) scanFilm(ctx context.Context, db *sql.DB, film *imageIndexF
 			if err := i.checkpoint(started); err != nil {
 				return err
 			}
-			started = time.Now()
+			started = i.cpu()
 			imageID := sha256HexText(film.ID + "\x00" + kind + "\x00" + path)
 			if seen[imageID] {
 				continue
@@ -644,16 +678,23 @@ func (i *ImageIndex) incScanned() {
 	i.mu.Unlock()
 }
 
-func (i *ImageIndex) checkpoint(started time.Time) error {
+func (i *ImageIndex) checkpoint(started float64) error {
 	i.mu.Lock()
 	paused := i.paused
 	i.mu.Unlock()
 	if paused || i.isStopped() {
 		return errScanStopped
 	}
-	delay := time.Since(started).Seconds() * i.scanDelay
-	if delay > 0 {
-		timer := time.NewTimer(time.Duration(delay * float64(time.Second)))
+	// Python: delay = max(0, time.thread_time() - started) * self.scan_delay.
+	// CPU time (not wall time) keeps FUSE I/O waits out of the throttling
+	// budget: the scan never sleeps for time it spent blocked on the mount.
+	delay := (i.cpu() - started) * i.scanDelay
+	if delay < 0 {
+		delay = 0
+	}
+	delaySeconds := delay
+	if delaySeconds > 0 {
+		timer := time.NewTimer(time.Duration(delaySeconds * float64(time.Second)))
 		select {
 		case <-timer.C:
 		case <-i.stopCh:
@@ -687,42 +728,51 @@ func (i *ImageIndex) isStopped() bool {
 func (i *ImageIndex) forEachFilm(ctx context.Context, fn func(*imageIndexFilm) error) error {
 	if i.db != nil {
 		last := ""
+		type filmRow struct {
+			id      string
+			summary string
+			payload string
+		}
 		for {
 			rows, err := i.db.QueryContext(ctx, "SELECT id, summary, payload FROM library_films WHERE id>? ORDER BY id LIMIT 128", last)
 			if err != nil {
 				return err
 			}
-			count := 0
-			var stop error
+			// Materialise the chunk and release the connection BEFORE calling
+			// fn, exactly like Python's films() (`.fetchall()` inside `with
+			// task_store.connection()`). tasks.db is opened with a single
+			// connection; iterating rows while fn does FUSE reads/fingerprints
+			// held that one connection for the whole scan and blocked every
+			// concurrent overview/detail request behind it (NAS: 12.8s on the
+			// first request after a restart).
+			batch := make([]filmRow, 0, 128)
 			for rows.Next() {
-				var id, summaryText, payloadText string
-				if err := rows.Scan(&id, &summaryText, &payloadText); err != nil {
+				var row filmRow
+				if err := rows.Scan(&row.id, &row.summary, &row.payload); err != nil {
 					rows.Close()
 					return err
 				}
-				film := filmFromRow(id, decodeMap(summaryText), decodeMap(payloadText))
-				last = id
-				count++
-				if err := fn(film); err != nil {
-					stop = err
-					break
-				}
+				batch = append(batch, row)
 			}
-			if stop == nil {
-				if err := rows.Err(); err != nil {
-					rows.Close()
-					return err
-				}
+			if err := rows.Err(); err != nil {
+				rows.Close()
+				return err
 			}
 			rows.Close()
-			if stop != nil {
-				return stop
+			if len(batch) == 0 {
+				return nil
 			}
-			if count < 128 {
-				break
+			for _, row := range batch {
+				last = row.id
+				film := filmFromRow(row.id, decodeMap(row.summary), decodeMap(row.payload))
+				if err := fn(film); err != nil {
+					return err
+				}
+			}
+			if len(batch) < 128 {
+				return nil
 			}
 		}
-		return nil
 	}
 	if i.tasks != nil {
 		catalog, err := i.tasks.Catalog(ctx)

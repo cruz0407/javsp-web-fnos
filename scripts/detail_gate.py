@@ -116,6 +116,18 @@ COLD_FIRST_FACTOR = 1.2
 COLD_FIRST_CONCURRENCY = 6
 COLD_FIRST_SINGLE_BUDGET_MS = 250.0
 COLD_FIRST_SETTLE_SECONDS = 0.3
+# 189·194: restart startup. A cold Go process starts the image-search index
+# scan in the background while the first overview request arrives. The NAS
+# measured the first overview at 12.8s — exactly the scan duration — because
+# the scan held tasks.db's single connection for its whole run (the same
+# initialization blocked concurrent detail + fanart at ~13.5s). The gate
+# simulates slow media stat with JAVSP_LIBRARY_STAT_LATENCY_MS and asserts the
+# first overview <= 2s and every concurrent detail/fanart request <= 500ms
+# while the background scan is still building.
+STARTUP_OVERVIEW_BUDGET_MS = 2000.0
+STARTUP_CONCURRENT_BUDGET_MS = 500.0
+STARTUP_STAT_LATENCY_ENV = "JAVSP_LIBRARY_STAT_LATENCY_MS"
+STARTUP_STAT_LATENCY_MS = "1"
 # The per-file suffixes incremental.Inspector._SIGNATURE_SUFFIXES hashes into a
 # directory signature (video + nfo + image extensions).
 SIGNATURE_SUFFIXES = {
@@ -406,6 +418,16 @@ print(json.dumps({"fixture": str(root), "media": str(media),
                   "trim_img_dir": str(root / "img"), "films": catalog},
                  ensure_ascii=False))
 '''
+
+
+def _image_search_state(response) -> str:
+    """The image-search index state string (``building``/``ready``/...) from a
+    /api/image-search/status HTTP response; ``<status N>`` when unreadable."""
+    try:
+        payload = json.loads(response.body.decode("utf-8"))
+        return str(payload.get("state"))
+    except (ValueError, AttributeError, UnicodeDecodeError):
+        return f"<status {getattr(response, 'status', '?')}>"
 
 
 def batch_mean(values):
@@ -1115,7 +1137,8 @@ class Gate:
         values.update(h.extra_env)
         return values
 
-    def _start_cross_server(self, kind: str, data_dir: Path, work: Path, tag: str):
+    def _start_cross_server(self, kind: str, data_dir: Path, work: Path, tag: str,
+                            pause_scan: bool = True):
         h = self.h
         port = sc.free_port()
         log_path = work / f"{kind}-{tag}.log"
@@ -1150,10 +1173,11 @@ class Gate:
             response = client.login()
             if response.status != 200:
                 raise RuntimeError(f"{kind} cross login failed: {response.status}")
-            # Stop the background image-index scan before timing the first
-            # artwork hit so CPU contention cannot masquerade as cache work.
-            with contextlib.suppress(Exception):
-                client.request("POST", "/api/image-search/pause", body={"paused": True})
+            if pause_scan:
+                # Stop the background image-index scan before timing the first
+                # artwork hit so CPU contention cannot masquerade as cache work.
+                with contextlib.suppress(Exception):
+                    client.request("POST", "/api/image-search/pause", body={"paused": True})
         except BaseException:
             self._stop_cross_proc(proc, out)
             raise
@@ -1477,6 +1501,151 @@ class Gate:
         self.cold_first_summary = summary
         return summary
 
+    # -- 189·194 restart startup ---------------------------------------------
+    def _startup_burst(self, port: int, film_id: str, count: int) -> dict:
+        """Fire the first overview + detail + fanart/0..count-1?width=320 at once.
+
+        One client (own cookie jar) per request, all released from a barrier:
+        the overview is the request the NAS measured at 12.8s and the detail /
+        fanart burst is what queued behind the same initialization (~13.5s).
+        """
+        paths = ["/api/tasks/overview-groups?by=all", f"/api/tasks/{film_id}"]
+        paths += [f"/api/tasks/{film_id}/fanart/{index}?width=320"
+                  for index in range(count)]
+        clients = []
+        for _ in paths:
+            client = sc.Client(port)
+            if client.login().status != 200:
+                raise RuntimeError(f"startup-gate login failed on port {port}")
+            clients.append(client)
+        status_client = sc.Client(port)
+        if status_client.login().status != 200:
+            raise RuntimeError(f"startup-gate status login failed on port {port}")
+        before = status_client.request("GET", "/api/image-search/status")
+        outcomes: dict[str, tuple] = {}
+        barrier = threading.Barrier(len(paths) + 1)
+
+        def fire(path, client, gate=barrier, out=outcomes):
+            gate.wait()
+            start = time.perf_counter()
+            response = client.request("GET", path, timeout=180)
+            out[path] = (response, (time.perf_counter() - start) * 1000)
+
+        threads = [threading.Thread(target=fire, args=(path, client))
+                   for path, client in zip(paths, clients, strict=False)]
+        for thread in threads:
+            thread.start()
+        wall_start = time.perf_counter()
+        barrier.wait()
+        for thread in threads:
+            thread.join()
+        wall_ms = (time.perf_counter() - wall_start) * 1000
+        after = status_client.request("GET", "/api/image-search/status")
+        return {"paths": paths, "outcomes": outcomes, "wall_ms": wall_ms,
+                "state_before": _image_search_state(before),
+                "state_after": _image_search_state(after)}
+
+    def startup_overview_gate(self):
+        """189·194: first overview after a restart must not wait for initialization.
+
+        Starts a fresh Go process on a fixture copy whose image-search index
+        has to be built from scratch (the background scan keeps running for
+        tens of seconds) and immediately fires the first overview together
+        with detail + fanart/0..5?width=320. Slow media stat is simulated with
+        JAVSP_LIBRARY_STAT_LATENCY_MS. Asserts:
+
+        * first overview <= 2000ms;
+        * every concurrent detail/fanart request <= 500ms;
+        * all routes answer 200 and the background scan is still ``building``
+          while those requests were served (the overview did not wait for it).
+        """
+        h = self.h
+        film = max(self.catalog, key=lambda entry: entry.get("stills", 0))
+        count = min(COLD_FIRST_CONCURRENCY, int(film.get("stills", 0)))
+        name = ("restart first overview <=2s + detail/fanart <=500ms while the "
+                "image-search scan is building (slow stat)")
+        summary = {"film": film["code"], "concurrency": count,
+                   "overview_budget_ms": STARTUP_OVERVIEW_BUDGET_MS,
+                   "concurrent_budget_ms": STARTUP_CONCURRENT_BUDGET_MS,
+                   "stat_latency_ms": STARTUP_STAT_LATENCY_MS}
+        if self.skip_timing:
+            self.report.add("byte", name, True, gating=False, skipped=True,
+                            details={"reason": "--skip-timing", "summary": summary})
+            summary.update({"passed": True, "skipped": True})
+            self.startup_summary = summary
+            return summary
+        if count < 1:
+            self.report.add("byte", name, False, gating=True,
+                            details={"reason": "fixture has no film with stills"})
+            summary.update({"passed": False, "error": "no film with stills"})
+            self.startup_summary = summary
+            return summary
+        work = h.root / "startup-overview"
+        if work.exists():
+            with contextlib.suppress(OSError):
+                shutil.rmtree(work)
+        with contextlib.suppress(OSError):
+            work.mkdir(parents=True, exist_ok=True)
+        current = None
+        previous_env = dict(h.extra_env)
+        try:
+            h.extra_env[STARTUP_STAT_LATENCY_ENV] = STARTUP_STAT_LATENCY_MS
+            data = work / "go-data"
+            shutil.copytree(h.root / "fixture" / "data", data)
+            proc, out, client = self._start_cross_server(
+                "go", data, work, "startup", pause_scan=False)
+            current = (proc, out)
+            burst = self._startup_burst(client.port, film["id"], count)
+            self._stop_cross_proc(proc, out)
+            current = None
+            failures = []
+            for path in burst["paths"]:
+                response, _ = burst["outcomes"][path]
+                if response.status != 200:
+                    failures.append(f"{path}: status={response.status}")
+            overview_path = burst["paths"][0]
+            overview_ms = burst["outcomes"][overview_path][1]
+            first_view = burst["outcomes"][overview_path][0]
+            if not first_view.body:
+                failures.append("overview body is empty")
+            others = [burst["outcomes"][path][1] for path in burst["paths"][1:]]
+            slowest = max(others) if others else 0.0
+            if overview_ms > STARTUP_OVERVIEW_BUDGET_MS:
+                failures.append(f"first overview {overview_ms:.1f}ms > "
+                                f"{STARTUP_OVERVIEW_BUDGET_MS:.0f}ms")
+            if slowest > STARTUP_CONCURRENT_BUDGET_MS:
+                failures.append(f"slowest concurrent detail/fanart {slowest:.1f}ms > "
+                                f"{STARTUP_CONCURRENT_BUDGET_MS:.0f}ms")
+            if burst["state_after"] != "building":
+                failures.append(
+                    "image-search state after the burst = "
+                    f"{burst['state_after']!r}, want 'building' (the scan must still "
+                    "be running: requests must not wait for initialization)")
+            summary.update({
+                "passed": not failures,
+                "failures": failures[:10],
+                "overview_ms": round(overview_ms, 2),
+                "detail_ms": round(burst["outcomes"][burst["paths"][1]][1], 2),
+                "fanart_ms": [round(burst["outcomes"][path][1], 2)
+                              for path in burst["paths"][2:]],
+                "slowest_concurrent_ms": round(slowest, 2),
+                "wall_ms": round(burst["wall_ms"], 2),
+                "image_search_state_before": burst["state_before"],
+                "image_search_state_after": burst["state_after"],
+            })
+            self.report.add("byte", name, not failures, gating=True, details=summary)
+        except BaseException as error:  # noqa: BLE001 - record as a gating failure
+            summary.update({"passed": False, "error": repr(error)})
+            self.report.add("byte", name, False, gating=True,
+                            details={"reason": repr(error)})
+        finally:
+            h.extra_env.clear()
+            h.extra_env.update(previous_env)
+            if current is not None:
+                self._stop_cross_proc(*current)
+        self.startup_summary = summary
+        return summary
+
     def timing_gates(self):
         summary = {}
         for endpoint in ENDPOINTS:
@@ -1626,6 +1795,8 @@ def main(argv=None) -> int:
         gate_summary["cross_cache"] = cross_summary
         cold_first_summary = gate.cold_first_gate()
         gate_summary["cold_first"] = cold_first_summary
+        startup_summary = gate.startup_overview_gate()
+        gate_summary["startup_overview"] = startup_summary
     except BaseException as error:  # noqa: BLE001
         report.note(f"gate aborted: {error!r}")
         if harness is not None:
@@ -1655,6 +1826,7 @@ def main(argv=None) -> int:
         "timing": gate_summary,
         "cross_cache": getattr(gate, "cross_summary", None) if gate else None,
         "cold_first": getattr(gate, "cold_first_summary", None) if gate else None,
+        "startup_overview": getattr(gate, "startup_summary", None) if gate else None,
         "parity_failures": gate.parity_failures if gate else [],
         "notes": report.notes,
         "summary": report.summary(),

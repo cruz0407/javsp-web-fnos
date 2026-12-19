@@ -224,6 +224,17 @@ func (s *Server) isDocker() bool {
 // HandlerFunc returns an HTTPError to be written as FastAPI's {"detail":...}.
 type HandlerFunc func(w http.ResponseWriter, r *http.Request) *HTTPError
 
+// WarmOverview pre-builds the overview/collection caches (LibraryService.
+// WarmOverview). The wire startup calls it in a background goroutine once the
+// listener is bound, so the first overview after a restart does not pay the
+// cold catalog/availability build on the request path.
+func (s *Server) WarmOverview() {
+	if s == nil || s.lib == nil {
+		return
+	}
+	s.lib.WarmOverview(s.libraryLibraries())
+}
+
 // Handler returns the complete middleware-wrapped HTTP handler (asset cache
 // headers, GZip, panic recovery) used by both listeners.
 func (s *Server) Handler() http.Handler {
