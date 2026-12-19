@@ -1874,6 +1874,7 @@ def update_task_details(task_id: str, body: TaskMetadataBody, _: dict = Depends(
 
 @app.get("/api/tasks/{task_id}/cover/{index:int}")
 def task_cover(task_id: str, index: int, request: Request, thumbnail: bool = False,
+               width: int | None = Query(None, ge=64, le=2560),
                scope: Literal['library', 'task'] = 'library', _: dict = Depends(current_user)) -> Response:
     if task_id.startswith('media-'):
         return _media_image_response(task_id, 'cover', index, request, thumbnail)
@@ -1886,7 +1887,10 @@ def task_cover(task_id: str, index: int, request: Request, thumbnail: bool = Fal
         if fallback is not None:
             return fallback
         raise HTTPException(status_code=404, detail="封面不存在")
-    return image_response(path, request, thumbnail)
+    try:
+        return image_response(path, request, thumbnail, width=width, portrait=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="图片尺寸无效") from exc
 
 
 def _cover_edit_context(task_id: str) -> dict:

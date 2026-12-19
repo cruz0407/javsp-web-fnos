@@ -1,6 +1,7 @@
 package artwork
 
 import (
+	"image/color"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -176,5 +177,42 @@ func TestDerivativeCacheVersionKeepsWhitespaceMatchesPython(t *testing.T) {
 	key := imaging.CacheKey(f.poster, 0, resolved, version)
 	if !fileExists(filepath.Join(f.dataDir, "thumbnails", key+".revision")) {
 		t.Errorf("derivative marker missing for raw padded version key %s", key)
+	}
+}
+
+// TestCoverWidthDerivativeKeepsRequestedWidth: an explicit width on /cover
+// derives a portrait JPEG whose output width equals the request (height capped
+// at 1.5x), mirroring artwork._derivative_box(portrait=True). A square box
+// would shrink a 7:10 poster to 0.7x the requested width.
+func TestCoverWidthDerivativeKeepsRequestedWidth(t *testing.T) {
+	f := newTestFixture(t)
+	writeJPEGFile(t, f.poster, 800, 1200, color.NRGBA{R: 120, G: 60, B: 180, A: 255})
+	rec := f.request(t, "GET", "/api/tasks/task-1/cover/0?width=480", nil, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	cfg, _, err := imaging.DecodeConfigBytes(rec.Body.Bytes())
+	if err != nil {
+		t.Fatalf("derivative is not a valid JPEG: %v", err)
+	}
+	if cfg.Width != 480 || cfg.Height != 720 {
+		t.Errorf("derivative dimensions = %dx%d, want 480x720", cfg.Width, cfg.Height)
+	}
+	info, err := os.Stat(f.poster)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved := imaging.AbsolutePath(f.poster)
+	_, etag := imaging.Revision(resolved, info.ModTime().UnixNano(), info.Size(), "w480", "")
+	if got := rec.Header().Get("ETag"); got != etag {
+		t.Errorf("ETag = %q, want %q", got, etag)
+	}
+	key := imaging.CacheKey(f.poster, 480, resolved, "")
+	if !fileExists(filepath.Join(f.dataDir, "thumbnails", key+".jpg")) {
+		t.Errorf("cover width derivative missing for key %s", key)
+	}
+	bad := f.request(t, "GET", "/api/tasks/task-1/cover/0?width=333", nil, "")
+	if bad.Code != http.StatusBadRequest || decodeJSONBody(t, bad)["detail"] != "图片尺寸无效" {
+		t.Errorf("unsupported width = %d %s", bad.Code, bad.Body.String())
 	}
 }

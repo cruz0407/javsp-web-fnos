@@ -39,11 +39,20 @@ func (s *Service) imageResponse(w http.ResponseWriter, r *http.Request, sourcePa
 // source (the fanart/cover handlers resolve the path with a stat-keyed gallery
 // cache; a conditional revalidation must not stat the same file twice).
 func (s *Service) imageResponseInfo(w http.ResponseWriter, r *http.Request, sourcePath string, info os.FileInfo, thumbnail bool, width int) error {
+	return s.imageResponseInfoPortrait(w, r, sourcePath, info, thumbnail, width, false)
+}
+
+// imageResponseInfoPortrait is imageResponseInfo for the cover route, whose
+// explicit width derives a portrait poster whose output width equals width.
+func (s *Service) imageResponseInfoPortrait(w http.ResponseWriter, r *http.Request, sourcePath string, info os.FileInfo, thumbnail bool, width int, portrait bool) error {
 	if info.IsDir() {
 		return fail(http.StatusNotFound, "图片不存在")
 	}
 	resolved := imaging.AbsolutePath(sourcePath)
 	boxW, boxH, boxErr := imaging.DerivativeBox(thumbnail, width)
+	if portrait {
+		boxW, boxH, boxErr = imaging.PortraitDerivativeBox(thumbnail, width)
+	}
 	if boxErr != nil {
 		return errUnsupportedWidth
 	}

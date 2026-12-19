@@ -26,10 +26,15 @@ _CACHE_MAX_FILES = 4096
 _CACHE_MAX_BYTES = 512 * 1024 * 1024
 
 
-def _derivative_box(thumbnail: bool, width: int | None) -> tuple[int, int] | None:
+def _derivative_box(thumbnail: bool, width: int | None, portrait: bool = False) -> tuple[int, int] | None:
     if width is not None:
         if width not in DERIVATIVE_WIDTHS:
             raise ValueError('unsupported derivative width')
+        if portrait:
+            # Portrait posters (/cover with width) keep the requested width as
+            # the output width by allowing a taller box; a square box shrinks a
+            # 7:10 cover to 0.7x the requested width.
+            return width, width * 3 // 2
         # A square box bounds both dimensions while keeping the requested width
         # as the ceiling for landscape fanart and stills.
         return width, width
@@ -132,10 +137,11 @@ def invalidate_derivatives(path: Path) -> None:
         item.unlink(missing_ok=True)
 
 
-def image_response(path: Path, request, thumbnail: bool = False, width: int | None = None):
+def image_response(path: Path, request, thumbnail: bool = False, width: int | None = None,
+                   portrait: bool = False):
     stat = path.stat()
     resolved = str(path.resolve())
-    box = _derivative_box(thumbnail, width)
+    box = _derivative_box(thumbnail, width, portrait)
     spec = f'w{width}' if width is not None else str(thumbnail)
     params = getattr(request, 'query_params', None)
     version = str(params.get('v') or '') if isinstance(params, Mapping) else ''

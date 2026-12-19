@@ -193,6 +193,19 @@ textarea { resize: vertical; }
   gap: var(--masonry-gap);
   align-items: start;
 }
+/* Pre-hydration/skeleton fallback mirroring masonryColumns(contentWidth) in
+   masonry-layout.ts; the packed Masonry grid sets these inline from the
+   measured content width. */
+@media (min-width: 1237px) { .masonry { --masonry-columns: 5; --masonry-gap: 12px; } }
+@media (min-width: 1599px) { .masonry { --masonry-columns: 6; --masonry-gap: 16px; } }
+@media (min-width: 1925px) { .masonry { --masonry-columns: 7; --masonry-gap: 20px; } }
+@media (min-width: 2205px) { .masonry { --masonry-columns: 8; --masonry-gap: 20px; } }
+@media (min-width: 2485px) { .masonry { --masonry-columns: 9; --masonry-gap: 20px; } }
+@media (min-width: 2765px) { .masonry { --masonry-columns: 10; --masonry-gap: 20px; } }
+@media (min-width: 3045px) { .masonry { --masonry-columns: 11; --masonry-gap: 20px; } }
+@media (min-width: 3325px) { .masonry { --masonry-columns: 12; --masonry-gap: 20px; } }
+@media (min-width: 3605px) { .masonry { --masonry-columns: 13; --masonry-gap: 20px; } }
+@media (min-width: 3885px) { .masonry { --masonry-columns: 14; --masonry-gap: 20px; } }
 .masonry[data-packed] { display: block; }
 .masonry[data-packed] > .poster-card {
   position: absolute;

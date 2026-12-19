@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
+import { resolveMasonryLayout } from './masonry-layout';
+import type { MasonryState } from './masonry-layout';
 
 export function Masonry({ children }: { children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
@@ -9,12 +11,23 @@ export function Masonry({ children }: { children: ReactNode }) {
     if (!window.ResizeObserver) return;
     grid.dataset.packed = '';
     let width = -1;
+    let state: MasonryState | undefined;
+    let appliedColumns = -1;
+    let appliedGap = -1;
 
     function arrange() {
-      const style = getComputedStyle(grid);
-      const columns = Number(style.getPropertyValue('--masonry-columns'));
-      const gap = parseFloat(style.getPropertyValue('--masonry-gap'));
       const nextWidth = grid.getBoundingClientRect().width;
+      if (!(nextWidth > 0)) return;
+      state = resolveMasonryLayout(state, nextWidth);
+      const { columns, gap } = state;
+      if (columns !== appliedColumns) {
+        appliedColumns = columns;
+        grid.style.setProperty('--masonry-columns', String(columns));
+      }
+      if (gap !== appliedGap) {
+        appliedGap = gap;
+        grid.style.setProperty('--masonry-gap', `${gap}px`);
+      }
       const stride = (nextWidth + gap) / columns;
       const heights = Array<number>(columns).fill(0);
       const cards = grid.children as HTMLCollectionOf<HTMLElement>;
@@ -53,6 +66,8 @@ export function Masonry({ children }: { children: ReactNode }) {
       resize.disconnect();
       delete grid.dataset.packed;
       grid.style.height = '';
+      grid.style.removeProperty('--masonry-columns');
+      grid.style.removeProperty('--masonry-gap');
       for (const card of grid.children as HTMLCollectionOf<HTMLElement>) card.style.translate = '';
     };
   }, []);

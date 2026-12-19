@@ -313,6 +313,10 @@ func (s *Service) handleCoverImage(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
+	width, err := parseWidthQuery(r)
+	if err != nil {
+		return err
+	}
 	scope, err := queryLiteral(r, "scope", "library", map[string]bool{"library": true, "task": true})
 	if err != nil {
 		return err
@@ -328,7 +332,14 @@ func (s *Service) handleCoverImage(w http.ResponseWriter, r *http.Request) error
 		}
 		return fail(404, "封面不存在")
 	}
-	return s.imageResponseInfo(w, r, path, info, thumbnail, 0)
+	widthValue := 0
+	if width != nil {
+		widthValue = *width
+	}
+	if err := s.imageResponseInfoPortrait(w, r, path, info, thumbnail, widthValue, true); err != nil {
+		return derivativeWidthError(err)
+	}
+	return nil
 }
 
 func (s *Service) handleFanartImage(w http.ResponseWriter, r *http.Request) error {
