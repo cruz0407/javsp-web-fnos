@@ -859,3 +859,69 @@ func TestCopyHandlerRegistersManualBrowserScope(t *testing.T) {
 		t.Fatalf("manual scope not closed: %v", scopes.closed)
 	}
 }
+
+// TestGapPlanNewMovieParallelPreviewAndScrapeQueueDoNotDuplicate is the 207
+// end-to-end idempotency check inside one process: the paired preview child
+// fills preview.jpg while the scrape task is still queued (no waiting for the
+// scrape), and the scrape's post-success auto-queue then reports the existing
+// preview instead of starting a second generation.
+func TestGapPlanNewMovieParallelPreviewAndScrapeQueueDoNotDuplicate(t *testing.T) {
+	env := newTestEnvWith(t, func(d *Deps) {
+		d.Artwork = artwork.New(artwork.Deps{DataDir: d.DataDir, Tasks: d.Tasks, FFmpeg: fakePreviewFFmpeg()})
+	})
+	env.seedPresets()
+	movieDir, _ := makeMovieDir(t, env.root, "movies", "ABC-123")
+	ctx := context.Background()
+
+	rec := env.do("POST", "/api/tasks/plan", map[string]any{"input_directory": movieDir})
+	if rec.Code != 202 {
+		t.Fatalf("plan = %d %s", rec.Code, rec.Body.String())
+	}
+	planID := decodeJSONMap(t, rec)["plan_id"].(string)
+	if err := env.manager.RunTask(ctx, env.takePending()); err != nil {
+		t.Fatalf("runGapPlan: %v", err)
+	}
+	if env.record(planID).String("status") != tasks.TaskSucceeded {
+		t.Fatalf("plan failed: %s", env.record(planID).String("error"))
+	}
+	var scrape, preview tasks.Task
+	for _, id := range env.taskIDs() {
+		if id == planID {
+			continue
+		}
+		record := env.record(id)
+		if record.String("task_type") == "preview" {
+			preview = record
+			continue
+		}
+		scrape = record
+	}
+	if scrape == nil || preview == nil {
+		t.Fatalf("gap plan new film must create scrape + preview children: scrape=%v preview=%v", scrape, preview)
+	}
+	if scrape.Status() != tasks.TaskQueued || preview.Status() != tasks.TaskQueued {
+		t.Fatalf("both children must be queued together: scrape=%s preview=%s", scrape.Status(), preview.Status())
+	}
+	if preview.String("parallel_preview_of") != scrape.ID() {
+		t.Fatalf("preview child not paired with its scrape task: %v", preview)
+	}
+
+	// The preview child runs on its own (the scrape is still queued).
+	finished := env.runHandlerTask(preview.ID())
+	if finished.String("status") != tasks.TaskSucceeded {
+		t.Fatalf("preview child status=%s error=%q logs=%v", finished.String("status"), finished.String("error"), finished.Strings("log_tail"))
+	}
+	if !tasks.ValidateImage(filepath.Join(movieDir, "preview.jpg")) {
+		t.Fatalf("preview.jpg missing after the parallel child: %v", finished.Strings("log_tail"))
+	}
+	if stored := env.record(scrape.ID()); stored.Status() != tasks.TaskQueued {
+		t.Fatalf("scrape task must stay untouched by the preview child: %s", stored.Status())
+	}
+
+	// The scrape finishes later: its auto-queue hook sees the existing preview.
+	item := map[string]any(scrape)
+	item["status"] = string(tasks.TaskSucceeded)
+	if line := env.svc.artwork.QueueScrapePreview(item); line != "预览图已存在，跳过生成" {
+		t.Fatalf("scrape auto-queue after parallel preview=%q", line)
+	}
+}

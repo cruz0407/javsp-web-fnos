@@ -1708,6 +1708,12 @@ func SmartPlanFields(decision Decision, config map[string]any, manualRecords map
 			add(&gaps, "预览")
 		}
 	}
+	// 207: a new film's missing preview.jpg is generated in parallel with the
+	// scrape (paired preview child), so the gap list names it too and stays
+	// consistent with created_tasks (one gap per created child task).
+	if state == "new" && ToBool(decision["preview_missing"]) {
+		add(&gaps, "预览")
+	}
 	switch state {
 	case "new":
 		add(&actions, "正常刮削")
@@ -1725,7 +1731,7 @@ func SmartPlanFields(decision Decision, config map[string]any, manualRecords map
 	if state == "repair" && ToBool(decision["copy_needed"]) {
 		add(&actions, fmt.Sprintf("补抓简介（%s）", sourceSummary))
 	}
-	if (state == "copy" || state == "repair") && ToBool(decision["preview_missing"]) {
+	if (state == "new" || state == "copy" || state == "repair") && ToBool(decision["preview_missing"]) {
 		add(&actions, "本地生成预览（不联网）")
 	}
 	if ToBool(decision["readonly"]) && (state == "new" || state == "copy" || state == "repair") {
