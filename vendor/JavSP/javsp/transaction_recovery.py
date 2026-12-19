@@ -47,10 +47,12 @@ def _validated(output,folder):
     return data
 
 
-def recover(output,confirmed_stopped=False,*,expected_pid=None):
+def recover(output,confirmed_stopped=False,*,expected_pid=None,expected_id=None,expected_lock_absent=False):
     if not confirmed_stopped:raise ValueError('先停止对应 JavSP 工作进程，再明确确认恢复')
     output=Path(output).resolve()
     lock=output/'.javsp-organize.lock'
+    if expected_lock_absent and os.path.lexists(lock):
+        return {'recovered':0,'output':str(output)}
     if expected_pid is not None and not lock.is_file():
         return {'recovered':0,'output':str(output)}
     guard=output/'.javsp-recovery.lock'
@@ -58,12 +60,17 @@ def recover(output,confirmed_stopped=False,*,expected_pid=None):
     except FileExistsError as exc:raise RecoveryRequired('已有恢复操作或遗留恢复锁：'+str(guard)) from exc
     os.close(fd)
     try:
+        # Re-check ownership under the guard: a new organizer may have started meanwhile.
+        if expected_lock_absent and os.path.lexists(lock):
+            return {'recovered':0,'output':str(output)}
         if expected_pid is not None:
             try:
                 if lock.is_symlink():
                     return {'recovered':0,'output':str(output)}
                 owner = json.loads(lock.read_text(encoding='utf-8'))
                 if not isinstance(owner, dict) or owner.get('pid') != expected_pid:
+                    return {'recovered':0,'output':str(output)}
+                if expected_id is not None and owner.get('id') != expected_id:
                     return {'recovered':0,'output':str(output)}
             except (FileNotFoundError, ValueError):
                 return {'recovered':0,'output':str(output)}
