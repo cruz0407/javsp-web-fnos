@@ -715,6 +715,32 @@ def _lock_exclusive(db_path: Path) -> sqlite3.Connection:
     connection.execute("BEGIN EXCLUSIVE")
     return connection
 
+
+def _align_before_minute_boundary(lead: float = 6.0, min_margin: float = 3.0) -> tuple[float, float]:
+    """Sleep to just before a minute boundary, re-checking for sleep overshoot.
+
+    Host load can make time.sleep wake after the boundary; instead of trusting
+    one sleep, verify there is still at least min_margin before the boundary
+    and otherwise skip to the next minute. Nothing is locked or started before
+    this returns, so a missed window has no side effects.
+    """
+    while True:
+        now = time.time()
+        boundary_wall = (int(now // 60) + 1) * 60
+        remaining = boundary_wall - now
+        if remaining < lead:
+            # Too close: wait past this boundary, then target the next minute.
+            time.sleep(max(0.0, remaining + 0.05))
+            continue
+        target = boundary_wall - lead
+        if target > now:
+            time.sleep(target - now)
+        now = time.time()
+        if boundary_wall - now >= min_margin:
+            return boundary_wall, time.monotonic() + (boundary_wall - now)
+        # Overslept past the safe setup window: cross this boundary and retry.
+        time.sleep(max(0.0, boundary_wall - now + 0.05))
+
 class StabilityAuditTests(unittest.TestCase):
     maxDiff = None
 
@@ -1122,40 +1148,69 @@ class StabilityAuditTests(unittest.TestCase):
             with Servers(root, go_args=(),
                          go_env={"JAVSP_FNOS_BRIDGE_ENABLED": "1"},
                          py_env={"JAVSP_FNOS_BRIDGE_ENABLED": "1"}) as servers:
-                now = time.time()
-                boundary_wall = (int(now // 60) + 1) * 60
-                if boundary_wall - now < 8:
-                    boundary_wall += 60
-                time.sleep(max(0.0, boundary_wall - 4 - time.time()))
-                boundary_mono = time.monotonic() + (boundary_wall - time.time())
+                # Deterministic minute sync: only take the exclusive lock when
+                # we are safely before a boundary (a late wakeup re-targets the
+                # next minute instead of letting the cron tick run first and
+                # misreading the result as an overlap).
+                boundary_wall, boundary_mono = _align_before_minute_boundary()
                 locks = {side: _lock_exclusive(root / side / "trimmedia.db")
                          for side in ("go", "py")}
                 blocked_snapshot: dict[str, Any] = {}
-                try:
-                    for _label, client in (("go", servers.go), ("py", servers.py)):
-                        status, body, _ = client.json(
-                            "POST", "/api/fnos-bridge/run", {"mode": "incremental"})
-                        self.assertEqual(status, 200, body)
-                    deadline = boundary_mono + 6.0
-                    while time.monotonic() < deadline:
-                        go_status_payload = servers.go.json("GET", "/api/fnos-bridge/status")[1]
-                        py_status_payload = servers.py.json("GET", "/api/fnos-bridge/status")[1]
-                        go_batches = _batch_rows(root / "go" / "data" / "fnos_sync_state.db")
-                        py_batches = _batch_rows(root / "py" / "data" / "fnos_sync_state.db")
-                        if go_status_payload.get("current_mode") == "scheduled" or any(
-                                b["mode"] == "scheduled" for b in go_batches):
-                            break
-                        time.sleep(0.2)
+                expected_blocked = {
+                    "go_mode": "manual",
+                    "go_batches": [("manual", "running")],
+                    "py_mode": "manual",
+                    "py_batches": [("manual", "running")],
+                }
+
+                def blocked_states() -> dict[str, Any]:
                     go_status_payload = servers.go.json("GET", "/api/fnos-bridge/status")[1]
                     py_status_payload = servers.py.json("GET", "/api/fnos-bridge/status")[1]
                     go_batches = _batch_rows(root / "go" / "data" / "fnos_sync_state.db")
                     py_batches = _batch_rows(root / "py" / "data" / "fnos_sync_state.db")
-                    blocked_snapshot = {
+                    return {
                         "go_mode": go_status_payload.get("current_mode"),
                         "go_batches": [(b["mode"], b["status"]) for b in go_batches],
                         "py_mode": py_status_payload.get("current_mode"),
                         "py_batches": [(b["mode"], b["status"]) for b in py_batches],
                     }
+
+                try:
+                    for _label, client in (("go", servers.go), ("py", servers.py)):
+                        status, body, _ = client.json(
+                            "POST", "/api/fnos-bridge/run", {"mode": "incremental"})
+                        self.assertEqual(status, 200, body)
+                    # Wait for the explicit blocked state (both sides report the
+                    # manual run active and persisted) BEFORE the cron tick.
+                    setup_deadline = min(boundary_mono - 0.2, time.monotonic() + 10.0)
+                    state = blocked_states()
+                    while time.monotonic() < setup_deadline and state != expected_blocked:
+                        state = blocked_states()
+                        time.sleep(0.05)
+                    self.assertLess(
+                        time.time(), boundary_wall,
+                        f"manual setup crossed the minute boundary: {state}")
+                    self.assertEqual(
+                        state, expected_blocked,
+                        f"manual runs must be active before the cron tick: {state}")
+                    # Hold the exclusive lock past the boundary so the due cron
+                    # tick on both sides hits the busy gate. Go's fnos tick job
+                    # polls every 5s and Python wakes on its cron deadline, so
+                    # 6s after the boundary covers both attempts while asserting
+                    # the no-overlap invariant at every sample.
+                    attempt_deadline = max(boundary_mono, time.monotonic()) + 6.0
+                    while time.monotonic() < attempt_deadline:
+                        observed = blocked_states()
+                        self.assertEqual(observed["go_mode"], "manual", observed)
+                        self.assertEqual(observed["py_mode"], "manual", observed)
+                        self.assertFalse(
+                            any(mode == "scheduled" for mode, _ in observed["go_batches"]),
+                            observed)
+                        self.assertFalse(
+                            any(mode == "scheduled" for mode, _ in observed["py_batches"]),
+                            observed)
+                        time.sleep(0.2)
+                    blocked_snapshot = blocked_states()
                 finally:
                     for connection in locks.values():
                         connection.close()
