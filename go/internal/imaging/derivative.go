@@ -30,7 +30,6 @@ func WriteDerivative(source, target, marker, revision string, boxW, boxH int) (b
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return false, err
 	}
-	sourceInfo, _ := os.Stat(source)
 	data, err := os.ReadFile(source)
 	if err != nil {
 		return false, err
@@ -42,10 +41,10 @@ func WriteDerivative(source, target, marker, revision string, boxW, boxH int) (b
 	if cfg.Width*cfg.Height > MaxSourcePixels {
 		return false, nil
 	}
-	// Share the decode with a concurrent still-signature pass over the same
-	// file (210): the cold detail page decodes its visible stills once for the
-	// dedup signature and again for these width=320 derivatives.
-	img, err := SharedDecode(DecodeShareKey(source, sourceInfo), data)
+	// Decode without the 210 shared-decode cache: the 2s retention/in-flight
+	// table held decoded stills across concurrent detail requests and caused
+	// the measured ~160-180 MiB main-process heap spike; bytes stay identical.
+	img, err := DecodeBytes(data)
 	if err != nil {
 		return false, err
 	}
