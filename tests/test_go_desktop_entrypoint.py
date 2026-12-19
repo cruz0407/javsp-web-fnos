@@ -433,6 +433,15 @@ class GoDesktopEntrypointTests(unittest.TestCase):
         self.assertEqual(len(go_log), 2, go_log)
         self.assertIn('--deployment docker', go_log[0])
         self.assertEqual(go_log[1], f'JAVSP_MANUAL_BROWSER_URL=http://127.0.0.1:{self.port}')
+        # Resident mode (JAVSP_BRIDGE_LAZY=0): the entrypoint itself spawned
+        # the bridge process and probed its health before exec'ing Go.
+        self.assertTrue((self.state / 'fake_bridge_spawns.log').exists(), self.calls())
+        self.assertEqual(
+            len((self.state / 'fake_bridge_spawns.log').read_text().splitlines()), 1)
+        self.assertTrue((self.state / 'bridge.pid').exists())
+        self.assertTrue(any(line == f'python3 - {self.port}' for line in self.calls()),
+                        self.calls())
+        self.assertNotIn('managed on demand by javsp-go', stderr)
         # Xvfb up, x11vnc only on demand: nothing asked yet.
         self.assertIn('Xvfb', self.spawn_log())
         self.assertNotIn('x11vnc', self.spawn_log())
@@ -502,7 +511,17 @@ class GoDesktopEntrypointTests(unittest.TestCase):
         self.assertEqual(len(self.supervisor_calls()), 1, self.calls())
         self.assertEqual(self.spawn_log().count('Xvfb'), 1)
         self.assertIn('managed on demand by javsp-go', stderr)
-        self.assertNotIn('browser bridge 127.0.0.1', stderr)
+        self.assertNotIn('did not become ready', stderr)
+        # Lazy mode (JAVSP_BRIDGE_LAZY=1): the entrypoint leaves the bridge to
+        # javsp-go. No bridge child was spawned and the pre-Go readiness probe
+        # against 127.0.0.1:$JAVSP_BROWSER_BRIDGE_PORT never ran (Go binds that
+        # port in-process after exec).
+        self.assertFalse(any('go_browser_bridge.py' in line for line in self.calls()),
+                         self.calls())
+        self.assertFalse(any(line == f'python3 - {self.port}' for line in self.calls()),
+                         self.calls())
+        self.assertFalse((self.state / 'fake_bridge_spawns.log').exists())
+        self.assertFalse((self.state / 'bridge.pid').exists())
         # Neither the bridge nor any Python gateway is started by the entrypoint.
         python_calls = self.calls()
         self.assertFalse(any('go_browser_bridge.py' in line for line in python_calls), python_calls)
