@@ -111,6 +111,59 @@ func TestOnTaskFinishQueuesLocalPreviewForSucceededScrape(t *testing.T) {
 	}
 }
 
+// TestOnTaskFinishPreviewSnapshotIsolatedFromCallerMutation is the race
+// regression for the async preview boundary. After onTaskFinish returns, the
+// caller keeps mutating the task's top-level and nested maps/slices while the
+// background preview worker reads the item snapshot. Before queueLocalPreview
+// delivered an independent deep snapshot, `go test -race` reported concurrent
+// map read/write (the worker reading progress/file_organizer/input_files and
+// the caller appending log_tail).
+func TestOnTaskFinishPreviewSnapshotIsolatedFromCallerMutation(t *testing.T) {
+	app := newPreviewHookApp(t)
+	folder := t.TempDir()
+	video := filepath.Join(folder, "ABC-123.mp4")
+	if err := os.WriteFile(video, []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	task := scrapeTaskWithVideo("scrape-snapshot", video)
+	progressOutput := map[string]any{"save_dir": folder}
+	task["progress"] = map[string]any{"output": progressOutput}
+	organized := []any{video}
+	task["file_organizer"] = map[string]any{"organized_files": organized}
+	inputFiles := []any{video}
+	task["input_files"] = inputFiles
+
+	app.onTaskFinish(task)
+	if got := lastLog(task); got != "影片预览图已加入后台生成队列" {
+		t.Fatalf("log tail=%v", tasks.ToStrings(task["log_tail"]))
+	}
+	if logs := tasks.ToStrings(task["log_tail"]); len(logs) != 2 || logs[0] != "JavSP 执行完成" {
+		t.Fatalf("existing log lines must be preserved: %v", logs)
+	}
+	if task.String("status") != string(contracts.TaskSucceeded) || task["error"] != nil {
+		t.Fatalf("preview queue changed the scrape task: %v", task)
+	}
+
+	// Mutate every field the background worker reads (top-level plus nested
+	// map/slice values) right after the async boundary. With a shared map the
+	// race detector reports concurrent read/write; with the snapshot it is silent.
+	progressOutput["save_dir"] = filepath.Join(folder, "mutated")
+	organized[0] = filepath.Join(folder, "mutated.mp4")
+	inputFiles[0] = filepath.Join(folder, "mutated.mp4")
+	task["input_directory"] = filepath.Join(folder, "mutated.mp4")
+	task["id"] = "mutated"
+
+	// The worker still completes against the snapshot captured for the
+	// original task id, and the caller keeps its own persisted log line.
+	waitForPreviewState(t, app, "scrape-snapshot", "failed")
+	if got := lastLog(task); got != "影片预览图已加入后台生成队列" {
+		t.Fatalf("caller log tail changed: %v", tasks.ToStrings(task["log_tail"]))
+	}
+	if task.String("id") != "mutated" {
+		t.Fatalf("caller task map must stay caller-owned: %v", task["id"])
+	}
+}
+
 // TestOnTaskFinishSkipsExistingPreview keeps an already generated preview.jpg
 // from being queued again (and reports the skip as one log line).
 func TestOnTaskFinishSkipsExistingPreview(t *testing.T) {

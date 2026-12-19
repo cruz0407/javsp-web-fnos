@@ -742,7 +742,20 @@ func (a *App) queueLocalPreview(task tasks.Task) {
 			task["log_tail"] = append(tasks.ToStrings(task["log_tail"]), "影片预览图排队失败，已保留刮削结果")
 		}
 	}()
-	line := a.Artwork.QueueScrapePreview(map[string]any(task))
+	// 207: QueueScrapePreview hands the item to a background goroutine that
+	// keeps reading the task fields (id/type/input_*/progress.output/
+	// file_organizer.organized_files/...) after this returns. Deliver an
+	// independent deep snapshot across the async boundary so appending
+	// log_tail below (and the caller's later persistence/mutation) can never
+	// race the preview worker on either the task map or its nested maps and
+	// slices.
+	var snapshot map[string]any
+	if copied, ok := tasks.DeepCopyValue(map[string]any(task)).(map[string]any); ok {
+		snapshot = copied
+	} else {
+		return
+	}
+	line := a.Artwork.QueueScrapePreview(snapshot)
 	if line == "" {
 		return
 	}
