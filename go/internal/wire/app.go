@@ -662,7 +662,8 @@ func taskNetwork(task tasks.Task) map[string]any {
 }
 
 // onTaskFinish runs the post-success hooks A2 exposes: fnos auto-sync queueing
-// (A3) and channel-health observation (A4).
+// (A3), channel-health observation (A4) and — 207 — the local preview collage
+// queue for a succeeded scrape (tasks._queue_local_preview parity).
 func (a *App) onTaskFinish(task tasks.Task) {
 	if task.String("status") != string(contracts.TaskSucceeded) {
 		return
@@ -673,6 +674,32 @@ func (a *App) onTaskFinish(task tasks.Task) {
 			a.FnosScheduler.QueueAutoSync(paths)
 		}
 	}
+	a.queueLocalPreview(task)
+}
+
+// queueLocalPreview mirrors tasks._queue_local_preview: only a succeeded scrape
+// task (task_type "scrape" or unset) queues the film's missing preview.jpg into
+// the local background generator (force=false). The returned log line is
+// appended to log_tail — the manager persists the task right after OnFinish —
+// and any failure (or an already present preview) is log-only: the scrape
+// status and result are never touched.
+func (a *App) queueLocalPreview(task tasks.Task) {
+	if taskType := task.String("task_type"); taskType != "" && taskType != "scrape" {
+		return
+	}
+	if a.Artwork == nil {
+		return
+	}
+	defer func() {
+		if recover() != nil {
+			task["log_tail"] = append(tasks.ToStrings(task["log_tail"]), "影片预览图排队失败，已保留刮削结果")
+		}
+	}()
+	line := a.Artwork.QueueScrapePreview(map[string]any(task))
+	if line == "" {
+		return
+	}
+	task["log_tail"] = append(tasks.ToStrings(task["log_tail"]), line)
 }
 
 // outputPaths mirrors the save_dir/organized_files extraction used by the fnos

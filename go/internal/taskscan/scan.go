@@ -138,13 +138,19 @@ func activeRecordScope(record map[string]any) string {
 }
 
 // filterActiveChildren mirrors task_actions.filter_active_children: children
-// whose paths collide with an active non-scan/gap task are skipped.
+// whose paths collide with an active non-scan/gap task are skipped. 207: a
+// paired preview child (parallel_preview_of = its scrape child's id) shares the
+// film with the scrape child created in the same plan — the two run in parallel
+// by design, so that pair is not treated as a duplicate; any other owner
+// (active task or another child) still blocks it.
 func (s *Service) filterActiveChildren(ctx context.Context, prepared []tasks.Task) (kept, skipped []tasks.Task, err error) {
 	active, err := s.activeRecords(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	paths := map[string]bool{}
+	// paths maps a film path key to the id of the batch child that claimed it;
+	// paths claimed by an already active task carry an empty owner.
+	paths := map[string]string{}
 	for _, task := range active {
 		taskType := rawString(task, "task_type")
 		if taskType == "scan" || taskType == "gap" {
@@ -160,7 +166,7 @@ func (s *Service) filterActiveChildren(ctx context.Context, prepared []tasks.Tas
 			if p == "" {
 				continue
 			}
-			paths[tasks.PathKey(p)] = true
+			paths[tasks.PathKey(p)] = ""
 		}
 	}
 	kept = make([]tasks.Task, 0, len(prepared))
@@ -179,23 +185,57 @@ func (s *Service) filterActiveChildren(ctx context.Context, prepared []tasks.Tas
 			}
 			childPaths = append(childPaths, tasks.PathKey(p))
 		}
+		pairedID := child.String("parallel_preview_of")
 		collides := false
 		for _, key := range childPaths {
-			if paths[key] {
-				collides = true
-				break
+			owner, taken := paths[key]
+			if !taken {
+				continue
 			}
+			if owner != "" && (owner == child.ID() || (pairedID != "" && owner == pairedID)) {
+				continue
+			}
+			collides = true
+			break
 		}
 		if collides {
 			skipped = append(skipped, child)
 			continue
 		}
 		kept = append(kept, child)
+		ownerID := child.ID()
+		if pairedID != "" {
+			ownerID = pairedID
+		}
 		for _, key := range childPaths {
-			paths[key] = true
+			if _, taken := paths[key]; !taken {
+				paths[key] = ownerID
+			}
 		}
 	}
 	return kept, skipped, nil
+}
+
+// skippedFilmCount counts the distinct films among skipped children: 207 a
+// film can own two planned children (scrape + paired preview child), and a
+// skip must still report one film.
+func skippedFilmCount(children []tasks.Task) int {
+	films := map[string]bool{}
+	for _, child := range children {
+		items := taskInputFiles(child)
+		if len(items) == 0 {
+			items = []string{child.String("input_directory")}
+		}
+		for _, p := range items {
+			if p != "" {
+				films[tasks.PathKey(p)] = true
+			}
+		}
+	}
+	if len(films) == 0 {
+		return len(children)
+	}
+	return len(films)
 }
 
 // discardPrepared mirrors task_scans.discard_prepared (removes generated
@@ -588,15 +628,23 @@ func (s *Service) runScan(ctx context.Context, m *tasks.Manager, task tasks.Task
 	prepared = kept
 	committed = true
 	count := len(prepared)
-	discovered := 0
+	// 207: a film can own two children (scrape + paired preview child), so
+	// discovered files are counted per distinct path, not per child.
+	seenFiles := map[string]bool{}
 	for _, child := range prepared {
-		if files := taskInputFiles(child); len(files) > 0 {
-			discovered += len(files)
-		} else {
-			discovered += 1
+		files := taskInputFiles(child)
+		if len(files) == 0 {
+			files = []string{child.String("input_directory")}
+		}
+		for _, file := range files {
+			if file != "" {
+				seenFiles[tasks.PathKey(file)] = true
+			}
 		}
 	}
-	message := fmt.Sprintf("扫描完成，已创建 %d 个处理任务（分 P 已合并），跳过 %d 个已在队列中的影片", count, len(skipped))
+	discovered := len(seenFiles)
+	skippedActive := skippedFilmCount(skipped)
+	message := fmt.Sprintf("扫描完成，已创建 %d 个处理任务（分 P 已合并），跳过 %d 个已在队列中的影片", count, skippedActive)
 	if len(countOrder) > 0 {
 		parts := make([]string, 0, len(countOrder))
 		for _, state := range countOrder {
@@ -611,7 +659,7 @@ func (s *Service) runScan(ctx context.Context, m *tasks.Manager, task tasks.Task
 	task["status"] = tasks.TaskSucceeded
 	task["finished_at"] = tasks.NowISO()
 	scan["created_tasks"] = count
-	scan["skipped_active"] = len(skipped)
+	scan["skipped_active"] = skippedActive
 	scan["discovered_files"] = discovered
 	scan["message"] = message
 	appendLog(message)

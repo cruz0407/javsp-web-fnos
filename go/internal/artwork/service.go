@@ -35,6 +35,11 @@ type Service struct {
 	previewActive map[string]bool
 	previewLocks  map[string]*sync.Mutex
 	previewSlots  chan struct{}
+	// previewFilms holds the in-flight local preview generation per video
+	// file so two task ids that own the same film (a gap-plan preview child
+	// and the paired scrape task's post-success queue) never run ffmpeg twice
+	// at once (207). Guarded by previewMu.
+	previewFilms map[string]*previewFilmJob
 
 	// local_stills state.
 	stillsMu    sync.Mutex
@@ -74,6 +79,7 @@ func New(deps Deps) *Service {
 		previewActive: map[string]bool{},
 		previewLocks:  map[string]*sync.Mutex{},
 		previewSlots:  make(chan struct{}, clampInt(runtime.NumCPU(), 1, 4)),
+		previewFilms:  map[string]*previewFilmJob{},
 		stillsLocks:   map[string]*sync.Mutex{},
 		stillsSlots:   make(chan struct{}, clampInt(runtime.NumCPU()/2, 1, 2)),
 		coverSearches: map[string]bool{},

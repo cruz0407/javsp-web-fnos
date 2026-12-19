@@ -417,10 +417,12 @@ func TestRunScanCreatesChildTask(t *testing.T) {
 		t.Fatalf("scan timestamps missing: %v", record)
 	}
 	scan := tasks.MapValue(record["scan"])
-	if scan["created_tasks"].(float64) != 1 || scan["discovered_files"].(float64) != 1 || scan["decisions_total"].(float64) != 1 {
+	// 207: the new film gets two children (scrape + paired preview), while the
+	// discovered file is still counted once.
+	if scan["created_tasks"].(float64) != 2 || scan["discovered_files"].(float64) != 1 || scan["decisions_total"].(float64) != 1 {
 		t.Fatalf("scan counters=%v", scan)
 	}
-	if scan["message"] != "扫描完成，已创建 1 个处理任务（分 P 已合并），跳过 0 个已在队列中的影片；新影片 1" {
+	if scan["message"] != "扫描完成，已创建 2 个处理任务（分 P 已合并），跳过 0 个已在队列中的影片；新影片 1" {
 		t.Fatalf("scan message=%q", scan["message"])
 	}
 	counts := scan["incremental_counts"].(map[string]any)
@@ -446,17 +448,23 @@ func TestRunScanCreatesChildTask(t *testing.T) {
 		t.Fatalf("nfo availability=%v", nfoCounts)
 	}
 
-	// Child scrape task persisted with the scan batch and an incremental check.
+	// Child scrape task persisted with the scan batch and an incremental check,
+	// plus the paired preview child running in parallel with it.
 	ids := env.taskIDs()
-	if len(ids) != 2 {
+	if len(ids) != 3 {
 		t.Fatalf("task ids=%v", ids)
 	}
-	var child tasks.Task
+	var child, previewChild tasks.Task
 	for _, id := range ids {
 		if id == scanID {
 			continue
 		}
-		child = env.record(id)
+		record := env.record(id)
+		if record.String("task_type") == "preview" {
+			previewChild = record
+			continue
+		}
+		child = record
 	}
 	if child == nil {
 		t.Fatal("child scrape task not persisted")
@@ -477,8 +485,12 @@ func TestRunScanCreatesChildTask(t *testing.T) {
 	if child.String("preset_name") != "默认配置" {
 		t.Fatalf("child preset_name=%q", child.String("preset_name"))
 	}
-	if env.manager.PendingCount() != 1 {
-		t.Fatalf("child not enqueued: pending=%d", env.manager.PendingCount())
+	if previewChild == nil || previewChild.String("batch_id") != scanID ||
+		previewChild.String("parallel_preview_of") != child.ID() || !previewChild.Bool("preview_gap") {
+		t.Fatalf("parallel preview child=%v", previewChild)
+	}
+	if env.manager.PendingCount() != 2 {
+		t.Fatalf("children not enqueued: pending=%d", env.manager.PendingCount())
 	}
 }
 

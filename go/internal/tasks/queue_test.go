@@ -588,3 +588,37 @@ func TestIncrementalCheckPreflightSkipsSpawn(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestTakePendingAllowsPairedPreviewChild is the 207 batch-cap check: a new
+// film's paired preview child carries task_concurrency = preset+1 so it leaves
+// the pending queue while its scrape task is running (the same batch), while a
+// plain preview task with task_concurrency 1 stays blocked behind the scrape.
+func TestTakePendingAllowsPairedPreviewChild(t *testing.T) {
+	store := newMemStore("paired-preview")
+	m, err := NewManager(ManagerConfig{Store: store, DataDir: t.TempDir(), VendorDir: t.TempDir(), Workers: 4, DisableWorkerStart: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Enqueue(Task{
+		"id": "scrape", "status": TaskQueued, "batch_id": "plan-1", "task_concurrency": 1,
+	})
+	m.Enqueue(Task{
+		"id": "paired-preview", "task_type": "preview", "status": TaskQueued, "batch_id": "plan-1",
+		"task_concurrency": 2, "parallel_preview_of": "scrape",
+	})
+	m.Enqueue(Task{
+		"id": "plain-preview", "task_type": "preview", "status": TaskQueued, "batch_id": "plan-1",
+		"task_concurrency": 1,
+	})
+	first, batch, ok := m.TakePending()
+	if !ok || first.ID() != "scrape" || batch != "plan-1" {
+		t.Fatalf("first = %v %v %v", first, batch, ok)
+	}
+	second, _, ok := m.TakePending()
+	if !ok || second.ID() != "paired-preview" {
+		t.Fatalf("paired preview child must run alongside its scrape: second=%v ok=%v", second, ok)
+	}
+	if third, _, ok := m.TakePending(); ok {
+		t.Fatalf("batch cap (concurrency+1) must still hold: third=%v", third)
+	}
+}

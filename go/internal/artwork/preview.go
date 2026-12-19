@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -922,14 +923,90 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 	return PreviewResult{Status: "done", FramesDone: len(accepted), FramesTotal: total, Path: target, Columns: columns}, nil
 }
 
-// queuePreview mirrors local_preview.queue.
+// previewFilmJob is one in-flight local preview generation for a video file.
+// done is closed when the generation finishes (success or failure).
+type previewFilmJob struct {
+	owner string
+	done  chan struct{}
+}
+
+// previewFilmKey is the film-level single-flight key: the resolved video path
+// (case-folded on Windows where the filesystem is case-insensitive).
+func previewFilmKey(video string) string {
+	cleaned := filepath.Clean(video)
+	if runtime.GOOS == "windows" {
+		cleaned = strings.ToLower(cleaned)
+	}
+	return cleaned
+}
+
+// acquirePreviewFilm mirrors local_preview's "one generation per film"
+// guarantee across task ids (207): a gap-plan preview child and the paired
+// scrape task's post-success queue point at the same video, so the film itself
+// is the single-flight key (queuePreview/previewActive stay keyed by task id).
+// wait <= 0 never blocks and reports ok=false when another task owns the film;
+// a positive wait joins the running generation (bounded by wait) before
+// claiming it.
+func (s *Service) acquirePreviewFilm(taskID, video string, wait time.Duration) (func(), bool) {
+	if video == "" {
+		return func() {}, true
+	}
+	key := previewFilmKey(video)
+	deadline := time.Now().Add(wait)
+	for {
+		s.previewMu.Lock()
+		current := s.previewFilms[key]
+		if current == nil || current.owner == taskID {
+			job := &previewFilmJob{owner: taskID, done: make(chan struct{})}
+			s.previewFilms[key] = job
+			s.previewMu.Unlock()
+			var once sync.Once
+			return func() {
+				once.Do(func() {
+					s.previewMu.Lock()
+					if s.previewFilms[key] == job {
+						delete(s.previewFilms, key)
+					}
+					close(job.done)
+					s.previewMu.Unlock()
+				})
+			}, true
+		}
+		done := current.done
+		s.previewMu.Unlock()
+		if wait <= 0 {
+			return nil, false
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return nil, false
+		}
+		timer := time.NewTimer(remaining)
+		select {
+		case <-done:
+			timer.Stop()
+		case <-timer.C:
+			return nil, false
+		}
+	}
+}
+
+// queuePreview mirrors local_preview.queue. 207: besides the per-task
+// previewActive guard it also claims the film-level single-flight, so a second
+// task id for the same video is told "already generating" (false) instead of
+// extracting the same frames twice.
 func (s *Service) queuePreview(taskID string, item map[string]any, force bool, columns int, logf func(string)) bool {
 	if item == nil {
+		return false
+	}
+	releaseFilm, ok := s.acquirePreviewFilm(taskID, s.previewResolveVideo(item), 0)
+	if !ok {
 		return false
 	}
 	s.previewMu.Lock()
 	if s.previewActive[taskID] {
 		s.previewMu.Unlock()
+		releaseFilm()
 		return false
 	}
 	state := s.loadPreviewState(taskID)
@@ -951,6 +1028,7 @@ func (s *Service) queuePreview(taskID string, item map[string]any, force bool, c
 		"output_digest": stringOf(state["output_digest"]),
 	})
 	go func() {
+		defer releaseFilm()
 		s.previewSlots <- struct{}{}
 		defer func() { <-s.previewSlots }()
 		defer func() {

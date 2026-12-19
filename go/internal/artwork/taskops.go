@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"javsp-go/internal/httpsrv"
 	"javsp-go/internal/tasks"
@@ -60,15 +61,66 @@ func (s *Service) TaskPreviewGap(video string) PreviewGapInfo {
 	return PreviewGapInfo{Path: target, Missing: !present, Shared: shared, ReadOnly: !writable, Reason: reason}
 }
 
+// previewFilmWait bounds how long the synchronous "preview" task handler
+// joins an already running generation of the same film before giving up.
+// A variable so tests can shorten the join window.
+var previewFilmWait = 330 * time.Second
+
+// previewFilmBusyMessage is returned when another task kept the film's
+// single-flight for longer than previewFilmWait.
+const previewFilmBusyMessage = "影片预览图正在其他任务中生成，请稍后重试"
+
 // GenerateTaskPreview mirrors local_preview.generate with the task defaults
-// (FRAME_COLUMNS, DEFAULT_BUDGET_SECONDS, force=false at the call site).
+// (FRAME_COLUMNS, DEFAULT_BUDGET_SECONDS, force=false at the call site). 207:
+// it first claims the film-level single-flight (joining a concurrent generation
+// by another task id, e.g. the paired scrape task's post-success queue) and
+// then re-checks the preview gap so a preview.jpg produced while waiting is
+// reused instead of overwritten.
 func (s *Service) GenerateTaskPreview(taskID string, item map[string]any, force bool, logf func(string)) (PreviewResult, error) {
+	video := s.previewResolveVideo(item)
+	release, ok := s.acquirePreviewFilm(taskID, video, previewFilmWait)
+	if !ok {
+		return PreviewResult{}, &PreviewError{Message: previewFilmBusyMessage}
+	}
+	defer release()
+	if !force && video != "" && !s.TaskPreviewGap(video).Missing {
+		return PreviewResult{Status: "done", Reused: true, Columns: previewFrameColumns}, nil
+	}
 	return s.generatePreview(taskID, item, force, previewFrameColumns, previewDefaultBudget, logf)
 }
 
 // QueueTaskPreview mirrors local_preview.queue.
 func (s *Service) QueueTaskPreview(taskID string, item map[string]any, force bool, logf func(string)) bool {
 	return s.queuePreview(taskID, item, force, 0, logf)
+}
+
+// QueueScrapePreview mirrors tasks._queue_local_preview (207 parity): a
+// succeeded scrape task queues the film's missing preview.jpg into the local
+// background generator (force=false). It returns the single log line to append
+// to the task's log_tail ("" = nothing to log); failures are reported as text
+// only and never change the scrape status or result. Unlike Python's blind
+// queue() it probes the preview gap first (an existing preview.jpg is never
+// queued again) and the film-level single-flight keeps a paired gap-plan
+// preview child from racing the same ffmpeg work.
+func (s *Service) QueueScrapePreview(item map[string]any) string {
+	if item == nil {
+		return ""
+	}
+	taskID := stringOf(item["id"])
+	if taskID == "" {
+		return ""
+	}
+	video := s.previewResolveVideo(item)
+	if video == "" {
+		return "预览图未生成：未找到本地视频文件"
+	}
+	if !s.TaskPreviewGap(video).Missing {
+		return "预览图已存在，跳过生成"
+	}
+	if s.queuePreview(taskID, item, false, 0, nil) {
+		return "影片预览图已加入后台生成队列"
+	}
+	return "影片预览图已在生成中，未重复排队"
 }
 
 // WriteTaskCopyNFO mirrors tasks._write_copy_nfo: it updates only the plot

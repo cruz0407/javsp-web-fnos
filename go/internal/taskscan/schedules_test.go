@@ -150,36 +150,46 @@ func TestAutoScrapeScheduleManualRun(t *testing.T) {
 		t.Fatalf("manual run = %d %s", rec.Code, rec.Body.String())
 	}
 	run := decodeJSONMap(t, rec)
-	if run["schedule_id"] != id || run["count"].(float64) != 1 || run["skipped"] != false {
+	// 207: the new film gets a scrape task plus its paired preview task.
+	if run["schedule_id"] != id || run["count"].(float64) != 2 || run["skipped"] != false {
 		t.Fatalf("run response=%v", run)
 	}
 	runID, ok := run["run_id"].(string)
 	if !ok || !strings.HasPrefix(runID, "manual-") || len(runID) != len("manual-")+32 {
 		t.Fatalf("run_id=%v", run["run_id"])
 	}
-	if run["message"] != "已创建 1 个任务" {
+	if run["message"] != "已创建 2 个任务" {
 		t.Fatalf("run message=%v", run["message"])
 	}
 	taskIDs := run["task_ids"].([]any)
-	if len(taskIDs) != 1 {
+	if len(taskIDs) != 2 {
 		t.Fatalf("task_ids=%v", taskIDs)
 	}
-	child := env.record(taskIDs[0].(string))
-	if child.String("source") != "schedule" || child.String("schedule_id") != id {
-		t.Fatalf("scheduled child source/schedule=%q/%q", child.String("source"), child.String("schedule_id"))
+	sawPreview := false
+	for _, rawID := range taskIDs {
+		child := env.record(rawID.(string))
+		if child.String("source") != "schedule" || child.String("schedule_id") != id {
+			t.Fatalf("scheduled child source/schedule=%q/%q", child.String("source"), child.String("schedule_id"))
+		}
+		if child.String("batch_id") != rawID.(string) {
+			t.Fatalf("scheduled child batch=%q", child.String("batch_id"))
+		}
+		if child.String("task_type") == "preview" {
+			sawPreview = true
+		}
 	}
-	if child.String("batch_id") != taskIDs[0].(string) {
-		t.Fatalf("scheduled child batch=%q", child.String("batch_id"))
+	if !sawPreview {
+		t.Fatalf("scheduled new film missing its paired preview task: %v", taskIDs)
 	}
-	if env.manager.PendingCount() != 1 {
-		t.Fatalf("child not enqueued: pending=%d", env.manager.PendingCount())
+	if env.manager.PendingCount() != 2 {
+		t.Fatalf("children not enqueued: pending=%d", env.manager.PendingCount())
 	}
 
 	// Schedule list now reports the run with per-status counts.
 	rec = env.do(http.MethodGet, "/api/auto-scrape-schedules", nil)
 	list := decodeJSONAny(t, rec).([]any)
 	schedule := list[0].(map[string]any)
-	if schedule["last_result"] != "已创建 1 个任务" || schedule["last_run_key"] != runID {
+	if schedule["last_result"] != "已创建 2 个任务" || schedule["last_run_key"] != runID {
 		t.Fatalf("schedule after run=%v", schedule)
 	}
 	runs := schedule["runs"].([]any)
@@ -187,11 +197,11 @@ func TestAutoScrapeScheduleManualRun(t *testing.T) {
 		t.Fatalf("runs=%v", runs)
 	}
 	firstRun := runs[0].(map[string]any)
-	if firstRun["id"] != runID || firstRun["result"] != "已创建 1 个任务" {
+	if firstRun["id"] != runID || firstRun["result"] != "已创建 2 个任务" {
 		t.Fatalf("run entry=%v", firstRun)
 	}
 	counts := firstRun["counts"].(map[string]any)
-	if counts["total"].(float64) != 1 || counts["queued"].(float64) != 1 || counts["succeeded"].(float64) != 0 {
+	if counts["total"].(float64) != 2 || counts["queued"].(float64) != 2 || counts["succeeded"].(float64) != 0 {
 		t.Fatalf("run counts=%v", counts)
 	}
 
@@ -280,14 +290,26 @@ func TestAutoScrapeTickCreatesTasksOncePerMinute(t *testing.T) {
 	if err := env.svc.AutoScrapeTick(ctx); err != nil {
 		t.Fatalf("tick: %v", err)
 	}
-	// One scheduled scrape child + no manual scan tasks.
+	// One scheduled new film -> scrape child + paired preview child.
 	ids := env.taskIDs()
-	if len(ids) != 1 {
+	if len(ids) != 2 {
 		t.Fatalf("tasks after tick=%v", ids)
 	}
-	child := env.record(ids[0])
-	if child.String("source") != "schedule" || child.String("schedule_id") != dueID {
-		t.Fatalf("tick child=%v", child)
+	sawScrape, sawPreview := false, false
+	for _, id := range ids {
+		child := env.record(id)
+		if child.String("source") != "schedule" || child.String("schedule_id") != dueID {
+			t.Fatalf("tick child=%v", child)
+		}
+		switch child.String("task_type") {
+		case "":
+			sawScrape = true
+		case "preview":
+			sawPreview = true
+		}
+	}
+	if !sawScrape || !sawPreview {
+		t.Fatalf("tick children=%v (scrape=%v preview=%v)", ids, sawScrape, sawPreview)
 	}
 
 	rec = env.do(http.MethodGet, "/api/auto-scrape-schedules", nil)
@@ -295,7 +317,7 @@ func TestAutoScrapeTickCreatesTasksOncePerMinute(t *testing.T) {
 		schedule := item.(map[string]any)
 		switch schedule["id"] {
 		case dueID:
-			if len(schedule["runs"].([]any)) != 1 || schedule["last_result"] != "已创建 1 个任务" {
+			if len(schedule["runs"].([]any)) != 1 || schedule["last_result"] != "已创建 2 个任务" {
 				t.Fatalf("due schedule=%v", schedule)
 			}
 			if !strings.HasPrefix(schedule["last_run_key"].(string), "20") || strings.Contains(schedule["last_run_key"].(string), "manual-") {
@@ -312,7 +334,7 @@ func TestAutoScrapeTickCreatesTasksOncePerMinute(t *testing.T) {
 	if err := env.svc.AutoScrapeTick(ctx); err != nil {
 		t.Fatalf("second tick: %v", err)
 	}
-	if ids := env.taskIDs(); len(ids) != 1 {
+	if ids := env.taskIDs(); len(ids) != 2 {
 		t.Fatalf("second tick duplicated tasks: %v", ids)
 	}
 	rec = env.do(http.MethodGet, "/api/auto-scrape-schedules", nil)

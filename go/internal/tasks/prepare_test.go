@@ -144,16 +144,34 @@ func TestPrepareTasksSkipScrapedMixAndCopyPreviewRepair(t *testing.T) {
 	if counts["new"] != 1 || counts["copy"] != 1 || counts["review"] != 1 || counts["preview"] != 1 || counts["repair"] != 1 {
 		t.Fatalf("decision counts=%v", counts)
 	}
-	if len(result.Prepared) != 4 { // new, copy, preview, repair; review has no child
+	if len(result.Prepared) != 5 { // new scrape + paired preview, copy, preview, repair; review has no child
 		t.Fatalf("prepared=%d: %+v", len(result.Prepared), result.Prepared)
 	}
 	byType := map[string]Task{}
+	previews := []Task{}
 	for _, task := range result.Prepared {
+		if task.String("task_type") == "preview" {
+			previews = append(previews, task)
+			continue
+		}
 		byType[task.String("task_type")] = task
 	}
 	scrape := byType[""]
 	if scrape == nil || !scrape.Bool("incremental_check") || len(scrape.Strings("input_files")) != 1 || scrape.Strings("input_files")[0] != newVideo {
 		t.Fatalf("scrape task=%v", scrape)
+	}
+	// 207: the new film's missing preview.jpg also gets a paired preview child
+	// that runs in parallel with the scrape child.
+	var parallelPreview Task
+	for _, task := range previews {
+		if task.String("parallel_preview_of") != "" {
+			parallelPreview = task
+		}
+	}
+	if parallelPreview == nil || parallelPreview.String("parallel_preview_of") != scrape.ID() ||
+		!parallelPreview.Bool("preview_gap") || parallelPreview.Strings("input_files")[0] != newVideo ||
+		!strings.Contains(strings.Join(parallelPreview.Strings("log_tail"), "\n"), "本地生成预览（不联网）") {
+		t.Fatalf("parallel preview task=%v scrape=%v", parallelPreview, scrape)
 	}
 	copyTask := byType["copy"]
 	if copyTask == nil || copyTask.String("dvdid") != "DEF-456" || copyTask.String("nfo_file") == "" ||
@@ -161,7 +179,12 @@ func TestPrepareTasksSkipScrapedMixAndCopyPreviewRepair(t *testing.T) {
 		copyTask.Strings("input_files")[0] != completeVideo || !strings.Contains(strings.Join(copyTask.Strings("log_tail"), "\n"), "补抓简介") {
 		t.Fatalf("copy task=%v", copyTask)
 	}
-	previewTask := byType["preview"]
+	var previewTask Task
+	for _, task := range previews {
+		if task.String("parallel_preview_of") == "" {
+			previewTask = task
+		}
+	}
 	if previewTask == nil || !previewTask.Bool("preview_gap") || previewTask.Strings("input_files")[0] != previewVideo ||
 		!strings.Contains(strings.Join(previewTask.Strings("log_tail"), "\n"), "本地生成预览（不联网）") {
 		t.Fatalf("preview task=%v", previewTask)
@@ -227,5 +250,50 @@ func TestPrepareTasksPlanOnlyAndAllScraped(t *testing.T) {
 		InputDirectory: filepath.Join(empty, ".javsp-txn-abc"), Config: config,
 	}); err == nil || !strings.Contains(err.Error(), "整理事务/恢复目录不能作为影片输入") {
 		t.Fatalf("internal path err=%v", err)
+	}
+}
+
+// TestPrepareTasksPlanOnlyNewFilmWithPreviewGapCreatesNoPreviewChild keeps the
+// dry-run path read-only: a new film with a missing preview.jpg reports both
+// gaps in its decision but prepares no scrape or preview child and writes no
+// task config.
+func TestPrepareTasksPlanOnlyNewFilmWithPreviewGapCreatesNoPreviewChild(t *testing.T) {
+	ctx := context.Background()
+	dataDir := filepath.Join(t.TempDir(), "state")
+	media, _ := OpenMediaIndex(dataDir)
+	defer media.Close()
+	store, _ := OpenTaskStore(dataDir)
+	defer store.Close()
+	media.Tasks = store
+	root := t.TempDir()
+	video := makePrepareMovie(t, root, "NEW-002", "", false)
+	config := map[string]any{"scanner": map[string]any{"minimum_size": "10B"}}
+	plan, err := PrepareTasks(ctx, PrepareOptions{
+		InputDirectory: root, PresetID: "default", SkipScraped: true, PlanOnly: true,
+		Config: config, Media: media, Tasks: store,
+	})
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	if len(plan.Prepared) != 0 {
+		t.Fatalf("plan_only must not prepare children: %+v", plan.Prepared)
+	}
+	if len(plan.Decisions) != 1 {
+		t.Fatalf("decisions=%d", len(plan.Decisions))
+	}
+	decision := plan.Decisions[0]
+	if DecisionState(decision) != "new" || !ToBool(decision["preview_missing"]) {
+		t.Fatalf("decision=%v", decision)
+	}
+	gaps := ToStrings(decision["gaps"])
+	if len(gaps) != 2 || gaps[0] != "NFO" || gaps[1] != "预览" {
+		t.Fatalf("gaps=%v", gaps)
+	}
+	if row, _ := media.Lookup(ctx, video); row != nil {
+		t.Fatal("plan_only wrote media index")
+	}
+	entries, err := os.ReadDir(filepath.Join(dataDir, DirTaskConfig))
+	if err == nil && len(entries) != 0 {
+		t.Fatalf("plan_only wrote task configs: %v", entries)
 	}
 }

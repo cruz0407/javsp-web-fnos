@@ -268,6 +268,27 @@ func newPreviewTask(paths []string, decision Decision, opts PrepareOptions) Task
 	}
 }
 
+// newParallelPreviewTask builds the preview child that runs alongside a "new"
+// film's scrape child (207 parity with taskscan/gap.go): the local ffmpeg
+// preview does not depend on the scrape result, so both children are created
+// together and linked through parallel_preview_of. task_concurrency is
+// opts.Concurrency+1 because the Manager's batch slot cap reads the pending
+// task's own task_concurrency — with the preset value (often 1) the preview
+// would otherwise wait behind its scrape task in the same batch.
+func newParallelPreviewTask(paths []string, decision Decision, opts PrepareOptions, scrapeID string) Task {
+	task := newPreviewTask(paths, decision, opts)
+	reason := rawString(map[string]any(decision), "preview_reason")
+	if strings.TrimSpace(reason) == "" {
+		reason = "缺少 preview.jpg"
+	}
+	task["incremental_reason"] = reason
+	task["preview_reason"] = reason
+	task["log_tail"] = interfaceSlice([]string{"任务已排队：本地生成预览（不联网）：" + reason})
+	task["parallel_preview_of"] = scrapeID
+	task["task_concurrency"] = ClampInt(opts.Concurrency+1, 2, MaxWorkers)
+	return task
+}
+
 func newRepairTask(paths []string, decision Decision, opts PrepareOptions) Task {
 	video := paths[0]
 	fileName := filepath.Base(video)
@@ -517,6 +538,11 @@ func PrepareTasks(ctx context.Context, opts PrepareOptions) (*PrepareResult, err
 					return false
 				}
 				result.Prepared = append(result.Prepared, task)
+				// 207: a new film whose preview.jpg is missing gets its local
+				// preview scheduled right away, in parallel with the scrape.
+				if ToBool(decision["preview_missing"]) {
+					result.Prepared = append(result.Prepared, newParallelPreviewTask(paths, decision, opts, task.ID()))
+				}
 			case "copy":
 				result.Prepared = append(result.Prepared, newCopyTask(paths, decision, opts))
 			case "repair":
