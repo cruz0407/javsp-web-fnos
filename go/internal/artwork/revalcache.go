@@ -293,7 +293,24 @@ func candidatesFromPaths(paths []string) []galleryCandidate {
 // It resolves each path's stat key once and warms the decode caches in
 // parallel, so a warm detail request is pure cache lookups.
 func ClassifyStills(paths []string) (bad []string, good []string, distinct int) {
-	candidates := candidatesFromPaths(paths)
+	return classifyCandidates(candidatesFromPaths(paths))
+}
+
+// ClassifyGalleryStills is ClassifyStills for a still gallery the caller has
+// not read yet: one os.ReadDir plus one stat per file serves both the
+// placeholder verdict and the dedup signature, instead of the detail's
+// separate FanartPaths(includePlaceholders=true) scan followed by one stat per
+// path inside ClassifyStills (210: the detail request paid three stat passes
+// and two directory reads over the same gallery).
+func ClassifyGalleryStills(inputPath string, output map[string]any) (bad []string, good []string, distinct int) {
+	return classifyCandidates((&Service{}).fanartGalleryCandidates(inputPath, output))
+}
+
+// classifyCandidates is the shared placeholder-split + dedup count: every
+// candidate's stat key was resolved by the scan (or candidatesFromPaths), so
+// the decode caches are warmed in parallel and the ordered classification that
+// follows is pure cache lookups.
+func classifyCandidates(candidates []galleryCandidate) (bad []string, good []string, distinct int) {
 	keys := make([]stillStatKey, 0, len(candidates))
 	for _, candidate := range candidates {
 		if candidate.ok {

@@ -47,9 +47,9 @@ export function Facts({ values }: { values: [string, ReactNode][] }) {
   return <dl className="facts">{values.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '未记录'}</dd></div>)}</dl>;
 }
 
-export function Artwork({ src, srcSet, sizes, fallbackSrc, alt = '', lazy = true, onLoad, onError }: {
+export function Artwork({ src, srcSet, sizes, fallbackSrc, alt = '', lazy = true, fetchPriority, onLoad, onError }: {
   src?: string; srcSet?: string; sizes?: string; fallbackSrc?: string;
-  alt?: string; lazy?: boolean; onLoad?: () => void; onError?: () => void;
+  alt?: string; lazy?: boolean; fetchPriority?: 'high' | 'low'; onLoad?: () => void; onError?: () => void;
 }) {
   const [failedPrimary, setFailedPrimary] = useState<string>();
   const [failedFallback, setFailedFallback] = useState<string>();
@@ -61,7 +61,7 @@ export function Artwork({ src, srcSet, sizes, fallbackSrc, alt = '', lazy = true
   const useFallback = primaryFailed && Boolean(fallbackSrc) && !fallbackFailed;
   const active = useFallback ? fallbackSrc! : src;
   return <img data-artwork src={active} srcSet={useFallback ? undefined : srcSet} sizes={useFallback ? undefined : sizes}
-    alt={alt} loading={lazy ? 'lazy' : 'eager'} decoding="async" onLoad={onLoad}
+    alt={alt} loading={lazy ? 'lazy' : 'eager'} decoding="async" fetchPriority={fetchPriority} onLoad={onLoad}
     onError={() => { if (useFallback) setFailedFallback(fallbackSrc); else setFailedPrimary(src); onError?.(); }} />;
 }
 

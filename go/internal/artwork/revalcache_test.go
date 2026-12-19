@@ -5,6 +5,7 @@ import (
 	"image/jpeg"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -254,5 +255,52 @@ func BenchmarkFanartPathsCold(b *testing.B) {
 			b.Fatal(err)
 		}
 		service.fanartPaths(filepath.Join(root, "video.mp4"), output, false)
+	}
+}
+
+// TestClassifyGalleryStillsMatchesTwoPassChain is the 210 detail-path parity
+// gate: the single-scan classification the detail endpoint now uses must
+// return exactly what the old chain produced — FanartPaths(include placeholders
+// = true) followed by ClassifyStills over those paths — for the placeholder
+// list, the kept list and the deduplicated count. A NOW PRINTING placeholder
+// plus a duplicate still exercise both filters.
+func TestClassifyGalleryStillsMatchesTwoPassChain(t *testing.T) {
+	root, paths := galleryFixture(t, 5)
+	gallery := filepath.Join(root, "extrafanart")
+	// A DMM NOW PRINTING placeholder must be reported as bad and never kept.
+	placeholder := filepath.Join(gallery, "z-placeholder.jpg")
+	writeImageFile(t, placeholder, dmmPlaceholderImage(), 92)
+	// A byte-identical copy of the first still must not add to the count.
+	duplicate := filepath.Join(gallery, "z-duplicate.jpg")
+	if content, err := os.ReadFile(paths[0]); err != nil {
+		t.Fatal(err)
+	} else if err := os.WriteFile(duplicate, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	video := filepath.Join(root, "video.mp4")
+	output := map[string]any{"save_dir": root}
+	service := &Service{}
+
+	all := service.fanartPaths(video, output, true)
+	wantBad, wantGood, wantDistinct := ClassifyStills(all)
+	bad, good, distinct := ClassifyGalleryStills(video, output)
+
+	if strings.Join(bad, "|") != strings.Join(wantBad, "|") {
+		t.Fatalf("placeholder list = %v, want %v", bad, wantBad)
+	}
+	if strings.Join(good, "|") != strings.Join(wantGood, "|") {
+		t.Fatalf("kept list = %v, want %v", good, wantGood)
+	}
+	if distinct != wantDistinct {
+		t.Fatalf("distinct = %d, want %d", distinct, wantDistinct)
+	}
+	if distinct != len(paths) {
+		t.Fatalf("distinct = %d, want the %d unique stills (placeholder + copy dropped)", distinct, len(paths))
+	}
+	if len(bad) != 1 {
+		t.Fatalf("placeholder list = %v, want exactly the DMM artwork", bad)
+	}
+	if len(good) != len(paths)+1 {
+		t.Fatalf("kept list has %d entries, want %d (unique stills + the duplicate copy)", len(good), len(paths)+1)
 	}
 }
