@@ -6,6 +6,7 @@
   - Python 基线：`origin/py-final @ f68dc76c9af53253aa907a08f66b0e68d73dbb57`
   - merge-base：`f6dc4bfef6abd7588d877e7b183664df7c4b6da4`
   - 基线差：main 相对 merge-base 新增/修改 635 个文件（596 A / 33 M / 6 D，主体是 Go 与报告）；py-final 独有 3 个未入 main 的提交（203 飞牛增量发现、189-P17、189-P18）。共享 Python 文件只有 `javsp_web/artwork.py`、`javsp_web/server.py` 有差异；`javsp_web/fnos_bridge/*`、`tasks.py`、`local_preview.py`、`library.py` 两侧字节一致。
+- **实施状态（本分支后续提交）**：D1（普通任务启动恢复）、D2（飞牛中断批次自动续跑）、D3（历史/last_run 持久化恢复）、D4（手动/定时/续跑统一互斥）已实施并通过真实强杀/二次重启/受控锁/旧库兼容回归；D5（G6–G11 降级）、D6（预览释放顺序）、D7（浏览器桥 scope）不在本次修复范围，保留原审计结论。实现细节、验收结果与证据见 §10 与 `docs/reports/211-fix-evidence.txt`。
 - 环境与限制：
   - Windows 10.0.26300 / Python 3.12.10 / Node 24.16.0；无系统 `go`、无 Docker、无 WSL、无 NAS、无真实 Chromium/X11 桌面、无可用外网爬虫侧。
   - Go 使用模块缓存内的工具链 `C:/Users/CRUZ/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.windows-amd64`（`GOTOOLCHAIN=local GOPROXY=off`），可离线构建与跑单测。
@@ -19,10 +20,10 @@
 
 | 编号 | 严重度 | 分类 | 一句话 | 状态 |
 |---|---|---|---|---|
-| D1 | **高** | 缺陷 | Go 启动从不调用 `Manager.RecoverInterruptedTasks`：中断的 running/queued 任务既不恢复也不能被 clear-batch/删除清理 | 已复现（失败测试） |
-| D2 | **高** | 缺陷 | Go 启动不恢复飞牛 `running` 批次，`status.resume_pending` 恒 false，无 5s 自动续跑 | 已复现（失败测试） |
-| D3 | 中 | 缺陷 | Go 无 `fnos_sync_history.json` 写入/读取：`GET /api/fnos-bridge/history` 恒 `{"runs":[]}`，重启后 `last_run` 丢失 | 已复现（失败测试） |
-| D4 | 中 | 缺陷 | 手动 `/api/fnos-bridge/run` 与调度/自动同步共用 `runFnosNow` 时无互斥：调度路径不检查 `fnosRunning` | 已复现（受控阻塞，§9.4） |
+| D1 | **高** | 缺陷 | Go 启动从不调用 `Manager.RecoverInterruptedTasks`：中断的 running/queued 任务既不恢复也不能被 clear-batch/删除清理 | **已修复（§10）**：启动恢复接入，真实强杀/二次重启通过 |
+| D2 | **高** | 缺陷 | Go 启动不恢复飞牛 `running` 批次，`status.resume_pending` 恒 false，无 5s 自动续跑 | **已修复（§10）**：启动恢复 + 5s 自动续跑 |
+| D3 | 中 | 缺陷 | Go 无 `fnos_sync_history.json` 写入/读取：`GET /api/fnos-bridge/history` 恒 `{"runs":[]}`，重启后 `last_run` 丢失 | **已修复（§10）**：历史持久化 + last_run 恢复 |
+| D4 | 中 | 缺陷 | 手动 `/api/fnos-bridge/run` 与调度/自动同步共用 `runFnosNow` 时无互斥：调度路径不检查 `fnosRunning` | **已修复（§10）**：统一 TryStart 互斥，受控重叠复测无重叠 |
 | D5 | 中 | 既有降级（行为不一致） | G6/G7/G8/G9/G10/G11 六类 minimal 路由仍在（封面浏览器 WS、copy/fetch、封面搜索、系统路径选择、media-* 写回、AI 工具） | 代码 + 部分实测 |
 | D6 | 低 | 缺陷/测试卫生 | 预览队列先写 `failed` 终态、后释放影片级 single-flight；Windows 下 `TestAcquirePreviewFilmReleasedOnFailure` 4/5 清理失败 | 已复现（单测 4/5） |
 | D7 | 中低 | 契约缺口（静态确认，无真浏览器未验证） | 人工验证经真实桥时 `session.scope`（`go-<hash>`）≠ `discovery:<rand>`，`scopeSession` 匹配不到；依赖 30s reaper/令牌探测兜底 | 文档+代码，运行时未验证 |
@@ -92,9 +93,9 @@
   - 调度/自动入口：`go/internal/tasks/cron.go:453-490` `Tick` → `RunNow(ctx,"scheduled"/"scrape-batch",...)`，以及 scrape 成功回调 `go/internal/wire/app.go:671-676` `QueueAutoSync`；这两条都直接进入 `runFnosNow`，与正在运行的手动同步可重叠。
   - Python 基线：`javsp_web/fnos_bridge/manager.py:291-305` 用 `self._lock` + `self._syncing` 统一拒绝并发 `run_now`，手动/定时/自动全部走同一门。
 - 影响：重叠执行会在同一 `fnos_sync_state.db` 上同时 `BeginBatch`/写 `pending`/`entries`，对同一 `trimmedia.db` 并发写（无全局文件锁）增加 `SQLITE_BUSY`/重复发现/状态互相覆盖风险；`fnosRunning` 标志也会被先结束的一方提前清掉。
-- 状态：**已复现**（受控阻塞 + 每分钟 cron 对齐，见 §9.4；隔离特征化用例 `test_d4_manual_scheduled_overlap_repro`）。
+- 状态：**已复现并已修复**（受控阻塞 + 每分钟 cron 对齐见 §9.4；统一 `tryStartFnosRun` 互斥后 §10 复测无重叠）。
 - 修复建议：把运行互斥放进 `runFnosNow` 或 `fnos` 服务（`TryStart` 返回 false 时调度保持 due、不消费下次时间），与手动 handler 共用一个 `TryAcquire`；补 Go 并发测试（两个 goroutine 同时进入应只有一个执行，另一个返回未启动）。
-- 回归测试：受控复现用例见 `test_d4_manual_scheduled_overlap_repro`（§9.4）；修 D4 后把它翻转为断言"无重叠/调度延后"，并补 Go 并发单测（两个 RunNow 只有一个执行）。
+- 回归测试：`test_red_d4_manual_and_scheduled_do_not_overlap` 已改为断言"无重叠/调度延后"并先在基线验证失败、修复后通过（§10）；Go 单测 `TestFnosSchedulerResumePriorityAndRetry` 覆盖 resume/cron 优先级与 due 不吞。
 
 ### D5【中】既往 minimal 路由复核对账（行为不一致仍在，不是"路由存在=一致"）
 
@@ -162,7 +163,7 @@ export JAVSP_211_HAR="C:/Users/CRUZ/Downloads/卡顿.har"   # 可选，仅脱敏
 python -m pytest -q tests/test_211_halfgo_stability.py
 ```
 
-当前基线结果（2026-12-19 复跑，设置 `JAVSP_211_HAR`）：**7 passed, 2 failed**（两红为预期的 D1/D2+D3 复现；修复后应转绿）：
+修复前基线结果（2026-12-19 复跑，设置 `JAVSP_211_HAR`）：**7 passed, 2 failed**（两红为预期的 D1/D2+D3 复现；修复后为 10 passed，见 §10）：
 
 | 用例 | 结果 | 说明 |
 |---|---|---|
@@ -172,9 +173,10 @@ python -m pytest -q tests/test_211_halfgo_stability.py
 | `test_fn_incr_discover_matches_py_final` | PASS | 两侧 item 行、entries、summary 一致，第二轮幂等 |
 | `test_route_surfaces_and_browser_bridge_characterization` | PASS | G1 健康快照字节一致、真实桥 manual-browser 一致、preview status/404 一致、G12 410、G7 502 降级 |
 | `test_har_redacted_stats_when_requested` | PASS/SKIP | 设置 `JAVSP_211_HAR` 时校验脱敏统计不变量 |
-| `test_red_restart_recovers_interrupted_tasks_go` | **FAIL（预期红）** | D1：真实强杀 gap 任务后 Go 不恢复 running/queued、标志不清、行无法删除（§9.2） |
-| `test_red_fnos_bridge_recovers_interrupted_batch_and_keeps_history` | **FAIL（预期红）** | D2/D3：真实强杀飞牛 run 后 Go 不恢复 interrupted/不续跑、history/last_run 为空（§9.3） |
-| `test_d4_manual_scheduled_overlap_repro` | PASS（缺陷特征化） | D4 受控 SQLite 排他锁 + 每分钟 cron：Go 手动/定时并发两个 running 批次，py-final 串行（§9.4）；修 D4 后需翻转断言 |
+| `test_red_restart_recovers_interrupted_tasks_go` | 基线 FAIL → 修复后 PASS | D1：真实强杀 gap 任务后恢复/标志/无重复（§9.2/§10） |
+| `test_red_fnos_bridge_recovers_interrupted_batch_and_keeps_history` | 基线 FAIL → 修复后 PASS | D2/D3：真实强杀飞牛 run 后恢复/续跑/历史/last_run（§9.3/§10） |
+| `test_red_d4_manual_and_scheduled_do_not_overlap` | 基线 FAIL → 修复后 PASS | D4 受控 SQLite 排他锁 + 每分钟 cron：基线 Go 并发两个 running 批次；修复后要求无重叠/串行交付（§9.4/§10） |
+| `test_old_db_compatibility_recovery` | 修复后 PASS | 旧 tasks.db 三列 + 旧 fnos state 无 artwork/有 running 批次：迁移、恢复、续跑一次、无重复（§10） |
 | `test_cancel_and_delete_queued_task_matches_py_final` | PASS | queued/running cancel 200、重复 400、delete cancelled 200，DB 一致 |
 
 其他实测（同一夹具，只读探针）：
@@ -328,9 +330,9 @@ PATH="$GOROOT/bin:$PATH" python scripts/shadow_compare.py \
   - **Go**：手动 run 约 5.56s 后（分钟边界后的首次调度 tick）`GET /api/fnos-bridge/status` 显示 `syncing=true, current_mode="scheduled"`；状态库同时存在两条 `running` 批次：`("manual","running")` 与 `("scheduled","running")`；`/api/fnos-bridge/logs` 出现两条"开始…同步"（手动 + 定时）。释放锁后：manual 批次运行 5.25s；scheduled 批次 `started_at` 比 manual `finished_at` 早 **0.23s**（并发重叠），两条批次均 `completed`、各扫描同一批 2 个候选（`total=2, skipped=2` 重复扫描），Go history 仍 0（同时印证 D3）。
   - **py-final**：同一时刻 `current_mode="manual"`、仅 1 条 `("manual","running")`，日志只有 1 条"开始…同步"；调度 tick 调 `run_now(mode="scheduled")` 因 `_syncing` 为 true 返回未启动，不推进 `_next_run`；释放锁后手动完成（约 5.7s），定时批次在其后才开始（日志/批次时间顺序串行），history 累计 2 条。
 - 结论：D4 从"静态疑点"升级为"受控复现缺陷"：Go 的手动与定时路径可以同时在两个 goroutine 中执行 `fnos.RunOnce`，存在并发写 `fnos_sync_state.db`/`trimmedia.db`、重复扫描与状态覆盖风险；py-final 通过统一 `_syncing` 门实现串行与延后（正常续跑/顺延，不丢 due）。
-- 测试：`test_d4_manual_scheduled_overlap_repro` 当前以"缺陷特征化"方式通过（断言 Go 重叠、Python 串行）；修复 D4 后需将其断言翻转为 Go 也保持单批次运行、调度延后不丢 due。
+- 测试：基线时该用例以缺陷特征化通过；实施修复时先改为断言"无重叠/调度不丢"并验证基线失败，修复后通过（§10.2/证据文件 §1）。
 
-### 9.5 两项红测断言与输出
+### 9.5 两项红测断言与输出（修复前基线证据）
 
 复现命令：
 
@@ -362,7 +364,9 @@ python -m pytest -q tests/test_211_halfgo_stability.py -k red_ --tb=short
   6. `history is empty after crash/restart/resume`
   7. `status.last_run missing resume record: None`
 
-全量隔离套件结果（含 D4 结构特征化与 HAR 断言）：`2 failed, 7 passed in 98.39s`（两红即上述两项；D4 用例通过；`test_har_redacted_stats_when_requested` 通过）。控制台中文为 GBK 乱码仅显示问题，断言文本来自 UTF-8 测试源码。
+全量隔离套件结果（修复前，含 D4 结构特征化与 HAR 断言）：`2 failed, 7 passed in 98.39s`（两红即上述两项；D4 用例通过；`test_har_redacted_stats_when_requested` 通过）。控制台中文为 GBK 乱码仅显示问题，断言文本来自 UTF-8 测试源码。
+
+> 修复后同一命令及新增旧库兼容用例的结果为 **10 passed**（见 §10）。
 
 ### 9.6 G6–G11 中文影响（用户可见）
 
@@ -381,10 +385,10 @@ python -m pytest -q tests/test_211_halfgo_stability.py -k red_ --tb=short
 
 | 维度 | 分母 | 本次覆盖/结果 | 未覆盖或边界 |
 |---|---|---|---|
-| 冻结路由表 | **231** 条（GET 91 / POST 89 / PUT 27 / DELETE 18 / PATCH 4 / WEBSOCKET 2，`go/internal/httpsrv/routes_table.go`） | 隔离套件本轮 live 约 20 个方法+路径模板（见 §4.1/§9.2-9.4）；G1–G12 逐条代码复核；既有 189 审计为 231/231 全量回放基线；shadow_compare 47 项 pass | 2 条 WS 未做真实握手；约 200+ 非重点路由本轮未重新 live（依赖既有 189 审计与 shadow 对照） |
-| Go 单测 | **974** 个 `func Test*`，22 个 `go/internal` 包（414 个 .go） | `go test ./... -count=1`：21 包 ok + 4 无测试包 + `artwork` 1 包仅 D6 清理失败（测试体 PASS），聚焦包全绿 | 生产 Linux cgo/libwebp 编码差异；Windows-only 测试行为 |
+| 冻结路由表 | **231** 条（GET 91 / POST 89 / PUT 27 / DELETE 18 / PATCH 4 / WEBSOCKET 2，`go/internal/httpsrv/routes_table.go`） | 隔离套件本轮 live 约 20 个方法+路径模板（见 §4.1/§9.2-9.4）；G1–G12 逐条代码复核；既有 189 审计为 231/231 全量回放基线；shadow_compare 修复后 52 pass / 0 fail | 2 条 WS 未做真实握手；约 200+ 非重点路由本轮未重新 live（依赖既有 189 审计与 shadow 对照） |
+| Go 单测 | **974** 个 `func Test*`，22 个 `go/internal` 包（414 个 .go） | `go test ./... -count=1`：21 包 ok + 4 无测试包；失败仅 D6 Windows 清理与受负载影响的 speedup 用例（单跑 3.7x PASS），受影响包重跑全绿（§10.3） | 生产 Linux cgo/libwebp 编码差异；Windows-only 测试行为 |
 | Python 选定套件 | 8 个测试文件 / 215 用例 + 42 subtests | `1 failed, 214 passed, 7 skipped`（唯一红为 py-final/main 两侧既有 `test_task_scans` 用例） | 其余 Python 测试文件；真实浏览器 e2e |
-| 新隔离套件 | **9** 用例（`tests/test_211_halfgo_stability.py`） | 全量：**7 passed, 2 failed（预期红）**；含 D4 受控复现、HAR 脱敏断言 | 修复后红转绿、D4 断言翻转、D1/D2/D3 修复后复测 |
+| 新隔离套件 | **10** 用例（`tests/test_211_halfgo_stability.py`） | 修复后全量：**10 passed**（248.13s）；含真实强杀/二次重启、D4 无重叠、旧库兼容、HAR 脱敏断言 | 真实浏览器/桌面、联网爬虫、Docker 入口未测 |
 | 聚焦域 | 7 域（minimal 路由 / scan / tasks / fnos sync / preview / browser session / empty mount） | 7/7 均有实测或代码+单测；历史 5 项正反对照全部有证据（§3） | 真实 Chromium/桌面与联网爬虫侧 |
 | 历史对照 | 5 项（补简介失败仍出预览、未登记 NFO 入账、clear-batch skipped、空挂载不删库、验证后全榜恢复） | 5/5 有 Go 单测或双侧 live 证据（§3） | 196 真浏览器 e2e；207 真实视频 ffmpeg 全流程 |
 | HAR 脱敏统计 | 426 条请求 | 状态/资源类型/体积/时间分位/重复组/端点模板全部统计（§6） | 未取得 HAR 原始时间线逐请求日志，不输出原文/URL/标题 |
@@ -392,6 +396,8 @@ python -m pytest -q tests/test_211_halfgo_stability.py -k red_ --tb=short
 未测范围（保持未验收）：真实浏览器与桌面（WebSocket 桌面、cover/browser WS、人工验证完整浏览器流程、196 真浏览器截图）；联网扫描/刮削/订阅/CookieCloud/FlareSolverr/渠道探活；真实 Docker 镜像与 `docker-entrypoint*.sh` 桌面/Xvfb/supervisor 生命周期；8090/8092 线上部署、NAS 挂载/权限、cgroup 内存；WebP/libwebp 图片写入字节一致性；前端浏览器 e2e（无 node_modules/Chromium，仅纯 TS 单测 31+21 通过）；Linux 专用 st_dev/st_ino revision 严格相等（Windows shadow skip 2 条）。
 
 ### 9.8 分优先级最小修复方案与验收用例
+
+> 其中 D1、D2+D3、D4 已按本表最小方案实施并验收（§10）；D7、D6、G6–G11 仍未在本次改动范围。
 
 | 优先级 | 缺陷 | 最小改动（责任模块） | 验收用例（修复后必须全绿） |
 |---|---|---|---|
@@ -403,4 +409,45 @@ python -m pytest -q tests/test_211_halfgo_stability.py -k red_ --tb=short
 | **P2** | G6–G11 既有降级 | 按业务排序逐项接 seam 或明确禁用：G6 CoverBrowser 接桌面/桥；G7 Copy/Translate 接 Python movie_copy 桥（模式同 manual-browser 桥）；G8 封面搜索接 crawler runner，未接前 202 改明确失败；G9 NativePicker 接桌面壳或统一引导网页浏览器；G10 mediaservers 写回接口（未配置仅在确实未配置时 400）；G11 aichat Tools hooks 接真实动作；同时修正 `wire/app.go:398` "Python parity" 注释（A3 artwork / A4 aichat / wire / 协调者） | F1 G6 授权会话 WS 101/403 与 py-final 一致或明确 503 降级提示；F2 G7 离线 502 文案与 py-final 同源、在线 fixture provider 成功；F3 G8 缺封面任务 202→候选非空/真实失败态；F4 G9 容器 400 与桌面选择器行为对齐；F5 G10 Emby fixture 写回 200、未配置才 400；F6 G11 AI 工具在隔离夹具中真实创建任务/改元数据并留审计日志；F7 每项在 `wire/app.go` 注释与前端提示同步标注 |
 | **P2/整合** | 文档/既有红灯 | 合入 py-final P18 到 main 的 `docker-entrypoint.sh`（仅在 main 需要构建 Python 镜像时）；定位 `test_smart_plan_returns_a_task_row_before_any_mount_check` 在两侧都红的原因；给 `shadow_compare.py` 夹具固定 collection 时间基 | G1 main Python 入口脚本具备 supervisor respawn/就绪门（若启用）；G2 `test_task_scans.py` 该用例在 Windows/Linux 稳定；G3 shadow_compare 无时间戳假阳性（gating_fail=0） |
 
-> 以上修复方案均未在本审计执行；当前分支仅包含报告与隔离测试。修复后请按 §9.5 两项红测与 §9.4 D4 断言回归，并重新运行 §4.2–4.4 基线套件。
+> D1、D2+D3、D4 已按上表最小方案实施并通过回归（§10）；其余 D6/D7/G6–G11 尚未实施。实施前本分支仅包含报告与隔离测试；修复后按 §9.5 两项红测与 §9.4 D4 断言回归，并重新运行 §4.2–4.4 基线套件。
+
+
+## 10. 第三轮实施：D1/D2/D3/D4 修复与验收
+
+实施基线：审计分支 `cruz0407/halfgo-211 @ f8b9567d`。仅改 Go 产品代码与隔离测试/报告，未改 Python 产品代码，未合并主线、未部署、未触碰 NAS。证据汇总见 `docs/reports/211-fix-evidence.txt`。
+
+### 10.1 改动清单
+
+| 项 | 文件 | 最小实现 |
+|---|---|---|
+| D1 任务启动恢复 | `go/internal/wire/app.go` | `wire.New` 在路由/处理器装配完成后、启动后台前调用 `app.Manager.RecoverInterruptedTasks(ctx)`（30s 超时）；仅 `Manager != nil` 时执行；恢复失败返回错误不静默吞掉。复用既有 `tasks.Manager.RecoverInterruptedTasks`：queued/running → `queued`（`recovery_count+1`、`recovered_at`、区分 queued/running 的冻结中文日志）并重新入队；cancelled/succeeded/failed 终态不重放；`image_retry_running` / `google_cover_search_running` 子操作终止并复位（写冻结日志/失败状态），不重放整个任务；`recoveredOnce` 保持同进程/同 store 幂等。 |
+| D4 统一互斥 | `go/internal/wire/app.go`、`routes.go` | 新增 `tryStartFnosRun(mode, scope, paths, dryRun)`：在 `fnosMu` 下检查 `fnosRunning`，busy 时直接返回 false；手动 handler、`runFnosNow`（cron/auto）与 `runFnosResume` 共用同一门。手动 409 文案对齐 py-final「正在同步中，请稍候」。`runFnosNow` 改为启动后台并立即返回 started（同 Python `run_now`），busy 时返回 false 让 `FnosScheduler` 保留 `next_run`/`auto_due`/`resume_due`，不吞待办。 |
+| D2 飞牛中断恢复 | `go/internal/wire/app.go`、`tasks/cron.go` | `wire.New` 调用 `recoverFnosInterrupted()`（状态库存在时）：`State.RecoverInterrupted()` 把 `batches.status='running'` 标为 `interrupted`，读取被中断批次 scope，调用 `FnosScheduler.ScheduleResume(scope, now+5s)`；`startBackground` 补冻结日志「检测到未完成的同步批次，5 秒后自动恢复（范围：…）」。`tasks.FnosScheduler` 新增 `RunResume`、`resumeDue/resumeScope`、`ScheduleResume`、状态 `ResumeDue`；`Tick` 按 Python 优先级先处理 resume（不依赖 settings.enabled），启动成功清零、busy 时保留 due 且不落入 cron/auto（下一拍重试）。恢复进程级幂等以 state DB 路径为键。 |
+| D3 历史/last_run | `go/internal/fnos/history.go`（新）、`go/internal/wire/app.go`、`routes.go` | 新增 `LoadHistoryRuns` / `AppendHistoryRun`：读写 `data/fnos_sync_history.json`（新记录置顶、最多 20 条、`results` 截断 200 并写 `results_total`、`id` 为 UUID4 32 位 hex；`pyjson.DumpPretty` 输出与 Python `json.dumps(indent=2, ensure_ascii=False)` 同形、键序一致；同进程互斥写）。每次 run 结束（含 dry-run/resume/失败）先追加历史再清 `syncing`；追加失败记 `[ERROR] 同步已结束，但历史保存失败：…` 并回退 summary。`status` 在 `fnosLastRun == nil` 时从历史回填（重启后 `last_run` 恢复），`thumb_audit_status` 按 `last_run.thumb_audit or None` 语义；`GET /api/fnos-bridge/history` 返回真实记录，文件损坏记 `[ERROR] 同步历史读取失败：…` 并返回空列表（不 500）。 |
+| 未改 | D5/D6/D7 | G6–G11 降级、预览释放顺序/Windows 清理 flake、浏览器桥 scope 缺口不在本次修复范围。 |
+
+### 10.2 修复前后关键验证
+
+- **D4 测试先改为要求无重叠并验证基线失败**：修复前 `pytest -k d4` 失败，断言 `'scheduled' != 'manual'`，阻塞期 Go 出现 `[('manual','running'), ('scheduled','running')]`（证据见 `211-fix-evidence.txt` §1）。修复后同一用例通过（67.31s）：阻塞期间 Go/py-final 均只有 `('manual','running')` 且 `current_mode=manual`；释放锁后手动完成、定时随后完成，`scheduled.started_at >= manual.finished_at`，无区间重叠、定时 due 未丢失（夹具 `schedule_mode=full` 保证 scheduled 有实际工作并写批次）。新增 Go 单测 `TestFnosSchedulerResumePriorityAndRetry` 覆盖 resume 优先、busy 保留 due/重试、resume 清零后 cron 不被吞。
+- **D1 普通任务真实强杀/重启**：原红测先验证基线失败（Go running/rc None/标志未清/无法删除清除），修复后同一真实强杀 gap plan 流程通过：Go 与 py-final 均 `succeeded`、`recovery_count=1`、`recovered_at`、`task_logs` 含「服务重启…」，任务总数 7（无重复子任务），`image_retry_running`/`google_cover_search_running` 复位并写冻结日志，`cancelled`/`succeeded` 保护行不变，`GET /api/tasks/{id}` 为 succeeded；**连续第二次重启**两侧 `recovery_count` 仍为 1、终态行不重跑、任务数不变。
+- **D2/D3 飞牛真实强杀/重启**：原红测先验证基线失败（7 项 Go 断言失败），修复后受控锁强杀 + 重启通过：两侧重启后立即 `resume_pending=true`、旧批次 `[('manual','interrupted',0)]`；约 5s 后自动续跑 `mode=resume, resumed=1, status=completed`；`item` 纠正为 `Movie/Released/fetch_status=1`，`entries=['succeeded']`；`batches` 恰 2 条（旧 interrupted + 新 resumed completed）；`history` 恰 1 条且字段/键序与 py-final 一致（`... results, error, thumb_audit, ..., id, results_total`）；等待后无重复运行。**第三次重启**：不重新执行，`status.last_run` 从历史恢复为 `mode=resume/resumed=true`，`history` 仍 1 条、`batches` 仍 2 条。
+- **旧库兼容**：新增 `test_old_db_compatibility_recovery`（31.9s）：旧 `tasks.db`（仅 `id/created_at/payload` 三列）+ 旧 `fnos_sync_state.db`（`entries` 无 `artwork` 列、存在 `running` 批次）。两侧启动均自动迁移出 `summary/status/group_key` 与 `artwork` 列；`old-running` `recovery_count` 2→3、`old-queued` 0→1 并写服务重启日志；`old-cancelled/succeeded` 不变；`old-image` 标志清除；`old-batch` 标为 interrupted、5s 后 resume 仅一次（history=1）、entries key 唯一无重复、旧条目仍恰一份。
+- **无重复写入/子任务/不吞待办**：任务夹具任务数恒 7；飞牛 entries key 唯一、batches 计数符合预期、history 仅 1 条；二次/三次重启不增 recovery_count、不重跑；D4 阻塞期仅 1 条 running 批次，scheduled due 在手动结束后补跑且无重叠；resume 被占时保留 due 并在后续 tick 补跑。
+
+### 10.3 测试与构建结果
+
+| 验证 | 命令 | 结果 |
+|---|---|---|
+| 隔离套件（10 例，含真实强杀/二次重启/D4/旧库/HAR） | `python -m pytest -q tests/test_211_halfgo_stability.py` | **10 passed in 248.13s** |
+| 受影响 Go 包 | `go test ./internal/fnos ./internal/tasks ./internal/wire ./internal/taskscan -count=1` | 全部 `ok`（fnos 137.2s / tasks 58.3s / wire 95.9s / taskscan 99.8s） |
+| 新增 Go 单测 | `TestFnosSchedulerResumePriorityAndRetry`（tasks）、`TestHistoryAppendLoadLimitsAndShape`/`TestHistoryLoadMissingAndCorrupt`（fnos） | 全部 PASS |
+| Go vet / build / linux build / gofmt | `go vet ./...`、`go build ./...`、`GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./...`、`gofmt -l <changed>` | 全部 exit 0 / 无输出 |
+| 全量 Go 回归 | `go test ./... -count=1`（Windows 本机） | 21 包 ok + 4 无测试包；2 个非本次改动包失败：既有 D6 `TestAcquirePreviewFilmReleasedOnFailure` Windows TempDir 清理（测试体 PASS）、`TestScanPlanParallelSpeedup` 受并发负载影响（1.11s vs 1.35s；单独复跑 3.7x PASS）；受影响包重跑全绿 |
+| 影子对照（Go vs py-final） | `scripts/shadow_compare.py` | **52 pass / 0 fail / 2 skip（gating_fail=0）**；2 skip 为 Windows `st_dev/st_ino` revision 差异（与基线一致）；`GET /api/fnos-bridge/status` PASS |
+| 原有 Python 选定套件 | 见 §4.3 | Python 产品代码未改，结果与 §4.3 一致（1 项两侧既有 `test_task_scans` 红灯） |
+
+### 10.4 未改/未测与交付边界
+
+- 未改：G6–G11 降级（§9.6）、D6 预览释放顺序/Windows 清理、D7 浏览器桥 scope、D5 其它既有差异、Python 产品代码、`go-full`、线上/NAS、`docker-entrypoint*.sh`。
+- 未验证项保持 §9.7 所列：真实浏览器/桌面 WS、联网爬虫/订阅/渠道探活、真实 Docker 入口/Xvfb/supervisor、8090/8092 部署、Linux libwebp 图片字节一致性、前端浏览器 e2e。
+- 本分支只提交代码与审计报告/证据，不合并主线、不部署。

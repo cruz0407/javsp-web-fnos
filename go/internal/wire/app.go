@@ -119,10 +119,11 @@ type App struct {
 	schedulerOK bool
 
 	// fnos run state (single in-process bridge run, like BridgeManager).
-	fnosMu          sync.Mutex
-	fnosRunning     bool
-	fnosCurrentMode string
-	fnosLastSummary *fnos.Summary
+	fnosMu           sync.Mutex
+	fnosRunning      bool
+	fnosCurrentMode  string
+	fnosLastRun      any
+	fnosResumeNotice string
 
 	// schedulerStarted mirrors BridgeManager's live scheduler thread: true once
 	// the background tick loop is started (false under -no-scheduler).
@@ -342,6 +343,7 @@ func New(opts Options) (*App, error) {
 	app.Fnos = fnos.NewManager()
 	app.FnosScheduler = tasks.NewFnosScheduler(app.Data, app.runFnosNow)
 	app.FnosScheduler.Store = app.Data
+	app.FnosScheduler.RunResume = app.runFnosResume
 
 	// A2 task queue (worker pool + subprocess supervision + restart recovery).
 	if !opts.DisableManager {
@@ -475,6 +477,22 @@ func New(opts Options) (*App, error) {
 	// frozen middleware chain once, so GZip/asset-cache/panic recovery cover
 	// every route exactly like Python's app-level middleware.
 	app.Handler = server.WithMiddleware(outer)
+
+	// A2 startup recovery (py-final server.py:132 recover_interrupted_tasks):
+	// requeue queued/running tasks before serving; terminal/cancelled rows stay
+	// terminal and in-flight sub-operations (image retry / google cover search)
+	// are aborted+cleared rather than replayed as whole tasks.
+	if app.Manager != nil {
+		recoverCtx, cancelRecover := context.WithTimeout(context.Background(), 30*time.Second)
+		_, recoverErr := app.Manager.RecoverInterruptedTasks(recoverCtx)
+		cancelRecover()
+		if recoverErr != nil {
+			return nil, fmt.Errorf("recover interrupted tasks: %w", recoverErr)
+		}
+	}
+	// A3 startup recovery (py-final lifespan fnos_bridge_manager.start): mark an
+	// interrupted batch and schedule its 5s resume once per process/state path.
+	app.recoverFnosInterrupted()
 
 	// Start the image index background scanner (Python lifespan: index.start())
 	// and recover interrupted preview jobs (Python local_preview.start_recovery).
@@ -731,38 +749,107 @@ func plainString(v any) string {
 	return ""
 }
 
+// tryStartFnosRun is the single mutual-exclusion gate shared by the manual
+// handler, the cron/auto-sync scheduler tick and the startup resume wakeup.
+// It mirrors BridgeManager.run_now's `with self._lock: if self._syncing:
+// return {"started": False}`: a second caller never starts another RunOnce.
+func (a *App) tryStartFnosRun(mode, scope string, paths []string, dryRun bool) bool {
+	a.fnosMu.Lock()
+	if a.fnosRunning {
+		a.fnosMu.Unlock()
+		return false
+	}
+	a.fnosRunning = true
+	a.fnosCurrentMode = mode
+	a.fnosMu.Unlock()
+	settings := a.Fnos.Settings()
+	go func() {
+		summary := fnos.RunOnce(settings, func(message string) { a.Fnos.Log(message) }, fnos.RunOptions{
+			DryRun:  dryRun,
+			Mode:    mode,
+			Scope:   scope,
+			Paths:   paths,
+			Resumed: mode == "resume",
+		})
+		record, err := fnos.AppendHistoryRun(a.Options.DataDir, summary)
+		var lastRun any
+		if err != nil {
+			a.Fnos.Log("[ERROR] 同步已结束，但历史保存失败：" + err.Error())
+			lastRun = orderedStruct(summary)
+		} else {
+			lastRun = record
+		}
+		a.fnosMu.Lock()
+		a.fnosLastRun = lastRun
+		a.fnosRunning = false
+		a.fnosCurrentMode = ""
+		a.fnosMu.Unlock()
+	}()
+	return true
+}
+
 // runFnosNow is the A2 FnosScheduler RunNow hook backed by A3's fnos.RunOnce.
+// It mirrors Python run_now: start the background run and return started
+// immediately; a busy bridge returns false so the scheduler keeps its due
+// deadline (next_run/auto_sync_due) instead of swallowing pending work.
 func (a *App) runFnosNow(ctx context.Context, mode string, paths []string) (bool, error) {
+	if ctx != nil && ctx.Err() != nil {
+		return false, ctx.Err()
+	}
 	settings := a.Fnos.Settings()
 	if !settings.Enabled {
 		return false, nil
 	}
-	done := make(chan *fnos.Summary, 1)
-	a.fnosMu.Lock()
-	a.fnosRunning = true
-	a.fnosCurrentMode = mode
-	a.fnosMu.Unlock()
-	go func() {
-		summary := fnos.RunOnce(settings, func(message string) { a.Fnos.Log(message) }, fnos.RunOptions{
-			Mode:  mode,
-			Paths: paths,
-		})
-		a.fnosMu.Lock()
-		a.fnosRunning = false
-		a.fnosCurrentMode = ""
-		a.fnosLastSummary = summary
-		a.fnosMu.Unlock()
-		done <- summary
-	}()
-	select {
-	case summary := <-done:
-		if summary == nil {
-			return false, nil
-		}
-		return summary.Failed == 0, nil
-	case <-ctx.Done():
+	if !a.tryStartFnosRun(mode, "", paths, false) {
+		return false, nil
+	}
+	return true, nil
+}
+
+// runFnosResume is the FnosScheduler resume hook for an interrupted batch
+// recovered at process start (mirrors BridgeManager.run_now(mode="resume",
+// scope=resumed_scope)).
+func (a *App) runFnosResume(ctx context.Context, scope string) (bool, error) {
+	if ctx != nil && ctx.Err() != nil {
 		return false, ctx.Err()
 	}
+	if !a.tryStartFnosRun("resume", scope, nil, false) {
+		return false, nil
+	}
+	return true, nil
+}
+
+// fnosStartupRecovered scopes startup recovery idempotency per state DB path,
+// matching BridgeManager.start's once-per-process rule (and tasks' recoveredOnce).
+var fnosStartupRecovered sync.Map
+
+// recoverFnosInterrupted mirrors BridgeManager.start's first-start recovery:
+// a batches.status='running' row left by a crashed process is marked
+// interrupted and resumed after 5s with the recovered scope. It runs once per
+// state path per process and never runs from read-only status polls.
+func (a *App) recoverFnosInterrupted() {
+	state := fnos.NewState(a.Options.DataDir)
+	if !state.StateExists() {
+		return
+	}
+	if _, loaded := fnosStartupRecovered.LoadOrStore(state.Path, struct{}{}); loaded {
+		return
+	}
+	interrupted, err := state.RecoverInterrupted()
+	if err != nil {
+		a.Fnos.Log("[WARN] 增量状态恢复检查失败：" + err.Error())
+		return
+	}
+	if interrupted == nil {
+		return
+	}
+	scope := "incremental"
+	if value, ok := interrupted["scope"].(string); ok && value != "" {
+		scope = value
+	}
+	due := float64(time.Now().Add(5*time.Second).UnixNano()) / 1e9
+	a.FnosScheduler.ScheduleResume(scope, due)
+	a.fnosResumeNotice = scope
 }
 
 // buildScheduler registers the default periodic jobs: A4 own logic for
@@ -814,6 +901,10 @@ func (a *App) buildScheduler() {
 func (a *App) startBackground(ctx context.Context) {
 	a.schedulerStarted = true
 	a.Fnos.Log("[INFO] 飞牛同步调度器已启动")
+	if a.fnosResumeNotice != "" {
+		a.Fnos.Log("[INFO] 检测到未完成的同步批次，5 秒后自动恢复（范围：" + a.fnosResumeNotice + "）")
+		a.fnosResumeNotice = ""
+	}
 	a.Scheduler.Start(ctx)
 }
 

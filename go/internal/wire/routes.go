@@ -1187,8 +1187,22 @@ func (a *App) fnosStatusHandler(w http.ResponseWriter, r *http.Request) {
 	a.fnosMu.Lock()
 	syncing := a.fnosRunning
 	currentMode := a.fnosCurrentMode
-	summary := a.fnosLastSummary
+	lastRun := a.fnosLastRun
 	a.fnosMu.Unlock()
+	if lastRun == nil {
+		// BridgeManager.status loads persisted history when _last_run is None so
+		// a finished run survives a container/process restart.
+		if runs, err := fnos.LoadHistoryRuns(a.Options.DataDir); err != nil {
+			a.Fnos.Log("[ERROR] 同步历史读取失败：" + err.Error())
+		} else if len(runs) > 0 {
+			lastRun = runs[0]
+			a.fnosMu.Lock()
+			if a.fnosLastRun == nil {
+				a.fnosLastRun = lastRun
+			}
+			a.fnosMu.Unlock()
+		}
+	}
 	settings := a.Fnos.Settings()
 	loc := tasks.BridgeLocation()
 	schedule := a.FnosScheduler.Status()
@@ -1206,27 +1220,27 @@ func (a *App) fnosStatusHandler(w http.ResponseWriter, r *http.Request) {
 	if currentMode != "" {
 		currentModeValue = currentMode
 	}
-	var lastRun any
-	if summary != nil {
-		lastRun = orderedStruct(summary)
+	var lastRunValue any
+	if lastRun != nil {
+		lastRunValue = lastRun
 	}
 	payload := httpsrv.NewOrderedMap().
 		Set("running", a.schedulerStarted).
 		Set("syncing", syncing).
 		Set("enabled", settings.Enabled).
 		Set("settings", orderedStruct(settings)).
-		Set("last_run", lastRun).
+		Set("last_run", lastRunValue).
 		Set("next_run", nextRun).
 		Set("next_run_tz", loc.String()).
 		Set("next_run_ts", nextRunTS).
 		Set("logs_tail", lastStrings(a.Fnos.Logs(5))).
 		Set("auto_sync_pending", schedule.AutoDue != nil).
 		Set("auto_sync_due_ts", autoDueTS).
-		Set("resume_pending", false).
+		Set("resume_pending", schedule.ResumeDue != nil).
 		Set("current_mode", currentModeValue).
 		Set("incremental", a.fnosIncrementalStats()).
 		Set("preflight", a.fnosPreflight(settings)).
-		Set("thumb_audit_status", fnosThumbAuditStatus(summary))
+		Set("thumb_audit_status", fnosThumbAuditStatus(lastRun))
 	httpsrv.WriteJSON(w, http.StatusOK, payload)
 }
 
@@ -1268,22 +1282,37 @@ func (a *App) fnosIncrementalStats() *httpsrv.OrderedMap {
 }
 
 // fnosThumbAuditStatus mirrors the API's `last_run.get("thumb_audit") or None`.
-// The Go Summary always carries a zero-value AuditResult for an unrun audit,
-// which is Python's falsy {} and therefore None in the status payload.
-func fnosThumbAuditStatus(summary *fnos.Summary) any {
-	if summary == nil || summary.ThumbAudit == nil {
+// lastRun is the ordered history record (or a fallback struct rendering); the
+// Go Summary always carries a zero-value AuditResult for an unrun audit, which
+// is Python's falsy {} and therefore None in the status payload.
+func fnosThumbAuditStatus(lastRun any) any {
+	run, ok := lastRun.(*httpsrv.OrderedMap)
+	if !ok || run == nil {
 		return nil
 	}
-	audit := summary.ThumbAudit
-	if audit.Scope == "" && !audit.DryRun && !audit.Disabled && audit.Checked == 0 &&
-		audit.Fresh == 0 && audit.Detected == 0 && audit.Planned == 0 && audit.Refreshed == 0 &&
-		audit.AddressChanged == 0 && audit.DisplayVerified == 0 && audit.Failed == 0 &&
-		audit.Unverified == 0 && audit.ConcurrentSkip == 0 && audit.Protected == 0 &&
-		audit.Duration == 0 && audit.Items == nil && audit.Reasons == nil &&
-		audit.Cache == nil && audit.Rotation == nil {
+	value, ok := run.Get("thumb_audit")
+	if !ok || value == nil {
 		return nil
 	}
-	return orderedStruct(audit)
+	audit, ok := value.(*httpsrv.OrderedMap)
+	if !ok {
+		return value
+	}
+	if audit.Len() == 0 {
+		return nil
+	}
+	zero := true
+	for _, key := range audit.Keys() {
+		field, _ := audit.Get(key)
+		if pyjson.Truthy(field) {
+			zero = false
+			break
+		}
+	}
+	if zero {
+		return nil
+	}
+	return value
 }
 
 func (a *App) fnosRunHandler(w http.ResponseWriter, r *http.Request) {
@@ -1305,26 +1334,10 @@ func (a *App) fnosRunHandler(w http.ResponseWriter, r *http.Request) {
 	if requested == "full" {
 		runMode = "full"
 	}
-	a.fnosMu.Lock()
-	if a.fnosRunning {
-		a.fnosMu.Unlock()
-		writeDetail(w, http.StatusConflict, "正在同步中")
+	if !a.tryStartFnosRun(runMode, "", nil, dryRun) {
+		writeDetail(w, http.StatusConflict, "正在同步中，请稍候")
 		return
 	}
-	a.fnosRunning = true
-	a.fnosCurrentMode = runMode
-	a.fnosMu.Unlock()
-	go func() {
-		settings := a.Fnos.Settings()
-		summary := fnos.RunOnce(settings, func(message string) { a.Fnos.Log(message) }, fnos.RunOptions{
-			DryRun: dryRun, Mode: runMode,
-		})
-		a.fnosMu.Lock()
-		a.fnosRunning = false
-		a.fnosCurrentMode = ""
-		a.fnosLastSummary = summary
-		a.fnosMu.Unlock()
-	}()
 	scope := "incremental"
 	if runMode == "full" {
 		scope = "full"
@@ -1361,9 +1374,23 @@ func (a *App) fnosLogsHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) fnosHistoryHandler(w http.ResponseWriter, r *http.Request) {
-	// The Go bridge manager keeps no run history file yet (A3 gap); report an
-	// empty list instead of inventing entries.
-	httpsrv.WriteJSON(w, http.StatusOK, httpsrv.NewOrderedMap().Set("runs", []any{}))
+	runs, err := fnos.LoadHistoryRuns(a.Options.DataDir)
+	if err != nil {
+		a.Fnos.Log("[ERROR] 同步历史读取失败：" + err.Error())
+		runs = []*pyjson.OrderedMap{}
+	}
+	if len(runs) > 0 {
+		a.fnosMu.Lock()
+		if a.fnosLastRun == nil {
+			a.fnosLastRun = runs[0]
+		}
+		a.fnosMu.Unlock()
+	}
+	out := make([]any, len(runs))
+	for index, run := range runs {
+		out[index] = run
+	}
+	httpsrv.WriteJSON(w, http.StatusOK, httpsrv.NewOrderedMap().Set("runs", out))
 }
 
 // ---------------------------------------------------------------------------

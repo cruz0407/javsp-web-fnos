@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import http.client
 import http.cookiejar
 import io
 import json
@@ -152,6 +153,15 @@ def _find_go() -> str | None:
     return None
 
 
+def _go_sources_newest() -> float:
+    go_root = ROOT / "go"
+    newest = 0.0
+    for path in [go_root / "go.mod", go_root / "go.sum", *go_root.rglob("*.go")]:
+        with contextlib.suppress(OSError):
+            newest = max(newest, path.stat().st_mtime)
+    return newest
+
+
 def _go_binary() -> Path:
     global GO_BINARY_CACHE
     if GO_BINARY_CACHE is not None and GO_BINARY_CACHE.exists():
@@ -161,7 +171,8 @@ def _go_binary() -> Path:
         GO_BINARY_CACHE = Path(override)
         return GO_BINARY_CACHE
     target = CACHE / ("javsp-go" + (".exe" if os.name == "nt" else ""))
-    if target.exists():
+    fresh = target.exists() and target.stat().st_mtime >= _go_sources_newest()
+    if fresh:
         GO_BINARY_CACHE = target
         return target
     go = _find_go()
@@ -259,25 +270,30 @@ def _write_media(root: Path, codes: list[tuple[str, str]]) -> dict:
     return videos
 
 
-TRIM_SCHEMA_SQL = (
-    "CREATE TABLE item (" + ", ".join(name + " TEXT" for name in ITEM_COLUMNS) + ");\n"
-    "CREATE TABLE person (guid TEXT, lan TEXT, name TEXT, original_name TEXT,\n"
-    "    know_for_department TEXT, gender TEXT, profile_path TEXT, create_time TEXT, update_time TEXT);\n"
-    "CREATE TABLE item_person (item_guid TEXT, person_guid TEXT, role TEXT, job TEXT,\n"
-    "    \"order\" TEXT, department TEXT);\n"
-    "CREATE TABLE item_tag (item_guid TEXT, tag TEXT, type TEXT, PRIMARY KEY (item_guid, tag, type));"
-)
-INSERT_ITEM_SQL = (
-    "INSERT INTO item (" + ", ".join(ITEM_COLUMNS) + ") VALUES ("
-    + ", ".join(["?"] * len(ITEM_COLUMNS)) + ")"
-)
-
-
 def _create_trim_db(path: Path, rows: list[dict] | None = None) -> None:
     db = sqlite3.connect(path)
-    db.executescript(TRIM_SCHEMA_SQL)
+    db.executescript(
+        "CREATE TABLE item (guid TEXT, type TEXT, path TEXT, title TEXT, original_title TEXT, "
+        "sort_title TEXT, overview TEXT, runtime TEXT, release_date TEXT, adult TEXT, status TEXT, "
+        "fetch_status TEXT, nfo_path TEXT, content_ratings TEXT, update_time TEXT, posters TEXT, "
+        "backdrops TEXT, poster_width TEXT, poster_height TEXT, poster_type TEXT, "
+        "poster_height_width_try TEXT, backdrop_width TEXT, backdrop_height TEXT, "
+        "backdrop_height_width_try TEXT);"
+        "CREATE TABLE person (guid TEXT, lan TEXT, name TEXT, original_name TEXT, "
+        "know_for_department TEXT, gender TEXT, profile_path TEXT, create_time TEXT, update_time TEXT);"
+        "CREATE TABLE item_person (item_guid TEXT, person_guid TEXT, role TEXT, job TEXT, "
+        "\"order\" TEXT, department TEXT);"
+        "CREATE TABLE item_tag (item_guid TEXT, tag TEXT, type TEXT, PRIMARY KEY (item_guid, tag, type));"
+    )
     for row in rows or []:
-        db.execute(INSERT_ITEM_SQL, [row.get(column) for column in ITEM_COLUMNS])
+        db.execute(
+            "INSERT INTO item (guid, type, path, title, original_title, sort_title, overview, "
+            "runtime, release_date, adult, status, fetch_status, nfo_path, content_ratings, "
+            "update_time, posters, backdrops, poster_width, poster_height, poster_type, "
+            "poster_height_width_try, backdrop_width, backdrop_height, backdrop_height_width_try) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            [row.get(column) for column in ITEM_COLUMNS],
+        )
     db.commit()
     db.close()
 
@@ -304,8 +320,11 @@ def _create_fnos_state(path: Path, *, baseline_at: float | None = None,
         db.execute("INSERT OR REPLACE INTO meta VALUES ('baseline_at', ?)", (str(baseline_at),))
         db.execute("INSERT OR REPLACE INTO meta VALUES ('baseline_entries','0')")
     for batch in batches or []:
-        db.execute("INSERT OR REPLACE INTO batches (id,mode,scope,status,started_at,total) "
-                   "VALUES (?,?,?,?,?,?)", batch)
+        batch_id, mode, scope, status, started_at, total = batch[:6]
+        db.execute(
+            "INSERT OR REPLACE INTO batches (id,mode,scope,status,started_at,total) VALUES (?,?,?,?,?,?)",
+            (batch_id, mode, scope, status, started_at, total),
+        )
     db.commit()
     db.close()
 
@@ -486,22 +505,36 @@ class Servers:
             [sys.executable, "-m", "javsp_web.server"],
             cwd=str(py_final), env=py_env, stdout=open(self.py_log, "wb"),
             stderr=subprocess.STDOUT))
-        if self.bridge_port:
-            self._wait_health(f"http://127.0.0.1:{self.bridge_port}/health")
-        self.go = Client(go_port)
-        self.py = Client(py_port)
-        for label, client, port in (("go", self.go, go_port), ("py", self.py, py_port)):
-            self._wait_ready(client, label, port)
+        try:
+            if self.bridge_port:
+                self._wait_health(f"http://127.0.0.1:{self.bridge_port}/health")
+            self.go = Client(go_port)
+            self.py = Client(py_port)
+            for label, client, port in (("go", self.go, go_port), ("py", self.py, py_port)):
+                self._wait_ready(client, label, port)
+        except BaseException:
+            for proc in reversed(self.procs):
+                _stop_process(proc)
+            self.procs = []
+            raise
         return self
 
     def _wait_health(self, url: str, timeout: float = 45.0) -> None:
         deadline = time.monotonic() + timeout
-        checked = _local_http_url(url)
+        parsed = urllib.parse.urlsplit(_local_http_url(url))
+        host = parsed.hostname or "127.0.0.1"
+        port = parsed.port or 80
+        path = parsed.path or "/"
         while True:
             with contextlib.suppress(Exception):
-                with urllib.request.urlopen(checked, timeout=2) as response:
+                connection = http.client.HTTPConnection(host, port, timeout=2)
+                try:
+                    connection.request("GET", path)
+                    response = connection.getresponse()
                     if response.status == 200:
                         return
+                finally:
+                    connection.close()
             if time.monotonic() > deadline:
                 raise RuntimeError(f"unhealthy: {url}")
             time.sleep(0.1)
@@ -817,7 +850,8 @@ class StabilityAuditTests(unittest.TestCase):
         servers are restarted and DB+API state is compared. py-final must requeue
         it exactly once (recovery_count=1), finish it, clear interrupted image /
         google-search flags and never re-run terminal rows; Go must do the same.
-        Expected RED on half-Go 6d84604d.
+        Regression for D1 (was expected RED on half-Go 6d84604d before this branch;
+        fixed by wiring RecoverInterruptedTasks at startup).
         """
         with fixture_pair("task-recovery") as root:
             _seed_both(root)
@@ -873,90 +907,70 @@ class StabilityAuditTests(unittest.TestCase):
                 self.assertEqual(record["status"], "running")
                 self.assertIsNone(record["payload"].get("finished_at"))
 
-            go_problems: list[str] = []
-            # Restart #1: Python must recover and finish; Go must recover too.
+            # Restart #1: both must recover, finish and clear interrupted flags.
+            def wait_terminal(side: str, task_id: str, timeout: float = 75.0) -> dict | None:
+                stop_at = time.monotonic() + timeout
+                record = None
+                while time.monotonic() < stop_at:
+                    record = _read_task_row(root / side / "data" / "tasks.db", task_id)
+                    if record and record["status"] in ("succeeded", "failed", "cancelled"):
+                        return record
+                    time.sleep(0.05)
+                return record
+
             with Servers(root, go_env={"JAVSP_WEB_TASK_WORKERS": "1"},
                          py_env={"JAVSP_WEB_TASK_WORKERS": "1"}) as servers:
-                deadline = time.monotonic() + 60
-                py_record = None
-                while time.monotonic() < deadline:
-                    py_record = _read_task_row(root / "py" / "data" / "tasks.db", ids["py"])
-                    if py_record and py_record["status"] in ("succeeded", "failed", "cancelled"):
-                        break
-                    time.sleep(0.05)
-                assert py_record is not None
-                self.assertEqual(py_record["status"], "succeeded", py_record["payload"].get("error"))
-                self.assertEqual(py_record["payload"].get("recovery_count"), 1)
-                self.assertIsNotNone(py_record["payload"].get("recovered_at"))
-                py_task_db = root / "py" / "data" / "tasks.db"
-                self.assertTrue(any("服务重启" in line for line in
-                                    _task_logs(py_task_db, ids["py"])))
-                self.assertEqual(_task_count(py_task_db), 7,
-                                 "gap plan must not create duplicate children")
-                # Interrupted flags cleared; terminal rows untouched (py-final).
-                py_img = _read_task_row(py_task_db, "guard-img")
-                assert py_img is not None
-                self.assertEqual(py_img["status"], "failed")
-                self.assertFalse(py_img["payload"].get("image_retry_running"))
-                self.assertTrue(any("服务重启" in line for line in
-                                    _task_logs(py_task_db, "guard-img")))
-                py_google = _read_task_row(py_task_db, "guard-google")
-                assert py_google is not None
-                self.assertEqual(py_google["status"], "failed")
-                self.assertFalse(py_google["payload"].get("google_cover_search_running"))
-                self.assertEqual(py_google["payload"].get("google_cover_search_status"), "failed")
-                for terminal_id, expected_status in (("guard-cancelled", "cancelled"),
-                                                     ("guard-succeeded", "succeeded")):
-                    terminal = _read_task_row(py_task_db, terminal_id)
-                    assert terminal is not None
-                    self.assertEqual(terminal["status"], expected_status)
+                py_record = wait_terminal("py", ids["py"])
+                go_record = wait_terminal("go", ids["go"])
+                for label, record in (("py", py_record), ("go", go_record)):
+                    assert record is not None
+                    self.assertEqual(record["status"], "succeeded",
+                                     f"{label}: {record['payload'].get('error')}")
+                    self.assertEqual(record["payload"].get("recovery_count"), 1, label)
+                    self.assertIsNotNone(record["payload"].get("recovered_at"), label)
+                    db_path = root / label / "data" / "tasks.db"
+                    self.assertTrue(any("服务重启" in line for line in
+                                        _task_logs(db_path, ids[label])), label)
+                    self.assertEqual(_task_count(db_path), 7,
+                                     f"{label}: gap plan must not create duplicate children")
+                    img = _read_task_row(db_path, "guard-img")
+                    google = _read_task_row(db_path, "guard-google")
+                    assert img is not None and google is not None
+                    self.assertEqual(img["status"], "failed", label)
+                    self.assertFalse(img["payload"].get("image_retry_running"), label)
+                    self.assertTrue(any("服务重启" in line for line in
+                                        _task_logs(db_path, "guard-img")), label)
+                    self.assertEqual(google["status"], "failed", label)
+                    self.assertFalse(google["payload"].get("google_cover_search_running"), label)
+                    self.assertEqual(google["payload"].get("google_cover_search_status"), "failed",
+                                     label)
+                    for terminal_id, expected_status in (("guard-cancelled", "cancelled"),
+                                                         ("guard-succeeded", "succeeded")):
+                        terminal = _read_task_row(db_path, terminal_id)
+                        assert terminal is not None
+                        self.assertEqual(terminal["status"], expected_status, label)
+                    status, api_body, _ = servers.go.json("GET", f"/api/tasks/{ids[label]}") \
+                        if label == "go" else servers.py.json("GET", f"/api/tasks/{ids[label]}")
+                    self.assertEqual(status, 200, (label, api_body))
+                    self.assertEqual(api_body.get("status"), "succeeded", label)
 
-                # Go snapshot (currently: no recovery, flags left set, row stuck).
-                go_task_db = root / "go" / "data" / "tasks.db"
-                go_record = _read_task_row(go_task_db, ids["go"])
-                go_img = _read_task_row(go_task_db, "guard-img")
-                go_google = _read_task_row(go_task_db, "guard-google")
-                assert go_record is not None and go_img is not None and go_google is not None
-                api_status, api_body, _ = servers.go.json("GET", f"/api/tasks/{ids['go']}")
-                delete_status, delete_body, _ = servers.go.json("DELETE", f"/api/tasks/{ids['go']}")
-                clear_status, clear_body, _ = servers.go.json(
-                    "POST", "/api/tasks/clear-batch", {"ids": [ids["go"]]})
-                if go_record["status"] != "succeeded":
-                    go_problems.append(
-                        f"gap task not recovered: status={go_record['status']} "
-                        f"recovery_count={go_record['payload'].get('recovery_count')} "
-                        f"api={api_status}:{api_body}")
-                if go_record["payload"].get("recovery_count") != 1:
-                    go_problems.append(
-                        "missing recovery_count=1: "
-                        f"{go_record['payload'].get('recovery_count')}")
-                if go_record["payload"].get("recovered_at") is None:
-                    go_problems.append("missing recovered_at")
-                if go_img["payload"].get("image_retry_running"):
-                    go_problems.append("image_retry_running flag not cleared on restart")
-                if go_google["payload"].get("google_cover_search_running"):
-                    go_problems.append("google_cover_search_running flag not cleared on restart")
-                if delete_status != 200 or clear_status != 200:
-                    go_problems.append(
-                        f"stuck running row cannot be deleted/cleared: "
-                        f"delete={delete_status}:{delete_body} clear={clear_status}:{clear_body}")
-
-            # Restart #2: Python terminal rows must not be re-executed.
+            # Restart #2: both terminal rows must stay terminal and not re-execute.
             with Servers(root, go_env={"JAVSP_WEB_TASK_WORKERS": "1"},
                          py_env={"JAVSP_WEB_TASK_WORKERS": "1"}):
                 time.sleep(1.0)
-                py_after = _read_task_row(root / "py" / "data" / "tasks.db", ids["py"])
-                assert py_after is not None
-                self.assertEqual(py_after["status"], "succeeded")
-                self.assertEqual(py_after["payload"].get("recovery_count"), 1,
-                                 "terminal recovery_count must not grow on another restart")
-                self.assertEqual(_task_count(root / "py" / "data" / "tasks.db"), 7)
-                cancelled = _read_task_row(root / "py" / "data" / "tasks.db", "guard-cancelled")
-                succeeded = _read_task_row(root / "py" / "data" / "tasks.db", "guard-succeeded")
-                assert cancelled is not None and succeeded is not None
-                self.assertEqual(cancelled["status"], "cancelled")
-                self.assertEqual(succeeded["status"], "succeeded")
-            self.assertEqual(go_problems, [], "\n".join(go_problems))
+                for label in ("go", "py"):
+                    db_path = root / label / "data" / "tasks.db"
+                    after = _read_task_row(db_path, ids[label])
+                    assert after is not None
+                    self.assertEqual(after["status"], "succeeded", label)
+                    self.assertEqual(after["payload"].get("recovery_count"), 1,
+                                     f"{label}: terminal recovery_count must not grow")
+                    self.assertEqual(_task_count(db_path), 7, label)
+                    cancelled = _read_task_row(db_path, "guard-cancelled")
+                    succeeded = _read_task_row(db_path, "guard-succeeded")
+                    assert cancelled is not None and succeeded is not None
+                    self.assertEqual(cancelled["status"], "cancelled", label)
+                    self.assertEqual(succeeded["status"], "succeeded", label)
 
     def test_red_fnos_bridge_recovers_interrupted_batch_and_keeps_history(self):
         """Defects D2/D3: real-entry fnos crash/restart leaves batch + history behind.
@@ -967,7 +981,8 @@ class StabilityAuditTests(unittest.TestCase):
         auto-resumes after 5s (mode=resume, resumed=1), finishes the item once and
         appends history; Go leaves the batch running, resume_pending=false, never
         resumes, keeps the raw item row and returns an empty history.
-        Expected RED on half-Go 6d84604d.
+        Regression for D2/D3 (was expected RED on half-Go 6d84604d before this
+        branch; fixed by startup recovery, resume scheduling and history persistence).
         """
         with fixture_pair("fnos-recovery") as root:
             settings = dict(FNO_SETTINGS_BASE)
@@ -1001,96 +1016,105 @@ class StabilityAuditTests(unittest.TestCase):
                     for connection in locks.values():
                         connection.close()
 
-            go_problems: list[str] = []
+            initial: dict[str, dict] = {}
+            final: dict[str, dict] = {}
             with Servers(root, go_args=(),
                          go_env={"JAVSP_FNOS_BRIDGE_ENABLED": "1"},
                          py_env={"JAVSP_FNOS_BRIDGE_ENABLED": "1"}) as servers:
-                # py-final: startup recovery + resume scheduled (within 5s).
-                _, py_status, _ = servers.py.json("GET", "/api/fnos-bridge/status")
-                py_batches_now = _batch_rows(root / "py" / "data" / "fnos_sync_state.db")
-                self.assertTrue(py_status.get("resume_pending"),
-                                f"py-final resume_pending expected true: {py_status.get('resume_pending')}")
-                crash_batches = [row for row in py_batches_now if row["status"] == "interrupted"]
-                self.assertEqual(len(crash_batches), 1,
-                                 f"py-final batch should be interrupted: {py_batches_now}")
-                # py-final auto-resume completes: history written, item corrected once.
-                deadline = time.monotonic() + 25
-                last_run = None
-                history: list = []
-                while time.monotonic() < deadline:
-                    _, status_payload, _ = servers.py.json("GET", "/api/fnos-bridge/status")
-                    last_run = status_payload.get("last_run")
-                    _, history_payload, _ = servers.py.json("GET", "/api/fnos-bridge/history")
-                    history = history_payload.get("runs", [])
-                    if last_run and last_run.get("finished_at") and history:
-                        break
-                    time.sleep(0.2)
-                self.assertTrue(history, "py-final history must record the resumed run")
-                assert last_run is not None
-                self.assertEqual(last_run.get("mode"), "resume")
-                self.assertTrue(last_run.get("resumed"))
-                db = sqlite3.connect(root / "py" / "trimmedia.db")
-                db.row_factory = sqlite3.Row
-                item = dict(db.execute(
-                    "SELECT * FROM item WHERE guid='guid-FPRE-131'").fetchone())
-                db.close()
-                self.assertEqual(item["type"], "Movie")
-                self.assertEqual(item["status"], "Released")
-                sd = sqlite3.connect(root / "py" / "data" / "fnos_sync_state.db")
-                entries = sd.execute("SELECT status FROM entries").fetchall()
-                sd.close()
-                self.assertEqual([row[0] for row in entries], ["succeeded"])
-                py_batches = _batch_rows(root / "py" / "data" / "fnos_sync_state.db")
-                self.assertEqual(len([b for b in py_batches if b["status"] == "interrupted"]), 1)
-                resumed = [b for b in py_batches if b["resumed"] == 1 or b["mode"] == "resume"]
-                self.assertEqual(len(resumed), 1, py_batches)
-                self.assertEqual(resumed[0]["status"], "completed")
-                self.assertEqual(len(py_batches), 2, "resume must add exactly one batch")
+                # Immediately after restart: pending resume + old batch interrupted.
+                for label, client in (("go", servers.go), ("py", servers.py)):
+                    _, status_payload, _ = client.json("GET", "/api/fnos-bridge/status")
+                    batches = _batch_rows(root / label / "data" / "fnos_sync_state.db")
+                    initial[label] = {
+                        "resume_pending": status_payload.get("resume_pending"),
+                        "batches": [(b["mode"], b["status"], b["resumed"]) for b in batches],
+                    }
+                for label in ("go", "py"):
+                    self.assertTrue(initial[label]["resume_pending"],
+                                    f"{label}: {initial[label]}")
+                    self.assertEqual(initial[label]["batches"],
+                                     [("manual", "interrupted", 0)], f"{label}: {initial[label]}")
 
-                # Go: give a hypothetical resume the same 5s window, then inspect.
-                time.sleep(7.0)
-                _, go_status, _ = servers.go.json("GET", "/api/fnos-bridge/status")
-                _, go_history, _ = servers.go.json("GET", "/api/fnos-bridge/history")
-                go_batches = _batch_rows(root / "go" / "data" / "fnos_sync_state.db")
-                go_db = sqlite3.connect(root / "go" / "trimmedia.db")
-                go_db.row_factory = sqlite3.Row
-                go_item = dict(go_db.execute(
-                    "SELECT * FROM item WHERE guid='guid-FPRE-131'").fetchone())
-                go_db.close()
-                go_sd = sqlite3.connect(root / "go" / "data" / "fnos_sync_state.db")
-                go_entries = go_sd.execute("SELECT status FROM entries").fetchall()
-                go_sd.close()
-                go_last = go_status.get("last_run")
-                if not go_status.get("resume_pending"):
-                    go_problems.append("status.resume_pending is false after an interrupted batch")
-                if len(go_batches) != 1 or go_batches[0]["status"] != "interrupted":
-                    go_problems.append(
-                        "interrupted batch not recovered/resumed: "
-                        + json.dumps([(b["mode"], b["status"], b["resumed"]) for b in go_batches]))
-                if not any(b["resumed"] == 1 for b in go_batches):
-                    go_problems.append("no resumed batch after restart")
-                if go_item.get("type") != "Movie":
-                    go_problems.append(f"item row not corrected after resume: type={go_item.get('type')}")
-                if [row[0] for row in go_entries] != ["succeeded"]:
-                    go_problems.append(f"entries not succeeded: {[row[0] for row in go_entries]}")
-                if len(go_history.get("runs", [])) < 1:
-                    go_problems.append("history is empty after crash/restart/resume")
-                if not go_last or go_last.get("mode") != "resume":
-                    go_problems.append(f"status.last_run missing resume record: {go_last}")
-            self.assertEqual(go_problems, [], "\n".join(go_problems))
+                # Both sides auto-resume after ~5s and finish exactly once.
+                for label, client in (("go", servers.go), ("py", servers.py)):
+                    last_run = None
+                    history: list = []
+                    deadline = time.monotonic() + 30
+                    while time.monotonic() < deadline:
+                        _, status_payload, _ = client.json("GET", "/api/fnos-bridge/status")
+                        last_run = status_payload.get("last_run")
+                        _, history_payload, _ = client.json("GET", "/api/fnos-bridge/history")
+                        history = history_payload.get("runs", [])
+                        if last_run and last_run.get("finished_at") and history:
+                            break
+                        time.sleep(0.2)
+                    self.assertTrue(history, f"{label} history must record the resumed run")
+                    assert last_run is not None
+                    self.assertEqual(last_run.get("mode"), "resume", label)
+                    self.assertTrue(last_run.get("resumed"), label)
+                    self.assertIn("id", last_run, label)
+                    self.assertEqual(last_run.get("results_total"), len(last_run.get("results") or []),
+                                     label)
+                    db = sqlite3.connect(root / label / "trimmedia.db")
+                    db.row_factory = sqlite3.Row
+                    item = dict(db.execute(
+                        "SELECT * FROM item WHERE guid='guid-FPRE-131'").fetchone())
+                    db.close()
+                    self.assertEqual(item["type"], "Movie", label)
+                    self.assertEqual(item["status"], "Released", label)
+                    self.assertEqual(item["fetch_status"], "1", label)
+                    sd = sqlite3.connect(root / label / "data" / "fnos_sync_state.db")
+                    entries = [row[0] for row in sd.execute("SELECT status FROM entries")]
+                    sd.close()
+                    self.assertEqual(entries, ["succeeded"], label)
+                    batches = _batch_rows(root / label / "data" / "fnos_sync_state.db")
+                    final[label] = {"batches": batches}
+                    self.assertEqual(len(batches), 2, f"{label}: {batches}")
+                    self.assertEqual(len([b for b in batches if b["status"] == "interrupted"]), 1,
+                                     label)
+                    resumed = [b for b in batches if b["resumed"] == 1 or b["mode"] == "resume"]
+                    self.assertEqual(len(resumed), 1, f"{label}: {batches}")
+                    self.assertEqual(resumed[0]["status"], "completed", label)
 
-    def test_d4_manual_scheduled_overlap_repro(self):
-        """D4 controlled-blocking reproduction: Go runs manual + scheduled concurrently.
+            # Another restart restores last_run from the durable history file
+            # without re-running anything (no duplicate executions/writes).
+            with Servers(root, go_args=(),
+                         go_env={"JAVSP_FNOS_BRIDGE_ENABLED": "1"},
+                         py_env={"JAVSP_FNOS_BRIDGE_ENABLED": "1"}) as servers:
+                for label, client in (("go", servers.go), ("py", servers.py)):
+                    _, status_payload, _ = client.json("GET", "/api/fnos-bridge/status")
+                    self.assertFalse(status_payload.get("resume_pending"), label)
+                    self.assertFalse(status_payload.get("syncing"), label)
+                    restored = status_payload.get("last_run")
+                    assert restored is not None
+                    self.assertEqual(restored.get("mode"), "resume", label)
+                    self.assertTrue(restored.get("resumed"), label)
+                    self.assertIn("id", restored, label)
+                    _, history_payload, _ = client.json("GET", "/api/fnos-bridge/history")
+                    runs = history_payload.get("runs", [])
+                    self.assertEqual(len(runs), 1, f"{label}: {runs}")
+                    self.assertEqual(runs[0].get("id"), restored.get("id"), label)
+                    batches = _batch_rows(root / label / "data" / "fnos_sync_state.db")
+                    self.assertEqual(len(batches), 2, f"{label}: {batches}")
+                # Python also keeps resume_pending false and history intact.
 
-        Characterization test (currently passes because the defect exists): an
-        exclusive trimmedia.db lock pins the manual run past the next minute;
-        FnosScheduler then starts a second RunOnce in Go while py-final's
-        BridgeManager rejects/defers the scheduled run until the manual one ends.
-        When D4 is fixed, flip the Go assertion to expect no overlap.
+    def test_red_d4_manual_and_scheduled_do_not_overlap(self):
+        """D4: manual run and the cron tick must be serialized (no concurrent batches).
+
+        Controlled block: an exclusive trimmedia.db lock pins the manual run past
+        the next minute, while the scheduler is due. py-final rejects the tick and
+        keeps next_run due until the manual run finishes; Go must do the same:
+        only one running batch while blocked, then the scheduled run executes
+        after the manual one without interval overlap and without losing the due
+        run ("不吞待办").
+        Regression for D4 (was expected RED on half-Go 6d84604d before the unified
+        TryStart gate; now both versions serialize manual/scheduled/resume runs).
         """
         with fixture_pair("d4-overlap") as root:
             settings = dict(FNO_SETTINGS_BASE)
-            settings.update({"enabled": True, "cron": "* * * * *"})
+            # schedule_mode=full guarantees the deferred cron run has work and
+            # therefore writes its own batch row for the overlap/order check.
+            settings.update({"enabled": True, "cron": "* * * * *", "schedule_mode": "full"})
             _seed_both(root, settings)
             for side in ("go", "py"):
                 _create_fnos_state(root / side / "data" / "fnos_sync_state.db",
@@ -1099,50 +1123,79 @@ class StabilityAuditTests(unittest.TestCase):
                          go_env={"JAVSP_FNOS_BRIDGE_ENABLED": "1"},
                          py_env={"JAVSP_FNOS_BRIDGE_ENABLED": "1"}) as servers:
                 now = time.time()
-                boundary = (int(now // 60) + 1) * 60
-                if boundary - now < 8:
-                    boundary += 60
-                time.sleep(max(0.0, boundary - 4 - now))
+                boundary_wall = (int(now // 60) + 1) * 60
+                if boundary_wall - now < 8:
+                    boundary_wall += 60
+                time.sleep(max(0.0, boundary_wall - 4 - time.time()))
+                boundary_mono = time.monotonic() + (boundary_wall - time.time())
                 locks = {side: _lock_exclusive(root / side / "trimmedia.db")
                          for side in ("go", "py")}
+                blocked_snapshot: dict[str, Any] = {}
                 try:
                     for _label, client in (("go", servers.go), ("py", servers.py)):
                         status, body, _ = client.json(
                             "POST", "/api/fnos-bridge/run", {"mode": "incremental"})
                         self.assertEqual(status, 200, body)
-                    overlap: dict[str, Any] = {}
-                    deadline = boundary + 7.0
+                    deadline = boundary_mono + 6.0
                     while time.monotonic() < deadline:
                         go_status_payload = servers.go.json("GET", "/api/fnos-bridge/status")[1]
                         py_status_payload = servers.py.json("GET", "/api/fnos-bridge/status")[1]
                         go_batches = _batch_rows(root / "go" / "data" / "fnos_sync_state.db")
                         py_batches = _batch_rows(root / "py" / "data" / "fnos_sync_state.db")
-                        go_running = [b for b in go_batches if b["status"] == "running"]
-                        go_overlap_started = (
-                            len(go_running) >= 2
-                            or go_status_payload.get("current_mode") == "scheduled")
-                        scheduled_batch = any(b["mode"] == "scheduled" for b in go_batches)
-                        if go_overlap_started and scheduled_batch:
-                            overlap = {
-                                "go_mode": go_status_payload.get("current_mode"),
-                                "go_batches": [(b["mode"], b["status"]) for b in go_batches],
-                                "py_mode": py_status_payload.get("current_mode"),
-                                "py_batches": [(b["mode"], b["status"]) for b in py_batches],
-                            }
+                        if go_status_payload.get("current_mode") == "scheduled" or any(
+                                b["mode"] == "scheduled" for b in go_batches):
                             break
                         time.sleep(0.2)
-                    self.assertEqual(overlap.get("go_mode"), "scheduled", overlap)
-                    self.assertTrue(
-                        any(mode == "scheduled" and status == "running"
-                            for mode, status in overlap["go_batches"]), overlap)
-                    self.assertTrue(
-                        any(mode == "manual" and status == "running"
-                            for mode, status in overlap["go_batches"]), overlap)
-                    self.assertEqual(overlap.get("py_mode"), "manual", overlap)
-                    self.assertEqual(overlap.get("py_batches"), [("manual", "running")], overlap)
+                    go_status_payload = servers.go.json("GET", "/api/fnos-bridge/status")[1]
+                    py_status_payload = servers.py.json("GET", "/api/fnos-bridge/status")[1]
+                    go_batches = _batch_rows(root / "go" / "data" / "fnos_sync_state.db")
+                    py_batches = _batch_rows(root / "py" / "data" / "fnos_sync_state.db")
+                    blocked_snapshot = {
+                        "go_mode": go_status_payload.get("current_mode"),
+                        "go_batches": [(b["mode"], b["status"]) for b in go_batches],
+                        "py_mode": py_status_payload.get("current_mode"),
+                        "py_batches": [(b["mode"], b["status"]) for b in py_batches],
+                    }
                 finally:
                     for connection in locks.values():
                         connection.close()
+
+                # While blocked, only the manual run may exist in both versions.
+                self.assertEqual(blocked_snapshot.get("go_mode"), "manual", blocked_snapshot)
+                self.assertEqual(blocked_snapshot.get("go_batches"),
+                                 [("manual", "running")], blocked_snapshot)
+                self.assertEqual(blocked_snapshot.get("py_mode"), "manual", blocked_snapshot)
+                self.assertEqual(blocked_snapshot.get("py_batches"),
+                                 [("manual", "running")], blocked_snapshot)
+
+                # After release the deferred scheduled run must still happen,
+                # strictly after the manual run finished (no overlap, due not lost).
+                def wait_two_completed(side: str, timeout: float = 25.0) -> list[dict]:
+                    stop_at = time.monotonic() + timeout
+                    rows: list[dict] = []
+                    while time.monotonic() < stop_at:
+                        rows = _batch_rows(root / side / "data" / "fnos_sync_state.db")
+                        manual = [b for b in rows if b["mode"] == "manual"]
+                        scheduled = [b for b in rows if b["mode"] == "scheduled"]
+                        if (len(manual) == 1 and manual[0]["status"] == "completed"
+                                and len(scheduled) == 1
+                                and scheduled[0]["status"] == "completed"):
+                            return rows
+                        time.sleep(0.2)
+                    return rows
+
+                for side in ("go", "py"):
+                    rows = wait_two_completed(side)
+                    manual = [b for b in rows if b["mode"] == "manual"]
+                    scheduled = [b for b in rows if b["mode"] == "scheduled"]
+                    self.assertEqual(len(manual), 1, f"{side} manual batches: {rows}")
+                    self.assertEqual(len(scheduled), 1,
+                                     f"{side} deferred scheduled run lost: {rows}")
+                    self.assertEqual(manual[0]["status"], "completed", rows)
+                    self.assertEqual(scheduled[0]["status"], "completed", rows)
+                    self.assertGreaterEqual(
+                        scheduled[0]["started_at"], manual[0]["finished_at"] - 0.001,
+                        f"{side} scheduled overlapped manual: {rows}")
 
     def test_fn_incr_discover_matches_py_final(self):
         """Control 203/208: unregistered NFO is discovered and its raw Video row corrected."""
@@ -1196,6 +1249,157 @@ class StabilityAuditTests(unittest.TestCase):
                 self.assertEqual(observed["go"]["row"]["nfo_path"],
                                  "<ROOT>\\media\\FPRE-131\\FPRE-131.nfo")
                 self.assertEqual(observed["go"]["entries"][3], "succeeded")
+
+    def test_old_db_compatibility_recovery(self):
+        """Legacy tasks.db (no summary/status/group_key) and legacy fnos state
+        (entries without artwork, running batch) migrate, recover and resume
+        once without duplicate rows or writes."""
+        with fixture_pair("old-db") as root:
+            settings = dict(FNO_SETTINGS_BASE)
+            settings.update({"enabled": True, "cron": "5 2 * * *", "sync_artwork": False})
+            _seed_both(root, settings)
+            for side in ("go", "py"):
+                data = root / side / "data"
+                # Legacy tasks.db: only the original three columns.
+                (data / "tasks.db").unlink()
+                db = sqlite3.connect(data / "tasks.db")
+                db.executescript(
+                    "CREATE TABLE tasks (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, payload TEXT NOT NULL);"
+                )
+                legacy = [
+                    ("old-running", "running", {"recovery_count": 2}),
+                    ("old-queued", "queued", {}),
+                    ("old-cancelled", "cancelled", {}),
+                    ("old-succeeded", "succeeded", {}),
+                    ("old-image", "failed", {"image_retry_running": True}),
+                ]
+                for task_id, status, extra in legacy:
+                    payload = {
+                        "id": task_id, "status": status, "task_type": "gap",
+                        "created_at": "2026-01-01T00:00:00+00:00",
+                        "input_directory": str(root / "old-missing-dir"),
+                        "input_files": [], "log_tail": ["old"], "progress": {},
+                        "gap_plan": {"phase": "queued"}, **extra,
+                    }
+                    db.execute("INSERT INTO tasks VALUES (?,?,?)",
+                               (task_id, "2026-01-01T00:00:00+00:00",
+                                json.dumps(payload, ensure_ascii=False)))
+                db.commit()
+                db.close()
+                # Legacy fnos state: entries has no artwork column; a running batch remains.
+                state_path = data / "fnos_sync_state.db"
+                state_path.unlink()
+                sd = sqlite3.connect(state_path)
+                sd.executescript("""
+                    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                    CREATE TABLE entries (key TEXT PRIMARY KEY, nfo_path TEXT NOT NULL,
+                        video_path TEXT NOT NULL DEFAULT '', item_guid TEXT NOT NULL DEFAULT '',
+                        signature TEXT NOT NULL, status TEXT NOT NULL, mode TEXT NOT NULL DEFAULT '',
+                        updated_at REAL NOT NULL, error TEXT NOT NULL DEFAULT '');
+                    CREATE TABLE pending (key TEXT PRIMARY KEY, nfo_path TEXT NOT NULL,
+                        reason TEXT NOT NULL, added_at REAL NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+                        last_error TEXT NOT NULL DEFAULT '');
+                    CREATE TABLE batches (id TEXT PRIMARY KEY, mode TEXT NOT NULL,
+                        scope TEXT NOT NULL, status TEXT NOT NULL, started_at REAL NOT NULL,
+                        finished_at REAL, total INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL DEFAULT 0,
+                        skipped INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0,
+                        resumed INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '');
+                """)
+                sd.execute("INSERT OR REPLACE INTO meta VALUES ('baseline_at', ?)", (str(time.time()),))
+                sd.execute("INSERT OR REPLACE INTO meta VALUES ('baseline_entries','1')")
+                nfo_path = str(root / side / "media" / "FIX-001" / "FIX-001.nfo")
+                sd.execute(
+                    "INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?)",
+                    (nfo_path.casefold(), nfo_path, "", "a", "legacy-sig", "succeeded",
+                     "full", time.time() - 60, ""),
+                )
+                sd.execute(
+                    "INSERT INTO batches (id,mode,scope,status,started_at,total) VALUES (?,?,?,?,?,?)",
+                    ("old-batch", "manual", "incremental", "running", time.time() - 100, 2),
+                )
+                sd.commit()
+                sd.close()
+
+            with Servers(root, go_args=(),
+                         go_env={"JAVSP_FNOS_BRIDGE_ENABLED": "1", "JAVSP_WEB_TASK_WORKERS": "1"},
+                         py_env={"JAVSP_FNOS_BRIDGE_ENABLED": "1", "JAVSP_WEB_TASK_WORKERS": "1"}) as servers:
+                # Legacy tasks migration + recovery on both versions.
+                deadline = time.monotonic() + 20
+                while time.monotonic() < deadline:
+                    done = True
+                    for side in ("go", "py"):
+                        db_path = root / side / "data" / "tasks.db"
+                        running = _read_task_row(db_path, "old-running")
+                        queued = _read_task_row(db_path, "old-queued")
+                        if not running or not queued:
+                            done = False
+                            break
+                        if running["payload"].get("recovery_count") != 3:
+                            done = False
+                        if queued["payload"].get("recovery_count") != 1:
+                            done = False
+                    if done:
+                        break
+                    time.sleep(0.1)
+                for side in ("go", "py"):
+                    db_path = root / side / "data" / "tasks.db"
+                    for task_id, expected_rc in (("old-running", 3), ("old-queued", 1)):
+                        record = _read_task_row(db_path, task_id)
+                        assert record is not None
+                        self.assertEqual(record["payload"].get("recovery_count"), expected_rc,
+                                         f"{side}:{task_id}: {record}")
+                        self.assertIsNotNone(record["payload"].get("recovered_at"), side)
+                        self.assertTrue(any("服务重启" in line for line in
+                                            _task_logs(db_path, task_id)), side)
+                    for terminal_id, expected in (("old-cancelled", "cancelled"),
+                                                  ("old-succeeded", "succeeded")):
+                        record = _read_task_row(db_path, terminal_id)
+                        assert record is not None
+                        self.assertEqual(record["status"], expected, side)
+                    image = _read_task_row(db_path, "old-image")
+                    assert image is not None
+                    self.assertEqual(image["status"], "failed", side)
+                    self.assertFalse(image["payload"].get("image_retry_running"), side)
+                    # Migration added the modern columns.
+                    cols = {row[1] for row in sqlite3.connect(db_path).execute("PRAGMA table_info(tasks)")}
+                    self.assertTrue({"summary", "status", "group_key"} <= cols, side)
+
+                # Legacy fnos state migration + interrupted batch auto-resume.
+                for side, client in (("go", servers.go), ("py", servers.py)):
+                    state_db = root / side / "data" / "fnos_sync_state.db"
+                    cols = {row[1] for row in sqlite3.connect(state_db).execute(
+                        "PRAGMA table_info(entries)")}
+                    self.assertIn("artwork", cols, side)
+                    last_run = None
+                    history: list = []
+                    deadline = time.monotonic() + 30
+                    while time.monotonic() < deadline:
+                        _, status_payload, _ = client.json("GET", "/api/fnos-bridge/status")
+                        last_run = status_payload.get("last_run")
+                        _, history_payload, _ = client.json("GET", "/api/fnos-bridge/history")
+                        history = history_payload.get("runs", [])
+                        if last_run and last_run.get("mode") == "resume" and history:
+                            break
+                        time.sleep(0.2)
+                    self.assertTrue(history, f"{side} history missing resume record")
+                    assert last_run is not None
+                    self.assertEqual(last_run.get("mode"), "resume", side)
+                    self.assertTrue(last_run.get("resumed"), side)
+                    time.sleep(1.0)
+                    _, history_payload, _ = client.json("GET", "/api/fnos-bridge/history")
+                    history = history_payload.get("runs", [])
+                    self.assertEqual(len(history), 1, f"{side}: duplicate resume runs {history}")
+                    batches = _batch_rows(state_db)
+                    old_batch = [b for b in batches if b["id"] == "old-batch"]
+                    self.assertEqual(len(old_batch), 1, f"{side}: {batches}")
+                    self.assertEqual(old_batch[0]["status"], "interrupted", side)
+                    db = sqlite3.connect(state_db)
+                    entries = db.execute("SELECT key,status FROM entries").fetchall()
+                    db.close()
+                    keys = [key for key, _ in entries]
+                    self.assertEqual(len(keys), len(set(keys)), f"{side}: duplicate entry keys {keys}")
+                    self.assertEqual(len([key for key in keys if "fix-001" in key.casefold()]), 1,
+                                     f"{side}: old entry duplicated/lost {keys}")
 
     def test_route_surfaces_and_browser_bridge_characterization(self):
         """Positive parity (G1/manual-browser/preview) + documented gaps (G12/G7)."""
