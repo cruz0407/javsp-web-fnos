@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -383,5 +384,116 @@ func TestVerificationPagedPartialKeepsCompleteBoard(t *testing.T) {
 	snapshot := cache.FirstPage("javlibrary_top", "monthly")
 	if snapshot == nil || snapshot["import_origin"] != "verification" || snapshot["items"].([]any)[0].(map[string]any)["code"] != "NEW-001" {
 		t.Fatalf("first page snapshot = %#v", snapshot)
+	}
+}
+
+// TestVerificationJavLibraryWantedShellRetry is the 195 regression: the first
+// verified page is the clean 5.6KB navigation/login shell (zero list markers)
+// -> VerifiedPageRows returns not_indexed -> the registry re-navigates page 1
+// once in the same scope, gets the full board, continues to page 2, and
+// imports 40 verified rows with the same field shape as Python.
+func TestVerificationJavLibraryWantedShellRetry(t *testing.T) {
+	path := t.TempDir() + "/cache.json"
+	cache := NewRankingCache(path, func(string) (string, error) { return "", NewSourceError("no network", 0, "offline") })
+	cache.Clock = func() float64 { return 100 }
+	cache.TTL = 3600
+	codes := make([]string, 40)
+	for i := range codes {
+		codes[i] = fmt.Sprintf("TST-%03d", i+1)
+	}
+	page1Codes, page2Codes := codes[:25], codes[25:]
+	backend := newFakeVerifyBackend()
+	var startedURLs []string
+	page1Calls := 0
+	backend.respond = func(url string) (string, map[string]any, string, string) {
+		startedURLs = append(startedURLs, url)
+		if strings.Contains(url, "page=2") {
+			return "done", map[string]any{
+				"status": 200, "url": pageURL("javlibrary_wanted", "monthly", 2),
+				"response": javlibraryPage(page2Codes),
+			}, "", ""
+		}
+		page1Calls++
+		if page1Calls == 1 {
+			return "done", map[string]any{
+				"status": 200, "url": pageURL("javlibrary_wanted", "monthly", 1),
+				"response": javlibraryShellFixture(),
+			}, "", ""
+		}
+		return "done", map[string]any{
+			"status": 200, "url": pageURL("javlibrary_wanted", "monthly", 1),
+			"response": javlibraryPage(page1Codes),
+		}, "", ""
+	}
+	registry := NewVerificationRegistry(backend)
+	registry.Clock = func() float64 { return 50 }
+	registry.Importer = cache
+	record, _, err := registry.Begin("javlibrary_wanted", "monthly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 4*time.Second, func() bool {
+		public := registry.Find(record.ID)
+		state, _ := public["state"].(string)
+		return state == "done" || state == "failed"
+	})
+	public := registry.Find(record.ID)
+	if public["state"] != "done" || public["import_scope"] != "full" || public["error_code"] != "" {
+		t.Fatalf("public = %#v", public)
+	}
+	if len(startedURLs) != 3 || !strings.Contains(startedURLs[0], "page=1") ||
+		!strings.Contains(startedURLs[1], "page=1") || !strings.Contains(startedURLs[2], "page=2") {
+		t.Fatalf("started URLs = %v, want page1, page1(retry), page2", startedURLs)
+	}
+	chart := cache.Peek("javlibrary_wanted", "monthly")
+	if chart == nil || chart["import_origin"] != "verification" || chart["is_complete"] != true {
+		t.Fatalf("cache chart = %#v", chart)
+	}
+	if chart["total_items"] != 40 || len(chart["items"].([]any)) != 40 {
+		t.Fatalf("total_items = %v items=%d, want 40", chart["total_items"], len(chart["items"].([]any)))
+	}
+	first := chart["items"].([]any)[0].(map[string]any)
+	last := chart["items"].([]any)[39].(map[string]any)
+	if first["code"] != "TST-001" || last["code"] != "TST-040" || first["source"] != "javlibrary_wanted" {
+		t.Fatalf("first=%#v last=%#v", first, last)
+	}
+}
+
+// TestVerificationShellRetryIsBoundedOnce: when the re-navigate also returns
+// the shell, the verification fails with not_indexed after exactly one retry
+// (two page-1 starts) and never writes the cache.
+func TestVerificationShellRetryIsBoundedOnce(t *testing.T) {
+	path := t.TempDir() + "/cache.json"
+	cache := NewRankingCache(path, func(string) (string, error) { return "", NewSourceError("no network", 0, "offline") })
+	backend := newFakeVerifyBackend()
+	starts := 0
+	backend.respond = func(url string) (string, map[string]any, string, string) {
+		starts++
+		return "done", map[string]any{
+			"status": 200, "url": pageURL("javlibrary_wanted", "monthly", 1),
+			"response": javlibraryShellFixture(),
+		}, "", ""
+	}
+	registry := NewVerificationRegistry(backend)
+	registry.Clock = func() float64 { return 50 }
+	registry.Importer = cache
+	record, _, err := registry.Begin("javlibrary_wanted", "monthly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 4*time.Second, func() bool {
+		public := registry.Find(record.ID)
+		state, _ := public["state"].(string)
+		return state == "done" || state == "failed"
+	})
+	public := registry.Find(record.ID)
+	if public["state"] != "failed" || public["error_code"] != "not_indexed" {
+		t.Fatalf("public = %#v", public)
+	}
+	if starts != 2 {
+		t.Fatalf("starts = %d, want 2 (initial + one retry)", starts)
+	}
+	if chart := cache.Peek("javlibrary_wanted", "monthly"); chart != nil {
+		t.Fatalf("shell must not write cache: %#v", chart)
 	}
 }

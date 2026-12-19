@@ -2,7 +2,9 @@ package discovery
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"log"
 	"math"
 	urlpkg "net/url"
@@ -32,34 +34,22 @@ const (
 	ManualFallbackMinBudget            = 30.0
 )
 
-
-var (
-	verificationTitleRE = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
-	verificationTagRE   = regexp.MustCompile(`(?s)<[^>]+>`)
-	verificationSpaceRE = regexp.MustCompile(`\s+`)
-)
+var verificationTitleRE = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
 
 // verificationPageDiagnostic summarizes a page that failed row parsing so a
 // server log can tell a localized Cloudflare interstitial (no English marker
-// in the title) from a JS shell or a changed layout.
+// in the title) from a JS shell or a changed layout. Structure-only (bytes /
+// marker counts / content hash): never logs page text or titles (195).
 func verificationPageDiagnostic(content string) string {
-	title := ""
-	if m := verificationTitleRE.FindStringSubmatch(content); len(m) > 1 {
-		title = strings.TrimSpace(verificationSpaceRE.ReplaceAllString(verificationTagRE.ReplaceAllString(m[1], ""), " "))
-	}
-	text := strings.TrimSpace(verificationSpaceRE.ReplaceAllString(verificationTagRE.ReplaceAllString(content, " "), " "))
-	if len(title) > 120 {
-		title = title[:120]
-	}
-	if len(text) > 500 {
-		text = text[:500]
-	}
+	digest := sha256.Sum256([]byte(content))
+	hash := hex.EncodeToString(digest[:8])
 	return "bytes=" + strconv.Itoa(len(content)) +
-		" title=" + strconv.Quote(title) +
+		" title_present=" + strconv.FormatBool(verificationTitleRE.MatchString(content)) +
 		" challenge_marker=" + strconv.FormatBool(IsChallengePage(content)) +
 		" videos=" + strconv.Itoa(strings.Count(content, `class="video`)) +
 		" ids=" + strconv.Itoa(strings.Count(content, `class="id`)) +
-		" text=" + strconv.Quote(text)
+		" list_container=" + strconv.Itoa(strings.Count(content, `videothumblist`)) +
+		" sha256=" + hash
 }
 
 // browserErrorCodes mirrors discovery_api._BROWSER_ERROR_CODES.
@@ -427,10 +417,24 @@ func (r *VerificationRegistry) completeWithImporter(rec *VerificationRecord, con
 		return
 	}
 	pageRows, err := r.Importer.VerifiedPageRows(rec.Source, rec.Period, content, finalURL, 1, false)
+	if err != nil && isNotIndexedError(err) {
+		// 195: right after a challenge clears the browser can hand back a
+		// clean-but-unsettled shell (head+nav, 0 board rows). Re-navigate once
+		// in the same verified scope and re-read before giving up; the browser
+		// settle gate is the first line of defence, this is the backstop.
+		log.Printf("[人工验证页面空壳重试] source=%s period=%s url=%s %s",
+			rec.Source, rec.Period, finalURL, verificationPageDiagnostic(content))
+		if newContent, newURL, ok := r.renavigateFirstPage(rec); ok {
+			content, finalURL = newContent, newURL
+			pageRows, err = r.Importer.VerifiedPageRows(rec.Source, rec.Period, content, finalURL, 1, false)
+			log.Printf("[人工验证页面空壳重试结果] source=%s period=%s url=%s %s err=%v",
+				rec.Source, rec.Period, finalURL, verificationPageDiagnostic(content), err)
+		}
+	}
 	if err != nil {
 		// Bounded diagnostic for "browser returned a page the parser cannot
-		// read" failures (JavLibrary not_indexed triage): never cookie values,
-		// only URL/title/byte count/marker flags/first body text.
+		// read" failures (JavLibrary not_indexed triage): never cookie values
+		// or page text, only URL/byte count/marker counts/hash.
 		log.Printf("[人工验证页面解析失败] source=%s period=%s url=%s %s err=%v",
 			rec.Source, rec.Period, finalURL, verificationPageDiagnostic(content), err)
 		if IsSelectionError(err) {
@@ -504,6 +508,40 @@ func (r *VerificationRegistry) completeWithImporter(rec *VerificationRecord, con
 func (r *VerificationRegistry) normalWon(rec *VerificationRecord) bool {
 	newest := r.Importer.StoredTimestamp(rec.Source, rec.Period)
 	return newest != nil && *newest > rec.StartedClock
+}
+
+// isNotIndexedError reports a clean page the parser found no board rows on
+// (the 195 empty-shell case), as opposed to a challenge/selection/page error.
+func isNotIndexedError(err error) bool {
+	src := sourceErrorOf(err)
+	return src != nil && src.Code == "not_indexed"
+}
+
+// renavigateFirstPage re-reads board page 1 in the same verified browser scope
+// (one bounded retry for the 195 empty-shell case). It returns the fresh
+// HTML/URL and ok=true only when a new page was actually fetched; any budget,
+// cancel, challenge-again or read failure keeps the original parse result.
+func (r *VerificationRegistry) renavigateFirstPage(rec *VerificationRecord) (string, string, bool) {
+	if r.Backend == nil || rec.CancelRequested() || isVerificationTerminal(rec.State) {
+		return "", "", false
+	}
+	remaining := rec.ExpiresAt - r.Now() - 5
+	if remaining < 1 {
+		return "", "", false
+	}
+	timeout := math.Min(20.0, remaining)
+	url := RankingPageURL(rec.Source, rec.Period, 1)
+	jobID, err := r.Backend.Start(rec.Token, url, timeout, map[string]any{})
+	if err != nil {
+		return "", "", false
+	}
+	state := r.waitPage(rec, jobID, timeout)
+	if state.err != nil {
+		return "", "", false
+	}
+	resp, _ := state.payload["response"].(string)
+	pageURL, _ := state.payload["url"].(string)
+	return resp, pageURL, true
 }
 
 func (r *VerificationRegistry) continueVerification(rec *VerificationRecord, firstRows []map[string]any) (bool, []map[string]any, string) {

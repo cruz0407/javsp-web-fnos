@@ -1,10 +1,13 @@
 package browser
 
 import (
+	"net/url"
 	"os"
 	"strings"
 
 	"golang.org/x/net/html"
+
+	"javsp-go/internal/discovery"
 )
 
 // EnvContentGate is the diagnostic escape hatch for the acceptance-gate-2
@@ -100,6 +103,81 @@ func pageContentReady(pageHTML string) bool {
 			}
 			if strings.TrimSpace(string(z.Text())) != "" {
 				return true
+			}
+		}
+	}
+}
+
+// javLibraryBoardURL reports whether rawURL is a JavLibrary ranking board page
+// (vl_bestrated.php / vl_mostwanted.php on f101w.com or javlibrary.com). Those
+// pages are server-rendered boards: after a Cloudflare challenge clears, the
+// browser can briefly hold a page_problem-clean navigation/login shell
+// (~5.6KB, no ranking cards) while the real board is still streaming or being
+// swapped in. Only those URLs need the stronger list-structure readiness gate
+// (195 javlibrary_wanted not_indexed); every other site keeps the original
+// body-materialized content gate.
+func javLibraryBoardURL(rawURL string) bool {
+	parts, err := url.Parse(rawURL)
+	if err != nil || !discovery.IsJavLibraryHost(strings.ToLower(parts.Hostname())) {
+		return false
+	}
+	path := strings.ToLower(strings.TrimRight(parts.Path, "/"))
+	for _, board := range discovery.JavLibraryBoards {
+		if strings.HasSuffix(path, "/"+strings.ToLower(board)) {
+			return true
+		}
+	}
+	return false
+}
+
+// pageListReady reports whether a JavLibrary ranking document has the list
+// structure ParseJavLibrary needs: a videos/videothumblist container, a video
+// card and a class="id" cell. A navigation/login shell has body content (so
+// pageContentReady accepts it) but none of these markers, and "complete"
+// readyState can already be true after the challenge document is replaced;
+// requiring the list structure keeps the shell from being handed to the
+// importer before the board renders. All three are parser prerequisites, so a
+// document that passes this check is one the parser can turn into rows.
+func pageListReady(pageHTML string) bool {
+	z := html.NewTokenizer(strings.NewReader(pageHTML))
+	skipDepth := 0
+	sawContainer, sawVideo, sawID := false, false, false
+	for {
+		tt := z.Next()
+		if tt == html.ErrorToken {
+			return false
+		}
+		switch tt {
+		case html.StartTagToken, html.SelfClosingTagToken:
+			name, _ := z.TagName()
+			tag := string(name)
+			if skipTags[tag] {
+				if tt == html.StartTagToken {
+					skipDepth++
+				}
+				continue
+			}
+			if skipDepth > 0 {
+				continue
+			}
+			attrs := tokenizerAttrs(z)
+			for _, class := range strings.Fields(attrs["class"]) {
+				switch class {
+				case "videos", "videothumblist":
+					sawContainer = true
+				case "video":
+					sawVideo = true
+				case "id":
+					sawID = true
+				}
+			}
+			if sawContainer && sawVideo && sawID {
+				return true
+			}
+		case html.EndTagToken:
+			name, _ := z.TagName()
+			if skipTags[string(name)] && skipDepth > 0 {
+				skipDepth--
 			}
 		}
 	}
