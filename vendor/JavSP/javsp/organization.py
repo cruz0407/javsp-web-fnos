@@ -5,6 +5,7 @@ import errno
 import json
 import os
 import shutil
+import time
 from contextlib import contextmanager
 import tempfile
 import uuid
@@ -13,6 +14,153 @@ from pathlib import Path
 
 class RecoveryRequired(OSError):
     """Preserved files/journal need inspection before another organization attempt."""
+
+
+LOCK_NAME = '.javsp-organize.lock'
+TXN_PREFIX = '.javsp-txn-'
+# A lock file is created empty and then written; never treat a fresh empty lock as abandoned.
+LOCK_WRITE_GRACE_SECONDS = 5.0
+
+
+def _proc_stat(pid):
+    """Linux /proc/<pid>/stat: (state, starttime ticks) or None when unavailable."""
+    try:
+        line = Path(f'/proc/{pid}/stat').read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return None
+    try:
+        tail = line[line.rfind(')') + 1:].split()
+        return tail[0], int(tail[19])
+    except (IndexError, ValueError):
+        return None
+
+
+def _proc_boot_id():
+    try:
+        return Path('/proc/sys/kernel/random/boot_id').read_text(encoding='utf-8').strip() or None
+    except OSError:
+        return None
+
+
+def _windows_process_alive(pid):
+    try:
+        import ctypes
+        kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+        kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    except (ImportError, AttributeError, OSError):
+        return True
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED: exists but not queryable
+    try:
+        code = ctypes.c_ulong()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return True
+        return code.value == 259  # STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def _valid_pid(pid):
+    return isinstance(pid, int) and not isinstance(pid, bool) and pid > 0
+
+
+def process_alive(pid):
+    """Best-effort liveness probe; never signals the process (Windows os.kill would terminate)."""
+    if not _valid_pid(pid):
+        return False
+    if Path('/proc').is_dir():
+        stat = _proc_stat(pid)
+        if stat is not None:
+            return stat[0] not in ('Z', 'X')
+        return Path(f'/proc/{pid}').is_dir()
+    if os.name == 'nt':
+        return _windows_process_alive(pid)
+    if os.name == 'posix':
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        except OSError:
+            return True
+        return True
+    return True  # unknown platform: keep the conservative live assumption
+
+
+def process_identity():
+    """Identity of the current process, used to detect PID reuse after container/host restart."""
+    if not Path('/proc').is_dir():
+        return {}
+    stat = _proc_stat(os.getpid())
+    boot = _proc_boot_id()
+    identity = {}
+    if boot:
+        identity['boot'] = boot
+    if stat is not None:
+        identity['start'] = stat[1]
+    return identity
+
+
+def lock_owner_status(owner):
+    """'alive' while the recorded process still owns the lock; 'dead'/'reused' when abandoned."""
+    pid = owner.get('pid') if isinstance(owner, dict) else None
+    if not _valid_pid(pid):
+        return 'dead'
+    if Path('/proc').is_dir():
+        boot = owner.get('boot')
+        current_boot = _proc_boot_id()
+        if boot and current_boot and boot != current_boot:
+            return 'reused'
+        stat = _proc_stat(pid)
+        if stat is None:
+            return 'alive' if Path(f'/proc/{pid}').is_dir() else 'dead'
+        state, start = stat
+        if state in ('Z', 'X'):
+            return 'dead'
+        if owner.get('start') is not None and start != owner['start']:
+            return 'reused'
+        return 'alive'
+    return 'alive' if process_alive(pid) else 'dead'
+
+
+def read_lock_owner(path, attempts=3, delay=0.05):
+    """Return (owner, state) where state is 'ok', 'missing' or 'unreadable'."""
+    path = Path(path)
+    for attempt in range(attempts):
+        try:
+            text = path.read_text(encoding='utf-8')
+        except FileNotFoundError:
+            return None, 'missing'
+        except OSError:
+            text = ''
+        if text.strip():
+            try:
+                data = json.loads(text)
+            except ValueError:
+                data = None
+            if isinstance(data, dict) and _valid_pid(data.get('pid')):
+                return data, 'ok'
+        if attempt + 1 < attempts:
+            time.sleep(delay)
+    return None, 'unreadable'
+
+
+def _recovery_hint(output):
+    return f'python -m javsp.transaction_recovery recover "{output}" --confirm-stopped'
+
+
+def _transaction_requires_manual_review(folder):
+    """A journal whose own rollback failed is never auto-retried; it needs inspection."""
+    try:
+        data = json.loads((Path(folder) / 'journal.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return True
+    return data.get('state') == 'recovery_required'
 
 
 MANUAL_COVER_MARKER = '.javsp-manual-cover.json'
@@ -88,21 +236,55 @@ class OrganizationTransaction:
         self.state='staging'
         self.partials = []
 
+    def _clear_abandoned_state(self):
+        """Recover residue left by a crashed/restarted process before taking the lock."""
+        expected_pid=expected_id=None
+        if os.path.lexists(self.lock):
+            if self.lock.is_symlink() or not self.lock.is_file():
+                raise RecoveryRequired(f'整理锁不是普通文件，请人工检查后移除：{self.lock}')
+            owner,status=read_lock_owner(self.lock)
+            if status=='ok':
+                if lock_owner_status(owner)=='alive':
+                    raise RecoveryRequired(f'目标目录正在整理或上次异常退出，请检查锁文件：{self.lock}')
+                expected_pid=owner.get('pid');expected_id=owner.get('id')
+            elif status=='unreadable':
+                try:age=time.time()-self.lock.stat().st_mtime
+                except OSError:age=LOCK_WRITE_GRACE_SECONDS
+                # A concurrent owner may still be writing the payload it just created.
+                if age<LOCK_WRITE_GRACE_SECONDS:
+                    raise RecoveryRequired(f'目标目录正在整理，请稍后重试：{self.lock}')
+        folders=sorted(self.output.glob(TXN_PREFIX+'*'))
+        manual=[folder for folder in folders if _transaction_requires_manual_review(folder)]
+        if manual:
+            raise RecoveryRequired(f'发现未清理的整理事务，请检查恢复日志：{manual[0] / "journal.json"}；确认无整理进程后执行：{_recovery_hint(self.output)}')
+        if not folders and not os.path.lexists(self.lock):
+            return
+        from .transaction_recovery import recover
+        guard=({'expected_pid':expected_pid,'expected_id':expected_id} if expected_pid is not None
+               else ({'expected_lock_absent':True} if not os.path.lexists(self.lock) else {}))
+        try:
+            recover(self.output,confirmed_stopped=True,**guard)
+        except (OSError,ValueError) as exc:
+            raise RecoveryRequired(f'自动恢复残留整理事务失败：{exc}。确认无整理进程后执行：{_recovery_hint(self.output)}') from exc
+
     def __enter__(self):
         self.output.mkdir(parents=True,exist_ok=True)
         self.output=self.output.resolve()
-        self.lock=self.output/'.javsp-organize.lock'
+        self.lock=self.output/LOCK_NAME
+        self._clear_abandoned_state()
         try:
             fd=os.open(self.lock,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
         except FileExistsError as exc:
             raise RecoveryRequired(f'目标目录正在整理或上次异常退出，请检查锁文件：{self.lock}') from exc
         self.lock_owned=True
         try:
+            self.lock_id=uuid.uuid4().hex
+            payload={'pid':os.getpid(),'id':self.lock_id};payload.update(process_identity())
             with os.fdopen(fd,'w',encoding='utf-8') as stream:
-                stream.write(json.dumps({'pid':os.getpid(),'id':uuid.uuid4().hex}));stream.flush();os.fsync(stream.fileno())
-            stale=list(self.output.glob('.javsp-txn-*'))
+                stream.write(json.dumps(payload));stream.flush();os.fsync(stream.fileno())
+            stale=list(self.output.glob(TXN_PREFIX+'*'))
             if stale:raise RecoveryRequired(f'发现未清理的整理事务，先检查恢复日志：{stale[0] / "journal.json"}')
-            self.stage=Path(tempfile.mkdtemp(prefix='.javsp-txn-',dir=self.output))
+            self.stage=Path(tempfile.mkdtemp(prefix=TXN_PREFIX,dir=self.output))
             self._journal()
             return self
         except BaseException:
@@ -111,6 +293,7 @@ class OrganizationTransaction:
 
     def _journal(self):
         atomic_text(self.stage/'journal.json',json.dumps({'version':1,'state':self.state,'output':str(self.output),
+                   'pid':os.getpid(),'lock_id':getattr(self,'lock_id',None),
                    'operations':self.operations,'backups':self.backups,'published':self.published,
                    'partials':self.partials},ensure_ascii=False,indent=2))
 
