@@ -249,6 +249,45 @@ def process_cpu_ms(pid):
         return None
 
 
+def pin_process_to_cores(pid, cores):
+    """Pin a process (and its threads) to the top `cores` logical CPUs.
+
+    The audit host runs other work at the same time; pinning the measured
+    process to a defined core set keeps the A/B comparable. Returns the affinity
+    mask that was applied, or None when pinning is unsupported.
+    """
+    if not cores or pid is None:
+        return None
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            kernel32 = ctypes.windll.kernel32
+            total = int(os.cpu_count() or 0)
+            if total <= 0:
+                return None
+            wanted = max(1, min(int(cores), total))
+            mask = ((1 << wanted) - 1) << (total - wanted)
+            handle = kernel32.OpenProcess(0x0200, False, pid)  # PROCESS_SET_INFORMATION
+            if not handle:
+                return None
+            try:
+                if not kernel32.SetProcessAffinityMask(handle, ctypes.c_size_t(mask)):
+                    return None
+                return mask
+            finally:
+                kernel32.CloseHandle(handle)
+        allowed = sorted(os.sched_getaffinity(0))
+        if not allowed:
+            return None
+        wanted = max(1, min(int(cores), len(allowed)))
+        chosen = set(allowed[-wanted:])
+        os.sched_setaffinity(pid, chosen)
+        return sorted(chosen)
+    except Exception:  # noqa: BLE001 - measurement aid only
+        return None
+
+
 def free_port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -328,7 +367,7 @@ class Pool:
                 except queue.Empty:
                     return
                 gated = slice_slots is not None and label.startswith("fanart")
-                if gated:
+                if gated and slice_slots is not None:
                     slice_slots.acquire()
                 enqueued = time.perf_counter()
                 with self.lock:
@@ -339,7 +378,7 @@ class Pool:
                 with self.lock:
                     self.inflight -= 1
                 results[label] = reply
-                if gated:
+                if gated and slice_slots is not None:
                     slice_slots.release()
 
         threads = [threading.Thread(target=worker) for _ in range(min(slots, max(1, len(requests))))]
@@ -455,6 +494,7 @@ class Bench:
                        "--host", "127.0.0.1", "--port", str(self.port)]
         self.proc = subprocess.Popen(command, cwd=ROOT, env=env, stdout=self.log,
                                      stderr=subprocess.STDOUT)
+        self.affinity_mask = pin_process_to_cores(self.proc.pid, getattr(self.args, "cores", 0))
         deadline = time.monotonic() + 60
         while True:
             try:
@@ -577,6 +617,7 @@ def run_bench(args):
     films = manifest["films"]
     report = {"scenario": "cold-detail", "films": len(films), "stills": args.stills,
               "sched": args.sched, "diverge": args.diverge,
+              "cores": args.cores, "affinity_mask": getattr(bench, "affinity_mask", None),
               "still_size": [args.width, args.height], "slots": args.slots,
               "gomaxprocs": args.gomaxprocs or "default", "rounds": [], "sides": {}}
 
@@ -628,10 +669,11 @@ def run_bench(args):
             monitor = threading.Thread(target=poll_loop, daemon=True)
             if round_index == 0:
                 monitor.start()
-            cpu_before = process_cpu_ms(bench.proc.pid)
+            server_pid = bench.proc.pid if bench.proc is not None else None
+            cpu_before = process_cpu_ms(server_pid)
             cold, cold_results = measure_page(pool, film, list_version, args.slots,
                                               f"cold-{round_index}", sched=args.sched)
-            cpu_after = process_cpu_ms(bench.proc.pid)
+            cpu_after = process_cpu_ms(server_pid)
             cold["server_cpu_ms"] = (None if cpu_before is None or cpu_after is None
                                      else round(cpu_after - cpu_before, 1))
             poll_done.set()
@@ -735,6 +777,8 @@ def main(argv=None):
     parser.add_argument("--work", default="", help="fixture/work directory (reused with --reuse)")
     parser.add_argument("--reuse", action="store_true")
     parser.add_argument("--keep-work", action="store_true")
+    parser.add_argument("--cores", type=int, default=0,
+                        help="pin the measured server process to the top N logical CPUs (0 = off)")
     parser.add_argument("--wait-index", action="store_true", default=True)
     parser.add_argument("--no-wait-index", dest="wait_index", action="store_false")
     parser.add_argument("--report", default="")
