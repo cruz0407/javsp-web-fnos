@@ -158,11 +158,17 @@ func PartNumber(filePath string) (int, bool) {
 
 // ValidateImage mirrors incremental.valid_image: non-empty and decodable image.
 func ValidateImage(p string) bool {
-	info, err := os.Stat(p)
+	info, err := statPath(p)
 	if err != nil || info.IsDir() || info.Size() == 0 {
 		return false
 	}
-	f, err := os.Open(p)
+	return validateImageOpen(p)
+}
+
+// validateImageOpen decodes p. Callers that already hold a non-empty stat for
+// p (listing cache, imageOk) skip the duplicate stat probe.
+func validateImageOpen(p string) bool {
+	f, err := openPath(p)
 	if err != nil {
 		return false
 	}
@@ -243,14 +249,20 @@ func decodeTextBytes(raw []byte) string {
 }
 
 func parseNFO(p string) (*nfoMeta, error) {
-	info, err := os.Stat(p)
+	info, err := statPath(p)
 	if err != nil {
 		return nil, errors.New("NFO 文件不存在")
 	}
-	if info.Size() > 2*1024*1024 {
+	return parseNFOSized(p, info.Size())
+}
+
+// parseNFOSized parses an NFO whose size is already known (directory listing
+// stat cache), avoiding a second stat probe on the same file.
+func parseNFOSized(p string, size int64) (*nfoMeta, error) {
+	if size > 2*1024*1024 {
 		return nil, errors.New("NFO 超过 2MiB，未自动处理")
 	}
-	raw, err := os.ReadFile(p)
+	raw, err := readFileBytes(p)
 	if err != nil {
 		return nil, err
 	}
@@ -444,29 +456,38 @@ func (i *Inspector) listing(folder string) ([]string, []listingRecord, error) {
 		return append([]string(nil), paths...), append([]listingRecord(nil), records...), nil
 	}
 	i.mu.Unlock()
-	entries, err := os.ReadDir(folder)
+	entries, err := readDirPath(folder)
 	if err != nil {
 		return nil, nil, err
 	}
 	paths := make([]string, 0, len(entries))
 	records := make([]listingRecord, 0, len(entries))
+	localStats := make(map[string]*FileStat, len(entries))
 	for _, entry := range entries {
-		info, infoErr := entry.Info()
-		if infoErr != nil || entry.IsDir() {
+		// entry.IsDir() comes from the dirent type, no stat involved.
+		if entry.IsDir() {
 			continue
 		}
-		full := filepath.Join(folder, entry.Name())
-		suffix := strings.ToLower(filepath.Ext(entry.Name()))
-		paths = append(paths, full)
-		records = append(records, listingRecord{
-			folder: folder, name: entry.Name(), size: info.Size(),
-			mtimeNS: info.ModTime().UnixNano(), ctimeNS: fileCtimeNs(info), suffix: suffix,
-		})
-		i.mu.Lock()
-		if _, exists := i.stats[full]; !exists {
-			i.stats[full] = &FileStat{Size: info.Size(), MtimeNS: info.ModTime().UnixNano(), CtimeNS: fileCtimeNs(info)}
+		name := entry.Name()
+		full := filepath.Join(folder, name)
+		suffix := strings.ToLower(filepath.Ext(name))
+		if !SignatureSuffixes[suffix] {
+			// Metadata is only ever read for signature suffixes (videos, NFOs,
+			// images); other files skip the lstat (subs, txt, nfo backups).
+			paths = append(paths, full)
+			continue
 		}
-		i.mu.Unlock()
+		info, infoErr := entry.Info()
+		if infoErr != nil {
+			continue
+		}
+		record := listingRecord{
+			folder: folder, name: name, size: info.Size(),
+			mtimeNS: info.ModTime().UnixNano(), ctimeNS: fileCtimeNs(info), suffix: suffix,
+		}
+		paths = append(paths, full)
+		records = append(records, record)
+		localStats[full] = &FileStat{Size: record.size, MtimeNS: record.mtimeNS, CtimeNS: record.ctimeNS}
 	}
 	i.mu.Lock()
 	if cached, ok := i.listings[folder]; ok {
@@ -476,6 +497,11 @@ func (i *Inspector) listing(folder string) ([]string, []listingRecord, error) {
 	}
 	i.listings[folder] = paths
 	i.listingRecords[folder] = records
+	for key, value := range localStats {
+		if _, exists := i.stats[key]; !exists {
+			i.stats[key] = value
+		}
+	}
 	i.mu.Unlock()
 	return append([]string(nil), paths...), append([]listingRecord(nil), records...), nil
 }
@@ -542,7 +568,7 @@ func (i *Inspector) stat(p string) *FileStat {
 		return &copyValue
 	}
 	i.mu.Unlock()
-	info, err := os.Stat(p)
+	info, err := statPath(p)
 	var value *FileStat
 	if err == nil && !info.IsDir() {
 		value = &FileStat{Size: info.Size(), MtimeNS: info.ModTime().UnixNano(), CtimeNS: fileCtimeNs(info)}
@@ -645,13 +671,25 @@ func (i *Inspector) nfoFor(video string) string {
 }
 
 func (i *Inspector) metadata(nfoPath string) (*nfoMeta, error) {
+	return i.metadataWithSize(nfoPath, -1)
+}
+
+// metadataWithSize parses/caches an NFO; size >= 0 is a known stat size from
+// the directory listing cache (skips the NFO stat probe).
+func (i *Inspector) metadataWithSize(nfoPath string, size int64) (*nfoMeta, error) {
 	i.mu.Lock()
 	if cached, ok := i.nfos[nfoPath]; ok {
 		i.mu.Unlock()
 		return cached, nil
 	}
 	i.mu.Unlock()
-	meta, err := parseNFO(nfoPath)
+	var meta *nfoMeta
+	var err error
+	if size >= 0 {
+		meta, err = parseNFOSized(nfoPath, size)
+	} else {
+		meta, err = parseNFO(nfoPath)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -719,7 +757,7 @@ func (i *Inspector) imageOk(p string) bool {
 		if hasKnown && known.Size == stat.Size && known.MtimeNS == stat.MtimeNS && known.CtimeNS == stat.CtimeNS {
 			value = known.OK
 		} else {
-			value = ValidateImage(p)
+			value = validateImageOpen(p)
 			state := FileState{Size: stat.Size, MtimeNS: stat.MtimeNS, CtimeNS: stat.CtimeNS, OK: value}
 			i.mu.Lock()
 			i.fileStates[key] = state
@@ -746,7 +784,13 @@ func (i *Inspector) isWritable(folder string) bool {
 		return value
 	}
 	i.mu.Unlock()
-	value := isWritableDir(folder)
+	// A successful listing already proves the folder exists and is a directory
+	// (Classify lists it anyway), so unix can probe W_OK without a stat.
+	knownDir := false
+	if _, _, err := i.listing(folder); err == nil {
+		knownDir = true
+	}
+	value := dirWritable(folder, knownDir)
 	i.mu.Lock()
 	i.writableCache[folder] = value
 	i.mu.Unlock()
@@ -868,8 +912,8 @@ func (i *Inspector) previewGap(video string, shared *bool, writable *bool, prese
 	} else {
 		hasPresent = false
 		if !isShared {
-			if info, err := os.Stat(target); err == nil && !info.IsDir() {
-				hasPresent = ValidateImage(target)
+			if st := i.stat(target); st != nil && st.Size != 0 {
+				hasPresent = validateImageOpen(target)
 			}
 		}
 	}
@@ -889,6 +933,10 @@ func (i *Inspector) previewGap(video string, shared *bool, writable *bool, prese
 }
 
 func (i *Inspector) loadActivePaths(ctx context.Context) {
+	// Serialised with i.mu so concurrent Classify calls cannot race on
+	// activePaths/activeLoaded (the write is once-only, before any reader).
+	i.mu.Lock()
+	defer i.mu.Unlock()
 	if i.activeLoaded {
 		return
 	}
@@ -958,8 +1006,8 @@ func (i *Inspector) Classify(ctx context.Context, videoPath string, learn bool) 
 	present := false
 	if !shared {
 		target := filepath.Join(folder, "preview.jpg")
-		if info, err := os.Stat(target); err == nil && !info.IsDir() {
-			present = ValidateImage(target)
+		if st := i.stat(target); st != nil && st.Size != 0 {
+			present = validateImageOpen(target)
 		}
 	}
 	preview := i.previewGap(video, &shared, boolPtr(!readonly), &present)
@@ -996,7 +1044,11 @@ func (i *Inspector) Classify(ctx context.Context, videoPath string, learn bool) 
 		return finish("new", "没有对应 NFO，准备获取影片资料")
 	}
 	result["nfo"] = nfo
-	meta, err := i.metadata(nfo)
+	nfoSize := int64(-1)
+	if st := i.stat(nfo); st != nil {
+		nfoSize = st.Size
+	}
+	meta, err := i.metadataWithSize(nfo, nfoSize)
 	if err != nil {
 		return finish("review", "检查失败，未自动覆盖："+err.Error())
 	}
@@ -1218,7 +1270,7 @@ func (i *Inspector) Classify(ctx context.Context, videoPath string, learn bool) 
 			}
 			sample = fp
 		}
-		if after, err := os.Stat(video); err != nil || after.Size() != stat.Size || after.ModTime().UnixNano() != stat.MtimeNS {
+		if after, err := statPath(video); err != nil || after.Size() != stat.Size || after.ModTime().UnixNano() != stat.MtimeNS {
 			return finish("deferred", "文件在检查时发生变化，稍后重新检查")
 		}
 		if i.media != nil {
@@ -1474,8 +1526,16 @@ func ReviewGuardMessage(blocked []BlockedGroup) string {
 // GuardGroups performs the whole-batch review_guard pre-check before any child
 // task/config/queue entry exists (high-risk #14).
 func (i *Inspector) GuardGroups(ctx context.Context, groups [][]string) error {
-	blocked := make([]BlockedGroup, 0)
-	for _, group := range groups {
+	// Groups are classified on a bounded worker pool; the blocked slice is
+	// rebuilt in group order so the veto message is byte-identical to the
+	// serial pre-198 scan. Members of one group share a folder and stay serial.
+	type guardOutcome struct {
+		blocked bool
+		group   BlockedGroup
+	}
+	outcomes := make([]guardOutcome, len(groups))
+	runParallel(len(groups), scanWorkerLimit(), func(idx int) {
+		group := groups[idx]
 		var risky Decision
 		review := false
 		for _, p := range group {
@@ -1491,7 +1551,13 @@ func (i *Inspector) GuardGroups(ctx context.Context, groups [][]string) error {
 			}
 		}
 		if risky != nil {
-			blocked = append(blocked, BlockedGroup{Paths: group, Decision: risky, Review: review})
+			outcomes[idx] = guardOutcome{blocked: true, group: BlockedGroup{Paths: group, Decision: risky, Review: review}}
+		}
+	})
+	blocked := make([]BlockedGroup, 0, len(groups))
+	for idx := range outcomes {
+		if outcomes[idx].blocked {
+			blocked = append(blocked, outcomes[idx].group)
 		}
 	}
 	if len(blocked) > 0 {
@@ -1747,62 +1813,168 @@ func CopyPlotDecision(decision Decision, config map[string]any, manualRecords ma
 // DiscoverVideos performs a simple recursive video discovery (internal
 // transaction dirs excluded, minimum size filter applied).
 func DiscoverVideos(inputPath string, inputFiles []string, minSize int64) ([]string, error) {
+	videos, _, err := discoverVideosDetailed(inputPath, inputFiles, minSize)
+	return videos, err
+}
+
+// discoverVideosDetailed is DiscoverVideos plus the per-video stat snapshot it
+// already paid for. PrepareTasks seeds those stats into the size filter and the
+// Inspector cache so each video is stat'ed once per scan instead of three times.
+func discoverVideosDetailed(inputPath string, inputFiles []string, minSize int64) ([]string, map[string]*FileStat, error) {
 	videos := make([]string, 0)
+	stats := map[string]*FileStat{}
 	if inputFiles != nil {
 		for _, raw := range inputFiles {
 			item := AbsPath(raw)
 			if InternalMediaPath(item) {
 				continue
 			}
-			info, err := os.Stat(item)
+			info, err := statPath(item)
 			if err != nil || info.IsDir() || !VideoExtensions[strings.ToLower(filepath.Ext(item))] {
-				return nil, fmt.Errorf("所选视频文件不存在或格式不支持: %s", item)
+				return nil, nil, fmt.Errorf("所选视频文件不存在或格式不支持: %s", item)
 			}
 			if info.Size() >= minSize {
 				videos = append(videos, item)
+				stats[item] = fileStatFromInfo(info)
 			}
 		}
-		sort.Slice(videos, func(a, b int) bool { return strings.ToLower(videos[a]) < strings.ToLower(videos[b]) })
-		return videos, nil
+		sortVideoPaths(videos)
+		return videos, stats, nil
 	}
 	root := AbsPath(inputPath)
-	if _, err := os.Stat(root); err != nil {
-		return nil, fmt.Errorf("无法读取输入目录: %v", err)
+	if _, err := statPath(root); err != nil {
+		return nil, nil, fmt.Errorf("无法读取输入目录: %v", err)
 	}
-	stack := []string{root}
-	for len(stack) > 0 {
-		folder := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		entries, err := os.ReadDir(folder)
-		if err != nil {
-			if folder == root {
-				return nil, fmt.Errorf("无法读取输入目录: %v", err)
+	found, walkStats, err := walkVideoDirs(root, minSize)
+	if err != nil {
+		return nil, nil, err
+	}
+	sortVideoPaths(found)
+	return found, walkStats, nil
+}
+
+// sortVideoPaths sorts by lowercased path with a raw-path tie break, so the
+// discovered order is deterministic regardless of traversal concurrency.
+func sortVideoPaths(videos []string) {
+	sort.Slice(videos, func(a, b int) bool {
+		la, lb := strings.ToLower(videos[a]), strings.ToLower(videos[b])
+		if la != lb {
+			return la < lb
+		}
+		return videos[a] < videos[b]
+	})
+}
+
+// walkVideoDirs walks root recursively on a bounded worker pool. Sub-directory
+// readdir and per-video stat calls overlap across folders; results are sorted
+// by the caller, so traversal order does not leak into the output.
+func walkVideoDirs(root string, minSize int64) ([]string, map[string]*FileStat, error) {
+	workers := scanWorkerLimit()
+	if workers < 1 {
+		workers = 1
+	}
+	var (
+		mu      sync.Mutex
+		cond    = sync.NewCond(&mu)
+		queue   = []string{root}
+		pending = 1 // queued + in-flight directories
+		rootErr error
+		videos  = make([]string, 0, 256)
+		stats   = map[string]*FileStat{}
+	)
+	work := func() {
+		localVideos := make([]string, 0, 32)
+		localStats := make(map[string]*FileStat, 32)
+		for {
+			mu.Lock()
+			for len(queue) == 0 && pending > 0 {
+				cond.Wait()
 			}
+			if len(queue) == 0 && pending == 0 {
+				mu.Unlock()
+				break
+			}
+			folder := queue[len(queue)-1]
+			queue = queue[:len(queue)-1]
+			mu.Unlock()
+
+			subdirs, dirVideos, dirStats, err := scanVideoDir(folder, minSize)
+
+			mu.Lock()
+			if err != nil {
+				if folder == root && rootErr == nil {
+					rootErr = fmt.Errorf("无法读取输入目录: %v", err)
+				}
+			} else {
+				localVideos = append(localVideos, dirVideos...)
+				for key, value := range dirStats {
+					localStats[key] = value
+				}
+				queue = append(queue, subdirs...)
+				pending += len(subdirs)
+			}
+			pending--
+			cond.Broadcast()
+			mu.Unlock()
+		}
+		mu.Lock()
+		videos = append(videos, localVideos...)
+		for key, value := range localStats {
+			stats[key] = value
+		}
+		mu.Unlock()
+	}
+	if workers == 1 {
+		work()
+	} else {
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				work()
+			}()
+		}
+		wg.Wait()
+	}
+	if rootErr != nil {
+		return nil, nil, rootErr
+	}
+	return videos, stats, nil
+}
+
+// scanVideoDir lists one directory: sub-directories to keep walking and video
+// files (with their stat snapshot). Only video-suffixed entries are stat'ed.
+func scanVideoDir(folder string, minSize int64) ([]string, []string, map[string]*FileStat, error) {
+	entries, err := readDirPath(folder)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	subdirs := make([]string, 0, 4)
+	videos := make([]string, 0, 4)
+	stats := map[string]*FileStat{}
+	for _, entry := range entries {
+		full := filepath.Join(folder, entry.Name())
+		if InternalMediaPath(full) {
 			continue
 		}
-		for _, entry := range entries {
-			full := filepath.Join(folder, entry.Name())
-			if InternalMediaPath(full) {
-				continue
-			}
-			if entry.IsDir() {
-				stack = append(stack, full)
-				continue
-			}
-			info, err := entry.Info()
-			if err != nil || !info.Mode().IsRegular() {
-				continue
-			}
-			if !VideoExtensions[strings.ToLower(filepath.Ext(full))] {
-				continue
-			}
-			if info.Size() >= minSize {
-				videos = append(videos, full)
-			}
+		if entry.IsDir() {
+			subdirs = append(subdirs, full)
+			continue
+		}
+		if !VideoExtensions[strings.ToLower(filepath.Ext(full))] {
+			continue
+		}
+		info, infoErr := entry.Info()
+		if infoErr != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if info.Size() >= minSize {
+			videos = append(videos, full)
+			stats[full] = fileStatFromInfo(info)
 		}
 	}
-	sort.Slice(videos, func(a, b int) bool { return strings.ToLower(videos[a]) < strings.ToLower(videos[b]) })
-	return videos, nil
+	return subdirs, videos, stats, nil
 }
 
 // GroupVideos groups one directory's copies of a film identity and reports
@@ -1914,12 +2086,21 @@ func MinSizeBytes(config map[string]any) (int64, error) {
 
 // PassesMinimumSize mirrors tasks._passes_minimum_size.
 func PassesMinimumSize(p string, minimumSize int64, config map[string]any) bool {
+	return passesMinimumSizeKnown(p, minimumSize, config, nil)
+}
+
+// passesMinimumSizeKnown is PassesMinimumSize with an optional stat snapshot
+// from DiscoverVideos; a nil snapshot stats the path itself.
+func passesMinimumSizeKnown(p string, minimumSize int64, config map[string]any, stat *FileStat) bool {
 	if strings.ToLower(filepath.Ext(p)) == ".strm" {
 		if scanner := MapValue(config["scanner"]); scanner != nil && ToBool(scanner["strm_ignore_minimum_size"]) {
 			return true
 		}
 	}
-	info, err := os.Stat(p)
+	if stat != nil {
+		return stat.Size >= minimumSize
+	}
+	info, err := statPath(p)
 	if err != nil {
 		return false
 	}

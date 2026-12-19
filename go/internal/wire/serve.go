@@ -93,6 +93,20 @@ func (a *App) ServePlan(ctx context.Context, plan httpsrv.ListenerPlan) error {
 		}
 		a.Server.WarmOverview()
 	}()
+	// 198: warm the scan pipeline's first-hit state (media_index.db schema +
+	// default preset snapshot) once the listener is bound. Scan speed comes
+	// from bounded concurrency and deduplicated stats; this only removes the
+	// cold schema/YAML cost from the first plan/scan without blocking a request.
+	if a.TaskScan != nil {
+		go func() {
+			select {
+			case <-ctx.Done():
+				return
+			default:
+			}
+			a.TaskScan.WarmScanCache()
+		}()
+	}
 	if tlsListener != nil {
 		servers = append(servers, &http.Server{Handler: handler})
 		wg.Add(1)
