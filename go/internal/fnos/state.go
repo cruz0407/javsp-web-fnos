@@ -256,6 +256,34 @@ func (s *State) BaselineAt() float64 {
 	return value
 }
 
+// DiscoveryCursorMeta is the meta key holding the bounded new-NFO discovery
+// rotation cursor (state.DISCOVERY_CURSOR_META, same spelling as Python so a
+// state file written by either bridge resumes the same backlog).
+const DiscoveryCursorMeta = "discover_cursor"
+
+// DiscoveryCursor mirrors state.discovery_cursor: the persisted rotation
+// cursor for bounded new-NFO discovery (empty = covered). A missing state file
+// reads as "" and is never created by this call.
+func (s *State) DiscoveryCursor() string {
+	if !s.StateExists() {
+		return ""
+	}
+	value := ""
+	_ = s.withConn(func(ctx context.Context, conn *sql.Conn) error {
+		value = s.readMeta(ctx, conn, DiscoveryCursorMeta)
+		return nil
+	})
+	return value
+}
+
+// SetDiscoveryCursor mirrors state.set_discovery_cursor.
+func (s *State) SetDiscoveryCursor(value string) error {
+	return s.withConn(func(ctx context.Context, conn *sql.Conn) error {
+		_, err := conn.ExecContext(ctx, "INSERT OR REPLACE INTO meta VALUES(?,?)", DiscoveryCursorMeta, value)
+		return err
+	})
+}
+
 // RecordBaseline mirrors state.record_baseline.
 func (s *State) RecordBaseline(count int) error {
 	return s.withConn(func(ctx context.Context, conn *sql.Conn) error {

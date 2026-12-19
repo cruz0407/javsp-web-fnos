@@ -35,6 +35,10 @@ var ModeLabels = map[string]string{
 	"resume":       "恢复批次",
 }
 
+// DiscoveryLimit is the per-round cap on newly discovered (unregistered) NFOs
+// (runner.DISCOVERY_LIMIT). The remainder is carried by State.DiscoveryCursor.
+var DiscoveryLimit = 50
+
 // RefreshSubtitles is injected by the integration layer (subtitles package):
 // it refreshes fnOS subtitle registration for the handled videos and returns
 // the count registered. nil skips the phase.
@@ -914,6 +918,9 @@ type Candidate struct {
 	Plot             string
 	OverviewGUID     string
 	Repair           string
+	// Discovered marks a candidate found by the bounded incremental discovery
+	// (absent from entries and pending) instead of a recorded/pending row.
+	Discovered bool
 }
 
 func storedArtwork(entry Entry) map[string]any {
@@ -1107,6 +1114,30 @@ func candidatesForRun(settings BridgeSettings, mode, scope string, paths []strin
 		}
 		order = append(order, row.Key)
 	}
+	knownKeys := map[string]bool{}
+	for key := range knownByKey {
+		knownKeys[key] = true
+	}
+	pendingKeys := map[string]bool{}
+	for _, row := range pending {
+		pendingKeys[row.Key] = true
+	}
+	discovered, discoveredRemaining := discoverNew(settings, extensions, knownKeys, pendingKeys, mutate, state)
+	for _, row := range discovered {
+		if _, exists := candidatesByKey[row.Key]; exists {
+			continue
+		}
+		candidatesByKey[row.Key] = row
+		order = append(order, row.Key)
+	}
+	if len(discovered) > 0 && log != nil {
+		tail := ""
+		if discoveredRemaining > 0 {
+			tail = fmt.Sprintf("，其余 %d 条留待后续轮次", discoveredRemaining)
+		}
+		logLines(log, fmt.Sprintf("发现 %d 条未登记的新 NFO（不在增量记录/待处理队列），本次处理 %d 条%s",
+			len(discovered)+discoveredRemaining, len(discovered), tail), "")
+	}
 	if len(changed) > 0 && log != nil {
 		logLines(log, fmt.Sprintf("检测到 %d 条已知条目变更，%d 条待重试/待处理", len(changed), len(pending)), "")
 	}
@@ -1115,6 +1146,89 @@ func candidatesForRun(settings BridgeSettings, mode, scope string, paths []strin
 		candidates = append(candidates, candidatesByKey[key])
 	}
 	return candidates, len(known), unchanged, known
+}
+
+// rotateDiscovery mirrors runner._rotate_discovery: pick at most limit new
+// keys after the stored cursor, wrapping once. An empty next cursor means this
+// round covered the remaining new keys.
+func rotateDiscovery(keys []string, cursor string, limit int) ([]string, string) {
+	ordered := append([]string(nil), keys...)
+	sort.Strings(ordered)
+	if limit <= 0 || len(ordered) <= limit {
+		return ordered, ""
+	}
+	start := 0
+	if cursor != "" {
+		// bisect_right: first key strictly greater than the cursor.
+		start = sort.Search(len(ordered), func(i int) bool { return ordered[i] > cursor })
+		if start >= len(ordered) {
+			start = 0
+		}
+	}
+	end := start + limit
+	if end > len(ordered) {
+		end = len(ordered)
+	}
+	selected := append([]string{}, ordered[start:end]...)
+	if len(selected) < limit {
+		selected = append(selected, ordered[:limit-len(selected)]...)
+	}
+	return selected, selected[len(selected)-1]
+}
+
+// discoverNew mirrors runner._discover_new: find NFOs on disk that are absent
+// from entries and pending. Incremental used to trust recorded entries only, so
+// an NFO written by another tool (or one whose state row was lost) stayed a raw
+// fnOS Video until a manual full sync. CollectNFOFiles is the same matcher full
+// mode uses (exact stem, movie.nfo fallback, mixed-folder rules), so a
+// discovered entry resolves to the same video and result as full mode. Already
+// registered entries are excluded, and a bounded cursor caps how many new
+// entries one round handles.
+func discoverNew(settings BridgeSettings, extensions []string, knownKeys map[string]bool,
+	pendingKeys map[string]bool, mutate bool, state *State) ([]Candidate, int) {
+	mediaDirs := []string{}
+	for _, item := range settings.MediaDirs {
+		if item != "" {
+			mediaDirs = append(mediaDirs, item)
+		}
+	}
+	if len(mediaDirs) == 0 {
+		return nil, 0
+	}
+	fresh := map[string]string{}
+	for _, path := range CollectNFOFiles(mediaDirs, extensions) {
+		entryKey := PathKey(path)
+		if knownKeys[entryKey] || pendingKeys[entryKey] {
+			continue
+		}
+		fresh[entryKey] = path
+	}
+	cursor := state.DiscoveryCursor()
+	if len(fresh) == 0 {
+		if mutate && cursor != "" {
+			// A previous round left a backlog cursor; the backlog is gone now.
+			_ = state.SetDiscoveryCursor("")
+		}
+		return nil, 0
+	}
+	keys := make([]string, 0, len(fresh))
+	for entryKey := range fresh {
+		keys = append(keys, entryKey)
+	}
+	selected, nextCursor := rotateDiscovery(keys, cursor, DiscoveryLimit)
+	if mutate && nextCursor != cursor {
+		_ = state.SetDiscoveryCursor(nextCursor)
+	}
+	rows := make([]Candidate, 0, len(selected))
+	for _, entryKey := range selected {
+		rows = append(rows, Candidate{Key: entryKey, NFOPath: fresh[entryKey],
+			Reason: "discovered", Discovered: true})
+	}
+	remaining := len(fresh) - len(rows)
+	if remaining < 0 {
+		remaining = 0
+	}
+	return rows, remaining
 }
 
 func signatureOrPrevious(nfoPath string, extensions []string, previous string, cache *RunCache) string {
@@ -1511,6 +1625,7 @@ type Summary struct {
 	Updated             int          `json:"updated"`
 	Skipped             int          `json:"skipped"`
 	Failed              int          `json:"failed"`
+	Discovered          int          `json:"discovered"`
 	PlotBackfillTotal   int          `json:"plot_backfill_total"`
 	PlotBackfillPlanned int          `json:"plot_backfill_planned"`
 	PlotBackfilled      int          `json:"plot_backfilled"`
@@ -1678,6 +1793,11 @@ func RunOnce(settings BridgeSettings, log LogFn, opts RunOptions) *Summary {
 	for _, row := range candidates {
 		processed[row.Key] = true
 	}
+	for _, row := range candidates {
+		if row.Discovered {
+			summary.Discovered++
+		}
+	}
 	repairs := repairCandidates(settings, known, processed)
 	if len(repairs) > 0 {
 		logLines(log, fmt.Sprintf("检测到 %d 条飞牛目标/图片漂移，加入本次修复", len(repairs)), "")
@@ -1686,7 +1806,16 @@ func RunOnce(settings BridgeSettings, log LogFn, opts RunOptions) *Summary {
 	var overviewTargets []Candidate
 	var overviewMissing []map[string]any
 	if scope == "incremental" {
-		overviewTargets, overviewMissing = overviewMissingTargets(settings, known, candidates)
+		// A discovered entry gets the full HandleNFO path (including plot), so it
+		// never needs the overview-only backfill pass (that would parse it twice).
+		baseCandidates := make([]Candidate, 0, len(candidates))
+		for _, row := range candidates {
+			if row.Discovered {
+				continue
+			}
+			baseCandidates = append(baseCandidates, row)
+		}
+		overviewTargets, overviewMissing = overviewMissingTargets(settings, known, baseCandidates)
 	}
 	missingByKey := map[string]map[string]any{}
 	for _, row := range overviewMissing {
@@ -1791,6 +1920,7 @@ func RunOnce(settings BridgeSettings, log LogFn, opts RunOptions) *Summary {
 				name = filepath.Base(nfoPath)
 			}
 			overviewBackfill := candidate.OverviewBackfill
+			discovered := candidate.Discovered
 			stored := storedEntries[entryKey]
 			previousArtwork := storedArtwork(stored)
 			if candidate.OverviewOnly {
@@ -1859,6 +1989,9 @@ func RunOnce(settings BridgeSettings, log LogFn, opts RunOptions) *Summary {
 					handledVideos[result.Video] = true
 					handledOrder = append(handledOrder, result.Video)
 				}
+				if discovered {
+					detail += "；新发现的未登记 NFO"
+				}
 				if overviewBackfill {
 					detail += "；已补同步飞牛影视缺失简介"
 				}
@@ -1883,6 +2016,9 @@ func RunOnce(settings BridgeSettings, log LogFn, opts RunOptions) *Summary {
 				if overviewBackfill {
 					summary.PlotBackfillSkipped++
 				}
+				if discovered {
+					detail += "；新发现的未登记 NFO"
+				}
 				logLines(log, "[跳过] "+name+" → "+detail, "")
 				if !opts.DryRun {
 					_ = state.MarkSkipped(entryKey, nfoPath, result.Video, currentSignature, mode, "")
@@ -1891,6 +2027,9 @@ func RunOnce(settings BridgeSettings, log LogFn, opts RunOptions) *Summary {
 				summary.Failed++
 				if overviewBackfill {
 					summary.PlotBackfillFailed++
+				}
+				if discovered {
+					detail += "；新发现的未登记 NFO"
 				}
 				logLines(log, "[失败] "+name+"："+detail, "ERROR")
 				if !opts.DryRun {
