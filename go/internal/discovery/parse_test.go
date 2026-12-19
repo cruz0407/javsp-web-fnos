@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -266,5 +267,82 @@ func TestParseMoreHotDOMRobustness(t *testing.T) {
 	if rows[1]["code"] != "XYZ-009" || rows[1]["rank"] != 14 || rows[1]["title"] != "Title Two" ||
 		rows[1]["cover"] != "https://cdn.surrit.com/b.jpg" {
 		t.Fatalf("row1 = %#v", rows[1])
+	}
+}
+
+// javlibraryShellFixture builds a sanitized ~5.6KB JavLibrary navigation/login
+// shell (the page that cleared page_problem but had no ranking list markers:
+// zero video/videos/videothumblist/id classes). It mirrors the 195 captured
+// 5666-byte shell using only synthetic markup and padding.
+func javlibraryShellFixture() string {
+	head := `<!DOCTYPE html><html><head><title>JavLibrary</title>` +
+		`<meta charset="utf-8"><link rel="stylesheet" href="/css/main.css">` +
+		`<script>var shellPad = "`
+	tail := `";</script></head><body>` +
+		`<div class="nav"><a href="/cn/">Home</a><a href="/cn/login">Login</a></div>` +
+		`<div class="notice">TT-013</div>` +
+		`<div class="content"><p>Loading board.</p></div>` +
+		`</body></html>`
+	pad := 5666 - len(head) - len(tail)
+	if pad < 0 {
+		pad = 0
+	}
+	return head + strings.Repeat("x", pad) + tail
+}
+
+// TestParseJavLibraryWanted locks the wanted-board parser on a 40-row
+// sanitized fixture and the empty-shell boundary: the same fields as Python
+// parse_javlibrary (rank/code/title/source/source_url/cover/released_at), and
+// a shell yields not_indexed instead of invented rows.
+func TestParseJavLibraryWanted(t *testing.T) {
+	codes := make([]string, 40)
+	for i := range codes {
+		codes[i] = fmt.Sprintf("TST-%03d", i+1)
+	}
+	page := javlibraryPage(codes)
+	rows := ParseJavLibrary(page, "javlibrary_wanted", 0)
+	if len(rows) != 40 {
+		t.Fatalf("javlibrary_wanted rows = %d, want 40", len(rows))
+	}
+	wantKeys := map[string]bool{
+		"rank": true, "code": true, "title": true, "source": true,
+		"source_url": true, "cover": true, "released_at": true,
+	}
+	for i, row := range rows {
+		if len(row) != len(wantKeys) {
+			t.Fatalf("row %d fields = %#v", i, row)
+		}
+		for key := range wantKeys {
+			if _, ok := row[key]; !ok {
+				t.Fatalf("row %d missing %q: %#v", i, key, row)
+			}
+		}
+	}
+	first := rows[0]
+	if first["rank"] != 1 || first["code"] != "TST-001" || first["source"] != "javlibrary_wanted" ||
+		first["source_url"] != "https://www.f101w.com/cn/TST-001.html" ||
+		first["cover"] != "https://pics.dmm.co.jp/TST-001.jpg" || first["released_at"] != "" {
+		t.Fatalf("first wanted row = %#v", first)
+	}
+	last := rows[39]
+	if last["rank"] != 40 || last["code"] != "TST-040" || last["source"] != "javlibrary_wanted" {
+		t.Fatalf("last wanted row = %#v", last)
+	}
+	// The top board shares the parser/template and must keep 40 rows too.
+	top := ParseJavLibrary(page, "javlibrary_top", 0)
+	if len(top) != 40 || top[0]["source"] != "javlibrary_top" {
+		t.Fatalf("javlibrary_top rows = %d source=%v", len(top), top[0]["source"])
+	}
+	// The challenge-cleared shell has no list markers -> not_indexed (never 0-row done).
+	shell := javlibraryShellFixture()
+	if len(shell) != 5666 {
+		t.Fatalf("shell fixture bytes = %d, want 5666", len(shell))
+	}
+	if rows := ParseJavLibrary(shell, "javlibrary_wanted", 0); len(rows) != 0 {
+		t.Fatalf("shell rows = %d, want 0", len(rows))
+	}
+	if _, err := ParseRankingPage("javlibrary_wanted", "monthly", shell, 1, false); err == nil ||
+		sourceErrorOf(err) == nil || sourceErrorOf(err).Code != "not_indexed" {
+		t.Fatalf("shell parse error = %v, want not_indexed", err)
 	}
 }

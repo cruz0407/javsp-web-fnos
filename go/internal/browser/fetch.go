@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"errors"
+	"log"
 	"math"
 	"net/url"
 	"os/exec"
@@ -26,6 +27,14 @@ const (
 	pollInterval = 250 * time.Millisecond
 	// acquireTick mirrors operation.acquire(timeout=.1)/desktop.acquire(.1).
 	acquireTick = 100 * time.Millisecond
+	// boardReadyFallbackSeconds bounds the stronger JavLibrary board readiness
+	// gate (195): a page_problem-clean navigation/login shell (~5.6KB) can be
+	// handed back before the board list appears, so the fetch loop keeps
+	// polling until the list structure exists (or the page is still loading).
+	// If the list never appears within this window, the latest page is returned
+	// as done and the verification layer's one-shot re-navigate retry is the
+	// backstop (timeout fallback instead of hanging the whole verification).
+	boardReadyFallbackSeconds = 15.0
 )
 
 // fetch ports BrowserManager.fetch: acquire the single operation slot and the
@@ -324,6 +333,11 @@ func (m *Manager) fetch(token, rawURL string, timeout float64, cookies map[strin
 
 	liveProbe := sessionLiveProbe(driver)
 	contentGate := contentGateEnabled(m.cfg)
+	// boardShellSince tracks when a JavLibrary board URL first returned a
+	// page_problem-clean, body-materialized document without the board list
+	// (195 shell). Reset whenever the page is clean+ready or the operator
+	// refreshes.
+	boardShellSince := 0.0
 	for {
 		if lastProblem == "challenge" && manualFallbackEligible && !manualFallbackUsed && !operatorPrompted {
 			m.mu.Lock()
@@ -375,6 +389,7 @@ func (m *Manager) fetch(token, rawURL string, timeout float64, cookies map[strin
 			}
 			watch.Reset(false)
 			watch.Deadline = &watchDeadline
+			boardShellSince = 0
 			if err := check(); err != nil {
 				return nil, err
 			}
@@ -426,28 +441,66 @@ func (m *Manager) fetch(token, rawURL string, timeout float64, cookies map[strin
 			if len(pageHTML) > pageLimitBytes {
 				return nil, stop("page_too_large", errPageTooLarge)
 			}
-			if contentGate && !pageContentReady(pageHTML) {
-				// Acceptance gate 2 (study §5.2): page_problem-clean is not
-				// enough. A head-only skeleton (f101w serves a ~372-byte
-				// <head>-only document before its JS builds the body) has
-				// zero parseable rows; rod's fast reads hit it before
-				// materialization. Keep re-reading until body content
-				// appears or the session deadline ends it — never return
-				// the skeleton as done (P3b-linux f101w Go 0/3 root cause).
-				m.mu.Lock()
-				phase := item.phase
-				m.mu.Unlock()
-				if phase == "waiting" || phase == "verifying" {
-					setPhase("verifying", "opening")
-				} else {
-					setPhase("opening", "opening")
-				}
-				if waitCancel(item, pollInterval) {
-					if err := check(); err != nil {
-						return nil, err
+			if contentGate {
+				// Acceptance gate 2 (study §5.2) + JavLibrary board list gate
+				// (195): a page_problem-clean document is only returned once body
+				// content has materialized. JavLibrary ranking board URLs
+				// additionally require the parser's list structure (container +
+				// video card + id cell) and a non-"loading" readyState, because
+				// after a Cloudflare challenge clears f101w can briefly expose a
+				// clean nav/login shell (~5.6KB, zero list markers) before the
+				// real board streams in. If the list never materializes the
+				// bounded boardReadyFallbackSeconds returns the latest page so
+				// the verification retry can re-navigate once. Other sites keep
+				// the exact pre-195 behavior.
+				ready := pageContentReady(pageHTML)
+				if ready && javLibraryBoardURL(finalURL) {
+					if !pageListReady(pageHTML) {
+						ready = false
+					} else {
+						probeCtx, probeCancel := context.WithTimeout(context.Background(), readTimeout)
+						state := readReadyState(probeCtx, driver)
+						probeCancel()
+						if err := check(); err != nil {
+							return nil, err
+						}
+						if state == "loading" {
+							ready = false
+						}
 					}
+					if !ready {
+						if boardShellSince == 0 {
+							boardShellSince = m.nowMono()
+						}
+						if m.nowMono()-boardShellSince >= boardReadyFallbackSeconds {
+							// Bounded fallback: hand the latest clean page to the
+							// importer/verification retry instead of waiting out the
+							// whole session budget.
+							log.Printf("[浏览器榜单列表等待超时] url=%s bytes=%d", finalURL, len(pageHTML))
+							ready = true
+						}
+					} else {
+						boardShellSince = 0
+					}
+				} else {
+					boardShellSince = 0
 				}
-				continue
+				if !ready {
+					m.mu.Lock()
+					phase := item.phase
+					m.mu.Unlock()
+					if phase == "waiting" || phase == "verifying" {
+						setPhase("verifying", "opening")
+					} else {
+						setPhase("opening", "opening")
+					}
+					if waitCancel(item, pollInterval) {
+						if err := check(); err != nil {
+							return nil, err
+						}
+					}
+					continue
+				}
 			}
 			setPhase("ready", "opening")
 			if err := check(); err != nil {
@@ -457,6 +510,7 @@ func (m *Manager) fetch(token, rawURL string, timeout float64, cookies map[strin
 			outcomeReason = "completed"
 			return map[string]any{"status": 200, "url": finalURL, "response": pageHTML}, nil
 		}
+		boardShellSince = 0
 		var state *PageState
 		if liveProbe {
 			state = probePageState(context.Background(), driver)

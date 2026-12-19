@@ -140,6 +140,29 @@ func hasVisiblePassword(ctx context.Context, s Session) (bool, error) {
 	return truthy(value), nil
 }
 
+// readyStateJS is the lightweight document.readyState probe used by the
+// clean-page settle gate (195). It is a function expression for rod Eval.
+const readyStateJS = `() => document.readyState`
+
+// readReadyState returns document.readyState ("loading"/"interactive"/
+// "complete") or "" when no live probe is available (fake drivers / eval
+// failure). A map result (fake drivers that answer every probe with the
+// PageState dict) is accepted via its "ready" field so the settle gate works
+// against the scripted test sessions too.
+func readReadyState(ctx context.Context, s Session) string {
+	value, err := s.Eval(ctx, readyStateJS)
+	if err != nil {
+		return ""
+	}
+	if str, ok := value.(string); ok {
+		return str
+	}
+	if m, ok := value.(map[string]any); ok {
+		return pyStr(m["ready"])
+	}
+	return ""
+}
+
 // pageSignature is the progress signature (ready, title, text, resources,
 // interactive); any change refreshes changedAt.
 type pageSignature struct {
