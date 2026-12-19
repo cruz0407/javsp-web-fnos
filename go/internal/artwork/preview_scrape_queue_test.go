@@ -187,4 +187,10 @@ func TestAcquirePreviewFilmReleasedOnFailure(t *testing.T) {
 	if line := f.service.QueueScrapePreview(previewScrapeItem(t, f, "task-2")); line != "影片预览图已加入后台生成队列" {
 		t.Fatalf("queue after failure line=%q", line)
 	}
+	// Wait for the second background generation's explicit terminal state and
+	// for its worker to finish before the fixture temp dir is cleaned up.
+	waitFor(t, 30*time.Second, func() bool {
+		return stringOf(f.service.loadPreviewState("task-2")["status"]) == "failed"
+	}, "second failed preview state")
+	waitPreviewBackgroundIdle(t, f.service, 30*time.Second)
 }

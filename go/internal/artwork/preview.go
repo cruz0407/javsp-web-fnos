@@ -999,6 +999,10 @@ func (s *Service) queuePreview(taskID string, item map[string]any, force bool, c
 	if item == nil {
 		return false
 	}
+	// The queued worker below reads item (including nested progress/file_organizer/
+	// input_files fields) after this call returns; keep an immutable snapshot so
+	// the caller can mutate or persist its own task map without racing us.
+	item = deepCopyMap(item)
 	releaseFilm, ok := s.acquirePreviewFilm(taskID, s.previewResolveVideo(item), 0)
 	if !ok {
 		return false

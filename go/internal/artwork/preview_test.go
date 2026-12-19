@@ -240,10 +240,13 @@ func TestPreviewGenerateQueueAndServe(t *testing.T) {
 	if recQueue.Code != http.StatusAccepted || decodeJSONBody(t, recQueue)["status"] != "queued" {
 		t.Fatalf("queue preview = %d %s", recQueue.Code, recQueue.Body.String())
 	}
-	waitFor(t, 3*time.Second, func() bool {
+	// Wait for the explicit terminal status, then for the background worker
+	// to finish (slot/film released) before reading status or cleaning up.
+	waitFor(t, 30*time.Second, func() bool {
 		item := q.service.getFilmDetail(ctx, q.taskID)
 		return q.service.previewPublicStatus(q.taskID, item).String("status") == "done"
 	}, "queued preview completion")
+	waitPreviewBackgroundIdle(t, q.service, 30*time.Second)
 	recStatus := q.request(t, "GET", "/api/tasks/task-1/preview/status", nil, "")
 	payload := decodeJSONBody(t, recStatus)
 	if recStatus.Code != http.StatusOK || payload["status"] != "done" || intOf(payload["frames_done"], 0) < 1 {

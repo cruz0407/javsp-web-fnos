@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"javsp-go/internal/httpsrv"
 	"javsp-go/internal/imaging"
@@ -387,9 +388,34 @@ func newTestFixture(t *testing.T, depsMut ...func(*Deps)) *testFixture {
 		mut(&deps)
 	}
 	s := New(deps)
+	// Wait for background preview workers before t.TempDir cleanup removes the
+	// fixture tree; otherwise a test that returns right after queueing a preview
+	// races TempDir RemoveAll with the worker creating preview-cache/state
+	// ("directory not empty"). Registered after t.TempDir(), so it runs first.
+	t.Cleanup(func() { waitPreviewBackgroundIdle(t, s, 30*time.Second) })
 	return &testFixture{
 		dir: root, dataDir: dataDir, repo: repo, service: s, taskID: taskID,
 		video: video, poster: poster, fanart: fanart, backdrop: backdrop, saveDir: saveDir,
+	}
+}
+
+// waitPreviewBackgroundIdle waits until every queued preview worker released
+// its per-task slot and film reservation (the goroutine's last defer).
+func waitPreviewBackgroundIdle(t *testing.T, s *Service, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		s.previewMu.Lock()
+		active := len(s.previewActive)
+		films := len(s.previewFilms)
+		s.previewMu.Unlock()
+		if active == 0 && films == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("preview background still running: active=%d films=%d", active, films)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
