@@ -22,7 +22,7 @@
 | D1 | **高** | 缺陷 | Go 启动从不调用 `Manager.RecoverInterruptedTasks`：中断的 running/queued 任务既不恢复也不能被 clear-batch/删除清理 | 已复现（失败测试） |
 | D2 | **高** | 缺陷 | Go 启动不恢复飞牛 `running` 批次，`status.resume_pending` 恒 false，无 5s 自动续跑 | 已复现（失败测试） |
 | D3 | 中 | 缺陷 | Go 无 `fnos_sync_history.json` 写入/读取：`GET /api/fnos-bridge/history` 恒 `{"runs":[]}`，重启后 `last_run` 丢失 | 已复现（失败测试） |
-| D4 | 中 | 缺陷（静态确认，运行时未复现） | 手动 `/api/fnos-bridge/run` 与调度/自动同步共用 `runFnosNow` 时无互斥：调度路径不检查 `fnosRunning` | 待补运行时回归测试 |
+| D4 | 中 | 缺陷 | 手动 `/api/fnos-bridge/run` 与调度/自动同步共用 `runFnosNow` 时无互斥：调度路径不检查 `fnosRunning` | 已复现（受控阻塞，§9.4） |
 | D5 | 中 | 既有降级（行为不一致） | G6/G7/G8/G9/G10/G11 六类 minimal 路由仍在（封面浏览器 WS、copy/fetch、封面搜索、系统路径选择、media-* 写回、AI 工具） | 代码 + 部分实测 |
 | D6 | 低 | 缺陷/测试卫生 | 预览队列先写 `failed` 终态、后释放影片级 single-flight；Windows 下 `TestAcquirePreviewFilmReleasedOnFailure` 4/5 清理失败 | 已复现（单测 4/5） |
 | D7 | 中低 | 契约缺口（静态确认，无真浏览器未验证） | 人工验证经真实桥时 `session.scope`（`go-<hash>`）≠ `discovery:<rand>`，`scopeSession` 匹配不到；依赖 30s reaper/令牌探测兜底 | 文档+代码，运行时未验证 |
@@ -32,7 +32,7 @@
 ## 1. 方法与"请求真正落到 Go 还是 Python"的落点
 
 1. Go 侧：从当前工作树 `go/` 构建二进制（`go build -o <tmp>/javsp-go.exe .`），以 `-data-dir` 指向 `go` 克隆副本启动。
-2. Python 侧：从 `origin/py-final` 解包目录启动 `uvicorn javsp_web.server:app`，`JAVSP_WEB_DATA_DIR` 指向 `py` 克隆副本。
+2. Python 侧：从 `origin/py-final` 解包目录以生产入口 `python -m javsp_web.server` 启动（等价 `app_supervisor` 的子进程命令），`JAVSP_WEB_DATA_DIR` 指向 `py` 克隆副本。Go 侧二进制参数与 `docker-entrypoint-go.sh` 一致；Windows 无法直接执行 POSIX 入口脚本（见 §9.1）。
 3. 两侧使用相同种子夹具（媒体树 + NFO + `trimmedia.db` + `fnos_sync_state.db` + `tasks.db`/`library_films` + `data/*.json`），分别请求并同时比对 HTTP 响应与 SQLite/JSON 最终副作用；两侧端口与客户端各自独立，因此每条请求落在哪一侧是确定的。
 4. 主要聚焦面的落点：
 
@@ -92,9 +92,9 @@
   - 调度/自动入口：`go/internal/tasks/cron.go:453-490` `Tick` → `RunNow(ctx,"scheduled"/"scrape-batch",...)`，以及 scrape 成功回调 `go/internal/wire/app.go:671-676` `QueueAutoSync`；这两条都直接进入 `runFnosNow`，与正在运行的手动同步可重叠。
   - Python 基线：`javsp_web/fnos_bridge/manager.py:291-305` 用 `self._lock` + `self._syncing` 统一拒绝并发 `run_now`，手动/定时/自动全部走同一门。
 - 影响：重叠执行会在同一 `fnos_sync_state.db` 上同时 `BeginBatch`/写 `pending`/`entries`，对同一 `trimmedia.db` 并发写（无全局文件锁）增加 `SQLITE_BUSY`/重复发现/状态互相覆盖风险；`fnosRunning` 标志也会被先结束的一方提前清掉。
-- 状态：**代码级确认；运行时未稳定复现**（需要 cron 到期/30s 自动合并与手动 run 重叠，本机未做时钟注入）。
+- 状态：**已复现**（受控阻塞 + 每分钟 cron 对齐，见 §9.4；隔离特征化用例 `test_d4_manual_scheduled_overlap_repro`）。
 - 修复建议：把运行互斥放进 `runFnosNow` 或 `fnos` 服务（`TryStart` 返回 false 时调度保持 due、不消费下次时间），与手动 handler 共用一个 `TryAcquire`；补 Go 并发测试（两个 goroutine 同时进入应只有一个执行，另一个返回未启动）。
-- 回归测试：待补（本次只在报告登记；D2/D3 测试文件已提供 fnos 夹具构造函数可复用）。
+- 回归测试：受控复现用例见 `test_d4_manual_scheduled_overlap_repro`（§9.4）；修 D4 后把它翻转为断言"无重叠/调度延后"，并补 Go 并发单测（两个 RunNow 只有一个执行）。
 
 ### D5【中】既往 minimal 路由复核对账（行为不一致仍在，不是"路由存在=一致"）
 
@@ -162,7 +162,7 @@ export JAVSP_211_HAR="C:/Users/CRUZ/Downloads/卡顿.har"   # 可选，仅脱敏
 python -m pytest -q tests/test_211_halfgo_stability.py
 ```
 
-当前基线结果：**6 passed, 2 failed**（两红为预期的 D1/D2+D3 复现；修复后应转绿）：
+当前基线结果（2026-12-19 复跑，设置 `JAVSP_211_HAR`）：**7 passed, 2 failed**（两红为预期的 D1/D2+D3 复现；修复后应转绿）：
 
 | 用例 | 结果 | 说明 |
 |---|---|---|
@@ -172,8 +172,10 @@ python -m pytest -q tests/test_211_halfgo_stability.py
 | `test_fn_incr_discover_matches_py_final` | PASS | 两侧 item 行、entries、summary 一致，第二轮幂等 |
 | `test_route_surfaces_and_browser_bridge_characterization` | PASS | G1 健康快照字节一致、真实桥 manual-browser 一致、preview status/404 一致、G12 410、G7 502 降级 |
 | `test_har_redacted_stats_when_requested` | PASS/SKIP | 设置 `JAVSP_211_HAR` 时校验脱敏统计不变量 |
-| `test_red_restart_recovers_interrupted_tasks_go` | **FAIL（预期红）** | D1：Go 不恢复 running/queued 任务 |
-| `test_red_fnos_bridge_recovers_interrupted_batch_and_keeps_history` | **FAIL（预期红）** | D2/D3：Go `resume_pending=false`、批次仍 running、history 为空 |
+| `test_red_restart_recovers_interrupted_tasks_go` | **FAIL（预期红）** | D1：真实强杀 gap 任务后 Go 不恢复 running/queued、标志不清、行无法删除（§9.2） |
+| `test_red_fnos_bridge_recovers_interrupted_batch_and_keeps_history` | **FAIL（预期红）** | D2/D3：真实强杀飞牛 run 后 Go 不恢复 interrupted/不续跑、history/last_run 为空（§9.3） |
+| `test_d4_manual_scheduled_overlap_repro` | PASS（缺陷特征化） | D4 受控 SQLite 排他锁 + 每分钟 cron：Go 手动/定时并发两个 running 批次，py-final 串行（§9.4）；修 D4 后需翻转断言 |
+| `test_cancel_and_delete_queued_task_matches_py_final` | PASS | queued/running cancel 200、重复 400、delete cancelled 200，DB 一致 |
 
 其他实测（同一夹具，只读探针）：
 - `POST /api/tasks` 指向不存在目录：两侧均 202 且生成 scan 任务；`POST /api/tasks/plan` 指向不存在目录：两侧均 202；`POST /api/scrape-status` 缺少有效路径：两侧均 400 同文案。失败入口行为一致。
@@ -229,7 +231,7 @@ PATH="$GOROOT/bin:$PATH" python scripts/shadow_compare.py \
 2. 扫描/刮削联网路径：实际 `python -m javsp` 子进程抓取、CookieCloud、FlareSolverr、外部渠道探活、订阅在线目录刷新——本审计以黑洞代理隔离，只验证失败模式与本地装配。
 3. 飞牛图片写入（WebP）与 libwebp 编码差异：差分测试关闭 `sync_artwork` 以避免 Windows 无 `libwebp-dev` 的编码差异；`go test ./internal/fnos` 单测在无 cgo 时按测试桩运行，生产 Linux libwebp 下的字节级图片一致性本机未复测。
 4. 8090/8092 真实部署、cgroup/内存、NAS 挂载权限、Docker 入口与桌面 supervisor 真实生命周期——未触碰；属 209/210/212 或授权的部署验证。
-5. D4 飞牛调度/自动同步与手动重叠的运行时复现——仅代码确认，未构造确定性重叠场景。
+5. D4 飞牛手动/定时重叠已用受控阻塞复现（§9.4）；自动同步（scrape 后 30s 合并）与手动重叠、以及修复后的并发验收仍未验证。
 6. 历史 196 全榜恢复的真实浏览器 e2e 与 207 在真实视频/ffmpeg 下的完整执行——仅单测/纯函数验证。
 7. 预存基线红灯 `test_smart_plan_returns_a_task_row_before_any_mount_check` 根因未定位（两侧基线均红）。
 
@@ -261,7 +263,7 @@ PATH="$GOROOT/bin:$PATH" python scripts/shadow_compare.py \
 
 1. **P0（任务恢复 D1）** — `go/internal/wire/app.go` 装配启动处调用 `Manager.RecoverInterruptedTasks`（或 `Manager` 显式 Start 内统一做），补装配级 Go 测试；责任：A2 tasks / wire。
 2. **P0（飞牛恢复 D2 + 历史 D3）** — `go/internal/wire/app.go` + `go/internal/fnos/state.go` + `routes.go`：启动恢复中断批次、`resume_pending` 真实计算、5s 续跑；实现 `fnos_sync_history.json` 读写并让 `history`/`last_run` 重启可见；责任：A3 fnos / wire。
-3. **P1（飞牛互斥 D4）** — `runFnosNow` 与手动 handler 共用 TryAcquire/互斥，调度未启动时不消费下次时间；补并发 Go 测试；责任：A2 tasks + A3 fnos + wire。
+3. **P1（飞牛互斥 D4，已受控复现）** — `runFnosNow` 与手动 handler 共用 TryAcquire/互斥，调度未启动时不消费下次时间；补并发 Go 测试并翻转 §9.4 断言；责任：A2 tasks + A3 fnos + wire。
 4. **P1（浏览器桥 scope D7）** — `sidecar/manual_browser.go` 的 fetch payload 透传 scope（或桥/验证注册表对齐），加真实桥契约测试；责任：A4 sidecar + discovery/verif。
 5. **P1（预览释放顺序 D6）** — `artwork/preview.go` 终态写入与 `releaseFilm` 顺序、`handlePreviewPost` 返回真实排队结果或保持语义可预期，修 `TestAcquirePreviewFilmReleasedOnFailure` 清理竞态；责任：A3 artwork。
 6. **P2（既有 minimal D5）** — 按业务优先级补 G6/G7/G8/G9/G10/G11 seam 或在前端/文档明确标记降级；修正 `wire/app.go:398` "Python parity" 误导注释；责任：A3 artwork / A4 aichat / wire / 协调者排期。
@@ -279,3 +281,126 @@ PATH="$GOROOT/bin:$PATH" python scripts/shadow_compare.py \
   - 影子对照：见 §4.4
   - 预览 flake：`cd go && "$GOROOT/bin/go.exe" test ./internal/artwork -run TestAcquirePreviewFilmReleasedOnFailure -count=5`
 - 未修改任何 Go/Python 产品代码、未推送主线、未改 `go-full`、未访问 NAS。
+
+## 9. 第二轮加深：真实入口中断/重启、D4 受控阻塞、红测断言与修复验收
+
+### 9.1 真实入口与隔离边界
+
+- **Go 入口**：从当前树构建的 Go 二进制，启动参数与 `docker-entrypoint-go.sh` 最终 `exec "$app_dir/javsp-go"` 相同（`--data-dir/--web-dir/--vendor-dir/--novnc-dir/--python/--deployment` 等价项；测试按场景带/不带 `-no-scheduler`，不带时为完整后台调度）。崩溃模拟用 `taskkill /F /T` 强杀整个进程树（等价 OOM/`kill -9`，无优雅退出）。
+- **Python 入口**：`python -m javsp_web.server`（`app_supervisor.py:185` 生产子进程命令；`server.py` 导入阶段执行 `recover_interrupted_tasks()`，lifespan 执行 `fnos_bridge_manager.start()`）。不再用测试专用的 `uvicorn` CLI。
+- **未直接执行的入口层**：本机为 Windows 无 `/app`、无 Docker、无 Xvfb/x11vnc/noVNC、无 Linux `id/update-ca-certificates`，无法原样运行 `docker-entrypoint-go.sh` / `docker-entrypoint.sh` 的 X 桌面与容器初始化段；入口脚本的桌面/进程契约由既有 `tests/test_go_desktop_entrypoint.py` 与实启 `scripts/go_browser_bridge.py` 覆盖，本报告将"容器入口脚本实跑"列为未验证（§9.7）。
+- **受控阻塞**：测试进程对 `trimmedia.db` 执行 `sqlite3 BEGIN EXCLUSIVE`（Go/Python busy_timeout 均为 15s，实际持有 4–9s 即释放或强杀，不会触发超时），用于把运行稳定卡在 `BeginBatch` 之后、trim 写入之前，保证崩溃/重叠窗口可重复。
+- 两侧夹具仍是独立数据副本 + 媒体树克隆 + 黑洞代理；所有断言比对 HTTP 响应、`tasks.db`/`task_logs`/`library_films`、`fnos_sync_state.db`（batches/entries）与 `trimmedia.db` 最终副作用。
+
+### 9.2 D1 真实中断/重启（任务：gap plan 被强杀）
+
+夹具：352 部完整影片（2 个种子 + 350 个完整 BULK 目录，含 NFO/封面/背景/预览；scanner.minimum_size 在夹具默认预设中降为 1B），`POST /api/tasks/plan` 启动只读缺口计划；另插入 4 条"应终止/不应重跑"保护行（`image_retry_running=true` 的 failed、`google_cover_search_running=true` 的 failed、cancelled、succeeded）。
+
+| 阶段 | py-final（Python 基线） | Go（半 Go 当前基线） |
+|---|---|---|
+| 强杀前 | `status=running`，`started_at` 已写、`finished_at=null` | 同左（轮询 DB 确认两侧都在运行后同时强杀） |
+| 强杀后（崩溃残留） | `status=running`，`finished_at=null` | 同左 |
+| 重启 #1 后任务 | 恢复并完成：`status=succeeded`、`recovery_count=1`、`recovered_at` 已写、`task_logs` 含"服务重启，正在重新排队并恢复刮削任务"；任务总数 7 → 无重复子任务（gap 创建 0 个子任务） | **仍 `status=running`、`recovery_count=None`、无 `recovered_at`**；`GET /api/tasks/{id}` 200 仍显示 running；`DELETE /api/tasks/{id}` 400「任务不存在或仍在运行，请先停止任务」；`clear-batch` 200 `deleted=0`、skipped 原因「任务执行中或排队中，不能清除」 |
+| 重启 #1 标志行 | `guard-img` 保持 failed、`image_retry_running` 清为 false、日志含"服务重启，图片下载已中止，可重新下载"；`guard-google` 保持 failed、`google_cover_search_running` 清为 false、`google_cover_search_status=failed`；cancelled/succeeded 不变 | 两个运行标志仍为 true（未清理） |
+| 重启 #2（幂等） | 已完成任务仍 `succeeded`、`recovery_count` 仍为 1、无新子任务；cancelled/succeeded 保护行不变 → **正常续跑只执行一次，终态行不重复执行** | 任务仍卡在 running（无重复执行，但也无恢复） |
+
+结论：`running/queued`（崩溃残留）属于"应续跑"；`cancelled/succeeded/failed` 属于"应终止、不得重跑"；`image_retry_running` / `google_cover_search_running` 属于"应终止并复位标志"。py-final 全部符合；Go 在 D1 修复前全部缺失，且僵尸行无法通过删除/批量清除清理，是本次最高优先级缺陷。
+
+### 9.3 D2/D3 真实中断/重启（飞牛增量：受控阻塞后强杀）
+
+夹具：1 部未登记 NFO 的影片 + 原始 Video 行 + 增量基线状态（同 203/208 形态）；两侧 `trimmedia.db` 由测试进程 `BEGIN EXCLUSIVE` 锁住；`POST /api/fnos-bridge/run {"mode":"incremental"}` 后两侧都执行了 `BeginBatch`（状态库出现 `batches.status=running`），随后强杀进程树并释放锁。
+
+| 阶段/字段 | py-final | Go（当前基线） |
+|---|---|---|
+| 强杀后状态库 | 1 条 batch `manual/incremental/running` | 同左 |
+| 重启后立即 | `resume_pending=true`；旧 batch 被标记 `interrupted`（1 条） | `resume_pending=false`；旧 batch 仍 `running`（`resumed=0`） |
+| 5s 自动续跑 | 以 `mode=resume, resumed=1` 新建批次并完成；`status.last_run.mode="resume"`、`resumed=true`；`GET /api/fnos-bridge/history` 返回 ≥1 条 | 等待 7s 后**仍无**续跑批次；`last_run=null`；history `runs=[]` |
+| 最终业务副作用 | `trimmedia.db` 条目纠正为 `type=Movie/status=Released/fetch_status=1`；`entries` 恰 1 条 `succeeded`；batches 共 2 条（旧 interrupted + 新 resumed completed），无重复执行 | 条目仍 `type=Video`、`entries=[]`；batches 仅旧 running |
+| 正常续跑/应终止判定 | 旧批次保留 `interrupted` 审计、新批次 `resumed=1` 是正常续跑；终态 entries 不会重复处理（第二轮增量 `unchanged` 幂等见 §3/§4.1） | 旧批次永久 running；若再次手动 run 会新增 batch，旧行残留并污染 `last_batch` |
+
+两项红测的 D2/D3 断言汇总（Go 侧 7 项不满足；py-final 侧全部通过）：`resume_pending` 为 true、旧批次为 `interrupted`、存在 `resumed=1` 续跑批次、条目被纠正为 Movie、entries 为 succeeded、history ≥1、`last_run.mode=resume`。
+
+### 9.4 D4 受控阻塞验证（手动 run 与定时 cron 重叠）
+
+- 夹具：`fnos_bridge.json` `enabled=true`、`cron="* * * * *"`、增量基线已建立；两侧 `trimmedia.db` 在手动 run 前被测试进程 `BEGIN EXCLUSIVE` 锁住。
+- 时间对齐：服务器启动后等到"下一分钟边界前 4 秒"发起两侧手动 `POST /api/fnos-bridge/run`（均 200 `started=true`）；锁保持到观察到重叠（最晚边界后 7s），全程 <10s < busy_timeout 15s。
+- 观测（以同一轮为例）：
+  - **Go**：手动 run 约 5.56s 后（分钟边界后的首次调度 tick）`GET /api/fnos-bridge/status` 显示 `syncing=true, current_mode="scheduled"`；状态库同时存在两条 `running` 批次：`("manual","running")` 与 `("scheduled","running")`；`/api/fnos-bridge/logs` 出现两条"开始…同步"（手动 + 定时）。释放锁后：manual 批次运行 5.25s；scheduled 批次 `started_at` 比 manual `finished_at` 早 **0.23s**（并发重叠），两条批次均 `completed`、各扫描同一批 2 个候选（`total=2, skipped=2` 重复扫描），Go history 仍 0（同时印证 D3）。
+  - **py-final**：同一时刻 `current_mode="manual"`、仅 1 条 `("manual","running")`，日志只有 1 条"开始…同步"；调度 tick 调 `run_now(mode="scheduled")` 因 `_syncing` 为 true 返回未启动，不推进 `_next_run`；释放锁后手动完成（约 5.7s），定时批次在其后才开始（日志/批次时间顺序串行），history 累计 2 条。
+- 结论：D4 从"静态疑点"升级为"受控复现缺陷"：Go 的手动与定时路径可以同时在两个 goroutine 中执行 `fnos.RunOnce`，存在并发写 `fnos_sync_state.db`/`trimmedia.db`、重复扫描与状态覆盖风险；py-final 通过统一 `_syncing` 门实现串行与延后（正常续跑/顺延，不丢 due）。
+- 测试：`test_d4_manual_scheduled_overlap_repro` 当前以"缺陷特征化"方式通过（断言 Go 重叠、Python 串行）；修复 D4 后需将其断言翻转为 Go 也保持单批次运行、调度延后不丢 due。
+
+### 9.5 两项红测断言与输出
+
+复现命令：
+
+```sh
+python -m pytest -q tests/test_211_halfgo_stability.py -k red_ --tb=short
+# 2026-12-19 本机输出：2 failed, 7 deselected in 54.09s
+```
+
+**红测 1** `test_red_restart_recovers_interrupted_tasks_go`（真实强杀 gap 任务 + 两次重启）：
+
+- py-final 断言全部通过（succeeded / recovery_count=1 / recovered_at / task_logs 服务重启 / 任务数 7 无重复子任务 / 标志清除 / 终态不重跑 / 第二次重启 recovery_count 仍 1）。
+- Go 断言失败清单（实际输出，已去除控制台 GBK 乱码与超长 API body）：
+  1. `gap task not recovered: status=running recovery_count=None`（API `GET /api/tasks/{id}` 仍返回 `status: "running"`、`finished_at: null`）
+  2. `missing recovery_count=1: None`
+  3. `missing recovered_at`
+  4. `image_retry_running flag not cleared on restart`
+  5. `google_cover_search_running flag not cleared on restart`
+  6. `stuck running row cannot be deleted/cleared: delete=400:{"detail":"任务不存在或仍在运行，请先停止任务"} clear=200:{"deleted":0,"deleted_ids":[],"skipped":[{"id":"...","reason":"任务执行中或排队中，不能清除"}]}`
+
+**红测 2** `test_red_fnos_bridge_recovers_interrupted_batch_and_keeps_history`（真实强杀飞牛增量 + 重启 + 等 5s 续跑）：
+
+- py-final 断言全部通过（resume_pending=true、旧批次 interrupted、resume 批次 `mode=resume/resumed=1/completed`、item=Movie/Released、entries=succeeded、history≥1、last_run.mode=resume、batches=2）。
+- Go 断言失败清单（实际输出）：
+  1. `status.resume_pending is false after an interrupted batch`
+  2. `interrupted batch not recovered/resumed: [["manual", "running", 0]]`
+  3. `no resumed batch after restart`
+  4. `item row not corrected after resume: type=Video`
+  5. `entries not succeeded: []`
+  6. `history is empty after crash/restart/resume`
+  7. `status.last_run missing resume record: None`
+
+全量隔离套件结果（含 D4 结构特征化与 HAR 断言）：`2 failed, 7 passed in 98.39s`（两红即上述两项；D4 用例通过；`test_har_redacted_stats_when_requested` 通过）。控制台中文为 GBK 乱码仅显示问题，断言文本来自 UTF-8 测试源码。
+
+### 9.6 G6–G11 中文影响（用户可见）
+
+| 码 | 路由/功能 | 中文影响（相对 py-final） | 现有替代/现状 | 建议优先级 |
+|---|---|---|---|---|
+| G6 | `WS /api/tasks/{id}/cover/browser` | 任务详情的「浏览器搜封面」不可用：Go 直接 503「封面搜索浏览器代理未配置」，前端无法打开内置浏览器取封面；Python 可拉起真实浏览器会话 | 只能本地候选/上传封面；属功能缺失 | P2（若要恢复浏览器搜封面，需把 CoverBrowser 接到现有桌面/桥会话） |
+| G7 | `POST /api/tasks/{id}/copy/fetch`（及译文/译文抓取 seam） | 「抓取文案/补简介」不可用：Go 立即 502「未配置文案抓取服务（DMM/FANZA 需要爬虫侧）」；Python 会真实请求来源（离线时才 502 网络错误）。用户会看到"未配置"而不是真实抓取结果，文案翻译/补齐链路降级 | 只能使用本地已有简介；copy 保存分支可用 | P2（接 movie_copy 桥或明确 UI 禁用） |
+| G8 | `POST /api/tasks/{id}/cover/search`、`/cover/google-search` | 「在线找封面」表面 202 已排队，后台搜索恒 failed、候选列表永远为空；用户等待后无结果，属静默失败体验 | 仅手动上传封面 | P2（接爬虫搜索 runner；未接前返回明确失败而不是伪排队） |
+| G9 | `POST /api/path/select`、`/select-multi` | 桌面端「浏览…选择目录」弹不出系统文件夹选择窗：Go 返回 500「当前 Go 服务未提供系统文件选择窗口」；Python 桌面可弹原生选择器（容器内双方 400） | 可用页面内路径浏览器 `/api/path/browse` | P2（桌面壳接 NativePicker；或统一引导到网页路径浏览器） |
+| G10 | `PATCH /api/tasks/{id}/metadata`、`PUT /api/tasks/{id}/copy` 的 `media-*` 分支 | Emby/Jellyfin 媒体库影片可查看/可播放，但保存元数据/文案回媒体服务器时返回 400「未配置媒体服务器」；管理员会误以为"没配置媒体服务器"而非"写回未移植" | 本地影片可编辑保存 | P2（接 mediaservers 写回，或对 media-* 明确提示仅本地可编辑） |
+| G11 | `POST /api/ai/chat` 工具动作 | 开启 AI 后对话只能只读建议，无法真正创建任务、修改元数据、测试爬虫、查询番号/写配置；工具调用静默降级或不可执行，用户以为 AI 已执行 | 手工在界面完成操作 | P2（接 aichat Tools hooks；未接前在回复中明确告知不能执行） |
+
+说明：上述 6 项在 py-final 均有真实实现（G12 Sakura 除外，G12 是有意下线）；严重度按"用户可见功能缺失/误导"定为中，建议在修复 P0/P1 后按业务需求排序补齐，并在未补齐前修正 `wire/app.go:398` 的"Python parity"误导注释与前端降级提示。
+
+### 9.7 覆盖分母与未测范围
+
+| 维度 | 分母 | 本次覆盖/结果 | 未覆盖或边界 |
+|---|---|---|---|
+| 冻结路由表 | **231** 条（GET 91 / POST 89 / PUT 27 / DELETE 18 / PATCH 4 / WEBSOCKET 2，`go/internal/httpsrv/routes_table.go`） | 隔离套件本轮 live 约 20 个方法+路径模板（见 §4.1/§9.2-9.4）；G1–G12 逐条代码复核；既有 189 审计为 231/231 全量回放基线；shadow_compare 47 项 pass | 2 条 WS 未做真实握手；约 200+ 非重点路由本轮未重新 live（依赖既有 189 审计与 shadow 对照） |
+| Go 单测 | **974** 个 `func Test*`，22 个 `go/internal` 包（414 个 .go） | `go test ./... -count=1`：21 包 ok + 4 无测试包 + `artwork` 1 包仅 D6 清理失败（测试体 PASS），聚焦包全绿 | 生产 Linux cgo/libwebp 编码差异；Windows-only 测试行为 |
+| Python 选定套件 | 8 个测试文件 / 215 用例 + 42 subtests | `1 failed, 214 passed, 7 skipped`（唯一红为 py-final/main 两侧既有 `test_task_scans` 用例） | 其余 Python 测试文件；真实浏览器 e2e |
+| 新隔离套件 | **9** 用例（`tests/test_211_halfgo_stability.py`） | 全量：**7 passed, 2 failed（预期红）**；含 D4 受控复现、HAR 脱敏断言 | 修复后红转绿、D4 断言翻转、D1/D2/D3 修复后复测 |
+| 聚焦域 | 7 域（minimal 路由 / scan / tasks / fnos sync / preview / browser session / empty mount） | 7/7 均有实测或代码+单测；历史 5 项正反对照全部有证据（§3） | 真实 Chromium/桌面与联网爬虫侧 |
+| 历史对照 | 5 项（补简介失败仍出预览、未登记 NFO 入账、clear-batch skipped、空挂载不删库、验证后全榜恢复） | 5/5 有 Go 单测或双侧 live 证据（§3） | 196 真浏览器 e2e；207 真实视频 ffmpeg 全流程 |
+| HAR 脱敏统计 | 426 条请求 | 状态/资源类型/体积/时间分位/重复组/端点模板全部统计（§6） | 未取得 HAR 原始时间线逐请求日志，不输出原文/URL/标题 |
+
+未测范围（保持未验收）：真实浏览器与桌面（WebSocket 桌面、cover/browser WS、人工验证完整浏览器流程、196 真浏览器截图）；联网扫描/刮削/订阅/CookieCloud/FlareSolverr/渠道探活；真实 Docker 镜像与 `docker-entrypoint*.sh` 桌面/Xvfb/supervisor 生命周期；8090/8092 线上部署、NAS 挂载/权限、cgroup 内存；WebP/libwebp 图片写入字节一致性；前端浏览器 e2e（无 node_modules/Chromium，仅纯 TS 单测 31+21 通过）；Linux 专用 st_dev/st_ino revision 严格相等（Windows shadow skip 2 条）。
+
+### 9.8 分优先级最小修复方案与验收用例
+
+| 优先级 | 缺陷 | 最小改动（责任模块） | 验收用例（修复后必须全绿） |
+|---|---|---|---|
+| **P0-1** | D1 任务恢复 | `go/internal/wire/app.go` 在 `tasks.NewManager` 装配后、启动 scheduler/接收请求前调用 `app.Manager.RecoverInterruptedTasks(ctx)`（仅 Manager != nil）；恢复顺序放在 worker 启动前；不改队列算法（`tasks/queue.go` 已有实现）（A2 tasks + wire） | A1 强杀运行中 gap/scan 任务→重启：running/queued 变 queued/恢复并最终终态，`recovery_count=1`、`recovered_at`、`task_logs` 含服务重启；A2 `image_retry_running`/`google_cover_search_running` 复位并写冻结中文日志；A3 cancelled/succeeded/failed 不重跑；A4 连续第二次重启 `recovery_count` 不增、无重复子任务/副作用；A5 `test_red_restart...` 转绿且不再出现 DELETE 400/clear-batch skipped |
+| **P0-2** | D2 + D3 飞牛恢复/历史 | `go/internal/wire/app.go` 启动调用 `fnos.NewState(...).RecoverInterrupted()`，对返回批次设置 5s 后 `mode=resume` 调度（`RunOptions.Resumed=true`）；`routes.go:1225` 由 `resume_due` 计算 `resume_pending`；按 `javsp_web/fnos_bridge/history.py` 实现 `data/fnos_sync_history.json` 追加/读取（上限 20 条、results 上限 200），`fnosHistoryHandler` 返回真实记录，status 启动时从历史回填 `last_run`（A3 fnos + wire） | B1 受控锁强杀飞牛 run→重启：`resume_pending=true`、旧批次 `interrupted`、5s 后出现 `mode=resume/resumed=1` 批次并完成、`last_run.mode=resume`、history ≥1；B2 条目只纠正一次、entries 仅 1 条 succeeded、batches 恰 2 条（无重复执行）；B3 再次重启不重复续跑；B4 history 文件持久化包含 dry-run/正常 run 且上限 20；B5 `test_red_fnos...` 与 dry-run history 断言转绿 |
+| **P1-1** | D4 飞牛运行互斥 | 在 `fnos.BridgeManager`/wire 增加统一 `TryStart`（`a.fnosMu` 下检查 `fnosRunning`），`runFnosNow` 与 `fnosRunHandler` 共用；调度 tick 收到未启动时不推进 `next_run`/`autoDue`（保持 due 顺延，不丢同步）；不要仅靠文件锁（A2 tasks + A3 fnos + wire） | C1 §9.4 受控锁 + 每分钟 cron：Go 同时只 1 条 running 批次，定时批次在手动完成后才开始，无重叠 `started_at/finished_at`；C2 定时 due 不丢失（手动结束后自动执行一次，且只一次）；C3 手动/手动仍第二个 409；C4 翻转后的 D4 用例与新增 Go 并发单测通过 |
+| **P1-2** | D7 浏览器桥 scope | `go/internal/sidecar/manual_browser.go` 的 `Start` payload 透传 scope（`sidecar.ScopeManager`/`VerificationRegistry` 传入）；桥 `go_browser_bridge.py:ensure_scope` 使用该 scope（或验证注册表记录桥 scope）；保持 token/预算语义不变（A4 sidecar + discovery/verif） | D1 真实桥 + fake/真实浏览器验证：`scopeSession` 能匹配会话，`viewable/needs_interaction/phase` 可见；D2 `closeScope(rec.Scope)` 立即关闭对应桥会话（不等 30s reaper/300s 超时）；D3 现有 manual-browser 合同测试与桥 self-test 全绿 |
+| **P1-3** | D6 预览终态/释放顺序 | `artwork/preview.go`：先释放影片级 single-flight 再写 `failed` 终态（或终态写入后显式释放再返回，保证状态可见即可重试）；`routes.go:959` 可保留 202 但建议按真实排队结果返回/记录；测试改为等待影片锁释放条件（A3 artwork） | E1 失败后立即重新 `POST /preview` 必启动新生成，不出现"202 但未生成"；E2 `go test ./internal/artwork -run TestAcquirePreviewFilmReleasedOnFailure -count=20` 在 Windows/macOS/Linux 全绿且无 TempDir 清理失败；E3 成功/失败/取消状态与 py-final 合同字段一致 |
+| **P2** | G6–G11 既有降级 | 按业务排序逐项接 seam 或明确禁用：G6 CoverBrowser 接桌面/桥；G7 Copy/Translate 接 Python movie_copy 桥（模式同 manual-browser 桥）；G8 封面搜索接 crawler runner，未接前 202 改明确失败；G9 NativePicker 接桌面壳或统一引导网页浏览器；G10 mediaservers 写回接口（未配置仅在确实未配置时 400）；G11 aichat Tools hooks 接真实动作；同时修正 `wire/app.go:398` "Python parity" 注释（A3 artwork / A4 aichat / wire / 协调者） | F1 G6 授权会话 WS 101/403 与 py-final 一致或明确 503 降级提示；F2 G7 离线 502 文案与 py-final 同源、在线 fixture provider 成功；F3 G8 缺封面任务 202→候选非空/真实失败态；F4 G9 容器 400 与桌面选择器行为对齐；F5 G10 Emby fixture 写回 200、未配置才 400；F6 G11 AI 工具在隔离夹具中真实创建任务/改元数据并留审计日志；F7 每项在 `wire/app.go` 注释与前端提示同步标注 |
+| **P2/整合** | 文档/既有红灯 | 合入 py-final P18 到 main 的 `docker-entrypoint.sh`（仅在 main 需要构建 Python 镜像时）；定位 `test_smart_plan_returns_a_task_row_before_any_mount_check` 在两侧都红的原因；给 `shadow_compare.py` 夹具固定 collection 时间基 | G1 main Python 入口脚本具备 supervisor respawn/就绪门（若启用）；G2 `test_task_scans.py` 该用例在 Windows/Linux 稳定；G3 shadow_compare 无时间戳假阳性（gating_fail=0） |
+
+> 以上修复方案均未在本审计执行；当前分支仅包含报告与隔离测试。修复后请按 §9.5 两项红测与 §9.4 D4 断言回归，并重新运行 §4.2–4.4 基线套件。
