@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS images (
 );
 CREATE INDEX IF NOT EXISTS image_search_film ON images(film_id);
 CREATE TABLE IF NOT EXISTS video_bindings (film_id TEXT, digest TEXT, PRIMARY KEY(film_id,digest));
-`
+` + videoFingerprintCacheSchema
 
 // CatalogRepository is the A2 store surface the index reads (the concrete
 // *tasks.TaskStore satisfies it).
@@ -528,8 +528,9 @@ func (i *ImageIndex) scanStaged(ctx context.Context, db *sql.DB, rebuild bool, d
 	if err := rows.Err(); err != nil {
 		return 0, 0, err
 	}
+	cache := &videoFingerprintCacheState{rebuild: rebuild}
 	if err := i.forEachFilm(ctx, func(film *imageIndexFilm) error {
-		return i.scanFilm(ctx, db, film, rebuild, dirty, bound)
+		return i.scanFilm(ctx, db, film, rebuild, dirty, bound, cache)
 	}); err != nil {
 		return 0, 0, err
 	}
@@ -554,6 +555,7 @@ func (i *ImageIndex) scanStaged(ctx context.Context, db *sql.DB, rebuild bool, d
 	if err := tx.QueryRowContext(ctx, "SELECT count(*), count(DISTINCT film_id) FROM images").Scan(&count, &filmCount); err != nil {
 		return 0, 0, err
 	}
+	flushVideoFingerprintCache(ctx, tx, cache)
 	if err := tx.Commit(); err != nil {
 		return 0, 0, err
 	}
@@ -563,7 +565,7 @@ func (i *ImageIndex) scanStaged(ctx context.Context, db *sql.DB, rebuild bool, d
 // scanFilm indexes one film. It mirrors one iteration of Python's
 // Python for-film-in-films loop (image_search._scan); the caller streams films
 // from forEachFilm so a paused scan does not materialise the whole catalog.
-func (i *ImageIndex) scanFilm(ctx context.Context, db *sql.DB, film *imageIndexFilm, rebuild bool, dirty map[string]bool, bound map[string]map[string]bool) error {
+func (i *ImageIndex) scanFilm(ctx context.Context, db *sql.DB, film *imageIndexFilm, rebuild bool, dirty map[string]bool, bound map[string]map[string]bool, cache *videoFingerprintCacheState) error {
 	if i.scanLatency > 0 {
 		// Simulated media I/O latency (CI gate): wall-clock blocking time, not
 		// CPU work, so the checkpoint below still measures CPU only.
@@ -593,10 +595,7 @@ func (i *ImageIndex) scanFilm(ctx context.Context, db *sql.DB, film *imageIndexF
 	}
 	seen := map[string]bool{}
 	for _, video := range film.Videos {
-		if _, err := fileStamp(video); err != nil {
-			continue
-		}
-		fingerprint, err := tasks.Fingerprint(video)
+		fingerprint, err := i.videoFingerprint(ctx, db, video, cache)
 		if err != nil {
 			continue
 		}
