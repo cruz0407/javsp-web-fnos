@@ -19,6 +19,7 @@ import (
 	"javsp-go/internal/contracts"
 	"javsp-go/internal/crawlerconfig"
 	"javsp-go/internal/discovery"
+	"javsp-go/internal/dlmgr"
 	"javsp-go/internal/downloaders"
 	"javsp-go/internal/fnos"
 	"javsp-go/internal/fnosdb"
@@ -89,6 +90,7 @@ type App struct {
 	// javranking provider boards.
 	Downloaders  *downloaders.Service
 	MediaServers *mediaservers.Service
+	DownloadMgr  *dlmgr.Service
 	AIChat       *aichat.Service
 	Profile      *profile.Service
 	FnosDB       *fnosdb.Service
@@ -297,6 +299,33 @@ func New(opts Options) (*App, error) {
 		IsDocker: &dockerFlag,
 	})
 
+	// Magnet download scheduler (JavSP entry, Guangyapan download-only
+	// service). Disabled by default; routes apply the admin session check
+	// themselves because they are not part of the frozen route table.
+	app.DownloadMgr = dlmgr.New(dlmgr.Deps{
+		DataDir: opts.DataDir,
+		Data:    app.Data,
+		RequireAdmin: func(r *http.Request) *httpsrv.HTTPError {
+			if app.Server == nil {
+				return httpsrv.ErrHTTP(http.StatusForbidden, "服务尚未就绪")
+			}
+			_, authErr := app.Server.RequireAdmin(r)
+			return authErr
+		},
+		LookupScan: func(ctx context.Context, externalRef string, files []string) (taskscan.ExternalScanResult, error) {
+			if app.TaskScan == nil {
+				return taskscan.ExternalScanResult{}, errors.New("扫描服务未初始化")
+			}
+			return app.TaskScan.LookupExternalScan(ctx, externalRef, files)
+		},
+		SubmitScan: func(ctx context.Context, externalRef string, files []string, presetID string) (taskscan.ExternalScanResult, error) {
+			if app.TaskScan == nil {
+				return taskscan.ExternalScanResult{}, errors.New("扫描服务未初始化")
+			}
+			return app.TaskScan.SubmitExternalScan(ctx, externalRef, files, presetID)
+		},
+	})
+
 	// B4b AI chat + profile.
 	app.AIChat = aichat.New(aichat.Deps{
 		DataDir:     opts.DataDir,
@@ -494,6 +523,7 @@ func New(opts Options) (*App, error) {
 	// /api/discovery/plugins 410.
 	app.Downloaders.RegisterRoutes(outer)
 	app.MediaServers.RegisterRoutes(outer)
+	app.DownloadMgr.RegisterRoutes(outer)
 	app.AIChat.RegisterRoutes(outer)
 	app.Profile.RegisterRoutes(outer)
 	app.FnosDB.RegisterRoutes(outer)
@@ -955,6 +985,9 @@ func (a *App) startBackground(ctx context.Context) {
 		a.fnosResumeNotice = ""
 	}
 	a.Scheduler.Start(ctx)
+	if a.DownloadMgr != nil {
+		a.DownloadMgr.Start(ctx)
+	}
 }
 
 // guard applies the frozen route auth level before a wired handler runs. The

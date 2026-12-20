@@ -6,6 +6,7 @@ import { useApi } from '../query';
 import { Button, Failure, Header, State } from '../ui';
 import { Confirm, dateTime, QueryContent, segment } from '../features/settings/controls';
 import { DownloadSettings } from '../features/downloads/Settings';
+import { MagnetManager } from '../features/downloads/MagnetManager';
 import { bytes, downloadState, eta, tagList } from '../features/downloads/model';
 import type { Download, DownloadList, DownloadSnapshot } from '../features/downloads/model';
 import '../features/settings/migration.css';
@@ -81,23 +82,26 @@ export default function Downloads({ canManage }: { canManage: boolean }) {
   const [params] = useSearchParams();
   const section = params.get('section');
   const settingsTab = params.get('tab') === 'settings';
+  const magnetTab = params.get('tab') === 'magnet';
   const settings = canManage && settingsTab;
   const forbidden = !canManage && settingsTab;
-  const downloads = useApi<DownloadList>(settings || forbidden ? null : '/api/downloads', data => data ? 5000 : false);
+  const downloads = useApi<DownloadList>(settings || forbidden || magnetTab ? null : '/api/downloads', data => data ? 5000 : false);
   const [selected, select] = useState('');
   useEffect(() => {
     if (settings && section === 'policy') document.getElementById('download-policy')?.scrollIntoView({ block: 'start' });
   }, [settings, section]);
   return <div className="migration-page">
-    <Header title="下载管理" description={forbidden ? '下载联动设置仅管理员可用。' : settings ? '管理下载器连接、路径映射与接管策略。' : '查看接管范围内的下载任务与做种进度。'}><div className="actions">
-      {settings ? <Link className="button" to="/downloads">返回下载任务</Link>
+    <Header title="下载管理" description={forbidden ? '下载联动设置仅管理员可用。' : settings ? '管理下载器连接、路径映射与接管策略。' : magnetTab ? '粘贴磁链由 JavSP 提交光鸭下载，本地校验通过后精确刮削。' : '查看接管范围内的下载任务与做种进度。'}><div className="actions">
+      {settings || magnetTab ? <Link className="button" to="/downloads">返回下载任务</Link>
         : <Button disabled={downloads.isFetching} onClick={() => void downloads.refetch()}>刷新下载</Button>}
     </div></Header>
     {canManage && <nav className="migration-tabs" aria-label="下载管理分类">
-      <Link className="button" to="/downloads" aria-current={!settings ? 'page' : undefined}>下载任务</Link>
+      <Link className="button" to="/downloads" aria-current={!settings && !magnetTab ? 'page' : undefined}>下载任务</Link>
+      <Link className="button" to="/downloads?tab=magnet" aria-current={magnetTab ? 'page' : undefined}>磁链下载</Link>
       <Link className="button" to="/downloads?tab=settings" aria-current={settings ? 'page' : undefined}>下载联动设置</Link>
     </nav>}
-    {settings ? <DownloadSettings />
+    {magnetTab ? <MagnetManager canManage={canManage} />
+      : settings ? <DownloadSettings />
       : forbidden ? <State title="权限不足" detail="只有管理员可以访问下载联动设置。" />
       : <QueryContent query={downloads} title="下载列表">{data => {
         const active = data.downloaders.find(item => item.id === selected) ?? data.downloaders[0];

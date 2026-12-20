@@ -242,6 +242,8 @@ func (s *TaskStore) initSchema(ctx context.Context) error {
 			return rollback(err)
 		}
 		indexes := []string{
+			`CREATE UNIQUE INDEX IF NOT EXISTS tasks_external_ref ON tasks(json_extract(payload,'$.external_ref'))
+				WHERE json_extract(payload,'$.external_ref') IS NOT NULL AND json_extract(payload,'$.external_ref') != ''`,
 			`CREATE INDEX IF NOT EXISTS tasks_selection ON tasks(
 				created_at DESC, id, status,
 				json_extract(summary,'$.task_type'),
@@ -979,6 +981,40 @@ func (s *TaskStore) Record(ctx context.Context, id string, logs bool) (Task, err
 		return nil, nil
 	}
 	return items[0], nil
+}
+
+// FindByExternalRef returns every persisted task whose payload carries the
+// given stable external_ref, across all statuses (queued/running/completed/
+// failed/cancelled). It backs at-most-once reconciliation for external
+// schedulers without depending on the active-only task paths.
+func (s *TaskStore) FindByExternalRef(ctx context.Context, ref string) ([]Task, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" || s == nil {
+		return []Task{}, nil
+	}
+	var ids []string
+	if err := s.withRead(ctx, func(conn *sql.Conn) error {
+		rows, err := conn.QueryContext(ctx,
+			`SELECT id FROM tasks WHERE json_extract(payload,'$.external_ref') = ? ORDER BY created_at, id`, ref)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			ids = append(ids, id)
+		}
+		return rows.Err()
+	}); err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return []Task{}, nil
+	}
+	return s.Load(ctx, ids, false)
 }
 
 func (s *TaskStore) Delete(ctx context.Context, id string) (bool, error) {
