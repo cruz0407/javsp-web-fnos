@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"image/jpeg"
 	"io"
 	"net/http"
@@ -29,6 +30,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 	_ "modernc.org/sqlite"
 
+	"javsp-go/internal/artwork"
 	"javsp-go/internal/httpsrv"
 	"javsp-go/internal/imaging"
 	"javsp-go/internal/readtrace"
@@ -640,7 +642,18 @@ func (i *ImageIndex) scanFilm(ctx context.Context, db *sql.DB, film *imageIndexF
 					i.incSkipped()
 					continue
 				}
-				features, err := imaging.ExtractFeatures(content, "")
+				var features *imaging.Features
+				if artwork.StillDecisionsEnabled() {
+					var raw image.Image
+					features, raw, err = imaging.ExtractFeaturesWithRaw(content, "")
+					if err == nil && raw != nil {
+						// P1: reuse the decode that the index already paid for to
+						// persist the detail-page placeholder/signature decision.
+						artwork.SeedStillDecisionFromImage(path, raw, content)
+					}
+				} else {
+					features, err = imaging.ExtractFeatures(content, "")
+				}
 				if err != nil {
 					i.incSkipped()
 					continue

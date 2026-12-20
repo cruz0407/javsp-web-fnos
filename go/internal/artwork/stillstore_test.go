@@ -2,12 +2,17 @@ package artwork
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+
+	"javsp-go/internal/imaging"
 )
 
 func writeTestJPEG(t *testing.T, path string, shade uint8) {
@@ -188,5 +193,87 @@ func TestStillDecisionStoreCorruptThumbIsMiss(t *testing.T) {
 	}
 	if got := stillDecodeCount.Load() - before; got != 1 {
 		t.Fatalf("corrupt thumb should miss and decode once, got %d", got)
+	}
+}
+
+func TestSeedStillDecisionFromImageMatchesCompute(t *testing.T) {
+	defer func() {
+		ConfigureStillDecisionStore("")
+		resetStillMemory()
+		resetStillDecisionStats()
+	}()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "media", "extrafanart", "01.jpg")
+	writeTestJPEG(t, path, 45)
+	key, ok := stillKey(path)
+	if !ok {
+		t.Fatal("stillKey failed")
+	}
+	// reference from the original read+decode path (store not configured yet)
+	refPlaceholder, refSig, err := computeStill(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := imaging.DecodeBytes(content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ConfigureStillDecisionStoreForTest(dir)
+	if !StillDecisionsEnabled() {
+		t.Fatal("store should be enabled")
+	}
+	if !SeedStillDecisionFromImage(path, raw, content) {
+		t.Fatal("SeedStillDecisionFromImage returned false")
+	}
+	if count := stillDecisionRowCount(dir); count != 1 {
+		t.Fatalf("rows = %d, want 1", count)
+	}
+	// a fresh detail request must now hit the persisted seed without decoding
+	resetStillMemory()
+	before := stillDecodeCount.Load()
+	placeholder, sig, err := computeStillShared(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := stillDecodeCount.Load() - before; got != 0 {
+		t.Fatalf("seeded decision re-decoded %d times", got)
+	}
+	if placeholder != refPlaceholder || sig.digest != refSig.digest ||
+		sig.aspect != refSig.aspect || !bytes.Equal(sig.thumb, refSig.thumb) ||
+		sig.hasThumb != refSig.hasThumb {
+		t.Fatalf("seeded decision differs from computeStill reference")
+	}
+}
+
+func TestSeedStillDecisionRejectsNonGalleryPathAndDisabledStore(t *testing.T) {
+	defer func() {
+		ConfigureStillDecisionStore("")
+		resetStillMemory()
+	}()
+	dir := t.TempDir()
+	configured := filepath.Join(dir, "media", "poster.jpg")
+	writeTestJPEG(t, configured, 60)
+	content, err := os.ReadFile(configured)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := imaging.DecodeBytes(content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// no store configured
+	if SeedStillDecisionFromImage(configured, raw, content) {
+		t.Fatal("seed should be a no-op without a configured store")
+	}
+	ConfigureStillDecisionStoreForTest(dir)
+	if SeedStillDecisionFromImage(configured, raw, content) {
+		t.Fatal("seed should reject non-extrafanart paths")
+	}
+	if count := stillDecisionRowCount(dir); count != 0 {
+		t.Fatalf("rows = %d, want 0", count)
 	}
 }

@@ -54,36 +54,43 @@ type Features struct {
 	Colors   []byte // 6x6 YCbCr triples = 108 bytes
 }
 
-// OpenFeatureImage decodes and normalises content the way open_image does:
-// single frame, min side >= 8, <= 16MP, thumbnail 640, alpha flattened on
-// white, RGB output.
-func OpenFeatureImage(content []byte, mime string) (image.Image, error) {
+// openFeatureRaw performs the validation + full decode shared by
+// OpenFeatureImage and ExtractFeaturesWithRaw. The returned image is the raw
+// decoded frame (before EXIF orientation), which is what the artwork
+// placeholder verdict expects.
+func openFeatureRaw(content []byte, mime string) (image.Image, string, error) {
 	if len(content) > MaxUploadBytes {
-		return nil, fmt.Errorf("%w: upload exceeds 8MB", ErrInvalidImage)
+		return nil, "", fmt.Errorf("%w: upload exceeds 8MB", ErrInvalidImage)
 	}
 	cfg, format, err := DecodeConfigBytes(content)
 	if err != nil {
-		return nil, fmt.Errorf("%w: 图片无法解码，请使用有效的 JPEG、PNG 或 WebP 图片", ErrInvalidImage)
+		return nil, "", fmt.Errorf("%w: 图片无法解码，请使用有效的 JPEG、PNG 或 WebP 图片", ErrInvalidImage)
 	}
 	if mime != "" {
 		expected, ok := FeatureMIME[mime]
 		if !ok || !strings.EqualFold(expected, format) {
-			return nil, fmt.Errorf("%w: 图片内容与声明的格式不一致", ErrUnsupportedImage)
+			return nil, "", fmt.Errorf("%w: 图片内容与声明的格式不一致", ErrUnsupportedImage)
 		}
 	}
 	if format != "jpeg" && format != "png" && format != "webp" {
-		return nil, fmt.Errorf("%w: 图片内容与声明的格式不一致", ErrUnsupportedImage)
+		return nil, "", fmt.Errorf("%w: 图片内容与声明的格式不一致", ErrUnsupportedImage)
 	}
 	if cfg.Width < 8 || cfg.Height < 8 || cfg.Width*cfg.Height > MaxPixels {
-		return nil, fmt.Errorf("%w: 请使用单帧图片，边长至少 8 像素且总像素不超过 1600 万", ErrInvalidImage)
+		return nil, "", fmt.Errorf("%w: 请使用单帧图片，边长至少 8 像素且总像素不超过 1600 万", ErrInvalidImage)
 	}
 	img, err := DecodeBytes(content)
 	if err != nil {
-		return nil, fmt.Errorf("%w: 图片无法解码，请使用有效的 JPEG、PNG 或 WebP 图片", ErrInvalidImage)
+		return nil, "", fmt.Errorf("%w: 图片无法解码，请使用有效的 JPEG、PNG 或 WebP 图片", ErrInvalidImage)
 	}
 	if b := img.Bounds(); b.Dx()*b.Dy() > MaxPixels || b.Dx() < 8 || b.Dy() < 8 {
-		return nil, fmt.Errorf("%w: 请使用单帧图片，边长至少 8 像素且总像素不超过 1600 万", ErrInvalidImage)
+		return nil, "", fmt.Errorf("%w: 请使用单帧图片，边长至少 8 像素且总像素不超过 1600 万", ErrInvalidImage)
 	}
+	return img, format, nil
+}
+
+// featureImageFromRaw applies the orientation/single-frame/thumbnail/alpha
+// steps of open_image to a raw decoded frame.
+func featureImageFromRaw(img image.Image, content []byte, format string) (image.Image, error) {
 	img = AutoOrient(img, content)
 	// The single-frame check: GIF/WebP animations are rejected by Pillow's
 	// n_frames check. Go's decoders give only the first frame; reject formats
@@ -93,6 +100,17 @@ func OpenFeatureImage(content []byte, mime string) (image.Image, error) {
 	}
 	img = Thumbnail(img, FeatureSide, FeatureSide)
 	return FlattenAlpha(img), nil
+}
+
+// OpenFeatureImage decodes and normalises content the way open_image does:
+// single frame, min side >= 8, <= 16MP, thumbnail 640, alpha flattened on
+// white, RGB output.
+func OpenFeatureImage(content []byte, mime string) (image.Image, error) {
+	raw, format, err := openFeatureRaw(content, mime)
+	if err != nil {
+		return nil, err
+	}
+	return featureImageFromRaw(raw, content, format)
 }
 
 // isAnimated is a conservative single-frame gate (Pillow checks n_frames != 1).
@@ -174,9 +192,23 @@ func clip8(v float64) uint8 {
 // ExtractFeatures mirrors Features.extract using the v2 resampling + colour
 // conversion (gradient dhash 128bit + 6x6 YCbCr colours).
 func ExtractFeatures(content []byte, mime string) (*Features, error) {
-	img, err := OpenFeatureImage(content, mime)
+	features, _, err := ExtractFeaturesWithRaw(content, mime)
+	return features, err
+}
+
+// ExtractFeaturesWithRaw is ExtractFeatures plus the raw decoded image it
+// already decoded, so a caller (the artwork still-decision index seed) can
+// derive its placeholder/signature without reading or decoding the file a
+// second time. The feature values and error boundaries are identical to
+// ExtractFeatures.
+func ExtractFeaturesWithRaw(content []byte, mime string) (*Features, image.Image, error) {
+	raw, format, err := openFeatureRaw(content, mime)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	img, err := featureImageFromRaw(raw, content, format)
+	if err != nil {
+		return nil, raw, err
 	}
 	b := img.Bounds()
 	ratio := math.Log(float64(b.Dx()) / float64(b.Dy()))
@@ -191,7 +223,7 @@ func ExtractFeatures(content []byte, mime string) (*Features, error) {
 	}
 	gradient := append(DifferenceHash(grayValues, false), DifferenceHash(grayValues, true)...)
 	sum := sha256.Sum256(content)
-	return &Features{Digest: sum, Ratio: ratio, Gradient: gradient, Colors: colors}, nil
+	return &Features{Digest: sum, Ratio: ratio, Gradient: gradient, Colors: colors}, raw, nil
 }
 
 // Score mirrors Features.score: exact digest wins; otherwise ratio window,

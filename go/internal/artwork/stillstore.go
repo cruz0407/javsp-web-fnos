@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"encoding/hex"
+	"image"
 	"os"
 	"path/filepath"
 	"strings"
@@ -295,4 +296,46 @@ func resetStillDecisionStats() {
 	stillDecisionLookups.Store(0)
 	stillDecisionHits.Store(0)
 	stillDecisionWrites.Store(0)
+}
+
+// StillDecisionsEnabled reports whether a persistent still decision store is
+// configured (used by the image-index scan to decide whether seeding is worth
+// the extra 32x32 signature pass).
+func StillDecisionsEnabled() bool {
+	return currentDecisionStore() != nil
+}
+
+// SeedStillDecisionFromImage persists the placeholder verdict and dedup
+// signature for an already decoded still. The image-index scan calls it right
+// after ExtractFeaturesWithRaw, so the first index pass writes the same
+// decisions that a detail request would later compute — the detail request
+// then answers from still-decisions.sqlite3 without reading the original
+// again. Only extrafanart gallery files are seeded (the only place the
+// placeholder/signature LRUs are used); the raw decoded image and content
+// bytes are not stored.
+//
+// It uses the exact same placeholderFromImage/signatureFromImage functions and
+// stat-vector key as computeStill, so the decisions are identical; the only
+// difference is that the memory LRUs are not populated (the detail request
+// fills them on its disk hit).
+func SeedStillDecisionFromImage(path string, img image.Image, content []byte) bool {
+	if img == nil {
+		return false
+	}
+	store := currentDecisionStore()
+	if store == nil {
+		return false
+	}
+	if !strings.EqualFold(filepath.Base(filepath.Dir(filepath.Clean(path))), "extrafanart") {
+		return false
+	}
+	key, ok := stillKey(path)
+	if !ok {
+		return false
+	}
+	digest := sha256.Sum256(content)
+	placeholder := placeholderFromImage(img)
+	sig := signatureFromImage(img, content, digest)
+	store.store(key, placeholder, sig)
+	return true
 }
