@@ -23,6 +23,7 @@ export function FilmPreview({ task, refresh, compact = false }: {
   const headingId = useId();
   const viewport = useRef<HTMLDivElement | null>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
+  const lastImage = useRef<HTMLImageElement | null>(null);
   const pointers = useRef(new Map<number, PreviewPoint>());
   const drag = useRef<{ pointerId: number; x: number; y: number; pan: PreviewPoint } | null>(null);
   const pinch = useRef<{ distance: number; mid: PreviewPoint; scale: number; pan: PreviewPoint } | null>(null);
@@ -101,6 +102,14 @@ export function FilmPreview({ task, refresh, compact = false }: {
     setVersion(0);
     setTracking(false);
   }, [task.id]);
+
+  // Leaving the film cancels an in-flight preview bitmap fetch (the original
+  // preview.jpg is a full-size image); keep the last node because onError may
+  // clear the current ref first.
+  useEffect(() => () => {
+    const node = imageRef.current ?? lastImage.current;
+    if (node) node.removeAttribute('src');
+  }, []);
 
   // Polling is the only observable completion signal: refresh the task once,
   // then reload the image with a fresh cache key.
@@ -337,7 +346,8 @@ export function FilmPreview({ task, refresh, compact = false }: {
         onPointerDown={onPointerDown} onPointerMove={onPointerMove}
         onPointerUp={endPointer} onPointerCancel={endPointer} onDoubleClick={toggleZoom}>
         {imageLoading && <span className="film-preview-loading" role="status">正在加载预览…</span>}
-        <img ref={imageRef} key={`${task.id}-${version}`} src={imageUrl} draggable={false}
+        <img ref={node => { imageRef.current = node; if (node) lastImage.current = node; }}
+          key={`${task.id}-${version}`} src={imageUrl} draggable={false}
           loading="eager" decoding="async" fetchPriority="auto"
           alt={`${task.name || task.title || '影片'} 40 帧预览拼图`}
           style={{

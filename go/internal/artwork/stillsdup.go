@@ -1,6 +1,7 @@
 package artwork
 
 import (
+	"context"
 	"math"
 	"os"
 
@@ -97,11 +98,25 @@ func (d *stillDuplicates) Add(path string) (bool, error) {
 // addKey is Add for a key the caller already resolved (one stat per gallery
 // file per request). ok=false mirrors the OSError path.
 func (d *stillDuplicates) addKey(key stillStatKey, ok bool) (bool, error) {
+	return d.addKeyContext(context.Background(), key, ok)
+}
+
+// addKeyContext is addKey with a cancellation checkpoint before the per-file
+// signature lookup/decode. The gallery-local ordering state is untouched when
+// the request is abandoned mid-scan (the partial result is discarded by the
+// caller and never memoized).
+func (d *stillDuplicates) addKeyContext(ctx context.Context, key stillStatKey, ok bool) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	if !ok {
 		return false, os.ErrNotExist
 	}
-	sig, err := cachedSignature(key)
+	sig, err := cachedSignatureContext(ctx, key)
 	if err != nil {
+		return false, err
+	}
+	if err := ctx.Err(); err != nil {
 		return false, err
 	}
 	return d.addSignature(sig), nil

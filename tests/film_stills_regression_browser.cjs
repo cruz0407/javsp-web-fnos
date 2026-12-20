@@ -187,6 +187,35 @@ async function stripState(page, expectedCells, filmId) {
       };
     };
     let state = snapshot();
+    // Step 1: the first screen's visible cells must decode without scrolling
+    // (the 226 strip admits only cells intersecting the scroller while the
+    // strip itself is in the vertical viewport; off-screen cells stay
+    // `<span class="still-pending">` until scrolled into view).
+    let initialVisibleDecoded = false;
+    let initialPending = 0;
+    const initialDeadline = Math.min(deadline, performance.now() + 5000);
+    while (performance.now() < initialDeadline) {
+      state = snapshot();
+      initialPending = state.pending;
+      const visibleLoaded = state.visibleImgs.length > 0
+        && state.visibleImgs.every(img => img.complete && img.naturalWidth > 0);
+      const visiblePending = state.visiblePending === 0;
+      if (state.cells.length === expectedCells && visibleLoaded && visiblePending) {
+        initialVisibleDecoded = true;
+        break;
+      }
+      await sleepInPage(25);
+    }
+    // Step 2: scroll through the whole strip like a reader. Every cell must
+    // be admitted, decode and lose its placeholder (no stalled generation).
+    const scroller = document.querySelector('.film-detail .stills');
+    if (scroller && state.cells.length === expectedCells) {
+      const step = Math.max(120, Math.round(scroller.clientWidth * 0.8));
+      for (let x = 0; x <= scroller.scrollWidth; x += step) {
+        scroller.scrollLeft = Math.min(scroller.scrollWidth, x);
+        await sleepInPage(35);
+      }
+    }
     while (performance.now() < deadline) {
       state = snapshot();
       const allLoaded = state.imgs.length > 0 && state.imgs.every(img => img.complete && img.naturalWidth > 0);
@@ -232,6 +261,8 @@ async function stripState(page, expectedCells, filmId) {
       cells: state.cells.length,
       pending: state.pending,
       visiblePending: state.visiblePending,
+      initialVisibleDecoded,
+      initialPending,
       imgs: state.imgs.length,
       missing: state.missing,
       foreign: state.foreign,
@@ -248,6 +279,7 @@ async function stripState(page, expectedCells, filmId) {
 function checkStrip(label, state, { allowMissing = 0 } = {}) {
   const failures = [];
   if (state.cells !== stills) failures.push(`cells=${state.cells} want ${stills}`);
+  if (state.initialVisibleDecoded === false) failures.push('visible still images did not decode before scrolling');
   if (state.pending !== 0) failures.push(`${state.pending} placeholder(s) left (<span class="still-pending">)`);
   if (state.visiblePending !== 0) failures.push(`${state.visiblePending} visible placeholder(s) left`);
   if (state.decodedBad.length) failures.push(`${state.decodedBad.length} image(s) failed to decode: ${state.decodedBad[0].src}`);

@@ -29,6 +29,22 @@ import (
 // TaskDetail mirrors server._film_detail (without collection/preview, which the
 // httpsrv handler appends in Python's order).
 func (q *taskQuery) TaskDetail(taskID string) (*httpsrv.OrderedMap, bool) {
+	ctx, cancel := readCtx()
+	defer cancel()
+	return q.TaskDetailContext(ctx, taskID)
+}
+
+// TaskDetailContext is TaskDetail with the HTTP request context. The detail
+// handler passes r.Context() through the optional httpsrv interface so a
+// request abandoned by fast film switching stops before expensive gallery
+// warm/decode work and never persists a partial fanart_count.
+func (q *taskQuery) TaskDetailContext(ctx context.Context, taskID string) (*httpsrv.OrderedMap, bool) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return nil, false
+	}
 	if strings.HasPrefix(taskID, "media-") {
 		// media.catalog_task: the B4a media-server film cache.
 		if q.app.MediaServers != nil {
@@ -38,17 +54,24 @@ func (q *taskQuery) TaskDetail(taskID string) (*httpsrv.OrderedMap, bool) {
 		}
 		return nil, false
 	}
-	ctx, cancel := readCtx()
-	defer cancel()
 	item, logs, fromTask := q.detailRecord(ctx, taskID)
-	if item == nil {
+	if item == nil || ctx.Err() != nil {
 		return nil, false
 	}
 	if fromTask {
 		q.decorateTaskRecord(ctx, item, logs)
+		if ctx.Err() != nil {
+			return nil, false
+		}
 	}
 	q.taskDetailTail(ctx, item)
+	if ctx.Err() != nil {
+		return nil, false
+	}
 	q.unifyArtworkVersion(ctx, taskID, item)
+	if ctx.Err() != nil {
+		return nil, false
+	}
 	if !item.Has("added_at") {
 		item.Set("added_at", q.catalogAddedAt(ctx, taskID))
 	}
@@ -534,19 +557,28 @@ func (q *taskQuery) taskDetailTail(ctx context.Context, item *httpsrv.OrderedMap
 	overrides := plainChildMap(plain, "artwork_override")
 	var bad, good []string
 	var fanartCount int
+	var classifyErr error
 	if rawFanart, hasFanart := overrides["fanart"]; hasFanart {
 		paths := make([]string, 0)
 		for _, path := range tasks.ToStrings(rawFanart) {
+			if ctx.Err() != nil {
+				return
+			}
 			if info, err := os.Stat(path); err == nil && !info.IsDir() {
 				paths = append(paths, path)
 			}
 		}
-		bad, good, fanartCount = artwork.ClassifyStills(paths)
+		bad, good, fanartCount, classifyErr = artwork.ClassifyStillsContext(ctx, paths)
 	} else {
 		// Placeholder split + dedup count: one directory scan, one stat per
 		// still, caches warmed in parallel (cold detail) and answered from
 		// the LRUs (hot detail / 304).
-		bad, good, fanartCount = artwork.ClassifyGalleryStills(rawStringValue(plain["input_directory"]), output)
+		bad, good, fanartCount, classifyErr = artwork.ClassifyGalleryStillsContext(ctx, rawStringValue(plain["input_directory"]), output)
+	}
+	if classifyErr != nil || ctx.Err() != nil {
+		// Request abandoned before the expensive decode finished: do not
+		// persist a partial fanart_count or mark image retry failure.
+		return
 	}
 	item.Set("fanart_count", fanartCount)
 	plain["fanart_count"] = fanartCount

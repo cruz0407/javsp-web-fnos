@@ -3,6 +3,7 @@ package artwork
 import (
 	"bufio"
 	"container/list"
+	"context"
 	"crypto/sha256"
 	"image"
 	"math"
@@ -272,6 +273,23 @@ var stillFlights = struct {
 // and caching both decisions. Memory of the result belongs to the caller: the
 // LRUs carry the freshness key.
 func computeStillShared(key stillStatKey) (bool, stillSignature, error) {
+	return computeStillSharedContext(context.Background(), key)
+}
+
+// computeStillSharedContext is computeStillShared with a caller cancellation
+// checkpoint. The check happens before this caller starts an expensive read/
+// decode or joins a flight; a canceled waiter stops waiting (ctx.Err) without
+// interrupting the flight another request may still need. Once a flight owns
+// the decode it runs to completion and caches the complete deterministic
+// decision: a canceled owner never publishes a partial result and never leaves
+// waiters hanging.
+func computeStillSharedContext(ctx context.Context, key stillStatKey) (bool, stillSignature, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return false, stillSignature{}, err
+	}
 	if placeholder, ok := placeholderCache.get(key); ok {
 		if sig, okSig := signatureCache.get(key); okSig {
 			return placeholder.(bool), sig.(stillSignature), nil
@@ -289,8 +307,12 @@ func computeStillShared(key stillStatKey) (bool, stillSignature, error) {
 	stillFlights.mu.Lock()
 	if flight, ok := stillFlights.m[key]; ok {
 		stillFlights.mu.Unlock()
-		<-flight.done
-		return flight.placeholder, flight.sig, flight.err
+		select {
+		case <-flight.done:
+			return flight.placeholder, flight.sig, flight.err
+		case <-ctx.Done():
+			return false, stillSignature{}, ctx.Err()
+		}
 	}
 	// Re-check under the flight lock: a flight that just finished wrote both
 	// caches before removing itself, so a caller that missed the caches above
@@ -301,9 +323,15 @@ func computeStillShared(key stillStatKey) (bool, stillSignature, error) {
 			return cachedPlaceholder.(bool), cachedSig.(stillSignature), nil
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		stillFlights.mu.Unlock()
+		return false, stillSignature{}, err
+	}
 	flight := &stillFlight{done: make(chan struct{})}
 	stillFlights.m[key] = flight
 	stillFlights.mu.Unlock()
+	// From here the decode is owned: already-started work cannot be interrupted
+	// safely, so finish and cache the complete decision for any shared waiter.
 	flight.placeholder, flight.sig, flight.err = computeStill(key)
 	if flight.err == nil {
 		placeholderCache.put(key, flight.placeholder)
@@ -409,10 +437,14 @@ func cachedPlaceholder(key stillStatKey) bool {
 // also fills the placeholder verdict that computeStill derives from the same
 // decoded frame.
 func cachedSignature(key stillStatKey) (stillSignature, error) {
+	return cachedSignatureContext(context.Background(), key)
+}
+
+func cachedSignatureContext(ctx context.Context, key stillStatKey) (stillSignature, error) {
 	if value, ok := signatureCache.get(key); ok {
 		return value.(stillSignature), nil
 	}
-	_, sig, err := computeStillShared(key)
+	_, sig, err := computeStillSharedContext(ctx, key)
 	if err != nil {
 		return stillSignature{}, err
 	}
@@ -438,6 +470,22 @@ func WarmStills(paths []string) {
 // WarmStillKeys is WarmStills for keys the caller already resolved (the
 // gallery scan stats each file exactly once, so warming must not re-stat).
 func WarmStillKeys(keys []stillStatKey) {
+	WarmStillKeysContext(context.Background(), keys)
+}
+
+// WarmStillKeysContext is WarmStillKeys with cancellation checkpoints before
+// each queued job starts. Jobs already running finish and cache their complete
+// decision (a pure-Go decode cannot be interrupted and a shared flight may
+// have another waiter); jobs not yet started are dropped when ctx is done, so
+// a detail request abandoned by fast navigation stops reading the rest of the
+// gallery.
+func WarmStillKeysContext(ctx context.Context, keys []stillStatKey) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return
+	}
 	jobs := make([]stillStatKey, 0, len(keys))
 	seen := make(map[stillStatKey]bool, len(keys))
 	for _, key := range keys {
@@ -469,15 +517,29 @@ func WarmStillKeys(keys []stillStatKey) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for key := range queue {
-				// computeStillShared coalesces with a concurrent request's
-				// warm of the same still (detail + fanart/1..N).
-				_, _, _ = computeStillShared(key)
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case key, ok := <-queue:
+					if !ok || ctx.Err() != nil {
+						return
+					}
+					// computeStillSharedContext coalesces with a concurrent
+					// request's warm of the same still (detail + fanart/1..N)
+					// and stops this waiter early if the request was canceled.
+					_, _, _ = computeStillSharedContext(ctx, key)
+				}
 			}
 		}()
 	}
+feed:
 	for _, key := range jobs {
-		queue <- key
+		select {
+		case queue <- key:
+		case <-ctx.Done():
+			break feed
+		}
 	}
 	close(queue)
 	wg.Wait()

@@ -1,6 +1,8 @@
+import { useEffect } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
+import { taskUrl } from '../api';
 import { filmSummary } from '../film-summary';
-import { useTask } from '../query';
+import { client, useTask } from '../query';
 import { FilmDetail, FilmDetailSkeleton } from '../features/film/FilmDetail';
 import type { FilmLocationState, ImageSearchVersion } from '../types';
 import { Failure } from '../ui';
@@ -10,6 +12,15 @@ export default function Film() {
   const location = useLocation();
   const state = location.state as FilmLocationState | null; // HashRouter state from our own links
   const query = useTask(id);
+  // Fast switching/leaving must abort the previous detail fetch instead of
+  // letting the server finish a full still-gallery decode for a page nobody
+  // reads. React Query's queryFn already forwards this query's AbortSignal to
+  // request(); cancelQueries aborts it and reverts the inactive query.
+  useEffect(() => {
+    if (!id) return;
+    const path = taskUrl(id);
+    return () => { void client.cancelQueries({ queryKey: [path], exact: true }); };
+  }, [id]);
   // The library link carries its list summary: paint with it while the detail
   // request runs. A direct link has no summary and waits behind the skeleton.
   const summary = filmSummary(state, id);

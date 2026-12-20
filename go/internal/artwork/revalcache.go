@@ -1,6 +1,7 @@
 package artwork
 
 import (
+	"context"
 	"container/list"
 	"crypto/sha256"
 	"encoding/binary"
@@ -293,7 +294,21 @@ func candidatesFromPaths(paths []string) []galleryCandidate {
 // It resolves each path's stat key once and warms the decode caches in
 // parallel, so a warm detail request is pure cache lookups.
 func ClassifyStills(paths []string) (bad []string, good []string, distinct int) {
-	return classifyCandidates(candidatesFromPaths(paths))
+	bad, good, distinct, _ = classifyCandidatesContext(context.Background(), candidatesFromPaths(paths))
+	return
+}
+
+// ClassifyStillsContext is ClassifyStills with cancellation checkpoints before
+// expensive decodes. A canceled request gets ctx.Err and the partial count is
+// discarded by the caller (never persisted).
+func ClassifyStillsContext(ctx context.Context, paths []string) (bad []string, good []string, distinct int, err error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err = ctx.Err(); err != nil {
+		return nil, nil, 0, err
+	}
+	return classifyCandidatesContext(ctx, candidatesFromPaths(paths))
 }
 
 // ClassifyGalleryStills is ClassifyStills for a still gallery the caller has
@@ -303,7 +318,25 @@ func ClassifyStills(paths []string) (bad []string, good []string, distinct int) 
 // path inside ClassifyStills (210: the detail request paid three stat passes
 // and two directory reads over the same gallery).
 func ClassifyGalleryStills(inputPath string, output map[string]any) (bad []string, good []string, distinct int) {
-	return classifyCandidates((&Service{}).fanartGalleryCandidates(inputPath, output))
+	bad, good, distinct, _ = classifyCandidatesContext(context.Background(), (&Service{}).fanartGalleryCandidates(inputPath, output))
+	return
+}
+
+// ClassifyGalleryStillsContext is ClassifyGalleryStills with cancellation
+// checkpoints around the gallery scan/warm/classification. The detail handler
+// returns early on ctx.Err instead of writing a partial fanart_count.
+func ClassifyGalleryStillsContext(ctx context.Context, inputPath string, output map[string]any) (bad []string, good []string, distinct int, err error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err = ctx.Err(); err != nil {
+		return nil, nil, 0, err
+	}
+	candidates := (&Service{}).fanartGalleryCandidates(inputPath, output)
+	if err = ctx.Err(); err != nil {
+		return nil, nil, 0, err
+	}
+	return classifyCandidatesContext(ctx, candidates)
 }
 
 // classifyCandidates is the shared placeholder-split + dedup count: every
@@ -311,25 +344,42 @@ func ClassifyGalleryStills(inputPath string, output map[string]any) (bad []strin
 // the decode caches are warmed in parallel and the ordered classification that
 // follows is pure cache lookups.
 func classifyCandidates(candidates []galleryCandidate) (bad []string, good []string, distinct int) {
+	bad, good, distinct, _ = classifyCandidatesContext(context.Background(), candidates)
+	return
+}
+
+func classifyCandidatesContext(ctx context.Context, candidates []galleryCandidate) (bad []string, good []string, distinct int, err error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err = ctx.Err(); err != nil {
+		return nil, nil, 0, err
+	}
 	keys := make([]stillStatKey, 0, len(candidates))
 	for _, candidate := range candidates {
 		if candidate.ok {
 			keys = append(keys, candidate.key)
 		}
 	}
-	WarmStillKeys(keys)
+	WarmStillKeysContext(ctx, keys)
+	if err = ctx.Err(); err != nil {
+		return nil, nil, 0, err
+	}
 	bad = make([]string, 0)
 	good = make([]string, 0)
 	duplicates := newStillDuplicates()
 	for _, candidate := range candidates {
+		if err = ctx.Err(); err != nil {
+			return nil, nil, 0, err
+		}
 		if placeholderForKey(candidate.key, candidate.ok) {
 			bad = append(bad, candidate.path)
 			continue
 		}
 		good = append(good, candidate.path)
-		if unique, err := duplicates.addKey(candidate.key, candidate.ok); err == nil && unique {
+		if unique, addErr := duplicates.addKeyContext(ctx, candidate.key, candidate.ok); addErr == nil && unique {
 			distinct++
 		}
 	}
-	return bad, good, distinct
+	return bad, good, distinct, nil
 }

@@ -3,6 +3,7 @@ package artwork
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"math"
 	"net/http"
@@ -48,6 +49,14 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 func (s *Service) wrap(fn func(http.ResponseWriter, *http.Request) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := fn(w, r); err != nil {
+			// A request canceled by navigation/version switch is not a product
+			// failure: do not write a 400/404 JSON error to a dead connection or
+			// record one. Handlers return ctx.Err only when they checked the
+			// context before expensive work; an already-started response keeps
+			// its own started/partial-write handling.
+			if r.Context().Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return
+			}
 			writeAPIError(w, err)
 		}
 	}
@@ -324,7 +333,13 @@ func (s *Service) handleCoverImage(w http.ResponseWriter, r *http.Request) error
 	if strings.HasPrefix(taskID, "media-") {
 		return s.mediaImageResponse(r.Context(), w, r, taskID, "cover", index, thumbnail)
 	}
-	path, _ := s.getCoverPath(r.Context(), taskID, index, scope == "library")
+	path, pathErr := s.getCoverPath(r.Context(), taskID, index, scope == "library")
+	if pathErr != nil {
+		return pathErr
+	}
+	if err := r.Context().Err(); err != nil {
+		return err
+	}
 	info, statErr := statImageFile(path)
 	if path == "" || statErr != nil {
 		if scope == "library" && s.mediaCoverForTask(r.Context(), w, r, taskID, index, thumbnail) {
@@ -355,7 +370,13 @@ func (s *Service) handleFanartImage(w http.ResponseWriter, r *http.Request) erro
 	if strings.HasPrefix(taskID, "media-") {
 		return s.mediaImageResponse(r.Context(), w, r, taskID, "fanart", index, false)
 	}
-	path, _ := s.getFanartPath(r.Context(), taskID, index)
+	path, pathErr := s.getFanartPath(r.Context(), taskID, index)
+	if pathErr != nil {
+		return pathErr
+	}
+	if err := r.Context().Err(); err != nil {
+		return err
+	}
 	info, statErr := statImageFile(path)
 	if path == "" || statErr != nil {
 		return fail(404, "剧照不存在")
@@ -379,7 +400,13 @@ func (s *Service) handleBackdrop(w http.ResponseWriter, r *http.Request) error {
 	if strings.HasPrefix(taskID, "media-") {
 		return s.mediaImageResponse(r.Context(), w, r, taskID, "fanart", 0, false)
 	}
-	path, _ := s.getBackdropPath(r.Context(), taskID)
+	path, pathErr := s.getBackdropPath(r.Context(), taskID)
+	if pathErr != nil {
+		return pathErr
+	}
+	if err := r.Context().Err(); err != nil {
+		return err
+	}
 	if path == "" {
 		if s.mediaBackdropForTask(r.Context(), w, r, taskID) {
 			return nil

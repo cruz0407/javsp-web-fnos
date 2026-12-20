@@ -1,6 +1,7 @@
 package artwork
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -70,6 +71,10 @@ func (s *Service) imageResponseInfoPortrait(w http.ResponseWriter, r *http.Reque
 	// the file body: io.Copy to the raw net/http ResponseWriter would take its
 	// ReadFrom/sendfile fast path, which bypasses net/http's HEAD write-eating
 	// and puts the whole image on the wire.
+	ctx := r.Context()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	head := r.Method == http.MethodHead
 	if ifNoneMatchMatches(r.Header.Get("If-None-Match"), etag) {
 		for key, value := range headers {
@@ -83,6 +88,9 @@ func (s *Service) imageResponseInfoPortrait(w http.ResponseWriter, r *http.Reque
 		key := imaging.CacheKey(sourcePath, width, resolved, version)
 		target := filepath.Join(folder, key+".jpg")
 		marker := filepath.Join(folder, key+".revision")
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := os.MkdirAll(folder, 0o755); err != nil {
 			return s.serveFile(w, sourcePath, headers, head)
 		}
@@ -96,31 +104,84 @@ func (s *Service) imageResponseInfoPortrait(w http.ResponseWriter, r *http.Reque
 			}
 			return string(data) == revision
 		}
-		if !cached() {
-			waitCh, owner := s.derivativeFlight(key)
-			if owner {
-				ok, writeErr := imaging.WriteDerivative(sourcePath, target, marker, revision, boxW, boxH)
-				s.derivativeFlightDone(key, waitCh)
+		// A canceled request must not start a derivative read/decode. If it is
+		// already waiting on another request's flight it simply stops waiting
+		// (that owner keeps running for itself and any other waiters). Once
+		// this request owns the decode, the atomic temp+rename write completes
+		// and publishes a complete product: a pure-Go decode cannot be
+		// interrupted safely and a shared waiter may still need the result.
+		ready := cached()
+		if !ready {
+			deadline := time.Now().Add(8 * time.Second)
+			for !ready {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				waitCh, owner := s.derivativeFlight(key)
+				if owner {
+					if err := ctx.Err(); err != nil {
+						s.derivativeFlightDone(key, waitCh)
+						return err
+					}
+					ok, writeErr := imaging.WriteDerivativeContext(ctx, sourcePath, target, marker, revision, boxW, boxH)
+					s.derivativeFlightDone(key, waitCh)
+					if writeErr != nil {
+						if ctx.Err() != nil {
+							return ctx.Err()
+						}
+						if errors.Is(writeErr, context.Canceled) || errors.Is(writeErr, context.DeadlineExceeded) {
+							return writeErr
+						}
+						// Python returns FileResponse(source) whenever _write_derivative
+						// reports failure (OSError/ValueError/DecompressionBomb).
+						return s.serveFile(w, sourcePath, headers, head)
+					}
+					if !ok {
+						return s.serveFile(w, sourcePath, headers, head)
+					}
+					ready = true
+					break
+				}
+				remaining := time.Until(deadline)
+				if remaining <= 0 {
+					break
+				}
+				timer := time.NewTimer(remaining)
+				select {
+				case <-waitCh:
+					timer.Stop()
+				case <-timer.C:
+				case <-ctx.Done():
+					timer.Stop()
+					return ctx.Err()
+				}
+				// Owner published (or failed/canceled and released): check once
+				// per wake instead of re-reading the marker twice.
+				ready = cached()
+			}
+			if !ready {
+				// Timed out waiting for the flight owner (legacy 8s fallback):
+				// still honor cancellation before doing our own decode.
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				ok, writeErr := imaging.WriteDerivativeContext(ctx, sourcePath, target, marker, revision, boxW, boxH)
 				if writeErr != nil {
-					// Python returns FileResponse(source) whenever _write_derivative
-					// reports failure (OSError/ValueError/DecompressionBomb).
+					if ctx.Err() != nil {
+						return ctx.Err()
+					}
+					if errors.Is(writeErr, context.Canceled) || errors.Is(writeErr, context.DeadlineExceeded) {
+						return writeErr
+					}
 					return s.serveFile(w, sourcePath, headers, head)
 				}
 				if !ok {
 					return s.serveFile(w, sourcePath, headers, head)
 				}
-			} else {
-				select {
-				case <-waitCh:
-				case <-time.After(8 * time.Second):
-				}
-				if !cached() {
-					ok, writeErr := imaging.WriteDerivative(sourcePath, target, marker, revision, boxW, boxH)
-					if writeErr != nil || !ok {
-						return s.serveFile(w, sourcePath, headers, head)
-					}
-				}
 			}
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		started, err := s.serveArtworkFile(w, target, "image/jpeg", headers, head)
 		if err != nil {
@@ -133,6 +194,9 @@ func (s *Service) imageResponseInfoPortrait(w http.ResponseWriter, r *http.Reque
 			return s.serveFile(w, sourcePath, headers, head)
 		}
 		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	return s.serveFile(w, sourcePath, headers, head)
 }

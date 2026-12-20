@@ -16,7 +16,7 @@ function StillImage({ src, alt }: { src: string; alt: string }) {
     {loading && <div className="still-lightbox-loading" role="status">
       <LoaderCircle size={24} aria-hidden />加载剧照…
     </div>}
-    <Artwork src={src} alt={alt} lazy={false}
+    <Artwork src={src} alt={alt} lazy={false} cancelOnUnmount
       onLoad={() => setLoading(false)} onError={() => setLoading(false)} />
   </>;
 }
@@ -34,6 +34,12 @@ export function FilmStills({ task, refresh, plain = false, showAll = false, retr
   const [wanted, setWanted] = useState<Set<number>>(() => new Set());
   const [requested, setRequested] = useState<Set<number>>(() => new Set());
   const [inflight, setInflight] = useState<Set<number>>(() => new Set());
+  // Only admit slices while the strip itself is in the vertical viewport:
+  // the card observer uses the horizontal scroller as its root so a strip
+  // below the fold would otherwise fetch its first visible cards before the
+  // reader scrolls to it. When the strip enters the viewport, the admission
+  // effect below fills the visible cards (two at a time) immediately.
+  const [stripVisible, setStripVisible] = useState(false);
   const scroller = useRef<HTMLDivElement | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const wasOpen = useRef(false);
@@ -77,8 +83,30 @@ export function FilmStills({ task, refresh, plain = false, showAll = false, retr
     });
   };
 
-  // Load thumbnails only for cards inside the scroller plus one neighbouring
-  // screen, so off-screen stills do not take bandwidth from the visible batch.
+  // Vertical gate for the horizontal strip: nothing is admitted while the
+  // strip is below the fold. Root is the viewport so entering/leaving the page
+  // viewport flips it; the horizontal card observer below still uses the
+  // scroller as its root.
+  useEffect(() => {
+    if (!showAll) return;
+    const root = scroller.current;
+    if (!root) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setStripVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(entries => {
+      setStripVisible(entries.some(entry => entry.isIntersecting));
+    }, { root: null, rootMargin: '0px', threshold: 0 });
+    observer.observe(root);
+    return () => observer.disconnect();
+    // Re-observe after a version reset too: the cards are re-mounted then and
+    // the strip must start filling on the next frame (same-ID rebuild path).
+  }, [showAll, shown, sliceKey, task.id]);
+
+  // Load thumbnails only for cards actually intersecting the scroller (no
+  // extra screen of off-screen slices); the observer re-runs after every
+  // version/record reset and horizontal scrolling admits newly visible cards.
   useEffect(() => {
     // Only the film-detail horizontal scroller gets a window; task-detail grids
     // keep their existing eager batch of at most eight stills.
@@ -100,7 +128,7 @@ export function FilmStills({ task, refresh, plain = false, showAll = false, retr
         if (arrived.every(index => previous.has(index))) return previous;
         return new Set([...previous, ...arrived]);
       });
-    }, { root, rootMargin: '0px 100%', threshold: 0 });
+    }, { root, rootMargin: '0px', threshold: 0 });
     root.querySelectorAll<HTMLElement>('[data-still-index]').forEach(card => observer.observe(card));
     return () => {
       live = false;
@@ -113,13 +141,17 @@ export function FilmStills({ task, refresh, plain = false, showAll = false, retr
   }, [count, showAll, shown, sliceKey, task.id]);
 
   // Admission queue: visible slices enter the bounded batch as slots free up.
+  // Gated by stripVisible so a below-the-fold strip makes no image requests
+  // until the reader scrolls it into view; horizontal scroll then refills as
+  // new cards intersect the scroller.
   useEffect(() => {
     if (!showAll) return;
+    if (!stripVisible) return;
     const batch = admitStillSlices(wanted, requested, inflight, stillSliceConcurrency, shown);
     if (!batch.length) return;
     setRequested(previous => new Set([...previous, ...batch]));
     setInflight(previous => new Set([...previous, ...batch]));
-  }, [inflight, requested, showAll, shown, wanted]);
+  }, [inflight, requested, showAll, shown, wanted, stripVisible]);
 
   useEffect(() => {
     if (still === undefined) {

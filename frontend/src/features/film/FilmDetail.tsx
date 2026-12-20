@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { ArrowLeft, Copy, Play, Star } from 'lucide-react';
@@ -42,18 +42,30 @@ const backdropSources = (task: Task) => {
 
 function FilmBackdrop({ task, alt = '' }: { task: Task; alt?: string }) {
   const [failed, setFailed] = useState(false);
+  const image = useRef<HTMLImageElement | null>(null);
+  const lastImage = useRef<HTMLImageElement | null>(null);
+  // Leaving the film must cancel an in-flight backdrop request; removing the
+  // attributes aborts the fetch in Chromium even if onError later clears the
+  // element (the last node is kept for that case, like Artwork).
+  useEffect(() => () => {
+    const node = image.current ?? lastImage.current;
+    if (!node) return;
+    node.removeAttribute('srcset');
+    node.removeAttribute('src');
+  }, []);
   if (failed) return null;
   const { src, srcSet } = backdropSources(task);
   // The hero is the first-screen image: keep it ahead of the below-the-fold
   // still slices, which load two at a time at low priority (FilmStills).
-  return <img data-artwork src={src} srcSet={srcSet} sizes="100vw" alt={alt} loading="eager"
+  return <img data-artwork ref={node => { image.current = node; if (node) lastImage.current = node; }}
+    src={src} srcSet={srcSet} sizes="100vw" alt={alt} loading="eager"
     fetchPriority={alt ? 'high' : 'low'} decoding="async" onError={() => setFailed(true)} />;
 }
 
 /** Vertical poster stays a bounded thumbnail; the wide fanart keeps the hero. */
 function FilmPoster({ task }: { task: Task }) {
   return <div className="film-poster-thumb">
-    <Artwork src={artwork(task, 'cover', 0, true)} alt={`${title(task)} 海报`} lazy={false} fetchPriority="high" />
+    <Artwork src={artwork(task, 'cover', 0, true)} alt={`${title(task)} 海报`} lazy={false} fetchPriority="high" cancelOnUnmount />
   </div>;
 }
 
