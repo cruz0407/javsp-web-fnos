@@ -4,7 +4,7 @@ import { ChevronDown, ChevronUp, LoaderCircle } from 'lucide-react';
 import { errorMessage, post, taskUrl } from '../../api';
 import type { Task } from '../../types';
 import { Artwork, Button, Modal, artwork, artworkSrcSet } from '../../ui';
-import { admitStillSlices, stillCount, stillPreviewLimit, stillSliceConcurrency, stillTitle, stepStill, visibleStillCount } from './stills';
+import { admitStillSlices, stillCount, stillPreviewLimit, stillSliceConcurrency, stillSliceKey, stillTitle, stepStill, visibleStillCount } from './stills';
 
 const stillWidths = [320, 480] as const;
 const filmStillSizes = '(max-width: 700px) 144px, 160px';
@@ -49,8 +49,33 @@ export function FilmStills({ task, refresh, plain = false, showAll = false, retr
 
   // A new record (or a new artwork version) drops the previous slices so their
   // pending image requests are cancelled instead of loading under a stale URL.
-  const sliceKey = `${task.id}|${task.updated_at ?? ''}|${task.finished_at ?? ''}`;
-  useEffect(() => { setWanted(new Set()); setRequested(new Set()); setInflight(new Set()); }, [sliceKey]);
+  // The reset happens during render (React's "adjust state on a prop change"
+  // path), so the previous slices unmount in the same commit instead of briefly
+  // mounting new-version images for every previously requested index.
+  // Every reset bumps the generation, and every observer / <img> load / error
+  // callback captures the generation it was created in: a stale callback from
+  // the previous generation is ignored and can neither fill nor free a slot of
+  // the new generation.
+  const sliceKey = stillSliceKey(task);
+  const generation = useRef(0);
+  const generationKey = useRef(sliceKey);
+  if (generationKey.current !== sliceKey) {
+    generationKey.current = sliceKey;
+    generation.current += 1;
+    setWanted(new Set());
+    setRequested(new Set());
+    setInflight(new Set());
+  }
+  const activeGeneration = generation.current;
+  const release = (index: number) => {
+    if (generation.current !== activeGeneration) return;
+    setInflight(previous => {
+      if (!previous.has(index)) return previous;
+      const next = new Set(previous);
+      next.delete(index);
+      return next;
+    });
+  };
 
   // Load thumbnails only for cards inside the scroller plus one neighbouring
   // screen, so off-screen stills do not take bandwidth from the visible batch.
@@ -64,7 +89,10 @@ export function FilmStills({ task, refresh, plain = false, showAll = false, retr
       setWanted(new Set(Array.from({ length: shown }, (_, index) => index)));
       return;
     }
+    const observerGeneration = generation.current;
+    let live = true;
     const observer = new IntersectionObserver(entries => {
+      if (!live || observerGeneration !== generation.current) return;
       const arrived = entries.flatMap(entry => entry.isIntersecting
         ? [Number((entry.target as HTMLElement).dataset.stillIndex)] : []).filter(Number.isFinite);
       if (!arrived.length) return;
@@ -74,8 +102,15 @@ export function FilmStills({ task, refresh, plain = false, showAll = false, retr
       });
     }, { root, rootMargin: '0px 100%', threshold: 0 });
     root.querySelectorAll<HTMLElement>('[data-still-index]').forEach(card => observer.observe(card));
-    return () => observer.disconnect();
-  }, [count, showAll, shown, task.id]);
+    return () => {
+      live = false;
+      observer.disconnect();
+    };
+    // sliceKey re-creates the observer after a reset: the old observer already
+    // reported these cards as intersecting, so without a fresh observe() the
+    // reset (which empties `wanted`) is never refilled and every cell stays a
+    // placeholder.
+  }, [count, showAll, shown, sliceKey, task.id]);
 
   // Admission queue: visible slices enter the bounded batch as slots free up.
   useEffect(() => {
@@ -126,9 +161,8 @@ export function FilmStills({ task, refresh, plain = false, showAll = false, retr
           onClick={event => openStill(index, event.currentTarget)}>
           {(!showAll || requested.has(index)) ? <Artwork src={artwork(task, 'fanart', index, false, stillWidths[0])}
             srcSet={artworkSrcSet(task, 'fanart', index, stillWidths)} sizes={showAll ? filmStillSizes : gridStillSizes}
-            alt={stillTitle(index, count)} fetchPriority={showAll ? 'low' : undefined}
-            onLoad={() => setInflight(previous => { if (!previous.has(index)) return previous; const next = new Set(previous); next.delete(index); return next; })}
-            onError={() => setInflight(previous => { if (!previous.has(index)) return previous; const next = new Set(previous); next.delete(index); return next; })} /> : <span className="still-pending" aria-hidden />}
+            alt={stillTitle(index, count)} fetchPriority={showAll ? 'low' : undefined} cancelOnUnmount
+            onLoad={() => release(index)} onError={() => release(index)} /> : <span className="still-pending" aria-hidden />}
           <span className="still-number" aria-hidden>{index + 1} / {count}</span>
         </button>)}
       </div>

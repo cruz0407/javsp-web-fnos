@@ -47,12 +47,28 @@ export function Facts({ values }: { values: [string, ReactNode][] }) {
   return <dl className="facts">{values.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '未记录'}</dd></div>)}</dl>;
 }
 
-export function Artwork({ src, srcSet, sizes, fallbackSrc, alt = '', lazy = true, fetchPriority, onLoad, onError }: {
+export function Artwork({ src, srcSet, sizes, fallbackSrc, alt = '', lazy = true, fetchPriority, cancelOnUnmount = false, onLoad, onError }: {
   src?: string; srcSet?: string; sizes?: string; fallbackSrc?: string;
-  alt?: string; lazy?: boolean; fetchPriority?: 'high' | 'low'; onLoad?: () => void; onError?: () => void;
+  alt?: string; lazy?: boolean; fetchPriority?: 'high' | 'low'; cancelOnUnmount?: boolean;
+  onLoad?: () => void; onError?: () => void;
 }) {
   const [failedPrimary, setFailedPrimary] = useState<string>();
   const [failedFallback, setFailedFallback] = useState<string>();
+  const image = useRef<HTMLImageElement | null>(null);
+  const lastNode = useRef<HTMLImageElement | null>(null);
+  // Dropping an <img> from the DOM does not cancel its in-flight HTTP request
+  // in Chromium; removing src/srcset does (ERR_ABORTED). Still slices use this
+  // when a version switch or navigation supersedes their generation, so the
+  // old batch stops occupying connections while the new batch loads.
+  useEffect(() => {
+    if (!cancelOnUnmount) return;
+    return () => {
+      const node = image.current ?? lastNode.current;
+      if (!node) return;
+      node.removeAttribute('srcset');
+      node.removeAttribute('src');
+    };
+  }, [cancelOnUnmount]);
   const primaryFailed = Boolean(src) && failedPrimary === src;
   const fallbackFailed = Boolean(fallbackSrc) && failedFallback === fallbackSrc;
   if (!src || (primaryFailed && (!fallbackSrc || fallbackFailed))) {
@@ -60,7 +76,8 @@ export function Artwork({ src, srcSet, sizes, fallbackSrc, alt = '', lazy = true
   }
   const useFallback = primaryFailed && Boolean(fallbackSrc) && !fallbackFailed;
   const active = useFallback ? fallbackSrc! : src;
-  return <img data-artwork src={active} srcSet={useFallback ? undefined : srcSet} sizes={useFallback ? undefined : sizes}
+  return <img data-artwork ref={cancelOnUnmount ? node => { image.current = node; if (node) lastNode.current = node; } : undefined}
+    src={active} srcSet={useFallback ? undefined : srcSet} sizes={useFallback ? undefined : sizes}
     alt={alt} loading={lazy ? 'lazy' : 'eager'} decoding="async" fetchPriority={fetchPriority} onLoad={onLoad}
     onError={() => { if (useFallback) setFailedFallback(fallbackSrc); else setFailedPrimary(src); onError?.(); }} />;
 }

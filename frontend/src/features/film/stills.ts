@@ -47,6 +47,16 @@ export function admitStillSlices(wanted: Iterable<number>, requested: ReadonlySe
   return candidates.slice(0, room);
 }
 
+/**
+ * Identity of one still-strip generation: a different record or a different
+ * artwork version. The strip resets its admission state when this changes, and
+ * every observer/load callback that belongs to an older generation must be
+ * ignored (a stale callback freeing or filling a slot of the new generation is
+ * how the strip used to stall).
+ */
+export const stillSliceKey = (task: Pick<Task, 'id' | 'updated_at' | 'finished_at'>) =>
+  `${task.id}|${task.updated_at ?? ''}|${task.finished_at ?? ''}`;
+
 export function stepStill(index: number, total: number, delta: number) {
   if (total <= 0) return 0;
   return Math.min(total - 1, Math.max(0, index + delta));

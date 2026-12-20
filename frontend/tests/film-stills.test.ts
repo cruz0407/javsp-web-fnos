@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { admitStillSlices, artworkCount, isFc2Film, stillCount, stillPreviewLimit, stillSliceConcurrency, stillTitle, stepStill, visibleStillCount } from '../src/features/film/stills.ts';
+import { admitStillSlices, artworkCount, isFc2Film, stillCount, stillPreviewLimit, stillSliceConcurrency, stillSliceKey, stillTitle, stepStill, visibleStillCount } from '../src/features/film/stills.ts';
 
 void test('still count ignores missing and invalid values', () => {
   assert.equal(stillCount({ fanart_count: 3 }), 3);
@@ -67,4 +67,21 @@ void test('still slices load two at a time, lowest index first', () => {
   assert.deepEqual(admitStillSlices([3, 1, 1, 9], new Set([0]), new Set(), 2, 6), [1, 3]);
   // A limit of zero (or a negative one) admits nothing.
   assert.deepEqual(admitStillSlices([0, 1], new Set(), new Set(), 0), []);
+});
+
+void test('a new artwork stamp for the same film starts a new still-strip generation', () => {
+  // The 剧照显示异常 HAR: the library summary carried 2026-12-10 and the detail
+  // payload 2026-12-09 for the same film. The strip resets on this key and must
+  // re-observe the cards afterwards, otherwise the reset is never refilled.
+  const fromList = { id: 'film-1', updated_at: '2026-12-10T00:00:00+08:00', finished_at: '2026-12-01T00:00:00+08:00' };
+  const fromDetail = { id: 'film-1', updated_at: '2026-12-09T00:00:00+08:00', finished_at: '2026-12-01T00:00:00+08:00' };
+  assert.notEqual(stillSliceKey(fromList), stillSliceKey(fromDetail));
+  // Same record re-rendered (React state updates, cache hit) keeps the generation.
+  assert.equal(stillSliceKey(fromList), stillSliceKey({ ...fromList }));
+  // A finished_at change is also a new artwork version.
+  assert.notEqual(stillSliceKey(fromList), stillSliceKey({ ...fromList, finished_at: '2026-12-02T00:00:00+08:00' }));
+  // A different film is always a different generation.
+  assert.notEqual(stillSliceKey(fromList), stillSliceKey({ ...fromList, id: 'film-2' }));
+  // Missing stamps fall back to empty fields rather than "undefined".
+  assert.equal(stillSliceKey({ id: 'film-3' }), 'film-3||');
 });

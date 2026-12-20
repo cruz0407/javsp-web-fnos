@@ -142,6 +142,7 @@ def main(argv=None):
     parser.add_argument("--node", default="")
     parser.add_argument("--settle-ms", type=int, default=1200)
     parser.add_argument("--timeout", type=int, default=600)
+    parser.add_argument("--timeout-ms", type=int, default=30000)
     parser.add_argument("--work", default="")
     parser.add_argument("--reuse", action="store_true")
     parser.add_argument("--keep-work", action="store_true")

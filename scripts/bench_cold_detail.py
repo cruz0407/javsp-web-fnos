@@ -172,18 +172,29 @@ for index in range(films):
                     "stills": len(still_files), "video": str(video),
                     "fanart_count": stills})
 
-# Catalog-only updated_at bump: the HAR shape where the library overview
-# (library_films.summary) reports a newer `updated_at` than the detail
-# (tasks.payload). A manual title/plot edit writes library_films only
-# (task_store.set_metadata_override / artwork.metadata), which is how 7 of 18
-# films ended up with a 2026-12-12 list stamp and a 2026-11-29 payload stamp.
+# Production shape of the list/detail version flip: the overview merges every
+# library_films row of the same film group and reports the newest `updated_at`
+# (library._merge_times), while the detail reads the card's own row/payload.
+# A sibling task row (a preview/repair child task: same folder, newer stamp)
+# therefore makes the list newer than the detail for the same film id.
 bumped = []
 if diverge > 0:
-    with task_store.connection() as db:
-        for entry in catalog[:diverge]:
-            db.execute("UPDATE library_films SET summary=json_set(summary,'$.updated_at',?) WHERE id=?",
-                       ("2026-12-12T18:16:31.000000+08:00", entry["id"]))
-            bumped.append(entry["id"])
+    sibling_stamp = "2026-12-12T18:16:31.000000+08:00"
+    for entry in catalog[:diverge]:
+        sibling_id = hashlib.sha256(("sibling-" + entry["id"]).encode()).hexdigest()[:12]
+        sibling = {
+            "id": sibling_id, "status": "succeeded", "task_type": "preview",
+            "input_directory": entry["video"], "input_files": [entry["video"]],
+            "title": f"预览 {entry['code']}", "name": f"预览 {entry['code']}",
+            "created_at": "2026-12-12T18:16:00.000000+08:00",
+            "started_at": "2026-12-12T18:16:10.000000+08:00",
+            "finished_at": "2026-12-12T18:16:30.000000+08:00",
+            "updated_at": sibling_stamp,
+            "cover_count": 0, "fanart_count": 0, "return_code": 0, "source": "manual",
+            "progress": {"output": {"save_dir": entry["folder"]}},
+        }
+        task_store.upsert(sibling)
+        bumped.append(sibling_id)
 
 with task_store.connection() as db:
     db.execute("INSERT OR IGNORE INTO task_store_meta VALUES('cold_detail_fixture','1')")
@@ -238,7 +249,9 @@ def process_cpu_ms(pid):
                 if not kernel32.GetProcessTimes(handle, ctypes.byref(creation), ctypes.byref(exit_time),
                                                 ctypes.byref(kernel), ctypes.byref(user)):
                     return None
-                to_100ns = lambda ft: (ft.dwHighDateTime << 32) | ft.dwLowDateTime
+                def to_100ns(ft):
+                    return (ft.dwHighDateTime << 32) | ft.dwLowDateTime
+
                 return (to_100ns(kernel) + to_100ns(user)) / 10000.0
             finally:
                 kernel32.CloseHandle(handle)
