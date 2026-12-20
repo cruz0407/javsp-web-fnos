@@ -47,7 +47,7 @@
 
 ## 3. 测试命令与脱敏结果
 
-环境：Windows 11 x64，Go `go1.22.12 windows/amd64`（`/c/Users/CRUZ/go-sdk/go/bin/go`，不在 PATH），Node v24.16.0，Playwright Chromium；所有数据均在系统临时目录夹具中，未读取/修改真实 NAS 或现有库。
+环境：Windows 11 x64，Go `go1.22.12 windows/amd64`（SDK 未加入 PATH），Node v24.16.0，Playwright Chromium；所有数据均在系统临时目录夹具中，未读取/修改真实 NAS 或现有库。
 
 | 命令 | 结果 |
 | --- | --- |
