@@ -343,22 +343,53 @@ func (s *Server) TaskSelectionHandler(w http.ResponseWriter, r *http.Request) *H
 	return nil
 }
 
+// TaskDetailContextSource is the optional request-context-aware extension of
+// TaskQuerySource. wire's taskQuery implements it so the detail path can stop
+// expensive still-gallery decoding when a client abandons the request. Sources
+// that only implement TaskDetail keep working unchanged.
+type TaskDetailContextSource interface {
+	TaskDetailContext(ctx context.Context, taskID string) (*OrderedMap, bool)
+}
+
 // filmDetail mirrors server._film_detail: task/catalog lookup plus collection
 // judgment enrichment. local_preview.decorate is a presentation hook left to
-// the coordinator (documented gap).
-func (s *Server) filmDetail(taskID string) (*OrderedMap, *HTTPError) {
+// the coordinator (documented gap). A nil item with nil error means the
+// request context ended before the detail was ready; the handler writes
+// nothing rather than a misleading 404/error.
+func (s *Server) filmDetail(ctx context.Context, taskID string) (*OrderedMap, *HTTPError) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return nil, nil
+	}
 	if s.Deps.TaskSource == nil {
 		return nil, ErrHTTP(http.StatusNotImplemented, "影片详情需由 A2 task_store 提供；请协调者 wiring Deps.TaskSource")
 	}
-	item, found := s.Deps.TaskSource.TaskDetail(taskID)
+	var item *OrderedMap
+	var found bool
+	if source, ok := s.Deps.TaskSource.(TaskDetailContextSource); ok {
+		item, found = source.TaskDetailContext(ctx, taskID)
+	} else {
+		item, found = s.Deps.TaskSource.TaskDetail(taskID)
+	}
+	if ctx.Err() != nil {
+		return nil, nil
+	}
 	if !found || item == nil {
 		return nil, ErrHTTP(http.StatusNotFound, "任务不存在")
 	}
 	if s.Collection != nil {
 		_ = s.Collection.Enrich([]*OrderedMap{item})
 	}
+	if ctx.Err() != nil {
+		return nil, nil
+	}
 	if s.Deps.DetailDecorator != nil {
 		s.Deps.DetailDecorator(item)
+	}
+	if ctx.Err() != nil {
+		return nil, nil
 	}
 	return item, nil
 }
@@ -369,9 +400,12 @@ func (s *Server) TaskDetailHandler(w http.ResponseWriter, r *http.Request) *HTTP
 		return authErr
 	}
 	taskID := r.PathValue("task_id")
-	item, err := s.filmDetail(taskID)
+	item, err := s.filmDetail(r.Context(), taskID)
 	if err != nil {
 		return err
+	}
+	if item == nil || r.Context().Err() != nil {
+		return nil
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	WriteJSON(w, http.StatusOK, item)

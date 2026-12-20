@@ -456,7 +456,20 @@ func (s *Service) fanartPaths(inputPath string, output map[string]any, includePl
 // serving a PY-written derivative cache hit (the NAS 4.35s fanart/0 first hit)
 // pays one readdir + one header/read instead of decoding the whole gallery.
 func (s *Service) fanartPathZero(inputPath string, output map[string]any) string {
+	path, _ := s.fanartPathZeroContext(context.Background(), inputPath, output)
+	return path
+}
+
+// fanartPathZeroContext is fanartPathZero with cancellation checkpoints before
+// each candidate's header/placeholder read.
+func (s *Service) fanartPathZeroContext(ctx context.Context, inputPath string, output map[string]any) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	for _, candidate := range s.fanartGalleryCandidates(inputPath, output) {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		if !candidate.ok {
 			continue
 		}
@@ -465,6 +478,9 @@ func (s *Service) fanartPathZero(inputPath string, output map[string]any) string
 		if candidatePlaceholder(candidate.key) {
 			continue
 		}
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		// Python: StillDuplicates.add raises OSError on an unreadable file and
 		// tasks._unique_stills skips it.
 		if file, err := os.Open(candidate.key.path); err != nil {
@@ -472,9 +488,9 @@ func (s *Service) fanartPathZero(inputPath string, output map[string]any) string
 		} else {
 			_ = file.Close()
 		}
-		return candidate.path
+		return candidate.path, nil
 	}
-	return ""
+	return "", nil
 }
 
 // fanartPathAt returns tasks._fanart_paths(input, output)[index] for index > 0
@@ -491,23 +507,47 @@ func (s *Service) fanartPathZero(inputPath string, output map[string]any) string
 // computeStillShared). If the gallery's decided order is already memoized the
 // index is answered from the digest cache without any decode.
 func (s *Service) fanartPathAt(inputPath string, output map[string]any, index int) string {
+	path, _ := s.fanartPathAtContext(context.Background(), inputPath, output, index)
+	return path
+}
+
+// fanartPathAtContext is fanartPathAt with cancellation checkpoints before
+// every prefix batch/decode. Already-started decodes finish (their per-file
+// decision is complete and may be shared); unstarted candidates are dropped
+// when the image request is canceled by navigation or a version switch.
+func (s *Service) fanartPathAtContext(ctx context.Context, inputPath string, output map[string]any, index int) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	candidates := s.fanartGalleryCandidates(inputPath, output)
 	if cached, ok := galleryOrders.get(galleryDigest("fanart", candidates)); ok {
-		if index >= 0 && index < len(cached) {
-			return cached[index]
+		if err := ctx.Err(); err != nil {
+			return "", err
 		}
-		return ""
+		if index >= 0 && index < len(cached) {
+			return cached[index], nil
+		}
+		return "", nil
 	}
 	duplicates := newStillDuplicates()
 	kept := 0
 	scanned := 0
 	var batch []galleryCandidate
 	for scanned < len(candidates) {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		// Collect just enough non-placeholder candidates to cover the remaining
 		// positions; a duplicate inside the batch extends the loop by one.
 		batch = batch[:0]
 		need := index + 1 - kept
 		for scanned < len(candidates) && len(batch) < need {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
 			candidate := candidates[scanned]
 			scanned++
 			if !candidate.ok || candidatePlaceholder(candidate.key) {
@@ -524,38 +564,67 @@ func (s *Service) fanartPathAt(inputPath string, output map[string]any, index in
 		}
 		// Parallel decode of the prefix batch; coalesced per key with the
 		// concurrent detail ClassifyStills warm and the other fanart requests.
-		WarmStillKeys(keys)
+		// A canceled request drops the unstarted jobs and returns ctx.Err
+		// before writing/returning a partial answer.
+		WarmStillKeysContext(ctx, keys)
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		for _, candidate := range batch {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
 			if placeholderForKey(candidate.key, candidate.ok) {
 				continue
 			}
-			distinct, err := duplicates.addKey(candidate.key, candidate.ok)
-			if err != nil || !distinct {
+			distinct, err := duplicates.addKeyContext(ctx, candidate.key, candidate.ok)
+			if err != nil {
+				if ctx.Err() != nil {
+					return "", ctx.Err()
+				}
+				continue
+			}
+			if !distinct {
 				continue
 			}
 			if kept == index {
-				return candidate.path
+				return candidate.path, nil
 			}
 			kept++
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // uniqueStills mirrors tasks._unique_stills using StillDuplicates.
 func uniqueStills(paths []string) []string {
+	out, _ := uniqueStillsContext(context.Background(), paths)
+	return out
+}
+
+func uniqueStillsContext(ctx context.Context, paths []string) ([]string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	seen := newStillDuplicates()
 	out := make([]string, 0, len(paths))
 	for _, path := range paths {
-		distinct, err := seen.Add(path)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		key, ok := stillKey(path)
+		distinct, err := seen.addKeyContext(ctx, key, ok)
 		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			continue
 		}
 		if distinct {
 			out = append(out, path)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // liveArtworkPaths mirrors tasks._live_artwork_paths.
@@ -615,8 +684,14 @@ func normCaseAbs(path string) string {
 
 // getCoverPath mirrors tasks.get_cover_path.
 func (s *Service) getCoverPath(ctx context.Context, taskID string, index int, includeExisting bool) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	task, err := s.getTaskRecord(ctx, taskID, false)
 	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
 		return "", nil
 	}
 	if task == nil {
@@ -624,6 +699,9 @@ func (s *Service) getCoverPath(ctx context.Context, taskID string, index int, in
 	}
 	if task == nil || index < 0 {
 		return "", nil
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 	status := stringOf(task["status"])
 	if status == "queued" || status == "running" {
@@ -664,11 +742,17 @@ func (s *Service) getCoverPath(ctx context.Context, taskID string, index int, in
 			return "", nil
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	output := s.taskImageOutput(ctx, taskID, task)
 	paths := coverPaths(taskInputDirectory(task), output)
 	fallbackCover := s.dataPath("task-covers", taskID+".jpg")
 	if fileExists(fallbackCover) && !containsString(paths, fallbackCover) {
 		paths = append(paths, fallbackCover)
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 	if index < len(paths) {
 		return paths[index], nil
@@ -678,8 +762,14 @@ func (s *Service) getCoverPath(ctx context.Context, taskID string, index int, in
 
 // getFanartPath mirrors tasks.get_fanart_path.
 func (s *Service) getFanartPath(ctx context.Context, taskID string, index int) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	task, err := s.getTaskRecord(ctx, taskID, false)
 	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
 		return "", nil
 	}
 	if task == nil {
@@ -687,6 +777,9 @@ func (s *Service) getFanartPath(ctx context.Context, taskID string, index int) (
 	}
 	if task == nil || index < 0 {
 		return "", nil
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 	live := liveArtworkPaths(task, "fanart")
 	hasLiveKey := false
@@ -705,11 +798,17 @@ func (s *Service) getFanartPath(ctx context.Context, taskID string, index int) (
 		if _, has := override["fanart"]; has {
 			var paths []string
 			for _, p := range stringList(override["fanart"]) {
+				if err := ctx.Err(); err != nil {
+					return "", err
+				}
 				if fileExists(p) && !isPlaceholder(p) {
 					paths = append(paths, p)
 				}
 			}
-			paths = uniqueStills(paths)
+			paths, err = uniqueStillsContext(ctx, paths)
+			if err != nil {
+				return "", err
+			}
 			if index < len(paths) {
 				return paths[index], nil
 			}
@@ -730,18 +829,32 @@ func (s *Service) getFanartPath(ctx context.Context, taskID string, index int) (
 		output = mapValue(legacyProgress(legacy), "output")
 	}
 	if index == 0 {
-		if path := s.fanartPathZero(taskInputDirectory(task), output); path != "" {
+		path, err := s.fanartPathZeroContext(ctx, taskInputDirectory(task), output)
+		if err != nil {
+			return "", err
+		}
+		if path != "" {
 			return path, nil
 		}
 		return "", nil
 	}
-	return s.fanartPathAt(taskInputDirectory(task), output, index), nil
+	path, err := s.fanartPathAtContext(ctx, taskInputDirectory(task), output, index)
+	if err != nil {
+		return "", err
+	}
+	return path, nil
 }
 
 // getBackdropPath mirrors tasks.get_backdrop_path.
 func (s *Service) getBackdropPath(ctx context.Context, taskID string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	task, err := s.getTaskRecord(ctx, taskID, false)
 	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
 		return "", nil
 	}
 	if task == nil {
@@ -749,6 +862,9 @@ func (s *Service) getBackdropPath(ctx context.Context, taskID string) (string, e
 	}
 	if task == nil {
 		return "", nil
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 	output := mergedOutput(task)
 	if trimmed(output["fanart_file"]) == "" {
@@ -759,6 +875,9 @@ func (s *Service) getBackdropPath(ctx context.Context, taskID string) (string, e
 		if parsed := mapValue(legacyProgress(legacy), "output"); parsed != nil {
 			output = parsed
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 	output = resolvedImageOutput(task, output)
 	value := trimmed(output["fanart_file"])
@@ -797,6 +916,9 @@ func (s *Service) getBackdropPath(ctx context.Context, taskID string) (string, e
 	}
 	for _, pattern := range patterns {
 		for _, name := range names {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
 			lower := strings.ToLower(name)
 			matched := false
 			switch {

@@ -7,7 +7,6 @@ import (
 	"image"
 	"image/color"
 	"io"
-	"os"
 
 	_ "image/gif"
 	_ "image/jpeg"
@@ -15,6 +14,8 @@ import (
 
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/webp"
+
+	"javsp-go/internal/readtrace"
 )
 
 // ErrUnsupportedFormat mirrors Pillow's "UnsupportedImage" boundary.
@@ -22,7 +23,7 @@ var ErrUnsupportedFormat = errors.New("unsupported image format")
 
 // DecodeFile decodes one image file (any registered format).
 func DecodeFile(path string) (image.Image, error) {
-	data, err := os.ReadFile(path)
+	data, err := readtrace.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +168,7 @@ func AutoOrient(img image.Image, raw []byte) image.Image {
 
 // DecodeAutoOrient reads and decodes an image, applying EXIF orientation.
 func DecodeAutoOrient(path string) (image.Image, error) {
-	data, err := os.ReadFile(path)
+	data, err := readtrace.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}

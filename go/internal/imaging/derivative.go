@@ -1,6 +1,7 @@
 package imaging
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"javsp-go/internal/readtrace"
 )
 
 // Cache budgets (artwork.py). Variables so tests can exercise pruning without
@@ -26,12 +29,35 @@ var (
 // ok=false (no error) when the source exceeds MaxSourcePixels, which callers
 // translate into serving the original file.
 func WriteDerivative(source, target, marker, revision string, boxW, boxH int) (bool, error) {
+	return WriteDerivativeContext(context.Background(), source, target, marker, revision, boxW, boxH)
+}
+
+// WriteDerivativeContext is WriteDerivative with a cancellation checkpoint
+// before the expensive read/decode. A request canceled while waiting in the
+// per-key flight returns here without creating a temp file or touching the
+// cache, so no half-written derivative or revision marker is left behind.
+// Once DecodeBytes starts the work runs to completion and publishes the same
+// atomic temp+rename result: a pure-Go decode cannot be interrupted safely,
+// and aborting it would also interrupt another request sharing this flight.
+func WriteDerivativeContext(ctx context.Context, source, target, marker, revision string, boxW, boxH int) (bool, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	folder := filepath.Dir(target)
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return false, err
 	}
-	data, err := os.ReadFile(source)
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	data, err := readtrace.ReadFile(source)
 	if err != nil {
+		return false, err
+	}
+	if err := ctx.Err(); err != nil {
 		return false, err
 	}
 	cfg, _, err := DecodeConfigBytes(data)
@@ -40,6 +66,9 @@ func WriteDerivative(source, target, marker, revision string, boxW, boxH int) (b
 	}
 	if cfg.Width*cfg.Height > MaxSourcePixels {
 		return false, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
 	}
 	// Decode without the 210 shared-decode cache: the 2s retention/in-flight
 	// table held decoded stills across concurrent detail requests and caused

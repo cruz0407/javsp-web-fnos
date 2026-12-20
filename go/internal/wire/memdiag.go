@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"javsp-go/internal/readtrace"
 )
 
 // 209 memory diagnostics.
@@ -129,6 +131,13 @@ func memDiagHandler() http.Handler {
 	}
 	mux.HandleFunc("/debug/gc", withGC(runtime.GC))
 	mux.HandleFunc("/debug/free", withGC(debug.FreeOSMemory))
+	mux.HandleFunc("/debug/readstats", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		writeMemDiagJSON(w, readtrace.TakeSnapshot())
+	})
 	mux.Handle("/debug/pprof/heap", pprof.Handler("heap"))
 	mux.Handle("/debug/pprof/goroutine", pprof.Handler("goroutine"))
 	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
