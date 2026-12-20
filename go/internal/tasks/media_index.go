@@ -431,6 +431,13 @@ func toInt64(v any) (int64, bool) {
 	}
 }
 
+// FingerprintAlgorithmVersion identifies the exact recipe used by Fingerprint
+// (sha256 over the decimal size plus the sorted 64 KiB blocks at offset 0,
+// size/2-32768 and size-65536). Any change to the offsets, block size or
+// hashing must bump this value so caches keyed on it recompute instead of
+// trusting fingerprints produced by an older recipe.
+const FingerprintAlgorithmVersion = "media-fingerprint-v1"
+
 // Fingerprint mirrors media_index.fingerprint: sha256 over size + three blocks
 // with a before/after stat consistency check.
 func Fingerprint(path string) (string, error) {
