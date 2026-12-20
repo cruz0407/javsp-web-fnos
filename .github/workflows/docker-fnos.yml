@@ -39,6 +39,14 @@ jobs:
           cache: true
           cache-dependency-path: go/go.sum
 
+      - name: Install Python deps for real browser bridge integration test
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet --break-system-packages \
+            "lxml[html-clean]>=6.1,<7" "requests[socks]>=2.34,<3" \
+            "PyYAML>=6.0.3,<7" "pycryptodome>=4,<5" "Pillow>=12.3,<13" \
+            "pydantic-extra-types>=2.11,<3" "packaging>=26,<27"
+
       - name: Install libwebp-dev (1.6.0 or recorded distro default)
         run: |
           set -euo pipefail
