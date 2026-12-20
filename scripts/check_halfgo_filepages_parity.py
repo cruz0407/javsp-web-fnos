@@ -26,6 +26,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import hashlib
 import http.client
@@ -137,6 +138,15 @@ def run_side(binary: Path, fixture_work: Path, work: Path, side: str, args):
     try:
         index_state = server.wait_index_ready()
         manifest = json.loads((fixture_work / "fixture-manifest.json").read_text(encoding="utf-8"))
+        # Lab 226: the first side's previews step writes preview.jpg into the
+        # shared fixture media tree, so the second side would see a preview
+        # that did not exist for the first side's cold capture. Reset the
+        # intentionally-missing preview files before each side (synthetic
+        # fixture only) so both sides start from the same media state.
+        for film in manifest["films"]:
+            if not film.get("has_preview", True):
+                with contextlib.suppress(OSError):
+                    (Path(film["folder"]) / "preview.jpg").unlink()
         pages_cold = {}
         pages_hot = {}
         revalidate = {}

@@ -603,11 +603,19 @@ class StageServer:
                "-novnc-dir", str(self.data_dir.parent / "novnc"),
                "-version", version, "-no-scheduler", "-no-task-workers"]
         self.proc = launch_in_cgroup(cmd, env, self.cg, self.log_lines)
-        try:
-            self.cgroup_member = Path(f"/proc/{self.proc.pid}/cgroup").read_text().strip()
-        except OSError:
-            self.cgroup_member = ""
         expected = cgroup_rel_path(self.cg)
+        deadline = time.monotonic() + 5.0
+        self.cgroup_member = ""
+        while time.monotonic() < deadline:
+            try:
+                self.cgroup_member = Path(f"/proc/{self.proc.pid}/cgroup").read_text().strip()
+            except OSError:
+                self.cgroup_member = ""
+            if expected in self.cgroup_member:
+                break
+            if self.proc.poll() is not None:
+                break
+            time.sleep(0.02)
         if expected not in self.cgroup_member:
             raise RuntimeError(f"server pid {self.proc.pid} not in target cgroup: "
                                f"{self.cgroup_member!r} expected {expected!r}")
@@ -731,6 +739,33 @@ def db_counts(data_dir: Path):
         except Exception:  # noqa: BLE001
             out[label] = None
     return out
+
+
+
+def manifest_video_paths(manifest):
+    out = []
+    for film in manifest.get("films", []):
+        video = film.get("video")
+        if video:
+            out.append(Path(video))
+    return out
+
+
+def video_resident_bytes(paths):
+    return sum(mincore_resident_bytes(p) for p in paths if p.is_file())
+
+
+def media_index_rows(data_dir: Path):
+    path = data_dir / "media_index.db"
+    if not path.is_file():
+        return 0
+    try:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        rows = conn.execute("SELECT count(*) FROM media_index").fetchone()[0]
+        conn.close()
+        return rows
+    except Exception:  # noqa: BLE001
+        return None
 
 
 class Scenario:
@@ -919,8 +954,13 @@ class Scenario:
         self.stages = []
         # pre-cold verify
         drop = self.pre_cold()
+        video_paths = manifest_video_paths(self.manifest)
         scenario_meta = {"name": self.name, "pre_cold": drop,
                          "fixture_manifest": {k: self.manifest.get(k) for k in ("total_media_bytes",)},
+                         "videos": {"count": len(video_paths),
+                                    "total_bytes": sum(p.stat().st_size for p in video_paths if p.is_file()),
+                                    "resident_bytes_after_pre_cold": video_resident_bytes(video_paths)},
+                         "media_index_rows": media_index_rows(self.data_dir),
                          "font_source": str(self.font_source) if self.font_source else None,
                          "font_copy": str(self.font_copy) if self.font_copy else None}
         cg_start = self.cg.snapshot()
@@ -1010,7 +1050,7 @@ class Scenario:
             self.stages.append(res)
 
         # idle with the preview server still alive
-        idle = self._observe_idle(server)
+        idle = self._observe_idle(server, manifest_video_paths(self.manifest))
         server.stop()
         time.sleep(0.2)
         idle["post_stop_cgroup"] = self.cg.snapshot()
@@ -1020,7 +1060,7 @@ class Scenario:
                 "cgroup_start": cg_start, "stages": self.stages,
                 "drops": self.drops, "idle": idle}
 
-    def _observe_idle(self, server):
+    def _observe_idle(self, server, video_paths):
         total = self.idle_seconds
         if total <= 0:
             return {"duration_seconds": 0, "checkpoints": [], "series": []}
@@ -1045,6 +1085,13 @@ class Scenario:
                     snap = self.cg.snapshot()
                     stat = snap.get("stat", {})
                     tree = monitor.tree_totals()
+                    idx_state = ""
+                    with contextlib.suppress(Exception):
+                        st, raw, _, _ = http_json(server.port, "GET", "/api/image-search/status",
+                                                  cookie=server.cookie, timeout=3)
+                        if st == 200:
+                            payload = json.loads(raw)
+                            idx_state = f"{payload.get('last_finished_at')}|{payload.get('scanned_films')}|{payload.get('skipped')}"
                     series.append({
                         "t_s": round(elapsed, 1),
                         "memory_current": snap.get("memory_current"),
@@ -1052,9 +1099,14 @@ class Scenario:
                         "inactive_file": stat.get("inactive_file"),
                         "anon": stat.get("anon"), "kernel": stat.get("kernel"),
                         "shmem": stat.get("shmem"),
+                        "cpu_usage_usec": snap.get("cpu_usage_usec"),
+                        "video_resident": video_resident_bytes(video_paths),
                         "tree_pss": tree["memory"].get("Pss"),
                         "tree_rss": tree["memory"].get("VmRSS"),
                         "main_rchar": tree["io"].get("main_rchar"),
+                        "main_read_bytes": tree["io"].get("main_read_bytes"),
+                        "main_syscr": tree["io"].get("main_syscr"),
+                        "index_state": idx_state,
                     })
                     next_sample = elapsed + (5.0 if total >= 60 else 1.0)
                 for cp in checkpoints:
@@ -1062,11 +1114,19 @@ class Scenario:
                         snap = self.cg.snapshot()
                         res = scan_residency(self.fixture, self.font_copy)
                         tree = monitor.tree_totals()
+                        idx_status = None
+                        with contextlib.suppress(Exception):
+                            st, raw, _, _ = http_json(server.port, "GET", "/api/image-search/status",
+                                                      cookie=server.cookie, timeout=3)
+                            if st == 200:
+                                idx_status = json.loads(raw)
                         cps.append({
                             "t_target": cp,
                             "t_actual": round(elapsed, 2),
                             "cgroup": snap,
                             "residency": res,
+                            "video_resident": video_resident_bytes(video_paths),
+                            "index_status": idx_status,
                             "unaccounted_file_bytes": _unaccounted(snap, res),
                             "process": tree,
                         })
@@ -1075,8 +1135,16 @@ class Scenario:
             snap = self.cg.snapshot()
             res = scan_residency(self.fixture, self.font_copy)
             tree = monitor.tree_totals()
+            idx_status = None
+            with contextlib.suppress(Exception):
+                st, raw, _, _ = http_json(server.port, "GET", "/api/image-search/status",
+                                          cookie=server.cookie, timeout=3)
+                if st == 200:
+                    idx_status = json.loads(raw)
             cps.append({"t_target": total, "t_actual": round(time.perf_counter() - start, 2),
                         "cgroup": snap, "residency": res,
+                        "video_resident": video_resident_bytes(video_paths),
+                        "index_status": idx_status,
                         "unaccounted_file_bytes": _unaccounted(snap, res),
                         "process": tree})
         finally:
