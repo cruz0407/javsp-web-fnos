@@ -77,24 +77,56 @@ type statusRecorder struct {
 	status      int
 	body        bytes.Buffer
 	wroteHeader bool
+	// passthrough is set when the response cannot be compressed (image,
+	// video, event stream, 304, ...): headers/body are forwarded to the
+	// underlying writer immediately instead of buffering the whole body in
+	// memory. This is what makes streaming image responses allocation-free.
+	passthrough bool
+	target      http.ResponseWriter
 }
 
-func newStatusRecorder() *statusRecorder {
-	return &statusRecorder{header: http.Header{}}
+func newStatusRecorder(target http.ResponseWriter) *statusRecorder {
+	return &statusRecorder{header: http.Header{}, target: target}
 }
 
 func (r *statusRecorder) Header() http.Header { return r.header }
 
+func (r *statusRecorder) enablePassthrough() {
+	if r.passthrough {
+		return
+	}
+	r.passthrough = true
+	if r.target == nil {
+		return
+	}
+	copyHeader(r.target.Header(), r.header)
+}
+
 func (r *statusRecorder) WriteHeader(status int) {
-	if !r.wroteHeader {
-		r.status = status
-		r.wroteHeader = true
+	if r.wroteHeader {
+		return
+	}
+	r.status = status
+	r.wroteHeader = true
+	if r.target == nil {
+		return
+	}
+	if contentTypeExcluded(r.header) || status == http.StatusNotModified ||
+		status == http.StatusPartialContent || r.header.Get("Content-Encoding") != "" {
+		r.enablePassthrough()
+		r.target.WriteHeader(status)
 	}
 }
 
 func (r *statusRecorder) Write(p []byte) (int, error) {
 	if !r.wroteHeader {
 		r.WriteHeader(http.StatusOK)
+	}
+	if r.passthrough {
+		if r.target != nil {
+			return r.target.Write(p)
+		}
+		return len(p), nil
 	}
 	return r.body.Write(p)
 }
@@ -154,8 +186,13 @@ func gzipMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		rec := newStatusRecorder()
+		rec := newStatusRecorder(w)
 		next.ServeHTTP(rec, r)
+		if rec.passthrough {
+			// status/headers/body already went to the client (uncompressed
+			// content type): never buffer or gzip these responses.
+			return
+		}
 		status := rec.status
 		if status == 0 {
 			status = http.StatusOK
@@ -201,7 +238,7 @@ func assetCacheMiddleware(next http.Handler, assetVersion func() string) http.Ha
 			next.ServeHTTP(w, r)
 			return
 		}
-		rec := newStatusRecorder()
+		rec := newStatusRecorder(w)
 		next.ServeHTTP(rec, r)
 		status := rec.status
 		if status == 0 {

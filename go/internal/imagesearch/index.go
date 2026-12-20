@@ -31,6 +31,7 @@ import (
 
 	"javsp-go/internal/httpsrv"
 	"javsp-go/internal/imaging"
+	"javsp-go/internal/readtrace"
 	"javsp-go/internal/tasks"
 )
 
@@ -898,7 +899,7 @@ func uniqueStrings(values []string) []string {
 }
 
 func readPicture(path, stamp string) ([]byte, error) {
-	file, err := os.Open(path)
+	file, err := readtrace.Open(path)
 	if err != nil {
 		return nil, err
 	}

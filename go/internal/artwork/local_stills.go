@@ -17,6 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"javsp-go/internal/imaging"
+	"javsp-go/internal/readtrace"
 )
 
 // local_stills.py constants.
@@ -94,7 +95,7 @@ func stillsSettings(task map[string]any) (bool, int) {
 	if configPath == "" || !fileExists(configPath) {
 		return false, stillsDefaultCount
 	}
-	data, err := os.ReadFile(configPath)
+	data, err := readtrace.ReadFile(configPath)
 	if err != nil {
 		return false, stillsDefaultCount
 	}

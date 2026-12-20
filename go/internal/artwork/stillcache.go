@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 
 	"javsp-go/internal/imaging"
+	"javsp-go/internal/readtrace"
 )
 
 // Stat-keyed artwork decision caches, porting the two functools.lru_cache
@@ -185,7 +186,7 @@ func signatureFromImage(img image.Image, content []byte, digest [32]byte) stillS
 // computePlaceholder derives only the placeholder verdict (one read, one
 // decode), matching _cached_placeholder's work profile.
 func computePlaceholder(key stillStatKey) bool {
-	content, err := os.ReadFile(key.path)
+	content, err := readtrace.ReadFile(key.path)
 	if err != nil {
 		return false
 	}
@@ -233,7 +234,7 @@ var stillDecodeCount atomic.Int64
 // cache misses.
 func computeStill(key stillStatKey) (bool, stillSignature, error) {
 	stillDecodeCount.Add(1)
-	content, err := os.ReadFile(key.path)
+	content, err := readtrace.ReadFile(key.path)
 	if err != nil {
 		return false, stillSignature{}, err
 	}
@@ -276,6 +277,15 @@ func computeStillShared(key stillStatKey) (bool, stillSignature, error) {
 			return placeholder.(bool), sig.(stillSignature), nil
 		}
 	}
+	// Persistent decision cache (phase 2): a cold process reuses decisions for
+	// unchanged files (same stat vector) without reading the original still.
+	if store := currentDecisionStore(); store != nil {
+		if placeholder, sig, ok := store.lookup(key); ok {
+			placeholderCache.put(key, placeholder)
+			signatureCache.put(key, sig)
+			return placeholder, sig, nil
+		}
+	}
 	stillFlights.mu.Lock()
 	if flight, ok := stillFlights.m[key]; ok {
 		stillFlights.mu.Unlock()
@@ -298,6 +308,9 @@ func computeStillShared(key stillStatKey) (bool, stillSignature, error) {
 	if flight.err == nil {
 		placeholderCache.put(key, flight.placeholder)
 		signatureCache.put(key, flight.sig)
+		if store := currentDecisionStore(); store != nil {
+			store.store(key, flight.placeholder, flight.sig)
+		}
 	}
 	stillFlights.mu.Lock()
 	if stillFlights.m[key] == flight {
@@ -316,7 +329,7 @@ func computeStillShared(key stillStatKey) (bool, stillSignature, error) {
 // fanart/0 fast path, generalised to every gallery candidate). Only the rare
 // DMM-shaped file is decoded.
 func headerPlaceholder(key stillStatKey) bool {
-	file, err := os.Open(key.path)
+	file, err := readtrace.Open(key.path)
 	if err != nil {
 		return false
 	}
@@ -331,7 +344,7 @@ func headerPlaceholder(key stillStatKey) bool {
 	if math.Abs(float64(cfg.Width)/float64(cfg.Height)-90.0/122.0) > 0.015 {
 		return false
 	}
-	content, err := os.ReadFile(key.path)
+	content, err := readtrace.ReadFile(key.path)
 	if err != nil {
 		return false
 	}
@@ -344,6 +357,13 @@ func headerPlaceholder(key stillStatKey) bool {
 func candidatePlaceholder(key stillStatKey) bool {
 	if value, ok := placeholderCache.get(key); ok {
 		return value.(bool)
+	}
+	if store := currentDecisionStore(); store != nil {
+		if placeholder, sig, ok := store.lookup(key); ok {
+			placeholderCache.put(key, placeholder)
+			signatureCache.put(key, sig)
+			return placeholder
+		}
 	}
 	placeholder := headerPlaceholder(key)
 	placeholderCache.put(key, placeholder)
@@ -371,6 +391,13 @@ func grayMatchesDMM(gray []uint8) bool {
 func cachedPlaceholder(key stillStatKey) bool {
 	if value, ok := placeholderCache.get(key); ok {
 		return value.(bool)
+	}
+	if store := currentDecisionStore(); store != nil {
+		if placeholder, sig, ok := store.lookup(key); ok {
+			placeholderCache.put(key, placeholder)
+			signatureCache.put(key, sig)
+			return placeholder
+		}
 	}
 	placeholder := computePlaceholder(key)
 	placeholderCache.put(key, placeholder)

@@ -18,6 +18,8 @@ import (
 	"golang.org/x/image/font/basicfont"
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
+
+	"javsp-go/internal/readtrace"
 )
 
 // Preview collage constants copied from javsp_web/local_preview.py.
@@ -272,7 +274,7 @@ func loadFontDataLocked() ([]byte, error) {
 		candidates = append([]string{env}, candidates...)
 	}
 	for _, candidate := range candidates {
-		data, err := os.ReadFile(candidate)
+		data, err := readtrace.ReadFile(candidate)
 		if err == nil && len(data) > 0 {
 			fontData = data
 			return fontData, nil

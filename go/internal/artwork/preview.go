@@ -20,6 +20,7 @@ import (
 
 	"javsp-go/internal/httpsrv"
 	"javsp-go/internal/imaging"
+	"javsp-go/internal/readtrace"
 )
 
 // local_preview.py constants.
@@ -314,7 +315,7 @@ func (s *Service) previewCacheFile(taskID string, source map[string]any) string 
 }
 
 func fileDigestHex(path string) string {
-	data, err := os.ReadFile(path)
+	data, err := readtrace.ReadFile(path)
 	if err != nil {
 		return ""
 	}

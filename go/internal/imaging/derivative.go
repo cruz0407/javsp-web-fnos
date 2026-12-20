@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"javsp-go/internal/readtrace"
 )
 
 // Cache budgets (artwork.py). Variables so tests can exercise pruning without
@@ -30,7 +32,7 @@ func WriteDerivative(source, target, marker, revision string, boxW, boxH int) (b
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return false, err
 	}
-	data, err := os.ReadFile(source)
+	data, err := readtrace.ReadFile(source)
 	if err != nil {
 		return false, err
 	}

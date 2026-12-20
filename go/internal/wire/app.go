@@ -426,6 +426,9 @@ func New(opts Options) (*App, error) {
 	// not ported (fnOS fallback / media-* 404); CoverBrowser -> desktop WS 503.
 	crawlerStore := crawlerconfig.NewStore(opts.DataDir, app.Data)
 	app.crawlerStore = crawlerStore
+	// Phase 2: persist still placeholder/signature decisions across restarts
+	// (stat-vector keyed, bounded, best-effort; JAVSP_STILL_DECISIONS=0 opts out).
+	artwork.ConfigureStillDecisionStore(opts.DataDir)
 	app.Artwork = artwork.New(artwork.Deps{
 		DataDir:          opts.DataDir,
 		Tasks:            app.taskRepo(),
