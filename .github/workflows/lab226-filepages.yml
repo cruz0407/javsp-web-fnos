@@ -1,10 +1,9 @@
-name: Lab 226 Linux file-page measurement (non-publishing)
+name: Lab 226 natural idle (existing, single process, A vs D, non-publishing)
 
-# Ephemeral measurement-only workflow on a unique lab branch.
-# Permissions: contents: read. No registry/packages write, no release/deploy,
-# no PR, no artifact retention beyond the run. Uses only synthetic fixtures
-# generated inside each job and measures a dedicated cgroup v2 subtree.
-
+# Ephemeral measurement-only workflow on the unique lab branch.
+# Only the existing-index scenario; one server process per job; no drop,
+# restart, memory limit or pressure after the pre-launch cold self-check.
+# Periodic image-index rescan (300s) remains enabled.
 on:
   push:
     branches: [cruz0407/lab226-linux-202612202357]
@@ -21,20 +20,20 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  LAB226_IDLE_SECONDS: '600'
+  LAB226_NATURAL_IDLE_SECONDS: '600'
   GOTOOLCHAIN: local
   GOPROXY: 'https://proxy.golang.org,direct'
   GOFLAGS: '-mod=mod'
 
 jobs:
-  measure:
-    name: measure ${{ matrix.version }}
+  natural:
+    name: natural existing ${{ matrix.version }}
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        version: [A, B, C, D]
+        version: [A, D]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,15 +41,10 @@ jobs:
 
       - name: Cgroup v2 diagnostics
         run: |
-          set -x
           cat /proc/self/cgroup || true
-          ls -la /sys/fs/cgroup | head -30 || true
           cat /sys/fs/cgroup/cgroup.controllers || true
           cat /sys/fs/cgroup/cgroup.subtree_control || true
-          cat /sys/fs/cgroup/cgroup.procs | head || true
           id
-          which systemd-run || true
-          systemd-run --version 2>&1 | head -2 || true
 
       - name: Install toolchain deps (Go, libwebp, Python seed deps, ffmpeg)
         run: |
@@ -75,7 +69,7 @@ jobs:
           cache: true
           cache-dependency-path: go/go.sum
 
-      - name: Build version A and target ${{ matrix.version }}
+      - name: Build A and ${{ matrix.version }}
         run: |
           set -euo pipefail
           mkdir -p /tmp/bin /tmp/src
@@ -90,103 +84,27 @@ jobs:
           }
           build 3911c8dc483a27d1342624ab1fb07f7cd0da03fc A
           if [ "${{ matrix.version }}" != "A" ]; then
-            case "${{ matrix.version }}" in
-              B) sha="4fe168a8" ;;
-              C) sha="c67b5680" ;;
-              D) sha="b0609f9488c23f2db7e2792c179dee985383d403" ;;
-              *) echo "unknown version"; exit 1 ;;
-            esac
-            build "$sha" "${{ matrix.version }}"
+            build b0609f9488c23f2db7e2792c179dee985383d403 D
           fi
 
-      - name: Measure ${{ matrix.version }} in isolated cgroup v2
+      - name: Natural idle ${{ matrix.version }} (single process, no drop/restart)
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/out"
-          sudo env "PATH=$PATH" "HOME=$HOME" "PYTHONUTF8=1" /usr/bin/python3 scripts/lab226/linux_filepages.py \
+          sudo env "PATH=$PATH" "HOME=$HOME" "PYTHONUTF8=1" /usr/bin/python3 scripts/lab226/natural_idle.py \
             --version "${{ matrix.version }}" \
             --bin-target "/tmp/bin/javsp-go-${{ matrix.version }}" \
             --bin-a /tmp/bin/javsp-go-A \
-            --work "/tmp/lab226-${{ matrix.version }}" \
+            --work "/tmp/lab226-natural-${{ matrix.version }}" \
             --out "$GITHUB_WORKSPACE/out/${{ matrix.version }}.json" \
-            --idle-seconds "$LAB226_IDLE_SECONDS"
+            --idle-seconds "$LAB226_NATURAL_IDLE_SECONDS"
           sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE/out"
 
       - name: Upload raw measurement
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: lab226-${{ matrix.version }}
-          path: out/
-          if-no-files-found: warn
-          retention-days: 7
-
-  parity:
-    name: parity A-vs-B A-vs-C
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Install deps
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebp-dev pkg-config ffmpeg
-          if ! python3 -m pip --version >/dev/null 2>&1; then
-            sudo apt-get install -y python3-pip
-          fi
-          python3 -m pip install --quiet --disable-pip-version-check --break-system-packages \
-            "PyYAML>=6.0.3,<7" "requests[socks]>=2.34,<3" "Pillow>=12.3,<13" \
-            "pycryptodome>=4,<5" "fastapi>=0.143,<1" "pydantic>=2,<3" \
-            "croniter>=6.2,<7" "lxml[html-clean]>=6.1,<7" "packaging>=26,<27" \
-            "anyio>=4,<5" "cloudscraper>=1.2.71,<2" "pydantic-extra-types>=2.11,<3" \
-            "python-multipart>=0.0.32,<1" "pendulum>=3.3,<4" "confz>=2.1,<3"
-          python3 -c 'import PIL, Crypto, yaml, fastapi; print("deps ok")'
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.24'
-          cache: true
-          cache-dependency-path: go/go.sum
-      - name: Build A/B/C/D
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/bin /tmp/src
-          for spec in "A:3911c8dc483a27d1342624ab1fb07f7cd0da03fc" "B:4fe168a8" "C:c67b5680" "D:b0609f9488c23f2db7e2792c179dee985383d403"; do
-            name="${spec%%:*}"; sha="${spec#*:}"
-            mkdir -p "/tmp/src/$name"
-            git archive "$sha" go | tar -x -C "/tmp/src/$name"
-            (cd "/tmp/src/$name/go" && CGO_ENABLED=1 GOOS=linux GOARCH=amd64 \
-              go build -trimpath -buildvcs=false -ldflags='-s -w' -o "/tmp/bin/javsp-go-$name" .)
-          done
-      - name: Focused D HTTP/cache regression tests (non-root runner)
-        run: |
-          set -euo pipefail
-          mkdir -p "$GITHUB_WORKSPACE/out"
-          cd /tmp/src/D/go
-          CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go test ./internal/artwork ./internal/httpsrv \
-            -run 'TestServeFileStream|TestBoxedDerivative|TestServeArtworkFileMissing|TestImageHTTPParity|TestHeadImageResponse|TestStillDecisionStore' \
-            -count=1 -v | tee "$GITHUB_WORKSPACE/out/d-focused-tests.log"
-      - name: Parity A vs B, C, D (each with its own prepared fixture/decisions)
-        run: |
-          set -euo pipefail
-          mkdir -p "$GITHUB_WORKSPACE/out"
-          for pair in "B:4fe168a8" "C:c67b5680" "D:b0609f9488c23f2db7e2792c179dee985383d403"; do
-            name="${pair%%:*}"; sha="${pair#*:}"
-            work="/tmp/parity-$name"
-            python3 scripts/bench_halfgo_filepages.py --work "$work" --films 10 --stills 8 \
-              --width 1280 --height 720 --seed-only
-            python3 scripts/bench_halfgo_filepages.py --work "$work" --films 10 --stills 8 \
-              --width 1280 --height 720 --go-binary "/tmp/bin/javsp-go-$name" --prepare-index
-            python3 scripts/check_halfgo_filepages_parity.py --fixture-work "$work" \
-              --base /tmp/bin/javsp-go-A --opt "/tmp/bin/javsp-go-$name" \
-              --work "/tmp/parity-run-$name" --json "$GITHUB_WORKSPACE/out/parity-A$name.json"
-          done
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: lab226-parity
+          name: lab226-natural-${{ matrix.version }}
           path: out/
           if-no-files-found: warn
           retention-days: 7
