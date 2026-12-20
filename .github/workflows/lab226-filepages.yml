@@ -1,0 +1,161 @@
+name: Lab 226 Linux file-page measurement (non-publishing)
+
+# Ephemeral measurement-only workflow on a unique lab branch.
+# Permissions: contents: read. No registry/packages write, no release/deploy,
+# no PR, no artifact retention beyond the run. Uses only synthetic fixtures
+# generated inside each job and measures a dedicated cgroup v2 subtree.
+
+on:
+  push:
+    branches: [cruz0407/lab226-linux-202612202357]
+    paths:
+      - scripts/lab226/**
+      - .github/workflows/lab226-filepages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab226-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  LAB226_IDLE_SECONDS: '5'
+  GOTOOLCHAIN: local
+  GOPROXY: 'https://proxy.golang.org,direct'
+  GOFLAGS: '-mod=mod'
+
+jobs:
+  measure:
+    name: measure ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [A, B, C]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Cgroup v2 diagnostics
+        run: |
+          set -x
+          cat /proc/self/cgroup || true
+          ls -la /sys/fs/cgroup | head -30 || true
+          cat /sys/fs/cgroup/cgroup.controllers || true
+          cat /sys/fs/cgroup/cgroup.subtree_control || true
+          cat /sys/fs/cgroup/cgroup.procs | head || true
+          id
+          which systemd-run || true
+          systemd-run --version 2>&1 | head -2 || true
+
+      - name: Install toolchain deps (Go, libwebp, Python PIL, ffmpeg)
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebp-dev pkg-config python3-pil ffmpeg
+          ffmpeg -version | head -1
+          /usr/bin/python3 -c 'import PIL; print("PIL", PIL.__version__)'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: true
+          cache-dependency-path: go/go.sum
+
+      - name: Build version A and target ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/bin /tmp/src
+          build() {
+            local sha="$1" name="$2"
+            rm -rf "/tmp/src/$name"
+            mkdir -p "/tmp/src/$name"
+            git archive "$sha" go | tar -x -C "/tmp/src/$name"
+            (cd "/tmp/src/$name/go" && CGO_ENABLED=1 GOOS=linux GOARCH=amd64 \
+              go build -trimpath -buildvcs=false -ldflags='-s -w' -o "/tmp/bin/javsp-go-$name" .)
+            sha256sum "/tmp/bin/javsp-go-$name"
+          }
+          build 3911c8dc483a27d1342624ab1fb07f7cd0da03fc A
+          if [ "${{ matrix.version }}" != "A" ]; then
+            build "${{ matrix.version == 'B' && '4fe168a8' || 'c67b5680' }}" "${{ matrix.version }}"
+          fi
+
+      - name: Measure ${{ matrix.version }} in isolated cgroup v2
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          sudo env "PATH=$PATH" "PYTHONUTF8=1" /usr/bin/python3 scripts/lab226/linux_filepages.py \
+            --version "${{ matrix.version }}" \
+            --bin-target "/tmp/bin/javsp-go-${{ matrix.version }}" \
+            --bin-a /tmp/bin/javsp-go-A \
+            --work "/tmp/lab226-${{ matrix.version }}" \
+            --out "$GITHUB_WORKSPACE/out/${{ matrix.version }}.json" \
+            --idle-seconds "$LAB226_IDLE_SECONDS"
+          sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE/out"
+
+      - name: Upload raw measurement
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab226-${{ matrix.version }}
+          path: out/
+          if-no-files-found: warn
+          retention-days: 7
+
+  parity:
+    name: parity A-vs-B A-vs-C
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install deps
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebp-dev pkg-config python3-pil ffmpeg
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: true
+          cache-dependency-path: go/go.sum
+      - name: Build A/B/C
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/bin /tmp/src
+          for spec in "A:3911c8dc483a27d1342624ab1fb07f7cd0da03fc" "B:4fe168a8" "C:c67b5680"; do
+            name="${spec%%:*}"; sha="${spec#*:}"
+            mkdir -p "/tmp/src/$name"
+            git archive "$sha" go | tar -x -C "/tmp/src/$name"
+            (cd "/tmp/src/$name/go" && CGO_ENABLED=1 GOOS=linux GOARCH=amd64 \
+              go build -trimpath -buildvcs=false -ldflags='-s -w' -o "/tmp/bin/javsp-go-$name" .)
+          done
+      - name: Seed small fixture + prepare index with C
+        run: |
+          set -euo pipefail
+          python3 scripts/bench_halfgo_filepages.py --work /tmp/parity --films 10 --stills 8 \
+            --width 1280 --height 720 --seed-only
+          python3 scripts/bench_halfgo_filepages.py --work /tmp/parity --films 10 --stills 8 \
+            --width 1280 --height 720 --go-binary /tmp/bin/javsp-go-C --prepare-index
+      - name: Run parity A vs B and A vs C
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          python3 scripts/check_halfgo_filepages_parity.py --fixture-work /tmp/parity \
+            --base /tmp/bin/javsp-go-A --opt /tmp/bin/javsp-go-B \
+            --work /tmp/parity-AB --json "$GITHUB_WORKSPACE/out/parity-AB.json"
+          python3 scripts/check_halfgo_filepages_parity.py --fixture-work /tmp/parity \
+            --base /tmp/bin/javsp-go-A --opt /tmp/bin/javsp-go-C \
+            --work /tmp/parity-AC --json "$GITHUB_WORKSPACE/out/parity-AC.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lab226-parity
+          path: out/
+          if-no-files-found: warn
+          retention-days: 7
