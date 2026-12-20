@@ -55,6 +55,13 @@ var (
 	stillDecisionPruneEvery = 256
 )
 
+// stillDecisionKeyVersion is mixed into every persisted key. Bump it whenever
+// the placeholder or signature algorithm changes: rows written by an older
+// build then miss and are recomputed from the file bytes instead of being
+// reused across an upgrade with stale semantics. It is a variable so tests
+// can prove a version change invalidates existing rows.
+var stillDecisionKeyVersion = "still-decisions-v1"
+
 type stillDecisionStore struct {
 	mu       sync.Mutex
 	path     string
@@ -168,6 +175,8 @@ func (s *stillDecisionStore) ensure() bool {
 func decisionKey(key stillStatKey) string {
 	hasher := sha256.New()
 	var buf [8]byte
+	hasher.Write([]byte(stillDecisionKeyVersion))
+	hasher.Write([]byte{0})
 	hasher.Write([]byte(key.path))
 	hasher.Write([]byte{0})
 	binary.LittleEndian.PutUint64(buf[:], uint64(key.size))

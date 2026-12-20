@@ -89,6 +89,14 @@ func newStatusRecorder(target http.ResponseWriter) *statusRecorder {
 	return &statusRecorder{header: http.Header{}, target: target}
 }
 
+// newBufferedStatusRecorder keeps the pre-streaming behaviour: the handler
+// response is buffered so middleware that rewrites headers after next returns
+// (assetCacheMiddleware's Cache-Control) still runs before anything is sent.
+// With a nil target WriteHeader only records the status and Write buffers.
+func newBufferedStatusRecorder() *statusRecorder {
+	return &statusRecorder{header: http.Header{}}
+}
+
 func (r *statusRecorder) Header() http.Header { return r.header }
 
 func (r *statusRecorder) enablePassthrough() {
@@ -238,7 +246,7 @@ func assetCacheMiddleware(next http.Handler, assetVersion func() string) http.Ha
 			next.ServeHTTP(w, r)
 			return
 		}
-		rec := newStatusRecorder(w)
+		rec := newBufferedStatusRecorder()
 		next.ServeHTTP(rec, r)
 		status := rec.status
 		if status == 0 {

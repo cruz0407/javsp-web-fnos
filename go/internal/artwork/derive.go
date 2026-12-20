@@ -66,6 +66,11 @@ func (s *Service) imageResponseInfoPortrait(w http.ResponseWriter, r *http.Reque
 		"Cache-Control": "private, no-cache",
 		"ETag":          etag,
 	}
+	// HEAD keeps the GET headers (Content-Length/ETag) but must never stream
+	// the file body: io.Copy to the raw net/http ResponseWriter would take its
+	// ReadFrom/sendfile fast path, which bypasses net/http's HEAD write-eating
+	// and puts the whole image on the wire.
+	head := r.Method == http.MethodHead
 	if ifNoneMatchMatches(r.Header.Get("If-None-Match"), etag) {
 		for key, value := range headers {
 			w.Header().Set(key, value)
@@ -79,7 +84,7 @@ func (s *Service) imageResponseInfoPortrait(w http.ResponseWriter, r *http.Reque
 		target := filepath.Join(folder, key+".jpg")
 		marker := filepath.Join(folder, key+".revision")
 		if err := os.MkdirAll(folder, 0o755); err != nil {
-			return s.serveFile(w, sourcePath, headers)
+			return s.serveFile(w, sourcePath, headers, head)
 		}
 		cached := func() bool {
 			if !fileExists(target) {
@@ -99,10 +104,10 @@ func (s *Service) imageResponseInfoPortrait(w http.ResponseWriter, r *http.Reque
 				if writeErr != nil {
 					// Python returns FileResponse(source) whenever _write_derivative
 					// reports failure (OSError/ValueError/DecompressionBomb).
-					return s.serveFile(w, sourcePath, headers)
+					return s.serveFile(w, sourcePath, headers, head)
 				}
 				if !ok {
-					return s.serveFile(w, sourcePath, headers)
+					return s.serveFile(w, sourcePath, headers, head)
 				}
 			} else {
 				select {
@@ -112,17 +117,24 @@ func (s *Service) imageResponseInfoPortrait(w http.ResponseWriter, r *http.Reque
 				if !cached() {
 					ok, writeErr := imaging.WriteDerivative(sourcePath, target, marker, revision, boxW, boxH)
 					if writeErr != nil || !ok {
-						return s.serveFile(w, sourcePath, headers)
+						return s.serveFile(w, sourcePath, headers, head)
 					}
 				}
 			}
 		}
-		if err := s.serveArtworkFile(w, target, "image/jpeg", headers); err != nil {
-			return s.serveFile(w, sourcePath, headers)
+		started, err := s.serveArtworkFile(w, target, "image/jpeg", headers, head)
+		if err != nil {
+			if started {
+				// The derivative response already began; a write error (client
+				// disconnect, short read) must not append the original file or
+				// a JSON error to the partial body.
+				return nil
+			}
+			return s.serveFile(w, sourcePath, headers, head)
 		}
 		return nil
 	}
-	return s.serveFile(w, sourcePath, headers)
+	return s.serveFile(w, sourcePath, headers, head)
 }
 
 // ifNoneMatchMatches mirrors:
@@ -146,7 +158,7 @@ func ifNoneMatchMatches(header, etag string) bool {
 // serveFile mirrors Starlette's FileResponse with the provided headers. The
 // original file is streamed (open + io.Copy) instead of readFile + write, so
 // an image response does not hold a second full copy in the Go heap.
-func (s *Service) serveFile(w http.ResponseWriter, path string, headers map[string]string) error {
+func (s *Service) serveFile(w http.ResponseWriter, path string, headers map[string]string, head bool) error {
 	info, err := os.Stat(path)
 	if err != nil {
 		return fail(http.StatusNotFound, "图片不存在")
@@ -157,7 +169,13 @@ func (s *Service) serveFile(w http.ResponseWriter, path string, headers map[stri
 	}
 	allHeaders["Last-Modified"] = info.ModTime().UTC().Format(http.TimeFormat)
 	allHeaders["Accept-Ranges"] = "bytes"
-	if err := s.serveArtworkFile(w, path, contentTypeForPath(path), allHeaders); err != nil {
+	started, err := s.serveArtworkFile(w, path, contentTypeForPath(path), allHeaders, head)
+	if err != nil {
+		if started {
+			// Headers/part of the body are already on the wire; returning a
+			// 404 JSON here would append to the partial response.
+			return nil
+		}
 		return fail(http.StatusNotFound, "图片不存在")
 	}
 	return nil
@@ -166,14 +184,16 @@ func (s *Service) serveFile(w http.ResponseWriter, path string, headers map[stri
 // serveArtworkFile streams one already-resolved file with explicit headers.
 // It sets the same Content-Type/Content-Length/headers writeBytes used to set
 // and copies the body through readtrace.Open (diagnostic accounting only).
-func (s *Service) serveArtworkFile(w http.ResponseWriter, path, contentType string, headers map[string]string) error {
+// started reports whether the response headers were sent (so callers must not
+// write a fallback response on a later error).
+func (s *Service) serveArtworkFile(w http.ResponseWriter, path, contentType string, headers map[string]string, head bool) (started bool, err error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return err
+		return false, err
 	}
 	file, err := readtrace.Open(path)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer file.Close()
 	if contentType != "" {
@@ -184,8 +204,13 @@ func (s *Service) serveArtworkFile(w http.ResponseWriter, path, contentType stri
 	}
 	w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
 	w.WriteHeader(http.StatusOK)
-	_, err = io.Copy(w, file)
-	return err
+	if head {
+		return true, nil
+	}
+	if _, err := io.Copy(w, file); err != nil {
+		return true, err
+	}
+	return true, nil
 }
 
 func (s *Service) derivativeFlight(key string) (chan struct{}, bool) {
