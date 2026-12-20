@@ -89,17 +89,23 @@ async function openedFilmId(page) {
 // Scrolls the grid tail to trigger the next page; falls back to the explicit
 // "加载更多" button when the observer does not fire. Fails after 8s with the
 // page state recorded instead of waiting on a missing nth card.
-async function loadNextPage(page, before) {
+async function loadNextPage(page, before, targetId = '') {
+  const progressed = ({ previous, target }) => {
+    const links = [...document.querySelectorAll('.poster-card a')];
+    if (links.length > previous) return true;
+    // The library restore effect can finish loading pages between the caller's
+    // snapshot and this wait; a target card already present makes the count
+    // increase impossible to observe but the card is ready.
+    return Boolean(target) && links.some(link => (link.getAttribute('href') || '').includes(`/film/${target}`));
+  };
   await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
   try {
-    await page.waitForFunction(previous => document.querySelectorAll('.poster-card a').length > previous,
-      before, { timeout: stepTimeoutMs });
+    await page.waitForFunction(progressed, { previous: before, target: targetId }, { timeout: stepTimeoutMs });
   } catch (error) {
     const more = page.locator('.library-tail button');
     if (!(await more.count())) throw error;
     await more.first().click({ timeout: stepTimeoutMs });
-    await page.waitForFunction(previous => document.querySelectorAll('.poster-card a').length > previous,
-      before, { timeout: stepTimeoutMs });
+    await page.waitForFunction(progressed, { previous: before, target: targetId }, { timeout: stepTimeoutMs });
   }
 }
 
@@ -119,13 +125,19 @@ async function loadCatalog(page, target) {
 // Makes sure the target film's card is in the grid, loading further pages when
 // the list was remounted after coming back from a detail page.
 async function ensureCard(page, id) {
-  const present = () => page.evaluate(target => [...document.querySelectorAll('.poster-card a')]
-    .some(link => (link.getAttribute('href') || '').includes(`/film/${target}`)), id);
+  const snapshot = () => page.evaluate(target => {
+    const links = [...document.querySelectorAll('.poster-card a')];
+    return {
+      count: links.length,
+      present: links.some(link => (link.getAttribute('href') || '').includes(`/film/${target}`)),
+    };
+  }, id);
   for (let attempt = 0; attempt < 10; attempt++) {
-    if (await present()) return;
-    await loadNextPage(page, await page.locator('.poster-card a').count());
+    const state = await snapshot();
+    if (state.present) return;
+    await loadNextPage(page, state.count, id);
   }
-  if (!(await present())) throw new Error(`film card ${id} not found after pagination`);
+  if (!(await snapshot()).present) throw new Error(`film card ${id} not found after pagination`);
 }
 
 async function clickCardById(page, id) {
