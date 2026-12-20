@@ -98,8 +98,10 @@ export type Task = {
   error?: string; incremental_reason?: string; log_entries?: { message: string; detail?: string }[]; log_tail?: string[];
 };
 export type ImageSearchVersion = { film_id: string; title: string; file_label: string };
+/** Identifies the library history entry that opened a film, so its position can be restored. */
+export type LibraryReturnState = { key: string; search: string };
 /** Router state for the film detail: the list summary paints the first frame before the detail request lands. */
-export type FilmLocationState = { imageSearchVersions?: ImageSearchVersion[]; film?: Task };
+export type FilmLocationState = { imageSearchVersions?: ImageSearchVersion[]; film?: Task; libraryReturn?: LibraryReturnState };
 export type TaskList = { items: Task[]; offset: number; limit: number; total: number; warnings?: (string | { error?: string; message?: string; name?: string })[] };
 export type BatchRetrySkipped = { id: string; name?: string; reason: string };
 export type BatchRetryResult = { tasks: Task[]; count: number; skipped: BatchRetrySkipped[]; scan?: boolean };

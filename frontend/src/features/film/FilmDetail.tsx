@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
+import type { MouseEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { ArrowLeft, Copy, Play, Star } from 'lucide-react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ApiError, errorMessage, httpLink, post, put, taskUrl } from '../../api';
-import { filmVersionState } from '../../film-summary';
+import { filmLibraryReturn, filmVersionState } from '../../film-summary';
 import { actressRoutes, seriesPrefix, seriesRoute } from '../../library-url';
 import { client, useApi } from '../../query';
 import type { ImageSearchVersion, Task } from '../../types';
@@ -17,6 +18,11 @@ import { nfoLabel } from './nfo';
 import './film-detail.css';
 
 const playbackLabel = (link: { name: string; item?: string }) => link.item ? `${link.name} · ${link.item}` : link.name;
+const collectionSourceText = (source: string) => {
+  if (source === 'manual') return ' · 人工标记';
+  if (source === 'auto') return ' · 自动判定';
+  return ' · 证据不足';
+};
 const firstSentence = (value: string) => value.split(/[。！？]/)[0].trim() || value;
 
 function elapsed(value?: string | number) {
@@ -46,7 +52,7 @@ function FilmBackdrop({ task, alt = '' }: { task: Task; alt?: string }) {
 
 /** Vertical poster stays a bounded thumbnail; the wide fanart keeps the hero. */
 function FilmPoster({ task }: { task: Task }) {
-  return <div className="film-poster-thumb" aria-label="竖版海报">
+  return <div className="film-poster-thumb">
     <Artwork src={artwork(task, 'cover', 0, true)} alt={`${title(task)} 海报`} lazy={false} fetchPriority="high" />
   </div>;
 }
@@ -61,11 +67,26 @@ function FilmCode({ code }: { code?: string }) {
   return <><Link className="film-code-link" to={route} title={`进入系列：${prefix}`}>{value.slice(0, prefix.length)}</Link>{value.slice(prefix.length)}</>;
 }
 
+function FilmBack() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const source = filmLibraryReturn(location.state);
+  const target = source ? `/library${source.search}` : '/library';
+  function follow(event: MouseEvent<HTMLAnchorElement>) {
+    if (!source || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const index = (window.history.state as { idx?: unknown } | null)?.idx;
+    if (typeof index === 'number' && index <= 0) return;
+    event.preventDefault();
+    navigate(-1);
+  }
+  return <Link className="film-back" to={target} onClick={follow} aria-label="返回影片库"><ArrowLeft size={18} aria-hidden /></Link>;
+}
+
 export function FilmDetailSkeleton() {
   return <article className="film-detail film-detail-skeleton" aria-busy="true" aria-label="正在加载影片详情">
     <div className="film-backdrop film-detail-backdrop" aria-hidden><span className="film-detail-veil" /></div>
     <div className="film-detail-shell">
-      <Link className="film-back" to="/library" aria-label="返回影片库"><ArrowLeft size={18} aria-hidden /></Link>
+      <FilmBack />
       <header className="film-detail-hero"><div className="film-artwork"><div className="film-skeleton-block" aria-hidden /></div></header>
       <div className="film-detail-heading">
         <p className="film-detail-loading" role="status">正在加载影片详情…</p>
@@ -121,7 +142,10 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
       if (action === 'recompute') await post(`${taskUrl(task.id)}/collection/recompute`);
       else await put(`${taskUrl(task.id)}/collection`, { manual: action });
       await client.invalidateQueries({ predicate: query => String(query.queryKey[0] ?? '').startsWith('/api/tasks') });
-      setCollectionMessage(action === 'recompute' ? '已重新判定，人工标记保持不变。' : action ? '已保存人工判定。' : '已恢复自动判定。');
+      let message = '已恢复自动判定。';
+      if (action === 'recompute') message = '已重新判定，人工标记保持不变。';
+      else if (action) message = '已保存人工判定。';
+      setCollectionMessage(message);
     } catch (error) {
       setCollectionMessage(errorMessage(error));
     } finally {
@@ -138,7 +162,7 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
       <span className="film-detail-veil" />
     </div>
     <div className="film-detail-shell">
-      <Link className="film-back" to="/library" aria-label="返回影片库"><ArrowLeft size={18} aria-hidden /></Link>
+      <FilmBack />
       <header className="film-detail-hero">
         <div className="film-artwork"><FilmBackdrop task={task} alt={`${title(task)} 横版主图`} /></div>
         <FilmPoster task={task} />
@@ -204,7 +228,7 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
           <dl className="film-facts">
             {meta.dvdid && <div><dt>番号</dt><dd><FilmCode code={meta.dvdid} /></dd></div>}
             <div><dt>演员{actresses.length > 4 ? `（${actresses.length}）` : ''}</dt>
-              <dd className="film-actresses" aria-label="演员">
+              <dd className="film-actresses">
                 {actresses.length > 0 ? actresses.map(actor => <Link key={actor.key} to={actor.route}>{actor.name}</Link>) : '未记录'}
               </dd>
             </div>
@@ -241,7 +265,7 @@ export function FilmDetail({ task, refresh, versions = [], complete = true, deta
               <h3>合集判定</h3>
               <p role="status">
                 {collection ? <><strong>{collectionLabels[collection.state]}</strong>
-                  {collection.source === 'manual' ? ' · 人工标记' : collection.source === 'auto' ? ' · 自动判定' : ' · 证据不足'}
+                  {collectionSourceText(collection.source)}
                   {collection.reason ? `：${collection.reason}` : ''}
                   {collection.confidence !== null && collection.state !== 'unjudged' ? `（置信度 ${Math.round(collection.confidence * 100)}%）` : ''}
                 </> : '正在读取合集判定…'}

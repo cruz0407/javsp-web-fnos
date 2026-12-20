@@ -1,4 +1,4 @@
-import type { FilmLocationState, Task } from './types';
+import type { FilmLocationState, LibraryReturnState, Task } from './types';
 
 /**
  * A library summary may paint the first frame only for the film that owns it.
@@ -21,4 +21,15 @@ export function filmVersionState(state: unknown): Pick<FilmLocationState, 'image
   if (!Array.isArray(versions)) return undefined;
   // Router state written by the image-search page; the next film recomputes its alternatives.
   return { imageSearchVersions: versions as FilmLocationState['imageSearchVersions'] };
+}
+
+/** Only an explicit library link can send the detail back button through history. */
+export function filmLibraryReturn(state: unknown): LibraryReturnState | undefined {
+  if (!state || typeof state !== 'object' || !('libraryReturn' in state)) return undefined;
+  const value = state.libraryReturn;
+  if (!value || typeof value !== 'object') return undefined;
+  const { key, search } = value as Record<string, unknown>;
+  if (typeof key !== 'string' || !key || typeof search !== 'string') return undefined;
+  if (search && !search.startsWith('?')) return undefined;
+  return { key, search };
 }

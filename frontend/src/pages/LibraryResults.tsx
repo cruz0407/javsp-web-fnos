@@ -1,7 +1,9 @@
 import { useEffect, useId, useMemo, useRef } from 'react';
+import type { ReactNode } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { request } from '../api';
+import { resolveLibraryScroll } from '../library-position';
 import type { LibraryPosition } from '../library-position';
 import { libraryRequest, nextLibraryOffset, uniqueLibraryFilms } from '../library-url';
 import type { LibraryState } from '../library-url';
@@ -10,12 +12,14 @@ import { masonryRowMargin } from '../masonry-layout';
 import type { TaskList } from '../types';
 import { Button, Failure, PosterCard, State } from '../ui';
 
-export function LibraryResults({ filters, clear, restore, onLoaded }: {
-  filters: LibraryState; clear: () => void; restore?: LibraryPosition; onLoaded: (count: number) => void;
+export function LibraryResults({ filters, clear, restore, onLoaded, onRestored }: {
+  filters: LibraryState; clear: () => void; restore?: LibraryPosition; onLoaded: (count: number) => void; onRestored?: () => void;
 }) {
   const instance = useId();
+  const location = useLocation();
   const tail = useRef<HTMLDivElement>(null);
   const restored = useRef(false);
+  const restoreCleanup = useRef<(() => void) | undefined>(undefined);
   const result = useInfiniteQuery({
     queryKey: [libraryRequest(filters), instance],
     initialPageParam: 0,
@@ -29,24 +33,86 @@ export function LibraryResults({ filters, clear, restore, onLoaded }: {
   const filtered = Boolean(filters.query) || filters.group !== null;
 
   useEffect(() => { if (films) onLoaded(films.length); }, [films, onLoaded]);
+  useEffect(() => () => restoreCleanup.current?.(), []);
 
   useEffect(() => {
     if (!restore || !films || restored.current) return;
-    if (films.length < restore.count) {
+    if (films.length < restore.count && hasNextPage && !isError) {
       // Rebuild the saved range one page at a time; the list query itself remains per-visit.
-      if (hasNextPage && !isFetching && !isFetchingNextPage && !isError) void fetchNextPage({ cancelRefetch: false });
+      if (!isFetching && !isFetchingNextPage) void fetchNextPage({ cancelRefetch: false });
       return;
     }
     let inner = 0;
     const outer = requestAnimationFrame(() => {
       inner = requestAnimationFrame(() => {
         restored.current = true;
-        const max = Math.max(0, document.scrollingElement!.scrollHeight - window.innerHeight);
-        window.scrollTo(0, Math.min(restore.y, max));
+        const scrolling = document.scrollingElement ?? document.documentElement;
+        let expected = window.scrollY;
+        const apply = () => {
+          let anchor: { id: string; top: number } | undefined;
+          if (restore.anchor) {
+            const cards = document.querySelectorAll<HTMLElement>('[aria-label="影片结果"] .poster-card[data-film-id]');
+            for (const card of cards) {
+              if (card.dataset.filmId !== restore.anchor.id) continue;
+              anchor = { id: restore.anchor.id, top: card.getBoundingClientRect().top };
+              break;
+            }
+          }
+          const max = Math.max(0, scrolling.scrollHeight - window.innerHeight);
+          const target = resolveLibraryScroll(restore, window.scrollY, anchor, max);
+          if (Math.abs(window.scrollY - target) > 1) window.scrollTo(0, target);
+          expected = target;
+        };
+        apply();
+        onRestored?.();
+
+        // Images and the masonry grid can still settle after the first frame.
+        // Keep the same card anchored until the reader scrolls or interacts.
+        let released = false;
+        let frame = 0;
+        let lastLayout = performance.now();
+        let resize: ResizeObserver | undefined;
+        let mutations: MutationObserver | undefined;
+        const release = () => {
+          if (released) return;
+          released = true;
+          if (frame) cancelAnimationFrame(frame);
+          resize?.disconnect();
+          mutations?.disconnect();
+          for (const [name, listener] of listeners) window.removeEventListener(name, listener);
+          restoreCleanup.current = undefined;
+        };
+        const schedule = () => {
+          lastLayout = performance.now();
+          if (released || frame) return;
+          frame = requestAnimationFrame(() => { frame = 0; if (!released) apply(); });
+        };
+        const onKeyDown: EventListener = event => {
+          if (event instanceof KeyboardEvent && ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) release();
+        };
+        const onScroll = () => {
+          if (performance.now() - lastLayout > 300 && Math.abs(window.scrollY - expected) > 2) release();
+        };
+        const listeners: [string, EventListener][] = [
+          ['wheel', release], ['touchstart', release], ['touchmove', release], ['pointerdown', release],
+          ['keydown', onKeyDown], ['scroll', onScroll],
+        ];
+        for (const [name, listener] of listeners) window.addEventListener(name, listener, { passive: true });
+        restoreCleanup.current = release;
+        const grid = document.querySelector<HTMLElement>('[aria-label="影片结果"] .masonry');
+        if (grid && window.ResizeObserver) {
+          resize = new ResizeObserver(schedule);
+          resize.observe(grid);
+          for (const card of grid.children) resize.observe(card);
+        }
+        if (grid && window.MutationObserver) {
+          mutations = new MutationObserver(schedule);
+          mutations.observe(grid, { childList: true, attributes: true, attributeFilter: ['style'], subtree: true });
+        }
       });
     });
     return () => { cancelAnimationFrame(outer); cancelAnimationFrame(inner); };
-  }, [fetchNextPage, films, hasNextPage, isError, isFetching, isFetchingNextPage, restore]);
+  }, [fetchNextPage, films, hasNextPage, isError, isFetching, isFetchingNextPage, onRestored, restore]);
 
   useEffect(() => {
     const node = tail.current;
@@ -71,27 +137,39 @@ export function LibraryResults({ filters, clear, restore, onLoaded }: {
     return () => { observer?.disconnect(); resize?.disconnect(); };
   }, [data, fetchNextPage, hasNextPage, isError, isFetching]);
 
+  let body: ReactNode;
+  if (!films) {
+    if (isError) body = <Failure title="影片库加载失败" error={error} retry={refetch} />;
+    else body = <><span className="sr-only" role="status">正在加载影片</span><div className="masonry" aria-hidden>
+      {Array.from({ length: 10 }, (_, index) => <div key={index} className="poster-skeleton" />)}</div></>;
+  } else {
+    let tailContent: ReactNode;
+    if (isFetchingNextPage) tailContent = <p role="status">正在加载更多影片…</p>;
+    else if (isError) {
+      tailContent = <Failure title={isFetchNextPageError ? '更多影片加载失败' : '影片库更新失败'} error={error}
+        retry={isFetchNextPageError ? () => fetchNextPage({ cancelRefetch: false }) : refetch} />;
+    } else if (hasNextPage) {
+      tailContent = <Button onClick={() => void fetchNextPage({ cancelRefetch: false })} disabled={isFetching}>加载更多</Button>;
+    } else tailContent = <p role="status">没有更多影片</p>;
+    let emptyTitle: string = '影片库为空';
+    if (filtered) emptyTitle = '没有匹配的影片';
+    else if (latest?.warnings?.length) emptyTitle = '暂无可显示的影片';
+    const listBody = films.length
+      ? <><Masonry>{films.map(task => <PosterCard key={task.id} task={task}
+          fromLibrary={{ key: location.key, search: location.search }} />)}</Masonry>
+        <div className="library-tail" ref={tail}>{tailContent}</div></>
+      : <State title={emptyTitle} detail={filtered ? '调整搜索词或分组后再试。' : '整理影片后，有资料的记录会出现在这里。'}>
+        {filtered ? <Button onClick={clear}>清除筛选</Button> : <Link className="button primary" to="/organize">前往整理</Link>}
+      </State>;
+    const warnings = latest?.warnings?.length
+      ? <div className="notice" role="status">部分媒体库未能读取。 {latest.warnings.map(value => typeof value === 'string' ? value : value.error || value.message || value.name || '媒体连接失败').join(' · ')} <Button onClick={() => void refetch()} disabled={isFetching}>重试</Button></div>
+      : null;
+    body = <>{warnings}{listBody}</>;
+  }
   return <>
     <div className="results-meta" role="status">{latest && <><strong>{latest.total}</strong> 部影片 {films?.length ? <span>已显示 {films.length} 部</span> : null}</>}</div>
     <section aria-label="影片结果" aria-busy={isFetching && !isFetchingNextPage}>
-      {!films ? isError ? <Failure title="影片库加载失败" error={error} retry={refetch} />
-        : <><span className="sr-only" role="status">正在加载影片</span><div className="masonry" aria-hidden>{Array.from({ length: 10 }, (_, index) => <div key={index} className="poster-skeleton" />)}</div></>
-        : <>
-          {!!latest?.warnings?.length && <div className="notice" role="status">部分媒体库未能读取。 {latest.warnings.map(value => typeof value === 'string' ? value : value.error || value.message || value.name || '媒体连接失败').join(' · ')} <Button onClick={() => void refetch()} disabled={isFetching}>重试</Button></div>}
-          {films.length ? <>
-            <Masonry>{films.map(task => <PosterCard key={task.id} task={task} />)}</Masonry>
-            <div className="library-tail" ref={tail}>
-              {isFetchingNextPage ? <p role="status">正在加载更多影片…</p>
-                : isError ? <Failure title={isFetchNextPageError ? '更多影片加载失败' : '影片库更新失败'} error={error}
-                  retry={isFetchNextPageError ? () => fetchNextPage({ cancelRefetch: false }) : refetch} />
-                : hasNextPage ? <Button onClick={() => void fetchNextPage({ cancelRefetch: false })} disabled={isFetching}>加载更多</Button>
-                : <p role="status">没有更多影片</p>}
-            </div>
-          </> : <State title={filtered ? '没有匹配的影片' : latest?.warnings?.length ? '暂无可显示的影片' : '影片库为空'}
-            detail={filtered ? '调整搜索词或分组后再试。' : '整理影片后，有资料的记录会出现在这里。'}>
-            {filtered ? <Button onClick={clear}>清除筛选</Button> : <Link className="button primary" to="/organize">前往整理</Link>}
-          </State>}
-        </>}
+      {body}
     </section>
   </>;
 }
