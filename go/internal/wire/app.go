@@ -78,9 +78,11 @@ type App struct {
 	TaskScan *taskscan.Service
 
 	// B3 collaborators: the artwork/cover/stills/ffmpeg/library service and the
-	// image-search index (also assigned to httpsrv.Deps.ImageSearch).
+	// image-search manager (also assigned to httpsrv.Deps.ImageSearch). The
+	// manager owns the persisted enable switch (default off) and lazily creates
+	// the single index instance only while enabled.
 	Artwork     *artwork.Service
-	ImageSearch *imagesearch.ImageIndex
+	ImageSearch *imagesearch.Manager
 
 	// B4 collaborators: downloaders/qBittorrent, media servers (Emby/Jellyfin),
 	// AI chat, profile, fnos database/poster, path browser, presets and the
@@ -386,10 +388,11 @@ func New(opts Options) (*App, error) {
 		app.closers = append(app.closers, manager.Close)
 	}
 
-	// B3 image-search index: started before the server so /api/image-search/*
-	// read paths move from the 503 "starting" fallback to ready semantics. The
-	// index implements httpsrv.ImageSearchSource (Status/Query/Thumbnail).
-	app.ImageSearch = imagesearch.NewIndex(imagesearch.IndexDeps{
+	// B3 image-search manager: owns the explicit enable switch (default off for
+	// new installs and upgrades without configuration). The index instance and
+	// its SQLite database are created only when enabled; disabled requests never
+	// wake it. The manager implements httpsrv.ImageSearchSource.
+	app.ImageSearch = imagesearch.NewManager(imagesearch.IndexDeps{
 		DataDir: opts.DataDir,
 		DB:      app.Tasks.DB(),
 		Tasks:   app.Tasks,
@@ -520,8 +523,9 @@ func New(opts Options) (*App, error) {
 	// interrupted batch and schedule its 5s resume once per process/state path.
 	app.recoverFnosInterrupted()
 
-	// Start the image index background scanner (Python lifespan: index.start())
-	// and recover interrupted preview jobs (Python local_preview.start_recovery).
+	// Apply the persisted image-search switch (default off: no index instance,
+	// no scan, no database initialization) and recover interrupted preview jobs
+	// (Python local_preview.start_recovery).
 	app.ImageSearch.Start()
 	app.Artwork.StartPreviewRecovery()
 
@@ -550,7 +554,7 @@ func (a *App) Close() {
 		a.Scheduler.Stop()
 	}
 	if a.ImageSearch != nil {
-		a.ImageSearch.Stop()
+		a.ImageSearch.Close()
 	}
 	if a.TaskScan != nil {
 		a.TaskScan.Close()

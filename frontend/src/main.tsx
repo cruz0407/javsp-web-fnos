@@ -5,7 +5,8 @@ import { HashRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useMatc
 import { QueryClientProvider, useMutation, useQuery } from '@tanstack/react-query';
 import { Clapperboard, Compass, Download, FolderInput, Image, LogOut, Menu, RefreshCw, Settings as SettingsIcon, Sparkles, X } from 'lucide-react';
 import { ApiError, errorMessage, request, sessionExpired } from './api';
-import { client } from './query';
+import { client, useApi } from './query';
+import { imageSearchNavigationVisible, imageSearchSettingsPath, navigationLinks, type ImageSearchSettings } from './image-search';
 import { Button, Failure, State } from './ui';
 import type { User } from './types';
 import { PrivacyToggle } from './privacy';
@@ -133,8 +134,9 @@ function Layout({ user, signOut }: { user: User; signOut: () => void }) {
       || location.pathname === '/crawlers' || location.pathname === '/health' ? '/scrape'
       : location.pathname === '/rankings' || location.pathname === '/subscriptions' ? '/discover'
         : location.pathname.split('/').slice(0, 2).join('/');
+  const imageSearch = useApi<ImageSearchSettings>(imageSearchSettingsPath);
   const page = links.find(link => link.to === active)?.name;
-  const accessible = links.filter(link => !link.admin || user.role === 'admin');
+  const accessible = navigationLinks(links, user.role, imageSearchNavigationVisible(imageSearch.data, imageSearch.error));
   const lastPath = useRef(location.pathname);
   const logout = useMutation({
     mutationFn: () => request('/api/auth/logout', { method: 'POST', session: false }),

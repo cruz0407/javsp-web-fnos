@@ -595,6 +595,16 @@ func (s *Server) DiscoveryHandler(w http.ResponseWriter, r *http.Request) *HTTPE
 	return nil
 }
 
+// imageSearchDisabled reports whether the image-search source implements the
+// optional enable gate and is currently off. Sources without the gate keep
+// their original behaviour (tests/stubs and the always-on ImageIndex).
+func imageSearchDisabled(source ImageSearchSource) bool {
+	if gate, ok := source.(interface{ Enabled() bool }); ok {
+		return !gate.Enabled()
+	}
+	return false
+}
+
 // ImageSearchStatusHandler implements GET /api/image-search/status.
 func (s *Server) ImageSearchStatusHandler(w http.ResponseWriter, r *http.Request) *HTTPError {
 	if _, authErr := s.CurrentUser(r); authErr != nil {
@@ -602,6 +612,9 @@ func (s *Server) ImageSearchStatusHandler(w http.ResponseWriter, r *http.Request
 	}
 	if s.Deps.ImageSearch == nil {
 		return ErrHTTP(http.StatusServiceUnavailable, "图片索引正在启动，请稍后重试")
+	}
+	if imageSearchDisabled(s.Deps.ImageSearch) {
+		return ErrHTTP(http.StatusNotFound, "以图搜片未启用，请在系统设置中启用")
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	WriteJSON(w, http.StatusOK, s.Deps.ImageSearch.Status())
@@ -617,6 +630,9 @@ func (s *Server) ImageSearchQueryHandler(w http.ResponseWriter, r *http.Request)
 	source := s.Deps.ImageSearch
 	if source == nil {
 		return ErrHTTP(http.StatusServiceUnavailable, "图片索引正在启动，请稍后重试")
+	}
+	if imageSearchDisabled(source) {
+		return ErrHTTP(http.StatusNotFound, "以图搜片未启用，请在系统设置中启用")
 	}
 	state := source.Status()
 	if state == nil || !Truthy(mustGet(state, "ready")) {
@@ -746,6 +762,9 @@ func (s *Server) ImageSearchImageHandler(w http.ResponseWriter, r *http.Request)
 	source := s.Deps.ImageSearch
 	if source == nil {
 		return ErrHTTP(http.StatusServiceUnavailable, "图片索引正在启动，请稍后重试")
+	}
+	if imageSearchDisabled(source) {
+		return ErrHTTP(http.StatusNotFound, "以图搜片未启用，请在系统设置中启用")
 	}
 	state := source.Status()
 	if state == nil || !Truthy(mustGet(state, "ready")) {

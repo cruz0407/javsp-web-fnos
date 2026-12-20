@@ -322,8 +322,8 @@ func TestOverviewHTTPEtag304AndGzip(t *testing.T) {
 
 func TestRouteInventoryAndStubs(t *testing.T) {
 	routes := Routes()
-	if len(routes) != 231 {
-		t.Fatalf("expected 231 frozen routes, got %d", len(routes))
+	if len(routes) != 234 {
+		t.Fatalf("expected 234 frozen routes, got %d", len(routes))
 	}
 	seen := map[string]bool{}
 	for _, route := range routes {
@@ -336,6 +336,7 @@ func TestRouteInventoryAndStubs(t *testing.T) {
 	for _, required := range []string{
 		"GET /api/tasks", "GET /api/tasks/{task_id}", "POST /api/auth/login",
 		"GET /api/discovery/rankings", "POST /api/image-search/query",
+		"GET /api/image-search/settings", "PUT /api/image-search/settings", "DELETE /api/image-search/index",
 		"GET /api/fnos-bridge/status", "POST /api/ai/chat", "WEBSOCKET /api/manual-browser/{session_id}/desktop",
 		"GET /{path:path}", "GET /api/library/collection/rules",
 	} {
