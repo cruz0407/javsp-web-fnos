@@ -1410,6 +1410,15 @@ func (i *Inspector) FlushValidations(ctx context.Context) (int, error) {
 	return i.media.SaveValidations(ctx, pending)
 }
 
+// scanCacheSignatureVersion is the directory-signature version mixed into
+// media_index.scan_cache rows. Bumped from 4 to 5 for #215: a row cached by an
+// earlier build stores a "complete" verdict computed before the inspector knew
+// about the <actor> gap, so an unchanged directory would keep skipping the
+// actor-only backfill after an upgrade. Old rows simply miss (the signature
+// embeds the version) and are recomputed once; the stale-row row is replaced
+// under the new signature, no user action or cache clear is needed.
+const scanCacheSignatureVersion = 5
+
 // ClassifyGroup mirrors Inspector.classify_group.
 func (i *Inspector) ClassifyGroup(ctx context.Context, paths []string, cached, learn bool) (Decision, error) {
 	if len(paths) == 0 {
@@ -1429,7 +1438,7 @@ func (i *Inspector) ClassifyGroup(ctx context.Context, paths []string, cached, l
 		encodedKeys, _ := DumpJSON(keys)
 		scope = encodedKeys
 		if entries, err := i.directorySignature(folder); err == nil {
-			encoded, _ := DumpJSON([]any{4, extra, entries})
+			encoded, _ := DumpJSON([]any{scanCacheSignatureVersion, extra, entries})
 			signature = encoded
 			hasSignature = true
 			if i.media != nil {
@@ -1483,7 +1492,7 @@ func (i *Inspector) ClassifyGroup(ctx context.Context, paths []string, cached, l
 	}
 	if hasSignature && DecisionState(decision) == "complete" && learn && i.media != nil {
 		if entries, err := i.directorySignature(folder); err == nil {
-			encoded, _ := DumpJSON([]any{4, extra, entries})
+			encoded, _ := DumpJSON([]any{scanCacheSignatureVersion, extra, entries})
 			if encoded == signature {
 				_, _ = i.media.ScanCache(ctx, scope, signature, decisionMap)
 			}
