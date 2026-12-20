@@ -666,6 +666,7 @@ def _continue_verification(record, page_rows, cookies, proxy):
             page_rows = rankings.verified_page_rows(
                 source, period, payload.get('response', ''), url=payload.get('url', ''),
                 page=page, allow_empty=True)
+            record['last_read_at'] = time.time()
         except (SourceError, RankingSelectionError):
             note = f'仅恢复首页，第 {page} 页未通过校验'
             break
@@ -703,6 +704,10 @@ def _complete_verification(record, payload, cookies=None, proxy=''):
     source, period = record['source'], record['period']
     content = payload.get('response', '')
     final_url = payload.get('url', '')
+    # The moment this round's latest successful page came back from the browser.
+    # A refresh failure recorded before it belongs to the same/older round and is
+    # superseded by this verified read; a later failure is a newer round.
+    record['last_read_at'] = time.time()
     try:
         page_rows = rankings.verified_page_rows(source, period, content, url=final_url, page=1)
     except SourceError as exc:
@@ -747,15 +752,18 @@ def _complete_verification(record, payload, cookies=None, proxy=''):
             record.update(state='done', error='', error_code='', import_scope='full')
         else:
             try:
+                page_read_at = float(record.get('last_read_at') or time.time())
                 if complete and source in PAGED_SOURCES:
                     chart = rankings.import_verified_board(
                         source, period, rows, url=final_url,
                         not_before=record.get('started_clock', 0),
+                        page_read_at=page_read_at,
                         operation_id=record.get('operation_id') or record['id'])
                 else:
                     chart = rankings.import_verified(
                         source, period, content, url=final_url, page=1,
                         not_before=record.get('started_clock', 0),
+                        page_read_at=page_read_at,
                         operation_id=record.get('operation_id') or record['id'])
             except SourceError as exc:
                 record.update(state='failed', error=str(exc), error_code=exc.code or 'verify_failed')
@@ -764,7 +772,8 @@ def _complete_verification(record, payload, cookies=None, proxy=''):
             except Exception:
                 record.update(state='failed', error='人工验证页面写入失败，请重试', error_code='verify_failed')
             else:
-                imported_scope = 'full' if (source not in PAGED_SOURCES or complete) else 'first_page'
+                imported_scope = ((chart or {}).get('import_scope')
+                                  or ('full' if (source not in PAGED_SOURCES or complete) else 'first_page'))
                 record.update(state='done', error=note, error_code='partial' if note else '',
                               version=(chart or {}).get('version', ''), import_scope=imported_scope)
     try:

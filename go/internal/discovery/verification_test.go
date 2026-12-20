@@ -572,14 +572,18 @@ func TestVerificationContinuationRetriesOnceAndImportsCompleteBoard(t *testing.T
 
 // A successful verification supersedes a refresh failure recorded before it
 // started, because the administrator just proved the source answers again.
-func TestImportVerifiedClearsOnlySupersededCompleteFailure(t *testing.T) {
+// A verified first-page restore supersedes the challenge failure recorded in
+// the same round (a refresh that failed while the automatic browser was still
+// opening/solving), but a refresh that failed AFTER the browser read the page
+// is a genuinely newer round and stays current.
+func TestImportVerifiedClearsSameRoundFailureAndKeepsNewerRoundFailure(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		notBefore float64
-		wantError bool
+		name       string
+		pageReadAt float64
+		wantError  bool
 	}{
-		{name: "failure before the verification", notBefore: 200, wantError: false},
-		{name: "failure after the verification started", notBefore: 120, wantError: true},
+		{name: "failure before the verified page was read", pageReadAt: 260, wantError: false},
+		{name: "failure after the verified page was read", pageReadAt: 120, wantError: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := t.TempDir() + "/cache.json"
@@ -595,9 +599,10 @@ func TestImportVerifiedClearsOnlySupersededCompleteFailure(t *testing.T) {
 				t.Fatalf("failed refresh: %v", err)
 			}
 			now = 300
-			before := tc.notBefore
+			before := 200.0
+			readAt := tc.pageReadAt
 			if _, err := cache.ImportVerified("javlibrary_top", "monthly", javlibraryPage([]string{"NEW-001"}),
-				pageURL("javlibrary_top", "monthly", 1), 1, &before, "op-1"); err != nil {
+				pageURL("javlibrary_top", "monthly", 1), 1, &before, &readAt, "op-1"); err != nil {
 				t.Fatalf("ImportVerified: %v", err)
 			}
 			complete := cache.Peek("javlibrary_top", "monthly")
@@ -606,11 +611,86 @@ func TestImportVerifiedClearsOnlySupersededCompleteFailure(t *testing.T) {
 			}
 			cleared := complete["error"] == "" && complete["error_code"] == "" && complete["stale"] == false
 			if tc.wantError && cleared {
-				t.Fatalf("current failure was cleared: %#v", complete)
+				t.Fatalf("newer round failure was cleared: %#v", complete)
 			}
 			if !tc.wantError && !cleared {
-				t.Fatalf("superseded failure stayed on the restored board: %#v", complete)
+				t.Fatalf("same round failure stayed on the restored board: %#v", complete)
 			}
 		})
+	}
+}
+
+// A full paged board that finished after a newer refresh already failed must
+// not overwrite that newer failure: the verified rows stay as the independent
+// snapshot and the complete board keeps the newer error.
+func TestImportVerifiedBoardKeepsNewerRoundFailure(t *testing.T) {
+	path := t.TempDir() + "/cache.json"
+	now := 100.0
+	cache := NewRankingCache(path, func(string) (string, error) {
+		return "", NewSourceError("MissAV 返回 HTTP 403（Cloudflare 人机验证，未自动绕过）", 403, "challenge")
+	})
+	cache.Clock = func() float64 { return now }
+	cache.TTL = 3600
+	seedComplete(t, cache, "more_hot", "daily", "OLD", 12)
+	now = 150
+	if _, err := cache.Get("more_hot", strPtr("daily"), true); err != nil {
+		t.Fatalf("failed refresh: %v", err)
+	}
+	now = 300
+	readAt := 120.0 // the browser read page 1 before the newer refresh failure
+	rows := makeRows("NEW", 12)
+	for i := range rows {
+		rows[i]["source"] = "more_hot"
+	}
+	before := 200.0
+	chart, err := cache.ImportVerifiedBoard("more_hot", "daily", rows, pageURL("more_hot", "daily", 1), "", &before, &readAt, "op-1")
+	if err != nil {
+		t.Fatalf("ImportVerifiedBoard: %v", err)
+	}
+	if chart["import_scope"] != "first_page" || chart["is_complete"] != false {
+		t.Fatalf("verified rows should stay a snapshot beside the newer failure: %#v", chart)
+	}
+	complete := cache.Peek("more_hot", "daily")
+	if len(complete["items"].([]any)) != 12 || complete["error_code"] != "challenge" {
+		t.Fatalf("complete board lost the newer round failure: %#v", complete)
+	}
+	snapshot := cache.FirstPage("more_hot", "daily")
+	if snapshot == nil || snapshot["import_origin"] != "verification" || snapshot["error_code"] != "" {
+		t.Fatalf("verified snapshot = %#v", snapshot)
+	}
+}
+
+// A full paged board finishing in the same round writes the complete board and
+// clears that round's old challenge failure.
+func TestImportVerifiedBoardClearsSameRoundFailure(t *testing.T) {
+	path := t.TempDir() + "/cache.json"
+	now := 100.0
+	cache := NewRankingCache(path, func(string) (string, error) {
+		return "", NewSourceError("MissAV 返回 HTTP 403（Cloudflare 人机验证，未自动绕过）", 403, "challenge")
+	})
+	cache.Clock = func() float64 { return now }
+	cache.TTL = 3600
+	seedComplete(t, cache, "more_hot", "daily", "OLD", 12)
+	now = 150
+	if _, err := cache.Get("more_hot", strPtr("daily"), true); err != nil {
+		t.Fatalf("failed refresh: %v", err)
+	}
+	now = 300
+	rows := makeRows("NEW", 12)
+	for i := range rows {
+		rows[i]["source"] = "more_hot"
+	}
+	before := 200.0
+	readAt := 260.0 // page read after the failure of the same round
+	chart, err := cache.ImportVerifiedBoard("more_hot", "daily", rows, pageURL("more_hot", "daily", 1), "", &before, &readAt, "op-1")
+	if err != nil {
+		t.Fatalf("ImportVerifiedBoard: %v", err)
+	}
+	if chart["import_scope"] != "full" || chart["error_code"] != "" || chart["stale"] != false {
+		t.Fatalf("complete verified board = %#v", chart)
+	}
+	complete := cache.Peek("more_hot", "daily")
+	if complete["error_code"] != "" || len(complete["items"].([]any)) != 12 {
+		t.Fatalf("complete board kept the old error: %#v", complete)
 	}
 }

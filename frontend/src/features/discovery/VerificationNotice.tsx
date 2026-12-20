@@ -331,6 +331,14 @@ export default function VerificationNotice({ info, onDone, inline = false }: {
   const terminalNow = Boolean(outcome) || Boolean(terminalKind);
   const viewable = recordViewable(record);
   const needsInteraction = recordNeedsInteraction(record);
+  const sessionId = sessionIdOf(record);
+  // Only a live session the backend marks as needing manual interaction offers
+  // the manual entry. An automatic session that is still opening (viewable only
+  // means the remote window can be watched) keeps progress + cancel only.
+  const manualEntry = needsInteraction && Boolean(sessionId) && !terminalNow;
+  // The automatic progress wording is only true while that attempt is running;
+  // an outcome (timeout, failure, cancellation) replaces it honestly.
+  const autoRunning = auto && !terminalNow;
   let statusText = '';
   if (outcome) statusText = outcome.reason;
   else if (!wait && (start.isPending || start.isSuccess)) statusText = '正在准备验证会话…';
@@ -364,7 +372,7 @@ export default function VerificationNotice({ info, onDone, inline = false }: {
         && `（有效期至 ${new Date(record.expires_at).toLocaleTimeString('zh-CN', { hour12: false })}）`}
     </p>}
     {admin && !wait && outcome && <p role="status">{outcome.reason}</p>}
-    {admin && wait && !terminalNow && viewable && sessionIdOf(record) &&
+    {admin && wait && !terminalNow && manualEntry &&
       <Button onClick={openCenter}>在验证中心打开</Button>}
     {admin && wait && !terminalNow &&
       <Button onClick={() => cancel.mutate()} disabled={cancel.isPending}>取消验证</Button>}
@@ -377,7 +385,7 @@ export default function VerificationNotice({ info, onDone, inline = false }: {
   if (inline) {
     if (!admin) return null;
     return <div className="rank-verification-inline">
-      <span>{auto
+      <span>{autoRunning
         ? '来源站要求人机验证；正在自动尝试通过，旧榜单保持不变，卡住时才需要人工操作。'
         : '来源站要求人机验证；当前显示上次成功更新的榜单，验证只针对当前来源站点。'}</span>
       {controls}
@@ -389,7 +397,7 @@ export default function VerificationNotice({ info, onDone, inline = false }: {
     <div>
       <strong>来源站要求人机验证</strong>
       <p>{info.host} 返回了明确的 Cloudflare 验证页，不是登录、限流或断网；旧榜单与筛选保持不变。验证只针对当前来源站点。</p>
-      {auto && <p role="status">正在自动验证来源站挑战，请耐心等待浏览器自动通过（约 1–2 分钟）；卡住时会自动转到人工验证。</p>}
+      {autoRunning && <p role="status">正在自动验证来源站挑战，请耐心等待浏览器自动通过（约 1–2 分钟）；卡住时会自动转到人工验证。</p>}
       {!admin && <p>需要管理员在验证中心人工接管；操作员不会看到验证入口。</p>}
       {controls}
     </div>

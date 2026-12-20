@@ -30,8 +30,10 @@ const challenge = (items: unknown[] = []) => ({
   source: 'javdb', period: 'daily', items, error_code: 'challenge',
   verification: { available: true },
 });
+// A recovered/loaded board carries the timestamp of the data on screen.
 const normal = (items: unknown[] = [{ code: 'ABC-001' }]) => ({
   source: 'javdb', period: 'daily', items, error_code: '',
+  fetched_at: new Date(now + 5_000).toISOString(),
 });
 
 void test('a challenge only becomes a blocking prompt when no board is on screen', () => {
@@ -70,7 +72,7 @@ void test('only a waiting or expiring session counts as needing the operator', (
 
 void test('the waiting entry is retired once after the source recovers, never twice', async () => {
   memory.clear();
-  rememberRankingVerification('javdb', 'daily', 'verification-1');
+  rememberRankingVerification('javdb', 'daily', 'verification-1', { startedAt: now });
   assert.equal(storedRankingVerification('javdb', 'daily'), 'verification-1');
   const removed: string[] = [];
   const chart = normal();
@@ -83,7 +85,7 @@ void test('the waiting entry is retired once after the source recovers, never tw
 
 void test('a stale wait is only settled by a successful, non-challenge board', async () => {
   memory.clear();
-  rememberRankingVerification('javdb', 'daily', 'verification-2');
+  rememberRankingVerification('javdb', 'daily', 'verification-2', { startedAt: now });
   const removed: string[] = [];
   const remove = async (id: string) => { removed.push(id); };
   assert.equal(await settleRankingVerification(normal([]), remove), false);
@@ -93,6 +95,36 @@ void test('a stale wait is only settled by a successful, non-challenge board', a
   assert.equal(storedRankingVerification('javdb', 'daily'), 'verification-2');
   forgetRankingVerification('javdb', 'daily');
   assert.equal(storedRankingVerification('javdb', 'daily'), '');
+});
+
+void test('an older board on screen never cancels the verification that is running now', async () => {
+  memory.clear();
+  rememberRankingVerification('more_hot', 'daily', 'auto-1', { startedAt: now });
+  const removed: string[] = [];
+  const remove = async (id: string) => { removed.push(id); };
+  // The board on screen is a verified first-page snapshot imported ten minutes
+  // before the automatic verification started: it proves nothing about this round.
+  const oldSnapshot = {
+    source: 'more_hot', period: 'daily', items: [{ code: 'OLD-001' }], error_code: '',
+    import_origin: 'verification', import_scope: 'first_page',
+    imported_at: new Date(now - 600_000).toISOString(),
+    fetched_at: new Date(now - 600_000).toISOString(),
+  };
+  assert.equal(await settleRankingVerification(oldSnapshot, remove), false);
+  assert.deepEqual(removed, []);
+  assert.equal(storedRankingVerification('more_hot', 'daily'), 'auto-1');
+  // A board without any timestamp cannot prove this round either.
+  assert.equal(await settleRankingVerification({ source: 'more_hot', period: 'daily', items: [{ code: 'X' }] }, remove), false);
+  assert.equal(storedRankingVerification('more_hot', 'daily'), 'auto-1');
+  // A board newer than the wait retires it, unless the current chart still
+  // references that automatic operation as in flight.
+  const fresh = { ...oldSnapshot, imported_at: new Date(now + 30_000).toISOString(),
+    fetched_at: new Date(now + 30_000).toISOString() };
+  assert.equal(await settleRankingVerification(fresh, remove, { keepId: 'auto-1' }), false);
+  assert.equal(storedRankingVerification('more_hot', 'daily'), 'auto-1');
+  assert.equal(await settleRankingVerification(fresh, remove, { keepId: 'other' }), true);
+  assert.deepEqual(removed, ['auto-1']);
+  assert.equal(storedRankingVerification('more_hot', 'daily'), '');
 });
 
 void test('a finished scrape wait refreshes its task exactly once', () => {

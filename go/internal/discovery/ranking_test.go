@@ -249,7 +249,7 @@ func TestVerifiedFirstPageKeepsCompleteAndMarksOrigin(t *testing.T) {
 		source, period := board[0], board[1]
 		seedComplete(t, cache, source, period, "OLD", 5)
 		before := storedEntries(t, path)[source+":"+period]
-		chart, err := cache.ImportVerified(source, period, page, pageURL(source, period, 1), 1, nil, "op-1")
+		chart, err := cache.ImportVerified(source, period, page, pageURL(source, period, 1), 1, nil, nil, "op-1")
 		if err != nil {
 			t.Fatalf("import verified %s/%s: %v", source, period, err)
 		}
@@ -273,7 +273,7 @@ func TestVerifiedImportValidationErrors(t *testing.T) {
 	path := t.TempDir() + "/cache.json"
 	cache := NewRankingCache(path, func(string) (string, error) { return "", NewSourceError("no network", 0, "offline") })
 	page := javlibraryPage([]string{"NEW-001"})
-	if _, err := cache.ImportVerified("javlibrary_top", "monthly", page, pageURL("javlibrary_top", "monthly", 1), 2, nil, ""); err == nil || !strings.Contains(err.Error(), "只支持榜单首页") {
+	if _, err := cache.ImportVerified("javlibrary_top", "monthly", page, pageURL("javlibrary_top", "monthly", 1), 2, nil, nil, ""); err == nil || !strings.Contains(err.Error(), "只支持榜单首页") {
 		t.Fatalf("page != 1 error = %v", err)
 	}
 	if _, err := cache.VerifiedPageRows("javlibrary_top", "monthly", page, pageURL("javlibrary_top", "all", 1), 1, false); err == nil || sourceErrorOf(err) == nil || sourceErrorOf(err).Code != "page" {
@@ -324,7 +324,7 @@ func TestGetUsesVerifiedFirstPageWithoutFetch(t *testing.T) {
 	cache.Clock = func() float64 { return 5000 }
 	cache.TTL = 3600
 	page := javlibraryPage([]string{"NEW-001"})
-	if _, err := cache.ImportVerified("javlibrary_top", "monthly", page, pageURL("javlibrary_top", "monthly", 1), 1, nil, ""); err != nil {
+	if _, err := cache.ImportVerified("javlibrary_top", "monthly", page, pageURL("javlibrary_top", "monthly", 1), 1, nil, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	period := "monthly"

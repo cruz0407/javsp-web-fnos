@@ -616,7 +616,7 @@ func (c *RankingCache) VerifiedPageRows(source, period, content, rawURL string, 
 
 // ImportVerified mirrors RankingCache.import_verified: paged boards store an
 // independent first-page snapshot and never overwrite the complete board.
-func (c *RankingCache) ImportVerified(source, period, content, rawURL string, page int, notBefore *float64, operationID string) (map[string]any, error) {
+func (c *RankingCache) ImportVerified(source, period, content, rawURL string, page int, notBefore, pageReadAt *float64, operationID string) (map[string]any, error) {
 	if page != 1 {
 		return nil, NewSourceError("人工验证当前只支持榜单首页，后续页请稍后重试", 0, "page")
 	}
@@ -625,6 +625,9 @@ func (c *RankingCache) ImportVerified(source, period, content, rawURL string, pa
 		return nil, err
 	}
 	now := c.now()
+	if pageReadAt == nil {
+		pageReadAt = &now
+	}
 	entry := map[string]any{
 		"timestamp": now, "items": toAnySlice(rows), "url": rawURL, "source": source,
 		"period": period, "imported_at": now, "import_origin": "verification",
@@ -642,23 +645,36 @@ func (c *RankingCache) ImportVerified(source, period, content, rawURL string, pa
 			return c.storedViewLocked(source, period, rawURL), nil
 		}
 	}
+	newerFailure := failureOutranksRead(c.storedFailure(source, period), pageReadAt)
 	if PagedSources[source] {
 		entry["import_scope"] = "first_page"
 		entry["is_complete"] = false
 		c.put(firstPageKey(source, period), entry)
-		c.clearSupersededFailure(source, period, notBefore)
+		// Same-round failures (recorded before the browser read this page) are
+		// superseded by the successful verified read; a failure from a newer
+		// refresh round stays on the complete board.
+		c.clearSupersededFailure(source, period, pageReadAt)
 	} else {
 		entry["import_scope"] = "full"
 		entry["is_complete"] = true
+		if newerFailure {
+			// The verified board is real data, but a refresh that failed after
+			// the browser read it belongs to a newer round: keep it visible.
+			c.carryNewerFailure(entry, source, period)
+		}
 		c.put(cacheKey(source, period), entry)
 		c.dropFirstPage(source, period)
 	}
-	delete(c.failures, [2]string{source, period})
-	return c.view(source, period, rawURL, entry, "", ""), nil
+	if !newerFailure {
+		delete(c.failures, [2]string{source, period})
+	}
+	errText, _ := entry["error"].(string)
+	errCode, _ := entry["error_code"].(string)
+	return c.view(source, period, rawURL, entry, errText, errCode), nil
 }
 
 // ImportVerifiedBoard mirrors RankingCache.import_verified_board.
-func (c *RankingCache) ImportVerifiedBoard(source, period string, rows []map[string]any, rawURL, pageURL string, notBefore *float64, operationID string) (map[string]any, error) {
+func (c *RankingCache) ImportVerifiedBoard(source, period string, rows []map[string]any, rawURL, pageURL string, notBefore, pageReadAt *float64, operationID string) (map[string]any, error) {
 	if _, ok := RankingSourcePeriods[source]; !ok {
 		return nil, selectionErr("该来源不支持人工验证恢复")
 	}
@@ -673,6 +689,9 @@ func (c *RankingCache) ImportVerifiedBoard(source, period string, rows []map[str
 		return nil, err
 	}
 	now := c.now()
+	if pageReadAt == nil {
+		pageReadAt = &now
+	}
 	entryURL := pageURL
 	if entryURL == "" {
 		entryURL = rawURL
@@ -693,6 +712,15 @@ func (c *RankingCache) ImportVerifiedBoard(source, period string, rows []map[str
 		if current := c.storedTimestampLocked(source, period); current != nil && *current > *notBefore {
 			return c.storedViewLocked(source, period, rawURL), nil
 		}
+	}
+	if failureOutranksRead(c.storedFailure(source, period), pageReadAt) {
+		// A refresh failed after the browser read these pages: that round is
+		// newer than this board, so the complete entry keeps its failure and
+		// the verified rows stay available as the independent snapshot.
+		entry["import_scope"] = "first_page"
+		entry["is_complete"] = false
+		c.put(firstPageKey(source, period), entry)
+		return c.view(source, period, rawURL, entry, "", ""), nil
 	}
 	c.put(cacheKey(source, period), entry)
 	c.dropFirstPage(source, period)
@@ -814,23 +842,74 @@ func (c *RankingCache) ImportItems(source, period string, items any, rawURL, imp
 	return c.view(source, period, rawURL, entry, "", ""), nil
 }
 
-// clearSupersededFailure drops the refresh failure recorded on the complete
-// board when that failure predates the verification that just succeeded: the
-// administrator proved the source answers again, so a partial restore must not
-// leave the complete board labelled with the old challenge state. A failure
-// recorded after the verification started is still current and stays.
-func (c *RankingCache) clearSupersededFailure(source, period string, notBefore *float64) {
-	key := cacheKey(source, period)
-	entry := asMap(c.readStored()[key])
+// storedFailure returns the complete board's recorded refresh failure (if any).
+// Callers hold the per-board cache lock; the file lock guards the read.
+func (c *RankingCache) storedFailure(source, period string) map[string]any {
+	c.fileLock.Lock()
+	defer c.fileLock.Unlock()
+	entry := asMap(c.readStoredLocked()[cacheKey(source, period)])
 	if entry == nil {
+		return nil
+	}
+	errMsg, _ := entry["error"].(string)
+	errCode, _ := entry["error_code"].(string)
+	if errMsg == "" && errCode == "" {
+		return nil
+	}
+	return entry
+}
+
+// failureOutranksRead reports whether the stored complete-board failure was
+// recorded after the page the verified browser actually read. Such a failure
+// belongs to a newer refresh round and must neither be cleared nor hidden by
+// the older verified data.
+func failureOutranksRead(entry map[string]any, pageReadAt *float64) bool {
+	if entry == nil || pageReadAt == nil {
+		return false
+	}
+	lastAttempt, ok := numberValue(entry["last_attempt"])
+	return ok && lastAttempt > *pageReadAt
+}
+
+// carryNewerFailure copies a newer round's failure onto a restored entry.
+func (c *RankingCache) carryNewerFailure(entry map[string]any, source, period string) {
+	stored := c.storedFailure(source, period)
+	if stored == nil {
+		return
+	}
+	if errMsg, _ := stored["error"].(string); errMsg != "" {
+		entry["error"] = errMsg
+	}
+	if errCode, _ := stored["error_code"].(string); errCode != "" {
+		entry["error_code"] = errCode
+	}
+	if lastAttempt, ok := numberValue(stored["last_attempt"]); ok {
+		entry["last_attempt"] = lastAttempt
+	}
+}
+
+// clearSupersededFailure drops the refresh failure recorded on the complete
+// board when that failure predates the verified page the browser read: the same
+// verification round ended with a successful page, so a partial restore must
+// not leave the complete board labelled with that round's old challenge state.
+// A failure recorded after the browser read (a genuinely newer refresh round)
+// is still current and stays.
+func (c *RankingCache) clearSupersededFailure(source, period string, pageReadAt *float64) {
+	key := cacheKey(source, period)
+	c.fileLock.Lock()
+	entry := asMap(c.readStoredLocked()[key])
+	if entry == nil {
+		c.fileLock.Unlock()
 		return
 	}
 	errMsg, _ := entry["error"].(string)
 	errCode, _ := entry["error_code"].(string)
 	if errMsg == "" && errCode == "" {
+		c.fileLock.Unlock()
 		return
 	}
-	if lastAttempt, ok := numberValue(entry["last_attempt"]); ok && notBefore != nil && lastAttempt > *notBefore {
+	if failureOutranksRead(entry, pageReadAt) {
+		c.fileLock.Unlock()
 		return
 	}
 	updated := map[string]any{}
@@ -840,6 +919,7 @@ func (c *RankingCache) clearSupersededFailure(source, period string, notBefore *
 	updated["error"] = ""
 	updated["error_code"] = ""
 	delete(updated, "last_attempt")
+	c.fileLock.Unlock()
 	c.put(key, updated)
 }
 

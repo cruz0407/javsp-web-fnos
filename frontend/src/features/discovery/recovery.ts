@@ -293,20 +293,52 @@ export function rankingRecovered(chart: RankingSignal): boolean {
   return Boolean(chart) && !chart?.error_code && (chart?.items?.length ?? 0) > 0;
 }
 
+/**
+ * The timestamp of the data on screen (import time first, then fetch time).
+ * Undefined when the board carries no time at all.
+ */
+function boardStamp(chart: RankingSignal): number | undefined {
+  if (!chart) return undefined;
+  const imported = epochMs(chart.imported_at);
+  if (imported !== undefined) return imported;
+  return epochMs(chart.fetched_at);
+}
+
+/**
+ * Only a board produced at or after the wait started proves that round
+ * finished. An older board on screen (a cached board or an earlier verified
+ * snapshot) must never cancel the verification that is running now.
+ */
+export function boardOutdatesWait(chart: RankingSignal, wait: VerificationOperation): boolean {
+  const stamp = boardStamp(chart);
+  if (stamp === undefined) return false;
+  return stamp >= wait.started_at - CLOCK_TOLERANCE_MS;
+}
+
 const settling = new Set<string>();
+
+export type SettleOptions = {
+  /** The operation the current response still references as automatic work. */
+  keepId?: string;
+};
 
 /**
  * Cancel a wait that is no longer needed, once per stored request. The entry is
  * removed before the request so a duplicate effect or tab cannot re-submit it.
+ * A wait that the current round still references, or whose start is newer than
+ * the board on screen, stays untouched (the same round is still running).
  */
 export async function settleRankingVerification(
   chart: RankingSignal,
   remove: (id: string) => Promise<unknown>,
+  options: SettleOptions = {},
 ): Promise<boolean> {
   if (!rankingRecovered(chart) || !chart?.source || !chart.period) return false;
   const page = positivePage(chart.imported_page ?? chart.page, 1);
   const wait = storedRankingWait(chart.source, chart.period, page);
   if (!wait || settling.has(wait.id)) return false;
+  if (options.keepId && options.keepId === wait.id) return false;
+  if (!boardOutdatesWait(chart, wait)) return false;
   settling.add(wait.id);
   forgetRankingVerification(chart.source, chart.period, wait.id, page);
   try {

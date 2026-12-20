@@ -1,6 +1,11 @@
 package discovery
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
 // TestIsChallengePageLocalizedCloudflare pins the challenge markers added for
 // the f101w NAS egress interstitial: Cloudflare's localized (Chinese) security
@@ -27,6 +32,25 @@ func TestIsChallengePageLocalizedCloudflare(t *testing.T) {
 	for _, tc := range cases {
 		if got := IsChallengePage(tc.html); got != tc.want {
 			t.Errorf("%s: IsChallengePage = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+// TestRecordedJavDBPagesAreNotMisjudgedAsChallenges guards the challenge
+// classification against false positives: a recorded normal JavDB detail and
+// search page carries Cloudflare's injected /cdn-cgi/challenge-platform/ JS
+// detector, which is deliberately not a challenge marker.
+func TestRecordedJavDBPagesAreNotMisjudgedAsChallenges(t *testing.T) {
+	for _, name := range []string{"javdb-detail-ION-020.html", "javdb-search-ION-020.html"} {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "tests", "fixtures", "site-adapt", name))
+		if err != nil {
+			t.Fatalf("read fixture %s: %v", name, err)
+		}
+		page := string(raw)
+		if !strings.Contains(page, "/cdn-cgi/challenge-platform/") {
+			t.Fatalf("%s: fixture no longer carries the detector script", name)
+		}
+		if IsChallengePage(page) {
+			t.Fatalf("%s: normal recorded page was misjudged as a challenge", name)
 		}
 	}
 }
