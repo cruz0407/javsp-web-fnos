@@ -165,10 +165,16 @@ async function stripState(page, expectedCells, filmId) {
     const snapshot = () => {
       const cells = [...document.querySelectorAll('.film-detail .still')];
       const imgs = [...document.querySelectorAll('.film-detail .still img')];
+      const scroller = document.querySelector('.film-detail .stills');
+      const sr = scroller ? scroller.getBoundingClientRect() : null;
+      // A still clipped outside the horizontal scroller is not visible even
+      // when its window-relative rect is still inside the viewport.
+      const inScroller = rect => !sr || (rect.bottom > sr.top && rect.top < sr.bottom
+        && rect.right > sr.left && rect.left < sr.right);
       const visibleImgs = imgs.filter(img => {
         const rect = img.getBoundingClientRect();
         return rect.width > 1 && rect.height > 1 && rect.bottom > 0 && rect.top < innerHeight
-          && rect.right > 0 && rect.left < innerWidth;
+          && rect.right > 0 && rect.left < innerWidth && inScroller(rect);
       });
       return {
         cells,
@@ -177,7 +183,7 @@ async function stripState(page, expectedCells, filmId) {
         pending: cells.filter(cell => cell.querySelector('.still-pending')).length,
         visiblePending: cells.filter(cell => cell.querySelector('.still-pending')).filter(cell => {
           const rect = cell.getBoundingClientRect();
-          return rect.width > 1 && rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth;
+          return rect.width > 1 && rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth && inScroller(rect);
         }).length,
         missing: document.querySelectorAll('.film-detail .still .artwork-missing').length,
         foreign: [...document.querySelectorAll('.film-detail img[data-artwork]')].filter(img => {
