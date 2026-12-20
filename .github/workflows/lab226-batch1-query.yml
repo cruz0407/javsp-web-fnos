@@ -1,0 +1,97 @@
+name: Lab 226 batch-1 query latency gate (non-publishing)
+
+# Release gate before fast-forwarding main: main vs candidate image-search
+# query tail latency on the same machine, same fixture and same index content,
+# interleaved warmed-up rounds with byte-identical response assertions.
+on:
+  push:
+    branches: [cruz0407/lab226-batch1-20261221]
+    paths:
+      - scripts/lab226-query/query_latency.py
+      - .github/workflows/lab226-batch1-query.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab226-batch1-query-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CANDIDATE_SHA: a003826a51176ffb25c48807e4ce333cfbea690d
+  MAIN_SHA: 3911c8dc483a27d1342624ab1fb07f7cd0da03fc
+  GOTOOLCHAIN: local
+  GOPROXY: 'https://proxy.golang.org,direct'
+  GOFLAGS: '-mod=mod'
+
+jobs:
+  query-latency:
+    name: image-search query p95 main vs candidate (same db)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install toolchain deps (Go, libwebp, Python seed deps, ffmpeg)
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebp-dev pkg-config ffmpeg
+          if ! python3 -m pip --version >/dev/null 2>&1; then
+            sudo apt-get install -y python3-pip
+          fi
+          python3 -m pip install --quiet --disable-pip-version-check --break-system-packages \
+            "PyYAML>=6.0.3,<7" "requests[socks]>=2.34,<3" "Pillow>=12.3,<13" \
+            "pycryptodome>=4,<5" "fastapi>=0.143,<1" "pydantic>=2,<3" \
+            "croniter>=6.2,<7" "lxml[html-clean]>=6.1,<7" "packaging>=26,<27" \
+            "anyio>=4,<5" "cloudscraper>=1.2.71,<2" "pydantic-extra-types>=2.11,<3" \
+            "python-multipart>=0.0.32,<1" "pendulum>=3.3,<4" "confz>=2.1,<3"
+          ffmpeg -version | head -1
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: true
+          cache-dependency-path: go/go.sum
+
+      - name: Build main (A) and candidate (T)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/bin /tmp/src
+          build() {
+            local sha="$1" name="$2"
+            rm -rf "/tmp/src/$name"
+            mkdir -p "/tmp/src/$name"
+            git archive "$sha" go | tar -x -C "/tmp/src/$name"
+            (cd "/tmp/src/$name/go" && CGO_ENABLED=1 GOOS=linux GOARCH=amd64 \
+              go build -trimpath -buildvcs=false -ldflags='-s -w' -o "/tmp/bin/javsp-go-$name" .)
+            sha256sum "/tmp/bin/javsp-go-$name"
+          }
+          build "$MAIN_SHA" main
+          build "$CANDIDATE_SHA" cand
+
+      - name: Interleaved warmed-up query latency (main vs candidate)
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          sudo env "PATH=$PATH" "HOME=$HOME" "PYTHONUTF8=1" /usr/bin/python3 scripts/lab226-query/query_latency.py \
+            --main-bin /tmp/bin/javsp-go-main \
+            --cand-bin /tmp/bin/javsp-go-cand \
+            --main-sha "$MAIN_SHA" \
+            --cand-sha "$CANDIDATE_SHA" \
+            --work /tmp/query-latency \
+            --out "$GITHUB_WORKSPACE/out/query_latency.json" \
+            --warmup-rounds 20 --rounds-per-block 120
+          sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE/out"
+
+      - name: Upload measurement
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab226-batch1-query-latency
+          path: out/
+          if-no-files-found: warn
+          retention-days: 7
