@@ -33,10 +33,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Python deps (full requirements.txt + pytest)
+      - name: Install Python deps (requirements.txt without slimeface + pytest)
         run: |
           set -euo pipefail
-          python3 -m pip install --quiet --break-system-packages -r requirements.txt pytest httpx
+          grep -v '^slimeface' requirements.txt > "$RUNNER_TEMP/requirements.txt"
+          python3 -m pip install --quiet --break-system-packages -r "$RUNNER_TEMP/requirements.txt" pytest httpx
 
       - name: Python actor backfill + image search regressions
         run: |
