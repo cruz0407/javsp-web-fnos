@@ -221,10 +221,15 @@ function Rankings({ source, period, sourceName }: { source: RankSource; period: 
   const recovered = rankingRecovered(active);
   useEffect(() => {
     if (!recovered) return;
+    // Only retire an old wait: a board that predates the wait, or the automatic
+    // operation the complete chart still references, belongs to this round and
+    // must not be cancelled from the board on screen.
+    const inFlight = cache.getQueryData<Ranking>([path])?.verification;
+    const keepId = inFlight?.auto && inFlight.id ? inFlight.id : '';
     void settleRankingVerification(active, id => request(
       `/api/discovery/rankings/verification/${encodeURIComponent(id)}`, { method: 'DELETE' },
-    ));
-  }, [active, recovered]);
+    ), { keepId });
+  }, [active, recovered, cache, path]);
 
   // The new round is only announced after its items are in the rendered DOM.
   useEffect(() => {

@@ -167,8 +167,31 @@ type VerificationRecord struct {
 	CreatedAt        float64
 	StartedClock     float64
 	ExpiresAt        float64
-	Cancel           chan struct{}
-	cancelOnce       sync.Once
+	// LastReadAt is the moment the last successful page of this round came back
+	// from the browser. Failures recorded before it belong to the same/older
+	// round; a failure recorded after it is a newer refresh round.
+	LastReadAt float64
+	Cancel     chan struct{}
+	cancelOnce sync.Once
+}
+
+// noteRead records the latest successful page read of this verification round.
+func (r *VerificationRegistry) noteRead(rec *VerificationRecord) {
+	now := r.Now()
+	r.mu.Lock()
+	if now > rec.LastReadAt {
+		rec.LastReadAt = now
+	}
+	r.mu.Unlock()
+}
+
+func (r *VerificationRegistry) lastRead(rec *VerificationRecord) float64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if rec.LastReadAt > 0 {
+		return rec.LastReadAt
+	}
+	return r.Now()
 }
 
 func (r *VerificationRecord) CancelRequested() bool {
@@ -403,8 +426,8 @@ func (r *VerificationRegistry) complete(rec *VerificationRecord, payload map[str
 // VerificationImporter writes validated pages to the ranking cache.
 type VerificationImporter interface {
 	VerifiedPageRows(source, period, content, rawURL string, page int, allowEmpty bool) ([]map[string]any, error)
-	ImportVerified(source, period, content, rawURL string, page int, notBefore *float64, operationID string) (map[string]any, error)
-	ImportVerifiedBoard(source, period string, rows []map[string]any, rawURL, pageURL string, notBefore *float64, operationID string) (map[string]any, error)
+	ImportVerified(source, period, content, rawURL string, page int, notBefore, pageReadAt *float64, operationID string) (map[string]any, error)
+	ImportVerifiedBoard(source, period string, rows []map[string]any, rawURL, pageURL string, notBefore, pageReadAt *float64, operationID string) (map[string]any, error)
 	StoredTimestamp(source, period string) *float64
 }
 
@@ -416,6 +439,11 @@ func (r *VerificationRegistry) completeWithImporter(rec *VerificationRecord, con
 		r.finish(rec, "failed", "人工验证页面写入失败，请重试", "verify_failed")
 		return
 	}
+	// The moment this round's latest successful page came back from the
+	// browser. A refresh that failed before it belongs to the same/older round
+	// and is superseded by this verified read; a failure recorded after it is a
+	// newer round and must stay visible.
+	r.noteRead(rec)
 	pageRows, err := r.Importer.VerifiedPageRows(rec.Source, rec.Period, content, finalURL, 1, false)
 	if err != nil && isNotIndexedError(err) {
 		// 195: right after a challenge clears the browser can hand back a
@@ -426,6 +454,7 @@ func (r *VerificationRegistry) completeWithImporter(rec *VerificationRecord, con
 			rec.Source, rec.Period, finalURL, verificationPageDiagnostic(content))
 		if newContent, newURL, ok := r.renavigateFirstPage(rec); ok {
 			content, finalURL = newContent, newURL
+			r.noteRead(rec)
 			pageRows, err = r.Importer.VerifiedPageRows(rec.Source, rec.Period, content, finalURL, 1, false)
 			log.Printf("[人工验证页面空壳重试结果] source=%s period=%s url=%s %s err=%v",
 				rec.Source, rec.Period, finalURL, verificationPageDiagnostic(content), err)
@@ -468,11 +497,12 @@ func (r *VerificationRegistry) completeWithImporter(rec *VerificationRecord, con
 	notBefore := rec.StartedClock
 	operationID := rec.OperationID
 	r.mu.Unlock()
+	pageReadAt := r.lastRead(rec)
 	var chart map[string]any
 	if complete && PagedSources[rec.Source] {
-		chart, err = r.Importer.ImportVerifiedBoard(rec.Source, rec.Period, rows, finalURL, "", &notBefore, operationID)
+		chart, err = r.Importer.ImportVerifiedBoard(rec.Source, rec.Period, rows, finalURL, "", &notBefore, &pageReadAt, operationID)
 	} else {
-		chart, err = r.Importer.ImportVerified(rec.Source, rec.Period, content, finalURL, 1, &notBefore, operationID)
+		chart, err = r.Importer.ImportVerified(rec.Source, rec.Period, content, finalURL, 1, &notBefore, &pageReadAt, operationID)
 	}
 	r.mu.Lock()
 	if err != nil {
@@ -487,7 +517,11 @@ func (r *VerificationRegistry) completeWithImporter(rec *VerificationRecord, con
 		}
 	} else {
 		importedScope := "full"
-		if PagedSources[rec.Source] && !complete {
+		if scope, _ := chart["import_scope"].(string); scope != "" {
+			// The cache decides how the verified pages were stored (a newer round
+			// failure keeps a full paged board as the snapshot).
+			importedScope = scope
+		} else if PagedSources[rec.Source] && !complete {
 			importedScope = "first_page"
 		}
 		version, _ := chart["version"].(string)
@@ -595,6 +629,7 @@ func (r *VerificationRegistry) continueVerification(rec *VerificationRecord, fir
 			note = "仅恢复首页，第 " + itoa(page) + " 页未通过校验"
 			break
 		}
+		r.noteRead(rec)
 		fresh := []map[string]any{}
 		for _, row := range pageRows {
 			code, _ := row["code"].(string)

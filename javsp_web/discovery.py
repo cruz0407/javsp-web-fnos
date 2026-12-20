@@ -905,16 +905,22 @@ class RankingCache:
             return self._validated_rows(source, period, rows)
         return []
 
-    def import_verified(self, source, period, content, *, url, page=1, not_before=None, operation_id=''):
+    def import_verified(self, source, period, content, *, url, page=1, not_before=None,
+                        page_read_at=None, operation_id=''):
         """Store what the administrator actually verified, never the challenge page.
 
         Multi-page boards keep the last complete cache untouched and write an
-        independent first-page snapshot, mirroring the existing browser import.
+        independent first-page snapshot, mirroring the existing browser import,
+        and drop a challenge failure recorded before the verified page was read
+        (same round). A failure recorded after that read is a newer round and
+        stays on the complete board.
         """
         if page != 1:
             raise SourceError('人工验证当前只支持榜单首页，后续页请稍后重试', code='page')
         rows = self.verified_page_rows(source, period, content, url=url, page=page)
         now = self.clock()
+        if page_read_at is None:
+            page_read_at = now
         cache_key = ':'.join((source, period))
         entry = {'timestamp': now, 'items': rows, 'url': url, 'source': source, 'period': period,
                  'imported_at': now, 'import_origin': 'verification', 'imported_page': page,
@@ -926,18 +932,30 @@ class RankingCache:
                 current = self._stored_timestamp_locked(source, period)
                 if current is not None and current > not_before:
                     return self._stored_view_locked(source, period, url)
+            stored = self._stored_failure(source, period)
+            newer_failure = self._failure_outranks_read(stored, page_read_at)
             if source in PAGED_SOURCES:
                 entry.update(import_scope='first_page', is_complete=False)
                 self._put(self._first_key(source, period), entry)
+                self._clear_superseded_failure(source, period, page_read_at)
             else:
                 entry.update(import_scope='full', is_complete=True)
+                if newer_failure and isinstance(stored, dict):
+                    if stored.get('error'):
+                        entry['error'] = stored['error']
+                    if stored.get('error_code'):
+                        entry['error_code'] = stored['error_code']
+                    if isinstance(stored.get('last_attempt'), (int, float)):
+                        entry['last_attempt'] = stored['last_attempt']
                 self._put(cache_key, entry)
                 self._drop_first_page(source, period)
-            self.failures.pop((source, period), None)
-        return self._view(source, period, url, entry, '')
+            if not newer_failure:
+                self.failures.pop((source, period), None)
+        return self._view(source, period, url, entry,
+                          entry.get('error') or '', entry.get('error_code') or '')
 
     def import_verified_board(self, source, period, rows, *, url, page_url=None, not_before=None,
-                              operation_id=''):
+                              page_read_at=None, operation_id=''):
         """Store a complete board assembled from verified pages in one browser."""
         if source not in RANKING_SOURCE_PERIODS:
             raise RankingSelectionError('该来源不支持人工验证恢复')
@@ -947,6 +965,8 @@ class RankingCache:
             raise SourceError('验证页面与请求的来源、周期或页码不一致，未写入缓存', code='page')
         clean = self._validated_rows(source, period, rows)
         now = self.clock()
+        if page_read_at is None:
+            page_read_at = now
         cache_key = ':'.join((source, period))
         entry = {'timestamp': now, 'items': clean, 'url': page_url or url, 'source': source,
                  'period': period, 'imported_at': now, 'import_origin': 'verification',
@@ -959,10 +979,61 @@ class RankingCache:
                 current = self._stored_timestamp_locked(source, period)
                 if current is not None and current > not_before:
                     return self._stored_view_locked(source, period, url)
+            if self._failure_outranks_read(self._stored_failure(source, period), page_read_at):
+                # A refresh failed after the browser read these pages: that round
+                # is newer, so the complete entry keeps its failure and the
+                # verified rows stay available as the independent snapshot.
+                entry.update(import_scope='first_page', is_complete=False)
+                self._put(self._first_key(source, period), entry)
+                return self._view(source, period, url, entry, '')
             self._put(cache_key, entry)
             self._drop_first_page(source, period)
             self.failures.pop((source, period), None)
         return self._view(source, period, url, entry, '')
+
+    def _stored_failure(self, source, period):
+        """The complete board's recorded refresh failure, if any."""
+        key = ':'.join((source, period))
+        with self.file_lock:
+            entry = storage._read_json(self.path, {}).get(key)
+        if not isinstance(entry, dict):
+            return None
+        if not entry.get('error') and not entry.get('error_code'):
+            return None
+        return entry
+
+    @staticmethod
+    def _failure_outranks_read(entry, page_read_at):
+        """True when the stored failure was recorded after the verified page read."""
+        if not isinstance(entry, dict) or page_read_at is None:
+            return False
+        last_attempt = entry.get('last_attempt')
+        return (isinstance(last_attempt, (int, float)) and not isinstance(last_attempt, bool)
+                and last_attempt > page_read_at)
+
+    def _clear_superseded_failure(self, source, period, page_read_at):
+        """Drop the complete board's failure when the verified read is newer.
+
+        The caller holds this board's cache lock. A failure recorded after the
+        verified read is a newer refresh round and stays.
+        """
+        key = ':'.join((source, period))
+        with self.file_lock:
+            all_entries = storage._read_json(self.path, {})
+            entry = all_entries.get(key)
+            if not isinstance(entry, dict):
+                return
+            if not entry.get('error') and not entry.get('error_code'):
+                return
+            if self._failure_outranks_read(entry, page_read_at):
+                return
+            updated = {k: v for k, v in entry.items()
+                       if k not in ('error', 'error_code', 'last_attempt')}
+            updated['error'] = ''
+            updated['error_code'] = ''
+            all_entries[key] = updated
+            storage._write_json(self.path, all_entries)
+            self.generations[key] = self.generations.get(key, 0) + 1
 
     @staticmethod
     def _first_key(source, period):

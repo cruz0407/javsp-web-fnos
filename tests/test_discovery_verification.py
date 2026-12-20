@@ -48,6 +48,14 @@ def javlibrary_page(codes):
     return f'<html><div class="videothumblist"><div class="videos">{cards}</div></div></html>'
 
 
+def missav_page(codes):
+    cards = ''.join(
+        f'<div class="thumbnail group"><a href="/cn/{code}" alt="{code}">'
+        f'<img data-src="https://surrit.com/{code}.jpg"></a>'
+        f'<div class="text-secondary">{code} title</div></div>' for code in codes)
+    return f'<html><body><div class="row">{cards}</div></body></html>'
+
+
 class FakeManager:
     def __init__(self):
         self.scope = ''
@@ -95,6 +103,28 @@ class FakeManager:
 
     def close_scope(self, scope):
         self.closed.append(scope)
+
+
+class MissavFakeManager(FakeManager):
+    """Serves the verified MissAV first page and fails the continuation page."""
+
+    def __init__(self, page):
+        super().__init__()
+        self.page = page
+        self.jobs = {}
+        self.starts = []
+
+    def start(self, token, url, timeout, cookies, proxy):
+        job_id = f'job-{len(self.jobs) + 1}'
+        self.starts.append(url)
+        self.jobs[job_id] = url
+        return {'job_id': job_id}
+
+    def result(self, token, job_id):
+        url = self.jobs[job_id]
+        if 'page=2' in url:
+            return {'state': 'error', 'error': '后续榜单页面读取失败'}
+        return {'state': 'done', 'result': {'status': 200, 'url': url, 'response': self.page}}
 
 
 class DiscoveryVerificationTest(unittest.TestCase):
@@ -211,6 +241,69 @@ class DiscoveryVerificationTest(unittest.TestCase):
             self.assertFalse(worker.is_alive())
 
 
+    def test_verified_restore_clears_same_round_failure_and_keeps_newer_round_failure(self):
+        url = discovery.ranking_page_url('more_hot', 'daily', 1)
+
+        def challenge(_):
+            raise discovery.SourceError('MissAV 返回 HTTP 403（Cloudflare 人机验证，未自动绕过）',
+                                        403, 'challenge')
+
+        for page_read_at, expect_error in ((260.0, False), (120.0, True)):
+            with self.subTest(page_read_at=page_read_at), TemporaryDirectory() as temp:
+                now = [100.0]
+                cache = discovery.RankingCache(Path(temp) / 'cache.json', challenge,
+                                               clock=lambda now=now: now[0], ttl=3600)
+                cache.import_items('more_hot', 'daily',
+                                   [{'rank': 1, 'code': 'OLD-001', 'title': 'Old'}], url=url, scope='full')
+                now[0] = 150
+                self.assertEqual(cache.get('more_hot', 'daily', refresh=True)['error_code'], 'challenge')
+                now[0] = 300
+                chart = cache.import_verified('more_hot', 'daily', missav_page(['NEW-001']), url=url,
+                                              page=1, not_before=200, page_read_at=page_read_at)
+                self.assertEqual(chart['import_scope'], 'first_page')
+                complete = cache.peek('more_hot', 'daily')
+                self.assertEqual([row['code'] for row in complete['items']], ['OLD-001'])
+                cleared = (complete['error'] == '' and complete['error_code'] == ''
+                           and not complete['stale'])
+                self.assertEqual(cleared, not expect_error)
+                snapshot = cache.first_page('more_hot', 'daily')
+                self.assertEqual([row['code'] for row in snapshot['items']], ['NEW-001'])
+                self.assertEqual(snapshot['error_code'], '')
+
+    def test_verified_board_keeps_a_newer_round_failure_as_snapshot(self):
+        url = discovery.ranking_page_url('more_hot', 'daily', 1)
+
+        def challenge(_):
+            raise discovery.SourceError('MissAV 返回 HTTP 403（Cloudflare 人机验证，未自动绕过）',
+                                        403, 'challenge')
+
+        rows = [{'rank': 1, 'code': 'NEW-001', 'title': 'New', 'source': 'more_hot'}]
+        for page_read_at, scope in ((260.0, 'full'), (120.0, 'first_page')):
+            with self.subTest(page_read_at=page_read_at), TemporaryDirectory() as temp:
+                now = [100.0]
+                cache = discovery.RankingCache(Path(temp) / 'cache.json', challenge,
+                                               clock=lambda now=now: now[0], ttl=3600)
+                cache.import_items('more_hot', 'daily',
+                                   [{'rank': 1, 'code': 'OLD-001', 'title': 'Old'}], url=url, scope='full')
+                now[0] = 150
+                self.assertEqual(cache.get('more_hot', 'daily', refresh=True)['error_code'], 'challenge')
+                now[0] = 300
+                chart = cache.import_verified_board('more_hot', 'daily', rows, url=url,
+                                                    not_before=200, page_read_at=page_read_at)
+                self.assertEqual(chart['import_scope'], scope)
+                complete = cache.peek('more_hot', 'daily')
+                if scope == 'full':
+                    self.assertEqual(complete['error_code'], '')
+                    self.assertEqual([row['code'] for row in complete['items']], ['NEW-001'])
+                else:
+                    # A refresh failed after the browser read: that newer round
+                    # failure stays and the verified rows remain available.
+                    self.assertEqual(complete['error_code'], 'challenge')
+                    self.assertEqual([row['code'] for row in complete['items']], ['OLD-001'])
+                    snapshot = cache.first_page('more_hot', 'daily')
+                    self.assertEqual([row['code'] for row in snapshot['items']], ['NEW-001'])
+
+
 class VerificationApiTest(unittest.TestCase):
     def setUp(self):
         self.temp = TemporaryDirectory()
@@ -313,6 +406,68 @@ class VerificationApiTest(unittest.TestCase):
         self.assertEqual(second['verification']['id'], first['verification']['id'])
         self.assertEqual(self.manager.starts, 1, 'a repeated refresh joins the active browser session')
         self.client.delete('/api/discovery/rankings/verification/' + first['verification']['id'])
+
+    def test_more_hot_auto_partial_restore_clears_same_round_challenge_error(self):
+        self.sign_in(self.admin)
+        url = discovery.ranking_page_url('more_hot', 'daily', 1)
+        self.cache.import_items(
+            'more_hot', 'daily', [{'rank': 1, 'code': 'OLD-001', 'title': 'Old'}],
+            url=url, scope='full')
+        manager = MissavFakeManager(missav_page(['NEW-001', 'NEW-002']))
+        handle = patch.object(discovery_api, 'manual_manager', manager)
+        handle.start()
+        self.addCleanup(handle.stop)
+        first = self.client.get('/api/discovery/rankings',
+                                params={'source': 'more_hot', 'period': 'daily', 'refresh': 'true'}).json()
+        self.assertEqual(first['error_code'], 'challenge')
+        self.assertTrue(first['verification']['auto'])
+        self.assertEqual([row['code'] for row in first['items']], ['OLD-001'])
+        status = self.wait_state(first['verification']['id'], ('done',))
+        self.assertEqual(status['import_scope'], 'first_page')
+        self.assertEqual(status['error_code'], 'partial')
+        self.assertTrue(status['error'])
+        chart = self.client.get('/api/discovery/rankings',
+                                params={'source': 'more_hot', 'period': 'daily'}).json()
+        self.assertEqual(chart['error_code'], '')
+        self.assertFalse(chart['stale'])
+        self.assertEqual([row['code'] for row in chart['items']], ['OLD-001'])
+        snapshots = self.client.get('/api/discovery/rankings/first-page',
+                                    params={'source': 'more_hot', 'period': 'daily'}).json()
+        self.assertEqual([row['code'] for row in snapshots['snapshot']['items']], ['NEW-001', 'NEW-002'])
+
+    def test_more_hot_auto_timeout_keeps_old_board_challenge_and_retry_path(self):
+        self.sign_in(self.admin)
+        url = discovery.ranking_page_url('more_hot', 'daily', 1)
+        self.cache.import_items(
+            'more_hot', 'daily', [{'rank': 1, 'code': 'OLD-001', 'title': 'Old'}],
+            url=url, scope='full')
+        self.manager.error = '人工验证等待超时'
+        self.manager.error_code = 'timeout'
+        first = self.client.get('/api/discovery/rankings',
+                                params={'source': 'more_hot', 'period': 'daily', 'refresh': 'true'}).json()
+        self.assertEqual(first['error_code'], 'challenge')
+        self.assertTrue(first['verification']['auto'])
+        self.assertEqual([row['code'] for row in first['items']], ['OLD-001'])
+        status = self.wait_state(first['verification']['id'], ('expired',))
+        self.assertEqual(status['error_code'], 'timeout')
+        self.assertEqual(status['terminal_reason'], 'timeout')
+        chart = self.client.get('/api/discovery/rankings',
+                                params={'source': 'more_hot', 'period': 'daily'}).json()
+        self.assertEqual(chart['error_code'], 'challenge')
+        self.assertEqual([row['code'] for row in chart['items']], ['OLD-001'])
+        snapshots = self.client.get('/api/discovery/rankings/first-page',
+                                    params={'source': 'more_hot', 'period': 'daily'}).json()
+        self.assertIsNone(snapshots['snapshot'])
+        self.assertEqual(self.manager.starts, 1, 'a plain read never starts another session')
+        self.manager.error = ''
+        self.manager.error_code = ''
+        self.manager.pending = True
+        retry = self.client.get('/api/discovery/rankings',
+                                params={'source': 'more_hot', 'period': 'daily', 'refresh': 'true'}).json()
+        self.assertTrue(retry['verification']['auto'])
+        self.assertNotEqual(retry['verification']['id'], first['verification']['id'])
+        self.assertEqual(self.manager.starts, 2)
+        self.client.delete('/api/discovery/rankings/verification/' + retry['verification']['id'])
 
     def test_operator_refresh_challenge_does_not_start_a_browser(self):
         self.sign_in(self.operator)

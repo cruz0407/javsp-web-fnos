@@ -101,8 +101,9 @@ void test('settling a recovered board retires only the matching page wait once',
   rememberRankingVerification('javdb', 'daily', 'verification-2', { operationId: 'op-2', page: 2, startedAt: 200 });
   const removed: string[] = [];
   const remove = async (id: string) => { removed.push(id); };
+  // The recovered board was produced after the wait started (200ms).
   const recovered = { source: 'javdb', period: 'daily', items: [{ code: 'ROUND-171' }], error_code: '',
-    imported_page: 1 };
+    imported_page: 1, imported_at: '1970-01-01T00:00:01.000Z' };
   assert.equal(await settleRankingVerification(recovered, remove), false,
     'a page-1 board cannot retire a page-2 wait');
   const pageTwo = { ...recovered, imported_page: 2 };
