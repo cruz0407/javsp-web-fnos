@@ -129,12 +129,17 @@ type ImageIndex struct {
 	cpu         func() float64
 	scanLatency time.Duration
 
-	mu          sync.Mutex
-	notifyCh    chan struct{}
-	stopCh      chan struct{}
-	started     bool
-	stopOnce    sync.Once
-	threadDone  chan struct{}
+	mu       sync.Mutex
+	notifyCh chan struct{}
+	// Lifecycle (Start/Stop) is restartable through Manager toggles: lifeMu
+	// serializes transitions while stopCh/threadDone belong to one run.
+	lifeMu     sync.Mutex
+	stopCh     chan struct{}
+	started    bool
+	threadDone chan struct{}
+	// runs and scans are lifecycle counters for tests (guarded by mu).
+	runs        int
+	scans       int
 	pending     bool
 	rebuild     bool
 	paused      bool
@@ -212,7 +217,6 @@ func NewIndex(deps IndexDeps) *ImageIndex {
 		cpu:           cpuClock,
 		scanLatency:   scanLatency,
 		notifyCh:      make(chan struct{}, 1),
-		stopCh:        make(chan struct{}),
 		pending:       true,
 		dirty:         map[string]bool{},
 		querySlots:    make(chan struct{}, 2),
@@ -230,27 +234,35 @@ func (i *ImageIndex) notify() {
 	}
 }
 
-// Start launches the background scan thread.
+// Start launches the background scan thread. It is idempotent and may be
+// called again after Stop (Manager toggles enable/disable in-process): each
+// run gets its own stop/done channels and schedules an incremental scan.
 func (i *ImageIndex) Start() {
+	i.lifeMu.Lock()
+	defer i.lifeMu.Unlock()
 	i.mu.Lock()
 	if i.started {
 		i.mu.Unlock()
 		return
 	}
+	stop := make(chan struct{})
+	done := make(chan struct{})
 	i.started = true
-	i.threadDone = make(chan struct{})
+	i.stopCh = stop
+	i.threadDone = done
+	i.pending = true
+	i.runs++
 	i.mu.Unlock()
-	go i.run()
+	go i.run(stop, done)
 }
 
-func (i *ImageIndex) run() {
-	defer close(i.threadDone)
+func (i *ImageIndex) run(stop, done chan struct{}) {
+	defer close(done)
 	for {
-		i.mu.Lock()
-		if i.isStoppedLocked() {
-			i.mu.Unlock()
+		if stoppedChan(stop) {
 			return
 		}
+		i.mu.Lock()
 		if i.pending && !i.paused {
 			rebuild := i.rebuild
 			i.mu.Unlock()
@@ -261,7 +273,7 @@ func (i *ImageIndex) run() {
 		i.mu.Unlock()
 		timer := time.NewTimer(interval)
 		select {
-		case <-i.stopCh:
+		case <-stop:
 			timer.Stop()
 			return
 		case <-i.notifyCh:
@@ -274,29 +286,42 @@ func (i *ImageIndex) run() {
 	}
 }
 
-func (i *ImageIndex) isStoppedLocked() bool {
+func stoppedChan(ch chan struct{}) bool {
+	if ch == nil {
+		return false
+	}
 	select {
-	case <-i.stopCh:
+	case <-ch:
 		return true
 	default:
 		return false
 	}
 }
 
-// Stop ends the background thread (joining for at most 1s, like Python).
+func (i *ImageIndex) isStoppedLocked() bool {
+	return stoppedChan(i.stopCh)
+}
+
+// Stop cancels and safely joins the background scan thread. It waits until the
+// scan actually exits (checkpoints abort the current film/image before the
+// next unit of work) so callers can rely on no further reads or writes after
+// Stop returns. Safe to call twice and after a completed Stop.
 func (i *ImageIndex) Stop() {
-	i.stopOnce.Do(func() {
-		close(i.stopCh)
-		i.notify()
-	})
+	i.lifeMu.Lock()
+	defer i.lifeMu.Unlock()
 	i.mu.Lock()
+	if !i.started {
+		i.mu.Unlock()
+		return
+	}
+	stop := i.stopCh
 	done := i.threadDone
+	i.started = false
 	i.mu.Unlock()
+	close(stop)
+	i.notify()
 	if done != nil {
-		select {
-		case <-done:
-		case <-time.After(time.Second):
-		}
+		<-done
 	}
 }
 
@@ -378,6 +403,7 @@ func (i *ImageIndex) ScanNow(rebuild bool) error {
 		return nil
 	}
 	i.building = true
+	i.scans++
 	rebuildFlag := rebuild || i.rebuild
 	i.pending = false
 	i.rebuild = false
@@ -565,8 +591,15 @@ func (i *ImageIndex) scanStaged(ctx context.Context, db *sql.DB, rebuild bool, d
 func (i *ImageIndex) scanFilm(ctx context.Context, db *sql.DB, film *imageIndexFilm, rebuild bool, dirty map[string]bool, bound map[string]map[string]bool) error {
 	if i.scanLatency > 0 {
 		// Simulated media I/O latency (CI gate): wall-clock blocking time, not
-		// CPU work, so the checkpoint below still measures CPU only.
-		time.Sleep(i.scanLatency)
+		// CPU work, so the checkpoint below still measures CPU only. The wait
+		// aborts on Stop like a real checkpoint so disable stays prompt.
+		timer := time.NewTimer(i.scanLatency)
+		select {
+		case <-timer.C:
+		case <-i.stopChannel():
+			timer.Stop()
+			return errScanStopped
+		}
 	}
 	started := i.cpu()
 	known := bound[film.ID]
@@ -678,11 +711,20 @@ func (i *ImageIndex) incScanned() {
 	i.mu.Unlock()
 }
 
+// stopChannel returns the current run's stop channel (nil before the first
+// Start); a select on a nil channel never fires, i.e. no stop while not running.
+func (i *ImageIndex) stopChannel() chan struct{} {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.stopCh
+}
+
 func (i *ImageIndex) checkpoint(started float64) error {
+	stop := i.stopChannel()
 	i.mu.Lock()
 	paused := i.paused
 	i.mu.Unlock()
-	if paused || i.isStopped() {
+	if paused || stoppedChan(stop) {
 		return errScanStopped
 	}
 	// Python: delay = max(0, time.thread_time() - started) * self.scan_delay.
@@ -697,7 +739,7 @@ func (i *ImageIndex) checkpoint(started float64) error {
 		timer := time.NewTimer(time.Duration(delaySeconds * float64(time.Second)))
 		select {
 		case <-timer.C:
-		case <-i.stopCh:
+		case <-stop:
 			timer.Stop()
 			return errScanStopped
 		}
@@ -705,19 +747,17 @@ func (i *ImageIndex) checkpoint(started float64) error {
 	i.mu.Lock()
 	paused = i.paused
 	i.mu.Unlock()
-	if paused || i.isStopped() {
+	if paused || stoppedChan(stop) {
 		return errScanStopped
 	}
 	return nil
 }
 
 func (i *ImageIndex) isStopped() bool {
-	select {
-	case <-i.stopCh:
-		return true
-	default:
-		return false
-	}
+	i.mu.Lock()
+	stop := i.stopCh
+	i.mu.Unlock()
+	return stoppedChan(stop)
 }
 
 // forEachFilm streams the library catalog one film at a time, matching

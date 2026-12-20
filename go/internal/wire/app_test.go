@@ -23,9 +23,45 @@ import (
 	"javsp-go/internal/tasks"
 )
 
+// enableImageSearchSettings writes the explicit persisted choice for image
+// search into dataDir before wire.New reads it.
+func enableImageSearchSettings(t *testing.T, dataDir string, enabled bool) {
+	t.Helper()
+	raw, err := json.Marshal(map[string]bool{"enabled": enabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "image-search-settings.json"), raw, 0o644); err != nil {
+		t.Fatalf("write image-search settings: %v", err)
+	}
+}
+
 // newTestApp boots the full wiring in a temp data dir with background ticks
-// disabled so tests stay deterministic.
+// disabled so tests stay deterministic. Existing image-search tests keep their
+// original always-on behaviour by writing the explicit enabled setting first;
+// newTestAppDefault (no settings file) covers the new default-off contract.
 func newTestApp(t *testing.T) *App {
+	t.Helper()
+	dataDir := t.TempDir()
+	enableImageSearchSettings(t, dataDir, true)
+	app, err := New(Options{
+		DataDir:          dataDir,
+		WebDir:           t.TempDir(),
+		VendorDir:        t.TempDir(),
+		NoVncDir:         t.TempDir(),
+		DisableScheduler: true,
+		DisableManager:   true,
+	})
+	if err != nil {
+		t.Fatalf("wire.New: %v", err)
+	}
+	t.Cleanup(app.Close)
+	return app
+}
+
+// newTestAppDefault boots the wiring with no image-search settings file: the
+// feature must stay disabled and create no index database or scan.
+func newTestAppDefault(t *testing.T) *App {
 	t.Helper()
 	app, err := New(Options{
 		DataDir:          t.TempDir(),
@@ -1762,8 +1798,8 @@ func TestAllFrozenRoutesAreNotStubbed(t *testing.T) {
 	}
 
 	routes := httpsrv.Routes()
-	if len(routes) != 231 {
-		t.Fatalf("frozen route table has %d entries, want 231", len(routes))
+	if len(routes) != 234 {
+		t.Fatalf("frozen route table has %d entries, want 234", len(routes))
 	}
 	statuses := map[int]int{}
 	fiveHundred := []string{}

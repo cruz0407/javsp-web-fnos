@@ -87,6 +87,10 @@ func TestStartupOverviewNotBlockedByImageIndexScan(t *testing.T) {
 	mediaDir := t.TempDir()
 	const films = 130
 	seedStartupCatalog(t, dataDir, mediaDir, films)
+	// The feature is explicitly enabled here: the original startup-scan
+	// behaviour is re-verified enabled, while TestDefaultOffNoScan covers the
+	// new default-off contract.
+	enableImageSearchSettings(t, dataDir, true)
 
 	app, err := New(Options{
 		DataDir:          dataDir,

@@ -4,6 +4,7 @@ import { ImagePlus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { post } from '../api';
 import { client, useApi } from '../query';
+import { imageSearchPageMode, imageSearchSettingsPath, type ImageSearchSettings } from '../image-search';
 import type { ImageSearchVersion } from '../types';
 import { Artwork, Button, Failure, Header, State, filmRoute } from '../ui';
 
@@ -20,6 +21,21 @@ type Match = ImageSearchVersion & {
 const labels = { waiting: '索引尚未就绪', building: '正在建立索引', paused: '索引已暂停', ready: '索引就绪', error: '索引建立失败' };
 
 export default function ImageSearch({ canManage }: { canManage: boolean }) {
+  // The settings request only reads the persisted switch; while disabled the
+  // page (including a deep link) never calls the status/query/rebuild APIs and
+  // therefore never wakes the index.
+  const settings = useApi<ImageSearchSettings>(imageSearchSettingsPath);
+  const mode = imageSearchPageMode(settings.data, settings.error, settings.isPending);
+  if (mode === 'loading') return <State mode="loading" title="正在读取图搜设置" />;
+  if (mode === 'error') return <Failure title="无法读取图搜设置" error={settings.error} retry={settings.refetch} />;
+  if (mode === 'disabled') return <>
+    <Header title="图搜" description="用相同或近似的封面、剧照查找影片。" />
+    <State title="以图搜片未启用" detail="管理员可在「系统设置 → 以图搜片」中启用；启用后服务按需建立图片索引。" />
+  </>;
+  return <ImageSearchPanel canManage={canManage} />;
+}
+
+function ImageSearchPanel({ canManage }: { canManage: boolean }) {
   const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState<string>();
   const [invalid, setInvalid] = useState('');
