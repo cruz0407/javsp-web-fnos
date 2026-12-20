@@ -97,7 +97,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/out"
-          sudo env "PATH=$PATH" "PYTHONUTF8=1" /usr/bin/python3 scripts/lab226/linux_filepages.py \
+          sudo env "PATH=$PATH" "HOME=$HOME" "PYTHONUTF8=1" /usr/bin/python3 scripts/lab226/linux_filepages.py \
             --version "${{ matrix.version }}" \
             --bin-target "/tmp/bin/javsp-go-${{ matrix.version }}" \
             --bin-a /tmp/bin/javsp-go-A \
