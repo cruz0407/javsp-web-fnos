@@ -519,6 +519,23 @@ func (q *taskQuery) taskDetailTail(ctx context.Context, item *httpsrv.OrderedMap
 				plain["progress"] = tasks.OrderedToPlain(progress)
 			}
 		}
+		override := childMap(item, "metadata_override")
+		hasOverrideActress := false
+		if override != nil {
+			_, hasOverrideActress = override.Get("actress")
+		}
+		currentActress, hasActress := metadata.Get("actress")
+		if !hasOverrideActress && (!hasActress || !pyTruthy(currentActress)) {
+			plain["progress"] = tasks.OrderedToPlain(progress)
+			if actors := tasks.NFOActors(tasks.Task(plain)); len(actors) > 0 {
+				values := make([]any, len(actors))
+				for i, name := range actors {
+					values[i] = name
+				}
+				metadata.Set("actress", values)
+				plain["progress"] = tasks.OrderedToPlain(progress)
+			}
+		}
 	}
 	plain = plainItem(item)
 	nfoStatus, nfoFile := tasks.NFOPresence(tasks.Task(plain))

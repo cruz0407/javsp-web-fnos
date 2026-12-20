@@ -119,6 +119,22 @@ def get_valid_cookies():
             logger.debug(f"{d['profile']}, {d['site']}: Cookies无效")
 
 
+def actor_gender(actor):
+    classes = set((actor.get('class') or '').split())
+    if 'actor-female' in classes:
+        return 'female'
+    if 'actor-male' in classes:
+        return 'male'
+    marker = actor.getnext()
+    if marker is not None and marker.tag == 'strong':
+        label = ' '.join(''.join(marker.itertext()).split())
+        if '♀' in label:
+            return 'female'
+        if '♂' in label:
+            return 'male'
+    return ''
+
+
 def parse_data(movie: MovieInfo):
     """从网页抓取并解析指定番号的数据
     Args:
@@ -204,14 +220,11 @@ def parse_data(movie: MovieInfo):
     actress = []
     actors_tag = info.xpath("//strong[text()='演員:']/../span")
     if actors_tag:
-        all_actors = actors_tag[0].xpath("a/text()")
-        genders = actors_tag[0].xpath("strong/text()")
-        if genders:
-            # 按位置配对，避免个别演员缺少性别标记时按下标错位
-            actress = [name for name, gender in zip(all_actors, genders) if gender == '♀']
-        else:
-            # 部分页面整体不输出性别标记，此时仍应保留演员列表
-            actress = all_actors
+        entries = [(actor_gender(actor), ' '.join(''.join(actor.itertext()).split()))
+                   for actor in actors_tag[0].xpath('.//a')]
+        has_gender = any(gender for gender, _ in entries)
+        actress = [name for gender, name in entries
+                   if name and (not has_gender or gender == 'female')]
     magnet = container.xpath("//div[@class='magnet-name column is-four-fifths']/a/@href")
 
     movie.dvdid = dvdid

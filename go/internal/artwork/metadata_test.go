@@ -138,6 +138,80 @@ func TestMetadataPatchWritesOverrideNFOAndManualCopy(t *testing.T) {
 	}
 }
 
+func TestMetadataPartialEditPreservesNFOActorsAndFields(t *testing.T) {
+	f := newTestFixture(t)
+	nfoPath := filepath.Join(f.saveDir, "movie.nfo")
+	touchFile(t, nfoPath, sampleNFO)
+
+	rec := f.request(t, "PATCH", "/api/tasks/task-1/metadata", []byte(`{"title":"新标题","apply_to_folder":true}`), "application/json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("partial metadata status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	nfo := readNFO(t, nfoPath)
+	if nfo.Title != "新标题" || nfo.Plot != "旧简介" || nfo.Tag != "保留字段" || nfo.Set.Name != "系列A" {
+		t.Errorf("partial edit NFO = %+v", nfo)
+	}
+	if len(nfo.Actors) != 1 || nfo.Actors[0].Name != "旧演员" {
+		t.Errorf("partial edit actors = %+v", nfo.Actors)
+	}
+	if len(nfo.UniqueIDs) != 1 || nfo.UniqueIDs[0].Value != "OLD-1" {
+		t.Errorf("partial edit uniqueid = %+v", nfo.UniqueIDs)
+	}
+}
+
+func TestMetadataActorBackfillUpdatesNFOAndLibraryRecord(t *testing.T) {
+	f := newTestFixture(t)
+	nfoPath := filepath.Join(f.saveDir, "movie.nfo")
+	touchFile(t, nfoPath, sampleNFO)
+
+	rec := f.request(t, "PATCH", "/api/tasks/task-1/metadata", []byte(`{"actress":["演员甲","演员乙"],"apply_to_folder":true}`), "application/json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("actor backfill status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	nfo := readNFO(t, nfoPath)
+	if len(nfo.Actors) != 2 || nfo.Actors[0].Name != "演员甲" || nfo.Actors[1].Name != "演员乙" {
+		t.Errorf("actor backfill actors = %+v", nfo.Actors)
+	}
+	if nfo.Title != "旧标题" || nfo.Plot != "旧简介" || nfo.Tag != "保留字段" {
+		t.Errorf("actor backfill NFO changed other fields = %+v", nfo)
+	}
+
+	// A durable library record without a live task row can take the same safe
+	// backfill and exposes the new actress in its stored progress metadata.
+	g := newTestFixture(t)
+	delete(g.repo.records, g.taskID)
+	catalogNFO := filepath.Join(g.saveDir, "movie.nfo")
+	touchFile(t, catalogNFO, sampleNFO)
+	g.repo.setCatalog("library-1", map[string]any{
+		"id": "library-1", "status": "succeeded", "task_type": "scrape",
+		"input_directory": g.video, "title": "旧标题",
+		"image_output": map[string]any{"save_dir": g.saveDir},
+		"file_organizer": map[string]any{"generated_files": []any{catalogNFO}},
+		"progress": map[string]any{
+			"metadata": map[string]any{"dvdid": "OLD-1", "title": "旧标题", "plot": "旧简介"},
+			"output":   map[string]any{"save_dir": g.saveDir},
+		},
+	})
+	recLib := g.request(t, "PATCH", "/api/tasks/library-1/metadata", []byte(`{"actress":["演员甲"],"apply_to_folder":true}`), "application/json")
+	if recLib.Code != http.StatusOK {
+		t.Fatalf("library actor backfill status=%d body=%s", recLib.Code, recLib.Body.String())
+	}
+	libNFO := readNFO(t, catalogNFO)
+	if len(libNFO.Actors) != 1 || libNFO.Actors[0].Name != "演员甲" {
+		t.Errorf("library actor backfill actors = %+v", libNFO.Actors)
+	}
+	if libNFO.Title != "旧标题" || libNFO.Plot != "旧简介" {
+		t.Errorf("library actor backfill changed other fields = %+v", libNFO)
+	}
+	updated := g.repo.getCatalog("library-1")
+	progress := asMap(updated["progress"])
+	metadata := asMap(progress["metadata"])
+	actress := asList(metadata["actress"])
+	if len(actress) != 1 || stringOf(actress[0]) != "演员甲" || metadata["title"] != "旧标题" {
+		t.Errorf("library progress metadata = %v", metadata)
+	}
+}
+
 func TestMetadataCreatesNFOWhenMissing(t *testing.T) {
 	f := newTestFixture(t)
 	nfoPath := filepath.Join(f.saveDir, "film.nfo")

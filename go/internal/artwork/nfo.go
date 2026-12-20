@@ -198,32 +198,44 @@ func hasAttr(node *nfoNode, name, value string) bool {
 	return false
 }
 
-// writeMetadataNFO mirrors tasks._write_metadata_nfo.
+// writeMetadataNFO mirrors tasks._write_metadata_nfo. Keys absent from the
+// merged metadata are left untouched so a partial edit cannot erase fields
+// such as the existing actor list or uniqueid.
 func writeMetadataNFO(task map[string]any, metadata map[string]any) (string, error) {
 	path := metadataNFOPath(task)
 	root, _ := parseNFOTree(path)
-	root.replaceText("title", stringOf(metadata["title"]))
-	root.replaceText("plot", stringOf(metadata["plot"]))
-	root.replaceText("director", stringOf(metadata["director"]))
-	root.replaceText("studio", stringOf(metadata["producer"]))
-	root.replaceText("publisher", stringOf(metadata["publisher"]))
-	root.replaceText("premiered", stringOf(metadata["publish_date"]))
-	kept := root.Children[:0]
-	for _, child := range root.Children {
-		if child.Name.Local == "uniqueid" && hasAttr(child, "type", "num") {
-			continue
+	for _, pair := range [][2]string{
+		{"title", "title"}, {"plot", "plot"}, {"director", "director"},
+		{"studio", "producer"}, {"publisher", "publisher"}, {"premiered", "publish_date"},
+	} {
+		if _, ok := metadata[pair[1]]; ok {
+			root.replaceText(pair[0], stringOf(metadata[pair[1]]))
 		}
-		kept = append(kept, child)
 	}
-	root.Children = kept
-	dvdid := stringOf(metadata["dvdid"])
-	if dvdid != "" {
-		root.addChild("uniqueid", dvdid, xml.Attr{Name: xml.Name{Local: "type"}, Value: "num"}, xml.Attr{Name: xml.Name{Local: "default"}, Value: "true"})
+	if _, ok := metadata["dvdid"]; ok {
+		kept := root.Children[:0]
+		for _, child := range root.Children {
+			if child.Name.Local == "uniqueid" && hasAttr(child, "type", "num") {
+				continue
+			}
+			kept = append(kept, child)
+		}
+		root.Children = kept
+		dvdid := stringOf(metadata["dvdid"])
+		if dvdid != "" {
+			root.addChild("uniqueid", dvdid, xml.Attr{Name: xml.Name{Local: "type"}, Value: "num"}, xml.Attr{Name: xml.Name{Local: "default"}, Value: "true"})
+		}
 	}
-	root.removeChildren("actor")
-	for _, raw := range asList(metadata["actress"]) {
-		actor := root.addChild("actor", "")
-		actor.addChild("name", stringOf(raw))
+	if _, ok := metadata["actress"]; ok {
+		root.removeChildren("actor")
+		for _, raw := range asList(metadata["actress"]) {
+			name := strings.TrimSpace(stringOf(raw))
+			if name == "" {
+				continue
+			}
+			actor := root.addChild("actor", "")
+			actor.addChild("name", name)
+		}
 	}
 	if err := writeNFOTree(path, root); err != nil {
 		return "", err
