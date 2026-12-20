@@ -1,0 +1,237 @@
+name: Lab 226 batch-1 integration verification (non-publishing)
+
+# Ephemeral verification-only workflow on a temporary lab branch.
+# Candidate code = CANDIDATE_SHA (built from git archive, no lab tooling inside).
+# Permissions are read-only: nothing is published, no release tag/image is moved.
+on:
+  push:
+    branches: [cruz0407/lab226-batch1-20261221]
+    paths:
+      - scripts/lab226/**
+      - .github/workflows/lab226-batch1.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab226-batch1-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CANDIDATE_SHA: a003826a51176ffb25c48807e4ce333cfbea690d
+  MAIN_SHA: 3911c8dc483a27d1342624ab1fb07f7cd0da03fc
+  LAB226_NATURAL_IDLE_SECONDS: '600'
+  GOTOOLCHAIN: local
+  GOPROXY: 'https://proxy.golang.org,direct'
+  GOFLAGS: '-mod=mod'
+
+jobs:
+  go-linux:
+    name: Go vet/tests Linux (cgo libwebp) + unix identity/concurrency
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: go
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Python deps for bridge tests
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet --break-system-packages \
+            "lxml[html-clean]>=6.1,<7" "requests[socks]>=2.34,<3" \
+            "PyYAML>=6.0.3,<7" "pycryptodome>=4,<5" "Pillow>=12.3,<13" \
+            "pydantic-extra-types>=2.11,<3" "packaging>=26,<27"
+
+      - name: Install libwebp-dev + ffmpeg
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebp-dev pkg-config ffmpeg
+          pkg-config --modversion libwebp
+          ffmpeg -version | head -1
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: true
+          cache-dependency-path: go/go.sum
+
+      - name: go vet (CGO_ENABLED=1)
+        env:
+          CGO_ENABLED: '1'
+        run: go vet ./...
+
+      - name: go test ./... (CGO_ENABLED=1)
+        env:
+          CGO_ENABLED: '1'
+        run: go test -count=1 ./... 2>&1 | tee "$RUNNER_TEMP/go-test.log"
+
+      - name: Focused Linux identity/ctime/inode + concurrency + actor cache gate
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          set -euo pipefail
+          go test -count=1 -v -run 'TestVideoFingerprintRealStatIdentityUnix|TestVideoFingerprintCache|TestVideoFingerprintCacheConcurrentScansAndReaders|TestVideoFingerprintCacheMidScanChangeNotCached|TestVideoFingerprintCacheRebuildReverifies|TestManager' ./internal/imagesearch | tee "$RUNNER_TEMP/imagesearch-focused.log"
+          go test -count=1 -v -run 'TestStillStore|TestStillDecision|TestClassifyGroupReclassifiesWhenScanCachePredatesActorGap|TestPrepareTasksCreatesActorBackfillAfterStaleUpgradeCache|TestRescanAfterScanCacheInvalidationKeepsLibrary' ./internal/artwork ./internal/tasks ./internal/taskscan | tee "$RUNNER_TEMP/unix-focused.log"
+
+      - name: Race detector on concurrency-heavy packages
+        env:
+          CGO_ENABLED: '1'
+        run: go test -race -count=1 ./internal/imagesearch ./internal/artwork ./internal/tasks ./internal/readtrace 2>&1 | tee "$RUNNER_TEMP/race.log"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: go-linux-logs
+          path: |
+            ${{ runner.temp }}/go-test.log
+            ${{ runner.temp }}/imagesearch-focused.log
+            ${{ runner.temp }}/unix-focused.log
+            ${{ runner.temp }}/race.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  web-python:
+    name: Frontend typecheck/test + Python actor/image-search regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Python deps
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet --break-system-packages \
+            "lxml[html-clean]>=6.1,<7" "requests[socks]>=2.34,<3" \
+            "PyYAML>=6.0.3,<7" "pycryptodome>=4,<5" "Pillow>=12.3,<13" \
+            "pydantic-extra-types>=2.11,<3" "packaging>=26,<27" \
+            "pytest>=8,<9" "httpx>=0.28,<1" "fastapi>=0.143,<1" "pydantic>=2,<3" \
+            "croniter>=6.2,<7" "anyio>=4,<5" "cloudscraper>=1.2.71,<2" \
+            "python-multipart>=0.0.32,<1" "pendulum>=3.3,<4" "confz>=2.1,<3"
+
+      - name: Python actor backfill + image search regressions
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. python3 -m pytest -q \
+            tests/test_actor_backfill.py tests/test_actor_fetch.py \
+            tests/test_image_search.py tests/test_core_provenance.py \
+            tests/test_other_site_crawlers.py tests/test_task_store.py \
+            tests/test_library_catalog.py tests/test_library_copy.py \
+            tests/test_movie_copy.py tests/test_copy_crawlers.py 2>&1 | tee "$RUNNER_TEMP/pytest.log"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Frontend typecheck, unit tests and build
+        run: |
+          set -euo pipefail
+          npm --prefix frontend ci
+          npm --prefix frontend run typecheck
+          npm --prefix frontend test
+          npm --prefix frontend run build
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-python-logs
+          path: ${{ runner.temp }}/pytest.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  measure:
+    name: natural idle 600s ${{ matrix.mode }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [main, off, on]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Cgroup v2 diagnostics
+        run: |
+          cat /proc/self/cgroup || true
+          cat /sys/fs/cgroup/cgroup.controllers || true
+          cat /sys/fs/cgroup/cgroup.subtree_control || true
+          id
+
+      - name: Install toolchain deps (Go, libwebp, Python seed deps, ffmpeg)
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebp-dev pkg-config ffmpeg
+          if ! python3 -m pip --version >/dev/null 2>&1; then
+            sudo apt-get install -y python3-pip
+          fi
+          python3 -m pip install --quiet --disable-pip-version-check --break-system-packages \
+            "PyYAML>=6.0.3,<7" "requests[socks]>=2.34,<3" "Pillow>=12.3,<13" \
+            "pycryptodome>=4,<5" "fastapi>=0.143,<1" "pydantic>=2,<3" \
+            "croniter>=6.2,<7" "lxml[html-clean]>=6.1,<7" "packaging>=26,<27" \
+            "anyio>=4,<5" "cloudscraper>=1.2.71,<2" "pydantic-extra-types>=2.11,<3" \
+            "python-multipart>=0.0.32,<1" "pendulum>=3.3,<4" "confz>=2.1,<3"
+          ffmpeg -version | head -1
+          /usr/bin/python3 -c 'import PIL, Crypto, yaml, fastapi; print("deps ok")'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: true
+          cache-dependency-path: go/go.sum
+
+      - name: Build main (A) and candidate (T)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/bin /tmp/src
+          build() {
+            local sha="$1" name="$2"
+            rm -rf "/tmp/src/$name"
+            mkdir -p "/tmp/src/$name"
+            git archive "$sha" go | tar -x -C "/tmp/src/$name"
+            (cd "/tmp/src/$name/go" && CGO_ENABLED=1 GOOS=linux GOARCH=amd64 \
+              go build -trimpath -buildvcs=false -ldflags='-s -w' -o "/tmp/bin/javsp-go-$name" .)
+            sha256sum "/tmp/bin/javsp-go-$name"
+          }
+          build "$MAIN_SHA" main
+          build "$CANDIDATE_SHA" cand
+
+      - name: Natural idle 600s ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          mode="${{ matrix.mode }}"
+          if [ "$mode" = "main" ]; then
+            target=/tmp/bin/javsp-go-main
+            commit="$MAIN_SHA"
+          else
+            target=/tmp/bin/javsp-go-cand
+            commit="$CANDIDATE_SHA"
+          fi
+          sudo env "PATH=$PATH" "HOME=$HOME" "PYTHONUTF8=1" /usr/bin/python3 scripts/lab226/batch1_idle.py \
+            --mode "$mode" \
+            --commit "$commit" \
+            --bin-target "$target" \
+            --bin-a /tmp/bin/javsp-go-main \
+            --work "/tmp/lab226-batch1-$mode" \
+            --out "$GITHUB_WORKSPACE/out/$mode.json" \
+            --idle-seconds "$LAB226_NATURAL_IDLE_SECONDS"
+          sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE/out"
+
+      - name: Upload raw measurement
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab226-batch1-${{ matrix.mode }}
+          path: out/
+          if-no-files-found: warn
+          retention-days: 7
