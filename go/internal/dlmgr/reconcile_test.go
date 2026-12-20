@@ -525,3 +525,32 @@ func TestHelperReconcileProcess(t *testing.T) {
 	})
 	svc.PollOnce(context.Background())
 }
+
+// TestCreateJobRejectsUnmappedTargetDir keeps the service-side directory
+// restriction mirrored on JavSP: only target dirs under a mapped service root
+// can be sent to the download service.
+func TestCreateJobRejectsUnmappedTargetDir(t *testing.T) {
+	env := newTestEnv(t, false, 0)
+	svc := env.newService()
+	_, _, httpErr := svc.CreateJob(context.Background(), CreateRequest{
+		Magnet:    testMagnet,
+		TargetDir: "/etc/escape",
+	})
+	if httpErr == nil || httpErr.Status != http.StatusBadRequest || !strings.Contains(httpErr.Detail, "目标目录不在映射的服务根目录内") {
+		t.Fatalf("expected unmapped target rejection, got %+v", httpErr)
+	}
+	if env.totalTaskCount() != 0 {
+		t.Fatalf("rejected target created tasks: %d", env.totalTaskCount())
+	}
+	// A mapped target under the configured root is accepted.
+	job, _, ok := svc.CreateJob(context.Background(), CreateRequest{
+		Magnet:    testMagnet,
+		TargetDir: env.svcRoot + "/subdir",
+	})
+	if ok != nil {
+		t.Fatalf("mapped target rejected: %v", ok.Detail)
+	}
+	if job.TargetDir != env.svcRoot+"/subdir" {
+		t.Fatalf("unexpected target dir %q", job.TargetDir)
+	}
+}

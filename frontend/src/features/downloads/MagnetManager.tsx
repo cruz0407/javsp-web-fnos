@@ -218,7 +218,7 @@ export function MagnetManager({ canManage }: { canManage: boolean }) {
   }
   return <>
     <QueryContent query={settings} title="下载管理配置">{data =>
-      <SettingsPanel key={JSON.stringify(data)} settings={data} refresh={refreshSettings} />}
+      <SettingsPanel settings={data} refresh={refreshSettings} />}
     </QueryContent>
     <QueryContent query={jobs} title="下载作业">{data =>
       <><JobsPanel canSubmit={Boolean(settings.data?.enabled)} refreshJobs={refreshJobs} />

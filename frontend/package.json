@@ -12,6 +12,7 @@
     "test:browser": "node ../tests/next_preview_browser.cjs",
     "test:browser:reentry": "node ../tests/next_film_preview_reentry_browser.cjs",
     "test:masonry": "node tests/197-masonry.browser.cjs",
+    "test:browser:downloads": "node ../tests/next_magnet_downloads_browser.cjs",
     "test:browser:snapshot": "node tests/ranking-snapshot-toggle.browser.cjs && node tests/ranking-restored-board.browser.cjs"
   },
   "dependencies": {

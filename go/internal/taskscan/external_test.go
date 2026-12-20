@@ -199,3 +199,52 @@ func countExternalTasks(env *testEnv, ref string) (int, error) {
 	found, err := env.store.FindByExternalRef(context.Background(), ref)
 	return len(found), err
 }
+
+func TestExternalRefIndexUpgradePreservesOldTasks(t *testing.T) {
+	env := newTestEnv(t)
+	svc := env.svc
+	ctx := context.Background()
+	files := []string{"/media/drop/job-old/A.mp4"}
+	created, err := svc.SubmitExternalScan(ctx, "job-old", files, "default")
+	if err != nil || created.Outcome != ExternalScanCreated {
+		t.Fatalf("seed: %+v err=%v", created, err)
+	}
+	// Simulate a database created by an older build: no external_ref index.
+	if _, err := env.store.DB().ExecContext(ctx, `DROP INDEX IF EXISTS tasks_external_ref`); err != nil {
+		t.Fatalf("drop index: %v", err)
+	}
+	if _, err := env.store.DB().ExecContext(ctx,
+		`INSERT INTO tasks(id, created_at, payload, summary, status, group_key) VALUES(?,?,?,?,?,?)`,
+		"legacy-task", tasks.NowISO(), `{"id":"legacy-task","task_type":"scan","status":"queued","input_files":["/media/legacy.mp4"]}`,
+		`{"task_type":"scan"}`, tasks.TaskQueued, "input:/media/legacy.mp4"); err != nil {
+		t.Fatalf("seed legacy task: %v", err)
+	}
+	_ = env.store.Close()
+
+	reopened, err := tasks.OpenTaskStore(env.dataDir)
+	if err != nil {
+		t.Fatalf("reopen old db: %v", err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	var indexName string
+	if err := reopened.DB().QueryRowContext(ctx,
+		`SELECT name FROM sqlite_master WHERE type='index' AND name='tasks_external_ref'`).Scan(&indexName); err != nil {
+		t.Fatalf("external_ref index not recreated on old db upgrade: %v", err)
+	}
+	if _, err := reopened.Record(ctx, "legacy-task", false); err != nil {
+		t.Fatalf("legacy task unreadable after upgrade: %v", err)
+	}
+	found, err := reopened.FindByExternalRef(ctx, "job-old")
+	if err != nil || len(found) != 1 || found[0].ID() != created.TaskID {
+		t.Fatalf("old external_ref task lost after upgrade: found=%v err=%v", found, err)
+	}
+	// The recreated unique index still rejects duplicate refs.
+	duplicate := tasks.Task{
+		"id": "dup-ref", "task_type": "scan", "status": tasks.TaskQueued,
+		"created_at": tasks.NowISO(), "external_ref": "job-old",
+		"input_files": []any{"/media/drop/job-old/A.mp4"},
+	}
+	if err := reopened.Upsert(ctx, duplicate); err == nil {
+		t.Fatal("unique external_ref index missing after upgrade")
+	}
+}
