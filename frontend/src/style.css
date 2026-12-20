@@ -16,6 +16,7 @@
   --danger: #ffab9c;
   --radius: 12px;
   --sidebar: 216px;
+  --mobile-header-height: 59px;
   --gutter: 24px;
   --motion: 150ms ease-out;
 }
@@ -409,12 +410,17 @@ dialog::backdrop { background: #100c10b5; backdrop-filter: blur(3px); }
   .sidebar { display: none; }
   .mobile-header {
     position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 10px;
-    padding: 8px var(--gutter); background: #1c1b1bf5; border-bottom: 1px solid var(--line); backdrop-filter: blur(8px);
+    padding: calc(8px + env(safe-area-inset-top, 0px)) calc(var(--gutter) + env(safe-area-inset-right, 0px)) 8px calc(var(--gutter) + env(safe-area-inset-left, 0px));
+    background: #1c1b1bf5; border-bottom: 1px solid var(--line); backdrop-filter: blur(8px);
   }
   .mobile-header .button { min-width: 42px; min-height: 42px; padding: 0; }
   .mobile-header .quiet-link { margin-left: auto; color: var(--muted); white-space: nowrap; font-size: 12px; }
   .mobile-header .brand { font-size: 15px; }
-  #main-content { margin-left: 0; padding-top: 16px; padding-bottom: calc(74px + env(safe-area-inset-bottom)); }
+  #main-content {
+    margin-left: 0; padding-top: 16px; padding-left: calc(var(--gutter) + env(safe-area-inset-left, 0px));
+    padding-right: calc(var(--gutter) + env(safe-area-inset-right, 0px));
+    padding-bottom: calc(74px + env(safe-area-inset-bottom));
+  }
   .bottom-nav { position: fixed; z-index: 4; inset: auto 0 0; display: block; padding-bottom: env(safe-area-inset-bottom); background: #1e1b1bf5; border-top: 1px solid var(--line); backdrop-filter: blur(10px); }
   .bottom-nav nav { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
   .bottom-nav a { display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 55px; color: var(--muted); text-decoration: none; font-size: 11px; }

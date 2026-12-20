@@ -8,12 +8,15 @@ import { catalogArtwork } from './catalog-artwork';
 import { bridgeStatusPath } from './features/fnos/api';
 import type { BridgeStatus } from './features/fnos/model';
 import { bridgeSummary, summaryText } from './features/fnos/status';
-import type { CatalogFilm, Task } from './types';
+import type { CatalogFilm, LibraryReturnState, Task } from './types';
 import { useApi } from './query';
 
 export const metadata = (task: Task) => task.progress?.metadata ?? {};
 export const title = (task: Task) => metadata(task).title || task.title || task.name || task.file_name || '未命名影片';
-export const list = (value?: string | string[]) => Array.isArray(value) ? value : value ? [value] : [];
+export function list(value?: string | string[]) {
+  if (Array.isArray(value)) return value;
+  return value ? [value] : [];
+}
 export const leaf = (value?: string) => value?.split(/[\\/]/).filter(Boolean).at(-1) ?? '';
 export const filmRoute = (id: string) => `/film/${encodeURIComponent(id)}`;
 export const taskRoute = (id: string) => `/task/${encodeURIComponent(id)}`;
@@ -32,7 +35,8 @@ export function Button({ className, type = 'button', ...props }: ButtonHTMLAttri
 export function State({ title, detail, mode = 'empty', children }: {
   title: string; detail?: string; mode?: 'empty' | 'loading' | 'error' | 'offline'; children?: ReactNode;
 }) {
-  const Icon = mode === 'loading' ? LoaderCircle : mode === 'error' ? AlertTriangle : mode === 'offline' ? ImageOff : Layers;
+  const icons = { loading: LoaderCircle, error: AlertTriangle, offline: ImageOff, empty: Layers };
+  const Icon = icons[mode];
   return <section className={`state state-${mode}`} role={mode === 'error' ? 'alert' : 'status'}>
     <div className="state-icon"><Icon size={22} aria-hidden /></div><h2>{title}</h2>
     {detail && <p>{detail}</p>}{children}
@@ -93,14 +97,16 @@ function PosterContent({ src, srcSet, sizes, fallbackSrc, code, name, summary, r
   </div><div className="poster-caption">{code && <span>{code}</span>}<h2 title={name}>{name}</h2>{summary && <small>{summary}</small>}</div></>;
 }
 
-export function PosterCard({ task }: { task: Task }) {
+export function PosterCard({ task, fromLibrary }: { task: Task; fromLibrary?: LibraryReturnState }) {
   const meta = metadata(task);
   const name = title(task);
   const summary = [...list(meta.actress), ...list(meta.tags || meta.genre)].slice(0, 3).join(' · ') || meta.publish_date?.slice(0, 4);
   const collection = task.collection?.state === 'collection' ? '合集' : undefined;
   // Try the poster first even when the stored count is stale, then the wide
   // backdrop, then the stable placeholder. A failed image never leaves a blank card.
-  return <article className="poster-card"><Link to={filmRoute(task.id)} state={{ film: task }} aria-label={`${name}${meta.dvdid ? ` · ${meta.dvdid}` : ''}${collection ? ` · ${collection}` : ''}`}>
+  return <article className="poster-card" data-film-id={task.id}><Link to={filmRoute(task.id)}
+    state={{ film: task, ...(fromLibrary ? { libraryReturn: fromLibrary } : {}) }}
+    aria-label={`${name}${meta.dvdid ? ` · ${meta.dvdid}` : ''}${collection ? ` · ${collection}` : ''}`}>
     <PosterContent src={artwork(task, 'cover', 0, true)} srcSet={posterCoverSrcSet(task)} sizes={posterCoverSizes}
       fallbackSrc={backdrop(task)} code={meta.dvdid} name={name} summary={summary} label={collection} />
   </Link></article>;
@@ -113,9 +119,12 @@ export function CatalogCard({ item, organize = false, fanart = false }: { item: 
     code={item.code} name={item.title || item.code} summary={item.released_at} rank={item.rank}
     label={item.owned ? '已入库' : undefined} solidLabel={fanart} />;
   const source = httpLink(item.source_url);
-  return <article className="poster-card">{item.film_id ? <Link to={filmRoute(item.film_id)}>{content}</Link>
-    : organize ? <Link to={`/organize?${new URLSearchParams({ code: item.code })}`} title="手动整理">{content}</Link>
-    : source ? <a href={source} rel="noreferrer" target="_blank">{content}</a> : <div className="poster-static">{content}</div>}</article>;
+  let target: ReactNode;
+  if (item.film_id) target = <Link to={filmRoute(item.film_id)}>{content}</Link>;
+  else if (organize) target = <Link to={`/organize?${new URLSearchParams({ code: item.code })}`} title="手动整理">{content}</Link>;
+  else if (source) target = <a href={source} rel="noreferrer" target="_blank">{content}</a>;
+  else target = <div className="poster-static">{content}</div>;
+  return <article className="poster-card">{target}</article>;
 }
 
 export function Modal({ title, children, onClose, sheet = false, className }: {
@@ -129,7 +138,9 @@ export function Modal({ title, children, onClose, sheet = false, className }: {
     return () => { element.close(); };
   }, []);
   return <dialog ref={dialog} className={[sheet ? 'sheet' : '', className].filter(Boolean).join(' ') || undefined} aria-labelledby={headingId}
-    onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+    onCancel={event => { event.preventDefault(); onClose(); }}
+    onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); onClose(); } }}
+    onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
     <div className="dialog-content"><h2 id={headingId}>{title}</h2>{children}</div>
   </dialog>;
 }
@@ -138,9 +149,11 @@ export function SyncPanel() {
   // Same path and query key as the workbench: one cached status, no second request.
   const query = useApi<BridgeStatus>(bridgeStatusPath);
   const summary = query.data ? bridgeSummary(query.data) : undefined;
+  let message = '正在读取同步状态…';
+  if (query.isError) message = errorMessage(query.error);
+  else if (summary) message = `${summary.state.label} · ${summaryText(summary)}`;
   return <section className="panel sync-panel"><h2>飞牛同步</h2>
-    <p role="status">{query.isError ? errorMessage(query.error)
-      : summary ? `${summary.state.label} · ${summaryText(summary)}` : '正在读取同步状态…'}</p>
+    <p role="status">{message}</p>
     {query.isError && <Button onClick={() => void query.refetch()}>重试同步状态</Button>}
     <Link className="button" to="/fnos-bridge">打开同步工作台</Link>
   </section>;

@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { ApiError, request } from '../src/api.ts';
-import { filmSummary, filmVersionState } from '../src/film-summary.ts';
+import { filmLibraryReturn, filmSummary, filmVersionState } from '../src/film-summary.ts';
 import { actressRoutes, libraryGroupRoute, libraryRequest, nextLibraryOffset, parseLibrary, seriesPrefix, seriesRoute, uniqueLibraryFilms } from '../src/library-url.ts';
 import { masonryRowStride } from '../src/masonry-layout.ts';
 
@@ -106,6 +106,17 @@ void test('version links keep image-search alternatives without the previous fil
   assert.equal(filmVersionState({ film: { id: 'film-a' } }), undefined);
   assert.equal(filmVersionState({ imageSearchVersions: 'nope' }), undefined);
   assert.equal(filmVersionState(null), undefined);
+});
+
+void test('only a valid library link source is used for detail return history', () => {
+  assert.deepEqual(filmLibraryReturn({ libraryReturn: { key: 'k1', search: '?q=mp4&by=producer' } }),
+    { key: 'k1', search: '?q=mp4&by=producer' });
+  assert.deepEqual(filmLibraryReturn({ libraryReturn: { key: 'k1', search: '' } }), { key: 'k1', search: '' });
+  for (const state of [
+    null, {}, { libraryReturn: null }, { libraryReturn: { key: '', search: '' } },
+    { libraryReturn: { key: 'k1', search: 'https://evil.invalid' } },
+    { libraryReturn: { key: 'k1', search: '#/other' } },
+  ]) assert.equal(filmLibraryReturn(state), undefined);
 });
 
 void test('library deduplicates moving offset pages by id while keeping the first occurrence order', () => {
