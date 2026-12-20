@@ -463,6 +463,7 @@ func (s *Service) runScan(ctx context.Context, m *tasks.Manager, task tasks.Task
 				"readonly":        tasks.ToBool(d["readonly"]),
 				"preview_missing": tasks.ToBool(d["preview_missing"]),
 				"manual_plot":     tasks.ToBool(d["manual_plot"]),
+				"actors_missing":  tasks.ToBool(d["actors_missing"]),
 			}
 			if entry["subtitles"] == nil {
 				entry["subtitles"] = []any{}

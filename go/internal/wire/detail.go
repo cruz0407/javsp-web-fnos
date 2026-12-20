@@ -468,7 +468,7 @@ func (q *taskQuery) taskDetailTail(ctx context.Context, item *httpsrv.OrderedMap
 	plain := plainItem(item)
 	item.Set("manual_verification", tasks.ManualVerification(plain))
 
-	if item.String("task_type") == "copy" {
+	if taskType := item.String("task_type"); taskType == "copy" || taskType == "actor_backfill" {
 		q.applyLinkedCopyArtwork(item, plain)
 	}
 	if candidates, ok := plain["google_cover_candidates"]; ok && pyTruthy(candidates) {

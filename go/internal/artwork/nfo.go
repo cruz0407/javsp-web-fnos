@@ -243,6 +243,33 @@ func writeMetadataNFO(task map[string]any, metadata map[string]any) (string, err
 	return path, nil
 }
 
+// writeActorsNFO rewrites only the <actor> tags of an existing NFO (#215 actor
+// backfill). Every other tag (title, plot, uniqueid, set, tag, ...) keeps its
+// value and order. A missing/unparsable NFO is refused instead of creating a
+// new one from scratch.
+func writeActorsNFO(path string, actors []any) error {
+	root, valid := parseNFOTree(path)
+	if !valid {
+		return fmt.Errorf("NFO 无法读取或不是 movie 资料")
+	}
+	names := make([]string, 0, len(actors))
+	for _, raw := range actors {
+		name := strings.TrimSpace(stringOf(raw))
+		if name != "" {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return fmt.Errorf("没有可写入的演员")
+	}
+	root.removeChildren("actor")
+	for _, name := range names {
+		actor := root.addChild("actor", "")
+		actor.addChild("name", name)
+	}
+	return writeNFOTree(path, root)
+}
+
 // writeCopyNFO mirrors nfo_copy.write_copy_nfo.
 func writeCopyNFO(path string, values map[string]string, dvdid string) error {
 	root, valid := parseNFOTree(path)

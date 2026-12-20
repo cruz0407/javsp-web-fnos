@@ -213,7 +213,7 @@ func (s *Service) retryBatch(ctx context.Context, ids []string) ([]tasks.Task, [
 			continue
 		}
 
-		if taskType := original.String("task_type"); taskType == "copy" || taskType == "preview" || taskType == "artwork_repair" {
+		if taskType := original.String("task_type"); taskType == "copy" || taskType == "preview" || taskType == "artwork_repair" || taskType == "actor_backfill" {
 			// Repair children keep their known identity and type; retrying one
 			// must never turn into a fresh scan of the mount.
 			excluded := map[string]bool{

@@ -148,7 +148,7 @@ func planItems(decisions []tasks.Decision) []any {
 		if state == "" {
 			state = "review"
 		}
-		submit := state == "new" || state == "copy" || state == "repair" || state == "preview"
+		submit := state == "new" || state == "copy" || state == "repair" || state == "preview" || state == "actors"
 		items = append(items, map[string]any{
 			"path":            rawString(d, "path"),
 			"name":            rawString(d, "name"),
@@ -364,6 +364,44 @@ func (s *Service) makeCopyTask(paths []string, decision tasks.Decision, presetID
 	}
 }
 
+// makeActorBackfillTask mirrors tasks.newActorBackfillTask (#215): one child
+// that only fetches verified actress names for an otherwise complete film
+// whose NFO has no <actor> tag. It never rescrapes, renames or moves files.
+func (s *Service) makeActorBackfillTask(paths []string, decision tasks.Decision, presetID string, snapshot *tasks.PresetSnapshot, batchID string) tasks.Task {
+	d := map[string]any(decision)
+	video := paths[0]
+	fileName := filepath.Base(video)
+	config := snapshot.Config
+	nfoNumber := rawString(d, "nfo_number")
+	identityValue := rawString(d, "identity")
+	dvdid := tasks.CopyCodeFor(nfoNumber, fileName)
+	if dvdid == "" {
+		dvdid = tasks.CopyCodeFor(identityValue, fileName)
+	}
+	reason := tasks.DecisionReason(decision)
+	if strings.TrimSpace(reason) == "" {
+		reason = "NFO 缺少演员"
+	}
+	return tasks.Task{
+		"id": randomHex(12), "task_type": "actor_backfill", "name": "补演员：" + fileName, "file_name": fileName,
+		"size_bytes": totalFileSize(paths), "input_directory": video, "input_files": toAnyStrings(paths),
+		"status": tasks.TaskQueued, "created_at": tasks.NowISO(), "started_at": nil, "finished_at": nil,
+		"error": nil, "batch_id": batchID, "task_concurrency": 1,
+		"source": "manual", "schedule_id": nil,
+		"preset_id": presetID, "preset_name": snapshot.PresetName(presetID),
+		"network":            valueOrEmptyMap(config["network"]),
+		"nfo_file":           rawString(d, "nfo"),
+		"dvdid":              dvdid,
+		"title":              rawString(d, "nfo_title"),
+		"library_id":         tasks.DiscoveryID(video),
+		"actor_crawlers":     toAnyStrings(tasks.ActorSourceNames(config)),
+		"preview_gap":        tasks.ToBool(d["preview_missing"]),
+		"preview_reason":     rawString(d, "preview_reason"),
+		"incremental_reason": reason,
+		"log_tail":           []string{"任务已排队：补录缺失演员 " + fileName + "：" + tasks.ActorSourceSummary(config)},
+	}
+}
+
 // makePreviewTask mirrors tasks._make_preview_task / tasks.newPreviewTask.
 func (s *Service) makePreviewTask(paths []string, decision tasks.Decision, presetID string, snapshot *tasks.PresetSnapshot, batchID string) tasks.Task {
 	d := map[string]any(decision)
@@ -469,6 +507,8 @@ func (s *Service) childTasksForDecision(ctx context.Context, paths []string, dec
 	switch state {
 	case "copy":
 		return pairPreview(s.makeCopyTask(paths, decision, presetID, snapshot, batchID)), nil
+	case "actors":
+		return pairPreview(s.makeActorBackfillTask(paths, decision, presetID, snapshot, batchID)), nil
 	case "repair":
 		return pairPreview(s.makeRepairTask(paths, decision, presetID, snapshot, batchID)), nil
 	case "preview":
@@ -500,7 +540,7 @@ func (s *Service) planChildren(ctx context.Context, decisions []tasks.Decision, 
 			}
 		}
 		state := tasks.DecisionState(decision)
-		if state != "new" && state != "copy" && state != "repair" && state != "preview" {
+		if state != "new" && state != "copy" && state != "repair" && state != "preview" && state != "actors" {
 			continue
 		}
 		d := map[string]any(decision)

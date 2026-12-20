@@ -241,7 +241,7 @@ func TestGapPlanCompleteMovieSkips(t *testing.T) {
 	env := newTestEnv(t)
 	env.seedPresets()
 	movieDir, _ := makeMovieDir(t, env.root, "movies", "ABC-123")
-	nfoContent := `<movie><title>Title</title><plot>Plain plot</plot><uniqueid type="num">ABC-123</uniqueid></movie>`
+	nfoContent := `<movie><title>Title</title><plot>Plain plot</plot><uniqueid type="num">ABC-123</uniqueid><actor><name>Actor A</name></actor></movie>`
 	nfoPath := movieDir + string(os.PathSeparator) + "movie.nfo"
 	if err := os.WriteFile(nfoPath, []byte(nfoContent), 0o644); err != nil {
 		t.Fatal(err)

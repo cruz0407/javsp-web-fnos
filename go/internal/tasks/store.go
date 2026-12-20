@@ -1408,6 +1408,104 @@ func (s *TaskStore) CatalogArtworkRecord(ctx context.Context, filmID string) (ma
 	return out, err
 }
 
+// CatalogRecordsForVideo returns the durable library payloads that reference a
+// video path (by film key) plus the record with id filmID. The #215 actor
+// backfill uses it to re-verify a film's primary record (its metadata_override
+// guards manual edits, including a deliberate clear) without scanning the
+// mount or the whole library.
+func (s *TaskStore) CatalogRecordsForVideo(ctx context.Context, videoPath, filmID string) ([]Task, error) {
+	key := NormalizePath(videoPath)
+	var out []Task
+	err := s.withRead(ctx, func(conn *sql.Conn) error {
+		rows, err := conn.QueryContext(ctx, `SELECT payload FROM library_films
+			WHERE id = ?
+			   OR (? <> '' AND (
+			       lower(replace(coalesce(json_extract(payload,'$.input_directory'),''),'\','/')) = ?
+			       OR EXISTS (SELECT 1 FROM json_each(coalesce(json_extract(payload,'$.input_files'),'[]')) WHERE lower(replace(value,'\','/')) = ?)
+			       OR EXISTS (SELECT 1 FROM json_each(coalesce(json_extract(payload,'$.file_organizer.organized_files'),'[]')) WHERE lower(replace(value,'\','/')) = ?)
+			       OR EXISTS (SELECT 1 FROM json_each(coalesce(json_extract(payload,'$.file_organizer.original_files'),'[]')) WHERE lower(replace(value,'\','/')) = ?)))
+			LIMIT 20`, filmID, key, key, key, key, key)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var payloadText sql.NullString
+			if err := rows.Scan(&payloadText); err != nil {
+				return err
+			}
+			payload, err := jsonUnmarshalNumber([]byte(payloadText.String))
+			if err != nil || payload == nil {
+				continue
+			}
+			out = append(out, Task(payload))
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// PatchFilmActors writes progress.metadata.actress on the durable library rows
+// and task rows for ids. metadata_override and every other field stay
+// untouched: the backfill is source-provided, never a manual edit.
+func (s *TaskStore) PatchFilmActors(ctx context.Context, ids []string, actors []string) ([]string, error) {
+	cleaned := make([]any, 0, len(actors))
+	for _, name := range actors {
+		name = strings.TrimSpace(name)
+		if name != "" {
+			cleaned = append(cleaned, name)
+		}
+	}
+	if len(cleaned) == 0 {
+		return nil, nil
+	}
+	encoded, err := DumpJSON(cleaned)
+	if err != nil {
+		return nil, err
+	}
+	updated := make([]string, 0, len(ids))
+	err = s.withImmediate(ctx, func(conn *sql.Conn) error {
+		now := NowISO()
+		for _, id := range ids {
+			id = strings.TrimSpace(id)
+			if id == "" {
+				continue
+			}
+			res, err := conn.ExecContext(ctx, `UPDATE library_films SET
+				summary=json_set(summary,'$.progress.metadata.actress',json(?),'$.updated_at',?),
+				payload=json_set(payload,'$.progress.metadata.actress',json(?),'$.updated_at',?)
+				WHERE id=?`, encoded, now, encoded, now, id)
+			if err != nil {
+				return err
+			}
+			changed := false
+			if n, _ := res.RowsAffected(); n > 0 {
+				changed = true
+			}
+			if _, err := conn.ExecContext(ctx, `UPDATE tasks SET
+				summary=json_set(summary,'$.progress.metadata.actress',json(?),'$.updated_at',?),
+				payload=json_set(payload,'$.progress.metadata.actress',json(?),'$.updated_at',?)
+				WHERE id=?`, encoded, now, encoded, now, id); err != nil {
+				return err
+			}
+			if changed {
+				updated = append(updated, id)
+			}
+		}
+		if len(updated) == 0 {
+			return nil
+		}
+		return s.touchLibraryTx(ctx, conn)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(updated) > 0 {
+		s.bumpGeneration()
+	}
+	return updated, nil
+}
+
 // CatalogArtworkRecords returns payloads for multiple film ids.
 func (s *TaskStore) CatalogArtworkRecords(ctx context.Context, filmIDs []string) (map[string]map[string]any, error) {
 	found := map[string]map[string]any{}

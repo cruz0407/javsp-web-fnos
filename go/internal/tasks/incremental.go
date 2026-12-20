@@ -33,7 +33,7 @@ type Decision map[string]any
 // Labels mirrors incremental.LABELS (frontend-visible Chinese labels).
 var Labels = map[string]string{
 	"new": "新影片", "copy": "补简介", "complete": "已完成", "repair": "待补全",
-	"preview": "补预览", "review": "待检查", "deferred": "暂缓处理",
+	"preview": "补预览", "actors": "补演员", "review": "待检查", "deferred": "暂缓处理",
 }
 
 // GapLabels mirrors incremental.GAP_LABELS.
@@ -1073,6 +1073,15 @@ func (i *Inspector) Classify(ctx context.Context, videoPath string, learn bool) 
 		}
 		return finish("new", "NFO 缺少标题，准备重新刮削补齐")
 	}
+	// The NFO's actor list is what the smart plan checks for the #215 actor
+	// gap: an otherwise complete film whose NFO carries no <actor> tag is
+	// eligible for an actor-only backfill child (never a full rescrape).
+	actors := make([]any, 0, len(meta.Actors))
+	for _, name := range meta.Actors {
+		actors = append(actors, name)
+	}
+	result["nfo_actors"] = actors
+	result["actors_missing"] = len(meta.Actors) == 0
 	record := i.recordFor(video)
 	var sample string
 	if record != nil {
@@ -1447,7 +1456,7 @@ func (i *Inspector) ClassifyGroup(ctx context.Context, paths []string, cached, l
 	for _, p := range paths {
 		results = append(results, i.Classify(ctx, p, learn))
 	}
-	priority := map[string]int{"review": 6, "deferred": 5, "new": 4, "copy": 3, "repair": 3, "preview": 2, "complete": 1}
+	priority := map[string]int{"review": 6, "deferred": 5, "new": 4, "copy": 3, "repair": 3, "actors": 2, "preview": 2, "complete": 1}
 	best := results[0]
 	bestPriority := priority[DecisionState(best)]
 	for _, result := range results[1:] {
@@ -1659,6 +1668,104 @@ func CopySourceSummary(config map[string]any) string {
 	return strings.Join(labels, " → ")
 }
 
+// ActorSourceNames extracts the preset's configured metadata sources for an
+// actor-only backfill: crawler.selection flattened in a deterministic order
+// (the fallback "normal" group first, then the remaining groups sorted by id),
+// deduped. An empty result means the preset cannot supply actors at all, so
+// untouched films stay skipped instead of creating pointless network tasks.
+func ActorSourceNames(config map[string]any) []string {
+	if config == nil {
+		return nil
+	}
+	crawler := MapValue(config["crawler"])
+	if crawler == nil {
+		return nil
+	}
+	selection := MapValue(crawler["selection"])
+	if selection == nil {
+		return nil
+	}
+	order := make([]string, 0, len(selection))
+	if _, ok := selection["normal"]; ok {
+		order = append(order, "normal")
+	}
+	rest := make([]string, 0, len(selection))
+	for group := range selection {
+		if group == "normal" {
+			continue
+		}
+		rest = append(rest, group)
+	}
+	sort.Strings(rest)
+	order = append(order, rest...)
+	out := make([]string, 0)
+	seen := map[string]bool{}
+	for _, group := range order {
+		for _, raw := range ToStrings(selection[group]) {
+			name := strings.TrimSpace(raw)
+			if name == "" || seen[name] {
+				continue
+			}
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// ActorSourceSummary mirrors CopySourceSummary for the actor sources.
+func ActorSourceSummary(config map[string]any) string {
+	names := ActorSourceNames(config)
+	if len(names) == 0 {
+		return "未配置来源"
+	}
+	return strings.Join(names, " → ")
+}
+
+// ActorGapDecision mirrors tasks._actor_gap_decision (#215 smart scrape).
+//
+// A film the inspector classified as complete (valid NFO, images and preview
+// present) or preview-only (same but a missing preview.jpg) whose NFO has no
+// <actor> tag becomes state "actors": the gap plan then creates one
+// actor_backfill child that only fetches actress names. Every other state
+// (new/copy/repair/review/deferred) keeps its primary repair, so a later smart
+// run picks the actor gap up once the film is otherwise complete.
+func ActorGapDecision(decision Decision, config map[string]any) Decision {
+	state := DecisionState(decision)
+	nfo := rawString(map[string]any(decision), "nfo")
+	if (state != "complete" && state != "preview") || nfo == "" {
+		return SmartPlanFields(decision, config, nil)
+	}
+	if !ToBool(decision["actors_missing"]) {
+		return SmartPlanFields(decision, config, nil)
+	}
+	withReason := func(extra string) Decision {
+		out := Decision{}
+		for k, v := range decision {
+			out[k] = v
+		}
+		reason := DecisionReason(decision)
+		if reason != "" {
+			reason += "；"
+		}
+		out["reason"] = reason + extra
+		return out
+	}
+	if ToBool(decision["readonly"]) {
+		next := withReason("智能跳过：NFO 缺少演员；目录只读，无法写入")
+		next["state"] = "review"
+		next["label"] = Labels["review"]
+		return SmartPlanFields(next, config, nil)
+	}
+	if len(ActorSourceNames(config)) == 0 {
+		return SmartPlanFields(withReason("智能跳过：NFO 缺少演员；预设未配置可补录演员的来源"), config, nil)
+	}
+	next := withReason("NFO 缺少演员，按预设来源补录演员（" + ActorSourceSummary(config) + "），不重刮其他字段")
+	next["state"] = "actors"
+	next["label"] = Labels["actors"]
+	return SmartPlanFields(next, config, nil)
+}
+
 // SmartPlanFields mirrors tasks._smart_plan_fields.
 func SmartPlanFields(decision Decision, config map[string]any, manualRecords map[string]map[string]any) Decision {
 	state := DecisionState(decision)
@@ -1704,6 +1811,9 @@ func SmartPlanFields(decision Decision, config map[string]any, manualRecords map
 		if plot == "" {
 			add(&gaps, "简介")
 		}
+		if ToBool(decision["actors_missing"]) {
+			add(&gaps, "演员")
+		}
 		if ToBool(decision["preview_missing"]) {
 			add(&gaps, "预览")
 		}
@@ -1723,6 +1833,8 @@ func SmartPlanFields(decision Decision, config map[string]any, manualRecords map
 		add(&actions, "补齐缺失图片")
 	case "preview":
 		add(&actions, "本地生成预览（不联网）")
+	case "actors":
+		add(&actions, fmt.Sprintf("补齐缺失演员（%s）", ActorSourceSummary(config)))
 	case "review", "deferred":
 		add(&actions, "不自动处理，请查看原因")
 	case "complete":
@@ -1731,7 +1843,7 @@ func SmartPlanFields(decision Decision, config map[string]any, manualRecords map
 	if state == "repair" && ToBool(decision["copy_needed"]) {
 		add(&actions, fmt.Sprintf("补抓简介（%s）", sourceSummary))
 	}
-	if (state == "new" || state == "copy" || state == "repair") && ToBool(decision["preview_missing"]) {
+	if (state == "new" || state == "copy" || state == "repair" || state == "actors") && ToBool(decision["preview_missing"]) {
 		add(&actions, "本地生成预览（不联网）")
 	}
 	if ToBool(decision["readonly"]) && (state == "new" || state == "copy" || state == "repair") {

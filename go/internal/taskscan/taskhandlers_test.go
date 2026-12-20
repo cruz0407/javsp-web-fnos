@@ -104,7 +104,7 @@ func seedMovie(t *testing.T, env *testEnv, nfo string) seededMovie {
 	return seededMovie{folder: folder, video: video, nfo: nfoPath}
 }
 
-const testPlotNFO = `<movie><title>Title</title><plot>Plain plot</plot><uniqueid type="num">ABC-123</uniqueid></movie>`
+const testPlotNFO = `<movie><title>Title</title><plot>Plain plot</plot><uniqueid type="num">ABC-123</uniqueid><actor><name>Actor A</name></actor></movie>`
 
 // seedTask persists a queued handler task exactly like the gap plan does.
 func (e *testEnv) seedTask(task tasks.Task) string {

@@ -17,7 +17,7 @@ import { copySourceLabel } from '../features/film/film-copy';
 import './task-detail.css';
 
 const INCREMENTAL_LABELS: Record<string, string> = {
-  new: '新影片', copy: '补简介', complete: '已完成', repair: '待补全', preview: '补预览',
+  new: '新影片', copy: '补简介', complete: '已完成', repair: '待补全', preview: '补预览', actors: '补演员',
   review: '待检查', deferred: '暂缓处理',
 };
 function DecisionBody({ item }: { item: Decision }) {
@@ -260,6 +260,7 @@ function taskTypeLabel(task: Task) {
   if (task.task_type === 'artwork_repair') return '补图';
   if (task.task_type === 'preview') return '补预览';
   if (task.task_type === 'copy') return '补简介';
+  if (task.task_type === 'actor_backfill') return '补演员';
   return '刮削';
 }
 

@@ -121,6 +121,8 @@ type Service struct {
 	pythonBin string
 	// copySidecar runs the copy task's Python sidecar (tests replace it).
 	copySidecar copySidecarRunner
+	// actorSidecar runs the actor_backfill task's Python sidecar (tests replace it).
+	actorSidecar actorSidecarRunner
 
 	// artworkJobs mirrors artwork_repair.running_jobs (task ids whose repair
 	// handler is live in this process); merged into reservedIDs.
@@ -186,6 +188,7 @@ func New(deps Deps) *Service {
 		artworkJobs: map[string]bool{},
 	}
 	s.copySidecar = s.execCopySidecar
+	s.actorSidecar = s.execActorSidecar
 	s.autoScrape = tasks.NewAutoScrapeScheduler(tasks.AutoScrapeDeps{
 		Store:                 s.data,
 		ActiveScheduleTaskIDs: s.activeScheduleTaskIDs,

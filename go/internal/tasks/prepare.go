@@ -235,6 +235,52 @@ func newCopyTask(paths []string, decision Decision, opts PrepareOptions) Task {
 	return task
 }
 
+func newActorBackfillTask(paths []string, decision Decision, opts PrepareOptions) Task {
+	video := paths[0]
+	fileName := filepath.Base(video)
+	id := newTaskID()
+	batch := opts.BatchID
+	if batch == "" {
+		batch = id
+	}
+	source := opts.Source
+	if source == "" {
+		source = "manual"
+	}
+	size := int64(0)
+	for _, p := range paths {
+		size += fileSize(p)
+	}
+	nfoNumber := rawString(map[string]any(decision), "nfo_number")
+	identityValue := rawString(map[string]any(decision), "identity")
+	dvdid := CopyCodeFor(nfoNumber, fileName)
+	if dvdid == "" {
+		dvdid = CopyCodeFor(identityValue, fileName)
+	}
+	reason := DecisionReason(decision)
+	if strings.TrimSpace(reason) == "" {
+		reason = "NFO 缺少演员"
+	}
+	return Task{
+		"id": id, "task_type": "actor_backfill", "name": "补演员：" + fileName, "file_name": fileName,
+		"size_bytes": size, "input_directory": video, "input_files": interfaceSlice(paths),
+		"status": TaskQueued, "created_at": NowISO(), "started_at": nil, "finished_at": nil,
+		"error": nil, "batch_id": batch, "task_concurrency": 1,
+		"source": source, "schedule_id": nullableString(opts.ScheduleID),
+		"preset_id": opts.PresetID, "preset_name": opts.PresetName,
+		"network":            valueOrEmptyMap(opts.Config["network"]),
+		"nfo_file":           rawString(map[string]any(decision), "nfo"),
+		"dvdid":              dvdid,
+		"title":              rawString(map[string]any(decision), "nfo_title"),
+		"library_id":         DiscoveryID(video),
+		"actor_crawlers":     interfaceSlice(ActorSourceNames(opts.Config)),
+		"preview_gap":        ToBool(decision["preview_missing"]),
+		"preview_reason":     rawString(map[string]any(decision), "preview_reason"),
+		"incremental_reason": reason,
+		"log_tail":           []any{"任务已排队：补录缺失演员 " + fileName + "：" + ActorSourceSummary(opts.Config)},
+	}
+}
+
 func newPreviewTask(paths []string, decision Decision, opts PrepareOptions) Task {
 	video := paths[0]
 	fileName := filepath.Base(video)
@@ -521,6 +567,9 @@ func PrepareTasks(ctx context.Context, opts PrepareOptions) (*PrepareResult, err
 				return false
 			}
 			decision := CopyPlotDecision(outDecisions[idx], opts.Config, opts.ManualRecords)
+			// #215: an otherwise complete film whose NFO has no actors becomes an
+			// actor-only backfill (never a full rescrape).
+			decision = ActorGapDecision(decision, opts.Config)
 			result.Decisions = append(result.Decisions, decision)
 			if opts.OnDecision != nil {
 				opts.OnDecision(decision)
@@ -558,6 +607,12 @@ func PrepareTasks(ctx context.Context, opts PrepareOptions) (*PrepareResult, err
 				}
 			case "preview":
 				result.Prepared = append(result.Prepared, newPreviewTask(paths, decision, opts))
+			case "actors":
+				task := newActorBackfillTask(paths, decision, opts)
+				result.Prepared = append(result.Prepared, task)
+				if ToBool(decision["preview_missing"]) {
+					result.Prepared = append(result.Prepared, newParallelPreviewTask(paths, decision, opts, task.ID()))
+				}
 			}
 			return true
 		})

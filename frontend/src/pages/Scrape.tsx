@@ -70,7 +70,7 @@ function ScrapeTaskRow({ task, focused = false, pinned = false, checked, busy,
               onChange={event => onToggle(task, event.target.checked)} aria-label={`选择任务 ${name}`} />
             <span>选择任务</span>
           </label>}
-          <small className="scrape-task-source">{sources[task.source || 'manual'] ?? task.source}{task.task_type === 'scan' ? ' · 扫描' : task.task_type === 'artwork_repair' ? ' · 补图' : task.task_type === 'preview' ? ' · 补预览' : task.task_type === 'gap' ? (plan ? ' · 智能计划' : ' · 智能补漏') : ''}{task.preset_name ? ` · ${task.preset_name}` : ''}</small>
+          <small className="scrape-task-source">{sources[task.source || 'manual'] ?? task.source}{task.task_type === 'scan' ? ' · 扫描' : task.task_type === 'artwork_repair' ? ' · 补图' : task.task_type === 'preview' ? ' · 补预览' : task.task_type === 'actor_backfill' ? ' · 补演员' : task.task_type === 'gap' ? (plan ? ' · 智能计划' : ' · 智能补漏') : ''}{task.preset_name ? ` · ${task.preset_name}` : ''}</small>
           {focused && <span className="chip focus">本次扫描</span>}
           {hasImageProgress && <>
             {images?.cover_status && <span className="scrape-task-stat">封面 {imageLabel(images.cover_status)}</span>}
