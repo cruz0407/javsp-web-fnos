@@ -62,6 +62,7 @@ VERSIONS = {
     "A": "3911c8dc483a27d1342624ab1fb07f7cd0da03fc",
     "B": "4fe168a8",
     "C": "c67b5680",
+    "D": "b0609f9488c23f2db7e2792c179dee985383d403",
 }
 FONT_CANDIDATES = [
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
@@ -761,7 +762,7 @@ def media_index_rows(data_dir: Path):
         return 0
     try:
         conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-        rows = conn.execute("SELECT count(*) FROM media_index").fetchone()[0]
+        rows = conn.execute("SELECT count(*) FROM media").fetchone()[0]
         conn.close()
         return rows
     except Exception:  # noqa: BLE001
@@ -895,13 +896,13 @@ class Scenario:
         io_before = monitor.tree_totals()
         try:
             server.wait_ready_login()
-            ready_s = time.perf_counter() - started
             extra = {}
+            ready_state = server.wait_index_ready(timeout=900)
+            extra["index_state"] = {k: ready_state.get(k) for k in
+                                    ("state", "ready", "images", "films", "skipped", "scanned_films")}
             if index_stage:
-                ready_state = server.wait_index_ready(timeout=900)
-                extra["index_state"] = {k: ready_state.get(k) for k in
-                                        ("state", "ready", "images", "films", "skipped", "scanned_films")}
                 extra.update(db_counts(self.data_dir))
+            ready_s = time.perf_counter() - started
             load_start = time.perf_counter() if not index_stage else started
             timings = {}
             statuses = {}

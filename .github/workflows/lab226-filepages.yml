@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  LAB226_IDLE_SECONDS: '5'
+  LAB226_IDLE_SECONDS: '600'
   GOTOOLCHAIN: local
   GOPROXY: 'https://proxy.golang.org,direct'
   GOFLAGS: '-mod=mod'
@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: [A, B, C]
+        version: [A, B, C, D]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -90,7 +90,13 @@ jobs:
           }
           build 3911c8dc483a27d1342624ab1fb07f7cd0da03fc A
           if [ "${{ matrix.version }}" != "A" ]; then
-            build "${{ matrix.version == 'B' && '4fe168a8' || 'c67b5680' }}" "${{ matrix.version }}"
+            case "${{ matrix.version }}" in
+              B) sha="4fe168a8" ;;
+              C) sha="c67b5680" ;;
+              D) sha="b0609f9488c23f2db7e2792c179dee985383d403" ;;
+              *) echo "unknown version"; exit 1 ;;
+            esac
+            build "$sha" "${{ matrix.version }}"
           fi
 
       - name: Measure ${{ matrix.version }} in isolated cgroup v2
@@ -143,34 +149,40 @@ jobs:
           go-version: '1.24'
           cache: true
           cache-dependency-path: go/go.sum
-      - name: Build A/B/C
+      - name: Build A/B/C/D
         run: |
           set -euo pipefail
           mkdir -p /tmp/bin /tmp/src
-          for spec in "A:3911c8dc483a27d1342624ab1fb07f7cd0da03fc" "B:4fe168a8" "C:c67b5680"; do
+          for spec in "A:3911c8dc483a27d1342624ab1fb07f7cd0da03fc" "B:4fe168a8" "C:c67b5680" "D:b0609f9488c23f2db7e2792c179dee985383d403"; do
             name="${spec%%:*}"; sha="${spec#*:}"
             mkdir -p "/tmp/src/$name"
             git archive "$sha" go | tar -x -C "/tmp/src/$name"
             (cd "/tmp/src/$name/go" && CGO_ENABLED=1 GOOS=linux GOARCH=amd64 \
               go build -trimpath -buildvcs=false -ldflags='-s -w' -o "/tmp/bin/javsp-go-$name" .)
           done
-      - name: Seed small fixture + prepare index with C
-        run: |
-          set -euo pipefail
-          python3 scripts/bench_halfgo_filepages.py --work /tmp/parity --films 10 --stills 8 \
-            --width 1280 --height 720 --seed-only
-          python3 scripts/bench_halfgo_filepages.py --work /tmp/parity --films 10 --stills 8 \
-            --width 1280 --height 720 --go-binary /tmp/bin/javsp-go-C --prepare-index
-      - name: Run parity A vs B and A vs C
+      - name: Focused D HTTP/cache regression tests (non-root runner)
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/out"
-          python3 scripts/check_halfgo_filepages_parity.py --fixture-work /tmp/parity \
-            --base /tmp/bin/javsp-go-A --opt /tmp/bin/javsp-go-B \
-            --work /tmp/parity-AB --json "$GITHUB_WORKSPACE/out/parity-AB.json"
-          python3 scripts/check_halfgo_filepages_parity.py --fixture-work /tmp/parity \
-            --base /tmp/bin/javsp-go-A --opt /tmp/bin/javsp-go-C \
-            --work /tmp/parity-AC --json "$GITHUB_WORKSPACE/out/parity-AC.json"
+          cd /tmp/src/D/go
+          CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go test ./internal/artwork ./internal/httpsrv \
+            -run 'TestServeFileStream|TestBoxedDerivative|TestServeArtworkFileMissing|TestImageHTTPParity|TestHeadImageResponse|TestStillDecisionStore' \
+            -count=1 -v | tee "$GITHUB_WORKSPACE/out/d-focused-tests.log"
+      - name: Parity A vs B, C, D (each with its own prepared fixture/decisions)
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          for pair in "B:4fe168a8" "C:c67b5680" "D:b0609f9488c23f2db7e2792c179dee985383d403"; do
+            name="${pair%%:*}"; sha="${pair#*:}"
+            work="/tmp/parity-$name"
+            python3 scripts/bench_halfgo_filepages.py --work "$work" --films 10 --stills 8 \
+              --width 1280 --height 720 --seed-only
+            python3 scripts/bench_halfgo_filepages.py --work "$work" --films 10 --stills 8 \
+              --width 1280 --height 720 --go-binary "/tmp/bin/javsp-go-$name" --prepare-index
+            python3 scripts/check_halfgo_filepages_parity.py --fixture-work "$work" \
+              --base /tmp/bin/javsp-go-A --opt "/tmp/bin/javsp-go-$name" \
+              --work "/tmp/parity-run-$name" --json "$GITHUB_WORKSPACE/out/parity-A$name.json"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
