@@ -1,0 +1,324 @@
+{
+  "binaries": {
+    "round1_base_4fe168a8": "c85d15dfcbf9bdb09507d66c819ee9f8e35ac9386376f752fbf28a9c6ce1df43",
+    "p1_c67b5680": "7c46de3ce1f7ce2ce2071333362f65512a5a59da65543ae7f6654ec2697d5245",
+    "p1_sha_note": "p1 binary built from working tree including P1 code before P4 test-only commit; same production code as c67b5680"
+  },
+  "environment": {
+    "platform": "Windows 11",
+    "linux_cgroup": "unavailable (no Linux/WSL/Docker/cgroup v2)",
+    "file_pages": "not measured; scripts support Linux cgroup v2 per report 213 §7"
+  },
+  "p0": {
+    "baseline_commit": "4fe168a8",
+    "worktree_before": "clean",
+    "parity_round1": "round1 parity ok (see 213 evidence); p1 parity ok below"
+  },
+  "p1_trace_split": {
+    "film": "FP-001",
+    "detail_first": {
+      "original_still": {
+        "ops": 12,
+        "mib": 2.98
+      }
+    },
+    "fanart_0_5_after_detail": {
+      "original_still": {
+        "ops": 6,
+        "mib": 1.51
+      },
+      "thumbnail_cache": {
+        "ops": 6,
+        "mib": 0.12
+      }
+    },
+    "detail_hot": {
+      "ops": 0,
+      "bytes": 0
+    }
+  },
+  "p1_index_cost": {
+    "baseline": {
+      "stage": "index",
+      "load_seconds": 86.32,
+      "logical_read_mib": 97.59,
+      "logical_read_ops": 12531,
+      "readtrace_by_category": {
+        "original_fanart": {
+          "ops": 30,
+          "mib": 4.03
+        },
+        "original_poster": {
+          "ops": 30,
+          "mib": 2.8
+        },
+        "original_still": {
+          "ops": 357,
+          "mib": 84.29
+        }
+      },
+      "timings_ms": {},
+      "process_memory_mib": {
+        "start": {
+          "tree_rss": 58.92,
+          "tree_private": 60.57,
+          "tree_peak_sum": 58.92
+        },
+        "peak": {
+          "tree_rss": 67.21,
+          "tree_private": 67.3,
+          "tree_peak_sum": 93.73
+        },
+        "after_load": {
+          "tree_rss": 67.21,
+          "tree_private": 67.3,
+          "tree_peak_sum": 93.73
+        },
+        "steady": {
+          "tree_rss": 67.22,
+          "tree_private": 67.3,
+          "tree_peak_sum": 93.73
+        },
+        "note": "Windows psutil tree RSS/Private (Working Set / Private Bytes); not a file-page measurement"
+      }
+    },
+    "p1": {
+      "stage": "index",
+      "load_seconds": 125.37,
+      "logical_read_mib": 99.09,
+      "logical_read_ops": 14312,
+      "readtrace_by_category": {
+        "original_fanart": {
+          "ops": 30,
+          "mib": 4.03
+        },
+        "original_poster": {
+          "ops": 30,
+          "mib": 2.8
+        },
+        "original_still": {
+          "ops": 359,
+          "mib": 84.8
+        }
+      },
+      "timings_ms": {},
+      "process_memory_mib": {
+        "start": {
+          "tree_rss": 71.86,
+          "tree_private": 72.07,
+          "tree_peak_sum": 71.86
+        },
+        "peak": {
+          "tree_rss": 77.64,
+          "tree_private": 78.23,
+          "tree_peak_sum": 95.45
+        },
+        "after_load": {
+          "tree_rss": 77.64,
+          "tree_private": 78.23,
+          "tree_peak_sum": 95.45
+        },
+        "steady": {
+          "tree_rss": 77.66,
+          "tree_private": 78.23,
+          "tree_peak_sum": 95.45
+        },
+        "note": "Windows psutil tree RSS/Private (Working Set / Private Bytes); not a file-page measurement"
+      }
+    },
+    "decisions_rows": 360,
+    "decisions_db_bytes": 1011712,
+    "index_db_digest_equal": true,
+    "index_db_digest": "b7adc16cd73e0065de516a69722ee5b898ba6fcb3383e106f9d013e6c1fa47b6"
+  },
+  "p1_browse_with_seeded_decisions": {
+    "browse30": {
+      "load_seconds": 16.33,
+      "logical_read_mib": 62.8,
+      "logical_read_ops": 3989,
+      "readtrace_by_category": {
+        "original_fanart": {
+          "ops": 30,
+          "mib": 4.03
+        },
+        "original_poster": {
+          "ops": 30,
+          "mib": 2.8
+        },
+        "original_preview": {
+          "ops": 30,
+          "mib": 3.92
+        },
+        "original_still": {
+          "ops": 180,
+          "mib": 41.96
+        },
+        "thumbnail_cache": {
+          "ops": 240,
+          "mib": 6.26
+        }
+      },
+      "detail": {
+        "n": 30,
+        "p50_ms": 26.82,
+        "p95_ms": 42.15,
+        "max_ms": 43.42
+      },
+      "fanart_0": {
+        "n": 30,
+        "p50_ms": 55.41,
+        "p95_ms": 74.17,
+        "max_ms": 85.97
+      },
+      "process_memory_mib": {
+        "start": {
+          "tree_rss": 48.36,
+          "tree_private": 48.7,
+          "tree_peak_sum": 48.73
+        },
+        "peak": {
+          "tree_rss": 79.95,
+          "tree_private": 79.94,
+          "tree_peak_sum": 84.14
+        },
+        "after_load": {
+          "tree_rss": 79.33,
+          "tree_private": 79.34,
+          "tree_peak_sum": 84.14
+        },
+        "steady": {
+          "tree_rss": 77.9,
+          "tree_private": 77.91,
+          "tree_peak_sum": 84.14
+        },
+        "note": "Windows psutil tree RSS/Private (Working Set / Private Bytes); not a file-page measurement"
+      }
+    },
+    "browse30_warm": {
+      "load_seconds": 4.01,
+      "logical_read_mib": 14.03,
+      "logical_read_ops": 3991,
+      "readtrace_by_category": {
+        "original_preview": {
+          "ops": 30,
+          "mib": 3.92
+        },
+        "thumbnail_cache": {
+          "ops": 240,
+          "mib": 6.26
+        },
+        "thumbnail_meta": {
+          "ops": 240,
+          "mib": 0.01
+        }
+      },
+      "detail": {
+        "n": 30,
+        "p50_ms": 8.06,
+        "p95_ms": 33.27,
+        "max_ms": 34.33
+      },
+      "fanart_0": {
+        "n": 30,
+        "p50_ms": 3.12,
+        "p95_ms": 16.69,
+        "max_ms": 26.69
+      },
+      "process_memory_mib": {
+        "start": {
+          "tree_rss": 49.47,
+          "tree_private": 49.62,
+          "tree_peak_sum": 49.89
+        },
+        "peak": {
+          "tree_rss": 53.86,
+          "tree_private": 53.52,
+          "tree_peak_sum": 53.98
+        },
+        "after_load": {
+          "tree_rss": 52.32,
+          "tree_private": 52.02,
+          "tree_peak_sum": 53.98
+        },
+        "steady": {
+          "tree_rss": 52.34,
+          "tree_private": 52.02,
+          "tree_peak_sum": 53.98
+        },
+        "note": "Windows psutil tree RSS/Private (Working Set / Private Bytes); not a file-page measurement"
+      }
+    }
+  },
+  "p1_parity": {
+    "diff_count": 0,
+    "index_status_equal": true,
+    "query_equal": true,
+    "previews_equal": true,
+    "revalidate_equal": true,
+    "pages_equal": true,
+    "index_db": {
+      "base": {
+        "exists": true,
+        "image_rows": 420,
+        "images_digest": "8db021ddd8be57a3ee7c6ad9d962a60291bcb0cf85e474f6d44e0acef7accf45",
+        "bindings": 30,
+        "bindings_digest": "6ce15e307c30ce27873ebd35dc4f3143ac18b5f18bb04a2698c681b01c6484cf"
+      },
+      "opt": {
+        "exists": true,
+        "image_rows": 420,
+        "images_digest": "8db021ddd8be57a3ee7c6ad9d962a60291bcb0cf85e474f6d44e0acef7accf45",
+        "bindings": 30,
+        "bindings_digest": "6ce15e307c30ce27873ebd35dc4f3143ac18b5f18bb04a2698c681b01c6484cf"
+      },
+      "equal": true
+    },
+    "index_db_equal": true,
+    "normalization": "detail JSON data dir + wall-clock collection.updated_at normalized; other bytes identical"
+  },
+  "p2": {
+    "startup_incremental": {
+      "ready_s": 0.86,
+      "load_read_ops": 0,
+      "load_read_bytes": 0,
+      "index_state": {
+        "state": "ready",
+        "images": 420,
+        "films": 30,
+        "skipped": 0,
+        "scanned_films": 30
+      }
+    },
+    "index_repeat_note": "unchanged rows skip readPicture/ExtractFeatures (incremental); changed/new files run seed only on !unchanged",
+    "background_scan_concurrency_effect": "not measured this round"
+  },
+  "p3": {
+    "preview_round1": {
+      "font_mib": 18.79,
+      "total_mib": 19.83,
+      "video_child_mib": "<1.1"
+    },
+    "font": "one-time 18.79 MiB; idle release TTL default 30s from 209; no new change",
+    "idle_python_xvfb": "unverified local (no Linux/Docker/Xvfb); 212 lazy pending"
+  },
+  "p4": {
+    "tests": [
+      "corrupt DB file fallback",
+      "delete/reopen",
+      "8-goroutine concurrent lookup/store",
+      "10000 rows disk budget"
+    ],
+    "scale_10000_rows_disk_mib": 39.94,
+    "cap_rows": 20000,
+    "estimated_cap_disk_mib": 80,
+    "estimated_305_films_x12_stills_rows": 3660,
+    "estimated_305_disk_mib": 14.6
+  },
+  "limitations": [
+    "Windows 无法采 cgroup v2 文件页/10 分钟回落；所有读盘为逻辑读计数（含 page cache 命中），不冒充文件页。",
+    "P1 只在全新/重建索引首次扫描时写入决策；已有生产索引的未变行不会回填（除非重建/首次详情懒填充）。",
+    "P1 首次全量索引变慢 86.3→125.4s（+45%，scanDelay=2 放大 CPU），换冷首次浏览读盘 144.2→62.8 MiB、detail p50 204→26.8ms；是否值得取决于首次索引频率/浏览覆盖率。",
+    "30部×12张合成夹具、6s 视频；305/10k 未实跑（10k 行磁盘预算为单测合成 key 测量）；-race 未跑（本机无 gcc）。",
+    "P3 空闲 Python/Xvfb 与真实浏览器会话未验证；P2 后台扫描并发对浏览延迟影响未测。"
+  ]
+}
