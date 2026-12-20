@@ -1,0 +1,238 @@
+{
+  "testedAt": "2026-12-20T11:45:53.759Z",
+  "commit": "68bce296",
+  "desktop": {
+    "size": "desktop",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "steps": [],
+    "before": {
+      "cards": 36,
+      "hash": "#/library?q=mp4&by=producer&group=DEMO&sort=publish_date%3Aasc",
+      "search": "mp4",
+      "sort": "publish_date:asc",
+      "y": 900,
+      "cardId": "preview-037",
+      "cardTop": 149
+    },
+    "fixedControl": {
+      "top": {
+        "position": "fixed",
+        "visibility": "visible",
+        "left": 232,
+        "top": 16,
+        "right": 268,
+        "bottom": 52,
+        "width": 36,
+        "height": 36,
+        "headerBottom": 0,
+        "sidebarRight": 216,
+        "hit": true,
+        "scrollY": 0
+      },
+      "bottom": {
+        "position": "fixed",
+        "visibility": "visible",
+        "left": 232,
+        "top": 16,
+        "right": 268,
+        "bottom": 52,
+        "width": 36,
+        "height": 36,
+        "headerBottom": 0,
+        "sidebarRight": 216,
+        "hit": true,
+        "scrollY": 455
+      }
+    },
+    "bottomClick": {
+      "scrollY": 455,
+      "top": 16,
+      "left": 232,
+      "hit": true
+    },
+    "afterButton": {
+      "cards": 36,
+      "hash": "#/library?q=mp4&by=producer&group=DEMO&sort=publish_date%3Aasc",
+      "search": "mp4",
+      "sort": "publish_date:asc",
+      "y": 900,
+      "yBefore": 900,
+      "yAfterImages": 900,
+      "cardTopBefore": 149,
+      "cardTopAfter": 149,
+      "cardTopAfterImages": 149
+    },
+    "repeat": [
+      {
+        "mode": "browser",
+        "cardId": "preview-037",
+        "cardTopBefore": 149,
+        "cardTopAfter": 149,
+        "y": 900
+      },
+      {
+        "mode": "button",
+        "cardId": "preview-037",
+        "cardTopBefore": 149,
+        "cardTopAfter": 149,
+        "y": 900
+      }
+    ],
+    "filterReset": {
+      "sortChanged": {
+        "cards": 12,
+        "hash": "#/library?q=mp4&by=producer&group=DEMO&sort=publish_date%3Adesc",
+        "search": "mp4",
+        "sort": "publish_date:desc",
+        "y": 0
+      },
+      "searchChanged": {
+        "cards": 12,
+        "hash": "#/library?q=DEMO&by=producer&group=DEMO&sort=publish_date%3Adesc",
+        "search": "DEMO",
+        "sort": "publish_date:desc",
+        "y": 0
+      }
+    },
+    "freshEntry": {
+      "cards": 12,
+      "hash": "#/library?q=mp4&by=producer&group=DEMO&sort=publish_date%3Aasc",
+      "search": "mp4",
+      "sort": "publish_date:asc",
+      "y": 0
+    },
+    "directFallback": {
+      "href": "#/library",
+      "cards": 12,
+      "hash": "#/library",
+      "search": "",
+      "sort": "added_at:desc",
+      "y": 0
+    },
+    "errors": [],
+    "ok": true
+  },
+  "mobile": {
+    "size": "mobile",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "steps": [],
+    "safeArea": {
+      "top": 24,
+      "bottom": 20,
+      "left": 12,
+      "right": 12
+    },
+    "before": {
+      "cards": 36,
+      "hash": "#/library?q=mp4&by=producer&group=DEMO&sort=publish_date%3Aasc",
+      "search": "mp4",
+      "sort": "publish_date:asc",
+      "y": 900,
+      "cardId": "preview-025",
+      "cardTop": 395
+    },
+    "fixedControl": {
+      "top": {
+        "position": "fixed",
+        "visibility": "visible",
+        "left": 24,
+        "top": 95,
+        "right": 60,
+        "bottom": 131,
+        "width": 36,
+        "height": 36,
+        "headerBottom": 83,
+        "sidebarRight": 0,
+        "hit": true,
+        "scrollY": 0
+      },
+      "bottom": {
+        "position": "fixed",
+        "visibility": "visible",
+        "left": 24,
+        "top": 95,
+        "right": 60,
+        "bottom": 131,
+        "width": 36,
+        "height": 36,
+        "headerBottom": 83,
+        "sidebarRight": 0,
+        "hit": true,
+        "scrollY": 570
+      }
+    },
+    "bottomClick": {
+      "scrollY": 570,
+      "top": 95,
+      "left": 24,
+      "hit": true
+    },
+    "afterButton": {
+      "cards": 36,
+      "hash": "#/library?q=mp4&by=producer&group=DEMO&sort=publish_date%3Aasc",
+      "search": "mp4",
+      "sort": "publish_date:asc",
+      "y": 900,
+      "yBefore": 900,
+      "yAfterImages": 900,
+      "cardTopBefore": 395,
+      "cardTopAfter": 395,
+      "cardTopAfterImages": 395
+    },
+    "repeat": [
+      {
+        "mode": "browser",
+        "cardId": "preview-025",
+        "cardTopBefore": 395,
+        "cardTopAfter": 395,
+        "y": 900
+      },
+      {
+        "mode": "button",
+        "cardId": "preview-025",
+        "cardTopBefore": 395,
+        "cardTopAfter": 395,
+        "y": 900
+      }
+    ],
+    "filterReset": {
+      "sortChanged": {
+        "cards": 12,
+        "hash": "#/library?q=mp4&by=producer&group=DEMO&sort=publish_date%3Adesc",
+        "search": "mp4",
+        "sort": "publish_date:desc",
+        "y": 0
+      },
+      "searchChanged": {
+        "cards": 12,
+        "hash": "#/library?q=DEMO&by=producer&group=DEMO&sort=publish_date%3Adesc",
+        "search": "DEMO",
+        "sort": "publish_date:desc",
+        "y": 0
+      }
+    },
+    "freshEntry": {
+      "cards": 12,
+      "hash": "#/library?q=mp4&by=producer&group=DEMO&sort=publish_date%3Aasc",
+      "search": "mp4",
+      "sort": "publish_date:asc",
+      "y": 0
+    },
+    "directFallback": {
+      "href": "#/library",
+      "cards": 12,
+      "hash": "#/library",
+      "search": "",
+      "sort": "added_at:desc",
+      "y": 0
+    },
+    "errors": [],
+    "ok": true
+  }
+}

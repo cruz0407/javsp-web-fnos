@@ -265,7 +265,13 @@ async function verify(browser, live, size, viewport) {
     assert.equal(changed.y, 0, `${size}: sort change starts at the top`);
     assert.equal(changed.cards, 12, `${size}: sort change starts with the first page`);
     await page.getByLabel('搜索影片').fill('DEMO');
+    const searchResponse = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname === '/api/tasks' && url.searchParams.get('query') === 'DEMO';
+    });
     await page.getByLabel('搜索影片').press('Enter');
+    await searchResponse;
+    await page.waitForTimeout(150);
     await page.waitForFunction(() => document.querySelectorAll('.poster-card').length === 12);
     await page.waitForFunction(() => scrollY === 0);
     const searched = await readLibrary(page);
