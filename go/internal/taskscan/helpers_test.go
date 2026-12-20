@@ -46,7 +46,7 @@ copywriting:
   translate: false
 `
 
-const testDefaultNFO = `<movie><title>Title</title><uniqueid type="num">ABC-123</uniqueid></movie>`
+const testDefaultNFO = `<movie><title>Title</title><uniqueid type="num">ABC-123</uniqueid><actor><name>Actor A</name></actor></movie>`
 
 type testEnv struct {
 	t         *testing.T

@@ -13,7 +13,7 @@ from .series_prefix import series_prefix
 from .timeutils import timestamp
 from .avatars import avatar_directory
 # Records that never represent a film on their own and never set its entry order.
-_AUXILIARY_TASK_TYPES = {'copy', 'preview', 'artwork_repair'}
+_AUXILIARY_TASK_TYPES = {'copy', 'preview', 'artwork_repair', 'actor_backfill'}
 # The merged collection is immutable once built: requests read it and copy only the
 # page they return. It is replaced whenever the catalog, the media-server cache or
 # the path/library configuration changes, and is never handed to a mutation path.

@@ -491,7 +491,7 @@ func (q *taskQuery) taskDetailTail(ctx context.Context, item *httpsrv.OrderedMap
 	plain := plainItem(item)
 	item.Set("manual_verification", tasks.ManualVerification(plain))
 
-	if item.String("task_type") == "copy" {
+	if taskType := item.String("task_type"); taskType == "copy" || taskType == "actor_backfill" {
 		q.applyLinkedCopyArtwork(item, plain)
 	}
 	if candidates, ok := plain["google_cover_candidates"]; ok && pyTruthy(candidates) {
@@ -539,6 +539,23 @@ func (q *taskQuery) taskDetailTail(ctx context.Context, item *httpsrv.OrderedMap
 			plain["progress"] = tasks.OrderedToPlain(progress)
 			if series := tasks.NFOSeries(tasks.Task(plain)); series != "" {
 				metadata.Set("series", series)
+				plain["progress"] = tasks.OrderedToPlain(progress)
+			}
+		}
+		override := childMap(item, "metadata_override")
+		hasOverrideActress := false
+		if override != nil {
+			_, hasOverrideActress = override.Get("actress")
+		}
+		currentActress, hasActress := metadata.Get("actress")
+		if !hasOverrideActress && (!hasActress || !pyTruthy(currentActress)) {
+			plain["progress"] = tasks.OrderedToPlain(progress)
+			if actors := tasks.NFOActors(tasks.Task(plain)); len(actors) > 0 {
+				values := make([]any, len(actors))
+				for i, name := range actors {
+					values[i] = name
+				}
+				metadata.Set("actress", values)
 				plain["progress"] = tasks.OrderedToPlain(progress)
 			}
 		}

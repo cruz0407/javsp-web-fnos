@@ -27,7 +27,17 @@ func (s *Service) updateTaskMetadata(ctx context.Context, taskID string, values 
 	s.taskMu.Lock()
 	defer s.taskMu.Unlock()
 	task, err := s.getTaskRecord(ctx, taskID, true)
-	if err != nil || task == nil {
+	if err != nil {
+		return nil, nil
+	}
+	catalogRecord := false
+	if task == nil && s.deps.Tasks != nil {
+		if detail, detailErr := s.deps.Tasks.CatalogDetail(ctx, taskID); detailErr == nil && detail != nil {
+			task = detail
+			catalogRecord = true
+		}
+	}
+	if task == nil {
 		return nil, nil
 	}
 	status := stringOf(task["status"])
@@ -73,6 +83,8 @@ func (s *Service) updateTaskMetadata(ctx context.Context, taskID string, values 
 	task["metadata_override"] = metadata
 	nfoPath := ""
 	if applyToFolder {
+		// Only fields owned by the override are rewritten; untouched tags in
+		// the existing NFO (actors, plot, uniqueid, ...) are preserved.
 		path, writeErr := writeMetadataNFO(task, metadata)
 		if writeErr != nil {
 			return nil, fail(500, "NFO 写入失败："+writeErr.Error())
@@ -83,9 +95,27 @@ func (s *Service) updateTaskMetadata(ctx context.Context, taskID string, values 
 	if nfoPath != "" {
 		line += "并同步 NFO：" + nfoPath
 	}
-	appendTaskLog(task, line)
-	if err := s.persistTask(ctx, task); err != nil {
-		return nil, fail(500, "影片记录保存失败："+err.Error())
+	if catalogRecord {
+		progress := nestedMap(task, "progress", true)
+		progressMetadata := nestedMap(progress, "metadata", true)
+		for key, value := range metadata {
+			progressMetadata[key] = deepCopyValue(value)
+		}
+		if title, ok := metadata["title"]; ok {
+			task["title"] = stringOf(title)
+			task["name"] = stringOf(title)
+		}
+		task["updated_at"] = nowISO()
+		if s.deps.Tasks != nil {
+			if _, err := s.deps.Tasks.CatalogDiscoveryMany(ctx, []map[string]any{task}); err != nil {
+				return nil, fail(500, "影片记录保存失败："+err.Error())
+			}
+		}
+	} else {
+		appendTaskLog(task, line)
+		if err := s.persistTask(ctx, task); err != nil {
+			return nil, fail(500, "影片记录保存失败："+err.Error())
+		}
 	}
 	s.rememberManualCopy(task, manualChanges)
 	return httpsrv.NewOrderedMap().Set("metadata", metadata).Set("nfo_path", nfoPath), nil

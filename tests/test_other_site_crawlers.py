@@ -128,6 +128,15 @@ class JavDbLegacyTests(unittest.TestCase):
             '<a>Actor B</a><strong>♂</strong></span></div>'))
         self.assertEqual(movie.actress, ['Actor A'])
 
+    def test_actor_class_markers_select_only_female_actors(self):
+        movie = self.parse_movie(javdb_detail(
+            '<div><strong>演員:</strong><span>'
+            '<a class="actor-female">Actor A</a>'
+            '<a class="actor-male">Actor B</a>'
+            '<a class="actor-female">Actor C</a>'
+            '</span></div>'))
+        self.assertEqual(movie.actress, ['Actor A', 'Actor C'])
+
     def test_missing_actor_field_is_optional(self):
         movie = self.parse_movie(javdb_detail(''))
         self.assertIsNone(movie.actress)
@@ -206,6 +215,28 @@ class JavDbFixTests(unittest.TestCase):
             '<p><strong>演員:</strong><span><a>Actor A</a><strong>♀</strong>'
             '<a>Actor B</a><strong>♂</strong></span></p>'))
         self.assertEqual(movie.actress, ['Actor A'])
+
+    def test_actor_class_markers_select_only_female_actors(self):
+        movie = self.parse(javdbfix_detail(
+            '<p><strong>演員:</strong><span>'
+            '<a class="actor-female">Actor A</a>'
+            '<a class="actor-male">Actor B</a>'
+            '<a class="actor-female">Actor C</a>'
+            '</span></p>'))
+        self.assertEqual(movie.actress, ['Actor A', 'Actor C'])
+
+    def test_single_actor_without_gender_markers_still_backfills(self):
+        movie = self.parse(javdbfix_detail(
+            '<p><strong>演員:</strong><span><a class="actor-female">Actor A</a></span></p>'))
+        self.assertEqual(movie.actress, ['Actor A'])
+
+    def test_male_only_markers_never_become_actress(self):
+        movie = self.parse(javdbfix_detail(
+            '<p><strong>演員:</strong><span><a class="actor-male">Actor M</a></span></p>'))
+        self.assertEqual(movie.actress, [])
+        movie = self.parse(javdbfix_detail(
+            '<p><strong>演員:</strong><span><a>Actor M</a><strong>♂</strong></span></p>'))
+        self.assertEqual(movie.actress, [])
 
 
 if __name__ == '__main__':

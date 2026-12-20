@@ -15,7 +15,7 @@ class ProvenanceTests(unittest.TestCase):
     def test_final_fields_retain_the_actual_source_priority(self):
         tree=ast.parse((ROOT/'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
         node=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='info_summary')
-        config=NS(summarizer=NS(title=NS(remove_trailing_actor_name=False)),crawler=NS(respect_site_avid=False,normalize_actress_name=False,required_keys=['title','cover']))
+        config=NS(summarizer=NS(title=NS(remove_trailing_actor_name=False)),crawler=NS(respect_site_avid=False,normalize_actress_name=False,use_javdb_cover='fallback',required_keys=['title','cover']))
         namespace={'Movie':Movie,'MovieInfo':MovieInfo,'Dict':dict,'Cfg':lambda:config,'logger':logging.getLogger('provenance')}
         exec(compile(ast.Module(body=[node],type_ignores=[]),'info_summary','exec'),namespace)
         movie=Movie('TEST-001');movie.__dict__.update(hard_sub=False,uncensored=False)
@@ -27,10 +27,24 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(movie.info.field_sources['duration'],['source_b'])
         self.assertEqual(movie.info.field_sources['cover'],['source_a','source_b'])
 
+    def test_actor_is_filled_from_a_later_source_without_truncation(self):
+        tree=ast.parse((ROOT/'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
+        node=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='info_summary')
+        config=NS(summarizer=NS(title=NS(remove_trailing_actor_name=False)),crawler=NS(respect_site_avid=False,normalize_actress_name=False,use_javdb_cover='fallback',required_keys=['title','cover']))
+        namespace={'Movie':Movie,'MovieInfo':MovieInfo,'Dict':dict,'Cfg':lambda:config,'logger':logging.getLogger('provenance')}
+        exec(compile(ast.Module(body=[node],type_ignores=[]),'info_summary','exec'),namespace)
+        movie=Movie('TEST-001');movie.__dict__.update(hard_sub=False,uncensored=False)
+        first=MovieInfo('TEST-001');first.title='Only JavDB';first.cover='https://example.test/a';first.actress=[]
+        second=MovieInfo('TEST-001');second.actress=['演员甲','演员乙']
+        namespace['info_summary'](movie,{'javdbfix':first,'jabusfix':second})
+        self.assertEqual(movie.info.actress,['演员甲','演员乙'])
+        self.assertEqual(movie.info.field_sources['actress'],['jabusfix'])
+        self.assertEqual(movie.info.field_sources['title'],['javdbfix'])
+
     def test_stills_keep_their_crawler_group_provenance(self):
         tree=ast.parse((ROOT/'vendor/JavSP/javsp/__main__.py').read_text(encoding='utf-8'))
         node=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='info_summary')
-        config=NS(summarizer=NS(title=NS(remove_trailing_actor_name=False)),crawler=NS(respect_site_avid=False,normalize_actress_name=False,required_keys=['title','cover']))
+        config=NS(summarizer=NS(title=NS(remove_trailing_actor_name=False)),crawler=NS(respect_site_avid=False,normalize_actress_name=False,use_javdb_cover='fallback',required_keys=['title','cover']))
         namespace={'Movie':Movie,'MovieInfo':MovieInfo,'Dict':dict,'Cfg':lambda:config,'logger':logging.getLogger('provenance')}
         exec(compile(ast.Module(body=[node],type_ignores=[]),'info_summary','exec'),namespace)
         movie=Movie('TEST-001');movie.__dict__.update(hard_sub=False,uncensored=False)

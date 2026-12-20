@@ -524,7 +524,7 @@ func (m *Manager) RunTask(ctx context.Context, task Task) error {
 		if handler := m.getHandler(taskType); handler != nil {
 			return handler(ctx, m, task)
 		}
-		if taskType == "copy" || taskType == "preview" || taskType == "scan" || taskType == "gap" || taskType == "artwork_repair" {
+		if taskType == "copy" || taskType == "preview" || taskType == "scan" || taskType == "gap" || taskType == "artwork_repair" || taskType == "actor_backfill" {
 			return m.failTask(ctx, task, fmt.Sprintf("任务类型未注册处理器: %s", taskType), true)
 		}
 	}

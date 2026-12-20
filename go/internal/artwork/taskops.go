@@ -129,6 +129,21 @@ func (s *Service) WriteTaskCopyNFO(task map[string]any, values map[string]string
 	return s.writeCopyNFOForTask(task, values, dvdid)
 }
 
+// WriteTaskActorsNFO rewrites only the <actor> tags of the task's NFO (#215
+// actor backfill) and returns (path, errorText). The task's nfo_file wins over
+// the folder-derived NFO path so a discovered NFO is never confused with a
+// sibling film's file.
+func (s *Service) WriteTaskActorsNFO(task map[string]any, actors []any) (string, string) {
+	path := strings.TrimSpace(stringOf(task["nfo_file"]))
+	if path == "" {
+		path = metadataNFOPath(task)
+	}
+	if err := writeActorsNFO(path, actors); err != nil {
+		return path, formatNFOError(err)
+	}
+	return path, ""
+}
+
 // ManualCopyEntry mirrors manual_copy.get(code): the per-identity manual
 // protection record (title/plot). nil means the code has no manual entry.
 func (s *Service) ManualCopyEntry(dvdid string) map[string]any {

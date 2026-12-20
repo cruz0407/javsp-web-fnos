@@ -72,7 +72,7 @@ var videoExtensions = map[string]bool{
 	".mpg": true,
 }
 
-var auxiliaryTaskTypes = map[string]bool{"copy": true, "preview": true, "artwork_repair": true}
+var auxiliaryTaskTypes = map[string]bool{"copy": true, "preview": true, "artwork_repair": true, "actor_backfill": true}
 
 // pythonCasefoldReplacer holds the full-fold mappings once: building a
 // strings.Replacer compiles a trie, and pythonCasefold runs per path on every

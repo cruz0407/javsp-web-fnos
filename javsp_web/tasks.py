@@ -1223,7 +1223,8 @@ def _metadata_nfo_path(task: dict) -> Path:
     return existing[0] if existing else folder / "movie.nfo"
 
 
-def _nfo_series(task: dict) -> str:
+def _nfo_detail_root(task: dict):
+    """Return the matching movie NFO root for a detail read, else None."""
     organizer = task.get("file_organizer") if isinstance(task.get("file_organizer"), dict) else {}
     path = next((Path(str(value)) for value in organizer.get("generated_files") or []
                  if Path(str(value)).suffix.lower() == ".nfo"), None)
@@ -1232,33 +1233,49 @@ def _nfo_series(task: dict) -> str:
         try:
             nfos = [item for item in folder.glob("*.nfo") if item.is_file()]
         except OSError:
-            return ""
+            return None
         if len(nfos) != 1:
-            return ""
+            return None
         path = nfos[0]
     try:
         if path.stat().st_size > 2 * 1024 * 1024:
-            return ""
+            return None
         root = ET.parse(path).getroot()
     except (OSError, ET.ParseError):
-        return ""
+        return None
     if root.tag != "movie":
         root = root.find("movie")
         if root is None:
-            return ""
+            return None
     metadata = (task.get("progress") or {}).get("metadata") or {}
     dvdid = str(metadata.get("dvdid") or "").strip().casefold()
     identifiers = {str(node.text or "").strip().casefold() for node in root.findall("uniqueid")
                    if (node.get("type") or "").casefold() in ("num", "cid")}
     if dvdid and identifiers and dvdid not in identifiers:
+        return None
+    return root
+
+
+def _nfo_series(task: dict) -> str:
+    root = _nfo_detail_root(task)
+    if root is None:
         return ""
     node = root.find("set/name")
     value = node.text if node is not None else root.findtext("set")
     return str(value or "").strip()
 
 
+def _nfo_actors(root) -> list[str]:
+    names = []
+    for actor in root.findall("actor"):
+        name = actor.findtext("name")
+        if name and name.strip():
+            names.append(name.strip())
+    return names
+
+
 def _attach_nfo_series(task: dict) -> None:
-    """Fill a legacy detail record's series from its NFO without guessing."""
+    """Fill a legacy detail record's series/actors from its NFO without guessing."""
     if task.get("task_type") == "media" or str(task.get("id") or "").startswith("media-"):
         return
     if not isinstance(task.get("progress"), dict):
@@ -1266,11 +1283,23 @@ def _attach_nfo_series(task: dict) -> None:
     metadata = task["progress"].get("metadata")
     if not isinstance(metadata, dict):
         metadata = task["progress"]["metadata"] = {}
-    if metadata.get("series"):
+    override = task.get("metadata_override") if isinstance(task.get("metadata_override"), dict) else {}
+    needs_series = not metadata.get("series")
+    needs_actors = "actress" not in override and not metadata.get("actress")
+    if not needs_series and not needs_actors:
         return
-    series = _nfo_series(task)
-    if series:
-        metadata["series"] = series
+    root = _nfo_detail_root(task)
+    if root is None:
+        return
+    if needs_series:
+        node = root.find("set/name")
+        value = node.text if node is not None else root.findtext("set")
+        if value and value.strip():
+            metadata["series"] = value.strip()
+    if needs_actors:
+        actors = _nfo_actors(root)
+        if actors:
+            metadata["actress"] = actors
 
 
 def _write_metadata_nfo(task: dict, metadata: dict[str, object]) -> Path:
@@ -1285,23 +1314,27 @@ def _write_metadata_nfo(task: dict, metadata: dict[str, object]) -> Path:
         root = ET.Element("movie")
         tree = ET.ElementTree(root)
 
-    _replace_nfo_text(root, "title", str(metadata.get("title") or ""))
-    _replace_nfo_text(root, "plot", str(metadata.get("plot") or ""))
-    _replace_nfo_text(root, "director", str(metadata.get("director") or ""))
-    _replace_nfo_text(root, "studio", str(metadata.get("producer") or ""))
-    _replace_nfo_text(root, "publisher", str(metadata.get("publisher") or ""))
-    _replace_nfo_text(root, "premiered", str(metadata.get("publish_date") or ""))
-    for item in list(root.findall("uniqueid")):
-        if item.get("type") == "num":
+    for tag, key in (("title", "title"), ("plot", "plot"), ("director", "director"),
+                     ("studio", "producer"), ("publisher", "publisher"),
+                     ("premiered", "publish_date")):
+        if key in metadata:
+            _replace_nfo_text(root, tag, str(metadata.get(key) or ""))
+    if "dvdid" in metadata:
+        for item in list(root.findall("uniqueid")):
+            if item.get("type") == "num":
+                root.remove(item)
+        dvdid = str(metadata.get("dvdid") or "")
+        if dvdid:
+            ET.SubElement(root, "uniqueid", {"type": "num", "default": "true"}).text = dvdid
+    if "actress" in metadata:
+        for item in list(root.findall("actor")):
             root.remove(item)
-    dvdid = str(metadata.get("dvdid") or "")
-    if dvdid:
-        ET.SubElement(root, "uniqueid", {"type": "num", "default": "true"}).text = dvdid
-    for item in list(root.findall("actor")):
-        root.remove(item)
-    for actress in metadata.get("actress") or []:
-        actor = ET.SubElement(root, "actor")
-        ET.SubElement(actor, "name").text = str(actress)
+        for actress in metadata.get("actress") or []:
+            name = str(actress).strip()
+            if not name:
+                continue
+            actor = ET.SubElement(root, "actor")
+            ET.SubElement(actor, "name").text = name
     ET.indent(tree, space="  ")
     temporary = nfo_path.with_suffix(nfo_path.suffix + ".tmp")
     tree.write(temporary, encoding="utf-8", xml_declaration=True)
@@ -1387,6 +1420,12 @@ def _effective_manual_value(task: dict, metadata: dict, key: str) -> str:
 def update_task_metadata(task_id: str, values: dict[str, object], apply_to_folder: bool = False) -> dict | None:
     with _lock:
         task = get_task_record(task_id)
+        catalog_record = False
+        if not task:
+            from .task_store import catalog_detail, update_catalog_metadata
+
+            task = catalog_detail(task_id)
+            catalog_record = task is not None
         if not task or task.get("status") in {"queued", "running"}:
             return None
         existing = task.get("metadata_override")
@@ -1407,11 +1446,19 @@ def update_task_metadata(task_id: str, values: dict[str, object], apply_to_folde
             if key in previous and metadata[key] != previous[key]:
                 manual_changes[key] = metadata[key]
         task["metadata_override"] = metadata
-        nfo_path = _write_metadata_nfo(task, metadata) if apply_to_folder else None
-        logs = _logs.setdefault(task_id, list(task.get("log_tail") or []))
-        logs.append("已手动更新影片资料" + (f"并同步 NFO：{nfo_path}" if nfo_path else ""))
-        task["log_tail"] = _clean_log_lines(logs)[-_MAX_LOG_LINES:]
-        _persist(task)
+        nfo_path = None
+        if apply_to_folder:
+            # Write only fields owned by the explicit override.  Tags absent
+            # from it stay untouched, so a partial edit or actor backfill never
+            # blanks other NFO fields or drops existing actors.
+            nfo_path = _write_metadata_nfo(task, metadata)
+        if catalog_record:
+            update_catalog_metadata(task_id, metadata, metadata)
+        else:
+            logs = _logs.setdefault(task_id, list(task.get("log_tail") or []))
+            logs.append("已手动更新影片资料" + (f"并同步 NFO：{nfo_path}" if nfo_path else ""))
+            task["log_tail"] = _clean_log_lines(logs)[-_MAX_LOG_LINES:]
+            _persist(task)
         _remember_manual_copy(task, manual_changes)
         return {"metadata": metadata, "nfo_path": str(nfo_path) if nfo_path else ""}
 

@@ -199,6 +199,28 @@ def parse_card(movie, box, url):
     set_score(movie, text(score))
 
 
+def actor_gender(actor):
+    """Return female/male when the page labels an actor, else empty.
+
+    Current JavDB actor links carry actor-female/actor-male classes; older
+    fixtures and pages use a following <strong>♀/♂</strong> marker.  Pages
+    without any gender marker still keep every actor name.
+    """
+    classes = set((actor.get('class') or '').split())
+    if 'actor-female' in classes:
+        return 'female'
+    if 'actor-male' in classes:
+        return 'male'
+    marker = actor.getnext()
+    if marker is not None and marker.tag == 'strong':
+        label = text(marker)
+        if '♀' in label:
+            return 'female'
+        if '♂' in label:
+            return 'male'
+    return ''
+
+
 def parse_data(movie: MovieInfo):
     search_url = base_url.rstrip('/') + '/search?' + urlencode({'q': movie.dvdid})
     html = get_html_wrapper(search_url)
@@ -281,23 +303,13 @@ def parse_data(movie: MovieInfo):
     movie.actress = []
     actors = field_node(info, ('演員', '演员'))
     if actors is not None:
-        entries = actors.xpath('.//a')
-        has_gender = False
-        for actor in entries:
-            gender = actor.getnext()
-            # 性别只关联当前演员，不按两个独立列表的下标配对。
-            if gender is not None and gender.tag == 'strong' and text(gender):
-                has_gender = True
-                if '♀' in text(gender):
-                    name = text(actor)
-                    if name and name not in movie.actress:
-                        movie.actress.append(name)
-        if entries and not has_gender:
-            # 部分页面整体不输出性别标记，此时仍应保留演员列表
-            for actor in entries:
-                name = text(actor)
-                if name and name not in movie.actress:
-                    movie.actress.append(name)
+        entries = [(actor_gender(actor), text(actor)) for actor in actors.xpath('.//a')]
+        has_gender = any(gender for gender, _ in entries)
+        for gender, name in entries:
+            if not name or (has_gender and gender != 'female'):
+                continue
+            if name not in movie.actress:
+                movie.actress.append(name)
     # The gallery includes the cover and its 0-index thumbnail; neither is a still.
     gallery = (urljoin(new_url, href) for href in container.xpath(".//a[@data-fancybox='gallery']/@href"))
     movie.preview_pics = [

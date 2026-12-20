@@ -21,6 +21,7 @@ func (s *Service) RegisterHandlers(manager *tasks.Manager) {
 	// Smart-plan children and retries (tasks._run_task): copy plots, local
 	// preview.jpg, and missing-artwork repair.
 	manager.RegisterHandler("copy", s.runCopyTask)
+	manager.RegisterHandler("actor_backfill", s.runActorBackfillTask)
 	manager.RegisterHandler("preview", s.runPreviewTask)
 	manager.RegisterHandler("artwork_repair", s.runArtworkRepairTask)
 }

@@ -63,7 +63,7 @@ func makeMovieDir(t *testing.T) (string, string) {
 	return folder, video
 }
 
-const defaultNFO = `<movie><title>Title</title><uniqueid type="num">ABC-123</uniqueid></movie>`
+const defaultNFO = `<movie><title>Title</title><uniqueid type="num">ABC-123</uniqueid><actor><name>Actor A</name></actor></movie>`
 
 func writeMovieNFO(t *testing.T, folder, content string) string {
 	t.Helper()

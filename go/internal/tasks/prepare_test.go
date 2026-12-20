@@ -313,11 +313,11 @@ func TestPrepareTasksSkipScrapedCopyAndRepairGetPairedPreviewChild(t *testing.T)
 	media.Tasks = store
 	root := t.TempDir()
 	// copy: NFO without plot, poster + fanart present, preview.jpg missing.
-	copyVideo := makePrepareMovie(t, root, "CPY-001", `<movie><title>Copy</title><uniqueid type="num">CPY-001</uniqueid></movie>`, false)
+	copyVideo := makePrepareMovie(t, root, "CPY-001", `<movie><title>Copy</title><uniqueid type="num">CPY-001</uniqueid><actor><name>Actor A</name></actor></movie>`, false)
 	writeMovieImage(t, filepath.Join(filepath.Dir(copyVideo), "poster.jpg"))
 	writeMovieImage(t, filepath.Join(filepath.Dir(copyVideo), "fanart.jpg"))
 	// repair: NFO with plot, trusted artwork, poster removed, preview.jpg missing.
-	repairVideo := makePrepareMovie(t, root, "REP-002", `<movie><title>Repair</title><plot>已有简介</plot><uniqueid type="num">REP-002</uniqueid></movie>`, false)
+	repairVideo := makePrepareMovie(t, root, "REP-002", `<movie><title>Repair</title><plot>已有简介</plot><uniqueid type="num">REP-002</uniqueid><actor><name>Actor A</name></actor></movie>`, false)
 	repairFanart := filepath.Join(filepath.Dir(repairVideo), "fanart.jpg")
 	repairPoster := filepath.Join(filepath.Dir(repairVideo), "poster.jpg")
 	writeMovieImage(t, repairFanart)

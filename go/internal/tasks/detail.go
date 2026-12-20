@@ -884,8 +884,8 @@ type nfoDetailNode struct {
 	Text     string
 }
 
-// NFOSeries mirrors tasks._nfo_series (detail series fallback without guessing).
-func NFOSeries(task Task) string {
+// nfoDetailRoot returns the matching movie NFO root for detail enrichment.
+func nfoDetailRoot(task Task) *nfoDetailNode {
 	organizer := MapValue(task["file_organizer"])
 	var path string
 	for _, value := range ToStrings(organizer["generated_files"]) {
@@ -898,7 +898,7 @@ func NFOSeries(task Task) string {
 		folder := MetadataFolder(task)
 		dirEntries, err := os.ReadDir(folder)
 		if err != nil {
-			return ""
+			return nil
 		}
 		var nfos []string
 		for _, entry := range dirEntries {
@@ -907,21 +907,21 @@ func NFOSeries(task Task) string {
 			}
 		}
 		if len(nfos) != 1 {
-			return ""
+			return nil
 		}
 		path = nfos[0]
 	}
 	info, err := os.Stat(path)
 	if err != nil || info.Size() > 2*1024*1024 {
-		return ""
+		return nil
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return ""
+		return nil
 	}
 	root := parseDetailNFO(raw)
 	if root == nil {
-		return ""
+		return nil
 	}
 	if root.Name.Local != "movie" {
 		var child *nfoDetailNode
@@ -932,7 +932,7 @@ func NFOSeries(task Task) string {
 			}
 		}
 		if child == nil {
-			return ""
+			return nil
 		}
 		root = child
 	}
@@ -955,27 +955,160 @@ func NFOSeries(task Task) string {
 		identifiers[Casefold(strings.TrimSpace(child.Text))] = true
 	}
 	if dvdid != "" && len(identifiers) > 0 && !identifiers[dvdid] {
+		return nil
+	}
+	return root
+}
+
+// NFOSeries mirrors tasks._nfo_series (detail series fallback without guessing).
+func NFOSeries(task Task) string {
+	root := nfoDetailRoot(task)
+	if root == nil {
 		return ""
 	}
-	var setName *nfoDetailNode
 	for _, child := range root.Children {
 		if child.Name.Local == "set" {
 			for _, sub := range child.Children {
 				if sub.Name.Local == "name" {
-					setName = sub
-					break
+					return strings.TrimSpace(sub.Text)
 				}
 			}
-			if setName == nil && strings.TrimSpace(child.Text) != "" {
+			if strings.TrimSpace(child.Text) != "" {
 				return strings.TrimSpace(child.Text)
 			}
 			break
 		}
 	}
-	if setName != nil {
-		return strings.TrimSpace(setName.Text)
-	}
 	return ""
+}
+
+// NFOActors mirrors tasks._nfo_actors (legacy detail actor fallback).
+func NFOActors(task Task) []string {
+	root := nfoDetailRoot(task)
+	if root == nil {
+		return nil
+	}
+	var actors []string
+	for _, child := range root.Children {
+		if child.Name.Local != "actor" {
+			continue
+		}
+		name := ""
+		for _, sub := range child.Children {
+			if sub.Name.Local == "name" {
+				name = strings.TrimSpace(sub.Text)
+				break
+			}
+		}
+		if name == "" {
+			name = strings.TrimSpace(child.Text)
+		}
+		if name != "" {
+			actors = append(actors, name)
+		}
+	}
+	return actors
+}
+
+// NFOActorsFor reads the NFO at nfoPath and returns its actor names plus
+// whether the file's own identity matches expectedCode (#215 actor backfill).
+// matched=false (missing, oversized, unparsable, no uniqueid or a conflicting
+// uniqueid) means the caller must not write: the file may belong to another
+// film or have been edited concurrently.
+func NFOActorsFor(nfoPath, expectedCode string) ([]string, bool) {
+	expected := strings.TrimSpace(expectedCode)
+	nfoPath = strings.TrimSpace(nfoPath)
+	if expected == "" || nfoPath == "" {
+		return nil, false
+	}
+	info, err := os.Stat(nfoPath)
+	if err != nil || info.Size() > 2*1024*1024 {
+		return nil, false
+	}
+	raw, err := os.ReadFile(nfoPath)
+	if err != nil {
+		return nil, false
+	}
+	root := parseDetailNFO(raw)
+	if root == nil {
+		return nil, false
+	}
+	if root.Name.Local != "movie" {
+		var child *nfoDetailNode
+		for _, entry := range root.Children {
+			if entry.Name.Local == "movie" {
+				child = entry
+				break
+			}
+		}
+		if child == nil {
+			return nil, false
+		}
+		root = child
+	}
+	identifiers := make([]string, 0, 2)
+	for _, child := range root.Children {
+		if child.Name.Local == "num" {
+			if value := strings.TrimSpace(child.Text); value != "" {
+				identifiers = append(identifiers, value)
+			}
+			continue
+		}
+		if child.Name.Local != "uniqueid" {
+			continue
+		}
+		kind := ""
+		for _, attr := range child.Attr {
+			if attr.Name.Local == "type" {
+				kind = Casefold(attr.Value)
+			}
+		}
+		if kind != "num" && kind != "cid" {
+			continue
+		}
+		if value := strings.TrimSpace(child.Text); value != "" {
+			identifiers = append(identifiers, value)
+		}
+	}
+	if len(identifiers) == 0 {
+		return nil, false
+	}
+	expectedFolded := Casefold(expected)
+	expectedIdentity := Identity(expected)
+	matched := false
+	for _, value := range identifiers {
+		if Casefold(value) == expectedFolded {
+			matched = true
+			break
+		}
+		if expectedIdentity != "" && Identity(value) == expectedIdentity {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return nil, false
+	}
+	var actors []string
+	for _, child := range root.Children {
+		if child.Name.Local != "actor" {
+			continue
+		}
+		name := ""
+		for _, sub := range child.Children {
+			if sub.Name.Local == "name" {
+				name = strings.TrimSpace(sub.Text)
+				break
+			}
+		}
+		if name == "" {
+			name = strings.TrimSpace(child.Text)
+		}
+		if name != "" {
+			actors = append(actors, name)
+		}
+	}
+	return actors, true
 }
 
 func parseDetailNFO(raw []byte) *nfoDetailNode {
@@ -1081,7 +1214,7 @@ func ManualVerification(task map[string]any) *pyjson.OrderedMap {
 	supported := true
 	reason := ""
 	switch kind {
-	case "scrape", "copy", "crawler_test":
+	case "scrape", "copy", "actor_backfill", "crawler_test":
 	case "preview":
 		supported = false
 		reason = "补预览只读取本地视频，不访问来源网站。"

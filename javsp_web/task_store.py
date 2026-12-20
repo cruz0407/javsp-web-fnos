@@ -511,6 +511,38 @@ def update_catalog_copy(film_id, values):
         return {'id': film_id, 'summary': summary, 'payload': payload}
 
 
+def update_catalog_metadata(film_id, metadata_override, progress_metadata=None):
+    """Patch editable metadata on a durable library record without a task row."""
+    updates = dict(metadata_override or {})
+    progress_updates = dict(progress_metadata if progress_metadata is not None else updates)
+    with connection() as db:
+        row = db.execute('SELECT summary,payload FROM library_films WHERE id=?', (film_id,)).fetchone()
+        if not row:
+            return None
+        summary = json.loads(row['summary'] or '{}')
+        payload = json.loads(row['payload'] or '{}')
+        override = summary.get('metadata_override')
+        override = dict(override) if isinstance(override, dict) else {}
+        override.update(updates)
+        summary['metadata_override'] = payload['metadata_override'] = override
+        for document in (summary, payload):
+            progress = document.get('progress')
+            if isinstance(progress, dict):
+                metadata = progress.get('metadata')
+                if not isinstance(metadata, dict):
+                    metadata = progress['metadata'] = {}
+                metadata.update(progress_updates)
+        if 'title' in override:
+            value = str(override.get('title') or '')
+            summary['title'] = payload['title'] = value
+            summary['name'] = payload['name'] = value
+        summary['updated_at'] = payload['updated_at'] = now_iso()
+        db.execute('UPDATE library_films SET summary=?, payload=? WHERE id=?',
+                   (_dump(summary), _dump(payload), film_id))
+        _touch_library(db)
+        return {'id': film_id, 'summary': summary, 'payload': payload}
+
+
 def catalog_added_at(film_id):
     with connection() as db:
         row = db.execute('SELECT summary FROM library_films WHERE id=?', (film_id,)).fetchone()
