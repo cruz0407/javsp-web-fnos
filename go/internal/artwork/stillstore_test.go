@@ -277,3 +277,167 @@ func TestSeedStillDecisionRejectsNonGalleryPathAndDisabledStore(t *testing.T) {
 		t.Fatalf("rows = %d, want 0", count)
 	}
 }
+
+func TestStillDecisionStoreCorruptFileFallsBack(t *testing.T) {
+	defer func() {
+		ConfigureStillDecisionStore("")
+		resetStillMemory()
+	}()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "still-decisions.sqlite3"), []byte("not a sqlite database"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "media", "extrafanart", "01.jpg")
+	writeTestJPEG(t, path, 70)
+	ConfigureStillDecisionStoreForTest(dir)
+	key, _ := stillKey(path)
+	resetStillMemory()
+	before := stillDecodeCount.Load()
+	placeholder, sig, err := computeStillShared(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := stillDecodeCount.Load() - before; got != 1 {
+		t.Fatalf("corrupt store should fall back to one decode, got %d", got)
+	}
+	if sig.digest == ([32]byte{}) {
+		t.Fatal("fallback decode produced empty signature")
+	}
+	// a second memory reset must still work (store stays disabled, in-memory
+	// path unchanged)
+	resetStillMemory()
+	before = stillDecodeCount.Load()
+	placeholder2, sig2, err := computeStillShared(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := stillDecodeCount.Load() - before; got != 1 {
+		t.Fatalf("disabled corrupt store should decode again, got %d", got)
+	}
+	if placeholder != placeholder2 || sig.digest != sig2.digest {
+		t.Fatal("fallback decisions differ")
+	}
+}
+
+func TestStillDecisionStoreReopenAfterDelete(t *testing.T) {
+	defer func() {
+		ConfigureStillDecisionStore("")
+		resetStillMemory()
+	}()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "media", "extrafanart", "01.jpg")
+	writeTestJPEG(t, path, 80)
+	ConfigureStillDecisionStoreForTest(dir)
+	key, _ := stillKey(path)
+	resetStillMemory()
+	if _, _, err := computeStillShared(key); err != nil {
+		t.Fatal(err)
+	}
+	if count := stillDecisionRowCount(dir); count != 1 {
+		t.Fatalf("rows = %d, want 1", count)
+	}
+	// simulate operator cleanup: close store, remove DB + WAL/SHM, reopen
+	ConfigureStillDecisionStore("")
+	for _, name := range []string{"still-decisions.sqlite3", "still-decisions.sqlite3-wal", "still-decisions.sqlite3-shm"} {
+		_ = os.Remove(filepath.Join(dir, name))
+	}
+	ConfigureStillDecisionStoreForTest(dir)
+	resetStillMemory()
+	before := stillDecodeCount.Load()
+	if _, _, err := computeStillShared(key); err != nil {
+		t.Fatal(err)
+	}
+	if got := stillDecodeCount.Load() - before; got != 1 {
+		t.Fatalf("after delete/reopen should decode once, got %d", got)
+	}
+	if count := stillDecisionRowCount(dir); count != 1 {
+		t.Fatalf("rows after reopen = %d, want 1", count)
+	}
+}
+
+func TestStillDecisionStoreConcurrentAccess(t *testing.T) {
+	defer func() {
+		ConfigureStillDecisionStore("")
+		resetStillMemory()
+	}()
+	dir := t.TempDir()
+	ConfigureStillDecisionStoreForTest(dir)
+	store := currentDecisionStore()
+	if store == nil || !store.ensure() {
+		t.Fatal("store not usable")
+	}
+	var wg sync.WaitGroup
+	paths := make([]string, 8)
+	for i := range paths {
+		paths[i] = filepath.Join(dir, "media", "extrafanart", fmt.Sprintf("%02d.jpg", i+1))
+		writeTestJPEG(t, paths[i], uint8(10+i*10))
+	}
+	keys := make([]stillStatKey, len(paths))
+	for i, path := range paths {
+		key, ok := stillKey(path)
+		if !ok {
+			t.Fatal("stillKey failed")
+		}
+		keys[i] = key
+	}
+	for worker := 0; worker < 8; worker++ {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			for round := 0; round < 20; round++ {
+				key := keys[(worker+round)%len(keys)]
+				if placeholder, sig, ok := store.lookup(key); ok {
+					if sig.digest == ([32]byte{}) && !sig.hasThumb {
+						t.Errorf("empty lookup value")
+					}
+					_ = placeholder
+				}
+				sig := stillSignature{digest: sha256.Sum256([]byte(key.path)),
+					aspect: 1.5, hasThumb: true, thumb: make([]uint8, stillDecisionThumbBytes)}
+				store.store(key, false, sig)
+			}
+		}(worker)
+	}
+	wg.Wait()
+	if count := stillDecisionRowCount(dir); count != len(keys) {
+		t.Fatalf("rows = %d, want %d", count, len(keys))
+	}
+}
+
+func TestStillDecisionStoreScaleBudget(t *testing.T) {
+	if testing.Short() {
+		t.Skip("scale budget test skipped in -short")
+	}
+	defer func() {
+		ConfigureStillDecisionStore("")
+		resetStillMemory()
+	}()
+	dir := t.TempDir()
+	ConfigureStillDecisionStoreForTest(dir)
+	store := currentDecisionStore()
+	if store == nil || !store.ensure() {
+		t.Fatal("store not usable")
+	}
+	thumb := make([]uint8, stillDecisionThumbBytes)
+	const rows = 10000
+	for i := 0; i < rows; i++ {
+		key := stillStatKey{path: filepath.Join(dir, "media", "extrafanart", fmt.Sprintf("%05d.jpg", i)),
+			size: int64(i + 1), mtimeNs: int64(i + 1), ctimeNs: int64(i + 1)}
+		digest := sha256.Sum256([]byte(key.path))
+		store.store(key, false, stillSignature{digest: digest, aspect: 1.5, hasThumb: true, thumb: thumb})
+	}
+	if count := stillDecisionRowCount(dir); count != rows {
+		t.Fatalf("rows = %d, want %d", count, rows)
+	}
+	store.close()
+	var total int64
+	for _, name := range []string{"still-decisions.sqlite3", "still-decisions.sqlite3-wal", "still-decisions.sqlite3-shm"} {
+		if info, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			total += info.Size()
+		}
+	}
+	t.Logf("10000 still decisions disk usage = %.2f MiB (limit 20000 rows pruned oldest)", float64(total)/1048576)
+	if total > 64*1024*1024 {
+		t.Fatalf("10000 rows use %d bytes, unexpectedly over 64 MiB", total)
+	}
+}
