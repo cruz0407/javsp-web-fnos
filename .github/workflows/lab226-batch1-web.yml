@@ -1,0 +1,71 @@
+name: Lab 226 batch-1 web/python verification (non-publishing)
+
+# Ephemeral verification-only workflow on a temporary lab branch.
+# Candidate code = CANDIDATE_SHA (built from git archive, no lab tooling inside).
+# Permissions are read-only: nothing is published, no release tag/image is moved.
+on:
+  push:
+    branches: [cruz0407/lab226-batch1-20261221]
+    paths:
+      - .github/workflows/lab226-batch1-web.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab226-batch1-web-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CANDIDATE_SHA: a003826a51176ffb25c48807e4ce333cfbea690d
+  MAIN_SHA: 3911c8dc483a27d1342624ab1fb07f7cd0da03fc
+  LAB226_NATURAL_IDLE_SECONDS: '600'
+  GOTOOLCHAIN: local
+  GOPROXY: 'https://proxy.golang.org,direct'
+  GOFLAGS: '-mod=mod'
+
+jobs:
+  web-python:
+    name: Frontend typecheck/test + Python actor/image-search regressions (full deps)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Python deps (full requirements.txt + pytest)
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet --break-system-packages -r requirements.txt pytest httpx
+
+      - name: Python actor backfill + image search regressions
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. python3 -m pytest -q \
+            tests/test_actor_backfill.py tests/test_actor_fetch.py \
+            tests/test_image_search.py tests/test_core_provenance.py \
+            tests/test_other_site_crawlers.py tests/test_task_store.py \
+            tests/test_library_catalog.py tests/test_library_copy.py \
+            tests/test_movie_copy.py tests/test_copy_crawlers.py 2>&1 | tee "$RUNNER_TEMP/pytest.log"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Frontend typecheck, unit tests and build
+        run: |
+          set -euo pipefail
+          npm --prefix frontend ci
+          npm --prefix frontend run typecheck
+          npm --prefix frontend test
+          npm --prefix frontend run build
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-python-logs
+          path: ${{ runner.temp }}/pytest.log
+          if-no-files-found: warn
+          retention-days: 7
