@@ -162,6 +162,14 @@ func ProgressFromLogs(lines []string) map[string]any {
 					if list, ok := v.([]any); ok && len(list) == 0 {
 						continue
 					}
+					if key == "actress" {
+						cleaned := CleanActorNames(v)
+						if len(cleaned) == 0 {
+							continue
+						}
+						next[key] = ActorNamesAny(cleaned)
+						continue
+					}
 					next[key] = v
 				}
 				metadata = next
@@ -352,7 +360,11 @@ func TaskProgress(task Task, lines []string) map[string]any {
 		}
 		for _, key := range []string{"dvdid", "title", "actress", "director", "producer", "publisher", "publish_date", "plot"} {
 			if value, ok := override[key]; ok {
-				metadata[key] = value
+				if key == "actress" {
+					metadata[key] = ActorNamesAny(CleanActorNames(value))
+				} else {
+					metadata[key] = value
+				}
 			}
 		}
 	}

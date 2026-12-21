@@ -195,8 +195,13 @@ func (s *Service) runActorBackfillTask(ctx context.Context, m *tasks.Manager, ta
 	if len(actors) > 0 {
 		return skipped("NFO 已有演员，跳过补录")
 	}
-	// Manual override (including a deliberate clear) and any actor already in
-	// the film's durable records are never overwritten.
+	// Manual override (including a deliberate clear) on any record of this film
+	// is never overwritten. For "already has actors" the check follows the same
+	// target record the film detail actually shows: the task's library_id
+	// record when it exists, otherwise the library display representative of
+	// the matched records. Other matched records (old task rows, auxiliary
+	// backfill/copy rows, stale duplicates) must not block the backfill, and a
+	// blank/whitespace-only actress list is not "actors".
 	records, recErr := s.store.CatalogRecordsForVideo(ctx, video, task.String("library_id"))
 	if recErr != nil {
 		return failed("读取影片记录失败，未补录演员", nil)
@@ -207,9 +212,11 @@ func (s *Service) runActorBackfillTask(ctx context.Context, m *tasks.Manager, ta
 				return skipped("人工演员覆盖已保护（含主动清空），未补录")
 			}
 		}
-		if progress := tasks.MapValue(record["progress"]); progress != nil {
+	}
+	if target := actorBackfillTargetRecord(records, task.String("library_id")); target != nil {
+		if progress := tasks.MapValue(target["progress"]); progress != nil {
 			if metadata := tasks.MapValue(progress["metadata"]); metadata != nil {
-				if len(tasks.ToStrings(metadata["actress"])) > 0 {
+				if len(tasks.CleanActorNames(metadata["actress"])) > 0 {
 					return skipped("影片资料已有演员，跳过补录")
 				}
 			}
@@ -232,12 +239,7 @@ func (s *Service) runActorBackfillTask(ctx context.Context, m *tasks.Manager, ta
 		return failed("补录演员失败，请查看服务日志", nil)
 	}
 	logs = appendCopyAttemptLogs(logs, fetched.Attempts)
-	names := make([]string, 0, len(fetched.Actress))
-	for _, name := range fetched.Actress {
-		if text := strings.TrimSpace(name); text != "" {
-			names = append(names, text)
-		}
-	}
+	names := tasks.CleanActorNames(tasks.ActorNamesAny(fetched.Actress))
 	if len(names) == 0 {
 		return failed("来源返回的详情没有演员，未补录演员", fetched.Attempts)
 	}
@@ -294,6 +296,64 @@ func (s *Service) runActorBackfillTask(ctx context.Context, m *tasks.Manager, ta
 	task["nfo_path"] = writeNfoPath
 	s.notifyFnos(task)
 	return nil
+}
+
+// actorDisplayAuxiliaryTypes mirrors httpsrv.auxiliaryTaskTypes: auxiliary
+// child tasks are never the film card's display record while a film record
+// exists.
+var actorDisplayAuxiliaryTypes = map[string]bool{
+	"copy": true, "preview": true, "artwork_repair": true, "actor_backfill": true,
+}
+
+// actorBackfillTargetRecord picks the record whose metadata the film detail
+// actually shows: the gap plan's library_id record when present, otherwise the
+// record that library grouping (localCollection) selects as the film card
+// representative (non-auxiliary, non-indexed, succeeded, newest created_at,
+// then id). Older matched task rows and auxiliary task rows are not the target
+// and must not decide the "already has actors" skip.
+func actorBackfillTargetRecord(records []tasks.Task, libraryID string) tasks.Task {
+	libraryID = strings.TrimSpace(libraryID)
+	if libraryID != "" {
+		for _, record := range records {
+			if record != nil && record.ID() == libraryID {
+				return record
+			}
+		}
+	}
+	var best tasks.Task
+	for _, record := range records {
+		if record == nil {
+			continue
+		}
+		if best == nil || actorDisplayRecordOutranks(record, best) {
+			best = record
+		}
+	}
+	return best
+}
+
+func actorDisplayRecordOutranks(candidate, current tasks.Task) bool {
+	candidateAux := !actorDisplayAuxiliaryTypes[candidate.String("task_type")]
+	currentAux := !actorDisplayAuxiliaryTypes[current.String("task_type")]
+	if candidateAux != currentAux {
+		return candidateAux
+	}
+	candidateIndexed := !strings.HasPrefix(candidate.ID(), "indexed-")
+	currentIndexed := !strings.HasPrefix(current.ID(), "indexed-")
+	if candidateIndexed != currentIndexed {
+		return candidateIndexed
+	}
+	candidateSucceeded := candidate.Status() == tasks.TaskSucceeded
+	currentSucceeded := current.Status() == tasks.TaskSucceeded
+	if candidateSucceeded != currentSucceeded {
+		return candidateSucceeded
+	}
+	candidateCreated := candidate.String("created_at")
+	currentCreated := current.String("created_at")
+	if candidateCreated != currentCreated {
+		return candidateCreated > currentCreated
+	}
+	return candidate.ID() > current.ID()
 }
 
 // fetchTaskActors runs the one-shot Python actor sidecar and decodes its result.

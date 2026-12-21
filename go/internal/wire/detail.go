@@ -548,14 +548,15 @@ func (q *taskQuery) taskDetailTail(ctx context.Context, item *httpsrv.OrderedMap
 			_, hasOverrideActress = override.Get("actress")
 		}
 		currentActress, hasActress := metadata.Get("actress")
-		if !hasOverrideActress && (!hasActress || !pyTruthy(currentActress)) {
+		cleanActors := tasks.CleanActorNames(currentActress)
+		if hasActress {
+			metadata.Set("actress", tasks.ActorNamesAny(cleanActors))
+			plain["progress"] = tasks.OrderedToPlain(progress)
+		}
+		if !hasOverrideActress && len(cleanActors) == 0 {
 			plain["progress"] = tasks.OrderedToPlain(progress)
 			if actors := tasks.NFOActors(tasks.Task(plain)); len(actors) > 0 {
-				values := make([]any, len(actors))
-				for i, name := range actors {
-					values[i] = name
-				}
-				metadata.Set("actress", values)
+				metadata.Set("actress", tasks.ActorNamesAny(actors))
 				plain["progress"] = tasks.OrderedToPlain(progress)
 			}
 		}

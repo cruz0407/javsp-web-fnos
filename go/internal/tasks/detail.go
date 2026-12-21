@@ -477,6 +477,14 @@ func OrderedProgressFromLogs(lines []string) *pyjson.OrderedMap {
 					if list, ok := value.([]any); ok && len(list) == 0 {
 						continue
 					}
+					if key == "actress" {
+						cleaned := CleanActorNames(value)
+						if len(cleaned) == 0 {
+							continue
+						}
+						metadata.Set(key, ActorNamesAny(cleaned))
+						continue
+					}
 					metadata.Set(key, value)
 				}
 			case "image_sources":
@@ -717,7 +725,11 @@ func OrderedTaskProgress(task Task, lines []string) *pyjson.OrderedMap {
 		}
 		for _, key := range []string{"dvdid", "title", "actress", "director", "producer", "publisher", "publish_date", "plot"} {
 			if value, ok := override[key]; ok {
-				metadata.Set(key, orderedValueTree(value))
+				if key == "actress" {
+					metadata.Set(key, ActorNamesAny(CleanActorNames(value)))
+				} else {
+					metadata.Set(key, orderedValueTree(value))
+				}
 			}
 		}
 	}

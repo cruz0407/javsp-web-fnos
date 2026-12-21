@@ -1444,35 +1444,43 @@ func (s *TaskStore) CatalogArtworkRecord(ctx context.Context, filmID string) (ma
 	return out, err
 }
 
-// CatalogRecordsForVideo returns the durable library payloads that reference a
-// video path (by film key) plus the record with id filmID. The #215 actor
-// backfill uses it to re-verify a film's primary record (its metadata_override
-// guards manual edits, including a deliberate clear) without scanning the
-// mount or the whole library.
+// CatalogRecordsForVideo returns the durable library records that reference a
+// video path (by film key) plus the record with id filmID. Each returned Task
+// is the display-effective record: library_films.summary overlaid on payload
+// (the same merge catalog_detail uses), so the #215 actor backfill re-verifies
+// the exact record/values the film detail shows (metadata_override guards
+// manual edits, including a deliberate clear) without scanning the mount or
+// the whole library.
 func (s *TaskStore) CatalogRecordsForVideo(ctx context.Context, videoPath, filmID string) ([]Task, error) {
 	key := NormalizePath(videoPath)
 	var out []Task
 	err := s.withRead(ctx, func(conn *sql.Conn) error {
-		rows, err := conn.QueryContext(ctx, `SELECT payload FROM library_films
+		rows, err := conn.QueryContext(ctx, `SELECT coalesce(summary,'{}'), coalesce(payload,'{}') FROM library_films
 			WHERE id = ?
 			   OR (? <> '' AND (
-			       lower(replace(coalesce(json_extract(payload,'$.input_directory'),''),'\','/')) = ?
-			       OR EXISTS (SELECT 1 FROM json_each(coalesce(json_extract(payload,'$.input_files'),'[]')) WHERE lower(replace(value,'\','/')) = ?)
-			       OR EXISTS (SELECT 1 FROM json_each(coalesce(json_extract(payload,'$.file_organizer.organized_files'),'[]')) WHERE lower(replace(value,'\','/')) = ?)
-			       OR EXISTS (SELECT 1 FROM json_each(coalesce(json_extract(payload,'$.file_organizer.original_files'),'[]')) WHERE lower(replace(value,'\','/')) = ?)))
-			LIMIT 20`, filmID, key, key, key, key, key)
+			       lower(rtrim(replace(coalesce(json_extract(payload,'$.input_directory'),''),'\','/'),'/')) = ?
+			       OR EXISTS (SELECT 1 FROM json_each(coalesce(json_extract(payload,'$.input_files'),'[]')) WHERE lower(rtrim(replace(coalesce(value,''),'\','/'),'/')) = ?)
+			       OR EXISTS (SELECT 1 FROM json_each(coalesce(json_extract(payload,'$.file_organizer.organized_files'),'[]')) WHERE lower(rtrim(replace(coalesce(value,''),'\','/'),'/')) = ?)
+			       OR EXISTS (SELECT 1 FROM json_each(coalesce(json_extract(payload,'$.file_organizer.original_files'),'[]')) WHERE lower(rtrim(replace(coalesce(value,''),'\','/'),'/')) = ?)))
+			ORDER BY id
+			LIMIT 100`, filmID, key, key, key, key, key)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var payloadText sql.NullString
-			if err := rows.Scan(&payloadText); err != nil {
+			var summaryText, payloadText sql.NullString
+			if err := rows.Scan(&summaryText, &payloadText); err != nil {
 				return err
 			}
 			payload, err := jsonUnmarshalNumber([]byte(payloadText.String))
 			if err != nil || payload == nil {
 				continue
+			}
+			if summary, summaryErr := jsonUnmarshalNumber([]byte(summaryText.String)); summaryErr == nil && summary != nil {
+				for field, value := range summary {
+					payload[field] = value
+				}
 			}
 			out = append(out, Task(payload))
 		}
@@ -1485,17 +1493,11 @@ func (s *TaskStore) CatalogRecordsForVideo(ctx context.Context, videoPath, filmI
 // and task rows for ids. metadata_override and every other field stay
 // untouched: the backfill is source-provided, never a manual edit.
 func (s *TaskStore) PatchFilmActors(ctx context.Context, ids []string, actors []string) ([]string, error) {
-	cleaned := make([]any, 0, len(actors))
-	for _, name := range actors {
-		name = strings.TrimSpace(name)
-		if name != "" {
-			cleaned = append(cleaned, name)
-		}
-	}
-	if len(cleaned) == 0 {
+	names := CleanActorNames(ActorNamesAny(actors))
+	if len(names) == 0 {
 		return nil, nil
 	}
-	encoded, err := DumpJSON(cleaned)
+	encoded, err := DumpJSON(ActorNamesAny(names))
 	if err != nil {
 		return nil, err
 	}
