@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { FolderInput, Search } from 'lucide-react';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { pickLibraryAnchor, readLibraryPosition, writeLibraryPosition } from '../library-position';
+import { Link, useNavigate } from 'react-router-dom';
+import { pickLibraryAnchor, readLibraryPosition, resolveLibraryScroll, writeLibraryPosition } from '../library-position';
 import type { LibraryPosition } from '../library-position';
 import { collectionFilters, groupLabels, groups, libraryRequest, parseLibrary, sorts } from '../library-url';
 import { CollectionHeader } from '../features/library/CollectionHeader';
@@ -32,9 +32,16 @@ function libraryParams(params: URLSearchParams, values: Record<string, string | 
   return next;
 }
 
-export default function Library() {
-  const [params, setParams] = useSearchParams();
-  const location = useLocation();
+export type LibraryLocation = { pathname: string; search: string; key: string };
+
+/**
+ * `location` is pinned by the library/film stack: while a film detail covers the
+ * list the router URL is the film, but this component keeps reading the list
+ * entry it last rendered and stays mounted with its loaded pages and DOM.
+ */
+export default function Library({ location, active }: { location: LibraryLocation; active: boolean }) {
+  const navigate = useNavigate();
+  const params = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const filters = parseLibrary(params);
   const category = filters.by;
   const selected = category && filters.group !== null;
@@ -53,18 +60,36 @@ export default function Library() {
   const loaded = useRef(0);
   const saved = useRef<LibraryPosition | undefined>(position);
   const restorePending = useRef(Boolean(position));
-  const saveCurrent = useCallback(() => {
-    if (window.location.hash !== entryHash) return;
+  const hidden = useRef(!active);
+  const liveY = useRef(0);
+  const hideY = useRef<number | undefined>(undefined);
+  // Reading the window scroll during render happens before React hides the list
+  // in this commit, so a shorter detail page cannot clamp it away first.
+  if (!active && !hidden.current) hideY.current = window.scrollY;
+  // Measure as if the page were at `y`: cards are located from their absolute
+  // document offset, so a clamped scroll offset cannot corrupt the anchor.
+  const snapshot = useCallback((y: number): LibraryPosition => {
+    void document.scrollingElement?.scrollHeight;
+    const scroll = window.scrollY;
     const cards = document.querySelectorAll<HTMLElement>('[aria-label="影片结果"] .poster-card[data-film-id]');
     const anchor = pickLibraryAnchor(Array.from(cards, card => {
       const rect = card.getBoundingClientRect();
-      return { id: card.dataset.filmId ?? '', top: rect.top, bottom: rect.bottom };
+      const top = rect.top + scroll - y;
+      return { id: card.dataset.filmId ?? '', top, bottom: top + rect.height };
     }), window.innerHeight);
-    const next: LibraryPosition = { hash: location.search, y: Math.round(window.scrollY), count: loaded.current };
+    const next: LibraryPosition = { hash: location.search, y: Math.round(y), count: loaded.current };
     if (anchor) next.anchor = anchor;
+    return next;
+  }, [location.search]);
+  const measure = useCallback(() => snapshot(window.scrollY), [snapshot]);
+  const persist = useCallback((next: LibraryPosition) => {
     saved.current = next;
     writeLibraryPosition(location.key, next);
-  }, [entryHash, location.key, location.search]);
+  }, [location.key]);
+  const saveCurrent = useCallback(() => {
+    if (window.location.hash !== entryHash) return;
+    persist(measure());
+  }, [entryHash, persist, measure]);
   const finishRestore = useCallback(() => {
     restorePending.current = false;
     saveCurrent();
@@ -93,17 +118,53 @@ export default function Library() {
 
   useLayoutEffect(() => {
     if (!position) window.scrollTo(0, 0);
-  }, [resultKey, category, position]);
+  }, [location.key, resultKey, category, position]);
+
+  // The detail route covers this list instead of replacing it. Freeze the
+  // browsing position before leaving (child layout effects run before the
+  // shell scrolls the detail to the top), pause the list, and put the same
+  // DOM back under the saved card on return without rebuilding any page.
+  useLayoutEffect(() => {
+    if (!active) {
+      hidden.current = true;
+      persist(snapshot(hideY.current ?? liveY.current));
+      hideY.current = undefined;
+      return;
+    }
+    if (!hidden.current) return;
+    hidden.current = false;
+    const target = saved.current;
+    if (!target) return;
+    let anchor: { id: string; top: number } | undefined;
+    if (target.anchor) {
+      const cards = document.querySelectorAll<HTMLElement>('[aria-label="影片结果"] .poster-card[data-film-id]');
+      for (const card of cards) {
+        if (card.dataset.filmId !== target.anchor.id) continue;
+        anchor = { id: target.anchor.id, top: card.getBoundingClientRect().top };
+        break;
+      }
+    }
+    const scrolling = document.scrollingElement ?? document.documentElement;
+    const max = Math.max(0, scrolling.scrollHeight - window.innerHeight);
+    const y = resolveLibraryScroll(target, window.scrollY, anchor, max);
+    if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+    liveY.current = y;
+  }, [active, persist, snapshot]);
 
   useEffect(() => {
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     let frame = 0;
+    liveY.current = window.scrollY;
     const save = () => {
       frame = 0;
       // Router transitions update the hash before the old route unmounts; do not record their scroll reset.
-      if (!restorePending.current) saveCurrent();
+      if (!hidden.current && !restorePending.current) saveCurrent();
     };
-    const schedule = () => { if (!frame) frame = requestAnimationFrame(save); };
+    const schedule = () => {
+      if (hidden.current) return;
+      liveY.current = window.scrollY;
+      if (!frame) frame = requestAnimationFrame(save);
+    };
     window.addEventListener('scroll', schedule, { passive: true });
     return () => {
       window.removeEventListener('scroll', schedule);
@@ -117,7 +178,8 @@ export default function Library() {
   }, [saveCurrent]);
 
   function update(values: Record<string, string | null>, replace = false) {
-    setParams(libraryParams(params, values), { replace });
+    const search = libraryParams(params, values).toString();
+    navigate({ pathname: '/library', search: search ? `?${search}` : '' }, { replace });
   }
 
   function clear() { update({ q: null, by: null, group: null, label: null, collection: null }); }
@@ -148,6 +210,7 @@ export default function Library() {
         </select></label>
       </div>
       <LibraryResults key={`${location.key}:${resultKey}`} filters={filters} clear={clear} restore={position}
+        locationKey={location.key} search={location.search} active={active}
         onLoaded={reportLoaded} onRestored={finishRestore} />
     </>;
   }

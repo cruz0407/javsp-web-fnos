@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { Link, useLocation } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { request } from '../api';
 import { resolveLibraryScroll } from '../library-position';
 import type { LibraryPosition } from '../library-position';
@@ -12,11 +12,12 @@ import { masonryRowMargin } from '../masonry-layout';
 import type { TaskList } from '../types';
 import { Button, Failure, PosterCard, State } from '../ui';
 
-export function LibraryResults({ filters, clear, restore, onLoaded, onRestored }: {
-  filters: LibraryState; clear: () => void; restore?: LibraryPosition; onLoaded: (count: number) => void; onRestored?: () => void;
+export function LibraryResults({ filters, clear, restore, locationKey, search, active = true, onLoaded, onRestored }: {
+  filters: LibraryState; clear: () => void; restore?: LibraryPosition;
+  locationKey: string; search: string; active?: boolean;
+  onLoaded: (count: number) => void; onRestored?: () => void;
 }) {
   const instance = useId();
-  const location = useLocation();
   const tail = useRef<HTMLDivElement>(null);
   const restored = useRef(false);
   const restoreCleanup = useRef<(() => void) | undefined>(undefined);
@@ -26,6 +27,7 @@ export function LibraryResults({ filters, clear, restore, onLoaded, onRestored }
     queryFn: ({ signal, pageParam }) => request<TaskList>(libraryRequest(filters, pageParam), { signal }),
     getNextPageParam: (last, _pages, offset) => nextLibraryOffset(last, offset),
     gcTime: 0,
+    refetchOnReconnect: active,
   });
   const { data, error, fetchNextPage, hasNextPage, isError, isFetching, isFetchingNextPage, isFetchNextPageError, refetch } = result;
   const films = useMemo(() => data && uniqueLibraryFilms(data.pages), [data]);
@@ -36,6 +38,10 @@ export function LibraryResults({ filters, clear, restore, onLoaded, onRestored }
   useEffect(() => () => restoreCleanup.current?.(), []);
 
   useEffect(() => {
+    if (!active) {
+      restoreCleanup.current?.();
+      return;
+    }
     if (!restore || !films || restored.current) return;
     if (films.length < restore.count && hasNextPage && !isError) {
       // Rebuild the saved range one page at a time; the list query itself remains per-visit.
@@ -112,11 +118,11 @@ export function LibraryResults({ filters, clear, restore, onLoaded, onRestored }
       });
     });
     return () => { cancelAnimationFrame(outer); cancelAnimationFrame(inner); };
-  }, [fetchNextPage, films, hasNextPage, isError, isFetching, isFetchingNextPage, onRestored, restore]);
+  }, [active, fetchNextPage, films, hasNextPage, isError, isFetching, isFetchingNextPage, onRestored, restore]);
 
   useEffect(() => {
     const node = tail.current;
-    if (!node || !hasNextPage || isFetching || isError || !window.IntersectionObserver) return;
+    if (!active || !node || !hasNextPage || isFetching || isError || !window.IntersectionObserver) return;
     const grid = node.previousElementSibling;
     let observer: IntersectionObserver | undefined;
     let margin = -1;
@@ -135,7 +141,7 @@ export function LibraryResults({ filters, clear, restore, onLoaded, onRestored }
     const resize = grid && window.ResizeObserver ? new ResizeObserver(observe) : undefined;
     if (grid) resize?.observe(grid);
     return () => { observer?.disconnect(); resize?.disconnect(); };
-  }, [data, fetchNextPage, hasNextPage, isError, isFetching]);
+  }, [active, data, fetchNextPage, hasNextPage, isError, isFetching]);
 
   let body: ReactNode;
   if (!films) {
@@ -155,8 +161,8 @@ export function LibraryResults({ filters, clear, restore, onLoaded, onRestored }
     if (filtered) emptyTitle = '没有匹配的影片';
     else if (latest?.warnings?.length) emptyTitle = '暂无可显示的影片';
     const listBody = films.length
-      ? <><Masonry>{films.map(task => <PosterCard key={task.id} task={task}
-          fromLibrary={{ key: location.key, search: location.search }} />)}</Masonry>
+      ? <><Masonry active={active}>{films.map(task => <PosterCard key={task.id} task={task}
+          fromLibrary={{ key: locationKey, search }} />)}</Masonry>
         <div className="library-tail" ref={tail}>{tailContent}</div></>
       : <State title={emptyTitle} detail={filtered ? '调整搜索词或分组后再试。' : '整理影片后，有资料的记录会出现在这里。'}>
         {filtered ? <Button onClick={clear}>清除筛选</Button> : <Link className="button primary" to="/organize">前往整理</Link>}

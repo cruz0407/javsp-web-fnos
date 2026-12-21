@@ -1,4 +1,4 @@
-import { Component, StrictMode, Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Component, StrictMode, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useMatch } from 'react-router-dom';
@@ -10,6 +10,7 @@ import { imageSearchNavigationVisible, imageSearchSettingsPath, navigationLinks,
 import { Button, Failure, State } from './ui';
 import type { User } from './types';
 import { PrivacyToggle } from './privacy';
+import type { LibraryLocation } from './pages/Library';
 import { ManualVerificationCenter } from './features/manual-verification';
 import { clearChunkRetry, isChunkLoadError, markChunkRetry } from './chunk-recovery';
 import './style.css';
@@ -48,6 +49,9 @@ function prefetchRoute(path: string) {
   const name = path.replace(/^#?\/?/, '').split(/[?/]/)[0] || 'library';
   const load = (routeModules as Record<string, (() => Promise<unknown>) | undefined>)[name];
   if (load) void load().then(() => clearChunkRetry(sessionStorage, name as RouteName), () => {});
+  // The film detail covers the library list, so its chunk must already be
+  // available when a poster opens; otherwise the first open suspends.
+  if (name === 'library') void routeModules.film().then(() => clearChunkRetry(sessionStorage, 'film'), () => {});
 }
 
 const Library = lazy(() => loadRoute('library', routeModules.library));
@@ -64,6 +68,42 @@ const Assistant = lazy(() => loadRoute('ai-scrape', routeModules['ai-scrape']));
 const Settings = lazy(() => loadRoute('settings', routeModules.settings));
 const FnosBridge = lazy(() => loadRoute('fnos-bridge', routeModules['fnos-bridge']));
 const sessionKey = ['session'];
+
+/**
+ * Keeps the library list mounted while a film detail covers it. The list owns
+ * a pinned router location (its own filters, history key and scroll) so the
+ * detail URL can change without the list unmounting or refetching; leaving the
+ * library/film pair unmounts it and the next entry behaves like a fresh page.
+ */
+function LibraryStack() {
+  const location = useLocation();
+  const filmDetail = Boolean(useMatch('/film/:id'));
+  const libraryPath = location.pathname === '/library';
+  const pinned = useRef<{ entry: string; generation: number; location: LibraryLocation } | null>(null);
+  const generation = useRef(0);
+  if (libraryPath) {
+    const entry = `${location.key}\u0000${location.search}`;
+    if (!pinned.current || pinned.current.entry !== entry) {
+      // A different history entry or filter set starts a fresh list, matching
+      // the previous route mount; the same entry after a film keeps its DOM.
+      if (pinned.current) generation.current += 1;
+      pinned.current = {
+        entry, generation: generation.current,
+        location: { pathname: location.pathname, search: location.search, key: location.key },
+      };
+    }
+  }
+  const list = pinned.current;
+  return <>
+    {list && <div className="library-view" data-paused={filmDetail ? 'true' : undefined}
+      inert={filmDetail} aria-hidden={filmDetail || undefined}>
+      <Suspense fallback={<State title="正在加载页面" mode="loading" />}>
+        <Library key={list.generation} location={list.location} active={!filmDetail} />
+      </Suspense>
+    </div>}
+    <Suspense fallback={<State title="正在加载页面" mode="loading" />}><Outlet /></Suspense>
+  </>;
+}
 const links = [
   { to: '/library', name: '影片库', Icon: Clapperboard, primary: true },
   { to: '/discover', name: '发现', Icon: Compass, primary: true },
@@ -145,12 +185,16 @@ function Layout({ user, signOut }: { user: User; signOut: () => void }) {
 
   useEffect(() => {
     document.title = `${isFilm ? '影片详情' : isTask ? '整理任务' : page ?? '影片库'} · JavSP WEB`;
-    if (lastPath.current !== location.pathname) {
-      lastPath.current = location.pathname;
-      window.scrollTo(0, 0);
-      content.current?.focus({ preventScroll: true });
-    }
-  }, [isFilm, isTask, location.pathname, page]);
+  }, [isFilm, isTask, page]);
+
+  useLayoutEffect(() => {
+    if (lastPath.current === location.pathname) return;
+    lastPath.current = location.pathname;
+    // The library and film stack owns the scroll restoration between the list
+    // and its detail; other pages (and a detail opened directly) start at top.
+    if (location.pathname !== '/library') window.scrollTo(0, 0);
+    content.current?.focus({ preventScroll: true });
+  }, [location.pathname]);
 
   useEffect(() => {
     if (!menu || !drawer.current) return;
@@ -210,8 +254,10 @@ function App() {
   return <Routes>
     <Route element={<Layout user={session.data} signOut={() => { setExpired(false); signOut(); }} />}>
       <Route index element={<Navigate to="/library" replace />} />
-      <Route path="library" element={<Library />} />
-      <Route path="film/:id" element={<Film />} />
+      <Route element={<LibraryStack />}>
+        <Route path="library" element={null} />
+        <Route path="film/:id" element={<Film />} />
+      </Route>
       <Route element={<ScrapeChrome canManage={session.data.role === 'admin'} />}>
         <Route path="organize/:id?" element={<Workbench canManage={session.data.role === 'admin'} />} />
         <Route path="scrape" element={<Workbench canManage={session.data.role === 'admin'} />} />

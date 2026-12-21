@@ -98,6 +98,11 @@ textarea { resize: vertical; }
 .privacy-toggle.compact { flex: none; min-width: 42px; min-height: 42px; justify-content: center; }
 #main-content { margin-left: var(--sidebar); min-width: 0; padding: 26px var(--gutter) 40px; }
 #main-content:focus { outline: none; }
+/* The loaded library list stays mounted under a film detail. It is clipped and
+   invisible but keeps its packed masonry geometry, so returning shows the same
+   cards in one frame instead of re-laying out or rebuilding placeholders. */
+.library-view[data-paused="true"] { visibility: hidden; max-height: 0; overflow: hidden; }
+.library-view[data-paused="true"] * { animation-play-state: paused !important; transition: none !important; }
 .mobile-header, .bottom-nav, .nav-drawer { display: none; }
 .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 13px; margin-bottom: 19px; }
 .page-heading p { margin-top: 6px; }

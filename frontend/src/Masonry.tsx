@@ -3,12 +3,15 @@ import type { ReactNode } from 'react';
 import { resolveMasonryLayout } from './masonry-layout';
 import type { MasonryState } from './masonry-layout';
 
-export function Masonry({ children }: { children: ReactNode }) {
+export function Masonry({ children, active = true }: { children: ReactNode; active?: boolean }) {
   const root = useRef<HTMLDivElement>(null);
 
+  // Pause the observers while the library is hidden behind a film detail; the
+  // inline packed layout stays on the cards so the same DOM can be shown again
+  // in one frame without rebuilding cards or images.
   useLayoutEffect(() => {
     const grid = root.current!;
-    if (!window.ResizeObserver) return;
+    if (!active || !window.ResizeObserver) return;
     grid.dataset.packed = '';
     let width = -1;
     let state: MasonryState | undefined;
@@ -64,12 +67,16 @@ export function Masonry({ children }: { children: ReactNode }) {
     return () => {
       childrenChanged.disconnect();
       resize.disconnect();
-      delete grid.dataset.packed;
-      grid.style.height = '';
-      grid.style.removeProperty('--masonry-columns');
-      grid.style.removeProperty('--masonry-gap');
-      for (const card of grid.children as HTMLCollectionOf<HTMLElement>) card.style.translate = '';
     };
+  }, [active]);
+
+  useLayoutEffect(() => () => {
+    const grid = root.current!;
+    delete grid.dataset.packed;
+    grid.style.height = '';
+    grid.style.removeProperty('--masonry-columns');
+    grid.style.removeProperty('--masonry-gap');
+    for (const card of grid.children as HTMLCollectionOf<HTMLElement>) card.style.translate = '';
   }, []);
 
   return <div className="masonry" ref={root}>{children}</div>;
