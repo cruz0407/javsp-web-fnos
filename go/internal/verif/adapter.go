@@ -146,12 +146,33 @@ func (b *BrowserAdapter) Start(token, targetURL string, timeout float64, cookies
 		return "", errors.New("人工验证浏览器无法启动")
 	}
 	payload := b.sessionCookies(token, targetURL, cookies)
-	jobID, err := b.Backend.Start(b.ctx(), token, targetURL, effective, payload, "")
+	var jobID string
+	if scoped, ok := b.Backend.(sidecar.ScopedBrowserBackend); ok {
+		if scope, scopeErr := b.registeredScope(token); scopeErr == nil {
+			jobID, err = scoped.StartScoped(b.ctx(), scope, token, targetURL, effective, payload, "")
+		} else {
+			jobID, err = b.Backend.Start(b.ctx(), token, targetURL, effective, payload, "")
+		}
+	} else {
+		jobID, err = b.Backend.Start(b.ctx(), token, targetURL, effective, payload, "")
+	}
 	if err != nil {
 		return "", err
 	}
 	b.Scopes.Succeeded(token)
 	return jobID, nil
+}
+
+// registeredScope returns the scope name the token was issued for. The
+// verification registry matches live browser sessions on this name
+// (scopeSession), so the browser owner must receive it with the job; the
+// Python bridge otherwise labels the session with a token-derived fallback
+// that never matches and hides the running session from the record.
+func (b *BrowserAdapter) registeredScope(token string) (string, error) {
+	if b.Scopes == nil {
+		return "", errors.New("人工验证浏览器无法启动")
+	}
+	return b.Scopes.ValidateToken(token)
 }
 
 // sessionCookies returns the payload every job of this token shares.

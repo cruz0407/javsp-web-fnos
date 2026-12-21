@@ -2,6 +2,8 @@ package verif
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -66,6 +68,44 @@ func (b *fakeBrowser) Start(ctx context.Context, token, targetURL string, timeou
 		"expires_at": float64(time.Now().Unix()) + 300,
 	}
 	return "job-1", nil
+}
+
+// bridgeScopeLabel mirrors scripts/go_browser_bridge.py::_bridge_scope_label:
+// the Python bridge labels a session with a token-derived scope when Go does
+// not pass the scope name in the fetch payload.
+func bridgeScopeLabel(token string) string {
+	digest := sha256.Sum256([]byte(token))
+	return "go-" + hex.EncodeToString(digest[:])[:16]
+}
+
+// StartScoped lets a fake backend mimic a bridge that honours the scope name
+// Go sent in the fetch payload; an empty scope keeps the legacy token-derived
+// label.
+func (b *fakeBrowser) StartScoped(ctx context.Context, scope, token, targetURL string, timeout float64, cookies map[string]any, proxy string) (string, error) {
+	jobID, err := b.Start(ctx, token, targetURL, timeout, cookies, proxy)
+	if err != nil {
+		return "", err
+	}
+	if scope != "" {
+		b.mu.Lock()
+		if session := b.sessions["session-1"]; session != nil {
+			session["scope"] = scope
+		}
+		b.mu.Unlock()
+	}
+	return jobID, nil
+}
+
+// setSessionPhase updates every live fake session's public phase flags.
+func (b *fakeBrowser) setSessionPhase(phase string, viewable, needs bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, session := range b.sessions {
+		session["status"] = phase
+		session["phase"] = phase
+		session["viewable"] = viewable
+		session["needs_interaction"] = needs
+	}
 }
 
 func (b *fakeBrowser) Result(ctx context.Context, token, jobID string) (sidecar.JobState, error) {
@@ -751,6 +791,50 @@ func TestVerificationAutoVerifyOnRefreshChallenge(t *testing.T) {
 	status := waitVerificationState(t, app, firstID.(string), "done")
 	if status["state"] != "done" {
 		t.Fatalf("superseded state = %v", status)
+	}
+}
+
+// Production runs the Python browser bridge by default (docker-entrypoint-go.sh
+// does not set JAVSP_BROWSER_ENGINE=go). The bridge labels a session with the
+// scope name Go sent in the fetch payload and falls back to a token-derived
+// "go-<hash>" label when Go sends none. With the fallback the registry's
+// scopeSession never matches, so the record stays state=starting / phase=""
+// (frontend renders "正在启动远程浏览器，请稍候…") and never exposes session_id,
+// viewable or needs_interaction: the operator cannot open the verification
+// center for a session that actually waits for interaction. This test pins the
+// contract end to end through the real ScopeManager and BrowserAdapter.
+func TestVerificationAutoVerifyExposesLiveBridgeSession(t *testing.T) {
+	app := newVerifApp(t, true)
+	app.backend.pending = true
+	app.backend.scopeOf = func(token string) string { return bridgeScopeLabel(token) }
+	chart := map[string]any{
+		"source": "javdb", "period": "weekly", "error_code": "challenge",
+		"error": "javdb.com 返回 HTTP 403（Cloudflare 人机验证，未自动绕过）",
+	}
+	auto := app.service.MaybeAutoVerify(chart)
+	verification, _ := auto["verification"].(map[string]any)
+	id, _ := verification["id"].(string)
+	if id == "" {
+		t.Fatalf("auto verification did not start: %v", auto)
+	}
+	app.backend.setSessionPhase("waiting", true, true)
+	deadline := time.Now().Add(3 * time.Second)
+	var body map[string]any
+	for {
+		body = decodeObject(t, app.request("GET", "/api/discovery/rankings/verification/"+id, ""))
+		if body["session_id"] == "session-1" && body["phase"] == "waiting" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("live bridge session never surfaced on the record: %v", body)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if body["needs_interaction"] != true || body["viewable"] != true {
+		t.Fatalf("interactive session flags = %v", body)
+	}
+	if body["state"] == "starting" {
+		t.Fatalf("record still claims starting with a live session: %v", body)
 	}
 }
 

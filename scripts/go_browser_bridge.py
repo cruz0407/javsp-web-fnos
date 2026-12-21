@@ -86,24 +86,43 @@ def _bridge_scope_label(token: str) -> str:
     return BRIDGE_SCOPE_PREFIX + hashlib.sha256(token.encode('utf-8')).hexdigest()[:16]
 
 
-def ensure_scope(token: str) -> None:
+# Tokens whose Python scope record this bridge created. The reaper iterates
+# this set instead of scanning label prefixes, so a Go-provided scope name
+# (for example "discovery:<random>") stays reapable after a Go restart.
+_BRIDGE_TOKENS: set[str] = set()
+
+
+def _normalized_scope(scope) -> str:
+    """A caller-supplied scope name, or '' when absent or not a plain label."""
+    text = str(scope or '').strip()
+    if not text or len(text) > 200 or any(ord(ch) < 0x20 for ch in text):
+        return ''
+    return text
+
+
+def ensure_scope(token: str, scope: str = '') -> None:
     """Register the Go-validated capability as a Python scope record once.
 
     Go already enforces the real manual timeout (30..300) and the attempt
     budget; this record only lets ``BrowserManager.start/result`` accept the
     token. The 300 s ceiling matches Go's own clamp so Python never tightens a
-    budget Go already granted.
+    budget Go already granted. When Go sends the scope name that owns the job
+    (discovery verification sends ``discovery:<random>``), the record carries
+    it so the session's public ``scope`` field matches the registry record;
+    the legacy token-derived ``go-<hash>`` label stays the fallback.
     """
     token = (token or '').strip()
     if not token:
         raise ValueError('人工验证任务令牌已失效')
+    label = _normalized_scope(scope) or _bridge_scope_label(token)
     now = time.monotonic()
     with browser_manager.lock:
+        _BRIDGE_TOKENS.add(token)
         record = browser_manager.scopes.get(token)
         if record is not None and record.get('expires', 0) > now:
             return
         browser_manager.scopes[token] = {
-            'scope': _bridge_scope_label(token),
+            'scope': label,
             'deadline': None,
             'expires': now + SCOPE_TTL_SECONDS,
             'manual_timeout': SCOPE_MANUAL_TIMEOUT,
@@ -165,11 +184,21 @@ def _token_live_in_go(token: str):
 
 def _bridge_scope_records():
     with browser_manager.lock:
-        return [
-            (token, str(record.get('scope') or ''))
-            for token, record in browser_manager.scopes.items()
-            if str(record.get('scope') or '').startswith(BRIDGE_SCOPE_PREFIX)
-        ]
+        records = []
+        for token in list(_BRIDGE_TOKENS):
+            record = browser_manager.scopes.get(token)
+            if record is None:
+                _BRIDGE_TOKENS.discard(token)
+                continue
+            records.append((token, str(record.get('scope') or '')))
+        # Legacy bridge-process scopes registered before this set existed.
+        for token, record in browser_manager.scopes.items():
+            if token in _BRIDGE_TOKENS:
+                continue
+            label = str(record.get('scope') or '')
+            if label.startswith(BRIDGE_SCOPE_PREFIX):
+                records.append((token, label))
+        return records
 
 
 def close_scope(scope: str = '') -> None:
@@ -373,8 +402,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
         raw_cookies = body.get('cookies')
         cookies = raw_cookies if isinstance(raw_cookies, dict) else {}
         proxy = str(body.get('proxy') or '')
+        scope = str(body.get('scope') or '')
         try:
-            ensure_scope(token)
+            ensure_scope(token, scope)
             reply = browser_manager.start(token, url, timeout, cookies, proxy)
         except ValueError as exc:
             self._error(400, str(exc))

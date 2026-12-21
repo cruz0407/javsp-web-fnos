@@ -305,3 +305,45 @@ func TestFlareSolverrContracts(t *testing.T) {
 		t.Fatal("browser budget constants drifted")
 	}
 }
+
+// The Python bridge labels a browser session with the scope name sent in the
+// fetch payload; without it the session gets a token-derived "go-<hash>" label
+// that the verification registry can never match. StartScoped must carry the
+// scope over the bridge contract while Start keeps the legacy payload.
+func TestHTTPBrowserBackendStartScopedSendsScope(t *testing.T) {
+	var bodies []map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/internal/browser/fetch" || r.Method != http.MethodPost {
+			t.Errorf("unexpected bridge call %s %s", r.Method, r.URL.Path)
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode bridge body: %v", err)
+		}
+		bodies = append(bodies, body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"job_id":"job-1"}`))
+	}))
+	defer server.Close()
+	backend := &HTTPBrowserBackend{BaseURL: server.URL}
+	if _, ok := interface{}(backend).(ScopedBrowserBackend); !ok {
+		t.Fatal("HTTPBrowserBackend must implement ScopedBrowserBackend")
+	}
+	jobID, err := backend.StartScoped(context.Background(), "discovery:abc", "tok-1",
+		"https://javdb.com/rankings", 300, map[string]any{}, "")
+	if err != nil || jobID != "job-1" {
+		t.Fatalf("StartScoped = %q, %v", jobID, err)
+	}
+	if _, err := backend.Start(context.Background(), "tok-1", "https://javdb.com/rankings", 300, map[string]any{}, ""); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if len(bodies) != 2 {
+		t.Fatalf("bridge calls = %d", len(bodies))
+	}
+	if bodies[0]["scope"] != "discovery:abc" || bodies[0]["token"] != "tok-1" {
+		t.Fatalf("scoped fetch payload = %v", bodies[0])
+	}
+	if _, hasScope := bodies[1]["scope"]; hasScope {
+		t.Fatalf("legacy Start must not send a scope: %v", bodies[1])
+	}
+}

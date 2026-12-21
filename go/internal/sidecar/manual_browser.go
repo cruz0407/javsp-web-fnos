@@ -162,6 +162,16 @@ type BrowserBackend interface {
 	CloseScope(ctx context.Context, scope string) error
 }
 
+// ScopedBrowserBackend is an optional extension of BrowserBackend for owners
+// that need the scope name in addition to the token. The Python browser bridge
+// labels every session with the scope it was started for; without the name it
+// falls back to a token-derived "go-<hash>" label, which never matches the
+// discovery verification scope ("discovery:<random>") so the registry cannot
+// observe the live session (phase / viewable / needs_interaction / session_id).
+type ScopedBrowserBackend interface {
+	StartScoped(ctx context.Context, scope, token, targetURL string, timeout float64, cookies map[string]any, proxy string) (string, error)
+}
+
 // ScopeManager owns per-task tokens and the frozen budget/deadline math.
 type ScopeManager struct {
 	mu      sync.Mutex
@@ -584,12 +594,24 @@ func (b *HTTPBrowserBackend) do(ctx context.Context, method, path string, payloa
 }
 
 func (b *HTTPBrowserBackend) Start(ctx context.Context, token, targetURL string, timeout float64, cookies map[string]any, proxy string) (string, error) {
+	return b.StartScoped(ctx, "", token, targetURL, timeout, cookies, proxy)
+}
+
+// StartScoped is Start plus the scope name the session belongs to. The bridge
+// stores it on the Python scope record so the session's public "scope" field
+// matches the verification record's scope; an empty scope keeps the legacy
+// token-derived bridge label.
+func (b *HTTPBrowserBackend) StartScoped(ctx context.Context, scope, token, targetURL string, timeout float64, cookies map[string]any, proxy string) (string, error) {
 	var out struct {
 		JobID string `json:"job_id"`
 	}
-	err := b.do(ctx, http.MethodPost, "/internal/browser/fetch", map[string]any{
+	payload := map[string]any{
 		"token": token, "url": targetURL, "timeout": timeout, "cookies": cookies, "proxy": proxy,
-	}, &out)
+	}
+	if scope != "" {
+		payload["scope"] = scope
+	}
+	err := b.do(ctx, http.MethodPost, "/internal/browser/fetch", payload, &out)
 	return out.JobID, err
 }
 
