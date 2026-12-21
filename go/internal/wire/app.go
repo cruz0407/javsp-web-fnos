@@ -27,6 +27,7 @@ import (
 	"javsp-go/internal/imagesearch"
 	"javsp-go/internal/javranking"
 	"javsp-go/internal/mediaservers"
+	"javsp-go/internal/memmon"
 	"javsp-go/internal/pathbrowse"
 	"javsp-go/internal/presets"
 	"javsp-go/internal/profile"
@@ -124,6 +125,12 @@ type App struct {
 	// A3 fnos collaborators.
 	Fnos          *fnos.BridgeManager
 	FnosScheduler *tasks.FnosScheduler
+
+	// MemoryMonitor is the in-process, read-only memory diagnostics sampler
+	// (default enabled; env JAVSP_MEMORY_MONITOR / JAVSP_MEMORY_MONITOR_INTERVAL).
+	// It writes bounded JSONL to <dataDir>/memory-monitor.jsonl and serves the
+	// admin-only /api/memory-monitor API plus the system-settings page.
+	MemoryMonitor *memmon.Monitor
 
 	// A2 scheduler.
 	Scheduler   *tasks.Scheduler
@@ -479,6 +486,11 @@ func New(opts Options) (*App, error) {
 		MediaCatalog: artworkMediaCatalog{app: app},
 	})
 
+	// Memory monitor instance is built before the route table is mounted (the
+	// wired routes need it); it is started asynchronously after startup so a
+	// construction error cannot leak a sampler goroutine.
+	app.MemoryMonitor = memmon.New(memmon.LoadConfig(opts.DataDir))
+
 	// Outer mux: wired A4/A2/A3 routes first, then the complete httpsrv handler
 	// (its own mux with 501 stubs + SPA fallback) as the catch-all.
 	app.routes = map[string]httpsrv.Route{}
@@ -565,6 +577,13 @@ func New(opts Options) (*App, error) {
 		app.cancel = cancel
 		app.startBackground(ctx)
 	}
+	// Read-only memory monitor (in-process diagnostic module, not a task/job):
+	// default enabled, samples asynchronously in the background, stops on
+	// Close. JAVSP_MEMORY_MONITOR=0 disables automatic sampling;
+	// JAVSP_MEMORY_MONITOR_INTERVAL adjusts the interval (default 60s, min 10s).
+	app.MemoryMonitor.Start(context.Background())
+	app.closers = append(app.closers, app.MemoryMonitor.Close)
+
 	// 209 memory diagnostics: loopback-only, opt-in via JAVSP_GO_DIAG_ADDR; a
 	// no-op when unset (default).
 	if err := app.startMemDiag(); err != nil {

@@ -1,4 +1,6 @@
-// Code generated from javsp_web route decorators (inventory §2: 231 endpoints).
+// Code generated from javsp_web route decorators (inventory §2: 231 endpoints)
+// plus Go-only admin diagnostic routes added by later workstreams; the current
+// table holds 237 endpoints.
 package httpsrv
 
 // RouteAuth is the authentication level declared by the Python decorator.
@@ -21,7 +23,8 @@ type Route struct {
 	Name   string
 }
 
-// allRoutes preserves the exact 231 endpoint inventory from the current main branch.
+// allRoutes holds the frozen 231-endpoint Python inventory plus the Go-only
+// admin diagnostic additions (image-search settings/cleanup, memory monitor).
 var allRoutes = []Route{
 	{Method: "GET", Path: "/", Auth: AuthPublic, Name: "index_page"},
 	{Method: "POST", Path: "/api/ai/chat", Auth: AuthAdmin, Name: "chat"},
@@ -143,6 +146,9 @@ var allRoutes = []Route{
 	{Method: "DELETE", Path: "/api/media-servers/{server_id}", Auth: AuthAdmin, Name: "remove_media_server"},
 	{Method: "PUT", Path: "/api/media-servers/{server_id}", Auth: AuthAdmin, Name: "update_media_server"},
 	{Method: "POST", Path: "/api/media-servers/{server_id}/sync", Auth: AuthAdmin, Name: "sync_configured_media_server"},
+	{Method: "GET", Path: "/api/memory-monitor", Auth: AuthAdmin, Name: "memory_monitor"},
+	{Method: "GET", Path: "/api/memory-monitor/history", Auth: AuthAdmin, Name: "memory_monitor_history"},
+	{Method: "POST", Path: "/api/memory-monitor/sample", Auth: AuthAdmin, Name: "memory_monitor_sample"},
 	{Method: "GET", Path: "/api/path-history", Auth: AuthUser, Name: "get_path_history"},
 	{Method: "PUT", Path: "/api/path-history", Auth: AuthUser, Name: "put_path_history"},
 	{Method: "GET", Path: "/api/path-mappings", Auth: AuthAdmin, Name: "get_path_mappings"},
@@ -259,7 +265,7 @@ var allRoutes = []Route{
 	{Method: "GET", Path: "/{path:path}", Auth: AuthPublic, Name: "next_spa_fallback"},
 }
 
-// Routes returns a copy of the frozen 231-endpoint inventory.
+// Routes returns a copy of the current route inventory (237 endpoints).
 func Routes() []Route {
 	out := make([]Route, len(allRoutes))
 	copy(out, allRoutes)

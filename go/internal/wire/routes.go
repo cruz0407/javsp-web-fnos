@@ -23,6 +23,7 @@ import (
 	"javsp-go/internal/discovery"
 	"javsp-go/internal/fnos"
 	"javsp-go/internal/httpsrv"
+	"javsp-go/internal/memmon"
 	"javsp-go/internal/sidecar"
 	"javsp-go/internal/tasks"
 )
@@ -90,6 +91,9 @@ func (a *App) registerWiredRoutes(mux *http.ServeMux) {
 	// B2 verification center (3 routes), javranking schedule/refresh (3 routes)
 	// and the retired Sakura plugin routes (7 routes, 410 Gone + X-JavSP-Retired).
 	a.Verif.RegisterRoutes(mux)
+
+	// Read-only memory monitor (admin diagnostics: cgroup/proc/Go heap JSONL).
+	memmon.RegisterRoutes(mux, a.guard, a.MemoryMonitor)
 
 	// A3 fnos bridge read/write surface.
 	mux.Handle("GET /api/fnos-bridge/config", a.guard("GET", "/api/fnos-bridge/config", http.HandlerFunc(a.fnosConfigHandler)))

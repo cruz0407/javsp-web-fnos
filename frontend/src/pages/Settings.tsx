@@ -7,19 +7,24 @@ import { Plugins } from '../features/settings/Plugins';
 import { CollectionRules } from '../features/settings/CollectionRules';
 import { FfmpegProcessing } from '../features/settings/Ffmpeg';
 import { ImageSearchSettings } from '../features/settings/ImageSearch';
+import { MemoryMonitorSettings } from '../features/settings/MemoryMonitor';
 import '../features/settings/migration.css';
 
 const sections = [
   ['media', '媒体连接'], ['collection', '合集判定'], ['ffmpeg', 'FFmpeg 视频处理'],
-  ['image-search', '以图搜片'], ['account', '账号管理'], ['plugins', '插件管理'],
+  ['image-search', '以图搜片'], ['memory-monitor', '内存监控'], ['account', '账号管理'], ['plugins', '插件管理'],
 ] as const;
+
+function sectionTab(section: string | null): string {
+  return sections.find(([id]) => id === section)?.[0] ?? 'media';
+}
 
 export default function Settings({ user }: { user: User }) {
   const [params] = useSearchParams();
   const legacy = params.get('tab');
   const section = params.get('section');
   const legacyMaintenance = legacy === 'maintenance';
-  const tab = sections.find(([id]) => id === legacy)?.[0] ?? (section === 'plugins' ? 'plugins' : section === 'collection' ? 'collection' : section === 'image-search' ? 'image-search' : 'media');
+  const tab = sections.find(([id]) => id === legacy)?.[0] ?? sectionTab(section);
   const canManage = user.role === 'admin';
   if (legacy === 'downloads') {
     const search = new URLSearchParams({ tab: 'settings' });
@@ -27,7 +32,7 @@ export default function Settings({ user }: { user: User }) {
     return <Navigate replace to={`/downloads?${search}`} />;
   }
   if (legacy === 'ai') return <Navigate replace to="/ai-scrape?section=ai-access" />;
-  return <div className="migration-page"><Header title="系统设置" description="管理媒体连接、合集判定、FFmpeg 解码、以图搜片、账号与已挂载插件；下载联动和 AI 接入已迁到对应工作台。" />
+  return <div className="migration-page"><Header title="系统设置" description="管理媒体连接、合集判定、FFmpeg 解码、以图搜片、内存监控、账号与已挂载插件；下载联动和 AI 接入已迁到对应工作台。" />
     {canManage ? <>
       <nav className="migration-tabs" aria-label="设置分类">{sections.map(([id, label]) => <Link key={id} className="button" to={`/settings?tab=${id}`} aria-current={!legacyMaintenance && id === tab ? 'page' : undefined}>{label}</Link>)}</nav>
       {legacyMaintenance && <section className="panel" role="status"><h2>维护页已移除</h2>
@@ -37,6 +42,7 @@ export default function Settings({ user }: { user: User }) {
       {!legacyMaintenance && tab === 'collection' && <CollectionRules />}
       {!legacyMaintenance && tab === 'ffmpeg' && <FfmpegProcessing />}
       {!legacyMaintenance && tab === 'image-search' && <ImageSearchSettings />}
+      {!legacyMaintenance && tab === 'memory-monitor' && <MemoryMonitorSettings />}
       {!legacyMaintenance && tab === 'account' && <Accounts username={user.username} />}
       {!legacyMaintenance && tab === 'plugins' && <Plugins />}
     </> : <State title="权限不足" detail="只有管理员可以访问系统设置。" />}

@@ -1,0 +1,24 @@
+.memory-monitor-heading { flex-wrap: wrap; align-items: flex-start; }
+.memory-monitor-heading p { margin-top: 4px; }
+.memory-monitor-actions { flex-wrap: wrap; }
+.memory-monitor-actions .button { display: inline-flex; align-items: center; gap: 5px; text-decoration: none; }
+.memory-monitor-metrics { margin: 4px 0 10px; }
+.memory-monitor-meta { margin: 6px 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.memory-monitor-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; margin-top: 10px; }
+.memory-card { display: grid; gap: 8px; align-content: start; min-width: 0; padding: 12px; background: var(--rail); border: 1px solid var(--line); border-radius: 10px; }
+.memory-card h3 { margin: 0; font-size: 15px; }
+.memory-kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.memory-kv > div { display: grid; gap: 2px; min-width: 0; padding: 8px 10px; background: var(--surface); border-radius: 8px; }
+.memory-kv dt { color: var(--muted); font-size: 11px; }
+.memory-kv dd { margin: 0; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.memory-table-wrap { margin-top: 4px; }
+.memory-monitor-processes { margin-top: 12px; }
+@media (max-width: 760px) {
+  .memory-monitor-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .memory-monitor-actions .button { width: 100%; justify-content: center; }
+  .memory-kv { grid-template-columns: minmax(0, 1fr); }
+  .memory-monitor-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 420px) {
+  .memory-monitor-actions { grid-template-columns: minmax(0, 1fr); }
+}

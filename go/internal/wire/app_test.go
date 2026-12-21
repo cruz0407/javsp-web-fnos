@@ -1768,7 +1768,7 @@ func fillFrozenPath(path string) string {
 }
 
 // TestAllFrozenRoutesAreNotStubbed is the combined wiring guard: every one of
-// the 231 frozen endpoints answers with a real handler (its own status and
+// the 237 route-table endpoints answers with a real handler (its own status and
 // Chinese detail), never the httpsrv 501 stub (X-JavSP-Stub). Honest gaps show
 // up as their own statuses (500 native picker, 503 cover/browser WebSocket,
 // 400 missing trimmedia db, ...), which the test only requires to be non-501.
@@ -1798,8 +1798,8 @@ func TestAllFrozenRoutesAreNotStubbed(t *testing.T) {
 	}
 
 	routes := httpsrv.Routes()
-	if len(routes) != 234 {
-		t.Fatalf("frozen route table has %d entries, want 234", len(routes))
+	if len(routes) != 237 {
+		t.Fatalf("frozen route table has %d entries, want 237", len(routes))
 	}
 	statuses := map[int]int{}
 	fiveHundred := []string{}
