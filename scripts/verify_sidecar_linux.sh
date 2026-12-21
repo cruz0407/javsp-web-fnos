@@ -134,6 +134,21 @@ elif command -v docker >/dev/null 2>&1; then
         docker logs javsp-sidecar-go-resident || true
         fail "resident smoke container did not become ready"
     fi
+    # Go binds immediately; the desktop supervisor and resident bridge start
+    # asynchronously (item 240), so wait bounded before checking them.
+    background=0
+    i=0
+    while [ "$i" -lt 60 ]; do
+        if docker exec javsp-sidecar-go-resident python3 /app/scripts/go_browser_bridge.py --probe 127.0.0.1:8095 >/dev/null 2>&1 \
+          && docker exec javsp-sidecar-go-resident sh -c 'test -e /tmp/.X11-unix/X99'; then
+            background=1; break
+        fi
+        i=$((i + 1)); sleep 1
+    done
+    if [ "$background" != "1" ]; then
+        docker logs javsp-sidecar-go-resident || true
+        fail "resident smoke container desktop/bridge did not become ready"
+    fi
     docker exec javsp-sidecar-go-resident python3 /app/scripts/go_browser_bridge.py --probe 127.0.0.1:8095
     docker exec javsp-sidecar-go-resident sh -c 'test -e /tmp/.X11-unix/X99'
     docker rm -f javsp-sidecar-go-resident >/dev/null 2>&1 || true
@@ -154,6 +169,12 @@ elif command -v docker >/dev/null 2>&1; then
         docker logs javsp-sidecar-go-lazy || true
         fail "lazy smoke container did not become ready"
     fi
+    # Lazy entrypoint keeps only background desktop supervision; wait for Xvfb.
+    i=0
+    while [ "$i" -lt 60 ]; do
+        if docker exec javsp-sidecar-go-lazy sh -c 'test -e /tmp/.X11-unix/X99'; then break; fi
+        i=$((i + 1)); sleep 1
+    done
     docker exec javsp-sidecar-go-lazy python3 - <<'PY'
 import json, os, pathlib, time, urllib.request
 def get(port, path):

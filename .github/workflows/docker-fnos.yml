@@ -355,6 +355,20 @@ jobs:
             docker logs go-prod-smoke || true
             exit 1
           fi
+          # The entrypoint execs Go before the desktop supervisor / resident
+          # bridge finish starting (item 240): wait bounded for both.
+          background=0
+          for attempt in $(seq 1 60); do
+            if docker exec go-prod-smoke python3 /app/scripts/go_browser_bridge.py --probe 127.0.0.1:8095 >/dev/null 2>&1 \
+              && docker exec go-prod-smoke sh -c 'test -e /tmp/.X11-unix/X99'; then
+              background=1; break
+            fi
+            sleep 1
+          done
+          if [ "$background" != 1 ]; then
+            docker logs go-prod-smoke || true
+            exit 1
+          fi
           {
             echo '### Go production startup smoke'
             echo
@@ -585,6 +599,19 @@ jobs:
             docker logs go-preview-smoke || true
             exit 1
           fi
+          # Go binds before the async desktop supervisor / bridge are ready.
+          background=0
+          for attempt in $(seq 1 60); do
+            if docker exec go-preview-smoke python3 /app/scripts/go_browser_bridge.py --probe 127.0.0.1:8095 >/dev/null 2>&1 \
+              && docker exec go-preview-smoke sh -c 'test -e /tmp/.X11-unix/X99'; then
+              background=1; break
+            fi
+            sleep 1
+          done
+          if [ "$background" != 1 ]; then
+            docker logs go-preview-smoke || true
+            exit 1
+          fi
           {
             echo '### Go preview startup smoke'
             echo
@@ -644,6 +671,16 @@ jobs:
             sleep 1
           done
           if [ "$ready" != 1 ]; then docker logs p17-go-e2e || true; exit 1; fi
+          # Wait for the async desktop supervisor before the abrun lease probe.
+          background=0
+          for attempt in $(seq 1 60); do
+            if docker exec p17-go-e2e python3 -c "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(1); s.connect('/tmp/javsp-xdesktop.sock'); s.sendall(b'status\\n'); assert s.recv(64)" >/dev/null 2>&1 \
+              && docker exec p17-go-e2e sh -c 'test -e /tmp/.X11-unix/X99'; then
+              background=1; break
+            fi
+            sleep 1
+          done
+          if [ "$background" != 1 ]; then docker logs p17-go-e2e || true; exit 1; fi
           # Bug C gate: real headed Chromium through the production Go engine and
           # the desktop supervisor's browser-acquire lease (no browser_start).
           cat > "$RUNNER_TEMP/p17page.html" <<'HTML'

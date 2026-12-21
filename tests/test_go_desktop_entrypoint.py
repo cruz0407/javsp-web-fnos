@@ -3,15 +3,17 @@
 NAS evidence: the preview container kept Xvfb, the bridge and Chromium, but the
 desktop supervisor was gone and a stale /tmp/javsp-xdesktop.sock remained, so
 Go's EnsureDesktop had nobody to ask for x11vnc and noVNC reported "无法连接到
-服务器". docker-entrypoint-go.sh now respawns a dead supervisor and gates
-readiness on the control socket. These tests drive the real entrypoint with
-fake binaries and a real stdlib control-socket owner to pin that contract:
+服务器". docker-entrypoint-go.sh now respawns a dead supervisor and reports desktop /
+bridge readiness asynchronously so HTTP binds without waiting for the Python
+desktop supervisor (item 240). These tests drive the real entrypoint with fake
+binaries and a real stdlib control-socket owner to pin that contract:
 
 - one desktop supervisor owns the desktop; x11vnc is never started eagerly,
 - a supervisor that dies after the display came up is respawned,
 - the respawn loop stands down when another owner answers the control socket
   (single-owner semantics stay with the supervisor's own flock),
-- a never-ready owner only warns; Go still starts with the bridge URL,
+- a never-ready owner only warns asynchronously; Go still starts immediately,
+- a slow desktop supervisor or bridge never delays exec javsp-go,
 - the bridge keeps browser-session duty only (no desktop arguments).
 
 POSIX-only (sh + AF_UNIX + signals); skipped on other platforms. No third-party
@@ -60,8 +62,11 @@ exit 0
 # socket already owned by somebody else is never stolen (the real supervisor
 # stands down via its flock; the fake stands down via EADDRINUSE).
 FAKE_SUPERVISOR = """
-import json, os, signal, socket, sys, threading
+import json, os, signal, socket, sys, threading, time
 state = sys.argv[1]
+delay = float(os.environ.get('FAKE_SUPERVISOR_DELAY') or '0')
+if delay > 0:
+    time.sleep(delay)
 counter = os.path.join(state, 'supervisor-calls')
 n = 0
 if os.path.exists(counter):
@@ -147,8 +152,11 @@ if server is not None:
 """
 
 FAKE_BRIDGE = """
-import json, os, signal, sys, threading
+import json, os, signal, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+delay = float(os.environ.get('FAKE_BRIDGE_DELAY') or '0')
+if delay > 0:
+    time.sleep(delay)
 _argv = sys.argv[1:]
 if '--port' in _argv:
     port = int(_argv[_argv.index('--port') + 1])
@@ -324,6 +332,36 @@ class GoDesktopEntrypointTests(unittest.TestCase):
             time.sleep(0.05)
         self.fail(f'{name} did not appear within {timeout}s')
 
+    def wait_file(self, path, timeout=15):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if path.exists():
+                return path
+            time.sleep(0.01)
+        self.fail(f'{path.name} did not appear within {timeout}s')
+
+    def wait_stderr_contains(self, needle, timeout=15):
+        path = self.tmp / 'entrypoint.err'
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if path.exists() and needle in path.read_text(errors='replace'):
+                return path.read_text(errors='replace')
+            time.sleep(0.05)
+        text = path.read_text(errors='replace') if path.exists() else ''
+        self.fail(f'stderr never contained {needle!r}: {text!r}')
+
+    def wait_desktop_ready(self, timeout=15):
+        pid = self.wait_pidfile('supervisor.pid', timeout)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                if json.loads(self.command_control('status'))['display'] == ':97':
+                    return pid
+            except (OSError, ValueError):
+                pass
+            time.sleep(0.05)
+        self.fail('desktop control socket did not become ready')
+
     def command_control(self, text, path=None):
         connection = socket.socket(AF_UNIX, socket.SOCK_STREAM)
         connection.settimeout(3)
@@ -423,6 +461,10 @@ class GoDesktopEntrypointTests(unittest.TestCase):
     def test_one_owner_bridge_and_go_with_no_eager_vnc(self):
         result, _, stderr = self.run_entrypoint()
         self.assertEqual(result.returncode, 0, stderr)
+        self.wait_desktop_ready()
+        self.wait_pidfile('bridge.pid')
+        time.sleep(0.4)  # let the async readiness watchdog finish its probes
+        stderr = (self.tmp / 'entrypoint.err').read_text()
         self.assertNotIn('did not become ready', stderr)
         self.assertEqual(len(self.supervisor_calls()), 1, self.calls())
         bridge_calls = [line for line in self.calls() if 'go_browser_bridge.py' in line]
@@ -434,13 +476,12 @@ class GoDesktopEntrypointTests(unittest.TestCase):
         self.assertIn('--deployment docker', go_log[0])
         self.assertEqual(go_log[1], f'JAVSP_MANUAL_BROWSER_URL=http://127.0.0.1:{self.port}')
         # Resident mode (JAVSP_BRIDGE_LAZY=0): the entrypoint itself spawned
-        # the bridge process and probed its health before exec'ing Go.
+        # the bridge process in the background; Go starts before it is ready
+        # and the async watchdog reports readiness without blocking exec.
         self.assertTrue((self.state / 'fake_bridge_spawns.log').exists(), self.calls())
         self.assertEqual(
             len((self.state / 'fake_bridge_spawns.log').read_text().splitlines()), 1)
         self.assertTrue((self.state / 'bridge.pid').exists())
-        self.assertTrue(any(line == f'python3 - {self.port}' for line in self.calls()),
-                        self.calls())
         self.assertNotIn('managed on demand by javsp-go', stderr)
         # Xvfb up, x11vnc only on demand: nothing asked yet.
         self.assertIn('Xvfb', self.spawn_log())
@@ -450,12 +491,18 @@ class GoDesktopEntrypointTests(unittest.TestCase):
         self.assertEqual(self.command_control('vnc-start'), 'ok')
         self.assertIn('x11vnc', self.spawn_log())
 
-    def test_dead_supervisor_is_respawned_and_ready_gate_passes(self):
+    def test_dead_supervisor_is_respawned_and_desktop_becomes_ready(self):
         (self.state / 'crash-once').write_text('1')
         result, _, stderr = self.run_entrypoint()
         self.assertEqual(result.returncode, 0, stderr)
-        self.assertNotIn('did not become ready', stderr)
+        deadline = time.monotonic() + 15
+        while self.supervisor_count() < 2 and time.monotonic() < deadline:
+            time.sleep(0.05)
         self.assertEqual(self.supervisor_count(), 2, self.calls())
+        self.wait_desktop_ready()
+        time.sleep(0.4)
+        self.assertNotIn('did not become ready',
+                         (self.tmp / 'entrypoint.err').read_text())
         self.assertEqual(self.spawn_log().count('Xvfb'), 2)
         self.assertNotIn('x11vnc', self.spawn_log())
         self.assertEqual(json.loads(self.command_control('status'))['display'], ':97')
@@ -465,6 +512,7 @@ class GoDesktopEntrypointTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, stderr)
         self.assertEqual(self.supervisor_count(), 1)
         pid = self.wait_pidfile('supervisor.pid')
+        self.wait_desktop_ready()
         # Kill the owner without cleanup (NAS state: stale socket, no owner).
         os.kill(pid, SIGKILL)
         deadline = time.monotonic() + 5
@@ -489,32 +537,74 @@ class GoDesktopEntrypointTests(unittest.TestCase):
 
     def test_missing_owner_only_warns_and_go_still_starts(self):
         (self.state / 'no-control').write_text('1')
+        started = time.monotonic()
         result, _, stderr = self.run_entrypoint(timeout=90)
+        elapsed = time.monotonic() - started
         self.assertEqual(result.returncode, 0, stderr)
+        # Go must not wait for the never-ready desktop supervisor (10s gate).
+        self.assertLess(elapsed, 5.0, elapsed)
+        stderr = self.wait_stderr_contains('did not become ready', timeout=15)
         self.assertIn('desktop supervisor', stderr)
-        self.assertIn('did not become ready', stderr)
         go_log = (self.state / 'go.log').read_text().splitlines()
         self.assertEqual(len(go_log), 2, go_log)
         self.assertEqual(go_log[1], f'JAVSP_MANUAL_BROWSER_URL=http://127.0.0.1:{self.port}')
 
+    def _start_and_time_go(self):
+        out = self.tmp / 'entrypoint.out'
+        err = self.tmp / 'entrypoint.err'
+        with open(out, 'w') as stdout, open(err, 'w') as stderr:
+            started = time.monotonic()
+            process = subprocess.Popen([self.shell, str(ENTRYPOINT)], cwd=str(ROOT),
+                                       env=self.env, stdout=stdout, stderr=stderr)
+            self.wait_file(self.state / 'go.log', timeout=4)
+            elapsed = time.monotonic() - started
+        self.addCleanup(lambda: process.poll() is None and process.kill())
+        return elapsed
+
+    def test_go_exec_is_not_blocked_by_slow_desktop_and_bridge(self):
+        # Reproduces item 240: the Python desktop supervisor and resident
+        # bridge need seconds before Xvfb/control/health are ready. Go must
+        # already be exec'd (HTTP binds) before either of them exists.
+        self.env.update({
+            'FAKE_SUPERVISOR_DELAY': '2',
+            'FAKE_BRIDGE_DELAY': '2',
+        })
+        elapsed = self._start_and_time_go()
+        self.assertLess(elapsed, 1.5, elapsed)
+        self.assertFalse((self.tmp / 'x11' / 'X97').exists(),
+                         'Xvfb must still be starting when Go is exec\'d')
+        self.assertFalse((self.state / 'bridge.pid').exists(),
+                         'bridge must still be starting when Go is exec\'d')
+        self.wait_desktop_ready(timeout=10)
+        self.wait_pidfile('bridge.pid', timeout=10)
+        time.sleep(0.5)
+        stderr = (self.tmp / 'entrypoint.err').read_text()
+        self.assertNotIn('did not become ready', stderr)
+
     def test_lazy_bridge_is_managed_by_go_and_entrypoint_spawns_no_python_gateway(self):
         # Go-managed opt-in mode: the entrypoint keeps the necessary desktop
-        # supervision, does NOT spawn the bridge or a Python gateway, skips the
-        # pre-Go 8095 readiness gate (Go binds 8095 in-process after exec), and
-        # hands JAVSP_BRIDGE_LAZY / bridge script / URL to javsp-go.
+        # supervision, does NOT spawn the bridge or a Python gateway, never
+        # gates exec on the desktop or 8095 readiness, and hands
+        # JAVSP_BRIDGE_LAZY / bridge script / URL to javsp-go.
         self.env.update({
             'JAVSP_BRIDGE_LAZY': '1',
             'JAVSP_BROWSER_BRIDGE_SCRIPT': str(self.state / 'fake_bridge.py'),
+            'FAKE_SUPERVISOR_DELAY': '2',
         })
-        result, _, stderr = self.run_entrypoint()
-        self.assertEqual(result.returncode, 0, stderr)
+        elapsed = self._start_and_time_go()
+        self.assertLess(elapsed, 1.5, elapsed)
+        self.assertFalse((self.tmp / 'x11' / 'X97').exists(),
+                         'lazy entrypoint must not wait for Xvfb before exec')
+        self.wait_desktop_ready(timeout=10)
+        time.sleep(0.5)
+        stderr = (self.tmp / 'entrypoint.err').read_text()
         self.assertEqual(len(self.supervisor_calls()), 1, self.calls())
         self.assertEqual(self.spawn_log().count('Xvfb'), 1)
         self.assertIn('managed on demand by javsp-go', stderr)
         self.assertNotIn('did not become ready', stderr)
         # Lazy mode (JAVSP_BRIDGE_LAZY=1): the entrypoint leaves the bridge to
-        # javsp-go. No bridge child was spawned and the pre-Go readiness probe
-        # against 127.0.0.1:$JAVSP_BROWSER_BRIDGE_PORT never ran (Go binds that
+        # javsp-go. No bridge child was spawned and no 8095 readiness probe
+        # against 127.0.0.1:$JAVSP_BROWSER_BRIDGE_PORT ever ran (Go binds that
         # port in-process after exec).
         self.assertFalse(any('go_browser_bridge.py' in line for line in self.calls()),
                          self.calls())
@@ -526,7 +616,6 @@ class GoDesktopEntrypointTests(unittest.TestCase):
         python_calls = self.calls()
         self.assertFalse(any('go_browser_bridge.py' in line for line in python_calls), python_calls)
         self.assertFalse(any('gateway' in line for line in python_calls), python_calls)
-        self.assertFalse((self.state / 'fake_bridge_spawns.log').exists())
         go_log = (self.state / 'go.log').read_text().splitlines()
         self.assertEqual(len(go_log), 2, go_log)
         self.assertIn('--deployment docker', go_log[0])
@@ -535,7 +624,6 @@ class GoDesktopEntrypointTests(unittest.TestCase):
         self.assertIn('JAVSP_BRIDGE_LAZY=1', env_log)
         self.assertIn(f'JAVSP_BROWSER_BRIDGE_SCRIPT={self.state / "fake_bridge.py"}', env_log)
         self.assertIn(f'JAVSP_BROWSER_BRIDGE_PORT={self.port}', env_log)
-
 
 if __name__ == '__main__':
     unittest.main()

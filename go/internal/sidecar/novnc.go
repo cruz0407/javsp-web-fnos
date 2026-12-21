@@ -411,6 +411,10 @@ type VNCProxyConfig struct {
 	SessionID     string
 	DialVNC       func() (net.Conn, error)
 	EnsureDesktop func() bool
+	// DesktopWait bounds how long the viewer waits for a desktop supervisor /
+	// x11vnc that is still starting (the entrypoint no longer gates exec on
+	// it); 0 selects the production default of 12s.
+	DesktopWait time.Duration
 }
 
 // DefaultVNCDial dials JAVSP_GOOGLE_VNC_HOST:JAVSP_GOOGLE_VNC_PORT (5900).
@@ -455,15 +459,35 @@ func ServeVNC(w http.ResponseWriter, r *http.Request, cfg VNCProxyConfig) {
 	// new viewer only becomes current once authorized.
 	viewer := hub.Claim(cfg.SessionID, nil)
 	defer hub.Release(viewer)
-	ensure()
-	if hub.Superseded(viewer) || !allowed() {
-		http.Error(w, "forbidden", http.StatusForbidden)
-		return
+	wait := cfg.DesktopWait
+	if wait <= 0 {
+		wait = 12 * time.Second
 	}
-	tcpConn, err := dial()
-	if err != nil {
-		http.Error(w, "vnc unavailable", http.StatusBadGateway)
-		return
+	deadline := time.Now().Add(wait)
+	var tcpConn net.Conn
+	for {
+		if hub.Superseded(viewer) || !allowed() {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		ensure()
+		if hub.Superseded(viewer) || !allowed() {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		conn, dialErr := dial()
+		if dialErr == nil {
+			tcpConn = conn
+			break
+		}
+		if time.Now().After(deadline) {
+			http.Error(w, "vnc unavailable", http.StatusBadGateway)
+			return
+		}
+		// The desktop supervisor / x11vnc can still be starting after a
+		// container restart: keep asking until the bounded wait expires so the
+		// first viewer connects instead of failing during the startup window.
+		time.Sleep(150 * time.Millisecond)
 	}
 	defer tcpConn.Close()
 	if hub.Superseded(viewer) || !allowed() {

@@ -30,7 +30,7 @@ export JAVSP_VENDOR_DIR="${JAVSP_VENDOR_DIR:-/app/vendor/JavSP}"
 export JAVSP_PYTHON="${JAVSP_PYTHON:-/usr/local/bin/python3}"
 export JAVSP_BROWSER_BRIDGE_PORT="${JAVSP_BROWSER_BRIDGE_PORT:-8095}"
 # The desktop control socket is a three-party contract: the supervisor binds
-# it, Go's EnsureDesktop dials it, and the readiness gate below probes it.
+# it, Go's EnsureDesktop dials it, and the diagnostic watchdog below probes it.
 # Pin the same default for all three (operator overrides still win).
 export JAVSP_XDESKTOP_CONTROL="${JAVSP_XDESKTOP_CONTROL:-/tmp/javsp-xdesktop.sock}"
 # Keep /app on PYTHONPATH even when the operator supplies their own value: Go
@@ -102,25 +102,32 @@ if [ "$JAVSP_BRIDGE_LAZY" != "1" ]; then
     # binds 127.0.0.1:${JAVSP_BROWSER_BRIDGE_PORT} in-process and spawns the
     # bridge on demand.
     python3 "$JAVSP_BROWSER_BRIDGE_SCRIPT" &
+else
+    echo "browser bridge 127.0.0.1:${JAVSP_BROWSER_BRIDGE_PORT} is managed on demand by javsp-go (JAVSP_BRIDGE_LAZY=1)" >&2
 fi
 
 display_number="${DISPLAY#:}"
 display_number="${display_number%%.*}"
 display_path="${JAVSP_X11_SOCKET_DIR:-/tmp/.X11-unix}/X${display_number}"
-attempt=0
-while [ ! -e "$display_path" ]; do
-    attempt=$((attempt + 1))
-    if [ "$attempt" -ge 100 ]; then
-        echo "warning: X display ${DISPLAY} did not become ready" >&2
-        break
-    fi
-    sleep 0.1
-done
 
-# Wait for the desktop owner's control socket before serving: Go's
-# EnsureDesktop asks it to start x11vnc when a viewer connects. A missing
-# owner only degrades the remote desktop (warning), never the web service.
-if ! python3 - "$JAVSP_XDESKTOP_CONTROL" <<'PY'
+# The web service must bind immediately: after a container restart, gating
+# exec on Xvfb, the desktop control socket or the resident bridge kept HTTP
+# unavailable for the whole Python desktop-supervisor startup (measured ~2.8 s
+# on the test NAS on top of the runtime restart). Desktop and bridge readiness
+# are therefore reported asynchronously; Go retries EnsureDesktop / VNC dial
+# when the first viewer or manual verification arrives before they are up, and
+# the resident bridge is reached on demand (normal clear error until ready).
+(
+    attempt=0
+    while [ ! -e "$display_path" ]; do
+        attempt=$((attempt + 1))
+        if [ "$attempt" -ge 100 ]; then
+            echo "warning: X display ${DISPLAY} did not become ready" >&2
+            break
+        fi
+        sleep 0.1
+    done
+    if ! python3 - "$JAVSP_XDESKTOP_CONTROL" <<'PY'
 import socket, sys, time
 for _ in range(100):
     try:
@@ -135,18 +142,11 @@ for _ in range(100):
     time.sleep(0.1)
 raise SystemExit(1)
 PY
-then
-    echo "warning: desktop supervisor ${JAVSP_XDESKTOP_CONTROL} did not become ready; remote desktop is unavailable" >&2
-fi
-
-# In the default resident mode wait for the bridge before exec'ing Go. In the
-# opt-in JAVSP_BRIDGE_LAZY=1 mode javsp-go binds 127.0.0.1:${port} itself right
-# after exec, so gating here on 8095 would deadlock startup; the Go health
-# endpoint / container HEALTHCHECK verify the contract once Go is serving.
-if [ "$JAVSP_BRIDGE_LAZY" = "1" ]; then
-    echo "browser bridge 127.0.0.1:${JAVSP_BROWSER_BRIDGE_PORT} is managed on demand by javsp-go (JAVSP_BRIDGE_LAZY=1)" >&2
-else
-    if ! python3 - "$JAVSP_BROWSER_BRIDGE_PORT" <<'PY'
+    then
+        echo "warning: desktop supervisor ${JAVSP_XDESKTOP_CONTROL} did not become ready; remote desktop is unavailable" >&2
+    fi
+    if [ "$JAVSP_BRIDGE_LAZY" != "1" ]; then
+        if ! python3 - "$JAVSP_BROWSER_BRIDGE_PORT" <<'PY'
 import json, sys, time, urllib.request
 port = sys.argv[1]
 for _ in range(100):
@@ -159,10 +159,11 @@ for _ in range(100):
     time.sleep(0.1)
 raise SystemExit(1)
 PY
-    then
-        echo "warning: browser bridge 127.0.0.1:${JAVSP_BROWSER_BRIDGE_PORT} did not become ready; manual verification is unavailable" >&2
+        then
+            echo "warning: browser bridge 127.0.0.1:${JAVSP_BROWSER_BRIDGE_PORT} did not become ready; manual verification is unavailable" >&2
+        fi
     fi
-fi
+) &
 
 # Go proxies manual-browser calls to the Python bridge through this base URL
 # (sidecar.HTTPBrowserBackend appends /internal/browser/...).

@@ -276,6 +276,40 @@ class ManualBrowserTests(unittest.TestCase):
         self.assertTrue(manager.operation.acquire(blocking=False));manager.operation.release()
         self.assertTrue(manager.desktop_lock.acquire(blocking=False));manager.desktop_lock.release()
 
+    def test_first_manual_verification_waits_for_late_x11_display_then_starts(self):
+        from pathlib import Path
+        import shutil, tempfile
+        from javsp_web import browser_manager as bm
+        tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp, True)
+        manager = bm.BrowserManager(driver_factory=self.manager.driver_factory, desktop_lock=threading.Lock())
+        self.addCleanup(manager.shutdown)
+        env = manager.register_scope('late-display')
+        def appear():
+            time.sleep(0.3)
+            (tmp / 'X97').touch()
+        thread = threading.Thread(target=appear); thread.start()
+        self.addCleanup(thread.join, 2)
+        with patch.dict(os.environ, {'JAVSP_GOOGLE_BROWSER_VNC': '1', 'DISPLAY': ':97',
+                                     'JAVSP_X11_SOCKET_DIR': str(tmp)}):
+            result = manager.fetch(env['JAVSP_MANUAL_BROWSER_TOKEN'], 'https://site.test/', 5, {}, '')
+        self.assertIn('Film metadata', result['response'])
+        self.assertTrue((tmp / 'X97').exists())
+
+    def test_missing_x11_display_reports_browser_start_error(self):
+        from pathlib import Path
+        import shutil, tempfile
+        from javsp_web import browser_manager as bm
+        tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp, True)
+        manager = bm.BrowserManager(driver_factory=self.manager.driver_factory, desktop_lock=threading.Lock())
+        self.addCleanup(manager.shutdown)
+        env = manager.register_scope('no-display')
+        with patch.dict(os.environ, {'JAVSP_GOOGLE_BROWSER_VNC': '1', 'DISPLAY': ':97',
+                                     'JAVSP_X11_SOCKET_DIR': str(tmp)}), patch.object(bm, 'DISPLAY_WAIT_SECONDS', 0.2):
+            with self.assertRaisesRegex(ValueError, 'X 显示不可用'):
+                manager.fetch(env['JAVSP_MANUAL_BROWSER_TOKEN'], 'https://site.test/', 5, {}, '')
+        self.assertEqual(bm._value_error_code(ValueError('X 显示不可用，人工验证浏览器无法启动')), 'browser_start')
+        self.assertTrue(manager.operation.acquire(blocking=False)); manager.operation.release()
+
     def _challenge_driver(self,proxy):
         driver=Driver();driver.page_source='<html><title>Just a moment...</title>cloudflare</html>'
         self.drivers.append(driver);return driver

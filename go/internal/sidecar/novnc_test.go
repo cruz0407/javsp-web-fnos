@@ -4,12 +4,14 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -162,6 +164,47 @@ func TestDesktopHubSingleViewer(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("revoke must close matching current viewer")
 	}
+}
+
+// TestServeVNCWaitsForLateDesktop: the container entrypoint no longer gates
+// Go on desktop readiness, so a viewer arriving while the supervisor / x11vnc
+// is still starting waits briefly and connects instead of getting 502.
+func TestServeVNCWaitsForLateDesktop(t *testing.T) {
+	hub := NewDesktopHub()
+	serverSide, clientSide := net.Pipe()
+	defer clientSide.Close()
+	defer serverSide.Close()
+	var mu sync.Mutex
+	attempts := 0
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ServeVNC(w, r, VNCProxyConfig{
+			Hub: hub, Allowed: func() bool { return true }, SessionID: "sess-late",
+			EnsureDesktop: func() bool { return false },
+			DesktopWait:   2 * time.Second,
+			DialVNC: func() (net.Conn, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				attempts++
+				if attempts < 3 {
+					return nil, errors.New("vnc not ready")
+				}
+				return serverSide, nil
+			},
+		})
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	conn, response := dialWS(t, server.URL, "/api/manual-browser/sess-late/desktop", "dGhlIHNhbXBsZSBub25jZQ==", []string{"binary"})
+	if response.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("handshake status = %d, want 101 after late desktop", response.StatusCode)
+	}
+	mu.Lock()
+	got := attempts
+	mu.Unlock()
+	if got < 3 {
+		t.Fatalf("dial attempts = %d, want >= 3", got)
+	}
+	_ = conn
 }
 
 func TestServeVNCEndToEndProxy(t *testing.T) {

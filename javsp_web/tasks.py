@@ -3533,6 +3533,10 @@ def _google_images_with_chromium(query: str, proxies: dict[str, str], task_id: s
             raise
     driver = None
     try:
+        if interactive_browser:
+            from .browser_manager import wait_for_x11_display
+            if not wait_for_x11_display():
+                raise RuntimeError("X 显示不可用，Google 浏览器无法启动")
         driver = webdriver.Chrome(service=ReapingChromeService(executable_path=driver_binary), options=options)
         if interactive_browser:
             driver.set_window_position(0, 0)

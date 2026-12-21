@@ -50,7 +50,7 @@ def _value_error_code(exc):
     """Map setup/validation ValueErrors that are not _SessionStop to safe codes."""
     message = str(exc)
     for code, words in (
-        ('browser_start', ('人工验证需要容器的 Chromium', '浏览器组件不可用', '人工验证需要更新后的 Web 面板')),
+        ('browser_start', ('人工验证需要容器的 Chromium', '浏览器组件不可用', '人工验证需要更新后的 Web 面板', 'X 显示不可用')),
         ('browser_error', ('人工验证浏览器启动或操作失败',)),
     ):
         if any(word in message for word in words):
@@ -544,6 +544,56 @@ def create_driver(proxy):
         raise
 
 
+def _x11_display_socket():
+    """Path of the X11 unix socket for DISPLAY, or None for non-local displays."""
+    display = (os.environ.get('DISPLAY') or '').strip()
+    if not display.startswith(':'):
+        return None
+    number = display[1:].split('.')[0]
+    if not number.isdigit():
+        return None
+    directory = os.environ.get('JAVSP_X11_SOCKET_DIR') or X_SOCKET_DIR
+    return Path(directory) / f'X{number}'
+
+
+DISPLAY_WAIT_SECONDS = 15.0
+
+
+def wait_for_display_socket(timeout=None, check=None):
+    """Wait (bounded) for the local X11 display socket before headed Chromium.
+
+    The Go image starts the desktop supervisor asynchronously so the HTTP
+    service binds immediately; a browser started before Xvfb exists would fail
+    inside Selenium. Returns True when the display is ready or not needed,
+    False when it is still absent after the bounded wait.
+    """
+    if os.environ.get('JAVSP_GOOGLE_BROWSER_VNC') != '1':
+        return True
+    path = _x11_display_socket()
+    if path is None or path.exists():
+        return True
+    if timeout is None:
+        timeout = DISPLAY_WAIT_SECONDS
+    end = time.monotonic() + max(0.0, float(timeout))
+    while not path.exists():
+        if check is not None:
+            check()
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.1)
+    return True
+
+
+def wait_for_display_ready(check, timeout=None):
+    """BrowserManager variant: waits while honouring cancel/deadline checks."""
+    return wait_for_display_socket(timeout=timeout, check=check)
+
+
+def wait_for_x11_display(timeout=None):
+    """Blocking display wait for headed Chromium outside BrowserManager."""
+    return wait_for_display_socket(timeout=timeout)
+
+
 class BrowserManager:
     def __init__(self, driver_factory=create_driver, desktop_lock=None):
         self.driver_factory = driver_factory
@@ -1004,6 +1054,8 @@ class BrowserManager:
                 touched = True
                 check()
                 set_phase('starting', 'opening')
+                if not wait_for_display_ready(check):
+                    raise ValueError('X 显示不可用，人工验证浏览器无法启动')
                 self.driver = self.driver_factory(proxy)
                 with self.lock: self.owner = owner
             else:
