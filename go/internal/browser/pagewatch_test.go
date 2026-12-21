@@ -195,3 +195,23 @@ func TestPageWatchSignatureComponents(t *testing.T) {
 		}
 	}
 }
+func TestPageWatchChallengeSelfReloadIsNotProgress(t *testing.T) {
+	w := NewPageWatch(f64(1000))
+	stalledAt := -1.0
+	for i := 0; i < 800; i++ {
+		now := float64(i) * 0.25
+		// A Cloudflare challenge page reloading itself: a new document
+		// (TimeOrigin) with a new Ray ID and resource count each time.
+		state := &PageState{
+			Ready: "complete", Title: "Just a moment...",
+			Text:     "正在进行安全验证 Ray ID: " + string(rune('a'+i%26)),
+			Resources: 3 + i%4, TimeOrigin: 1700000000000 + float64(i),
+		}
+		if got := w.Observe("challenge", state, now); got == "stalled" && stalledAt < 0 {
+			stalledAt = now
+		}
+	}
+	if stalledAt < sidecar.ChallengeNoProgressWindow || stalledAt >= sidecar.ChallengeNoProgressWindow+5 {
+		t.Fatalf("self-reload challenge stalled at %v, want ~%v", stalledAt, sidecar.ChallengeNoProgressWindow)
+	}
+}

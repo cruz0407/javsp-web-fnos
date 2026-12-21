@@ -17,6 +17,10 @@ type PageState struct {
 	Resources   int
 	Interactive bool
 	Controls    []string
+	// TimeOrigin is performance.timeOrigin (document identity). A Cloudflare
+	// challenge page that reloads itself produces a new TimeOrigin; such a
+	// self-reload is not challenge progress.
+	TimeOrigin float64
 }
 
 // PageStateJS is the ported _PAGE_STATE_JS, adapted to a JS function
@@ -51,6 +55,8 @@ const PageStateJS = `() => {
   catch (error) { text = ''; }
   let resources = 0;
   try { resources = view.performance.getEntriesByType('resource').length; } catch (error) { resources = 0; }
+  let timeOrigin = 0;
+  try { timeOrigin = Number(view.performance.timeOrigin || 0); } catch (error) { timeOrigin = 0; }
   return {
     ready: document.readyState,
     url: String(location.href || ''),
@@ -58,7 +64,8 @@ const PageStateJS = `() => {
     text: text.slice(0, 2000),
     resources: resources,
     interactive: controls.length > 0,
-    controls: controls.slice(0, 8)
+    controls: controls.slice(0, 8),
+    time_origin: timeOrigin
   };
 }`
 
@@ -122,6 +129,9 @@ func probePageState(ctx context.Context, s Session) *PageState {
 	if n, ok := toFloat(m["resources"]); ok {
 		state.Resources = int(n)
 	}
+	if n, ok := toFloat(m["time_origin"]); ok {
+		state.TimeOrigin = n
+	}
 	if controls, ok := m["controls"].([]any); ok {
 		for _, c := range controls {
 			state.Controls = append(state.Controls, pyStr(c))
@@ -184,6 +194,7 @@ type PageWatch struct {
 	signature      *pageSignature
 	changedAt      *float64
 	readErrorSince *float64
+	document       float64 // first observed document identity of this challenge
 }
 
 // NewPageWatch builds a watch with an optional caller deadline.
@@ -199,6 +210,7 @@ func (w *PageWatch) Reset(keepChallenge bool) {
 	w.signature = nil
 	w.changedAt = nil
 	w.readErrorSince = nil
+	w.document = 0
 }
 
 // ReadFailed records a transient page-read failure; true once the failure has
@@ -217,6 +229,10 @@ func (w *PageWatch) ReadOK() { w.readErrorSince = nil }
 // "empty-stalled" for the current problem/page-state pair (observe parity).
 func (w *PageWatch) Observe(problem string, state *PageState, now float64) string {
 	if state != nil {
+		if state.TimeOrigin != 0 && w.document == 0 {
+			w.document = state.TimeOrigin
+		}
+		reloaded := state.TimeOrigin != 0 && w.document != 0 && state.TimeOrigin != w.document
 		sig := pageSignature{
 			ready:       state.Ready,
 			title:       state.Title,
@@ -226,7 +242,12 @@ func (w *PageWatch) Observe(problem string, state *PageState, now float64) strin
 		}
 		if w.signature == nil || sig != *w.signature {
 			w.signature = &sig
-			w.changedAt = &now
+			// A new document is the challenge page reloading itself, not
+			// progress towards a solved challenge: keep changedAt so the
+			// no-progress window still expires and the operator is prompted.
+			if !reloaded {
+				w.changedAt = &now
+			}
 		}
 	}
 	switch problem {

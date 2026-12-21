@@ -225,6 +225,11 @@ return (() => {
   catch (error) { text = ''; }
   let resources = 0;
   try { resources = view.performance.getEntriesByType('resource').length; } catch (error) { resources = 0; }
+  let timeOrigin = 0;
+  // Document identity: a Cloudflare challenge page that retries itself
+  // (location.reload) produces a new timeOrigin. Progress detection must not
+  // count that self-reload as progress (loop diagnosis 2026-12).
+  try { timeOrigin = Number(view.performance.timeOrigin || 0); } catch (error) { timeOrigin = 0; }
   return {
     ready: document.readyState,
     url: String(location.href || ''),
@@ -232,7 +237,8 @@ return (() => {
     text: text.slice(0, 2000),
     resources: resources,
     interactive: controls.length > 0,
-    controls: controls.slice(0, 8)
+    controls: controls.slice(0, 8),
+    time_origin: timeOrigin
   };
 })()
 """
@@ -271,6 +277,7 @@ class _PageWatch:
         self.signature = None
         self.changed_at = None
         self.read_error_since = None
+        self.document = None
 
     def reset(self, keep_challenge=False):
         """Restart progress detection after the operator refreshes or extends."""
@@ -280,6 +287,7 @@ class _PageWatch:
         self.signature = None
         self.changed_at = None
         self.read_error_since = None
+        self.document = None
 
     def read_failed(self, now):
         if self.read_error_since is None:
@@ -292,11 +300,20 @@ class _PageWatch:
     def observe(self, problem, state, now):
         """Return ``loading``, ``interactive``, ``manual``, ``stalled`` or ``empty-stalled``."""
         if state is not None:
+            document = state.get('time_origin')
+            if document and self.document is None:
+                self.document = document
+            reloaded = bool(document) and self.document is not None and document != self.document
             signature = (state.get('ready'), state.get('title'), state.get('text'),
                          state.get('resources'), bool(state.get('interactive')))
             if signature != self.signature:
                 self.signature = signature
-                self.changed_at = now
+                # A new document is the page reloading itself (Cloudflare
+                # challenge retry loop), not progress towards a solved
+                # challenge. Keep changed_at so the no-progress window still
+                # expires and the operator is prompted.
+                if not reloaded:
+                    self.changed_at = now
         if problem == 'login':
             self.challenge_since = self.empty_since = None
             return 'interactive'
