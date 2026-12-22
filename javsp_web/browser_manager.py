@@ -962,13 +962,46 @@ class BrowserManager:
                     self._closing_cond.notify_all()
             _ = lease_error
 
+    def _snapshot_session_before_quit(self, meta):
+        """Capture processes, mapped files and cgroup counters BEFORE quit.
+
+        Chromium's mapped binary/libraries/resources disappear from /proc as
+        soon as the browser exits, so the release set must be attributed while
+        the session is still alive; fadvise still runs only after every process
+        is confirmed gone.
+        """
+        snapshot = {
+            'seen_pids': set(),
+            'candidates': {},
+            'skipped': [],
+            'limitations': [],
+        }
+
+        def discover():
+            procs, _error = browser_release.session_processes(meta)
+            snapshot['seen_pids'].update(int(proc['pid']) for proc in procs if proc.get('pid'))
+            return procs
+
+        snapshot['discover'] = discover
+        snapshot['cgroup_before'] = browser_release.cgroup_snapshot()
+        snapshot['procs_before'] = discover()
+        result = browser_release.collect_candidates(meta, snapshot['procs_before'])
+        for entry in result['entries']:
+            snapshot['candidates'].setdefault(entry['path'], entry)
+        snapshot['skipped'].extend(result['skipped'])
+        snapshot['limitations'].extend(result['limitations'])
+        return snapshot
+
     def _release_driver(self, driver, reason=''):
         """Quit the driver, confirm the whole tree exited, fadvise and clean up."""
         meta = getattr(driver, '_javsp_session', None)
         meta = dict(meta) if isinstance(meta, dict) else {}
         report = None
         started = time.monotonic()
+        snapshot = None
         try:
+            if meta:
+                snapshot = self._snapshot_session_before_quit(meta)
             quit_error = ''
             try:
                 driver.quit()
@@ -985,7 +1018,8 @@ class BrowserManager:
                     quit_error = quit_error or type(exc).__name__
             quit_ms = round((time.monotonic() - started) * 1000.0, 1)
             if meta:
-                report = self._release_session_resources(meta, reason, quit_error, quit_ms, started)
+                report = self._release_session_resources(
+                    meta, reason, quit_error, quit_ms, started, snapshot)
         except Exception as exc:  # noqa: BLE001 - cleanup failure must not wedge the manager
             if meta:
                 report = {'event': 'browser_release', 'reason': reason,
@@ -993,17 +1027,29 @@ class BrowserManager:
         if report is not None:
             browser_release.emit_report(report)
 
-    def _release_session_resources(self, meta, reason, quit_error, quit_ms, started):
-        before = browser_release.cgroup_snapshot()
-        seen_pids = set()
+    def _release_session_resources(self, meta, reason, quit_error, quit_ms, started,
+                                   snapshot=None):
+        if snapshot is not None:
+            before = snapshot['cgroup_before']
+            procs_before = snapshot['procs_before']
+            candidates = snapshot['candidates']
+            skipped = list(snapshot['skipped'])
+            limitations_init = list(snapshot['limitations'])
+            seen_pids = snapshot['seen_pids']
+            discover = snapshot['discover']
+        else:
+            before = browser_release.cgroup_snapshot()
+            seen_pids = set()
 
-        def discover():
-            procs, _error = browser_release.session_processes(meta)
-            seen_pids.update(int(proc['pid']) for proc in procs if proc.get('pid'))
-            return procs
+            def discover():
+                procs, _error = browser_release.session_processes(meta)
+                seen_pids.update(int(proc['pid']) for proc in procs if proc.get('pid'))
+                return procs
 
-        procs_before = discover()
-        candidates = {}
+            procs_before = discover()
+            candidates = {}
+            skipped = []
+            limitations_init = []
 
         def collect(procs):
             result = browser_release.collect_candidates(meta, procs)
@@ -1012,6 +1058,7 @@ class BrowserManager:
             return result
 
         collected = collect(procs_before)
+        skipped.extend(collected['skipped'])
         after_quit_procs = discover()
         collect(after_quit_procs)
         termination = browser_release.terminate_process_tree(
@@ -1027,7 +1074,6 @@ class BrowserManager:
         blocked, map_notes = browser_release.mapped_by_other_processes(
             list(candidates), seen_pids)
         releasable = [entry for path, entry in sorted(candidates.items()) if path not in blocked]
-        skipped = list(collected['skipped'])
         for path in sorted(blocked):
             skipped.append({'path': path, 'reason': 'mapped_by_other_process'})
         fadvise = browser_release.release_pages(releasable)
@@ -1037,7 +1083,10 @@ class BrowserManager:
         kinds = {}
         for entry in candidates.values():
             kinds[entry['kind']] = kinds.get(entry['kind'], 0) + 1
-        limitations = list(collected['limitations']) + list(map_notes)
+        limitations = list(limitations_init) + list(collected['limitations']) + list(map_notes)
+        for note in post_walk.get('limitations', []):
+            if note not in limitations:
+                limitations.append(note)
         ok = bool(termination.get('ok') and cleanup.get('removed', False)
                   and not termination.get('errors'))
         report = {

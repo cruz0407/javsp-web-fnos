@@ -169,8 +169,14 @@ class ScenarioRecorder:
         return condition
 
     def finish(self, log_path, trigger_key, meta):
-        reports = [item for item in read_release_reports(log_path)
-                   if item.get('reason') == trigger_key]
+        deadline = time.monotonic() + 4.0
+        reports = []
+        while time.monotonic() < deadline:
+            reports = [item for item in read_release_reports(log_path)
+                       if item.get('reason') == trigger_key]
+            if reports:
+                break
+            time.sleep(0.05)
         report = reports[-1] if reports else {}
         self.result['report'] = report
         if not report:
@@ -184,7 +190,13 @@ class ScenarioRecorder:
         if base_dir:
             self.check('profile_dir_absent', not os.path.exists(base_dir), base_dir)
         files = report.get('files') or {}
-        fadvise = files.get('fadvise') or {}
+        fadvise = files.get('fadvise') if isinstance(files.get('fadvise'), dict) else {
+            'supported': files.get('fadvise_supported'),
+            'reason': files.get('fadvise_reason'),
+            'released': files.get('released'),
+            'bytes': files.get('released_bytes'),
+            'released_paths': files.get('released_paths'),
+        }
         self.check('fadvise_supported', fadvise.get('supported') is True,
                    str(fadvise.get('reason') or fadvise))
         self.check('fadvise_released_something', (fadvise.get('released') or 0) >= 1,
@@ -227,10 +239,10 @@ def _scenario_result(rec, meta, trigger_name, elapsed_ms, fetch_error=''):
     rec.result['fetch_error'] = fetch_error
     rec.result['profile_dir'] = (meta or {}).get('base_dir', '')
     rec.result['chromium_binary'] = (meta or {}).get('binary', '')
-    rec.result['released_bytes'] = ((rec.result.get('report') or {}).get('files') or {}) \
-        .get('fadvise', {}).get('bytes')
-    rec.result['released_count'] = ((rec.result.get('report') or {}).get('files') or {}) \
-        .get('fadvise', {}).get('released')
+    rec.result['released_bytes'] = rec.result.get('released_bytes') or (
+        ((rec.result.get('report') or {}).get('files') or {}).get('released_bytes'))
+    rec.result['released_count'] = rec.result.get('released_count') or (
+        ((rec.result.get('report') or {}).get('files') or {}).get('released'))
     return rec.result
 
 
