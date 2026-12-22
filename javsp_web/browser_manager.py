@@ -9,13 +9,14 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import browser_stealth, browser_uc
+from . import browser_release, browser_stealth, browser_uc
 from .discovery import is_challenge_page
 from .entry_tls import internal_scheme
 
@@ -29,6 +30,18 @@ CONTROL_SOCKET = '/tmp/javsp-xdesktop.sock'
 TERMINAL_TTL = 60.0
 TERMINAL_LIMIT = 64
 IDLE_REUSE_SECONDS = 60.0
+# Termination confirmation windows (seconds). ReapingChromeService.stop already
+# waits for its subreaper wrapper; the manager then confirms that every
+# process attributed to this session (profile marker / wrapper tree /
+# Chromedriver group) has exited, escalating SIGTERM -> SIGKILL.
+PROCESS_EXIT_GRACE = 0.2
+PROCESS_TERM_TIMEOUT = 2.5
+PROCESS_KILL_TIMEOUT = 2.5
+DEADLINE_TIMER_SLACK = 0.01
+# When the automatic budget is spent while a challenge is still auto-solving,
+# the fetch loop grants one bounded operator window; the watchdog waits this
+# long for that hand-over before treating the session as expired.
+FALLBACK_WATCH_GRACE = 1.0
 _PUBLIC_FIELDS = (
     'id', 'scope', 'host', 'status', 'expires_at', 'phase', 'viewable',
     'needs_interaction', 'stage_started_at', 'phase_deadline', 'total_deadline',
@@ -475,6 +488,11 @@ class ReapingChromeService:
                        *self.command_line_args()]
                 popen_kw = dict(getattr(self, 'popen_kw', {}) or {})
                 close_fds = popen_kw.pop('close_fds', sys.platform != 'win32')
+                # Own session/process group: a SIGKILL aimed at the parent
+                # (bridge/server) process group must not kill the wrapper
+                # before it reaps its Chromedriver/Chromium tree. The wrapper
+                # watches its parent PID and cleans up on parent death.
+                popen_kw.setdefault('start_new_session', os.name == 'posix')
                 self.process = subprocess.Popen(
                     cmd, env=env, close_fds=close_fds,
                     stdout=self.log_output, stderr=self.log_output,
@@ -511,6 +529,31 @@ class ReapingChromeService:
         return _Service(**dict({'executable_path': executable_path}, **kwargs))
 
 
+def _attach_session_meta(driver, base_dir, profile_dir, cache_dir, crash_dir,
+                         binary, driver_binary, wrapper_pid=None):
+    """Record the exact paths/processes this launch owns for complete release."""
+    meta = {
+        'base_dir': str(base_dir),
+        'profile_dir': str(profile_dir),
+        'cache_dir': str(cache_dir),
+        'crash_dir': str(crash_dir),
+        'binary': str(binary) if binary else '',
+        'driver_binary': str(driver_binary) if driver_binary else '',
+        'wrapper_pid': int(wrapper_pid) if isinstance(wrapper_pid, int) and wrapper_pid > 0 else None,
+    }
+    try:
+        driver._javsp_session = meta
+    except Exception:
+        pass
+    return meta
+
+
+def _service_wrapper_pid(service):
+    process = getattr(service, 'process', None)
+    pid = getattr(process, 'pid', None)
+    return pid if isinstance(pid, int) and pid > 0 else None
+
+
 def create_driver(proxy):
     if os.environ.get('JAVSP_GOOGLE_BROWSER_VNC') != '1':
         raise ValueError('人工验证需要容器的 Chromium/noVNC 远程浏览器环境')
@@ -523,24 +566,52 @@ def create_driver(proxy):
     uc_enabled = browser_uc.enabled()
     if uc_enabled:
         driver_binary = browser_uc.patched_driver(driver_binary)
+    # One private temporary directory per launch: explicit profile, disk cache
+    # and crash dumps. Chromium normally puts its cache inside the profile; a
+    # dedicated root lets the release step attribute mmapped/written files to
+    # this exact session and delete them after every process exited.
+    base_dir = Path(tempfile.mkdtemp(prefix=browser_release.SESSION_PREFIX))
+    profile_dir = base_dir / 'profile'
+    cache_dir = base_dir / 'cache'
+    crash_dir = base_dir / 'crash'
+    try:
+        for directory in (profile_dir, cache_dir, crash_dir):
+            directory.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        shutil.rmtree(base_dir, True)
+        raise ValueError('人工验证浏览器临时目录不可用，请检查容器 /tmp 权限') from None
     options = Options(); options.binary_location = binary
     for argument in ('--no-sandbox', '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check', '--window-size=1440,900'):
         options.add_argument(argument)
+    options.add_argument('--user-data-dir=' + str(profile_dir))
+    options.add_argument('--disk-cache-dir=' + str(cache_dir))
+    options.add_argument('--crash-dumps-dir=' + str(crash_dir))
     if proxy: options.add_argument('--proxy-server=' + proxy)
     stealth = browser_stealth.enabled()
     if uc_enabled:
         browser_uc.configure_options(options)
     if stealth:
         browser_stealth.configure_options(options, binary)
-    driver = webdriver.Chrome(service=ReapingChromeService(executable_path=driver_binary), options=options)
+    service = ReapingChromeService(executable_path=driver_binary)
+    try:
+        driver = webdriver.Chrome(service=service, options=options)
+    except Exception:
+        shutil.rmtree(base_dir, True)
+        raise
     try:
         if stealth:
             browser_stealth.install(driver, binary)
         driver.set_page_load_timeout(15)
         driver.set_window_position(0, 0); driver.set_window_size(1440, 900)
+        _attach_session_meta(driver, base_dir, profile_dir, cache_dir, crash_dir,
+                             binary, driver_binary, _service_wrapper_pid(service))
         return driver
     except Exception:
-        driver.quit()
+        try:
+            driver.quit()
+        except Exception:
+            pass
+        shutil.rmtree(base_dir, True)
         raise
 
 
@@ -609,6 +680,13 @@ class BrowserManager:
         self.lease = None
         self.idle_timer = None
         self.desktop_session = None
+        # Idle cleanup generation: a timer callback from an earlier session
+        # must never close a newer session's driver.
+        self._idle_gen = 0
+        self._idle_due = 0.0
+        # Serialises a new session behind a still-running full release.
+        self._driver_closing = False
+        self._closing_cond = threading.Condition(self.lock)
 
     def register_scope(self, scope, manual_timeout=180):
         self.close_scope(scope)
@@ -703,6 +781,10 @@ class BrowserManager:
                 self.terminals.pop(session_id, None)
 
     def _terminate_locked(self, item, reason):
+        timer = item.pop('_deadline_timer', None)
+        if timer is not None:
+            with contextlib.suppress(Exception):
+                timer.cancel()
         if item.get('_terminal_written'):
             return False
         item['_terminal_written'] = True
@@ -760,9 +842,13 @@ class BrowserManager:
             item['cancel'].set()
             self._terminate_locked(item, item['_cancel_reason'])
             owner = self.desktop_session == session_id
-        self._revoke_desktop(session_id)
+            reason = item['_cancel_reason']
+        # Terminate the browser tree first (memory release), then drop the
+        # noVNC viewer authorization; revoking imports the optional web stack
+        # and must never delay process termination.
         if owner:
-            self._close_driver_if_session(session_id)
+            self._close_driver_if_session(session_id, reason)
+        self._revoke_desktop(session_id)
         return True
 
     def refresh(self, session_id):
@@ -806,6 +892,7 @@ class BrowserManager:
             job = self.jobs.get(item.get('job_id'))
             if job and job.get('scope') == item.get('scope'):
                 job['expires'] = float(job.get('expires') or 0.0) + grant
+            self._arm_session_deadline_locked(item)
             return self._public_locked(item)
 
     def _revoke_desktop(self, session_id=None):
@@ -815,42 +902,305 @@ class BrowserManager:
         except Exception:
             pass
 
-    def _close_driver_if_session(self, session_id):
+    def _close_driver_if_session(self, session_id, reason=''):
         with self.lock:
             owned = self.desktop_session == session_id
         if owned:
-            self._close_driver()
+            self._close_driver(reason)
 
-    def _close_driver(self):
-        with self.lock:
-            if self.idle_timer: self.idle_timer.cancel(); self.idle_timer = None
-            driver, self.driver = self.driver, None
-            self.owner = None
-            lease, self.lease = self.lease, None
-            self.desktop_session = None
+    def _wait_driver_release(self, check):
+        """Wait for an in-flight full release before creating the next driver."""
+        while True:
+            with self.lock:
+                if not self._driver_closing:
+                    return
+                self._closing_cond.wait(timeout=0.05)
+            check()
+
+    def _cancel_idle_locked(self):
+        if self.idle_timer:
+            with contextlib.suppress(Exception):
+                self.idle_timer.cancel()
+            self.idle_timer = None
+        self._idle_gen += 1
+        self._idle_due = 0.0
+
+    def _close_driver(self, reason=''):
+        """Close the shared driver and fully release its session resources.
+
+        Only one caller performs the termination; concurrent callers wait
+        until the process tree is confirmed gone, page cache released and the
+        temporary profile removed, so no release of an older session can run
+        concurrently with a newer session's driver.
+        """
+        while True:
+            with self.lock:
+                self._cancel_idle_locked()
+                driver, self.driver = self.driver, None
+                self.owner = None
+                lease, self.lease = self.lease, None
+                self.desktop_session = None
+                if driver is not None:
+                    self._driver_closing = True
+                    break
+                if not self._driver_closing:
+                    break
+                self._closing_cond.wait(timeout=0.05)
         try:
-            if driver: driver.quit()
-        except Exception: pass
+            if driver is not None:
+                self._release_driver(driver, reason)
         finally:
+            lease_error = None
             if lease:
-                try: lease.release()
-                except RuntimeError: pass
+                try:
+                    lease.release()
+                except RuntimeError as exc:
+                    lease_error = exc
+            if driver is not None:
+                with self.lock:
+                    self._driver_closing = False
+                    self._closing_cond.notify_all()
+            _ = lease_error
 
-    def _expire_idle(self):
-        if self.operation.acquire(blocking=False):
-            try: self._close_driver()
-            finally: self.operation.release()
+    def _release_driver(self, driver, reason=''):
+        """Quit the driver, confirm the whole tree exited, fadvise and clean up."""
+        meta = getattr(driver, '_javsp_session', None)
+        meta = dict(meta) if isinstance(meta, dict) else {}
+        report = None
+        started = time.monotonic()
+        try:
+            quit_error = ''
+            try:
+                driver.quit()
+            except Exception as exc:  # noqa: BLE001 - always continue to the tree check
+                quit_error = type(exc).__name__
+            # A fake/partial driver may raise before Selenium reaches
+            # service.stop; stopping the service is idempotent.
+            service = getattr(driver, 'service', None)
+            stop = getattr(service, 'stop', None)
+            if callable(stop):
+                try:
+                    stop()
+                except Exception as exc:  # noqa: BLE001
+                    quit_error = quit_error or type(exc).__name__
+            quit_ms = round((time.monotonic() - started) * 1000.0, 1)
+            if meta:
+                report = self._release_session_resources(meta, reason, quit_error, quit_ms, started)
+        except Exception as exc:  # noqa: BLE001 - cleanup failure must not wedge the manager
+            if meta:
+                report = {'event': 'browser_release', 'reason': reason,
+                          'ok': False, 'error': f'release_failed: {type(exc).__name__}'}
+        if report is not None:
+            browser_release.emit_report(report)
+
+    def _release_session_resources(self, meta, reason, quit_error, quit_ms, started):
+        before = browser_release.cgroup_snapshot()
+        seen_pids = set()
+
+        def discover():
+            procs, _error = browser_release.session_processes(meta)
+            seen_pids.update(int(proc['pid']) for proc in procs if proc.get('pid'))
+            return procs
+
+        procs_before = discover()
+        candidates = {}
+
+        def collect(procs):
+            result = browser_release.collect_candidates(meta, procs)
+            for entry in result['entries']:
+                candidates.setdefault(entry['path'], entry)
+            return result
+
+        collected = collect(procs_before)
+        after_quit_procs = discover()
+        collect(after_quit_procs)
+        termination = browser_release.terminate_process_tree(
+            discover,
+            grace=PROCESS_EXIT_GRACE,
+            term_timeout=PROCESS_TERM_TIMEOUT,
+            kill_timeout=PROCESS_KILL_TIMEOUT,
+        )
+        # Files created in the profile/cache during shutdown are collected now
+        # (the process tree is confirmed gone).
+        post_walk = collect([])
+        after_exit = browser_release.cgroup_snapshot()
+        blocked, map_notes = browser_release.mapped_by_other_processes(
+            list(candidates), seen_pids)
+        releasable = [entry for path, entry in sorted(candidates.items()) if path not in blocked]
+        skipped = list(collected['skipped'])
+        for path in sorted(blocked):
+            skipped.append({'path': path, 'reason': 'mapped_by_other_process'})
+        fadvise = browser_release.release_pages(releasable)
+        skipped.extend(fadvise.get('skipped', []))
+        cleanup = browser_release.remove_session_dirs(meta)
+        after = browser_release.cgroup_snapshot()
+        kinds = {}
+        for entry in candidates.values():
+            kinds[entry['kind']] = kinds.get(entry['kind'], 0) + 1
+        limitations = list(collected['limitations']) + list(map_notes)
+        ok = bool(termination.get('ok') and cleanup.get('removed', False)
+                  and not termination.get('errors'))
+        report = {
+            'event': 'browser_release',
+            'reason': reason or '',
+            'ok': ok,
+            'session': {
+                'base_dir': meta.get('base_dir', ''),
+                'binary': meta.get('binary', ''),
+                'driver_binary': meta.get('driver_binary', ''),
+            },
+            'duration_ms': {
+                'quit': quit_ms,
+                'termination': termination.get('elapsed_ms'),
+                'total': round((time.monotonic() - started) * 1000.0, 1),
+            },
+            'quit_error': quit_error,
+            'processes_before': procs_before,
+            'processes_after': termination.get('remaining', []),
+            'zombies_after': termination.get('zombies', []),
+            'termination': {
+                'ok': termination.get('ok'),
+                'escalated': termination.get('escalated'),
+                'term_sent': termination.get('term_sent', []),
+                'kill_sent': termination.get('kill_sent', []),
+                'errors': termination.get('errors', []),
+            },
+            'files': {
+                'candidates': len(candidates),
+                'candidate_bytes': sum(int(entry.get('size') or 0) for entry in candidates.values()),
+                'kinds': kinds,
+                'fadvise_supported': fadvise.get('supported', False),
+                'fadvise_reason': fadvise.get('reason', ''),
+                'released': fadvise.get('released', 0),
+                'released_bytes': fadvise.get('bytes', 0),
+                'released_paths': fadvise.get('released_paths', []),
+                'skipped': skipped,
+                'failed': fadvise.get('failed', []),
+                'limitations': limitations,
+            },
+            'cleanup': cleanup,
+            'cgroup_before': before,
+            'cgroup_after_exit': after_exit,
+            'cgroup_after': after,
+        }
+        return report
+
+    def _session_deadline_delay_locked(self, item):
+        """Seconds until this session's nearest deadline, or None when unknown."""
+        now = time.monotonic()
+        wall = time.time()
+        candidates = []
+        item_deadline = item.get('_deadline_mono')
+        if item_deadline is not None:
+            candidates.append(float(item_deadline) - now)
+        record = self.scopes.get(item.get('token'))
+        if record is None:
+            return 0.0
+        if record.get('expires') is not None:
+            candidates.append(float(record['expires']) - now)
+        if record.get('deadline') is not None:
+            candidates.append(float(record['deadline']) - now)
+        if item.get('expires_at'):
+            candidates.append(float(item['expires_at']) - wall)
+        delays = [value for value in candidates if value is not None]
+        if not delays:
+            return None
+        return max(0.0, min(delays)) + DEADLINE_TIMER_SLACK
+
+    def _arm_session_deadline_locked(self, item):
+        """(Re)arm the per-session expiry watchdog.
+
+        The fetch loop's own check() handles the normal case; this timer is the
+        independent backstop that terminates the browser at the deadline even
+        when the fetch thread is blocked inside a Selenium call.
+        """
+        timer = item.pop('_deadline_timer', None)
+        if timer is not None:
+            with contextlib.suppress(Exception):
+                timer.cancel()
+        if item.get('_terminal_written') or item.get('cancel') is None:
             return
+        delay = self._session_deadline_delay_locked(item)
+        if delay is None:
+            return
+        timer = threading.Timer(delay, self._session_deadline, args=(item.get('id'),))
+        timer.daemon = True
+        item['_deadline_timer'] = timer
+        timer.start()
+
+    def _session_deadline(self, session_id):
+        """Expire a session whose deadline passed (independent of polling)."""
         with self.lock:
-            if self.driver is not None and self.idle_timer is not None:
-                timer = threading.Timer(.05, self._expire_idle)
-                timer.daemon = True
-                self.idle_timer = timer
-                timer.start()
+            item = self.requests.get(session_id)
+            if not item or item.get('_terminal_written'):
+                return
+            now = time.monotonic()
+            record = self.scopes.get(item.get('token'))
+            item_deadline = item.get('_deadline_mono')
+            expires_at = float(item.get('expires_at') or 0.0)
+            if record is None or float(record.get('expires') or 0.0) <= now:
+                reason = 'scope_closed'
+            elif record.get('deadline') is not None and now >= float(record['deadline']):
+                reason = 'timeout'
+            elif ((item_deadline is not None and now >= float(item_deadline))
+                    or (expires_at and time.time() >= expires_at)):
+                if item.get('_fallback_pending'):
+                    item_deadline_value = float(item_deadline or 0.0)
+                    if now < item_deadline_value + FALLBACK_WATCH_GRACE:
+                        delay = max(0.01, min(0.1, item_deadline_value + FALLBACK_WATCH_GRACE - now))
+                        timer = threading.Timer(delay, self._session_deadline, args=(session_id,))
+                        timer.daemon = True
+                        item['_deadline_timer'] = timer
+                        timer.start()
+                        return
+                reason = 'timeout'
+            else:
+                # Extended or granted a fallback window: re-arm for the new one.
+                self._arm_session_deadline_locked(item)
+                return
+            item['_cancel_reason'] = item.get('_cancel_reason') or reason
+            item['cancel'].set()
+            self._terminate_locked(item, item['_cancel_reason'])
+            owner = self.desktop_session == session_id
+        if owner:
+            self._close_driver(reason)
+        self._revoke_desktop(session_id)
+
+    def _expire_idle(self, generation=None):
+        """Idle-reuse timer callback; ignores callbacks from older generations."""
+        if generation is None:
+            return
+        while True:
+            with self.lock:
+                if generation != self._idle_gen or self.driver is None:
+                    return
+                now = time.monotonic()
+                due = float(self._idle_due or 0.0)
+                if now + 1e-9 < due:
+                    remaining = max(0.0, due - now)
+                    timer = threading.Timer(remaining, self._expire_idle, args=(generation,))
+                    timer.daemon = True
+                    self.idle_timer = timer
+                    timer.start()
+                    return
+            if self.operation.acquire(timeout=0.05):
+                try:
+                    with self.lock:
+                        if generation != self._idle_gen or self.driver is None:
+                            return
+                        self._idle_gen += 1
+                        self._idle_due = 0.0
+                    self._close_driver('idle')
+                    return
+                finally:
+                    self.operation.release()
+            with self.lock:
+                if generation != self._idle_gen or self.driver is None:
+                    return
 
     def _schedule_idle(self, token):
         with self.lock:
-            if self.idle_timer: self.idle_timer.cancel(); self.idle_timer = None
+            self._cancel_idle_locked()
             if self.driver is None:
                 return False
             delay = IDLE_REUSE_SECONDS
@@ -859,7 +1209,9 @@ class BrowserManager:
                 delay = min(delay, max(0.0, record['deadline'] - time.monotonic()))
             if delay <= 0:
                 return True
-            timer = threading.Timer(delay, self._expire_idle)
+            generation = self._idle_gen
+            self._idle_due = time.monotonic() + delay
+            timer = threading.Timer(delay, self._expire_idle, args=(generation,))
             timer.daemon = True
             self.idle_timer = timer
             timer.start()
@@ -879,22 +1231,26 @@ class BrowserManager:
             self.jobs = {key: value for key, value in self.jobs.items() if value['scope'] != scope}
             owner_scope = bool(self.owner and (self.owner[0] in tokens or self.owner[1] == scope))
             owns_desktop = self.desktop_session in affected or owner_scope
+        if owns_desktop:
+            self._close_driver('scope_closed')
         for session_id in affected:
             self._revoke_desktop(session_id)
-        if owns_desktop:
-            self._close_driver()
 
     def shutdown(self):
         with self.lock:
             self.scopes.clear()
-            for item in self.requests.values():
+            for item in list(self.requests.values()):
                 item['cancel'].set()
                 item['_suppress_terminal'] = True
+                timer = item.pop('_deadline_timer', None)
+                if timer is not None:
+                    with contextlib.suppress(Exception):
+                        timer.cancel()
             self.requests.clear()
             self.jobs.clear()
             self.terminals.clear()
         self._revoke_desktop()
-        self._close_driver()
+        self._close_driver('shutdown')
 
     def start(self, token, url, timeout, cookies, proxy):
         scope = self._scope(token)
@@ -970,7 +1326,9 @@ class BrowserManager:
             'expires_at': expires_at, 'cancel': threading.Event(), 'refresh': threading.Event(),
             'job_id': job_id, '_deadline_mono': deadline, '_watch_epoch': 0, 'extended_seconds': 0.0,
         }
-        with self.lock: self.requests[session_id] = item
+        with self.lock:
+            self.requests[session_id] = item
+            self._arm_session_deadline_locked(item)
         acquired = False
         touched = False
         success = False
@@ -1002,6 +1360,8 @@ class BrowserManager:
                 if job and job.get('scope') == item.get('scope'):
                     job['expires'] = float(job.get('expires') or 0.0) + grant
                 deadline = old_mono + grant
+                item['_fallback_pending'] = False
+                self._arm_session_deadline_locked(item)
             watch.deadline = deadline
 
         def check():
@@ -1012,7 +1372,11 @@ class BrowserManager:
                 if record.get('deadline') is not None and time.monotonic() >= record['deadline']:
                     raise _SessionStop('timeout', '人工验证等待超时')
             if item['cancel'].is_set():
-                raise _SessionStop(item.get('_cancel_reason') or 'cancelled', '人工验证已取消')
+                cancel_reason = item.get('_cancel_reason') or 'cancelled'
+                message = {'timeout': '人工验证等待超时',
+                           'scope_closed': '人工验证任务令牌已失效',
+                           'cancelled': '人工验证已取消'}.get(cancel_reason, '人工验证已取消')
+                raise _SessionStop(cancel_reason, message)
             if (time.monotonic() >= float(item.get('_deadline_mono') or deadline)
                     or time.time() >= item['expires_at']):
                 raise _SessionStop('timeout', '人工验证等待超时')
@@ -1031,6 +1395,7 @@ class BrowserManager:
                 item['phase_deadline'] = item['total_deadline']
                 if phase == 'waiting':
                     operator_prompted = True
+                    item['_fallback_pending'] = False
 
         try:
             while not acquired:
@@ -1039,12 +1404,13 @@ class BrowserManager:
             set_phase('starting', 'opening')
             check()
             owner = (token, scope, host.casefold(), proxy, _cookie_key(cookies))
+            self._wait_driver_release(check)
             with self.lock:
                 reuse = bool(self.driver is not None and self.lease is not None and self.owner == owner)
             if not reuse:
                 # A different owner never waits behind another session's idle
                 # reuse window: evict it and release the shared desktop first.
-                self._close_driver()
+                self._close_driver('evict')
                 if self.desktop_lock is None:
                     from .tasks import _google_browser_session_lock
                     desktop = _google_browser_session_lock
@@ -1061,7 +1427,7 @@ class BrowserManager:
             else:
                 touched = True
                 with self.lock:
-                    if self.idle_timer: self.idle_timer.cancel(); self.idle_timer = None
+                    self._cancel_idle_locked()
             with self.lock:
                 self.desktop_session = session_id
             set_phase('opening', 'opening')
@@ -1144,6 +1510,10 @@ class BrowserManager:
                 probe = (lambda: has_visible_password(driver)) if hasattr(driver, 'execute_script') else None
                 problem = page_problem(final_url, html, probe)
                 last_problem = problem
+                with self.lock:
+                    item['_fallback_pending'] = bool(
+                        problem == 'challenge' and manual_fallback_eligible
+                        and not manual_fallback_used and not operator_prompted)
                 if not problem:
                     if len(html.encode('utf-8')) > 12 * 1024 * 1024:
                         raise _SessionStop('page_too_large', '浏览器页面超过大小限制')
@@ -1196,18 +1566,19 @@ class BrowserManager:
                 self._terminate_locked(item, reason)
                 if self.desktop_session == session_id:
                     self.desktop_session = None
-            self._revoke_desktop(session_id)
             if acquired:
                 if not success:
                     if touched:
-                        self._close_driver()
+                        self._close_driver(reason)
                 else:
                     with self.lock:
                         live = token in self.scopes
                     if not live:
-                        self._close_driver()
+                        self._close_driver('scope_closed')
                     elif self._schedule_idle(token):
-                        self._close_driver()
+                        self._close_driver('idle')
+            self._revoke_desktop(session_id)
+            if acquired:
                 self.operation.release()
 
 

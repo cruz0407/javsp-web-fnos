@@ -1,0 +1,161 @@
+name: Browser release (Linux Chromium page-cache evidence)
+
+# Item 233 evidence workflow: runs the real manual-browser Chromium launch
+# (BrowserManager + Selenium + ReapingChromeService + browser_reaper) under
+# Xvfb on a loopback-only fixture page and measures the timely + complete
+# release of timeout/cancel/scope-close/idle paths (cgroup file/active_file/anon
+# before, after process exit and after posix_fadvise; process list to zero;
+# temporary profile removal; released file list). Never deploys and never
+# touches the production image/tag; the fixture server binds 127.0.0.1 only.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [cruz0407/copepod]
+    paths:
+      - .github/workflows/browser-release-linux.yml
+      - javsp_web/browser_manager.py
+      - javsp_web/browser_release.py
+      - javsp_web/browser_reaper.py
+      - javsp_web/browser_uc.py
+      - javsp_web/browser_stealth.py
+      - scripts/go_browser_bridge.py
+      - scripts/bench_browser_release.py
+      - tests/test_browser_release.py
+      - tests/test_browser_reaping.py
+      - tests/test_bridge_scope_contract.py
+      - tests/test_manual_browser_session.py
+      - go/internal/browser/release.go
+      - go/internal/browser/release_linux.go
+      - go/internal/browser/release_other.go
+      - go/internal/browser/release_linux_test.go
+      - go/internal/browser/release_test.go
+      - go/internal/browser/rod.go
+      - go/internal/browser/manager.go
+      - go/internal/sidecar/bridge_manager.go
+      - requirements.txt
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  browser-release:
+    name: Manual-browser Chromium release (Xvfb + cgroup + fadvise)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Python dependencies (web + vendor)
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install --no-cache-dir -r requirements.txt
+          python - <<'PY'
+          import selenium, undetected_chromedriver
+          print('deps ok', selenium.__version__)
+          PY
+
+      - name: Set up Go 1.22
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: true
+          cache-dependency-path: go/go.sum
+
+      - name: Install Xvfb and resolve Chromium/ChromeDriver
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get install -y --no-install-recommends xvfb
+          chrome="$(command -v google-chrome \
+            || command -v google-chrome-stable \
+            || command -v chromium \
+            || command -v chromium-browser || true)"
+          driver="$(command -v chromedriver || true)"
+          if [ -z "$driver" ] && [ -n "${CHROMEWEBDRIVER:-}" ] \
+             && [ -x "$CHROMEWEBDRIVER/chromedriver" ]; then
+            driver="$CHROMEWEBDRIVER/chromedriver"
+          fi
+          if [ -z "$chrome" ] || [ -z "$driver" ]; then
+            sudo apt-get install -y --no-install-recommends chromium chromium-driver || true
+            chrome="$(command -v chromium || command -v chromium-browser || true)"
+            driver="$(command -v chromedriver || true)"
+          fi
+          if [ -z "$chrome" ] || [ -z "$driver" ]; then
+            echo "::error::no Chrome/Chromium + ChromeDriver on the runner"
+            ls -l /usr/bin/google-chrome* /usr/bin/chromium* 2>/dev/null || true
+            ls -l "${CHROMEWEBDRIVER:-/nonexistent}" 2>/dev/null || true
+            exit 1
+          fi
+          echo "JAVSP_GOOGLE_CHROMIUM=$chrome" >> "$GITHUB_ENV"
+          echo "JAVSP_GOOGLE_CHROMEDRIVER=$driver" >> "$GITHUB_ENV"
+          {
+            echo '### Manual-browser binaries'
+            echo
+            echo "- chrome: \`$chrome\` — $("$chrome" --version 2>&1 | head -1)"
+            echo "- chromedriver: \`$driver\` — $("$driver" --version 2>&1 | head -1)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Python release and reaping tests
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s tests -p 'test_browser_release.py' -v
+          python -m unittest discover -s tests -p 'test_browser_reaping.py' -v
+          python -m unittest discover -s tests -p 'test_bridge_scope_contract.py' -v
+          python -m unittest discover -s tests -p 'test_manual_browser_session.py' -v
+
+      - name: Go browser release and bridge tests (Linux)
+        run: |
+          set -euo pipefail
+          cd go
+          go vet ./internal/browser ./internal/sidecar
+          go test ./internal/browser ./internal/sidecar -count=1 -v -run 'TestRelease|TestRemoveProfile|TestDiscoverRelease|TestCollectRelease|TestMappedByOther|TestFinishBrowserRelease|TestTerminateRelease|TestBridgeManager|TestRod'
+
+      - name: Real Chromium release measurement (Xvfb, loopback fixture)
+        env:
+          # The release path is identical for the unpatched chromedriver; keep
+          # CI deterministic and avoid a moving undetected-chromedriver patch.
+          JAVSP_BROWSER_UC: '0'
+        run: |
+          set -euo pipefail
+          mkdir -p browser-release-out
+          xvfb-run -a -s "-screen 0 1440x900x24" \
+            python3 scripts/bench_browser_release.py \
+              --json browser-release-out/measure.json \
+              --report browser-release-out/measure.md \
+              --log browser-release-out/releases.jsonl \
+              --scenarios timeout,cancel,scope,idle,switch \
+              --timeout-seconds 5 \
+              --keep-log
+          test -f browser-release-out/measure.json
+
+      - name: Publish measurement to the run summary
+        if: always()
+        run: |
+          set -uo pipefail
+          if [ -f browser-release-out/measure.md ]; then
+            cat browser-release-out/measure.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'measurement report missing; inspect the failed step and artifact' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload release evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-release-linux
+          path: browser-release-out/
+          retention-days: 14
+          if-no-files-found: warn

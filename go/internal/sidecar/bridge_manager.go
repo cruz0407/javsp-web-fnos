@@ -1044,6 +1044,7 @@ func (m *BridgeManager) pendingWorker(entry *bridgePendingFetch) {
 	}
 	m.mu.Lock()
 	entry.realJob = job
+	rawBody := entry.body
 	entry.body = nil
 	if entry.cancelled {
 		entry.state = "error"
@@ -1052,10 +1053,30 @@ func (m *BridgeManager) pendingWorker(entry *bridgePendingFetch) {
 		}
 		entry.errCode = "scope_closed"
 		m.mu.Unlock()
+		// A scope close raced with this forward: the fetch reached the bridge
+		// before the cancel flag was observed, so the session it just created
+		// must be closed now instead of waiting for the 30s reaper or the
+		// session's own budget deadline.
+		if rawBody != nil {
+			m.closeAfterCancelledFetch(port, rawBody)
+		}
 		return
 	}
 	entry.state = "ready"
 	m.mu.Unlock()
+}
+
+// closeAfterCancelledFetch forwards a best-effort scopes/close to the bridge
+// for a fetch that was cancelled while in flight. The Go scope already dropped
+// its token, so the bridge's token probe closes the matching Python scope even
+// when the close body carries no scope name.
+func (m *BridgeManager) closeAfterCancelledFetch(port int, body []byte) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, _, _, err := m.forward(ctx, port, http.MethodPost, "/internal/browser/scopes/close", body)
+	if err != nil {
+		m.cfg.Logf("bridge scope close after cancelled fetch failed: %v", err)
+	}
 }
 
 func (m *BridgeManager) pendingFail(entry *bridgePendingFetch, errText, errCode string) {
@@ -1073,17 +1094,44 @@ func (m *BridgeManager) pendingFail(entry *bridgePendingFetch, errText, errCode 
 	entry.body = nil
 }
 
-func (m *BridgeManager) pendingCancelStarting() {
+// fetchBodyScope extracts the optional scope name a caller passed with a
+// fetch (discovery verification sends it; worker fetches only carry the token).
+func fetchBodyScope(body []byte) string {
+	if len(body) == 0 {
+		return ""
+	}
+	var payload struct {
+		Scope string `json:"scope"`
+	}
+	if json.Unmarshal(body, &payload) != nil {
+		return ""
+	}
+	return strings.TrimSpace(payload.Scope)
+}
+
+// pendingCancelStarting marks cold-start pending fetches that belong to the
+// scope being closed as cancelled before they ever reach the bridge. Entries
+// that carry a different explicit scope belong to another live session and are
+// left untouched (a concurrent scope close must never kill a newer session);
+// token-only entries keep the legacy conservative cancel because the bridge
+// cannot attribute their token to a scope before forwarding them, and the
+// bridge's Go-token probe closes them immediately afterwards in any case.
+func (m *BridgeManager) pendingCancelStarting(scope string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, entry := range m.pending {
-		if entry.state == "starting" {
-			entry.cancelled = true
-			entry.state = "error"
-			entry.errText = bridgeTokenInvalidText
-			entry.errCode = "scope_closed"
-			entry.body = nil
+		if entry.state != "starting" {
+			continue
 		}
+		fetchScope := fetchBodyScope(entry.body)
+		if scope != "" && fetchScope != "" && fetchScope != scope {
+			continue
+		}
+		entry.cancelled = true
+		entry.state = "error"
+		entry.errText = bridgeTokenInvalidText
+		entry.errCode = "scope_closed"
+		entry.body = nil
 	}
 }
 
@@ -1130,16 +1178,60 @@ func (m *BridgeManager) pendingResult(w http.ResponseWriter, r *http.Request, en
 	})
 }
 
+// waitReadyForClose reserves the bridge for one scope-close request. While the
+// child is still starting because an in-flight fetch spawned it, the close
+// waits (bounded) for that start generation instead of being dropped by
+// proxyPassive; when the bridge is stopped no session can exist and the close
+// is a local no-op (it never spawns a bridge just to close).
+func (m *BridgeManager) waitReadyForClose(deadline time.Time) (int, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for {
+		if m.closing {
+			return 0, false
+		}
+		if m.state == BridgeStateReady {
+			if !m.aliveLocked() {
+				m.markStoppedLocked("人工验证浏览器桥已退出")
+				return 0, false
+			}
+			m.inflight++
+			m.lastActivity = time.Now()
+			m.cond.Broadcast()
+			return m.innerPort, true
+		}
+		if m.state == BridgeStateStopped || !time.Now().Before(deadline) {
+			return 0, false
+		}
+		// starting or stopping: wait for the next state transition.
+		m.waitLocked(deadline)
+	}
+}
+
 func (m *BridgeManager) handleScopeClose(w http.ResponseWriter, r *http.Request) {
 	body, errText := readBridgeRequestBody(r)
 	if errText != "" {
 		writeBridgeJSON(w, http.StatusBadRequest, map[string]any{"detail": errText})
 		return
 	}
-	m.pendingCancelStarting()
-	m.proxyPassive(w, r, http.MethodPost, bridgeRequestURI(r), body, func() {
+	m.pendingCancelStarting(fetchBodyScope(body))
+	deadline := time.Now().Add(m.cfg.StartTimeout + 2*time.Second)
+	port, ok := m.waitReadyForClose(deadline)
+	if !ok {
 		writeBridgeJSON(w, http.StatusOK, map[string]any{"ok": true})
-	})
+		return
+	}
+	defer m.endActive(true)
+	ctx, cancel := context.WithTimeout(r.Context(), m.cfg.ForwardTimeout)
+	defer cancel()
+	status, contentType, data, err := m.forward(ctx, port, http.MethodPost, bridgeRequestURI(r), body)
+	if err != nil {
+		// The close may still have run in the bridge; report the frozen ok
+		// shape rather than failing the caller's scope teardown.
+		writeBridgeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
+	writeBridgeRelay(w, status, contentType, data)
 }
 
 func (m *BridgeManager) handleSessionAction(w http.ResponseWriter, r *http.Request, path string) {

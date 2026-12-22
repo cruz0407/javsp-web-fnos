@@ -36,8 +36,9 @@ type CookieParam struct {
 type LaunchConfig struct {
 	Binary     string // Chromium binary (JAVSP_GOOGLE_CHROMIUM or PATH probe)
 	Proxy      string // validated http/socks4/socks5 URL, no credentials
-	ProfileDir string // fresh temp user-data-dir, removed on Close
-	WindowSize [2]int // default 1440x900
+	ProfileDir  string // fresh temp user-data-dir, removed on Close
+	ProfileRoot string // temp root the profile was created under (release safety)
+	WindowSize  [2]int // default 1440x900
 	Locale     string // default zh-CN
 	Stealth    bool   // install the ported STEALTH_JS before first navigation
 }

@@ -27,12 +27,14 @@ type rodDriver struct{}
 func NewRodDriver() Driver { return &rodDriver{} }
 
 type rodSession struct {
-	browser    *rod.Browser
-	page       *rod.Page
-	cancel     context.CancelFunc
-	profileDir string
-	args       []string
-	proc       browserProcess
+	browser     *rod.Browser
+	page        *rod.Page
+	cancel      context.CancelFunc
+	profileDir  string
+	profileRoot string
+	binary      string
+	args        []string
+	proc        browserProcess
 }
 
 // LaunchArgs exposes the sanitized command line for diagnostics/tests.
@@ -127,7 +129,8 @@ func (d *rodDriver) Launch(ctx context.Context, cfg LaunchConfig) (Session, erro
 		_ = os.RemoveAll(cfg.ProfileDir)
 		return nil, fmt.Errorf("rod new page: %w", err)
 	}
-	sess := &rodSession{browser: b, page: page, cancel: cancel, profileDir: cfg.ProfileDir, args: args, proc: proc}
+	sess := &rodSession{browser: b, page: page, cancel: cancel, profileDir: cfg.ProfileDir,
+		profileRoot: cfg.ProfileRoot, binary: cfg.Binary, args: args, proc: proc}
 
 	ua, meta, err := sess.resolveUA(cfg)
 	if err != nil {
@@ -275,6 +278,23 @@ func (s *rodSession) Eval(ctx context.Context, expression string) (any, error) {
 // keep the browser alive). The temp profile is removed afterwards.
 func (s *rodSession) Close() error {
 	var firstErr error
+	// Snapshot the session's processes, mapped files and cgroup counters
+	// BEFORE the browser exits so the release step can page-drop exactly the
+	// files this launch opened once every process is confirmed gone.
+	var snapshot *releaseSnapshot
+	if s.profileDir != "" {
+		rootPID := 0
+		if s.proc != nil {
+			rootPID = s.proc.PID()
+		}
+		snapshot = beginBrowserRelease(releaseMeta{
+			ProfileDir:  s.profileDir,
+			ProfileRoot: s.profileRoot,
+			Binary:      s.binary,
+			RootPID:     rootPID,
+			Reason:      "close",
+		})
+	}
 	if s.page != nil {
 		if err := s.page.Close(); err != nil && firstErr == nil {
 			firstErr = err
@@ -299,7 +319,12 @@ func (s *rodSession) Close() error {
 		s.cancel()
 		s.cancel = nil
 	}
-	if s.profileDir != "" {
+	if snapshot != nil {
+		finishBrowserRelease(snapshot)
+		s.profileDir = ""
+		s.profileRoot = ""
+		s.binary = ""
+	} else if s.profileDir != "" {
 		_ = os.RemoveAll(s.profileDir)
 		s.profileDir = ""
 	}

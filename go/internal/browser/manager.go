@@ -249,10 +249,11 @@ func (m *Manager) defaultFactory() func(string) (Session, error) {
 			driver = NewRodDriver()
 		}
 		sess, err := driver.Launch(context.Background(), LaunchConfig{
-			Binary:     binary,
-			Proxy:      proxy,
-			ProfileDir: profileDir,
-			WindowSize: [2]int{1440, 900},
+			Binary:      binary,
+			Proxy:       proxy,
+			ProfileDir:  profileDir,
+			ProfileRoot: m.cfg.ProfileRoot,
+			WindowSize:  [2]int{1440, 900},
 			Locale:     "zh-CN",
 			Stealth:    stealthEnabled(m.cfg),
 		})

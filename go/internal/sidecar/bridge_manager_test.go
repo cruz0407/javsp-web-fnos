@@ -581,6 +581,78 @@ func TestBridgeManagerPendingCancelledByScopeClose(t *testing.T) {
 	}
 }
 
+func TestBridgeManagerScopeCloseDuringStartForwardsToBridge(t *testing.T) {
+	mgr, state := newTestBridgeManager(t, func(cfg *BridgeManagerConfig, state *fakeBridgeState) {
+		state.write("startup_delay", "0.5")
+	})
+	base := mgr.BaseURL()
+	status, data := bridgeRequest(t, base, http.MethodPost, "/internal/browser/fetch",
+		[]byte(`{"token":"t","url":"http://127.0.0.1/","timeout":30,"scope":"discovery:closed"}`),
+		5*time.Second)
+	if status != http.StatusOK {
+		t.Fatalf("fetch status=%d body=%s", status, string(data))
+	}
+	jobID, _ := bridgeJSONMap(t, data)["job_id"].(string)
+	if !strings.HasPrefix(jobID, "pending-") {
+		t.Fatalf("cold fetch job id %q", jobID)
+	}
+	// The bridge is still starting; the close must wait for that generation
+	// and be forwarded instead of being dropped by the passive proxy.
+	status, data = bridgeRequest(t, base, http.MethodPost, "/internal/browser/scopes/close",
+		[]byte(`{"scope":"discovery:closed"}`), 6*time.Second)
+	if status != http.StatusOK || string(data) != `{"ok":true}` {
+		t.Fatalf("scope close: %d %s", status, string(data))
+	}
+	waitBridgeReady(t, mgr)
+	waitBridgeCondition(t, 2*time.Second, "forwarded scope close", func() bool {
+		for _, line := range state.lines("calls.log") {
+			if line == "scopes/close" {
+				return true
+			}
+		}
+		return false
+	})
+	if fetches := state.lines("fetch.log"); len(fetches) != 0 {
+		// The matching-scope pending fetch was cancelled before reaching the
+		// bridge; the close still reached it once the child was ready.
+		t.Fatalf("cancelled pending fetch reached bridge: %v", fetches)
+	}
+}
+
+func TestBridgeManagerScopeCloseDoesNotCancelOtherScopePendingFetch(t *testing.T) {
+	mgr, state := newTestBridgeManager(t, func(cfg *BridgeManagerConfig, state *fakeBridgeState) {
+		state.write("startup_delay", "0.5")
+	})
+	base := mgr.BaseURL()
+	status, data := bridgeRequest(t, base, http.MethodPost, "/internal/browser/fetch",
+		[]byte(`{"token":"t2","url":"http://127.0.0.1/","timeout":30,"scope":"discovery:keep"}`),
+		5*time.Second)
+	if status != http.StatusOK {
+		t.Fatalf("fetch status=%d body=%s", status, string(data))
+	}
+	keepJob, _ := bridgeJSONMap(t, data)["job_id"].(string)
+	status, data = bridgeRequest(t, base, http.MethodPost, "/internal/browser/scopes/close",
+		[]byte(`{"scope":"discovery:closed"}`), 6*time.Second)
+	if status != http.StatusOK || string(data) != `{"ok":true}` {
+		t.Fatalf("scope close: %d %s", status, string(data))
+	}
+	// Another scope's cold fetch must still reach the bridge and keep its
+	// synthetic job alive (not be marked scope_closed by the close).
+	waitBridgeCondition(t, 4*time.Second, "other scope fetch forwarded", func() bool {
+		return len(state.lines("fetch.log")) == 1
+	})
+	waitBridgeCondition(t, 2*time.Second, "other scope result not cancelled", func() bool {
+		_, payload, _ := bridgeGetResult(t, base, keepJob)
+		if payload["state"] == "error" {
+			t.Fatalf("concurrent scope close cancelled another scope's fetch: %v", payload)
+		}
+		return payload["state"] == "pending"
+	})
+	if call := state.lines("calls.log"); len(call) == 0 {
+		t.Fatalf("expected forwarded calls, got none")
+	}
+}
+
 func TestBridgeManagerStartFailureReportedAndRetried(t *testing.T) {
 	mgr, state := newTestBridgeManager(t, func(cfg *BridgeManagerConfig, state *fakeBridgeState) {
 		state.write("never_ready", "1")

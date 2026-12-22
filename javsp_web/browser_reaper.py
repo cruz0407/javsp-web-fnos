@@ -101,7 +101,8 @@ class TreeReaper:
 
     def __init__(self, spawn, *, reap=None, descendants=None, signal_tree=None,
                  sleep=time.sleep, clock=time.monotonic, grace=0.25,
-                 term_timeout=3.0, kill_timeout=3.0):
+                 term_timeout=3.0, kill_timeout=3.0, parent_pid=None,
+                 ppid=None):
         self.spawn = spawn
         self.reap = reap or _reap_any
         self.descendants = descendants or _live_descendants
@@ -111,6 +112,12 @@ class TreeReaper:
         self.grace = grace
         self.term_timeout = term_timeout
         self.kill_timeout = kill_timeout
+        # When launched as the bridge/server child (a reaping wrapper started
+        # in its own session), a parent-process death for any reason -- even a
+        # SIGKILL that never reaches this wrapper's own group -- must still
+        # terminate the Chromedriver/Chromium tree instead of orphaning it.
+        self.parent_pid = parent_pid
+        self.ppid = ppid or os.getppid
         self.child = None
         self.child_pid = None
         self.status = None
@@ -186,6 +193,13 @@ class TreeReaper:
                 self._drain()
                 if self.status is not None or self.stopping:
                     break
+                if self.parent_pid is not None:
+                    try:
+                        if self.ppid() != self.parent_pid:
+                            self.stopping = True
+                            break
+                    except OSError:
+                        pass
                 self.sleep(0.02)
             self.cleanup(force=self.stopping)
             return self.exit_code()
@@ -206,7 +220,8 @@ def main(argv=None):
         print('usage: python -m javsp_web.browser_reaper -- <command> [args...]', file=sys.stderr)
         return 2
     become_subreaper()
-    reaper = TreeReaper(_spawn)
+    parent_pid = os.getppid() if os.name == 'posix' else None
+    reaper = TreeReaper(_spawn, parent_pid=parent_pid)
 
     def stop(signum, frame):
         reaper.stopping = True
