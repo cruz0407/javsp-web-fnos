@@ -528,21 +528,6 @@ func (s *Service) generateStillsLocked(task map[string]any, count int, logf func
 		return LocalStillsResult{}, err
 	}
 	expired := false
-	// One hardware process for the whole job: the decoder context (VAAPI ~0.3 s
-	// per process) is initialised once instead of once per 8-frame chunk. The
-	// chunk loop below still owns the software fallback and the per-frame
-	// retries, so the results are the same as before.
-	attempt0 := make([]FrameSpec, count)
-	for index := 0; index < count; index++ {
-		attempt0[index] = FrameSpec{
-			Timestamp: points[index][0],
-			Target:    filepath.Join(temp, fmt.Sprintf("%03d-0.jpg", index+1)),
-		}
-	}
-	batchSettled := make([]bool, count)
-	if remaining := time.Until(deadline).Seconds(); remaining > 1.0 {
-		batchSettled = s.ffmpeg.ExtractFramesBatch(ctx, ffmpegPath, video, attempt0, stillsFilter, remaining, "3")
-	}
 	for first := 0; first < count; first += stillsFrameBatch {
 		if time.Now().After(deadline) {
 			logf("FC2 本地剧照：抽帧耗时超限，已保留已生成画面")
@@ -556,25 +541,17 @@ func (s *Service) generateStillsLocked(task map[string]any, count int, logf func
 		var batch []FrameSpec
 		var indexes []int
 		for index := first; index < last; index++ {
-			batch = append(batch, attempt0[index])
+			batch = append(batch, FrameSpec{
+				Timestamp: points[index][0],
+				Target:    filepath.Join(temp, fmt.Sprintf("%03d-0.jpg", index+1)),
+			})
 			indexes = append(indexes, index)
 		}
-		settled := make([]bool, len(batch))
-		var pending []FrameSpec
-		var pendingAt []int
-		for i := range batch {
-			if batchSettled[indexes[i]] {
-				settled[i] = true
-				continue
-			}
-			pending = append(pending, batch[i])
-			pendingAt = append(pendingAt, i)
-		}
-		if len(pending) > 0 && remaining > 1.0 {
-			results := s.ffmpeg.ExtractFrames(ctx, ffmpegPath, video, pending, stillsFilter, remaining, "3", nil)
-			for i, ok := range results {
-				settled[pendingAt[i]] = ok
-			}
+		var settled []bool
+		if remaining > 1.0 {
+			settled = s.ffmpeg.ExtractFrames(ctx, ffmpegPath, video, batch, stillsFilter, remaining, "3", nil)
+		} else {
+			settled = make([]bool, len(batch))
 		}
 		for i, done := range settled {
 			index := indexes[i]

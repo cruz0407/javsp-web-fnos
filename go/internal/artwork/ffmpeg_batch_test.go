@@ -46,6 +46,23 @@ func countExtractionRuns(calls []string) (batches int, singles int) {
 	return batches, singles
 }
 
+// extractionInputCounts returns the -map (multi-input) count of every
+// extraction command; single-frame commands are reported as 1.
+func extractionInputCounts(calls []string) []int {
+	var counts []int
+	for _, call := range calls {
+		if !strings.Contains(call, ".jpg") {
+			continue
+		}
+		n := strings.Count(call, " -map ")
+		if n == 0 {
+			n = 1
+		}
+		counts = append(counts, n)
+	}
+	return counts
+}
+
 func modePtr(value string) *string { return &value }
 
 func frameSpecs(dir string, count int) []FrameSpec {
@@ -59,136 +76,18 @@ func frameSpecs(dir string, count int) []FrameSpec {
 	return frames
 }
 
-// TestExtractFramesBatchUsesOneHardwareProcessPerJob pins the B10 batching: the
-// attempt-0 frames of a whole job run in a single FFmpeg process, so the VAAPI
-// context is initialised once instead of once per 8-frame chunk.
-func TestExtractFramesBatchUsesOneHardwareProcessPerJob(t *testing.T) {
-	runner := newFakeFFmpegRunner()
-	ff := newHardwareFakeFFmpeg(runner)
-	dir := t.TempDir()
-	frames := frameSpecs(dir, 40)
-
-	results := ff.ExtractFramesBatch(context.Background(), "ffmpeg", "/movies/ABC-123.mp4", frames, previewFilter, 60, "3")
-	if len(results) != len(frames) {
-		t.Fatalf("results length = %d, want %d", len(results), len(frames))
-	}
-	for i, ok := range results {
-		if !ok {
-			t.Fatalf("frame %d was not settled by the job-level hardware pass", i)
-		}
-	}
-	batches, singles := countExtractionRuns(runner.callsSnapshot())
-	if batches != 1 || singles != 0 {
-		t.Fatalf("extraction runs = %d batches / %d singles, want 1/0", batches, singles)
-	}
-	var batch string
-	for _, call := range runner.callsSnapshot() {
-		if strings.Contains(call, "-map ") {
-			batch = call
-			break
-		}
-	}
-	if got := strings.Count(batch, "-map "); got != 40 {
-		t.Fatalf("batch process maps %d inputs, want 40", got)
-	}
-	if got := strings.Count(batch, "-hwaccel vaapi -hwaccel_device /dev/dri/renderD128"); got != 40 {
-		t.Fatalf("batch process requests hwaccel %d times, want 40 (one per input)", got)
-	}
-	// One process, one init: every input uses the multi-input -map form.
-	if strings.Count(batch, "-i /movies/ABC-123.mp4") != 40 {
-		t.Fatalf("batch process inputs = %d, want 40", strings.Count(batch, "-i /movies/ABC-123.mp4"))
-	}
-	if got := strings.Count(batch, "-frames:v 1"); got != 40 {
-		t.Fatalf("batch process outputs %d frames, want 40", got)
-	}
-}
-
-// TestExtractFramesBatchSoftwareSkipsHardwareSilently keeps the software path
-// untouched: with the decoder set to none the batch does nothing and the
-// caller's chunked software pass handles every frame as before.
-func TestExtractFramesBatchSoftwareSkipsHardwareSilently(t *testing.T) {
-	runner := newFakeFFmpegRunner()
-	ff := newFakeFFmpeg(runner) // mode none
-	dir := t.TempDir()
-	frames := frameSpecs(dir, 16)
-	results := ff.ExtractFramesBatch(context.Background(), "ffmpeg", "/movies/ABC-123.mp4", frames, previewFilter, 60, "3")
-	for i, ok := range results {
-		if ok {
-			t.Fatalf("frame %d settled without a hardware decoder", i)
-		}
-	}
-	if batches, singles := countExtractionRuns(runner.callsSnapshot()); batches != 0 || singles != 0 {
-		t.Fatalf("software mode must not run the hardware batch: %d/%d", batches, singles)
-	}
-}
-
-// TestExtractFramesBatchDegradesOnHardwareFailure keeps the ffmpeg_hwaccel
-// semantics: a failing hardware batch degrades the decoder (soft fallback for
-// the rest of the process) and every frame is left to the caller's chunked
-// path; Reset/SetMode clear the degraded state again.
-func TestExtractFramesBatchDegradesOnHardwareFailure(t *testing.T) {
-	runner := newFakeFFmpegRunner()
-	runner.failExtraction = true
-	ff := newHardwareFakeFFmpeg(runner)
-	dir := t.TempDir()
-	frames := frameSpecs(dir, 12)
-
-	if chosen := ff.Detect("ffmpeg", false); chosen.Name != "vaapi" {
-		t.Fatalf("decoder before batch = %q, want vaapi", chosen.Name)
-	}
-	results := ff.ExtractFramesBatch(context.Background(), "ffmpeg", "/movies/ABC-123.mp4", frames, previewFilter, 60, "3")
-	for i, ok := range results {
-		if ok {
-			t.Fatalf("frame %d settled although the hardware batch failed", i)
-		}
-	}
-	// The batch process ran once and was not retried frame by frame.
-	if batches, singles := countExtractionRuns(runner.callsSnapshot()); batches != 1 || singles != 0 {
-		t.Fatalf("extraction runs after failure = %d/%d, want 1/0", batches, singles)
-	}
-	degraded := ff.Detect("ffmpeg", false)
-	if degraded.Name != "none" || !strings.Contains(degraded.Reason, "已回退软件解码") {
-		t.Fatalf("decoder after batch failure = %+v, want software fallback", degraded)
-	}
-	// The degraded decoder is cached: a second batch starts no ffmpeg process.
-	before := len(runner.callsSnapshot())
-	second := ff.ExtractFramesBatch(context.Background(), "ffmpeg", "/movies/ABC-123.mp4", frames, previewFilter, 60, "3")
-	for i, ok := range second {
-		if ok {
-			t.Fatalf("frame %d settled after degrade", i)
-		}
-	}
-	if len(runner.callsSnapshot()) != before {
-		t.Fatal("degraded decoder must not start another hardware batch")
-	}
-
-	// Reset clears the degraded decoder and the probe cache (existing contract).
-	ff.Reset()
-	runner.failExtraction = false
-	if chosen := ff.Detect("ffmpeg", false); chosen.Name != "vaapi" {
-		t.Fatalf("decoder after Reset = %q, want vaapi", chosen.Name)
-	}
-	// SetMode also clears the cached decoder.
-	if err := ff.SetMode(modePtr("none")); err != nil {
-		t.Fatal(err)
-	}
-	if chosen := ff.Detect("ffmpeg", false); chosen.Name != "none" {
-		t.Fatalf("decoder after SetMode(none) = %q, want none", chosen.Name)
-	}
-	if err := ff.SetMode(modePtr("vaapi")); err != nil {
-		t.Fatal(err)
-	}
-	if chosen := ff.Detect("ffmpeg", false); chosen.Name != "vaapi" || chosen.Device != "/dev/dri/renderD128" {
-		t.Fatalf("decoder after SetMode(vaapi) = %+v", chosen)
-	}
-}
-
-// TestPreviewJobRunsOneHardwareProcessPerJob covers the caller wiring: a
-// 27-frame preview with VAAPI available starts one extraction process (not
-// four 8-frame chunks) and still produces the same collage.
-func TestPreviewJobRunsOneHardwareProcessPerJob(t *testing.T) {
+// TestPreviewJobChunksHardwareDecodeAtMostEightInputs pins the Python-parity
+// chunking: a 27-frame preview runs hardware ffmpeg processes of at most 8
+// inputs, like javsp_web.ffmpeg_hwaccel.extract_frames (local_preview's
+// _FRAME_BATCH=8). The previous Go-only job-level batch sent all 27/40 inputs
+// to one process, which multiplies VAAPI contexts and can time out under the
+// 10 s per-process hardware budget; that failure degraded the whole process to
+// software. The fake runner rejects any hardware invocation above 8 inputs so
+// the regression is deterministic without a real GPU.
+func TestPreviewJobChunksHardwareDecodeAtMostEightInputs(t *testing.T) {
 	f := newTestFixture(t)
 	runner := newFakeFFmpegRunner()
+	runner.maxHardwareInputs = previewFrameBatch
 	f.service.ffmpeg = newHardwareFakeFFmpeg(runner)
 	item := f.service.getFilmDetail(context.Background(), f.taskID)
 	result, err := f.service.generatePreview(f.taskID, item, true, 4, 30, nil)
@@ -198,33 +97,152 @@ func TestPreviewJobRunsOneHardwareProcessPerJob(t *testing.T) {
 	if result.Status != "done" || result.FramesTotal != 27 || result.FramesDone < 1 {
 		t.Fatalf("result = %+v", result)
 	}
+	if chosen := f.service.ffmpeg.Detect("ffmpeg", false); chosen.Name != "vaapi" {
+		t.Fatalf("decoder after preview = %+v, want vaapi (no degrade)", chosen)
+	}
 	batches, singles := countExtractionRuns(runner.callsSnapshot())
-	if batches != 1 {
-		t.Fatalf("preview extraction processes = %d, want 1 (one VAAPI init per job)", batches)
+	if batches != 4 || singles != 0 {
+		t.Fatalf("extraction runs = %d batches / %d singles, want 4/0", batches, singles)
 	}
-	if singles != 0 {
-		t.Fatalf("preview single-frame retries = %d, want 0 when every frame settled", singles)
-	}
-	var batch string
-	for _, call := range runner.callsSnapshot() {
-		if strings.Contains(call, "-map ") {
-			batch = call
-			break
+	for i, n := range extractionInputCounts(runner.callsSnapshot()) {
+		if n > previewFrameBatch {
+			t.Fatalf("hardware extraction %d has %d inputs, want <= %d", i, n, previewFrameBatch)
 		}
 	}
-	if got := strings.Count(batch, "-map "); got != 27 {
-		t.Fatalf("preview batch maps %d frames, want 27", got)
+	// Every hardware chunk registers the render node once and shares it.
+	hardwareChunks := 0
+	for _, call := range runner.callsSnapshot() {
+		if !strings.Contains(call, ".jpg") || !strings.Contains(call, "-hwaccel") {
+			continue
+		}
+		hardwareChunks++
+		if got := strings.Count(call, "-init_hw_device vaapi=javsp_hw:/dev/dri/renderD128"); got != 1 {
+			t.Fatalf("chunk registers VAAPI device %d times, want 1: %s", got, call)
+		}
+		if strings.Contains(call, "-hwaccel_device /dev/dri/renderD128") {
+			t.Fatalf("chunk repeats the render node per input instead of the named device: %s", call)
+		}
+		if got := strings.Count(call, "-hwaccel_device javsp_hw"); got == 0 {
+			t.Fatalf("chunk does not reference the shared VAAPI device: %s", call)
+		}
+	}
+	if hardwareChunks != 4 {
+		t.Fatalf("hardware chunks = %d, want 4", hardwareChunks)
+	}
+}
+
+// TestStillsJobHardwareBatchStaysWithinChunk mirrors the preview chunking for
+// the FC2 stills job (8 frames by default): one hardware process of 8 inputs.
+func TestStillsJobHardwareBatchStaysWithinChunk(t *testing.T) {
+	f := newFC2Fixture(t)
+	runner := newFakeFFmpegRunner()
+	runner.maxHardwareInputs = stillsFrameBatch
+	f.service.ffmpeg = newHardwareFakeFFmpeg(runner)
+	task := f.service.getFilmDetail(context.Background(), f.taskID)
+	result, err := f.service.generateStills(task, 8, nil, rand.New(rand.NewSource(1)), 60)
+	if err != nil {
+		t.Fatalf("generateStills failed: %v", err)
+	}
+	if result.Generated < 1 {
+		t.Fatalf("result = %+v", result)
+	}
+	if chosen := f.service.ffmpeg.Detect("ffmpeg", false); chosen.Name != "vaapi" {
+		t.Fatalf("decoder after stills = %+v, want vaapi", chosen)
+	}
+	batches, singles := countExtractionRuns(runner.callsSnapshot())
+	if batches != 1 || singles != 0 {
+		t.Fatalf("stills extraction runs = %d batches / %d singles, want 1/0", batches, singles)
+	}
+	for i, n := range extractionInputCounts(runner.callsSnapshot()) {
+		if n > stillsFrameBatch {
+			t.Fatalf("stills batch %d has %d inputs, want <= %d", i, n, stillsFrameBatch)
+		}
+	}
+}
+
+// TestExtractFramesDegradesOnHardwareFailureAndStatusShowsNone covers the
+// Python fallback contract: a failed hardware extraction degrades the cached
+// decoder to software. The status payload then reports effective=none with the
+// degrade reason while the backend probe still says vaapi ready, which is the
+// "probe succeeded but extraction is software" branch observed in production.
+func TestExtractFramesDegradesOnHardwareFailureAndStatusShowsNone(t *testing.T) {
+	runner := newFakeFFmpegRunner()
+	runner.failExtraction = true
+	ff := newHardwareFakeFFmpeg(runner)
+	dir := t.TempDir()
+	frames := frameSpecs(dir, 8)
+
+	if chosen := ff.Detect("ffmpeg", false); chosen.Name != "vaapi" {
+		t.Fatalf("decoder before extraction = %q, want vaapi", chosen.Name)
+	}
+	results := ff.ExtractFrames(context.Background(), "ffmpeg", "/movies/ABC-123.mp4", frames, previewFilter, 60, "3", nil)
+	for i, ok := range results {
+		if ok {
+			t.Fatalf("frame %d settled although the hardware extraction failed", i)
+		}
+	}
+	degraded := ff.Detect("ffmpeg", false)
+	if degraded.Name != "none" || !strings.Contains(degraded.Reason, "已回退软件解码") {
+		t.Fatalf("decoder after failure = %+v, want software fallback", degraded)
+	}
+	status := ff.Status()
+	effective := asMap(mustGet(status, "effective"))
+	if effective["name"] != "none" || effective["hardware"] != false || !strings.Contains(stringOf(effective["reason"]), "已回退软件解码") {
+		t.Fatalf("status effective = %v, want none/software fallback", effective)
+	}
+	backends := asList(mustGet(status, "backends"))
+	vaapi := asMap(backends[0])
+	if vaapi["ready"] != true {
+		t.Fatalf("vaapi backend = %v, want ready=true (probe still succeeds)", vaapi)
+	}
+
+	// The degraded decoder is cached: a second extraction starts no hardware
+	// process and sends no -hwaccel flags.
+	runner.mu.Lock()
+	runner.failExtraction = false
+	runner.mu.Unlock()
+	before := len(runner.callsSnapshot())
+	second := ff.ExtractFrames(context.Background(), "ffmpeg", "/movies/ABC-123.mp4", frames, previewFilter, 60, "3", nil)
+	for i, ok := range second {
+		if !ok {
+			t.Fatalf("software fallback frame %d failed", i)
+		}
+	}
+	for _, call := range runner.callsSnapshot()[before:] {
+		if strings.Contains(call, ".jpg") && strings.Contains(call, "-hwaccel ") {
+			t.Fatalf("degraded decoder started a hardware extraction: %s", call)
+		}
+	}
+
+	// Reset clears the degraded decoder and the probe cache (existing contract).
+	ff.Reset()
+	runner.failExtraction = false
+	if chosen := ff.Detect("ffmpeg", false); chosen.Name != "vaapi" {
+		t.Fatalf("decoder after Reset = %q, want vaapi", chosen)
+	}
+	// SetMode also clears the cached decoder.
+	if err := ff.SetMode(modePtr("none")); err != nil {
+		t.Fatal(err)
+	}
+	if chosen := ff.Detect("ffmpeg", false); chosen.Name != "none" {
+		t.Fatalf("decoder after SetMode(none) = %q, want none", chosen)
+	}
+	if err := ff.SetMode(modePtr("vaapi")); err != nil {
+		t.Fatal(err)
+	}
+	if chosen := ff.Detect("ffmpeg", false); chosen.Name != "vaapi" || chosen.Device != "/dev/dri/renderD128" {
+		t.Fatalf("decoder after SetMode(vaapi) = %+v", chosen)
 	}
 }
 
 // TestPreviewJobFallsBackToChunkedSoftwareWhenHardwareFails keeps the fallback:
-// when the job-level hardware batch fails, the preview still completes in
-// software chunks of 8 with the existing per-frame retries.
+// when a hardware chunk fails, the preview still completes in software chunks
+// of 8 with the existing per-frame retries.
 func TestPreviewJobFallsBackToChunkedSoftwareWhenHardwareFails(t *testing.T) {
 	f := newTestFixture(t)
 	runner := newFakeFFmpegRunner()
 	f.service.ffmpeg = newHardwareFakeFFmpeg(runner)
-	// The first frame batch fails once (hardware), then software chunks work.
+	// The first hardware batch fails once, then software chunks work.
 	runner.failFirstBatch = true
 	item := f.service.getFilmDetail(context.Background(), f.taskID)
 	result, err := f.service.generatePreview(f.taskID, item, true, 4, 30, nil)
@@ -235,42 +253,88 @@ func TestPreviewJobFallsBackToChunkedSoftwareWhenHardwareFails(t *testing.T) {
 		t.Fatalf("result = %+v", result)
 	}
 	batches, singles := countExtractionRuns(runner.callsSnapshot())
-	// 1 failed job-level hardware process + ceil(27/8)=4 software chunks.
+	// 1 failed hardware chunk + ceil(27/8)=4 software chunks.
 	if batches != 5 || singles != 0 {
 		t.Fatalf("fallback extraction runs = %d batches / %d singles, want 5/0", batches, singles)
 	}
 	hwBatches := 0
 	for _, call := range runner.callsSnapshot() {
-		if !strings.Contains(call, "-map ") || !strings.Contains(call, "-hwaccel") {
+		if !strings.Contains(call, ".jpg") || !strings.Contains(call, "-hwaccel ") {
 			continue
 		}
 		hwBatches++
+		if got := strings.Count(call, " -map "); got > previewFrameBatch {
+			t.Fatalf("hardware chunk maps %d frames, want <= %d", got, previewFrameBatch)
+		}
 		if hwBatches > 1 {
-			t.Fatal("only the failed job-level hardware batch may run before the degrade")
+			t.Fatal("only the failed hardware chunk may run before the degrade")
 		}
 	}
 	if hwBatches != 1 {
-		t.Fatalf("hardware batches = %d, want the single failed job-level attempt", hwBatches)
+		t.Fatalf("hardware chunks = %d, want the single failed chunk", hwBatches)
 	}
 }
 
-// TestStillsJobRunsOneHardwareProcessPerJob mirrors the preview wiring for the
-// FC2 stills job (8 frames by default).
-func TestStillsJobRunsOneHardwareProcessPerJob(t *testing.T) {
-	f := newFC2Fixture(t)
-	runner := newFakeFFmpegRunner()
-	f.service.ffmpeg = newHardwareFakeFFmpeg(runner)
-	task := f.service.getFilmDetail(context.Background(), f.taskID)
-	result, err := f.service.generateStills(task, 8, nil, rand.New(rand.NewSource(1)), 60)
-	if err != nil {
-		t.Fatalf("generateStills failed: %v", err)
+// TestFramesCommandHardwareUsesOneNamedVAAPIDevice pins the multi-input VAAPI
+// command shape: one -init_hw_device per process and the named device per
+// input; FrameCommand (single frame) keeps the Python-identical render-node
+// arguments.
+func TestFramesCommandHardwareUsesOneNamedVAAPIDevice(t *testing.T) {
+	dir := t.TempDir()
+	frames := frameSpecs(dir, 3)
+	decoder := Decoder{Requested: "vaapi", Name: "vaapi", Device: "/dev/dri/renderD128"}
+	command := FramesCommand("ffmpeg", "/movies/ABC-123.mp4", frames, previewFilter, decoder, "3")
+	joined := strings.Join(command, " ")
+	if got := strings.Count(joined, "-init_hw_device vaapi=javsp_hw:/dev/dri/renderD128"); got != 1 {
+		t.Fatalf("command registers VAAPI device %d times, want 1: %s", got, joined)
 	}
-	if result.Generated < 1 {
-		t.Fatalf("result = %+v", result)
+	if strings.Contains(joined, "-hwaccel_device /dev/dri/renderD128") {
+		t.Fatalf("multi-input command repeats the render node: %s", joined)
+	}
+	if got := strings.Count(joined, "-hwaccel vaapi -hwaccel_device javsp_hw"); got != len(frames) {
+		t.Fatalf("named hwaccel references = %d, want %d: %s", got, len(frames), joined)
+	}
+	if got := strings.Count(joined, " -i /movies/ABC-123.mp4"); got != len(frames) {
+		t.Fatalf("inputs = %d, want %d", got, len(frames))
+	}
+	if !strings.HasPrefix(joined, "-nostdin -hide_banner -loglevel error -init_hw_device vaapi=javsp_hw:/dev/dri/renderD128 ") {
+		t.Fatalf("unexpected command prefix: %s", joined)
+	}
+	if command[len(command)-1] != "-y" {
+		t.Fatalf("command must end with -y: %v", command)
+	}
+
+	single := FrameCommand("ffmpeg", "/movies/ABC-123.mp4", 2.0, frames[0].Target, previewFilter, decoder, "3")
+	singleJoined := strings.Join(single, " ")
+	if !strings.Contains(singleJoined, "-hwaccel vaapi -hwaccel_device /dev/dri/renderD128") {
+		t.Fatalf("single-frame command lost the render node: %s", singleJoined)
+	}
+	if strings.Contains(singleJoined, "-init_hw_device") {
+		t.Fatalf("single-frame command must stay Python-identical: %s", singleJoined)
+	}
+}
+
+// TestExtractFramesSoftwareSendsNoHwaccel keeps the software path clean: in
+// mode none ExtractFrames sends a multi-input command without -hwaccel flags.
+func TestExtractFramesSoftwareSendsNoHwaccel(t *testing.T) {
+	runner := newFakeFFmpegRunner()
+	ff := newFakeFFmpeg(runner) // mode none
+	dir := t.TempDir()
+	frames := frameSpecs(dir, 8)
+	results := ff.ExtractFrames(context.Background(), "ffmpeg", "/movies/ABC-123.mp4", frames, previewFilter, 60, "3", nil)
+	for i, ok := range results {
+		if !ok {
+			t.Fatalf("software frame %d failed", i)
+		}
 	}
 	batches, singles := countExtractionRuns(runner.callsSnapshot())
 	if batches != 1 || singles != 0 {
-		t.Fatalf("stills extraction runs = %d batches / %d singles, want 1/0", batches, singles)
+		t.Fatalf("software extraction runs = %d/%d, want 1/0", batches, singles)
+	}
+	for _, call := range runner.callsSnapshot() {
+		if strings.Contains(call, ".jpg") && strings.Contains(call, "-hwaccel ") {
+			t.Fatalf("software extraction sent hwaccel flags: %s", call)
+		}
 	}
 }
 

@@ -28,7 +28,10 @@ type fakeFFmpegCommandRunner struct {
 	failExtraction bool // every frame extraction process exits 1
 	failFirstBatch bool // only the first extraction process exits 1
 	failedOnce     bool
-	calls          []string
+	// maxHardwareInputs simulates a driver/process refusal above N inputs per
+	// hardware ffmpeg invocation (the old job-level 27/40-input batch).
+	maxHardwareInputs int
+	calls             []string
 }
 
 func newFakeFFmpegRunner() *fakeFFmpegCommandRunner {
@@ -75,7 +78,7 @@ func (r *fakeFFmpegCommandRunner) Run(ctx context.Context, name string, args []s
 	if strings.Contains(joined, "-hwaccels") {
 		return CommandResult{ExitCode: 0, Stdout: []byte(hwaccels)}, nil
 	}
-	if strings.Contains(joined, "-init_hw_device") {
+	if strings.Contains(joined, "-init_hw_device") && !strings.Contains(joined, ".jpg") {
 		if initOK {
 			return CommandResult{ExitCode: 0}, nil
 		}
@@ -110,7 +113,21 @@ func (r *fakeFFmpegCommandRunner) Run(ctx context.Context, name string, args []s
 		r.failedOnce = true
 		fail = true
 	}
+	maxHardwareInputs := r.maxHardwareInputs
 	r.mu.Unlock()
+	hardware := false
+	mapCount := 0
+	for _, arg := range args {
+		if arg == "-hwaccel" {
+			hardware = true
+		}
+		if arg == "-map" {
+			mapCount++
+		}
+	}
+	if hardware && maxHardwareInputs > 0 && mapCount > maxHardwareInputs {
+		fail = true
+	}
 	if fail {
 		for _, arg := range args {
 			if strings.HasSuffix(strings.ToLower(arg), ".jpg") {
