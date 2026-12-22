@@ -797,10 +797,12 @@ class ReleasePipelineTests(unittest.TestCase):
         release_started = threading.Event()
         release_gate = threading.Event()
 
+        real_release_pages = browser_release.release_pages
+
         def slow_release(entries, fadvise=None, advice=None):
             release_started.set()
             release_gate.wait(3)
-            return browser_release.release_pages(entries, fadvise=lambda *a: None)
+            return real_release_pages(entries, fadvise=lambda *a: None)
 
         token_b = manager.register_scope('overlap-b', 30)['JAVSP_MANUAL_BROWSER_TOKEN']
         errors = []

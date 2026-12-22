@@ -176,7 +176,7 @@ func TestMappedByOtherProcessesBlocksSharedFiles(t *testing.T) {
 
 func TestFinishBrowserReleaseFadvisesRemovesAndLogs(t *testing.T) {
 	base := filepath.Join(os.TempDir(), "javsp-browser-test-"+filepath.Base(t.TempDir()))
-	profile := filepath.Join(base, "profile")
+	profile := base
 	if err := os.MkdirAll(profile, 0o755); err != nil {
 		t.Fatal(err)
 	}

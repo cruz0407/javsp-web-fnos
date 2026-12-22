@@ -138,6 +138,27 @@ func readProcTable() map[int]*procFull {
 	return table
 }
 
+// mapsPath returns the pathname column (which may contain spaces, e.g.
+// "/tmp/file (deleted)") of one /proc/<pid>/maps line.
+func mapsPath(line string) string {
+	index := 0
+	for field := 0; field < 5; field++ {
+		for index < len(line) && (line[index] == ' ' || line[index] == '\t') {
+			index++
+		}
+		for index < len(line) && line[index] != ' ' && line[index] != '\t' {
+			index++
+		}
+		if index >= len(line) {
+			return ""
+		}
+	}
+	for index < len(line) && (line[index] == ' ' || line[index] == '\t') {
+		index++
+	}
+	return strings.TrimSpace(line[index:])
+}
+
 func readProcMaps(pid int) ([]string, error) {
 	raw, err := os.ReadFile(filepath.Join(releaseProcRoot, strconv.Itoa(pid), "maps"))
 	if err != nil {
@@ -145,11 +166,7 @@ func readProcMaps(pid int) ([]string, error) {
 	}
 	var paths []string
 	for _, line := range strings.Split(string(raw), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 6 {
-			continue
-		}
-		path := fields[5]
+		path := mapsPath(line)
 		if strings.HasPrefix(path, "/") {
 			paths = append(paths, path)
 		}
@@ -172,11 +189,11 @@ func discoverReleaseProcesses(meta releaseMeta) ([]releaseProc, []string) {
 	}
 	myPID := os.Getpid()
 	myPGRP := unix.Getpgrp()
+	// The unique per-launch directory only: using its parent (e.g. /tmp)
+	// would attribute every process whose command line mentions /tmp.
 	markers := []string{}
-	for _, value := range []string{meta.ProfileDir, filepath.Dir(meta.ProfileDir)} {
-		if strings.TrimSpace(value) != "" && value != "." && value != "/" {
-			markers = append(markers, value)
-		}
+	if value := strings.TrimSpace(meta.ProfileDir); value != "" && value != "." && value != "/" {
+		markers = append(markers, value)
 	}
 	binaryReal := ""
 	if strings.TrimSpace(meta.Binary) != "" {
