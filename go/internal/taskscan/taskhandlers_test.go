@@ -861,10 +861,11 @@ func TestCopyHandlerRegistersManualBrowserScope(t *testing.T) {
 }
 
 // TestGapPlanNewMovieParallelPreviewAndScrapeQueueDoNotDuplicate is the 207
-// end-to-end idempotency check inside one process: the paired preview child
-// fills preview.jpg while the scrape task is still queued (no waiting for the
-// scrape), and the scrape's post-success auto-queue then reports the existing
-// preview instead of starting a second generation.
+// end-to-end idempotency check inside one process: the paired preview handler
+// fills preview.jpg (the Manager only releases it after the scrape task enters
+// execution or fails, see tasks.TestPairedPreviewRotatesWithItsOwnFilmTask),
+// and the scrape's post-success auto-queue then reports the existing preview
+// instead of starting a second generation.
 func TestGapPlanNewMovieParallelPreviewAndScrapeQueueDoNotDuplicate(t *testing.T) {
 	env := newTestEnvWith(t, func(d *Deps) {
 		d.Artwork = artwork.New(artwork.Deps{DataDir: d.DataDir, Tasks: d.Tasks, FFmpeg: fakePreviewFFmpeg()})
@@ -928,10 +929,12 @@ func TestGapPlanNewMovieParallelPreviewAndScrapeQueueDoNotDuplicate(t *testing.T
 
 // TestGapPlanCopyFailureDoesNotBlockParallelPreview is the 207 rework
 // regression for FC2-PPV-2526023: state=copy with a missing preview.jpg gets a
-// paired preview child that fills preview.jpg while the copy task is still
-// queued, a failed copy (Jav321 parse error) leaves the preview untouched, and
-// a later successful copy's queueGapPreview step reuses the existing preview
-// instead of generating a second collage.
+// paired preview child; once the copy task has entered execution and fails
+// (Jav321 parse error) the preview still generates (the Manager releases paired
+// previews after their primary started, never while it is merely queued), a
+// failed copy leaves the preview untouched, and a later successful copy's
+// queueGapPreview step reuses the existing preview instead of generating a
+// second collage.
 func TestGapPlanCopyFailureDoesNotBlockParallelPreview(t *testing.T) {
 	env := newTestEnvWith(t, func(d *Deps) {
 		d.Artwork = artwork.New(artwork.Deps{DataDir: d.DataDir, Tasks: d.Tasks, FFmpeg: fakePreviewFFmpeg()})

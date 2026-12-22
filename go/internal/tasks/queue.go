@@ -76,6 +76,14 @@ type Manager struct {
 	workerCount    int
 	pending        []Task
 	workerBatches  map[string]int
+	// running holds the ids currently owned by a worker. primaryStarted keeps
+	// every primary (non-paired) task id that ever entered execution so its
+	// paired preview child can still run after the primary failed; pairBlocked
+	// records primaries whose paired children were cancelled.
+	running        map[string]bool
+	pairedRunning  map[string]string
+	primaryStarted map[string]bool
+	pairBlocked    map[string]bool
 	processes      map[string]*os.Process
 	logs           map[string][]string
 	cancelled      map[string]bool
@@ -116,8 +124,12 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 		}
 	}
 	m := &Manager{
-		cfg:           cfg,
-		workerBatches: map[string]int{},
+		cfg:            cfg,
+		workerBatches:  map[string]int{},
+		running:        map[string]bool{},
+		pairedRunning:  map[string]string{},
+		primaryStarted: map[string]bool{},
+		pairBlocked:    map[string]bool{},
 		processes:     map[string]*os.Process{},
 		logs:          map[string][]string{},
 		cancelled:     map[string]bool{},
@@ -157,12 +169,64 @@ func (m *Manager) StartedWorkers() int {
 func (m *Manager) now() time.Time { return m.cfg.Now() }
 func (m *Manager) nowISO() string { return FormatISO(m.now()) }
 
-// takePendingLocked mirrors tasks._take_pending_task.
-func (m *Manager) takePendingLocked() (Task, string, bool) {
+// pairEligibleLocked reports whether a pending paired preview child may start.
+// A paired preview only runs after its own film's primary task entered
+// execution (running, or already finished when it failed): queued films never
+// trigger ffmpeg and the batch concurrency slot stays owned by the primary, not
+// by a preview child of another film in the same batch.
+func (m *Manager) pairEligibleLocked(task Task) bool {
+	primary := task.String("parallel_preview_of")
+	if primary == "" {
+		return true
+	}
+	if m.pairBlocked[primary] {
+		return false
+	}
+	return m.running[primary] || m.primaryStarted[primary]
+}
+
+func (m *Manager) markRunningLocked(task Task) {
+	id := task.ID()
+	if id == "" {
+		return
+	}
+	m.running[id] = true
+	if primary := task.String("parallel_preview_of"); primary != "" {
+		m.pairedRunning[id] = primary
+	} else {
+		m.primaryStarted[id] = true
+	}
+}
+
+func (m *Manager) finishTaskLocked(task Task, batch string, paired bool) {
+	id := task.ID()
+	delete(m.running, id)
+	if paired {
+		delete(m.pairedRunning, id)
+		return
+	}
+	m.workerBatches[batch]--
+	if m.workerBatches[batch] == 0 {
+		delete(m.workerBatches, batch)
+	}
+}
+
+// takePendingExLocked mirrors tasks._take_pending_task and reports whether the
+// taken task is a paired preview child (which consumes no batch concurrency
+// slot of its own: it runs alongside its primary film task).
+func (m *Manager) takePendingExLocked() (Task, string, bool, bool) {
 	for index, task := range m.pending {
 		batch := task.String("batch_id")
 		if batch == "" {
 			batch = task.ID()
+		}
+		if task.String("parallel_preview_of") != "" {
+			if !m.pairEligibleLocked(task) {
+				continue
+			}
+			m.pending = append(m.pending[:index], m.pending[index+1:]...)
+			m.markRunningLocked(task)
+			return task, batch, true, true
 		}
 		limit := 1
 		if raw, ok := task.Int("task_concurrency"); ok && raw > 0 {
@@ -171,10 +235,17 @@ func (m *Manager) takePendingLocked() (Task, string, bool) {
 		if m.workerBatches[batch] < limit {
 			m.pending = append(m.pending[:index], m.pending[index+1:]...)
 			m.workerBatches[batch]++
-			return task, batch, true
+			m.markRunningLocked(task)
+			return task, batch, false, true
 		}
 	}
-	return nil, "", false
+	return nil, "", false, false
+}
+
+// takePendingLocked mirrors tasks._take_pending_task.
+func (m *Manager) takePendingLocked() (Task, string, bool) {
+	task, batch, _, ok := m.takePendingExLocked()
+	return task, batch, ok
 }
 
 // TakePending removes the next eligible pending task (test seam).
@@ -258,14 +329,14 @@ func (m *Manager) taskWorker(index int) {
 	defer m.wg.Done()
 	for {
 		m.cond.L.Lock()
-		selected, batch, ok := m.takePendingLocked()
+		selected, batch, paired, ok := m.takePendingExLocked()
 		for !ok {
 			if m.stopping {
 				m.cond.L.Unlock()
 				return
 			}
 			m.cond.Wait()
-			selected, batch, ok = m.takePendingLocked()
+			selected, batch, paired, ok = m.takePendingExLocked()
 		}
 		m.cond.L.Unlock()
 
@@ -280,10 +351,7 @@ func (m *Manager) taskWorker(index int) {
 				}
 				m.mu.Lock()
 				delete(m.logs, selected.ID())
-				m.workerBatches[batch]--
-				if m.workerBatches[batch] == 0 {
-					delete(m.workerBatches, batch)
-				}
+				m.finishTaskLocked(selected, batch, paired)
 				m.cond.Broadcast()
 				m.mu.Unlock()
 			}()
@@ -382,8 +450,55 @@ func (m *Manager) Cancel(ctx context.Context, taskID string) (bool, error) {
 	if err := m.persistTask(ctx, task); err != nil {
 		return true, err
 	}
+	m.cancelPairedChildrenLocked(ctx, taskID)
 	m.cond.Broadcast()
 	return true, nil
+}
+
+// cancelPairedChildrenLocked cancels the paired preview children of a primary
+// task the user stopped. Pending children are removed from the queue (they must
+// never start for a cancelled film); a paired child already running is marked
+// cancelled in the store so its handler stops at the next cancellation check.
+func (m *Manager) cancelPairedChildrenLocked(ctx context.Context, primaryID string) {
+	if primaryID == "" {
+		return
+	}
+	m.pairBlocked[primaryID] = true
+	kept := m.pending[:0]
+	for _, task := range m.pending {
+		if task.String("parallel_preview_of") != primaryID {
+			kept = append(kept, task)
+			continue
+		}
+		m.cancelled[task.ID()] = true
+		m.persistCancelledLocked(ctx, task)
+	}
+	m.pending = kept
+	for childID, primary := range m.pairedRunning {
+		if primary != primaryID {
+			continue
+		}
+		m.cancelled[childID] = true
+		child, err := m.cfg.Store.Record(ctx, childID, true)
+		if err != nil || child == nil {
+			continue
+		}
+		if status := child.Status(); status == TaskQueued || status == TaskRunning {
+			m.persistCancelledLocked(ctx, child)
+		}
+	}
+}
+
+func (m *Manager) persistCancelledLocked(ctx context.Context, task Task) {
+	task["status"] = TaskCancelled
+	task["finished_at"] = m.nowISO()
+	task["error"] = nil
+	logs := append([]string(nil), task.Strings("log_tail")...)
+	if len(logs) == 0 || logs[len(logs)-1] != "任务已停止" {
+		logs = append(logs, "任务已停止")
+	}
+	task["log_tail"] = TailLogs(CleanLogLines(logs), MaxLogLines)
+	_ = m.persistTask(ctx, task)
 }
 
 // defaultCommand builds [python, -m, javsp, -c, config_path].
@@ -958,6 +1073,18 @@ func (m *Manager) RecoverInterruptedTasks(ctx context.Context) (int, error) {
 	changed := 0
 	toResume := make([]Task, 0)
 	storeKey := m.cfg.Store.StoreKey()
+	recoverable := make(map[string]bool, len(tasks))
+	for _, task := range tasks {
+		recoverable[task.ID()] = true
+	}
+	// A paired preview child recovered without its primary (the primary already
+	// finished successfully or failed before the restart) may still run once;
+	// queued/running primaries are requeued together and keep their gate.
+	for _, task := range tasks {
+		if primary := task.String("parallel_preview_of"); primary != "" && !recoverable[primary] {
+			m.primaryStarted[primary] = true
+		}
+	}
 	for _, task := range tasks {
 		taskID := task.ID()
 		status := task.Status()

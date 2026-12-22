@@ -424,17 +424,18 @@ func (s *Service) makePreviewTask(paths []string, decision tasks.Decision, prese
 	}
 }
 
-// makeParallelPreviewTask builds the preview child that runs alongside a
-// film's primary repair child (207): a "new" film's scrape child, a copy
-// state's copy child or a repair state's artwork_repair child. The local
-// preview is ffmpeg frame extraction that does not depend on the scrape,
-// copy or artwork result, so the plan starts both at once and the preview
+// makeParallelPreviewTask builds the preview child paired with a film's
+// primary repair child (207/234): a "new" film's scrape child, a copy state's
+// copy child or a repair state's artwork_repair child. The local preview is
+// ffmpeg frame extraction that does not depend on the scrape, copy or artwork
+// result, so it runs in parallel once the primary task entered execution and
 // still finishes when the copy/repair task fails. The child is linked to its
 // primary task through parallel_preview_of so the active-child filter treats
-// the pair as one film instead of a duplicate; its task_concurrency is
-// concurrency+1 because the Manager's batch slot cap reads the pending task's
-// own task_concurrency — with the preset value (often 1) the preview would
-// otherwise sit behind its primary task in the same batch.
+// the pair as one film instead of a duplicate AND the Manager only releases the
+// preview after its own primary task started (queued films never pre-extract
+// frames). task_concurrency keeps its 207 value (concurrency+1) for existing
+// stored rows; the Manager no longer uses it to let a paired child jump the
+// batch cap.
 func (s *Service) makeParallelPreviewTask(paths []string, decision tasks.Decision, presetID string, snapshot *tasks.PresetSnapshot, batchID, primaryID string, concurrency int) tasks.Task {
 	task := s.makePreviewTask(paths, decision, presetID, snapshot, batchID)
 	reason := rawString(map[string]any(decision), "preview_reason")

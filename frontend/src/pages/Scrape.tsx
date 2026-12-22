@@ -4,9 +4,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { errorMessage, post, request } from '../api';
-import { chunkIds, gapPlanLabel, imageLabel, scrapeTaskPage, selectionFlags, singleRetryMessage, withoutSelection } from '../features/scrape/model';
+import { chunkIds, gapPlanLabel, imageLabel, scrapeTaskPage, selectionFlags, singleRetryMessage, trackSucceededTasks, withoutSelection } from '../features/scrape/model';
 import type { SelectionFlags, WorkbenchSnapshot } from '../features/scrape/model';
-import { useApi, useTask } from '../query';
+import { refreshRecords, useApi, useTask } from '../query';
 import type { BatchClearResult, BatchRetryResult, BatchRetrySkipped, ScanSubmission, Task, TaskList, TaskSelection, TaskSelectionItem } from '../types';
 import { Button, Failure, State, stateLabel, taskRoute } from '../ui';
 import { Confirm } from '../features/settings/controls';
@@ -139,6 +139,16 @@ export function ScrapeQueue({ submission, restore }: { submission?: ScanSubmissi
   // change backs off to 30s (useApi resets it as soon as anything moves).
   const query = useApi<ScrapeTasks>(listPath, data => data?.metrics.executing || data?.metrics.queued ? 2500 : 10000, 3);
   const page = query.data;
+  // A single task landing in 影片库 must surface immediately: invalidate the
+  // library/overview queries the moment its status flips to succeeded, never
+  // waiting for the rest of the batch or a manual reload.
+  const taskStatuses = useRef<Map<string, string>>(new Map());
+  useEffect(() => {
+    if (!page?.items.length) return;
+    const tracked = trackSucceededTasks(taskStatuses.current, page.items);
+    taskStatuses.current = tracked.next;
+    if (tracked.landed) void refreshRecords();
+  }, [page]);
   const paging = page && scrapeTaskPage(page);
   const stopping = Boolean(submission?.response.stopping);
   const reused = Boolean(submission?.response.reused);

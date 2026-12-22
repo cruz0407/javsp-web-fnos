@@ -455,11 +455,13 @@ func TestGapPlanNewMovieParallelPreviewIsIdempotent(t *testing.T) {
 	}
 }
 
-// TestGapPlanParallelPreviewChildIsNotBlockedByBatchConcurrency proves the two
-// children of one new film can leave the queue at the same time: the Manager's
-// batch slot cap reads the pending task's own task_concurrency, so the paired
-// preview child carries preset concurrency+1 (1 scrape + 1 preview slot) while
-// the scrape child keeps the preset value.
+// TestGapPlanParallelPreviewChildIsNotBlockedByBatchConcurrency checks the
+// shape of the pair created for one new film: the scrape child keeps the preset
+// concurrency, the paired preview child carries parallel_preview_of pointing at
+// it and the retained 207 concurrency+1 field, and both await the Manager. The
+// Manager now releases the preview only after its primary task enters execution
+// (tasks.TestPairedPreviewRotatesWithItsOwnFilmTask); queued films no longer
+// pre-run preview extraction.
 func TestGapPlanParallelPreviewChildIsNotBlockedByBatchConcurrency(t *testing.T) {
 	env := newTestEnv(t)
 	env.seedPresets()

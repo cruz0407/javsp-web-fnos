@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { request } from '../api';
+import { useApi } from '../query';
 import { resolveLibraryScroll } from '../library-position';
 import type { LibraryPosition } from '../library-position';
 import { libraryRequest, nextLibraryOffset, uniqueLibraryFilms } from '../library-url';
@@ -30,6 +31,24 @@ export function LibraryResults({ filters, clear, restore, locationKey, search, a
     refetchOnReconnect: active,
   });
   const { data, error, fetchNextPage, hasNextPage, isError, isFetching, isFetchingNextPage, isFetchNextPageError, refetch } = result;
+  // Per-film library sync: a 1-item overview probe reports the task counters
+  // that move when any single task lands a library_films record. When that
+  // changes, the visible list refetches right away instead of waiting for the
+  // whole scrape batch to end or a manual reload.
+  const watch = useApi<{ total?: number; metrics?: { succeeded?: number; failed?: number; running?: number; queued?: number } }>(
+    active ? '/api/tasks?view=overview&limit=1&offset=0' : null,
+    value => (value?.metrics?.running ?? 0) > 0 ? 2500 : 10000,
+  );
+  const watchKey = watch.data
+    ? `${watch.data.total ?? ''}:${watch.data.metrics?.succeeded ?? ''}:${watch.data.metrics?.failed ?? ''}`
+    : '';
+  const landedKey = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!watchKey) return;
+    const previous = landedKey.current;
+    landedKey.current = watchKey;
+    if (previous !== undefined && previous !== watchKey) void refetch();
+  }, [watchKey, refetch]);
   const films = useMemo(() => data && uniqueLibraryFilms(data.pages), [data]);
   const latest = data?.pages.at(-1);
   const filtered = Boolean(filters.query) || filters.group !== null;

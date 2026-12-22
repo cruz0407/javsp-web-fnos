@@ -91,3 +91,22 @@ export function targetPreview(source: string, config?: TargetPresetConfig) {
   const normalize = (value: string) => value.trim().replace(/\\/g, '/').replace(/\/+$/, '');
   return normalize(pattern) === normalize(source) ? undefined : pattern;
 }
+
+
+/**
+ * Tracks task statuses across workbench polls and reports when a task just
+ * landed as succeeded. The workbench uses this to invalidate the library /
+ * overview queries for that single film immediately, instead of leaving the
+ * 影片库 cache stale until the whole scrape batch ends or the user reloads.
+ */
+export function trackSucceededTasks(previous: Map<string, string>, items: { id: string; status: string; task_type?: string }[]) {
+  let landed = false;
+  const next = new Map(previous);
+  for (const task of items) {
+    const before = previous.get(task.id);
+    const libraryFilm = !task.task_type || task.task_type === 'scrape';
+    if (before !== undefined && before !== 'succeeded' && task.status === 'succeeded' && libraryFilm) landed = true;
+    next.set(task.id, task.status);
+  }
+  return { landed, next };
+}

@@ -86,6 +86,11 @@ func (s *Service) GenerateTaskPreview(taskID string, item map[string]any, force 
 	if !force && video != "" && !s.TaskPreviewGap(video).Missing {
 		return PreviewResult{Status: "done", Reused: true, Columns: previewFrameColumns}, nil
 	}
+	// Share the local preview ffmpeg slot cap with the background queuePreview
+	// jobs so paired preview handlers can never flood ffmpeg and starve the
+	// scrape task's image downloads running alongside them.
+	s.previewSlots <- struct{}{}
+	defer func() { <-s.previewSlots }()
 	return s.generatePreview(taskID, item, force, previewFrameColumns, previewDefaultBudget, logf)
 }
 
