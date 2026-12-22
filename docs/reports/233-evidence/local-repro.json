@@ -1,0 +1,31 @@
+{
+  "platform": "Windows 11 (Python 3.12.10, Go 1.22.12)",
+  "purpose": "Isolated repro of the pre-fix timing defects and post-fix verification without Chromium",
+  "before_fix": {
+    "blocked_selenium_read_delays_expiry": {
+      "setup": "BrowserManager.fetch timeout=0.2s; driver.page_source blocks 2.0s (emulates hung Selenium HTTP read)",
+      "observed": "driver.quit() called at 2.172s, i.e. 1.972s after the 0.200s deadline",
+      "defect": "expiry only noticed by the fetch loop's 0.25s poll after the blocking call returned"
+    },
+    "stale_idle_timer_closes_new_session": {
+      "setup": "session A completes and arms idle timer; session B (newer) completes and arms 60s idle window; A's stale _expire_idle callback fires",
+      "observed": "driver B closed=True immediately (new session killed by old cleanup)",
+      "defect": "_expire_idle had no generation or due-time check"
+    }
+  },
+  "after_fix": {
+    "blocked_selenium_read_delays_expiry": {
+      "observed": "driver.quit() called at 0.218s (deadline 0.200s); fetch thread unwound when the block released",
+      "cause": "independent per-session deadline watchdog arms at the deadline instead of waiting for the fetch loop"
+    },
+    "stale_idle_timer_closes_new_session": {
+      "observed": "driver B closed=False after stale generation callback _expire_idle(old_gen) and _expire_idle(); session B only closed by its own close_scope",
+      "cause": "idle generation + due-time check; in-flight full release serialized before a new driver is created"
+    }
+  },
+  "local_test_commands": {
+    "python_release_unit": "python -m pytest tests/test_browser_release.py -q -> 34 passed, 3 skipped (Windows; Linux CI ran 37 tests OK)",
+    "python_related": "python -m pytest tests/test_browser_release.py tests/test_browser_reaping.py tests/test_bridge_scope_contract.py tests/test_manual_browser_session.py tests/test_manual_browser_api.py ... -> 220 passed, 1 pre-existing flaky real-Chrome test passed alone",
+    "go_packages": "go test ./internal/browser ./internal/sidecar ./internal/discovery ./internal/verif ./internal/wire ./internal/taskscan ./internal/httpsrv ./internal/memmon -count=1 -> all ok"
+  }
+}

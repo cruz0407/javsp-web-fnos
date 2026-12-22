@@ -1,0 +1,17 @@
+{
+  "workflow": "Browser release (Linux Chromium page-cache evidence)",
+  "run_id": 51088924059,
+  "run_url": "https://github.com/cruz0407/javsp-web-fnos/actions/runs/51088924059",
+  "head_sha": "217527bf49e71fb472459020a288b129ee540ba7",
+  "head_sha_short": "217527bf",
+  "branch": "cruz0407/copepod",
+  "runner": "ubuntu-latest",
+  "chromium": "Google Chrome 159.0.8154.58 (/usr/bin/google-chrome)",
+  "chromedriver": "ChromeDriver 159.0.8154.59 (/usr/bin/chromedriver)",
+  "conclusion": "success",
+  "steps": {
+    "python_release_and_reaping_tests": "37 + 17 + 5 + 23 tests OK",
+    "go_release_and_bridge_tests_linux": "ok javsp-go/internal/browser 0.527s; ok javsp-go/internal/sidecar 7.115s",
+    "real_chromium_measurement": "measure.json/measure.md/releases.jsonl (overall OK, 5/5 scenarios)"
+  }
+}

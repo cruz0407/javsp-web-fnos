@@ -1,0 +1,1539 @@
+{
+  "runner": {
+    "os": "linux",
+    "kernel": "7.0.0-1024-azure",
+    "python": "3.12.16"
+  },
+  "chromium": {
+    "binary": "/usr/bin/google-chrome",
+    "driver": "/usr/bin/chromedriver",
+    "version": "Google Chrome 159.0.8154.58",
+    "driver_version": "ChromeDriver 159.0.8154.59 (feb46ee808abee961e9321277b70b55697d3f8ad-refs/branch-heads/8154@{#2443})"
+  },
+  "cgroup_baseline": {
+    "available": true,
+    "version": 2,
+    "current": 4794126336,
+    "file": 3948199936,
+    "active_file": 155115520,
+    "inactive_file": 3749548032,
+    "anon": 578490368
+  },
+  "scenarios": [
+    {
+      "name": "timeout",
+      "ok": true,
+      "checks": [
+        {
+          "check": "zero_procs_after_timeout",
+          "ok": true,
+          "detail": "0 still live"
+        },
+        {
+          "check": "timeout_release_within_8s",
+          "ok": true,
+          "detail": "252.9ms after deadline"
+        },
+        {
+          "check": "job_reports_timeout",
+          "ok": true,
+          "detail": "{'state': 'error', 'error': '人工验证等待超时', 'error_code': 'timeout'}"
+        },
+        {
+          "check": "processes_after_empty",
+          "ok": true,
+          "detail": "[]"
+        },
+        {
+          "check": "profile_removed",
+          "ok": true,
+          "detail": "{'removed': True, 'path': '/tmp/javsp-chromium-7o4olep3', 'errors': [], 'attempts': 1}"
+        },
+        {
+          "check": "profile_dir_absent",
+          "ok": true,
+          "detail": "/tmp/javsp-chromium-7o4olep3"
+        },
+        {
+          "check": "fadvise_supported",
+          "ok": true,
+          "detail": "{'supported': True, 'reason': '', 'released': 311, 'bytes': 753291031, 'released_paths': [{'path': '/home/runner/.cache/mesa_shader_cache/index', 'kind': 'resource', 'size': 2097160}, {'path': '/opt/google/chrome/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so', 'kind': 'library', 'size': 21965296}, {'path': '/opt/google/chrome/chrome', 'kind': 'library', 'size': 311471432}, {'path': '/opt/google/chrome/chrome_100_percent.pak', 'kind': 'resource', 'size': 968676}, {'path': '/opt/google/chrome/chrome_200_percent.pak', 'kind': 'resource', 'size': 1569832}, {'path': '/opt/google/chrome/chrome_crashpad_handler', 'kind': 'library', 'size': 2039704}, {'path': '/opt/google/chrome/google-chrome', 'kind': 'executable', 'size': 1034}, {'path': '/opt/google/chrome/icudtl.dat', 'kind': 'resource', 'size': 10686384}]}"
+        },
+        {
+          "check": "fadvise_released_something",
+          "ok": true,
+          "detail": "released=311 bytes=753291031"
+        },
+        {
+          "check": "sentinel_not_released",
+          "ok": true,
+          "detail": "sentinel path must never be in the release set"
+        },
+        {
+          "check": "cgroup_file_not_increased_by_fadvise",
+          "ok": true,
+          "detail": "file after_exit=4275900416 after=3908829184"
+        },
+        {
+          "check": "cgroup_file_dropped",
+          "ok": true,
+          "detail": "file after_exit=4275900416 after=3908829184 released_bytes=753291031"
+        }
+      ],
+      "errors": [],
+      "procs_while_waiting": 15,
+      "cgroup_outer_before": {
+        "available": true,
+        "version": 2,
+        "current": 5234487296,
+        "file": 4228263936,
+        "active_file": 385880064,
+        "inactive_file": 3791638528,
+        "anon": 724926464
+      },
+      "job_state": "error",
+      "job_error_code": "timeout",
+      "trigger": "timeout",
+      "trigger_to_zero_ms": 252.9,
+      "fetch_error": "人工验证等待超时",
+      "profile_dir": "/tmp/javsp-chromium-7o4olep3",
+      "chromium_binary": "/usr/bin/google-chrome",
+      "released_bytes": 753291031,
+      "released_count": 311,
+      "report": {
+        "event": "browser_release",
+        "reason": "timeout",
+        "ok": true,
+        "session": {
+          "base_dir": "/tmp/javsp-chromium-7o4olep3",
+          "binary": "/usr/bin/google-chrome",
+          "driver_binary": "/usr/bin/chromedriver"
+        },
+        "duration_ms": {
+          "quit": 239.4,
+          "termination": 14.4,
+          "total": 447.8
+        },
+        "quit_error": "",
+        "processes_before": [
+          {
+            "pid": 3912,
+            "ppid": 3895,
+            "pgrp": 3912,
+            "state": "S",
+            "comm": "python3",
+            "rss_kb": 12464
+          },
+          {
+            "pid": 3913,
+            "ppid": 3912,
+            "pgrp": 3913,
+            "state": "S",
+            "comm": "chromedriver",
+            "rss_kb": 24832
+          },
+          {
+            "pid": 3921,
+            "ppid": 3913,
+            "pgrp": 3913,
+            "state": "S",
+            "comm": "chrome",
+            "rss_kb": 211600
+          },
+          {
+            "pid": 3925,
+            "ppid": 3921,
+            "pgrp": 3913,
+            "state": "S",
+            "comm": "cat",
+            "rss_kb": 7256
+          },
+          {
+            "pid": 3926,
+            "ppid": 3921,
+            "pgrp": 3913,
+            "state": "S",
+            "comm": "cat",
+            "rss_kb": 7312
+          },
+          {
+            "pid": 3928,
+            "ppid": 3912,
+            "pgrp": 3927,
+            "state": "S",
+            "comm": "chrome_crashpad",
+            "rss_kb": 5300
+          },
+          {
+            "pid": 3930,
+            "ppid": 3912,
+            "pgrp": 3929,
+            "state": "S",
+            "comm": "chrome_crashpad",
+            "rss_kb": 5244
+          },
+          {
+            "pid": 3935,
+            "ppid": 3921,
+            "pgrp": 3913,
+            "state": "S",
+            "comm": "chrome",
+            "rss_kb": 104612
+          }
+        ],
+        "processes_after": [],
+        "zombies_after": [],
+        "termination": {
+          "ok": true,
+          "escalated": false,
+          "term_sent": [],
+          "kill_sent": [],
+          "errors": []
+        },
+        "files": {
+          "candidates": 357,
+          "candidate_bytes": 772040224,
+          "kinds": {
+            "resource": 22,
+            "library": 141,
+            "executable": 2,
+            "profile": 192
+          },
+          "fadvise_supported": true,
+          "fadvise_reason": "",
+          "released": 311,
+          "released_bytes": 753291031,
+          "released_paths": [
+            {
+              "path": "/home/runner/.cache/mesa_shader_cache/index",
+              "kind": "resource",
+              "size": 2097160
+            },
+            {
+              "path": "/opt/google/chrome/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so",
+              "kind": "library",
+              "size": 21965296
+            },
+            {
+              "path": "/opt/google/chrome/chrome",
+              "kind": "library",
+              "size": 311471432
+            },
+            {
+              "path": "/opt/google/chrome/chrome_100_percent.pak",
+              "kind": "resource",
+              "size": 968676
+            },
+            {
+              "path": "/opt/google/chrome/chrome_200_percent.pak",
+              "kind": "resource",
+              "size": 1569832
+            },
+            {
+              "path": "/opt/google/chrome/chrome_crashpad_handler",
+              "kind": "library",
+              "size": 2039704
+            },
+            {
+              "path": "/opt/google/chrome/google-chrome",
+              "kind": "executable",
+              "size": 1034
+            },
+            {
+              "path": "/opt/google/chrome/icudtl.dat",
+              "kind": "resource",
+              "size": 10686384
+            }
+          ],
+          "skipped": [
+            {
+              "path": "/memfd:shared-memory-region (deleted)",
+              "reason": "deleted"
+            },
+            {
+              "path": "/tmp/javsp-chromium-7o4olep3/profile/BrowserMetrics/BrowserMetrics-6B2A904C-F51.pma (deleted)",
+              "reason": "deleted"
+            },
+            {
+              "path": "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+              "reason": "shared_host_cache"
+            },
+            {
+              "path": "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+              "reason": "shared_host_cache"
+            },
+            {
+              "path": "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+              "reason": "shared_host_cache"
+            },
+            {
+              "path": "/var/cache/fontconfig/0bd3dc0958fa2205aaaa8ebb13e2872b-le64.cache-9",
+              "reason": "shared_host_cache"
+            },
+            {
+              "path": "/var/cache/fontconfig/3047814df9a2f067bd2d96a2b9c36e5a-le64.cache-9",
+              "reason": "shared_host_cache"
+            },
+            {
+              "path": "/var/cache/fontconfig/bf3b770c553c462765856025a94f1ce6-le64.cache-9",
+              "reason": "shared_host_cache"
+            }
+          ],
+          "failed": [],
+          "limitations": [
+            "进程 maps 读取不完整: maps 不可读（FileNotFoundError）",
+            "进程 maps 读取不完整: maps 不可读（FileNotFoundError）",
+            "进程 maps 读取不完整: maps 不可读（FileNotFoundError）",
+            "进程 maps 读取不完整: maps 不可读（FileNotFoundError）",
+            "其他进程 maps 不可读 35 个",
+            "没有会话进程可读取 maps，仅采集可执行文件与临时目录"
+          ]
+        },
+        "cleanup": {
+          "removed": true,
+          "path": "/tmp/javsp-chromium-7o4olep3",
+          "errors": [],
+          "attempts": 1
+        },
+        "cgroup_before": {
+          "available": true,
+          "version": 2,
+          "current": 5269340160,
+          "stat": {
+            "file": 4276740096,
+            "active_file": 435130368,
+            "inactive_file": 3792244736,
+            "anon": 710397952,
+            "active_anon": 759459840,
+            "inactive_anon": 0,
+            "shmem": 49147904,
+            "kernel": 281669632,
+            "sock": 8192,
+            "slab": 215361752,
+            "file_mapped": 477130752
+          }
+        },
+        "cgroup_after_exit": {
+          "available": true,
+          "version": 2,
+          "current": 5111644160,
+          "stat": {
+            "file": 4275900416,
+            "active_file": 440172544,
+            "inactive_file": 3792179200,
+            "anon": 567046144,
+            "active_anon": 610529280,
+            "inactive_anon": 0,
+            "shmem": 43565056,
+            "kernel": 267939840,
+            "sock": 0,
+            "slab": 211337416,
+            "file_mapped": 188289024
+          }
+        },
+        "cgroup_after": {
+          "available": true,
+          "version": 2,
+          "current": 4743528448,
+          "stat": {
+            "file": 3908829184,
+            "active_file": 76668928,
+            "inactive_file": 3788566528,
+            "anon": 567361536,
+            "active_anon": 610955264,
+            "inactive_anon": 0,
+            "shmem": 43610112,
+            "kernel": 266555392,
+            "sock": 0,
+            "slab": 209953456,
+            "file_mapped": 188334080
+          }
+        },
+        "ts": "2026-12-22T14:59:28Z",
+        "truncated": true
+      },
+      "cgroup": {
+        "before": {
+          "available": true,
+          "version": 2,
+          "current": 5269340160,
+          "file": 4276740096,
+          "active_file": 435130368,
+          "inactive_file": 3792244736,
+          "anon": 710397952
+        },
+        "after_exit": {
+          "available": true,
+          "version": 2,
+          "current": 5111644160,
+          "file": 4275900416,
+          "active_file": 440172544,
+          "inactive_file": 3792179200,
+          "anon": 567046144
+        },
+        "after": {
+          "available": true,
+          "version": 2,
+          "current": 4743528448,
+          "file": 3908829184,
+          "active_file": 76668928,
+          "inactive_file": 3788566528,
+          "anon": 567361536
+        },
+        "file_drop_after_exit_bytes": 367071232
+      }
+    },
+    {
+      "name": "cancel",
+      "ok": true,
+      "checks": [
+        {
+          "check": "cancel_accepted",
+          "ok": true,
+          "detail": "cancel returned False"
+        },
+        {
+          "check": "zero_procs_after_cancel",
+          "ok": true,
+          "detail": "0 still live"
+        },
+        {
+          "check": "cancel_release_within_5s",
+          "ok": true,
+          "detail": "347.0ms"
+        },
+        {
+          "check": "job_reports_cancelled",
+          "ok": true,
+          "detail": "{'state': 'error', 'error': '人工验证已取消', 'error_code': 'cancelled'}"
+        },
+        {
+          "check": "processes_after_empty",
+          "ok": true,
+          "detail": "[]"
+        },
+        {
+          "check": "profile_removed",
+          "ok": true,
+          "detail": "{'removed': True, 'path': '/tmp/javsp-chromium-uupdd2gd', 'errors': [], 'attempts': 1}"
+        },
+        {
+          "check": "profile_dir_absent",
+          "ok": true,
+          "detail": "/tmp/javsp-chromium-uupdd2gd"
+        },
+        {
+          "check": "fadvise_supported",
+          "ok": true,
+          "detail": "{'supported': True, 'reason': '', 'released': 276, 'bytes': 757357795, 'released_paths': [{'path': '/home/runner/.cache/fontconfig/0bd3dc0958fa2205aaaa8ebb13e2872b-le64.cache-12', 'kind': 'resource', 'size': 3024}, {'path': '/home/runner/.cache/fontconfig/3047814df9a2f067bd2d96a2b9c36e5a-le64.cache-12', 'kind': 'resource', 'size': 23736}, {'path': '/home/runner/.cache/fontconfig/bf3b770c553c462765856025a94f1ce6-le64.cache-12', 'kind': 'resource', 'size': 34128}, {'path': '/home/runner/.cache/fontconfig/d589a48862398ed80a3d6066f4f56f4c-le64.cache-12', 'kind': 'resource', 'size': 52976}, {'path': '/home/runner/.cache/mesa_shader_cache/index', 'kind': 'resource', 'size': 2097160}, {'path': '/opt/google/chrome/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so', 'kind': 'library', 'size': 21965296}, {'path': '/opt/google/chrome/chrome', 'kind': 'library', 'size': 311471432}, {'path': '/opt/google/chrome/chrome_100_percent.pak', 'kind': 'resource', 'size': 968676}]}"
+        },
+        {
+          "check": "fadvise_released_something",
+          "ok": true,
+          "detail": "released=276 bytes=757357795"
+        },
+        {
+          "check": "sentinel_not_released",
+          "ok": true,
+          "detail": "sentinel path must never be in the release set"
+        },
+        {
+          "check": "cgroup_file_not_increased_by_fadvise",
+          "ok": true,
+          "detail": "file after_exit=4293726208 after=3908874240"
+        },
+        {
+          "check": "cgroup_file_dropped",
+          "ok": true,
+          "detail": "file after_exit=4293726208 after=3908874240 released_bytes=757357795"
+        }
+      ],
+      "errors": [],
+      "procs_while_waiting": 15,
+      "cgroup_outer_before": {
+        "available": true,
+        "version": 2,
+        "current": 5359624192,
+        "file": 4315430912,
+        "active_file": 455340032,
+        "inactive_file": 3792015360,
+        "anon": 760963072
+      },
+      "job_state": "error",
+      "job_error_code": "cancelled",
+      "cgroup_outer_after": {
+        "available": true,
+        "version": 2,
+        "current": 4754685952,
+        "file": 3908894720,
+        "active_file": 76668928,
+        "inactive_file": 3788607488,
+        "anon": 579207168
+      },
+      "trigger": "cancel",
+      "trigger_to_zero_ms": 347.0,
+      "fetch_error": "人工验证已取消",
+      "profile_dir": "/tmp/javsp-chromium-uupdd2gd",
+      "chromium_binary": "/usr/bin/google-chrome",
+      "released_bytes": 757357795,
+      "released_count": 276,
+      "report": {
+        "event": "browser_release",
+        "reason": "cancelled",
+        "ok": true,
+        "session": {
+          "base_dir": "/tmp/javsp-chromium-uupdd2gd",
+          "binary": "/usr/bin/google-chrome",
+          "driver_binary": "/usr/bin/chromedriver"
+        },
+        "duration_ms": {
+          "quit": 180.4,
+          "termination": 13.8,
+          "total": 331.6
+        },
+        "quit_error": "",
+        "processes_before": [
+          {
+            "pid": 4086,
+            "ppid": 3895,
+            "pgrp": 4086,
+            "state": "S",
+            "comm": "python3",
+            "rss_kb": 12440
+          },
+          {
+            "pid": 4087,
+            "ppid": 4086,
+            "pgrp": 4087,
+            "state": "S",
+            "comm": "chromedriver",
+            "rss_kb": 24776
+          },
+          {
+            "pid": 4095,
+            "ppid": 4087,
+            "pgrp": 4087,
+            "state": "S",
+            "comm": "chrome",
+            "rss_kb": 221004
+          },
+          {
+            "pid": 4099,
+            "ppid": 4095,
+            "pgrp": 4087,
+            "state": "S",
+            "comm": "cat",
+            "rss_kb": 7132
+          },
+          {
+            "pid": 4100,
+            "ppid": 4095,
+            "pgrp": 4087,
+            "state": "S",
+            "comm": "cat",
+            "rss_kb": 6860
+          },
+          {
+            "pid": 4102,
+            "ppid": 4086,
+            "pgrp": 4101,
+            "state": "S",
+            "comm": "chrome_crashpad",
+            "rss_kb": 5308
+          },
+          {
+            "pid": 4104,
+            "ppid": 4086,
+            "pgrp": 4103,
+            "state": "S",
+            "comm": "chrome_crashpad",
+            "rss_kb": 5216
+          },
+          {
+            "pid": 4109,
+            "ppid": 4095,
+            "pgrp": 4087,
+            "state": "S",
+            "comm": "chrome",
+            "rss_kb": 104880
+          }
+        ],
+        "processes_after": [],
+        "zombies_after": [],
+        "termination": {
+          "ok": true,
+          "escalated": false,
+          "term_sent": [],
+          "kill_sent": [],
+          "errors": []
+        },
+        "files": {
+          "candidates": 321,
+          "candidate_bytes": 776094727,
+          "kinds": {
+            "resource": 26,
+            "library": 141,
+            "executable": 2,
+            "profile": 152
+          },
+          "fadvise_supported": true,
+          "fadvise_reason": "",
+          "released": 276,
+          "released_bytes": 757357795,
+          "released_paths": [
+            {
+              "path": "/home/runner/.cache/fontconfig/0bd3dc0958fa2205aaaa8ebb13e2872b-le64.cache-12",
+              "kind": "resource",
+              "size": 3024
+            },
+            {
+              "path": "/home/runner/.cache/fontconfig/3047814df9a2f067bd2d96a2b9c36e5a-le64.cache-12",
+              "kind": "resource",
+              "size": 23736
+            },
+            {
+              "path": "/home/runner/.cache/fontconfig/bf3b770c553c462765856025a94f1ce6-le64.cache-12",
+              "kind": "resource",
+              "size": 34128
+            },
+            {
+              "path": "/home/runner/.cache/fontconfig/d589a48862398ed80a3d6066f4f56f4c-le64.cache-12",
+              "kind": "resource",
+              "size": 52976
+            },
+            {
+              "path": "/home/runner/.cache/mesa_shader_cache/index",
+              "kind": "resource",
+              "size": 2097160
+            },
+            {
+              "path": "/opt/google/chrome/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so",
+              "kind": "library",
+              "size": 21965296
+            },
+            {
+              "path": "/opt/google/chrome/chrome",
+              "kind": "library",
+              "size": 311471432
+            },
+            {
+              "path": "/opt/google/chrome/chrome_100_percent.pak",
+              "kind": "resource",
+              "size": 968676
+            }
+          ],
+          "skipped": [
+            {
+              "path": "/SYSV00000000 (deleted)",
+              "reason": "deleted"
+            },
+            {
+              "path": "/memfd:shared-memory-region (deleted)",
+              "reason": "deleted"
+            },
+            {
+              "path": "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+              "reason": "shared_host_cache"
+            },
+            {
+              "path": "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+              "reason": "shared_host_cache"
+            },
+            {
+              "path": "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+              "reason": "shared_host_cache"
+            },
+            {
+              "path": "/var/cache/fontconfig/0bd3dc0958fa2205aaaa8ebb13e2872b-le64.cache-9",
+              "reason": "shared_host_cache"
+            },
+            {
+              "path": "/var/cache/fontconfig/3047814df9a2f067bd2d96a2b9c36e5a-le64.cache-9",
+              "reason": "shared_host_cache"
+            },
+            {
+              "path": "/var/cache/fontconfig/bf3b770c553c462765856025a94f1ce6-le64.cache-9",
+              "reason": "shared_host_cache"
+            }
+          ],
+          "failed": [],
+          "limitations": [
+            "进程 maps 读取不完整: maps 不可读（FileNotFoundError）",
+            "进程 maps 读取不完整: maps 不可读（FileNotFoundError）",
+            "进程 maps 读取不完整: maps 不可读（FileNotFoundError）",
+            "进程 maps 读取不完整: maps 不可读（FileNotFoundError）",
+            "其他进程 maps 不可读 35 个",
+            "没有会话进程可读取 maps，仅采集可执行文件与临时目录"
+          ]
+        },
+        "cleanup": {
+          "removed": true,
+          "path": "/tmp/javsp-chromium-uupdd2gd",
+          "errors": [],
+          "attempts": 1
+        },
+        "cgroup_before": {
+          "available": true,
+          "version": 2,
+          "current": 5359624192,
+          "stat": {
+            "file": 4315430912,
+            "active_file": 455340032,
+            "inactive_file": 3792015360,
+            "anon": 760963072,
+            "active_anon": 828878848,
+            "inactive_anon": 0,
+            "shmem": 68120576,
+            "kernel": 282415104,
+            "sock": 20480,
+            "slab": 215605056,
+            "file_mapped": 509267968
+          }
+        },
+        "cgroup_after_exit": {
+          "available": true,
+          "version": 2,
+          "current": 5141217280,
+          "stat": {
+            "file": 4293726208,
+            "active_file": 458174464,
+            "inactive_file": 3791953920,
+            "anon": 579031040,
+            "active_anon": 622575616,
+            "inactive_anon": 0,
+            "shmem": 43614208,
+            "kernel": 267923456,
+            "sock": 0,
+            "slab": 211330056,
+            "file_mapped": 188592128
+          }
+        },
+        "cgroup_after": {
+          "available": true,
+          "version": 2,
+          "current": 4754984960,
+          "stat": {
+            "file": 3908874240,
+            "active_file": 76668928,
+            "inactive_file": 3788607488,
+            "anon": 579235840,
+            "active_anon": 622833664,
+            "inactive_anon": 0,
+            "shmem": 43614208,
+            "kernel": 266592256,
+            "sock": 0,
+            "slab": 209995864,
+            "file_mapped": 188592128
+          }
+        },
+        "ts": "2026-12-22T14:59:30Z",
+        "truncated": true
+      },
+      "cgroup": {
+        "before": {
+          "available": true,
+          "version": 2,
+          "current": 5359624192,
+          "file": 4315430912,
+          "active_file": 455340032,
+          "inactive_file": 3792015360,
+          "anon": 760963072
+        },
+        "after_exit": {
+          "available": true,
+          "version": 2,
+          "current": 5141217280,
+          "file": 4293726208,
+          "active_file": 458174464,
+          "inactive_file": 3791953920,
+          "anon": 579031040
+        },
+        "after": {
+          "available": true,
+          "version": 2,
+          "current": 4754984960,
+          "file": 3908874240,
+          "active_file": 76668928,
+          "inactive_file": 3788607488,
+          "anon": 579235840
+        },
+        "file_drop_after_exit_bytes": 384851968
+      }
+    },
+    {
+      "name": "scope_close",
+      "ok": true,
+      "checks": [
+        {
+          "check": "zero_procs_after_scope_close",
+          "ok": true,
+          "detail": "0 still live"
+        },
+        {
+          "check": "scope_close_release_within_5s",
+          "ok": true,
+          "detail": "356.6ms"
+        },
+        {
+          "check": "processes_after_empty",
+          "ok": true,
+          "detail": "[]"
+        },
+        {
+          "check": "profile_removed",
+          "ok": true,
+          "detail": "{'removed': True, 'path': '/tmp/javsp-chromium-zqz12y6j', 'errors': [], 'attempts': 1}"
+        },
+        {
+          "check": "profile_dir_absent",
+          "ok": true,
+          "detail": "/tmp/javsp-chromium-zqz12y6j"
+        },
+        {
+          "check": "fadvise_supported",
+          "ok": true,
+          "detail": "{'supported': True, 'reason': '', 'released': 276, 'bytes': 757357892, 'released_paths': [{'path': '/home/runner/.cache/fontconfig/0bd3dc0958fa2205aaaa8ebb13e2872b-le64.cache-12', 'kind': 'resource', 'size': 3024}, {'path': '/home/runner/.cache/fontconfig/3047814df9a2f067bd2d96a2b9c36e5a-le64.cache-12', 'kind': 'resource', 'size': 23736}, {'path': '/home/runner/.cache/fontconfig/bf3b770c553c462765856025a94f1ce6-le64.cache-12', 'kind': 'resource', 'size': 34128}, {'path': '/home/runner/.cache/fontconfig/d589a48862398ed80a3d6066f4f56f4c-le64.cache-12', 'kind': 'resource', 'size': 52976}, {'path': '/home/runner/.cache/mesa_shader_cache/index', 'kind': 'resource', 'size': 2097160}, {'path': '/opt/google/chrome/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so', 'kind': 'library', 'size': 21965296}, {'path': '/opt/google/chrome/chrome', 'kind': 'library', 'size': 311471432}, {'path': '/opt/google/chrome/chrome_100_percent.pak', 'kind': 'resource', 'size': 968676}]}"
+        },
+        {
+          "check": "fadvise_released_something",
+          "ok": true,
+          "detail": "released=276 bytes=757357892"
+        },
+        {
+          "check": "sentinel_not_released",
+          "ok": true,
+          "detail": "sentinel path must never be in the release set"
+        },
+        {
+          "check": "cgroup_file_not_increased_by_fadvise",
+          "ok": true,
+          "detail": "file after_exit=4285194240 after=3908771840"
+        },
+        {
+          "check": "cgroup_file_dropped",
+          "ok": true,
+          "detail": "file after_exit=4285194240 after=3908771840 released_bytes=757357892"
+        }
+      ],
+      "errors": [],
+      "procs_while_waiting": 15,
+      "cgroup_outer_before": {
+        "available": true,
+        "version": 2,
+        "current": 5352017920,
+        "file": 4306882560,
+        "active_file": 446779392,
+        "inactive_file": 3792035840,
+        "anon": 761843712
+      },
+      "cgroup_outer_after": {
+        "available": true,
+        "version": 2,
+        "current": 4756496384,
+        "file": 3908792320,
+        "active_file": 76664832,
+        "inactive_file": 3788509184,
+        "anon": 580800512
+      },
+      "trigger": "scope_closed",
+      "trigger_to_zero_ms": 356.6,
+      "fetch_error": "",
+      "profile_dir": "/tmp/javsp-chromium-zqz12y6j",
+      "chromium_binary": "/usr/bin/google-chrome",
+      "released_bytes": 757357892,
+      "released_count": 276,
+      "report": {
+        "event": "browser_release",
+        "reason": "scope_closed",
+        "ok": true,
+        "session": {
+          "base_dir": "/tmp/javsp-chromium-zqz12y6j",
+          "binary": "/usr/bin/google-chrome",
+          "driver_binary": "/usr/bin/chromedriver"
+        },
+        "duration_ms": {
+          "quit": 188.5,
+          "termination": 13.8,
+          "total": 340.7
+        },
+        "quit_error": "",
+        "processes_before": [
+          {
+            "pid": 4263,
+            "ppid": 3895,
+            "pgrp": 4263,
+            "state": "S",
+            "comm": "python3",
+            "rss_kb": 12480
+          },
+          {
+            "pid": 4264,
+            "ppid": 4263,
+            "pgrp": 4264,
+            "state": "S",
+            "comm": "chromedriver",
+            "rss_kb": 24944
+          },
+          {
+            "pid": 4272,
+            "ppid": 4264,
+            "pgrp": 4264,
+            "state": "S",
+            "comm": "chrome",
+            "rss_kb": 221096
+          },
+          {
+            "pid": 4276,
+            "ppid": 4272,
+            "pgrp": 4264,
+            "state": "S",
+            "comm": "cat",
+            "rss_kb": 6988
+          },
+          {
+            "pid": 4277,
+            "ppid": 4272,
+            "pgrp": 4264,
+            "state": "S",
+            "comm": "cat",
+            "rss_kb": 7028
+          },
+          {
+            "pid": 4279,
+            "ppid": 4263,
+            "pgrp": 4278,
+            "state": "S",
+            "comm": "chrome_crashpad",
+            "rss_kb": 5292
+          },
+          {
+            "pid": 4281,
+            "ppid": 4263,
+            "pgrp": 4280,
+            "state": "S",
+            "comm": "chrome_crashpad",
+            "rss_kb": 5232
+          },
+          {
+            "pid": 4286,
+            "ppid": 4272,
+            "pgrp": 4264,
+            "state": "S",
+            "comm": "chrome",
+            "rss_kb": 103956
+          }
+        ],
+        "processes_after": [],
+        "zombies_after": [],
+        "termination": {
+          "ok": true,
+          "escalated": false,
+          "term_sent": [],
+          "kill_sent": [],
+          "errors": []
+        },
+        "files": {
+          "candidates": 321,
+          "candidate_bytes": 776094800,
+          "kinds": {
+            "resource": 26,
+            "library": 141,
+            "executable": 2,
+            "profile": 152
+          },
+          "fadvise_supported": true,
+          "fadvise_reason": "",
+          "released": 276,
+          "released_bytes": 757357892,
+          "released_paths": [
+            {
+              "path": "/home/runner/.cache/fontconfig/0bd3dc0958fa2205aaaa8ebb13e2872b-le64.cache-12",
+              "kind": "resource",
+              "size": 3024
+            },
+            {
+              "path": "/home/runner/.cache/fontconfig/3047814df9a2f067bd2d96a2b9c36e5a-le64.cache-12",
+              "kind": "resource",
+              "size": 23736
+            },
+            {
+              "path": "/home/runner/.cache/fontconfig/bf3b770c553c462765856025a94f1ce6-le64.cache-12",
+              "kind": "resource",
+              "size": 34128
+            },
+            {
+              "path": "/home/runner/.cache/fontconfig/d589a48862398ed80a3d6066f4f56f4c-le64.cache-12",
+              "kind": "resource",
+              "size": 52976
+            },
+            {
+              "path": "/home/runner/.cache/mesa_shader_cache/index",
+              "kind": "resource",
+              "size": 2097160
+            },
+            {
+              "path": "/opt/google/chrome/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so",
+              "kind": "library",
+              "size": 21965296
+            },
+            {
+              "path": "/opt/google/chrome/chrome",
+              "kind": "library",
+              "size": 311471432
+            },
+            {
+              "path": "/opt/google/chrome/chrome_100_percent.pak",
+              "kind": "resource",
+              "size": 968676
+            }
+          ],
+          "skipped": [
+            {
+              "path": "/SYSV00000000 (deleted)",
+              "reason": "deleted"
+            },
+            {
+              "path": "/memfd:shared-memory-region (deleted)",
+              "reason": "deleted"
+            },
+            {
+              "path": "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+              "reason": "shared_host_cache"
+            },
+            {
+              "path": "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+              "reason": "shared_host_cache"
+            },
+            {
+              "path": "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+              "reason": "shared_host_cache"
+            },
+            {
+              "path": "/var/cache/fontconfig/0bd3dc0958fa2205aaaa8ebb13e2872b-le64.cache-9",
+              "reason": "shared_host_cache"
+            },
+            {
+              "path": "/var/cache/fontconfig/3047814df9a2f067bd2d96a2b9c36e5a-le64.cache-9",
+              "reason": "shared_host_cache"
+            },
+            {
+              "path": "/var/cache/fontconfig/bf3b770c553c462765856025a94f1ce6-le64.cache-9",
+              "reason": "shared_host_cache"
+            }
+          ],
+          "failed": [],
+          "limitations": [
+            "进程 maps 读取不完整: maps 不可读（FileNotFoundError）",
+            "进程 maps 读取不完整: maps 不可读（FileNotFoundError）",
+            "进程 maps 读取不完整: maps 不可读（FileNotFoundError）",
+            "进程 maps 读取不完整: maps 不可读（FileNotFoundError）",
+            "其他进程 maps 不可读 35 个",
+            "没有会话进程可读取 maps，仅采集可执行文件与临时目录"
+          ]
+        },
+        "cleanup": {
+          "removed": true,
+          "path": "/tmp/javsp-chromium-zqz12y6j",
+          "errors": [],
+          "attempts": 1
+        },
+        "cgroup_before": {
+          "available": true,
+          "version": 2,
+          "current": 5352005632,
+          "stat": {
+            "file": 4306882560,
+            "active_file": 446779392,
+            "inactive_file": 3792035840,
+            "anon": 761843712,
+            "active_anon": 829566976,
+            "inactive_anon": 0,
+            "shmem": 68112384,
+            "kernel": 282365952,
+            "sock": 12288,
+            "slab": 215569528,
+            "file_mapped": 499306496
+          }
+        },
+        "cgroup_after_exit": {
+          "available": true,
+          "version": 2,
+          "current": 5134667776,
+          "stat": {
+            "file": 4285194240,
+            "active_file": 449622016,
+            "inactive_file": 3791974400,
+            "anon": 580734976,
+            "active_anon": 624316416,
+            "inactive_anon": 0,
+            "shmem": 43614208,
+            "kernel": 267919360,
+            "sock": 0,
+            "slab": 211319096,
+            "file_mapped": 188592128
+          }
+        },
+        "cgroup_after": {
+          "available": true,
+          "version": 2,
+          "current": 4756791296,
+          "stat": {
+            "file": 3908771840,
+            "active_file": 76664832,
+            "inactive_file": 3788509184,
+            "anon": 580820992,
+            "active_anon": 624418816,
+            "inactive_anon": 0,
+            "shmem": 43614208,
+            "kernel": 266670080,
+            "sock": 0,
+            "slab": 210078176,
+            "file_mapped": 188592128
+          }
+        },
+        "ts": "2026-12-22T14:59:32Z",
+        "truncated": true
+      },
+      "cgroup": {
+        "before": {
+          "available": true,
+          "version": 2,
+          "current": 5352005632,
+          "file": 4306882560,
+          "active_file": 446779392,
+          "inactive_file": 3792035840,
+          "anon": 761843712
+        },
+        "after_exit": {
+          "available": true,
+          "version": 2,
+          "current": 5134667776,
+          "file": 4285194240,
+          "active_file": 449622016,
+          "inactive_file": 3791974400,
+          "anon": 580734976
+        },
+        "after": {
+          "available": true,
+          "version": 2,
+          "current": 4756791296,
+          "file": 3908771840,
+          "active_file": 76664832,
+          "inactive_file": 3788509184,
+          "anon": 580820992
+        },
+        "file_drop_after_exit_bytes": 376422400
+      }
+    },
+    {
+      "name": "idle",
+      "ok": true,
+      "checks": [
+        {
+          "check": "normal_page_returned",
+          "ok": true,
+          "detail": "normal fixture page missing"
+        },
+        {
+          "check": "zero_procs_after_idle_ttl",
+          "ok": true,
+          "detail": "0 still live"
+        },
+        {
+          "check": "idle_release_within_5s",
+          "ok": true,
+          "detail": "1715.2ms"
+        },
+        {
+          "check": "processes_after_empty",
+          "ok": true,
+          "detail": "[]"
+        },
+        {
+          "check": "profile_removed",
+          "ok": true,
+          "detail": "{'removed': True, 'path': '/tmp/javsp-chromium-sa59le7n', 'errors': [], 'attempts': 1}"
+        },
+        {
+          "check": "profile_dir_absent",
+          "ok": true,
+          "detail": "/tmp/javsp-chromium-sa59le7n"
+        },
+        {
+          "check": "fadvise_supported",
+          "ok": true,
+          "detail": "{'supported': True, 'reason': '', 'released': 276, 'bytes': 757358511, 'released_paths': [{'path': '/home/runner/.cache/fontconfig/0bd3dc0958fa2205aaaa8ebb13e2872b-le64.cache-12', 'kind': 'resource', 'size': 3024}, {'path': '/home/runner/.cache/fontconfig/3047814df9a2f067bd2d96a2b9c36e5a-le64.cache-12', 'kind': 'resource', 'size': 23736}, {'path': '/home/runner/.cache/fontconfig/bf3b770c553c462765856025a94f1ce6-le64.cache-12', 'kind': 'resource', 'size': 34128}, {'path': '/home/runner/.cache/fontconfig/d589a48862398ed80a3d6066f4f56f4c-le64.cache-12', 'kind': 'resource', 'size': 52976}, {'path': '/home/runner/.cache/mesa_shader_cache/index', 'kind': 'resource', 'size': 2097160}, {'path': '/opt/google/chrome/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so', 'kind': 'library', 'size': 21965296}, {'path': '/opt/google/chrome/chrome', 'kind': 'library', 'size': 311471432}, {'path': '/opt/google/chrome/chrome_100_percent.pak', 'kind': 'resource', 'size': 968676}]}"
+        },
+        {
+          "check": "fadvise_released_something",
+          "ok": true,
+          "detail": "released=276 bytes=757358511"
+        },
+        {
+          "check": "sentinel_not_released",
+          "ok": true,
+          "detail": "sentinel path must never be in the release set"
+        },
+        {
+          "check": "cgroup_file_not_increased_by_fadvise",
+          "ok": true,
+          "detail": "file after_exit=4283985920 after=3908800512"
+        },
+        {
+          "check": "cgroup_file_dropped",
+          "ok": true,
+          "detail": "file after_exit=4283985920 after=3908800512 released_bytes=757358511"
+        }
+      ],
+      "errors": [],
+      "procs_while_idle": 15,
+      "cgroup_outer_before": {
+        "available": true,
+        "version": 2,
+        "current": 5344391168,
+        "file": 4304592896,
+        "active_file": 445370368,
+        "inactive_file": 3791949824,
+        "anon": 756772864
+      },
+      "cgroup_outer_after": {
+        "available": true,
+        "version": 2,
+        "current": 5133766656,
+        "file": 4283985920,
+        "active_file": 448483328,
+        "inactive_file": 3791904768,
+        "anon": 581206016
+      },
+      "trigger": "idle",
+      "trigger_to_zero_ms": 1715.2,
+      "fetch_error": "",
+      "profile_dir": "/tmp/javsp-chromium-sa59le7n",
+      "chromium_binary": "/usr/bin/google-chrome",
+      "released_bytes": 757358511,
+      "released_count": 276,
+      "report": {
+        "event": "browser_release",
+        "reason": "idle",
+        "ok": true,
+        "session": {
+          "base_dir": "/tmp/javsp-chromium-sa59le7n",
+          "binary": "/usr/bin/google-chrome",
+          "driver_binary": "/usr/bin/chromedriver"
+        },
+        "duration_ms": {
+          "quit": 229.6,
+          "termination": 14.4,
+          "total": 443.9
+        },
+        "quit_error": "",
+        "processes_before": [
+          {
+            "pid": 4441,
+            "ppid": 3895,
+            "pgrp": 4441,
+            "state": "S",
+            "comm": "python3",
+            "rss_kb": 12436
+          },
+          {
+            "pid": 4442,
+            "ppid": 4441,
+            "pgrp": 4442,
+            "state": "S",
+            "comm": "chromedriver",
+            "rss_kb": 24584
+          },
+          {
+            "pid": 4450,
+            "ppid": 4442,
+            "pgrp": 4442,
+            "state": "S",
+            "comm": "chrome",
+            "rss_kb": 219480
+          },
+          {
+            "pid": 4454,
+            "ppid": 4450,
+            "pgrp": 4442,
+            "state": "S",
+            "comm": "cat",
+            "rss_kb": 7064
+          },
+          {
+            "pid": 4455,
+            "ppid": 4450,
+            "pgrp": 4442,
+            "state": "S",
+            "comm": "cat",
+            "rss_kb": 6808
+          },
+          {
+            "pid": 4457,
+            "ppid": 4441,
+            "pgrp": 4456,
+            "state": "S",
+            "comm": "chrome_crashpad",
+            "rss_kb": 5268
+          },
+          {
+            "pid": 4459,
+            "ppid": 4441,
+            "pgrp": 4458,
+            "state": "S",
+            "comm": "chrome_crashpad",
+            "rss_kb": 5264
+          },
+          {
+            "pid": 4464,
+            "ppid": 4450,
+            "pgrp": 4442,
+            "state": "S",
+            "comm": "chrome",
+            "rss_kb": 105004
+          }
+        ],
+        "processes_after": [],
+        "zombies_after": [],
+        "termination": {
+          "ok": true,
+          "escalated": false,
+          "term_sent": [],
+          "kill_sent": [],
+          "errors": []
+        },
+        "files": {
+          "candidates": 321,
+          "candidate_bytes": 776095535,
+          "kinds": {
+            "resource": 26,
+            "library": 141,
+            "executable": 2,
+            "profile": 152
+          },
+          "fadvise_supported": true,
+          "fadvise_reason": "",
+          "released": 276,
+          "released_bytes": 757358511,
+          "released_paths": [
+            {
+              "path": "/home/runner/.cache/fontconfig/0bd3dc0958fa2205aaaa8ebb13e2872b-le64.cache-12",
+              "kind": "resource",
+              "size": 3024
+            },
+            {
+              "path": "/home/runner/.cache/fontconfig/3047814df9a2f067bd2d96a2b9c36e5a-le64.cache-12",
+              "kind": "resource",
+              "size": 23736
+            },
+            {
+              "path": "/home/runner/.cache/fontconfig/bf3b770c553c462765856025a94f1ce6-le64.cache-12",
+              "kind": "resource",
+              "size": 34128
+            },
+            {
+              "path": "/home/runner/.cache/fontconfig/d589a48862398ed80a3d6066f4f56f4c-le64.cache-12",
+              "kind": "resource",
+              "size": 52976
+            },
+            {
+              "path": "/home/runner/.cache/mesa_shader_cache/index",
+              "kind": "resource",
+              "size": 2097160
+            },
+            {
+              "path": "/opt/google/chrome/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so",
+              "kind": "library",
+              "size": 21965296
+            },
+            {
+              "path": "/opt/google/chrome/chrome",
+              "kind": "library",
+              "size": 311471432
+            },
+            {
+              "path": "/opt/google/chrome/chrome_100_percent.pak",
+              "kind": "resource",
+              "size": 968676
+            }
+          ],
+          "skipped": [
+            {
+              "path": "/SYSV00000000 (deleted)",
+              "reason": "deleted"
+            },
+            {
+              "path": "/memfd:shared-memory-region (deleted)",
+              "reason": "deleted"
+            },
+            {
+              "path": "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+              "reason": "shared_host_cache"
+            },
+            {
+              "path": "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+              "reason": "shared_host_cache"
+            },
+            {
+              "path": "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf",
+              "reason": "shared_host_cache"
+            },
+            {
+              "path": "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+              "reason": "shared_host_cache"
+            },
+            {
+              "path": "/var/cache/fontconfig/0bd3dc0958fa2205aaaa8ebb13e2872b-le64.cache-9",
+              "reason": "shared_host_cache"
+            },
+            {
+              "path": "/var/cache/fontconfig/3047814df9a2f067bd2d96a2b9c36e5a-le64.cache-9",
+              "reason": "shared_host_cache"
+            }
+          ],
+          "failed": [],
+          "limitations": [
+            "进程 maps 读取不完整: maps 不可读（FileNotFoundError）",
+            "进程 maps 读取不完整: maps 不可读（FileNotFoundError）",
+            "进程 maps 读取不完整: maps 不可读（FileNotFoundError）",
+            "进程 maps 读取不完整: maps 不可读（FileNotFoundError）",
+            "其他进程 maps 不可读 35 个",
+            "没有会话进程可读取 maps，仅采集可执行文件与临时目录"
+          ]
+        },
+        "cleanup": {
+          "removed": true,
+          "path": "/tmp/javsp-chromium-sa59le7n",
+          "errors": [],
+          "attempts": 1
+        },
+        "cgroup_before": {
+          "available": true,
+          "version": 2,
+          "current": 5325606912,
+          "stat": {
+            "file": 4304957440,
+            "active_file": 445648896,
+            "inactive_file": 3791949824,
+            "anon": 737779712,
+            "active_anon": 804929536,
+            "inactive_anon": 0,
+            "shmem": 67317760,
+            "kernel": 282247168,
+            "sock": 8192,
+            "slab": 215569584,
+            "file_mapped": 496836608
+          }
+        },
+        "cgroup_after_exit": {
+          "available": true,
+          "version": 2,
+          "current": 5133766656,
+          "stat": {
+            "file": 4283985920,
+            "active_file": 448483328,
+            "inactive_file": 3791904768,
+            "anon": 581226496,
+            "active_anon": 624742400,
+            "inactive_anon": 0,
+            "shmem": 43614208,
+            "kernel": 267931648,
+            "sock": 0,
+            "slab": 211332120,
+            "file_mapped": 188592128
+          }
+        },
+        "cgroup_after": {
+          "available": true,
+          "version": 2,
+          "current": 4757131264,
+          "stat": {
+            "file": 3908800512,
+            "active_file": 76664832,
+            "inactive_file": 3788537856,
+            "anon": 581435392,
+            "active_anon": 625033216,
+            "inactive_anon": 0,
+            "shmem": 43614208,
+            "kernel": 266502144,
+            "sock": 0,
+            "slab": 209914176,
+            "file_mapped": 188592128
+          }
+        },
+        "ts": "2026-12-22T14:59:36Z",
+        "truncated": true
+      },
+      "cgroup": {
+        "before": {
+          "available": true,
+          "version": 2,
+          "current": 5325606912,
+          "file": 4304957440,
+          "active_file": 445648896,
+          "inactive_file": 3791949824,
+          "anon": 737779712
+        },
+        "after_exit": {
+          "available": true,
+          "version": 2,
+          "current": 5133766656,
+          "file": 4283985920,
+          "active_file": 448483328,
+          "inactive_file": 3791904768,
+          "anon": 581226496
+        },
+        "after": {
+          "available": true,
+          "version": 2,
+          "current": 4757131264,
+          "file": 3908800512,
+          "active_file": 76664832,
+          "inactive_file": 3788537856,
+          "anon": 581435392
+        },
+        "file_drop_after_exit_bytes": 375185408
+      }
+    },
+    {
+      "name": "switch",
+      "ok": true,
+      "checks": [
+        {
+          "check": "second_session_returns_page",
+          "ok": true,
+          "detail": "second session failed after first cleanup"
+        },
+        {
+          "check": "second_session_new_profile",
+          "ok": true,
+          "detail": "a=/tmp/javsp-chromium-py2yikti b=/tmp/javsp-chromium-b3dwg9ge"
+        },
+        {
+          "check": "second_session_still_alive",
+          "ok": true,
+          "detail": "first cleanup killed the newer session"
+        },
+        {
+          "check": "second_session_closed",
+          "ok": true,
+          "detail": "second session processes remain"
+        }
+      ],
+      "errors": [],
+      "trigger": "scope_closed",
+      "trigger_to_zero_ms": 333.7,
+      "fetch_error": "",
+      "profile_dir": "/tmp/javsp-chromium-b3dwg9ge",
+      "chromium_binary": "/usr/bin/google-chrome",
+      "released_bytes": null,
+      "released_count": null,
+      "report": {}
+    }
+  ],
+  "summary": {
+    "ok": true,
+    "scenarios": 5,
+    "failed": []
+  }
+}
