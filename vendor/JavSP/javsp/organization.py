@@ -5,6 +5,7 @@ import errno
 import json
 import os
 import shutil
+import threading
 import time
 from contextlib import contextmanager
 import tempfile
@@ -235,6 +236,11 @@ class OrganizationTransaction:
         self.committed=False;self.failed_recovery=False;self.rolled_back=False;self.stage=None;self.lock=None
         self.state='staging'
         self.partials = []
+        # Concurrent still/cover downloads share one transaction: each download
+        # writes its own partial and only the short publish step mutates the
+        # journal/lists, so an RLock keeps the shared state (and the atomic
+        # journal writes) consistent without serialising the network transfer.
+        self._lock = threading.RLock()
 
     def _clear_abandoned_state(self):
         """Recover residue left by a crashed/restarted process before taking the lock."""
@@ -292,10 +298,11 @@ class OrganizationTransaction:
             raise
 
     def _journal(self):
-        atomic_text(self.stage/'journal.json',json.dumps({'version':1,'state':self.state,'output':str(self.output),
-                   'pid':os.getpid(),'lock_id':getattr(self,'lock_id',None),
-                   'operations':self.operations,'backups':self.backups,'published':self.published,
-                   'partials':self.partials},ensure_ascii=False,indent=2))
+        with self._lock:
+            atomic_text(self.stage/'journal.json',json.dumps({'version':1,'state':self.state,'output':str(self.output),
+                       'pid':os.getpid(),'lock_id':getattr(self,'lock_id',None),
+                       'operations':self.operations,'backups':self.backups,'published':self.published,
+                       'partials':self.partials},ensure_ascii=False,indent=2))
 
     def _target(self,path):
         path=Path(path).absolute()
@@ -305,6 +312,10 @@ class OrganizationTransaction:
         return path
 
     def _add(self,source,target,kind,hardlink=False,conflicts=()):
+        with self._lock:
+            self._add_locked(source,target,kind,hardlink,conflicts)
+
+    def _add_locked(self,source,target,kind,hardlink=False,conflicts=()):
         source=Path(source).absolute();target=self._target(target)
         if (any(op['target']==str(target) for op in self.operations)
                 or any(entry['path']==str(target) for entry in self.published)):
@@ -329,25 +340,33 @@ class OrganizationTransaction:
     @contextmanager
     def image_partial(self, destination):
         target = self._target(destination)
-        if any(entry['path'] == str(target) for entry in self.published):
-            raise FileExistsError('多个图片使用相同整理目标：'+str(target))
-        target.parent.mkdir(parents=True, exist_ok=True)
-        partial = target.parent / f'.javsp-image-{uuid.uuid4().hex}.part'
-        self.partials.append(str(partial))
-        self._journal()
+        with self._lock:
+            if any(entry['path'] == str(target) for entry in self.published):
+                raise FileExistsError('多个图片使用相同整理目标：'+str(target))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            partial = target.parent / f'.javsp-image-{uuid.uuid4().hex}.part'
+            self.partials.append(str(partial))
+            self._journal()
         try:
             os.close(os.open(partial, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
         except FileExistsError:
-            self.partials.remove(str(partial))
-            self._journal()
+            with self._lock:
+                self.partials.remove(str(partial))
+                self._journal()
             raise
         try:
             yield partial
         finally:
             partial.unlink(missing_ok=True)
-            self.partials.remove(str(partial))
+            with self._lock:
+                if str(partial) in self.partials:
+                    self.partials.remove(str(partial))
 
     def publish_image(self, partial, destination):
+        with self._lock:
+            self._publish_image_locked(partial, destination)
+
+    def _publish_image_locked(self, partial, destination):
         target = self._target(destination)
         old = None
         if os.path.lexists(target):
@@ -403,6 +422,10 @@ class OrganizationTransaction:
         entry['removed']=True;self._journal()
 
     def _rollback(self,original):
+        with self._lock:
+            return self._rollback_locked(original)
+
+    def _rollback_locked(self,original):
         self.rolled_back=True;errors=[]
         for entry in reversed(self.published):
             target=Path(entry['path'])
@@ -431,6 +454,10 @@ class OrganizationTransaction:
             raise RecoveryRequired(f'整理失败：{original}；部分恢复失败：'+ '；'.join(errors)+f'。保留恢复日志：{self.stage / "journal.json"}') from original
 
     def commit(self):
+        with self._lock:
+            return self._commit_locked()
+
+    def _commit_locked(self):
         if self.committed:raise ValueError('事务已提交')
         try:
             self.state='preparing';self._journal()

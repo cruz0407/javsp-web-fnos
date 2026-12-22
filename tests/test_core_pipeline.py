@@ -74,13 +74,15 @@ class CorePipelineTests(unittest.TestCase):
         if live:
             self.enterContext(patch.dict(os.environ, {'JAVSP_WEB_DATA_DIR': str(self.root)}))
             def download(url, destination, **kwargs):
-                ready = [values for stage, values in events if stage == 'images' and values.get('path')]
-                expected = ([] if cover_fail else ['cover']) + ([] if url == 'first' else ['fanart'])
-                self.assertEqual([event['kind'] for event in ready], expected)
-                for event in ready:
-                    self.assertTrue(Path(event['path']).is_relative_to(output))
+                # Cover and still downloads overlap in the bounded pool now; every
+                # image already reported as published must still be readable,
+                # inside the output directory and covered by the organize lock.
+                for stage, values in list(events):
+                    if stage != 'images' or not values.get('path'):
+                        continue
+                    self.assertTrue(Path(values['path']).is_relative_to(output))
                     self.assertTrue((output / '.javsp-organize.lock').is_file())
-                    with Image.open(event['path']) as image:
+                    with Image.open(values['path']) as image:
                         image.load()
                 if url == 'broken':
                     raise OSError('still unavailable')
@@ -113,13 +115,18 @@ class CorePipelineTests(unittest.TestCase):
         self.assertEqual(list(output.rglob('*.part')), [])
         return source,output,before,events
 
-    def test_publishes_each_readable_image_before_starting_the_next(self):
+    def test_publishes_readable_images_atomically_under_the_organize_lock(self):
         for cover_fail in (False, True):
             with self.subTest(cover_fail=cover_fail):
                 _, output, before, events = self.run_pipeline(False, live=True, cover_fail=cover_fail)
-                self.assertEqual([values['kind'] for stage, values in events if stage == 'images' and values.get('path')],
-                                 (['cover'] if not cover_fail else []) + ['fanart', 'fanart'])
+                published = sorted((values['kind'], Path(values['path']).name)
+                                   for stage, values in events
+                                   if stage == 'images' and values.get('path'))
+                self.assertEqual(published,
+                                 sorted(([] if cover_fail else [('cover', 'poster.jpg')]) +
+                                        [('fanart', '0.png'), ('fanart', '2.png')]))
                 self.assertEqual(sorted(path.name for path in (output / 'extrafanart').iterdir()), ['0.png', '2.png'])
+                self.assertEqual(list(output.rglob('*.part')), [])
                 if cover_fail:
                     self.assertEqual((output / 'fanart.jpg').read_bytes(), before['fanart.jpg'])
                     self.assertEqual((output / 'poster.jpg').read_bytes(), before['poster.jpg'])

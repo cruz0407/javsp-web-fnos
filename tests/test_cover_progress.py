@@ -361,7 +361,10 @@ class CoverProgressTests(unittest.TestCase):
 
         def process_poster(movie, output):
             if not manual_fanart:
-                self.assertFalse(any(stage == 'images' and event.get('status') == 'completed'
+                # Cover completion is only reported after the poster publishes;
+                # the still gallery may already be downloading in parallel.
+                self.assertFalse(any(stage == 'images' and event.get('kind') == 'cover'
+                                     and event.get('status') == 'completed'
                                      for stage, event in events))
             if poster_error:
                 raise OSError('poster write failed')
@@ -439,8 +442,14 @@ class CoverProgressTests(unittest.TestCase):
                 for index in range(existing):
                     (gallery / f'{index}.png').write_bytes(still_image_bytes(scenario['preview'][index]))
                 trace = self.run_stills_scenario(scenario, folder, scenario['preview'])
-                self.assertEqual(trace, {key: value for key, value in scenario['expect'].items()
-                                         if key != 'retry_calls'})
+                expected = {key: value for key, value in scenario['expect'].items()
+                            if key != 'retry_calls'}
+                # Primary-group downloads now overlap in a bounded pool, so the
+                # request call set is compared order-insensitively; the recorded
+                # preview/failed/duplicates assertions below stay exact and lock
+                # the deterministic candidate-order verdict.
+                self.assertEqual(sorted(trace['calls']), sorted(expected.pop('calls')))
+                self.assertEqual({k: v for k, v in trace.items() if k != 'calls'}, expected)
                 for position in trace['failed']:
                     self.assertFalse((gallery / f'{position - 1}.png').is_file(), scenario['name'])
                 self.assertEqual(len(list(gallery.glob('*.png'))), trace['done'], scenario['name'])
@@ -540,7 +549,7 @@ class CoverProgressTests(unittest.TestCase):
             folder = Path(temporary)
             events = self.run_scraper(folder, '.png', preview_pics=first + second, preview_pic_groups=[
                 {'source': 'first', 'urls': first}, {'source': 'second', 'urls': second}])
-            self.assertEqual(self.stills_calls, second)
+            self.assertEqual(sorted(self.stills_calls), sorted(second))
             self.assertEqual(len(list((folder / 'extrafanart').glob('*'))), 3)
             downloading = [event for stage, event in events
                            if stage == 'images' and event.get('kind') == 'fanart' and event.get('status') == 'downloading']
@@ -552,7 +561,7 @@ class CoverProgressTests(unittest.TestCase):
             second = self.make_stills(sources, ('b1.jpg', (32, 48), 'blue'), ('b2.jpg', (33, 48), 'green'))
             self.run_scraper(Path(temporary), '.png', preview_pics=first + second, preview_pic_groups=[
                 {'source': 'first', 'urls': first}, {'source': 'second', 'urls': second}])
-            self.assertEqual(self.stills_calls, first)
+            self.assertEqual(sorted(self.stills_calls), sorted(first))
 
     def test_group_url_deduplication_changes_the_ranking(self):
         with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryDirectory() as sources:
@@ -560,7 +569,7 @@ class CoverProgressTests(unittest.TestCase):
             second = self.make_stills(sources, ('b1.jpg', (32, 48), 'blue'), ('b2.jpg', (33, 48), 'green'))
             self.run_scraper(Path(temporary), '.png', preview_pics=first + second, preview_pic_groups=[
                 {'source': 'first', 'urls': [first[0], first[0]]}, {'source': 'second', 'urls': second}])
-            self.assertEqual(self.stills_calls, second)
+            self.assertEqual(sorted(self.stills_calls), sorted(second))
 
     def test_partial_group_failure_fills_only_the_gap(self):
         with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryDirectory() as sources:
@@ -570,7 +579,8 @@ class CoverProgressTests(unittest.TestCase):
             folder = Path(temporary)
             self.run_scraper(folder, '.png', preview_pics=first + [broken] + second, preview_pic_groups=[
                 {'source': 'first', 'urls': [first[0], broken]}, {'source': 'second', 'urls': second}])
-            self.assertEqual(self.stills_calls, [first[0], broken, second[0]])
+            self.assertEqual(sorted(self.stills_calls), sorted([first[0], broken, second[0]]))
+            self.assertEqual(self.stills_calls[-1], second[0])
             self.assertEqual(len(list((folder / 'extrafanart').glob('*'))), 2)
 
     def test_unusable_group_switches_to_the_next_source(self):
@@ -580,7 +590,7 @@ class CoverProgressTests(unittest.TestCase):
             folder = Path(temporary)
             self.run_scraper(folder, '.png', preview_pics=broken + second, preview_pic_groups=[
                 {'source': 'first', 'urls': broken}, {'source': 'second', 'urls': second}])
-            self.assertEqual(self.stills_calls, broken + second)
+            self.assertEqual(sorted(self.stills_calls), sorted(broken + second))
             self.assertEqual(len(list((folder / 'extrafanart').glob('*'))), 2)
 
     def test_fpre_251_record_downloads_only_the_largest_source_group(self):
@@ -608,7 +618,7 @@ class CoverProgressTests(unittest.TestCase):
             folder = Path(temporary)
             events = self.run_scraper(folder, '.png', preview_pics=flat, preview_pic_groups=groups,
                                       stills_fetcher=fetch)
-            self.assertEqual(self.stills_calls, bus)
+            self.assertEqual(sorted(self.stills_calls), sorted(bus))
             self.assertEqual(len(list((folder / 'extrafanart').glob('*'))), 20)
         totals = {event.get('total') for stage, event in events
                   if stage == 'images' and event.get('kind') == 'fanart'}
@@ -635,7 +645,7 @@ class CoverProgressTests(unittest.TestCase):
             events = self.run_scraper(folder, '.png', preview_pics=broken + second + third, preview_pic_groups=[
                 {'source': 'first', 'urls': broken}, {'source': 'second', 'urls': second},
                 {'source': 'third', 'urls': third}])
-            self.assertEqual(self.stills_calls, broken + second)
+            self.assertEqual(sorted(self.stills_calls), sorted(broken + second))
             self.assertEqual(len(list((folder / 'extrafanart').glob('*'))), 3)
             last = [event for stage, event in events if stage == 'image_sources'][-1]
             self.assertEqual(last['preview_pics'], second)

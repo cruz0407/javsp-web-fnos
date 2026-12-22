@@ -1,6 +1,7 @@
 """Independent AVMOO image lookup for SakuraMedia-style missing-artwork fallback."""
 import logging
 import re
+import threading
 import unicodedata
 from urllib.parse import urlsplit
 
@@ -55,6 +56,18 @@ class SakuraArtwork:
         self._csrf = None
         self._pages = self._matched_pages()
         self._matched = []
+        # Cover and stills listing can be requested concurrently (image stage
+        # overlap); both replay the lazily fetched matched details in order.
+        self._lock = threading.RLock()
+
+    def _detail_at(self, index):
+        with self._lock:
+            while len(self._matched) <= index:
+                detail = next(self._pages, None)
+                if detail is None:
+                    return None
+                self._matched.append(detail)
+            return self._matched[index]
 
     def _fetch(self, endpoint, query):
         if self._csrf is None:
@@ -105,12 +118,9 @@ class SakuraArtwork:
     def urls(self, kind):
         seen = set()
         for index in range(_MAX_MATCHES):
-            if index == len(self._matched):
-                detail = next(self._pages, None)
-                if detail is None:
-                    return
-                self._matched.append(detail)
-            detail = self._matched[index]
+            detail = self._detail_at(index)
+            if detail is None:
+                return
             if kind == 'cover':
                 candidates = (detail.get('posterLarge'), detail.get('posterSmall'))
             else:

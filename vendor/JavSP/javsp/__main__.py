@@ -690,6 +690,55 @@ def RunNormalMode(all_movies, backfill=None):
     from contextlib import ExitStack
     from tempfile import TemporaryDirectory
     from requests import RequestException
+    import threading
+    import uuid
+
+    def still_download_workers():
+        """Bounded still download pool: env-tunable 1..4, damped on low resources."""
+        raw = os.environ.get('JAVSP_STILL_DOWNLOAD_WORKERS', '').strip()
+        try:
+            value = int(raw) if raw else 2
+        except ValueError:
+            value = 2
+        value = max(1, min(4, value))
+        value = min(value, max(1, os.cpu_count() or 2))
+        try:
+            with open('/proc/meminfo', encoding='ascii') as stream:
+                for line in stream:
+                    if line.startswith('MemAvailable:'):
+                        if int(line.split()[1]) * 1024 < 384 * 1024 * 1024:
+                            value = 1
+                        break
+        except (OSError, ValueError, IndexError):
+            pass
+        for name in ('/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory/memory.limit_in_bytes'):
+            try:
+                with open(name, encoding='ascii') as stream:
+                    limit = stream.read().strip()
+            except OSError:
+                continue
+            if limit.isdigit() and int(limit) < 1024 * 1024 * 1024:
+                value = 1
+            break
+        return value
+
+    class ThreadSafeBar:
+        """tqdm is not thread-safe; cover and still workers share one bar."""
+        def __init__(self, bar):
+            self._bar = bar
+            self._lock = threading.Lock()
+
+        def set_description(self, *args, **kwargs):
+            with self._lock:
+                return self._bar.set_description(*args, **kwargs)
+
+        def update(self, n=1):
+            with self._lock:
+                return self._bar.update(n)
+
+        def close(self):
+            with self._lock:
+                return self._bar.close()
 
     def translate_info(translated):
         try:
@@ -772,7 +821,7 @@ def RunNormalMode(all_movies, backfill=None):
         return cover_dl
 
     def fetch_stills(info, directory, transaction, artwork):
-        from javsp.artwork_validation import StillDuplicates, valid_artwork
+        from javsp.artwork_validation import StillDuplicates, still_signature, valid_artwork
         from javsp.stills_select import (FILL_ADOPT, FILL_NEXT, fill_verdict, primary_selection,
                                          rank_groups, untried_urls)
 
@@ -799,34 +848,82 @@ def RunNormalMode(all_movies, backfill=None):
         done = 0
         tried = set()
         interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
+        state_lock = threading.Lock()
+        # scrap_interval is the configured spacing between request starts; the
+        # pacer keeps that promise while downloads overlap in the bounded pool.
+        pace_lock = threading.Lock()
+        next_start = [0.0]
+        from time import monotonic as monotonic_clock
+
+        def pace():
+            if interval <= 0:
+                return
+            with pace_lock:
+                slot = max(monotonic_clock(), next_start[0])
+                next_start[0] = slot + interval
+            delay = slot - monotonic_clock()
+            if delay > 0:
+                time.sleep(delay)
 
         def event(index, status, **extra):
-            progress_event('images', done=done, total=total, kind='fanart', status=status, current=index + 1, **extra)
+            with state_lock:
+                snapshot = done
+            progress_event('images', done=snapshot, total=total, kind='fanart', status=status, current=index + 1, **extra)
 
-        def publish(index, url):
-            nonlocal done
+        def download_staged(index, url):
+            """Fetch one still into the transaction stage; never publishes it yet.
+
+            The network transfer, image validation and duplicate feature
+            signature all run inside the bounded worker pool.  Publishing stays
+            deterministic: the caller commits positions in index order so the
+            de-duplication verdict is identical to the previous serial loop.
+            """
             target = gallery / f'{index}.png'
             event(index, 'downloading')
-            accepted = False
-
-            def accept(path):
-                nonlocal accepted
-                accepted = seen.add(path)
-                return accepted
-
-            error = None
+            pace()
+            staged = transaction.stage / f'still-{index}-{uuid.uuid4().hex}.png'
             try:
-                download(url, target, transaction=transaction, accept=accept)
+                # The staged path is private to this attempt, so the download is
+                # always accepted here; the duplicate verdict runs on the staged
+                # file in candidate index order inside publish_staged.
+                download(url, str(staged), transaction=None, accept=lambda _path: True)
+                still_signature(staged)
             except Exception as exc:
+                staged.unlink(missing_ok=True)
                 logger.warning('下载剧照 %d/%d 失败：%s', index + 1, total, exc)
-                error = str(exc) or type(exc).__name__
-            if accepted and error is None:
-                history[index] = url
-                done += 1
-                event(index, 'completed', path=str(target))
-            if interval:
-                time.sleep(interval)
-            return error if error is not None else (None if accepted else '')
+                return index, url, target, None, str(exc) or type(exc).__name__
+            return index, url, target, staged, None
+
+        def publish_staged(index, url, staged, target):
+            nonlocal done
+            try:
+                accepted = seen.add(staged)
+            except Exception as exc:
+                staged.unlink(missing_ok=True)
+                logger.warning('下载剧照 %d/%d 失败：%s', index + 1, total, exc)
+                return str(exc) or type(exc).__name__
+            if not accepted:
+                staged.unlink(missing_ok=True)
+                event(index, 'duplicate')
+                return ''
+            try:
+                with transaction.image_partial(target) as partial:
+                    os.replace(staged, partial)
+                    transaction.publish_image(partial, target)
+            except Exception as exc:
+                staged.unlink(missing_ok=True)
+                logger.warning('下载剧照 %d/%d 失败：%s', index + 1, total, exc)
+                return str(exc) or type(exc).__name__
+            history[index] = url
+            done += 1
+            event(index, 'completed', path=str(target))
+            return None
+
+        def publish(index, url):
+            _, _, target, staged, error = download_staged(index, url)
+            if error is not None:
+                return error
+            return publish_staged(index, url, staged, target)
 
         def fill_group(urls, missing):
             started_with = done
@@ -871,15 +968,25 @@ def RunNormalMode(all_movies, backfill=None):
             event(index, 'completed', path=str(gallery / f'{index}.png'))
         fresh = {index for index, _ in untried_urls(primary, tried)}
         tried.update(primary)
+        pending = [(index, url) for index, url in enumerate(primary)
+                   if index in fresh and index not in existing]
         missing = []
-        for index, url in enumerate(primary):
-            if index in existing or index not in fresh:
-                continue
-            error = publish(index, url)
-            if error:
-                missing.append((index, error))
-            elif error == '':
-                event(index, 'duplicate')
+        if pending:
+            workers = min(still_download_workers(), len(pending))
+            if workers <= 1:
+                staged_results = [download_staged(index, url) for index, url in pending]
+            else:
+                with ThreadPoolExecutor(max_workers=workers, thread_name_prefix='still-downloads') as pool:
+                    futures = [pool.submit(download_staged, index, url) for index, url in pending]
+                    # Publish in candidate order so dedupe/publish stay deterministic.
+                    staged_results = [future.result() for future in futures]
+            for index, url, target, staged, error in staged_results:
+                if error is not None:
+                    missing.append((index, error))
+                    continue
+                failure = publish_staged(index, url, staged, target)
+                if failure:
+                    missing.append((index, failure))
         missing, adopted = fill_missing(missing)
         if adopted is not None:
             # The first group produced nothing usable: the fallback group is what
@@ -931,7 +1038,7 @@ def RunNormalMode(all_movies, backfill=None):
             logger.info('正在整理: ' + ', '.join(filenames))
             progress_event('movie', status='running', index=movie_index, total=len(all_movies), files=filenames)
             progress_event('metadata', dvdid=movie.dvdid or movie.cid)
-            inner_bar = tqdm(total=total_step, desc='步骤', ascii=True, leave=False, disable=progress_enabled())
+            inner_bar = ThreadSafeBar(tqdm(total=total_step, desc='步骤', ascii=True, leave=False, disable=progress_enabled()))
             # 依次执行各个步骤
             inner_bar.set_description(f'启动并发任务')
             crawler_total = len(Cfg().crawler.selection.get(movie.data_src, Cfg().crawler.selection.get(fallback_media_type_id(), [])))
@@ -1098,72 +1205,90 @@ def RunNormalMode(all_movies, backfill=None):
 
                 from javsp.artwork_validation import valid_artwork, validate_image
 
-                if manual_fanart:
-                    # The user's wide fanart is the source of record.  Keep it
-                    # byte-for-byte and only fill a missing poster from it.
-                    logger.info('检测到人工横版主图标记，保留现有横版主图：%s', movie.fanart_file)
-                    progress_event('images', done=1, total=1, kind='cover', status='completed',
-                                   path=movie.fanart_file, manual_fanart=True)
-                    inner_bar.update()
-                    if not valid_artwork(movie.poster_file):
-                        try:
-                            with transaction.tx.image_partial(movie.poster_file) as partial:
-                                process_poster(movie, output=partial)
-                                validate_image(partial)
-                                transaction.tx.publish_image(partial, movie.poster_file)
-                        except Exception as e:
-                            logger.warning('从人工横版主图生成海报失败，保留现有封面: %s', e)
-                        else:
-                            progress_event('images', done=1, total=1, kind='cover', status='completed',
-                                           path=movie.poster_file, manual_fanart=True)
-                elif manual_poster:
-                    # The user's manual crop/rotation is the cover of record.
-                    # Skipping fetch_cover also leaves the existing fanart source
-                    # untouched; stills are refreshed by fetch_stills below.
-                    logger.info('检测到人工封面调整标记，保留现有海报：%s', movie.poster_file)
-                    progress_event('images', done=1, total=1, kind='cover', status='completed',
-                                   path=movie.poster_file, manual_cover=True)
-                    inner_bar.update()
-                else:
-                    cover_dl = fetch_cover(movie.info, movie.fanart_file, transaction.tx, artwork)
-                    if not cover_dl:
-                        progress_event('images', done=0, total=1, kind='cover', status='failed', error='未能下载有效封面')
-                        # 图片源可能暂时不可访问，但元数据和文件整理仍可完成。
-                        # 保留结构化失败事件，由 JavSP WEB 提供后续图片重试。
-                        logger.warning('下载封面图片失败，已跳过封面处理并继续整理影片')
+                # The still gallery downloads (network + image feature work) do
+                # not depend on the cover/poster result, so its bounded pool
+                # starts here and overlaps cover download and poster processing.
+                # Positions still publish in candidate index order inside
+                # fetch_stills, and queued films never reach this block.
+                stills_future = None
+                stills_pool = None
+                if Cfg().summarizer.extra_fanarts.enabled:
+                    stills_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='still-pipeline')
+                    stills_future = stills_pool.submit(fetch_stills, movie.info, transaction.final_path(movie.save_dir), transaction.tx, artwork)
+                try:
+                    if manual_fanart:
+                        # The user's wide fanart is the source of record.  Keep it
+                        # byte-for-byte and only fill a missing poster from it.
+                        logger.info('检测到人工横版主图标记，保留现有横版主图：%s', movie.fanart_file)
+                        progress_event('images', done=1, total=1, kind='cover', status='completed',
+                                       path=movie.fanart_file, manual_fanart=True)
                         inner_bar.update()
-                    else:
-                        cover, pic_path = cover_dl
-                        if cover and cover not in movie.info.covers and cover not in movie.info.big_covers:
-                            movie.info.covers.append(cover)
-                        # 确保实际下载的封面的url与即将写入到movie.info中的一致
-                        if cover and cover != movie.info.cover:
-                            movie.info.cover = cover
-                        # 根据实际下载的封面的格式更新fanart/poster等图片的文件名
-                        if pic_path != movie.fanart_file:
-                            movie.fanart_file = pic_path
-                            actual_ext = os.path.splitext(pic_path)[1]
-                            movie.poster_file = os.path.splitext(movie.poster_file)[0] + actual_ext
-
-                        # download_cover may choose a different extension from the source URL.
-                        # Persist the actual paths before reporting success (also when move_files is off).
-                        progress_event('output', save_dir=transaction.final_path(movie.save_dir), fanart_file=movie.fanart_file, poster_file=movie.poster_file)
-
-                        try:
-                            if cover is not None or not valid_artwork(movie.poster_file):
+                        if not valid_artwork(movie.poster_file):
+                            try:
                                 with transaction.tx.image_partial(movie.poster_file) as partial:
                                     process_poster(movie, output=partial)
                                     validate_image(partial)
                                     transaction.tx.publish_image(partial, movie.poster_file)
-                        except Exception as e:
-                            progress_event('images', done=0, total=1, kind='cover', status='failed', error=str(e))
-                            logger.warning('生成海报失败，保留已下载的封面: %s', e)
+                            except Exception as e:
+                                logger.warning('从人工横版主图生成海报失败，保留现有封面: %s', e)
+                            else:
+                                progress_event('images', done=1, total=1, kind='cover', status='completed',
+                                               path=movie.poster_file, manual_fanart=True)
+                    elif manual_poster:
+                        # The user's manual crop/rotation is the cover of record.
+                        # Skipping fetch_cover also leaves the existing fanart source
+                        # untouched; stills are refreshed by fetch_stills below.
+                        logger.info('检测到人工封面调整标记，保留现有海报：%s', movie.poster_file)
+                        progress_event('images', done=1, total=1, kind='cover', status='completed',
+                                       path=movie.poster_file, manual_cover=True)
+                        inner_bar.update()
+                    else:
+                        cover_dl = fetch_cover(movie.info, movie.fanart_file, transaction.tx, artwork)
+                        if not cover_dl:
+                            progress_event('images', done=0, total=1, kind='cover', status='failed', error='未能下载有效封面')
+                            # 图片源可能暂时不可访问，但元数据和文件整理仍可完成。
+                            # 保留结构化失败事件，由 JavSP WEB 提供后续图片重试。
+                            logger.warning('下载封面图片失败，已跳过封面处理并继续整理影片')
+                            inner_bar.update()
                         else:
-                            # The cover slot shows the generated poster, never the downloaded source (stored as fanart).
-                            progress_event('images', done=1, total=1, kind='cover', status='completed', path=movie.poster_file)
-                        check_step(True)
+                            cover, pic_path = cover_dl
+                            if cover and cover not in movie.info.covers and cover not in movie.info.big_covers:
+                                movie.info.covers.append(cover)
+                            # 确保实际下载的封面的url与即将写入到movie.info中的一致
+                            if cover and cover != movie.info.cover:
+                                movie.info.cover = cover
+                            # 根据实际下载的封面的格式更新fanart/poster等图片的文件名
+                            if pic_path != movie.fanart_file:
+                                movie.fanart_file = pic_path
+                                actual_ext = os.path.splitext(pic_path)[1]
+                                movie.poster_file = os.path.splitext(movie.poster_file)[0] + actual_ext
 
-                fanart_done = fetch_stills(movie.info, transaction.final_path(movie.save_dir), transaction.tx, artwork)
+                            # download_cover may choose a different extension from the source URL.
+                            # Persist the actual paths before reporting success (also when move_files is off).
+                            progress_event('output', save_dir=transaction.final_path(movie.save_dir), fanart_file=movie.fanart_file, poster_file=movie.poster_file)
+
+                            try:
+                                if cover is not None or not valid_artwork(movie.poster_file):
+                                    with transaction.tx.image_partial(movie.poster_file) as partial:
+                                        process_poster(movie, output=partial)
+                                        validate_image(partial)
+                                        transaction.tx.publish_image(partial, movie.poster_file)
+                            except Exception as e:
+                                progress_event('images', done=0, total=1, kind='cover', status='failed', error=str(e))
+                                logger.warning('生成海报失败，保留已下载的封面: %s', e)
+                            else:
+                                # The cover slot shows the generated poster, never the downloaded source (stored as fanart).
+                                progress_event('images', done=1, total=1, kind='cover', status='completed', path=movie.poster_file)
+                            check_step(True)
+
+                    if stills_future is not None:
+                        fanart_done = stills_future.result()
+                    else:
+                        fanart_done = fetch_stills(movie.info, transaction.final_path(movie.save_dir), transaction.tx, artwork)
+                finally:
+                    # Never leave a download worker running past its transaction.
+                    if stills_pool is not None:
+                        stills_pool.shutdown(wait=True)
                 publish_image_sources(movie.info.preview_pics if Cfg().summarizer.extra_fanarts.enabled else None)
                 if subtitle_enabled:
                     subtitle_messages = subtitles.result()

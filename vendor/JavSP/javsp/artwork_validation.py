@@ -2,6 +2,7 @@
 import re
 from functools import lru_cache
 from hashlib import file_digest
+import threading
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit, urlunsplit
 
@@ -115,25 +116,37 @@ def _still_signature(path, size, mtime_ns, ctime_ns):
     return digest, 0, None
 
 
+def still_signature(path):
+    """Digest, aspect and 32px thumbnail of one still (cached per file state)."""
+    path = Path(path)
+    stat = path.stat()
+    return _still_signature(path, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
 class StillDuplicates:
     def __init__(self):
         self.digests = set()
         self.samples = []
+        # Bounded still downloads run add() concurrently. The CPU signature
+        # (decode + 32px thumbnail) is computed outside the lock; only the
+        # digest/sample decision mutates state under it, so the gallery verdict
+        # stays deterministic while image feature work overlaps across workers.
+        self._lock = threading.Lock()
 
     def add(self, path):
         """Return true when the file is distinct within this gallery."""
         path = Path(path)
-        stat = path.stat()
-        digest, aspect, thumbnail = _still_signature(path, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
-        if digest in self.digests:
-            return False
-        self.digests.add(digest)
-        if thumbnail is not None:
-            for ratio, previous in self.samples:
-                if abs(ratio - aspect) > 0.01 * max(ratio, aspect):
-                    continue
-                difference = ImageChops.difference(previous, thumbnail)
-                if max(ImageStat.Stat(difference).rms) <= 3 and max(hi for _, hi in difference.getextrema()) <= 24:
-                    return False
-            self.samples.append((aspect, thumbnail))
-        return True
+        digest, aspect, thumbnail = still_signature(path)
+        with self._lock:
+            if digest in self.digests:
+                return False
+            self.digests.add(digest)
+            if thumbnail is not None:
+                for ratio, previous in self.samples:
+                    if abs(ratio - aspect) > 0.01 * max(ratio, aspect):
+                        continue
+                    difference = ImageChops.difference(previous, thumbnail)
+                    if max(ImageStat.Stat(difference).rms) <= 3 and max(hi for _, hi in difference.getextrema()) <= 24:
+                        return False
+                self.samples.append((aspect, thumbnail))
+            return True
