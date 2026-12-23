@@ -1798,8 +1798,8 @@ func TestAllFrozenRoutesAreNotStubbed(t *testing.T) {
 	}
 
 	routes := httpsrv.Routes()
-	if len(routes) != 237 {
-		t.Fatalf("frozen route table has %d entries, want 237", len(routes))
+	if len(routes) != 239 {
+		t.Fatalf("frozen route table has %d entries, want 239", len(routes))
 	}
 	statuses := map[int]int{}
 	fiveHundred := []string{}

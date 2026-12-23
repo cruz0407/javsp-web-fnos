@@ -30,6 +30,7 @@ from PIL import Image, ImageDraw, ImageFont
 from . import ffmpeg_hwaccel
 from .artwork_validation import StillDuplicates
 from .frame_quality import black_frame
+from .media_release import release_and_log as release_media_pages
 from .scrape_status import VIDEO_EXTENSIONS
 from .storage import DATA_DIR
 from .timeutils import now_iso
@@ -831,6 +832,12 @@ def generate(task_id: str, item: dict | None = None, *, force: bool = False,
                     'target': str(target), 'owner': 'generated', 'started_at': now_iso(),
                 })
                 _compose(accepted, metadata, target, columns)
+                release_media_pages(
+                    [video, target, *[path for path, _timestamp in accepted]],
+                    operation='preview_extraction', task_id=str(task_id),
+                    roots=[str(_cache_root()), str(target.parent), str(Path(video).parent)],
+                    data_dir=str(DATA_DIR),
+                )
             finally:
                 shutil.rmtree(temp, ignore_errors=True)
         except PreviewError as exc:

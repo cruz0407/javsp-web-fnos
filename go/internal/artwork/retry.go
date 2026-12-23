@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"javsp-go/internal/httpsrv"
 	"javsp-go/internal/imaging"
@@ -317,14 +318,26 @@ func (s *Service) retryTaskImages(ctx context.Context, taskID string) (bool, err
 func (s *Service) runRetryImages(ctx context.Context, taskID string, task map[string]any, progress map[string]any) {
 	var errorsList []string
 	completed := false
+	startedAt := time.Now()
+	var releasePaths []string
+	var releaseRoots []string
+	s.LogOperation("image_retry_start", map[string]any{"task_id": taskID, "status": "running"})
 	defer func() {
 		task["image_retry_running"] = false
 		task["image_retry_finished_at"] = nowISO()
 		delete(task, "live_artwork")
+		status := "failed"
 		if completed {
 			appendTaskLog(task, "补图重试完成")
+			status = "completed"
 		} else if len(errorsList) > 0 {
 			appendTaskLog(task, "补图重试失败："+strings.Join(tailStrings(errorsList, 3), "；"))
+		}
+		s.LogOperation("image_retry_end", map[string]any{
+			"task_id": taskID, "status": status, "duration_ms": operationDurationMS(startedAt),
+		})
+		if len(releasePaths) > 0 && len(releaseRoots) > 0 {
+			s.ReleaseTaskFiles(taskID, "image_retry", releasePaths, releaseRoots)
 		}
 		_ = s.persistTask(ctx, task)
 	}()
@@ -352,6 +365,8 @@ func (s *Service) runRetryImages(ctx context.Context, taskID string, task map[st
 		saveDir = filepath.Dir(fanartFile)
 	}
 	fanartDir := filepath.Join(saveDir, "extrafanart")
+	releasePaths = append(releasePaths, fanartFile, posterFile)
+	releaseRoots = append(releaseRoots, saveDir, fanartDir, filepath.Dir(fanartFile), filepath.Dir(posterFile))
 	existing := s.fanartPaths(taskInputDirectory(task), output, false)
 	seen := newStillDuplicates()
 	for _, still := range existing {
@@ -438,6 +453,7 @@ func (s *Service) runRetryImages(ctx context.Context, taskID string, task map[st
 		if err != nil {
 			missing = append(missing, missingItem{index: index, reason: err.Error()})
 		} else if downloaded {
+			releasePaths = append(releasePaths, target)
 			done++
 		}
 	}
@@ -463,6 +479,7 @@ func (s *Service) runRetryImages(ctx context.Context, taskID string, task map[st
 			}
 			if downloaded {
 				previewPics[item.index] = rawURL
+				releasePaths = append(releasePaths, target)
 				missing = missing[1:]
 				done++
 			}

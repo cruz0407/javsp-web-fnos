@@ -104,6 +104,16 @@ export type MemoryHistoryStats = {
   total_bytes: number;
 };
 
+export type MemoryBurstConfig = {
+  enabled: boolean;
+  threshold_bytes: number;
+  interval_seconds: number;
+  max_duration_seconds: number;
+  stable_samples: number;
+  scan_interval_seconds: number;
+  short_lived_limit: number;
+};
+
 export type MemoryMonitorStatus = {
   enabled: boolean;
   read_only: boolean;
@@ -119,7 +129,29 @@ export type MemoryMonitorStatus = {
   last_write_error?: string;
   log_writable: boolean | null;
   history: MemoryHistoryStats;
+  ops_file?: string;
+  ops_history?: MemoryHistoryStats;
+  burst_config?: MemoryBurstConfig;
   last_sample: MemorySample | null;
+};
+
+export type MemoryClearScopeResult = {
+  scope: string;
+  removed_files: number;
+  removed_bytes: number;
+  removed_lines: number;
+  error?: string;
+};
+
+export type MemoryClearResult = {
+  scope: string;
+  removed_files: number;
+  removed_bytes: number;
+  removed_lines: number;
+  details: MemoryClearScopeResult[];
+  status_kept: boolean;
+  history: MemoryHistoryStats;
+  ops_history: MemoryHistoryStats;
 };
 
 export type MemoryHistoryResponse = {
@@ -136,8 +168,11 @@ export type MemoryHistoryResponse = {
 
 export const memoryMonitorPath = '/api/memory-monitor';
 export const memoryMonitorHistoryPath = '/api/memory-monitor/history';
+export const memoryMonitorOperationsPath = '/api/memory-monitor/operations';
 export const memoryMonitorSamplePath = '/api/memory-monitor/sample';
+export const memoryMonitorClearPath = '/api/memory-monitor/clear';
 export const memoryMonitorExportPath = '/api/memory-monitor/history?export=1';
+export const memoryMonitorOperationsExportPath = '/api/memory-monitor/operations?export=1';
 export const memoryMonitorHistoryLines = 20;
 
 export const memoryStatFields: readonly [keyof MemoryCgroupStat, string][] = [
@@ -240,4 +275,16 @@ export function cgroupAvailabilityText(sample?: MemorySample | null): string {
   const cgroup = sample.cgroup;
   if (!cgroup.available) return cgroup.error || 'cgroup 统计不可用';
   return `cgroup v${cgroup.version}`;
+}
+
+/** Human summary for the clear-logs confirmation result. */
+export function clearLogsSummary(result: Pick<MemoryClearResult, 'removed_files' | 'removed_bytes' | 'removed_lines' | 'status_kept'>): string {
+  const kept = result.status_kept ? '；已保留最近一次状态快照' : '';
+  return `已清除 ${result.removed_files} 个监控日志文件（${formatBytes(result.removed_bytes)}，${formatNumber(result.removed_lines)} 行）${kept}。`;
+}
+
+export function burstConfigText(config?: MemoryBurstConfig | null): string {
+  if (!config) return '—';
+  if (!config.enabled) return '已关闭';
+  return `file 增长 ≥ ${formatBytes(config.threshold_bytes)} 触发 · 每 ${formatInterval(config.interval_seconds)} 采样 · 上限 ${formatInterval(config.max_duration_seconds)} · 稳定 ${config.stable_samples} 次退出 · 进程扫描 ${formatInterval(config.scan_interval_seconds)}`;
 }

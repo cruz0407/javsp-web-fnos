@@ -4,7 +4,8 @@ import { isAuxiliaryTask, linkedFilmAvailable } from './linked.ts';
 /** Default preview keeps the gallery scannable before the reader asks for every still. */
 export const stillPreviewLimit = 6;
 
-type ArtworkTask = Pick<Task, 'task_type' | 'status' | 'linked_film_id' | 'linked_film_status' | 'cover_count' | 'fanart_count' | 'linked_cover_count' | 'linked_fanart_count'>;
+type ArtworkTask = Pick<Task, 'task_type' | 'cover_count' | 'fanart_count' | 'linked_cover_count' | 'linked_fanart_count'>
+  & Partial<Pick<Task, 'status' | 'linked_film_id' | 'linked_film_status'>>;
 
 /**
  * Backfill tasks never download images of their own: when the associated film
@@ -15,7 +16,7 @@ type ArtworkTask = Pick<Task, 'task_type' | 'status' | 'linked_film_id' | 'linke
 export const artworkCount = (task: ArtworkTask, kind: 'cover' | 'fanart') => {
   const own = kind === 'cover' ? task.cover_count : task.fanart_count;
   const linked = kind === 'cover' ? task.linked_cover_count : task.linked_fanart_count;
-  const useLinked = task.task_type === 'copy' || linkedFilmAvailable(task);
+  const useLinked = task.task_type === 'copy' || linkedFilmAvailable(task as Parameters<typeof linkedFilmAvailable>[0]);
   const value = useLinked ? linked : isAuxiliaryTask(task) ? own : own ?? linked;
   return Math.max(0, Math.trunc(Number(value) || 0));
 };

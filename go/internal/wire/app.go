@@ -416,6 +416,11 @@ func New(opts Options) (*App, error) {
 			Workers:    opts.Workers,
 			EnvBuilder: app.sidecarEnv,
 			OnFinish:   app.onTaskFinish,
+			OnOperation: func(kind string, fields map[string]any) {
+				if app.MemoryMonitor != nil {
+					app.MemoryMonitor.RecordOperation(kind, fields)
+				}
+			},
 		})
 		if err != nil {
 			return nil, fmt.Errorf("task manager: %w", err)
@@ -484,6 +489,11 @@ func New(opts Options) (*App, error) {
 		// Local<->media artwork fallbacks (server._media_cover_for_task /
 		// _media_backdrop_for_task / _local_cover_for_media).
 		MediaCatalog: artworkMediaCatalog{app: app},
+		LogOperation: func(kind string, fields map[string]any) {
+			if app.MemoryMonitor != nil {
+				app.MemoryMonitor.RecordOperation(kind, fields)
+			}
+		},
 	})
 
 	// Memory monitor instance is built before the route table is mounted (the

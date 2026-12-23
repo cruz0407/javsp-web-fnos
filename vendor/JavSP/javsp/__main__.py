@@ -28,6 +28,7 @@ pretty_errors.configure(display_link=True)
 from javsp.print import TqdmOut
 from javsp.cropper import get_cropper
 from javsp.progress import emit as progress_event, enabled as progress_enabled
+from javsp.resource_release import release_and_log as release_media_pages
 
 
 # 将StreamHandler的stream修改为TqdmOut，以与Tqdm协同工作
@@ -677,6 +678,12 @@ def process_poster(movie: Movie, output=None):
 
 def RunNormalMode(all_movies, backfill=None):
     """普通整理模式"""
+    try:
+        from javsp.resource_release import release_and_log as release_media_pages
+    except Exception:  # noqa: BLE001 - diagnostics must never break scraping
+        def release_media_pages(paths, **kwargs):
+            return {'supported': False, 'released': 0, 'bytes': 0}
+
     def check_step(result, msg='步骤错误'):
         """检查一个整理步骤的结果，并负责更新tqdm的进度"""
         if result:
@@ -847,6 +854,7 @@ def RunNormalMode(all_movies, backfill=None):
         total = len(primary)
         done = 0
         tried = set()
+        published_paths = []
         interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
         state_lock = threading.Lock()
         # scrap_interval is the configured spacing between request starts; the
@@ -916,6 +924,7 @@ def RunNormalMode(all_movies, backfill=None):
                 return str(exc) or type(exc).__name__
             history[index] = url
             done += 1
+            published_paths.append(str(target))
             event(index, 'completed', path=str(target))
             return None
 
@@ -998,6 +1007,11 @@ def RunNormalMode(all_movies, backfill=None):
             event(index, 'failed', error=failure)
         info.preview_pics = history
         check_step(True)
+        if published_paths:
+            release_media_pages(published_paths, operation='stills_processing',
+                                roots=[str(gallery.parent), str(gallery)])
+        progress_event('image_processing', kind='stills', status='completed',
+                       count=len(published_paths), failed=len(missing))
         return done
 
     outer_bar = tqdm(all_movies, desc='整理影片', ascii=True, leave=False, disable=progress_enabled())
@@ -1289,6 +1303,18 @@ def RunNormalMode(all_movies, backfill=None):
                     # Never leave a download worker running past its transaction.
                     if stills_pool is not None:
                         stills_pool.shutdown(wait=True)
+                image_pipeline_paths = [
+                    transaction.final_path(movie.fanart_file),
+                    transaction.final_path(movie.poster_file),
+                ]
+                image_pipeline_roots = [
+                    transaction.final_path(movie.save_dir),
+                    str(Path(transaction.final_path(movie.fanart_file)).parent),
+                    str(Path(transaction.final_path(movie.fanart_file)).parent / 'extrafanart'),
+                ]
+                release_media_pages(image_pipeline_paths, operation='image_pipeline',
+                                    roots=image_pipeline_roots)
+                progress_event('image_processing', kind='poster', status='completed')
                 publish_image_sources(movie.info.preview_pics if Cfg().summarizer.extra_fanarts.enabled else None)
                 if subtitle_enabled:
                     subtitle_messages = subtitles.result()
@@ -1472,6 +1498,10 @@ def download_cover(covers, fanart_path, big_covers=(), dvdid=None, *, transactio
                 with transaction.image_partial(target) as partial:
                     shutil.copyfile(best['path'], partial)
                     transaction.publish_image(partial, target)
+            candidates = [item.get('path') for item in measured if item.get('path')]
+            release_media_pages(candidates + [target], operation='cover_processing',
+                                roots=[directory])
+            progress_event('image_processing', kind='cover', status='completed')
             return best['url'], target
     if Cfg().summarizer.cover.google_search_fallback:
         return _download_search_engine_cover(dvdid, fanart_path, transaction)

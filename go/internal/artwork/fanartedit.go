@@ -1104,6 +1104,9 @@ func (s *Service) fanartSave(ctx context.Context, context *editContext, rotation
 			return nil, err
 		}
 		s.clearFanartSelected(context.FilmID)
+		taskID := trimmedOr(stringOf(context.Task["id"]), context.FilmID)
+		s.LogOperation("image_processing", map[string]any{"task_id": taskID, "kind": "fanart_edit", "status": "completed"})
+		s.ReleaseTaskFiles(taskID, "fanart_edit", []string{backup}, []string{folder})
 		info := s.fanartEditInfo(ctx, context, nil, "")
 		info.Set("ok", true)
 		return info, nil
@@ -1143,6 +1146,9 @@ func (s *Service) fanartSave(ctx context.Context, context *editContext, rotation
 	context.Task["updated_at"] = updatedAt
 	s.invalidateDerivatives(output)
 	s.clearFanartSelected(context.FilmID)
+	taskID := trimmedOr(stringOf(context.Task["id"]), context.FilmID)
+	s.LogOperation("image_processing", map[string]any{"task_id": taskID, "kind": "fanart_edit", "status": "completed"})
+	s.ReleaseTaskFiles(taskID, "fanart_edit", []string{output, fanart, backup}, []string{folder})
 	info := s.fanartEditInfo(ctx, context, nil, "")
 	info.Set("ok", true)
 	return info, nil

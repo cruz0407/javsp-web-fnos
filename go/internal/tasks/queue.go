@@ -50,6 +50,10 @@ type ManagerConfig struct {
 	Classifier func(task Task) (Decision, error)
 	// OnEvent receives parsed JAVSP_PROGRESS events.
 	OnEvent func(task Task, event contracts.IPCEvent)
+	// OnOperation receives bounded structured operation events (task start/end,
+	// image download/processing, sidecar page release) for the memory
+	// operation log. It must never receive media paths/titles/credentials.
+	OnOperation func(kind string, fields map[string]any)
 	// OnEnqueue observes accepted queue entries (mirrors _enqueue_task patching).
 	OnEnqueue func(task Task)
 	// OnFinish runs after the task is persisted in a terminal state.
@@ -130,11 +134,11 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 		pairedRunning:  map[string]string{},
 		primaryStarted: map[string]bool{},
 		pairBlocked:    map[string]bool{},
-		processes:     map[string]*os.Process{},
-		logs:          map[string][]string{},
-		cancelled:     map[string]bool{},
-		deleted:       map[string]bool{},
-		handlers:      map[string]TaskHandler{},
+		processes:      map[string]*os.Process{},
+		logs:           map[string][]string{},
+		cancelled:      map[string]bool{},
+		deleted:        map[string]bool{},
+		handlers:       map[string]TaskHandler{},
 	}
 	m.cond = sync.NewCond(&m.mu)
 	for name, handler := range cfg.Handlers {
@@ -635,7 +639,23 @@ func (m *Manager) buildEnv(task Task) ([]string, error) {
 // incremental_check preflight).
 func (m *Manager) RunTask(ctx context.Context, task Task) error {
 	taskID := task.ID()
-	if taskType := task.String("task_type"); taskType != "" && taskType != "scrape" {
+	taskType := task.String("task_type")
+	startedAt := time.Now()
+	m.emitOperation("task_start", map[string]any{
+		"task_id": taskID, "task_type": taskType, "status": "running",
+	})
+	defer func() {
+		status := string(task.Status())
+		fields := map[string]any{
+			"task_id": taskID, "task_type": taskType, "status": status,
+			"duration_ms": time.Since(startedAt).Milliseconds(),
+		}
+		if status == string(TaskFailed) {
+			fields["error"] = "task_failed"
+		}
+		m.emitOperation("task_end", fields)
+	}()
+	if taskType != "" && taskType != "scrape" {
 		if handler := m.getHandler(taskType); handler != nil {
 			return handler(ctx, m, task)
 		}
@@ -860,6 +880,7 @@ func (m *Manager) consumeOutput(ctx context.Context, task Task, reader io.Reader
 					if m.cfg.OnEvent != nil {
 						m.cfg.OnEvent(task, event)
 					}
+					m.recordProgressOperation(task, event)
 				}
 				now := m.now()
 				if changed || now.Sub(*lastPersist) >= m.cfg.PersistInterval {
@@ -881,6 +902,51 @@ func (m *Manager) consumeOutput(ctx context.Context, task Task, reader io.Reader
 			}
 			return readErr
 		}
+	}
+}
+
+func (m *Manager) emitOperation(kind string, fields map[string]any) {
+	if m == nil || m.cfg.OnOperation == nil {
+		return
+	}
+	m.cfg.OnOperation(kind, fields)
+}
+
+// recordProgressOperation forwards the sidecar's structured image/release
+// events to the bounded operation log (sanitised downstream; never paths).
+func (m *Manager) recordProgressOperation(task Task, event contracts.IPCEvent) {
+	if m == nil || m.cfg.OnOperation == nil {
+		return
+	}
+	raw := event.Raw
+	if raw == nil {
+		raw = map[string]any{}
+	}
+	taskID := task.ID()
+	status := eventString(event, "status")
+	switch event.Stage {
+	case "images":
+		m.cfg.OnOperation("image_download", map[string]any{
+			"task_id": taskID, "kind": eventString(event, "kind"), "status": status,
+			"total": raw["total"], "done": raw["done"], "current": raw["current"],
+		})
+	case "image_processing":
+		m.cfg.OnOperation("image_processing", map[string]any{
+			"task_id": taskID, "kind": eventString(event, "kind"), "status": status,
+			"count": raw["count"], "failed": raw["failed"], "duration_ms": raw["duration_ms"],
+		})
+	case "resource_release":
+		fields := map[string]any{"task_id": taskID}
+		for _, key := range []string{
+			"operation", "supported", "attempted", "released", "skipped", "failed",
+			"deduped", "bytes", "duration_ms", "reason", "kinds", "cgroup_before",
+			"cgroup_after", "cgroup_delta", "failures",
+		} {
+			if value, ok := raw[key]; ok {
+				fields[key] = value
+			}
+		}
+		m.cfg.OnOperation("file_release", fields)
 	}
 }
 

@@ -706,10 +706,22 @@ func previewSeed(taskID string, source map[string]any) int64 {
 }
 
 // generatePreview mirrors local_preview.generate.
-func (s *Service) generatePreview(taskID string, item map[string]any, force bool, columns int, budget float64, logf func(string)) (PreviewResult, error) {
+func (s *Service) generatePreview(taskID string, item map[string]any, force bool, columns int, budget float64, logf func(string)) (result PreviewResult, retErr error) {
 	if logf == nil {
 		logf = func(string) {}
 	}
+	opStarted := time.Now()
+	s.LogOperation("preview_start", map[string]any{"task_id": taskID, "status": "running", "columns": columns})
+	defer func() {
+		status := result.Status
+		if retErr != nil || status == "" {
+			status = "failed"
+		}
+		s.LogOperation("preview_end", map[string]any{
+			"task_id": taskID, "status": status, "frames": result.FramesDone,
+			"duration_ms": operationDurationMS(opStarted),
+		})
+	}()
 	if item == nil {
 		return PreviewResult{}, &PreviewError{Message: "任务不存在或已失效"}
 	}
@@ -917,6 +929,15 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 		message += fmt.Sprintf("，%d 段跳过", skipped)
 	}
 	logf(message)
+	// Targeted page release for exactly this task's video, extracted temp
+	// frames and produced collage (never the whole folder/cache).
+	releasePaths := make([]string, 0, len(accepted)+2)
+	releasePaths = append(releasePaths, video, target)
+	for _, frame := range accepted {
+		releasePaths = append(releasePaths, frame.Target)
+	}
+	releaseRoots := []string{s.previewCacheRoot(), filepath.Dir(target), filepath.Dir(video)}
+	s.ReleaseTaskFiles(taskID, "preview_extraction", releasePaths, releaseRoots)
 	return PreviewResult{Status: "done", FramesDone: len(accepted), FramesTotal: total, Path: target, Columns: columns}, nil
 }
 

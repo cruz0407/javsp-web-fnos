@@ -159,6 +159,12 @@ func (s *Service) repairTaskArtwork(ctx context.Context, taskID string, paths []
 	check := func() error { return s.artworkCheck(ctx, taskID, snapshot) }
 
 	warnings := make([]string, 0)
+	var written []string
+	defer func() {
+		if len(written) > 0 {
+			s.artwork.ReleaseTaskFiles(taskID, "artwork_repair", written, []string{folder})
+		}
+	}()
 	writeMissing := func(target string, writer func(temp string) error) error {
 		safe, safeErr := safeArtworkTarget(folder, target)
 		if safeErr != nil {
@@ -193,6 +199,7 @@ func (s *Service) repairTaskArtwork(ctx context.Context, taskID string, paths []
 			if err := os.Rename(temporary, safe); err != nil {
 				return err
 			}
+			written = append(written, safe)
 		}
 		return nil
 	}

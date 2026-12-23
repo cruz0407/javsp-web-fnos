@@ -357,3 +357,75 @@ func collectGoStats() GoStats {
 		Goroutines:   runtime.NumGoroutine(),
 	}
 }
+
+// ProcessScan is one lightweight process snapshot used by burst scanning.
+// It never carries cmdline/environ/media paths.
+type ProcessScan struct {
+	Source    string       `json:"source,omitempty"`
+	Listed    int          `json:"listed,omitempty"`
+	Inspected int          `json:"inspected,omitempty"`
+	Error     string       `json:"error,omitempty"`
+	Rows      []ProcSample `json:"rows,omitempty"`
+}
+
+// ScanProcesses reads the cgroup's current PIDs and their status/smaps_rollup
+// numbers. It is called on the short burst cadence (default 1s) and bounded to
+// limit PIDs; unreadable/exited processes are skipped silently.
+func (c *Collector) ScanProcesses(limit int) ProcessScan {
+	goos, arch := c.platform()
+	if limit <= 0 {
+		limit = maxProcsInspect
+	}
+	read := c.readFile()
+	procRoot := c.ProcRoot
+	if procRoot == "" {
+		procRoot = "/proc"
+	}
+	result := ProcessScan{Source: "self"}
+	var pids []int
+	if goos == "linux" || c.CgroupRoot != "" {
+		cg, base := c.collectCgroup(goos, arch)
+		if cg.Available && base != "" {
+			if data, err := read(filepath.Join(base, "cgroup.procs")); err == nil {
+				pids = parseCgroupProcs(string(data))
+				result.Source = "cgroup.procs"
+			} else {
+				result.Error = appendNote(result.Error, "cgroup.procs "+readErrReason(err))
+			}
+		}
+	}
+	if len(pids) == 0 {
+		pids = []int{c.selfPID()}
+	}
+	result.Listed = len(pids)
+	if len(pids) > limit {
+		pids = pids[:limit]
+	}
+	rows := make([]ProcSample, 0, len(pids))
+	for _, pid := range pids {
+		statusData, err := read(filepath.Join(procRoot, strconv.Itoa(pid), "status"))
+		if err != nil {
+			continue
+		}
+		row, ok := parseProcStatus(string(statusData))
+		if !ok {
+			continue
+		}
+		row.PID = pid
+		if pssData, pssErr := read(filepath.Join(procRoot, strconv.Itoa(pid), "smaps_rollup")); pssErr == nil {
+			pss, _, _ := parseSmapsRollup(string(pssData))
+			if pss != nil {
+				row.PSS = pss
+			}
+		}
+		rows = append(rows, row)
+	}
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].PID < rows[j].PID })
+	result.Inspected = len(rows)
+	if len(rows) > 0 {
+		result.Rows = rows
+	} else if result.Error == "" && goos != "linux" && c.CgroupRoot == "" {
+		result.Error = "过程统计仅支持 Linux（当前平台 " + goos + "/" + arch + "）"
+	}
+	return result
+}

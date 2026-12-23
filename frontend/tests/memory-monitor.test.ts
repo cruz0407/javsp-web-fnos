@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  burstConfigText,
   canManualSample,
   cgroupAvailabilityText,
   cgroupStatRows,
+  clearLogsSummary,
   formatBytes,
   formatInterval,
   formatNumber,
@@ -12,6 +14,8 @@ import {
   logWritableText,
   processRows,
   topProcessText,
+  memoryMonitorClearPath,
+  memoryMonitorOperationsPath,
   type MemorySample,
 } from '../src/features/settings/memory-monitor.ts';
 
@@ -76,4 +80,16 @@ void test('snapshot helpers handle missing or non-Linux cgroup data', () => {
   assert.equal(processRows({}).length, 0);
   assert.equal(topProcessText(base), 'ffmpeg · PID 101 · 80.0 MiB');
   assert.equal(topProcessText({ ...base, processes: {} }), '—');
+});
+
+
+void test('clear-log summary and burst config text expose bounded diagnostics', () => {
+  assert.equal(memoryMonitorClearPath, '/api/memory-monitor/clear');
+  assert.equal(memoryMonitorOperationsPath, '/api/memory-monitor/operations');
+  assert.equal(clearLogsSummary({ removed_files: 3, removed_bytes: 4096, removed_lines: 12, status_kept: true }),
+    '已清除 3 个监控日志文件（4.0 KiB，12 行）；已保留最近一次状态快照。');
+  assert.equal(burstConfigText({ enabled: true, threshold_bytes: 50 * 1024 * 1024, interval_seconds: 5, max_duration_seconds: 120, stable_samples: 3, scan_interval_seconds: 1, short_lived_limit: 12 }),
+    'file 增长 ≥ 50.0 MiB 触发 · 每 5 秒 采样 · 上限 120 秒 · 稳定 3 次退出 · 进程扫描 1 秒');
+  assert.equal(burstConfigText({ enabled: false, threshold_bytes: 0, interval_seconds: 5, max_duration_seconds: 120, stable_samples: 3, scan_interval_seconds: 1, short_lived_limit: 12 }), '已关闭');
+  assert.equal(burstConfigText(undefined), '—');
 });

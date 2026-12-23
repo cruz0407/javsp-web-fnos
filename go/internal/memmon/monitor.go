@@ -18,8 +18,9 @@ import (
 
 // Sentinel errors for the manual sample trigger.
 var (
-	ErrDisabled = errors.New("memory monitor disabled")
-	ErrClosed   = errors.New("memory monitor closed")
+	ErrDisabled     = errors.New("memory monitor disabled")
+	ErrClosed       = errors.New("memory monitor closed")
+	ErrInvalidScope = errors.New("invalid clear scope")
 )
 
 // Config controls the sampler. LoadConfig reads the environment; tests can
@@ -30,8 +31,16 @@ type Config struct {
 	Interval  time.Duration
 	Collector *Collector
 	Writer    *Writer
+	OpsWriter *Writer
 	Now       func() time.Time
 	Logf      func(format string, args ...any)
+
+	DisableBurst        bool
+	BurstThresholdBytes uint64
+	BurstInterval       time.Duration
+	BurstMaxDuration    time.Duration
+	BurstStableSamples  int
+	BurstScanInterval   time.Duration
 }
 
 // ParseEnabled interprets JAVSP_MEMORY_MONITOR: blank or anything not
@@ -72,14 +81,87 @@ func ParseInterval(raw string) time.Duration {
 	return duration
 }
 
-// LoadConfig builds the production configuration from the environment:
-// default enabled, interval 60s (minimum 10s).
-func LoadConfig(dataDir string) Config {
-	return Config{
-		DataDir:  dataDir,
-		Enabled:  ParseEnabled(os.Getenv(EnvEnabled)),
-		Interval: ParseInterval(os.Getenv(EnvInterval)),
+// parseDurationClamped interprets a duration/seconds value with the given
+// default, minimum and maximum. Blank/invalid input falls back to def.
+func parseDurationClamped(raw string, def, min, max time.Duration) time.Duration {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return def
 	}
+	var duration time.Duration
+	if parsed, err := time.ParseDuration(value); err == nil {
+		duration = parsed
+	} else if seconds, err := strconv.ParseFloat(value, 64); err == nil &&
+		seconds > 0 && !math.IsNaN(seconds) && !math.IsInf(seconds, 0) &&
+		seconds <= float64(math.MaxInt64)/float64(time.Second) {
+		duration = time.Duration(seconds * float64(time.Second))
+	} else {
+		return def
+	}
+	if duration <= 0 {
+		return def
+	}
+	if duration < min {
+		duration = min
+	}
+	if max > 0 && duration > max {
+		duration = max
+	}
+	return duration
+}
+
+// parseThresholdMiB interprets JAVSP_MEMORY_MONITOR_BURST_THRESHOLD_MB
+// (default 50 MiB). Zero/negative/invalid values keep the default.
+func parseThresholdMiB(raw string) uint64 {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return DefaultBurstThresholdBytes
+	}
+	parsed, err := strconv.ParseFloat(value, 64)
+	if err != nil || parsed <= 0 || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+		return DefaultBurstThresholdBytes
+	}
+	bytes := parsed * 1024 * 1024
+	if bytes >= float64(math.MaxUint64) {
+		return DefaultBurstThresholdBytes
+	}
+	return uint64(bytes)
+}
+
+func parsePositiveInt(raw string, def, max int) int {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return def
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil || parsed <= 0 {
+		return def
+	}
+	if max > 0 && parsed > max {
+		return max
+	}
+	return parsed
+}
+
+// LoadConfig builds the production configuration from the environment:
+// default enabled, interval 60s (minimum 10s), burst mode enabled with a
+// 50 MiB file-growth trigger, 5s burst cadence, 120s cap and 3 stable samples.
+func LoadConfig(dataDir string) Config {
+	cfg := Config{
+		DataDir:             dataDir,
+		Enabled:             ParseEnabled(os.Getenv(EnvEnabled)),
+		Interval:            ParseInterval(os.Getenv(EnvInterval)),
+		DisableBurst:        !ParseEnabled(os.Getenv(EnvBurst)),
+		BurstThresholdBytes: parseThresholdMiB(os.Getenv(EnvBurstThresholdMB)),
+		BurstInterval:       parseDurationClamped(os.Getenv(EnvBurstInterval), DefaultBurstInterval, MinBurstInterval, MaxBurstInterval),
+		BurstMaxDuration:    parseDurationClamped(os.Getenv(EnvBurstMaxDuration), DefaultBurstMaxDuration, MinBurstMaxDuration, MaxBurstMaxDuration),
+		BurstStableSamples:  parsePositiveInt(os.Getenv(EnvBurstStable), DefaultBurstStableSamples, MaxBurstStableSamples),
+		BurstScanInterval:   parseDurationClamped(os.Getenv(EnvBurstScan), DefaultBurstScanInterval, MinBurstScanInterval, MaxBurstScanInterval),
+	}
+	if cfg.BurstThresholdBytes == 0 {
+		cfg.BurstThresholdBytes = DefaultBurstThresholdBytes
+	}
+	return cfg
 }
 
 // Monitor owns the in-process sampler. It samples asynchronously after Start,
@@ -94,6 +176,8 @@ type Monitor struct {
 	logf      func(format string, args ...any)
 
 	sampleMu sync.Mutex
+	opMu     sync.Mutex
+	ops      *Writer
 
 	mu             sync.Mutex
 	started        bool
@@ -108,6 +192,12 @@ type Monitor struct {
 	lastWriteError string
 	logWritable    *bool
 	loggedError    string
+	opWriteError   string
+	opLoggedError  string
+
+	lastFileBytes uint64
+	haveLastFile  bool
+	burst         *burstState
 }
 
 // New builds a Monitor. It does not start the sampler; call Start.
@@ -115,13 +205,36 @@ func New(cfg Config) *Monitor {
 	if cfg.Interval <= 0 {
 		cfg.Interval = DefaultInterval
 	}
+	if cfg.BurstThresholdBytes == 0 {
+		cfg.BurstThresholdBytes = DefaultBurstThresholdBytes
+	}
+	if cfg.BurstInterval <= 0 {
+		cfg.BurstInterval = DefaultBurstInterval
+	}
+	if cfg.BurstMaxDuration <= 0 {
+		cfg.BurstMaxDuration = DefaultBurstMaxDuration
+	}
+	if cfg.BurstStableSamples <= 0 {
+		cfg.BurstStableSamples = DefaultBurstStableSamples
+	}
+	if cfg.BurstScanInterval <= 0 {
+		cfg.BurstScanInterval = DefaultBurstScanInterval
+	}
 	collector := cfg.Collector
 	if collector == nil {
 		collector = NewCollector()
 	}
 	writer := cfg.Writer
 	if writer == nil {
-		writer = NewWriter(WriterConfig{Path: filepath.Join(cfg.DataDir, FileName)})
+		if cfg.DataDir == "" {
+			writer = NewWriter(WriterConfig{Path: FileName})
+		} else {
+			writer = NewWriter(WriterConfig{Path: filepath.Join(cfg.DataDir, FileName)})
+		}
+	}
+	ops := cfg.OpsWriter
+	if ops == nil && cfg.DataDir != "" {
+		ops = NewWriter(WriterConfig{Path: filepath.Join(cfg.DataDir, OpsFileName)})
 	}
 	nowFn := cfg.Now
 	if nowFn == nil {
@@ -131,7 +244,7 @@ func New(cfg Config) *Monitor {
 	if logf == nil {
 		logf = log.Printf
 	}
-	return &Monitor{cfg: cfg, writer: writer, collector: collector, now: nowFn, logf: logf}
+	return &Monitor{cfg: cfg, writer: writer, ops: ops, collector: collector, now: nowFn, logf: logf}
 }
 
 // Enabled reports whether automatic sampling is enabled.
@@ -167,20 +280,319 @@ func (m *Monitor) Start(ctx context.Context) {
 	}()
 }
 
+// burstState tracks one bounded denser-sampling window.
+type shortProcState struct {
+	pid      int
+	comm     string
+	peakRSS  uint64
+	peakPSS  uint64
+	firstMS  int64
+	lastMS   int64
+	scans    int
+	lastScan int
+	ended    bool
+}
+
+type burstState struct {
+	started      time.Time
+	startedMS    int64
+	triggerFile  uint64
+	threshold    uint64
+	interval     time.Duration
+	maxDuration  time.Duration
+	stableNeeded int
+	stable       int
+	samples      int
+	lastFile     uint64
+	procs        map[int]*shortProcState
+	scanSeq      int
+	scanInterval time.Duration
+}
+
 func (m *Monitor) loop(ctx context.Context) {
 	// Take one sample right away so a fresh process has a startup baseline,
-	// then follow the configured interval.
+	// then follow the configured interval. During a burst the sample timer and
+	// a lightweight process scanner run at the burst cadence; both stop when
+	// the burst ends or the context is cancelled.
 	m.sample()
-	ticker := time.NewTicker(m.cfg.Interval)
-	defer ticker.Stop()
+	timer := time.NewTimer(m.cfg.Interval)
+	defer timer.Stop()
+	var scanTicker *time.Ticker
+	var scanC <-chan time.Time
+	stopScan := func() {
+		if scanTicker != nil {
+			scanTicker.Stop()
+			scanTicker = nil
+			scanC = nil
+		}
+	}
+	defer stopScan()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-timer.C:
 			m.sample()
+			if m.burstActive() {
+				if scanTicker == nil {
+					scanTicker = time.NewTicker(m.cfg.BurstScanInterval)
+					scanC = scanTicker.C
+				}
+			} else {
+				stopScan()
+			}
+			next := m.cfg.Interval
+			if m.burstActive() {
+				next = m.cfg.BurstInterval
+			}
+			timer.Reset(next)
+		case <-scanC:
+			m.scanShortProcesses()
 		}
 	}
+}
+
+func (m *Monitor) burstActive() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.burst != nil
+}
+
+// scanShortProcesses samples the cgroup's process list at the burst cadence
+// and accumulates bounded first/last/peak observations. It degrades silently
+// when /proc or cgroup.procs is unreadable.
+func (m *Monitor) scanShortProcesses() {
+	m.mu.Lock()
+	if m.burst == nil || m.closed {
+		m.mu.Unlock()
+		return
+	}
+	collector := m.collector
+	m.mu.Unlock()
+	if collector == nil {
+		return
+	}
+	scan := collector.ScanProcesses(maxTrackedProcs)
+	nowMS := m.now().UTC().UnixNano() / int64(time.Millisecond)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.burst == nil {
+		return
+	}
+	state := m.burst
+	state.scanSeq++
+	for _, row := range scan.Rows {
+		proc := state.procs[row.PID]
+		if proc == nil {
+			if len(state.procs) >= maxTrackedProcs {
+				continue
+			}
+			proc = &shortProcState{pid: row.PID, firstMS: nowMS}
+			state.procs[row.PID] = proc
+		}
+		if row.Comm != "" {
+			proc.comm = sanitizeComm(row.Comm)
+		}
+		if row.RSS != nil && *row.RSS > proc.peakRSS {
+			proc.peakRSS = *row.RSS
+		}
+		if row.PSS != nil && *row.PSS > proc.peakPSS {
+			proc.peakPSS = *row.PSS
+		}
+		proc.lastMS = nowMS
+		proc.scans++
+		proc.lastScan = state.scanSeq
+		proc.ended = false
+	}
+	for _, proc := range state.procs {
+		if proc.lastScan != state.scanSeq {
+			proc.ended = true
+		}
+	}
+}
+
+func (m *Monitor) shortProcSnapshotLocked(state *burstState) []ShortProcSample {
+	if state == nil || len(state.procs) == 0 {
+		return nil
+	}
+	items := make([]ShortProcSample, 0, len(state.procs))
+	for _, proc := range state.procs {
+		item := ShortProcSample{
+			PID: proc.pid, Comm: proc.comm,
+			FirstSeenMS: proc.firstMS, LastSeenMS: proc.lastMS,
+			Scans: proc.scans, Ended: proc.ended,
+		}
+		if proc.lastMS >= proc.firstMS {
+			item.DurationMS = proc.lastMS - proc.firstMS
+		}
+		if proc.peakRSS > 0 {
+			value := proc.peakRSS
+			item.PeakRSS = &value
+		}
+		if proc.peakPSS > 0 {
+			value := proc.peakPSS
+			item.PeakPSS = &value
+		}
+		items = append(items, item)
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		left, right := uint64(0), uint64(0)
+		if items[i].PeakRSS != nil {
+			left = *items[i].PeakRSS
+		}
+		if items[j].PeakRSS != nil {
+			right = *items[j].PeakRSS
+		}
+		if left != right {
+			return left > right
+		}
+		return items[i].PID < items[j].PID
+	})
+	if len(items) > DefaultShortProcs {
+		items = items[:DefaultShortProcs]
+	}
+	return items
+}
+
+// updateBurst decides whether this sample starts, continues or ends a burst.
+// It mutates sample.Burst/ShortLived and returns operation events to record
+// after the sample is written.
+func (m *Monitor) updateBurst(sample *Sample) ([]struct {
+	kind   string
+	fields map[string]any
+}, []ShortProcSample) {
+	var events []struct {
+		kind   string
+		fields map[string]any
+	}
+	var current *uint64
+	if sample.Cgroup.Available && sample.Cgroup.Stat.File != nil {
+		current = sample.Cgroup.Stat.File
+	}
+	now := m.now().UTC()
+	nowMS := now.UnixNano() / int64(time.Millisecond)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.burst == nil {
+		if current != nil && m.haveLastFile && *current > m.lastFileBytes &&
+			!m.cfg.DisableBurst && *current-m.lastFileBytes >= m.cfg.BurstThresholdBytes {
+			delta := int64(*current - m.lastFileBytes)
+			m.burst = &burstState{
+				started: now, startedMS: nowMS, triggerFile: *current,
+				threshold: m.cfg.BurstThresholdBytes, interval: m.cfg.BurstInterval,
+				maxDuration: m.cfg.BurstMaxDuration, stableNeeded: m.cfg.BurstStableSamples,
+				samples: 1, lastFile: *current, procs: map[int]*shortProcState{},
+				scanInterval: m.cfg.BurstScanInterval,
+			}
+			m.lastFileBytes = *current
+			m.haveLastFile = true
+			sample.Burst = &BurstInfo{
+				Phase: "trigger", TriggerFileBytes: *current, DeltaBytes: delta,
+				ThresholdBytes: m.cfg.BurstThresholdBytes, Samples: 1,
+				MaxDurationS:   m.cfg.BurstMaxDuration.Seconds(),
+				ScanIntervalMS: m.cfg.BurstScanInterval.Milliseconds(),
+			}
+			events = append(events, struct {
+				kind   string
+				fields map[string]any
+			}{kind: "mem_burst_start", fields: map[string]any{
+				"mode": "burst", "trigger": "file_growth", "delta_bytes": delta,
+				"threshold_bytes": m.cfg.BurstThresholdBytes, "file_bytes": *current,
+				"samples": 1, "burst_ms": m.cfg.BurstInterval.Milliseconds(),
+			}})
+			return events, nil
+		}
+		if current != nil {
+			m.lastFileBytes = *current
+			m.haveLastFile = true
+		}
+		return events, nil
+	}
+	state := m.burst
+	state.samples++
+	delta := int64(0)
+	if current != nil {
+		delta = int64(*current) - int64(state.lastFile)
+		state.lastFile = *current
+		m.lastFileBytes = *current
+		m.haveLastFile = true
+	}
+	stableWindow := int64(state.threshold / 5)
+	if stableWindow < 1 {
+		stableWindow = 1
+	}
+	if delta <= stableWindow {
+		state.stable++
+	} else {
+		state.stable = 0
+	}
+	elapsed := now.Sub(state.started)
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	endReason := ""
+	switch {
+	case state.stable >= state.stableNeeded:
+		endReason = "stable"
+	case elapsed >= state.maxDuration:
+		endReason = "max_duration"
+	case state.samples >= maxBurstSamples:
+		endReason = "max_samples"
+	}
+	shortList := m.shortProcSnapshotLocked(state)
+	info := &BurstInfo{
+		Phase: "active", TriggerFileBytes: state.triggerFile,
+		ThresholdBytes: state.threshold, LastDeltaBytes: delta,
+		DurationMS: elapsed.Milliseconds(), Samples: state.samples,
+		StableSamples: state.stable, ShortLivedCount: len(shortList),
+		ScanIntervalMS:  m.cfg.BurstScanInterval.Milliseconds(),
+		StableThreshold: stableWindow, MaxDurationS: m.cfg.BurstMaxDuration.Seconds(),
+	}
+	if endReason != "" {
+		info.Phase = "ended"
+		info.EndReason = endReason
+		events = append(events, struct {
+			kind   string
+			fields map[string]any
+		}{kind: "mem_burst_end", fields: map[string]any{
+			"mode": "burst", "reason": endReason, "duration_ms": elapsed.Milliseconds(),
+			"samples": state.samples, "last_delta_bytes": delta,
+			"file_bytes": state.lastFile, "short_lived_count": len(shortList),
+			"short_lived": shortProcFields(shortList),
+		}})
+		m.burst = nil
+	}
+	sample.Burst = info
+	sample.ShortLived = shortList
+	return events, shortList
+}
+
+func shortProcFields(items []ShortProcSample) []map[string]any {
+	out := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		if len(out) >= 8 {
+			break
+		}
+		entry := map[string]any{
+			"pid": item.PID, "comm": item.Comm,
+			"first_seen_ms": item.FirstSeenMS, "last_seen_ms": item.LastSeenMS,
+			"duration_ms": item.DurationMS, "scans": item.Scans,
+		}
+		if item.PeakRSS != nil {
+			entry["peak_rss"] = *item.PeakRSS
+		}
+		if item.PeakPSS != nil {
+			entry["peak_pss"] = *item.PeakPSS
+		}
+		if item.Ended {
+			entry["ended"] = true
+		}
+		out = append(out, entry)
+	}
+	return out
 }
 
 // Close cancels the sampler and waits for the background goroutine to exit.
@@ -219,17 +631,27 @@ func (m *Monitor) sampleLocked() {
 	seq := m.seq
 	m.mu.Unlock()
 	sample := m.collector.Collect(seq, m.cfg.Interval)
+	burstEvents, _ := m.updateBurst(&sample)
 	raw, trimErr := trimSampleLine(sample, m.writer.MaxLineBytes())
 	sampledAt := m.now().UTC()
 	if trimErr != nil {
 		m.record(nil, sampledAt, fmt.Errorf("样本序列化失败：%s", trimErr.Error()))
+		for _, event := range burstEvents {
+			m.RecordOperation(event.kind, event.fields)
+		}
 		return
 	}
 	if writeErr := m.writer.Append(raw); writeErr != nil {
 		m.record(raw, sampledAt, fmt.Errorf("日志写入失败：%s", m.redact(writeErr.Error())))
+		for _, event := range burstEvents {
+			m.RecordOperation(event.kind, event.fields)
+		}
 		return
 	}
 	m.record(raw, sampledAt, nil)
+	for _, event := range burstEvents {
+		m.RecordOperation(event.kind, event.fields)
+	}
 }
 
 func (m *Monitor) record(sample []byte, at time.Time, writeErr error) {
@@ -330,9 +752,22 @@ func trimSampleLine(sample Sample, max int) ([]byte, error) {
 			return raw, nil
 		}
 	}
+	// Burst samples can carry transient process observations; trim those next.
+	for count := len(trimmed.ShortLived) - 1; count >= 0; count-- {
+		candidate := trimmed
+		candidate.ShortLived = trimmed.ShortLived[:count]
+		raw, err = json.Marshal(candidate)
+		if err != nil {
+			return nil, err
+		}
+		if len(raw) <= max {
+			return raw, nil
+		}
+	}
 	// Still too large: drop the optional free-text fields, then the process
 	// section entirely.
 	candidate := trimmed
+	candidate.ShortLived = nil
 	candidate.Cgroup.Error = ""
 	candidate.Cgroup.Path = ""
 	candidate.Processes = Processes{}
@@ -353,6 +788,7 @@ func trimSampleLine(sample Sample, max int) ([]byte, error) {
 		OS:        sample.OS,
 		Arch:      sample.Arch,
 		Truncated: true,
+		Burst:     sample.Burst,
 		Cgroup:    Cgroup{Available: sample.Cgroup.Available, Version: sample.Cgroup.Version, Error: "样本超出单行上限已截断"},
 		Go:        sample.Go,
 	}
@@ -369,9 +805,13 @@ func trimSampleLine(sample Sample, max int) ([]byte, error) {
 // Status returns the current status payload (for GET /api/memory-monitor).
 func (m *Monitor) Status() Status {
 	if m == nil {
-		return Status{ReadOnly: true, File: FileName, LastSample: json.RawMessage("null")}
+		return Status{ReadOnly: true, File: FileName, OpsFile: OpsFileName, LastSample: json.RawMessage("null")}
 	}
 	m.mu.Lock()
+	opsFile := OpsFileName
+	if m.ops != nil {
+		opsFile = m.ops.FileName()
+	}
 	status := Status{
 		Enabled:         m.cfg.Enabled,
 		ReadOnly:        true,
@@ -384,6 +824,16 @@ func (m *Monitor) Status() Status {
 		MaxLineBytes:    m.writer.MaxLineBytes(),
 		SamplesWritten:  m.samplesWritten,
 		LastWriteError:  m.lastWriteError,
+		OpsFile:         opsFile,
+		BurstConfig: BurstConfigStatus{
+			Enabled:             !m.cfg.DisableBurst,
+			ThresholdBytes:      m.cfg.BurstThresholdBytes,
+			IntervalSeconds:     m.cfg.BurstInterval.Seconds(),
+			MaxDurationSeconds:  m.cfg.BurstMaxDuration.Seconds(),
+			StableSamples:       m.cfg.BurstStableSamples,
+			ScanIntervalSeconds: m.cfg.BurstScanInterval.Seconds(),
+			ShortLivedLimit:     DefaultShortProcs,
+		},
 	}
 	if m.logWritable != nil {
 		writable := *m.logWritable
@@ -399,6 +849,9 @@ func (m *Monitor) Status() Status {
 	}
 	m.mu.Unlock()
 	status.History = m.writer.Stats()
+	if m.ops != nil {
+		status.OpsHistory = m.ops.Stats()
+	}
 	return status
 }
 
@@ -463,4 +916,161 @@ func (m *Monitor) ExportHistory(limit, maxBytes int) ([]byte, int, bool, string)
 		readErr = sanitizeText(err.Error(), maxErrorBytes)
 	}
 	return body, count, truncated, readErr
+}
+
+// RecordOperation appends one bounded structured operation event to the
+// independent operation log. It is safe for concurrent use, never blocks
+// business code on failures and never stores paths/titles/credentials.
+func (m *Monitor) RecordOperation(kind string, fields map[string]any) {
+	if m == nil || m.ops == nil {
+		return
+	}
+	m.mu.Lock()
+	enabled := m.cfg.Enabled && !m.closed
+	m.mu.Unlock()
+	if !enabled {
+		return
+	}
+	raw := buildOpRecord(kind, fields, m.now())
+	m.opMu.Lock()
+	err := m.ops.Append(raw)
+	m.opMu.Unlock()
+	var errorText string
+	if err != nil {
+		errorText = m.redact(err.Error())
+	}
+	m.mu.Lock()
+	shouldLog := errorText != "" && errorText != m.opLoggedError
+	if errorText == "" {
+		m.opLoggedError = ""
+		m.opWriteError = ""
+	} else {
+		m.opLoggedError = errorText
+		m.opWriteError = errorText
+	}
+	m.mu.Unlock()
+	if shouldLog {
+		m.logf("javsp-go: 内存操作日志写入失败（不影响主服务）: %s", errorText)
+	}
+}
+
+func (m *Monitor) opsStats() HistoryStats {
+	if m == nil || m.ops == nil {
+		return HistoryStats{File: OpsFileName}
+	}
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+	return m.ops.Stats()
+}
+
+// RecentOperations returns the recent operation events (up to limit) and
+// metadata using the same bounded history shape as RecentHistory.
+func (m *Monitor) RecentOperations(limit int) HistoryResponse {
+	response := HistoryResponse{
+		Limit:          limit,
+		File:           OpsFileName,
+		MaxLines:       MaxHistoryLines,
+		MaxExportBytes: MaxExportBytes,
+		Lines:          []json.RawMessage{},
+	}
+	if m == nil || m.ops == nil {
+		return response
+	}
+	response.File = m.ops.FileName()
+	m.opMu.Lock()
+	lines, truncated, err := m.ops.RecentLines(limit)
+	m.opMu.Unlock()
+	if err != nil {
+		response.ReadError = sanitizeText(err.Error(), maxErrorBytes)
+	}
+	response.Truncated = truncated
+	for _, line := range lines {
+		if !json.Valid([]byte(line)) {
+			response.SkippedInvalid++
+			continue
+		}
+		response.Lines = append(response.Lines, json.RawMessage(line))
+	}
+	response.Count = len(response.Lines)
+	return response
+}
+
+// ExportOperations returns bounded chronological JSONL bytes for the
+// operation-log export endpoint.
+func (m *Monitor) ExportOperations(limit, maxBytes int) ([]byte, int, bool, string) {
+	if m == nil || m.ops == nil {
+		return []byte{}, 0, false, ""
+	}
+	lines := limit
+	if lines <= 0 {
+		lines = MaxExportLines
+	}
+	m.opMu.Lock()
+	body, count, truncated, err := m.ops.Export(lines, maxBytes)
+	m.opMu.Unlock()
+	readErr := ""
+	if err != nil {
+		readErr = sanitizeText(err.Error(), maxErrorBytes)
+	}
+	return body, count, truncated, readErr
+}
+
+// ClearLogs removes only the fixed memory-monitor log families for the
+// requested scope ("all", "samples" or "operations"). In-memory latest status
+// is kept so the admin page keeps showing the last snapshot; no database,
+// media, task or configuration file is touched.
+func (m *Monitor) ClearLogs(scope string) (ClearResult, error) {
+	if m == nil {
+		return ClearResult{}, ErrClosed
+	}
+	scope = strings.ToLower(strings.TrimSpace(scope))
+	if scope == "" {
+		scope = "all"
+	}
+	switch scope {
+	case "all", "samples", "operations":
+	default:
+		return ClearResult{}, ErrInvalidScope
+	}
+	result := ClearResult{Scope: scope, StatusKept: true, Details: []ClearScopeResult{}}
+	m.sampleMu.Lock()
+	defer m.sampleMu.Unlock()
+	if scope == "all" || scope == "samples" {
+		detail := ClearScopeResult{Scope: "samples"}
+		if m.writer != nil {
+			files, bytes, lines, err := m.writer.Clear()
+			detail.RemovedFiles = files
+			detail.RemovedBytes = bytes
+			detail.RemovedLines = lines
+			if err != nil {
+				detail.Error = m.redact(err.Error())
+			}
+		}
+		result.RemovedFiles += detail.RemovedFiles
+		result.RemovedBytes += detail.RemovedBytes
+		result.RemovedLines += detail.RemovedLines
+		result.Details = append(result.Details, detail)
+	}
+	if scope == "all" || scope == "operations" {
+		detail := ClearScopeResult{Scope: "operations"}
+		if m.ops != nil {
+			m.opMu.Lock()
+			files, bytes, lines, err := m.ops.Clear()
+			m.opMu.Unlock()
+			detail.RemovedFiles = files
+			detail.RemovedBytes = bytes
+			detail.RemovedLines = lines
+			if err != nil {
+				detail.Error = m.redact(err.Error())
+			}
+		}
+		result.RemovedFiles += detail.RemovedFiles
+		result.RemovedBytes += detail.RemovedBytes
+		result.RemovedLines += detail.RemovedLines
+		result.Details = append(result.Details, detail)
+	}
+	result.History = m.writer.Stats()
+	result.OpsHistory = m.opsStats()
+	m.logf("javsp-go: 内存监控日志已清理 scope=%s files=%d bytes=%d lines=%d", result.Scope, result.RemovedFiles, result.RemovedBytes, result.RemovedLines)
+	return result, nil
 }

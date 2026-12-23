@@ -18,6 +18,10 @@ import (
 // FileName is the JSONL log file inside the configured data directory.
 const FileName = "memory-monitor.jsonl"
 
+// OpsFileName is the bounded structured operation-event log written next to
+// the sample log. It shares the same size/count rotation caps.
+const OpsFileName = "memory-monitor-ops.jsonl"
+
 // Resource bounds. They keep the log and every single line strictly bounded
 // even if a process name or error message is unexpectedly long.
 const (
@@ -41,12 +45,36 @@ const (
 	maxCommBytes     = 32
 	maxErrorBytes    = 200
 	maxCgroupPathLen = 120
+
+	// Automatic burst sampling when adjacent samples show file growth.
+	DefaultBurstThresholdBytes = 50 << 20 // 50 MiB
+	DefaultBurstInterval       = 5 * time.Second
+	MinBurstInterval           = time.Second
+	MaxBurstInterval           = 10 * time.Second
+	DefaultBurstMaxDuration    = 120 * time.Second
+	MinBurstMaxDuration        = 10 * time.Second
+	MaxBurstMaxDuration        = 10 * time.Minute
+	DefaultBurstStableSamples  = 3
+	MaxBurstStableSamples      = 20
+	DefaultBurstScanInterval   = time.Second
+	MinBurstScanInterval       = time.Second
+	MaxBurstScanInterval       = 5 * time.Second
+	DefaultShortProcs          = 12
+	maxShortProcs              = 24
+	maxTrackedProcs            = 128
+	maxBurstSamples            = 64
 )
 
-// Environment variables controlling the sampler.
+// Environment variables controlling the sampler and automatic burst mode.
 const (
-	EnvEnabled  = "JAVSP_MEMORY_MONITOR"
-	EnvInterval = "JAVSP_MEMORY_MONITOR_INTERVAL"
+	EnvEnabled          = "JAVSP_MEMORY_MONITOR"
+	EnvInterval         = "JAVSP_MEMORY_MONITOR_INTERVAL"
+	EnvBurst            = "JAVSP_MEMORY_MONITOR_BURST"
+	EnvBurstThresholdMB = "JAVSP_MEMORY_MONITOR_BURST_THRESHOLD_MB"
+	EnvBurstInterval    = "JAVSP_MEMORY_MONITOR_BURST_INTERVAL"
+	EnvBurstMaxDuration = "JAVSP_MEMORY_MONITOR_BURST_MAX_DURATION"
+	EnvBurstStable      = "JAVSP_MEMORY_MONITOR_BURST_STABLE_SAMPLES"
+	EnvBurstScan        = "JAVSP_MEMORY_MONITOR_BURST_SCAN_INTERVAL"
 )
 
 // Sample is one JSONL line: a self-contained snapshot at a single instant.
@@ -62,7 +90,43 @@ type Sample struct {
 	Cgroup    Cgroup    `json:"cgroup"`
 	Processes Processes `json:"processes"`
 	Go        GoStats   `json:"go"`
-	Truncated bool      `json:"truncated,omitempty"`
+	// Burst describes automatic denser sampling after a large file-cache
+	// jump; ShortLived lists bounded transient process observations collected
+	// during the burst window (comm/PID/peak only, never cmdline/paths).
+	Burst      *BurstInfo        `json:"burst,omitempty"`
+	ShortLived []ShortProcSample `json:"short_lived,omitempty"`
+	Truncated  bool              `json:"truncated,omitempty"`
+}
+
+// BurstInfo marks one sample taken inside an automatic burst window.
+type BurstInfo struct {
+	Phase            string  `json:"phase"` // trigger | active | ended
+	TriggerFileBytes uint64  `json:"trigger_file_bytes,omitempty"`
+	DeltaBytes       int64   `json:"delta_bytes,omitempty"`
+	ThresholdBytes   uint64  `json:"threshold_bytes,omitempty"`
+	LastDeltaBytes   int64   `json:"last_delta_bytes,omitempty"`
+	DurationMS       int64   `json:"duration_ms,omitempty"`
+	Samples          int     `json:"samples,omitempty"`
+	StableSamples    int     `json:"stable_samples,omitempty"`
+	EndReason        string  `json:"end_reason,omitempty"`
+	ShortLivedCount  int     `json:"short_lived_count,omitempty"`
+	ScanIntervalMS   int64   `json:"scan_interval_ms,omitempty"`
+	StableThreshold  int64   `json:"stable_threshold_bytes,omitempty"`
+	MaxDurationS     float64 `json:"max_duration_s,omitempty"`
+}
+
+// ShortProcSample aggregates one short-lived process observed during a burst.
+// Only PID, comm and numeric memory/time fields are recorded.
+type ShortProcSample struct {
+	PID         int     `json:"pid"`
+	Comm        string  `json:"comm,omitempty"`
+	PeakRSS     *uint64 `json:"peak_rss,omitempty"`
+	PeakPSS     *uint64 `json:"peak_pss,omitempty"`
+	FirstSeenMS int64   `json:"first_seen_ms"`
+	LastSeenMS  int64   `json:"last_seen_ms"`
+	DurationMS  int64   `json:"duration_ms,omitempty"`
+	Scans       int     `json:"scans,omitempty"`
+	Ended       bool    `json:"ended,omitempty"`
 }
 
 // Cgroup holds the cgroup memory readings. Available=false with a non-empty
@@ -188,24 +252,60 @@ type HistoryStats struct {
 	TotalBytes   int64  `json:"total_bytes"`
 }
 
+// BurstConfigStatus exposes the effective automatic burst configuration.
+type BurstConfigStatus struct {
+	Enabled             bool    `json:"enabled"`
+	ThresholdBytes      uint64  `json:"threshold_bytes"`
+	IntervalSeconds     float64 `json:"interval_seconds"`
+	MaxDurationSeconds  float64 `json:"max_duration_seconds"`
+	StableSamples       int     `json:"stable_samples"`
+	ScanIntervalSeconds float64 `json:"scan_interval_seconds"`
+	ShortLivedLimit     int     `json:"short_lived_limit"`
+}
+
 // Status is the admin API body for GET /api/memory-monitor and the response of
 // the manual sample trigger.
 type Status struct {
-	Enabled         bool            `json:"enabled"`
-	ReadOnly        bool            `json:"read_only"`
-	IntervalSeconds float64         `json:"interval_seconds"`
-	MinIntervalSecs float64         `json:"min_interval_seconds"`
-	File            string          `json:"file"`
-	MaxFileBytes    int             `json:"max_file_bytes"`
-	MaxBackups      int             `json:"max_backups"`
-	MaxTotalBytes   int             `json:"max_total_bytes"`
-	MaxLineBytes    int             `json:"max_line_bytes"`
-	SamplesWritten  uint64          `json:"samples_written"`
-	LastSampleAt    string          `json:"last_sample_at,omitempty"`
-	LastWriteError  string          `json:"last_write_error,omitempty"`
-	LogWritable     *bool           `json:"log_writable"`
-	History         HistoryStats    `json:"history"`
-	LastSample      json.RawMessage `json:"last_sample"`
+	Enabled         bool              `json:"enabled"`
+	ReadOnly        bool              `json:"read_only"`
+	IntervalSeconds float64           `json:"interval_seconds"`
+	MinIntervalSecs float64           `json:"min_interval_seconds"`
+	File            string            `json:"file"`
+	MaxFileBytes    int               `json:"max_file_bytes"`
+	MaxBackups      int               `json:"max_backups"`
+	MaxTotalBytes   int               `json:"max_total_bytes"`
+	MaxLineBytes    int               `json:"max_line_bytes"`
+	SamplesWritten  uint64            `json:"samples_written"`
+	LastSampleAt    string            `json:"last_sample_at,omitempty"`
+	LastWriteError  string            `json:"last_write_error,omitempty"`
+	LogWritable     *bool             `json:"log_writable"`
+	History         HistoryStats      `json:"history"`
+	OpsFile         string            `json:"ops_file"`
+	OpsHistory      HistoryStats      `json:"ops_history"`
+	BurstConfig     BurstConfigStatus `json:"burst_config"`
+	LastSample      json.RawMessage   `json:"last_sample"`
+}
+
+// ClearScopeResult reports what one clear scope removed. Only fixed monitor
+// log files are ever touched.
+type ClearScopeResult struct {
+	Scope        string `json:"scope"`
+	RemovedFiles int    `json:"removed_files"`
+	RemovedBytes int64  `json:"removed_bytes"`
+	RemovedLines int    `json:"removed_lines"`
+	Error        string `json:"error,omitempty"`
+}
+
+// ClearResult is the admin API body for POST /api/memory-monitor/clear.
+type ClearResult struct {
+	Scope        string             `json:"scope"`
+	RemovedFiles int                `json:"removed_files"`
+	RemovedBytes int64              `json:"removed_bytes"`
+	RemovedLines int                `json:"removed_lines"`
+	Details      []ClearScopeResult `json:"details"`
+	StatusKept   bool               `json:"status_kept"`
+	History      HistoryStats       `json:"history"`
+	OpsHistory   HistoryStats       `json:"ops_history"`
 }
 
 // HistoryResponse is the JSON body of GET /api/memory-monitor/history (the

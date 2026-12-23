@@ -142,6 +142,51 @@ func (w *Writer) rotateLocked() error {
 	return nil
 }
 
+// Clear removes the fixed log family (current + configured backups) under the
+// writer mutex and reports how many files/bytes/lines were removed. It never
+// touches any other file in the directory.
+func (w *Writer) Clear() (files int, bytes int64, lines int, err error) {
+	if w == nil || w.path == "" {
+		return 0, 0, 0, nil
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	paths := make([]string, 0, w.maxBackups+1)
+	paths = append(paths, w.path)
+	for index := 1; index <= w.maxBackups; index++ {
+		paths = append(paths, w.backupPath(index))
+	}
+	var firstErr error
+	for _, path := range paths {
+		info, statErr := os.Stat(path)
+		if statErr != nil {
+			if errors.Is(statErr, fs.ErrNotExist) {
+				continue
+			}
+			if firstErr == nil {
+				firstErr = statErr
+			}
+			continue
+		}
+		if data, readErr := os.ReadFile(path); readErr == nil {
+			for _, line := range strings.Split(string(data), "\n") {
+				if strings.TrimSpace(line) != "" {
+					lines++
+				}
+			}
+		}
+		if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
+			if firstErr == nil {
+				firstErr = removeErr
+			}
+			continue
+		}
+		files++
+		bytes += info.Size()
+	}
+	return files, bytes, lines, firstErr
+}
+
 // Stats returns the on-disk log family sizes (basename only, no paths).
 func (w *Writer) Stats() HistoryStats {
 	stats := HistoryStats{File: w.FileName()}

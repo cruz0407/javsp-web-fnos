@@ -113,4 +113,8 @@ type Deps struct {
 	// DisabledCrawlers mirrors get_disabled_built_in_crawlers | RETIRED_CRAWLERS
 	// used when filtering google cover candidates.
 	DisabledCrawlers func() map[string]bool
+
+	// LogOperation receives bounded structured operation events (preview/stills/
+	// image processing/page release) for the memory operation log. Nil is a no-op.
+	LogOperation func(kind string, fields map[string]any)
 }

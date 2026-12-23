@@ -23,6 +23,7 @@ from typing import Callable
 from . import ffmpeg_hwaccel
 from .artwork_validation import StillDuplicates
 from .frame_quality import black_frame
+from .media_release import release_and_log as release_media_pages
 from .scrape_status import VIDEO_EXTENSIONS
 
 DEFAULT_COUNT = 8
@@ -406,6 +407,11 @@ def _generate(task: dict, count: int, *, log: Callable[[str], None] | None,
             raise LocalStillsError('未能从视频中提取有效画面（可能全黑、近似重复或无法解码）')
         backup = temp / 'backup'
         names = _install(folder, accepted, video=video, count=request_count, backup=backup)
+        release_media_pages(
+            [video, *[folder / name for name in names]],
+            operation='stills_extraction', task_id=str(task.get('id') or ''),
+            roots=[str(folder), str(Path(video).parent)],
+        )
         total = len(_image_files(folder))
         generated = len(names)
         message = f'已生成 {generated} 张本地剧照，当前共 {total} 张剧照'

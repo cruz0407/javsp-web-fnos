@@ -62,11 +62,13 @@ func TestMemoryMonitorRoutesAuthAndContent(t *testing.T) {
 	for _, route := range httpsrv.Routes() {
 		key := route.Method + " " + route.Path
 		switch key {
-		case "GET /api/memory-monitor", "GET /api/memory-monitor/history", "POST /api/memory-monitor/sample":
+		case "GET /api/memory-monitor", "GET /api/memory-monitor/history",
+			"GET /api/memory-monitor/operations", "POST /api/memory-monitor/sample",
+			"POST /api/memory-monitor/clear":
 			declared[key] = route.Auth
 		}
 	}
-	if len(declared) != 3 {
+	if len(declared) != 5 {
 		t.Fatalf("memory monitor routes missing from frozen table: %v", declared)
 	}
 	for key, level := range declared {
@@ -80,7 +82,9 @@ func TestMemoryMonitorRoutesAuthAndContent(t *testing.T) {
 		{"GET", "/api/memory-monitor"},
 		{"GET", "/api/memory-monitor/history"},
 		{"GET", "/api/memory-monitor/history?export=1"},
+		{"GET", "/api/memory-monitor/operations"},
 		{"POST", "/api/memory-monitor/sample"},
+		{"POST", "/api/memory-monitor/clear"},
 	} {
 		resp, payload := anon.do(t, call.method, call.path, nil)
 		if resp.StatusCode != http.StatusUnauthorized {
@@ -98,7 +102,9 @@ func TestMemoryMonitorRoutesAuthAndContent(t *testing.T) {
 	for _, call := range []struct{ method, path string }{
 		{"GET", "/api/memory-monitor"},
 		{"GET", "/api/memory-monitor/history"},
+		{"GET", "/api/memory-monitor/operations"},
 		{"POST", "/api/memory-monitor/sample"},
+		{"POST", "/api/memory-monitor/clear"},
 	} {
 		resp, payload := operator.do(t, call.method, call.path, nil)
 		if resp.StatusCode != http.StatusForbidden {
@@ -325,5 +331,56 @@ func TestMemoryMonitorDisabledByEnv(t *testing.T) {
 	time.Sleep(60 * time.Millisecond)
 	if _, err := os.Stat(filepath.Join(app.Options.DataDir, memmon.FileName)); !os.IsNotExist(err) {
 		t.Fatalf("disabled monitor wrote a log file: %v", err)
+	}
+}
+
+// TestMemoryMonitorClearAndOperationsWire covers the admin-only clear/ops
+// endpoints end to end: explicit confirmation, fixed-file scope (business
+// files untouched), auth via frozen table and read-only operations history.
+func TestMemoryMonitorClearAndOperationsWire(t *testing.T) {
+	t.Setenv(memmon.EnvEnabled, "")
+	t.Setenv(memmon.EnvInterval, "")
+	app := newTestApp(t)
+	server := httptest.NewServer(app.Handler)
+	defer server.Close()
+	admin := login(t, server.URL)
+	waitWire(t, 3*time.Second, func() bool { return app.MemoryMonitor.Status().SamplesWritten >= 1 }, "startup sample")
+	app.MemoryMonitor.RecordOperation("task_start", map[string]any{"task_id": "task-1"})
+
+	// Operation events are readable/exportable and path-free.
+	resp, payload := admin.do(t, "GET", "/api/memory-monitor/operations?lines=5", nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(payload), `"file":"`+memmon.OpsFileName+`"`) {
+		t.Fatalf("operations = %d body=%s", resp.StatusCode, payload)
+	}
+	resp, payload = admin.do(t, "GET", "/api/memory-monitor/operations?export=1", nil)
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/x-ndjson") || len(payload) == 0 {
+		t.Fatalf("operations export = %d headers=%v body=%s", resp.StatusCode, resp.Header, payload)
+	}
+
+	// Unrelated business files survive the clear.
+	dbPath := filepath.Join(app.Options.DataDir, "tasks.db")
+	if err := os.WriteFile(dbPath, []byte("sqlite-bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resp, payload = admin.do(t, "POST", "/api/memory-monitor/clear", map[string]any{})
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(string(payload), "confirm") {
+		t.Fatalf("clear missing confirm = %d body=%s", resp.StatusCode, payload)
+	}
+	resp, payload = admin.do(t, "POST", "/api/memory-monitor/clear", map[string]any{"confirm": true, "scope": "all"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("clear all = %d body=%s", resp.StatusCode, payload)
+	}
+	for _, name := range []string{memmon.FileName, memmon.OpsFileName} {
+		if _, err := os.Stat(filepath.Join(app.Options.DataDir, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s still exists after clear: %v", name, err)
+		}
+	}
+	if data, err := os.ReadFile(dbPath); err != nil || string(data) != "sqlite-bytes" {
+		t.Fatalf("clear touched tasks.db: data=%q err=%v", data, err)
+	}
+	// Status still works and retains the latest snapshot.
+	resp, payload = admin.do(t, "GET", "/api/memory-monitor", nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(payload), `"last_sample":{`) {
+		t.Fatalf("status after clear = %d body=%s", resp.StatusCode, payload)
 	}
 }

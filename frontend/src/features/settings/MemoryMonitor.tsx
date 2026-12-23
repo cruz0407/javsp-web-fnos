@@ -1,11 +1,14 @@
 import { useState } from 'react';
-import { Activity, Download, Play, RefreshCw } from 'lucide-react';
+import { Activity, Download, Play, RefreshCw, Trash2 } from 'lucide-react';
 import { errorMessage, request } from '../../api';
 import { useApi } from '../../query';
 import { Button, Failure, State } from '../../ui';
+import { Confirm } from './controls';
 import {
+  burstConfigText,
   canManualSample,
   cgroupAvailabilityText,
+  clearLogsSummary,
   cgroupStatRows,
   formatBytes,
   formatInterval,
@@ -15,6 +18,7 @@ import {
   historyUsageText,
   limitsText,
   logWritableText,
+  memoryMonitorClearPath,
   memoryMonitorExportPath,
   memoryMonitorHistoryLines,
   memoryMonitorHistoryPath,
@@ -22,6 +26,7 @@ import {
   memoryMonitorSamplePath,
   processRows,
   topProcessText,
+  type MemoryClearResult,
   type MemoryHistoryResponse,
   type MemoryMonitorStatus,
 } from './memory-monitor';
@@ -126,6 +131,7 @@ export function MemoryMonitorSettings() {
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [clearOpen, setClearOpen] = useState(false);
 
   async function refresh(notice?: string) {
     await Promise.all([statusQuery.refetch(), historyQuery.refetch()]);
@@ -144,6 +150,17 @@ export function MemoryMonitorSettings() {
     try {
       await request<MemoryMonitorStatus>(memoryMonitorSamplePath, { method: 'POST', data: {} });
       await refresh('已手动采样一次并写入日志。');
+    } catch (failure) { setError(errorMessage(failure)); }
+    finally { setBusy(''); }
+  }
+
+  async function clearLogs() {
+    setBusy('clear'); setError(''); setMessage('');
+    try {
+      const result = await request<MemoryClearResult>(memoryMonitorClearPath, {
+        method: 'POST', data: { confirm: true, scope: 'all' },
+      });
+      await refresh(clearLogsSummary(result));
     } catch (failure) { setError(errorMessage(failure)); }
     finally { setBusy(''); }
   }
@@ -174,6 +191,9 @@ export function MemoryMonitorSettings() {
           <Button onClick={() => void sample()} disabled={busy !== '' || !canManualSample(status)}
             title={canManualSample(status) ? '立即在服务进程内采样一次' : '内存监控已关闭，无法手动采样'}><Play size={15} aria-hidden />手动采样</Button>
           <a className="button" href={memoryMonitorExportPath} download={status.file}><Download size={15} aria-hidden />导出日志</a>
+          <Button onClick={() => setClearOpen(true)} disabled={busy !== ''} title="仅清除内存监控样本/操作日志及其轮转备份，不删除数据库、媒体或配置">
+            <Trash2 size={15} aria-hidden />清除日志
+          </Button>
         </div>
       </div>
 
@@ -190,9 +210,10 @@ export function MemoryMonitorSettings() {
         <div><dt>已写入样本</dt><dd>{formatNumber(status.samples_written)}</dd></div>
         <div><dt>最近采样</dt><dd>{formatSampleTime(status.last_sample_at)}</dd></div>
         <div><dt>日志占用</dt><dd>{historyUsageText(status)}</dd></div>
+        <div><dt>自动加密采样</dt><dd>{burstConfigText(status.burst_config)}</dd></div>
       </dl>
       <p className="memory-monitor-meta">
-        日志文件 <code>{status.file}</code> · {limitsText(status)} · 单行有界且不含命令行、环境变量或媒体路径。
+        日志文件 <code>{status.file}</code> · 操作日志 <code>{status.ops_file || 'memory-monitor-ops.jsonl'}</code> · {limitsText(status)} · 单行有界且不含命令行、环境变量或媒体路径。
       </p>
       {status.last_write_error && <p className="error-text" role="alert">日志写入失败：{status.last_write_error}</p>}
     </section>
@@ -221,5 +242,13 @@ export function MemoryMonitorSettings() {
       {historyQuery.data?.read_error && <p className="error-text" role="alert">读取历史日志失败：{historyQuery.data.read_error}</p>}
       {historyQuery.data?.skipped_invalid ? <p className="memory-monitor-meta">已跳过 {historyQuery.data.skipped_invalid} 条无法解析的日志行。</p> : null}
     </section>
+
+    {clearOpen && <Confirm
+      title="清除内存监控日志"
+      detail="将删除内存监控样本日志、操作事件日志及其轮转备份（固定文件）。不会删除数据库、媒体文件、任务或配置；最近一次状态快照会保留。"
+      label="确认清除日志"
+      onClose={() => setClearOpen(false)}
+      action={clearLogs}
+    />}
   </>;
 }

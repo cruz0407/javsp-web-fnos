@@ -1142,6 +1142,9 @@ func (s *Service) coverEditSave(ctx context.Context, context *editContext, rotat
 		if err := s.writeMarkerAt(folder, coverManualMarker, value, ".javsp-manual-cover-", "人工调整标记写入失败："); err != nil {
 			return nil, err
 		}
+		taskID := trimmedOr(stringOf(context.Task["id"]), context.FilmID)
+		s.LogOperation("image_processing", map[string]any{"task_id": taskID, "kind": "cover_edit", "status": "completed"})
+		s.ReleaseTaskFiles(taskID, "cover_edit", []string{backup}, []string{folder})
 		info := s.coverEditInfo(ctx, context, nil, "")
 		info.Set("ok", true).Set("source", source)
 		return info, nil
@@ -1194,6 +1197,9 @@ func (s *Service) coverEditSave(ctx context.Context, context *editContext, rotat
 	context.Task = deepCopyMap(context.Task)
 	context.Task["updated_at"] = updatedAt
 	s.invalidateDerivatives(output)
+	taskID := trimmedOr(stringOf(context.Task["id"]), context.FilmID)
+	s.LogOperation("image_processing", map[string]any{"task_id": taskID, "kind": "cover_edit", "status": "completed"})
+	s.ReleaseTaskFiles(taskID, "cover_edit", []string{output, poster, backup}, []string{folder})
 	info := s.coverEditInfo(ctx, context, nil, "")
 	info.Set("ok", true).Set("source", source)
 	return info, nil

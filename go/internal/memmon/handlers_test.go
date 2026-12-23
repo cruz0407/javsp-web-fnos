@@ -220,13 +220,15 @@ func TestRegisterRoutesPassesExactFrozenPathsToGuard(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	RegisterRoutes(mux, guard, monitor)
-	if len(calls) != 3 {
-		t.Fatalf("guard called %d times, want 3", len(calls))
+	if len(calls) != 5 {
+		t.Fatalf("guard called %d times, want 5", len(calls))
 	}
 	want := map[string]bool{
-		"GET /api/memory-monitor":         false,
-		"GET /api/memory-monitor/history": false,
-		"POST /api/memory-monitor/sample": false,
+		"GET /api/memory-monitor":            false,
+		"GET /api/memory-monitor/history":    false,
+		"GET /api/memory-monitor/operations": false,
+		"POST /api/memory-monitor/sample":    false,
+		"POST /api/memory-monitor/clear":     false,
 	}
 	for _, item := range calls {
 		key := item.method + " " + item.path

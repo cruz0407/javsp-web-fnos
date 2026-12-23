@@ -451,7 +451,20 @@ func (s *Service) generateStills(task map[string]any, count int, logf func(strin
 	return s.generateStillsLocked(task, count, logf, rng, budget)
 }
 
-func (s *Service) generateStillsLocked(task map[string]any, count int, logf func(string), rng *rand.Rand, budget float64) (LocalStillsResult, error) {
+func (s *Service) generateStillsLocked(task map[string]any, count int, logf func(string), rng *rand.Rand, budget float64) (result LocalStillsResult, retErr error) {
+	taskID := stringOf(task["id"])
+	startedAt := time.Now()
+	s.LogOperation("stills_start", map[string]any{"task_id": taskID, "status": "running", "count": count})
+	defer func() {
+		status := "done"
+		if retErr != nil {
+			status = "failed"
+		}
+		s.LogOperation("stills_end", map[string]any{
+			"task_id": taskID, "status": status, "count": result.Generated,
+			"duration_ms": operationDurationMS(startedAt),
+		})
+	}()
 	code := taskFC2Code(task)
 	if code == "" {
 		return LocalStillsResult{}, &LocalStillsError{Message: "仅 FC2 影片支持本地剧照"}
@@ -603,6 +616,12 @@ func (s *Service) generateStillsLocked(task map[string]any, count int, logf func
 	if skipped > 0 {
 		message += fmt.Sprintf("；%d 个时段因黑帧或近似重复未生成", skipped)
 	}
+	releasePaths := make([]string, 0, len(names)+1)
+	releasePaths = append(releasePaths, video)
+	for _, name := range names {
+		releasePaths = append(releasePaths, filepath.Join(folder, name))
+	}
+	s.ReleaseTaskFiles(taskID, "stills_extraction", releasePaths, []string{folder, filepath.Dir(video)})
 	return LocalStillsResult{Generated: generated, Reused: false, Folder: folder, Total: total, Skipped: skipped, Message: message}, nil
 }
 
