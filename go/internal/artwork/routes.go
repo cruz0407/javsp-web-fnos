@@ -966,6 +966,7 @@ func (s *Service) handlePreviewGet(w http.ResponseWriter, r *http.Request) error
 	if item == nil {
 		return fail(404, "任务不存在")
 	}
+	taskID, item = s.resolveAuxiliaryPreviewTarget(r.Context(), taskID, item)
 	path := s.previewPath(taskID, item)
 	if path == "" || !fileExists(path) {
 		return fail(404, "预览图尚未生成")
@@ -979,6 +980,7 @@ func (s *Service) handlePreviewStatus(w http.ResponseWriter, r *http.Request) er
 	if item == nil {
 		return fail(404, "任务不存在")
 	}
+	taskID, item = s.resolveAuxiliaryPreviewTarget(r.Context(), taskID, item)
 	writeJSON(w, http.StatusOK, s.previewPublicStatus(taskID, item))
 	return nil
 }
@@ -997,6 +999,7 @@ func (s *Service) handlePreviewPost(w http.ResponseWriter, r *http.Request) erro
 	if item == nil {
 		return fail(404, "任务不存在")
 	}
+	taskID, item = s.resolveAuxiliaryPreviewTarget(r.Context(), taskID, item)
 	s.queuePreview(taskID, item, true, columns, nil)
 	writeJSON(w, http.StatusAccepted, httpsrv.NewOrderedMap().Set("status", "queued"))
 	return nil

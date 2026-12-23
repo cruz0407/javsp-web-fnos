@@ -21,6 +21,7 @@ import (
 	"javsp-go/internal/httpsrv"
 	"javsp-go/internal/imaging"
 	"javsp-go/internal/readtrace"
+	"javsp-go/internal/tasks"
 )
 
 // local_preview.py constants.
@@ -220,6 +221,24 @@ func previewMappedCandidates(value string, mappings []map[string]any) []string {
 		}
 	}
 	return candidates
+}
+
+// resolveAuxiliaryPreviewTarget maps an auxiliary backfill child (copy /
+// actor_backfill / artwork_repair / preview) onto the existing film record
+// whose preview the inspector displays. Unresolved tasks keep their own id.
+func (s *Service) resolveAuxiliaryPreviewTarget(ctx context.Context, taskID string, item map[string]any) (string, map[string]any) {
+	if item == nil || !tasks.IsAuxiliaryTaskType(stringOf(item["task_type"])) {
+		return taskID, item
+	}
+	resolver, ok := s.deps.Tasks.(linkedFilmResolver)
+	if !ok {
+		return taskID, item
+	}
+	resolved, _ := resolver.ResolveLinkedFilm(ctx, item)
+	if resolved == nil || resolved.Record == nil {
+		return taskID, item
+	}
+	return resolved.ID, resolved.Record
 }
 
 func (s *Service) previewResolveVideo(item map[string]any) string {

@@ -1,4 +1,5 @@
 import type { Task } from '../types';
+import { linkedFilmMissing } from '../features/film/linked.ts';
 
 /**
  * Only a film task owns editable poster/fanart. Scan parents and gap plans
@@ -8,6 +9,6 @@ import type { Task } from '../types';
 export function coverEditorAvailable(task?: Task): boolean {
   if (!task) return false;
   if (task.task_type === 'scan' || task.task_type === 'gap') return false;
-  if (task.task_type === 'copy' && task.linked_film_status === 'missing') return false;
+  if (linkedFilmMissing(task)) return false;
   return true;
 }

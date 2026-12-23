@@ -275,8 +275,23 @@ func (s *Service) runCopyTask(ctx context.Context, m *tasks.Manager, task tasks.
 		title = strings.TrimSpace(text)
 	}
 	event("metadata", pyjson.NewOrderedMap().Set("dvdid", code).Set("title", title).Set("plot", plot))
-	if libraryID := task.String("library_id"); libraryID != "" {
-		if err := s.artwork.UpdateCatalogCopy(ctx, libraryID, map[string]string{"plot": plot}); err != nil {
+	// Write the plot to the surviving film record: the gap plan's
+	// library_id may be a stale DiscoveryID (indexed- duplicate removed by
+	// library repair or never written), so resolve the existing film record
+	// by library_id then unique video path/NFO/code match.
+	targetID := strings.TrimSpace(task.String("library_id"))
+	if s.store != nil {
+		if linked, _ := s.store.ResolveLinkedFilm(ctx, map[string]any(task)); linked != nil && linked.ID != "" {
+			targetID = linked.ID
+			if linked.ID != strings.TrimSpace(task.String("library_id")) {
+				if err := s.store.BackfillTaskLibraryID(ctx, task.ID(), linked.ID); err == nil {
+					task["library_id"] = linked.ID
+				}
+			}
+		}
+	}
+	if targetID != "" {
+		if err := s.artwork.UpdateCatalogCopy(ctx, targetID, map[string]string{"plot": plot}); err != nil {
 			logs = append(logs, "简介已写入 NFO，但影片库记录更新失败")
 		}
 	}

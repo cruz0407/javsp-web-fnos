@@ -98,8 +98,9 @@ func (s *Service) repairLibraryEntries(ctx context.Context) (*httpsrv.OrderedMap
 		rightTime := repairRecordTime(records[j].summary)
 		return leftTime > rightTime
 	})
-	seen := map[string]bool{}
+	seen := map[string]string{}
 	var duplicates []string
+	duplicateOwners := map[string]string{}
 	for _, record := range records {
 		summary := record.summary
 		progress := mapValue(summary, "progress")
@@ -143,22 +144,39 @@ func (s *Service) repairLibraryEntries(ctx context.Context) (*httpsrv.OrderedMap
 			keys["source\x00"+folder+"\x00"+source+"\x00"+identifier] = true
 		}
 		duplicate := false
+		owner := ""
 		for key := range keys {
-			if seen[key] {
+			if existing, ok := seen[key]; ok && existing != record.id {
 				duplicate = true
+				owner = existing
 				break
 			}
 		}
 		if duplicate {
 			duplicates = append(duplicates, record.id)
+			if owner != "" {
+				duplicateOwners[record.id] = owner
+			}
 		}
 		for key := range keys {
-			seen[key] = true
+			if _, ok := seen[key]; !ok {
+				seen[key] = record.id
+			}
 		}
 	}
 	if len(duplicates) > 0 {
 		if _, err := s.deps.Tasks.DeleteCatalogEntries(ctx, duplicates); err != nil {
 			return nil, fail(500, err.Error())
+		}
+		// Re-point backfill tasks whose library_id was the removed duplicate
+		// (typically an indexed- record) at the surviving film record so their
+		// detail keeps showing the existing poster/stills/metadata.
+		if reassigner, ok := s.deps.Tasks.(interface {
+			ReassignLibraryID(ctx context.Context, oldID, newID string) (int, error)
+		}); ok {
+			for oldID, newID := range duplicateOwners {
+				_, _ = reassigner.ReassignLibraryID(ctx, oldID, newID)
+			}
 		}
 	}
 	return httpsrv.NewOrderedMap().Set("removed", len(duplicates)), nil

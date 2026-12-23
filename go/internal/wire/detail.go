@@ -491,7 +491,7 @@ func (q *taskQuery) taskDetailTail(ctx context.Context, item *httpsrv.OrderedMap
 	plain := plainItem(item)
 	item.Set("manual_verification", tasks.ManualVerification(plain))
 
-	if taskType := item.String("task_type"); taskType == "copy" || taskType == "actor_backfill" {
+	if taskType := item.String("task_type"); tasks.IsAuxiliaryTaskType(taskType) {
 		q.applyLinkedCopyArtwork(item, plain)
 	}
 	if candidates, ok := plain["google_cover_candidates"]; ok && pyTruthy(candidates) {
@@ -647,22 +647,42 @@ func (q *taskQuery) taskDetailTail(ctx context.Context, item *httpsrv.OrderedMap
 	}
 }
 
-// applyLinkedCopyArtwork mirrors tasks._linked_copy_artwork.
+// applyLinkedCopyArtwork mirrors tasks._linked_copy_artwork, extended to every
+// auxiliary backfill child (copy / actor_backfill / artwork_repair / preview).
+// It resolves the existing film record by library_id first and then by a
+// unique trusted video-path/NFO/code match, so a stale discovery hash or an
+// empty library_id no longer hides an existing film's artwork and metadata.
 func (q *taskQuery) applyLinkedCopyArtwork(item *httpsrv.OrderedMap, plain map[string]any) {
-	filmID := strings.TrimSpace(rawStringValue(plain["library_id"]))
-	item.Set("linked_film_id", filmID)
-	if filmID == "" {
-		item.Set("linked_film_status", "missing")
-		item.Set("linked_film_reason", "任务未记录关联影片标识")
-		return
-	}
 	ctx, cancel := readCtx()
 	defer cancel()
-	linked, err := q.store().CatalogArtworkRecord(ctx, filmID)
-	if err != nil || linked == nil {
+	originalLibraryID := strings.TrimSpace(rawStringValue(plain["library_id"]))
+	resolved, reason := q.store().ResolveLinkedFilm(ctx, plain)
+	if resolved == nil || resolved.Record == nil {
+		item.Set("linked_film_id", originalLibraryID)
 		item.Set("linked_film_status", "missing")
-		item.Set("linked_film_reason", "关联影片记录已不存在")
+		if reason == "" {
+			reason = "关联影片记录已不存在"
+		}
+		item.Set("linked_film_reason", reason)
 		return
+	}
+	linked := resolved.Record
+	filmID := resolved.ID
+	tasks.ApplyLinkedFilmFields(plain, resolved)
+	item.Set("linked_film_id", filmID)
+	item.Set("linked_film_status", "available")
+	if _, has := plain["progress"]; has {
+		item.Set("progress", orderedPlainValue(plain["progress"]))
+	}
+	if title := strings.TrimSpace(rawStringValue(plain["title"])); title != "" {
+		item.Set("title", title)
+	}
+	if resolved.Backfilled && originalLibraryID != filmID {
+		if taskID := strings.TrimSpace(item.String("id")); taskID != "" {
+			_ = q.store().BackfillTaskLibraryID(ctx, taskID, filmID)
+			item.Set("library_id", filmID)
+			plain["library_id"] = filmID
+		}
 	}
 	output := map[string]any{}
 	for key, value := range tasks.MapValue(linked["image_output"]) {
@@ -673,11 +693,11 @@ func (q *taskQuery) applyLinkedCopyArtwork(item *httpsrv.OrderedMap, plain map[s
 			output[key] = value
 		}
 	}
-	resolved := map[string]any{}
+	resolvedOutput := map[string]any{}
 	for _, key := range orderedKeysOfMap(output) {
-		resolved[key] = output[key]
+		resolvedOutput[key] = output[key]
 	}
-	resolvedOrdered := tasks.ResolveImageOutput(linked, orderedMapFromMap(resolved))
+	resolvedOrdered := tasks.ResolveImageOutput(linked, orderedMapFromMap(resolvedOutput))
 	resolvedPlain, _ := tasks.OrderedToPlain(resolvedOrdered).(map[string]any)
 	overrides := tasks.MapValue(linked["artwork_override"])
 	var stills []string

@@ -15,6 +15,7 @@ import (
 
 	"javsp-go/internal/httpsrv"
 	"javsp-go/internal/imaging"
+	"javsp-go/internal/tasks"
 )
 
 const (
@@ -24,14 +25,22 @@ const (
 
 var coverQueryRe = regexp.MustCompile(`(?s)(?:(?m)^|[^0-9])(\d{6}[-_]\d{2,3}|[A-Za-z]{2,10}[-_]\d{2,5})(?:[^0-9]|$)`)
 
+// linkedFilmResolver is the optional TaskRepository surface that resolves an
+// auxiliary backfill task's existing film record safely (library_id first,
+// then unique video-path/NFO/code match). *tasks.TaskStore implements it.
+type linkedFilmResolver interface {
+	ResolveLinkedFilm(ctx context.Context, task map[string]any) (*tasks.LinkedFilm, string)
+	BackfillTaskLibraryID(ctx context.Context, taskID, filmID string) error
+}
+
 // getTaskForAPI mirrors tasks.get_task's artwork-relevant behaviour: record or
-// catalog detail, linked copy artwork fields and filtered cover candidates.
+// catalog detail, linked backfill artwork fields and filtered cover candidates.
 func (s *Service) getTaskForAPI(ctx context.Context, id string) map[string]any {
 	task := s.getFilmDetail(ctx, id)
 	if task == nil {
 		return nil
 	}
-	if stringOf(task["task_type"]) == "copy" {
+	if tasks.IsAuxiliaryTaskType(stringOf(task["task_type"])) {
 		s.attachLinkedCopyArtwork(ctx, task)
 	}
 	if pythonTruthy(task["google_cover_candidates"]) {
@@ -41,19 +50,46 @@ func (s *Service) getTaskForAPI(ctx context.Context, id string) map[string]any {
 }
 
 func (s *Service) attachLinkedCopyArtwork(ctx context.Context, task map[string]any) {
-	filmID := trimmed(task["library_id"])
+	originalLibraryID := trimmed(task["library_id"])
+	filmID := originalLibraryID
+	var linked map[string]any
+	backfilled := false
+	if resolver, ok := s.deps.Tasks.(linkedFilmResolver); ok {
+		resolved, reason := resolver.ResolveLinkedFilm(ctx, task)
+		if resolved == nil || resolved.Record == nil {
+			task["linked_film_id"] = originalLibraryID
+			task["linked_film_status"] = "missing"
+			if reason == "" {
+				reason = "关联影片记录已不存在"
+			}
+			task["linked_film_reason"] = reason
+			return
+		}
+		linked = resolved.Record
+		filmID = resolved.ID
+		backfilled = resolved.Backfilled
+		tasks.ApplyLinkedFilmFields(task, resolved)
+		if backfilled && filmID != originalLibraryID {
+			if taskID := stringOf(task["id"]); taskID != "" {
+				_ = resolver.BackfillTaskLibraryID(ctx, taskID, filmID)
+				task["library_id"] = filmID
+			}
+		}
+	} else {
+		task["linked_film_id"] = filmID
+		if filmID == "" {
+			task["linked_film_status"] = "missing"
+			task["linked_film_reason"] = "任务未记录关联影片标识"
+			return
+		}
+		linked = s.catalogArtworkRecord(ctx, filmID)
+		if linked == nil {
+			task["linked_film_status"] = "missing"
+			task["linked_film_reason"] = "关联影片记录已不存在"
+			return
+		}
+	}
 	task["linked_film_id"] = filmID
-	if filmID == "" {
-		task["linked_film_status"] = "missing"
-		task["linked_film_reason"] = "任务未记录关联影片标识"
-		return
-	}
-	linked := s.catalogArtworkRecord(ctx, filmID)
-	if linked == nil {
-		task["linked_film_status"] = "missing"
-		task["linked_film_reason"] = "关联影片记录已不存在"
-		return
-	}
 	output := map[string]any{}
 	if out := mapValue(linked, "image_output"); out != nil {
 		for k, v := range out {

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { RefreshCw, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { errorMessage, post, taskUrl } from '../../api';
+import { artworkId } from '../../artwork';
 import { client, useApi } from '../../query';
 import type { Task } from '../../types';
 import { Button } from '../../ui';
@@ -21,6 +22,9 @@ export function FilmPreview({ task, refresh, compact = false }: {
   task: Task; refresh?: () => unknown; compact?: boolean;
 }) {
   const headingId = useId();
+  // Backfill children show the associated film's preview endpoints when the
+  // link is resolved (falling back to the task id otherwise).
+  const previewId = artworkId(task);
   const viewport = useRef<HTMLDivElement | null>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
   const lastImage = useRef<HTMLImageElement | null>(null);
@@ -43,7 +47,7 @@ export function FilmPreview({ task, refresh, compact = false }: {
   // queued from another surface after its payload was read.
   const pollsStatus = compact || tracking || task.preview_status === undefined
     || previewPhase(task.preview_status) === 'running';
-  const statusUrl = `${taskUrl(task.id)}/preview/status`;
+  const statusUrl = `${taskUrl(previewId)}/preview/status`;
   const status = useApi<PreviewStatus>(pollsStatus ? statusUrl : null,
     data => previewPhase(data?.status) === 'running' ? 1500 : false);
   // Stopping the poll must not blank the section back to the task payload's
@@ -68,7 +72,7 @@ export function FilmPreview({ task, refresh, compact = false }: {
   const canPan = previewCanPan(scale, stageSize, box);
   const fit = previewFitScale(stageSize, box);
   const generate = useMutation({
-    mutationFn: () => post<{ status: string }>(`${taskUrl(task.id)}/preview`),
+    mutationFn: () => post<{ status: string }>(`${taskUrl(previewId)}/preview`),
     onSuccess: () => {
       setImageFailed(false);
       setImageLoading(true);
@@ -301,7 +305,7 @@ export function FilmPreview({ task, refresh, compact = false }: {
   }
 
   const done = Math.min(previewFrameValue(current.frames_done), total);
-  const imageUrl = `${taskUrl(task.id)}/preview?v=${encodeURIComponent(task.updated_at || task.finished_at || '')}-${version}`;
+  const imageUrl = `${taskUrl(previewId)}/preview?v=${encodeURIComponent(task.updated_at || task.finished_at || '')}-${version}`;
   const generateError = generate.isError ? errorMessage(generate.error) : '';
   const imageSize = fit > 0 ? { width: fit * box.width, height: fit * box.height } : undefined;
   return <section className={`film-preview${compact ? ' is-compact' : ''}`} aria-labelledby={headingId}

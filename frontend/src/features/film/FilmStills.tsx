@@ -5,6 +5,7 @@ import { errorMessage, post, taskUrl } from '../../api';
 import type { Task } from '../../types';
 import { Artwork, Button, Modal, artwork, artworkSrcSet } from '../../ui';
 import { admitStillSlices, stillCount, stillPreviewLimit, stillSliceConcurrency, stillSliceKey, stillTitle, stepStill, visibleStillCount } from './stills';
+import { isAuxiliaryTask, linkedFilmMissing } from './linked';
 
 const stillWidths = [320, 480] as const;
 const filmStillSizes = '(max-width: 700px) 144px, 160px';
@@ -49,9 +50,9 @@ export function FilmStills({ task, refresh, plain = false, showAll = false, retr
   const limit = Math.max(0, Math.trunc(previewLimit));
   // showAll renders every still in the existing horizontal scroller: no expander, no retry entry.
   const shown = showAll ? count : visibleStillCount(count, expanded, limit);
-  const linkedMissing = task.task_type === 'copy' && task.linked_film_status === 'missing';
-  // Copy tasks read the associated film's stills; retrying would re-download images they never own.
-  const canRetry = allowRetry && !showAll && task.task_type !== 'copy';
+  const linkedMissing = linkedFilmMissing(task);
+  // Backfill tasks read the associated film's stills; retrying would re-download images they never own.
+  const canRetry = allowRetry && !showAll && !isAuxiliaryTask(task);
 
   // A new record (or a new artwork version) drops the previous slices so their
   // pending image requests are cancelled instead of loading under a stale URL.
@@ -202,8 +203,9 @@ export function FilmStills({ task, refresh, plain = false, showAll = false, retr
         onClick={() => setExpanded(value => !value)}>
         {expanded ? <><ChevronUp size={15} aria-hidden />收起剧照</> : <><ChevronDown size={15} aria-hidden />展开其余 {count - shown} 张</>}
       </Button>}
-    </> : <p>{task.task_type !== 'copy' ? '暂无剧照。'
-      : linkedMissing ? `关联影片不可用：${task.linked_film_reason || '记录不存在'}` : '关联影片暂无剧照。'}</p>}
+    </> : <p>{!isAuxiliaryTask(task) ? '暂无剧照。'
+      : linkedMissing ? `关联影片不可用：${task.linked_film_reason || '记录不存在'}`
+        : task.linked_film_status === 'missing' ? '正在读取关联影片…' : '关联影片暂无剧照。'}</p>}
     {canRetry && (task.image_retry_available || task.image_retry_running) && <Button disabled={retry.isPending || task.image_retry_running}
       onClick={() => retry.mutate()}>{task.image_retry_running ? '正在重试图片…' : '重试失败图片'}</Button>}
     {canRetry && retry.isError && <p className="error-text" role="alert">{errorMessage(retry.error)}</p>}

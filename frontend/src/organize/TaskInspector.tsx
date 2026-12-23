@@ -10,6 +10,7 @@ import { Artwork, Button, Facts, Failure, Modal, State, artwork, filmRoute, leaf
 import { FilmStills } from '../features/film/FilmStills';
 import { FilmPreview } from '../features/film/FilmPreview';
 import { artworkCount } from '../features/film/stills';
+import { isAuxiliaryTask, linkedFilmAvailable } from '../features/film/linked';
 import { gapPlanLabel, imageLabel } from '../features/scrape/model';
 import { ManualVerificationPanel } from '../features/task/ManualVerification';
 import { copyAttemptLabel, copyAttemptSummaryLabel, copyProgressVisible, copyStatusLabel, copyStatusWarning } from './task-copy';
@@ -118,14 +119,16 @@ function TaskLog({ text }: { text: string }) {
 
 function TaskCover({ task, images }: { task: Task; images?: ArtworkProgress }) {
   const [failedSrc, setFailedSrc] = useState<string>();
-  const linked = task.task_type === 'copy';
+  const linked = isAuxiliaryTask(task);
   const linkedMissing = linked && task.linked_film_status === 'missing';
+  const linkedPending = linked && linkedMissing && ['queued', 'running'].includes(task.status);
   const src = artworkCount(task, 'cover')
     ? artwork(task, 'cover', 0, false, undefined, linked ? undefined : 'task') : undefined;
   const failed = src ? failedSrc === src : images?.cover_status === 'failed';
   const label = linked
-    ? linkedMissing ? task.linked_film_reason || '关联影片不可用'
-      : failed ? '关联影片封面读取失败' : '关联影片暂无封面'
+    ? linkedPending ? '正在匹配关联影片'
+      : linkedMissing ? task.linked_film_reason || '关联影片不可用'
+        : failed ? '关联影片封面读取失败' : '关联影片暂无封面'
     : images?.cover_status === 'failed' ? '封面下载失败' : task.status === 'succeeded' ? '未获取封面' : '等待封面';
   return <div className={`task-cover${src && !failed ? '' : ' is-missing'}`} data-cover-status={linked ? (linkedMissing ? 'missing' : 'linked') : images?.cover_status || 'missing'}>
     {src && !failed
@@ -472,7 +475,7 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
         ]} />
         <ManualVerificationPanel task={task} refresh={refresh} />
         {task.error && <p className="error-text" role="alert">{task.error}</p>}
-        {task.task_type === 'copy' && task.linked_film_status === 'missing' &&
+        {isAuxiliaryTask(task) && task.linked_film_status === 'missing' && !['queued', 'running'].includes(task.status) &&
           <p className="notice">关联影片记录已不存在，无法显示已有海报与剧照。</p>}
         {task.incremental_reason && <p>{task.incremental_reason}</p>}
         {(task.metadata_override || task.backfill) && <p className="notice">此任务有人工提供的资料。</p>}
@@ -522,8 +525,8 @@ function TaskDetails({ task, refresh, onClose, onSelect, modal = false }: {
     <div className="actions">
       {!terminal && <Button disabled={busy !== ''} onClick={() => void taskAction('cancel')}>停止任务</Button>}
       {terminal && ['failed', 'cancelled'].includes(task.status) && <Button disabled={busy !== ''} onClick={() => void taskAction('retry')}>重试任务</Button>}
-      {task.status === 'succeeded' && task.task_type !== 'scan' && task.linked_film_status !== 'missing' &&
-        <Link to={filmRoute(task.task_type === 'copy' && task.linked_film_id ? task.linked_film_id : task.id)} className="button">查看影片详情</Link>}
+      {task.status === 'succeeded' && task.task_type !== 'scan' && !(isAuxiliaryTask(task) && task.linked_film_status === 'missing') &&
+        <Link to={filmRoute(linkedFilmAvailable(task) && task.linked_film_id ? task.linked_film_id : task.id)} className="button">查看影片详情</Link>}
       {['failed', 'cancelled'].includes(task.status) && <Link to={`/organize/${encodeURIComponent(task.id)}`} className="button">检查路径并重试</Link>}
       {(task.image_retry_available || task.image_retry_running) && <Button disabled={retry.isPending || task.image_retry_running} onClick={() => retry.mutate()}>{task.image_retry_running ? '正在重试图片…' : '重试失败图片'}</Button>}
       {task.task_type !== 'scan' && <Button onClick={() => setEdit(true)}>编辑资料</Button>}

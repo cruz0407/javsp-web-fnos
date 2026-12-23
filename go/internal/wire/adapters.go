@@ -646,3 +646,18 @@ func (t *taskRepo) UpdateFanartCount(ctx context.Context, filmID string, count i
 func (t *taskRepo) DeleteCatalogEntries(ctx context.Context, ids []string) (int, error) {
 	return t.app.Tasks.DeleteCatalogEntries(ctx, ids)
 }
+
+// ResolveLinkedFilm / BackfillTaskLibraryID / ReassignLibraryID expose the
+// shared auxiliary-task → existing film record resolver to the artwork
+// service (detail artwork/preview, cover edit, library repair).
+func (t *taskRepo) ResolveLinkedFilm(ctx context.Context, task map[string]any) (*tasks.LinkedFilm, string) {
+	return t.app.Tasks.ResolveLinkedFilm(ctx, task)
+}
+
+func (t *taskRepo) BackfillTaskLibraryID(ctx context.Context, taskID, filmID string) error {
+	return t.app.Tasks.BackfillTaskLibraryID(ctx, taskID, filmID)
+}
+
+func (t *taskRepo) ReassignLibraryID(ctx context.Context, oldID, newID string) (int, error) {
+	return t.app.Tasks.ReassignLibraryID(ctx, oldID, newID)
+}

@@ -1,15 +1,22 @@
 import type { Task } from '../../types';
+import { isAuxiliaryTask, linkedFilmAvailable } from './linked.ts';
 
 /** Default preview keeps the gallery scannable before the reader asks for every still. */
 export const stillPreviewLimit = 6;
 
-type ArtworkTask = Pick<Task, 'task_type' | 'cover_count' | 'fanart_count' | 'linked_cover_count' | 'linked_fanart_count'>;
+type ArtworkTask = Pick<Task, 'task_type' | 'status' | 'linked_film_id' | 'linked_film_status' | 'cover_count' | 'fanart_count' | 'linked_cover_count' | 'linked_fanart_count'>;
 
-/** Copy tasks never download images; their counts come from the associated film. */
+/**
+ * Backfill tasks never download images of their own: when the associated film
+ * record is resolved their counts come from that film. Copy tasks always read
+ * only the association; the other backfill types fall back to their own counts
+ * when no film record exists (e.g. an artwork repair on a new film).
+ */
 export const artworkCount = (task: ArtworkTask, kind: 'cover' | 'fanart') => {
-  const copy = task.task_type === 'copy';
-  const value = copy ? kind === 'cover' ? task.linked_cover_count : task.linked_fanart_count
-    : kind === 'cover' ? task.cover_count : task.fanart_count;
+  const own = kind === 'cover' ? task.cover_count : task.fanart_count;
+  const linked = kind === 'cover' ? task.linked_cover_count : task.linked_fanart_count;
+  const useLinked = task.task_type === 'copy' || linkedFilmAvailable(task);
+  const value = useLinked ? linked : isAuxiliaryTask(task) ? own : own ?? linked;
   return Math.max(0, Math.trunc(Number(value) || 0));
 };
 

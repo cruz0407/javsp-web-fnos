@@ -657,7 +657,20 @@ func (a *App) decorateDetailPreview(item *httpsrv.OrderedMap) {
 	if a.Artwork == nil || item == nil {
 		return
 	}
-	fields := a.Artwork.DetailPreviewFields(item.String("id"), plainItem(item))
+	taskID := item.String("id")
+	plain := plainItem(item)
+	// Auxiliary backfill children (copy / actor_backfill / artwork_repair /
+	// preview) show the associated film's existing preview; when the link is
+	// resolved, the preview state belongs to that film record.
+	if tasks.IsAuxiliaryTaskType(item.String("task_type")) && item.String("linked_film_status") == "available" {
+		if linkedID := strings.TrimSpace(item.String("linked_film_id")); linkedID != "" && a.Tasks != nil {
+			if record, err := a.Tasks.CatalogDetail(context.Background(), linkedID); err == nil && record != nil {
+				taskID = linkedID
+				plain = record
+			}
+		}
+	}
+	fields := a.Artwork.DetailPreviewFields(taskID, plain)
 	for _, key := range fields.Keys() {
 		value, _ := fields.Get(key)
 		item.Set(key, value)

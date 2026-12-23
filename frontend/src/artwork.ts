@@ -1,10 +1,11 @@
 import { taskUrl } from './api.ts';
+import { linkedArtworkId } from './features/film/linked.ts';
 import type { Task } from './types.ts';
 
-export const artworkId = (task: Pick<Task, 'id' | 'task_type' | 'linked_film_id'>) =>
-  // Plot-only copy tasks have no artwork of their own; the stable association ID
-  // serves the film record's existing poster/stills instead.
-  task.task_type === 'copy' && task.linked_film_id ? task.linked_film_id : task.id;
+export const artworkId = (task: Pick<Task, 'id' | 'task_type' | 'linked_film_id' | 'linked_film_status' | 'status'>) =>
+  // Backfill tasks carry no artwork of their own; the associated film record's
+  // stable id serves its existing poster/stills/preview instead.
+  linkedArtworkId(task) ?? task.id;
 
 export const artwork = (task: Task, kind: 'cover' | 'fanart', index = 0, thumbnail = false, width?: number, scope?: 'task') => {
   const params = new URLSearchParams({ v: task.updated_at || task.finished_at || '' });
