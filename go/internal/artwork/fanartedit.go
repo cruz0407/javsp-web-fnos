@@ -1126,6 +1126,16 @@ func (s *Service) fanartSave(ctx context.Context, context *editContext, rotation
 	if err != nil {
 		return nil, err
 	}
+	// Failure cleanup: if a later write/marker/record step fails after the
+	// backup image was written, release the small backup/output image pages
+	// (success path releases below).
+	editTaskID := trimmedOr(stringOf(context.Task["id"]), context.FilmID)
+	editApplied := false
+	defer func() {
+		if !editApplied && backup != "" {
+			s.ReleaseTaskFiles(editTaskID, "fanart_edit_failed", []string{backup, output}, []string{folder})
+		}
+	}()
 	if err := atomicWriteBytes(output, outputBytes, ".javsp-cover-", filepath.Ext(output)); err != nil {
 		return nil, fail(400, "封面写入失败："+err.Error()+"。请检查媒体目录挂载读写权限。")
 	}
@@ -1149,6 +1159,7 @@ func (s *Service) fanartSave(ctx context.Context, context *editContext, rotation
 	taskID := trimmedOr(stringOf(context.Task["id"]), context.FilmID)
 	s.LogOperation("image_processing", map[string]any{"task_id": taskID, "kind": "fanart_edit", "status": "completed"})
 	s.ReleaseTaskFiles(taskID, "fanart_edit", []string{output, fanart, backup}, []string{folder})
+	editApplied = true
 	info := s.fanartEditInfo(ctx, context, nil, "")
 	info.Set("ok", true)
 	return info, nil

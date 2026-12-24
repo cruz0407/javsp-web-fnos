@@ -711,16 +711,30 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 		logf = func(string) {}
 	}
 	opStarted := time.Now()
-	s.LogOperation("preview_start", map[string]any{"task_id": taskID, "status": "running", "columns": columns})
+	// Correlate the preview window with the cgroup readings: this task's
+	// window_start snapshot feeds preview_end's file/anon/current/peak delta so
+	// a log review can tell whether pages actually dropped (not just how large
+	// the inputs were). Read-only; a missing cgroup simply omits the keys.
+	windowStart := cgroupSnapshot()
+	startFields := map[string]any{"task_id": taskID, "status": "running", "columns": columns}
+	for key, value := range cgroupWindowFields(&windowStart, nil) {
+		startFields[key] = value
+	}
+	s.LogOperation("preview_start", startFields)
 	defer func() {
 		status := result.Status
 		if retErr != nil || status == "" {
 			status = "failed"
 		}
-		s.LogOperation("preview_end", map[string]any{
+		endFields := map[string]any{
 			"task_id": taskID, "status": status, "frames": result.FramesDone,
 			"duration_ms": operationDurationMS(opStarted),
-		})
+		}
+		windowEnd := cgroupSnapshot()
+		for key, value := range cgroupWindowFields(&windowStart, &windowEnd) {
+			endFields[key] = value
+		}
+		s.LogOperation("preview_end", endFields)
 	}()
 	if item == nil {
 		return PreviewResult{}, &PreviewError{Message: "任务不存在或已失效"}
@@ -757,6 +771,24 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 		}, nil
 	}
 	target := s.previewTargetPath(taskID, item, video, source)
+	// Unified targeted release for exactly this task's files: video, final
+	// target, accepted temp frames and the task-owned temp directory. The
+	// deferred cleanup covers every non-success exit (metadata/ffmpeg errors,
+	// zero accepted frames, compose failure, timeout); repeating a path that
+	// was already released is idempotent and roots/in-use checks still apply.
+	release := newTaskRelease(s, taskID, s.previewCacheRoot(), filepath.Dir(target), filepath.Dir(video))
+	release.add(video, target)
+	var tempDir string
+	finished := false
+	defer func() {
+		if !finished {
+			release.add(dirFiles(tempDir)...)
+			release.release("preview_failed_release")
+		}
+		if tempDir != "" {
+			_ = os.RemoveAll(tempDir)
+		}
+	}()
 	startedAt := trimmedOr(state["started_at"], nowISOAt(s.now))
 	s.writePreviewState(taskID, map[string]any{
 		"status": "running", "stage": "probe", "error": "",
@@ -804,7 +836,7 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 		s.previewRecordFailure(taskID, message, source, fingerprint, target)
 		return PreviewResult{}, &PreviewError{Message: message}
 	}
-	defer os.RemoveAll(temp)
+	tempDir = temp
 	deadline := time.Now().Add(time.Duration(math.Max(10.0, budget) * float64(time.Second)))
 	seen := newStillDuplicates()
 	var accepted []FrameSpec
@@ -885,6 +917,13 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 				logf(fmt.Sprintf("正在生成影片预览图：%d/%d 帧", len(accepted), total))
 			}
 		}
+		// Targeted page release of only this task's video after every 8-frame
+		// FFmpeg batch, including the last one: pages faulted in by this run
+		// are dropped before the next batch or before compose, so the input's
+		// page cache never accumulates over all 40 frames. Idempotent; the
+		// existing root/in-use checks still apply and other tasks are never
+		// touched.
+		s.ReleaseTaskFiles(taskID, "preview_batch_release", []string{video}, []string{filepath.Dir(video)})
 		if expired {
 			break
 		}
@@ -930,14 +969,14 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 	}
 	logf(message)
 	// Targeted page release for exactly this task's video, extracted temp
-	// frames and produced collage (never the whole folder/cache).
-	releasePaths := make([]string, 0, len(accepted)+2)
-	releasePaths = append(releasePaths, video, target)
+	// frames, produced collage and any remaining temp files (never the whole
+	// folder/cache).
 	for _, frame := range accepted {
-		releasePaths = append(releasePaths, frame.Target)
+		release.add(frame.Target)
 	}
-	releaseRoots := []string{s.previewCacheRoot(), filepath.Dir(target), filepath.Dir(video)}
-	s.ReleaseTaskFiles(taskID, "preview_extraction", releasePaths, releaseRoots)
+	release.add(dirFiles(tempDir)...)
+	release.release("preview_extraction")
+	finished = true
 	return PreviewResult{Status: "done", FramesDone: len(accepted), FramesTotal: total, Path: target, Columns: columns}, nil
 }
 

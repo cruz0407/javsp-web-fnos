@@ -35,12 +35,14 @@ type Config struct {
 	Now       func() time.Time
 	Logf      func(format string, args ...any)
 
-	DisableBurst        bool
-	BurstThresholdBytes uint64
-	BurstInterval       time.Duration
-	BurstMaxDuration    time.Duration
-	BurstStableSamples  int
-	BurstScanInterval   time.Duration
+	DisableBurst            bool
+	BurstThresholdBytes     uint64
+	BurstInterval           time.Duration
+	BurstMaxDuration        time.Duration
+	BurstStableSamples      int
+	BurstScanInterval       time.Duration
+	BurstPeakThresholdBytes uint64
+	BurstCooldown           time.Duration
 }
 
 // ParseEnabled interprets JAVSP_MEMORY_MONITOR: blank or anything not
@@ -113,17 +115,21 @@ func parseDurationClamped(raw string, def, min, max time.Duration) time.Duration
 // parseThresholdMiB interprets JAVSP_MEMORY_MONITOR_BURST_THRESHOLD_MB
 // (default 50 MiB). Zero/negative/invalid values keep the default.
 func parseThresholdMiB(raw string) uint64 {
+	return parseThresholdMiBDefault(raw, DefaultBurstThresholdBytes)
+}
+
+func parseThresholdMiBDefault(raw string, def uint64) uint64 {
 	value := strings.TrimSpace(raw)
 	if value == "" {
-		return DefaultBurstThresholdBytes
+		return def
 	}
 	parsed, err := strconv.ParseFloat(value, 64)
 	if err != nil || parsed <= 0 || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
-		return DefaultBurstThresholdBytes
+		return def
 	}
 	bytes := parsed * 1024 * 1024
 	if bytes >= float64(math.MaxUint64) {
-		return DefaultBurstThresholdBytes
+		return def
 	}
 	return uint64(bytes)
 }
@@ -157,9 +163,14 @@ func LoadConfig(dataDir string) Config {
 		BurstMaxDuration:    parseDurationClamped(os.Getenv(EnvBurstMaxDuration), DefaultBurstMaxDuration, MinBurstMaxDuration, MaxBurstMaxDuration),
 		BurstStableSamples:  parsePositiveInt(os.Getenv(EnvBurstStable), DefaultBurstStableSamples, MaxBurstStableSamples),
 		BurstScanInterval:   parseDurationClamped(os.Getenv(EnvBurstScan), DefaultBurstScanInterval, MinBurstScanInterval, MaxBurstScanInterval),
+		BurstPeakThresholdBytes: parseThresholdMiBDefault(os.Getenv(EnvBurstPeakThresholdMB), DefaultBurstPeakThresholdBytes),
+		BurstCooldown:           parseDurationClamped(os.Getenv(EnvBurstCooldown), DefaultBurstCooldown, MinBurstCooldown, MaxBurstCooldown),
 	}
 	if cfg.BurstThresholdBytes == 0 {
 		cfg.BurstThresholdBytes = DefaultBurstThresholdBytes
+	}
+	if cfg.BurstPeakThresholdBytes == 0 {
+		cfg.BurstPeakThresholdBytes = DefaultBurstPeakThresholdBytes
 	}
 	return cfg
 }
@@ -197,6 +208,9 @@ type Monitor struct {
 
 	lastFileBytes uint64
 	haveLastFile  bool
+	lastPeakBytes uint64
+	haveLastPeak  bool
+	burstEndedAt  time.Time
 	burst         *burstState
 }
 
@@ -219,6 +233,12 @@ func New(cfg Config) *Monitor {
 	}
 	if cfg.BurstScanInterval <= 0 {
 		cfg.BurstScanInterval = DefaultBurstScanInterval
+	}
+	if cfg.BurstPeakThresholdBytes == 0 {
+		cfg.BurstPeakThresholdBytes = DefaultBurstPeakThresholdBytes
+	}
+	if cfg.BurstCooldown <= 0 {
+		cfg.BurstCooldown = DefaultBurstCooldown
 	}
 	collector := cfg.Collector
 	if collector == nil {
@@ -294,19 +314,44 @@ type shortProcState struct {
 }
 
 type burstState struct {
-	started      time.Time
-	startedMS    int64
-	triggerFile  uint64
-	threshold    uint64
-	interval     time.Duration
-	maxDuration  time.Duration
-	stableNeeded int
-	stable       int
-	samples      int
-	lastFile     uint64
-	procs        map[int]*shortProcState
-	scanSeq      int
-	scanInterval time.Duration
+	started          time.Time
+	startedMS        int64
+	trigger          string
+	triggerFile      uint64
+	peakBaseline     uint64
+	havePeakBaseline bool
+	lastPeak         uint64
+	threshold        uint64
+	interval         time.Duration
+	maxDuration      time.Duration
+	stableNeeded     int
+	stable           int
+	samples          int
+	merges           int
+	lastFile         uint64
+	procs            map[int]*shortProcState
+	scanSeq          int
+	scanInterval     time.Duration
+}
+
+// opEvent is one bounded operation-log event produced by updateBurst.
+type opEvent struct {
+	kind   string
+	fields map[string]any
+}
+
+func samplePeak(sample *Sample) *uint64 {
+	if sample != nil && sample.Cgroup.Available && sample.Cgroup.Peak != nil {
+		return sample.Cgroup.Peak
+	}
+	return nil
+}
+
+func uintOrZero(value *uint64) uint64 {
+	if value == nil {
+		return 0
+	}
+	return *value
 }
 
 func (m *Monitor) loop(ctx context.Context) {
@@ -460,71 +505,170 @@ func (m *Monitor) shortProcSnapshotLocked(state *burstState) []ShortProcSample {
 // updateBurst decides whether this sample starts, continues or ends a burst.
 // It mutates sample.Burst/ShortLived and returns operation events to record
 // after the sample is written.
-func (m *Monitor) updateBurst(sample *Sample) ([]struct {
-	kind   string
-	fields map[string]any
-}, []ShortProcSample) {
-	var events []struct {
-		kind   string
-		fields map[string]any
-	}
+//
+// Two triggers start a burst:
+//   - file_growth: adjacent samples show page-cache (file) growth of at least
+//     BurstThresholdBytes (the original behaviour);
+//   - peak_growth: the cgroup high-water mark (memory.peak / v1
+//     max_usage_in_bytes) rises by at least BurstPeakThresholdBytes between
+//     samples, even when the 60s file sample did not grow enough. This catches
+//     a spike that happens and partially reverts between two 60s samples.
+//
+// memory.peak is monotonic, so a plateau (same peak) never re-triggers: the
+// observed peak is advanced on every sample and a new rise is measured from
+// it. A burst that is already active merges a further peak rise (reset the
+// stable counter, count the merge) instead of opening a second burst, and a
+// short cooldown after a burst ends records but suppresses the next trigger.
+func (m *Monitor) updateBurst(sample *Sample) ([]opEvent, []ShortProcSample) {
+	var events []opEvent
 	var current *uint64
 	if sample.Cgroup.Available && sample.Cgroup.Stat.File != nil {
 		current = sample.Cgroup.Stat.File
 	}
+	peak := samplePeak(sample)
 	now := m.now().UTC()
 	nowMS := now.UnixNano() / int64(time.Millisecond)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	if m.burst == nil {
-		if current != nil && m.haveLastFile && *current > m.lastFileBytes &&
-			!m.cfg.DisableBurst && *current-m.lastFileBytes >= m.cfg.BurstThresholdBytes {
-			delta := int64(*current - m.lastFileBytes)
-			m.burst = &burstState{
-				started: now, startedMS: nowMS, triggerFile: *current,
-				threshold: m.cfg.BurstThresholdBytes, interval: m.cfg.BurstInterval,
-				maxDuration: m.cfg.BurstMaxDuration, stableNeeded: m.cfg.BurstStableSamples,
-				samples: 1, lastFile: *current, procs: map[int]*shortProcState{},
-				scanInterval: m.cfg.BurstScanInterval,
-			}
-			m.lastFileBytes = *current
-			m.haveLastFile = true
-			sample.Burst = &BurstInfo{
-				Phase: "trigger", TriggerFileBytes: *current, DeltaBytes: delta,
-				ThresholdBytes: m.cfg.BurstThresholdBytes, Samples: 1,
-				MaxDurationS:   m.cfg.BurstMaxDuration.Seconds(),
-				ScanIntervalMS: m.cfg.BurstScanInterval.Milliseconds(),
-			}
-			events = append(events, struct {
-				kind   string
-				fields map[string]any
-			}{kind: "mem_burst_start", fields: map[string]any{
-				"mode": "burst", "trigger": "file_growth", "delta_bytes": delta,
-				"threshold_bytes": m.cfg.BurstThresholdBytes, "file_bytes": *current,
-				"samples": 1, "burst_ms": m.cfg.BurstInterval.Milliseconds(),
-			}})
-			return events, nil
+		prevFile, havePrevFile := m.lastFileBytes, m.haveLastFile
+		peakBefore, havePrevPeak := m.lastPeakBytes, m.haveLastPeak
+		peakDelta := int64(0)
+		if peak != nil && havePrevPeak && *peak > peakBefore {
+			peakDelta = int64(*peak - peakBefore)
 		}
+		fileTrigger := current != nil && havePrevFile && *current > prevFile &&
+			*current-prevFile >= m.cfg.BurstThresholdBytes
+		peakTrigger := peak != nil && havePrevPeak && peakDelta >= int64(m.cfg.BurstPeakThresholdBytes)
+		// Always advance both baselines: the same plateau must not trigger
+		// twice, and the next rise is measured from this value.
 		if current != nil {
 			m.lastFileBytes = *current
 			m.haveLastFile = true
 		}
+		if peak != nil {
+			if !havePrevPeak || *peak > peakBefore {
+				m.lastPeakBytes = *peak
+			}
+			m.haveLastPeak = true
+		}
+		if m.cfg.DisableBurst || (!fileTrigger && !peakTrigger) {
+			return events, nil
+		}
+		trigger := "file_growth"
+		if !fileTrigger {
+			trigger = "peak_growth"
+		}
+		fileDelta := int64(0)
+		if current != nil && havePrevFile {
+			fileDelta = int64(*current) - int64(prevFile)
+		}
+		cooldown := m.cfg.BurstCooldown
+		if cooldown > 0 && !m.burstEndedAt.IsZero() && now.Sub(m.burstEndedAt) < cooldown {
+			info := &BurstInfo{
+				Phase: "suppressed", Trigger: trigger, EndReason: "cooldown",
+				TriggerFileBytes: uintOrZero(current), DeltaBytes: fileDelta,
+				ThresholdBytes: m.cfg.BurstThresholdBytes,
+				PeakThreshold:  m.cfg.BurstPeakThresholdBytes,
+				DurationMS:     now.Sub(m.burstEndedAt).Milliseconds(),
+			}
+			fields := map[string]any{
+				"mode": "burst", "trigger": trigger, "reason": "cooldown",
+				"threshold_bytes": m.cfg.BurstThresholdBytes,
+				"cooldown_ms":     cooldown.Milliseconds(),
+			}
+			if peak != nil {
+				info.PeakBeforeBytes = peakBefore
+				info.PeakAfterBytes = *peak
+				info.PeakDeltaBytes = peakDelta
+				fields["peak_before_bytes"] = peakBefore
+				fields["peak_after_bytes"] = *peak
+				fields["peak_delta_bytes"] = peakDelta
+			}
+			sample.Burst = info
+			events = append(events, opEvent{kind: "mem_burst_suppressed", fields: fields})
+			return events, nil
+		}
+		state := &burstState{
+			started: now, startedMS: nowMS, trigger: trigger,
+			triggerFile: uintOrZero(current), lastFile: uintOrZero(current),
+			peakBaseline: peakBefore, havePeakBaseline: havePrevPeak,
+			lastPeak:     uintOrZero(peak),
+			threshold:    m.cfg.BurstThresholdBytes, interval: m.cfg.BurstInterval,
+			maxDuration: m.cfg.BurstMaxDuration, stableNeeded: m.cfg.BurstStableSamples,
+			samples: 1, procs: map[int]*shortProcState{},
+			scanInterval: m.cfg.BurstScanInterval,
+		}
+		m.burst = state
+		info := &BurstInfo{
+			Phase: "trigger", Trigger: trigger, TriggerFileBytes: state.triggerFile,
+			DeltaBytes: fileDelta, ThresholdBytes: m.cfg.BurstThresholdBytes, Samples: 1,
+			PeakThreshold:  m.cfg.BurstPeakThresholdBytes,
+			MaxDurationS:   m.cfg.BurstMaxDuration.Seconds(),
+			ScanIntervalMS: m.cfg.BurstScanInterval.Milliseconds(),
+		}
+		fields := map[string]any{
+			"mode": "burst", "trigger": trigger, "delta_bytes": fileDelta,
+			"threshold_bytes": m.cfg.BurstThresholdBytes, "file_bytes": state.triggerFile,
+			"peak_threshold_bytes": m.cfg.BurstPeakThresholdBytes,
+			"samples":              1, "burst_ms": m.cfg.BurstInterval.Milliseconds(),
+		}
+		if peak != nil {
+			info.PeakBeforeBytes = peakBefore
+			info.PeakAfterBytes = *peak
+			info.PeakDeltaBytes = peakDelta
+			fields["peak_before_bytes"] = peakBefore
+			fields["peak_after_bytes"] = *peak
+			fields["peak_delta_bytes"] = peakDelta
+		}
+		sample.Burst = info
+		events = append(events, opEvent{kind: "mem_burst_start", fields: fields})
 		return events, nil
 	}
+
 	state := m.burst
 	state.samples++
 	delta := int64(0)
 	if current != nil {
 		delta = int64(*current) - int64(state.lastFile)
 		state.lastFile = *current
-		m.lastFileBytes = *current
-		m.haveLastFile = true
+	}
+	peakRose := false
+	if peak != nil {
+		if *peak > state.lastPeak {
+			prev := state.lastPeak
+			if prev == 0 && state.havePeakBaseline {
+				prev = state.peakBaseline
+			}
+			state.lastPeak = *peak
+			state.merges++
+			peakRose = true
+			elapsed := now.Sub(state.started)
+			if elapsed < 0 {
+				elapsed = 0
+			}
+			events = append(events, opEvent{kind: "mem_burst_merge", fields: map[string]any{
+				"mode": "burst", "trigger": "peak_growth", "reason": "peak_rise",
+				"peak_before_bytes": prev, "peak_after_bytes": *peak,
+				"peak_delta_bytes": int64(*peak) - int64(prev),
+				"samples":          state.samples, "duration_ms": elapsed.Milliseconds(),
+				"merges":           state.merges,
+			}})
+		}
+		if *peak > m.lastPeakBytes {
+			m.lastPeakBytes = *peak
+		}
+		m.haveLastPeak = true
 	}
 	stableWindow := int64(state.threshold / 5)
 	if stableWindow < 1 {
 		stableWindow = 1
 	}
-	if delta <= stableWindow {
+	if peakRose {
+		// A peak rise is not stability: keep the burst open.
+		state.stable = 0
+	} else if delta <= stableWindow {
 		state.stable++
 	} else {
 		state.stable = 0
@@ -544,26 +688,44 @@ func (m *Monitor) updateBurst(sample *Sample) ([]struct {
 	}
 	shortList := m.shortProcSnapshotLocked(state)
 	info := &BurstInfo{
-		Phase: "active", TriggerFileBytes: state.triggerFile,
+		Phase: "active", Trigger: state.trigger, TriggerFileBytes: state.triggerFile,
 		ThresholdBytes: state.threshold, LastDeltaBytes: delta,
 		DurationMS: elapsed.Milliseconds(), Samples: state.samples,
-		StableSamples: state.stable, ShortLivedCount: len(shortList),
+		StableSamples: state.stable, Merges: state.merges,
+		ShortLivedCount: len(shortList),
 		ScanIntervalMS:  m.cfg.BurstScanInterval.Milliseconds(),
 		StableThreshold: stableWindow, MaxDurationS: m.cfg.BurstMaxDuration.Seconds(),
+		PeakThreshold: m.cfg.BurstPeakThresholdBytes,
+	}
+	hasPeak := state.lastPeak > 0
+	peakDeltaEnd := int64(0)
+	if hasPeak && state.havePeakBaseline && state.lastPeak >= state.peakBaseline {
+		peakDeltaEnd = int64(state.lastPeak) - int64(state.peakBaseline)
+		info.PeakBeforeBytes = state.peakBaseline
+		info.PeakAfterBytes = state.lastPeak
+		info.PeakDeltaBytes = peakDeltaEnd
+	} else if hasPeak {
+		info.PeakAfterBytes = state.lastPeak
 	}
 	if endReason != "" {
 		info.Phase = "ended"
 		info.EndReason = endReason
-		events = append(events, struct {
-			kind   string
-			fields map[string]any
-		}{kind: "mem_burst_end", fields: map[string]any{
-			"mode": "burst", "reason": endReason, "duration_ms": elapsed.Milliseconds(),
-			"samples": state.samples, "last_delta_bytes": delta,
-			"file_bytes": state.lastFile, "short_lived_count": len(shortList),
-			"short_lived": shortProcFields(shortList),
-		}})
+		fields := map[string]any{
+			"mode": "burst", "reason": endReason, "trigger": state.trigger,
+			"duration_ms": elapsed.Milliseconds(), "samples": state.samples,
+			"last_delta_bytes": delta, "file_bytes": state.lastFile,
+			"short_lived_count": len(shortList),
+			"short_lived":       shortProcFields(shortList),
+			"merges":            state.merges,
+		}
+		if hasPeak {
+			fields["peak_after_bytes"] = state.lastPeak
+			fields["peak_before_bytes"] = info.PeakBeforeBytes
+			fields["peak_delta_bytes"] = peakDeltaEnd
+		}
+		events = append(events, opEvent{kind: "mem_burst_end", fields: fields})
 		m.burst = nil
+		m.burstEndedAt = now
 	}
 	sample.Burst = info
 	sample.ShortLived = shortList
@@ -828,6 +990,8 @@ func (m *Monitor) Status() Status {
 		BurstConfig: BurstConfigStatus{
 			Enabled:             !m.cfg.DisableBurst,
 			ThresholdBytes:      m.cfg.BurstThresholdBytes,
+			PeakThresholdBytes:  m.cfg.BurstPeakThresholdBytes,
+			CooldownSeconds:     m.cfg.BurstCooldown.Seconds(),
 			IntervalSeconds:     m.cfg.BurstInterval.Seconds(),
 			MaxDurationSeconds:  m.cfg.BurstMaxDuration.Seconds(),
 			StableSamples:       m.cfg.BurstStableSamples,

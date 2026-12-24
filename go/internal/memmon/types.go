@@ -56,13 +56,22 @@ const (
 	MaxBurstMaxDuration        = 10 * time.Minute
 	DefaultBurstStableSamples  = 3
 	MaxBurstStableSamples      = 20
-	DefaultBurstScanInterval   = time.Second
+	DefaultBurstScanInterval    = time.Second
 	MinBurstScanInterval       = time.Second
 	MaxBurstScanInterval       = 5 * time.Second
 	DefaultShortProcs          = 12
 	maxShortProcs              = 24
 	maxTrackedProcs            = 128
 	maxBurstSamples            = 64
+
+	// Peak-driven burst: memory.peak is monotonic, so any threshold-sized
+	// rise is a new high-water event even when the 60s file sample did not
+	// grow by the file threshold. The cooldown keeps a fast sequence of new
+	// highs from chaining bursts back to back.
+	DefaultBurstPeakThresholdBytes = 16 << 20
+	DefaultBurstCooldown           = 30 * time.Second
+	MinBurstCooldown               = 5 * time.Second
+	MaxBurstCooldown               = 10 * time.Minute
 )
 
 // Environment variables controlling the sampler and automatic burst mode.
@@ -73,8 +82,10 @@ const (
 	EnvBurstThresholdMB = "JAVSP_MEMORY_MONITOR_BURST_THRESHOLD_MB"
 	EnvBurstInterval    = "JAVSP_MEMORY_MONITOR_BURST_INTERVAL"
 	EnvBurstMaxDuration = "JAVSP_MEMORY_MONITOR_BURST_MAX_DURATION"
-	EnvBurstStable      = "JAVSP_MEMORY_MONITOR_BURST_STABLE_SAMPLES"
-	EnvBurstScan        = "JAVSP_MEMORY_MONITOR_BURST_SCAN_INTERVAL"
+	EnvBurstStable              = "JAVSP_MEMORY_MONITOR_BURST_STABLE_SAMPLES"
+	EnvBurstScan                = "JAVSP_MEMORY_MONITOR_BURST_SCAN_INTERVAL"
+	EnvBurstPeakThresholdMB     = "JAVSP_MEMORY_MONITOR_BURST_PEAK_THRESHOLD_MB"
+	EnvBurstCooldown            = "JAVSP_MEMORY_MONITOR_BURST_COOLDOWN"
 )
 
 // Sample is one JSONL line: a self-contained snapshot at a single instant.
@@ -101,14 +112,20 @@ type Sample struct {
 // BurstInfo marks one sample taken inside an automatic burst window.
 type BurstInfo struct {
 	Phase            string  `json:"phase"` // trigger | active | ended
+	Trigger          string  `json:"trigger,omitempty"` // file_growth | peak_growth
 	TriggerFileBytes uint64  `json:"trigger_file_bytes,omitempty"`
 	DeltaBytes       int64   `json:"delta_bytes,omitempty"`
 	ThresholdBytes   uint64  `json:"threshold_bytes,omitempty"`
+	PeakBeforeBytes  uint64  `json:"peak_before_bytes,omitempty"`
+	PeakAfterBytes   uint64  `json:"peak_after_bytes,omitempty"`
+	PeakDeltaBytes   int64   `json:"peak_delta_bytes,omitempty"`
+	PeakThreshold    uint64  `json:"peak_threshold_bytes,omitempty"`
 	LastDeltaBytes   int64   `json:"last_delta_bytes,omitempty"`
 	DurationMS       int64   `json:"duration_ms,omitempty"`
 	Samples          int     `json:"samples,omitempty"`
 	StableSamples    int     `json:"stable_samples,omitempty"`
 	EndReason        string  `json:"end_reason,omitempty"`
+	Merges           int     `json:"merges,omitempty"`
 	ShortLivedCount  int     `json:"short_lived_count,omitempty"`
 	ScanIntervalMS   int64   `json:"scan_interval_ms,omitempty"`
 	StableThreshold  int64   `json:"stable_threshold_bytes,omitempty"`
@@ -254,13 +271,15 @@ type HistoryStats struct {
 
 // BurstConfigStatus exposes the effective automatic burst configuration.
 type BurstConfigStatus struct {
-	Enabled             bool    `json:"enabled"`
-	ThresholdBytes      uint64  `json:"threshold_bytes"`
-	IntervalSeconds     float64 `json:"interval_seconds"`
-	MaxDurationSeconds  float64 `json:"max_duration_seconds"`
-	StableSamples       int     `json:"stable_samples"`
-	ScanIntervalSeconds float64 `json:"scan_interval_seconds"`
-	ShortLivedLimit     int     `json:"short_lived_limit"`
+	Enabled              bool    `json:"enabled"`
+	ThresholdBytes       uint64  `json:"threshold_bytes"`
+	PeakThresholdBytes   uint64  `json:"peak_threshold_bytes"`
+	CooldownSeconds      float64 `json:"cooldown_seconds"`
+	IntervalSeconds      float64 `json:"interval_seconds"`
+	MaxDurationSeconds   float64 `json:"max_duration_seconds"`
+	StableSamples        int     `json:"stable_samples"`
+	ScanIntervalSeconds  float64 `json:"scan_interval_seconds"`
+	ShortLivedLimit      int     `json:"short_lived_limit"`
 }
 
 // Status is the admin API body for GET /api/memory-monitor and the response of

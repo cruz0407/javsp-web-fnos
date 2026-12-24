@@ -20,6 +20,14 @@ var opTopLevelKeys = map[string]bool{
 	"error": true, "reason": true, "duration_ms": true, "mode": true,
 	"trigger": true, "delta_bytes": true, "threshold_bytes": true,
 	"file_bytes": true, "before_file_bytes": true, "after_file_bytes": true,
+	"peak_before_bytes": true, "peak_after_bytes": true, "peak_delta_bytes": true,
+	"peak_threshold_bytes": true, "cooldown_ms": true, "merges": true,
+	"file_before_bytes": true, "file_after_bytes": true, "file_delta_bytes": true,
+	"active_file_before_bytes": true, "active_file_after_bytes": true, "active_file_delta_bytes": true,
+	"inactive_file_before_bytes": true, "inactive_file_after_bytes": true, "inactive_file_delta_bytes": true,
+	"anon_before_bytes": true, "anon_after_bytes": true, "anon_delta_bytes": true,
+	"current_before_bytes": true, "current_after_bytes": true, "current_delta_bytes": true,
+	"pages_reduced": true,
 	"samples": true, "burst_ms": true, "end_reason": true,
 	"short_lived_count": true, "short_lived": true, "kinds": true,
 	"cgroup_before": true, "cgroup_after": true, "cgroup_delta": true,
@@ -37,6 +45,49 @@ var opDeniedKeys = map[string]bool{
 
 var safeKeyRE = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 var urlTokenRE = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://\S+`)
+
+// cgroupDigestKeys are the only keys accepted inside a cgroup_before/after/
+// delta map. "file" is allowed here even though a top-level "file" field is
+// denied as path-like: inside the cgroup digest it is the kernel page-cache
+// counter, never a filename.
+var cgroupDigestKeys = map[string]bool{
+	"available": true, "version": true, "file": true, "active_file": true,
+	"inactive_file": true, "anon": true, "current": true, "peak": true,
+	"error": true,
+}
+
+func sanitizeCgroupDigestMap(value any) any {
+	raw, ok := value.(map[string]any)
+	if !ok {
+		return sanitizeOpValue(value, 0)
+	}
+	out := map[string]any{}
+	for key, item := range raw {
+		lower := strings.ToLower(key)
+		if !cgroupDigestKeys[lower] {
+			continue
+		}
+		switch lower {
+		case "available":
+			if typed, ok := item.(bool); ok {
+				out[lower] = typed
+			}
+		case "error":
+			if typed, ok := item.(string); ok {
+				out[lower] = sanitizeOpString(typed, 160)
+			}
+		default:
+			switch item.(type) {
+			case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64, json.Number:
+				out[lower] = item
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
 
 // sanitizeOpString bounds and scrubs free text: URLs, path-like tokens and
 // control characters are removed before it reaches the operation log.
@@ -226,6 +277,8 @@ func buildOpRecord(kind string, fields map[string]any, now time.Time) []byte {
 				continue
 			}
 			clean = sanitizeOpString(text, 200)
+		case "cgroup_before", "cgroup_after", "cgroup_delta":
+			clean = sanitizeCgroupDigestMap(value)
 		default:
 			clean = sanitizeOpValue(value, 0)
 		}

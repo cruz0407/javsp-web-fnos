@@ -1168,6 +1168,16 @@ func (s *Service) coverEditSave(ctx context.Context, context *editContext, rotat
 		}
 	}
 	createdBackup := backup != "" && (!hadMarker || pythonTruthy(marker["backup_rebuilt"]))
+	// Failure cleanup: if a later write/marker/record step fails after the
+	// backup image was written, release the small backup/output image pages
+	// instead of leaving them cached (success path releases below).
+	editTaskID := trimmedOr(stringOf(context.Task["id"]), context.FilmID)
+	editApplied := false
+	defer func() {
+		if !editApplied && backup != "" {
+			s.ReleaseTaskFiles(editTaskID, "cover_edit_failed", []string{backup, output}, []string{folder})
+		}
+	}()
 	if err := atomicWriteBytes(output, outputBytes, ".javsp-cover-", filepath.Ext(output)); err != nil {
 		return nil, fail(400, "封面写入失败："+err.Error()+"。请检查媒体目录挂载读写权限。")
 	}
@@ -1200,6 +1210,7 @@ func (s *Service) coverEditSave(ctx context.Context, context *editContext, rotat
 	taskID := trimmedOr(stringOf(context.Task["id"]), context.FilmID)
 	s.LogOperation("image_processing", map[string]any{"task_id": taskID, "kind": "cover_edit", "status": "completed"})
 	s.ReleaseTaskFiles(taskID, "cover_edit", []string{output, poster, backup}, []string{folder})
+	editApplied = true
 	info := s.coverEditInfo(ctx, context, nil, "")
 	info.Set("ok", true).Set("source", source)
 	return info, nil

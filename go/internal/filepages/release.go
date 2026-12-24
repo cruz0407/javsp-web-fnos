@@ -55,6 +55,7 @@ type CgroupDigest struct {
 	Available    bool    `json:"available"`
 	Version      int     `json:"version,omitempty"`
 	File         *uint64 `json:"file,omitempty"`
+	Peak         *uint64 `json:"peak,omitempty"`
 	ActiveFile   *uint64 `json:"active_file,omitempty"`
 	InactiveFile *uint64 `json:"inactive_file,omitempty"`
 	Anon         *uint64 `json:"anon,omitempty"`
@@ -125,8 +126,58 @@ func (r Report) Fields() map[string]any {
 			out["cgroup_delta"] = digestDelta(r.CgroupBefore, r.CgroupAfter)
 		}
 	}
+	if r.CgroupBefore != nil || r.CgroupAfter != nil {
+		for key, value := range WindowFields(r.CgroupBefore, r.CgroupAfter) {
+			out[key] = value
+		}
+	}
 	return out
 }
+
+// WindowFields flattens a before/after cgroup digest pair into log-safe
+// before/after/delta keys so a reader can tell whether the requested release
+// actually shrank page cache (file/active_file/inactive_file), anon or
+// current, and how the peak moved. Missing values simply omit their keys.
+func WindowFields(before, after *CgroupDigest) map[string]any {
+	out := map[string]any{}
+	metrics := []struct {
+		name string
+		get  func(*CgroupDigest) *uint64
+	}{
+		{"file", func(d *CgroupDigest) *uint64 { return d.File }},
+		{"active_file", func(d *CgroupDigest) *uint64 { return d.ActiveFile }},
+		{"inactive_file", func(d *CgroupDigest) *uint64 { return d.InactiveFile }},
+		{"anon", func(d *CgroupDigest) *uint64 { return d.Anon }},
+		{"current", func(d *CgroupDigest) *uint64 { return d.Current }},
+		{"peak", func(d *CgroupDigest) *uint64 { return d.Peak }},
+	}
+	for _, metric := range metrics {
+		var left, right *uint64
+		if before != nil {
+			left = metric.get(before)
+		}
+		if after != nil {
+			right = metric.get(after)
+		}
+		if left != nil {
+			out[metric.name+"_before_bytes"] = *left
+		}
+		if right != nil {
+			out[metric.name+"_after_bytes"] = *right
+		}
+		if left != nil && right != nil {
+			out[metric.name+"_delta_bytes"] = int64(*right) - int64(*left)
+		}
+	}
+	if before != nil && after != nil && before.File != nil && after.File != nil {
+		out["pages_reduced"] = *after.File < *before.File
+	}
+	return out
+}
+
+// Snapshot returns the current read-only cgroup digest (file/active_file/
+// inactive_file/anon/current/peak). It never drops caches or changes state.
+func Snapshot() CgroupDigest { return readCgroupDigest("", "") }
 
 func digestMap(d *CgroupDigest) map[string]any {
 	out := map[string]any{"available": d.Available}
@@ -139,6 +190,7 @@ func digestMap(d *CgroupDigest) map[string]any {
 		}
 	}
 	add("file", d.File)
+	add("peak", d.Peak)
 	add("active_file", d.ActiveFile)
 	add("inactive_file", d.InactiveFile)
 	add("anon", d.Anon)
@@ -157,6 +209,7 @@ func digestDelta(before, after *CgroupDigest) map[string]any {
 		}
 	}
 	diff("file", before.File, after.File)
+	diff("peak", before.Peak, after.Peak)
 	diff("active_file", before.ActiveFile, after.ActiveFile)
 	diff("inactive_file", before.InactiveFile, after.InactiveFile)
 	diff("anon", before.Anon, after.Anon)
@@ -346,6 +399,20 @@ func Release(opts Options) Report {
 	report.DurationMS = float64(finished.Sub(started).Microseconds()) / 1000.0
 	return report
 }
+
+// PeakBytes returns the cgroup memory high-water mark (cgroup v2 memory.peak
+// or v1 memory.max_usage_in_bytes). It is read-only and never touches files,
+// caches or processes. ok=false when no readable cgroup exists on this host.
+func PeakBytes() (uint64, bool) {
+	digest := readCgroupDigest("", "")
+	if !digest.Available || digest.Peak == nil {
+		return 0, false
+	}
+	return *digest.Peak, true
+}
+
+// bytesSentinel reports the cgroup v1 "unlimited" sentinel value.
+func bytesSentinel(value uint64) bool { return value >= 1<<60 }
 
 func resolveAllowedRoots(values []string) ([]string, []string) {
 	var roots []string

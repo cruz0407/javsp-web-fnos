@@ -180,6 +180,10 @@ func TestAcquirePreviewFilmReleasedOnFailure(t *testing.T) {
 	waitFor(t, 30*time.Second, func() bool {
 		return stringOf(f.service.loadPreviewState("task-1")["status"]) == "failed"
 	}, "failed preview state")
+	// The state is written just before the background worker finishes its
+	// targeted release and releases the film gate; wait for that worker so the
+	// next queue check does not race the failure cleanup.
+	waitPreviewBackgroundIdle(t, f.service, 30*time.Second)
 	if _, err := os.Stat(filepath.Join(f.saveDir, previewName)); err == nil {
 		t.Fatal("unprobeable video must not leave a preview.jpg")
 	}

@@ -60,6 +60,17 @@ func readCgroupDigest(procRoot, cgroupRoot string) CgroupDigest {
 		digest.ActiveFile = take("active_file", "total_active_file")
 		digest.InactiveFile = take("inactive_file", "total_inactive_file")
 		digest.Anon = take("anon", "total_rss", "rss")
+		for _, name := range []string{"memory.peak", "memory.max_usage_in_bytes"} {
+			raw, err := os.ReadFile(filepath.Join(candidate, name))
+			if err != nil {
+				continue
+			}
+			if peak, ok := parseUint(string(raw)); ok && !bytesSentinel(peak) {
+				copied := peak
+				digest.Peak = &copied
+				break
+			}
+		}
 		return digest
 	}
 	return CgroupDigest{
