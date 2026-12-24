@@ -95,6 +95,12 @@ func TestGalleryDecisionCacheWarmHit(t *testing.T) {
 // TestGalleryCacheInvalidatesOnContentChange: replacing a still with a
 // placeholder-shaped image must drop it from the gallery (Python's lru_cache
 // key carries size/mtime_ns/ctime_ns, so the decision cannot survive).
+//
+// The 259 fanart directory-scan cache detects membership changes through the
+// directory signature but an in-place content overwrite leaves the parent
+// directory mtime/ctime untouched; such edits are bounded by the scan TTL
+// (5s). Clearing the scan cache here models that TTL expiry so the digest
+// invalidation path stays under test.
 func TestGalleryCacheInvalidatesOnContentChange(t *testing.T) {
 	root, paths := galleryFixture(t, 3)
 	output := map[string]any{"save_dir": root}
@@ -104,6 +110,7 @@ func TestGalleryCacheInvalidatesOnContentChange(t *testing.T) {
 	}
 	// Same path, different bytes and a different size: the stat vector moves.
 	writeImageFile(t, paths[1], dmmPlaceholderImage(), 95)
+	clearFanartScanCache()
 	got := service.fanartPaths(filepath.Join(root, "video.mp4"), output, false)
 	if len(got) != 2 {
 		t.Fatalf("placeholder still must be excluded from the warm gallery, got %v", got)
@@ -115,6 +122,7 @@ func TestGalleryCacheInvalidatesOnContentChange(t *testing.T) {
 	}
 	// Restoring normal artwork brings it back.
 	writeGalleryStill(t, paths[1], color.NRGBA{R: 60, G: 60, B: 200, A: 255})
+	clearFanartScanCache()
 	if got := service.fanartPaths(filepath.Join(root, "video.mp4"), output, false); len(got) != 3 {
 		t.Fatalf("restored still must return to the gallery, got %v", got)
 	}
@@ -149,7 +157,8 @@ func TestGalleryCacheInvalidatesOnAddRemove(t *testing.T) {
 }
 
 // TestGalleryCacheInvalidatesOnMtimeTouch: same bytes, same size, new mtime —
-// the stat key changes and the cached decision must not be reused.
+// the stat key changes and the cached decision must not be reused. The scan
+// cache TTL bounds an in-place mtime touch, so clear it to model expiry.
 func TestGalleryCacheInvalidatesOnMtimeTouch(t *testing.T) {
 	root, paths := galleryFixture(t, 2)
 	output := map[string]any{"save_dir": root}
@@ -161,6 +170,7 @@ func TestGalleryCacheInvalidatesOnMtimeTouch(t *testing.T) {
 	if err := os.Chtimes(paths[0], later, later); err != nil {
 		t.Skipf("chtimes unavailable: %v", err)
 	}
+	clearFanartScanCache()
 	service.fanartPaths(filepath.Join(root, "video.mp4"), output, false)
 	hitsAfter, missesAfter := galleryStats()
 	if missesAfter <= missesBefore {

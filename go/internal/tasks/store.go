@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"modernc.org/sqlite"
@@ -63,6 +64,22 @@ type TaskStore struct {
 
 	metricsMu    sync.Mutex
 	metricsCache map[string]metricsCacheEntry
+
+	// revision moves on every write path that calls bumpGeneration. Read-only
+	// memo caches (artwork record memo, 259 M-3) key on it so a task write,
+	// edit or delete invalidates immediately instead of waiting for their
+	// short TTL.
+	revision atomic.Uint64
+}
+
+// StoreRevision returns a process-local write counter for read-only memos.
+// It is bumped by every TaskStore write that invalidates the metrics cache
+// (Upsert/Replace/Delete/Catalog writes/task mutations).
+func (s *TaskStore) StoreRevision() uint64 {
+	if s == nil {
+		return 0
+	}
+	return s.revision.Load()
 }
 
 type metricsCacheEntry struct {
@@ -153,6 +170,7 @@ func (s *TaskStore) withImmediate(ctx context.Context, fn func(*sql.Conn) error)
 }
 
 func (s *TaskStore) bumpGeneration() {
+	s.revision.Add(1)
 	s.metricsMu.Lock()
 	s.metricsCache = map[string]metricsCacheEntry{}
 	s.metricsMu.Unlock()

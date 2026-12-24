@@ -230,6 +230,7 @@ func (s *Service) updateCatalogCopy(ctx context.Context, filmID string, values m
 			return nil, err
 		}
 	}
+	s.invalidateRecordMemo(filmID)
 	return map[string]any{"id": filmID, "summary": record, "payload": record}, nil
 }
 
@@ -311,6 +312,9 @@ func (s *Service) updateCatalogCopySQL(ctx context.Context, filmID string, value
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+	// This path writes library_films directly and bumps library_revision_v1
+	// without going through TaskStore, so drop the record memo explicitly.
+	s.invalidateRecordMemo(filmID)
 	return map[string]any{"id": filmID, "summary": summary, "payload": payload}, nil
 }
 

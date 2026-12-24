@@ -13,6 +13,22 @@ import (
 	"time"
 )
 
+// TestMain pins the legacy library cache tests to the pre-259 per-request
+// availability pass (JAVSP_LIBRARY_AVAILABILITY_TTL=0). The 259 M-4 TTL suite
+// (library_availability_ttl_test.go) sets the field explicitly on its own
+// servers and covers the production default.
+func TestMain(m *testing.M) {
+	previous, hadPrevious := os.LookupEnv(availabilityTTLEnv)
+	_ = os.Setenv(availabilityTTLEnv, "0")
+	code := m.Run()
+	if hadPrevious {
+		_ = os.Setenv(availabilityTTLEnv, previous)
+	} else {
+		_ = os.Unsetenv(availabilityTTLEnv)
+	}
+	os.Exit(code)
+}
+
 type statSources struct {
 	mu              sync.Mutex
 	items           []*OrderedMap
@@ -449,6 +465,9 @@ func TestDirOfAndDirSignatureBasics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Windows directory LastWriteTime has a coarse update tick; ensure the
+	// subsequent create falls in a later tick so the signature moves.
+	time.Sleep(50 * time.Millisecond)
 	if err := os.WriteFile(filepath.Join(dir, "A-1.mp4"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
