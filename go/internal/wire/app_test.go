@@ -765,7 +765,7 @@ func TestAppInventoryMarksOwnedFilms(t *testing.T) {
 	if marked.String("film_id") != "F-1" {
 		t.Fatalf("film_id=%v", marked.String("film_id"))
 	}
-	if marked.String("backdrop") != "/api/tasks/F-1/backdrop" {
+	if marked.String("backdrop") != "/api/tasks/F-1/backdrop?v=" {
 		t.Fatalf("backdrop=%v", marked.String("backdrop"))
 	}
 	if marked.String("source_fanart") != "" {

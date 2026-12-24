@@ -977,6 +977,7 @@ func (s *Service) generatePreview(taskID string, item map[string]any, force bool
 	release.add(dirFiles(tempDir)...)
 	release.release("preview_extraction")
 	finished = true
+	s.touchArtworkVersion(context.Background(), taskID, item)
 	return PreviewResult{Status: "done", FramesDone: len(accepted), FramesTotal: total, Path: target, Columns: columns}, nil
 }
 

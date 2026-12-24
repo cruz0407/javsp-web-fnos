@@ -22,7 +22,7 @@ export const filmRoute = (id: string) => `/film/${encodeURIComponent(id)}`;
 export const taskRoute = (id: string) => `/task/${encodeURIComponent(id)}`;
 const taskStates: Record<string, string> = { queued: '排队中', running: '处理中', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
 export const stateLabel = (status: string) => taskStates[status] || '未记录';
-export { artwork, artworkId, artworkSrcSet, backdrop } from './artwork';
+export { artwork, artworkId, artworkSrcSet, artworkUrl, artworkVersion, backdrop, coverThumbnailUrl, previewArtwork } from './artwork';
 
 export function Header({ title, description, children }: { title: string; description?: string; children?: ReactNode }) {
   return <header className="page-heading"><div><h1>{title}</h1>{description && <p>{description}</p>}</div>{children}</header>;

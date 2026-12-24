@@ -421,7 +421,7 @@ func SummaryForStorage(item Task) map[string]any {
 		"return_code", "error", "batch_id", "task_concurrency", "source", "schedule_id",
 		"preset_id", "preset_name", "file_name", "size_bytes", "title", "cover_count",
 		"fanart_count", "image_retry_available", "image_retry_running", "google_cover_search_running",
-		"restore_available", "image_retry_started_at", "updated_at", "task_type", "scan",
+		"restore_available", "image_retry_started_at", "updated_at", "artwork_version", "task_type", "scan",
 		"gap_batch", "gap_plan", "incremental_outcome", "incremental_reason",
 	}
 	out := map[string]any{}

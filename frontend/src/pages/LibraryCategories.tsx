@@ -3,10 +3,10 @@ import type { FormEvent } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Folder, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { errorMessage, request, taskUrl } from '../api';
+import { errorMessage, request } from '../api';
 import { groups } from '../library-url';
 import type { GroupList } from '../types';
-import { Artwork, Button, Failure, State } from '../ui';
+import { Artwork, Button, Failure, State, coverThumbnailUrl } from '../ui';
 
 const groupPageSize = 24;
 
@@ -49,7 +49,7 @@ export function LibraryCategories({ by, groupLink }: { by: keyof typeof groups; 
     {entries && (entries.length ? <div className="library-category-grid">{entries.map(group => {
       const cover = group.covers?.[0];
       const src = group.avatar_id ? `/api/avatars/${encodeURIComponent(group.avatar_id)}`
-        : cover ? `${taskUrl(cover.id)}/cover/0?${new URLSearchParams({ thumbnail: 'true', v: cover.v || '' })}` : undefined;
+        : cover ? coverThumbnailUrl(cover.id, cover.v || '') : undefined;
       return <Link className="library-category-card" key={group.key} to={groupLink(group.key, group.name)} aria-label={`${group.name}，${group.count} 部影片`}>
         {src ? <Artwork src={src} /> : <Folder size={20} aria-hidden />}
         <span><strong>{group.name}</strong><small>{group.count} 部影片</small></span>

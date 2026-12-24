@@ -505,6 +505,7 @@ func (s *Service) runGoogleCoverDownload(taskID, candidateID string, snapshot, c
 		snapshot["google_cover_search_status"] = "selected"
 		snapshot["google_cover_selected_id"] = candidateID
 		snapshot["google_cover_candidates"] = []any{}
+		snapshot["artwork_version"] = nowISO()
 	}
 	snapshot["google_cover_search_running"] = false
 	_ = s.persistTask(context.Background(), snapshot)
@@ -542,6 +543,7 @@ func (s *Service) saveUploadedCover(ctx context.Context, taskID string, content 
 	task["google_cover_search_running"] = false
 	task["google_cover_search_status"] = "selected"
 	task["google_cover_candidates"] = []any{}
+	task["artwork_version"] = nowISO()
 	appendTaskLog(task, "本机浏览器选择的封面已保存："+destination)
 	return s.persistTask(ctx, task) == nil
 }
@@ -629,7 +631,12 @@ func (s *Service) editTaskArtwork(ctx context.Context, taskID, kind string, inde
 	} else {
 		task["cover_count"] = len(paths)
 	}
-	return s.persistTask(ctx, task)
+	task["artwork_version"] = nowISO()
+	if err := s.persistTask(ctx, task); err != nil {
+		return err
+	}
+	s.touchArtworkVersion(ctx, taskID, task)
+	return nil
 }
 
 func uploadFileContent(r *http.Request, field string, limit int64) ([]byte, error) {

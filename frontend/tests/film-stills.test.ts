@@ -78,10 +78,19 @@ void test('a new artwork stamp for the same film starts a new still-strip genera
   assert.notEqual(stillSliceKey(fromList), stillSliceKey(fromDetail));
   // Same record re-rendered (React state updates, cache hit) keeps the generation.
   assert.equal(stillSliceKey(fromList), stillSliceKey({ ...fromList }));
-  // A finished_at change is also a new artwork version.
-  assert.notEqual(stillSliceKey(fromList), stillSliceKey({ ...fromList, finished_at: '2026-12-02T00:00:00+08:00' }));
+  // The canonical backend version is the stable identity; a different
+  // updated_at/finished_at with the same artwork_version does not reset.
+  const canonical = { ...fromList, artwork_version: 'film-v1' };
+  assert.equal(stillSliceKey(canonical), stillSliceKey({ ...canonical, updated_at: '2026-12-11T00:00:00+08:00' }));
+  assert.equal(stillSliceKey(canonical), stillSliceKey({ ...canonical, finished_at: '2026-12-02T00:00:00+08:00' }));
+  // A new artwork revision (cover/still edit/preview/retry) resets the strip.
+  assert.notEqual(stillSliceKey(canonical), stillSliceKey({ ...canonical, artwork_version: 'film-v2' }));
+  // A linked auxiliary task shares the associated film's artwork identity/version.
+  const linked = { id: 'copy-1', task_type: 'copy', linked_film_id: 'film-1', linked_film_status: 'available' as const,
+    updated_at: '2026-12-12T00:00:00+08:00', artwork_version: 'film-v1' };
+  assert.equal(stillSliceKey(linked), stillSliceKey(canonical));
   // A different film is always a different generation.
   assert.notEqual(stillSliceKey(fromList), stillSliceKey({ ...fromList, id: 'film-2' }));
   // Missing stamps fall back to empty fields rather than "undefined".
-  assert.equal(stillSliceKey({ id: 'film-3' }), 'film-3||');
+  assert.equal(stillSliceKey({ id: 'film-3' }), 'film-3|');
 });

@@ -351,18 +351,21 @@ func (s *Service) editURLs(filmID, updatedAt, source string) *httpsrv.OrderedMap
 		cover = "/api/tasks/" + encoded + "/cover/0"
 		original = "/api/tasks/" + encoded + "/cover/edit/original"
 	}
-	// cover_edit._urls: thumbnail is built from the bare cover path (no v
-	// suffix), then thumbnail=true, then a single v parameter (D6 fix: the
-	// previous code prepended ?v= and appended &v= again, duplicating v).
+	// Match the frontend artwork helper's fixed parameter order (v first, then
+	// thumbnail=true) so the editor thumbnail shares the film detail's browser
+	// cache entry instead of differing only by query order.
 	thumbnail := cover
-	if strings.Contains(thumbnail, "?") {
-		thumbnail += "&"
-	} else {
-		thumbnail += "?"
-	}
-	thumbnail += "thumbnail=true"
 	if version != "" {
-		thumbnail += "&v=" + version
+		if strings.Contains(thumbnail, "?") {
+			thumbnail += "&v=" + version
+		} else {
+			thumbnail += "?v=" + version
+		}
+	}
+	if strings.Contains(thumbnail, "?") {
+		thumbnail += "&thumbnail=true"
+	} else {
+		thumbnail += "?thumbnail=true"
 	}
 	originalOut := original
 	if version != "" {
@@ -802,7 +805,7 @@ func (s *Service) coverEditInfo(ctx context.Context, context *editContext, edita
 	if blocked == "" && !writable {
 		blocked = writableReason
 	}
-	updatedAt := stringOf(task["updated_at"])
+	updatedAt := s.canonicalArtworkVersion(ctx, context.FilmID, task)
 	urls := s.editURLs(context.FilmID, updatedAt, "poster")
 	if currentSize != sourceSize {
 		urls.Set("edit", s.preparedURL(context.FilmID, updatedAt, "poster"))
@@ -1021,6 +1024,7 @@ func (s *Service) applyCoverRecords(ctx context.Context, filmID, poster string, 
 	mutate := func(item map[string]any) {
 		item["cover_count"] = 1
 		item["updated_at"] = timestamp
+		item["artwork_version"] = timestamp
 		output := mapValue(item, "image_output")
 		output = deepCopyMap(output)
 		if output == nil {
@@ -1206,6 +1210,7 @@ func (s *Service) coverEditSave(ctx context.Context, context *editContext, rotat
 	context.Poster = output
 	context.Task = deepCopyMap(context.Task)
 	context.Task["updated_at"] = updatedAt
+	context.Task["artwork_version"] = updatedAt
 	s.invalidateDerivatives(output)
 	taskID := trimmedOr(stringOf(context.Task["id"]), context.FilmID)
 	s.LogOperation("image_processing", map[string]any{"task_id": taskID, "kind": "cover_edit", "status": "completed"})
@@ -1284,6 +1289,7 @@ func (s *Service) coverEditRestore(ctx context.Context, context *editContext) (*
 	context.Poster = original
 	context.Task = deepCopyMap(context.Task)
 	context.Task["updated_at"] = updatedAt
+	context.Task["artwork_version"] = updatedAt
 	s.invalidateDerivatives(original)
 	info := s.coverEditInfo(ctx, context, nil, "")
 	info.Set("ok", true).Set("restored", true)
@@ -1411,7 +1417,7 @@ func (s *Service) coverEditFanartInfo(ctx context.Context, context *editContext,
 			blocked = writableReason
 		}
 	}
-	updatedAt := stringOf(task["updated_at"])
+	updatedAt := s.canonicalArtworkVersion(ctx, context.FilmID, task)
 	urls := s.editURLs(context.FilmID, updatedAt, "fanart")
 	if sourceWidth != width || sourceHeight != height {
 		urls.Set("edit", s.preparedURL(context.FilmID, updatedAt, "fanart"))

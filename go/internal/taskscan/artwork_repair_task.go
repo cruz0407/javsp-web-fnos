@@ -71,6 +71,9 @@ func (s *Service) runArtworkRepairTask(ctx context.Context, m *tasks.Manager, ta
 	} else {
 		task["error"] = nil
 	}
+	if status == tasks.TaskSucceeded {
+		s.touchLinkedArtwork(ctx, task)
+	}
 	if handled {
 		return finish()
 	}

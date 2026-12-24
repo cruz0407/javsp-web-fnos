@@ -328,6 +328,7 @@ func (s *Service) runRetryImages(ctx context.Context, taskID string, task map[st
 		delete(task, "live_artwork")
 		status := "failed"
 		if completed {
+			task["artwork_version"] = nowISO()
 			appendTaskLog(task, "补图重试完成")
 			status = "completed"
 		} else if len(errorsList) > 0 {
@@ -340,6 +341,9 @@ func (s *Service) runRetryImages(ctx context.Context, taskID string, task map[st
 			s.ReleaseTaskFiles(taskID, "image_retry", releasePaths, releaseRoots)
 		}
 		_ = s.persistTask(ctx, task)
+		if completed {
+			s.touchArtworkVersion(ctx, taskID, task)
+		}
 	}()
 	sources := deepCopyMap(mapValue(progress, "image_sources"))
 	if sources == nil {

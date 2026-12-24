@@ -2,22 +2,42 @@ import { taskUrl } from './api.ts';
 import { linkedArtworkId } from './features/film/linked.ts';
 import type { Task } from './types.ts';
 
-export const artworkId = (task: Pick<Task, 'id' | 'task_type' | 'linked_film_id' | 'linked_film_status' | 'status'>) =>
+type ArtworkIdentity = { id: string }
+  & Partial<Pick<Task, 'task_type' | 'linked_film_id' | 'linked_film_status' | 'status'>>;
+
+export const artworkId = (task: ArtworkIdentity) =>
   // Backfill tasks carry no artwork of their own; the associated film record's
   // stable id serves its existing poster/stills/preview instead.
-  linkedArtworkId(task) ?? task.id;
+  linkedArtworkId(task as Parameters<typeof linkedArtworkId>[0]) ?? task.id;
 
-export const artwork = (task: Task, kind: 'cover' | 'fanart', index = 0, thumbnail = false, width?: number, scope?: 'task') => {
-  const params = new URLSearchParams({ v: task.updated_at || task.finished_at || '' });
+/**
+ * Canonical artwork version shared by every view of the same film/artwork.
+ * The backend supplies `artwork_version` for local films (the owning film
+ * record's revision, or a linked auxiliary task's associated film revision);
+ * legacy/fixture payloads fall back to the old updated_at/finished_at stamp.
+ */
+export const artworkVersion = (task: Pick<Task, 'updated_at' | 'finished_at' | 'artwork_version'>) =>
+  task.artwork_version !== undefined && task.artwork_version !== null
+    ? String(task.artwork_version) : (task.updated_at || task.finished_at || '');
+
+/** One URL builder for artwork derivatives (fixed parameter order: v first). */
+export const artworkUrl = (id: string, version: string, kind: 'cover' | 'fanart', index = 0,
+  thumbnail = false, width?: number, scope?: 'task') => {
+  const params = new URLSearchParams({ v: version });
   if (thumbnail) params.set('thumbnail', 'true');
   if (width) params.set('width', String(width));
   if (scope) params.set('scope', scope);
-  return `${taskUrl(artworkId(task))}/${kind}/${index}?${params}`;
+  return `${taskUrl(id)}/${kind}/${index}?${params}`;
 };
+
+export const artwork = (task: Task, kind: 'cover' | 'fanart', index = 0, thumbnail = false, width?: number, scope?: 'task') =>
+  artworkUrl(artworkId(task), artworkVersion(task), kind, index, thumbnail, width, scope);
+
+export const coverThumbnailUrl = (id: string, version: string) => artworkUrl(id, version, 'cover', 0, true);
 
 /** Wide fanart/backdrop; library cards crop it into their portrait frame. */
 export const backdrop = (task: Task, width = 480) => {
-  const params = new URLSearchParams({ v: task.updated_at || task.finished_at || '' });
+  const params = new URLSearchParams({ v: artworkVersion(task) });
   params.set('width', String(width));
   return `${taskUrl(artworkId(task))}/backdrop?${params}`;
 };
@@ -38,3 +58,7 @@ export const posterCoverSizes = '(min-width: 700px) 260px, 46vw';
 
 export const posterCoverSrcSet = (task: Task, widths: readonly number[] = posterCoverWidths) =>
   artworkSrcSet(task, 'cover', 0, widths);
+
+/** Preview collage URL; `localVersion` only bumps for an in-page retry/regeneration. */
+export const previewArtwork = (task: Task, localVersion = 0) =>
+  `${taskUrl(artworkId(task))}/preview?v=${encodeURIComponent(artworkVersion(task))}-${localVersion}`;

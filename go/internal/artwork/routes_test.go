@@ -158,7 +158,7 @@ func TestCoverEditFanartQueryShape(t *testing.T) {
 	if got := stringOf(urls["cover"]); got != "/api/tasks/task-1/backdrop?v=2026-01-01T00%3A00%3A00%2B08%3A00" {
 		t.Errorf("urls.cover = %q", got)
 	}
-	if got := stringOf(urls["thumbnail"]); got != "/api/tasks/task-1/backdrop?thumbnail=true&v=2026-01-01T00%3A00%3A00%2B08%3A00" {
+	if got := stringOf(urls["thumbnail"]); got != "/api/tasks/task-1/backdrop?v=2026-01-01T00%3A00%3A00%2B08%3A00&thumbnail=true" {
 		t.Errorf("urls.thumbnail = %q", got)
 	}
 
@@ -211,6 +211,9 @@ func TestImagesRetryGateAndWorker(t *testing.T) {
 	}
 	if intOf(task["fanart_count"], -1) < 2 {
 		t.Errorf("fanart_count = %v", task["fanart_count"])
+	}
+	if stringOf(task["artwork_version"]) == "" {
+		t.Errorf("image retry must move artwork_version forward")
 	}
 	// The rebuilt poster is a valid image derived from the chosen fanart.
 	if !validArtwork(f.poster) {

@@ -80,6 +80,22 @@ func (s *Service) runPreviewTask(ctx context.Context, m *tasks.Manager, task tas
 	return finish()
 }
 
+// touchLinkedArtwork moves the owning film's artwork revision forward after a
+// handler writes artwork files (repair/preview) so every view of the film
+// invalidates its artwork URLs together.
+func (s *Service) touchLinkedArtwork(ctx context.Context, task tasks.Task) {
+	if s.store == nil || task == nil {
+		return
+	}
+	target := task.ID()
+	if tasks.IsAuxiliaryTaskType(task.String("task_type")) {
+		if linked, _ := s.store.ResolveLinkedFilm(ctx, map[string]any(task)); linked != nil && linked.ID != "" {
+			target = linked.ID
+		}
+	}
+	_ = s.store.TouchArtworkVersion(ctx, target)
+}
+
 // queueGapPreview mirrors tasks._queue_gap_preview: after a successful copy or
 // artwork repair the missing preview.jpg joins the local generation queue
 // (no network). Failures are log-only, exactly like Python.

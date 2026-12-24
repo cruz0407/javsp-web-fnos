@@ -1,3 +1,4 @@
+import { artworkId, artworkVersion } from '../../artwork.ts';
 import type { Task } from '../../types';
 import { isAuxiliaryTask, linkedFilmAvailable } from './linked.ts';
 
@@ -62,8 +63,10 @@ export function admitStillSlices(wanted: Iterable<number>, requested: ReadonlySe
  * ignored (a stale callback freeing or filling a slot of the new generation is
  * how the strip used to stall).
  */
-export const stillSliceKey = (task: Pick<Task, 'id' | 'updated_at' | 'finished_at'>) =>
-  `${task.id}|${task.updated_at ?? ''}|${task.finished_at ?? ''}`;
+export const stillSliceKey = (task: { id: string }
+  & Partial<Pick<Task, 'task_type' | 'linked_film_id' | 'linked_film_status' | 'status'
+    | 'updated_at' | 'finished_at' | 'artwork_version'>>) =>
+  `${artworkId(task)}|${artworkVersion(task)}`;
 
 export function stepStill(index: number, total: number, delta: number) {
   if (total <= 0) return 0;

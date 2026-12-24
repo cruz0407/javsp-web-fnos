@@ -21,6 +21,8 @@ type TaskRepository interface {
 	CatalogArtworkRecord(ctx context.Context, filmID string) (map[string]any, error)
 	CatalogDiscoveryMany(ctx context.Context, items []map[string]any) (int, error)
 	UpdateFanartCount(ctx context.Context, filmID string, count int) error
+	ArtworkVersion(ctx context.Context, filmID string) string
+	TouchArtworkVersion(ctx context.Context, filmID string) error
 	DeleteCatalogEntries(ctx context.Context, ids []string) (int, error)
 }
 

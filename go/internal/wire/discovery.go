@@ -334,8 +334,24 @@ func toString(v any) string {
 
 // inventoryEntry maps a normalized film code to its catalog film id.
 type inventoryEntry struct {
-	filmID string
-	cover  string
+	filmID  string
+	cover   string
+	version string
+}
+
+// taskArtworkQuery matches the frontend artwork helper's fixed parameter order
+// (v first, then the derivative selector) so discovery cards and film detail
+// share the browser cache entry for the same artwork.
+func taskArtworkQuery(version string) string {
+	return "v=" + url.QueryEscape(version)
+}
+
+func taskCoverURL(filmID, version string) string {
+	return "/api/tasks/" + filmID + "/cover/0?" + taskArtworkQuery(version) + "&thumbnail=true"
+}
+
+func taskBackdropURL(filmID, version string) string {
+	return "/api/tasks/" + filmID + "/backdrop?" + taskArtworkQuery(version)
 }
 
 type inventory struct {
@@ -358,7 +374,7 @@ func (inv *inventory) markOrdered(item *pyjson.OrderedMap) *pyjson.OrderedMap {
 	filmID := ""
 	if owned {
 		filmID = entry.filmID
-		backdrop = "/api/tasks/" + filmID + "/backdrop"
+		backdrop = taskBackdropURL(filmID, entry.version)
 	}
 	out.Set("cover", cover)
 	out.Set("source_cover", sourceCover)
@@ -446,11 +462,17 @@ func (a *App) inventory() *inventory {
 		if _, exists := inv.entries[code]; exists {
 			continue
 		}
+		version := item.String("updated_at")
+		if value, ok := item.Get("_artwork_version"); ok {
+			version = toStringValue(value)
+		} else if !httpsrv.Truthy(version) {
+			version = item.String("finished_at")
+		}
 		cover := ""
 		if httpsrv.Truthy(metadataValue(item, "cover_count")) {
-			cover = "/api/tasks/" + filmID + "/cover/0?thumbnail=true"
+			cover = taskCoverURL(filmID, version)
 		}
-		inv.entries[code] = inventoryEntry{filmID: filmID, cover: cover}
+		inv.entries[code] = inventoryEntry{filmID: filmID, cover: cover, version: version}
 		title := ""
 		if value := metadataValue(metadata, "title"); value != nil {
 			title, _ = value.(string)
